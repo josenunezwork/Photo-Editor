@@ -16,6 +16,7 @@ import {
   spotHealBoundary,
   spotHealDabRect,
   spotHealSearchRect,
+  spotHealSourceFits,
   type SpotHealSource,
 } from '@/tools/paint/spotHeal';
 import { selectionValue, type DrawableTarget } from './coverage';
@@ -186,10 +187,10 @@ export function turnedHealDabGeometry(
     plan,
     searchTarget,
     reduction,
-    sourceFrom: (found: SpotHealSource) => sourceAt({
+    sourceFrom: (found: SpotHealSource) => (!spotHealSourceFits(found, searchRadius) ? null : sourceAt({
       x: (found.x - Math.round(searchTarget.x)) * reduction,
       y: (found.y - Math.round(searchTarget.y)) * reduction,
-    }),
+    })),
   };
 }
 

@@ -10,6 +10,7 @@ import { MENU_PREVIEW_COPY } from '@/lib/shell/menuEffectPreviewCopy';
 import { Tooltip } from './Tooltip';
 import { dropdownItemDisabledMeta } from './dropdownMeta';
 import { escapeClearsFilter, MENU_FILTER_ROWS, MenuFilterEmpty, MenuFilterLine, menuFilterFind, menuFilterWords, useMenuFilter, type MenuFilter } from './menuFilter';
+import { MENU_FILTER_COPY } from './menuFilterCopy';
 import { MENU_REASON_LENGTH, MenuCheck, MenuIcon, MenuKeys, MenuPicture, MenuReason, MenuReasonTip } from './menuParts';
 import {
   MENU_GROUP_LABEL_CLASS, MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS,
@@ -377,6 +378,8 @@ interface DropdownProps {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   onHorizontalExit?: (direction: -1 | 1) => void;
+  /** Where a filter that finds nothing leads: a row that looks for the same words in every command. */
+  onSearchAll?: (words: string) => void;
   triggerRole?: 'menuitem';
   modal?: boolean;
   triggerDisabled?: boolean;
@@ -437,6 +440,7 @@ const DropdownShell = memo(function DropdownShell({
   open,
   onOpenChange,
   onHorizontalExit,
+  onSearchAll,
   triggerRole,
   modal,
   store,
@@ -548,6 +552,7 @@ const DropdownShell = memo(function DropdownShell({
             onManagedFocusSelect={() => {
               suppressCloseAutoFocusRef.current = true;
             }}
+            onSearchAll={onSearchAll}
             store={store}
           />
         </DropdownMenu.Content>
@@ -563,10 +568,11 @@ const readyRows = (surface: HTMLElement) => {
   return ready.length > 0 ? ready : rows;
 };
 
-function DropdownStoreItems({ contentRef, filterRef, onManagedFocusSelect, store }: {
+function DropdownStoreItems({ contentRef, filterRef, onManagedFocusSelect, onSearchAll, store }: {
   contentRef: RefObject<HTMLDivElement | null>;
   filterRef: MutableRefObject<MenuFilter | null>;
   onManagedFocusSelect: () => void;
+  onSearchAll: DropdownProps['onSearchAll'];
   store: DropdownItemsStore;
 }) {
   const { beforeSelect, items } = useSyncExternalStore(store.subscribe, store.get);
@@ -585,7 +591,16 @@ function DropdownStoreItems({ contentRef, filterRef, onManagedFocusSelect, store
     <>
       <MenuFilterLine count={found.length} filter={filter} />
       {words.length === 0 ? <DropdownItems beforeSelect={beforeSelect} items={items} onManagedFocusSelect={onManagedFocusSelect} />
-        : found.length === 0 ? <MenuFilterEmpty />
+        : found.length === 0 ? (
+          <>
+            <MenuFilterEmpty />
+            {onSearchAll ? (
+              <DropdownMenu.Item className={MENU_ROW_CLASS} onSelect={() => { onManagedFocusSelect(); onSearchAll(filter.query.trim()); }}>
+                <span className="min-w-0 truncate">{MENU_FILTER_COPY.searchAll(filter.query.trim())}</span>
+              </DropdownMenu.Item>
+            ) : null}
+          </>
+        )
           : found.map(({ item, trail }, index) => (
             <PreviewableDropdownItem
               beforeSelect={beforeSelect}

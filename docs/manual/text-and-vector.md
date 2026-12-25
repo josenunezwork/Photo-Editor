@@ -694,7 +694,7 @@ section, headed by a summary such as `2 shapes · 9 anchors`.
 
 Controls:
 
-- **Fill** and **Stroke** on/off buttons, each reading `On` or `Off`.
+- **Fill** and **Stroke** switches. A straight line has nothing to fill, so it shows only **Stroke**.
 - **Fill color** and **Stroke color** swatches, showing the hex value.
 - **Gradient** on/off while the fill is on. Turning it on adds a **Gradient kind** menu (Linear
   or Radial), **Gradient start** and **Gradient end** swatches, and an **Angle** field (0–359,
@@ -702,10 +702,11 @@ Controls:
 
 With the stroke on:
 
-- **Width** — stroke width, 0–512.
-- **Align** (Center, Inside, Outside), **Cap** (Round, Butt, Square), and **Join** (Round,
-  Miter, Bevel).
-- **Dash** — 0 for a solid stroke, or a dash length in pixels for an even dash/gap pattern.
+- **Stroke width** — a slider, 0–512 pixels.
+- **Placement** (Center, Inside, Outside) for a shape with an inside, **Corners** (Round, Miter,
+  Bevel) for one with corners, and **Ends** (Round, Butt, Square) for an open path or a dashed
+  stroke. Each is a small drawing of what it does; only what changes the chosen shape is shown.
+- **Stroke dash** — 0 for a solid stroke, or a dash length in pixels for an even dash/gap pattern.
 
 Always:
 

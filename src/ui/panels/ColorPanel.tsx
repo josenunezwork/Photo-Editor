@@ -36,6 +36,7 @@ import {
   unitFromOffset,
 } from '@/lib/color/colorPickerControls';
 import { colorToneSwatches } from '@/lib/color/colorTones';
+import { useSavedColorNames } from '@/lib/shell/savedColorNames';
 import { clearTriedColor, tryColor, useTriedColor } from '@/lib/shell/triedColor';
 import type { ColorSamplerDocumentContext, ColorSamplerReadout, PinnedColorSampler } from '@/lib/color/colorSamplers';
 import { inferGridColumns, nextGridIndex } from '@/lib/shell/gridRoving';
@@ -70,6 +71,7 @@ import { clamp01, hsvToRgb, normalizeHexColor, rgbaToHex, type HsvColor } from '
 import { isPartialColorText, parseColorText } from '@/lib/color/colorText';
 import { countNoun, gridText } from '@/lib/shell/copyFormat';
 import { PaletteReviewDialog } from '@/ui/panels/color/PaletteReviewDialog';
+import { SavedColorName } from '@/ui/panels/color/SavedColorName';
 import { SampleColorActions } from '@/ui/panels/color/SampleColorActions';
 import { CapturedColorComparisonLauncher } from '@/ui/panels/color/CapturedColorComparisonLauncher';
 import { PALETTE_REVIEW_COPY, paletteOutcomeMessage, pickerCaptureDescription } from '@/ui/panels/color/paletteReviewCopy';
@@ -630,6 +632,7 @@ function ColorPanelBody() {
         onDelete={removeSavedColor}
         onExtract={extractedPalette.controller.open}
         onMove={moveSavedColor}
+        onNameUnsaved={() => actions?.showToast('This browser did not store the name. It lasts until the tab closes.', 'error')}
         onPaste={() => void pasteSavedPalette()}
         onSelect={setActiveColor}
         onSort={sortSavedPalette}
@@ -1632,6 +1635,7 @@ function SavedColorGrid({
   onDelete,
   onExtract,
   onMove,
+  onNameUnsaved,
   onPaste,
   onSelect,
   onSort,
@@ -1649,6 +1653,7 @@ function SavedColorGrid({
   onDelete: (color: string) => { evicted: readonly string[] };
   onExtract: (element: HTMLButtonElement) => void;
   onMove: (color: string, index: number) => boolean;
+  onNameUnsaved: () => void;
   onPaste: () => void;
   onSelect: (color: string) => void;
   onSort: () => void;
@@ -1656,6 +1661,7 @@ function SavedColorGrid({
   target: ColorTarget;
   undoAvailable: boolean;
 }) {
+  const names = useSavedColorNames();
   const undoButtonRef = useRef<HTMLButtonElement>(null);
   const moreTriggerRef = useRef<HTMLButtonElement>(null);
   const removeButtonRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -1831,7 +1837,7 @@ function SavedColorGrid({
       {colors.length > 0 ? (
         <div className="grid grid-cols-8 gap-1 [@media(pointer:coarse)]:grid-cols-4 [@media(pointer:coarse)]:gap-2">
           {colors.map((color, index) => {
-            const swatchLabel = colorSwatchLabel('saved color', color, target);
+            const swatchLabel = colorSwatchLabel('saved color' + (names[color] ? ' ' + names[color] : ''), color, target);
             const isRoving = color === roving.rovingKey;
 
             return (
@@ -1860,7 +1866,7 @@ function SavedColorGrid({
                   endSwatchDrag();
                 }}
               >
-                <SwatchTooltip activeColor={activeColor} color={color}>
+                <SwatchTooltip activeColor={activeColor} color={color} name={names[color]}>
                   <ColorSwatch
                     active={color === activeColor}
                     color={color}
@@ -1922,6 +1928,7 @@ function SavedColorGrid({
         <p className="text-[11px] leading-4 text-muted">{SAVED_PALETTE_EMPTY}</p>
       )}
       <span className="sr-only" id={moveHintId}>{SAVED_PALETTE_MOVE_COPY.hint}</span>
+      {activeSaved ? <SavedColorName color={activeColor} key={activeColor} onUnsaved={onNameUnsaved} /> : null}
       <span aria-live="polite" className="sr-only">{moveNotice}</span>
     </div>
   );
@@ -2044,7 +2051,7 @@ function ColorSetMenu({ items, label }: { items: DropdownItem[]; label: string }
 }
 
 /** Names a swatch and lays it beside the color it would replace, which may be scrolled out of sight. */
-function SwatchTooltip({ activeColor, children, color }: { activeColor: string; children: ReactElement; color: string }) {
+function SwatchTooltip({ activeColor, children, color, name }: { activeColor: string; children: ReactElement; color: string; name?: string }) {
   return (
     <Tooltip
       content={(
@@ -2053,7 +2060,7 @@ function SwatchTooltip({ activeColor, children, color }: { activeColor: string; 
             <span className="flex-1" style={{ backgroundColor: activeColor }} />
             <span className="flex-1" style={{ backgroundColor: color }} />
           </span>
-          <span className="font-medium">{colorName(color)}</span>
+          <span className="font-medium">{name ?? colorName(color)}</span>
           <span className="numeric text-secondary">{color.toUpperCase()}</span>
         </span>
       )}
