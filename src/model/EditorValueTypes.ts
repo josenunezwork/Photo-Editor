@@ -121,6 +121,8 @@ export interface DuplicateLayerOptions {
   name?: string;
   /** Layer via Copy: with a selection on one raster layer, copy only the selected pixels. */
   fromSelection?: boolean;
+  /** With `fromSelection`: also take those pixels out of the layer they came from, in the same History step. */
+  cut?: boolean;
   /** Put the copies here, as a drop would, instead of above their sources. */
   dropAt?: { readonly targetId: string; readonly position: LayerDropPosition };
   /** Copy exactly these layers, and let `place` move the copies, in the same History step. `copyIds` leads from a layer to its copy. */

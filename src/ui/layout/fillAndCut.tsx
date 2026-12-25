@@ -1,0 +1,74 @@
+import { useEffect } from 'react';
+import { create } from 'zustand';
+
+import { toggleSelectionEdges } from '@/lib/shell/selectionEdges';
+import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
+import type { ShowNotification } from '@/lib/platform/notifications';
+import { SHORTCUTS } from '@/lib/shell/shortcutLabels';
+import type { Selection } from '@/model/Selection';
+import { useEditorStore, type ActiveEditTarget } from '@/state/editorStore';
+import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
+import { toolPressBlock } from '@/ui/canvas/hooks/toolPressBlock';
+import type { DropdownItem } from '@/ui/primitives/Dropdown';
+
+import { retryableSurface } from './LazySurfaceBoundary';
+
+const COPY = {
+  cut: 'Selection cut to a new layer',
+  misses: 'The selection does not overlap the active layer.',
+  noSelection: 'Make a selection first',
+} as const;
+
+/** Why the active layer's pixels cannot be changed now, in the words the Fill tool uses on the photo. */
+function pixelRefusal(activeEditTarget: ActiveEditTarget | null): string | null {
+  const { document, quickMaskActive } = useEditorStore.getState();
+  return fullResolutionBlockReason(document?.id)
+    ?? toolPressBlock({ activeEditTarget, activeTool: 'bucket', document, quickMaskActive, settingSource: false })?.reason ?? null;
+}
+
+/** Layer via Cut: the selected pixels leave the layer for a new one above it, in one Undo step. */
+export function cutSelectionToLayer(notify: ShowNotification | undefined): void {
+  const before = useEditorStore.getState();
+  if (!before.document) return;
+  const refusal = before.document.selection?.bounds ? pixelRefusal(null) : COPY.noSelection;
+  if (refusal) { notify?.(refusal, 'info'); return; }
+  const warning = before.documentByteAdmissionWarning?.id ?? 0;
+  before.duplicateActiveLayer({ cut: true, fromSelection: true }, false);
+  const after = useEditorStore.getState();
+  if (after.document !== before.document) showDocumentEditSuccess(notify, COPY.cut, before);
+  else if ((after.documentByteAdmissionWarning?.id ?? 0) === warning) notify?.(COPY.misses, 'info');
+}
+
+const useFillDialog = create<{ open: boolean; used: boolean }>(() => ({ open: false, used: false }));
+
+export function openFillDialog(notify: ShowNotification | undefined): void {
+  const refusal = pixelRefusal(useEditorStore.getState().activeEditTarget);
+  if (refusal) notify?.(refusal, 'info');
+  else useFillDialog.setState({ open: true, used: true });
+}
+
+const FillDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/FillDialog')).FillDialog }), 'Fill');
+const setOpen = (open: boolean) => useFillDialog.setState({ open });
+
+export function FillDialogMount() {
+  const { open, used } = useFillDialog();
+  useEffect(() => () => useFillDialog.setState({ open: false, used: false }), []);
+  return used ? <FillDialog onOpenChange={setOpen} open={open} /> : null;
+}
+
+/** The View menu with Selection Edges after Pixel Grid. */
+export function withSelectionEdges<Menu extends { items: DropdownItem[] }>(selection: Selection | null | undefined, hidden: boolean, notify: ShowNotification | undefined, menu: Menu): Menu {
+  const { items } = menu;
+  const at = items.findIndex((item) => 'commandId' in item && item.commandId === 'editor.view.toggle-pixel-grid') + 1;
+  const row: DropdownItem = {
+    checked: Boolean(selection?.bounds) && !hidden,
+    commandId: 'editor.view.toggle-selection-edges',
+    disabled: !selection?.bounds,
+    disabledReason: COPY.noSelection,
+    label: 'Selection Edges',
+    onSelect: () => { if (selection?.bounds) toggleSelectionEdges(selection, notify); },
+    shortcut: SHORTCUTS.selectionEdges,
+    standaloneToggle: true,
+  };
+  return { ...menu, items: [...items.slice(0, at), row, ...items.slice(at)] };
+}
