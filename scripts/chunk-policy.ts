@@ -579,7 +579,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/homography.ts',
   'src/lib/image/documentColorSettings.ts',
   'src/lib/layer/layerAlign.ts',
-  'src/lib/layer/layerAlignment.ts',
+  'src/lib/layer/layerArrange.ts',
   'src/lib/layer/layerBlendPreview.ts',
   'src/lib/layer/layerContentBounds.ts',
   'src/lib/layer/layerContentGeometry.ts',
@@ -711,7 +711,6 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/slices/channelsSlice.ts',
   'src/state/slices/colorSamplerSlice.ts',
   'src/state/slices/guideSlice.ts',
-  'src/state/slices/layerAlignmentSlice.ts',
   'src/state/slices/layerMaskSlice.ts',
   'src/state/slices/layerPlacementSlice.ts',
   'src/state/slices/layerStackSlice.ts',
@@ -1376,7 +1375,6 @@ export const EFFECT_SETTINGS_REUSE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['effec
 export const EXPORT_DELIVERY_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['export-delivery-review'] as const);
 export const HISTORY_RETURN_ON_DEMAND_CHUNK_NAMES = Object.freeze(['history-return'] as const);
 export const PALETTE_EXTRACTION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['palette-extraction'] as const);
-export const LAYER_ALIGNMENT_ON_DEMAND_CHUNK_NAMES = Object.freeze(['layer-alignment'] as const);
 export const CHANNEL_MIXER_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['channel-mixer-review'] as const);
 export const LIBRARY_VERSION_REVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['library-version-review'] as const);
 export const SAVED_SELECTION_MANAGEMENT_ON_DEMAND_CHUNK_NAMES = Object.freeze(['saved-selection-management'] as const);
@@ -1937,10 +1935,6 @@ export function marketplaceBatchOnDemandChunkRoot(name: string): string | null {
 }
 export function paletteExtractionOnDemandChunkRoot(name: string): string | null {
   return (PALETTE_EXTRACTION_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
-}
-
-export function layerAlignmentOnDemandChunkRoot(name: string): string | null {
-  return (LAYER_ALIGNMENT_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
 }
 
 export function channelMixerReviewOnDemandChunkRoot(name: string): string | null {

@@ -75,8 +75,8 @@ export async function findThingInLayer(renderer: Compositor, layer: Layer, signa
       return edge?.hasHardOutline(subject, width, height) ? edge.fitHardCutoutEdge(subject, renderer.captureCompositeSample(alone, fullEdge)) : subject;
     },
     finish: async (_source, subject) => {
-      const last = await import('@/lib/selection/subjectFinish').catch(() => null);
-      return last ? last.finishFoundSubject(subject, width, height, {
+      const { finishSubject } = await import('./subjectCutoutWorkerClient');
+      return finishSubject(subject, width, height, {
         preview: () => sample(1500),
         full: () => sample(fullEdge),
         refine: async (seed, grid) => {
@@ -86,7 +86,7 @@ export async function findThingInLayer(renderer: Compositor, layer: Layer, signa
           const { refineFullSubjectCutout } = await import('@/lib/automation/agent/creativePartner/regions/subjectCutoutFull');
           return photo && refineFullSubjectCutout(width, height, photo.data, seed, grid, signal);
         },
-      }) : subject;
+      }, signal).catch(() => subject);
     },
     publish: (_source, whole) => {
       const selection = withoutPartsAside(whole);
