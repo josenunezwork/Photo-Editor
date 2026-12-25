@@ -1,5 +1,7 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
 
+import { takeWordsForSearch } from '@/lib/shell/searchFromMenu';
+
 /**
  * Search Commands loads on its first open, and people type the moment they press its keys. Until a dialog is there to
  * take them, those letters would reach the tools behind it ("blur" picks the Brush), so they are kept for the search.
@@ -8,7 +10,7 @@ export function usePaletteHeadStart(open: boolean): () => string {
   const typed = useRef('');
   useLayoutEffect(() => {
     if (!open) return;
-    typed.current = '';
+    typed.current = takeWordsForSearch();
     const keep = (event: KeyboardEvent) => {
       if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
       // The search itself, or the notice that it could not load. The wait has a Close of its own, reached with Tab.

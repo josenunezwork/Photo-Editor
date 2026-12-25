@@ -155,6 +155,7 @@ import { closeLayerUngroupQuestion, ungroupOrAsk, useLayerUngroupQuestion } from
 import { closeLayerMaskReview, requestLayerMaskReview, useLayerMaskReviewStore } from '@/ui/dialogs/layerMaskReviewStore';
 import { LayerMaskReviewLoadBoundary, LayerMaskReviewLoadFailureNotice } from '@/ui/dialogs/LayerMaskReviewLoadBoundary';
 import { usePaletteFocusReturn } from './menuBar/usePaletteFocusReturn';
+import { keepWordsForSearch } from '@/lib/shell/searchFromMenu';
 import { usePaletteHeadStart } from './menuBar/usePaletteHeadStart';
 import { paletteDisabledReason as resolvePaletteDisabledReason, type PaletteDisabledReasonContext } from '@/ui/layout/menuBar/paletteDisabledReason';
 import { layerSetTarget } from '@/lib/layer/layerSetTransform';
@@ -489,6 +490,7 @@ export function MenuBar() {
   const [hasCustomProSplit, setHasCustomProSplit] = useState(hasSavedProPanelDockSplit);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const paletteTypedAhead = usePaletteHeadStart(commandPaletteOpen);
+  const searchAllCommands = useCallback((words: string) => { keepWordsForSearch(words); setCommandPaletteOpen(true); }, []);
   const { visit: openDocumentsVisit, showOpenDocuments, closeOpenDocuments,
     loadFailed: openDocumentsLoadFailed, failOpenDocumentsLoad, dismissOpenDocumentsLoadFailure } = useOpenDocumentsLauncher();
   const commandPaletteSearchRef = useRef<CommandPaletteSearchSnapshot | null>(null);
@@ -1952,7 +1954,7 @@ export function MenuBar() {
         : !activeLayer
         ? 'Select a layer first'
         : !activeLayer.clipToBelow && !activeLayerCanClip
-          ? 'Place the layer above a raster layer or group first'
+          ? 'Needs a pixel layer or group below it'
           : undefined,
       label: activeLayer?.clipToBelow ? 'Release Clipping Mask' : 'Create Clipping Mask',
       shortcut: SHORTCUTS.toggleClippingMask,
@@ -3258,6 +3260,7 @@ export function MenuBar() {
                 label={menu.label}
                 onHorizontalExit={handleMenuHorizontalExit}
                 onOpenChange={handleMenuOpenChange}
+                onSearchAll={searchAllCommands}
                 onTriggerFocus={handleMenuTriggerFocus}
                 onTriggerKeyDown={handleMenuTriggerKeyDown}
                 onTriggerPointerEnter={handleMenuTriggerPointerEnter}
@@ -3460,7 +3463,7 @@ export function MenuBar() {
             replacesOpenedFile={hasOpenedProjectFile}
             copyReason={detachedProjectName ? PROJECT_LINKED_COPY.photoRemoved(detachedProjectName) : undefined}
           />
-          <ShortcutsDialog open={shortcutsDialogOpen} onOpenChange={setShortcutsDialogOpen} />
+          <ShortcutsDialog open={shortcutsDialogOpen} onOpenChange={setShortcutsDialogOpen} onSearchAll={searchAllCommands} />
         </SeparateSuspense>
       ) : null}
       {badgePanelOpen || badgePanelMounted ? <BadgePanel onOpenChange={useBadgePanelStore.getState().setOpen} open={badgePanelOpen && hasDocument} /> : null}

@@ -606,6 +606,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/adjustPanelState.ts',
   'src/lib/shell/savedColors.ts',
   'src/lib/shell/shortcutAria.ts',
+  'src/lib/shell/searchFromMenu.ts',
   'src/lib/shell/shortcutBoundaries.ts',
   'src/lib/shell/shortcutLabels.ts',
   'src/lib/shell/toolSizeLimits.ts',
