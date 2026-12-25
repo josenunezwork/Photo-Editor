@@ -23,11 +23,14 @@ interface SelectedEffectToolbarProps {
   readonly onAction: (action: 'up' | 'down' | 'duplicate' | 'delete' | 'reset' | 'strength') => void;
   readonly onBack: () => void;
   readonly onReveal: () => void;
-  /** The last adjustment change, shown as the status line, up to two lines; undo it with Edit › Undo (⌘Z). */
+  /** The last adjustment change, read out only; undo it with Edit › Undo (⌘Z). */
   readonly undoLabel: string | null;
   /** Ignored: the toolbar's Undo text button is gone (Edit › Undo does the same). */
   readonly onUndo?: () => void;
+  /** A refusal or an unconfirmed change: the one status that is shown. */
   readonly message: string;
+  /** What a drag is doing or did. Read out only: a line that came and went would move the list under the pointer. */
+  readonly outcome: string;
 }
 
 /** One named row of the actions menu. Refused, it stays reachable and its tooltip says why. */
@@ -58,7 +61,7 @@ export function ManagementRow({ icon: Icon, label, onClick, refusal, text }: {
   );
 }
 
-export function SelectedEffectToolbar({ management, stateToggle, node, index, total, filtering, hidden, known, onAction, onBack, onReveal, undoLabel, message }: SelectedEffectToolbarProps) {
+export function SelectedEffectToolbar({ management, stateToggle, node, index, total, filtering, hidden, known, onAction, onBack, onReveal, undoLabel, message, outcome }: SelectedEffectToolbarProps) {
   const detailsRef = useRef<HTMLDetailsElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const nodeId = node?.id ?? null;
@@ -93,8 +96,10 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
   const definition = known && node ? getOpDefinition(node.type) : null;
   const label = (definition && opDisplayLabel(definition.type)) ?? node?.type ?? '';
   // An undo offer that only repeats the selected adjustment's name says nothing the title does not.
-  const status = message || (undoLabel && !(node && undoLabel === label) ? undoLabel : '');
-  if (!node && !status) return null;
+  const spoken = outcome || (undoLabel && !(node && undoLabel === label) ? undoLabel : '');
+  const switchedOff = Boolean(node && known && !node.enabled && !node.disabledReason);
+  const subline = [node?.area ? ADJUSTMENT_LIST_COPY.selectedArea : '', switchedOff ? ADJUSTMENT_LIST_COPY.hiddenNow : ''].filter(Boolean).join(' · ');
+  if (!node && !message) return spoken ? <p aria-live="polite" className="sr-only" role="status">{spoken}</p> : null;
   // A 3D LUT's full reset also clears its file reference, so it stays behind the menu with its warning.
   const lut = node?.type === '3d-lut';
   const resetRefusal = !node || lut ? null : !known ? ADJUSTMENT_LIST_COPY.unavailableHelp
@@ -108,11 +113,12 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
         </TooltipIconButton>
         <div className="min-w-0 flex-1 self-center px-1">
           {/* The list below shows the place in the stack; screen readers hear it here. */}
-          <div className="min-w-0 break-words text-[12px] font-semibold leading-4 text-primary" data-effect-title="">
+          {/* With its second line the title is as tall as the buttons beside it, so hiding an adjustment moves nothing. */}
+          <div className={clsx('min-w-0 break-words text-[12px] font-semibold text-primary', subline ? 'leading-[14px]' : 'leading-4')} data-effect-title="">
             <span className="mr-1.5 min-w-0 break-words" title={label}>{label}<span className="sr-only">, </span></span>
             <span className="sr-only">{effectStackPositionText(index + 1, total)}</span>
           </div>
-          {node.area ? <div className="text-[11px] leading-4 text-secondary">{ADJUSTMENT_LIST_COPY.selectedArea}</div> : null}
+          {subline ? <div className="text-[11px] leading-[14px] text-secondary" title={switchedOff ? ADJUSTMENT_LIST_COPY.disabledHelp : undefined}>{subline}</div> : null}
         </div>
         {stateToggle}
         {!lut ? <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={resetRefusal !== null} label={adjustmentListActionLabel('reset', label)} onClick={() => onAction('reset')} side="bottom" size="sm" tooltip={resetRefusal ?? ADJUSTMENT_LIST_COPY.resetDefaults}>
@@ -167,10 +173,11 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
         </details>
       </div>
       {!known ? <p className="text-[11px] leading-4 text-secondary">{ADJUSTMENT_LIST_COPY.unavailableHelp}</p>
-        : !node.enabled && !node.disabledReason ? <p className="text-[11px] leading-4 text-secondary">{ADJUSTMENT_LIST_COPY.disabledHelp}</p> : null}
+        : switchedOff ? <p className="sr-only">{ADJUSTMENT_LIST_COPY.disabledHelp}</p> : null}
       </> : null}
-      {status ? <div className="flex min-h-7 items-start gap-2 [@media(pointer:coarse)]:min-h-11">
-        <p aria-live="polite" className="min-w-0 flex-1 line-clamp-2 break-words py-1 text-[11px] leading-4 text-secondary" role="status">{status}</p>
+      {spoken ? <p aria-live="polite" className="sr-only" role="status">{spoken}</p> : null}
+      {message ? <div className="flex min-h-7 items-start gap-2 [@media(pointer:coarse)]:min-h-11">
+        <p aria-live="polite" className="min-w-0 flex-1 line-clamp-2 break-words py-1 text-[11px] leading-4 text-secondary" role="status">{message}</p>
       </div> : null}
     </div>
   );
