@@ -42,6 +42,7 @@ export let spotHealDabRect: CanvasEditing['spotHealDabRect'];
 export let spotHealEdgeDabRect: CanvasEditing['spotHealEdgeDabRect'];
 export let spotHealSearchHasRoom: CanvasEditing['spotHealSearchHasRoom'];
 export let spotHealSearchRect: CanvasEditing['spotHealSearchRect'];
+export let spotHealSourceFits: CanvasEditing['spotHealSourceFits'];
 export let spotHealSourceRegionIsOpaque: CanvasEditing['spotHealSourceRegionIsOpaque'];
 export let calmHealRim: CanvasEditing['calmHealRim'];
 export let DEFAULT_DECIMATION_TOLERANCE: CanvasEditing['DEFAULT_DECIMATION_TOLERANCE'];
@@ -128,7 +129,7 @@ export function loadCanvasEditing(): Promise<void> {
       strokeCoverageStore, strokeDirtyRect, strokeHasCoverage, strokePendingDirtyRect, strokeSelectionClip,
       blendHealChannel, blendHealPixelOver, healRegion, preloadHealWasm, applyLiquifyPath, composeQuickMaskSelection,
       largestFittingHealDiameter, SPOT_HEAL_AUTOMATIC_MAX_RADIUS, SPOT_HEAL_MAX_REDUCTION, spotHealAutomaticSearchPlan, spotHealDabRect,
-      spotHealEdgeDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceRegionIsOpaque, calmHealRim,
+      spotHealEdgeDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceFits, spotHealSourceRegionIsOpaque, calmHealRim,
       DEFAULT_DECIMATION_TOLERANCE, LivewireWorkerHost, buildCostMap, computeLivewireLinkField, decimatePath,
       livewireRegion, regionContainsPoint, regionExceedsBudget, traceLivewirePath, contextReopenAvailable,
       reopenContextFromSources, restoreContextFromCheckpoint, brushOptionsForRasterEffect, cloneSessionMachine,

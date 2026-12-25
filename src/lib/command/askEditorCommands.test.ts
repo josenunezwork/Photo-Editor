@@ -256,11 +256,13 @@ describe('an arrow on the photo', () => {
   const offered = (words: string) => askEditorCommands([...commands, arrow], words).map(command => command.id);
 
   it.each(['draw an arrow to the handle', 'add an arrow', 'Please draw an arrow to the handle', 'put a red arrow pointing at the lid',
-    'draw a big red arrow to the handle and the lid', 'can you point an arrow at the lock?', 'draw arrow'])('offers the editor’s own arrow for “%s”', words => {
+    'draw a big red arrow to the handle and the lid', 'can you point an arrow at the lock?', 'draw arrow',
+    'make an arrow to the lid', 'make me a red arrow', 'give it an arrow', 'add arrows', 'add red arrow above the text'])('offers the editor’s own arrow for “%s”', words => {
     expect(offered(words)).toEqual([arrow.id]);
   });
 
-  it.each(['remove the arrow', 'make the arrow bigger', 'draw an arrow to the handle and brighten the photo'])('does not offer it for “%s”', words => {
+  it.each(['remove the arrow', 'make the arrow bigger', 'draw an arrow to the handle and brighten the photo',
+    'make arrow bigger', 'make arrows red', 'add text above arrow', 'make this arrow red', 'make an arrow bigger', 'put a label near an arrow', 'add text under arrows'])('does not offer it for “%s”', words => {
     expect(offered(words)).not.toContain(arrow.id);
   });
 });
