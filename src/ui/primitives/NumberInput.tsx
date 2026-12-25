@@ -90,6 +90,12 @@ function unitRoom(unit: string, inset: number): string {
   return `calc(${digits.toFixed(2)}ch + ${(inset + (/^[%°×]/.test(unit) ? 1 : 4)).toString()}px)`;
 }
 
+/** An inline field's widest width is meant for the figure, so the unit's room comes on top: "stops" left 0.05 no place. */
+function unitStyle(unit: string, variant: 'field' | 'inline'): CSSProperties {
+  const paddingRight = unitRoom(unit, variant === 'inline' ? 6 : 8);
+  return variant === 'inline' ? { paddingRight, maxWidth: `calc(8ch + ${paddingRight})` } : { paddingRight };
+}
+
 /** What a native number input tells a screen reader by itself and a text one does not. */
 function spinValue({ max, min, value }: Pick<NumberInputProps, 'max' | 'min' | 'value'>) {
   const number = (entry: unknown) => (entry === undefined || entry === '' || !Number.isFinite(Number(entry)) ? undefined : Number(entry));
@@ -218,7 +224,7 @@ export const NumberInput = forwardRef<HTMLLabelElement, NumberInputProps>(functi
       } : onKeyDown}
       onWheel={ariaDisabled ? undefined : onWheel}
       readOnly={ariaDisabled || readOnly}
-      style={unit || range ? { ...(unit ? { paddingRight: unitRoom(unit, variant === 'inline' ? 6 : 8) } : null), ...range, ...props.style } : props.style}
+      style={unit || range ? { ...(unit ? unitStyle(unit, variant) : null), ...range, ...props.style } : props.style}
     />
   );
   // The tooltip is anchored on the <input>, the element that takes focus, so the focused
