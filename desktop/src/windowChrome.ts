@@ -1,3 +1,5 @@
+import { APP_NAME } from './brand';
+
 // The app's own top row as the Mac title bar: the traffic lights sit in it and its empty parts drag the window.
 // The page is unchanged; the style below is added by the shell, so a browser never sees it.
 
@@ -137,8 +139,7 @@ export function attachWindowChrome(window: ChromeWindow): (look: WindowLook) => 
   };
 }
 
-// The page's title is `• photo — GIMPshop Web` (src/lib/shell/windowTitle.ts); a run puts its progress in front.
-const PAGE_APP_NAME = 'GIMPshop Web';
+// The page's title is `• photo — APP_NAME` (src/lib/shell/windowTitle.ts); a run puts its progress in front.
 const MAX_TITLE_LENGTH = 120;
 /** Control characters, line ends and the marks that turn text around: a photo's name could otherwise rewrite the title. */
 const TITLE_NOISE = /[\p{Cc}\p{Zl}\p{Zp}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
@@ -148,8 +149,8 @@ const UNSAVED_MARK = /^((?:● Ready — )?(?:\d{1,3}% · )?)• /u;
 export function windowTitleParts(pageTitle: string, appName: string): { readonly title: string; readonly edited: boolean } {
   const clean = pageTitle.replace(TITLE_NOISE, '');
   const named = clean.replace(UNSAVED_MARK, '$1');
-  const suffix = ` — ${PAGE_APP_NAME}`;
-  const title = named.endsWith(suffix) ? named.slice(0, -suffix.length) : named.replace(PAGE_APP_NAME, appName);
+  const suffix = ` — ${APP_NAME}`;
+  const title = named.endsWith(suffix) ? named.slice(0, -suffix.length) : named.replace(APP_NAME, appName);
   const letters = [...title.trim()];
   const short = letters.length > MAX_TITLE_LENGTH ? `${letters.slice(0, MAX_TITLE_LENGTH - 1).join('')}…` : letters.join('');
   return { title: short || appName, edited: named !== clean };

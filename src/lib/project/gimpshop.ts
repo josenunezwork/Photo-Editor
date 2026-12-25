@@ -3,9 +3,8 @@ import { decodeEmbeddedSources, EMBEDDED_SOURCE_PREFIX, encodeEmbeddedSources, p
 import { isEmbeddedSourceId } from '@/model/EmbeddedSource';
 import { isRecord } from '@/lib/guards';
 // The file-kind predicate and the name helpers live outside this module so a
-// shell that only needs to *recognise* a `.gimpshop` file never pulls the
-// archive reader/writer onto the boot path. Re-exported here so every existing
-// `@/lib/project/gimpshop` importer keeps its spelling.
+// shell that only needs to *recognise* a `.gimpshop` file never pulls the archive
+// reader/writer onto the boot path. Re-exported so every importer keeps its spelling.
 export {
   isGimpshopProjectFile,
   projectDownloadName,
@@ -18,6 +17,7 @@ import { strFromU8, strToU8, zipSync, type Zippable } from 'fflate';
 import { BLEND_MODES } from '@/engine/blendModes';
 import { getOpDefinition, hasOp, isOpParamValue } from '@/engine/ops/registry';
 import type { ReadbackPixels } from '@/engine/Compositor';
+import { APP_NAME, A_SHORT_NAME } from '@/lib/brand';
 import { createDocument, type Document } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
 import type { Annotation } from '@/model/Annotation';
@@ -739,8 +739,8 @@ function parseManifest(value: unknown): GimpshopManifest {
       && manifest.version > ADJUSTMENT_AREA_PROJECT_VERSION;
 
     throw new Error(forward
-      ? 'Unsupported .gimpshop project version. This project was written by a newer build of GIMPshop Web — reload the page to update, then open it again.'
-      : 'Unsupported .gimpshop project version. This file does not declare a .gimpshop format version this build can read, so it may be corrupt or not a GIMPshop project.');
+      ? `Unsupported .gimpshop project version. This project was written by a newer build of ${APP_NAME} — reload the page to update, then open it again.`
+      : `Unsupported .gimpshop project version. This file does not declare a .gimpshop format version this build can read, so it may be corrupt or not ${A_SHORT_NAME} project.`);
   }
 
   if (!Array.isArray(layersValue)) {

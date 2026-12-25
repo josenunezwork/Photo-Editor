@@ -10,6 +10,8 @@ import { proposeStraightenForDocument } from '@/tools/cropGeometry';
 import { cutoutDoubt, type CutoutDoubt } from '@/tools/paint/cutoutMend';
 import { proposeSureStraighten, SURE_STRAIGHTEN_SAMPLE_EDGE } from '@/tools/sureStraighten';
 
+import type { CutoutConcern, FoundCutout } from './secondLook';
+
 const SAMPLE_EDGE = 1280;
 /** Below this nobody sees that a photo leans, and turning it would only soften it. */
 const LEAST_TURN = 0.2 * Math.PI / 180;
@@ -56,15 +58,27 @@ export function looksLikeProductPhoto(sample: ShopReadySample): boolean {
 
 const linear = (level: number) => { const c = level / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
 
-/** What a light, nearly grey backdrop says about the light. A coloured or dark one says nothing, so the light stays. */
-export function lightFrom(backdrop: ShopReadyBackdrop | null): ShopReadyLight | null {
+/** A backdrop with more colour than this may be painted so: it says nothing about the light. */
+const GREY = 6;
+/** The most a photo is lightened, and how light the product's own light parts may get: white on white has no outline. */
+const MOST_STOPS = 0.2, LIGHTEST = 0.88;
+
+/**
+ * How much lighter a grey backdrop, meant to be white, says the photo may be. Never its colour: that may be the
+ * backdrop's own, and a product turned another colour is sent back. `product` is the photo with the product's alpha.
+ */
+export function lightFrom(backdrop: ShopReadyBackdrop | null, product: ShopReadySample | null): ShopReadyLight | null {
   if (!backdrop?.plain) return null;
-  const { shade } = backdrop;
-  const top = Math.max(...shade), low = Math.min(...shade);
-  if (low < 150 || top - low > 26) return null;
-  const gain = (level: number) => (top - low < 3 ? 1 : Math.round(100 * top / level) / 100);
-  const stops = Math.min(0.35, Math.log2(0.96 / linear(top)));
-  return { gains: [gain(shade[0]), gain(shade[1]), gain(shade[2])], stops: stops < 0.05 ? 0 : Math.round(stops * 20) / 20 };
+  const top = Math.max(...backdrop.shade), low = Math.min(...backdrop.shade);
+  if (low < 150 || top - low > GREY) return null;
+  const counts = new Uint32Array(256);
+  let kept = 0;
+  if (product) for (let at = 0; at < product.data.length; at += 4) if (product.data[at + 3]! > 200) { counts[Math.max(product.data[at]!, product.data[at + 1]!, product.data[at + 2]!)]! += 1; kept += 1; }
+  let lightest = 255;
+  for (let over = counts[255]!; lightest > 1 && over < kept * 0.02; over += counts[lightest]!) lightest -= 1;
+  const room = kept ? Math.log2(LIGHTEST / linear(lightest)) : 0;
+  const stops = Math.min(MOST_STOPS, Math.log2(0.96 / linear(top)), room);
+  return { stops: stops < 0.05 ? 0 : Math.floor(stops * 20) / 20 };
 }
 
 /** A hard shadow is dark, grey, smooth, and a good part of what was cut out; the rest is not dark, or the product itself is. */
@@ -187,7 +201,7 @@ export function measureShopReady(document: Document, layer: Layer, product: Sele
     facts: {
       layerId: layer.id,
       turn: Math.abs(turn) < LEAST_TURN ? 0 : turn,
-      light: lightFrom(backdrop),
+      light: lightFrom(backdrop, shownAlpha ? shown : null),
       cutout: product && coverage && alpha ? { coverage, outline: shopReadyOutline(product), sample: { width, height, data } } : null,
     },
   };
@@ -207,20 +221,20 @@ export interface ShopReadyJudged {
   readonly found: Selection | null;
   readonly doubt: CutoutDoubt | null;
   /** What is not sure about a cut-out that was found without a doubt. */
-  readonly concern: 'ground' | 'shade' | null;
+  readonly concern: CutoutConcern | null;
   /** The cut-out can be used without a person looking at it first. */
   readonly sure: boolean;
 }
 
 /** Whether what was found can go on white as it is. `own` is a cut-out a person made. Null when the photo cannot be read. */
-export function judgeShopReady(document: Document, layer: Layer, cutout: { readonly selection: Selection | null; readonly doubt: CutoutDoubt | null },
+export function judgeShopReady(document: Document, layer: Layer, cutout: FoundCutout,
   own: boolean, renderer: Compositor): ShopReadyJudged | null {
   const product = cutout.doubt?.kind === 'parts' && cutout.selection ? withoutCornerMarks(cutout.selection) : null;
   const found = product ?? cutout.selection, doubt = product ? cutoutDoubt(product, false) : cutout.doubt;
   const measured = measureShopReady(document, layer, found, renderer);
   if (!measured) return null;
   // On a floor or a table a wrong edge is easily missed, so a person looks at that cut-out first.
-  const concern = own || doubt ? null : !measured.backdrop?.plain ? 'ground' : measured.hardShade ? 'shade' : null;
+  const concern = own || doubt ? null : cutout.concern !== undefined ? cutout.concern : !measured.backdrop?.plain ? 'ground' : measured.hardShade ? 'shade' : null;
   const sure = measured.facts.cutout !== null && !doubt && !concern;
   // What lies round a doubtful product may be more of it, so it says nothing about the light.
   return { facts: sure ? measured.facts : { ...measured.facts, light: null }, found, doubt, concern, sure };

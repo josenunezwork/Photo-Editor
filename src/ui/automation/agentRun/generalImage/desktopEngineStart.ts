@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { getPlatformHost, type EngineRestartOutcome, type PlatformBackgroundSection, type PlatformEngineSection } from '@/lib/platform/host/platformHost';
 import type { DesktopEngineSetup, DesktopEngineState } from '@/lib/platform/host/desktopBridgeContract';
 import { generalImageConnection } from './generalImageConnection';
@@ -29,7 +30,7 @@ export interface DesktopEngineView {
 export interface PersonClick { readonly type: string }
 
 export const DESKTOP_ENGINE_COPY = Object.freeze({
-  'not-configured': 'This app’s image engine is missing. Reinstall GIMPshop.',
+  'not-configured': `This app’s image engine is missing. Reinstall ${APP_SHORT_NAME}.`,
   // A development build that runs the engine from a repository checkout (`engine.setup` runtime `repo`) keeps the old help.
   devNotConfigured: 'This app isn’t set up to start the image engine yet.',
   notConfiguredWhere: 'Put a desktop.json file naming the engine’s folder in the app’s data folder (Library/Application Support/GIMPshop Desktop on a Mac), then start the engine.',

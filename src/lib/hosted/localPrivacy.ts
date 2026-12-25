@@ -1,3 +1,4 @@
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { removeUnusedImportedOriginals } from '@/lib/library/importedOriginals';
 import {
   clearCreativeExampleDataV1,
@@ -17,7 +18,7 @@ export const WORKSPACE_ERASE_EVENT = 'gimpshop:workspace-erase';
 /** The only databases found by listing, so the ones a failed listing leaves unknown. */
 const OPEN_PHOTO_DATABASES = 'gimpshop-resource-pages-';
 /** A window that stays open keeps its work in memory and may store some of it again. */
-const OTHER_WINDOWS = 'work in other open GIMPshop tabs';
+const OTHER_WINDOWS = `work in other open ${APP_SHORT_NAME} tabs`;
 /** Time for the other windows to hear of the erase and stop storing, before their stores go. */
 const OTHER_WINDOWS_STOP_MS = 300;
 const DELETE_TIMEOUT_MS = 2_000;

@@ -1,3 +1,4 @@
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import type { ProjectPhotoConflictOrigin } from '@/lib/library/projectPhotoHead';
 import { StorageFullError } from '@/lib/platform/storageFullCopy';
@@ -33,7 +34,7 @@ export const PROJECT_LINKED_COPY = {
   renderedMeaning: 'A rendered version keeps the appearance in one layer. The original file stays available.',
   saveMeaning: 'Save a version of this photo. Existing versions and the original file stay available.',
   saving: 'Saving edit…', failed: 'The edit could not be saved. It remains in its editor tab. Try again.',
-  unreadableProject: 'This edit was not saved. The project holds something this version of GIMPshop can’t read, and saving could lose it. Your edit is still open in this tab. To keep it, use File > Save a Copy as File… before you reload the page to update GIMPshop.',
+  unreadableProject: `This edit was not saved. The project holds something this version of ${APP_SHORT_NAME} can’t read, and saving could lose it. Your edit is still open in this tab. To keep it, use File > Save a Copy as File… before you reload the page to update ${APP_SHORT_NAME}.`,
   stalePhoto: 'This photo changed in another tab.',
   stalePhotoLocal: 'This photo changed in the project since you opened it.',
   conflictRecoveryUnavailable: 'Your edit is still in its editor tab.',
@@ -43,7 +44,7 @@ export const PROJECT_LINKED_COPY = {
   reloadLatest: 'Reload Latest', saveAsNewVersion: 'Save as New Version',
   reloadFailed: 'The latest photo could not be opened. Your editor tab is still available.',
   reloadMissing: 'The linked file is gone from its folder. Your editor tab is still available.',
-  reloadNoAccess: 'GIMPshop no longer has access to the linked folder. Your editor tab is still available.',
+  reloadNoAccess: `${APP_SHORT_NAME} no longer has access to the linked folder. Your editor tab is still available.`,
   changed: 'The photo or project changed. Review it and try again.', full: 'This photo has no free version slots. Existing versions were kept.',
   exportTitle: 'Export edited versions or originals?', exportEdited: 'Export Edited Versions', exportOriginals: 'Export Originals',
   exportReadDenied: 'Permission to read the linked original was denied.',

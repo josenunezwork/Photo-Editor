@@ -1,4 +1,5 @@
 import { splitOpVersionedParams } from '@/engine/ops/registry';
+import { patternGrowth } from '@/lib/effect/patternSize';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { findLayerById } from '@/model/Layer';
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
@@ -230,7 +231,7 @@ export function stepAppliedEffect(offer: AppliedEffectOfferV1, direction: Applie
   const node = findLayerById(before.document?.layers, offer.layerId)?.effects.find((effect) => effect.id === offer.nodeId);
   const control = offer.effects.length === 1 && node ? effectStrengthControl(node) : null;
   if (node && control) {
-    const values = Object.entries(steppedEffectParams(node, control, direction, offer.strengthDirections));
+    const values = Object.entries(steppedEffectParams(node, control, direction, offer.strengthDirections, before.document ? patternGrowth(before.document) : 1));
     if (values.length === 1) {
       before.setEffectParam(offer.layerId, node.id, values[0]![0], values[0]![1]);
     } else {

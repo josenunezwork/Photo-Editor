@@ -1,4 +1,5 @@
 import type { CollectionBatchDeliveryOutcome } from '@/lib/automation/generalImage/collection/collectionDeliveryActions';
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const COLLECTION_COPY = {
@@ -84,11 +85,11 @@ export const COLLECTION_COPY = {
   count: (count: number) => countNoun(count, 'photo'),
   someUnreadable: 'A saved collection couldn’t be read. It’s still on this device, unchanged.',
   unreadable: 'A collection this version can’t read',
-  unreadableMeaning: (count: number) => `${count === 1 ? 'It takes' : 'They take'} up ${count === 1 ? 'one' : count} of this project’s two places for collections. Reload the page to update GIMPshop, which may make ${count === 1 ? 'it' : 'them'} readable.`,
+  unreadableMeaning: (count: number) => `${count === 1 ? 'It takes' : 'They take'} up ${count === 1 ? 'one' : count} of this project’s two places for collections. Reload the page to update ${APP_SHORT_NAME}, which may make ${count === 1 ? 'it' : 'them'} readable.`,
   removeUnreadable: 'Remove…',
   removeUnreadableTitle: 'Remove Collection',
   removeUnreadableConfirm: 'Delete for Good',
-  removeUnreadableBody: 'Delete this collection for good? This version of GIMPshop can’t read it, and updating the app might make it readable, so reload the page first if you want to keep it. Its records and retained results are deleted and can’t be brought back. Files already delivered stay in their output folder.',
+  removeUnreadableBody: `Delete this collection for good? This version of ${APP_SHORT_NAME} can’t read it, and updating the app might make it readable, so reload the page first if you want to keep it. Its records and retained results are deleted and can’t be brought back. Files already delivered stay in their output folder.`,
   removeUnreadableFailed: 'The collection could not be deleted. Nothing was changed; try again.',
   removeUnreadableBusy: 'Another tab is using this collection, so nothing was deleted. Close that tab and try again.',
   error: 'The collection is unavailable. Check the project, sources, and paired engine.',

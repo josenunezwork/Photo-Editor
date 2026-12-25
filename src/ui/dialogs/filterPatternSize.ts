@@ -1,18 +1,41 @@
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
-import { patternGrowth } from '@/lib/effect/patternSize';
+import { PLAIN_EDGE, patternGrowth } from '@/lib/effect/patternSize';
 import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
 import { activeLayerOf, layerSourceSize } from '@/model/Layer';
 import type { Document } from '@/model/Document';
 
+/**
+ * Where a filter's window starts, instead of its table's defaults: those stay what a recipe or an agent that names no
+ * settings gets. Marks are written for a photo 1000 px wide.
+ */
+const STARTS: Readonly<Record<string, EditorCommandParameters>> = {
+  cannyEdges: { highPercentile: 0.9 },
+  dehazeImage: { omega: 0.55, smoothRadius: 30 },
+  generateNormalMap: { strength: 3 },
+  inkSketch: { epsilon: 0.35, phi: 8 },
+  oilPaintImage: { radius: 8 },
+  retinexImage: { alpha: 200, beta: 100, clip: 4 },
+  stippleImage: { density: 0.2, dotRadius: 3, iterations: 5 },
+  superpixelMosaic: { compactness: 40 },
+  surfaceBlur: { radius: 6, rangeSigma: 45 },
+};
+
+/** Sizes measured on the reduced copy a filter works on: its longest edge, and the size as a share of that. */
+const COPY_SIZES: Readonly<Record<string, { readonly edge: number; readonly name: string; readonly share: number }>> = {
+  lowPolyImage: { edge: 1600, name: 'cellSize', share: 1 / 52 },
+  superpixelMosaic: { edge: 2048, name: 'regionSize', share: 1 / 32 },
+};
+
 /** Marks a photo action draws at a set number of the photo's own pixels. The other sizes already follow the photo. */
 const MARK_SIZES: Readonly<Record<string, readonly string[]>> = {
+  cannyEdges: ['sigma'],
   crosshatchImage: ['spacing', 'lineWidth'],
   halftoneImage: ['cellSize'],
   inkSketch: ['sigma'],
   stippleImage: ['dotRadius'],
 };
 
-/** How much larger marks start on the active layer than on a photo 2000 px wide. */
+/** How much larger marks start on the active layer than on a photo 1000 px wide. */
 export function markGrowth(document: Document | null): number {
   const layer = activeLayerOf(document);
   if (!layer) return 1;
@@ -34,7 +57,14 @@ export function growMarks(method: string, values: EditorCommandParameters, growt
   return grown;
 }
 
+/** The start before its marks have grown; a preset is laid over it, with pieces that many times the size. */
+export function startDefaults(method: string, growth: number, pieces = 1): EditorCommandParameters {
+  const copy = COPY_SIZES[method];
+  const size = copy && { [copy.name]: Math.max(8, Math.round(Math.min(copy.edge, growth * PLAIN_EDGE) * copy.share * pieces)) };
+  return { ...WHOLE_LAYER_FILTER_PARAMS[method]?.defaults, ...STARTS[method], ...size };
+}
+
 /** The settings a photo action starts with on this photo. */
 export function filterStartValues(method: string, growth: number): EditorCommandParameters {
-  return growMarks(method, WHOLE_LAYER_FILTER_PARAMS[method]?.defaults ?? {}, growth);
+  return growMarks(method, startDefaults(method, growth), growth);
 }

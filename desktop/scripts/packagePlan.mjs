@@ -1,5 +1,10 @@
 // The desktop package, as a pure list of steps. `package.mjs` runs them; the test pins the order,
-// the environment and the refusals. Nothing here touches the disk or starts a process.
+// the environment and the refusals. Nothing here writes to the disk or starts a process.
+
+import { readFileSync } from 'node:fs';
+
+/** The app's name on the disk: `npm run brand` writes it into the package file. */
+export const PRODUCT_NAME = String(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).productName);
 
 /** The fuse values the packaged app must carry, by `@electron/fuses` option name. */
 export const EXPECTED_FUSES = Object.freeze({
@@ -52,7 +57,7 @@ export function packagePlan(options) {
   const { root, desktopDir } = options;
   const web = `${root}/.tmp/desktop-web`;
   const out = `${root}/.tmp/desktop-out`;
-  const app = `${out}/mac-arm64/GIMPshop.app`;
+  const app = `${out}/mac-arm64/${PRODUCT_NAME}.app`;
   return [
     { id: 'refuse-holdout', kind: 'guard', paths: [root, desktopDir, web, out] },
     // `npm run agentic:build` split in its three parts, so the build runs Vite by package path. `vite` and
@@ -81,7 +86,7 @@ export function packagePlan(options) {
     {
       id: 'smoke',
       kind: 'run',
-      command: `${app}/Contents/MacOS/GIMPshop`,
+      command: `${app}/Contents/MacOS/${PRODUCT_NAME}`,
       args: ['--smoke'],
       cwd: out,
       env: {},
@@ -102,7 +107,7 @@ export function packagePlan(options) {
     // No updater: the app carries no `app-update.yml` and its asar holds no `electron-updater`.
     { id: 'check-no-updater', kind: 'no-updater', app },
     // A second instance sharing the first one's data folder must exit at once and open no window.
-    { id: 'single-instance', kind: 'single-instance', app, binary: `${app}/Contents/MacOS/GIMPshop` },
+    { id: 'single-instance', kind: 'single-instance', app, binary: `${app}/Contents/MacOS/${PRODUCT_NAME}` },
     { id: 'report', kind: 'report', app, engine: `${app}/Contents/Resources/engine` },
   ];
 }

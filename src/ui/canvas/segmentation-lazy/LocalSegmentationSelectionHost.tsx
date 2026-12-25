@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { LocalSegmentationSourceBinding } from '@/lib/automation/spatial/localSegmentation';
+import { APP_NAME } from '@/lib/brand';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
@@ -138,7 +139,7 @@ export function LocalSegmentationSelectionHost({
   }, [attempt, createRuntime]);
 
   if (loadFailed) return (
-    <Dialog description="The optional model and its local runtime must be ready before GIMPshop Web can read a composite for review." onOpenChange={(open) => { if (!open) handleClose(); }} open title="Load Local Selection">
+    <Dialog description={`The optional model and its local runtime must be ready before ${APP_NAME} can read a composite for review.`} onOpenChange={(open) => { if (!open) handleClose(); }} open title="Load Local Selection">
       <p className="text-[12px] leading-5 text-secondary">{`${MODEL_START_COPY.needsConnection} ${MODEL_START_COPY.nothingRead} ${MODEL_START_COPY.tryAgain}`}</p>
       <div className={DIALOG_FOOTER_CLASS}>
         <button className="btn btn-quiet focus-ring mo-press min-h-8 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={handleClose} type="button">Use Manual Selection</button>

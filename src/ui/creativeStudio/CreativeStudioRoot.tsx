@@ -7,6 +7,7 @@ import { formatBytes } from '@/lib/document/documentStats';
 import { denseList } from '@/lib/automation/core/exactData';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { BrandPolicyV1, StudioDigest, StudioReferenceRoleV1 } from '@/lib/automation/studio/contracts';
+import { APP_NAME } from '@/lib/brand';
 import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog, Select } from '@/ui/primitives';
 import { ChoiceControl } from '@/ui/primitives/Checkbox';
@@ -113,7 +114,7 @@ function isActuallyVisibleFocusable(element: HTMLElement): boolean {
 }
 
 function reviewFailureCopy(code: string): string {
-  if (code === 'studio-render-recovery-required') return 'Creative Studio could not verify temporary preview cleanup. No document changes were made. Wait for a new canvas generation or reload GIMPshop Web before generating previews again.';
+  if (code === 'studio-render-recovery-required') return `Creative Studio could not verify temporary preview cleanup. No document changes were made. Wait for a new canvas generation or reload ${APP_NAME} before generating previews again.`;
   if (code === 'source-unavailable') return 'Open or create a document before generating local previews.';
   if (code === 'source-stale') return 'The document changed while these previews were being prepared. Generate them again.';
   if (code === 'invalid-input') return 'Review the brief and reference details before generating local previews.';
@@ -128,7 +129,7 @@ function publicationFailureCopy(code: string, intentRetained: boolean): string {
     : 'Tab capacity changed after preparation, so this approval expired. Save and close a tab, then generate and approve fresh previews.';
   if (code === 'memory-capacity-exceeded') return 'This approval was consumed before the live-session memory limit was reached. Save and close a document, then generate and approve fresh previews.';
   if (code === 'source-stale') return 'The source document changed. Generate and approve fresh local previews before creating a document.';
-  if (code === 'recovery-required') return 'Creative Studio could not verify a safe publication rollback. Editing remains blocked until GIMPshop Web is reloaded.';
+  if (code === 'recovery-required') return `Creative Studio could not verify a safe publication rollback. Editing remains blocked until ${APP_NAME} is reloaded.`;
   return 'The editable document could not be created. No Studio result was saved or uploaded; generate and approve fresh previews before trying again.';
 }
 

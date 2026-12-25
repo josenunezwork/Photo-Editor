@@ -1,3 +1,4 @@
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { whenFragment } from '@/lib/shell/timeFormat';
 import { PROJECT_LIFECYCLE_COPY } from '@/ui/projects/projectLifecycleCopy';
@@ -89,7 +90,7 @@ export const UNREADABLE_LOOKS_COPY = Object.freeze({
   removeTitle: 'Remove Look', removeConfirm: 'Remove Look',
   removeBody: (name: string | null, readable: number) => [
     `Remove ${name ? `“${name}”` : 'this look'} from Saved Looks?`,
-    'This version of GIMPshop can’t read it. Updating the app might make it readable, so reload the page first if you want to keep it.',
+    `This version of ${APP_SHORT_NAME} can’t read it. Updating the app might make it readable, so reload the page first if you want to keep it.`,
     ...(readable > 0 ? [`Only the part that can’t be read is removed. The look goes back to the newest of the ${countNoun(readable, 'version')} that can be read.`] : []),
     'It moves to Recently deleted, unchanged. You can restore it until you delete it permanently, which deletes it for good.',
   ].join(' '),
@@ -115,10 +116,10 @@ export const DELETED_LOOKS_COPY = Object.freeze({
   ],
   /** A deleted look no version of which names it. */
   unnamed: UNREADABLE_LOOKS_COPY.title,
-  unreadablePermanentBody: (name: string) => `Permanently delete “${name}”? This version of GIMPshop can’t read it, and updating the app might make it readable. ${END} Photos kept with it stay as they are, and Undo works on them as before.`,
+  unreadablePermanentBody: (name: string) => `Permanently delete “${name}”? This version of ${APP_SHORT_NAME} can’t read it, and updating the app might make it readable. ${END} Photos kept with it stay as they are, and Undo works on them as before.`,
   unreadablePermanentFacts: [
     { label: 'The look', value: 'Deleted for good', tone: 'danger' },
-    { label: 'Updating GIMPshop might have made it readable', tone: 'warn' },
+    { label: `Updating ${APP_SHORT_NAME} might have made it readable`, tone: 'warn' },
     { label: 'This cannot be undone', tone: 'warn' },
     { label: 'Photos kept with it, and Undo on them', value: 'Untouched', tone: 'success' },
   ] as readonly DialogFact[],

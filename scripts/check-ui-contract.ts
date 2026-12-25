@@ -12,8 +12,9 @@
  *     drift over the bare `rounded` utility (identical rendering).
  *  2. Menu/dialog opener labels never use the three-ASCII-dot ellipsis inside
  *     a `label:` / `title:` string — the Unicode `…` (U+2026) is binding.
- *  3. The product name is spelled exactly "GIMPshop Web" wherever a string
- *     literal names it (bans the misspellings, not the absence).
+ *  3. The app's name is never spelled out in a text a person reads: it comes
+ *     from `src/lib/brand.ts`, here and in `desktop/src`. See `brand/nameRule.ts` for
+ *     the stored and exchanged words that hold the old name on purpose.
  *  4. `--danger`-class alert prose: `role="alert"` elements never set
  *     `text-danger` on their body copy (IMP17 Lane G normalized all 14 sites
  *     to primary text inside a danger-tinted card; this pins the pattern).
@@ -84,6 +85,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import ts from 'typescript';
 
+import { appNameRule, DESKTOP_NAME_KEPT, NAME_KEPT } from './brand/nameRule';
+import { brandedFiles } from './brand/words';
 import { openCleanFiles, type CleanFiles } from './clean-files';
 
 import { contrastRatio } from '@/lib/platform/appearance';
@@ -550,12 +553,8 @@ export function buildRules(configSource: string): Rule[] {
       skipComments: true,
       backlog: PLURAL_SPLIT_BACKLOG,
     },
-    // 3 — product-name misspellings inside string literals.
-    {
-      rule: 'the product name is spelled exactly "GIMPshop Web"',
-      pattern: /['"`][^'"`\n]*(?:GimpShop Web|Gimpshop Web|GIMPShop Web|GIMPSHOP Web)[^'"`\n]*['"`]/,
-      extensions: TSX_ONLY,
-    },
+    // 3 — the app's name written out.
+    appNameRule(NAME_KEPT),
     // 4 — alert body copy in text-danger (single-line JSX shape only; the
     // multi-line card pattern this pins renders prose in text-primary).
     {
@@ -2270,8 +2269,8 @@ export function collectViolations(
   return violations;
 }
 
-export function readSourceFiles(repositoryRoot = ROOT): Array<{ file: string; source: string }> {
-  return walk(join(repositoryRoot, 'src')).map((full) => ({
+export function readSourceFiles(repositoryRoot = ROOT, folder = 'src'): Array<{ file: string; source: string }> {
+  return walk(join(repositoryRoot, folder)).map((full) => ({
     file: relative(repositoryRoot, full).replaceAll('\\', '/'),
     source: readFileSync(full, 'utf8'),
   }));
@@ -2367,6 +2366,9 @@ function run(): void {
   const known = openShippingRecord();
   const violations = collectUiContractViolations(rules, readSourceFiles(), configSource, known);
   known.save();
+  violations.push(...collectViolations([appNameRule(DESKTOP_NAME_KEPT)], readSourceFiles(ROOT, 'desktop/src')));
+  const { stale } = brandedFiles(file => readFileSync(join(ROOT, file), 'utf8'));
+  if (stale.length) throw new Error(`${stale.join('\n')}\nFix: npm run brand -- --words`);
 
   if (violations.length > 0) {
     console.error(`check-ui-contract: ${violations.length} violation(s)\n`);
