@@ -8,11 +8,8 @@ import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { CanvasActionsProvider, useCanvasActionsRegistry, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { DocumentTabStrip } from '@/ui/layout/DocumentTabStrip';
-import { setHistoryRecordingDocument } from './HistoryPanelRecording';
+import { endHistoryRecording, startHistoryRecording } from './HistoryPanelRecording';
 
-vi.mock('./recorded-lazy/RecordedAutomationHost', () => ({
-  default: () => <div data-testid="recording-host">Recording stopped</div>,
-}));
 Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
 
 const TABS: DocumentTabSummary[] = [
@@ -36,7 +33,7 @@ function Bridge({ actions, children }: { actions: CanvasActions; children: React
 
 afterEach(() => {
   cleanup();
-  setHistoryRecordingDocument(null);
+  endHistoryRecording();
   useEditorStore.getState().setDocument(null);
   vi.restoreAllMocks();
 });
@@ -54,7 +51,7 @@ describe('History while another tab records', () => {
     const setDoc = (id: string) => useEditorStore.setState({ document: { id } as never });
     setDoc('doc-a');
     const view = render(strip(makeActions('tab-a')));
-    act(() => setHistoryRecordingDocument('doc-a'));
+    act(() => startHistoryRecording('doc-a', []));
     const renamed = TABS.map((tab) => (tab.id === 'tab-a' ? { ...tab, title: 'Other file' } : tab));
     act(() => setDoc('doc-x'));
     view.rerender(strip(makeActions('tab-a', { documentTabs: renamed })));

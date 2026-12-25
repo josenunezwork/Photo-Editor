@@ -193,6 +193,8 @@ export const SAVE_STEPS_EDIT_FIRST_HINT = 'Make an edit before saving steps';
 
 /** The word at the start of the recording bar; the bar's dot and the live step count follow it. */
 export const HISTORY_RECORDING_BAR_LABEL = 'Recording';
+export const HISTORY_RECORDING_STOP_LABEL = 'Stop';
+export const HISTORY_RECORDING_CANCEL_LABEL = 'Cancel recording';
 
 /** The bar's live count: the steps Stop will save, after merged changes are counted once. */
 export function historyRecordingStepCount(count: number): string {
