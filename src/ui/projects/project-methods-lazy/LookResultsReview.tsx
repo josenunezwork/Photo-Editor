@@ -108,6 +108,7 @@ import {
   REVIEW_STOREFRONT_GAP,
   reviewRowScrollTarget,
   reviewSectionColumns,
+  storefrontColumnsClass,
   shouldWindowReviewSection,
   type ReviewWindowViewport,
 } from './projectMethodReviewWindow';
@@ -571,7 +572,7 @@ function WindowedPreparedList({
     const hostTop = isDocumentScrollHost(scrollHost) ? 0 : scrollHost.getBoundingClientRect().top + scrollHost.clientTop;
     const top = Math.round(hostTop - ul.getBoundingClientRect().top);
     const viewportWidth = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : width;
-    const columns = reviewSectionColumns(width, latest.current.storefront, viewportWidth);
+    const columns = reviewSectionColumns(width, latest.current.storefront, viewportWidth, latest.current.sectionRows.length);
     return { width, top, height, columns };
   }, []);
 
@@ -728,7 +729,7 @@ function WindowedPreparedList({
   });
 
   return <ul ref={ulRef} data-testid="drive-review-grid" style={listStyle}
-    className={storefront ? 'grid items-start gap-2 grid-cols-3 md:grid-cols-4 lg:grid-cols-6' : 'grid items-start gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,520px),1fr))]'}
+    className={storefront ? `grid items-start gap-2 ${storefrontColumnsClass(sectionRows.length)}` : 'grid items-start gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,520px),1fr))]'}
     onFocus={event => {
       focusedRefId.current = event.target.closest<HTMLElement>('[data-project-method-result]')?.dataset.projectMethodResult ?? null;
       onFocus(event);
