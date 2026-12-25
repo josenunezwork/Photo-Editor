@@ -139,6 +139,15 @@ export function saveQuickExportPreset(preset: QuickExportPreset): boolean {
   if (!parsed || !QUICK_EXPORT_PRESETS.some(value => value.id === parsed.id)) return false;
   return write(PRESETS_KEY, loadQuickExportPresets().map(value => value.id === parsed.id ? parsed : value));
 }
+
+let requestedPreset: { documentId: string; id: string } | null = null;
+/** Export opens on this preset next time instead of on Last used: `requestExportPreset(document.id, 'shop')`, then open Export. */
+export function requestExportPreset(documentId: string, id: string): void { requestedPreset = { documentId, id }; }
+export function requestedExportPreset(documentId: string): string | null {
+  return requestedPreset?.documentId === documentId ? requestedPreset.id : null;
+}
+export function clearRequestedExportPreset(): void { requestedPreset = null; }
+
 export function loadLastExportPreset(): QuickExportPreset | null { return parsePreset(read(LAST_KEY)); }
 export function loadLastExportMetadata(owner: ExportMetadataOwner): ExportMetadata | undefined {
   const authored = lastAuthoredMetadata;
