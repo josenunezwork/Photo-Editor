@@ -480,11 +480,11 @@ function belongsToPattern(mark: Mark, marks: readonly Mark[], cells: ReadonlyMap
 
 /**
  * 1 for a mark that could be dust, less for one that looks made: a clean disc, a lamp's glint, a ruled line. `dusty` is how
- * surely the photo has dust as wide as `widest` all over, and `starry` whether its light marks are stars or far lamps.
+ * surely the photo has specks as wide as `widest` all over, and `starry` whether its light marks are stars or far lamps.
  */
 function looksAccidental({ mark, background, look }: LoneMark, shrink: number, dusty: number, widest: number, starry: boolean): number {
   let chance = 1;
-  const across = 2 * Math.sqrt(mark.pixels.length / Math.PI), dust = look.across <= widest ? dusty : 0;
+  const across = 2 * Math.sqrt(mark.pixels.length / Math.PI), dust = !mark.long && look.across <= widest ? dusty : 0;
   if (look.colored) chance *= 0.2;
   if (look.freckle) chance *= 0.3;
   if (!mark.dark && background < 110 && (starry ? look.glow > 0.25 || look.across < 3.5 : look.glow > 0.6 && mark.peak >= 90)) chance *= 0.1;
@@ -721,7 +721,9 @@ export function findSpecks(image: SpeckImage): SpeckSearch {
   for (const mark of lines) {
     const hair = mark.long && mark.thickness <= thickest ? traceHair(mark, w, thickest) : null;
     if (!hair || hasCompany(mark, 1.5 * hair.length + largest, lines)) continue;
-    const score = liesOnTop(hair, mark.dark, luma, w, h) * (0.3 + 0.7 * dusty);
+    // A shorter line may as well be a strand on somebody's head or a crease in a shirt.
+    const long = ramp(hair.length, 0.028 * Math.max(w, h), 0.04 * Math.max(w, h));
+    const score = long * liesOnTop(hair, mark.dark, luma, w, h) * (0.3 + 0.7 * dusty);
     const known = judged.find((one) => one.mark === mark);
     if (!known) judged.push({ mark, score }); else known.score = Math.max(known.score, score);
   }
