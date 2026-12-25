@@ -6,6 +6,7 @@ import { getPreset, instantiateOpPresetNodes, opPresetInstanceKey } from '@/engi
 import { createAdjustmentNode, getOpDefinition } from '@/engine/ops/registry';
 import { setSeedLocked } from '@/lib/effect/seedLock';
 import { readableTextOf } from '@/lib/text/readableText';
+import { judgeTextInk } from '@/lib/text/textInk';
 import { getTextStylePreset } from '@/lib/text/textStylePresets';
 import { createBlankDocument, createDocument, replaceLayers } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent } from '@/model/Layer';
@@ -6052,6 +6053,19 @@ describe('editorStore.applyTextStylePreset', () => {
     expect(activeLayer().styles.map((style) => style.type)).toEqual(['inner-shadow']);
     useEditorStore.getState().undo();
     expect(activeLayer().styles).toEqual(before);
+  });
+
+  it('chooses the ink that reads on the photo, on pure black and pure white too', () => {
+    const inkOn = (value: number) => {
+      useEditorStore.getState().newDocument(800, 600, 'transparent');
+      useEditorStore.getState().addTextLayer({ color: '#ff0000', content: 'Sale', fontSize: 60, position: { x: 200, y: 200 } });
+      const data = new Uint8Array(16 * 16 * 4).fill(value).map((byte, index) => (index % 4 === 3 ? 255 : byte));
+      useEditorStore.getState().applyTextStylePreset('text-hero', undefined,
+        { height: 600, judge: (box, light, dark) => judgeTextInk(box, () => ({ data }), light, dark), width: 800 });
+      return [activeLayer().text?.color, readableTextOf(activeLayer().styles)];
+    };
+    expect(inkOn(0)).toEqual(['#ffffff', null]);
+    expect(inkOn(255)).toEqual(['#101014', null]);
   });
 
   it('ignores missing presets and non-text active layers', () => {
