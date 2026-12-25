@@ -1,6 +1,8 @@
 import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
 import { fillSmooth } from '@/lib/fill/smoothFill';
 import { FILL_HOLE, FILL_IGNORED } from '@/lib/fill/textureFill';
+import { documentToSourcePoint, prepareSourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import type { Layer } from '@/model/Layer';
 import { findScratch, type ScratchCover } from '@/tools/paint/healScratch';
 import type { HealSession } from '@/ui/canvas/hooks/interactionTypes';
 import { commitBoundedRegionPixelOpTransaction } from './boundedRegionPixelOpTransaction';
@@ -86,6 +88,12 @@ export class HealScratchStroke {
   private worst = 0;
 
   constructor(private readonly radius: number) {}
+
+  /** For a round brush of `radius` document pixels. Undefined on a distorted layer: the ring is not round on its pixels. */
+  static on({ quad, size, sourceSize }: Layer, radius: number): HealScratchStroke | undefined {
+    const across = sourceSize.w / size.w;
+    return quad || Math.abs(across * size.h / sourceSize.h - 1) > 0.02 ? undefined : new HealScratchStroke(radius * across);
+  }
 
   /** `score` is how unlike its place the dab's source was; undefined when nothing fitted at all. */
   dab(center: HealPoint, score: number | undefined): void {
@@ -245,9 +253,14 @@ export class HealScratchStroke {
   }
 }
 
-/** Puts `data` on the stroke's layer over `rect`, checked, and adds the change to the stroke's one History step. */
-export function uploadHealedRect(session: HealSession, compositor: Compositor, rect: PixelRegionRect, original: Uint8Array, data: Uint8Array): void {
+/**
+ * Puts `healed` on the stroke's layer over `rect`, checked, and adds the change to the stroke's one History step. What
+ * a crop cut away stays as it is on the layer: the stroke never saw it.
+ */
+export function uploadHealedRect(session: HealSession, compositor: Compositor, rect: PixelRegionRect, before: Uint8Array, healed: Uint8Array): void {
   const { bridge, document, target } = session;
+  const original = session.pixels.keepHidden(rect, before);
+  const data = session.pixels.keepHidden(rect, healed);
   const id = target.layer.id;
   const captureLive = (rects: readonly { x: number; y: number; width: number; height: number }[]) =>
     bridge.captureDrawableTiles!(id, 'layer', id, rects, { preferHalfFloat: true });
@@ -282,7 +295,8 @@ export function healScratchAgain(
 ): Promise<void> | null {
   const { document, options, scratch, target } = session;
   if (!scratch?.doubtful(waiting.length) || !compositor) return null;
-  const { offset } = target.layer;
+  const toDocument = prepareSourceToDocumentPoint(target.layer);
+  const at = { x: 0, y: 0 };
   const show = (rect: PixelRegionRect, now: Uint8Array, healed: Uint8Array): void => {
     for (let y = Math.floor(rect.y / BLOCK) * BLOCK; y < rect.y + rect.h; y += BLOCK) for (let x = Math.floor(rect.x / BLOCK) * BLOCK; x < rect.x + rect.w; x += BLOCK) {
       const x0 = Math.max(x, rect.x);
@@ -298,10 +312,10 @@ export function healScratchAgain(
   try {
     return scratch.heal({
       draft: show,
-      rest: [...waiting, session.endpoint].map((point) => ({ x: point.x - offset.x, y: point.y - offset.y })),
+      rest: [...waiting, session.endpoint].map((point) => documentToSourcePoint(target.layer, point)),
       size: target,
       read: (rect) => session.pixels.read(rect),
-      strengthAt: (x, y) => options.brushOpacity / 100 * selectionValue(document.selection, offset.x + x + 0.5, offset.y + y + 0.5),
+      strengthAt: (x, y) => (toDocument(x + 0.5, y + 0.5, at) ? options.brushOpacity / 100 * selectionValue(document.selection, at.x, at.y) : 0),
       signal,
     })?.then((result) => {
       if (result && !signal.aborted) show(result.rect, result.now, result.healed);
