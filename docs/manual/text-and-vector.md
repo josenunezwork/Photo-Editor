@@ -706,7 +706,8 @@ With the stroke on:
 - **Placement** (Center, Inside, Outside) for a shape with an inside, **Corners** (Round, Miter,
   Bevel) for one with corners, and **Ends** (Round, Butt, Square) for an open path or a dashed
   stroke. Each is a small drawing of what it does; only what changes the chosen shape is shown.
-- **Stroke dash** — 0 for a solid stroke, or a dash length in pixels for an even dash/gap pattern.
+- **Stroke dash** — 0 for a solid stroke, or a dash length in pixels. The gap you see is as long as the
+  dash; round and square ends get their room on top of it.
 
 Always:
 
@@ -725,7 +726,8 @@ be aligned against, so it is measured and drawn centered at its authored width i
 silently painting nothing or twice the weight.
 
 The model carries an arbitrary 1–16 entry dash pattern; the panel's single **Dash** field
-reads the first entry and writes an even on/off pair. A richer pattern that arrived through
+reads the first entry and writes one on/off pair, the gap longer by the stroke's width for round
+and square ends. A richer pattern that arrived through
 interchange survives untouched until you edit that field, and the panel says so.
 
 Colors you pick are normalized to `#rrggbb` before they reach the document. This matters:

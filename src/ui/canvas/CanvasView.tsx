@@ -44,6 +44,7 @@ import type { Command } from '@/state/history';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
 import { ADJUSTMENT_BEFORE_COPY } from './adjustmentBeforeCopy';
 import { BeforePill } from '@/ui/primitives/beforeCompare';
+import { OpenedPhotoBefore } from './overlay/OpenedPhotoBefore';
 import { useAdjustmentBeforePeek, type AdjustmentBeforePeek } from './useAdjustmentBeforePeek';
 import { usesAdjustmentDragPreview, usesGeometryDragPreview } from './adjustmentDragPreview';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
@@ -8551,6 +8552,8 @@ export function CanvasView() {
         select={setSelectedGuideId}
         viewport={viewport}
       /> : null}
+      {document && comparisonGeometry && comparisonSummary.asOpened && !adjustmentBefore
+        ? <OpenedPhotoBefore canvasSize={canvasSize} document={document} geometry={comparisonGeometry} viewport={viewport} /> : null}
       {compareEffectsPeek && comparisonGeometry ? (
         <BeforePill
           className="z-[12] max-w-[calc(100%-24px)] truncate"

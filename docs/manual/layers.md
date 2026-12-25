@@ -660,6 +660,10 @@ shows a count such as `3 styles`.
 **Layer Styles are offered for raster layers only.** The disclosure is not rendered for group or
 adjustment layers.
 
+For a group the panel says that it has no styles of its own and offers two ways on: **Style “…”** selects the
+group's bottom visible layer, where a shadow or outline usually looks the same, and **Merge Group** makes one
+layer of it that can carry a style.
+
 The eight style types, with the categories and one-line descriptions shown in the picker:
 
 | Style | Category | What it does |
