@@ -1,6 +1,6 @@
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { DragOutFile, type DragOutState } from '@/ui/canvas/hooks/dragOutFile';
+import type { DragOutState } from '@/ui/canvas/hooks/dragOutFile';
 
 const FAILED = 'Couldn’t share this photo. Try again, or export it first.';
 let sharing = false;
@@ -11,6 +11,8 @@ export async function shareFinishedPhoto(actions: CanvasActions): Promise<void> 
   if (files === null || sharing) return;
   sharing = true;
   try {
+    // Stored after the first screen, with dragging a photo out; the menu itself is there from the start.
+    const { DragOutFile } = await import('@/ui/canvas/hooks/dragOutFile');
     const made = await new Promise<DragOutState>((resolve) => {
       new DragOutFile((state) => { if (state.kind !== 'making') resolve(state); }).prepare(actions, null);
     });
