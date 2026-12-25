@@ -358,6 +358,42 @@ function judgeSurround(mark: Mark, luma: Int16Array, w: number, h: number, grain
 
 const alike = (a: number, b: number, within: number) => a <= b * within && b <= a * within;
 
+/** Four or more alike on one straight line, at any steps: the rivets down a door seam come in uneven pairs. Dust does not line up. */
+function standsInLine(others: readonly { readonly x: number; readonly y: number }[]): boolean {
+  return others.some((end) => {
+    const length = Math.hypot(end.x, end.y), slack = Math.max(1.25, length * 0.008);
+    // Only a line drawn to its far end is sure of its direction, so nothing beyond `end` counts.
+    let on = 0;
+    for (const { x, y } of others) {
+      if (Math.abs(x * end.y - y * end.x) <= slack * length && Math.hypot(x, y) <= length * 1.02) on += 1;
+    }
+    return on >= 3;
+  });
+}
+
+/**
+ * Whether the mark's own tone comes back beyond its surround on nearly all sides: the paper seen through a letter's
+ * closed bowl, or a gap in a drawing. Dust on a surface has nothing of its tone round it.
+ */
+function isHoleInPrint(mark: Mark, background: number, luma: Int16Array, w: number, h: number, grain: number): boolean {
+  // Fainter than this, the grain alone would reach the mark's tone.
+  if (mark.contrast < Math.max(18, (4 * grain) / LEVEL)) return false;
+  const sign = mark.dark ? -1 : 1, tone = (background + sign * mark.contrast * 0.7) * LEVEL * sign;
+  const from = Math.round(mark.halfLength + 2), to = Math.round(mark.halfLength * 8 + 4), rays = 16;
+  let back = 0;
+  for (let ray = 0; ray < rays; ray += 1) {
+    const cos = Math.cos((ray * 2 * Math.PI) / rays), sin = Math.sin((ray * 2 * Math.PI) / rays);
+    for (let step = from, run = 0; step <= to; step += 1) {
+      const x = Math.round(mark.x + cos * step), y = Math.round(mark.y + sin * step);
+      if (x < 0 || y < 0 || x >= w || y >= h) break;
+      const value = luma[y * w + x]!;
+      run = value >= 0 && value * sign >= tone ? run + 1 : 0;
+      if (run === 3) { back += 1; break; }
+    }
+  }
+  return back >= rays * 0.75;
+}
+
 /**
  * Whether a mark belongs to a row or a grid of the same thing: stitches, rivets, eyelets, polka dots, letters. Dust does
  * not come in equal sizes at equal steps. `strict` also asks for a close likeness, since three in a row may be chance.
@@ -387,6 +423,7 @@ function belongsToPattern(mark: Mark, marks: readonly Mark[], cells: ReadonlyMap
   }
   if (similar.length < 2) return false;
   if (similar.length > 40) return true;
+  if (standsInLine(similar)) return true;
   const has = (x: number, y: number, step: number, close: boolean) => {
     const slack = Math.max(1.5, step * 0.09);
     return similar.some((other) => (other.close || !close) && Math.hypot(other.x - x, other.y - y) <= slack);
@@ -608,7 +645,7 @@ export function findSpecks(image: SpeckImage): SpeckSearch {
     if (surround <= 0) return;
     const background = luma[mark.pixels[0]!]! / LEVEL - diff[mark.pixels[0]!]! / LEVEL;
     const score = surround * alone * looksAccidental(mark, background, shrink);
-    if (score < 0.06 || belongsToPattern(mark, marks, cells, cellSize, cellColumns, index, largest)) return;
+    if (score < 0.06 || isHoleInPrint(mark, background, luma, w, h, grain[Math.min(bh - 1, by) * bw + Math.min(bw - 1, bx)]!) || belongsToPattern(mark, marks, cells, cellSize, cellColumns, index, largest)) return;
     judged.push({ mark, score });
   });
 
