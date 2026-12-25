@@ -5,14 +5,14 @@ import { TAKES } from '../../readme-film/takes';
 import { ASIDE, menu } from '../../readme-film/takes/hand';
 import { addAdjustment, openWith, settle, type Clip } from '../picture';
 
-/** From side to side down the yellow cushion of `cat-cushion`, in shares of the photo. */
+/** From side to side down the cushion, in shares of the photo, half a brush inside its edge. */
 const CUSHION = [
-  [0.232, 0.186], [0.377, 0.232], [0.539, 0.278], [0.725, 0.26], [0.888, 0.237],
-  [0.87, 0.353], [0.696, 0.371], [0.464, 0.362], [0.249, 0.325],
-  [0.244, 0.436], [0.464, 0.473], [0.696, 0.473], [0.83, 0.455],
-  [0.795, 0.571], [0.58, 0.58], [0.348, 0.557], [0.191, 0.533],
-  [0.157, 0.649], [0.348, 0.673], [0.58, 0.687], [0.772, 0.687],
-  [0.789, 0.779], [0.638, 0.761], [0.406, 0.71], [0.116, 0.691],
+  [0.261, 0.195], [0.377, 0.246], [0.539, 0.297], [0.725, 0.283], [0.874, 0.246],
+  [0.829, 0.353], [0.696, 0.371], [0.464, 0.362], [0.348, 0.353], [0.262, 0.3],
+  [0.255, 0.45], [0.464, 0.473], [0.696, 0.473], [0.783, 0.455],
+  [0.755, 0.59], [0.58, 0.58], [0.348, 0.557], [0.238, 0.533],
+  [0.191, 0.649], [0.348, 0.673], [0.58, 0.687], [0.745, 0.665],
+  [0.748, 0.77], [0.638, 0.724], [0.406, 0.686], [0.139, 0.686],
 ] as const;
 
 async function brushOf(s: Stage, size: number): Promise<void> {
@@ -24,17 +24,19 @@ export const clips = {
   /** A black and white layer covers the photo; painting on its mask hides it where the cushion is. The sofa is gray anyway. */
   'layers-mask.webp': {
     prepare: async (s) => {
-      await openWith(s, 'cat-cushion', 'b');
+      await openWith(s, 'cat-cushion', 'b', 'Cushion');
       await addAdjustment(s, 'Black & White');
       await brushOf(s, 360);
-      await s.hover({ x: 860, y: 640 }, 0);
+      await s.hover({ x: 1120, y: 349 }, 0);
       await s.idle();
       await s.tidy();
     },
     play: async (s) => {
-      await s.pause(500);
+      await s.pause(300);
+      await s.hover(s.role('button', /^Add layer mask/), 700);
       await s.mark('mask');
-      await s.click(s.role('button', 'Add layer mask'), 700);
+      await s.pause(900);
+      await s.click(s.role('button', /^Add layer mask/), 0);
       await s.pause(300);
       await s.click(s.role('menuitem', /^Reveal All/), 500);
       await s.pause(500);
@@ -50,7 +52,7 @@ export const clips = {
       await s.mark('away');
       await s.pause(2200);
     },
-    segments: [{ from: 'start', to: 'away+2', view: { x: 240, y: 90, width: 1040 } }],
+    segments: [{ from: 'mask-0.2', to: 'away+2', view: { x: 240, y: 112, width: 1040 } }],
   },
   'selections-cut-out.webp': {
     models: true,
@@ -76,8 +78,8 @@ export const clips = {
       await s.pause(2200);
     },
     segments: [
-      { from: 'start', to: 'subject+0.4' },
-      { from: 'found', to: 'done+2' },
+      { from: 'start+0.2', to: 'subject+0.3', view: { x: 0, y: 0, width: 1000 } },
+      { from: 'found', to: 'done+2', view: { x: 52, y: 140, width: 936 } },
     ],
   },
   'adjustments-slider.webp': {
@@ -87,19 +89,19 @@ export const clips = {
       await openWith(s, 'coral-shoe', 'v');
       await s.click(s.role('button', 'Add'), 0);
       await s.pause(500);
-      await s.type('hue', 0);
+      await s.type('vibrance', 0);
       await s.pause(500);
       await s.key('Enter');
-      await s.role('slider', 'Hue').waitFor();
+      await s.role('slider', 'Saturation').waitFor();
       await settle(s);
     },
     play: async (s) => {
       await s.pause(300);
-      await s.slide(s.role('slider', 'Hue'), [0.78, 0.12], 1300, 500);
+      await s.slide(s.role('slider', 'Saturation'), [0.03, 0.8], 1200, 500);
       await s.mark('done');
       await s.pause(1500);
     },
-    segments: [{ from: 'start', to: 'end', view: { x: 440, y: 275, width: 840 } }],
+    segments: [{ from: 'start', to: 'end', view: { x: 300, y: 187, width: 980 } }],
   },
   /** On this device: one click marks the shoe, one sentence gives it a new color. */
   'ask-recolor.webp': {

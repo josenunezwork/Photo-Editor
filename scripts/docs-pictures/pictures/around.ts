@@ -1,4 +1,4 @@
-// Pictures of what stands around the photo: start, color, history, export, search, preferences, projects, automations.
+// Pictures of what stands around the photo: start, color, history, export, search, projects, automations.
 import type { CanonicalScreenshotName } from '../../docs-screenshot-manifest';
 import { STILLS } from '../../readme-film/takes';
 import { menu } from '../../readme-film/takes/hand';
@@ -72,15 +72,6 @@ export const around = {
       await s.pause(400);
       await s.type('blur', 10);
       await s.pause(900);
-    },
-  },
-  'preferences.webp': {
-    view: { x: 140, y: 88, width: 1000 },
-    prepare: async (s) => {
-      await openWith(s, 'alpine-lake', 'v');
-      await menu(s, 'Edit', /^Preferences/);
-      await s.pause(1200);
-      await settle(s);
     },
   },
   'projects.webp': {

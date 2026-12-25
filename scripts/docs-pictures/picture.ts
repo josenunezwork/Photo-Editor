@@ -2,7 +2,7 @@
 import type { Segment, View } from '../readme-film/cut';
 import type { Stage } from '../readme-film/stage';
 import { TAKES } from '../readme-film/takes';
-import { ASIDE } from '../readme-film/takes/hand';
+import { ASIDE, openTile } from '../readme-film/takes/hand';
 
 interface Shown {
   /** Copies the on-device models into the browser first; what finds, cuts out or marks something needs it. */
@@ -44,9 +44,15 @@ export async function playTo(stage: Stage, name: string, label: string): Promise
   throw new Error(`Take "${name}" has no mark "${label}".`);
 }
 
-/** Opens a demo photo with a tool in hand and no hints about it. */
-export async function openWith(stage: Stage, photo: string, tool: string): Promise<void> {
-  await stage.openPhoto(photo);
+/** Opens a demo photo with a tool in hand and no hints about it. With a title it comes out of a project under that name. */
+export async function openWith(stage: Stage, photo: string, tool: string, title?: string): Promise<void> {
+  if (title === undefined) {
+    await stage.openPhoto(photo);
+  } else {
+    await stage.photoProject({ name: 'Photos', photos: [[photo, title]] });
+    await openTile(stage, title);
+    await stage.goto('editor', { ask: 'closed', workspace: 'pro' });
+  }
   await stage.idle();
   // A hint comes with the first change of tool; "Hints off" ends them all.
   await stage.key(tool === 'h' ? 'v' : 'h');

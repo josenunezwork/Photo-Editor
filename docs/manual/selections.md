@@ -44,8 +44,6 @@ what is behind it, finish by hand.
 
 A bar with the next steps appears as soon as something is selected. Rest on a button to read its name.
 
-![A dashed line runs around a woman with curly hair, and the bar with Cut Out lies below her on the photo](../screenshots/selections-subject.webp)
-
 - **Cut Out** hides everything else behind a mask. If the layer has a mask already, **Mend by Brush** is there instead.
 - **Content-Aware Fill** takes away what is inside and fills the hole from around it.
 - **Layer via Copy** (⌘J) puts a copy on its own layer; beside it are copy and **Crop to Selection**.

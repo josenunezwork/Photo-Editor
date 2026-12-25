@@ -84,8 +84,9 @@ A mask hides part of a layer without deleting it. White shows, black hides, gray
 
 ![A layer has turned a photo black and white; a brush paints on the layer's mask, and a cushion gets its yellow back](../screenshots/layers-mask.webp)
 
-1. Choose the layer. If part of the photo is selected, only that part will stay visible.
-2. Press the mask button at the foot of the panel. ⌥-click it to start with everything hidden.
+1. Choose the layer.
+2. Press the mask button at the foot of the panel and choose **Reveal All**. If part of the photo is selected, **Reveal
+   Selection** keeps only that part visible. **Hide All**, or a ⌥-click on the button, starts with everything hidden.
 3. Paint with the Brush: black hides, white brings back. **X** swaps the two colors.
 4. Click the layer’s small picture when you want to paint on the photo again. **Paint goes to the mask** or **Paint goes
    to the pixels**, under the list, says where you are.

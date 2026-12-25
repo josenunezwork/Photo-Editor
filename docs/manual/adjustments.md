@@ -19,7 +19,7 @@ switch it off or throw it away. Adjustments live in the **Adjust** panel.
 3. Move the sliders and watch the photo. A small bar on the photo makes the change weaker or stronger with **Less** and
    **More**.
 
-![The Hue slider moves from side to side, and the color of a red shoe follows it at once](../screenshots/adjustments-slider.webp)
+![The Saturation slider goes down and up, and a red shoe turns gray and then a stronger red with it](../screenshots/adjustments-slider.webp)
 
 | To | Do this |
 | --- | --- |

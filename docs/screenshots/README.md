@@ -45,13 +45,11 @@ npm run docs:pictures -- --url http://127.0.0.1:5173/ crop looks-grid
 | `painting-heal.webp` | The Healing Brush halfway along a scratch |
 | `painting-specks.webp` | Find Specks with a ring around every speck |
 | `pixel-provenance.webp` | How one pixel got its color, step by step |
-| `preferences.webp` | The Preferences |
 | `project-photos.webp` | A project with stars, a pick and a reject |
 | `projects.webp` | The Projects screen with a card for each project |
 | `search-commands.webp` | A word typed into Search Commands and what it finds |
 | `selections-cut-out.webp` | Moving: Subject finds the shoe, Cut Out takes the background away |
 | `selections-refine-edge.webp` | The Hair Brush at work, with the rest of the photo under red |
-| `selections-subject.webp` | A selected person and the bar with the next steps |
 | `shop-ready-one.webp` | One product after Make Shop-Ready, with the card that says what was done |
 | `shop-ready.webp` | A whole project made shop-ready |
 | `sizes.webp` | One poster in other sizes |

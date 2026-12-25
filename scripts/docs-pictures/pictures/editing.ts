@@ -45,17 +45,6 @@ export const editing = {
       await settle(s);
     },
   },
-  'selections-subject.webp': {
-    models: true,
-    view: { x: 52, y: 150, width: 920 },
-    prepare: async (s) => {
-      await s.openPhoto('portrait-curls');
-      await s.idle();
-      await menu(s, 'Select', /^Subject/);
-      await s.role('button', /Mask from Selection/).waitFor();
-      await settle(s);
-    },
-  },
   'selections-refine-edge.webp': {
     models: true,
     held: true,
