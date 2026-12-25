@@ -462,7 +462,7 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
  * chunk start-up code again.
  */
 export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
-  'src/engine/agentResourceSnapshot.ts',
+  'src/engine/agentResourceSnapshot.ts', 'src/engine/crispPan.ts',
   'src/engine/gl/glErrorPolicy.ts',
   'src/engine/gl/halfPacker.ts',
   'src/engine/gl/rawTextureSnapshot.ts',
@@ -488,7 +488,7 @@ export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/model/Histogram.ts',
   'src/tools/paint/brush.ts',
   'src/tools/paint/quickMaskStroke.ts',
-  'src/tools/paint/spotHeal.ts',
+  'src/tools/paint/spotHeal.ts', 'src/ui/canvas/overlay/evenPhotoPixels.ts',
   'src/ui/projects/projectImportResultCopy.ts',
 ] as const);
 
