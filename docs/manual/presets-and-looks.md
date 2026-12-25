@@ -296,7 +296,7 @@ neither, it sets the style and foreground color of the next text you create.
 
 ### Value clamping
 
-Applied values are clamped to the text model's ranges: font size 6–400 px, letter spacing
+Applied values are clamped to the text model's ranges: font size 6–2000 px, letter spacing
 -20 to 80, line height 0.5–3, font weight 1–1000, font stretch 50–200. A hand-edited custom preset that is not will be clamped, silently, at
 apply time.
 
@@ -544,7 +544,7 @@ Each row has its own inline empty state and its own **Clear Search** button:
 `No Type Styles match “xyz”. Clear Search to show every Type Style.`
 
 **A Type Style preset did not change the size I expected.**
-Values are clamped on apply (6–400 px, tracking -20 to 80, line height 0.5–3). A custom preset
+Values are clamped on apply (6–2000 px, tracking -20 to 80, line height 0.5–3). A custom preset
 carrying an out-of-range number is clamped without a warning.
 
 **The Type style dropdown in the Tool Options bar did not change my selected text.**

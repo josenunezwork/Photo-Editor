@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useState } from 'react';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -366,5 +367,41 @@ describe('the other presses that send, beside an open photo', () => {
     job('a bit less');
     expect(steered()).toHaveLength(1);
     expect(screen.queryByText(FINDING)).toBeNull();
+  });
+});
+
+describe('Enter while the request before is still being read', () => {
+  /** The next words typed and sent during a run; `settle` is the view the run ends in. */
+  const during = () => {
+    const sent = vi.fn();
+    let settle = (_next: typeof view) => {};
+    const running = { ...view, execution: 'interpreting' as const, actions: { ...view.actions,
+      submit: { enabled: false as const, reason: 'busy' as const }, steer: { enabled: false as const, reason: 'busy' as const } } } as typeof view;
+    const Box = () => {
+      const [shown, setShown] = useState(running);
+      const [draft, setDraft] = useState<AskExperienceProps['draft']>({ text: '', context: null });
+      settle = setShown;
+      return <AskExperience view={shown} draft={draft} onDraftChange={setDraft} onInput={sent} onKeep={vi.fn()} presentation="column"
+        activeBody="conversation" onBodyChange={vi.fn()} onShowEditorPanels={vi.fn()} onRequestReview={vi.fn()} messages={[]} />;
+    };
+    renderStrict(<Box />);
+    fireEvent.change(document.querySelector('[data-ask-composer="true"]')!, { target: { value: 'make it brighter' } });
+    enter();
+    expect(sent).not.toHaveBeenCalled();
+    return { sent, settle: (next: typeof view) => act(() => settle(next)) };
+  };
+  const later = (sourceDigest = view.inputContext!.sourceDigest) => ({ ...view, inputContext: { ...view.inputContext!, sourceDigest, workEpoch: view.inputContext!.workEpoch + 1 } });
+
+  it('sends the words once, about the result, when the reading is done', () => {
+    const { sent, settle } = during();
+    settle(later());
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(sent.mock.calls[0]![0]).toMatchObject({ text: 'make it brighter', context: later().inputContext });
+  });
+
+  it('keeps the words in the box when the photo changed under them', () => {
+    const { sent, settle } = during();
+    settle(later('f'.repeat(64)));
+    expect(sent).not.toHaveBeenCalled();
   });
 });

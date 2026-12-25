@@ -32,7 +32,8 @@ interface Props {
   doubt?: CutoutDoubt | null;
   /** Goes to the photo to mend the cut-out by hand. */
   mend?: () => void;
-  keep: (color: string | null) => boolean;
+  /** 'same' when that color already lies behind the photo. */
+  keep: (color: string | null) => boolean | 'same';
   close: () => void;
   onPreviewChange?: (color: string | null) => void;
 }
@@ -54,7 +55,7 @@ const TRANSPARENT_SWATCH_STYLE: CSSProperties = {
 export function BackgroundReplacementDialog({ existingMask, grouped, startColor = '#ffffff', doubt = null, mend, keep, close, onPreviewChange }: Props) {
   const [backdrop, setBackdrop] = useState<BackdropMode>(startColor === null ? 'none' : startColor === '#ffffff' ? 'white' : 'custom');
   const [color, setColor] = useState(startColor === null || startColor === '#ffffff' ? DEFAULT_CUSTOM_BACKDROP : startColor);
-  const [error, setError] = useState(false);
+  const [answer, setAnswer] = useState<string | null>(null);
   const labelId = useId();
   const choiceFocusRef = useRef<HTMLButtonElement | null>(null);
   const choiceCards = useRef<(HTMLButtonElement | null)[]>([]);
@@ -89,7 +90,7 @@ export function BackgroundReplacementDialog({ existingMask, grouped, startColor 
     choiceCards.current[target]?.focus();
     if (choice.value !== backdrop) {
       setBackdrop(choice.value);
-      setError(false);
+      setAnswer(null);
     }
   };
 
@@ -107,8 +108,9 @@ export function BackgroundReplacementDialog({ existingMask, grouped, startColor 
     : `${(previewColor ?? '#ffffff').toUpperCase()} · ${existingMask ? COPY.underPhoto : 'New layer below mask'}`;
 
   function keepBackdrop() {
-    if (keep(backdrop === 'none' ? null : backdrop === 'white' ? '#ffffff' : color)) close();
-    else setError(true);
+    const kept = keep(backdrop === 'none' ? null : backdrop === 'white' ? '#ffffff' : color);
+    if (kept === true) close();
+    else setAnswer(kept === 'same' ? COPY.sameColor : COPY.unavailable);
   }
 
   return (
@@ -200,7 +202,7 @@ export function BackgroundReplacementDialog({ existingMask, grouped, startColor 
                   onClick={() => {
                     if (choice.value !== backdrop) {
                       setBackdrop(choice.value);
-                      setError(false);
+                      setAnswer(null);
                     }
                   }}
                   onKeyDown={event => moveChoice(index, event)}
@@ -241,7 +243,7 @@ export function BackgroundReplacementDialog({ existingMask, grouped, startColor 
               label={COPY.customColor}
               onChange={next => {
                 setColor(next);
-                setError(false);
+                setAnswer(null);
               }}
               value={color}
             />
@@ -249,9 +251,9 @@ export function BackgroundReplacementDialog({ existingMask, grouped, startColor 
           </div>
         )}
 
-        {error && (
-          <p role="alert" className="rounded-floating bg-danger-surface px-3 py-2 text-[12px] leading-4 text-primary">
-            {COPY.unavailable}
+        {answer && (
+          <p role="alert" className={`rounded-floating px-3 py-2 text-[12px] leading-4 text-primary ${answer === COPY.sameColor ? 'bg-control-fill' : 'bg-danger-surface'}`}>
+            {answer}
           </p>
         )}
       </div>

@@ -319,7 +319,7 @@ What each one does to the mask:
 
 For hair or fur, open **Refine Edge** and press **Hair Brush**. Paint over the hair, from the part that is already
 selected to just past the tips. The strands come out where you painted, and the rest of the edge stays as it is. `[` and `]`
-change the size of the brush. Option-paint (Alt on Windows) puts the edge back, and Undo takes back one stroke at a time.
+change the size of the brush, which starts at a size that suits the photo. Option-paint (Alt on Windows) puts the edge back, and Undo takes back one stroke at a time.
 **Apply to Selection** or Enter keeps the result.
 
 The brush tells hair from background by their colors beside the paint, so it works best where the two differ. Where they

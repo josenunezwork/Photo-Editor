@@ -894,7 +894,7 @@ describe('the reserved roots agree across all four registration files', () => {
 
 
 /**
- * The 21 pixel-op modules the whole-layer filter registry is the sole importer
+ * The pixel-op modules the whole-layer filter registry is the sole importer
  * of, plus the registry itself. Written out rather than derived from the pin
  * list, so that deleting a pin fails here instead of shrinking the expectation
  * along with the thing it checks.
@@ -908,10 +908,12 @@ const WHOLE_LAYER_FILTER_SOURCES: readonly string[] = [
   'src/lib/pixelOps/crosshatch.ts',
   'src/lib/pixelOps/dehaze.ts',
   'src/lib/pixelOps/equalize.ts',
+  'src/lib/pixelOps/evenLighting.ts',
   'src/lib/pixelOps/floydSteinberg.ts',
   'src/lib/pixelOps/halftoneCmyk.ts',
   'src/lib/pixelOps/kuwahara.ts',
   'src/lib/pixelOps/lowPoly.ts',
+  'src/lib/pixelOps/lowPolyDetail.ts',
   'src/lib/pixelOps/median.ts',
   'src/lib/pixelOps/nlm.ts',
   'src/lib/pixelOps/normalMap.ts',
@@ -921,6 +923,7 @@ const WHOLE_LAYER_FILTER_SOURCES: readonly string[] = [
   'src/lib/pixelOps/retinex.ts',
   'src/lib/pixelOps/slic.ts',
   'src/lib/pixelOps/stipple.ts',
+  'src/lib/pixelOps/stippleDots.ts',
   'src/lib/pixelOps/totalVariation.ts',
   'src/lib/pixelOps/xdog.ts',
 ];
@@ -1139,6 +1142,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/automationRuntime/generalImage/paidPatchCache.ts': ['agent-image-program', 'agent-image-task'],
   'src/automationRuntime/generalImage/plannerGenerativeAdmission.ts': ['agent-image-program', 'agent-image-task'],
   'src/automationRuntime/generalImage/removalLeftStanding.ts': ['agent-image-program', 'agent-image-task'],
+  'src/automationRuntime/generalImage/removalRemnantOfTarget.ts': ['agent-image-program', 'agent-image-task'],
   'src/automationRuntime/generalImage/secondDraftRepeat.ts': ['agent-image-program', 'agent-image-task'],
   'src/automationRuntime/generalImage/wholePhotoStop.ts': ['agent-image-core', 'agent-image-task'],
   'src/engine/ops/layerEffectCacheBudget.ts': ['worker-codec-core', 'editor-core'],
@@ -1627,10 +1631,12 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/pixelOps/crosshatch.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/dehaze.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/equalize.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/evenLighting.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/floydSteinberg.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/halftoneCmyk.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/kuwahara.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/lowPoly.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/lowPolyDetail.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/lutCube.ts': ['lut-picker', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/median.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/nlm.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
@@ -1642,6 +1648,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/pixelOps/retinex.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/slic.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/stipple.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/stippleDots.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/totalVariation.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/xdog.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/platform/indexedDb.ts': ['worker-codec-core', 'editor-core'],
@@ -1947,6 +1954,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/useKeptMark.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/useLimitOverAnnouncement.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/useSteadyControls.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/project/ProjectSeriesContinuationPanel.tsx': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/ProjectSeriesManifest.tsx': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/ProjectSeriesReview.tsx': ['agent-project', 'agent-run'],

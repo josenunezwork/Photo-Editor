@@ -4,6 +4,7 @@ import type { Selection } from '@/model/Selection';
 import { createSubjectSelection, subjectAlphaSelection } from './subjectSelection';
 import { SUBJECT_SELECTION_COPY } from './subjectSelectionCopy';
 import { finishFoundSubject } from './subjectFinish';
+import { settlePersonEdge } from './personEdge';
 import { modelStartError } from '@/lib/segmentation/modelStart';
 import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 
@@ -201,6 +202,15 @@ describe('the last look at a found subject', () => {
     expect(await finishFoundSubject({ alpha: mug, unsure: false }, w, h, ports(table))).toMatchObject({ alpha: mug, unsure: false });
   });
 
+  it('finds a black ring whole on dark teal cloth in folds, by its hue', async () => {
+    const w = 360, h = 300, ring = (x: number, y: number) => { const r = Math.hypot(x - 180, y - 150); return r >= 62 && r < 96; };
+    // Folds take the cloth from nearly black to a middle tone, so the ring is darker than some of it and lighter than the rest.
+    const photo = scene(w, h, (x, y) => { const fold = 26 + 20 * Math.sin(x / 11 + y / 29); return ring(x, y) ? [fold * 0.4 + 14, fold * 0.4 + 14, fold * 0.4 + 14] : [fold * 0.35, fold, fold * 1.05]; });
+    const piece = plane(w, h, (x, y) => ring(x, y) && y < 110);
+    const { alpha } = (await finishFoundSubject({ alpha: piece, unsure: false, person: true }, w, h, ports(photo)))!;
+    expect(alpha.reduce((sum, v, i) => sum + Number(v > 127 !== ring(i % w, Math.floor(i / w))), 0)).toBeLessThan(Math.PI * (96 ** 2 - 62 ** 2) * 0.05);
+  });
+
   it('takes in the middle of a white sole on a pale ground, and leaves the ground in a handle open', async () => {
     const w = 360, h = 240, upper = (x: number, y: number) => x >= 80 && x < 280 && y >= 80 && y < 150, sole = (x: number, y: number) => x >= 80 && x < 280 && y >= 150 && y < 185;
     const loop = (x: number, y: number) => x >= 100 && x < 150 && y >= 45 && y < 80, open = (x: number, y: number) => x >= 110 && x < 140 && y >= 55 && y < 80;
@@ -223,5 +233,15 @@ describe('the last look at a found subject', () => {
     const result = (await finishFoundSubject({ alpha, unsure: true, person: true }, w, h, ports(photo)))!;
     expect(result.unsure).toBe(true);
     expect(result.alpha.reduce((sum, v, i) => sum + Number(v > 127 !== (shirt(i % w, Math.floor(i / w)) || head(i % w, Math.floor(i / w)))), 0)).toBeLessThan(500);
+  });
+
+  it('gives a person back the sleeve the model bit off, and leaves a person on a restless ground as the model drew them', async () => {
+    const w = 480, h = 320, body = (x: number, y: number) => y >= 150 && x >= 130 && x < 350, head = (x: number, y: number) => Math.hypot(x - 240, y - 100) < 60, person = (x: number, y: number) => body(x, y) || head(x, y);
+    const shirt = (x: number, y: number) => { const fold = (x * 5 + y * 3) % 17; return [190 + fold, 142 + fold, 70]; };
+    const bitten = plane(w, h, (x, y) => person(x, y) && !(y > 200 && x > 325));
+    const on = (ground: (x: number, y: number) => number[]) => scene(w, h, (x, y) => body(x, y) ? shirt(x, y) : head(x, y) ? [60, 38, 30] : ground(x, y));
+    const { alpha } = (await finishFoundSubject({ alpha: bitten, unsure: true, person: true }, w, h, ports(on(() => [176, 112, 88]))))!;
+    expect(alpha.reduce((sum, v, i) => sum + Number(v > 127 !== person(i % w, Math.floor(i / w))), 0)).toBeLessThan(500);
+    expect(settlePersonEdge(bitten, on((x, y) => [(x * 37 + y * 91) % 200, (x * 53 + y * 17) % 200, 120]))).toBeNull();
   });
 });

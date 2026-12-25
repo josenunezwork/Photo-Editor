@@ -319,6 +319,16 @@ describe('CurvesWidget point interaction', () => {
     expect(selected.hasAttribute('aria-valuenow')).toBe(false);
   });
 
+  it('keeps Delete, the arrows and Enter from the photo behind it, and leaves the editor its own keys', () => {
+    render(<TooltipProvider><CurvesWidget createGesture={curveGesture(vi.fn())} curves={defaultCurveMap()} histogram={null} /></TooltipProvider>);
+    const point = document.querySelector('[data-curve-point-id]')!;
+    for (const target of [point, point.closest('svg')!]) {
+      // `false`: something took the key, so neither the canvas nor the shortcuts act on it.
+      for (const key of ['Delete', 'Backspace', 'ArrowUp', 'Enter']) expect(fireEvent.keyDown(target, { key }), key).toBe(false);
+      for (const key of ['b', ' ']) expect(fireEvent.keyDown(target, { key }), key).toBe(true);
+    }
+  });
+
   it('keeps both ids and keyboard focus when a point reaches equality before crossing', () => {
     const curves = defaultCurveMap();
     curves.value = [

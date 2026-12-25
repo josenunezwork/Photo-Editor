@@ -10,7 +10,7 @@
 .mo-tick{stroke-dasharray:1;animation:mo-tick 220ms var(--ease-out)}
 :where(.mo-glow){position:relative}
 .mo-glow::after{content:'';position:absolute;inset:0;border-radius:inherit;background:var(--accent-veil);opacity:0;pointer-events:none;animation:mo-glow var(--mo-glow) var(--ease-out)}
-:root [data-yield-handle]{transition:opacity var(--mo-swap) var(--ease-out),background-color var(--mo-hover),color var(--mo-hover)}
+:root [data-yield-handle]{transition:opacity var(--mo-swap) var(--ease-out),translate var(--mo-move) var(--ease-out),background-color var(--mo-hover),color var(--mo-hover)}
 :root [data-yield-handle=true]{opacity:.2}
 :root [data-yield-handle=true],:root [data-yield-handle=true] *{pointer-events:none}
 :root .mo-ghost[inert],:root .mo-ghost[inert] *,:root .mo-ghost[inert]::after,:root .mo-ghost[inert] ::after{animation:none}

@@ -1,7 +1,7 @@
 import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 import type { SelectionEditCoverage } from './coverage';
 import type { WholeLayerFilterCoverage } from './wholeLayerFilterSelection';
-import { PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';
+import { NEWER_KERNELS, PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';
 import type {
   WholeLayerFilterBandRequest,
   WholeLayerFilterBandSuccess,
@@ -59,18 +59,6 @@ export interface WholeLayerFilterWorkerRunInput {
   readonly coverage?: WholeLayerFilterCoverage;
 }
 
-export interface WholeLayerMatchColorWorkerRunInput {
-  readonly identity: WholeLayerFilterJobIdentity;
-  readonly width: number;
-  readonly height: number;
-  /** Dedicated target copy. Its buffer is transferred and is detached when this returns. */
-  readonly pixels: Uint8ClampedArray;
-  readonly referenceWidth: number;
-  readonly referenceHeight: number;
-  /** Dedicated reference copy. Its buffer is transferred and is detached when this returns. */
-  readonly referencePixels: Uint8ClampedArray;
-}
-
 export type WholeLayerFilterWorkerOutcome =
   | { readonly kind: 'ok'; readonly width: number; readonly height: number; readonly data: Uint8ClampedArray }
   | { readonly kind: 'cancelled'; readonly reason: string }
@@ -118,14 +106,12 @@ function matchWindowHalo(params: Readonly<Record<string, boolean | number | stri
 }
 
 /**
- * True when a `denoiseImage` request should run the full-size photo-noise kernel rather than the
- * saved-recipe capped kernel. A saved recipe carries `savedKernel` (see `savedDefaults` in
- * `wholeLayerFilterParams.ts`) and keeps the kernel it was saved with.
+ * The worker's name for the kernel this request should run. A saved recipe carries `savedKernel` (see `savedDefaults`
+ * in `wholeLayerFilterParams.ts`) and keeps the kernel it was saved with.
  */
-function needsPhotoNoiseKernel(input: WholeLayerFilterWorkerRunInput): boolean {
-  return input.method === 'denoiseImage'
-    && input.params.savedKernel === undefined
-    && input.pixels.byteLength === input.width * input.height * 4;
+function workerMethod(input: WholeLayerFilterWorkerRunInput): string {
+  const newer = input.params.savedKernel === undefined && input.pixels.byteLength === input.width * input.height * 4;
+  return (newer ? NEWER_KERNELS[input.method] : undefined) ?? input.method;
 }
 
 function isValidCoverageForSize(
@@ -201,8 +187,8 @@ function buildSingleRunPayload(
  * input rows `[y - halo, y + halo]` (after optional `workingEdge` downsampling).
  *
  * Global-statistics filters (`retinexImage`, `superpixelMosaic`, `tvDenoise`, `anisotropicSmooth`,
- * `equalizeImage`, `adaptiveEqualize`, `dehazeImage`, `cannyEdges`, etc.) and `match-color` are
- * deliberately excluded and always run on the single primary worker.
+ * `equalizeImage`, `adaptiveEqualize`, `dehazeImage`, `cannyEdges`, etc.) are deliberately excluded and
+ * always run on the single primary worker.
  */
 export const LOCAL_BAND_FILTERS: Readonly<Record<string, LocalBandFilterSpec>> = Object.freeze({
   surfaceBlur: {
@@ -540,15 +526,14 @@ export class WholeLayerFilterWorkerHost {
     const refusal = this.#checkAdmission(request.identity, signal);
     if (refusal) return Promise.resolve(refusal);
 
-    const usesPhotoNoise = needsPhotoNoiseKernel(request);
-    const input = usesPhotoNoise ? { ...request, method: PHOTO_NOISE_METHOD } : request;
+    const input = { ...request, method: workerMethod(request) };
     const bandPlan = this.#planBandDispatch(input);
     if (bandPlan) {
       return this.#admitAndPostBands(
         input,
         bandPlan,
         activeCoverage,
-        usesPhotoNoise && typeof input.params.noise !== 'string',
+        input.method === PHOTO_NOISE_METHOD && typeof input.params.noise !== 'string',
         signal,
       );
     }
@@ -568,35 +553,6 @@ export class WholeLayerFilterWorkerHost {
       input.height,
       payload,
       transfer,
-      signal,
-    );
-  }
-
-  /**
-   * Admits one whole-layer Match Color job on the same worker and generation
-   * lifecycle as {@link run}, transferring both target and reference buffers.
-   */
-  runMatchColor(
-    input: WholeLayerMatchColorWorkerRunInput,
-    signal?: AbortSignal,
-  ): Promise<WholeLayerFilterWorkerOutcome> {
-    const targetBuffer = input.pixels.buffer as ArrayBuffer;
-    const referenceBuffer = input.referencePixels.buffer as ArrayBuffer;
-    return this.#admitAndPostSingle(
-      input.identity,
-      input.width,
-      input.height,
-      {
-        kind: 'match-color',
-        identity: input.identity,
-        width: input.width,
-        height: input.height,
-        pixels: targetBuffer,
-        referenceWidth: input.referenceWidth,
-        referenceHeight: input.referenceHeight,
-        referencePixels: referenceBuffer,
-      },
-      targetBuffer === referenceBuffer ? [targetBuffer] : [targetBuffer, referenceBuffer],
       signal,
     );
   }

@@ -79,19 +79,6 @@ export interface WholeLayerFilterMeasureNoiseRequest {
   readonly pixels: ArrayBuffer;
 }
 
-export interface WholeLayerMatchColorRequest {
-  readonly kind: 'match-color';
-  readonly identity: WholeLayerFilterJobIdentity;
-  readonly width: number;
-  readonly height: number;
-  /** Target copy buffer, transferred. */
-  readonly pixels: ArrayBuffer;
-  readonly referenceWidth: number;
-  readonly referenceHeight: number;
-  /** Reference copy buffer, transferred. */
-  readonly referencePixels: ArrayBuffer;
-}
-
 export interface WholeLayerFilterBandRequest {
   readonly kind: 'run-band';
   readonly identity: WholeLayerFilterJobIdentity;
@@ -187,5 +174,13 @@ export type WholeLayerFilterWorkerResponse =
 /** The worker's own name for full-size noise reduction. Callers ask for `denoiseImage`; the host translates. */
 export const PHOTO_NOISE_METHOD = 'reducePhotoNoise';
 
-/** The worker's own name for Even Out Lighting on a reduced photo: `previewShare` is that picture's share of the photo's size. */
-export const RETINEX_PREVIEW_METHOD = 'retinexPreview';
+/**
+ * Photo actions whose kernel was replaced, and the worker's own name for the newer one. Callers ask for the action; the
+ * host translates, unless `savedKernel` says that the settings were made for the older kernel.
+ */
+export const NEWER_KERNELS: Readonly<Record<string, string>> = {
+  denoiseImage: PHOTO_NOISE_METHOD,
+  lowPolyImage: 'lowPolyDetail',
+  retinexImage: 'evenLighting',
+  stippleImage: 'stippleDots',
+};

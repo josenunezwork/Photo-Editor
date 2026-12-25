@@ -359,7 +359,7 @@ export function TextLayerDialog({
                 label=""
                 math
                 unit="px"
-                max={400}
+                max={2000}
                 min={6}
                 scrub={false}
                 onClamp={noticeOnClamp('Size', 'px')}

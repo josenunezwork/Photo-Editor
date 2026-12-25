@@ -114,6 +114,8 @@ export interface CatalogueStageInputs {
   readonly cullWaiting: ProjectWaiting | null;
   /** Photos kept, or finished by hand or with Ask, and not rejected or left out since (`photoDecidedCounts`). */
   readonly keptCount: number;
+  /** Photos the person edited and saved themselves, and whether that is every photo that was not rejected. Absent: none. */
+  readonly edited?: { readonly count: number; readonly isAll: boolean };
   /** Photos settled with Use the Original, which an export sends as they are, from the Fix ledger the tiles use. Absent: 0. */
   readonly originals?: number;
   /** Photos settled with Leave Out, which no export sends, from the same ledger. Absent: 0. */
@@ -366,13 +368,16 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
         : { kind: 'export', label: COPY.exportPhotos },
       exportRun.label);
   }
+  // Photos edited by hand have no look and are not untouched either: the band says what was done to them.
+  const { edited } = inputs;
+  const noLookLine = edited ? COPY.editedSome(edited.count, photoCount) : COPY.noLook(photoCount);
   // A cull does not take the place of a suggested look: the look keeps the band and the cull follow-up sits beside it.
   const suggesting = photoCount > 0 && settledTotal === 0 && !delivery && inputs.canChooseLook
     && (inputs.proposal === 'showing' || inputs.proposal === 'dismissed');
   if (cullWaiting && suggesting) {
     return inputs.proposal === 'showing'
       ? result('no-look', '', 'active', undefined, importNote, cullWaiting)
-      : result('no-look', COPY.noLook(photoCount), 'quiet', { kind: 'show-proposal', label: COPY.showProposal }, importNote, cullWaiting);
+      : result('no-look', noLookLine, 'quiet', { kind: 'show-proposal', label: COPY.showProposal }, importNote, cullWaiting);
   }
   if (cullWaiting) {
     return result('sorting', cullWaiting.label, 'quiet', { kind: 'waiting', label: catalogueWaitingAction(cullWaiting), waiting: cullWaiting },
@@ -402,18 +407,21 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
     return result('settled', COPY.settled(keptTotal), 'quiet', { kind: 'export', label: COPY.exportPhotos }, importNote);
   }
   if (photoCount > 0) {
+    if (edited?.isAll && inputs.proposal !== 'showing') {
+      return result('settled', COPY.editedAll(edited.count), 'quiet', { kind: 'export', label: COPY.exportPhotos }, importNote);
+    }
     // The suggested look under the band speaks for itself, so the band has no headline of its own while it shows.
     if (inputs.canChooseLook && inputs.proposal === 'showing') {
       return result('no-look', '', 'active', undefined, importNote);
     }
     if (inputs.canChooseLook && inputs.proposal === 'dismissed') {
-      return result('no-look', COPY.noLook(photoCount), 'quiet', { kind: 'show-proposal', label: COPY.showProposal }, importNote);
+      return result('no-look', noLookLine, 'quiet', { kind: 'show-proposal', label: COPY.showProposal }, importNote);
     }
     if (inputs.canChooseLook) {
-      return result('no-look', COPY.noLookYet, inputs.firstRun === true ? 'active' : 'quiet', { kind: 'open-looks', label: COPY.openLooks },
+      return result('no-look', edited ? noLookLine : COPY.noLookYet, inputs.firstRun === true ? 'active' : 'quiet', { kind: 'open-looks', label: COPY.openLooks },
         importNote ?? COPY.noLookDetail);
     }
-    return result('no-look', COPY.noLook(photoCount), 'quiet', undefined, importNote);
+    return result('no-look', noLookLine, 'quiet', undefined, importNote);
   }
   return result('empty', importNote ?? '', importNote ? 'attention' : 'quiet');
 }

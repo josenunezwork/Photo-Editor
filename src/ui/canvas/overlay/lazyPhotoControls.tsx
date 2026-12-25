@@ -11,6 +11,7 @@ import { usePutBehindRequest } from '@/lib/shell/putBehindRequest';
 import { shopReadyPort, useShopReadyRequests } from '@/lib/shell/shopReadyState';
 import { registerSmoothSkin } from '@/lib/shell/smoothSkinRequest';
 import { useEditorStore } from '@/state/editorStore';
+import { countAsWork } from '@/ui/canvas/hooks/saveAfterWork';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import { editingTools, importEditorChrome } from '@/ui/layout/editorChromeImport';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -53,8 +54,8 @@ export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
   const shopReady = useShopReadyRequests() > 0;
   const behind = usePutBehindRequest();
   const anotherSize = useAnotherSizeDialog((state) => state.asked);
-  useEffect(() => registerSmoothSkin((settings) => { void import('@/ui/canvas/smooth-skin-lazy/smoothSkinRun').then((module) => module.addSmoothSkin(settings),
-    () => shopReadyPort()?.notify('Smooth Skin did not load. Check your connection, then try again.', 'error')); }), []);
+  useEffect(() => registerSmoothSkin((settings) => { void countAsWork(import('@/ui/canvas/smooth-skin-lazy/smoothSkinRun').then((module) => module.addSmoothSkin(settings),
+    () => shopReadyPort()?.notify('Smooth Skin did not load. Check your connection, then try again.', 'error'))); }), []);
   return (
     <>
       {strip ? <Suspense fallback={null}><NextSteps {...props} /></Suspense> : null}

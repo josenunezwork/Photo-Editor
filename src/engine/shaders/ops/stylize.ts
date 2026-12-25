@@ -152,8 +152,34 @@ uniform sampler2D uSource;
 uniform vec2 uTexel;
 uniform float uLevels;
 uniform float uEdge;
+uniform float uSpacing;
 out vec4 outColor;
 ${colorManagementGLSL}
+const vec3 LUMA = vec3(0.299, 0.587, 0.114);
+// Steps the brightness and keeps each color, so a plain wall stays one hue; the outline starts at a set contrast, so
+// skin and grain draw none, and is as wide as the taps lie apart.
+vec3 steppedBrightness(vec3 own) {
+  vec3 mean = vec3(0.0);
+  vec2 slope = vec2(0.0);
+  for (int i = 0; i < 9; i++) {
+    vec2 o = vec2(float(i % 3), float(i / 3)) - 1.0;
+    vec4 s = texture(uSource, vUv + o * uSpacing * uTexel);
+    vec3 c = s.a <= 0.000001 ? own : linear_to_srgb(clamp(s.rgb, 0.0, 1.0));
+    vec2 w = 2.0 - abs(o);
+    mean += c * w.x * w.y;
+    slope += dot(c, LUMA) * o * w.yx;
+  }
+  mean /= 16.0;
+  float contrast = length(slope), lum = dot(mean, LUMA);
+  float at = lum * uLevels, below = floor(at);
+  // A step as soft as the picture is there: grain does not fray it, an outline stays sharp.
+  float soft = clamp(contrast / (8.0 * uSpacing) * uLevels, 0.15, 0.5);
+  float level = (below + smoothstep(0.5 - soft, 0.5 + soft, at - below)) / uLevels;
+  vec3 c = mean * (level / max(lum, 0.001));
+  float most = max(c.r, max(c.g, c.b));
+  if (most > 1.0) c = level + (c - level) * ((1.0 - level) / (most - level));
+  return c * (1.0 - smoothstep(0.3, 0.9, contrast * uEdge));
+}
 float centerLum;
 float lumAt(vec2 o) {
   vec4 s = texture(uSource, vUv + o * uTexel);
@@ -165,6 +191,7 @@ void main() {
   if (src.a <= 0.000001) { outColor = src; return; }
   centerLum = dot(linear_to_srgb(clamp(src.rgb, 0.0, 1.0)), vec3(0.299, 0.587, 0.114));
   vec3 p = linear_to_srgb(clamp(src.rgb, 0.0, 1.0));
+  if (uSpacing > 0.0) { outColor = vec4(srgb_to_linear(clamp(steppedBrightness(p), 0.0, 1.0)), src.a); return; }
   vec3 q = floor(p * uLevels + 0.5) / uLevels;
   float gx = lumAt(vec2(-1.0, -1.0)) + 2.0 * lumAt(vec2(-1.0, 0.0)) + lumAt(vec2(-1.0, 1.0)) - lumAt(vec2(1.0, -1.0)) - 2.0 * lumAt(vec2(1.0, 0.0)) - lumAt(vec2(1.0, 1.0));
   float gy = lumAt(vec2(-1.0, -1.0)) + 2.0 * lumAt(vec2(0.0, -1.0)) + lumAt(vec2(1.0, -1.0)) - lumAt(vec2(-1.0, 1.0)) - 2.0 * lumAt(vec2(0.0, 1.0)) - lumAt(vec2(1.0, 1.0));

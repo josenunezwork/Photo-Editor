@@ -35,7 +35,7 @@ import type { Compositor } from '@/engine/Compositor';
 import { applyAskSetFullSizeToActiveDocument } from '@/ui/canvas/agent/partner/askSetFullSizeKeep';
 
 /**
- * Hidden versioned settings (`OpDefinition.versionedParams`, today edge-safe Sharpen and Clarity, top-based Lens Flare and Lens Correction Y Shift, channel-bound Selective Color, smooth-shift Glitch and Scanlines, smooth Motion and Radial Blur taps, and even Film Grain) select an op's newer
+ * Hidden versioned settings (`OpDefinition.versionedParams`, today edge-safe Sharpen and Clarity, top-based Lens Flare and Lens Correction Y Shift, channel-bound Selective Color, smooth-shift Glitch and Scanlines, smooth Motion and Radial Blur taps, even Film Grain, Ripple and Waves mirrored at the frame, and Comic's brightness steps) select an op's newer
  * rule. Each route that stores and replays a node must keep them, or a saved edit silently renders with the older
  * rule; AI providers must never be able to set them. Every op that declares one runs through every route below, so a
  * new hidden setting that some strict checker refuses or drops fails here.
@@ -104,16 +104,16 @@ describe('hidden versioned settings', () => {
     installPhoto();
   });
 
-  it('are declared on Sharpen, Clarity, Lens Flare, Lens Correction, Selective Color, Glitch, Scanlines, Motion Blur, Radial Blur and Film Grain only, and select a different picture', () => {
-    expect(VERSIONED.map((definition) => definition.type).sort()).toEqual(['clarity', 'film-grain', 'glitch', 'lens-correction', 'lens-flare', 'motion-blur', 'radial-blur', 'scanlines', 'selective-color', 'sharpen']);
+  it('are declared on Sharpen, Clarity, Lens Flare, Lens Correction, Selective Color, Glitch, Scanlines, Motion Blur, Radial Blur, Film Grain, Ripple, Waves and Comic only, and select a different picture', () => {
+    expect(VERSIONED.map((definition) => definition.type).sort()).toEqual(['clarity', 'comic', 'film-grain', 'glitch', 'lens-correction', 'lens-flare', 'motion-blur', 'radial-blur', 'ripple', 'scanlines', 'selective-color', 'sharpen', 'waves']);
     for (const definition of VERSIONED) {
       for (const [name, value] of Object.entries(opVersionedParams(definition.type))) {
         expect(definition.params.some((spec) => spec.name === name)).toBe(false);
         // The CPU renderer draws none of Lens Flare, Lens Correction, Selective Color, Glitch, Scanlines, Motion Blur,
-        // Radial Blur or Film Grain; their newer rules are pinned on the GPU (`src/engine/ops/executor.centerCoordinates.test.ts`,
+        // Radial Blur, Film Grain, Ripple, Waves or Comic; their newer rules are pinned on the GPU (`src/engine/ops/executor.centerCoordinates.test.ts`,
         // `src/engine/ops/shaderMaths.browser.test.ts`, `src/engine/shaders/ops/stylizeAlpha.browser.test.ts`,
         // `src/engine/shaders/ops/bilinearAlpha.parity.browser.test.ts`, `src/engine/shaders/ops/evenGrain.test.ts`).
-        if (['lens-flare', 'lens-correction', 'selective-color', 'glitch', 'scanlines', 'motion-blur', 'radial-blur', 'film-grain'].includes(definition.type)) continue;
+        if (['lens-flare', 'lens-correction', 'selective-color', 'glitch', 'scanlines', 'motion-blur', 'radial-blur', 'film-grain', 'ripple', 'waves', 'comic'].includes(definition.type)) continue;
         const older = createAdjustmentNode(definition.type);
         expect(pixels({ type: older.type, params: { ...older.params, [name]: value } })).not.toBe(pixels(older));
       }

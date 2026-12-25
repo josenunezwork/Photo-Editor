@@ -621,9 +621,9 @@ it('keeps the result bar in one place while status lines under its buttons come 
     const view = render(<GeneralImageCanvasResult {...props} />);
     const bar = () => workspace.querySelector<HTMLElement>('[data-general-image-canvas-result-bar="true"]')!;
     const seat = () => [bar().style.top, bar().style.bottom, bar().dataset.generalImageResultGrow];
-    expect(seat()).toEqual(['12px', '', 'down']);
+    expect(seat()).toEqual(['8px', '', 'down']);
     view.rerender(<GeneralImageCanvasResult {...props} keepBlockedReason={undefined} />);
-    expect(seat()).toEqual(['12px', '', 'down']);
+    expect(seat()).toEqual(['8px', '', 'down']);
     // At the bottom the bar is anchored by its lower edge and its lines stack upward, so the row stays put there too.
     act(() => useEditorStore.setState({ viewport: { zoom: 2, panX: 30, panY: 0 } }));
     view.rerender(<GeneralImageCanvasResult {...props} />);

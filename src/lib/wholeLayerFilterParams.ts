@@ -48,6 +48,8 @@ export interface WholeLayerFilterParamTable {
    * actions call without parameters, and a recipe must go on producing what it produced when it was saved.
    */
   readonly savedDefaults?: EditorCommandParameters & { readonly savedKernel: number };
+  /** A command that names its settings gets the saved kernel too: those settings were written down for it. */
+  readonly savedWhenNamed?: true;
   /**
    * May this filter be clipped to the active selection?
    *
@@ -137,6 +139,9 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
     // is 25x the triangles of 40. Bowyer-Watson is O(T log T) and stays affordable there.
     params: Object.freeze([num('cellSize', 8, 120, true), num('jitter', 0, 1, false), num('edgePoints', 0, 4, true), num('seed', 0, 10000, true)]),
     defaults: Object.freeze({ cellSize: 40, jitter: 0.5, edgePoints: 1, seed: 1 }),
+    // 1 is the kernel with the same grid everywhere (`lowPoly`).
+    savedDefaults: Object.freeze({ cellSize: 40, jitter: 0.5, edgePoints: 1, seed: 1, savedKernel: 1 }),
+    savedWhenNamed: true,
     selectionClippable: true,
     clipsToSelection: true,
   },
@@ -164,12 +169,12 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
     clipsToSelection: true,
   },
   retinexImage: {
-    // `scales` stays fixed at [15, 80, 250]: it is an array, and the descriptor union is scalar-only
-    // by design (that is what keeps the headless validator total). Exposing it would need an array
-    // kind in EDITOR_COMMAND_PARAMETERS_V1, which is an ADR-sized change to the automation surface.
     params: Object.freeze([num('alpha', 1, 200, false), num('beta', 1, 100, false), num('clip', 0, 5, false)]),
     defaults: Object.freeze({ alpha: 125, beta: 46, clip: 1 }),
-    selectionClippable: false, // Colour restoration is computed against whole-image statistics.
+    // 1 is the Multi-Scale Retinex (`multiScaleRetinex`), whose names and ranges these are.
+    savedDefaults: Object.freeze({ alpha: 125, beta: 46, clip: 1, savedKernel: 1 }),
+    savedWhenNamed: true,
+    selectionClippable: false, // The light is read from the whole photo.
   },
   anisotropicSmooth: {
     // iterations multiplies the ~1.3e8 at the cap directly. 30 is 2.0x exactly.
@@ -179,12 +184,14 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
     clipsToSelection: true,
   },
   stippleImage: {
-    // The internal 360 px working edge stays fixed — it is this filter's own bound, not a taste
-    // control, and raising it is how you freeze the tab. density and iterations both multiply
-    // Lloyd relaxation: 0.2 density is 4x the points of 0.05, so iterations is capped at 8 to keep
-    // the product near 2x.
+    // Density and iterations both multiply the saved kernel's Lloyd relaxation: 0.2 density is 4x the
+    // points of 0.05, so iterations is capped at 8 to keep the product near 2x. The newer one stays
+    // under half a second at the end of every range.
     params: Object.freeze([num('density', 0.01, 0.2, false), num('iterations', 1, 8, true), num('dotRadius', 0.5, 12, false), num('seed', 0, 10000, true)]),
     defaults: Object.freeze({ density: 0.05, iterations: 6, dotRadius: 1.4, seed: 1 }),
+    // 1 is the kernel that strews at most 6,000 dots on a 360 px copy (`stipple`).
+    savedDefaults: Object.freeze({ density: 0.05, iterations: 6, dotRadius: 1.4, seed: 1, savedKernel: 1 }),
+    savedWhenNamed: true,
     selectionClippable: false, // Dots are placed against whole-image density; a clip would gap.
   },
   oilPaintImage: {
@@ -317,6 +324,7 @@ const LEAD_PARAMS: Readonly<Record<string, string>> = {
   cannyEdges: 'highPercentile',
   dehazeImage: 'omega',
   denoiseImage: 'h',
+  retinexImage: 'beta',
 };
 
 /**

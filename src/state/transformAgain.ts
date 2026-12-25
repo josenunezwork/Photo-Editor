@@ -45,7 +45,7 @@ function plan(): { target: LayerSetTarget; map: LayerSetMap } | string {
   if (!document || !layer) return 'Select a layer first';
   if (!last) return 'Use Free Transform on a layer first';
   const set = liveLayerSetTarget();
-  if (!set && layerHasLockedAncestry(document, layer)) return 'Unlock the layer first';
+  if (!set && layerHasLockedAncestry(document, layer)) return layer.locked ? 'Unlock the layer first' : 'Unlock the group first';
   if (!set && !layerHasVisibleAncestry(document, layer)) return 'Show the layer first';
   if (!set && layer.type !== 'raster') return 'Select a pixel, text or shape layer first';
   const target: LayerSetTarget = set ?? { group: false, members: [layer], masks: [], areas: [], canvas: document, locked: 0, hidden: 0 };

@@ -97,7 +97,7 @@ export const DELIVERABLES_COPY = {
   },
   starters: {
     heading: 'Add a destination',
-    intro: 'Start from the closest one, then change anything. These are common starting sizes, not a site’s own rules.',
+    intro: 'Pick the closest one and change anything. Then export your photos to it here, or to several at once. These are common starting sizes, not a site’s own rules.',
     names: {
       shop: 'Web Shop', marketplace: 'Marketplace', 'social-tall': 'Social Portrait', 'social-square': 'Social Square', email: 'Email', full: 'Full Size',
     } satisfies Record<DestinationStarterId, string>,

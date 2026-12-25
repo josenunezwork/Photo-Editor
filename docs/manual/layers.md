@@ -91,7 +91,8 @@ Each row is a five-cell grid:
 4. **Mask thumbnail** — present only when the layer has a mask. Click to edit the mask; **Shift-click**
    to enable or disable it. A disabled mask is faded and crossed out. A small broken-link badge marks
    a mask that is unlinked from its layer. Right-click it for the mask commands alone.
-5. **Lock indicator** — a padlock glyph, shown only when the layer is locked.
+5. **Lock** — a padlock, shown while something is locked. Solid: the layer is locked. Solid and quieter: it is in a
+   locked group. Checkered: only its transparent pixels are locked. Click it to unlock what it shows.
 
 Cells 4 and 5 take no width at all when they are empty, which is the usual case, so a layer with
 neither a mask nor a lock gives that space to its name. A row that does carry a mask is genuinely
@@ -860,6 +861,8 @@ The layer goes into a group named *Behind: …*, whose mask holds back what stan
 layer inside the group and it stays behind. Each use is one Undo step, and the thing is found on this device.
 
 - Press the middle of a thing that stands out. On a bare wall it says *Nothing stands out there* and changes nothing.
+- Where nothing is found, it offers the object finder, a one-time download that runs on this device. **Not Now** goes on
+  without it, by the colors around your next press. Once the finder is here, Put Behind uses it by itself.
 - The mask stays where the thing was. If you move the photo itself, undo and put the layer behind again.
 - It is dimmed for an adjustment, a locked, hidden or clipped layer, and when nothing lies below the layer.
 - A wrong edge is mended like any mask: select the group and paint on its mask (see [Editing a mask](#editing-a-mask)).
@@ -941,12 +944,12 @@ existing photographic code; if it cannot load, nothing changes.
 - Press a row's eye or lock and drag along the column to change several rows.
 - **Lock** is the padlock button on the **Layer tools** row, **Layer ▸ Visibility, Lock & Label ▸ Lock Layer** / **Unlock Layer**, or
   **Lock** / **Unlock** in the context menu. A locked layer cannot be painted, transformed, cropped,
-  fitted, flipped, rotated, or reset; those commands report "Unlock the layer first". Tool hints say
-  things like "Select an unlocked pixel layer to paint."
+  fitted, flipped, rotated, or reset. A tool or key that would change it says what is locked, with an **Unlock**
+  button; for a layer in a locked group the button is **Unlock Group**. Menu commands are dimmed and say why.
 - **Lock Transparent Pixels** (`/`, the button beside the padlock, or **Layer ▸ Visibility, Lock & Label**) lets you
   recolor what is on a pixel layer without painting past its edge. Brush, Pencil, Clone and the fills change color
   and leave clear areas clear; the Eraser paints the background color instead. Gradient, Healing Brush, Blur / Sharpen,
-  Smudge and Liquify refuse such a layer. `/` again unlocks it. Text, shapes and Smart Objects have no such lock.
+  Smudge and Liquify refuse such a layer and offer **Unlock**; **Crop Layer** is dimmed. `/` again, or a click on the row's checkered padlock, unlocks it. Text, shapes and Smart Objects have no such lock.
 - Both visibility and lock are set-aware: with several rows selected the row controls are named
   *Hide 3 selected layers* / *Lock 3 selected layers*, the context menu reads **Hide 3 Selected
   Layers** / **Lock 3 Selected Layers**. Locking the set is one history step.
@@ -1131,7 +1134,7 @@ tooltip names the modifier — enabled effects, an enabled mask, opacity below 1
 styles, or a group transform — and tells you to reset it. Removing the modifier restores
 pass-through behavior.
 
-**Painting does nothing.** Either the layer is locked ("Select an unlocked pixel layer to paint."),
+**Painting does nothing.** Either the layer is locked (a padlock in its row, and **Unlock** in the notice),
 or it is not a raster layer, or the edit target is the mask rather than the pixels. The status bar
 shows the current target as **Pixels**, **Mask**, or **Mask off**; click the layer thumbnail in the
 row to switch back to pixels.

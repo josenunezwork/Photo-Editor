@@ -632,8 +632,8 @@ describe('native point-text source growth', () => {
     const beforeTopLeft = sourceToDocumentPoint(beforeLayer, { x: 0, y: 0 });
     const beforeHistory = useEditorStore.getState().history;
 
-    // Out-of-bounds scale (> 400px or < 6px) returns false without mutating document/history.
-    expect(state.scaleTextLayerUniformly(layer.id, 10, beforeTopLeft, before)).toBe(false);
+    // Out-of-bounds scale (> 2000px or < 6px) returns false without mutating document/history.
+    expect(state.scaleTextLayerUniformly(layer.id, 30, beforeTopLeft, before)).toBe(false);
     expect(state.scaleTextLayerUniformly(layer.id, 0.05, beforeTopLeft, before)).toBe(false);
     expect(useEditorStore.getState().document).toBe(before);
     expect(useEditorStore.getState().history).toBe(beforeHistory);

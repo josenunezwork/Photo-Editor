@@ -1,13 +1,12 @@
 import { interpolateRgbaLinearPremultiplied } from '@/lib/bilinearResample';
 import { linearToSrgbChannel } from '@/lib/color/color';
-import { matchColor } from '@/lib/matchColor';
 import { encodeNoiseProfile, measurePhotoNoise } from '@/lib/photoNoise';
 import { loadFiltersWasm } from '@/lib/pixelOps/filtersWasm';
 import { loadFilters2Wasm } from '@/lib/pixelOps/filters2Wasm';
 import { mergeInsideSelection } from './wholeLayerFilterMerge';
 import { workerFilterSpec } from './wholeLayerFilterRegistry';
 import { applyWholeLayerFilter } from './wholeLayerFilterRun';
-import { PHOTO_NOISE_METHOD, RETINEX_PREVIEW_METHOD } from './wholeLayerFilterWorkerProtocol';
+import { PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';
 import type {
   WholeLayerFilterBandRequest,
   WholeLayerFilterJobIdentity,
@@ -17,7 +16,6 @@ import type {
   WholeLayerFilterWorkerCoverage,
   WholeLayerFilterWorkerFailure,
   WholeLayerFilterWorkerResponse,
-  WholeLayerMatchColorRequest,
 } from './wholeLayerFilterWorkerProtocol';
 
 /**
@@ -103,21 +101,6 @@ function isMeasureNoiseRequest(value: unknown): value is WholeLayerFilterMeasure
     && hasValidIdentity(candidate.identity);
 }
 
-function isMatchColorRequest(value: unknown): value is WholeLayerMatchColorRequest {
-  if (typeof value !== 'object' || value === null) return false;
-  const candidate = value as Partial<WholeLayerMatchColorRequest>;
-  return candidate.kind === 'match-color'
-    && Number.isInteger(candidate.width) && (candidate.width ?? 0) > 0
-    && Number.isInteger(candidate.height) && (candidate.height ?? 0) > 0
-    && candidate.pixels instanceof ArrayBuffer
-    && candidate.pixels.byteLength === (candidate.width ?? 0) * (candidate.height ?? 0) * 4
-    && Number.isInteger(candidate.referenceWidth) && (candidate.referenceWidth ?? 0) > 0
-    && Number.isInteger(candidate.referenceHeight) && (candidate.referenceHeight ?? 0) > 0
-    && candidate.referencePixels instanceof ArrayBuffer
-    && candidate.referencePixels.byteLength === (candidate.referenceWidth ?? 0) * (candidate.referenceHeight ?? 0) * 4
-    && hasValidIdentity(candidate.identity);
-}
-
 function isBandRequest(value: unknown): value is WholeLayerFilterBandRequest {
   if (typeof value !== 'object' || value === null) return false;
   const candidate = value as Partial<WholeLayerFilterBandRequest>;
@@ -185,14 +168,13 @@ function linearToSrgbByteUncached(value: number): number {
  * JS) at its first call in this thread, and in a worker the module can only load asynchronously, so
  * without a wait the first call always finds it unloaded and the whole worker runs JS. For these
  * methods the first request awaits the load once (fetched on that first use, never at start), then
- * runs as before; a failed load resolves false and the kernel runs its JS path. Match Color is not a
- * registry method: its requests (kind `match-color`) are keyed by that kind. Superpixel Mosaic and
+ * runs as before; a failed load resolves false and the kernel runs its JS path. Superpixel Mosaic and
  * Median Denoise are bit-identical, not latched, but without the wait their first run would still be
  * the slow JS one.
  */
 const WASM_PRELOAD_METHODS: ReadonlySet<string> = new Set([
   'retinexImage', 'denoiseImage', 'oilPaintImage', 'tvDenoise', 'anisotropicSmooth', 'inkSketch', 'surfaceBlur',
-  'superpixelMosaic', 'medianDenoise', 'adaptiveEqualize', 'match-color', RETINEX_PREVIEW_METHOD,
+  'superpixelMosaic', 'medianDenoise', 'adaptiveEqualize',
 ]);
 
 /** Methods whose kernel asks `filters2Wasm.ts` (`native/filters2-wasm/filters2.wasm`). */
@@ -200,11 +182,9 @@ const WASM2_PRELOAD_METHODS: ReadonlySet<string> = new Set([
   'dehazeImage', 'cannyEdges', PHOTO_NOISE_METHOD,
 ]);
 
-/** The preload key of a request: its method for a registry run/band, its kind for Match Color, else null. */
+/** The preload key of a request: its method for a registry run/band, else null. */
 function preloadKey(raw: unknown): string | null {
-  if (isRunRequest(raw) || isBandRequest(raw)) return raw.method;
-  if (isMatchColorRequest(raw)) return raw.kind;
-  return null;
+  return isRunRequest(raw) || isBandRequest(raw) ? raw.method : null;
 }
 
 /** True once the filters module load has been attempted and settled; later requests run synchronously. */
@@ -442,37 +422,6 @@ function handleMessage(raw: unknown): void {
     handleBandRun(raw);
     return;
   }
-  if (isMatchColorRequest(raw)) {
-    const fail = (reason: WholeLayerFilterWorkerFailure['reason']): void => {
-      scope.postMessage({ kind: 'failed', identity: raw.identity, reason }, []);
-    };
-    let result;
-    try {
-      result = matchColor(
-        { width: raw.width, height: raw.height, data: new Uint8ClampedArray(raw.pixels) },
-        { width: raw.referenceWidth, height: raw.referenceHeight, data: new Uint8ClampedArray(raw.referencePixels) },
-      );
-    } catch {
-      fail('kernel-threw');
-      return;
-    }
-    if (result.width !== raw.width
-      || result.height !== raw.height
-      || result.data.byteLength !== raw.width * raw.height * 4) {
-      fail('bad-output');
-      return;
-    }
-    const pixels = result.data.buffer instanceof ArrayBuffer && result.data.byteOffset === 0
-      && result.data.byteLength === result.data.buffer.byteLength
-      ? result.data.buffer
-      : result.data.slice().buffer;
-    scope.postMessage(
-      { kind: 'ok', identity: raw.identity, width: result.width, height: result.height, pixels },
-      [pixels],
-    );
-    return;
-  }
-
   if (!isRunRequest(raw)) return;
   const request = raw;
 

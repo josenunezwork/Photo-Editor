@@ -3,10 +3,13 @@ import type { Framebuffer } from '@/engine/gl/framebuffer';
 import type { Program } from '@/engine/gl/program';
 import type { Texture } from '@/engine/gl/texture';
 import { edgeSafeGuideCoefficientsFragmentShader, edgeSafeGuidePackFragmentShader } from '@/engine/shaders/ops/edgeSafeDetail';
-import { smoothSkinCoefficientsFragmentShader, smoothSkinFragmentShader, smoothSkinPackFragmentShader } from '@/engine/shaders/ops/smoothSkin';
+import {
+  smoothSkinCoefficientsFragmentShader, smoothSkinFragmentShader, smoothSkinPackFragmentShader, smoothSkinToneJoinFragmentShader, smoothSkinTonePackFragmentShader,
+} from '@/engine/shaders/ops/smoothSkin';
+import { homographyToColumnMajor, type Homography } from '@/lib/homography';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 
-import { smoothSkinAmount, smoothSkinFineSigma, smoothSkinSpotSigma } from './smoothSkin';
+import { smoothSkinAmount, smoothSkinFineSigma, smoothSkinSpotSigma, smoothSkinToneSigma } from './smoothSkin';
 
 /** What a pass needs from the executor, for one size of picture. */
 export interface PassTools {
@@ -65,11 +68,56 @@ export function guidedCoefficients(tools: PassTools, source: Texture, sigma: num
   }
 }
 
-export const smoothSkinCoefficients = (tools: PassTools, source: Texture, node: AdjustmentNode): Framebuffer =>
-  guidedCoefficients(tools, source, smoothSkinSpotSigma(node), SMOOTH_SKIN_GUIDE);
+/** Where an adjustment applies, as the graphics card holds it. */
+export interface PassArea { readonly texture: Texture; readonly map: Homography }
+
+/** The guided coefficients and, where the step has an area (the skin), the skin's own tone in their alpha. */
+export function smoothSkinCoefficients(tools: PassTools, source: Texture, node: AdjustmentNode, area: PassArea | null): Framebuffer {
+  const coefficients = guidedCoefficients(tools, source, smoothSkinSpotSigma(node), SMOOTH_SKIN_GUIDE);
+  if (!area) return coefficients;
+  let packed: Framebuffer | null = null;
+  let tone: Framebuffer | null = null;
+  let soft: Framebuffer | null = null;
+  try {
+    packed = tools.lease((target) => {
+      const program = tools.program('smooth-skin-tone-pack', smoothSkinTonePackFragmentShader);
+      target.bind();
+      program.use();
+      source.bind(0);
+      area.texture.bind(1);
+      program.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uArea', { kind: 'sampler2D', value: 1 });
+      program.setUniform('uAreaSize', [area.texture.width, area.texture.height]);
+      program.setUniform('uAreaMap', homographyToColumnMajor(area.map, new Float32Array(9)));
+      tools.draw(program);
+    });
+    tone = tools.blur(packed.texture, smoothSkinToneSigma(node));
+    tools.release(packed); packed = null;
+    soft = tools.blur(source, smoothSkinSpotSigma(node));
+    const toneTexture = tone.texture;
+    const softTexture = soft.texture;
+    return tools.lease((target) => {
+      const program = tools.program('smooth-skin-tone-join', smoothSkinToneJoinFragmentShader);
+      target.bind();
+      program.use();
+      coefficients.texture.bind(0);
+      toneTexture.bind(1);
+      softTexture.bind(2);
+      program.setUniform('uCoefficients', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uTone', { kind: 'sampler2D', value: 1 });
+      program.setUniform('uSoft', { kind: 'sampler2D', value: 2 });
+      tools.draw(program);
+    });
+  } finally {
+    if (soft) tools.release(soft);
+    if (tone) tools.release(tone);
+    if (packed) tools.release(packed);
+    tools.release(coefficients);
+  }
+}
 
 /** Moves the source towards the guided base; the lightly blurred source says what is too fine to touch. */
-export function smoothSkinPass(tools: PassTools, source: Texture, coefficients: Texture, node: AdjustmentNode): Framebuffer {
+export function smoothSkinPass(tools: PassTools, source: Texture, coefficients: Texture, node: AdjustmentNode, hasTone: boolean): Framebuffer {
   const fine = tools.blur(source, smoothSkinFineSigma(node));
   try {
     return tools.lease((target) => {
@@ -83,6 +131,7 @@ export function smoothSkinPass(tools: PassTools, source: Texture, coefficients: 
       program.setUniform('uFine', { kind: 'sampler2D', value: 1 });
       program.setUniform('uCoefficients', { kind: 'sampler2D', value: 2 });
       program.setUniform('uAmount', smoothSkinAmount(node));
+      program.setUniform('uHasTone', hasTone ? 1 : 0);
       tools.draw(program);
     });
   } finally {

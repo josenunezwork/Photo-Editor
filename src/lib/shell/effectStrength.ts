@@ -1,4 +1,4 @@
-import { getOpDefinition } from '@/engine/ops/registry';
+import { getOpDefinition, OIL_PAINT_MAX_RADIUS } from '@/engine/ops/registry';
 import { effectParamDisplayLabel, readsAsPercent } from '@/lib/effect/effectParamLabels';
 import type { AdjustmentNode, AdjustmentOpType } from '@/model/AdjustmentNode';
 
@@ -49,7 +49,7 @@ export const EFFECT_STRENGTH_CONTROLS: Partial<Record<AdjustmentOpType, EffectSt
   'split-toning': { params: ['amount'], min: 0, max: 1, step: 0.1 },
   'chromatic-aberration': { params: ['amount'], min: 0, max: 30, step: 1, suffix: ' px' },
   'film-grain': { params: ['intensity'], min: 0, max: 1, step: 0.05 },
-  'oil-paint': { params: ['radius'], min: 1, max: 6, step: 1, suffix: ' px' },
+  'oil-paint': { params: ['radius'], min: 1, max: OIL_PAINT_MAX_RADIUS, step: 1, suffix: ' px' },
   'tilt-shift': { params: ['blur'], min: 0, max: 40, step: 2, suffix: ' px' },
   scanlines: { params: ['intensity'], min: 0, max: 1, step: 0.1 },
   'high-pass': { params: ['radius'], min: 1, max: 50, step: 1, suffix: ' px' },
@@ -73,8 +73,10 @@ export function effectStrengthControl(node: AdjustmentNode): EffectStrengthContr
   }) ? control : null;
 }
 
-export function steppedEffectParams(node: AdjustmentNode, control: EffectStrengthControl, direction: 'less' | 'more', directions: Readonly<Record<string, number>> = {}): Record<string, number> {
-  const delta = (direction === 'more' ? 1 : -1) * (control.inverse ? -1 : 1) * control.step;
+/** `growth`: how much larger sizes in pixels are on this photo (`patternGrowth`), so a press shows there too. A short range keeps small steps. */
+export function steppedEffectParams(node: AdjustmentNode, control: EffectStrengthControl, direction: 'less' | 'more', directions: Readonly<Record<string, number>> = {}, growth = 1): Record<string, number> {
+  const steps = control.suffix === ' px' ? Math.max(1, Math.round(Math.min(growth, (control.max - control.min) / control.step / 8))) : 1;
+  const delta = (direction === 'more' ? 1 : -1) * (control.inverse ? -1 : 1) * control.step * steps;
   return Object.fromEntries(control.params.map((name) => {
     const value = node.params[name] as number;
     const sign = control.preserveSign ? directions[name] ?? (value < 0 ? -1 : 1) : 1;

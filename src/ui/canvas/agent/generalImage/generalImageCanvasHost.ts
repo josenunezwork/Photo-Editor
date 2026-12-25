@@ -27,6 +27,7 @@ import {
   ensureFeatheredAreaMask,
   measureOutsideFeatherMaxDelta,
   planAreaEditCrop,
+  changeWhollyInsideMark,
   sliceAreaMaskRect,
   sliceRgbaRect,
   type AreaEditCropPlan,
@@ -1037,6 +1038,8 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
             plan = planAreaEditCrop(normalized, source.width, source.height, options?.providerTarget);
             if (plan !== null) {
               cropFeatherMask = sliceAreaMaskRect(normalized, source.width, plan.cropRect);
+              // Ask's own mark. A soft selection keeps the softness the person gave it.
+              if (explicitMask !== null) changeWhollyInsideMark(cropFeatherMask);
             }
           } else {
             // Sharp binary selection: feather strictly INWARD inside the canonical region so zero outside pixels ever open.

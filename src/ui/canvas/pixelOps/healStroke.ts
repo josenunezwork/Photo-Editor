@@ -60,6 +60,9 @@ function postHealDab(run: () => void): void {
 /** One dab, stopping wherever the page may draw before it goes on. `stopped`: the layer can no longer be healed. */
 export type HealDab = Generator<void, 'done' | 'refused' | 'stopped'>;
 
+/** Heals a released stroke as a whole, with the dabs still `waiting` to be done; null when dabs are to heal it. */
+export type HealAgain = (signal: AbortSignal, waiting: readonly HealPoint[]) => Promise<void> | null;
+
 /** Each dab reads the previous dab's live pixels. Yield between them so input and painting can run. */
 export class HealStrokeDabs {
   private points: HealPoint[] = [];
@@ -70,8 +73,8 @@ export class HealStrokeDabs {
   private currentIsPress = false;
   private closed = false;
   private complete: (() => void) | null = null;
-  private again: ((signal: AbortSignal) => Promise<void> | null) | null = null;
-  /** Set while `again` works on a stroke whose dabs are all done. */
+  private again: HealAgain | null = null;
+  /** Set while `again` works on the released stroke. */
   private working: AbortController | null = null;
 
   constructor(
@@ -105,23 +108,24 @@ export class HealStrokeDabs {
   }
 
   /**
-   * `again` may go over the finished stroke once more before it is published; null when the dabs stand as they are.
-   * If it fails, the whole stroke is taken back. Whoever cannot wait for it gets the stroke as the dabs left it.
+   * `again` may go over the stroke once more before it is published. It is asked as soon as no dab is under way: a quick
+   * stroke is far ahead of its dabs, and those it takes over are never done. If it fails, the whole stroke is taken
+   * back. Whoever cannot wait for it gets what it has shown by the time it returns.
    */
-  release(complete: () => void, again?: (signal: AbortSignal) => Promise<void> | null): void {
+  release(complete: () => void, again?: HealAgain): void {
     if (this.closed || this.complete) return;
     this.complete = complete;
     this.again = again ?? null;
-    if (!this.pending) this.finish();
+    if (!this.current) this.finish();
   }
 
   /** History and a new press must see the previous released gesture settled first. */
   settleSync(): void {
     if (!this.complete) return;
-    this.again = null;
+    while (this.current) this.advance();
+    if (!this.closed && this.again) this.finish();
     while (this.pending) this.advance();
-    if (this.closed) return;
-    this.publish();
+    if (!this.closed) this.publish();
   }
 
   cancel(): void {
@@ -160,19 +164,28 @@ export class HealStrokeDabs {
     if (!this.pending) return;
     this.advance();
     if (this.closed) return;
+    if (!this.current) this.finish();
     if (this.pending) this.post(this.run);
-    else this.finish();
   };
 
+  /** No dab is under way: publishes a released stroke, or leaves it to `again` or to the dabs still waiting. */
   private finish(): void {
-    if (!this.complete) {
-      this.points = [];
-      this.next = 0;
-      return;
+    const { again } = this;
+    if (this.complete && again) {
+      this.again = null;
+      const working = new AbortController();
+      const work = again(working.signal, this.points.slice(this.next));
+      if (work) { this.goOver(work, working); return; }
     }
-    const working = new AbortController();
-    const work = this.again?.(working.signal);
-    if (!work) { this.publish(); return; }
+    if (this.pending) return;
+    if (this.complete) { this.publish(); return; }
+    this.points = [];
+    this.next = 0;
+  }
+
+  private goOver(work: Promise<void>, working: AbortController): void {
+    this.points = [];
+    this.next = 0;
     this.working = working;
     work.then(() => {
       if (!working.signal.aborted) this.publish();

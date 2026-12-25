@@ -19,6 +19,7 @@ import { MenuKeys, MENU_REASON_LENGTH, MenuReasonTip } from '@/ui/primitives/men
 import { MENU_PLACEMENT, SUBMENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS, REFUSED_ROW_PROPS } from '@/ui/primitives/menuStyles';
 import { useSubmenu } from '@/ui/primitives/useSubmenu';
 import { type LayerRowCell } from './layerRowKeys';
+import { rowLock } from './LayerRowLock';
 import { LayerRowActions, LayerRowMask, ROW_ACTION_PX, ROW_TILE_CLASS, ROW_TILE_TARGET_CLASS, type LayerRowHandlers } from './LayerRowParts';
 import { LayerContextMenuLabel, layerMenuGlyphsFor, useLayerMenuGlyphs, type LayerMenuGlyph } from './LayerContextMenuLabel';
 import { altKeyName } from '@/lib/shell/shortcutLabels';
@@ -173,6 +174,7 @@ interface LayerRowProps {
   batchVisibilityCount: number;
   /** The hidden ancestor group that keeps this visible layer from drawing, else null. */
   blockingGroupName: string | null;
+  lockedGroupName: string | null;
   canDrag: boolean;
   clippingBaseName: string | null;
   depth: number;
@@ -278,6 +280,7 @@ export const LayerRow = memo(function LayerRow({
   joinsBelow,
   landed,
   layer: settledLayer,
+  lockedGroupName,
   lockPreview,
   matchedSearch,
   renaming,
@@ -294,7 +297,8 @@ export const LayerRow = memo(function LayerRow({
   const shownVisible = eyePreview ?? layer.visible;
   const VisibilityIcon = shownVisible ? Eye : EyeOff;
   // The width the name gives up for a lock or solo that is on; the rest of the actions only show on hover.
-  const pinnedActionsPx = (soloed ? 2 * ROW_ACTION_PX : lockPreview ?? layer.locked ? ROW_ACTION_PX : 0) + (hideUndoCount > 0 ? LAYER_HIDE_UNDO_PX : 0);
+  const lock = rowLock(lockPreview === null ? layer : { ...layer, locked: lockPreview }, lockedGroupName);
+  const pinnedActionsPx = (soloed ? 2 * ROW_ACTION_PX : lock ? ROW_ACTION_PX : 0) + (hideUndoCount > 0 ? LAYER_HIDE_UNDO_PX : 0);
   const deleteLabel = batchVisibilityCount > 1 ? 'Delete ' + batchVisibilityCount.toString() + ' selected layers' : 'Delete ' + layer.name;
   const groupHasChildren = (groupChildCount ?? 0) > 0;
   const groupVisuallyExpanded = groupHasChildren && (forceExpanded || springOpen || !layer.collapsed);
@@ -310,7 +314,7 @@ export const LayerRow = memo(function LayerRow({
   // The name stays the row's name; what the eye, padlock and gray line show is its description.
   const rowDescription = [
     layer.visible ? '' : 'Hidden',
-    layer.locked ? 'Locked' : '',
+    lock === 'layer' ? 'Locked' : lock === 'group' ? 'Locked with ' + (lockedGroupName ?? '') : lock ? 'Transparent pixels locked' : '',
     layer.hasMask && !layer.maskLinked ? 'Mask unlinked' : '',
     layerRowMetaText(layer, groupChildCount, { allowEmpty: true, blockedByGroup, omitDefaults: true, omitIconWords: false }),
   ].filter(Boolean).join(' · ');
@@ -624,7 +628,7 @@ export const LayerRow = memo(function LayerRow({
           <span className="block" role="gridcell" style={{ width: pinnedActionsPx }}>
             {/* Laid over the row's end, never in it: a lock or solo that is on stays in the place it is pressed. */}
             {renaming ? null : (
-              <LayerRowActions deleteLabel={deleteLabel} dragging={dragging} handlers={handlers} hideUndoCount={hideUndoCount} layer={layer} lockPreview={lockPreview} soloed={soloed} />
+              <LayerRowActions deleteLabel={deleteLabel} dragging={dragging} handlers={handlers} hideUndoCount={hideUndoCount} layer={layer} lockedGroupName={lockedGroupName} lockPreview={lockPreview} showsLock={lock !== null} soloed={soloed} />
             )}
           </span>
         </div>

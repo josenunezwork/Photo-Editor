@@ -14,13 +14,13 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { inProjectTurn, projectChangeUndone, recordedWrite } from '@/state/projectUndoStack';
 import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ADJUSTMENT_PART_LABEL, boundReasonText } from '@/ui/dialogs/pasteAdjustmentsCopy';
-import { StoredPicture } from '@/ui/hub/StoredPicture';
 import { Adjustment } from '@/ui/icons/glyphs/correct';
 import { Checkbox, Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBMIT_REASON_CLASS, DIALOG_WIDTH_LG } from '@/ui/primitives/dialogLayout';
 import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { projectEditorSession, projectSessionHasUnsavedEdit } from '@/ui/projects/projectEditorSession';
 import { undoProjectGridChange } from '@/ui/projects/projectGridUndo';
+import { useLibraryThumbnail, useSteadyPicture } from '@/ui/projects/useLibraryThumbnailSource';
 import { giveEditChange, giveEditToPhotos, type GiveEditResult } from './giveEdit';
 import { GIVE_EDIT_COPY as COPY } from './giveEditCopy';
 import { forgetGivenEdit, rememberGivenEdit, type GivenEdit } from './givenEdits';
@@ -71,11 +71,13 @@ function tellGiven(project: Pick<LibraryProject, 'id' | 'createdAt'>, { given, n
 /** The picture is the project's own, so a photo that got the edit shows it while the others still wait. */
 function PhotoChoice({ isTicked, onToggle, photo, projectId, refusal }: { projectId: string; isTicked: boolean; onToggle: () => void; photo: LibraryDocumentRef; refusal: string | null }) {
   const picture = useLibraryStore(({ projects }) => projects.find(({ id }) => id === projectId)?.documents.find(({ id }) => id === photo.id)?.thumbnail ?? photo.thumbnail);
+  const stored = useLibraryThumbnail(picture);
+  const source = useSteadyPicture(photo.id, stored.source, stored.pending);
   return (
     <li className="min-w-0" data-give-edit-photo={photo.id}>
       {/* A larger target for the tick box under it, which is what a keyboard or screen reader uses. */}
       <div aria-hidden="true" className={clsx('relative aspect-[3/2] overflow-hidden rounded bg-inset', !isTicked && 'opacity-dim', !refusal && 'cursor-pointer')} onClick={refusal ? undefined : onToggle}>
-        {picture ? <StoredPicture className="absolute inset-0 h-full w-full object-contain" none={null} reference={picture} /> : null}
+        {source ? <img alt="" className="absolute inset-0 h-full w-full object-contain" draggable={false} src={source} /> : null}
       </div>
       <Checkbox checked={isTicked} className="min-w-0" description={refusal ?? (photo.flag === 'reject' ? COPY.rejected : undefined)} disabled={refusal !== null}
         disabledReason={refusal ?? undefined} label={<span className="block truncate" title={photo.title}>{photo.title}</span>} onChange={onToggle} />

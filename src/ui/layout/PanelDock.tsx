@@ -125,7 +125,7 @@ const ProjectPanel = retryableSurface(async () => ({ default: (await import('@/u
 
 const ADJUST_BODY = '[data-dock-panel="properties"] > [data-pro-dock-scroll]';
 
-function canFocusPanelDockTarget(target: HTMLElement | null | undefined): target is HTMLElement {
+function canFocusPanelDockTarget<T extends Element>(target: T | null | undefined): target is T {
   return Boolean(
     target
     && target.isConnected
@@ -133,14 +133,17 @@ function canFocusPanelDockTarget(target: HTMLElement | null | undefined): target
   );
 }
 
+/** What holds a value of its own. The color channels of Levels and Curves only choose what the settings edit, as most menus do. */
+const EFFECT_SETTINGS = '[role="slider"], [role="radio"][aria-checked="true"]:not([data-tone-channels] *), [role="switch"], [role="checkbox"], [data-curve-point-id]';
+
 /**
- * The adjustment's first setting; null when it has none (3D LUT) or edits on a plot (Curves). Menus are passed over:
- * a focused one takes letters as typeahead, so the next tool key would change its channel instead. So are the color
- * channels of Levels and Curves, which choose what the settings edit.
+ * The adjustment's first setting; on a plot (Curves) that is its first point. One with none in sight (Invert, Desaturate,
+ * 3D LUT) gives its first menu or button instead: focus on the whole section would put a heavy frame round it.
  */
-function firstEffectControl(editor: HTMLElement): HTMLElement | null {
-  return Array.from(editor.querySelectorAll<HTMLElement>('[role="slider"], [role="radio"][aria-checked="true"]:not([data-tone-channels] *), [role="switch"], [role="checkbox"]'))
-    .find(control => canFocusPanelDockTarget(control) && !control.hasAttribute('disabled')) ?? null;
+function firstEffectControl(editor: HTMLElement): HTMLElement | SVGElement | null {
+  const first = (controls: string) => Array.from(editor.querySelectorAll<HTMLElement | SVGElement>(controls))
+    .find(control => canFocusPanelDockTarget(control) && !control.hasAttribute('disabled'));
+  return first(EFFECT_SETTINGS) ?? first('button') ?? null;
 }
 
 /** Every docked panel fails inside its own seat with a Try Again (see DockPanelBoundary). */

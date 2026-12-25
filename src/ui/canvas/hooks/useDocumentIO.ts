@@ -171,6 +171,7 @@ import { findTabShowingFile, rememberOpenedFileHandle } from './openFileTab';
 import { loadPhotoAskedForLast, photoOwner, publishedPhotoOutcome, showPhotosOnTheirWay } from './photoAskedForLast';
 import { useLoadTabAhead } from './useLoadTabAhead';
 import { returningTabView } from './returningTabView';
+import { countAsWork, saveIsWaiting } from './saveAfterWork';
 import { twoUpArrival, type TwoUpArrival } from '@/state/twoUpStore';
 import { DOCUMENT_TAB_MENU_COPY } from '@/ui/layout/documentTabStripCopy';
 import { clearRecoveryCheckpointAfterCompletedAction } from '@/ui/canvas/recoveryCheckpointCleanup';
@@ -1614,7 +1615,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
    */
   const reasonToStayOnPhoto = useCallback((): string | null => {
     for (const work of Array.from(deferHeavyWorkRef.current)) work.dropOnLeaving?.();
-    if (deferHeavyWorkRef.current.size > 0) return IO_COPY.photoBusy;
+    if (deferHeavyWorkRef.current.size > 0 || saveIsWaiting()) return IO_COPY.photoBusy;
     if (finishEditsToLeavePhoto ? finishEditsToLeavePhoto() : !sourceDocumentEditIsActive()) return null;
     const { document: photo, effectDraft, opacityDraft } = useEditorStore.getState();
     if (effectDraft) return EFFECT_DRAFT_COPY.blocked;
@@ -1918,9 +1919,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
       const capability = automationExecutionGate.getCapability();
       if (!capability.available && capability.reason !== 'web-locks-rejected') {
-        return reportPlaceResult();
+        return countAsWork(reportPlaceResult());
       }
-      return automationExecutionGate.runExclusive(reportPlaceResult);
+      return countAsWork(automationExecutionGate.runExclusive(reportPlaceResult));
     }
 
     const publicationEffects: OpenPublicationEffect[] = [];

@@ -1,5 +1,8 @@
 /** The passes of Smooth Skin; what they are for is in `@/engine/ops/smoothSkin`. */
-import { SMOOTH_SKIN_DARK_LIMIT, SMOOTH_SKIN_EPS, SMOOTH_SKIN_LIGHT_LIMIT } from '@/engine/ops/smoothSkin';
+import {
+  SMOOTH_SKIN_DARK_LIMIT, SMOOTH_SKIN_EPS, SMOOTH_SKIN_LEAST_YELLOW, SMOOTH_SKIN_LIGHT_LIMIT, SMOOTH_SKIN_PIGMENT, SMOOTH_SKIN_RED_SHARE, SMOOTH_SKIN_TONE_LEAN,
+} from '@/engine/ops/smoothSkin';
+import { areaCoverageGLSL } from './areaCoverage';
 
 const f = (value: number): string => value.toFixed(6);
 
@@ -15,19 +18,26 @@ vec3 sk_lms(vec3 c) {
     sk_cbrt(dot(c, vec3(0.2119034982, 0.6806995451, 0.1073969566))),
     sk_cbrt(dot(c, vec3(0.0883024619, 0.2817188376, 0.6299787005))));
 }
-/** Oklab lightness and its green to red axis, where blotches and redness lie. */
-vec2 sk_lightRed(vec3 lms) {
-  return vec2(dot(lms, vec3(0.2104542553, 0.7936177850, -0.0040720468)), dot(lms, vec3(1.9779984951, -2.4285922050, 0.4505937099)));
+vec3 sk_oklab(vec3 lms) {
+  return vec3(
+    dot(lms, vec3(0.2104542553, 0.7936177850, -0.0040720468)),
+    dot(lms, vec3(1.9779984951, -2.4285922050, 0.4505937099)),
+    dot(lms, vec3(0.0259040371, 0.7827717662, -0.8086757660)));
 }
+/** Red beyond yellow. */
+float sk_red(vec3 lab) { return lab.y - max(lab.z, ${f(SMOOTH_SKIN_LEAST_YELLOW)} * lab.x); }
+/** The lightness with pigment taken out of it. */
+float sk_clear(vec3 lab) { return dot(lab, vec3(1.0, ${f(SMOOTH_SKIN_PIGMENT[0])}, ${f(SMOOTH_SKIN_PIGMENT[1])})); }
 `;
 
-/** Lightness, its square and redness; alpha stays, so the blur that follows averages opaque pixels only. */
+/** Lightness without pigment, its square, and redness; alpha stays, so the blur that follows averages opaque pixels only. */
 export const smoothSkinPackFragmentShader = `${header}
 uniform sampler2D uBase;
 void main() {
   vec4 base = texture(uBase, vUv);
-  vec2 v = sk_lightRed(sk_lms(base.rgb));
-  outColor = vec4(v.x, v.x * v.x, v.y, base.a);
+  vec3 lab = sk_oklab(sk_lms(base.rgb));
+  float clear = sk_clear(lab);
+  outColor = vec4(clear, clear * clear, sk_red(lab), base.a);
 }`;
 
 /** Per window: how much of the lightness is a feature to keep (a), the rest of the line (b), and the mean redness. */
@@ -41,23 +51,59 @@ void main() {
   outColor = vec4(a, m.r - a * m.r, m.b, texture(uBase, vUv).a);
 }`;
 
+/** Redness and yellow over lightness, weighted by the skin and leaning to the less red; the weight is the alpha the blur averages by. No less than none, so shine does not set them. */
+export const smoothSkinTonePackFragmentShader = `${header}
+uniform sampler2D uBase;
+${areaCoverageGLSL}
+void main() {
+  vec4 base = texture(uBase, vUv);
+  vec3 lab = sk_oklab(sk_lms(base.rgb));
+  vec2 tone = clamp(vec2(sk_red(lab), lab.z) / max(lab.x, 0.05), 0.0, 0.5);
+  outColor = vec4(tone, 0.0, base.a * areaCoverage() * exp(-${f(SMOOTH_SKIN_TONE_LEAN)} * tone.x));
+}`;
+
+/** The coefficients with the skin's own tone beside them, so that one stored picture serves a drag of Smoothing. */
+export const smoothSkinToneJoinFragmentShader = `${header}
+uniform sampler2D uCoefficients;
+uniform sampler2D uTone;
+/** The picture blurred as far as the coefficients are. */
+uniform sampler2D uSoft;
+void main() {
+  vec2 own = texture(uTone, vUv).rg;
+  vec3 near = sk_oklab(sk_lms(texture(uSoft, vUv).rgb));
+  // Skin less yellow than its own yellow has blue light on it. What it lacks is not redness, so the tone rises by that.
+  float lack = own.y - max(near.z / max(near.x, 0.05), ${f(SMOOTH_SKIN_LEAST_YELLOW)});
+  outColor = vec4(texture(uCoefficients, vUv).rgb, own.x + max(lack, 0.0));
+}`;
+
 /** Moves the pixel by what its slightly blurred self lies away from the base, so its own fine detail comes along whole. */
 export const smoothSkinFragmentShader = `${header}
 uniform sampler2D uBase;
 uniform sampler2D uFine;
 uniform sampler2D uCoefficients;
 uniform float uAmount;
+/** 1 where the coefficients carry the skin's own tone. */
+uniform float uHasTone;
 void main() {
   vec4 base = texture(uBase, vUv);
-  vec2 fine = sk_lightRed(sk_lms(texture(uFine, vUv).rgb));
-  vec3 c = texture(uCoefficients, vUv).rgb;
-  float light = c.r * fine.x + c.g - fine.x;
+  vec3 fine = sk_oklab(sk_lms(texture(uFine, vUv).rgb));
+  float clear = sk_clear(fine);
+  float redness = sk_red(fine);
+  vec4 c = texture(uCoefficients, vUv);
+  // The pixel's pigment comes along with its lightness, in proportion.
+  float light = (c.r * clear + c.g - clear) * clamp(fine.x / max(clear, 0.001), 0.0, 1.0);
+  float even = fine.x + light;
   float limit = light > 0.0 ? ${f(SMOOTH_SKIN_DARK_LIMIT)} : ${f(SMOOTH_SKIN_LIGHT_LIMIT)};
   float past = light / limit;
   light *= uAmount / (1.0 + past * past * past * past);
-  float red = (1.0 - c.r) * (c.b - fine.y) * uAmount;
+  // Only what is redder moves: a freckle is less red than the flush round it and stays brown.
+  float red = (1.0 - c.r) * min(c.b - redness, 0.0) * uAmount;
+  // The lesser of the pixel's own excess and its surroundings': skin beside a lip is not drained for the lip's sake.
+  float over = min(redness + red - c.a * (fine.x + light), c.b - c.a * even);
+  red -= uHasTone * uAmount * ${f(SMOOTH_SKIN_RED_SHARE)} * max(over, 0.0);
   vec3 lms = sk_lms(base.rgb);
-  vec3 moved = vec3(light + 0.3963377774 * red, light - 0.1055613458 * red, light - 0.0894841775 * red);
+  // Taking shade away scales a colour, taking shine away takes white out of it. So neither turns skin gray.
+  vec3 moved = lms * (max(light, 0.0) / max(sk_oklab(lms).x, 0.02)) + min(light, 0.0) + red * vec3(0.3963377774, -0.1055613458, -0.0894841775);
   // As a change to the pixel: a zero move gives it back bit for bit.
   vec3 dc = moved * (3.0 * lms * lms + 3.0 * lms * moved + moved * moved);
   vec3 o = base.rgb + vec3(

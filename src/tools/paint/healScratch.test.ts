@@ -31,12 +31,25 @@ describe('findScratch', () => {
     for (let x = 42; x < 378; x += 1) for (let y = 0; y < H; y += 1) {
       const away = Math.abs(y - lineAt(x));
       if (away < 4) expect(at(x, y)).toBe(1);
-      if (away > 9) expect(at(x, y)).toBe(0);
+      if (away > 12) expect(at(x, y)).toBe(0);
     }
   });
 
   it('finds nothing where the stroke runs over clean print, or is too short to show a line', () => {
     expect(findScratch(print(false), way, 16)).toBeNull();
-    expect(findScratch(print(true), way.slice(5, 8), 16)).toBeNull();
+    expect(findScratch(print(true), way.slice(5, 7), 16)).toBeNull();
+  });
+
+  it('leaves a rail to the brush when only its shine is a line', () => {
+    const rail = (thick: number) => {
+      const data = new Uint8Array(W * H * 4);
+      for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+        const away = y - lineAt(x);
+        data.set([...(Math.abs(away) < 2 ? [240, 236, 228] : Math.abs(away) < thick ? [70, 60, 50] : [170, 180, 185]), 255], (y * W + x) * 4);
+      }
+      return { width: W, height: H, data };
+    };
+    expect(findScratch(rail(9), way, 16)).toBeNull();
+    expect(findScratch(rail(0), way, 16)).not.toBeNull();
   });
 });

@@ -4,7 +4,6 @@ import { OP_DEFINITIONS, opDisplayLabel } from '@/engine/ops/registry';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import type { SmallPhotoPicture, SmallPhotoVariant } from '@/lib/shell/smallPhotoPictures';
-import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
@@ -16,10 +15,13 @@ import { pictureFrame, type AdjustmentPictureFrame } from '@/ui/panels/adjust/us
 import { SmallPictureShelf, useSmallPhotoPictures, useSmallPicture } from '@/ui/panels/adjust/useSmallPhotoPictures';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
 
-import { previewWorkerMethod, scaleFilterPreviewParams } from './filterDialogPreviewParams';
+import { scaleFilterPreviewParams } from './filterDialogPreviewParams';
+import { filterStartValues, markGrowth } from './filterPatternSize';
 
 /** A picture's box in CSS pixels; `aspect-[5/3]` on the tile. */
 const TILE = { width: 140, height: 84 } as const;
+/** The tiles a tall window shows before it is scrolled. */
+const IN_VIEW = 30;
 const PLAIN = 'plain photo';
 const NO_VARIANTS: readonly SmallPhotoVariant[] = [];
 
@@ -40,6 +42,10 @@ const TYPE_BY_NAME = new Map(OP_DEFINITIONS.flatMap(({ label, type }) => [[nameK
 const METHOD_BY_NAME = new Map(Object.entries(WHOLE_LAYER_FILTER_CATALOG).map(([method, { label }]) => [nameKey(label), method]));
 /** Image menu groups that hold filters too. */
 const IMAGE_GROUPS = new Set(['Repair & Detail', 'Artistic']);
+/** The first two rows: filters that look unlike each other and work on any photo. */
+const LEAD = ['glow', 'halftoneImage', 'light-leak', 'lowPolyImage', 'glitch', 'inkSketch', 'pixelSortImage', 'emboss', 'kaleidoscope', 'pixelArtImage'];
+/** Then group by group, the ones that change a photo most first. */
+const GROUP_ORDER = ['Stylize', 'Artistic', 'Distort', 'Blur', 'Noise', 'Sharpen', 'Repair & Detail'];
 
 /** The filter rows of the menus, in the menus' own groups and order; a row that is no filter has no tile. */
 export function filterGalleryGroups(menus: readonly { readonly label: string; readonly items: readonly DropdownItem[] }[]): FilterGalleryGroup[] {
@@ -59,30 +65,38 @@ export function filterGalleryGroups(menus: readonly { readonly label: string; re
   });
 }
 
+/** Every filter once, in the order the wall shows them. */
+export function filterWallOrder(groups: readonly FilterGalleryGroup[]): readonly FilterGalleryTile[] {
+  const place = (label: string) => (GROUP_ORDER.indexOf(label) + GROUP_ORDER.length + 1) % (GROUP_ORDER.length + 1);
+  const all = [...groups].sort((a, b) => place(a.label) - place(b.label)).flatMap(({ tiles }) => tiles);
+  const lead = LEAD.flatMap((key) => all.find((tile) => tile.key === key) ?? []);
+  return [...lead, ...all.filter((tile) => !lead.includes(tile))];
+}
+
 /** Settings in the small picture's own pixels, for filters whose usual marks would be too small or too many to see there. */
 const PICTURE_PARAMS: Readonly<Record<string, EditorCommandParameters>> = {
   anisotropicSmooth: { iterations: 15, kappa: 30 },
   cannyEdges: { sigma: 0.8 },
+  generateNormalMap: { strength: 1 },
   crosshatchImage: { lineWidth: 0.8, spacing: 4 },
   denoiseImage: { h: 100 },
   ditherImage: { colors: 4 },
-  generateNormalMap: { strength: 1 },
   halftoneImage: { cellSize: 4 },
   inkSketch: { sigma: 0.7 },
-  lowPolyImage: { cellSize: 10 },
+  lowPolyImage: { cellSize: 8 },
   medianDenoise: { radius: 2 },
   oilPaintImage: { radius: 5, tensorRadius: 2 },
   pixelArtImage: { targetSize: 48 },
   quantizeColors: { colors: 6 },
-  stippleImage: { density: 0.12, dotRadius: 0.7 },
-  superpixelMosaic: { regionSize: 16 },
+  stippleImage: { density: 0.01, dotRadius: 0.8 },
+  superpixelMosaic: { regionSize: 12 },
   surfaceBlur: { radius: 6, rangeSigma: 60 },
   tvDenoise: { iterations: 40, lambda: 40 },
 };
 
-function pictureParams(method: string, sourceEdge: number, edge: number): EditorCommandParameters {
+function pictureParams(method: string, growth: number, sourceEdge: number, edge: number): EditorCommandParameters {
   const own = PICTURE_PARAMS[method];
-  return scaleFilterPreviewParams(method, { ...WHOLE_LAYER_FILTER_PARAMS[method]?.defaults, ...own }, own ? edge : sourceEdge, edge);
+  return scaleFilterPreviewParams(method, { ...filterStartValues(method, growth), ...own }, own ? edge : sourceEdge, edge);
 }
 
 /** The part of the picture the active layer covers: a worker filter changes that layer alone. */
@@ -99,8 +113,8 @@ function layerCoverage(document: Document, picture: SmallPhotoPicture): WholeLay
 }
 
 /** The photo wearing each live filter, straight from the canvas's renderer; and the plain photo the worker starts from. */
-function useLiveVariants(groups: readonly FilterGalleryGroup[], span: number, blendMode: ReturnType<typeof blendModeOf>): readonly SmallPhotoVariant[] {
-  const types = groups.flatMap(({ tiles }) => tiles.flatMap(({ type }) => type ?? [])).join(' ');
+function useLiveVariants(tiles: readonly FilterGalleryTile[], span: number, blendMode: ReturnType<typeof blendModeOf>): readonly SmallPhotoVariant[] {
+  const types = tiles.flatMap(({ type }) => type ?? []).join(' ');
   return useMemo(() => {
     if (!blendMode || span <= 0) return NO_VARIANTS;
     const made = new Map(adjustmentPictureVariants(span).map((variant) => [variant.key, variant]));
@@ -112,18 +126,18 @@ function useLiveVariants(groups: readonly FilterGalleryGroup[], span: number, bl
 const blendModeOf = (document: Document | null) => activeLayerOf(document)?.blendMode;
 
 /** The gallery's pictures by tile, with the part of the photo they show. Nothing is stored: closing lets them go. */
-export function useFilterGalleryPictures(actions: CanvasActions | null, document: Document | null, groups: readonly FilterGalleryGroup[]): {
+export function useFilterGalleryPictures(actions: CanvasActions | null, document: Document | null, tiles: readonly FilterGalleryTile[]): {
   readonly frame: AdjustmentPictureFrame | null; readonly live: SmallPictureShelf; readonly worked: SmallPictureShelf;
 } {
   const frame = useMemo(() => document && pictureFrame(document), [document]);
   const span = frame?.w ?? 0;
-  const variants = useLiveVariants(groups, span, blendModeOf(document));
+  const variants = useLiveVariants(tiles, span, blendModeOf(document));
   const tile = document && span > 0 ? { height: document.height * TILE.width / span, width: document.width * TILE.width / span } : TILE;
   const live = useSmallPhotoPictures({
-    document, enabled: variants.length > 0, layerId: document?.activeLayerId, readSource: actions?.smallPhotoSource, tile, variants,
+    document, enabled: variants.length > 0, inView: 1 + tiles.slice(0, IN_VIEW).filter(({ type }) => type).length, layerId: document?.activeLayerId, readSource: actions?.smallPhotoSource, tile, variants,
   });
   const plain = useSmallPicture(live, PLAIN);
-  const methods = groups.flatMap(({ tiles }) => tiles.flatMap(({ method }) => method ?? [])).join(' ');
+  const methods = tiles.flatMap(({ method }) => method ?? []).join(' ');
   const worked = useMemo(() => new SmallPictureShelf(), []);
 
   useEffect(() => {
@@ -140,9 +154,9 @@ export function useFilterGalleryPictures(actions: CanvasActions | null, document
       stop.signal.addEventListener('abort', () => host.dispose());
       const { height, width } = plain;
       for (const method of [...waiting]) {
-        const params = pictureParams(method, Math.max(document.width, document.height), Math.max(width, height));
+        const params = pictureParams(method, markGrowth(document), Math.max(document.width, document.height), Math.max(width, height));
         const outcome = await host.run({
-          coverage, height, identity: host.nextIdentity('filter-gallery', method, 0), method: previewWorkerMethod(method, params), params,
+          coverage, height, identity: host.nextIdentity('filter-gallery', method, 0), method, params,
           pixels: new Uint8ClampedArray(plain.data), width,
         });
         if (stop.signal.aborted) return;

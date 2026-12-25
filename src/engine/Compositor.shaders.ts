@@ -353,6 +353,42 @@ vec4 documentColor(vec2 uv) {
   return sum.a > 0.0 ? vec4(sum.rgb / sum.a, sum.a / total) : vec4(0.0);
 }
 
+// Where a point of the photo lies in the inspected mask, in mask pixels from its top left.
+vec2 maskPoint(vec2 at) {
+  vec3 mapped = uDocumentToMask * vec3(at, 1.0);
+  return mapped.z > 0.0 ? mapped.xy / mapped.z : vec2(-1.0);
+}
+
+// How much the inspected mask lets through under one screen pixel. Zoomed out that is the average of all that lies there,
+// as it is for the photo (documentColor); a single read drew every edge in steps. Outside its own rectangle a mask hides.
+float inspectedCoverage(vec2 at) {
+  float side = 0.5 / (uZoom * uDevicePixelRatio);
+  vec2 low = max(at - side, vec2(0.0)), high = min(at + side, uDocumentSize), middle = 0.5 * (low + high);
+  vec2 across = maskPoint(vec2(high.x, middle.y)) - maskPoint(vec2(low.x, middle.y));
+  vec2 down = maskPoint(vec2(middle.x, high.y)) - maskPoint(vec2(middle.x, low.y));
+  vec2 span = vec2(length(vec2(across.x, down.x)), length(vec2(across.y, down.y)));
+  if (max(span.x, span.y) < 1.01) {
+    vec2 px = maskPoint(at);
+    bool inside = all(greaterThanEqual(px, vec2(0.0))) && all(lessThan(px, uMaskSize));
+    return inside ? texture(uInspectMask, vec2(px.x / uMaskSize.x, 1.0 - px.y / uMaskSize.y)).r : 0.0;
+  }
+  ivec2 size = textureSize(uInspectMask, 0);
+  vec2 texels = vec2(size) / uMaskSize, centre = maskPoint(middle) * texels, reach = 0.5 * max(span * texels, vec2(1.0));
+  ivec2 from = ivec2(floor(centre - reach)), to = ivec2(ceil(centre + reach)) - 1;
+  int stride = max(1, int(ceil(max(reach.x, reach.y) / 4.0)));
+  float sum = 0.0;
+  float total = 0.0;
+  for (int y = from.y; y <= to.y; y += stride) {
+    float rows = min(centre.y + reach.y, float(y + 1)) - max(centre.y - reach.y, float(y));
+    for (int x = from.x; x <= to.x; x += stride) {
+      float weight = rows * (min(centre.x + reach.x, float(x + 1)) - max(centre.x - reach.x, float(x)));
+      total += weight;
+      if (x >= 0 && y >= 0 && x < size.x && y < size.y) sum += texelFetch(uInspectMask, ivec2(x, size.y - 1 - y), 0).r * weight;
+    }
+  }
+  return sum / total;
+}
+
 void main() {
   vec2 screenPx = vec2(gl_FragCoord.x, uCanvasSize.y * uDevicePixelRatio - gl_FragCoord.y) / uDevicePixelRatio;
   vec2 imagePx = (screenPx - uPan) / uZoom;
@@ -371,10 +407,7 @@ void main() {
   }
 
   if (uMaskView == 1 || uMaskView == 2) {
-    vec3 mapped = uDocumentToMask * vec3(imagePx, 1.0);
-    vec2 px = mapped.xy / mapped.z;
-    bool inside = mapped.z > 0.0 && all(greaterThanEqual(px, vec2(0.0))) && all(lessThan(px, uMaskSize));
-    float coverage = inside ? texture(uInspectMask, vec2(px.x / uMaskSize.x, 1.0 - px.y / uMaskSize.y)).r : 0.0;
+    float coverage = inspectedCoverage(imagePx);
     if (uMaskView == 1) { outColor = vec4(vec3(coverage), 1.0); return; }
     vec3 checkerLinear = srgb_to_linear(checker(screenPx * uDevicePixelRatio, 8.0 * uDevicePixelRatio));
     vec3 display = linear_to_srgb(mix(checkerLinear, clamp(linearColor.rgb, 0.0, 1.0), clamp(linearColor.a, 0.0, 1.0)));

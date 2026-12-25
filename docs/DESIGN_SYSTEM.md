@@ -155,6 +155,7 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --scroll-edge:           rgba(0, 0, 0, 0.38);        /* shadow at a scrolled edge */
 --skeleton-band:         rgba(255, 255, 255, 0.6);   /* sweep over a waiting placeholder */
 --checker-tint:          rgba(255, 255, 255, 0.045);
+--reference-ground:      #a4a8af;                    /* behind an attached image's thumbnail, both themes */
 --bg-elevated:           #262628;                    /* dialog surface */
 --bg-dialog-footer:      #202022;
 --hairline:              rgba(255, 255, 255, 0.09);  /* dividers, card edges */
@@ -563,7 +564,7 @@ fill on a raised panel (2.83; against the panel itself it is 3.85). Secondary te
 3. **Toast** for what the screen cannot show: a refusal, a failure, a file or copy that left the page, or an Undo or other action worth offering now. One sentence, at most one action.
 4. **Error** tone means something was tried and failed; a refusal, a wait or a hint is **info**. A warning about a lasting condition stays until the condition ends, and Clear leaves it.
 5. **The panel** puts what needs the person first, then newest first, one line per message with repeats counted. Its badge counts only errors not yet seen. It lives in memory; a reload empties it, and conditions that still hold are raised again.
-6. **One seat per place.** In the editor, notices stand top-centre under the tab strip. On the project screens they stand at the foot of
+6. **One seat per place.** In the editor, notices stand top-centre under the tab strip, or at the foot of the photo when the selected area lies there. On the project screens they stand at the foot of
    the page column, above the floating bar when one is up and above Cull's filmstrip, so they never cover the search box, a page
    button or Ask. At most two cards show, errors first. A notice never moves the page, and its whole card takes the pointer.
 

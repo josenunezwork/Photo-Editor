@@ -1,6 +1,27 @@
+import { CANVAS_SEAT_GAP, seatsTouch, type CanvasSeatRect } from '@/lib/shell/canvasFitInsets';
+import { selectedAreaOnScreen } from '@/ui/canvas/overlay/selectedAreaOnScreen';
+
 /** Every bar and note laid over the photo is made of this one material, so a new bar needs no line here. */
 const PHOTO_BARS = 'main .floating-material';
-const GAP = 8;
+
+/** The tool's hint hides while a notice is up, and a hidden bar takes no room. */
+const isShown = (bar: Element) => typeof bar.checkVisibility !== 'function' || bar.checkVisibility({ visibilityProperty: true });
+
+/**
+ * The top of the notices whose usual place is `usual`: below every bar in their way. Where that lies on the selected
+ * area, which they mostly speak of, they stand at the photo's foot instead, above the bars there. An area under both
+ * places leaves them at the top.
+ */
+export function noticeTop(usual: CanvasSeatRect, bars: readonly CanvasSeatRect[], foot: number, area: CanvasSeatRect | null): number {
+  const height = usual.bottom - usual.top, inOrder = [...bars].sort((a, b) => a.top - b.top);
+  const at = (top: number): CanvasSeatRect => ({ ...usual, top, bottom: top + height });
+  let high = usual.top, low = foot - height;
+  for (const bar of inOrder) if (seatsTouch(at(high), bar)) high = Math.ceil(bar.bottom + CANVAS_SEAT_GAP);
+  for (const bar of inOrder.reverse()) if (seatsTouch(at(low), bar)) low = Math.floor(bar.top - CANVAS_SEAT_GAP - height);
+  // No room under the bars: the notice keeps its usual place, in front of them.
+  if (high + height > window.innerHeight) high = usual.top;
+  return area && low > high && seatsTouch(at(high), area) && !seatsTouch(at(low), area) ? low : high;
+}
 
 /**
  * Notices and the bars on the photo share its top edge. While a notice is up, its seat stands below every bar in its way,
@@ -11,6 +32,8 @@ export function keepNoticesClearOfBars(seat: HTMLElement): () => void {
   const page = seat.parentElement;
   if (!page) return () => undefined;
   let frame = 0, down = 0;
+  /** As it lay when the notices came, so one that is being read does not move with the view. */
+  let area: CanvasSeatRect | null = null;
 
   const place = () => {
     frame = 0;
@@ -20,12 +43,10 @@ export function keepNoticesClearOfBars(seat: HTMLElement): () => void {
     // Projects has its own foot-of-page seat, over a canvas that keeps its bars.
     if (cards.length > 0 && page.dataset.hubOpen !== 'true') {
       const box = seat.getBoundingClientRect(), top = box.top - down;
-      const left = Math.min(...cards.map((card) => card.left)) - GAP, right = Math.max(...cards.map((card) => card.right)) + GAP;
-      const bars = [...page.querySelectorAll(PHOTO_BARS)].map((bar) => bar.getBoundingClientRect())
-        .filter((bar) => bar.height > 0 && bar.left < right && bar.right > left).sort((a, b) => a.top - b.top);
-      for (const bar of bars) if (bar.top < top + next + box.height + GAP && bar.bottom + GAP > top + next) next = Math.ceil(bar.bottom + GAP - top);
-      // No room under the bars: the notice keeps its usual place, in front of them.
-      if (top + next + box.height > window.innerHeight) next = 0;
+      const usual = { left: Math.min(...cards.map((card) => card.left)), right: Math.max(...cards.map((card) => card.right)), top, bottom: top + box.height };
+      const bars = [...page.querySelectorAll(PHOTO_BARS)].filter(isShown).map((bar) => bar.getBoundingClientRect()).filter((bar) => bar.height > 0);
+      const foot = (document.getElementById('canvas-workspace')?.getBoundingClientRect().bottom ?? window.innerHeight) - CANVAS_SEAT_GAP;
+      next = Math.round(noticeTop(usual, bars, foot, area) - top);
     }
     if (next !== down) {
       down = next;
@@ -52,7 +73,10 @@ export function keepNoticesClearOfBars(seat: HTMLElement): () => void {
     }
   };
   // Not a frame later: a new notice must not be painted over a bar first.
-  const notices = new MutationObserver(place);
+  const notices = new MutationObserver(() => {
+    area = selectedAreaOnScreen();
+    place();
+  });
   notices.observe(seat, { characterData: true, childList: true, subtree: true });
   place();
   return () => {
