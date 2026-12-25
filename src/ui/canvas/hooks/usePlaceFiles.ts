@@ -7,7 +7,7 @@ import { type ShowNotification } from '@/lib/platform/notifications';
 import { openFailureReason, placeBatchStoppedMessage } from './documentOpenFailure';
 import type { BatchOpenFileOptions, DocumentIOActions } from './documentIoContracts';
 import { OPEN_BATCH_NOTICE_POLICY, openBatchFailureMessage, type OpenBatchFailure } from './openImportCopy';
-import { FileOpenRefusal, MemoryLimitRefusal } from './fileOpenRefusal';
+import { FileOpenRefusal, MemoryLimitRefusal, OpenEditRefusal } from './fileOpenRefusal';
 import { beginPlacedSet, framePlaced, settlePlacedSet } from './placedSet';
 
 /** How often, and how many times, a file asks again for a photo somebody is working on: about ten seconds in all. */
@@ -35,32 +35,36 @@ export function usePlaceFiles(
     const placedSet = openable.length > 1 ? beginPlacedSet(start, openable.length) : undefined;
     let index = 0;
     let cancelled = false;
-    const missed: string[] = [];
-    for (; index < openable.length && !cancelled; index += 1) {
-      if (useEditorStore.getState().document?.id !== targetId) break;
+    let editOpen = false;
+    files: for (; index < openable.length && !cancelled; index += 1) {
       const file = openable[index]!;
       for (let tries = 1; ; tries += 1) {
         let busy = false;
+        editOpen = false;
+        // Before every try: a file that waited must not land in the photo the person went to meanwhile.
+        if (useEditorStore.getState().document?.id !== targetId) break files;
         await openFileByMode(file, 'place', {
           placedSet,
           intoFrame: 'next',
           onCancelled: () => { cancelled = true; },
           onOpenFailure: (error) => {
             busy = photoWasBusy(error);
+            editOpen = error instanceof OpenEditRefusal;
             if (!busy) failures.push({ name: file.name, reason: openFailureReason(error, file.name) });
           },
         });
         if (!busy || cancelled) break;
-        if (tries === BUSY_PHOTO_TRIES || useEditorStore.getState().document?.id !== targetId) { missed.push(file.name); break; }
+        // An edit that was open before the first file came waits for the person, so no waiting here ends it.
+        if (tries === BUSY_PHOTO_TRIES || (editOpen && index === 0 && tries === 1)) break files;
         await new Promise((resolve) => { setTimeout(resolve, BUSY_PHOTO_WAIT_MS); });
       }
     }
     if (placedSet) settlePlacedSet(placedSet);
     showFrame();
-    const unplaced = cancelled ? [] : [...missed, ...openable.slice(index).map((file) => file.name)];
+    const unplaced = cancelled ? [] : openable.slice(index).map((file) => file.name);
     const notice = [
       ...(failures.length > 0 ? [openBatchFailureMessage(failures)] : []),
-      ...(unplaced.length > 0 ? [placeBatchStoppedMessage(unplaced)] : []),
+      ...(unplaced.length > 0 ? [placeBatchStoppedMessage(unplaced, editOpen)] : []),
     ].join(' ');
     if (notice) showToast(notice, 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
   }, [openFileByMode, showToast]);

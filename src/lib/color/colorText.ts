@@ -7,17 +7,12 @@ const COLOR_NAME_RE = /^[a-z]{3,22}$/i;
 /** Keywords the browser takes as a color but that name no color of their own. */
 const NOT_A_COLOR = new Set(['currentcolor', 'inherit', 'initial', 'revert', 'transparent', 'unset']);
 
-let probe: CanvasRenderingContext2D | null | undefined;
+let probe: OffscreenCanvasRenderingContext2D | null | undefined;
 
 /** The browser's own reading of a CSS color as straight sRGB bytes; a color outside sRGB is held at its edge. */
 function browserColorBytes(token: string): readonly number[] | null {
-  if (typeof document === 'undefined' || typeof CSS === 'undefined' || !CSS.supports?.('color', token)) return null;
-  if (probe === undefined) {
-    const canvas = document.createElement('canvas');
-    canvas.width = 1;
-    canvas.height = 1;
-    probe = canvas.getContext('2d', { willReadFrequently: true });
-  }
+  if (typeof OffscreenCanvas === 'undefined' || typeof CSS === 'undefined' || !CSS.supports?.('color', token)) return null;
+  probe ??= new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });
   if (!probe) return null;
   probe.clearRect(0, 0, 1, 1);
   probe.fillStyle = token;

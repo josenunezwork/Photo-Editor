@@ -20,7 +20,7 @@ import { CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
 import { lastCopiedLayers } from '@/state/copiedLayers';
 import { centredPlacement, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
 import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
-import { FileOpenRefusal, MemoryLimitRefusal } from './fileOpenRefusal';
+import { FileOpenRefusal, MemoryLimitRefusal, OpenEditRefusal } from './fileOpenRefusal';
 import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import type { OversizedKind } from '@/lib/project/oversizedDocument';
 import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
@@ -683,7 +683,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         return;
       }
       if (sourceDocumentEditIsActive()) {
-        throw new FileOpenRefusal(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : useEditorStore.getState().opacityDraft ? LAYER_OPACITY_DRAFT_COPY.blocked : 'Finish or cancel the active edit before placing an image.');
+        throw new OpenEditRefusal(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : useEditorStore.getState().opacityDraft ? LAYER_OPACITY_DRAFT_COPY.blocked : 'Finish or cancel the active edit before placing an image.');
       }
       const copiedLayers = options.pasted && !options.into ? lastCopiedLayers() : null;
       const pastedLayers = copiedLayers && await (await import('./pasteCopiedLayers')).pasteCopiedLayers({ file, layers: copiedLayers, renderer: compositor,
@@ -711,7 +711,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         if (useEditorStore.getState().document !== currentDocument) throw new FileOpenRefusal('The document changed while the image was being placed. Try again.');
         const title = file.name.replace(/\.[^.]+$/, '');
         placeSvgLayer(svg, placed(svg.size), {
-          compositor, document: currentDocument, pasted: options.pasted === true, placedSet: options.placedSet,
+          compositor, document: currentDocument, pasted: options.pasted, into: options.into, placedSet: options.placedSet,
           name: title === PASTED_IMAGE_NAME ? pastedImageName(currentDocument.layers) : title,
         });
         if (options.recordRecent !== false) {
