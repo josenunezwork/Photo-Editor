@@ -525,7 +525,6 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   zoom: ['zoom tool'],
   'color picker': ['color picker tool'],
   'healing brush': ['spot removal', 'spot remover', 'patch', 'patch tool', 'touch up', 'touch up photo'],
-  'history brush': ['bring back', 'restore', 'undo here', 'undo brush', 'paint back', 'restore original'],
   'content-aware fill': ['magic eraser', 'object removal'],
   shape: ['shapes', 'add shape', 'insert shape', 'add circle', 'add square', 'add line'],
   invert: ['invert colors', 'invert image', 'invert photo'],

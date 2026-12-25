@@ -65,7 +65,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'save photo as jpg', 'save photo as jpeg', 'save photo as png', 'save image as jpg', 'save image as png', 'save to computer', 'save to my computer', 'send', 'email', 'post online', 'save for web']],
   [['Edit > Copy Adjustments', 'Edit > Paste Adjustments to Other Photos', 'Edit > Give This Edit to Project Photos'], ['copy edits', 'copy settings', 'same edits', 'same edit', 'apply to all', 'apply to all photos', 'sync settings', 'sync edits', 'edit all photos', 'same look on all']],
   [['Edit > Undo'], ['undo last', 'undo that', 'take back', 'oops', 'step back', 'undo mistake']],
-  [['File > Revert to Saved', 'Window > Go to History Panel', 'View > Show Before and After'], ['reset photo', 'reset image', 'reset picture', 'undo everything', 'undo all', 'remove all edits', 'back to original', 'go back to original']],
+  [['File > Revert to Saved', 'Window > Go to History Panel', 'View > Show Before and After'], ['reset photo', 'reset image', 'reset picture', 'undo everything', 'undo all', 'remove all edits', 'back to original', 'go back to original', 'restore photo', 'restore original']],
+  [['Tools > History Brush', 'File > Revert to Saved'], ['bring back', 'restore', 'undo here', 'undo one place', 'undo part', 'undo brush', 'paint back']],
   [['View > Show Before and After', 'File > Revert to Saved'], ['original', 'original photo', 'original image', 'see original', 'view original', 'what changed']],
   [['Looks > Browse Looks'], ['look old', 'old', 'nostalgic', 'old photo', 'old photo look', 'old look', 'old fashioned', 'film look', 'instagram filter']],
   [['View > Fit on Screen'], ['see whole', 'see whole photo', 'see everything', 'show whole photo', 'whole photo', 'zoom all way out']],
@@ -202,6 +203,7 @@ export const SEARCH_ONLY_PHRASES: Readonly<Record<string, string | readonly stri
   'light theme': 'View > Light',
   // Opacity, blend mode and layer styles are controls inside a panel, so the words lead to that panel.
   layers: 'Window > Go to Layers Panel',
+  history: 'Window > Go to History Panel',
   opacity: 'Window > Go to Layers Panel',
   'layer opacity': 'Window > Go to Layers Panel',
   'blend mode': 'Window > Go to Layers Panel',
