@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type RefObject } from 'react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { loadLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
+import { useEditorStore } from '@/state/editorStore';
+import { rememberLeftForPhoto } from './projectGridScrollState';
 import {
   PROJECT_GRID_FIRST_TILES, PROJECT_GRID_OVERSCAN_ROWS, PROJECT_GRID_REASON_HEIGHT, PROJECT_GRID_SIZES, PROJECT_GRID_UNMEASURED_TILES, estimatedProjectGridTileHeight, gridArrowIndex,
   isMostlySquareProject, projectGridColumns, projectGridIndexesInBox, projectGridLayout, projectGridRange, projectGridVisibleRange, readProjectGridView, writeProjectGridView,
@@ -306,6 +308,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
     return () => {
       if (persistTimer.current !== null) window.clearTimeout(persistTimer.current);
       persistTimer.current = null;
+      rememberLeftForPhoto(useEditorStore.getState().hubOpen ? null : ports.projectId);
       if (pane) {
         writeProjectGridView(ports.projectId, {
           scrollTop: pendingRestore.current ?? (Number.isFinite(pane.scrollTop) ? pane.scrollTop : scrollTop.current),

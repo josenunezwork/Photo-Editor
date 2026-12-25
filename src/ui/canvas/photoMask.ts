@@ -1,4 +1,5 @@
 import type { Compositor } from '@/engine/Compositor';
+import { byteRgbaToHex } from '@/lib/color/color';
 import { layerHasPaint } from '@/lib/layer/layerContentBounds';
 import { layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
 import { BACKGROUND_REPLACEMENT_COPY as COPY } from '@/lib/selection/backgroundReplacementCopy';
@@ -42,6 +43,16 @@ export function findCutOutPhoto(document: Document, refuse: Refuse): PhotoMaskTa
   if (!layerMaskEditLockedReason(document, layer)) return { layer, document, copiesBelow: [] };
   refuse(COPY.locked(layer.name), 'refused');
   return null;
+}
+
+/** The one color of the plain layer right under a cut-out, or null when something else lies there. */
+export function groundColorUnder({ layers }: Document, cutOut: Layer, renderer: Compositor | null): string | null {
+  const ground = layers[layers.indexOf(cutOut) - 1];
+  if (!ground || ground.type !== 'raster' || ground.parentId !== cutOut.parentId || !ground.visible || ground.opacity !== 1
+    || ground.hasMask || ground.effects.length > 0) return null;
+  const data = renderer?.readLayerSampleSrgb(ground, 64)?.pixels.data;
+  if (!data || data.length < 4 || data[3] !== 255 || data.some((value, at) => Math.abs(value - data[at % 4]!) > 1)) return null;
+  return byteRgbaToHex(data, 0);
 }
 
 /**

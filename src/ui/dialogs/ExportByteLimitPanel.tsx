@@ -3,13 +3,13 @@ import type { Dispatch, SetStateAction } from 'react';
 import { Select } from '@/ui/primitives';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { FIELD_CLASS, FIELD_FIGURE_CLASS } from '@/ui/primitives/textFieldClass';
-import { EXPORT_BYTE_LIMIT_COPY as COPY, exportFittedQuality } from './exportByteLimitCopy';
+import { EXPORT_BYTE_LIMIT_COPY as COPY, exportFittedQuality, exportFormatFits, exportFormatOver } from './exportByteLimitCopy';
 import { EXPORT_BYTE_LIMIT_DRAFT_LENGTH, type ExportByteLimitDraft } from './exportByteLimitModel';
 import { QUIET_LINK_CLASS } from './exportPreviewStatus';
 import type { ExportSizeFit } from './exportSizeFit';
 
 /** The largest file a person accepts: one field, and beside it what that did to Quality. */
-export function ExportByteLimitPanel({ draft, onDraftChange, maxBytes, error, bytes, busy, fit, percent, onFit, disabled }: {
+export function ExportByteLimitPanel({ draft, onDraftChange, maxBytes, error, bytes, busy, fit, others, percent, onFit, disabled }: {
   draft: ExportByteLimitDraft;
   onDraftChange: Dispatch<SetStateAction<ExportByteLimitDraft>>;
   maxBytes: number | undefined;
@@ -18,6 +18,8 @@ export function ExportByteLimitPanel({ draft, onDraftChange, maxBytes, error, by
   bytes: number | null;
   busy: boolean;
   fit: ExportSizeFit | null;
+  /** With several formats: the name of the one that is fitted, and the others known to be over. */
+  others: { chosen: string; over: readonly string[] } | null;
   /** The quality on screen; null for a format that has none. */
   percent: number | null;
   /** Looks for the quality again after it was set by hand. */
@@ -28,6 +30,8 @@ export function ExportByteLimitPanel({ draft, onDraftChange, maxBytes, error, by
   const status = draft.composing || error !== null ? error
     : maxBytes === undefined ? null
       : fit?.fits === false ? COPY.tooLarge
+        : others && others.over.length > 0 ? exportFormatOver(others.over)
+          : others && fit && percent !== null ? exportFormatFits(others.chosen, percent)
         : percent === null ? over ? COPY.exact : bytes === null ? null : COPY.fits
           : fit ? exportFittedQuality(percent)
             : over ? COPY.over : bytes === null ? null : COPY.fits;

@@ -22,6 +22,8 @@ export const RECENT_WORK_COPY = {
   pickAgain: 'Choose…',
   /** Where a piece of work lives. */
   inProject: (name: string) => `In project ${name}`,
+  /** A photo saved on its own: its project has its name, so naming it says nothing. */
+  inProjects: 'In Projects',
   onComputer: 'On this computer',
   get inBrowser() { return savesGoStraightToDownloads() ? 'Only in this app' : 'This browser only'; },
   unsaved: 'Unsaved changes',

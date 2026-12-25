@@ -109,6 +109,7 @@ import { createOpenFileResult, type CanvasActions, type OpenFileResult } from '@
 import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, OPEN_IN_TAB_LABEL, SAVE_PROJECT_ACCEPT_TYPES, EMPTY_FOLDER_MESSAGE, nothingOpenableMessage, openBatchFailureMessage, openTabLimitMessage, placeLayeredRefusalMessage, unsupportedOpenFileMessage, type OpenBatchFailure } from './openImportCopy';
 import { LAYERED_EXPORT_COPY, LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredExportCopy';
 import { LayeredExportPreflightRefusal } from './layeredExportRefusal';
+import { inOpeningTurn, startScreenShows } from './openingTurn';
 import { readDroppedFiles } from './readDroppedFiles';
 import { MAX_REVIEWED_LAYERED_EXPORT_BYTES, type LayeredExportDetails, type LayeredExportMode, type LayeredExportOptions, type LayeredExportResult, type LayeredExportWarning } from '@/lib/project/layeredExportWorkflow';
 
@@ -268,6 +269,9 @@ function beginHubPhotoOpen(files: readonly File[]): object | null {
   const state = useEditorStore.getState();
   return files.length === 1 && imageImportIntent(state) === 'open' && state.hubOpen ? beginHubOpeningPhoto(files[0]!) : null;
 }
+
+/** What the person dropped onto. */
+interface DropPlace { readonly hubOpen: boolean; readonly intent: ReturnType<typeof imageImportIntent> }
 
 /** A closed Hub means the editor took over: the stage keeps the picture until its first frame. */
 function settleHubPhotoOpen(token: object | null): void {
@@ -4379,13 +4383,9 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   const routeCanvasDrop = useCallback(async (
     files: File[],
     handlePromises: Array<Promise<FileSystemFileHandle | FileSystemDirectoryHandle | null>>,
-    openInTab = false,
+    { hubOpen: hubOpenAtDrop, intent }: DropPlace,
     intoFrame?: string,
   ): Promise<void> => {
-    const intent = openInTab ? 'open' : imageImportIntent(useEditorStore.getState());
-    // Read with the intent, before any await: the route belongs to where the
-    // person dropped, not to where the hub is once the handles resolve.
-    const hubOpenAtDrop = useEditorStore.getState().hubOpen;
     const fillsFrames = intent === 'place' && emptyPhotoFrames(useEditorStore.getState().document).length > 0;
     const scanOptions = dropFolderScanOptions(hubOpenAtDrop);
     const dropHandles = handlePromises.length > 0 ? await Promise.all(handlePromises) : [];
@@ -4483,6 +4483,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         : [];
       const preSkipped = [...unreadablePreSkipped, ...skippedFolderImages, ...refusedPreSkipped];
       const library = useLibraryStore.getState();
+      // A photo opened just before this drop's turn has closed the hub the drop was made on.
+      if (!useEditorStore.getState().hubOpen) useEditorStore.getState().setHubOpen(true);
       library.selectHubProject(null);
       library.setHubSection('projects');
       requestDropProject({
@@ -4511,12 +4513,19 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     openInTab = false,
     intoFrame?: string,
   ): Promise<void> => {
-    const openingPhoto = beginHubPhotoOpen(files);
-    try {
-      await routeCanvasDrop(files, handlePromises, openInTab, intoFrame);
-    } finally {
-      settleHubPhotoOpen(openingPhoto);
-    }
+    // Read before any wait: the route belongs to where the person dropped, not to where the hub is when its turn comes.
+    const state = useEditorStore.getState();
+    const hubOpen = startScreenShows();
+    const place: DropPlace = { hubOpen, intent: openInTab ? 'open' : imageImportIntent({ document: state.document, hubOpen }) };
+    const open = async () => {
+      const openingPhoto = beginHubPhotoOpen(files);
+      try {
+        await routeCanvasDrop(files, handlePromises, place, intoFrame);
+      } finally {
+        settleHubPhotoOpen(openingPhoto);
+      }
+    };
+    await (place.intent === 'open' ? inOpeningTurn(open) : open());
   }, [routeCanvasDrop]);
 
   const captureLibrarySnapshot = useCallback(async (

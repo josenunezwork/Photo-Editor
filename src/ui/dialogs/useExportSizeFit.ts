@@ -70,6 +70,8 @@ export function useExportSizeFit({ limit, group, percent, measure, measureWhole,
     busy,
     /** For exactly the settings on screen. */
     fit,
+    /** The quality asked for, when a lower one was needed to fit; null otherwise. */
+    wanted: following && fit?.fits && percent < topRef.current ? topRef.current : null,
     waiting: waiting !== null && busy,
     /** Export pressed while the quality is still being looked for: it goes once that is known. */
     deferSubmit: (form: HTMLFormElement): boolean => {

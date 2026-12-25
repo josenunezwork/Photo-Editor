@@ -122,6 +122,7 @@ import { LayerOpacityControl } from './LayerOpacityControl';
 import { LayerOpacityRecovery } from './LayerOpacityRecovery';
 import { layerDropLineRowId, layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerTreeRowIndex } from './layerTreeIndex';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { commandKeyLabel } from '@/lib/shell/commandKeys';
 import { altKeyName, SHORTCUTS, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR, hasOpenModalLayer } from '@/lib/shell/focusLayer';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
@@ -437,7 +438,15 @@ function contextMenuItems(
       disabled: stampVisibleMeta.disabled,
       disabledReason: stampVisibleMeta.disabledReason,
       label: stampVisibleMeta.label,
+      shortcut: commandKeyLabel('editor.layer.stamp-visible'),
     },
+    { label: 'Flatten Image', action: 'flatten-image' },
+    ...(batchSelection || layer.type !== 'raster' || layer.text || layer.vector ? [] : [{
+      label: layer.smartObject ? 'Rasterize Smart Object' : 'Convert to Smart Object',
+      action: layer.smartObject ? 'rasterize-smart-object' : 'convert-smart-object',
+      disabled: layer.locked,
+      disabledReason: layer.locked ? 'Unlock the layer first' : undefined,
+    }]),
     { label: batchSelection ? 'Delete ' + selectedLayerCountLabel : 'Delete', action: 'delete', shortcut: 'Delete', tone: 'danger' },
     { label: '-' },
     {
@@ -889,7 +898,7 @@ function contextMenuItems(
     .map((action) => byAction.get(action))
     .filter((item): item is LayerContextMenuItem & { action: string } => item !== undefined);
   const takePrefix = (prefix: string): LayerContextMenuItem[] => allItems.filter((item) => item.action?.startsWith(prefix));
-  const layerEdits = take('rename', 'duplicate', 'copy-pixels', 'merge-down', 'merge-layers', 'merge-visible', 'stamp-visible', 'delete');
+  const layerEdits = take('rename', 'duplicate', 'copy-pixels', 'merge-down', 'merge-layers', 'merge-visible', 'stamp-visible', 'flatten-image', 'convert-smart-object', 'rasterize-smart-object', 'delete');
   const layerState = take('lock', 'visibility', 'solo', 'show-all');
   const clippingAndScope = layer.type === 'adjustment'
     ? takePrefix('adjustment-scope-')
@@ -1022,7 +1031,7 @@ const CONTEXT_PLACEMENT_AND_TEXT_EDITS = new Set([
   'fill-layer-selection', 'crop-layer-canvas', 'crop-layer-selection', 'center-layer-canvas',
   'center-layer-selection', 'reset-layer-transform', 'rotate-layer-90-ccw', 'rotate-layer-90-cw',
   'flip-layer-horizontal', 'flip-layer-vertical', 'center-text', 'fit-text-canvas', 'fit-text-bounds',
-  'style-add-soft-shadow', 'style-add-stroke', 'style-visibility',
+  'convert-smart-object', 'rasterize-smart-object', 'style-add-soft-shadow', 'style-add-stroke', 'style-visibility',
 ]);
 
 const LAYER_TOOLS_LABEL = 'Layer tools';
@@ -2391,6 +2400,9 @@ export function LayersPanel() {
     if (action === 'merge-layers') actions?.mergeLayers('selected');
     if (action === 'merge-visible') actions?.mergeLayers('visible');
     if (action === 'stamp-visible') actions?.stampVisible();
+    if (action === 'flatten-image') actions?.flattenImage();
+    if (action === 'convert-smart-object') useEditorStore.getState().convertToSmartObject(layer.id);
+    if (action === 'rasterize-smart-object') useEditorStore.getState().rasterizeSmartObject(layer.id);
     if (action === 'delete') {
       requestDeleteLayer(layer);
       // The menu belonged to the row that just went, so nothing else hands the keyboard back.
