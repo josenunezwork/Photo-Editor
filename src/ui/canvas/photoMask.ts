@@ -4,7 +4,7 @@ import { documentSelectionToSource, layerDocumentBounds } from '@/lib/layer/laye
 import { layerHasPaint } from '@/lib/layer/layerContentBounds';
 import { layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
 import { BACKGROUND_REPLACEMENT_COPY as COPY } from '@/lib/selection/backgroundReplacementCopy';
-import { layerShowsInSelection, maskedPhotoLayer, photoLayerSeen, photoMaskTarget } from '@/lib/selection/photoLayers';
+import { layerShowsInSelection, maskedPhotoLayer, photoLayerSeen, photoMaskTarget, photoOnAnother } from '@/lib/selection/photoLayers';
 import { cutoutEdgeTiles, type CutoutEdgeTile } from '@/lib/selection/cutoutEdgeColor';
 import { cutOutOn, type CutoutEdge, type PhotoMaskTarget } from '@/lib/selection/photoMaskLayers';
 import type { Document } from '@/model/Document';
@@ -19,9 +19,11 @@ type ShowToast = (message: string, kind: 'refused' | 'info') => void;
 /** Mean difference per channel, of 255: a retouched copy stays under it, another photo does not. */
 const COPY_DIFFERENCE = 12;
 
+/** Where a layer lies, in words that are the same for two layers in one place. */
+const frame = ({ offset, quad, rotation, size }: Layer): string => JSON.stringify([offset.x, offset.y, size.w, size.h, rotation, quad ?? null]);
+
 /** Whether two layers show the same photo in the same place, as a layer and its duplicate do. */
 function showSamePicture(renderer: Compositor, a: Layer, b: Layer): boolean {
-  const frame = ({ offset, quad, rotation, size }: Layer) => JSON.stringify([offset.x, offset.y, size.w, size.h, rotation, quad ?? null]);
   if (frame(a) !== frame(b)) return false;
   const first = renderer.readLayerSampleSrgb(a, 64)?.pixels, second = renderer.readLayerSampleSrgb(b, 64)?.pixels;
   if (!first || !second || first.data.length !== second.data.length) return false;
@@ -88,7 +90,10 @@ export function edgeOfCut(layer: Layer, selection: Selection, photo: Pixels | nu
 /** The part of the document that shows the subject, or null after saying why it cannot be masked. */
 export function findPhotoMaskTarget(document: Document, subject: Selection, renderer: Compositor | null, refuse: Refuse): PhotoMaskTarget | null {
   const found = photoMaskTarget(document, subject, COPY.group, (a, b) => renderer !== null && showSamePicture(renderer, a, b));
-  if (found.status === 'ready') return { ...found.target, edges: edgesOf(found.target.document, found.target.layer, subject, renderer) };
+  if (found.status === 'ready') {
+    const { copiesBelow, document: masked, layer } = found.target;
+    return { ...found.target, frame: photoOnAnother(masked, layer, copiesBelow), edges: edgesOf(masked, layer, subject, renderer) };
+  }
   refuse(found.status === 'locked' ? COPY.locked(found.name) : COPY.noPhoto, 'refused');
   return null;
 }
@@ -99,20 +104,23 @@ export function findCutOutPhoto(document: Document, renderer: Compositor | null,
   const picked = cutOutOn(document.layers, activeLayerOf(document));
   const layer = picked && groundUnder(document, picked, renderer) ? picked : maskedPhotoLayer(document);
   if (!layer) return undefined;
-  if (!layerMaskEditLockedReason(document, layer)) return { layer, document, copiesBelow: [], edges: edgesOf(document, layer, null, renderer) };
+  if (!layerMaskEditLockedReason(document, layer)) {
+    return { layer, document, copiesBelow: [], frame: photoOnAnother(document, layer, [], groundUnder(document, layer, renderer)?.layer), edges: edgesOf(document, layer, null, renderer) };
+  }
   refuse(COPY.locked(layer.name), 'refused');
   return null;
 }
 
-/** The plain layer right under a cut-out, its one color and whether that fills the picture, or null when something else lies there. */
-export function groundUnder({ height, layers, width }: Document, cutOut: Layer, renderer: Compositor | null): { layer: Layer; color: string; fills: boolean } | null {
-  const ground = layers[layers.indexOf(cutOut) - 1];
+/** The plain layer right under a cut-out, its one color and whether it lies where a new one would, or null when something else lies there. */
+export function groundUnder(document: Document, cutOut: Layer, renderer: Compositor | null): { layer: Layer; color: string; fills: boolean } | null {
+  const { height, layers, width } = document, ground = layers[layers.indexOf(cutOut) - 1];
   if (!ground || ground.type !== 'raster' || ground.parentId !== cutOut.parentId || !ground.visible || ground.opacity !== 1
     || ground.hasMask || ground.effects.length > 0 || ground.styles.length > 0 || ground.blendMode !== 'normal') return null;
   const data = renderer?.readLayerSampleSrgb(ground, 64)?.pixels.data;
   if (!data || data.length < 4 || data[3] !== 255 || data.some((value, at) => Math.abs(value - data[at % 4]!) > 1)) return null;
   const { x, y, w, h } = layerDocumentBounds(ground);
-  const fills = !ground.rotation && !ground.quad && x <= 0 && y <= 0 && x + w >= width && y + h >= height;
+  const photo = photoOnAnother(document, cutOut, [], ground);
+  const fills = photo ? frame(ground) === frame(photo) : !ground.rotation && !ground.quad && x <= 0 && y <= 0 && x + w >= width && y + h >= height;
   return { layer: ground, color: byteRgbaToHex(data, 0), fills };
 }
 

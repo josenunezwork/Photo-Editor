@@ -2,7 +2,7 @@
  * Which layers carry the photo a person sees. Finding a subject reads the finished picture, while a mask belongs to a
  * layer, and the selected layer may be empty, a copy underneath, or an adjustment. What acts on a found subject asks here.
  */
-import { layerDocumentBounds } from '@/lib/layer/layerTransform';
+import { layerDocumentBounds, layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { layerContentBounds, layerHasPaint, layerStrengthAt } from '@/lib/layer/layerContentBounds';
 import { layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
 import { projectLayerGrouping } from '@/lib/layer/layerGrouping';
@@ -82,6 +82,19 @@ const isPicture = ({ text, vector }: Layer) => !text && !vector;
 function fillsDocument(document: Document, layer: Layer): boolean {
   const { x, y, w, h } = layerDocumentBounds(layer);
   return x <= 1 && y <= 1 && x + w >= document.width - 1 && y + h >= document.height - 1;
+}
+
+/**
+ * The photo that is cut out, when it lies on another picture: a new background fills its frame then and not the whole
+ * picture. Null for a photo with nothing under it, and for one on a plain `ground` that fills the picture already.
+ */
+export function photoOnAnother(document: Document, cutOut: Layer, copiesBelow: readonly string[], ground?: Layer): Layer | null {
+  const { layers } = document, inside = (layer: Layer) => lineage(document, layer).includes(cutOut);
+  // The layers of one photo lie in a group, retouches over the photo itself.
+  const photo = cutOut.type === 'group' ? layers.find((layer) => layer.type === 'raster' && inside(layer)) : cutOut;
+  if (!photo || fillsDocument(document, photo) || (ground && fillsDocument(document, ground))) return null;
+  return layers.slice(0, layers.indexOf(cutOut)).some((layer) => layer.type === 'raster' && layer !== ground && !inside(layer) && !copiesBelow.includes(layer.id)
+    && layerHasVisibleAncestry(document, layer) && (!isPicture(layer) || layerHasPaint(layer))) ? photo : null;
 }
 
 /** The picture layer a person takes for the photo: the topmost one seen that fills the document, else the topmost one seen. */
