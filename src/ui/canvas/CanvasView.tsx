@@ -7731,6 +7731,7 @@ export function CanvasView() {
       switchDocumentTab,
       closeDocumentTab,
       reviewRecoveryCheckpoints: recoveryReview.review,
+      restoreRecoveryCopy: recoveryReview.restoreCopy,
       startCropPreview: cropPreviewEntry.start,
       editActiveTextOnCanvas,
       hasInlineTextDraft,

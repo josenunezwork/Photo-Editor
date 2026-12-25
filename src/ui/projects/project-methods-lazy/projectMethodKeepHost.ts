@@ -16,6 +16,7 @@ import { estimateProjectSnapshotBytes, loadProjectDocumentSnapshotHeader, loadPr
   projectSnapshotStorageHeadroom, type ProjectSnapshotReadMode } from '@/lib/library/projectDocuments';
 import { projectMethodResultDocument } from '@/lib/automation/project/jobs/projectMethodResources';
 import { askToKeepProjectsAfterSave } from '@/lib/library/storagePersistence';
+import { STORED_PICTURE_EDGE } from '@/lib/library/thumbnailBudget';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { readLinkedFile } from '@/lib/library/linkedSource';
@@ -371,7 +372,7 @@ export function projectMethodKeepPorts(current: CanvasActions) {
   if (ports) return ports;
   const capture = (document: Document) => actions().captureLibrarySnapshot('editable', { documentId: document.id, expectedDocument: document,
     expectedRevision: document.revision, ownedFresh: true });
-  const thumbnail = (document: Document) => captureFittingLibraryThumbnail(async () => (await actions().snapshotComposite({ maxEdge: 192, documentId: document.id,
+  const thumbnail = (document: Document) => captureFittingLibraryThumbnail(async () => (await actions().snapshotComposite({ maxEdge: STORED_PICTURE_EDGE, documentId: document.id,
     expectedDocument: document, expectedRevision: document.revision }))?.dataUrl ?? null);
   const context = (assertActive: () => boolean, isolationToken?: DocumentIsolationToken): ProjectMethodPhotoContext => {
     const renderer = actions().projectMethodRenderer?.();

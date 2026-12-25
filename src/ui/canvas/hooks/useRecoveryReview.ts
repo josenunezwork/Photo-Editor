@@ -584,6 +584,35 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     void review();
   };
 
+  /** One waiting copy, chosen by its picture: it opens and the others keep waiting. The review opens only when that copy is not there to restore. */
+  const restoreCopy = useCallback(async (recordKey: string) => {
+    const controller = controllerRef.current;
+    // A read may be overtaken, as Close does; native work on a copy may not.
+    if (controller.operation && controller.operation !== controller.request) return;
+    if (controller.deletion || !controller.lifetime) return;
+    const { lifetime } = controller;
+    const request = {};
+    setStartupNotice(null);
+    controller.operation = request;
+    controller.request = request;
+    controller.offered = [];
+    controller.selected.clear();
+    controller.inventory = 'reading';
+    setState({ ...CLOSED_REVIEW, visit: request });
+    const result = await readRecoveryInventory().catch((): RecoveryInventoryReadResult => ({ status: 'unconfirmed' }));
+    if (controller.lifetime !== lifetime || controller.request !== request) return;
+    controller.operation = null;
+    const chosen = result.status === 'read' ? result.sessions.find((session) => identity(session).recordKey === recordKey && eligible(session)) : undefined;
+    if (!chosen) {
+      void review();
+      return;
+    }
+    controller.offered = [chosen];
+    controller.inventory = 'read';
+    await run('restore', request, true);
+    if (controller.request === request) close();
+  }, [close, eligible, review, run, setStartupNotice]);
+
   const dismissNotice = useCallback(() => {
     const controller = controllerRef.current;
     const notice = controller.startupNotice;
@@ -619,6 +648,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     ...state,
     startupNotice: startupNoticeView,
     review: () => { void review(); },
+    restoreCopy: (recordKey: string) => { void restoreCopy(recordKey); },
     refresh: () => { void review(false, { visit: state.visit, rows: state.rows, inventory: state.inventory }); },
     close,
     select: (keys: readonly string[]) => select(keys, state.visit),

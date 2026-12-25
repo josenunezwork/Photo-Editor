@@ -323,6 +323,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   reviewOpenDocumentClose?: (opener?: HTMLElement) => void;
   /** Human-only fresh checkpoint review; absent from AutomationCanvasActions. */
   reviewRecoveryCheckpoints?: () => void;
+  /** Restores the one waiting copy a card shows, by its `RecoveryCopy` key; human-only, like the review. */
+  restoreRecoveryCopy?: (key: string) => void;
   startCropPreview?: (source: 'canvas' | 'selection', opener?: HTMLElement, refit?: boolean, drawHorizon?: boolean) => boolean;
   /** `placedBy` is the step that just added this text with its shape; see `InlineTextEditState`. */
   editActiveTextOnCanvas?: (documentId: string, layerId: string, placedBy?: Command) => boolean;

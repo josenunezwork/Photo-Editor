@@ -9,6 +9,7 @@ import { isAnyLinkedSource } from '@/lib/library/linkedSource';
 import { matchesProjectPhotoHead, projectPhotoHead, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { assessProjectSnapshotCapacity, discardFreshProjectDocumentSnapshotV1 } from '@/lib/library/projectDocuments';
 import { formatProjectBytes } from '@/lib/library/projectStats';
+import { STORED_PICTURE_EDGE } from '@/lib/library/thumbnailBudget';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { useEditorStore } from '@/state/editorStore';
@@ -160,7 +161,7 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
     const snapshotComposite = ports.current.actions?.snapshotComposite;
     const thumbnail = snapshotComposite
       ? await captureFittingLibraryThumbnail(async () => {
-          const thumb = await snapshotComposite({ maxEdge: 192, ...captureRequest });
+          const thumb = await snapshotComposite({ maxEdge: STORED_PICTURE_EDGE, ...captureRequest });
           return thumb?.dataUrl ?? null;
         })
       : null;
