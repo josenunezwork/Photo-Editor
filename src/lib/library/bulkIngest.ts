@@ -588,6 +588,21 @@ async function ingestAsHandle(
   return ingestAsLink(source, { kind: 'handle', handle }, kind, decodeWorker, sourceByteHash, predecodedMeta);
 }
 
+/** What a photo is, or why it is skipped: read from its own bytes where the error does not say it. */
+async function readOrReason<T extends object>(file: File, kind: IngestKind, read: () => Promise<T>): Promise<T | string> {
+  try {
+    return await read();
+  } catch (error) {
+    if (kind !== 'raster' || classifyError(error) !== INGEST_SKIP_REASONS.damagedOrUnreadable) throw error;
+    const { diagnoseImageFailure } = await import('@/lib/image/openDiagnosis').catch(() => { throw error; });
+    const { reason } = await diagnoseImageFailure(file, error);
+    if (reason === 'not-image') return INGEST_SKIP_REASONS.notAnImage;
+    if (reason === 'too-large') return INGEST_SKIP_REASONS.exceedsUnpackedLimit;
+    if (reason === 'unsupported') return INGEST_SKIP_REASONS.unsupportedTiff;
+    throw error;
+  }
+}
+
 /** The ref of a linked photo, by file handle or by folder grant: metadata and a thumbnail, no pixels. */
 async function ingestAsLink(
   source: IngestSource,
@@ -598,7 +613,8 @@ async function ingestAsLink(
   predecodedMeta?: HandleMeta,
 ): Promise<IngestOutcome> {
   const { file } = source;
-  const meta = predecodedMeta ?? await readHandleMeta(file, kind, decodeWorker, sourceByteHash);
+  const meta = predecodedMeta ?? await readOrReason(file, kind, () => readHandleMeta(file, kind, decodeWorker, sourceByteHash));
+  if (typeof meta === 'string') return meta;
   const capture = await readCaptureForKind(file, kind);
   const ref: LibraryDocumentRef = {
     ...source.record,
@@ -635,7 +651,8 @@ async function ingestAsSnapshot(
   decodeWorker?: ImageWorkerDecoder,
 ): Promise<IngestOutcome> {
   const { file } = source;
-  const snap = await readSnapshot(file, kind, decodeWorker, sourceByteHash);
+  const snap = await readOrReason(file, kind, () => readSnapshot(file, kind, decodeWorker, sourceByteHash));
+  if (typeof snap === 'string') return snap;
 
   if (!snap.composite) {
     return 'no composite preview';

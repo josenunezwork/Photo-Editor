@@ -47,8 +47,16 @@ export async function importBrandLogoFile(file: File): Promise<BrandLogoImport> 
   if (file.size > (svg ? BRAND_LOGO_FILE_LIMITS.maxSvgBytes : BRAND_LOGO_FILE_LIMITS.maxBytes)) return refuse('too-large');
   let pixels: Rgba8Pixels | null = null;
   try {
-    if (svg) pixels = await (await import('@/lib/image/svgPicture')).drawSvgPicture(await file.text(), BRAND_KIT_LIMITS.maxLogoDimension);
-    else {
+    if (svg) {
+      const { drawSvgPicture } = await import('@/lib/image/svgPicture');
+      const text = await file.text();
+      pixels = await drawSvgPicture(text, BRAND_KIT_LIMITS.maxLogoDimension);
+      if (!pixels) {
+        const page = await (await import('@/lib/image/svgPage')).withPageAroundDrawing(text);
+        if (!page) return refuse('blank');
+        pixels = await drawSvgPicture(page.text, BRAND_KIT_LIMITS.maxLogoDimension);
+      }
+    } else {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const header = probeStillLogoHeader(bytes);
       if (!header.ok) return refuse(header.reason === 'animated' ? 'animated' : 'unsupported');

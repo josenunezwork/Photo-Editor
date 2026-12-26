@@ -6,7 +6,9 @@ import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import { embedPngPixelDensity } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { SRGB_PROFILE, TIFF_PROFILE_NOT_APPLIED, UNMANAGED_PROFILE } from './colorProfile';
+import { withoutRepeatedDepthNote } from './depthNoteOnce';
 import { imageImportNoteCopy, imageResizeWarning } from './imageOpenCopy';
+import { openedImageNotes } from './openDiagnosis';
 import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, imageColorProfileWarning, imageImportNotes, probePlacedImageSourceSize, releaseWarmedImageOpen, warmImageOpen } from './open';
 
 /** Real pixel payload: the production exact decoder now runs in the density test. */
@@ -558,5 +560,24 @@ describe('what an opened image lost on the way in', () => {
     new DataView(loop.buffer).setUint32(8 + 2 + 4 * 12 + 4 + 2 + 4 * 12, 8, true);
     expect(imageImportNotes(loop, 'loop')).toEqual([imageImportNoteCopy.firstPageOnly('loop', 2)]);
     expect(imageImportNotes(new Uint8Array([0xff, 0xd8, 0xff]), 'x')).toEqual([]);
+  });
+
+  it('finds the brighter picture of an HDR photo wherever a camera marks it, and nothing in a photo without one', async () => {
+    const notes = (content: string) => {
+      const bytes = Uint8Array.from(content, (letter) => letter.charCodeAt(0));
+      const file = { name: 'a', size: bytes.length, slice: (from?: number, to?: number) => ({ arrayBuffer: async () => bytes.slice(from, to).buffer }) };
+      return openedImageNotes(file as unknown as File);
+    };
+    const [jpeg, avif, pixels] = ['\xff\xd8\xff\xe1', '\0\0\0\x10ftypavif\0\0\0\0', 'x'.repeat(600_000)];
+    const android = `${jpeg}<x hdrgm:Version="1.0"/>`, iphone = `${jpeg}MPF\0${pixels}<x HDRGainMap:HDRGainMapVersion="1"/>`;
+    for (const hdr of [android, iphone, `${avif}infe\x02\0\0\0\0\x03\0\0tmap`]) expect(await notes(hdr)).toEqual([imageImportNoteCopy.hdrLeftOut]);
+    for (const plain of [jpeg + pixels, `${avif}mdat\0\0\x01\0tmap`]) expect(await notes(plain)).toEqual([]);
+  });
+
+  it('says each note on depth or brightness once a session, and every other note each time', () => {
+    const { firstFrameOnly, hdrLeftOut, keptAt16Bit, rawDeveloped, reducedTo8Bit } = imageImportNoteCopy;
+    const all = [reducedTo8Bit(16, false), reducedTo8Bit(32, true), rawDeveloped, keptAt16Bit, hdrLeftOut, firstFrameOnly('a')].join(' ');
+    expect(withoutRepeatedDepthNote(all)).toBe(all);
+    expect(withoutRepeatedDepthNote(all)).toBe(firstFrameOnly('a'));
   });
 });
