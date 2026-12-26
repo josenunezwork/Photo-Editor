@@ -9,7 +9,9 @@ export type CropOverlay = 'diagonal' | 'golden' | 'grid' | 'none' | 'thirds';
 
 export const useCropSession = create<{
   custom: boolean; width: number; height: number; flipped: boolean; constrain: boolean; overlay: CropOverlay;
-}>(() => ({ custom: false, width: 3, height: 2, flipped: false, constrain: true, overlay: 'thirds' }));
+  /** The straighten angle the next crop box opens at, once (Measure's Straighten by This Line); null for the usual one. */
+  turnTo: number | null;
+}>(() => ({ custom: false, width: 3, height: 2, flipped: false, constrain: true, overlay: 'thirds', turnTo: null }));
 
 export function sessionCropRatio(preset: CropAspectRatioPreset, document: { width: number; height: number } | null): number | null {
   const session = useCropSession.getState();

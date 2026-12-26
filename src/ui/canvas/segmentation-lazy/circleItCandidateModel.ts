@@ -39,9 +39,31 @@ export const CIRCLE_IT_CANDIDATE_ORDER_V1: readonly CircleItCandidateKindV1[] = 
  */
 export const CIRCLE_IT_MIN_IOU_BPS = 1_500;
 export const CIRCLE_IT_MIN_RING_COVERAGE_BPS = 5_000;
+/**
+ * A background mask covering effectively the whole ring (>= 99.5%) adds no real
+ * edge inside it — intersecting returns the raw ring unchanged.
+ */
+export const CIRCLE_IT_UNSPLIT_BACKGROUND_BPS = 9_950;
+/** Candidates covering less than 0.5% of the ring are noise and omitted from lists. */
+export const CIRCLE_IT_MIN_VISIBLE_RING_COVERAGE_BPS = 50;
 
 /** Feather applied to the accepted region, after scoring (§ 3.4). */
 export const CIRCLE_IT_REVIEWED_FEATHER_PX = 1;
+
+export function isCircleItUnsplitBackgroundV1(
+  score: Pick<CircleItCandidateScoreV1, 'kind' | 'ringArea' | 'ringCoverageBps'>,
+): boolean {
+  return score.kind === 'background'
+    && score.ringArea > 0
+    && score.ringCoverageBps >= CIRCLE_IT_UNSPLIT_BACKGROUND_BPS;
+}
+
+export function isCircleItCandidateVisibleV1(
+  score: Pick<CircleItCandidateScoreV1, 'kind' | 'ringArea' | 'ringCoverageBps'>,
+): boolean {
+  return score.ringCoverageBps >= CIRCLE_IT_MIN_VISIBLE_RING_COVERAGE_BPS
+    && !isCircleItUnsplitBackgroundV1(score);
+}
 
 export interface CircleItCandidateScoreV1 {
   readonly kind: CircleItCandidateKindV1;
@@ -126,6 +148,7 @@ export function scoreCircleItCandidateV1(
   const union = ringArea + candidateArea - intersection;
   const iouBps = union === 0 ? 0 : Math.floor((intersection * 10_000) / union);
   const ringCoverageBps = ringArea === 0 ? 0 : Math.floor((intersection * 10_000) / ringArea);
+  const unsplitBackground = isCircleItUnsplitBackgroundV1({ kind, ringArea, ringCoverageBps });
   return Object.freeze({
     kind,
     intersection,
@@ -134,7 +157,9 @@ export function scoreCircleItCandidateV1(
     union,
     iouBps,
     ringCoverageBps,
-    eligible: iouBps >= CIRCLE_IT_MIN_IOU_BPS && ringCoverageBps >= CIRCLE_IT_MIN_RING_COVERAGE_BPS,
+    eligible: !unsplitBackground
+      && iouBps >= CIRCLE_IT_MIN_IOU_BPS
+      && ringCoverageBps >= CIRCLE_IT_MIN_RING_COVERAGE_BPS,
   });
 }
 
@@ -163,7 +188,7 @@ export function rankCircleItCandidatesV1(
 ): CircleItRankingV1 {
   const ordered = [...scores].sort((left, right) => orderIndex(left.kind) - orderIndex(right.kind));
   const eligible = ordered
-    .filter((score) => score.kind !== 'ring' && score.eligible)
+    .filter((score) => score.kind !== 'ring' && score.eligible && !isCircleItUnsplitBackgroundV1(score))
     .sort((left, right) => {
       if (left.iouBps !== right.iouBps) return right.iouBps - left.iouBps;
       if (left.ringCoverageBps !== right.ringCoverageBps) {

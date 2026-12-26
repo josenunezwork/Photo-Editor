@@ -42,7 +42,6 @@ import {
   type PassportSheetLayout,
   type PassportSheetPaperId,
 } from '@/lib/export/passportRules';
-import type { PrintLayout } from '@/lib/export/printLayout';
 import { EXPORT_PAPERS } from '@/lib/export/quickPresets';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -55,7 +54,7 @@ import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
 import { PASSPORT_COPY as COPY } from './passportCopy';
 import { PassportPhotoStage, type PassportStageMode } from './PassportPhotoStage';
-import { PrintSheetPortal } from './PrintSheetPortal';
+import { PrintSheetPortal, type PrintablePage } from './PrintSheetPortal';
 import { useDialogVisit } from './useDialogVisit';
 
 const WIDTH_CLASS = 'w-[min(840px,calc(100vw-24px))]';
@@ -70,36 +69,13 @@ interface PreparedBrowserPrint {
   readonly url: string;
   readonly width: number;
   readonly height: number;
-  readonly layout: PrintLayout;
+  readonly page: PrintablePage;
 }
 
-function sheetLayoutToPrintLayout(sheet: PassportSheetLayout): PrintLayout {
+function passportSheetPage(sheet: PassportSheetLayout): PrintablePage {
   return {
-    sheetWidthMm: sheet.sheetWidthMm,
-    sheetHeightMm: sheet.sheetHeightMm,
-    cols: sheet.cols,
-    rows: sheet.rows,
-    cells: sheet.cells.map((cell) => ({
-      clipX: cell.xMm,
-      clipY: cell.yMm,
-      clipW: cell.widthMm,
-      clipH: cell.heightMm,
-      imgX: cell.xMm,
-      imgY: cell.yMm,
-      imgW: cell.widthMm,
-      imgH: cell.heightMm,
-    })),
-    printWidthMm: sheet.photoWidthMm,
-    printHeightMm: sheet.photoHeightMm,
-    photoDrawnWidthMm: sheet.photoWidthMm,
-    photoDrawnHeightMm: sheet.photoHeightMm,
-    isCropped: false,
-    overflowsPaper: false,
-    effectiveDpi: sheet.ppi,
-    isSoft: false,
-    targetPixels: sheet.photoPixels,
-    cutMarks: sheet.cutMarks,
-    canShowCutMarks: true,
+    pageIndex: 0, mediaWidthMm: sheet.sheetWidthMm, mediaHeightMm: sheet.sheetHeightMm, cutMarks: sheet.cutMarks,
+    cells: sheet.cells.map((cell, index) => ({ cellId: index.toString(), bleedRect: { x: cell.xMm, y: cell.yMm, w: cell.widthMm, h: cell.heightMm } })),
   };
 }
 
@@ -676,7 +652,7 @@ function PassportPhotoBody({
         url,
         width: singleOutputPx.width,
         height: singleOutputPx.height,
-        layout: sheetLayoutToPrintLayout(sheetLayout),
+        page: passportSheetPage(sheetLayout),
       });
       const probe = new Image();
       probe.src = url;
@@ -717,9 +693,9 @@ function PassportPhotoBody({
     <>
       {activeBrowserPrint ? (
         <PrintSheetPortal
+          cellImageUrls={Object.fromEntries(activeBrowserPrint.page.cells.map((cell) => [cell.cellId, activeBrowserPrint.url]))}
           imagePixels={{ width: activeBrowserPrint.width, height: activeBrowserPrint.height }}
-          imageUrl={activeBrowserPrint.url}
-          layout={activeBrowserPrint.layout}
+          pages={[activeBrowserPrint.page]}
         />
       ) : null}
       <form

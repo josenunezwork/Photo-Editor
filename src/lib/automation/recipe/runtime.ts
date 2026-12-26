@@ -895,11 +895,22 @@ async function runAutomationBatchUnlocked(
         && typeof step.outcome.documentRevisionBefore === 'number'
         && typeof step.outcome.documentRevisionAfter === 'number'
         && step.outcome.documentRevisionBefore !== step.outcome.documentRevisionAfter);
-      if (!recipeResult.needsCheck && changed) await projectTarget?.retainResult?.(lease);
+      if (!recipeResult.needsCheck && changed && projectTarget?.retainResult) {
+        try {
+          await projectTarget.retainResult(lease);
+        } catch (error) {
+          guard?.assertActive();
+          lease.assertActive();
+          if (error instanceof DOMException && error.name === 'AbortError') throw error;
+          const ownReason = error instanceof TextureLimitError ? error.message : reasonLeftAlone(error);
+          if (ownReason === null) throw error;
+          return { ...recipeResult, needsCheck: ownReason, notes: [...recipeResult.notes, ownReason] };
+        }
+      }
       if (savesOnly && !recipeResult.needsCheck && !changed) return { ...recipeResult, needsCheck: STEP_DOES_NOT_FIT_COPY.unchanged, leftAlone: true };
       return recipeResult;
     }, openOptions).catch((error: unknown): AutomationRunResult => {
-      // Skippable only while the photo's edited copy is the run's one output; a file may already have been downloaded otherwise.
+      // A step that fails after a file may have been downloaded stops the run. A refused save is caught above and skips only its photo.
       const leftAlone = error instanceof StepDoesNotFitPhotoError && savesOnly;
       const skipReason = leftAlone ? error.skipReason
         : downloaded ? null : error instanceof TextureLimitError ? error.message : reasonLeftAlone(error);

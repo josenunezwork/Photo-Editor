@@ -212,6 +212,10 @@ function delivered(run: Awaited<ReturnType<typeof runTextRemoval>>): Uint8Array 
   return outcome.status === 'cannot-meet' && outcome.execution ? outcome.execution.raster.data : null;
 }
 
+/** What the run says first about the paid answer it hands over; null when it hands over none. */
+const shownDoubt = ({ outcome }: Awaited<ReturnType<typeof runTextRemoval>>) => outcome.status === 'completed'
+  && outcome.program.pre.some(layer => layer.kind === 'patch' && 'generative' in layer.source) ? outcome.verdict.doubts[0]?.note : null;
+
 /** `box` padded by `scale` times 2% of the photo's longer side, clipped to the photo. */
 function paddedBox(box: PixelRect, scale: number): PixelRect {
   const pad = Math.round(0.02 * scale * Math.max(W, H));
@@ -341,7 +345,7 @@ describe('large lettering over a product takes the paid regional edit when the l
     expect(left.kept).toBeLessThanOrEqual(PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK * left.ink);
   });
 
-  it('with the live planner\'s program a paid answer that leaves part of the lettering is not kept', async () => {
+  it('with the live planner\'s program a paid answer that leaves part of the lettering is shown with its doubt', async () => {
     const partial: Provider = (s, roi, inZone, crop) => {
       const out = cleanProvider(s, roi, inZone, crop);
       for (let y = 0; y < crop.height; y++) for (let x = 0; x < crop.width; x++) {
@@ -352,9 +356,8 @@ describe('large lettering over a product takes the paid regional edit when the l
     };
     const { run, scene } = await runLiveShaped(partial);
     expect(run.paid).toHaveLength(1);
-    expect(run.trace).toContainEqual(expect.objectContaining({ route: 'product-cover', layerId: 'remove-text', stage: 'comparison', admitted: false }));
-    // What is delivered is the local draft (the lettering at half contrast), not the paid answer (clean right of its left
-    // fifth): no pixel of the rejected answer reaches the photo.
+    expect(shownDoubt(run)).toBe('Some of what you asked to remove may still show. Look closely.');
+    // What is shown is the paid answer (clean right of its left fifth), not the local draft (the lettering at half contrast).
     const after = delivered(run)!;
     let letters = 0, paidPixels = 0;
     scene.ink.forEach((value, i) => {
@@ -363,7 +366,7 @@ describe('large lettering over a product takes the paid regional edit when the l
       if (after[i * 4] === scene.clean[i * 4] && after[i * 4 + 1] === scene.clean[i * 4 + 1]) paidPixels++;
     });
     expect(letters).toBeGreaterThan(1000);
-    expect(paidPixels).toBeLessThan(0.02 * letters);
+    expect(paidPixels).toBeGreaterThan(0.9 * letters);
   });
 
   it('a clean answer that also lifts a translucent letter the grounding missed over a dark opening is kept (live 2026-12-19)', async () => {
@@ -385,7 +388,7 @@ describe('large lettering over a product takes the paid regional edit when the l
     expect(productRetained(scene, after)).toBeGreaterThan(0.98);
   });
 
-  it('an answer that fills the open door with the product\'s surface is not used: the letters over it are not lifted by it', async () => {
+  it('an answer that fills the open door with the product\'s surface is shown with its doubt, and the door stays open away from the letters', async () => {
     const scene = doorScene();
     const filled: Provider = (s, roi, inZone, crop) => {
       const out = cleanProvider(s, roi, inZone, crop);
@@ -397,15 +400,21 @@ describe('large lettering over a product takes the paid regional edit when the l
     };
     const run = await runTextRemoval(scene, { liveShaped: true, localFill: 'ghost', provider: filled, extraParts: { 'corner-logo': { x: W - 40, y: H - 30, width: 32, height: 22 } } });
     expect(run.paid).toHaveLength(1);
-    expect(run.trace).toContainEqual(expect.objectContaining({ route: 'product-cover', layerId: 'remove-text', stage: 'comparison', admitted: false }));
-    // No pixel of the rejected answer reaches the photo: the door's interior is still dark where it is delivered.
-    const after = delivered(run);
-    let lit = 0;
-    if (after) for (let y = BAND.y; y < BAND.y + BAND.height; y++) {
+    expect(shownDoubt(run)).toMatch(/Look closely\.$/u);
+    // Away from the letters and their shadow nearly all of the door's interior is still the photo's dark one.
+    const after = delivered(run)!;
+    const nearInk = dilate(scene.ink.map((value, i) => value || scene.shade[i]! > 0.01 ? 255 : 0), 6);
+    let away = 0, lit = 0;
+    for (let y = BAND.y; y < BAND.y + BAND.height; y++) {
       const [left, right] = doorColumns(y);
-      for (let x = left; x < right; x++) if (after[(y * W + x) * 4]! >= 200 && after[(y * W + x) * 4 + 1]! >= 200 && !onShelf(y)) lit++;
+      for (let x = left; x < right; x++) {
+        if (nearInk[y * W + x] || onShelf(y)) continue;
+        away++;
+        if (after[(y * W + x) * 4]! >= 200) lit++;
+      }
     }
-    expect(lit).toBe(0);
+    expect(away).toBeGreaterThan(100);
+    expect(lit, `${lit} of ${away}`).toBeLessThan(0.1 * away);
   });
 
   it('an answer that erases the open door\'s shelf does not deliver that erasure away from the letters', async () => {

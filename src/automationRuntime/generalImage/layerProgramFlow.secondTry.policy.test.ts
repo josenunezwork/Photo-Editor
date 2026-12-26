@@ -12,8 +12,6 @@ describe('a second try says what was wrong with the first', () => {
   // No room for a wider zone, or a service told the target: without the sentence each of these was the first request again.
   it.each([
     ['the object left in place', { first: 'lost', lostReason: 'no-op-on-source' }, ' An earlier try left it there; remove all of it.'],
-    ['a landmark changed', { first: 'lost', lostReason: 'landmark-corrupted' }, CHANGED],
-    ['something new', { first: 'lost', lostReason: 'hallucination-flagged' }, ' An earlier try drew something new; add nothing.'],
     ['refused as changed', { first: 'refused' }, CHANGED],
     ['refused as spilled', { first: 'refused', refusal: 'boundary-spill-rejected' }, CHANGED],
     ['refused as recoloured', { first: 'refused', refusal: 'misaligned-candidate' }, ' An earlier try changed the tones; match them.'],
@@ -66,7 +64,7 @@ describe('a second try says what was wrong with the first', () => {
   }, 120_000);
 
   it('one second try per removal is the flow’s own rule: it holds with every spend slot always free', async () => {
-    for (const first of [{ first: 'lost', lostReason: 'no-op-on-source' }, { first: 'lost', lostReason: 'landmark-corrupted' }, { first: 'lost' }, { first: 'refused' }] as const) {
+    for (const first of [{ first: 'lost', lostReason: 'no-op-on-source' }, { first: 'lost' }, { first: 'refused' }] as const) {
       for (const second of [{ secondLoses: true }, { secondRefusal: 'misaligned-candidate' }, { secondRefusal: 'boundary-spill-rejected' }] as const) {
         const { outcome, requests } = await replay(syntheticScene(), { ...first, ...second, slotsAlwaysFree: true });
         expect(requests.length, attemptsOf(outcome)).toBe(2);

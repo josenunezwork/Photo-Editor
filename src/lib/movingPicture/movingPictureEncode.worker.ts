@@ -1,8 +1,7 @@
 import { createMovingPictureRenderer, type MovingPictureFrameSet, type RgbaFrame } from './frameRenderer';
 import { writeGifStream } from './gifWriter';
 import {
-  frameCountFor,
-  GIF_FPS,
+  buildGifFrameSchedule,
   type FocalPoint,
   type MovingPictureFormat,
   type MovingPictureKind,
@@ -31,6 +30,7 @@ export interface MovingPictureWorkerRequest {
 
 export type MovingPictureWorkerResponse =
   | { readonly type: 'progress'; readonly fraction: number }
+  | { readonly type: 'estimate'; readonly bytes: number }
   | { readonly type: 'done'; readonly buffer: ArrayBuffer }
   | { readonly type: 'error'; readonly message: string };
 
@@ -42,12 +42,20 @@ function encodeGif(
   { durationSec, focus, height, kind, width }: MovingPictureWorkerRequest,
   sources: MovingPictureFrameSet,
   onProgress: (fraction: number) => void,
+  onEstimateBytes: (bytes: number) => void,
 ): Uint8Array {
   const renderer = createMovingPictureRenderer({ sources, kind, width, height, focus });
   try {
-    const frameCount = frameCountFor(durationSec, 'gif');
+    const schedule = buildGifFrameSchedule(kind, durationSec, sources.stages.length);
     return writeGifStream({
-      width, height, frameCount, delayCs: 100 / GIF_FPS, onProgress, renderFrame: (index) => renderer.renderRgba(index / frameCount),
+      width,
+      height,
+      frameCount: schedule.length,
+      delayCs: schedule[0]?.delayCs ?? 10,
+      frameDelaysCs: schedule.map((slot) => slot.delayCs),
+      onProgress,
+      onEstimateBytes,
+      renderFrame: (index) => renderer.renderRgba(schedule[index]!.phase),
     });
   } finally {
     renderer.dispose();
@@ -57,6 +65,7 @@ function encodeGif(
 self.addEventListener('message', ({ data: request }: MessageEvent<MovingPictureWorkerRequest>) => {
   void (async () => {
     const onProgress = (fraction: number) => page.postMessage({ type: 'progress', fraction });
+    const onEstimateBytes = (bytes: number) => page.postMessage({ type: 'estimate', bytes });
     try {
       const after = toFrame(request.after);
       const sources: MovingPictureFrameSet = {
@@ -64,7 +73,7 @@ self.addEventListener('message', ({ data: request }: MessageEvent<MovingPictureW
       };
       const bytes = request.format === 'mp4'
         ? await encodeMp4Bytes({ ...request, sources, onProgress })
-        : encodeGif(request, sources, onProgress);
+        : encodeGif(request, sources, onProgress, onEstimateBytes);
       const buffer = bytes.buffer as ArrayBuffer;
       page.postMessage({ type: 'done', buffer }, [buffer]);
     } catch (error) {

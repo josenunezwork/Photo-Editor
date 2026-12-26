@@ -9,6 +9,8 @@ import { SRGB_PROFILE, TIFF_PROFILE_NOT_APPLIED, UNMANAGED_PROFILE } from './col
 import { withoutRepeatedDepthNote } from './depthNoteOnce';
 import { imageImportNoteCopy, imageResizeWarning } from './imageOpenCopy';
 import { openedImageNotes } from './openDiagnosis';
+import { rememberReducedBits, unseenLosses } from '@/lib/project/layersLeftOut';
+import { createDocument } from '@/model/Document';
 import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, imageColorProfileWarning, imageImportNotes, probePlacedImageSourceSize, releaseWarmedImageOpen, warmImageOpen } from './open';
 
 /** Real pixel payload: the production exact decoder now runs in the density test. */
@@ -597,7 +599,6 @@ describe('what an opened image lost on the way in', () => {
   it('says once that only the first page of a multi-page TIFF opened', async () => {
     const warning = await openedWarning(syntheticTiff([rgbPage(), rgbPage(), rgbPage()]), 'scan.tif', 'image/tiff');
     expect(warning).toBe(imageImportNoteCopy.firstPageOnly('scan', 3));
-    expect(warning).toBe('Only the first page of “scan” was opened; its other 2 pages were left out.');
   });
 
   it('does not count a reduced-resolution preview or mask as a page', () => {
@@ -645,10 +646,26 @@ describe('what an opened image lost on the way in', () => {
     for (const plain of [jpeg + pixels, `${avif}mdat\0\0\x01\0tmap`]) expect(await notes(plain)).toEqual([]);
   });
 
-  it('says each note on depth or brightness once a session, and every other note each time', () => {
+  it('says each note on depth or brightness once a session, and every other note each time', async () => {
     const { firstFrameOnly, hdrLeftOut, keptAt16Bit, rawDeveloped, reducedTo8Bit } = imageImportNoteCopy;
     const all = [reducedTo8Bit(16, false), reducedTo8Bit(32, true), rawDeveloped, keptAt16Bit, hdrLeftOut, firstFrameOnly('a')].join(' ');
     expect(withoutRepeatedDepthNote(all)).toBe(all);
     expect(withoutRepeatedDepthNote(all)).toBe(firstFrameOnly('a'));
+
+    // Dotted filenames survive first-picture note extraction, and truncated GIFs omit an inaccurate frame total.
+    const gifFrame = [0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x4c, 1, 0];
+    const gifHead = [0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0, 0, 0, 0];
+    const fullGif = new Uint8Array([...gifHead, ...gifFrame, ...gifFrame, 0x3b]);
+    const truncatedGif = new Uint8Array([...gifHead, ...gifFrame, ...gifFrame]);
+    const asFile = (name: string, bytes: Uint8Array) => ({
+      name, size: bytes.length, slice: (from?: number, to?: number) => ({ arrayBuffer: async () => bytes.slice(from, to).buffer }),
+    }) as unknown as File;
+    const fullNotes = await openedImageNotes(asFile('anim.v1.gif', fullGif));
+    expect(fullNotes).toEqual([firstFrameOnly('anim.v1.gif', 2)]);
+    expect(await openedImageNotes(asFile('huge.gif', truncatedGif))).toEqual([firstFrameOnly('huge.gif')]);
+    const doc = createDocument({ id: 'gif-note-doc', name: 'anim.v1.gif', width: 1, height: 1, layers: [], activeLayerId: null });
+    rememberReducedBits(doc, null, fullNotes);
+    expect(unseenLosses.get('gif-note-doc')?.firstPictureNote).toBe(firstFrameOnly('anim.v1.gif', 2));
+    unseenLosses.delete('gif-note-doc');
   });
 });
