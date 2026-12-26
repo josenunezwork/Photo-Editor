@@ -4,6 +4,7 @@ import type { Compositor, ReadbackPixels } from '@/engine/Compositor';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
+import { aiMadeIn } from '@/lib/layer/aiMade';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import { addLayer } from '@/model/Document';
@@ -56,7 +57,7 @@ export async function runPlaceDocumentCompositeCopy(
     // is checked after async readback/digest work and before every point
     // that could install a resource or publish history.
     if (!placeDocumentCompositeCopyIsCurrent(request.assertCurrent)) return Object.freeze({ status: 'stale' as const });
-    const layer = createRasterLayer({ name: sanitizeFileName(request.layerName?.trim() || 'Placed composite'), width: pixels.width, height: pixels.height });
+    const layer = createRasterLayer({ name: sanitizeFileName(request.layerName?.trim() || 'Placed composite'), width: pixels.width, height: pixels.height, aiMade: aiMadeIn(source) });
     const draft = addLayer(target, layer);
     const after = { ...draft, revision: target.revision };
     const installedBridgeRef: { current: LayerResourceBridge | null } = { current: null };

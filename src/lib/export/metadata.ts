@@ -1,3 +1,4 @@
+import type { AiMade } from '@/lib/aiMadeType';
 import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
 import { concatenateBytes as concatenate } from '@/lib/bytes';
 import type { ExportFormat } from './exportFormats';
@@ -13,7 +14,18 @@ export interface NormalizedExportMetadata {
   readonly author?: string;
   readonly copyright?: string;
   readonly description?: string;
+  /** The AI mark. It is ours, not typed by the person, so {@link ExportMetadata} has no field for it. */
+  readonly aiMade?: AiMade;
 }
+
+/**
+ * The AI mark: IPTC "Digital Source Type", the entry Google and the shops read. The two names say "made with generative AI"
+ * and "a photo edited with generative AI" (https://cv.iptc.org/newscodes/digitalsourcetype/).
+ */
+const DIGITAL_SOURCE_TYPE: Readonly<Record<AiMade, string>> = {
+  all: 'http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia',
+  part: 'http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia',
+};
 
 export const EXPORT_METADATA_CHARACTER_LIMITS = Object.freeze({
   author: 256,
@@ -122,6 +134,17 @@ export function formatCarriesExportMetadata(format: ExportFormat): boolean {
   return format === 'png' || format === 'jpeg' || format === 'tiff' || format === 'pdf';
 }
 
+/** BMP has no place for the AI mark, and an AVIF is written whole by the browser. */
+export function formatCarriesAiMark(format: ExportFormat): boolean {
+  return format === 'webp' || formatCarriesExportMetadata(format);
+}
+
+/** The person's own fields and the AI mark, as the one record every writer takes. */
+export function fileMetadata(metadata: ExportMetadata | undefined, aiMade: AiMade | undefined): NormalizedExportMetadata | null {
+  const typed = normalizeExportMetadata(metadata);
+  return aiMade ? Object.freeze({ ...typed, aiMade }) : typed;
+}
+
 function xmlEscape(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -129,7 +152,7 @@ function xmlEscape(value: string): string {
     .replace(/>/g, '&gt;');
 }
 
-/** Build one compact UTF-8 XMP packet shared by JPEG and TIFF metadata paths. */
+/** Build one compact UTF-8 XMP packet, shared by every format that carries one. */
 export function exportMetadataXmp(metadata: NormalizedExportMetadata): string {
   const author = metadata.author
     ? '<dc:creator><rdf:Seq><rdf:li>' + xmlEscape(metadata.author) + '</rdf:li></rdf:Seq></dc:creator>'
@@ -140,12 +163,16 @@ export function exportMetadataXmp(metadata: NormalizedExportMetadata): string {
   const description = metadata.description
     ? '<dc:description><rdf:Alt><rdf:li xml:lang="x-default">' + xmlEscape(metadata.description) + '</rdf:li></rdf:Alt></dc:description>'
     : '';
+  const aiMark = metadata.aiMade
+    ? '<Iptc4xmpExt:DigitalSourceType>' + DIGITAL_SOURCE_TYPE[metadata.aiMade] + '</Iptc4xmpExt:DigitalSourceType>'
+    : '';
 
   return '<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?>'
     + '<x:xmpmeta xmlns:x="adobe:ns:meta/">'
     + '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
-    + '<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">'
-    + author + copyright + description
+    + '<rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/"'
+    + (aiMark ? ' xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/"' : '') + '>'
+    + author + copyright + description + aiMark
     + '</rdf:Description></rdf:RDF></x:xmpmeta>'
     + '<?xpacket end="w"?>';
 }
@@ -172,7 +199,7 @@ function pngChunk(type: string, data: Uint8Array): Uint8Array {
   return bytes;
 }
 
-function pngTextChunk(keyword: 'Author' | 'Copyright' | 'Description', value: string): Uint8Array {
+function pngTextChunk(keyword: 'Author' | 'Copyright' | 'Description' | 'XML:com.adobe.xmp', value: string): Uint8Array {
   const keywordBytes = textEncoder.encode(keyword);
   const valueBytes = textEncoder.encode(value);
   const data = new Uint8Array(keywordBytes.byteLength + 5 + valueBytes.byteLength);
@@ -271,6 +298,8 @@ function pngMetadataChunks(metadata: NormalizedExportMetadata): Uint8Array[] {
   if (metadata.author) chunks.push(pngTextChunk('Author', metadata.author));
   if (metadata.copyright) chunks.push(pngTextChunk('Copyright', metadata.copyright));
   if (metadata.description) chunks.push(pngTextChunk('Description', metadata.description));
+  // The person's fields stand in the three chunks above; the packet here holds the mark alone.
+  if (metadata.aiMade) chunks.push(pngTextChunk('XML:com.adobe.xmp', exportMetadataXmp({ aiMade: metadata.aiMade })));
   return chunks;
 }
 
@@ -286,6 +315,13 @@ export function embedPngExportMetadata(
 
   const chunks = pngMetadataChunks(metadata);
   return concatenate([source.subarray(0, PNG_HEADER_BYTES), ...chunks, source.subarray(PNG_HEADER_BYTES)]);
+}
+
+/** What a PNG of this editor says about AI, for a caller that writes the picture again in another format. */
+export function pngAiMark(source: Uint8Array): AiMade | undefined {
+  // The entry stands among the small chunks in front of the pixels.
+  const head = new TextDecoder().decode(source.subarray(0, 8_192));
+  return (['all', 'part'] as const).find((kind) => head.includes(DIGITAL_SOURCE_TYPE[kind]));
 }
 
 /** JFIF APP0 density unit 1: dots per inch. */
@@ -552,18 +588,27 @@ function embedWebpSrgbProfile(source: Uint8Array, profile: Uint8Array): Uint8Arr
   return concatenate(webpSrgbProfileParts(source, profile));
 }
 
-/** The tagged WebP as pieces a Blob can take directly, so the finished file is copied once. */
-export function webpSrgbProfileParts(source: Uint8Array, profile: Uint8Array): Uint8Array[] {
+function webpChunk(type: 'ICCP' | 'XMP ', data: Uint8Array): Uint8Array {
+  const chunk = new Uint8Array(8 + data.length + data.length % 2);
+  chunk.set(textEncoder.encode(type));
+  new DataView(chunk.buffer).setUint32(4, data.length, true);
+  chunk.set(data, 8);
+  return chunk;
+}
+
+/**
+ * The tagged WebP as pieces a Blob can take directly, so the finished file is copied once. Of `metadata` a WebP takes the
+ * AI mark, in an XMP chunk after the picture, where the format wants it.
+ */
+export function webpSrgbProfileParts(source: Uint8Array, profile: Uint8Array, metadata: NormalizedExportMetadata | null = null): Uint8Array[] {
   const view = new DataView(source.buffer, source.byteOffset, source.byteLength);
   if (source.length < 20 || !bytesStartWith(source, textEncoder.encode('RIFF'))
     || !bytesStartWith(source, textEncoder.encode('WEBP'), 8)
     || view.getUint32(4, true) + 8 !== source.length) throw new Error('Invalid WebP export.');
 
-  const profileType = textEncoder.encode('ICCP');
-  const iccp = new Uint8Array(8 + profile.length + profile.length % 2);
-  iccp.set(profileType);
-  new DataView(iccp.buffer).setUint32(4, profile.length, true);
-  iccp.set(profile, 8);
+  const iccp = webpChunk('ICCP', profile);
+  const xmp = metadata ? webpChunk('XMP ', textEncoder.encode(exportMetadataXmp(metadata))) : null;
+  const replaced = [iccp, ...(xmp ? [xmp] : [])].map((chunk) => chunk.subarray(0, 4));
 
   let offset = 12;
   let extended: Uint8Array;
@@ -583,7 +628,7 @@ export function webpSrgbProfileParts(source: Uint8Array, profile: Uint8Array): U
       extended[15 + byte] = ((height - 1) >>> (8 * byte)) & 255;
     }
   }
-  extended[8]! |= 0x20;
+  extended[8]! |= xmp ? 0x24 : 0x20;
 
   // A reader may pick the first duplicate ICCP. Replace the browser's tag so every reader sees one profile.
   const head = source.slice(0, 12);
@@ -593,9 +638,10 @@ export function webpSrgbProfileParts(source: Uint8Array, profile: Uint8Array): U
     const length = view.getUint32(offset + 4, true);
     const end = offset + 8 + length + length % 2;
     if (end > source.length) throw new Error('Invalid WebP export chunk.');
-    if (!bytesStartWith(source, profileType, offset)) chunks.push(source.subarray(offset, end));
+    if (!replaced.some((type) => bytesStartWith(source, type, offset))) chunks.push(source.subarray(offset, end));
     offset = end;
   }
+  if (xmp) chunks.push(xmp);
   new DataView(head.buffer).setUint32(4, chunks.reduce((total, chunk) => total + chunk.length, 0) - 8, true);
   return chunks;
 }

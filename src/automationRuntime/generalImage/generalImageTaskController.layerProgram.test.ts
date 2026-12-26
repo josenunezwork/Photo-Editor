@@ -13,6 +13,7 @@ import { runSourceWithContext } from '@/lib/automation/generalImage/sources';
 import { renderLayerProgramPublication } from '@/lib/automation/generalImage/layerProgramKeep';
 import { REVIEW_DIET_OVERVIEW_EDGE } from '@/lib/automation/generalImage/reviewContract';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
+import { aiMadeIn } from '@/lib/layer/aiMade';
 import type { GeneralImageAsset, GeneralImageCandidate, GeneralImageCanvasPort, GeneralImageDeliveryGateResult, GeneralImageModelRequest, GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
@@ -1194,10 +1195,9 @@ describe('generalImageTaskController LayerProgram integration', () => {
     { goal: 'Do not use the image model to clean the corner badge.', expectedDispatches: 0 },
   ])('admits a grounded first-plan generative source with explicit authority only ($goal)', async ({ goal, expectedDispatches }) => {
     const source = makeSourceAsset(64, 64);
-    const canvas: GeneralImageCanvasPort = {
-      capture: vi.fn(async () => null),
-      publish: vi.fn(),
-    };
+    const { port: canvas } = createLargeDocumentHost(64, 64, decodeGeneralImagePixels(source)!);
+    const { binding, sourceKey } = (await canvas.capture(new AbortController().signal))!;
+    onTestFinished(() => useEditorStore.getState().setDocument(null));
     const imageEdit = vi.fn<GeneralImageWorkerPort['imageEdit']>(async req => {
       // Return a hostile full-crop edit (mutating everything to 235) — device pixel lock must keep outside pixels identical!
       const out = new Uint8Array(req.source.width * req.source.height * 4);
@@ -1303,8 +1303,8 @@ describe('generalImageTaskController LayerProgram integration', () => {
     await controller.start({
       goal,
       assets: [source],
-      binding: { documentId: 'doc-1', revision: 1, generation: 1 },
-      sourceKey: 'src-key-1',
+      binding,
+      sourceKey,
       sharePreviews: true,
       maxImageCostMicros: 500_000,
       maxModelCostMicros: 400_000,
@@ -1317,6 +1317,8 @@ describe('generalImageTaskController LayerProgram integration', () => {
     if (expectedDispatches) {
       expect(snap.phase).toBe('ready');
       expect(propose).toHaveBeenCalledTimes(2); // 1 Plan + 1 stateless L3 Review
+      await expect(controller.keep('human')).resolves.toMatchObject({ status: 'published' });
+      expect(aiMadeIn(useEditorStore.getState().document!)).toBe('part');
     } else {
       expect(propose).toHaveBeenCalledOnce();
       expect(propose.mock.calls[0]?.[0]).toMatchObject({

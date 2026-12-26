@@ -1,0 +1,50 @@
+import { createStore } from 'zustand/vanilla';
+
+import { aiMadeIn } from '@/lib/layer/aiMade';
+import { getLayerAndDescendantIds, type Document } from '@/model/Document';
+import type { AiMade } from '@/model/Layer';
+
+const STORAGE_KEY = 'gimpshop:export-ai-mark:v1';
+
+function storedChoice(): boolean {
+  try {
+    return globalThis.localStorage.getItem(STORAGE_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Whether files say that a part was made with AI: one choice on this device, for every way a file is written. Without
+ * React: a worker reaches this file through the project photos.
+ */
+export const aiMarkChoice = createStore<{ readonly on: boolean }>(() => ({ on: storedChoice() }));
+
+export function chooseAiMark(on: boolean): void {
+  aiMarkChoice.setState({ on });
+  // A browser that refuses storage still keeps the choice until the page closes.
+  try { globalThis.localStorage.setItem(STORAGE_KEY, on ? 'on' : 'off'); } catch { /* private window */ }
+}
+
+/** How much of the picture this export writes was painted by an image model, whatever the choice is. */
+export function aiMadeInExport(document: Document, scope: 'active-layer' | 'document' | 'selection' = 'document'): AiMade | undefined {
+  const { activeLayerId, layers } = document;
+  if (scope !== 'active-layer' || !activeLayerId) return aiMadeIn(document);
+  // The chosen layer is written alone, and shown also when it is hidden.
+  const written = getLayerAndDescendantIds(document, activeLayerId);
+  return aiMadeIn({ ...document, layers: layers.filter(({ id }) => written.has(id))
+    .map((layer) => (layer.id === activeLayerId ? { ...layer, parentId: null, visible: true } : layer)) });
+}
+
+/** What the file says: {@link aiMadeInExport}, and nothing when the person switched it off. */
+export function exportAiMark(document: Document, scope?: 'active-layer' | 'document' | 'selection'): AiMade | undefined {
+  return aiMarkChoice.getState().on ? aiMadeInExport(document, scope) : undefined;
+}
+
+/** A finished PNG of `document` with the entry put in, for a picture that did not go through the export encoder. */
+export async function pngWithAiMark(png: Blob, document: Document): Promise<Blob> {
+  const aiMade = exportAiMark(document);
+  if (!aiMade) return png;
+  const { embedPngExportMetadata, fileMetadata } = await import('@/lib/export/metadata');
+  return new Blob([embedPngExportMetadata(new Uint8Array(await png.arrayBuffer()), fileMetadata(undefined, aiMade)) as BlobPart], { type: png.type });
+}

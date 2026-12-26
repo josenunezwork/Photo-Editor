@@ -10,6 +10,7 @@ export const IMAGE_ENGINE_PROGRAM_SOURCE_PATHS = Object.freeze([
   'src/automationRuntime/generalImage/layerBlameAblation.ts',
   'src/automationRuntime/generalImage/layerProgramFindings.ts',
   'src/automationRuntime/generalImage/layerProgramFlow.ts',
+  'src/automationRuntime/generalImage/modelPaintedLayers.ts',
   'src/automationRuntime/generalImage/paidPatchCache.ts',
   'src/automationRuntime/generalImage/plannerGenerativeAdmission.ts',
   'src/automationRuntime/generalImage/removalLeftStanding.ts',

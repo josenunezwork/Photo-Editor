@@ -13,11 +13,11 @@ export type ExportFileEncoding = Omit<EncodeOptions, 'flattenAlpha' | 'matte' | 
  * by hand at one of those places: that is how the preview came to show a size the file did not have.
  */
 export function exportEncodeOptions(
-  { background, format, jpegCompression, metadata, metadataPolicy, preset, quality, resize, scale, squareSize }: ExportFileEncoding,
+  { aiMade, background, format, jpegCompression, metadata, metadataPolicy, preset, quality, resize, scale, squareSize }: ExportFileEncoding,
   resolution: number | undefined,
 ): EncodeOptions {
   return {
-    format, jpegCompression, metadata, metadataPolicy, preset, quality, resize, resolution, scale, squareSize,
+    aiMade, format, jpegCompression, metadata, metadataPolicy, preset, quality, resize, resolution, scale, squareSize,
     flattenAlpha: background === 'white' || background === 'black',
     matte: background === 'black' ? [0, 0, 0] : [255, 255, 255],
   };

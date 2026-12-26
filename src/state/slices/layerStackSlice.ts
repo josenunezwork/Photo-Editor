@@ -156,6 +156,7 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
       opacity: source.opacity,
       blendMode: source.blendMode,
       parentId: source.parentId,
+      aiMade: source.aiMade,
     });
     if (source.quad) layer.quad = structuredClone(source.quad);
     const index = insertionIndexAboveActive(before, layer.parentId);
