@@ -127,6 +127,66 @@ describe('computeSkyMask on drawn scenes with known edges', () => {
     expect(mastSkySum / (255 * mastCount)).toBeLessThan(0.25);
   });
 
+  it('takes the clouds with the sky and leaves a white house out', () => {
+    const w = 280;
+    const h = 190;
+    const horizon = 140;
+    const rgba = new Uint8Array(w * h * 4);
+    const cloudPixels: number[] = [];
+    const housePixels: number[] = [];
+    // One cloud runs out of the photo at the top, the other floats alone.
+    const inCloud = (x: number, y: number) => ([[60, 6, 34], [205, 48, 26]] as const).some(([cx, cy, size]) => {
+      const angle = Math.atan2((y - cy) * 1.7, x - cx);
+      return Math.hypot(x - cx, (y - cy) * 1.7) < size * (1 + 0.24 * Math.sin(5 * angle + 1) + 0.16 * Math.sin(12 * angle) + 0.1 * Math.sin(23 * angle));
+    });
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const grain = ((x * 7 + y * 13) % 5) - 2;
+        const isHouse = x >= 96 && x < 158 && y >= 88 && y < horizon + 10;
+        if (isHouse) {
+          setPixel(rgba, w, x, y, 240 + grain, 240 + grain, 236 + grain);
+          housePixels.push(y * w + x);
+        } else if (y >= horizon) {
+          setPixel(rgba, w, x, y, 74 + grain * 6, 98 + grain * 6, 52 + grain * 4);
+        } else if (inCloud(x, y)) {
+          setPixel(rgba, w, x, y, 238 + grain, 240 + grain, 244 + grain);
+          cloudPixels.push(y * w + x);
+        } else {
+          const t = y / horizon;
+          setPixel(rgba, w, x, y, 88 + 82 * t + grain, 138 + 62 * t + grain, 204 + 24 * t + grain);
+        }
+      }
+    }
+    const result = computeSkyMask(rgba, w, h);
+    expect(result.hasSky).toBe(true);
+    const share = (pixels: readonly number[]) => pixels.filter((i) => result.alpha8[i]! >= 128).length / pixels.length;
+    expect(share(cloudPixels)).toBeGreaterThan(0.95);
+    expect(share(housePixels)).toBeLessThan(0.02);
+  });
+
+  it('ends at a slightly tilted sea of almost the same color', () => {
+    const w = 280;
+    const h = 190;
+    const rgba = new Uint8Array(w * h * 4);
+    const truth = new Uint8Array(w * h);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const horizon = 92 + (x - w / 2) * 0.026;
+        if (y < horizon) {
+          const t = y / 92;
+          setPixel(rgba, w, x, y, 150 + 44 * t, 182 + 30 * t, 214 + 14 * t);
+          truth[y * w + x] = 1;
+        } else {
+          const wave = Math.sin(x * 0.31 + y * 1.7) * 6 + Math.sin(x * 0.13 - y * 0.9) * 5;
+          setPixel(rgba, w, x, y, 160 + wave, 184 + wave, 200 + wave);
+        }
+      }
+    }
+    const result = computeSkyMask(rgba, w, h);
+    expect(result.hasSky).toBe(true);
+    expect(measureIoU(result.alpha8, truth).iou).toBeGreaterThan(0.97);
+  });
+
   it('includes sky holes between backlit leaves while keeping dark foliage out', () => {
     const w = 160;
     const h = 120;
@@ -172,6 +232,41 @@ describe('computeSkyMask on drawn scenes with known edges', () => {
       if (result.alpha8[idx]! >= 128) recovered += 1;
     }
     expect(recovered / holePixels.length).toBeGreaterThan(0.75);
+  });
+
+  it('leaves no light seam around a dark tree once the sky is darker', () => {
+    const w = 480, h = 320;
+    // How much of each pixel the leaves cover: a crown of many small round leaves with gaps, above dark ground.
+    const cover = new Float32Array(w * h);
+    let seed = 7;
+    const next = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let leaf = 0; leaf < 620; leaf += 1) {
+      const angle = next() * Math.PI * 2, far = Math.sqrt(next());
+      const cx = 240 + Math.cos(angle) * far * 95, cy = 140 + Math.sin(angle) * far * 80, radius = 2.5 + next() * 3;
+      for (let y = Math.floor(cy - radius - 1); y <= cy + radius + 1; y += 1) for (let x = Math.floor(cx - radius - 1); x <= cx + radius + 1; x += 1) {
+        const i = y * w + x;
+        cover[i] = Math.max(cover[i]!, Math.min(1, Math.max(0, radius + 0.5 - Math.hypot(x - cx, y - cy))));
+      }
+    }
+    for (let i = 250 * w; i < w * h; i += 1) cover[i] = 1;
+    const sky = [236, 228, 214], tree = [28, 34, 24];
+    const rgba = new Uint8Array(w * h * 4);
+    for (let i = 0; i < w * h; i += 1) {
+      const [r, g, b] = sky.map((value, c) => value * (1 - cover[i]!) + tree[c]! * cover[i]!);
+      setPixel(rgba, w, i % w, Math.floor(i / w), r!, g!, b!);
+    }
+
+    const { alpha8 } = computeSkyMask(rgba, w, h);
+    let tooLight = 0, open = 0, missed = 0;
+    for (let i = 0; i < w * 250; i += 1) {
+      const share = alpha8[i]! / 255;
+      const now = rgba[i * 4]! * (1 - share * 0.75);
+      const right = sky[0]! * 0.25 * (1 - cover[i]!) + tree[0]! * cover[i]!;
+      if (now > right + 25) tooLight += 1;
+      if (cover[i] === 0) { open += 1; if (share < 0.5) missed += 1; }
+    }
+    expect(tooLight).toBeLessThan(w * h * 0.003);
+    expect(missed).toBeLessThan(open * 0.003);
   });
 
   it('produces a soft fringe-free hair edge and excludes a pale shirt', () => {

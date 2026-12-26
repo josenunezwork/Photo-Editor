@@ -7,7 +7,6 @@ import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { closeSkyMood, useSkyMoodDialog } from '@/lib/shell/skyMoodState';
 import { transientLayerIdIsUncommitted } from '@/lib/shell/transientResourcePlane';
 import { SkyMaskCancelledError, type SkyMaskResult, type SkyMoodMasks8 } from '@/lib/sky/skyMask';
-import { computeSkyMaskAsync } from '@/lib/sky/skyMaskWorkerClient';
 import {
   SKY_MOOD_OPTIONS,
   admitSkyMoodKeep,
@@ -39,6 +38,7 @@ import {
   DIALOG_SUBMIT_BUTTON_CLASS,
 } from '@/ui/primitives/dialogLayout';
 
+import { findSky } from './findSky';
 import { SKY_MOOD_COPY as COPY } from './skyMoodCopy';
 
 const DEFAULT_MOOD: SkyMoodId = 'evening';
@@ -275,7 +275,7 @@ function SkyMoodSheet() {
           setStatus(COPY.unavailable);
           return;
         }
-        const result = await computeSkyMaskAsync(composite.data, composite.width, composite.height, {
+        const result = await findSky(composite.data, composite.width, composite.height, {
           strictness: 0.55,
           includeMoodMasks: true,
           signal: abort.signal,

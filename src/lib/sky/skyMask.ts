@@ -15,8 +15,13 @@ import {
   guidedFilterRgbCoefficients,
   oklabDist,
   oklabDistTo,
+  ramp,
   rgbToOklab,
 } from './skyGuidedFilter';
+import { readSkyEdge, shareOfSky } from './skyEdge';
+import { addSkyGaps } from './skyGaps';
+import { placeHorizon } from './skyHorizon';
+import { findHorizon, joinClouds } from './skyline';
 
 export interface SkyPreprocessGrid {
   readonly resizedWidth: number;
@@ -105,6 +110,47 @@ function noSkyResult(width: number, height: number, reason: string): SkyMaskResu
     skyTopY: 0,
     horizonProfile: new Float32Array(PROFILE_SAMPLES),
     reason,
+  };
+}
+
+/** How the light runs inside the sky, away from its border: brighter or bluer from top to bottom, and in what direction it changes most. */
+function skyLayers(
+  sky: Uint8Array,
+  light: Float32Array,
+  red: Float32Array,
+  blue: Float32Array,
+  w: number,
+  h: number,
+  top: number,
+  bottom: number,
+): { readonly brighterBelow: number; readonly bluerAbove: number; readonly upright: number } {
+  const outside = new Uint8Array(w * h);
+  for (let i = 0; i < outside.length; i += 1) outside[i] = sky[i] ? 0 : 1;
+  const inner = distanceFromMask(outside, w, h, 8);
+  const span = Math.max(1, bottom - top);
+  const highEnd = top + Math.max(2, Math.round(span * 0.2));
+  const lowStart = top + Math.round(span * 0.34);
+  const lowEnd = top + Math.round(span * 0.72);
+  const high = { light: 0, blue: 0, count: 0 };
+  const low = { light: 0, blue: 0, count: 0 };
+  let sideways = 0;
+  let upright = 0;
+  for (let y = Math.max(1, top); y <= Math.min(h - 2, bottom); y += 1) for (let x = 1; x < w - 1; x += 1) {
+    const i = y * w + x;
+    if (!sky[i] || inner[i]! < 5) continue;
+    sideways += Math.abs(light[i + 1]! - light[i - 1]!);
+    upright += Math.abs(light[i + w]! - light[i - w]!);
+    const part = y <= highEnd ? high : y >= lowStart && y <= lowEnd ? low : null;
+    if (!part) continue;
+    part.light += light[i]!;
+    part.blue += blue[i]! - red[i]!;
+    part.count += 1;
+  }
+  const both = high.count > 0 && low.count > 0;
+  return {
+    brighterBelow: both ? low.light / low.count - high.light / high.count : 0,
+    bluerAbove: both ? high.blue / high.count - low.blue / low.count : 0,
+    upright: (upright + 1e-3) / (sideways + 1e-3),
   };
 }
 
@@ -380,63 +426,8 @@ export function computeSkyMask(
     }
   }
 
-  // ── 3b. Wide flat-horizon (sea / lake) detector ────────────────────────────
-  // A real sea or flat water horizon produces a row-coherent downward luminance
-  // step paired with a jump from smooth sky above to rippled/textured water below.
-  // Weight by the local downward step `dLum` so the peak lands on the exact
-  // sky-to-water midpoint rather than several rows early in the lookahead.
-  let detectedFlatHorizonY = -1;
-  if (!isNightSky && h >= 24 && w >= 24) {
-    const luma = new Float32Array(n);
-    for (let i = 0; i < n; i += 1) luma[i] = 0.2126 * wr[i]! + 0.7152 * wg[i]! + 0.0722 * wb[i]!;
-    let bestY = -1;
-    let bestScore = 0;
-    const yStart = Math.max(5, Math.floor(h * 0.14));
-    const yEnd = Math.min(h - 6, Math.floor(h * 0.72));
-    for (let y = yStart; y < yEnd; y += 1) {
-      let span = 0;
-      let score = 0;
-      for (let x = 2; x < w - 2; x += 1) {
-        const up = (luma[(y - 2) * w + x]! + luma[(y - 1) * w + x]!) * 0.5;
-        const dn = (luma[(y + 1) * w + x]! + luma[(y + 2) * w + x]!) * 0.5;
-        const dLum = up - dn;
-        const hGrad = Math.abs(luma[y * w + x + 1]! - luma[y * w + x - 1]!) * 0.5;
-        let tUp = 0;
-        let tDn = 0;
-        for (let k = 1; k <= 4; k += 1) {
-          tUp += Math.abs(luma[(y - k) * w + x]! - luma[(y - k - 1) * w + x]!)
-            + Math.abs(luma[(y - k) * w + x + 1]! - luma[(y - k) * w + x - 1]!) * 0.5;
-          tDn += Math.abs(luma[(y + k) * w + x]! - luma[(y + k + 1) * w + x]!)
-            + Math.abs(luma[(y + k) * w + x + 1]! - luma[(y + k) * w + x - 1]!) * 0.5;
-        }
-        if (dLum > 0.015 && dLum > hGrad * 1.35 && tDn > tUp * 1.75) {
-          span += 1;
-          score += dLum;
-        }
-      }
-      if (span / w >= 0.42 && score > bestScore) {
-        bestScore = score;
-        bestY = y;
-      }
-    }
-    if (bestY >= 0) {
-      // Snap to the exact 1-px vertical gradient peak within ±2 rows of the band.
-      let peakY = bestY;
-      let peakDrop = -Infinity;
-      for (let y = Math.max(yStart, bestY - 2); y <= Math.min(yEnd - 1, bestY + 2); y += 1) {
-        let dropSum = 0;
-        for (let x = 2; x < w - 2; x += 1) {
-          const d1 = luma[(y - 1) * w + x]! - luma[(y + 1) * w + x]!;
-          if (d1 > 0) dropSum += d1;
-        }
-        if (dropSum > peakDrop) {
-          peakDrop = dropSum;
-          peakY = y;
-        }
-      }
-      detectedFlatHorizonY = peakY;
-    }
-  }
+  // ── 3b. Straight horizon over sea or a wide lake ───────────────────────────
+  const horizonRows = isNightSky ? null : findHorizon({ lab, tex, w, h, isPerson: isSolidPerson });
 
   // ── 4. Geodesic sky propagation (bucketed Dijkstra from top seeds) ─────────
   // Cost is scaled to [0..1023] integer buckets for O(N) performance.
@@ -446,10 +437,11 @@ export function computeSkyMask(
   const strictDelta = (strictness - 0.55) / 0.25;
   const looseScale = Math.max(0.45, 1 - strictDelta * 0.40);
   const costLimit = (isNightSky ? 0.24 : 0.44) * Math.max(0.32, 1 - strictDelta * 0.48);
-  const flatHorizonMargin = Math.round(2 - strictDelta * 2.5);
-  const maxSkyY = detectedFlatHorizonY >= 0
-    ? Math.max(seedRows + 2, Math.min(h - 1, detectedFlatHorizonY + flatHorizonMargin))
-    : Math.max(seedRows + 2, Math.floor(h * 0.86));
+  const horizonMargin = Math.round(2 - strictDelta * 2.5);
+  // From this row on, everything in a column is land.
+  const landFrom = Int32Array.from({ length: w }, (_, x) => (
+    horizonRows ? Math.max(seedRows + 2, Math.min(h - 1, horizonRows[x]! + horizonMargin)) : h
+  ));
 
   let seedSumRB = 0;
   for (const x of chosen.cols) seedSumRB += colSeedRgb[x * 3]! - colSeedRgb[x * 3 + 2]!;
@@ -494,6 +486,9 @@ export function computeSkyMask(
   const nightGradFloor = 0.0072 * Math.max(0.55, 1 - strictDelta * 0.35);
   const nightEdgeSlope = 44.0 * Math.max(0.65, 1 + strictDelta * 0.40);
   const nightGradSlope = 32.0 * Math.max(0.65, 1 + strictDelta * 0.40);
+  // How far the color has already moved away from that of the upper edge on the way to each pixel.
+  const farthest = new Float32Array(n).fill(driftTol);
+  const cameFrom = new Int32Array(n).fill(-1);
 
   for (let b = 0; b < MAX_BUCKET; b += 1) {
     const bucket = buckets[b]!;
@@ -512,11 +507,12 @@ export function computeSkyMask(
       for (let dir = 0; dir < 4; dir += 1) {
         const nx = dir === 1 ? cx - 1 : dir === 2 ? cx + 1 : cx;
         const ny = dir === 0 ? cy + 1 : dir === 3 ? cy - 1 : cy;
-        if (nx < 0 || nx >= w || ny < 0 || ny >= maxSkyY) continue;
+        if (nx < 0 || nx >= w || ny < 0 || ny >= landFrom[nx]!) continue;
         const nxt = ny * w + nx;
         if (settled[nxt] || isSolidPerson(nxt)) continue;
 
         let edgeCost: number;
+        let drift = 0;
         if (isNightSky) {
           const nSmL = smoothL[nxt]!;
           const cSmL = smoothL[cur]!;
@@ -572,6 +568,13 @@ export function computeSkyMask(
 
           // Edge barrier: crossing a color/luma discontinuity is expensive.
           edgeCost = stepD <= smoothStep ? stepD * 0.25 : smoothStep * 0.25 + (stepD - smoothStep) * edgeSlope;
+          // A pale wall under a pale sky differs little, and its edge is spread over two or three pixels.
+          const before = cameFrom[cur]!;
+          if (before >= 0) {
+            const further = cameFrom[before]!;
+            const jump = Math.max(oklabDist(lab, before, nxt), further >= 0 ? oklabDist(lab, further, nxt) : 0);
+            if (jump > 0.03) edgeCost += (jump - 0.03) * 18;
+          }
 
           // Strong downward brightness drop across a horizontal seam (sky -> ocean/shore/horizon).
           if (dir === 0) {
@@ -592,8 +595,9 @@ export function computeSkyMask(
           if (driftL > 0) driftL *= 0.35; // brightening toward horizon is natural
           const driftA = (nA - sA) * (isBlueSky && nL >= 0.76 ? 0.85 : 1.35);
           const driftB = (nB - sB) * (isBlueSky && nL >= 0.76 && nB > sB ? 0.65 : 1.35); // warm horizon glow
-          const drift = Math.hypot(driftL, driftA, driftB);
-          if (drift > driftTol) edgeCost += (drift - driftTol) * 3.5;
+          drift = Math.hypot(driftL, driftA, driftB);
+          // Paid once, not at every step: the pale sky low over the land is as wide as the blue sky above it.
+          if (drift > farthest[cur]!) edgeCost += (drift - farthest[cur]!) * 3.5;
 
           // Upward movement penalty discourages sneaking beneath a horizon into reflections
           // while staying low enough to wrap naturally under a person's chin, hair curls, or tree boughs.
@@ -606,6 +610,8 @@ export function computeSkyMask(
         const nextCost = curCost + edgeCost;
         if (nextCost < cost[nxt]! && nextCost <= costLimit) {
           cost[nxt] = nextCost;
+          farthest[nxt] = Math.max(farthest[cur]!, drift);
+          cameFrom[nxt] = cur;
           pushBucket(nxt, nextCost);
         }
       }
@@ -621,29 +627,60 @@ export function computeSkyMask(
     if (cost[i]! <= costLimit) skyWork[i] = 1;
   }
 
-  // ── 5. Water reflection & below-horizon barrier clipping ───────────────────
-  // Prevent any sky bleed below a thick horizontal shoreline / ground barrier
-  // in the lower two-thirds of the frame, while allowing sky to wrap cleanly
-  // under overhanging hair, tree branches, and eaves in the upper sky.
-  const minBarrierH = Math.max(8, Math.round(h * 0.08));
+  // The lowest part of a photo is land, unless the photo shows nothing but sky.
+  const lowRow = Math.floor(h * 0.86);
+  let lowSky = 0;
+  for (let x = 0; x < w; x += 1) if (skyWork[lowRow * w + x]) lowSky += 1;
+  if (lowSky < w * 0.35) {
+    skyWork.fill(0, lowRow * w);
+    for (let x = 0; x < w; x += 1) landFrom[x] = Math.min(landFrom[x]!, lowRow);
+  }
+
+  // ── 5. Water that mirrors the sky ──────────────────────────────────────────
+  // What looks like sky below a band of land is water. It is still sky below something narrow with sky on both sides,
+  // like a balloon or a sign, and where it goes on sideways into sky without a gap above it, like below a branch.
+  const minBandH = Math.max(8, Math.round(h * 0.08));
+  const thinGap = Math.max(2, Math.round(h * 0.008));
+  const bandRow = new Int32Array(w).fill(h);
+  const openTo = new Int32Array(w).fill(-1);
   for (let x = 0; x < w; x += 1) {
-    let seenSky = false;
-    let nonSkyRun = 0;
-    let barrierHit = false;
+    let lastSky = -1;
+    let run = 0;
+    let band = h;
+    let hasGap = false;
     for (let y = 0; y < h; y += 1) {
-      const idx = y * w + x;
-      if (barrierHit) {
-        skyWork[idx] = 0;
-      } else if (skyWork[idx]) {
-        seenSky = true;
-        nonSkyRun = 0;
-      } else if (seenSky) {
-        nonSkyRun += 1;
-        if (nonSkyRun >= minBarrierH && y >= h * 0.40) {
-          barrierHit = true;
-        }
+      if (!skyWork[y * w + x]) {
+        run += 1;
+        if (run > thinGap) hasGap = true;
+        if (band === h && lastSky >= 0 && run >= minBandH && y >= h * 0.40) band = y;
+        continue;
+      }
+      if (band < h) { bandRow[x] = band; break; }
+      if (!hasGap) openTo[x] = y;
+      lastSky = y;
+      run = 0;
+    }
+  }
+  const joined = new Uint8Array(n);
+  const leafGap = Math.round(w * 0.06);
+  for (let y = 0; y < h; y += 1) {
+    for (const step of [1, -1]) {
+      let gap = leafGap + 1;
+      for (let x = step > 0 ? 0 : w - 1; x >= 0 && x < w; x += step) {
+        const i = y * w + x;
+        if (!skyWork[i]) gap += 1;
+        else if (joined[i] || openTo[x]! >= y || gap <= leafGap) { joined[i] = 1; gap = 0; }
       }
     }
+  }
+  for (let from = 0; from < w; from += 1) {
+    if (bandRow[from] === h) continue;
+    let to = from;
+    while (to + 1 < w && bandRow[to + 1]! < h) to += 1;
+    if (from === 0 || to === w - 1 || to - from >= w * 0.3) {
+      for (let x = from; x <= to; x += 1) for (let y = bandRow[x]!; y < h; y += 1) if (!joined[y * w + x]) skyWork[y * w + x] = 0;
+    }
+    from = to;
   }
 
   // Keep components connected to the top seed band (first 6% of rows).
@@ -683,8 +720,9 @@ export function computeSkyMask(
     skyWork[i] = cid >= 0 && compSizes[cid]! >= minKeepSize ? 1 : 0;
   }
 
-  // Detect strong global flat horizon (ocean / lake) to prevent any stray vertical leak
-  // through mist or low-contrast shoreline patches into water reflections below.
+  // ── 5b. Clouds ─────────────────────────────────────────────────────────────
+  if (!isNightSky) joinClouds({ sky: skyWork, w, h, lab, tex, isPerson: isSolidPerson, landFrom, strictDelta });
+
   const colBotY = new Int32Array(w).fill(-1);
   const botYs: number[] = [];
   for (let x = 0; x < w; x += 1) {
@@ -700,143 +738,21 @@ export function computeSkyMask(
   botYs.sort((a, b) => a - b);
   const medianBotY = botYs[Math.floor(botYs.length * 0.5)]!;
 
-  // Check if there is a dominant flat horizon band (at least 45% of columns terminate
-  // within ±3% of image height of a single row). If so, clip deep narrow leaks below it
-  // that look like water reflections (smooth/rippled below the flat horizon).
-  const flatTol = Math.max(3, Math.round(h * 0.03));
-  let flatCount = 0;
-  for (const y of botYs) {
-    if (Math.abs(y - medianBotY) <= flatTol) flatCount += 1;
-  }
-  if (flatCount >= w * 0.45 && medianBotY >= h * 0.15 && medianBotY <= h * 0.72) {
-    const clipRow = Math.min(h - 1, medianBotY + flatTol + 2);
-    for (let y = clipRow; y < h; y += 1) {
-      const row = y * w;
-      for (let x = 0; x < w; x += 1) {
-        skyWork[row + x] = 0;
-      }
-    }
-  }
-
-  checkAbort(options.signal);
-  report(0.42);
-
-  // ── 6. Leaf / branch sky-hole recovery ─────────────────────────────────────
-  // Recover small enclosed sky pockets peeking through backlit trees/branches
-  // without touching mountain snow, pale shirts, or lower water reflections.
-  if (!isNightSky) {
-    const holeReach = Math.max(8, Math.round(h * 0.14));
-    const distToSky = new Uint16Array(n).fill(65535);
-    const nearestSkyIdx = new Int32Array(n).fill(-1);
-    let dh = 0;
-    let dt = 0;
-    for (let i = 0; i < n; i += 1) {
-      if (skyWork[i]) {
-        distToSky[i] = 0;
-        nearestSkyIdx[i] = i;
-        bfsQueue[dt++] = i;
-      }
-    }
-    while (dh < dt) {
-      const cur = bfsQueue[dh++]!;
-      const cd = distToSky[cur]!;
-      if (cd >= holeReach) continue;
-      const src = nearestSkyIdx[cur]!;
-      const x = cur % w;
-      const y = (cur - x) / w;
-      const nd = cd + 1;
-      if (x > 0 && distToSky[cur - 1]! > nd) { distToSky[cur - 1] = nd; nearestSkyIdx[cur - 1] = src; bfsQueue[dt++] = cur - 1; }
-      if (x + 1 < w && distToSky[cur + 1]! > nd) { distToSky[cur + 1] = nd; nearestSkyIdx[cur + 1] = src; bfsQueue[dt++] = cur + 1; }
-      if (y > 0 && distToSky[cur - w]! > nd) { distToSky[cur - w] = nd; nearestSkyIdx[cur - w] = src; bfsQueue[dt++] = cur - w; }
-      if (y + 1 < h && distToSky[cur + w]! > nd) { distToSky[cur + w] = nd; nearestSkyIdx[cur + w] = src; bfsQueue[dt++] = cur + w; }
-    }
-
-    const holeCand = new Uint8Array(n);
-    const maxHoleY = Math.min(h - 1, Math.round(Math.max(medianBotY, h * 0.50) + h * 0.14));
-    const holeColorTol = 0.115 * (1.25 - strictness * 0.45);
-    for (let y = 0; y < maxHoleY; y += 1) {
-      const row = y * w;
-      for (let x = 0; x < w; x += 1) {
-        const idx = row + x;
-        if (skyWork[idx] || isSolidPerson(idx)) continue;
-        if (distToSky[idx]! > holeReach) continue;
-        const ref = nearestSkyIdx[idx]!;
-        if (ref < 0) continue;
-        // Must match the nearby main sky color and stay luminous.
-        if (chanL[idx]! < chanL[ref]! - 0.16) continue;
-        if (oklabDist(lab, idx, ref) <= holeColorTol) {
-          holeCand[idx] = 1;
-        }
-      }
-    }
-
-    // Connected components of candidate holes: keep only backlit foliage pockets
-    // (small area, surrounded by significantly darker branches/leaves).
-    const holeVis = new Uint8Array(n);
-    const maxHoleArea = Math.max(12, Math.floor(n * 0.012));
-    const compPixels: number[] = [];
-    for (let i = 0; i < n; i += 1) {
-      if (!holeCand[i] || holeVis[i]) continue;
-      compPixels.length = 0;
-      let ch = 0;
-      let ct = 0;
-      holeVis[i] = 1;
-      bfsQueue[ct++] = i;
-      let holeLSum = 0;
-      let ringLSum = 0;
-      let ringCount = 0;
-      let touchesBottom = false;
-
-      while (ch < ct) {
-        const cur = bfsQueue[ch++]!;
-        compPixels.push(cur);
-        holeLSum += chanL[cur]!;
-        const x = cur % w;
-        const y = (cur - x) / w;
-        if (y >= maxHoleY - 1) touchesBottom = true;
-        const neighbors = [
-          x > 0 ? cur - 1 : -1,
-          x + 1 < w ? cur + 1 : -1,
-          y > 0 ? cur - w : -1,
-          y + 1 < h ? cur + w : -1,
-        ];
-        for (const nb of neighbors) {
-          if (nb < 0) continue;
-          if (holeCand[nb]) {
-            if (!holeVis[nb]) {
-              holeVis[nb] = 1;
-              bfsQueue[ct++] = nb;
-            }
-          } else if (!skyWork[nb]) {
-            ringLSum += chanL[nb]!;
-            ringCount += 1;
-          }
-        }
-      }
-
-      if (touchesBottom || compPixels.length > maxHoleArea || ringCount === 0) continue;
-      const holeMeanL = holeLSum / compPixels.length;
-      const ringMeanL = ringLSum / ringCount;
-      // Backlit leaf/branch silhouette: surrounding foliage is substantially darker than sky pocket.
-      if (ringMeanL <= 0.56 && holeMeanL - ringMeanL >= 0.16) {
-        for (const p of compPixels) skyWork[p] = 1;
-      }
-    }
-  }
-
   checkAbort(options.signal);
   report(0.50);
 
-  // ── 7. Non-sky verification (reject walls, backdrops, indoor scenes) ───────
+  // ── 6. Is it a sky at all? ──────────────────────────────────────────────────
+  // A wall, a backdrop or a window frame can be as smooth and as pale as a sky. What tells them apart is the light:
+  // by day the sky is what lights everything else, so hardly anything on the ground is brighter than it.
   let skyCount = 0;
   let topSkyCount = 0;
   let sumR = 0;
   let sumG = 0;
   let sumB = 0;
   let sumL = 0;
+  let bluePixels = 0;
   let skyMinY = h;
   let skyMaxY = 0;
-
   for (let y = 0; y < h; y += 1) {
     const row = y * w;
     for (let x = 0; x < w; x += 1) {
@@ -848,6 +764,7 @@ export function computeSkyMask(
       sumG += wg[idx]!;
       sumB += wb[idx]!;
       sumL += chanL[idx]!;
+      if (wb[idx]! - wr[idx]! >= 0.12) bluePixels += 1;
       if (y < skyMinY) skyMinY = y;
       if (y > skyMaxY) skyMaxY = y;
     }
@@ -855,234 +772,71 @@ export function computeSkyMask(
 
   const coverage = skyCount / n;
   const topEdgeFrac = topSkyCount / (w * seedRows);
-  // Urban night canyons (e.g. narrow dark sky strip between tall lit skyscrapers) legitimately
-  // cover 2.2%..4% of the frame once dark adjacent building facades are cleanly excluded.
-  const minCoverage = isNightSky ? 0.015 : 0.042;
-  if (coverage < minCoverage || coverage > 0.88 || topEdgeFrac < 0.07) {
-    return noSkyResult(width, height, 'coverage-out-of-range');
+  // At night, the strip of sky between tall houses can be this narrow.
+  if (coverage < (isNightSky ? 0.015 : 0.042) || topEdgeFrac < 0.07) {
+    return noSkyResult(width, height, 'too-little-sky');
   }
 
   const meanR = sumR / skyCount;
   const meanG = sumG / skyCount;
   const meanB = sumB / skyCount;
   const meanL = sumL / skyCount;
-  const meanLab = new Float32Array(3);
-  rgbToOklab(meanR, meanG, meanB, meanLab, 0);
+  const blueness = meanB - meanR;
 
-  // 7a. Studio backdrop / uniform full-frame wall: bottom rows match smooth sky color
-  // AND there is no separating shoreline/horizon (a lake mirroring the sky to the bottom
-  // edge has horizontal ripple/shoreline structure and terminates well above the bottom).
-  const botStartY = Math.max(0, Math.floor(h * 0.88));
-  const botTexCap = isNightSky ? 0.010 : 0.018;
-  const botFracCap = isNightSky ? 0.55 : 0.42;
-  let botMatch = 0;
-  let botTotal = 0;
-  for (let y = botStartY; y < h; y += 1) {
-    const row = y * w;
-    for (let x = 0; x < w; x += 1) {
-      const idx = row + x;
-      botTotal += 1;
-      if (
-        tex[idx]! <= botTexCap &&
-        gy[idx]! <= 0.024 &&
-        oklabDistTo(lab, idx, meanLab[0]!, meanLab[1]!, meanLab[2]!) <= 0.13
-      ) {
-        botMatch += 1;
-      }
-    }
-  }
-  // Check whether a continuous horizon / shoreline band completely separates the sky from the bottom.
-  let separatedCols = 0;
-  for (let x = 0; x < w; x += 1) {
-    const by = colBotY[x]!;
-    if (by < 0 || by >= botStartY) continue;
-    let maxBandDiff = 0;
-    const bandEnd = Math.min(botStartY, by + Math.max(6, Math.round(h * 0.14)));
-    for (let y = by + 1; y < bandEnd; y += 1) {
-      const d = oklabDistTo(lab, y * w + x, meanLab[0]!, meanLab[1]!, meanLab[2]!);
-      if (d > maxBandDiff) maxBandDiff = d;
-    }
-    if (maxBandDiff >= 0.28) separatedCols += 1;
-  }
-  const hasSeparatingHorizon = skyMaxY < h * 0.72 && separatedCols >= w * 0.85;
-  if (!hasSeparatingHorizon && botTotal > 0 && botMatch / botTotal >= botFracCap) {
-    return noSkyResult(width, height, 'uniform-backdrop');
+  let rest = 0;
+  let brighter = 0;
+  let lit = 0;
+  let colored = 0;
+  for (let i = 0; i < n; i += 1) {
+    if (skyWork[i] || isSolidPerson(i)) continue;
+    rest += 1;
+    if (chanL[i]! > meanL + 0.03) brighter += 1;
+    if (chanL[i]! >= 0.58) lit += 1;
+    if (Math.hypot(chanA[i]!, chanB[i]!) > 0.03) colored += 1;
   }
 
-  // 7b. Large floating interior object (framed painting / shelf on a wall, e.g. green-sofa).
-  {
-    const nonSkyVis = new Uint8Array(n);
-    const floatAreaLimit = Math.max(24, Math.floor(n * 0.02));
-    for (let i = 0; i < n; i += 1) {
-      if (skyWork[i] || nonSkyVis[i]) continue;
-      let ch = 0;
-      let ct = 0;
-      nonSkyVis[i] = 1;
-      bfsQueue[ct++] = i;
-      let touchesBorder = false;
-      while (ch < ct) {
-        const cur = bfsQueue[ch++]!;
-        const x = cur % w;
-        const y = (cur - x) / w;
-        if (x === 0 || x === w - 1 || y === h - 1 || y === 0) touchesBorder = true;
-        if (x > 0 && !skyWork[cur - 1] && !nonSkyVis[cur - 1]) { nonSkyVis[cur - 1] = 1; bfsQueue[ct++] = cur - 1; }
-        if (x + 1 < w && !skyWork[cur + 1] && !nonSkyVis[cur + 1]) { nonSkyVis[cur + 1] = 1; bfsQueue[ct++] = cur + 1; }
-        if (y > 0 && !skyWork[cur - w] && !nonSkyVis[cur - w]) { nonSkyVis[cur - w] = 1; bfsQueue[ct++] = cur - w; }
-        if (y + 1 < h && !skyWork[cur + w] && !nonSkyVis[cur + w]) { nonSkyVis[cur + w] = 1; bfsQueue[ct++] = cur + w; }
-      }
-      if (!touchesBorder && ct >= floatAreaLimit) {
-        return noSkyResult(width, height, 'wall-interior-object');
-      }
-    }
-  }
-
-  // 7c/7d. Interior atmospheric gradient & baseboard analysis for non-blue candidates
-  // (distinguishes overcast gray & golden-hour sunset skies from beige/white indoor walls).
-  let dLDown = 0;
-  let zenithBlueShift = 0;
-  let anisotropy = 1;
-  let isSlantedBaseboard = false;
-  if (!isNightSky && meanB - meanR < 0.045) {
-    const invSkyForInterior = new Uint8Array(n);
-    for (let i = 0; i < n; i += 1) invSkyForInterior[i] = skyWork[i] ? 0 : 1;
-    const interiorDist = distanceFromMask(invSkyForInterior, w, h, 8);
-
-    const skySpanY = Math.max(1, skyMaxY - skyMinY);
-    const upperEnd = skyMinY + Math.max(2, Math.round(skySpanY * 0.20));
-    const lowerStart = skyMinY + Math.round(skySpanY * 0.34);
-    const lowerEnd = skyMinY + Math.round(skySpanY * 0.72);
-    let upL = 0; let upBR = 0; let upN = 0;
-    let loL = 0; let loBR = 0; let loN = 0;
-    let intGx = 0; let intGy = 0; let intN = 0;
-    for (let y = skyMinY; y <= skyMaxY; y += 1) {
-      const row = y * w;
-      for (let x = 0; x < w; x += 1) {
-        const idx = row + x;
-        if (!skyWork[idx] || interiorDist[idx]! < 5) continue;
-        // Measure luminance-only gradient anisotropy inside interior sky.
-        const lx = x > 0 && x + 1 < w ? Math.abs(chanL[idx + 1]! - chanL[idx - 1]!) * 0.5 : 0;
-        const ly = y > 0 && y + 1 < h ? Math.abs(chanL[idx + w]! - chanL[idx - w]!) * 0.5 : 0;
-        intGx += lx;
-        intGy += ly;
-        intN += 1;
-        const srgbL = 0.2126 * wr[idx]! + 0.7152 * wg[idx]! + 0.0722 * wb[idx]!;
-        if (y <= upperEnd) {
-          upL += srgbL;
-          upBR += wb[idx]! - wr[idx]!;
-          upN += 1;
-        } else if (y >= lowerStart && y <= lowerEnd) {
-          loL += srgbL;
-          loBR += wb[idx]! - wr[idx]!;
-          loN += 1;
-        }
-      }
-    }
-    dLDown = upN > 0 && loN > 0 ? loL / loN - upL / upN : 0;
-    zenithBlueShift = upN > 0 && loN > 0 ? upBR / upN - loBR / loN : 0;
-    anisotropy = intN > 0 ? intGy / (intGx + 1e-6) : 1;
-
-    // Check for a slanted straight indoor floor-wall baseboard across the bottom of the candidate.
-    let sx = 0; let sy = 0; let sxx = 0; let sxy = 0; let pts = 0;
-    const bandTol = Math.max(6, Math.round(h * 0.14));
-    const regPts: Array<[number, number]> = [];
-    for (let x = 0; x < w; x += 1) {
-      const by = colBotY[x]!;
-      if (by >= 0 && Math.abs(by - medianBotY) <= bandTol) {
-        const nx = x / w;
-        const ny = by / h;
-        sx += nx; sy += ny; sxx += nx * nx; sxy += nx * ny; pts += 1;
-        regPts.push([nx, ny]);
-      }
-    }
-    if (pts >= w * 0.35) {
-      const denom = pts * sxx - sx * sx;
-      if (denom > 1e-6) {
-        const slope = (pts * sxy - sx * sy) / denom;
-        const intercept = (sy - slope * sx) / pts;
-        const meanY = sy / pts;
-        let ssTot = 0;
-        let ssRes = 0;
-        for (const [px, py] of regPts) {
-          ssTot += (py - meanY) ** 2;
-          ssRes += (py - (slope * px + intercept)) ** 2;
-        }
-        const r2 = ssTot > 1e-7 ? 1 - ssRes / ssTot : 0;
-        if (Math.abs(slope) >= 0.04 && r2 >= 0.82) {
-          isSlantedBaseboard = true;
-        }
-      }
-    }
-  }
-
-  // 7c. Warm/neutral mid-tone indoor wall or wood/tan surface check (e.g. beige/cream/oak/tile).
-  // Admit real overcast gray skies, golden-hour sunset skies, and photos after Sky — Golden
-  // when a real horizon separates sky from ground (or a golden sunset shows strong upward-to-horizon
-  // atmospheric brightening without leaking into the lower frame).
-  if (!isNightSky && meanB - meanR < 0.025) {
-    if (meanL < 0.78 || (meanR - meanB > 0.21 && meanL < 0.85)) {
-      const hasRealHorizon = hasSeparatingHorizon && !isSlantedBaseboard && dLDown >= -0.008;
-      const isGoldenSunsetGradient =
-        meanR - meanB >= 0.12
-        && !isSlantedBaseboard
-        && skyMaxY < h * 0.72
-        && dLDown >= 0.020
-        && anisotropy >= 1.15
-        && (botTotal === 0 || botMatch / botTotal < 0.25);
-      if (!hasRealHorizon && !isGoldenSunsetGradient) {
-        return noSkyResult(width, height, 'warm-midtone-wall');
-      }
-    }
-  }
-
-  // 7d. White / pale achromatic indoor wall rejection (cat-basket vs seaside-1960s).
-  if (!isNightSky && meanL >= 0.76 && Math.abs(meanB - meanR) < 0.045) {
-    const hasAtmosphericCue = dLDown >= 0.004 || zenithBlueShift >= 0.016 || anisotropy >= 1.12;
-    if (isSlantedBaseboard || (!hasAtmosphericCue && (dLDown < -0.002 || anisotropy < 1.04))) {
-      return noSkyResult(width, height, 'white-indoor-wall');
-    }
-  }
-
-  // 7e. Dark night sky verification (city-rain vs dark indoor shadows/rooms/wood).
   if (isNightSky) {
-    if (coverage > 0.52 || meanR - meanB > 0.036 || meanL < 0.11) {
-      return noSkyResult(width, height, 'dark-indoor-wall');
+    // Black is black: a night sky is told from a dark room by the lights in the street.
+    if (coverage > 0.52 || meanL < 0.11 || meanL > 0.38 || -blueness > 0.06 || lit < n * 0.008) {
+      return noSkyResult(width, height, 'dark-room');
     }
-    // Check that the surrounding scene has real night lighting / strong skyline contrast.
-    let brightPixels = 0;
-    let boundaryGradSum = 0;
-    let boundaryCount = 0;
-    for (let y = 0; y < h; y += 1) {
-      const row = y * w;
-      for (let x = 0; x < w; x += 1) {
-        const idx = row + x;
-        if (skyWork[idx]) continue;
-        if (chanL[idx]! >= 0.58) brightPixels += 1;
-        if (
-          (x > 0 && skyWork[idx - 1]) || (x + 1 < w && skyWork[idx + 1]) ||
-          (y > 0 && skyWork[idx - w]) || (y + 1 < h && skyWork[idx + w])
-        ) {
-          boundaryGradSum += grad[idx]!;
-          boundaryCount += 1;
-        }
-      }
+  } else {
+    // A clear sky is the bluer the darker it is; this is how blue it is at this brightness.
+    const skyBlue = 0.9 * (0.95 - meanL);
+    const isBlue = blueness >= 0.1 || bluePixels >= skyCount * 0.25;
+    let toTheBottom = 0;
+    for (let x = 0; x < w; x += 1) if (colBotY[x]! >= h * 0.84) toTheBottom += 1;
+    if (toTheBottom >= w * (isBlue ? 0.35 : 0.15) && !(isBlue && blueness >= skyBlue && brighter <= n * 0.06)) {
+      return noSkyResult(width, height, 'backdrop');
     }
-    const brightFrac = brightPixels / n;
-    const meanBGrad = boundaryCount > 0 ? boundaryGradSum / boundaryCount : 0;
-    if (brightFrac < 0.008 && meanBGrad < 0.04) {
-      return noSkyResult(width, height, 'dark-featureless-scene');
+    if (isBlue) {
+      // Snow, sand and white walls may outshine a blue sky, but not the last blue of the evening.
+      if (blueness < skyBlue / 2 && brighter > rest * 0.045) return noSkyResult(width, height, 'blue-wall');
+    } else {
+      const layers = skyLayers(skyWork, chanL, wr, wb, w, h, skyMinY, skyMaxY);
+      // Blue above and orange below: here the path of the sun on the water may be brighter than most of the sky.
+      const isEvening = topEdgeFrac >= 0.9 && layers.upright >= 1.4 && layers.bluerAbove >= 0.05;
+      if (brighter > rest * (isEvening ? 0.15 : 0.045)) return noSkyResult(width, height, 'outshone');
+      // A white wall gets a little darker toward the floor and is no bluer above. Lit from the side, it is as uneven
+      // sideways as upright. A gray sky gets brighter toward the horizon, or much darker where it rains. In a photo
+      // without colors nothing can be bluer, so there this says nothing.
+      const isWall = layers.brighterBelow < -0.018 && layers.bluerAbove < 0.016 && layers.upright < 1.2;
+      const isPlainWall = colored > rest * 0.02
+        && layers.brighterBelow < -0.008 && layers.brighterBelow > -0.05 && layers.bluerAbove < 0.006;
+      if (isWall || isPlainWall) return noSkyResult(width, height, 'white-wall');
     }
   }
 
   checkAbort(options.signal);
   report(0.60);
 
-  // ── 8. Horizon profile for horizon-hugging mood light ──────────────────────
+  // ── 7. Horizon profile for horizon-hugging mood light ──────────────────────
   // The horizon of the sky does not jump upward over foreground people, heads,
   // or tall pine tips. Use the detected flat sea/lake horizon when present, or
   // a wide upper-percentile (lower-on-screen) skyline envelope otherwise.
   const horizonProfile = new Float32Array(PROFILE_SAMPLES);
-  if (detectedFlatHorizonY >= 0) {
-    horizonProfile.fill(detectedFlatHorizonY / h);
+  if (horizonRows) {
+    for (let i = 0; i < PROFILE_SAMPLES; i += 1) horizonProfile[i] = horizonRows[Math.floor(((i + 0.5) * w) / PROFILE_SAMPLES)]! / h;
   } else {
     const rawProfile = new Float32Array(w);
     let lastValidBot = medianBotY / h;
@@ -1117,7 +871,7 @@ export function computeSkyMask(
     }
   }
 
-  // ── 9. Full-RGB Fast Guided Filter Alpha Matting at High Resolution ────────
+  // ── 8. Full-RGB Fast Guided Filter Alpha Matting at High Resolution ────────
   const initAlphaWork = new Float32Array(n);
   for (let i = 0; i < n; i += 1) {
     initAlphaWork[i] = skyWork[i] ? 1 : 0;
@@ -1136,11 +890,24 @@ export function computeSkyMask(
   // Closes only the 1-2 working-grid pixel quantization step at tree/hair/mountain/roof
   // edges, checking both the immediate step and the original anchor sky pixel so the
   // snap can never chain-drift over low-contrast building walls or sunlit skin.
-  const guideFlatLimit = detectedFlatHorizonY >= 0
-    ? Math.max(2, Math.min(gh - 1, Math.round(((detectedFlatHorizonY + 0.5 - Math.max(0, strictDelta) * 1.5) * gh) / h)))
-    : gh - 1;
   const snapped = new Uint8Array(gn);
   for (let i = 0; i < gn; i += 1) snapped[i] = initGuide[i]! >= 0.5 ? 1 : 0;
+  const horizon = horizonRows ? placeHorizon(horizonRows, h, { r: gr, g: gg, b: gb, inside: snapped, w: gw, h: gh }) : null;
+  const lowestRow = Int32Array.from({ length: gw }, (_, x) => {
+    if (!horizonRows) return gh - 1;
+    const row = horizonRows[Math.min(w - 1, Math.floor(((x + 0.5) * w) / gw))]!;
+    const lowest = horizon
+      ? Math.ceil(horizon.border[x]! + horizon.half) - 1
+      : Math.round(((row + 0.5 - Math.max(0, strictDelta) * 1.5) * gh) / h);
+    return Math.max(2, Math.min(gh - 1, lowest));
+  });
+  if (horizon) {
+    for (let i = 0; i < gn; i += 1) {
+      const isAbove = Math.floor(i / gw) + 0.5 < horizon.border[i % gw]!;
+      if (!isAbove) snapped[i] = 0;
+      else if (horizon.free[i]! > 0.5) snapped[i] = 1;
+    }
+  }
 
   const snapScale = Math.max(0.45, 1 - strictDelta * 0.42);
   const snapSteps = isNightSky
@@ -1150,15 +917,15 @@ export function computeSkyMask(
   const snapAnchorTol = (isNightSky ? 0.020 : 0.056) * snapScale;
   const anchorIdx = new Int32Array(gn).fill(-1);
   let frontier: number[] = [];
-  for (let y = 0; y <= guideFlatLimit; y += 1) {
+  for (let y = 0; y < gh; y += 1) {
     const row = y * gw;
     for (let x = 0; x < gw; x += 1) {
       const idx = row + x;
-      if (!snapped[idx]) continue;
+      if (!snapped[idx] || y > lowestRow[x]!) continue;
       anchorIdx[idx] = idx;
       if (
         (x > 0 && !snapped[idx - 1]) || (x + 1 < gw && !snapped[idx + 1]) ||
-        (y > 0 && !snapped[idx - gw]) || (y + 1 <= guideFlatLimit && !snapped[idx + gw])
+        (y > 0 && !snapped[idx - gw]) || (y + 1 <= lowestRow[x]! && !snapped[idx + gw])
       ) {
         frontier.push(idx);
       }
@@ -1182,7 +949,7 @@ export function computeSkyMask(
         cx > 0 ? cur - 1 : -1,
         cx + 1 < gw ? cur + 1 : -1,
         cy > 0 ? cur - gw : -1,
-        cy + 1 <= guideFlatLimit ? cur + gw : -1,
+        cy + 1 <= lowestRow[cx]! ? cur + gw : -1,
       ];
       for (const nb of neighbors) {
         if (nb < 0 || snapped[nb]) continue;
@@ -1202,6 +969,12 @@ export function computeSkyMask(
       }
     }
     frontier = nextFrontier;
+  }
+  if (!isNightSky) {
+    addSkyGaps({
+      r: gr, g: gg, b: gb, inside: snapped, lowestRow, w: gw, h: gh, strictDelta,
+      isPerson: (i) => snapSolidPerson !== null && snapSolidPerson[i]! >= 0.50,
+    });
   }
 
   for (let i = 0; i < gn; i += 1) initGuide[i] = snapped[i]!;
@@ -1269,6 +1042,7 @@ export function computeSkyMask(
     alphaGuide,
     smoothLab: guideSmoothed.smoothLab,
     gradPer1Pct: guideSmoothed.gradPer1Pct,
+    measured: horizon ? horizon.free : null,
     w: gw,
     h: gh,
   });
@@ -1282,6 +1056,7 @@ export function computeSkyMask(
         h: gh,
       })
     : null;
+  const edge = isNightSky ? null : readSkyEdge({ r: gr, g: gg, b: gb, inside: snapped, lowestRow, w: gw, h: gh, strictDelta });
 
   checkAbort(options.signal);
   report(0.88);
@@ -1378,6 +1153,29 @@ export function computeSkyMask(
           const aw = sampleBilinear(borderSoftening.alphaWide, gr0, gr1, ixA, ixB, gtx, gty);
           alpha = alpha * (1 - sz) + aw * sz;
         }
+      }
+
+      // Where the sky and what stands in front of it differ enough, the color of the pixel itself decides.
+      const trust = edge ? sampleBilinear(edge.trust, gr0, gr1, ixA, ixB, gtx, gty) : 0;
+      if (edge && trust > 0.001) {
+        const at = (values: Float32Array): number => sampleBilinear(values, gr0, gr1, ixA, ixB, gtx, gty);
+        const px = (dstRow + x) * 4;
+        const limit = at(edge.limit);
+        const share = limit <= 0.001 ? 0 : Math.min(limit, shareOfSky(
+          rgba[px]! / 255, rgba[px + 1]! / 255, rgba[px + 2]! / 255,
+          at(edge.sky[0]), at(edge.sky[1]), at(edge.sky[2]),
+          at(edge.front[0]), at(edge.front[1]), at(edge.front[2]),
+          at(edge.spread), at(edge.side), strictDelta,
+        ));
+        alpha = alpha * (1 - trust) + share * trust;
+      }
+
+      // Along a straight horizon with nothing in front, the line alone decides. No pixel has more sky than it allows.
+      if (horizon) {
+        const below = fgy + 0.5 - (horizon.border[ixA]! * (1 - gtx) + horizon.border[ixB]! * gtx);
+        const most = 1 - ramp(-horizon.half, horizon.half, below);
+        const free = sampleBilinear(horizon.free, gr0, gr1, ixA, ixB, gtx, gty);
+        alpha = Math.min(most, alpha * (1 - free) + most * free);
       }
 
       // Smooth wide fade-out around lamps / bright light sources in dark skies so warm glow stays warm.

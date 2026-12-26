@@ -297,6 +297,11 @@ function smoothstep01(t: number): number {
   return c * c * (3 - 2 * c);
 }
 
+/** 0 up to `from`, 1 past `to`, and a soft rise between them. */
+export function ramp(from: number, to: number, value: number): number {
+  return smoothstep01((value - from) / (to - from));
+}
+
 /**
  * Computes grain-smoothed sRGB + Oklab and a resolution-independent edge
  * strength (`gradPer1Pct`: Oklab change per 1% of the grid's long side).
@@ -447,10 +452,12 @@ export function computeEdgeAwareBorderSoftening(input: Readonly<{
   alphaGuide: Float32Array;
   smoothLab: Float32Array;
   gradPer1Pct: Float32Array;
+  /** Close to 1 where the border was measured, like a horizon: it stays sharp however faint it is. */
+  measured: Float32Array | null;
   w: number;
   h: number;
 }>): { alphaWide: Float32Array; softZone: Float32Array } | null {
-  const { snapped, alphaGuide, smoothLab, gradPer1Pct, w, h } = input;
+  const { snapped, alphaGuide, smoothLab, gradPer1Pct, measured, w, h } = input;
   const n = w * h;
   const longSide = Math.max(w, h);
   const rSearch = Math.max(2, Math.round(longSide * 0.005));
@@ -470,7 +477,7 @@ export function computeEdgeAwareBorderSoftening(input: Readonly<{
         (x + 1 < w && snapped[idx + 1]! !== cur) ||
         (y > 0 && snapped[idx - w]! !== cur) ||
         (y + 1 < h && snapped[idx + w]! !== cur);
-      if (!isBorder) continue;
+      if (!isBorder || (measured && measured[idx]! > 0.5)) continue;
 
       let maxEdge = 0;
       const y0 = y - rSearch < 0 ? 0 : y - rSearch;

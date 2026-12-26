@@ -1,5 +1,4 @@
 import { sha256Bytes, type Sha256Hex } from '@/lib/automation/core/digest';
-import { computeSkyMask } from '@/lib/sky/skyMask';
 import { SPATIAL_MASK_MAX_COVERAGE, SPATIAL_MASK_MAX_PIXELS } from './spatialMaskStore';
 import { registerAcceptedLocalSegmentationMask } from './localSegmentationAcceptedStore';
 
@@ -226,30 +225,21 @@ export function skyPersonPriorsFromLogits(logits: ArrayLike<number>): {
   };
 }
 
-function skyEstimate(rgba: Uint8Array, logits: Float32Array, preprocess: LocalSegmentationPreprocessV1, width: number, height: number, threshold: number): Uint8Array {
-  const priors = skyPersonPriorsFromLogits(logits);
-  const sky = computeSkyMask(rgba, width, height, {
-    strictness: threshold,
-    backgroundConfidence: priors.backgroundConfidence,
-    hairConfidence: priors.hairConfidence,
-    solidPersonConfidence: priors.solidPersonConfidence,
-    preprocess,
-  });
-  if (!sky.hasSky) throw new LocalSegmentationNoSkyError();
-  return sky.alpha8;
+/** The runtime finds the sky in a worker beforehand. Without one there is nothing to select. */
+function readySky(alpha8: Uint8Array | null | undefined): Uint8Array {
+  if (!alpha8) throw new LocalSegmentationNoSkyError();
+  return alpha8;
 }
 
 function selectedCount(alpha8: Uint8Array): number { let count = 0; for (const value of alpha8) if (value >= 128) count += 1; return count; }
 function hasAnyCoverage(alpha8: Uint8Array): boolean { for (let i = 0; i < alpha8.length; i += 1) if (alpha8[i]! > 0) return true; return false; }
 
 /** Creates an ephemeral, non-authoritative candidate. It cannot be serialized into execution authority. */
-export async function createLocalSegmentationCandidate(input: { readonly binding: LocalSegmentationSourceBinding; readonly kind: LocalSegmentationCandidateKind; readonly threshold: number; readonly backend: LocalSegmentationBackend; readonly preprocess: LocalSegmentationPreprocessV1; readonly logits: Float32Array; readonly rgba: Uint8Array; readonly precomputedSkyAlpha8?: Uint8Array | null }): Promise<LocalSegmentationCandidate> {
+export async function createLocalSegmentationCandidate(input: { readonly binding: LocalSegmentationSourceBinding; readonly kind: LocalSegmentationCandidateKind; readonly threshold: number; readonly backend: LocalSegmentationBackend; readonly preprocess: LocalSegmentationPreprocessV1; readonly logits: Float32Array; readonly rgba: Uint8Array; readonly skyAlpha8?: Uint8Array | null }): Promise<LocalSegmentationCandidate> {
   if (!validBinding(input.binding) || input.rgba.length !== input.binding.width * input.binding.height * 4) throw new Error('Invalid local segmentation source binding.');
   const classMask = input.kind === 'subject' || input.kind === 'background' ? SUBJECT_CLASS_MASK : input.kind === 'skin' ? SKIN_CLASS_MASK : BACKGROUND_CLASS_MASK;
   const alpha8 = input.kind === 'sky-estimate'
-    ? (input.precomputedSkyAlpha8 !== undefined
-      ? (input.precomputedSkyAlpha8 ?? (() => { throw new LocalSegmentationNoSkyError(); })())
-      : skyEstimate(input.rgba, input.logits, input.preprocess, input.binding.width, input.binding.height, input.threshold))
+    ? readySky(input.skyAlpha8)
     : upscaleProbability(
       confidenceMap(input.logits, classMask),
       input.preprocess,
@@ -271,12 +261,10 @@ export async function createLocalSegmentationCandidate(input: { readonly binding
  * ordinary selections may cover any non-empty portion of the document. Its
  * distinct opaque handle is intentionally absent from ApprovedMaskAuthority.
  */
-export async function createLocalSegmentationSelectionCandidate(input: { readonly binding: LocalSegmentationSourceBinding; readonly kind: LocalSegmentationSelectionCandidateKind; readonly threshold: number; readonly backend: LocalSegmentationBackend; readonly preprocess: LocalSegmentationPreprocessV1; readonly logits: Float32Array; readonly rgba: Uint8Array; readonly precomputedSkyAlpha8?: Uint8Array | null }): Promise<LocalSegmentationSelectionCandidate> {
+export async function createLocalSegmentationSelectionCandidate(input: { readonly binding: LocalSegmentationSourceBinding; readonly kind: LocalSegmentationSelectionCandidateKind; readonly threshold: number; readonly backend: LocalSegmentationBackend; readonly preprocess: LocalSegmentationPreprocessV1; readonly logits: Float32Array; readonly rgba: Uint8Array; readonly skyAlpha8?: Uint8Array | null }): Promise<LocalSegmentationSelectionCandidate> {
   if (!validBinding(input.binding) || input.rgba.length !== input.binding.width * input.binding.height * 4) throw new Error('Invalid local segmentation source binding.');
   const alpha8 = input.kind === 'sky-estimate'
-    ? (input.precomputedSkyAlpha8 !== undefined
-      ? (input.precomputedSkyAlpha8 ?? (() => { throw new LocalSegmentationNoSkyError(); })())
-      : skyEstimate(input.rgba, input.logits, input.preprocess, input.binding.width, input.binding.height, input.threshold))
+    ? readySky(input.skyAlpha8)
     // CR7 Cut 2 — `skin` is the shipped two-bit skin aggregate and nothing more.
     // It is a class-mask swap on the same already-shipped confidence path, not
     // a new model output and emphatically not a face class: the model has none

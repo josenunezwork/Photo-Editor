@@ -149,7 +149,7 @@ src/
     segmentation/    # bounded data protocol for optional paired native SAM inference
     selection/       # selection adjust and HUD helpers
     shell/           # editor-shell metadata, navigation, commands, and presentation state
-    sky/             # multi-cue sky segmentation, matting worker, and editable sky moods
+    sky/             # finding the sky of a photo down to twigs and hair, and the moods for it
     specks/          # finding and cleaning dust, lint, and small scratches for Find Specks
     text/            # text layout/raster, CSS, editing, options, selection, style presets
     vector/          # vector rendering, vector layers, and path editing
