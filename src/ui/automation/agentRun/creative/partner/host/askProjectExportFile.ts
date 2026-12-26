@@ -1,5 +1,5 @@
 import { encodePixelsToBlob, type EncodeOptions } from '@/lib/export/exportFormats';
-import { readFileAiMark } from '@/lib/export/metadata';
+import { readFileAiMark } from '@/lib/export/fileAiMark';
 import type { QuickExportPreset } from '@/lib/export/quickPresets';
 import { aiMarkChoice } from '@/lib/layer/aiMark';
 import type { LibraryDocumentRef } from '@/lib/library/types';

@@ -7,7 +7,8 @@
  */
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { digestGeneralImagePixelBytes } from '@/lib/automation/generalImage/pixelDigest';
-import { embedPngExportMetadata, fileMetadata, pngAiMark } from '@/lib/export/metadata';
+import { pngAiMark } from '@/lib/export/fileAiMark';
+import { embedPngExportMetadata, fileMetadata } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeRgba8Png, isRgba8Png } from '@/lib/image/pngDecoder';
 import { parseGeneralImageCollectionResultIdentity, parseGeneralImageCollectionSourceIdentity } from './collectionProtocol';

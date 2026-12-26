@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useStore } from 'zustand';
 
 import type { AiMade } from '@/lib/aiMadeType';
-import { readBlobAiMark } from '@/lib/export/metadata';
+import { readBlobAiMark } from '@/lib/export/blobAiMark';
 import { AI_MARK_COPY, aiMarkChoice, chooseAiMark } from '@/lib/layer/aiMark';
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import { projectDocumentsAiMade } from '@/lib/library/projectDocuments';

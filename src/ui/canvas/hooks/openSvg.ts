@@ -1,7 +1,8 @@
 /** An SVG on its way into the editor: as a shape layer that stays sharp, else as a large picture, else a plain refusal. */
 import type { Compositor } from '@/engine/Compositor';
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
-import { embedPngExportMetadata, fileMetadata, readXmpAiMark } from '@/lib/export/metadata';
+import { readXmpAiMark } from '@/lib/export/fileAiMark';
+import { embedPngExportMetadata, fileMetadata } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { imageSubject } from '@/lib/image/imageSubject';
 import { drawSvgPicture } from '@/lib/image/svgPicture';

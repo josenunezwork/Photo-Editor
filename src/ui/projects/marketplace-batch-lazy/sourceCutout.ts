@@ -1,6 +1,6 @@
 import { assessSubjectMatteConfidenceV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { readFileAiMark } from '@/lib/export/metadata';
+import { readFileAiMark } from '@/lib/export/fileAiMark';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { aiMarkChoice } from '@/lib/layer/aiMark';
 import { decodePngPixels } from '@/lib/image/pngDecoder';

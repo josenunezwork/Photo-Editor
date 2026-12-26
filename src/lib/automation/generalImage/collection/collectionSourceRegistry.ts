@@ -1,6 +1,7 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
-import { embedPngExportMetadata, fileMetadata, readFileAiMark } from '@/lib/export/metadata';
+import { readFileAiMark } from '@/lib/export/fileAiMark';
+import { embedPngExportMetadata, fileMetadata } from '@/lib/export/metadata';
 import { preparePixelsInWorker } from '@/lib/automation/generalImage/pixelPreparationClient';
 import { assertCollectionSourceCurrent, COLLECTION_DECODE_REVISION, CollectionSourceError, decodeCollectionSource, type CollectionSourceCurrentness, type CollectionSourceFailure } from './collectionSourceDecode';
 

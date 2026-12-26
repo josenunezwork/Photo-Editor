@@ -8,7 +8,7 @@ import { bindGeneralImageCollectionRevisionSource, getGeneralImageCollectionRevi
 import * as collectionEditionPixels from '@/lib/automation/generalImage/collection/collectionEditionPixels';
 import * as collectionEditionPersistence from '@/lib/automation/generalImage/collection/collectionEditionPersistence';
 import { sealCollectionEdition } from '@/lib/automation/generalImage/collection/collectionEditionProtocol';
-import { pngAiMark } from '@/lib/export/metadata';
+import { pngAiMark } from '@/lib/export/fileAiMark';
 import { chooseAiMark } from '@/lib/layer/aiMark';
 import type { PartRef } from '@/lib/automation/generalImage/layerProgramTypes';
 import { digestGeneralImagePixelBytes } from '@/lib/automation/generalImage/pixelDigest';

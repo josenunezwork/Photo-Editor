@@ -3,7 +3,7 @@ import { createRasterLayer, type AiMade, type Layer, type RasterSourceImportMode
 import type { Point } from '@/model/types';
 
 import type { ResourceManager } from '@/engine/ResourceManager';
-import { readFileAiMark } from '@/lib/export/metadata';
+import { readFileAiMark } from '@/lib/export/fileAiMark';
 import { createDocumentColorSettings, extractColorProfileFromBytes, TIFF_PROFILE_NOT_APPLIED, type ColorProfileSummary } from './colorProfile';
 import { extractImageDensityFromBytes } from './density';
 import { createRasterSourceProvenance } from './sourceProvenance';

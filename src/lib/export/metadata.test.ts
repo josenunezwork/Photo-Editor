@@ -4,18 +4,9 @@ import { chooseAiMark, exportAiMark } from '@/lib/layer/aiMark';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 
-import {
-  embedJpegExportMetadata,
-  embedJpegPixelDensity,
-  embedPngExportMetadata,
-  embedPngPixelDensity,
-  exportMetadataXmp,
-  fileMetadata,
-  formatCarriesExportMetadata,
-  normalizeExportMetadata,
-  readBlobAiMark,
-  readFileAiMark,
-} from './metadata';
+import { readBlobAiMark } from './blobAiMark';
+import { readFileAiMark } from './fileAiMark';
+import { embedJpegExportMetadata, embedJpegPixelDensity, embedPngExportMetadata, embedPngPixelDensity, exportMetadataXmp, fileMetadata, formatCarriesExportMetadata, normalizeExportMetadata } from './metadata';
 import { encodePixelsToBlob, type EncodeOptions, type ExportFormat } from './exportFormats';
 
 const encoder = new TextEncoder();

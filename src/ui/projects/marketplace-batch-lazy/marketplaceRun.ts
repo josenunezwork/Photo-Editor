@@ -1,4 +1,5 @@
-import { embedPngExportMetadata, fileMetadata, readFileAiMark } from '@/lib/export/metadata';
+import { readFileAiMark } from '@/lib/export/fileAiMark';
+import { embedPngExportMetadata, fileMetadata } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { aiMarkChoice } from '@/lib/layer/aiMark';
 import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image/pngDecoder';

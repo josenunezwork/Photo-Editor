@@ -1,5 +1,6 @@
 import type { AiMade } from '@/lib/aiMadeType';
-import { readBlobAiMark, readFileAiMark } from '@/lib/export/metadata';
+import { readBlobAiMark } from '@/lib/export/blobAiMark';
+import { readFileAiMark } from '@/lib/export/fileAiMark';
 import { aiMadeIn } from '@/lib/layer/aiMade';
 import { effectivelyVisibleLayers } from '@/lib/stampVisible';
 import type { Document } from '@/model/Document';

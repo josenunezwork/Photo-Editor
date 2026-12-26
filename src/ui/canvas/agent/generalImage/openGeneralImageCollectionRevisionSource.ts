@@ -1,6 +1,6 @@
 import { consumeCollectionRevisionSourceRequest } from '@/lib/automation/generalImage/collection/collectionRevisionSource';
 import type { CollectionRevisionSourceRequest, CollectionRevisionSourceLease, OpenCollectionRevisionSourceResult } from '@/lib/automation/generalImage/collection/collectionRevisionSourceTypes';
-import { readBlobAiMark } from '@/lib/export/metadata';
+import { readBlobAiMark } from '@/lib/export/blobAiMark';
 import { aiMadeIn } from '@/lib/layer/aiMade';
 import type { AiMade } from '@/model/Layer';
 import { bindGeneralImageCollectionRevisionSource } from '@/automationRuntime/generalImage/generalImageCollectionRevisionController';

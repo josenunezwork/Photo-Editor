@@ -9,7 +9,8 @@ import { OPEN_RASTER_MIME_TYPE } from './projectFileKinds';
 export { OPEN_RASTER_MIME_TYPE, isOpenRasterFile, openRasterDownloadName } from './projectFileKinds';
 
 import type { ReadbackPixels } from '@/engine/Compositor';
-import { embedPngExportMetadata, fileMetadata, pngAiMark } from '@/lib/export/metadata';
+import { pngAiMark } from '@/lib/export/fileAiMark';
+import { embedPngExportMetadata, fileMetadata } from '@/lib/export/metadata';
 import { aiMadeIn } from '@/lib/layer/aiMade';
 import { exportAiMark } from '@/lib/layer/aiMark';
 import { effectivelyVisibleLayers } from '@/lib/stampVisible';

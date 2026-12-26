@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { embedPngExportMetadata, fileMetadata, pngAiMark } from '@/lib/export/metadata';
+import { pngAiMark } from '@/lib/export/fileAiMark';
+import { embedPngExportMetadata, fileMetadata } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { GENERAL_IMAGE_COLLECTION_DECODE_REVISION, type GeneralImageCollectionResultIdentity, type GeneralImageCollectionSourceIdentity } from './collectionTypes';

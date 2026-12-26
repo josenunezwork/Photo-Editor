@@ -4,7 +4,8 @@ import { createGeneralImagePreview, encodeGeneralImagePixels } from '@/lib/autom
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { describe, expect, it } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
-import { embedPngExportMetadata, fileMetadata, pngAiMark } from '@/lib/export/metadata';
+import { pngAiMark } from '@/lib/export/fileAiMark';
+import { embedPngExportMetadata, fileMetadata } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { issueGeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';

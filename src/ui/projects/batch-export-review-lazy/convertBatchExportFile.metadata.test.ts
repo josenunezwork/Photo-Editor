@@ -4,7 +4,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import * as encoding from '@/lib/export/exportFormats';
-import { embedPngExportMetadata, fileMetadata, formatCarriesExportMetadata, readFileAiMark } from '@/lib/export/metadata';
+import { readFileAiMark } from '@/lib/export/fileAiMark';
+import { embedPngExportMetadata, fileMetadata, formatCarriesExportMetadata } from '@/lib/export/metadata';
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { chooseAiMark } from '@/lib/layer/aiMark';
 import { readBatchExportPresets, BATCH_EXPORT_PRESETS_STORAGE_KEY } from '@/lib/library/batchExportPresets';

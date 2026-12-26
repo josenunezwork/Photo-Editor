@@ -26,7 +26,7 @@ import type { GeneralImageCollectionCanaryPreviewToken, GeneralImageCollectionCr
 import { GENERAL_IMAGE_COLLECTION_LIMITS, type GeneralImageCollectionImageMember, type GeneralImageCollectionReceipt, type GeneralImageCollectionWorkerPort } from '@/lib/automation/generalImage/collection/collectionTypes';
 import { issueGeneralImageCollectionReceipt, parseGeneralImageCollectionManifest, parseGeneralImageCollectionRetireReceipt, verifyGeneralImageCollectionReceipt, verifyGeneralImageCollectionAdmission } from '@/lib/automation/generalImage/collection/collectionProtocol';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
-import { pngAiMark } from '@/lib/export/metadata';
+import { pngAiMark } from '@/lib/export/fileAiMark';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 

@@ -1,7 +1,7 @@
 import type { PhotoshopEmbeddedSourceProof } from './photoshopEmbeddedSourceEnvelope';
 import type { LinkedFile } from 'ag-psd';
 import type { AiMade } from '@/lib/aiMadeType';
-import { readFileAiMark } from '@/lib/export/metadata';
+import { readFileAiMark } from '@/lib/export/fileAiMark';
 import { EMBEDDED_SOURCE_MAX_BYTES, EMBEDDED_SOURCES_MAX_ASSETS, EMBEDDED_SOURCES_MAX_BYTES } from '@/model/EmbeddedSource';
 import { createId } from '@/model/Layer';
 

@@ -1,4 +1,4 @@
-import { readBlobAiMark } from '@/lib/export/metadata';
+import { readBlobAiMark } from '@/lib/export/blobAiMark';
 import { aiMadeIn } from '@/lib/layer/aiMade';
 import { ARCHIVE_LABEL, MANIFEST_PATH, MAX_PROJECT_MANIFEST_BYTES } from '@/lib/project/projectArchiveLayout';
 import { createDocument } from '@/model/Document';
@@ -7,7 +7,7 @@ import type { AiMade } from '@/model/Layer';
 /** The flattened picture of an OpenRaster file (`MERGED_IMAGE_PATH` in openRaster.ts). */
 const OPEN_RASTER_MERGED_IMAGE_PATH = 'mergedimage.png';
 
-/** Reads the AI mark from any openable project file, including ZIP-based `.ora` and `.gimpshop` archives without decompressing layer pixels. */
+/** Reads the AI mark from any openable project file, including ZIP-based `.ora` files and our own without decompressing layer pixels. */
 export async function readProjectFileAiMark(file: File): Promise<AiMade | undefined> {
   const flat = await readBlobAiMark(file);
   if (flat) return flat;
@@ -39,7 +39,7 @@ export async function readProjectFileAiMark(file: File): Promise<AiMade | undefi
       return undefined;
     }
   }
-  if (lower.endsWith('.gimpshop')) {
+  if (lower.endsWith('.gates') || lower.endsWith('.gimpshop')) {
     try {
       const [{ openOversizedArchive }, { readGimpshopManifest }] = await Promise.all([
         import('@/lib/project/oversizedArchive'),

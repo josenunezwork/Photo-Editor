@@ -1,7 +1,8 @@
 import { decodeBlobToImageData, encodePixelsToBlob, exportMimeType, type EncodeOptions, type PixelBuffer } from '@/lib/export/exportFormats';
 import { MAX_IMAGE_DATA_DIMENSION } from '@/lib/dimensions';
 import { exportResizeDimensions } from '@/lib/export/exportOptions';
-import { readBlobAiMark, readFileAiMark } from '@/lib/export/metadata';
+import { readBlobAiMark } from '@/lib/export/blobAiMark';
+import { readFileAiMark } from '@/lib/export/fileAiMark';
 import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
 import { jpegFileWithXmpOrientation } from '@/lib/image/jpegXmpOrientation';
 import { inspectPlainPngBytes } from '@/lib/image/plainPng';
