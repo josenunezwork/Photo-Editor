@@ -678,6 +678,21 @@ export function resolveClickMask(decode: PromptDecode, click: PromptPoint, width
   return choice ? finishPromptMask(choice.plane, width, height, [click]) : null;
 }
 
+/** A single thing is 0.87 or more (a plate, a pot, a pillow, a mug); what the model draws of a thing it cannot tell from the rest is 0.8 or less (half a shoe). */
+const PROMPT_PART_IOU = 0.85;
+
+/**
+ * What lies right at the point: the plate alone, or the candle, where {@link resolveClickMarkMask} answers both with the
+ * candle on its plate. That is the candidate the model is surest of; when it is sure of none, the click's own.
+ */
+export function resolvePartMask(decode: PromptPointDecode, width: number, height: number): PromptMask | null {
+  const sure = promptCandidateStats(decode, [decode.point], width, height)
+    .filter((s) => s.contains > 0 && s.iou >= PROMPT_PART_IOU && s.coverage <= PROMPT_MASK_MAX_COVERAGE && s.edges < PROMPT_MASK_BACKGROUND_EDGES);
+  if (!sure.length) return resolveClickMask(decode, decode.point, width, height);
+  const { index } = sure.reduce((a, b) => (b.iou > a.iou ? b : a));
+  return finishPromptMask(candidatePlane(decode, index), width, height, [decode.point]);
+}
+
 /** Brush mark: one decode per sampled stroke point. Null means no point found an object; fall back. */
 export function resolveStrokeMask(decodes: readonly PromptPointDecode[], width: number, height: number): PromptMask | null {
   const choice = selectStrokePlane(decodes, width, height);
