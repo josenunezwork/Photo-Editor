@@ -38,6 +38,12 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-duplicate-photo': ['src/ui/canvas/hooks/duplicateDocument.ts'],
   // The Canvas Size window (`menu-rare-canvas-dialogs`), Another Size and a recorded crop read it.
   'menu-rare-canvas-frame': ['src/lib/document/canvasFrame.ts'],
+  // Image ▸ Choose by Eye: its window and photo-adapted tone/color ring.
+  'menu-rare-choose-by-eye': [
+    'src/ui/canvas/choose-by-eye-lazy/ChooseByEyeDialog.tsx',
+    'src/ui/canvas/choose-by-eye-lazy/chooseByEyeCopy.ts',
+    'src/ui/canvas/choose-by-eye-lazy/chooseByEyeMath.ts',
+  ],
   // Edit ▸ Combine Group Photos: its window, and the host of its worker.
   'menu-rare-combine-group': [
     'src/lib/combineGroup/combineGroupProtocol.ts',
