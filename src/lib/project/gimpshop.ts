@@ -30,6 +30,7 @@ import { DOCUMENT_LUT_MAX_ASSETS, DOCUMENT_LUT_MAX_BYTES, DOCUMENT_LUT_MAX_SIZE,
 import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, isDefaultBlendIf, normalizeBlendIf, normalizeSmartObject, normalizeTextParagraphs, normalizeTextRuns, parseTextAlign, parseTextTypographyDefaults, sanitizeCssColor, sanitizeCssFontFamily, textCarriesParagraphTypography, textCarriesRunDecoration, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { normalizeLayerClipping } from '@/model/LayerClipping';
 import { validateVectorContent } from '@/model/VectorContent';
+import { primeDocumentCodeLogos } from '@/lib/vector/vector';
 import type { Selection, SelectionBounds } from '@/model/Selection';
 import {
   isSavedSelectionEncoding,
@@ -612,6 +613,7 @@ export async function assembleGimpshopProject(
   }));
   layers = adoptStoredAdjustmentAreas({ layers }, (manifest.document.adjustmentAreas ?? [])
     .map((entry) => readStoredAdjustmentArea({ ...entry, data: files[entry.asset] }))).layers;
+  await primeDocumentCodeLogos(layers);
   const document = createDocument({
     id: manifest.document.id,
     name: manifest.document.name,

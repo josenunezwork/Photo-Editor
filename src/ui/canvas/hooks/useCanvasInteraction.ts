@@ -218,6 +218,7 @@ import {
   cancelledCropDragRect,
   isZoomClick,
   clickedOneOfSeveral,
+  codeLayerAtDocumentPoint,
   lassoPressIsClick,
   pressMovesSelection,
   selectionMoveDelta,
@@ -228,6 +229,7 @@ import {
   layersAtDocumentPoint,
   moveDragStarted,
   moveOutlines,
+  lockedCodeLayerAtDocumentPoint,
   lockedTextLayerAtDocumentPoint,
   lassoStartVertexClose,
   magneticSegmentEndsClose,
@@ -252,6 +254,7 @@ import { clipboardPasteErrorMessage, useCanvasKeyboardInteraction } from './useC
 import { isCanvasToolTarget } from './useCanvasPointerBoundary';
 import { cropCoversPhoto, cropFrameAtRest, cropTargetAt } from './useCropPreviewEntry';
 import { useCropPutAway } from './useCropPutAway';
+import { useCodeDialogStore } from '@/ui/dialogs/codeDialogStore';
 import { PEN_HOVER_CURSOR, penPathTarget, pressPenOnPath, writeContinuedPath } from './penPathTarget';
 import { showsPenPath, usePenPutAway } from './usePenPutAway';
 import { strokeHasStrength, useSelectionLimitNotice } from './useSelectionLimitNotice';
@@ -4729,10 +4732,20 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
+    // Double-clicking a generated QR code or barcode re-opens it to edit its contents.
+    const codeLayer = codeLayerAtDocumentPoint(document, docPoint);
+    if (codeLayer) {
+      moveRef.current = null;
+      useEditorStore.getState().setActiveLayer(codeLayer.id);
+      useCodeDialogStore.getState().openEdit(codeLayer.id);
+      event.preventDefault();
+      return;
+    }
+
     // Double-clicking text is how the editor is opened, so a double-click that
     // opens nothing because the layer is locked must say so rather than read as
     // a dead canvas.
-    const lockedTextLayer = lockedTextLayerAtDocumentPoint(document, docPoint);
+    const lockedTextLayer = lockedTextLayerAtDocumentPoint(document, docPoint) ?? lockedCodeLayerAtDocumentPoint(document, docPoint);
 
     if (lockedTextLayer) {
       refuseLocked(lockedTextLayer);

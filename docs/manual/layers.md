@@ -41,6 +41,7 @@ from any of them moves them all, and a click on one chooses that one alone.
 | Text | The Text tool, or **Layer ▸ Add Text Layer…** ([Text and shapes](text-and-vector.md)) |
 | Shape or path | The Shape and Pen tools |
 | Badge | **Layer ▸ Add Badge…**: a price, a discount or a "New" |
+| QR code or barcode | **Layer ▸ Add QR Code…**: a link, Wi-Fi, contact or shop barcode made on your device; double-click to edit |
 | Frame | **Layer ▸ New Frame**: a shape that a photo fills. Drop a photo on it; double-click to move the photo inside |
 | Group | The folder button: a new empty group, or a group of the chosen layers |
 

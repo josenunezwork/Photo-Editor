@@ -182,6 +182,25 @@ export function wordsOfShapeAt(document: EditorDocument, point: LocalPoint): Lay
   const words = top && shapeWithWords(document, top)?.text;
   return words && !layerHasLockedAncestry(document, words) ? words : null;
 }
+/** An editable QR or barcode vector layer under `point` (matches anywhere inside its code box, including quiet gaps and logos). */
+export function codeLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer | null {
+  for (let index = document.layers.length - 1; index >= 0; index -= 1) {
+    const layer = document.layers[index];
+    if (!layer || !layer.vector?.code || !layerHasVisibleAncestry(document, layer) || layerHasLockedAncestry(document, layer)) continue;
+    const b = layerContentBounds(layer);
+    if (point.x >= b.x && point.x <= b.x + b.w && point.y >= b.y && point.y <= b.y + b.h) return layer;
+  }
+  return null;
+}
+export function lockedCodeLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer | null {
+  for (let index = document.layers.length - 1; index >= 0; index -= 1) {
+    const layer = document.layers[index];
+    if (!layer || !layer.vector?.code || !layerHasVisibleAncestry(document, layer) || !layerHasLockedAncestry(document, layer)) continue;
+    const b = layerContentBounds(layer);
+    if (point.x >= b.x && point.x <= b.x + b.w && point.y >= b.y && point.y <= b.y + b.h) return layer;
+  }
+  return null;
+}
 /** Over nothing at all the picked layer stays picked, and a drag there moves it, as long as there is something to see move. */
 function pickedLayerOverNothing(document: EditorDocument, point: LocalPoint): Layer | null {
   const picked = activeLayerOf(document);

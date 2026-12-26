@@ -179,7 +179,7 @@ import type { ContactShadow } from '@/lib/layer/contactShadow';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import type { ShapeWithWords } from '@/model/shapeWithWords';
 import { growShapeLayer, planNewShapeLayer, planRasterizedShape } from '@/lib/vector/shapeSourcePlan';
-import { decimatePolyline, flattenVectorPath, renderVectorToPixels, vectorPaintBounds } from '@/lib/vector/vector';
+import { decimatePolyline, flattenVectorPath, primeDocumentCodeLogos, renderVectorToPixels, vectorPaintBounds } from '@/lib/vector/vector';
 import { reconcileAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { SHAPE_LAYER_NAMES } from '@/lib/vector/vectorLayer';
 import { textLayerNameAfterEdit } from '@/lib/text/textLayerName';
@@ -1185,6 +1185,7 @@ export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTi
    * `replaces` is a text layer whose words it took over, which goes in the same step.
    */
   addShapeWithWords: (made: ShapeWithWords, label: string, selectedLayerId: string, replaces?: string) => Command | null;
+  addVectorLayer: (content: VectorContent, baseName: string, label: string) => boolean;
   addContactShadow: (source: Document, target: Layer, shadow: ContactShadow) => boolean;
   /**
    * The one anchor the Direct Selection (A) tool has selected on the ACTIVE
@@ -2584,7 +2585,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     }
   };
   // Both throw when the graphics card has no room, and the layer keeps the pixels it had.
-  const { renderTextLayerPixels, renderVectorLayerPixels } = createSourceLayerPixels(() => get().resourceBridge);
+  const { renderTextLayerPixels, renderVectorLayerPixels } = createSourceLayerPixels(
+    () => get().resourceBridge,
+    (layerId) => findLayerById(get().document?.layers, layerId),
+  );
 
   // Applies decideGestureUndoTarget to a command's options. Call after settling any pending raster
   // commit. Returns `options` itself when nothing changes, so a second resolve is a no-op.
@@ -5476,6 +5480,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       settleRasterEditsBeforeDocumentIsReplaced();
       assertDocumentReplacementAllowed(options?.isolationToken, options?.transitionToken);
       const installedDocument = documentWithActiveLayerInvariant(document);
+      if (installedDocument) void primeDocumentCodeLogos(installedDocument.layers);
       if (!installedDocument && options?.initialSavedSelections?.length) throw new Error(SAVED_SELECTION_METADATA_COPY.hydrationOwnership);
       if (options?.initialSavedSelections !== undefined && (!options.transitionToken
         || options.transitionToken !== activeDocumentTransition?.token || activeDocumentTransition.phase !== 'running')) {
@@ -7735,6 +7740,16 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return insertVectorLayer(content, 'Path', 'Add path layer');
       } catch (error) {
         // The graphics card had no room, and the notice has said so.
+        if (error instanceof TextureRefusedError) return false;
+        throw error;
+      }
+    },
+    addVectorLayer: (content, baseName, label) => {
+      const validated = validateVectorContent(content);
+      if (!validated) return false;
+      try {
+        return insertVectorLayer(validated, baseName, label);
+      } catch (error) {
         if (error instanceof TextureRefusedError) return false;
         throw error;
       }

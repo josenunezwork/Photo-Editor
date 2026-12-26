@@ -133,6 +133,7 @@ import { createOpenFileResult, useCanvasActions } from '@/ui/canvas/CanvasAction
 import { NextStepsStripMount } from '@/ui/canvas/overlay/lazyPhotoControls';
 import { useSizeNews } from '@/lib/shell/anotherSizeState';
 import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
+import { useCodeDialogStore } from '@/ui/dialogs/codeDialogStore';
 import {
   openColorRangeDialog as requestColorRangeDialogOpen,
   useColorRangeDialogStore,
@@ -183,7 +184,7 @@ import { useOpenDocumentsLauncher } from './useOpenDocumentsLauncher';
 import { OpenDocumentsLoadBoundary, OpenDocumentsLoadFailureNotice } from './OpenDocumentsLoadBoundary';
 import { usePanelNavigation } from './usePanelNavigation';
 import {
-  AboutDialog, BadgePanel, BrandKitsDialog, CanvasSizeDialog, ClearHistoryDialog, ColorRangeDialog, CommandPalette, DocumentInfoDialog,
+  AboutDialog, BadgePanel, BrandKitsDialog, CanvasSizeDialog, ClearHistoryDialog, CodeDialog, ColorRangeDialog, CommandPalette, DocumentInfoDialog,
   DocumentSizeDialog, DuplicateLayerDialog, EditorHandoffFallbackDialog, ExportDialog, FilterDialog, FilterGallery, FilterPreviewHost,
   LayerMaskReviewDialogHost, LayeredExportDialog, MarketplaceBatchDialog, MaskCommandDialog,
   NewGroupDialog, NewGuideDialog, NewLayerDialog, OpenDocumentsHost, PasteAdjustmentsDialog, PreferencesDialog, RecentFilesDialog,
@@ -435,6 +436,7 @@ export function MenuBar() {
   // group's mount gate must see it open even though no MenuBar callback runs.
   const savedSelectionDialogMode = useEditorStore((state) => state.savedSelectionDialog);
   const badgePanelOpen = useBadgePanelStore((state) => state.open);
+  const codeDialogOpen = useCodeDialogStore((state) => state.open);
   const colorRangeDialogOpen = useColorRangeDialogStore((state) => state.open);
   const ungroupAsked = useLayerUngroupQuestion((state) => state.asked);
   const layerMaskReviewVisit = useLayerMaskReviewStore((state) => state.review?.visit ?? null);
@@ -467,6 +469,7 @@ export function MenuBar() {
   const [menuDialogsMounted, setMenuDialogsMounted] = useState(false);
   const [rareDialogsMounted, setRareDialogsMounted] = useState(false);
   const [badgePanelMounted, setBadgePanelMounted] = useState(false);
+  const [codeDialogMounted, setCodeDialogMounted] = useState(false);
   const [colorRangeDialogMounted, setColorRangeDialogMounted] = useState(false);
   const [canvasDialogOpen, setCanvasDialogOpen] = useState(false);
   const [trimDialogOpen, setTrimDialogOpen] = useState(false);
@@ -607,6 +610,10 @@ export function MenuBar() {
   useEffect(() => {
     if (badgePanelOpen) setBadgePanelMounted(true);
   }, [badgePanelOpen]);
+
+  useEffect(() => {
+    if (codeDialogOpen) setCodeDialogMounted(true);
+  }, [codeDialogOpen]);
 
   useEffect(() => {
     if (colorRangeDialogOpen) setColorRangeDialogMounted(true);
@@ -2810,6 +2817,7 @@ export function MenuBar() {
         </SeparateSuspense>
       ) : null}
       {badgePanelOpen || badgePanelMounted ? <BadgePanel onOpenChange={useBadgePanelStore.getState().setOpen} open={badgePanelOpen && hasDocument} /> : null}
+      {codeDialogOpen || codeDialogMounted ? <CodeDialog onOpenChange={useCodeDialogStore.getState().setOpen} open={codeDialogOpen && hasDocument} /> : null}
       {rareDialogsVisible ? (
         <SeparateSuspense>
           <EditorHandoffFallbackDialog

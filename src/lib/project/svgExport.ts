@@ -13,7 +13,7 @@ import { trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { paintText } from '@/lib/text/text';
 import { headedLines } from '@/lib/vector/lineHeads';
 import { svgNumber as number, svgPathData, svgPoint } from '@/lib/vector/svgPathData';
-import { flattenVectorPath, pathEnclosesArea, sampleVectorGradientRamp, vectorPathBounds } from '@/lib/vector/vector';
+import { flattenVectorPath, pathEnclosesArea, sampleVectorGradientRamp, vectorCodeLogoRect, vectorPathBounds } from '@/lib/vector/vector';
 import type { Document } from '@/model/Document';
 import { isDefaultBlendIf, layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
 import type { VectorGradient, VectorPath, VectorShape } from '@/model/VectorContent';
@@ -257,8 +257,13 @@ export async function createSvgExport({ document: source, only, drawPixels }: Sv
         continue;
       }
       let body: string, used: readonly string[] = [];
-      if (layer.vector) body = layer.vector.shapes.map((shape) => shapeMarkup(shape, ids)).join('');
-      else {
+      if (layer.vector) {
+        const logo = layer.vector.code?.logo;
+        const logoRect = logo ? vectorCodeLogoRect(layer.vector) : null;
+        const logoHref = logo && logoRect ? escaped(logo.dataUrl) : '';
+        const logoMarkup = logoRect ? `<image x="${number(logoRect.x)}" y="${number(logoRect.y)}" width="${number(logoRect.w)}" height="${number(logoRect.h)}" preserveAspectRatio="xMidYMid meet" href="${logoHref}" xlink:href="${logoHref}"/>` : '';
+        body = layer.vector.shapes.map((shape) => shapeMarkup(shape, ids)).join('') + logoMarkup;
+      } else {
         const words = textMarkup(layer.text!, ids);
         if (!words) throw new Error('The words could not be measured.');
         ({ markup: body, fonts: used } = words);

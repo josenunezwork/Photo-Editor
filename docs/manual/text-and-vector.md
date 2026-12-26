@@ -64,6 +64,13 @@ middle. A block, a pill or a price tag gets as long as its words; in every other
 would leave it. With a badge chosen, the bar below the photo sets its color and its number, and ⌘J puts the next number
 beside it.
 
+## QR codes and barcodes
+
+**Layer ▸ Add QR Code…** makes a QR code (link, text, Wi-Fi, contact, email or phone) or a shop barcode (EAN-13, UPC-A or
+Code 128) on your device, with no redirect or expiry. It checks whether the finished code scans on the photo and offers a
+fix when contrast, size or the clear border would stop a scanner; double-click the layer at any time to change what it
+says.
+
 ## Shapes
 
 Press `U` and choose rectangle, ellipse, line, arrow, polygon or star. Drag on the photo; ⇧ keeps it square or straight,

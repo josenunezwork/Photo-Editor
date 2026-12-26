@@ -48,4 +48,12 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
   ],
+  // Layer ▸ Add QR Code…: QR & barcode encoders, vector generator, pixel self-check, and sheet.
+  'menu-rare-codes': [
+    'src/lib/codes/barcodes.ts',
+    'src/lib/codes/codeVector.ts',
+    'src/lib/codes/qrEncode.ts',
+    'src/lib/codes/scanCheck.ts',
+    'src/ui/dialogs/CodeDialog.tsx',
+  ],
 } as const;

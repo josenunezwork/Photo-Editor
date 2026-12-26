@@ -3,6 +3,7 @@ import { inkThatReadsOn } from '@/lib/color/inkThatReads';
 import { keepTextLinesInPlace } from '@/lib/text/textLinePlace';
 import { wholeTextStyle, type partialTextRange } from '@/lib/text/textRunFormatting';
 import { pathFillPaints } from '@/lib/vector/vector';
+import { normalizeVectorHexColor } from '@/lib/vector/vectorLayer';
 import type { Document } from '@/model/Document';
 import type { Layer, TextContent } from '@/model/Layer';
 import { shapeWithWords } from '@/model/shapeWithWords';
@@ -17,10 +18,12 @@ import { recolorTogether } from './recolorTogether';
 type TextActions = Pick<CanvasActions, 'focusInlineText' | 'hasInlineTextDraft' | 'showToast' | 'updateInlineTextStyle'> | null;
 
 const HISTORY = 'Change color';
+const CODE_INK_SHAPE_IDS: ReadonlySet<string> = new Set(['qr-eyes', 'qr-dots', 'code-bars', 'code-digits']);
 
 /**
  * The layer with every letter, or every shape's fill, in `color`. A shape that shows no fill changes its stroke: a line
- * keeps a fill switched on that can never paint, so its path is asked too.
+ * keeps a fill switched on that can never paint, so its path is asked too. For a QR/barcode layer, only ink shapes
+ * take `color` and `vector.code.foreground` stays in sync so the background/quiet zone is never painted over.
  */
 function layerInColor(layer: Layer, color: string): Layer {
   if (layer.text) {
@@ -32,6 +35,21 @@ function layerInColor(layer: Layer, color: string): Layer {
   }
   if (!layer.vector) return layer;
   const vector = cloneVectorContent(layer.vector);
+  if (vector.code) {
+    const ink = normalizeVectorHexColor(color, vector.code.foreground);
+    vector.code.foreground = ink;
+    for (const { id, fill, stroke } of vector.shapes) {
+      if (!CODE_INK_SHAPE_IDS.has(id)) continue;
+      if (fill.enabled) {
+        fill.color = ink;
+        delete fill.gradient;
+      }
+      if (stroke.enabled) {
+        stroke.color = ink;
+      }
+    }
+    return { ...layer, vector };
+  }
   for (const { fill, path, stroke } of vector.shapes) {
     if ((fill.enabled || !stroke.enabled) && pathFillPaints(path)) {
       fill.color = color;
