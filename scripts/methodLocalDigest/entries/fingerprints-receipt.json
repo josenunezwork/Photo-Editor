@@ -1,15 +1,15 @@
 {
-  "base": "59cd975cf34ca953ad512bba212dc148725e59e69e44e82079b592d8a8353fe4",
-  "result": "6280b46a0695ec774ab45c76b59b56f9feec747cc5a924147c6dfad420600afc",
+  "base": "6280b46a0695ec774ab45c76b59b56f9feec747cc5a924147c6dfad420600afc",
+  "result": "d055e4e7ab883ca0833bc239b9f6300b34dfdb5c9ce74bf7922989631cf005fb",
   "declarations": [
     {
-      "lane": "mb-u5-neon12",
+      "lane": "mb-u5-emptyopen",
       "files": [
-        "src/lib/library/projectDocuments.ts",
-        "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts"
+        "src/lib/image/decode.worker.ts",
+        "src/lib/image/decodeWorkerClient.ts"
       ],
       "kind": "equivalent",
-      "reason": "A Look reads one thing of a stored photo, its 8-bit composite, through loadProjectDocumentSnapshotResource, which is unchanged, as is what is written there. The new 16-bit copies and saved selections are separate resources and fields that no Look reads. estimateProjectSnapshotBytes and its limit, which choose the size of a shadow, are unchanged and leave the 16-bit copies out. The Keep worker only hands photos that hold 16 bits or saved selections to the editor's route, which builds the result with the same buildProjectMethodResources from the same candidate. Seen in the browser, this build beside the live one: the suggested Look on a cut-out 16-bit photo with a saved selection and on two 8-bit photos made three ready drafts in both, and the three kept pictures are byte for byte equal."
+      "reason": "Only the moment the decode worker ends has changed: when every bitmap it handed over is closed, instead of right after its reply or 30 s later. The decode itself (decodeImageSurface.ts, foreignImageDecode.ts) and the reply handed to the caller are untouched, so a photo that arrived whole before has the same pixels now; one that arrived empty is no longer empty. open.test.ts runs the real worker file against the client for both."
     }
   ]
 }
