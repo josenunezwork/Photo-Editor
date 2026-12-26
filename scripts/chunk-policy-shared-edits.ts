@@ -18,4 +18,15 @@ export const SHARED_EDIT_SOURCE_PATHS = {
   // By itself: a start of the app reads it as soon as any project was given an edit.
   'menu-rare-given-edits': ['src/ui/projects/give-edit-lazy/LatePhotoWatch.tsx', 'src/ui/projects/give-edit-lazy/giveEditCopy.ts', 'src/ui/projects/give-edit-lazy/givenEdits.ts',
     'src/ui/projects/photosByReason.ts'],
+  // View -> Group similar shots: stored in the background so By Product users never load it.
+  'menu-rare-similar-shots': [
+    'src/ui/projects/similar-shots-lazy/ProjectSimilarShotsGrid.tsx',
+    'src/ui/projects/similar-shots-lazy/SimilarStackReview.tsx',
+    'src/ui/projects/similar-shots-lazy/similarShotCopy.ts',
+    'src/ui/projects/similar-shots-lazy/similarShotFeatures.ts',
+    'src/ui/projects/similar-shots-lazy/similarShotFlags.ts',
+    'src/ui/projects/similar-shots-lazy/similarShotGrouping.ts',
+    'src/ui/projects/similar-shots-lazy/similarShotStore.ts',
+    'src/ui/projects/similar-shots-lazy/useSimilarShots.ts',
+  ],
 } as const;
