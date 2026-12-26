@@ -2131,7 +2131,7 @@ export function ExportDialog({
             </section>}
             {successfulCompletion ? <div className="flex shrink-0 items-center justify-between gap-3 px-4 py-3">
               <Spot name="exported" size={64} />
-              <p className="min-w-0 flex-1 break-words text-[12px] text-primary" role="status">{exportCompletionSummary(partialBatch!)}</p>
+              <p className="min-w-0 flex-1 break-words text-balance text-[12px] text-primary" role="status">{exportCompletionSummary(partialBatch!)}</p>
               <button aria-expanded={completionDetailsOpen} aria-controls="export-completion-details"
                 className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
                 onClick={() => setCompletionDetailsOpen((current) => !current)} type="button">{EXPORT_COMPLETION_COPY.details}

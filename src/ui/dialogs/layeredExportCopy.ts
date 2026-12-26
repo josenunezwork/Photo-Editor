@@ -30,7 +30,7 @@ export const LAYERED_EXPORT_DIALOG_COPY = {
   nativeProject: 'Use Save Project to keep all your layers and edits.',
   ready: 'Ready to review. Later document edits will not change this prepared file.',
   requesting: 'Requesting the download…',
-  requested: 'Sent to your browser’s downloads. Check your browser downloads; saving to disk is not confirmed. Close this review and open Layered Export again to prepare another file.',
+  requested: 'Sent to your browser’s downloads; saving to disk is not confirmed. Close this review and open Layered Export again to prepare another file.',
   unconfirmed: 'The download request could not be confirmed. Check your browser downloads before exporting again. Close this review and open Layered Export again to prepare another file.',
   discarded: 'Prepared export discarded. No download was requested.',
   notRequested: 'No download was requested.',

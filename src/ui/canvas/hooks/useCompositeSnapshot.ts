@@ -71,22 +71,32 @@ export function useCompositeSnapshot({ compositorRef, documentTabsRef, sourceDoc
         if (maxBytes !== undefined) {
           const boundedEdge = Math.max(64, Math.floor(maxEdge ?? 768));
           const averaged = options?.photoThumbnail === true || pixelOutputPurpose === 'history-thumbnail';
+          const useAsyncCrop = scope === 'document'
+            && trustedCropRect != null
+            && Math.max(trustedCropRect.width, trustedCropRect.height) <= boundedEdge
+            && typeof compositor.readCompositeRegionPixelsSrgbAsync === 'function';
           const useAsyncDocumentSample = options?.asyncReadback === true
             && scope === 'document'
             && !trustedCropRect
             && typeof compositor.captureCompositeSampleAsync === 'function';
-          if (useAsyncDocumentSample) {
+          if (useAsyncCrop || useAsyncDocumentSample) {
             await graphicsCaughtUp(compositor);
             if (!documentIsCurrent()) return null;
           }
-          const asyncPixels = useAsyncDocumentSample
+          const asyncPixels = useAsyncCrop
             ? await readPixelOnlyDocumentOutput(
                 pixelOutputPurpose,
                 capturedDocument,
-                (target) => compositor.captureCompositeSampleAsync(target, boundedEdge, undefined, undefined, averaged),
+                (target) => compositor.readCompositeRegionPixelsSrgbAsync(target, { x: trustedCropRect.x, y: trustedCropRect.y, w: trustedCropRect.width, h: trustedCropRect.height }),
               )
-            : null;
-          if (useAsyncDocumentSample && (!asyncPixels || !documentIsCurrent())) {
+            : useAsyncDocumentSample
+              ? await readPixelOnlyDocumentOutput(
+                  pixelOutputPurpose,
+                  capturedDocument,
+                  (target) => compositor.captureCompositeSampleAsync(target, boundedEdge, undefined, undefined, averaged),
+                )
+              : null;
+          if ((useAsyncCrop || useAsyncDocumentSample) && (!asyncPixels || !documentIsCurrent())) {
             return null;
           }
           const snapshot = await encodeBoundedCompositeSnapshot({
