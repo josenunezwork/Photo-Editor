@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+
 import type { ExportBackground } from '@/lib/export/summary';
 import type { ExportFormat } from '@/lib/export/exportFormats';
 import type { ExportScope } from '@/ui/canvas/CanvasActionsContext';
@@ -12,7 +14,7 @@ import { exportDeliveryFormatLabel } from './exportFormatSetCopy';
  */
 const KEY = 'gimpshop:exportMoreOptions';
 
-export function loadExportMoreOptions(): boolean {
+function loadExportMoreOptions(): boolean {
   try {
     return localStorage.getItem(KEY) === 'true';
   } catch {
@@ -20,7 +22,7 @@ export function loadExportMoreOptions(): boolean {
   }
 }
 
-export function saveExportMoreOptions(open: boolean): void {
+function saveExportMoreOptions(open: boolean): void {
   try {
     localStorage.setItem(KEY, String(open));
   } catch {
@@ -29,6 +31,28 @@ export function saveExportMoreOptions(open: boolean): void {
 }
 
 export const EXPORT_MORE_OPTIONS_LABEL = 'More options';
+
+/**
+ * Whether the less-used settings show, and the press that folds them. The full form also adds rows above the button. Hold
+ * it where it was pressed, and no lower than the middle of the column when it opens, so what it opens comes into view.
+ */
+export function useExportMoreOptions(): [open: boolean, toggle: (button: HTMLElement) => void] {
+  const [open, setOpen] = useState(loadExportMoreOptions);
+  const pressedRef = useRef<{ button: HTMLElement; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const pressed = pressedRef.current;
+    pressedRef.current = null;
+    const column = pressed?.button.closest('[data-export-column]');
+    if (!pressed || !column) return;
+    const middle = column.getBoundingClientRect().top + column.clientHeight / 2;
+    column.scrollTop += pressed.button.getBoundingClientRect().top - (open ? Math.min(pressed.top, middle) : pressed.top);
+  }, [open]);
+  return [open, (button) => {
+    pressedRef.current = { button, top: button.getBoundingClientRect().top };
+    saveExportMoreOptions(!open);
+    setOpen(!open);
+  }];
+}
 
 /**
  * The settings the simple form does not show but will still export, in one line. Empty when

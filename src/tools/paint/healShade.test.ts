@@ -43,6 +43,12 @@ describe('findFold', () => {
     expect(offAt(fold.data, 235, 12)).toBeGreaterThan(12);
   });
 
+  it('evens the shade out up to the edge of the photo, for a stroke from beyond one edge to just before the other', () => {
+    const across = [{ x: -12, y: lineAt(-12) }, ...way, { x: W - 4, y: lineAt(W - 4) }];
+    const { evened } = findFold(print(shade), across, 20)!;
+    for (const x of [8, W - 9]) for (const below of [-12, 12]) expect(offAt(evened!.data, x, below), `${x}, ${below} below`).toBeLessThan(3);
+  });
+
   it('leaves alone what an earlier stroke has healed, where this one begins a little before the rest of the fold', () => {
     // A bit of white was left over at 40.
     const rest = print((below, x) => x < 120 ? 1 : shade(below), (x) => x >= 120 || (x > 33 && x < 47));

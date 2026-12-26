@@ -311,8 +311,13 @@ function findShade(image: SpotHealImage, line: FoundLine, radius: number): Shade
   const factors = new Float32Array(w * h * 3);
   const weight = new Uint16Array(w * h);
   // Where the line ends the shade runs out: half of it is evened there, and the stroke that goes on from there does the
-  // other half.
-  const [before = 0, after = 0] = line.past;
+  // other half. At the edge of the photo there is no going on, and all of it is evened.
+  const [before = 0, after = 0] = [0, length - 1].map((index, end) => {
+    const on = end ? RUN_OUT / 2 : -RUN_OUT / 2;
+    const x = Math.floor(middleX[index]! + normal[index]!.y * on);
+    const y = Math.floor(middleY[index]! - normal[index]!.x * on);
+    return x >= 0 && y >= 0 && x < width && y < height && data[(y * width + x) * 4 + 3] === 255 ? line.past[end]! : RUN_OUT * 2;
+  });
   const run = (count: number, value: boolean): number[] => Array<number>(count).fill(Number(value));
   const there = evened([
     ...run(RUN_OUT, false), ...run(before, line.middle[0]!.there), ...line.middle.map((point) => Number(point.there)),

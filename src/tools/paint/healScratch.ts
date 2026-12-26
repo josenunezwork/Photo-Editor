@@ -178,8 +178,9 @@ export function findLine(image: SpotHealImage, points: readonly Point[], radius:
     let sum = 0;
     for (let row = rows - 1; row >= 0; row -= 1) {
       at[row] = end;
-      clear[row] = strength[row * across + end]!;
-      if (row >= half && row < rows - half && !Number.isNaN(px[(row * across + end) * 3]!)) { seen += 1; sum += clear[row]!; }
+      const onPhoto = !Number.isNaN(px[(row * across + end) * 3]!);
+      clear[row] = onPhoto ? strength[row * across + end]! : NaN;
+      if (onPhoto && row >= half && row < rows - half) { seen += 1; sum += clear[row]!; }
       end += from[row * across + end]!;
     }
     return { score: seen ? sum / seen : 0, at, side, sign, clear };
@@ -194,10 +195,11 @@ export function findLine(image: SpotHealImage, points: readonly Point[], radius:
 
   /**
    * Whether the line is on a row, by how clearly it stands out on the `near` rows before and after. Past its end, and
-   * where an earlier stroke healed it, no more stands out than beside it, where the next best line is.
+   * where an earlier stroke healed it, no more stands out than beside it, where the next best line is. Rows beyond the
+   * edge of the photo do not count: up to there it is as clear as anywhere.
    */
   const isThere = (row: number, share = 0.5, near = 4): boolean => {
-    const some = clear.subarray(Math.max(0, row - near), row + near + 1);
+    const some = clear.subarray(Math.max(0, row - near), row + near + 1).filter((value) => !Number.isNaN(value));
     return some.reduce((a, b) => a + b, 0) / some.length >= next + (best.score - next) * share;
   };
   let first = half;
