@@ -18,3 +18,10 @@ export function formatGeneralImageMoney(micros: number, kind: 'cost' | 'left' = 
     : Math.ceil(clamped / 1_000);
   return THREE_DECIMAL_FORMAT.format(mills / 1_000);
 }
+
+/** A small price the way a person says it: "5.5 cents", "56 cents"; from a dollar on, as money. `about` rounds to whole cents. */
+export function priceInCents(micros: number, as: 'exact' | 'about' = 'exact'): string {
+  if (micros >= 1_000_000) return formatGeneralImageMoney(micros);
+  const cents = as === 'about' ? Math.ceil(micros / 10_000) : Math.ceil(micros / 1_000) / 10;
+  return cents === 1 ? '1 cent' : `${cents} cents`;
+}

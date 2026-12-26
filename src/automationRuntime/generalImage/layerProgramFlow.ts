@@ -18,6 +18,8 @@ import { groundedCropMarks, planSelectiveCrop } from '@/lib/automation/generalIm
 import { isGroundCompositeLayer, resolveCompositeProduct } from '@/lib/automation/generalImage/compositeProductProtection';
 import { normalizedBoxToPixelBox } from '@/lib/automation/generalImage/sceneModelAnalysis';
 import { PAID_REMOVAL_FALLBACK_TARGET, paidRemovalBrief, paidRemovalBriefFields, plainPartLabel, secondTryReasonOfLoss } from '@/lib/automation/generalImage/paidRemovalBrief';
+import { evaluatePaidDetailRetentionVeto, PAID_DETAIL_RETENTION_MAX_REMOVED_FRACTION } from './paidDetailRetention';
+import { notePaidResultDoubt, paidResultDoubtBit, paidResultDoubtBits, paidResultDoubtOfLoss, paidResultDoubts, uncheckedPaidResultDoubt, type PaidResultDoubtKind } from '@/lib/automation/generalImage/paidResultDoubt';
 import { compositeDetailTransferPatch, sliceDestinationRoi } from '@/lib/automation/generalImage/detailTransfer';
 import {
   answerLiftedLettering,
@@ -35,6 +37,7 @@ import {
   type PaidRemovalZone,
 } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { MARK_CONTOUR_LIMIT, measureRetainedMarkContour, paidPatchWins } from '@/lib/automation/generalImage/sources/paidPatchCompetition';
+import { replyKeepsObject, UNCHANGED_REPLY_MAX_SHARE } from '@/lib/automation/generalImage/sources/generatedDraftSelection';
 import {
   chooseNearMissResult,
   locateNearMissResidual,
@@ -234,6 +237,7 @@ import {
   REFRAME_LAYER_ID,
   deriveChecks as defaultDeriveChecks,
   evaluateProgramMeasuredChecks,
+  measureLayerEffectPresent,
   measureMarkRemovalRegression,
   pixelRectToNormRect,
   resolveGroundedMarkTargets,
@@ -416,7 +420,6 @@ const paidRemovalSubstrates = new WeakMap<Extract<Source, { generative: unknown 
   sourceSha256: string; crop: RgbCrop; alpha: Uint8Array; ring: Uint8Array;
 }>>();
 
-export const PAID_DETAIL_RETENTION_MAX_REMOVED_FRACTION = 0.40;
 /**
  * Relight band a regional paid removal may write beyond its halo, per 1024 px of the provider crop. It must reach the end
  * of a thin object's cast shadow under low light (cable photo: ~110 px on a 1091 px crop; 64 cut it in a straight step).
@@ -430,177 +433,12 @@ export const UNION_MIN_BBOX_CAP_PIXEL_FRACTION = 0.15;
 export const layerEffectMeasurementLine = (layerId: string, effect: LayerEffectMeasurement) =>
   `[${layerId}] ${effect.changedPixels}/${effect.mattePixels} matte pixels changed at the measured threshold, mean delta ${effect.meanDelta.toFixed(2)}/255.`;
 
-/** A `before` pixel belongs to the removed object when a channel sits this many robust sigmas from the surround... */
-const PAID_DETAIL_MARK_SIGMAS = 4;
-/** ...and at least this far in absolute terms, so a flat surround's tiny spread cannot flag its own grain. */
-const PAID_DETAIL_MARK_MIN_DISTANCE = 16;
-/** Pixels along the removed object's contour that also count as the object (ghost outlines straddle it). */
-const PAID_DETAIL_MARK_CONTOUR_PX = 2;
-/** A colour step inside or at the edge of the removed object that its ghost can retrace. */
-const PAID_DETAIL_MARK_EDGE = 24;
-/** Fewest connected ridge pixels that count as a recovered stroke. */
-const PAID_DETAIL_MIN_STROKE_PX = 4;
-/**
- * Share of the local draft's ridge pixels that strokes must make up. A synthesized texture (a match-ring fill with
- * matched grain, an inpainter's invented grain) is dense with ridge pixels, and a few percent of them clump into short
- * streaks that pass the stroke test by chance; a recovered seam or glyph is most of the ridges there are. Measured
- * 2026-12-07 on a removed white cable: grain fill 6% of ridge pixels in streaks, a drawn seam line 100%.
- */
-const PAID_DETAIL_MIN_STROKE_SHARE = 0.25;
 /**
  * A seam step along the removal matte that traces the removed object's silhouette, not a faint fill seam: the same 12
  * levels the contour measure takes as an edge. Measured 2026-12-07: a grain fill over a white cable stepped 18.7 against
  * a surround of 2.9; a near-surround fill over a dark sticker stepped 9.3.
  */
 const SILHOUETTE_MIN_SEAM_STEP = 12;
-
-/**
- * Per-zone-pixel flag for the removed object's structure band: pixels within a few px of an edge of the object (a
- * `before` colour far, in robust sigmas of the ring just outside the zone, from that ring's median) as it was before. Those are the pixels the removal was meant to change, so local residue there (a ghost ring,
- * a tonal outline) is not detail a paid patch can be blamed for removing.
- */
-function removedObjectPixels(before: Raster, roi: PixelRect, admittedAlpha: Uint8Array): Uint8Array | null {
-  const ring: number[][] = [[], [], []];
-  for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
-    if (admittedAlpha[y * roi.width + x]) continue;
-    let near = false;
-    for (let dy = -4; dy <= 4 && !near; dy += 2) for (let dx = -4; dx <= 4; dx += 2) {
-      const nx = x + dx, ny = y + dy;
-      if (nx >= 0 && ny >= 0 && nx < roi.width && ny < roi.height && admittedAlpha[ny * roi.width + nx]) { near = true; break; }
-    }
-    if (!near) continue;
-    const at = ((y + roi.y) * before.width + x + roi.x) * 4;
-    for (let c = 0; c < 3; c++) ring[c]!.push(before.data[at + c]!);
-  }
-  if (ring[0]!.length < 16) return null;
-  const median = ring.map(values => values.sort((a, b) => a - b)[values.length >> 1]!);
-  const limit = ring.map((values, c) => {
-    const deviations = values.map(value => Math.abs(value - median[c]!)).sort((a, b) => a - b);
-    return Math.max(PAID_DETAIL_MARK_MIN_DISTANCE, PAID_DETAIL_MARK_SIGMAS * 1.4826 * deviations[deviations.length >> 1]!);
-  });
-  const mark = new Uint8Array(admittedAlpha.length);
-  for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
-    const i = y * roi.width + x;
-    if (!admittedAlpha[i]) continue;
-    const at = ((y + roi.y) * before.width + x + roi.x) * 4;
-    for (let c = 0; c < 3; c++) if (Math.abs(before.data[at + c]! - median[c]!) > limit[c]!) { mark[i] = 1; break; }
-  }
-  // Residue is a ghost of the object's own structure: its outline and internal edges (a sticker's rim and lettering) as
-  // they were in `before`. Structure the local draft recovered where the object was flat (a glyph or seam from under
-  // it) is not near such an edge, and stays detail the paid patch must keep.
-  const at = (x: number, y: number) => ((y + roi.y) * before.width + x + roi.x) * 4;
-  const step = (p: number, q: number) => Math.max(Math.abs(before.data[p]! - before.data[q]!),
-    Math.abs(before.data[p + 1]! - before.data[q + 1]!), Math.abs(before.data[p + 2]! - before.data[q + 2]!));
-  const markEdge = new Uint8Array(mark.length);
-  for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
-    if (!mark[y * roi.width + x]) continue;
-    const p = at(x, y);
-    if ((x > 0 && step(p, at(x - 1, y)) >= PAID_DETAIL_MARK_EDGE) || (x + 1 < roi.width && step(p, at(x + 1, y)) >= PAID_DETAIL_MARK_EDGE)
-      || (y > 0 && step(p, at(x, y - 1)) >= PAID_DETAIL_MARK_EDGE) || (y + 1 < roi.height && step(p, at(x, y + 1)) >= PAID_DETAIL_MARK_EDGE)) {
-      markEdge[y * roi.width + x] = 1;
-    }
-  }
-  const along = new Uint8Array(mark.length);
-  const reach = PAID_DETAIL_MARK_CONTOUR_PX;
-  for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
-    if (!markEdge[y * roi.width + x]) continue;
-    for (let dy = -reach; dy <= reach; dy++) for (let dx = -reach; dx <= reach; dx++) {
-      const nx = x + dx, ny = y + dy;
-      if (nx >= 0 && ny >= 0 && nx < roi.width && ny < roi.height && admittedAlpha[ny * roi.width + nx]) along[ny * roi.width + nx] = 1;
-    }
-  }
-  return along;
-}
-
-/**
- * Evaluate recovered dark detail at its original location; added edges elsewhere cannot compensate. Pixels of the
- * removed object (see removedObjectPixels) never count: residue there is what the removal was meant to change.
- */
-export function evaluatePaidDetailRetentionVeto(input: Readonly<{
-  before: Raster; local: Raster; paid: Raster; roi: PixelRect; admittedAlpha: Uint8Array;
-}>) {
-  const { before, local, paid, roi, admittedAlpha } = input;
-  const removedObject = removedObjectPixels(before, roi, admittedAlpha);
-  let recoveredPixels = 0, localRecoveredEnergy = 0, paidRetainedEnergy = 0, residuePixels = 0;
-  const candidates = new Map<number, readonly [number, number]>();
-  const luma = (raster: Raster, x: number, y: number) => {
-    const i = (y * raster.width + x) * 4;
-    return 0.299 * raster.data[i]! + 0.587 * raster.data[i + 1]! + 0.114 * raster.data[i + 2]!;
-  };
-  for (let y = 0; y < roi.height; y++) for (let x = 0; x < roi.width; x++) {
-    const i = y * roi.width + x;
-    if (!admittedAlpha[i]) continue;
-    const left = x > 0 && !!admittedAlpha[i - 1], right = x + 1 < roi.width && !!admittedAlpha[i + 1];
-    const up = y > 0 && !!admittedAlpha[i - roi.width], down = y + 1 < roi.height && !!admittedAlpha[i + roi.width];
-    const count = Number(left) + Number(right) + Number(up) + Number(down);
-    if (count < 2) continue;
-    const gx = x + roi.x, gy = y + roi.y, at = (gy * local.width + gx) * 4;
-    const r = local.data[at]!, g = local.data[at + 1]!, b = local.data[at + 2]!;
-    if (Math.max(r, g, b) - Math.min(r, g, b) > 45) continue;
-    const center = luma(local, gx, gy);
-    const sum = (left ? luma(local, gx - 1, gy) : 0) + (right ? luma(local, gx + 1, gy) : 0)
-      + (up ? luma(local, gx, gy - 1) : 0) + (down ? luma(local, gx, gy + 1) : 0);
-    if (sum / count <= center) continue;
-    // Recovered detail is a dark ridge (a stroke, a seam line): lighter on both opposite sides. A step that is darker on
-    // one side only is the edge of a flat fill against its surround (a zone wider than the fill puts it inside the zone).
-    const lighter = (dx: number, dy: number) => luma(local, gx + dx, gy + dy) > center;
-    if (!((left && right && lighter(-1, 0) && lighter(1, 0)) || (up && down && lighter(0, -1) && lighter(0, 1)))) continue;
-    const edgeAt = (raster: Raster, cx: number, cy: number) => {
-      if (cx < 1 || cy < 1 || cx >= raster.width - 1 || cy >= raster.height - 1) return 0;
-      const c = luma(raster, cx, cy);
-      return Math.hypot(Math.max(0, luma(raster, cx - 1, cy) - c, luma(raster, cx + 1, cy) - c),
-        Math.max(0, luma(raster, cx, cy - 1) - c, luma(raster, cx, cy + 1) - c));
-    };
-    const edge = (raster: Raster) => {
-      const c = luma(raster, gx, gy);
-      return Math.hypot(Math.max(0, left ? luma(raster, gx - 1, gy) - c : 0, right ? luma(raster, gx + 1, gy) - c : 0),
-        Math.max(0, up ? luma(raster, gx, gy - 1) - c : 0, down ? luma(raster, gx, gy + 1) - c : 0));
-    };
-    const old = edge(before), recovered = edge(local) - old;
-    if (recovered < 12) continue;
-    if (removedObject?.[i]) { residuePixels++; continue; }
-    // A generated patch redraws a recovered line within a pixel of where the local draft put it; count it as kept there.
-    let paidEdge = edge(paid);
-    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) paidEdge = Math.max(paidEdge, edgeAt(paid, gx + dx, gy + dy));
-    candidates.set(i, [recovered, Math.min(recovered, Math.max(0, paidEdge - old))]);
-  }
-  // Recovered structure is a connected stroke; isolated ridge pixels are fill grain or noise, not detail to keep.
-  const visited = new Set<number>();
-  for (const start of candidates.keys()) {
-    if (visited.has(start)) continue;
-    const component = [start];
-    visited.add(start);
-    for (let head = 0; head < component.length; head++) {
-      const at = component[head]!, cx = at % roi.width, cy = (at - cx) / roi.width;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const nx = cx + dx, ny = cy + dy, next = ny * roi.width + nx;
-        if (nx < 0 || ny < 0 || nx >= roi.width || ny >= roi.height || visited.has(next) || !candidates.has(next)) continue;
-        visited.add(next);
-        component.push(next);
-      }
-    }
-    if (component.length < PAID_DETAIL_MIN_STROKE_PX) continue;
-    // A stroke runs one way: its extent along one axis is at least twice the other (a clump of noise is not).
-    let minX = roi.width, maxX = -1, minY = roi.height, maxY = -1;
-    for (const at of component) {
-      const cx = at % roi.width, cy = (at - cx) / roi.width;
-      minX = Math.min(minX, cx); maxX = Math.max(maxX, cx); minY = Math.min(minY, cy); maxY = Math.max(maxY, cy);
-    }
-    const spanX = maxX - minX + 1, spanY = maxY - minY + 1;
-    if (Math.max(spanX, spanY) < 2 * Math.min(spanX, spanY)) continue;
-    for (const at of component) {
-      const [recovered, kept] = candidates.get(at)!;
-      recoveredPixels++;
-      localRecoveredEnergy += recovered;
-      paidRetainedEnergy += kept;
-    }
-  }
-  const removedFraction = localRecoveredEnergy > 0 ? 1 - paidRetainedEnergy / localRecoveredEnergy : 0;
-  const ridgePixels = candidates.size;
-  return { recoveredPixels, ridgePixels, localRecoveredEnergy, paidRetainedEnergy, removedFraction, residuePixels,
-    vetoed: recoveredPixels >= 12 && localRecoveredEnergy >= 240 && recoveredPixels >= PAID_DETAIL_MIN_STROKE_SHARE * ridgePixels
-      && removedFraction > PAID_DETAIL_RETENTION_MAX_REMOVED_FRACTION };
-}
 
 /** Halo of a removal's second paid draft: twice the first draft's (REMOVAL_ZONE_HALO_PX = 16). */
 const SECOND_DRAFT_HALO_PX = 32;
@@ -4657,7 +4495,8 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
     const left = measureLetteringLeft(workingSource, paid, roi, evidence.core, strokes);
     if (left && left.ink && left.kept > PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK * left.ink) {
       return refuse(`${PRODUCT_COVER_EDIT_COPY.leftover} (${left.kept} of ${left.ink} lettering pixels still visible)`, 'lettering-left',
-        { kept: left.kept, ink: left.ink, keptShare: left.kept / left.ink, maxKeptShare: PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK });
+        { kept: left.kept, ink: left.ink, keptShare: left.kept / left.ink, maxKeptShare: PRODUCT_COVER_EDIT_MAX_RESIDUAL_INK,
+          movedPixels: changed.reduce((sum, value) => sum + (value ? 1 : 0), 0) });
     }
     // Product detail beside the lettering. Main's detail-retention veto weighs structure a local draft recovered, and
     // from the guard entry the local draft is the photo itself, so it can never fire; this holds the photo's own strong edges outside the
@@ -4999,6 +4838,8 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
     // One paid removal on the photo: a union or several paid layers are not one leftover.
     const paid = paidLayers.length === 1 ? paidLayers[0]! : null;
     if (!paid || !('generative' in paid.source)) return false;
+    // A picture shown with its doubt waits for the person: nothing more is bought for it before they say so.
+    if (paidResultDoubtBits(paid.source)) return false;
     const patch = execution.retainedPatches.find(item => item.layerId === paid.id && item.section === 'pre');
     if (!patch || patch.sourceSize.width !== workingSource.width || patch.sourceSize.height !== workingSource.height) return false;
     const scope = paidMarkSourceScope(paid.source)!;
@@ -6243,7 +6084,8 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
         let candidateWasPaid = pendingPaidRepair !== null;
         const paidCandidate = pendingPaidRepair ? { route: pendingPaidRepair.regionalRoute ?? 'review-finding' as const, layerId: pendingPaidRepair.layer.id, source: pendingPaidRepair.source } : null;
         let paidWonComparison = false;
-        let paidReviewerDecides = false;
+        /** The soft measured doubt of a paid draft the reviewer decides on; told only when the review does not rank it better. */
+        let paidReviewerDecides = null as PaidResultDoubtKind | null;
         if (pendingPaidRepair) {
           const evidence: PendingPaidRepair = pendingPaidRepair;
           const candidate = evidence.section === 'pre' ? execution.preReframeRaster ?? execution.raster : execution.raster;
@@ -6376,9 +6218,29 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
               })(),
               intent: goal, ...(sharePreviews && input.rankLayerCandidates ? { rank: input.rankLayerCandidates } : {}), signal });
           reviewCalls += comparison.rankCalls;
+          // What was paid for is shown (draft ADR askkeep): a picture that loses the comparison goes on as one that won it,
+          // with what the comparison holds against it told beside it, and the free draft stays among the drafts. Put away
+          // is only a picture that is empty (the photo came back), broken or of another size, whichever check spoke first.
+          const photoCameBack = () => {
+            // A lettering edit is empty when hardly any of its ink moved; a pale ghost of the letters is a picture with a doubt.
+            if (coverRefusal) return (coverRefusal.check.numbers.movedPixels ?? Infinity) <= UNCHANGED_REPLY_MAX_SHARE * (coverRefusal.check.numbers.ink ?? 0);
+            if (paidAlone.width !== workingSource.width || paidAlone.height !== workingSource.height) return false;
+            const { mattePixels, changedPixels } = measureLayerEffectPresent(workingSource, paidAlone, comparedMatte);
+            const inRoi = (raster: Raster) => ({ width: roi.width, height: roi.height, data: sliceDestinationRoi(raster, roi) });
+            return (mattePixels > 0 && changedPixels === 0) || (evidence.core.length === roi.width * roi.height
+              && replyKeepsObject(beforeCrop, inRoi(localAlone), inRoi(paidAlone), evidence.core));
+          };
+          const lossReason = comparison.winner === 'paid' ? null : photoCameBack() ? 'no-op-on-source' : comparison.reason;
+          // A union reads no witness for its cause.
+          const lossCause = lossReason === null ? null
+            : secondTryReasonOfLoss({ comparison: lossReason, ...(coverRefusal ? { coverCheck: coverRefusal.check.check } : {}),
+              outlineKept: paidContour !== null && paidContour > MARK_CONTOUR_LIMIT,
+              defects: coverRefusal?.check.kinds ?? (evidence.regionalRoute === undefined ? [] : readPaid()?.kinds ?? []) });
+          const lossDoubt = lossReason === null ? null : paidResultDoubtOfLoss(
+            lossReason === coverCheck ? coverRefusal!.check.check : lossReason, lossCause, evidence.localExecution.raster !== workingSource);
           if (evidence.regionalRoute) {
             input.onRegionalRepairTrace?.(Object.freeze({ route: evidence.regionalRoute, layerId: evidence.layer.id,
-              admitted: comparison.winner === 'paid', gate: null, stage: 'comparison' as const,
+              admitted: comparison.winner === 'paid' || lossDoubt !== null, gate: null, stage: 'comparison' as const,
               ...(localWitness ? { witness: describeWitness(localWitness) } : {}),
               witnessRead: pass1Read ? 'pass-1' as const : 'comparison' as const,
               ...(coverRefusal ? { coverCheck: coverRefusal.check } : {}),
@@ -6388,30 +6250,28 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
                   ...(paid ? [witnessReadNumbers('paid', local, paid)] : [])]) } : {};
               })(),
               reason: `Paid vs local: ${comparison.winner} (${comparison.reason}); contour local ${localContour ?? 'n/a'}${silhouetteKept ? ' (silhouette kept)' : ''}, paid ${paidContour ?? 'n/a'}; `
-                + `veto ${detail.vetoed ? `${Math.round(detail.removedFraction * 100)}%${vetoed ? '' : ' waived'}` : 'no'}.` }));
+                + `veto ${detail.vetoed ? `${Math.round(detail.removedFraction * 100)}%${vetoed ? '' : ' waived'}` : 'no'}`
+                + `${lossDoubt ? `; shown with its doubt (${lossDoubt})` : ''}.` }));
           }
           const halted = checkLive(program);
           if (halted) return halted;
           // The reviewer already failed the local draft and its free repair did not help. A soft measured preference
-          // for that draft does not end the matter: the paid draft goes to the same reviewer, unpinned, and is rolled
-          // back like any repair unless the review ranks it better.
-          const reviewerDecides = comparison.winner === 'local' && !vetoed && !measured.fastFailed && !escapedScope
-            && evaluatingRepair && bestExecution !== null
+          // for that draft is told only when the same reviewer, who sees the paid draft unpinned, does not rank it better.
+          const reviewerDecides = lossDoubt !== null && evaluatingRepair && bestExecution !== null
             && reviewerDecidesPaidShowdown(evidence.regionalRoute, comparison.reason);
-          if (comparison.winner === 'local' && !reviewerDecides) {
-            const reason = vetoed ? `The paid detail-retention veto preserved recovered structure (${Math.round(detail.removedFraction * 100)}% removed).`
-              : coverCheck ?? (comparison.reason === 'no-op-on-source' ? 'The paid image came back with the object still in place.'
-                : 'The paid patch did not improve the checked removal.');
-            // A union has no second draft, so nothing is read for one.
-            const tryReason = evidence.regionalRoute === undefined ? null : secondTryReasonOfLoss({ comparison: comparison.reason, ...(coverRefusal ? { coverCheck: coverRefusal.check.check } : {}),
-              outlineKept: paidContour !== null && paidContour > MARK_CONTOUR_LIMIT, defects: coverRefusal?.check.kinds ?? readPaid()?.kinds ?? [] });
-            if (!secondDrafts.noteLost(evidence.source, tryReason, coverCheck) && (vetoed || coverCheck) && !evidence.memberLayerIds) input.onJournal?.('experiment', reason, 'image-edit-unused');
+          if (comparison.winner === 'local' && lossDoubt === null) {
+            const reason = coverCheck ?? (lossReason === 'no-op-on-source' ? 'The paid image came back with the object still in place.'
+              : 'The paid patch did not improve the checked removal.');
+            // A union has no second draft, so no cause goes with it.
+            const tryReason = evidence.regionalRoute === undefined ? null : lossCause;
+            if (!secondDrafts.noteLost(evidence.source, tryReason, coverCheck) && !evidence.memberLayerIds) input.onJournal?.('experiment', reason, 'image-edit-unused');
             const wasEvaluating = evaluatingRepair;
             program = restorePaidIncumbent(program, reason, measured.fastFailed ? 'measured-failed' : escapedScope ? 'escaped-scope'
-              : vetoed ? 'protected-detail' : coverCheck ? 'device-check' : 'comparison');
+              : coverCheck ? 'device-check' : 'comparison');
             if (await sendSecondPaidDraft(evidence, program, wasEvaluating, tryReason)) onProgram?.(program);
             continue;
           }
+          if (lossDoubt && !reviewerDecides) notePaidResultDoubt(evidence.source, paidResultDoubtBit(lossDoubt));
           if (keepLocal) {
             const memberIds = new Set(evidence.memberLayerIds ?? [evidence.layer.id]);
             const paidRetained = execution.retainedPatches.find(patch => patch.layerId === evidence.layer.id);
@@ -6447,7 +6307,7 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
           if (evidence.memberLayerIds) input.onJournal?.('experiment', PAID_JOURNAL.unionAccepted, 'incumbent');
           pendingPaidRepair = null;
           paidWonComparison = !reviewerDecides;
-          paidReviewerDecides = reviewerDecides;
+          paidReviewerDecides = reviewerDecides ? lossDoubt : null;
           onProgram?.(program);
         }
         if (surgicalModelCheck && evaluatingRepair && bestExecution && lastRepairTargetDoubt) {
@@ -6698,7 +6558,8 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
           gating: true, box: surgery.remaining.box, note: COPY.unresolvedRemovalDefect,
         } : null;
         const measuredDoubts = (): readonly Doubt[] => Object.freeze([
-          ...omittedSourceDoubts, ...grounding.doubts, ...measured.doubts, ...(surgeryDoubt ? [surgeryDoubt] : []),
+          // A paid picture's doubt is in plain words, so it is read before the measured notes.
+          ...omittedSourceDoubts, ...grounding.doubts, ...paidResultDoubts(activeProgram), ...measured.doubts, ...(surgeryDoubt ? [surgeryDoubt] : []),
         ]);
         let initialMeasuredDoubts = measuredDoubts();
         const emitDraftArrival = async (rankingPending: boolean) => {
@@ -7447,12 +7308,15 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
               );
             } catch (error) {
               if (!isLive()) return checkLive(program)!;
-              if (bestExecution) {
+              // A paid picture is not put away because its review could not finish: it is shown, and says so.
+              const paidShown = paidWonComparison || paidReviewerDecides !== null ? paidCandidate : null;
+              if (bestExecution && !paidShown) {
                 const retained = retainDraft(error instanceof Error ? error.message : 'The repaired draft could not be reviewed.');
                 if (retained) return retained;
               }
-              if (!questions.length || !(error instanceof GeneralImageModelTurnError)) throw error;
-              reviewVerdict = { state: 'partial', doubts: [], reviewIncomplete: true };
+              if (!paidShown && (!questions.length || !(error instanceof GeneralImageModelTurnError))) throw error;
+              reviewVerdict = paidShown ? { state: 'look', doubts: [uncheckedPaidResultDoubt(paidShown.layerId)], reviewIncomplete: true }
+                : { state: 'partial', doubts: [], reviewIncomplete: true };
             }
             // SteerEpoch fence: a late review after the person steered NEVER overwrites the person.
             const reviewHalted = checkLive(program);
@@ -7549,18 +7413,25 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
         for (const doubt of verdict.doubts) {
           if (doubt.primitive === 'protected-detail' && doubt.from === 'review' && doubt.box) criticKeepBoxes.set(JSON.stringify(doubt.box), doubt.box);
         }
-        // A paid patch that won the measured paid comparison stands: the critic's notes on it are advice (ADR 0107), and
-        // a longer list of them must not restore a draft the measurement ranked below it (one that still shows the
-        // removed object). Failed measured checks, or a protected-detail finding the prior draft did not have, still
-        // roll it back.
-        const paidStands = paidWonComparison && !measured.fastFailed && !verdict.doubts.some(doubt =>
-          doubt.primitive === 'protected-detail' && !bestVerdict?.doubts.some(old => old.findingId === doubt.findingId));
+        // A paid patch stands: the critic's notes on it are advice (ADR 0107), told beside it, and no list of them puts a
+        // free draft in its place. Failed measured checks (a broken picture) still roll it back.
+        let paidStands = paidWonComparison && !measured.fastFailed;
         // A paid draft the reviewer decides (a soft showdown loss) is ranked on the critic's reading, not on calibration
         // gating that differs between its generative layer and the local inpaint layer.
         const compareVerdicts = paidReviewerDecides ? compareReviewerDecidedPaidVerdicts : compareLayerProgramVerdicts;
-        const comparison = paidStands ? -1 : bestVerdict ? compareVerdicts(verdict, bestVerdict, {
+        let comparison = paidStands ? -1 : bestVerdict ? compareVerdicts(verdict, bestVerdict, {
           resolvedTargetFinding: evaluatingRepair ? lastRepairTargetDoubt?.findingId : undefined,
         }) : -1;
+        if (paidReviewerDecides && !measured.fastFailed && (comparison >= 0 || verdict.reviewIncomplete || verdict.worsenedFindingIds?.length)) {
+          // Not ranked better by the review either: it stands all the same, now with the measured doubt it came with.
+          notePaidResultDoubt(paidCandidate!.source, paidResultDoubtBit(paidReviewerDecides));
+          const told = new Set(verdict.doubts.map(doubt => doubt.note));
+          verdict = { ...verdict, state: verdict.state === 'clean' ? 'look' : verdict.state,
+            doubts: Object.freeze([...paidResultDoubts(activeProgram).filter(doubt => !told.has(doubt.note)), ...verdict.doubts]) };
+          workingVerdict = verdict;
+          paidStands = true;
+          comparison = -1;
+        }
         // A repair the critic could not review (a malformed, truncated, timed-out or failed reply) is unreviewed, not
         // worse: keep the last reviewed draft, close the repair as unreviewed without blaming its source, and ask for
         // nothing more on its account. Measured failures and a complete review that ranks it worse still roll it back.
@@ -7573,8 +7444,7 @@ async function runProgramFlow(input: LayerProgramFlowInput): Promise<LayerProgra
           && (measured.fastFailed || comparison >= 0 || verdict.worsenedFindingIds?.length)) {
           input.onRepairRolledBack?.(execution);
           if (paidCandidate) {
-            tracePaidDropped(paidCandidate, 'roll-back', measured.fastFailed ? 'measured-failed' : verdict.worsenedFindingIds?.length ? 'worsened'
-              : paidWonComparison ? 'protected-detail' : 'comparison', 'The repair did not improve the reviewed draft.');
+            tracePaidDropped(paidCandidate, 'roll-back', 'measured-failed', 'The repair did not improve the reviewed draft.');
             secondDrafts.noteLost(paidCandidate.source, null);
           }
           program = rollBackRepair(program, 'The repair did not improve the reviewed draft.', comparison !== 0);

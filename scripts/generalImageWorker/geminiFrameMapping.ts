@@ -2,6 +2,7 @@
 import { GENERAL_IMAGE_LIMITS } from '@/lib/automation/generalImage/types';
 import { createGeminiFrameMapping, geminiGeometryAdmitted, GEMINI_PASTE_FEATHER_PIXELS, GEMINI_REGISTRATION_LIMITS, type GeminiFocusWindow, type GeminiFrameMapping } from '@/lib/automation/generalImage/paidFocusWindow';
 export * from '@/lib/automation/generalImage/paidFocusWindow';
+import type { ReplyPlacement } from '@/lib/automation/generalImage/replyPlacement';
 import { SRGB8_TO_LINEAR, encodeLinear } from '@/lib/marketplace/color';
 import { resampleCatmullRomWasm } from '@/lib/pixelOps/filtersWasm';
 
@@ -121,6 +122,16 @@ export function prepareGeminiFullFrameMask(mask: Uint8Array, mapping: GeminiFram
 export function mapGeminiFullFrame(candidate: Uint8Array, mapping: GeminiFrameMapping): Uint8Array {
   admitted(mapping);
   return resample(candidate, mapping.carrierWidth, mapping.carrierHeight, mapping.sourceWidth, mapping.sourceHeight);
+}
+/** `mapGeminiFullFrame` for a picture that came back a little moved or larger: each source pixel is read where `placement` finds it. */
+export function mapGeminiMovedFrame(candidate: Uint8Array, mapping: GeminiFrameMapping, { scaleX, scaleY, dx, dy }: ReplyPlacement): Uint8Array {
+  admitted(mapping);
+  const { sourceWidth, sourceHeight, carrierWidth, carrierHeight } = mapping;
+  if (candidate.length !== carrierWidth * carrierHeight * 4) throw new Error('Gemini full-frame pixel dimensions are invalid.');
+  const mx = (sourceWidth - 1) / 2, my = (sourceHeight - 1) / 2;
+  return resampleCubic(candidate, carrierWidth,
+    clampedCubicAxis(sourceWidth, carrierWidth, x => (mx + (x - mx) * scaleX + dx + 0.5) * mapping.scaleX - 0.5),
+    clampedCubicAxis(sourceHeight, carrierHeight, y => (my + (y - my) * scaleY + dy + 0.5) * mapping.scaleY - 0.5));
 }
 /**
  * Paste weight per pixel: 0 where mask alpha is 0, otherwise min(1, d / (feather + 1)) for the Euclidean distance d to
