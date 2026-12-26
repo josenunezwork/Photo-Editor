@@ -86,6 +86,7 @@ export async function executeReplaceContents({
   const { maskRect, ...place } = old ? {} : replacedPicturePlace(target, originalSize, { w: nextSource.width, h: nextSource.height }, currentDocument) ?? {};
   let afterLayer: Layer = {
     ...target,
+    aiMade: undefined,
     sourceProvenance: provenance,
     sourceSize: { w: nextSource.width, h: nextSource.height },
     ...place,

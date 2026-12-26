@@ -91,7 +91,9 @@ import { EXPORT_MORE_OPTIONS_LABEL } from './exportMoreOptions';
 import type { ExportSubmission } from './exportWorkspaceModel';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
+import { chooseAiMark } from '@/lib/layer/aiMark';
 import { createBlankDocument } from '@/model/Document';
+import type { AiMade } from '@/model/Layer';
 import { createFullSelection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -159,6 +161,7 @@ interface ExportHarnessProps {
   actions: CanvasActions;
   activeLayerExportable?: boolean;
   activeLayerName?: string | null;
+  aiMade?: AiMade;
   documentDpi?: number | null;
   documentHeight?: number | null;
   documentId?: string | null;
@@ -190,6 +193,7 @@ function ExportHarness({
   actions,
   activeLayerExportable = false,
   activeLayerName = null,
+  aiMade,
   documentDpi = 300,
   documentHeight = 800,
   documentId = 'document-1',
@@ -223,7 +227,7 @@ function ExportHarness({
       source.id = documentId!;
       source.revision = documentRevision ?? 7;
       if (!activeLayerExportable) { source.layers = []; source.activeLayerId = null; }
-      else source.layers[0]!.name = activeLayerName ?? 'Background';
+      else Object.assign(source.layers[0]!, { aiMade, name: activeLayerName ?? 'Background' });
       if (hasSelection) source.selection = createFullSelection(source.width, source.height);
     }
     useEditorStore.getState().setDocument(source);
@@ -1422,6 +1426,29 @@ describe('ExportDialog', () => {
       },
       submitControls(),
     );
+  });
+
+  it('says that a part was made with AI only where one was, and leaves it out of the file when switched off', async ({ onTestFinished }) => {
+    onTestFinished(() => chooseAiMark(true));
+    const user = userEvent.setup({ delay: null });
+    const plain = renderExportDialog({ activeLayerExportable: true });
+    expect(formatCards()).toBeTruthy();
+    expect(document.querySelector('[data-export-ai-mark]')).toBeNull();
+    plain.unmount();
+    renderExportDialog({ activeLayerExportable: true, aiMade: 'part' });
+    const line = () => screen.queryByRole('switch', { name: EXPORT_FLOW_COPY.aiMark.part });
+    const written = () => (encodeMocks.encodePixelsToBlob.mock.lastCall as [unknown, EncodeOptions] | undefined)?.[1];
+    expect(line()).toHaveProperty('checked', true);
+    await waitFor(() => expect(written()).toHaveProperty('aiMade', 'part'));
+
+    await user.click(line()!);
+    expect(line()).toHaveProperty('checked', false);
+    await waitFor(() => expect(written()?.aiMade).toBeUndefined());
+
+    // A format without a place for it says so instead of offering a switch.
+    await selectValue(user, 'Export format', 'bmp');
+    expect(line()).toBeNull();
+    expect(screen.getByText(EXPORT_FLOW_COPY.aiMarkNoPlace('bmp', 'part'))).toBeTruthy();
   });
 
   it('locks 16-bit TIFF to one native-size target and forwards the deep bit depth', async () => {

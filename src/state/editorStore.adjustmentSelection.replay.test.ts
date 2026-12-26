@@ -336,6 +336,7 @@ describe('a recording keeps where each look applied', () => {
     const mutate: Readonly<Record<keyof Layer, (layer: Layer) => Layer>> = {
       id: (l) => l,
       name: (l) => ({ ...l, name: 'Renamed' }),
+      aiMade: (l) => ({ ...l, aiMade: 'part' }),
       locked: (l) => ({ ...l, locked: true }),
       transparencyLocked: (l) => ({ ...l, transparencyLocked: !l.transparencyLocked }),
       collapsed: (l) => ({ ...l, collapsed: true }),

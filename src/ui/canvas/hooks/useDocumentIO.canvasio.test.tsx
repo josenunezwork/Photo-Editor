@@ -484,11 +484,13 @@ describe('document open, drop, paste, Undo, racing, and export filename integrat
       }
     };
     try {
-      rememberCopiedRegion(copiedRegionOf(doc, { x: 11, y: 7, w: 4, h: 4 }));
-      expect((await paste(4, 4)).offset).toEqual({ x: 11, y: 7 });
+      rememberCopiedRegion(copiedRegionOf(doc, { x: 11, y: 7, w: 4, h: 4 }, 'part'));
+      expect(await paste(4, 4)).toMatchObject({ offset: { x: 11, y: 7 }, aiMade: 'part' });
       rememberCopiedRegion(null);
-      // From elsewhere: the middle of the 8 × 6 part on screen.
-      expect((await paste(4, 4)).offset).toEqual({ x: 2, y: 1 });
+      // From elsewhere: the middle of the 8 × 6 part on screen, and nothing known of how it was made.
+      const elsewhere = await paste(4, 4);
+      expect(elsewhere.offset).toEqual({ x: 2, y: 1 });
+      expect(elsewhere.aiMade).toBeUndefined();
       expect(showToast).not.toHaveBeenCalled();
       const fitted = await paste(32, 24);
       expect(fitted).toMatchObject({ size: { w: 16, h: 12 }, sourceSize: { w: 32, h: 24 }, offset: { x: 0, y: 0 } });

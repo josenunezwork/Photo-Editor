@@ -366,6 +366,7 @@ function buildProductDraft(
     ...createRasterLayer({
       name: base.name, width: pixels.width * layout.scale, height: pixels.height * layout.scale,
       sourceSize: { w: pixels.width, h: pixels.height }, offset: { x: layout.translateX, y: layout.translateY },
+      aiMade: base.aiMade,
     }),
     effects: !photo ? [] : effectScale === 1 ? photo.effects : scaleAdjustmentEffectsForPreview(photo.effects, effectScale),
   };
