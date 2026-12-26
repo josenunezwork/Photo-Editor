@@ -25,12 +25,16 @@ export interface GeneralImageResultDoubt {
 }
 
 export interface GeneralImageResultLineInput {
+  /** The person paid and sees a free result: the line says so, after whatever else it has to say. */
+  readonly paidPutAway?: boolean;
   /** Engine results may receive a first-result session duration note; device results never do. */
   readonly source?: 'engine' | 'device';
   /** Reason Keep is currently blocked; takes precedence over every other status line. */
   readonly keepBlockedReason?: string | null;
   /** True while a keepable draft is shown on the photo and the engine is still improving it. */
   readonly stillImproving?: boolean;
+  /** With `stillImproving`: the picture on the photo is finished, and what is being made is one more beside it. */
+  readonly makingAnother?: boolean;
   /** Elapsed milliseconds for the active improvement run. */
   readonly elapsedMs?: number | null;
   /** Structured requirements for the selected result. */
@@ -93,6 +97,8 @@ export interface GeneralImageResultPresentation {
 }
 
 export interface GeneralImageResultViewContext {
+  /** See {@link generalImagePaidPutAway}. */
+  readonly paidPutAway?: boolean;
   readonly now?: number;
   readonly zoom?: number | null;
   readonly isDownscaledDraft?: boolean;
@@ -298,6 +304,14 @@ function firstAdviceLine(input: GeneralImageResultLineInput): string | null {
  * for an engine result under one grammar. At most GENERAL_IMAGE_WHAT_TO_CHECK_LIMIT (1) line is emitted.
  */
 export function generalImageResultPresentation(input: GeneralImageResultLineInput): GeneralImageResultPresentation {
+  const shown = checkedResultPresentation(input);
+  const { line, ...companion } = shown;
+  if (!input.paidPutAway || line?.kind === 'blocked' || line?.kind === 'improving') return shown;
+  return { ...companion, line: line ? { ...line, text: `${line.text} ${COPY.paidPutAway}` }
+    : { kind: 'advice', text: COPY.paidPutAway, chips: [], ...companion } };
+}
+
+function checkedResultPresentation(input: GeneralImageResultLineInput): GeneralImageResultPresentation {
   const keepTooltip = generalImageKeepTooltip(input);
   const threadNote = generalImageSessionThreadNote(input);
   const partial = collectPartialParts(input);
@@ -329,8 +343,8 @@ export function generalImageResultPresentation(input: GeneralImageResultLineInpu
   if (input.stillImproving) {
     const hasElapsed = typeof input.elapsedMs === 'number' && Number.isFinite(input.elapsedMs);
     const text = hasElapsed
-      ? COPY.stillImprovingWithClock(runningClockText(input.elapsedMs))
-      : COPY.stillImproving;
+      ? (input.makingAnother ? COPY.makingAnotherWithClock : COPY.stillImprovingWithClock)(runningClockText(input.elapsedMs))
+      : input.makingAnother ? COPY.makingAnother : COPY.stillImproving;
     return {
       ...companion,
       line: {
@@ -434,6 +448,18 @@ export function generalImageResultLine(input: GeneralImageResultLineInput): Gene
   return generalImageResultPresentation(input).line;
 }
 
+/**
+ * The newest try sent for a picture, no draft of that try holds one, and a free draft of it is in front: the reply was
+ * empty or broken. A picture paid for in an earlier try stays among the versions and says nothing about this one. A paid
+ * print or clean plate that went into the draft is no picture of its own, and was used all the same.
+ */
+export function generalImagePaidPutAway(view: GeneralImageTaskView, selected: GeneralImageCandidate, settledMicros: number): boolean {
+  const newest = (candidate: GeneralImageCandidate) => candidate.reviewRevision === view.intentRevision;
+  return settledMicros > 0 && view.imageAskedRevision === view.intentRevision && view.imagePartRevision !== view.intentRevision
+    && selected.layerProgram === true && newest(selected)
+    && !view.candidates.some(candidate => candidate.paidPicture && newest(candidate));
+}
+
 /** Adapts the live engine task view and selected candidate into the plain input for `generalImageResultLine`. */
 export function generalImageResultLineInputFromView(
   view: GeneralImageTaskView | null,
@@ -508,9 +534,11 @@ export function generalImageResultLineInputFromView(
     source: 'engine',
     keepBlockedReason,
     stillImproving,
+    makingAnother: view?.directPicture !== undefined,
     elapsedMs,
     requirements,
     unmet: view?.unmet ?? [],
+    paidPutAway: context.paidPutAway === true && !stillImproving,
     openReason: selected?.verificationNotes?.[0] ?? null,
     doubts,
     criticWarning,
