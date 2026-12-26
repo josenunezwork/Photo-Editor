@@ -5,7 +5,7 @@ export const ASK_DRAFT_PARTS_COPY = Object.freeze({
   partsJoined: (names: readonly string[]) => names.join(' · '),
   keepCountTip: (count: number) => `Keep ${String(count)} changes`,
   /** Collapsed middle button when more than three changes are unkept. */
-  moreParts: (count: number) => `+${String(count)}`,
+  moreParts: (count: number) => `+${String(count)} more`,
   morePartsLabel: (count: number) => `Show ${String(count)} more ${count === 1 ? 'change' : 'changes'}`,
   morePartsRegion: 'More draft changes',
   /** Accessible name for the × button on the last unkept part. */
@@ -27,6 +27,7 @@ export const ASK_DRAFT_PARTS_COPY = Object.freeze({
   moreSaturated: 'More saturated',
   lessSaturated: 'Less saturated',
   blackAndWhite: 'Black and white',
+  selectiveColor: (range: string) => `Black and white (${range})`,
   clarity: 'Clarity',
   softer: 'Softer',
   shadows: 'Shadows',

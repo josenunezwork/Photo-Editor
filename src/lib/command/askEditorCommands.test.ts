@@ -229,7 +229,7 @@ it('offers Straighten ahead of Free Transform when the Straighten tool command i
     enabled: true,
     run: () => {},
   };
-  for (const phrase of ['straighten', 'straighten it', 'level the horizon', 'fix the horizon']) {
+  for (const phrase of ['straighten', 'straghten', 'straighten it', 'level the horizon', 'fix the horizon']) {
     expect(askEditorCommands([...commands, straighten], phrase)[0]?.id).toBe('tool-options:crop:straighten');
   }
 });

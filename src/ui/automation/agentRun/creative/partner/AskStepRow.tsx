@@ -239,13 +239,13 @@ export function AskStepStack({ turns, keeps, rowAction, again = null, details, h
     showInHistory={step.tone === 'kept' && step.id !== undoRow && !isAskRestoredTurn(step.message)}
     rowRef={latestRef && step === steps[steps.length - 1] ? latestRef : undefined} />;
   return <section data-ask-step-stack="true" aria-label={heading} className="grid min-w-0 grid-cols-1">
-    {kept || reopened || photoName || onClear ? <div className="flex h-6 min-w-0 items-center gap-1">
+    {kept || reopened || photoName || onClear ? <div data-ask-glide="step-heading" className="flex h-6 min-w-0 items-center gap-1">
       <h3 data-ask-step-heading="true" data-ask-step-earlier={reopened ? 'true' : undefined} title={photoName ? heading : undefined}
         className="min-w-0 flex-1 truncate px-1 text-[11px] font-medium leading-4 text-secondary">{heading}</h3>
       {onClear && clearable.length > 0 ? <button type="button" data-ask-step-clear="true" aria-label={ASK_STEP_COPY.clearName} title={ASK_STEP_COPY.clearName}
         className={ASK_QUIET_ACTION_CLASS} onClick={() => onClear(clearable)}>{ASK_STEP_COPY.clear}</button> : null}
     </div> : null}
-    {restored.length > 0 && !reopened ? <p data-ask-step-earlier="true" className="px-1 pb-1 text-[11px] leading-4 text-muted">{ASK_STEP_COPY.earlierSession}</p> : null}
+    {restored.length > 0 && !reopened ? <p data-ask-step-earlier="true" data-ask-glide="step-earlier" className="px-1 pb-1 text-[11px] leading-4 text-muted">{ASK_STEP_COPY.earlierSession}</p> : null}
     <ol className="grid min-w-0 grid-cols-1">
       {older.length > 0 ? <AskStepFold id="fold:older" label={ASK_STEP_COPY.older(older.length)} open={openOlder} onToggle={() => setOpenOlder(open => !open)}>{older.map(row)}</AskStepFold> : null}
       {askFoldSteps(steps.slice(older.length)).map(item => item.kind === 'row' ? row(item.step)
