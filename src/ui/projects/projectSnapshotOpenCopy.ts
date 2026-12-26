@@ -1,25 +1,26 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const PROJECT_SNAPSHOT_OPEN_COPY = {
-  launch: 'Open Selected…',
-  title: 'Open Selected Photos',
-  preparing: 'Preparing selected photos…',
-  unavailable: 'Open Selected Photos could not load. Check your connection, then close this and try again.',
-  limit: 'Select between one and 24 documents for this review. Nothing has been opened.',
-  mixed: 'Recover unavailable photos before opening this selection. Nothing has been opened.',
-  description: 'Open all selected photos in order, including photos hidden by filters. Linked files open from this device; saved photos keep their layers. Choose Continue Editing when you are ready.',
-  scope: (count: number, hidden: number) => `${countNoun(count, 'document')} selected; ${countNoun(hidden, 'hidden document')} included.`,
-  capacity: (count: number) => `${countNoun(count, 'tab')} currently open; up to 24 are supported. An empty tab can be reused. Other actions may use the remaining space.`,
-  memory: 'Opening can stop at a tab or memory limit. Opened tabs keep their resources until you close them normally.',
-  open: 'Open Tabs',
-  stop: 'Stop After This Document',
+  /** The window's title: the question, the wait, or what came of it. */
+  title: ({ phase, count, opening }: { readonly phase: 'question' | 'running' | 'settled'; readonly count: number; readonly opening: number }) => (
+    phase === 'question' ? `Open the first ${opening.toString()} of ${countNoun(count, 'photo')}?`
+      : phase === 'running' ? `Opening ${countNoun(opening, 'Photo')}` : 'Open Photos'),
+  /** Under the question: why not all of them. */
+  most: (most: number, left: number) => `Up to ${countNoun(most, 'photo')} open at once, each in its own tab. Press Open again for the other ${left.toString()}.`,
+  room: (left: number) => `There are no tabs left for more. Save and close some to open the other ${left.toString()}.`,
+  open: (count: number) => `Open ${countNoun(count, 'Photo')}`,
+  cancel: 'Cancel',
+  unavailable: 'The photos could not be opened. Check your connection, then close this and try again.',
+  notHere: 'These photos are on another device, so they cannot be opened here.',
+  stop: 'Stop',
   stopping: 'Stopping after the current photo…',
-  stopped: 'Opening stopped. Existing and newly opened tabs remain available. Select the unopened documents for a fresh review.',
-  complete: 'Photos are ready. Review the results, then continue editing.',
+  result: (opened: number, count: number, away: number, stopped: boolean) => `${stopped ? 'Stopped. ' : ''}${opened === 0 ? 'No photo' : `${opened.toString()} of ${countNoun(count, 'photo')}`} opened.${away > 0 ? ` ${away.toString()} ${away === 1 ? 'is' : 'are'} on another device.` : ''}`,
   continue: 'Continue Editing',
   close: 'Close',
+  list: 'Photos',
+  progress: 'Opening progress',
   unconfirmed: 'Some photos may have opened. Check your tabs before opening them again.',
-  refused: 'This photo could not be opened. Remaining photos were not opened.',
+  refused: 'This photo could not be opened.',
   busy: 'Another document action is in progress. Close this and try again when it finishes.',
   opened: 'Opened',
   opening: 'Opening…',
@@ -27,10 +28,5 @@ export const PROJECT_SNAPSHOT_OPEN_COPY = {
   notStarted: 'Not started',
   refusedLabel: 'Not opened',
   unconfirmedLabel: 'Not confirmed',
-  editable: 'Editable photo',
-  flattened: 'Flattened photo',
-  unknownFidelity: 'Saved layers checked when opened',
-  linked: 'Linked file',
-  missing: 'Unavailable source — use individual recovery',
   linkageUnconfirmed: 'The tab opened, but it may not be linked to this project. Check your tabs before opening it again.',
 } as const;

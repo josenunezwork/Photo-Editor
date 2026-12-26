@@ -40,7 +40,8 @@ function publicationWitness() {
   });
   const observer: SnapshotPublicationObserver = {
     editor: (next, previous) => {
-      if (next.resourceBridge !== previous.resourceBridge) invalid = true;
+      // The first photo of a visit starts the renderer, which is not a change of renderer.
+      if (previous.resourceBridge !== null && next.resourceBridge !== previous.resourceBridge) invalid = true;
       if (next.document === previous.document && next.documentReplacementEpoch === previous.documentReplacementEpoch) {
         if (next.history !== previous.history) invalid = true;
         return;
@@ -102,7 +103,7 @@ function publicationWitness() {
   };
 }
 
-/** Admits the one tab switch the queue asked for, which a null observer would read as someone leaving the review. */
+/** Admits the one tab switch the queue asked for, which a null observer would read as someone leaving the project. */
 const TAB_SWITCH_OBSERVER: SnapshotPublicationObserver = { editor: () => {}, tabs: () => {} };
 
 export async function runSnapshotOpenQueue(initialRows: readonly SnapshotOpenRow[], ports: SnapshotOpenRunPorts): Promise<readonly SnapshotOpenRow[]> {
@@ -135,14 +136,15 @@ export async function runSnapshotOpenQueue(initialRows: readonly SnapshotOpenRow
       const result = await ports.open(target);
       const attribution = witness.result();
       if (!result.opened) {
-        rows[index] = { target, status: witness.sawPublication() ? 'unconfirmed' : 'refused',
-          reason: witness.sawPublication() ? COPY.unconfirmed : result.reason.slice(0, 1024) };
-        break;
+        if (witness.sawPublication()) { rows[index] = { target, status: 'unconfirmed', reason: COPY.unconfirmed }; break; }
+        // Nothing was changed by this one, so the photos after it still open.
+        rows[index] = { target, status: 'refused', reason: result.reason.slice(0, 1024) };
+        continue;
       }
       if (!attribution || !ports.sourcesCurrent()) {
         rows[index] = { target, status: 'unconfirmed', reason: COPY.unconfirmed }; break;
       }
-      rows[index] = { target, status: 'opened', ...attribution, fidelity: result.fidelity };
+      rows[index] = { target, status: 'opened', ...attribution };
       ports.observe(null);
       // Link only the witnessed document. Departure revokes scheduling, not this
       // already completed opening's exact linkage to an unchanged local head.
