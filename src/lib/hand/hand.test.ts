@@ -75,6 +75,14 @@ describe('what a program may ask', () => {
     const read = readHandPlan({ seen: { box: [100, 50, 80, 40], size: [800, 400] }, strokes: [{ tool: 'paint', path: [[400, 200]], size: 20, color: '#ffffff' }] }, { width: W, height: H });
     expect('plan' in read && [read.plan.strokes[0]!.path[0]!.x, read.plan.strokes[0]!.path[0]!.y, read.plan.strokes[0]!.size]).toEqual([140, 70, 2]);
   });
+  it('takes all of the old color along at the edge of a thing, though the outline is a pixel or two off', async () => {
+    const photo = picture((x, y, under) => { const part = Math.min(1, Math.max(0, 60.5 - Math.hypot(x - 160, y - 100))); return [236, 150, 150].map((v) => under + (v - under) * part); });
+    const rough = Array.from({ length: 20 }, (_, i) => { const a = i / 20 * Math.PI * 2, r = 60 + (i % 2 ? 2 : -2); return [160 + Math.cos(a) * r, 100 + Math.sin(a) * r]; });
+    const { photo: after } = await playHand(photo, plan([{ tool: 'tint', color: '#3060b0', area: true, hold: 'edge', path: rough }]), ports);
+    const redder = (data: ArrayLike<number>) => { let most = -255; for (let i = 0; i < data.length; i += 4) most = Math.max(most, data[i]! - data[i + 2]!); return most; };
+    expect(redder(photo.data)).toBeGreaterThan(80);
+    expect(redder(after.data)).toBeLessThan(26);
+  });
   it('takes strokes from different close-ups in one plan', () => {
     const read = readHandPlan({ strokes: [{ tool: 'heal', path: [[10, 10]] }, { tool: 'heal', path: [[10, 10]], seen: { box: [200, 100, 50, 50], size: [500, 500] } }] }, { width: W, height: H });
     expect('plan' in read && read.plan.strokes.map((s) => [s.path[0]!.x, s.path[0]!.y, s.scale])).toEqual([[10, 10, 1], [201, 101, 0.1]]);

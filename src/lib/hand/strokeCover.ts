@@ -1,14 +1,17 @@
 import { feelFor, LEAST_SURE } from './feel';
 import { rounded, type HandTask } from './play';
+import { rimOf, type HandRim } from './rim';
 import { coverAlong, coverInside, thinEnds, type HandCover } from './shape';
 import type { HandPoint } from './snapPath';
 
 /** Where a stroke works, after feeling for its edge or line, with the words and numbers that go into its report. */
-export function strokeCover({ photo, stroke, scale }: HandTask): { readonly line: readonly (HandPoint & { readonly press: number })[]; readonly cover: HandCover | null; readonly note: string; readonly numbers: Record<string, number> } {
+export function strokeCover({ photo, stroke, scale }: HandTask): { readonly line: readonly (HandPoint & { readonly press: number })[]; readonly cover: HandCover | null; readonly mix: HandRim['mix']; readonly note: string; readonly numbers: Record<string, number> } {
   const felt = feelFor(photo, stroke, scale), line = stroke.area ? felt.line : thinEnds(felt.line, stroke.taper), held = stroke.hold !== 'none';
-  const cover = stroke.area ? coverInside(line, stroke.soft, photo) : coverAlong(line, stroke.size, stroke.soft, photo);
+  const drawn = stroke.area ? coverInside(line, stroke.soft, photo) : coverAlong(line, stroke.size, stroke.soft, photo);
+  // An outline that lies on the edge of a thing, with a crisp rim: every pixel there takes the thing's own share.
+  const rim = drawn && stroke.area && stroke.hold === 'edge' && felt.sure >= LEAST_SURE && stroke.soft <= 3 * Math.max(1, scale) ? rimOf(photo, line, drawn, scale) : null, cover = rim?.cover ?? drawn;
   return {
-    line, cover: cover?.data.some((v) => v > 0) ? cover : null,
+    line, cover: cover?.data.some((v) => v > 0) ? cover : null, mix: rim?.mix ?? (() => null),
     note: held && felt.sure < LEAST_SURE ? ` No clear ${stroke.hold} lies there, so the path was used as given.` : '',
     numbers: held ? { moved: rounded(felt.moved / scale, 1), sure: rounded(felt.sure) } : {},
   };

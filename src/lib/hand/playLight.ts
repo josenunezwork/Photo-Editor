@@ -19,7 +19,7 @@ export function lighterThanAround(photo: HandPhoto, { rect, data }: HandCover): 
 }
 
 export function playLight(task: HandTask): HandAnswer {
-  const { photo, stroke } = task, { tool, area, soft, amount } = stroke, up = tool === 'lighten', { line, cover, note, numbers } = strokeCover(task);
+  const { photo, stroke } = task, { tool, area, soft, amount } = stroke, up = tool === 'lighten', { line, cover, mix, note, numbers } = strokeCover(task);
   if (!cover) return { say: OUTSIDE, patch: null, path: line };
   const { rect } = cover;
   numbers.lighterBefore = rounded(lighterThanAround(photo, cover));
@@ -34,12 +34,12 @@ export function playLight(task: HandTask): HandAnswer {
     if (patch) { const now = { ...photo, data: photo.data.slice() }; layPatch(now, patch); numbers.lighterAfter = rounded(lighterThanAround(now, cover)); }
     return { say: `Evened out the light.${note}`, patch, path: line, numbers };
   }
-  const data = new Uint8ClampedArray(rect.w * rect.h * 4), most = up ? amount : -amount;
+  const data = new Uint8ClampedArray(rect.w * rect.h * 4), most = up ? amount : -amount, all = 2 ** most;
   for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) {
     const i = y * rect.w + x, v = cover.data[i]!;
     if (!(v > 0.002)) continue;
-    const p = ((y + rect.y) * photo.width + x + rect.x) * 4, k = 2 ** (most * v);
-    for (let c = 0; c < 3; c += 1) data[i * 4 + c] = toByte(LINEAR[photo.data[p + c]!]! * k);
+    const p = ((y + rect.y) * photo.width + x + rect.x) * 4, shared = mix(i, (own) => [own[0] * all, own[1] * all, own[2] * all], 1), k = 2 ** (most * v);
+    for (let c = 0; c < 3; c += 1) data[i * 4 + c] = shared ? shared[c]! : toByte(LINEAR[photo.data[p + c]!]! * k);
     data[i * 4 + 3] = 255;
   }
   numbers.lighterAfter = rounded(numbers.lighterBefore + most);
