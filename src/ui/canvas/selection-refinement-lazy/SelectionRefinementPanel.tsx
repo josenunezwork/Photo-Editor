@@ -87,9 +87,9 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
           <span className="flex min-w-0 items-center gap-2">
             <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.view}</span>
             {/* Beside the label, so the panel keeps its height while a radius is dragged. */}
-            {view.previewBusy && view.ready ? <span id={previewStatusId} className="truncate text-[11px] text-secondary">{COPY.previewBusy}</span> : null}
+            {view.previewBusy && view.ready ? <span id={previewStatusId} className="whitespace-nowrap text-[11px] text-secondary">{COPY.previewBusy}</span> : null}
           </span>
-          <Select className="w-40" label={COPY.view} value={view.mode} onChange={(mode) => workflow.mode(view.token, mode as RefinementViewMode)}
+          <Select className="w-36 shrink-0" label={COPY.view} value={view.mode} onChange={(mode) => workflow.mode(view.token, mode as RefinementViewMode)}
             options={(Object.keys(COPY.views) as RefinementViewMode[]).map((mode) => ({ value: mode, label: COPY.views[mode] }))} />
         </div>
         {previewFailed ? <p id={previewStatusId} className="text-[11px] text-secondary">{COPY.previewFailed}</p> : null}
@@ -109,6 +109,10 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
           }}
         >{COPY.save}</button> : null}
         {view.ready ? (<div className="flex shrink-0 items-center gap-1.5">
+          {!view.applied ? (
+            <button type="button" className={`${DIALOG_CANCEL_BUTTON_CLASS} whitespace-nowrap px-2.5`}
+              onClick={() => workflow.close(view.token)}>{COPY.cancel}</button>
+          ) : null}
           {/* One element for Apply and Repeat, so focus stays put while the panel moves between them. */}
           <button
             type="button"
