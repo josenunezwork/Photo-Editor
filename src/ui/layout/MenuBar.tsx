@@ -81,7 +81,7 @@ import { useLayerDuplicateWorkflow } from '@/ui/layout/menuBar/useLayerDuplicate
 import { LayerDuplicateLoadBoundary } from '@/ui/layout/menuBar/LayerDuplicateLoadBoundary';
 import { activeLayerStatusCopyText } from '@/lib/layer/layerMeta';
 import { rasterizeVectorLayerDisabledReason, vectorPathToSelectionDisabledReason } from '@/lib/shell/adjustPanelState';
-import { getOpDefinition, opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
+import { getOpDefinition, opDefinitionsByCategory, opFindsItsArea, type OpCategory } from '@/engine/ops/registry';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import type { GuideOrientation } from '@/model/Guide';
 import { activeLayerOf, DEFAULT_TEXT_CONTENT, findLayerById, textLayerNameDraft, type TextContent } from '@/model/Layer';
@@ -111,6 +111,7 @@ import { hubMenuRows, hubPaletteCommandAvailability } from '@/lib/shell/menuComm
 import { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { openToneAdjustmentOfType, untouchedTopEffectId } from '@/lib/shell/toneAdjustmentEntry';
 import { useRecentFilters } from '@/lib/shell/repeatLastFilter';
+import { isPhotoLayer, SELECT_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { recentFilesClearSummary } from '@/lib/recent/recentFiles';
 import { loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
@@ -1755,7 +1756,8 @@ export function MenuBar() {
 
     const addEffectItem = (label: string, type: AdjustmentOpType): DropdownItem => {
       const binding = menuEffectPreview({ type }, label, () => addEffectToActiveLayer(type));
-      const item = { label, shortcut: effectShortcuts[type], disabled: !canAddEffect, ...binding };
+      const needsPhoto = opFindsItsArea(type) && !isPhotoLayer(activeLayer);
+      const item: DropdownItem = { label, shortcut: effectShortcuts[type], disabled: !canAddEffect || needsPhoto, ...(canAddEffect && needsPhoto && hasDocument ? { disabledReason: SELECT_PHOTO_LAYER_REASON } : {}), ...binding };
       if (getOpDefinition(type).params.length === 0) return item;
       // Parameterised adjustments and filters reveal Inspector and reopen an untouched top effect instead of stacking.
       const onSelect = () => {
@@ -2067,7 +2069,7 @@ export function MenuBar() {
         invertSelection, openSelectionAdjustDialog, quickMaskActive, selectAll, selectLuminosity, selectNone,
       }),
       filterMenu({
-        actions, bakedFilterAvailability, bakedFilterRefusal, canAddEffect, hasDocument, opItemsForCategories, recentFilters, setFilterGalleryOpen,
+        actions, activeLayer, bakedFilterAvailability, bakedFilterRefusal, canAddEffect, hasDocument, opItemsForCategories, recentFilters, setFilterGalleryOpen,
       }),
       withSelectionEdges(document?.selection, edgesHidden, actions?.showToast, viewMenu({
         actions, allPanelsItem, appearance, canFitViewToActiveLayer, canFitViewToSelection, changeExperienceMode,

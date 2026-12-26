@@ -176,3 +176,18 @@ it('is the only step of its kind, so a new one is met here first', () => {
   expect(OP_DEFINITIONS.filter(({ type }) => opFindsItsArea(type)).map(({ type }) => type)).toEqual(['smooth-skin']);
   expect(createNewAdjustmentNode('smooth-skin').area).toBeUndefined();
 });
+
+it('refuses a live text layer without running skin detection, and Repeat refuses it too', async () => {
+  await addOnFirst();
+  finder.run.mockClear();
+  const textLayer = { ...createRasterLayer({ id: 'txt', name: 'Words', width: W, height: H }), text: { text: 'Hi' } as never };
+  open('text-doc', { activeLayerId: 'txt', layers: [textLayer] });
+  expect(repeatLastFilterBlockReason()).toBe(COPY.pickPhoto);
+  open('locked-doc', { activeLayerId: 'locked', layers: [{ ...createRasterLayer({ id: 'locked', name: 'Photo', width: W, height: H }), locked: true }] });
+  expect(repeatLastFilterBlockReason()).toBeNull();
+  open('text-doc', { activeLayerId: 'txt', layers: [textLayer] });
+  said = [];
+  await addSmoothSkin();
+  expect(finder.run).not.toHaveBeenCalled();
+  expect(said).toEqual([COPY.pickPhoto]);
+});

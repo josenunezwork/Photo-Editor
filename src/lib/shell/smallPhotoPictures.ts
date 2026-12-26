@@ -68,7 +68,7 @@ const CACHE_MAX_BYTES = 24 * 1024 * 1024;
  * sketch of a 15 MP photo came out solid black. They are drawn on a larger copy and shrunk after.
  */
 const NEIGHBOUR_OPS = new Set<OpPresetNode['type']>(['sketch', 'comic', 'dither', 'edge-detect', 'emboss', 'noise-rgb', 'noise-hsv', 'spread']);
-const NEIGHBOUR_LONG_EDGE = 1024;
+const NEIGHBOUR_LONG_EDGE = 512;
 const IDLE_TIMEOUT_MS = 400;
 const MAX_RESTARTS = 4;
 

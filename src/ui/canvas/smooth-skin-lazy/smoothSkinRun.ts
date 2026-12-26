@@ -4,7 +4,7 @@ import { documentSelectionToSource } from '@/lib/layer/layerTransform';
 import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { asLoadFailure, needsConnection } from '@/lib/segmentation/modelStart';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
-import type { SmoothSkinSettings } from '@/lib/shell/smoothSkinRequest';
+import { isPhotoLayer, type SmoothSkinSettings } from '@/lib/shell/smoothSkinRequest';
 import { ADJUSTMENT_AREA_LIMIT_MESSAGE, MAX_ADJUSTMENT_AREA_DOCUMENT_BYTES } from '@/model/AdjustmentArea';
 import { adjustmentAreaBytesTotal, adjustmentAreaFor, documentAdjustmentAreaRecords, rememberAdjustmentArea, type AdjustmentAreaRecord } from '@/model/adjustmentAreaRecords';
 import { updateLayer, type Document } from '@/model/Document';
@@ -81,7 +81,7 @@ export async function addSmoothSkin(settings?: SmoothSkinSettings): Promise<void
     const pixels = port.renderer()?.readLayerSampleSrgb(layer, LOOK_EDGE)?.pixels;
     return pixels ? { width: pixels.width, height: pixels.height, data: new Uint8Array(pixels.data) } : null;
   };
-  if (chosen?.type !== 'raster') { say(COPY.pickPhoto, 'refused'); return; }
+  if (!isPhotoLayer(chosen)) { say(COPY.pickPhoto, 'refused'); return; }
   if (isBusy()) { say(COPY.busy, 'refused'); return; }
   const worn = chosen.effects.filter((effect) => effect.type === 'smooth-skin' && effect.enabled).at(-1);
   // Chosen again, it shows the one that is there; with something selected it is for another place.

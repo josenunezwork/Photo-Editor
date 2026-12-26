@@ -135,8 +135,9 @@ export function useFilterGalleryPictures(actions: CanvasActions | null, document
   const span = frame?.w ?? 0;
   const variants = useLiveVariants(tiles, span, blendModeOf(document));
   const tile = document && span > 0 ? { height: document.height * TILE.width / span, width: document.width * TILE.width / span } : TILE;
+  const wholePhoto = useMemo(() => (document?.selection ? { ...document, selection: null } : document), [document]);
   const live = useSmallPhotoPictures({
-    document, enabled: variants.length > 0, inView: 1 + tiles.slice(0, IN_VIEW).filter(({ type }) => type).length, layerId: document?.activeLayerId, readSource: actions?.smallPhotoSource, tile, variants,
+    document: wholePhoto, enabled: variants.length > 0, inView: 1 + tiles.slice(0, IN_VIEW).filter(({ type }) => type).length, layerId: document?.activeLayerId, readSource: actions?.smallPhotoSource, tile, variants,
   });
   const plain = useSmallPicture(live, PLAIN);
   const methods = tiles.flatMap(({ method }) => method ?? []).join(' ');

@@ -20,7 +20,7 @@ const STARTS: Readonly<Partial<Record<AdjustmentOpType, { readonly edges?: Sizes
   clouds: { set: { amount: 0.42, scale: 5 } },
   comic: { set: { edge: 1, levels: 6 } },
   'edge-detect': { edges: { amount: 1 } },
-  emboss: { set: { elevation: 90 }, sized: { depth: 2.5 } },
+  emboss: { sized: { depth: 2.5 } },
   'film-grain': { set: { intensity: 0.2 }, sized: { size: 1 } },
   'gaussian-blur': { sized: { stdDevX: 3, stdDevY: 3 } },
   glitch: { set: { amount: 0.35 }, sized: { blockSize: 24, rgbShift: 8 } },

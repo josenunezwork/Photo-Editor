@@ -49,7 +49,8 @@ import {
 } from 'lucide-react';
 import { SlidersHorizontal, Sparkles, Trash2 } from '@/ui/icons/startupIcons';
 
-import { getOpDefinition, hasOp, opDefinitionsByCategory, type OpDefinition, opDisplayLabel } from '@/engine/ops/registry';
+import { getOpDefinition, hasOp, opDefinitionsByCategory, type OpDefinition, opDisplayLabel, opFindsItsArea } from '@/engine/ops/registry';
+import { isPhotoLayer, SELECT_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
 import { adjustmentUnavailable, type AdjustmentNode, type AdjustmentOpType, type AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import {
@@ -543,9 +544,12 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   const activeVisibleOpPosition = activeVisibleOp ? visibleOps.findIndex((op) => op.type === activeVisibleOp.type) + 1 : 0;
   const canAddToLayer = activeLayer?.type === 'raster' || activeLayer?.type === 'adjustment';
   const canAddAsAdjustment = document !== null;
+  const activeVisibleOpDescription = activeVisibleOp
+    ? (opFindsItsArea(activeVisibleOp.type) && !isPhotoLayer(activeLayer) ? SELECT_PHOTO_LAYER_REASON : opDescription(activeVisibleOp))
+    : null;
   const activeVisibleOpAnnouncement = adjustmentPickerActiveOptionAnnouncement(
     activeVisibleOp?.label ?? null,
-    activeVisibleOp ? opDescription(activeVisibleOp) : null,
+    activeVisibleOpDescription,
     activeVisibleOpPosition,
     visibleOps.length,
     canAddToLayer,
@@ -997,6 +1001,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
 
   const quickAdd = (type: AdjustmentOpType) => addAndOpen(() => { if (canAddToLayer) addEffectToActiveLayer(type); else addAdjustmentLayer(type); });
   const submitOp = (op: OpDefinition, asAdjustmentLayer: boolean) => {
+    if (opFindsItsArea(op.type) && !isPhotoLayer(activeLayer)) return;
     actions?.previewLookPreset({ kind: 'clear' });
     addAndOpen(() => {
       if (asAdjustmentLayer || !canAddToLayer) {
@@ -1498,7 +1503,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
                       pictures={{ actions, add: addEffectToActiveLayer, binding: adjustmentPreview, document, tried: triedOpType }} />
                   </div>
                   </div>
-                  <p aria-hidden="true" className="mt-2 h-8 shrink-0 text-[11px] leading-4 text-secondary">{activeVisibleOp ? opDescription(activeVisibleOp) : null}</p>
+                  <p aria-hidden="true" className="mt-2 h-8 shrink-0 text-[11px] leading-4 text-secondary">{activeVisibleOpDescription}</p>
                   <TooltipButton
                     className="focus-ring mt-2 min-h-8 w-full rounded bg-control-fill px-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
                     disabled={!canAddToLayer}
