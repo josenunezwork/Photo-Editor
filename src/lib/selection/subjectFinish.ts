@@ -23,6 +23,8 @@ export interface FoundSubject {
   readonly person?: boolean;
   /** Told by an outline that lies on the photo's edges all round, not by colour alone. */
   readonly byEdges?: boolean;
+  /** Also read hair and cloth edges anew on a plain ground even when the finder is sure of the person. */
+  readonly refinePersonEdge?: boolean;
 }
 
 export interface SubjectFinishPorts {
@@ -128,22 +130,28 @@ export async function finishFoundSubject(
     if (inTheDark) return result;
   }
   if (found?.person && result === found) {
-    if (!found.unsure) return found;
-    const person = completePerson(found.alpha, width, height, small);
-    const anew = person && await atFullSize(person.seed, person.width, person.height);
+    if (!found.unsure && !found.refinePersonEdge) return found;
     let alpha = found.alpha;
-    if (person && anew?.length === width * height) {
-      // The rest of the edge stays as the finder drew it.
-      alpha = alpha.slice();
-      for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-        const how = person.changed[Math.floor((y + 0.5) * person.height / height) * person.width + Math.floor((x + 0.5) * person.width / width)];
-        if (how) alpha[y * width + x] = how === 2 ? 255 : anew[y * width + x]!;
+    if (found.unsure) {
+      const person = completePerson(found.alpha, width, height, small);
+      const anew = person && await atFullSize(person.seed, person.width, person.height);
+      if (person && anew?.length === width * height) {
+        // The rest of the edge stays as the finder drew it.
+        alpha = alpha.slice();
+        for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+          const how = person.changed[Math.floor((y + 0.5) * person.height / height) * person.width + Math.floor((x + 0.5) * person.width / width)];
+          if (how) alpha[y * width + x] = how === 2 ? 255 : anew[y * width + x]!;
+        }
       }
     }
     // In front of a plain ground the whole outline is read anew: a bitten sleeve comes back, and hair ends in its own strands.
     const photo = width * height <= WHOLE && small.width !== width ? await full() : small, own = photo?.width === width && photo.height === height;
     const read = own ? settlePersonEdge(alpha, photo) : settlePersonEdge(sampled(alpha, width, height, small.width, small.height), small);
-    if (read || alpha !== found.alpha) return { alpha: !read ? alpha : own ? read : enlarged(read, small.width, small.height, width, height), unsure: true };
+    if (read || alpha !== found.alpha) {
+      const fitted = !read ? alpha : own ? read : await refine(read, { width: small.width, height: small.height });
+      return { alpha: fitted?.length === width * height ? fitted : enlarged(read!, small.width, small.height, width, height), unsure: found.unsure };
+    }
+    return found;
   }
   if (result === found && (!found || found.byContrast)) {
     const whole = findSubjectAcrossSurfaces(small);
