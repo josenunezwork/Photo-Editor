@@ -79,6 +79,10 @@ More: [The same on other photos](adjustments.md#the-same-on-other-photos).
 
 ## Repair an old photo
 
+**Image ▸ Repair & Detail ▸ Restore Old Photo…** finds dust, scratches, folds, stains and faded colors, and shows the photo before and after. Switch off what should stay, then **Keep**. Each repair is a layer of its own above your photo.
+
+What is left, or all of it by hand:
+
 1. **Edit ▸ Find Specks…** for dust, then `J` for scratches and folds: drag once along each.
 2. **Image ▸ Auto Color** against yellowing.
 3. **Image ▸ Repair & Detail ▸ Denoise…**, gently, if the grain of the paper shows.
