@@ -49,6 +49,7 @@ import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { createCloneSourceTileCache } from '@/ui/canvas/pixelOps/cloneSourceTileCache';
 import { hasVisibleAlpha, type DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 import { keepCoverageFromBackup } from '@/ui/canvas/pixelOps/keepCoverage';
+import { transparentPixelsRefusal } from '@/ui/canvas/lockRefusal';
 import { fadedStrokePixels } from '@/ui/canvas/pixelOps/fadedStrokePixels';
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
 import {
@@ -72,7 +73,8 @@ import {
   healPixelsFromStroke,
 } from '@/ui/canvas/pixelOps/strokeSamples';
 import { strokeAxisPoint, type StrokeAxisLock } from './gestureGeometry';
-import { holdLiquify, isLiquifyHoldStep } from './liquifyHold';
+import { applyLiquifyWarp, holdLiquify, isLiquifyHoldStep } from './liquifyHold';
+import { toolPressBlockCopy } from './toolPressBlockCopy';
 import { copyDrawableTarget, redoFromCopy, restoreDrawableTarget } from './useDrawableTarget';
 import type { CloneSession, ConvolveSession, LiquifySession, RasterFrameFlush, SmudgeSession } from './interactionTypes';
 import {
@@ -854,8 +856,12 @@ interface LayerSessionMachineDefinition<
     ...args: BeginArguments
   ) => LayerSessionBeginPlan<Session>;
   readonly motion: LayerSessionMotion<Session, FramePorts, ContinuePorts>;
+  /** Final synchronous flush on release, run before locked coverage is put back and History is planned. False skips restore. */
+  readonly flushFinal?: (ports: FinishPorts, session: Session, target: DrawableTarget) => boolean | void;
   /** Where the stroke wrote, so a layer with Lock Transparent Pixels gets its coverage back there (`keepCoverage.ts`). */
   readonly touchedRect?: (session: Session) => PixelRegionRect | null;
+  /** True when the tool's active path composited with plain `srcOver` rather than treating covered pixels as opaque. */
+  readonly undoSrcOver?: (session: Session) => boolean;
   readonly planFinish: (
     ports: FinishPorts,
     session: Session,
@@ -1038,14 +1044,23 @@ function createLayerSessionMachine<
       const trailing = flushSmoother(session.smoother, session.lastRaw);
       if (trailing) definition.motion.applySample(ports, session, target, trailing);
     }
-    if (target.layer.transparencyLocked && definition.touchedRect) {
+    const flushed = definition.flushFinal?.(ports, session, target);
+    let keptCoverage = false;
+    if (flushed !== false && target.layer.transparencyLocked && definition.touchedRect) {
       const whole = (session as { wholeDrawableRewrite?: boolean }).wholeDrawableRewrite === true;
       const rect = whole ? null : definition.touchedRect(session);
-      if (whole || rect) keepCoverageFromBackup(target, session.backupId, rect);
+      if (whole || rect) {
+        keptCoverage = keepCoverageFromBackup(
+          target,
+          session.backupId,
+          rect,
+          definition.undoSrcOver?.(session) ? { undoSrcOver: true } : undefined,
+        );
+      }
     }
     const plan = definition.planFinish(ports, session, target);
     settle(sessionRef, ports, session, target, plan);
-    return false;
+    return keptCoverage;
   };
 
   return { begin, continue: continueSession, finish } as const;
@@ -1138,6 +1153,7 @@ export function applyCloneFrame(
 
     // Clone builds its paint from sRGB readbacks, so the shader decodes it before compositing.
     if (ports.applyImageRegion(target, session.backupId, rect, scoped, opacity, false, 'srgb')) {
+      if (target.layer.transparencyLocked) keepCoverageFromBackup(target, session.backupId, rect, { undoSrcOver: true });
       session.outputPixels = scoped;
       session.hasVisiblePaint = Boolean(session.hasVisiblePaint) || hasVisibleAlpha(scoped);
       session.needsCumulativeFlush = false;
@@ -1161,6 +1177,7 @@ export function applyCloneFrame(
   session.hasVisiblePaint = Boolean(session.hasVisiblePaint) || hasVisibleAlpha(session.outputPixels);
   ports.restoreTarget(target, session.backupId);
   ports.applyImage(target, session.outputPixels, opacity, false, 'srgb');
+  if (target.layer.transparencyLocked) keepCoverageFromBackup(target, session.backupId, null, { undoSrcOver: true });
   completeRasterFrameFlush(flush, wasFlushedOnce, presentAfter);
 }
 
@@ -1266,7 +1283,21 @@ export const cloneSessionMachine = createLayerSessionMachine<
   CloneContinuePorts,
   CloneFinishPorts
 >({
-  touchedRect: (session) => strokeDirtyRect(session.stroke),
+  flushFinal: (ports, session, target) => {
+    if (session.gpuClone ? !tryGpuCloneFrame(session, target, ports.toolOptions.brushOpacity / 100, true) : session.mode !== 'heal') {
+      applyCloneFrame(ports, session, target, true);
+    }
+  },
+  touchedRect: (session) => {
+    const dirty = strokeDirtyRect(session.stroke);
+    if (!dirty || !session.gpuClone) return dirty;
+    const x0 = Math.max(0, dirty.x - GPU_COVERAGE_BLEED_PX);
+    const y0 = Math.max(0, dirty.y - GPU_COVERAGE_BLEED_PX);
+    const x1 = Math.min(session.width, dirty.x + dirty.w + GPU_COVERAGE_BLEED_PX);
+    const y1 = Math.min(session.height, dirty.y + dirty.h + GPU_COVERAGE_BLEED_PX);
+    return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+  },
+  undoSrcOver: (session) => !session.gpuClone,
   publishPoint: 'before-initial-apply',
   continueExtent: 'identity',
   prepareBegin: (ports, _sessionRef, getTarget, event, docPoint, mode = 'clone') => {
@@ -1280,7 +1311,12 @@ export const cloneSessionMachine = createLayerSessionMachine<
     const earlier = history ? historyBrushPixelsFor(compositor, target.layer.id) : null;
     if (history && !earlier) {
       const { refusal } = useHistoryBrushStore.getState();
-      if (refusal) ports.showToast(refusal, 'info');
+      if (refusal === toolPressBlockCopy['transparency-locked']) {
+        const lock = transparentPixelsRefusal(currentDocument, target.layer);
+        ports.showToast(lock.message, 'refused', lock.action);
+      } else if (refusal) {
+        ports.showToast(refusal, 'info');
+      }
       return null;
     }
     const sourcePoint = history ? docPoint : cloneSourcePoint(cloneSource, currentDocument.id);
@@ -1390,7 +1426,6 @@ export const cloneSessionMachine = createLayerSessionMachine<
     },
   },
   planFinish: (ports, session, target) => {
-    if (session.gpuClone ? !tryGpuCloneFrame(session, target, ports.toolOptions.brushOpacity / 100, true) : session.mode !== 'heal') applyCloneFrame(ports, session, target, true);
     session.sourceSnapshot?.dispose();
     if (ports.toolOptions.brushOpacity <= 0 || !(session.hasVisiblePaint || hasVisibleAlpha(session.outputPixels))) return { kind: 'discard' };
     const label = CLONE_HISTORY_LABELS[session.mode];
@@ -1418,7 +1453,13 @@ export const convolveSessionMachine = createLayerSessionMachine<
   ConvolveContinuePorts,
   ConvolveFinishPorts
 >({
-  touchedRect: (session) => strokeDirtyRect(session.stroke),
+  flushFinal: (ports, session, target) => {
+    const opacityPercent = ports.brushOptions().opacity;
+    if (opacityPercent <= 0) return false;
+    flushConvolveSession(session, target, ports.applyImageReplaceScoped, opacityPercent / 100, true);
+    return true;
+  },
+  touchedRect: (session) => convolveFallbackRect(session, Boolean(gpuConvolveSessions.get(session)?.usedGpu)),
   publishPoint: 'before-initial-apply',
   continueExtent: 'identity',
   prepareBegin: (ports, _sessionRef, getTarget, event, docPoint) => {
@@ -1485,7 +1526,6 @@ export const convolveSessionMachine = createLayerSessionMachine<
       ports.showToast(paintStrokeCopy.zeroOpacityNoPaint, 'info');
       return { kind: 'discard' };
     }
-    flushConvolveSession(session, target, ports.applyImageReplaceScoped, opacityPercent / 100, true);
     session.sourceSnapshot?.dispose();
     if (!strokeHasCoverage(session.stroke)) return { kind: 'discard' };
     const label = session.mode === 'blur' ? 'Blur stroke' : 'Sharpen stroke';
@@ -1508,6 +1548,9 @@ export const smudgeSessionMachine = createLayerSessionMachine<
   SmudgeContinuePorts,
   SmudgeFinishPorts
 >({
+  flushFinal: (ports, session, target) => {
+    flushSmudgeSession(session, target, ports.applyImageReplaceScoped, true);
+  },
   touchedRect: (session) => smudgeStrokeDirtyRect(session.stroke),
   publishPoint: 'before-initial-apply',
   continueExtent: 'identity',
@@ -1531,7 +1574,8 @@ export const smudgeSessionMachine = createLayerSessionMachine<
     }
     const initial: BrushSample = { x: point.x, y: point.y, pressure: pointerPressure(event) };
     const stroke = beginSmudgeStroke(
-      sourcePixels.data, target.width, target.height, target.layer, initial, ports.options(), currentDocument.selection,
+      sourcePixels.data, target.width, target.height, target.layer, initial,
+      { ...ports.options(), transparencyLocked: target.layer.transparencyLocked === true }, currentDocument.selection,
       sourceSnapshot ? (rect) => sourceSnapshot.readRegion(rect)?.data ?? null : undefined,
     );
     const session: SmudgeSession = {
@@ -1557,12 +1601,11 @@ export const smudgeSessionMachine = createLayerSessionMachine<
     kind: 'smoothed',
     smoothing: (ports) => ports.smoothing,
     applySample: (ports, session, target, sample) => {
-      extendSmudgeStroke(session.stroke, sample, ports.options());
+      extendSmudgeStroke(session.stroke, sample, { ...ports.options(), transparencyLocked: target.layer.transparencyLocked === true });
       flushSmudgeSession(session, target, ports.applyImageReplaceScoped);
     },
   },
   planFinish: (ports, session, target) => {
-    flushSmudgeSession(session, target, ports.applyImageReplaceScoped, true);
     session.sourceSnapshot?.dispose();
     if (!session.wholeDrawableRewrite && !smudgeStrokeDirtyRect(session.stroke)) return { kind: 'discard' };
     const dirtyRect = session.wholeDrawableRewrite ? null : smudgeStrokeDirtyRect(session.stroke);
@@ -1620,9 +1663,7 @@ export const liquifySessionMachine = createLayerSessionMachine<
       kind: 'session',
       target,
       session,
-      apply: () => bridge.applyDisplacementWarp(
-        target.layer.id, backupId, field.width, field.height, field.data, initialDirty,
-      ),
+      apply: () => applyLiquifyWarp(target, session, initialDirty),
       afterApply: () => {
         ports.dirtyRef.current = true;
         holdLiquify(session, sessionRef, getTarget, ports.dirtyRef);
@@ -1631,13 +1672,13 @@ export const liquifySessionMachine = createLayerSessionMachine<
   },
   motion: {
     kind: 'direct',
-    advance: (ports, session, _target, layerPoint) => {
+    advance: (ports, session, target, layerPoint) => {
       session.holdPoint = layerPoint;
       if (isLiquifyHoldStep(session)) return;
       const dirty = ports.applyPath(session, session.lastLayerPoint, layerPoint);
       session.lastLayerPoint = layerPoint;
       if (!dirty) return;
-      useEditorStore.getState().resourceBridge?.applyDisplacementWarp(session.layerId, session.backupId, session.field.width, session.field.height, session.field.data, dirty);
+      applyLiquifyWarp(target, session, dirty);
       ports.dirtyRef.current = true;
     },
   },

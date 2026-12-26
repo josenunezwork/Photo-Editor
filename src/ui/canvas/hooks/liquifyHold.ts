@@ -1,10 +1,36 @@
 import type { MutableRefObject } from 'react';
 
 import { useEditorStore } from '@/state/editorStore';
-import { applyLiquifyHoldStep, liquifyGridRectToPixelRect } from '@/tools/paint/liquify';
+import { applyLiquifyHoldStep, liquifyFieldPixelBounds, liquifyGridRectToPixelRect, type LiquifyDirtyRegion } from '@/tools/paint/liquify';
 import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
+import { keepCoverageFromBackup } from '@/ui/canvas/pixelOps/keepCoverage';
 
 import type { LiquifySession } from './interactionTypes';
+
+/** Max active-stroke pixels for live Lock Transparent Pixels readback; larger strokes restore on release. */
+const LIVE_LOCKED_LIQUIFY_MAX_PIXELS = 2_000_000;
+
+/** Applies one Liquify warp frame and keeps locked transparency live while the stroke stays within interactive bounds. */
+export function applyLiquifyWarp(target: DrawableTarget, session: LiquifySession, dirty: LiquifyDirtyRegion | null): void {
+  const bridge = useEditorStore.getState().resourceBridge;
+  if (!bridge || !dirty) return;
+  const locked = target.kind === 'layer' && target.layer.transparencyLocked === true;
+  const bounds = locked ? liquifyFieldPixelBounds(session.field, session.width, session.height) : null;
+  const keepLive = Boolean(bounds && bounds.w * bounds.h <= LIVE_LOCKED_LIQUIFY_MAX_PIXELS);
+  // Restoring coverage bumps layer revision, which makes Compositor reset its cached warp grid: pass undefined so
+  // the whole active field re-uploads seamlessly instead of leaving a seam along the dirty border.
+  bridge.applyDisplacementWarp(
+    session.layerId,
+    session.backupId,
+    session.field.width,
+    session.field.height,
+    session.field.data,
+    keepLive && session.liveCoverageRestored ? undefined : dirty,
+  );
+  if (keepLive && bounds && keepCoverageFromBackup(target, session.backupId, bounds)) {
+    session.liveCoverageRestored = true;
+  }
+}
 
 /** A click shorter than this stays the single dab it always was. */
 const HOLD_STARTS_MS = 120;
@@ -53,7 +79,7 @@ export function holdLiquify(
     }, elapsed / 1000 * DABS_PER_SECOND);
     const pixelRect = gridRect && liquifyGridRectToPixelRect(gridRect, field.width, field.height, session.width, session.height);
     if (!pixelRect) return;
-    resourceBridge.applyDisplacementWarp(session.layerId, session.backupId, field.width, field.height, field.data, { gridRect, pixelRect });
+    applyLiquifyWarp(target, session, { gridRect, pixelRect });
     dirtyRef.current = true;
   };
   requestAnimationFrame(frame);

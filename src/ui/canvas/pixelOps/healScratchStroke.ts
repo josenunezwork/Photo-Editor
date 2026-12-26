@@ -1,8 +1,9 @@
 import type { Compositor } from '@/engine/Compositor';
+import type { RawTextureTileSnapshot } from '@/engine/gl/rasterTileRects';
 import type { Layer } from '@/model/Layer';
 import type { HealSession } from '@/ui/canvas/hooks/interactionTypes';
 import { commitBoundedRegionPixelOpTransaction } from './boundedRegionPixelOpTransaction';
-import { keepPixelCoverage } from './keepCoverage';
+import { keepPixelCoverage, keepTileCoverage } from './keepCoverage';
 import { healStrokeTileRects, type HealPoint } from './healStroke';
 import { healReadableLayer } from './healTurnedLayer';
 import type { PixelRegionRect } from './regionTileHistory';
@@ -70,25 +71,41 @@ export class HealScratchStroke {
  */
 export function uploadHealedRect(session: HealSession, compositor: Compositor, rect: PixelRegionRect, before: Uint8Array, healed: Uint8Array): void {
   const { bridge, document, target } = session;
+  const locked = target.layer.transparencyLocked === true;
   // Lock Transparent Pixels: the healed colors keep the old coverage; `healed` changes in place so the stroke's scratch agrees.
-  if (target.layer.transparencyLocked) keepPixelCoverage(before, healed);
+  if (locked) keepPixelCoverage(before, healed);
   const original = session.pixels.keepHidden(rect, before);
   const data = session.pixels.keepHidden(rect, healed);
   const id = target.layer.id;
   const captureLive = (rects: readonly { x: number; y: number; width: number; height: number }[]) =>
     bridge.captureDrawableTiles!(id, 'layer', id, rects, { preferHalfFloat: true });
+  const tileRects = healStrokeTileRects(rect, target.width, target.height);
   // The transaction's first capture is the before grid; every later one must read the live layer.
-  let beforeCaptured = false;
+  let beforeTiles: RawTextureTileSnapshot[] | null = null;
   commitBoundedRegionPixelOpTransaction({
     expectedDocumentId: document.id, expectedRevision: document.revision,
     original: { width: rect.w, height: rect.h, data: original }, expected: { width: rect.w, height: rect.h, data },
-    rects: healStrokeTileRects(rect, target.width, target.height),
+    rects: tileRects,
     captureTiles: (rects) => {
-      if (beforeCaptured) return captureLive(rects);
-      beforeCaptured = true;
-      return session.tiles.before(rects, captureLive);
+      if (beforeTiles !== null) return captureLive(rects);
+      beforeTiles = session.tiles.before(rects, captureLive);
+      return beforeTiles;
     },
-    uploadReplaceRegion: () => bridge.applyImageRegion!(id, 'layer', id, target.width, target.height, rect, data, 1, true),
+    uploadReplaceRegion: () => {
+      if (!bridge.applyImageRegion!(id, 'layer', id, target.width, target.height, rect, data, 1, true)) return false;
+      // Replace uploads 8-bit bytes, which quantizes half-float alpha on RGBA16F layers: restore exact before alpha
+      // before readback verification and History tile capture.
+      if (locked && beforeTiles?.length && bridge.restoreDrawableTiles) {
+        const afterTiles = captureLive(tileRects);
+        const kept: RawTextureTileSnapshot[] = [];
+        for (let i = 0; i < beforeTiles.length; i += 1) {
+          const fixed = beforeTiles[i] && afterTiles[i] ? keepTileCoverage(beforeTiles[i]!, afterTiles[i]!) : null;
+          if (fixed) kept.push(fixed);
+        }
+        if (kept.length > 0) bridge.restoreDrawableTiles(id, 'layer', kept);
+      }
+      return true;
+    },
     readbackRegion: () => compositor.readLayerRegionPixelsSrgb(healReadableLayer(target.layer), rect),
     restoreTilesChecked: (desired, current) => bridge.restoreDrawableTilesChecked!(id, 'layer', desired, current),
     commit: (diff) => {
