@@ -17,7 +17,7 @@ import { TEXT_EDGE_SHARE, textInStyle, textStylePatchForPhoto, type PhotoForText
 import { textStyleInUse, textStylePatchToToolOptions } from '@/lib/text/textToolStyle';
 import { TEXT_STYLE_PRESETS, type TextStylePatch, type TextStylePreset } from '@/lib/text/textStylePresets';
 import { createTextDraftSession, dressTextDraft, redoTextDraft, resizeTextDraft, setTextDraftSelection, undoTextDraft, updateTextDraftLayout, type TextDraftLayout, type TextDraftSession } from '@/lib/text/textDraft';
-import { judgeTextInk, readableTextInk } from '@/lib/text/textInk';
+import { judgeTextInk, judgeTextInkInSample, LARGE_LETTERS_GAP, type TextInkSample } from '@/lib/text/textInk';
 import { textLayerNameFromContent } from '@/lib/text/textLayerName';
 import { partialTextRange, textStyleSummary, type TextFormatPatch, type TextRunFormatFailure } from '@/lib/text/textRunFormatting';
 import { steppedLetters, steppedLineHeight, type TextStep } from '@/lib/text/textSteps';
@@ -46,19 +46,18 @@ interface Ports {
 }
 
 /** New text's color: the one the person chose, else whichever default reads on the photo under the text. */
-function newTextColor(document: Document, box: RectShape, readUnder: Ports['readUnder']): string {
+function newTextColor(box: RectShape, judge: PhotoForTextStyle['judge'] | undefined): string {
   const { foregroundColor, recentColors } = useEditorStore.getState();
   // A pick lands in Recent Colors, so the default color found there was chosen by hand and stays.
-  if (!readUnder || foregroundColor !== DEFAULT_FOREGROUND_COLOR || recentColors.includes(DEFAULT_FOREGROUND_COLOR)) return foregroundColor;
-  try { return readableTextInk(box, rect => readUnder(document, rect), DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR) ?? foregroundColor; }
-  catch { return foregroundColor; }
+  if (!judge || foregroundColor !== DEFAULT_FOREGROUND_COLOR || recentColors.includes(DEFAULT_FOREGROUND_COLOR)) return foregroundColor;
+  try {
+    const verdict = judge(box, DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, LARGE_LETTERS_GAP);
+    return verdict ? (verdict.dark ? DEFAULT_FOREGROUND_COLOR : DEFAULT_BACKGROUND_COLOR) : foregroundColor;
+  } catch { return foregroundColor; }
 }
 
 /** New text in the ready-made style chosen last, where it was pressed. A size or color picked by hand since then stays. */
-function newTextInStyle(text: TextContent, style: TextStylePreset, document: Document, words: string, readUnder: Ports['readUnder']): TextInStyle {
-  const judge: PhotoForTextStyle['judge'] = (box, light, dark, gap) => {
-    try { return readUnder ? judgeTextInk(box, rect => readUnder(document, rect), light, dark, gap) : null; } catch { return null; }
-  };
+function newTextInStyle(text: TextContent, style: TextStylePreset, document: Document, words: string, judge: PhotoForTextStyle['judge'] | undefined): TextInStyle {
   const worn = textInStyle({ ...text, content: words }, style, { height: document.height, judge, width: document.width }, null, null);
   // Which words will fall where is not known yet, so they get one ink and the shadow it needs.
   const inked = textInStyle({ ...text, content: words }, style, { height: document.height, judge, width: document.width }, { x: 0, y: 0 }, null, true);
@@ -109,6 +108,7 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
   // The session a streamed change produced. Typing, Undo, Redo or another change replaces the
   // session object, so the next drag can never fold into a step it did not start.
   const lastStream = useRef<{ readonly at: number; readonly kind: string; readonly session: TextDraftSession } | null>(null);
+  const cachedSampleRef = useRef<{ readonly documentId: string; readonly revision: number; readonly sample: TextInkSample } | null>(null);
   const change = useCallback((kind: string | null, drag: TextBoxDragMark | undefined, apply: (session: TextDraftSession, joins: boolean) => TextDraftSession) => {
     const edit = editRef.current;
     if (!edit || !sessionRef.current || sessionRef.current.composition) return;
@@ -155,13 +155,13 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
     if (partialTextRange(session.current.currentText.content, session.current.selection)) {
       const { bold, color, fontFamily, fontSize, fontWeight, italic, letterSpacing } = lettering;
       changeLayout({ bold, color, fontFamily, fontSize, fontWeight, italic, letterSpacing });
-    } else {
-      change(null, undefined, () => {
-        const { readable, text } = inStyle(session, preset, photo);
-        lettering = { ...lettering, color: text.color, fontSize: text.fontSize, letterSpacing: text.letterSpacing };
-        return dressTextDraft(session, { currentText: text, readable, style: preset });
-      });
+      return;
     }
+    change(null, undefined, () => {
+      const { readable, text } = inStyle(session, preset, photo);
+      lettering = { ...lettering, color: text.color, fontSize: text.fontSize, letterSpacing: text.letterSpacing };
+      return dressTextDraft(session, { currentText: text, readable, style: preset });
+    });
     const state = useEditorStore.getState();
     followsOptions.current = false;
     try {
@@ -229,17 +229,23 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
   const toggleStyle = useCallback((style: 'bold' | 'italic') => {
     if (!sessionRef.current) return;
     const { currentText: text, selection } = atLiveSelection(sessionRef.current, inputRef?.current).current;
+    const range = partialTextRange(text.content, selection);
     // Letters that differ all turn on first, as in any text editor.
-    const on = textStyleSummary(text, partialTextRange(text.content, selection))[style] !== true;
+    const on = textStyleSummary(text, range)[style] !== true;
     changeLayout(style === 'bold' ? { bold: on, fontWeight: on ? 700 : 400 } : { italic: on });
-    useEditorStore.getState().updateToolOptions(style === 'bold' ? { textBold: on } : { textItalic: on });
+    if (!range) {
+      followsOptions.current = false;
+      try { useEditorStore.getState().updateToolOptions(style === 'bold' ? { textBold: on } : { textItalic: on }); }
+      finally { followsOptions.current = true; }
+    }
   }, [changeLayout, inputRef, sessionRef]);
 
   /** One press of a type key, on the selected letters or on all of them, each from the size and spacing it has; a held key is one step. */
   const stepText = useCallback((step: TextStep) => {
     if (!sessionRef.current) return;
     const { currentText: text, selection } = atLiveSelection(sessionRef.current, inputRef?.current).current;
-    const { fontSize, letterSpacing } = textStyleSummary(text, partialTextRange(text.content, selection));
+    const range = partialTextRange(text.content, selection);
+    const { fontSize, letterSpacing } = textStyleSummary(text, range);
     const { updateToolOptions } = useEditorStore.getState();
     followsOptions.current = false;
     try {
@@ -250,8 +256,8 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
         return;
       }
       changeLayout(steppedLetters(text, step), undefined, (style) => steppedLetters(style, step));
-      // New text starts with what these letters got, as with the fields, unless they differ.
-      if (fontSize === null || letterSpacing === null) return;
+      // New text starts with what these letters got, as with the fields, unless they differ or only part of the text was styled.
+      if (range || fontSize === null || letterSpacing === null) return;
       const next = steppedLetters({ fontSize, letterSpacing }, step);
       updateToolOptions(next.fontSize === undefined ? { textLetterSpacing: next.letterSpacing } : { textFontSize: next.fontSize });
     } finally { followsOptions.current = true; }
@@ -292,8 +298,16 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
     // where the words will be: round the point when they are centred, and back from an edge they will step away from.
     const w = Math.min(bounded ? boxWidth : Infinity, Math.ceil(fontSize * 8), document.width);
     const lead = bounded || options.textAlign === 'left' || options.textAlign === 'justify' ? 0 : options.textAlign === 'right' ? w : Math.round(w / 2);
-    const color = newTextColor(document, { x: Math.max(0, Math.min(x - lead, document.width - w)), y, w,
-      h: Math.min(bounded ? boxHeight : Infinity, Math.ceil(fontSize * options.textLineHeight * (bounded ? 2 : 1)), document.height - y) }, readUnder);
+    const inkBox: RectShape = { x: Math.max(0, Math.min(x - lead, document.width - w)), y, w,
+      h: Math.min(bounded ? boxHeight : Infinity, Math.ceil(fontSize * options.textLineHeight * (bounded ? 2 : 1)), document.height - y) };
+    const asyncSample = state.resourceBridge?.captureCompositeSampleAsync;
+    const cached = cachedSampleRef.current?.documentId === document.id && cachedSampleRef.current.revision === document.revision
+      ? cachedSampleRef.current.sample : null;
+    const syncJudge: PhotoForTextStyle['judge'] | undefined = cached
+      ? (box, light, dark, gap) => judgeTextInkInSample(cached, document.width, document.height, box, light, dark, gap)
+      : asyncSample || !readUnder ? undefined
+      : (box, light, dark, gap) => { try { return judgeTextInk(box, rect => readUnder(document, rect), light, dark, gap); } catch { return null; } };
+    const color = newTextColor(inkBox, syncJudge);
     const layer = createRasterLayer({ name: 'Text', width: document.width, height: document.height });
     const text: TextContent = {
       ...createTextContent(document.width, document.height),
@@ -307,7 +321,7 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
       ...(bounded ? { boxWidth, boxHeight, overflow: 'clip' as const } : {}),
     };
     const style = textStyleInUse(TEXT_STYLE_PRESETS, options, color);
-    const styled = style && newTextInStyle(text, style, document, options.textContent, readUnder);
+    const styled = style && newTextInStyle(text, style, document, options.textContent, syncJudge);
     if (styled) Object.assign(text, styled.text);
     const readable = styled?.readable ?? null;
     layer.text = text;
@@ -317,7 +331,38 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
     setEdit({ bounds: { x: text.x, y: text.y, w: text.boxWidth ?? 160, h: text.boxHeight ?? text.fontSize * text.lineHeight },
       baseContent: text.content, baseRevision: document.revision, currentText: text, documentId: document.id,
       expectedDocument: document, draft: text.content, layerId: layer.id, original: text.content, readable, splices: [], newLayer: layer });
-  }, [readUnder, sessionRef, setEdit]);
+    const wantsAutoColor = state.foregroundColor === DEFAULT_FOREGROUND_COLOR && !state.recentColors.includes(DEFAULT_FOREGROUND_COLOR);
+    if (!cached && asyncSample && (wantsAutoColor || style?.ready)) {
+      const initialColor = text.color;
+      const initialReadable = readable;
+      const placeholderWords = options.textContent;
+      void asyncSample(512).then((sample) => {
+        if (!sample) return;
+        cachedSampleRef.current = { documentId: document.id, revision: document.revision, sample };
+        const liveEdit = editRef.current;
+        const liveSession = sessionRef.current;
+        if (!liveEdit || !liveSession || liveEdit.layerId !== layer.id || liveEdit.documentId !== document.id) return;
+        const current = liveSession.current;
+        if (current.currentText.color !== initialColor || current.currentText.runs?.some((run) => run.style.color !== undefined)
+          || !sameReadableText(current.readable ?? null, initialReadable)) return;
+        const sampleJudge: PhotoForTextStyle['judge'] = (box, light, dark, gap) => judgeTextInkInSample(sample, document.width, document.height, box, light, dark, gap);
+        let nextColor = initialColor;
+        let nextReadable = initialReadable;
+        if (style) {
+          const judged = newTextInStyle({ ...text, color: initialColor }, style, document, placeholderWords, sampleJudge);
+          nextColor = judged.text.color;
+          nextReadable = judged.readable;
+        } else if (wantsAutoColor) {
+          nextColor = newTextColor(inkBox, sampleJudge);
+        }
+        if (nextColor === initialColor && sameReadableText(nextReadable, initialReadable)) return;
+        const reink = (snap: typeof current) => ({ ...snap, currentText: { ...snap.currentText, color: nextColor }, readable: nextReadable });
+        const updated: TextDraftSession = { ...liveSession, current: reink(current), past: liveSession.past.map(reink), future: liveSession.future.map(reink) };
+        sessionRef.current = updated;
+        setEdit({ ...liveEdit, ...shownDraft(updated) });
+      }).catch(() => undefined);
+    }
+  }, [editRef, readUnder, sessionRef, setEdit]);
 
   const actions = {
     previewInlineTextStyle: previewChange, setInlineTextReadable: changeReadable, updateInlineTextStyle: changeLayout,

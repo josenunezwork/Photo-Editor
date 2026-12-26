@@ -69,7 +69,11 @@ function uncompressedText(width: number, height: number): string {
 export function printSizeText(size: FrameSize, dpi: number, unit: SizeUnit): string {
   const paper = unit === 'cm' ? 'cm' : 'in';
   const perUnit = pixelsPerUnit(paper, 1, dpi);
-  return `${dimensionText(numberText(size.width / perUnit), numberText(size.height / perUnit), '')} ${paper}`;
+  const side = (px: number) => {
+    const length = px / perUnit;
+    return length > 0 && length < 0.005 ? '< 0.01' : numberText(length);
+  };
+  return `${dimensionText(side(size.width), side(size.height), '')} ${paper}`;
 }
 
 /** What the new size comes to. `dpi` is the resolution it will have, the photo's own unless the dialog changes it. */

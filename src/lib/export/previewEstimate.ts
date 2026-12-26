@@ -2,8 +2,9 @@ import type { EncodeOptions, ExportFormat, PixelBuffer } from './exportFormats';
 
 /** Stratified tiles keep sky, edges and foreground represented without downsampling texture. */
 export function exportSampleRects(width: number, height: number, format?: ExportFormat) {
-  const edge = Math.min(format === 'png' ? 128 : 256, width, height);
-  const grid = format === 'png' ? 4 : 6;
+  const lossless = format === 'png' || format === 'pdf';
+  const edge = Math.min(lossless ? 128 : 256, width, height);
+  const grid = lossless ? 4 : 6;
   return Array.from({ length: grid * grid }, (_, index) => {
     const column = index % grid, row = Math.floor(index / grid);
     // Different offsets in each cell avoid repeatedly sampling the same horizon or texture band.
@@ -17,7 +18,7 @@ export function exportSampleRects(width: number, height: number, format?: Export
 }
 
 export interface ExportPreviewSample {
-  visible: PixelBuffer;
+  visible?: PixelBuffer;
   tiles?: PixelBuffer[];
   atlas?: PixelBuffer;
   width: number;
@@ -82,7 +83,8 @@ export async function encodeExportSample(
   const probeArea = FIXED_PROBE_EDGE * FIXED_PROBE_EDGE;
   const canProbe = atlas.width >= FIXED_PROBE_EDGE && atlas.height >= FIXED_PROBE_EDGE && atlasArea > probeArea;
   const [blob, measurement, probe, barBytes] = await Promise.all([
-    encode(sample.visible, options), encode(atlas, options),
+    sample.visible ? encode(sample.visible, options) : Promise.resolve(new Blob()),
+    encode(atlas, options),
     canProbe ? encode(cropTopLeft(atlas, FIXED_PROBE_EDGE), options) : Promise.resolve(null),
     encodedBarBytes(barPixels, options, encode),
   ]);
