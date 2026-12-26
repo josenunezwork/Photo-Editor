@@ -2,7 +2,7 @@ import type { MovingPictureFormat, MovingPictureSize } from '@/lib/movingPicture
 
 export const MOVING_PICTURE_COPY = {
   menu: 'Export Moving Picture…',
-  title: 'Export Moving Picture',
+  title: 'Moving Picture',
   movement: 'Movement',
   kinds: {
     'before-after': {

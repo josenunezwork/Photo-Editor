@@ -1,5 +1,5 @@
 import { COMMAND_PHRASES, commandAliasTitle, commandPhraseTitles, normalizeCommandPhrase } from './commandAliases';
-import { commandPaletteSharedNeed } from './commandPaletteCopy';
+import { commandPaletteSharedNeed, commandPaletteVisualGroup } from './commandPaletteCopy';
 import {
   KEYWORD_CONNECTOR_TOKENS,
   fuzzyMatch,
@@ -146,7 +146,7 @@ function indexCommand(command: PaletteCommand, index: number, title: string): In
     halves: halves ? [halves[1]!.toLowerCase(), halves[2]!.toLowerCase()] : [],
     phraseTitles: otherTitles.map(commandAliasTitle),
     searchPhraseKeys: otherTitles.map((other) => searchPhraseKey(command.group, other)),
-    groupWords: wordTexts(command.group),
+    groupWords: [...new Set([...wordTexts(command.group), ...wordTexts(commandPaletteVisualGroup(command))])],
     keywords: new Set(keywordWords),
     toolName: command.group === 'Tools' ? keywordWords.find((word) => !TOOL_KEYWORDS.has(word)) ?? null : null,
     keywordText: ' ' + keywordWords.join(' ') + ' ',
@@ -545,7 +545,7 @@ const RECENT_ROWS = 5;
 /** The heading a row sits under when nothing is typed. */
 export function commandPaletteHomeSection(match: PaletteCommandMatch): string {
   if (!match.command.enabled) return COMMAND_PALETTE_UNAVAILABLE_SECTION;
-  return match.recent ? COMMAND_PALETTE_RECENT_SECTION : match.command.group;
+  return match.recent ? COMMAND_PALETTE_RECENT_SECTION : commandPaletteVisualGroup(match.command);
 }
 
 /** Commands registered outside their menu (Histogram, in View) join it, so each heading appears once. */

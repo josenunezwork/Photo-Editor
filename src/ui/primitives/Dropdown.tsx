@@ -263,7 +263,7 @@ function DropdownItems({ items, beforeSelect, onManagedFocusSelect }: DropdownIt
 }
 
 function DropdownSubmenu({ item, beforeSelect, columns, onManagedFocusSelect, reasonAbove }: DropdownRowProps) {
-  const submenu = useSubmenu();
+  const submenu = useSubmenu(item.label);
   const [subContent, setSubContent] = useState<HTMLDivElement | null>(null);
   const subScroll = useMenuScrollCue(subContent, item.children?.length ?? 0);
   const { reason, refused, rowProps } = dropdownItemRefusal(item);
