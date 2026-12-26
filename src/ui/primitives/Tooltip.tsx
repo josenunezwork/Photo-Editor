@@ -161,24 +161,24 @@ function TooltipRoot({ children, content, detail, letterKeys = false, more, onOp
     window.addEventListener('keydown', yieldEscape, true);
     return () => window.removeEventListener('keydown', yieldEscape, true);
   }, [inLayer, pinned, shown]);
+  const dismissPinned = useCallback((suppressHover: boolean) => {
+    if (suppressHover) pressed.current = true;
+    setPinned(false);
+    setInternalOpen(false);
+    setYielded(true);
+    tellCaller.current?.(false);
+  }, []);
   useEffect(() => {
     if (!pinned) return undefined;
-    const dismiss = (suppressHover: boolean) => {
-      if (suppressHover) pressed.current = true;
-      setPinned(false);
-      setInternalOpen(false);
-      setYielded(true);
-      tellCaller.current?.(false);
-    };
     const onOutside = (event: PointerEvent) => {
       if (event.target instanceof Node && triggerNow.current?.contains(event.target)) return;
-      dismiss(false);
+      dismissPinned(false);
     };
     const onEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.isComposing) return;
       event.preventDefault();
       event.stopPropagation();
-      flushSync(() => dismiss(true));
+      flushSync(() => dismissPinned(true));
     };
     window.addEventListener('pointerdown', onOutside, true);
     window.addEventListener('keydown', onEscape, true);
@@ -186,7 +186,7 @@ function TooltipRoot({ children, content, detail, letterKeys = false, more, onOp
       window.removeEventListener('pointerdown', onOutside, true);
       window.removeEventListener('keydown', onEscape, true);
     };
-  }, [pinned]);
+  }, [dismissPinned, pinned]);
 
   return (
     <TooltipPrimitive.Root
@@ -237,11 +237,7 @@ function TooltipRoot({ children, content, detail, letterKeys = false, more, onOp
             setPinned(true);
             onOpenChange?.(true);
           } else {
-            pressed.current = true;
-            setPinned(false);
-            setInternalOpen(false);
-            setYielded(true);
-            onOpenChange?.(false);
+            dismissPinned(true);
           }
         } : undefined}
         onContextMenu={() => { pressed.current = true; setInternalOpen(false); setPinned(false); }}

@@ -92,7 +92,7 @@ you see, **This layer** only at the chosen layer. While you point, a dashed line
 
 ## Make the edge better
 
-With something selected, **Select ▸ Refine Edge…** (⌥⌘R) opens the **Refine Selection** panel over the photo (before you select, disabled **Refine Selection** stands in its place):
+With something selected, **Select ▸ Refine Edge…** (⌥⌘R) opens the **Refine Selection** panel over the photo (before that, **Refine Selection** is gray):
 
 ![The Hair Brush beside a woman's curls: what is not selected lies under red, and the Refine Selection panel stands at the left](../screenshots/selections-refine-edge.webp)
 
