@@ -33,47 +33,49 @@ export function photoSquare(frame: PromptFrame, left: number, top: number, side:
   return out;
 }
 
-/** How far around an outline the three looks of {@link isMostlyPerson} reach, in its longer sides. */
-const PERSON_LOOKS = [1.15, 2.2, 4] as const;
 /** What the model says of one share, without the little it gives to everything. */
 const beyondNothing = (share: number) => Math.max(0, share - 1.5 * NOTHING);
 
 /**
  * Whether an outline is mostly a person or a part of one, such as a face or an arm. The model is asked about the
  * outline with less and more of what is around it, and what two of the three looks see counts, for in one of them a
- * dog may read as hair and a clay cup as skin. Much skin alone is somebody's, if the widest look sees some of it too:
- * there a clay cup is a cup. A shoe, a bag or a dress is clothes and stays a thing; clothes with skin or hair in them
- * are somebody, and so is a tall figure in clothes seen from behind. What the model often misses: a leg with nobody
- * above it, and an arm in the dark.
+ * dog may read as hair and a clay cup as skin. A shoe, a bag or a dress is clothes and stays a thing; clothes with skin
+ * or hair in them are somebody, and so is a tall figure in clothes seen from behind.
+ *
+ * Much skin alone is somebody's too. A hand or an arm with nobody beside it the model knows best when the outline is all
+ * there is, on gray. A clay cup is skin to it there as well, but not in the widest look, which must see some skin.
+ * A leg with nobody above it, it mostly misses.
  */
 export async function isMostlyPerson(frame: PromptFrame, bits: Uint32Array, scores: (square: Uint8Array) => Promise<Float32Array>): Promise<boolean> {
   const box = outlineBox(bits);
   if (!box) return false;
   const across = frame.width / THING_PLANE, down = frame.height / THING_PLANE;
   const wide = (box.right - box.left) * across, tall = (box.bottom - box.top) * down;
-  const looks: { hair: number; skin: number; clothes: number }[] = [];
-  for (const reach of PERSON_LOOKS) {
+  /** One look, `reach` times the outline's longer side wide; with `isAlone` all but the outline is gray. */
+  const lookAt = async (reach: number, isAlone = false) => {
     const side = Math.max(wide, tall) * reach, left = ((box.left + box.right) * across - side) / 2, top = ((box.top + box.bottom) * down - side) / 2;
-    const answer = await scores(photoSquare(frame, left, top, side));
+    const square = photoSquare(frame, left, top, side), inside: number[] = [];
+    for (let v = 0; v < PEOPLE_LOOK; v++) for (let u = 0; u < PEOPLE_LOOK; u++) {
+      const x = Math.floor((left + ((u + 0.5) * side) / PEOPLE_LOOK) / across), y = Math.floor((top + ((v + 0.5) * side) / PEOPLE_LOOK) / down), at = v * PEOPLE_LOOK + u;
+      if (x >= 0 && y >= 0 && x < THING_PLANE && y < THING_PLANE && hasCell(bits, y * THING_PLANE + x)) inside.push(at);
+      else if (isAlone) square.fill(128, at * 4, at * 4 + 3);
+    }
+    const answer = await scores(square);
     // Each class added up over the outline.
     const within = new Float32Array(CLASSES);
-    let cells = 0;
-    for (let v = 0; v < PEOPLE_LOOK; v++) for (let u = 0; u < PEOPLE_LOOK; u++) {
-      const x = Math.floor((left + ((u + 0.5) * side) / PEOPLE_LOOK) / across), y = Math.floor((top + ((v + 0.5) * side) / PEOPLE_LOOK) / down);
-      if (x < 0 || y < 0 || x >= THING_PLANE || y >= THING_PLANE || !hasCell(bits, y * THING_PLANE + x)) continue;
-      const at = (v * PEOPLE_LOOK + u) * CLASSES;
+    for (const at of inside) {
       let highest = -Infinity, sum = 0;
-      for (let k = 0; k < CLASSES; k++) highest = Math.max(highest, answer[at + k]!);
-      for (let k = 0; k < CLASSES; k++) sum += Math.exp(answer[at + k]! - highest);
-      for (let k = 0; k < CLASSES; k++) within[k]! += Math.exp(answer[at + k]! - highest) / sum;
-      cells++;
+      for (let k = 0; k < CLASSES; k++) highest = Math.max(highest, answer[at * CLASSES + k]!);
+      for (let k = 0; k < CLASSES; k++) sum += Math.exp(answer[at * CLASSES + k]! - highest);
+      for (let k = 0; k < CLASSES; k++) within[k]! += Math.exp(answer[at * CLASSES + k]! - highest) / sum;
     }
-    const [hair, body, face, clothes] = [1, 2, 3, 4].map((k) => within[k]! / Math.max(1, cells)) as [number, number, number, number];
-    looks.push({ hair: beyondNothing(hair), skin: beyondNothing(body) + beyondNothing(face), clothes });
-  }
-  const inTwo = (of: (look: (typeof looks)[number]) => number) => looks.map(of).sort((a, b) => a - b)[1]!;
+    const [hair, body, face, clothes] = [1, 2, 3, 4].map((k) => within[k]! / Math.max(1, inside.length)) as [number, number, number, number];
+    return { hair: beyondNothing(hair), skin: beyondNothing(body) + beyondNothing(face), clothes };
+  };
+  const widest = await lookAt(4), looks = [await lookAt(1.15), await lookAt(2.2), widest];
+  const inTwo = (of: (look: typeof widest) => number) => looks.map(of).sort((a, b) => a - b)[1]!;
   const skin = inTwo((look) => look.skin), clothes = inTwo((look) => look.clothes);
-  return (skin >= 0.3 && looks.at(-1)!.skin >= 0.1)
+  return (widest.skin >= 0.1 && (skin >= 0.3 || (await lookAt(2.2, true)).skin >= 0.5))
     || inTwo(({ hair }) => hair) >= 0.5
     || (clothes >= 0.5 && inTwo((look) => look.skin + look.hair) >= 0.05) || (clothes >= 0.3 && skin >= 0.12)
     || (tall >= 2.5 * wide && looks.some((look) => look.clothes >= 0.4));

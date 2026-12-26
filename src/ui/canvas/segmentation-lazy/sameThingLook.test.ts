@@ -19,12 +19,15 @@ const finder = {
     decode: async (points, read) => { const logits = Float32Array.from({ length: CELLS }, (_, cell) => (isThing(cell) ? 4 : -4)); points.forEach((_, index) => read(index, logits, Float32Array.of(0.95))); },
   }),
 } as Pick<PromptSegmentationRuntime, 'visit'> as PromptSegmentationRuntime;
-/** The people model, seeing one of its classes everywhere: 2 is a body's skin, 4 is clothes. */
-const seeing = (seen: number) => ({ classScores: async () => Float32Array.from({ length: CELLS * 6 }, (_, at) => (at % 6 === seen ? 8 : 0)) });
+/** The people model, whose six classes are nothing, hair, a body's skin, a face, clothes and other: how much it sees of each in a photo, and in an outline alone on gray. */
+const seeing = (inPhoto: readonly number[], alone = inPhoto) => ({ classScores: async (square: Uint8Array) =>
+  Float32Array.from({ length: CELLS * 6 }, (_, at) => (square[0] === 128 ? alone : inPhoto)[at % 6]!) });
+const SKIN = [0, 0, 8, 0, 0, 0], CLOTHES = [0, 0, 0, 0, 8, 0], NOTHING = [8, 0, 0, 0, 0, 0], HARDLY_SKIN = [2, 0, 1, 0, 0, 0];
 
-it('takes bare skin with nothing beside it for somebody, however alike it is, and clothes alone for a thing', async () => {
-  const [skin, clothes] = [seeing(2), seeing(4)], marked = (await printMarkedThing(finder, frame, bits))!;
-  expect([await isSomebody(skin, frame, bits, never), await isSomebody(clothes, frame, bits, never)]).toEqual([true, false]);
+it('takes bare skin with nothing beside it for somebody, however alike it is, and clothes or a cup like skin for a thing', async () => {
+  const skin = seeing(SKIN), clothes = seeing(CLOTHES), marked = (await printMarkedThing(finder, frame, bits))!;
+  const isTaken = [skin, seeing(HARDLY_SKIN, SKIN), clothes, seeing(NOTHING, SKIN)].map((people) => isSomebody(people, frame, bits, never));
+  expect(await Promise.all(isTaken)).toEqual([true, true, false, false]);
   expect(await findSameThing(finder, skin, marked, frame, never)).toBeNull();
   expect(await findSameThing(finder, clothes, marked, frame, never)).toEqual({ bits, isSure: true });
 });
