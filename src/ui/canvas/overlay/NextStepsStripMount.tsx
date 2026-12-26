@@ -16,6 +16,7 @@ import {
   toolQuietsNextStepsStrip,
 } from '@/lib/shell/nextStepsStrip';
 import { badgeSteps, pixelLayerSteps, type ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
+import { openScreenshotStudio, useScreenshotStudio } from '@/lib/shell/screenshotState';
 import { requestShopReady, useShopReadyOpen } from '@/lib/shell/shopReadyState';
 import { findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -26,9 +27,10 @@ import { personCommands } from '@/ui/layout/menuBar/personCommands';
 import { BadgeColorSwatch } from './BadgeColorSwatch';
 import { NEXT_STEPS_STRIP_PORTAL_ID } from './canvasCornerSeats';
 import { NextStepsStrip } from './NextStepsStrip';
-import { BADGE_WORDS_ID, COPY_SELECTED_ID, MEND_SELECTION_ID, SHOP_READY_ID } from './stepGlyphs';
+import { BADGE_WORDS_ID, COPY_SELECTED_ID, MEND_SELECTION_ID, SCREENSHOT_ID, SHOP_READY_ID } from './stepGlyphs';
 import { usePixelLayerKind } from './usePixelLayerKind';
 import { auditionPlace } from './useStepPreview';
+import { SCREENSHOT_OFFER_LABEL, SCREENSHOT_OFFER_RATIONALE, ScreenshotOfferBar, useUntouchedScreenshot } from './useUntouchedScreenshot';
 import { badgeWordsStep, isNumbered, useWholeBadge } from './useWholeBadge';
 
 /** The open photo's id while nothing has been done to it and it looks like one product on a plain backdrop. */
@@ -95,6 +97,7 @@ export function NextStepsStripMount({
   visible,
 }: NextStepsStripMountProps) {
   const [collapsed, setCollapsed] = useState(loadNextStepsStripCollapsed);
+  const [dismissedScreenshotKey, setDismissedScreenshotKey] = useState<string | null>(null);
   const [portal, setPortal] = useState<HTMLElement | null>(null);
   // MAGIC2 N4 — while an Ask draft or engine result is on the photo, waiting
   // for Keep, the strip steps aside: its suggestions would act on the photo
@@ -103,9 +106,12 @@ export function NextStepsStripMount({
   const draftOnPhoto = useCanvasDraftPresent();
   const cutoutMending = useCutoutMending();
   const shopReadyOpen = useShopReadyOpen();
-  const productPhoto = useUntouchedProductPhoto(visible);
+  const screenshotOpen = useScreenshotStudio((state) => state.open);
+  const activeDocKey = useEditorStore((state) => (state.document ? `${state.document.id}:${state.document.revision}` : null));
+  const isScreenshot = useUntouchedScreenshot(visible && !screenshotOpen && dismissedScreenshotKey !== activeDocKey);
+  const productPhoto = useUntouchedProductPhoto(visible && !isScreenshot);
   // Photo corrections are offered for pixels; some pixels are no photo, or are one that has yet to find its place.
-  const offersCorrections = !productPhoto && suggestions.some(({ preview }) => preview?.kind === 'auto' || preview?.kind === 'look');
+  const offersCorrections = !productPhoto && !isScreenshot && suggestions.some(({ preview }) => preview?.kind === 'auto' || preview?.kind === 'look');
   const layerKind = usePixelLayerKind(visible && offersCorrections);
   const commands = useSyncExternalStore(personCommands.subscribe, personCommands.get);
   // Every suggestion would act on the document under text that is still being typed.
@@ -129,6 +135,13 @@ export function NextStepsStripMount({
     if (!hasSelection) {
       const own = layerKind ? pixelLayerSteps(layerKind.kind, commands, layerKind.hasMask) : [];
       if (own.length > 0) return own;
+      if (isScreenshot) {
+        return [{
+          command: { id: SCREENSHOT_ID, title: SCREENSHOT_OFFER_LABEL, group: 'Image', enabled: true, run: openScreenshotStudio },
+          label: SCREENSHOT_OFFER_LABEL,
+          rationale: SCREENSHOT_OFFER_RATIONALE,
+        }, ...suggestions];
+      }
       return productPhoto ? [{
         command: { id: SHOP_READY_ID, title: 'Make Shop-Ready', group: 'Image', enabled: true, run: requestShopReady },
         label: 'Make Shop-Ready',
@@ -149,7 +162,7 @@ export function NextStepsStripMount({
       label: CLIPBOARD_SELECTION_COPY.action,
       rationale: 'Copy what the photo shows inside the selection.',
     }, ...suggestions.slice(at)];
-  }, [badge, commands, hasSelection, layerKind, productPhoto, suggestions]);
+  }, [badge, commands, hasSelection, isScreenshot, layerKind, productPhoto, suggestions]);
 
   useEffect(() => {
     setPortal(globalThis.document.getElementById(NEXT_STEPS_STRIP_PORTAL_ID));
@@ -198,8 +211,12 @@ export function NextStepsStripMount({
     }
   }, []);
 
-  if (!portal || !visible || draftOnPhoto || cutoutMending || shopReadyOpen || askOpen || typingOnCanvas) {
+  if (!portal || !visible || draftOnPhoto || cutoutMending || shopReadyOpen || screenshotOpen || typingOnCanvas) {
     return null;
+  }
+
+  if (askOpen) {
+    return isScreenshot ? <ScreenshotOfferBar onDismiss={() => setDismissedScreenshotKey(activeDocKey)} portal={portal} /> : null;
   }
 
   return createPortal(
@@ -218,7 +235,7 @@ export function NextStepsStripMount({
       onMoreActions={onMoreActions}
       onPreview={previewSuggestion}
       onRun={(suggestion) => {
-        if ([BADGE_WORDS_ID, COPY_SELECTED_ID, MEND_SELECTION_ID, SHOP_READY_ID].includes(suggestion.command.id)) void suggestion.command.run();
+        if ([BADGE_WORDS_ID, COPY_SELECTED_ID, MEND_SELECTION_ID, SCREENSHOT_ID, SHOP_READY_ID].includes(suggestion.command.id)) void suggestion.command.run();
         else if (suggestion.edits === 'text') {
           const { activeLayerId, document } = useEditorStore.getState();
           if (!document || !activeLayerId || !canvasActionsRef.current?.editActiveTextOnCanvas?.(document.id, activeLayerId)) onRun(suggestion);

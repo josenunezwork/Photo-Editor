@@ -1,4 +1,4 @@
-# Draft ADR: Ask works by hand on a photo that the person sends
+# ADR 2130 — Draft ADR: Ask works by hand on a photo that the person sends
 
 Date: 2026-12-26. Status: accepted; the owner asked that AI should be able to use the freehand tools, and the limits
 below were decided while it was built. It opens the door that `draft-hand` left closed.
