@@ -9,11 +9,13 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
+  type RefObject,
 } from 'react';
 import { Eye, Minus, Plus, SlidersHorizontal } from 'lucide-react';
 
@@ -57,18 +59,21 @@ import {
   DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_RESET_BUTTON_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
+  DIALOG_SUBMIT_REASON_CLASS,
 } from '@/ui/primitives/dialogLayout';
 
 import { commitPortraitTouchUp, resolvePortraitPlacement } from './touchUpPortraitCommit';
 import { TOUCH_UP_PORTRAIT_COPY as COPY } from './touchUpPortraitCopy';
 import { useDialogVisit } from './useDialogVisit';
 
-type ToolSection = 'spots' | 'skin' | 'underEyes' | 'teeth' | 'eyes';
+type PhotoTool = 'spots' | 'underEyes' | 'teeth' | 'eyes';
+type SliderKey = PhotoTool | 'skin';
 
 const PREVIEW_MAX_EDGE = 1280;
 const ACTUAL_TILE_MARGIN = 96;
 const ACTUAL_TILE_MAX_W = 1280;
 const ACTUAL_TILE_MAX_H = 960;
+const UNION_READBACK_MAX_PIXELS = 4_000_000;
 const DIALOG_WIDTH_CLASS = 'w-[min(1040px,calc(100vw-32px))]';
 
 const DEFAULT_STRENGTHS: PortraitTouchUpStrengths = {
@@ -106,6 +111,20 @@ function ownedArrayBuffer(bytes: Uint8Array): ArrayBuffer {
     return bytes.buffer;
   }
   return bytes.slice().buffer;
+}
+
+function sliceRegion(
+  union: { readonly x: number; readonly y: number; readonly width: number; readonly data: Uint8Array },
+  rect: PortraitPixelRect,
+): PortraitSourceRegion {
+  const out = new Uint8Array(rect.w * rect.h * 4);
+  const ox = rect.x - union.x;
+  const oy = rect.y - union.y;
+  for (let y = 0; y < rect.h; y += 1) {
+    const srcOff = ((oy + y) * union.width + ox) * 4;
+    out.set(union.data.subarray(srcOff, srcOff + rect.w * 4), y * rect.w * 4);
+  }
+  return { x: rect.x, y: rect.y, width: rect.w, height: rect.h, rgba: out.buffer };
 }
 
 /**
@@ -153,19 +172,24 @@ async function readPreviewUpToAnchor(
 }
 
 interface TouchUpPortraitBodyProps {
+  readonly firstToolRef: RefObject<HTMLButtonElement>;
   readonly open: boolean;
   readonly onClose: () => void;
+  readonly onDrawingChange: (drawing: boolean) => void;
   readonly onSubtitle: (text: string) => void;
   readonly registerFooter: (node: React.ReactNode) => void;
 }
 
 function TouchUpPortraitBody({
+  firstToolRef,
   open,
   onClose,
+  onDrawingChange,
   onSubtitle,
   registerFooter,
 }: TouchUpPortraitBodyProps) {
   const actions = useCanvasActions();
+  const applyReasonId = useId();
   const [sourceDocument] = useState(() => useEditorStore.getState().document);
   const placement = useMemo(
     () => (sourceDocument ? resolvePortraitPlacement(sourceDocument) : null),
@@ -177,7 +201,7 @@ function TouchUpPortraitBody({
   const [showProgressBar, setShowProgressBar] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
 
-  const [activeSection, setActiveSection] = useState<ToolSection>('spots');
+  const [activeTool, setActiveTool] = useState<PhotoTool>('spots');
   const [strengths, setStrengths] = useState<PortraitTouchUpStrengths>(DEFAULT_STRENGTHS);
   const [initialAutoSpots, setInitialAutoSpots] = useState<readonly PortraitSpotMark[]>([]);
   const [spots, setSpots] = useState<readonly PortraitSpotMark[]>([]);
@@ -197,6 +221,8 @@ function TouchUpPortraitBody({
   const [showingMarks, setShowingMarks] = useState(true);
   const [hoveredSpotId, setHoveredSpotId] = useState<string | null>(null);
   const [pointerNorm, setPointerNorm] = useState<PortraitPoint | null>(null);
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const [isPanning, setIsPanning] = useState(false);
   const [previewDims, setPreviewDims] = useState<{ readonly width: number; readonly height: number } | null>(null);
   const [actualTileBox, setActualTileBox] = useState<{
     readonly x: number;
@@ -222,6 +248,7 @@ function TouchUpPortraitBody({
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
   const spaceHeldRef = useRef(false);
+  spaceHeldRef.current = spaceHeld;
   const panDragRef = useRef<{ pointerId: number; x: number; y: number; scrollLeft: number; scrollTop: number } | null>(null);
 
   const activeStrokeRef = useRef<{ readonly id: string; readonly radius: number; points: PortraitPoint[] } | null>(null);
@@ -234,6 +261,11 @@ function TouchUpPortraitBody({
   const tileTimerRef = useRef<number | null>(null);
 
   const isBusy = phase === 'loading' || phase === 'applying';
+  const isDrawingStroke = draftStroke !== null;
+
+  useEffect(() => {
+    onDrawingChange(isDrawingStroke);
+  }, [isDrawingStroke, onDrawingChange]);
 
   const allStrokes = useMemo(
     () => (draftStroke ? [...underEyeStrokes, draftStroke] : underEyeStrokes),
@@ -299,19 +331,26 @@ function TouchUpPortraitBody({
     setUnderEyeRadius(defaultUnderEyeBrushRadius(skinFraction, sourceDocument.width, sourceDocument.height, meanIris));
   }, [measuredEyes, skinFraction, sourceDocument, underEyeSizeCustom]);
 
-  // Keyboard shortcuts: `[` / `]` resize active brush/spot radius, Space pans in 100% zoom.
+  // Keyboard shortcuts: `[` / `]` resize brush/spot, Space pans in 100%, Escape cancels an in-progress stroke first.
   const stepActiveRadius = useCallback((factor: number) => {
-    if (activeSection === 'underEyes') {
+    if (activeTool === 'underEyes') {
       setUnderEyeSizeCustom(true);
       setUnderEyeRadius((prev) => Math.min(MAX_UNDER_EYE_RADIUS, Math.max(MIN_UNDER_EYE_RADIUS, prev * factor)));
-    } else if (activeSection === 'spots') {
+    } else if (activeTool === 'spots') {
       setSpotRadius((prev) => Math.min(MAX_MANUAL_SPOT_RADIUS, Math.max(MIN_MANUAL_SPOT_RADIUS, prev * factor)));
     }
-  }, [activeSection]);
+  }, [activeTool]);
 
   useEffect(() => {
     if (!open || phase !== 'ready') return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && activeStrokeRef.current) {
+        event.preventDefault();
+        event.stopPropagation();
+        activeStrokeRef.current = null;
+        setDraftStroke(null);
+        return;
+      }
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
       if (event.key === '[') {
         event.preventDefault();
@@ -319,19 +358,20 @@ function TouchUpPortraitBody({
       } else if (event.key === ']') {
         event.preventDefault();
         stepActiveRadius(1 / 0.84);
-      } else if (event.code === 'Space' && zoomModeRef.current === 'actual') {
-        spaceHeldRef.current = true;
+      } else if (event.code === 'Space' && zoomModeRef.current === 'actual' && !event.repeat) {
+        event.preventDefault();
+        setSpaceHeld(true);
       }
     };
     const onKeyUp = (event: KeyboardEvent) => {
-      if (event.code === 'Space') spaceHeldRef.current = false;
+      if (event.code === 'Space') setSpaceHeld(false);
     };
-    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('keyup', onKeyUp);
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keyup', onKeyUp);
-      spaceHeldRef.current = false;
+      setSpaceHeld(false);
     };
   }, [open, phase, stepActiveRadius]);
 
@@ -415,7 +455,6 @@ function TouchUpPortraitBody({
       || !sourceDocument
       || !previewDims
     ) return;
-    // Skip redundant 1:1 tile when the preview is already at native photo resolution.
     if (sourceDocument.width <= previewDims.width && sourceDocument.height <= previewDims.height) return;
 
     const viewW = Math.max(1, stage.clientWidth);
@@ -491,8 +530,6 @@ function TouchUpPortraitBody({
         return;
       }
 
-      // If visible overlays sit above the active layer, sample only up to the active layer so
-      // upper text/frames/color grades are never baked into preview or retouch layers.
       let sample: { readonly width: number; readonly height: number; readonly data: Uint8Array } | null = null;
       if (placement.hasVisibleLayersAbove && placement.anchorLayerId) {
         sample = await readPreviewUpToAnchor(sourceDocument, placement.anchorLayerId, PREVIEW_MAX_EDGE, controller.signal);
@@ -566,7 +603,6 @@ function TouchUpPortraitBody({
     window.requestAnimationFrame(() => {
       const stage = stageRef.current;
       if (!stage) return;
-      // Focus on the first clicked eye, tooth, or photo center while allowing full scroll to (0, 0).
       const focusNorm = eyeClicks[0] ?? teethClicks[0] ?? spots[0] ?? { x: 0.5, y: 0.45 };
       const fx = focusNorm.x * sourceDocument.width;
       const fy = focusNorm.y * sourceDocument.height;
@@ -576,12 +612,26 @@ function TouchUpPortraitBody({
     });
   }, [eyeClicks, scheduleActualTile, sourceDocument, spots, teethClicks]);
 
-  const setSlider = useCallback((section: ToolSection, value: number) => {
-    setActiveSection(section);
+  const setSlider = useCallback((section: SliderKey, value: number) => {
+    if (section !== 'skin') setActiveTool(section);
     setStrengths((prev) => ({ ...prev, [section]: value }));
   }, []);
 
+  const isAtDefault = useMemo(() => (
+    strengths.spots === DEFAULT_STRENGTHS.spots
+    && strengths.skin === DEFAULT_STRENGTHS.skin
+    && strengths.underEyes === DEFAULT_STRENGTHS.underEyes
+    && strengths.teeth === DEFAULT_STRENGTHS.teeth
+    && strengths.eyes === DEFAULT_STRENGTHS.eyes
+    && spots.length === initialAutoSpots.length
+    && spots.every((s, idx) => s.id === initialAutoSpots[idx]?.id)
+    && underEyeStrokes.length === 0
+    && teethClicks.length === 0
+    && eyeClicks.length === 0
+  ), [eyeClicks.length, initialAutoSpots, spots, strengths, teethClicks.length, underEyeStrokes.length]);
+
   const resetAll = useCallback(() => {
+    if (isBusy || isAtDefault) return;
     setStrengths(DEFAULT_STRENGTHS);
     setSpots(initialAutoSpots);
     setUnderEyeStrokes([]);
@@ -591,8 +641,9 @@ function TouchUpPortraitBody({
     setMeasuredEyes([]);
     setTeethFoundPixels(0);
     setUnderEyeSizeCustom(false);
+    setShowingBefore(false);
     setErrorText(null);
-  }, [initialAutoSpots]);
+  }, [initialAutoSpots, isAtDefault, isBusy]);
 
   const cancelAndClose = useCallback(() => {
     abortRef.current?.abort();
@@ -601,13 +652,20 @@ function TouchUpPortraitBody({
     onClose();
   }, [onClose]);
 
+  const hasAnyMarks = spots.length > 0 || underEyeStrokes.length > 0 || teethClicks.length > 0 || eyeClicks.length > 0;
+
   const hasActiveEdits = useMemo(() => (
     (spots.length > 0 && strengths.spots > 0)
     || (skinFraction > 0.005 && strengths.skin > 0)
     || (underEyeStrokes.length > 0 && strengths.underEyes > 0)
-    || (teethClicks.length > 0 && strengths.teeth > 0)
+    || (teethClicks.length > 0 && teethFoundPixels > 0 && strengths.teeth > 0)
     || (eyeClicks.length > 0 && strengths.eyes > 0)
-  ), [eyeClicks.length, skinFraction, spots.length, strengths, teethClicks.length, underEyeStrokes.length]);
+  ), [eyeClicks.length, skinFraction, spots.length, strengths, teethClicks.length, teethFoundPixels, underEyeStrokes.length]);
+
+  // If edits become inactive (e.g., user cleared the last spot on a no-skin photo), exit Before cleanly.
+  useEffect(() => {
+    if (!hasActiveEdits && showingBefore) setShowingBefore(false);
+  }, [hasActiveEdits, showingBefore]);
 
   const applyTouchUp = useCallback(async () => {
     if (!sourceDocument || !placement || phase !== 'ready' || !hasActiveEdits) return;
@@ -629,7 +687,6 @@ function TouchUpPortraitBody({
     setPhase('applying');
     setProgress({ fraction: 0.06, step: COPY.reading });
 
-    // Let React paint the busy state before touching the GPU so Cancel stays responsive.
     await yieldPaintFrame();
     if (controller.signal.aborted) return;
 
@@ -644,71 +701,90 @@ function TouchUpPortraitBody({
       const fullW = sourceDocument.width;
       const fullH = sourceDocument.height;
       const planned = planPortraitFullResRegions(fullW, fullH, stateInput);
-      const needsAnyRaster = planned.spots.length > 0
-        || planned.underEyes !== null
-        || planned.eyes.length > 0
-        || planned.teeth !== null;
+      const allRects: PortraitPixelRect[] = [
+        ...planned.spots,
+        ...(planned.underEyes ? [planned.underEyes] : []),
+        ...planned.eyes,
+        ...(planned.teeth ? [planned.teeth] : []),
+      ];
 
       let built;
-      if (!needsAnyRaster) {
-        // Skin-only: zero full-res pixel readback needed!
+      if (allRects.length === 0) {
         built = await client.buildFullResRegions(
           fullW,
           fullH,
           {},
           stateInput,
           controller.signal,
-          (p) => {
-            if (!controller.signal.aborted) setProgress({ fraction: 0.15 + p.fraction * 0.65, step: p.step });
-          },
+          (p) => { if (!controller.signal.aborted) setProgress({ fraction: 0.15 + p.fraction * 0.65, step: p.step }); },
         );
       } else {
-        // Read only compact per-feature regions up to the active layer, yielding between regions so
-        // 24 MP Apply never stalls the main thread and Cancel stays instant.
         const anchorId = placement.anchorLayerId;
-        const readOne = async (rect: PortraitPixelRect): Promise<PortraitSourceRegion | null> => {
-          if (!anchorId || controller.signal.aborted) return null;
-          const pixels = readSeenUpTo(sourceDocument, anchorId, rect);
-          await yieldMacrotask();
-          if (!pixels || controller.signal.aborted) return null;
-          return {
-            x: rect.x,
-            y: rect.y,
-            width: pixels.width,
-            height: pixels.height,
-            rgba: ownedArrayBuffer(pixels.data),
-          };
-        };
-
         let regionReadOk = Boolean(anchorId);
-        const spotRegions: PortraitSourceRegion[] = [];
+        let spotRegions: PortraitSourceRegion[] = [];
         let underEyesRegion: PortraitSourceRegion | undefined;
-        const eyeRegions: PortraitSourceRegion[] = [];
+        let eyeRegions: PortraitSourceRegion[] = [];
         let teethRegion: PortraitSourceRegion | undefined;
 
-        if (regionReadOk) {
-          for (const rect of planned.spots) {
-            const reg = await readOne(rect);
-            if (!reg) { regionReadOk = false; break; }
-            spotRegions.push(reg);
+        // When all active regions lie inside one compact face box (<= 4M px), perform ONE GPU readback
+        // instead of flushing WebGL2 readPixels 4-6 separate times.
+        if (regionReadOk && anchorId) {
+          let ux0 = fullW;
+          let uy0 = fullH;
+          let ux1 = 0;
+          let uy1 = 0;
+          for (const r of allRects) {
+            ux0 = Math.min(ux0, r.x);
+            uy0 = Math.min(uy0, r.y);
+            ux1 = Math.max(ux1, r.x + r.w);
+            uy1 = Math.max(uy1, r.y + r.h);
           }
-        }
-        if (regionReadOk && planned.underEyes) {
-          const reg = await readOne(planned.underEyes);
-          if (!reg) regionReadOk = false;
-          else underEyesRegion = reg;
-        }
-        if (regionReadOk) {
-          for (const rect of planned.eyes) {
-            const reg = await readOne(rect);
-            if (!reg) { regionReadOk = false; break; }
-            eyeRegions.push(reg);
+          const unionW = ux1 - ux0;
+          const unionH = uy1 - uy0;
+          if (allRects.length > 1 && unionW * unionH <= UNION_READBACK_MAX_PIXELS) {
+            const unionPixels = readSeenUpTo(sourceDocument, anchorId, { x: ux0, y: uy0, w: unionW, h: unionH });
+            await yieldMacrotask();
+            if (controller.signal.aborted) return;
+            if (unionPixels) {
+              const union = { x: ux0, y: uy0, width: unionPixels.width, data: unionPixels.data };
+              spotRegions = planned.spots.map((r) => sliceRegion(union, r));
+              if (planned.underEyes) underEyesRegion = sliceRegion(union, planned.underEyes);
+              eyeRegions = planned.eyes.map((r) => sliceRegion(union, r));
+              if (planned.teeth) teethRegion = sliceRegion(union, planned.teeth);
+            } else {
+              regionReadOk = false;
+            }
+          } else {
+            const readOne = async (rect: PortraitPixelRect): Promise<PortraitSourceRegion | null> => {
+              if (controller.signal.aborted) return null;
+              const pixels = readSeenUpTo(sourceDocument, anchorId, rect);
+              await yieldMacrotask();
+              if (!pixels || controller.signal.aborted) return null;
+              return { x: rect.x, y: rect.y, width: pixels.width, height: pixels.height, rgba: ownedArrayBuffer(pixels.data) };
+            };
+            for (const rect of planned.spots) {
+              const reg = await readOne(rect);
+              if (!reg) { regionReadOk = false; break; }
+              spotRegions.push(reg);
+            }
+            if (regionReadOk && planned.underEyes) {
+              const reg = await readOne(planned.underEyes);
+              if (!reg) regionReadOk = false;
+              else underEyesRegion = reg;
+            }
+            if (regionReadOk) {
+              for (const rect of planned.eyes) {
+                const reg = await readOne(rect);
+                if (!reg) { regionReadOk = false; break; }
+                eyeRegions.push(reg);
+              }
+            }
+            if (regionReadOk && planned.teeth) {
+              const reg = await readOne(planned.teeth);
+              if (!reg) regionReadOk = false;
+              else teethRegion = reg;
+            }
           }
-        }
-        if (regionReadOk && planned.teeth) {
-          const reg = await readOne(planned.teeth);
-          if (!reg) regionReadOk = false;
-          else teethRegion = reg;
         }
         if (controller.signal.aborted) return;
 
@@ -725,12 +801,9 @@ function TouchUpPortraitBody({
             regions,
             stateInput,
             controller.signal,
-            (p) => {
-              if (!controller.signal.aborted) setProgress({ fraction: 0.2 + p.fraction * 0.6, step: p.step });
-            },
+            (p) => { if (!controller.signal.aborted) setProgress({ fraction: 0.2 + p.fraction * 0.6, step: p.step }); },
           );
         } else {
-          // Fallback if regional canvas reader is unavailable: transfer buffer directly with zero copies.
           const fullEdge = Math.max(fullW, fullH);
           const fullSample = bridge.captureCompositeSampleAsync
             ? await bridge.captureCompositeSampleAsync(fullEdge, controller.signal)
@@ -747,9 +820,7 @@ function TouchUpPortraitBody({
             ownedArrayBuffer(fullSample.data),
             stateInput,
             controller.signal,
-            (p) => {
-              if (!controller.signal.aborted) setProgress({ fraction: 0.15 + p.fraction * 0.65, step: p.step });
-            },
+            (p) => { if (!controller.signal.aborted) setProgress({ fraction: 0.15 + p.fraction * 0.65, step: p.step }); },
           );
         }
       }
@@ -780,7 +851,6 @@ function TouchUpPortraitBody({
     }
   }, [actions, eyeClicks, hasActiveEdits, onClose, phase, placement, sourceDocument, spots, strengths, teethClicks, underEyeStrokes]);
 
-  // Coordinate mapping from pointer client coords to normalized [0..1] photo coords.
   const canvasPoint = useCallback((clientX: number, clientY: number): PortraitPoint | null => {
     const canvas = canvasRef.current;
     if (!canvas) return null;
@@ -814,12 +884,12 @@ function TouchUpPortraitBody({
 
   const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     if (phase !== 'ready') return;
-    // Middle-button or Space+drag pans in 100% zoom mode.
     if (zoomMode === 'actual' && (event.button === 1 || (event.button === 0 && spaceHeldRef.current))) {
       const stage = stageRef.current;
       if (!stage) return;
       event.preventDefault();
       event.currentTarget.setPointerCapture(event.pointerId);
+      setIsPanning(true);
       panDragRef.current = {
         pointerId: event.pointerId,
         x: event.clientX,
@@ -831,13 +901,12 @@ function TouchUpPortraitBody({
     }
     if (event.button !== 0) return;
 
-    // Clicking the photo while viewing Before exits Before cleanly instead of silently ignoring the click.
     if (showingBefore) setShowingBefore(false);
 
     const pt = canvasPoint(event.clientX, event.clientY);
     if (!pt) return;
 
-    if (activeSection === 'spots') {
+    if (activeTool === 'spots') {
       const hit = findSpotNear(pt);
       if (hit) {
         setSpots((prev) => prev.filter((s) => s.id !== hit.id));
@@ -849,7 +918,7 @@ function TouchUpPortraitBody({
       return;
     }
 
-    if (activeSection === 'underEyes') {
+    if (activeTool === 'underEyes') {
       event.currentTarget.setPointerCapture(event.pointerId);
       const stroke = {
         id: `under-eye-${markSeqRef.current++}`,
@@ -861,7 +930,7 @@ function TouchUpPortraitBody({
       return;
     }
 
-    if (activeSection === 'teeth') {
+    if (activeTool === 'teeth') {
       const hitIdx = teethClicks.findIndex((c) => Math.hypot(c.x - pt.x, c.y - pt.y) < 0.025);
       if (hitIdx >= 0) {
         setTeethClicks((prev) => prev.filter((_, idx) => idx !== hitIdx));
@@ -871,7 +940,7 @@ function TouchUpPortraitBody({
       return;
     }
 
-    if (activeSection === 'eyes') {
+    if (activeTool === 'eyes') {
       const hitIdx = eyeClicks.findIndex((c) => Math.hypot(c.x - pt.x, c.y - pt.y) < 0.032);
       if (hitIdx >= 0) {
         setEyeClicks((prev) => prev.filter((_, idx) => idx !== hitIdx));
@@ -879,7 +948,7 @@ function TouchUpPortraitBody({
         setEyeClicks((prev) => [...prev, { id: `eye-${markSeqRef.current++}`, x: pt.x, y: pt.y }]);
       }
     }
-  }, [activeSection, canvasPoint, eyeClicks, findSpotNear, phase, showingBefore, spotRadius, teethClicks, underEyeRadius, zoomMode]);
+  }, [activeTool, canvasPoint, eyeClicks, findSpotNear, phase, showingBefore, spotRadius, teethClicks, underEyeRadius, zoomMode]);
 
   const handlePointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const pan = panDragRef.current;
@@ -897,7 +966,7 @@ function TouchUpPortraitBody({
       setHoveredSpotId(null);
       return;
     }
-    if (activeSection === 'spots') {
+    if (activeTool === 'spots') {
       setHoveredSpotId(findSpotNear(pt)?.id ?? null);
     } else if (hoveredSpotId !== null) {
       setHoveredSpotId(null);
@@ -910,12 +979,13 @@ function TouchUpPortraitBody({
         setDraftStroke({ ...activeStrokeRef.current, points: [...pts] });
       }
     }
-  }, [activeSection, canvasPoint, findSpotNear, hoveredSpotId, phase]);
+  }, [activeTool, canvasPoint, findSpotNear, hoveredSpotId, phase]);
 
   const finishInteraction = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const pan = panDragRef.current;
     if (pan) {
       panDragRef.current = null;
+      setIsPanning(false);
       if (event.currentTarget.hasPointerCapture?.(pan.pointerId)) {
         try { event.currentTarget.releasePointerCapture(pan.pointerId); } catch { /* Already released. */ }
       }
@@ -930,27 +1000,14 @@ function TouchUpPortraitBody({
     }
   }, [scheduleActualTile]);
 
-  // Register dialog footer buttons.
-  const isAtDefault = useMemo(() => (
-    strengths.spots === DEFAULT_STRENGTHS.spots
-    && strengths.skin === DEFAULT_STRENGTHS.skin
-    && strengths.underEyes === DEFAULT_STRENGTHS.underEyes
-    && strengths.teeth === DEFAULT_STRENGTHS.teeth
-    && strengths.eyes === DEFAULT_STRENGTHS.eyes
-    && spots.length === initialAutoSpots.length
-    && spots.every((s, idx) => s.id === initialAutoSpots[idx]?.id)
-    && underEyeStrokes.length === 0
-    && teethClicks.length === 0
-    && eyeClicks.length === 0
-  ), [eyeClicks.length, initialAutoSpots, spots, strengths, teethClicks.length, underEyeStrokes.length]);
-
+  // Register pinned dialog footer matching dialogLayout.tsx contracts (Reset uses aria-disabled, Apply keeps reason reachable).
   useEffect(() => {
+    const applyRefused = phase === 'ready' && !hasActiveEdits;
     registerFooter(
       <>
         <button
-          aria-disabled={isBusy || isAtDefault || undefined}
+          aria-disabled={isBusy || isAtDefault ? 'true' : undefined}
           className={DIALOG_RESET_BUTTON_CLASS}
-          disabled={isBusy || isAtDefault}
           onClick={resetAll}
           type="button"
         >
@@ -964,25 +1021,31 @@ function TouchUpPortraitBody({
           {COPY.cancel}
         </button>
         <button
-          className={DIALOG_SUBMIT_BUTTON_CLASS}
+          aria-describedby={applyRefused ? applyReasonId : undefined}
+          aria-disabled={applyRefused ? 'true' : undefined}
+          className={applyRefused ? `${DIALOG_SUBMIT_BUTTON_CLASS} ${DIALOG_SUBMIT_REASON_CLASS}` : DIALOG_SUBMIT_BUTTON_CLASS}
           data-dialog-form-submit=""
-          disabled={phase !== 'ready' || !hasActiveEdits}
+          disabled={phase !== 'ready'}
           onClick={() => void applyTouchUp()}
-          title={!hasActiveEdits ? COPY.nothingActive : undefined}
+          title={applyRefused ? COPY.nothingActive : undefined}
           type="button"
         >
           {COPY.apply}
         </button>
+        {applyRefused ? (
+          <span className="sr-only" id={applyReasonId}>{COPY.nothingActive}</span>
+        ) : null}
       </>,
     );
-  }, [applyTouchUp, cancelAndClose, hasActiveEdits, isAtDefault, isBusy, phase, registerFooter, resetAll]);
+  }, [applyReasonId, applyTouchUp, cancelAndClose, hasActiveEdits, isAtDefault, isBusy, phase, registerFooter, resetAll]);
 
   const canvasCursorClass = useMemo(() => {
     if (phase !== 'ready') return 'cursor-default';
-    if (activeSection === 'spots') return hoveredSpotId ? 'cursor-pointer' : 'cursor-crosshair';
-    if (activeSection === 'underEyes' || activeSection === 'teeth' || activeSection === 'eyes') return 'cursor-crosshair';
-    return 'cursor-default';
-  }, [activeSection, hoveredSpotId, phase]);
+    if (isPanning) return 'cursor-grabbing';
+    if (zoomMode === 'actual' && spaceHeld) return 'cursor-grab';
+    if (activeTool === 'spots') return hoveredSpotId ? 'cursor-pointer' : 'cursor-crosshair';
+    return 'cursor-crosshair';
+  }, [activeTool, hoveredSpotId, isPanning, phase, spaceHeld, zoomMode]);
 
   const docW = sourceDocument?.width ?? previewDims?.width ?? 1000;
   const docH = sourceDocument?.height ?? previewDims?.height ?? 1000;
@@ -991,29 +1054,32 @@ function TouchUpPortraitBody({
   const viewBoxH = zoomMode === 'actual' ? docH : (previewDims?.height ?? 1000);
   const viewShort = Math.min(viewBoxW, viewBoxH);
 
-  const activeHint = COPY.sections[activeSection].hint;
-  const resizableSection = activeSection === 'underEyes' || activeSection === 'spots';
+  const activeHint = zoomMode === 'actual'
+    ? `${COPY.sections[activeTool].hint} ${COPY.panHint}`
+    : COPY.sections[activeTool].hint;
+  const resizableTool = activeTool === 'underEyes' || activeTool === 'spots';
   const activeDiameterPx = Math.max(
     6,
-    Math.round((activeSection === 'underEyes' ? underEyeRadius : spotRadius) * docShort * 2),
+    Math.round((activeTool === 'underEyes' ? underEyeRadius : spotRadius) * docShort * 2),
   );
 
-  // Steady-height cards: no nested interactive wrappers, Clear sits cleanly on the status row.
-  const renderSectionCard = (
-    id: ToolSection,
+  // Flush-left steady-height cards: interactive tools use a 2 px coral accent strip; Skin never steals the active photo tool.
+  const renderToolCard = (
+    id: PhotoTool,
     label: string,
     status: string,
     value: number,
     defaultValue: number,
     onClear?: () => void,
+    buttonRef?: RefObject<HTMLButtonElement>,
   ) => {
-    const selected = activeSection === id;
+    const selected = activeTool === id;
     return (
       <div
         className={
           'rounded-floating border px-3 py-2 transition-colors duration-[var(--mo-swap)] '
           + (selected
-            ? 'border-strong bg-control-fill-hover'
+            ? 'border-strong bg-control-fill-hover shadow-[inset_2px_0_0_var(--door)]'
             : 'border-transparent bg-transparent hover:bg-control-fill')
         }
         data-portrait-section={id}
@@ -1022,20 +1088,16 @@ function TouchUpPortraitBody({
         <div className="mb-1.5 flex items-center justify-between gap-2">
           <button
             aria-pressed={selected}
-            className="flex flex-1 items-center gap-2 text-left"
-            onClick={() => setActiveSection(id)}
+            className="focus-ring flex-1 rounded-sm text-left text-[13px] font-medium leading-4 text-primary"
+            onClick={() => setActiveTool(id)}
+            ref={buttonRef}
             type="button"
           >
-            <span
-              aria-hidden="true"
-              className="h-2 w-2 shrink-0 rounded-full transition-colors duration-[var(--mo-swap)]"
-              style={{ backgroundColor: selected ? 'var(--door)' : 'transparent' }}
-            />
-            <span className="text-[13px] font-medium leading-4 text-primary">{label}</span>
+            {label}
           </button>
           <span className="numeric shrink-0 text-[12px] leading-4 text-secondary">{value}%</span>
         </div>
-        <div onPointerDown={() => setActiveSection(id)}>
+        <div onPointerDown={() => setActiveTool(id)}>
           <Slider
             aria-label={label}
             defaultValue={defaultValue}
@@ -1053,7 +1115,7 @@ function TouchUpPortraitBody({
           <span className="truncate">{status}</span>
           {onClear ? (
             <button
-              className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium leading-3 text-secondary transition-colors hover:bg-button-fill-hover hover:text-primary"
+              className="focus-ring shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium leading-3 text-secondary transition-colors hover:bg-button-fill-hover hover:text-primary"
               onClick={onClear}
               type="button"
             >
@@ -1075,13 +1137,13 @@ function TouchUpPortraitBody({
     <div className="flex min-h-[min(520px,64vh)] flex-col gap-3 lg:flex-row">
       {/* Left: Photo stage */}
       <div className="flex min-w-0 flex-1 flex-col gap-2">
-        <div className="flex items-center justify-between gap-2 text-[12px]">
+        <div className="flex items-center justify-between gap-2">
           <div className="inline-flex items-center gap-0.5 rounded bg-control-fill p-0.5" role="group" aria-label="Zoom">
             <button
               aria-pressed={zoomMode === 'fit'}
               className={
-                'h-6 rounded px-2.5 text-[12px] font-medium transition-colors '
-                + (zoomMode === 'fit' ? 'bg-active text-primary' : 'text-secondary hover:text-primary')
+                'focus-ring h-6 rounded px-2.5 text-[11px] font-medium transition-colors duration-[var(--mo-hover)] ease-pro '
+                + (zoomMode === 'fit' ? 'bg-elevated text-primary shadow-sm' : 'text-secondary hover:text-primary')
               }
               onClick={() => setZoomMode('fit')}
               type="button"
@@ -1091,8 +1153,8 @@ function TouchUpPortraitBody({
             <button
               aria-pressed={zoomMode === 'actual'}
               className={
-                'h-6 rounded px-2.5 text-[12px] font-medium transition-colors '
-                + (zoomMode === 'actual' ? 'bg-active text-primary' : 'text-secondary hover:text-primary')
+                'focus-ring h-6 rounded px-2.5 text-[11px] font-medium transition-colors duration-[var(--mo-hover)] ease-pro '
+                + (zoomMode === 'actual' ? 'bg-elevated text-primary shadow-sm' : 'text-secondary hover:text-primary')
               }
               onClick={enterActualZoom}
               type="button"
@@ -1105,9 +1167,12 @@ function TouchUpPortraitBody({
             <button
               aria-pressed={showingMarks}
               className={
-                'btn btn-quiet h-7 rounded px-2.5 text-[12px] font-medium '
-                + (showingMarks ? 'bg-button-fill text-primary' : 'text-secondary hover:bg-button-fill-hover')
+                'focus-ring inline-flex h-7 items-center rounded px-2.5 text-[11px] font-medium transition-colors duration-[var(--mo-hover)] ease-pro disabled:opacity-45 '
+                + (showingMarks
+                  ? 'bg-control-fill text-primary hover:bg-control-fill-hover'
+                  : 'text-secondary hover:bg-control-fill hover:text-primary')
               }
+              disabled={!hasAnyMarks}
               onClick={() => setShowingMarks((v) => !v)}
               type="button"
             >
@@ -1116,9 +1181,12 @@ function TouchUpPortraitBody({
             <button
               aria-pressed={showingBefore}
               className={
-                'btn btn-quiet inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-[12px] font-medium '
-                + (showingBefore ? 'bg-action text-on-action' : 'bg-button-fill text-primary hover:bg-button-fill-hover')
+                'focus-ring inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-[11px] font-medium transition-colors duration-[var(--mo-hover)] ease-pro disabled:opacity-45 '
+                + (showingBefore
+                  ? 'bg-control-fill-hover text-primary ring-1 ring-inset ring-strong'
+                  : 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary')
               }
+              disabled={!hasActiveEdits}
               onClick={() => setShowingBefore((v) => !v)}
               type="button"
             >
@@ -1131,8 +1199,8 @@ function TouchUpPortraitBody({
         {/* Stage viewport: uses m-auto inside flex overflow-auto at 100% so (0, 0) never clips top/left. */}
         <div
           className={
-            'relative flex h-[min(532px,58vh)] rounded-floating border border-hairline bg-inset '
-            + (zoomMode === 'actual' ? 'overflow-auto' : 'items-center justify-center overflow-hidden')
+            'relative flex h-[min(532px,58vh)] rounded-floating bg-canvas '
+            + (zoomMode === 'actual' ? 'overflow-auto' : 'items-center justify-center overflow-hidden p-2')
           }
           data-portrait-stage=""
           onScroll={() => {
@@ -1160,8 +1228,8 @@ function TouchUpPortraitBody({
             >
               <canvas
                 className={
-                  'block select-none '
-                  + (zoomMode === 'fit' ? 'max-h-[min(520px,56vh)] max-w-full h-auto w-auto' : 'h-full w-full')
+                  'block select-none rounded-[2px] shadow-[0_0_0_1px_var(--control-hairline)] '
+                  + (zoomMode === 'fit' ? 'max-h-[min(516px,56vh)] max-w-full h-auto w-auto' : 'h-full w-full')
                 }
                 data-portrait-canvas=""
                 ref={canvasRef}
@@ -1190,13 +1258,12 @@ function TouchUpPortraitBody({
                   fill="none"
                   viewBox={`0 0 ${viewBoxW} ${viewBoxH}`}
                 >
-                  {/* Spot rings */}
                   {spots.map((spot) => {
                     const cx = spot.x * viewBoxW;
                     const cy = spot.y * viewBoxH;
                     const r = Math.max(4, spot.radius * viewShort);
                     const hovered = hoveredSpotId === spot.id;
-                    const dim = activeSection !== 'spots';
+                    const dim = activeTool !== 'spots';
                     return (
                       <g key={spot.id} opacity={dim ? 0.35 : 0.95} data-portrait-spot-ring={spot.id}>
                         <circle cx={cx} cy={cy} r={r} stroke="var(--canvas-ink-casing)" strokeWidth={hovered ? 3.5 : 2.5} vectorEffect="non-scaling-stroke" />
@@ -1205,17 +1272,16 @@ function TouchUpPortraitBody({
                     );
                   })}
 
-                  {/* Under-eye brush strokes */}
                   {allStrokes.map((stroke) => {
                     const d = stroke.points
                       .map((p, idx) => `${idx === 0 ? 'M' : 'L'}${(p.x * viewBoxW).toFixed(1)},${(p.y * viewBoxH).toFixed(1)}`)
                       .join(' ');
-                    const dim = activeSection !== 'underEyes';
+                    const dim = activeTool !== 'underEyes';
                     return (
                       <g key={stroke.id}>
                         <path
                           d={d}
-                          opacity={dim ? 0.12 : 0.26}
+                          opacity={dim ? 0.12 : 0.24}
                           stroke="var(--canvas-ink-casing)"
                           strokeLinecap="round"
                           strokeLinejoin="round"
@@ -1235,11 +1301,10 @@ function TouchUpPortraitBody({
                     );
                   })}
 
-                  {/* Teeth click dots */}
                   {teethClicks.map((click) => {
                     const cx = click.x * viewBoxW;
                     const cy = click.y * viewBoxH;
-                    const dim = activeSection !== 'teeth';
+                    const dim = activeTool !== 'teeth';
                     return (
                       <g key={click.id} opacity={dim ? 0.35 : 0.95}>
                         <circle cx={cx} cy={cy} r={4} stroke="var(--canvas-ink-casing)" strokeWidth={3} vectorEffect="non-scaling-stroke" />
@@ -1248,13 +1313,12 @@ function TouchUpPortraitBody({
                     );
                   })}
 
-                  {/* Eye rings (measured iris circle) */}
                   {eyeClicks.map((click) => {
                     const measured = measuredEyes.find((m) => m.id === click.id);
                     const cx = (measured?.x ?? click.x) * viewBoxW;
                     const cy = (measured?.y ?? click.y) * viewBoxH;
                     const r = Math.max(6, (measured?.irisRadius ?? 0.016) * viewShort);
-                    const dim = activeSection !== 'eyes';
+                    const dim = activeTool !== 'eyes';
                     return (
                       <g key={click.id} opacity={dim ? 0.35 : 0.95}>
                         <circle cx={cx} cy={cy} r={r} stroke="var(--canvas-ink-casing)" strokeWidth={3} vectorEffect="non-scaling-stroke" />
@@ -1263,13 +1327,12 @@ function TouchUpPortraitBody({
                     );
                   })}
 
-                  {/* Live brush / spot hover cursor ring */}
-                  {pointerNorm && ((activeSection === 'underEyes') || (activeSection === 'spots' && !hoveredSpotId)) ? (
+                  {pointerNorm && !spaceHeld && !isPanning && ((activeTool === 'underEyes') || (activeTool === 'spots' && !hoveredSpotId)) ? (
                     <g opacity={0.85}>
                       <circle
                         cx={pointerNorm.x * viewBoxW}
                         cy={pointerNorm.y * viewBoxH}
-                        r={(activeSection === 'underEyes' ? underEyeRadius : spotRadius) * viewShort}
+                        r={(activeTool === 'underEyes' ? underEyeRadius : spotRadius) * viewShort}
                         stroke="var(--canvas-ink-casing)"
                         strokeWidth={2.5}
                         vectorEffect="non-scaling-stroke"
@@ -1277,7 +1340,7 @@ function TouchUpPortraitBody({
                       <circle
                         cx={pointerNorm.x * viewBoxW}
                         cy={pointerNorm.y * viewBoxH}
-                        r={(activeSection === 'underEyes' ? underEyeRadius : spotRadius) * viewShort}
+                        r={(activeTool === 'underEyes' ? underEyeRadius : spotRadius) * viewShort}
                         stroke="var(--canvas-ink)"
                         strokeDasharray="3 3"
                         strokeWidth={1.25}
@@ -1309,26 +1372,28 @@ function TouchUpPortraitBody({
           ) : null}
         </div>
 
-        {/* Calm stage prompt bar + quiet brush/spot size stepper (keeps right cards steady) */}
+        {/* Calm stage prompt bar + quiet brush/spot size stepper */}
         <div className="flex h-6 items-center justify-between gap-2 px-0.5 text-[11px] leading-4 text-secondary">
           <span className="truncate">{activeHint}</span>
-          {resizableSection && phase === 'ready' ? (
+          {resizableTool && phase === 'ready' ? (
             <div className="inline-flex shrink-0 items-center gap-1" data-portrait-size-control="">
               <button
                 aria-label={COPY.smaller}
-                className="grid h-5 w-5 place-items-center rounded bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary"
+                className="focus-ring grid h-5 w-5 place-items-center rounded bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary"
                 onClick={() => stepActiveRadius(0.84)}
+                title={COPY.smaller}
                 type="button"
               >
                 <Minus aria-hidden="true" className="h-3 w-3" />
               </button>
               <span className="numeric min-w-[66px] text-center text-[11px] text-secondary">
-                {activeSection === 'underEyes' ? COPY.brushSize(activeDiameterPx) : COPY.spotSize(activeDiameterPx)}
+                {activeTool === 'underEyes' ? COPY.brushSize(activeDiameterPx) : COPY.spotSize(activeDiameterPx)}
               </span>
               <button
                 aria-label={COPY.larger}
-                className="grid h-5 w-5 place-items-center rounded bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary"
+                className="focus-ring grid h-5 w-5 place-items-center rounded bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary"
                 onClick={() => stepActiveRadius(1 / 0.84)}
+                title={COPY.larger}
                 type="button"
               >
                 <Plus aria-hidden="true" className="h-3 w-3" />
@@ -1339,26 +1404,44 @@ function TouchUpPortraitBody({
       </div>
 
       {/* Right: Five small things */}
-      <div className="flex w-full shrink-0 flex-col justify-between gap-2 lg:w-[300px]">
+      <div className="flex w-full shrink-0 flex-col justify-between gap-2 lg:w-[292px]">
         <div className="flex flex-col gap-1.5">
-          {renderSectionCard(
+          {renderToolCard(
             'spots',
             COPY.sections.spots.label,
             COPY.sections.spots.count(spots.length),
             strengths.spots,
             DEFAULT_STRENGTHS.spots,
             spots.length > 0 ? () => setSpots([]) : undefined,
+            firstToolRef,
           )}
 
-          {renderSectionCard(
-            'skin',
-            COPY.sections.skin.label,
-            skinFraction > 0.005 ? COPY.sections.skin.ready : COPY.sections.skin.noneFound,
-            strengths.skin,
-            DEFAULT_STRENGTHS.skin,
-          )}
+          {/* Skin is whole-photo and never steals the active click/draw tool on the photo. */}
+          <div className="rounded-floating border border-transparent px-3 py-2" data-portrait-section="skin">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="text-[13px] font-medium leading-4 text-primary">{COPY.sections.skin.label}</span>
+              <span className="numeric shrink-0 text-[12px] leading-4 text-secondary">{strengths.skin}%</span>
+            </div>
+            <Slider
+              aria-label={COPY.sections.skin.label}
+              defaultValue={DEFAULT_STRENGTHS.skin}
+              disabled={phase !== 'ready'}
+              label={COPY.sections.skin.label}
+              max={100}
+              min={0}
+              onChange={(next) => setSlider('skin', next)}
+              onThumbDoubleClick={() => setSlider('skin', DEFAULT_STRENGTHS.skin)}
+              value={strengths.skin}
+              valueText={`${strengths.skin}%`}
+            />
+            <div className="mt-1.5 flex h-5 items-center text-[11px] leading-4 text-secondary">
+              <span className="truncate">
+                {skinFraction > 0.005 ? COPY.sections.skin.ready : COPY.sections.skin.noneFound}
+              </span>
+            </div>
+          </div>
 
-          {renderSectionCard(
+          {renderToolCard(
             'underEyes',
             COPY.sections.underEyes.label,
             COPY.sections.underEyes.count(underEyeStrokes.length),
@@ -1367,7 +1450,7 @@ function TouchUpPortraitBody({
             underEyeStrokes.length > 0 ? () => setUnderEyeStrokes([]) : undefined,
           )}
 
-          {renderSectionCard(
+          {renderToolCard(
             'teeth',
             COPY.sections.teeth.label,
             teethStatus,
@@ -1376,7 +1459,7 @@ function TouchUpPortraitBody({
             teethClicks.length > 0 ? () => { setTeethClicks([]); setTeethFoundPixels(0); } : undefined,
           )}
 
-          {renderSectionCard(
+          {renderToolCard(
             'eyes',
             COPY.sections.eyes.label,
             COPY.sections.eyes.count(eyeClicks.length),
@@ -1407,8 +1490,10 @@ export function TouchUpPortraitDialog({
   readonly onOpenChange: (open: boolean) => void;
 }) {
   const visit = useDialogVisit(open);
+  const firstToolRef = useRef<HTMLButtonElement>(null);
   const [subtitle, setSubtitle] = useState<string>('');
   const [footer, setFooter] = useState<React.ReactNode>(null);
+  const [drawingStroke, setDrawingStroke] = useState(false);
 
   const handleOpenChange = useCallback((nextOpen: boolean) => {
     if (!nextOpen) onOpenChange(false);
@@ -1416,8 +1501,10 @@ export function TouchUpPortraitDialog({
 
   return (
     <Dialog
+      escapeDismissable={!drawingStroke}
       footer={footer}
       icon={SlidersHorizontal}
+      initialFocusRef={firstToolRef as RefObject<HTMLElement>}
       onOpenChange={handleOpenChange}
       open={open}
       subtitle={subtitle}
@@ -1426,8 +1513,10 @@ export function TouchUpPortraitDialog({
       tone="tool"
     >
       <TouchUpPortraitBody
+        firstToolRef={firstToolRef}
         key={visit}
         onClose={() => onOpenChange(false)}
+        onDrawingChange={setDrawingStroke}
         onSubtitle={setSubtitle}
         open={open}
         registerFooter={setFooter}

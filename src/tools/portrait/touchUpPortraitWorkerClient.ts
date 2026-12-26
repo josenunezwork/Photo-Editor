@@ -35,7 +35,6 @@ export interface RenderedPortraitPreview {
   readonly rgba: Uint8Array;
   readonly measuredEyes: readonly MeasuredEye[];
   readonly teethFoundPixels: number;
-  readonly teethRejectedClicks: number;
   readonly scleraCeilingL: number | null;
 }
 
@@ -181,7 +180,6 @@ export class TouchUpPortraitWorkerClient {
       rgba: new Uint8Array(reply.rgba),
       measuredEyes: reply.measuredEyes,
       teethFoundPixels: reply.teethFoundPixels,
-      teethRejectedClicks: reply.teethRejectedClicks,
       scleraCeilingL: reply.scleraCeilingL,
     };
   }

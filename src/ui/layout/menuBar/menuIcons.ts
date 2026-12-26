@@ -64,6 +64,7 @@ export const MENU_ICONS: Readonly<Record<string, ReactElement>> = Object.fromEnt
   'Select/editor.select.toggle-quick-mask': CircleDashed,
   'Select/editor.select.replace-background': Blend,
   'Filter/editor.filter.all-filters': WandSparkles,
+  'Filter/editor.filter.touch-up-portrait': UserRound,
   'Filter/editor.filter.repeat-last-filter': Repeat2,
   'Filter/Blur': Droplet,
   'Filter/Sharpen': Triangle,

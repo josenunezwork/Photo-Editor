@@ -60,7 +60,6 @@ interface PreviewSession {
   teethKey: string;
   teethPatch: PortraitPatch | null;
   teethFoundPixels: number;
-  teethRejectedClicks: number;
 }
 
 let session: PreviewSession | null = null;
@@ -119,7 +118,6 @@ function handleInit(requestId: number, width: number, height: number, rgba: Arra
     teethKey: '',
     teethPatch: null,
     teethFoundPixels: 0,
-    teethRejectedClicks: 0,
   };
 
   post({
@@ -169,7 +167,6 @@ function handleRenderPreview(requestId: number, state: PortraitTouchUpStateInput
     const teethResult = renderTeethPatch(image, state.teethClicks, session.scleraCeilingL);
     session.teethPatch = teethResult.patch;
     session.teethFoundPixels = teethResult.foundPixels;
-    session.teethRejectedClicks = teethResult.rejectedClicks;
   }
 
   const out = new Uint8Array(image.data);
@@ -216,7 +213,6 @@ function handleRenderPreview(requestId: number, state: PortraitTouchUpStateInput
       rgba: out.buffer,
       measuredEyes: session.measuredEyes,
       teethFoundPixels: session.teethFoundPixels,
-      teethRejectedClicks: session.teethRejectedClicks,
       scleraCeilingL: session.scleraCeilingL,
     },
     [out.buffer],

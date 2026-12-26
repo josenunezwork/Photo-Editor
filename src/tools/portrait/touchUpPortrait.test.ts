@@ -250,6 +250,39 @@ describe('Touch Up Portrait kernels and group commit', () => {
     expect(p.rgba[po + 3]!).toBe(255);
   });
 
+  it('keeps the eye ring centered on a pupil with a bright catchlight instead of jumping onto dark upper eyelashes', () => {
+    const img = makeSkinCanvas(400, 400, [0.64, 0.048, 0.046]);
+    const scleraRgb = labToRgb8(0.82, 0.015, 0.015);
+    for (let y = 186; y <= 214; y += 1) {
+      for (let x = 160; x <= 240; x += 1) {
+        const nx = (x - 200) / 40;
+        const ny = (y - 200) / 14;
+        if (nx * nx + ny * ny <= 1) {
+          const o = (y * img.width + x) * 4;
+          img.data[o] = scleraRgb[0]; img.data[o + 1] = scleraRgb[1]; img.data[o + 2] = scleraRgb[2];
+        }
+      }
+    }
+    // Brown iris + dark pupil + bright window catchlight in the center of the pupil
+    paintDisc(img, 200, 200, 14, labToRgb8(0.30, 0.04, 0.04), 0.9);
+    paintDisc(img, 200, 200, 6, [18, 16, 16], 0.9);
+    paintDisc(img, 200, 200, 2.2, [245, 245, 245], 0.95);
+    // Thick black upper eyelash stripe 11 px above the pupil center
+    for (let y = 187; y <= 190; y += 1) {
+      for (let x = 168; x <= 232; x += 1) {
+        const o = (y * img.width + x) * 4;
+        img.data[o] = 10; img.data[o + 1] = 10; img.data[o + 2] = 10;
+      }
+    }
+
+    const res = renderEyesPatch(img, [{ id: 'e-lash', x: 201 / 400, y: 200 / 400 }]);
+    expect(res.eyes).toHaveLength(1);
+    const measuredY = res.eyes[0]!.y * 400;
+    const measuredX = res.eyes[0]!.x * 400;
+    expect(Math.abs(measuredY - 200)).toBeLessThanOrEqual(3);
+    expect(Math.abs(measuredX - 200)).toBeLessThanOrEqual(3);
+  });
+
   it('places Under Eyes below Skin, inserts above the active layer below overlays, and skips readback for Skin-only', () => {
     const base = createRasterLayer({ name: 'Portrait', width: 64, height: 64 });
     const overlay = createRasterLayer({ name: 'Title Overlay', width: 64, height: 64 });

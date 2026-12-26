@@ -378,7 +378,6 @@ export type TouchUpPortraitWorkerResponse =
     readonly rgba: ArrayBuffer;
     readonly measuredEyes: readonly MeasuredEye[];
     readonly teethFoundPixels: number;
-    readonly teethRejectedClicks: number;
     readonly scleraCeilingL: number | null;
   }
   | {

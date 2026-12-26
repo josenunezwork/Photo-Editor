@@ -10,6 +10,7 @@
  * mirrors the exact Oklab guided-filter math (including `toneSigma = spotSize * 8`)
  * of `src/engine/shaders/ops/smoothSkin.ts`.
  */
+import { linearToOklab } from '@/engine/ops/edgeSafeDetail';
 import {
   SMOOTH_SKIN_DARK_LIMIT,
   SMOOTH_SKIN_EPS,
@@ -32,9 +33,7 @@ import {
   srgb8ToOklab,
   weightedGaussianMean,
 } from './portraitColor';
-import { PORTRAIT_SKIN_DEFAULT_STRENGTH, PORTRAIT_SKIN_NODE_AMOUNT } from './touchUpPortraitProtocol';
-
-export { PORTRAIT_SKIN_DEFAULT_STRENGTH, PORTRAIT_SKIN_NODE_AMOUNT };
+import { PORTRAIT_SKIN_NODE_AMOUNT } from './touchUpPortraitProtocol';
 
 export interface PortraitImage {
   readonly width: number;
@@ -675,23 +674,17 @@ export function computePortraitSkinToneField(
   const toneYellow = new Float32Array(n);
   const toneWeight = new Float32Array(n);
 
+  const lab = new Float64Array(3);
   for (let i = 0; i < n; i += 1) {
     const cov = coverage[i]!;
     if (cov <= 0) continue;
     const o = i * 4;
-    const lr = SRGB8_TO_LINEAR[data[o]!]!;
-    const lg = SRGB8_TO_LINEAR[data[o + 1]!]!;
-    const lb = SRGB8_TO_LINEAR[data[o + 2]!]!;
-    const lC = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
-    const mC = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
-    const sC = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
-    const L = 0.2104542553 * lC + 0.7936177850 * mC - 0.0040720468 * sC;
-    const a = 1.9779984951 * lC - 2.4285922050 * mC + 0.4505937099 * sC;
-    const b = 0.0259040371 * lC + 0.7827717662 * mC - 0.8086757660 * sC;
-    const red = skinRedness(L, a, b);
+    linearToOklab(SRGB8_TO_LINEAR[data[o]!]!, SRGB8_TO_LINEAR[data[o + 1]!]!, SRGB8_TO_LINEAR[data[o + 2]!]!, lab);
+    const L = lab[0]!;
+    const red = skinRedness(L, lab[1]!, lab[2]!);
     const denom = Math.max(L, 0.05);
     const tr = Math.min(0.5, Math.max(0, red / denom));
-    const ty = Math.min(0.5, Math.max(0, b / denom));
+    const ty = Math.min(0.5, Math.max(0, lab[2]! / denom));
     const w = cov * Math.exp(-SMOOTH_SKIN_TONE_LEAN * tr);
     toneRed[i] = tr * w;
     toneYellow[i] = ty * w;
@@ -820,22 +813,13 @@ export function applyPortraitSmoothSkinPreview(
   const clearSqPlane = new Float32Array(bn);
   const redPlane = new Float32Array(bn);
 
+  const lab = new Float64Array(3);
   for (let i = 0; i < bn; i += 1) {
-    const lr = rLin[i]!;
-    const lg = gLin[i]!;
-    const lb = bLin[i]!;
-    const lC = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
-    const mC = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
-    const sC = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
-    const L = 0.2104542553 * lC + 0.7936177850 * mC - 0.0040720468 * sC;
-    const a = 1.9779984951 * lC - 2.4285922050 * mC + 0.4505937099 * sC;
-    const b = 0.0259040371 * lC + 0.7827717662 * mC - 0.8086757660 * sC;
-
-    const clear = skinClearLightness(L, a, b);
-    const red = skinRedness(L, a, b);
+    linearToOklab(rLin[i]!, gLin[i]!, bLin[i]!, lab);
+    const clear = skinClearLightness(lab[0]!, lab[1]!, lab[2]!);
     clearPlane[i] = clear;
     clearSqPlane[i] = clear * clear;
-    redPlane[i] = red;
+    redPlane[i] = skinRedness(lab[0]!, lab[1]!, lab[2]!);
   }
 
   // Moments blur -> guided filter coefficients (a, b) -> smoothed (a, b, meanRed)
@@ -871,30 +855,17 @@ export function applyPortraitSmoothSkinPreview(
       if (blend <= 0.001) continue;
 
       const i = py * bw + px;
-      const rf = rFine[i]!;
-      const gf = gFine[i]!;
-      const bf = bFine[i]!;
-      const lf = Math.cbrt(0.4122214708 * rf + 0.5363325363 * gf + 0.0514459929 * bf);
-      const mf = Math.cbrt(0.2119034982 * rf + 0.6806995451 * gf + 0.1073969566 * bf);
-      const sf = Math.cbrt(0.0883024619 * rf + 0.2817188376 * gf + 0.6299787005 * bf);
-      const fineL = 0.2104542553 * lf + 0.7936177850 * mf - 0.0040720468 * sf;
-      const fineA = 1.9779984951 * lf - 2.4285922050 * mf + 0.4505937099 * sf;
-      const fineB = 0.0259040371 * lf + 0.7827717662 * mf - 0.8086757660 * sf;
-
-      const clear = skinClearLightness(fineL, fineA, fineB);
-      const redness = skinRedness(fineL, fineA, fineB);
+      linearToOklab(rFine[i]!, gFine[i]!, bFine[i]!, lab);
+      const fineL = lab[0]!;
+      const clear = skinClearLightness(fineL, lab[1]!, lab[2]!);
+      const redness = skinRedness(fineL, lab[1]!, lab[2]!);
       const ca = coeffA[i]!;
       const cb = coeffB[i]!;
       const cRed = redPlane[i]!;
 
-      const rs = rSoft[i]!;
-      const gs = gSoft[i]!;
-      const bs = bSoft[i]!;
-      const ls = Math.cbrt(0.4122214708 * rs + 0.5363325363 * gs + 0.0514459929 * bs);
-      const ms = Math.cbrt(0.2119034982 * rs + 0.6806995451 * gs + 0.1073969566 * bs);
-      const ss = Math.cbrt(0.0883024619 * rs + 0.2817188376 * gs + 0.6299787005 * bs);
-      const nearL = 0.2104542553 * ls + 0.7936177850 * ms - 0.0040720468 * ss;
-      const nearB = 0.0259040371 * ls + 0.7827717662 * ms - 0.8086757660 * ss;
+      linearToOklab(rSoft[i]!, gSoft[i]!, bSoft[i]!, lab);
+      const nearL = lab[0]!;
+      const nearB = lab[2]!;
 
       const txCoord = (tileOffX + gx + 0.5) * toneScaleX - 0.5;
       const hasTone = sampleBilinear(toneField.hasWeight, toneField.width, toneField.height, txCoord, tyCoord);

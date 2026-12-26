@@ -19,15 +19,12 @@ import {
   weightedGaussianMean,
 } from './portraitColor';
 import type { PortraitImage, PortraitSkinAnalysis } from './portraitSkin';
-import {
-  PORTRAIT_MANUAL_SPOT_RADIUS,
-  PORTRAIT_SPOTS_DEFAULT_STRENGTH,
-  type PortraitPatch,
-  type PortraitRegionOffset,
-  type PortraitSpotMark,
+import type {
+  PortraitPatch,
+  PortraitRegionOffset,
+  PortraitSpotMark,
 } from './touchUpPortraitProtocol';
 
-export { PORTRAIT_MANUAL_SPOT_RADIUS, PORTRAIT_SPOTS_DEFAULT_STRENGTH };
 export type { PortraitPatch, PortraitSpotMark };
 
 const MAX_AUTO_SPOTS = 12;

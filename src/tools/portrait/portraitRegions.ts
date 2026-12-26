@@ -25,10 +25,6 @@ import {
 } from './portraitColor';
 import { oklabSkinScore, type PortraitImage } from './portraitSkin';
 import {
-  PORTRAIT_EYES_DEFAULT_STRENGTH,
-  PORTRAIT_TEETH_DEFAULT_STRENGTH,
-  PORTRAIT_UNDER_EYE_BRUSH_RADIUS,
-  PORTRAIT_UNDER_EYES_DEFAULT_STRENGTH,
   type MeasuredEye,
   type PortraitClickMark,
   type PortraitPatch,
@@ -37,12 +33,6 @@ import {
   type UnderEyeStroke,
 } from './touchUpPortraitProtocol';
 
-export {
-  PORTRAIT_EYES_DEFAULT_STRENGTH,
-  PORTRAIT_TEETH_DEFAULT_STRENGTH,
-  PORTRAIT_UNDER_EYE_BRUSH_RADIUS,
-  PORTRAIT_UNDER_EYES_DEFAULT_STRENGTH,
-};
 export type { MeasuredEye, PortraitClickMark, PortraitPoint, UnderEyeStroke };
 
 export interface MeasuredTeeth {
@@ -427,21 +417,24 @@ function analyzeSingleEye(
     return null;
   }
 
-  // Gently snap within a tiny radius to the darkest local pupil core so a slightly off-center click centers cleanly.
-  const snapR = Math.max(3, Math.round(shortEdge * 0.01));
+  // Gently nudge within a small radius toward the local pupil core without jumping up onto dark upper eyelashes.
+  // Uses the darkest 5 pixels of the 3x3 window (ignoring bright white catchlights inside the pupil) and checks
+  // vertical iris thickness so thin horizontal lash lines are never mistaken for the pupil center.
+  const snapR = Math.max(2, Math.round(shortEdge * 0.0045));
   let bestX = Math.min(width - 1, Math.max(0, rawX));
   let bestY = Math.min(height - 1, Math.max(0, rawY));
   let bestDark = Infinity;
   const lab = new Float32Array(3);
+  const winL = new Float32Array(9);
 
   for (let dy = -snapR; dy <= snapR; dy += 1) {
     const py = rawY + dy;
-    if (py < 2 || py >= height - 2) continue;
+    if (py < 3 || py >= height - 3) continue;
     for (let dx = -snapR; dx <= snapR; dx += 1) {
       if (dx * dx + dy * dy > snapR * snapR) continue;
       const px = rawX + dx;
-      if (px < 2 || px >= width - 2) continue;
-      let lSum = 0;
+      if (px < 3 || px >= width - 3) continue;
+      let k = 0;
       for (let ky = -1; ky <= 1; ky += 1) {
         for (let kx = -1; kx <= 1; kx += 1) {
           const o = ((py + ky) * width + (px + kx)) * 4;
@@ -449,15 +442,31 @@ function analyzeSingleEye(
           const g8 = data[o + 1]!;
           const b8 = data[o + 2]!;
           if (r8 >= 40 && r8 > Math.max(g8, b8) * 1.6) {
-            lSum += 0.10;
+            winL[k++] = 0.08;
           } else {
             srgb8ToOklab(r8, g8, b8, lab, 0);
-            lSum += Math.min(0.65, lab[0]!);
+            winL[k++] = lab[0]!;
           }
         }
       }
-      const meanL = lSum / 9;
-      const score = meanL + (Math.hypot(dx, dy) / Math.max(1, snapR)) * 0.04;
+      // Sort the 9 tiny values via insertion sort and average the 5 darkest (ignores bright pupil catchlights).
+      for (let a = 1; a < 9; a += 1) {
+        const v = winL[a]!;
+        let b = a - 1;
+        while (b >= 0 && winL[b]! > v) { winL[b + 1] = winL[b]!; b -= 1; }
+        winL[b + 1] = v;
+      }
+      const coreL = (winL[0]! + winL[1]! + winL[2]! + winL[3]! + winL[4]!) * 0.2;
+      // Reject thin upper lash lines: a real iris has dark tissue both slightly above and below center,
+      // not bright eyelid skin right above a 2 px dark lash stripe.
+      const oUp = ((py - 3) * width + px) * 4;
+      const oDn = ((py + 3) * width + px) * 4;
+      srgb8ToOklab(data[oUp]!, data[oUp + 1]!, data[oUp + 2]!, lab, 0);
+      const upL = lab[0]!;
+      srgb8ToOklab(data[oDn]!, data[oDn + 1]!, data[oDn + 2]!, lab, 0);
+      const dnL = lab[0]!;
+      const lashPenalty = Math.max(0, upL - coreL - 0.14) * 0.45 + Math.max(0, dnL - coreL - 0.22) * 0.25;
+      const score = coreL + lashPenalty + (Math.hypot(dx, dy) / Math.max(1, snapR)) * 0.14;
       if (score < bestDark) {
         bestDark = score;
         bestX = px;
