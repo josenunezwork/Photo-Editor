@@ -1,4 +1,5 @@
 import type { OpCategory } from '@/engine/ops/registry';
+import { openAddLight } from '@/lib/shell/addLightState';
 import { openAnotherSize, updateSizes } from '@/lib/shell/anotherSizeState';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { requestShopReady } from '@/lib/shell/shopReadyState';
@@ -109,6 +110,15 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
         children: [
           { label: 'Adaptive Equalize (CLAHE)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'adaptiveEqualize', 'Adaptive Equalize (CLAHE)') },
           { label: 'Dehaze…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'dehazeImage', 'Dehaze') },
+          {
+            label: 'Add Light…',
+            commandId: 'editor.image.add-light',
+            sideEffect: 'reversible-edit',
+            opensDialog: true,
+            disabled: !hasDocument,
+            disabledReason: noDocumentReason,
+            onSelect: () => openAddLight(),
+          },
           { label: MATCH_COLOR_COPY.menu, commandId: 'editor.image.match-color-to-reference', sideEffect: 'reversible-edit', opensDialog: true,
             disabled: !canCutPixels || !hasMatchColorReference,
             disabledReason: !canCutPixels ? paletteDisabledReason('Image', 'Match Color to Layer Below') : !hasMatchColorReference ? MATCH_COLOR_COPY.needsReference : undefined,
