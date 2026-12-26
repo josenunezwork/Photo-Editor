@@ -112,9 +112,9 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Color Temperature', 'Image > Auto Color', 'Image > Color Balance'], ['yellow', 'yellowish', 'yellowed', 'yellowing']],
   [['Image > Auto Color', 'Image > Auto White Balance', 'Image > Color Temperature'], ['neutral', 'neutral colors', 'neutral tones', 'faded colors', 'faded photo']],
   [['Tool Options > Straighten', 'Tools > Crop'], ['scan', 'scanned', 'scanned photo', 'scanner']],
-  [['Tool Options > Crop: 13 × 18 cm (18:13)', 'File > Export Image'], ['13x18', '13 x 18', '18x13', '13x18 cm']],
-  [['Tool Options > Crop: 3:2', 'File > Export Image'], ['10x15', '10 x 15', '4x6', '4 x 6']],
-  [['File > Export Image', 'Tools > Crop'], ['5x7', '5 x 7', '8x10', '8 x 10', 'a4', 'a3', 'paper', 'paper size', 'print size']],
+  [['File > Export Image', 'Tool Options > Crop: 13 × 18 cm (18:13)'], ['13×18', '18×13', '13×18 cm']],
+  [['File > Export Image', 'Tool Options > Crop: 3:2'], ['10×15', '10×15 cm', '4×6']],
+  [['File > Export Image', 'Tools > Crop'], ['5×7', '8×10', 'a4', 'a3', 'paper', 'paper size', 'print size']],
   // The marks on a picture that explains something: a numbered step, a pointer, a frame round the place.
   [['Layer > Add Badge', 'Tool Options > Draw Arrow', 'Layer > Add Text Layer'], [
     'number', 'numbers', 'step', 'steps', 'step number', 'step numbers', 'numbered step', 'numbered steps', 'add number', 'add numbers', 'numbered circle', 'numbered circles', 'circle with number', 'number in circle',

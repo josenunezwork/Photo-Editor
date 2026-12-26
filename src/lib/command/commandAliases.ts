@@ -431,11 +431,11 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'crop: 4:3': ['crop 4:3'],
   'crop: 4:5': ['crop 4:5', 'instagram portrait'],
   'crop: 3:2': ['crop 3:2'],
-  'crop: 13 × 18 cm (18:13)': ['crop 18:13', 'crop 13x18'],
+  'crop: 13 × 18 cm (18:13)': ['crop 18:13', 'crop 13×18'],
   'crop: 16:9': ['crop 16:9', 'widescreen crop'],
   'crop: 9:16': ['crop 9:16', 'story', 'reel'],
   'crop: original ratio': ['crop to original ratio'],
-  crop: ['crop to square', 'square crop', 'crop 1:1', 'make it square', 'crop for instagram', 'crop 4:3', 'crop 4:5', 'instagram portrait', 'crop 3:2', 'crop 18:13', 'crop 13x18', 'crop 16:9', 'widescreen crop', 'crop 9:16', 'story', 'reel', 'crop to original ratio', 'straighten it', 'level the horizon', 'crop picture', 'aspect ratio', 'change aspect ratio'],
+  crop: ['crop to square', 'square crop', 'crop 1:1', 'make it square', 'crop for instagram', 'crop 4:3', 'crop 4:5', 'instagram portrait', 'crop 3:2', 'crop 18:13', 'crop 13×18', 'crop 16:9', 'widescreen crop', 'crop 9:16', 'story', 'reel', 'crop to original ratio', 'straighten it', 'level the horizon', 'crop picture', 'aspect ratio', 'change aspect ratio'],
   'flip horizontal': ['flip it', 'flip', 'mirror it', 'flip image', 'flip photo', 'flip picture', 'mirror image', 'mirror photo', 'flip horizontally'],
   'flip vertical': ['flip it', 'flip', 'mirror it', 'flip image', 'flip photo', 'flip picture', 'mirror image', 'mirror photo', 'flip vertically', 'flip upside down'],
   'prepare image sizes': ['resize for instagram', 'resize for facebook', 'resize for web', 'resize for email', 'social media'],
@@ -540,11 +540,15 @@ export function commandWordsWithoutArticles(query: string): string {
   return normalizeTitle(query).replace(/\b(?:the|a|an)\b/gu, ' ').replace(/\s+/gu, ' ').trim();
 }
 
-/** Conversational edges ("now", "please", "can you"…) come off through Ask's one shared normaliser, then articles. */
+/**
+ * Conversational edges ("now", "please", "can you"…) come off through Ask's one shared normaliser, then articles. No
+ * keyboard has a `×`, so a size typed with an x, spaced or not, reads as the phrase tables spell it: 13×18.
+ */
 export function normalizeCommandPhrase(query: string): string {
   return commandWordsWithoutArticles(stripConversationalEdgesV1(query)
     .replace(/\b(?:it|this|that|(?:my|this|the) (?:photo|image|picture)) /gu, '')
     .replace(/ (?:it|this|that|(?:my|this|the) (?:photo|image|picture))$/u, '')
+    .replace(/(\d) ?[x×] ?(?=\d)/gu, '$1×')
   );
 }
 
