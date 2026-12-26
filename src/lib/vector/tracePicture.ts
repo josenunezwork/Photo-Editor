@@ -2,6 +2,8 @@ import {
   analyzePicture,
   buildWorkingImage,
   downscaleRgbaIfNeeded,
+  enlargedIfSmall,
+  enlargedRegions,
   quantizeWorkingImage,
   type WorkingImage,
 } from './traceColor';
@@ -20,6 +22,8 @@ export interface PreparedTracePicture {
   readonly width: number;
   readonly height: number;
   readonly working: WorkingImage;
+  /** For a small picture, the enlarged copy its outlines are followed on. */
+  readonly large: WorkingImage | null;
   readonly analysis: TracePictureAnalysis;
 }
 
@@ -38,12 +42,12 @@ export function preparePictureForTrace(
   const analysis = cachedAnalysis ?? analyzePicture(rgba, width, height);
   const scaled = downscaleRgbaIfNeeded(rgba, width, height, maxWorkingPixels);
   const working = buildWorkingImage(scaled.rgba, scaled.width, scaled.height);
-  return { width, height, working, analysis };
+  return { width, height, working, large: enlargedIfSmall(scaled.rgba, scaled.width, scaled.height), analysis };
 }
 
 /** Traces an already-prepared picture using the chosen options (fast path for interactive sliders). */
 export function tracePreparedPicture(
-  prepared: PreparedTracePicture,
+  { analysis, height, large, width, working }: PreparedTracePicture,
   options: TraceOptions,
   control?: Pick<TraceRunControl, 'signal' | 'onProgress'>,
 ): TraceResult {
@@ -54,31 +58,26 @@ export function tracePreparedPicture(
   if (signal?.aborted) throw new TraceCancelledError();
   onProgress?.(0.05);
 
-  const regions = quantizeWorkingImage(prepared.working, options, prepared.analysis, signal);
+  // Ink is found on the enlarged copy at once. Colors are told apart at the real size, where a soft edge is one pixel wide.
+  const outlined = large ?? working, seen = options.preset === 'line-art' ? outlined : working;
+  const found = quantizeWorkingImage(seen, options, analysis, signal);
+  const regions = seen === outlined ? found : enlargedRegions(found, working, outlined);
   if (signal?.aborted) throw new TraceCancelledError();
   onProgress?.(0.32);
 
-  const layers = buildTracedVectorLayers(
-    prepared.working,
-    regions,
-    options,
-    prepared.width,
-    prepared.height,
-    signal,
-    onProgress,
-  );
+  const layers = buildTracedVectorLayers(outlined, regions, options, width, height, signal, onProgress);
 
   const totalAnchors = layers.reduce((sum, layer) => sum + layer.anchorCount, 0);
   const endedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
   return {
-    width: prepared.width,
-    height: prepared.height,
-    workingWidth: prepared.working.width,
-    workingHeight: prepared.working.height,
+    width,
+    height,
+    workingWidth: outlined.width,
+    workingHeight: outlined.height,
     layers,
     totalAnchors,
     elapsedMs: Math.max(0, endedAt - startedAt),
-    analysis: prepared.analysis,
+    analysis,
   };
 }
 

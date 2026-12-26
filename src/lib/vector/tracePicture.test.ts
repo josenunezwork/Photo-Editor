@@ -38,14 +38,16 @@ describe('tracePicture', () => {
     expect(Math.abs(Math.min(...above!) - 54)).toBeLessThan(0.75);
   });
 
-  it('finds a thin signature on unevenly lit paper', () => {
-    const { analysis, layers } = tracePicture(painted(160, 90, (x, y) => (
+  it('finds a thin signature on unevenly lit paper, no thicker than it is', () => {
+    const { analysis, layers, workingWidth } = tracePicture(painted(160, 90, (x, y) => (
       x >= 16 && x <= 144 && Math.abs(y - 45 - 16 * Math.sin((x - 18) / 14)) <= 1.2 ? [24, 48, 128] : [242 - 0.57 * x, 238 - 0.59 * x, 228 - 0.57 * x])), 160, 90);
     expect(analysis.recommended.preset).toBe('line-art');
     expect(layers).toHaveLength(1);
     const xs = anchorsOf(layers[0]).map(({ x }) => x);
     expect(Math.min(...xs)).toBeLessThan(24);
     expect(Math.max(...xs)).toBeGreaterThan(136);
-    expect(layers[0]!.pixelArea).toBeLessThan(1500);
+    const area = layers[0]!.pixelArea * (160 / workingWidth) ** 2;
+    expect(area).toBeGreaterThan(260);
+    expect(area).toBeLessThan(480);
   });
 });

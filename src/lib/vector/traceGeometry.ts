@@ -1,3 +1,4 @@
+import { linearToSrgbChannel } from '@/lib/color/color';
 import type {
   VectorAnchor,
   VectorContent,
@@ -381,13 +382,15 @@ function softMembership(
   const colR: LinearRgbColor | null = labelR === -1 ? regions.omittedBgLinear : (regions.paletteLinear[labelR] ?? null);
   if (!colL || !colR) return 0.5;
 
-  const dx = colR.r - colL.r;
-  const dy = colR.g - colL.g;
-  const dz = colR.b - colL.b;
+  // Measured in the file's own scale, not in linear light: that is how logos are made small, and dark ones came out too bold.
+  const fromR = linearToSrgbChannel(colL.r), fromG = linearToSrgbChannel(colL.g), fromB = linearToSrgbChannel(colL.b);
+  const dx = linearToSrgbChannel(colR.r) - fromR;
+  const dy = linearToSrgbChannel(colR.g) - fromG;
+  const dz = linearToSrgbChannel(colR.b) - fromB;
   const lenSq = dx * dx + dy * dy + dz * dz;
   if (lenSq < 1e-6) return 0.5;
 
-  const u = ((img.linR[idx]! - colL.r) * dx + (img.linG[idx]! - colL.g) * dy + (img.linB[idx]! - colL.b) * dz) / lenSq;
+  const u = ((linearToSrgbChannel(img.linR[idx]!) - fromR) * dx + (linearToSrgbChannel(img.linG[idx]!) - fromG) * dy + (linearToSrgbChannel(img.linB[idx]!) - fromB) * dz) / lenSq;
   return u <= 0 ? 0 : u >= 1 ? 1 : u;
 }
 
@@ -708,12 +711,13 @@ function buildEllipseSegments(
 /**
  * Detects genuine sharp corners along a sub-pixel polyline using scale-invariant turning angles
  * (a true corner has a large turn at BOTH small and medium chord distances, whereas a smooth circle
- * arc shrinks proportionally at half chord).
+ * arc shrinks proportionally at half chord). `reach` is 1 for a picture at its real size.
  */
 function detectCorners(
   pts: readonly Pt[],
   closed: boolean,
   cornerAngleRad: number,
+  reach: number,
 ): number[] {
   const n = pts.length;
   if (n < 4) return closed ? [] : [0, n - 1];
@@ -762,7 +766,7 @@ function detectCorners(
   const scores = new Float32Array(n);
   const startI = closed ? 0 : 1;
   const endI = closed ? n : n - 1;
-  const dLarge = Math.min(4.2, Math.max(2.2, n * 0.14));
+  const dLarge = Math.min(4.2 * reach, Math.max(2.2, n * 0.14));
   const dSmall = Math.max(1.3, dLarge * 0.5);
 
   for (let i = startI; i < endI; i += 1) {
@@ -778,7 +782,7 @@ function detectCorners(
   // Non-maximum suppression within ±3 vertices so each corner picks one crisp vertex.
   const corners: number[] = [];
   if (!closed) corners.push(0);
-  const radius = 3;
+  const radius = Math.round(3 * reach);
   for (let i = startI; i < endI; i += 1) {
     const s = scores[i]!;
     if (s <= 0) continue;
@@ -1192,7 +1196,8 @@ function fitClosedLoopWithBreakpoints(
 
 /**
  * Fits a single boundary chain into minimal exact circles/ellipses, straight lines, sharp corners,
- * and smooth cubic Beziers.
+ * and smooth cubic Beziers. On a picture enlarged by `zoom` the steps of its old pixels are still there, as small waves, and
+ * its corners are round. How much each tolerance grows with it was measured on drawn logos made small.
  */
 function fitBoundaryChain(
   chain: BoundaryChain,
@@ -1201,6 +1206,7 @@ function fitBoundaryChain(
   img: WorkingImage,
   regions: QuantizedRegions,
   options: TraceOptions,
+  zoom: number,
 ): FittedSegment[] {
   const rawPts = extractSubpixelChainPoints(chain, graph, labels, img, regions);
   if (rawPts.length < 2) return [];
@@ -1211,16 +1217,16 @@ function fitBoundaryChain(
   const printScale = options.preset === 'print'
     ? Math.max(1, Math.pow((graph.width * graph.height) / 300_000, 0.28))
     : 1;
-  const baseTol = options.preset === 'logo'
+  const baseTol = zoom ** 0.2 * (options.preset === 'logo'
     ? 0.45 + (1 - detailNorm) * 0.7 + smoothNorm * 0.45
     : options.preset === 'line-art'
       ? 0.40 + (1 - detailNorm) * 0.65 + smoothNorm * 0.40
-      : (0.75 + (1 - detailNorm) * 1.25 + smoothNorm * 0.95) * printScale;
+      : (0.75 + (1 - detailNorm) * 1.25 + smoothNorm * 0.95) * printScale);
   const lineTol = baseTol * 0.75;
   const cornerAngleDeg = (options.preset === 'logo' ? 42 : options.preset === 'line-art' ? 48 : 54)
     + (smoothNorm - 0.35) * 28;
   const cornerAngleRad = (Math.max(30, Math.min(80, cornerAngleDeg)) * Math.PI) / 180;
-  const smoothPasses = smoothNorm >= 0.65 ? 2 : smoothNorm >= 0.2 ? 1 : 0;
+  const smoothPasses = Math.round((smoothNorm >= 0.65 ? 2 : smoothNorm >= 0.2 ? 1 : 0) * zoom ** 2);
 
   // 1. Closed loops: recognize real circles and ellipses first!
   if (chain.closed) {
@@ -1229,7 +1235,9 @@ function fitBoundaryChain(
   }
 
   // 2. Detect sharp corners along the raw sub-pixel chain.
-  const corners = detectCorners(rawPts, chain.closed, cornerAngleRad);
+  const corners = zoom > 1
+    ? detectCorners(smoothSpan(rawPts, 3, chain.closed), chain.closed, cornerAngleRad + 0.2, zoom ** 0.25)
+    : detectCorners(rawPts, chain.closed, cornerAngleRad, 1);
 
   // 3. Closed loop with NO sharp corners (rounded rectangle, pill, stadium, or smooth organic loop):
   // first preserve any long straight runs so rounded rectangles get real straight sides & clean arcs!
@@ -1293,8 +1301,9 @@ function fitBoundaryChain(
         segments: [{ p0: span[0]!, c1: null, c2: null, p3: span[span.length - 1]! }],
       };
     }
-    // Check orthogonal straight-line fit (trimming 1 chamfer point on each end when span is long enough).
-    const core = span.length >= 6 ? span.slice(1, -1) : span;
+    // Check orthogonal straight-line fit (trimming the chamfer on each end when span is long enough).
+    const chamfer = Math.round(zoom);
+    const core = span.length >= 6 * chamfer ? span.slice(chamfer, -chamfer) : span;
     const line = fitOrthogonalLine(core);
     const fullErr = maxChordDistance(span);
     if (line.maxDist <= lineTol && fullErr <= lineTol * 1.45) {
@@ -1351,7 +1360,7 @@ function fitBoundaryChain(
     const hit = intersectLines(prevOrigin, prevDir, nextOrigin, nextDir);
     if (!hit) continue;
     const dist = Math.hypot(hit.x - cornerPt.x, hit.y - cornerPt.y);
-    if (dist <= 0.95 && hit.x >= 0 && hit.x <= graph.width && hit.y >= 0 && hit.y <= graph.height) {
+    if (dist <= 0.95 * zoom && hit.x >= 0 && hit.x <= graph.width && hit.y >= 0 && hit.y <= graph.height) {
       const dx = hit.x - cornerPt.x;
       const dy = hit.y - cornerPt.y;
       prevSpan.segments[prevSpan.segments.length - 1] = {
@@ -1389,11 +1398,9 @@ function reverseSegments(segs: readonly FittedSegment[]): FittedSegment[] {
 }
 
 /**
- * How far a color reaches under the one above it, in pixels. Where two soft edges only touch, what lies below both shines
- * through, and between two dark neighbors that is a light line.
+ * An end further than this from where its edge would go gets a step of its own; a shorter edge than `BENT` is bent as a whole.
+ * Both in units of `LayerBelow.under`.
  */
-const UNDER = 1;
-/** An end further than this from where its edge would go gets a step of its own; a shorter edge than `BENT` is bent as a whole. */
 const SLACK = 0.5, BENT = 4;
 
 /** What layer `c` needs to know of the picture around it. */
@@ -1402,10 +1409,15 @@ interface LayerBelow {
   readonly labels: Int32Array;
   readonly width: number;
   readonly height: number;
+  /**
+   * How far a color reaches under the one above it: one pixel of the picture. Where two soft edges only touch, what lies below
+   * both shines through, and between two dark neighbors that is a light line.
+   */
+  readonly under: number;
 }
 
 /** A point moved under the colors above, at most half-way to where a color below begins: there layer `c` would show. */
-function pointUnder({ c, height, labels, width }: LayerBelow, from: Pt, way: Pt, far = UNDER): Pt {
+function pointUnder({ c, height, labels, under, width }: LayerBelow, from: Pt, way: Pt, far = under): Pt {
   const isFree = (depth: number) => {
     const x = from.x + way.x * depth, y = from.y + way.y * depth;
     if (x < 0 || x > width || y < 0 || y > height) return false;
@@ -1447,7 +1459,7 @@ function curveThrough(a: Pt, b: Pt, c: Pt, d: Pt): FittedSegment {
  * direction. `start` and `end` are the corners of an open edge; null keeps one where it is.
  */
 function edgeUnder(below: LayerBelow, segs: readonly FittedSegment[], closed: boolean, start: Pt | null, end: Pt | null): FittedSegment[] {
-  const last = segs.length - 1;
+  const last = segs.length - 1, unit = below.under;
   const wayAt = ({ c1, c2, p0, p3 }: FittedSegment, t: number): Pt => {
     const along = c1 && c2 ? evalCubicDeriv(p0, c1, c2, p3, t) : null;
     return along && Math.hypot(along.x, along.y) > 1e-3 ? normalizeVec(along.y, -along.x) : normalizeVec(p3.y - p0.y, p0.x - p3.x);
@@ -1456,18 +1468,18 @@ function edgeUnder(below: LayerBelow, segs: readonly FittedSegment[], closed: bo
     const { c1, c2, p0, p3 } = s;
     return pointUnder(below, c1 && c2 ? evalCubic(p0, c1, c2, p3, t) : { x: p0.x + (p3.x - p0.x) * t, y: p0.y + (p3.y - p0.y) * t }, wayAt(s, t));
   };
-  const isOff = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y) > SLACK;
+  const isOff = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y) > SLACK * unit;
   const joints = segs.map((s, i) => {
     const before = wayAt(segs[i ? i - 1 : last]!, 1), after = wayAt(s, 0), way = normalizeVec(before.x + after.x, before.y + after.y);
     // A sharp corner goes further, or its two edges would lag behind.
-    return pointUnder(below, s.p0, way, 1 / Math.max(0.5, way.x * after.x + way.y * after.y));
+    return pointUnder(below, s.p0, way, unit / Math.max(0.5, way.x * after.x + way.y * after.y));
   });
   return segs.flatMap((s, i) => {
     const isFirst = !closed && i === 0, isLast = !closed && i === last;
     const p0 = isFirst ? start ?? s.p0 : joints[i]!, p3 = isLast ? end ?? s.p3 : joints[i < last ? i + 1 : 0]!;
     const length = [s.p0, s.c1 ?? s.p0, s.c2 ?? s.p3].reduce((sum, a, k, points) => { const b = points[k + 1] ?? s.p3; return sum + Math.hypot(b.x - a.x, b.y - a.y); }, 0);
     // A corner that does not go where its edge goes gets a step right behind it, so that nearly the whole edge is covered.
-    const step = length < BENT ? 0 : (1.25 * UNDER) / length;
+    const step = length < BENT * unit ? 0 : (1.25 * unit) / length;
     const from = step && isFirst && isOff(p0, under(s, 0)) ? step : 0, to = step && isLast && isOff(p3, under(s, 1)) ? 1 - step : 1;
     const a = from ? under(s, from) : p0, b = to < 1 ? under(s, to) : p3;
     const isStraight = (!s.c1 || !s.c2) && !isOff(a, under(s, from)) && !isOff(b, under(s, to));
@@ -1625,6 +1637,7 @@ export function buildTracedVectorLayers(
 
   const scaleX = targetWidth / width;
   const scaleY = targetHeight / height;
+  const zoom = Math.max(1, 1 / scaleX);
 
   // 1. Build the global planar boundary graph and fit every shared edge chain ONCE!
   const graph = buildBoundaryGraph(labels, img, regions, signal);
@@ -1635,7 +1648,7 @@ export function buildTracedVectorLayers(
       onProgress?.(0.35 + (i / Math.max(1, totalChains)) * 0.45);
     }
     const chain = graph.chains[i]!;
-    chain.segments = fitBoundaryChain(chain, graph, labels, img, regions, options);
+    chain.segments = fitBoundaryChain(chain, graph, labels, img, regions, options, zoom);
   }
 
   // Check if any background (-1) pixel exists at all.
@@ -1654,7 +1667,7 @@ export function buildTracedVectorLayers(
     if (signal?.aborted) throw new TraceCancelledError();
     onProgress?.(0.80 + (c / Math.max(1, numColors)) * 0.18);
 
-    const hex = paletteHex[c]!, below: LayerBelow = { c, height, labels, width };
+    const hex = paletteHex[c]!, below: LayerBelow = { c, height, labels, under: zoom, width };
     let subpaths: VectorSubpath[] = [];
 
     // Fast exact path: bottom-most layer with no omitted/transparent background covers the whole canvas cleanly!

@@ -20,6 +20,7 @@ import {
 import {
   TRACE_MAX_COLORS,
   TRACE_MIN_COLORS,
+  TRACE_QUICK_PIXELS,
   TraceCancelledError,
   type TraceCancelSignal,
   type TraceOptions,
@@ -314,6 +315,71 @@ export function denoiseOklab(
   return { L: curL, a: curA, b: curB };
 }
 
+/** Stretched along its rows with Mitchell and Netravali's smooth curve, and turned on its side, ready for the other direction. */
+function stretched(plane: Float32Array, width: number, height: number, wide: number): Float32Array {
+  const out = new Float32Array(wide * height);
+  for (let x = 0; x < wide; x += 1) {
+    const at = ((x + 0.5) * width) / wide - 0.5, left = Math.floor(at);
+    const taps = [-1, 0, 1, 2].map((k) => {
+      const d = Math.abs(at - left - k);
+      return { from: Math.min(width - 1, Math.max(0, left + k)), weight: (d < 1 ? 7 * d ** 3 - 12 * d ** 2 + 16 / 3 : (-7 * d ** 3) / 3 + 12 * d ** 2 - 20 * d + 32 / 3) / 6 };
+    });
+    for (let y = 0; y < height; y += 1) {
+      let sum = 0;
+      for (const { from, weight } of taps) sum += plane[y * width + from]! * weight;
+      out[x * height + y] = sum;
+    }
+  }
+  return out;
+}
+
+/** A small picture smoothly enlarged, null for any other: in letters ten pixels high the outline would take two corners for one. */
+export function enlargedIfSmall(rgba: Uint8Array | Uint8ClampedArray, width: number, height: number): WorkingImage | null {
+  const by = Math.min(3, Math.sqrt(TRACE_QUICK_PIXELS / (width * height)));
+  if (by < 1.25) return null;
+  const wide = Math.round(width * by), high = Math.round(height * by);
+  const [red, green, blue, cover] = [0, 1, 2, 3].map((k) => {
+    const plane = new Float32Array(width * height);
+    for (let i = 0; i < plane.length; i += 1) plane[i] = k === 3 ? rgba[i * 4 + 3]! : (rgba[i * 4 + k]! * rgba[i * 4 + 3]!) / 255;
+    return stretched(stretched(plane, width, height, wide), height, wide, high);
+  });
+  const out = new Uint8ClampedArray(wide * high * 4);
+  for (let i = 0; i < wide * high; i += 1) {
+    const share = Math.max(1, cover![i]!) / 255;
+    out[i * 4] = red![i]! / share; out[i * 4 + 1] = green![i]! / share; out[i * 4 + 2] = blue![i]! / share; out[i * 4 + 3] = cover![i]!;
+  }
+  return buildWorkingImage(out, wide, high);
+}
+
+/**
+ * The same color areas on the enlarged copy. Each pixel may only take a color found right beside it at the real size: a soft
+ * edge from white to navy passes gray, and would otherwise pick up a third color on its way.
+ */
+export function enlargedRegions(regions: QuantizedRegions, { height, width }: WorkingImage, large: WorkingImage): QuantizedRegions {
+  const colors = [regions.omittedBgLinear, ...regions.paletteLinear].map((color) => color && linearRgbToOklab(color.r, color.g, color.b));
+  const labels = new Int32Array(large.width * large.height), pixelAreas = regions.paletteHex.map(() => 0);
+  for (let y = 0; y < large.height; y += 1) {
+    const row = Math.min(height - 1, Math.floor(((y + 0.5) * height) / large.height));
+    for (let x = 0; x < large.width; x += 1) {
+      const i = y * large.width + x, column = Math.min(width - 1, Math.floor(((x + 0.5) * width) / large.width));
+      let least = Infinity;
+      labels[i] = -1;
+      if (large.alpha[i]! < 0.5) continue;
+      for (let py = Math.max(0, row - 1); py <= Math.min(height - 1, row + 1); py += 1) {
+        for (let px = Math.max(0, column - 1); px <= Math.min(width - 1, column + 1); px += 1) {
+          const label = regions.labels[py * width + px]!, color = colors[label + 1];
+          if (!color) continue;
+          const away = oklabDistSq(large.L[i]!, large.a[i]!, large.b[i]!, color.L, color.a, color.b);
+          if (away < least) { least = away; labels[i] = label; }
+        }
+      }
+    }
+  }
+  removeSmallSpecks(labels, large.width, large.height, Math.round((large.width * large.height) / (width * height)));
+  for (const label of labels) if (label >= 0) pixelAreas[label] = pixelAreas[label]! + 1;
+  return { ...regions, labels, pixelAreas };
+}
+
 /** O(N) separable masked box average using prefix sums (handles arbitrary radius cleanly). */
 function separableMaskedBoxBlur(
   values: Float32Array,
@@ -512,7 +578,14 @@ export function computeLocalInkField(
   }
   borderL.sort((u, v) => u - v);
   const medianBorderL = borderL[Math.floor(borderL.length / 2)] ?? 0.9;
-  const lightOnDark = medianBorderL < 0.42;
+  // The ink is what differs strongly from the border: white words on red are light on dark too.
+  let lighter = 0, darker = 0;
+  for (let i = 0; i < n; i += 1) {
+    if (alpha[i]! < 0.5) continue;
+    lighter += Math.max(0, denoised.L[i]! - medianBorderL - 0.2);
+    darker += Math.max(0, medianBorderL - denoised.L[i]! - 0.2);
+  }
+  const lightOnDark = lighter > darker;
 
   // Radius large enough to bridge thick strokes and letter bowls, small enough to follow paper lighting gradients.
   const radius = Math.max(12, Math.min(84, Math.round(Math.min(width, height) / 10)));
