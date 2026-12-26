@@ -2,19 +2,24 @@ import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { isSpotHealRequest } from '@/lib/command/spotHealRequest';
 
 /**
- * Which wishes Ask can do by hand. `first` marks what goes to the hand although the device would answer: light on one
- * place of the photo, where the device can only change the light of all of it, and a thing that is asked for by hand.
+ * Which wishes Ask can do by hand. `first` marks what goes to the hand although the device would answer: light or a
+ * shadow on one place of the photo, where the device can only change the light of all of it, and what is asked for "by
+ * hand".
  */
 export type HandWork = { readonly kind: 'take-away' | 'shadow' | 'light' | 'color' | 'draw'; readonly first: boolean };
 
 const THIN = /\b(?:cables?|wires?|cords?|ropes?|strings?|leash(?:es)?|power ?lines?|(?:phone|telephone|washing) lines?|lines?|hairs?|flyaways?|strands?|threads?|twigs?|branch(?:es)?|poles?|antennas?|cracks?|creases?|folds?|wrinkles?|scratch(?:es)?|seams?|tape)\b/u;
+/** Small things that lie on something. A mark counts where it is on a thing: a mark in a corner is a logo or a stamp, and Ask has its own way with those. */
+const SMALL = /\bmarks? (?:on|off|from) (?:the|his|her|its|my|our|their|your|this|that|these|those) (?!(?:photo|picture|image|background|corner|left|right|top|bottom|side)\b)|\b(?:crumbs?|dust|dirt|mud|specks?|spots?|stains?|smudges?|smears?|fingerprints?|scuffs?|drops?|droplets?|drips?|splash(?:es)?|pimples?|blemish(?:es)?|zits?|acne|moles?|freckles?|scars?|stickers?|price ?tags?|leaf|leaves|petals?|litter|lint|fluff|nails?|screws?|hooks?|holes?|dents?|chips?|knots?)\b/u;
 const TAKES_AWAY = /^(?:(?:remove|erase|delete|hide|lose|heal|get rid of|(?:take|paint|brush|rub|wipe|clean|clone) (?:out|off|away|up))\b|(?:take|get|paint|brush|rub|wipe|clean|clone)\b.+\b(?:away|off|out)\b)/u;
 const SHADOW = /\b(?:shadow|glare|shine|reflection|hot ?spot|flare|(?:shadows|reflections) (?:on|under|behind|beside|across|over|from|below|around|next to))\b/u;
+/** Said with where it lies: one shadow, and not the dark tones of the whole photo. */
+const LIES = /\b(?:shadows?|glare|shine|reflections?|hot ?spot|flare) (?:on|under|behind|beside|across|over|from|of|in|at|near|below|around|next to) (?:the|his|her|its|my|our|their|your|this|that|these|those)\b/u;
 const EVENS = /^(?:even|soften|lighten|brighten|darken|dim|lift|remove|take|reduce|tone|fix|clean|get rid of|lose|smooth|fade|ease|weaken|tame|calm)\b/u;
 const LIGHTS = /^(?:lighten|brighten|darken|dim|light up|lift|tone down|dodge|burn)\b/u;
 const ONE_PLACE = /\b(?:corner|side|spot|patch|edge|area|part|strip|half|under|behind|beside|next to|left|right|top|bottom)\b/u;
 /** The device knows these by itself and lights them well. */
-const WHOLE = /\b(?:photo|picture|image|everything|whole|all|entire|subject|product|background|backdrop|sky|shadows|highlights|corners|edges|sides)\b/u;
+const WHOLE = /\b(?:photo|picture|image|everything|whole|all|entire|subject|product|background|backdrop|sky)\b/u, TONES = /\b(?:shadows|highlights|corners|edges|sides)\b/u;
 const COLORS = /^(?:colou?r|paint|tint|dye|recolou?r|make|turn)\b.+\b(?:red|crimson|coral|orange|amber|yellow|gold|ochre|olive|green|teal|turquoise|blue|navy|purple|violet|plum|pink|magenta|brown|tan|beige|cream|black|white|gr[ae]y|silver|burgundy)\b/u;
 const DRAWS = /^(?:(?:write|hand-?write|draw|sketch|doodle|scribble|scrawl|sign|circle|underline|cross out)\b|(?:add|put|place)\b.*\b(?:arrow|circle|ring|underline|scribble|doodle|signature|handwriting|handwritten)\b)/u;
 /** Words about writing that ask for a text, not for a pen. */
@@ -23,13 +28,14 @@ const TEXT_ONLY = /\b(?:caption|description|alt text|story|poem|e-?mail|post|tit
 export function readHandWork(words: string): HandWork | null {
   const said = stripConversationalEdgesV1(words);
   if (!said || said.length > 500) return null;
-  if (DRAWS.test(said)) return TEXT_ONLY.test(said) ? null : { kind: 'draw', first: false };
+  const first = /\bby hand\b/u.test(said);
+  if (DRAWS.test(said)) return TEXT_ONLY.test(said) ? null : { kind: 'draw', first };
   // Small marks are healed on the device with a click on each; that stays the first way.
-  if (isSpotHealRequest(said)) return null;
-  if (TAKES_AWAY.test(said) && THIN.test(said)) return { kind: 'take-away', first: false };
-  if (EVENS.test(said) && SHADOW.test(said)) return { kind: 'shadow', first: false };
-  if (LIGHTS.test(said) && ONE_PLACE.test(said) && !WHOLE.test(said)) return { kind: 'light', first: true };
-  if (COLORS.test(said)) return { kind: 'color', first: /\bby hand\b/u.test(said) };
+  if (!first && isSpotHealRequest(said)) return null;
+  if (TAKES_AWAY.test(said) && (first || THIN.test(said) || SMALL.test(said))) return { kind: 'take-away', first };
+  if (EVENS.test(said) && SHADOW.test(said)) return { kind: 'shadow', first: first || (LIES.test(said) && !WHOLE.test(said)) };
+  if (LIGHTS.test(said) && (first || (ONE_PLACE.test(said) && !WHOLE.test(said) && !TONES.test(said)))) return { kind: 'light', first: true };
+  if (COLORS.test(said)) return { kind: 'color', first };
   return null;
 }
 

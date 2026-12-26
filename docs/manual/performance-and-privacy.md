@@ -79,7 +79,7 @@ These are the exceptions, and each starts only with you:
 | --- | --- | --- |
 | You agree to download one of the two large parts above | Only the request for the file. The other side sees your network address, as with every download | Hugging Face, which stores the files |
 | You turn on the [image engine](general-image-editing.md) and press **Send** | The photo or a part of it, and your words. A card first shows what goes out, and to whom | The service the card names |
-| You use a model with your own key in Ask, in versions that have it | A reduced picture and your words, after you have seen both | OpenAI or Google, whichever you chose |
+| You use a model with your own key in Ask, in versions that have it | A reduced picture and your words, after you have seen both. When Ask works by hand, close-ups of that photo too, and the card says so | OpenAI or Google, whichever you chose |
 | You use a version with a [sign-in](hosted-access.md) | Your email address and that you are active; a project only if you turn on its cloud backup | The service that runs that version |
 
 Exported photos do not say where and with which camera a photo was taken; the app leaves that out. Your name and copyright are
