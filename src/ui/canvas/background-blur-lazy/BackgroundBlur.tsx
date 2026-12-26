@@ -64,9 +64,9 @@ function BackgroundBlurSheet({ sharp, values, onChange, onClose, onSharp }: Read
         <PhotoSheetSlider {...row} label={COPY.blur} note="" onChange={(next) => change({ blur: next })} start={START.blur} thumbRef={firstRef} value={blur} />
         <PhotoSheetSlider {...row} label={COPY.ground} note={trouble ? '' : !photo ? COPY.looking : ground > 0 ? COPY.hasGround : COPY.noGround} onChange={(next) => change({ ground: next })}
           start={Math.round(found)} value={ground} />
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-col items-start gap-1.5">
+          {sharp.doubt?.kind === 'unsure' ? <p className="text-[12px] leading-4 text-secondary">{COPY.unsure}</p> : null}
           <button className={BUTTON_SECONDARY} onClick={onSharp} type="button">{COPY.change}</button>
-          {sharp.doubt ? <p className="text-[12px] leading-4 text-secondary">{COPY.unsure}</p> : null}
         </div>
         <ClampNotice text={heldClampText(notice, { [COPY.blur]: blur, [COPY.ground]: Math.round(ground) })} />
         <PhotoSheetTrouble copy={COPY} onCompareOff={() => { setTrouble(null); photo?.draw(settings); }} trouble={trouble} />

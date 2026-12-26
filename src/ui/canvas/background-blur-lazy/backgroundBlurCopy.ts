@@ -10,7 +10,7 @@ export const BACKGROUND_BLUR_COPY = {
   use: 'Continue',
   shown: 'The photo shows the soft background.',
   noPhoto: 'There is no photo here to blur.',
-  allSharp: 'Everything in this photo stays sharp. Choose a smaller part.',
+  noBackground: 'There is no background here to blur.',
   busy: 'Finish the current edit first.',
   unread: 'This photo could not be read.',
   changed: 'The photo has changed. Open this window again.',

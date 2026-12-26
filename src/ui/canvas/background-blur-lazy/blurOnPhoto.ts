@@ -74,7 +74,7 @@ export async function openBlurOnPhoto(actions: CanvasActions, { data: sharp, hei
     worker.onmessage = ({ data: reply }: MessageEvent<BlurReply>) => {
       if (reply.kind === 'read') resolve(reply);
       else if (reply.kind === 'drawn') laying = laying.then(() => lay(reply.drawn));
-      else if (reply.kind === 'empty') resolve(COPY.allSharp);
+      else if (reply.kind === 'empty') resolve(COPY.noBackground);
       else fail();
     };
     const rgba = new Uint8Array(whole.data), kept = sharp.slice();
