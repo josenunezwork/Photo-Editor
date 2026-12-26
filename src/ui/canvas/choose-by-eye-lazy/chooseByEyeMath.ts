@@ -69,6 +69,7 @@ export interface CompiledChooseByEyeLayer {
 export interface ChooseByEyePhotoProfile {
   readonly stats: PhotoStatistics;
   readonly isStudioHighKey: boolean;
+  readonly hasTransparency: boolean;
   readonly medianSrgb: number;
   readonly lowSrgb: number;
   readonly shadowEmphasis: number;
@@ -80,6 +81,8 @@ export interface ChooseByEyePhotoProfile {
   readonly skinWeight: number;
   readonly skinSafeMaxVibrance: number;
   readonly skinSafeMaxWarmth: number;
+  /** Highlight roll-off attached to `Warmer`/`Cooler` on high-key studio backdrops so pure white stays neutral. */
+  readonly warmthHighlightBlendIf?: BlendIf;
   /** Highlight roll-off attached to `More Color` when bright sky/white highlights sit near 254. */
   readonly colorHighlightBlendIf?: BlendIf;
   /** Maximum positive vibrance (and combined vibrance+saturation) safe from channel clipping under `colorHighlightBlendIf`. */
@@ -276,6 +279,7 @@ export function renderChooseByEyePreview(
   let mg0 = 0, mg1 = 0, mg2 = 0;
   let yb0 = 0, yb1 = 0, yb2 = 0;
   let preserveLum = true;
+  let balanceBlendIf: BlendIf | undefined;
   let hasVibrance = false;
   let vib = 0;
   let sat = 0;
@@ -293,6 +297,7 @@ export function renderChooseByEyePreview(
       mg0 = mg[0] ?? 0; mg1 = mg[1] ?? 0; mg2 = mg[2] ?? 0;
       yb0 = yb[0] ?? 0; yb1 = yb[1] ?? 0; yb2 = yb[2] ?? 0;
       preserveLum = layer.params.preserveLuminosity !== false;
+      balanceBlendIf = layer.blendIf;
       hasBalance = true;
     } else if (layer.type === 'vibrance') {
       vib = typeof layer.params.vibrance === 'number' ? layer.params.vibrance : 0;
@@ -323,25 +328,38 @@ export function renderChooseByEyePreview(
     }
 
     if (hasBalance) {
-      const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
-      const mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
-      const L = (mx + mn) * 0.5;
-      const shW = clamp01((L - 0.333) / -0.25 + 0.5) * 0.7;
-      const midW = clamp01((L - 0.333) / 0.25 + 0.5) * clamp01((L + 0.333 - 1) / -0.25 + 0.5) * 0.7;
-      const hiW = clamp01((L + 0.333 - 1) / 0.25 + 0.5) * 0.7;
-      let nr = clamp01(r + cr0 * shW + cr1 * midW + cr2 * hiW);
-      let ng = clamp01(g + mg0 * shW + mg1 * midW + mg2 * hiW);
-      let nb = clamp01(b + yb0 * shW + yb1 * midW + yb2 * hiW);
-      if (preserveLum) {
-        const [ah, as] = rgb2hsl(nr, ng, nb);
-        const [pr, pg, pb] = hsl2rgb(ah, as, L);
-        nr = clamp01(pr);
-        ng = clamp01(pg);
-        nb = clamp01(pb);
+      const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      const cov = underlyingHighlightCoverage(luma, balanceBlendIf);
+      if (cov > 0) {
+        const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+        const mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+        const L = (mx + mn) * 0.5;
+        const shW = clamp01((L - 0.333) / -0.25 + 0.5) * 0.7;
+        const midW = clamp01((L - 0.333) / 0.25 + 0.5) * clamp01((L + 0.333 - 1) / -0.25 + 0.5) * 0.7;
+        const hiW = clamp01((L + 0.333 - 1) / 0.25 + 0.5) * 0.7;
+        let nr = clamp01(r + cr0 * shW + cr1 * midW + cr2 * hiW);
+        let ng = clamp01(g + mg0 * shW + mg1 * midW + mg2 * hiW);
+        let nb = clamp01(b + yb0 * shW + yb1 * midW + yb2 * hiW);
+        if (preserveLum) {
+          const [ah, as] = rgb2hsl(nr, ng, nb);
+          const [pr, pg, pb] = hsl2rgb(ah, as, L);
+          nr = clamp01(pr);
+          ng = clamp01(pg);
+          nb = clamp01(pb);
+        }
+        if (cov >= 1) {
+          r = nr;
+          g = ng;
+          b = nb;
+        } else {
+          const brL = srgbToLinear(r);
+          const bgL = srgbToLinear(g);
+          const bbL = srgbToLinear(b);
+          r = clamp01(linearToSrgb(brL + (srgbToLinear(nr) - brL) * cov));
+          g = clamp01(linearToSrgb(bgL + (srgbToLinear(ng) - bgL) * cov));
+          b = clamp01(linearToSrgb(bbL + (srgbToLinear(nb) - bbL) * cov));
+        }
       }
-      r = nr;
-      g = ng;
-      b = nb;
     }
 
     if (hasVibrance) {
@@ -544,27 +562,38 @@ function buildToneCurvePoints(state: ChooseByEyeState, profile: ChooseByEyePhoto
 }
 
 function buildWarmthParams(state: ChooseByEyeState, profile: ChooseByEyePhotoProfile): AdjustmentNode['params'] {
-  const { skinWeight, whitePresence, skinSafeMaxWarmth, stats } = profile;
+  const { isStudioHighKey, skinWeight, whitePresence, skinSafeMaxWarmth, stats } = profile;
   const maxWarm = lerp(0.46, skinSafeMaxWarmth, skinWeight);
   const maxCool = lerp(0.46, 0.36, skinWeight);
   const W = state.warmth > 0
     ? softCap(state.warmth * profile.warmthUpStep, maxWarm)
     : -softCap(-state.warmth * profile.warmthDownStep, maxCool);
 
-  // Warmth leans golden-amber (+R, gentle +G, -B) so skin stays natural;
-  // Cooling pulls red down and lifts green slightly with blue (-R, +G, +B) for crisp daylight cooling without violet/magenta casts.
+  // Warmth balances Red lift with Blue drop and minimal Green so fair, medium and dark skin stays sunlit
+  // rather than turning jaundiced yellow-ochre; Cooling lifts Green gently with Blue to avoid magenta casts.
   const isWarm = W > 0;
-  const redRatio = isWarm ? lerp(0.52, 0.25, skinWeight) : 0.64;
-  const greenRatio = isWarm ? lerp(0.08, 0.13, skinWeight) : -0.14;
-  const blueRatio = isWarm ? lerp(-0.94, -0.78, skinWeight) : -0.84;
+  const redRatio = isWarm ? lerp(0.56, 0.44, skinWeight) : 0.62;
+  const greenRatio = isWarm ? lerp(0.05, 0.03, skinWeight) : -0.14;
+  const blueRatio = isWarm ? lerp(-0.76, -0.58, skinWeight) : -0.80;
 
-  const sh = isWarm ? 0.60 : 0.64;
-  const mid = 1.0;
-  const safeChanHi = isWarm
-    ? (stats.safeRedHighlightByte ?? stats.safeHighlightByte ?? 255)
-    : Math.max(stats.safeBlueHighlightByte ?? 0, stats.safeHighlightByte ?? 255);
-  const hiRoom = clamp01((246 - safeChanHi) / 34);
-  const hi = hiRoom * lerp(0.36, 0.0, whitePresence);
+  let sh: number;
+  let mid: number;
+  let hi: number;
+  if (isStudioHighKey) {
+    // High-key subjects (e.g. cream products) span midtones and highlights; keep highlights proportional
+    // so shadows and crevices never split-tone blue/mustard while blendIf keeps pure white paper neutral.
+    sh = 0.52;
+    mid = 0.85;
+    hi = 0.68;
+  } else {
+    sh = isWarm ? 0.58 : 0.60;
+    mid = 1.0;
+    const safeChanHi = isWarm
+      ? (stats.safeRedHighlightByte ?? stats.safeHighlightByte ?? 255)
+      : Math.max(stats.safeBlueHighlightByte ?? 0, stats.safeHighlightByte ?? 255);
+    const hiRoom = clamp01((246 - safeChanHi) / 34);
+    hi = hiRoom * lerp(0.36, 0.0, whitePresence);
+  }
 
   const r = W * redRatio;
   const g = W * greenRatio;
@@ -642,6 +671,7 @@ export function compileChooseByEyeLayers(
       name: state.warmth > 0 ? 'Warmer' : 'Cooler',
       type: 'color-balance',
       params: buildWarmthParams(state, profile),
+      ...(profile.warmthHighlightBlendIf ? { blendIf: profile.warmthHighlightBlendIf } : {}),
     });
   }
 
@@ -671,21 +701,18 @@ function percentileOfSorted(sorted: readonly number[], fraction: number): number
 }
 
 /**
- * Computes safe positive vibrance and combined saturation ceilings after applying `colorBlendIf`,
- * using the same per-pixel headroom equation as `analysePhotoStatistics` so bright highlights
- * never clip — even on high-key shots where most pixels are backdrop.
+ * Computes highlight-safe positive vibrance and combined saturation ceilings after `colorBlendIf`,
+ * measuring only upper-channel headroom toward 254 so dark shadows in night scenes never disable `More color`
+ * while bright skies and white surfaces stay unclipped.
  */
 function measureSafeColorRooms(
   sample: SmallRgba,
-  stats: PhotoStatistics,
   colorBlendIf: BlendIf | undefined,
 ): { readonly safeColorRoom: number; readonly safeSatRoom: number } {
-  const baseSafe = (stats.safeVibrancePermille ?? 1000) / 1000;
   const data = sample.data;
   const totalPixels = sample.width * sample.height;
   const vibHiCeilings: number[] = [];
   const satHiCeilings: number[] = [];
-  const loCeilings: number[] = [];
   let activeCount = 0;
 
   for (let i = 0; i < totalPixels; i += 1) {
@@ -711,24 +738,16 @@ function measureSafeColorRooms(
       if (amtHi < 5) satHiCeilings.push(Math.max(0, amtHi));
       if (vibHi < 5) vibHiCeilings.push(Math.max(0, vibHi));
     }
-    if (min > 0 && min / 255 < srgbLuma - 1e-5) {
-      const vibLo = ((srgbLuma - 0.8 / 255) / (srgbLuma - min / 255) - 1) / ((1 - srgbSat) * cov);
-      if (vibLo < 5) loCeilings.push(Math.max(0, vibLo));
-    }
   }
 
   vibHiCeilings.sort((a, b) => a - b);
   satHiCeilings.sort((a, b) => a - b);
-  loCeilings.sort((a, b) => a - b);
-  // Strict highlight tail (0.3% of active subject pixels) keeps channel clipping at ~0%;
-  // shadow tail matches analysePhotoStatistics (1.1%) so a handful of near-black pixels do not mute color.
-  const hiTail = Math.floor(activeCount * 0.003);
-  const loTail = Math.floor(activeCount * 0.011);
+  // Strict highlight tail (0.4% of active pixels) protects bright skies and highlights from burning out
+  // without letting a tiny speck of neon lights choke color boost on an entire night scene.
+  const hiTail = Math.floor(activeCount * 0.004);
   const vibHi = vibHiCeilings.length > hiTail ? vibHiCeilings[hiTail]! : 2.0;
   const satHi = satHiCeilings.length > hiTail ? satHiCeilings[hiTail]! : 2.0;
-  const vibLo = loCeilings.length > loTail ? loCeilings[loTail]! : 2.0;
-  const rolledVib = Math.min(vibHi, vibLo);
-  const safeColorRoom = clamp(colorBlendIf ? Math.max(baseSafe, rolledVib) : Math.min(baseSafe, rolledVib), 0, 2.0);
+  const safeColorRoom = clamp(vibHi, 0, 2.0);
   const safeSatRoom = clamp(Math.min(safeColorRoom, satHi), 0, 2.0);
   return { safeColorRoom, safeSatRoom };
 }
@@ -760,13 +779,16 @@ export function measureChooseByEyePhoto(sample: SmallRgba): ChooseByEyePhotoProf
   let visibleCount = 0;
   let highlightCount = 0;
   let skinCount = 0;
+  let hasTransparency = false;
   const skinSrgbChromas: number[] = [];
   const skinLabChromas: number[] = [];
   const lab = new Float64Array(3);
 
   for (let i = 0; i < totalPixels; i += 1) {
     const off = i * 4;
-    if (data[off + 3]! < 16) continue;
+    const alpha = data[off + 3]!;
+    if (alpha < 250) hasTransparency = true;
+    if (alpha < 16) continue;
     visibleCount += 1;
     const r = data[off]!;
     const g = data[off + 1]!;
@@ -806,10 +828,11 @@ export function measureChooseByEyePhoto(sample: SmallRgba): ChooseByEyePhotoProf
   const skinChromaP85 = percentileOfSorted(skinSrgbChromas, 0.85);
   const skinLabChromaP85 = percentileOfSorted(skinLabChromas, 0.85);
 
-  // Skin ceilings: keeps skin natural (never orange) across multiple clicks while leaving clear visible steps.
-  const allowedSkinBoost = clamp((38 - skinLabChromaP85) / 40, 0.22, 0.34);
+  // Skin ceilings: keeps fair, medium and dark skin natural (never orange) across multiple clicks
+  // while leaving a clearly visible vibrance step on portraits from round 0 onward.
+  const allowedSkinBoost = clamp((40 - skinLabChromaP85) / 38, 0.28, 0.40);
   const skinSafeMaxVibrance = skinCount > 0
-    ? clamp(allowedSkinBoost / Math.max(0.32, 1 - skinChromaP85), 0.38, 0.54)
+    ? clamp(allowedSkinBoost / Math.max(0.32, 1 - skinChromaP85), 0.48, 0.64)
     : 1.0;
   const skinSafeMaxWarmth = skinCount > 0
     ? clamp(0.28 + (34 - skinLabChromaP85) * 0.004, 0.26, 0.36)
@@ -845,16 +868,18 @@ export function measureChooseByEyePhoto(sample: SmallRgba): ChooseByEyePhotoProf
   const paleness = clamp01((0.28 - stats.medianSaturation) / 0.22) * clamp01((0.20 - meanChroma) / 0.15);
   const vividness = clamp01((stats.medianSaturation - 0.36) / 0.28 + stats.colourfulFraction * 0.55);
 
+  const warmthHighlightBlendIf = isStudioHighKey ? highlightRollOffBlendIf(244, 253) : undefined;
   const needsColorHighlightRollOff = safeHi >= 234 || whitePresence >= 0.18;
   const colorHighlightBlendIf = needsColorHighlightRollOff
-    ? (isStudioHighKey ? highlightRollOffBlendIf(218, 246) : highlightRollOffBlendIf(194, 232))
+    ? (isStudioHighKey ? highlightRollOffBlendIf(218, 246) : highlightRollOffBlendIf(192, 230))
     : undefined;
-  const { safeColorRoom, safeSatRoom } = measureSafeColorRooms(statsSample, stats, colorHighlightBlendIf);
+  const { safeColorRoom, safeSatRoom } = measureSafeColorRooms(statsSample, colorHighlightBlendIf);
 
   // Photo-adapted starting step sizes before perceptual visibility calibration.
   const baseProfile: ChooseByEyePhotoProfile = {
     stats,
     isStudioHighKey,
+    hasTransparency,
     medianSrgb,
     lowSrgb,
     shadowEmphasis,
@@ -866,6 +891,7 @@ export function measureChooseByEyePhoto(sample: SmallRgba): ChooseByEyePhotoProf
     skinWeight,
     skinSafeMaxVibrance,
     skinSafeMaxWarmth,
+    warmthHighlightBlendIf,
     colorHighlightBlendIf,
     safeColorRoom,
     safeSatRoom,
@@ -937,11 +963,15 @@ function calibrateStepSizes(statsSample: SmallRgba, base: ChooseByEyePhotoProfil
   };
 
   // Cap single-click steps so rounds 1–3 stay cleanly distinct while respecting safe ceilings.
-  const maxWarmStep = lerp(0.20, base.skinSafeMaxWarmth * 0.44, base.skinWeight);
+  const maxWarmStep = lerp(0.20, base.skinSafeMaxWarmth * 0.46, base.skinWeight);
   const maxColorRoom = base.skinWeight > 0.25
-    ? Math.min(0.32, base.skinSafeMaxVibrance * 0.46)
+    ? Math.min(0.40, base.skinSafeMaxVibrance * 0.58)
     : clamp(base.safeColorRoom * 0.56, 0.14, base.paleness > 0.4 ? 0.88 : 0.62);
   const maxColorDown = base.paleness > 0.4 ? 0.72 : 0.56;
+  const warmTargetMin = base.isStudioHighKey ? 3.8 : 4.8;
+  const warmTargetMax = base.isStudioHighKey ? 6.6 : 9.0;
+  const coolTargetMin = base.isStudioHighKey ? 3.8 : 5.2;
+  const coolTargetMax = base.isStudioHighKey ? 6.6 : 9.0;
 
   return {
     ...base,
@@ -949,8 +979,8 @@ function calibrateStepSizes(statsSample: SmallRgba, base: ChooseByEyePhotoProfil
     lightDownStep: tune('darker', 'lightDownStep', 0.055, 0.145, 5.2, 10.2),
     contrastUpStep: tune('more-contrast', 'contrastUpStep', 0.045, 0.125, 4.8, 9.4),
     contrastDownStep: tune('softer', 'contrastDownStep', 0.045, 0.125, 4.8, 9.4),
-    warmthUpStep: tune('warmer', 'warmthUpStep', 0.07, maxWarmStep, 4.8, 9.2),
-    warmthDownStep: tune('cooler', 'warmthDownStep', 0.07, 0.19, 5.4, 9.4),
+    warmthUpStep: tune('warmer', 'warmthUpStep', 0.06, maxWarmStep, warmTargetMin, warmTargetMax),
+    warmthDownStep: tune('cooler', 'warmthDownStep', 0.06, 0.18, coolTargetMin, coolTargetMax),
     colorUpStep: tune('more-color', 'colorUpStep', 0.10, maxColorRoom, 4.4, 9.2),
     colorDownStep: tune('less-color', 'colorDownStep', 0.18, maxColorDown, 4.2, 9.2),
   };

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from 'react';
 import { Eye, Grid3x3, Undo2 } from 'lucide-react';
 
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
@@ -10,15 +10,15 @@ import { flushPendingRasterCommit, hasPendingRasterCommit, useEditorStore } from
 import { useDialogVisit } from '@/ui/dialogs/useDialogVisit';
 import { Dialog, Switch } from '@/ui/primitives';
 import { BeforePill } from '@/ui/primitives/beforeCompare';
+import { BUTTON_GHOST, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { choiceCard } from '@/ui/primitives/choiceCard';
 import {
-  DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
-  DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS,
   DIALOG_RESET_BUTTON_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
   DIALOG_SUBMIT_REASON_CLASS,
 } from '@/ui/primitives/dialogLayout';
+import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 
 import { CHOOSE_BY_EYE_COPY as COPY } from './chooseByEyeCopy';
 import {
@@ -40,12 +40,13 @@ import {
 } from './chooseByEyeMath';
 
 const LARGE_COPY_EDGE = 512;
-const TILE_COPY_EDGE = 220;
+const TILE_COPY_EDGE = 280;
 const LOOK_TRIES = 40;
 const LOOK_AGAIN_MS = 200;
 /** Minimum subject RMS delta from center to stay clickable at thumbnail size (normal / finer steps). */
 const MIN_VISIBLE_TILE_DELTA = 2.4;
 const MIN_VISIBLE_FINE_TILE_DELTA = 1.3;
+const STAGE_HEIGHT_EXPR = 'clamp(236px, 44vh, 412px)';
 
 interface LoadedPhoto {
   readonly large: SmallRgba;
@@ -103,13 +104,13 @@ export function commitChooseByEye(expectedDocumentId: string, layers: readonly C
 
 function ChooseByEyeBody({
   visit,
-  centerRef,
+  gridRef,
   onResetBind,
   onApplyBind,
   onStateChange,
 }: {
   visit: number;
-  centerRef: RefObject<HTMLButtonElement>;
+  gridRef: RefObject<HTMLDivElement>;
   onResetBind: (fn: () => void) => void;
   onApplyBind: (fn: () => void) => void;
   onStateChange: (state: BodyFooterState) => void;
@@ -320,20 +321,23 @@ function ChooseByEyeBody({
     };
   }, [holdingBefore]);
 
-  // Allow Backspace to step back even when focus sits on a footer action (Reset, Cancel, Apply).
+  // Allow Backspace and Cmd/Ctrl+Z to step back from anywhere in the dialog without leaking undo to the photo behind it.
   useEffect(() => {
     const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (event.key !== 'Backspace') return;
+      if (event.defaultPrevented || event.isComposing) return;
+      const isCmdUndo = (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'z';
+      const isBackspace = !event.metaKey && !event.ctrlKey && !event.altKey && event.key === 'Backspace';
+      if (!isCmdUndo && !isBackspace) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
         if ((target as HTMLInputElement).type !== 'checkbox') return;
       }
       event.preventDefault();
+      event.stopPropagation();
       stepBack();
     };
-    window.addEventListener('keydown', onWindowKeyDown);
-    return () => window.removeEventListener('keydown', onWindowKeyDown);
+    window.addEventListener('keydown', onWindowKeyDown, true);
+    return () => window.removeEventListener('keydown', onWindowKeyDown, true);
   }, [stepBack]);
 
   const moveFocus = useCallback((nextIndex: number) => {
@@ -353,24 +357,21 @@ function ChooseByEyeBody({
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
 
-    if (event.key === 'Backspace') {
-      event.preventDefault();
-      event.stopPropagation();
-      stepBack();
-      return;
-    }
     if (event.key === '\\' && hasChanges) {
       event.preventDefault();
       setHoldingBefore(true);
     }
-  }, [applyAndClose, compiledLayers.length, hasChanges, stepBack]);
+  }, [applyAndClose, compiledLayers.length, hasChanges]);
 
   const handleGridKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229 || event.metaKey || event.ctrlKey || event.altKey) return;
-    if (!(event.target instanceof Element) || !event.target.closest('[data-choose-tile]')) return;
+    const onWall = event.target === event.currentTarget;
+    const onTile = event.target instanceof Element && Boolean(event.target.closest('[data-choose-tile]'));
+    if (!onWall && !onTile) return;
 
-    const row = Math.floor(focusedIndex / 3);
-    const col = focusedIndex % 3;
+    const baseIndex = onWall ? 4 : focusedIndex;
+    const row = Math.floor(baseIndex / 3);
+    const col = baseIndex % 3;
     if (event.key === 'ArrowUp') {
       event.preventDefault();
       moveFocus(Math.max(0, row - 1) * 3 + col);
@@ -395,6 +396,19 @@ function ChooseByEyeBody({
   }
 
   const layerNames = compiledLayers.map((layer) => layer.name);
+  const photoW = loaded?.large.width ?? sourceDoc?.width ?? 3;
+  const photoH = loaded?.large.height ?? sourceDoc?.height ?? 2;
+  const aspect = photoW / Math.max(1, photoH);
+  const isPortrait = aspect < 0.95;
+  const hasTransparency = Boolean(loaded?.profile.hasTransparency);
+  const tileCanvasStyle: CSSProperties = aspect >= 1.48
+    ? { width: '100%', height: 'auto', maxHeight: '100%', aspectRatio: `${photoW} / ${photoH}` }
+    : { height: '100%', width: 'auto', maxWidth: '100%', aspectRatio: `${photoW} / ${photoH}` };
+  const largeFrameStyle: CSSProperties = {
+    aspectRatio: `${photoW} / ${photoH}`,
+    width: `min(100%, calc(${STAGE_HEIGHT_EXPR} * ${aspect.toFixed(4)}))`,
+    maxHeight: '100%',
+  };
 
   return (
     <div
@@ -403,27 +417,35 @@ function ChooseByEyeBody({
       ref={containerRef}
     >
       {/* Left: 3x3 ring of eight versions around the current photo */}
-      <div className="flex min-w-0 flex-col gap-2">
+      <div className="flex min-w-0 flex-col justify-between gap-2.5">
         <div
           aria-label={COPY.title}
-          className="grid grid-cols-3 gap-2"
+          className="grid grid-cols-3 gap-2 outline-none"
           onKeyDown={handleGridKeyDown}
+          ref={gridRef}
           role="group"
+          tabIndex={-1}
         >
           {CHOOSE_BY_EYE_GRID.map((cell, index) => {
             const isCenter = cell === 'center';
             const isUnavailable = !isCenter && Boolean(limitFlags[cell]);
+            const isMonoDisabled = !isCenter
+              && Boolean(loaded?.profile.isMonochrome)
+              && (cell === 'more-color' || cell === 'less-color');
             const label = isCenter
               ? (hasChanges ? COPY.current : COPY.original)
               : COPY.directions[cell];
+            const disabledReason = isUnavailable
+              ? (isMonoDisabled ? COPY.monochromeTileTip : COPY.limitTileTip)
+              : undefined;
             return (
               <button
                 aria-disabled={isUnavailable ? 'true' : undefined}
                 aria-label={isCenter ? `${label}${steps.length > 0 ? `, ${COPY.stepCount(steps.length)}` : ''}` : label}
                 className={
                   isCenter
-                    ? 'focus-ring focus-visible:!outline-offset-2 relative flex min-w-0 flex-col items-center rounded-floating bg-panel-raised p-1.5 pb-2 shadow-[inset_0_0_0_1.5px_var(--door)] transition-[background-color,box-shadow] duration-[var(--motion-fast)] ease-pro'
-                    : `relative flex min-w-0 flex-col items-center rounded-floating p-1.5 pb-2 ${choiceCard(false)}${isUnavailable ? ' opacity-[var(--dim-opacity)] cursor-default' : ''}`
+                    ? `relative flex min-w-0 flex-col items-center rounded-floating p-1.5 pb-2 ${choiceCard(true)}`
+                    : `relative flex min-w-0 flex-col items-center rounded-floating p-1.5 pb-2 ${choiceCard(false)}${isUnavailable ? ' opacity-dim cursor-default' : ''}`
                 }
                 data-choose-tile={cell}
                 key={cell}
@@ -439,30 +461,31 @@ function ChooseByEyeBody({
                     if (!isCenter && !isUnavailable) chooseDirection(cell);
                   }
                 }}
-                ref={(node) => {
-                  cellRefs.current[index] = node;
-                  if (isCenter) {
-                    (centerRef as { current: HTMLButtonElement | null }).current = node;
-                  }
-                }}
+                ref={(node) => { cellRefs.current[index] = node; }}
                 tabIndex={focusedIndex === index ? 0 : -1}
+                title={disabledReason}
                 type="button"
               >
-                <span className="flex h-[clamp(96px,15.5vh,144px)] w-full items-center justify-center overflow-hidden rounded-[6px] bg-[var(--bg-inset-on-raised)] shadow-[inset_0_0_0_1px_var(--tile-edge)]">
+                <span
+                  className={
+                    'relative flex w-full items-center justify-center overflow-hidden rounded-[6px] bg-[var(--bg-inset-on-raised)] shadow-[inset_0_0_0_1px_var(--tile-edge)] '
+                    + (isPortrait ? 'h-[clamp(112px,15.5vh,136px)]' : 'aspect-[3/2]')
+                  }
+                >
                   {loaded ? (
                     <canvas
-                      className="block max-h-full max-w-full object-contain"
+                      className={'block rounded-[2px] ' + (hasTransparency ? 'checkerboard' : '')}
                       data-choose-canvas={cell}
                       ref={(node) => { tileCanvasRefs.current[index] = node; }}
+                      style={tileCanvasStyle}
                     />
                   ) : (
-                    <span className="text-[11px] text-secondary">{isCenter ? COPY.loading : ''}</span>
+                    <span className="wait-quiet absolute inset-0">
+                      <SkeletonSheen index={index} />
+                    </span>
                   )}
                 </span>
-                <span className="mt-1.5 flex max-w-full items-center gap-1.5 text-[12px] font-medium leading-4 text-primary">
-                  {isCenter ? (
-                    <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--door)]" />
-                  ) : null}
+                <span className="mt-1.5 flex max-w-full items-center gap-1 text-[12px] font-medium leading-4 text-primary">
                   <span className="truncate">{label}</span>
                   {isCenter && steps.length > 0 ? (
                     <span className="numeric shrink-0 text-[11px] font-normal text-secondary">
@@ -479,91 +502,98 @@ function ChooseByEyeBody({
         </p>
       </div>
 
-      {/* Right: One larger picture with hold-for-before and step controls */}
-      <div className="flex min-w-0 flex-col gap-3">
-        <div className="relative flex min-h-[clamp(240px,38vh,420px)] flex-1 items-center justify-center overflow-hidden rounded-floating bg-[var(--bg-inset-on-raised)] p-3 shadow-[inset_0_0_0_1px_var(--tile-edge)]">
+      {/* Right: One larger picture with hold-for-original and step controls */}
+      <div className="flex min-w-0 flex-col justify-between gap-2.5">
+        <div
+          className="relative flex flex-1 items-center justify-center overflow-hidden rounded-floating bg-[var(--bg-inset-on-raised)] p-3 shadow-[inset_0_0_0_1px_var(--tile-edge)]"
+          style={{ minHeight: `calc(${STAGE_HEIGHT_EXPR} + 24px)` }}
+        >
           {loaded ? (
-            <canvas
-              aria-label={holdingBefore && hasChanges ? COPY.beforeLabel : COPY.afterLabel}
-              className="block max-h-[clamp(220px,44vh,430px)] max-w-full rounded-[4px] object-contain"
-              data-choose-large-preview={holdingBefore && hasChanges ? 'before' : 'after'}
-              ref={largeCanvasRef}
-            />
+            <div className="relative flex items-center justify-center" style={largeFrameStyle}>
+              <canvas
+                aria-label={holdingBefore && hasChanges ? COPY.beforeLabel : COPY.afterLabel}
+                className={'block h-full w-full rounded-[4px] shadow-[0_0_0_1px_var(--tile-edge)] ' + (hasTransparency ? 'checkerboard' : '')}
+                data-choose-large-preview={holdingBefore && hasChanges ? 'before' : 'after'}
+                ref={largeCanvasRef}
+              />
+              {holdingBefore && hasChanges ? (
+                <BeforePill className="left-2 top-2" side="before" />
+              ) : null}
+            </div>
           ) : (
-            <span className="text-[12px] text-secondary">{COPY.loading}</span>
+            <span className="wait-quiet absolute inset-0">
+              <SkeletonSheen index={4} />
+            </span>
           )}
-          {holdingBefore && hasChanges ? (
-            <BeforePill className="left-3 top-3" side="before" />
-          ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
-            <button
-              aria-disabled={!hasChanges ? 'true' : undefined}
-              aria-pressed={holdingBefore && hasChanges}
-              className={`${DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS} inline-flex items-center gap-1.5 bg-button-fill px-2.5 text-[12px] text-primary hover:bg-button-fill-hover${holdingBefore && hasChanges ? ' bg-[var(--button-fill-pressed)]' : ''}`}
-              data-choose-before-btn=""
-              onBlur={() => setHoldingBefore(false)}
-              onKeyDown={(event) => {
-                if (!hasChanges) return;
-                if (event.key === ' ' || event.key === 'Enter') {
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <button
+                aria-disabled={!hasChanges ? 'true' : undefined}
+                aria-pressed={holdingBefore && hasChanges}
+                className={`${BUTTON_SECONDARY}${holdingBefore && hasChanges ? ' bg-[var(--button-fill-pressed)]' : ''}`}
+                data-choose-before-btn=""
+                onBlur={() => setHoldingBefore(false)}
+                onKeyDown={(event) => {
+                  if (!hasChanges) return;
+                  if (event.key === ' ' || event.key === 'Enter') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setHoldingBefore(true);
+                  }
+                }}
+                onKeyUp={(event) => {
+                  if (event.key === ' ' || event.key === 'Enter') setHoldingBefore(false);
+                }}
+                onPointerDown={(event) => {
+                  if (!hasChanges) return;
                   event.preventDefault();
-                  event.stopPropagation();
                   setHoldingBefore(true);
-                }
-              }}
-              onKeyUp={(event) => {
-                if (event.key === ' ' || event.key === 'Enter') setHoldingBefore(false);
-              }}
-              onPointerDown={(event) => {
-                if (!hasChanges) return;
-                event.preventDefault();
-                setHoldingBefore(true);
-              }}
-              onPointerLeave={() => setHoldingBefore(false)}
-              onPointerUp={() => setHoldingBefore(false)}
-              type="button"
-            >
-              <Eye aria-hidden="true" className="h-3.5 w-3.5" />
-              <span>{COPY.beforeButton}</span>
-            </button>
+                }}
+                onPointerLeave={() => setHoldingBefore(false)}
+                onPointerUp={() => setHoldingBefore(false)}
+                title={hasChanges ? COPY.beforeTip : undefined}
+                type="button"
+              >
+                <Eye aria-hidden="true" className="h-3.5 w-3.5" />
+                <span>{COPY.beforeButton}</span>
+              </button>
 
-            <button
-              aria-disabled={steps.length === 0 ? 'true' : undefined}
-              className={`${DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS} inline-flex items-center gap-1.5 px-2.5 text-[12px]`}
-              data-choose-back-btn=""
-              onClick={() => { if (steps.length > 0) stepBack(); }}
-              title="Backspace"
-              type="button"
-            >
-              <Undo2 aria-hidden="true" className="h-3.5 w-3.5" />
-              <span>{COPY.stepBack}</span>
-            </button>
+              <button
+                aria-disabled={steps.length === 0 ? 'true' : undefined}
+                className={BUTTON_GHOST}
+                data-choose-back-btn=""
+                onClick={() => { if (steps.length > 0) stepBack(); }}
+                title={steps.length > 0 ? COPY.stepBackTip : undefined}
+                type="button"
+              >
+                <Undo2 aria-hidden="true" className="h-3.5 w-3.5" />
+                <span>{COPY.stepBack}</span>
+              </button>
+            </div>
+
+            <div className="flex min-h-7 items-center">
+              <Switch
+                checked={fine}
+                data-choose-finer-switch=""
+                label={COPY.finerSteps}
+                onChange={(event) => setFine(event.target.checked)}
+              />
+            </div>
           </div>
 
-          <div className={`flex items-center ${DIALOG_ACTION_HEIGHT_CLASS}`}>
-            <Switch
-              checked={fine}
-              data-choose-finer-switch=""
-              label={COPY.finerSteps}
-              onChange={(event) => setFine(event.target.checked)}
-            />
+          <div className="min-h-4 text-[11px] leading-4 text-secondary" data-choose-summary="">
+            {layerNames.length > 0 ? (
+              <p className="truncate">{COPY.willAddLayers(layerNames)}</p>
+            ) : (
+              <p>{COPY.noChanges}</p>
+            )}
+            {problem ? (
+              <p className="mt-1 text-[12px] text-ai-error-raised" data-choose-problem="" role="alert">{problem}</p>
+            ) : null}
           </div>
-        </div>
-
-        <div className="min-h-[32px] text-[12px] leading-4 text-secondary" data-choose-summary="">
-          {layerNames.length > 0 ? (
-            <p>
-              <span className="font-medium text-primary">{COPY.stepCount(steps.length)}</span>
-              <span> · {COPY.willAddLayers(layerNames)}</span>
-            </p>
-          ) : (
-            <p>{loaded?.profile.isMonochrome ? COPY.monochromeNotice : COPY.noChanges}</p>
-          )}
-          {problem ? (
-            <p className="mt-1 text-danger" data-choose-problem="" role="alert">{problem}</p>
-          ) : null}
         </div>
       </div>
     </div>
@@ -573,7 +603,7 @@ function ChooseByEyeBody({
 export function ChooseByEyeDialog() {
   const open = useChooseByEyeDialog((state) => state.open);
   const visit = useDialogVisit(open);
-  const centerRef = useRef<HTMLButtonElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
   const resetFnRef = useRef<() => void>(() => undefined);
   const applyFnRef = useRef<() => void>(() => undefined);
   const [footerState, setFooterState] = useState<BodyFooterState>(ZERO_FOOTER_STATE);
@@ -633,17 +663,17 @@ export function ChooseByEyeDialog() {
         </>
       )}
       icon={Grid3x3}
-      initialFocusRef={centerRef as RefObject<HTMLElement>}
+      initialFocusRef={gridRef as RefObject<HTMLElement>}
       onOpenChange={(next) => { if (!next) closeChooseByEye(); }}
       open={open}
       subtitle={subtitle}
       surfaceWidthClass="w-[min(1120px,calc(100vw-24px))]"
-      title="Choose by Eye"
+      title={COPY.title}
       tone="tool"
     >
       {open ? (
         <ChooseByEyeBody
-          centerRef={centerRef}
+          gridRef={gridRef}
           key={visit}
           onApplyBind={bindApply}
           onResetBind={bindReset}

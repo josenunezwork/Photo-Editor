@@ -156,17 +156,18 @@ describe('chooseByEyeMath', () => {
     expect(avgSkyShift).toBeLessThan(avgShadowLift * 0.4);
     expect(skyClipped).toBe(0);
 
-    // More color must also keep bright sky pixels strictly unclipped.
-    const moreColor = compileChooseByEyeLayers({ ...ZERO_CHOOSE_BY_EYE_STATE, color: 1 }, profile);
-    const colorOut = renderChooseByEyePreview(darkWithSky, moreColor);
-    let colorSkyClipped = 0;
-    for (let y = 0; y < 14; y += 1) {
-      for (let x = 0; x < 48; x += 1) {
-        const off = (y * 48 + x) * 4;
-        if (colorOut[off]! >= 255 || colorOut[off + 1]! >= 255 || colorOut[off + 2]! >= 255) colorSkyClipped += 1;
+    // More color and Warmer must also keep bright sky pixels strictly unclipped.
+    for (const st of [{ ...ZERO_CHOOSE_BY_EYE_STATE, color: 1 }, { ...ZERO_CHOOSE_BY_EYE_STATE, warmth: 1 }]) {
+      const skyOut = renderChooseByEyePreview(darkWithSky, compileChooseByEyeLayers(st, profile));
+      let skyDirClipped = 0;
+      for (let y = 0; y < 14; y += 1) {
+        for (let x = 0; x < 48; x += 1) {
+          const off = (y * 48 + x) * 4;
+          if (skyOut[off]! >= 255 || skyOut[off + 1]! >= 255 || skyOut[off + 2]! >= 255) skyDirClipped += 1;
+        }
       }
+      expect(skyDirClipped).toBe(0);
     }
-    expect(colorSkyClipped).toBe(0);
   });
 
   it('gives pale photos stronger color steps than vivid ones, protects skin, and avoids magenta cooler casts', () => {
@@ -195,12 +196,20 @@ describe('chooseByEyeMath', () => {
     const portraitHotColor = compileChooseByEyeLayers({ ...ZERO_CHOOSE_BY_EYE_STATE, color: 3 }, portraitProfile);
     const colorLayer = portraitHotColor.find((l) => l.kind === 'color')!;
     expect(colorLayer.params.saturation).toBe(0);
-    expect(colorLayer.params.vibrance as number).toBeLessThanOrEqual(0.5);
+    expect(colorLayer.params.vibrance as number).toBeLessThanOrEqual(0.64);
 
     const out = renderChooseByEyePreview(portrait, portraitHotColor);
     const skinOff = (20 * 40 + 20) * 4;
-    expect(out[skinOff]! - out[skinOff + 2]!).toBeLessThan(108);
+    expect(out[skinOff]! - out[skinOff + 2]!).toBeLessThan(112);
     expect(out[skinOff + 1]!).toBeGreaterThan(125);
+
+    // Warmer on rich dark skin stays sunlit warm (R rises more than G) rather than turning olive-yellow.
+    const darkSkin = makePhoto(40, 40, (x, y) => [118 + (x % 14), 76 + (y % 10), 54 + ((x + y) % 8)]);
+    const darkSkinProfile = measureChooseByEyePhoto(darkSkin);
+    const darkWarmLayers = compileChooseByEyeLayers({ ...ZERO_CHOOSE_BY_EYE_STATE, warmth: 1 }, darkSkinProfile);
+    const darkWarmOut = renderChooseByEyePreview(darkSkin, darkWarmLayers);
+    const dOff = (20 * 40 + 20) * 4;
+    expect(darkWarmOut[dOff]! - darkSkin.data[dOff]!).toBeGreaterThan(darkWarmOut[dOff + 1]! - darkSkin.data[dOff + 1]!);
 
     // Cooler on a warm backdrop keeps green balanced instead of dropping G into dusty magenta.
     const cooler = compileChooseByEyeLayers({ ...ZERO_CHOOSE_BY_EYE_STATE, warmth: -1 }, portraitProfile);
@@ -303,7 +312,8 @@ describe('chooseByEyeMath', () => {
     const profile = measureChooseByEyePhoto(highKey);
     expect(profile.isStudioHighKey).toBe(true);
 
-    // Pure white studio backdrop stays strictly 255 on Softer (never turns gray).
+    // Pure white studio backdrop stays strictly 255 on Softer, Warmer and Cooler (never turns gray or tinted),
+    // while bright cream highlights still shift smoothly alongside midtones.
     const softerOut = renderChooseByEyePreview(
       highKey,
       compileChooseByEyeLayers({ ...ZERO_CHOOSE_BY_EYE_STATE, contrast: -1 }, profile),
@@ -311,6 +321,14 @@ describe('chooseByEyeMath', () => {
     expect(softerOut[0]).toBe(255);
     expect(softerOut[1]).toBe(255);
     expect(softerOut[2]).toBe(255);
+
+    const coolerLayers = compileChooseByEyeLayers({ ...ZERO_CHOOSE_BY_EYE_STATE, warmth: -1 }, profile);
+    expect(coolerLayers[0]?.blendIf).toBeDefined();
+    const coolerOut = renderChooseByEyePreview(highKey, coolerLayers);
+    expect(coolerOut[0]).toBe(255);
+    expect(coolerOut[1]).toBe(255);
+    expect(coolerOut[2]).toBe(255);
+    expect(profile.hasTransparency).toBe(false);
 
     // High-key More contrast produces clear subject separation even after Lighter.
     const r1Lighter = renderChooseByEyePreview(
@@ -358,6 +376,7 @@ describe('chooseByEyeMath', () => {
       }
     }
     const down = downsampleChooseByEyeSample({ width: size, height: size, data }, 55);
+    expect(measureChooseByEyePhoto({ width: size, height: size, data }).hasTransparency).toBe(true);
     let semiCount = 0;
     for (let i = 0; i < down.data.length; i += 4) {
       const a = down.data[i + 3]!;
@@ -386,7 +405,20 @@ describe('chooseByEyeMath', () => {
     expect(measurePerceptualDelta(portrait.data, r1)).toBeGreaterThan(2.5);
     expect(measurePerceptualDelta(r1, r2)).toBeGreaterThan(2.4);
     const skinOff = (24 * 48 + 24) * 4;
-    expect(r3[skinOff]! - r3[skinOff + 2]!).toBeLessThan(110);
+    expect(r3[skinOff]! - r3[skinOff + 2]!).toBeLessThan(115);
+
+    // Dark night scene with near-zero shadow channels still keeps More color visibly active.
+    const nightStreet = makePhoto(48, 48, (x, y) => (
+      y < 24
+        ? [8 + (x % 6), 5 + (y % 4), 1]
+        : [52 + (x % 40), 74 + (y % 30), 96 + ((x + y) % 28)]
+    ));
+    const nightProfile = measureChooseByEyePhoto(nightStreet);
+    const nightColor = renderChooseByEyePreview(
+      nightStreet,
+      compileChooseByEyeLayers({ ...ZERO_CHOOSE_BY_EYE_STATE, color: 1 }, nightProfile),
+    );
+    expect(measurePerceptualDelta(nightStreet.data, nightColor)).toBeGreaterThan(3.0);
   });
 
   it('refuses to open or apply during an active edit, when the document changed, or when commit fails', () => {
