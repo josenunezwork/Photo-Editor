@@ -112,6 +112,11 @@ export function recordedTextHoldSentenceV1(binding: RecordedBindingV1 | null | u
   return underProduct ? RECORDED_HOLD_REASON_COPY['text-does-not-fit'] : 'Text would not fit on the photo';
 }
 
+/** What a result says of a photo that its size would have made bigger than the automation may. */
+export function recordedKeptSizeCopyV1(scale: number): string {
+  return scale > 1 ? 'Kept at ' + Number(scale.toFixed(2)).toString() + '× its own size' : 'Kept at its own size';
+}
+
 /** The families of a CSS font-family list, in order, unquoted: quoted names keep their commas; backslash escapes are honoured. */
 export function recordedFontFamiliesV1(list: string): string[] {
   const families: string[] = [];

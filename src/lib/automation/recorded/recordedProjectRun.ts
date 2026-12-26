@@ -15,7 +15,7 @@ import type { RecordedCompiledPlanV1 } from './recordedCompile';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
 import type { RecordedReplayHoldV1 } from './recordedReplay';
 import type { RecordedRoleSampleV1 } from './recordedRoleAtlas';
-import { recordedJudgeFrameV1, recordedPeopleCheckNeededV1, recordedTryOnRenderV1, type RecordedPeopleCheckV1 } from './useRecordedReplayDraft';
+import { recordedJudgeFrameV1, recordedPeopleCheckNeededV1, recordedTryOnRenderV1, type RecordedPeopleCheckV1, type RecordedTryOnRenderV1 } from './useRecordedReplayDraft';
 
 /** Same cap as `MAX_ROLE_METHOD_PHOTOS`. */
 export const RECORDED_PROJECT_RUN_MAX_PHOTOS = 300;
@@ -34,6 +34,7 @@ export interface RecordedProjectRunRowV1 {
   /** Empty when the photo ran; otherwise why it is held. */
   readonly holds: readonly RecordedReplayHoldV1[];
   readonly output: Readonly<{ sourceDigest: string; outputDigest: string }> | null;
+  readonly keptAt?: RecordedTryOnRenderV1['keptAt'];
 }
 
 export interface RecordedProjectRunOptionsV1 {
@@ -55,7 +56,7 @@ async function runPhoto(compiled: RecordedCompiledPlanV1, automation: RecordedAu
   // One judge frame (rec-onejudge): above the pixel limit the product is found, counted and bound on the same 1024 px
   // frame Try on judges on; the output is still drawn on the full photo. Smaller photos are their own judge frame.
   const judgeOn = recordedJudgeFrameV1(pixels);
-  const { replay, after, roleTier, documentHolds } = await recordedTryOnRenderV1(automation, pixels,
+  const { replay, after, roleTier, documentHolds, keptAt } = await recordedTryOnRenderV1(automation, pixels,
     { compiled, sourceSha256: sourceDigest, ...(options.textPainter !== undefined ? { textPainter: options.textPainter } : {}), ...(signal ? { signal } : {}),
       ...(options.effectPainter ? { effectPainter: options.effectPainter } : {}), ...(options.wholePhoto ? { wholePhoto: true } : {}),
       ...(judgeOn !== pixels ? { judgeOn } : {}),
@@ -67,7 +68,7 @@ async function runPhoto(compiled: RecordedCompiledPlanV1, automation: RecordedAu
   const raster = after;
   if (holds.length > 0 || !raster) return { row: { photoId, holds, output: null }, raster: null };
   const outputDigest = await recordedPixelDigestV1(raster.width, raster.height, raster.data);
-  return { row: { photoId, holds, output: { sourceDigest, outputDigest } }, raster };
+  return { row: { photoId, holds, output: { sourceDigest, outputDigest }, ...(keptAt !== undefined ? { keptAt } : {}) }, raster };
 }
 
 /** A photo that could not be read or drawn: held, not fatal to the run (unless the run was aborted). */

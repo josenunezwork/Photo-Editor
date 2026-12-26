@@ -140,6 +140,9 @@ describe('parseStoredRecordedAutomationV1', () => {
     const path = sampleRecordedAutomationJson();
     (steps(path)[0]!.from as Json).path = '/somewhere/photo.jpg';
     expect(refused(path)).toMatch(/unknown field "path"/);
+    const text = sampleRecordedAutomationJson();
+    steps(text)[1]!.look = { strength: 0.5 };
+    expect(refused(text)).toMatch(/belongs to a Look/);
   });
 
   it('refuses nouns outside the noun pattern and unknown parts of a photo', () => {

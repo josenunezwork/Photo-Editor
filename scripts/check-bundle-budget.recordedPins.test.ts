@@ -381,6 +381,8 @@ const BACKGROUND_SURFACES = [
   ['src/ui/canvas/overlay/GradientLineOverlay.tsx', 'gradient-line-overlay', 'gradient-ramp-lazy'],
   ['src/ui/canvas/overlay/MatchColorDialog.tsx', 'menu-rare-match-color', 'menu-rare-lazy'],
   ['src/ui/canvas/overlay/BackgroundReplacementDialog.tsx', 'menu-rare-background-replacement', 'menu-rare-lazy'],
+  ['src/ui/canvas/hooks/replaceContentsRun.ts', 'menu-rare-replace-contents', 'menu-rare-lazy'],
+  ['src/ui/dialogs/CanvasSizeDialog.tsx', 'menu-rare-canvas-dialogs', 'menu-rare-lazy'],
   ['src/ui/dialogs/SavedSelectionDialog.tsx', 'menu-rare-saved-selection', 'menu-rare-lazy'],
   ['src/ui/dialogs/ShortcutsDialog.tsx', 'menu-rare-shortcuts', 'menu-rare-lazy'],
   ['src/engine/gl/idleProgramWarmup.ts', 'menu-rare-shader-warmup', 'menu-rare-lazy'],

@@ -19,10 +19,11 @@ import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
 import { CanvasEdgesOnPhoto } from './CanvasEdgesOnPhoto';
 import { FrameDialogFooter } from './FrameDialogFooter';
-import { FRAME_SHEET_WIDTH_CLASS, FrameMiniature, usePhotoThumbnail } from './FrameMiniature';
+import { FrameMiniature } from './FrameMiniature';
 import { FillSwatch, TRANSPARENT_SWATCH } from './LayerFillChoice';
 import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from './photoSheet';
 import { SizeFacts } from './SizeFacts';
+import { FRAME_SHEET_WIDTH_CLASS, usePhotoThumbnail } from './SizeMiniature';
 import {
   anchorAfterKey, displayInUnit, pixelsPerUnit, readSizeEntry, SIZE_UNIT_ITEMS, SIZE_UNIT_NAMES, type SizeSource, type SizeUnit,
 } from './sizeDialogModel';

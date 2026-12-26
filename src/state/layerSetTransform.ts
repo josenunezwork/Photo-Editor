@@ -54,11 +54,11 @@ interface RedrawnPixels {
 interface Redrawn { readonly next: Layer; readonly pixels: RedrawnPixels | null }
 
 /** Text set again at its new size, and the pixels that go with it; null when this text can only be stretched. */
-function resetText(layer: Layer, layers: readonly Layer[], map: LayerSetMap, pending: { bytes: number }): Redrawn | null {
+function resetText(layer: Layer, map: LayerSetMap, pending: { bytes: number }): Redrawn | null {
   const scale = evenScaleOf(map);
   const bridge = useEditorStore.getState().resourceBridge;
   if (!layer.text || !bridge || scale === null || scale === 1) return null;
-  const plan = planUniformTextScale(layer, layers, scale, mapPoint(map, layerDocumentCorners(layer)[0]!), true);
+  const plan = planUniformTextScale(layer, scale, mapPoint(map, layerDocumentCorners(layer)[0]!), true);
   if (!plan || !canSizeTextLayer(bridge, plan.sourceSize)) return null;
   const next = { ...layer, ...plan };
   const backupId = createId('text-before');
@@ -138,7 +138,7 @@ export function commitLayerSetMap(label: string, maps: LayerSetMaps, mirror?: Mi
     const next = mappedLayer(layer, map, mirrorsPixels ? mirror : undefined);
     if (!next) return false;
     if (mirrorsPixels) flips.push(layer.id);
-    const again = layer.vector ? redrawShape(layer, next, map, before, pending) : resetText(layer, before.layers, map, pending);
+    const again = layer.vector ? redrawShape(layer, next, map, before, pending) : resetText(layer, map, pending);
     if (again?.pixels) redrawn.push({ layer, pixels: again.pixels, stretched: next });
     changed.set(layer.id, again?.next ?? next);
   }

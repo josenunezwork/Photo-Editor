@@ -86,6 +86,21 @@ function evenWay(points: readonly Point[], reach: number): Point[] {
   });
 }
 
+/**
+ * The way of a stroke evened out over `reach`, and led on straight for `past` pixels at both ends: the ring reaches past
+ * them, and so may what lies under it. Empty for a stroke shorter than `least`.
+ */
+export function wayUnder(points: readonly Point[], reach: number, past: number, least: number): Point[] {
+  const drawn = evenWay(points, reach);
+  if (!drawn.length || drawn.length < least) return [];
+  const lead = (from: Point, to: Point): Point[] => {
+    const length = Math.hypot(from.x - to.x, from.y - to.y) || 1;
+    return Array.from({ length: past }, (_, k) => ({ x: from.x + (from.x - to.x) / length * (k + 1), y: from.y + (from.y - to.y) / length * (k + 1) }));
+  };
+  const steady = Math.min(reach, drawn.length - 1);
+  return [...lead(drawn[0]!, drawn[steady]!).reverse(), ...drawn, ...lead(drawn[drawn.length - 1]!, drawn[drawn.length - 1 - steady]!)];
+}
+
 /** A line under a stroke, whatever it is a line of. */
 export interface FoundLine {
   /**
@@ -109,16 +124,9 @@ export function findLine(image: SpotHealImage, points: readonly Point[], radius:
   // A line at the ring's rim is compared with what lies the widest look further out.
   const reach = half + Math.max(BEYOND, ...looks);
   const across = reach * 2 + 1;
-  const drawn = evenWay(points, half);
-  if (drawn.length < Math.max(12, radius * LEAST_LENGTH)) return null;
-  // The ring reaches past both ends of the way, and so may the scratch.
-  const lead = (from: Point, to: Point): Point[] => {
-    const length = Math.hypot(from.x - to.x, from.y - to.y) || 1;
-    return Array.from({ length: half }, (_, k) => ({ x: from.x + (from.x - to.x) / length * (k + 1), y: from.y + (from.y - to.y) / length * (k + 1) }));
-  };
-  const steady = Math.min(half, drawn.length - 1);
-  const way = [...lead(drawn[0]!, drawn[steady]!).reverse(), ...drawn, ...lead(drawn[drawn.length - 1]!, drawn[drawn.length - 1 - steady]!)];
+  const way = wayUnder(points, half, half, Math.max(12, radius * LEAST_LENGTH));
   const rows = way.length;
+  if (!rows) return null;
 
   /** The image point `side` pixels beside row `row`. */
   const placeAt = (row: number, side: number): Point => {
@@ -178,8 +186,9 @@ export function findLine(image: SpotHealImage, points: readonly Point[], radius:
     let sum = 0;
     for (let row = rows - 1; row >= 0; row -= 1) {
       at[row] = end;
-      clear[row] = strength[row * across + end]!;
-      if (row >= half && row < rows - half && !Number.isNaN(px[(row * across + end) * 3]!)) { seen += 1; sum += clear[row]!; }
+      const onPhoto = !Number.isNaN(px[(row * across + end) * 3]!);
+      clear[row] = onPhoto ? strength[row * across + end]! : NaN;
+      if (onPhoto && row >= half && row < rows - half) { seen += 1; sum += clear[row]!; }
       end += from[row * across + end]!;
     }
     return { score: seen ? sum / seen : 0, at, side, sign, clear };
@@ -194,10 +203,11 @@ export function findLine(image: SpotHealImage, points: readonly Point[], radius:
 
   /**
    * Whether the line is on a row, by how clearly it stands out on the `near` rows before and after. Past its end, and
-   * where an earlier stroke healed it, no more stands out than beside it, where the next best line is.
+   * where an earlier stroke healed it, no more stands out than beside it, where the next best line is. Rows beyond the
+   * edge of the photo do not count: up to there it is as clear as anywhere.
    */
   const isThere = (row: number, share = 0.5, near = 4): boolean => {
-    const some = clear.subarray(Math.max(0, row - near), row + near + 1);
+    const some = clear.subarray(Math.max(0, row - near), row + near + 1).filter((value) => !Number.isNaN(value));
     return some.reduce((a, b) => a + b, 0) / some.length >= next + (best.score - next) * share;
   };
   let first = half;

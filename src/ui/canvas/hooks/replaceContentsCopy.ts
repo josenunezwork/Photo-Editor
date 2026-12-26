@@ -1,6 +1,7 @@
 export const REPLACE_CONTENTS_COPY = {
   /** The picker's notice for any failure below that a person can do nothing specific about. */
   failed: (fileName: string) => `“${fileName}” could not replace this layer’s contents. Check the layer, then try again.`,
+  notLoaded: 'Replace Contents could not load. Your photo is unchanged. Check your connection and try again.',
   ownerChanged: 'The photo or layer changed while its contents were being replaced. Check the layer, then try again.',
   sourceUnavailable: 'The layer source is unavailable.',
   sourceNotRetained: 'The layer source and mask could not be retained.',

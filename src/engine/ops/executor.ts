@@ -35,13 +35,14 @@ import {
 } from './curveMath';
 import { AdjustmentAreaTextures } from './adjustmentAreaTextures';
 import { exactGaussianDirectFits, gaussianPyramidPlan } from './gaussianPyramid';
-import { isNeutralShadowsHighlights, shadowsHighlightsRadius } from './shadowsHighlights';
+import { isNeutralShadowsHighlights, shadowsHighlightsGrid, shadowsHighlightsRadius } from './shadowsHighlights';
 import { maskedColorFillFragmentShader } from '@/engine/shaders/ops/maskedColorFill';
 import { edgeSafeDetailFragmentShader } from '@/engine/shaders/ops/edgeSafeDetail';
 import { clarityGuideSigma } from './edgeSafeDetail';
 import { CLARITY_GUIDE, guidedCoefficients, type PassArea, type PassTools, smoothSkinCoefficients, smoothSkinPass } from './guidedPasses';
 import { smoothSkinAmount, smoothSkinSpotSigma } from './smoothSkin';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
+import { areaLuminancePasses, areaWindow } from './areaLightnessPasses';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
 import { comicSpacing } from './opSpatialClass';
 import { effectsHash, lensCorrectionReadsYFromTop, lensFlareReadsYFromTop, OIL_PAINT_MAX_RADIUS, stableParamHash, usesBrightnessSteps, usesChannelBoundSelectiveColor, usesEdgeSafeDetail, usesEvenGrain, usesMirroredFrame, usesSmoothBlurTaps, usesSmoothRgbShift } from './registry';
@@ -2434,11 +2435,14 @@ export class OpExecutor {
     const highlights = Math.max(-1, Math.min(1, numberParam(node, 'highlights', 0)));
     if (shadows === 0 && highlights === 0) return this.copyToTemp(source, width, height);
     const radius = shadowsHighlightsRadius(node, width, height);
+    const planned = shadowsHighlightsGrid(node, width, height, areaWindow(this.docCoordFrame, height));
+    // 8-bit targets cannot keep the levels' small shares of dark light apart.
+    const grid = planned && this.formats.type === this.gl.HALF_FLOAT ? planned : null;
     return this.withIntermediateBlur(
-      `gauss:${String(radius)}`,
+      `${grid ? 'area' : 'gauss'}:${String(radius)}`,
       width,
       height,
-      () => this.applyGaussianBlur(source, width, height, radius, radius),
+      () => grid ? areaLuminancePasses((w, h) => this.passTools(w, h), source, grid) : this.applyGaussianBlur(source, width, height, radius, radius),
       (blurredTexture) => leasePass(this.pool, width, height, (target) => {
         const program = this.program('shadows-highlights', shadowsHighlightsFragmentShader);
         target.bind();

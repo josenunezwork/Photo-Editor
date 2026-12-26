@@ -314,7 +314,6 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
             <>
               <VectorLengthRow
                 disabled={editDisabled}
-                eased
                 kind="size"
                 label={COPY.strokeWidth}
                 max={512}
@@ -391,7 +390,6 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
               <VectorLengthRow
                 defaultValue={0}
                 disabled={editDisabled}
-                eased
                 kind="amount"
                 label={COPY.strokeDash}
                 max={512}
@@ -428,7 +426,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                 gesture,
               )}
               takeBack={target.takeBack}
-              value={Math.round(rect.radius)}
+              value={Math.round(rect.radius * 10) / 10}
             />
           ) : null}
       </StyleDraftRegion> : null}

@@ -8,7 +8,7 @@ export function balanceFiles(files: string[], count: number, durations?: Record<
 export function estimateSourceShard(files: string[], durations: Record<string, number>, workers: number): number;
 export function planProcessShards(files: string[], capacity: { process: number; configuredProcess?: number; sourceWorkers?: number }, sources: { id: string; files: string[] }[], durations?: Record<string, number>): UnitShard[];
 export function shardStepAfter(shard: { after?: string[] }): string[];
-export function planUnitShards(inventory: UnitInventoryRow[], selected: string[], capacity: ShardCapacity, source: (file: string) => string, durations?: Record<string, number>, dedicated?: string[]): UnitShard[];
+export function planUnitShards(inventory: UnitInventoryRow[], selected: string[], capacity: ShardCapacity, source: (file: string) => string, durations?: Record<string, number>): UnitShard[];
 export function validateUnitReport(report: string, expected: string[], root: string): void;
 export function loadUnitDurations(root: string): Record<string, number>;
 export function durationLines(durations: Record<string, number>): string[];

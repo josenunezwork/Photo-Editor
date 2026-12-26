@@ -18,6 +18,7 @@ import { reproduceRecordedProjectOutputV1, runRecordedProjectBatchV1, type Recor
 import type { RecordedConstraintV1 } from './recordedAutomationTypes';
 import type { RecordedEffectPainterV1, RecordedTextPainterV1 } from './recordedDocumentRender';
 import { recordedRunRefusalV1 } from './recordedRunRefusal';
+import { recordedBatchRouteV1 } from './recordedBatch';
 
 /** Light grey backdrop and a product square; `noise` makes a photo with no product to find. */
 function shot(size: number, tint: number, noise = false): RecordedRoleSampleV1 {
@@ -147,6 +148,20 @@ describe('runRecordedProjectBatchV1 (rec-batchrun2)', () => {
     const rows: RecordedProjectRunRowV1[] = [];
     await runRecordedProjectBatchV1(automation([]), ['p1'], read, (row) => { rows.push(row); });
     expect(rows[0]).toEqual({ photoId: 'p1', holds: [{ stepId: '*', reason: 'nothing-to-do' }], output: null });
+  });
+
+  it('never enlarges the photo for a look with a size when told not to, and says which it kept, equal to Try on', async () => {
+    const auto: RecordedAutomationV1 = { ...automation([brighten]),
+      constraints: [{ kind: 'frame', width: 120, height: 100, margin: 0.1 }, { kind: 'policy', maxEnlargement: 1, whenTooSmall: 'keep-size' }] };
+    expect([recordedRunRefusalV1(auto), recordedBatchRouteV1(compileRecordedForReplayV1(auto))]).toEqual([null, 'recipe-batch']);
+    const results: unknown[] = [];
+    await runRecordedProjectBatchV1(auto, ['p1', 'big'], read, async (row, raster) => {
+      const tryOn = await recordedReplayDraftPhotoV1(auto, { photoId: row.photoId, name: row.photoId, pixels: photos[row.photoId]! });
+      expect([raster, row.keptAt]).toEqual([tryOn.after, tryOn.keptAt]);
+      const middle = Array.from({ length: 120 }, (_, x) => raster!.data.slice((50 * 120 + x) * 4, (50 * 120 + x + 1) * 4));
+      results.push([raster!.width, raster!.height, middle.filter((pixel) => pixel[2]! - pixel[0]! > 40).length, row.keptAt]);
+    });
+    expect(results).toEqual([[120, 100, 32, 1], [120, 100, 80, undefined]]);
   });
 
   it('holds a photo whose read rejects with an AbortError while the run is not aborted, and keeps going (fix round 2)', async () => {

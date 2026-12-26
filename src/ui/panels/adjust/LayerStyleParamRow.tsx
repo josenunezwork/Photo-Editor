@@ -48,6 +48,8 @@ export function LayerStyleSliderControl({ accessibleLabel, admitEdit, spec, styl
   const { min, max } = heldRange.current = layerStyleSliderRange(toDisplay(spec.min ?? 0), toDisplay(spec.max ?? 100), value, heldRange.current);
   const defaultValue = storedDefault === undefined ? undefined : toDisplay(storedDefault);
   const suffix = spec.suffix?.trim();
+  // A line's width takes tenths, as a shape's own line does.
+  const fineStep = spec.name === 'width' ? step / 10 : undefined;
   const [clampNotice, setClampNotice] = useState(null as string | null);
 
   /** A drag previews live and writes one History entry when it ends; Escape puts the start value back and writes none. */
@@ -75,18 +77,18 @@ export function LayerStyleSliderControl({ accessibleLabel, admitEdit, spec, styl
     <div className="space-y-1" data-layer-style-param={spec.name}>
       <div className={'flex justify-between gap-2 text-[11px] text-muted ' + (turns ? 'items-center' : 'items-baseline')}>
         <EffectParameterLabel accessibleLabel={accessibleLabel} createGesture={createGesture} defaultValue={defaultValue} label={spec.label}
-          scrub={{ min, max, step }} value={value} />
+          scrub={{ fineStep, max, min, step }} value={value} />
         <span className={'flex min-w-0 gap-0.5 ' + (turns ? 'items-center' : 'items-baseline')}>
           {turns ? <span className="mr-1.5 flex"><Dial createGesture={createGesture} defaultValue={defaultValue} label={accessibleLabel} max={max} min={min} size="row" step={step} turns={turns} value={value} /></span> : null}
-          <EffectNumberInput createGesture={createGesture} flush={!suffix} inline label={accessibleLabel} max={max} min={min}
+          <EffectNumberInput createGesture={createGesture} fineStep={fineStep} flush={!suffix} inline label={accessibleLabel} max={max} min={min}
             onClamp={(typed, committed) => setClampNotice(clampNoticeText(spec.label, typed, committed, suffix))}
             onSet={(next) => { setClampNotice(null); if (admitEdit()) setStored(toStored(next)); }} step={step} value={value} />
           {suffix ? <span aria-hidden="true" className={turns ? '-ml-1' : undefined}>{suffix}</span> : null}
         </span>
       </div>
       {turns ? null : <EffectDraftSlider createGesture={createGesture} label={accessibleLabel} max={max} min={min} step={step} value={value}
-        defaultValue={typeof defaultValue === 'number' ? defaultValue : undefined} kind={sliderKindOfParam(spec.name)}
-        origin={sliderOrigin({ min, max })} valueText={formatNumber(value, step) + (suffix ? ' ' + suffix : '')}
+        defaultValue={typeof defaultValue === 'number' ? defaultValue : undefined} eased={fineStep ? 'length' : undefined} kind={sliderKindOfParam(spec.name)}
+        origin={sliderOrigin({ min, max })} valueText={formatNumber(value, fineStep ?? step) + (suffix ? ' ' + suffix : '')}
         onThumbDoubleClick={() => resetEffectParameter(createGesture, defaultValue, value)} />}
       <ClampNotice text={clampNotice} />
     </div>

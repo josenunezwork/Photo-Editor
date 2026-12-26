@@ -9,6 +9,7 @@ import { publishCanvasDraftHistory } from '@/lib/shell/canvasDraftHistory';
 import { dropCanvasDrag } from '@/lib/shell/canvasDraftUndo';
 import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
+import { textBoxReachV1 } from '@/lib/text/pointTextSourcePlan';
 import { carryReadableInk } from '@/lib/text/readableInk';
 import { readableTextOf, sameReadableText, type ReadableText } from '@/lib/text/readableText';
 import { textBoxGrownToWords } from '@/lib/text/textBoxGrowth';
@@ -97,8 +98,11 @@ const sameText = (a: TextContent, b: TextContent) => [...new Set([...Object.keys
 /** What the canvas shows of a session. */
 const shownDraft = ({ current: { currentText, readable } }: TextDraftSession) => ({ currentText, draft: currentText.content, readable });
 
-/** How far down a box may grow: the bottom of the pixels its words are drawn on. */
-const roomBelow = (edit: InlineTextEditState | null) => (edit?.newLayer ?? findLayerById(edit?.expectedDocument.layers, edit?.layerId ?? ''))?.sourceSize.h ?? 0;
+/** How far down a box may grow with its words, in its layer's own pixels. */
+export function roomBelowText(edit: InlineTextEditState | null): number {
+  const layer = edit && (edit.newLayer ?? findLayerById(edit.expectedDocument.layers, edit.layerId));
+  return layer ? textBoxReachV1(layer, edit.expectedDocument).bottom : 0;
+}
 
 /** Box and type-size changes belong to the same local transaction as typing. */
 export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlaced, readUnder, sessionRef, setEdit, words }: Ports) {
@@ -127,7 +131,7 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
   const changeLayout = useCallback((patch: TextDraftLayout, drag?: TextBoxDragMark, each?: (style: ResolvedRunStyle) => TextFormatPatch) => {
     change(streamOf(patch), drag, (session, joins) => {
       const range = partialTextRange(session.current.currentText.content, session.current.selection);
-      const next = updateTextDraftLayout(session, patch, { coalesce: joins, each, onRefused: onStyleRefused, range, roomBelow: roomBelow(editRef.current) });
+      const next = updateTextDraftLayout(session, patch, { coalesce: joins, each, onRefused: onStyleRefused, range, roomBelow: roomBelowText(editRef.current) });
       return next === session || !words ? next : words.settle(next, session.current.currentText, range ? { ...patch, fontSize: undefined } : patch);
     });
   }, [change, editRef, onStyleRefused, words]);
@@ -138,7 +142,7 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
     const plain = layer && layer.rotation === 0 && !layer.quad && layer.size.w === layer.sourceSize.w;
     const worn = textInStyle(currentText.content ? currentText : { ...currentText, content: useEditorStore.getState().toolOptions.textContent }, preset, photo, plain ? layer.offset : null, readable, !currentText.content);
     const text = currentText.content ? worn.text : { ...worn.text, content: '', runs: undefined };
-    return { ...worn, text: textBoxGrownToWords(currentText, text, roomBelow(editRef.current)) };
+    return { ...worn, text: textBoxGrownToWords(currentText, text, roomBelowText(editRef.current)) };
   }, [editRef]);
   /**
    * A type style for the selected letters, or for all of the words with its ink and shadow; one Undo step of the draft.
@@ -175,7 +179,7 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
     const session = sessionRef.current && atLiveSelection(sessionRef.current, inputRef?.current);
     if (!wanted || !session || session.composition) { setPreviewed(null); return; }
     if ('preset' in wanted) { setPreviewed(inStyle(session, wanted.preset, wanted.photo)); return; }
-    const next = updateTextDraftLayout(session, wanted, { range: partialTextRange(session.current.currentText.content, session.current.selection), roomBelow: roomBelow(editRef.current) });
+    const next = updateTextDraftLayout(session, wanted, { range: partialTextRange(session.current.currentText.content, session.current.selection), roomBelow: roomBelowText(editRef.current) });
     const { current } = words?.settle(next, session.current.currentText, wanted) ?? next;
     setPreviewed({ readable: current.readable ?? null, text: current.currentText });
   }, [editRef, inStyle, inputRef, sessionRef, words]);

@@ -7,13 +7,14 @@
  */
 
 import type { PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
-import { historyRecordedWitnessV1, readHistoryRecordedPayloadV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { RecordedStepContextsV1 } from '@/lib/automation/recorded/recordedGeneralize';
 import { buildRecordedStepContextV1, type RecordedContextDocumentV1, type RecordedStepContextV1 } from '@/lib/automation/recorded/recordedStepContext';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import type { Document } from '@/model/Document';
 import type { Command } from '@/state/history';
 import { maskOriginOf } from '@/state/maskOrigins';
+
+import type { RecordedChangeV1 } from './recordedHandWork';
 
 export interface RecordedContextCaptureV1 {
   readonly documentId: string;
@@ -22,6 +23,8 @@ export interface RecordedContextCaptureV1 {
   readonly inputs: WeakMap<RecordedStepContextV1, Readonly<{ document: Document; revision: number }>>;
   /** Role atlases by before-document revision. */
   readonly atlases: Map<number, PartAtlas>;
+  /** The photo before and after each command. */
+  readonly changes: WeakMap<Command, RecordedChangeV1>;
 }
 
 /**
@@ -29,7 +32,7 @@ export interface RecordedContextCaptureV1 {
  * is the selection its mask was made from, so those entries get their context now.
  */
 export function startRecordedContextCaptureV1(documentId: string, entries: readonly Command[] = []): RecordedContextCaptureV1 {
-  const capture: RecordedContextCaptureV1 = { documentId, contexts: new Map(), inputs: new WeakMap(), atlases: new Map() };
+  const capture: RecordedContextCaptureV1 = { documentId, contexts: new Map(), inputs: new WeakMap(), atlases: new Map(), changes: new WeakMap() };
   entries.forEach((entry, index) => {
     const before = maskOriginOf(entry)?.before;
     if (before?.id === documentId) captureContext(capture, index, before);
@@ -47,10 +50,36 @@ function captureContext(capture: RecordedContextCaptureV1, index: number, docume
   }
 }
 
+/** The recording as it stands, whatever is done to the photo next. One past its last entry is the photo as it is now. */
+export function standingRecordedCaptureV1(capture: RecordedContextCaptureV1, length: number, now: Document): RecordedContextCaptureV1 {
+  const kept = { ...capture, atlases: new Map(capture.atlases), contexts: new Map(capture.contexts) };
+  captureContext(kept, length, now);
+  return kept;
+}
+
 /** The role atlas read from the pixels of `documentId` at `revision`; used by the step that starts from it. */
 export function setRecordedStepAtlasV1(capture: RecordedContextCaptureV1, documentId: string, revision: number, atlas: PartAtlas): void {
   if (documentId !== capture.documentId) return;
   capture.atlases.set(revision, atlas);
+}
+
+/** Whether the newest command took the place of the one before it, as each step of one drag of a slider does. */
+function replacesTop(old: readonly (Command | undefined)[], next: readonly (Command | undefined)[]): boolean {
+  const oldTop = old.at(-1), newTop = next.at(-1), key = newTop?.coalesceKey;
+  return old.length > 0 && next.length === old.length && oldTop !== newTop && Boolean(key) && oldTop?.coalesceKey === key
+    && old.slice(0, -1).every((entry, index) => entry === next[index]);
+}
+
+/**
+ * Keeps what the newest command changed. `settled` is the photo as it was when the undo stack last changed: a drag, and
+ * a command's own document, are shown before the stack has the command.
+ */
+export function observeRecordedChangeV1({ changes }: RecordedContextCaptureV1, before: Readonly<{ entries: readonly Command[]; settled: Document }>,
+  after: Readonly<{ entries: readonly Command[]; document: Document }>): void {
+  const top = after.entries.at(-1), old = before.entries.at(-1);
+  if (!top || changes.has(top) || before.entries.includes(top)) return;
+  const was = replacesTop(before.entries, after.entries) && old ? changes.get(old)?.before : before.settled;
+  if (was) changes.set(top, { before: was, after: after.document });
 }
 
 /** One side of a store transition; `entries` is the undo stack, used to tell a cap trim from a coalesced replace. */
@@ -82,13 +111,7 @@ export function observeRecordedTransitionV1(
   if (before.entries && after.entries) {
     const old = before.entries as readonly (Command | undefined)[];
     const next = after.entries as readonly (Command | undefined)[];
-    // A coalesced push replaces the top entry in place (same key, everything below identical): keep every context.
-    if (old.length > 0 && next.length === old.length) {
-      const oldTop = old[old.length - 1];
-      const newTop = next[next.length - 1];
-      const key = newTop?.coalesceKey;
-      if (oldTop !== newTop && key && oldTop?.coalesceKey === key && old.slice(0, -1).every((entry, i) => entry === next[i])) return;
-    }
+    if (replacesTop(old, next)) return;
     // Otherwise re-align by entry identity: old index -> entry -> new index; evicted entries drop their context.
     const realigned: Array<readonly [number, RecordedStepContextV1]> = [];
     for (const [index, context] of capture.contexts) {
@@ -125,29 +148,25 @@ export function contextDocumentOf(document: Document): RecordedContextDocumentV1
   };
 }
 
-/** True for the entry of a text that was just added. */
-export function isRecordedTextV1(entry: Command | undefined): boolean {
-  return entry !== undefined && readHistoryRecordedPayloadV1(historyRecordedWitnessV1(entry), entry)?.payload.kind === 'add-text';
-}
-
-/** The photo as a run gets it: without the looks, masks, words and shapes put on it. `key` is one for as long as nothing of it moves. */
+/** The photo as a run gets it: without the looks, masks, words, shapes and logos put on it. `key` is one for as long as nothing of it moves. */
 export interface RecordedBarePhotoV1 {
   readonly document: Document;
   readonly key: string;
 }
 
-export function recordedBarePhotoV1(document: Document): RecordedBarePhotoV1 {
-  const layers = document.layers.filter((layer) => layer.type === 'raster' && layer.visible && !layer.text && !layer.vector)
+/** `putOn`: the pictures a person put on the photo. */
+export function recordedBarePhotoV1(document: Document, putOn: ReadonlySet<string>): RecordedBarePhotoV1 {
+  const layers = document.layers.filter((layer) => layer.type === 'raster' && layer.visible && !layer.text && !layer.vector && !putOn.has(layer.id))
     .map((layer) => ({ ...layer, effects: [], hasMask: false, parentId: null, styles: [] }));
   const key = JSON.stringify([document.width, document.height, ...layers.map(({ id, offset, quad, rotation, size }) => [id, offset, quad, rotation, size])]);
   return { document: { ...document, layers }, key };
 }
 
-/** The recorded texts, each with its History index and the photo it was put on. */
-export function recordedTextPhotosV1(capture: RecordedContextCaptureV1, entries: readonly Command[]): readonly Readonly<{ index: number; key: string; revision: number }>[] {
+/** The recorded texts, by the History index each repeats, and the photo it was put on. */
+export function recordedTextPhotosV1(capture: RecordedContextCaptureV1, texts: ReadonlySet<number>, putOn: ReadonlySet<string>): readonly Readonly<{ index: number; key: string; revision: number }>[] {
   return [...capture.contexts].flatMap(([index, context]) => {
-    const input = isRecordedTextV1(entries[index]) ? capture.inputs.get(context) : undefined;
-    return input ? [{ index, key: recordedBarePhotoV1(input.document).key, revision: input.revision }] : [];
+    const input = texts.has(index) ? capture.inputs.get(context) : undefined;
+    return input ? [{ index, key: recordedBarePhotoV1(input.document, putOn).key, revision: input.revision }] : [];
   });
 }
 

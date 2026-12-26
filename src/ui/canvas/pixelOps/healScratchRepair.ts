@@ -4,6 +4,7 @@ import { FILL_HOLE, FILL_IGNORED } from '@/lib/fill/textureFill';
 import { documentToSourcePoint, prepareSourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import type { ScratchCover } from '@/tools/paint/healScratch';
 import { findFold } from '@/tools/paint/healShade';
+import { findStain } from '@/tools/paint/healStain';
 import type { HealSession } from '@/ui/canvas/hooks/interactionTypes';
 import { selectionValue } from './coverage';
 import { rectOnImage } from './healPastEdge';
@@ -16,7 +17,8 @@ import type { PixelRegionRect } from './regionTileHistory';
  * from somewhere else: a railing smears, a pattern stains, and bits of the scratch still to come are copied along. The
  * scratch itself is thin: with its line known, only that line is filled, from the photo without it, and all else under
  * the ring is as it was before the stroke. Beside a fold lies a soft shade, and that is evened out in the same stroke.
- * A stroke that shows no line keeps its dabs.
+ * Along a stain, the ring of a coffee cup, nothing is filled: the picture under it is whole and gets its colors back.
+ * A stroke that shows neither line nor stain keeps its dabs.
  *
  * A single large click is healed again too where its source fitted only half: such a source brings what lies in its
  * middle along, letters or a whole motif, and the fill continues the surroundings instead.
@@ -114,8 +116,8 @@ function clickCover({ way, kept, radius }: HealScratchStroke, rect: PixelRegionR
 }
 
 /**
- * The layer around the stroke now and with only its scratch or its click filled. Null at once when no scratch was
- * found, null later when it could not be filled.
+ * The layer around the stroke now and with only its scratch or its click filled, or its stain taken off. Null at once
+ * when nothing of the kind was found, null later when it could not be filled.
  */
 export function healAlong(stroke: HealScratchStroke, { draft, rest, size, read, strengthAt, signal }: {
   /** Shows a first repair, in the tones beside the scratch, while the full one is worked out. */
@@ -157,16 +159,6 @@ export function healAlong(stroke: HealScratchStroke, { draft, rest, size, read, 
     }
   }
   if (!clicked) keepStart(stroke, healed, rect, way);
-  const fold = clicked ? null : findFold({ width: rect.w, height: rect.h, data: healed }, way.map((point) => ({ x: point.x - rect.x, y: point.y - rect.y })), radius);
-  const scratch = clicked ? clickCover(stroke, rect, now, healed) : fold?.line;
-  if (!scratch) return null;
-  const { rect: line, cover } = scratch;
-  const near = clicked ? stroke.way : way.map((point) => ({ x: point.x - rect.x - line.x, y: point.y - rect.y - line.y }));
-  const pieceOf = piecesAlong(scratch, near);
-  /** What the scratch is filled from: the photo without the shade beside it. */
-  const ground = fold?.evened?.data ?? healed;
-  const filled = ground.slice();
-  const pieces = [...new Set(pieceOf)].filter((piece) => piece >= 0).sort((a, b) => a - b);
   /** Puts `from` on `to` where `part` says, as strongly as the brush and the selection allow. */
   const blend = (to: Uint8Array, from: Uint8Array, part: PixelRegionRect, share?: Float32Array): Uint8Array => {
     for (let i = 0; i < part.w * part.h; i += 1) {
@@ -180,6 +172,21 @@ export function healAlong(stroke: HealScratchStroke, { draft, rest, size, read, 
     }
     return to;
   };
+  const photo = { width: rect.w, height: rect.h, data: healed };
+  const onPhoto = way.map((point) => ({ x: point.x - rect.x, y: point.y - rect.y }));
+  // First: the dark rim of a stain is a line too, and filled by itself it would leave the rest of the stain.
+  const stain = clicked ? null : findStain(photo, onPhoto, radius);
+  if (stain) return Promise.resolve({ rect, now, healed: blend(healed.slice(), stain.data, stain.rect) });
+  const fold = clicked ? null : findFold(photo, onPhoto, radius);
+  const scratch = clicked ? clickCover(stroke, rect, now, healed) : fold?.line;
+  if (!scratch) return null;
+  const { rect: line, cover } = scratch;
+  const near = clicked ? stroke.way : onPhoto.map((point) => ({ x: point.x - line.x, y: point.y - line.y }));
+  const pieceOf = piecesAlong(scratch, near);
+  /** What the scratch is filled from: the photo without the shade beside it. */
+  const ground = fold?.evened?.data ?? healed;
+  const filled = ground.slice();
+  const pieces = [...new Set(pieceOf)].filter((piece) => piece >= 0).sort((a, b) => a - b);
   const evened = fold?.evened ? blend(healed.slice(), ground, fold.evened.rect) : healed;
   /** The photo with `filled` where the scratch was. */
   const blended = (): Uint8Array => blend(evened.slice(), filled, line, cover);

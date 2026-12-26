@@ -138,10 +138,14 @@ export function insertLayer(document: Document, layer: Layer, index: number): Do
 }
 
 export function layerFillColor(
-  fill: LayerFill,
+  fill: LayerFill | `#${string}`,
   foregroundColor: string,
   backgroundColor: string,
 ): readonly [number, number, number, number] {
+  if (fill.startsWith('#')) {
+    return rgbaToLinearTuple(hexToRgba(fill));
+  }
+
   if (fill === 'white') {
     return [1, 1, 1, 1];
   }

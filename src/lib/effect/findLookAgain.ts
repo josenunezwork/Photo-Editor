@@ -1,10 +1,9 @@
 import { OP_PRESETS } from '@/engine/ops/presets';
 import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
 import type { SmallPhotoSource } from '@/lib/shell/smallPhotoPictures';
-import { findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 
-import { lookOnLayer } from './lookOnLayer';
+import { lookLayers, lookOnLayer } from './lookOnLayer';
 import { recogniseLook } from './recogniseLook';
 
 /**
@@ -13,9 +12,10 @@ import { recogniseLook } from './recogniseLook';
  */
 export function findLookAgain(layerId: string, readSource: (() => SmallPhotoSource | null) | undefined): boolean {
   const { customPresets, document } = useEditorStore.getState();
-  const effects = findLayerById(document?.layers, layerId)?.effects ?? [];
-  if (lookOnLayer(effects)) return true;
+  if (!document) return false;
+  const layers = lookLayers(document, layerId);
+  if (layers.some(({ effects }) => lookOnLayer(effects))) return true;
   const source = readSource?.();
-  return Boolean(effects.length > 1 && document && source && !source.isBusy() && recogniseLook(document, layerId,
-    [...OP_PRESETS, ...customPresets], (before) => measureLookPhoto(() => source.renderer.captureCompositeSample?.(before, 256))));
+  return Boolean(source && !source.isBusy() && layers.some(({ effects, id }) => effects.length > 1 && recogniseLook(document, id,
+    [...OP_PRESETS, ...customPresets], (before) => measureLookPhoto(() => source.renderer.captureCompositeSample?.(before, 256)))));
 }

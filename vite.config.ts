@@ -720,6 +720,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/screenedPoissonBlend.ts',
     'src/lib/automation/generalImage/seamContourColour.ts',
     'src/lib/automation/generalImage/selectiveCropBackdrop.ts',
+    'src/lib/marketplace/backdropSampler.ts',
     'src/lib/automation/generalImage/sources/fillSource.ts',
     'src/lib/automation/generalImage/sources/railExtrusion.ts',
     'src/lib/automation/generalImage/sources/removalDraftSignals.ts',
@@ -986,6 +987,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/panels/recorded-lazy/RecordedAskModelCard.tsx',
     'src/ui/panels/recorded-lazy/RecordedSteerAskCard.tsx',
     'src/ui/panels/recorded-lazy/recordedContextCapture.ts',
+    'src/ui/panels/recorded-lazy/recordedHandWork.ts',
+    'src/ui/panels/recorded-lazy/recordedLooksLeft.ts',
+    'src/ui/panels/recorded-lazy/recordedPictures.ts',
     'src/ui/panels/recorded-lazy/recordedHeldBox.ts',
     'src/ui/panels/recorded-lazy/endedRecording.ts',
     'src/ui/panels/recorded-lazy/recordedSheetModel.ts',
@@ -1121,15 +1125,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // code, which compresses to about half beside its copies.
   ...([
     'src/ui/canvas/hooks/layerMergeRun.ts',
-    ...['CutOut', 'Memory', 'Run', 'Stage'].map((part) => `src/ui/canvas/hooks/replaceContents${part}.ts` as const),
     'src/ui/canvas/manualGeometryTransaction.ts',
     'src/ui/canvas/pixelOps/reviewedMaskFillRun.ts',
     'src/ui/canvas/pixelOps/selectionRegionFill.ts',
     'src/ui/canvas/pixelOps/spatialContentAwareFillCommit.ts',
     'src/ui/canvas/pixelOps/spatialOpaqueCover.ts',
-    'src/ui/canvas/pixelOps/wholeLayerFilterUploadPlan.ts',
-    'src/ui/canvas/pixelOps/wholeLayerPixelOpRun.ts',
-    'src/ui/canvas/pixelOps/wholeLayerReadbackStaging.ts',
   ] as const).map((path) => ({ chunk: 'canvas-edit-runs' as const, match: 'exact' as const, path })),
   { chunk: 'crop-controls', match: 'exact', path: 'src/ui/canvas/overlay/CropActionStrip.tsx' },
   { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/SelectedTextFormatEditor.tsx' },
@@ -1528,10 +1528,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The list names every module by its exact path rather than using a
   // `src/lib/pixelOps/` sub-prefix, for the reason the Creative Studio comment
   // gives: the directory also holds `exposureFusion`, `focusStack`,
-  // `imagePyramid` (Layer > Merge, reached from CanvasView's own
-  // `await import()` — not through the registry, so NOT first-use-equivalent
-  // and NOT moved), `lutCube` and `pixelProvenance` (pinned to their own roots
-  // above), and `lut3d`. A prefix rule would take those with it.
+  // `imagePyramid`, `lutCube` and `pixelProvenance` (pinned to chunks of their
+  // own above), and `lut3d`. A prefix rule would take those with it.
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/anisotropic.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/bilateral.ts' },

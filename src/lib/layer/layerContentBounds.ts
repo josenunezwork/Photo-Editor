@@ -81,6 +81,12 @@ function textSourceBox(text: TextContent): ContentBox | null {
   return box;
 }
 
+/** The whole pixels the letters of a text touch, in the pixels its own place is given in; null when it shows none. */
+export function textInkBox(text: TextContent): ContentBox | null {
+  const box = textSourceBox(text);
+  return box && wholePixels(box);
+}
+
 function overlap(a: ContentBox, b: ContentBox): ContentBox | null {
   const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y);
   const w = Math.min(a.x + a.w, b.x + b.w) - x, h = Math.min(a.y + a.h, b.y + b.h) - y;

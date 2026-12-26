@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { CarveImage } from '@/lib/seamCarving';
-import { WHOLE_LAYER_FILTER_PARAMS, booleanParam, enumParam, numberParam } from '@/lib/wholeLayerFilterParams';
+import { WHOLE_LAYER_FILTER_PARAMS } from '@/lib/wholeLayerFilterParams';
 
 import { createWholeLayerFilterActions } from './wholeLayerFilterActions';
 import { WHOLE_LAYER_FILTERS } from './wholeLayerFilterRegistry';
@@ -10,7 +10,7 @@ import {
   enumParam as readEnum,
   numberParam as readNumber,
 } from './wholeLayerFilterParamReaders';
-import { resolveWholeLayerFilterParams } from './wholeLayerFilterResolvedParams';
+import { booleanParam, enumParam, numberParam, resolveWholeLayerFilterParams } from './wholeLayerFilterResolvedParams';
 
 const METHODS = Object.keys(WHOLE_LAYER_FILTER_PARAMS);
 
