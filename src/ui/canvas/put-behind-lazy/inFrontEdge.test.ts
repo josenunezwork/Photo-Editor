@@ -21,3 +21,16 @@ it('leaves no pale rim where the found shape reaches past a dark thing on a ligh
   expect(rim).toBeLessThan(0.05);
   expect(thing).toBeGreaterThan(0.95);
 });
+
+it('stops promptly when aborted mid-run', async () => {
+  const size = 240, data = new Uint8Array(size * size * 4).fill(220), found = new Float32Array(size * size);
+  for (let y = 40; y < 200; y += 1) for (let x = 40; x < 200; x += 1) {
+    found[y * size + x] = 1;
+    const p = (y * size + x) * 4;
+    data[p] = 40; data[p + 1] = 60; data[p + 2] = 90;
+  }
+  const abort = new AbortController();
+  const promise = edgeFromPhoto(found, { width: size, height: size, data }, null, abort.signal);
+  abort.abort(new DOMException('Cancelled', 'AbortError'));
+  await expect(promise).rejects.toThrow();
+});

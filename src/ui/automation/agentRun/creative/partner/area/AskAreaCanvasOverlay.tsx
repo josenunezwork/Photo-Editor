@@ -28,7 +28,7 @@ import { createLatestAreaMaskGeometry } from '@/lib/selection/areaMaskOffMain';
 import type { Selection } from '@/model/Selection';
 import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import { energyView } from '@/ui/primitives/energy';
-import { forgetAskAreaPickPhoto, isAskAreaPhotoOpen, readAskAreaPhoto, readAskAreaPickPhoto, type AskAreaPhotoRevision } from './askAreaPhotoRead';
+import { forgetAskAreaPickPhoto, hasVisibleTextOnPhoto, isAskAreaPhotoOpen, readAskAreaPhoto, readAskAreaPhotoWithoutText, readAskAreaPickPhoto, type AskAreaPhotoRevision } from './askAreaPhotoRead';
 import {
   askAreaPickSampleKey,
   eraseRoughBrushStroke,
@@ -675,9 +675,10 @@ export function AskAreaCanvasOverlay({
   // Entering Point or Brush starts the object finder on its way (once per session, and with no download unless the person
   // has said yes to it; askAreaSegmentation.ts)
   // and, once it is on this device, encodes the photo ahead of the first mark. Hover in live mode never prefetches it.
+  const openHasText = hasVisibleTextOnPhoto(openDocument);
   const warmKey = area.toolMode !== 'idle' && openDocument && sampleMergedPixels
     && typeof navigator !== 'undefined' && 'gpu' in navigator
-    ? askAreaPickSampleKey({ documentId: openDocument.id, revision: openDocument.revision }) : null;
+    ? (openHasText ? `${askAreaPickSampleKey({ documentId: openDocument.id, revision: openDocument.revision })}:notext` : askAreaPickSampleKey({ documentId: openDocument.id, revision: openDocument.revision })) : null;
   const sampleRef = useRef(sampleMergedPixels);
   sampleRef.current = sampleMergedPixels;
   const readPick = useCallback((photo: AskAreaPhotoRevision) => readAskAreaPickPhoto(photo, (edge) => sampleRef.current?.(edge) ?? null), []);
@@ -690,12 +691,14 @@ export function AskAreaCanvasOverlay({
       .then(() => (abort.signal.aborted ? null : import('@/ui/canvas/segmentation-lazy/askObjectSelector')))
       .then((selector) => selector?.warmAskObjectSelector({
         sampleKey: warmKey,
-        read: () => readPick({ documentId: openId, revision: openRevision }),
+        read: () => (openHasText
+          ? readAskAreaPhotoWithoutText({ documentId: openId, revision: openRevision }, 1024, (edge) => sampleRef.current?.(edge) ?? null)
+          : readPick({ documentId: openId, revision: openRevision })),
         signal: abort.signal,
       }))
       .catch(() => false);
     return () => abort.abort();
-  }, [openId, openRevision, readPick, warmKey]);
+  }, [openHasText, openId, openRevision, readPick, warmKey]);
 
   // The quick pick's worker warms this photo's subject matte on the first pointer entry to the canvas while Ask is
   // open (never on photo open alone, and never downloading the object finder before a click), or when Brush/Point is armed.
@@ -960,6 +963,7 @@ export function AskAreaCanvasOverlay({
     boxFallback: Float32Array | null = null,
     combine: AskLiveClickCombine = 'replace',
     known?: typeof pickObjectAtPoint,
+    knownPerson?: boolean,
   ) => {
     if (!openDocument) return;
     const binding = {
@@ -1057,11 +1061,14 @@ export function AskAreaCanvasOverlay({
     let refused = false;
     let noPixels = false;
     let warning = null as AskAreaPickWarning | null;
-    const sampleKey = askAreaPickSampleKey(binding);
-    const sampleAt = (edge: number) => readAskAreaPhoto(binding, edge, sampleMergedPixels);
+    const withoutText = hasVisibleTextOnPhoto(openDocument);
+    const sampleKey = withoutText ? `${askAreaPickSampleKey(binding)}:notext` : askAreaPickSampleKey(binding);
+    const sampleAt = (edge: number) => withoutText
+      ? readAskAreaPhotoWithoutText(binding, edge, sampleMergedPixels)
+      : readAskAreaPhoto(binding, edge, sampleMergedPixels);
     void (known ?? pickObjectAtPoint)({
       // Read only when the worker does not already hold this revision's pixels.
-      sample: () => readPick(binding),
+      sample: () => (withoutText ? readAskAreaPhotoWithoutText(binding, 1024, sampleMergedPixels) : readPick(binding)),
       // Read only for a zoom window, and only while the photo is still the revision this click was made on.
       sampleAt,
       sampleKey,
@@ -1105,7 +1112,10 @@ export function AskAreaCanvasOverlay({
             // The outline is read again up close behind the mark, which is on the photo already. A backdrop keeps its
             // first outline: it is the photo's own edges.
             if (warning === null && isAskAreaModelObject(mask)) startAskAreaRefinement(combined, async (signal) => {
-              const refined = await refinePickedObject({ mask, sampleKey, sampleAt, docWidth: binding.width, docHeight: binding.height, mode: 'click', points: [pt], signal });
+              const refined = await refinePickedObject({
+                mask, sampleKey, sampleAt, docWidth: binding.width, docHeight: binding.height, mode: 'click', points: [pt], signal,
+                ...(knownPerson !== undefined ? { isPerson: knownPerson } : {}),
+              });
               const better = refined && !signal.aborted ? combineAskAreaMasks(existing, refined, combine) : null;
               if (better) refineAskMarkedArea(binding, combined, noteAskAreaPointPick(better));
             });
@@ -1155,7 +1165,7 @@ export function AskAreaCanvasOverlay({
     const marked = mark.source === 'ask' && mark.featheredMask ? askAreaThingsInMark(things, mark.featheredMask) : null;
     const known: typeof pickObjectAtPoint | undefined = things.revision !== openDocument.revision ? undefined
       : (options) => askAreaThingMask(things, thing, options, combine === 'remove' ? marked ?? new Set() : null);
-    markPointAt(at ?? { x: thing.x * openDocument.width, y: thing.y * openDocument.height }, area.pendingRequest?.pointTarget === 'grounding', null, combine, known);
+    markPointAt(at ?? { x: thing.x * openDocument.width, y: thing.y * openDocument.height }, area.pendingRequest?.pointTarget === 'grounding', null, combine, known, thing.person);
   };
 
   // Live-photo hover outlines and click-vs-drag marking on #canvas-workspace while Ask is open on Move.
@@ -1284,9 +1294,11 @@ export function AskAreaCanvasOverlay({
         const abort = new AbortController();
         hoverAbortRef.current = abort;
         // Quick pick only: hover never touches `selector` or `prefetchAskAreaSelector`.
+        const hoverRev = { documentId: currentDoc.id, revision: currentDoc.revision };
+        const hoverWithoutText = hasVisibleTextOnPhoto(currentDoc);
         void pickObjectAtPoint({
-          sample: () => readPick({ documentId: currentDoc.id, revision: currentDoc.revision }),
-          sampleKey: askAreaPickSampleKey({ documentId: currentDoc.id, revision: currentDoc.revision }),
+          sample: () => (hoverWithoutText ? readAskAreaPhotoWithoutText(hoverRev, 1024, (edge) => sampleRef.current?.(edge) ?? null) : readPick(hoverRev)),
+          sampleKey: hoverWithoutText ? `${askAreaPickSampleKey(hoverRev)}:notext` : askAreaPickSampleKey(hoverRev),
           docWidth: currentDoc.width,
           docHeight: currentDoc.height,
           docX: pt.x,

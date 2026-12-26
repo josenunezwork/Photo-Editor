@@ -1,3 +1,4 @@
+import { nextTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { isSizedProductFrameV1, readProductCropIntentV1 } from '@/lib/automation/agent/creativePartner/productFramingIntent';
 import { creativeAssignmentParseRefusalV1, recordCreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/refusalDiagnostics';
 import { isContactShadowV1, readContactShadowIntentV1 } from '@/lib/automation/agent/creativePartner/regions/contactShadowIntent';
@@ -1410,7 +1411,13 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             const env = bound;
             if (!env || native !== adapter || !environmentCurrent()) return refused('stale-source');
             const { width, height } = request.attempt.source;
-            const sourceDocument = creativePartnerDocumentWithoutSelectionV1(env.document);
+            // Hide visible text layers over the photo when measuring the thing to recolour so letters lying on it never
+            // split its finish or leave a letter-shaped gap behind them.
+            const hasOverlayText = env.document.layers.some((layer) => layer.type === 'raster' && layer.text && layer.visible);
+            const baseSource = creativePartnerDocumentWithoutSelectionV1(env.document);
+            const sourceDocument = hasOverlayText
+              ? { ...baseSource, revision: nextTransientRenderRevision(baseSource.revision), layers: baseSource.layers.map((layer) => (layer.type === 'raster' && layer.text && layer.visible ? { ...layer, visible: false } : layer)) }
+              : baseSource;
             const maxEdge = Math.max(width, height);
             const sample = typeof env.renderer.captureCompositeSampleAsync === 'function'
               ? await env.renderer.captureCompositeSampleAsync(sourceDocument, maxEdge, signal)

@@ -400,6 +400,8 @@ export interface RefinePickedObjectOptions extends Pick<PickObjectAtPointOptions
   readonly sampleKey: string;
   readonly mode: 'click' | 'stroke';
   readonly points: readonly AskAreaPoint[];
+  /** True when the marked thing is a person or pet. */
+  readonly isPerson?: boolean;
 }
 
 /**
@@ -408,13 +410,14 @@ export interface RefinePickedObjectOptions extends Pick<PickObjectAtPointOptions
  * an abort, or a refined outline that is not the same thing. Never throws and never downloads.
  */
 export async function refinePickedObject(options: RefinePickedObjectOptions): Promise<Float32Array | null> {
-  const { mask, docWidth, docHeight, points, mode, signal } = options;
+  const { mask, docWidth, docHeight, points, mode, signal, isPerson } = options;
   if (signal.aborted || !isAskAreaModelObject(mask)) return null;
   try {
     const { refineAskObject } = await import('@/ui/canvas/segmentation-lazy/askObjectSelector');
     const refined = await refineAskObject({
       mask, docWidth, docHeight, points, signal, sampleKey: options.sampleKey,
       ...(options.sampleAt ? { readAt: options.sampleAt } : {}),
+      ...(isPerson !== undefined ? { isPerson } : {}),
     });
     if (!refined || signal.aborted) return null;
     const click = mode === 'click' ? points[0] : undefined;

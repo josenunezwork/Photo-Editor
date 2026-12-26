@@ -507,19 +507,43 @@ function finishPaint(target: Rgb, reference: number, highLuma: number): FinishPa
 /** How far from the lit tone toward the mean a light colour lands. */
 const LIGHT_PAINT_MEAN_SHARE = 0.6;
 
+/** Whether the marked finish has real photographic texture/grain (as opposed to a synthetic noiseless gradient). */
+function hasSurfaceTexture({ width, height, data }: FinishSample, mask: Uint8Array): boolean {
+  if (width < 128 || height < 128) return false;
+  const step = Math.max(2, Math.floor(Math.sqrt((width * height) / 8192)));
+  let sum = 0, count = 0;
+  for (let y = 1; y < height - 1; y += step) {
+    for (let x = 1; x < width - 1; x += step) {
+      const i = y * width + x;
+      if (mask[i]! < 200 || mask[i + width]! < 200 || mask[i - width]! < 200) continue;
+      // Second-order vertical luma curvature catches real cloth/ceramic/skin grain and ignores linear ramps.
+      sum += Math.abs(2 * lumaAt(data, i * 4) - lumaAt(data, (i - width) * 4) - lumaAt(data, (i + width) * 4));
+      count += 1;
+    }
+  }
+  return count >= 32 && sum / count >= 1.2;
+}
+
 /**
  * The paint for a thing the person marked and named a colour for. A name means the colour its lit side shows: with a
  * dark colour on the mean tone the lit half prints brighter, and navy is royal blue. A light colour goes the other way
  * (its shade prints cream as grey), so it lands nearer the mean and the bright side rolls off toward white.
  */
-function markedFinishPaint(target: Rgb, meanLuma: number, litLuma: number, highLuma: number): FinishPaint {
+function markedFinishPaint(target: Rgb, meanLuma: number, litLuma: number, highLuma: number, textured: boolean): FinishPaint {
   const light = Math.max(0, Math.min(1, (srgbLuma709(...target) - 90) / 110));
   const reference = litLuma + (meanLuma - litLuma) * light * LIGHT_PAINT_MEAN_SHARE;
-  if (light > 0 && Math.max(...target) * highLuma > 255 * reference) {
-    // The bright side would print past white: keep the shades' ratio in linear light and lay the light on top as gloss.
-    const grey = byte(reference), scale = Math.min(1, PAINT_LIT_MAX / Math.max(...target));
-    return { rgb: [byte(target[0] * scale), byte(target[1] * scale), byte(target[2] * scale)],
-      referenceLumaPermille: Math.max(1, Math.round(reference / 255 * 1000)), sourceFinishRgb24: (grey << 16) | (grey << 8) | grey, finishLayers: 1 };
+  // Two-layer linear-light paint on photographic finishes (or dark paint) keeps diffuse shading in folds and grain
+  // while laying highlights on top as gloss in the light's own colour, instead of flattening folds through sRGB tritone.
+  if (reference >= 35 && (textured || srgbLuma709(...target) < 85)) {
+    const dest = finishDestinationRgb(target, reference);
+    const grey = byte(reference), peak = Math.max(...dest);
+    const scale = peak > PAINT_LIT_MAX ? PAINT_LIT_MAX / peak : 1;
+    return {
+      rgb: [byte(dest[0] * scale), byte(dest[1] * scale), byte(dest[2] * scale)],
+      referenceLumaPermille: Math.max(1, Math.min(1000, Math.round(reference / 255 * 1000))),
+      sourceFinishRgb24: (grey << 16) | (grey << 8) | grey,
+      finishLayers: 1,
+    };
   }
   return finishPaint(target, reference, highLuma);
 }
@@ -580,12 +604,18 @@ function prepareNeutralFinishRecolor(
   let total = 0, neutral = 0;
   const lumaHistogram = new Float64Array(256), tintLuma = new Float64Array(12 * 256);
   const tintWeight = new Float64Array(12), tintChroma = new Float64Array(12), tintStrong = new Float64Array(12);
+  // Track the neutral body's own subtle low-chroma tint (chroma 9..44) separately from high-chroma foreign accents
+  // (e.g. warm brown coffee inside a mostly-neutral sage mug) so a small vivid liquid never wins as the finish tint.
+  const subtleWeight = new Float64Array(12);
   for (let i = 0; i < subject.length; i++) {
     const weight = subject[i]!;
     if (!weight || rgba[i * 4 + 3] === 0) continue;
     const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!;
     const max = Math.max(r, g, b), chroma = max - Math.min(r, g, b);
     total += weight;
+    if (chroma > 8 && chroma <= PALE_TINT_MEAN_CHROMA + 12) {
+      subtleWeight[Math.round(hueOf(r, g, b, max, chroma) / 30) % 12] += weight;
+    }
     if (chroma > NEUTRAL_CHROMA) {
       const bin = Math.round(hueOf(r, g, b, max, chroma) / 30) % 12;
       tintWeight[bin] += weight;
@@ -598,13 +628,23 @@ function prepareNeutralFinishRecolor(
     lumaHistogram[Math.min(255, Math.round(srgbLuma709(r, g, b)))]! += weight;
   }
   if (total < 4 * 255) return undefined;
-  // Each tinted hue is one material: pale ones are painted whole (their stronger patches too), saturated ones kept whole.
-  // A material spans neighbouring hue bins, so each bin is judged with its neighbours; a sliver never outvotes the part.
+  // Each tinted hue is one material: pale ones matching the finish's own subtle tint are painted, while a distinct
+  // second hue lying on or in the thing (warm brown coffee in a sage mug, a beige throw on a grey-green sofa) stays untouched.
+  const mostlyNeutral = neutral >= total * NEUTRAL_FINISH_MIN_SHARE;
+  const subtlePeak = subtleWeight.indexOf(Math.max(...subtleWeight));
+  const dominantTint = mostlyNeutral && subtleWeight[subtlePeak]! >= total * 0.08
+    ? subtlePeak
+    : tintWeight.indexOf(Math.max(...tintWeight));
+  const hasDominantTint = (mostlyNeutral ? subtleWeight[dominantTint]! : tintWeight[dominantTint]!) >= total * 0.08;
   const binCover = Array.from(tintWeight, (weight, bin) => {
     if (weight <= 0) return -1;
     let near = 0, nearChroma = 0;
     for (const k of [bin + 11, bin, bin + 1]) { near += tintWeight[k % 12]!; nearChroma += tintChroma[k % 12]!; }
-    return Math.max(0, Math.min(1, (PALE_TINT_MEAN_CHROMA + 12 - nearChroma / near) / 12));
+    const meanChroma = nearChroma / near;
+    const hueSteps = Math.min((bin - dominantTint + 12) % 12, (dominantTint - bin + 12) % 12);
+    // A contrasting hue lying on or inside a subtly tinted finish (coffee in a sage mug) is another material.
+    if (hasDominantTint && hueSteps >= 2 && meanChroma > 24) return 0;
+    return Math.max(0, Math.min(1, (PALE_TINT_MEAN_CHROMA + 12 - meanChroma) / 12));
   });
   let surface = neutral;
   if (neutral < total * NEUTRAL_FINISH_MIN_SHARE) {
@@ -782,7 +822,43 @@ export function prepareSubjectRecolor(
       top = Math.min(top, y); bottom = Math.max(bottom, y + 1);
     }
     const litLuma = histogramPercentile(finishHistogram, finishWeight, NEUTRAL_FINISH_LIT_PERCENTILE);
-    const meanHue = (sourceHue + sumHue / sumWeight + 360) % 360;
+    // On a pointed mark holding two nearby-hue materials (warm coffee in a sage mug, or skin beside a red dress), a
+    // plain average pulls `meanHue` into the middle so neither separates cleanly. Find the sharpest 20-degree mode of
+    // area-weighted chromatic pixels, then average only within +/-15 degrees of that mode.
+    let meanHue = (sourceHue + sumHue / sumWeight + 360) % 360;
+    if (pointedMark) {
+      const fine = new Float64Array(36);
+      for (let i = 0; i < subject.length; i++) {
+        if (!inScope(i)) continue;
+        const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!;
+        const max = Math.max(r, g, b), chroma = max - Math.min(r, g, b);
+        if (chroma <= 10) continue;
+        const h = hueOf(r, g, b, max, chroma);
+        const w = subject[i]! * Math.min(1, (chroma - 10) / 14) * finishCoverage(h);
+        if (w > 0) fine[Math.floor(h / 10) % 36]! += w;
+      }
+      let bestBin = 0, bestWeight = 0;
+      for (let b = 0; b < 36; b++) {
+        if (fine[b]! > bestWeight) { bestWeight = fine[b]!; bestBin = b; }
+      }
+      if (bestWeight > 0) {
+        const modeCenter = bestBin * 10 + 5;
+        let modeSum = 0, modeW = 0;
+        for (let i = 0; i < subject.length; i++) {
+          if (!inScope(i)) continue;
+          const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!;
+          const max = Math.max(r, g, b), chroma = max - Math.min(r, g, b);
+          if (chroma <= 10) continue;
+          const h = hueOf(r, g, b, max, chroma);
+          const diff = hueDifference(h, modeCenter);
+          if (Math.abs(diff) > 8) continue;
+          const w = subject[i]! * Math.min(1, (chroma - 10) / 14);
+          modeSum += w * diff;
+          modeW += w;
+        }
+        if (modeW > 0) meanHue = (modeCenter + modeSum / modeW + 360) % 360;
+      }
+    }
     const fitted = pointedMark ? markedPaintCoverage(sample, subject, (r, g, b) => {
       const max = Math.max(r, g, b), chroma = max - Math.min(r, g, b);
       return chroma < 8 ? 0 : Math.abs(hueDifference(hueOf(r, g, b, max, chroma), meanHue)) * Math.min(1, (chroma - 8) / 16);
@@ -800,7 +876,8 @@ export function prepareSubjectRecolor(
     const finishReference = finishLuma / finishWeight;
     const target = request.destinationRgb;
     const highLuma = histogramPercentile(finishHistogram, finishWeight, FINISH_HIGH_PERCENTILE);
-    const paint = pointedMark ? markedFinishPaint(target, finishReference, litLuma, highLuma) : finishPaint(target, finishReference, highLuma);
+    const textured = pointedMark && hasSurfaceTexture(sample, mask);
+    const paint = pointedMark ? markedFinishPaint(target, finishReference, litLuma, highLuma, textured) : finishPaint(target, finishReference, highLuma);
     if (!fitted && pointedMark && srgbLuma709(...target) < 200) fadePaintFromLight(sample, mask);
     const bounds = { left, top, right, bottom };
     const reference = hasBlockedFinish(sample, mask, bounds)

@@ -61,6 +61,17 @@ export function snapshotCreativePartnerExistingGraphV1(
   } catch { return Object.freeze({ code: 'refused', reason: 'invalid-source' }); }
 }
 
+/** Trailing top-level visible text layers that sit over the photo and may stay above regional photo adjustments. */
+function trailingTextLayers(layers: Document['layers']): number {
+  let count = 0;
+  for (let i = layers.length - 1; i >= 1; i -= 1) {
+    const layer = layers[i]!;
+    if (layer.type === 'raster' && layer.text && layer.visible && layer.parentId === null && !layer.clipToBelow) count += 1;
+    else break;
+  }
+  return count;
+}
+
 /**
  * Checks the immutable baseline, not the correctness or authority of appended CP work. CP06
  * checks that work against its canonical graph. CP02 separately checks exact native resources.
@@ -84,15 +95,21 @@ export function preservesCreativePartnerExistingGraphV1(
         allIds.add(effect.id);
       }
     }
-    for (let index = 0; index < snapshot.layers.length; index += 1) {
-      const baseline = snapshot.layers[index];
-      const { effects, ...metadata } = candidate.layers[index];
+    const baseCount = snapshot.layers.length, addedCount = appended.layerIds.length;
+    const trailing = appended.baseEffectIds.length === 0 && addedCount > 0
+      && candidate.layers[baseCount]?.id !== appended.layerIds[0]
+      ? Math.min(baseCount - 1, trailingTextLayers(candidate.layers)) : 0;
+    const split = baseCount - trailing;
+    for (let index = 0; index < baseCount; index += 1) {
+      const baseline = snapshot.layers[index]!;
+      const at = index < split ? index : index + addedCount;
+      const { effects, ...metadata } = candidate.layers[at]!;
       const extraIds = index === 0 ? appended.baseEffectIds : [];
       if (canonical(metadata) !== baseline.metadata || effects.length !== baseline.effects.length + extraIds.length) return false;
       if (!baseline.effects.every((effect, effectIndex) => canonical(effects[effectIndex]) === effect)) return false;
-      if (!extraIds.every((id, offset) => effects[baseline.effects.length + offset].id === id)) return false;
+      if (!extraIds.every((id, offset) => effects[baseline.effects.length + offset]!.id === id)) return false;
     }
-    return appended.layerIds.every((id, index) => candidate.layers[snapshot.layers.length + index].id === id);
+    return appended.layerIds.every((id, index) => candidate.layers[split + index]!.id === id);
   } catch { return false; }
 }
 
