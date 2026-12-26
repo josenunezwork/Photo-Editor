@@ -13,6 +13,8 @@ import { widened } from './thing';
 const SURROUND = 60;
 /** Half the width of the ring that looks for a thin line, in pixels of the picture the program saw. */
 const RING = 11;
+/** The rim of a glare is taken to be at least so wide, in the same pixels. */
+const LEAST_RIM = 8;
 
 /** Fills what `cover` marks from its surroundings. */
 async function fillUnder({ photo, ports, signal }: HandTask, cover: HandCover): Promise<HandPatch | null> {
@@ -30,6 +32,16 @@ async function fillUnder({ photo, ports, signal }: HandTask, cover: HandCover): 
     data[i + 3] = Math.round(Math.min(1, cover.data[i / 4]! * 2) * 255);
   }
   return { rect, data };
+}
+
+/** A place where the light has burnt out, filled together with the soft rim around it. */
+export async function healBurnt(task: HandTask, line: readonly HandPoint[]): Promise<HandPatch | null> {
+  const { photo, stroke: { area, size, soft }, scale } = task, fine = Math.max(1, scale), rim = 2 * Math.max(soft, LEAST_RIM * scale);
+  const cover = coverAlong(area ? [...line, line[0]!] : line, area ? rim : size + rim, 3 * fine, photo), inside = area && coverInside(line, 0, photo);
+  if (cover && inside) for (let y = 0; y < inside.rect.h; y += 1) for (let x = 0; x < inside.rect.w; x += 1) {
+    if (inside.data[y * inside.rect.w + x]! > 0.5) cover.data[(y + inside.rect.y - cover.rect.y) * cover.rect.w + x + inside.rect.x - cover.rect.x] = 1;
+  }
+  return cover && fillUnder(task, cover);
 }
 
 /** Whether the photo still shows through a line on a large photo, as through the ring of a cup. Seen at full size, where everything is soft, a cable passes for one too. */

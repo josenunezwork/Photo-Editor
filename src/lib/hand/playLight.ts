@@ -1,6 +1,7 @@
 import { applyLight, matchLight } from './matchLight';
 import { changedPatch, cutOut, layPatch, LINEAR, toByte } from './patch';
 import { rounded, type HandAnswer, type HandTask } from './play';
+import { healBurnt } from './playHeal';
 import { fadeOver, type HandCover } from './shape';
 import type { HandPhoto } from './snapPath';
 import { OUTSIDE, strokeCover } from './strokeCover';
@@ -18,11 +19,31 @@ export function lighterThanAround(photo: HandPhoto, { rect, data }: HandCover): 
   return inside.length && around.length ? middle(inside) - middle(around) : 0;
 }
 
-export function playLight(task: HandTask): HandAnswer {
+/** From this value on in all three colors the light has burnt out: the photo holds nothing there that could come back. */
+const BURNT = 250;
+/** Where so much of a place is burnt out, darkening it leaves a flat patch; less than that is only said, down to the second share. */
+const LOST = 0.25, WORTH_SAYING = 0.02;
+function burntShare(photo: HandPhoto, { rect, data }: HandCover): number {
+  let all = 0, burnt = 0;
+  for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) if (data[y * rect.w + x]! > 0.5) {
+    const p = ((y + rect.y) * photo.width + x + rect.x) * 4;
+    all += 1;
+    if (Math.min(photo.data[p]!, photo.data[p + 1]!, photo.data[p + 2]!) >= BURNT) burnt += 1;
+  }
+  return all && burnt / all;
+}
+
+export async function playLight(task: HandTask): Promise<HandAnswer> {
   const { photo, stroke } = task, { tool, area, soft, amount } = stroke, up = tool === 'lighten', { line, cover, mix, note, numbers } = strokeCover(task);
   if (!cover) return { say: OUTSIDE, patch: null, path: line };
   const { rect } = cover;
   numbers.lighterBefore = rounded(lighterThanAround(photo, cover));
+  const lost = stroke.even && !up ? burntShare(photo, cover) : 0;
+  if (lost > 0) numbers.burnt = rounded(lost);
+  if (lost >= LOST) {
+    const patch = await healBurnt(task, line);
+    if (patch) return { say: 'The light has burnt out there and leaves nothing to darken, so the place was filled from its surroundings.', patch, path: line, numbers };
+  }
   if (stroke.even) {
     const found = matchLight(photo, [{ points: line, width: area ? Math.max(8, soft) : stroke.size, area }], { bright: !up });
     if (!found) return { say: `Nothing ${up ? 'darker' : 'lighter'} than its surroundings was found under the stroke. Give "amount" instead of "even".`, patch: null, path: line, numbers };
@@ -31,7 +52,7 @@ export function playLight(task: HandTask): HandAnswer {
     numbers.stops = rounded((found.step[0] * 0.2126 + found.step[1] * 0.7152 + found.step[2] * 0.0722) * amount);
     const patch = changedPatch(photo, found.rect, copy.data);
     if (patch) { const now = { ...photo, data: photo.data.slice() }; layPatch(now, patch); numbers.lighterAfter = rounded(lighterThanAround(now, cover)); }
-    return { say: `Evened out the light.${note}`, patch, path: line, numbers };
+    return { say: `Evened out the light.${lost > WORTH_SAYING ? ' Part of it has burnt out and stays flat: heal that part.' : ''}${note}`, patch, path: line, numbers };
   }
   const data = new Uint8ClampedArray(rect.w * rect.h * 4), most = up ? amount : -amount, all = 2 ** most;
   for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) {

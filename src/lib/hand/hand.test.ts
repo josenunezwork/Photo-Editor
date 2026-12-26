@@ -230,6 +230,13 @@ describe('what a program may ask', () => {
     expect(sum).toEqual(data);
     expect(pieces.map((piece) => piece!.rect.x)).toEqual([106, 82, 58, 34, 10]);
   });
+  it('fills a glare that has burnt out, soft rim and all, where darkening would leave a flat patch', async () => {
+    const glare = (x: number, y: number) => Math.min(1, Math.max(0, (34 - Math.hypot(x - 160, y - 100)) / 10));
+    const photo = picture((x, y, under) => { const g = glare(x, y); return g > 0 ? [under + (300 - under) * g, under + (300 - under) * g, under * 0.94 + (300 - under * 0.94) * g] : null; });
+    const { works, photo: after } = await playHand(photo, plan([{ tool: 'darken', even: true, area: true, soft: 10, path: Array.from({ length: 12 }, (_, i) => [160 + 29 * Math.cos(i / 6 * Math.PI), 100 + 29 * Math.sin(i / 6 * Math.PI)]) }]), ports);
+    expect(works[0]!.report.say).toMatch(/burnt out/);
+    for (const x of [130, 140, 160, 180, 190]) expect(Math.abs(after.data[(100 * W + x) * 4]! - (120 + x * 0.12))).toBeLessThan(10);
+  });
   it('takes strokes from different close-ups in one plan', () => {
     const read = readHandPlan({ strokes: [{ tool: 'heal', path: [[10, 10]] }, { tool: 'heal', path: [[10, 10]], seen: { box: [200, 100, 50, 50], size: [500, 500] } }] }, { width: W, height: H });
     expect('plan' in read && read.plan.strokes.map((s) => [s.path[0]!.x, s.path[0]!.y, s.scale])).toEqual([[10, 10, 1], [201, 101, 0.1]]);
