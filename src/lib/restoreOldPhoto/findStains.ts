@@ -478,13 +478,15 @@ export function findStains(photo: RestoreImage): Stain[] {
       }
       const measured = measureStain(photo, { cx: cxPhoto, cy: cyPhoto, radius, isRing, sectorR: priorR }, stains);
       if (!measured) continue;
-
-      centers.push({
+      const place = {
         cx: (measured.x + measured.width * 0.5) / photo.width,
         cy: (measured.y + measured.height * 0.5) / photo.height,
         rx: (measured.width * 0.52) / photo.width,
         ry: (measured.height * 0.52) / photo.height,
-      });
+      };
+      // What is left of a stain already lifted is not another one.
+      if (centers.some((other) => Math.hypot((other.cx - place.cx) / Math.max(other.rx, place.rx), (other.cy - place.cy) / Math.max(other.ry, place.ry)) < 0.6)) continue;
+      centers.push(place);
       const lifts = measured.layers.map((layer) => liftOf(layer, measured.absorption));
       const [first, ...rest] = lifts;
       if (!first) continue;

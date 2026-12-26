@@ -274,12 +274,6 @@ function measureProfile(polar: Polar, edge: Float32Array, isRingHint: boolean): 
   let jInner = Math.max(60, jRim - 22);
   for (let j = jRim - 4, minIn = dRimPeak; j >= Math.max(58, jRim - 34); j -= 1) if (dFull[j]! < minIn) { minIn = dFull[j]!; jInner = j; }
   const dInProf = Math.max(0, medianOf(dFull.subarray(Math.max(40, jInner - 12), jInner + 1)));
-  if (!((isRingHint && dRimPeak > dInProf * 1.12) || dRimPeak > dInProf * 1.25)) {
-    const cVal = medianOf(dFull.subarray(12, 20));
-    for (let j = 0; j < 14; j += 1) dFull[j] = cVal + (dFull[j]! - cVal) * (j / 14);
-    return { absorption, dFull, dIn: 0, jRim, rimWeight: null, jZero, peak };
-  }
-
   const bandProj = (a: number, jA: number, jB: number): number => {
     const base = a * cols;
     let s0 = 0, s1 = 0, s2 = 0, n = 0;
@@ -289,6 +283,24 @@ function measureProfile(polar: Polar, edge: Float32Array, isRingHint: boolean): 
     }
     return n ? proj(s0 / n, s1 / n, s2 / n) : NaN;
   };
+  const cVal = medianOf(dFull.subarray(12, 20));
+  // A ring is paler inside than at its rim, all the way to the middle; a drip with a dark edge is not.
+  if (cVal > Math.max(dInProf * 1.3, dRimPeak * 0.8) || dRimPeak <= dInProf * (isRingHint ? 1.12 : 1.25)) {
+    // Steps lose a little each time the film is uneven. Where most directions are calm, the paper right outside tells how much is gone.
+    const outside = Float64Array.from({ length: ANGLES }, (_, a) => bandProj(a, Math.min(N_OUT - 1, jZero + 2), Math.min(N_OUT, jZero + 10)));
+    for (let j = 0; j < jZero; j += 1) {
+      let n = 0;
+      for (let a = 0; a < ANGLES; a += 1) { const v = outside[a]! - bandProj(a, j, j); if (!Number.isNaN(v)) { buf[n] = v; n += 1; } }
+      const direct = Math.max(0, medianOf(buf, n));
+      for (let i = 0; i < n; i += 1) buf[i] = Math.abs(buf[i]! - direct);
+      if (n >= ANGLES * 0.6) dFull[j] = dFull[j]! + (direct - dFull[j]!) * clamp((0.12 - medianOf(buf, n)) / 0.06, 0, 1);
+    }
+    peak = dFull.reduce((most, v) => Math.max(most, v), 0);
+    const mid = medianOf(dFull.subarray(12, 20));
+    for (let j = 0; j < 14; j += 1) dFull[j] = mid + (dFull[j]! - mid) * (j / 14);
+    return { absorption, dFull, dIn: 0, jRim, rimWeight: null, jZero, peak };
+  }
+
   const dO = new Float64Array(ANGLES), dI = new Float64Array(ANGLES);
   let nDir = 0;
   for (let a = 0; a < ANGLES; a += 1) {
@@ -392,11 +404,11 @@ export function measureStain(photo: RestoreImage, seed: StainSeed, earlier: read
   const cx = (seed.cx - px0) / sx - 0.5, cy = (seed.cy - py0) / sy - 0.5, rStep0 = seed.radius / (TARGET_R * Math.max(sx, sy));
   const { sectorR } = seed;
   let found = traceStain(rgb, cw, ch, cx, cy, rStep0, seed.isRing, sectorR && Float32Array.from({ length: ANGLES }, (_, a) => Math.max(24, (lerpWrap(sectorR, (a * sectorR.length) / ANGLES) * TARGET_R) / seed.radius)));
-  if (found && found.held < HELD) {
+  if (found && (found.held < HELD || found.held * found.fits < 0.52)) {
     // The finder saw only a part of it (a face, a dark thing underneath): look wider, from a few middles nearby.
     for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
       const away = 0.7 * TARGET_R * rStep0, wider = traceStain(rgb, cw, ch, cx + dx * away, cy + dy * away, rStep0 * 1.5, seed.isRing, null);
-      if (wider && wider.held * wider.fits > found.held * found.fits) found = wider;
+      if (wider && wider.held * wider.fits > found.held * found.fits * 1.05) found = wider;
     }
   }
   if (!found || found.held < HELD) return null;
