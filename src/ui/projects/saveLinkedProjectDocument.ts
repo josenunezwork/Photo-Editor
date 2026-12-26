@@ -16,7 +16,7 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { PhotoToSave } from '@/ui/canvas/hooks/photoAtSave';
 import { noteSaveHoldsEdits, projectCollectionSavepointMatches, readLinkedProjectSaveAttempt, readProjectCollectionSave, recordLinkedProjectSaveAttempt } from './projectCollectionSaveState';
 import { detachedProjectPhotos, getProjectDocumentLink, linkedProjectPhoto, projectDocumentMatchesOpenHead, projectDocumentsAtOpen,
-  projectPhotoConflictOrigin, tellOf8BitProjectSave, useProjectDocumentLinkStore, type ProjectDocumentLink } from './projectDocumentLinkState';
+  projectPhotoConflictOrigin, tellOfUnseenLoss, useProjectDocumentLinkStore, type ProjectDocumentLink } from './projectDocumentLinkState';
 import { isProjectPhotoConflictMessage, projectLinkedFailureMessage, projectPhotoConflictMessage, PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 import { claimProjectVersionWorkLease, releaseProjectVersionWorkLease, subscribeProjectVersionWorkLease } from './projectVersionWorkLease';
 import { queuePhotoSave } from './savePhotoQueue';
@@ -211,7 +211,7 @@ async function savePhotoToNewProject({ document, photo: atSave, actions }: Taken
       const recovered = saveRecoveredPolicy(document.id, operation), said = beside ? COPY.savedIn(project.name) : COPY.savedToProjects(project.name);
       if (recovered) actions.showToast(said, 'success', action, undefined, recovered);
       else actions.showToast(said, 'success', action);
-      tellOf8BitProjectSave(document, actions.showToast);
+      tellOfUnseenLoss(document, actions.showToast);
       return true;
     } catch (error) {
       quota = error instanceof StorageFullError
