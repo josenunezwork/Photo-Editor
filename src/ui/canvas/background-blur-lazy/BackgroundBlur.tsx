@@ -44,7 +44,7 @@ function BackgroundBlurSheet({ sharp, values, onChange, onClose, onSharp }: Read
   const found = photo?.line == null ? 0 : (1 - photo.line) * 100, ground = values.ground ?? found, { blur } = values;
   const settings = useMemo((): BlurSettings => ({ amount: blur / 100, line: ground > 0 ? 1 - ground / 100 : null }), [blur, ground]);
   useEffect(() => photo?.draw(settings), [photo, settings]);
-  useEffect(() => photo?.hide(showsBefore), [photo, showsBefore]);
+  useEffect(() => photo?.show(!showsBefore), [photo, showsBefore]);
 
   const isReady = photo !== null && trouble === null, canKeep = isReady && blur > 0 && ready === settings;
   const change = (next: Partial<Values>) => { setShowsBefore(false); onChange({ ...values, ...next }); };
@@ -69,7 +69,7 @@ function BackgroundBlurSheet({ sharp, values, onChange, onClose, onSharp }: Read
           <button className={BUTTON_SECONDARY} onClick={onSharp} type="button">{COPY.change}</button>
         </div>
         <ClampNotice text={heldClampText(notice, { [COPY.blur]: blur, [COPY.ground]: Math.round(ground) })} />
-        <PhotoSheetTrouble copy={COPY} onCompareOff={() => { setTrouble(null); photo?.draw(settings); }} trouble={trouble} />
+        <PhotoSheetTrouble copy={COPY} onCompareOff={() => { setTrouble(null); photo?.show(true); }} trouble={trouble} />
       </div>
     </Dialog>
   </>;

@@ -9,7 +9,6 @@ import { readWhole } from '@/ui/canvas/restore-old-photo-lazy/photoAsSeen';
 import { readOpenPhoto } from '@/ui/canvas/restore-old-photo-lazy/readOpenPhoto';
 
 import type { BlurReply, BlurRequest, BlurSettings, DrawnBlur } from './backgroundBlur.worker';
-import BackgroundBlurWorker from './backgroundBlur.worker?worker';
 import { BACKGROUND_BLUR_COPY as COPY } from './backgroundBlurCopy';
 
 export interface BlurOnPhoto {
@@ -17,8 +16,8 @@ export interface BlurOnPhoto {
   readonly line: number | null;
   readonly middle: number;
   readonly draw: (settings: BlurSettings) => void;
-  /** Shows the photo as it was, or with the blur again. */
-  readonly hide: (isHidden: boolean) => void;
+  /** Shows the photo with the blur, or as it was. */
+  readonly show: (isBlurred: boolean) => void;
   /** One step of History. Returns why there is none. */
   readonly keep: () => string | null;
 }
@@ -39,7 +38,8 @@ export async function openBlurOnPhoto(actions: CanvasActions, { data: sharp, hei
   const { photo, whole } = read, { document } = photo;
   if (whole.width !== width || whole.height !== height) return COPY.changed;
 
-  const over = createLayersOverPhoto(actions, photo, bridge, COPY, onTrouble), name = freeLayerName(document, COPY.title), worker = new BackgroundBlurWorker();
+  const over = createLayersOverPhoto(actions, photo, bridge, COPY, onTrouble), name = freeLayerName(document, COPY.title);
+  const worker = new Worker(new URL('./backgroundBlur.worker.ts', import.meta.url), { type: 'module' });
   /** What was asked for last, and what lies on the graphics card. */
   let asked: BlurSettings = { amount: 0, line: null }, turn = 0, laid: (DrawnBlur & { readonly pixels: KeptPixels }) | null = null, isHidden = false, laying = Promise.resolve();
   const ask = (request: BlurRequest, transfer: Transferable[] = []) => worker.postMessage(request, transfer);
@@ -93,9 +93,8 @@ export async function openBlurOnPhoto(actions: CanvasActions, { data: sharp, hei
       if (laid) over.drop([laid.pixels]);
       laid = null;
     },
-    hide(next) {
-      if (next === isHidden) return;
-      isHidden = next;
+    show(isBlurred) {
+      isHidden = !isBlurred;
       show();
     },
     keep() {
