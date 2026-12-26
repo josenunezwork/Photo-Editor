@@ -1,0 +1,38 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
+export const LOOK_FROM_PHOTOS_COPY = {
+  menuLabel: 'Make a Look from Photos…',
+  title: 'Make a Look from Photos',
+  emptySubtitle: 'Drop 1 to 10 sample photos',
+  dropPrompt: 'Drop 1 to 10 photos here, or choose files.',
+  dropHint: 'Tone, color mood, grain and corner darkening are measured once and saved as ordinary adjustments.',
+  choosePhotos: 'Choose Photos…',
+  addPhotos: 'Add Photos…',
+  clearAll: 'Clear',
+  maxReached: 'Only the first 10 photos were kept.',
+  unreadableSkipped: 'Some files could not be read as photos.',
+  leaveOut: 'Leave out',
+  include: 'Include',
+  reducedBadge: 'Counted less',
+  leftOutBadge: 'Left out',
+  excludedBadge: 'Excluded',
+  strength: 'Strength',
+  name: 'Name',
+  defaultName: 'Sample Look',
+  nameNeeded: 'Name the look to save it.',
+  builtFrom: 'Adjustments',
+  neutralNotice: 'These photos are already close to neutral, so no adjustments are needed.',
+  allExcludedNotice: 'Include at least one sample photo to build a Look.',
+  groupPreviewNotice: 'Select a photo or adjustment layer to preview this Look on screen. You can still save it.',
+  save: 'Save',
+  cancel: 'Cancel',
+  stopMeasuring: 'Stop',
+  measuring: (done: number, total: number) =>
+    `Measuring photo ${Math.min(total, done + 1).toString()} of ${total.toString()}…`,
+  subtitle: (used: number, total: number) =>
+    used === total ? `${countNoun(total, 'sample')}` : `${used.toString()} of ${countNoun(total, 'sample')} used`,
+  leaveOutAria: (name: string) => `Leave this sample out: ${name}`,
+  includeAria: (name: string) => `Include sample: ${name}`,
+  removeAria: (name: string) => `Remove ${name}`,
+  saveFailed: 'The look was not saved.',
+} as const;
