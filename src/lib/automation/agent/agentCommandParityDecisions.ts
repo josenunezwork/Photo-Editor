@@ -557,6 +557,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.layer.add-black-layer-mask': { tier: 'agent-run', rationale: 'manage_layer_mask add-black-mask creates an undoable uniform mask.' },
   'editor.layer.add-badge': { tier: 'reviewed-local', rationale: 'The person picks a drawn badge and types its words; an agent can add a shape and text with its own checked tools.' },
   'editor.layer.add-contact-shadow': { tier: 'reviewed-local', rationale: 'The person chooses a cutout and adds a locally measured, editable contact shadow below it.' },
+  'editor.layer.add-from-another-photo': { tier: 'manual-only', rationale: 'A person chooses another photo and clicks the thing to lift from it into this one.' },
   'editor.layer.add-layer-bounds-to-selection': { tier: 'agent-run', rationale: 'manage_selection derives the observed active layer bounds and combines them with add.' },
   'editor.layer.add-mask-from-selection': { tier: 'agent-run', rationale: 'manage_layer_mask consumes only the existing local selection and creates an undoable mask.' },
   'editor.layer.add-mask-hide-selection': { tier: 'reviewed-local', rationale: 'Stack authoring with no typed verb; manage_layer_mask has no inverted-selection operation, so a person adds this undoable mask.' },

@@ -230,6 +230,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Layer', id: 'editor.layer.add-badge', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Add Badge' },
   { group: 'Layer', id: 'editor.layer.add-black-layer-mask', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Hide All' },
   { group: 'Layer', id: 'editor.layer.add-contact-shadow', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Add Contact Shadow' },
+  { group: 'Layer', id: 'editor.layer.add-from-another-photo', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Add from Another Photo' },
   { group: 'Layer', id: 'editor.layer.add-layer-bounds-to-selection', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Add Layer Bounds to Selection' },
   { group: 'Layer', id: 'editor.layer.add-mask-from-selection', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Reveal Selection' },
   { group: 'Layer', id: 'editor.layer.add-mask-hide-selection', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Hide Selection' },
