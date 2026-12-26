@@ -563,14 +563,17 @@ function computeHorizonLevelRotation(rotations: readonly Mat3[]): Mat3 {
       const upLen = Math.hypot(upx, upy, upz);
       if (upLen > 1e-6) {
         upx /= upLen; upy /= upLen; upz /= upLen;
-        if (upx * myX + upy * myY + upz * myZ < 0) { upx = -upx; upy = -upy; upz = -upz; }
+        const alignWithDown = upx * myX + upy * myY + upz * myZ;
+        if (alignWithDown < 0) { upx = -upx; upy = -upy; upz = -upz; }
         let perpSq = 0;
         for (const R of rotations) {
           const d = R[2] * upx + R[5] * upy + R[8] * upz;
           perpSq += d * d;
         }
         const planeRms = Math.sqrt(perpSq / n);
-        if (planeRms / horizSpan < 0.06) {
+        // Only level to the pan plane when panning roughly horizontally (within 30° of level);
+        // a vertical pan has |alignWithDown| ~ 0 and must stay upright instead of rotating 90°.
+        if (Math.abs(alignWithDown) >= 0.866 && planeRms / horizSpan < 0.06) {
           const wPlane = 12 * n;
           C[0] = C[0]! + wPlane * (mzX * mzX + px * px);
           C[1] = C[1]! + wPlane * (mzX * mzY + px * py);
@@ -588,8 +591,13 @@ function computeHorizonLevelRotation(rotations: readonly Mat3[]): Mat3 {
 
   let [uy, uy1, uy2] = smallestEigenvector3x3(C);
   // Orient world-down `u` to agree with mean camera-down `my`.
-  if (uy * myX + uy1 * myY + uy2 * myZ < 0) {
+  const downDot = uy * myX + uy1 * myY + uy2 * myZ;
+  if (downDot < 0) {
     uy = -uy; uy1 = -uy1; uy2 = -uy2;
+  }
+  // Never roll a panorama more than 30° from the cameras' mean upright axis (protects vertical pans).
+  if (Math.abs(downDot) < 0.866) {
+    uy = myX; uy1 = myY; uy2 = myZ;
   }
 
   // Orthogonalize center forward axis `z_c` against world-down `u`.
@@ -863,10 +871,14 @@ export function solvePanoramaGeometry(
   const Rlevel = computeHorizonLevelRotation(ba.rotations);
   const leveledR = ba.rotations.map((R) => orthonormalizeSO3(mat3Mul(Rlevel, R)));
 
-  // 7. Compute yaw angles of each camera to order left-to-right and measure total horizontal FOV.
-  const yaws: { local: number; yaw: number; fullF: number }[] = [];
+  // 7. Compute yaw & pitch angles of each camera to order cleanly and measure horizontal FOV.
+  const yaws: { local: number; yaw: number; pitch: number; fullF: number }[] = [];
   let minTheta = Infinity;
   let maxTheta = -Infinity;
+  let minYaw = Infinity;
+  let maxYaw = -Infinity;
+  let minPitch = Infinity;
+  let maxPitch = -Infinity;
   for (let i = 0; i < M; i += 1) {
     const s = shots[bestComp[i]!]!;
     const fullLong = Math.max(s.fullWidth, s.fullHeight);
@@ -877,15 +889,21 @@ export function solvePanoramaGeometry(
     const R = leveledR[i]!;
     // Optical axis in leveled world = column 2 of R = (R[2], R[5], R[8]).
     const yaw = Math.atan2(R[2], R[8]);
-    yaws.push({ local: i, yaw, fullF });
+    const pitch = Math.atan2(R[5], Math.hypot(R[2], R[8]));
+    yaws.push({ local: i, yaw, pitch, fullF });
+    if (yaw < minYaw) minYaw = yaw;
+    if (yaw > maxYaw) maxYaw = yaw;
+    if (pitch < minPitch) minPitch = pitch;
+    if (pitch > maxPitch) maxPitch = pitch;
     const halfFov = Math.atan((s.fullWidth * 0.5) / fullF);
     minTheta = Math.min(minTheta, yaw - halfFov);
     maxTheta = Math.max(maxTheta, yaw + halfFov);
   }
   const horizontalFovDeg = ((maxTheta - minTheta) * 180) / Math.PI;
 
-  // Order cameras left-to-right by yaw.
-  yaws.sort((a, b) => a.yaw - b.yaw);
+  // Order cameras left-to-right by yaw (or top-to-bottom by pitch for a vertical stack) so sweep tiles stay contiguous.
+  const isVerticalPan = (maxPitch - minPitch) > (maxYaw - minYaw) * 1.25;
+  yaws.sort((a, b) => (isVerticalPan ? a.pitch - b.pitch : a.yaw - b.yaw));
   const orderedLocals = yaws.map((item) => item.local);
   const sortedFocals = yaws.map((y) => y.fullF).sort((a, b) => a - b);
   const outputFocalFullPx = sortedFocals[Math.floor(sortedFocals.length * 0.5)]!;

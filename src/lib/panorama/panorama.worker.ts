@@ -4,7 +4,7 @@
  * - Extracts EXIF focal lengths (including preserved pre-transcode headers), MOPS features, global bundle adjustment,
  *   horizon leveling, exposure/WB gain, and exact 2D min-cut seams.
  * - Emits a fast preview immediately, sharpens asynchronously, supports real-time horizon tilt and full-rectangle crop.
- * - Streams 512x512 full-resolution tiles directly to the main thread with 1-tile backpressure so no monolithic output
+ * - Streams 384x384 full-resolution tiles directly to the main thread with 1-tile backpressure so no monolithic output
  *   buffer is allocated and peak worker RAM stays below two full-size photos.
  */
 

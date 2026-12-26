@@ -574,4 +574,72 @@ describe('panorama stitching engine', () => {
     expect(pair.overlapFraction).toBeLessThanOrEqual(0.24);
     expect(pair.inliers.length).toBeGreaterThanOrEqual(20);
   });
+
+  it('keeps a vertically panned panorama upright instead of rotating it 90 degrees sideways', () => {
+    const w = 360;
+    const h = 240;
+    const fullW = 440;
+    const fullH = 720;
+    const canvas = new Uint8Array(fullW * fullH * 4);
+    const hash = (ix: number, iy: number): number => {
+      let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263);
+      n = Math.imul(n ^ (n >>> 13), 1274126177);
+      return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+    };
+    const vNoise = (x: number, y: number, period: number): number => {
+      const gx = x / period;
+      const gy = y / period;
+      const x0 = Math.floor(gx);
+      const y0 = Math.floor(gy);
+      const fx = gx - x0;
+      const fy = gy - y0;
+      const sx = fx * fx * (3 - 2 * fx);
+      const sy = fy * fy * (3 - 2 * fy);
+      const a = hash(x0, y0);
+      const b = hash(x0 + 1, y0);
+      const c = hash(x0, y0 + 1);
+      const d = hash(x0 + 1, y0 + 1);
+      return (a + (b - a) * sx) * (1 - sy) + (c + (d - c) * sx) * sy;
+    };
+    for (let y = 0; y < fullH; y += 1) {
+      for (let x = 0; x < fullW; x += 1) {
+        const n1 = vNoise(x, y, 26);
+        const n2 = vNoise(x + 97, y + 61, 10);
+        const n3 = vNoise(x + 313, y + 199, 5);
+        const p = (y * fullW + x) * 4;
+        canvas[p] = Math.round(Math.max(0, Math.min(1, 0.16 + 0.45 * n1 + 0.25 * n2 + 0.14 * n3)) * 255);
+        canvas[p + 1] = Math.round(Math.max(0, Math.min(1, 0.18 + 0.35 * n1 + 0.30 * n2 + 0.17 * n3)) * 255);
+        canvas[p + 2] = Math.round(Math.max(0, Math.min(1, 0.20 + 0.40 * (1 - n1) + 0.26 * n2 + 0.14 * n3)) * 255);
+        canvas[p + 3] = 255;
+      }
+    }
+    const ys = [0, 150, 300];
+    const rgbas = ys.map((y0) => {
+      const out = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y += 1) {
+        const srcRow = ((y0 + y) * fullW + 40) * 4;
+        out.set(canvas.subarray(srcRow, srcRow + w * 4), y * w * 4);
+      }
+      return out;
+    });
+    const grays = rgbas.map((r) => rgbaToLuminance(r, w, h));
+    const feats = rgbas.map((r, idx) => extractPanoramaFeatures(grays[idx]!, r, 640));
+    const pairs = [];
+    for (let i = 0; i < rgbas.length; i += 1) {
+      for (let j = i + 1; j < rgbas.length; j += 1) {
+        pairs.push(matchFeaturePair(i, j, feats[i]!, feats[j]!, grays[i]!, grays[j]!));
+      }
+    }
+    const dims: ShotDimensions[] = rgbas.map((_, idx) => ({
+      index: idx, name: `vert-${idx.toString()}.jpg`, fullWidth: w, fullHeight: h, workWidth: w, workHeight: h, exifFocalFullPx: null,
+    }));
+    const outcome = solvePanoramaGeometry(dims, feats, pairs);
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+
+    const bounds = computePanoramaBounds(outcome, 0);
+    // Stacked vertically (360 wide x ~540 tall): height must exceed width (upright, not rotated 90°).
+    expect(bounds.cropH).toBeGreaterThan(bounds.cropW);
+    expect(outcome.orderedIndices).toEqual([0, 1, 2]);
+  });
 });

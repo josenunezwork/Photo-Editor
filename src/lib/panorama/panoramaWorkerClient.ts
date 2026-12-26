@@ -36,14 +36,6 @@ export interface RenderedPanoramaPreview {
   readonly sizeInfo: PanoramaOutputSizeInfo;
 }
 
-export interface BuiltFullResPanorama {
-  readonly width: number;
-  readonly height: number;
-  readonly rgba: Uint8Array;
-  readonly sizeInfo: PanoramaOutputSizeInfo;
-  readonly baseTitle: string;
-}
-
 export interface FullResStartInfo {
   readonly width: number;
   readonly height: number;
@@ -298,7 +290,7 @@ export class PanoramaWorkerClient {
     };
   }
 
-  /** Streams full-resolution 512x512 tiles directly from the worker with 1-tile backpressure (zero monolithic RAM). */
+  /** Streams full-resolution 384x384 tiles directly from the worker with 1-tile backpressure (zero monolithic RAM). */
   async buildFullResStreaming(
     options: {
       readonly cropToRectangle: boolean;

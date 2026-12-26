@@ -14,7 +14,7 @@ import {
   PanoramaWorkerClient, type AnalyzedPanoramaResult, type PanoramaProgress,
 } from '@/lib/panorama/panoramaWorkerClient';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { Dialog } from '@/ui/primitives';
+import { Checkbox, Dialog, Slider } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { MultiPhotoPickStage, PhotoWorkProgress } from './MultiPhotoPickStage';
@@ -36,6 +36,11 @@ const MAX_TILT_DEG = 12;
 const PICK_WIDTH_CLASS = 'w-[min(680px,calc(100vw-32px))]';
 const PREVIEW_WIDTH_CLASS = 'w-[min(1040px,calc(100vw-32px))]';
 
+function formatTilt(deg: number): string {
+  const clean = Math.abs(deg) < 0.05 ? 0 : deg;
+  return clean > 0 ? `+${clean.toFixed(1)}°` : `${clean.toFixed(1)}°`;
+}
+
 interface ChosenPhoto extends BaseChosenPhoto {
   readonly projectRef?: LibraryDocumentRef;
 }
@@ -49,7 +54,6 @@ type Phase =
     readonly excludedNames: readonly string[];
     readonly unreadableNames: readonly string[];
     readonly sizeInfo: PanoramaOutputSizeInfo;
-    readonly isSharpening: boolean;
   };
 
 /** Main Join into a Panorama body, re-keyed per dialog visit. */
@@ -110,7 +114,7 @@ function PanoramaBody({
   const desiredPreviewRef = useRef<{ readonly crop: boolean; readonly tilt: number }>({ crop: true, tilt: 0 });
   const sharpenTimerRef = useRef<number | null>(null);
   const autoStartedRef = useRef(false);
-  const horizonDragRef = useRef<{ pointerId: number; startX: number; startTilt: number } | null>(null);
+  const horizonDragRef = useRef<{ pointerId: number; startX: number; startTilt: number; moved: boolean } | null>(null);
 
   // Hold and lazily resolve Library thumbnail object URLs for project photos so cards show real thumbnails on fallback.
   useEffect(() => {
@@ -159,6 +163,7 @@ function PanoramaBody({
       abortRef.current = null;
       clientRef.current?.dispose();
       clientRef.current = null;
+      setBuildingProgress(null);
     }
   }, [open]);
 
@@ -169,7 +174,7 @@ function PanoramaBody({
     if (phase.kind === 'pick') onSubtitle(COPY.subtitlePick(photos.length));
     else if (phase.kind === 'working') onSubtitle(COPY.joining);
     else if (isBuilding) onSubtitle(COPY.creatingPanorama);
-    else onSubtitle(COPY.subtitlePreview(phase.matchedCount));
+    else onSubtitle(COPY.subtitlePreview(phase.matchedCount, phase.sizeInfo.finalWidth, phase.sizeInfo.finalHeight));
   }, [isBuilding, onPhaseChange, onSubtitle, phase, photos.length]);
 
   const paintPreviewCanvas = useCallback(() => {
@@ -203,13 +208,7 @@ function PanoramaBody({
       previewFrameRef.current = { width: rendered.width, height: rendered.height, rgba: rendered.rgba };
       paintPreviewCanvas();
       setPhase((cur) => (
-        cur.kind === 'preview'
-          ? {
-            ...cur,
-            sizeInfo: rendered.sizeInfo,
-            isSharpening: job.quality !== 'sharp' && (pendingRenderRef.current !== null || sharpenTimerRef.current !== null),
-          }
-          : cur
+        cur.kind === 'preview' ? { ...cur, sizeInfo: rendered.sizeInfo } : cur
       ));
     }, () => undefined).finally(() => {
       renderInFlightRef.current = false;
@@ -223,7 +222,6 @@ function PanoramaBody({
       sharpenTimerRef.current = null;
     }
     desiredPreviewRef.current = { crop, tilt };
-    setPhase((cur) => (cur.kind === 'preview' ? { ...cur, isSharpening: quality === 'sharp' || scheduleSharpAfter } : cur));
     pendingRenderRef.current = { crop, tilt, quality };
     drainRenderQueue();
     if (scheduleSharpAfter) {
@@ -406,7 +404,6 @@ function PanoramaBody({
         excludedNames: result.excludedNames,
         unreadableNames,
         sizeInfo: result.sizeInfo,
-        isSharpening: true,
       });
 
       // Immediately sharpen the fast preview asynchronously so the wide picture appears at once and gets sharper.
@@ -550,7 +547,7 @@ function PanoramaBody({
       <MultiPhotoPickStage
         chooseRef={chooseRef}
         copy={COPY}
-        dropOutlineClass="outline-[var(--door)]"
+        dropOutlineClass="outline-[var(--ask)]"
         gridColsClass="grid-cols-4"
         inputDataAttribute="data-panorama-input"
         maxPhotos={MAX_PHOTOS}
@@ -562,7 +559,7 @@ function PanoramaBody({
         onToggleOpen={toggleOpenPhoto}
         openPhotos={openPhotos}
         photos={photos}
-        selectedRingClass="shadow-[0_0_0_1.5px_var(--door)]"
+        selectedRingClass="shadow-[0_0_0_1.5px_var(--accent)]"
         thumbAspectClass="aspect-[4/3]"
       />
     );
@@ -578,13 +575,14 @@ function PanoramaBody({
 
   const updateHorizonTilt = (nextDeg: number, finalize: boolean) => {
     const clamped = Math.round(Math.max(-MAX_TILT_DEG, Math.min(MAX_TILT_DEG, nextDeg)) * 10) / 10;
-    setHorizonTiltDeg(clamped);
-    requestPreview(cropToRectangle, clamped, finalize ? 'sharp' : 'fast', !finalize);
+    const clean = Math.abs(clamped) < 0.05 ? 0 : clamped;
+    setHorizonTiltDeg(clean);
+    requestPreview(cropToRectangle, clean, finalize ? 'sharp' : 'fast', !finalize);
   };
 
   const onStagePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
-    horizonDragRef.current = { pointerId: event.pointerId, startX: event.clientX, startTilt: horizonTiltDeg };
+    horizonDragRef.current = { pointerId: event.pointerId, startX: event.clientX, startTilt: horizonTiltDeg, moved: false };
     setDraggingHorizon(true);
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Synthetic pointer events. */ }
   };
@@ -597,8 +595,9 @@ function PanoramaBody({
       setDraggingHorizon(false);
       return;
     }
-    const deltaDeg = (event.clientX - drag.startX) * 0.04;
-    updateHorizonTilt(drag.startTilt + deltaDeg, false);
+    const dx = event.clientX - drag.startX;
+    if (!drag.moved && Math.abs(dx) >= 2) drag.moved = true;
+    if (drag.moved) updateHorizonTilt(drag.startTilt + dx * 0.04, false);
   };
 
   const endStageDrag = (event: PointerEvent<HTMLDivElement>) => {
@@ -609,11 +608,15 @@ function PanoramaBody({
     if (event.currentTarget.hasPointerCapture?.(drag.pointerId)) {
       try { event.currentTarget.releasePointerCapture(drag.pointerId); } catch { /* Already released. */ }
     }
-    requestPreview(cropToRectangle, horizonTiltDeg, 'sharp', false);
+    if (drag.moved) {
+      requestPreview(cropToRectangle, desiredPreviewRef.current.tilt, 'sharp', false);
+    }
   };
 
+  const aspectRatio = phase.sizeInfo.finalWidth / Math.max(1, phase.sizeInfo.finalHeight);
+
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-3">
       {previewNotice ? (
         <div className="flex items-start justify-between gap-3 rounded-floating bg-danger-surface px-3.5 py-2.5 text-[12px] leading-4 text-primary" role="alert">
           <span>{previewNotice}</span>
@@ -640,9 +643,9 @@ function PanoramaBody({
         </div>
       ) : null}
 
-      {/* Wide panorama preview: drag horizontally to tilt the horizon; subtle level grid appears only while dragging. */}
+      {/* Preview stage: hugs wide panoramas cleanly without dead space, stays bounded for tall ones; drag horizontally to tilt. */}
       <div
-        className="relative grid h-[clamp(260px,calc(100vh-330px),440px)] w-full select-none place-items-center overflow-hidden rounded-floating bg-canvas p-3 cursor-ew-resize"
+        className="grid min-h-[180px] w-full select-none place-items-center overflow-hidden rounded-floating bg-canvas p-3 cursor-ew-resize"
         data-panorama-stage=""
         onPointerCancel={endStageDrag}
         onPointerDown={onStagePointerDown}
@@ -650,91 +653,93 @@ function PanoramaBody({
         onPointerUp={endStageDrag}
         title={COPY.horizonDragHint}
       >
-        <canvas
-          aria-label={COPY.title}
-          className="block rounded-[2px] shadow-[0_0_0_1px_var(--control-hairline)]"
-          data-panorama-preview=""
-          ref={previewCanvasRef}
+        <div
+          className="relative max-w-full"
           style={{
             aspectRatio: `${phase.sizeInfo.finalWidth.toString()} / ${phase.sizeInfo.finalHeight.toString()}`,
-            width: `min(100%, calc(clamp(236px, calc(100vh - 354px), 416px) * ${(phase.sizeInfo.finalWidth / Math.max(1, phase.sizeInfo.finalHeight)).toFixed(4)}))`,
-            height: 'auto',
-            ...(cropToRectangle ? {} : {
-              backgroundImage: 'repeating-conic-gradient(var(--control-fill) 0% 25%, transparent 0% 50%)',
-              backgroundSize: '16px 16px',
-            }),
+            width: `min(100%, calc(clamp(220px, calc(100vh - 330px), 440px) * ${aspectRatio.toFixed(4)}))`,
           }}
-        />
-        {draggingHorizon ? (
-          <svg
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-3 h-[calc(100%-24px)] w-[calc(100%-24px)]"
-            preserveAspectRatio="none"
-            viewBox="0 0 100 100"
-          >
-            <line stroke="var(--door)" strokeOpacity="0.65" strokeWidth="1" vectorEffect="non-scaling-stroke" x1="0" x2="100" y1="50" y2="50" />
-            <line stroke="currentColor" strokeOpacity="0.22" strokeWidth="1" vectorEffect="non-scaling-stroke" x1="0" x2="100" y1="25" y2="25" />
-            <line stroke="currentColor" strokeOpacity="0.22" strokeWidth="1" vectorEffect="non-scaling-stroke" x1="0" x2="100" y1="75" y2="75" />
-          </svg>
-        ) : null}
+        >
+          <canvas
+            aria-label={COPY.title}
+            className={
+              'block h-full w-full rounded-[2px] shadow-[0_0_0_1px_var(--control-hairline)] '
+              + (cropToRectangle ? '' : 'checkerboard')
+            }
+            data-panorama-preview=""
+            ref={previewCanvasRef}
+          />
+          {draggingHorizon ? (
+            <svg
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 h-full w-full"
+              preserveAspectRatio="none"
+              viewBox="0 0 100 100"
+            >
+              <line stroke="var(--door)" strokeOpacity="0.7" strokeWidth="1" vectorEffect="non-scaling-stroke" x1="0" x2="100" y1="50" y2="50" />
+              <line stroke="currentColor" strokeOpacity="0.24" strokeWidth="1" vectorEffect="non-scaling-stroke" x1="0" x2="100" y1="25" y2="25" />
+              <line stroke="currentColor" strokeOpacity="0.24" strokeWidth="1" vectorEffect="non-scaling-stroke" x1="0" x2="100" y1="75" y2="75" />
+            </svg>
+          ) : null}
+        </div>
       </div>
 
       {/* Two clean choices only: Cut to a Full Rectangle (on by default) and Horizon tilt drag. */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-floating bg-control-fill px-4 py-3">
-        <label className="inline-flex cursor-pointer items-center gap-2.5 text-[13px] text-primary">
-          <input
-            checked={cropToRectangle}
-            className="h-4 w-4 accent-[var(--door)]"
-            data-panorama-crop=""
-            onChange={(event) => {
-              const next = event.target.checked;
-              setCropToRectangle(next);
-              requestPreview(next, horizonTiltDeg, 'fast', true);
-            }}
-            type="checkbox"
-          />
-          <span>{COPY.cutToRectangle}</span>
-        </label>
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-floating bg-control-fill px-4 py-2">
+        <Checkbox
+          checked={cropToRectangle}
+          data-panorama-crop=""
+          label={COPY.cutToRectangle}
+          onChange={(event) => {
+            const next = event.target.checked;
+            setCropToRectangle(next);
+            requestPreview(next, horizonTiltDeg, 'fast', true);
+          }}
+        />
 
-        <div className="flex min-w-[260px] flex-1 max-w-sm items-center gap-3">
+        <div
+          className="flex min-w-[260px] max-w-sm flex-1 items-center gap-3"
+          onPointerCancel={() => setDraggingHorizon(false)}
+          onPointerDownCapture={() => setDraggingHorizon(true)}
+          onPointerUpCapture={() => setDraggingHorizon(false)}
+        >
           <span className="shrink-0 text-[12px] text-secondary">{COPY.horizonTilt}</span>
-          <input
-            aria-label={COPY.horizonTilt}
-            className="h-1.5 flex-1 cursor-ew-resize accent-[var(--door)]"
-            data-panorama-horizon=""
-            max={MAX_TILT_DEG}
-            min={-MAX_TILT_DEG}
-            onChange={(event) => updateHorizonTilt(Number(event.target.value), false)}
-            onPointerDown={() => setDraggingHorizon(true)}
-            onPointerUp={() => {
-              setDraggingHorizon(false);
-              requestPreview(cropToRectangle, horizonTiltDeg, 'sharp', false);
-            }}
-            step={0.1}
-            type="range"
-            value={horizonTiltDeg}
-          />
+          <div className="min-w-0 flex-1" data-panorama-horizon="">
+            <Slider
+              defaultValue={0}
+              fineDrag
+              label={COPY.horizonTilt}
+              max={MAX_TILT_DEG}
+              min={-MAX_TILT_DEG}
+              onChange={(next) => updateHorizonTilt(next, false)}
+              onCommit={(next) => {
+                setDraggingHorizon(false);
+                updateHorizonTilt(next, true);
+              }}
+              origin={0}
+              step={0.1}
+              value={horizonTiltDeg}
+              valueText={formatTilt(horizonTiltDeg)}
+            />
+          </div>
           <button
-            className="focus-ring numeric w-12 shrink-0 rounded px-1.5 py-0.5 text-right text-[12px] text-secondary hover:bg-control-fill-hover hover:text-primary"
+            className="focus-ring numeric w-12 shrink-0 rounded px-1.5 py-0.5 text-right text-[12px] text-primary transition-colors duration-[var(--mo-hover)] ease-pro enabled:hover:bg-control-fill-hover disabled:text-secondary"
             disabled={Math.abs(horizonTiltDeg) < 0.05}
             onClick={() => updateHorizonTilt(0, true)}
             title={COPY.resetHorizon}
             type="button"
           >
-            {horizonTiltDeg > 0 ? `+${horizonTiltDeg.toFixed(1)}°` : `${horizonTiltDeg.toFixed(1)}°`}
+            {formatTilt(horizonTiltDeg)}
           </button>
         </div>
       </div>
 
-      {/* Plain size line; names both sizes if reduced to fit the app's limit. */}
-      <div className="flex items-center justify-between gap-3 text-[12px] text-secondary">
-        <span className="numeric" data-panorama-size="">
-          {phase.sizeInfo.wasReduced
-            ? COPY.reducedSize(phase.sizeInfo.nativeWidth, phase.sizeInfo.nativeHeight, phase.sizeInfo.finalWidth, phase.sizeInfo.finalHeight)
-            : COPY.fullSizeLine(phase.sizeInfo.finalWidth, phase.sizeInfo.finalHeight)}
-        </span>
-        {phase.isSharpening ? <span className="text-[11px] text-muted">{COPY.sharpening}</span> : null}
-      </div>
+      {/* Shown only when the panorama had to be reduced to fit the size limit; normal dimensions sit in the subtitle. */}
+      {phase.sizeInfo.wasReduced ? (
+        <p className="numeric text-[12px] text-secondary" data-panorama-size="">
+          {COPY.reducedSize(phase.sizeInfo.nativeWidth, phase.sizeInfo.nativeHeight, phase.sizeInfo.finalWidth, phase.sizeInfo.finalHeight)}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -766,7 +771,7 @@ export function PanoramaDialog({
   return (
     <Dialog
       dismissable={!busy}
-      escapeDismissable={!busy}
+      escapeDismissable
       footer={footer}
       icon={PanelsTopLeft}
       initialFocusRef={chooseRef as RefObject<HTMLElement>}

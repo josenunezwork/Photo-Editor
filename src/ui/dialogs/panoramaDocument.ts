@@ -8,7 +8,6 @@ import { readLinkedFile } from '@/lib/library/linkedSource';
 import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type {
-  BuiltFullResPanorama,
   FullResStartInfo,
   FullResTileChunk,
   PanoramaWorkerClient,
@@ -115,55 +114,7 @@ const PANORAMA_DOCUMENT_MESSAGES = {
 } as const;
 
 /**
- * Opens an already-assembled panorama buffer as a new single-layer document with transactional GPU upload
- * and complete rollback on Cancel, GPU refusal, or failure.
- */
-export async function openPanoramaDocument(
-  built: BuiltFullResPanorama,
-  actions: CanvasActions,
-  signal: AbortSignal,
-  onProgress?: (fraction: number, step: string) => void,
-): Promise<boolean> {
-  const layer = createRasterLayer({
-    name: 'Panorama',
-    width: built.width,
-    height: built.height,
-  });
-  const title = COPY.documentTitle(built.baseTitle || 'Wide');
-  const nextDocument: EditorDocument = createDocument({
-    name: title,
-    width: built.width,
-    height: built.height,
-    layers: [layer],
-    activeLayerId: layer.id,
-  });
-
-  return openTransactionalNewDocument({
-    actions,
-    signal,
-    nextDocument,
-    title,
-    closeHubOnSuccess: true,
-    onProgress,
-    messages: PANORAMA_DOCUMENT_MESSAGES,
-    install: async (bridge, registerLayer) => {
-      onProgress?.(0.2, 'Uploading panorama…');
-      const ok = bridge.installLayerPixelsCheckedAsync
-        ? await bridge.installLayerPixelsCheckedAsync(layer, built.width, built.height, built.rgba, {
-          signal,
-          stripRows: 256,
-          onProgress: (f) => onProgress?.(0.2 + f * 0.72, 'Uploading panorama…'),
-        })
-        : bridge.installLayerPixelsChecked?.(layer, built.width, built.height, built.rgba) === true;
-      if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-      if (!ok) throw new Error(COPY.installFailed);
-      registerLayer(layer.id);
-    },
-  });
-}
-
-/**
- * Ensures the WebGL2 renderer is live so `maxTextureSize` is authoritative, then streams 512x512 tiles directly
+ * Ensures the WebGL2 renderer is live so `maxTextureSize` is authoritative, then streams 384x384 tiles directly
  * from `panorama.worker.ts` onto the new GPU layer texture via `applyImageRegion` with zero monolithic CPU buffer
  * and full transactional rollback on Cancel, refusal, or failure.
  */
@@ -276,7 +227,7 @@ export async function buildAndOpenStreamingPanorama(options: {
             );
             if (!ok) throw new Error(COPY.installFailed);
             const frac = 0.08 + ((tile.tileIndex + 1) / Math.max(1, tile.tileCount)) * 0.88;
-            onProgress?.(frac, `Blending tile ${(tile.tileIndex + 1).toString()} of ${tile.tileCount.toString()}…`);
+            onProgress?.(frac, COPY.creatingPanorama);
           };
           decide(true);
           await streamPromise;
@@ -290,7 +241,7 @@ export async function buildAndOpenStreamingPanorama(options: {
               assembled.set(tile.rgba.subarray(srcOff, srcOff + tile.w * 4), dstOff);
             }
             const frac = 0.08 + ((tile.tileIndex + 1) / Math.max(1, tile.tileCount)) * 0.65;
-            onProgress?.(frac, `Blending tile ${(tile.tileIndex + 1).toString()} of ${tile.tileCount.toString()}…`);
+            onProgress?.(frac, COPY.creatingPanorama);
           };
           decide(true);
           await streamPromise;

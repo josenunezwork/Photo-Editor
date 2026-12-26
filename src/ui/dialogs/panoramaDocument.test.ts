@@ -15,7 +15,6 @@ import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import {
   buildAndOpenStreamingPanorama,
-  openPanoramaDocument,
   preparePanoramaPhotoFile,
 } from './panoramaDocument';
 
@@ -56,20 +55,31 @@ function injectExifFocalIntoTiff(baseTiff: Uint8Array, focal35mm: number): Uint8
   return out;
 }
 
-function makeBuiltPanorama(width = 16, height = 8) {
+function makeFakeStreamClient(width = 16, height = 8, onTile?: (idx: number) => void): PanoramaWorkerClient {
   return {
-    width,
-    height,
-    rgba: new Uint8Array(width * height * 4).fill(180),
-    baseTitle: 'Lake',
-    sizeInfo: {
-      nativeWidth: width,
-      nativeHeight: height,
-      finalWidth: width,
-      finalHeight: height,
-      wasReduced: false,
-    },
-  };
+    buildFullResStreaming: vi.fn(async (_opts, callbacks: FullResStreamCallbacks) => {
+      const startInfo: FullResStartInfo = {
+        width,
+        height,
+        baseTitle: 'Lake',
+        tileCount: 2,
+        sizeInfo: {
+          nativeWidth: width,
+          nativeHeight: height,
+          finalWidth: width,
+          finalHeight: height,
+          wasReduced: false,
+        },
+      };
+      const ok = await callbacks.onStart(startInfo);
+      if (!ok) return { ...startInfo, peakTrackedBytes: 0, peakJsHeapBytes: null };
+      onTile?.(0);
+      await callbacks.onTile({ tileIndex: 0, tileCount: 2, x: 0, y: 0, w: Math.max(1, width >> 1), h: height, rgba: new Uint8Array(Math.max(1, width >> 1) * height * 4) });
+      onTile?.(1);
+      await callbacks.onTile({ tileIndex: 1, tileCount: 2, x: Math.max(1, width >> 1), y: 0, w: Math.max(1, width - (width >> 1)), h: height, rgba: new Uint8Array(Math.max(1, width - (width >> 1)) * height * 4) });
+      return { ...startInfo, peakTrackedBytes: 1024, peakJsHeapBytes: null };
+    }),
+  } as unknown as PanoramaWorkerClient;
 }
 
 describe('panoramaDocument', () => {
@@ -97,8 +107,9 @@ describe('panoramaDocument', () => {
   it('refuses before opening a placeholder tab when the panorama exceeds GPU maxTextureSize', async () => {
     const fakeBridge = {
       maxTextureSize: 4096,
+      createLayer: vi.fn(),
       disposeLayer: vi.fn(),
-      installLayerPixelsChecked: vi.fn(() => true),
+      applyImageRegion: vi.fn(() => true),
     };
     useEditorStore.setState({
       document: null,
@@ -112,9 +123,16 @@ describe('panoramaDocument', () => {
     } as unknown as CanvasActions;
 
     await expect(
-      openPanoramaDocument(makeBuiltPanorama(5000, 1000), actions, new AbortController().signal),
+      buildAndOpenStreamingPanorama({
+        client: makeFakeStreamClient(5000, 1000),
+        cropToRectangle: true,
+        horizonTiltDeg: 0,
+        actions,
+        signal: new AbortController().signal,
+      }),
     ).rejects.toThrow(/4,096/);
     expect(actions.createNewDocument).not.toHaveBeenCalled();
+    expect(fakeBridge.applyImageRegion).not.toHaveBeenCalled();
     expect(useEditorStore.getState().hubOpen).toBe(true);
   });
 
@@ -129,8 +147,9 @@ describe('panoramaDocument', () => {
     });
     const fakeBridge = {
       maxTextureSize: 8192,
+      createLayer: vi.fn(),
       disposeLayer: vi.fn(),
-      installLayerPixelsChecked: vi.fn(() => true),
+      applyImageRegion: vi.fn(() => true),
     };
     useEditorStore.setState({
       document: existingDoc,
@@ -143,10 +162,16 @@ describe('panoramaDocument', () => {
       closeDocumentTab: vi.fn(async () => undefined),
     } as unknown as CanvasActions;
 
-    const opened = await openPanoramaDocument(makeBuiltPanorama(), actions, new AbortController().signal);
+    const opened = await buildAndOpenStreamingPanorama({
+      client: makeFakeStreamClient(),
+      cropToRectangle: true,
+      horizonTiltDeg: 0,
+      actions,
+      signal: new AbortController().signal,
+    });
     expect(opened).toBe(false);
     expect(useEditorStore.getState().document?.id).toBe(existingDoc.id);
-    expect(fakeBridge.installLayerPixelsChecked).not.toHaveBeenCalled();
+    expect(fakeBridge.applyImageRegion).not.toHaveBeenCalled();
   });
 
   it('streams tiles into GPU layer via applyImageRegion and rolls back completely on mid-stream tile failure', async () => {
