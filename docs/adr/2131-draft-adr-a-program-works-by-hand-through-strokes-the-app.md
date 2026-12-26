@@ -1,4 +1,4 @@
-# Draft ADR: a program works by hand through strokes the app plays
+# ADR 2131 — Draft ADR: a program works by hand through strokes the app plays
 
 Date: 2026-12-26. Status: accepted; decided on the owner's request that AI should be able to use the freehand tools.
 
