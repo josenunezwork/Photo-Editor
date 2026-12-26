@@ -11,6 +11,7 @@ website, a shop, a print or a friend. You usually do both.
 | Paper from your own printer | **File ▸ Print…** (⌘P) — pick the paper size, fill, fit or exact centimetres or inches, copies on one sheet, and cut marks |
 | The picture in another program right now | ⌘C, or drag that small photo out of the window |
 | Layers for Photoshop, GIMP or a drawing program | **File ▸ Export Layered File** |
+| Many photos in another format, a smaller size or one PDF | **File ▸ Convert Photos…**, or drop them on **Convert** on the start page |
 
 ## Save
 

@@ -120,6 +120,12 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // The Canvas Size window (`menu-rare-canvas-dialogs`), Another Size and a recorded crop read it.
   'menu-rare-canvas-frame': ['src/lib/document/canvasFrame.ts'],
+  // Image ▸ Choose by Eye: its window and what makes the versions.
+  'menu-rare-choose-by-eye': [
+    'src/ui/canvas/choose-by-eye-lazy/ChooseByEyeDialog.tsx',
+    'src/ui/canvas/choose-by-eye-lazy/chooseByEyeCopy.ts',
+    'src/ui/canvas/choose-by-eye-lazy/chooseByEyeMath.ts',
+  ],
   // Edit ▸ Combine Group Photos: its window, and the host of its worker.
   'menu-rare-combine-group': [
     'src/lib/combineGroup/combineGroupProtocol.ts',
@@ -129,6 +135,22 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/CombineGroupPickStage.tsx',
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
+  ],
+  // The writer of a ZIP of any size, for Convert Photos and for the export of many projects.
+  'menu-rare-stored-zip': ['src/lib/export/storedZip.ts'],
+  // File ▸ Convert Photos: its window, and the host of its workers. What reads and writes the photos is in the workers.
+  'menu-rare-convert-photos': [
+    'src/lib/export/convertPhotos/convertDelivery.ts',
+    'src/lib/export/convertPhotos/convertPhotosModel.ts',
+    'src/lib/export/convertPhotos/convertSession.ts',
+    'src/ui/dialogs/convertPhotos/ConvertCompare.tsx',
+    'src/ui/dialogs/convertPhotos/ConvertPhotoRow.tsx',
+    'src/ui/dialogs/convertPhotos/ConvertPhotosDialog.tsx',
+    'src/ui/dialogs/convertPhotos/ConvertSettingsRail.tsx',
+    'src/ui/dialogs/convertPhotos/convertPhotosCopy.ts',
+    'src/ui/dialogs/convertPhotos/convertedFiles.ts',
+    'src/ui/dialogs/convertPhotos/readPhotos.ts',
+    'src/ui/dialogs/convertPhotos/useBlobUrl.ts',
   ],
   // Adjust ▸ Looks ▸ Make a Look from Photos: its window, the reading of a Look, and the host of its worker.
   'menu-rare-look-from-photos': [

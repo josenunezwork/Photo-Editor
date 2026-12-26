@@ -9,7 +9,8 @@ import { canImportFolderAsProject } from './hubFileMenuCommands';
 import type { EmptyCanvasActionMeta, EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
 import { importFolderTooltip } from '@/ui/projects/folderScanCopy';
 import { dimensionText } from '@/lib/shell/copyFormat';
-import { ImageSizes, ImportFolder, NewCanvas, StorePhotos } from '@/ui/icons/glyphs/file';
+import { CONVERT_PHOTOS_COMMAND, openConvertPhotos } from '@/ui/dialogs/convertPhotosState';
+import { ConvertPhotos, ImageSizes, ImportFolder, NewCanvas, StorePhotos } from '@/ui/icons/glyphs/file';
 
 import type { NewDocumentRequest } from '@/ui/canvas/CanvasActionsContext';
 import { START_SECTION_COPY } from './startSectionCopy';
@@ -111,6 +112,7 @@ export function StartSection({
               { icon: <NewCanvas className="h-4 w-4" />, label: START_SECTION_COPY.blankCanvas, children: canvasSizes },
             ],
             catalogue: [
+              { icon: <ConvertPhotos className="h-4 w-4" />, label: CONVERT_PHOTOS_COMMAND, opensDialog: true, onSelect: () => openConvertPhotos() },
               { icon: <StorePhotos className="h-4 w-4" />, label: START_SECTION_COPY.marketplaceAction, opensDialog: true, onSelect: () => setMarketplaceOpen(true) },
               { icon: <ImageSizes className="h-4 w-4" />, label: START_SECTION_COPY.imageSizes, opensDialog: true, onSelect: () => setImageSizePackOpen(true) },
             ],
