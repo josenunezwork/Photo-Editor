@@ -70,14 +70,15 @@ export function restyleAllSizeLines(style: SizeLineStyle): boolean {
  */
 export function changeSizeLineStyle(partial: Partial<SizeLineStyle>): boolean {
   const store = useMeasureStore.getState();
+  const documentId = useEditorStore.getState().document?.id ?? null;
   const next: SizeLineStyle = { ...store.style, ...partial };
   const { ok, skippedLocked } = restyleSizeLinesDetailed(next);
   if (!ok) {
-    store.setRefusal('Not enough memory to restyle size lines.');
+    store.setRefusal('Not enough memory to restyle size lines.', documentId);
     return false;
   }
   store.setStyle(next);
-  store.setRefusal(skippedLocked > 0 ? 'Locked size lines were not changed.' : null);
+  store.setRefusal(skippedLocked > 0 ? 'Locked size lines were not changed.' : null, documentId);
   return true;
 }
 
@@ -98,7 +99,7 @@ export function applyTypedRealLength(typed: string): boolean {
   if (measured.pixels < 1) return false;
   const real = parseRealLength(typed, measure.unit);
   if (!real) {
-    measure.setRefusal('Type a length, like 60 cm or 24 1/2 in.');
+    measure.setRefusal('Type a length, like 60 cm or 24 1/2 in.', document.id);
     return false;
   }
   measure.setScale({ documentId: document.id, unitsPerPixel: real.value / measured.pixels, unit: real.unit });
@@ -116,7 +117,7 @@ export function straightenByActiveLine(startCropPreview?: CanvasActions['startCr
 
   const angle = (straightenTenths(horizonAngle(0, ownLine.start, ownLine.end)) * Math.PI) / 1800;
   if (angle === 0) {
-    measure.setRefusal('This line is already straight.');
+    measure.setRefusal('This line is already straight.', document.id);
     return false;
   }
   measure.setRefusal(null);
@@ -126,13 +127,20 @@ export function straightenByActiveLine(startCropPreview?: CanvasActions['startCr
   state.setActiveTool('crop');
   if (!startCropPreview?.('canvas', undefined, true, false)) {
     useCropSession.setState({ turnTo: null });
+    state.setActiveTool('measure');
     return false;
   }
+  measure.setLine(null);
   return true;
 }
 
-/** Adds the currently measured line to the photo as live Size layers in one History step. */
-export function addActiveLineAsSize(locale?: string): boolean {
+/**
+ * Adds the currently measured line to the photo as live Size layers in one History step.
+ * If the person typed a real length in "This line is" and clicked Add as Size straight away, applies that scale first.
+ */
+export function addActiveLineAsSize(locale?: string, pendingTypedLength?: string): boolean {
+  if (pendingTypedLength?.trim() && !applyTypedRealLength(pendingTypedLength)) return false;
+
   const state = useEditorStore.getState();
   const document = state.document;
   const measure = useMeasureStore.getState();
@@ -154,10 +162,11 @@ export function addActiveLineAsSize(locale?: string): boolean {
     ownLine.standoff !== undefined ? { standoff: ownLine.standoff } : undefined,
   );
   if (!made) {
-    measure.setRefusal('This line is too short for a size.');
+    measure.setRefusal('This line is too short for a size.', document.id);
     return false;
   }
-  if (state.addShapeWithWords(made, 'Add size', made.text.id)) {
+  // Select the group (like Badges) so Move carries the whole size line and Delete removes it cleanly.
+  if (state.addShapeWithWords(made, 'Add size', made.group.id)) {
     attachSizeLineStyleWitness(document, measure.style);
     measure.setLine(null);
     measure.setRefusal(null);

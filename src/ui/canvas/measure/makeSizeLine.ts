@@ -25,14 +25,20 @@ const SIZE_EXT_PREFIX = 'size-ext-';
 const SIZE_MARKS_PREFIX = 'size-marks-';
 const SIZE_PLATE_PREFIX = 'size-plate-';
 
-/** The thickness of a size line on this photo: thin, yet still crisp on a 24 MP photo seen whole. */
-export function sizeLineWidth(frame: { readonly width: number; readonly height: number }): number {
-  return Math.max(2, Math.round(Math.min(frame.width, frame.height) / 520));
+/** Geometric-mean frame reference so tall or panoramic photos stay readable at Fit without oversizing squares. */
+function frameScale(frame: { readonly width: number; readonly height: number }): number {
+  return Math.sqrt(frame.width * frame.height);
 }
 
-/** Font size of a size line's number: readable at a glance on a product listing, never a headline. */
+/** The thickness of a size line on this photo: thin, yet still crisp on a 24 MP photo seen whole. */
+export function sizeLineWidth(frame: { readonly width: number; readonly height: number }): number {
+  return Math.max(2, Math.round(frameScale(frame) / 580));
+}
+
+/** Font size of a size line's number: readable at a glance on normal and tall photos, never a headline. */
 export function sizeLineFontSize(frame: { readonly width: number; readonly height: number }): number {
-  return Math.max(14, Math.round(Math.min(frame.width, frame.height) / 48));
+  const shortSideCap = Math.max(14, Math.round(Math.min(frame.width, frame.height) * 0.08));
+  return Math.max(14, Math.min(shortSideCap, Math.round(frameScale(frame) / 50)));
 }
 
 /** Unit normal perpendicular to start -> end (rotated +90° in screen space). */
@@ -477,13 +483,13 @@ function buildSizeLineVector(
     shapes.push({ id: createId(SIZE_MARKS_PREFIX.slice(0, -1)), path: { subpaths: dots }, fill: noFill, stroke: stroke(ink, 1, width * 3.6) });
   }
 
-  // Readable capsule plate behind the number: one round-capped stroke as tall as the plate.
+  // Readable capsule plate behind the number: one opaque round-capped stroke so the shaft never bleeds through at 200%.
   const platePath = open(
     { x: labelCenter.x - across.x, y: labelCenter.y - across.y },
     { x: labelCenter.x + across.x + (plateHalf === 0 ? 0.01 : 0), y: labelCenter.y + across.y },
   );
   shapes.push({ id: createId('size-halo-plate'), path: { subpaths: [platePath] }, fill: noFill, stroke: stroke(ink, 0.16, plateHeight + Math.max(2, width)) });
-  shapes.push({ id: createId(SIZE_PLATE_PREFIX.slice(0, -1)), path: { subpaths: [platePath] }, fill: noFill, stroke: stroke(ground, 0.94, plateHeight) });
+  shapes.push({ id: createId(SIZE_PLATE_PREFIX.slice(0, -1)), path: { subpaths: [platePath] }, fill: noFill, stroke: stroke(ground, 1, plateHeight) });
 
   const vector = validateVectorContent({ shapes });
   return vector ? { vector, labelCenter, angle } : null;

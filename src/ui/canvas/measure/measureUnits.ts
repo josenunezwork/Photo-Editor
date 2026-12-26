@@ -1,8 +1,6 @@
 /** The units a person may tell the Measure tool a real length in. */
 export type LengthUnit = 'cm' | 'mm' | 'm' | 'in' | 'ft';
 
-export const LENGTH_UNITS: readonly LengthUnit[] = ['cm', 'mm', 'm', 'in', 'ft'];
-
 export interface RealLength {
   readonly value: number;
   readonly unit: LengthUnit;

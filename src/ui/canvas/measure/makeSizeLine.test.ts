@@ -21,13 +21,14 @@ import {
   makeSizeLine,
   readSizeLine,
   refitSizeLineForWords,
+  sizeLineFontSize,
   solveLiveEndDrag,
 } from './makeSizeLine';
 import { useMeasureStore } from './measureStore';
-import { addActiveLineAsSize, applyRecordedSizeLineStyle, changeSizeLineStyle, moveSizeLine, restyleAllSizeLines } from './sizeLineActions';
+import { addActiveLineAsSize, applyRecordedSizeLineStyle, changeSizeLineStyle, moveSizeLine, restyleAllSizeLines, straightenByActiveLine } from './sizeLineActions';
 
 afterEach(() => {
-  useMeasureStore.setState({ line: null, scales: {}, style: { ends: 'bars', ink: 'dark' }, unit: 'cm', refusal: null });
+  useMeasureStore.setState({ line: null, scales: {}, style: { ends: 'bars', ink: 'dark' }, unit: 'cm', refusal: null, refusalDocumentId: null });
 });
 
 describe('live size lines keep distance, respect locks/visibility, preserve edits, and record style cleanly', () => {
@@ -177,5 +178,42 @@ describe('live size lines keep distance, respect locks/visibility, preserve edit
     expect(applyRecordedSizeLineStyle(automation)).toBe(true);
     expect(findSizeLines(useEditorStore.getState().document!)[0]?.style).toEqual({ ends: 'dots', ink: 'light' });
     expect(loadSizeLineStyle()).toEqual({ ends: 'dots', ink: 'light' });
+  });
+
+  it('keeps number plates opaque, tall photos legible, adds as group with pending typed length, scopes refusals per document, and clears line on straighten', () => {
+    const docA: Document = { ...createBlankDocument(1200, 900), id: 'doc-a' };
+    useEditorStore.getState().setDocument(docA);
+    useEditorStore.getState().setActiveTool('measure');
+
+    // Opaque plate prevents the shaft from bleeding through the capsule at 100%/200%.
+    const built = makeSizeLine(docA, { x: 200, y: 600 }, { x: 800, y: 600 }, '60 cm', { ends: 'bars', ink: 'dark' }, 4096)!;
+    const plate = built.shape.vector?.shapes.find((shape) => shape.id.startsWith('size-plate-'));
+    expect(plate?.stroke.alpha).toBe(1);
+
+    // Tall narrow photos scale by geometric mean so numbers remain legible when viewed Fit.
+    expect(sizeLineFontSize({ width: 520, height: 1600 })).toBeGreaterThanOrEqual(18);
+    expect(sizeLineFontSize({ width: 300, height: 300 })).toBe(14);
+
+    // Clicking Add as Size with invalid typed length refuses cleanly without adding pixels; valid typed length applies scale and selects the group.
+    useMeasureStore.getState().setLine({ documentId: docA.id, start: { x: 200, y: 600 }, end: { x: 800, y: 600 } });
+    expect(addActiveLineAsSize('en-US', 'not a length')).toBe(false);
+    expect(findSizeLines(useEditorStore.getState().document!)).toHaveLength(0);
+    expect(useMeasureStore.getState().refusalDocumentId).toBe(docA.id);
+
+    expect(addActiveLineAsSize('en-US', '24 1/2 in')).toBe(true);
+    const added = findSizeLines(useEditorStore.getState().document!);
+    expect(added).toHaveLength(1);
+    expect(added[0]?.label).toBe('24 1/2 in');
+    expect(useEditorStore.getState().activeLayerId).toBe(added[0]?.pair.group.id);
+
+    // Straighten restores Measure if Crop preview is refused, and clears the active line once Crop opens.
+    useMeasureStore.getState().setLine({ documentId: docA.id, start: { x: 200, y: 600 }, end: { x: 800, y: 500 } });
+    expect(straightenByActiveLine(() => false)).toBe(false);
+    expect(useEditorStore.getState().activeTool).toBe('measure');
+    expect(useMeasureStore.getState().line).not.toBeNull();
+
+    expect(straightenByActiveLine(() => true)).toBe(true);
+    expect(useEditorStore.getState().activeTool).toBe('crop');
+    expect(useMeasureStore.getState().line).toBeNull();
   });
 });

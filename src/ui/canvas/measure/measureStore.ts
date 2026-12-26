@@ -40,11 +40,12 @@ interface MeasureState {
   readonly style: SizeLineStyle;
   readonly unit: LengthUnit;
   readonly refusal: string | null;
+  /** Document that produced `refusal`, so switching tabs never shows one photo's refusal on another. */
+  readonly refusalDocumentId: string | null;
   setLine: (line: ActiveMeasuredLine | null) => void;
   setScale: (scale: PhotoScale) => void;
   setStyle: (style: Partial<SizeLineStyle>) => SizeLineStyle;
-  setUnit: (unit: LengthUnit) => void;
-  setRefusal: (refusal: string | null) => void;
+  setRefusal: (refusal: string | null, documentId?: string | null) => void;
 }
 
 /** The Measure tool's state. Nothing here is part of the document: a measurement changes no pixel and no History. */
@@ -54,6 +55,7 @@ export const useMeasureStore = create<MeasureState>((set, get) => ({
   style: loadSizeLineStyle(),
   unit: 'cm',
   refusal: null,
+  refusalDocumentId: null,
   setLine: (line) => set({ line }),
   setScale: (scale) => set({ scales: { ...get().scales, [scale.documentId]: scale }, unit: scale.unit }),
   setStyle: (partial) => {
@@ -62,8 +64,7 @@ export const useMeasureStore = create<MeasureState>((set, get) => ({
     set({ style });
     return style;
   },
-  setUnit: (unit) => set({ unit }),
-  setRefusal: (refusal) => set({ refusal }),
+  setRefusal: (refusal, documentId = null) => set({ refusal, refusalDocumentId: refusal ? documentId : null }),
 }));
 
 // Keep the in-memory store synced when a recorded replay persists a size-line style.
