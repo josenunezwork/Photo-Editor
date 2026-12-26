@@ -35,6 +35,7 @@ export interface FileMenuContext extends Pick<EditorState,
   openLayeredExport: (mode: LayeredExportMode) => void;
   openMovingPictureDialog: () => void;
   openNewDialog: () => void;
+  openNewFromDesign: () => void;
   openNewFromPhotos: () => void;
   openPanorama: () => void;
   openPassportPhotoDialog: () => void;
@@ -63,7 +64,7 @@ export interface FileMenuContext extends Pick<EditorState,
 export function fileMenu(context: FileMenuContext): WorkspaceMenu {
   const {
     actions, activeLayer, detachedProjectName, hasDocument, hasOpenedProjectFile, hubFileCommands, hubOpen,
-    openExportDialog, openLayeredExport, openMovingPictureDialog, openNewDialog, openNewFromPhotos, openPanorama, openPassportPhotoDialog, openPhotoMosaic, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
+    openExportDialog, openLayeredExport, openMovingPictureDialog, openNewDialog, openNewFromDesign, openNewFromPhotos, openPanorama, openPassportPhotoDialog, openPhotoMosaic, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
     PROJECT_LINKED_COPY, projectLinked, quickExportLast, recoveryCheckpointsWaiting, revertRefusal, sampleTourItems,
     setBrandKitsMounted, setBrandKitsOpen, setDocumentInfoOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
     setRecentDialogOpen,
@@ -79,6 +80,7 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
         ...(hubFileCommands.importFolder ? [{ label: START_SECTION_COPY.importFolderAsProject, humanOnly: true, sideEffect: 'external', opensDialog: true, onSelect: () => { rememberDialogOpener(null); hubFileCommands.importFolder?.(); } } satisfies DropdownItem] : []),
       ] satisfies DropdownItem[] : []),
       { label: 'New…', sideEffect: 'external', opensDialog: true, shortcut: SHORTCUTS.newDocument, onSelect: openNewDialog },
+      { label: 'New from a Design…', commandId: 'editor.file.new-from-design', humanOnly: true, sideEffect: 'external', opensDialog: true, onSelect: openNewFromDesign },
       { label: MENU_ROW_NAMES.newFromPhotos + '…', commandId: 'editor.file.new-from-photos', humanOnly: true, sideEffect: 'external', opensDialog: true, onSelect: openNewFromPhotos },
       { label: 'New Photo Mosaic…', commandId: 'editor.file.new-photo-mosaic', humanOnly: true, sideEffect: 'external', opensDialog: true, onSelect: openPhotoMosaic },
       { label: 'Join into a Panorama…', commandId: 'editor.file.join-panorama', sideEffect: 'external', opensDialog: true, onSelect: openPanorama },

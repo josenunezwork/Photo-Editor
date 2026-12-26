@@ -2,6 +2,7 @@ import { OPEN_FOLDER, PLUS, box, disc, glyph } from './draw';
 
 const PAGE = 'M9 1.75H4.75A1.5 1.5 0 0 0 3.25 3.25V12.75A1.5 1.5 0 0 0 4.75 14.25H7.5M9 1.75V5.5H12.75V7';
 export const NewCanvas = glyph('new-canvas', PAGE + 'M9 1.75L12.75 5.5' + PLUS);
+export const NewFromDesign = glyph('new-from-design', box(2.25, 1.75, 11.5, 12.5, 2) + 'M4.5 4.25H11.5V8.75H4.5ZM4.5 11H11.5M4.5 12.75H8.5');
 export const NewFromPhotos = glyph('new-from-photos', box(2.25, 2.25, 11.5, 11.5, 2) + 'M8.75 2.25V13.75M8.75 8H13.75');
 export const NewPhotoMosaic = glyph('new-photo-mosaic', box(2.25, 2.25, 11.5, 11.5, 2) + 'M6.1 2.25V13.75M9.9 2.25V13.75M2.25 6.1H13.75M2.25 9.9H13.75');
 export const OpenPhoto = glyph('open-photo', box(1.75, 2.75, 12.5, 10.5, 2) + 'M2.25 11.75L5.75 8L8.25 10.5L10.25 8.75L13.75 11.75', disc(10.25, 5.9, 1));
