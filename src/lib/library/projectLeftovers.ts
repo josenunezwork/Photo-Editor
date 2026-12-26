@@ -287,6 +287,7 @@ async function removeOne(openLibrary: OpenLibrary, removal: Removal): Promise<bo
     removeUnusedImportedOriginals(openLibrary, removal.originals).then(done => { if (!done) throw new Error(FAILED); }),
     removePrep(removal),
     import('./projectConsistencyDatabase').then(({ deleteProjectConsistency }) => deleteProjectConsistency({ id: projectId, createdAt: projectCreatedAt })),
+    import('./projectFilmDatabase').then(({ deleteProjectFilm }) => deleteProjectFilm({ id: projectId, createdAt: projectCreatedAt })),
     import('./deliverables/deliveryStore').then(({ removeProjectDeliveries }) => removeProjectDeliveries({ projectId, projectCreatedAt })),
     Promise.all([import('@/lib/automation/project/jobs/database'), import('@/lib/automation/project/record/deleteProjectRecord')])
       .then(([{ automationJobsDatabase }, { removeProjectRecordOrQueue }]) => removeProjectRecordOrQueue(automationJobsDatabase, { projectId, projectCreatedAt })),

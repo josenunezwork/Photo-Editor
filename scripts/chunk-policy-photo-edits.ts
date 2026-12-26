@@ -229,6 +229,18 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/movingPictureCopy.ts',
     'src/ui/dialogs/movingPictureSources.ts',
   ],
+  // File ▸ Make a Film…: its window, timeline, project persistence, and streaming film encoder host.
+  'menu-rare-photo-film': [
+    'src/lib/library/projectFilmStore.ts',
+    'src/lib/movingPicture/mp4AudioSupport.ts',
+    'src/lib/movingPicture/photoFilmEncode.ts',
+    'src/lib/movingPicture/photoFilmPlan.ts',
+    'src/lib/movingPicture/photoFilmRenderer.ts',
+    'src/ui/dialogs/photoFilm/PhotoFilmDialog.tsx',
+    'src/ui/dialogs/photoFilm/PhotoFilmTimeline.tsx',
+    'src/ui/dialogs/photoFilm/photoFilmCopy.ts',
+    'src/ui/dialogs/photoFilm/photoFilmSources.ts',
+  ],
   // Image ▸ Repair & Detail ▸ Clean Up a Page: its window, and the host of its worker.
   'menu-rare-clean-page': [
     'src/lib/pixelOps/cleanPageProtocol.ts',

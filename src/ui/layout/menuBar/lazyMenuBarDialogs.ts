@@ -83,6 +83,7 @@ export const ConvertPhotosDialog = retryableSurface(async () => ({ default: (awa
 export const PrintDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PrintDialog')).PrintDialog }), 'Print', 'dialog', { widthClass: 'w-[min(820px,calc(100vw-24px))]', rows: 8 });
 export const PassportPhotoDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PassportPhotoDialog')).PassportPhotoDialog }), 'Passport or ID Photo', 'dialog', { widthClass: 'w-[min(840px,calc(100vw-24px))]', rows: 8 });
 export const MovingPictureDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/MovingPictureDialog')).MovingPictureDialog }), 'Export Moving Picture', 'dialog', { widthClass: 'w-[min(860px,calc(100vw-24px))]', rows: 8 });
+export const PhotoFilmDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/photoFilm/PhotoFilmDialog')).PhotoFilmDialog }), 'Make a Film', 'dialog', { widthClass: 'w-[min(1040px,calc(100vw-24px))]', rows: 8, title: null });
 export const BrandKitsDialog = retryableSurface(async () => ({ default: (await import('@/ui/hub/BrandKitsDialog')).BrandKitsDialog }), 'Brand Kits', 'dialog', { widthClass: DIALOG_WIDTH_MD, rows: 4 });
 export const PasteAdjustmentsDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PasteAdjustmentsDialog')).PasteAdjustmentsDialog }), 'Paste Adjustments', 'dialog', { widthClass: DIALOG_WIDTH_LG, rows: 8 });
 // First-use (`mask-reuse-lazy/`), not part of the idle-warmed dialog group.

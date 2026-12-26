@@ -10,6 +10,16 @@ export interface GifStreamEncodeOptions {
   readonly onProgress?: (fraction: number) => void;
 }
 
+export interface GifAsyncStreamEncodeOptions {
+  readonly width: number;
+  readonly height: number;
+  readonly frameCount: number;
+  /** Asynchronously produces RGBA bytes (`width * height * 4`) for frame `index`, enabling one-photo-ahead streaming. */
+  readonly renderFrame: (index: number) => Promise<Uint8ClampedArray>;
+  readonly delayCs: number;
+  readonly onProgress?: (fraction: number) => void;
+}
+
 /** 255 opaque colors + index 255 reserved for unchanged-pixel delta transparency. */
 const MAX_OPAQUE_COLORS = 255;
 const TRANSPARENT_INDEX = 255;
@@ -102,42 +112,12 @@ function partitionBox(
   return lo;
 }
 
-/**
- * Builds a single 255-color global palette sampled across EVERY frame at full
- * 8-bit RGB precision via variance-minimizing binary split + Lloyd refinement,
- * streaming one rendered frame at a time so peak RAM stays tiny (~108 KB of samples).
- */
-function buildGlobalPaletteStream(
-  frameCount: number,
-  renderFrame: (index: number) => Uint8ClampedArray,
-  pixelCount: number,
-  onProgress?: (fraction: number) => void,
+function quantizeSamplesToPalette(
+  samplesR: Uint8Array,
+  samplesG: Uint8Array,
+  samplesB: Uint8Array,
+  sampleCount: number,
 ): { readonly r: Uint8Array; readonly g: Uint8Array; readonly b: Uint8Array; readonly count: number } {
-  const targetPerFrame = Math.max(128, Math.min(pixelCount, Math.floor(MAX_PALETTE_SAMPLES / frameCount)));
-  const stride = Math.max(1, Math.floor(pixelCount / targetPerFrame));
-  const estimatedSamples = Math.min(MAX_PALETTE_SAMPLES + frameCount * 2, frameCount * Math.ceil(pixelCount / stride));
-
-  const samplesR = new Uint8Array(estimatedSamples);
-  const samplesG = new Uint8Array(estimatedSamples);
-  const samplesB = new Uint8Array(estimatedSamples);
-  let sampleCount = 0;
-
-  for (let f = 0; f < frameCount; f += 1) {
-    const rgba = renderFrame(f);
-    // Offset starting phase across frames so every spatial band is covered evenly.
-    const offset = stride > 1 ? (f * 997) % stride : 0;
-    for (let p = offset; p < pixelCount && sampleCount < estimatedSamples; p += stride) {
-      const at = p * 4;
-      samplesR[sampleCount] = rgba[at]!;
-      samplesG[sampleCount] = rgba[at + 1]!;
-      samplesB[sampleCount] = rgba[at + 2]!;
-      sampleCount += 1;
-    }
-    if ((f & 7) === 7 || f === frameCount - 1) {
-      onProgress?.(((f + 1) / frameCount) * 0.15);
-    }
-  }
-
   if (sampleCount === 0) {
     const r = new Uint8Array(256);
     const g = new Uint8Array(256);
@@ -225,6 +205,78 @@ function buildGlobalPaletteStream(
     b[c] = Math.min(255, Math.max(0, Math.round(palB[c]!)));
   }
   return { r, g, b, count };
+}
+
+/**
+ * Builds a single 255-color global palette sampled across EVERY frame at full
+ * 8-bit RGB precision via variance-minimizing binary split + Lloyd refinement,
+ * streaming one rendered frame at a time so peak RAM stays tiny (~108 KB of samples).
+ */
+function buildGlobalPaletteStream(
+  frameCount: number,
+  renderFrame: (index: number) => Uint8ClampedArray,
+  pixelCount: number,
+  onProgress?: (fraction: number) => void,
+): { readonly r: Uint8Array; readonly g: Uint8Array; readonly b: Uint8Array; readonly count: number } {
+  const targetPerFrame = Math.max(128, Math.min(pixelCount, Math.floor(MAX_PALETTE_SAMPLES / frameCount)));
+  const stride = Math.max(1, Math.floor(pixelCount / targetPerFrame));
+  const estimatedSamples = Math.min(MAX_PALETTE_SAMPLES + frameCount * 2, frameCount * Math.ceil(pixelCount / stride));
+
+  const samplesR = new Uint8Array(estimatedSamples);
+  const samplesG = new Uint8Array(estimatedSamples);
+  const samplesB = new Uint8Array(estimatedSamples);
+  let sampleCount = 0;
+
+  for (let f = 0; f < frameCount; f += 1) {
+    const rgba = renderFrame(f);
+    // Offset starting phase across frames so every spatial band is covered evenly.
+    const offset = stride > 1 ? (f * 997) % stride : 0;
+    for (let p = offset; p < pixelCount && sampleCount < estimatedSamples; p += stride) {
+      const at = p * 4;
+      samplesR[sampleCount] = rgba[at]!;
+      samplesG[sampleCount] = rgba[at + 1]!;
+      samplesB[sampleCount] = rgba[at + 2]!;
+      sampleCount += 1;
+    }
+    if ((f & 7) === 7 || f === frameCount - 1) {
+      onProgress?.(((f + 1) / frameCount) * 0.15);
+    }
+  }
+
+  return quantizeSamplesToPalette(samplesR, samplesG, samplesB, sampleCount);
+}
+
+async function buildGlobalPaletteStreamAsync(
+  frameCount: number,
+  renderFrame: (index: number) => Promise<Uint8ClampedArray>,
+  pixelCount: number,
+  onProgress?: (fraction: number) => void,
+): Promise<{ readonly r: Uint8Array; readonly g: Uint8Array; readonly b: Uint8Array; readonly count: number }> {
+  const targetPerFrame = Math.max(128, Math.min(pixelCount, Math.floor(MAX_PALETTE_SAMPLES / frameCount)));
+  const stride = Math.max(1, Math.floor(pixelCount / targetPerFrame));
+  const estimatedSamples = Math.min(MAX_PALETTE_SAMPLES + frameCount * 2, frameCount * Math.ceil(pixelCount / stride));
+
+  const samplesR = new Uint8Array(estimatedSamples);
+  const samplesG = new Uint8Array(estimatedSamples);
+  const samplesB = new Uint8Array(estimatedSamples);
+  let sampleCount = 0;
+
+  for (let f = 0; f < frameCount; f += 1) {
+    const rgba = await renderFrame(f);
+    const offset = stride > 1 ? (f * 997) % stride : 0;
+    for (let p = offset; p < pixelCount && sampleCount < estimatedSamples; p += stride) {
+      const at = p * 4;
+      samplesR[sampleCount] = rgba[at]!;
+      samplesG[sampleCount] = rgba[at + 1]!;
+      samplesB[sampleCount] = rgba[at + 2]!;
+      sampleCount += 1;
+    }
+    if ((f & 7) === 7 || f === frameCount - 1) {
+      onProgress?.(((f + 1) / frameCount) * 0.15);
+    }
+  }
+
+  return quantizeSamplesToPalette(samplesR, samplesG, samplesB, sampleCount);
 }
 
 /**
@@ -495,22 +547,15 @@ class GifLzwEncoder {
   }
 }
 
-/**
- * Encodes a seamless looping GIF89a in two streaming passes (sample every frame
- * for a single 255-color global palette, then render/dither/LZW one frame at a
- * time) so even 8 s 800×800 GIFs keep peak RAM to a few megabytes.
- */
-export function writeGifStream(options: GifStreamEncodeOptions): Uint8Array {
-  const { width, height, frameCount, renderFrame, delayCs, onProgress } = options;
-  if (width < 1 || height < 1 || frameCount < 1) {
-    throw new Error('Cannot write a GIF with empty dimensions or zero frames.');
-  }
+function createGifFrameWriter(
+  width: number,
+  height: number,
+  frameCount: number,
+  delayCs: number,
+  palette: { readonly r: Uint8Array; readonly g: Uint8Array; readonly b: Uint8Array; readonly count: number },
+) {
   const pixelCount = width * height;
-
-  const palette = buildGlobalPaletteStream(frameCount, renderFrame, pixelCount, onProgress);
   const lookup = createPaletteLookup(palette.r, palette.g, palette.b, palette.count);
-  onProgress?.(0.22);
-
   const out = new GrowableByteWriter(Math.min(8_000_000, pixelCount * Math.max(1, frameCount / 4)));
   // Header + Logical Screen Descriptor (Global Color Table = 256 entries, 8-bit color resolution).
   out.ascii('GIF89a');
@@ -544,106 +589,147 @@ export function writeGifStream(options: GifStreamEncodeOptions): Uint8Array {
   const errA = new Float32Array((width + 2) * 3);
   const errB = new Float32Array((width + 2) * 3);
 
-  for (let f = 0; f < frameCount; f += 1) {
-    ditherFrameSerpentine(
-      renderFrame(f),
-      width,
-      height,
-      palette.r,
-      palette.g,
-      palette.b,
-      lookup,
-      currIndices,
-      errA,
-      errB,
-    );
+  return {
+    appendFrame(f: number, rgba: Uint8ClampedArray): void {
+      ditherFrameSerpentine(
+        rgba,
+        width,
+        height,
+        palette.r,
+        palette.g,
+        palette.b,
+        lookup,
+        currIndices,
+        errA,
+        errB,
+      );
 
-    if (f === 0) {
-      // Frame 0 draws the full canvas; disposal = 1 (do not dispose).
-      out.u8(0x21);
-      out.u8(0xf9);
-      out.u8(0x04);
-      out.u8(0x04); // disposal 1, no transparency
-      out.u16LE(delayCs);
-      out.u8(0);
-      out.u8(0);
+      if (f === 0) {
+        // Frame 0 draws the full canvas; disposal = 1 (do not dispose).
+        out.u8(0x21);
+        out.u8(0xf9);
+        out.u8(0x04);
+        out.u8(0x04); // disposal 1, no transparency
+        out.u16LE(delayCs);
+        out.u8(0);
+        out.u8(0);
 
-      out.u8(0x2c);
-      out.u16LE(0);
-      out.u16LE(0);
-      out.u16LE(width);
-      out.u16LE(height);
-      out.u8(0x00);
-      lzw.encode(currIndices, pixelCount, out);
-      prevIndices.set(currIndices);
-    } else {
-      let minX = width;
-      let minY = height;
-      let maxX = -1;
-      let maxY = -1;
-      for (let y = 0; y < height; y += 1) {
-        const row = y * width;
-        for (let x = 0; x < width; x += 1) {
-          const p = row + x;
-          if (currIndices[p] !== prevIndices[p]) {
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
-            if (y < minY) minY = y;
-            if (y > maxY) maxY = y;
-          }
-        }
-      }
-
-      // Graphic Control Extension: disposal = 1 (do not dispose) + transparent delta index 255.
-      out.u8(0x21);
-      out.u8(0xf9);
-      out.u8(0x04);
-      out.u8(0x05); // disposal 1 + transparency flag
-      out.u16LE(delayCs);
-      out.u8(TRANSPARENT_INDEX);
-      out.u8(0);
-
-      if (maxX < minX) {
-        // Identical frame: emit a 1×1 transparent pixel to preserve exact timing.
         out.u8(0x2c);
         out.u16LE(0);
         out.u16LE(0);
-        out.u16LE(1);
-        out.u16LE(1);
+        out.u16LE(width);
+        out.u16LE(height);
         out.u8(0x00);
-        subIndices[0] = TRANSPARENT_INDEX;
-        lzw.encode(subIndices, 1, out);
+        lzw.encode(currIndices, pixelCount, out);
+        prevIndices.set(currIndices);
       } else {
-        const subW = maxX - minX + 1;
-        const subH = maxY - minY + 1;
-        let dst = 0;
-        for (let y = minY; y <= maxY; y += 1) {
+        let minX = width;
+        let minY = height;
+        let maxX = -1;
+        let maxY = -1;
+        for (let y = 0; y < height; y += 1) {
           const row = y * width;
-          for (let x = minX; x <= maxX; x += 1) {
+          for (let x = 0; x < width; x += 1) {
             const p = row + x;
-            const nextVal = currIndices[p]!;
-            if (nextVal === prevIndices[p]) {
-              subIndices[dst] = TRANSPARENT_INDEX;
-            } else {
-              subIndices[dst] = nextVal;
-              prevIndices[p] = nextVal;
+            if (currIndices[p] !== prevIndices[p]) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
             }
-            dst += 1;
           }
         }
-        out.u8(0x2c);
-        out.u16LE(minX);
-        out.u16LE(minY);
-        out.u16LE(subW);
-        out.u16LE(subH);
-        out.u8(0x00);
-        lzw.encode(subIndices, subW * subH, out);
-      }
-    }
 
+        // Graphic Control Extension: disposal = 1 (do not dispose) + transparent delta index 255.
+        out.u8(0x21);
+        out.u8(0xf9);
+        out.u8(0x04);
+        out.u8(0x05); // disposal 1 + transparency flag
+        out.u16LE(delayCs);
+        out.u8(TRANSPARENT_INDEX);
+        out.u8(0);
+
+        if (maxX < minX) {
+          // Identical frame: emit a 1×1 transparent pixel to preserve exact timing.
+          out.u8(0x2c);
+          out.u16LE(0);
+          out.u16LE(0);
+          out.u16LE(1);
+          out.u16LE(1);
+          out.u8(0x00);
+          subIndices[0] = TRANSPARENT_INDEX;
+          lzw.encode(subIndices, 1, out);
+        } else {
+          const subW = maxX - minX + 1;
+          const subH = maxY - minY + 1;
+          let dst = 0;
+          for (let y = minY; y <= maxY; y += 1) {
+            const row = y * width;
+            for (let x = minX; x <= maxX; x += 1) {
+              const p = row + x;
+              const nextVal = currIndices[p]!;
+              if (nextVal === prevIndices[p]) {
+                subIndices[dst] = TRANSPARENT_INDEX;
+              } else {
+                subIndices[dst] = nextVal;
+                prevIndices[p] = nextVal;
+              }
+              dst += 1;
+            }
+          }
+          out.u8(0x2c);
+          out.u16LE(minX);
+          out.u16LE(minY);
+          out.u16LE(subW);
+          out.u16LE(subH);
+          out.u8(0x00);
+          lzw.encode(subIndices, subW * subH, out);
+        }
+      }
+    },
+    finish(): Uint8Array {
+      out.u8(0x3b); // GIF trailer
+      return out.finish();
+    },
+  };
+}
+
+/**
+ * Encodes a seamless looping GIF89a in two streaming passes (sample every frame
+ * for a single 255-color global palette, then render/dither/LZW one frame at a
+ * time) so even 8 s 800×800 GIFs keep peak RAM to a few megabytes.
+ */
+export function writeGifStream(options: GifStreamEncodeOptions): Uint8Array {
+  const { width, height, frameCount, renderFrame, delayCs, onProgress } = options;
+  if (width < 1 || height < 1 || frameCount < 1) {
+    throw new Error('Cannot write a GIF with empty dimensions or zero frames.');
+  }
+  const pixelCount = width * height;
+  const palette = buildGlobalPaletteStream(frameCount, renderFrame, pixelCount, onProgress);
+  onProgress?.(0.22);
+
+  const writer = createGifFrameWriter(width, height, frameCount, delayCs, palette);
+  for (let f = 0; f < frameCount; f += 1) {
+    writer.appendFrame(f, renderFrame(f));
     onProgress?.(0.22 + ((f + 1) / frameCount) * 0.78);
   }
+  return writer.finish();
+}
 
-  out.u8(0x3b); // GIF trailer
-  return out.finish();
+/** Async twin of `writeGifStream` for multi-photo films streaming one photo ahead from the host. */
+export async function writeGifStreamAsync(options: GifAsyncStreamEncodeOptions): Promise<Uint8Array> {
+  const { width, height, frameCount, renderFrame, delayCs, onProgress } = options;
+  if (width < 1 || height < 1 || frameCount < 1) {
+    throw new Error('Cannot write a GIF with empty dimensions or zero frames.');
+  }
+  const pixelCount = width * height;
+  const palette = await buildGlobalPaletteStreamAsync(frameCount, renderFrame, pixelCount, onProgress);
+  onProgress?.(0.22);
+
+  const writer = createGifFrameWriter(width, height, frameCount, delayCs, palette);
+  for (let f = 0; f < frameCount; f += 1) {
+    writer.appendFrame(f, await renderFrame(f));
+    onProgress?.(0.22 + ((f + 1) / frameCount) * 0.78);
+  }
+  return writer.finish();
 }

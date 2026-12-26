@@ -267,6 +267,9 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   cull: 'Cull Selected',
   joinPanorama: 'Join into a Panorama…',
   joinPanoramaRange: 'Choose two to eight photos',
+  makeFilm: 'Make a Film…',
+  openFilm: 'Open Film…',
+  makeFilmRange: 'Choose 5 to 60 photos',
   export: 'Export Selected…',
   /** The More menu's three group labels. */
   groupSelection: 'Selection', groupPhotos: 'Photos', groupProject: 'Project',

@@ -14,6 +14,7 @@ import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 import { CONVERT_PHOTOS_COMMAND, openConvertPhotos } from '@/ui/dialogs/convertPhotosState';
 import { START_SECTION_COPY } from '@/ui/hub/startSectionCopy';
 import { MENU_ROW_NAMES } from '@/ui/layout/menuBar/photoFrameCopy';
+import { openPhotoFilm } from '@/ui/layout/menuBar/photoFilmEvent';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import { closeAllPhotos } from '@/ui/layout/stepPhoto';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
@@ -153,6 +154,14 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
         opensDialog: true,
         disabled: !hasDocument,
         onSelect: openMovingPictureDialog,
+      },
+      {
+        commandId: 'editor.file.make-a-film',
+        humanOnly: true,
+        label: 'Make a Film…',
+        sideEffect: 'external',
+        opensDialog: true,
+        onSelect: () => openPhotoFilm(),
       },
       {
         commandId: 'editor.file.print',

@@ -13,6 +13,7 @@ website, a shop, a print or a friend. You usually do both.
 | The picture in another program right now | ⌘C, or drag that small photo out of the window |
 | Layers for Photoshop, GIMP or a drawing program | **File ▸ Export Layered File** |
 | A short looping MP4 or GIF of your photo | **File ▸ Export Moving Picture…** — Before and after, Slow zoom, or Built up from layers |
+| A film from 5 to 60 photos | **File ▸ Make a Film…** (or from a project) — calm movement toward what matters, title and closing card, optional own sound file, saved as MP4 or short GIF |
 | Many photos in another format, a smaller size or one PDF | **File ▸ Convert Photos…**, or on the start page drop them on **Drop here to convert or make smaller** (also under **⋯**) |
 
 ## Save
