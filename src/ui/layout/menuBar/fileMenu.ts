@@ -33,6 +33,7 @@ export interface FileMenuContext extends Pick<EditorState,
   hubFileCommands: { readonly importFolder: (() => void) | null; readonly newProject: () => void } | null;
   openExportDialog: () => void;
   openLayeredExport: (mode: LayeredExportMode) => void;
+  openMovingPictureDialog: () => void;
   openNewDialog: () => void;
   openNewFromPhotos: () => void;
   openPanorama: () => void;
@@ -60,7 +61,7 @@ export interface FileMenuContext extends Pick<EditorState,
 export function fileMenu(context: FileMenuContext): WorkspaceMenu {
   const {
     actions, activeLayer, detachedProjectName, hasDocument, hasOpenedProjectFile, hubFileCommands, hubOpen,
-    openExportDialog, openLayeredExport, openNewDialog, openNewFromPhotos, openPanorama, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
+    openExportDialog, openLayeredExport, openMovingPictureDialog, openNewDialog, openNewFromPhotos, openPanorama, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
     PROJECT_LINKED_COPY, projectLinked, quickExportLast, recoveryCheckpointsWaiting, revertRefusal, sampleTourItems,
     setBrandKitsMounted, setBrandKitsOpen, setDocumentInfoOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
     setRecentDialogOpen,
@@ -142,6 +143,15 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
           { label: 'Export Photoshop (.psd)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('photoshop') },
           { commandId: 'editor.file.export-svg', humanOnly: true, label: 'Export SVG (.svg)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('svg') },
         ],
+      },
+      {
+        commandId: 'editor.file.export-moving-picture',
+        humanOnly: true,
+        label: 'Export Moving Picture…',
+        sideEffect: 'external',
+        opensDialog: true,
+        disabled: !hasDocument,
+        onSelect: openMovingPictureDialog,
       },
       {
         commandId: 'editor.file.print',
