@@ -152,15 +152,19 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
   ],
-  // File ▸ Passport or ID Photo…: its window, the rules of each country, what looks at the photo and what draws the file.
+  // File ▸ Passport or ID Photo…: its window, and what looks at the photo.
   'menu-rare-passport': [
     'src/lib/export/passportChecks.ts',
     'src/lib/export/passportDetect.ts',
-    'src/lib/export/passportRender.ts',
-    'src/lib/export/passportRules.ts',
     'src/ui/dialogs/PassportPhotoDialog.tsx',
     'src/ui/dialogs/PassportPhotoStage.tsx',
     'src/ui/dialogs/passportCopy.ts',
+  ],
+  // The sizes of prints and what draws the passport file. The export worker reads them, so they stand apart from any window.
+  'menu-rare-print-sizes': [
+    'src/lib/export/passportRender.ts',
+    'src/lib/export/passportRules.ts',
+    'src/lib/export/printLayout.ts',
   ],
   // Image ▸ Repair & Detail ▸ Clean Up a Page: its window, and the host of its worker.
   'menu-rare-clean-page': [
