@@ -178,6 +178,7 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/selectionFill.worker': 29 * KB,
   // 2026-12-26: dedicated worker for Group similar shots (~9.16 kB esbuild minified pako-gzip-6).
   'worker-lazy/similarShots.worker': 13 * KB,
+  'worker-lazy/steady.worker': 16 * KB,
   'worker-lazy/subjectCutout.worker': 209 * KB,
   'worker-lazy/tileEncode.worker': 8 * KB,
   // 2026-12-26: Turn into Shapes follows the outlines here (19.45 kB measured).
