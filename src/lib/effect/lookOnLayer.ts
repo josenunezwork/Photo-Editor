@@ -1,7 +1,8 @@
 import { instantiateOpPresetNodes, opPresetInstanceKey, type LookPhotoAdaptation, type OpPreset } from '@/engine/ops/presets';
-import { addAdjustments, type AdjustmentsAdded } from '@/model/AdjustmentArea';
+import { layerUnitMap, rebaseAdjustmentAreas, stampAdjustmentAreas, type AdjustmentsAdded } from '@/model/AdjustmentArea';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
-import { updateLayer, type Document } from '@/model/Document';
+import { replaceLayers, type Document } from '@/model/Document';
+import { createAdjustmentLayer, type Layer } from '@/model/Layer';
 
 /** A Look a person put on a layer. */
 export interface LookOnLayer {
@@ -42,30 +43,89 @@ export function lookOnLayer(effects: readonly AdjustmentNode[]): LookOnLayer | n
   return null;
 }
 
+/**
+ * The layers that may hold the Look seen on this one, from the top: the adjustment layers directly over it, then the
+ * layer itself. Over a photo that has other layers under it only those clipped to it count: a Look on the rest would
+ * reach those layers too.
+ */
+export function lookLayers({ layers }: Document, layerId: string): readonly Layer[] {
+  const at = layers.findIndex(({ id }) => id === layerId);
+  const own = layers[at];
+  if (!own) return [];
+  if (own.type === 'group' || own.text || own.vector) return [own];
+  const free = own.type === 'adjustment' ? !own.clipToBelow : !layers.slice(0, at).some(({ type, visible }) => visible && type !== 'adjustment');
+  const over: Layer[] = [];
+  for (const layer of layers.slice(at + 1)) {
+    if (layer.type !== 'adjustment' || layer.parentId !== own.parentId || !(free || layer.clipToBelow)) break;
+    over.unshift(layer);
+  }
+  return [...over, own];
+}
+
+/** The layer whose effects hold the Look seen on this one; the layer itself when it wears none. */
+export function lookHolder(document: Document, layerId: string): Layer | null {
+  const layers = lookLayers(document, layerId);
+  return layers.find(({ effects }) => lookOnLayer(effects)) ?? layers.at(-1) ?? null;
+}
+
+export const lookSeenOn = (document: Document, layerId: string): LookOnLayer | null => lookOnLayer(lookHolder(document, layerId)?.effects ?? []);
+
+/** What a look saved from this layer is made of: the layer's own adjustments, then those shown over it. */
+export function effectsSeenOn(document: Document, layerId: string): readonly AdjustmentNode[] {
+  return lookLayers(document, layerId).filter(({ id, visible }) => visible || id === layerId).reverse().flatMap(({ effects }) => effects);
+}
+
 /** The effects `preset` brings to the layer. The Look already on it keeps its own, only stronger or weaker. */
 export function lookNodes(document: Document, layerId: string, preset: OpPreset, photo: LookPhotoAdaptation | null, strength: number): AdjustmentNode[] {
-  const on = lookOnLayer(document.layers.find(({ id }) => id === layerId)?.effects ?? []);
+  const on = lookSeenOn(document, layerId);
   return on?.preset.id === preset.id
     ? on.nodes.map((node) => ({ ...node, opacity: Math.min(1, Math.round(opacityOf(node) * strength / on.strength * 1e6) / 1e6) }))
     : instantiateOpPresetNodes(preset, opPresetInstanceKey(document.id, document.revision, layerId, preset.id), on?.photo ?? photo, strength);
 }
 
-/** Puts `nodes` where the layer's Look is, or on top when it has none; no nodes takes the Look off. Nothing else moves. */
-export function replaceLook(document: Document, layerId: string, nodes: readonly AdjustmentNode[]): AdjustmentsAdded {
-  const effects = document.layers.find(({ id }) => id === layerId)?.effects ?? [];
-  const on = lookOnLayer(effects)?.nodes;
-  if (!on) return addAdjustments(document, layerId, nodes);
-  const isLooks = ({ id }: AdjustmentNode) => on.some((node) => node.id === id);
-  const at = effects.findIndex(isLooks);
-  const own = effects.filter((node) => !isLooks(node));
-  const withEffects = (next: AdjustmentNode[]) => updateLayer(document, layerId, (layer) => ({ ...layer, effects: next }));
+/**
+ * Puts the `nodes` of the Look called `name` where the layer's Look is, or on top when it wears none; no nodes takes the
+ * Look off. Nothing else moves. Under adjustment layers a new Look goes over them, in a layer of its own, or they would
+ * take back what it does, as a cooler white balance takes the brown out of Sepia.
+ */
+export function replaceLook(document: Document, layerId: string, nodes: readonly AdjustmentNode[], name: string): AdjustmentsAdded {
+  const holder = lookHolder(document, layerId);
+  if (!holder) return { ok: true, document, nodes };
+  const { height, width } = document;
+  const on = lookOnLayer(holder.effects);
+  const isLooks = ({ id }: AdjustmentNode) => on?.nodes.some((node) => node.id === id) ?? false;
+  const at = on ? holder.effects.findIndex(isLooks) : holder.effects.length;
+  const own = holder.effects.filter((node) => !isLooks(node));
+  const isNew = nodes.length > 0 && !nodes.some(isLooks);
+  /** Called after its Look, until a person gives it another name. */
+  const isNamedAfterLook = holder.type === 'adjustment' && holder.name === on?.preset.label;
+  const isLookLayer = isNamedAfterLook && !holder.hasMask && own.length === 0;
+  const seen = lookLayers(document, layerId);
+  const over = isNew && (isLookLayer || holder.type === 'raster') ? seen.slice(0, seen.indexOf(holder)) : [];
+  const clipToBelow = over.length > 0 ? over.every((layer) => layer.clipToBelow) : holder.clipToBelow;
+  const layer = over.length > 0 && !isLookLayer
+    ? createAdjustmentLayer({ id: 'look-' + nodes[0]!.id, name, width, height, effects: [], parentId: holder.parentId, clipToBelow })
+    : { ...holder, clipToBelow, ...(isNew && isNamedAfterLook ? { name, visible: true } : {}) };
   let placed = nodes;
-  if (!nodes.some(isLooks)) {
-    const added = addAdjustments(withEffects(own), layerId, nodes);
-    if (!added.ok) return added;
+  if (isNew) {
+    const stamped = stampAdjustmentAreas(document, layer, nodes);
+    if (!stamped.ok) return stamped;
     // With nothing selected now, the new Look covers what the one before it covered.
-    const area = on[0]?.area;
-    placed = area ? added.nodes.map((node) => ({ area, ...node })) : added.nodes;
+    const [first] = layer.type === holder.type ? on?.nodes ?? [] : rebaseAdjustmentAreas([...on?.nodes ?? []], layerUnitMap(holder, width, height), layerUnitMap(layer, width, height));
+    const area = first?.area;
+    placed = area ? stamped.nodes.map((node) => ({ area, ...node })) : stamped.nodes;
   }
-  return { ok: true, document: withEffects([...own.slice(0, at), ...placed, ...own.slice(at)]), nodes: placed };
+  const worn = { ...layer, effects: over.length > 0 ? [...placed] : [...own.slice(0, at), ...placed, ...own.slice(at)] };
+  const layers = document.layers.flatMap((candidate): Layer[] => {
+    if (candidate === over[0]) return [candidate, worn];
+    if (candidate !== holder) return [candidate];
+    if (over.length === 0) return isLookLayer && nodes.length === 0 ? [] : [worn];
+    if (isLookLayer) return [];
+    return [on ? { ...holder, effects: own } : holder];
+  });
+  // A chosen layer that goes with its Look leaves the photo under it chosen.
+  const active = layers.some(({ id }) => id === document.activeLayerId)
+    ? document.activeLayerId
+    : document.layers.slice(0, document.layers.indexOf(holder)).filter(({ type }) => type !== 'adjustment').at(-1)?.id;
+  return { ok: true, document: replaceLayers(document, layers, active), nodes: placed };
 }
