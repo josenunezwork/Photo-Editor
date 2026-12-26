@@ -2,9 +2,9 @@
  * The top-bar Ask button and the composer, from three facts already on screen: a lit energy primitive is
  * mounted (`working`), a draft is on the photo (`draft`), and Ask's panel is showing (`askShowing`).
  *
- * Button: grey at rest; lit while Ask works; lit when a draft waits and Ask's panel is not showing, because
- * then the button is the way back to something waiting. With the panel showing and a draft waiting it is
- * grey: Keep is the lit control.
+ * Button: grey at rest; lit while Ask works; the small door on its spark when a draft waits and Ask's panel is not
+ * showing, because then the button is the way back to something waiting. With the panel showing and a draft waiting
+ * it is grey: Keep is the lit control.
  * Composer: carries the light while Ask works; steps back to a neutral focus line while a draft waits.
  *
  * Lives in the shell, with no imports, because the top-bar button is in the install-precached shell: reaching

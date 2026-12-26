@@ -58,4 +58,15 @@ describe('Find Specks', () => {
     });
     expect(finds).toEqual([]);
   });
+
+  it('finds a single black crumb on a plain backdrop, and leaves the same mark alone on a door', () => {
+    const crumb = (framed: boolean) => usualFinds(236, 214, (put) => {
+      for (let v = -7; v <= 7; v += 1) for (let u = -7; u <= 7; u += 1) put(1210 + u, 520 + v, 40, Math.max(0, Math.min(1, 4.5 - Math.hypot(u * 0.8 + v * 0.2, v))));
+      if (!framed) return;
+      for (let x = 700; x < 1500; x += 1) for (let side = 0; side < 8; side += 1) { put(x, 200 + side, 90, 1); put(x, 1000 + side, 90, 1); }
+      for (let y = 200; y < 1000; y += 1) for (let side = 0; side < 8; side += 1) { put(700 + side, y, 90, 1); put(1500 + side, y, 90, 1); }
+    });
+    expect(crumb(false)).toHaveLength(1);
+    expect(crumb(true)).toEqual([]);
+  });
 });

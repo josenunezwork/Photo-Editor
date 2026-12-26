@@ -66,8 +66,8 @@ it('S0 sanity: a normal canvas box, a part box before a frame, and a canvas box 
 });
 
 it('F1 a thin canvas box that the engine holds on EVERY photo size must keep Save off', () => {
-  // 0.3 % of the photo wide: 12 px on a 4000 px photo. Under one pixel of the 64 px decision grid.
-  const steps = [box('b1', 'canvas', 0.401, 0.1, 0.404, 0.9)];
+  // 0.02 % of the photo wide: under one pixel of a 4000 px photo.
+  const steps = [box('b1', 'canvas', 0.401, 0.1, 0.4012, 0.9)];
   const all = statuses(steps);
   console.log('F1', JSON.stringify(all));
   expect(all.every((status) => status.startsWith('held'))).toBe(true); // engine refuses on every photo
@@ -76,10 +76,12 @@ it('F1 a thin canvas box that the engine holds on EVERY photo size must keep Sav
 });
 
 it('F1b the same thin box as a part box is judged per photo, so it never blocks Save (a thin canvas box does)', () => {
-  const partSteps = [box('b1', { role: 'subject' }, 0.401, 0.1, 0.404, 0.9)];
+  const partSteps = [box('b1', { role: 'subject' }, 0.401, 0.1, 0.4012, 0.9)];
   console.log('F1b', JSON.stringify(statuses(partSteps)));
   expect(heldBoxStepIdsV1(partSteps)).toEqual([]);
-  expect(heldBoxStepIdsV1([box('b1', 'canvas', 0.401, 0.1, 0.404, 0.9)])).toEqual(['b1']);
+  expect(heldBoxStepIdsV1([box('b1', 'canvas', 0.401, 0.1, 0.4012, 0.9)])).toEqual(['b1']);
+  // A speck of dust or a scratch is no thin box: 3 px on a 1000 px photo.
+  expect(heldBoxStepIdsV1([box('b1', 'canvas', 0.401, 0.1, 0.404, 0.103)])).toEqual([]);
   render(<RecordedAutomationSheet contexts={new Map()} documentId="d1" initialSteps={partSteps} onClose={() => undefined} raster={null} />);
   expect(saveButton().disabled).toBe(false);
 });

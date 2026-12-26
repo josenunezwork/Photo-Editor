@@ -5,15 +5,17 @@ import { planShopReady } from '@/lib/layer/shopReadyPlan';
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import { loadProjectDocumentSnapshotHeader, loadProjectDocumentSnapshotResource } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { LayersLeftOutError, rememberReducedBits } from '@/lib/project/layersLeftOut';
 import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 import { createSubjectSelection } from '@/lib/selection/subjectSelection';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { bumpRevision, remapImportedDocumentIds, type Document } from '@/model/Document';
+import type { Layer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 import { cutoutDoubt } from '@/tools/paint/cutoutMend';
-import { opensAsLayers } from '@/ui/canvas/hooks/documentOpenSteps';
-import { capturePhotoAtSave, type PhotoToSave } from '@/ui/canvas/hooks/photoAtSave';
+import { loadEveryLayer, recognizeLayeredFile } from '@/ui/canvas/hooks/layeredFile';
+import { captureOffscreenPhoto, type PhotoToSave } from '@/ui/canvas/hooks/photoAtSave';
 import { judgeShopReady, shopReadyPhoto } from '@/ui/canvas/shop-ready-lazy/measureShopReady';
 import { lookAgain, type FoundCutout } from '@/ui/canvas/shop-ready-lazy/secondLook';
 import { installShopReady } from '@/ui/canvas/shop-ready-lazy/shopReadyRun';
@@ -90,16 +92,25 @@ export async function findIn(renderer: Compositor, document: Document, signal: A
   } finally { finder.dispose(); }
 }
 
+/** The one photo this works on. Throws why the document is held back. */
+function requirePhoto(document: Document): Layer {
+  const photo = shopReadyPhoto(document);
+  if (typeof photo === 'string') throw new HeldBack(COPY.reasons[photo]);
+  return photo;
+}
+
 /** Makes project photos on a canvas of its own, so the photo open in the editor is never touched. The next product may be looked for while one is made. */
 export function createOffscreenShopReady() {
   const renderer = new Compositor(document.createElement('canvas'));
   const bridge: Pick<LayerResourceBridge, 'createLayer' | 'createMask' | 'deleteMask' | 'disposeLayer' | 'installLayerPixelsChecked'
-    | 'replaceLayerPixelsChecked' | 'uploadMask' | 'uploadMaskTopDown'> = {
+    | 'readMaskPixels' | 'replaceLayerPixelsChecked' | 'uploadMask' | 'uploadMaskTopDown'> = {
     createLayer: (layer, fill) => renderer.createLayerTexture(layer, fill),
     createMask: (layer, fill) => renderer.createMask(layer, fill),
     deleteMask: (layerId) => renderer.deleteMaskResource(layerId),
     disposeLayer: (layerId) => renderer.disposeLayerResource(layerId),
     installLayerPixelsChecked: (layer, width, height, pixels) => renderer.installLayerPixelsChecked(layer, width, height, pixels),
+    // The frame cuts the masks of hidden groups and adjustment layers too.
+    readMaskPixels: (layer) => renderer.readMaskPixelsSrgb(layer),
     replaceLayerPixelsChecked: (layer, width, height, pixels) => renderer.replaceLayerPixelsChecked(layer, width, height, pixels),
     uploadMask: (layerId, width, height, data) => { renderer.uploadMaskData(layerId, width, height, data); },
     uploadMaskTopDown: (layerId, width, height, data) => { renderer.uploadMaskDataTopDown(layerId, width, height, data); },
@@ -116,8 +127,7 @@ export function createOffscreenShopReady() {
         signal.throwIfAborted();
         if (!header) throw new HeldBack(COPY.reasons.file);
         const runtime = remapImportedDocumentIds({ ...header.document, selection: null });
-        const refusal = shopReadyPhoto(runtime.document);
-        if (typeof refusal === 'string') throw new HeldBack(COPY.reasons[refusal]);
+        requirePhoto(runtime.document);
         await uploadSnapshotLayers(renderer, header, runtime, (id) => loadProjectDocumentSnapshotResource(tileDocumentId, id),
           { assertSize: assertSnapshotResourcePixels, toMask: snapshotRgbaToMask }, (id) => owned.add(id));
         signal.throwIfAborted();
@@ -126,19 +136,20 @@ export function createOffscreenShopReady() {
       const read = await readLinkedFile(ref.source, { prompt: true, stillWanted: () => !signal.aborted });
       signal.throwIfAborted();
       if (!read.ok) throw new HeldBack(COPY.reasons.file);
-      if (await opensAsLayers(read.file, maxTextureSize)) throw new HeldBack(ref.layerCount > 1 ? COPY.reasons.layers : COPY.reasons.layered);
+      const layered = await recognizeLayeredFile(read.file);
       const fileDigest = await sha256Blob(read.file);
-      const { document: opened } = await decodeToDocument(read.file, renderer.resources, (id, image) => renderer.uploadImageToLayer(id, image),
-        { maxTextureSize, allowTextureLimitResize: false, preserveExistingResources: true });
+      const { document: opened, warning } = layered
+        ? { document: await loadEveryLayer(layered, renderer, (id) => owned.add(id), requirePhoto), warning: null }
+        : await decodeToDocument(read.file, renderer.resources, (id, image) => renderer.uploadImageToLayer(id, image),
+          { maxTextureSize, allowTextureLimitResize: false, preserveExistingResources: true });
       for (const { id } of opened.layers) owned.add(id);
+      rememberReducedBits(opened, warning);
       signal.throwIfAborted();
-      const refusal = shopReadyPhoto(opened);
-      if (typeof refusal === 'string') throw new HeldBack(COPY.reasons[refusal]);
-      return { document: { ...opened, name: ref.title }, fileDigest, release };
+      return { document: { ...opened, selection: null, name: ref.title }, fileDigest, release };
     } catch (error) {
       release();
       if (signal.aborted || error instanceof HeldBack) throw error;
-      throw new HeldBack(COPY.reasons.file);
+      throw new HeldBack(error instanceof LayersLeftOutError ? COPY.reasons.layered : COPY.reasons.file);
     }
   }
 
@@ -153,8 +164,7 @@ export function createOffscreenShopReady() {
 
   /** The photo as the single command makes it, with its pixels already on their way to memory. Throws why it is held back. */
   function make({ cutout, document }: FoundPhoto): PhotoToSave {
-    const layer = shopReadyPhoto(document);
-    if (typeof layer === 'string') throw new HeldBack(COPY.reasons[layer]);
+    const layer = requirePhoto(document);
     const judged = judgeShopReady(document, layer, cutout, false, renderer);
     if (!judged) throw new HeldBack(COPY.reasons.failed);
     const { concern, doubt, facts, sure } = judged;
@@ -165,9 +175,7 @@ export function createOffscreenShopReady() {
     if (!plan) throw new HeldBack(COPY.reasons.failed);
     try {
       installShopReady(plan, facts.cutout?.coverage ?? null, layer, bridge);
-      return capturePhotoAtSave(bumpRevision(plan.after), {
-        compositor: renderer, tabId: '', holdsUnchanged: () => true, noteMaskLeftOut: () => undefined, showToast: () => undefined,
-      });
+      return captureOffscreenPhoto(bumpRevision(plan.after), renderer);
     } finally {
       // The photo's own layer goes with `release`.
       if (plan.backdrop) renderer.disposeLayerResource(plan.backdrop.id);

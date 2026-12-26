@@ -22,6 +22,7 @@ import { createDocument, type Document } from '@/model/Document';
 import { createGroupLayer, createRasterLayer, isDefaultBlendIf, layerSourceSize, type AiMade, type Layer } from '@/model/Layer';
 import type { BlendMode } from '@/model/types';
 import { DocumentFileRefusal } from './documentFileRefusal';
+import type { ReadingLoss } from './layersLeftOut';
 import { readOpenRasterPngInfo, type OpenRasterPngInfo } from './openRasterPngInfo';
 import { assertGroupNestingReadable, documentFileRefusalCopy, MAX_FILE_GROUP_NESTING } from './documentFileRefusalCopy';
 
@@ -63,6 +64,8 @@ export type OpenRasterWarningSeverity = 'compatibility' | 'lossy';
 export interface OpenRasterWarning {
   baselineViolation: boolean;
   code: string;
+  /** What a copy saved from this reading would lose. Only the reader says it. */
+  loses?: ReadingLoss;
   message: string;
   path?: string;
   severity: OpenRasterWarningSeverity;
@@ -583,7 +586,7 @@ function readOpenRasterFiles(
 
   for (const child of xmlRoot.children) {
     if (localName(child.name) !== 'stack') {
-      addWarning(warnings, 'unsupported-image-element', `Unsupported <${child.name}> element was omitted from the editable import.`, 'lossy', '/image', true);
+      addWarning(warnings, 'unsupported-image-element', `Unsupported <${child.name}> element was omitted from the editable import.`, 'lossy', '/image', true, 'part');
     }
   }
 
@@ -614,6 +617,10 @@ function readOpenRasterFiles(
 
   const mergedAiMade = pngAiMark(mergedBytes);
   const converted = openRasterDocument(root, width, height, resolution.x, options.documentName ?? 'OpenRaster document', warnings, mergedAiMade);
+
+  if (Object.values(converted.layerAssets).some((path) => readOpenRasterPngInfo(files[path]!).bitDepth > 8)) {
+    addWarning(warnings, 'precision-converted', '16-bit OpenRaster layers were converted to 8 bits per channel.', 'lossy');
+  }
 
   return {
     baselineCompatible: baselineCompatibleFromWarnings(warnings),
@@ -939,7 +946,7 @@ function parseStackElement(
     } else if (childName === 'layer') {
       children.push(parseLayerElement(child, childPath, context));
     } else {
-      addWarning(context.warnings, 'unsupported-stack-element', `Unsupported <${child.name}> element was omitted from the editable import.`, 'lossy', childPath, true);
+      addWarning(context.warnings, 'unsupported-stack-element', `Unsupported <${child.name}> element was omitted from the editable import.`, 'lossy', childPath, true, 'part');
     }
   }
 
@@ -1046,7 +1053,7 @@ function openRasterDocument(
         }));
         layerAssets[id] = node.src;
       } else {
-        addWarning(warnings, 'layer-omitted-from-document', `Layer "${node.name}" remains in the parsed OpenRaster tree but was omitted from the editor document because its source is unsupported.`, 'lossy', node.src);
+        addWarning(warnings, 'layer-omitted-from-document', `Layer "${node.name}" remains in the parsed OpenRaster tree but was omitted from the editor document because its source is unsupported.`, 'lossy', node.src, false, 'part');
       }
     }
   };
@@ -1104,13 +1111,13 @@ function importCompositeOp(value: string, path: string, warnings: OpenRasterWarn
 
   if (blendMode) {
     if (value === 'svg:plus') {
-      addWarning(warnings, 'plus-composite-approximated', 'OpenRaster svg:plus uses Porter-Duff lighter compositing and was approximated with the editor Addition blend mode.', 'lossy', path);
+      addWarning(warnings, 'plus-composite-approximated', 'OpenRaster svg:plus uses Porter-Duff lighter compositing and was approximated with the editor Addition blend mode.', 'lossy', path, false, 'look');
     }
 
     return blendMode;
   }
 
-  addWarning(warnings, 'unsupported-composite-op', `OpenRaster composite operation "${value}" is unsupported and was imported as normal.`, 'lossy', path, true);
+  addWarning(warnings, 'unsupported-composite-op', `OpenRaster composite operation "${value}" is unsupported and was imported as normal.`, 'lossy', path, true, 'look');
   return 'normal';
 }
 
@@ -1282,8 +1289,9 @@ function addWarning(
   severity: OpenRasterWarningSeverity,
   path?: string,
   baselineViolation = severity === 'compatibility',
+  loses?: ReadingLoss,
 ): void {
-  warnings.push({ baselineViolation, code, message, path, severity });
+  warnings.push({ baselineViolation, code, loses, message, path, severity });
 }
 
 function fidelityFromWarnings(warnings: OpenRasterWarning[]): OpenRasterFidelity {

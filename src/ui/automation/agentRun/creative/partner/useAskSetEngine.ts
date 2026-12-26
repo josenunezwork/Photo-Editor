@@ -1,6 +1,7 @@
 import { acquireHubAskTransientLease } from '@/lib/shell/agentWorkspaceLayout';
 import { useCallback, useEffect, useRef } from 'react';
 import { readLinkedFile } from '@/lib/library/linkedSource';
+import { assertNoLayersLeftOut, LayersLeftOutError } from '@/lib/project/layersLeftOut';
 import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -509,6 +510,8 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
                 if (!liveCanvas || !target || !live()
                   || (source.kind === 'document' ? target !== source.doc : target.id !== lease?.documentId)) return null;
                 lease?.assertActive();
+                // Keep would refuse the draft, so none is paid for.
+                assertNoLayersLeftOut(target.id);
                 const isActive = () => {
                   lease?.assertActive();
                   return live() && useEditorStore.getState().document === target;
@@ -721,9 +724,9 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
               sharePreviews: setup.sharePreviews, maxImageCostMicros: allowance.imageMicros,
               maxModelCostMicros: allowance.modelMicros });
             update();
-          } catch {
+          } catch (error) {
             // Name what stopped this photo: its source could not be read for the engine, or the engine did not start.
-            const note = captured ? COPY.noteEngineStartFailed : COPY.noteEngineSourceUnreadable;
+            const note = captured ? COPY.noteEngineStartFailed : error instanceof LayersLeftOutError ? error.message : COPY.noteEngineSourceUnreadable;
             if (current()) {
               internal.engineFailed = true;
               internal.errorNote = note;

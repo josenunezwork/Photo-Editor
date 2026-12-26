@@ -12,6 +12,7 @@ import { photoshopSupportCopy } from '@/lib/project/photoshopCopy';
 import { LAYERED_EXPORT_COPY } from './layeredExportCopy';
 import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
 import { resolveProjectCollectionSaveStatus } from '@/ui/projects/projectCollectionSaveStatus';
+import { File as NodeFile } from 'node:buffer';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -48,7 +49,7 @@ import * as documentPaging from './documentTabPaging';
 import { projectSaveTabChangedReason } from './projectSaveCopy';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { createGeneralImageCanvasPort } from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
-import { beginPlacedSet, placedSetStep, settlePlacedSet } from './placedSet';
+import { beginPlacedSet, notePlaced, placedSetStep, settlePlacedSet } from './placedSet';
 import type { BatchOpenFileOptions } from './documentIoContracts';
 import { FileOpenRefusal, OpenEditRefusal } from './fileOpenRefusal';
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
@@ -80,6 +81,9 @@ import { useProjectSaveFeedback } from './useProjectSaveFeedback';
 import { createGimpshopArchive } from '@/lib/project/gimpshop';
 import { DOCUMENT_DEPTH_COPY } from './projectSaveCopy';
 import { decodeToDocument, decodeToLayer, probePlacedImageSourceSize } from '@/lib/image/open';
+
+/** A borrowed photo is read to see whether it holds layers. jsdom's own File cannot be read in parts, every browser's can. */
+const borrowedPhoto = (name: string) => new NodeFile(['image'], name) as unknown as File;
 
 function sessionTab(id: string, session: EditorDocumentSession): DocumentTabSession {
   return {
@@ -682,6 +686,24 @@ describe('useDocumentIO', () => {
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast.mock.lastCall?.[0]).toContain('b.png');
     expect(showToast.mock.lastCall?.[0]).toContain('c.png');
+    useEditorStore.getState().setDocument(null);
+  });
+
+  it('leaves out the files still to come once an Undo took back the placed ones, so that Redo still has those', async () => {
+    const files = ['a.png', 'b.png', 'c.png', 'd.png'].map((name) => new File(['x'], name, { type: 'image/png' }));
+    useEditorStore.getState().setDocument(createBlankDocument(300, 200, 'Composite'));
+    const openFile = vi.fn(async (file: File, _mode: 'place', { placedSet }: BatchOpenFileOptions) => {
+      const before = useEditorStore.getState().document!, layer = createRasterLayer({ name: file.name, width: 100, height: 100 }), step = placedSetStep(placedSet);
+      useEditorStore.getState().commitDocumentChange(step.label, before, replaceLayers(before, [...before.layers, layer], layer.id), step.history);
+      notePlaced(placedSet, layer.id);
+      if (file.name === 'b.png') useEditorStore.getState().undo();
+    });
+    const showToast = vi.fn();
+    const { result } = renderHook(() => usePlaceFiles(openFile, showToast));
+    await result.current(files, []);
+    expect(showToast.mock.lastCall?.slice(0, 2)).toEqual(['2 files were not placed because you pressed Undo: c.png, d.png.', 'info']);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document!.layers.slice(-2).map(({ name }) => name)).toEqual(['a.png', 'b.png']);
     useEditorStore.getState().setDocument(null);
   });
 
@@ -1467,7 +1489,7 @@ describe('useDocumentLifecycle close ordering', () => {
     });
     const callback = vi.fn();
     const { result } = renderHook(() => useDocumentLifecycle(ports));
-    await expect(result.current.withTransientImageDocument(new File(['image'], 'large.jpg', { type: 'image/jpeg' }), callback))
+    await expect(result.current.withTransientImageDocument(borrowedPhoto('large.jpg'), callback))
       .rejects.toThrow(TextureLimitError);
     expect(callback).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(source);
@@ -1492,7 +1514,7 @@ describe('useDocumentLifecycle close ordering', () => {
     const hubDepartures: boolean[] = [];
     const stop = useEditorStore.subscribe(state => { if (!state.hubOpen) hubDepartures.push(state.hubOpen); });
     try {
-      const photo = new File(['image'], 'recipe.png', { type: 'image/png' });
+      const photo = borrowedPhoto('recipe.png');
       await expect(result.current.withTransientImageDocument(photo, async lease => {
         expect(lease.documentId).toBe(opened.id);
         expect(useEditorStore.getState().hubOpen).toBe(true);
@@ -1538,7 +1560,7 @@ describe('useDocumentLifecycle close ordering', () => {
       let left = false;
       const stop = useEditorStore.subscribe(state => { if (!state.hubOpen) left = true; });
       try {
-        const captured = await result.current.withTransientImageDocument(new File(['image'], 'photo.png', { type: 'image/png' }),
+        const captured = await result.current.withTransientImageDocument(borrowedPhoto('photo.png'),
           () => canvas.capture(new AbortController().signal, kind === 'whole photo'
             ? { selection: 'ignore', areaEdit: false } : { selection: 'ignore', areaEdit: true, areaMask }),
           preserveHubOnOpen ? { preserveHubOnOpen: true } : {});
@@ -1570,7 +1592,7 @@ describe('useDocumentLifecycle close ordering', () => {
     const shade: Record<string, number> = { [source.id]: 1, [first.id]: 90, [second.id]: 180 };
     const read: string[] = [];
     const compositor = {
-      caps: { maxTextureSize: 8192 }, resources: { disposeAll: vi.fn() }, invalidate: vi.fn(),
+      caps: { maxTextureSize: 8192 }, resources: { disposeAll: vi.fn() }, invalidate: vi.fn(), isContextLost: () => false,
       readCompositePixelsSrgb: vi.fn((doc: { id: string; width: number; height: number }) => {
         read.push(doc.id);
         return { width: doc.width, height: doc.height, data: new Uint8Array(doc.width * doc.height * 4).fill(shade[doc.id] ?? 0) };
@@ -1582,8 +1604,7 @@ describe('useDocumentLifecycle close ordering', () => {
     ports.compositorRef.current = compositor as never;
     const { result, unmount } = renderHook(() => useDocumentLifecycle(ports));
     const canvas = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 1 });
-    const file = (name: string) => new File(['image'], name, { type: 'image/png' });
-    const visit = (name: string) => result.current.withTransientImageDocument(file(name), async lease => ({
+    const visit = (name: string) => result.current.withTransientImageDocument(borrowedPhoto(name), async lease => ({
       leased: lease.documentId,
       captured: await canvas.capture(new AbortController().signal, { selection: 'ignore', areaEdit: false }),
     }), { preserveHubOnOpen: true });

@@ -28,6 +28,7 @@ import { recentWorkFace } from './recent/recentWorkFace';
 import { recentWorkHubParts, type StoredPictureComponent } from './recent/recentWorkHubParts';
 import { recentFileTabId, useOpenRecentWork } from './recent/useOpenRecentWork';
 import { Dialog, SearchInput, Tooltip } from '@/ui/primitives';
+import { DoorMark } from '@/ui/primitives/DoorMark';
 import { IconButton } from '@/ui/primitives/IconButton';
 import {
   DIALOG_ACTION_HEIGHT_CLASS,
@@ -373,7 +374,7 @@ export function RecentFilesDialog({
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-medium leading-5 text-primary">
-                          {work.kind === 'unsaved' ? <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" /> : null}
+                          {work.kind === 'unsaved' ? <DoorMark className="shrink-0" /> : null}
                           <span className="min-w-0 truncate" title={work.name}>{work.name}</span>
                         </span>
                         <Tooltip content={exactTime} side="bottom">
