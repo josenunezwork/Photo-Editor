@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { NO_COMMAND_FOR, SEARCH_ONLY_PHRASES } from '@/lib/command/searchWords';
 
 import type { PdfBoxV1 } from './pdfProduction';
-import { buildPrintPdf, pdfPtToMm, type PrintPdfImageAsset } from './printPdf';
+import { buildPrintPdf, pdfFontCanSpell, pdfPtToMm, printTextKey, type PrintPdfImageAsset } from './printPdf';
 import { applyPaperSoftProof, applyPrintShadowLift, mirrorSampleIndex, renderPrintCellPixels } from './printPixels';
 import {
   computePrintDocumentPlan, defaultExactPresetId, evaluatePrintSharpness, formatPrinterMargin,
@@ -127,6 +127,56 @@ describe('printPdf and printPlan across eight physical layouts', () => {
     expect(pages[0]!.captions).toContain('product-01.jpg'); expect(pages[1]!.captions).toContain('product-23.jpg');
     expect(pages[0]!.captions.some((c) => c.includes('Autumn Lookbook'))).toBe(true);
     expect(pages[0]!.captions.some((c) => c.includes('Â'))).toBe(false);
+  });
+});
+
+describe('project photos on paper', () => {
+  const mixed = [
+    { id: 'wide', name: 'wide.jpg', widthPx: 4500, heightPx: 3000 },
+    { id: 'tall', name: 'tall.jpg', widthPx: 3000, heightPx: 4500 },
+  ];
+
+  it('prints every chosen photo in Single, one a sheet, turning the ones of the other shape', () => {
+    for (const [mode, bleed] of [['fit', false], ['fill', false], ['fill', true], ['exact', false]] as const) {
+      const plan = computePrintDocumentPlan(baseInput({ photos: mixed, mode, bleed }));
+      expect(plan.pages.map((p) => p.cells.map((c) => [c.photoId, c.rotationDeg])), `${mode} ${String(bleed)}`).toEqual([[['wide', 0]], [['tall', 90]]]);
+      expect(new Set(plan.pages.flatMap((p) => p.cells.map((c) => c.cellId))).size).toBe(2);
+    }
+  });
+
+  it('turns copies when that saves a sheet, and tells the paper edge from the printer margin', () => {
+    const two = computePrintDocumentPlan(baseInput({ arrangement: 'copies', mode: 'exact', copies: 2 }));
+    expect(two.pages.map((p) => p.cells.length)).toEqual([2]);
+    const whole = computePrintDocumentPlan(baseInput({ mode: 'exact', exactWidthMm: 297, exactHeightMm: 210 }));
+    expect([whole.overflowsPaper, whole.reachesPrinterMargin]).toEqual([false, true]);
+    expect(whole.pages[0]!.cells[0]!.trimRect).toEqual({ x: 0, y: 0, w: 297, h: 210 });
+  });
+
+  it('crops evenly instead of stretching when a file is not the shape the project remembers', () => {
+    const w = 40, h = 40, data = new Uint8Array(w * h * 4).fill(255);
+    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) { const o = (y * w + x) * 4; data[o] = x * 5; data[o + 1] = y * 5; }
+    const out = renderPrintCellPixels({ width: w, height: h, data }, {
+      cellId: 't', photoId: 'p', photoName: 'p', trimRect: { x: 0, y: 0, w: 40, h: 20 }, bleedRect: { x: 0, y: 0, w: 40, h: 20 }, imgRect: { x: 0, y: 0, w: 40, h: 20 },
+      rotationDeg: 0, cropOffset: { x: 0, y: 0 }, isCropped: false, effectiveDpi: 25.4, targetBleedPixels: { width: 40, height: 20 },
+    });
+    const last = (19 * 40 + 39) * 4;
+    expect([out.data[0], out.data[1], out.data[last], out.data[last + 1]]).toEqual([0, 50, 195, 145]);
+  });
+
+  it('places a picture of a name the PDF font cannot spell, and keeps ordinary names as text', () => {
+    expect([pdfFontCanSpell('José’s “hero” – 1.jpg'), pdfFontCanSpell('Мария.jpg'), pdfFontCanSpell('東京.jpg')]).toEqual([true, false, false]);
+    const plan = computePrintDocumentPlan(baseInput({ photos: [{ ...mixed[0]!, name: 'Мария.jpg' }, { ...mixed[1]!, name: 'plain.jpg' }], arrangement: 'contact' }));
+    const cells = plan.pages[0]!.cells, caption = cells[0]!.caption!;
+    const page = inspectPdf(buildPrintPdf({
+      plan, assets: ['photo', 'words'].map((id) => ({ id, jpegBytes: TINY_JPEG, width: 10, height: 10 })),
+      cellAssetMap: Object.fromEntries(cells.map((c) => [c.cellId, 'photo'])),
+      textAssetMap: { [printTextKey(caption.text, caption.w, caption.fontSizePt)]: 'words' },
+    }))[0]!;
+    const words = page.images.find((i) => i.name === 'Im1')!;
+    expect(page.captions).toEqual(['plain.jpg']);
+    expect(words.wMm).toBeCloseTo(caption.w, 2);
+    expect(words.xMm).toBeCloseTo(caption.x, 2);
+    expect(page.mediaH - words.yMm - words.hMm).toBeCloseTo(caption.y, 2);
   });
 });
 

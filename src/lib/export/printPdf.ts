@@ -27,6 +27,8 @@ export interface BuildPrintPdfInput {
   readonly plan: PrintDocumentPlan;
   readonly assets: readonly PrintPdfImageAsset[];
   readonly cellAssetMap: Readonly<Record<string, string>>;
+  /** Pictures of the words Helvetica cannot spell, by the words themselves; each fills `printTextBoxMm`. */
+  readonly textAssetMap?: Readonly<Record<string, string>>;
   readonly colorProfile?: Uint8Array | null;
   readonly colorProfileFlate?: boolean;
 }
@@ -37,8 +39,16 @@ export const pdfPtToMm = (pt: number): number => pt * PDF_MM_PER_PT;
 export const rectMmToPdfBox = (r: RectMm, mediaH: number): PdfBoxV1 =>
   [mmToPdfPt(r.x), mmToPdfPt(mediaH - (r.y + r.h)), mmToPdfPt(r.x + r.w), mmToPdfPt(mediaH - r.y)];
 
+const plainPunctuation = (raw: string): string =>
+  raw.normalize('NFC').replace(/[–—]/gu, '-').replace(/[‘’]/gu, "'").replace(/[“”]/gu, '"').replace(/…/gu, '...').replace(/\s+/gu, ' ').trim();
+
+/** Whether the PDF's built-in font has every letter of these words. */
+export const pdfFontCanSpell = (raw: string): boolean => !/[^\x20-\x7e\xa0-\xff]/u.test(plainPunctuation(raw));
+export const printTextKey = (text: string, wMm: number, fontSizePt: number): string => `${fontSizePt.toString()}|${wMm.toFixed(2)}|${text}`;
+export const printTextBoxMm = (wMm: number, fontSizePt: number): { readonly w: number; readonly h: number } => ({ w: wMm, h: fontSizePt * 1.35 * PDF_MM_PER_PT });
+
 function pdfCaption(raw: string, maxW: number, fontPt: number): string {
-  let clean = raw.trim().replace(/[–—]/gu, '-').replace(/…/gu, '...').replace(/[^\x20-\x7e\xa0-\xff]/gu, ' ').replace(/\s+/gu, ' ').trim();
+  let clean = plainPunctuation(raw).replace(/[^\x20-\x7e\xa0-\xff]/gu, '?');
   const maxChars = Math.max(4, Math.floor(maxW / Math.max(1, fontPt * 0.54)));
   if (clean.length > maxChars) clean = `${clean.slice(0, Math.max(1, maxChars - 3)).trimEnd()}...`;
   return [...clean].map((ch) => {
@@ -48,7 +58,7 @@ function pdfCaption(raw: string, maxW: number, fontPt: number): string {
   }).join('');
 }
 
-function buildPageStream(page: PrintPagePlan, names: ReadonlyMap<string, string>, cellAssetMap: Readonly<Record<string, string>>) {
+function buildPageStream(page: PrintPagePlan, names: ReadonlyMap<string, string>, cellAssetMap: Readonly<Record<string, string>>, textAssetMap: Readonly<Record<string, string>>) {
   const ops: string[] = [], used = new Set<string>();
   let usesFont = false;
   for (const cell of page.cells) {
@@ -67,6 +77,14 @@ function buildPageStream(page: PrintPagePlan, names: ReadonlyMap<string, string>
     ops.push('Q');
   }
   const drawText = (gray: string, text: string, x: number, y: number, w: number, pt: number, drop: number) => {
+    const key = printTextKey(text, w, pt);
+    const picture = Object.hasOwn(textAssetMap, key) ? textAssetMap[key]! : null, pictureName = picture ? names.get(picture) : undefined;
+    if (picture && pictureName) {
+      used.add(picture);
+      const box = printTextBoxMm(w, pt);
+      ops.push('q', `${pdfRealV1(mmToPdfPt(box.w))} 0 0 ${pdfRealV1(mmToPdfPt(box.h))} ${pdfRealV1(mmToPdfPt(x))} ${pdfRealV1(mmToPdfPt(page.mediaHeightMm - y - box.h))} cm`, `/${pictureName} Do`, 'Q');
+      return;
+    }
     usesFont = true;
     const by = mmToPdfPt(page.mediaHeightMm - y) - pt * drop;
     ops.push('q', `${gray} g`, 'BT', `/F1 ${pdfRealV1(pt)} Tf`, `1 0 0 1 ${pdfRealV1(mmToPdfPt(x))} ${pdfRealV1(by)} Tm`, `(${pdfCaption(text, mmToPdfPt(w), pt)}) Tj`, 'ET', 'Q');
@@ -77,7 +95,7 @@ function buildPageStream(page: PrintPagePlan, names: ReadonlyMap<string, string>
 }
 
 /** Assembles a multi-page print-shop PDF 1.7 with exact Media/Bleed/Trim/Art boxes, shared JPEG XObjects, ICC profile, crop marks, and captions. */
-export function buildPrintPdf({ assets, cellAssetMap, colorProfile, colorProfileFlate, plan }: BuildPrintPdfInput): Uint8Array {
+export function buildPrintPdf({ assets, cellAssetMap, colorProfile, colorProfileFlate, plan, textAssetMap = {} }: BuildPrintPdfInput): Uint8Array {
   if (plan.pages.length === 0) throw new Error('Print PDF requires at least one page.');
   for (const a of assets) if (!pdfJpegLooksValid(a.jpegBytes)) throw new Error(`Print PDF image asset ${a.id} is not a valid JPEG.`);
 
@@ -88,7 +106,7 @@ export function buildPrintPdf({ assets, cellAssetMap, colorProfile, colorProfile
   const names = new Map<string, string>(), assetObjs = new Map<string, number>();
   assets.forEach((a, i) => { names.set(a.id, `Im${i.toString()}`); assetObjs.set(a.id, nextObj++); });
 
-  const built = plan.pages.map((page) => ({ page, ...buildPageStream(page, names, cellAssetMap) }));
+  const built = plan.pages.map((page) => ({ page, ...buildPageStream(page, names, cellAssetMap, textAssetMap) }));
   const fontObj = built.some((p) => p.usesFont) ? nextObj++ : null;
   const entries = built.map((b) => ({ ...b, pageObj: nextObj++, contentObj: nextObj++ }));
   const kids = entries.map((e) => `${e.pageObj.toString()} 0 R`).join(' ');

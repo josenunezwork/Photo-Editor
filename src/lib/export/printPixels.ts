@@ -18,7 +18,7 @@ export interface PaperStockProfile {
 
 export const PRINT_PAPER_PROFILES: Readonly<Record<PrintPaperStock, PaperStockProfile>> = {
   glossy: { id: 'glossy', label: 'Glossy', sheetColorHex: '#fcfbf9', blackFloorLinear: 0.004, whiteCeilingLinear: 0.965, shadowCrush: 0.05, saturation: 0.96, paperTintLinear: [1.0, 0.993, 0.978], shadowLiftAmount: 0.45 },
-  matt: { id: 'matt', label: 'Matt', sheetColorHex: '#f6f4ef', blackFloorLinear: 0.01, whiteCeilingLinear: 0.925, shadowCrush: 0.14, saturation: 0.89, paperTintLinear: [0.988, 0.976, 0.948], shadowLiftAmount: 1.15 },
+  matt: { id: 'matt', label: 'Matte', sheetColorHex: '#f6f4ef', blackFloorLinear: 0.01, whiteCeilingLinear: 0.925, shadowCrush: 0.14, saturation: 0.89, paperTintLinear: [0.988, 0.976, 0.948], shadowLiftAmount: 1.15 },
   plain: { id: 'plain', label: 'Plain', sheetColorHex: '#f0eee7', blackFloorLinear: 0.021, whiteCeilingLinear: 0.875, shadowCrush: 0.22, saturation: 0.78, paperTintLinear: [0.968, 0.954, 0.916], shadowLiftAmount: 2.5 },
 };
 
@@ -70,9 +70,11 @@ export function renderPrintCellPixels(source: PixelBuffer, cell: PrintPlacedCell
   const out = new Uint8Array(outW * outH * 4);
 
   const { bleedRect, imgRect } = cell;
-  const pxPerMmX = srcW / Math.max(1e-6, imgRect.w), pxPerMmY = srcH / Math.max(1e-6, imgRect.h);
-  const scaleX = (bleedRect.w / outW) * pxPerMmX, scaleY = (bleedRect.h / outH) * pxPerMmY;
-  const startX = (bleedRect.x - imgRect.x) * pxPerMmX, startY = (bleedRect.y - imgRect.y) * pxPerMmY;
+  // One scale for both axes: a file that changed shape since it was added is cropped evenly, never stretched.
+  const pxPerMm = Math.min(srcW / Math.max(1e-6, imgRect.w), srcH / Math.max(1e-6, imgRect.h));
+  const scaleX = (bleedRect.w / outW) * pxPerMm, scaleY = (bleedRect.h / outH) * pxPerMm;
+  const startX = (bleedRect.x - imgRect.x) * pxPerMm + (srcW - imgRect.w * pxPerMm) / 2;
+  const startY = (bleedRect.y - imgRect.y) * pxPerMm + (srcH - imgRect.h * pxPerMm) / 2;
 
   if (scaleX > 1.35 || scaleY > 1.35) {
     const radX = Math.max(0.5, scaleX * 0.5), radY = Math.max(0.5, scaleY * 0.5);

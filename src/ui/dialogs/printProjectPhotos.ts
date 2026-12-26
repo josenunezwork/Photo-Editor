@@ -63,7 +63,11 @@ export async function resolveProjectPhotoBlob(ref: LibraryDocumentRef, options?:
   if (signal?.aborted) return null;
   if (isAnyLinkedSource(ref.source)) {
     const read = await readLinkedFile(ref.source, { prompt: options?.prompt ?? true, ...(signal ? { stillWanted: () => !signal.aborted } : {}) });
-    return !signal?.aborted && read.ok ? read.file : null;
+    if (signal?.aborted || !read.ok) return null;
+    if (/^image\/(jpeg|png|webp)$/u.test(read.file.type)) return read.file;
+    // HEIC, TIFF, camera RAW and layered files come back as a full-size picture the browser can draw.
+    const file = await (await import('@/lib/library/bulkIngest')).localProjectFilePreview(read.file);
+    return signal?.aborted ? null : file;
   }
   if (ref.source.kind !== 'snapshot') return null;
   const mod = await loadProjectDocuments();
@@ -72,10 +76,10 @@ export async function resolveProjectPhotoBlob(ref: LibraryDocumentRef, options?:
   return signal?.aborted ? null : file;
 }
 
-/** Resolves stored IndexedDB/inline thumbnails immediately, then falls back off-thread for thumbnail-less refs. */
+/** Shows stored thumbnails at once, then reads the photos themselves: all of them when `sharp`, else only those without a thumbnail. */
 export async function loadProjectPreviewBlobs(
   refs: readonly LibraryDocumentRef[],
-  { maxEdge, onBatch, signal }: { readonly maxEdge: number; readonly signal: AbortSignal; readonly onBatch?: (batch: Readonly<Record<string, Blob>>) => void },
+  { maxEdge, onBatch, sharp, signal }: { readonly maxEdge: number; readonly sharp: boolean; readonly signal: AbortSignal; readonly onBatch?: (batch: Readonly<Record<string, Blob>>, from: 'thumbnail' | 'photo') => void },
 ): Promise<{ readonly blobs: Readonly<Record<string, Blob>>; readonly failedIds: readonly string[] }> {
   const blobs: Record<string, Blob> = {}, failedIds: string[] = [];
   if (refs.length === 0 || signal.aborted) return { blobs, failedIds };
@@ -91,21 +95,21 @@ export async function loadProjectPreviewBlobs(
     if (signal.aborted) return { blobs, failedIds };
     if (records) for (const e of idbRefs) { const rec = records.get(e.ref); if (rec) blobs[e.id] = new Blob([rec.bytes], { type: storedThumbnailMimeType(rec) }); }
   }
-  if (Object.keys(blobs).length > 0) onBatch?.({ ...blobs });
+  if (Object.keys(blobs).length > 0) onBatch?.({ ...blobs }, 'thumbnail');
 
-  const missing = refs.filter((r) => !blobs[r.id]);
-  if (missing.length === 0 || signal.aborted) return { blobs, failedIds };
+  const wanted = sharp ? refs : refs.filter((r) => !blobs[r.id]);
+  if (wanted.length === 0 || signal.aborted) return { blobs, failedIds };
   const items: { readonly photoId: string; readonly blob: Blob }[] = [];
-  for (const r of missing) {
+  for (const r of wanted) {
     if (signal.aborted) return { blobs, failedIds };
     const blob = await resolveProjectPhotoBlob(r, { signal, prompt: false }).catch(() => null);
     if (signal.aborted) return { blobs, failedIds };
-    if (blob) items.push({ photoId: r.id, blob }); else failedIds.push(r.id);
+    if (blob) items.push({ photoId: r.id, blob }); else if (!blobs[r.id]) failedIds.push(r.id);
   }
   if (items.length === 0 || signal.aborted) return { blobs, failedIds };
   const reply = await runPrintWorker({ kind: 'proof-previews', items, maxEdge, paperProof: false, shadowLift: false, paperStock: 'matt' }, 'previews-ready', signal).catch(() => null);
   if (signal.aborted) return { blobs, failedIds };
-  if (reply) { Object.assign(blobs, reply.blobs); if (Object.keys(reply.blobs).length > 0) onBatch?.(reply.blobs); }
-  else for (const item of items) failedIds.push(item.photoId);
+  if (reply) { Object.assign(blobs, reply.blobs); if (Object.keys(reply.blobs).length > 0) onBatch?.(reply.blobs, 'photo'); }
+  else for (const item of items) if (!blobs[item.photoId]) failedIds.push(item.photoId);
   return { blobs, failedIds };
 }

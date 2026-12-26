@@ -18,6 +18,12 @@ const STAGE_W = 504, STAGE_H = 388, STAGE_PAD = 28;
 const ARROW_DIRS: Readonly<Record<string, readonly [number, number]>> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const clamp1 = (v: number): number => Math.max(-1, Math.min(1, v));
 
+/** How far the photo can move under its frame; a print larger than the paper is measured by the size asked for. */
+function cropRoom(cell: PrintPlacedCell): { readonly ex: number; readonly ey: number } {
+  const frame = cell.requestedTrimRect ?? cell.trimRect;
+  return { ex: Math.max(0, cell.imgRect.w - frame.w), ey: Math.max(0, cell.imgRect.h - frame.h) };
+}
+
 function imgStyle(imgRect: RectMm, rotationDeg: 0 | 90, ox: number, oy: number, scale: number): React.CSSProperties {
   const relX = (imgRect.x - ox) * scale, relY = (imgRect.y - oy) * scale, w = imgRect.w * scale, h = imgRect.h * scale;
   if (rotationDeg === 90) {
@@ -76,7 +82,7 @@ export function PrintSheetStage({
   const showBleed = plan.bleedMm > 0;
 
   const onDown = (cell: PrintPlacedCell, e: React.PointerEvent<HTMLDivElement>) => {
-    const ex = Math.max(0, cell.imgRect.w - cell.trimRect.w), ey = Math.max(0, cell.imgRect.h - cell.trimRect.h);
+    const { ex, ey } = cropRoom(cell);
     if (!cell.isCropped || (ex < 0.05 && ey < 0.05)) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -98,9 +104,10 @@ export function PrintSheetStage({
     const dir = ARROW_DIRS[e.key];
     if (!dir) return;
     e.preventDefault();
+    const { ex, ey } = cropRoom(cell);
     const step = e.shiftKey ? 0.15 : 0.05, s = sourceOffsetToSheetOffset(cell.cropOffset, cell.rotationDeg);
-    const nx = dir[0] && cell.imgRect.w - cell.trimRect.w >= 0.05 ? clamp1(s.x + dir[0] * step) : s.x;
-    const ny = dir[1] && cell.imgRect.h - cell.trimRect.h >= 0.05 ? clamp1(s.y + dir[1] * step) : s.y;
+    const nx = dir[0] && ex >= 0.05 ? clamp1(s.x + dir[0] * step) : s.x;
+    const ny = dir[1] && ey >= 0.05 ? clamp1(s.y + dir[1] * step) : s.y;
     onCropOffsetChange(cell.photoId, sheetOffsetToSourceOffset({ x: nx, y: ny }, cell.rotationDeg));
   };
 

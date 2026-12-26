@@ -64,7 +64,9 @@ export interface PrintPlanInput {
 export interface PrintDocumentPlan {
   readonly pages: readonly PrintPagePlan[]; readonly sheetWidthMm: number; readonly sheetHeightMm: number; readonly sheetOrientation: PrintOrientation;
   readonly bleedMm: number; readonly isEdgeToEdgeBleedSheet: boolean; readonly printWidthMm: number; readonly printHeightMm: number;
-  readonly totalPlacedPhotos: number; readonly isCropped: boolean; readonly overflowsPaper: boolean; readonly canShowCutMarks: boolean;
+  readonly totalPlacedPhotos: number; readonly isCropped: boolean; readonly overflowsPaper: boolean;
+  /** The print fits the paper but reaches into the strip the printer leaves white. */
+  readonly reachesPrinterMargin: boolean; readonly canShowCutMarks: boolean;
   readonly sharpness: PrintSharpnessVerdict;
 }
 
@@ -127,7 +129,7 @@ export function orderedPrintSheets(language?: string): readonly PrintSheetDescri
   const metricSq: PrintSheetDescriptor[] = [{ id: 'square-15', ...SQUARES['square-15'] }, { id: 'square-20', ...SQUARES['square-20'] }];
   const inchSq: PrintSheetDescriptor[] = [{ id: 'square-8-in', ...SQUARES['square-8-in'] }];
   const us = usesLetterPaper(language);
-  return [...base, ...(us ? [...inchSq, ...metricSq] : [...metricSq, ...inchSq]), { id: 'custom', name: 'Custom size…', widthMm: 210, heightMm: 297, unit: us ? 'in' : 'cm' }];
+  return [...base, ...(us ? [...inchSq, ...metricSq] : [...metricSq, ...inchSq]), { id: 'custom', name: 'Custom size', widthMm: 210, heightMm: 297, unit: us ? 'in' : 'cm' }];
 }
 
 export function sheetSizeMm(
@@ -205,6 +207,19 @@ function buildCell(
     trimRect: finalTrim, bleedRect, imgRect, rotationDeg, cropOffset: clampCropOffset(cropOffset), isCropped, effectiveDpi,
     targetBleedPixels: { width: Math.max(1, Math.round((bleedRect.w / MM_PER_INCH) * dpi)), height: Math.max(1, Math.round((bleedRect.h / MM_PER_INCH) * dpi)) },
     ...(caption ? { caption } : {}),
+  };
+}
+
+/** Cuts a cell that is larger than the paper down to the paper, keeping the asked size for the sharpness verdict. */
+function clipCellToSheet(cell: PrintPlacedCell, sheetW: number, sheetH: number): PrintPlacedCell {
+  const clip = (r: RectMm): RectMm => {
+    const x = Math.max(0, Math.min(sheetW, r.x)), y = Math.max(0, Math.min(sheetH, r.y));
+    return { x, y, w: Math.max(0, Math.min(sheetW, r.x + r.w) - x), h: Math.max(0, Math.min(sheetH, r.y + r.h) - y) };
+  };
+  const bleedRect = clip(cell.bleedRect), dpi = Math.min(PRINT_MAX_DPI, Math.max(1, cell.effectiveDpi));
+  return {
+    ...cell, trimRect: clip(cell.trimRect), requestedTrimRect: cell.trimRect, bleedRect,
+    targetBleedPixels: { width: Math.max(1, Math.round((bleedRect.w / MM_PER_INCH) * dpi)), height: Math.max(1, Math.round((bleedRect.h / MM_PER_INCH) * dpi)) },
   };
 }
 
@@ -328,7 +343,11 @@ export function computePrintDocumentPlan(input: PrintPlanInput): PrintDocumentPl
   const sheetOrientation: PrintOrientation = input.sheet === 'custom'
     ? (sheetW > sheetH + EPS ? 'landscape' : sheetH > sheetW + EPS ? 'portrait' : rawOrientation)
     : rawOrientation;
-  const printerMarginMm = Math.max(0, Math.min(Math.min(20, maxMarginMm(sheetW, sheetH)), Number.isFinite(input.printerMarginMm) ? input.printerMarginMm : 0));
+  // In Fit the white border is the one margin.
+  const printerMarginMm = input.mode === 'fit' && input.arrangement !== 'contact' ? 0 : Math.max(0, Math.min(Math.min(20, maxMarginMm(sheetW, sheetH)), Number.isFinite(input.printerMarginMm) ? input.printerMarginMm : 0));
+  // Several photos share one sheet orientation, so a photo of the other shape is turned instead of cropped hard.
+  const turnsToFit = (w: number, h: number, photo: PrintPhotoItem): 0 | 90 =>
+    (photos.length > 1 && Math.abs(w - h) > EPS && photo.widthPx !== photo.heightPx && (w > h) !== (photo.widthPx > photo.heightPx) ? 90 : 0);
   const offsetFor = (id: string) => clampCropOffset(input.cropOffsets?.[id]);
   const fullBox: RectMm = { x: 0, y: 0, w: sheetW, h: sheetH };
   const pages: PrintPagePlan[] = [];
@@ -336,7 +355,7 @@ export function computePrintDocumentPlan(input: PrintPlanInput): PrintDocumentPl
     pages.push({ pageIndex: pages.length, mediaWidthMm: sheetW, mediaHeightMm: sheetH, trimBox: fullBox, bleedBox: fullBox, printerMarginMm, cells, cutMarks: wantMarks ? buildSheetCutMarks(cells, sheetW, sheetH) : [], ...(header ? { header } : {}) });
   };
 
-  let isEdgeToEdgeBleedSheet = false, overflowsPaper = false, printWidthMm = 0, printHeightMm = 0;
+  let isEdgeToEdgeBleedSheet = false, overflowsPaper = false, reachesPrinterMargin = false, printWidthMm = 0, printHeightMm = 0;
 
   if (input.arrangement === 'contact') {
     const cols = Math.max(1, Math.min(10, Math.round(input.contactCols))), rows = Math.max(1, Math.min(12, Math.round(input.contactRows)));
@@ -364,10 +383,10 @@ export function computePrintDocumentPlan(input: PrintPlanInput): PrintDocumentPl
     const slug = input.cutMarks ? PRINT_BLEED_SLUG_MM : 0;
     const bleedBox: RectMm = { x: slug, y: slug, w: sheetW + bleedMm * 2, h: sheetH + bleedMm * 2 };
     const trimBox: RectMm = { x: slug + bleedMm, y: slug + bleedMm, w: sheetW, h: sheetH };
-    pages.push({
-      pageIndex: 0, mediaWidthMm: sheetW + 2 * (bleedMm + slug), mediaHeightMm: sheetH + 2 * (bleedMm + slug),
+    for (const photo of photos) pages.push({
+      pageIndex: pages.length, mediaWidthMm: sheetW + 2 * (bleedMm + slug), mediaHeightMm: sheetH + 2 * (bleedMm + slug),
       trimBox, bleedBox, printerMarginMm: 0,
-      cells: [buildCell(`p0-c0-${primary.id}`, primary, trimBox, bleedMm, false, 0, offsetFor(primary.id))],
+      cells: [buildCell(`p${pages.length.toString()}-c0-${photo.id}`, photo, trimBox, bleedMm, false, turnsToFit(sheetW, sheetH, photo), offsetFor(photo.id))],
       cutMarks: input.cutMarks ? buildBleedCropMarks(trimBox, bleedBox) : [],
     });
     printWidthMm = sheetW; printHeightMm = sheetH;
@@ -378,49 +397,45 @@ export function computePrintDocumentPlan(input: PrintPlanInput): PrintDocumentPl
     const margin = bleedMm > 0 ? Math.max(printerMarginMm, bleedMm + (input.cutMarks ? 5 : 1)) : printerMarginMm;
     const box: RectMm = { x: margin, y: margin, w: Math.max(1, sheetW - margin * 2), h: Math.max(1, sheetH - margin * 2) };
     const gap = Math.max(bleedMm * 2 + (input.cutMarks ? 4 : 2), input.cutMarks ? 6 : 3);
-    const maxSlots = packExactSlotsOnSheet(box.w, box.h, reqW, reqH, gap, input.arrangement === 'pack' || input.copies === 'fill-sheet');
-    const items = input.arrangement === 'pack' ? photos : input.arrangement === 'single' ? [primary]
+    // Prints are turned on the sheet only when that puts more of the wanted ones on it.
+    const wanted = input.arrangement === 'single' ? 1 : input.arrangement === 'pack' || input.copies === 'fill-sheet' ? Number.POSITIVE_INFINITY : input.copies;
+    const upright = packExactSlotsOnSheet(box.w, box.h, reqW, reqH, gap, false), turned = packExactSlotsOnSheet(box.w, box.h, reqW, reqH, gap, true);
+    const maxSlots = Math.min(wanted, turned.length) > Math.min(wanted, upright.length) ? turned : upright;
+    const items = input.arrangement !== 'copies' ? photos
       : Array.from({ length: input.copies === 'fill-sheet' ? Math.max(1, maxSlots.length) : input.copies }, () => primary);
 
     if (maxSlots.length === 0) {
-      overflowsPaper = reqW > box.w + EPS || reqH > box.h + EPS;
+      overflowsPaper = reqW > sheetW + EPS || reqH > sheetH + EPS;
+      reachesPrinterMargin = !overflowsPaper;
       for (let p = 0; p < items.length; p += 1) {
         const photo = items[p]!, raw: RectMm = { x: (sheetW - reqW) / 2, y: (sheetH - reqH) / 2, w: reqW, h: reqH };
-        const x0 = Math.max(0, Math.min(sheetW, raw.x)), y0 = Math.max(0, Math.min(sheetH, raw.y));
-        const clipped: RectMm = { x: x0, y: y0, w: Math.max(0, Math.min(sheetW, raw.x + raw.w) - x0), h: Math.max(0, Math.min(sheetH, raw.y + raw.h) - y0) };
-        const covered = coverImgRect(raw, photo.widthPx, photo.heightPx, offsetFor(photo.id));
-        const effectiveDpi = Math.max(1, photo.widthPx) / (covered.imgRect.w / MM_PER_INCH);
-        const dpi = Math.min(PRINT_MAX_DPI, Math.max(1, effectiveDpi));
-        pushSheet([{
-          cellId: `p${p.toString()}-c0-${photo.id}`, photoId: photo.id, photoName: photo.name,
-          trimRect: clipped, requestedTrimRect: raw, bleedRect: clipped, imgRect: covered.imgRect, rotationDeg: 0, cropOffset: offsetFor(photo.id), isCropped: true, effectiveDpi,
-          targetBleedPixels: { width: Math.max(1, Math.round((clipped.w / MM_PER_INCH) * dpi)), height: Math.max(1, Math.round((clipped.h / MM_PER_INCH) * dpi)) },
-        }], input.cutMarks);
+        const cell = buildCell(`p${p.toString()}-c0-${photo.id}`, photo, raw, bleedMm, false, turnsToFit(reqW, reqH, photo), offsetFor(photo.id));
+        pushSheet([clipCellToSheet(cell, sheetW, sheetH)], input.cutMarks);
       }
     } else {
-      const perPage = input.arrangement === 'copies' && input.copies !== 'fill-sheet' ? Math.min(input.copies, maxSlots.length) : maxSlots.length;
+      const perPage = Math.min(wanted, maxSlots.length);
       for (let p = 0; p < Math.max(1, Math.ceil(items.length / perPage)); p += 1) {
         const slice = items.slice(p * perPage, (p + 1) * perPage), slots = maxSlots.slice(0, slice.length);
         const maxX = Math.max(...slots.map((s) => s.rect.x + s.rect.w)), maxY = Math.max(...slots.map((s) => s.rect.y + s.rect.h));
         const dx = box.x + (box.w - maxX) / 2, dy = box.y + (box.h - maxY) / 2;
         pushSheet(slice.map((photo, idx) => {
           const s = slots[idx]!, rect = { x: s.rect.x + dx, y: s.rect.y + dy, w: s.rect.w, h: s.rect.h };
-          const rot = input.arrangement === 'pack' ? (Math.abs(rect.w - rect.h) > EPS && (rect.w > rect.h) !== (photo.widthPx > photo.heightPx)) : s.rotated;
-          return buildCell(`p${p.toString()}-c${idx.toString()}-${photo.id}`, photo, rect, bleedMm, false, rot ? 90 : 0, offsetFor(photo.id));
+          const rot = photos.length > 1 ? turnsToFit(rect.w, rect.h, photo) : s.rotated ? 90 : 0;
+          return buildCell(`p${p.toString()}-c${idx.toString()}-${photo.id}`, photo, rect, bleedMm, false, rot, offsetFor(photo.id));
         }), input.cutMarks);
       }
     }
   } else {
     const perPage = Math.max(1, input.arrangement === 'single' ? 1 : input.copies === 'fill-sheet' ? 4 : input.copies);
-    const items = input.arrangement === 'pack' ? photos : Array.from({ length: perPage }, () => primary);
+    const items = input.arrangement !== 'copies' ? photos : Array.from({ length: perPage }, () => primary);
     const baseMargin = input.mode === 'fit'
-      ? Math.max(printerMarginMm, Math.min(maxMarginMm(sheetW, sheetH), input.fitMarginMm))
+      ? Math.max(0, Math.min(maxMarginMm(sheetW, sheetH), input.fitMarginMm))
       : perPage > 1 && (input.cutMarks || bleedMm > 0) ? Math.max(printerMarginMm, bleedMm + 5) : printerMarginMm;
     const gap = perPage > 1 ? Math.max(bleedMm * 2 + (input.cutMarks ? 4 : 2), input.cutMarks ? 6 : (input.mode === 'fill' && baseMargin === 0 ? 0 : 4)) : 0;
     const aw = sheetW - baseMargin * 2, ah = sheetH - baseMargin * 2;
     const [cols, rows] = perPage <= 1 ? [1, 1] : perPage === 2 ? (aw >= ah ? [2, 1] : [1, 2]) : perPage === 4 ? [2, 2] : perPage === 6 ? (aw >= ah ? [3, 2] : [2, 3]) : [3, 3];
     const cellW = Math.max(4, (aw - gap * (cols - 1)) / cols), cellH = Math.max(4, (ah - gap * (rows - 1)) / rows);
-    const tightFit = input.mode === 'fit' && input.arrangement !== 'pack';
+    const tightFit = input.mode === 'fit' && photos.length === 1;
     const aspect = primary.widthPx / Math.max(1, primary.heightPx);
     const fw = tightFit ? Math.min(cellW, cellH * aspect) : cellW, fh = tightFit ? fw / aspect : cellH;
     const sx = tightFit ? (sheetW - (cols * fw + (cols - 1) * gap)) / 2 : baseMargin;
@@ -428,8 +443,7 @@ export function computePrintDocumentPlan(input: PrintPlanInput): PrintDocumentPl
     for (let p = 0; p < Math.max(1, Math.ceil(items.length / perPage)); p += 1) {
       pushSheet(items.slice(p * perPage, (p + 1) * perPage).map((photo, idx) => {
         const rect: RectMm = { x: sx + (idx % cols) * (fw + gap), y: sy + Math.floor(idx / cols) * (fh + gap), w: fw, h: fh };
-        const rot = input.arrangement === 'pack' && Math.abs(fw - fh) > EPS && (fw > fh) !== (photo.widthPx > photo.heightPx);
-        return buildCell(`p${p.toString()}-c${idx.toString()}-${photo.id}`, photo, rect, input.mode === 'fill' ? bleedMm : 0, input.mode === 'fit', rot ? 90 : 0, offsetFor(photo.id));
+        return buildCell(`p${p.toString()}-c${idx.toString()}-${photo.id}`, photo, rect, input.mode === 'fill' ? bleedMm : 0, input.mode === 'fit', turnsToFit(fw, fh, photo), offsetFor(photo.id));
       }), input.cutMarks);
     }
     printWidthMm = pages[0]?.cells[0]?.trimRect.w ?? sheetW;
@@ -440,7 +454,7 @@ export function computePrintDocumentPlan(input: PrintPlanInput): PrintDocumentPl
   return {
     pages, sheetWidthMm: sheetW, sheetHeightMm: sheetH, sheetOrientation, bleedMm, isEdgeToEdgeBleedSheet,
     printWidthMm, printHeightMm, totalPlacedPhotos: allCells.length,
-    isCropped: allCells.some((c) => c.isCropped), overflowsPaper,
+    isCropped: allCells.some((c) => c.isCropped), overflowsPaper, reachesPrinterMargin,
     canShowCutMarks: isEdgeToEdgeBleedSheet || allCells.length > 1 || pages.some((p) => buildSheetCutMarks(p.cells, p.mediaWidthMm, p.mediaHeightMm).length > 0),
     sharpness: evaluatePrintSharpness(allCells, input.displayUnit),
   };

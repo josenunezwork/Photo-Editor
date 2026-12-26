@@ -1,7 +1,8 @@
 import type { PixelBuffer } from './exportFormats';
 import { applyPaperSoftProof, applyPrintShadowLift, renderPrintCellPixels } from './printPixels';
-import { buildPrintPdf, type PrintPdfImageAsset } from './printPdf';
-import type { PrintDocumentPlan, PrintPaperStock, PrintPlacedCell } from './printPlan';
+import { buildPrintPdf, pdfFontCanSpell, printTextBoxMm, printTextKey, type PrintPdfImageAsset } from './printPdf';
+import { PRINT_MAX_DPI } from './printLayout';
+import { MM_PER_INCH, type PrintDocumentPlan, type PrintPaperStock, type PrintPlacedCell } from './printPlan';
 import { srgbIccProfile } from './srgbProfile';
 
 export interface PrintWorkerSourceEntry { readonly photoId: string; readonly blob: Blob; }
@@ -29,12 +30,14 @@ async function compressFlate(bytes: Uint8Array): Promise<{ readonly bytes: Uint8
 }
 
 async function decodeBlob(blob: Blob, maxEdge?: number): Promise<PixelBuffer> {
-  const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none' });
+  // Converted to sRGB, the profile the PDF names: a phone's Display P3 photo would otherwise print dull.
+  const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'default', imageOrientation: 'from-image' });
   try {
     const s = maxEdge && Math.max(bmp.width, bmp.height) > maxEdge ? maxEdge / Math.max(bmp.width, bmp.height) : 1;
     const w = Math.max(1, Math.round(bmp.width * s)), h = Math.max(1, Math.round(bmp.height * s));
     const ctx = new OffscreenCanvas(w, h).getContext('2d');
     if (!ctx) throw new Error('Print rendering context is unavailable.');
+    ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(bmp, 0, 0, w, h);
     const img = ctx.getImageData(0, 0, w, h);
     return { width: img.width, height: img.height, data: new Uint8Array(img.data.buffer) };
@@ -49,6 +52,25 @@ async function encodeJpeg(pixels: PixelBuffer, quality: number): Promise<Blob> {
   if (!ctx) throw new Error('Print encoding context is unavailable.');
   ctx.putImageData(new ImageData(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height), 0, 0);
   return canvas.convertToBlob({ type: 'image/jpeg', quality });
+}
+
+/** Draws words the PDF font cannot spell with the device's own letters, at 300 dpi, black on the white sheet. */
+async function drawPrintText(text: string, wMm: number, fontSizePt: number): Promise<PrintPdfImageAsset> {
+  const box = printTextBoxMm(wMm, fontSizePt), perMm = PRINT_MAX_DPI / MM_PER_INCH;
+  const width = Math.max(1, Math.round(box.w * perMm)), height = Math.max(1, Math.round(box.h * perMm));
+  const canvas = new OffscreenCanvas(width, height), ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Print text context is unavailable.');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = '#2e2e2e';
+  const size = (fontSizePt / 72) * PRINT_MAX_DPI;
+  ctx.font = `${size.toFixed(1)}px Helvetica, Arial, sans-serif`;
+  const letters = [...text];
+  let shown = text;
+  while (letters.length > 1 && ctx.measureText(shown).width > width) { letters.pop(); shown = `${letters.join('').trimEnd()}…`; }
+  ctx.fillText(shown, 0, size * 0.98);
+  const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.95 });
+  return { id: `text|${printTextKey(text, wMm, fontSizePt)}`, jpegBytes: new Uint8Array(await blob.arrayBuffer()), width, height };
 }
 
 const cellKey = (c: PrintPlacedCell, lift: boolean, stock: PrintPaperStock) =>
@@ -122,8 +144,17 @@ scope.onmessage = (event) => {
 
       const assets: PrintPdfImageAsset[] = [];
       for (const [id, e] of assetBlobs) assets.push({ id, jpegBytes: new Uint8Array(await e.blob.arrayBuffer()), width: e.width, height: e.height });
+      const textAssetMap: Record<string, string> = {};
+      for (const words of req.plan.pages.flatMap((p) => [p.header, ...p.cells.map((c) => c.caption)])) {
+        if (!words || pdfFontCanSpell(words.text)) continue;
+        const key = printTextKey(words.text, words.w, words.fontSizePt);
+        if (Object.hasOwn(textAssetMap, key)) continue;
+        const drawn = await drawPrintText(words.text, words.w, words.fontSizePt);
+        assets.push(drawn);
+        textAssetMap[key] = drawn.id;
+      }
       const icc = await compressFlate(srgbIccProfile());
-      const pdfBytes = buildPrintPdf({ plan: req.plan, assets, cellAssetMap, colorProfile: icc.bytes, colorProfileFlate: icc.flate });
+      const pdfBytes = buildPrintPdf({ plan: req.plan, assets, cellAssetMap, textAssetMap, colorProfile: icc.bytes, colorProfileFlate: icc.flate });
       const buffer = pdfBytes.slice().buffer;
       scope.postMessage({ kind: 'pdf-ready', bytes: buffer }, [buffer]);
     } catch (error) {

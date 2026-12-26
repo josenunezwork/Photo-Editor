@@ -32,6 +32,8 @@ import { useDialogVisit } from './useDialogVisit';
 
 const PREVIEW_MAX_EDGE = 1200;
 const PROGRESS_DELAY_MS = 1000;
+/** Exact size that keeps the photo's own shape: typing one side sets the other, so nothing is cropped. */
+const PHOTO_SHAPE = 'photo-shape';
 type PrintSourceChoice = 'current' | 'chosen' | 'project';
 type PrintBusyKind = 'idle' | 'print' | 'pdf';
 
@@ -110,6 +112,7 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
   }, [doc, linkedRefId, projectCtx, sourceChoice]);
 
   const primary = activePhotos[0]!, isMulti = activePhotos.length > 1;
+  const photoShape = Math.max(0.05, primary.widthPx / Math.max(1, primary.heightPx));
   const initial = useMemo(() => loadLastPrintChoice(), []);
   const initialUnit: PrintUnit = initial.unit ?? sheetUnit(initial.paper);
   const initOrient = defaultPrintOrientation(primary.widthPx, primary.heightPx, initial.copies);
@@ -128,9 +131,11 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
   const [unit, setUnit] = useState<PrintUnit>(initialUnit);
   const [printerMarginMm, setPrinterMarginMm] = useState(() => defaultPrinterMarginMm(initial.paper, initialUnit));
   const [fitMarginMm, setFitMarginMm] = useState(() => initial.marginMm !== undefined ? Math.min(initial.marginMm, maxMarginMm(initDim.widthMm, initDim.heightMm)) : defaultFitMarginForSheet(initial.paper, initialUnit));
-  const [exactPresetId, setExactPresetId] = useState(() => initial.exactPresetId ?? (initial.exactWidthMm !== undefined ? 'custom' : defaultExactPresetId(initialUnit)));
+  const [exactPresetId, setExactPresetId] = useState(() => initial.exactPresetId ?? (initial.exactWidthMm !== undefined ? PHOTO_SHAPE : defaultExactPresetId(initialUnit)));
   const [exactWidthMm, setExactWidthMm] = useState(() => initial.exactWidthMm ?? initPresetDim.widthMm);
-  const [exactHeightMm, setExactHeightMm] = useState(() => initial.exactHeightMm ?? (initial.exactWidthMm !== undefined ? initial.exactWidthMm / Math.max(0.05, primary.widthPx / Math.max(1, primary.heightPx)) : initPresetDim.heightMm));
+  const [exactHeightMm, setExactHeightMm] = useState(() => initial.exactHeightMm ?? (initial.exactWidthMm !== undefined ? initial.exactWidthMm / photoShape : initPresetDim.heightMm));
+  const keepsShape = exactPresetId === PHOTO_SHAPE && !isMulti;
+  const exactH = keepsShape ? exactWidthMm / photoShape : exactHeightMm;
   const [draftW, setDraftW] = useState<number | null>(null);
   const [draftH, setDraftH] = useState<number | null>(null);
   const [sizeNotice, setSizeNotice] = useState<string | null>(null);
@@ -153,7 +158,7 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
   const [errorText, setErrorText] = useState<string | null>(null);
 
   const editedRef = useRef(false), jobAbortRef = useRef<AbortController | null>(null), busyRef = useRef<PrintBusyKind>('idle');
-  const resolvedRef = useRef(new Set<string>()), inFlightRef = useRef(new Set<string>());
+  const resolvedRef = useRef(new Set<string>()), sharpRef = useRef(new Set<string>()), inFlightRef = useRef(new Set<string>());
   const managedUrlsRef = useRef(new Set<string>()), proofUrlsRef = useRef(new Set<string>()), sheetUrlsRef = useRef(new Set<string>());
 
   useEffect(() => {
@@ -190,12 +195,13 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
     photos: activePhotos, sheet, customSheetMm, orientation,
     autoSheetOrientation: (effectiveArr === 'pack' || effectiveArr === 'contact') && !orientationPinned,
     arrangement: effectiveArr, mode, printerMarginMm, fitMarginMm,
-    exactWidthMm: draftW ?? exactWidthMm, exactHeightMm: draftH ?? exactHeightMm, copies,
+    exactWidthMm: draftW ?? (keepsShape && draftH !== null ? draftH * photoShape : exactWidthMm),
+    exactHeightMm: draftH ?? (keepsShape && draftW !== null ? draftW / photoShape : exactH), copies,
     contactCols: contactGrid.cols, contactRows: contactGrid.rows, contactShowNames,
     projectTitle: sourceChoice !== 'current' ? projectCtx?.project.name : undefined,
     bleed: effectiveBleed, cutMarks: cutMarks && effectiveArr !== 'contact',
     displayUnit: mode === 'exact' ? unit : sheetUnit(sheet, unit), cropOffsets,
-  }), [activePhotos, contactGrid.cols, contactGrid.rows, contactShowNames, copies, cropOffsets, customSheetMm, cutMarks, draftH, draftW, effectiveArr, effectiveBleed, exactHeightMm, exactWidthMm, fitMarginMm, mode, orientation, orientationPinned, printerMarginMm, projectCtx?.project.name, sheet, sourceChoice, unit]);
+  }), [activePhotos, contactGrid.cols, contactGrid.rows, contactShowNames, copies, cropOffsets, customSheetMm, cutMarks, draftH, draftW, effectiveArr, effectiveBleed, exactH, exactWidthMm, fitMarginMm, keepsShape, mode, orientation, orientationPinned, photoShape, printerMarginMm, projectCtx?.project.name, sheet, sourceChoice, unit]);
 
   const safePage = Math.max(0, Math.min(plan.pages.length - 1, pageIndex));
   const currentPage = plan.pages[safePage];
@@ -205,23 +211,26 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
     if (!visiblePhotoKey || !projectCtx) return undefined;
     const controller = new AbortController(), inFlight = inFlightRef.current;
     const ids = visiblePhotoKey.split('\0').filter(Boolean);
-    const needed = ids.filter((id) => id !== doc?.id && id !== linkedRefId && !resolvedRef.current.has(id) && !inFlight.has(id))
+    // A stored thumbnail is enough for a small cell; a few large prints show the photo itself.
+    const sharp = ids.length <= 4, done = sharp ? sharpRef.current : resolvedRef.current;
+    const needed = ids.filter((id) => id !== doc?.id && id !== linkedRefId && !done.has(id) && !inFlight.has(id))
       .map((id) => projectCtx.allRefs.find((r) => r.id === id)).filter((r): r is NonNullable<typeof r> => Boolean(r));
     if (needed.length === 0) return undefined;
     for (const r of needed) inFlight.add(r.id);
     void loadProjectPreviewBlobs(needed, {
-      maxEdge: ids.length > 4 ? 480 : PREVIEW_MAX_EDGE, signal: controller.signal,
-      onBatch: (batch) => {
+      maxEdge: sharp ? PREVIEW_MAX_EDGE : 480, sharp, signal: controller.signal,
+      onBatch: (batch, from) => {
         if (controller.signal.aborted) return;
         const nextUrls: Record<string, string> = {};
         for (const [id, blob] of Object.entries(batch)) {
           const u = URL.createObjectURL(blob); managedUrlsRef.current.add(u); nextUrls[id] = u; resolvedRef.current.add(id);
+          if (sharp && from === 'photo') sharpRef.current.add(id);
         }
         setBaseUrls((p) => ({ ...p, ...nextUrls })); setBaseBlobs((p) => ({ ...p, ...batch }));
       },
     }).then(({ failedIds }) => {
       if (controller.signal.aborted || failedIds.length === 0) return;
-      for (const id of failedIds) resolvedRef.current.add(id);
+      for (const id of failedIds) { resolvedRef.current.add(id); sharpRef.current.add(id); }
       setUnavailableIds((p) => new Set([...p, ...failedIds]));
     }).finally(() => { for (const r of needed) inFlight.delete(r.id); });
     return () => { controller.abort(); for (const r of needed) inFlight.delete(r.id); };
@@ -229,9 +238,9 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
 
   useEffect(() => {
     if (!paperProof && !shadowLift) { replaceUrls(proofUrlsRef.current, {}); setProofUrls({}); return undefined; }
-    if (!currentPage) return undefined;
+    if (!visiblePhotoKey) return undefined;
     const controller = new AbortController();
-    const ids = [...new Set(currentPage.cells.map((c) => c.photoId))];
+    const ids = visiblePhotoKey.split('\0');
     const items = ids.map((id) => ({ photoId: id, blob: baseBlobs[id] ?? (baseUrls[id]?.startsWith('data:') ? dataUrlToBlob(baseUrls[id]!) : null) }))
       .filter((e): e is { readonly photoId: string; readonly blob: Blob } => Boolean(e.blob));
     if (items.length === 0) return undefined;
@@ -239,7 +248,7 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
       .then((reply) => { if (!controller.signal.aborted && reply) setProofUrls(replaceUrls(proofUrlsRef.current, reply.blobs)); })
       .catch(() => undefined);
     return () => { controller.abort(); };
-  }, [baseBlobs, baseUrls, currentPage, paperProof, paperStock, shadowLift]);
+  }, [baseBlobs, baseUrls, visiblePhotoKey, paperProof, paperStock, shadowLift]);
 
   const isSquare = sheet === 'square-15' || sheet === 'square-20' || sheet === 'square-8-in';
   useEffect(() => {
@@ -357,7 +366,7 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[12px]">
               <span className="numeric font-medium text-primary" data-print-size-summary="">{summaryLine}</span>
               <div className="flex items-center gap-2">
-                {plan.overflowsPaper ? <span className="text-[11px] text-ask">{COPY.overflowHint}</span> : plan.isCropped ? <span className="text-[11px] text-secondary">{COPY.dragCropHint}</span> : null}
+                {plan.overflowsPaper ? <span className="text-[11px] text-ask">{COPY.overflowHint}</span> : plan.reachesPrinterMargin ? <span className="text-[11px] text-secondary">{COPY.marginHint}</span> : plan.isCropped ? <span className="text-[11px] text-secondary">{COPY.dragCropHint}</span> : null}
                 {hasCropShift && plan.isCropped ? (
                   <button className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-primary hover:bg-hover" onClick={() => setCropOffsets({})} type="button"><RotateCcw size={11} />{COPY.centerCrop}</button>
                 ) : null}
@@ -377,7 +386,7 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Switch checked={paperProof} label={COPY.lookOnPaper} onChange={(e) => setPaperProof(e.target.checked)} />
                 {paperProof || shadowLift ? (
-                  <ToggleGroup items={[{ label: 'Glossy', value: 'glossy' }, { label: 'Matt', value: 'matt' }, { label: 'Plain', value: 'plain' }]} label={COPY.paperStock} onValueChange={(v) => { if (v === 'glossy' || v === 'matt' || v === 'plain') setPaperStock(v); }} value={paperStock} />
+                  <ToggleGroup items={[{ label: 'Glossy', value: 'glossy' }, { label: 'Matte', value: 'matt' }, { label: 'Plain', value: 'plain' }]} label={COPY.paperStock} onValueChange={(v) => { if (v === 'glossy' || v === 'matt' || v === 'plain') setPaperStock(v); }} value={paperStock} />
                 ) : null}
               </div>
               {paperProof || shadowLift ? (
@@ -459,7 +468,7 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
               </div>
             ) : null}
 
-            {!plan.isEdgeToEdgeBleedSheet ? (
+            {!plan.isEdgeToEdgeBleedSheet && (mode !== 'fit' || effectiveArr === 'contact') ? (
               <MarginRow defaultValue={defaultPrinterMarginMm(sheet, unit)} label={COPY.printerMargin} max={pmMax} onChange={(v) => setPrinterMarginMm(Math.max(0, Math.round(Math.round(v / pmStep) * pmStep * 100) / 100))} step={pmStep} value={printerMarginMm} valueLabel={formatPrinterMargin(printerMarginMm, paperUnitNow, COPY.borderless)} />
             ) : null}
           </div>
@@ -481,16 +490,20 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
                     <Select className="min-w-0 flex-1" label={COPY.presetSize} onChange={(id) => {
                       editedRef.current = true; setExactPresetId(id); setDraftW(null); setDraftH(null); setSizeNotice(null);
                       const p = PRINT_SIZE_PRESETS.find((x) => x.id === id);
-                      if (!p) return;
+                      if (!p) { setExactHeightMm(exactH); return; }
                       const d = orientedPresetMm(p, primary.widthPx, primary.heightPx);
                       setExactWidthMm(d.widthMm); setExactHeightMm(d.heightMm); setUnit(p.unit);
-                    }} options={[...PRINT_SIZE_PRESETS.map((p) => ({ value: p.id, label: p.label })), { value: 'custom', label: COPY.customSize }]} value={exactPresetId} />
+                    }} options={[...PRINT_SIZE_PRESETS.map((p) => ({ value: p.id, label: p.label })), ...(isMulti ? [] : [{ value: PHOTO_SHAPE, label: COPY.photoShape }]), { value: 'custom', label: COPY.customSize }]} value={isMulti && exactPresetId === PHOTO_SHAPE ? 'custom' : exactPresetId} />
                     <UnitToggle onChange={(next) => { editedRef.current = true; setDraftW(null); setDraftH(null); setSizeNotice(null); setUnit(next); }} value={unit} />
                   </div>
                   <SizePairInputs
-                    height={roundedUnitInput(exactHeightMm, unit)} max={maxDim} min={unit === 'cm' ? 1 : 0.4} notice={sizeNotice} onClamp={setSizeNotice} unit={unit} width={roundedUnitInput(exactWidthMm, unit)}
-                    onCommitW={(v) => { editedRef.current = true; setExactPresetId('custom'); setDraftW(null); setSizeNotice(null); setExactWidthMm(Math.max(10, unitToMm(v, unit))); }}
-                    onCommitH={(v) => { editedRef.current = true; setExactPresetId('custom'); setDraftH(null); setSizeNotice(null); setExactHeightMm(Math.max(10, unitToMm(v, unit))); }}
+                    height={roundedUnitInput(exactH, unit)} max={maxDim} min={unit === 'cm' ? 1 : 0.4} notice={sizeNotice} onClamp={setSizeNotice} unit={unit} width={roundedUnitInput(exactWidthMm, unit)}
+                    onCommitW={(v) => { editedRef.current = true; if (!keepsShape) setExactPresetId('custom'); setDraftW(null); setSizeNotice(null); setExactWidthMm(Math.max(10, unitToMm(v, unit))); }}
+                    onCommitH={(v) => {
+                      editedRef.current = true; setDraftH(null); setSizeNotice(null);
+                      const mm = Math.max(10, unitToMm(v, unit));
+                      if (keepsShape) setExactWidthMm(mm * photoShape); else { setExactPresetId('custom'); setExactHeightMm(mm); }
+                    }}
                     onDraftW={(v) => setDraftW(v === null ? null : Math.max(10, unitToMm(v, unit)))}
                     onDraftH={(v) => setDraftH(v === null ? null : Math.max(10, unitToMm(v, unit)))}
                   />
@@ -499,8 +512,8 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
                       editedRef.current = true;
                       const p = PRINT_SIZE_PRESETS.find((x) => x.id === exactPresetId);
                       setSheet(p?.matchingSheet ?? 'custom');
-                      if (!p?.matchingSheet) setCustomSheetMm({ widthMm: exactWidthMm, heightMm: exactHeightMm });
-                      setOrientation(exactWidthMm >= exactHeightMm ? 'landscape' : 'portrait'); setOrientationPinned(true); setPrinterMarginMm(0);
+                      if (!p?.matchingSheet) setCustomSheetMm({ widthMm: exactWidthMm, heightMm: exactH });
+                      setOrientation(exactWidthMm >= exactH ? 'landscape' : 'portrait'); setOrientationPinned(true); setPrinterMarginMm(0);
                     }} type="button">{COPY.matchPaperToPrint}</button>
                   ) : null}
                 </div>
