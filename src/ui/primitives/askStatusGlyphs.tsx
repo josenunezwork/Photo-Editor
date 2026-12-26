@@ -1,6 +1,7 @@
 import { ASK_CROSS_PATH, ASK_RING_RADIUS, ASK_TICK_PATH, askGlyphStrokeWidth, type AskGlyphSize } from './askSpark';
 import { useRef } from 'react';
-import { MOTION_MS, useSvgLoopsPauseWhenHidden } from './motion';
+import { MOTION_MS } from './motion';
+import { useSvgLoopsPauseWhenHidden } from './svgLoops';
 import { usePrefersReducedMotion } from './compareSplit';
 
 export { ASK_CROSS_PATH, ASK_TICK_PATH } from './askSpark';

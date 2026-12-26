@@ -1,6 +1,8 @@
 import { subscribeLocalProjectWrites } from '@/lib/library/libraryNotifications';
 import { matchesProjectPhotoHead, projectPhotoHead, type ProjectPhotoConflictOrigin, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { operationNotificationPolicy, shownEverywhere } from '@/lib/platform/notifications';
+import { unseenLosses } from '@/lib/project/layersLeftOut';
 import type { Document } from '@/model/Document';
 import { DocumentIdentityWeakMap } from '@/model/selectionMask8';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -43,13 +45,28 @@ export const detachedProjectPhotos = new Map<string, ProjectDocumentLink & { pro
 export const useProjectDocumentLinkStore = create<{ epoch: number; fileCopyRequest: Document | null }>(() => ({
   epoch: 0, fileCopyRequest: null,
 }));
-const toldOf8BitSave = new Set<string>();
+const toldOfLoss = new Set<string>();
 
-/** Says, on the first project save of each open 16-bit photo, that the project's copy holds 8: the save itself looks complete. */
-export function tellOf8BitProjectSave(document: Document, showToast: CanvasActions['showToast'] | undefined): void {
-  if (document.bitDepth !== 16 || !showToast || toldOf8BitSave.has(document.id)) return;
-  toldOf8BitSave.add(document.id);
-  showToast(PROJECT_LINKED_COPY.savedIn8Bit, 'info');
+/** What a project's copy of this photo holds less than its own file, though both look the same. */
+export function unseenLossNotes({ bitDepth, id }: Document): string[] {
+  const loss = unseenLosses.get(id), notes: string[] = [];
+  if (loss?.bits) notes.push(PROJECT_LINKED_COPY.runSavedIn8Bit(loss.bits));
+  else if (bitDepth === 16) notes.push(PROJECT_LINKED_COPY.savedIn8Bit);
+  if (loss?.editing) notes.push(PROJECT_LINKED_COPY.savedLessEditable);
+  return notes;
+}
+
+/** Says that on the first project save of each open photo: the save itself looks complete. */
+export function tellOfUnseenLoss(document: Document, showToast: CanvasActions['showToast'] | undefined): void {
+  const notes = unseenLossNotes(document);
+  if (notes.length === 0 || !showToast || toldOfLoss.has(document.id)) return;
+  toldOfLoss.add(document.id);
+  // The photo of a run closes at once, and a notice that belongs to it would go with it.
+  const policy = unseenLosses.has(document.id) && shownEverywhere(operationNotificationPolicy(null, 'info'), 'saved-by-run');
+  for (const note of notes) {
+    if (policy) showToast(note, 'info', undefined, undefined, policy);
+    else showToast(note, 'info');
+  }
 }
 
 const localHeads = new WeakMap<ProjectDocumentLink, { head: ProjectPhotoHead; versionIds: string[] }>();

@@ -4,6 +4,7 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import './askThread.css';
 import { ASK_THREAD_SCROLL_COPY } from './askThreadScrollCopy';
 import { useAskThreadScroll } from './useAskThreadScroll';
+import { DoorMark } from '@/ui/primitives/DoorMark';
 import { MOTION_MS } from '@/ui/primitives/motion';
 
 const MO = { exit: MOTION_MS.exit } as const;
@@ -48,7 +49,7 @@ export function AskThreadScrollCues({ active }: { active: boolean }) {
       <button type="button" data-ask-latest-pill="true" data-state={visible ? 'open' : 'closed'} tabIndex={visible ? 0 : -1} aria-hidden={visible ? undefined : true}
         aria-label={unseen ? ASK_THREAD_SCROLL_COPY.latestUnseen : ASK_THREAD_SCROLL_COPY.latest} onClick={toLatest}
         className="btn focus-ring mo-press floating-material pointer-events-auto inline-flex h-6 items-center gap-1.5 rounded-full border border-border px-2 text-secondary hover:text-primary">
-        {unseen ? <span data-ask-latest-dot="true" aria-hidden="true" className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--ask)' }} /> : null}
+        {unseen ? <DoorMark data-ask-latest-dot="true" /> : null}
         <ChevronDown aria-hidden="true" size={12} strokeWidth={1.5} absoluteStrokeWidth />
       </button>
     </div> : null}

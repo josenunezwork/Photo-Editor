@@ -22,7 +22,7 @@ import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { assertSnapshotResourcePixels, snapshotRgbaToMask } from '@/ui/canvas/snapshot/snapshotEncode';
 import { uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydration';
 import { projectDocumentsAtOpen, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
-import { installPreparedReopen, prepareContextReopen } from './contextRestoreSource';
+import { readLayers } from './layeredFile';
 import { recordOpenedLayers } from './openedLayers';
 import { readRevertToSavedRefusal, REVERT_COPY, savedRevertSource, type SavedRevertFile, type SavedRevertSource } from './savedRevertSource';
 
@@ -123,24 +123,13 @@ async function reloadFile(
     admit(document);
     return { document, savedSelections: [] };
   }
-  const prepared = await prepareContextReopen(saved, { maxTextureSize });
-  if (prepared.kind !== 'layers') throw new Error('The saved file did not open as layers.');
+  const { close, document, savedSelections, upload } = await readLayers(saved, maxTextureSize);
   try {
-    const selections = await prepared.readSelections?.();
-    let source = prepared.document;
-    if (saved.kind === 'photoshop') {
-      const { createRasterSourceProvenance } = await import('@/lib/image/sourceProvenance');
-      const sourceProvenance = await createRasterSourceProvenance(saved.file, 'open', await saved.file.arrayBuffer());
-      source = { ...source, layers: source.layers.map((layer) => (layer.type === 'raster' ? { ...layer, sourceProvenance } : layer)) };
-    }
-    const { document: remapped } = remapImportedDocumentIds(source);
-    const document = selections ? selections.select(remapped) : remapped;
     admit(document);
-    for (const layer of document.layers) onCreated(layer.id);
-    installPreparedReopen(prepared, document, compositor);
-    return { document, savedSelections: selections?.saved ?? [] };
+    upload(compositor, onCreated);
+    return { document, savedSelections };
   } finally {
-    prepared.close();
+    close();
   }
 }
 

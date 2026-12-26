@@ -2,6 +2,7 @@ import type {
   AutomationJobTargetResult,
   AutomationJobTargetResultsReadResult,
 } from '@/lib/automation/project/jobs/targetResultsSnapshot';
+import { savedCopyNotes } from '@/lib/project/layersLeftOut';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import { storedRunReason } from './storedRunReason';
@@ -44,8 +45,10 @@ export function automationJobTargetResultReason(row: AutomationJobTargetResult):
       : row.evidence === 'mismatched' ? copy.mismatchedEvidence : row.reason ?? copy.noReason;
 }
 
-/** The same reason on screen, in plain words. `stored` is the saved text when it has none, for Details. */
+/** The same reason on screen, in plain words, or what the saved copy lost. `stored` is the saved text when it has none, for Details. */
 export function automationJobTargetResultShownReason(row: AutomationJobTargetResult): { readonly text: string; readonly stored: string | null } {
+  const lost = row.savedAs && savedCopyNotes.get(row.savedAs);
+  if (lost) return { text: lost, stored: null };
   if (row.evidence !== 'matched' || row.reason === null) return { text: automationJobTargetResultReason(row), stored: null };
   const reason = storedRunReason(row.reason, row.status === 'skipped' ? 'photo' : 'uncertain-photo');
   return { text: reason.text, stored: reason.known ? null : reason.stored };

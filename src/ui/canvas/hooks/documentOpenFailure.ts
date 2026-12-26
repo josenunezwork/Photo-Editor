@@ -23,11 +23,11 @@ function isStalledDecode(error: unknown): error is Error & { readonly fileName: 
   return error instanceof Error && error.name === 'ImageDecodeStalledError' && typeof (error as { fileName?: unknown }).fileName === 'string';
 }
 
-/** A multi-file Place stops when its document is closed or replaced, or has an edit open; name what was left out. */
-export function placeBatchStoppedMessage(names: readonly string[], editOpen: boolean): string {
+/** A multi-file Place stops when its document is closed or replaced, has an edit open, or its step is undone; name what was left out. */
+export function placeBatchStoppedMessage(names: readonly string[], editOpen: boolean, undone = false): string {
   const shown = names.slice(0, 3).join(', ');
   const more = names.length > 3 ? ` and ${(names.length - 3).toString()} more` : '';
-  const because = editOpen ? 'an edit on the photo is still open' : 'the document changed';
+  const because = undone ? 'you pressed Undo' : editOpen ? 'an edit on the photo is still open' : 'the document changed';
   return `${names.length.toString()} ${names.length === 1 ? 'file was' : 'files were'} not placed because ${because}: ${shown}${more}.${editOpen ? ' Finish or cancel the edit, then try again.' : ''}`;
 }
 

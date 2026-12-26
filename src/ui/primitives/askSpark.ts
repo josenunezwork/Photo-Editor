@@ -68,6 +68,3 @@ export const ASK_SPARK_PATH = askSparkPath(8, 8, ASK_RING_RADIUS);
 
 /** The spark in a glyph's top-right corner: where Ask acts. Tips at 1.5 and 14.5, the edge of the ink box. */
 export const ASK_CORNER_SPARK = askSparkPath(12, 4, 2.5);
-
-/** The small spark beside another mark: a draft is waiting. */
-export const ASK_SATELLITE_SPARK = askSparkPath(13, 3, 1.5);
