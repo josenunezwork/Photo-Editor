@@ -8,7 +8,7 @@ import type { FrameSize } from '@/lib/document/canvasFrame';
 import { arrowText, dimensionText } from '@/lib/shell/copyFormat';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { Checkbox, Dialog, DraftNumberInput, ToggleGroup, TooltipIconButton } from '@/ui/primitives';
+import { Checkbox, Dialog, DraftNumberInput, Slider, ToggleGroup, TooltipIconButton } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
@@ -18,7 +18,7 @@ import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetStyle } from './photoSheet';
 import { SizeFacts } from './SizeFacts';
 import { useCarvedSample } from './useCarvedSample';
 import {
-  displayInUnit, isPrintUnit, MAX_SIZE_DPI, pixelsPerUnit, readSizeEntry, RESAMPLE_ITEMS, resampleSentence, resolutionForPrint, scaleText,
+  DEFAULT_DETAIL_CRISPNESS, displayInUnit, isEnlarging, isPrintUnit, MAX_SIZE_DPI, pixelsPerUnit, readSizeEntry, RESAMPLE_ITEMS, resampleSentence, resolutionForPrint, scaleText,
   SIZE_UNIT_ITEMS, SIZE_UNIT_NAMES, sizeWithSide, withResolution, type PrintedSize, type ResampleMethod, type SizeUnit,
 } from './sizeDialogModel';
 import { useDialogVisit } from './useDialogVisit';
@@ -31,14 +31,17 @@ const SIZE_ONLY_COPY = {
   link: 'Keep proportions',
   unlinked: 'Proportions unlinked',
   resample: 'Resample',
+  detail: 'Detail',
+  natural: 'Natural',
+  crisp: 'Crisp',
   sameSize: 'Change the width, height or resolution first.',
   unchanged: 'Change the width or height first.',
   paperOnly: 'The pixels stay as they are. Only the print size changes.',
   pixelsHeld: 'Turn on Resample to use this',
 } as const;
 
-/** What the dialog asks for. `dpi` and `sampling` are named only when the person changed them. */
-export interface ImageSizeChange extends FrameSize { dpi?: number; sampling?: 'nearest' }
+/** What the dialog asks for. `dpi`, `sampling` and `detail` are named only when active. */
+export interface ImageSizeChange extends FrameSize { dpi?: number; sampling?: 'nearest'; detail?: number }
 
 export interface SizeOnlyDialogProps {
   kind: 'content-aware' | 'image';
@@ -82,6 +85,8 @@ function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnly
   /** Off: the pixels are left alone, and width, height and resolution are three ways to say one print size. */
   const [resamples, setResamples] = useState(true);
   const [method, setMethod] = useState<ResampleMethod>('smooth');
+  const [detail, setDetail] = useState(true);
+  const [crispness, setCrispness] = useState(DEFAULT_DETAIL_CRISPNESS);
   /** The figure being typed, before it is committed: everything but its own field already shows the size it makes. */
   const [typing, setTyping] = useState<{ field: Field; value: number } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -96,12 +101,14 @@ function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnly
   const shown = typing ? withField(typing.field, typing.value) : printed;
   const sameSize = shown.size.width === document.width && shown.size.height === document.height;
   const unchanged = sameSize && shown.dpi === document.dpi;
+  const showsDetail = kind === 'image' && resamples && method === 'smooth' && isEnlarging(document, shown.size);
+  const usesDetail = showsDetail && detail;
   // A content-aware scale keeps the subject's shape, which a stretched copy would not show: the small copy is carved too.
   const thumbnail = useCarvedSample(photoSample, document, kind === 'content-aware' ? shown.size : null);
   const disabledReason = !unchanged ? null : kind === 'image' ? SIZE_ONLY_COPY.sameSize : SIZE_ONLY_COPY.unchanged;
   const note = kind === 'content-aware'
     ? (document.layers.length > 1 ? SIZE_ONLY_COPY.combines : null)
-    : !resamples ? SIZE_ONLY_COPY.paperOnly : resampleSentence(document, shown.size, method);
+    : !resamples ? SIZE_ONLY_COPY.paperOnly : resampleSentence(document, shown.size, method, usesDetail);
 
   const commit = (field: Field, value: number) => {
     const { held, ...next } = withField(field, value);
@@ -167,7 +174,7 @@ function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnly
       footer={(
         <FrameDialogFooter
           actionLabel={sameSize ? (unchanged ? copy.action : SIZE_ONLY_COPY.resolution) : `${copy.action} to ${dimensionText(shown.size.width, shown.size.height, '')}`}
-          atStart={unchanged && resamples && method === 'smooth' && ratio === (kind === 'image' ? photoRatio : null)}
+          atStart={unchanged && resamples && method === 'smooth' && detail && crispness === DEFAULT_DETAIL_CRISPNESS && ratio === (kind === 'image' ? photoRatio : null)}
           disabledReason={disabledReason}
           formId={formId}
           onCancel={() => onOpenChange(false)}
@@ -176,6 +183,8 @@ function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnly
             setRatio(kind === 'image' ? photoRatio : null);
             resample(true);
             setMethod('smooth');
+            setDetail(true);
+            setCrispness(DEFAULT_DETAIL_CRISPNESS);
             setResets((count) => count + 1);
           }}
         />
@@ -201,6 +210,7 @@ function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnly
             ...shown.size,
             ...(shown.dpi === document.dpi ? {} : { dpi: shown.dpi }),
             ...(method === 'hard' && !sameSize ? { sampling: 'nearest' as const } : {}),
+            ...(usesDetail ? { detail: crispness / 100 } : {}),
           });
           onOpenChange(false);
         }}
@@ -270,14 +280,40 @@ function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnly
           <ClampNotice text={notice} />
         </div>
         {kind === 'image' ? (
-          <div className="flex min-h-8 items-center justify-between gap-2">
-            <Checkbox checked={resamples} label={SIZE_ONLY_COPY.resample} onChange={(event) => resample(event.currentTarget.checked)} />
-            <ToggleGroup
-              items={RESAMPLE_ITEMS.map((item) => (resamples ? item : { ...item, disabled: true, disabledReason: SIZE_ONLY_COPY.pixelsHeld }))}
-              label="Resampling"
-              onValueChange={(next) => setMethod(next as ResampleMethod)}
-              value={method}
-            />
+          <div className="space-y-2.5">
+            <div className="flex min-h-8 items-center justify-between gap-2">
+              <Checkbox checked={resamples} label={SIZE_ONLY_COPY.resample} onChange={(event) => resample(event.currentTarget.checked)} />
+              <ToggleGroup
+                items={RESAMPLE_ITEMS.map((item) => (resamples ? item : { ...item, disabled: true, disabledReason: SIZE_ONLY_COPY.pixelsHeld }))}
+                label="Resampling"
+                onValueChange={(next) => setMethod(next as ResampleMethod)}
+                value={method}
+              />
+            </div>
+            {showsDetail ? (
+              <div className="space-y-2 rounded-floating bg-control-fill px-3 py-2.5">
+                <Checkbox checked={detail} label={SIZE_ONLY_COPY.detail} onChange={(event) => setDetail(event.currentTarget.checked)} />
+                {detail ? (
+                  <div className="space-y-1">
+                    <Slider
+                      ariaLabel="Detail crispness"
+                      defaultValue={DEFAULT_DETAIL_CRISPNESS}
+                      label={SIZE_ONLY_COPY.detail}
+                      max={100}
+                      min={0}
+                      onChange={setCrispness}
+                      step={1}
+                      value={crispness}
+                      valueText={crispness <= 20 ? SIZE_ONLY_COPY.natural : crispness >= 80 ? SIZE_ONLY_COPY.crisp : `${String(crispness)}%`}
+                    />
+                    <div aria-hidden="true" className="flex items-center justify-between text-[11px] leading-4 text-secondary">
+                      <span>{SIZE_ONLY_COPY.natural}</span>
+                      <span>{SIZE_ONLY_COPY.crisp}</span>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         ) : null}
         {/* Always drawn, at the photo's own size too, so the dialog holds still while a figure is typed. */}
