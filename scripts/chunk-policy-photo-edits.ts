@@ -106,7 +106,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // The Canvas Size window (`menu-rare-canvas-dialogs`), Another Size and a recorded crop read it.
   'menu-rare-canvas-frame': ['src/lib/document/canvasFrame.ts'],
-  // Image ▸ Choose by Eye: its window and photo-adapted tone/color ring.
+  // Image ▸ Choose by Eye: its window and what makes the versions.
   'menu-rare-choose-by-eye': [
     'src/ui/canvas/choose-by-eye-lazy/ChooseByEyeDialog.tsx',
     'src/ui/canvas/choose-by-eye-lazy/chooseByEyeCopy.ts',

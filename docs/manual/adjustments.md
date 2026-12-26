@@ -5,7 +5,8 @@ switch it off or throw it away. Adjustments live in the **Adjust** panel.
 
 ## Four quick ways to a better photo
 
-- **Image ▸ Choose by Eye…** surrounds your photo with eight lighter, warmer, stronger or softer versions; click the one you like until it looks right, then apply it as ordinary adjustment layers.
+- **Image ▸ Choose by Eye…** shows your photo lighter, darker, warmer, cooler and so on. Click the version you like better,
+  as often as you want.
 - **Image ▸ Auto Levels** (⇧⌘L) sets the darkest and the brightest point, **Auto Color** (⇧⌘B) also takes out a color cast,
   **Auto Contrast** (⌥⇧⌘L) changes only the contrast, and **Auto White Balance** only the color of the light. Each adds an
   adjustment you can open and change.
