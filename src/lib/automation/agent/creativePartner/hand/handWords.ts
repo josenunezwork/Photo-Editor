@@ -1,5 +1,5 @@
-import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
-import { isSpotHealRequest } from '@/lib/command/spotHealRequest';
+import { stripConversationalEdgesV1 as strip } from '@/lib/command/requestNormalizer';
+import { isSpotHealRequest as isSpot } from '@/lib/command/spotHealRequest';
 
 /** Said at the start or the end of a wish: any wish then goes to the hand. "Made by hand" is something else. */
 const BY_HAND = /^by hand\b|(?<!\b(?:made|crafted|painted|drawn|written|printed|carved|sewn|stitched|knitted|woven|built) )\bby hand$/u;
@@ -21,25 +21,24 @@ const COLOR_NAME = '(?:red|crimson|coral|orange|amber|yellow|gold|golden|ochre|o
 const COLOR_SHADE = '(?:(?:dark|deep|light|pale|bright|soft|warm|cool|rich|muted|pastel|forest|royal|sky|midnight|baby|hot|dusty|burnt|off|pure|matte|glossy|metallic|jet|slate)[- ])?';
 /** Recoloring one named thing to a target color, never color grading, white balance, B&W, skin, or painting a new object. */
 const COLORS = new RegExp(
-  `^(?:(?:re)?colou?r|(?:re)?paint|tint|dye|make|turn|change(?=.* (?:to|into) )) (?:only |just )?(?:the|his|her|its|my|our|their|your|this|that|these|those) ((?:[\\p{L}'’-]+,? ){1,7}?)(?:(?:to(?: be)?|into) )?(?:a )?${COLOR_SHADE}${COLOR_NAME}(?:[- ]${COLOR_NAME})?(?: (?:on|under|behind|beside|across|over|from|of|in|at|near|below|around|next to) (?:the|his|her|its|my|our|their|your|this|that|these|those) (?:(?:left|right|top|bottom) )?[\\p{L}'’-]+)?$`,
+  `^(?:(?:re)?colou?r|(?:re)?paint|tint|dye|make|turn|change(?=.* (?:to|into) )) (?:only |just )?(?:the|his|her|its|my|our|their|your|this|that|these|those) ((?:[\\p{L}'-]+,? ){1,7}?)(?:(?:to(?: be)?|into) )?(?:a )?${COLOR_SHADE}${COLOR_NAME}(?:[- ]${COLOR_NAME})?(?: (?:on|under|behind|beside|across|over|from|of|in|at|near|below|around|next to) (?:the|his|her|its|my|our|their|your|this|that|these|those) (?:[\\p{L}'-]+ ){0,2}[\\p{L}'-]+)?$`,
   'u',
 );
 const SHADE_ONLY = new RegExp(`^${COLOR_SHADE}$`, 'u');
-const NOT_COLOR_THING = /\b(?:colou?rs?|tones?|shadows?|highlights?|midtones?|whites?|blacks?|skin|complexion|balance|grade|grading|cast|tint|hue|light|lighting|scene|look|mood|filter|more|less|brighter|darker|vivid|muted|and|used|seems?|appears?|supposed)\b|\b(?:in|of|with) $/u;
+const NOT_COLOR_THING = /\b(?:colou?rs?|tones?|shadows?|highlights?|midtones?|whites?|blacks?|skin|complexion|balance|grade|grading|cast|tint|hue|light|lighting|scene|look|mood|filter|more|less|brighter|darker|vivid|muted|and)\b|\b(?:in|of|with) $/u;
 /** Extra adjectives for colored spots/specks and skin blemishes that stay with the device's Spot Healing. */
 const SPOT_ADJ = new RegExp(`\\b(?:little|few|bright|lens|water|skin|face|facial|${COLOR_NAME}) `, 'gu');
 const DRAWS = /^(?:(?:write|hand-?write|draw(?! (?:attention|the eye|focus|interest)\b)|sketch|doodle|scribble|scrawl|sign|circle|underline|cross out)\b|(?:add|put|place)\b.*\b(?:arrow|circle|ring around|underline|scribble|doodle|signature|handwriting|handwritten)\b)/u;
 /** Words about writing that ask for a text, not for a pen. */
 const TEXT_ONLY = /\b(?:caption|description|alt text|story|poem|e-?mail|post|title|subtitle|text layer|headline|heading)\b/u;
+const BESIDES = /\b(?:enlarge|square|look|film|white balance|colou?r (?:grade|grading|balance)|shadows|highlights)\b/u;
 
 const KEEP = /^(?:only|just|not|no|nothing|leave|keep|dont?|do not|without|except)\b/u;
-const TAIL = /^(?:its?|thats?|they|this|there|for|to)\b/u;
-const ACT = /^(?:make|turn|change|replace|add|put|place|blur|sharpen|export|save|warm|cool|adjust|apply|enhance|enlarge|cut out|mirror|invert|download|spot.?heal|brighter|darker)\b/u;
-const DRAW_STYLE = new RegExp(`^make it (?:(?:thin|thick|bold|small|big|neat|subtle|loose|faint|${COLOR_SHADE}${COLOR_NAME})(?:$|,? and | ))+$`, 'u');
-const CUT = /[.!?;]+ | ?[—–] ?| - |,? (?:but |(?=(?:because|since|without|except|while|so (?:that|it|you|we))\b))/u;
-const JOIN = /(, ?(?:(?:and|then|also) )*| (?:(?<!\bblack )and(?! white\b)|then|also) )/u;
-const asksChange = (s: string): boolean => ACT.test(s) || TAKES_AWAY.test(s) || EVENS.test(s) || LIGHTS.test(s) || DRAWS.test(s) || WHOLE_GRADE.test(s) || isSpotHealRequest(s);
-const clean = (s: string): string => stripConversationalEdgesV1(s, { keepLeadingJust: true });
+const REASON = /^(?:so|because|since|its?|they|thats?)\b/u;
+const ACT = /^(?:make|turn|change|replace|add|put|place|blur|sharpen|export|save|warm|cool|spot.?heal)/u;
+const CUT = /[.!?;]+ | ?[—–()] ?| - |,? (?:but |(?=(?:because|since|without|except|while|so)\b))/u;
+const JOIN = /(, ?(?:(?:and|then|also) )*| (?:and|then|also) )/u;
+const asks = (s: string): boolean => ACT.test(s) || TAKES_AWAY.test(s) || EVENS.test(s) || LIGHTS.test(s) || DRAWS.test(s) || WHOLE_GRADE.test(s) || isSpot(s);
 
 /**
  * Which wishes Ask can do by hand. `first` marks what goes to the hand although the device would answer: light or a
@@ -47,42 +46,40 @@ const clean = (s: string): string => stripConversationalEdgesV1(s, { keepLeading
  * hand".
  */
 export function readHandWork(words: string): { readonly first: boolean } | null {
-  const said = stripConversationalEdgesV1(words.replace(/\bi(?:.d| would)? (?:like|want) (?=.+ to be )/giu, 'make '));
+  const said = strip(words);
   if (!said || said.length > 500) return null;
   if (BY_HAND.test(said)) return { first: true };
-  let first: boolean | null = null, draw = false, place = false;
-  for (const part of said.replace(/["“][^"”]*["”]/gu, 'x').replace(/ \(([^)]+)\)$/u, '. $1').split(CUT)) {
+  let first: boolean | null = null, pen = false, place = false;
+  for (const part of said.replace(/"[^"]*"/gu, 'x').split(CUT)) {
     const p = part.split(JOIN);
-    let cur = p[0]!;
-    for (let i = 1; i <= p.length; i += 2) {
-      const next = p[i + 1], nh = next ? clean(next) : '';
-      if (next && cur && !KEEP.test(nh) && !TAIL.test(nh) && !asksChange(nh)) { cur += p[i]! + next; continue; }
-      const h = clean(cur), c = h.replace(/^(?:you to|only|just|to) /u, ''), grade = WHOLE_GRADE.test(c), whole = WHOLE.test(c);
+    for (let i = 1, cur = p[0]!; i <= p.length; i += 2) {
+      const next = p[i + 1], nh = next ? strip(next, { keepLeadingJust: true }) : '';
+      if (next && cur && !KEEP.test(nh) && !REASON.test(nh) && !asks(nh) && !WHOLE.test(nh) && !BESIDES.test(nh)) { cur += p[i]! + next; continue; }
+      const raw = cur, h = strip(cur, { keepLeadingJust: true }), c = h.replace(/^(?:only|just|to|while) /u, ''), g = WHOLE_GRADE.test(c), w = WHOLE.test(c);
       cur = next ?? '';
-      if (!c || (KEEP.test(h) && !(c !== h && asksChange(c))) || (draw && DRAW_STYLE.test(c) && !grade)) continue;
+      if (!c || (KEEP.test(h) && !(c !== h && asks(c)))) continue;
       if (BY_HAND.test(c)) { first = true; place = false; continue; }
-      if (isSpotHealRequest(/\b(?:spots?|specks?|blemish)/u.test(c) ? c.replace(/^take (?:off|away) /u, 'take out ').replace(SPOT_ADJ, '') : c)) return null;
-      const color = !grade && !whole ? COLORS.exec(c)?.[1] : undefined;
+      if (isSpot(c.replace(/^take (?:off|away) /u, 'take out ').replace(SPOT_ADJ, ''))) return null;
+      const col = !g && !w ? COLORS.exec(/\b(?:like|want) /iu.test(words) && c.includes(' to be ') ? `make ${c}` : pen ? c.replace(/^make it (?:(?:thin|bold|small) and )?/u, 'make the x ') : c)?.[1] : undefined;
       const one = DRAWS.test(c) ? (TEXT_ONLY.test(c) ? null : false)
         : TAKES_AWAY.test(c) && (THIN.test(c) || SMALL.test(c)) ? false
-          : EVENS.test(c) && SHADOW.test(c) && !grade ? (LIES.test(c) || place) && !whole
-            : LIGHTS.test(c) && (ONE_PLACE.test(c) || place) && !whole && !TONES.test(c) && !grade ? true
-              : color && !NOT_COLOR_THING.test(color) && !SHADE_ONLY.test(color) ? false : null;
-      if (one !== null) { first = first || one; draw ||= DRAWS.test(c); place = false; }
-      else if (asksChange(c.replace(/^while (\S+?)(?:([a-z])\2)?ing\b/u, '$1')) || BESIDES.test(c)) return null;
-      else place = ONE_PLACE.test(c) && !whole;
+          : EVENS.test(c) && SHADOW.test(c) && !g ? (LIES.test(c) || place) && !w
+            : LIGHTS.test(c) && (ONE_PLACE.test(c) || place) && !w && !TONES.test(c) && !g ? true
+              : col && !NOT_COLOR_THING.test(col) && !SHADE_ONLY.test(col) ? false : null;
+      if (one !== null) { first = first || one; pen ||= DRAWS.test(c); place = false; }
+      else if (asks(c) || ((w || BESIDES.test(c)) && (!REASON.test(raw) || /\b(?:needs?|should|want)\b/u.test(c)))) return null;
+      else place = ONE_PLACE.test(c) && !w;
     }
   }
   return first === null ? null : { first };
 }
 
-const BESIDES = /\b(?:photo|picture|image|background|backdrop|sky|everything|whole|enlarge|square|(?<!\bthey )look|film|white balance|colou?r (?:grade|grading|balance)|shadows|highlights)\b/u;
 /** Said while strokes are on the photo, but about the photo as a whole. */
 export const asksBesidesHand = (words: string): boolean => {
-  const s = stripConversationalEdgesV1(words);
-  return readHandWork(words) === null && (WHOLE_GRADE.test(s) || BESIDES.test(s));
+  const s = strip(words);
+  return readHandWork(words) === null && (WHOLE_GRADE.test(s) || WHOLE.test(s) || BESIDES.test(s));
 };
 
 /** "Again", said about strokes that are on the photo: the same wish, placed anew. */
 export const asksHandAgain = (words: string): boolean =>
-  /^(?:(?:(?:do|try|make) (?:it|that|this) )?(?:again|once more|one more time)|try again|another (?:try|go|one)|redo (?:it|that|this))$/u.test(stripConversationalEdgesV1(words, { keepLeadingTry: true }));
+  /^(?:(?:(?:do|try|make) (?:it|that|this) )?(?:again|once more|one more time)|try again|another (?:try|go|one)|redo (?:it|that|this))$/u.test(strip(words, { keepLeadingTry: true }));
