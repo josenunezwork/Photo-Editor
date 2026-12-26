@@ -39,38 +39,42 @@ export interface HandStroke {
   readonly taper: readonly [number, number];
   /** Straight lines from point to point instead of one smooth curve. */
   readonly corners: boolean;
-}
-
-export interface HandPlan {
-  readonly strokes: readonly HandStroke[];
-  /** Photo pixels for each pixel of the picture the points were given in. */
+  /** Photo pixels for each pixel of the picture this stroke's points were given in. */
   readonly scale: number;
 }
 
+export interface HandPlan { readonly strokes: readonly HandStroke[] }
+
 interface Size { readonly width: number; readonly height: number }
 
-const FIELDS = ['area', 'hold', 'size', 'soft', 'amount', 'color', 'even', 'like', 'from', 'taper', 'corners'] as const;
+const FIELDS = ['seen', 'area', 'hold', 'size', 'soft', 'amount', 'color', 'even', 'like', 'from', 'taper', 'corners'] as const;
 const NEEDS_SIZE: ReadonlySet<HandTool> = new Set(['paint', 'tint', 'clone', 'smudge']);
 const LIGHT: ReadonlySet<HandTool> = new Set(['lighten', 'darken']);
 const isNumber = (value: unknown, least: number, most: number): value is number => typeof value === 'number' && Number.isFinite(value) && value >= least && value <= most;
+
+/** The picture a program was shown: which part of the photo, and how large. */
+interface Seen { readonly box: readonly [number, number, number, number]; readonly size: readonly [number, number] }
+const SEEN = '"seen" is {"box": [x, y, width, height] in the photo, "size": [width, height] of the picture you were shown}.';
+
+function readSeen(raw: unknown): Seen | null {
+  const seen = readExactDataRecord(raw, { required: ['box', 'size'] }), b = seen && readDenseDataArray(seen.box, 4), s = seen && readDenseDataArray(seen.size, 2);
+  if (!b || !s || b.length !== 4 || s.length !== 2 || !b.every((v) => isNumber(v, 0, 65_535)) || !s.every((v) => isNumber(v, 1, 16_384))) return null;
+  const [x, y, w, h] = b as number[], [width, height] = s as number[];
+  return w! > 0 && h! > 0 ? { box: [x!, y!, w!, h!], size: [width!, height!] } : null;
+}
+
+function placed(raw: unknown, { box, size }: Seen): HandPathPoint | null {
+  const p = readDenseDataArray(raw, 3);
+  if (!p || p.length < 2 || !isNumber(p[0], -2, size[0] + 2) || !isNumber(p[1], -2, size[1] + 2) || (p.length === 3 && !isNumber(p[2], 0, 1))) return null;
+  return { x: box[0] + p[0] * box[2] / size[0], y: box[1] + p[1] * box[3] / size[1], press: p.length === 3 ? p[2] as number : 1 };
+}
 
 /** A plan as the photo needs it, or a sentence that says what to change. */
 export function readHandPlan(value: unknown, photo: Size): { readonly plan: HandPlan } | { readonly wrong: string } {
   const outer = readExactDataRecord(value, { required: ['strokes'], optional: ['seen'] });
   if (!outer) return { wrong: 'Send an object with "strokes", and "seen" when the points belong to a close-up.' };
-  let box = [0, 0, photo.width, photo.height], shown = [photo.width, photo.height];
-  if (outer.seen !== undefined) {
-    const seen = readExactDataRecord(outer.seen, { required: ['box', 'size'] }), b = seen && readDenseDataArray(seen.box, 4), s = seen && readDenseDataArray(seen.size, 2);
-    if (!b || !s || b.length !== 4 || s.length !== 2 || !b.every((v) => isNumber(v, 0, 65_535)) || !s.every((v) => isNumber(v, 1, 16_384))
-      || !((b[2] as number) > 0) || !((b[3] as number) > 0)) return { wrong: '"seen" is {"box": [x, y, width, height] in the photo, "size": [width, height] of the picture you were shown}.' };
-    box = b as number[]; shown = s as number[];
-  }
-  const scale = box[2]! / shown[0]!;
-  const place = (raw: unknown): HandPathPoint | null => {
-    const p = readDenseDataArray(raw, 3);
-    if (!p || p.length < 2 || !isNumber(p[0], -2, shown[0]! + 2) || !isNumber(p[1], -2, shown[1]! + 2) || (p.length === 3 && !isNumber(p[2], 0, 1))) return null;
-    return { x: box[0]! + p[0] * scale, y: box[1]! + p[1] * box[3]! / shown[1]!, press: p.length === 3 ? p[2] as number : 1 };
-  };
+  const whole: Seen = { box: [0, 0, photo.width, photo.height], size: [photo.width, photo.height] }, given = outer.seen === undefined ? whole : readSeen(outer.seen);
+  if (!given) return { wrong: SEEN };
   const list = readDenseDataArray(outer.strokes, HAND_LIMITS.strokes);
   if (!list?.length) return { wrong: `Send 1 to ${HAND_LIMITS.strokes} strokes.` };
   const strokes: HandStroke[] = [];
@@ -79,11 +83,14 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
     const wrong = (what: string) => ({ wrong: `Stroke ${index + 1}: ${what}` });
     const s = readExactDataRecord(raw, { required: ['tool', 'path'], optional: FIELDS });
     if (!s) return wrong(`needs "tool" and "path"; it may have ${FIELDS.join(', ')} and nothing else.`);
+    const seen = s.seen === undefined ? given : readSeen(s.seen);
+    if (!seen) return wrong(SEEN);
+    const { box, size: shown } = seen, scale = box[2] / shown[0], place = (raw: unknown) => placed(raw, seen);
     const tool = HAND_TOOLS.find((name) => name === s.tool);
     if (!tool) return wrong(`"tool" is one of ${HAND_TOOLS.join(', ')}.`);
     const path = readDenseDataArray(s.path, HAND_LIMITS.points)?.map(place);
     if (!path?.length) return wrong(`"path" is a list of 1 to ${HAND_LIMITS.points} points [x, y].`);
-    if (path.includes(null)) return wrong(`point ${path.indexOf(null) + 1} is not [x, y] inside the picture (${shown[0]} by ${shown[1]}).`);
+    if (path.includes(null)) return wrong(`point ${path.indexOf(null) + 1} is not [x, y] inside the picture (${shown[0]} by ${shown[1]}). A third number, 0 to 1, thins the brush there.`);
     points += path.length;
     if (points > HAND_LIMITS.allPoints) return { wrong: `All strokes together may have ${HAND_LIMITS.allPoints} points.` };
     for (const name of ['area', 'even', 'corners'] as const) if (s[name] !== undefined && typeof s[name] !== 'boolean') return wrong(`"${name}" is true or false.`);
@@ -110,8 +117,8 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
       soft: (s.soft === undefined ? (light || tool === 'blur' ? size * 0.4 : Math.min(size * 0.15, 3)) : s.soft as number) * scale,
       amount: s.amount === undefined ? 1 : s.amount as number,
       color: color ? [parseInt(color[1]!, 16), parseInt(color[2]!, 16), parseInt(color[3]!, 16)] : [0, 0, 0],
-      even: s.even === true, like: like as HandPathPoint[], from, taper: [taper[0] as number, taper[1] as number], corners: s.corners === true,
+      even: s.even === true, like: like as HandPathPoint[], from, taper: [taper[0] as number, taper[1] as number], corners: s.corners === true, scale,
     });
   }
-  return { plan: { strokes, scale } };
+  return { plan: { strokes } };
 }

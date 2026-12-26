@@ -4,8 +4,8 @@ import { HAND_LIMITS } from './contract';
 export const HAND_GUIDE = `You work on the photo by hand, through strokes. You say what, where and how much. The app does the fine work: it feels for the exact edge or line near your points, moves the real brush at full size and measures the result. Being 5 pixels off is fine; naming the wrong thing is not.
 
 How to work
-1. Look at the whole photo, then at a close-up of each place you will work on. A close-up comes with "seen". Send that "seen" back with the strokes you place in it. Read your points off the picture at exactly the "size" that stands there.
-2. Give points in pixels of the picture you were shown, [x, y] from its top left corner. Few points on straight parts, more where it bends. The app draws one smooth curve through them.
+1. Look at the whole photo, then at a close-up of each place you will work on. A close-up comes with "seen". Send that "seen" back with the strokes you place in it: one for the whole plan, or one in a stroke of its own when strokes belong to different close-ups. Read your points off the picture at exactly the "size" that stands there.
+2. Give points in pixels of the picture you were shown, [x, y] from its top left corner. Few points on straight parts, more where it bends. The app draws one smooth curve through them, and an outline closes by itself with the same curve.
 3. Send the strokes. For each you get a sentence, measured numbers and a close-up from after it. Read them. If something is off, change that one thing.
 4. Stop as soon as it looks right. Three rounds are the most. If a round made it worse, go back to the one before.
 
@@ -30,4 +30,4 @@ blur, sharpen  Softer or crisper, only there.
 smudge   Drags color along the path, like a finger in wet paint.
 
 Good habits
-Work on small places in close-ups, not on the whole photo at once. One stroke for one thing. Shadows have soft rims: give "soft" about a third of the width of the rim. Light changes stay under 1 stop unless you were asked for more. Do only what was asked for.`;
+Work on small places in close-ups, not on the whole photo at once. One stroke for one thing. Shadows have soft rims: draw the outline along the middle of the rim, and with "amount" give "soft" the whole width over which the shadow fades. Light changes stay under 1 stop unless you were asked for more. Do only what was asked for.`;

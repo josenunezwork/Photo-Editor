@@ -28,7 +28,7 @@ function middleLight(photo: HandPhoto, { rect, data }: HandCover): number {
 
 /** Paint, tint and clone: what puts something new on the photo. */
 export function playPen(task: HandTask): HandAnswer {
-  const { photo, stroke } = task, tool = stroke.tool as keyof typeof SAY, { line, cover, note, numbers } = strokeCover(task);
+  const { photo, stroke } = task, tool = stroke.tool as keyof typeof SAY, { line, cover, mix, note, numbers } = strokeCover(task);
   if (!cover) return { say: OUTSIDE, patch: null, path: line };
   const { rect } = cover, data = new Uint8ClampedArray(rect.w * rect.h * 4), color: Rgb = [LINEAR[stroke.color[0]]!, LINEAR[stroke.color[1]]!, LINEAR[stroke.color[2]]!];
   // A deep blue makes the place deep: its middle light becomes that of the color, and light and dark keep their distance from it.
@@ -38,10 +38,12 @@ export function playPen(task: HandTask): HandAnswer {
     const i = (y * rect.w + x) * 4, v = cover.data[i / 4]! * stroke.amount, px = x + rect.x + dx, py = y + rect.y + dy;
     if (!(v > 0.002) || px < 0 || py < 0 || px >= photo.width || py >= photo.height) continue;
     const p = (py * photo.width + px) * 4;
-    if (tool === 'clone') data.set(photo.data.subarray(p, p + 3), i);
-    else if (tool === 'paint') data.set(stroke.color, i);
-    else tinted((LINEAR[photo.data[p]!]! * 0.2126 + LINEAR[photo.data[p + 1]!]! * 0.7152 + LINEAR[photo.data[p + 2]!]! * 0.0722) * depth, color).forEach((value, c) => { data[i + c] = toByte(value); });
-    data[i + 3] = Math.round(v * 255);
+    const there: Rgb = [LINEAR[photo.data[p]!]!, LINEAR[photo.data[p + 1]!]!, LINEAR[photo.data[p + 2]!]!];
+    const change = (own: Rgb): Rgb => (tool === 'clone' ? there : tool === 'paint' ? color : tinted((own[0] * 0.2126 + own[1] * 0.7152 + own[2] * 0.0722) * depth, color));
+    // A pixel the thing shares with its background changes only by the thing's own part of it.
+    const shared = mix(i / 4, change, stroke.amount);
+    data.set(shared ?? change(there).map(toByte), i);
+    data[i + 3] = shared ? 255 : Math.round(v * 255);
   }
   return { say: `${SAY[tool]}${note}`, patch: { rect, data }, path: line, numbers };
 }
