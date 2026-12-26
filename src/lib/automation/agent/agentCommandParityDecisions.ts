@@ -767,6 +767,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.tool-options.crop.4-3': { tier: 'reviewed-local', rationale: 'Local crop frame preparation; the typed agent surface cannot select crop presets or confirm this preview.' },
   'editor.tool-options.crop.4-5': { tier: 'reviewed-local', rationale: 'Local crop frame preparation; the typed agent surface cannot select crop presets or confirm this preview.' },
   'editor.tool-options.crop.3-2': { tier: 'reviewed-local', rationale: 'Local crop frame preparation; the typed agent surface cannot select crop presets or confirm this preview.' },
+  'editor.tool-options.crop.18-13': { tier: 'reviewed-local', rationale: 'Local crop frame preparation; the typed agent surface cannot select crop presets or confirm this preview.' },
   'editor.tool-options.crop.16-9': { tier: 'reviewed-local', rationale: 'Local crop frame preparation; the typed agent surface cannot select crop presets or confirm this preview.' },
   'editor.tool-options.crop.9-16': { tier: 'reviewed-local', rationale: 'Local crop frame preparation; the typed agent surface cannot select crop presets or confirm this preview.' },
   'editor.tool-options.crop.original': { tier: 'reviewed-local', rationale: 'Local crop frame preparation; the typed agent surface cannot select crop presets or confirm this preview.' },

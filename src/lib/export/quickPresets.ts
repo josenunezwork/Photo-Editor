@@ -12,14 +12,17 @@ export type QuickExportSize =
   | { kind: 'scale'; value: number };
 /** What a photo printer is given: enough for a print held in the hand. */
 export const PRINT_PPI = 300;
-/** Inches, short side first. */
+/** Centimeters in an inch. */
+export const CM = 2.54;
+/** Short side first, in the paper's own unit, of which `perInch` make an inch. 13 × 18 cm is not quite the shape of 5 × 7 in. */
 export const EXPORT_PAPERS = {
-  'photo-4-6': { name: '4 × 6 in (10 × 15 cm)', sides: [4, 6] },
-  'photo-5-7': { name: '5 × 7 in (13 × 18 cm)', sides: [5, 7] },
-  'photo-8-10': { name: '8 × 10 in (20 × 25 cm)', sides: [8, 10] },
-  letter: { name: 'Letter', sides: [8.5, 11] },
-  a4: { name: 'A4', sides: [210 / 25.4, 297 / 25.4] },
-  a3: { name: 'A3', sides: [297 / 25.4, 420 / 25.4] },
+  'photo-4-6': { name: '4 × 6 in (10 × 15 cm)', sides: [4, 6], perInch: 1 },
+  'photo-5-7': { name: '5 × 7 in', sides: [5, 7], perInch: 1 },
+  'photo-13-18': { name: '13 × 18 cm', sides: [13, 18], perInch: CM },
+  'photo-8-10': { name: '8 × 10 in (20 × 25 cm)', sides: [8, 10], perInch: 1 },
+  letter: { name: 'Letter', sides: [8.5, 11], perInch: 1 },
+  a4: { name: 'A4', sides: [21, 29.7], perInch: CM },
+  a3: { name: 'A3', sides: [29.7, 42], perInch: CM },
 } as const;
 export type ExportPaper = keyof typeof EXPORT_PAPERS;
 /** The size on paper written into a file: a fixed resolution, or the one that fills `paper`. */
@@ -27,8 +30,14 @@ export interface ExportPrint { ppi: number; paper?: ExportPaper }
 
 /** The resolution at which a picture just fits the paper, whichever way round. */
 export function paperPpi(width: number, height: number, paper: ExportPaper): number {
-  const [short, long] = EXPORT_PAPERS[paper].sides;
-  return Math.max(Math.max(width, height) / long, Math.min(width, height) / short);
+  const { perInch, sides: [short, long] } = EXPORT_PAPERS[paper];
+  return perInch * Math.max(Math.max(width, height) / long, Math.min(width, height) / short);
+}
+/** Whether a picture reaches all four edges of the paper, give or take half a millimeter or a rounded pixel. */
+export function fillsPaper(width: number, height: number, paper: ExportPaper): boolean {
+  const { sides: [short, long] } = EXPORT_PAPERS[paper];
+  const across = Math.min(width, height);
+  return Math.abs(Math.max(width, height) * short / (across * long) - 1) <= Math.max(1 / 250, 1 / across);
 }
 /** A photo with more pixels than the paper can show is made smaller; one with fewer keeps them. */
 export const paperScale = (width: number, height: number, paper: ExportPaper): number => Math.min(1, PRINT_PPI / paperPpi(width, height, paper));
@@ -189,11 +198,14 @@ export function saveQuickExportPreset(preset: QuickExportPreset): boolean {
   return write(PRESETS_KEY, loadQuickExportPresets().map(value => value.id === parsed.id ? parsed : value));
 }
 
-let requestedPreset: { documentId: string; id: string } | null = null;
-/** Export opens on this preset next time instead of on Last used: `requestExportPreset(document.id, 'shop')`, then open Export. */
-export function requestExportPreset(documentId: string, id: string): void { requestedPreset = { documentId, id }; }
-export function requestedExportPreset(documentId: string): string | null {
-  return requestedPreset?.documentId === documentId ? requestedPreset.id : null;
+let requestedPreset: { documentId: string; preset: string | QuickExportPreset } | null = null;
+/**
+ * Export opens on this next time instead of on Last used: `requestExportPreset(document.id, 'shop')`, or settings that
+ * are no preset, then open Export.
+ */
+export function requestExportPreset(documentId: string, preset: string | QuickExportPreset): void { requestedPreset = { documentId, preset }; }
+export function requestedExportPreset(documentId: string): string | QuickExportPreset | null {
+  return requestedPreset?.documentId === documentId ? requestedPreset.preset : null;
 }
 export function clearRequestedExportPreset(): void { requestedPreset = null; }
 
