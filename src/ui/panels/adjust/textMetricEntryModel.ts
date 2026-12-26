@@ -128,7 +128,7 @@ export function applyTextMetric(owner: TextMetricOwner, field: TextMetric, value
   if (bounded === textMetricValue(layer, field)) return 'unchanged';
   const size = layerSourceSize(layer);
   const patch: Partial<TextContent> = { [field]: bounded };
-  const room = before.resourceBridge ? textBoxRoomV1(layer, before.document.layers, before.document) : size;
+  const room = before.resourceBridge ? textBoxRoomV1(layer, before.document) : size;
   const requested = tryNormalizeTextUpdate(text, patch, size.w, size.h, room);
   const baseline = tryNormalizeTextUpdate(text, {}, size.w, size.h);
   if (!requested.ok || !baseline.ok) return 'refused';
@@ -146,7 +146,7 @@ export function applyTextMetric(owner: TextMetricOwner, field: TextMetric, value
   if (needsCompanion && sameFields(candidate.text, baseline.text)) return 'unchanged';
   // Enlarged words stay on the photo, so the store may move the layer with its size.
   const placed = field === 'fontSize' ? { ...layer, offset: offsetKeepingWordsOnPhoto(layer, candidate.text, before.document) } : layer;
-  const sourcePlan = planPointTextLayerV1(placed, candidate.text, before.document.layers, field === 'x' || field === 'y');
+  const sourcePlan = planPointTextLayerV1(placed, candidate.text, field === 'x' || field === 'y');
   if (sourcePlan.kind === 'refused' || !presented() || !ownsTextMetric(owner, useEditorStore.getState())) return 'refused';
   let dispatched = false;
   let interrupted = false;

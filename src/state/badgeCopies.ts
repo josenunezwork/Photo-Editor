@@ -32,10 +32,10 @@ function stepOf({ text }: Layer): number | null {
 const badgesIn = (document: Document): readonly ShapeWithWords[] => (
   document.layers.flatMap((layer) => (layer.vector && shapeWithWords(document, layer)) || []));
 
-function saying({ group, shape, text: layer }: ShapeWithWords, step: number, layers: readonly Layer[]): Layer {
+function saying({ group, shape, text: layer }: ShapeWithWords, step: number): Layer {
   const text = layer.text!, content = String(step);
   const next = { ...text, content, runs: content.length === text.content.length ? text.runs : undefined };
-  const plan = planPointTextLayerV1(layer, openWordSeat({ group, shape, text: layer })?.settle(text, next) ?? next, layers);
+  const plan = planPointTextLayerV1(layer, openWordSeat({ group, shape, text: layer })?.settle(text, next) ?? next);
   return plan.kind === 'refused' ? layer : { ...plan.layer, name: textLayerNameAfterEdit(layer.name, text.content, content) };
 }
 
@@ -54,7 +54,7 @@ export function withNextNumbers(withCopies: Document, copyIds: CopyIds): Documen
     const name = !/^Badge \d+ copy( \d+)?$/u.test(group.name) ? group.name
       : step !== null && others.layers.every((layer) => layer.name !== own) ? own : layerName(others, 'Badge');
     return { ...document, layers: document.layers.map((layer) => (layer.id === group.id ? { ...layer, name }
-      : layer.id === text.id && step !== null && step !== was ? saying(pair, step, document.layers) : layer)) };
+      : layer.id === text.id && step !== null && step !== was ? saying(pair, step) : layer)) };
   }, withCopies);
 }
 

@@ -7,8 +7,8 @@ import { createLayerVisibilityHistory, showsSameLayers } from './layerVisibility
 import { recordMaskWrites, refreshMaskTokens, type MaskOrigin } from './maskOrigins';
 import { effectActionHistoryLabel, effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
 import { effectName } from '@/lib/effect/effectName';
-import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextAtDraftOriginV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, textBoxRoomV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
-import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
+import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextAtDraftOriginV1, pointTextPlacementEligibleV1, textBoxRoomV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
+import { TEXT_PERSPECTIVE_REFUSAL, TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
 import { create } from 'zustand';
 import { tileRectsForDirtyRect } from '@/engine/gl/rasterTileRects';
 import { canSizeTextLayer, createTextSourceHistory, TextMemoryRefusedError } from './textSourceHistory';
@@ -4050,7 +4050,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (!candidateLayer.text) return true;
     const candidate = candidateLayer.styles === builtLayer.styles ? built : { ...built, layers: built.layers.map(entry => entry === builtLayer ? candidateLayer : entry) };
     const plan = source.resourceBridge && !options?.preserveTextSourceSize
-      ? planPointTextLayerV1(candidateLayer, candidateLayer.text, candidate.layers, options?.keepsTextCorner)
+      ? planPointTextLayerV1(candidateLayer, candidateLayer.text, options?.keepsTextCorner)
       : { kind: 'legacy-source' as const, layer: candidateLayer };
     if (get().document !== sourceDocument || get().history !== source.history || get().resourceBridge !== source.resourceBridge
       || get().documentReplacementEpoch !== source.documentReplacementEpoch
@@ -4061,7 +4061,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         || source.resourceBridge.installLayerPixelsChecked !== bridgeMethods.install || source.resourceBridge.captureDrawableTiles !== bridgeMethods.readTiles
         || source.resourceBridge.restoreDrawableTiles !== bridgeMethods.writeTiles || source.resourceBridge.maxTextureSize !== bridgeMethods.maxTextureSize))) return false;
     if (plan.kind === 'refused') {
-      tellRefusedEdit(TEXT_SOURCE_MEASUREMENT_REFUSAL);
+      tellRefusedEdit(plan.reason === 'past-horizon' ? TEXT_PERSPECTIVE_REFUSAL : TEXT_SOURCE_MEASUREMENT_REFUSAL);
       return false;
     }
     const after = plan.kind === 'resize'
@@ -4106,7 +4106,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
   const runPointTextPlacement = (document: Document, layer: Layer, label: string,
     target: Readonly<{ x: number; y: number; w: number; h: number }>, operation: PointTextPlacementOperation): boolean => {
-    if (!layer.text || !get().resourceBridge || !pointTextPlacementEligibleV1(layer, pointTextHasClippedDependentsV1(layer, document.layers))) return false;
+    if (!layer.text || !get().resourceBridge || !pointTextPlacementEligibleV1(layer)) return false;
     const source = get();
     const bridge = source.resourceBridge;
     const methods = bridge && { copy: bridge.copyLayerChecked, restore: bridge.restoreLayerChecked,
@@ -4157,6 +4157,24 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     attachOperatorHistoryRecipeMintWitnessV1(command, before, after, mint);
     if (resolved?.coalesceKey) gestureUndoDocuments.set(command, undoDocument);
     executeCommand(command, resolved);
+  };
+
+  /** What is on the texture is the drawn shape or words already, so Undo draws nothing again: a 'reversible-edit', not destructive. */
+  const rasterizeDrawnLayer = (document: Document, layer: Layer, label: string): void => {
+    const bridge = get().resourceBridge;
+    const after = (wide: Layer) => updateLayer(document, layer.id, () => wide);
+    const plain = planRasterizedShape(document, layer, !bridge || bridge.regridLayer ? bridge?.maxTextureSize ?? Infinity : 0,
+      (wide) => admitDocumentByteGrowth({ beforeDocument: document, afterDocument: after(wide), historyBytes: 0 }).admitted);
+    if (plain.refused && !admitDocumentGrowthOrWarn(document, after(plain.layer))) return;
+    const replay = rasterizedShapeReplay(() => get().resourceBridge, layer, plain);
+    runDocumentCommand(
+      label,
+      (currentDocument) => updateLayer(currentDocument, layer.id, (current) => (
+        (current.text ?? current.vector) && !current.locked ? plain.layer : current
+      )),
+      replay?.redo,
+      replay?.undo,
+    );
   };
 
   /**
@@ -4307,7 +4325,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     runTextDocumentCommand('Apply ' + preset.label + ' text style', targetId, (document) => {
       const layer = findLayerById(document.layers, targetId);
       if (!layer?.text || layer.locked) return document;
-      return updateLayer(document, targetId, (current) => layerInTextStyle(current, document.layers, preset, photo ?? document, Boolean(get().resourceBridge)));
+      return updateLayer(document, targetId, (current) => layerInTextStyle(current, preset, photo ?? document, Boolean(get().resourceBridge)));
     }, options);
   };
 
@@ -7291,16 +7309,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const targetId = layerId ?? document?.activeLayerId ?? null;
       const layer = findLayerById(document?.layers, targetId) ?? null;
 
-      if (!document || !targetId || !layer?.text || layerHasLockedAncestry(document, layer)) {
+      if (!document || !layer?.text || layerHasLockedAncestry(document, layer)) {
         return;
       }
 
-      runDocumentCommand(
-        'Rasterize text layer',
-        (currentDocument) => updateLayer(currentDocument, targetId, (current) => (
-          current.text && !current.locked ? { ...current, text: undefined } : current
-        )),
-      );
+      rasterizeDrawnLayer(document, layer, 'Rasterize text layer');
     },
     textLayerToSelection: (layerId, mode = 'replace') => selectTextLayerInk(get, layerId, mode),
     layerBoundsToSelection: (layerId, mode = 'replace') => {
@@ -7473,7 +7486,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           }
 
           const sourceSize = layerSourceSize(current);
-          const room = get().resourceBridge ? textBoxRoomV1(current, document.layers, document) : undefined;
+          const room = get().resourceBridge ? textBoxRoomV1(current, document) : undefined;
           const next = normalizeTextUpdate(current.text, partial, sourceSize.w, sourceSize.h, room);
           const text = 'runs' in partial && partial.y === undefined ? keepTextLinesInPlace(current.text, next) : next;
           return text.fontSize === current.text.fontSize ? { ...current, text } : { ...current, offset: offsetKeepingWordsOnPhoto(current, text, document), text };
@@ -7488,7 +7501,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return false;
       }
       const layer = findLayerById(sourceDocument.layers, layerId);
-      const plan = layer && planUniformTextScale(layer, sourceDocument.layers, scale, nextOffset, Boolean(source.resourceBridge));
+      const plan = layer && planUniformTextScale(layer, scale, nextOffset, Boolean(source.resourceBridge));
       if (!layer || !plan) return false;
       const sourceSize = layerSourceSize(layer);
       const { w: nextW, h: nextH } = plan.sourceSize;
@@ -7624,10 +7637,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
               ...(request.layout.color !== undefined ? { color: request.layout.color } : {}),
               ...(request.layout.caps !== undefined ? { caps: request.layout.caps } : {}),
               } : {}),
-            }, size.w, size.h, get().resourceBridge ? textBoxRoomV1(layer, document.layers, document) : undefined) : keepTextLinesInPlace(layer.text, replayed.text);
+            }, size.w, size.h, get().resourceBridge ? textBoxRoomV1(layer, document) : undefined) : keepTextLinesInPlace(layer.text, replayed.text);
             // Admission keeps an origin inside the layer; one that keeps recolored lines in place may sit just above it.
             const keptY = request.layout?.y;
-            if (request.layout && get().resourceBridge) finalText = pointTextAtDraftOriginV1(layer, document.layers, finalText, request.layout);
+            if (request.layout && get().resourceBridge) finalText = pointTextAtDraftOriginV1(layer, finalText, request.layout);
             if (finalText.runs?.length && keptY !== undefined && keptY < 0 && keptY >= -finalText.fontSize / 2) finalText = { ...finalText, y: keptY };
             if (textContentEquivalent(finalText, layer.text) && request.readable === undefined) {
               result.status = 'unchanged';
@@ -7824,27 +7837,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const targetId = layerId ?? document?.activeLayerId ?? null;
       const layer = findLayerById(document?.layers, targetId) ?? null;
 
-      if (!document || !targetId || !layer?.vector || layer.locked) {
+      if (!document || !layer?.vector || layer.locked) {
         return;
       }
 
-      // The pixels already on the texture are the rasterization of the geometry,
-      // so undo restoring the sidecar needs no re-render — which is why this is
-      // a 'reversible-edit', not destructive.
-      const bridge = get().resourceBridge;
-      const after = (wide: Layer) => updateLayer(document, targetId, () => wide);
-      const plain = planRasterizedShape(document, layer, !bridge || bridge.regridLayer ? bridge?.maxTextureSize ?? Infinity : 0,
-        (wide) => admitDocumentByteGrowth({ beforeDocument: document, afterDocument: after(wide), historyBytes: 0 }).admitted);
-      if (plain.refused && !admitDocumentGrowthOrWarn(document, after(plain.layer))) return;
-      const replay = rasterizedShapeReplay(() => get().resourceBridge, layer, plain);
-      runDocumentCommand(
-        'Rasterize vector layer',
-        (currentDocument) => updateLayer(currentDocument, targetId, (current) => (
-          current.vector && !current.locked ? plain.layer : current
-        )),
-        replay?.redo,
-        replay?.undo,
-      );
+      rasterizeDrawnLayer(document, layer, 'Rasterize vector layer');
     },
     vectorLayerToSelection: (layerId) => {
       const document = get().document;

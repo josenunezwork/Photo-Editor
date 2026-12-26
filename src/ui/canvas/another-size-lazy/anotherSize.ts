@@ -196,9 +196,9 @@ function vectorAt(content: VectorContent, across: number, down: number, x: numbe
 export interface Redrawn { readonly layer: Layer; readonly pixels: () => { width: number; height: number; data: Uint8Array } }
 
 /** Text and shapes drawn again for their new size; null for one that can only be stretched. */
-export function redrawn(before: Layer, after: Layer, layers: readonly Layer[], map: LayerSetMap, max: number): Redrawn | null {
+export function redrawn(before: Layer, after: Layer, map: LayerSetMap, max: number): Redrawn | null {
   if (before.text && map.a === map.d && map.a !== 1) {
-    const plan = planUniformTextScale({ ...before, locked: false }, layers, map.a, mapPoint(map, layerDocumentCorners(before)[0]), true);
+    const plan = planUniformTextScale({ ...before, locked: false }, map.a, mapPoint(map, layerDocumentCorners(before)[0]), true);
     if (!plan || plan.sourceSize.w > max || plan.sourceSize.h > max) return null;
     const { w: width, h: height } = plan.sourceSize;
     return { layer: { ...after, ...plan }, pixels: () => ({ width, height, data: renderTextToPixels(plan.text, width, height) }) };
@@ -253,7 +253,7 @@ export async function fileInSize(compositor: Compositor, tabId: string, picture:
   const originals = new Map(source.layers.map((layer) => [layer.id, layer]));
   let layers = made.document.layers.map((layer) => {
     const before = originals.get(layer.id), map = made.plan.maps.get(layer.id);
-    const again = before && map ? redrawn(before, layer, source.layers, map, compositor.caps.maxTextureSize) : null;
+    const again = before && map ? redrawn(before, layer, map, compositor.caps.maxTextureSize) : null;
     if (again) drawn.set(layer.id, again);
     return again?.layer ?? layer;
   });

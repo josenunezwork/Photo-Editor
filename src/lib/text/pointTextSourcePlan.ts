@@ -1,6 +1,6 @@
 import { layerUnitMap, rebaseAdjustmentAreas } from '@/model/AdjustmentArea';
 import { layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
-import { clippingBaseForLayer } from '@/model/LayerClipping';
+import { canvasInLayerPixels, placedOnPixelRect, unionRect } from '@/lib/layer/layerOnPixelRect';
 import { rotatePointAround } from '@/lib/layer/layerTransform';
 import { measureTextInkBounds } from './text';
 import { fittedTextFontSize, fittedTextFontSizeForBounds } from './textSelection';
@@ -17,33 +17,45 @@ export type PointTextSourcePlan =
   | Readonly<{ kind: 'legacy-source'; layer: Layer }>
   | Readonly<{ kind: 'fit'; layer: Layer }>
   | Readonly<{ kind: 'resize'; layer: Layer }>
-  | Readonly<{ kind: 'refused'; reason: 'invalid-ink' | 'invalid-size' }>;
+  /** Words in perspective go on in it, as far as its horizon. */
+  | Readonly<{ kind: 'refused'; reason: 'invalid-ink' | 'invalid-size' | 'past-horizon' }>;
 
 /**
- * Unsupported existing text keeps its established source-sized raster path.
- * Layer Styles do not exclude growth: they render from the composited layer's
- * visible pixels in document space, so a larger source only gives them more ink.
+ * Whether the layer gets larger with its words. A mask is as large as its layer and keeps it as it is, which is as large
+ * as the photo. Clipping and Layer Styles are worked out on the photo, and an adjustment's area goes along.
  */
-export function pointTextGrowthEligibleV1(layer: Layer, hasClippedDependents: boolean): boolean {
-  return layer.type === 'raster' && !layer.hasMask && !layer.clipToBelow && !hasClippedDependents
-    && !layer.quad && Number.isFinite(layer.rotation) && [layer.size.w, layer.size.h].every(axis => Number.isFinite(axis) && axis > 0)
-    && !layer.effects.some(effect => effect.enabled)
+export function pointTextGrowthEligibleV1(layer: Layer): boolean {
+  return layer.type === 'raster' && !layer.hasMask
+    && Number.isFinite(layer.rotation) && [layer.size.w, layer.size.h].every(axis => Number.isFinite(axis) && axis > 0)
     && !layer.smartObject && !layer.vector;
 }
 
+type Photo = Readonly<{ width: number; height: number }>;
+
 /** How large a box may become: a layer that grows with its text takes one as large as the photo, any other its own size. */
-export function textBoxRoomV1(layer: Layer, layers: readonly Layer[], photo: Readonly<{ width: number; height: number }>): Readonly<{ w: number; h: number }> {
+export function textBoxRoomV1(layer: Layer, photo: Photo): Readonly<{ w: number; h: number }> {
   const size = layerSourceSize(layer);
-  if (!layer.text || !pointTextGrowthEligibleV1(layer, pointTextHasClippedDependentsV1(layer, layers))) return size;
+  if (!layer.text || !pointTextGrowthEligibleV1(layer)) return size;
   return { w: Math.max(size.w, Math.ceil(photo.width * size.w / layer.size.w)), h: Math.max(size.h, Math.ceil(photo.height * size.h / layer.size.h)) };
 }
 
-/** Placement works directly in source pixels with only a document-space translation. */
-export function pointTextPlacementEligibleV1(layer: Layer, hasClippedDependents: boolean): boolean {
-  const size = layerSourceSize(layer);
-  return layer.rotation === 0 && layer.size.w === size.w && layer.size.h === size.h
-    && pointTextGrowthEligibleV1(layer, hasClippedDependents);
+/** Where a box may reach on the photo, in its layer's own pixels: as far as the photo goes, or as those pixels do where the layer keeps its size. */
+export function textBoxReachV1(layer: Layer, photo: Photo | null): Readonly<{ left: number; top: number; right: number; bottom: number }> {
+  const own = { x: 0, y: 0, ...layerSourceSize(layer) };
+  const canvas = photo && pointTextGrowthEligibleV1(layer) ? canvasInLayerPixels(layer, photo) : null;
+  const { x, y, w, h } = canvas ? unionRect(own, canvas) : own;
+  return { left: x, top: y, right: x + w, bottom: y + h };
 }
+
+/** Placement works directly in source pixels with only a document-space translation. */
+export function pointTextPlacementEligibleV1(layer: Layer): boolean {
+  const size = layerSourceSize(layer);
+  return layer.rotation === 0 && !layer.quad && layer.size.w === size.w && layer.size.h === size.h
+    && !isAdjusted(layer) && pointTextGrowthEligibleV1(layer);
+}
+
+/** An adjustment such as Blur ends where its layer does, so one that has any never gets smaller. */
+export const isAdjusted = (layer: Layer): boolean => layer.effects.some((effect) => effect.enabled);
 
 /**
  * The layer as large as its words need, also once they are smaller again. The supplied bounds must include the renderer's
@@ -53,11 +65,10 @@ export function planPointTextSourceV1(
   layer: Layer,
   text: TextContent,
   ink: PointTextInkBounds | null,
-  hasClippedDependents: boolean,
   keepsCorner = false,
 ): PointTextSourcePlan {
   const size = layerSourceSize(layer);
-  if (!pointTextGrowthEligibleV1(layer, hasClippedDependents)) return { kind: 'legacy-source', layer: { ...layer, text } };
+  if (!pointTextGrowthEligibleV1(layer)) return { kind: 'legacy-source', layer: { ...layer, text } };
   if (!ink) return { kind: 'refused', reason: 'invalid-ink' };
   if (![ink.left, ink.top, ink.right, ink.bottom, text.x, text.y].every(Number.isFinite)
     || ink.right < ink.left || ink.bottom < ink.top) return { kind: 'refused', reason: 'invalid-ink' };
@@ -65,7 +76,7 @@ export function planPointTextSourceV1(
     return { kind: 'refused', reason: 'invalid-size' };
   }
   // A box drawn by hand keeps the layer it has, to grow in.
-  const onlyGrows = text.boxHeight !== undefined;
+  const onlyGrows = text.boxHeight !== undefined || isAdjusted(layer);
   const corner = onlyGrows || keepsCorner ? 0 : Infinity;
   const least = onlyGrows ? size : { w: 0, h: 0 };
   // The text anchor is independently editable and must remain inside the
@@ -81,6 +92,11 @@ export function planPointTextSourceV1(
   const height = bottom - top;
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1
     || !Number.isSafeInteger(width * height * 8)) return { kind: 'refused', reason: 'invalid-size' };
+  const inside: TextContent = { ...text, x: text.x - left, y: text.y - top };
+  if (layer.quad) {
+    const bent = placedOnPixelRect(layer, { x: left, y: top, w: width, h: height });
+    return bent ? { kind: 'resize', layer: { ...bent, text: inside } } : { kind: 'refused', reason: 'past-horizon' };
+  }
   const scaleX = layer.size.w / size.w;
   const scaleY = layer.size.h / size.h;
   const displaySize = { w: width * scaleX, h: height * scaleY };
@@ -102,7 +118,7 @@ export function planPointTextSourceV1(
     offset,
     size: displaySize,
     sourceSize: { w: width, h: height },
-    text: { ...text, x: text.x - left, y: text.y - top },
+    text: inside,
   };
   // The words stay where they were while their pixel box changes, so an adjustment's area does too.
   return { kind: 'resize', layer: { ...resized, effects: rebaseAdjustmentAreas(layer.effects, layerUnitMap(layer, 0, 0), layerUnitMap(resized, 0, 0)) } };
@@ -125,23 +141,19 @@ export function measureTextPixelsV1(text: TextContent): PointTextInkBounds | nul
 
 /** New text starts at its anchor instead of retaining a photo-sized transparent surround; a box drawn by hand keeps that, to grow in. */
 export function planNewPointTextLayerV1(layer: Layer): Layer {
-  if (!layer.text || layer.text.boxHeight !== undefined || !pointTextPlacementEligibleV1(layer, false)) return layer;
+  if (!layer.text || layer.text.boxHeight !== undefined || !pointTextPlacementEligibleV1(layer)) return layer;
   const seed = { ...layer, size: { w: 1, h: 1 }, sourceSize: { w: 1, h: 1 },
     offset: { x: layer.offset.x + layer.text.x, y: layer.offset.y + layer.text.y },
     text: { ...layer.text, x: 0, y: 0 } };
-  const plan = planPointTextLayerV1(seed, seed.text, [seed]);
-  return plan.kind === 'resize' || plan.kind === 'fit' ? plan.layer : layer;
-}
-
-export function pointTextHasClippedDependentsV1(layer: Layer, layers: readonly Layer[]): boolean {
-  return layers.some(candidate => candidate.clipToBelow && clippingBaseForLayer(layers, candidate.id)?.id === layer.id);
+  const plan = planPointTextLayerV1(seed, seed.text);
+  if (plan.kind !== 'resize' && plan.kind !== 'fit') return layer;
+  return { ...plan.layer, effects: rebaseAdjustmentAreas(layer.effects, layerUnitMap(layer, 0, 0), layerUnitMap(plan.layer, 0, 0)) };
 }
 
 /** The candidate is measured only after the source is known to be eligible. */
-export function planPointTextLayerV1(layer: Layer, text: TextContent, layers: readonly Layer[], keepsCorner = false): PointTextSourcePlan {
-  const hasClippedDependents = pointTextHasClippedDependentsV1(layer, layers);
-  if (!pointTextGrowthEligibleV1(layer, hasClippedDependents)) return { kind: 'legacy-source', layer: { ...layer, text } };
-  return planPointTextSourceV1(layer, text, measureTextPixelsV1(text), hasClippedDependents, keepsCorner);
+export function planPointTextLayerV1(layer: Layer, text: TextContent, keepsCorner = false): PointTextSourcePlan {
+  if (!pointTextGrowthEligibleV1(layer)) return { kind: 'legacy-source', layer: { ...layer, text } };
+  return planPointTextSourceV1(layer, text, measureTextPixelsV1(text), keepsCorner);
 }
 
 export type PointTextPlacementOperation = 'center-horizontal' | 'center-vertical' | 'center-both' | 'fit-width' | 'fit-bounds';
@@ -208,8 +220,8 @@ export function planPointTextPlacementV1(
  * An applied draft at the place it was dragged to. Click-made text is as big as its words, so moving or scaling it up or
  * left starts it before its own pixels, where an ordinary text update may not put it; the source plan then grows that way.
  */
-export function pointTextAtDraftOriginV1(layer: Layer, layers: readonly Layer[], text: TextContent, draft: Partial<Pick<TextContent, 'x' | 'y'>>): TextContent {
-  if (!layer.text || !pointTextGrowthEligibleV1(layer, pointTextHasClippedDependentsV1(layer, layers))) return text;
+export function pointTextAtDraftOriginV1(layer: Layer, text: TextContent, draft: Partial<Pick<TextContent, 'x' | 'y'>>): TextContent {
+  if (!layer.text || !pointTextGrowthEligibleV1(layer)) return text;
   const moved = (to: number | undefined, from: number, admitted: number) => (to !== undefined && to !== from && Number.isFinite(to) ? Math.round(to) : admitted);
   return { ...text, x: moved(draft.x, layer.text.x, text.x), y: moved(draft.y, layer.text.y, text.y) };
 }
