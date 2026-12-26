@@ -434,9 +434,7 @@ const STRAY_SOURCE_HOMES = [
   ['menu-rare-photo-measurements', 'src/lib/bilinearResample.ts'],
   ['project-methods', 'src/lib/automation/project/decide/index.ts'],
   ['promptSegmentation.worker', 'src/lib/segmentation/photoWholes.ts'],
-  // The model that shows a fill what stood behind a hole. The fill's worker is built by itself and keeps its own `holeView`.
-  ['promptSegmentation.worker', 'src/lib/fill/holeView.ts'],
-  ['promptSegmentation.worker', 'src/lib/segmentation/fillModel.ts'],
+  ...(['fill/holeView', 'segmentation/fillModel'] as const).map((name) => ['promptSegmentation.worker', `src/lib/${name}.ts`] as const),
   ['promptSegmentation.worker', 'src/ui/canvas/segmentation-lazy/behindHole.ts'],
   // Not on demand: a photo is opened and saved with it, by the page and by the projects' code.
   ['worker-codec-core', 'src/lib/library/deepHalfPixelPack.ts'],
