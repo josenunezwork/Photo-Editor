@@ -11,12 +11,15 @@ import { photoshopImageSourceData, psdLayerInfo, writeTiff } from '@/../scripts/
 import type { Compositor } from '@/engine/Compositor';
 import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 import { readTiffPhotoshopLayersFromFile } from '@/lib/image/tiffLayers';
-import type { LibraryDocumentRef } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { LAYERS_LEFT_OUT_MESSAGE } from '@/lib/project/layersLeftOut';
 import type { ParsedPhotoshopDocument } from '@/lib/project/photoshop';
 import type { Document as EditorDocument } from '@/model/Document';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { makeSingleLayerDocument } from '@/test/factories';
+import { openAskSetProjectPhoto } from '@/ui/automation/agentRun/creative/partner/askSetProject';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { createOffscreenPhotos } from '@/ui/projects/give-edit-lazy/offscreenGiveEdit';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { createOffscreenShopReady } from '@/ui/projects/shop-ready-lazy/offscreenShopReady';
@@ -215,6 +218,21 @@ const ways: [string, string, (file: File) => Promise<EditorDocument>][] = [
   }],
   ['The tab that recorded steps and Keep in Ask borrow', LAYERS_LEFT_OUT_MESSAGE, (file) => renderHook(() => useDocumentLifecycle(lifecyclePorts(standIn.renderer)))
     .result.current.withTransientImageDocument(file, async () => useEditorStore.getState().document!)],
+  ['Apply to Other Photos in Ask', LAYERS_LEFT_OUT_MESSAGE, async (file) => {
+    standIn.file = file;
+    useEditorStore.setState({ resourceBridge: { maxTextureSize: 4096 } as never });
+    useDocumentTabsStore.setState({ activeTabId: null, tabs: [] });
+    const { result } = renderHook(() => {
+      const { openImageInDocumentTab, openPhotoshopInDocumentTab } = useDocumentLifecycle(lifecyclePorts(standIn.renderer));
+      return useDocumentIO({ ...ioPorts(4096).ports, openImage: openImageInDocumentTab, openPhotoshop: openPhotoshopInDocumentTab });
+    });
+    const openFileByMode: CanvasActions['openFileByMode'] = async (...of) => {
+      const outcome = await result.current.openFileByMode(...of);
+      useDocumentTabsStore.setState({ activeTabId: 'tab', tabs: [{ id: 'tab', session: { document: useEditorStore.getState().document } }] as never });
+      return outcome;
+    };
+    return (await openAskSetProjectPhoto({ id: 'project', documents: [linkedPhoto] } as unknown as LibraryProject, linkedPhoto.id, { openFileByMode } as CanvasActions)).document;
+  }],
 ];
 
 it.each(ways)('%s keeps the layers of a linked file, or saves no copy of it', async (_way, refusal, read) => {

@@ -98,8 +98,12 @@ async function decodeFileSample(
   }
 }
 
-/** Opens for preview only; the look and Library publication wait for the sheet's Keep. */
-export async function openAskSetProjectPhoto(project: LibraryProject, refId: string, actions: CanvasActions) {
+/**
+ * Opens for preview only; the look and Library publication wait for the sheet's Keep. That Keep saves photos nobody has seen
+ * in their tabs, so a file whose layers cannot all be read is refused. `shown`: the person stays in the tab, where saving it
+ * without them is their choice.
+ */
+export async function openAskSetProjectPhoto(project: LibraryProject, refId: string, actions: CanvasActions, { shown = false }: { readonly shown?: boolean } = {}) {
   const ref = project.documents.find(item => item.id === refId);
   if (!ref || ref.source.kind === 'placeholder') throw new Error(COPY.loadFailed);
   const tabs = useDocumentTabsStore.getState();
@@ -116,6 +120,10 @@ export async function openAskSetProjectPhoto(project: LibraryProject, refId: str
   else {
     const read = await readLinkedFile(ref.source, { prompt: true });
     if (!read.ok) throw 'error' in read ? read.error : new Error(COPY.loadFailed);
+    if (!shown) {
+      const { assertEveryLayerReadable } = await import('@/ui/canvas/hooks/layeredFile');
+      await assertEveryLayerReadable(read.file, useEditorStore.getState().resourceBridge?.maxTextureSize ?? 0);
+    }
     opened = (await actions.openFileByMode(read.file, 'open', { preserveHubOnOpen: true }, linkedFileHandle(ref.source))).opened;
   }
   const document = useEditorStore.getState().document;
@@ -146,7 +154,7 @@ export async function openNextAskPhoto(actions: CanvasActions): Promise<OpenNext
         const nextRef = validDocs[currentIndex + 1];
         if (!nextRef) return { status: 'last', projectName: project.name };
         try {
-          const opened = await openAskSetProjectPhoto(project, nextRef.id, actions);
+          const opened = await openAskSetProjectPhoto(project, nextRef.id, actions, { shown: true });
           return { status: 'opened', title: opened.name, documentId: opened.document.id };
         } catch {
           return { status: 'failed' };

@@ -103,6 +103,16 @@ export async function loadEveryLayer(layered: LayeredFile, renderer: Compositor,
   } finally { close(); }
 }
 
+/** For work that opens a file through the editor and saves the photo before anyone has seen it: refuses one whose layers cannot all be read. */
+export async function assertEveryLayerReadable(file: File, maxTextureSize: number): Promise<void> {
+  const layered = await recognizeLayeredFile(file);
+  // A `.gimpshop` holds nothing the editor cannot read.
+  if (!layered || layered.kind === 'project') return;
+  const { close, leftOut } = await readLayers(layered, maxTextureSize);
+  close();
+  if (leftOut) throw new LayersLeftOutError();
+}
+
 export interface LayeredTab {
   readonly compositorRef: MutableRefObject<Compositor | null>;
   /** Opens the file in the same tab as one picture. */
