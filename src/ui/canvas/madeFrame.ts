@@ -78,6 +78,7 @@ export function changeShapeKind(framed: Layer | null, from: string, to: string):
   else if (detachedShape?.kind === to) clearDetachedShapeFrame();
 }
 
+/** The editor store does not hold which frame was let go, so whoever draws or reads the frame asks here too. */
 export function useDetachedShapeFrame(): DetachedShapeFrame | null {
   return useSyncExternalStore(
     (listener) => { detachListeners.add(listener); return () => { detachListeners.delete(listener); }; },

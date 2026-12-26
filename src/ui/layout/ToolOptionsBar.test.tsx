@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetLocalFontSessionForTests } from '@/lib/shell/localFontSession';
+import { pickReadyShapeByKey } from './ReadyShapesMenu';
 import { ToolOptionsBar } from './ToolOptionsBar';
 import { createRasterLayer, type Layer, type TextContent } from '@/model/Layer';
 import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
@@ -236,5 +237,12 @@ describe('preset and specialist controls', () => {
     fireEvent.click(screen.getByRole('radio', { name: /ellipse/i }));
     expect(framedLayer(state())?.id).toBe(shapeLayer.id);
     expect(madeFrame(state().document, 'shape', state().selectedLayerIds, 1)?.layer.id).toBe(shapeLayer.id);
+
+    // A ready shape leaves the tool options as they are, and the row still shows the numbers of the next one to draw.
+    const points = () => screen.queryByRole('slider', { name: 'Points' });
+    act(() => pickReadyShapeByKey('burst'));
+    expect([framedLayer(state()), points()?.getAttribute('aria-valuenow')]).toEqual([null, '16']);
+    fireEvent.click(screen.getByRole('radio', { name: /ellipse/i }));
+    expect([framedLayer(state())?.id, points()]).toEqual([shapeLayer.id, null]);
   });
 });

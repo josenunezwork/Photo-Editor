@@ -275,7 +275,8 @@ export function ToolOptionsBar() {
   // layer of several shapes has no one style to show; the Adjust panel edits those one by one.
   const detachedShape = useDetachedShapeFrame();
   useEffect(() => { clearDetachedShapeFrame(); }, [activeTool, activeLayer?.id]);
-  const layerInFrame = useEditorStore(framedLayer);
+  // A new function each time, or the store would give its last answer again when only `detachedShape` has changed.
+  const layerInFrame = useEditorStore((state) => framedLayer(state));
   const framedShape = activeTool === 'shape' && layerInFrame?.vector?.shapes.length === 1 ? layerInFrame.vector.shapes[0]! : null;
   const framedRect = framedShape ? roundedRectOf(framedShape.path) : null;
   const changeFramedShape = (step: string, change: (shape: VectorShape) => VectorShape, keep?: () => void) => {
