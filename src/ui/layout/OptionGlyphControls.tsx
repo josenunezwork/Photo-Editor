@@ -1,9 +1,10 @@
 import type { ComponentProps, MouseEvent, ReactNode } from 'react';
 
 import { clsx } from 'clsx';
-import { Blend, type LucideIcon } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 
 import type { MoveAutoSelect } from '@/model/EditorValueTypes';
+import { BACKGROUND_REPLACEMENT_COPY as BACKGROUND } from '@/lib/selection/backgroundReplacementCopy';
 import { SUBJECT_SELECTION_COPY as SUBJECT } from '@/lib/selection/subjectSelectionCopy';
 import { CropToSelection, SelectBackground, SelectSubject } from '@/ui/icons/glyphs/selection';
 import { Reset } from '@/ui/icons/glyphs/correct';
@@ -92,9 +93,9 @@ export function MoveAutoSelectControl({ onChange, value }: { onChange: (value: M
   );
 }
 
-/** Select Subject, Background, and Replace Background keep words: they work in one press without a drag. */
+/** These keep their words: they are what works in a selection tool's row without a drag. */
 export function SubjectSelectActions({ combineHint, disabled, onReplaceBackground, onSelect }: {
-  combineHint: string; disabled: boolean; onReplaceBackground?: () => void;
+  combineHint: string; disabled: boolean; onReplaceBackground: () => void;
   onSelect: (target: 'subject' | 'background', event: MouseEvent<HTMLButtonElement>) => void;
 }) {
   return (
@@ -108,17 +109,12 @@ export function SubjectSelectActions({ combineHint, disabled, onReplaceBackgroun
       <Tooltip content={SUBJECT.backgroundHint + combineHint} side="bottom">
         <button aria-disabled={disabled} aria-label={SUBJECT.background} className={GHOST_OPTION_BUTTON_CLASS + ' flex items-center gap-1.5'} onClick={(event) => onSelect('background', event)} type="button">
           <SelectBackground aria-hidden="true" size={16} />
-          Background
+          {SUBJECT.backgroundShort}
         </button>
       </Tooltip>
-      {onReplaceBackground ? (
-        <Tooltip content="Put a white, solid, or custom background behind the subject" side="bottom">
-          <button aria-disabled={disabled} aria-label="Replace Background" className={GHOST_OPTION_BUTTON_CLASS + ' flex items-center gap-1.5'} onClick={() => { if (!disabled) onReplaceBackground(); }} type="button">
-            <Blend aria-hidden="true" className="h-4 w-4" />
-            Replace Background…
-          </button>
-        </Tooltip>
-      ) : null}
+      <Tooltip content={BACKGROUND.hint} side="bottom">
+        <button aria-disabled={disabled} className={GHOST_OPTION_BUTTON_CLASS} onClick={() => { if (!disabled) onReplaceBackground(); }} type="button">{BACKGROUND.menu}</button>
+      </Tooltip>
     </div>
   );
 }

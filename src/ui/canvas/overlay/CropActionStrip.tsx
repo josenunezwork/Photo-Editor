@@ -310,8 +310,8 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
                 onReset={resetAngle}
               />
               <div
-                // Compact width keeps the bar on one row beside Ask and the panels at 1440 px even with Horizon labeled.
-                className="w-[60px]"
+                // With this width the bar keeps to one row beside Ask and the panels on a 1440 px screen.
+                className="w-[96px]"
                 onLostPointerCapture={() => onTurning?.(false)}
                 onPointerCancelCapture={() => onTurning?.(false)}
                 onPointerDownCapture={() => { startStep(); onTurning?.(true); }}

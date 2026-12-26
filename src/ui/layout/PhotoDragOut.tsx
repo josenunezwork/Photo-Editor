@@ -34,6 +34,9 @@ function rememberHint(): void {
   try { localStorage.setItem(HINT_KEY, 'seen'); } catch { /* Unwritable storage reads as seen. */ }
 }
 
+/** In a narrow window the menus need its room. */
+const EXPORT_WORD = <span className="hidden lg:inline">{COPY.button}</span>;
+
 interface PhotoDragOutProps {
   readonly onExport: () => void;
 }
@@ -45,13 +48,13 @@ export function PhotoDragOut({ onExport }: PhotoDragOutProps) {
     <Tooltip content={EXPORT_IMAGE_COPY.title} shortcut={SHORTCUTS.export} side="bottom">
       <button
         aria-label={EXPORT_IMAGE_COPY.title}
-        className="btn btn-ghost focus-ring mo-press ml-auto mr-1 inline-flex h-7 shrink-0 items-center gap-1.5 rounded px-2 text-[12px] font-medium text-primary hover:bg-hover"
+        className="btn btn-ghost focus-ring mo-press ml-auto mr-1 inline-flex h-7 shrink-0 items-center gap-1.5 rounded px-1.5 text-[12px] font-medium text-primary hover:bg-hover"
         data-photo-drag-out="none"
         onClick={onExport}
         type="button"
       >
-        <Download aria-hidden="true" className="h-3.5 w-3.5" />
-        <span>Export</span>
+        <Download aria-hidden="true" className="h-4 w-4" />
+        {EXPORT_WORD}
       </button>
     </Tooltip>
   );
@@ -98,7 +101,7 @@ function PhotoToDrag({ onExport }: PhotoDragOutProps) {
     <Tooltip content={COPY.title} detail={COPY.where} key={hinting ? 'hint' : 'rest'} more={detail} open={hinting || undefined} side="bottom">
       <button
         aria-label={COPY.label}
-        className="focus-ring mo-press relative mr-1 inline-flex h-7 shrink-0 cursor-grab items-center gap-1.5 overflow-hidden rounded px-1.5 text-[12px] font-medium text-primary hover:bg-hover active:cursor-grabbing"
+        className="focus-ring mo-press relative mr-1 inline-flex h-7 shrink-0 cursor-grab items-center gap-1.5 overflow-hidden rounded px-0.5 text-[12px] font-medium text-primary hover:bg-hover active:cursor-grabbing lg:px-1.5"
         data-photo-drag-out={state.kind}
         draggable
         onClick={() => { stopHinting(); onExport(); }}
@@ -122,13 +125,13 @@ function PhotoToDrag({ onExport }: PhotoDragOutProps) {
         onPointerLeave={() => { resting.current = false; window.clearTimeout(timer.current); }}
         type="button"
       >
-        <span className="relative grid h-[22px] w-7 shrink-0 place-items-center overflow-hidden rounded-sm">
+        <span className="relative grid h-[22px] w-8 shrink-0 place-items-center overflow-hidden rounded-sm">
           {picture ? (
             <PhotoPicture canvasRef={canvasRef} picture={picture} />
-          ) : <span aria-hidden="true" className="h-[22px] w-7 rounded-sm bg-control-fill" />}
+          ) : <span aria-hidden="true" className="h-[22px] w-8 rounded-sm bg-control-fill" />}
           {state.kind === 'making' || picture === undefined ? <SkeletonSheen /> : null}
         </span>
-        <span>Export</span>
+        {EXPORT_WORD}
         <PhotoOnItsWay place="photo" />
       </button>
     </Tooltip>

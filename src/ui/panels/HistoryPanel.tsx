@@ -14,7 +14,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
-import { AddBookmark, Bookmark, Record as RecordGlyph, Redo, Undo } from '@/ui/icons/glyphs/history';
+import { AddBookmark, Bookmark, Record as RecordGlyph, Redo, SaveSteps, Undo } from '@/ui/icons/glyphs/history';
 import { Trash2 } from '@/ui/icons/startupIcons';
 import { Pencil } from '@/ui/icons/toolIcons';
 import {
@@ -1327,13 +1327,12 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
           <button aria-label={HISTORY_RECORDING_CANCEL_LABEL} className={HISTORY_RECORDING_BUTTON_CLASS} onClick={endHistoryRecording} title={HISTORY_RECORDING_CANCEL_LABEL} type="button">Cancel</button>
         </div>
       ) : null}
-      <div className="flex items-center gap-0.5 [container-type:inline-size]" data-history-actions="">
+      <div className="flex items-center gap-1" data-history-actions="">
         <div className="flex items-center gap-0.5">
           <HistoryActionButton
             disabled={draftUndo !== null ? draftUndo === '' : !hasDocument || history.undoStack.length === 0}
             icon={Undo}
             keepsCanvasFocus={draftUndo !== null}
-            label="Undo"
             meta={undoMeta}
             onClick={() => { if (!undoCanvasDraft()) undo('press'); }}
           />
@@ -1341,12 +1340,11 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
             disabled={draftRedo !== null ? draftRedo === '' : !hasDocument || history.redoStack.length === 0}
             icon={Redo}
             keepsCanvasFocus={draftRedo !== null}
-            label="Redo"
             meta={redoMeta}
             onClick={() => { if (!redoCanvasDraft()) redo('press'); }}
           />
         </div>
-        <span aria-hidden="true" className="h-4 w-px shrink-0 bg-[var(--hairline)]" />
+        <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-[var(--hairline)]" />
         <div className="flex items-center gap-0.5">
           <HistoryActionButton
             data-history-snapshot-create=""
@@ -1355,6 +1353,18 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
             icon={AddBookmark}
             meta={{ ariaLabel: createBookmarkRefusal ? HISTORY_BOOKMARK_CREATE_LABEL + ': ' + createBookmarkRefusal : HISTORY_BOOKMARK_CREATE_LABEL, tooltip: HISTORY_BOOKMARK_CREATE_LABEL }}
             onClick={openCreateBookmarkDialog}
+          />
+          <HistoryActionButton
+            data-history-save-steps=""
+            detail={recipeRecorderTooltip}
+            disabled={recipeRecorderDisabled}
+            icon={SaveSteps}
+            meta={{ ariaLabel: recipeRecorderDisabled ? SAVE_STEPS_LABEL + ': ' + recipeRecorderTooltip : SAVE_STEPS_LABEL, tooltip: SAVE_STEPS_LABEL }}
+            onClick={(event) => {
+              // The recorder opens only from a focused opener, and a click does not focus a button in Safari.
+              event.currentTarget.focus({ preventScroll: true });
+              openRecipeReview(event.currentTarget);
+            }}
           />
           {recordedSession ? null : (
             <HistoryActionButton
@@ -2206,7 +2216,13 @@ function HistoryEmptyState({
 }
 
 function HistoryActionButton({
-  detail, disabled, icon: Icon, keepsCanvasFocus = false, label, meta, onClick, ...data
+  detail,
+  disabled,
+  icon: Icon,
+  keepsCanvasFocus = false,
+  meta,
+  onClick,
+  ...data
 }: {
   /** The tooltip's second line: what the button does, or why it cannot. */
   detail?: string;
@@ -2214,13 +2230,12 @@ function HistoryActionButton({
   /** While a draft is open: a click leaves the caret in the text, so typing goes on where it stopped. */
   keepsCanvasFocus?: boolean;
   icon: LucideIcon;
-  label?: string;
   meta: Pick<HistoryPanelActionMeta, 'ariaLabel' | 'tooltip'>;
   onClick: (event: MouseEvent<HTMLButtonElement>) => void;
   [data: `data-${string}`]: string;
 }) {
   const actionClassName = clsx(
-    label ? 'btn btn-ghost focus-ring mo-press inline-flex h-7 items-center gap-1 rounded px-1.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill [@media(pointer:coarse)]:min-h-11' : HISTORY_SMALL_ACTION_CLASS,
+    HISTORY_SMALL_ACTION_CLASS,
     disabled && 'cursor-not-allowed opacity-dim hover:bg-transparent hover:text-secondary active:scale-100',
   );
 
@@ -2237,8 +2252,7 @@ function HistoryActionButton({
         onMouseDown={keepsCanvasFocus ? (event) => event.preventDefault() : undefined}
         type="button"
       >
-        <Icon aria-hidden="true" className={label ? 'hidden h-3.5 w-3.5 shrink-0 [@container(min-width:244px)]:block' : 'h-4 w-4 shrink-0'} />
-        {label ? <span>{label}</span> : null}
+        <Icon aria-hidden="true" className="h-4 w-4" />
       </button>
     </Tooltip>
   );

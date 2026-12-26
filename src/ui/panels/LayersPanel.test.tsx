@@ -1,5 +1,6 @@
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 import { LAYER_MASK_APPLY_LOCKED_REASON, LAYER_MASK_TARGET_COPY } from '@/lib/layer/layerMaskActions';
+import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { layerPanelFooterActionMeta, primaryKeyName } from '@/lib/layer/layerPanelMeta';
 import { altKeyName } from '@/lib/shell/shortcutLabels';
@@ -11,7 +12,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createDocument, type Document } from '@/model/Document';
-import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent, type Layer, type RasterSourceProvenance } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
 import type { ShowNotification } from '@/lib/platform/notifications';
@@ -1984,63 +1985,32 @@ describe('LayersPanel calm by default (UX10)', () => {
     expect(await screen.findByRole('dialog', { name: 'Move Layer' })).toBeTruthy();
   });
 
-  it('cuts out a placed raster layer in one History step while keeping focus during segmentation', async () => {
-    const base = createRasterLayer({ id: 'base-photo', name: 'Base Photo', width: 4, height: 4 });
-    const placed = createRasterLayer({ id: 'placed-photo', name: 'Placed Photo', width: 4, height: 4 });
-    installDocument(createDocument({ name: 'Cutout test', layers: [base, placed], activeLayerId: placed.id, width: 4, height: 4 }));
-    const createMask = vi.fn();
-    const uploadMask = vi.fn();
-    const deleteMask = vi.fn();
-    const state = useEditorStore.getState;
-    state().setResourceBridge({ createMask, uploadMask, deleteMask } as unknown as LayerResourceBridge);
-
-    let finishSelection: (() => void) | null = null;
-    const openLocalSegmentationSelection = vi.fn((
-      _kind?: 'subject' | 'background' | 'sky-estimate',
-      _mode?: 'replace' | 'add' | 'subtract' | 'intersect',
-      _review?: boolean,
-      accept?: (source: Document, selection: ReturnType<typeof createSelectionFromMask>) => boolean,
-    ) => new Promise<void>((resolve) => {
-      finishSelection = () => {
-        const doc = state().document;
-        if (doc && accept) {
-          accept(doc, createSelectionFromMask(4, 4, new Float32Array(16).fill(1)));
-        }
-        resolve();
-      };
+  it('offers a cut-out under a placed photo, not under an empty layer, and keeps the keyboard on the button while it runs', async () => {
+    const layer = (id: string, sourceProvenance?: RasterSourceProvenance) => createRasterLayer({ id, name: id, width: 4, height: 4, sourceProvenance });
+    installDocument(createDocument({
+      name: 'Cut-out', width: 4, height: 4, activeLayerId: 'empty',
+      layers: [layer('photo'), layer('empty'), layer('placed', { importMode: 'place' } as RasterSourceProvenance)],
     }));
-    const actions = { openLocalSegmentationSelection } as unknown as CanvasActions;
-    const beforeDoc = state().document;
-    const historyBefore = state().history.undoStack.length;
-
+    let finish = (_cut: boolean) => {};
+    const cutOutSubject = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; }));
     render(
       <CanvasActionsProvider>
-        <ActionsRegistrar actions={actions}>
+        <ActionsRegistrar actions={{ cutOutSubject } as unknown as CanvasActions}>
           <TooltipProvider><LayersPanel /></TooltipProvider>
         </ActionsRegistrar>
       </CanvasActionsProvider>,
     );
+    expect(screen.queryByRole('button', { name: BACKGROUND_REPLACEMENT_COPY.cutOut })).toBeNull();
 
-    const button = screen.getByRole('button', { name: 'Cut out subject' });
+    act(() => useEditorStore.getState().setActiveLayer('placed'));
+    const button = screen.getByRole('button', { name: BACKGROUND_REPLACEMENT_COPY.cutOut });
     button.focus();
     fireEvent.click(button);
-
-    // Must keep keyboard focus on the button while busy (no native disabled drop to body).
+    fireEvent.click(button);
+    expect(cutOutSubject).toHaveBeenCalledOnce();
     expect(document.activeElement).toBe(button);
-    expect(button.getAttribute('aria-disabled')).toBe('true');
-    expect(button.getAttribute('aria-busy')).toBe('true');
 
-    await act(async () => { finishSelection?.(); });
-
-    expect(state().history.undoStack).toHaveLength(historyBefore + 1);
-    expect(state().document?.layers.find((layer) => layer.id === placed.id)?.hasMask).toBe(true);
-    expect(state().document?.selection).toBeNull();
-    expect(state().activeEditTarget).toEqual({ kind: 'mask', layerId: placed.id });
-
-    // One Undo removes the mask cleanly and leaves no selection behind.
-    act(() => state().undo());
-    expect(deleteMask).toHaveBeenCalledWith(placed.id);
-    expect(state().document).toBe(beforeDoc);
-    expect(state().document?.selection).toBeNull();
+    await act(async () => finish(true));
+    await waitFor(() => expect(document.activeElement?.getAttribute('data-layer-id')).toBe('placed'));
   });
 });

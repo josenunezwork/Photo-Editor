@@ -267,43 +267,24 @@ export function StartRecentRow({ works, count, onShowAll, ...open }: OpenRecentW
   );
 }
 
+/** The list cut where its heading changes: the unsaved work it starts with, then the days, newest first. */
+function worksUnderHeadings(works: readonly RecentWork[]) {
+  const now = Date.now(), words = COPY.headings;
+  const parts: { heading: string; works: RecentWork[] }[] = [];
+  for (const work of works) {
+    const days = calendarDaysBetween(work.at, now);
+    const heading = work.kind === 'unsaved' ? COPY.unsaved : days < 1 ? words.today : days < 2 ? words.yesterday : days < 7 ? words.week : words.earlier;
+    const last = parts.at(-1);
+    if (last?.heading === heading) last.works.push(work);
+    else parts.push({ heading, works: [work] });
+  }
+  return parts;
+}
+
 /**
  * Where a person finds what they worked on last: every piece of work once, newest first, as it looks now. The empty
  * state opens the same photo picker as Start.
  */
-type RecentDayBucket = 'today' | 'yesterday' | 'week' | 'earlier';
-
-const RECENT_DAY_LABELS: Readonly<Record<RecentDayBucket, string>> = {
-  today: 'Today',
-  yesterday: 'Yesterday',
-  week: 'This week',
-  earlier: 'Earlier',
-};
-
-export function recentDayBucket(timestamp: number, now: Date): RecentDayBucket {
-  const days = calendarDaysBetween(timestamp, now.getTime());
-  if (!Number.isFinite(days)) return 'earlier';
-  if (days <= 0) return 'today';
-  if (days === 1) return 'yesterday';
-  if (days < 7) return 'week';
-  return 'earlier';
-}
-
-function groupRecentWorksByDay(works: readonly RecentWork[]): readonly { readonly id: RecentDayBucket; readonly label: string; readonly works: readonly RecentWork[] }[] {
-  const now = new Date();
-  const order: RecentDayBucket[] = ['today', 'yesterday', 'week', 'earlier'];
-  const buckets = new Map<RecentDayBucket, RecentWork[]>();
-  for (const work of works) {
-    const bucket = recentDayBucket(work.at, now);
-    const list = buckets.get(bucket);
-    if (list) list.push(work);
-    else buckets.set(bucket, [work]);
-  }
-  return order
-    .filter((id) => buckets.has(id))
-    .map((id) => ({ id, label: RECENT_DAY_LABELS[id], works: buckets.get(id)! }));
-}
-
 export function RecentsSection({
   works,
   recentAssets,
@@ -316,7 +297,7 @@ export function RecentsSection({
   const projects = useLibraryStore(state => state.projects);
   const libraryRead = useLibraryStore(state => state.hydrationStatus !== 'loading');
   const exports = useSyncExternalStore(subscribeProjectExportActivity, readProjectExportActivity);
-  const dayGroups = useMemo(() => groupRecentWorksByDay(works), [works]);
+  const parts = useMemo(() => worksUnderHeadings(works), [works]);
 
   // Until the projects are read the list would show originals that their saved work is about to replace.
   if (!libraryRead) return null;
@@ -342,28 +323,17 @@ export function RecentsSection({
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4" data-activity-clearance="true" onKeyDown={moveHubCardFocus}>
-      {dayGroups.length > 1 || dayGroups[0]?.id === 'yesterday' ? (
-        <div className="space-y-6">
-          {dayGroups.map((group) => {
-            const headingId = `recents-files-${group.id}`;
-            return (
-              <section aria-labelledby={headingId} key={group.id}>
-                <h2 className={DIALOG_SECTION_LABEL_CLASS} id={headingId}>{group.label}</h2>
-                <div className="mt-3">
-                  <RecentCards labelledBy={headingId} onOpenRecent={onOpenRecent} onRestoreUnsaved={onRestoreUnsaved} onShowTab={onShowTab} recentAssets={recentAssets} works={group.works} />
-                </div>
-              </section>
-            );
-          })}
-        </div>
-      ) : (
-        <>
-          <h2 className={DIALOG_SECTION_LABEL_CLASS} id="recents-files">{dayGroups[0]?.label ?? COPY.activityHeading}</h2>
-          <div className="mt-3">
-            <RecentCards labelledBy="recents-files" onOpenRecent={onOpenRecent} onRestoreUnsaved={onRestoreUnsaved} onShowTab={onShowTab} recentAssets={recentAssets} works={works} />
-          </div>
-        </>
-      )}
+      {parts.map((part, index) => {
+        const headingId = 'recents-files-' + index.toString();
+        return (
+          <section aria-labelledby={headingId} className="mb-6 last:mb-0" key={headingId}>
+            <h2 className={DIALOG_SECTION_LABEL_CLASS} id={headingId}>{part.heading}</h2>
+            <div className="mt-3">
+              <RecentCards labelledBy={headingId} onOpenRecent={onOpenRecent} onRestoreUnsaved={onRestoreUnsaved} onShowTab={onShowTab} recentAssets={recentAssets} works={part.works} />
+            </div>
+          </section>
+        );
+      })}
       {exportList}
     </div>
   );

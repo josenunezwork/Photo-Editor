@@ -473,7 +473,7 @@ export function ToolOptionsBar() {
     </>
   );
 
-  // Exposure and Rate are how strong these tools are, so they take Opacity's place and Opacity and Flow rest in More.
+  // Exposure and Strength are how strong these tools are, so they take Opacity's place and Opacity and Flow rest in More.
   const hasOwnStrength = activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge';
   const opacityControl = () => isPaintTool && activeTool !== 'smudge' ? group('paint-opacity',
     <SliderField {...toolSliderMeta('brush-opacity')} kind="opacity" unit="%" value={options.brushOpacity} onChange={(brushOpacity) => updateToolOptions({ brushOpacity })} />,
@@ -727,7 +727,7 @@ export function ToolOptionsBar() {
             <SubjectSelectActions
               combineHint={document?.selection?.bounds ? SUBJECT_SELECTION_COPY.combineHint(altKeyLabel()) : ''}
               disabled={!document || !actions?.openLocalSegmentationSelection}
-              onReplaceBackground={actions?.openBackgroundReplacement ? () => { setMoreOpenFor(null); actions.openBackgroundReplacement(); } : undefined}
+              onReplaceBackground={() => { setMoreOpenFor(null); actions?.openBackgroundReplacement(); }}
               onSelect={(target, event) => { if (!document) return; setMoreOpenFor(null); void actions?.openLocalSegmentationSelection(target, combineModeWithSelection(resolveModifierCombineMode(event, activeTool === 'quickSelect' ? options.quickSelectMode : options.selectionMode), Boolean(document.selection?.bounds))); }}
             />
           </div>)}

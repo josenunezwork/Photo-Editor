@@ -6904,7 +6904,7 @@ export function CanvasView() {
       publishCutoutMending(review !== null);
     }, []));
   const { mend: mendCutout, select: selectSubject } = subjectSelection;
-  const { backdropReview, closeBackdropReview, keepBackdrop, mendBackdropCutout, openBackgroundReplacement, previewBackdropColor } = useBackgroundReplacement({
+  const { backdropReview, closeBackdropReview, cutOutSubject, keepBackdrop, mendBackdropCutout, openBackgroundReplacement, previewBackdropColor } = useBackgroundReplacement({
     backdropPreviewRef, canvasGeneration, compositorRef, dirtyRef, editIsActive: guideWorkflowEditIsActive, mend: mendCutout, selectSubject, showToast,
   });
   const mendSelection = useCallback(() => {
@@ -6950,8 +6950,8 @@ export function CanvasView() {
     } catch { showToast(pixelFailureReason(CONTACT_SHADOW_COPY.unavailable), 'error'); }
   }, [guideWorkflowEditIsActive, showToast]);
 
-  const openLocalSegmentationSelection = useCallback(async (initialKind: 'subject' | 'background' | 'sky-estimate' = 'subject', mode?: import('@/model/Selection').SelectionCombineMode, reviewDetachedParts = true, accept?: (source: EditorDocument, selection: Selection) => boolean) => {
-    if (initialKind !== 'sky-estimate') return selectSubject(initialKind, mode, reviewDetachedParts, accept ? { accept, action: 'Cut out subject', backdrop: null } : undefined);
+  const openLocalSegmentationSelection = useCallback(async (initialKind: 'subject' | 'background' | 'sky-estimate' = 'subject', mode?: import('@/model/Selection').SelectionCombineMode, reviewDetachedParts = true) => {
+    if (initialKind !== 'sky-estimate') return selectSubject(initialKind, mode, reviewDetachedParts);
     if (compositorRef.current && useEditorStore.getState().document) setLocalSegmentationSelection(initialKind);
   }, [selectSubject]);
 
@@ -7817,6 +7817,7 @@ export function CanvasView() {
       computeColorRangeSelectionAsync,
       openLocalSegmentationSelection,
       openBackgroundReplacement: () => void openBackgroundReplacement(),
+      cutOutSubject,
       mendSelection,
       maskPhotoInstead,
       addContactShadow,
