@@ -4,6 +4,7 @@ import { joinCommandKeywords } from './commandPaletteCore';
 import { rankPaletteCommands, type PaletteCommand } from './commandPalette';
 import { stripConversationalEdgesV1 } from './requestNormalizer';
 import { imageEngineFallbackKind } from './imageEngineFallbackKind';
+import { recentToolIdForAsk } from './recentToolWords';
 
 const FILLER = new Set(['the', 'a', 'an', 'it', 'this', 'that', 'my', 'photo', 'image', 'picture', 'please', 'to', 'of', 'for', 'in', 'on', 'me', 'can', 'you', 'i', 'want', 'make', 'do']);
 const normalized = (words: string): string => words.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -43,6 +44,13 @@ export function askEditorCommands(commands: readonly PaletteCommand[], words: st
   // Extending the canvas preserves the photo; a square crop would remove the content the person wants to keep.
   const engineFallback = imageEngineFallbackKind(spoken);
   if (engineFallback === 'extension') return matchAskEditorCommands(commands, 'canvas size');
+  // Simple on-device lighting/sky and recent-tool requests route here before engineFallback; compound requests stay with Ask.
+  const recentToolId = SECOND_JOB_RE.test(spoken) ? null : recentToolIdForAsk(spoken);
+  if (recentToolId) {
+    const altId = recentToolId.startsWith('tool:') ? `tool.${recentToolId.slice(5)}` : null;
+    const hit = commands.filter(command => command.id === recentToolId || (altId !== null && command.id === altId));
+    if (hit.length > 0) return hit;
+  }
   if (engineFallback) return [];
   // Everyday words for a job one command does, whatever the shop or the corner is called.
   if (/^(?:export|save|download)(?: (?:it|this|(?:the|this|my) (?:photo|image|picture)))? for \p{L}/u.test(spoken)) return commands.filter(command => command.id === 'editor.file.export-as');
