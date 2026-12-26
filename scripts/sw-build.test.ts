@@ -378,10 +378,9 @@ describe('buildPrecacheManifest', () => {
   it('matches the whole-layer filter root without capturing the precached pixel-ops chunk', () => {
     expect(isOnDemandWholeLayerFiltersAssetPath('whole-layer-filters-lazy/filters-abc123.js')).toBe(true);
     expect(isOnDemandWholeLayerFiltersAssetPath('./whole-layer-filters-lazy/filters-abc123.js')).toBe(true);
-    // The load-bearing negative: `whole-layer-pixel-ops` keeps the Layer >
-    // Merge float-pyramid trio and MUST stay install-precached. It lives under
-    // assets/ as an ordinary chunk file, and no prefix of this predicate may
-    // reach it.
+    // The load-bearing negative: healing and resizing call `whole-layer-pixel-ops`,
+    // so it MUST stay install-precached. It lives under assets/ as an ordinary
+    // chunk file, and no prefix of this predicate may reach it.
     expect(isOnDemandWholeLayerFiltersAssetPath('assets/whole-layer-pixel-ops-abc123.js')).toBe(false);
     expect(isOnDemandWholeLayerFiltersAssetPath('whole-layer-pixel-ops-abc123.js')).toBe(false);
     // Nested lookalikes and sibling names stay ordinary install surface.
@@ -501,8 +500,8 @@ describe('standalonePrecachePaths', () => {
     )) as string[];
     expect(list).not.toContain('./whole-layer-filters-lazy/filters-abc123.js');
     expect(list.some((path) => path.includes('whole-layer-filters-lazy/filters'))).toBe(false);
-    // The Merge float-pyramid chunk is NOT what moved: it must still be warmed
-    // at install so Layer > Merge keeps working on a cold offline open.
+    // The shared pixel chunk is NOT what moved: it must still be warmed at
+    // install so healing and resizing keep working on a cold offline open.
     expect(list).toContain('./assets/whole-layer-pixel-ops-abc123.js');
     expect(list).toContain('./assets/whole-layer-filters-lazy/nested.js');
     expect(list).toContain('./assets/app.js');
