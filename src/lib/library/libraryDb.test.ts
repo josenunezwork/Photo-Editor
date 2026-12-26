@@ -25,7 +25,6 @@ import {
   failTileDeletion,
   duplicateProjectWithTileIntegrity,
   createProjectSubsetWithTileIntegrity,
-  createCurrentProjectReader,
   loadProject,
   loadProjectStrict,
   loadProjects,
@@ -54,6 +53,7 @@ import {
   installRemoteProjectLocalOnlyV1,
   withLibraryThumbnailDataUrls, appendProjectCollectionWithTileIntegrity, readProjectCollectionChoices, setTileReferenceFullScanForTests, type FreshTileAttachment, type ProjectMutationResult, appendProjectDocuments, MAX_PRODUCT_HANDLE_CHARS, MAX_PRODUCT_IMAGE_POSITION, MAX_PRODUCT_SKU_CHARS, MAX_PRODUCT_TITLE_CHARS, type RestoreProjectDocumentVersionExpectationV1, LIBRARY_PROJECT_BYTES_MESSAGE, LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_PROJECT_BYTES, MAX_LIBRARY_PROJECT_DOCUMENTS, replaceProjectDocumentThumbnail,
 } from './libraryDb';
+import { createCurrentProjectReader } from './currentProjectReader';
 import { reserveProjectName } from './projectNames';
 import { TILE_EXPLICIT_DELETE_GRACE_MS, TILE_PROVISIONING_GRACE_MS, TILE_REPAIR_ORPHAN_GRACE_MS, tileMaintenanceId, collectProjectTileIds } from './tileIntegrity';
 import { useLibraryStore } from '@/state/libraryStore';

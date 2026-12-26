@@ -61,8 +61,9 @@ async function smallPeople(photo: SkinPhoto, document: Document): Promise<Uint8A
   return all;
 }
 
-/** Coverage of the skin over the whole picture, and how wide the largest face is. */
-export async function findSkin(photo: SkinPhoto, document: Document): Promise<{ coverage: Float32Array; face: number } | null> {
+interface FoundSkin { readonly coverage: Float32Array; readonly face: number }
+
+async function lookForSkin(photo: SkinPhoto, document: Document): Promise<FoundSkin | null> {
   const whole = await roughSkin(photo, document);
   const mask = whole.mask ?? await smallPeople(photo, document);
   if (!mask) return null;
@@ -88,4 +89,13 @@ export async function findSkin(photo: SkinPhoto, document: Document): Promise<{ 
     for (let y = 0; y < part.height; y += 1) coverage.set(skin.subarray(y * part.width, (y + 1) * part.width), (part.y + y) * photo.width + part.x);
   }
   return widest ? { coverage, face: widest } : null;
+}
+
+let lastLook: Promise<unknown> = Promise.resolve();
+
+/** Coverage of the skin over the whole picture, and how wide the largest face is. All looks share one model, so each waits for the one before. */
+export function findSkin(photo: SkinPhoto, document: Document): Promise<FoundSkin | null> {
+  const look = lastLook.then(() => lookForSkin(photo, document));
+  lastLook = look.catch(() => null);
+  return look;
 }

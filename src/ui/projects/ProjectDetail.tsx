@@ -4861,7 +4861,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             .catch(() => actions.showToast(PROJECT_DOCUMENT_SELECTION_COPY.mutationFailed, 'error')).finally(request.finish);
         }}
         enabled={selection.enabled} total={selection.ids.size} hidden={selection.ids.size - visibleSelectedCount} shown={visibleDocuments.length}
-        busy={working} canExport={actions !== null} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView}
+        busy={working} canExport={actions !== null} triggerRef={selectionTriggerRef} isCurrentView={selection.isCurrentView} readSelected={captureSelectedDocuments}
         onSelectShown={() => selection.selectShown(visibleDocuments)}
         onInvertSelection={() => selection.invertShown(visibleDocuments)}
         onSelectSample={() => selection.selectSample(visibleDocuments)}

@@ -67,7 +67,7 @@ import {
   effectStackToggleMeta,
   filterEffectPresets,
 } from '@/lib/effect/effectMeta';
-import { effectName, madeByMatchColor, matchedReference } from '@/lib/effect/effectName';
+import { effectName, madeByMatchColor, madeByPlacedLight, matchedReference } from '@/lib/effect/effectName';
 import { blendIfSummary } from '@/lib/shell/blendIfMeta';
 import { HISTOGRAM_COPY, histogramUnavailableCopy } from '@/lib/shell/autoEnhanceCopy';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
@@ -152,7 +152,6 @@ import { mapEffectGesture, useEffectDraftGesture, type EffectGestureFactory } fr
 import { useInspectorDocument, useLiveEffectNode, useLiveEffectOpacity } from './adjust/useInspectorDocument';
 import { HistogramStrip } from './adjust/LevelsAndCurves';
 import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, resetEffectParameter } from './adjust/ParameterSliderControls';
-import { VectorSection } from './adjust/VectorSection';
 import { useEffectStackBrowser } from './adjust/useEffectStackBrowser';
 import { useInspectorEffectSelection } from './adjust/useInspectorEffectSelection';
 import { GradientRampReviewLauncher } from './adjust/GradientRampReviewLauncher';
@@ -162,9 +161,10 @@ import { LEVELS_INLINE_COPY } from './adjust/levelsAndCurvesCopy';
 import { AdjustmentDisclosure } from './adjust/AdjustmentDisclosure';
 import { InspectorMoreFold } from './adjust/InspectorMoreFold';
 import { LevelsReviewLauncher } from './adjust/LevelsReviewLauncher';
+import { MatchAgain } from './adjust/MatchAgain';
 import { ChannelMixerReviewLauncher } from './adjust/ChannelMixerReviewLauncher';
 import { EffectSettingsReuseLauncher } from './adjust/EffectSettingsReuseLauncher';
-import { supportsSettingsReuse } from './adjust/effectSettingsReuseOwner';
+import { supportsSettingsReuse } from './adjust/supportsSettingsReuse';
 import { EffectColorReviewLauncher, type OpenEffectColorReview } from './adjust/EffectColorReviewLauncher';
 import { effectRowDropPosition, useEffectStackDragWorkflow } from './adjust/useEffectStackDragWorkflow';
 import { useLookOnLayer, wearLook } from './adjust/useLookOnLayer';
@@ -214,6 +214,7 @@ import { CenterOnCanvas, FitToCanvas, FitWidth } from '@/ui/icons/glyphs/place';
 import { ToSelection } from '@/ui/icons/glyphs/selection';
 import { CopyAsCode, EditText } from '@/ui/icons/glyphs/text';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { VectorSection } from '@/ui/layout/vectorControls';
 import { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { AdjustmentPickerGrid, adjustmentGridStep } from './adjust/AdjustmentPickerGrid';
 import { LayerStylePresetTiles } from './adjust/LayerStylePresetTiles';
@@ -890,7 +891,8 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     };
   }, [stopLookPresetPreview]);
 
-  useInspectorEffectSelection(document, activeLayer, selectedEffectId, listed[0] ?? null);
+  // A thing from another photo opens on its light, which holds Match Again.
+  useInspectorEffectSelection(document, activeLayer, selectedEffectId, listed.find(madeByPlacedLight) ?? listed[0] ?? null);
 
   useAddPickerFocus(addPopoverOpen, visibleOps, activeOpType, setActiveOpType, adjustmentSearchInputRef, activeOpButtonRef);
 
@@ -1340,7 +1342,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
         />
       ) : null}
 
-      {activeLayer.vector ? <div className="p-3 pt-2"><VectorSection key={JSON.stringify([document?.id, activeLayer.id])} layer={activeLayer} /></div> : null}
+      {activeLayer.vector ? <div className="p-3 pt-2"><Suspense fallback={null}><VectorSection key={JSON.stringify([document?.id, activeLayer.id])} layer={activeLayer} /></Suspense></div> : null}
 
       {designLayer ? layerStyles : activeLayer.type === 'group' ? <LayerStyleGroupNote group={activeLayer} /> : null}
 
@@ -1530,13 +1532,14 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
             /> : null}
             {selectedNode.type === 'gradient-map' ? <GradientRampReviewLauncher
               active={active}
-              browser={effectBrowser}
+              admit={effectBrowser.admit}
               documentId={document?.id ?? null}
               key={JSON.stringify(['ramp', document?.id, activeLayer.id, selectedNode.id])}
               layerId={activeLayer.id}
               nodeId={selectedNode.id}
               previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
               sectionRef={effectSectionRef}
+              stack={effectBrowser.reviewStack}
             /> : null}
             {selectedNode.type === 'levels' ? <LevelsReviewLauncher active={active} sectionRef={effectSectionRef} /> : null}
             {selectedNode.type === 'channel-mixer' ? <ChannelMixerReviewLauncher
@@ -1592,7 +1595,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
                   {unavailableAdjustmentHelp(selectedNode)}
                 </div>
               ) : <EffectColorReviewLauncher
-                active={active} admit={effectBrowser.admit} dispatch={effectBrowser.applyReviewedColor}
+                active={active} admit={effectBrowser.admit} stack={effectBrowser.reviewStack}
                 documentId={document?.id ?? null} layerId={activeLayer.id} nodeId={selectedNode.id}
                 key={JSON.stringify(['effect', document?.id, activeLayer.id, selectedNode.id])}
                 previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
@@ -3958,6 +3961,8 @@ function NodeEditor({
   const rangeLayout = rangeAdjustmentLayout(node, definition);
   // Measured from the face when Smooth Skin is added, so few people need it.
   const foldedParam = node.type === 'smooth-skin' ? 'spotSize' : 'space';
+  // The light of a thing from another photo: its strength is all there is to set.
+  const placed = madeByPlacedLight(node);
 
   return (
     <div className="min-h-0"
@@ -3965,7 +3970,13 @@ function NodeEditor({
       onCompositionEndCapture={() => { rangeComposingRef.current = false; }}>
       <div className="space-y-3 pb-2">
         {tone.composite ? <div className="text-[11px] text-secondary">{LEVELS_INLINE_COPY.compositeSource}</div> : null}
-        {node.type === '3d-lut' ? (
+        {placed ? (
+          <>
+            <MatchAgain layerId={layerId} />
+            <EffectOpacityControls createGesture={gestures.opacity} layerId={layerId} nodeId={nodeId}
+              setEffectOpacity={setEffectOpacity} />
+          </>
+        ) : node.type === '3d-lut' ? (
           // The LUT reference is set only by importing a file. Its registry params are choices
           // whose one option is "none", so rendering them would offer a one-click unlink.
           <LutFileLine lutAssets={lutAssets} node={node} />
@@ -3990,13 +4001,13 @@ function NodeEditor({
           />
         )}
       </div>
-      <AdjustmentDisclosure id="secondary" summary={<EffectStrengthSummary layerId={layerId} nodeId={nodeId} />}>
+      {placed ? null : <AdjustmentDisclosure id="secondary" summary={<EffectStrengthSummary layerId={layerId} nodeId={nodeId} />}>
         <EffectOpacityControls createGesture={gestures.opacity} layerId={layerId} nodeId={nodeId}
           setEffectOpacity={setEffectOpacity} />
         {definition.params.filter(spec => spec.name === foldedParam).map(spec => <ParamControl
           createGesture={gestures.parameter} histogram={histogram} key={spec.name} node={node}
           setParam={setParam} spec={spec} />)}
-      </AdjustmentDisclosure>
+      </AdjustmentDisclosure>}
     </div>
   );
 }

@@ -1,4 +1,5 @@
-import { readProjectIncarnationV1, runImageMethodTransaction } from '@/lib/library/libraryDb';
+import { runImageMethodTransaction } from '@/lib/library/imageMethodRows';
+import { readProjectIncarnationV1 } from '@/lib/library/libraryDb';
 import { isRecord } from '@/lib/guards';
 import { readMethodReviewQueue, type MethodReviewQueue } from './methodEscalation';
 import { isApprovedProjectRoleMethod, readProjectRoleMethod, type ProjectRoleMethod } from './projectMethodSynthesis';

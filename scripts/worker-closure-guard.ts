@@ -135,9 +135,11 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/codec-worker-export': 104 * KB,
   'worker-lazy/codec-worker-recovery': 55 * KB,
   'worker-lazy/combineGroupPhotos.worker': 19 * KB,
+  'worker-lazy/convertPhotos.worker': 62 * KB,
   'worker-lazy/detailUpscale.worker': 8 * KB,
   // 2026-12-25: raised from 21 kB; telling scan dust from stars, lamps and freckles, and following hairs, adds 3.4 kB.
   'worker-lazy/findSpecks.worker': 25 * KB,
+  'worker-lazy/hidePrivateDetails.worker': 15 * KB,
   'worker-lazy/changeWords.worker': 18 * KB,
   'worker-lazy/lightField.worker': 6 * KB,
   'worker-lazy/skyMask.worker': 25 * KB,
@@ -145,6 +147,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/lookFromPhotos.worker': 7 * KB,
   'worker-lazy/maskSelection.worker': 8 * KB,
   'worker-lazy/multiLayerMerge.worker': 9 * KB,
+  'worker-lazy/otherPhoto.worker': 12 * KB,
+  'worker-lazy/panorama.worker': 30 * KB,
   // 2026-12-25: dedicated worker for light-repair, local-contrast, noise and surface-blur filters (~17.57 kB esbuild gzip-9).
   'worker-lazy/photoLayerFilter.worker': 19 * KB,
   // 2026-12-26: print cell resample, mirrored 3 mm bleed, shadow lift and multi-page print PDF assembly (~6.65 kB esbuild gzip-9).
@@ -168,6 +172,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/selectionFill.worker': 29 * KB,
   'worker-lazy/subjectCutout.worker': 209 * KB,
   'worker-lazy/tileEncode.worker': 8 * KB,
+  // 2026-12-26: Turn into Shapes follows the outlines here (19.45 kB measured).
+  'worker-lazy/traceShapes.worker': 24 * KB,
   'worker-lazy/upscale.worker': 23 * KB,
   'worker-lazy/wandSelect.worker': 12 * KB,
   'worker-lazy/wholeLayerFilter.worker': 29 * KB,

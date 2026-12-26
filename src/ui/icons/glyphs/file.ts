@@ -10,6 +10,10 @@ export const Export = glyph('export', 'M8 10V1.75M5 4.75L8 1.75L11 4.75M4.75 7.2
 export const ImageSizes = glyph('image-sizes', box(2.25, 2.25, 11.5, 11.5, 2) + 'M2.25 9.25H5.25A1.5 1.5 0 0 1 6.75 10.75V13.75M2.25 5.75H8.25A2 2 0 0 1 10.25 7.75V13.75');
 /** Something from another size comes into this one. */
 export const UpdateSizes = glyph('update-sizes', 'M5.25 5V4A1.75 1.75 0 0 1 7 2.25H12A1.75 1.75 0 0 1 13.75 4V12A1.75 1.75 0 0 1 12 13.75H7A1.75 1.75 0 0 1 5.25 12V11M1.75 8H9.5M7 5.5L9.5 8L7 10.5');
+/** One photo becomes another. */
+export const ConvertPhotos = glyph('convert-photos', box(1.75, 1.75, 5.5, 5.5, 1.5) + box(8.75, 8.75, 5.5, 5.5, 1.5) + 'M9.75 3H10A1.5 1.5 0 0 1 11.5 4.5V6.25M9.5 4.5L11.5 6.5L13.5 4.5');
+/** Photos side by side, joined into one that goes round. */
+export const Panorama = glyph('panorama', 'M1.75 4C5.5 5.5 10.5 5.5 14.25 4V12C10.5 10.5 5.5 10.5 1.75 12ZM6 5V11M10 5V11');
 export const StorePhotos = glyph('store-photos', 'M8.25 2.25H12.25A1.5 1.5 0 0 1 13.75 3.75V7.75L8.3 13.2A1.75 1.75 0 0 1 5.85 13.2L2.8 10.15A1.75 1.75 0 0 1 2.8 7.7Z', disc(10.75, 5.25, 1.15));
 export const BrandKit = glyph('brand-kit', box(2.25, 2.25, 4.5, 11.5, 1.5) + 'M6.75 5.5L9 3.25A1.25 1.25 0 0 1 10.75 3.25L12.6 5.1A1.25 1.25 0 0 1 12.6 6.85L6.75 12.7M10.5 9H12.5A1.25 1.25 0 0 1 13.75 10.25V12.5A1.25 1.25 0 0 1 12.5 13.75H6', disc(4.5, 11, 0.9));
 

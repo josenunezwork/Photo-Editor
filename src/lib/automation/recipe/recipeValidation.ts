@@ -7,7 +7,7 @@
  */
 
 import type { ExportFormat } from '@/lib/export/exportFormats';
-import { AUTOMATION_PHOTO_ACTIONS, type AutomationCanvasAnchor, type AutomationExportBackground, type AutomationLoopKind, type AutomationMintedRecipeStep, type AutomationRecipe, type AutomationRecipeStep, type AutomationRecipeVariableValue, type AutomationTextLayerStep, type AutomationValidationResult } from './recipeTypes';
+import { AUTOMATION_PHOTO_ACTIONS, type AutomationCanvasAnchor, type AutomationExportBackground, type AutomationLoopKind, type AutomationMintedRecipeStep, type AutomationRecipe, type AutomationRecipeStep, type AutomationTextLayerStep, type AutomationValidationResult } from './recipeTypes';
 import { errorMessage } from '@/lib/platform/errors';
 import { isRecord } from '@/lib/guards';
 import { validateLookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
@@ -110,7 +110,6 @@ const VALID_EXPORT_FORMATS = new Set<ExportFormat>(['png', 'jpeg', 'webp', 'avif
 const VALID_EXPORT_BACKGROUNDS = new Set<AutomationExportBackground>(['transparent', 'white', 'black']);
 const VALID_TEXT_ALIGNS = new Set<NonNullable<AutomationTextLayerStep['align']>>(['left', 'center', 'right']);
 export const PARAMETER_ID_PATTERN = /^[a-z][a-z0-9._-]*$/i;
-const PARAMETER_TOKEN_PATTERN = /{{\s*([a-z][a-z0-9._-]*)\s*}}/gi;
 const VALID_ANCHORS = new Set<AutomationCanvasAnchor>([
   'top-left',
   'top',
@@ -613,43 +612,6 @@ export function cloneAutomationRecipe(recipe: AutomationRecipe): AutomationRecip
   }
 }
 
-function recipeIdBase(id: string): string {
-  const base = id.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
-
-  return base || 'custom-recipe';
-}
-
-function uniqueRecipeId(id: string, recipes: readonly Pick<AutomationRecipe, 'id'>[]): string {
-  const ids = new Set(recipes.map((recipe) => recipe.id));
-  const base = recipeIdBase(id);
-
-  if (!ids.has(base)) {
-    return base;
-  }
-
-  let index = 2;
-  let candidate = base + '-' + index.toString();
-
-  while (ids.has(candidate)) {
-    index += 1;
-    candidate = base + '-' + index.toString();
-  }
-
-  return candidate;
-}
-
-export function automationRecipeWithUniqueId(
-  recipe: AutomationRecipe,
-  existingRecipes: readonly Pick<AutomationRecipe, 'id'>[],
-): AutomationRecipe {
-  const cloned = cloneAutomationRecipe(recipe);
-
-  return {
-    ...cloned,
-    id: uniqueRecipeId(cloned.id, existingRecipes),
-  };
-}
-
 /**
  * The ingestion parse. Every provider-output and import lane (agent command
  * inbox, browser bridge, tool calls, AI Treatment artifacts, Full Project
@@ -709,65 +671,4 @@ function parseTrustedAutomationRecipeValue(parsed: unknown): { errors: string[];
   }
 
   return { errors: [], recipe: cloneAutomationRecipe(parsed as AutomationRecipe) };
-}
-
-export function stringValue(value: AutomationRecipeVariableValue): string {
-  return String(value);
-}
-
-function collectRecipeTokenIds(value: unknown, ids: Set<string>): void {
-  if (typeof value === 'string') {
-    for (const match of value.matchAll(PARAMETER_TOKEN_PATTERN)) {
-      if (match[1]) {
-        ids.add(match[1]);
-      }
-    }
-    return;
-  }
-
-  if (Array.isArray(value)) {
-    value.forEach((item) => collectRecipeTokenIds(item, ids));
-    return;
-  }
-
-  if (isRecord(value)) {
-    Object.values(value).forEach((item) => collectRecipeTokenIds(item, ids));
-  }
-}
-
-export function recipeTokenIds(recipe: AutomationRecipe): string[] {
-  const ids = new Set<string>();
-
-  collectRecipeTokenIds(recipe, ids);
-
-  return Array.from(ids).sort((a, b) => a.localeCompare(b));
-}
-
-export function replaceRecipeTokens(value: unknown, variables: Record<string, string>, missingIds: Set<string>): unknown {
-  if (typeof value === 'string') {
-    return value.replace(PARAMETER_TOKEN_PATTERN, (_token, id: string) => {
-      if (!Object.prototype.hasOwnProperty.call(variables, id)) {
-        missingIds.add(id);
-        return '';
-      }
-
-      return variables[id] ?? '';
-    });
-  }
-
-  if (Array.isArray(value)) {
-    return value.map((item) => replaceRecipeTokens(item, variables, missingIds));
-  }
-
-  if (isRecord(value)) {
-    const next: Record<string, unknown> = {};
-
-    Object.entries(value).forEach(([key, item]) => {
-      next[key] = replaceRecipeTokens(item, variables, missingIds);
-    });
-
-    return next;
-  }
-
-  return value;
 }
