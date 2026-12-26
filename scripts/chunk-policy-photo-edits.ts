@@ -146,4 +146,12 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // What the reviews of the Adjust panel (Blend If, Channel Mixer, colors, gradient ramps, reused settings) have in common.
   'menu-rare-adjust-reviews': ['src/ui/panels/adjust/propertiesReviewPresentation.ts'],
+  // Compare: the photo as it was opened.
+  'menu-rare-opened-photo': ['src/lib/effect/openedPhotoPlacement.ts', 'src/ui/canvas/overlay/OpenedPhotoBefore.tsx'],
+  // The open photo in the tiles of Looks and adjustments, and an adjusted layer in its row: until they are stored, the
+  // tiles show names and the row the layer without its adjustments.
+  'menu-rare-small-pictures': ['src/lib/selection/photoModelKey.ts', 'src/lib/shell/smallPhotoPictures.ts'],
+  // The marks that show on the photo where a suggested step would work, while the pointer rests on its button.
+  'menu-rare-place-marks': ['src/ui/canvas/overlay/placePreview.ts'],
+  'menu-rare-contact-shadow': ['src/lib/layer/contactShadow.ts'],
 } as const;
