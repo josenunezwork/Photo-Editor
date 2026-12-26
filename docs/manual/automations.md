@@ -68,3 +68,17 @@ that came out clean, and a `report.json` that names every photo that did not, wi
 The command ends with `0` when every photo came out, `2` when some were held, and `1` when nothing ran because a file, a
 folder or an option was wrong. The same input always gives the same files. Use a file that the app saved; others are
 refused.
+
+## Retouch one photo by hand, from the command line
+
+To let a terminal AI program do brush work on a single photo file (PNG, JPEG, WebP or TIFF) without opening the app:
+
+```sh
+npm --silent run hand -- guide
+npm --silent run hand -- look photo.jpg --box 600,400,1000,800 --at 900,700
+npm --silent run hand -- play photo.jpg plan.json --out edited.jpg --sheet
+npm --silent run hand -- adjust edited.jpg --stroke 1 --strength 0.7 --sheet
+```
+
+The untouched photo and every stroke stay in `edited.jpg.hand.json` beside the output so later rounds replay cleanly from
+the original, keeping its size, color profile and camera data. Each plan belongs to one photo at a time.

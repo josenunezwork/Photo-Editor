@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { MAX_DOCUMENT_TABS } from '@/lib/document/documentTabs';
 import {
   isTiledRecoverySession,
+  onRecoveryInventoryChange,
   readRecoveryInventory,
   recoveryCheckpointWitnessFromOffer,
   recoveryAgeLabel,
@@ -205,10 +206,10 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
   }, [stopNewerWatch]);
   // Startup never opens the review: it tells. With the editor on screen (no Hub), the existing
   // toast carries the same line and action into the notification history.
-  const presentStartup = useCallback((notice: StartupNotice) => {
+  const presentStartup = useCallback((notice: StartupNotice, silent = false) => {
     setStartupNotice(notice);
     const announceStartup = controllerRef.current.announce;
-    if (!announceStartup || useEditorStore.getState().hubOpen) return;
+    if (!announceStartup || silent || useEditorStore.getState().hubOpen) return;
     announceStartup(startupMessage(notice) + (notice.kind === 'read' && notice.lost ? ' ' + notice.lost : ''), notice.kind === 'unconfirmed' ? 'error' : 'info',
       { label: startupActionLabel(notice), run: () => controllerRef.current.noticeRestore() });
   }, [setStartupNotice]);
@@ -246,7 +247,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
     }
   }, []);
 
-  const review = useCallback(async (startup = false, previous?: { visit: object | null; rows: RecoveryReviewRow[]; inventory: RecoveryReviewInventory }) => {
+  const review = useCallback(async (startup = false, previous?: { visit: object | null; rows: RecoveryReviewRow[]; inventory: RecoveryReviewInventory }, silent = false) => {
     if (controllerRef.current.operation || controllerRef.current.deletion || !controllerRef.current.lifetime
       || (previous && (!previous.visit || controllerRef.current.request !== previous.visit))) return;
     if (previous && controllerRef.current.inventory === 'read'
@@ -280,7 +281,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       if (controllerRef.current.lifetime !== lifetime || controllerRef.current.request !== request) return;
       controllerRef.current.inventory = result.status;
       if (startup && result.status !== 'read') {
-        presentStartup({ kind: result.status, visit: request });
+        presentStartup({ kind: result.status, visit: request }, silent);
         return;
       }
       if (result.status !== 'read') {
@@ -309,7 +310,16 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
       const departure = readRecoveryDeparture();
       const inventoryTabIds = new Set(inventory.map((session) => identity(session).recordKey));
       const missing = [...departure.keys()].filter((tabId) => !inventoryTabIds.has(tabId) && !tabIsOpen(tabId));
-      if (startup && eligible.length === 0 && missing.length === 0) return;
+      if (startup && eligible.length === 0 && missing.length === 0) {
+        if (silent) {
+          controllerRef.current.offered = [];
+          controllerRef.current.selected.clear();
+          controllerRef.current.inventory = 'unread';
+          setStartupNotice(null);
+          setState(CLOSED_REVIEW);
+        }
+        return;
+      }
       controllerRef.current.offered = eligible;
       const chosenIdentities = new Set(previousRows.flatMap((row) => row.selected && row.refreshIdentity !== null ? [row.refreshIdentity] : []));
       const rows = rowsFor(eligible, new Set<string>(), inventory, departure);
@@ -328,7 +338,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
           rows.some((row) => row.mayMissLatestEdits) ? (single ? noticeCopy.olderCopy : noticeCopy.olderCopies)
             : !single && eligible.some(recoveryCopyNewerThanSave) ? noticeCopy.newerCopies : '',
         ].filter(Boolean).join(' ');
-        presentStartup({ kind: 'read', visit: request, count: eligible.length, single, message: message(), lost: eligible.length > 0 ? lost : null, missing });
+        presentStartup({ kind: 'read', visit: request, count: eligible.length, single, message: message(), lost: eligible.length > 0 ? lost : null, missing }, silent);
         // The Hub keeps the notice up while the person edits the Library: deleting or re-saving the
         // project photo updates the line without a reload.
         const follow = () => {
@@ -366,7 +376,7 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
         controllerRef.current.inventory = 'unconfirmed';
         if (startup) {
           setState(CLOSED_REVIEW);
-          presentStartup({ kind: 'unconfirmed', visit: request });
+          presentStartup({ kind: 'unconfirmed', visit: request }, silent);
           return;
         }
         setState({ open: true, phase: 'ready', inventory: 'unconfirmed',
@@ -381,6 +391,13 @@ export function useRecoveryReview(restoreSessions: (sessions: StoredSession[], c
   useEffect(() => {
     void review(true);
   }, [review]);
+
+  // Keep an open startup notice current when a waiting copy is deleted elsewhere (e.g. from Recents).
+  useEffect(() => onRecoveryInventoryChange(() => {
+    const controller = controllerRef.current;
+    if (!controller.lifetime || !controller.startupNotice || controller.operation || controller.deletion) return;
+    void review(true, undefined, true);
+  }), [review]);
 
   const close = useCallback(() => {
     stopNewerWatch();

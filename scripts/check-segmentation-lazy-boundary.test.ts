@@ -32,6 +32,7 @@ const REVIEWED_LOCAL_SEGMENTATION_SOURCES = [
   '../../src/lib/selection/subjectSelection.ts',
   '../../src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts',
   '../../src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts',
+  '../../src/lib/selection/floorShadowMake.ts',
   '../../src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts',
   '../../src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts',
   '../../src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts',
@@ -79,6 +80,7 @@ const WORKER_ONLY_SOURCES = [
   '../../src/lib/selection/areaMaskWorkerClient.ts',
   '../../src/lib/selection/contactShadowRoi.ts',
   '../../src/lib/marketplace/pointObjectParts.ts',
+  '../../src/lib/automation/generalImage/perceptualBracket.ts',
 ];
 
 function artifact(): string {
