@@ -70,7 +70,7 @@ function sizeRefusal({ steps, constraints }: RecordedAutomationV1): Refused | nu
 /** Null when a run can make Ready photos; otherwise every photo would be held, so no run is offered. */
 export function recordedRunRefusalV1(automation: RecordedAutomationV1): RecordedRunRefusalV1 | null {
   const compiled = compileRecordedForReplayV1(automation), [unrepeatable] = compiled.unrepeatable;
-  const editorOnly = compiled.documentSteps.find((entry) => !recordedDocumentStepRendersV1(entry.step));
+  const editorOnly = compiled.documentSteps.find((entry) => !recordedDocumentStepRendersV1(entry.step, entry));
   const refused: Refused | null = editorOnly ? { why: 'needs-the-editor', stepId: editorOnly.stepId }
     : sizeRefusal(automation) ?? roleTierRefusal(compiled) ?? (unrepeatable ? { why: 'cannot-repeat', stepId: unrepeatable.stepId } : null);
   if (refused) {

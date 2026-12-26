@@ -20,20 +20,19 @@ export function recordedTextOnPartStepIdsV1(plan: RecordedCompiledPlanV1): reado
 const inside = (at: number, size: number, length: number, edge: number) => Math.max(edge, Math.min(at, length - edge - size));
 
 function onPhoto(entry: RecordedDocumentStepV1, photo: Size, keepFont: boolean): RecordedBindingV1 {
-  const { binding, step } = entry;
+  const { binding, placed, step } = entry;
   if (binding.kind === 'relative-box') return { ...binding, of: 'canvas' };
   if (binding.kind !== 'anchor' || step.type !== 'add-text-layer') return binding;
-  const lines = step.text.content.split('\n');
-  const longest = Math.max(1, ...lines.map((line) => line.length));
-  const scaled = keepFont ? step.text.fontSize ?? 24 : (binding.size * photo.width) / (longest * RECORDED_GLYPH_WIDTH);
-  const font = Math.min(RECORDED_MAX_TEXT_PX, scaled);
-  const width = longest * font * RECORDED_GLYPH_WIDTH, height = font * 1.25 * lines.length;
+  const lines = step.text.content.split('\n'), recorded = step.text.fontSize ?? 24;
+  const words = placed?.box ?? { width: Math.max(1, ...lines.map((line) => line.length)) * recorded * RECORDED_GLYPH_WIDTH, height: recorded * 1.25 * lines.length };
+  const scale = Math.min(RECORDED_MAX_TEXT_PX / recorded, keepFont ? 1 : (binding.size * photo.width) / words.width);
+  const width = words.width * scale, height = words.height * scale;
   const sized = { ...binding, of: 'canvas' as const, size: width / photo.width };
-  const placed = placeAnchoredV1(sized, { x: 0, y: 0, ...photo });
+  const at = placeAnchoredV1(sized, { x: 0, y: 0, ...photo });
   const edge = EDGE * Math.min(photo.width, photo.height);
   return { ...sized, size: binding.size,
-    offsetX: binding.offsetX + (inside(placed.x, width, photo.width, edge) - placed.x) / photo.width,
-    offsetY: binding.offsetY + (inside(placed.y, height, photo.height, edge) - placed.y) / photo.height };
+    offsetX: binding.offsetX + (inside(at.x, width, photo.width, edge) - at.x) / photo.width,
+    offsetY: binding.offsetY + (inside(at.y, height, photo.height, edge) - at.y) / photo.height };
 }
 
 /**

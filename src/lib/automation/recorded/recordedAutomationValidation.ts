@@ -30,6 +30,8 @@ import {
   validateAutomationRecipe,
 } from '@/lib/automation/recipe/recipeValidation';
 import type { CanvasSideAsk, Rgb } from '@/lib/document/canvasFrame';
+import { normalizeTextParagraphs, normalizeTextRuns, parseTextTypographyDefaults, sanitizeCssFontFamily, TEXT_TYPOGRAPHY_DEFAULT_FIELDS, type LayerStyleType } from '@/model/Layer';
+import type { BlendMode } from '@/model/types';
 import { MAX_STRAIGHTEN } from '@/tools/cropGeometry';
 import {
   RECORDED_AUTOMATION_LIMITS as LIMITS,
@@ -45,6 +47,9 @@ import {
   type RecordedCropV1,
   type RecordedDocumentStepV1,
   type RecordedFindQueryV1,
+  type RecordedLetteringV1,
+  type RecordedPlaceV1,
+  type RecordedPutOnV1,
   type RecordedReferenceV1,
   type RecordedRoleNameV1,
   type RecordedSteerV1,
@@ -79,6 +84,7 @@ const ROLE_SET = new Set<string>(ROLE_NAMES.filter((role) => role !== 'capabilit
 const ANCHORS = new Set<AutomationCanvasAnchor>([
   'top-left', 'top', 'top-right', 'left', 'center', 'right', 'bottom-left', 'bottom', 'bottom-right',
 ]);
+const LAYER_STYLES = ['drop-shadow', 'inner-shadow', 'outer-glow', 'inner-glow', 'bevel-emboss', 'stroke', 'color-overlay', 'gradient-overlay'] as const satisfies readonly LayerStyleType[];
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/;
 // C0, DEL and C1 controls. Line breaks in steering text are normalised to spaces before storage.
 // eslint-disable-next-line no-control-regex -- the pattern exists to find control characters
@@ -308,6 +314,80 @@ function parseCanvasLiteral(value: unknown, path: string): RecordedCanvasV1 {
   };
 }
 
+/** What a place holds beside the parts of its own kind. */
+const PLACE_KEYS = ['angle', 'opacity', 'blendMode', 'styles'] as const;
+
+function parsePlace(rec: Record<string, unknown>, path: string): RecordedPlaceV1 {
+  const max = LIMITS.maxCanvasPx, of = exact(rec.of, path + '.of', ['width', 'height']), box = exact(rec.box, path + '.box', ['x', 'y', 'width', 'height']);
+  const styles = rec.styles === undefined ? null : list(rec.styles, path + '.styles', LIMITS.maxLayerStyles).map((entry, index) => {
+    const at = path + '.styles[' + index.toString() + ']', style = exact(entry, at, ['type', 'params']);
+    if (!isPlainRecord(style.params) || Object.keys(style.params).length > 32) refuse(at + '.params', 'is not a list of settings.');
+    const params = Object.fromEntries(Object.entries(style.params).map(([key, value]) => [text(key, at + '.params', 40),
+      typeof value === 'number' ? finite(value, at + '.params.' + key, -1e6, 1e6) : typeof value === 'boolean' ? value : text(value, at + '.params.' + key, 256, true)]));
+    return { type: oneOf(style.type, at + '.type', LAYER_STYLES), params };
+  });
+  if (rec.blendMode !== undefined && (typeof rec.blendMode !== 'string' || !/^[a-z][a-z-]{0,31}$/.test(rec.blendMode))) refuse(path + '.blendMode', 'is not a blend mode.');
+  return {
+    of: { width: int(of.width, path + '.of.width', 1, max), height: int(of.height, path + '.of.height', 1, max) },
+    box: { x: finite(box.x, path + '.box.x', -max, max), y: finite(box.y, path + '.box.y', -max, max),
+      width: finite(box.width, path + '.box.width', 1, 2 * max), height: finite(box.height, path + '.box.height', 1, 2 * max) },
+    ...(rec.angle !== undefined ? { angle: finite(rec.angle, path + '.angle', -7, 7) } : {}),
+    ...(rec.opacity !== undefined ? { opacity: finite(rec.opacity, path + '.opacity', 0, 1) } : {}),
+    ...(rec.blendMode !== undefined ? { blendMode: rec.blendMode as BlendMode } : {}),
+    ...(styles ? { styles } : {}),
+  };
+}
+
+/** As the editor's own readers of a saved text: what they would drop or change is refused here. */
+function parseLettering(value: unknown, path: string, content: string): RecordedLetteringV1 {
+  const rec = exact(value, path, ['fontFamily', 'fontSize', 'letterSpacing', 'lineHeight'],
+    ['align', 'fontWeight', 'fontStretch', 'boxWidth', 'boxHeight', 'overflow', 'runs', 'paragraphs', ...TEXT_TYPOGRAPHY_DEFAULT_FIELDS]);
+  const max = LIMITS.maxCanvasPx, fontFamily = sanitizeCssFontFamily(rec.fontFamily), typography = parseTextTypographyDefaults(rec);
+  if (!fontFamily || fontFamily !== rec.fontFamily) refuse(path + '.fontFamily', 'is not a list of fonts.');
+  for (const key of TEXT_TYPOGRAPHY_DEFAULT_FIELDS) if (rec[key] !== undefined && typography[key] === undefined) refuse(path + '.' + key, 'is not valid.');
+  const plain = (part: unknown) => canonicalStableJson(part, RECORDED_AUTOMATION_JSON_BUDGET);
+  const asKept = <T>(kept: T | undefined, own: unknown, at: string): T | undefined => {
+    if (own !== undefined && (kept === undefined || plain(kept) !== plain(own))) refuse(path + at, 'does not belong to these words.');
+    return kept;
+  };
+  const runs = asKept(normalizeTextRuns(content, rec.runs), rec.runs, '.runs'), paragraphs = asKept(normalizeTextParagraphs(content, rec.paragraphs), rec.paragraphs, '.paragraphs');
+  const optional = <K extends string>(key: K, parse: (own: unknown, at: string) => unknown) => (rec[key] === undefined ? {} : { [key]: parse(rec[key], path + '.' + key) });
+  return {
+    fontFamily,
+    fontSize: finite(rec.fontSize, path + '.fontSize', 1, 2_000),
+    letterSpacing: finite(rec.letterSpacing, path + '.letterSpacing', -1_000, 1_000),
+    lineHeight: finite(rec.lineHeight, path + '.lineHeight', 0.1, 10),
+    ...typography,
+    ...optional('align', (own, at) => oneOf(own, at, ['justify'] as const)),
+    ...optional('fontWeight', (own, at) => finite(own, at, 1, 1_000)),
+    ...optional('fontStretch', (own, at) => finite(own, at, 50, 200)),
+    ...optional('boxWidth', (own, at) => finite(own, at, 1, max)),
+    ...optional('boxHeight', (own, at) => finite(own, at, 1, max)),
+    ...optional('overflow', (own, at) => oneOf(own, at, ['visible', 'clip', 'auto-fit'] as const)),
+    ...(runs ? { runs } : {}),
+    ...(paragraphs ? { paragraphs } : {}),
+  };
+}
+
+/** A PNG file in base64, from its first bytes on. */
+const PNG_BASE64 = /^iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/;
+
+function parsePutOn(value: unknown, path: string, step: AutomationRecipeStep): RecordedPutOnV1 {
+  const max = LIMITS.maxCanvasPx;
+  if (step.type === 'operator-note') {
+    const rec = exact(value, path, ['of', 'box', 'png', 'size'], PLACE_KEYS), size = exact(rec.size, path + '.size', ['width', 'height']);
+    if (typeof rec.png !== 'string' || rec.png.length > LIMITS.maxPictureChars || rec.png.length % 4 !== 0 || !PNG_BASE64.test(rec.png)) refuse(path + '.png', 'is not a picture.');
+    return { ...parsePlace(rec, path), png: rec.png, size: { width: finite(size.width, path + '.size.width', 1, 2 * max), height: finite(size.height, path + '.size.height', 1, 2 * max) } };
+  }
+  if (step.type !== 'add-text-layer') refuse(path, 'belongs to a text or a picture.');
+  const rec = exact(value, path, ['of', 'box', 'at', 'lettering'], PLACE_KEYS), at = exact(rec.at, path + '.at', ['x', 'y']);
+  return {
+    ...parsePlace(rec, path),
+    at: { x: finite(at.x, path + '.at.x', -max, max), y: finite(at.y, path + '.at.y', -max, max) },
+    lettering: parseLettering(rec.lettering, path + '.lettering', step.text.content),
+  };
+}
+
 // ── Bindings ────────────────────────────────────────────────────────────
 
 function parseReference(value: unknown, path: string): RecordedReferenceV1 {
@@ -379,11 +459,12 @@ export function parseRecordedBindingV1(value: unknown, path: string, stepKind: R
 // ── Steps, steering, constraints, compiled ──────────────────────────────
 
 function parseStep(value: unknown, path: string, mode: ParseMode): RecordedStepV1 {
-  const rec = exact(value, path, ['id', 'say', 'from', 'kind', 'literal', 'binding', 'status'], ['candidates']);
+  const rec = exact(value, path, ['id', 'say', 'from', 'kind', 'literal', 'binding', 'status'], ['candidates', 'placed']);
   const from = exact(rec.from, path + '.from', ['historyIndex', 'producer']);
   if (typeof from.producer !== 'string' || !PRODUCER_SET.has(from.producer)) refuse(path + '.from.producer', 'is not a known recorder.');
   const producer = from.producer as RecordedStepProducerV1;
   const kind = oneOf(rec.kind, path + '.kind', ['role-layer', 'reframe', 'document', 'crop', 'canvas'] as const);
+  if (rec.placed !== undefined && kind !== 'document') refuse(path + '.placed', 'belongs to a text or a picture.');
   const base = {
     id: id(rec.id, path + '.id'),
     say: text(rec.say, path + '.say', LIMITS.maxSayChars),
@@ -397,7 +478,10 @@ function parseStep(value: unknown, path: string, mode: ParseMode): RecordedStepV
   switch (kind) {
     case 'role-layer': return { ...base, kind, literal: parseRoleLayerLiteral(rec.literal, path + '.literal') };
     case 'reframe': return { ...base, kind, literal: parseReframeLiteral(rec.literal, path + '.literal') };
-    case 'document': return { ...base, kind, literal: parseDocumentLiteral(rec.literal, path + '.literal', producer, mode) };
+    case 'document': {
+      const literal = parseDocumentLiteral(rec.literal, path + '.literal', producer, mode);
+      return { ...base, kind, literal, ...(rec.placed !== undefined ? { placed: parsePutOn(rec.placed, path + '.placed', literal) } : {}) };
+    }
     case 'crop': return { ...base, kind, literal: parseCropLiteral(rec.literal, path + '.literal') };
     case 'canvas': return { ...base, kind, literal: parseCanvasLiteral(rec.literal, path + '.literal') };
   }
@@ -534,12 +618,13 @@ function parseCompiled(value: unknown, path: string, steps: readonly RecordedSte
   }
   const documentSteps = list(rec.documentSteps, path + '.documentSteps', LIMITS.maxSteps).map((entry, index): RecordedDocumentStepV1 => {
     const at = path + '.documentSteps[' + index.toString() + ']';
-    const item = exact(entry, at, ['stepId', 'step', 'binding']);
-    const step = stepOfKind(steps, item.stepId, at + '.stepId', ['document']);
+    const item = exact(entry, at, ['stepId', 'step', 'binding'], ['placed']);
+    const step = stepOfKind(steps, item.stepId, at + '.stepId', ['document']), literal = parseDocumentLiteral(item.step, at + '.step', step.from.producer, mode);
     return {
       stepId: step.id,
-      step: parseDocumentLiteral(item.step, at + '.step', step.from.producer, mode),
+      step: literal,
       binding: parseRecordedBindingV1(item.binding, at + '.binding', 'document'),
+      ...(item.placed !== undefined ? { placed: parsePutOn(item.placed, at + '.placed', literal) } : {}),
     };
   });
   if (rec.cacheKey !== undefined && (typeof rec.cacheKey !== 'string' || !SHA256_HEX.test(rec.cacheKey))) refuse(path + '.cacheKey', 'must be a sha256 digest.');

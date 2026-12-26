@@ -1,3 +1,4 @@
+import { attachHistoryRecordedWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { cellPlacement, lastCopiedRegion, placementCells } from '@/lib/clipboard/pastePlacement';
 import { coveringPlacement, emptyPhotoFrames, isPhotoFrame, nextEmptyPhotoFrame, photoFrameBox, photoInFrame } from '@/lib/layer/photoFrame';
 import { countNoun } from '@/lib/shell/copyFormat';
@@ -25,10 +26,19 @@ export function beginPlacedSet(start: Document, count: number): PlacedSet {
   return { start, coalesceKey: createId('place-set'), cells: loose > 0 ? placementCells(start, loose) : [], layerIds: [], looseIds: [] };
 }
 
-/** A file has been placed, in a `frame` or beside the others. */
-export function notePlaced(set: PlacedSet | undefined, layerId: string, frame?: Layer): void {
+/** A file has been placed, in a `frame` or beside the others, or was `pasted`. */
+export function notePlaced(set: PlacedSet | undefined, layerId: string, frame?: Layer, pasted = false): void {
   set?.layerIds.push(layerId);
-  if (!frame) set?.looseIds.push(layerId);
+  if (frame) return;
+  set?.looseIds.push(layerId);
+  // A piece of this photo put back on it is no picture for another one.
+  if (!pasted || lastCopiedRegion()?.documentId !== useEditorStore.getState().document?.id) nameInHistory(set?.looseIds ?? [layerId]);
+}
+
+/** Notes on the newest History step which layers it placed, so that a recording can put the same pictures on another photo. */
+function nameInHistory(layerIds: readonly string[]): void {
+  const { document, history } = useEditorStore.getState(), command = history.undoStack.at(-1);
+  if (document && command) attachHistoryRecordedWitnessV1(command, { kind: 'place-image', layerIds }, null, document);
 }
 
 /** The next free cell's place for an image; null when the set has none for it. */
@@ -81,6 +91,7 @@ export function settlePlacedSet({ cells, layerIds, looseIds, ...set }: PlacedSet
     // Also with no gap to close: this last part of the step is what tells Redo to select them all.
     store.commitDocumentChange(setLabel(layerIds.length), document, replaceLayers(document, layers, looseIds.length > 1 ? looseIds.at(-1)! : document.activeLayerId),
       { ...setHistory({ ...set, cells, layerIds, looseIds }), ...(looseIds.length > 1 ? { selectedLayerIdsAfter: looseIds } : {}) });
+    nameInHistory(looseIds);
   }
   // Photos in frames are not picked together: a drag of one is meant for that one.
   if (looseIds.length > 1) useEditorStore.getState().setLayerSelection(looseIds, looseIds.at(-1));

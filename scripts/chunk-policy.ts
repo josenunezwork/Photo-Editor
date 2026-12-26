@@ -385,6 +385,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/pixelOps/healScratchRepair.ts',
   ],
   'menu-rare-print-on-bed': ['src/tools/printOnBed.ts'],
+  'menu-rare-paper-crop': ['src/ui/dialogs/cropToPaper.ts'],
   // Mend Cut-Out, Make Shop-Ready and Replace Background say the same line about a doubtful edge.
   'menu-rare-cutout-doubt': ['src/ui/canvas/overlay/cutoutDoubtLine.ts'],
 } as const);

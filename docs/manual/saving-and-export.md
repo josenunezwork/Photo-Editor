@@ -60,7 +60,7 @@ steps you can undo.
 - **Largest file** is for sites that accept, say, no more than 500 KB: type the limit, and the quality goes just as low as it must.
 - **Add a Second Size** writes a big and a small picture in one go.
 - **Compare Formats…** shows two formats side by side with their file sizes. Click the better one.
-- **Print** lets you choose a paper size and says if the photo has enough pixels for it.
+- **Print** lets you choose a paper size and says if the photo has enough pixels for it. **Crop to Fill the Paper** cuts the photo to the shape of the paper.
 
 ### More options
 

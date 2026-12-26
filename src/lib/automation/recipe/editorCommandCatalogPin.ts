@@ -437,6 +437,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Select', id: 'editor.select.transform-selection', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Transform Selection' },
   { group: 'Tool Options', id: 'editor.tool-options.arrow', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Draw Arrow' },
   { group: 'Tool Options', id: 'editor.tool-options.crop.16-9', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Crop: 16:9' },
+  { group: 'Tool Options', id: 'editor.tool-options.crop.18-13', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Crop: 13 × 18 cm (18:13)' },
   { group: 'Tool Options', id: 'editor.tool-options.crop.3-2', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Crop: 3:2' },
   { group: 'Tool Options', id: 'editor.tool-options.crop.4-3', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Crop: 4:3' },
   { group: 'Tool Options', id: 'editor.tool-options.crop.4-5', requiresConfirmation: false, requiresInput: false, sideEffect: 'view', title: 'Crop: 4:5' },
