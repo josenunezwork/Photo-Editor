@@ -7,6 +7,8 @@ export interface SmudgeOptions {
   hardness: number;
   spacing: number;
   rate: number;
+  /** The layer's transparent pixels are locked: colors are dragged, transparency stays. */
+  readonly transparencyLocked?: boolean;
 }
 
 /** Inclusive pixel bounds of everything a smudge stroke has written. */
@@ -340,15 +342,26 @@ export function applySmudgeDab(stroke: SmudgeStroke, sample: BrushSample, option
           accumulator[accumulatorOffset + 1] = p1;
           accumulator[accumulatorOffset + 2] = p2;
           accumulator[accumulatorOffset + 3] = p3;
-          const alpha = c3 + (p3 - c3) * coverage;
-          const alphaByte = Math.round(alpha);
-          buffer[target + 3] = alphaByte;
-          // A texel that ends fully transparent keeps its stored colour.
-          if (alphaByte > 0) {
-            const unpremultiply = 255 / alpha;
-            buffer[target] = Math.min(255, Math.round((m0 + (p0 - m0) * coverage) * unpremultiply));
-            buffer[target + 1] = Math.min(255, Math.round((m1 + (p1 - m1) * coverage) * unpremultiply));
-            buffer[target + 2] = Math.min(255, Math.round((m2 + (p2 - m2) * coverage) * unpremultiply));
+          if (options.transparencyLocked) {
+            // The texel keeps its alpha, so the pickup colours it as far as it covers it and the texel's own colour does the rest.
+            if (c3 > 0 && p3 > 0) {
+              const share = coverage * Math.min(1, p3 / c3);
+              const unpremultiply = 255 / p3;
+              buffer[target] = Math.min(255, Math.round(c0 + (p0 * unpremultiply - c0) * share));
+              buffer[target + 1] = Math.min(255, Math.round(c1 + (p1 * unpremultiply - c1) * share));
+              buffer[target + 2] = Math.min(255, Math.round(c2 + (p2 * unpremultiply - c2) * share));
+            }
+          } else {
+            const alpha = c3 + (p3 - c3) * coverage;
+            const alphaByte = Math.round(alpha);
+            buffer[target + 3] = alphaByte;
+            // A texel that ends fully transparent keeps its stored colour.
+            if (alphaByte > 0) {
+              const unpremultiply = 255 / alpha;
+              buffer[target] = Math.min(255, Math.round((m0 + (p0 - m0) * coverage) * unpremultiply));
+              buffer[target + 1] = Math.min(255, Math.round((m1 + (p1 - m1) * coverage) * unpremultiply));
+              buffer[target + 2] = Math.min(255, Math.round((m2 + (p2 - m2) * coverage) * unpremultiply));
+            }
           }
         }
       }

@@ -1080,6 +1080,7 @@ export class Compositor {
       this.warpProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
       this.warpProgram.setUniform('uDisplacement', { kind: 'sampler2D', value: 1 });
       this.warpProgram.setUniform('uGridSize', [gridWidth, gridHeight]);
+      this.warpProgram.setUniform('uKeepAlpha', { kind: 'int', value: this.paintKeepsAlpha('layer') ? 1 : 0 });
       this.quad.drawFullscreen(this.warpProgram);
     } finally {
       this.gl.disable(this.gl.SCISSOR_TEST);
@@ -5589,6 +5590,7 @@ export class Compositor {
     const before = this.resources.getTexture(backupId);
     const after = this.drawableTexture(layerId, kind);
     if (!before || !after || this.isContextLost()) return null;
+    this.ensureLazyBackupForRead(backupId, [{ x: rect.x, y: rect.y, width: rect.w, height: rect.h }]);
     try {
       return this.withGlState(() =>
         beginDrawableDifference(this.gl, this.quad, this.drawableDifferenceProgram, before, after, rect));
@@ -5607,6 +5609,10 @@ export class Compositor {
     replace = false,
     paintEncoding: PaintImageEncoding = 'linear',
   ): void {
+    if (replace && this.paintKeepsAlpha(kind)) {
+      this.applyImageRegionToDrawable(layerId, kind, layerId, width, height, { x: 0, y: 0, w: width, h: height }, pixels, opacity, true);
+      return;
+    }
     this.materializeLazyBackupsForSource(layerId, kind);
     const destination = this.drawableTexture(layerId, kind);
 
@@ -5627,6 +5633,7 @@ export class Compositor {
       program.setUniform('uPaintOriginX', { kind: 'int', value: 0 });
       program.setUniform('uPaintOriginY', { kind: 'int', value: 0 });
       program.setUniform('uTargetHeight', { kind: 'int', value: height });
+      program.setUniform('uKeepAlpha', { kind: 'int', value: 0 });
     } else {
       destination.bind(0);
       paintTexture.bind(1);
@@ -5636,6 +5643,7 @@ export class Compositor {
       program.setUniform('uPaintOriginY', { kind: 'int', value: 0 });
       program.setUniform('uOpacity', opacity);
       program.setUniform('uMode', { kind: 'int', value: kind === 'mask' ? 2 : paintEncoding === 'srgb' ? 1 : 0 });
+      program.setUniform('uKeepAlpha', { kind: 'int', value: this.paintKeepsAlpha(kind) ? 1 : 0 });
     }
     this.quad.drawFullscreen(program);
     this.copyTexture(temp.texture, destination);
@@ -5670,7 +5678,8 @@ export class Compositor {
     try {
       temp.bind();
       programs.draw(this.quad, destination, spec, opacity, kind === 'mask',
-        selection && selectionTexture ? { texture: selectionTexture, shiftX: selection.shiftX, shiftY: selection.shiftY } : null);
+        selection && selectionTexture ? { texture: selectionTexture, shiftX: selection.shiftX, shiftY: selection.shiftY } : null,
+        this.paintKeepsAlpha(kind));
       this.copyTexture(temp.texture, destination);
     } finally {
       this.pool.release(temp);
@@ -5759,6 +5768,7 @@ export class Compositor {
     // Top-left row `ry` lands at framebuffer rows measured from the top, so the
     // bottom-left scissor origin flips Y.
     const scissorY = height - (ry + rh);
+    const keepsAlpha = this.paintKeepsAlpha(kind);
 
     this.withGlState(() => {
       const target = new Framebuffer(this.gl, destination, false);
@@ -5768,6 +5778,9 @@ export class Compositor {
         this.gl.scissor(rx, scissorY, rw, rh);
         const program = replace ? this.replaceImageProgram : this.paintImageProgram;
         program.use();
+        program.setUniform('uKeepAlpha', { kind: 'int', value: keepsAlpha ? 1 : 0 });
+        // Replacing reads nothing of the layer it draws on, so the old alpha is kept by not writing any.
+        if (replace && keepsAlpha) this.gl.colorMask(true, true, true, false);
         if (replace) {
           paintTexture.bind(0);
           program.setUniform('uPaint', { kind: 'sampler2D', value: 0 });
@@ -5786,6 +5799,7 @@ export class Compositor {
         }
         this.quad.drawFullscreen(program);
       } finally {
+        if (replace && keepsAlpha) this.gl.colorMask(true, true, true, true);
         target.destroy();
       }
     });
