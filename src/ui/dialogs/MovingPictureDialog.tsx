@@ -576,7 +576,7 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
               ) : null}
             </div>
           ) : (
-            <div className="px-4 text-center text-[12px] text-secondary">
+            <div className="px-4 text-center text-[12px] text-on-canvas">
               {loadError ?? COPY.preparing}
             </div>
           )}

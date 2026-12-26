@@ -267,6 +267,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/MovingPictureDialog.tsx',
     'src/ui/dialogs/beforeAfterCopy.ts',
     'src/ui/dialogs/beforeAfterSources.ts',
+    'src/ui/dialogs/historyStates.ts',
     'src/ui/dialogs/movingPictureCopy.ts',
     'src/ui/dialogs/movingPictureSources.ts',
     'src/ui/dialogs/useMotionExportJob.ts',

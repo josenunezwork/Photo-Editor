@@ -150,7 +150,7 @@ export async function readSample(
  * the same crop/turn/resize mapping and progressive halving as `OpenedPhotoBefore.tsx`,
  * leaving the canvas transparent so linear-light flattening runs inside `frameRenderer.ts`.
  */
-export async function renderPlacedPicture(
+async function renderPlacedPicture(
   picture: OpenedPhotoPicture,
   pictureW: number,
   pictureH: number,

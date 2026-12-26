@@ -631,7 +631,7 @@ function BeforeAfterBody({ cancelWorkRef, formId, onClose, onFooterState, onSubt
               />
             </div>
           ) : (
-            <div className="max-w-[320px] px-4 text-center text-[12px] leading-5 text-secondary" data-before-after-empty="">
+            <div className="max-w-[320px] px-4 text-center text-[12px] leading-5 text-on-canvas" data-before-after-empty="">
               {loadError ?? (sources && !sources.hasBeforeAfter ? COPY.noEditsNotice : COPY.preparing)}
             </div>
           )}
