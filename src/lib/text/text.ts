@@ -169,6 +169,7 @@ export interface TextEditingLayout extends TextLayout {
 }
 
 type TextMeasure = Pick<CanvasRenderingContext2D, 'measureText'>;
+type TextCanvas = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
 /**
  * Configures the measuring/painting context for one fragment's resolved style.
@@ -1084,7 +1085,7 @@ export function applyTextCanvasFont(context: Pick<CanvasRenderingContext2D, 'fon
  * `baselineY` is the fragment's own baseline, already shifted. Rules are drawn
  * in the fragment's colour because the caller has just set `fillStyle` to it.
  */
-function drawDecorations(ctx: CanvasRenderingContext2D, style: ResolvedRunStyle, x: number, baselineY: number, width: number): void {
+function drawDecorations(ctx: TextCanvas, style: ResolvedRunStyle, x: number, baselineY: number, width: number): void {
   if (width <= 0 || (!style.underline && !style.strikethrough)) {
     return;
   }
@@ -1134,7 +1135,7 @@ export function renderTextToPixels(text: TextContent, width: number, height: num
 }
 
 /** Shares the exact paint calls with measurement, including tracking and run decorations. */
-export function paintText(ctx: CanvasRenderingContext2D, text: TextContent): void {
+export function paintText(ctx: TextCanvas, text: TextContent): void {
   ctx.fillStyle = text.color;
   // Layout measures first and paints second. Ascent metrics are baseline-relative,
   // so the measuring pass must sit on the alphabetic baseline; the uniform paint
@@ -1255,7 +1256,7 @@ export function measureTextLine(ctx: TextMeasure, line: string, letterSpacing: n
  * same cursor. Giving them different cursor logic is how tracked mixed-style
  * text drifts between browser engines.
  */
-function drawFragment(ctx: CanvasRenderingContext2D, value: string, x: number, y: number, letterSpacing: number): void {
+function drawFragment(ctx: TextCanvas, value: string, x: number, y: number, letterSpacing: number): void {
   if (!value) {
     return;
   }
@@ -1285,7 +1286,7 @@ function drawFragment(ctx: CanvasRenderingContext2D, value: string, x: number, y
 }
 
 function drawTextLine(
-  ctx: CanvasRenderingContext2D,
+  ctx: TextCanvas,
   line: string,
   x: number,
   y: number,
