@@ -11,6 +11,7 @@ import type { Document } from '@/model/Document';
 import { readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { isBackgroundBlurOnlyRequestV1 } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import type { GeneralImageKeptUndoMemory } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
+import type { AskHandMemory } from '@/ui/automation/agentRun/creative/partner/askHandControl';
 import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
 import { askTurnKey, type AskKeepStanding } from '@/ui/automation/agentRun/creative/partner/askTurnFate';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
@@ -91,6 +92,8 @@ export interface AskDocumentConversation {
   /** Both lists as they were with the request Stop cut short, for Continue. */
   interrupted: Readonly<{ candidate: readonly string[]; pending: readonly string[] }> | null;
   draftLook: AskBoundPhotoLook | null;
+  /** What Ask did by hand on this photo and nobody kept yet, while another photo is in front (`useAskHand`). */
+  hand?: AskHandMemory | null;
   readonly keptLooks: WeakMap<Command, AskBoundPhotoLook>;
 }
 

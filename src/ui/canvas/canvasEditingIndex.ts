@@ -14,7 +14,8 @@ export { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransacti
 export { applyBucketFillToDrawable, bucketFillCoverage, bucketFillCoverageToFullBytes, bucketFillCoverageToRectBytes } from '@/ui/canvas/pixelOps/bucketFillCoverage';
 export { computeBucketFillRegion } from '@/ui/canvas/pixelOps/bucketFillRegion';
 export { aimHealDab } from '@/ui/canvas/pixelOps/healDabAim';
-export { clearOutside, isSolidWithin, isWithin, partFitsWhenMoved, readPastEdge, rectOnImage } from '@/ui/canvas/pixelOps/healPastEdge';
+export { clearOutside, isSolidWithin, isWithin, partFitsWhenMoved, readPastEdge } from '@/ui/canvas/pixelOps/healPastEdge';
+export { rectOnImage } from '@/tools/paint/healRect';
 export { HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
 export { healScratchAgain, HealScratchStroke, preloadHealScratchRepair, uploadHealedRect } from '@/ui/canvas/pixelOps/healScratchStroke';
 export { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';

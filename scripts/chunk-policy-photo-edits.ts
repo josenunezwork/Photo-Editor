@@ -1,5 +1,36 @@
 /** Edits of one photo that are stored just after the install: a part of `BACKGROUND_FEATURE_SOURCE_PATHS` in `chunk-policy.ts`. */
 export const LATER_EDIT_SOURCE_PATHS = {
+  // Ask working by hand: it loads with the first wish for it. `handWords.ts`, which says what leads there, loads with Ask.
+  'agent-ask-hand': [
+    'src/lib/automation/agent/creativePartner/hand/handAgreement.ts',
+    'src/lib/automation/agent/creativePartner/hand/handAnswer.ts',
+    'src/lib/automation/agent/creativePartner/hand/handColors.ts',
+    'src/lib/automation/agent/creativePartner/hand/handPlaces.ts',
+    'src/lib/automation/agent/creativePartner/hand/handPrompt.ts',
+    'src/lib/automation/agent/creativePartner/hand/handRows.ts',
+    'src/lib/automation/agent/creativePartner/hand/handWish.ts',
+    'src/ui/automation/agentRun/creative/partner/AskHandTurn.tsx',
+    'src/ui/canvas/agent/askHandSession.ts',
+  ],
+  // The hand itself, apart from Ask, so that whoever else asks for it does not load Ask. What only its worker reads needs
+  // no line; a new file that the page reads does.
+  'agent-hand': [
+    'src/lib/hand/contract.ts',
+    'src/lib/hand/guide.ts',
+    'src/lib/hand/letters.ts',
+    'src/lib/hand/look.ts',
+    'src/lib/hand/patch.ts',
+    'src/lib/hand/readPlaces.ts',
+    'src/lib/hand/shape.ts',
+    'src/lib/hand/signs.ts',
+    'src/lib/hand/snapPath.ts',
+    'src/lib/hand/strokePieces.ts',
+    'src/lib/hand/write.ts',
+    'src/ui/canvas/hand/handCanvas.ts',
+    'src/ui/canvas/hand/handCanvasPorts.ts',
+  ],
+  // What a stroke of the hand touches, looked for by the object finder. Only a stroke that names a thing loads it.
+  'menu-rare-hand-thing': ['src/ui/canvas/hand/handThings.ts'],
   // What a large fill asks the small model on this device, and its question about the download.
   'menu-rare-fill-idea': ['src/ui/canvas/pixelOps/fillIdea.ts'],
   // The filters of the Filter menu that rewrite a layer's pixels: their window with its live preview, and the run on the

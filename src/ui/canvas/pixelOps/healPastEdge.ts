@@ -1,4 +1,5 @@
 import type { ReadbackPixels } from '@/engine/Compositor';
+import { rectOnImage } from '@/tools/paint/healRect';
 import type { PixelRegionRect } from './regionTileHistory';
 
 /**
@@ -7,15 +8,6 @@ import type { PixelRegionRect } from './regionTileHistory';
  */
 
 interface ImageSize { readonly width: number; readonly height: number }
-
-/** The part of `rect` that lies on the image, or null when none of it does. */
-export function rectOnImage(rect: PixelRegionRect, { width, height }: ImageSize): PixelRegionRect | null {
-  const x = Math.max(0, rect.x);
-  const y = Math.max(0, rect.y);
-  const w = Math.min(width, rect.x + rect.w) - x;
-  const h = Math.min(height, rect.y + rect.h) - y;
-  return w > 0 && h > 0 ? { x, y, w, h } : null;
-}
 
 /** Whether `part` of `rect`, moved along with it to `moved`, still lies on the image. */
 export function partFitsWhenMoved(part: PixelRegionRect, rect: PixelRegionRect, moved: PixelRegionRect, { width, height }: ImageSize): boolean {
