@@ -243,7 +243,10 @@ export function pointObjectSampleResident(sampleKey: string): boolean {
   return pointLane.worker !== null && pointLane.residentSampleKey === sampleKey;
 }
 
-function transferableSample(sample: Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }>): PointObjectSample {
+/** The photo's pixels as a pick reads them. */
+type PointObjectPhoto = Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }>;
+
+function transferableSample(sample: PointObjectPhoto): PointObjectSample {
   const { data } = sample;
   const whole = data.byteOffset === 0 && data.byteLength === data.buffer.byteLength && data.buffer instanceof ArrayBuffer;
   // The readback is made for this pick, so its buffer moves to the worker; a view into a larger buffer is copied once.
@@ -353,15 +356,17 @@ export function preparePointObjectWorker(
  */
 export async function runPointObjectWorker(
   job: Omit<PointObjectJobInput, 'sample'>,
-  readSample: () => Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }> | null,
+  readSample: () => PointObjectPhoto | null | Promise<PointObjectPhoto | null>,
   signal: AbortSignal,
 ): Promise<PointObjectJobResult | null> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const resident = attempt === 0 && pointObjectSampleResident(job.sampleKey);
-    const raw = resident ? null : readSample();
+    const reading = resident ? null : readSample();
+    const raw = reading instanceof Promise ? await reading : reading;
     if (!resident && !raw) return null;
     signal.throwIfAborted();
-    const sample = raw ? transferableSample(raw) : null;
+    // A prepare may have sent the same pixels while these were read; its matte is already on the way.
+    const sample = raw && !(attempt === 0 && pointObjectSampleResident(job.sampleKey)) ? transferableSample(raw) : null;
     const pick = await post<PointObjectJobResult | 'sample-missing'>(pointLane, (id, wasmUrl) => {
       if (sample) pointLane.residentSampleKey = job.sampleKey;
       return {

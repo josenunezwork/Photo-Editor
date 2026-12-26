@@ -3029,6 +3029,7 @@ describe('the chunks Ask imports do not import Ask back', () => {
       ['agent-provider', ['agent-run', 'agent-project']],
       ['agent-project', ['agent-run', 'agent-ask-rules']],
       ['agent-ask-rules', ['agent-run']],
+      ['segmentation-worker-math', ['agent-preparation-shared', 'agent-set-pixels']],
     ] as const) {
       const sources = files.filter(path => chunkOf(path) === chunk && !UNSHIPPED.includes(path));
       expect(sources.length, chunk).toBeGreaterThan(10);
