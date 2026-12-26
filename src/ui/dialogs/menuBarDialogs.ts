@@ -18,7 +18,6 @@
  * Shortcuts are likewise in `menu-rare-*` chunks, warmed beside this one, as is `rareMenuBarDialogs.ts`.
  * Recent Files stays: it reopens photos offline. Selection Adjust stays: it stands in when the refinement panel cannot load.
  */
-export { CanvasSizeDialog } from '@/ui/dialogs/CanvasSizeDialog';
 export { DocumentSizeDialog } from '@/ui/dialogs/DocumentSizeDialog';
 export { NewGroupDialog } from '@/ui/dialogs/NewGroupDialog';
 export { NewLayerDialog } from '@/ui/dialogs/NewLayerDialog';

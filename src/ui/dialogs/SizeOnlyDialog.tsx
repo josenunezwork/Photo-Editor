@@ -13,7 +13,7 @@ import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
 import { FrameDialogFooter } from './FrameDialogFooter';
-import { FRAME_SHEET_WIDTH_CLASS, SizeMiniature, usePhotoThumbnail } from './FrameMiniature';
+import { FRAME_SHEET_WIDTH_CLASS, SizeMiniature, usePhotoThumbnail } from './SizeMiniature';
 import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetStyle } from './photoSheet';
 import { SizeFacts } from './SizeFacts';
 import { useCarvedSample } from './useCarvedSample';

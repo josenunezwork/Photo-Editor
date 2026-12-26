@@ -31,10 +31,10 @@ do offline without it:
 - **background**: stored by the worker once the page has been idle for ten seconds, into the same cache under the same
   digest test (`GIMPSHOP_WARM` in `public/sw.js`, asked by `src/lib/platform/offlineWarm.ts`). Larger everyday tools:
   Ask, HEIC and Photoshop opening, project Methods and their workers, marketplace batches, project thumbnails, Exposure
-  Fusion and Focus Stack, the filters that rewrite a layer's pixels with their windows, and every optional dialog.
-  Nothing is fetched under data saver or on a 2G link. A cut-off or wrong download fails the digest test and is not
-  kept; a file that failed is asked for again when the browser comes back online, and on the next visit. A full disk
-  stops the run without touching the build in use.
+  Fusion and Focus Stack, the filters that rewrite a layer's pixels with their windows, Replace Contents, Duplicate,
+  and every optional dialog. Nothing is fetched under data saver or on a 2G link. A cut-off or wrong download fails the
+  digest test and is not kept; a file that failed is asked for again when the browser comes back online, and on the
+  next visit. A full disk stops the run without touching the build in use.
 - **online-once**: fetched the first time it is used, and kept. The on-device segmentation model (about 15 MB), its
   runtime (2.8 MB; one of three variants per device), the upscaling model and the workers that only run them; the
   performance panel; the desktop shell's host, which the web app never loads.

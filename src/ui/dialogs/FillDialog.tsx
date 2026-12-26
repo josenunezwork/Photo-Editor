@@ -15,7 +15,7 @@ import {
   commitFill, fillTarget, openFillLayerPreview, openFillPreview, previewContentAware, readFillAlpha, type FillBlend, type FillPaint, type FillPreview, type FillWith,
 } from './fillPaint';
 import { FrameDialogFooter } from './FrameDialogFooter';
-import { FRAME_SHEET_WIDTH_CLASS } from './FrameMiniature';
+import { FRAME_SHEET_WIDTH_CLASS } from './SizeMiniature';
 import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetStyle } from './photoSheet';
 import { useDialogVisit } from './useDialogVisit';
 import { usePhotoSheetPreviewHold } from './usePhotoSheetPreviewHold';
