@@ -30,8 +30,13 @@
  *   structurally cannot leak them.
  */
 
-import { MAX_PROJECT_ARCHIVE_BYTES, projectArchiveSha256, remoteRowFromProject } from '@/lib/hosted/projectSync';
-import { syncArchiveTooLargeErrorText } from '@/lib/hosted/syncErrorCopy';
+import {
+  MAX_PROJECT_ARCHIVE_BYTES,
+  MAX_REMOTE_DOCUMENTS,
+  projectArchiveSha256,
+  remoteRowFromProject,
+} from '@/lib/hosted/projectSync';
+import { syncArchiveTooLargeErrorText, syncTooManyPhotosErrorText } from '@/lib/hosted/syncErrorCopy';
 import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
 import type {
   ProjectColorTag,
@@ -205,6 +210,12 @@ const DEFAULT_DEBOUNCE_MS = 3_000;
 function messageOf(error: unknown): string {
   if (error instanceof Error && error.message.length > 0) return error.message;
   return 'Cloud backup failed.';
+}
+
+/** Words for a project with more photos than the service takes, or null. Linked photos count: they are listed there too. */
+function tooManyPhotosText(project: Pick<LibraryProject, 'documents'>, hasOlderCopy = false): string | null {
+  const count = project.documents.length;
+  return count > MAX_REMOTE_DOCUMENTS ? syncTooManyPhotosErrorText(count, MAX_REMOTE_DOCUMENTS, hasOlderCopy) : null;
 }
 
 interface SyncArchiveTooLargeCause {
@@ -1042,7 +1053,8 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     if (!ownerIsCurrent(owner, generation)) return false;
     store.setSyncBusy(local.id, 'Backing up…');
     try {
-      const replay = await store.readWriteReplay(local.id);
+      // The service refuses a project with too many photos whole: newer changes are still read from it, nothing is sent.
+      const replay = tooManyPhotosText(local) === null ? await store.readWriteReplay(local.id) : null;
       if (!ownerIsCurrent(owner, generation)) return false;
       if (replay && replay.projectUpdatedAt === local.updatedAt && api.mutations) {
         if (!await mayWriteRemote(owner, generation, fence)) return false;
@@ -1118,6 +1130,8 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
         await adoptUnseenDocuments(fence, remote, unseen, acknowledged, owner, generation);
         return false;
       }
+      const tooManyPhotos = tooManyPhotosText(local, remote !== null);
+      if (tooManyPhotos !== null) throw new Error(tooManyPhotos);
       const pushed = await push(local, remote, acknowledged, owner, generation, fence);
       if (pushed.retryOperation) return true;
       if (pushed.conflictFence) {
@@ -1861,6 +1875,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
 
   return {
     canMutateCloud: api.mutations !== null,
+    backupRefusal: (project) => tooManyPhotosText(project),
     refresh,
     enableBackup,
     disableBackup,

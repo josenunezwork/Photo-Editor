@@ -11,6 +11,7 @@ import {
   mintLocalSegmentationSelectionAcceptanceToken,
   preprocessRgba8ForLocalSegmentation,
   readLocalSegmentationCandidateAlpha8,
+  readLocalSegmentationSelectionCandidateAlpha8,
   readAcceptedLocalSegmentationAlpha8,
   softmaxSix,
   type LocalSegmentationSourceBinding,
@@ -106,5 +107,22 @@ describe('local segmentation candidate core', () => {
     const value = await createLocalSegmentationCandidate({ binding: source, kind: 'subject', threshold: 0.55, backend: 'wasm', preprocess: createAspectFitPreprocess(2, 1), logits, rgba });
     expect(readLocalSegmentationCandidateAlpha8(value)).toEqual(new Uint8Array([255, 0]));
     await expect(createLocalSegmentationCandidate({ binding: source, kind: 'background', threshold: 0.55, backend: 'wasm', preprocess: createAspectFitPreprocess(2, 1), logits, rgba })).rejects.toThrow('must leave more than half');
+  });
+
+  it('gives every photo pixel the class of its own model cell, and the background exactly the rest', async () => {
+    const width = 700; const height = 450; const preprocess = createAspectFitPreprocess(width, height); const logits = new Float32Array(256 * 256 * 6);
+    // Slanted stripes: neither the rows nor the columns of the model are all alike.
+    const inSubject = (x: number, y: number) => (x + y * 2) % 90 < 40;
+    for (let y = 0; y < 256; y += 1) for (let x = 0; x < 256; x += 1) logits[(y * 256 + x) * 6 + (inSubject(x, y) ? 1 : 0)] = 12;
+    const read = async (kind: 'subject' | 'background') => readLocalSegmentationSelectionCandidateAlpha8(await createLocalSegmentationSelectionCandidate({
+      binding: { ...binding(), width, height }, kind, threshold: 0.55, backend: 'wasm', preprocess, logits, rgba: new Uint8Array(width * height * 4),
+    }))!;
+    const subject = await read('subject'); const background = await read('background');
+    let wrong = 0;
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+      const expected = inSubject(Math.floor(preprocess.padLeft + (x + 0.5) * preprocess.resizedWidth / width), Math.floor(preprocess.padTop + (y + 0.5) * preprocess.resizedHeight / height)) ? 255 : 0;
+      if (subject[y * width + x] !== expected || background[y * width + x] !== 255 - expected) wrong += 1;
+    }
+    expect(wrong).toBe(0);
   });
 });

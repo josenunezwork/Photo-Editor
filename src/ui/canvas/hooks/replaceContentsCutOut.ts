@@ -1,15 +1,13 @@
 import type { Compositor } from '@/engine/Compositor';
-import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
-import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
 import { applyHomography, homographyFromRect, isRenderableQuad } from '@/lib/homography';
 import type { OpenedImage } from '@/lib/image/open';
 import { rotatePointAround } from '@/lib/layer/layerTransform';
 import { photoFrameHolding } from '@/lib/layer/photoFrame';
 import type { Document as EditorDocument } from '@/model/Document';
-import { createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
+import { createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
 import type { Point, Size } from '@/model/types';
 import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
-import { installReplacement } from './replaceContentsStage';
+import { heldContentsIds, installReplacement, releaseHeldContents, takeMaskOff, type HeldContents } from './replaceContentsStage';
 
 interface Box { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
 
@@ -164,16 +162,17 @@ export function carryHidingMask(target: Layer, mask: MaskPixels, next: Size, pla
   return out;
 }
 
-export interface StagedCutOut { readonly layer: Layer; readonly snapshot: LayerResourceSnapshot; readonly outcome: NewCutOut }
+export interface StagedCutOut { readonly layer: Layer; readonly held: HeldContents; readonly outcome: NewCutOut }
 
-/** Prepares the new picture as a cut-out in a layer of its own, which nothing shows, and says where it goes. */
+/** Prepares the new picture as a cut-out under ids of its own, which nothing shows, and says where it goes. */
 export async function stageCutOut({ afterLayer, assertOwner, compositor, cutOut, old, opened, target }: {
   readonly target: Layer; readonly old: OldCutOut; readonly cutOut: boolean; readonly compositor: Compositor; readonly opened: OpenedImage;
   /** The layer with its new source, still at the old place. */
   readonly afterLayer: Layer; readonly assertOwner: () => void;
 }): Promise<StagedCutOut> {
   const next = afterLayer.sourceSize, { w: width, h: height } = next;
-  const stage = createRasterLayer({ id: createId('replace-image-stage'), name: target.name, width, height });
+  const ids = heldContentsIds('replacing-contents', true);
+  const stage = createRasterLayer({ id: ids.pixels, name: target.name, width, height });
   if (!compositor.layerResourceAbsent(stage.id)) throw new Error(REPLACE_CONTENTS_COPY.imageStageUnavailable);
   try {
     installReplacement(compositor, stage, opened, width, height);
@@ -218,12 +217,12 @@ export async function stageCutOut({ afterLayer, assertOwner, compositor, cutOut,
       }
     }
     assertOwner();
-    const staged = compositor.captureLayerResourceSnapshot(stage.id, MAX_RAW_TEXTURE_SNAPSHOT_BYTES);
-    if (!staged || staged.source.width !== width || staged.source.height !== height || Boolean(staged.mask) !== layer.hasMask) {
-      throw new Error(REPLACE_CONTENTS_COPY.imageCaptureFailed);
-    }
-    return { layer, snapshot: { ...staged, id: target.id }, outcome };
-  } finally {
-    compositor.disposeLayerResource(stage.id);
+    const held: HeldContents = layer.hasMask ? ids : { ...ids, mask: null };
+    takeMaskOff(compositor, held);
+    if (!compositor.layerResourceMatches(stage.id, width, height)) throw new Error(REPLACE_CONTENTS_COPY.imageStageFailed);
+    return { layer, held, outcome };
+  } catch (error) {
+    releaseHeldContents(compositor, ids);
+    throw error;
   }
 }

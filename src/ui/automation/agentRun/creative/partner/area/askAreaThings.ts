@@ -165,8 +165,7 @@ export async function askAreaThingMask(things: AskAreaPhotoThings, thing: AskAre
   const alpha = keep ? widened(thing, width, height) : thing.alpha;
   if (keep) for (const other of keep) if (other !== thing) for (let i = 0; i < alpha.length; i += 1) if (other.alpha[i]) alpha[i] = 0;
   const mask = await markFromOutline({ docWidth: options.docWidth, docHeight: options.docHeight, read: sample, ...(sampleAt ? { readAt: sampleAt } : {}) }, { alpha, width, height }, options.signal);
-  if (options.signal.aborted) return null;
-  return keep ? mask : noteAskAreaModelObject(mask);
+  return keep || !mask ? mask : noteAskAreaModelObject(mask);
 }
 
 /** The outline read up close may have moved outwards by about this share of the thing's longer side. */

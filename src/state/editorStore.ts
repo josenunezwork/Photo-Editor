@@ -7,7 +7,8 @@ import { createLayerVisibilityHistory, showsSameLayers } from './layerVisibility
 import { recordMaskWrites, refreshMaskTokens, type MaskOrigin } from './maskOrigins';
 import { effectActionHistoryLabel, effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
 import { effectName } from '@/lib/effect/effectName';
-import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextAtDraftOriginV1, pointTextPlacementEligibleV1, textBoxRoomV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
+import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextAtDraftOriginV1, pointTextPlacementEligibleV1, textBoxReachV1, textBoxRoomV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
+import { textBoxShowingWords } from '@/lib/text/textBoxGrowth';
 import { TEXT_PERSPECTIVE_REFUSAL, TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
 import { create } from 'zustand';
 import { tileRectsForDirtyRect } from '@/engine/gl/rasterTileRects';
@@ -7488,7 +7489,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           const sourceSize = layerSourceSize(current);
           const room = get().resourceBridge ? textBoxRoomV1(current, document) : undefined;
           const next = normalizeTextUpdate(current.text, partial, sourceSize.w, sourceSize.h, room);
-          const text = 'runs' in partial && partial.y === undefined ? keepTextLinesInPlace(current.text, next) : next;
+          const text = textBoxShowingWords(current.text, 'runs' in partial && partial.y === undefined ? keepTextLinesInPlace(current.text, next) : next,
+            textBoxReachV1(current, get().resourceBridge ? document : null).bottom);
           return text.fontSize === current.text.fontSize ? { ...current, text } : { ...current, offset: offsetKeepingWordsOnPhoto(current, text, document), text };
         }),
         { keepsTextCorner: partial.x !== undefined || partial.y !== undefined },
@@ -7554,7 +7556,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
               result.status = 'resource-unavailable';
               return document;
             }
-            result.after = updateLayer(document, layerId, current => ({ ...current, text: keepTextLinesInPlace(request.expectedText, formatted.text) }));
+            result.after = updateLayer(document, layerId, current => ({ ...current, text: textBoxShowingWords(request.expectedText,
+              keepTextLinesInPlace(request.expectedText, formatted.text), textBoxReachV1(current, document).bottom) }));
             return result.after;
           },
           undefined,

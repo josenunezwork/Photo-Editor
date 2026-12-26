@@ -1,3 +1,4 @@
+import { embedPngExportMetadata, fileMetadata } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image/pngDecoder';
 import { alphaExtent, chooseExportCanvas } from '@/lib/marketplace/layout';
@@ -7,6 +8,7 @@ import { MARKETPLACE_REPORT_SCHEMA, summarizeReportImages, validateMarketplaceRe
 import { summarizeSet, type SetSummaryItem } from '@/lib/marketplace/setSummary';
 import { canonicalPresetHash, canonicalPresetJson, SHADOW_PRESETS, type ShadowPresetId } from '@/lib/marketplace/shadowPresets';
 import { measureSourceSubject } from '@/lib/marketplace/subject';
+import type { AiMade } from '@/model/Layer';
 import {
   COPY,
   MARKETPLACE_EMPTY_MATTE_PREFIX,
@@ -20,7 +22,9 @@ export const MAX_LOCAL_PIXELS = 40_000_000;
 export type MarketplaceInputOrigin = 'file' | 'folder' | 'project' | 'document';
 // Each load transfers a fresh temporary container; intake and processing clear its byte view on exit.
 export type LoadedInput = { kind: 'bytes'; bytes: Uint8Array } | { kind: 'pixels'; width: number; height: number; rgba: Uint8Array };
-export interface MarketplaceInputItem { readonly id: string; readonly name: string; readonly path: string; readonly origin: MarketplaceInputOrigin; readonly identity?: string; readonly keepBackground?: boolean; load(signal: AbortSignal): Promise<LoadedInput> }
+export interface MarketplaceInputItem { readonly id: string; readonly name: string; readonly path: string; readonly origin: MarketplaceInputOrigin; readonly identity?: string; readonly keepBackground?: boolean; load(signal: AbortSignal): Promise<LoadedInput>
+  /** What a photo of the editor or of a project says about AI. */
+  aiMark?(): AiMade | undefined | Promise<AiMade | undefined> }
 export type MarketplaceSkipReason = 'opaque' | 'jpeg' | 'colour-managed' | 'high-bit-depth' | 'undecodable' | 'too-large' | 'unavailable' | 'changed';
 export type MarketplaceInputRoute = { route: 'local' } | { route: 'worker' } | { route: 'skip'; reason: MarketplaceSkipReason };
 export interface MarketplaceCutoutPort {
@@ -118,6 +122,7 @@ export async function runMarketplaceBatchInBrowser(items: readonly MarketplaceIn
         if (!bbox) throw new Error(`${MARKETPLACE_EMPTY_MATTE_PREFIX} the cutout found no product pixels (alpha >= 0.5)`);
         const measured = measureSourceSubject(alpha, size, 1, { status: segmentation?.status ?? 'ok', reason: segmentation?.reason ?? null }, sourceRgba);
         const subject = segmentation?.route === 'alpha-input' ? { ...measured, borderContact: null } : measured;
+        const aiMark = fileMetadata(undefined, await item.aiMark?.());
         const outputs: MarketplaceReportOutput[] = [], pendingFiles = new Map<string, Blob>(), pendingSet: { id: string; item: SetSummaryItem }[] = [];
         const timingsMs: Record<string, number> = {}; let pendingBytes = 0;
         for (const profile of profiles) {
@@ -125,7 +130,7 @@ export async function runMarketplaceBatchInBrowser(items: readonly MarketplaceIn
           const canvas = chooseExportCanvas(bbox, profile).canvas;
           if (canvas.width * canvas.height * 4 > MAX_RESULT_BYTES - retainedBytes - pendingBytes) { limited = true; break batch; }
           const rendered = await renderMarketplaceProfile({ profile, preset, presetHash, layoutMode: 'centre', sourceSize: size, sourceRgba, foreground, alpha, bbox, subject }, {
-            encodePng: (data, w, h) => encodeRgba8Png({ width: w, height: h, data }),
+            encodePng: (data, w, h) => embedPngExportMetadata(encodeRgba8Png({ width: w, height: h, data }), aiMark),
             decode: async (bytes, format) => { if (format !== 'png') throw new Error('JPEG export is not available here.'); const p = await decodePngPixels(bytes); return { width: p.width, height: p.height, rgba: p.data }; },
           }, ports.worker?.shadow);
           if (control.signal.aborted) break;

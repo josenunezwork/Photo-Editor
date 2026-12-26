@@ -37,7 +37,7 @@ if (flags.has('--docs')) {
       for (const file of await writeIcons(root)) console.log(`${file}: drawn`);
       writeFileSync(join(root, 'index.html'), withInlineIcon(read('index.html')));
     }
-    // Draws public/og-image.jpg from the svg, which shows the name, the logo and a picture of the README.
+    // Draws public/og-image.jpg from the svg, which shows the logo, the name and its line.
     if (stale.length || !flags.has('--words')) await import('../render-og-image');
   }
 }

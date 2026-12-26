@@ -64,7 +64,7 @@ export async function openSmartObjectContentsTab(
   };
   const title = smartObject.originalSourceId ? smartObjectPreviewCopy.previewTitle(smartObject.name) : `${smartObject.name} (contents)`;
   const opened = await runAsNewDocumentTab(title, async (transitionToken) => {
-    const nextDocument = createSmartObjectContents(smartObject, title, pixels);
+    const nextDocument = createSmartObjectContents(smartObject, title, pixels, layer.aiMade);
 
     setLoadedDocument(nextDocument, { dirty: false, savedProjectName: null, transitionToken });
   });

@@ -185,7 +185,7 @@ const TITLE = { out: BRUSH.end, back: 16.47 };
 const shown = during([0, TITLE.out], [TITLE.back, LOOP]);
 defs.push(`<clipPath id="nameline"><rect x="0" y="206" width="${W}" height="130"/></clipPath><clipPath id="tagline"><rect x="0" y="336" width="${W}" height="60"/></clipPath>`);
 still.push(`<g ${move({ visibility: shown })}>
-<g transform="translate(${MID} 142)"><g ${move({ transform: [[0, at(0, 0)], [TITLE.out, at(0, 0)], [TITLE.back, at(0, 60, 0)], [TITLE.back + 0.02, at(0, 60, 0), BACK], [16.9, at(0, 0)]] })}>${shadow(-46, -46, 92, 92, 22, 14, 0.035)}<rect x="-46" y="-46" width="92" height="92" rx="24" fill="url(#tile)"/><rect x="-45.25" y="-45.25" width="90.5" height="90.5" rx="23.3" fill="none" stroke="#fff" stroke-opacity=".14" stroke-width="1.5"/><g transform="scale(2.35) translate(-12 -12)" color="#ff8a63">${brand.mark}</g></g></g>
+<g transform="translate(${MID} 142)"><g ${move({ transform: [[0, at(0, 0)], [TITLE.out, at(0, 0)], [TITLE.back, at(0, 60, 0)], [TITLE.back + 0.02, at(0, 60, 0), BACK], [16.9, at(0, 0)]] })}>${shadow(-46, -46, 92, 92, 22, 14, 0.035)}<rect x="-46" y="-46" width="92" height="92" rx="24" fill="#0b0b0c"/><g transform="scale(2.9) translate(-12 -12)" color="#fff">${brand.mark}</g></g></g>
 <g clip-path="url(#nameline)"><g ${move({ transform: [[0, at(0, 0)], [TITLE.out, at(0, 0)], [TITLE.back, at(0, 130)], [TITLE.back + 0.08, at(0, 130), 'cubic-bezier(.2,1.25,.4,1)'], [16.95, at(0, 0)]] })}>${text(brand.name, MID, 306, nameSize, 750, '#1c1210', 'middle', 0.98)}</g></g>
 <g clip-path="url(#tagline)"><g ${move({ transform: [[0, at(0, 0)], [TITLE.out, at(0, 0)], [TITLE.back, at(0, 60)], [TITLE.back + 0.18, at(0, 60), OUT], [16.98, at(0, 0)]] })}>${text(brand.tagline, MID, 368, 33, 500, '#35190f', 'middle', 0.955)}</g></g></g>`);
 
@@ -399,7 +399,7 @@ film.push(`<g ${move({ visibility: during([chipStart, chipEnd + 0.16]), transfor
 
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${brand.name}: ${brand.tagline}. Its icons turn, one after another, into what they do.">
 <style>.film{visibility:hidden}.fixed{display:none}@media (prefers-reduced-motion:reduce){.moving{display:none}.fixed{display:inline}}</style>
-<defs><linearGradient id="ground" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6f45"/><stop offset=".55" stop-color="#ff8c5c"/><stop offset="1" stop-color="#ffc27a"/></linearGradient><linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3a3c"/><stop offset="1" stop-color="#242426"/></linearGradient><clipPath id="stagebox"><rect width="${W}" height="${H}" rx="28"/></clipPath>
+<defs><linearGradient id="ground" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6f45"/><stop offset=".55" stop-color="#ff8c5c"/><stop offset="1" stop-color="#ffc27a"/></linearGradient><clipPath id="stagebox"><rect width="${W}" height="${H}" rx="28"/></clipPath>
 ${defs.join('\n')}</defs>
 <g clip-path="url(#stagebox)"><rect width="${W}" height="${H}" fill="url(#ground)"/>
 <g class="fixed">${fixed.join('')}</g>

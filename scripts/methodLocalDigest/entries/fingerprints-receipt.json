@@ -1,17 +1,16 @@
 {
-  "base": "bf6e630fd1970f35395c204fe5683fc11d53c22018fdfeb18bd4090fc9bbac8e",
-  "result": "5e42f277542f38321b40f8872a9e1962eb52f5d401a5f7bc9d4ec536ddf2bab0",
+  "base": "fd922a86f21de89a8573c1c71b7dde6566de006eef51c7f01e2990df0de78238",
+  "result": "a7c9a5df64d851f4bf771789f02388f4d9bc002487ec091b9ffdf03dae0bdf7c",
   "declarations": [
     {
-      "lane": "mb-u5-roomlight",
+      "lane": "mb-u5-freeze2",
       "files": [
-        "src/engine/ops/areaLevels.ts",
-        "src/engine/ops/areaLightness.ts",
-        "src/engine/ops/registry.ts",
-        "src/lib/automation/generalImage/layerProgramAdjustments.ts"
+        "src/lib/automation/core/digest.ts",
+        "src/lib/automation/spatial/localSegmentation.ts",
+        "src/lib/selection/areaMaskFeather.ts"
       ],
       "kind": "equivalent",
-      "reason": "Shadows-Highlights gained the hidden setting `stopsAtEdges`, and only a node that carries it takes the new rule of the two added files. No saved Look carries it yet, and `createAdjustmentNode` does not add it. The older rule drew the same bytes before and after on parts of three photos, one of them cut out, at two radii each."
+      "reason": "Speed only. digest.ts and localSegmentation.ts were run side by side with their versions at 3b212f0e4a: the same mask bytes and the same digest in 410 cases, the same refusal in 82 (13 sizes from 1 x 1 to 5016 x 3344, subject, background, skin and sky, several thresholds), and localSegmentation.test.ts holds the match against a plain rewrite of the rule. areaMaskFeather.ts only gained enlargeMask, moved as it was from askObjectSelector.ts; none of its other functions changed."
     }
   ]
 }

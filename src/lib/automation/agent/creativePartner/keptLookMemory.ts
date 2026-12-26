@@ -112,8 +112,8 @@ const present = (value: object) => Object.fromEntries(Object.entries(value).filt
  * All that may differ in a layer Ask left: whether its row is folded, and for the photo its name and where it came
  * from. Every other property, one added to layers later included, makes a layer the person's as soon as it differs.
  */
-function compared({ collapsed: _collapsed, name, sourceProvenance, ...rest }: Layer, photo: boolean): object {
-  return present(photo ? rest : { ...rest, name, sourceProvenance });
+function compared({ aiMade, collapsed: _collapsed, name, sourceProvenance, ...rest }: Layer, photo: boolean): object {
+  return present(photo ? rest : { ...rest, aiMade, name, sourceProvenance });
 }
 const sameLayer = (layer: Layer, asLeft: Layer, photo: boolean) => sameValue(compared(layer, photo), compared(asLeft, photo));
 

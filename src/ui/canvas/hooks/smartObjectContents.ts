@@ -1,12 +1,12 @@
 import type { ReadbackPixels } from '@/engine/CompositorReadback';
 import { createDocument, type Document as EditorDocument } from '@/model/Document';
-import { createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
+import { createId, createRasterLayer, layerSourceSize, type AiMade, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import type { SmartObjectContentsEdit } from '@/lib/document/documentTabs';
 
 /** A document holding a Smart Object's pixels as its one layer, for Edit Contents. */
-export function createSmartObjectContents(smartObject: { readonly name: string }, title: string, pixels: ReadbackPixels): EditorDocument {
-  const contents = createRasterLayer({ name: smartObject.name, width: pixels.width, height: pixels.height });
+export function createSmartObjectContents(smartObject: { readonly name: string }, title: string, pixels: ReadbackPixels, aiMade?: AiMade): EditorDocument {
+  const contents = createRasterLayer({ name: smartObject.name, width: pixels.width, height: pixels.height, aiMade });
   const nextDocument = createDocument({
     activeLayerId: contents.id,
     height: pixels.height,

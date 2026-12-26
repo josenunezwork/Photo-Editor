@@ -180,25 +180,36 @@ function confidenceMap(logits: ArrayLike<number>, classMask: number): Float32Arr
   return values;
 }
 
-function upscaleProbability(confidence: Float32Array, preprocess: LocalSegmentationPreprocessV1, width: number, height: number, threshold: number): Uint8Array {
+/** Which of the model's 256 cells each photo column (or row) falls in. */
+function modelCells(count: number, pad: number, resized: number): Uint8Array {
+  const cells = new Uint8Array(count);
+  for (let at = 0; at < count; at += 1) cells[at] = Math.min(255, Math.max(0, Math.floor(pad + ((at + 0.5) * resized / count))));
+  return cells;
+}
+
+/** `inverted` gives 255 where the class is NOT found: the background of a subject. */
+function upscaleProbability(confidence: Float32Array, preprocess: LocalSegmentationPreprocessV1, width: number, height: number, threshold: number, inverted = false): Uint8Array {
   if (confidence.length !== 256 * 256 || !Number.isFinite(threshold) || threshold <= 0 || threshold >= 1) throw new Error('Invalid local segmentation inference output.');
+  const found = inverted ? 0 : 255;
   const alpha8 = new Uint8Array(width * height);
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-    const modelX = Math.min(255, Math.max(0, Math.floor(preprocess.padLeft + ((x + 0.5) * preprocess.resizedWidth / width))));
-    const modelY = Math.min(255, Math.max(0, Math.floor(preprocess.padTop + ((y + 0.5) * preprocess.resizedHeight / height))));
-    alpha8[y * width + x] = confidence[modelY * 256 + modelX]! >= threshold ? 255 : 0;
+  const columns = modelCells(width, preprocess.padLeft, preprocess.resizedWidth); const rows = modelCells(height, preprocess.padTop, preprocess.resizedHeight);
+  for (let y = 0; y < height; y += 1) {
+    const start = y * width;
+    // A large photo has many rows for one row of the model, and they are the same bytes: working each pixel out stops the window.
+    if (y > 0 && rows[y] === rows[y - 1]) { alpha8.copyWithin(start, start - width, start); continue; }
+    const from = rows[y]! * 256;
+    for (let x = 0; x < width; x += 1) alpha8[start + x] = confidence[from + columns[x]!]! >= threshold ? found : 255 - found;
   }
   return alpha8;
 }
 
 function skyEstimate(rgba: Uint8Array, backgroundConfidence: Float32Array, preprocess: LocalSegmentationPreprocessV1, width: number, height: number, threshold: number): Uint8Array {
   const result = new Uint8Array(width * height); const queued = new Uint8Array(width * height); const queue = new Int32Array(width * height); let tail = 0; let head = 0;
+  const columns = modelCells(width, preprocess.padLeft, preprocess.resizedWidth); const rows = modelCells(height, preprocess.padTop, preprocess.resizedHeight);
   const maybeSky = (x: number, y: number): boolean => {
     const index = y * width + x; const pixel = index * 4; const red = rgba[pixel]!; const green = rgba[pixel + 1]!; const blue = rgba[pixel + 2]!;
-    const modelX = Math.min(255, Math.max(0, Math.floor(preprocess.padLeft + ((x + 0.5) * preprocess.resizedWidth / width))));
-    const modelY = Math.min(255, Math.max(0, Math.floor(preprocess.padTop + ((y + 0.5) * preprocess.resizedHeight / height))));
     // This is deliberately only a local estimate: a smooth, blue/bright top-edge background.
-    const background = backgroundConfidence[modelY * 256 + modelX]!;
+    const background = backgroundConfidence[rows[y]! * 256 + columns[x]!]!;
     return background >= threshold && blue >= red * 0.88 && blue >= green * 0.88 && Math.max(red, green, blue) - Math.min(red, green, blue) <= 145;
   };
   for (let x = 0; x < width; x += 1) if (maybeSky(x, 0)) { queue[tail++] = x; queued[x] = 1; }
@@ -247,17 +258,14 @@ export async function createLocalSegmentationCandidate(input: { readonly binding
  */
 export async function createLocalSegmentationSelectionCandidate(input: { readonly binding: LocalSegmentationSourceBinding; readonly kind: LocalSegmentationSelectionCandidateKind; readonly threshold: number; readonly backend: LocalSegmentationBackend; readonly preprocess: LocalSegmentationPreprocessV1; readonly logits: Float32Array; readonly rgba: Uint8Array; }): Promise<LocalSegmentationSelectionCandidate> {
   if (!validBinding(input.binding) || input.rgba.length !== input.binding.width * input.binding.height * 4) throw new Error('Invalid local segmentation source binding.');
-  const subject = input.kind === 'sky-estimate'
+  const alpha8 = input.kind === 'sky-estimate'
     ? skyEstimate(input.rgba, confidenceMap(input.logits, BACKGROUND_CLASS_MASK), input.preprocess, input.binding.width, input.binding.height, input.threshold)
     // CR7 Cut 2 — `skin` is the shipped two-bit skin aggregate and nothing more.
     // It is a class-mask swap on the same already-shipped confidence path, not
     // a new model output and emphatically not a face class: the model has none
     // (cr7 § 1.7, § 9). Its only honest name is "Skin Estimate".
-    : upscaleProbability(confidenceMap(input.logits, input.kind === 'skin' ? SKIN_CLASS_MASK : SUBJECT_CLASS_MASK), input.preprocess, input.binding.width, input.binding.height, input.threshold);
-  const alpha8 = input.kind === 'background'
-    ? Uint8Array.from(subject, (value) => value === 0 ? 255 : 0)
-    : subject;
-  if (selectedCount(alpha8) === 0) throw new Error('The local segmentation selection candidate is empty.');
+    : upscaleProbability(confidenceMap(input.logits, input.kind === 'skin' ? SKIN_CLASS_MASK : SUBJECT_CLASS_MASK), input.preprocess, input.binding.width, input.binding.height, input.threshold, input.kind === 'background');
+  if (!alpha8.includes(255)) throw new Error('The local segmentation selection candidate is empty.');
   const descriptor = freezeDescriptor({ kind: 'local-segmentation-candidate', version: 1, candidate: input.kind, confidenceThreshold: input.threshold, model: LOCAL_SEGMENTATION_MODEL, backend: input.backend, preprocess: input.preprocess, documentId: input.binding.documentId, revision: input.binding.revision, generation: input.binding.generation, sourceDigest: input.binding.sourceDigest, width: input.binding.width, height: input.binding.height, invertStoredSubject: false, experimental: input.kind === 'sky-estimate' || input.kind === 'skin', alpha8Digest: await sha256Bytes(alpha8, { domain: 'gimpshop-web:local-segmentation-selection-alpha8:v1' }) });
   const candidate = Object.freeze(Object.assign(Object.create(null), { selectionDescriptor: descriptor })) as LocalSegmentationSelectionCandidate;
   selectionCandidates.set(candidate, { source: input.binding, alpha8: new Uint8Array(alpha8) });

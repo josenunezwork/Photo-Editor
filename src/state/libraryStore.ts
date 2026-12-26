@@ -218,6 +218,8 @@ export type ProjectSourceRecoveryOutcome =
 export interface ProjectSyncBackend {
   /** True only after the server reports v2 and the legacy mutation barrier. */
   readonly canMutateCloud: boolean;
+  /** Words for a project that cannot be backed up as it stands, or null; sends nothing. A backend without limits omits it. */
+  backupRefusal?(project: LibraryProject): string | null;
   /** Pulls the remote project list into `remoteProjects` and reconciles metadata. */
   refresh(): Promise<void>;
   /** Opts a local project into Cloud backup and performs the first push. */

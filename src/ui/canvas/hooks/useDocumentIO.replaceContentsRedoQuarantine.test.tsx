@@ -40,10 +40,10 @@ function setup() {
       resources.set(layer.id, { id: layer.id, source: { ...raw(width, height, 0), data: pixels.slice() }, mask: null });
       return true;
     },
-    captureLayerResourceSnapshot: (id: string) => resources.get(id) ?? null,
-    restoreLayerResourceSnapshotChecked: (snapshot: typeof original) => { resources.set(snapshot.id, snapshot); },
-    layerResourceSnapshotMatchesChecked: (snapshot: typeof original) => resources.get(snapshot.id) === snapshot,
-    disposeLayerResource: (id: string) => { resources.delete(id); },
+    copyLayerForUndo: (id: string, to: string) => { resources.set(to, resources.get(id)!); },
+    returnLayerFromBackup: (held: string, id: string) => { resources.set(id, resources.get(held)!); resources.delete(held); },
+    captureLayerHistoryResourceProof: (id: string) => { const shown = resources.get(id); return () => resources.get(id) === shown; },
+    disposeBackupResource: (id: string) => { resources.delete(id); },
   };
   const { result } = renderHook(() => useDocumentIO({
     compositorRef: { current: compositor }, isPhotoshop: () => false, showToast: vi.fn(),
@@ -56,9 +56,9 @@ it('does not compensate through a substituted restore method after redo loses it
   await result.current.replaceLayerContents(new File(['image'], 'new.png', { type: 'image/png' }));
   useEditorStore.getState().undo();
   const foreignRestore = vi.fn();
-  const restore = vi.spyOn(compositor, 'restoreLayerResourceSnapshotChecked');
+  const restore = vi.spyOn(compositor, 'returnLayerFromBackup');
   restore.mockImplementationOnce(() => {
-    compositor.restoreLayerResourceSnapshotChecked = foreignRestore;
+    compositor.returnLayerFromBackup = foreignRestore;
     throw new Error('redo lost owner');
   });
   expect(() => useEditorStore.getState().redo()).toThrow();

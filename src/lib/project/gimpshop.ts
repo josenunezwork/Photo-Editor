@@ -995,6 +995,8 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
     size,
     ...(quad ? { quad } : {}),
     ...(sourceProvenance ? { sourceProvenance } : {}),
+    // Additive with NO version bump: an older reader drops it and shows the same picture.
+    ...(type === 'raster' && (record.aiMade === 'all' || record.aiMade === 'part') ? { aiMade: record.aiMade } : {}),
     hasMask: booleanValue(record.hasMask, false),
     maskEnabled: booleanValue(record.maskEnabled, true),
     maskLinked: booleanValue(record.maskLinked, true),

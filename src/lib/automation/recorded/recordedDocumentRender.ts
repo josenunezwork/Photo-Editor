@@ -13,13 +13,19 @@ import { rotatePointAround } from '@/lib/layer/layerTransform';
 import { isGenericFontFamily, pageFontIsReady } from '@/lib/text/fontPresence';
 import type { AutomationRecipe, AutomationRecipeStep, AutomationTextLayerStep } from '@/lib/automation/recipe/recipeTypes';
 import { recordedFontFamiliesV1, recordedQuoteFontFamilyV1, type RecordedHoldReasonKeyV1 } from './recordedAutomationCopy';
-import { isRecordedPictureV1, type RecordedDocumentStepV1, type RecordedPictureV1, type RecordedPlacedTextV1, type RecordedPlaceV1 } from './recordedAutomationTypes';
+import {
+  isRecordedPictureV1, type RecordedDocumentStepV1, type RecordedLookLeftV1, type RecordedPictureV1, type RecordedPlacedTextV1, type RecordedPlaceV1,
+} from './recordedAutomationTypes';
 import { placePictureV1, recordedOverhangV1, recordedResizeOffsetV1 } from './recordedGeneralize';
 
 /** A Look, or a filter the CPU path has no kernel for: drawn on the photo by the editor's renderer (`recordedEffectRender.ts`). */
 export type RecordedEffectStepV1 = Extract<AutomationRecipeStep, { type: 'apply-look-preset' | 'minted-effect-add' | 'minted-adjustment-add' }>;
-/** `photo` is the photo's own size when `source` is a small copy of it. Null when it cannot draw this photo; the step then holds it. */
-export type RecordedEffectPainterV1 = (source: RecordedRasterV1, step: RecordedEffectStepV1, photo?: Readonly<{ width: number; height: number }>) => Promise<RecordedRasterV1 | null>;
+/**
+ * `photo` is the photo's own size when `source` is a small copy of it, `look` what a person changed about the Look. Null
+ * when it cannot draw this photo; the step then holds it.
+ */
+export type RecordedEffectPainterV1 = (source: RecordedRasterV1, step: RecordedEffectStepV1, photo?: Readonly<{ width: number; height: number }>,
+  look?: RecordedLookLeftV1) => Promise<RecordedRasterV1 | null>;
 
 /** Steps drawn into the photo, below any text. A Look carrying its own snapshot is another app version's and stays "needs the app". */
 export function isRecordedEffectStepV1(step: AutomationRecipeStep): step is RecordedEffectStepV1 {

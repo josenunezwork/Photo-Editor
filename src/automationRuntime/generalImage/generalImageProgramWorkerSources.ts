@@ -46,12 +46,17 @@ interface ProgramWorkerSources {
   readonly taskId: string;
   readonly signal: AbortSignal;
   readonly upscale?: GeneralImageUpscaler;
+  /**
+   * Names a Source that a trained image model painted for although the program does not say so: the fill model on this
+   * computer, or a paid clean plate, print or floor that was used. What Keep makes of it says so (`Layer.aiMade`).
+   */
+  readonly onModelPainted?: (source: Parameters<RunSourceFn>[0]) => void;
   readonly allowCompositeRelight?: boolean | (() => boolean);
   readonly onCompositeRelightDiagnostics?: (diagnostics: CompositeGenerativeGroundingDiagnostics) => void;
   readonly allowMarkReplaceCleanPlate?: boolean | (() => boolean);
   readonly onMarkReplaceDiagnostics?: (diagnostics: Readonly<Record<string, unknown>>) => void;
   /** Receives the sentence that says whether a paid graphic print was shown (see graphicPrintSource.ts). */
-  readonly onGraphicPrintNote?: (note: string) => void;
+  readonly onGraphicPrintNote?: (note: string, used: boolean) => void;
   /** The task switched the paid graphic print on. */
   readonly allowGraphicPrint?: boolean;
   /** Reports each worker layer-source result, including the removal method the solver chose (3 LaMa, 4 patch synthesis). */
@@ -436,6 +441,10 @@ function workerSourcesForStage(
     ? async (request, signal) => {
         const result = await rawRunLayerSource(request, signal);
         const measurements = result.kind === 'pixels' ? result.measurements : {};
+        // Removal method 3 is the fill model, unless the photo's own repeating pattern was copied in its place.
+        if (result.kind === 'pixels' && (request.kind === 'lama' || (measurements.removalMethod === 3 && measurements.donorApplied !== 1))) {
+          modelPainted = true;
+        }
         onWorkerSourceOutcome({
           kind: request.kind, refused: result.kind === 'refused',
           ...(measurements.removalMethod !== undefined ? { removalMethod: measurements.removalMethod } : {}),
@@ -448,6 +457,8 @@ function workerSourcesForStage(
   const activeWorkerLayerSources = new Set(runLayerSource ? layerSources : []);
   // Set where a worker reply is decoded. This closure serves one source call, so the flag is that call's evidence.
   let workerReplied = false;
+  /** Set where a trained image model's pixels go into this call's answer. */
+  let modelPainted = false;
   const sliceFullMaskToRoi = (
     fullMask: Uint8Array,
     fullW: number,
@@ -915,6 +926,7 @@ function workerSourcesForStage(
           options: { lockSubjectInteriorBytes },
         });
         onCompositeRelightDiagnostics?.({ ...fused.diagnostics, registrationAnchorCount: registered.anchorCount });
+        modelPainted = true;
         return sliceCtxToRoi(fused.raster.data);
       }
     : undefined;
@@ -948,9 +960,13 @@ function workerSourcesForStage(
       allowGenerative,
       allowMarkReplaceCleanPlate,
       hasWorkerMarkRemoval: Boolean(dispatchWorkerMarkRemoval),
-      onDiagnostics: onMarkReplaceDiagnostics,
+      onDiagnostics: diagnostics => {
+        if (diagnostics.substrateSource === 'paid-clean-plate') modelPainted = true;
+        onMarkReplaceDiagnostics?.(diagnostics);
+      },
     });
     workerReplied = false;
+    modelPainted = false;
     const pending = runSourceWithContext(src, crop, matte, ring, {
       ...(sceneModel && !stage?.frame ? { sceneModel } : {}),
       nativeSize: stage?.frame?.requestedSize ?? nativeSize,
@@ -973,11 +989,17 @@ function workerSourcesForStage(
       // A source that can finish locally can also have a paid fallback. Competition has no authority to trigger it.
       ...(allowGenerative ? { runGenerative: request => dispatchGenerativeSource(request, stage?.frame ?? null, stage?.raster ?? null) } : {}),
       ...(input.allowGraphicPrint === true ? { allowGraphicPrint: true as const } : {}),
-      ...(input.onGraphicPrintNote ? { noteGraphicPrint: input.onGraphicPrintNote } : {}),
+      noteGraphicPrint: (note, used) => {
+        if (used) modelPainted = true;
+        input.onGraphicPrintNote?.(note, used);
+      },
     });
     // A source may rebuild the worker's crop (blend, slice, fallback) and drop the tag; the call still heard the worker.
     return pending.then(
-      patch => (workerReplied ? markWorkerAnswered(patch) : patch),
+      patch => {
+        if (modelPainted) input.onModelPainted?.(src);
+        return workerReplied ? markWorkerAnswered(patch) : patch;
+      },
       (error: unknown) => {
         throw workerReplied && error instanceof SourceUnavailableError ? markWorkerAnswered(error) : error;
       },

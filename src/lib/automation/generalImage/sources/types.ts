@@ -160,8 +160,8 @@ export interface SourceExecutionContext {
   readonly runGenerative?: (req: GenerativeSourceRequest) => Promise<RgbCrop>;
   /** The task offers placed graphics to the paid print; a task sets it unless created with `paidGraphicPrint: false`. A context without it places on the device only. */
   readonly allowGraphicPrint?: true;
-  /** Receives the plain sentence that says whether a paid graphic print was shown or the on-device placement was kept. */
-  readonly noteGraphicPrint?: (note: string) => void;
+  /** Receives the plain sentence that says whether a paid graphic print was shown (`used`) or the on-device placement was kept. */
+  readonly noteGraphicPrint?: (note: string, used: boolean) => void;
 }
 
 /**

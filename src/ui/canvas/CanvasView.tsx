@@ -303,6 +303,7 @@ import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import { createWholeLayerFilterActions } from './pixelOps/wholeLayerFilterActions';
 import { filterHistoryLabel } from '@/lib/wholeLayerFilterParams';
 import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
+import { layerAlone } from '@/lib/layer/layerAlone';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import type { WholeLayerFilterCatalogEntry, WholeLayerFilterMethod } from './pixelOps/wholeLayerFilterCatalog';
 import { type WholeLayerFilterSelectionScope } from './pixelOps/wholeLayerFilterSelection';
@@ -444,6 +445,7 @@ import { cropFrameCorners, cropHandleZones, pointerPillPlacement, pointerZone, p
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useMadeFrame } from './useMadeFrame';
 import { hitMadeFrame, madeFrame } from './madeFrame';
+import { createSizedShapesShown } from './sizedShapesShown';
 import { documentForReshape, paintReshapedLayer, reshapedLayerId } from './vectorEditFill';
 import { PHOTO_BAR_SURFACE_CLASS, SELECTION_BAR_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_BAR_JOBS_CLEARANCE_CLASS, YIELDS_TO_ASK_TAG_CLASS } from './overlay/canvasCornerSeats';
@@ -2717,6 +2719,10 @@ export function CanvasView() {
         readLayerPixelBounds: keepPixelBounds(compositor, () => tabOperationBusyRef.current),
         readLayerAlphaNear: (layer, point, reach, maskOnly) => compositor.readLayerAlphaNear(layer, point, reach, maskOnly),
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
+        readLayerPixelsAsync: async (layer) => {
+          await compositor.whenGpuIdle();
+          return compositor.readLayerPixelsSrgbAsync(layer);
+        },
         readLayerSelectionPixelsAsync: (layer, alpha, signal) =>
           compositor.readLayerSelectionPixelsAsync(layer, alpha, signal, () => !sourceDocumentEditIsActive()),
         applyMask: (layerId) => compositor.applyMaskToLayer(layerId, useEditorStore.getState().document?.layers.find(layer => layer.id === layerId)),
@@ -3022,6 +3028,7 @@ export function CanvasView() {
     let presentedQuickMaskCompositor: Compositor | null = null;
 
     let resizingLayerDrawn = false;
+    const sizedShapes = createSizedShapesShown();
     const runIdleRetirement = (compositor: Compositor, retireNowMs: number): boolean => {
       if (compositorRef.current !== compositor || renderHaltedRef.current || compositor.isContextLost() || retirementFailed) {
         return false;
@@ -3124,9 +3131,8 @@ export function CanvasView() {
             // A move or transform drag in flight: draw its newest preview while
             // the store still holds the object that preview replaces.
             const dragPreview = dragPreviewDocumentRef.current;
-            const liveDocument = documentForReshape(
-              dragPreview && dragPreview.before === latest.document ? dragPreview.preview : latest.document, interactionRef.current,
-            );
+            const dragged = dragPreview && dragPreview.before === latest.document ? dragPreview.preview : latest.document;
+            const liveDocument = sizedShapes.documentShown(documentForReshape(dragged, interactionRef.current), interactionRef.current, latest.viewport.zoom);
             const renderDocumentWithPreviews = transientDocumentPreviewRef.current
               ? documentForTransientDocumentPreview(liveDocument, transientDocumentPreviewRef.current)
               : effectSoloPreviewRef.current
@@ -3237,7 +3243,7 @@ export function CanvasView() {
                 // A slider drag already owns the isolated display-pixel renderer; native textures stay full size for release and Undo.
                 resetInteractiveEffectPreview();
                 compositor.renderDraftPreview(renderDocument, latest.viewport, latest.canvasSize);
-              } else if (dragPreview?.preview === renderDocument
+              } else if (dragPreview?.preview === dragged && renderDocument === liveDocument
                 && isCompositeChannelView(latest.channelView)
                 && useMaskViewStore.getState().mode === null
                 && usesGeometryDragPreview(dragPreview)
@@ -3415,6 +3421,7 @@ export function CanvasView() {
       if (warmStrokeFrame !== 0) {
         window.cancelAnimationFrame(warmStrokeFrame);
       }
+      sizedShapes.clear();
       controller.dispose();
     };
   }, [clearActiveTransientDocumentPreview, dragPreviewDocumentRef, interactionRef, notePresentedTransientFrame, quickMaskStrokeRef, revokeAllDisplayedTransientFrames, tabTransitionRef]);
@@ -6853,6 +6860,16 @@ export function CanvasView() {
     return compositor.readLayerSampleSrgb(layer, maxEdge);
   }, []);
 
+  const sampleActiveLayerPixelsAsync = useCallback((maxEdge: number, signal: AbortSignal) => {
+    const compositor = compositorRef.current;
+    const layer = activeRasterLayer(useEditorStore.getState().document);
+    if (!compositor?.deepColorReadbackSupported() || !layer || bakedFilterSourceRefusal(layer)) return null;
+    const { h: sourceHeight, w: sourceWidth } = layerSourceSize(layer);
+    return compositor.whenGpuIdle(signal)
+      .then(() => compositor.captureCompositeSampleAsync(layerAlone(layer), maxEdge, signal, undefined, true))
+      .then((pixels) => pixels && { pixels, sourceHeight, sourceWidth });
+  }, []);
+
   const readActiveLayerPixels = useCallback(async (rect: { x: number; y: number; w: number; h: number } | null) => {
     const compositor = compositorRef.current;
     const layer = activeRasterLayer(useEditorStore.getState().document);
@@ -7799,6 +7816,7 @@ export function CanvasView() {
       inspectDisplayedTransientFrame,
       sampleMergedPixels,
       sampleActiveLayerPixels,
+      sampleActiveLayerPixelsAsync,
       readActiveLayerPixels,
       computeColorRangeSelectionAsync,
       openLocalSegmentationSelection,

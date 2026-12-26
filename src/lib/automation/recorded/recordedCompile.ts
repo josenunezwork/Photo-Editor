@@ -256,7 +256,8 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
         continue;
       }
       case 'document':
-        documentSteps.push({ stepId: step.id, step: copy(step.literal), binding: copy(step.binding), ...(step.placed ? { placed: copy(step.placed) } : {}) });
+        documentSteps.push({ stepId: step.id, step: copy(step.literal), binding: copy(step.binding), ...(step.placed ? { placed: copy(step.placed) } : {}),
+          ...(step.look ? { look: copy(step.look) } : {}) });
         continue;
       case 'crop':
         crops.push({ stepId: step.id, crop: copy(step.literal) });
