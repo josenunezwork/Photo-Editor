@@ -191,7 +191,7 @@ export async function streamTiledMosaicPdf(
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
     const yPx = i * stripHeight;
     const hPx = Math.min(stripHeight, layout.artworkHeightPx - yPx);
-    onProgress?.(i / totalStrips, `Rendering print band ${(i + 1).toString()} of ${totalStrips.toString()}…`);
+    onProgress?.(i / totalStrips, `Saving ${layout.paper.toUpperCase()} PDF… ${(i + 1).toString()} of ${totalStrips.toString()}`);
     const jpegBytes = await renderStripJpeg(i, yPx, hPx, layout.artworkWidthPx);
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
     if (!jpegLooksComplete(jpegBytes)) {

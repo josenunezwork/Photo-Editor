@@ -10,9 +10,10 @@ import {
   useCallback, useEffect, useMemo, useRef, useState,
   type ChangeEvent, type DragEvent, type RefObject,
 } from 'react';
-import { ChevronDown, Download, FolderOpen, ImagePlus, Library } from 'lucide-react';
+import { ChevronDown, FolderOpen, ImagePlus, Library } from 'lucide-react';
 
 import type { LibraryProject } from '@/lib/library/types';
+import { columnsForLongEdge } from '@/lib/image/photoMosaic/photoMosaicGeometry';
 import { applyTilePhotoSwap } from '@/lib/image/photoMosaic/photoMosaicMatch';
 import {
   DEFAULT_MOSAIC_SETTINGS,
@@ -102,15 +103,21 @@ function isAbortError(error: unknown): boolean {
 
 function PhotoMosaicBody({
   chooseFolderRef,
+  chooseTargetRef,
   onBusyChange,
   onDone,
+  onSubLayerChange,
   onSubtitle,
+  openTabs,
   registerFooter,
 }: {
   readonly chooseFolderRef: RefObject<HTMLButtonElement>;
+  readonly chooseTargetRef: RefObject<HTMLButtonElement>;
   readonly onBusyChange: (busy: boolean) => void;
   readonly onDone: () => void;
+  readonly onSubLayerChange: (open: boolean) => void;
   readonly onSubtitle: (text: string) => void;
+  readonly openTabs: ReturnType<typeof readOpenMosaicTabs>;
   readonly registerFooter: (node: React.ReactNode) => void;
 }) {
   const actions = useCanvasActions();
@@ -120,16 +127,19 @@ function PhotoMosaicBody({
   const targetInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
   const filesInputRef = useRef<HTMLInputElement | null>(null);
+  const sidebarRef = useRef<HTMLDivElement | null>(null);
 
-  const [openTabs] = useState(() => readOpenMosaicTabs());
   const [projects, setProjects] = useState<readonly LibraryProject[]>([]);
   const [projectsMenuOpen, setProjectsMenuOpen] = useState(false);
 
   const [target, setTarget] = useState<MosaicTargetImage | null>(null);
+  const [activeTargetTabId, setActiveTargetTabId] = useState<string | null>(openTabs[0]?.tabId ?? null);
+  const [loadingTarget, setLoadingTarget] = useState<boolean>(openTabs.length > 0);
   const [sourceEntries, setSourceEntries] = useState<readonly MosaicSourcePhotoEntry[]>([]);
   const [analyzedPhotos, setAnalyzedPhotos] = useState<readonly AnalyzedPhotoResult[]>([]);
   const [thumbnailsById, setThumbnailsById] = useState<ReadonlyMap<string, StageThumbnail>>(() => new Map());
-  const [sourceLabel, setSourceLabel] = useState<string | null>(null);
+  /** Named folder or project label only; loose file picks display clean photo counts without chaining "+ N files". */
+  const [namedSourceLabel, setNamedSourceLabel] = useState<string | null>(null);
   const [ungrantedHandles, setUngrantedHandles] = useState<readonly FileSystemFileHandle[]>([]);
   const [missingOriginals, setMissingOriginals] = useState(0);
 
@@ -156,10 +166,39 @@ function PhotoMosaicBody({
     return workerRef.current;
   }, []);
 
-  // Propagate busy state up so the Dialog blocks accidental outside-click / Escape dismissal mid-export.
+  // Propagate busy and sub-layer states so Escape closes the projects popover or selected tile before the dialog.
   useEffect(() => {
     onBusyChange(busy !== null);
   }, [busy, onBusyChange]);
+
+  useEffect(() => {
+    onSubLayerChange(selectedTileIndex !== null || projectsMenuOpen);
+  }, [onSubLayerChange, projectsMenuOpen, selectedTileIndex]);
+
+  // Bring the selected tile panel into full view cleanly at the top of the sidebar without slicing top controls.
+  useEffect(() => {
+    if (selectedTileIndex !== null && sidebarRef.current) {
+      sidebarRef.current.scrollTop = 0;
+    }
+  }, [selectedTileIndex]);
+
+  useEffect(() => {
+    if (!busy && selectedTileIndex === null && !projectsMenuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (busy) {
+        activeAbortRef.current?.abort();
+      } else if (projectsMenuOpen) {
+        setProjectsMenuOpen(false);
+      } else if (selectedTileIndex !== null) {
+        setSelectedTileIndex(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [busy, projectsMenuOpen, selectedTileIndex]);
 
   // Revoke previous target Object URL when replaced or unmounted.
   useEffect(() => {
@@ -193,13 +232,19 @@ function PhotoMosaicBody({
     });
     const firstTab = openTabs[0];
     if (firstTab) {
+      setLoadingTarget(true);
       void loadTargetImageFromTab(firstTab.tabId, firstTab.name, actions, getWorker()).then((decoded) => {
         if (!cancelled && !targetPickedManuallyRef.current && decoded) {
           setTarget(decoded);
+          setActiveTargetTabId(firstTab.tabId);
         } else if (decoded?.previewIsObjectUrl) {
           URL.revokeObjectURL(decoded.previewUrl);
         }
-      }).catch(() => undefined);
+      }).catch(() => undefined).finally(() => {
+        if (!cancelled) setLoadingTarget(false);
+      });
+    } else {
+      setLoadingTarget(false);
     }
     return () => { cancelled = true; };
   }, [actions, getWorker, openTabs]);
@@ -228,19 +273,19 @@ function PhotoMosaicBody({
 
   // Keep dialog subtitle crisp and informative.
   useEffect(() => {
-    if (plan && plan.assignments.length > 0) {
+    if (plan && plan.assignments.length > 0 && target && plan.targetWidth === target.width && plan.targetHeight === target.height) {
       onSubtitle(COPY.statusSummary(plan.assignments.length, plan.usedUniqueCount, plan.totalPhotos));
-    } else if (analyzedPhotos.length > 0) {
-      onSubtitle(COPY.photosReady(analyzedPhotos.length));
+    } else if (analyzedPhotos.length > 0 && analyzedPhotos.length < MIN_MOSAIC_PHOTOS) {
+      onSubtitle(COPY.photosNeeded(analyzedPhotos.length));
     } else {
       onSubtitle(COPY.subtitleDefault);
     }
-  }, [analyzedPhotos.length, onSubtitle, plan]);
+  }, [analyzedPhotos.length, onSubtitle, plan, target]);
 
   // Ingest and analyze a set of photo entries off the main thread in parallel workers.
   const ingestPhotoEntries = useCallback(async (
     nextEntries: readonly MosaicSourcePhotoEntry[],
-    label: string,
+    folderOrProjectName: string | null,
     append: boolean,
     extraDuplicates = 0,
   ) => {
@@ -295,14 +340,16 @@ function PhotoMosaicBody({
         });
         setSourceEntries((prev) => [...prev, ...validEntries]);
         setAnalyzedPhotos((prev) => [...prev, ...result.photos]);
-        setSourceLabel((prev) => (prev ? `${prev} + ${label}` : label));
+        if (folderOrProjectName) {
+          setNamedSourceLabel((prev) => (prev ?? folderOrProjectName));
+        }
       } else {
         const thumbMap = new Map<string, StageThumbnail>();
         for (const p of result.photos) thumbMap.set(p.photoId, buildThumbnailCanvas(p));
         setThumbnailsById(thumbMap);
         setSourceEntries(validEntries);
         setAnalyzedPhotos(result.photos);
-        setSourceLabel(label);
+        setNamedSourceLabel(folderOrProjectName);
         baseAssignmentsRef.current = [];
         manualSwapsRef.current.clear();
       }
@@ -332,7 +379,8 @@ function PhotoMosaicBody({
       return;
     }
 
-    const gridKey = `${target.width.toString()}:${target.height.toString()}:${target.name}:${settings.shape}:${debouncedColumns.toString()}`;
+    const effectiveColumns = columnsForLongEdge(target.width, target.height, debouncedColumns, settings.shape);
+    const gridKey = `${target.width.toString()}:${target.height.toString()}:${target.name}:${settings.shape}:${effectiveColumns.toString()}`;
     if (lastGridKeyRef.current && lastGridKeyRef.current !== gridKey && manualSwapsRef.current.size > 0) {
       const cleared = manualSwapsRef.current.size;
       manualSwapsRef.current.clear();
@@ -360,7 +408,7 @@ function PhotoMosaicBody({
       targetAnalysisHeight: target.analysisHeight,
       targetAnalysisRgba: target.analysisRgba,
       shape: settings.shape,
-      columns: debouncedColumns,
+      columns: effectiveColumns,
       gapRatio: 0,
       photos: activeDescriptors,
       manualOverrides,
@@ -386,13 +434,18 @@ function PhotoMosaicBody({
     event.target.value = '';
     if (!file) return;
     targetPickedManuallyRef.current = true;
+    setLoadingTarget(true);
     try {
       const decoded = await decodeTargetImageFromBlob(file, file.name, getWorker());
+      setPlan(null);
       setTarget(decoded);
+      setActiveTargetTabId(null);
       setSelectedTileIndex(null);
       setNotice(null);
     } catch {
       setNotice('Could not open that picture.');
+    } finally {
+      setLoadingTarget(false);
     }
   };
 
@@ -433,7 +486,7 @@ function PhotoMosaicBody({
     if (files.length === 0) return;
     const append = sourceEntriesRef.current.length > 0;
     const { entries, duplicateCount } = await mosaicSourcesFromFiles(files);
-    await ingestPhotoEntries(entries, countNoun(files.length, 'file'), append, duplicateCount);
+    await ingestPhotoEntries(entries, null, append, duplicateCount);
   };
 
   const handleClearPhotos = () => {
@@ -441,7 +494,7 @@ function PhotoMosaicBody({
     setSourceEntries([]);
     setAnalyzedPhotos([]);
     setThumbnailsById(new Map());
-    setSourceLabel(null);
+    setNamedSourceLabel(null);
     setUngrantedHandles([]);
     setMissingOriginals(0);
     setPlan(null);
@@ -485,16 +538,21 @@ function PhotoMosaicBody({
     if (files.length === 0) return;
     if (files.length === 1 && !target) {
       targetPickedManuallyRef.current = true;
+      setLoadingTarget(true);
       try {
+        setPlan(null);
         setTarget(await decodeTargetImageFromBlob(files[0]!, files[0]!.name, getWorker()));
+        setActiveTargetTabId(null);
       } catch {
         setNotice('Could not open that picture.');
+      } finally {
+        setLoadingTarget(false);
       }
       return;
     }
     const append = sourceEntriesRef.current.length > 0;
     const { entries, duplicateCount } = await mosaicSourcesFromFiles(files);
-    await ingestPhotoEntries(entries, `${countNoun(files.length, 'photo')} dropped`, append, duplicateCount);
+    await ingestPhotoEntries(entries, null, append, duplicateCount);
   };
 
   const handleSwapPhoto = useCallback((tileIndex: number, photoIndex: number) => {
@@ -510,10 +568,18 @@ function PhotoMosaicBody({
     setPlan((prev) => (prev ? applyTilePhotoSwap(prev, activeDescriptors, tileIndex, originalPhoto, false) : prev));
   }, [activeDescriptors]);
 
+  const matchingPlan = plan
+    && target
+    && plan.assignments.length > 0
+    && plan.targetWidth === target.width
+    && plan.targetHeight === target.height
+    ? plan
+    : null;
+
   const runOutputWork = useCallback(async (
     kind: 'open' | 'png' | 'pdf-a2' | 'pdf-a1',
   ) => {
-    if (!plan || !target || busy) return;
+    if (!matchingPlan || !target || busy) return;
     activeAbortRef.current?.abort();
     const controller = new AbortController();
     activeAbortRef.current = controller;
@@ -525,7 +591,7 @@ function PhotoMosaicBody({
     });
 
     const ctx = {
-      plan,
+      plan: matchingPlan,
       photos: activeDescriptors,
       sourcesById,
       settings,
@@ -573,24 +639,25 @@ function PhotoMosaicBody({
         setBusy(null);
       }
     }
-  }, [actions, activeDescriptors, busy, getWorker, onDone, plan, printLongEdge, settings, sourcesById, target]);
+  }, [actions, activeDescriptors, busy, getWorker, matchingPlan, onDone, printLongEdge, settings, sourcesById, target]);
 
   const stopActiveWork = useCallback(() => {
     activeAbortRef.current?.abort();
   }, []);
 
-  const canOutput = Boolean(plan && plan.assignments.length > 0 && !busy && !matching);
+  const canOutput = Boolean(matchingPlan && !busy && !matching);
 
-  // Register split footer with print exports on the left and Cancel + Open in Editor on the right.
+  // Register split footer with calm print exports on the left and Cancel + Open in Editor on the right.
   useEffect(() => {
     registerFooter(
       <div className="flex w-full flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-0.5 text-[12px] text-secondary">{COPY.saveForPrint}</span>
           <div className="inline-flex items-center overflow-hidden rounded-inner bg-button-fill">
             <div className="relative inline-flex items-center">
               <select
                 aria-label={COPY.printSizeLabel}
-                className="focus-ring h-8 appearance-none bg-transparent pl-2.5 pr-7 text-[12px] text-secondary"
+                className="focus-ring h-8 appearance-none bg-transparent pl-2.5 pr-6 text-[12px] text-secondary"
                 data-mosaic-print-size=""
                 disabled={!canOutput}
                 onChange={(e) => setPrintLongEdge(Number(e.target.value))}
@@ -602,37 +669,34 @@ function PhotoMosaicBody({
                   </option>
                 ))}
               </select>
-              <ChevronDown aria-hidden className="pointer-events-none absolute right-2 text-secondary" size={12} />
+              <ChevronDown aria-hidden className="pointer-events-none absolute right-1.5 text-secondary" size={12} />
             </div>
             <button
-              className="focus-ring inline-flex h-8 items-center gap-1.5 border-l border-hairline px-2.5 text-[12px] font-medium text-primary transition-colors duration-[var(--mo-hover)] ease-pro enabled:hover:bg-button-fill-hover disabled:opacity-45"
+              className="focus-ring inline-flex h-8 items-center border-l border-hairline px-2.5 text-[12px] font-medium text-primary transition-colors duration-[var(--mo-hover)] ease-pro enabled:hover:bg-button-fill-hover disabled:opacity-45"
               data-mosaic-export-png=""
               disabled={!canOutput}
               onClick={() => void runOutputWork('png')}
               type="button"
             >
-              <Download aria-hidden size={13} />
               {COPY.savePngLabel}
             </button>
           </div>
           <button
-            className="focus-ring inline-flex h-8 items-center gap-1.5 rounded-inner bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-[var(--mo-hover)] ease-pro enabled:hover:bg-button-fill-hover disabled:opacity-45"
+            className="focus-ring inline-flex h-8 items-center rounded-inner bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-[var(--mo-hover)] ease-pro enabled:hover:bg-button-fill-hover disabled:opacity-45"
             data-mosaic-export-a2=""
             disabled={!canOutput}
             onClick={() => void runOutputWork('pdf-a2')}
             type="button"
           >
-            <Download aria-hidden size={13} />
             {COPY.saveA2Label}
           </button>
           <button
-            className="focus-ring inline-flex h-8 items-center gap-1.5 rounded-inner bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-[var(--mo-hover)] ease-pro enabled:hover:bg-button-fill-hover disabled:opacity-45"
+            className="focus-ring inline-flex h-8 items-center rounded-inner bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-[var(--mo-hover)] ease-pro enabled:hover:bg-button-fill-hover disabled:opacity-45"
             data-mosaic-export-a1=""
             disabled={!canOutput}
             onClick={() => void runOutputWork('pdf-a1')}
             type="button"
           >
-            <Download aria-hidden size={13} />
             {COPY.saveA1Label}
           </button>
         </div>
@@ -665,11 +729,20 @@ function PhotoMosaicBody({
     );
   }, [busy, canOutput, onDone, printLongEdge, registerFooter, runOutputWork, stopActiveWork]);
 
-  const emptyMessage = !target
-    ? COPY.noPicture
-    : analyzedPhotos.length < MIN_MOSAIC_PHOTOS
-      ? COPY.needMorePhotos(analyzedPhotos.length)
-      : null;
+  const emptyMessage = loadingTarget
+    ? COPY.openingPicture
+    : !target
+      ? COPY.emptyStagePicture
+      : analyzedPhotos.length < MIN_MOSAIC_PHOTOS
+        ? COPY.needMorePhotos(analyzedPhotos.length)
+        : null;
+
+  const isExtremeTargetAspect = Boolean(
+    target && (target.width / Math.max(1, target.height) > 2.2 || target.height / Math.max(1, target.width) > 2.2),
+  );
+  const gridReadout = matchingPlan
+    ? `${matchingPlan.columns.toString()} × ${matchingPlan.rows.toString()}`
+    : settings.columns.toString();
 
   const shapes: readonly { readonly value: MosaicTileShape; readonly label: string }[] = [
     { value: 'square', label: COPY.shapeSquare },
@@ -684,7 +757,7 @@ function PhotoMosaicBody({
 
   return (
     <div
-      className={'grid min-h-[540px] gap-4 md:grid-cols-[minmax(0,1fr)_320px] '
+      className={'grid h-[clamp(440px,calc(100vh-220px),600px)] gap-4 md:grid-cols-[minmax(0,1fr)_312px] '
         + (dragOver ? 'rounded-floating outline outline-2 outline-offset-2 outline-[var(--door)]' : '')}
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
@@ -727,13 +800,13 @@ function PhotoMosaicBody({
 
       {/* Left: Spacious interactive zoom/pan preview */}
       <PhotoMosaicStage
-        busyFraction={busy ? busy.fraction : (matching ? 0.5 : null)}
+        busyFraction={busy ? busy.fraction : null}
         busyLabel={busy ? busy.label : (matching ? COPY.matchingTiles : null)}
         emptyMessage={emptyMessage}
         onSelectTile={setSelectedTileIndex}
         onStopBusy={busy ? stopActiveWork : undefined}
         photos={activeDescriptors}
-        plan={plan}
+        plan={matchingPlan}
         selectedTileIndex={selectedTileIndex}
         settings={settings}
         sourcesById={sourcesById}
@@ -744,14 +817,32 @@ function PhotoMosaicBody({
       />
 
       {/* Right: Calm, uncluttered studio inspector */}
-      <div className="flex min-h-0 flex-col gap-3 overflow-y-auto pr-0.5">
+      <div className="flex min-h-0 flex-col gap-3 overflow-y-auto pr-1" ref={sidebarRef}>
+        {/* Selected tile inspector sits cleanly at the top while a tile is clicked */}
+        {matchingPlan && selectedTileIndex !== null ? (
+          <PhotoMosaicTilePanel
+            onClose={() => setSelectedTileIndex(null)}
+            onRestoreTile={handleRestoreTile}
+            onSwapPhoto={handleSwapPhoto}
+            photos={activeDescriptors}
+            plan={matchingPlan}
+            sourcesById={sourcesById}
+            thumbnailsById={thumbnailsById}
+            tileIndex={selectedTileIndex}
+          />
+        ) : null}
+
         {/* 1. Main picture */}
         <section className="space-y-2">
           <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.mainPicture}</div>
           <div className="flex items-center gap-2.5 rounded-floating bg-control-fill p-2.5">
             <div className="h-11 w-11 shrink-0 overflow-hidden rounded-inner bg-canvas shadow-[0_0_0_1px_var(--hairline)]">
               {target?.previewUrl ? (
-                <img alt="" className="block h-full w-full object-cover" src={target.previewUrl} />
+                <img
+                  alt=""
+                  className={isExtremeTargetAspect ? 'block h-full w-full object-contain p-0.5' : 'block h-full w-full object-cover'}
+                  src={target.previewUrl}
+                />
               ) : (
                 <div className="grid h-full w-full place-items-center text-muted">
                   <ImagePlus aria-hidden size={16} />
@@ -760,7 +851,7 @@ function PhotoMosaicBody({
             </div>
             <div className="min-w-0 flex-1">
               <div className="truncate text-[12px] font-medium text-primary" data-mosaic-target-name="">
-                {target ? target.name : COPY.noPicture}
+                {loadingTarget && !target ? COPY.openingPicture : (target ? target.name : COPY.noPicture)}
               </div>
               {target ? (
                 <div className="numeric text-[11px] text-secondary">
@@ -772,6 +863,7 @@ function PhotoMosaicBody({
               className="focus-ring shrink-0 rounded-inner bg-button-fill px-2.5 py-1.5 text-[12px] text-primary transition-colors duration-[var(--mo-hover)] ease-pro hover:bg-button-fill-hover"
               data-mosaic-choose-target=""
               onClick={() => targetInputRef.current?.click()}
+              ref={chooseTargetRef}
               type="button"
             >
               {target ? COPY.changePicture : COPY.choosePicture}
@@ -779,21 +871,34 @@ function PhotoMosaicBody({
           </div>
           {openTabs.length > 1 ? (
             <div className="flex flex-wrap gap-1">
-              {openTabs.slice(0, 5).map((tab) => (
-                <button
-                  className="focus-ring max-w-[140px] truncate rounded-inner bg-button-fill px-2 py-0.5 text-[11px] text-secondary transition-colors duration-[var(--mo-hover)] ease-pro hover:bg-button-fill-hover hover:text-primary"
-                  key={tab.tabId}
-                  onClick={() => {
-                    targetPickedManuallyRef.current = true;
-                    void loadTargetImageFromTab(tab.tabId, tab.name, actions, getWorker()).then((decoded) => {
-                      if (decoded) setTarget(decoded);
-                    });
-                  }}
-                  type="button"
-                >
-                  {tab.name}
-                </button>
-              ))}
+              {openTabs.slice(0, 5).map((tab) => {
+                const isCurrent = activeTargetTabId === tab.tabId;
+                return (
+                  <button
+                    aria-pressed={isCurrent}
+                    className={'focus-ring max-w-[144px] truncate rounded-inner px-2 py-0.5 text-[11px] transition-colors duration-[var(--mo-hover)] ease-pro '
+                      + (isCurrent
+                        ? 'bg-accent-surface text-primary shadow-[inset_0_0_0_1px_var(--accent)]'
+                        : 'bg-button-fill text-secondary hover:bg-button-fill-hover hover:text-primary')}
+                    key={tab.tabId}
+                    onClick={() => {
+                      targetPickedManuallyRef.current = true;
+                      setLoadingTarget(true);
+                      void loadTargetImageFromTab(tab.tabId, tab.name, actions, getWorker()).then((decoded) => {
+                        if (decoded) {
+                          setPlan(null);
+                          setTarget(decoded);
+                          setActiveTargetTabId(tab.tabId);
+                          setSelectedTileIndex(null);
+                        }
+                      }).finally(() => setLoadingTarget(false));
+                    }}
+                    type="button"
+                  >
+                    {tab.name}
+                  </button>
+                );
+              })}
             </div>
           ) : null}
         </section>
@@ -805,7 +910,9 @@ function PhotoMosaicBody({
             <div className="flex min-w-0 items-baseline gap-2">
               <span className="numeric truncate text-[11px] text-secondary" data-mosaic-photo-count="">
                 {analyzedPhotos.length > 0
-                  ? `${analyzedPhotos.length.toLocaleString()}${sourceLabel ? ` · ${sourceLabel}` : ''}`
+                  ? (namedSourceLabel
+                    ? `${analyzedPhotos.length.toLocaleString()} · ${namedSourceLabel}`
+                    : countNoun(analyzedPhotos.length, 'photo'))
                   : `${MIN_MOSAIC_PHOTOS.toString()}+ needed`}
               </span>
               {analyzedPhotos.length > 0 ? (
@@ -875,12 +982,6 @@ function PhotoMosaicBody({
             </div>
           ) : null}
 
-          {analyzedPhotos.length > 0 && analyzedPhotos.length < MIN_MOSAIC_PHOTOS ? (
-            <p className="text-[11px] leading-4 text-secondary" data-mosaic-min-warning="">
-              {COPY.needMorePhotos(analyzedPhotos.length)}
-            </p>
-          ) : null}
-
           {ungrantedHandles.length > 0 ? (
             <div className="flex items-center justify-between gap-2 rounded-inner bg-control-fill px-2.5 py-2 text-[11px] text-primary" data-mosaic-access-warning="">
               <span className="leading-4">{COPY.projectAccessWarning(ungrantedHandles.length)}</span>
@@ -927,43 +1028,45 @@ function PhotoMosaicBody({
 
           <div className="space-y-1.5">
             <div className="flex items-baseline justify-between text-[12px]">
-              <span className="text-secondary">{COPY.tilesAcross}</span>
-              <span className="numeric text-primary">{settings.columns}</span>
+              <span className="text-secondary">{COPY.tilesLabel}</span>
+              <span className="numeric text-primary" data-mosaic-grid-readout="">{gridReadout}</span>
             </div>
             <Slider
               defaultValue={DEFAULT_MOSAIC_SETTINGS.columns}
-              label={COPY.tilesAcross}
+              label={COPY.tilesLabel}
               max={100}
               min={18}
               onChange={(val) => setSettings((prev) => ({ ...prev, columns: Math.round(val) }))}
               value={settings.columns}
-              valueText={`${countNoun(settings.columns, 'tile')} across`}
+              valueText={`${countNoun(settings.columns, 'tile')} on long side`}
             />
           </div>
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-[12px]">
               <span className="text-secondary">{COPY.gap}</span>
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11px] text-secondary">
+              <div className="flex items-center gap-2">
+                <span className="numeric text-[11px] text-secondary">
                   {settings.gapRatio < 0.005 ? COPY.gapNone : `${Math.round(settings.gapRatio * 100).toString()}%`}
                 </span>
-                <div className="flex items-center gap-1" role="group" aria-label="Gap tone">
-                  {gapColors.map((gc) => (
-                    <button
-                      aria-label={gc.label}
-                      aria-pressed={settings.gapColor === gc.value}
-                      className={'focus-ring h-4 w-4 rounded-full border '
-                        + (settings.gapColor === gc.value ? 'border-[var(--door)] ring-1 ring-[var(--door)]' : 'border-control')}
-                      data-mosaic-gap-color={gc.value}
-                      key={gc.value}
-                      onClick={() => setSettings((prev) => ({ ...prev, gapColor: gc.value }))}
-                      style={{ background: gc.swatch }}
-                      title={gc.label}
-                      type="button"
-                    />
-                  ))}
-                </div>
+                {settings.gapRatio >= 0.005 ? (
+                  <div className="flex items-center gap-1.5" role="group" aria-label="Gap tone">
+                    {gapColors.map((gc) => (
+                      <button
+                        aria-label={gc.label}
+                        aria-pressed={settings.gapColor === gc.value}
+                        className={'focus-ring h-4 w-4 rounded-full shadow-[inset_0_0_0_1px_var(--border-control)] '
+                          + (settings.gapColor === gc.value ? 'ring-2 ring-offset-1 ring-offset-[var(--bg-panel)] ring-[var(--accent)]' : '')}
+                        data-mosaic-gap-color={gc.value}
+                        key={gc.value}
+                        onClick={() => setSettings((prev) => ({ ...prev, gapColor: gc.value }))}
+                        style={{ background: gc.swatch }}
+                        title={gc.label}
+                        type="button"
+                      />
+                    ))}
+                  </div>
+                ) : null}
               </div>
             </div>
             <Slider
@@ -1000,24 +1103,10 @@ function PhotoMosaicBody({
           </div>
         </section>
 
-        {plan && plan.minSamePhotoDistance < MOSAIC_MIN_REPEAT_DISTANCE ? (
+        {matchingPlan && matchingPlan.minSamePhotoDistance < MOSAIC_MIN_REPEAT_DISTANCE ? (
           <p className="text-[11px] leading-4 text-secondary" data-mosaic-spacing-note="">
-            {COPY.tightSpacingNote(plan.minSamePhotoDistance)}
+            {COPY.tightSpacingNote(matchingPlan.minSamePhotoDistance)}
           </p>
-        ) : null}
-
-        {/* 4. Clicked tile inspector & swapper */}
-        {plan && selectedTileIndex !== null ? (
-          <PhotoMosaicTilePanel
-            onClose={() => setSelectedTileIndex(null)}
-            onRestoreTile={handleRestoreTile}
-            onSwapPhoto={handleSwapPhoto}
-            photos={activeDescriptors}
-            plan={plan}
-            sourcesById={sourcesById}
-            thumbnailsById={thumbnailsById}
-            tileIndex={selectedTileIndex}
-          />
         ) : null}
 
         {notice ? (
@@ -1040,16 +1129,21 @@ export function PhotoMosaicDialog({
 }) {
   const visit = useDialogVisit(open);
   const chooseFolderRef = useRef<HTMLButtonElement>(null);
+  const chooseTargetRef = useRef<HTMLButtonElement>(null);
   const [subtitle, setSubtitle] = useState<string>(COPY.subtitleDefault);
   const [footer, setFooter] = useState<React.ReactNode>(null);
   const [busy, setBusy] = useState(false);
+  const [hasSubLayer, setHasSubLayer] = useState(false);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per open visit, matching PhotoLayoutDialog.
+  const openTabs = useMemo(() => (open ? readOpenMosaicTabs() : []), [visit]);
 
   return (
     <Dialog
       dismissable={!busy}
+      escapeDismissable={!busy && !hasSubLayer}
       footer={footer}
       icon={NewPhotoMosaic}
-      initialFocusRef={chooseFolderRef as RefObject<HTMLElement>}
+      initialFocusRef={(openTabs.length > 0 ? chooseFolderRef : chooseTargetRef) as RefObject<HTMLElement>}
       onOpenChange={onOpenChange}
       open={open}
       showCloseButton={!busy}
@@ -1060,10 +1154,13 @@ export function PhotoMosaicDialog({
     >
       <PhotoMosaicBody
         chooseFolderRef={chooseFolderRef}
+        chooseTargetRef={chooseTargetRef}
         key={visit}
         onBusyChange={setBusy}
         onDone={() => onOpenChange(false)}
+        onSubLayerChange={setHasSubLayer}
         onSubtitle={setSubtitle}
+        openTabs={openTabs}
         registerFooter={setFooter}
       />
     </Dialog>

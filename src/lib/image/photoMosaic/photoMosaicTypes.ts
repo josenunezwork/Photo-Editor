@@ -7,8 +7,6 @@ export type MosaicTileShape = 'square' | '3:2' | 'hexagon';
 
 export type MosaicGapColor = 'dark' | 'light' | 'neutral';
 
-export type MosaicExportTarget = 'png-print' | 'pdf-a2' | 'pdf-a1';
-
 /** A normalized 2D point in [0, 1] relative to the mosaic canvas. */
 export interface MosaicPoint {
   readonly x: number;

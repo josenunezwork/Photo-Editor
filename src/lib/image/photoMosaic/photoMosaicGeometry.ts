@@ -17,6 +17,29 @@ export function tileShapeAspect(shape: MosaicTileShape): number {
 }
 
 /**
+ * Maps a desired tile count along the picture's longer edge into grid `columns` for `buildMosaicGrid`.
+ * Keeps landscape and portrait photos at the same visual tile size and prevents tall strips from
+ * exploding into tens of thousands of tiny tiles.
+ */
+export function columnsForLongEdge(
+  targetWidth: number,
+  targetHeight: number,
+  longEdgeTiles: number,
+  shape: MosaicTileShape,
+): number {
+  const safeW = Math.max(1, targetWidth);
+  const safeH = Math.max(1, targetHeight);
+  const desired = Math.max(6, Math.min(100, Math.round(longEdgeTiles)));
+  if (safeW >= safeH) return desired;
+
+  const aspect = safeW / safeH; // < 1 for tall/portrait pictures
+  const rawCols = shape === 'hexagon'
+    ? desired * (SQRT3 * 0.5) * aspect
+    : (desired * aspect) / tileShapeAspect(shape);
+  return Math.max(6, Math.min(desired, Math.round(rawCols)));
+}
+
+/**
  * Generates the complete tile grid covering `[0, 1] × [0, 1]` for the target canvas aspect ratio.
  * Pointy-top hexagons include boundary rows/columns so canvas borders stay completely filled when clipped.
  */

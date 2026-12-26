@@ -117,6 +117,14 @@ export function PhotoMosaicStage({
   const [hoveredTile, setHoveredTile] = useState<number | null>(null);
   const [sharpVersion, setSharpVersion] = useState(0);
 
+  // Only render a plan whose dimensions match the active target so switching pictures never stretches a stale mosaic.
+  const activePlan = plan
+    && plan.assignments.length > 0
+    && plan.targetWidth === targetWidth
+    && plan.targetHeight === targetHeight
+    ? plan
+    : null;
+
   // Bounded LRU cache and concurrency-capped decode queue for zoomed-in tiles.
   const sharpCacheRef = useRef<Map<string, ImageBitmap>>(new Map());
   const inFlightRef = useRef<Set<string>>(new Set());
@@ -162,18 +170,24 @@ export function PhotoMosaicStage({
     };
   }, []);
 
-  // Keep target HTMLImageElement loaded for the Original comparison toggle.
+  // Keep target HTMLImageElement loaded for the Original comparison toggle, and reset zoom/pan on new picture.
   useEffect(() => {
+    setView({ zoom: 1, panX: 0, panY: 0 });
+    setShowOriginal(false);
+    setHoveredTile(null);
     if (!targetPreviewUrl) {
       targetImageRef.current = null;
       return;
     }
+    let cancelled = false;
     const img = new Image();
     img.onload = () => {
+      if (cancelled) return;
       targetImageRef.current = img;
       setSharpVersion((v) => v + 1);
     };
     img.src = targetPreviewUrl;
+    return () => { cancelled = true; };
   }, [targetPreviewUrl]);
 
   // Observe stage box dimensions cleanly.
@@ -287,7 +301,7 @@ export function PhotoMosaicStage({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, stageSize.w, stageSize.h);
 
-    if (!plan || plan.assignments.length === 0) {
+    if (!activePlan) {
       const img = targetImageRef.current;
       if (img) {
         ctx.drawImage(img, drawRect.x, drawRect.y, drawRect.w, drawRect.h);
@@ -324,8 +338,8 @@ export function PhotoMosaicStage({
     const wantSharpIds: string[] = [];
     const wantSharpSet = new Set<string>();
 
-    for (let i = 0; i < plan.cells.length; i += 1) {
-      const cell = plan.cells[i]!;
+    for (let i = 0; i < activePlan.cells.length; i += 1) {
+      const cell = activePlan.cells[i]!;
       const cellX = drawRect.x + cell.x * drawRect.w;
       const cellY = drawRect.y + cell.y * drawRect.h;
       const cellW = cell.w * drawRect.w;
@@ -336,9 +350,9 @@ export function PhotoMosaicStage({
         continue;
       }
 
-      const assignment = plan.assignments[i]!;
+      const assignment = activePlan.assignments[i]!;
       const photo = photos[assignment.photoIndex];
-      const target = plan.targetTiles[i];
+      const target = activePlan.targetTiles[i];
       if (!photo || !target) continue;
 
       const deviceEdge = Math.max(cellW, cellH) * dpr;
@@ -418,9 +432,9 @@ export function PhotoMosaicStage({
       pumpSharpDecodeQueue();
     }
   }, [
+    activePlan,
     drawRect,
     photos,
-    plan,
     pumpSharpDecodeQueue,
     settings.gapColor,
     settings.gapRatio,
@@ -450,7 +464,7 @@ export function PhotoMosaicStage({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, stageSize.w, stageSize.h);
 
-    if (!plan || plan.assignments.length === 0 || showOriginal) {
+    if (!activePlan || showOriginal) {
       ctx.restore();
       return;
     }
@@ -463,7 +477,7 @@ export function PhotoMosaicStage({
     ctx.clip();
 
     const drawOutline = (tileIdx: number, isSelected: boolean) => {
-      const cell = plan.cells[tileIdx];
+      const cell = activePlan.cells[tileIdx];
       if (!cell) return;
       ctx.save();
       if (settings.shape === 'hexagon') {
@@ -498,9 +512,9 @@ export function PhotoMosaicStage({
     ctx.restore();
     ctx.restore();
   }, [
+    activePlan,
     drawRect,
     hoveredTile,
-    plan,
     selectedTileIndex,
     settings.gapRatio,
     settings.shape,
@@ -510,18 +524,18 @@ export function PhotoMosaicStage({
   ]);
 
   const tileAtClientPoint = useCallback((clientX: number, clientY: number): number | null => {
-    if (!plan || !containerRef.current) return null;
+    if (!activePlan || !containerRef.current) return null;
     const box = containerRef.current.getBoundingClientRect();
     const lx = clientX - box.left;
     const ly = clientY - box.top;
     const nx = (lx - drawRect.x) / drawRect.w;
     const ny = (ly - drawRect.y) / drawRect.h;
-    const idx = hitTestMosaicTile(plan.cells, nx, ny, settings.shape);
+    const idx = hitTestMosaicTile(activePlan.cells, nx, ny, settings.shape);
     return idx >= 0 ? idx : null;
-  }, [drawRect.h, drawRect.w, drawRect.x, drawRect.y, plan, settings.shape]);
+  }, [activePlan, drawRect.h, drawRect.w, drawRect.x, drawRect.y, settings.shape]);
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || !plan || busyLabel || event.target !== canvasRef.current) return;
+    if (event.button !== 0 || !activePlan || busyLabel || event.target !== canvasRef.current) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     dragRef.current = {
       pointerId: event.pointerId,
@@ -553,7 +567,7 @@ export function PhotoMosaicStage({
       }
       return;
     }
-    if (!plan || showOriginal) {
+    if (!activePlan || showOriginal) {
       if (hoveredTile !== null) setHoveredTile(null);
       return;
     }
@@ -565,14 +579,14 @@ export function PhotoMosaicStage({
     const drag = dragRef.current;
     dragRef.current = null;
     if (!drag || drag.pointerId !== event.pointerId) return;
-    if (!drag.moved && plan && !showOriginal) {
+    if (!drag.moved && activePlan && !showOriginal) {
       const idx = tileAtClientPoint(event.clientX, event.clientY);
       onSelectTile(idx);
     }
   };
 
   const handleWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
-    if (!plan || !containerRef.current) return;
+    if (!activePlan || !containerRef.current) return;
     event.preventDefault();
     const box = containerRef.current.getBoundingClientRect();
     const pivotX = event.clientX - box.left;
@@ -581,8 +595,10 @@ export function PhotoMosaicStage({
     setZoomCentered(view.zoom * factor, pivotX, pivotY);
   };
 
-  const zoomLabel = `${Math.round(view.zoom * 100).toString()}%`;
-  const hasMosaic = Boolean(plan && plan.assignments.length > 0);
+  const zoomLabel = view.zoom <= 1.02
+    ? '1×'
+    : `${(Math.round(view.zoom * 10) / 10).toString()}×`;
+  const hasMosaic = Boolean(activePlan);
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
@@ -594,12 +610,12 @@ export function PhotoMosaicStage({
             className="focus-ring grid h-7 w-7 place-items-center rounded-inner bg-button-fill text-primary transition-colors duration-[var(--mo-hover)] ease-pro enabled:hover:bg-button-fill-hover disabled:opacity-45"
             data-mosaic-zoom-out=""
             disabled={!hasMosaic || view.zoom <= MIN_ZOOM + 0.01}
-            onClick={() => setZoomCentered(view.zoom / 1.5)}
+            onClick={() => setZoomCentered(view.zoom / 1.75)}
             type="button"
           >
             <Minus aria-hidden size={14} />
           </button>
-          <span className="numeric min-w-[44px] text-center text-[12px] text-secondary" data-mosaic-zoom-label="">
+          <span className="numeric min-w-[36px] text-center text-[12px] text-secondary" data-mosaic-zoom-label="">
             {zoomLabel}
           </span>
           <button
@@ -607,7 +623,7 @@ export function PhotoMosaicStage({
             className="focus-ring grid h-7 w-7 place-items-center rounded-inner bg-button-fill text-primary transition-colors duration-[var(--mo-hover)] ease-pro enabled:hover:bg-button-fill-hover disabled:opacity-45"
             data-mosaic-zoom-in=""
             disabled={!hasMosaic || view.zoom >= MAX_ZOOM - 0.01}
-            onClick={() => setZoomCentered(view.zoom * 1.6)}
+            onClick={() => setZoomCentered(view.zoom * 1.75)}
             type="button"
           >
             <Plus aria-hidden size={14} />
@@ -623,28 +639,10 @@ export function PhotoMosaicStage({
             {COPY.fitView}
           </button>
           <button
-            className="focus-ring inline-flex h-7 items-center rounded-inner bg-button-fill px-2 text-[12px] text-secondary transition-colors duration-[var(--mo-hover)] ease-pro enabled:hover:bg-button-fill-hover enabled:hover:text-primary disabled:opacity-45"
-            data-mosaic-zoom-mid=""
-            disabled={!hasMosaic}
-            onClick={() => setZoomCentered(3)}
-            type="button"
-          >
-            3×
-          </button>
-          <button
-            className="focus-ring inline-flex h-7 items-center rounded-inner bg-button-fill px-2 text-[12px] text-secondary transition-colors duration-[var(--mo-hover)] ease-pro enabled:hover:bg-button-fill-hover enabled:hover:text-primary disabled:opacity-45"
-            data-mosaic-zoom-near=""
-            disabled={!hasMosaic}
-            onClick={() => setZoomCentered(7)}
-            type="button"
-          >
-            7×
-          </button>
-          <button
             aria-pressed={showOriginal}
             className={'focus-ring ml-1 inline-flex h-7 items-center gap-1.5 rounded-inner px-2.5 text-[12px] transition-colors duration-[var(--mo-hover)] ease-pro disabled:opacity-45 '
               + (showOriginal
-                ? 'bg-accent-surface text-primary shadow-[inset_0_0_0_1px_var(--door)]'
+                ? 'bg-accent-surface text-primary shadow-[inset_0_0_0_1px_var(--accent)]'
                 : 'bg-button-fill text-primary enabled:hover:bg-button-fill-hover')}
             data-mosaic-original=""
             disabled={!hasMosaic}
@@ -656,15 +654,17 @@ export function PhotoMosaicStage({
           </button>
         </div>
 
-        <span className="truncate text-[12px] text-secondary" data-mosaic-stage-status="">
-          {hasMosaic ? COPY.clickTileHint : COPY.subtitleDefault}
-        </span>
+        {hasMosaic ? (
+          <span className="truncate text-[12px] text-secondary" data-mosaic-stage-status="">
+            {COPY.clickTileHint}
+          </span>
+        ) : null}
       </div>
 
       {/* Main interactive stage */}
       <div
         aria-label="Photo mosaic preview"
-        className={'relative min-h-[420px] flex-1 overflow-hidden rounded-floating bg-canvas shadow-[inset_0_0_0_1px_var(--hairline)] '
+        className={'relative min-h-0 flex-1 overflow-hidden rounded-floating bg-canvas shadow-[inset_0_0_0_1px_var(--hairline)] '
           + (hasMosaic ? (view.zoom > 1.02 ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer') : '')}
         data-mosaic-stage=""
         onPointerDown={handlePointerDown}
@@ -709,8 +709,8 @@ export function PhotoMosaicStage({
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-control-fill">
                 <div
-                  className="h-full rounded-full bg-[var(--door)] transition-[width] duration-[var(--mo-swap)] ease-pro"
-                  style={{ width: `${Math.max(5, Math.min(100, Math.round((busyFraction ?? 0.2) * 100))).toString()}%` }}
+                  className="h-full rounded-full bg-accent transition-[width] duration-[var(--mo-swap)] ease-pro"
+                  style={{ width: `${busyFraction === null ? '38' : Math.max(5, Math.min(100, Math.round(busyFraction * 100))).toString()}%` }}
                 />
               </div>
               {onStopBusy ? (

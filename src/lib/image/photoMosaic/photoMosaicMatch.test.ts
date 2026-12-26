@@ -5,7 +5,7 @@ import {
   extractTargetTileDescriptors,
   findSmartCropFocus,
 } from './photoMosaicAnalysis';
-import { buildMosaicGrid, hitTestMosaicTile } from './photoMosaicGeometry';
+import { buildMosaicGrid, columnsForLongEdge, hitTestMosaicTile } from './photoMosaicGeometry';
 import {
   applyTilePhotoSwap,
   descriptorDistanceSq,
@@ -209,4 +209,21 @@ describe('photoMosaic analysis, geometry, and constrained matching', () => {
       expect(plan30.minSamePhotoDistance).toBeGreaterThan(1.45);
     },
   );
+
+  it('keeps portrait and very tall photos at balanced tile counts via columnsForLongEdge', () => {
+    const landCols = columnsForLongEdge(2496, 1664, 46, 'square');
+    const portCols = columnsForLongEdge(1664, 2496, 46, 'square');
+    const landGrid = buildMosaicGrid(2496, 1664, 'square', landCols);
+    const portGrid = buildMosaicGrid(1664, 2496, 'square', portCols);
+    expect(Math.abs(landGrid.cells.length - portGrid.cells.length)).toBeLessThanOrEqual(50);
+    expect(portGrid.rows).toBeLessThanOrEqual(48);
+
+    // A very tall 1:6.75 strip must stay bounded instead of exploding to 16,000+ tiny tiles.
+    for (const shape of ['square', '3:2', 'hexagon'] as const) {
+      const tallCols = columnsForLongEdge(649, 4381, 46, shape);
+      const tallGrid = buildMosaicGrid(649, 4381, shape, tallCols);
+      expect(tallCols).toBeGreaterThanOrEqual(6);
+      expect(tallGrid.cells.length).toBeLessThan(650);
+    }
+  });
 });

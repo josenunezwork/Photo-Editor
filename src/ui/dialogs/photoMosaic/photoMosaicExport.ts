@@ -188,7 +188,7 @@ export async function exportMosaicPrintPng(
       const h = Math.min(stripHeight, height - y);
       ctx.onProgress(
         s / totalStrips,
-        `Rendering strip ${(s + 1).toString()} of ${totalStrips.toString()} (${width.toLocaleString()} × ${height.toLocaleString()} px)…`,
+        `Saving PNG… ${(s + 1).toString()} of ${totalStrips.toString()}`,
       );
 
       const tiles = await collectStripTiles(ctx, width, height, y, h, workerCachedIds, fallbackUsedIds);
@@ -335,7 +335,7 @@ export async function openMosaicInEditor(
   actions: CanvasActions,
 ): Promise<{ readonly opened: boolean; readonly previewFallbackTiles: number }> {
   if (ctx.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-  ctx.onProgress(0.04, 'Preparing canvas…');
+  ctx.onProgress(0.04, 'Preparing editor…');
   await actions.ensureRendererReady?.();
   if (ctx.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
 
@@ -442,12 +442,12 @@ export async function openMosaicInEditor(
     if (!bridge) throw new Error(COPY.rendererUnavailable);
     if (ctx.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
 
-    ctx.onProgress(0.82, 'Uploading mosaic to canvas…');
+    ctx.onProgress(0.82, 'Opening in editor…');
     const ok = bridge.installLayerPixelsCheckedAsync
       ? await bridge.installLayerPixelsCheckedAsync(layer, width, height, fullRgba, {
         signal: ctx.signal,
         stripRows: 256,
-        onProgress: (f) => ctx.onProgress(0.82 + f * 0.16, 'Uploading mosaic to canvas…'),
+        onProgress: (f) => ctx.onProgress(0.82 + f * 0.16, 'Opening in editor…'),
       })
       : bridge.installLayerPixelsChecked?.(layer, width, height, fullRgba) === true;
     if (ctx.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
