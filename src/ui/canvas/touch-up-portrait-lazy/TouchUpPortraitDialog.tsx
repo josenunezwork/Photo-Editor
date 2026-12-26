@@ -59,6 +59,7 @@ function TouchUpPortraitSheet() {
   const [laid, setLaid] = useState(0), [making, setMaking] = useState(0);
   const { leftOut, lines, spots } = past.at(-1)!;
 
+  // The photo is read once, when the window opens.
   useEffect(() => {
     const stop = new AbortController();
     void readPortrait(stop.signal).then((read) => {
@@ -70,7 +71,6 @@ function TouchUpPortraitSheet() {
       setPast([{ ...NO_MARKS, spots: read.spots }]);
     });
     return () => { stop.abort(); layers.current?.letGo(); layers.current = null; };
-    // The photo is read once, when the window opens.
   }, [actions]);
 
   /** Makes a picture and lays it down; the function it returns gives it up. */

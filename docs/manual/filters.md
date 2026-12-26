@@ -50,8 +50,9 @@ photo filters always work on the whole layer, and their window says so.
 **Smooth Skin** finds the skin by itself and leaves eyes, brows, lips and hair alone. Set **Smoothing** and **Spot size**; if it finds
 no skin, select the place and choose it again. Take away single spots with **Touch Up Portrait** instead.
 
-**Touch Up Portrait** marks the spots it finds. Click one to leave it, or click another to add it, and draw a line under each eye
-to lighten the shade there. The shape of the face stays as it is. Each touch-up is a layer you can fade or delete later.
+**Touch Up Portrait** removes red spots by itself and shows a ring round each: click a ring to undo it. Moles and freckles stay
+unless you click them. Draw a line under each eye to lighten the shade there. The shape of the face stays as it is, and each
+touch-up is a layer you can fade or delete later.
 
 ### Sharpen
 
