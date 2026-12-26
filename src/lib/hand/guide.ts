@@ -29,6 +29,7 @@ darken   The same for a glare or a place that is too bright, and to give depth.
 tint     Gives a thing a color, folds and shine stay: cloth, a shoe, a wall. "color": "#rrggbb" is what its middle tone becomes, so a deep blue makes it deep. With "write" or "sign" it looks printed on the thing.
 paint    Lays on color: words, signs, or lines of your own with "taper" and points of different width. The report says when the color hardly shows there.
 clone    Copies from elsewhere: "from" is what the first point of the path copies. The same material takes on the light of its new place by itself; anything else stays as it is.
+push     Moves an edge to where it belongs, and the photo around it along: a crooked lid, a dent, a slope that should be level. "path" runs along the edge as it lies. "to" has a point for each of its points, or just two: then the edge becomes a straight line between them. For a whole thing draw its outline with "area": true and give "to", or "grow": [wide, high], where [1.1, 1] makes it a tenth wider and its foot stays. Straight lines nearby stay straight. The shadow that a thing throws comes along only if the outline goes around both. Never for a face or a body.
 blur, sharpen  Softer or crisper, only there.
 smudge   Drags color along the path, like a finger in wet paint.
 

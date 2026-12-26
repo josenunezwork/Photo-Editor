@@ -17,12 +17,21 @@ pixels wide they place points 1 to 4 pixels off, which is near, but not on the e
 - **It writes and draws signs itself.** A model names the words or the sign and the line they stand on. The app's own pen
   strokes make the letters, with four pens to choose from. A model that had to spell letters out in points would need
   hundreds of them and still get a shaky line.
+- **An edge can be moved** (`push`): the photo's own pixels go along, fully at the edge and less and less away from it,
+  and straight lines beside it stay straight where there is room. Where the photo would tear, the edge goes only a part
+  of the way, and the report says so. Its line on a card is on or off: at half strength the edge would stand there twice.
 - **It works beside the page.** Strokes and close-ups are made in a worker, and the photo is read without waiting for the
   graphics card, so that a 24-megapixel photo does not stop the app while the hand works.
 - **Every stroke answers.** The report says what happened, where the stroke really ran, and what is left. A close-up of
   any place can be asked for; it carries the numbers that belong to the next points.
 - **Strokes arrive as a draft** over the photo, each one a small layer in one group. One can be weakened or left out.
   Nothing is written before Keep, and Keep is one step in History.
+
+## What Ask gets of it
+
+Ask's own list (`handAnswer.ts`) gives a model every tool so far: heal, light, color, drawing, writing and signs, copying,
+softening, and `push` with `to` and `grow`. Each of them only adds to the draft that the person sees. What selects, hides,
+erases, changes a layer that exists or reads a file stays out of that list until it has a decision of its own.
 
 ## What this does not allow
 

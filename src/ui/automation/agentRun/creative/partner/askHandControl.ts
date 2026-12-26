@@ -11,8 +11,8 @@ import { ASK_ENGINE_TURN_COPY } from './askEngineTurnCopy';
 import { ASK_HAND_COPY as COPY, type AskHandEnding } from './askHandCopy';
 import type { AskMessage } from './askPresentationTypes';
 
-/** One line on the card: what was done, how strong it shows (0 to 100), and whether it shows at all. */
-export interface AskHandRow { readonly say: string; readonly strokes: readonly number[]; readonly amount: number; readonly on: boolean; readonly places: readonly HandRect[] }
+/** One line on the card: what was done, how strong it shows (0 to 100), and whether it shows at all. A `whole` one has no strength in between. */
+export interface AskHandRow { readonly say: string; readonly strokes: readonly number[]; readonly whole: boolean; readonly amount: number; readonly on: boolean; readonly places: readonly HandRect[] }
 
 interface AskHandTurnWords { readonly id: string; readonly words: string }
 
@@ -123,9 +123,9 @@ export function createAskHand(hostNow: () => AskHandHost) {
     const { turn, show } = view;
     if (!turn) return;
     wish = asked;
-    const shown = rows.map(({ say, strokes }): AskHandRow => {
+    const shown = rows.map(({ say, strokes, whole }): AskHandRow => {
       const share = Math.max(...strokes.map((n) => shares[n] ?? 1));
-      return { say, strokes, amount: share > 0 ? Math.round(share * 100) : 100, on: share > 0, places: strokes.flatMap((n) => places[n] ?? []) };
+      return { say, strokes, whole, amount: share > 0 ? Math.round(share * 100) : 100, on: share > 0, places: strokes.flatMap((n) => places[n] ?? []) };
     });
     // A change that had words of its own and was taken back: those words are not what is on the photo.
     const takenBack = back && turn === changed;
@@ -195,10 +195,10 @@ export function createAskHand(hostNow: () => AskHandHost) {
     set({ rows, stage: null, note: null, ...(view.before ? { before: false } : {}) });
     void session?.strengths(sharesOf(rows));
   };
-  /** Less or more of what is there, in the person's words; false when more than the sliders have is asked for. */
+  /** Less or more of what is there, in the person's words; false when the sliders do not have that. */
   const nudge = (words: string, rows: readonly AskHandRow[]): boolean => {
     const said = creativeAssignmentFollowUpV1(words), factor = said && LESS_OR_MORE[said.kind];
-    if (!factor || (factor > 1 && !showing(rows).some((row) => row.amount < 100))) return false;
+    if (!factor || showing(rows).some((row) => row.whole) || (factor > 1 && !showing(rows).some((row) => row.amount < 100))) return false;
     const by = said.small ? Math.sqrt(factor) : factor, turn = newTurn(words);
     turns = [...turns, turn];
     changed = turn;

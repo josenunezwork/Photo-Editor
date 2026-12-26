@@ -155,6 +155,25 @@ describe('the hand draws', () => {
   });
 });
 
+describe('the hand moves an edge', () => {
+  const dark = [50, 48, 45], at = (photo: HandPhoto, x: number, y: number) => photo.data[(y * W + x) * 4]!;
+  /** How far down each tenth column of a picture turns dark. */
+  const edge = (photo: HandPhoto, from: number) => Array.from({ length: 27 }, (_, i) => { let y = from; while (at(photo, 30 + i * 10, y) > 90) y += 1; return y; });
+  it('makes a bent edge straight, keeps a line beside it straight and touches nothing far off', async () => {
+    const photo = picture((x, y) => (y > 130 + 7 * Math.sin((x - 20) / 280 * Math.PI) || Math.abs(y - 110) < 1.5 ? dark : null));
+    const { works, photo: after } = await playHand(photo, plan([{ tool: 'push', path: [[20, 132], [90, 133], [160, 139], [230, 134], [300, 128]], to: [[20, 130], [300, 130]] }]), ports);
+    expect(works[0]!.report.say).toBe('Made it straight.');
+    for (const from of [60, 118]) expect(Math.max(...edge(after, from)) - Math.min(...edge(after, from))).toBeLessThanOrEqual(1);
+    expect(after.data.subarray(0, 40 * W * 4)).toEqual(photo.data.subarray(0, 40 * W * 4));
+  });
+  it('makes a thing wider around its middle and leaves its foot where it stands', async () => {
+    const photo = picture((x, y) => (x > 120 && x < 200 && y > 60 && y < 150 ? dark : null));
+    const { photo: after } = await playHand(photo, plan([{ tool: 'push', area: true, corners: true, path: [[122, 58], [198, 61], [201, 148], [118, 151]], grow: [1.25, 1] }]), ports);
+    const across = Array.from({ length: W }, (_, x) => x).filter((x) => at(after, x, 100) < 90), down = Array.from({ length: H }, (_, y) => y).filter((y) => at(after, 160, y) < 90);
+    for (const [is, should] of [[across[0]!, 110], [across.at(-1)! + 1, 210], [down[0]!, 60], [down.at(-1)! + 1, 150]] as const) expect(Math.abs(is - should)).toBeLessThanOrEqual(1.5);
+  });
+});
+
 describe('what a program may ask', () => {
   it('reads points of a close-up as places in the photo', () => {
     const read = readHandPlan({ seen: { box: [100, 50, 80, 40], size: [800, 400] }, strokes: [{ tool: 'paint', path: [[400, 200]], size: 20, color: '#ffffff' }] }, { width: W, height: H });

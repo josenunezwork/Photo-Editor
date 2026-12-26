@@ -66,8 +66,8 @@ function AskHandLines({ hand, view }: AskHandPartProps) {
         onPointerMove={(event) => { if (event.movementX || event.movementY) hand.light(i); }} onFocus={() => hand.light(i)} onBlur={() => hand.light(null)}>
         <Switch label={<span className={`break-words text-[13px] leading-5 ${row.on ? 'text-primary' : 'text-secondary'}`}>{row.say}</span>} aria-label={COPY.shown(row.say)} checked={row.on} rowClassName={`${DEFAULT_ROW_CLASS} hover:!bg-transparent active:!bg-transparent`}
           onChange={(event) => hand.setOn(i, event.target.checked)} />
-        <Slider label={COPY.strength(row.say)} ariaLabel={COPY.strength(row.say)} min={0} max={100} step={1} value={row.amount} valueText={`${row.amount}%`} defaultValue={100} disabled={!row.on}
-          onChange={(amount) => hand.setAmount(i, amount)} />
+        {row.whole ? null : <Slider label={COPY.strength(row.say)} ariaLabel={COPY.strength(row.say)} min={0} max={100} step={1} value={row.amount} valueText={`${row.amount}%`} defaultValue={100} disabled={!row.on}
+          onChange={(amount) => hand.setAmount(i, amount)} />}
       </li>)}
     </ul>
     <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-3 px-1 text-[12px] leading-4 text-secondary">

@@ -10,8 +10,8 @@ const OWN_WORDS: Readonly<Record<HandTool, readonly [one: string, several: strin
 };
 const ownWords = (stroke: HandStroke, count: number) => (stroke.even ? 'Evened out the light' : stroke.drawn === 'write' ? 'Wrote by hand' : stroke.drawn ? 'Drew a sign' : OWN_WORDS[stroke.tool][count > 1 ? 1 : 0]);
 
-/** One line on the card, and the strokes that its slider and switch move. */
-export interface HandRow { readonly say: string; readonly strokes: readonly number[] }
+/** One line on the card, and the strokes that its slider and switch move. `whole`: it shows or it does not, because an edge moved at half strength would stand there twice. */
+export interface HandRow { readonly say: string; readonly strokes: readonly number[]; readonly whole: boolean }
 
 /** What a stroke's own layer is called: the words of its line, so that the person finds it among the layers. */
 export const handStrokeName = ({ plan, lines }: Pick<HandTry, 'plan' | 'lines'>, index: number): string =>
@@ -26,5 +26,5 @@ export function handRows({ plan, lines }: Pick<HandTry, 'plan' | 'lines'>, repor
     const key = say ?? ownWords(plan.strokes[done[0]!]!, 2), row = rows.get(key);
     if (row) row.strokes.push(...done); else rows.set(key, { say, strokes: [...done] });
   }
-  return [...rows.values()].map(({ say, strokes }) => ({ say: say ?? ownWords(plan.strokes[strokes[0]!]!, strokes.length), strokes }));
+  return [...rows.values()].map(({ say, strokes }) => ({ say: say ?? ownWords(plan.strokes[strokes[0]!]!, strokes.length), strokes, whole: strokes.some((n) => plan.strokes[n]!.tool === 'push') }));
 }

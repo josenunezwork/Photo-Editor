@@ -29,13 +29,19 @@ function sharesOf(line: readonly HandPoint[], closed: boolean): number[] {
 }
 
 /** The way from each place of a felt edge to the straight line that it should be. */
-function straightened(line: readonly HandPoint[], to: readonly HandPoint[], scale: number): HandPoint[] {
-  const first = line[0]!, last = line.at(-1)!, gap = (p: HandPoint, q: HandPoint) => Math.hypot(p.x - q.x, p.y - q.y), turned = gap(to[0]!, first) + gap(to[1]!, last) > gap(to[1]!, first) + gap(to[0]!, last);
+function straightened(line: readonly HandPoint[], { path, to }: HandStroke, scale: number): HandPoint[] {
+  const n = line.length, first = line[0]!, last = line[n - 1]!, gap = (p: HandPoint, q: HandPoint) => Math.hypot(p.x - q.x, p.y - q.y), shares = sharesOf(line, false);
+  // A program that places the edge beside where it is places the goal beside it by as much.
+  const own = sharesOf(path, false), aside = path.map((p, i) => { const q = line[Math.max(0, shares.findIndex((v) => v >= own[i]!))]!; return { x: (q.x - p.x) / path.length, y: (q.y - p.y) / path.length }; }).reduce((p, q) => ({ x: p.x + q.x, y: p.y + q.y }));
+  const goal = to.map((p) => ({ x: p.x + aside.x, y: p.y + aside.y })), turned = gap(goal[0]!, first) + gap(goal[1]!, last) > gap(goal[1]!, first) + gap(goal[0]!, last), a = goal[turned ? 1 : 0]!, b = goal[turned ? 0 : 1]!, long = gap(a, b) || 1, nx = -(b.y - a.y) / long, ny = (b.x - a.x) / long;
+  // Edges often run side by side, and the felt line may change over from one to the next. All of them are bent alike, so only its gentle turns count.
+  const off = line.map((p) => (p.x - a.x) * nx + (p.y - a.y) * ny), jump = Math.max(2, 0.2 * gap(line[1]!, first));
+  let sum = 0, gentle = off.map((v, i) => { const turn = i ? v - off[i - 1]! : 0; sum += Math.abs(turn) < jump ? turn : 0; return sum; });
+  const base = off.map((v, i) => v - gentle[i]!).sort((p, q) => p - q)[n >> 1]!;
+  for (let round = 0; round < 4; round += 1) gentle = gentle.map((v, i) => ((gentle[i - 1] ?? v) + 2 * v + (gentle[i + 1] ?? v)) / 4);
   // An end that comes near an end of the edge is meant to be that end: from there the edge goes on as it is.
-  const end = (want: HandPoint, own: HandPoint) => (gap(want, own) < 12 * scale ? own : want), a = end(to[turned ? 1 : 0]!, first), b = end(to[turned ? 0 : 1]!, last), long = gap(a, b) || 1, nx = -(b.y - a.y) / long, ny = (b.x - a.x) / long;
-  let off = line.map((p) => (a.x - p.x) * nx + (a.y - p.y) * ny);
-  for (let round = 0; round < 4; round += 1) off = off.map((v, i) => ((off[i - 1] ?? v) + 2 * v + (off[i + 1] ?? v)) / 4);
-  return off.map((v) => ({ x: v * nx, y: v * ny }));
+  const from = gap(a, first) < 12 * scale ? base + gentle[0]! : 0, till = gap(b, last) < 12 * scale ? base + gentle[n - 1]! : 0;
+  return gentle.map((v, i) => { const way = from + (till - from) * shares[i]! - base - v; return { x: way * nx, y: way * ny }; });
 }
 
 /** The way from each place of a felt edge to where the program's points take it. Between them the edge keeps its own fine shape. */
@@ -52,7 +58,7 @@ function carried(line: readonly HandPoint[], { path, to, area, corners }: HandSt
 
 function stepsOf(edge: readonly HandPoint[], stroke: HandStroke, share: number, scale: number): Step[] {
   const { to, grow, area } = stroke, long = edge.reduce((sum, p, i) => sum + (i ? Math.hypot(p.x - edge[i - 1]!.x, p.y - edge[i - 1]!.y) : 0), 0), line = evenPoints(edge, Math.max(2, long / STEPS), area), n = line.length;
-  const ways = grow ? grown(line, grow).map((p, i) => ({ x: p.x - line[i]!.x, y: p.y - line[i]!.y })) : to.length === 2 ? straightened(line, to, scale) : carried(line, stroke);
+  const ways = grow ? grown(line, grow).map((p, i) => ({ x: p.x - line[i]!.x, y: p.y - line[i]!.y })) : to.length === 2 ? straightened(line, stroke, scale) : carried(line, stroke);
   const goal = line.map((p, i) => ({ x: p.x + ways[i]!.x * share, y: p.y + ways[i]!.y * share }));
   return goal.map((p, i) => {
     const a = goal[Math.max(0, i - 2)]!, b = goal[Math.min(n - 1, i + 2)]!, l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
@@ -104,23 +110,25 @@ function heldLine(a: HandPoint, b: HandPoint, pull: ReturnType<typeof pullOf>, n
 
 /** The straight lines beside an edge that are not the edge itself, nor part of the thing that moves. */
 function linesBeside(lines: readonly StraightLine[], steps: readonly Step[], area: boolean, reach: number, pull: ReturnType<typeof pullOf>): Held[] {
-  const most = Math.max(...steps.map((s) => Math.hypot(s.dx, s.dy))), before = steps.map((s) => ({ x: s.x - s.dx, y: s.y - s.dy }));
+  const before = steps.map((s) => ({ x: s.x - s.dx, y: s.y - s.dy })), most = Math.max(...steps.map((s) => Math.hypot(s.dx, s.dy)));
   return lines.flatMap(({ a, b }): Held[] => {
-    if (area && Array.from({ length: 21 }, (_, i) => insideOf(before, a.x + (b.x - a.x) * i / 20, a.y + (b.y - a.y) * i / 20)).filter(Boolean).length > 8) return [];
-    const long = Math.hypot(b.x - a.x, b.y - a.y), gaps = steps.flatMap((s, i) => (Math.abs(s.nx * (b.y - a.y) - s.ny * (b.x - a.x)) > 0.8 * long ? [s, before[i]!].map((p) => { const q = nearestOn(p, a, b); return Math.hypot(q.x - p.x, q.y - p.y); }) : []));
-    const near = Math.min(Infinity, ...gaps);
-    return near < Math.max(2 * most, reach * 0.1) ? [] : [heldLine(a, b, pull, near, Math.min(reach * 0.55, near * 0.8))];
+    if (area && Array.from({ length: 21 }, (_, i) => insideOf(before, a.x + (b.x - a.x) * i / 20, a.y + (b.y - a.y) * i / 20)).filter(Boolean).length > 12) return [];
+    // How near does a part of the edge come that runs beside the line and moves towards it or away from it?
+    const long = Math.hypot(b.x - a.x, b.y - a.y), nx = -(b.y - a.y) / long, ny = (b.x - a.x) / long, beside = steps.flatMap((s, i) => (Math.abs(s.nx * nx + s.ny * ny) > 0.8 && Math.abs(s.dx * nx + s.dy * ny) > 0.1 * most ? [s, before[i]!] : []));
+    const near = beside.reduce((least, p) => { const q = nearestOn(p, a, b); return Math.min(least, Math.hypot(q.x - p.x, q.y - p.y)); }, Infinity);
+    return near < (area ? 0.3 : 2) * most ? [] : [heldLine(a, b, pull, near, Math.min(reach * 0.55, near * 0.8))];
   });
 }
 
 /** From where each cell of a grid over `rect` is copied, as a distance in pixels, two numbers a cell; and the most that anything is stretched. */
-interface Field { readonly rect: HandRect; readonly w: number; readonly h: number; readonly data: Float32Array; readonly stretch: number }
+interface Field { readonly rect: HandRect; readonly w: number; readonly h: number; readonly data: Float32Array; readonly whole: Uint8Array; readonly stretch: number }
 
-function fieldOf(pull: ReturnType<typeof pullOf>, reach: number, held: readonly Held[], rect: HandRect): Field {
-  const cell = Math.max(1, reach / 28, Math.max(rect.w, rect.h) / 220), w = Math.max(2, Math.ceil(rect.w / cell)), h = Math.max(2, Math.ceil(rect.h / cell)), data = new Float32Array(w * h * 2);
+function fieldOf(pull: ReturnType<typeof pullOf>, reach: number, held: readonly Held[], rect: HandRect, { width, height }: HandPhoto): Field {
+  const cell = Math.max(1, reach / 28, Math.max(rect.w, rect.h) / 220), w = Math.max(2, Math.ceil(rect.w / cell)), h = Math.max(2, Math.ceil(rect.h / cell)), data = new Float32Array(w * h * 2), whole = new Uint8Array(w * h);
   for (let j = 0; j < h; j += 1) for (let i = 0; i < w; i += 1) {
     const x = rect.x + (i + 0.5) * rect.w / w, y = rect.y + (j + 0.5) * rect.h / h, way = pull(x, y);
     if (!way) continue;
+    whole[j * w + i] = way.far > 0 ? 0 : 1;
     // Least squares of three wishes: move like that, keep the lines straight, and yet lie where the edge belongs.
     let { dx, dy } = way, a = 1, b = 0, c = 1, p = dx, q = dy;
     if (way.far > 0) for (const line of held) {
@@ -133,15 +141,19 @@ function fieldOf(pull: ReturnType<typeof pullOf>, reach: number, held: readonly 
       const det = a * c - b * b;
       [dx, dy] = [(p * c - q * b) / det, (q * a - p * b) / det];
     }
-    data[(j * w + i) * 2] = -dx; data[(j * w + i) * 2 + 1] = -dy;
+    // There is nothing beyond the border of the photo, so what lies there does not come inwards.
+    const inwards = (v: number, gap: number) => (v > 0 ? v * eased(gap / (reach * 0.4)) : v);
+    data[(j * w + i) * 2] = inwards(-inwards(dx, x), width - x); data[(j * w + i) * 2 + 1] = inwards(-inwards(dy, y), height - y);
   }
   let stretch = 1;
   for (let j = 0; j < h - 1; j += 1) for (let i = 0; i < w - 1; i += 1) {
+    // What stands behind a thing may slide along its outline.
+    if (whole[j * w + i] !== whole[j * w + i + 1] || whole[j * w + i] !== whole[(j + 1) * w + i]) continue;
     const o = (j * w + i) * 2, kx = w / rect.w, ky = h / rect.h, a = 1 + (data[o + 2]! - data[o]!) * kx, b = (data[o + w * 2]! - data[o]!) * ky, c = (data[o + 3]! - data[o + 1]!) * kx, d = 1 + (data[o + w * 2 + 1]! - data[o + 1]!) * ky, det = a * d - b * c, f = a * a + b * b + c * c + d * d;
     const long = Math.sqrt(f + 2 * det), short = Math.sqrt(Math.max(0, f - 2 * det));
     stretch = Math.max(stretch, det > 0 ? Math.max((long + short) / 2, 2 / Math.max(1e-6, long - short)) : Infinity);
   }
-  return { rect, w, h, data, stretch };
+  return { rect, w, h, data, whole, stretch };
 }
 
 const PHASES = 256, TAPS = 6;
@@ -183,17 +195,15 @@ function warped({ width, height, data: pixels }: HandPhoto, { rect, w, h, data }
 }
 
 export function playPush({ photo, stroke, scale }: HandTask): HandAnswer {
-  const { path, area, size, amount, hold } = stroke, { width, height } = photo;
+  const { path, area, size, amount, hold } = stroke;
   if (!rectAround(path, 2, photo)) return { say: OUTSIDE, patch: null, path };
   const felt = feelFor(photo, stroke, scale), goal = stepsOf(felt.line, stroke, amount, scale), most = Math.max(...goal.map((s) => Math.hypot(s.dx, s.dy)));
   if (most < 0.3) return { say: 'It lies there already.', patch: null, path: felt.line };
   const rect = rectAround([...goal, ...felt.line], size, photo)!;
-  // There is nothing beyond the border of the photo: what lies there can only slide along it.
-  const borders = [[0, 0, 0, height], [0, 0, width, 0], [width, 0, width, height], [0, height, width, height]] as const;
   const straight = straightLines(photo, rect), field = (share: number, near: number) => {
-    const steps = share < 1 ? stepsOf(felt.line, stroke, amount * share, scale) : goal, pull = pullOf(steps, area, size), none = () => null;
+    const steps = share < 1 ? stepsOf(felt.line, stroke, amount * share, scale) : goal, pull = pullOf(steps, area, size);
     const lines = linesBeside(straight, steps, area, size, pull), held = lines.filter((line) => line.near > near);
-    return { ...fieldOf(pull, size, [...borders.map(([ax, ay, bx, by]) => heldLine({ x: ax, y: ay }, { x: bx, y: by }, none, 0, size * 0.4)), ...held], rect), lines, lost: lines.length - held.length };
+    return { ...fieldOf(pull, size, held, rect, photo), lines };
   };
   // Where it gets too narrow, first the nearest lines let go, then the edge goes less far.
   let share = 1, near = 0, now = field(1, 0);
@@ -202,11 +212,15 @@ export function playPush({ photo, stroke, scale }: HandTask): HandAnswer {
     if (left.length) near = left[left.length >> 1]!; else share *= 0.8;
     now = field(share, near);
   }
+  const bent = now.lines.some(({ a, b, nx, ny }) => {
+    const off = Array.from({ length: 21 }, (_, k) => { const x = a.x + (b.x - a.x) * k / 20, y = a.y + (b.y - a.y) * k / 20, i = Math.floor((x - rect.x) * now.w / rect.w), j = Math.floor((y - rect.y) * now.h / rect.h), o = (j * now.w + i) * 2; return i < 0 || j < 0 || i >= now.w || j >= now.h || now.whole[o / 2] ? null : now.data[o]! * nx + now.data[o + 1]! * ny; }).filter((v) => v !== null);
+    return Math.max(...off) - Math.min(...off) > 4 * scale;
+  });
   const patch = warped(photo, now);
   if (!patch) return { say: 'The photo is see-through around there. What is moved would lie over what was there before, so all stays as it is.', patch, path: felt.line };
   const done = stroke.to.length === 2 ? 'Made it straight' : 'Moved it over', part = share < 1 ? `, but only ${Math.round(share * 100)}% of the way: more would tear the photo. A larger "size" helps` : '';
   return {
-    say: `${done}${part}.${now.lost ? ` ${now.lost === 1 ? 'A straight line' : `${now.lost} straight lines`} beside it may have bent a little.` : ''}${hold !== 'none' && felt.sure < LEAST_SURE ? ` No clear ${hold} lies there, so the path was used as given.` : ''}`,
+    say: `${done}${part}.${bent ? ' Straight lines beside it did not stay quite straight.' : ''}${hold !== 'none' && felt.sure < LEAST_SURE ? ` No clear ${hold} lies there, so the path was used as given.` : ''}`,
     patch, path: goal.map(({ x, y, dx, dy }) => ({ x: x - dx * (1 - share), y: y - dy * (1 - share) })), numbers: { moved: rounded(most * share / scale, 1), stretched: rounded(now.stretch), sure: rounded(felt.sure) },
   };
 }
