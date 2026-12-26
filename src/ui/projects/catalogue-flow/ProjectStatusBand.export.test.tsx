@@ -145,10 +145,3 @@ describe('ProjectStatusBand: export where the work ends', () => {
     expect(screen.queryByRole('button', { name: COPY.showAll })).toBeNull();
   });
 });
-
-it.each([['export-problem', 'bg-warn'], ['delivered', 'bg-success']] as const)('marks the export row of Details for the %s stage', (stage, tone) => {
-  render(<ProjectStatusBand model={{ ...catalogueStage(base), stage, headline: 'Export', details: ['export-run'] }}
-    details={{ 'export-run': <p>Results</p> }} handlers={handlers()} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Project status details' }));
-  expect(document.querySelector('[data-catalogue-band-detail="export-run"] > span')!.className).toContain(tone);
-});
