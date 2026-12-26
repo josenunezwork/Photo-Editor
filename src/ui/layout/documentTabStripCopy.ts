@@ -16,7 +16,11 @@ export const DOCUMENT_TAB_STRIP_COPY = {
   behind: (from: string) => `Not up to date with ${from}`,
   behindAfter: (from: string) => `, not up to date with ${from}`,
   projects: 'Projects',
+  recents: 'Recents',
+  start: 'Start',
   backToProjects: 'Back to Projects',
+  backToRecents: 'Back to Recents',
+  backToStart: 'Back to Start',
   backToProject: (projectName: string) => `Back to “${projectName}”`,
   /** When the button reads “Projects” but opens one project: the name holds the word on screen and says which project. */
   backToProjectInProjects: (projectName: string) => `Back to “${projectName}” in Projects`,

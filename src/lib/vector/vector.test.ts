@@ -1342,3 +1342,102 @@ describe('renderVectorToPixels stroke properties', () => {
     expect(stub.strokes[0]).toMatchObject({ width: 4, dash: [], clipped: true });
   });
 });
+
+describe('ready shapes', () => {
+  it('every named shape has a closed drawing that stays in its box, whatever its numbers', async () => {
+    const { READY_SHAPE_KEYS } = await import('@/lib/vector/readyShapeNames');
+    const { readyShapePath, readyShapes } = await import('@/lib/vector/readyShapes');
+    // A drawing that does not read is left out of the menu without a word.
+    expect(readyShapes().map((shape) => shape.key)).toEqual(READY_SHAPE_KEYS);
+    const wrong = readyShapes().flatMap((shape) => {
+      const w = shape.aspect * 100;
+      const settings = shape.knobs.reduce<number[][]>((all, knob) => all.flatMap((values) => [knob.min, knob.start, knob.max].map((value) => [...values, value])), [[]]);
+      return settings.filter((values) => {
+        const path = readyShapePath(shape, { x: 0, y: 0, w, h: 100 }, values), box = vectorPathBounds(path);
+        return !box || box.x < -0.5 || box.y < -0.5 || box.x + box.w > w + 0.5 || box.y + box.h > 100.5 || !path.subpaths.every((subpath) => subpath.closed);
+      }).map((values) => `${shape.key} ${values.join(' ')}`);
+    });
+    expect(wrong).toEqual([]);
+  });
+
+  it('a drawn shape keeps its numbers, by slider or by handle, until its path was edited by hand', async () => {
+    const { dragReadyShapeGrip, knobsOfReadyShape, readyShapeByKey, readyShapePath, retunedReadyShape } = await import('@/lib/vector/readyShapes');
+    const { cloneVectorContent, validateVectorContent } = await import('@/model/VectorContent');
+    const { vectorContentShifted } = await import('@/lib/vector/shapeSourcePlan');
+    const speech = readyShapeByKey('speech')!;
+    const box = { x: 40, y: 20, w: 240, h: 200 };
+    const startValues = speech.knobs.map((k) => k.start);
+    const created = validateVectorContent({
+      shapes: [{
+        id: 's1',
+        path: readyShapePath(speech, box, startValues),
+        fill: { enabled: true, color: '#ffffff', alpha: 1 },
+        stroke: { enabled: false, color: '#000000', alpha: 1, width: 2 },
+        ready: { key: 'speech', values: startValues, box },
+      }],
+    });
+    expect(created?.shapes[0]?.ready).toEqual({ key: 'speech', values: startValues, box });
+    const shifted = vectorContentShifted(cloneVectorContent(created!), { x: -20, y: -10 });
+    expect(shifted.shapes[0]!.ready!.box).toEqual({ x: 20, y: 10, w: 240, h: 200 });
+    expect(knobsOfReadyShape(shifted.shapes[0]!)?.values).toEqual(startValues);
+
+    const dragged = dragReadyShapeGrip(shifted, 0, 0, { x: 240, y: 210 });
+    expect(dragged?.content.shapes[0]!.ready!.values[0]).toBeGreaterThan(80);
+    expect(dragged?.readout).toMatch(/^Tail \d+%$/);
+
+    const retuned = retunedReadyShape(dragged!.content.shapes[0]!, [50, 24]);
+    expect(retuned?.ready?.values).toEqual([50, 24]);
+    const handEdited = {
+      ...retuned!,
+      path: {
+        subpaths: retuned!.path.subpaths.map((subpath, si) => (si === 0 ? {
+          ...subpath,
+          anchors: subpath.anchors.map((a, ai) => (ai === 0 ? { ...a, x: a.x + 25 } : a)),
+        } : subpath)),
+      },
+    };
+    expect(knobsOfReadyShape(handEdited)).toBeNull();
+    expect(retunedReadyShape(handEdited, [10, 4])).toBeNull();
+
+    // Numbers that cannot be read cost the numbers, not the shape.
+    const dropped = validateVectorContent({
+      shapes: [{ ...created!.shapes[0]!, ready: { key: '', values: [NaN], box: { x: 0, y: 0, w: -5, h: 10 } } as never }],
+    });
+    expect(dropped?.shapes[0]?.ready).toBeUndefined();
+  });
+});
+
+describe('My shapes', () => {
+  it('keeps a closed path in a box 100 high, reads it back, and keeps a row it cannot read', async () => {
+    const { vi } = await import('vitest');
+    const stored = new Map<string, string>([['gimpshop:myShapes', JSON.stringify([{ id: 'later', future: true }])]]);
+    vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value); } });
+    try {
+      const { myShapeFromPath, readMyShapes, removeMyShape, saveMyShape, saveMyShapeFromPath } = await import('@/ui/layout/myShapes');
+      const square = { subpaths: [{ closed: true, anchors: [{ x: 10, y: 10 }, { x: 50, y: 10 }, { x: 50, y: 30 }, { x: 10, y: 30 }] }] };
+      const shape = myShapeFromPath(square, 'Box', 'a');
+      expect(shape).toMatchObject({ aspect: 2, d: 'M0 0L200 0L200 100L0 100Z' });
+      expect(myShapeFromPath({ subpaths: [{ closed: false, anchors: [{ x: 0, y: 0 }, { x: 9, y: 9 }] }] }, 'Line', 'b')).toBeNull();
+      expect(saveMyShape(shape)).toBe('saved');
+      expect(readMyShapes().map((each) => each.name)).toEqual(['Box']);
+      expect(removeMyShape('a')).toBe(true);
+      expect(JSON.parse(stored.get('gimpshop:myShapes') ?? '[]')).toEqual([{ id: 'later', future: true }]);
+
+      // A 2,500-anchor curved closed path must not stack-overflow and must report too-complex, not nothing-closed.
+      const dense = {
+        subpaths: [{
+          closed: true,
+          anchors: Array.from({ length: 2500 }, (_, i) => {
+            const a = (i / 2500) * Math.PI * 2;
+            const x = 3000 + Math.cos(a) * 2000;
+            const y = 2000 + Math.sin(a) * 1500;
+            return { x, y, hIn: { x: x - 4, y }, hOut: { x: x + 4, y } };
+          }),
+        }],
+      };
+      expect(saveMyShapeFromPath(dense, 'Complex', 'c')).toBe('too-complex');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

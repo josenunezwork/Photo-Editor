@@ -251,7 +251,7 @@ export function zoomProbePoints(click: PromptPoint, width: number, height: numbe
  * The zoom steps for a mark: none unless it is a click whose full-frame answer is backdrop-like; then one window of
  * {@link PROMPT_ZOOM_CLICK_FRACTION} around the click, decoded at each ring probe ({@link zoomProbePoints}).
  */
-export function zoomPlan(mode: 'click' | 'stroke', decodes: readonly PromptPointsDecode[], width: number, height: number): PromptZoomStep[] {
+export function zoomPlan(mode: 'click' | 'part' | 'stroke', decodes: readonly PromptPointsDecode[], width: number, height: number): PromptZoomStep[] {
   if (mode !== 'click' || !decodes[0] || !clickIsBackdropLike(decodes, width, height)) return [];
   const click = decodes[0].point;
   return [{ window: zoomWindowAround(click, width, height, PROMPT_ZOOM_CLICK_FRACTION), lead: [click], prompts: zoomProbePoints(click, width, height).map((p) => [p]) }];
@@ -357,7 +357,7 @@ export function selectZoomThinPlane(click: PromptPoint, zooms: readonly PromptZo
 }
 
 /** The zoom answer as a 0/255 mask at `width` x `height`, or null to keep the full-frame answer. */
-export function resolveZoomMask(mode: 'click' | 'stroke', decodes: readonly PromptPointsDecode[], zooms: readonly PromptZoomDecode[], width: number, height: number): Uint8Array | null {
+export function resolveZoomMask(mode: 'click' | 'part' | 'stroke', decodes: readonly PromptPointsDecode[], zooms: readonly PromptZoomDecode[], width: number, height: number): Uint8Array | null {
   if (mode !== 'click' || !decodes[0] || !zooms.length) return null;
   const { choice } = selectZoomThinPlane(decodes[0].point, zooms, width, height);
   if (!choice) return null;

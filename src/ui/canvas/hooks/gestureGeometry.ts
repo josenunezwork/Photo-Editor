@@ -182,6 +182,13 @@ export function wordsOfShapeAt(document: EditorDocument, point: LocalPoint): Lay
   const words = top && shapeWithWords(document, top)?.text;
   return words && !layerHasLockedAncestry(document, words) ? words : null;
 }
+/** The QR code or barcode under `point`: a press between its dots counts, one on something that covers it does not. */
+export function codeLayerAtDocumentPoint(document: EditorDocument, point: LocalPoint): Layer | null {
+  const top = firstLayerAt(document, point, () => true);
+  const inside = ({ x, y, w, h }: RectShape) => point.x >= x && point.x <= x + w && point.y >= y && point.y <= y + h;
+  return document.layers.slice(top ? document.layers.indexOf(top) : 0).reverse()
+    .find((layer) => layer.vector?.code && layerHasVisibleAncestry(document, layer) && inside(layerContentBounds(layer))) ?? null;
+}
 /** Over nothing at all the picked layer stays picked, and a drag there moves it, as long as there is something to see move. */
 function pickedLayerOverNothing(document: EditorDocument, point: LocalPoint): Layer | null {
   const picked = activeLayerOf(document);

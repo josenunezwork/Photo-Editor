@@ -70,7 +70,7 @@ export function ComparePills({ percent, before, after, ask = false }: Readonly<{
       style={{ left: COMPARE_PILL_INSET_PX, top: COMPARE_PILL_INSET_PX, opacity: comparePillOpacity('before', x, width), transition: `opacity ${String(GROW_MS)}ms ${EASING}` }}>{before}</span>
     <span data-compare-pill="after" className={COMPARE_PILL_CLASS}
       style={{ right: COMPARE_PILL_INSET_PX, top: COMPARE_PILL_INSET_PX, opacity: comparePillOpacity('after', x, width), transition: `opacity ${String(GROW_MS)}ms ${EASING}` }}>
-      <span className="mr-1.5 inline-block size-1.5 rounded-full align-middle" style={{ background: ask ? 'var(--ask)' : 'var(--accent)' }} />{after}
+      <span className="mr-1.5 inline-block size-1.5 rounded-full align-middle" style={{ background: ask ? 'var(--ask)' : 'currentColor' }} />{after}
     </span>
   </div>;
 }
@@ -89,10 +89,52 @@ export function CompareDividerArt({ ask = false }: Readonly<{ ask?: boolean; }>)
 const KEY_STEP = 1;
 const KEY_STEP_FAST = 10;
 
+/** Arrows move the divider by 1, Shift+arrow and Page keys by 10, Home and End to the ends. */
+function moveByKey(event: KeyboardEvent<HTMLDivElement>, percent: number, onChange: (percent: number) => void): void {
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  const step = event.shiftKey ? KEY_STEP_FAST : KEY_STEP;
+  let next: number | null = null;
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') next = percent - step;
+  else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') next = percent + step;
+  else if (event.key === 'PageDown') next = percent - KEY_STEP_FAST;
+  else if (event.key === 'PageUp') next = percent + KEY_STEP_FAST;
+  else if (event.key === 'Home') next = 0;
+  else if (event.key === 'End') next = 100;
+  if (next === null) return;
+  event.preventDefault();
+  onChange(Math.min(100, Math.max(0, next)));
+}
+
+/**
+ * The divider of a stage without a slider under it. It covers the stage: a press anywhere brings the line there. The caller
+ * clips its two pictures at `percent`.
+ */
+export function CompareStageDivider({ label, percent, before, after, onChange }: Readonly<{
+  label: string; percent: number; before: ReactNode; after: ReactNode; onChange: (percent: number) => void;
+}>) {
+  const grabbed = useRef<number | null>(null);
+  const move = (event: PointerEvent<HTMLDivElement>) => {
+    const { left, width } = event.currentTarget.getBoundingClientRect();
+    onChange(clamp01((event.clientX - left) / width) * 100);
+  };
+  const down = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button > 0) return;
+    grabbed.current = event.pointerId;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    move(event);
+  };
+  return <div className="absolute inset-0 z-10 cursor-ew-resize touch-none select-none" onLostPointerCapture={() => { grabbed.current = null; }}
+    onPointerDown={down} onPointerMove={(event) => { if (grabbed.current === event.pointerId) move(event); }}>
+    <ComparePills after={after} before={before} percent={percent} />
+    <div aria-label={label} aria-orientation="horizontal" aria-valuemax={100} aria-valuemin={0} aria-valuenow={Math.round(percent)} className="group absolute inset-y-0 z-10 w-8 -translate-x-1/2 outline-none"
+      data-compare-stage-divider="true" onKeyDown={(event) => moveByKey(event, Math.round(percent), onChange)} role="slider" style={{ left: `${percent.toFixed(2)}%` }} tabIndex={0}><CompareDividerArt /></div>
+  </div>;
+}
+
 /**
  * The split slider under a compare stage: a track that is the whole stage in miniature, with the grip on it. It is
- * `role="slider"` named by `label` over 0..100 in whole steps; arrows move 1, Shift+arrow and Page keys move 10, Home and
- * End jump to the ends. A press or drag on the track sets the share. `onChange` fires on every move.
+ * `role="slider"` named by `label` over 0..100 in whole steps. A press or drag on the track sets the share. `onChange`
+ * fires on every move.
  */
 export function CompareSplitSlider({ label, value, valueText, onChange, ask = false }: Readonly<{
   label: string; value: number; valueText?: string; onChange: (value: number) => void; ask?: boolean;
@@ -114,24 +156,10 @@ export function CompareSplitSlider({ label, value, valueText, onChange, ask = fa
   };
   const move = (event: PointerEvent<HTMLDivElement>) => { if (dragging.current === event.pointerId) setFrom(event.clientX); };
   const end = (event: PointerEvent<HTMLDivElement>) => { if (dragging.current === event.pointerId) dragging.current = null; };
-  const key = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
-    const step = event.shiftKey ? KEY_STEP_FAST : KEY_STEP;
-    let next: number | null = null;
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') next = percent - step;
-    else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') next = percent + step;
-    else if (event.key === 'PageDown') next = percent - KEY_STEP_FAST;
-    else if (event.key === 'PageUp') next = percent + KEY_STEP_FAST;
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = 100;
-    if (next === null) return;
-    event.preventDefault();
-    onChange(Math.min(100, Math.max(0, next)));
-  };
   return <div role="slider" tabIndex={0} aria-label={label} aria-orientation="horizontal" aria-valuemin={0} aria-valuemax={100}
     aria-valuenow={percent} aria-valuetext={valueText} data-compare-split-slider="true"
     className="group relative flex h-7 min-w-0 flex-1 cursor-ew-resize touch-none select-none items-center outline-none [@media(pointer:coarse)]:h-11"
-    onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end} onKeyDown={key}>
+    onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end} onKeyDown={(event) => moveByKey(event, percent, onChange)}>
     <span ref={trackRef} aria-hidden="true" className="relative mx-3.5 block h-1 grow rounded-full bg-slider-track">
       <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${String(percent)}%`, background: `var(${ask ? '--ask' : '--accent'})`, opacity: 0.55 }} />
       <span className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2" style={{ left: `${String(percent)}%` }}><CompareGrip ask={ask} size={24} /></span>

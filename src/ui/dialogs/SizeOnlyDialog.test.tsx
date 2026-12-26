@@ -99,4 +99,31 @@ describe('Image Size resolution and resampling', () => {
     await user.click(action());
     expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ height: 810, width: 1080 });
   });
+  it('blocks Resize on zero, huge, or non-numeric width instead of offering a 1 px resize', async () => {
+    const { onSubmit, user } = openSize();
+    await retype(user, 'Width in pixels', '0');
+    expect(screen.getByRole('alert').textContent).toContain('at least 1 px');
+    expect(screen.queryByRole('button', { name: /^Resize to/ })).toBeNull();
+    expect(action(/^Resize$/).getAttribute('aria-disabled')).toBe('true');
+
+    await retype(user, 'Width in pixels', '999999');
+    expect(screen.getByRole('alert').textContent).toContain('at most');
+    expect(action(/^Resize$/).getAttribute('aria-disabled')).toBe('true');
+
+    await retype(user, 'Width in pixels', 'abc');
+    expect(screen.getByRole('alert').textContent).toContain('Enter a number');
+    expect(action(/^Resize$/).getAttribute('aria-disabled')).toBe('true');
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    await retype(user, 'Width in pixels', '1');
+    expect(result().textContent).toContain('< 0.1 MP');
+    expect(result().textContent).toContain('< 0.01');
+
+    // Reset after unchecking Resample restores pixels and Web width presets.
+    await user.click(screen.getByRole('checkbox', { name: 'Resample' }));
+    expect(screen.getByRole('radio', { name: 'Inches' }).getAttribute('aria-checked')).toBe('true');
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(screen.getByRole('radio', { name: 'Pixels' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: 'Set width to 1,080 px' })).toBeTruthy();
+  });
 });

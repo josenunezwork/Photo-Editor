@@ -34,7 +34,7 @@ async function renderStrip(req: Extract<MosaicWorkerReq, { kind: 'render-strip' 
   const ctx = canvas.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' });
   const tileCanvas = new OffscreenCanvas(64, 64);
   const tileCtx = tileCanvas.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' });
-  if (!ctx || !tileCtx) throw new Error('Canvas unavailable in Photo Mosaic worker.');
+  if (!ctx || !tileCtx) throw new Error('Could not draw the mosaic.');
 
   ctx.fillStyle = MOSAIC_GAP_FILL;
   ctx.fillRect(0, 0, req.outputWidth, req.stripHeight);
@@ -92,7 +92,7 @@ self.onmessage = async ({ data: req }: MessageEvent<MosaicWorkerReq>) => {
     if (req.kind === 'analyze-batch') {
       const ac = new OffscreenCanvas(96, 96), actx = ac.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' });
       const tc = new OffscreenCanvas(72, 72), tctx = tc.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' });
-      if (!actx || !tctx) throw new Error('Canvas unavailable in worker.');
+      if (!actx || !tctx) throw new Error('Could not read photos.');
       const photos: AnalyzedPhotoResult[] = [], transfer: Transferable[] = [];
       let skipped = 0;
       for (let i = 0; i < req.items.length; i += 1) {
@@ -155,6 +155,6 @@ self.onmessage = async ({ data: req }: MessageEvent<MosaicWorkerReq>) => {
       self.postMessage({ kind: 'ok', requestId: req.requestId } satisfies MosaicWorkerRes);
     }
   } catch (error) {
-    self.postMessage({ kind: 'error', requestId: req.requestId, message: error instanceof Error ? error.message : 'Photo Mosaic worker failed.' } satisfies MosaicWorkerRes);
+    self.postMessage({ kind: 'error', requestId: req.requestId, message: error instanceof Error ? error.message : 'Photo Mosaic could not finish.' } satisfies MosaicWorkerRes);
   }
 };

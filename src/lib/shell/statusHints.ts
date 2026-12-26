@@ -47,6 +47,7 @@ export interface StatusHintContext {
   /** Select > Transform Selection has the canvas, whatever the tool. */
   transformingSelection?: boolean;
   findingSpecks?: boolean;
+  changingWords?: 'closed' | 'picking' | 'editing';
   /** True while a rotate drag is held: the idle hint would still tell the person to drag a corner. */
   transformRotating?: boolean;
   /**

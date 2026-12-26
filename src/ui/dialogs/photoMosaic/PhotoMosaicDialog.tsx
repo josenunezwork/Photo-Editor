@@ -9,6 +9,7 @@ import {
 import { PhotoMosaicWorkerClient, type AnalyzedPhotoResult } from '@/lib/image/photoMosaic/photoMosaicWorkerClient';
 import type { LibraryProject } from '@/lib/library/types';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useDialogVisit } from '@/ui/dialogs/useDialogVisit';
 import { NewPhotoMosaic } from '@/ui/icons/glyphs/file';
@@ -31,11 +32,16 @@ const SHAPE_ITEMS = [{ value: 'square', label: 'Square' }, { value: '3:2', label
 const isAbort = (err: unknown) => err instanceof DOMException && err.name === 'AbortError';
 
 function buildThumb(p: AnalyzedPhotoResult): StageThumbnail {
-  const canvas = document.createElement('canvas');
-  canvas.width = p.thumbWidth; canvas.height = p.thumbHeight;
-  canvas.getContext('2d', { colorSpace: 'srgb' })?.putImageData(new ImageData(new Uint8ClampedArray(p.thumbRgba), p.thumbWidth, p.thumbHeight), 0, 0);
+  let canvas: HTMLCanvasElement | null = null;
   let url: string | null | undefined;
-  return { photoId: p.photoId, width: p.thumbWidth, height: p.thumbHeight, canvas, getDataUrl: () => (url !== undefined ? url : (url = canvas.toDataURL('image/jpeg', 0.82))) };
+  const getCanvas = () => {
+    if (canvas) return canvas;
+    canvas = document.createElement('canvas');
+    canvas.width = p.thumbWidth; canvas.height = p.thumbHeight;
+    canvas.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' })?.putImageData(new ImageData(new Uint8ClampedArray(p.thumbRgba), p.thumbWidth, p.thumbHeight), 0, 0);
+    return canvas;
+  };
+  return { photoId: p.photoId, width: p.thumbWidth, height: p.thumbHeight, getCanvas, getDataUrl: () => (url !== undefined ? url : (url = getCanvas().toDataURL('image/jpeg', 0.82))) };
 }
 
 function TileInspector({ onClose, onRestore, onSwap, photos, plan, sourcesById, thumbnailsById, tileIndex }: {
@@ -48,9 +54,10 @@ function TileInspector({ onClose, onRestore, onSwap, photos, plan, sourcesById, 
   const alts = useMemo(() => findAlternativePhotosForTile(plan, photos, tileIndex, 8), [photos, plan, tileIndex]);
 
   useEffect(() => {
-    if (!current) { setSharpUrl(null); return; }
+    setSharpUrl(null);
+    if (!current) return;
     const src = sourcesById.get(current.photoId);
-    if (!src) { setSharpUrl(null); return; }
+    if (!src) return;
     let cancelled = false, objUrl: string | null = null;
     void src.loadFullBlob().then((blob) => { if (!cancelled) { objUrl = URL.createObjectURL(blob); setSharpUrl(objUrl); } }).catch(() => undefined);
     return () => { cancelled = true; if (objUrl) URL.revokeObjectURL(objUrl); };
@@ -83,7 +90,7 @@ function TileInspector({ onClose, onRestore, onSwap, photos, plan, sourcesById, 
           {alts.map(({ photoIndex }) => {
             const c = photos[photoIndex]!, url = thumbnailsById.get(c.photoId)?.getDataUrl();
             return (
-              <button aria-label={`Swap with ${c.name}`} className="focus-ring aspect-square overflow-hidden rounded-inner bg-canvas shadow-[0_0_0_1px_var(--hairline)] transition-transform duration-[var(--mo-hover)] ease-pro hover:scale-[1.03] hover:shadow-[0_0_0_1.5px_var(--door)]"
+              <button aria-label={`Swap with ${c.name}`} className="focus-ring aspect-square overflow-hidden rounded-inner bg-canvas shadow-[0_0_0_1px_var(--hairline)] transition-transform duration-[var(--mo-hover)] ease-pro hover:scale-[1.03] hover:shadow-[0_0_0_1.5px_var(--text-primary)]"
                 data-mosaic-swap-candidate={photoIndex} key={c.photoId} onClick={() => onSwap(tileIndex, photoIndex)} title={c.name} type="button">
                 {url ? <img alt="" className="block h-full w-full object-cover" draggable={false} src={url} /> : null}
               </button>
@@ -154,11 +161,11 @@ function PhotoMosaicBody({ chooseFolderRef, chooseTargetRef, onBusyChange, onDon
   }, [busy, projectsOpen, selectedTile]);
 
   useEffect(() => {
-    let cancelled = false;
-    void listMosaicProjects().then((list) => { if (!cancelled) setProjects(list); });
-    void loadActiveTabTarget(actions).then((decoded) => { if (!cancelled && !manualPickRef.current && decoded) setTarget(decoded); })
-      .catch(() => undefined).finally(() => { if (!cancelled) setLoadingTarget(false); });
-    return () => { cancelled = true; };
+    const ctrl = new AbortController();
+    void listMosaicProjects().then((list) => { if (!ctrl.signal.aborted) setProjects(list); });
+    void loadActiveTabTarget(actions, ctrl.signal).then((decoded) => { if (!ctrl.signal.aborted && !manualPickRef.current && decoded) setTarget(decoded); })
+      .catch(() => undefined).finally(() => { if (!ctrl.signal.aborted) setLoadingTarget(false); });
+    return () => { ctrl.abort(); };
   }, [actions]);
 
   const descriptors = useMemo<readonly MosaicPhotoDescriptor[]>(() => analyzed.map((p) => {
@@ -398,6 +405,7 @@ function PhotoMosaicBody({ chooseFolderRef, chooseTargetRef, onBusyChange, onDon
 
 export function PhotoMosaicDialog({ onOpenChange, open }: { readonly onOpenChange: (open: boolean) => void; readonly open: boolean }) {
   const visit = useDialogVisit(open);
+  const hasOpenDoc = useEditorStore((state) => Boolean(state.document));
   const chooseFolderRef = useRef<HTMLButtonElement>(null), chooseTargetRef = useRef<HTMLButtonElement>(null);
   const [subtitle, setSubtitle] = useState('Build one picture out of many photos');
   const [footer, setFooter] = useState<React.ReactNode>(null);
@@ -405,7 +413,7 @@ export function PhotoMosaicDialog({ onOpenChange, open }: { readonly onOpenChang
   const [hasSubLayer, setHasSubLayer] = useState(false);
   return (
     <Dialog dismissable={!busy} escapeDismissable={!busy && !hasSubLayer} footer={footer} icon={NewPhotoMosaic}
-      initialFocusRef={chooseFolderRef as RefObject<HTMLElement>} onOpenChange={onOpenChange} open={open}
+      initialFocusRef={(hasOpenDoc ? chooseFolderRef : chooseTargetRef) as RefObject<HTMLElement>} onOpenChange={onOpenChange} open={open}
       showCloseButton={!busy} subtitle={subtitle} surfaceWidthClass={DIALOG_WIDTH} title="Photo Mosaic" tone="tool">
       <PhotoMosaicBody chooseFolderRef={chooseFolderRef} chooseTargetRef={chooseTargetRef} key={visit}
         onBusyChange={setBusy} onDone={() => onOpenChange(false)} onSubLayerChange={setHasSubLayer} onSubtitle={setSubtitle} registerFooter={setFooter} />

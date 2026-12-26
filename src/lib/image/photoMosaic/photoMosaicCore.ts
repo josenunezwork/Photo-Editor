@@ -1,4 +1,5 @@
 import { srgbToLinearChannel } from '@/lib/color/color';
+import { oklabOf } from '@/lib/color/oklab';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
 
 export async function decodeResizedBitmap(blob: Blob, maxEdge: number, resizeQuality: ResizeQuality = 'high') {
@@ -172,15 +173,10 @@ function compute3x3(px: Uint8Array, w: number, h: number, ch: 3 | 4, sx: number,
       if (isHex && !isInsidePointyHex(u * 2 - 1, v * 2 - 1)) continue;
       const cell = gy * 3 + Math.min(2, Math.floor(u * 3)), ix = Math.max(0, Math.min(w - 1, Math.floor(sx + u * sw)));
       const [r, g, b] = readRgb(px, (iy * w + ix) * ch, ch);
-      const rl = SRGB_TO_LIN[r & 255]!, gl = SRGB_TO_LIN[g & 255]!, bl = SRGB_TO_LIN[b & 255]!;
-      const l3 = Math.cbrt(0.4122214708 * rl + 0.5363325363 * gl + 0.0514459929 * bl);
-      const m3 = Math.cbrt(0.2119034982 * rl + 0.6806995451 * gl + 0.1073969566 * bl);
-      const s3 = Math.cbrt(0.0883024619 * rl + 0.2817188376 * gl + 0.6299787005 * bl);
+      const [okL, okA, okB] = oklabOf(SRGB_TO_LIN[r & 255]!, SRGB_TO_LIN[g & 255]!, SRGB_TO_LIN[b & 255]!);
       const b6 = cell * 6;
       sum[b6]! += r; sum[b6 + 1]! += g; sum[b6 + 2]! += b;
-      sum[b6 + 3]! += 0.2104542553 * l3 + 0.7936177850 * m3 - 0.0040720468 * s3;
-      sum[b6 + 4]! += 1.9779984951 * l3 - 2.4285922050 * m3 + 0.4505937099 * s3;
-      sum[b6 + 5]! += 0.0259040371 * l3 + 0.7827717662 * m3 - 0.8086757660 * s3;
+      sum[b6 + 3]! += okL; sum[b6 + 4]! += okA; sum[b6 + 5]! += okB;
       cnt[cell]! += 1;
     }
   }

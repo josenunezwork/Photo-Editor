@@ -16,8 +16,8 @@ import type { ToolOptionsGroupId } from './toolOptionsOverflow';
 export const GHOST_OPTION_BUTTON_CLASS =
   'btn btn-ghost focus-ring mo-press h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary aria-pressed:bg-accent-surface-strong aria-pressed:text-primary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary';
 
-/** Inside More, a control that prints its own name sets it in the row's caption column (w-20 and its gap), under the other captions. */
-export const MORE_OWN_LABEL_CLASS = '[[data-options-more-content]_&]:-ml-[92px] [[data-options-more-content]_&]:w-[84px] [[data-options-more-content]_&]:pl-0 [[data-options-more-content]_&]:text-left';
+/** Inside More, a row whose own control prints its name (`moreRowsWithOwnLabel`) sets it in the row's caption column (w-20 and its gap), under the other captions. */
+export const MORE_OWN_LABEL_CLASS = '[[data-options-more-own-label]_&]:-ml-[92px] [[data-options-more-own-label]_&]:w-[84px] [[data-options-more-own-label]_&]:pl-0 [[data-options-more-own-label]_&]:text-left';
 
 /** The Mac keyboard labels the key Option; elsewhere it reads Alt. */
 function altModifierWord(platform?: string): 'Option' | 'Alt' {
@@ -59,9 +59,15 @@ export const toolOptionsBarCopy = {
    */
   moreRowsWithOwnLabel: new Set<ToolOptionsGroupId>([
     'paint-smoothing', 'paint-spacing', 'paint-tip-angle', 'paint-flow', 'paint-opacity', 'paint-hardness',
-    'selection-feather', 'wand-feather', 'text-tracking', 'text-line-height',
+    'selection-feather', 'wand-feather', 'text-tracking', 'text-line-height', 'text-bend',
     'gradient-reverse', 'gradient-dither', 'wand-edge', 'wand-preview', 'bucket-edge', 'move-align', 'move-size',
   ]),
+  /** For a path drawn with the Pen, and for a shape. */
+  textOnPath: {
+    label: 'Put Text on This Path',
+    tooltip: 'Add words that follow this line',
+    notLoaded: 'Put Text on This Path did not load. Check your connection, then try again.',
+  },
   /** The colors of the next shape or path. */
   vectorColors: {
     fill: { label: 'Fill color', tooltip: 'Fill of the next shape or path' },
@@ -82,6 +88,7 @@ export const toolOptionsBarCopy = {
       fillOff: 'Disable vector fill',
       fillOn: 'Enable vector fill',
       heads: 'Edit arrowheads',
+      ready: 'Edit shape',
       strokeColor: 'Edit vector stroke color',
       strokeOff: 'Disable vector stroke',
       strokeOn: 'Enable vector stroke',
@@ -110,6 +117,7 @@ export const toolOptionsBarCopy = {
     'text-line-height': 'Line height',
     'text-style-preset': 'Style',
     'text-readable': 'Readable',
+    'text-bend': 'Bend',
     'text-alignment': 'Alignment',
     'text-emphasis': 'Bold, italic',
     'text-weight': 'Weight',

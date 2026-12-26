@@ -21,7 +21,7 @@ Every color field in the app opens the same window.
 - Drag in the big field for brightness and strength, and in the strip for the hue.
 - Or type a value: Hex, RGB, HSL or Lab. A name such as `tomato` works as well.
 - The two halves of the field show the old and the new color. Click the old one to go back.
-- Below are your recent colors, your palette and the colors of your [brand kits](project-hub.md#brand-kits).
+- Below are your recent colors, your palette, ready swatches, the colors in the photo and your [brand kits](project-hub.md#brand-kits).
 - **Enter** or a click outside keeps the color, **Esc** drops it.
 
 ## The Color panel

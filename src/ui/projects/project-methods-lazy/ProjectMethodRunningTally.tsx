@@ -60,7 +60,7 @@ export function ProjectMethodRunningSplit({ completed, total, ready, needsCheck,
     </div>
     <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] tabular-nums text-secondary" data-project-method-running-legend="true">
       <li className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-2 w-2 rounded-[2px] bg-primary" />{COPY.ready(ready)}</li>
-      <li className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-2 w-2 rounded-[2px] bg-warn" />{COPY.needsCheck(needsCheck)}</li>
+      <li className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-2.5 w-2 rounded-[2px] bg-control" />{COPY.needsCheck(needsCheck)}</li>
       {/* Settled shares the done ink and retried is not a share of the arches, so neither carries a separate swatch. */}
       {settled ? <li>{COPY.settled(settled)}</li> : null}
       {retried ? <li data-project-method-running-retried="true">{COPY.retried(retried)}</li> : null}
@@ -85,7 +85,7 @@ export function ProjectMethodRunningReasons({ holdReasons, limit = DEFAULT_REASO
         key={row.key} ref={refFor(row.key)}>
         <span className="truncate text-[12px] text-primary" title={row.title}>{row.title}</span>
         <span aria-hidden="true" className="relative block h-[3px] w-full rounded-full bg-[var(--control-track-fill)]">
-          <span className="absolute inset-y-0 left-0 w-full origin-left rounded-full bg-warn" data-project-method-running-reason-bar="true"
+          <span className="absolute inset-y-0 left-0 w-full origin-left rounded-full bg-control" data-project-method-running-reason-bar="true"
             style={{
               transform: `scaleX(${Math.max(row.count / largest, MIN_REASON_BAR_PX / 96)})`,
               transition: reduced ? 'none' : `transform ${MOTION_MS.enter}ms ${MOTION_EASE.settle}`,

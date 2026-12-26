@@ -1,5 +1,6 @@
 import { downloadBlob } from '@/lib/export/exportFormats';
-import { FOREIGN_IMAGE_EXTENSIONS, hasForeignImageExtension, toBrowserDecodableImageFile } from '@/lib/image/foreignImageFormat';
+import { FOREIGN_IMAGE_EXTENSIONS, hasForeignImageExtension } from '@/lib/image/foreignImageFormat';
+import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { isRasterImageFileName, RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
 import {
   decodeResizedBitmap, MOSAIC_MAX_PRINT_EDGE, type MosaicPhotoDescriptor, type MosaicPlan, type MosaicSettings,
@@ -12,12 +13,13 @@ import { projectDocumentToFile } from '@/lib/library/projectDocuments';
 import { readCachedProjectThumbnail } from '@/lib/library/projectThumbnailCache';
 import type { LibraryProject } from '@/lib/library/types';
 import { pickDirectory, pickSaveFile, scanOpenableFilesInDirectory, supportsDirectoryPicker, supportsSaveFilePicker } from '@/lib/platform/fsAccess';
-import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { useEditorStore } from '@/state/editorStore';
+import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { NEW_WORK_OPEN_OPTIONS } from '@/ui/canvas/hooks/documentIoContracts';
+import { preparePhotoFile } from '@/ui/dialogs/multiPhotoDocument';
 
 export const MOSAIC_PHOTO_ACCEPT = ['image/*', ...RASTER_IMAGE_EXTENSIONS, ...FOREIGN_IMAGE_EXTENSIONS].join(',');
 
@@ -58,14 +60,39 @@ const isSupportedPhoto = (name: string, type = '') =>
   !name.startsWith('.') && (isRasterImageFileName(name) || hasForeignImageExtension(name) || (type.startsWith('image/') && !type.includes('svg')));
 
 async function normalizeFile(file: File, signal?: AbortSignal): Promise<Blob> {
-  if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-  return hasForeignImageExtension(file.name) ? toBrowserDecodableImageFile(file, { systemImage: getPlatformHost().image }) : file;
+  const sig = signal ?? new AbortController().signal;
+  if (sig.aborted) throw new DOMException('Cancelled', 'AbortError');
+  return (await preparePhotoFile(file, sig)).file;
 }
 
-export async function decodeTargetImage(blob: Blob, name: string, signal?: AbortSignal): Promise<MosaicTargetImage> {
+function finalizeTargetCanvas(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, name: string, width: number, height: number): MosaicTargetImage {
+  const aw = canvas.width, ah = canvas.height;
+  const raw = ctx.getImageData(0, 0, aw, ah).data;
+  let hasAlpha = false, lumaSum = 0, opaque = 0;
+  for (let i = 0; i < raw.length; i += 4) {
+    if (raw[i + 3]! < 245) hasAlpha = true;
+    if (raw[i + 3]! > 64) { lumaSum += 0.299 * raw[i]! + 0.587 * raw[i + 1]! + 0.114 * raw[i + 2]!; opaque += 1; }
+  }
+  if (hasAlpha) {
+    ctx.globalCompositeOperation = 'destination-over';
+    ctx.fillStyle = (opaque > 0 ? lumaSum / opaque : 128) < 145 ? '#ffffff' : '#18181b';
+    ctx.fillRect(0, 0, aw, ah);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  const analysisRgba = new Uint8Array(ctx.getImageData(0, 0, aw, ah).data);
+  return { name, width, height, previewUrl: canvas.toDataURL('image/jpeg', 0.9), analysisWidth: aw, analysisHeight: ah, analysisRgba };
+}
+
+export async function decodeTargetImage(
+  blob: Blob,
+  name: string,
+  signal?: AbortSignal,
+  overrideDims?: { readonly width: number; readonly height: number },
+): Promise<MosaicTargetImage> {
   const prepared = blob instanceof File ? await normalizeFile(blob, signal) : blob;
   const { bitmap, width, height } = await decodeResizedBitmap(prepared, 960);
   try {
+    const outW = overrideDims?.width ?? width, outH = overrideDims?.height ?? height;
     const s = Math.min(1, 960 / Math.max(width, height));
     const aw = Math.max(16, Math.round(width * s)), ah = Math.max(16, Math.round(height * s));
     const canvas = document.createElement('canvas');
@@ -73,32 +100,43 @@ export async function decodeTargetImage(blob: Blob, name: string, signal?: Abort
     const ctx = canvas.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' });
     if (!ctx) throw new Error('Could not prepare the main picture.');
     ctx.drawImage(bitmap, 0, 0, aw, ah);
-    const raw = ctx.getImageData(0, 0, aw, ah).data;
-    let hasAlpha = false, lumaSum = 0, opaque = 0;
-    for (let i = 0; i < raw.length; i += 4) {
-      if (raw[i + 3]! < 245) hasAlpha = true;
-      if (raw[i + 3]! > 64) { lumaSum += 0.299 * raw[i]! + 0.587 * raw[i + 1]! + 0.114 * raw[i + 2]!; opaque += 1; }
-    }
-    if (hasAlpha) {
-      ctx.globalCompositeOperation = 'destination-over';
-      ctx.fillStyle = (opaque > 0 ? lumaSum / opaque : 128) < 145 ? '#ffffff' : '#18181b';
-      ctx.fillRect(0, 0, aw, ah);
-      ctx.globalCompositeOperation = 'source-over';
-    }
-    const analysisRgba = new Uint8Array(ctx.getImageData(0, 0, aw, ah).data);
-    return { name, width, height, previewUrl: canvas.toDataURL('image/jpeg', 0.9), analysisWidth: aw, analysisHeight: ah, analysisRgba };
+    return finalizeTargetCanvas(canvas, ctx, name, outW, outH);
   } finally { try { bitmap.close(); } catch { /* closed */ } }
 }
 
-export async function loadActiveTabTarget(actions: CanvasActions | null): Promise<MosaicTargetImage | null> {
+export async function loadActiveTabTarget(actions: CanvasActions | null, signal?: AbortSignal): Promise<MosaicTargetImage | null> {
+  flushPendingRasterCommit();
   const { tabs, activeTabId } = useDocumentTabsStore.getState();
   const tab = tabs.find((t) => t.id === activeTabId && t.session?.document) ?? tabs.find((t) => t.session?.document);
   if (!tab) return null;
   const name = tab.displayTitle ?? tab.title;
+  const liveDoc = tab.id === activeTabId ? (useEditorStore.getState().document ?? tab.session?.document) : tab.session?.document;
+  if (liveDoc && tab.id === activeTabId) {
+    const renderer = shopReadyPort()?.renderer();
+    if (renderer && !renderer.isContextLost()) {
+      await awaitPendingFullResolutionUpgrade(liveDoc.id);
+      if (signal?.aborted) return null;
+      const sample = await renderer.captureCompositeSampleAsync(liveDoc, 960, signal, undefined, true).catch(() => null);
+      if (signal?.aborted) return null;
+      if (sample && sample.width > 0 && sample.height > 0) {
+        const canvas = document.createElement('canvas');
+        canvas.width = sample.width; canvas.height = sample.height;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' });
+        if (ctx) {
+          const copy = new Uint8ClampedArray(sample.width * sample.height * 4);
+          copy.set(sample.data.subarray(0, copy.length));
+          ctx.putImageData(new ImageData(copy, sample.width, sample.height), 0, 0);
+          return finalizeTargetCanvas(canvas, ctx, name, liveDoc.width, liveDoc.height);
+        }
+      }
+    }
+  }
   const file = (await actions?.photoLayouts?.readPhotos([tab.id]))?.files[0];
-  if (file) return decodeTargetImage(file, name);
+  if (signal?.aborted) return null;
+  if (file) return decodeTargetImage(file, name, signal);
   const blob = tab.preview ? dataUrlToBlob(tab.preview) : null;
-  return blob ? decodeTargetImage(blob, name) : null;
+  const dims = liveDoc ? { width: liveDoc.width, height: liveDoc.height } : undefined;
+  return blob ? decodeTargetImage(blob, name, signal, dims) : null;
 }
 
 export async function listMosaicProjects(): Promise<readonly LibraryProject[]> {
@@ -225,7 +263,7 @@ async function streamPngStrips(ctx: MosaicRenderContext, width: number, height: 
   const stripH = Math.max(32, Math.min(256, Math.floor(3_000_000 / Math.max(1, width)))), total = Math.ceil(height / stripH);
   const cachedIds = new Set<string>();
   const writeReply = async (reply: Awaited<ReturnType<PhotoMosaicWorkerClient['send']>>) => {
-    if (reply.kind !== 'strip-result') throw new Error('Unexpected PNG worker reply.');
+    if (reply.kind !== 'strip-result') throw new Error('Could not save the PNG.');
     if (reply.cachedPhotoIds) { cachedIds.clear(); reply.cachedPhotoIds.forEach((id) => cachedIds.add(id)); }
     for (const buf of reply.pngChunks ?? []) await onChunk(new Uint8Array(buf));
     return reply.totalBytesWritten ?? 0;
@@ -272,7 +310,7 @@ export async function exportMosaicPrintPdf(ctx: MosaicRenderContext, paper: Mosa
           kind: 'render-strip', requestId, outputWidth: wPx, outputHeight: layout.artworkHeightPx, stripY: yPx, stripHeight: hPx,
           shape: ctx.settings.shape, gapRatio: ctx.settings.gapRatio, tintStrength: ctx.settings.tintStrength, mode: 'jpeg', tiles,
         }), { signal: ctx.signal });
-        if (reply.kind !== 'strip-result' || !reply.jpeg) throw new Error('Mosaic PDF band failed.');
+        if (reply.kind !== 'strip-result' || !reply.jpeg) throw new Error('Could not save the PDF.');
         if (reply.cachedPhotoIds) { cachedIds.clear(); reply.cachedPhotoIds.forEach((id) => cachedIds.add(id)); }
         return new Uint8Array(reply.jpeg);
       },

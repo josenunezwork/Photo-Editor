@@ -61,6 +61,8 @@ color. Each photo stays its own layer in its own frame, so you can replace or mo
 
 **File ▸ New Photo Mosaic…** builds one large picture out of thirty or more photos from a project or a folder, with square, 3:2 or hexagon tiles, tile clicking to swap any photo, and print export up to 20,000 pixels or as an A2 or A1 PDF.
 
+**File ▸ Join into a Panorama…** joins two to eight overlapping photos, taken from one spot, into one wide picture. In a project, choose the photos first and find it under **More**.
+
 To play without a photo of your own, open the **Sample photo** on the start page. Pro has more under **File ▸ Samples**.
 
 ## Put one photo into another

@@ -13,7 +13,7 @@ import { decodeResizedBitmap, type MosaicSourcePhotoEntry } from './photoMosaicI
 
 export interface StageThumbnail {
   readonly photoId: string; readonly width: number; readonly height: number;
-  readonly canvas: HTMLCanvasElement; readonly getDataUrl: () => string | null;
+  readonly getCanvas: () => HTMLCanvasElement; readonly getDataUrl: () => string | null;
 }
 
 interface Props {
@@ -43,9 +43,11 @@ export function PhotoMosaicStage({
   const sharpCacheRef = useRef(new Map<string, ImageBitmap>());
   const inFlightRef = useRef(new Set<string>());
   const queueRef = useRef<string[]>([]);
+  const tickTimerRef = useRef<number | null>(null);
   const sourcesRef = useRef(sourcesById);
   sourcesRef.current = sourcesById;
   const scratchRef = useRef<HTMLCanvasElement | null>(null);
+  const backRef = useRef<HTMLCanvasElement | null>(null);
   const targetImgRef = useRef<HTMLImageElement | null>(null);
   const dragRef = useRef<{ id: number; sx: number; sy: number; px: number; py: number; moved: boolean } | null>(null);
 
@@ -57,7 +59,11 @@ export function PhotoMosaicStage({
 
   useEffect(() => {
     const cache = sharpCacheRef.current, inflight = inFlightRef.current, queue = queueRef.current;
-    return () => { for (const bmp of cache.values()) { try { bmp.close(); } catch { /* closed */ } } cache.clear(); inflight.clear(); queue.length = 0; };
+    return () => {
+      if (tickTimerRef.current !== null) { window.clearTimeout(tickTimerRef.current); tickTimerRef.current = null; }
+      for (const bmp of cache.values()) { try { bmp.close(); } catch { /* closed */ } }
+      cache.clear(); inflight.clear(); queue.length = 0;
+    };
   }, []);
 
   useEffect(() => {
@@ -106,6 +112,14 @@ export function PhotoMosaicStage({
     });
   }, [clampPan, stage.h, stage.w]);
 
+  const scheduleSharpRepaint = useCallback(() => {
+    if (tickTimerRef.current !== null) return;
+    tickTimerRef.current = window.setTimeout(() => {
+      tickTimerRef.current = null;
+      setTick((v) => v + 1);
+    }, 64);
+  }, []);
+
   const pumpSharp = useCallback(() => {
     const cache = sharpCacheRef.current, inflight = inFlightRef.current, queue = queueRef.current;
     while (inflight.size < 3 && queue.length > 0) {
@@ -118,78 +132,118 @@ export function PhotoMosaicStage({
         if (sourcesRef.current.get(id) !== src) { bitmap.close(); return; }
         cache.set(id, bitmap);
         while (cache.size > 120) { const old = cache.keys().next().value; if (!old) break; const b = cache.get(old); cache.delete(old); try { b?.close(); } catch { /* closed */ } }
-        setTick((v) => v + 1);
+        scheduleSharpRepaint();
       }).catch(() => undefined).finally(() => { inflight.delete(id); pumpSharp(); });
     }
-  }, []);
+  }, [scheduleSharpRepaint]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.max(1, Math.round(stage.w * dpr)); canvas.height = Math.max(1, Math.round(stage.h * dpr));
-    const ctx = canvas.getContext('2d', { colorSpace: 'srgb' });
+    const pw = Math.max(1, Math.round(stage.w * dpr)), ph = Math.max(1, Math.round(stage.h * dpr));
+    if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
+    const ctx = canvas.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' });
     if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, stage.w, stage.h);
     if (!activePlan || (showOriginal && targetImgRef.current)) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, stage.w, stage.h);
       if (targetImgRef.current) ctx.drawImage(targetImgRef.current, drawRect.x, drawRect.y, drawRect.w, drawRect.h);
       return;
     }
 
-    ctx.save();
-    ctx.beginPath(); ctx.rect(drawRect.x, drawRect.y, drawRect.w, drawRect.h); ctx.clip();
-    ctx.fillStyle = MOSAIC_GAP_FILL; ctx.fillRect(drawRect.x, drawRect.y, drawRect.w, drawRect.h);
+    if (!backRef.current) backRef.current = document.createElement('canvas');
+    const back = backRef.current;
+    if (back.width !== pw || back.height !== ph) { back.width = pw; back.height = ph; }
+    const bCtx = back.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' });
+    if (!bCtx) return;
+
+    bCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    bCtx.clearRect(0, 0, stage.w, stage.h);
+    bCtx.save();
+    bCtx.beginPath(); bCtx.rect(drawRect.x, drawRect.y, drawRect.w, drawRect.h); bCtx.clip();
+    bCtx.fillStyle = MOSAIC_GAP_FILL; bCtx.fillRect(drawRect.x, drawRect.y, drawRect.w, drawRect.h);
+
     if (!scratchRef.current) scratchRef.current = document.createElement('canvas');
     const scratch = scratchRef.current, sCtx = scratch.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' });
     const aspect = tileShapeAspect(settings.shape), wantSharp: string[] = [], wantSet = new Set<string>();
-
+    const visible: number[] = [];
     for (let i = 0; i < activePlan.cells.length; i += 1) {
       const cell = activePlan.cells[i]!, cx = drawRect.x + cell.x * drawRect.w, cy = drawRect.y + cell.y * drawRect.h;
-      const cw = cell.w * drawRect.w, ch = cell.h * drawRect.h;
-      if (cx + cw < -2 || cx > stage.w + 2 || cy + ch < -2 || cy > stage.h + 2) continue;
-      const photo = photos[activePlan.assignments[i]!.photoIndex], target = activePlan.targetTiles[i];
-      if (!photo || !target) continue;
-
-      const deviceEdge = Math.max(cw, ch) * dpr, sharpBmp = sharpCacheRef.current.get(photo.photoId);
-      if (sharpBmp) { sharpCacheRef.current.delete(photo.photoId); sharpCacheRef.current.set(photo.photoId, sharpBmp); }
-      else if (deviceEdge >= 42 && !wantSet.has(photo.photoId) && wantSharp.length < 48) { wantSet.add(photo.photoId); wantSharp.push(photo.photoId); }
-
-      const thumb = thumbnailsById.get(photo.photoId), drawable: CanvasImageSource | null = sharpBmp ?? thumb?.canvas ?? null;
-      const srcW = sharpBmp ? sharpBmp.width : (thumb?.width ?? 0), srcH = sharpBmp ? sharpBmp.height : (thumb?.height ?? 0);
-      if (!drawable || srcW < 1 || srcH < 1) continue;
-      const crop = computeCoverCropRect(srcW, srcH, aspect, photo.cropX, photo.cropY);
-
-      let tileSrc: CanvasImageSource = drawable, tinted = false;
-      if (settings.tintStrength > 0.001 && sCtx) {
-        const rw = Math.max(4, Math.min(420, Math.ceil(cw * dpr))), rh = Math.max(4, Math.min(420, Math.ceil(ch * dpr)));
-        scratch.width = rw; scratch.height = rh;
-        sCtx.imageSmoothingEnabled = true; sCtx.imageSmoothingQuality = deviceEdge >= 42 ? 'high' : 'medium';
-        sCtx.drawImage(drawable, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, rw, rh);
-        const img = sCtx.getImageData(0, 0, rw, rh);
-        applyPhotographicTileTint(img.data, rw, rh, target.srgb3x3, settings.tintStrength);
-        sCtx.putImageData(img, 0, 0); tileSrc = scratch; tinted = true;
-      }
-
-      if (settings.shape === 'hexagon') {
-        const verts = insetHexPixelVertices(cell, drawRect.w, drawRect.h, settings.gapRatio);
-        if (verts.length === 6) {
-          ctx.save(); ctx.beginPath(); ctx.moveTo(drawRect.x + verts[0]!.x, drawRect.y + verts[0]!.y);
-          for (let v = 1; v < 6; v += 1) ctx.lineTo(drawRect.x + verts[v]!.x, drawRect.y + verts[v]!.y);
-          ctx.closePath(); ctx.clip();
-          if (tinted) ctx.drawImage(tileSrc, cx, cy, cw, ch);
-          else ctx.drawImage(tileSrc, crop.sx, crop.sy, crop.sw, crop.sh, cx, cy, cw, ch);
-          ctx.restore();
-        }
-      } else {
-        const box = insetTilePixelBox(cell, drawRect.w, drawRect.h, settings.gapRatio);
-        if (tinted) ctx.drawImage(tileSrc, drawRect.x + box.x, drawRect.y + box.y, box.w, box.h);
-        else ctx.drawImage(tileSrc, crop.sx, crop.sy, crop.sw, crop.sh, drawRect.x + box.x, drawRect.y + box.y, box.w, box.h);
-      }
+      if (cx + cell.w * drawRect.w < -2 || cx > stage.w + 2 || cy + cell.h * drawRect.h < -2 || cy > stage.h + 2) continue;
+      visible.push(i);
     }
-    ctx.restore();
-    queueRef.current = wantSharp;
-    if (wantSharp.length > 0) pumpSharp();
+
+    let cursor = 0, cancelled = false, rafId = 0, clipped = true;
+    const endClip = () => { if (clipped) { clipped = false; bCtx.restore(); } };
+    const drawBatch = () => {
+      if (cancelled) return;
+      const t0 = performance.now();
+      const startCursor = cursor;
+      while (cursor < visible.length) {
+        const i = visible[cursor++]!;
+        const cell = activePlan.cells[i]!, cx = drawRect.x + cell.x * drawRect.w, cy = drawRect.y + cell.y * drawRect.h;
+        const cw = cell.w * drawRect.w, ch = cell.h * drawRect.h;
+        const photo = photos[activePlan.assignments[i]!.photoIndex], target = activePlan.targetTiles[i];
+        if (!photo || !target) continue;
+
+        const deviceEdge = Math.max(cw, ch) * dpr, sharpBmp = sharpCacheRef.current.get(photo.photoId);
+        if (sharpBmp) { sharpCacheRef.current.delete(photo.photoId); sharpCacheRef.current.set(photo.photoId, sharpBmp); }
+        else if (deviceEdge >= 42 && !wantSet.has(photo.photoId) && wantSharp.length < 48) { wantSet.add(photo.photoId); wantSharp.push(photo.photoId); }
+
+        const thumb = thumbnailsById.get(photo.photoId), drawable: CanvasImageSource | null = sharpBmp ?? thumb?.getCanvas() ?? null;
+        const srcW = sharpBmp ? sharpBmp.width : (thumb?.width ?? 0), srcH = sharpBmp ? sharpBmp.height : (thumb?.height ?? 0);
+        if (!drawable || srcW < 1 || srcH < 1) continue;
+        const crop = computeCoverCropRect(srcW, srcH, aspect, photo.cropX, photo.cropY);
+
+        let tileSrc: CanvasImageSource = drawable, tinted = false, rw = 0, rh = 0;
+        if (settings.tintStrength > 0.001 && sCtx) {
+          rw = Math.max(4, Math.min(420, Math.ceil(cw * dpr)));
+          rh = Math.max(4, Math.min(420, Math.ceil(ch * dpr)));
+          if (scratch.width !== rw || scratch.height !== rh) { scratch.width = rw; scratch.height = rh; }
+          else sCtx.clearRect(0, 0, rw, rh);
+          sCtx.imageSmoothingEnabled = true; sCtx.imageSmoothingQuality = deviceEdge >= 42 ? 'high' : 'medium';
+          sCtx.drawImage(drawable, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, rw, rh);
+          const img = sCtx.getImageData(0, 0, rw, rh);
+          applyPhotographicTileTint(img.data, rw, rh, target.srgb3x3, settings.tintStrength);
+          sCtx.putImageData(img, 0, 0); tileSrc = scratch; tinted = true;
+        }
+
+        if (settings.shape === 'hexagon') {
+          const verts = insetHexPixelVertices(cell, drawRect.w, drawRect.h, settings.gapRatio);
+          if (verts.length === 6) {
+            bCtx.save(); bCtx.beginPath(); bCtx.moveTo(drawRect.x + verts[0]!.x, drawRect.y + verts[0]!.y);
+            for (let v = 1; v < 6; v += 1) bCtx.lineTo(drawRect.x + verts[v]!.x, drawRect.y + verts[v]!.y);
+            bCtx.closePath(); bCtx.clip();
+            if (tinted) bCtx.drawImage(tileSrc, 0, 0, rw, rh, cx, cy, cw, ch);
+            else bCtx.drawImage(tileSrc, crop.sx, crop.sy, crop.sw, crop.sh, cx, cy, cw, ch);
+            bCtx.restore();
+          }
+        } else {
+          const box = insetTilePixelBox(cell, drawRect.w, drawRect.h, settings.gapRatio);
+          if (tinted) bCtx.drawImage(tileSrc, 0, 0, rw, rh, drawRect.x + box.x, drawRect.y + box.y, box.w, box.h);
+          else bCtx.drawImage(tileSrc, crop.sx, crop.sy, crop.sw, crop.sh, drawRect.x + box.x, drawRect.y + box.y, box.w, box.h);
+        }
+        if (cursor - startCursor >= 16 && performance.now() - t0 >= 16) break;
+      }
+      if (cursor < visible.length) {
+        rafId = window.requestAnimationFrame(drawBatch);
+        return;
+      }
+      endClip();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, pw, ph);
+      ctx.drawImage(back, 0, 0);
+      queueRef.current = wantSharp;
+      if (wantSharp.length > 0) pumpSharp();
+    };
+
+    drawBatch();
+    return () => {
+      cancelled = true;
+      if (rafId) window.cancelAnimationFrame(rafId);
+      endClip();
+    };
   }, [activePlan, drawRect, photos, pumpSharp, settings, showOriginal, stage.h, stage.w, thumbnailsById, tick]);
 
   useEffect(() => {
@@ -202,7 +256,6 @@ export function PhotoMosaicStage({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, stage.w, stage.h);
     if (!activePlan || showOriginal) return;
 
-    const door = getComputedStyle(overlay).getPropertyValue('--door').trim() || '#e6574a';
     ctx.save(); ctx.beginPath(); ctx.rect(drawRect.x, drawRect.y, drawRect.w, drawRect.h); ctx.clip();
     const outline = (idx: number, selected: boolean) => {
       const cell = activePlan.cells[idx];
@@ -218,8 +271,8 @@ export function PhotoMosaicStage({
         const box = insetTilePixelBox(cell, drawRect.w, drawRect.h, settings.gapRatio);
         ctx.beginPath(); ctx.rect(drawRect.x + box.x + 0.5, drawRect.y + box.y + 0.5, Math.max(1, box.w - 1), Math.max(1, box.h - 1));
       }
-      ctx.strokeStyle = selected ? 'rgba(255,255,255,0.9)' : 'rgba(255,255,255,0.55)'; ctx.lineWidth = selected ? 3.5 : 2; ctx.stroke();
-      ctx.globalAlpha = selected ? 1 : 0.78; ctx.strokeStyle = door; ctx.lineWidth = selected ? 2 : 1.25; ctx.stroke();
+      ctx.strokeStyle = selected ? 'rgba(0,0,0,0.72)' : 'rgba(0,0,0,0.5)'; ctx.lineWidth = selected ? 4 : 2.5; ctx.stroke();
+      ctx.strokeStyle = selected ? 'rgba(255,255,255,0.96)' : 'rgba(255,255,255,0.78)'; ctx.lineWidth = selected ? 2 : 1.25; ctx.stroke();
       ctx.restore();
     };
     if (hoveredTile !== null && hoveredTile !== selectedTileIndex) outline(hoveredTile, false);

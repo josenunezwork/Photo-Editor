@@ -16,7 +16,8 @@ vi.mock('@/lib/library/libraryDb', async (importOriginal) => {
   };
 });
 
-import { loadRecentAssetsStrict, runImageMethodTransaction } from '@/lib/library/libraryDb';
+import { runImageMethodTransaction } from '@/lib/library/imageMethodRows';
+import { loadRecentAssetsStrict } from '@/lib/library/libraryDb';
 import { useLibraryStore } from './libraryStore';
 
 beforeEach(() => {

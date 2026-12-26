@@ -53,7 +53,7 @@ export class PhotoMosaicWorkerClient {
       if (reply.kind === 'error') entry.reject(new Error(reply.message));
       else entry.resolve(reply);
     };
-    const fail = () => { this.terminateAll(new Error('Photo Mosaic worker stopped unexpectedly.')); };
+    const fail = () => { this.terminateAll(new Error('Photo Mosaic stopped unexpectedly. Try again.')); };
     w.onerror = fail; w.onmessageerror = fail;
     this.worker = w;
     return w;

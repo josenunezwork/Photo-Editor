@@ -83,7 +83,7 @@ export function workspaceMenu(menu: WorkspaceMenu, experienceMode: ExperienceMod
       const plain = item.children ? undefined : plainMenuLabel(item.label);
       if (plain) {
         moved.push(item);
-        out.push({ ...item, ...plain, menuOnly: true });
+        out.push({ ...item, ...plain, menuOnly: true, originalLabel: item.label });
         continue;
       }
       const children = item.children ? visit(item.children) : undefined;

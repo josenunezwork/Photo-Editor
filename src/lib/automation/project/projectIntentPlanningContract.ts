@@ -1,6 +1,7 @@
 import { OP_PRESETS } from '@/engine/ops/presets';
 
-import { captureLookPresetSnapshotV1, firstReferencedLookPresetIds } from './lookPresetSnapshots';
+import { captureLookPresetSnapshotV1 } from './captureLookPresetSnapshot';
+import { firstReferencedLookPresetIds } from './lookPresetSnapshots';
 import {
   createProjectIntentPlanV1,
   projectIntentToolClassification,

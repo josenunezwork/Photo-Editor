@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 
 import { EMPTY_SAVED_SELECTIONS } from '@/model/SavedSelection';
-import { SAVED_SELECTION_MANAGEMENT_HOST_COPY as COPY } from '@/lib/selection/savedSelectionCopy';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -10,6 +9,7 @@ import { savedSelectionRequestIsCurrent, type SavedSelectionDialogRequest } from
 import { SquareDashed } from 'lucide-react';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
+import { SAVED_SELECTION_MANAGEMENT_HOST_COPY as COPY } from './savedSelectionDialogCopy';
 import type { ManagementClaim, ManagementState } from './saved-selection-management-lazy/savedSelectionManagementModel';
 import type { SavedSelectionManagementReviewProps } from './saved-selection-management-lazy/SavedSelectionManagementReview';
 

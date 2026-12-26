@@ -4,6 +4,7 @@ import { Ellipsis } from 'lucide-react';
 
 import { canImportFromPhotos, importFromPhotos, type PersonEvent } from '@/lib/platform/photosLibraryImport';
 import { emptyCanvasActionMeta, SAMPLE_QUICK_OPEN_LABEL } from '@/lib/shell/emptyCanvas';
+import { shortcutDisplayLabel } from '@/lib/shell/shortcutLabels';
 import { clearHubOpenTransitionFrame, setHubOpenTransitionFrame, warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives/Tooltip';
@@ -165,7 +166,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
         onSelect: () => { if (personEvent.current) importPhotos(personEvent.current); } }] : []),
     ],
     [
-      { icon: <Paste className={GLYPH} />, label: paste.label, onSelect: onPasteImage },
+      { icon: <Paste className={GLYPH} />, label: paste.label, shortcut: shortcutDisplayLabel('Cmd+V'), onSelect: onPasteImage },
       ...(moreItems?.blank ?? []),
     ],
     [...(moreItems?.catalogue ?? [])],

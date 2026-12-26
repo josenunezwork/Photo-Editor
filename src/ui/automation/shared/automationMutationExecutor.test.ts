@@ -6,7 +6,7 @@ import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import { withAutomationRuntimeSession, type AutomationRuntime, type AutomationRuntimeSession } from '@/lib/automation/recipe/runtime';
 import type { AutomationEditorStatus } from '@/lib/automation/recipe/status';
 import { buildAiTreatmentPlanFingerprint, createAiTreatmentPlanArtifact, type AiTreatmentPlanArtifactV2 } from '@/lib/automation/project/aiTreatmentPlan';
-import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
+import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/captureLookPresetSnapshot';
 import { OP_PRESETS } from '@/engine/ops/presets';
 import { aiTreatmentExecutionPolicy } from '@/lib/automation/project/aiTreatmentRun';
 import { editorCommandAutomationMeta, type EditorCommandSource } from '@/lib/automation/recipe/editorCommands';

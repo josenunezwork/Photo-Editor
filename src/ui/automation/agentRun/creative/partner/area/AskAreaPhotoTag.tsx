@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
+import { useCanvasDraftPresent, useSelectionOverlayActive } from '@/lib/shell/canvasDraftPresence';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
@@ -85,8 +85,10 @@ export interface AskAreaPhotoTagProps {
 export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid }: AskAreaPhotoTagProps) {
   const openDocument = useDocumentExceptEffectPreview();
   const viewport = useEditorStore((s) => s.viewport);
+  const quickMaskActive = useEditorStore((s) => s.quickMaskActive);
   const area = useActiveAskArea(openDocument);
   const draftPresent = useCanvasDraftPresent();
+  const selectionOverlayBusy = useSelectionOverlayActive();
   const section = useAskAreaLinkSection();
   const linked = useAskAreaLinked();
   const reducedMotion = usePrefersReducedMotion();
@@ -106,12 +108,12 @@ export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid }:
   const width = openDocument?.width ?? 0;
   const height = openDocument?.height ?? 0;
   const brushing = area.toolMode === 'brush' && area.pendingRequest === null;
-  const settled = area.hasArea && (area.toolMode === 'idle' || brushing) && !area.finding && !draftPresent && host !== null;
+  const settled = area.hasArea && (area.toolMode === 'idle' || brushing) && !area.finding && !draftPresent && !quickMaskActive && !selectionOverlayBusy && host !== null;
   // A selection's own data seats the tag: reading its `featheredMask` would blur the whole photo for a label.
   const selectionMask = settled && area.source === 'selection' ? openDocument?.selection?.data ?? null : null;
   const askMask = useAskAreaShownMask(settled && area.source === 'ask' ? area.featheredMask : null, width, height);
   const mask = selectionMask ?? askMask;
-  const anchor = mask ? askAreaTagAnchor(mask, width, height) : null;
+  const anchor = useMemo(() => (mask ? askAreaTagAnchor(mask, width, height) : null), [mask, width, height]);
   const shown = settled && anchor !== null;
   // The whole mark, not the one the photo shows while its cover fades.
   const wholeMask = area.hasArea ? area.source === 'selection' ? openDocument?.selection?.data ?? null : area.featheredMask : null;

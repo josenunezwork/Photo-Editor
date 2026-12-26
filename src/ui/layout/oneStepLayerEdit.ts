@@ -42,6 +42,16 @@ export function createOneStepLayerEdit() {
     return startShape && start && now ? vectorContentShifted({ shapes: [startShape] }, layerFrameShift(start, now)).shapes[0]! : startShape;
   };
 
+  /** A text drag that came back to where it began (60, 30, 60): its place may have moved as the layer grew, nothing else. */
+  const sameText = ({ layerId, undoDocument }: EditRun): boolean => {
+    const start = findLayerById(undoDocument.layers, layerId)?.text;
+    const now = findLayerById(state().document?.layers, layerId)?.text;
+    // Keys sorted: the store may rebuild the same text with its keys in another order.
+    const looks = (text: TextContent) => JSON.stringify({ ...text, x: 0, y: 0 }, (_key, value: unknown) => (value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value));
+    return Boolean(start && now && looks(start) === looks(now));
+  };
+
   const takeBack = (command: Command | null) => {
     if (command === null || newest() !== command) return;
     // Choosing another layer replaces the document without a step, and then only the plain Undo knows the command.
@@ -115,7 +125,7 @@ export function createOneStepLayerEdit() {
       }
       const shape = findLayerById(state().document?.layers, done.layerId)?.vector?.shapes[0];
       const start = startNow(done);
-      if (state().activeLayerId !== done.layerId || (start && shape && sameShape(shape, start))) {
+      if (state().activeLayerId !== done.layerId || (start && shape && sameShape(shape, start)) || sameText(done)) {
         takeBack(done.command);
         done.command = null;
       }

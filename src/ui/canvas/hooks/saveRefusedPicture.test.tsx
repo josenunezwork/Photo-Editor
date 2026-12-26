@@ -31,11 +31,16 @@ let document: Document;
 
 /** The app's two saves over a card that refuses every area. `small`: the project's small picture is refused too. */
 function app() {
-  const card = { refuses: true, small: true };
+  const card = { refuses: true, small: true, refuses16Bits: false, edits: 0 };
   const compositorRef = { current: {
-    readCompositePixelsSrgb: () => { if (card.refuses) throw new AdjustmentAreaRefusedError(); return pixels(149); },
-    readLayerPixelsSrgb: () => pixels(71),
+    readCompositePixelsSrgb: () => { if (card.refuses) throw new AdjustmentAreaRefusedError(); return pixels(149 + card.edits); },
+    readLayerPixelsSrgb: () => pixels(71 + card.edits),
     readMaskPixelsSrgb: () => null,
+    readLayerHalfPixels: () => {
+      if (card.refuses16Bits) throw new Error('No memory for half floats.');
+      // Without a pattern, so that compressing them saves nothing.
+      return { width: 2, height: 2, data: Uint16Array.from({ length: 16 }, (_, at) => Math.imul(1 + at + 16 * card.edits, 0x9e3779b1) >>> 18) };
+    },
   } as unknown as Compositor };
   const showToast = vi.fn();
   const ref = <T,>(current: T) => ({ current });
@@ -61,7 +66,7 @@ function app() {
     } as unknown as CanvasActions;
     // This environment draws no canvas, so only the small picture is stood in for.
     return saveCurrentDocument({ ...actions, capturePhotoAtSave: taken => ({
-      ...capturePhotoAtSave(taken, { compositor: compositorRef.current, tabId: 'source', holdsUnchanged: () => true, noteMaskLeftOut: vi.fn(), showToast }),
+      ...capturePhotoAtSave(taken, { compositor: compositorRef.current, savedSelections: undefined, tabId: 'source', holdsUnchanged: () => true, noteStoredVersion: vi.fn(), showToast }),
       thumbnail: photoWhileOpen(taken, actions).thumbnail,
     }) });
   };
@@ -121,6 +126,36 @@ it.each([true, false])('leaves the earlier version as it was, and adds the new o
   card.refuses = false;
   expect(await save()).toBe(true);
   expect((await photos())[0]!.versions).toHaveLength(1);
+});
+
+it.each(['card', 'device'])('keeps the 16 bits of a photo, and saves it in 8 with a word about it when the %s has no room for only those', async (which) => {
+  const { estimateProjectSnapshotBytes, loadProjectDocumentSnapshotHeader, projectSnapshotStorageHeadroom } = await import('@/lib/library/projectDocuments');
+  const stored = async () => {
+    const { source } = (await photos())[0]!;
+    const header = source.kind === 'snapshot' ? await loadProjectDocumentSnapshotHeader(source.tileDocumentId) : null;
+    return { bitDepth: header?.document.bitDepth, layersIn16Bits: header?.layerDeepResourceIds?.size };
+  };
+  const { card, save, showToast } = app();
+  card.refuses = false;
+  const photo: Document = { ...document, id: which, bitDepth: 16 };
+  useEditorStore.setState({ document: photo });
+  expect(await save()).toBe(true);
+  expect(await stored()).toEqual({ bitDepth: 16, layersIn16Bits: 1 });
+  expect(showToast).not.toHaveBeenCalledWith(COPY.savedIn8Bit, 'info');
+
+  card.edits += 1;
+  const next = { ...photo, revision: photo.revision + 1 };
+  if (which === 'card') card.refuses16Bits = true;
+  else {
+    const disk = { quota: 2 ** 30, usage: 0 };
+    vi.stubGlobal('navigator', { userAgent: navigator.userAgent, storage: { estimate: async () => ({ ...disk }) } });
+    // Room for the photo in 8 bits, and for no more.
+    disk.usage = (await projectSnapshotStorageHeadroom())! - estimateProjectSnapshotBytes(next, 'editable');
+  }
+  useEditorStore.setState({ document: next });
+  expect(await save()).toBe(true);
+  expect(await stored()).toEqual({});
+  expect(showToast).toHaveBeenCalledWith(COPY.savedIn8Bit, 'info');
 });
 
 it('still saves the whole photo to a project file while the card refuses', async () => {

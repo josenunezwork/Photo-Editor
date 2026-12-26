@@ -78,6 +78,14 @@ scope.onmessage = ({ data: request }) => {
         scope.postMessage({ id: request.id, blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/png' }) });
         return;
       }
+      if (request.passport) {
+        if (!request.pixels) throw new Error('There are no pixels to export.');
+        const { renderPassportOutputPixels } = await import('./passportRender');
+        const rendered = await renderPassportOutputPixels(request.pixels, request.passport);
+        const blob = await encodePixelsToBlob(rendered, request.options);
+        scope.postMessage({ id: request.id, blob });
+        return;
+      }
       let pixels = request.pixels ?? (request.blob ? await decodeBlobPixels(request.blob) : undefined);
       if (!pixels) throw new Error('There are no pixels to export.');
       let options = request.options;

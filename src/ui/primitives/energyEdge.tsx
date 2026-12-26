@@ -21,9 +21,7 @@ export function useEnergyPresence(lit: boolean): void {
     if (!lit) return undefined;
     liveCount += 1;
     if (liveCount === 1) for (const listener of [...liveListeners]) listener();
-    const release = watchMotionVisibility();
     return () => {
-      release();
       liveCount -= 1;
       if (liveCount === 0) for (const listener of [...liveListeners]) listener();
     };
@@ -129,6 +127,7 @@ export interface EnergyEdgeProps {
 export function EnergyEdge({ view, tints = null, on = 'photo', shape = 'frame', outline = null, size = 'full', ask = true, className, style }: EnergyEdgeProps) {
   const lit = energyIsLit(view);
   useEnergyPresence(lit && ask);
+  useEffect(() => (lit ? watchMotionVisibility() : undefined), [lit]);
   const { shown, leaving } = useLeavingLook({ view, tints, on, shape, outline, size, style }, lit);
   if (!shown) return null;
   const outlined = shown.outline ? { '--energy-outline': shown.outline } as CSSProperties : null;
