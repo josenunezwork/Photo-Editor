@@ -4,7 +4,7 @@ import { MARK_REMOVAL_INITIAL_PERMILLE } from '@/lib/automation/agent/creativePa
 import { renderMarkRemovalPatch } from '@/lib/automation/agent/creativePartner/markRemovalPatch';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { FILL_HOLE } from '@/lib/fill/textureFill';
-import { askAreaFillOffer } from '@/ui/automation/agentRun/creative/partner/AskAreaFillOffer';
+import { askAreaFillName, askAreaFillOffer } from '@/ui/automation/agentRun/creative/partner/AskAreaFillOffer';
 import { noteAskAreaFill } from '@/ui/automation/agentRun/creative/partner/area/askAreaFill';
 import type { SelectionFillWorkerRequest } from '@/ui/canvas/pixelOps/selectionFillWorkerProtocol';
 import { fillMarkedAreaV1 } from './creativePartnerAreaFill';
@@ -46,4 +46,6 @@ it('fills a marked area whose thing cannot be told from its ground, nothing besi
   expect(offer()).toBeNull();
   noteAskAreaFill('fill', 'owned-1-0');
   expect(offer()!.withNote(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.markRemoved)).toBe('Filled the area from what’s around it.');
+  // Once kept it is still a filled area: no line may call the person who walked there a mark.
+  expect(askAreaFillName(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.markRemoved, draft)).not.toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.markRemoved);
 });
