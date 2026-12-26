@@ -304,16 +304,23 @@ function refineGaps(image: CableImage, pts: readonly CablePoint[], rawGaps: read
   const n = pts.length; if (n < 3) return [];
   const cum = new Float64Array(n); for (let i = 1; i < n; i += 1) cum[i] = cum[i - 1]! + Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y);
   const total = cum[n - 1]!, side = Math.max(3.5, medW * 0.65 + 3), maxCD = Math.max(28, medC * 0.68), minC = Math.max(10, medC * 0.3), margin = Math.max(16, Math.round(medW * 1.4));
+  const ownTol = Math.max(6, medC * 0.12), span = medW * 0.35, minGap = medW * 2;
   const hitAt = (dist: number) => {
     const tgt = Math.max(0, Math.min(total, dist)); let lo = 0, hi = n - 1;
     while (lo + 1 < hi) { const mid = (lo + hi) >> 1; if (cum[mid]! <= tgt) lo = mid; else hi = mid; }
     const t = cum[hi]! > cum[lo]! ? (tgt - cum[lo]!) / (cum[hi]! - cum[lo]!) : 0, x = pts[lo]!.x + (pts[hi]!.x - pts[lo]!.x) * t, y = pts[lo]!.y + (pts[hi]!.y - pts[lo]!.y) * t;
     const ta = pts[Math.max(0, lo - 1)]!, tb = pts[Math.min(n - 1, hi + 1)]!, l = Math.hypot(tb.x - ta.x, tb.y - ta.y) || 1, nx = -(tb.y - ta.y) / l, ny = (tb.x - ta.x) / l;
     for (let o = -2; o <= 2; o += 1) {
-      const pr = probeLine(image, x + nx * o, y + ny * o, nx, ny, side);
+      const cx = x + nx * o, cy = y + ny * o, pr = probeLine(image, cx, cy, nx, ny, side);
       if (!pr.ok) continue;
       const cd = Math.hypot(pr.l - mean[0], pr.a - mean[1], pr.b - mean[2]);
       if ((pr.c >= minC && cd <= maxCD) || (pr.one >= minC && cd <= Math.max(18, medC * 0.38))) return true;
+      if (cd <= ownTol) {
+        const sL = fullLab(image, cx - nx * span, cy - ny * span), sR = fullLab(image, cx + nx * span, cy + ny * span);
+        if (sL[3] && sR[3]
+          && Math.hypot(sL[0] - mean[0], sL[1] - mean[1], sL[2] - mean[2]) <= ownTol
+          && Math.hypot(sR[0] - mean[0], sR[1] - mean[1], sR[2] - mean[2]) <= ownTol) return true;
+      }
     }
     return false;
   };
@@ -324,7 +331,7 @@ function refineGaps(image: CableImage, pts: readonly CablePoint[], rawGaps: read
     for (let k = Math.max(0, m); k < cnt; k += 1) { if (!pres[k]) l = k; else if (l >= 0) break; }
     if (f < 0 || l < 0) for (let k = 0; k < cnt; k += 1) if (lo + k * 2 >= g0 - 4 && lo + k * 2 <= g1 + 4 && !pres[k]) { if (f < 0) f = k; l = k; }
     return f >= 0 && l >= f ? [Math.max(0, lo + f * 2 - 1), Math.min(total, lo + l * 2 + 1)] : [0, 0];
-  }), total);
+  }), total).filter(([a, b]) => b - a >= minGap);
 }
 
 function evaluateCandidate(image: CableImage, field: RidgeField, seg: RawSegment, index: number): EvalCable | null {

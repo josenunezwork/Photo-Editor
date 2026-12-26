@@ -212,6 +212,56 @@ describe('Find Cables and Wires', () => {
     expect(found[0]!.gaps ?? []).toHaveLength(0);
   });
 
+  it('heals across a dark soft shadow as dark as the cable while keeping a red disc gap within 3px', () => {
+    const W = 520, H = 240, cy = 120, discX = 360, discR = 22;
+    const photo = makeImage(W, H, (x, y) => {
+      // Soft dark shadow across x=140..180 where both sides drop to the cable's own darkness.
+      const dx = Math.max(0, Math.abs(x - 160) - 18), dy = Math.max(0, Math.abs(y - cy) - 24);
+      const d = Math.hypot(dx, dy);
+      const s = d >= 18 ? 0 : 0.5 * (1 + Math.cos((Math.PI * d) / 18));
+      const base: [number, number, number] = [210, 206, 198];
+      const dark: [number, number, number] = [28, 28, 30];
+      return [
+        Math.round(base[0] * (1 - s) + dark[0] * s),
+        Math.round(base[1] * (1 - s) + dark[1] * s),
+        Math.round(base[2] * (1 - s) + dark[2] * s),
+      ];
+    });
+    drawLine(photo, () => cy, 3.5, [28, 28, 30], 0, W - 1);
+    // Slight natural grain along the strip so the bridge sees real image texture.
+    for (let x = 0; x < W; x += 1) for (let y = cy - 6; y <= cy + 6; y += 1) {
+      const q = (y * W + x) * 4, g = ((x * 37 + y * 17) % 15) - 7;
+      photo.data[q] = Math.max(0, Math.min(255, photo.data[q]! + g));
+      photo.data[q + 1] = Math.max(0, Math.min(255, photo.data[q + 1]! + g));
+      photo.data[q + 2] = Math.max(0, Math.min(255, photo.data[q + 2]! + g));
+    }
+    // Red disc in front of the cable at x = 360, radius 22 (occludes x = 338..382).
+    for (let y = cy - discR - 1; y <= cy + discR + 1; y += 1) for (let x = discX - discR - 1; x <= discX + discR + 1; x += 1) {
+      if (Math.hypot(x - discX, y - cy) <= discR) {
+        const q = (y * W + x) * 4;
+        photo.data[q] = 212; photo.data[q + 1] = 42; photo.data[q + 2] = 48;
+      }
+    }
+
+    const found = findCables(photo).finds.filter((f) => f.score >= threshold);
+    expect(found).toHaveLength(1);
+    const cable = found[0]!;
+    const gaps = cable.gaps ?? [];
+    expect(gaps).toHaveLength(1);
+    const xAt = (dist: number): number => {
+      let acc = 0;
+      for (let i = 1; i < cable.points.length; i += 1) {
+        const a = cable.points[i - 1]!, b = cable.points[i]!, seg = Math.hypot(b.x - a.x, b.y - a.y);
+        if (acc + seg >= dist) return a.x + (b.x - a.x) * (seg > 0 ? (dist - acc) / seg : 0);
+        acc += seg;
+      }
+      return cable.points.at(-1)!.x;
+    };
+    const [gx0, gx1] = [xAt(gaps[0]![0]), xAt(gaps[0]![1])].sort((a, b) => a - b);
+    expect(Math.abs(gx0! - (discX - discR))).toBeLessThanOrEqual(3);
+    expect(Math.abs(gx1! - (discX + discR))).toBeLessThanOrEqual(3);
+  });
+
   it('rejects a sharp horizon step edge and a dense ribbed grating', () => {
     const W = 420, H = 280;
     const horizon = makeImage(W, H, (_x, y) => (y < 140 ? [210, 224, 240] : [55, 72, 48]));
