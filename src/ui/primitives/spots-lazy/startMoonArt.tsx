@@ -2,7 +2,12 @@ import type { CSSProperties } from 'react';
 
 import { BRAND_CORAL, brandArches, brandDoor } from '@/lib/brandDrawing';
 import { BRAND_MEDIUM } from '@/lib/brandDrawingDetailed';
-import type { StartMoonProps } from '@/ui/hub/StartMoon';
+
+export interface StartMoonProps {
+  /** Files over the window: still held, or just let go. */
+  files?: 'held' | 'letGo';
+  size: number;
+}
 
 const ARCHES = brandArches(BRAND_MEDIUM);
 const DOOR = brandDoor(BRAND_MEDIUM);

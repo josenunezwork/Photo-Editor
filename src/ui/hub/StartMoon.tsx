@@ -1,10 +1,6 @@
 import { lazy, Suspense, type ComponentType } from 'react';
 
-export interface StartMoonProps {
-  /** Files over the window: still held, or just let go. */
-  files?: 'held' | 'letGo';
-  size: number;
-}
+import type { StartMoonProps } from '@/ui/primitives/spots-lazy/startMoonArt';
 
 // As in Spot: a drawing that cannot load is only a missing drawing.
 const Art = lazy<ComponentType<StartMoonProps>>(() => import('@/ui/primitives/spots-lazy/startMoonArt').catch(() => ({ default: () => null })));
