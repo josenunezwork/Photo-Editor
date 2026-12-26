@@ -117,7 +117,7 @@ export function PhotoPickSurface({ label, description, hint, children, cursor, b
   return createPortal(<div
     {...marks}
     aria-description={description} aria-label={label}
-    className={`absolute inset-0 z-[16] touch-none overflow-hidden outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--accent-hover)]${cursor ? '' : ' cursor-crosshair'}${panning ? ' pointer-events-none' : ''}`}
+    className={`absolute inset-0 z-[16] touch-none overflow-hidden outline-none${cursor ? '' : ' cursor-crosshair'}${panning ? ' pointer-events-none' : ''}`}
     ref={surface} role="group" style={cursor ? { cursor } : undefined} tabIndex={-1}
     onPointerLeave={onPointerLeave}
     onKeyDown={event => {

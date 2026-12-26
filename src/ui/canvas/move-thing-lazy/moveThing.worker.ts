@@ -1,5 +1,4 @@
 import { measureLocalRemovalShadow } from '@/lib/automation/generalImage/localRemovalShadow';
-import { carryLight } from '@/lib/fill/carriedLight';
 import { dilate } from '@/lib/marketplace/morphology';
 import { checkMarkAgainstPhoto, promptMaskTouchesBackground } from '@/lib/segmentation/sam2MaskSelection';
 import { clearDroppedMaskCells, keepClickedMaskPart } from '@/lib/selection/clickedMaskPart';
@@ -415,9 +414,6 @@ async function handle(req: MoveThingWorkerRequest): Promise<void> {
       }
       const job = pick.fullFillJob;
       const filled = new Uint8ClampedArray(req.filled);
-      if (req.fillKind === 'texture') {
-        carryLight({ width: job.region.w, height: job.region.h, data: filled }, job.state, null);
-      }
       const patch = buildFilledPatch(job, filled);
       const buf = patch.rgba.buffer as ArrayBuffer;
       scope.postMessage({ kind: 'full-fill-finished', id: req.id, patch: { rect: patch.rect, rgba: buf } }, [buf]);

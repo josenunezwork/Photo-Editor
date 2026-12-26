@@ -4,7 +4,7 @@ import type { PixelRect } from './moveThingExtraction';
 
 /**
  * Messages between the page (`moveThingWorkerClient.ts`) and `moveThing.worker.ts`.
- * Every 24 MP mask, shadow, edge-matting, hole-prep, `carryLight`, and sprite-compositing step runs inside the
+ * Every 24 MP mask, shadow, edge-matting, hole-prep, and sprite-compositing step runs inside the
  * worker so dragging and clicking stay fluid on large photos.
  */
 
@@ -59,8 +59,8 @@ export type MoveThingWorkerRequest =
   | { readonly kind: 'prepare-defringe-crop'; readonly id: number; readonly token: number; readonly grid: 'work' | 'full' }
   | { readonly kind: 'upgrade-preview-sprite'; readonly id: number; readonly token: number; readonly defringeTiles: readonly CutoutEdgeTile[] }
   | { readonly kind: 'refine-edge'; readonly id: number; readonly token: number; readonly refine: boolean }
-  | { readonly kind: 'build-full-fill'; readonly id: number; readonly token: number; readonly fillKind: 'texture' | 'smooth'; readonly margin: number }
-  | { readonly kind: 'finish-full-fill'; readonly id: number; readonly token: number; readonly fillKind: 'texture' | 'smooth'; readonly filled: ArrayBuffer }
+  | { readonly kind: 'build-full-fill'; readonly id: number; readonly token: number; readonly margin: number }
+  | { readonly kind: 'finish-full-fill'; readonly id: number; readonly token: number; readonly filled: ArrayBuffer }
   | { readonly kind: 'build-full-sprite'; readonly id: number; readonly token: number; readonly defringeTiles: readonly CutoutEdgeTile[] }
   | { readonly kind: 'clear-pick'; readonly id: number; readonly token: number };
 

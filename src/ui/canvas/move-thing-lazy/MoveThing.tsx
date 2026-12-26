@@ -8,10 +8,13 @@ import type { Document as EditorDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
+import { PHOTO_BAR_SURFACE_CLASS, SELECTION_BAR_BOTTOM_INSET_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';
 import type { PromptThing } from '@/ui/canvas/segmentation-lazy/promptSegmentationProtocol';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { PhotoPickSurface, photoPointAt, type PhotoPickEvent } from '@/ui/panels/adjust/PhotoPickSurface';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { BUTTON_PRIMARY, BUTTON_SECONDARY, BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
+import { SwitchFace } from '@/ui/primitives/Switch';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
 import { commitMovedThing } from './moveThingCommit';
@@ -72,7 +75,6 @@ interface GoodFillState {
   readonly settled: boolean;
 }
 
-const BUTTON_CLASS = 'btn focus-ring mo-press inline-flex h-7 shrink-0 items-center whitespace-nowrap rounded border border-transparent px-2.5 text-[12px] font-medium transition-colors duration-150 ';
 const OWN_ESCAPE = 'input, textarea, [contenteditable="true"], [role="menu"], [role="listbox"], [role="dialog"], [open]';
 const BLOCKED_POINTER_EVENTS = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture'] as const;
 
@@ -143,8 +145,8 @@ function ThingThumb({ thing, active, onHover, onPick }: {
   return (
     <button
       aria-label="Pick this thing"
-      className={`btn focus-ring mo-press h-6 w-6 shrink-0 rounded border p-0.5 transition-colors duration-150 ${
-        active ? 'border-[var(--door)] bg-button-fill-hover' : 'border-transparent bg-button-fill hover:border-strong'}`}
+      className={`btn focus-ring mo-press h-6 w-6 shrink-0 rounded-inner border p-0.5 transition-colors duration-150 ${
+        active ? 'border-accent bg-button-fill-hover' : 'border-transparent bg-button-fill hover:border-strong'}`}
       data-move-thing-chip=""
       onClick={onPick}
       onPointerEnter={() => onHover(thing)}
@@ -485,7 +487,7 @@ function MoveThingWorkspace({ sourceDoc }: { readonly sourceDoc: EditorDocument 
         const estW = active ? Math.round((active.previewSprite.rect.w * sourceDoc.width) / active.workWidth) : sourceDoc.width;
         const estH = active ? Math.round((active.previewSprite.rect.h * sourceDoc.height) / active.workHeight) : sourceDoc.height;
         const margin = holeFillMarginFor('texture', estW, estH);
-        const payload = await worker.buildFullFill(token, 'texture', margin, signal);
+        const payload = await worker.buildFullFill(token, margin, signal);
         if (!payload || signal.aborted || pickTokenRef.current !== token) return null;
 
         const filled = await runSelectionFillPayload(payload, 'texture', signal, (fraction) => {
@@ -495,7 +497,7 @@ function MoveThingWorkspace({ sourceDoc }: { readonly sourceDoc: EditorDocument 
         });
         if (!filled || signal.aborted || pickTokenRef.current !== token) return null;
 
-        const patch = await worker.finishFullFill(token, 'texture', filled, signal);
+        const patch = await worker.finishFullFill(token, filled, signal);
         if (!patch || signal.aborted || pickTokenRef.current !== token) return null;
 
         goodFillFullRef.current = patch;
@@ -804,11 +806,11 @@ function MoveThingWorkspace({ sourceDoc }: { readonly sourceDoc: EditorDocument 
         const fullReady = await ensureFullPhotoInWorker();
         if (fullReady && !commitSignal.aborted && pickTokenRef.current === token) {
           const margin = holeFillMarginFor('smooth', sourceDoc.width, sourceDoc.height);
-          const payload = await worker.buildFullFill(token, 'smooth', margin, commitSignal).catch(() => null);
+          const payload = await worker.buildFullFill(token, margin, commitSignal).catch(() => null);
           if (payload && !commitSignal.aborted && pickTokenRef.current === token) {
             const filled = await runSelectionFillPayload(payload, 'smooth', commitSignal);
             if (filled && !commitSignal.aborted && pickTokenRef.current === token) {
-              finalFill = await worker.finishFullFill(token, 'smooth', filled, commitSignal).catch(() => null);
+              finalFill = await worker.finishFullFill(token, filled, commitSignal).catch(() => null);
             }
           }
         }
@@ -924,6 +926,7 @@ function MoveThingWorkspace({ sourceDoc }: { readonly sourceDoc: EditorDocument 
 
   // Global keyboard shortcuts for Option-copy and Brush sizing/confirm (Space & Escape are handled by PhotoPickSurface).
   useEffect(() => {
+    const maxBrushRadius = Math.max(200, Math.round(Math.min(sourceDoc.width, sourceDoc.height) * 0.15));
     const isOwnControlTarget = (target: EventTarget | null) =>
       target instanceof Element && !target.closest('[data-move-thing="surface"]') && Boolean(target.closest(OWN_ESCAPE));
 
@@ -936,10 +939,11 @@ function MoveThingWorkspace({ sourceDoc }: { readonly sourceDoc: EditorDocument 
       }
       if (modeRef.current === 'brush' && (event.key === '[' || event.key === ']')) {
         event.preventDefault();
-        setBrushRadius((r) => Math.max(6, Math.min(200, Math.round(r * (event.key === ']' ? 1.25 : 0.8)))));
+        setBrushRadius((r) => Math.max(6, Math.min(maxBrushRadius, Math.round(r * (event.key === ']' ? 1.25 : 0.8)))));
         return;
       }
       if (event.key === 'Enter' && modeRef.current === 'brush') {
+        if (event.target instanceof Element && event.target.closest('button, [role="switch"]')) return;
         event.preventDefault();
         applyBrushMask();
       }
@@ -957,7 +961,7 @@ function MoveThingWorkspace({ sourceDoc }: { readonly sourceDoc: EditorDocument 
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keyup', onKeyUp, true);
     };
-  }, [applyBrushMask, ensureGoodFillStarted]);
+  }, [applyBrushMask, ensureGoodFillStarted, sourceDoc.height, sourceDoc.width]);
 
   const handleEscape = useCallback((): boolean => {
     if (stageRef.current.kind === 'dragging') {
@@ -1207,7 +1211,7 @@ function MoveThingWorkspace({ sourceDoc }: { readonly sourceDoc: EditorDocument 
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
       >
-        {/* Document-space preview layer: quick fill -> seamless good fill fade -> dragged thing (+ shadow). */}
+        {/* Document-space preview layer: rasters clipped cleanly to the photo bounds (matching WebGL commit), SVG outlines unclipped. */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute left-0 top-0"
@@ -1218,58 +1222,60 @@ function MoveThingWorkspace({ sourceDoc }: { readonly sourceDoc: EditorDocument 
             transform: `translate3d(${viewport.panX}px, ${viewport.panY}px, 0) scale(${viewport.zoom})`,
           }}
         >
-          {quickFillPatch ? (
-            <canvas
-              className="pointer-events-none absolute left-0 top-0"
-              data-move-thing-fill="quick"
-              ref={quickCanvasRef}
-              style={{
-                width: quickFillPatch.docRect.w,
-                height: quickFillPatch.docRect.h,
-                transform: `translate3d(${quickFillPatch.docRect.x}px, ${quickFillPatch.docRect.y}px, 0)`,
-                opacity: quickVisible ? 1 : 0,
-              }}
-            />
-          ) : null}
-          {goodFillPatch ? (
-            <canvas
-              className="pointer-events-none absolute left-0 top-0"
-              data-move-thing-fill="good"
-              ref={goodCanvasRef}
-              style={{
-                width: goodFillPatch.docRect.w,
-                height: goodFillPatch.docRect.h,
-                transform: `translate3d(${goodFillPatch.docRect.x}px, ${goodFillPatch.docRect.y}px, 0)`,
-                opacity: showHoleFill && goodFillPatch.visible ? 1 : 0,
-                transition: reducedMotion || goodFillPatch.settled ? 'none' : 'opacity 180ms ease-out',
-              }}
-            />
-          ) : null}
-          {picked ? (
-            <canvas
-              className="pointer-events-none absolute left-0 top-0"
-              data-move-thing-sprite=""
-              ref={spriteCanvasRef}
-              style={spritePlacement ? {
-                width: spritePlacement.w,
-                height: spritePlacement.h,
-                transform: `translate3d(${spritePlacement.x}px, ${spritePlacement.y}px, 0)`,
-                opacity: 1,
-              } : {
-                width: 1,
-                height: 1,
-                opacity: 0,
-              }}
-            />
-          ) : null}
-          {mode === 'brush' ? (
-            <canvas
-              className="pointer-events-none absolute left-0 top-0"
-              data-move-thing-brush-canvas=""
-              ref={brushCanvasRef}
-              style={{ width: sourceDoc.width, height: sourceDoc.height }}
-            />
-          ) : null}
+          <div className="pointer-events-none absolute inset-0 overflow-hidden">
+            {quickFillPatch ? (
+              <canvas
+                className="pointer-events-none absolute left-0 top-0"
+                data-move-thing-fill="quick"
+                ref={quickCanvasRef}
+                style={{
+                  width: quickFillPatch.docRect.w,
+                  height: quickFillPatch.docRect.h,
+                  transform: `translate3d(${quickFillPatch.docRect.x}px, ${quickFillPatch.docRect.y}px, 0)`,
+                  opacity: quickVisible ? 1 : 0,
+                }}
+              />
+            ) : null}
+            {goodFillPatch ? (
+              <canvas
+                className="pointer-events-none absolute left-0 top-0"
+                data-move-thing-fill="good"
+                ref={goodCanvasRef}
+                style={{
+                  width: goodFillPatch.docRect.w,
+                  height: goodFillPatch.docRect.h,
+                  transform: `translate3d(${goodFillPatch.docRect.x}px, ${goodFillPatch.docRect.y}px, 0)`,
+                  opacity: showHoleFill && goodFillPatch.visible ? 1 : 0,
+                  transition: reducedMotion || goodFillPatch.settled ? 'none' : 'opacity 180ms ease-out',
+                }}
+              />
+            ) : null}
+            {picked ? (
+              <canvas
+                className="pointer-events-none absolute left-0 top-0"
+                data-move-thing-sprite=""
+                ref={spriteCanvasRef}
+                style={spritePlacement ? {
+                  width: spritePlacement.w,
+                  height: spritePlacement.h,
+                  transform: `translate3d(${spritePlacement.x}px, ${spritePlacement.y}px, 0)`,
+                  opacity: 1,
+                } : {
+                  width: 1,
+                  height: 1,
+                  opacity: 0,
+                }}
+              />
+            ) : null}
+            {mode === 'brush' ? (
+              <canvas
+                className="pointer-events-none absolute left-0 top-0"
+                data-move-thing-brush-canvas=""
+                ref={brushCanvasRef}
+                style={{ width: sourceDoc.width, height: sourceDoc.height }}
+              />
+            ) : null}
+          </div>
 
           <svg
             className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
@@ -1323,15 +1329,15 @@ function MoveThingWorkspace({ sourceDoc }: { readonly sourceDoc: EditorDocument 
         </div>
       </PhotoPickSurface>
 
-      {/* Calm single-row floating bar seated cleanly above CanvasViewBar */}
+      {/* Sister floating bar: same 36 px floating-material surface, SwitchFace, segmented modes, and [Cancel] [Primary] order */}
       {createPortal(
         <div
-          className="absolute bottom-16 left-1/2 z-[17] flex w-max max-w-[calc(100%-2rem)] -translate-x-1/2 flex-nowrap items-center gap-1.5 rounded-floating border border-hairline bg-panel px-2.5 py-1.5 text-[12px] text-primary shadow-floating"
+          className={`absolute left-1/2 z-[17] flex w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-nowrap items-center gap-1 p-1 text-[12px] text-primary ${PHOTO_BAR_SURFACE_CLASS} ${SELECTION_BAR_BOTTOM_INSET_CLASS}`}
           data-move-thing="bar"
           onPointerDown={(event) => event.stopPropagation()}
           ref={barRef}
         >
-          <div className="flex min-h-7 shrink items-center gap-2 overflow-hidden rounded bg-input px-2.5">
+          <div className="flex min-h-7 shrink items-center gap-1.5 overflow-hidden px-2">
             {stage.kind === 'finding' || (stage.kind === 'finishing' && stage.showProgress) ? (
               <BusyMark progress={stage.kind === 'finishing' ? stage.fraction : null} />
             ) : null}
@@ -1356,22 +1362,19 @@ function MoveThingWorkspace({ sourceDoc }: { readonly sourceDoc: EditorDocument 
             </div>
           ) : null}
 
-          <div className="flex shrink-0 items-center gap-1" role="group">
-            {mode !== 'pick' ? (
-              <button
-                className={BUTTON_CLASS + 'btn-quiet bg-button-fill text-primary hover:bg-button-fill-hover'}
-                data-move-thing-tool="pick"
-                onClick={() => switchToMode('pick')}
-                type="button"
-              >
-                {COPY.pickButton}
-              </button>
-            ) : null}
+          <div aria-label="Selection method" className={SEGMENT_TRACK} role="group">
+            <button
+              aria-pressed={mode === 'pick'}
+              className={BUTTON_SEGMENT}
+              data-move-thing-tool="pick"
+              onClick={() => switchToMode('pick')}
+              type="button"
+            >
+              {COPY.pickButton}
+            </button>
             <button
               aria-pressed={mode === 'lasso'}
-              className={BUTTON_CLASS + (mode === 'lasso'
-                ? 'btn-solid bg-action text-on-action hover:bg-action-hover'
-                : 'btn-quiet bg-button-fill text-primary hover:bg-button-fill-hover')}
+              className={BUTTON_SEGMENT}
               data-move-thing-tool="lasso"
               onClick={() => switchToMode(mode === 'lasso' ? 'pick' : 'lasso')}
               type="button"
@@ -1380,25 +1383,13 @@ function MoveThingWorkspace({ sourceDoc }: { readonly sourceDoc: EditorDocument 
             </button>
             <button
               aria-pressed={mode === 'brush'}
-              className={BUTTON_CLASS + (mode === 'brush'
-                ? 'btn-solid bg-action text-on-action hover:bg-action-hover'
-                : 'btn-quiet bg-button-fill text-primary hover:bg-button-fill-hover')}
+              className={BUTTON_SEGMENT}
               data-move-thing-tool="brush"
               onClick={() => switchToMode(mode === 'brush' ? 'pick' : 'brush')}
               type="button"
             >
               {COPY.brushButton}
             </button>
-            {mode === 'brush' && hasBrushPixels ? (
-              <button
-                className={BUTTON_CLASS + 'btn-solid bg-action text-on-action hover:bg-action-hover'}
-                data-move-thing-brush-done=""
-                onClick={applyBrushMask}
-                type="button"
-              >
-                {COPY.brushDone}
-              </button>
-            ) : null}
           </div>
 
           <Tooltip content={depthTooltip} side="top">
@@ -1413,30 +1404,35 @@ function MoveThingWorkspace({ sourceDoc }: { readonly sourceDoc: EditorDocument 
               type="button"
             >
               <span>{COPY.depthSwitch}</span>
-              <span
-                aria-hidden="true"
-                className={`relative inline-flex h-4 w-7 items-center rounded-full transition-colors duration-150 ${
-                  depthEnabled ? (flatDepthNote ? 'bg-strong' : 'bg-[var(--door)]') : 'bg-button-fill-hover'}`}
-              >
-                <span
-                  className={`block h-3 w-3 rounded-full bg-white transition-transform duration-150 ${
-                    depthEnabled ? 'translate-x-3.5' : 'translate-x-0.5'}`}
-                />
+              <span className={flatDepthNote ? 'opacity-40 transition-opacity duration-150' : 'transition-opacity duration-150'}>
+                <SwitchFace on={depthEnabled} />
               </span>
             </button>
           </Tooltip>
 
-          <button
-            className={BUTTON_CLASS + 'btn-quiet bg-button-fill text-primary hover:bg-button-fill-hover'}
-            data-move-thing-cancel=""
-            onClick={() => {
-              if (stage.kind === 'finishing') cancelFinishing();
-              else closeMoveThing();
-            }}
-            type="button"
-          >
-            {COPY.cancel}
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              className={BUTTON_SECONDARY}
+              data-move-thing-cancel=""
+              onClick={() => {
+                if (stage.kind === 'finishing') cancelFinishing();
+                else closeMoveThing();
+              }}
+              type="button"
+            >
+              {COPY.cancel}
+            </button>
+            {mode === 'brush' && hasBrushPixels ? (
+              <button
+                className={BUTTON_PRIMARY}
+                data-move-thing-brush-done=""
+                onClick={applyBrushMask}
+                type="button"
+              >
+                {COPY.brushDone}
+              </button>
+            ) : null}
+          </div>
         </div>,
         workspace,
       )}

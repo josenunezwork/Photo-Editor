@@ -8,7 +8,7 @@ import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 
 import { commitMovedThing } from './moveThingCommit';
 import { depthScaleForMove, estimateGroundHorizon, placedBoxForScale } from './moveThingDepth';
-import { buildFilledPatch, buildHoleFillJob, buildThingSprite, computeShadowAlpha } from './moveThingExtraction';
+import { buildFilledPatch, buildHoleFillJob, buildThingSprite, closeShadowGap, computeShadowAlpha } from './moveThingExtraction';
 
 function createFakeBridge(): LayerResourceBridge & {
   readonly installed: Map<string, { w: number; h: number; bytes: Uint8Array }>;
@@ -221,6 +221,26 @@ describe('Move a Thing — sprite, shadow and hole extraction', () => {
     const coords = [...paths[0]!.d.matchAll(/[ML]([\d.]+) ([\d.]+)/gu)].map((m) => [Number(m[1]), Number(m[2])]);
     expect(coords.some(([x, y]) => x! < 230 && y! < 330)).toBe(true);
     expect(coords.some(([x, y]) => x! > 770 && y! > 670)).toBe(true);
+  });
+
+  it('closes a narrow contact pocket between object and shadow without filling an unrelated handle cutout', () => {
+    const W = 120, H = 120;
+    const obj = new Float32Array(W * H);
+    const shadow = new Uint8Array(W * H);
+    // Solid mug body with an enclosed handle loop near the top-right (far from the cast shadow).
+    for (let y = 20; y < 70; y += 1) for (let x = 25; x < 75; x += 1) obj[y * W + x] = 1;
+    for (let y = 26; y < 44; y += 1) for (let x = 75; x < 92; x += 1) obj[y * W + x] = 1;
+    for (let y = 30; y < 40; y += 1) for (let x = 77; x < 88; x += 1) obj[y * W + x] = 0; // mug handle hole
+    // Cast shadow underneath with a 3 px enclosed contact pocket at y = 70..72, x = 40..60.
+    for (let y = 70; y < 86; y += 1) {
+      for (let x = 32; x < 82; x += 1) {
+        const inPocket = y < 73 && x >= 40 && x < 60;
+        if (!inPocket) shadow[y * W + x] = 255;
+      }
+    }
+    const closed = closeShadowGap(obj, shadow, W, H);
+    expect(closed[71 * W + 50]).toBe(255); // contact pocket closed
+    expect(closed[35 * W + 82]).toBe(0); // mug handle hole untouched
   });
 });
 

@@ -1,6 +1,6 @@
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from '@/lib/fill/textureFill';
-import { dilate } from '@/lib/marketplace/morphology';
+import { dilate, erode } from '@/lib/marketplace/morphology';
 import { boxBlurSeparable } from '@/lib/pixelOps/scalarFieldFilter';
 import type { CutoutEdgeTile } from '@/lib/selection/cutoutEdgeColor';
 
@@ -90,6 +90,69 @@ export function resampleByteMaskToFloat(mask: Uint8Array, fromW: number, fromH: 
   return resampleMask(float, fromW, fromH, toW, toH);
 }
 
+/** Square Chebyshev dilation of a 0/1 plane by `radius` pixels (matches 2-pass separable box blur support exactly). */
+function spreadSquare(mask: Uint8Array, width: number, height: number, radius: number): Uint8Array {
+  if (radius <= 0) return mask.slice();
+  const pass = (input: Uint8Array, lines: number, length: number, line: number, step: number): Uint8Array => {
+    const out = new Uint8Array(input.length);
+    for (let l = 0; l < lines; l += 1) {
+      let last = -1;
+      for (let p = 0; p < length; p += 1) {
+        if (!input[l * line + p * step]) continue;
+        const end = Math.min(length - 1, p + radius);
+        for (let q = Math.max(last + 1, p - radius); q <= end; q += 1) out[l * line + q * step] = 1;
+        last = end;
+      }
+    }
+    return out;
+  };
+  return pass(pass(mask, height, width, width, 1), width, height, 1, width);
+}
+
+/**
+ * Closes narrow contact pockets between the object's foot and its detected cast shadow (e.g. a small reflection
+ * exclusion or core rim gap under a ceramic base) without growing the outer shadow boundary or touching cutouts far
+ * from the shadow (such as a mug handle loop).
+ */
+export function closeShadowGap(
+  objectMask: Float32Array,
+  shadowMask: Uint8Array,
+  width: number,
+  height: number,
+): Uint8Array {
+  const n = width * height;
+  const shadowBin = new Uint8Array(n);
+  const union = new Float32Array(n);
+  let hasShadow = false;
+  for (let i = 0; i < n; i += 1) {
+    if (shadowMask[i]! > 0) {
+      shadowBin[i] = 1;
+      union[i] = 1;
+      hasShadow = true;
+    } else if (objectMask[i]! >= 0.35) {
+      union[i] = 1;
+    }
+  }
+  if (!hasShadow) return shadowMask;
+
+  // Fill only enclosed pockets of `(object | shadow)` that lie right next to the shadow (never an unrelated handle hole).
+  const closeR = Math.max(3, Math.min(12, Math.round(Math.min(width, height) * 0.014)));
+  const nearShadow = dilate(shadowBin, width, height, closeR * 2 + 4);
+  const filled = fillSmallInteriorHoles(union, width, height, 0.05);
+  const bin = new Uint8Array(n);
+  for (let i = 0; i < n; i += 1) {
+    if (union[i]! >= 0.5 || (filled[i]! >= 0.5 && nearShadow[i])) bin[i] = 1;
+  }
+  const closed = erode(dilate(bin, width, height, closeR), width, height, closeR);
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i += 1) {
+    if (shadowBin[i] || ((bin[i] || closed[i]) && nearShadow[i] && objectMask[i]! < 0.5)) {
+      out[i] = 255;
+    }
+  }
+  return out;
+}
+
 /**
  * Estimates per-pixel shadow darkening alpha (0..1) on the work grid from `shadowMask` (0/255 returned by
  * `measureLocalRemovalShadow`). Uses `litSurface` (from the filled unshadowed surface, when available) or the local
@@ -104,25 +167,21 @@ export function computeShadowAlpha(
 ): Float32Array {
   const { width, height, data } = photo;
   const n = width * height;
-  const radius = Math.max(2, Math.round(Math.min(width, height) * 0.004));
-  // Bridge the thin object-rim gap between `objectMask` and `shadowMask` (since `core` passed to `localRemovalShadow`
-  // includes a 2px rim), then extend the blur seed into the object's edge so the contact shadow stays dark at the foot
-  // while its outer perimeter feathers softly.
-  const shadowBin = new Uint8Array(n);
-  for (let i = 0; i < n; i += 1) if (shadowMask[i]! > 0) shadowBin[i] = 1;
-  const rimBridge = dilate(shadowBin, width, height, 3);
-  const nearContact = dilate(shadowBin, width, height, radius + 3);
+  const closedShadow = closeShadowGap(objectMask, shadowMask, width, height);
+  const radius = Math.max(4, Math.round(Math.min(width, height) * 0.012));
+  // Union the closed shadow with the object interior before two-pass blurring so the contact shadow stays full
+  // strength right up to the object's foot while the outer edge fades out into a soft studio penumbra.
   const seed = new Float32Array(n);
   for (let i = 0; i < n; i += 1) {
-    if (shadowBin[i] || (rimBridge[i] && objectMask[i]! < 0.99) || (nearContact[i] && objectMask[i]! >= 0.45)) seed[i] = 1;
+    if (closedShadow[i]! > 0 || objectMask[i]! >= 0.45) seed[i] = 1;
   }
-  const softShadow = boxBlurSeparable(seed, width, height, radius);
+  const softShadow = boxBlurSeparable(boxBlurSeparable(seed, width, height, radius), width, height, radius);
 
   // Fallback lit surface luminance from a band right outside the object + shadow.
   let fallbackLit = 0.5;
   if (!litSurface) {
     const union = new Uint8Array(n);
-    for (let i = 0; i < n; i += 1) if (objectMask[i]! >= 0.3 || shadowMask[i]! > 0) union[i] = 1;
+    for (let i = 0; i < n; i += 1) if (objectMask[i]! >= 0.3 || closedShadow[i]! > 0) union[i] = 1;
     const near = dilate(union, width, height, 4);
     const far = dilate(near, width, height, 14);
     const lumas: number[] = [];
@@ -156,7 +215,7 @@ export function computeShadowAlpha(
         }
       }
       const transmittance = Math.min(1, Math.max(1 - SHADOW_MAX_ALPHA, origLuma / Math.max(0.03, litLuma)));
-      const a = (1 - transmittance) * weight;
+      const a = (1 - transmittance) * Math.min(1, weight * 1.15);
       if (a >= SHADOW_MIN_ALPHA) alpha[i] = Math.min(SHADOW_MAX_ALPHA, a);
     }
   }
@@ -296,7 +355,7 @@ export function extractDefringeCrop(photo: RgbaImage, mask: Float32Array, pad = 
 
 /** Default hole rim expansion in pixels for a photo of dimensions `(width, height)`. */
 export function defaultHoleRimPx(width: number, height: number): number {
-  return Math.max(3, Math.min(12, Math.round(Math.max(width, height) * 0.004)));
+  return Math.max(2, Math.min(6, Math.round(Math.max(width, height) * 0.0022)));
 }
 
 export interface HoleFillJobOptions {
@@ -308,10 +367,10 @@ export interface HoleFillJobOptions {
 /**
  * Prepares the hole + surround region for `selectionFill.worker.ts`.
  *
- * The hole covers BOTH the moved object and its cast shadow, expanded slightly so no dark fringe survives.
- * Coverage ramps smoothly from 1.0 over the expanded core to 0.0 across a 2-pass box-blurred feather band
- * (with no single-pixel alpha cliff), and every pixel in the feather band is marked `FILL_HOLE` so the
- * synthesized background spans the entire transition cleanly (matching `selectionFill.ts`).
+ * The hole covers BOTH the moved object and its cast shadow (with any narrow contact pocket closed), keeping the
+ * object rim tight so nearby props are not swallowed while feathering the shadow edge more softly. Coverage ramps
+ * continuously from 1.0 over the expanded core to 0.0 across a 2-pass box-blurred feather band (no alpha cliff),
+ * and every feathered pixel is marked `FILL_HOLE` so the synthesized background spans the transition cleanly.
  */
 export function buildHoleFillJob(
   photo: RgbaImage,
@@ -323,16 +382,17 @@ export function buildHoleFillJob(
   const explicitMargin = typeof options === 'number' ? undefined : options?.margin;
   const { width, height, data } = photo;
   const n = width * height;
+  const closedShadow = shadowMask ? closeShadowGap(objectMask, shadowMask, width, height) : null;
   const rawObj = new Uint8Array(n);
-  const rawShadow = shadowMask ? new Uint8Array(n) : null;
+  const rawShadow = closedShadow ? new Uint8Array(n) : null;
   let any = false;
   let anyShadow = false;
   for (let i = 0; i < n; i += 1) {
-    if (objectMask[i]! >= 0.04) {
+    if (objectMask[i]! >= 0.06) {
       rawObj[i] = 1;
       any = true;
     }
-    if (shadowMask && shadowMask[i]! > 0) {
+    if (closedShadow && closedShadow[i]! > 0) {
       rawShadow![i] = 1;
       any = true;
       anyShadow = true;
@@ -344,17 +404,15 @@ export function buildHoleFillJob(
   const expandedObj = dilate(rawObj, width, height, rim);
   const shadowRim = rimOverride !== undefined
     ? Math.max(rim, Math.round(rimOverride * 1.8))
-    : Math.max(rim, Math.min(22, Math.round(Math.max(width, height) * 0.01)));
+    : Math.max(rim, Math.min(16, Math.round(Math.max(width, height) * 0.006)));
   const expandedShadow = anyShadow && rawShadow ? dilate(rawShadow, width, height, shadowRim) : null;
 
-  const core = new Uint8Array(n);
   let x0 = width, y0 = height, x1 = -1, y1 = -1;
   for (let y = 0; y < height; y += 1) {
     const row = y * width;
     for (let x = 0; x < width; x += 1) {
       const i = row + x;
       if (!expandedObj[i] && !expandedShadow?.[i]) continue;
-      core[i] = 1;
       if (x < x0) x0 = x;
       if (x > x1) x1 = x;
       if (y < y0) y0 = y;
@@ -363,29 +421,42 @@ export function buildHoleFillJob(
   }
   if (x1 < x0 || y1 < y0) return null;
 
-  // Dilating `core` by `ceil(2 * r1 * sqrt(2))` before two separable box blurs of radius `r1` guarantees every pixel
-  // of `core` (even 90-degree corners) stays at 1.0 while the outer rim tapers smoothly to 0.0 with no cliff.
-  const rawR1 = anyShadow
-    ? Math.max(3, Math.min(8, Math.round(shadowRim * 0.45)))
-    : Math.max(2, Math.min(4, Math.round(rim * 0.55)));
-  const r1 = Math.max(1, Math.min(rawR1, Math.floor(Math.min(width, height) / 16)));
-  const dilateRad = Math.ceil(2 * r1 * Math.SQRT2);
-  const pad = dilateRad + 2 * r1;
+  // Square dilation of `2 * r` matches the exact support of two separable box blurs of radius `r`, keeping every pixel
+  // inside the core at 1.0 while minimizing outward bloat. Shadows get a softer ramp without widening the object rim.
+  const maxR = Math.max(1, Math.floor(Math.min(width, height) / 16));
+  const rObj = Math.max(1, Math.min(2, maxR));
+  const rSh = expandedShadow
+    ? Math.max(rObj, Math.min(maxR, Math.min(12, Math.round(Math.max(width, height) * 0.0045))))
+    : rObj;
+  const pad = 4 * rSh;
   const cx0 = Math.max(0, x0 - pad);
   const cy0 = Math.max(0, y0 - pad);
   const cx1 = Math.min(width - 1, x1 + pad);
   const cy1 = Math.min(height - 1, y1 + pad);
   const changed: PixelRect = { x: cx0, y: cy0, w: cx1 - cx0 + 1, h: cy1 - cy0 + 1 };
 
-  const coreLocal = new Uint8Array(changed.w * changed.h);
+  const objLocal = new Uint8Array(changed.w * changed.h);
   for (let y = 0; y < changed.h; y += 1) {
     const srcRow = (changed.y + y) * width + changed.x;
-    coreLocal.set(core.subarray(srcRow, srcRow + changed.w), y * changed.w);
+    objLocal.set(expandedObj.subarray(srcRow, srcRow + changed.w), y * changed.w);
   }
-  const midLocal = dilate(coreLocal, changed.w, changed.h, dilateRad);
-  const midFloat = new Float32Array(changed.w * changed.h);
-  for (let i = 0; i < midLocal.length; i += 1) midFloat[i] = midLocal[i]!;
-  const coverage = boxBlurSeparable(boxBlurSeparable(midFloat, changed.w, changed.h, r1), changed.w, changed.h, r1);
+  const objMid = spreadSquare(objLocal, changed.w, changed.h, 2 * rObj);
+  const objFloat = new Float32Array(changed.w * changed.h);
+  for (let i = 0; i < objMid.length; i += 1) objFloat[i] = objMid[i]!;
+  const coverage = boxBlurSeparable(boxBlurSeparable(objFloat, changed.w, changed.h, rObj), changed.w, changed.h, rObj);
+
+  if (expandedShadow) {
+    const shLocal = new Uint8Array(changed.w * changed.h);
+    for (let y = 0; y < changed.h; y += 1) {
+      const srcRow = (changed.y + y) * width + changed.x;
+      shLocal.set(expandedShadow.subarray(srcRow, srcRow + changed.w), y * changed.w);
+    }
+    const shMid = spreadSquare(shLocal, changed.w, changed.h, 2 * rSh);
+    const shFloat = new Float32Array(changed.w * changed.h);
+    for (let i = 0; i < shMid.length; i += 1) shFloat[i] = shMid[i]!;
+    const shCov = boxBlurSeparable(boxBlurSeparable(shFloat, changed.w, changed.h, rSh), changed.w, changed.h, rSh);
+    for (let i = 0; i < coverage.length; i += 1) if (shCov[i]! > coverage[i]!) coverage[i] = shCov[i]!;
+  }
 
   const margin = explicitMargin ?? Math.min(768, Math.max(64, Math.round(0.8 * Math.max(changed.w, changed.h))));
   const rx0 = Math.max(0, changed.x - margin);

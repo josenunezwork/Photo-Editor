@@ -37,7 +37,7 @@ function unpackSprite(raw: TransferSprite): ThingSprite {
 /**
  * Session-scoped client for `moveThing.worker.ts`. Keeps the current photo's full-resolution composite resident in
  * the worker while Move a Thing is open so clicking, dragging, shadow detection, matting, hole fill prep,
- * `carryLight`, and full-size sprite compositing never freeze the main thread — even on 24 MP photos.
+ * and full-size sprite compositing never freeze the main thread — even on 24 MP photos.
  */
 export class MoveThingWorkerClient {
   private worker: Worker | null = null;
@@ -231,8 +231,8 @@ export class MoveThingWorkerClient {
     return reply.kind === 'refined' && reply.ok;
   }
 
-  async buildFullFill(token: number, fillKind: 'texture' | 'smooth', margin: number, signal?: AbortSignal): Promise<WorkerFillJobPayload | null> {
-    const reply = await this.call((id) => ({ req: { kind: 'build-full-fill', id, token, fillKind, margin } }), signal);
+  async buildFullFill(token: number, margin: number, signal?: AbortSignal): Promise<WorkerFillJobPayload | null> {
+    const reply = await this.call((id) => ({ req: { kind: 'build-full-fill', id, token, margin } }), signal);
     if (reply.kind !== 'fill-job' || !reply.job) return null;
     return {
       region: reply.job.region,
@@ -242,13 +242,13 @@ export class MoveThingWorkerClient {
     };
   }
 
-  async finishFullFill(token: number, fillKind: 'texture' | 'smooth', filled: Uint8ClampedArray, signal?: AbortSignal): Promise<FilledPatch | null> {
+  async finishFullFill(token: number, filled: Uint8ClampedArray, signal?: AbortSignal): Promise<FilledPatch | null> {
     const copy = filled.byteOffset === 0 && filled.byteLength === filled.buffer.byteLength
       ? filled
       : new Uint8ClampedArray(filled);
     const buf = copy.buffer as ArrayBuffer;
     const reply = await this.call((id) => ({
-      req: { kind: 'finish-full-fill', id, token, fillKind, filled: buf },
+      req: { kind: 'finish-full-fill', id, token, filled: buf },
       transfer: [buf],
     }), signal);
     return reply.kind === 'full-fill-finished' && reply.patch
