@@ -463,9 +463,9 @@ export function AskExperience(props: AskExperienceProps) {
     && (view.successor !== null || checkingPhoto);
   const currentLocalFailure = !view.refusal && failure?.revision === view.viewRevision ? failure : null;
   const latestMessage = [...messages].reverse().find(message => message.role === 'user');
-  // The host took the latest request straight to the engine, so the session's refusal, draft, hint and Keep all answer an
-  // earlier turn: none of them may be said, or offered again, under these words.
-  const engineRouted = latestMessage?.engine?.routed === true;
+  // The host took the latest request straight to the engine, or Ask works on it by hand, so the session's refusal, draft,
+  // hint and Keep all answer an earlier turn: none of them may be said, or offered again, under these words.
+  const engineRouted = latestMessage?.engine?.routed === true || Boolean(props.handTurn);
   const subjectBackgroundFailure = engineRouted ? null : props.subjectBackgroundFailure ?? null;
   const latestWords = latestMessage?.text ?? '';
   const openDocument = useDocumentExceptEffectPreview();
@@ -1937,10 +1937,10 @@ export function AskExperience(props: AskExperienceProps) {
           reply={needsAreaPromptShown || engineNeededReply ? null : replyLine} replyKind={replyKind} replyDetail={!setReviewOpen && kept && !undone ? ((keptUndo?.redone && historyTop ? ASK_KEPT_LINE_NAMES.get(historyTop) : undefined) ?? keptSummary.current ?? draftName.current) : null} replyAction={replyActionWithArea}
           question={questionInConversation ? question : null} questionActions={questionInConversation ? answerButtons : null}
           working={shownWorkingLine === null || !hasRequests ? null : { line: shownWorkingLine, action: null }}
-          nowReply={props.engineTurn ? props.engineTurn.live : null} nowBelow={bringBack} turnRoute={setReviewOpen || keptRouteLine !== null ? null : props.turnRoute ?? null}
+          nowReply={props.engineTurn ? props.engineTurn.live : props.handTurn?.reply ?? null} nowBelow={bringBack} turnRoute={setReviewOpen || keptRouteLine !== null ? null : props.turnRoute ?? null}
           nowTurn={taskWorkspaceActive ? <div ref={setEngineTurnAnchor} data-ask-engine-turn="true" className="grid min-w-0" /> : null}
           outcome={outcomeLine === null ? null : { line: outcomeLine, action: outcomeChips ?? outcomeRetry ?? (continueInOutcome ? <div className="flex flex-wrap gap-2">{continueButton}</div> : null), retry: outcomeChips === null && outcomeRetry !== null }}
-          showDraftDetails={!setReviewOpen} followUps={setReviewOpen ? null : <><AskKeptSeatContext.Provider value={keptSeat}>{keptNoteFirst ? slots?.conversationNote : null}{followUps}</AskKeptSeatContext.Provider>{compoundEngineAction}{compoundUpscaleAction}{enginePrompt.kind === 'one-line' && enginePrompt.forCompoundRemainder ? <div className="px-1" data-ask-engine-remainder="true">{engineOneLineLink}</div> : null}{replySettled && needsAreaHint && hasOpenPhoto && (!canDraftInRegion || activeAskArea.toolMode === 'idle') ? <div className="flex flex-wrap gap-2 px-1" data-ask-needs-area-actions="true"><button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
+          showDraftDetails={!setReviewOpen} followUps={setReviewOpen || props.handTurn ? null : <><AskKeptSeatContext.Provider value={keptSeat}>{keptNoteFirst ? slots?.conversationNote : null}{followUps}</AskKeptSeatContext.Provider>{compoundEngineAction}{compoundUpscaleAction}{enginePrompt.kind === 'one-line' && enginePrompt.forCompoundRemainder ? <div className="px-1" data-ask-engine-remainder="true">{engineOneLineLink}</div> : null}{replySettled && needsAreaHint && hasOpenPhoto && (!canDraftInRegion || activeAskArea.toolMode === 'idle') ? <div className="flex flex-wrap gap-2 px-1" data-ask-needs-area-actions="true"><button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
             if (canDraftInRegion && latestWords.trim().length > 0) {
               beginAskAreaPendingRequest({
                 key: replyRequestKey,

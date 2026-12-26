@@ -1,0 +1,107 @@
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
+
+import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
+import { useEditorStore } from '@/state/editorStore';
+import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
+import { energyView } from '@/ui/primitives/energy';
+import { EnergyMark } from '@/ui/primitives/energyMark';
+import { Slider } from '@/ui/primitives/Slider';
+import { Switch } from '@/ui/primitives/Switch';
+import { AskReply } from './AskConversation';
+import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
+import { ASK_COPY, ASK_PRIMARY_CLASS } from './askCopy';
+import { askHandName, type AskHandControl, type AskHandView } from './askHandControl';
+import { ASK_HAND_COPY as COPY } from './askHandCopy';
+import { AskResultBar } from './AskResultBar';
+
+const WORKING = energyView('working');
+
+interface AskHandPartProps { readonly hand: AskHandControl; readonly view: AskHandView }
+
+/** What Send will do, said before the press: the photo as it goes, the person's words, who gets them. */
+function AskHandCard({ hand, view }: AskHandPartProps) {
+  const card = useRef<HTMLElement>(null), photo = useDocumentExceptEffectPreview(), [picture, setPicture] = useState<string | null>(null);
+  const provider = view.provider!;
+  useEffect(() => {
+    const leaving = new AbortController();
+    void hand.picture(leaving.signal).then((url) => { if (!leaving.signal.aborted) setPicture(url); });
+    return () => leaving.abort();
+  }, [hand, photo]);
+  // The card takes the keyboard from the box, never the button: a second Enter must not send a photo.
+  useEffect(() => { if (document.activeElement === document.body || document.activeElement?.matches('[data-ask-composer]')) card.current?.focus({ preventScroll: false }); }, []);
+  return <section ref={card} tabIndex={-1} aria-label={COPY.card(provider)} data-ask-hand-card="true"
+    className="grid min-w-0 grid-cols-1 gap-3 rounded-panel bg-panel-raised p-3 outline-none animate-pop-in">
+    <div className="flex min-w-0 items-center gap-2.5">
+      <div className="h-12 w-16 shrink-0 overflow-hidden rounded">
+        {picture ? <img src={picture} alt={COPY.photoAlt} className="h-full w-full object-contain" /> : <div aria-hidden="true" className="h-full w-full bg-panel" />}
+      </div>
+      <p className="min-w-0 flex-1 break-words text-[13px] leading-5 text-primary">{COPY.quote(view.turn!.words)}</p>
+    </div>
+    <p data-ask-hand-goes="true" className="break-words text-[13px] font-medium leading-5 text-primary">{COPY.goes(provider, view.rows !== null)}</p>
+    <p className="break-words text-[12px] leading-4 text-secondary">{COPY.terms(provider)}</p>
+    <div data-ask-pill-avoid="true" className="grid gap-1">
+      <button type="button" data-ask-hand-send="true" className={`${ASK_PRIMARY_CLASS} w-full`} onClick={() => { void hand.send(); }}>{COPY.send}</button>
+      <button type="button" data-ask-hand-dismiss="true" onClick={hand.dismiss}
+        className="btn btn-ghost focus-ring ask-focus-ring mo-press justify-self-center rounded px-2 py-1 text-[12px] font-medium leading-4 text-secondary hover:bg-button-fill hover:text-primary">{COPY.dont}</button>
+    </div>
+  </section>;
+}
+
+/** One line for each thing that was done, with how strong it shows and whether it shows at all. */
+function AskHandLines({ hand, view }: AskHandPartProps) {
+  const rows = view.rows!;
+  return <div className="grid min-w-0 gap-2">
+    {view.note ? <p role="status" className="break-words text-[13px] leading-5 text-primary">{view.note}</p> : null}
+    <ul aria-label={COPY.lines} data-ask-hand-lines="true" className="grid min-w-0 gap-0.5 rounded-panel bg-panel-raised p-1.5" onPointerLeave={() => hand.light(null)}>
+      {rows.map((row, i) => <li key={i} data-ask-hand-line="true" className={`grid min-w-0 grid-cols-[minmax(0,1fr)_84px] items-center gap-3 rounded px-1.5 transition-colors duration-150 ${view.lit === i ? 'bg-button-fill' : ''}`}
+        onPointerEnter={() => hand.light(i)} onFocus={() => hand.light(i)} onBlur={() => hand.light(null)}>
+        <Switch label={<span className={`break-words text-[13px] leading-5 ${row.on ? 'text-primary' : 'text-secondary'}`}>{row.say}</span>} aria-label={COPY.shown(row.say)} checked={row.on}
+          onChange={(event) => hand.setOn(i, event.target.checked)} />
+        <Slider label={COPY.strength(row.say)} ariaLabel={COPY.strength(row.say)} min={0} max={100} step={1} value={row.amount} valueText={`${row.amount}%`} defaultValue={100} disabled={!row.on}
+          onChange={(amount) => hand.setAmount(i, amount)} />
+      </li>)}
+    </ul>
+    <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-1.5 px-1 text-[12px] leading-4 text-secondary">
+      {view.stage === 'checking' ? <><span aria-hidden="true" className="inline-flex shrink-0"><EnergyMark view={WORKING} /></span><span role="status">{COPY.working.checking}</span></>
+        : <><span>{COPY.notQuite}</span><button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={hand.again}>{COPY.again}</button>
+          {view.earlier ? <button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={hand.undo}>{ASK_COPY.undoKeep}</button> : null}</>}
+    </div>
+  </div>;
+}
+
+/** After Keep: what was done, and the editor's own Undo of that one step while it is the newest. */
+function AskHandKept({ command, name }: NonNullable<AskHandView['kept']>) {
+  const undoTop = useEditorStore((state) => state.history.undoStack.at(-1) === command), redoTop = useEditorStore((state) => state.history.redoStack.at(-1) === command);
+  const step = (way: 'undo' | 'redo') => { if (!openTextEditRefusesUndo()) useEditorStore.getState()[way](); };
+  return redoTop
+    ? <AskReply line={ASK_COPY.replyUndone} kind="undone" action={<button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={() => step('redo')}>{ASK_COPY.keep}</button>} />
+    : <AskReply line={ASK_COPY.keptReceipt} kind="kept" detail={name} action={undoTop ? <button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={() => step('undo')}>{ASK_COPY.undoKeep}</button> : null} />;
+}
+
+/** The hand's part of the thread, under the person's words. */
+export function AskHandTurn({ hand, view }: AskHandPartProps) {
+  if (!view.turn) return null;
+  if (view.show === 'card') return <AskHandCard key={view.turn.id} hand={hand} view={view} />;
+  if (view.show === 'strokes' && view.rows) return <AskHandLines hand={hand} view={view} />;
+  if (view.show === 'kept' && view.kept) return <AskHandKept {...view.kept} />;
+  return view.show === 'ended' && view.note ? <AskReply line={view.note} /> : null;
+}
+
+/** On the photo: the bar with Before, Discard and Keep, and the place of the line under the pointer. */
+export function AskHandOnPhoto({ hand, view }: AskHandPartProps) {
+  const [host] = useState(() => document.getElementById('canvas-workspace')), viewport = useEditorStore((state) => state.viewport), rows = view.rows;
+  if (!host || !rows) return null;
+  const showsAny = rows.some((row) => row.on && row.amount > 0), lit = view.lit === null || view.before ? null : rows[view.lit];
+  return createPortal(<>
+    {lit?.on ? <div aria-hidden="true" data-ask-hand-lit="true" className="pointer-events-none absolute inset-0 z-[8] overflow-hidden">
+      {lit.places.map((place, i) => <div key={i} className="absolute rounded border border-ask animate-fade-in motion-reduce:animate-none"
+        style={{ left: viewport.panX + place.x * viewport.zoom, top: viewport.panY + place.y * viewport.zoom, width: place.w * viewport.zoom, height: place.h * viewport.zoom }} />)}
+    </div> : null}
+    <AskResultBar label={ASK_COPY.draftBar} name={askHandName(rows)} rootProps={{ 'data-ask-draft-bar': 'true', 'data-automation-workspace-host': 'true' }}
+      className="absolute z-[9] -translate-x-1/2"
+      style={{ bottom: 'var(--canvas-draft-bottom, 12px)', left: 'var(--canvas-draft-x, 50%)', width: 'var(--canvas-draft-width, calc(100% - 24px))', maxWidth: 640 } as CSSProperties}
+      before={{ showing: view.before, available: true, onChange: hand.before }} discard={{ onDiscard: hand.discard }}
+      keep={{ onKeep: () => { void hand.keep(); }, canKeep: showsAny && !view.before, beat: view.stage === null ? 1 : 0 }} />
+  </>, host);
+}

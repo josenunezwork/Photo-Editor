@@ -61,6 +61,7 @@ import { startsNewAskSet } from '@/ui/automation/agentRun/creative/partner/askSe
 import { detectAvailableAskSetContext } from '@/ui/automation/agentRun/creative/partner/askSetContext';
 import { useDeferredAskSet } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';
 import { useAskDiscardedDraft, type AskDiscardedDraft } from '@/ui/automation/agentRun/creative/partner/useAskDiscardedDraft';
+import { useAskHand } from '@/ui/automation/agentRun/creative/partner/useAskHand';
 import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
 import { generalImageConnection, probeEngineOnAskOpen } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { readGeneralImageRouteOfferBlocker } from '@/ui/automation/agentRun/generalImage/generalImageRouteOffer';
@@ -162,6 +163,7 @@ import { engineFailFastGuard } from '@/ui/automation/agentRun/generalImage/engin
 import { CreativePartnerProviderControls } from './CreativePartnerProviderControls';
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
 import { ASK_HOST_WIRE_COPY } from './askHostWireCopy';
+import { splitKeepUndoPrefix } from './askKeepUndoWords';
 import type { Command } from '@/state/history';
 import { useAskSetFixIngress } from './useAskSetFixIngress';
 import { useAskWorkspaceIngress } from './useAskWorkspaceIngress';
@@ -334,22 +336,6 @@ export function rebindDemonstratedDraftV1(draft: AskDraft, captured: CreativePar
   if (live !== captured) return draft;
   if (draft.text.length === 0) return draft;
   return { text: draft.text, context: live.client.getView().inputContext };
-}
-
-/**
- * Splits a compound post-Keep undo (e.g. "undo that and try cooler") into its undo prefix
- * and replacement direction so Ask can undo the Keep and draft the replacement on the preimage.
- */
-export function splitKeepUndoPrefix(text: string): Readonly<{ undoText: string; followUpText: string | null }> | null {
-  const trimmed = text.trim();
-  if (!trimmed) return null;
-  const match = /^(undo(?: that| it| last)?|go back|step back)\s*(?:,?\s+(?:and|then)\s+|,\s+)(.+)$/iu.exec(trimmed);
-  if (!match) return null;
-  const undoText = match[1]!.trim();
-  const rawFollowUp = match[2]!.trim();
-  if (!rawFollowUp) return null;
-  const followUpText = rawFollowUp.replace(/^try(?:\s+to)?\s+/iu, '').trim() || rawFollowUp;
-  return { undoText, followUpText };
 }
 
 // ── 2. Project and Photo Bindings ────────────────────────────────────────────
@@ -2350,6 +2336,11 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     pickedInput.current = meta && (input.type === 'submit' || input.type === 'steer') ? { text: input.text, meta } : null;
     return askInput(input);
   };
+  // What strokes do better than any other edit here: Ask works by hand (`draft-hand-ask`).
+  const hand = useAskHand({ session, messages, setMessages, onePhoto: currentDocumentId !== null && !projectScopeId && !generalImageOpen, writing: draft.text.trim() !== '',
+    record: (words, id) => { retireInitialRequest(); setInstantUnserved(null); recordMessage(words, id); }, changed: view?.sourceStatus === 'changed', takeUpPhoto: () => { void admitSource(); },
+    host: { say: setFailure, clearBox: () => changeDraft({ text: '', context: null }), deviceServes: onDeviceServes, placeMarked: () => resolveActiveAskArea(useEditorStore.getState().document).hasArea,
+      draftOpen: () => view !== null && view.currentDraft !== null && view.publication !== 'committed' } });
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
     localFrameAttempt.current?.abort();
     // Words that mean an added image, with none to go, stay in the box.
@@ -2357,6 +2348,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       && imageIsMissing(input.text, liveEngineKeep && engineSendFor(input.text) === 'usual')) { askForReference(currentDocumentId, input.text, draftRef.current.text); return; }
     if (!NOT_A_NEW_TURN.has(input.type)) dropHeldHandOff('text' in input ? input.text : undefined);
     if (input.type === 'submit' || input.type === 'steer') {
+      if (hand.hears(input.text)) return { code: 'accepted' as const };
       const triage = parsePhotoTriageRequest(input.text);
       if (triage) {
         const projectId = projectForTriage();
@@ -2489,6 +2481,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         openEngine(input.text, isExplicitImageEngineRequest(input.text) ? 'person' : 'automatic', 'recorded');
         return { code: 'accepted' as const };
       }
+      if (hand.takes(input.text)) { hand.start(input.text); return { code: 'accepted' as const }; }
     }
     const upscaleSource = generalImageTasksAvailable && !generalImageOpen ? useEditorStore.getState().document : null;
     if (input.type === 'submit' && upscaleSource && upscaleSource.id === currentDocumentId
@@ -2904,7 +2897,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     }
     if (currentDocumentId && (isExplicitImageEngineRequest(text) || isGlassRealismEdit(text))) return 'explicit';
     // `askInput`'s two steps below take a first request only: a steer of the draft in view is answered on this device.
-    if (draftSteers) return null;
+    if (hand.takes(text) || draftSteers) return null;
     // `askInput`'s compound perspective step, behind its upscale step: the open photo, unmarked, goes to the engine's
     // review (or its setup, unpaired) whatever this device could serve of it.
     const source = useEditorStore.getState().document;
@@ -3029,7 +3022,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // engine route to promise (not paired yet, the check settled on no engine, no live run) the line names none and the
   // button takes the neutral name. Every other press reaches Ask here, so the button says Send even without a line.
   // With Ask set to a model provider its own turn leaves this device too, so then no line says it stays here.
-  const sendRoute = routeLineEngine ? 'engine' : generalImageOpen || engineSendPending || askUsesModel ? null
+  const sendRoute = routeLineEngine ? 'engine' : generalImageOpen || engineSendPending || askUsesModel || draftHasWords && hand.takes(draft.text) ? null
     : generalImageTasksAvailable ? (engineWordsPending ? null : 'device') : servedOnDeviceNoEngine ? 'device' : null;
   const submitRoute = generalImageOpen || engineSendPending ? sendRoute : sendRoute ?? 'device';
   // The attached image's own line, from the same route. It is silent where the words' route is not the image's: an empty
@@ -3255,7 +3248,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     // put the box back to empty and dropped the first letter typed after Ask opened.
     onInput={event => { if (event.target instanceof Element && event.target.matches('[data-ask-composer]')) setInteractedPhoto(currentDocumentId); }}
     onPointerOver={event => { if (event.target instanceof Element && event.target.closest('[data-ask-starter], [data-ask-job-row]')) setInteractedPhoto(currentDocumentId); }}
-    onClickCapture={() => { setInteractedPhoto(currentDocumentId); }}>
+    onKeyDownCapture={hand.onKeyDownCapture} onClickCapture={() => { setInteractedPhoto(currentDocumentId); }}>
     {replaceGuard ? <Suspense fallback={null}><AskSetDiscardDialog drafts={replaceGuard.drafts} kept={replaceGuard.kept} onCancel={() => setReplaceGuard(null)}
       onConfirm={() => { setReplaceGuard(null); startSetRequest(replaceGuard.text, replaceGuard.intent); }} /></Suspense> : null}
     {draftReplacement.state.review ? <AskDraftReplacementReview review={draftReplacement.state.review}
@@ -3287,7 +3280,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       </div> : null}
       {documentWorkspace.batchControls}
       <AskExperience {...askHostHooks} canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectRequest} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} refusalCauseLine={refusalCauseLine} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askSurfaceInput} onInputMeta={meta => { announcedMeta.current = meta; }}
-        acknowledged={acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: findingProduct ? ASK_COPY.findingProduct : COPY.firstRequestWorking, onStop: stopFirstRequest } : null} checkingPhoto={checking && currentDocumentName !== null} findingProduct={findingProduct}
+        handTurn={hand.turn} acknowledged={hand.running ?? (acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: findingProduct ? ASK_COPY.findingProduct : COPY.firstRequestWorking, onStop: stopFirstRequest } : null)} checkingPhoto={checking && currentDocumentName !== null} findingProduct={findingProduct}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,
           announcement: draftReplacement.state.noticeRevision === displayView.viewRevision ? draftReplacement.state.notice : null,
@@ -3509,6 +3502,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         } : undefined, advanced: <div className="grid gap-3">{session ? <CreativePartnerProviderControls controls={session.provider} assignment={view}
           sourceLabel={sourceLabel.current} mode="setup" onCancel={() => undefined} /> : null}</div> }} />
       {compact && peek.peekHost ? createPortal(<AskCanvasStatus view={displayView} onInput={input => onInput(input)} onRequestReview={requestReview} canAdmitCurrentPhoto={canAdmitCurrentPhoto} />, peek.peekHost) : null}
+      {hand.onPhoto}
       <Suspense fallback={null}><AskAreaCanvasOverlay
         active={active && presentation !== 'editor-panels' && presentation !== 'sheet-peek'}
         suppressed={(generalImageOpen && !askAreaEngineOverlayActive) || regionReview !== null || setPanelOpen}
