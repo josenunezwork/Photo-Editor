@@ -78,6 +78,7 @@ import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
 import { askSpotPointActive, markAskSpot } from './agent/askSpotPointPort';
+import { offerHandCanvas } from './hand/handCanvasPort';
 import { useCanvasFitInsets } from './hooks/useCanvasFitInsets';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type SetStateAction } from 'react';
 
@@ -5573,6 +5574,10 @@ export function CanvasView() {
       },
     });
   }, [resolveAgentInspectionSampleModule]);
+
+  useEffect(() => offerHandCanvas(() => compositorRef.current && {
+    renderer: compositorRef.current, preview: previewTransientDocument, awaitDisplayed: (owner, lease) => awaitDisplayedTransientFrame(owner, lease).then(Boolean),
+  }), [awaitDisplayedTransientFrame, previewTransientDocument]);
 
   useEffect(() => {
     if (!import.meta.env.DEV) return undefined;

@@ -4,7 +4,7 @@ import { HAND_LIMITS } from './contract';
 export const HAND_GUIDE = `You work on the photo by hand, through strokes. You say what, where and how much. The app does the fine work: it feels for the exact edge or line near your points, moves the real brush at full size and measures the result. Being 5 pixels off is fine; naming the wrong thing is not.
 
 How to work
-1. Look at the whole photo, then at a close-up of each place you will work on. A close-up comes with "seen". Send that "seen" back with the strokes you place in it.
+1. Look at the whole photo, then at a close-up of each place you will work on. A close-up comes with "seen". Send that "seen" back with the strokes you place in it. Read your points off the picture at exactly the "size" that stands there.
 2. Give points in pixels of the picture you were shown, [x, y] from its top left corner. Few points on straight parts, more where it bends. The app draws one smooth curve through them.
 3. Send the strokes. For each you get a sentence, measured numbers and a close-up from after it. Read them. If something is off, change that one thing.
 4. Stop as soon as it looks right. Three rounds are the most. If a round made it worse, go back to the one before.
@@ -23,7 +23,7 @@ The tools
 heal     Takes things off. One point on a speck or spot: it finds the spot's size itself. A path along a cable, hair, crease or scratch: only that line goes. "area": true for anything larger.
 lighten  Light. With "even": true it stops by itself once the place matches the same material beside it, color cast included: the best way to take off a shadow. "like": points on the same material that already look right. With "amount" you decide.
 darken   The same for a glare or a place that is too bright, and to give depth.
-tint     Gives a color and keeps light and dark: lips, cloth, a wall. Needs "color": "#rrggbb".
+tint     Gives a thing a color, folds and shine stay: cloth, a shoe, a wall. "color": "#rrggbb" is what its middle tone becomes, so a deep blue makes it deep.
 paint    Lays on color. For drawing, arrows and writing, with "taper" and points of different width.
 clone    Copies from elsewhere: "from" is what the first point of the path copies.
 blur, sharpen  Softer or crisper, only there.
