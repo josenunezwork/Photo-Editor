@@ -503,6 +503,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.image.channel-mixer': { tier: 'agent-run', rationale: 'Scalar effect op channel-mixer, reachable through manage_effect.' },
   'editor.image.choose-by-eye': { tier: 'reviewed-local', rationale: 'A person chooses between pictures by eye; no typed tool.' },
   'editor.image.clarity': { tier: 'agent-run', rationale: 'Scalar effect op clarity, reachable through manage_effect.' },
+  'editor.image.clean-up-page': { tier: 'reviewed-local', rationale: 'Interactive corner adjustment, page cleanup look, and multi-page PDF assembly reviewed by the person before keeping.' },
   'editor.image.cmyk-halftone': { tier: 'agent-run', rationale: 'Provider-safe photo action halftone, reachable through apply_recipe.' },
   'editor.image.color-balance': { tier: 'agent-run', rationale: 'Fixed three-tone vectors are bounded and reachable through manage_effect.' },
   'editor.image.color-fill': { tier: 'agent-run', rationale: 'Scalar effect op color-fill, reachable through manage_effect.' },

@@ -41,6 +41,7 @@ photo filters always work on the whole layer, and their window says so.
 | Less haze in the distance | **Dehaze…**; slide left to add soft haze |
 | Another light in the sky, with its own clouds | **Repair & Detail ▸ Sky…**. It stays a group of adjustments you can change; choose it again later for another mood |
 | A photo that is bright on one side and dark on the other | **Even Out Lighting…** |
+| A photographed letter, receipt, drawing or whiteboard | **Clean Up a Page…**; drag corners, pick a look, keep as a layer or save as PDF |
 | More detail in flat, gray places | **Local Contrast…** |
 | Smooth surfaces with sharp edges | **Surface Blur…** or **Edge-Preserving Smooth…** |
 | Single wrong pixels | **Remove Specks…** |

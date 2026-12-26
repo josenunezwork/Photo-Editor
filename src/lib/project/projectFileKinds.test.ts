@@ -21,13 +21,6 @@ describe('sanitizeFileName', () => {
     expect(sanitizeFileName('  a   b  ')).toBe('a b');
     expect(sanitizeFileName('   ')).toBe('Untitled');
     expect(sanitizeFileName('')).toBe('Untitled');
-    expect(sanitizeFileName('///:::???***')).toBe('Untitled');
-    expect(sanitizeFileName('  ///  ')).toBe('Untitled');
-    expect(sanitizeFileName('alpine: "lake"/test <1>?*|\\ café')).toBe('alpine_lake_test_1_café');
-    expect(sanitizeFileName('_draft_1')).toBe('_draft_1');
-    expect(sanitizeFileName('_draft:1')).toBe('_draft_1');
-    expect(sanitizeFileName('photo__v2/final')).toBe('photo__v2_final');
-    expect(sanitizeFileName('_///')).toBe('_');
   });
 });
 

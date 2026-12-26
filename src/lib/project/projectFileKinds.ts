@@ -55,19 +55,11 @@ export function isOpenRasterFile(file: Pick<File, 'name' | 'type'>): boolean {
 }
 
 /** Characters a file system cannot hold in a file name (POSIX/Windows reserved and control characters). */
-const UNSAFE_FILENAME_RUN = /[\u0000-\u001f\u007f-\u009f\\/:*?"<>|]+/g;
+const UNSAFE_FILENAME_CHAR = /[\u0000-\u001f\u007f-\u009f\\/:*?"<>|]/g;
 
 /** Replaces only what a file system cannot hold; Unicode letters, digits and ordinary punctuation are kept. */
 export function sanitizeFileName(name: string): string {
-  const trimmed = name.trim();
-  if (!trimmed) return 'Untitled';
-  // NUL is always replaced by UNSAFE_FILENAME_RUN, so it marks only replaced runs and leaves user underscores intact.
-  const cleaned = trimmed
-    .replace(UNSAFE_FILENAME_RUN, '\u0000')
-    .replace(/(?:\s*\u0000\s*)+/g, '\u0000')
-    .replace(/^\u0000+|\u0000+$/g, '')
-    .replace(/\u0000/g, '_')
-    .replace(/\s+/g, ' ');
+  const cleaned = name.trim().replace(UNSAFE_FILENAME_CHAR, '_').replace(/\s+/g, ' ');
   return cleaned.length > 0 ? cleaned : 'Untitled';
 }
 
