@@ -486,7 +486,8 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
           throw new ImageCopyRefusal(scope === 'selection' ? CLIPBOARD_SELECTION_COPY.transparent : CLIPBOARD_COPY_IMAGE_COPY.layerTransparent);
         }
         const { scale } = checkedClipboardImageTargetDimensions(copied.region.w, copied.region.h, requestedScale);
-        const blob = await encodePixelsToBlob(copied.pixels, { format: 'png', scale }, true);
+        const aiMade = exportAiMark(currentDocument, scope);
+        const blob = await encodePixelsToBlob(copied.pixels, { format: 'png', scale, ...(aiMade ? { aiMade } : {}) }, true);
         return {
           blob,
           region: scale === 1 ? copiedRegionOf(currentDocument, copied.region, aiMadeInExport(currentDocument, scope)) : null,

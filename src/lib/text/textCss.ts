@@ -1,3 +1,4 @@
+import { APP_SLUG } from '@/lib/brand';
 import {
   paragraphStyleAt,
   parseTextAlign,
@@ -143,8 +144,8 @@ export function textLayerCssSelector(layerName: string): string {
     .replace(/^-+|-+$/g, '');
 
   // A class selector may not start with a digit; `.2024-sale` would match nothing.
-  if (/^[0-9]/.test(slug)) return '.gimpshop-text-' + slug;
-  return '.' + (slug || 'gimpshop-text');
+  if (/^[0-9]/.test(slug)) return `.${APP_SLUG}-text-${slug}`;
+  return '.' + (slug || `${APP_SLUG}-text`);
 }
 
 export function textLayerCssClassName(layerName: string): string {
@@ -369,8 +370,8 @@ export function textLayerClipboardPayload(
   };
 }
 
-export function textLayerCss(text: TextContent, selector = '.gimpshop-text'): string {
-  const cleanSelector = selector.trim() || '.gimpshop-text';
+export function textLayerCss(text: TextContent, selector = `.${APP_SLUG}-text`): string {
+  const cleanSelector = selector.trim() || `.${APP_SLUG}-text`;
   const safeColor = sanitizeCssColor(text.color) ?? DEFAULT_CSS_COLOR;
   const safeFontFamily = sanitizeCssFontFamily(text.fontFamily) ?? DEFAULT_CSS_FONT_FAMILY;
   const safeAlign = parseTextAlign(text.align) ?? 'left';
