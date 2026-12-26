@@ -2318,6 +2318,11 @@ export class Compositor {
           return null;
         }
         const scaled = scaleAskDraftDocument(variant, scale);
+        // Without the file that names the programs the draw makes them ready itself, and the page waits for it.
+        const preparation = await import('./gl/idleProgramWarmup').catch(() => null);
+        // Given up meanwhile: this renderer has let go of its programs, and nothing would free new ones.
+        if (samplerDisposed || this.disposed || this.isContextLost() || signal?.aborted) return null;
+        await preparation?.linkProgramsFor(this.gl, child.ops.programCache, scaled.layers.flatMap(layer => layer.effects.filter(effect => effect.enabled)), scaled.width, scaled.height, signal);
         const sampled = await child.captureCompositeSampleAsync(
           scaled,
           Math.max(scaled.width, scaled.height),
