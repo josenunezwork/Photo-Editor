@@ -1,13 +1,15 @@
-import type { DecodedImagePayload, ForeignImageDecodeReply, ForeignImageDecodeRequest, ImageDecodeRequest } from './decodeWorkerClient';
+import type { DecodedImagePayload, DecodeWorkerEnd, ForeignImageDecodeReply, ForeignImageDecodeRequest, ImageDecodeRequest } from './decodeWorkerClient';
 import { decodeImageSurface } from './decodeImageSurface';
 
 const scope = globalThis as unknown as {
-  onmessage: ((event: MessageEvent<ImageDecodeRequest | ForeignImageDecodeRequest>) => void) | null;
+  onmessage: ((event: MessageEvent<ImageDecodeRequest | ForeignImageDecodeRequest | DecodeWorkerEnd>) => void) | null;
   postMessage(message: unknown, transfer?: Transferable[]): void;
+  close(): void;
 };
 
 scope.onmessage = (event) => {
   const request = event.data;
+  if (request === 'end') { scope.close(); return; }
   // The HEIC job is imported on first use, so a JPEG or PNG decode never fetches the HEIC decoder's wrapper.
   const decoded: Promise<DecodedImagePayload | ForeignImageDecodeReply> = 'foreign' in request
     ? import('./foreignImageDecode').then(({ decodeForeignImageForOpen }) => decodeForeignImageForOpen(request))

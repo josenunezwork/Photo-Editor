@@ -1,0 +1,9 @@
+{
+  "lane": "mb-u5-emptyopen",
+  "files": [
+    "src/lib/image/decode.worker.ts",
+    "src/lib/image/decodeWorkerClient.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Only the moment the decode worker ends has changed: when every bitmap it handed over is closed, instead of right after its reply or 30 s later. The decode itself (decodeImageSurface.ts, foreignImageDecode.ts) and the reply handed to the caller are untouched, so a photo that arrived whole before has the same pixels now; one that arrived empty is no longer empty. open.test.ts runs the real worker file against the client for both."
+}
