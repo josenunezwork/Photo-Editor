@@ -5,7 +5,7 @@
     "kernel": ["src/lib/*", "src/lib/automation/*", "src/lib/automation/core/", "src/lib/color/", "src/lib/run/", "src/lib/security/", "src/lib/shell/copyFormat"],
     "platform": ["src/lib/platform/", "src/lib/clipboard/", "src/lib/recent/"],
     "pixels": ["src/lib/image/", "src/lib/export/", "src/lib/pixelOps/", "src/lib/fill/", "src/lib/specks/", "src/lib/segmentation/", "src/lib/combineGroup/"],
-    "editor-core": ["src/model/", "src/engine/", "src/state/", "src/tools/", "src/lib/layer/", "src/lib/badge/", "src/lib/text/", "src/lib/vector/", "src/lib/effect/", "src/lib/selection/", "src/lib/light/", "src/lib/document/", "src/lib/history/", "src/lib/project/", "src/lib/command/", "src/lib/shell/"],
+    "editor-core": ["src/model/", "src/engine/", "src/state/", "src/tools/", "src/lib/layer/", "src/lib/badge/", "src/lib/text/", "src/lib/vector/", "src/lib/effect/", "src/lib/selection/", "src/lib/light/", "src/lib/sky/", "src/lib/restoreOldPhoto/", "src/lib/document/", "src/lib/history/", "src/lib/project/", "src/lib/command/", "src/lib/shell/"],
     "project-data": ["src/lib/library/", "src/lib/automation/project/", "src/state/library", "src/state/project", "src/state/automation"],
     "method": ["src/lib/marketplace/", "src/lib/automation/recorded/", "src/lib/automation/generalImage/method", "src/lib/automation/generalImage/capability"],
     "ai-core": ["src/lib/automation/agent/", "src/lib/automation/provider/", "src/lib/automation/recipe/", "src/lib/automation/studio/", "src/lib/automation/procedure/", "src/lib/automation/spatial/", "src/lib/referenceImages/"],

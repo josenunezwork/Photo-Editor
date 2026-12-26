@@ -38,6 +38,7 @@ photo filters always work on the whole layer, and their window says so.
 | Dust and small scratches | **Edit ▸ Find Specks…** ([how](painting.md#take-something-away)) |
 | Light on a dark corner or a face in the shade | **Repair & Detail ▸ Add Light…**; drag on the photo to move the light. Choose it again later to change that light |
 | Less haze in the distance | **Dehaze…**; slide left to add soft haze |
+| Another light in the sky, with its own clouds | **Repair & Detail ▸ Sky…**. It stays a group of adjustments you can change; choose it again later for another mood |
 | A photo that is bright on one side and dark on the other | **Even Out Lighting…** |
 | More detail in flat, gray places | **Local Contrast…** |
 | Smooth surfaces with sharp edges | **Surface Blur…** or **Edge-Preserving Smooth…** |
