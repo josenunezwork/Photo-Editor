@@ -12,7 +12,7 @@ import {
   type PaletteMatchClass,
 } from './commandPalette';
 import {
-  ANY_MENU, CLOSEST, SUBJECT, begunPhraseKeys, phraseNote, openingPhraseKeys, plainWordKeys, readWish, searchPhraseKey, wishContent, type LabelKey,
+  ANY_MENU, CLOSEST, SUBJECT, begunPhraseKeys, phraseNote, openingPhraseKeys, plainWordKeys, readWish, searchPhraseKey, spanishInEnglish, wishContent, type LabelKey,
 } from './searchWishes';
 import { SEARCH_ONLY_PHRASES } from './searchWords';
 
@@ -57,10 +57,14 @@ type Tier = (typeof TIER)[keyof typeof TIER];
 
 /** At or below this only letters inside a word matched, which a near spelling or a read wish beats. */
 const LOOSE_SCORE = TIER.fuzzy - TIER.group;
+/** Above this the words name a command by its label, a phrase or a tool's other name. */
+const KEYWORD_SCORE = TIER.fuzzy - TIER.keyword;
 
 const WORD = /[\p{L}\p{N}°:]+/gu;
-const SPELLINGS: Readonly<Record<string, string>> = { centre: 'center', grey: 'gray', greys: 'grays' };
-const americanSpelling = (word: string): string => SPELLINGS[word] ?? word.replace(/^colour/u, 'color');
+const SPELLINGS: Readonly<Record<string, string>> = { centre: 'center', grey: 'gray', greys: 'grays', bg: 'background' };
+/** The s of a word with four letters or more before it; a shorter one may be half typed ("dres", "flas"). */
+const PLURAL_S = /(\w{3}[^\Ws])s\b/gu;
+const americanSpelling = (word: string): string => SPELLINGS[word] ?? word.replace(/^colour/u, 'color').replace(/^brite/u, 'brighte');
 /** Shorter words have too many neighbours one letter away ("move", "more") to guess at. */
 const SHORTEST_CORRECTED_WORD = 4;
 
@@ -476,6 +480,19 @@ function isSwap(a: string, b: string): boolean {
   return at.length === 2 && a[at[0]!] === b[at[1]!] && a[at[1]!] === b[at[0]!];
 }
 
+/** The word with a letter or two left out or in another place, its beginning and end right: "rezie", "vinete". */
+function isJumbled(typed: string, word: string): boolean {
+  if (typed.length < 5 || word.length < typed.length || word.length > typed.length + (typed.length > 5 ? 2 : 1)) return false;
+  if (typed[1] !== word[1] || typed[typed.length - 1] !== word[word.length - 1]) return false;
+  const left = [...word];
+  return [...typed].every((letter) => left.includes(letter) && left.splice(left.indexOf(letter), 1).length > 0);
+}
+
+const KEYBOARD = 'qwertyuiop asdfghjkl zxcvbnm';
+/** Only the last letter differs: another word ("darker" is a request, not "darken"), unless the key beside it was hit ("filtet"). */
+const endsInAnotherWord = (typed: string, word: string): boolean => typed.length === word.length && typed.slice(0, -1) === word.slice(0, -1)
+  && (typed.length < 5 || Math.abs(KEYBOARD.indexOf(typed[typed.length - 1]!) - KEYBOARD.indexOf(word[word.length - 1]!)) !== 1);
+
 /** "Sharpening" and "bluring" ask for Sharpen and Blur. */
 function verbOf(index: SearchIndex, word: string): string | null {
   const stem = /^(.{3,})ing$/u.exec(word)?.[1];
@@ -501,15 +518,16 @@ function nearSpelling(index: SearchIndex, query: string): string | null {
     }
     let nearest: string | null = null;
     let distance = text.length >= 8 ? 3 : 2;
-    for (const candidate of index.spellings.get(text[0]!) ?? []) {
-      // Only the last letter changed is another form of the word, not a slip: "darker" is a request, not "darken".
-      if (candidate.length === text.length && candidate.slice(0, -1) === text.slice(0, -1)) continue;
+    const candidates = index.spellings.get(text[0]!) ?? [];
+    for (const candidate of candidates) {
+      if (endsInAnotherWord(text, candidate)) continue;
       const edits = isSwap(text, candidate) ? 1 : editDistance(text, candidate, distance - 1);
       if (edits < distance) {
         distance = edits;
         nearest = candidate;
       }
     }
+    nearest ??= candidates.find((candidate) => isJumbled(text, candidate)) ?? null;
     if (nearest === null) return null;
     corrected.push(nearest);
     changed = true;
@@ -564,12 +582,26 @@ export function searchPaletteCommands(
     const listed = new Set(led.map((match) => match.command.id));
     return led.length > 0 ? { matches: [...led, ...matches.filter((match) => !listed.has(match.command.id))], correctedQuery: null, note } : null;
   };
-  if (best > TIER.fuzzy - TIER.keyword) return { matches, correctedQuery: null, note };
-  if (best === TIER.fuzzy - TIER.keyword) return (long ? ledBy(openingPhraseKeys(phrase)) : null) ?? { matches, correctedQuery: null, note };
+  if (best > KEYWORD_SCORE) return { matches, correctedQuery: null, note };
+  // "Add labels" asks what "add label" does, whatever has the keyword "labels".
+  const singular = spelled.replace(PLURAL_S, '$1');
+  const singularPhrase = normalizeCommandPhrase(singular);
+  const listedAsOne = singular !== spelled && plainWordKeys(singularPhrase).length > 0;
+  if (best === KEYWORD_SCORE && !listedAsOne) return (long ? ledBy(openingPhraseKeys(phrase)) : null) ?? { matches, correctedQuery: null, note };
   const begun = ledBy(begunPhraseKeys(phrase));
   if (begun) return begun;
+  // "Match colors" is Match Color to Reference.
+  const one = singular === spelled ? [] : searchWords(index, singular, recentCommandIds);
+  if ((one[0]?.score ?? -1) > KEYWORD_SCORE) return { matches: one, correctedQuery: null, note: phraseNote(singularPhrase) };
   // Words that only begin some keywords of one command name it when there are one or two; of a sentence they say little.
   if (!long && best > LOOSE_SCORE) return { matches, correctedQuery: null, note };
+
+  // Only now, so no Spanish word takes the place of an English one: "add mas" is on its way to "add mask".
+  const english = spanishInEnglish(query);
+  if (english !== null) {
+    const found = searchPaletteCommands(commands, english, recentCommandIds, displayTitle);
+    if (found.matches.length > 0) return { ...found, correctedQuery: found.correctedQuery ?? english };
+  }
 
   const labelKey: LabelKey = (label) => index.entries.find((entry) => !entry.variation && entry.labels.includes(label))?.searchPhraseKeys[0] ?? null;
   const wished = (words: string): PaletteSearchResult | null => {
@@ -588,7 +620,7 @@ export function searchPaletteCommands(
     const content = wishContent(phrase);
     if (content.length === 0 || content.length === phrase.split(' ').length && content.length === 1) return null;
     for (const words of new Set([content.join(' '), content[content.length - 1]!])) {
-      const found = searchWords(index, words, recentCommandIds).filter((match) => match.score >= TIER.fuzzy - TIER.keyword).slice(0, MOST_WISHED);
+      const found = searchWords(index, words, recentCommandIds).filter((match) => match.score >= KEYWORD_SCORE).slice(0, MOST_WISHED);
       if (found.length > 0) return { matches: found.map(({ command, recent }) => ({ command, recent, score: 0, ranges: [], matchClass: 2 })), correctedQuery: null, note: CLOSEST };
     }
     return null;

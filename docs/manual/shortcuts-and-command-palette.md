@@ -10,6 +10,7 @@ Press ⌘K, type a word, press Enter.
 
 - It finds every command, tool, filter and look, in Essentials also those that the menus there leave out.
 - **Your own words work:** "resize", "black and white", "mirror", "too dark". A typing mistake is no problem.
+- When something is not built in, it says so and offers the closest command.
 - **A number works too:** "blur 12" prepares that blur for you to look at.
 - Rows marked **Applies** change the photo at once. ⌘Z takes it back.
 - A gray row says why it cannot run now, such as "Make a selection first".
