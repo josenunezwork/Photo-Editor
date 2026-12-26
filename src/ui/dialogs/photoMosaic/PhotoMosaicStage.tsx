@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Eye, Maximize2, Minus, Plus } from 'lucide-react';
 
 import {
@@ -13,7 +13,7 @@ import { decodeResizedBitmap, type MosaicSourcePhotoEntry } from './photoMosaicI
 
 export interface StageThumbnail {
   readonly photoId: string; readonly width: number; readonly height: number;
-  readonly getCanvas: () => HTMLCanvasElement; readonly getDataUrl: () => string | null;
+  readonly getCanvas: () => OffscreenCanvas; readonly getDataUrl: () => string | null;
 }
 
 interface Props {
@@ -46,8 +46,8 @@ export function PhotoMosaicStage({
   const tickTimerRef = useRef<number | null>(null);
   const sourcesRef = useRef(sourcesById);
   sourcesRef.current = sourcesById;
-  const scratchRef = useRef<HTMLCanvasElement | null>(null);
-  const backRef = useRef<HTMLCanvasElement | null>(null);
+  const scratchRef = useRef<OffscreenCanvas | null>(null);
+  const backRef = useRef<OffscreenCanvas | null>(null);
   const targetImgRef = useRef<HTMLImageElement | null>(null);
   const dragRef = useRef<{ id: number; sx: number; sy: number; px: number; py: number; moved: boolean } | null>(null);
 
@@ -143,7 +143,7 @@ export function PhotoMosaicStage({
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const pw = Math.max(1, Math.round(stage.w * dpr)), ph = Math.max(1, Math.round(stage.h * dpr));
     if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
-    const ctx = canvas.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' });
+    const ctx = canvas.getContext('2d', { colorSpace: 'srgb' });
     if (!ctx) return;
     if (!activePlan || (showOriginal && targetImgRef.current)) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -152,7 +152,7 @@ export function PhotoMosaicStage({
       return;
     }
 
-    if (!backRef.current) backRef.current = document.createElement('canvas');
+    if (!backRef.current) backRef.current = new OffscreenCanvas(pw, ph);
     const back = backRef.current;
     if (back.width !== pw || back.height !== ph) { back.width = pw; back.height = ph; }
     const bCtx = back.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' });
@@ -164,7 +164,7 @@ export function PhotoMosaicStage({
     bCtx.beginPath(); bCtx.rect(drawRect.x, drawRect.y, drawRect.w, drawRect.h); bCtx.clip();
     bCtx.fillStyle = MOSAIC_GAP_FILL; bCtx.fillRect(drawRect.x, drawRect.y, drawRect.w, drawRect.h);
 
-    if (!scratchRef.current) scratchRef.current = document.createElement('canvas');
+    if (!scratchRef.current) scratchRef.current = new OffscreenCanvas(4, 4);
     const scratch = scratchRef.current, sCtx = scratch.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' });
     const aspect = tileShapeAspect(settings.shape), wantSharp: string[] = [], wantSet = new Set<string>();
     const visible: number[] = [];
@@ -306,12 +306,21 @@ export function PhotoMosaicStage({
     const d = dragRef.current; dragRef.current = null;
     if (d && d.id === e.pointerId && !d.moved && activePlan && !showOriginal) onSelectTile(tileAt(e.clientX, e.clientY));
   };
-  const onWheel = (e: ReactWheelEvent<HTMLDivElement>) => {
-    if (!activePlan || !containerRef.current) return;
-    e.preventDefault();
-    const b = containerRef.current.getBoundingClientRect();
-    zoomTo(view.zoom * (e.deltaY < 0 ? 1.25 : 0.8), e.clientX - b.left, e.clientY - b.top);
-  };
+  // React listens to the wheel passively, and a passive listener cannot keep the page itself from zooming under a pinch.
+  const wheelRef = useRef<((e: WheelEvent) => void) | null>(null);
+  useEffect(() => {
+    wheelRef.current = (e) => {
+      if (!activePlan || !containerRef.current) return;
+      e.preventDefault();
+      const b = containerRef.current.getBoundingClientRect();
+      zoomTo(view.zoom * (e.deltaY < 0 ? 1.25 : 0.8), e.clientX - b.left, e.clientY - b.top);
+    };
+  });
+  useEffect(() => {
+    const box = containerRef.current, turn = (e: WheelEvent) => wheelRef.current?.(e);
+    box?.addEventListener('wheel', turn, { passive: false });
+    return () => box?.removeEventListener('wheel', turn);
+  }, []);
 
   const hasMosaic = Boolean(activePlan);
   const pct = busyFraction === null ? 38 : Math.max(5, Math.min(100, Math.round(busyFraction * 100)));
@@ -330,7 +339,7 @@ export function PhotoMosaicStage({
       </div>
 
       <div aria-label="Photo mosaic preview" className={'relative min-h-0 flex-1 overflow-hidden rounded-floating bg-canvas shadow-[inset_0_0_0_1px_var(--hairline)] ' + (hasMosaic ? (view.zoom > 1.02 ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer') : '')}
-        data-mosaic-stage="" onPointerDown={onDown} onPointerLeave={() => setHoveredTile(null)} onPointerMove={onMove} onPointerUp={onUp} onWheel={onWheel} ref={containerRef} role="group">
+        data-mosaic-stage="" onPointerDown={onDown} onPointerLeave={() => setHoveredTile(null)} onPointerMove={onMove} onPointerUp={onUp} ref={containerRef} role="group">
         <canvas className="block h-full w-full" data-mosaic-canvas="" ref={canvasRef} />
         <canvas aria-hidden="true" className="pointer-events-none absolute inset-0 block h-full w-full" data-mosaic-overlay="" ref={overlayRef} />
         {!hasMosaic && emptyMessage && !busyLabel ? (

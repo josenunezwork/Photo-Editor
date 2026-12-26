@@ -5,6 +5,8 @@
 import { projectOpenedAt } from '@/lib/library/projectOpenedAt';
 import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import type { RecoveryCheckpointWitness } from '@/lib/platform/lazySessionRecovery';
+import { isRecentWorkHidden, type HiddenRecentWorkMap } from '@/lib/recent/hiddenRecentWork';
 import type { RecentFileEntry } from '@/lib/recent/recentFiles';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { RecoveryCopy } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
@@ -20,6 +22,8 @@ export interface RecentProjectWork extends WorkBase { readonly kind: 'project'; 
 export interface RecentUnsavedWork extends WorkBase { readonly kind: 'unsaved'; readonly tab?: DocumentTabSummary; readonly under?: RecentUnder;
   /** The `RecoveryCopy` to restore; absent for a tab that is open now. */
   readonly copyKey?: string;
+  /** Exact offered checkpoint identity for reviewed deletion; absent for an open tab or legacy record. */
+  readonly witness?: RecoveryCheckpointWitness;
   /** The recovery copy's own picture, and the project its photo is in. */
   readonly picture?: string; readonly projectName?: string; readonly photo?: Readonly<{ projectId: string; refId: string }> }
 export type RecentWork = RecentFileWork | RecentPhotoWork | RecentProjectWork | RecentUnsavedWork;
@@ -106,6 +110,7 @@ export function recentWork(
   projects: readonly LibraryProject[],
   copies: readonly RecoveryCopy[] = [],
   tabs: readonly DocumentTabSummary[] = [],
+  hidden?: HiddenRecentWorkMap,
 ): RecentWork[] {
   let photos: RecentPhotoWork[] = [];
   const untouched: RecentProjectWork[] = [];
@@ -154,6 +159,7 @@ export function recentWork(
     // A restore reconnects the photo only to a project that still holds it, so only that one is named.
     const project = link && projects.find(item => item.id === link.projectId && item.deletedAt === undefined && item.documents.some(ref => ref.id === link.refId));
     unsaved.push(withUnder({ kind: 'unsaved', id: `unsaved:${copy.key}`, name: copy.name.trim() || 'Untitled', at: copy.savedAt, copyKey: copy.key,
+      ...(copy.witness ? { witness: copy.witness } : {}),
       ...(copy.picture ? { picture: copy.picture } : {}), ...(project ? { projectName: project.name, photo: { projectId: project.id, refId: link.refId } } : {}) }, saved));
   }
   for (const work of files) {
@@ -162,8 +168,17 @@ export function recentWork(
     covered.add(work.id);
     unsaved.push({ kind: 'unsaved', id: `open:${tab.id}`, name: tab.title, at: work.at, tab, under: work });
   }
-  const saved = [...photos, ...files, ...untouched].filter(work => !covered.has(work.id)).sort((a, b) => b.at - a.at);
+  const saved = [...photos, ...files, ...untouched]
+    .filter(work => !covered.has(work.id) && !isRecentWorkHidden(hidden, work.id, work.at))
+    .sort((a, b) => b.at - a.at);
   return [...unsaved, ...saved].slice(0, RECENT_WORK_LIMIT);
+}
+
+/** Whether a Recents card/row can be safely removed (false for unwitnessed legacy recovery records). */
+export function canRemoveRecentWork(work: RecentWork): boolean {
+  if (work.kind !== 'unsaved') return true;
+  if (work.tab) return work.under?.kind === 'file';
+  return work.copyKey !== undefined && work.witness !== undefined;
 }
 
 /** The works whose own name, original, project or kind holds the words typed. */
