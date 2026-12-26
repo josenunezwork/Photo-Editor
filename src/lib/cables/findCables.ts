@@ -2,7 +2,8 @@
  * Finds long thin cables, power lines, cords and hanging strings (1.5-24 px wide, >= 1/20 of photo)
  * and snaps hand-drawn strokes, reusing `snapPath` and `mark` helpers.
  */
-import { calmLine, evenPoints, snapToLine, type HandPhoto, type HandPoint } from '@/lib/hand/snapPath';
+import { snapToLine } from '@/lib/hand/snapLine';
+import { evenPoints, type HandPhoto, type HandPoint } from '@/lib/hand/snapPath';
 import { ramp } from '@/lib/specks/mark';
 import type { HealRect } from '@/tools/paint/healRect';
 
@@ -21,6 +22,14 @@ export const MAX_CABLES = 64;
 const clamp01 = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);
 const medianOf = (v: readonly number[]): number => (v.length === 0 ? 0 : Float32Array.from(v).sort()[v.length >> 1]!);
 const polyLen = (pts: readonly CablePoint[]): number => pts.reduce((s, p, i) => (i ? s + Math.hypot(p.x - pts[i - 1]!.x, p.y - pts[i - 1]!.y) : 0), 0);
+function calmLine(points: readonly CablePoint[], closed: boolean, rounds: number): CablePoint[] {
+  let line = [...points];
+  for (let r = 0; r < rounds; r += 1) line = line.map((p, i) => {
+    const a = line[i - 1] ?? (closed ? line.at(-1)! : null), b = line[i + 1] ?? (closed ? line[0]! : null);
+    return a && b ? { x: (a.x + 2 * p.x + b.x) / 4, y: (a.y + 2 * p.y + b.y) / 4 } : p;
+  });
+  return line;
+}
 
 interface WorkImage { readonly w: number; readonly h: number; readonly shrink: number; readonly ch: readonly [Float32Array, Float32Array, Float32Array]; readonly opaque: Uint8Array }
 interface RidgeField { readonly work: WorkImage; readonly nms: Float32Array; readonly raw: Float32Array; readonly nx: Float32Array; readonly ny: Float32Array; readonly hw: Float32Array; readonly sign: Int8Array }
@@ -239,9 +248,10 @@ function twoSided(cL: number, cA: number, cB: number, bl: readonly [number, numb
   return dot <= 0 ? 0 : Math.min(Math.hypot(vl0, vl1, vl2), Math.hypot(vr0, vr1, vr2)) * (dot / Math.max(1e-6, Math.hypot(vl0, vl1, vl2) * Math.hypot(vr0, vr1, vr2)));
 }
 function probeLine(image: CableImage, cx: number, cy: number, nx: number, ny: number, side: number) {
-  const [l, a, b, ok] = fullLab(image, cx, cy); if (!ok) return { c: 0, l: 0, a: 0, b: 0, ok: false };
+  const [l, a, b, ok] = fullLab(image, cx, cy); if (!ok) return { c: 0, one: 0, l: 0, a: 0, b: 0, ok: false };
   const ds = [side, side + Math.max(2, side * 0.35), side + 2 * Math.max(2, side * 0.35)], bl = sideLab(image, cx, cy, -nx, -ny, ds), br = sideLab(image, cx, cy, nx, ny, ds);
-  return { c: bl[3] > 0 && br[3] > 0 ? twoSided(l, a, b, bl, br) : 0, l, a, b, ok: true };
+  const one = bl[3] > 0 && br[3] > 0 ? Math.max(Math.hypot(l - bl[0], a - bl[1], b - bl[2]), Math.hypot(l - br[0], a - br[1], b - br[2])) : 0;
+  return { c: bl[3] > 0 && br[3] > 0 ? twoSided(l, a, b, bl, br) : 0, one, l, a, b, ok: true };
 }
 function mergeGaps(raw: readonly (readonly [number, number])[], total: number): [number, number][] {
   const out: [number, number][] = [];
@@ -299,7 +309,12 @@ function refineGaps(image: CableImage, pts: readonly CablePoint[], rawGaps: read
     while (lo + 1 < hi) { const mid = (lo + hi) >> 1; if (cum[mid]! <= tgt) lo = mid; else hi = mid; }
     const t = cum[hi]! > cum[lo]! ? (tgt - cum[lo]!) / (cum[hi]! - cum[lo]!) : 0, x = pts[lo]!.x + (pts[hi]!.x - pts[lo]!.x) * t, y = pts[lo]!.y + (pts[hi]!.y - pts[lo]!.y) * t;
     const ta = pts[Math.max(0, lo - 1)]!, tb = pts[Math.min(n - 1, hi + 1)]!, l = Math.hypot(tb.x - ta.x, tb.y - ta.y) || 1, nx = -(tb.y - ta.y) / l, ny = (tb.x - ta.x) / l;
-    for (let o = -2; o <= 2; o += 1) { const pr = probeLine(image, x + nx * o, y + ny * o, nx, ny, side); if (pr.ok && pr.c >= minC && Math.hypot(pr.l - mean[0], pr.a - mean[1], pr.b - mean[2]) <= maxCD) return true; }
+    for (let o = -2; o <= 2; o += 1) {
+      const pr = probeLine(image, x + nx * o, y + ny * o, nx, ny, side);
+      if (!pr.ok) continue;
+      const cd = Math.hypot(pr.l - mean[0], pr.a - mean[1], pr.b - mean[2]);
+      if ((pr.c >= minC && cd <= maxCD) || (pr.one >= minC && cd <= Math.max(18, medC * 0.38))) return true;
+    }
     return false;
   };
   return mergeGaps(mergeGaps(rawGaps, total).map(([g0, g1]): [number, number] => {
@@ -308,7 +323,7 @@ function refineGaps(image: CableImage, pts: readonly CablePoint[], rawGaps: read
     for (let k = Math.max(0, m); k >= 0; k -= 1) { if (!pres[k]) f = k; else if (f >= 0) break; }
     for (let k = Math.max(0, m); k < cnt; k += 1) { if (!pres[k]) l = k; else if (l >= 0) break; }
     if (f < 0 || l < 0) for (let k = 0; k < cnt; k += 1) if (lo + k * 2 >= g0 - 4 && lo + k * 2 <= g1 + 4 && !pres[k]) { if (f < 0) f = k; l = k; }
-    return f >= 0 && l >= f ? [Math.max(0, lo + f * 2 - 1), Math.min(total, lo + l * 2 + 1)] : [g0, g1];
+    return f >= 0 && l >= f ? [Math.max(0, lo + f * 2 - 1), Math.min(total, lo + l * 2 + 1)] : [0, 0];
   }), total);
 }
 

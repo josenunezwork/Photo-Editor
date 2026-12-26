@@ -11,7 +11,9 @@ import { readValidPhotoPrep } from '@/lib/library/projectPhotoPrepStore';
 import type { ProjectSampleSubject } from '@/lib/library/projectPhotoPrepSubject';
 import type { LibraryProject } from '@/lib/library/types';
 import { documentContentVersionKey, learnProjectBrandMarks } from '@/ui/projects/project-methods-lazy/projectMethodBrandMarks';
+import { HAND_BUILT_DEFAULTS } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { sampleSubjectCheckConcurrency } from '@/ui/projects/project-methods-lazy/useProjectSampleSubjectChecks';
+import type { LookSubjectRules } from '@/ui/projects/project-methods-lazy/projectMethodLookSubject';
 import type { ProjectSampleSubjectRequest } from '@/ui/projects/project-methods-lazy/projectMethodSampleSubject.worker';
 import { readSourceWithoutPrompt } from '@/ui/projects/catalogue-flow/useProjectLookAuthoring';
 import { PLAIN_CHECK_MAX_PHOTOS } from './usePlainPhotoCheck';
@@ -24,14 +26,17 @@ export function answeredByPlainStep(subject: ProjectSampleSubject | null | undef
   return Boolean(subject && !subject.subjectRefusal && (subject.subjectConfidence ?? 0) > 0);
 }
 
+/** The look the project page suggests, before anyone has changed it. */
+export const SUGGESTED_LOOK: LookSubjectRules = { anchorClipped: false, background: HAND_BUILT_DEFAULTS.background };
+
 export interface PlainPhotoPorts {
   readonly learnMarks: (project: LibraryProject, signal: AbortSignal) => Promise<BrandMarkSet>;
   /** Reads one original on this device, without asking for folder access; null when it cannot. */
-  readonly assess: (project: LibraryProject, id: string, anchorClipped: boolean, signal: AbortSignal) => Promise<ProjectSampleSubject | null>;
+  readonly assess: (project: LibraryProject, id: string, look: LookSubjectRules, signal: AbortSignal) => Promise<ProjectSampleSubject | null>;
 }
 
 /** One worker per photo: a check may decode a large original, and ending the worker is what stops it. */
-function assessInWorker(project: LibraryProject, id: string, anchorClipped: boolean, signal: AbortSignal): Promise<ProjectSampleSubject | null> {
+function assessInWorker(project: LibraryProject, id: string, look: LookSubjectRules, signal: AbortSignal): Promise<ProjectSampleSubject | null> {
   return new Promise(resolve => {
     let worker: Worker;
     try {
@@ -49,7 +54,7 @@ function assessInWorker(project: LibraryProject, id: string, anchorClipped: bool
     worker.onmessage = (event: MessageEvent<ProjectSampleSubject | null>) => end(event.data);
     worker.onerror = event => { event.preventDefault(); end(null); };
     worker.onmessageerror = stop;
-    const request: ProjectSampleSubjectRequest = { id, anchorClipped, projectId: project.id, projectCreatedAt: project.createdAt,
+    const request: ProjectSampleSubjectRequest = { id, ...look, projectId: project.id, projectCreatedAt: project.createdAt,
       documents: project.documents.filter(ref => ref.id === id) };
     try { worker.postMessage(request); } catch { stop(); }
   });
@@ -57,9 +62,11 @@ function assessInWorker(project: LibraryProject, id: string, anchorClipped: bool
 
 const pagePorts: PlainPhotoPorts = {
   learnMarks: (project, signal) => learnProjectBrandMarks(project, readSourceWithoutPrompt, signal, undefined, { useWorkers: true }),
-  async assess(project, id, anchorClipped, signal) {
+  async assess(project, id, look, signal) {
     const prep = await readValidPhotoPrep(project, id, { signal });
-    return prep?.sampleSubjects?.[anchorClipped ? 1 : 0] ?? assessInWorker(project, id, anchorClipped, signal);
+    const prepared = prep?.sampleSubjects?.[look.anchorClipped ? 1 : 0];
+    // A photo is prepared for no look in particular: its yes leaves open whether the outline is right on this background.
+    return prepared && !(look.background && answeredByPlainStep(prepared)) ? prepared : assessInWorker(project, id, look, signal);
   },
 };
 
@@ -70,11 +77,11 @@ export const PLAIN_CHECK_MAX_MS = 20_000;
 const plain = new Set<string>();
 
 /**
- * True only when each photo in `ids` was read and the plain step alone found its product, in a project of at most
- * `PLAIN_CHECK_MAX_PHOTOS` photos with no learned logo or overlay (cleaning one changes the pixels the run separates).
- * Ends at the first photo that says otherwise, or after `PLAIN_CHECK_MAX_MS`.
+ * True only when each photo in `ids` was read and the plain step alone found its product, with an outline the run would
+ * keep on this look's background, in a project of at most `PLAIN_CHECK_MAX_PHOTOS` photos with no learned logo or overlay
+ * (cleaning one changes the pixels the run separates). Ends at the first photo that says otherwise, or after `PLAIN_CHECK_MAX_MS`.
  */
-export async function everyPhotoIsPlain(project: LibraryProject, ids: readonly string[], anchorClipped: boolean, signal: AbortSignal,
+export async function everyPhotoIsPlain(project: LibraryProject, ids: readonly string[], look: LookSubjectRules, signal: AbortSignal,
   ports: PlainPhotoPorts = pagePorts): Promise<boolean> {
   if (!ids.length || project.documents.length > PLAIN_CHECK_MAX_PHOTOS) return false;
   const photos = ids.map(id => project.documents.filter(ref => ref.id === id));
@@ -94,11 +101,11 @@ export async function everyPhotoIsPlain(project: LibraryProject, ids: readonly s
     let every = true;
     const next = async (): Promise<void> => {
       for (let ref = queue.shift(); ref && every; ref = queue.shift()) {
-        const key = `${project.id}@${project.createdAt}@${anchorClipped}@${documentContentVersionKey(ref)}`;
+        const key = `${project.id}@${project.createdAt}@${look.anchorClipped}@${look.background ?? ''}@${documentContentVersionKey(ref)}`;
         // A linked file can change without the project knowing, so only a stored copy is remembered.
         const stored = ref.source.kind === 'snapshot';
         if (stored && plain.has(key)) continue;
-        const answered = answeredByPlainStep(await ports.assess(project, ref.id, anchorClipped, both));
+        const answered = answeredByPlainStep(await ports.assess(project, ref.id, look, both));
         if (both.aborted) every = false;
         else if (!answered) { every = false; ended.abort(); }
         else if (stored) plain.add(key);
@@ -130,6 +137,9 @@ export async function lookRunsWithoutObjectModel(project: LibraryProject, versio
   const { artifact } = definition;
   if ((artifact.logos && artifact.logos.policy !== 'keep') || artifact.subjectPrompt || artifact.capabilities?.length
     || (artifact.marginText !== undefined && artifact.marginText !== 'check')) return false;
-  const anchorClipped = artifact.helpers.some(helper => helper.op === 'frame-subject' && helper.edgeClipped === 'anchor-flush');
-  return everyPhotoIsPlain(project, ids, anchorClipped, new AbortController().signal, ports);
+  const look: LookSubjectRules = {
+    anchorClipped: artifact.helpers.some(helper => helper.op === 'frame-subject' && helper.edgeClipped === 'anchor-flush'),
+    ...(artifact.helpers.some(helper => helper.op === 'background-fill') ? { background: artifact.targetProfile.background } : {}),
+  };
+  return everyPhotoIsPlain(project, ids, look, new AbortController().signal, ports);
 }

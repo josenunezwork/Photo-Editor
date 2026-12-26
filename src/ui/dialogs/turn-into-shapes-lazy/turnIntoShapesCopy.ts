@@ -1,0 +1,25 @@
+import type { TracePreset } from '@/lib/vector/traceTypes';
+
+export const TURN_INTO_SHAPES_COPY = {
+  title: 'Turn into Shapes',
+  before: 'Before',
+  after: 'After',
+  divider: 'Before and after',
+  looking: 'Looking at the picture…',
+  kind: 'Kind of picture',
+  kinds: { logo: 'Logo', 'line-art': 'Drawing', print: 'Photo' } as Readonly<Record<TracePreset, string>>,
+  colors: 'Colors',
+  detail: 'Detail',
+  smoothness: 'Smoothness',
+  background: 'Leave the background out',
+  keep: 'Keep',
+  keeping: 'Making the shapes…',
+  cancel: 'Cancel',
+  close: 'Close',
+  unread: 'This photo could not be read.',
+  nothing: 'Nothing is left like this. Try more detail.',
+  busy: 'Finish the current edit first.',
+  changed: 'The photo has changed. Open this window again.',
+  failed: 'The shapes could not be made. The photo is as it was.',
+  oneLayer: 'The photo is large, so all colors share one layer.',
+} as const;

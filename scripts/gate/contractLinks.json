@@ -276,6 +276,12 @@
       "scopes": ["fast", "gate"]
     },
     {
+      "test": "src/ui/hub/hubSampleProducts.heavy.test.ts",
+      "reason": "Reads the sample project's photos so a changed one cannot ship that needs the 176 MB cut-out model.",
+      "include": ["^src/ui/hub/samples/sample-product-[^/]+\\.jpg$"],
+      "scopes": ["gate"]
+    },
+    {
       "test": "scripts/campaignEditions/core/installation.contract.test.ts",
       "reason": "Reads campaignEditions source directories to verify the closed producer manifest covers every runtime import.",
       "include": ["^scripts/campaignEditions/.*\\.(?:ts|mjs)$"],

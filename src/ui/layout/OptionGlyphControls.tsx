@@ -18,14 +18,23 @@ import { GHOST_OPTION_BUTTON_CLASS, MORE_OWN_LABEL_CLASS, toolOptionsBarCopy as 
 
 /** A choice as drawings: each says its name and its one line in the tooltip, and keeps its spoken name. */
 export function GlyphSegment({ glyphs, items, showLabels = false, ...group }: Omit<ComponentProps<typeof ToggleGroup>, 'items'> & {
-  glyphs: Readonly<Record<string, LucideIcon>>; items: readonly ToggleGroupItem[]; showLabels?: boolean;
+  glyphs: Readonly<Record<string, LucideIcon>>; items: readonly ToggleGroupItem[]; showLabels?: boolean | 'wide';
 }) {
+  const wideOnly = showLabels === 'wide';
   return (
     <ToggleGroup
       {...group}
       items={items.map(({ tooltip, ...item }) => {
         const Glyph = glyphs[item.value];
-        return Glyph ? { ...item, detail: tooltip, icon: <Glyph aria-hidden="true" size={16} />, iconOnly: !showLabels } : { ...item, tooltip };
+        if (!Glyph) return { ...item, tooltip };
+        return {
+          ...item,
+          detail: tooltip,
+          icon: <Glyph aria-hidden="true" size={16} />,
+          iconOnly: !showLabels,
+          ...(wideOnly ? { labelClassName: 'hidden min-[1360px]:inline' } : {}),
+          ...(wideOnly || tooltip ? { tooltip: item.label } : {}),
+        };
       })}
     />
   );

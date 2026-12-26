@@ -37,7 +37,7 @@ function containedRect(box: HubOpeningPhotoBox, width: number, height: number): 
 
 /**
  * The person's own photo from the first frame of an open, where the editor will fit it, with the light running
- * round it while the real decode runs. It is drawn in window coordinates (the editor's canvas box is), on the
+ * round it once the open passes `WAIT_QUIET_MS` so fast opens never flash a blink-only border. It is drawn in window coordinates (the editor's canvas box is), on the
  * editor's own canvas colour inside that box, so when the editor takes over only its chrome arrives round a photo
  * that has not moved. It takes pointer input, and the rest of the Hub is inert while it shows, so neither a click
  * nor the keyboard can start a second open. The editor's stage then shows the same picture in the same place until
@@ -111,7 +111,8 @@ export function HubOpeningPhoto({ photo }: Readonly<{ photo: HubOpeningPhotoStat
             else show();
           }}
         />
-        {natural ? <EnergyEdge ask={false} view={OPENING_ENERGY} /> : null}
+        {/* Wait past WAIT_QUIET_MS before lighting the ring so fast opens never flash a blink-only border. */}
+        {natural && stage !== 'quiet' ? <EnergyEdge ask={false} view={OPENING_ENERGY} /> : null}
       </div>
       <p
         className="fixed truncate text-center text-[12px] text-secondary"

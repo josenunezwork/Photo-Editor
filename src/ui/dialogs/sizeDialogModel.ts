@@ -69,7 +69,11 @@ function uncompressedText(width: number, height: number): string {
 export function printSizeText(size: FrameSize, dpi: number, unit: SizeUnit): string {
   const paper = unit === 'cm' ? 'cm' : 'in';
   const perUnit = pixelsPerUnit(paper, 1, dpi);
-  return `${dimensionText(numberText(size.width / perUnit), numberText(size.height / perUnit), '')} ${paper}`;
+  const side = (px: number) => {
+    const length = px / perUnit;
+    return length > 0 && length < 0.005 ? '< 0.01' : numberText(length);
+  };
+  return `${dimensionText(side(size.width), side(size.height), '')} ${paper}`;
 }
 
 /** What the new size comes to. `dpi` is the resolution it will have, the photo's own unless the dialog changes it. */
@@ -159,16 +163,31 @@ export function anchorAfterKey(anchor: CanvasAnchor, key: string): CanvasAnchor 
 /** How Image Size makes the new pixels: `smooth` is the engine's own resize, `hard` copies the nearest pixel. */
 export type ResampleMethod = 'hard' | 'smooth';
 
+/** Where Detail's slider starts, from 0 (natural) to 100 (crisp). */
+export const DEFAULT_DETAIL_CRISPNESS = 50;
+
+/** Whether the photo grows without getting smaller either way: the only change Detail can draw. */
+export function isEnlarging(source: FrameSize, target: FrameSize): boolean {
+  return target.width >= source.width && target.height >= source.height
+    && (target.width > source.width || target.height > source.height);
+}
+
 export const RESAMPLE_ITEMS = [
   { label: 'Smooth', tooltip: 'Best for photos', value: 'smooth' },
   { label: 'Hard edges', tooltip: 'Nearest pixel, for pixel art and screenshots', value: 'hard' },
 ];
 
 /** What Image Size does to the pixels, in one line. */
-export function resampleSentence(source: FrameSize, target: FrameSize, method: ResampleMethod = 'smooth'): string | null {
+export function resampleSentence(
+  source: FrameSize,
+  target: FrameSize,
+  method: ResampleMethod = 'smooth',
+  detail = false,
+): string | null {
   const grows = target.width > source.width || target.height > source.height;
   if (!grows && target.width === source.width && target.height === source.height) return null;
   if (method === 'hard') return 'Every pixel keeps an exact color from the photo, so edges stay hard.';
+  if (detail) return 'Keeps edges clean. It can’t add what was never there.';
   return grows ? 'Enlarging can’t add detail, so the photo may look softer.'
     : 'Every pixel is averaged in, so fine lines and small text stay clean.';
 }

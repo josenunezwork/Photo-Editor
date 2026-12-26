@@ -60,7 +60,10 @@ export interface SelectionRefinementView {
 interface Visit {
   view: SelectionRefinementView;
   claim: Claim | null;
+  originTabId: string | null;
+  originEpoch: number;
   stop: () => void;
+  stopContext: () => void;
   drain: () => void;
   stopOpening: () => void;
   focusPending: boolean;
@@ -182,8 +185,33 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
    * Something moved around the review. A changed selection ends it; anything else (a saved selection, a
    * rename, a stroke, Ask opening) is followed. While the editor is busy the next change looks again.
    */
+  const close = useCallback((token: object, restore = true) => {
+    const visit = visitRef.current;
+    if (!visit || visit.view.token !== token) return;
+    visitRef.current = null;
+    visit.departed = true;
+    visit.stopOpening();
+    visit.stop();
+    visit.stopContext();
+    const canvas = visit.canvas.deref();
+    const canFocus = restore && canvas && visible(canvas) && !!globalThis.document.activeElement?.closest('[data-selection-refinement]');
+    setView(null);
+    if (canFocus && canvas) {
+      const opener = visit.opener?.deref();
+      (opener?.isConnected && visible(opener) ? opener : canvas).focus({ preventScroll: true });
+    }
+  }, []);
   const settle = useCallback((visit: Visit) => {
+    if (visitRef.current !== visit) return;
     const claim = visit.claim, state = useEditorStore.getState();
+    if (
+      state.hubOpen
+      || state.documentReplacementEpoch !== visit.originEpoch
+      || useDocumentTabsStore.getState().activeTabId !== visit.originTabId
+    ) {
+      close(visit.view.token, false);
+      return;
+    }
     if (!claim) return;
     if (!holdsSelection(claim, state)) { retire(visit); return; }
     if (exact(claim, state)) return;
@@ -195,30 +223,14 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     if (!view.applied && (view.previewBusy || !view.preview || (moved && view.kind === 'edge'))) {
       publish(visit, { ...view, decision: {}, preview: null, previewBusy: true, message: null });
     }
-  }, [publish, retire]);
-  const close = useCallback((token: object, restore = true) => {
-    const visit = visitRef.current;
-    if (!visit || visit.view.token !== token) return;
-    visit.drain();
-    const canvas = visit.canvas.deref();
-    const canFocus = restore && canvas && visible(canvas) && !!globalThis.document.activeElement?.closest('[data-selection-refinement]');
-    visit.departed = true;
-    visit.stopOpening();
-    visit.stop();
-    visitRef.current = null;
-    setView(null);
-    if (canFocus && canvas) {
-      const opener = visit.opener?.deref();
-      (opener?.isConnected && visible(opener) ? opener : canvas).focus({ preventScroll: true });
-    }
-  }, []);
+  }, [close, publish, retire]);
   useLayoutEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       const visit = visitRef.current;
       visitRef.current = null;
-      if (visit) { visit.departed = true; visit.stopOpening(); visit.stop(); }
+      if (visit) { visit.departed = true; visit.stopOpening(); visit.stop(); visit.stopContext(); }
     };
   }, []);
 
@@ -255,18 +267,30 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     const canvas = globalThis.document.getElementById('canvas-workspace');
     if (!canvas || !visible(canvas, true)) return;
     const previous = visitRef.current;
-    if (previous) { previous.departed = true; previous.stopOpening(); previous.stop(); }
+    if (previous) { previous.departed = true; previous.stopOpening(); previous.stop(); previous.stopContext(); }
     const state = useEditorStore.getState(), claim = committedPresentation(canvas) ? capture(state) : null;
     const trigger = globalThis.document.querySelector('[aria-expanded="true"][aria-haspopup]') ?? globalThis.document.activeElement;
     const visit: Visit = {
       view: { id: ++nextVisitId, token: {}, decision: {}, kind, radii: { ...REFINEMENT_START_RADII, ...appliedRadii }, preview: null, previewBusy: true, applied: false, mode: 'overlay',
         ...facts(state), ready: !!claim, message: claim ? null : COPY.refused },
-      claim, canvas: new WeakRef(canvas), opener: trigger instanceof HTMLElement && trigger !== globalThis.document.body
+      claim, originTabId: useDocumentTabsStore.getState().activeTabId, originEpoch: state.documentReplacementEpoch,
+      canvas: new WeakRef(canvas), opener: trigger instanceof HTMLElement && trigger !== globalThis.document.body
         && trigger !== globalThis.document.documentElement ? new WeakRef(trigger) : null,
       openingHidden: [],
-      stop: () => undefined, drain: () => undefined, stopOpening: () => undefined,
+      stop: () => undefined, stopContext: () => undefined, drain: () => undefined, stopOpening: () => undefined,
       focusPending: true, focusTarget: null, dispatch: null, departed: false,
     };
+    const checkContext = () => {
+      if (visitRef.current !== visit) return;
+      const live = useEditorStore.getState();
+      if (live.hubOpen || live.documentReplacementEpoch !== visit.originEpoch
+        || useDocumentTabsStore.getState().activeTabId !== visit.originTabId) {
+        close(visit.view.token, false);
+      }
+    };
+    const stopContextTabs = useDocumentTabsStore.subscribe(checkContext);
+    const stopContextStore = useEditorStore.subscribe(checkContext);
+    visit.stopContext = () => { stopContextTabs(); stopContextStore(); visit.stopContext = () => undefined; };
     for (let node: Element | null = canvas; node; node = node.parentElement) {
       if (node.getAttribute('aria-hidden') === 'true') visit.openingHidden.push(new WeakRef(node));
     }
@@ -294,7 +318,7 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     };
     watch(visit);
     publish(visit, visit.view);
-  }, [publish, watch]);
+  }, [close, publish, watch]);
   const focus = useCallback((token: object, node: HTMLElement | null) => {
     const visit = visitRef.current;
     if (!visit || visit.view.token !== token || !node) return;

@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
+import { isCableRemovalRequest } from '@/lib/command/cableRemovalRequest';
 import { SPOT_HEAL_MAX_POINTS } from '@/lib/automation/generalImage/markedSpotHealContract';
 import { persistRecentCommands, loadRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
 import type { Command } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
 import { hasCableProbe, openFindCablesIfFound, takeLastRemovedCablesCount, useFindCablesOpen } from '@/ui/canvas/findSpecksState';
-export { hasCableProbe };
+export const cableRequestKeyFor = (eligible: boolean, words: string, key: string | undefined): string | undefined =>
+  eligible && key && hasCableProbe() && isCableRemovalRequest(words) ? key : undefined;
 import { useInspectorEffectUndo } from '@/ui/panels/adjust/useInspectorEffectUndo';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { armAskSpotHeal, type AskSpotDraftStatus } from './askSpotHealHandoff';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS } from './askCopy';
 
@@ -39,6 +43,7 @@ export function AskEditorTools({
   const cablesOpen = useFindCablesOpen(), wasCablesOpenRef = useRef(false);
   const spotHandoff = useRef<ReturnType<typeof armAskSpotHeal>>(null);
   const newestCommand = useEditorStore(state => state.history.undoStack.at(-1));
+  const spotUndoHeld = useHeldAfterSwap(spotDraft?.marked ? 'keep' : spotReceipt && newestCommand === spotReceipt.command ? 'undo' : null);
   const handledSpotRef = useRef<string | null>(null), handledCableRef = useRef<string | null>(null);
   const getCommandsRef = useRef(getCommands); getCommandsRef.current = getCommands;
   const spotCompleteRef = useRef(onSpotComplete); spotCompleteRef.current = onSpotComplete;
@@ -163,7 +168,7 @@ export function AskEditorTools({
     </> : null}
     {spotReceipt && newestCommand === spotReceipt.command ? <p className="flex flex-wrap items-center gap-2 text-[12px] leading-5 text-secondary">
       {ASK_COPY.spotsRepaired(spotReceipt.count)}
-      <button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
+      <button type="button" className={ASK_CONTROL_CLASS} {...busyRefusal(spotUndoHeld, () => {
         if (openTextEditRefusesUndo()) return;
         if (useEditorStore.getState().history.undoStack.at(-1) === spotReceipt.command) {
           useEditorStore.getState().undo();
@@ -171,7 +176,7 @@ export function AskEditorTools({
         }
         setSpotReceipt(null);
         composerRef.current?.focus({ preventScroll: true });
-      }}>{ASK_COPY.undoKeep}</button>
+      })}>{ASK_COPY.undoKeep}</button>
     </p> : null}
     {applied ? <p className="flex flex-wrap items-center gap-2 text-[12px] leading-5 text-secondary" data-ask-tool-receipt="true">
       {ASK_COPY.editorToolApplied(applied)}

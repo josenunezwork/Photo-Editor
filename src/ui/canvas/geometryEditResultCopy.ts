@@ -14,7 +14,7 @@ export function geometryEditLayerLimitMessage(limit: number): string {
 export function geometryEditHistoryLabel(operation: DocumentGeometryOperation): string {
   switch (operation.kind) {
     case 'crop': return !operation.pastEdges ? 'Crop' : operation.angle ? 'Rotate Image' : 'Reveal All';
-    case 'scale-image': return 'Scale image';
+    case 'scale-image': return 'Image size';
     case 'resize-canvas': return 'Canvas size';
     case 'flip-horizontal': return 'Flip horizontal';
     case 'flip-vertical': return 'Flip vertical';
@@ -50,7 +50,8 @@ export function geometryEditFailedMessage(operation: DocumentGeometryOperation):
 }
 /** Only a resample is announced: at Fit it looks unchanged. A crop, flip, rotation or new canvas shows itself, and ⌘Z undoes it. */
 
-export function geometryEditSuccessMessage(operation: DocumentGeometryOperation): string | null {
-  return operation.kind === 'scale-image' ? `${geometryEditHistoryLabel(operation)} applied.` : null;
+export function geometryEditSuccessMessage(operation: DocumentGeometryOperation, withoutDetail = false): string | null {
+  if (operation.kind !== 'scale-image') return null;
+  return `Resized to ${dimensionText(operation.width, operation.height)}${withoutDetail ? ' without Detail, which this device can’t do at this size' : ''}.`;
 }
 export const geometryEditRendererUnavailableMessage = 'The photo display is unavailable right now. Your photo is unchanged. Try again in a moment.';

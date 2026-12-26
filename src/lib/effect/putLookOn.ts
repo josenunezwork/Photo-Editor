@@ -23,7 +23,8 @@ export function putLookOn(
   const layer = activeLayerOf(before);
   if (!before || !layer || layer.type === 'group') return '';
   findLookAgain(layer.id, readSource);
-  const photo = lookSeenOn(before, layer.id)?.photo ?? measureLookPhoto(() => state.resourceBridge?.captureCompositeSample(256));
+  const photo = lookSeenOn(before, layer.id)?.photo
+    ?? measureLookPhoto(() => state.resourceBridge?.captureCompositeSample(256), { document: before, layerId: layer.id });
   const placed = replaceLook(before, layer.id, preset ? lookNodes(before, layer.id, preset, photo, strength) : [], preset?.label ?? '');
   if (!placed.ok) return placed.message;
   if (preset) rememberLook({ preset, strength, photo, nodes: placed.nodes });
@@ -31,9 +32,10 @@ export function putLookOn(
   // Taps of an arrow on Strength are one step.
   const coalesceKey = heldStepKeyRun();
   const after = { ...placed.document, revision: before.revision };
-  // Saved steps know a Look by its name alone: one that comes with the app, at full strength and on the whole layer.
-  const repeatable = preset && strength === 1 && getPreset(preset.id) === preset && !placed.nodes.some((node) => node.area);
-  const witness = repeatable && coalesceKey === undefined ? asSavedStep?.(preset.id, layer.id, before, after) : undefined;
+  // Saved steps know a built-in or saved own Look by id, at full strength and on the whole layer.
+  const knownLook = preset !== null && (getPreset(preset.id) === preset || state.customPresets.some((entry) => entry.id === preset.id));
+  const witness = knownLook && strength === 1 && !placed.nodes.some((node) => node.area) && coalesceKey === undefined
+    ? asSavedStep?.(preset.id, layer.id, before, after) : undefined;
   state.commitDocumentChange(label, before, after,
     coalesceKey === undefined ? witness ? { recipeMintWitness: witness } : undefined : { coalesceKey, undoDocument: before });
   return '';

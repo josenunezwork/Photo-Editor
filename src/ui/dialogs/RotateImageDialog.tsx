@@ -9,13 +9,13 @@ import { useEditorStore } from '@/state/editorStore';
 import type { ScopeSourceData } from '@/state/layerResourceBridge';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog, DraftNumberInput, ToggleGroup } from '@/ui/primitives';
-import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
+import { ClampNotice, clampNoticeText, draftProblemText } from '@/ui/primitives/clampNotice';
 import { Dial } from '@/ui/primitives/Dial';
 
 import { FrameDialogFooter } from './FrameDialogFooter';
 import { FRAME_SHEET_WIDTH_CLASS, PhotoSample, usePhotoThumbnail } from './SizeMiniature';
 import { TurnOnPhoto } from './PhotoFramePreview';
-import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetStyle } from './photoSheet';
+import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from './photoSheet';
 import { useDialogVisit } from './useDialogVisit';
 
 export const ROTATE_IMAGE_COPY = {
@@ -50,20 +50,22 @@ function RotateImageBody({ document, onOpenChange, open }: { document: Document;
   const deviceMax = useEditorStore((state) => state.resourceBridge?.maxTextureSize);
   const maxPx = Math.min(MAX_PROJECT_DIMENSION, deviceMax ?? MAX_PROJECT_DIMENSION);
   const thumbnail = usePhotoThumbnail(open, Math.min(PREVIEW_EDGE, Math.max(document.width, document.height)));
-  const sheetStyle = usePhotoSheetStyle(open);
+  const sheetStyle = usePhotoSheetOverPanels(open);
   const [angle, setAngle] = useState(0);
   const [direction, setDirection] = useState<Direction>('right');
   /** The angle as typed so far, shown on the photo before it is committed. */
   const [typed, setTyped] = useState<number | null>(null);
+  const [draftProblem, setDraftProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [resets, setResets] = useState(0);
 
-  const shown = typed ?? angle;
+  const shown = draftProblem ? angle : (typed ?? angle);
   const degrees = direction === 'right' ? shown : -shown;
   const size = turnedCanvasSize(document, degrees);
   const tooLarge = Math.max(size.width, size.height) > maxPx;
-  const refusal = shown === 0 ? ROTATE_IMAGE_COPY.none
-    : tooLarge ? `Too large: this device allows ${maxPx.toLocaleString('en-US')} px per side.` : null;
-  const choose = (next: number) => { setTyped(null); setNotice(null); setAngle(next); };
+  const tooLargeMessage = tooLarge ? `Too large: this device allows ${maxPx.toLocaleString('en-US')} px per side.` : null;
+  const refusal = draftProblem ?? (shown === 0 ? ROTATE_IMAGE_COPY.none : tooLargeMessage);
+  const choose = (next: number) => { setTyped(null); setDraftProblem(null); setNotice(null); setAngle(next); };
 
   const turnTo = (next: number) => {
     choose(Math.abs(next));
@@ -79,11 +81,11 @@ function RotateImageBody({ document, onOpenChange, open }: { document: Document;
       footer={(
         <FrameDialogFooter
           actionLabel={refusal ? ROTATE_IMAGE_COPY.action : `Rotate ${numberText(shown)}°${shown === 180 ? '' : ` ${direction}`}`}
-          atStart={shown === 0 && direction === 'right'}
+          atStart={!draftProblem && shown === 0 && direction === 'right'}
           disabledReason={refusal}
           formId={formId}
           onCancel={() => onOpenChange(false)}
-          onReset={() => { choose(0); setDirection('right'); }}
+          onReset={() => { choose(0); setDirection('right'); setResets((count) => count + 1); }}
         />
       )}
       icon={RotateCw}
@@ -110,9 +112,9 @@ function RotateImageBody({ document, onOpenChange, open }: { document: Document;
         <div className="space-y-2">
           <TurnDial degrees={degrees} onTurn={turnTo} photo={document} size={size} thumbnail={thumbnail} />
           <div aria-live="polite" className="min-h-4 text-center text-[12px] leading-4">
-            <span className={'numeric font-medium ' + (tooLarge ? 'text-warn' : 'text-primary')}>
-              {tooLarge ? refusal : shown === 0 ? dimensionText(document.width, document.height)
-                : arrowText(dimensionText(document.width, document.height, ''), dimensionText(size.width, size.height))}
+            <span className={'numeric font-medium ' + (tooLarge ? 'text-ai-error-raised' : 'text-primary')}>
+              {tooLargeMessage ?? (shown === 0 ? dimensionText(document.width, document.height)
+                : arrowText(dimensionText(document.width, document.height, ''), dimensionText(size.width, size.height)))}
             </span>
           </div>
         </div>
@@ -135,12 +137,17 @@ function RotateImageBody({ document, onOpenChange, open }: { document: Document;
               <DraftNumberInput
                 aria-label="Angle in degrees"
                 inputRef={angleField}
+                key={resets}
                 label="Angle"
                 math
                 max={180}
                 min={0}
                 onClamp={(from, kept) => setNotice(clampNoticeText('Angle', from, kept, '°'))}
                 onCommit={choose}
+                onDraftProblem={(problem) => {
+                  setNotice(null);
+                  setDraftProblem(problem ? draftProblemText('Angle', problem, '°') : null);
+                }}
                 onDraftValue={(value) => { setNotice(null); setTyped(value === null ? null : Math.min(180, Math.max(0, value))); }}
                 unit="°"
                 value={Math.round(angle * 100) / 100}
@@ -148,7 +155,7 @@ function RotateImageBody({ document, onOpenChange, open }: { document: Document;
             </div>
             <ToggleGroup items={DIRECTION_ITEMS} label="Direction" onValueChange={(next) => setDirection(next as Direction)} value={direction} />
           </div>
-          <ClampNotice text={notice} />
+          <ClampNotice text={draftProblem ?? notice} tone={draftProblem ? 'error' : 'info'} />
         </div>
         <p className="min-h-8 text-[12px] leading-4 text-secondary">
           {shown === 0 ? null : shown % 90 === 0 ? ROTATE_IMAGE_COPY.exact : ROTATE_IMAGE_COPY.corners}

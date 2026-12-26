@@ -640,6 +640,12 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   it('keeps project documents in the installed automation-host closure', () => {
     expect(manualChunkForPinnedSource('/project/src/lib/library/projectDocuments.ts'))
       .toBe('AutomationRoot');
+    expect(manualChunkForPinnedSource('/project/src/lib/library/projectSnapshotExtras.ts'))
+      .toBe('AutomationRoot');
+    expect(manualChunkForPinnedSource('/project/src/lib/library/deepHalfPixelPack.ts'))
+      .toBe('worker-codec-core');
+    expect(manualChunkForPinnedSource('/project/src/lib/project/interchangeLossWarnings.ts'))
+      .toBe('menu-rare-interchange-loss');
     expect(manualChunkForPinnedSource('/project/src/lib/library/libraryVersionActions.ts'))
       .toBe('AutomationRoot');
     expect(manualChunkForPinnedSource('/project/src/lib/library/creativeCompanionActions.ts'))
@@ -1197,6 +1203,13 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/agent/creativePartner/assignmentValidation.ts': ['agent-leaf', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/colorTreatments.ts': ['agent-leaf', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/cropOperationRect.ts': ['agent-set-pixels', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/hand/handAgreement.ts': ['agent-ask-hand', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/hand/handAnswer.ts': ['agent-ask-hand', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/hand/handColors.ts': ['agent-ask-hand', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/hand/handPlaces.ts': ['agent-ask-hand', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/hand/handPrompt.ts': ['agent-ask-hand', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/hand/handRows.ts': ['agent-ask-hand', 'agent-ask-rules'],
+  'src/lib/automation/agent/creativePartner/hand/handWish.ts': ['agent-ask-hand', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/imageEngineFallbackCopy.ts': ['agent-leaf', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/lightBackground.ts': ['look-photo-analysis', 'agent-ask-rules'],
   'src/lib/automation/agent/creativePartner/lightBackgroundProduct.ts': ['agent-preparation-shared', 'agent-ask-rules'],
@@ -1660,6 +1673,9 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/pixelOps/bilateral.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/canny.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/clahe.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/cleanPageProtocol.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/cleanPageWorkerClient.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/connectedComponents.ts': ['menu-rare-mask-pieces', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/crosshatch.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/dehaze.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/equalize.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
@@ -1669,6 +1685,11 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/pixelOps/floydSteinberg.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/focusStack.ts': ['menu-rare-photographic-merge', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/halftoneCmyk.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/hidePrivate/findPrivateFaces.ts': ['menu-rare-hide-private-faces', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/hidePrivate/hidePrivateDetailsProtocol.ts': ['menu-rare-hide-private', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/hidePrivate/hidePrivateDetailsWorkerClient.ts': ['menu-rare-hide-private', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/hidePrivate/hidePrivateTypes.ts': ['menu-rare-hide-private', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/hidePrivate/redactPixels.ts': ['menu-rare-hide-private', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/imagePyramid.ts': ['menu-rare-photographic-merge', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/kuwahara.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/lowPoly.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
@@ -1677,6 +1698,8 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/pixelOps/median.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/nlm.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/normalMap.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/pageClean.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/pageGeometry.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/photoDehaze.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/photoDenoise.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pixelArt.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
@@ -1700,6 +1723,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/AgentProjectBriefEditor.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskCropDraftOverlay.tsx': ['agent-ask-surfaces', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/AskHandTurn.tsx': ['agent-ask-hand', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskKeptPill.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskReferencePill.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskRefineRow.tsx': ['agent-ask-surfaces', 'agent-run'],
@@ -2095,6 +2119,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportRemainingRevisionCopy.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportRunManifest.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportByteLimitModel.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportByteLimitField.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportByteLimitPanel.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportFormatSetModel.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportFormatSetPanel.tsx' },
@@ -2114,6 +2139,8 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportDialog.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportMetadataSection.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportAiMark.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/lib/project/tiffExportLoss.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/TiffExportLossNotice.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportScopeFallback.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportPreviewToolbar.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportPreviewViewport.tsx' },
@@ -2778,7 +2805,7 @@ function resolveSourceImports(path: string, specifiers: readonly string[]): stri
     const base = specifier.startsWith('@/') ? resolve(process.cwd(), 'src', specifier.slice(2))
       : specifier.startsWith('.') ? resolve(process.cwd(), path, '..', specifier) : undefined;
     // A stylesheet or a picture (imported as its URL) evaluates no module, so it adds no load edge.
-    if (base === undefined || specifier.includes('?') || /\.(?:css|jpg|svg)$/u.test(specifier)) return [];
+    if (base === undefined || specifier.includes('?') || /\.(?:css|jpg|png|svg|webp)$/u.test(specifier)) return [];
     for (const candidate of [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) {
       try { readFileSync(candidate); return [relative(process.cwd(), candidate)]; } catch { /* next */ }
     }

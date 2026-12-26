@@ -94,7 +94,7 @@ export function ColorSwatch({ alpha = false, besidePanel = false, className, fil
           type="button"
         >
           {mixed ? <span aria-hidden="true" className={clsx('grid h-full w-full place-items-center bg-control-fill text-[11px] leading-none text-secondary', fill ? 'rounded-[inherit]' : 'rounded-[4px]')}>—</span>
-            : <span aria-hidden="true" className={clsx('block h-full w-full overflow-hidden', fill ? 'rounded-[inherit]' : 'rounded-[4px]', alpha && 'checkerboard')}><span className="block h-full w-full" style={{ backgroundColor: shown.slice(0, 7), opacity: alpha && shown.length === 9 ? parseInt(shown.slice(7), 16) / 255 : 1 }} /></span>}
+            : <span aria-hidden="true" className={clsx('block h-full w-full overflow-hidden', fill ? 'rounded-[inherit]' : 'rounded-[4px]', alpha && 'checkerboard-sm')}><span className="block h-full w-full" style={{ backgroundColor: shown.slice(0, 7), opacity: alpha && shown.length === 9 ? parseInt(shown.slice(7), 16) / 255 : 1 }} /></span>}
         </button>
       </Popover.Trigger>
       {labelText}

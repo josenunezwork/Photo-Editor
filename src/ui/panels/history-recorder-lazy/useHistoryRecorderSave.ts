@@ -2,8 +2,9 @@ import { useRef, useState } from 'react';
 
 import { BUILT_IN_AUTOMATION_RECIPES } from '@/lib/automation/recipe/builtInRecipes';
 import { appendCustomAutomationRecipeStrict, readStrictCustomAutomationRecipeInventory } from '@/lib/automation/recipe/recipeStorage';
-import { automationRecipeWithUniqueId, cloneAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
+import { cloneAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
+import { automationRecipeWithUniqueId } from '@/lib/automation/recipe/uniqueRecipeId';
 
 export type HistoryRecorderSaveStatus = 'saved' | 'unreadable' | 'drifted' | 'conflict' | 'rolledBack' | 'uncertain' | 'readable' | 'absent' | 'refused';
 interface Attempt {

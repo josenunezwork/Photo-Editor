@@ -1,4 +1,5 @@
 import { openMaskCommand } from '@/ui/dialogs/maskCommandStore';
+import { useCodeDialogStore } from '@/ui/dialogs/codeDialogStore';
 import { createPortal } from 'react-dom';
 import { MaskProperties } from './MaskProperties';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
@@ -70,6 +71,7 @@ import { LayerOpacityRecovery } from './LayerOpacityRecovery';
 import { layerDropLineRowId, layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerRowLockingAncestorName, layerTreeRowIndex } from './layerTreeIndex';
 import { rowLockPress } from './LayerRowLock';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { openAddedLightFromLayers } from './openAddedLightFromLayers';
 import { requestPutBehind } from '@/lib/shell/putBehindRequest';
 import { SHORTCUTS, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR, hasOpenModalLayer } from '@/lib/shell/focusLayer';
@@ -187,7 +189,7 @@ const CONTEXT_PLACEMENT_AND_TEXT_EDITS = new Set([
   'fill-layer-selection', 'crop-layer-canvas', 'crop-layer-selection', 'center-layer-canvas',
   'center-layer-selection', 'reset-layer-transform', 'rotate-layer-90-ccw', 'rotate-layer-90-cw',
   'flip-layer-horizontal', 'flip-layer-vertical', 'center-text', 'fit-text-canvas', 'fit-text-bounds',
-  'convert-smart-object', 'rasterize-smart-object', 'style-add-soft-shadow', 'style-add-stroke', 'style-visibility',
+  'convert-smart-object', 'rasterize-smart-object', 'style-add-soft-shadow', 'style-add-stroke', 'style-add-outer-glow', 'style-visibility',
 ]);
 
 const LAYER_TOOLS_LABEL = 'Layer tools';
@@ -484,7 +486,7 @@ export function LayersPanel() {
       option('group', 'This group only', parentIsGroup ? null : 'Move the adjustment into a group first'),
       option('clipping-base', 'Clipped layer only', canLayerClipToBelow(document.layers, activeLayer.id)
         ? null
-        : 'Place the adjustment above a raster layer or group first'),
+        : 'Place the adjustment above a pixel layer or group first'),
     ];
 
     return options;
@@ -788,8 +790,8 @@ export function LayersPanel() {
       : activeLayer.clipToBelow
         ? 'Release ' + activeLayer.name + ' from its clipping base'
         : activeLayerCanClip
-          ? 'Clip ' + activeLayer.name + ' to the nearest raster or group below'
-          : 'Move this layer above a raster or group in the same parent first';
+          ? 'Clip ' + activeLayer.name + ' to the nearest pixel layer or group below'
+          : 'Move this layer above a pixel layer or group first';
   // The same resolution Add Layer actually uses, so the footer tooltip cannot
   // drift from where the layer lands.
   const newLayerParent = document
@@ -935,8 +937,8 @@ export function LayersPanel() {
 
   const handleLayerKeyDown = (layerId: string, event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) {
-      moveFromLayerRowCell(event);
-      return;
+      if (event.target instanceof Element && event.target.closest('[data-layer-cell]')) { moveFromLayerRowCell(event); return; }
+      if (!(event.target instanceof Element && event.target.closest('[data-layer-name-button]'))) return;
     }
 
     if (event.key === 'Escape' && layerFilterActive) {
@@ -1346,7 +1348,7 @@ export function LayersPanel() {
   // double-click window starts rename on that layer instead and swallows the
   // rest of the gesture. Rows that do not reflow still get `onDoubleClick`.
   // A live text layer's T thumbnail does the same, and opens the text instead.
-  const namePressRef = useRef<{ at: number; layerId: string; opens: 'rename' | 'text'; x: number; y: number } | null>(null);
+  const namePressRef = useRef<{ at: number; layerId: string; opens: 'rename' | 'text' | 'light'; x: number; y: number } | null>(null);
   const editTextLayer = (layerId: string) => {
     const state = useEditorStore.getState();
     if (!findLayerById(state.document?.layers, layerId)?.text || !admitEdit()) return;
@@ -1363,6 +1365,9 @@ export function LayersPanel() {
   };
   const editTextLayerRef = useRef(editTextLayer);
   editTextLayerRef.current = editTextLayer;
+  const editLightGroup = (layerId: string) => openAddedLightFromLayers(layerId, admitEdit, retireLayerRowActionFocus, actions?.showToast);
+  const editLightGroupRef = useRef(editLightGroup);
+  editLightGroupRef.current = editLightGroup;
   // A click on a row leaves the keys to the photo, so the row menu's F2 is heard from there too.
   useEffect(() => addCanvasKeyListener(window, 'keydown', (event) => {
     const { activeLayerId: layerId } = useEditorStore.getState();
@@ -1389,6 +1394,7 @@ export function LayersPanel() {
       event.stopPropagation();
       swallowUntil = performance.now() + NAME_DOUBLE_PRESS_MS;
       if (press.opens === 'text') editTextLayerRef.current(press.layerId);
+      else if (press.opens === 'light') editLightGroupRef.current(press.layerId);
       else startRenameByIdRef.current(press.layerId);
     };
     const swallow = (event: Event) => {
@@ -1550,8 +1556,9 @@ export function LayersPanel() {
 
     retireLayerRowActionFocus();
     activateLayerForAction(layer.id, true);
+    namingWorkflow.clearContextMenuRequest();
 
-    if (action === 'rename') startRename(layer);
+    if (action === 'rename') startRename(layer); else if (action === 'rename-selected') { setLayerToolsOpen(true); namingWorkflow.requestFromContextMenu(); }
     if (action === 'duplicate') duplicateActiveLayer();
     if (action === 'copy-pixels') void actions?.copyCompositeToClipboard(undefined, 'active-layer');
     if (action === 'merge-down') requestMergeDown(layer);
@@ -1582,6 +1589,7 @@ export function LayersPanel() {
       announceVisibilityResult('All layers shown.');
     }
     if (action === 'put-behind' && document) requestPutBehind({ documentId: document.id, layerId: layer.id });
+    if (action === 'edit-light' && document) editLightGroup(layer.id);
     if (action === 'clipping-toggle') setLayerClipToBelow(layer.id, !layer.clipToBelow);
     if (action === 'adjustment-scope-backdrop') setAdjustmentScope(layer.id, 'backdrop');
     if (action === 'adjustment-scope-group') setAdjustmentScope(layer.id, 'group');
@@ -1654,7 +1662,7 @@ export function LayersPanel() {
     if (action === 'mask-apply') requestMaskReview(layer, 'apply');
     if (action === 'mask-delete') requestMaskReview(layer, 'delete');
     if (action === 'style-add-soft-shadow') { maskState.swapLayerStylePreset('soft-shadow'); revealLayerStyles(layer.id); }
-    if (action === 'style-add-stroke') { maskState.addLayerStyle('stroke'); revealLayerStyles(layer.id); }
+    if (action === 'style-add-stroke' || action === 'style-add-outer-glow') { maskState.addLayerStyle(action === 'style-add-stroke' ? 'stroke' : 'outer-glow'); revealLayerStyles(layer.id); }
     if (action === 'style-visibility') maskState.setLayerStylesEnabled(layer.id, !layer.styles.every((style) => style.enabled));
     runLayerAdjustmentRow(action, layer.id, maskState.selectedLayerIds, actions?.showToast);
     if (action === 'style-copy') maskState.copyLayerStyles(layer.id);
@@ -1696,7 +1704,9 @@ export function LayersPanel() {
   // action that does not change its own props (see LayerRow).
   const rowHandlers = useStableHandlers({
     onContextAction: runContextAction,
+    onContextMenuCloseAutoFocus: namingWorkflow.onContextMenuCloseAutoFocus,
     onContextOpen: (layer: Layer) => {
+      namingWorkflow.clearContextMenuRequest();
       retireLayerRowActionFocus();
       if (layer.id !== useEditorStore.getState().activeLayerId && canvasDraftIsOpen()) return;
       activateLayerForAction(layer.id, true);
@@ -1756,13 +1766,16 @@ export function LayersPanel() {
         : { at: performance.now(), layerId: layer.id, opens: 'rename', x: event.clientX || 0, y: event.clientY || 0 };
     },
     onThumbnailPointerDown: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => {
-      // Cmd/Ctrl presses load the layer as a selection; they never open the text.
-      namePressRef.current = !layer.text || event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey ? null
-        : { at: performance.now(), layerId: layer.id, opens: 'text', x: event.clientX || 0, y: event.clientY || 0 };
+      // Cmd/Ctrl presses load the layer as a selection; they never open the text or light sheet.
+      const opens = layer.text ? 'text' : (layer.type === 'group' && layer.addedLight ? 'light' : null);
+      namePressRef.current = !opens || event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey ? null
+        : { at: performance.now(), layerId: layer.id, opens, x: event.clientX || 0, y: event.clientY || 0 };
     },
     onThumbnailDoubleClick: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => {
       if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
       if (layer.text) editTextLayer(layer.id);
+      else if (layer.vector?.code && !layer.locked) useCodeDialogStore.getState().openEdit(layer.id);
+      else if (layer.type === 'group' && layer.addedLight) editLightGroup(layer.id);
       else if (layer.type === 'raster' && layer.smartObject) actions?.editSmartObjectContents();
       else if (layer.type === 'raster') revealLayerStyles(layer.id);
     },
@@ -2097,23 +2110,6 @@ export function LayersPanel() {
         </div>
       ) : null}
 
-      <div className="relative">
-        <p
-          aria-atomic="true"
-          className={clsx(
-            spokenOnly && !maskHint ? 'sr-only' : 'break-words px-1 text-[12px] text-secondary',
-            // Over the tools below the list, so it never shifts the panel or covers the last row.
-            // A result that needs a look (a refusal, a failure) keeps its place in the flow and stays.
-            (quietNotice || maskHint) && 'pointer-events-none absolute left-0 right-0 top-0 z-20 line-clamp-2 rounded border px-2 py-1.5 shadow-sm shadow-black/20',
-            (quietNotice || maskHint) && 'border-border bg-panel transition-opacity duration-150 ease-pro motion-reduce:transition-none',
-            (maskHint ? maskHintFaded : quietNotice && moveNoticeFaded) && 'opacity-0',
-          )}
-          role="status"
-        >
-          {hoverText || (maskHint ? LAYER_MASK_TARGET_COPY.backdrop : moveNotice) || ''}
-        </p>
-      </div>
-
       {/* A running tool keeps its disclosure open so its launcher can receive focus when the review closes. */}
       <details className="shrink-0 border-t border-border" data-layer-tools="true" open={layerToolsOpen || layerToolActive}
         onToggle={(event) => { const open = event.currentTarget.open; if (open !== layerToolsOpen && !(layerToolActive && !open)) setLayerToolsOpen(open); }}>
@@ -2258,7 +2254,18 @@ export function LayersPanel() {
         scrolling viewport. PanelDock measures the footer with the chrome above
         the list so every promised row stays clear of its opaque background.
       */}
-      <div className={clsx('sticky bottom-0 z-10 mt-auto flex items-center justify-between border-t border-border pt-1 after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-inherit', headerActions ? 'bg-panel' : 'bg-app')}>
+      <div className={clsx('sticky bottom-0 z-10 mt-auto after:absolute after:inset-x-0 after:top-full after:h-2 after:bg-inherit', headerActions ? 'bg-panel' : 'bg-app')}>
+        <div className="relative">
+          {/* Anchored above the sticky footer so it never shifts the panel, covers footer buttons, or clips off the bottom; refusals stay in flow. */}
+          <p aria-atomic="true" role="status" className={clsx(
+            spokenOnly && !maskHint ? 'sr-only' : 'break-words px-1 pb-1 text-[12px] text-secondary',
+            (quietNotice || maskHint) && 'pointer-events-none absolute bottom-full left-0 right-0 z-20 mb-1 line-clamp-2 rounded border border-border bg-panel px-2 py-1.5 shadow-sm shadow-black/20 transition-opacity duration-150 ease-pro motion-reduce:transition-none',
+            (maskHint ? maskHintFaded : quietNotice && moveNoticeFaded) && 'opacity-0',
+          )}>
+            {hoverText || (maskHint ? LAYER_MASK_TARGET_COPY.backdrop : moveNotice) || ''}
+          </p>
+        </div>
+        <div className="flex items-center justify-between border-t border-border pt-1">
         <div className="flex items-center gap-1">
           <PanelButton disabled={!document} icon={NewLayer} label={addLayerMeta.ariaLabel} onClick={(event) => addLayer({ below: event.metaKey || event.ctrlKey })} testId="drive-layers-add" shortcut={tooltipShortcut(SHORTCUTS.newLayer, Boolean(document))} tooltip={addLayerMeta.tooltip} />
           <span {...layerDropActionProps('group', () => groupActiveLayer())}>
@@ -2304,6 +2311,7 @@ export function LayersPanel() {
             {dropActionWords('delete')}
             <PanelButton disabled={!activeLayer} icon={Trash2} label={deleteLayerMeta.ariaLabel} onClick={() => activeLayer && requestDeleteLayer(activeLayer)} tooltip={deleteLayerMeta.tooltip} />
           </span>
+        </div>
         </div>
       </div>
       <LayerReviewFallback copy={LAYER_GROUPING_WORKFLOW_COPY} review={groupingWorkflow} />

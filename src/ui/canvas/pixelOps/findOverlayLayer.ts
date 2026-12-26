@@ -1,4 +1,4 @@
-import { createElement, useEffect, useLayoutEffect, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { createElement, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import type { Compositor } from '@/engine/Compositor';
 import { layerHasVisibleAncestry, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
@@ -8,6 +8,7 @@ import { findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import type { Point } from '@/model/types';
 import { useEditorStore } from '@/state/editorStore';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
+import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { healLayerRefusal } from '@/ui/canvas/hooks/gesturePolicies';
 import { BusyMark } from '@/ui/primitives/BusyMark';
@@ -42,9 +43,9 @@ export function useFindOverlayTarget(editIsActive: () => boolean, copy: { readon
 }
 
 export async function readLayerPixelsSrgb(compositor: Compositor, layer: Layer, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer> | null> {
-  const { w, h } = layerSourceSize(layer), pixels = new Uint8Array(w * h * 4);
+  const { w, h } = layerSourceSize(layer), pixels = new Uint8Array(w * h * 4), readable = healReadableLayer(layer);
   for (let y = 0; y < h; y += READ_ROWS) {
-    const rows = await compositor.readLayerRegionPixelsSrgbAsync(layer, { x: 0, y, w, h: Math.min(READ_ROWS, h - y) });
+    const rows = await compositor.readLayerRegionPixelsSrgbAsync(readable, { x: 0, y, w, h: Math.min(READ_ROWS, h - y) });
     if (!rows || signal.aborted) return null;
     pixels.set(rows.data, y * w * 4);
   }
@@ -104,10 +105,25 @@ export function runOverlayWorker<Req, Res extends { readonly kind: string }, K e
   });
 }
 
+export function useFindOverlayEscape(onStop: () => void): void {
+  const stopRef = useRef(onStop);
+  stopRef.current = onStop;
+  // The status bar promises "Esc closes it"; honor Escape even when focus moved to a panel, unless a dialog or menu owns it.
+  useEffect(() => addCanvasKeyListener(window, 'keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (globalThis.document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
+    const el = event.target instanceof HTMLElement ? event.target : null;
+    if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+    event.preventDefault();
+    stopRef.current();
+  }), []);
+}
+
 export interface FindOverlayBarProps {
   readonly className: string; readonly dataAttr: 'data-find-specks' | 'data-find-cables'; readonly busy: boolean; readonly progress: number | null;
   readonly status: string; readonly leftOutText: string | null; readonly srStatus: string | null;
   readonly slider?: { readonly value: number; readonly defaultValue: number; readonly label: string; readonly low: string; readonly high: string; readonly tooltip: string; readonly valueText: string; readonly onChange: (next: number) => void } | null;
+  readonly extra?: ReactNode;
   readonly cancelLabel: string; readonly actionLabel: string | null; readonly actionDisabled: boolean;
   readonly onCancel: () => void; readonly onAction: () => void; readonly onKeyDown: (event: KeyboardEvent<HTMLElement>) => void; readonly footer?: ReactNode;
 }
@@ -143,18 +159,19 @@ export function commitFindOverlayPatches(
 
 export function FindOverlayBar(p: FindOverlayBarProps) {
   return createElement('div', { className: p.className, [p.dataAttr]: 'bar', onKeyDown: p.onKeyDown, onPointerDown: (e: { stopPropagation(): void }) => e.stopPropagation() },
-    createElement('div', { className: 'flex min-h-7 flex-auto items-center gap-2 rounded bg-input px-2 text-[12px]' },
+    createElement('div', { className: 'flex min-h-7 min-w-0 flex-auto items-center gap-2 rounded bg-input px-2 text-[12px]' },
       p.busy ? createElement(BusyMark, { progress: p.progress }) : null,
-      createElement('span', { className: 'numeric min-w-[4.5rem] text-primary', role: 'status' },
+      createElement('span', { className: 'numeric min-w-[4.5rem] shrink-0 whitespace-nowrap text-primary', role: 'status' },
         p.status,
         p.leftOutText ? createElement('span', { className: 'text-secondary' }, ` · ${p.leftOutText}`) : null,
         p.srStatus ? createElement('span', { className: 'sr-only' }, p.srStatus) : null,
       ),
-      p.slider ? createElement('span', { className: 'ml-1.5 flex items-center gap-2 text-secondary' },
+      p.slider ? createElement('span', { className: 'flex shrink-0 items-center gap-2 text-secondary' },
         createElement('span', { 'aria-hidden': true }, p.slider.low),
-        createElement('span', { className: 'w-32' }, createElement(Slider, { defaultValue: p.slider.defaultValue, label: p.slider.label, max: 100, min: 0, onChange: p.slider.onChange, tooltip: p.slider.tooltip, value: p.slider.value, valueText: p.slider.valueText })),
+        createElement('span', { className: 'w-24 min-[1360px]:w-32' }, createElement(Slider, { defaultValue: p.slider.defaultValue, label: p.slider.label, max: 100, min: 0, onChange: p.slider.onChange, tooltip: p.slider.tooltip, value: p.slider.value, valueText: p.slider.valueText })),
         createElement('span', { 'aria-hidden': true }, p.slider.high),
       ) : null,
+      p.extra ?? null,
     ),
     createElement('div', { className: 'flex shrink-0 items-center gap-1' },
       createElement('button', { className: BTN + 'btn-quiet bg-button-fill text-primary hover:bg-button-fill-hover', onClick: p.onCancel, type: 'button' }, p.cancelLabel),

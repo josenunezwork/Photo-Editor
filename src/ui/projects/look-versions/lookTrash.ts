@@ -1,7 +1,7 @@
 import { isListableProjectMethodRow, listProjectMethods, unreadableProjectLooks } from '@/lib/automation/generalImage/methodLibrary';
 import { GENERAL_IMAGE_METHOD_LIMITS, type GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
 import { isRecord } from '@/lib/guards';
-import { runImageMethodTransaction } from '@/lib/library/libraryDb';
+import { runImageMethodTransaction } from '@/lib/library/imageMethodRows';
 import { publishLibraryChange } from '@/lib/library/libraryNotifications';
 
 /**

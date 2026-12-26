@@ -48,6 +48,7 @@ export interface StatusHintContext {
   transformingSelection?: boolean;
   findingSpecks?: boolean;
   findingCables?: boolean;
+  changingWords?: 'closed' | 'picking' | 'editing';
   /** True while a rotate drag is held: the idle hint would still tell the person to drag a corner. */
   transformRotating?: boolean;
   /**

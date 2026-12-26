@@ -13,6 +13,8 @@ const ASK_OWNED_WHOLE_REQUEST_RE = new RegExp(
   [
     '^(?:warmer|cooler|golden hour|noir|cinematic|vintage|moody|dreamy)$',
     '^(?:enhance|auto enhance|auto|auto fix)$',
+    // Names nothing to take away: Ask asks what, or reads the mark. The first tool by that name is for red eyes.
+    '^(?:remove|delete)$',
     '^(?:enhance|fix|improve) (?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot))$',
     '^make (?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot)) (?:better|look (?:good|better|great|nice|professional))$',
     '^(?:clean (?:(?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot)) )?up|clean up(?: (?:it|this|that|(?:the|this|that|my) (?:photo|image|picture|shot)))?)(?: for .+)?$',
@@ -60,6 +62,26 @@ function toolCommand(commands: readonly PaletteCommand[], tool: 'heal' | 'clone'
   return commands.find(command => command.id === `tool:${tool}` || command.id === `tool.${tool}`);
 }
 
+/** Single-letter typo on a word of 5+ letters sharing its opening ("straghten" -> "straighten"). */
+function isOneEditTypo(a: string, b: string): boolean {
+  if (a.length < 5 || b.length < 5 || a[0] !== b[0] || Math.abs(a.length - b.length) > 1) return false;
+  if (a.length === b.length) {
+    let diffs = 0;
+    for (let i = 0; i < a.length; i += 1) {
+      if (a[i] === b[i]) continue;
+      if (i + 1 < a.length && a[i] === b[i + 1] && a[i + 1] === b[i]) { i += 1; diffs += 1; continue; }
+      diffs += 1;
+    }
+    return diffs === 1;
+  }
+  const [short, long] = a.length < b.length ? [a, b] : [b, a];
+  let i = 0, j = 0, skipped = false;
+  while (i < short.length && j < long.length) {
+    if (short[i] === long[j]) { i += 1; j += 1; } else if (!skipped) { skipped = true; j += 1; } else return false;
+  }
+  return true;
+}
+
 function matchAskEditorCommands(commands: readonly PaletteCommand[], words: string): PaletteCommand[] {
   const query = normalized(words);
   if (isSpotHealRequest(words)) {
@@ -77,6 +99,14 @@ function matchAskEditorCommands(commands: readonly PaletteCommand[], words: stri
   if (!query || ASK_OWNED_WHOLE_REQUEST_RE.test(query)) return [];
   if (query === 'print' && !commands.some(command => normalized(command.title) === query)) return [];
   const matches = rankPaletteCommands(commands.map(command => ({ ...command, keywords: joinCommandKeywords(command.keywords, commandAliasKeywords(command.title)) })), query, commands.length);
+  if (matches.length === 0) {
+    const named = query.split(/[^a-z0-9°:]+/).filter(word => word && !FILLER.has(word));
+    if (named.length === 1) {
+      const typoMatch = commands.find(command => isOneEditTypo(named[0]!, normalized(command.title)));
+      if (typoMatch) return matchAskEditorCommands(commands, typoMatch.title);
+    }
+    return [];
+  }
   const alias = matches[0]?.matchHint;
   const exactAlias = alias?.kind === 'keyword' && normalized(alias.label) === query;
   const explicitPhrase = matches[0] && commandPhraseRank(matches[0].command.title, query) !== null;

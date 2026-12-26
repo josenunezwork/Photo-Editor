@@ -31,6 +31,8 @@ export interface SubjectBackgroundCutoutResult {
   readonly details?: CutoutDetailMask;
   readonly faceGrid?: FaceConfidenceGridV1 | null;
   readonly refusalReason?: SubjectCutoutRefusalReason | null;
+  /** Told by an outline that lies on the photo's edges all round, so no measure of its colour casts doubt on it. */
+  readonly byEdges?: boolean;
 }
 export interface SubjectBackgroundPreparationPorts {
   read(): SubjectBackgroundSource | null;
@@ -498,7 +500,7 @@ export function createSubjectBackgroundPreparation(ports: SubjectBackgroundPrepa
           ambiguousReplacementSubject = coveredPixels < minorFigureLimit;
         }
         const methodForConfidence = guidedByRegion && cutoutMethod === 'contrast' ? 'plain-background' : cutoutMethod;
-        lowConfidence = assessSubjectMatteConfidenceV1({
+        lowConfidence = (rawOutcome instanceof Uint8Array || !rawOutcome?.byEdges) && assessSubjectMatteConfidenceV1({
           width: workingSource.width,
           height: workingSource.height,
           rgba,

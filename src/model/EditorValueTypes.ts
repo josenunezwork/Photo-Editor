@@ -116,6 +116,8 @@ export interface TextLayerOptions {
   overflow?: TextContent['overflow'];
   /** Styles of single letters and words; read only together with `content`, whose offsets they use. */
   runs?: TextContent['runs'];
+  /** Text on a curve or Pen path; see `TextBend`. */
+  bend?: TextContent['bend'];
   /** The shadow that keeps the words readable; see `lib/text/readableText`. */
   readable?: import('@/lib/text/readableText').ReadableText;
   name?: string;
@@ -134,6 +136,8 @@ export interface DuplicateLayerOptions {
   dropAt?: { readonly targetId: string; readonly position: LayerDropPosition };
   /** Copy exactly these layers, and let `place` move the copies, name them and change their words, in the same History step. `copyIds` leads from a layer to its copy. */
   moved?: { readonly layerIds: readonly string[]; readonly place: (withCopies: Document, copyIds: ReadonlyMap<string, string>) => Document };
+  /** The step's name in History, for a copy made by something else than Duplicate Layer. */
+  step?: string;
 }
 
 export interface PickedColorReadout {

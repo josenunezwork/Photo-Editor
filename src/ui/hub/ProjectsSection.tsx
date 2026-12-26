@@ -12,7 +12,7 @@ import { GHOST, ICON_GHOST, PRIMARY, SECONDARY, TEXT_LINK } from '@/ui/projects/
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { Suspense, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
-import { Cloud, Copy, LayoutGrid, Pin } from 'lucide-react';
+import { Cloud, Copy, Pin } from 'lucide-react';
 
 import {
   PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
@@ -1492,8 +1492,9 @@ export function ProjectsSection() {
   // (once archived or deleted projects exist) and the right-aligned Active grid actions.
   const projectsReady = !(hydrationStatus === 'loading' && !hydrated) && hydrationStatus !== 'error';
   const showProjectActions = projectsReady && !hasNothing && lifecycleView === 'active';
-  const showLifecycleNav = projectsReady && (lifecycleView !== 'active' || allProjects.some(project => project.archivedAt !== undefined || project.deletedAt !== undefined));
-  const lifecycleCount = lifecycleView === 'active' ? 0 : projectsInView(allProjects, lifecycleView).length;
+  const lifecycleCounts = { archived: projectsInView(allProjects, 'archived').length, deleted: projectsInView(allProjects, 'deleted').length };
+  const showLifecycleNav = projectsReady && (lifecycleView !== 'active' || lifecycleCounts.archived > 0 || lifecycleCounts.deleted > 0);
+  const lifecycleCount = lifecycleView === 'active' ? 0 : lifecycleCounts[lifecycleView];
   // The first import runs with no project yet: a lone 0 beside the title would say nothing.
   const projectsHeaderCount = !selectedProject && showProjectActions && projects.length + remoteProjects.length > 0
     ? PROJECTS_SECTION_COPY.projectCountLabel(visibleProjects.length, projects.length, remoteProjects.length)
@@ -1511,7 +1512,7 @@ export function ProjectsSection() {
   const pageHeader = showProjectActions || showLifecycleNav ? (
     <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2" data-projects-header="true">
       {/* The scope switch only earns its place once something is archived or deleted (or is being viewed). */}
-      {showLifecycleNav ? <ProjectLifecycleNavigation view={lifecycleView} onChange={showLifecycleView} /> : null}
+      {showLifecycleNav ? <ProjectLifecycleNavigation counts={lifecycleCounts} view={lifecycleView} onChange={showLifecycleView} /> : null}
       {/* On the actions' own row: with a few projects its left side is empty, and a row of its own pushed the cards down. */}
       {showProjectActions && !landingInFlight && projects.length <= FEW_PROJECTS ? (
         <p className="min-w-0 text-[12px] text-secondary" data-hub-drop-hint="true">
@@ -1534,12 +1535,11 @@ export function ProjectsSection() {
             <HubStorageButton onKeep={persisted === false ? keepOnDevice : null} onOpenProject={openProject}
               onShowDeleted={() => showLifecycleView('deleted')} onSortBySize={() => setChosenSortOrder('size')} projects={allProjects} />
             <BrowserRefreshButton />
-            <Tooltip content={PROJECTS_SECTION_COPY.newProject} side="bottom">
-              <button aria-busy={creation.pending} aria-label={creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.newProject} className={ICON_GHOST}
-                data-project-create="true" disabled={creation.busy} onClick={event => creation.begin(event.currentTarget)} type="button">
-                <NewGroup className="h-4 w-4" />
-              </button>
-            </Tooltip>
+            <button aria-busy={creation.pending} aria-label={creation.pending ? PROJECT_CREATE_COPY.creating : undefined} className={SECONDARY}
+              data-project-create="true" disabled={creation.busy} onClick={event => creation.begin(event.currentTarget)} type="button">
+              <NewGroup aria-hidden="true" className="h-3.5 w-3.5" />
+              {PROJECTS_SECTION_COPY.newProject}
+            </button>
           </div>
           {importFolderButton}
         </div>
@@ -1669,7 +1669,7 @@ export function ProjectsSection() {
           </div>
         </div>
       ) : !selectedProject && lifecycleView !== 'active' ? (
-        <ProjectLifecycleList key={lifecycleView} view={lifecycleView} searchHitId={archivedSearchId} />
+        <ProjectLifecycleList key={lifecycleView} onNavigateView={showLifecycleView} searchHitId={archivedSearchId} view={lifecycleView} />
       ) : selectedProject ? (
         <Suspense fallback={<ProjectPageWait />}>
           <ProjectDetailLazy
@@ -1788,10 +1788,12 @@ export function ProjectsSection() {
               <HubEmptyState
                 description={PROJECTS_SECTION_COPY.emptyDescription}
                 extraActions={<>
-                  <button className={GHOST} data-project-create-template="true" disabled={creation.busy} onClick={event => creation.begin(event.currentTarget)} type="button">
-                    <LayoutGrid aria-hidden="true" className="h-3.5 w-3.5" />
-                    {PROJECTS_SECTION_COPY.startFromTemplate}
-                  </button>
+                  {hasDirectoryPicker ? (
+                    <button className={GHOST} data-project-create-template="true" disabled={creation.busy} onClick={event => creation.begin(event.currentTarget)} type="button">
+                      <NewGroup aria-hidden="true" className="h-3.5 w-3.5" />
+                      {PROJECTS_SECTION_COPY.newProject}
+                    </button>
+                  ) : null}
                   <HubSampleProject beforeRequest={() => selectHubProject(null)} variant="button" />
                 </>}
                 spot="projectFolder"

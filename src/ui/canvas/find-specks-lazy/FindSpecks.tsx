@@ -16,12 +16,14 @@ import {
   panOverlayPointIntoView,
   readLayerPixelsSrgb,
   shouldPassFindOverlayKey,
+  useFindOverlayEscape,
   useFindOverlayFocus,
   useFindOverlayTarget,
   type FindOverlayTarget,
 } from '@/ui/canvas/pixelOps/findOverlayLayer';
 import { healReadableLayer } from '@/ui/canvas/pixelOps/healTurnedLayer';
 import type { WholeLayerPixelOpRun } from '@/ui/canvas/pixelOps/wholeLayerPixelOpRun';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import type { CleanedPatch } from './commitCleanedSpecks';
 import { FIND_SPECKS_COPY as COPY } from './findSpecksCopy';
 import { areaIsInReach, speckAt, speckIsInReach, speckRingPath } from './speckRings';
@@ -71,12 +73,14 @@ function FindSpecksOverlay({
   barClassName, commitLayerTileCommand, compositorRef, dirtyRef, editIsActive, showToast, spacePressedRef, target,
 }: FindSpecksProps & { readonly target: FindOverlayTarget | string }) {
   const viewport = useEditorStore((state) => state.viewport);
+  const canvasWidth = useEditorStore((state) => state.canvasSize.width);
   const [phase, setPhase] = useState<Phase>(() => (typeof target === 'string' ? { kind: 'stopped', reason: target } : { kind: 'looking' }));
   const [finds, setFinds] = useState<readonly SpeckFind[]>([]);
   const [busyAreas, setBusyAreas] = useState(0);
   const [amount, setAmount] = useState(USUAL_SPECK_AMOUNT);
   const [leftOut, setLeftOut] = useState<ReadonlySet<SpeckFind>>(() => new Set());
   const [pointed, setPointed] = useState<SpeckFind | null>(null);
+  const [pointedByKeyboard, setPointedByKeyboard] = useState(false);
   const overlayRef = useRef<HTMLDivElement>(null);
   const loupeRef = useRef<HTMLDivElement>(null);
   const loupeCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -127,9 +131,10 @@ function FindSpecksOverlay({
   };
 
   /** Draws the speck and what is round it, larger, and seats the glass at a point of the overlay. */
-  const point = (find: SpeckFind | null, at?: { x: number; y: number }) => {
+  const point = (find: SpeckFind | null, at?: { x: number; y: number }, byKeyboard = false) => {
     const loupe = loupeRef.current, canvas = loupeCanvasRef.current;
     if (find !== pointed) setPointed(find);
+    if (find !== null && byKeyboard !== pointedByKeyboard) setPointedByKeyboard(byKeyboard);
     if (!find || !layer || !loupe || !canvas) { hidePointerReadout(loupe); return; }
     if (find !== pointed) {
       const { w, h } = layerSourceSize(layer);
@@ -201,6 +206,7 @@ function FindSpecksOverlay({
     if (phase.kind === 'cleaning') setPhase({ kind: 'found' });
     else closeFindSpecks();
   };
+  useFindOverlayEscape(stop);
 
   const localPoint = (event: PointerEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -227,7 +233,7 @@ function FindSpecksOverlay({
   const step = (by: number) => {
     if (!layer || shown.length === 0) return;
     const find = shown[((pointed ? shown.indexOf(pointed) : by > 0 ? -1 : 0) + by + shown.length) % shown.length]!;
-    point(find, panOverlayPointIntoView(layer, find, overlayRef.current));
+    point(find, panOverlayPointIntoView(layer, find, overlayRef.current), true);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const command = event.metaKey || event.ctrlKey;
@@ -268,12 +274,12 @@ function FindSpecksOverlay({
         <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full animate-fade-in overflow-visible" fill="none" key={ready ? 'found' : 'none'}>
           <g transform={`matrix(${viewport.zoom} 0 0 ${viewport.zoom} ${viewport.panX} ${viewport.panY})`}>
             {phase.kind === 'found' || phase.kind === 'cleaning' ? shown.map((find, index) => {
-              const taken = !leftOut.has(find), d = rings[index];
+              const taken = !leftOut.has(find), d = rings[index], active = find === pointed;
               return (
-                <g data-speck-ring={taken ? 'kept' : 'left-out'} key={`${find.x},${find.y}`} opacity={taken ? 1 : 0.7}>
-                  <path d={d} stroke="var(--canvas-ink-casing)" strokeWidth={find === pointed ? 3.5 : 2.5} vectorEffect="non-scaling-stroke" />
-                  <path d={d} stroke="var(--canvas-ink)" strokeDasharray={taken ? undefined : '2 3'}
-                    strokeWidth={find === pointed ? 2 : 1.25} vectorEffect="non-scaling-stroke" />
+                <g data-speck-ring={taken ? 'kept' : 'left-out'} key={`${find.x},${find.y}`} opacity={taken || active ? 1 : 0.7}>
+                  <path d={d} stroke="var(--canvas-ink-casing)" strokeWidth={active ? 4.5 : 2.5} vectorEffect="non-scaling-stroke" />
+                  <path d={d} stroke={active ? 'var(--door)' : 'var(--canvas-ink)'} strokeDasharray={taken ? undefined : '2 3'}
+                    strokeWidth={active ? 2.5 : 1.25} vectorEffect="non-scaling-stroke" />
                 </g>
               );
             }) : null}
@@ -289,7 +295,9 @@ function FindSpecksOverlay({
             <canvas className="block h-full w-full" ref={loupeCanvasRef} />
             <span className="absolute inset-0 rounded-full border border-strong" />
           </span>
-          <span className="w-32 text-center">{pointed && leftOut.has(pointed) ? COPY.take : COPY.leave}</span>
+          <span className="w-32 text-center">
+            {pointed && leftOut.has(pointed) ? (pointedByKeyboard ? COPY.takeKey : COPY.take) : (pointedByKeyboard ? COPY.leaveKey : COPY.leave)}
+          </span>
         </div>
       </div>
       <FindOverlayBar
@@ -299,7 +307,11 @@ function FindSpecksOverlay({
         cancelLabel={COPY.cancel}
         className={barClassName}
         dataAttr="data-find-specks"
-        footer={ready && busyAreas > 0 ? <p className="w-full px-2 pb-1 text-[11px] leading-4 text-secondary">{COPY.busyAreas(busyAreas)}</p> : null}
+        extra={ready && busyAreas > 0 && canvasWidth >= 720 ? (
+          <Tooltip content={COPY.busyAreas(busyAreas)} side="top">
+            <span className="shrink-0 whitespace-nowrap text-[11px] text-secondary">{`· ${COPY.busyAreasShort(busyAreas)}`}</span>
+          </Tooltip>
+        ) : null}
         leftOutText={ready && out > 0 ? COPY.leftOut(out) : null}
         onAction={() => void clean()}
         onCancel={stop}

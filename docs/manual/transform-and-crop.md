@@ -72,19 +72,19 @@ outline of a rectangle, an ellipse or a star keeps its width.
 2. Choose a shape in the settings, such as **Original**, **1:1** or **4:5**, or **Free**. The button after them turns the
    shape on its side.
 3. Pull the corners, or drag inside the photo to draw a new frame. What goes away turns dark.
-4. Press **Apply** or Enter. **Esc** starts over.
+4. Press **Apply** or Enter. **Esc** starts over; when you have not moved the frame, it puts the tool away.
 
 ![A 4:5 frame with lines at the thirds around a dog on a beach; the rest of the photo is dark, and the bar has Straighten, Auto and Apply](../screenshots/crop.webp)
 
-What you cut off is still there: enlarge the canvas later, or use **Image ▸ Reveal All**, and it comes back. Flattening the
+What you cut off is still there: press **Reveal All** in the Crop bar, enlarge the canvas later, or use **Image ▸ Reveal All**, and it comes back. Flattening the
 photo ends that.
 
 **Level a photo.** **Auto** in the bar on the photo finds a horizon or an upright edge by itself. When it cannot tell, press
 **Horizon** beside it and draw along something that should be level. Or drag **Straighten**, or drag outside the
 frame. On a scan with room around the paper print, **Auto** levels the print and puts the frame along its edges.
 
-**Exact size.** Type **W** and **H** in the bar; the place is under **⋯**. For a passport photo or a screen, **Custom** takes
-your own proportion.
+**Exact size.** Type **W** and **H** in the bar; **X** and **Y** are under **⋯**. For a screen, **Custom** takes
+your own proportion. For a passport photo, use **File ▸ Passport or ID Photo…**.
 
 **Overlay** draws thirds, a grid, diagonals or the golden ratio over the frame to help you place things.
 
@@ -120,7 +120,7 @@ app shows both and you choose which one all of them get. **File ▸ Save All** k
 ## Change the number of pixels
 
 **Image ▸ Image Size…** (⌥⌘I): type the new width, and the height follows. Making a photo smaller keeps it sharp. Making it
-larger adds pixels but no detail.
+larger keeps edges clean with **Detail**, from **Natural** to **Crisp**, but can’t add what was never there.
 
 - For print, choose **in** or **cm** and set the **Resolution**, usually 300. Turn **Resample** off to change only how
   large it prints.

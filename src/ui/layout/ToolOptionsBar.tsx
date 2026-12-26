@@ -41,7 +41,7 @@ import { readableTextOf, type ReadableText as ReadableTextState } from '@/lib/te
 import { alignmentInPlace, textStylePatchForPhoto, type PhotoForTextStyle } from '@/lib/text/textStyleOnPhoto';
 import { textStyleInUse, textStylePatchToToolOptions } from '@/lib/text/textToolStyle';
 import { QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/statusHints';
-import { QUICK_MASK_REFUSED_TOOL_IDS, QUICK_MASK_PAINT_HINT, maskHintState, toolTooltipMeta } from '@/lib/shell/statusHintText';
+import { QUICK_MASK_OTHER_TOOL_HINT, QUICK_MASK_PAINT_HINT, QUICK_MASK_REFUSED_TOOL_IDS, maskHintState, toolTooltipMeta } from '@/lib/shell/statusHintText';
 import { finishAskAreaMarking, useAskAreaHint } from './askAreaHint';
 import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
@@ -51,10 +51,12 @@ import { toolHasFamily } from '@/model/toolRegistry';
 import { PhotoOnItsWay } from './PhotoOnItsWay';
 import { ShapeSelectionHost } from './ShapeSelectionHost';
 import { SHAPE_SELECTION_COPY } from './shapeSelectionCopy';
-import { DirectSelectOptions } from './DirectSelectOptions';
+import { DirectSelectOptions, preloadVectorControls } from './vectorControls';
 import { ViewOptions } from './ViewOptions';
 import { GradientShapeGlyph, LayerColorSwatch, VectorPaintSwatch } from './OptionPieces';
 import { createOneStepLayerEdit, type OneStepLayerEdit } from './oneStepLayerEdit';
+import { useActivePenDraft } from '@/lib/text/activePenDraft';
+import { TextBendHandle, TextBendOption } from './TextBendOption';
 import { useNextShapeLook } from './useNextShapeLook';
 import { CloneSourceArmToggle, CloneSourceStatus } from './CloneSourceControls';
 import { CropFrameActions, GlyphAction, GlyphSegment, MoveAutoSelectControl, OptionSwitchButton, SubjectSelectActions } from './OptionGlyphControls';
@@ -116,7 +118,7 @@ import type { MarqueeAspectRatioPreset, BlurSharpenMode, BrushPressureMode, Dodg
 import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS, type VectorShape } from '@/model/VectorContent';
 import { MAX_ROW_STROKE_WIDTH, isLineShape, nextShapeColors } from '@/lib/vector/nextShapePaint';
 import { maxCornerRadius, rectPathWithRadius, roundedRectOf } from '@/lib/vector/rectCorners';
-import { framedLayer } from '@/ui/canvas/madeFrame';
+import { changeShapeKind, clearDetachedShapeFrame, framedLayer, useDetachedShapeFrame } from '@/ui/canvas/madeFrame';
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { MIXED_STYLE_MARK_CLASS } from '@/ui/primitives/mixedStyleMark';
 import { useCanvasActions, useInlineTextScope, useInlineTextStyle } from '@/ui/canvas/CanvasActionsContext';
@@ -139,6 +141,9 @@ import { GHOST_OPTION_BUTTON_CLASS, MORE_OWN_LABEL_CLASS, toolOptionsBarCopy } f
 import { movableOptionGroups, nextOverflow, type ToolOptionsGroupId } from './toolOptionsOverflow';
 import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
 import { Badge } from '@/ui/icons/glyphs/badge';
+import { ReadyShapesButton } from './ReadyShapesButton';
+import { armReadyShape, pickedShapeKind, useReadyShapeArm } from './readyShapeArm';
+import { useReadyShapeNumbers } from './useReadyShapeNumbers';
 import { LineHeadsSegment, pathDirection, pathTakesHeads } from './LineHeadsSegment';
 import { MoveSetSize } from './MoveSetPosition';
 import { GradientStrip, gradientModeStops, gradientPreviewStops } from './GradientStrip';
@@ -168,10 +173,10 @@ const GradientStopHandles = retryableSurface(async () => ({ default: (await impo
 const BrushTipAngleDial = retryableSurface(async () => ({ default: (await import('./BrushTipAngleDial')).BrushTipAngleDial }), 'Tip Angle', 'inline');
 
 /** Tool popovers are popovers, not modals: the elevated surface without a DialogIconTile header. */
-const POPOVER_SURFACE_CLASS = 'z-dialog rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in';
+const POPOVER_SURFACE_CLASS = 'z-dialog max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-16px)] rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in';
 const POPOVER_QUIET_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex items-center rounded bg-button-fill text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
 /** One width for the Hardness slider and for the words that stand in for it, so Opacity starts at the same x after either. */
-const HARDNESS_SLOT_CLASS = 'w-[170px]';
+const HARDNESS_SLOT_CLASS = 'w-[10.625rem]';
 const POPOVER_ACTIVE_ROW_CLASS = 'bg-accent-surface text-primary';
 
 const criteria = toolOptionsBarCopy.selectCriteria.map((criterion) => ({ ...criterion }));
@@ -233,8 +238,24 @@ export function ToolOptionsBar() {
   const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
   const heldCombineMode = useHeldCombineMode();
   const activeLayer = activeLayerOf(document);
+  const penDraft = useActivePenDraft();
+  const drawnPath = activeTool === 'pen' ? penDraft : null, pathLayer = activeLayer?.vector ? activeLayer : null;
+  const putTextOnPath = () => inlineTextDraftAdmission(actions).runEdit(() => {
+    void import('@/lib/text/textOnPath').then((onPath) => {
+      const path = drawnPath ? drawnPath.read() : pathLayer && onPath.pathOnPhoto(pathLayer);
+      const added = path && onPath.putTextOnPath(path, foregroundColor);
+      if (!added) return;
+      drawnPath?.clear();
+      // Its words are chosen, so typing replaces them.
+      actions?.editActiveTextOnCanvas?.(added.documentId, added.layerId);
+    }, () => actions?.showToast(toolOptionsBarCopy.textOnPath.notLoaded, 'error'));
+  });
+  const textOnPathButton = drawnPath || pathLayer
+    ? <button className={GHOST_OPTION_BUTTON_CLASS} onClick={putTextOnPath} title={toolOptionsBarCopy.textOnPath.tooltip} type="button">{toolOptionsBarCopy.textOnPath.label}</button> : null;
   const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
   const hasDocument = document !== null;
+  const needsVectorControls = activeTool === 'shape' || activeTool === 'pen' || (document?.layers.some((layer) => layer.vector) ?? false);
+  useEffect(() => { if (needsVectorControls) preloadVectorControls(); }, [needsVectorControls]);
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
   const cloneCanPaint = activeTool === 'clone' && clonePaintLayerIsEligible(activeLayer, editingMask);
   // A lock stops edits, not reading: the pick works on a locked layer.
@@ -252,7 +273,10 @@ export function ToolOptionsBar() {
   const [layerEdit] = useState(createOneStepLayerEdit);
   // The shape in its frame is what the paint, width and radius here show and change, and the next shape follows it. A
   // layer of several shapes has no one style to show; the Adjust panel edits those one by one.
-  const layerInFrame = useEditorStore(framedLayer);
+  const detachedShape = useDetachedShapeFrame();
+  useEffect(() => { clearDetachedShapeFrame(); }, [activeTool, activeLayer?.id]);
+  // A new function each time, or the store would give its last answer again when only `detachedShape` has changed.
+  const layerInFrame = useEditorStore((state) => framedLayer(state));
   const framedShape = activeTool === 'shape' && layerInFrame?.vector?.shapes.length === 1 ? layerInFrame.vector.shapes[0]! : null;
   const framedRect = framedShape ? roundedRectOf(framedShape.path) : null;
   const changeFramedShape = (step: string, change: (shape: VectorShape) => VectorShape, keep?: () => void) => {
@@ -263,6 +287,8 @@ export function ToolOptionsBar() {
   const vectorPaint = framedShape ? { fill: framedShape.fill.enabled, stroke: framedShape.stroke.enabled }
     : newVectorPaint(activeTool === 'pen' ? 'pen' : 'shape', options);
   const drawsLine = framedShape ? isLineShape(framedShape) && framedShape.stroke.enabled : activeTool === 'shape' && options.shapeKind === 'line';
+  const readyShapeArmed = useReadyShapeArm((state) => state.armed !== null);
+  const readyShapeNumbers = useReadyShapeNumbers(framedShape, (change, keep) => changeFramedShape(toolOptionsBarCopy.framedShape.steps.ready, change, keep));
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
   const ActiveToolIcon = toolIcons[activeTool];
   const [alignReference, setAlignChoice] = useAlignReference();
@@ -278,7 +304,7 @@ export function ToolOptionsBar() {
     healSampled: options.healAutomatic === false,
     retouchSourceSet,
     historyStep: useHistoryBrushStepName(document?.id),
-    activeLayer: document && activeLayer ? { locked: layerHasLockedAncestry(document, activeLayer), transparencyLocked: activeLayer.transparencyLocked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
+    activeLayer: document && activeLayer ? { locked: layerHasLockedAncestry(document, activeLayer), transparencyLocked: activeLayer.transparencyLocked, type: activeLayer.type, vector: Boolean(activeLayer.vector) && !(activeTool === 'shape' && detachedShape?.layerId === activeLayer.id) } : null,
     editingMask,
     maskState: maskHintState(activeLayer),
     hasDocument,
@@ -412,6 +438,7 @@ export function ToolOptionsBar() {
   // gate) as well as the default for new text. With no text layer selected they set the default only.
   const selectedTextLayer = !inlineTextStyle && activeLayer?.text && document && !layerHasLockedAncestry(document, activeLayer) ? activeLayer : null;
   const selectedText = selectedTextLayer?.text ?? null;
+  const bendingText = inlineTextStyle ?? selectedText;
   const applyToSelectedTextLayer = (patch: Partial<TextContent>) => {
     if (!selectedTextLayer) return;
     inlineTextDraftAdmission(actions).runEdit(() => {
@@ -461,9 +488,9 @@ export function ToolOptionsBar() {
   // Which mask a stroke edits. A sized tool shows it after its sliders, so Size stays where the hand expects it.
   const maskControls = (
     <>
-      {quickMaskReroutesTool || quickMaskPausesTool ? (
+      {quickMaskActive ? (
         <>
-          <QuickMaskStatePill paused={quickMaskPausesTool} />
+          <QuickMaskStatePill mode={quickMaskPausesTool ? 'paused' : quickMaskReroutesTool ? 'paint' : 'on'} />
           {quickMaskReroutesTool && activeTool !== 'eraser' ? <QuickMaskPaintToggle color={foregroundColor} /> : null}
         </>
       ) : null}
@@ -830,6 +857,7 @@ export function ToolOptionsBar() {
                 ]}
                 label="Dodge or burn mode"
                 onValueChange={(value) => updateToolOptions({ dodgeBurnMode: value as DodgeBurnMode })}
+                showLabels
                 value={options.dodgeBurnMode}
               />
               <GlyphSegment glyphs={TONE_GLYPHS}
@@ -840,6 +868,7 @@ export function ToolOptionsBar() {
                 ]}
                 label="Dodge and burn tonal range"
                 onValueChange={(value) => updateToolOptions({ dodgeBurnRange: value as DodgeBurnRange })}
+                showLabels="wide"
                 value={options.dodgeBurnRange}
               />
             </>
@@ -849,6 +878,7 @@ export function ToolOptionsBar() {
               items={toolOptionsBarCopy.spongeModes}
               label="Sponge mode"
               onValueChange={(value) => updateToolOptions({ spongeMode: value as SpongeMode })}
+              showLabels
               value={options.spongeMode}
             />
           ) : null}
@@ -951,12 +981,14 @@ export function ToolOptionsBar() {
                 onChange={value => updateToolOptions({ brushPressure: value as BrushPressureMode })} />
             </div>
           ), (options.brushPressure ?? 'size-and-flow') !== 'size-and-flow') : null}
-          {activeTool !== 'heal' ? group('paint-spacing', <CompactNumber
-            {...compactToolNumberMeta('paint-spacing')}
+          {activeTool !== 'heal' ? group('paint-spacing', <SliderField
+            ariaLabel={compactToolNumberMeta('paint-spacing').ariaLabel}
+            defaultValue={10}
+            label={compactToolNumberMeta('paint-spacing').label}
             max={200}
             min={1}
-            fieldUnit="%"
-            onValue={(brushSpacing) => updateToolOptions({ brushSpacing })}
+            onChange={(brushSpacing) => updateToolOptions({ brushSpacing })}
+            tooltip={compactToolNumberMeta('paint-spacing').tooltip}
             unit="%"
             value={options.brushSpacing}
           />, options.brushSpacing !== 10) : null}
@@ -1185,13 +1217,14 @@ export function ToolOptionsBar() {
           onBoldChange: (textBold) => {
             actions?.updateInlineTextStyle?.({ bold: textBold, fontWeight: textBold ? 700 : 400 });
             applyToSelectedTextLayer({ bold: textBold });
-            updateToolOptions({ textBold });
+            if (!(inlineTextStyle && inlineTextScope?.range)) updateToolOptions({ textBold });
             actions?.focusInlineText?.();
           },
           onColorChange: (color) => {
             actions?.updateInlineTextStyle?.({ color });
             // Every tick of a drag; the picker adds the settled color to Recent when it closes.
-            setForegroundColor(color, false);
+            // Styling only selected letters leaves the default color for future text alone.
+            if (!(inlineTextStyle && inlineTextScope?.range)) setForegroundColor(color, false);
           },
           onLayerColorPick: (color) => {
             if (selectedTextLayer) inlineTextDraftAdmission(actions).runEdit(() => layerEdit.text(selectedTextLayer.id, 'color', { color }, () => setForegroundColor(color, false)));
@@ -1200,25 +1233,25 @@ export function ToolOptionsBar() {
           onFontFamilyChange: (textFontFamily) => {
             actions?.updateInlineTextStyle?.({ fontFamily: textFontFamily });
             applyToSelectedTextLayer({ fontFamily: textFontFamily });
-            updateToolOptions({ textFontFamily });
+            if (!(inlineTextStyle && inlineTextScope?.range)) updateToolOptions({ textFontFamily });
             actions?.focusInlineText?.();
           },
           onFontSizeChange: (textFontSize) => {
             actions?.updateInlineTextStyle?.({ fontSize: textFontSize });
             applyToSelectedTextLayer({ fontSize: textFontSize });
-            updateToolOptions({ textFontSize });
+            if (!(inlineTextStyle && inlineTextScope?.range)) updateToolOptions({ textFontSize });
           },
           onFontSizeScrub: (textFontSize) => scrubSelectedText('fontSize', textFontSize, () => updateToolOptions({ textFontSize })),
           onItalicChange: (textItalic) => {
             actions?.updateInlineTextStyle?.({ italic: textItalic });
             applyToSelectedTextLayer({ italic: textItalic });
-            updateToolOptions({ textItalic });
+            if (!(inlineTextStyle && inlineTextScope?.range)) updateToolOptions({ textItalic });
             actions?.focusInlineText?.();
           },
           onLetterSpacingChange: (textLetterSpacing) => {
             actions?.updateInlineTextStyle?.({ letterSpacing: textLetterSpacing });
             applyToSelectedTextLayer({ letterSpacing: textLetterSpacing });
-            updateToolOptions({ textLetterSpacing });
+            if (!(inlineTextStyle && inlineTextScope?.range)) updateToolOptions({ textLetterSpacing });
           },
           onLetterSpacingScrub: (textLetterSpacing) => scrubSelectedText('letterSpacing', textLetterSpacing, () => updateToolOptions({ textLetterSpacing })),
           onLineHeightChange: (textLineHeight) => {
@@ -1227,16 +1260,29 @@ export function ToolOptionsBar() {
             updateToolOptions({ textLineHeight });
           },
           onLineHeightScrub: (textLineHeight) => scrubSelectedText('lineHeight', textLineHeight, () => updateToolOptions({ textLineHeight })),
-          onReturnFocus: () => actions?.focusInlineText?.(),
+          onReturnFocus: inlineTextStyle ? () => actions?.focusInlineText?.() : undefined,
           // New text keeps only Bold as its default, so a weight is for the text at hand.
           onWeightChange: (fontWeight) => {
             actions?.updateInlineTextStyle?.({ fontWeight });
             applyToSelectedTextLayer({ fontWeight });
             actions?.focusInlineText?.();
           },
+          bendControl: bendingText ? (
+            <TextBendOption
+              key={inlineTextScope?.layerId ?? selectedTextLayer?.id ?? 'draft'}
+              onChange={(next) => {
+                if (inlineTextStyle) actions?.updateInlineTextStyle?.(next);
+                else if (selectedTextLayer) inlineTextDraftAdmission(actions).runEdit(() => layerEdit.text(selectedTextLayer.id, 'bend', next));
+              }}
+              onCommit={() => { if (!inlineTextStyle) layerEdit.end(); }}
+              onReturnFocus={inlineTextStyle ? () => actions?.focusInlineText?.() : undefined}
+              text={bendingText}
+            />
+          ) : textOnPathButton,
           readableControl: inlineTextStyle || selectedTextLayer
             ? <ReadableTextOption draft={inlineTextStyle !== null} layerId={inlineTextScope?.layerId ?? selectedTextLayer?.id} readable={readable} text={inlineTextStyle ?? selectedTextLayer?.text} /> : null,
           styleMenu: <TextStyleMenu active={textStyleWorn} custom={customTextStylePresets} document={document} layer={selectedTextLayer}
+            onClose={inlineTextStyle ? () => actions?.focusInlineText?.() : undefined}
             onPick={applyTextToolStylePreset} words={options.textContent} />,
         }) : null}
 
@@ -1311,26 +1357,33 @@ export function ToolOptionsBar() {
             <GlyphSegment glyphs={SHAPE_ICONS}
               items={shapeKindToggleItems()}
               label="Shape kind"
-              onValueChange={(value) => updateToolOptions(shapeListOptions(value))}
-              value={shapeListChoice(options)}
+              onValueChange={(value) => {
+                changeShapeKind(layerInFrame, pickedShapeKind(shapeListChoice(options)), value);
+                armReadyShape(null);
+                updateToolOptions(shapeListOptions(value));
+              }}
+              value={readyShapeArmed ? '' : shapeListChoice(options)}
             />
           ) : null}
+          {activeTool === 'shape' ? <ReadyShapesButton /> : null}
           {activeTool === 'shape' && document ? (
             <GlyphAction detail={toolOptionsBarCopy.badges.detail} glyph={Badge} label={toolOptionsBarCopy.badges.label} onPress={() => useBadgePanelStore.getState().setOpen(true)} />
           ) : null}
-          {activeTool === 'shape' && shapeKindUsesSides(options.shapeKind) ? (
+          {activeTool === 'shape' && readyShapeNumbers ? readyShapeNumbers.knobs.map(({ label, max, min, start, tooltip, unit }, index) => (
             <SliderField
-              ariaLabel={options.shapeKind === 'star' ? 'Star points' : 'Polygon sides'}
-              defaultValue={VECTOR_POLYGON_DEFAULT_SIDES}
-              label={options.shapeKind === 'star' ? 'Points' : 'Sides'}
-              max={VECTOR_POLYGON_MAX_SIDES}
-              min={VECTOR_POLYGON_MIN_SIDES}
-              onChange={(shapeSides) => updateToolOptions({ shapeSides })}
-              tooltip={options.shapeKind === 'star' ? 'How many points the star gets.' : 'How many sides the regular polygon gets.'}
-              value={options.shapeSides}
+              ariaLabel={label}
+              defaultValue={start}
+              key={`${readyShapeNumbers.of}-${label}`}
+              label={label}
+              max={max}
+              min={min}
+              onChange={(value) => readyShapeNumbers.set(index, value)}
+              onSettle={layerEdit.end}
+              tooltip={tooltip}
+              unit={unit}
+              value={readyShapeNumbers.values[index] ?? start}
             />
-          ) : null}
-          {framedRect ? (
+          )) : framedRect ? (
             <SliderField
               ariaLabel={toolOptionsBarCopy.cornerRadiusLabel}
               unit="px"
@@ -1349,7 +1402,18 @@ export function ToolOptionsBar() {
               tooltip={toolOptionsBarCopy.framedShape.radiusTooltip}
               value={Math.round(framedRect.radius * 10) / 10}
             />
-          ) : activeTool === 'shape' && options.shapeKind === 'rect' ? (
+          ) : activeTool === 'shape' && !readyShapeArmed && shapeKindUsesSides(options.shapeKind) ? (
+            <SliderField
+              ariaLabel={options.shapeKind === 'star' ? 'Star points' : 'Polygon sides'}
+              defaultValue={VECTOR_POLYGON_DEFAULT_SIDES}
+              label={options.shapeKind === 'star' ? 'Points' : 'Sides'}
+              max={VECTOR_POLYGON_MAX_SIDES}
+              min={VECTOR_POLYGON_MIN_SIDES}
+              onChange={(shapeSides) => updateToolOptions({ shapeSides })}
+              tooltip={options.shapeKind === 'star' ? 'How many points the star gets.' : 'How many sides the regular polygon gets.'}
+              value={options.shapeSides}
+            />
+          ) : activeTool === 'shape' && !readyShapeArmed && options.shapeKind === 'rect' ? (
             <SliderField
               ariaLabel={toolOptionsBarCopy.cornerRadiusLabel}
               unit="px"
@@ -1378,6 +1442,7 @@ export function ToolOptionsBar() {
           ) : activeTool === 'shape' && options.shapeKind === 'line' && (
             <LineHeadsSegment onChange={(shapeLineHeads) => updateToolOptions({ shapeLineHeads })} value={options.shapeLineHeads} />
           )}
+          {activeTool === 'pen' ? textOnPathButton : null}
           {/* Each paint is one thing: its switch, then its color. A line is always a stroke, so it has no switches. */}
           {drawsLine ? null : (
             <div className="flex items-center gap-2">
@@ -1466,7 +1531,7 @@ export function ToolOptionsBar() {
         </>
       ) : null}
 
-      {activeTool === 'directSelect' ? <DirectSelectOptions document={document} editIsActive={actions?.isCanvasEditActive} layer={activeLayer} /> : null}
+      {activeTool === 'directSelect' ? <Suspense fallback={<div className="h-7" />}><DirectSelectOptions document={document} editIsActive={actions?.isCanvasEditActive} layer={activeLayer} /></Suspense> : null}
 
       {activeTool === 'hand' || activeTool === 'zoom' ? <ViewOptions steps={activeTool === 'zoom'} /> : null}
     </>
@@ -1494,6 +1559,11 @@ export function ToolOptionsBar() {
       ref={optionsBarRef}
     >
       <PhotoOnItsWay place="options" />
+      {activeTool === 'text' && selectedTextLayer ? (
+        <Suspense fallback={null}>
+          <TextBendHandle key={selectedTextLayer.id} layerId={selectedTextLayer.id} runEdit={(edit) => inlineTextDraftAdmission(actions).runEdit(edit)} />
+        </Suspense>
+      ) : null}
       {/* Horizontal scrolling stays as the last resort for a phone-width bar
           whose fixed groups alone do not fit; it has no buttons of its own. */}
       <div
@@ -1535,7 +1605,7 @@ export function ToolOptionsBar() {
           <Popover.Content
             align="end"
             aria-label={toolOptionsBarCopy.moreLabel(activeToolMeta.label)}
-            className={POPOVER_SURFACE_CLASS + ' flex max-h-[var(--radix-popover-content-available-height,calc(100vh-1rem))] max-w-[calc(100vw-16px)] flex-col gap-1 overflow-y-auto p-2 outline-none'}
+            className={POPOVER_SURFACE_CLASS + ' flex flex-col gap-1 overflow-y-auto p-2 outline-none'}
             collisionPadding={8}
             data-options-more-content=""
             // Focus the panel, not its first control: that control's tooltip
@@ -1559,6 +1629,7 @@ export function ToolOptionsBar() {
                 aria-label={toolOptionsBarCopy.moreGroupLabels[entry.id]}
                 className="flex min-h-8 items-center gap-3"
                 data-options-group={entry.id}
+                data-options-more-own-label={toolOptionsBarCopy.moreRowsWithOwnLabel.has(entry.id) ? '' : undefined}
                 key={entry.id}
                 role="group"
               >
@@ -1815,7 +1886,7 @@ function GradientRampEditor({
         <Popover.Content
           align="start"
           aria-label="Custom gradient"
-          className={POPOVER_SURFACE_CLASS + ' w-[330px] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto'}
+          className={POPOVER_SURFACE_CLASS + ' flex w-[330px] flex-col overflow-hidden'}
           collisionPadding={8}
           onEscapeKeyDown={(event) => {
             if (escapeBelongsToActiveDraft(event.target)) {
@@ -1824,7 +1895,7 @@ function GradientRampEditor({
           }}
           sideOffset={6}
         >
-          <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
             <div className={DIALOG_SECTION_LABEL_CLASS}>Custom gradient</div>
             <TooltipIconButton
               label="Reset custom gradient"
@@ -1839,7 +1910,7 @@ function GradientRampEditor({
           <Tooltip content={toolOptionsBarCopy.gradientAddStopHere} side="top">
             <button
               aria-label={toolOptionsBarCopy.gradientAddStopHere}
-              className="focus-ring block w-full cursor-copy rounded"
+              className="focus-ring block w-full shrink-0 cursor-copy rounded"
               onClick={(event) => {
                 const bounds = event.currentTarget.getBoundingClientRect();
                 // A key press has no pointer position; it takes the widest gap, as Add stop does.
@@ -1851,10 +1922,10 @@ function GradientRampEditor({
               <GradientStrip className="h-8 rounded" stops={cssGradient} />
             </button>
           </Tooltip>
-          <div className="mb-2">
+          <div className="mb-2 shrink-0">
             <Suspense fallback={<div className="h-6" />}><GradientStopHandles onMove={(id, offset) => updateStop(id, { offset })} onRemove={removeStop} stops={normalized} /></Suspense>
           </div>
-          <div className="mb-3 flex flex-wrap gap-1">
+          <div className="mb-3 flex shrink-0 flex-wrap gap-1">
             {GRADIENT_PRESETS.map((preset) => {
               const presetStops = instantiateGradientPreset(preset);
 
@@ -1872,11 +1943,11 @@ function GradientRampEditor({
               );
             })}
           </div>
-          <div aria-hidden="true" className="mb-1 grid grid-cols-[22px_1fr_1fr_28px] gap-2 pr-1 text-[11px] text-muted">
+          <div aria-hidden="true" className="mb-1 grid shrink-0 grid-cols-[22px_1fr_1fr_28px] gap-2 pr-1 text-[11px] text-muted">
             <span className="col-start-2">Position</span>
             <span>Opacity</span>
           </div>
-          <div className="max-h-56 space-y-1.5 overflow-y-auto pb-1 pr-1">
+          <div className="max-h-56 min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain pb-1 pr-1">
             {normalized.map((stop, index) => (
               <Fragment key={stop.id}>
               <div className="grid grid-cols-[22px_1fr_1fr_28px] items-center gap-2">
@@ -1939,7 +2010,7 @@ function GradientRampEditor({
             ))}
           </div>
           <button
-            className={POPOVER_QUIET_BUTTON_CLASS + ' mt-3 h-7 gap-1.5 px-2.5'}
+            className={POPOVER_QUIET_BUTTON_CLASS + ' mt-3 h-7 shrink-0 gap-1.5 self-start px-2.5'}
             onClick={addStop}
             type="button"
           >
@@ -2035,6 +2106,7 @@ function textToolControls({
   onReturnFocus,
   onWeightChange,
   readableControl,
+  bendControl,
   styleMenu,
   weight,
   weights,
@@ -2068,10 +2140,12 @@ function textToolControls({
   onLineHeightChange: (lineHeight: number) => void;
   onLineHeightScrub: (lineHeight: number) => void;
   /** A bar text field (size, font search) hands focus back to an open draft on Enter or Escape. */
-  onReturnFocus: () => void;
+  onReturnFocus?: () => void;
   onWeightChange: (weight: number) => void;
   /** Null while there are no words for it to act on. */
   readableControl: ReactNode;
+  /** Bend, for a selected text layer or open text draft. */
+  bendControl: ReactNode;
   styleMenu: ReactNode;
   /** Null when the letters differ. */
   weight: number | null;
@@ -2089,7 +2163,7 @@ function textToolControls({
     <div className="flex items-center gap-2" onKeyDown={(event) => {
       // The color picker's fields bubble here through its portal; taking focus would close it before it can cancel.
       if ((event.key === 'Enter' || event.key === 'Escape') && event.target instanceof HTMLInputElement
-        && !event.target.closest('[data-color-picker]')) onReturnFocus();
+        && !event.target.closest('[data-color-picker]')) onReturnFocus?.();
     }}>
       {group('text-style-preset', styleMenu)}
       {group('text-font',
@@ -2100,6 +2174,7 @@ function textToolControls({
               align="start"
               mixed={mixed.fontFamily}
               onChange={onFontFamilyChange}
+              onClose={onReturnFocus}
               previewOnText={WHOLE_TEXT}
               triggerClassName="w-full"
               value={fontFamily}
@@ -2176,6 +2251,7 @@ function textToolControls({
         step={0.5}
         value={letterSpacing}
       />, letterSpacing !== 0 || mixed.letterSpacing)}
+      {bendControl ? group('text-bend', bendControl) : null}
       {readableControl ? group('text-readable', readableControl) : null}
       {group('text-placeholder', <div className="flex items-center gap-2">
         <span aria-hidden="true" className="shrink-0 text-[11px] text-secondary [[data-options-more-content]_&]:hidden">{textPlacementCopy.newTextDefaults}</span>
@@ -2428,18 +2504,18 @@ function BrushTipPicker({
         </Popover.Trigger>
         </Tooltip>
         <Popover.Portal>
-          <Popover.Content align="start" aria-label={toolOptionsBarCopy.brushTipsHeading} className={POPOVER_SURFACE_CLASS + ' w-[360px] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto'} collisionPadding={8} sideOffset={6} onOpenAutoFocus={(event) => {
+          <Popover.Content align="start" aria-label={toolOptionsBarCopy.brushTipsHeading} className={POPOVER_SURFACE_CLASS + ' flex w-[360px] flex-col overflow-hidden'} collisionPadding={8} sideOffset={6} onOpenAutoFocus={(event) => {
             // Open on the tip in use, scrolled into view, so the arrows start from it.
             const current = tipListRef.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
             if (!current) return;
             event.preventDefault();
             current.focus();
           }}>
-            <div className="mb-2 flex items-center justify-between px-1">
+            <div className="mb-2 flex shrink-0 items-center justify-between px-1">
               <span className={DIALOG_SECTION_LABEL_CLASS}>{toolOptionsBarCopy.brushTipsHeading}</span>
               <span className="numeric text-[11px] text-secondary">{toolOptionsBarCopy.brushTipSize(options.brushSize)}</span>
             </div>
-            <div className="max-h-80 space-y-1 overflow-y-auto pb-1" onKeyDown={moveTipFocus} ref={tipListRef}>
+            <div className="max-h-80 min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain pb-1" onKeyDown={moveTipFocus} ref={tipListRef}>
               {rows.map(({ id, name, stored, tip }) => {
                 const round = id === ROUND_TIP_ID;
                 const active = round ? activeId === null : activeId === id;
@@ -2463,11 +2539,11 @@ function BrushTipPicker({
                 );
               })}
             </div>
-            <button aria-describedby={brushTipLibraryFull ? 'brush-tip-library-full-hint' : undefined} className={POPOVER_QUIET_BUTTON_CLASS + ' mt-2 h-7 w-full justify-center gap-1.5'} disabled={brushTipLibraryFull} onClick={() => fileInput.current?.click()} type="button">
+            <button aria-describedby={brushTipLibraryFull ? 'brush-tip-library-full-hint' : undefined} className={POPOVER_QUIET_BUTTON_CLASS + ' mt-2 h-7 w-full shrink-0 justify-center gap-1.5'} disabled={brushTipLibraryFull} onClick={() => fileInput.current?.click()} type="button">
               <Upload aria-hidden="true" className="h-3.5 w-3.5" /> Import Tip…
             </button>
-            {customTips.length > 0 && !brushTipLibraryFull ? <p className="numeric mt-1 text-[11px] text-muted">{customTips.length} of {MAX_CUSTOM_BRUSH_TIPS} imported</p> : null}
-            {brushTipLibraryFull ? <p className="mt-1 text-[11px] text-muted" id="brush-tip-library-full-hint">{toolOptionsBarCopy.brushTipLibraryFull(MAX_CUSTOM_BRUSH_TIPS)}</p> : null}
+            {customTips.length > 0 && !brushTipLibraryFull ? <p className="numeric mt-1 shrink-0 text-[11px] text-muted">{customTips.length} of {MAX_CUSTOM_BRUSH_TIPS} imported</p> : null}
+            {brushTipLibraryFull ? <p className="mt-1 shrink-0 text-[11px] text-muted" id="brush-tip-library-full-hint">{toolOptionsBarCopy.brushTipLibraryFull(MAX_CUSTOM_BRUSH_TIPS)}</p> : null}
             <input accept="image/png,.png" aria-label="Import brush tip PNG" className="hidden" onChange={(event) => void importTip(event)} ref={fileInput} type="file" />
           </Popover.Content>
         </Popover.Portal>
@@ -2674,13 +2750,12 @@ function MaskPaintToggle({ color }: { color: string }) {
  * begin. The canvas uses the same registry family and hint constants, so the
  * options bar cannot advertise a pixel stroke while the canvas edits a mask.
  */
-function QuickMaskStatePill({ paused }: { paused: boolean }) {
+function QuickMaskStatePill({ mode }: { mode: 'paint' | 'paused' | 'on' }) {
+  const content = mode === 'paused' ? QUICK_MASK_REFUSAL_HINT : mode === 'paint' ? QUICK_MASK_PAINT_HINT : QUICK_MASK_OTHER_TOOL_HINT;
+  const text = mode === 'paused' ? toolOptionsBarCopy.quickMaskPausedState : mode === 'paint' ? toolOptionsBarCopy.quickMaskPaintState : 'Quick Mask · On';
   return (
     <div className="flex shrink-0 items-center gap-1">
-      <ToolGuidePill
-        content={paused ? QUICK_MASK_REFUSAL_HINT : QUICK_MASK_PAINT_HINT}
-        text={paused ? toolOptionsBarCopy.quickMaskPausedState : toolOptionsBarCopy.quickMaskPaintState}
-      />
+      <ToolGuidePill content={content} text={text} />
       <button
         aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.quickMask)}
         className={GHOST_OPTION_BUTTON_CLASS}
@@ -2780,7 +2855,7 @@ function compactClampNotice(field: string, typed: number, committed: number, uni
 
 function ReadableTextOption({ draft, layerId, readable, text }: { draft: boolean; layerId: string | undefined; readable: ReadableTextState | null; text: TextContent | null | undefined }) {
   const actions = useCanvasActions();
-  const { end, setStrength, toggle } = useReadableText({ actions, draft, layerId, readable, runEdit: (edit) => inlineTextDraftAdmission(actions).runEdit(edit), text });
+  const { end, notNeeded, setStrength, toggle } = useReadableText({ actions, draft, layerId, readable, runEdit: (edit) => inlineTextDraftAdmission(actions).runEdit(edit), text });
   return (
     <div className="flex items-center gap-2">
       <Tooltip content={READABLE_TEXT_COPY.hint}>
@@ -2797,7 +2872,7 @@ function ReadableTextOption({ draft, layerId, readable, text }: { draft: boolean
         max={100}
         min={0}
         onValue={(value) => { setStrength(value); end(); }}
-        tooltip={readable.strength === 0 ? READABLE_TEXT_COPY.notNeeded : READABLE_TEXT_COPY.strengthLabel}
+        tooltip={notNeeded ? READABLE_TEXT_COPY.notNeeded : READABLE_TEXT_COPY.strengthLabel}
         value={readable.strength}
       /> : null}
     </div>

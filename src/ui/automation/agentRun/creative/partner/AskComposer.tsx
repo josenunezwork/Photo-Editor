@@ -372,8 +372,13 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   useLayoutEffect(() => {
     const field = fieldRef.current;
     if (!field) return;
-    field.style.height = 'auto';
-    field.style.height = `${Math.min(field.scrollHeight, 134)}px`;
+    if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('field-sizing', 'content')) {
+      field.style.height = '';
+    } else {
+      field.style.height = 'auto';
+      const maxHeight = Number.parseFloat(getComputedStyle(field).maxHeight);
+      field.style.height = `${Math.min(field.scrollHeight, Number.isFinite(maxHeight) && maxHeight > 0 ? maxHeight : 134)}px`;
+    }
     if (caretToEnd.current) {
       caretToEnd.current = false;
       field.setSelectionRange(field.value.length, field.value.length);

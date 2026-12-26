@@ -8,19 +8,20 @@ import type { GroupPhotoInput, GroupPhotoPick, PreviewSeamOutline } from '@/lib/
 import {
   CombineGroupWorkerClient, type AlignedGroupResult, type CombineProgress, type RenderedGroupTile,
 } from '@/lib/combineGroup/combineGroupWorkerClient';
-import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { CombineGroupInspector, type ShotDisplay, type SpotThumbItem } from './CombineGroupInspector';
 import {
-  CombineGroupPickStage, MAX_SHOTS, MIN_SHOTS, shortName, type ChosenPhoto,
+  CombineGroupPickStage, MAX_SHOTS, MIN_SHOTS, ShotLine, shortName, type ChosenPhoto,
 } from './CombineGroupPickStage';
 import {
   basePointToRef, openCombinedGroupDocument, prepareGroupPhotoFile, refSpotToBase, rgbaToDataUrl,
 } from './combineGroupDocument';
 import { COMBINE_GROUP_COPY as COPY } from './combineGroupPhotosCopy';
+import { PhotoWorkProgress } from './MultiPhotoPickStage';
+import { drawRgbaToCanvas, isAbortError, isPhotoFile, readOpenTabPhotos } from './multiPhotoDocument';
 import { useDialogVisit } from './useDialogVisit';
 
 const PICK_WIDTH_CLASS = 'w-[min(680px,calc(100vw-32px))]';
@@ -55,51 +56,6 @@ type Phase =
     readonly shots: readonly ShotDisplay[];
     readonly leftOutNames: readonly string[];
   };
-
-function readOpenTabPhotos(): readonly ChosenPhoto[] {
-  const tabs = useDocumentTabsStore.getState().tabs.filter(({ session }) => session?.document);
-  return tabs.map(({ displayTitle, id, preview, title }) => ({
-    id: `tab:${id}`,
-    name: displayTitle ?? title,
-    tabId: id,
-    url: preview ?? null,
-  }));
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof DOMException && error.name === 'AbortError';
-}
-
-function drawRgbaToCanvas(canvas: HTMLCanvasElement, rgba: Uint8Array, width: number, height: number): void {
-  if (canvas.width !== width) canvas.width = width;
-  if (canvas.height !== height) canvas.height = height;
-  const ctx = canvas.getContext('2d', { colorSpace: 'srgb' });
-  if (!ctx) return;
-  const copy = new Uint8ClampedArray(width * height * 4);
-  copy.set(rgba.subarray(0, copy.length));
-  ctx.putImageData(new ImageData(copy, width, height), 0, 0);
-}
-
-/** Progress panel shared by Aligning and Building stages, with a calm bar and step text. */
-function WorkProgress({ progress }: { readonly progress: CombineProgress }) {
-  const pct = Math.max(4, Math.min(100, Math.round(progress.fraction * 100)));
-  return (
-    <div className="flex min-h-[260px] flex-col items-center justify-center gap-4 px-6 py-8">
-      <div className="w-full max-w-sm space-y-2.5">
-        <div className="flex items-baseline justify-between gap-3 text-[13px]">
-          <span className="text-primary">{progress.step}</span>
-          <span className="numeric text-secondary">{pct}%</span>
-        </div>
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-control-fill" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-          <div
-            className="h-full rounded-full bg-accent transition-[width] duration-[var(--mo-swap)] ease-pro"
-            style={{ width: `${pct.toString()}%` }}
-          />
-        </div>
-      </div>
-    </div>
-  );
-}
 
 /** Main Combine Group Photos body, re-keyed per dialog visit. */
 function CombineGroupBody({
@@ -288,10 +244,7 @@ function CombineGroupBody({
   }, [activeSpot, canRedo, canUndo, isBuilding, phase.kind, redo, undo]);
 
   const addFiles = useCallback((files: readonly File[]) => {
-    const valid = files.filter((file) => (
-      file.type.startsWith('image/')
-      || /\.(?:avif|heic|heif|hif|dng|nef|arw|tiff?|jpe?g|png|webp)$/iu.test(file.name)
-    ));
+    const valid = files.filter(isPhotoFile);
     if (valid.length === 0) return;
     const prev = photosRef.current;
     const room = Math.max(0, MAX_SHOTS - prev.length);
@@ -315,12 +268,6 @@ function CombineGroupBody({
     photosRef.current = next;
     setPhotos(next);
     setPhase((cur) => (cur.kind === 'pick' && cur.notice === COPY.maxFive ? { kind: 'pick', notice: null } : cur));
-  }, []);
-
-  const clearBrokenThumb = useCallback((id: string) => {
-    const next = photosRef.current.map((p) => (p.id === id ? { ...p, url: null } : p));
-    photosRef.current = next;
-    setPhotos(next);
   }, []);
 
   const toggleOpenPhoto = useCallback((photo: ChosenPhoto) => {
@@ -874,7 +821,7 @@ function CombineGroupBody({
             </button>
             <button
               aria-label={COPY.undo}
-              className={DIALOG_CANCEL_BUTTON_CLASS + ' gap-1'}
+              className={DIALOG_CANCEL_BUTTON_CLASS + ' inline-flex items-center gap-1.5'}
               disabled={!canUndo}
               onClick={undo}
               title={COPY.undo}
@@ -885,7 +832,7 @@ function CombineGroupBody({
             </button>
             <button
               aria-label={COPY.redo}
-              className={DIALOG_CANCEL_BUTTON_CLASS + ' gap-1'}
+              className={DIALOG_CANCEL_BUTTON_CLASS + ' inline-flex items-center gap-1.5'}
               disabled={!canRedo}
               onClick={redo}
               title={COPY.redo}
@@ -913,7 +860,6 @@ function CombineGroupBody({
         notice={phase.notice}
         onAddFiles={addFiles}
         onRemove={removePhoto}
-        onThumbError={clearBrokenThumb}
         onToggleOpen={toggleOpenPhoto}
         openPhotos={openPhotos}
         photos={photos}
@@ -922,11 +868,11 @@ function CombineGroupBody({
   }
 
   if (phase.kind === 'aligning') {
-    return <WorkProgress progress={phase.progress} />;
+    return <PhotoWorkProgress progress={phase.progress} />;
   }
 
   if (buildingProgress) {
-    return <WorkProgress progress={buildingProgress} />;
+    return <PhotoWorkProgress progress={buildingProgress} />;
   }
 
   const matchedShots = phase.shots.filter((s) => s.sameScene);
@@ -1175,7 +1121,7 @@ function CombineGroupBody({
                 <button
                   aria-label={COPY.partNumber(idx + 1)}
                   className={
-                    'focus-ring absolute -translate-x-1/2 -translate-y-1/2 grid h-5 w-5 place-items-center rounded-full text-[10px] font-semibold shadow-floating transition-transform duration-[var(--mo-hover)] ease-pro '
+                    'focus-ring absolute -translate-x-1/2 -translate-y-1/2 grid h-5 w-5 place-items-center rounded-full text-[11px] font-semibold shadow-floating transition-transform duration-[var(--mo-hover)] ease-pro '
                     + (isSelected ? 'bg-[var(--ask)] text-white scale-110' : 'bg-elevated text-primary opacity-85 hover:opacity-100')
                   }
                   key={pick.id}
@@ -1242,9 +1188,7 @@ function CombineGroupBody({
                       type="button"
                     >
                       <img alt="" className="block h-[60px] w-[60px] rounded-[2px] object-cover" draggable={false} src={thumb.url} />
-                      <span className="w-full truncate text-center text-[10px] text-primary">
-                        {thumb.covered ? shortName(thumb.name) : COPY.outsideShot}
-                      </span>
+                      <ShotLine covered={thumb.covered} name={thumb.name} />
                     </button>
                   );
                 })}
@@ -1304,6 +1248,8 @@ export function CombineGroupPhotosDialog({ onOpenChange, open }: { readonly onOp
     setWide(nextWide);
     setBusy(nextBusy);
   }, []);
+  // The same function at every render: the body sets the footer anew when it changes, and that renders this window again.
+  const close = useCallback(() => onOpenChange(false), [onOpenChange]);
 
   return (
     <Dialog
@@ -1323,8 +1269,8 @@ export function CombineGroupPhotosDialog({ onOpenChange, open }: { readonly onOp
         chooseRef={chooseRef}
         key={visit}
         onActiveSpotChange={setHasActiveSpot}
-        onCancel={() => onOpenChange(false)}
-        onDone={() => onOpenChange(false)}
+        onCancel={close}
+        onDone={close}
         onPhaseChange={handlePhaseChange}
         onSubtitle={setSubtitle}
         open={open}

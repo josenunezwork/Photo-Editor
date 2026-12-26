@@ -21,6 +21,9 @@ export function AskLooksStrip({ looks, thumbnails = null, onPick, onPreview, onC
   handleRef?: Ref<AskLooksStripHandle>;
 }>) {
   const stripRef = useRef<HTMLDivElement | null>(null);
+  const over = useRef<string | null>(null);
+  const leaving = useRef(0);
+  const preview = (look: AskJobRow | null) => { window.clearTimeout(leaving.current); onPreview?.(look); };
   const tiles = () => [...stripRef.current?.querySelectorAll<HTMLButtonElement>(TILE) ?? []];
   const focusTile = (index: number): boolean => {
     const all = tiles();
@@ -36,12 +39,12 @@ export function AskLooksStrip({ looks, thumbnails = null, onPick, onPreview, onC
     const at = all.indexOf(document.activeElement as HTMLButtonElement);
     const move = event.key === 'ArrowRight' ? at + 1 : event.key === 'ArrowLeft' ? at - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? all.length - 1 : null;
     if (move !== null) { event.preventDefault(); event.stopPropagation(); focusTile(move); return; }
-    if (event.key === 'Escape' || event.key === 'ArrowUp') { event.preventDefault(); event.stopPropagation(); onPreview?.(null); onClose(); return; }
+    if (event.key === 'Escape' || event.key === 'ArrowUp') { event.preventDefault(); event.stopPropagation(); preview(null); onClose(); return; }
     // Down has nowhere to go inside the strip; it must not walk the list's rows while a look is focused.
     if (event.key === 'ArrowDown') { event.preventDefault(); event.stopPropagation(); return; }
     const look = at >= 0 ? looks[at] : undefined;
     // Enter is handled here so a held key cannot also arrive as a click and draft the look twice.
-    if (event.key === 'Enter' && look) { event.preventDefault(); event.stopPropagation(); onPreview?.(null); onPick(look); }
+    if (event.key === 'Enter' && look) { event.preventDefault(); event.stopPropagation(); preview(null); onPick(look); }
   };
   const plainUrl = thumbnails?.plainUrl ?? null;
   return <div ref={stripRef} role="group" aria-label={ASK_JOB_LIST_COPY.looksLabel} data-ask-looks-strip="true" onKeyDown={onKeyDown}
@@ -50,11 +53,13 @@ export function AskLooksStrip({ looks, thumbnails = null, onPick, onPreview, onC
       const url = (look.thumb ? thumbnails?.looks[look.thumb] : null) ?? plainUrl;
       return <button type="button" key={look.id} data-ask-look-tile={look.id} tabIndex={index === 0 ? 0 : -1}
         className="focus-ring ask-focus-ring group mo-press grid w-[72px] shrink-0 content-start gap-1 rounded p-0 text-left"
-        onFocus={event => { for (const tile of tiles()) tile.tabIndex = tile === event.currentTarget ? 0 : -1; if (look.previews) onPreview?.(look); }}
-        onBlur={() => onPreview?.(null)}
-        onPointerEnter={event => { if (event.pointerType !== 'touch' && look.previews) onPreview?.(look); }}
-        onPointerLeave={() => onPreview?.(null)}
-        onClick={() => { onPreview?.(null); onPick(look); }}>
+        onFocus={event => { for (const tile of tiles()) tile.tabIndex = tile === event.currentTarget ? 0 : -1; if (look.previews) preview(look); }}
+        onBlur={() => preview(null)}
+        // On a move, not on entering: a tile that scrolls under a still hand is no hover.
+        onPointerMove={event => { if (event.pointerType === 'touch' || !look.previews || over.current === look.id) return; over.current = look.id; preview(look); }}
+        // The look stays while the pointer crosses to the next tile, or the photo as it was would flash between them.
+        onPointerLeave={() => { over.current = null; window.clearTimeout(leaving.current); leaving.current = window.setTimeout(() => onPreview?.(null), 120); }}
+        onClick={() => { preview(null); onPick(look); }}>
         <span aria-hidden="true" className={`${ASK_LIFT_CLASS} block size-[72px] overflow-hidden rounded ${url ? 'bg-canvas' : 'bg-panel-raised'}`}>
           {url ? <img src={url} alt="" decoding="async" draggable={false} className="size-full object-cover" /> : null}
         </span>

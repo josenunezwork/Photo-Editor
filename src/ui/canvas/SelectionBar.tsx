@@ -148,10 +148,10 @@ export function SelectionBar({ className, onCopy, onDeselect, onFit, onInvert, o
           <button aria-label={selectionBarActionLabel('invert')} className={GLYPH_STEP_CLASS} onClick={onInvert} type="button"><InvertSelection size={STEP_GLYPH_SIZE} /></button>
         </Tooltip>
         <Tooltip content={selectionBarActionTooltip('deselect', SHORTCUTS.selectNone)} side="top">
-          {/* With nothing selected, leaving is the one thing to do here, so it says so. */}
-          <button aria-label={selectionBarActionLabel('deselect')} className={bounds ? GLYPH_STEP_CLASS : WORDED_STEP_CLASS} onClick={onDeselect} type="button">
+          {/* Always labeled so clearing a selection is unmistakable at a glance. */}
+          <button aria-label={selectionBarActionLabel('deselect')} className={WORDED_STEP_CLASS} onClick={onDeselect} type="button">
             <Deselect size={STEP_GLYPH_SIZE} />
-            {bounds ? null : selectionBarActionLabel('deselect')}
+            {selectionBarActionLabel('deselect')}
           </button>
         </Tooltip>
       </div>

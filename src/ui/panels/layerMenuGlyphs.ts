@@ -9,6 +9,7 @@ import {
   AlignLayers, AllLayers, ClipToBelow, DuplicateLayer, GroupLayers, LayerStyle, Locked, MergeDown, MergeVisible, PutBehind, Rasterize, ReleaseClip, RenameLayer, Unlocked,
 } from '@/ui/icons/glyphs/layer';
 import { ApplyMask, CopyMask, DeleteMask, HideAllMask, HideSelectionMask, InvertMask, Mask, MaskFromSelection, MaskLinked, MaskOff, MaskUnlinked, RevealAllMask, ViewMaskOverlay } from '@/ui/icons/glyphs/mask';
+import { Lighten } from '@/ui/icons/glyphs/option';
 import { FitToCanvas, FitView, FlipHorizontal, FlipVertical, RotateLeft, RotateRight } from '@/ui/icons/glyphs/place';
 import { CropToSelection, Feather, RefineEdge, Selection, ToSelection } from '@/ui/icons/glyphs/selection';
 import { CopyAsCode, EditText } from '@/ui/icons/glyphs/text';
@@ -18,8 +19,8 @@ import { CopyAsCode, EditText } from '@/ui/icons/glyphs/text';
  * It names glyphs from most families, so the panel fetches it when a pointer or the keyboard first reaches it.
  */
 const GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
-  rename: RenameLayer, duplicate: DuplicateLayer, 'copy-pixels': Copy, 'merge-down': MergeDown, 'merge-layers': MergeDown,
-  'merge-visible': MergeVisible, 'stamp-visible': StampVisible, 'flatten-image': MergeVisible, 'convert-smart-object': SmartObject, 'rasterize-smart-object': Rasterize, delete: Trash2, solo: ShowOnlyThis, 'show-all': AllLayers, 'put-behind': PutBehind, group: GroupLayers,
+  rename: RenameLayer, 'rename-selected': RenameLayer, duplicate: DuplicateLayer, 'copy-pixels': Copy, 'merge-down': MergeDown, 'merge-layers': MergeDown,
+  'merge-visible': MergeVisible, 'stamp-visible': StampVisible, 'flatten-image': MergeVisible, 'convert-smart-object': SmartObject, 'rasterize-smart-object': Rasterize, delete: Trash2, solo: ShowOnlyThis, 'show-all': AllLayers, 'put-behind': PutBehind, 'edit-light': Lighten, group: GroupLayers,
   'fit-layer-view': FitView, 'fit-layer-canvas': FitToCanvas, 'fit-layer-selection': FitToSelection,
   'fill-layer-canvas': FillCanvas, 'fill-layer-selection': FillSelection, 'crop-layer-canvas': CropToCanvas, 'crop-layer-selection': CropToSelection,
   'reset-layer-transform': Reset, 'rotate-layer-90-ccw': RotateLeft, 'rotate-layer-90-cw': RotateRight,
@@ -27,7 +28,7 @@ const GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'mask-white': RevealAllMask, 'mask-black': HideAllMask, 'mask-selection': MaskFromSelection, 'mask-selection-inverted': HideSelectionMask, 'mask-toggle': MaskOff, 'mask-invert': InvertMask,
   'mask-select-replace': ToSelection, 'mask-copy': CopyMask, 'mask-paste': Paste, 'mask-feather': Feather, 'mask-refine': RefineEdge,
   'mask-alone': Mask, 'mask-overlay': ViewMaskOverlay, 'mask-apply': ApplyMask, 'mask-delete': DeleteMask,
-  'style-add-soft-shadow': LayerStyle, 'style-add-stroke': FillAndStroke, 'style-copy': Copy, 'style-paste': Paste, 'adjustments-copy': Copy, 'adjustments-paste': Paste,
+  'style-add-soft-shadow': LayerStyle, 'style-add-stroke': FillAndStroke, 'style-add-outer-glow': Lighten, 'style-copy': Copy, 'style-paste': Paste, 'adjustments-copy': Copy, 'adjustments-paste': Paste,
 };
 const SUBMENU_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'Adjustment Scope': Adjustment, Adjustments: Adjustment, Transform: TransformLayer, 'Align & Snap': AlignLayers, Selection, Text: EditText, Vector: Shapes,

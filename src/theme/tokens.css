@@ -148,11 +148,11 @@
   --z-over-studio: 70;
   --z-safety: 100;
   --z-safety-confirm: 110;
-  --toolbar-w: 52px;
-  --panel-w: 288px;
-  --topbar-h: 40px;
-  --optionsbar-h: 40px;
-  --statusbar-h: 26px;
+  --toolbar-w: 3.25rem;
+  --panel-w: 18rem;
+  --topbar-h: 2.5rem;
+  --optionsbar-h: 2.5rem;
+  --statusbar-h: 1.625rem;
   /* Motion: one set of durations, two easings, one travel distance. Exits use --motion-fast. */
   --motion-fast: 120ms;
   --motion-base: 180ms;
@@ -181,6 +181,9 @@
   --skeleton-band: rgba(255, 255, 255, 0.6);
   /* Checkerboard transparency tint — light-on-dark on the dark theme. */
   --checker-tint: rgba(255, 255, 255, 0.045);
+  /* Fine neutral checkerboard for small transparency previews (handles, strips, swatches). */
+  --checker-sm-base: #e5e5e5;
+  --checker-sm-cell: #a3a3a3;
   /* Behind an attached image's thumbnail: a mid grey in both themes, so a dark or a white logo without a background shows. */
   --reference-ground: #a4a8af;
   /* Dialog language (docs/design/dialog-language.md): one lifted surface, hairlines divide, fields are filled.
@@ -305,6 +308,8 @@
   --scroll-thumb: rgba(0, 0, 0, 0.46);
   --scroll-thumb-hover: rgba(0, 0, 0, 0.6);
   --checker-tint: rgba(0, 0, 0, 0.06);
+  --checker-sm-base: #efefef;
+  --checker-sm-cell: #b3b3b3;
   --mark-casing: rgba(255, 255, 255, 0.85);
   --tile-edge: rgba(0, 0, 0, 0.12);
   --scroll-edge: rgba(0, 0, 0, 0.14);
@@ -348,5 +353,38 @@
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) {
     --bg-app: #ececec;
+  }
+}
+
+/* Increased contrast: deepen structural lines, quiet ink and disabled labels across every surface in both themes. */
+@media (prefers-contrast: more) {
+  :root {
+    --border: rgba(255, 255, 255, 0.36);
+    --border-strong: rgba(255, 255, 255, 0.52);
+    --hairline: rgba(255, 255, 255, 0.36);
+    --hairline-fine: rgba(255, 255, 255, 0.44);
+    --border-control: #c7c7cc;
+    --control-edge: rgba(255, 255, 255, 0.72);
+    --tile-edge: rgba(255, 255, 255, 0.36);
+    --text-secondary: #e2e2e6;
+    --text-muted: #d6d6da;
+    --button-disabled-text: #b2b2b8;
+    --dim-opacity: 0.75;
+    --slider-track: var(--border-control);
+  }
+
+  :root[data-theme='light'] {
+    --border: rgba(0, 0, 0, 0.42);
+    --border-strong: rgba(0, 0, 0, 0.62);
+    --hairline: rgba(0, 0, 0, 0.38);
+    --hairline-fine: rgba(0, 0, 0, 0.48);
+    --border-control: #3a3a3c;
+    --control-edge: rgba(0, 0, 0, 0.72);
+    --tile-edge: rgba(0, 0, 0, 0.42);
+    --text-secondary: #262626;
+    --text-muted: #333333;
+    --button-disabled-text: #48484c;
+    --dim-opacity: 0.85;
+    --slider-track: var(--border-control);
   }
 }

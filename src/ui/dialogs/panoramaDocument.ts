@@ -1,0 +1,84 @@
+/** Reads the chosen photos for Join into a Panorama, and opens the finished picture as a document of one layer. */
+
+import { documentByteAdmissionCeilingBytes } from '@/lib/document/documentByteAdmission';
+import { readLinkedFile } from '@/lib/library/linkedSource';
+import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import type { PanoramaLimits, PanoramaPhotoInput, PanoramaView } from '@/lib/panorama/panoramaProtocol';
+import type { PanoramaProgress, PanoramaWorkerClient } from '@/lib/panorama/panoramaWorkerClient';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+
+import { encodePixelsToPngFile, openTransactionalNewDocument, preparePhotoFile, shortName, type ChosenPhoto } from './multiPhotoDocument';
+import { PANORAMA_COPY as COPY } from './panoramaCopy';
+
+export interface PanoramaPhoto extends ChosenPhoto {
+  /** A photo that was chosen in a project. */
+  readonly projectRef?: LibraryDocumentRef;
+}
+
+async function readProjectPhoto({ source, title }: LibraryDocumentRef, signal: AbortSignal): Promise<File | null> {
+  if (source.kind === 'handle' || source.kind === 'folder') {
+    const read = await readLinkedFile(source, { prompt: true, stillWanted: () => !signal.aborted });
+    return read.ok ? read.file : null;
+  }
+  if (source.kind !== 'snapshot') return null;
+  const composite = await loadProjectDocumentComposite(source.tileDocumentId);
+  return composite && encodePixelsToPngFile(composite, `${shortName(title)}.png`, signal);
+}
+
+/** The photo as a file the worker can open, or null when it is not there or cannot be read. */
+export async function readPanoramaPhoto(photo: PanoramaPhoto, actions: CanvasActions, signal: AbortSignal): Promise<PanoramaPhotoInput | null> {
+  try {
+    const file = photo.file
+      ?? (photo.projectRef && await readProjectPhoto(photo.projectRef, signal))
+      ?? (photo.tabId && (await actions.photoLayouts?.readPhotos([photo.tabId]))?.files[0]);
+    if (file) return { name: photo.name, ...await preparePhotoFile(file, signal, { captureExifHeader: true }) };
+  } catch { /* The window names it, as it names one that is gone. */ }
+  signal.throwIfAborted();
+  return null;
+}
+
+/** The largest picture this computer can open as one layer: 16 bytes a pixel, in a little less than half of what is allowed. */
+export async function readPanoramaLimits(actions: CanvasActions): Promise<PanoramaLimits> {
+  await actions.ensureRendererReady?.();
+  const maxTextureSize = useEditorStore.getState().resourceBridge?.maxTextureSize;
+  if (!maxTextureSize) throw new Error(COPY.rendererUnavailable);
+  return {
+    maxTextureSize: Math.min(16_384, maxTextureSize),
+    maxOutputPixels: Math.max(4_000_000, Math.min(64_000_000, Math.floor(documentByteAdmissionCeilingBytes() * 0.45 / 16))),
+  };
+}
+
+/** Builds the picture straight onto the new layer, tile by tile. False when no tab could be opened; a cancel or an error leaves nothing behind. */
+export async function createPanoramaDocument({ actions, client, name, onProgress, signal, view }: {
+  readonly actions: CanvasActions;
+  readonly client: PanoramaWorkerClient;
+  readonly name: string;
+  readonly onProgress: (progress: PanoramaProgress) => void;
+  readonly signal: AbortSignal;
+  readonly view: PanoramaView;
+}): Promise<boolean> {
+  const { sizeInfo: { finalHeight: height, finalWidth: width } } = await client.preview(view, false, signal);
+  const layer = createRasterLayer({ name: 'Panorama', width, height });
+  const title = COPY.documentTitle(name);
+  return openTransactionalNewDocument({
+    actions,
+    signal,
+    title,
+    nextDocument: createDocument({ name: title, width, height, layers: [layer], activeLayerId: layer.id }),
+    messages: { ...COPY, openingStep: COPY.creating },
+    closeHubOnSuccess: true,
+    install: async (bridge, registerLayer) => {
+      bridge.createLayer(layer, [0, 0, 0, 0]);
+      registerLayer(layer.id);
+      await client.build(view, ({ h, tileCount, tileIndex, w, x, y }, rgba) => {
+        const drawn = bridge.applyImageRegion?.(layer.id, 'layer', layer.id, width, height, { x, y, w, h }, rgba, 1, true);
+        if (!drawn) throw new Error(COPY.installFailed);
+        onProgress({ fraction: (tileIndex + 1) / tileCount, step: COPY.creating });
+      }, signal);
+    },
+  });
+}

@@ -188,6 +188,30 @@ describe('Find Cables and Wires', () => {
     expect(errAfter / count).toBeLessThan(15);
   });
 
+  it('does not mark a false occluded gap when a dark cable grazes a dark spot on one side', () => {
+    const W = 440, H = 240;
+    const photo = makeImage(W, H, (_x, y) => [198 + Math.round((y / H) * 18), 192 + Math.round((y / H) * 14), 182]);
+    for (let y = 74; y <= 122; y += 1) for (let x = 196; x <= 244; x += 1) {
+      const r = Math.hypot(x - 220, y - 98);
+      if (r <= 24) {
+        const q = (y * W + x) * 4, v = Math.round(28 + (1 - r / 24) * 32);
+        photo.data[q] = v; photo.data[q + 1] = v; photo.data[q + 2] = v + 8;
+      }
+    }
+    drawLine(photo, () => 126, 3.5, [28, 28, 30], 0, W - 1);
+    // Natural sensor grain along the cable (a real photo is never bitwise constant)
+    for (let x = 0; x < W; x += 1) for (let y = 122; y <= 130; y += 1) {
+      const q = (y * W + x) * 4, g = ((x * 37 + y * 17) % 15) - 7;
+      photo.data[q] = Math.max(0, photo.data[q]! + g);
+      photo.data[q + 1] = Math.max(0, photo.data[q + 1]! + g);
+      photo.data[q + 2] = Math.max(0, photo.data[q + 2]! + g);
+    }
+
+    const found = findCables(photo).finds.filter((f) => f.score >= threshold);
+    expect(found).toHaveLength(1);
+    expect(found[0]!.gaps ?? []).toHaveLength(0);
+  });
+
   it('rejects a sharp horizon step edge and a dense ribbed grating', () => {
     const W = 420, H = 280;
     const horizon = makeImage(W, H, (_x, y) => (y < 140 ? [210, 224, 240] : [55, 72, 48]));

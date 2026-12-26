@@ -1,3 +1,4 @@
+import { missing, shadowRim, type Room } from './shadowRim';
 import type { HandPhoto, HandPoint } from './snapPath';
 
 /**
@@ -15,8 +16,6 @@ export interface RoughStroke {
 }
 
 export interface MatchLightOptions {
-  /** Places that already look right. Without them the commonest stuff around the strokes counts. */
-  readonly like?: readonly HandPoint[];
   /** The place is lighter than it should be, a glare or a burnt patch, and loses light. */
   readonly bright?: boolean;
   /** Long side of the grid the shape is worked out on. */
@@ -24,21 +23,27 @@ export interface MatchLightOptions {
 }
 
 export interface MatchedLight {
-  /** Where the grid lies in the photo. */
+  /** The part of the photo that changes, in whole pixels. */
   readonly rect: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
+  /** Where the grid begins in the photo, and the size of its cells in pixels. */
+  readonly from: HandPoint;
+  readonly cell: HandPoint;
   readonly gridWidth: number;
   readonly gridHeight: number;
-  /** 0 to about 1: how much of the step each grid cell needs. */
-  readonly shape: Float32Array;
-  /** Stops to add to linear red, green and blue where the shape is 1. */
+  /** Stops that each cell lacks in red, green and blue; for a bright place, has too much. */
+  readonly gain: readonly [Float32Array, Float32Array, Float32Array];
+  readonly sign: number;
+  /** Stops to add to linear red, green and blue in the core. */
   readonly step: readonly [number, number, number];
-  /** Stops between the strokes and their surroundings before and after, for a report. */
-  readonly before: number;
-  readonly after: number;
 }
 
 const LINEAR = Float32Array.from({ length: 256 }, (_, v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
-const LUMA = [0.2126, 0.7152, 0.0722] as const;
+/** How far off the marked rim the true one is looked for, in cells of the coarse grid; one cell is about a 190th of the place. */
+const FARTHEST = 14;
+/** How much of the photo beside the strokes is read, as a share of their longer side. */
+const BESIDE = 0.08;
+/** How far a very soft rim may run out beyond the part that is read, in cells of the coarse grid. */
+const FARTHEST_OUT = 60;
 
 /** Mean over a square, any radius at the same cost. */
 function boxBlur(source: Float32Array, w: number, h: number, radius: number, rounds = 3): Float32Array {
@@ -98,29 +103,13 @@ export function spreadKnown(values: readonly Float32Array[], known: Float32Array
   return coarse!;
 }
 
-/** Flat inside, flat outside and a clean edge between: weighted total variation. */
-export function flatten(raw: Float32Array, weight: Float32Array, w: number, h: number, strength: number, rounds: number): Float32Array {
-  const u = raw.slice(), ahead = raw.slice(), px = new Float32Array(raw.length), py = new Float32Array(raw.length), t = 0.35;
-  for (let r = 0; r < rounds; r++) {
-    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
-      const a = px[i]! + t * (x + 1 < w ? ahead[i + 1]! - ahead[i]! : 0), b = py[i]! + t * (y + 1 < h ? ahead[i + w]! - ahead[i]! : 0), n = Math.max(1, Math.sqrt(a * a + b * b) / strength);
-      px[i] = a / n; py[i] = b / n;
-    }
-    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
-      const spread = px[i]! - (x > 0 ? px[i - 1]! : 0) + py[i]! - (y > 0 ? py[i - w]! : 0), pull = t * weight[i]!, next = (u[i]! + t * spread + pull * raw[i]!) / (1 + pull);
-      ahead[i] = 2 * next - u[i]!; u[i] = next;
-    }
-  }
-  return u;
-}
-
-const middleOf = (list: number[]): number => { if (list.length === 0) return 0; const s = Float64Array.from(list).sort(); return s[s.length >> 1]!; };
-
 /** Null when the strokes do not lie on anything darker (or, with `bright`, lighter) than the same stuff beside them. */
 export function matchLight(photo: HandPhoto, strokes: readonly RoughStroke[], options: MatchLightOptions = {}): MatchedLight | null {
   const all = strokes.flatMap(s => s.points.map(p => ({ ...p, r: s.width / 2 }))), sign = options.bright ? -1 : 1;
   if (all.length === 0) return null;
-  const widest = Math.max(...all.map(p => p.r)), margin = Math.max(24, widest * 0.9);
+  const widest = Math.max(...all.map(p => p.r)), span = (axis: 'x' | 'y') => Math.max(...all.map(p => p[axis])) - Math.min(...all.map(p => p[axis]));
+  const touchesBorder = all.some(p => p.x - p.r <= 2 || p.y - p.r <= 2 || p.x + p.r >= photo.width - 2 || p.y + p.r >= photo.height - 2);
+  const margin = Math.max(touchesBorder ? 96 : 24, widest * (touchesBorder ? 2.5 : 0.9), Math.max(span('x'), span('y')) * (touchesBorder ? 0.25 : BESIDE));
   const x0 = Math.max(0, Math.floor(Math.min(...all.map(p => p.x - p.r)) - margin)), y0 = Math.max(0, Math.floor(Math.min(...all.map(p => p.y - p.r)) - margin));
   const x1 = Math.min(photo.width, Math.ceil(Math.max(...all.map(p => p.x + p.r)) + margin)), y1 = Math.min(photo.height, Math.ceil(Math.max(...all.map(p => p.y + p.r)) + margin));
   const rect = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
@@ -133,17 +122,14 @@ export function matchLight(photo: HandPhoto, strokes: readonly RoughStroke[], op
   const cells = new Float32Array(size), each = Math.max(1, Math.floor(cell / 4));
   for (let y = 0; y < rect.h; y += each) for (let x = 0; x < rect.w; x += each) {
     const g = Math.min(h - 1, (y / ky) | 0) * w + Math.min(w - 1, (x / kx) | 0), p = ((y + rect.y) * photo.width + x + rect.x) * 4;
+    if (photo.data[p + 3]! === 0) continue;
     for (let c = 0; c < 3; c++) light[c]![g] += LINEAR[photo.data[p + c]!]!;
     cells[g] += 1;
   }
-  const soft = light.map(plane => boxBlur(plane.map((v, i) => v / Math.max(1, cells[i]!)), w, h, 1, 2));
-  const logs = soft.map(plane => plane.map(v => sign * Math.log2(Math.max(0.002, v))));
-  const luma = new Float32Array(size), tint = [new Float32Array(size), new Float32Array(size), new Float32Array(size)];
-  for (let i = 0; i < size; i++) {
-    const sum = soft[0]![i]! + soft[1]![i]! + soft[2]![i]! + 1e-4;
-    luma[i] = sign * Math.log2(Math.max(0.002, soft[0]![i]! * LUMA[0] + soft[1]![i]! * LUMA[1] + soft[2]![i]! * LUMA[2]));
-    for (let c = 0; c < 3; c++) tint[c]![i] = Math.sqrt(soft[c]![i]! / sum);
-  }
+  const hasGap = cells.some((n) => n === 0);
+  const rawLogs = light.map(plane => plane.map((v, i) => (cells[i]! > 0 ? sign * Math.log2(Math.max(0.002, v / cells[i]!)) : 0)));
+  const filledLogs = hasGap ? spreadKnown(rawLogs, Float32Array.from(cells, (n) => (n > 0 ? 1 : 0)), w, h) : rawLogs;
+  const logs = filledLogs.map(plane => boxBlur(plane, w, h, 1, 1));
 
   // The strokes on the grid: 1 in their middle, soft towards the rim.
   const cover = new Float32Array(size);
@@ -162,81 +148,43 @@ export function matchLight(photo: HandPhoto, strokes: readonly RoughStroke[], op
       if (v > cover[y * w + x]!) cover[y * w + x] = v;
     }
   }
-  const touched = Uint8Array.from(cover, v => (v > 0.02 ? 1 : 0)), zone = grow(touched, w, h, Math.max(4, Math.round(margin * 0.7 / cell)));
-
-  // Which stuff is meant: its own color, whatever the light on it.
-  const spots = (options.like ?? []).map(p => ({ x: Math.round((p.x - rect.x) / kx), y: Math.round((p.y - rect.y) / ky) })).filter(p => p.x >= 0 && p.y >= 0 && p.x < w && p.y < h);
-  const sample: number[] = [];
-  if (spots.length > 0) for (const s of spots) for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const x = s.x + dx, y = s.y + dy; if (x >= 0 && y >= 0 && x < w && y < h) sample.push(y * w + x); }
-  else for (let i = 0; i < size; i++) if (zone[i] && !touched[i]) sample.push(i);
-  if (sample.length < 12) return null;
-  const own = tint.map(plane => middleOf(sample.map(i => plane[i]!))), top = middleOf(sample.map(i => luma[i]!)), stuff = new Float32Array(size), same = new Uint8Array(size);
-  for (let i = 0; i < size; i++) {
-    const d = ((tint[0]![i]! - own[0]!) ** 2 + (tint[1]![i]! - own[1]!) ** 2 + (tint[2]![i]! - own[2]!) ** 2) / 0.0025;
-    stuff[i] = Math.exp(-d); same[i] = stuff[i]! > 0.4 && zone[i] ? 1 : 0;
-  }
-
-  const open = (mask: Uint8Array) => grow(grow(mask, w, h, 2, true), w, h, 2);
-  const nearDark = Math.max(2, Math.round(9 / cell));
-  let lit = same.map((v, i) => (v && Math.abs(luma[i]! - top) < 0.6 ? 1 : 0)), beside: Float32Array[] = logs, step: [number, number, number] = [0, 0, 0], tall = 0;
-  for (let turn = 0; turn < 5; turn++) {
-    beside = spreadKnown(logs, Float32Array.from(lit, (v, i) => (v && cover[i]! < 0.97 ? 1 : 0)), w, h);
-    const gap = (i: number) => (beside[0]![i]! - logs[0]![i]!) * LUMA[0] + (beside[1]![i]! - logs[1]![i]!) * LUMA[1] + (beside[2]![i]! - logs[2]![i]!) * LUMA[2];
-    // The commonest depth under the strokes, not the deepest: an eyelash or a seam must not set the measure.
-    const counts = new Float64Array(52), inside: number[] = [];
-    for (let i = 0; i < size; i++) if (cover[i]! > 0.35 && same[i]) { const g = gap(i); if (g > 0.12 && g < 1.7) { inside.push(i); counts[Math.min(51, Math.floor((g - 0.1) / 1.6 * 52))] += g + 0.25; } }
-    if (inside.length < 24) return null;
-    let most = 0, depth = 0;
-    for (let b = 0; b < 52; b++) { let sum = 0; for (let k = Math.max(0, b - 3); k <= Math.min(51, b + 3); k++) sum += counts[k]!; if (sum > most) { most = sum; depth = 0.1 + (b + 0.5) * 1.6 / 52; } }
-    const core = inside.filter(i => Math.abs(gap(i) - depth) < 0.22 * depth + 0.06);
-    step = [0, 1, 2].map(c => middleOf(core.map(i => beside[c]![i]! - logs[c]![i]!))) as [number, number, number];
-    tall = step[0] * LUMA[0] + step[1] * LUMA[1] + step[2] * LUMA[2];
-    if (!(tall > 0.08)) return null;
-    const dark = open(same.map((v, i) => { const a = gap(i) / tall; return v && a > 0.2 && a < 1.6 ? 1 : 0; })), away = grow(dark, w, h, nearDark);
-    const next = same.map((v, i) => { const a = gap(i) / tall; return v && a < 0.3 && a > -0.6 && !away[i] ? 1 : 0; });
-    if (next.reduce((a, b) => a + b, 0) < 60) break;
-    lit = next;
-  }
-
-  const scale = step.reduce((sum, s, c) => sum + s * s * LUMA[c]!, 0), raw = new Float32Array(size), sure = new Float32Array(size);
-  for (let i = 0; i < size; i++) {
-    let along = 0;
-    for (let c = 0; c < 3; c++) along += (beside[c]![i]! - logs[c]![i]!) * step[c]! * LUMA[c]!;
-    raw[i] = Math.min(1.25, Math.max(-0.15, along / scale)); sure[i] = (zone[i] ? stuff[i]! : 0) * 0.9 + 0.02;
-  }
-  // Flattening takes a little height off every step; a second pass on what it took gives that back.
-  const strength = 0.1, first = flatten(raw, sure, w, h, strength, 150), again = flatten(raw.map((v, i) => v + (sure[i]! > 0.3 ? v - first[i]! : 0)), sure, w, h, strength, 150);
-  let shape = boxBlur(again, w, h, 1, 1).map(v => (v < 0.02 ? 0 : Math.min(1.1, v)));
-
-  // Only the shadow the strokes touch, and other things only where a stroke lies on them.
-  const keep = new Uint8Array(size), queue: number[] = [];
-  for (let i = 0; i < size; i++) if (cover[i]! > 0.3 && shape[i]! > 0.12) { keep[i] = 1; queue.push(i); }
-  while (queue.length > 0) {
-    const i = queue.pop()!, x = i % w;
-    for (const j of [x > 0 ? i - 1 : -1, x + 1 < w ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < size && !keep[j] && zone[j] && shape[j]! > 0.12) { keep[j] = 1; queue.push(j); }
-  }
-  const allowed = boxBlur(Float32Array.from(grow(keep, w, h, Math.max(2, Math.round(6 / cell))), (v, i) => (v && zone[i] ? 1 : 0)), w, h, Math.max(1, Math.round(3 / cell)), 2);
-  const mine = boxBlur(stuff.map(v => (v > 0.25 ? 1 : 0)), w, h, 1, 1);
-  shape = shape.map((v, i) => v * allowed[i]! * Math.max(mine[i]!, Math.min(1, Math.max(0, cover[i]! * 1.6 - 0.3))));
-
-  let before = 0, after = 0, count = 0;
-  for (let i = 0; i < size; i++) if (cover[i]! > 0.5 && same[i]) { const g = (beside[1]![i]! - logs[1]![i]!); before += Math.abs(g); after += Math.abs(g - shape[i]! * step[1]); count++; }
-  return { rect, gridWidth: w, gridHeight: h, shape, step: [step[0] * sign, step[1] * sign, step[2] * sign], before: before / Math.max(1, count), after: after / Math.max(1, count) };
+  const mask = Uint8Array.from(cover, v => (v >= 0.5 ? 1 : 0)); let deep = 0;
+  for (let thin: Uint8Array = mask; deep < 60 && thin.some(v => v); deep++) thin = grow(thin, w, h, 1, true);
+  // Twice: far and wide on a coarse grid, then close by on the fine one.
+  const cw = Math.ceil(w / 2), ch = Math.ceil(h / 2), half = (from: ArrayLike<number>) => { const to = new Float32Array(cw * ch), n = new Float32Array(cw * ch); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y >> 1) * cw + (x >> 1); to[i]! += from[y * w + x]!; n[i]! += 1; } return to.map((v, i) => v / n[i]!); };
+  const beyond = (px: number, one: number) => Math.min(FARTHEST_OUT, Math.ceil(px / one / 2)), out = { left: beyond(rect.x, kx), top: beyond(rect.y, ky), right: beyond(photo.width - x1, kx), bottom: beyond(photo.height - y1, ky) };
+  const wide = shadowRim({ w: cw, h: ch, planes: logs.map(half) }, Uint8Array.from(half(mask), v => (v >= 0.5 ? 1 : 0)), Math.max(2, Math.min(Math.round(deep * 0.35), FARTHEST)), out);
+  if (!wide) return null;
+  // What the coarse grid said, between its cells; a sharp rim is looked at once more on the fine grid.
+  const { room } = wide, wideW = cw + room.left + room.right, wideH = ch + room.top + room.bottom, twice = { left: room.left * 2, top: room.top * 2, right: room.right * 2, bottom: room.bottom * 2 };
+  const between = (cx: number, cy: number) => {
+    const x = Math.max(0, (cx + 0.5) / 2 - 0.5 + room.left), y = Math.max(0, (cy + 0.5) / 2 - 0.5 + room.top), x0 = Math.min(wideW - 1, x | 0), y0 = Math.min(wideH - 1, y | 0), x1 = Math.min(wideW - 1, x0 + 1), y1 = Math.min(wideH - 1, y0 + 1), tx = x - x0, ty = y - y0, g = wide.shape;
+    return (g[y0 * wideW + x0]! * (1 - tx) + g[y0 * wideW + x1]! * tx) * (1 - ty) + (g[y1 * wideW + x0]! * (1 - tx) + g[y1 * wideW + x1]! * tx) * ty;
+  };
+  const drawn = (around: Room) => { const across = w + around.left + around.right; return Float32Array.from({ length: across * (h + around.top + around.bottom) }, (_, i) => between(i % across - around.left, (i / across | 0) - around.top)); };
+  const close = wide.soft > 5 ? null : shadowRim({ w, h, planes: logs }, Uint8Array.from(drawn({ left: 0, top: 0, right: 0, bottom: 0 }), v => (v >= 0.5 ? 1 : 0)), Math.max(2, Math.min(6, Math.round(deep * 0.35))), twice, wide.told);
+  const around = close?.room ?? twice, shape = close?.shape ?? drawn(twice), from = { x: rect.x - around.left * kx, y: rect.y - around.top * ky }, gridWidth = w + around.left + around.right, gridHeight = h + around.top + around.bottom;
+  const left = Math.max(0, Math.floor(from.x)), top = Math.max(0, Math.floor(from.y));
+  return {
+    rect: { x: left, y: top, w: Math.min(photo.width, Math.ceil(from.x + gridWidth * kx)) - left, h: Math.min(photo.height, Math.ceil(from.y + gridHeight * ky)) - top }, from, cell: { x: kx, y: ky }, gridWidth, gridHeight, sign,
+    gain: wide.step.map(s => shape.map(v => (v < 0.003 ? 0 : missing(v, s)))) as unknown as [Float32Array, Float32Array, Float32Array], step: [wide.step[0] * sign, wide.step[1] * sign, wide.step[2] * sign],
+  };
 }
 
 /** Gives the light back, in place, on straight-alpha sRGB bytes. `amount` 1 is all of it. */
 export function applyLight(photo: { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }, light: MatchedLight, amount = 1): void {
-  const { rect, gridWidth: w, gridHeight: h, shape, step } = light, kx = w / rect.w, ky = h / rect.h;
-  const tables = step.map(s => Float32Array.from({ length: 257 }, (_, a) => 2 ** (s * amount * a / 256 * 1.1)));
+  const { rect, from, cell, gridWidth: w, gridHeight: h, gain, sign } = light, times = Float32Array.from({ length: 4097 }, (_, v) => 2 ** ((v - 2048) / 512));
   const encode = (v: number) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055) * 255;
   for (let y = 0; y < rect.h; y++) {
-    const fy = Math.min(h - 1, Math.max(0, (y + 0.5) * ky - 0.5)), y0 = fy | 0, y1 = Math.min(h - 1, y0 + 1), ty = fy - y0;
+    const fy = Math.min(h - 1, Math.max(0, (y + rect.y + 0.5 - from.y) / cell.y - 0.5)), y0 = fy | 0, y1 = Math.min(h - 1, y0 + 1), ty = fy - y0;
     for (let x = 0; x < rect.w; x++) {
-      const fx = Math.min(w - 1, Math.max(0, (x + 0.5) * kx - 0.5)), x0 = fx | 0, x1 = Math.min(w - 1, x0 + 1), tx = fx - x0;
-      const a = (shape[y0 * w + x0]! * (1 - tx) + shape[y0 * w + x1]! * tx) * (1 - ty) + (shape[y1 * w + x0]! * (1 - tx) + shape[y1 * w + x1]! * tx) * ty;
-      if (a < 0.004) continue;
-      const p = ((y + rect.y) * photo.width + x + rect.x) * 4, k = Math.min(256, Math.round(a / 1.1 * 256));
-      for (let c = 0; c < 3; c++) photo.data[p + c] = Math.round(Math.min(255, encode(Math.min(1, LINEAR[photo.data[p + c]!]! * tables[c]![k]!))));
+      const fx = Math.min(w - 1, Math.max(0, (x + rect.x + 0.5 - from.x) / cell.x - 0.5)), x0 = fx | 0, x1 = Math.min(w - 1, x0 + 1), tx = fx - x0, p = ((y + rect.y) * photo.width + x + rect.x) * 4;
+      if (photo.data[p + 3]! === 0) continue;
+      for (let c = 0; c < 3; c++) {
+        const plane = gain[c]!, a = (plane[y0 * w + x0]! * (1 - tx) + plane[y0 * w + x1]! * tx) * (1 - ty) + (plane[y1 * w + x0]! * (1 - tx) + plane[y1 * w + x1]! * tx) * ty;
+        if (Math.abs(a) < 0.004) continue;
+        photo.data[p + c] = Math.round(Math.min(255, encode(Math.min(1, LINEAR[photo.data[p + c]!]! * times[Math.min(4096, Math.max(0, Math.round(a * sign * amount * 512 + 2048)))]!))));
+      }
     }
   }
 }

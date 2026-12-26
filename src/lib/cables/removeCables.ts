@@ -1,20 +1,20 @@
 /**
- * Heals cables through `healAlong`, reusing `cutOut`, `coverAlong`, `rectAround` and `evenPoints`.
+ * Heals cables through `healLineAlong` and `coverOfCable`, reusing `cutOut` and `evenPoints`.
  * Skips occluded gaps, excludes sibling/unhealed chunks from donors, and snapshots only touched 128px tiles.
  */
 import { fillSmooth } from '@/lib/fill/smoothFill';
-import { FILL_HOLE, FILL_IGNORED, fillTexture } from '@/lib/fill/textureFill';
+import { FILL_IGNORED, fillTexture } from '@/lib/fill/textureFill';
 import type { TextureFillNative } from '@/lib/fill/textureFillWasm';
+import { coverOfCable } from '@/lib/hand/cableCover';
 import { cutOut } from '@/lib/hand/patch';
-import { coverAlong, rectAround } from '@/lib/hand/shape';
 import { evenPoints } from '@/lib/hand/snapPath';
-import { healAlong } from '@/tools/paint/healAlong';
+import { healLineAlong } from '@/tools/paint/healAlong';
 import type { HealRect } from '@/tools/paint/healRect';
 import type { CableFind, CableImage, CablePoint } from './findCables';
 
 export interface CableHealPatch { readonly rect: HealRect; readonly mask: Uint8Array; readonly before: Uint8Array; readonly after: Uint8Array }
 
-const CHUNK_LEN = 320, CHUNK_OVERLAP = 28, PATCH_TILE = 128;
+const MAX_CHUNK_BBOX_PX = 2_500_000, CHUNK_PAD = 260, CHUNK_OVERLAP = 48, PATCH_TILE = 128;
 interface CutPlane { readonly x: number; readonly y: number; readonly tx: number; readonly ty: number }
 interface CableChunk { readonly points: readonly CablePoint[]; readonly width: number; readonly startCut: CutPlane | null; readonly endCut: CutPlane | null }
 
@@ -45,40 +45,26 @@ function splitIntoChunks(cables: readonly CableFind[]): CableChunk[] {
       const sPts = dense.filter((_, i) => dists[i]! >= from && dists[i]! <= to), sD = dists.filter((d) => d >= from && d <= to).map((d) => d - from);
       if (sPts.length < 2) continue;
       const sTot = sD[sD.length - 1]!, sCut = cs ? cutFromEnd(sPts, 0) : null, eCut = ce ? cutFromEnd(sPts, 1) : null;
-      for (let s = 0; s < sTot; s += CHUNK_LEN) {
-        const end = Math.min(sTot, s + CHUNK_LEN), fS = Math.max(0, s - (s ? CHUNK_OVERLAP : 0)), tS = Math.min(sTot, end + (end < sTot ? CHUNK_OVERLAP : 0));
+      let s = 0;
+      while (s < sTot) {
+        let end = s, minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (let i = 0; i < sPts.length; i += 1) {
+          if (sD[i]! < s) continue;
+          const p = sPts[i]!;
+          const nx0 = Math.min(minX, p.x), nx1 = Math.max(maxX, p.x), ny0 = Math.min(minY, p.y), ny1 = Math.max(maxY, p.y);
+          if (end > s && (nx1 - nx0 + CHUNK_PAD) * (ny1 - ny0 + CHUNK_PAD) > MAX_CHUNK_BBOX_PX) break;
+          minX = nx0; maxX = nx1; minY = ny0; maxY = ny1; end = sD[i]!;
+        }
+        if (end <= s) end = sTot;
+        const fS = Math.max(0, s - (s ? CHUNK_OVERLAP : 0)), tS = Math.min(sTot, end + (end < sTot ? CHUNK_OVERLAP : 0));
         const part = sPts.filter((_, i) => sD[i]! >= fS && sD[i]! <= tS);
         if (part.length >= 2) chunks.push({ points: part, width: cable.width, startCut: s === 0 ? sCut : null, endCut: end >= sTot ? eCut : null });
         if (end >= sTot) break;
+        s = end;
       }
     }
   }
   return chunks;
-}
-
-function fallbackHealChunk(photo: CableImage, chunk: CableChunk, applyIgnore: (r: HealRect, s: Uint8Array) => void, native: TextureFillNative | null) {
-  const soft = Math.min(2.5, Math.max(1.2, chunk.width * 0.18)), cover = coverAlong(chunk.points, chunk.width * 1.16 + 5, soft, photo);
-  const region = cover && rectAround(chunk.points, chunk.width * 0.58 + 2.5 + soft + Math.max(28, Math.min(52, Math.ceil(chunk.width * 2.4))), photo);
-  if (!cover || !region) return null;
-  const { rect, data: mask } = cover, pixels = cutOut(photo, region), state = new Uint8Array(region.w * region.h);
-  let holes = 0;
-  for (let y = 0; y < region.h; y += 1) for (let x = 0; x < region.w; x += 1) {
-    const idx = y * region.w + x, lx = region.x + x - rect.x, ly = region.y + y - rect.y;
-    if (pixels[idx * 4 + 3]! < 255) state[idx] = FILL_IGNORED;
-    else if (lx >= 0 && ly >= 0 && lx < rect.w && ly < rect.h && mask[ly * rect.w + lx]! > 0 && !pastCut(chunk.startCut, region.x + x + 0.5, region.y + y + 0.5) && !pastCut(chunk.endCut, region.x + x + 0.5, region.y + y + 0.5)) { state[idx] = FILL_HOLE; holes += 1; }
-  }
-  if (!holes) return null;
-  applyIgnore(region, state);
-  const img = { width: region.w, height: region.h, data: pixels }, filled = fillTexture(img, state, { seed: 1, native }) ?? fillSmooth(img, state, { seed: 1, native });
-  if (!filled) return null;
-  const out = new Uint8Array(cutOut(photo, rect).buffer);
-  for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) {
-    const rx = rect.x + x - region.x, ry = rect.y + y - region.y;
-    if (rx < 0 || ry < 0 || rx >= region.w || ry >= region.h || state[ry * region.w + rx] !== FILL_HOLE) continue;
-    const a = mask[y * rect.w + x]!, dst = (y * rect.w + x) * 4, src = (ry * region.w + rx) * 4;
-    for (let c = 0; c < 3; c += 1) out[dst + c] = Math.round(out[dst + c]! + (filled[src + c]! - out[dst + c]!) * a);
-  }
-  return { rect, healed: out };
 }
 
 export async function removeCables(
@@ -114,53 +100,40 @@ export async function removeCables(
       if (tag && !healedChunks.has(tag - 1)) s[y * r.w + x] = FILL_IGNORED;
     }
   };
+  const coverScale = Math.max(1, Math.min(2.5, Math.max(width, height) / 2200));
   for (let idx = 0; idx < chunks.length; idx += 1) {
     if (signal.aborted) return null;
-    const chunk = chunks[idx]!, chunkStrength = (x: number, y: number) => (pastCut(chunk.startCut, x + 0.5, y + 0.5) || pastCut(chunk.endCut, x + 0.5, y + 0.5) ? 0 : strengthAt(x, y));
-    let ox = 0, oy = 0, fillCalled = false;
-    const healed = await healAlong({ way: [...chunk.points], kept: [], start: null, radius: Math.max(12, Math.min(54, Math.ceil(chunk.width * 2.25 + 4))), clicked: false }, {
-      rest: [], size: photo, strengthAt: chunkStrength, signal,
+    const chunk = chunks[idx]!, wide = chunk.width * 1.18 + 2.5;
+    const chunkStrength = (x: number, y: number) => (pastCut(chunk.startCut, x + 0.5, y + 0.5) || pastCut(chunk.endCut, x + 0.5, y + 0.5) ? 0 : strengthAt(x, y));
+    let ox = 0, oy = 0;
+    const healed = await healLineAlong({ radius: Math.max(14, Math.min(60, Math.ceil(wide * 1.5 + 10))), kept: [], start: null }, chunk.points, {
+      size: photo, strengthAt: chunkStrength, signal, solid: true,
       read: (r) => { ox = r.x; oy = r.y; return { width: r.w, height: r.h, data: new Uint8Array(cutOut(photo, r).buffer) }; },
+      cover: ({ width: rw, height: rh, data }, line) => {
+        const found = coverOfCable({ width: rw, height: rh, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.length) }, line, wide, coverScale);
+        if (!found) return null;
+        if (chunk.startCut || chunk.endCut) {
+          const { rect: cr, data: cd } = found;
+          for (let y = 0; y < cr.h; y += 1) for (let x = 0; x < cr.w; x += 1) {
+            if (pastCut(chunk.startCut, ox + cr.x + x + 0.5, oy + cr.y + y + 0.5) || pastCut(chunk.endCut, ox + cr.x + x + 0.5, oy + cr.y + y + 0.5)) cd[y * cr.w + x] = 0;
+          }
+        }
+        return { rect: found.rect, cover: found.data };
+      },
       fill: async (r, pixels, state) => {
-        fillCalled = true; if (signal.aborted) return null;
+        if (signal.aborted) return null;
         applyIgnore({ x: ox + r.x, y: oy + r.y, w: r.w, h: r.h }, state);
         const img = { width: r.w, height: r.h, data: pixels };
         return fillTexture(img, state, { seed: 1, native }) ?? fillSmooth(img, state, { seed: 1, native });
       },
     });
     if (signal.aborted) return null;
-    let covered = false;
-    if (healed && fillCalled) {
-      const { rect, now, healed: after } = healed, stride = Math.max(1, Math.floor(chunk.points.length / 24));
-      let hit = 0, checked = 0;
-      for (let k = 0; k < chunk.points.length; k += stride) {
-        const lx = Math.round(chunk.points[k]!.x) - rect.x, ly = Math.round(chunk.points[k]!.y) - rect.y;
-        if (lx < 0 || ly < 0 || lx >= rect.w || ly >= rect.h) continue;
-        checked += 1;
-        let diff = false;
-        for (let dy = -1; dy <= 1 && !diff; dy += 1) for (let dx = -1; dx <= 1 && !diff; dx += 1) {
-          const xx = lx + dx, yy = ly + dy, q = (yy * rect.w + xx) * 4;
-          if (xx >= 0 && yy >= 0 && xx < rect.w && yy < rect.h && (after[q] !== now[q] || after[q + 1] !== now[q + 1] || after[q + 2] !== now[q + 2])) diff = true;
-        }
-        if (diff) hit += 1;
-      }
-      if (checked > 0 && hit / checked >= 0.78) {
-        covered = true; snapshotTiles(rect);
-        for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) {
-          const q = (y * rect.w + x) * 4, d = ((rect.y + y) * width + rect.x + x) * 4;
-          if (after[q] !== now[q] || after[q + 1] !== now[q + 1] || after[q + 2] !== now[q + 2]) { work[d] = after[q]!; work[d + 1] = after[q + 1]!; work[d + 2] = after[q + 2]!; }
-        }
-      }
-    }
-    if (!covered) {
-      const fb = fallbackHealChunk(photo, chunk, applyIgnore, native);
-      if (fb) {
-        snapshotTiles(fb.rect);
-        for (let y = 0; y < fb.rect.h; y += 1) for (let x = 0; x < fb.rect.w; x += 1) {
-          const s = chunkStrength(fb.rect.x + x, fb.rect.y + y); if (!(s > 0)) continue;
-          const q = (y * fb.rect.w + x) * 4, d = ((fb.rect.y + y) * width + fb.rect.x + x) * 4;
-          for (let c = 0; c < 3; c += 1) work[d + c] = Math.round(work[d + c]! + (fb.healed[q + c]! - work[d + c]!) * s);
-        }
+    if (healed) {
+      const { rect, now, healed: after } = healed;
+      snapshotTiles(rect);
+      for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) {
+        const q = (y * rect.w + x) * 4, d = ((rect.y + y) * width + rect.x + x) * 4;
+        if (after[q] !== now[q] || after[q + 1] !== now[q + 1] || after[q + 2] !== now[q + 2]) { work[d] = after[q]!; work[d + 1] = after[q + 1]!; work[d + 2] = after[q + 2]!; }
       }
     }
     healedChunks.add(idx); onProgress?.((idx + 1) / chunks.length);

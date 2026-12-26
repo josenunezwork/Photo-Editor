@@ -22,7 +22,7 @@ import { Checkbox } from './Checkbox';
 import { Dialog } from './Dialog';
 import { DraftNumberInput } from './DraftNumberInput';
 import { Slider } from './Slider';
-import { TooltipProvider } from './Tooltip';
+import { Tooltip, TooltipProvider } from './Tooltip';
 
 // Radix's focus scope measures its surface; jsdom ships no ResizeObserver.
 
@@ -88,6 +88,69 @@ describe('Dialog escape and an active numeric draft', () => {
     await user.click(screen.getByRole('spinbutton', { name: 'W' }));
     await user.keyboard('{Escape}');
 
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('closes a click-pinned help tooltip on the first Escape, suppresses hover reopen, and toggles on keyboard Enter', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    function HelpDialog() {
+      const [open, setOpen] = useState(true);
+      return (
+        <TooltipProvider>
+          <Dialog onOpenChange={(next) => { onOpenChange(next); setOpen(next); }} open={open} title="Help Test">
+            <Tooltip content="Explains this setting" openOnPress>
+              <button type="button">Setting help</button>
+            </Tooltip>
+          </Dialog>
+        </TooltipProvider>
+      );
+    }
+    render(<HelpDialog />);
+
+    const trigger = screen.getByRole('button', { name: 'Setting help' });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+
+    // Click pins the bubble; first Escape closes only the bubble, not the dialog.
+    await user.click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(document.querySelector('[data-gimpshop-tooltip="true"]')).toBeTruthy();
+
+    await user.keyboard('{Escape}');
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Help Test' })).toBeTruthy();
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.querySelector('[data-gimpshop-tooltip="true"]')).toBeNull();
+
+    // Pointer movement on the trigger after Escape does not pop the bubble back open.
+    fireEvent.pointerMove(trigger);
+    expect(document.querySelector('[data-gimpshop-tooltip="true"]')).toBeNull();
+
+    // Second click closes a pinned bubble and suppresses immediate hover reopen.
+    await user.click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    await user.click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.querySelector('[data-gimpshop-tooltip="true"]')).toBeNull();
+    fireEvent.pointerMove(trigger);
+    expect(document.querySelector('[data-gimpshop-tooltip="true"]')).toBeNull();
+
+    // Keyboard focus opens the tooltip; first Enter closes it instead of silently pinning.
+    trigger.blur();
+    await user.keyboard('{Tab}');
+    fireEvent.focus(trigger);
+    expect(document.querySelector('[data-gimpshop-tooltip="true"]')).toBeTruthy();
+    fireEvent.click(trigger, { detail: 0 });
+    expect(document.querySelector('[data-gimpshop-tooltip="true"]')).toBeNull();
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(trigger, { detail: 0 });
+    expect(document.querySelector('[data-gimpshop-tooltip="true"]')).toBeTruthy();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+
+    // First Escape closes the pinned bubble; second Escape closes the dialog.
+    await user.keyboard('{Escape}');
+    expect(onOpenChange).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });

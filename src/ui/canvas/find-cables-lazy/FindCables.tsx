@@ -10,7 +10,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { closeFindCables, takeInitialCableSearch } from '@/ui/canvas/findSpecksState';
 import { hidePointerReadout, placeBesidePointer } from '@/ui/canvas/hooks/pointerReadout';
 import { eraseCoverageForTarget } from '@/ui/canvas/pixelOps/coverage';
-import { commitFindOverlayPatches, FindOverlayBar, layerPixelsAreEmpty, panOverlayPointIntoView, readLayerPixelsSrgb, shouldPassFindOverlayKey, useFindOverlayFocus, useFindOverlayTarget, type FindOverlayTarget } from '@/ui/canvas/pixelOps/findOverlayLayer';
+import { commitFindOverlayPatches, FindOverlayBar, layerPixelsAreEmpty, panOverlayPointIntoView, readLayerPixelsSrgb, shouldPassFindOverlayKey, useFindOverlayEscape, useFindOverlayFocus, useFindOverlayTarget, type FindOverlayTarget } from '@/ui/canvas/pixelOps/findOverlayLayer';
 import { healReadableLayer } from '@/ui/canvas/pixelOps/healTurnedLayer';
 import type { WholeLayerPixelOpRun } from '@/ui/canvas/pixelOps/wholeLayerPixelOpRun';
 import { cableAt, cableMidpoint, cableSvgPath, filterVisibleCables, FIND_CABLES_COPY as COPY, strokeTouchesSelection } from './cablePaths';
@@ -137,7 +137,7 @@ function FindCablesOverlay({ barClassName, commitLayerTileCommand, compositorRef
   const remove = async () => {
     const compositor = compositorRef.current;
     if (typeof target === 'string' || !ready || kept.length === 0 || !compositor) return;
-    point(null); snapWork.current?.abort(); overlayRef.current?.focus({ preventScroll: true });
+    point(null); snapWork.current?.abort(); setDrawingPoints(null); overlayRef.current?.focus({ preventScroll: true });
     const controller = new AbortController(); work.current = controller; setPhase({ kind: 'removing', fraction: 0 });
     const giveUp = (reason: string) => { showToast(reason, 'error'); setPhase({ kind: 'found' }); }, size = layerSourceSize(target.layer);
     try {
@@ -157,6 +157,7 @@ function FindCablesOverlay({ barClassName, commitLayerTileCommand, compositorRef
   };
 
   const stop = () => { work.current?.abort(); snapWork.current?.abort(); setDrawingPoints(null); if (phase.kind === 'removing') setPhase({ kind: 'found' }); else closeFindCables(); };
+  useFindOverlayEscape(stop);
   const localPoint = (e: PointerEvent<HTMLDivElement>) => { const r = e.currentTarget.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   const docPoint = ({ x, y }: { x: number; y: number }) => ({ x: (x - viewport.panX) / viewport.zoom, y: (y - viewport.panY) / viewport.zoom });
   const findUnder = (local: { x: number; y: number }) => (layer && ready ? shown[cableAt(shown, docPoint(local), layer, viewport.zoom)] ?? null : null);

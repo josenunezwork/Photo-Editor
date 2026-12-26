@@ -207,7 +207,7 @@ function PhotoScopes() {
             ref={photoLineRef}
           />
           <span
-            className="numeric absolute top-1.5 inline-flex items-center gap-1 whitespace-nowrap rounded-sm border border-hairline bg-elevated px-1.5 py-0.5 text-[10px] font-medium leading-none text-primary shadow-raised"
+            className="numeric absolute top-1.5 inline-flex items-center gap-1 whitespace-nowrap rounded-sm border border-hairline bg-elevated px-1.5 py-0.5 text-[11px] font-medium leading-none text-primary shadow-raised"
             data-scope-photo-badge=""
             ref={photoBadgeRef}
           >

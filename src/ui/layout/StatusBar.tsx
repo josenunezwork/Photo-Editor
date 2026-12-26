@@ -49,10 +49,13 @@ import { LAZY_SURFACE_COPY } from './lazySurfaceCopy';
 import { retryableSurface } from './LazySurfaceBoundary';
 import { PhotoOnItsWay } from './PhotoOnItsWay';
 import { leadingGesture, type ToolGestureContext } from './toolGestures';
+import { useReadyShapeArm } from './readyShapeArm';
 import { useAskAreaHint } from './askAreaHint';
 import { toggleSelectionEdges, useSelectionEdgesHidden } from '@/lib/shell/selectionEdges';
+import { useDetachedShapeFrame } from '@/ui/canvas/madeFrame';
 import { useTransformRotating } from '@/ui/canvas/transformRotating';
 import { useTransformSelectionOpen } from '@/ui/canvas/transformSelectionState';
+import { useChangeWordsPhase } from '@/ui/canvas/changeWordsState';
 import { useFindCablesOpen, useFindSpecksOpen } from '@/ui/canvas/findSpecksState';
 import type { ToolId } from '@/model/EditorValueTypes';
 
@@ -344,10 +347,13 @@ export function StatusBar() {
   // status bar says nothing here rather than repeat it or describe a tool the canvas is not using.
   const askAreaArmed = useAskAreaHint().askAreaToolMode !== 'idle';
   const transformRotating = useTransformRotating((state) => state.rotating);
+  const readyShapeArmed = useReadyShapeArm((state) => state.armed !== null);
   const actions = useCanvasActionsView();
   const [imageSizeAsked, setImageSizeAsked] = useState(false);
   const [imageSizeOpen, setImageSizeOpen] = useState(false);
   const openImageSize = () => { setImageSizeAsked(true); setImageSizeOpen(true); };
+  const detachedShape = useDetachedShapeFrame();
+  const shapeDetached = activeTool === 'shape' && activeLayer != null && detachedShape?.layerId === activeLayer.id;
   const pressRefusal = toolPressRefusal({
     document, activeEditTarget, quickMaskActive, cloneSourceArmed: Boolean(toolOptions.cloneSourceArmed), selectedLayerIds, historyRefusal: useHistoryBrushRefusal(),
   });
@@ -358,13 +364,14 @@ export function StatusBar() {
     transformingSelection: useTransformSelectionOpen(),
     findingSpecks: useFindSpecksOpen(),
     findingCables: useFindCablesOpen(),
+    changingWords: useChangeWordsPhase(),
     lassoMode: toolOptions.lassoMode,
     marqueeStyle: toolOptions.marqueeStyle,
     selectionMode: toolOptions.selectionMode,
     healSampled: toolOptions.healAutomatic === false,
     retouchSourceSet,
     historyStep: useHistoryBrushStepName(document?.id),
-    activeLayer: document && activeLayer ? { locked: layerHasLockedAncestry(document, activeLayer), transparencyLocked: activeLayer.transparencyLocked, type: activeLayer.type, vector: Boolean(activeLayer.vector), text: Boolean(activeLayer.text) } : null,
+    activeLayer: document && activeLayer ? { locked: layerHasLockedAncestry(document, activeLayer), transparencyLocked: activeLayer.transparencyLocked, type: activeLayer.type, vector: Boolean(activeLayer.vector) && !shapeDetached, text: Boolean(activeLayer.text) } : null,
     editingMask,
     maskState: maskHintState(activeLayer),
     hasDocument: document !== null,
@@ -420,7 +427,7 @@ export function StatusBar() {
           {askAreaArmed ? null : <>
             <span className={statusBarFieldClass('hint') + ' min-w-0 items-center'}><StatusValue className="truncate text-secondary" meta={hint} /></span>
             <ToolGesturesButton tool={activeTool} context={{
-              hasSelection, lassoMode: toolOptions.lassoMode, transformMode, healSampled: toolOptions.healAutomatic === false,
+              hasSelection, lassoMode: toolOptions.lassoMode, transformMode, healSampled: toolOptions.healAutomatic === false, readyShapeArmed,
             }} />
           </>}
         </div>

@@ -19,6 +19,7 @@ import { normalizeLayerOperationIds, type LayerAnchor } from '@/state/editorStor
 import { countNoun } from '@/lib/shell/copyFormat';
 import { commandKeyLabel } from '@/lib/shell/commandKeys';
 import { SHORTCUTS } from '@/lib/shell/shortcutLabels';
+import { addedLightEditRefusalReason, findAddedLightGroup } from '@/lib/shell/addLightState';
 import { putBehindRefusal } from '@/lib/shell/putBehindRequest';
 import { layerAdjustmentRows } from './layerAdjustmentRows';
 
@@ -133,7 +134,7 @@ function cropDisabledReason(document: Document, layer: Layer, target: LayerAlign
 /** Why a move, rotate, flip or reset is unavailable, naming an adjustment layer as one. */
 function placementKindReason(layer: Layer, adjustmentReason = "Adjustment layers can't be moved"): string | null {
   if (layer.type === 'adjustment') return adjustmentReason;
-  if (layer.type !== 'raster') return 'Select a raster or text layer first';
+  if (layer.type !== 'raster') return 'Select a pixel or text layer first';
   return null;
 }
 
@@ -192,7 +193,9 @@ export function layerContextMenuItems(
   const mergeVisibleMeta = layerMergeSetMeta(document, 'visible');
 
   const allItems: LayerContextMenuItem[] = [
-    { label: 'Rename', action: 'rename', shortcut: 'F2' },
+    batchSelection
+      ? { label: 'Rename ' + selectedLayerCountLabel + '…', action: 'rename-selected' }
+      : { label: 'Rename', action: 'rename', shortcut: 'F2' },
     { label: batchSelection ? 'Duplicate ' + selectedLayerCountLabel : 'Duplicate', action: 'duplicate' },
     ...(batchSelection ? [] : [{
       label: 'Copy Pixels',
@@ -266,14 +269,14 @@ export function layerContextMenuItems(
       {
         action: 'adjustment-scope-clipping-base',
         disabled: !canClip,
-        disabledReason: !canClip ? 'Needs a raster or group below' : undefined,
+        disabledReason: !canClip ? 'Needs a pixel layer or group below' : undefined,
         checked: layer.adjustmentScope === 'clipping-base',
         label: 'Clipping Base',
       },
     ] : [{
       action: 'clipping-toggle',
       disabled: !layer.clipToBelow && !canClip,
-      disabledReason: !layer.clipToBelow && !canClip ? 'Needs a raster or group below' : undefined,
+      disabledReason: !layer.clipToBelow && !canClip ? 'Needs a pixel layer or group below' : undefined,
       label: layer.clipToBelow ? 'Release Clipping Mask' : 'Create Clipping Mask',
       shortcut: SHORTCUTS.toggleClippingMask,
     }]),
@@ -633,10 +636,23 @@ export function layerContextMenuItems(
       disabledReason: !layer.hasMask ? 'Add a layer mask first' : lockedReason,
     },
     { label: 'Put Behind…', action: 'put-behind', disabled: putBehindRefusal(document, layer) !== undefined, disabledReason: putBehindRefusal(document, layer) },
+    {
+      label: 'Edit Light…',
+      action: 'edit-light',
+      disabled: (() => {
+        const group = !batchSelection ? findAddedLightGroup(document, layer.id) : null;
+        return Boolean(group && addedLightEditRefusalReason(document, group) !== undefined);
+      })(),
+      disabledReason: (() => {
+        const group = !batchSelection ? findAddedLightGroup(document, layer.id) : null;
+        return group ? addedLightEditRefusalReason(document, group) : undefined;
+      })(),
+    },
     // One layer at a time: Style Selected Layers… adds to several.
     ...(batchSelection ? [] : [
       { label: 'Add Soft Shadow', action: 'style-add-soft-shadow' },
       { label: 'Add Stroke', action: 'style-add-stroke' },
+      { label: 'Add Outer Glow', action: 'style-add-outer-glow' },
       { label: layer.styles.every((style) => style.enabled) ? 'Hide Layer Styles' : 'Show Layer Styles', action: 'style-visibility',
         disabled: layer.styles.length === 0, disabledReason: 'This layer has no layer styles' },
     ]),
@@ -659,7 +675,7 @@ export function layerContextMenuItems(
     .map((action) => byAction.get(action))
     .filter((item): item is LayerContextMenuItem & { action: string } => item !== undefined);
   const takePrefix = (prefix: string): LayerContextMenuItem[] => allItems.filter((item) => item.action?.startsWith(prefix));
-  const layerEdits = take('rename', 'duplicate', 'copy-pixels', 'merge-down', 'merge-layers', 'merge-visible', 'stamp-visible', 'flatten-image', 'convert-smart-object', 'rasterize-smart-object', 'delete');
+  const layerEdits = take('rename', 'rename-selected', 'duplicate', 'copy-pixels', 'merge-down', 'merge-layers', 'merge-visible', 'stamp-visible', 'flatten-image', 'convert-smart-object', 'rasterize-smart-object', 'delete');
   const layerState = take('lock', 'visibility', 'solo', 'show-all');
   const clippingAndScope = layer.type === 'adjustment'
     ? takePrefix('adjustment-scope-')
@@ -756,7 +772,10 @@ export function layerContextMenuItems(
     children.length === 0 ? [] : children.length === 1 && !keepSingle ? children : [{ label, children }]
   );
 
+  const isAddedLightTarget = Boolean(!batchSelection && findAddedLightGroup(document, layer.id));
+
   return [
+    ...(isAddedLightTarget ? [...take('edit-light'), { label: '-' }] : []),
     ...layerEdits,
     { label: '-' },
     ...layerState,
