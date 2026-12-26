@@ -8,8 +8,8 @@ import { motionStill } from '@/ui/primitives/motion';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
 /** Top-right action cluster on a recent card: hidden at rest on fine pointers, visible on hover or keyboard focus. */
-export const RECENT_CARD_ACTION_CLUSTER = 'absolute right-2 top-2 flex items-center gap-1 opacity-0 transition-[opacity,transform] duration-[var(--mo-hover)] ease-pro group-hover:opacity-100 group-focus-within:opacity-100 motion-safe:group-hover:-translate-y-1 [@media(pointer:coarse)]:opacity-100';
-export const RECENT_CARD_ACTION_BUTTON = '!bg-panel-raised shadow-floating hover:!bg-control-hover';
+export const RECENT_CARD_ACTION_CLUSTER = 'absolute right-2 top-2 flex items-center gap-1 opacity-0 transition-[opacity,transform] duration-[var(--mo-hover)] ease-pro group-hover:opacity-100 group-focus-within:opacity-100 motion-safe:group-hover:-translate-y-1 motion-safe:group-active:translate-y-0 [@media(pointer:coarse)]:opacity-100';
+export const RECENT_CARD_ACTION_BUTTON = '!border-hairline !bg-panel-raised shadow-floating hover:!bg-control-hover';
 
 /** Plain Delete or Backspace (Mac Delete key) on a focused recent card. */
 export function isRecentCardDeleteKey(event: ReactKeyboardEvent): boolean {
@@ -204,11 +204,6 @@ export function useRecentGridRemoval(
       sectionPreferredId: null,
       sectionPreviousId: null,
     };
-    const button = gridRef.current?.querySelector<HTMLElement>(`[data-recent-card="${escapeAttrValue(workId)}"]`);
-    if (button) {
-      pendingFocusRef.current = null;
-      button.focus({ preventScroll: true });
-    }
   };
 
   const confirmRemove = async (work: RecentWork) => {

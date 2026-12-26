@@ -180,15 +180,13 @@ export function RecentFilesDialog({
   // While a row confirmation is open, Escape cancels it instead of closing the whole dialog.
   useEffect(() => {
     if (!open || pendingWorkRemove === null) return;
+    const workId = pendingWorkRemove.id;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
       if (removingWorkId !== null) return;
-      const workId = pendingWorkRemove.id;
       setPendingWorkRemove(null);
-      const target = listRef.current?.querySelectorAll<HTMLButtonElement>('[data-recent-row]');
-      const button = target ? Array.from(target).find((el) => el.dataset.recentRow === workId) : undefined;
-      button?.focus({ preventScroll: true });
+      rowButtons().find((button) => button.dataset.recentRow === workId)?.focus({ preventScroll: true });
     };
     window.addEventListener('keydown', onKeyDown);
     return () => { window.removeEventListener('keydown', onKeyDown); };
@@ -442,11 +440,11 @@ export function RecentFilesDialog({
 
               return (
                 <li className="group/row" data-recent-entry={entry?.kind ?? work.kind} key={work.id}>
-                  <div className="flex items-center">
+                  <div className={`flex items-center transition-colors duration-150 ease-pro ${busy ? '' : 'hover:bg-control-fill-hover'}`}>
                     <button
                       aria-disabled={busy}
                       aria-label={retry ? recentFileReopenLabel(work.name, true) : gone ? recentFilePickAgainLabel(work.name) : face.label}
-                      className="group focus-ring focus-visible:-outline-offset-2 flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:bg-control-fill-hover aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-transparent aria-disabled:active:bg-transparent [@media(pointer:coarse)]:min-h-14"
+                      className="group focus-ring focus-visible:-outline-offset-2 flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left transition-colors duration-150 ease-pro active:bg-control-fill-hover aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:active:bg-transparent [@media(pointer:coarse)]:min-h-14"
                       data-recent-action={canReopen ? 'reopen' : 'pick'}
                       data-recent-row={work.id}
                       onClick={activateRow}
@@ -492,12 +490,14 @@ export function RecentFilesDialog({
                     {!busy && !gone && removable ? (
                       <Tooltip content={REMOVE_RECENT_COPY.action} side="top">
                         <IconButton
-                          className="mr-2 opacity-0 transition-opacity duration-[var(--mo-hover)] ease-pro group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:opacity-100"
+                          aria-hidden={confirmingRowRemove || undefined}
+                          className={`mr-2 transition-opacity duration-[var(--mo-hover)] ease-pro ${confirmingRowRemove ? 'invisible pointer-events-none' : 'opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:opacity-100'}`}
                           data-recent-remove={work.id}
-                          disabled={removingWorkId !== null}
+                          disabled={removingWorkId !== null || confirmingRowRemove}
                           label={REMOVE_RECENT_COPY.buttonLabel(work.name)}
                           onClick={() => { if (removingWorkId === null) setPendingWorkRemove({ id: work.id, failed: false }); }}
                           size="sm"
+                          tabIndex={confirmingRowRemove ? -1 : undefined}
                         >
                           <X aria-hidden="true" className="h-3.5 w-3.5" />
                         </IconButton>

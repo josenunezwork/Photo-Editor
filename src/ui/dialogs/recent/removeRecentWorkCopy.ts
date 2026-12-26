@@ -39,7 +39,7 @@ export function describeRecentWorkRemoval(
     case 'file': {
       if (work.tab) {
         return {
-          sentence: 'Only the Recents entry goes — your open tab and the file on your computer are not touched.',
+          sentence: 'Only the Recents entry goes — your open tab and the file on your computer stay untouched.',
           losesUnsavedWork: false,
         };
       }

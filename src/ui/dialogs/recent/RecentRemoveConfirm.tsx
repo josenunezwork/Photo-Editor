@@ -1,7 +1,7 @@
 import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
 import type { LibraryProject, RecentAsset } from '@/lib/library/types';
-import { BUTTON_DANGER, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
+import { BUTTON_DANGER, BUTTON_GHOST, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 
 import type { RecentWork } from './recentWork';
 import { describeRecentWorkRemoval, REMOVE_RECENT_COPY } from './removeRecentWorkCopy';
@@ -51,7 +51,7 @@ export function RecentRemoveConfirm({
       aria-label={REMOVE_RECENT_COPY.confirmLabel(work.name)}
       className={
         isCard
-          ? 'flex aspect-[4/3] w-full flex-col justify-between gap-2 overflow-hidden rounded-floating border border-hairline bg-panel-raised p-3 text-left shadow-floating'
+          ? 'flex aspect-[4/3] w-full flex-col justify-between gap-2 overflow-hidden rounded-floating border border-hairline bg-panel-raised p-3.5 text-left'
           : 'mx-3 mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-floating border border-hairline bg-elevated px-3 py-2 text-[12px] leading-4 text-primary'
       }
       data-recent-remove-confirm={work.id}
@@ -77,7 +77,7 @@ export function RecentRemoveConfirm({
       <div className={isCard ? 'flex shrink-0 items-center justify-end gap-2' : 'flex shrink-0 items-center gap-2'}>
         <button
           aria-disabled={removing}
-          className={BUTTON_SECONDARY}
+          className={BUTTON_GHOST}
           data-recent-remove-cancel=""
           onClick={() => { if (!removing) onCancel(); }}
           ref={cancelRef}
@@ -87,7 +87,7 @@ export function RecentRemoveConfirm({
         </button>
         <button
           aria-disabled={removing}
-          className={prompt.losesUnsavedWork ? BUTTON_DANGER : BUTTON_PRIMARY}
+          className={prompt.losesUnsavedWork ? BUTTON_DANGER : BUTTON_SECONDARY}
           data-recent-remove-confirm-action=""
           onClick={() => { if (!removing) onConfirm(); }}
           type="button"
