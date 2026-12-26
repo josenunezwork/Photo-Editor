@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PromptSegmentationClient } from '@/ui/canvas/segmentation-lazy/promptSegmentationClient';
+import { noteAskAreaModelObject } from './askAreaBrushObject';
+import { refinePickedObject } from './askAreaSegmentation';
 import { askAreaWholeThing } from './askAreaWholeThing';
+
+const closer = vi.hoisted(() => ({ outline: null as Float32Array | null }));
+vi.mock('@/ui/canvas/segmentation-lazy/askObjectSelector', async (original) => ({ ...await original<object>(), refineAskObject: async () => closer.outline }));
 
 const width = 600, height = 400;
 type Rgb = readonly [number, number, number];
@@ -11,6 +16,8 @@ const WALL: Rgb = [214, 208, 202], SAGE: Rgb = [128, 140, 112];
 const left: Piece = { box: [120, 200, 298, 300], color: SAGE }, right: Piece = { box: [301, 200, 480, 300], color: SAGE };
 const books: Piece = { box: [482, 270, 506, 300], color: SAGE }, plant: Piece = { box: [482, 120, 560, 268], color: [46, 88, 34] };
 const wax: Piece = { box: [260, 60, 320, 110], color: [240, 232, 214] }, jar: Piece = { box: [240, 50, 340, 180], color: [120, 66, 38] };
+
+const maskOf = (...things: readonly Piece[]) => Float32Array.from({ length: width * height }, (_, i) => (things.some((thing) => holds(thing, i % width, Math.floor(i / width))) ? 1 : 0));
 
 /** A room with these things (the first one lies on top), and a finder that answers with what shows of the thing at a point or, on the wall, with nothing. */
 function room(things: readonly Piece[]) {
@@ -26,7 +33,6 @@ function room(things: readonly Piece[]) {
     });
     return { ok: true, value: { ...output, alpha, decodes: 1, decodeMs: 1 } };
   });
-  const maskOf = (thing: Piece) => Float32Array.from({ length: width * height }, (_, i) => (holds(thing, i % width, Math.floor(i / width)) ? 1 : 0));
   return async (mark: Piece, found: Piece = mark) => {
     const whole = await askAreaWholeThing({
       found: maskOf(found), mark: maskOf(mark), docWidth: width, docHeight: height, pixels: { width, height, data }, sampleKey: 'room', signal: new AbortController().signal, client: { decode },
@@ -54,5 +60,19 @@ describe('a second click on a marked thing', () => {
   it('leaves the click its own answer when the thing is whole already or another thing was found', async () => {
     expect(await room([plant, left])(plant)).toBeNull();
     expect(await room([left, right])(left, right)).toBeNull();
+  });
+});
+
+describe('the outline read again up close', () => {
+  it('keeps every part of a thing that was marked in parts, and only the clicked part of one that was whole', async () => {
+    closer.outline = maskOf(left, plant);
+    const partsOf = async (...marked: readonly Piece[]) => {
+      const mask = await refinePickedObject({
+        mask: noteAskAreaModelObject(maskOf(...marked)), docWidth: width, docHeight: height, sampleKey: 'room', mode: 'click', points: [{ x: 200, y: 250 }], signal: new AbortController().signal,
+      });
+      return [mask![250 * width + 200], mask![200 * width + 520]];
+    };
+    expect(await partsOf(left, plant)).toEqual([1, 1]);
+    expect(await partsOf(left)).toEqual([1, 0]);
   });
 });

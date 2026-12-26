@@ -137,6 +137,7 @@ src/
     layer/           # layer align/merge/delete/transform, quads, masks, names, style metadata
     library/         # local Project Hub and Library persistence
       organization-lazy/ # subset, collection append, product-list CSV matching, and import-replacement planners
+    light/           # lights added to a photo: where they fall, their tones, and the layers they make
     marketplace/     # marketplace main-image batch core: profiles, layout, composite, checker, report schema
     pixelOps/        # lazy whole-image and whole-layer pixel algorithms
     platform/        # browser APIs, preferences, diagnostics, storage, and recovery plumbing

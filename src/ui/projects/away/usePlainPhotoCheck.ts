@@ -19,7 +19,7 @@ export function usePlainPhotoCheck(project: LibraryProject, photoIds: readonly s
     if (!active || !possible || known) return;
     const controller = new AbortController();
     const say = (plain: boolean) => { if (!controller.signal.aborted) setAnswer({ key: photosKey, plain }); };
-    void import('./plainPhotoCheck').then(check => check.everyPhotoIsPlain(project, photoIds, false, controller.signal)).then(say, () => say(false));
+    void import('./plainPhotoCheck').then(check => check.everyPhotoIsPlain(project, photoIds, check.SUGGESTED_LOOK, controller.signal)).then(say, () => say(false));
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `photosKey` stands for the project and its photos; a rename must not start over.
   }, [active, possible, known, photosKey]);
