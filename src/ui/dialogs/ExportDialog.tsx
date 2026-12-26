@@ -16,7 +16,7 @@ import { OPEN_PROJECTS_FOR_STORAGE, StorageFullError } from '@/lib/platform/stor
 import { ExportSourceChangedError } from '@/lib/export/exportSource';
 import { EXPORT_DELIVERY_COPY, exportDeliveryReason, isWebpRefusal } from '@/lib/export/exportDeliveryOutcome';
 import { exportPresetDelivery, parseExportDeliveryPreset, sameExportPresetDelivery } from '@/lib/export/exportDeliveryPreset';
-import { decodeBlobToImageData, documentHasTransparentSource, encodePixelsToBlob, isAvifExportSupported, isBrowserDisplayableExportFormat, offeredExportFormat, type EncodeOptions, type ExportFormat } from '@/lib/export/exportFormats';
+import { decodeBlobToImageData, encodePixelsToBlob, isAvifExportSupported, isBrowserDisplayableExportFormat, type EncodeOptions, type ExportFormat } from '@/lib/export/exportFormats';
 import {
   exportMetadataHasValues,
   formatCarriesExportMetadata,
@@ -118,7 +118,7 @@ import { carriesPaperSize, ExportPaperRow, paperSizeText, useCropToPaper } from 
 import { everyLayerHidden } from './quickExportCopy';
 import { useEditorStore } from '@/state/editorStore';
 import {
-  clearRequestedExportPreset, loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets, requestedExportPreset, resolveOpeningExportPreset,
+  clearRequestedExportPreset, loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets, requestedExportPreset,
   paperScale, PRINT_PPI, printedPpi, quickExportSizeForTarget, quickExportSizeMatches, saveQuickExportPreset, type ExportPaper, type ExportPrint, type QuickExportPreset,
 } from '@/lib/export/quickPresets';
 import { EXPORT_FLOW_COPY, exportFillNote } from './exportFlowCopy';
@@ -1001,17 +1001,15 @@ export function ExportDialog({
     // Open ready: the last-used settings, else the photo at its own size — never an empty "Choose a preset".
     const requested = requestedExportPreset(review.summary.documentId);
     const asked = typeof requested === 'string' ? quickPresets.find((preset) => preset.id === requested) : requested;
+    const last = loadLastExportPreset(review.summary.documentId);
+    const opening = quickPresets.find((preset) => preset.id === EXPORT_OPENING_PRESET_ID);
     if (asked) {
       applyQuickPreset(asked);
       // Back from cropping to the paper: the author and description typed before it are still here.
       if (asked === requested) setMetadataDraft(metadataDraft);
-    } else {
-      const sourceDoc = review.expectation.document.deref();
-      const offered = sourceDoc && sourceDoc.layers.length > 0 ? offeredExportFormat(sourceDoc) : null;
-      const opening = resolveOpeningExportPreset(quickPresets, EXPORT_OPENING_PRESET_ID, review.summary.documentId,
-        offered, sourceDoc ? documentHasTransparentSource(sourceDoc) : false, exportBackground);
-      if (opening) applyQuickPreset(opening);
-    }
+    } else if (last) applyQuickPreset({ ...last, id: 'last-used' });
+    // The default opening must not change the document's matte: PNG/WebP chosen later export what main did.
+    else if (opening) applyQuickPreset({ ...opening, background: exportBackground });
     setInitializedVisit(visit);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Seed opening settings once per visit after the source is current; a later refresh preserves the person's edits.
   }, [open, openingSettingsPending, review, sourceIsCurrent, visit]);

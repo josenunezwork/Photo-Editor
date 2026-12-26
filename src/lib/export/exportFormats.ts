@@ -34,24 +34,12 @@ export function sourcePhotoExportFormat(document: Pick<Document, 'layers'>): Exp
   return null;
 }
 
-function hasCutoutTransparency(document: Pick<Document, 'layers'>): boolean {
-  const baseRaster = document.layers.find((layer) => layer.type === 'raster' && layer.visible);
-  const baseMasked = baseRaster !== undefined && baseRaster.hasMask && baseRaster.maskEnabled;
-  return baseMasked || document.layers.some((layer) => layer.visible && (layer.blendMode === 'erase'
-    || layer.effects.some((effect) => effect.enabled && effect.type === 'color-fill' && effect.params.transparent === true)));
-}
-
-/** True when the document came from an alpha-capable photo format (PNG/WebP/TIFF) or carries a cutout. */
-export function documentHasTransparentSource(document: Pick<Document, 'layers'>): boolean {
-  const source = sourcePhotoExportFormat(document);
-  return (source !== null && source !== 'jpeg' && source !== 'bmp') || hasCutoutTransparency(document);
-}
-
 /** What the export of this photo starts from: its own format, or PNG where a cutout would lose its transparency. */
 export function offeredExportFormat(document: Pick<Document, 'layers'>): ExportFormat {
   const format = sourcePhotoExportFormat(document) ?? 'png';
   if (format !== 'jpeg' && format !== 'bmp') return format;
-  return hasCutoutTransparency(document) ? 'png' : format;
+  return document.layers.some((layer) => layer.visible && (layer.blendMode === 'erase'
+    || layer.effects.some((effect) => effect.enabled && effect.type === 'color-fill' && effect.params.transparent === true))) ? 'png' : format;
 }
 
 export interface PixelBuffer {
