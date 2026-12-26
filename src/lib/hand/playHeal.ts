@@ -3,7 +3,7 @@ import { REACH } from './feel';
 import { cutOut, type HandPatch } from './patch';
 import { rounded, type HandAnswer, type HandTask } from './play';
 import { coverAlong, coverInside, curveThrough, rectAround, type HandCover } from './shape';
-import { snapToLine, snapToSpot, type HandPoint } from './snapPath';
+import { snapToLine, snapToSpot, type HandPhoto, type HandPoint } from './snapPath';
 import { OUTSIDE, strokeCover } from './strokeCover';
 
 /** The least of the surroundings the fill looks for its texture in. */
@@ -42,6 +42,49 @@ async function healLine({ photo, ports, signal }: HandTask, way: readonly HandPo
   return { rect, data };
 }
 
+type Color = readonly [number, number, number];
+const middle = (values: number[]): number => values.sort((a, b) => a - b)[values.length >> 1] ?? 0;
+const middleColor = (colors: readonly Color[]): Color => [middle(colors.map((c) => c[0])), middle(colors.map((c) => c[1])), middle(colors.map((c) => c[2]))];
+const apart = (a: Color, b: Color): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+/** So many directions are looked at around a spot. */
+const WAYS = 12;
+
+/**
+ * A spot with its soft rim: outwards from its middle until the rings look like what lies around it. A fill that starts
+ * inside the rim copies the rim, and a pale disk stays. The middle value of each ring lets a hair pass. Directions in
+ * which another thing begins do not count, and the cover keeps a small gap to it: the fill would carry its color over.
+ */
+function coverOfSpot({ width, height, data }: HandPhoto, spot: HandPoint & { readonly radius: number }, fine: number): HandCover | null {
+  const { radius } = spot, near = Math.floor(radius * 1.7), outer = Math.floor(radius * 2.4), k = Math.floor(fine);
+  const read = (x: number, y: number): Color => { const at = (Math.min(height - 1, Math.max(0, Math.floor(y))) * width + Math.min(width - 1, Math.max(0, Math.floor(x)))) * 4; return [data[at]!, data[at + 1]!, data[at + 2]!]; };
+  const rings = Array.from({ length: Math.ceil(radius * 3) + 1 }, (_, r) => Array.from({ length: WAYS }, (__, way) => {
+    const count = Math.max(1, Math.round(r * 6 / WAYS));
+    return Array.from({ length: count }, (___, i) => { const turn = (way + (i + 0.5) / count) / WAYS * 2 * Math.PI; return read(spot.x + Math.cos(turn) * r, spot.y + Math.sin(turn) * r); });
+  }));
+  // The direction most of the others are like tells what lies around; those unlike it lead to something else.
+  const ways = Array.from({ length: WAYS }, (_, way) => middleColor(rings.slice(near).flatMap((ring) => ring[way]!)));
+  const unlike = (color: Color) => middle(ways.map((other) => apart(color, other))), usual = ways.reduce((best, color) => (unlike(color) < unlike(best) ? color : best));
+  const free = ways.map((color) => apart(color, usual) <= 2 * unlike(usual) + 8), around = middleColor(rings.slice(near).flatMap((ring) => ring.filter((_, way) => free[way]).flat()));
+  const off = rings.map((ring) => apart(middleColor(ring.filter((_, way) => free[way]).flat()), around));
+  const least = Math.max(1.5, 1.5 * middle(off.slice(near)), 0.025 * Math.max(...off.slice(0, Math.ceil(radius))));
+  let reach = Math.ceil(radius * 0.8);
+  while (reach < outer && !(off[reach]! <= least && off[reach + 1]! <= least)) reach += 1;
+  const cover = coverAlong([spot], (reach + fine) * 2, 2 * fine, { width, height });
+  if (!cover || free.every(Boolean)) return cover;
+  // Blurred a little, so that no thread of a cloth is taken for another thing.
+  const { rect } = cover, gap = Math.ceil(2 * fine) + 1, other = 40, count = (2 * k + 1) ** 2;
+  for (let y = rect.y - gap; y < rect.y + rect.h + gap; y += 1) for (let x = rect.x - gap; x < rect.x + rect.w + gap; x += 1) {
+    if (Math.hypot(x + 0.5 - spot.x, y + 0.5 - spot.y) < reach) continue;
+    const sum: [number, number, number] = [0, 0, 0];
+    for (let dy = -k; dy <= k; dy += 1) for (let dx = -k; dx <= k; dx += 1) { const color = read(x + dx, y + dy); for (let c = 0; c < 3; c += 1) sum[c]! += color[c]! / count; }
+    if (apart(sum, around) <= other) continue;
+    for (let v = Math.max(rect.y, y - gap); v <= Math.min(rect.y + rect.h - 1, y + gap); v += 1) for (let u = Math.max(rect.x, x - gap); u <= Math.min(rect.x + rect.w - 1, x + gap); u += 1) {
+      if (Math.hypot(u - x, v - y) <= gap) cover.data[(v - rect.y) * rect.w + u - rect.x] = 0;
+    }
+  }
+  return cover;
+}
+
 const NOTHING = 'Nothing near it could be used to heal it.';
 
 export async function playHeal(task: HandTask): Promise<HandAnswer> {
@@ -55,9 +98,8 @@ export async function playHeal(task: HandTask): Promise<HandAnswer> {
   if (path.length === 1) {
     const at = path[0]!, found = snapToSpot(photo, at, { reach: Math.round(REACH * Math.max(1, scale)), largest: Math.max(6, Math.round(Math.max(size * 0.7, 14 * scale))) });
     if (!found && !(size > 0)) return { say: 'There is no small spot near that point. Give "size" to heal the place anyway.', patch: null, path };
-    const center = found ?? at, radius = found ? found.radius * 1.35 + 1 : size / 2;
-    const cover = coverAlong([center], radius * 2, 2, photo), patch = cover && await fillUnder(task, cover);
-    return { say: patch ? 'Healed the spot.' : NOTHING, patch, path: [center], numbers: { moved: rounded(Math.hypot(center.x - at.x, center.y - at.y) / scale, 1), width: rounded(radius * 2 / scale, 1) } };
+    const fine = Math.max(1, scale), center = found ?? at, cover = found ? coverOfSpot(photo, found, fine) : coverAlong([center], size, 2 * fine, photo), patch = cover && await fillUnder(task, cover);
+    return { say: patch ? 'Healed the spot.' : NOTHING, patch, path: [center], numbers: { moved: rounded(Math.hypot(center.x - at.x, center.y - at.y) / scale, 1), width: rounded((cover?.rect.w ?? 0) / scale, 1) } };
   }
   const way = stroke.corners ? path : curveThrough(path, false, 4), patch = await healLine(task, way, Math.max(4, size > 0 ? size / 2 : RING * scale));
   if (patch) {
