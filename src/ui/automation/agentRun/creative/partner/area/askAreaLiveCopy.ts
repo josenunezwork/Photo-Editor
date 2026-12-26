@@ -13,7 +13,7 @@ export const ASK_AREA_LIVE_COPY = Object.freeze({
   thingMarkedTooltip: 'Marked. Click to take it away',
   /** What a screen reader says for a little cut-out: what it is, as far as the finder knows, and where it stands. */
   thingPerson: 'Person or pet',
-  thingOther: 'Thing',
+  thingOther: 'This thing',
   /** By row, then by column. */
   thingPlaces: ['at the top left', 'at the top', 'at the top right', 'on the left', 'in the middle', 'on the right', 'at the bottom left', 'at the bottom', 'at the bottom right'],
   /** Shortcut label for the Point chord once it toggles live hover outlines on or off. */

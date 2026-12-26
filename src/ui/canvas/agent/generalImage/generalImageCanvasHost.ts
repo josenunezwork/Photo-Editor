@@ -1347,7 +1347,8 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
       let canonicalRegion: CanonicalApprovedRegion | null = null;
       let canonicalRegionKey: string | null = null;
       let canonicalRegionOrigin: GeneralImageAreaOrigin | null = null;
-      const rawInheritedCanonical = options?.areaEdit !== true
+      // One picture is laid in as it was shown: the region of an edit kept before it would let only a slice of it through.
+      const rawInheritedCanonical = options?.areaEdit !== true && options?.providerTarget?.onePicture !== true
         && (options?.selection === undefined || options.selection === 'ignore')
         ? publishedCanonicalContinuity.get(sourceKey) ?? null
         : null;

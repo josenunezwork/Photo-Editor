@@ -56,6 +56,7 @@ export const TOOL_CANVAS: Readonly<Record<ToolId, ToolCanvasFacts>> = {
   directSelect: { ...NO_PIXELS, cursor: 'cursor-default', onlyMovesView: false },
   shape: { ...NO_PIXELS, cursor: 'cursor-crosshair', startsOffPhoto: true, onlyMovesView: false },
   picker: { ...NO_PIXELS, cursor: 'cursor-picker-tool', onlyMovesView: false },
+  measure: { ...NO_PIXELS, cursor: 'cursor-crosshair', startsOffPhoto: true, onlyMovesView: false },
   zoom: { ...NO_PIXELS, cursor: 'cursor-zoom-tool', onlyMovesView: true },
   hand: { ...NO_PIXELS, cursor: 'cursor-default', onlyMovesView: true },
 };

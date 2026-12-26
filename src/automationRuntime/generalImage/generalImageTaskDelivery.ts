@@ -10,6 +10,11 @@ import { attachGeneralImageDeliveryGateNotes, checkedGeneralImageDeliveryGateRes
 import type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
 
 type DeadlineDelivery = Readonly<{ taskId: string; candidateId: string }>;
+/**
+ * What the check of products and people means for a result. The two holds show it and leave Keep to the person alone:
+ * its people could not be checked, or it was paid for and the check doubts it or could not run.
+ */
+export type GeneralImageGateDisposition = 'pass' | 'hold-people-unchecked' | 'hold-paid-doubt' | 'fail';
 const PEOPLE_UNCHECKED_NOTE = 'people could not be checked';
 
 function onlyUncheckedPeople(gate: GeneralImageDeliveryGateResult): boolean {
@@ -29,6 +34,8 @@ interface DeliveryPorts {
   readonly setDeadlineDelivery: (value: DeadlineDelivery | null) => void;
   readonly targets: ReadonlyMap<string, GeneralImageAsset>;
   readonly masks: ReadonlyMap<string, GeneralImageAsset | null>;
+  /** The results a picture was paid for: a doubt never puts one of them away (draft ADR askkeep). */
+  readonly paid: ReadonlySet<string>;
 }
 
 export function createGeneralImageTaskDelivery(
@@ -44,12 +51,13 @@ export function createGeneralImageTaskDelivery(
     ports.targets.get(candidate.id) ?? ports.masks.get(candidate.id) ?? mask;
 
   const deliveryGateDisposition = (
-    _candidate: GeneralImageCandidate,
+    candidate: GeneralImageCandidate,
     gate: GeneralImageDeliveryGateResult | null,
-  ): 'pass' | 'hold-people-unchecked' | 'fail' => {
+  ): GeneralImageGateDisposition => {
     if (!deliveryGate || gate === null) return 'pass';
     if (onlyUncheckedPeople(gate)) return 'hold-people-unchecked';
-    return gate.pass ? 'pass' : 'fail';
+    if (gate.pass) return 'pass';
+    return ports.paid.has(candidate.id) ? 'hold-paid-doubt' : 'fail';
   };
 
   const requiresKeepGate = (candidate: GeneralImageCandidate): boolean =>

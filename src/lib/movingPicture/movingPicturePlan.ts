@@ -238,9 +238,157 @@ export function evaluateMotionPhase(
   return { kind: 'built-up', fromIndex: 0, toIndex: 0, blend: 0 };
 }
 
+export interface GifFrameSlot {
+  readonly phase: number;
+  /** Whole hundredths of a second this frame stays on screen (always >= 2 for browser compatibility). */
+  readonly delayCs: number;
+}
+
 export function frameCountFor(durationSec: number, format: MovingPictureFormat): number {
   const fps = format === 'mp4' ? MP4_FPS : GIF_FPS;
   return Math.max(2, Math.round(clampDuration(durationSec) * fps));
+}
+
+function normalizeGifSchedule(slots: GifFrameSlot[]): readonly GifFrameSlot[] {
+  const out = slots.map((slot) => ({ phase: slot.phase, delayCs: Math.round(slot.delayCs) }));
+  for (let i = out.length - 1; i >= 0; i -= 1) {
+    if (out[i]!.delayCs < 2 && out.length > 1) {
+      const target = i > 0 ? i - 1 : 1;
+      out[target]!.delayCs += out[i]!.delayCs;
+      out.splice(i, 1);
+    }
+  }
+  return out;
+}
+
+/**
+ * Adaptive GIF timing: keeps smooth cadence (~14 fps) where movement is active,
+ * slows down gently at turnarounds, and collapses static holds into single
+ * long-delay frames. The delays always sum to the exact duration in centiseconds.
+ */
+export function buildGifFrameSchedule(
+  kind: MovingPictureKind,
+  durationSec: number,
+  stageCount = 2,
+): readonly GifFrameSlot[] {
+  const totalCs = Math.max(4, Math.round(clampDuration(durationSec) * 100));
+
+  if (kind === 'slow-zoom') {
+    const slots: GifFrameSlot[] = [];
+    const minDelayCs = 7;
+    const maxDelayCs = 18;
+    const zStep = 0.044;
+    let tCs = 0;
+    let lastMotion = evaluateMotionPhase('slow-zoom', 0);
+    let lastZ = lastMotion.kind === 'slow-zoom' ? lastMotion.zoomProgress : 0;
+    while (tCs < totalCs) {
+      const startCs = tCs;
+      tCs = Math.min(totalCs, startCs + minDelayCs);
+      while (tCs < totalCs && (tCs - startCs) < maxDelayCs) {
+        const m = evaluateMotionPhase('slow-zoom', tCs / totalCs);
+        const z = m.kind === 'slow-zoom' ? m.zoomProgress : 0;
+        if (Math.abs(z - lastZ) >= zStep) break;
+        tCs += 1;
+      }
+      if (totalCs - tCs > 0 && totalCs - tCs < minDelayCs) tCs = totalCs;
+      const delayCs = tCs - startCs;
+      slots.push({ phase: startCs === 0 ? 0 : (startCs + delayCs * 0.5) / totalCs, delayCs });
+      lastMotion = evaluateMotionPhase('slow-zoom', tCs / totalCs);
+      lastZ = lastMotion.kind === 'slow-zoom' ? lastMotion.zoomProgress : 0;
+    }
+    return normalizeGifSchedule(slots);
+  }
+
+  if (kind === 'before-after') {
+    const slots: { phase: number; delayCs: number; reveal: number }[] = [];
+    const minDelayCs = 7;
+    const maxDelayCs = 14;
+    const revStep = 0.055;
+    let tCs = 0;
+    while (tCs < totalCs) {
+      const m0 = evaluateMotionPhase('before-after', tCs / totalCs);
+      const rev0 = m0.kind === 'before-after' ? m0.reveal : 0;
+      const startCs = tCs;
+      if (rev0 <= 0 || rev0 >= 1) {
+        tCs += 1;
+        while (tCs < totalCs) {
+          const m1 = evaluateMotionPhase('before-after', tCs / totalCs);
+          const rev1 = m1.kind === 'before-after' ? m1.reveal : 0;
+          if (rev1 !== rev0) break;
+          tCs += 1;
+        }
+        const prev = slots[slots.length - 1];
+        if (prev && prev.reveal === rev0) {
+          prev.delayCs += tCs - startCs;
+        } else {
+          slots.push({ phase: startCs / totalCs, delayCs: tCs - startCs, reveal: rev0 });
+        }
+      } else {
+        tCs = Math.min(totalCs, startCs + minDelayCs);
+        while (tCs < totalCs && (tCs - startCs) < maxDelayCs) {
+          const m1 = evaluateMotionPhase('before-after', tCs / totalCs);
+          const rev1 = m1.kind === 'before-after' ? m1.reveal : 0;
+          if (rev1 <= 0 || rev1 >= 1 || Math.abs(rev1 - rev0) >= revStep) break;
+          tCs += 1;
+        }
+        const delayCs = tCs - startCs;
+        const phase = (startCs + delayCs * 0.5) / totalCs;
+        const mid = evaluateMotionPhase('before-after', phase);
+        slots.push({ phase, delayCs, reveal: mid.kind === 'before-after' ? mid.reveal : rev0 });
+      }
+    }
+    return normalizeGifSchedule(slots.map(({ phase, delayCs }) => ({ phase, delayCs })));
+  }
+
+  const count = Math.max(2, Math.floor(stageCount));
+  const slots: { phase: number; delayCs: number; fromIndex: number; toIndex: number }[] = [];
+  const minDelayCs = 7;
+  const maxDelayCs = 14;
+  const blendStep = 0.11;
+  let tCs = 0;
+  while (tCs < totalCs) {
+    const m0 = evaluateMotionPhase('built-up', tCs / totalCs, count);
+    if (m0.kind !== 'built-up') break;
+    const startCs = tCs;
+    if (m0.fromIndex === m0.toIndex) {
+      tCs += 1;
+      while (tCs < totalCs) {
+        const m1 = evaluateMotionPhase('built-up', tCs / totalCs, count);
+        if (m1.kind !== 'built-up' || m1.fromIndex !== m0.fromIndex || m1.toIndex !== m0.toIndex) break;
+        tCs += 1;
+      }
+      const prev = slots[slots.length - 1];
+      if (prev && prev.fromIndex === m0.fromIndex && prev.toIndex === m0.toIndex) {
+        prev.delayCs += tCs - startCs;
+      } else {
+        slots.push({ phase: startCs / totalCs, delayCs: tCs - startCs, fromIndex: m0.fromIndex, toIndex: m0.toIndex });
+      }
+    } else {
+      tCs = Math.min(totalCs, startCs + minDelayCs);
+      while (tCs < totalCs && (tCs - startCs) < maxDelayCs) {
+        const m1 = evaluateMotionPhase('built-up', tCs / totalCs, count);
+        if (
+          m1.kind !== 'built-up'
+          || m1.fromIndex !== m0.fromIndex
+          || m1.toIndex !== m0.toIndex
+          || Math.abs(m1.blend - m0.blend) >= blendStep
+        ) {
+          break;
+        }
+        tCs += 1;
+      }
+      const delayCs = tCs - startCs;
+      const phase = (startCs + delayCs * 0.5) / totalCs;
+      const mid = evaluateMotionPhase('built-up', phase, count);
+      slots.push({
+        phase,
+        delayCs,
+        fromIndex: mid.kind === 'built-up' ? mid.fromIndex : m0.fromIndex,
+        toIndex: mid.kind === 'built-up' ? mid.toIndex : m0.toIndex,
+      });
+    }
+  }
+  return normalizeGifSchedule(slots.map(({ phase, delayCs }) => ({ phase, delayCs })));
 }
 
 /** Target H.264 bitrate chosen to preserve color fidelity within 3/255 while keeping clips compact. */
@@ -256,6 +404,7 @@ export function estimateMovingPictureBytes(
   durationSec: number,
   format: MovingPictureFormat,
   kind: MovingPictureKind,
+  stageCount = 2,
 ): number {
   const sec = clampDuration(durationSec);
   if (format === 'mp4') {
@@ -264,12 +413,13 @@ export function estimateMovingPictureBytes(
     const factor = kind === 'slow-zoom' ? 0.96 : 0.92;
     return Math.round((bitrate * sec * factor) / 8 + 16_384);
   }
-  const frames = frameCountFor(sec, 'gif');
+  const frames = buildGifFrameSchedule(kind, sec, stageCount).length;
   const pixels = output.width * output.height;
-  // Delta-cropped wipe/layer GIFs compress static regions tightly (~0.11–0.14 B/px/frame),
-  // whereas full-frame dithered Slow zoom moves every pixel each frame (~0.65 B/px/frame).
-  const bytesPerPixelFrame = kind === 'slow-zoom' ? 0.65 : kind === 'built-up' ? 0.14 : 0.11;
-  return Math.round(pixels * 0.55 + pixels * Math.max(0, frames - 1) * bytesPerPixelFrame + 2_048);
+  // Stationary Bayer-pair dithering + contrast-adaptive lossy LZW + collapsed holds:
+  // frame 0 is ~0.28 B/px, subsequent frames average ~0.29 B/px (Slow zoom),
+  // ~0.10 B/px (Built up), and ~0.036 B/px (Before and after wipe strip).
+  const bytesPerPixelFrame = kind === 'slow-zoom' ? 0.29 : kind === 'built-up' ? 0.1 : 0.036;
+  return Math.round(pixels * 0.28 + pixels * Math.max(0, frames - 1) * bytesPerPixelFrame + 2_048);
 }
 
 export function movingPictureFileName(documentName: string, format: MovingPictureFormat): string {

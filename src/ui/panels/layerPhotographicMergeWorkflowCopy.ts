@@ -2,13 +2,14 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY = {
   launcher: 'Photographic Merge…',
-  tooltip: 'Combine 2 to 8 selected photos for better exposure or sharper focus',
+  tooltip: 'Line up and combine 2 to 8 selected photos for HDR, focus, crowd removal, or less noise',
   unavailable: 'Open a photo to use Photographic Merge',
   loading: 'Opening Photographic Merge…',
   loadFailed: 'Photographic Merge could not load. Check your connection, then close this and try again.',
   close: 'Close',
+  cancel: 'Cancel',
   fresh: 'Review Current Selection',
-  busy: 'Preparing the merge. Closing now cancels it, unless the calculation has already started.',
+  busy: 'Preparing the merge…',
   retired: 'The layers changed while this was open. Review the current selection again.',
   refused: 'The merge did not start. Check the selection and canvas, then try again.',
   selectionResult: 'Select 2 to ' + countNoun(8, 'visible photo layer') + ' and nothing else, then try again.',

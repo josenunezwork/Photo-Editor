@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
+import { isCableRemovalRequest } from '@/lib/command/cableRemovalRequest';
 import { SPOT_HEAL_MAX_POINTS } from '@/lib/automation/generalImage/markedSpotHealContract';
 import { persistRecentCommands, loadRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
 import type { Command } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
+import { hasCableProbe, openFindCablesIfFound, takeLastRemovedCablesCount, useFindCablesOpen } from '@/ui/canvas/findSpecksState';
+export const cableRequestKeyFor = (eligible: boolean, words: string, key: string | undefined): string | undefined =>
+  eligible && key && hasCableProbe() && isCableRemovalRequest(words) ? key : undefined;
 import { useInspectorEffectUndo } from '@/ui/panels/adjust/useInspectorEffectUndo';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
@@ -18,11 +22,15 @@ export interface AskEditorToolsProps {
   readonly alternative: boolean;
   readonly introduced?: boolean;
   readonly spotRequestKey?: string;
+  readonly cableRequestKey?: string;
+  readonly onCableMissed?: (key: string | null) => void;
   readonly onSpotComplete?: () => void;
 }
 
 /** The human click invokes the same live menu closure as Search Commands. */
-export function AskEditorTools({ commands, getCommands, composerRef, alternative, introduced, spotRequestKey, onSpotComplete }: AskEditorToolsProps) {
+export function AskEditorTools({
+  commands, getCommands, composerRef, alternative, introduced, spotRequestKey, cableRequestKey, onCableMissed, onSpotComplete,
+}: AskEditorToolsProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const documentId = useEditorStore(state => state.document?.id ?? null);
   const layerId = useEditorStore(state => state.activeLayerId);
@@ -31,14 +39,15 @@ export function AskEditorTools({ commands, getCommands, composerRef, alternative
   const [failed, setFailed] = useState(false);
   const [spotDraft, setSpotDraft] = useState<AskSpotDraftStatus | null>(null);
   const [spotReceipt, setSpotReceipt] = useState<{ command: Command; count: number } | null>(null);
+  const [cablePhase, setCablePhase] = useState<null | { kind: 'probing' } | { kind: 'found'; count: number } | { kind: 'cancelled' } | { kind: 'removed'; count: number; command: Command }>(null);
+  const cablesOpen = useFindCablesOpen(), wasCablesOpenRef = useRef(false);
   const spotHandoff = useRef<ReturnType<typeof armAskSpotHeal>>(null);
   const newestCommand = useEditorStore(state => state.history.undoStack.at(-1));
   const spotUndoHeld = useHeldAfterSwap(spotDraft?.marked ? 'keep' : spotReceipt && newestCommand === spotReceipt.command ? 'undo' : null);
-  const handledSpotRef = useRef<string | null>(null);
-  const getCommandsRef = useRef(getCommands);
-  getCommandsRef.current = getCommands;
-  const spotCompleteRef = useRef(onSpotComplete);
-  spotCompleteRef.current = onSpotComplete;
+  const handledSpotRef = useRef<string | null>(null), handledCableRef = useRef<string | null>(null);
+  const getCommandsRef = useRef(getCommands); getCommandsRef.current = getCommands;
+  const spotCompleteRef = useRef(onSpotComplete); spotCompleteRef.current = onSpotComplete;
+  const cableMissedRef = useRef(onCableMissed); cableMissedRef.current = onCableMissed;
   useEffect(() => {
     if (!spotRequestKey || handledSpotRef.current === spotRequestKey) return;
     const command = getCommandsRef.current().find(entry => entry.id === 'tool:heal' || entry.id === 'tool.heal');
@@ -55,6 +64,27 @@ export function AskEditorTools({ commands, getCommands, composerRef, alternative
       setSpotDraft(null);
     };
   }, [spotRequestKey]);
+  useEffect(() => {
+    if (!cableRequestKey) { setCablePhase(null); cableMissedRef.current?.(null); return; }
+    if (handledCableRef.current === cableRequestKey) return;
+    setCablePhase({ kind: 'probing' });
+    const controller = new AbortController();
+    void openFindCablesIfFound(controller.signal).then((count) => {
+      if (controller.signal.aborted) return;
+      handledCableRef.current = cableRequestKey;
+      setCablePhase(count > 0 ? { kind: 'found', count } : null);
+      cableMissedRef.current?.(count > 0 ? null : cableRequestKey);
+    });
+    return () => controller.abort();
+  }, [cableRequestKey]);
+  useEffect(() => {
+    const wasOpen = wasCablesOpenRef.current;
+    wasCablesOpenRef.current = cablesOpen;
+    if (!wasOpen || cablesOpen || (cablePhase?.kind !== 'found' && cablePhase?.kind !== 'cancelled')) return;
+    const removed = takeLastRemovedCablesCount(), topCommand = useEditorStore.getState().history.undoStack.at(-1);
+    if (removed && topCommand) setCablePhase({ kind: 'removed', count: removed, command: topCommand });
+    else if (cablePhase.kind === 'found') setCablePhase({ kind: 'cancelled' });
+  }, [cablesOpen, cablePhase]);
   const run = (id: string) => {
     const command = getCommands().find(entry => entry.id === id);
     if (!command?.enabled) return;
@@ -73,10 +103,30 @@ export function AskEditorTools({ commands, getCommands, composerRef, alternative
       if (!command.automation?.requiresInput && !command.managesFocusOnClose) composerRef.current?.focus({ preventScroll: true });
     } catch { setFailed(true); }
   };
-  const uniqueCommands = commands.filter((command, index) =>
-    commands.findIndex(other => other.title.trim().toLowerCase() === command.title.trim().toLowerCase()) === index);
-  if (uniqueCommands.length === 0 && !applied && !failed && !spotDraft && !(spotReceipt && newestCommand === spotReceipt.command)) return null;
+  const showCableProbing = cablePhase?.kind === 'probing';
+  const showCableOpenNote = cablePhase?.kind === 'found' && cablesOpen;
+  const showCableCancelled = cablePhase?.kind === 'cancelled' && !cablesOpen;
+  const showCableReceipt = cablePhase?.kind === 'removed' && newestCommand === cablePhase.command;
+  const uniqueCommands = commands.filter((command, index) => {
+    if ((showCableProbing || cablesOpen || showCableReceipt) && command.id === 'editor.filter.find-cables-and-wires') return false;
+    return commands.findIndex(other => other.title.trim().toLowerCase() === command.title.trim().toLowerCase()) === index;
+  });
+  if (uniqueCommands.length === 0 && !applied && !failed && !spotDraft && !showCableProbing && !showCableOpenNote && !showCableCancelled && !showCableReceipt && !(spotReceipt && newestCommand === spotReceipt.command)) return null;
   return <div ref={rootRef} className="grid min-w-0 gap-2" data-ask-editor-tools="true">
+    {showCableProbing ? <p role="status" className="text-[12px] leading-5 text-secondary" data-ask-cables-probing="true">Looking for cables and wires…</p> : null}
+    {showCableOpenNote ? <p role="status" className="text-[12px] leading-5 text-primary" data-ask-cables-found={cablePhase.count}>
+      {cablePhase.count === 1 ? 'Found 1 cable on the photo. Click it to leave it out, or press Remove.' : `Found ${cablePhase.count.toLocaleString('en-US')} cables on the photo. Click any to leave it out, or press Remove.`}
+    </p> : null}
+    {showCableCancelled ? <p role="status" className="text-[12px] leading-5 text-secondary" data-ask-cables-cancelled="true">No cables were removed.</p> : null}
+    {showCableReceipt ? <p className="flex flex-wrap items-center gap-2 text-[12px] leading-5 text-secondary" data-ask-cables-removed={cablePhase.count}>
+      {cablePhase.count === 1 ? 'Removed 1 cable.' : `Removed ${cablePhase.count.toLocaleString('en-US')} cables.`}
+      <button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
+        if (openTextEditRefusesUndo()) return;
+        if (useEditorStore.getState().history.undoStack.at(-1) === cablePhase.command) { useEditorStore.getState().undo(); spotCompleteRef.current?.(); }
+        setCablePhase({ kind: 'cancelled' });
+        composerRef.current?.focus({ preventScroll: true });
+      }}>{ASK_COPY.undoKeep}</button>
+    </p> : null}
     {spotDraft ? <>
       <p role="status" className="text-[12px] leading-5 text-primary">
         {spotDraft.marked === 0 ? ASK_COPY.clickSpot : spotDraft.marked === SPOT_HEAL_MAX_POINTS
@@ -105,7 +155,7 @@ export function AskEditorTools({ commands, getCommands, composerRef, alternative
         }}>{ASK_COPY.discard}</button>
       </div>
     </> : uniqueCommands.length > 0 ? <>
-      {!introduced ? <p className="text-[12px] leading-5 text-secondary">{alternative ? ASK_COPY.editorToolsAlternative : ASK_COPY.editorTools}</p> : null}
+      {!introduced && !showCableOpenNote && !showCableCancelled && !showCableProbing ? <p className="text-[12px] leading-5 text-secondary">{alternative ? ASK_COPY.editorToolsAlternative : ASK_COPY.editorTools}</p> : null}
       <div className="flex min-w-0 flex-wrap gap-2">
         {uniqueCommands.map(command => <div key={command.id} className="grid max-w-full gap-1">
           <button type="button" className={`${ASK_CONTROL_CLASS} max-w-full whitespace-normal break-words text-left`}

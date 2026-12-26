@@ -722,6 +722,32 @@ describe('Sky moods', () => {
     expect(keptSkyMood({ ...worked, layers: hidden })).toBeNull();
   });
 
+  it('recovers chosen sky sliders after reopening without the in-memory choice cache', () => {
+    const { base, sky, land8 } = photoWithSky(32, 24);
+    const plan = buildSkyMoodPlan({
+      document: base, sky, land8, mood: 'golden', strength: 0.35, landLight: 0.8, ids: createSkyMoodLayerIds(),
+    });
+    // Simulate reopening in a fresh session: renewed layer ids and a fresh area id suffix absent from the in-memory cache.
+    const reopened: Document = {
+      ...plan.after,
+      layers: plan.after.layers.map((layer) => ({
+        ...layer,
+        id: `reopened-${layer.id}`,
+        parentId: layer.parentId ? `reopened-${layer.parentId}` : null,
+        effects: layer.effects.map((node) => (node.area
+          ? { ...node, area: { ...node.area, id: `${node.area.id}-reopened` } }
+          : node)),
+      })),
+    };
+    expect(keptSkyMood(reopened)?.choice).toEqual({ mood: 'golden', strength: 0.35, landLight: 0.8 });
+
+    // Preview slider drags reuse a single horizon area instead of allocating a new mask per step.
+    const previewA = buildSkyMoodPlan({ document: base, mood: 'golden', strength: 0.2, landLight: 0.3, sky, land8, ids: createSkyMoodLayerIds('p'), preview: true });
+    const previewB = buildSkyMoodPlan({ document: base, mood: 'evening', strength: 0.9, landLight: 0.7, sky, land8, ids: createSkyMoodLayerIds('p'), preview: true });
+    const areaOf = (doc: Document) => doc.layers.flatMap((layer) => layer.effects).find((node) => node.area)?.area;
+    expect(areaOf(previewA.after)).toBe(areaOf(previewB.after));
+  });
+
   it('fits on a 24-megapixel photo in the browser, and says so before it takes memory when a photo is too large', () => {
     const admits = (w: number, h: number) => {
       const photo = photoWithSky(w, h);

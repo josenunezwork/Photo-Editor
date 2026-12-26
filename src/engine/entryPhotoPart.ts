@@ -3,7 +3,7 @@ import type { Layer } from '@/model/Layer';
 import { buildLayerSequence, type LayerSequenceEntry } from '@/model/LayerClipping';
 
 import { BLEND_F, getBlendModeDefinition } from './blendModes';
-import { passThroughGroupEligible } from './groupCompositing';
+import { passThroughGroupEligible, passThroughGroupNeedsMix } from './groupCompositing';
 import { styledPhotoPart, type PhotoPart, type StylePart } from './layerPhotoPart';
 import { isStyleBeyondRim } from './rimPainter';
 
@@ -74,9 +74,12 @@ export function entryReach(entry: LayerSequenceEntry, document: Document, source
     // They are made on the whole photo, and may reach all of it.
     if (layer.effects.some((effect) => effect.enabled)) return null;
     const children = document.layers.filter((child) => child.parentId === layer.id);
+    const eligible = passThroughGroupEligible(layer, 'full', children);
+    // A pass-through group's mask varies coverage across the whole photo, so any pixel's rounding may move when it changes.
+    if (eligible && layer.hasMask && layer.maskEnabled) return null;
     const inside = sequenceReach(children, document, sources);
-    // A mask or Blend If ends drawing through: the group is then laid over the photo as one picture.
-    const through = entry.kind === 'layer' && passThroughGroupEligible(layer, 'full', children);
+    // Opacity, a mask or Blend If ends direct pass-through: the group is then mixed or laid over the photo as one step.
+    const through = entry.kind === 'layer' && eligible && !passThroughGroupNeedsMix(layer);
     return inside && { part: inside.part, beyond: `${entry.kind}[${through ? 'through' : mode}:${inside.beyond}]` };
   }
   if (layer.type !== 'raster') return null;

@@ -18,7 +18,7 @@ import { Check, ChevronDown, ChevronRight, ChevronUp } from 'lucide-react';
 import { Tooltip } from './Tooltip';
 import { escapeClearsFilter, MENU_FILTER_ROWS, MenuFilterEmpty, MenuFilterLine, menuFilterFind, menuFilterWords, useMenuFilter, type MenuFilter } from './menuFilter';
 import { MenuIcon, MenuKeys, MenuPicture, MenuReason } from './menuParts';
-import { MENU_GROUP_LABEL_CLASS, MENU_MOTION_CLASS, MENU_ROW_DIM_CLASS, MENU_SEPARATOR_CLASS } from './menuStyles';
+import { MENU_GROUP_LABEL_CLASS, MENU_MOTION_CLASS, MENU_ROW_DIM_CLASS, MENU_SEPARATOR_CLASS, POPOVER_COLLISION_PADDING } from './menuStyles';
 import {
   selectDisabledTriggerLabel,
   selectDisplayLabel,
@@ -396,7 +396,7 @@ export function Select({
             onPointerMoveCapture={
               previewEnabled ? recordPointerModality : undefined
             }
-            collisionPadding={8}
+            collisionPadding={POPOVER_COLLISION_PADDING}
             onEscapeKeyDown={(event) => { escapeClearsFilter(filterRef, event); }}
             position="popper"
             sideOffset={4}

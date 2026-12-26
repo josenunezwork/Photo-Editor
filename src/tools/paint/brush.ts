@@ -75,6 +75,8 @@ interface StrokeCoverageBacking {
   readonly subtileBounds: Map<number, SubtileBounds>;
   /** Set at stroke start; every deferred dab of the stroke is clipped by it. */
   selectionClip: StrokeSelectionClip | null;
+  /** Optional per-pixel multiplier (0..1) applied when reading coverage, e.g. Steady edge-keep. */
+  coverageMask: ((x: number, y: number) => number) | null;
 }
 
 const strokeCoverageBackings = new WeakMap<BrushStroke, StrokeCoverageBacking>();
@@ -98,6 +100,7 @@ function createStrokeCoverageBacking(width: number, height: number): StrokeCover
       deferredDabCursor: 0,
       subtileBounds: new Map<number, SubtileBounds>(),
       selectionClip: null,
+      coverageMask: null,
     };
   }
   return {
@@ -115,6 +118,7 @@ function createStrokeCoverageBacking(width: number, height: number): StrokeCover
     deferredDabCursor: 0,
     subtileBounds: new Map<number, SubtileBounds>(),
     selectionClip: null,
+    coverageMask: null,
   };
 }
 
@@ -567,8 +571,47 @@ function backingForEachAllocatedTile(
   }
 }
 
+/** Attach or clear an edge-keep multiplier read by `strokeCoverageSource` without altering raw dabs. */
+export function setStrokeCoverageMask(stroke: BrushStroke, mask: ((x: number, y: number) => number) | null): void {
+  const backing = strokeCoverageBackings.get(stroke);
+  if (!backing) return;
+  backing.coverageMask = mask;
+  if (mask) backing.subtileBoundsAuthoritative = false;
+}
+
 export function strokeCoverageSource(stroke: BrushStroke): Float32Array | StrokeCoverageReader {
   const backing = strokeCoverageBackings.get(stroke);
+  if (backing?.coverageMask) {
+    const mask = backing.coverageMask;
+    const maskedAt = (x: number, y: number): number => {
+      const raw = backingCoverageAt(backing, x, y);
+      if (raw <= 0) return 0;
+      const m = mask(x, y);
+      return m <= 0 ? 0 : m >= 1 ? raw : raw * m;
+    };
+    if (!backing.flat && backing.tiles) {
+      let scratch: Float32Array | null = null;
+      const reader: TiledStrokeCoverageReader = {
+        width: backing.width, height: backing.height, coverageAt: maskedAt,
+        forEachAllocatedTile: (rect, visit) => backingForEachAllocatedTile(backing, rect, (x0, y0, x1, y1, tile, stride, tileX, tileY) => {
+          const buf = (scratch ??= new Float32Array(SPARSE_COVERAGE_TILE_SIZE * SPARSE_COVERAGE_TILE_SIZE));
+          let any = false;
+          for (let y = y0; y < y1; y += 1) {
+            const row = (y - tileY) * stride;
+            for (let x = x0; x < x1; x += 1) {
+              const idx = row + (x - tileX), raw = tile[idx] ?? 0, v = raw > 0 ? raw * Math.min(1, Math.max(0, mask(x, y))) : 0;
+              buf[idx] = v; if (v > 0) any = true;
+            }
+          }
+          if (any) visit(x0, y0, x1, y1, buf, stride, tileX, tileY);
+        }),
+        rectHasCoverage: (rx, ry, rw, rh) => backingRectHasCoverage(backing, rx, ry, rw, rh),
+        rectCoverageBounds: (rx, ry, rw, rh) => backingRectCoverageBounds(backing, rx, ry, rw, rh),
+      };
+      return reader;
+    }
+    return { width: backing.width, height: backing.height, coverageAt: maskedAt };
+  }
   if (backing && !backing.flat && backing.tiles) {
     const reader: TiledStrokeCoverageReader = {
       width: backing.width,

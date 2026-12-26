@@ -164,6 +164,11 @@ export interface ToolOptionsState {
   marqueeFixedWidth: number;
   marqueeFixedHeight: number;
   lassoMode: LassoMode;
+  lassoSteady?: boolean;
+  brushSteady?: boolean;
+  eraserSteady?: boolean;
+  dodgeBurnSteady?: boolean;
+  spongeSteady?: boolean;
   magneticContrast: number;
   magneticSampleMerged: boolean;
   featherRadius: number;
