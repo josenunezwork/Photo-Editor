@@ -1,5 +1,6 @@
 import type { OpCategory } from '@/engine/ops/registry';
 import { openAnotherSize, updateSizes } from '@/lib/shell/anotherSizeState';
+import { openCleanPage } from '@/lib/shell/cleanPageState';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { requestShopReady } from '@/lib/shell/shopReadyState';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
@@ -117,6 +118,15 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
           { label: 'Surface Blur…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'surfaceBlur', 'Surface Blur') },
           denoiseItem,
           { label: 'Retinex (MSRCR)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'retinexImage', 'Retinex (MSRCR)') },
+          {
+            label: 'Clean Up a Page…',
+            commandId: 'editor.image.clean-up-page',
+            opensDialog: true,
+            sideEffect: 'reversible-edit',
+            disabled: !hasDocument,
+            disabledReason: !hasDocument ? noDocumentReason : undefined,
+            onSelect: openCleanPage,
+          },
           { label: 'Edge-Preserving Smooth (Anisotropic)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'anisotropicSmooth', 'Edge-Preserving Smooth (Anisotropic)') },
           { label: 'Total Variation Denoise…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'tvDenoise', 'Total Variation Denoise') },
           { label: 'Median Filter…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'medianDenoise', 'Median Filter') },

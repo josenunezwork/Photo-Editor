@@ -38,6 +38,7 @@ photo filters always work on the whole layer, and their window says so.
 | Dust and small scratches | **Edit ▸ Find Specks…** ([how](painting.md#take-something-away)) |
 | Less haze in the distance | **Dehaze…**; slide left to add soft haze |
 | A photo that is bright on one side and dark on the other | **Even Out Lighting…** |
+| A photographed letter, receipt, drawing or whiteboard | **Clean Up a Page…**; drag corners, pick a look, keep as a layer or save as PDF |
 | More detail in flat, gray places | **Local Contrast…** |
 | Smooth surfaces with sharp edges | **Surface Blur…** or **Edge-Preserving Smooth…** |
 | Single wrong pixels | **Remove Specks…** |

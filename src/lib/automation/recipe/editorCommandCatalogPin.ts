@@ -169,6 +169,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Image', id: 'editor.image.canvas-size', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Canvas Size' },
   { group: 'Image', id: 'editor.image.channel-mixer', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Channel Mixer' },
   { group: 'Image', id: 'editor.image.clarity', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Clarity' },
+  { group: 'Image', id: 'editor.image.clean-up-page', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Clean Up a Page' },
   { group: 'Image', id: 'editor.image.cmyk-halftone', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'CMYK Halftone' },
   { group: 'Image', id: 'editor.image.color-balance', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Color Balance' },
   { group: 'Image', id: 'editor.image.color-fill', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Color Fill' },

@@ -38,6 +38,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-duplicate-photo': ['src/ui/canvas/hooks/duplicateDocument.ts'],
   // The Canvas Size window (`menu-rare-canvas-dialogs`), Another Size and a recorded crop read it.
   'menu-rare-canvas-frame': ['src/lib/document/canvasFrame.ts'],
+  // Shared TIFF/HEIC/RAW photo file normalization and tiny RGBA thumbnail helper for rare multi-photo dialogs.
+  'menu-rare-browser-photo': ['src/ui/dialogs/prepareBrowserPhotoFile.ts'],
   // Edit ▸ Combine Group Photos: its window, and the host of its worker.
   'menu-rare-combine-group': [
     'src/lib/combineGroup/combineGroupProtocol.ts',
@@ -47,5 +49,18 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/CombineGroupPickStage.tsx',
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
+  ],
+  // Image ▸ Repair & Detail ▸ Clean Up a Page: its window, page geometry/lighting helpers, and worker client.
+  'menu-rare-clean-page': [
+    'src/lib/pixelOps/cleanPageProtocol.ts',
+    'src/lib/pixelOps/cleanPageWorkerClient.ts',
+    'src/lib/pixelOps/pageClean.ts',
+    'src/lib/pixelOps/pageGeometry.ts',
+    'src/ui/canvas/clean-page-lazy/CleanPageCornerStage.tsx',
+    'src/ui/canvas/clean-page-lazy/CleanPageDialog.tsx',
+    'src/ui/canvas/clean-page-lazy/CleanPagePreviewPane.tsx',
+    'src/ui/canvas/clean-page-lazy/CleanPageStrip.tsx',
+    'src/ui/canvas/clean-page-lazy/cleanPageCommit.ts',
+    'src/ui/canvas/clean-page-lazy/cleanPageCopy.ts',
   ],
 } as const;

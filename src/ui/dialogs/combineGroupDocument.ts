@@ -6,11 +6,6 @@
 import type { SimilarityTransform } from '@/lib/combineGroup/alignGroupPhotos';
 import type { BuiltFullResGroup } from '@/lib/combineGroup/combineGroupWorkerClient';
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
-import { decodeImageInWorker } from '@/lib/image/decodeWorkerClient';
-import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
-import { toBrowserDecodableImageFile } from '@/lib/image/foreignImageFormat';
-import { isTiffSignature } from '@/lib/image/openableImageFile';
-import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { createDocument, type Document as EditorDocument } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -18,6 +13,9 @@ import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import { COMBINE_GROUP_COPY as COPY } from './combineGroupPhotosCopy';
+import { prepareBrowserPhotoFile, rgbaToDataUrl } from './prepareBrowserPhotoFile';
+
+export { prepareBrowserPhotoFile as prepareGroupPhotoFile, rgbaToDataUrl };
 
 /** Maps a spot from `refIndex` full-res coordinates into a chosen base shot's native full-res coordinates. */
 export function refSpotToBase(
@@ -64,91 +62,6 @@ export function basePointToRef(
     y: ib * dx + ia * dy + ity + refH * 0.5,
     scale: Math.sqrt(det),
   };
-}
-
-/**
- * Normalizes any photo file off the main thread so `combineGroupPhotos.worker.ts` can read it with `createImageBitmap`:
- * - HEIC/HEIF/HIF, camera RAW (DNG/NEF/ARW), and XMP-oriented JPEG go through `toBrowserDecodableImageFile`.
- * - Classic TIFFs are decoded via `decodeImageInWorker` (with Orientation + ICC applied) and encoded to lossless PNG.
- * Browser-native JPEG/PNG/WebP/AVIF/GIF/BMP files pass straight through unchanged.
- */
-export async function prepareGroupPhotoFile(file: File, signal: AbortSignal): Promise<File> {
-  if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-  const browserFile = await toBrowserDecodableImageFile(file, { systemImage: getPlatformHost().image });
-  if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-
-  if (browserFile.size < 8) return browserFile;
-  const head = new Uint8Array(await browserFile.slice(0, 4).arrayBuffer());
-  if (!isTiffSignature(head)) return browserFile;
-
-  const fastDims = await probeImageDimensionsFast(browserFile);
-  const bytes = new Uint8Array(await browserFile.arrayBuffer());
-  if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-  const dims = fastDims ?? (await import('@/lib/image/tiffDecoder')).readTiffDimensions(bytes);
-
-  const surface = await decodeImageInWorker({
-    file: browserFile,
-    width: dims.width,
-    height: dims.height,
-    resized: false,
-    preview: false,
-    bytes,
-  });
-  if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-
-  let pixels: { readonly width: number; readonly height: number; readonly data: Uint8Array };
-  if (surface?.pixels) {
-    pixels = surface.pixels;
-  } else if (surface?.bitmap) {
-    const canvas = new OffscreenCanvas(dims.width, dims.height);
-    const ctx = canvas.getContext('2d', { colorSpace: 'srgb' });
-    if (!ctx) {
-      if ('close' in surface.bitmap && typeof surface.bitmap.close === 'function') surface.bitmap.close();
-      throw new Error(`Could not read "${file.name}".`);
-    }
-    try {
-      ctx.drawImage(surface.bitmap as CanvasImageSource, 0, 0, dims.width, dims.height);
-    } finally {
-      if ('close' in surface.bitmap && typeof surface.bitmap.close === 'function') surface.bitmap.close();
-    }
-    const blob = await canvas.convertToBlob({ type: 'image/png' });
-    if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-    return new File([blob], file.name, { type: 'image/png', lastModified: file.lastModified });
-  } else {
-    const { decodeTiff } = await import('@/lib/image/tiffDecoder');
-    const decoded = decodeTiff(bytes);
-    pixels = { width: decoded.width, height: decoded.height, data: decoded.data };
-  }
-
-  let pngBlob: Blob;
-  try {
-    if (typeof Worker !== 'undefined') {
-      const { encodeCancelableInWorker } = await import('@/lib/export/encoderWorker');
-      pngBlob = await encodeCancelableInWorker(pixels, { format: 'png', omitColorProfile: true }, signal, true);
-    } else {
-      const { encodeRgba8PngFast } = await import('@/lib/export/pngWriter');
-      pngBlob = await encodeRgba8PngFast(pixels);
-    }
-  } catch (error) {
-    if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-    throw error;
-  }
-  if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-  return new File([pngBlob], file.name, { type: 'image/png', lastModified: file.lastModified });
-}
-
-/** Renders straight sRGB RGBA bytes into a PNG data URL for tiny spot/base thumbnails. */
-export function rgbaToDataUrl(rgba: Uint8Array | ArrayBuffer, width: number, height: number): string {
-  const bytes = rgba instanceof Uint8Array ? rgba : new Uint8Array(rgba);
-  const canvas = globalThis.document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d', { colorSpace: 'srgb' });
-  if (!ctx) return '';
-  const copy = new Uint8ClampedArray(width * height * 4);
-  copy.set(bytes.subarray(0, copy.length));
-  ctx.putImageData(new ImageData(copy, width, height), 0, 0);
-  return canvas.toDataURL('image/png');
 }
 
 /**
