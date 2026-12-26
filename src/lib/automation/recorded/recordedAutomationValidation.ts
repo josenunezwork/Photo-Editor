@@ -394,14 +394,18 @@ function parsePutOn(value: unknown, path: string, step: AutomationRecipeStep): R
 
 function parseLookLeft(value: unknown, path: string, step: AutomationRecipeStep): RecordedLookLeftV1 {
   if (step.type !== 'apply-look-preset' || step.snapshot !== undefined) refuse(path, 'belongs to a Look.');
-  const rec = exact(value, path, [], ['strength', 'parts']);
+  const rec = exact(value, path, [], ['strength', 'parts', 'revision']);
   const parts = rec.parts === undefined ? null : list(rec.parts, path + '.parts', LIMITS.maxLookParts).map((entry, index): RecordedLookPartV1 => {
     const here = path + '.parts[' + index.toString() + ']', part = exact(entry, here, ['at', 'node']), at = int(part.at, here + '.at', 0, LIMITS.maxLookParts - 1);
     if (part.node === null) return { at, node: null };
     const layer = parseRoleLayerLiteral({ id: 'part', kind: 'adjust', intent: 'Part of a Look', where: { role: 'full-frame' }, node: part.node }, here + '.node');
     return { at, node: layer.kind === 'adjust' ? layer.node : null };
   });
-  return { ...(rec.strength !== undefined ? { strength: finite(rec.strength, path + '.strength', 0, 1) } : {}), ...(parts ? { parts } : {}) };
+  return {
+    ...(rec.strength !== undefined ? { strength: finite(rec.strength, path + '.strength', 0, 1) } : {}),
+    ...(parts ? { parts } : {}),
+    ...(rec.revision !== undefined ? { revision: int(rec.revision, path + '.revision', 1, 100) } : {}),
+  };
 }
 
 function parseShape(value: unknown, path: string): RecordedShapeV1 {

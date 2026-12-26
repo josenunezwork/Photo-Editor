@@ -19,7 +19,7 @@
  * The result is then generalized by `generalizeRecordedV1`.
  */
 
-import { getPreset, loadCustomPresets } from '@/engine/ops/presets';
+import { BUILTIN_LOOK_REVISION, getPreset, loadCustomPresets } from '@/engine/ops/presets';
 import type { GeneralizeLayerProgramInput } from '@/lib/automation/generalImage/roleProgram';
 import type { RoleLayer } from '@/lib/automation/generalImage/roleProgramTypes';
 import type { AdjustmentNodeValue } from '@/lib/automation/generalImage/layerProgramTypes';
@@ -359,8 +359,10 @@ export function recordedFromHistoryV1(
         steps.push({ ...cannotRepeat(id, historyIndex, producer), say: historyStepSay(step) + ': ' + INEXACT_SAY.layer });
         return;
       }
+      const builtInLook = step.type === 'apply-look-preset' && step.snapshot === undefined && getPreset(step.presetId)
+        ? { look: { revision: BUILTIN_LOOK_REVISION } } : {};
       steps.push(documentStepOk(step)
-        ? { id, say: historyStepSay(step), from: { historyIndex, producer }, kind: 'document', literal: step, binding: { kind: 'literal' }, status: 'decided' }
+        ? { id, say: historyStepSay(step), from: { historyIndex, producer }, kind: 'document', literal: step, ...builtInLook, binding: { kind: 'literal' }, status: 'decided' }
         : cannotRepeat(id, historyIndex, producer));
       return;
     }

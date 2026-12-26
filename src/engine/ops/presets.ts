@@ -106,9 +106,10 @@ export function instantiateOpPresetNodes(
   instanceKey: string,
   statistics?: LookPhotoAdaptation | null,
   strength = 1,
+  isBuiltIn?: boolean,
 ): AdjustmentNode[] {
   const fade = Number.isFinite(strength) ? Math.min(1, Math.max(0, strength)) : 1;
-  const builtin = OP_PRESETS.some(entry => entry.id === preset.id && JSON.stringify(entry.nodes) === JSON.stringify(preset.nodes));
+  const builtin = isBuiltIn ?? OP_PRESETS.some(entry => entry.id === preset.id && JSON.stringify(entry.nodes) === JSON.stringify(preset.nodes));
   return preset.nodes
     .filter(isSupportedOpPresetNode)
     .map((entry, index) => {
@@ -213,6 +214,28 @@ export function opPresetButtonMeta(preset: Pick<OpPreset, 'label' | 'nodes'>, ca
   };
 }
 
+/** Bumped when built-in Looks are retuned so earlier recorded steps keep the settings they were recorded with. */
+export const BUILTIN_LOOK_REVISION = 2;
+
+const presetCurvePoints = (prefix: string, points: readonly (readonly [number, number])[]) =>
+  points.map(([x, y], index) => ({ id: `${prefix}-${index.toString()}`, x, y }));
+
+function presetCurves(
+  prefix: string,
+  channels: Partial<Record<'value' | 'red' | 'green' | 'blue', readonly (readonly [number, number])[]>>,
+): Record<string, AdjustmentParamValue> {
+  return {
+    space: 'perceptual',
+    curves: {
+      value: presetCurvePoints(`${prefix}-v`, channels.value ?? [[0, 0], [1, 1]]),
+      red: presetCurvePoints(`${prefix}-r`, channels.red ?? [[0, 0], [1, 1]]),
+      green: presetCurvePoints(`${prefix}-g`, channels.green ?? [[0, 0], [1, 1]]),
+      blue: presetCurvePoints(`${prefix}-b`, channels.blue ?? [[0, 0], [1, 1]]),
+      alpha: presetCurvePoints(`${prefix}-a`, [[0, 0], [1, 1]]),
+    },
+  };
+}
+
 /**
  * One-click looks built entirely from the non-destructive op graph. Each preset appends a configured
  * stack of adjustment nodes to the active layer (as a single undoable command).
@@ -222,27 +245,57 @@ export const OP_PRESETS: OpPreset[] = [
     id: 'vivid',
     label: 'Vivid',
     nodes: [
-      { type: 'vibrance', params: { vibrance: 0.4, saturation: 0.1 } },
-      { type: 'brightness-contrast', params: { contrast: 0.12 } },
+      {
+        type: 'hue-saturation',
+        params: {
+          hue: [0, 0, 0, 0, 0, 0, 0],
+          saturation: [0.05, -0.09, -0.05, 0.28, 0.34, 0.34, 0.26],
+          lightness: [0, 0, 0, 0, 0, 0, 0],
+          overlap: 0.5,
+        },
+      },
+      {
+        type: 'curves',
+        params: presetCurves('vivid', {
+          value: [[0, 0.012], [0.18, 0.115], [0.46, 0.445], [0.74, 0.785], [0.90, 0.92], [1, 0.992]],
+        }),
+      },
+      { type: 'clarity', params: { amount: 0.22, radius: 36 } },
     ],
   },
   {
     id: 'dramatic',
     label: 'Dramatic',
     nodes: [
-      { type: 'brightness-contrast', params: { contrast: 0.22 } },
-      { type: 'vibrance', params: { vibrance: 0.25 } },
-      { type: 'sharpen', params: { stdDev: 0.9, scale: 0.8, threshold: 0 } },
-      { type: 'vignette', params: { amount: -0.4, midpoint: 0.55, roundness: 0.5, feather: 0.5 } },
+      {
+        type: 'curves',
+        params: presetCurves('dramatic', {
+          value: [[0, 0.018], [0.16, 0.118], [0.38, 0.32], [0.70, 0.74], [0.90, 0.915], [1, 0.992]],
+        }),
+      },
+      { type: 'vibrance', params: { vibrance: 0.16, saturation: -0.04 } },
+      { type: 'sharpen', params: { stdDev: 0.9, scale: 0.7, threshold: 0 } },
+      { type: 'vignette', params: { amount: -0.42, midpoint: 0.52, roundness: 0.5, feather: 0.5 } },
     ],
   },
   {
     id: 'warm-sunset',
     label: 'Warm Sunset',
     nodes: [
-      { type: 'color-temperature', params: { temperature: 0.5, tint: 0.1 } },
-      { type: 'vibrance', params: { vibrance: 0.3 } },
-      { type: 'vignette', params: { amount: -0.3, feather: 0.6 } },
+      {
+        type: 'color-balance',
+        params: { cyanRed: [0.03, 0.05, 0.08], magentaGreen: [-0.01, -0.01, -0.02], yellowBlue: [-0.03, -0.06, -0.11], preserveLuminosity: true },
+      },
+      {
+        type: 'curves',
+        params: presetCurves('warm-sunset', {
+          value: [[0, 0.02], [0.25, 0.24], [0.55, 0.57], [0.86, 0.86], [1, 0.975]],
+          red: [[0, 0.006], [0.5, 0.51], [0.92, 0.935], [1, 0.982]],
+          blue: [[0, 0.005], [0.5, 0.478], [0.92, 0.892], [1, 0.94]],
+        }),
+      },
+      { type: 'vibrance', params: { vibrance: 0.04, saturation: -0.05 } },
+      { type: 'vignette', params: { amount: -0.28, feather: 0.6 } },
     ],
   },
   {
@@ -251,10 +304,18 @@ export const OP_PRESETS: OpPreset[] = [
     nodes: [
       {
         type: 'color-balance',
-        params: { cyanRed: [-0.15, 0, 0.12], magentaGreen: [0, 0, 0], yellowBlue: [0.2, 0.05, -0.12], preserveLuminosity: true },
+        params: { cyanRed: [-0.12, 0.01, 0.03], magentaGreen: [0.01, 0, 0], yellowBlue: [0.14, -0.01, -0.03], preserveLuminosity: true },
       },
-      { type: 'vibrance', params: { vibrance: 0.15, saturation: -0.1 } },
-      { type: 'vignette', params: { amount: -0.35, feather: 0.5 } },
+      {
+        type: 'curves',
+        params: presetCurves('cool-cinema', {
+          value: [[0, 0.024], [0.24, 0.215], [0.55, 0.555], [0.84, 0.85], [1, 0.985]],
+          red: [[0, 0.005], [0.28, 0.265], [0.58, 0.585], [1, 0.992]],
+          blue: [[0, 0.045], [0.30, 0.325], [0.60, 0.60], [1, 0.985]],
+        }),
+      },
+      { type: 'vibrance', params: { vibrance: 0.1, saturation: -0.02 } },
+      { type: 'vignette', params: { amount: -0.32, feather: 0.55 } },
     ],
   },
   {
@@ -280,11 +341,19 @@ export const OP_PRESETS: OpPreset[] = [
     id: 'portra-soft',
     label: 'Portra Soft',
     nodes: [
-      { type: 'exposure', params: { exposure: 0.22, blackLevel: 0 }, opacity: 0.85 },
-      { type: 'color-temperature', params: { temperature: 0.18, tint: 0.04 } },
-      { type: 'vibrance', params: { vibrance: 0.22, saturation: -0.04 } },
+      { type: 'exposure', params: { exposure: 0.05, blackLevel: 0 }, opacity: 0.85 },
+      {
+        type: 'curves',
+        params: presetCurves('portra-soft', {
+          value: [[0, 0.042], [0.25, 0.28], [0.55, 0.59], [0.85, 0.865], [1, 0.968]],
+          red: [[0, 0.02], [0.5, 0.525], [1, 0.985]],
+          green: [[0, 0.015], [0.5, 0.51], [1, 0.975]],
+          blue: [[0, 0.025], [0.5, 0.48], [1, 0.95]],
+        }),
+      },
+      { type: 'vibrance', params: { vibrance: 0.14, saturation: -0.06 } },
       { type: 'clarity', params: { amount: -0.18, radius: 42 }, opacity: 0.75 },
-      { type: 'film-grain', params: { intensity: 0.08, size: 1.1, monochrome: true }, opacity: 0.7 },
+      { type: 'film-grain', params: { intensity: 0.07, size: 1.1, monochrome: true, evenGrain: 1 }, opacity: 0.65 },
       { type: 'vignette', params: { amount: -0.18, midpoint: 0.58, roundness: 0.45, feather: 0.65 } },
     ],
   },
@@ -310,8 +379,17 @@ export const OP_PRESETS: OpPreset[] = [
     id: 'dreamy-glow',
     label: 'Dreamy Glow',
     nodes: [
-      { type: 'glow', params: { radius: 14, strength: 0.8, threshold: 0.35 } },
-      { type: 'vibrance', params: { vibrance: 0.2 } },
+      { type: 'clarity', params: { amount: -0.24, radius: 34 }, opacity: 0.65 },
+      { type: 'glow', params: { radius: 18, strength: 0.5, threshold: 0.42 }, opacity: 0.72 },
+      {
+        type: 'curves',
+        params: presetCurves('dreamy-glow', {
+          value: [[0, 0.042], [0.25, 0.275], [0.60, 0.625], [0.85, 0.855], [1, 0.968]],
+          red: [[0, 0.012], [0.5, 0.515], [1, 0.978]],
+          blue: [[0, 0.02], [0.5, 0.5], [1, 0.955]],
+        }),
+      },
+      { type: 'vibrance', params: { vibrance: 0.1, saturation: -0.04 } },
     ],
   },
   {
@@ -320,91 +398,165 @@ export const OP_PRESETS: OpPreset[] = [
     nodes: [
       {
         type: 'color-balance',
-        params: { cyanRed: [0.1, 0.05, -0.1], magentaGreen: [-0.05, 0.02, 0.06], yellowBlue: [-0.12, 0, 0.15], preserveLuminosity: true },
+        params: { cyanRed: [-0.08, 0.05, -0.09], magentaGreen: [0.05, -0.02, 0.06], yellowBlue: [0.08, -0.06, 0.08], preserveLuminosity: true },
       },
-      { type: 'vibrance', params: { vibrance: 0.35, saturation: 0.1 } },
-      { type: 'brightness-contrast', params: { contrast: 0.15 } },
+      {
+        type: 'curves',
+        params: presetCurves('cross-process', {
+          value: [[0, 0.025], [0.22, 0.19], [0.75, 0.79], [1, 0.965]],
+          green: [[0, 0.02], [0.5, 0.52], [1, 0.98]],
+          blue: [[0, 0.06], [0.5, 0.48], [1, 0.945]],
+        }),
+      },
+      { type: 'vibrance', params: { vibrance: 0.06, saturation: -0.06 } },
     ],
   },
   {
     id: 'teal-orange',
     label: 'Teal & Orange',
     nodes: [
-      { type: 'split-toning', opacity: .45, params: { shadowColor: '#0e3b4a', highlightColor: '#ffb066', balance: 0, amount: 0.6 } },
-      { type: 'vibrance', params: { vibrance: 0.2 } },
-      { type: 'clarity', params: { amount: 0.25, radius: 40 } },
-      { type: 'vignette', params: { amount: -0.3, feather: 0.5 } },
+      { type: 'split-toning', opacity: 0.35, params: { shadowColor: '#0e4a5c', highlightColor: '#f5b87a', balance: -0.05, amount: 0.55 } },
+      {
+        type: 'curves',
+        params: presetCurves('teal-orange', {
+          value: [[0, 0.02], [0.22, 0.21], [0.75, 0.76], [1, 0.975]],
+          red: [[0, 0], [0.26, 0.245], [0.55, 0.56], [0.78, 0.80], [1, 0.988]],
+          blue: [[0, 0.045], [0.26, 0.295], [0.50, 0.495], [0.78, 0.74], [1, 0.955]],
+        }),
+      },
+      { type: 'clarity', params: { amount: 0.22, radius: 40 } },
+      { type: 'vignette', params: { amount: -0.28, feather: 0.52 } },
     ],
   },
   {
     id: 'bleach-bypass',
     label: 'Bleach Bypass',
     nodes: [
-      { type: 'vibrance', params: { saturation: -0.55 } },
-      { type: 'brightness-contrast', params: { contrast: 0.3 } },
-      { type: 'clarity', params: { amount: 0.4, radius: 30 } },
+      { type: 'vibrance', params: { saturation: -0.58 } },
+      {
+        type: 'curves',
+        params: presetCurves('bleach-bypass', {
+          value: [[0, 0.018], [0.20, 0.125], [0.48, 0.415], [0.76, 0.74], [0.91, 0.90], [1, 0.992]],
+          blue: [[0, 0.024], [0.48, 0.50], [0.88, 0.885], [1, 0.995]],
+        }),
+      },
+      { type: 'clarity', params: { amount: 0.35, radius: 30 } },
     ],
   },
   {
     id: 'clarity-pop',
     label: 'Clarity Pop',
     nodes: [
-      { type: 'brightness-contrast', params: { contrast: .12 } },
-      { type: 'clarity', params: { amount: 0.6, radius: 50 } },
-      { type: 'vibrance', params: { vibrance: 0.25 } },
+      { type: 'shadows-highlights', params: { shadows: 0.28, highlights: -0.22, radius: 0, stopsAtEdges: 1 } },
+      {
+        type: 'curves',
+        params: presetCurves('clarity-pop', {
+          value: [[0, 0.028], [0.20, 0.165], [0.48, 0.47], [0.76, 0.785], [0.91, 0.915], [1, 0.992]],
+        }),
+      },
+      { type: 'clarity', params: { amount: 0.55, radius: 44 } },
+      { type: 'sharpen', params: { stdDev: 1, scale: 0.7, threshold: 0 } },
+      { type: 'vibrance', params: { vibrance: 0.08, saturation: -0.02 } },
     ],
   },
   {
     id: 'pencil-sketch',
     label: 'Pencil Sketch',
     nodes: [
-      { type: 'brightness-contrast', params: { contrast: 0.1 } },
-      { type: 'sketch', params: { strength: 2.2 } },
+      { type: 'black-white', params: { red: 0.45, yellow: 0.65, green: 0.5, cyan: 0.5, blue: 0.25, magenta: 0.55 } },
+      { type: 'sketch', opacity: 0.78, params: { strength: 0.95 } },
+      {
+        type: 'curves',
+        params: presetCurves('pencil-sketch', {
+          value: [[0, 0.08], [0.4, 0.48], [0.8, 0.84], [1, 0.935]],
+          blue: [[0, 0.065], [0.5, 0.48], [1, 0.905]],
+        }),
+      },
     ],
   },
   {
     id: 'comic-book',
     label: 'Comic Book',
     nodes: [
-      { type: 'vibrance', params: { vibrance: 0.35, saturation: 0.12 } },
-      { type: 'comic', params: { levels: 5, edge: 2.4 } },
+      { type: 'vibrance', params: { vibrance: 0.2, saturation: 0.02 } },
+      { type: 'comic', params: { levels: 5, edge: 1.45, brightnessSteps: 1 } },
+      {
+        type: 'curves',
+        params: presetCurves('comic-book', {
+          value: [[0, 0.035], [0.25, 0.21], [0.75, 0.78], [0.92, 0.935], [1, 0.992]],
+        }),
+      },
     ],
   },
   {
     id: 'oil-painting',
     label: 'Oil Painting',
     nodes: [
-      { type: 'brightness-contrast', params: { contrast: .1 } },
-      { type: 'vibrance', params: { vibrance: 0.25 } },
-      { type: 'oil-paint', params: { radius: 6 } },
-      { type: 'clarity', params: { amount: 0.2, radius: 30 } },
+      { type: 'oil-paint', params: { radius: 7 } },
+      {
+        type: 'curves',
+        params: presetCurves('oil-painting', {
+          value: [[0, 0.025], [0.22, 0.185], [0.55, 0.57], [0.86, 0.875], [1, 0.985]],
+          red: [[0, 0.012], [0.5, 0.515], [0.90, 0.91], [1, 0.992]],
+          green: [[0, 0.01], [0.5, 0.502], [0.90, 0.902], [1, 0.988]],
+          blue: [[0, 0.008], [0.5, 0.478], [0.90, 0.885], [1, 0.975]],
+        }),
+      },
+      { type: 'vibrance', params: { vibrance: 0.1 } },
+      { type: 'clarity', params: { amount: 0.22, radius: 28 } },
     ],
   },
   {
     id: 'lomo',
     label: 'Lomo',
     nodes: [
-      { type: 'vibrance', params: { vibrance: 0.4, saturation: 0.12 } },
-      { type: 'brightness-contrast', params: { contrast: 0.18 } },
-      { type: 'light-leak', params: { angle: 35, intensity: 1, coverage: 0.5, color: '#ff7a3c' }, opacity: 0.8 },
-      { type: 'vignette', params: { amount: -0.6, midpoint: 0.5, feather: 0.55 } },
+      { type: 'vibrance', params: { vibrance: 0.14 } },
+      {
+        type: 'curves',
+        params: presetCurves('lomo', {
+          value: [[0, 0.02], [0.22, 0.18], [0.75, 0.79], [1, 0.965]],
+          blue: [[0, 0.04], [0.5, 0.49], [1, 0.95]],
+        }),
+      },
+      { type: 'light-leak', params: { angle: 35, intensity: 0.72, coverage: 0.48, color: '#ff8a4c' }, opacity: 0.72 },
+      { type: 'vignette', params: { amount: -0.58, midpoint: 0.5, feather: 0.55 } },
     ],
   },
   {
     id: 'tilt-shift-mini',
     label: 'Tilt-Shift Mini',
     nodes: [
-      { type: 'vibrance', params: { vibrance: 0.45, saturation: 0.25 } },
-      { type: 'brightness-contrast', params: { contrast: 0.16 } },
-      { type: 'tilt-shift', params: { blur: 16, center: 0.5, width: 0.24, orientation: 'horizontal' } },
+      {
+        type: 'hue-saturation',
+        params: {
+          hue: [0, 0, 0, 0, 0, 0, 0],
+          saturation: [0.06, -0.06, -0.02, 0.26, 0.3, 0.3, 0.24],
+          lightness: [0, 0, 0, 0, 0, 0, 0],
+          overlap: 0.5,
+        },
+      },
+      {
+        type: 'curves',
+        params: presetCurves('tilt-shift-mini', {
+          value: [[0, 0.015], [0.20, 0.15], [0.50, 0.52], [0.80, 0.835], [0.92, 0.93], [1, 0.992]],
+        }),
+      },
+      { type: 'tilt-shift', params: { blur: 20, center: 0.5, width: 0.22, orientation: 'horizontal' } },
+      { type: 'vignette', params: { amount: -0.22, midpoint: 0.52, roundness: 0.5, feather: 0.6 } },
     ],
   },
   {
     id: 'cinematic-flare',
     label: 'Cinematic Flare',
     nodes: [
-      { type: 'split-toning', opacity: .45, params: { shadowColor: '#0e3b4a', highlightColor: '#ffb066', balance: 0, amount: 0.55 } },
-      { type: 'lens-flare', params: { posX: 0.76, posY: 0.24, intensity: 0.55, size: 1.1, color: '#fff0cc', posYFromTop: 1 }, opacity: 0.4 },
+      {
+        type: 'curves',
+        params: presetCurves('cinematic-flare', {
+          value: [[0, 0.022], [0.28, 0.255], [0.60, 0.605], [0.88, 0.885], [1, 0.985]],
+        }),
+      },
+      { type: 'split-toning', opacity: 0.4, params: { shadowColor: '#0e3b4a', highlightColor: '#f5b878', balance: 0, amount: 0.55 } },
+      { type: 'lens-flare', params: { posX: 0.76, posY: 0.24, intensity: 0.5, size: 1.1, color: '#fff0cc', posYFromTop: 1 }, opacity: 0.4 },
       { type: 'vignette', params: { amount: -0.32, feather: 0.5 } },
     ],
   },
@@ -412,9 +564,16 @@ export const OP_PRESETS: OpPreset[] = [
     id: 'retro-dither',
     label: 'Retro Dither',
     nodes: [
-      { type: 'brightness-contrast', params: { contrast: 0.12 } },
-      { type: 'vibrance', params: { vibrance: 0.2 } },
-      { type: 'dither', params: { levels: 4 } },
+      { type: 'vibrance', params: { vibrance: 0.14, saturation: -0.1 } },
+      { type: 'dither', opacity: 0.85, params: { levels: 4 } },
+      {
+        type: 'curves',
+        params: presetCurves('retro-dither', {
+          value: [[0, 0.06], [0.5, 0.5], [1, 0.985]],
+          red: [[0, 0.01], [0.5, 0.51], [1, 0.992]],
+          blue: [[0, 0.025], [0.5, 0.485], [1, 0.962]],
+        }),
+      },
     ],
   },
   {

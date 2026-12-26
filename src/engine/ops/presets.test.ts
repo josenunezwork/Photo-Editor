@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  BUILTIN_LOOK_REVISION,
   OP_PRESETS,
+  getPreset,
   instantiateOpPresetNodes,
   isSupportedOpPresetNode,
   loadCustomPresets,
@@ -11,6 +13,11 @@ import {
   type OpPreset,
   type OpPresetNode,
 } from './presets';
+import { resolveRecordedLookPreset } from '@/lib/automation/recorded/recordedEffectRender';
+import { createGimpshopArchive, readGimpshopManifest, parseEffects } from '@/lib/project/gimpshop';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { unzipSync } from 'fflate';
 import {
   CURVE_CHANNELS,
   LEVELS_CHANNELS,
@@ -389,6 +396,27 @@ it('keeps Portra shadows above the source black point and moderates noisy film l
     const nodes = instantiateOpPresetNodes(OP_PRESETS.find(preset => preset.id === id)!, id);
     expect(nodes.find(node => node.type === 'noise-rgb')).toMatchObject({ opacity: .25, params: { red: .012, green: .012, blue: .012 } });
   }
+});
+
+it('keeps pre-retune Look settings in saved projects and earlier recorded steps', async () => {
+  const preRetuneWarmSunset = resolveRecordedLookPreset('warm-sunset');
+  expect(preRetuneWarmSunset?.nodes.map((node) => node.type)).toEqual(['color-temperature', 'vibrance', 'vignette']);
+  expect(resolveRecordedLookPreset('warm-sunset', BUILTIN_LOOK_REVISION)).toEqual(getPreset('warm-sunset'));
+  expect(getPreset('warm-sunset')?.nodes.map((node) => node.type)).toEqual(['color-balance', 'curves', 'vibrance', 'vignette']);
+
+  const savedNodes = instantiateOpPresetNodes(preRetuneWarmSunset!, opPresetInstanceKey('doc-old', 1, 'layer-1', 'warm-sunset'));
+  const layer = { ...createRasterLayer({ id: 'layer-1', name: 'Photo', width: 2, height: 2 }), effects: savedNodes };
+  const doc = createDocument({ id: 'doc-old', name: 'Old Look', width: 2, height: 2, layers: [layer] });
+  const archive = await createGimpshopArchive({
+    document: doc,
+    encodeLayerPng: async () => new Uint8Array([137, 80, 78, 71]),
+    encodeMaskPng: async () => new Uint8Array([137, 80, 78, 71]),
+  });
+  const manifest = readGimpshopManifest(unzipSync(archive)['manifest.json']);
+  const reloaded = parseEffects(manifest.layers[0]?.effects);
+  expect(reloaded.map((node) => ({ type: node.type, params: node.params, opacity: node.opacity }))).toEqual(
+    savedNodes.map((node) => ({ type: node.type, params: node.params, opacity: node.opacity })),
+  );
 });
 
 describe('registry.admission', () => {

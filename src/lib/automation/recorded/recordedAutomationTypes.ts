@@ -190,6 +190,8 @@ export interface RecordedLookLeftV1 {
   /** Its strength, below 1; absent at full strength. */
   readonly strength?: number;
   readonly parts?: readonly RecordedLookPartV1[];
+  /** Built-in Look revision when recorded; absent for recordings made before the retune. */
+  readonly revision?: number;
 }
 
 /** The shape of an area that is no plain box, such as an oval or a soft edge, as cells over the box it lies in. */
