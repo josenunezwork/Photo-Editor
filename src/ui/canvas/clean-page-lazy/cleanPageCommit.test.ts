@@ -33,16 +33,18 @@ afterEach(() => {
 });
 
 describe('keepCleanedPage', () => {
-  it('adds one layer in one step of History, and Undo takes both back', async () => {
+  it('adds one layer and cuts the canvas to it in one step of History, and Undo takes all back', async () => {
     const { document, onCard } = openPhoto();
-    expect(await keepCleanedPage(document, page(600, 900), new AbortController().signal)).toBeNull();
+    expect(await keepCleanedPage(document, page(200, 280), new AbortController().signal)).toBeNull();
 
-    const layer = useEditorStore.getState().document!.layers[1]!;
-    expect(layer).toMatchObject({ name: COPY.layerBaseName, offset: { x: 100, y: 0 }, size: { h: 300, w: 200 }, sourceSize: { h: 900, w: 600 } });
+    const kept = useEditorStore.getState().document!, layer = kept.layers[1]!;
+    expect([kept.width, kept.height]).toEqual([200, 280]);
+    expect(layer).toMatchObject({ name: COPY.layerBaseName, offset: { x: 0, y: 0 }, size: { h: 280, w: 200 }, sourceSize: { h: 280, w: 200 } });
     expect([steps(), onCard.has(layer.id)]).toEqual([1, true]);
 
     useEditorStore.getState().undo();
-    expect(useEditorStore.getState().document!.layers).toHaveLength(1);
+    const again = useEditorStore.getState().document!;
+    expect([again.width, again.height, again.layers.length]).toEqual([400, 300, 1]);
     expect([steps(), onCard.size]).toEqual([0, 0]);
   });
 

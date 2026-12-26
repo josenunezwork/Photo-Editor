@@ -1,3 +1,6 @@
+import { planDocumentGeometryResources } from '@/engine/documentGeometryResources';
+import { publishPointMove } from '@/lib/document/canvasPointMoves';
+import { materializeDocumentGeometryPlan, planDocumentGeometry } from '@/lib/document/documentGeometry';
 import { downloadBlob } from '@/lib/export/exportFormats';
 import { exportMetadataXmp, fileMetadata } from '@/lib/export/metadata';
 import { encodePdfPages, type PdfImage, type PdfSheet } from '@/lib/export/pdf';
@@ -53,17 +56,19 @@ export async function readOpenDocumentRgba(
   };
 }
 
-/** The page in the middle of the canvas at its own size, or as large as fits. Its pixels stay as they are. */
-export function fitCleanedLayerOnCanvas(
-  pageWidth: number,
-  pageHeight: number,
-  canvasWidth: number,
-  canvasHeight: number,
-): { readonly width: number; readonly height: number; readonly offset: { readonly x: number; readonly y: number } } {
-  const scale = Math.min(1, canvasWidth / Math.max(1, pageWidth), canvasHeight / Math.max(1, pageHeight));
-  const width = Math.max(1, Math.round(pageWidth * scale));
-  const height = Math.max(1, Math.round(pageHeight * scale));
-  return { width, height, offset: { x: Math.round((canvasWidth - width) / 2), y: Math.round((canvasHeight - height) / 2) } };
+/**
+ * The document with the page on top and the canvas cut to it: what a person keeps is the page, not the table round it.
+ * Where a mask of the whole canvas would have to be cut as well, the page lies over the photo instead.
+ */
+function withPage(document: EditorDocument, { width, height }: RgbaImage) {
+  const offset = { x: Math.round((document.width - width) / 2), y: Math.round((document.height - height) / 2) };
+  const layer = createRasterLayer({ name: freeLayerName(document, COPY.layerBaseName), width, height, offset, aiMade: aiMadeIn(document) });
+  const laid = addLayer(document, layer);
+  const crop = planDocumentGeometry(laid, { kind: 'crop', ...offset, width, height, pastEdges: true });
+  const plan = crop.kind === 'planned' && planDocumentGeometryResources(crop).beforePlan.length === 0 ? crop : null;
+  const cropped = plan && materializeDocumentGeometryPlan(plan, laid);
+  const after = cropped ?? laid;
+  return { after, layer: after.layers.find(({ id }) => id === layer.id) ?? layer, plan: cropped ? plan : null };
 }
 
 /**
@@ -76,23 +81,16 @@ export async function keepCleanedPage(before: EditorDocument, image: RgbaImage, 
   const refusal = refusalNow();
   if (refusal || !document || !bridge) return refusal ?? COPY.installFailed;
 
+  const { after, layer, plan } = withPage(document, image);
   const bytes = new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.byteLength);
-  const page: KeptPixels = {
-    layer: createRasterLayer({
-      name: freeLayerName(document, COPY.layerBaseName),
-      ...fitCleanedLayerOnCanvas(image.width, image.height, document.width, document.height),
-      sourceSize: { w: image.width, h: image.height },
-      aiMade: aiMadeIn(document),
-    }),
-    columns: image.width, rows: image.height, bytes: bytes.byteLength, lay: () => bytes,
-  };
-  const after = addLayer(document, page.layer);
+  const page: KeptPixels = { layer, columns: image.width, rows: image.height, bytes: bytes.byteLength, lay: () => bytes };
   const noRoom = noRoomFor(document, after, [page]);
   if (noRoom) return noRoom;
 
   const isInstalled = await installPixels(page, bridge, signal);
   const late = !isInstalled ? COPY.installFailed : signal.aborted ? null : refusalNow();
-  if (isInstalled && !signal.aborted && !late && commitWithPixels(COPY.title, document, after, [page], undefined)) {
+  const publish = () => commitWithPixels(COPY.title, document, after, [page], { fitViewportOnAspectChange: true, fitViewportOnSizeChange: true });
+  if (isInstalled && !signal.aborted && !late && (plan ? publishPointMove(plan, publish) : publish())) {
     shopReadyPort()?.markDirty();
     return null;
   }

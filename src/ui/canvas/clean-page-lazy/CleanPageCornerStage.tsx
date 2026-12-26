@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { isRenderableQuad } from '@/lib/homography';
 import type { PageCorners, PagePoint } from '@/lib/pixelOps/pageGeometry';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
 
 import { CLEAN_PAGE_COPY as COPY } from './cleanPageCopy';
+import { canvasOf, drawShown } from './drawShown';
 
 interface CleanPageCornerStageProps {
   readonly previewSrc: RgbaImage | null;
@@ -108,17 +109,6 @@ export function CleanPageCornerStage({
     return () => ro.disconnect();
   }, []);
 
-  // Draw the source preview image into the visible canvas whenever the page changes.
-  useEffect(() => {
-    const canvas = srcCanvasRef.current;
-    if (!canvas || !previewSrc) return;
-    canvas.width = previewSrc.width;
-    canvas.height = previewSrc.height;
-    const ctx = canvas.getContext('2d', { colorSpace: 'srgb' });
-    if (!ctx) return;
-    ctx.putImageData(new ImageData(new Uint8ClampedArray(previewSrc.data), previewSrc.width, previewSrc.height), 0, 0);
-  }, [previewSrc]);
-
   const imgW = previewSrc?.width ?? 1;
   const imgH = previewSrc?.height ?? 1;
   const availW = Math.max(40, stageSize.width - STAGE_PAD * 2);
@@ -128,6 +118,9 @@ export function CleanPageCornerStage({
   const drawH = imgH * fitScale;
   const drawX = (stageSize.width - drawW) * 0.5;
   const drawY = (stageSize.height - drawH) * 0.5;
+
+  const picture = useMemo(() => previewSrc && canvasOf(previewSrc), [previewSrc]);
+  useEffect(() => drawShown(srcCanvasRef.current, picture, drawW), [drawW, picture]);
 
   const toStage = useCallback((pt: PagePoint): PagePoint => ({
     x: drawX + pt.x * drawW,
@@ -145,10 +138,8 @@ export function CleanPageCornerStage({
 
   // Paint live 4x magnified pixels around the actively dragged corner.
   useEffect(() => {
-    if (draggingCorner === null || !previewSrc) return;
     const loupe = loupeCanvasRef.current;
-    const srcCanvas = srcCanvasRef.current;
-    if (!loupe || !srcCanvas) return;
+    if (draggingCorner === null || !previewSrc || !picture || !loupe) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const pxSize = Math.round(MAGNIFIER_SIZE * dpr);
     if (loupe.width !== pxSize || loupe.height !== pxSize) {
@@ -175,7 +166,7 @@ export function CleanPageCornerStage({
     ctx.fillRect(0, 0, pxSize, pxSize);
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(
-      srcCanvas,
+      picture,
       cx - halfSpan,
       cy - halfSpan,
       viewSrcSpan,
@@ -231,7 +222,7 @@ export function CleanPageCornerStage({
     ctx.moveTo(mid, mid + gap); ctx.lineTo(mid, mid + arm);
     ctx.stroke();
     ctx.restore();
-  }, [corners, draggingCorner, fitScale, previewSrc]);
+  }, [corners, draggingCorner, fitScale, picture, previewSrc]);
 
   const updateCorner = (index: number, pt: PagePoint) => {
     const clamped = clampCorner(pt);

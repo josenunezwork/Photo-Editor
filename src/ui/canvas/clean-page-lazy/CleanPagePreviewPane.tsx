@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 
 import type { RenderedCleanCrop } from '@/lib/pixelOps/cleanPageWorkerClient';
 import type { PageShapeEstimate } from '@/lib/pixelOps/pageGeometry';
@@ -6,6 +6,7 @@ import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
 import { ToggleGroup } from '@/ui/primitives';
 
 import { CLEAN_PAGE_COPY as COPY } from './cleanPageCopy';
+import { canvasOf, drawShown } from './drawShown';
 
 export interface ActualCropViewport {
   readonly x: number;
@@ -69,16 +70,6 @@ export function CleanPagePreviewPane({
     return () => ro.disconnect();
   }, []);
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || !previewOut) return;
-    canvas.width = previewOut.width;
-    canvas.height = previewOut.height;
-    const ctx = canvas.getContext('2d', { colorSpace: 'srgb' });
-    if (!ctx) return;
-    ctx.putImageData(new ImageData(new Uint8ClampedArray(previewOut.data), previewOut.width, previewOut.height), 0, 0);
-  }, [previewOut]);
-
   const outW = previewOut?.width ?? 1;
   const outH = previewOut?.height ?? 1;
   const fullW = shape?.width ?? outW;
@@ -104,6 +95,9 @@ export function CleanPagePreviewPane({
   const drawH = actualSize ? fullH : fitH;
   const drawX = (stageSize.width - drawW) * 0.5 + clampedPan.x;
   const drawY = (stageSize.height - drawH) * 0.5 + clampedPan.y;
+
+  const picture = useMemo(() => previewOut && canvasOf(previewOut), [previewOut]);
+  useEffect(() => drawShown(canvasRef.current, picture, drawW), [drawW, picture]);
 
   const needsFullResCrop = actualSize && Boolean(previewOut) && (fullW > outW || fullH > outH);
   const matchingCrop =

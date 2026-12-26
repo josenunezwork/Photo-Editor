@@ -63,6 +63,8 @@ const STANDARD_SHAPES: readonly { readonly id: Exclude<PageMatchedShape, null>; 
 const SHAPE_SNAP_TOLERANCE = 0.042;
 /** Longest edge of the working copy used for corner detection. */
 const DETECT_MAX_EDGE = 512;
+/** In pixels of the picture the corners are found in: about a millimeter of an A4 page. */
+const EDGE_INSET = 1.5;
 /** Minimum fraction of image area a detected page must occupy. */
 const MIN_PAGE_AREA_SHARE = 0.06;
 /** Maximum overhang past the photo edge for a single clipped corner intersection. */
@@ -661,6 +663,22 @@ function refineQuadEdges(
   return isRenderableQuad(ordered) && quadInteriorAnglesValid(ordered) ? ordered : quad;
 }
 
+/** `quad` with the sides that lie on the photo moved toward its middle: the paper's edge pixel is half table, and would be a dark rim. */
+function insetSides(quad: QuadCorners, isBorderSide: readonly [boolean, boolean, boolean, boolean], by: number): QuadCorners {
+  const cx = (quad[0].x + quad[1].x + quad[2].x + quad[3].x) * 0.25;
+  const cy = (quad[0].y + quad[1].y + quad[2].y + quad[3].y) * 0.25;
+  const lines = quad.map((a, side): LineModel => {
+    const b = quad[(side + 1) % 4]!;
+    const len = Math.max(1e-6, Math.hypot(b.x - a.x, b.y - a.y));
+    const nx = (a.y - b.y) / len;
+    const ny = (b.x - a.x) / len;
+    const inward = nx * (cx - a.x) + ny * (cy - a.y) < 0 ? -1 : 1;
+    return { nx, ny, d: nx * a.x + ny * a.y + (isBorderSide[side] ? 0 : by * inward), isBorder: isBorderSide[side]!, votes: 0 };
+  });
+  const [p0, p1, p2, p3] = lines.map((line, side) => intersectLines(lines[(side + 3) % 4]!, line));
+  return p0 && p1 && p2 && p3 ? [p0, p1, p2, p3] : quad;
+}
+
 /** True when at least one side of `corners` runs flush along a photo border (a cut-off page or full-frame selection). */
 export function hasClippedBorderSide(corners: PageCorners): boolean {
   const eps = 0.003;
@@ -1205,7 +1223,7 @@ export function detectPageCorners(img: RgbaImage): DetectedPage {
     };
   }
 
-  const refined = refineQuadEdges(bestQuad, bestBorderFlags, smoothLogR, smoothLogG, smoothLogB, w, h);
+  const refined = insetSides(refineQuadEdges(bestQuad, bestBorderFlags, smoothLogR, smoothLogG, smoothLogB, w, h), bestBorderFlags, EDGE_INSET);
   // Working-grid pixel `i` is centered at `(i + 0.5) / w`; preserve exact 0 and 1 for cut-off border edges.
   const toImgNorm = (val: number, len: number): number => {
     if (Math.abs(val) < 0.6) return 0;
