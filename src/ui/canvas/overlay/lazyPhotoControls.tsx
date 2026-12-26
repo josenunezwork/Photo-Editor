@@ -27,7 +27,7 @@ const ShopReady = retryableSurface(async () => ({ default: (await import('@/ui/c
 const PutBehind = retryableSurface(async () => ({ default: (await import('@/ui/canvas/put-behind-lazy/PutBehind')).PutBehind }), 'Put Behind', 'corner', false);
 const AnotherSize = retryableSurface(async () => ({ default: (await import('@/ui/canvas/another-size-lazy/AnotherSizeDialog')).AnotherSizeDialog }), 'Same in Another Size', 'dialog', { rows: 4 });
 const AddLight = retryableSurface(async () => ({ default: (await import('@/ui/canvas/light-lazy/AddLightDialog')).AddLightDialog }), 'Add Light', 'dialog', { rows: 4 });
-const TurnIntoShapes = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/TurnIntoShapesDialog')).TurnIntoShapesDialog }), 'Turn into Shapes', 'dialog', { widthClass: 'w-[min(880px,calc(100vw-24px))]', rows: 6 });
+const TurnIntoShapes = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/TurnIntoShapesDialog')).TurnIntoShapesDialog }), 'Turn into Shapes', 'dialog', { widthClass: 'w-[min(960px,calc(100vw-24px))]', rows: 6 });
 const SizeQuestions = retryableSurface(async () => ({ default: (await import('@/ui/canvas/another-size-lazy/SizeQuestionsDialog')).SizeQuestionsDialog }), 'Update Sizes', 'dialog', { rows: 2 });
 const CloseQuestion = retryableSurface(async () => ({ default: (await importEditorChrome()).CloseDocumentDialog }), 'Close Document', 'dialog', { rows: 2 });
 

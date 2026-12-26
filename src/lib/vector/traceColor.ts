@@ -776,14 +776,15 @@ export function analyzePicture(
     const medA = bAs[mid]!;
     const medB = bBs[mid]!;
 
-    // Count border pixels close to dominant border color, and also measure border smoothness
-    // along the perimeter (to recognize evenly-lit or slanted paper sheets).
+    // Count border pixels close to dominant border color (tight radius so shaded studio backdrops
+    // and wooden tables aren't misread as flat one-color backgrounds), and measure border smoothness
+    // along the perimeter to recognize slanted paper sheets for line drawings.
     let closeSolid = 0;
     let closePaper = 0;
     let lowChromaBorder = 0;
     for (const idx of opaqueBorder) {
       const d = Math.sqrt(oklabDistSq(den.L[idx]!, den.a[idx]!, den.b[idx]!, bgL, bgA, bgB));
-      if (d <= 0.085) closeSolid += 1;
+      if (d <= 0.055) closeSolid += 1;
       const dMedL = Math.abs(den.L[idx]! - medL);
       const dMedChroma = Math.hypot(den.a[idx]! - medA, den.b[idx]! - medB);
       if (dMedL <= 0.28 && dMedChroma <= 0.06) closePaper += 1;
@@ -814,7 +815,7 @@ export function analyzePicture(
     }
     const borderSmoothness = totalSteps > 0 ? smoothSteps / totalSteps : 0;
 
-    if (solidFrac >= 0.72) {
+    if (solidFrac >= 0.78) {
       uniformBackground = true;
       backgroundColor = oklabToHex(bgL, bgA, bgB);
     } else if (
@@ -995,7 +996,15 @@ export function analyzePicture(
     colors = 12;
   }
 
-  const leaveBackgroundOut = preset === 'line-art' ? true : uniformBackground;
+  // Slanted-paper lighting detection only describes a uniform background on line drawings, never
+  // on ordinary photographs (such as a pale overcast sky or light studio gradient).
+  if (isPaperLighting && preset !== 'line-art') {
+    uniformBackground = false;
+    backgroundColor = null;
+    isPaperLighting = false;
+  }
+
+  const leaveBackgroundOut = preset === 'line-art' ? true : preset === 'logo' ? uniformBackground : false;
   const recommended: TraceOptions = {
     preset,
     colors: Math.max(TRACE_MIN_COLORS, Math.min(TRACE_MAX_COLORS, colors)),
@@ -1235,12 +1244,22 @@ export function quantizeWorkingImage(
 
   const minDistSq = new Float64Array(sampleL.length);
   minDistSq.fill(Infinity);
+  // In Print mode weight OKLab chroma slightly higher during seeding so distinct focal hues
+  // (blueberries, teal water, warm sky, red coats) earn their own swatches instead of being
+  // crowded out by near-duplicate shadow grays.
+  const seedChromaScale = options.preset === 'print' ? 1.45 : 1.15;
+  const seedDistSq = (L1: number, a1: number, b1: number, L2: number, a2: number, b2: number): number => {
+    const dL = L1 - L2;
+    const da = (a1 - a2) * seedChromaScale;
+    const db = (b1 - b2) * seedChromaScale;
+    return dL * dL + da * da + db * db;
+  };
   const updateMinDist = (centerIdx: number) => {
     const mL = cL[centerIdx]!;
     const mA = cA[centerIdx]!;
     const mB = cB[centerIdx]!;
     for (let i = 0; i < sampleL.length; i += 1) {
-      const d = oklabDistSq(sampleL[i]!, sampleA[i]!, sampleB[i]!, mL, mA, mB);
+      const d = seedDistSq(sampleL[i]!, sampleA[i]!, sampleB[i]!, mL, mA, mB);
       if (d < minDistSq[i]!) minDistSq[i] = d;
     }
   };
@@ -1254,7 +1273,7 @@ export function quantizeWorkingImage(
     if (totalProb <= 1e-12) break;
     // Hybrid farthest-weighted choice: in Logo mode pick deterministically among the top tail
     // so small distinct accent colors are never missed; in Print mode use weighted K-means++,
-    // boosting chromatic contrast on the last two seeds so focal accents (like a red coat) survive.
+    // reserving the last three seeds for chromatic contrast so focal hues survive cleanly.
     let chosen = 0;
     if (options.preset === 'logo') {
       let bestScore = -1;
@@ -1265,11 +1284,11 @@ export function quantizeWorkingImage(
           chosen = i;
         }
       }
-    } else if (kCount >= totalK - 2 && totalK >= 6) {
+    } else if (kCount >= totalK - 3 && totalK >= 6) {
       let bestScore = -1;
       for (let i = 0; i < sampleL.length; i += 1) {
         const chroma = Math.hypot(sampleA[i]!, sampleB[i]!);
-        const score = minDistSq[i]! * sampleW[i]! * (1 + chroma * 4.5);
+        const score = minDistSq[i]! * sampleW[i]! * (1 + chroma * 3.5);
         if (score > bestScore) {
           bestScore = score;
           chosen = i;
@@ -1550,6 +1569,61 @@ export function quantizeWorkingImage(
       for (let i = 0; i < n; i += 1) {
         if (rawLabels[i] === omittedBgIndex) rawLabels[i] = -1;
       }
+    }
+  }
+
+  // Never emit more color layers than the user asked for: if an extra background slot was reserved
+  // (`totalK > wantForeground`) and no uniform border cluster was omitted, merge the closest pair
+  // in OKLab down to `wantForeground`.
+  if (omittedBgIndex < 0 && kFinal > wantForeground) {
+    const active = new Set<number>();
+    for (let k = 0; k < kFinal; k += 1) {
+      if (allCount[k]! > 0) active.add(k);
+    }
+    const okColors = finalLinear.map((lin) => linearRgbToOklab(lin.r, lin.g, lin.b));
+    const mergeMap = new Int32Array(kFinal);
+    for (let k = 0; k < kFinal; k += 1) mergeMap[k] = k;
+
+    while (active.size > wantForeground) {
+      const ids = Array.from(active);
+      let bestU = ids[0]!;
+      let bestV = ids[1]!;
+      let bestDist = Infinity;
+      for (let i = 0; i < ids.length; i += 1) {
+        const u = ids[i]!;
+        const cu = okColors[u]!;
+        for (let j = i + 1; j < ids.length; j += 1) {
+          const v = ids[j]!;
+          const cv = okColors[v]!;
+          const d = oklabDistSq(cu.L, cu.a, cu.b, cv.L, cv.a, cv.b);
+          if (d < bestDist) {
+            bestDist = d;
+            bestU = u;
+            bestV = v;
+          }
+        }
+      }
+      const keep = allCount[bestU]! >= allCount[bestV]! ? bestU : bestV;
+      const drop = keep === bestU ? bestV : bestU;
+      const wKeep = allCount[keep]!;
+      const wDrop = allCount[drop]!;
+      const wTot = wKeep + wDrop;
+      finalLinear[keep] = {
+        r: (finalLinear[keep]!.r * wKeep + finalLinear[drop]!.r * wDrop) / wTot,
+        g: (finalLinear[keep]!.g * wKeep + finalLinear[drop]!.g * wDrop) / wTot,
+        b: (finalLinear[keep]!.b * wKeep + finalLinear[drop]!.b * wDrop) / wTot,
+      };
+      okColors[keep] = linearRgbToOklab(finalLinear[keep]!.r, finalLinear[keep]!.g, finalLinear[keep]!.b);
+      allCount[keep] = wTot;
+      allCount[drop] = 0;
+      active.delete(drop);
+      for (let k = 0; k < kFinal; k += 1) {
+        if (mergeMap[k] === drop) mergeMap[k] = keep;
+      }
+    }
+    for (let i = 0; i < n; i += 1) {
+      const lbl = rawLabels[i]!;
+      if (lbl >= 0) rawLabels[i] = mergeMap[lbl]!;
     }
   }
 

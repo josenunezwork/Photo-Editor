@@ -101,7 +101,7 @@ export function defaultOptionsForPreset(
       colors: 12,
       detail: 50,
       smoothness: 48,
-      leaveBackgroundOut: analysis ? analysis.hasTransparency : false,
+      leaveBackgroundOut: false,
     };
   }
   const logoColors = analysis && analysis.recommended.preset === 'logo'

@@ -225,6 +225,40 @@ describe('tracePicture', () => {
     const badgeAuto = tracePicture(outlinedBadge, 100, 100);
     expect(badgeAuto.analysis.recommended.leaveBackgroundOut).toBe(false);
     expect(badgeAuto.layers.length).toBe(2);
+
+    // A shaded photographic gradient scene auto-picks print with leaveBackgroundOut off,
+    // and manually enabling leaveBackgroundOut never exceeds the requested color count.
+    const gradientPhoto = paintSupersampled(120, 80, (x, y) => {
+      const t = x / 120;
+      const u = y / 80;
+      if (Math.hypot(x - 60, y - 40) < 22) {
+        return [
+          Math.round(180 + 50 * Math.sin(x * 0.25)),
+          Math.round(60 + 40 * Math.cos(y * 0.2)),
+          Math.round(55 + 30 * t),
+          255,
+        ];
+      }
+      return [
+        Math.round(170 + 55 * t - 25 * u),
+        Math.round(185 + 45 * t - 20 * u),
+        Math.round(175 + 40 * t - 15 * u),
+        255,
+      ];
+    });
+    const photoAuto = tracePicture(gradientPhoto, 120, 80);
+    expect(photoAuto.analysis.recommended.preset).toBe('print');
+    expect(photoAuto.analysis.recommended.leaveBackgroundOut).toBe(false);
+    expect(photoAuto.layers.length).toBeLessThanOrEqual(photoAuto.analysis.recommended.colors);
+
+    const photoForcedBg = tracePicture(gradientPhoto, 120, 80, {
+      preset: 'print',
+      colors: 8,
+      detail: 50,
+      smoothness: 48,
+      leaveBackgroundOut: true,
+    });
+    expect(photoForcedBg.layers.length).toBeLessThanOrEqual(8);
   });
 
   it('keeps diagonal checkerboard saddles consistent with enclosed-island absorption without cutting holes', () => {
