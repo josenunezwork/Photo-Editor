@@ -1,6 +1,7 @@
 import type { OpCategory } from '@/engine/ops/registry';
 import { openAddLight } from '@/lib/shell/addLightState';
 import { openAnotherSize, updateSizes } from '@/lib/shell/anotherSizeState';
+import { openChooseByEye } from '@/lib/shell/chooseByEyeState';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { requestShopReady } from '@/lib/shell/shopReadyState';
 import { openSkyMood } from '@/lib/shell/skyMoodState';
@@ -98,6 +99,7 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
     label: 'Image',
     items: [
       { label: 'Make Shop-Ready', commandId: 'editor.image.make-shop-ready', humanOnly: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: requestShopReady },
+      { label: 'Choose by Eye…', commandId: 'editor.image.choose-by-eye', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: openChooseByEye },
       { label: '-' },
       ...menuFamily('Auto Corrections', [
         { label: 'Auto Levels', disabled: !canAddEffect || activeLayer?.type !== 'raster', ...menuEffectPreview({ auto: 'levels' }, 'Auto Levels', applyAutoLevels) },

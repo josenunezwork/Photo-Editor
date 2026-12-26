@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readHandPlan } from './contract';
 import { lookAt } from './look';
 import { playHand, type HandPorts } from './play';
-import { rectAround } from './shape';
+import { coverInside, rectAround } from './shape';
 import { snapToLine } from './snapLine';
 import { snapToEdge, snapToSpot, type HandPhoto } from './snapPath';
 
@@ -97,6 +97,10 @@ describe('the hand plays strokes', () => {
     expect(Math.max(...left)).toBeLessThan(7);
   });
 
+  it('marks no pixel that it would not change: a fill takes every marked one for unknown', () => {
+    const { data } = coverInside([{ x: 20, y: 20 }, { x: 150, y: 24 }, { x: 24, y: 150 }], 9, { width: 200, height: 200 })!;
+    expect(data.filter((share) => share > 0 && Math.round(share * 2 * 255) === 0)).toHaveLength(0);
+  });
   it('does not let a soft area fade out where the photo ends', async () => {
     const { photo: after } = await playHand(picture(() => null), plan([{ tool: 'darken', amount: 0.5, area: true, corners: true, soft: 60, path: [[0, 0], [W, 0], [W, 60], [0, 60]] }]), ports);
     const row = (y: number) => { let s = 0; for (let x = 0; x < W; x++) s += after.data[(y * W + x) * 4]!; return s / W; };
