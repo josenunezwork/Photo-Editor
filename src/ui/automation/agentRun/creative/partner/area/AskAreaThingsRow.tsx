@@ -5,11 +5,9 @@ import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ASK_AREA_LIVE_COPY } from './askAreaLiveCopy';
 import { clearAskMarkedArea, useActiveAskArea } from './askAreaState';
-import { askAreaThingsInMark, markAskAreaThing, setAskAreaLitThing, useAskAreaLitThing, useAskAreaThings, useAskAreaThingsExpected, type AskAreaThing } from './askAreaThings';
+import { ASK_AREA_THINGS_MOST, askAreaThingsInMark, markAskAreaThing, setAskAreaLitThing, useAskAreaLitThing, useAskAreaThings, useAskAreaThingsExpected, type AskAreaThing } from './askAreaThings';
 
 const NONE: ReadonlySet<AskAreaThing> = new Set();
-/** As many places as the finder's look gives things (photoThings.ts), so the row's height never depends on the photo. */
-const COLUMNS = 8;
 const ROW = 'grid max-w-[22.5rem] grid-cols-8 gap-1 [[data-ask-area-bar]+&]:mt-1.5';
 
 /**
@@ -18,15 +16,16 @@ const ROW = 'grid max-w-[22.5rem] grid-cols-8 gap-1 [[data-ask-area-bar]+&]:mt-1
  * the thing on the photo lights its cut-out. Nothing shows until the finder on this device has looked
  * (useAskAreaThingsLook.ts), and nothing while a draft covers the photo.
  */
-export function AskAreaThingsRow({ disabled = false }: { readonly disabled?: boolean }) {
+export function AskAreaThingsRow({ disabled: off = false }: { readonly disabled?: boolean }) {
   const openDocument = useDocumentExceptEffectPreview();
   const area = useActiveAskArea(openDocument);
-  const things = useAskAreaThings(openDocument);
+  const { things, lineUp } = useAskAreaThings(openDocument);
+  const disabled = off || !lineUp;
   const expected = useAskAreaThingsExpected(openDocument);
   const lit = useAskAreaLitThing();
   const draftShowing = useCanvasDraftPresent();
   const mask = area.source === 'ask' ? area.featheredMask : null;
-  const marked = useMemo(() => (things && mask ? askAreaThingsInMark(things, mask) : NONE), [mask, things]);
+  const marked = useMemo(() => (things && lineUp && mask ? askAreaThingsInMark(things, mask) : NONE), [lineUp, mask, things]);
   const [stop, setStop] = useState(0);
   const row = useRef<HTMLDivElement>(null);
   // A cut-out that goes away under the pointer never sends its leave.
@@ -34,7 +33,7 @@ export function AskAreaThingsRow({ disabled = false }: { readonly disabled?: boo
   if (!openDocument || draftShowing) return null;
   if (!things) {
     return expected ? <div data-ask-area-things="coming" aria-hidden="true" className={`${ROW} animate-fade-in motion-reduce:animate-none`}>
-      {Array.from({ length: COLUMNS }, (_, index) => <span key={index} className="aspect-square rounded bg-button-fill opacity-60" />)}
+      {Array.from({ length: ASK_AREA_THINGS_MOST }, (_, index) => <span key={index} className="aspect-square rounded bg-button-fill opacity-60" />)}
     </div> : null;
   }
   if (things.list.length === 0) return null;
@@ -76,9 +75,9 @@ export function AskAreaThingsRow({ disabled = false }: { readonly disabled?: boo
               tabIndex={index === tabStop ? 0 : -1}
               className={`btn focus-ring ask-focus-ring mo-press aspect-square min-w-0 rounded border p-0.5 transition-colors duration-150 ease-pro ${
                 on ? 'border-ask bg-ask-muted' : `bg-button-fill hover:border-strong ${lit === thing ? 'border-strong' : 'border-transparent'}`}`}
-              onPointerEnter={() => setAskAreaLitThing(thing)}
+              onPointerEnter={() => { if (lineUp) setAskAreaLitThing(thing); }}
               onPointerLeave={() => setAskAreaLitThing(null)}
-              onFocus={() => { setStop(index); setAskAreaLitThing(thing); }}
+              onFocus={() => { setStop(index); if (lineUp) setAskAreaLitThing(thing); }}
               onBlur={() => setAskAreaLitThing(null)}
               onClick={(event) => choose(thing, event.shiftKey)}
             >
