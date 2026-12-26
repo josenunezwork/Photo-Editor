@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  fillsPaper, loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets, ofSizes, paperScale, QUICK_EXPORT_PRESETS,
+  defaultExportPaper, EXPORT_PAPERS, fillsPaper, loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets, ofSizes, orderedExportPapers, paperScale, QUICK_EXPORT_PRESETS,
   quickExportScale, saveLastExportPreset, saveQuickExportPreset,
 } from './quickPresets';
 import { sizeExports } from './sizeExports';
@@ -100,5 +100,17 @@ describe('quick export presets', () => {
   it('keeps exporting usable when local storage is blocked', () => {
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => { throw new Error('blocked'); } });
     expect(saveQuickExportPreset(QUICK_EXPORT_PRESETS[0]!)).toBe(false);
+  });
+  it('orders papers and picks the default paper by region while keeping all paper ids intact', () => {
+    for (const tag of ['en-US', 'en-CA', 'fr-CA', 'es-MX', 'en-PH', 'es-CL', 'es-CO', 'es-VE', 'es-CR', 'es-PA']) {
+      expect(defaultExportPaper(tag), tag).toBe('letter');
+    }
+    for (const tag of ['en-GB', 'de-DE', 'fr-FR', 'ja-JP', 'es-ES', 'en-AU', 'en', '']) {
+      expect(defaultExportPaper(tag), tag).toBe('a4');
+    }
+    expect(orderedExportPapers('en-US')).toEqual([
+      'letter', 'photo-4-6', 'photo-5-7', 'photo-8-10', 'photo-10-15', 'photo-13-18', 'a5', 'a4', 'a3',
+    ]);
+    expect(orderedExportPapers('en-GB')).toEqual(Object.keys(EXPORT_PAPERS));
   });
 });

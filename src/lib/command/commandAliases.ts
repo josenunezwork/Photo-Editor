@@ -27,6 +27,7 @@ function normalizeAliasTitle(title: string): string {
 export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   // File
   new: 'new document new canvas create blank document canvas start',
+  'new collage from photos': 'collage grid layout side by side before and after mood board diptych triptych',
   open: 'import load file browse',
   'place as layer': 'import embed insert picture photo logo watermark',
   'brand kits': 'brand kit colors fonts logo my brand house style',
