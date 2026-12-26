@@ -43,6 +43,10 @@ import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN, too
 import { TOOL_IDS, toolDefinition, toolHasFamily } from '@/model/toolRegistry';
 import { createBlankDocument } from '@/model/Document';
 import type { ToolId } from '@/model/EditorValueTypes';
+import { arrowStepDelta, stepNumericValue } from './scrub';
+import { nextZoomPercent } from './viewportZoom';
+import { stepExportByteLimitDraft } from '@/ui/dialogs/exportByteLimitModel';
+import { parseShapeDraft, SHAPE_FEATHER_MAX, stepShapeSelectionField } from '@/ui/layout/shape-selection-lazy/shapeSelectionModel';
 import { useEditorStore } from '@/state/editorStore';
 
 
@@ -1448,5 +1452,63 @@ describe('shortcut sheet rows spell arrows one way', () => {
     expect(allRows.find((row) => row.action === 'Move through search results')?.shortcut).toBe('↑ / ↓');
     expect(allRows.find((row) => row.action === 'Constrain move to axis')?.section).toBe('Canvas and Pointer');
     expect(allRows.filter((row) => row.section === 'General' && row.action.startsWith('Keyboard shortcuts')).map((row) => row.action)).toEqual(['Keyboard shortcuts', 'Keyboard shortcuts (alternate)']);
+  });
+});
+
+describe('F10 menu bar navigation and panel keys from Hub and Ask', () => {
+  it('allows unmodified F10 in Hub while keeping Shift+F10 local', () => {
+    expect(editorKeymapAllowedInHub({ key: 'F10', metaKey: false, ctrlKey: false, shiftKey: false, altKey: false })).toBe(true);
+    expect(editorKeymapAllowedInHub({ key: 'F10', metaKey: false, ctrlKey: false, shiftKey: true, altKey: false })).toBe(false);
+  });
+});
+
+describe('numeric field arrow stepping and zoom Shift steps', () => {
+  it('computes consistent plain, Shift, and Alt deltas while ignoring IME and Ctrl/Meta', () => {
+    const base = { key: 'ArrowUp', altKey: false, ctrlKey: false, metaKey: false, shiftKey: false };
+    expect(arrowStepDelta(base, 1)).toBe(1);
+    expect(arrowStepDelta({ ...base, shiftKey: true }, 1)).toBe(10);
+    expect(arrowStepDelta({ ...base, altKey: true }, 1)).toBe(0.1);
+    expect(arrowStepDelta({ ...base, key: 'ArrowDown', shiftKey: true }, 0.5)).toBe(-5);
+    expect(arrowStepDelta({ ...base, ctrlKey: true }, 1)).toBeNull();
+    expect(arrowStepDelta({ ...base, nativeEvent: { isComposing: true } }, 1)).toBeNull();
+    expect(arrowStepDelta({ ...base, keyCode: 229 }, 1)).toBeNull();
+    expect(arrowStepDelta(base, 1, true)).toBeNull();
+    expect(stepNumericValue(0.1, 0.2, { min: 0, max: 1 })).toBe(0.3);
+  });
+
+  it('steps export byte limits without losing comma-formatted input or 3-decimal precision', () => {
+    expect(stepExportByteLimitDraft({ value: '1,500', unit: 'kB', composing: false }, 1).value).toBe('1501');
+    expect(stepExportByteLimitDraft({ value: '1,500', unit: 'kB', composing: false }, 1, { shift: true }).value).toBe('1510');
+    expect(stepExportByteLimitDraft({ value: '1,5', unit: 'MB', composing: false }, 1).value).toBe('1.6');
+    expect(stepExportByteLimitDraft({ value: '123.456', unit: 'kB', composing: false }, 1).value).toBe('124.456');
+    expect(stepExportByteLimitDraft({ value: '500', unit: 'kB', composing: false }, 1, { alt: true }).value).toBe('500.1');
+    expect(stepExportByteLimitDraft({ value: '1', unit: 'kB', composing: false }, -1).value).toBe('1');
+    expect(stepExportByteLimitDraft({ value: '1,500', unit: 'kB', composing: true }, 1).value).toBe('1,500');
+  });
+
+  it('keeps ShapeSelectionDialog arrow steps within parseShapeDraft bounds', () => {
+    const draft = { shape: 'rectangle' as const, mode: 'replace' as const, x: '90', y: '80', w: '10', h: '20', feather: '250' };
+    const steppedFeather = stepShapeSelectionField(draft, draft, 'feather', 10, 100, 100);
+    expect(steppedFeather.feather).toBe(String(SHAPE_FEATHER_MAX));
+    expect(parseShapeDraft(steppedFeather, 100, 100)).not.toBeNull();
+
+    const steppedX = stepShapeSelectionField(draft, draft, 'x', 10, 100, 100);
+    expect(steppedX.x).toBe('90');
+    expect(parseShapeDraft(steppedX, 100, 100)).not.toBeNull();
+
+    const steppedW = stepShapeSelectionField(draft, draft, 'w', 10, 100, 100);
+    expect(steppedW.w).toBe('10');
+    expect(parseShapeDraft(steppedW, 100, 100)).not.toBeNull();
+  });
+
+  it('makes two-stop Shift zoom strictly larger than a single Arrow stop across the range', () => {
+    for (const percent of [39, 100, 400]) {
+      const oneUp = nextZoomPercent(percent / 100, 'in');
+      const twoUp = nextZoomPercent(oneUp / 100, 'in');
+      expect(twoUp - percent).toBeGreaterThan(oneUp - percent);
+      const oneDown = nextZoomPercent(percent / 100, 'out');
+      const twoDown = nextZoomPercent(oneDown / 100, 'out');
+      expect(percent - twoDown).toBeGreaterThan(percent - oneDown);
+    }
   });
 });

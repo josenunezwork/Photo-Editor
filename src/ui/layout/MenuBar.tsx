@@ -294,6 +294,7 @@ const NO_DOCUMENT_TABS: readonly DocumentTabSummary[] = [];
 
 export function MenuBar() {
   const legacyRunActive = useAgentWorkspaceStore(state => state.liveRunGuard);
+  const askLeavesDockShown = useAgentWorkspaceStore(agentWorkspaceLeavesDockShown);
   const actions = useCanvasActions();
   const menuEffectPreview = useMenuEffectPreviewBindings((request) => actions?.previewLookPreset(request) ?? false);
   const commandRegistry = useEditorCommandRegistry();
@@ -2078,8 +2079,8 @@ export function MenuBar() {
         twoUpPossible, zenMode,
       })),
       windowMenu({
-        actions, activeEssentialPanel, allPanelsCollapsed, allPanelsExpanded, allPanelsItem,
-        automationPanelFocused, canResetWorkspace, copyWorkspaceSummary, essentialsFocusDock,
+        actions, activeEssentialPanel, allPanelsCollapsed, allPanelsExpanded, allPanelsItem, askLeavesDockShown,
+        automationPanelFocused, canResetWorkspace, collapsedPanels, copyWorkspaceSummary, essentialsFocusDock,
         experienceMode, goToPanel, hasDocument, hiddenPanels, hidePanel, legacyRunActive, openAgentRunWorkspace,
         openAutomationPanel, openResetWorkspaceDialog, setAllPanelsCollapsed, showOpenDocuments, showPanels,
         windowMenuTriggerRef,
@@ -2125,7 +2126,7 @@ export function MenuBar() {
     actions, canCopyAdjustments, copiedAdjustments, otherPhotoCount, document, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
     menuEffectPreview, addAdjustmentLayer, addEffectToActiveLayer, alignLayer, allPanelsCollapsed,
     allPanelsExpanded, appearance, setAppearanceTheme, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
-    automationPanelFocused, legacyRunActive, canAddEffect,
+    automationPanelFocused, askLeavesDockShown, collapsedPanels, legacyRunActive, canAddEffect,
     canAlignLayer, turnSet, turnSetReason, canAlignLayerToSelection, canApplyMask, canCenterText,
     canCombineLayerBoundsWithSelection, canCombineTextWithSelection, canCopyText, canCropPixelLayer,
     canCropPixelLayerToSelection, canCutPixels,

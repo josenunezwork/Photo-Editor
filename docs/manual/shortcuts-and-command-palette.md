@@ -124,6 +124,7 @@ modes.
 | ⌘/ | Ask |
 | ⇧⌘P | Projects |
 | F8 | The last messages |
+| F10 | The menu bar |
 
 [Going through many photos](project-hub.md#cull) and [Ask](ask.md) have their own keys; the list in the app shows them too.
 

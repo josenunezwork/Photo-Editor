@@ -1,10 +1,11 @@
 import type { Dispatch, SetStateAction } from 'react';
 
+import { arrowStepDelta } from '@/lib/shell/scrub';
 import { Select } from '@/ui/primitives';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { FIELD_CLASS, FIELD_FIGURE_CLASS } from '@/ui/primitives/textFieldClass';
 import { EXPORT_BYTE_LIMIT_COPY as COPY, exportFittedQuality, exportFormatFits, exportFormatOver } from './exportByteLimitCopy';
-import { EXPORT_BYTE_LIMIT_DRAFT_LENGTH, type ExportByteLimitDraft } from './exportByteLimitModel';
+import { EXPORT_BYTE_LIMIT_DRAFT_LENGTH, stepExportByteLimitDraft, type ExportByteLimitDraft } from './exportByteLimitModel';
 import { QUIET_LINK_CLASS } from './exportPreviewStatus';
 import type { ExportSizeFit } from './exportSizeFit';
 
@@ -53,7 +54,15 @@ export function ExportByteLimitPanel({ draft, onDraftChange, maxBytes, error, by
         }}
         onKeyDown={(event) => {
           // Enter takes the number; it must not export before the quality for it is known.
-          if (event.key === 'Enter') event.preventDefault();
+          if (event.key === 'Enter') { event.preventDefault(); return; }
+          if (disabled) return;
+          const delta = arrowStepDelta(event, 1, draft.composing);
+          if (delta !== null) {
+            event.preventDefault();
+            const direction = delta > 0 ? 1 : -1;
+            const modifiers = { alt: event.altKey, shift: event.shiftKey };
+            onDraftChange((current) => stepExportByteLimitDraft(current, direction, modifiers));
+          }
         }} />
     </label>
     <Select className="w-[4.25rem] shrink-0" disabled={disabled} label={COPY.unit} value={draft.unit}

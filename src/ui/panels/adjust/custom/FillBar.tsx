@@ -4,7 +4,7 @@ import { clsx } from 'clsx';
 
 import { clampFinite } from '@/lib/mathUtils';
 import { evaluateNumberExpression } from '@/lib/shell/numberMath';
-import { isScrubGesture } from '@/lib/shell/scrub';
+import { arrowStepDelta, isScrubGesture } from '@/lib/shell/scrub';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 
 import { formatNumber } from '@/ui/panels/adjust/ParameterSliderControls';
@@ -266,13 +266,24 @@ export function FillBar({ label, value, min, max, step, defaultValue, createGest
           onChange={event => setDraft(event.currentTarget.value)}
           onFocus={event => event.currentTarget.select()}
           onKeyDown={event => {
-            if (event.nativeEvent.isComposing) return;
-            if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
-            else if (event.key === 'Escape') {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+            if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); return; }
+            if (event.key === 'Escape') {
               event.preventDefault(); event.stopPropagation();
               discard.current = true;
               setEditing(false);
               barRef.current?.focus({ preventScroll: true });
+              return;
+            }
+            const delta = arrowStepDelta(event, step);
+            if (delta !== null) {
+              event.preventDefault();
+              const text = displayScale === 100 ? draft.trim().replace(/%$/, '') : draft;
+              const parsed = evaluateNumberExpression(text, value * displayScale);
+              const base = parsed !== null && Number.isFinite(parsed) ? parsed / displayScale : value;
+              const next = snapTo(clampFinite(base + delta, min, max), min, max, step / 1000);
+              const scaled = Number((next * displayScale).toFixed(4));
+              setDraft(String(scaled));
             }
           }}
         />

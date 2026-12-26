@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { arrowStepDelta, stepNumericValue } from '@/lib/shell/scrub';
 import type { TextFormatSummary, TextRunFormatChange } from '@/lib/text/textRunFormatting';
 import { FontBrowser } from '@/ui/panels/FontBrowser';
 import { Checkbox } from '@/ui/primitives/Checkbox';
@@ -165,6 +166,19 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
           className={FIELD_CLASS + ' text-right tabular-nums'}
           disabled={value === null} id={`${id}-${field}`} max={bounds.max} min={bounds.min}
           onChange={event => setDraft(previous => ({ ...previous, [field]: event.target.value }))}
+          onKeyDown={event => {
+            if (disabled || draft.defaults || value === null) return;
+            const delta = arrowStepDelta(event, bounds.step, composingRef.current);
+            if (delta === null) return;
+            event.preventDefault();
+            setDraft(previous => {
+              const currentText = previous[field];
+              const currentParsed = currentText !== null && currentText.trim() !== '' ? Number(currentText) : NaN;
+              const base = Number.isFinite(currentParsed) ? currentParsed : initial;
+              const next = stepNumericValue(base, delta, { min: bounds.min, max: bounds.max });
+              return { ...previous, [field]: String(next) };
+            });
+          }}
           step={bounds.step} type="number" value={value ?? ''} />
       </div>
       {field === 'fontStretch' ? <p className="text-[11px] leading-4 text-muted" id={`${id}-${field}-help`}>{COPY.widthHelp}</p> : null}
