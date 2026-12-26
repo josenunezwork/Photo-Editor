@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-newname",
+  "files": [
+    "src/lib/automation/recipe/recipeSchemas.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Only the title of three JSON schemas changes: the app's name in it. In covered code AUTOMATION_RECIPE_SCHEMA is read by methodRecipeSchema.ts alone, for the schema that describes a stored Look; recipeValidation.ts checks a recipe with its own code and never reads it, and a JSON schema checker ignores a title. Measured with the old and the new titles: what the method author is sent has the same SHA-256 for the command line and the browser and for all three recipients, because authoringSchema() replaces that part, and the stored schema has the same SHA-256 once its titles are left out."
+}

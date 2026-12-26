@@ -226,7 +226,7 @@
   {
     "command": "run-openai-mock-edit",
     "browserMethod": "runOpenAiMockEdit(payload)",
-    "description": "Send a natural-language instruction through the no-key OpenAI AI Edit mock harness, then run the returned editable GIMPshop tool commands through the browser bridge.",
+    "description": "Send a natural-language instruction through the no-key OpenAI AI Edit mock harness, then run the returned editable tool commands of Creative Gates through the browser bridge.",
     "input": "instruction string, or { instruction, document?, sourceImage?, model?, maxRounds?, includeImageContext? }; no OpenAI API key is required because the deterministic mock provider is used",
     "producesRunReport": true,
     "recommendedFor": [
