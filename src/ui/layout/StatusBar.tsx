@@ -51,6 +51,7 @@ import { PhotoOnItsWay } from './PhotoOnItsWay';
 import { leadingGesture, type ToolGestureContext } from './toolGestures';
 import { useAskAreaHint } from './askAreaHint';
 import { toggleSelectionEdges, useSelectionEdgesHidden } from '@/lib/shell/selectionEdges';
+import { useDetachedShapeFrame } from '@/ui/canvas/madeFrame';
 import { useTransformRotating } from '@/ui/canvas/transformRotating';
 import { useTransformSelectionOpen } from '@/ui/canvas/transformSelectionState';
 import { useChangeWordsPhase } from '@/ui/canvas/changeWordsState';
@@ -349,6 +350,8 @@ export function StatusBar() {
   const [imageSizeAsked, setImageSizeAsked] = useState(false);
   const [imageSizeOpen, setImageSizeOpen] = useState(false);
   const openImageSize = () => { setImageSizeAsked(true); setImageSizeOpen(true); };
+  const detachedShape = useDetachedShapeFrame();
+  const shapeDetached = activeTool === 'shape' && activeLayer != null && detachedShape?.layerId === activeLayer.id;
   const pressRefusal = toolPressRefusal({
     document, activeEditTarget, quickMaskActive, cloneSourceArmed: Boolean(toolOptions.cloneSourceArmed), selectedLayerIds, historyRefusal: useHistoryBrushRefusal(),
   });
@@ -365,7 +368,7 @@ export function StatusBar() {
     healSampled: toolOptions.healAutomatic === false,
     retouchSourceSet,
     historyStep: useHistoryBrushStepName(document?.id),
-    activeLayer: document && activeLayer ? { locked: layerHasLockedAncestry(document, activeLayer), transparencyLocked: activeLayer.transparencyLocked, type: activeLayer.type, vector: Boolean(activeLayer.vector), text: Boolean(activeLayer.text) } : null,
+    activeLayer: document && activeLayer ? { locked: layerHasLockedAncestry(document, activeLayer), transparencyLocked: activeLayer.transparencyLocked, type: activeLayer.type, vector: Boolean(activeLayer.vector) && !shapeDetached, text: Boolean(activeLayer.text) } : null,
     editingMask,
     maskState: maskHintState(activeLayer),
     hasDocument: document !== null,

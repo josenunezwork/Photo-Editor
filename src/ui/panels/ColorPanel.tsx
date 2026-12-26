@@ -86,7 +86,7 @@ import { colorEntryColor, useColorEntryWorkflow, type ColorSpectrumEntry } from 
 import { ExtractedPaletteLauncher } from '@/ui/panels/color/ExtractedPaletteLauncher';
 import { useExtractedPaletteWorkflow } from '@/ui/panels/color/useExtractedPaletteWorkflow';
 import { colorPickerCopy } from '@/ui/primitives/ColorPickerPopover';
-import { COLOR_SQUARE_CLASS, COLOR_STRIP_CLASS, COLOR_THUMB_CLASS, colorSquareStyle, HUE_TRACK } from '@/ui/primitives/colorField';
+import { BASE_COLOR_SWATCHES, COLOR_SQUARE_CLASS, COLOR_STRIP_CLASS, COLOR_THUMB_CLASS, colorSquareStyle, HUE_TRACK } from '@/ui/primitives/colorField';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { useBrandKitColors, useColorPick, type ColorPickSource } from '@/ui/primitives/useBrandKitColors';
 import { useDocumentColors } from '@/ui/primitives/useDocumentColors';
@@ -119,31 +119,12 @@ export const COLOR_PANEL_MASK_NOTE = 'Painting a mask: colors become shades of g
 /** Sections share the panel's own surface and one left edge; space divides them, not boxes. */
 const SECTION_CLASS = 'pt-1';
 
-const COLOR_SWATCHES = [
-  '#000000',
-  '#404040',
-  '#808080',
-  '#bfbfbf',
-  '#ffffff',
-  '#ef4444',
-  '#f97316',
-  '#facc15',
-  '#22c55e',
-  '#14b8a6',
-  '#3b82f6',
-  '#6366f1',
-  '#a855f7',
-  '#ec4899',
-  '#92400e',
-  '#1e3a8a',
-];
-
 // When the body under the header is shorter than `COMPACT_BODY_PX` the full-size field fills it and
 // pushes the hue strip out of sight. A compact panel sizes the field so the field and the hue both show whole, with
 // the colour chips beside them; the rest of the panel scrolls below.
 const COMPACT_BODY_PX = 180;
-// The hue's 24 px hit box, its 6 px gap above, the 4 px top padding and a 6 px peek of the row below.
-const COMPACT_FIELD_ALLOWANCE_PX = 40;
+// The hue's 24 px hit box, its 12 px gap above, the 4 px top padding and a 6 px peek of the row below.
+const COMPACT_FIELD_ALLOWANCE_PX = 46;
 const COMPACT_FIELD_MIN_PX = 32;
 
 function useCompactFieldHeight(root: HTMLElement | null, enabled: boolean): number | null {
@@ -188,7 +169,7 @@ function ColorPanelBody() {
   const hasDocument = useEditorStore((state) => state.document !== null);
   const documentRevision = useEditorStore((state) => state.document && state.document.id + ':' + state.document.revision.toString());
   const layerThumbnails = useEditorStore((state) => state.layerThumbnails);
-  const documentColors = useDocumentColors(16, useMemo(() => [documentRevision, layerThumbnails], [documentRevision, layerThumbnails]));
+  const documentColors = useDocumentColors(8, useMemo(() => [documentRevision, layerThumbnails], [documentRevision, layerThumbnails]));
   const recentColors = useEditorStore((state) => state.recentColors);
   const savedColors = useEditorStore((state) => state.savedColors);
   const savedPaletteUndo = useEditorStore((state) => state.savedPaletteUndo);
@@ -609,7 +590,7 @@ function ColorPanelBody() {
       {recentGrid}
       <ColorSwatchGrid
         activeColor={activeColor}
-        colors={COLOR_SWATCHES}
+        colors={BASE_COLOR_SWATCHES}
         label="Swatches"
         onSelect={pressSwatch}
         target={activeColorTarget}
@@ -785,7 +766,7 @@ function ColorPanelBody() {
         </div>
         <span className="sr-only" id={hexHintId}>{hexInputMeta.tooltip}</span>
       </div>
-      {hexInvalid ? <p className="text-[11px] leading-4 text-primary" id={hexErrorId}>{hexInputMeta.error}</p> : null}
+      {hexInvalid ? <p className="text-[11px] leading-4 text-ai-error-raised" id={hexErrorId} role="alert">{hexInputMeta.error}</p> : null}
       {essentials ? (
         <>
           {entryStatus}
@@ -1360,7 +1341,7 @@ className={clsx(COLOR_SQUARE_CLASS, 'h-[clamp(76px,calc(28vh-124px),176px)] [[da
           aria-valuenow={hue}
           aria-valuetext={hue.toString() + ' degrees'}
           // A 24px hit box around a 14px band; the band is what the picker's own strip looks like.
-          className="group/field focus-ring relative mt-1.5 flex h-6 w-full cursor-ew-resize items-center touch-none"
+          className="group/field focus-ring relative mt-3 flex h-6 w-full cursor-ew-resize items-center touch-none"
           onKeyDown={adjustHueWithKeyboard}
           onKeyUp={scheduleKeyRunEnd}
           onBlur={finishKeyRun}

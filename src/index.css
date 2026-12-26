@@ -897,6 +897,12 @@
     background-size: 16px 16px;
   }
 
+  .checkerboard-sm {
+    background-color: var(--checker-sm-base);
+    background-image: repeating-conic-gradient(var(--checker-sm-cell) 0 25%, transparent 0 50%);
+    background-size: 8px 8px;
+  }
+
   .focus-ring {
     outline: 2px solid transparent;
     outline-offset: 2px;

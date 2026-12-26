@@ -20,8 +20,9 @@ const SWATCHES_COPY = {
 } as const;
 
 /** A named row of colors in the picker: one Tab stop, arrow keys move inside it. */
-export function ColorPickerSwatches({ colors, current, label, name, onPick }: {
+export function ColorPickerSwatches({ colors, columns = COLUMNS, current, label, name, onPick }: {
   colors: readonly PickerSwatchColor[];
+  columns?: 8 | 12;
   /** The picker's color as `#rrggbb`; its swatch is ringed. */
   current: string;
   label: string;
@@ -35,7 +36,7 @@ export function ColorPickerSwatches({ colors, current, label, name, onPick }: {
   return (
     <div aria-label={label} className="grid gap-1.5" data-color-picker-swatches={name} role="group">
       <span aria-hidden="true" className="text-[11px] text-secondary">{label}</span>
-      <div className="grid grid-cols-12 gap-1" ref={row}>
+      <div className={clsx('grid gap-1', columns === 8 ? 'grid-cols-8' : 'grid-cols-12')} ref={row}>
         {colors.map((color, index) => (
           <Tooltip content={<>{color.source ? `${color.source} ` : null}<span className="numeric font-mono uppercase">{color.hex}</span></>} key={color.hex} side="top">
             <button
@@ -49,7 +50,7 @@ export function ColorPickerSwatches({ colors, current, label, name, onPick }: {
               onFocus={() => setStop(index)}
               onKeyDown={(event) => {
                 if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-                const next = nextGridIndex(event.key, index, colors.length, COLUMNS);
+                const next = nextGridIndex(event.key, index, colors.length, columns);
                 if (next === null) return;
                 event.preventDefault();
                 row.current?.querySelectorAll<HTMLElement>('button')[next]?.focus();

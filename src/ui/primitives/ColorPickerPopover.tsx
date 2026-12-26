@@ -9,7 +9,7 @@ import { savedColorNames } from '@/lib/shell/savedColorNames';
 import { publishBridgedRecentColor, readBridgedPalette, readBridgedRecentColors } from '@/lib/recent/recentColors';
 
 import { ColorChannelInputs, ColorNumberField } from './ColorChannelInputs';
-import { COLOR_SQUARE_CLASS, COLOR_STRIP_CLASS, COLOR_THUMB_CLASS, colorSquareStyle, HUE_TRACK } from './colorField';
+import { BASE_COLOR_SWATCHES, COLOR_SQUARE_CLASS, COLOR_STRIP_CLASS, COLOR_THUMB_CLASS, colorSquareStyle, HUE_TRACK } from './colorField';
 import { ColorPickerSwatches, type PickerSwatchColor } from './ColorPickerSwatches';
 import { escapeBelongsToActiveDraft } from './draftInput';
 import { ToggleGroup } from './ToggleGroup';
@@ -95,6 +95,8 @@ const FORMAT_ITEMS: ReadonlyArray<{ label: string; value: ColorValueFormat }> = 
   { label: 'Lab', value: 'lab' },
 ];
 
+const BASE_SWATCHES: readonly PickerSwatchColor[] = BASE_COLOR_SWATCHES.map((hex) => ({ hex }));
+
 export const colorPickerCopy = {
   square: 'Saturation and brightness',
   squareValue: (s: number, v: number) => `Saturation ${Math.round(s * 100)}%, brightness ${Math.round(v * 100)}%`,
@@ -109,6 +111,7 @@ export const colorPickerCopy = {
   brandKits: 'Brand kits',
   palette: 'Palette',
   recent: 'Recent',
+  swatches: 'Swatches',
   document: 'In this photo',
   eyedropper: { photo: 'Pick a color from the photo', screen: 'Pick from anywhere on the screen' },
   goBack: (hex: string) => `Go back to ${hex}`,
@@ -282,9 +285,10 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onCon
   const [shared] = useState(() => ({ palette: readBridgedPalette().map((hex) => ({ hex, source: savedColorNames()[hex] })), recent: recentPickerColors().map((hex) => ({ hex })) }));
   const brandColors = useBrandKitColors();
   const documentColors = useDocumentColors(ROW_LIMIT);
-  const rows: ReadonlyArray<{ colors: readonly PickerSwatchColor[]; label: string; name: string }> = [
+  const rows: ReadonlyArray<{ colors: readonly PickerSwatchColor[]; columns?: 8 | 12; label: string; name: string }> = [
     { colors: shared.recent, label: colorPickerCopy.recent, name: 'recent' },
     { colors: shared.palette, label: colorPickerCopy.palette, name: 'palette' },
+    { colors: BASE_SWATCHES, columns: 8, label: colorPickerCopy.swatches, name: 'swatches' },
     // These arrive a moment after the rest and must not push it down.
     { colors: documentColors.map((hex) => ({ hex })), label: colorPickerCopy.document, name: 'document' },
     { colors: brandColors.map(({ hex, kit }) => ({ hex, source: kit })), label: colorPickerCopy.brandKits, name: 'brand-kits' },
@@ -432,7 +436,7 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onCon
       </div>
       <div className="flex items-center gap-3">
         {/* Now over before, as in the loupe: the lower half is where the person started, and puts it back. */}
-        <div className="checkerboard relative flex h-10 w-10 shrink-0 flex-col overflow-hidden rounded shadow-[inset_0_0_0_1px_var(--control-edge)]">
+        <div className="checkerboard-sm relative flex h-10 w-10 shrink-0 flex-col overflow-hidden rounded shadow-[inset_0_0_0_1px_var(--control-edge)]">
           <span aria-hidden="true" className="h-5 w-full" data-color-picker-now="" style={halfStyle(shownHex)} />
           <Tooltip content={goBackLabel} side="left">
             <button
@@ -477,12 +481,10 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onCon
               aria-valuemin={0}
               aria-valuenow={Math.round(hsva.a * 100)}
               aria-valuetext={colorPickerCopy.alphaValue(hsva.a)}
-              className={clsx(COLOR_STRIP_CLASS, 'checkerboard')}
+              className={clsx(COLOR_STRIP_CLASS, 'checkerboard-sm')}
               data-color-picker-alpha=""
               onKeyDown={onAlphaKey}
               role="slider"
-              // A finer checker than the canvas one, so a 12px strip still reads as transparency.
-              style={{ backgroundSize: '8px 8px', backgroundPosition: '0 0, 0 4px, 4px -4px, -4px 0' }}
               tabIndex={0}
               {...alphaPointer}
             >
