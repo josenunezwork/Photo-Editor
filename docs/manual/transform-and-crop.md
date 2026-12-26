@@ -83,8 +83,7 @@ photo ends that.
 **Horizon** beside it and draw along something that should be level. Or drag **Straighten**, or drag outside the
 frame. On a scan with room around the paper print, **Auto** levels the print and puts the frame along its edges.
 
-**Exact size.** Type **W** and **H** in the bar; the place is under **⋯**. For a passport photo or a screen, **Custom** takes
-your own proportion.
+**Exact size.** Type **W** and **H** in the bar; the place is under **⋯**. For a passport or visa photo with official guides and print sheets, use **File ▸ Passport or ID Photo…**; for any other screen or print shape, **Custom** takes your own proportion.
 
 **Overlay** draws thirds, a grid, diagonals or the golden ratio over the frame to help you place things.
 

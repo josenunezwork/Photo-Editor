@@ -419,6 +419,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.edit.step-forward': { tier: 'reviewed-local', rationale: 'History navigation is a local instrument; the harness reverts only its own last change.' },
   'editor.edit.undo': { tier: 'reviewed-local', rationale: 'History navigation is a local instrument; the harness reverts only its own last change.' },
   'editor.edit.undo-saved-palette-change': { tier: 'manual-only', rationale: 'Restores a stored palette artifact; human gesture required.' },
+  'editor.file.passport-photo': { tier: 'manual-only', rationale: 'Interactive passport framing, human visual verification of official rules, and local file or print output; human gesture required.' },
   'editor.file.prepare-image-sizes': { tier: 'manual-only', rationale: 'Local file choice, image review and delivery require human gestures; no agent tool is wired.' },
   'editor.file.print': { tier: 'manual-only', rationale: 'Opens the browser print dialog for physical output; human gesture required.' },
   'editor.file.make-marketplace-ready-images': { tier: 'manual-only', rationale: 'Local file choice, marketplace review and export require human gestures; no agent tool is wired (MAGIC2 P3).' },

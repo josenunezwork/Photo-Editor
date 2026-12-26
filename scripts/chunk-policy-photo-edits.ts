@@ -48,4 +48,13 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
   ],
+  'menu-rare-passport': [
+    'src/lib/export/passportChecks.ts',
+    'src/lib/export/passportDetect.ts',
+    'src/lib/export/passportRender.ts',
+    'src/lib/export/passportRules.ts',
+    'src/ui/dialogs/PassportPhotoDialog.tsx',
+    'src/ui/dialogs/PassportPhotoStage.tsx',
+    'src/ui/dialogs/passportCopy.ts',
+  ],
 } as const;

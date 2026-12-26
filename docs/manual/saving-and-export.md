@@ -9,6 +9,7 @@ website, a shop, a print or a friend. You usually do both.
 | A finished picture | **File ▸ Export Image…** (⇧⌘E), or click the small photo at the top right |
 | The same export again, without the window | **File ▸ Quick Export** (⇧⌘') |
 | Paper from your own printer | **File ▸ Print…** (⌘P) — pick the paper size, fill, fit or exact centimetres or inches, copies on one sheet, and cut marks |
+| A passport or visa photo | **File ▸ Passport or ID Photo…** — frame to official country sizes with chin and top-of-head guides, plain checks, and a single 300 ppi file or a print sheet with cutting lines |
 | The picture in another program right now | ⌘C, or drag that small photo out of the window |
 | Layers for Photoshop, GIMP or a drawing program | **File ▸ Export Layered File** |
 

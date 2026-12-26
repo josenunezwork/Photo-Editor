@@ -1,0 +1,428 @@
+import {
+  PASSPORT_PPI,
+  passportOutputPixels,
+  rotatePointAroundCenter,
+  type PassportFramingResult,
+  type PassportRule,
+} from './passportRules';
+
+export type PassportCheckId = 'resolution' | 'head-size' | 'background' | 'shadow' | 'lighting';
+export type PassportCheckStatus = 'pass' | 'warn';
+
+export interface PassportCheckItem {
+  readonly id: PassportCheckId;
+  readonly status: PassportCheckStatus;
+  readonly text: string;
+}
+
+export interface PassportCheckSample {
+  /** Working preview RGBA8 pixels in the upright (quarter-turned) orientation. */
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: Uint8Array;
+  /** Optional on-device subject outline mask (`width × height`, 0..255) in the same upright orientation. */
+  readonly subjectAlpha: Uint8Array | null;
+}
+
+export interface PassportCheckInput {
+  readonly rule: PassportRule;
+  readonly framing: PassportFramingResult;
+  /** Full-resolution upright photo pixel size (for real resolution check). */
+  readonly fullPhotoWidth: number;
+  readonly fullPhotoHeight: number;
+  readonly straightenDeg: number;
+  readonly sample: PassportCheckSample | null;
+}
+
+function luminance(r: number, g: number, b: number): number {
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function chroma(r: number, g: number, b: number): number {
+  return Math.max(r, g, b) - Math.min(r, g, b);
+}
+
+/**
+ * Inspects the passport crop and returns plain-language ticks and hints without ever altering pixels.
+ */
+export function evaluatePassportChecks(input: PassportCheckInput): readonly PassportCheckItem[] {
+  const checks: PassportCheckItem[] = [];
+  const { framing, fullPhotoHeight, fullPhotoWidth, rule, sample, straightenDeg } = input;
+
+  // 1. Resolution check against 300 ppi required pixel size.
+  const required = passportOutputPixels(rule, PASSPORT_PPI);
+  const actualW = Math.round(framing.crop.width);
+  const actualH = Math.round(framing.crop.height);
+  if (actualW < required.width || actualH < required.height) {
+    const ratioW = actualW / required.width;
+    const ratioH = actualH / required.height;
+    const [got, need] = ratioW <= ratioH ? [actualW, required.width] : [actualH, required.height];
+    checks.push({
+      id: 'resolution',
+      status: 'warn',
+      text: `The photo is too small: ${got.toString()} of ${need.toString()} pixels`,
+    });
+  } else {
+    checks.push({
+      id: 'resolution',
+      status: 'pass',
+      text: `Sharp enough: ${actualW.toString()} × ${actualH.toString()} pixels`,
+    });
+  }
+
+  // Sample the cropped passport frame on a fast 96-row grid (typically ~75×96) for top-edge clipping,
+  // background, shadow-behind-head, and face-lighting analysis.
+  const hasSample = sample !== null
+    && sample.width >= 8
+    && sample.height >= 8
+    && sample.rgba.length === sample.width * sample.height * 4;
+
+  const gridH = 96;
+  const gridW = Math.max(32, Math.round(gridH * (rule.widthMm / rule.heightMm)));
+  let gridL: Float32Array | null = null;
+  let gridChroma: Float32Array | null = null;
+  let gridAlpha: Uint8Array | null = null;
+  let topEdgeClipped = framing.subjectTopLineFrac !== null && framing.subjectTopLineFrac < 0.01;
+
+  if (hasSample) {
+    const scaleX = sample.width / Math.max(1, fullPhotoWidth);
+    const scaleY = sample.height / Math.max(1, fullPhotoHeight);
+    const sCx = sample.width / 2;
+    const sCy = sample.height / 2;
+
+    gridL = new Float32Array(gridW * gridH);
+    gridChroma = new Float32Array(gridW * gridH);
+    gridAlpha = new Uint8Array(gridW * gridH);
+    const hasMask = sample.subjectAlpha !== null && sample.subjectAlpha.length === sample.width * sample.height;
+
+    for (let gy = 0; gy < gridH; gy += 1) {
+      const uy = (framing.crop.y + ((gy + 0.5) / gridH) * framing.crop.height) * scaleY;
+      for (let gx = 0; gx < gridW; gx += 1) {
+        const ux = (framing.crop.x + ((gx + 0.5) / gridW) * framing.crop.width) * scaleX;
+        const src = rotatePointAroundCenter(ux, uy, sCx, sCy, -straightenDeg);
+        const px = Math.max(0, Math.min(sample.width - 1, Math.round(src.x)));
+        const py = Math.max(0, Math.min(sample.height - 1, Math.round(src.y)));
+        const pIdx = py * sample.width + px;
+        const off = pIdx * 4;
+        // Flatten transparent pixels over white to match what passport export writes.
+        const a = sample.rgba[off + 3]! / 255;
+        const r = sample.rgba[off]! * a + 255 * (1 - a);
+        const g = sample.rgba[off + 1]! * a + 255 * (1 - a);
+        const b = sample.rgba[off + 2]! * a + 255 * (1 - a);
+        const gIdx = gy * gridW + gx;
+        gridL[gIdx] = luminance(r, g, b);
+        gridChroma[gIdx] = chroma(r, g, b);
+        if (hasMask) {
+          gridAlpha[gIdx] = sample.subjectAlpha![pIdx]!;
+        } else {
+          // Without a subject mask, treat an elliptical head-and-shoulders core as foreground and upper corners as background.
+          const nx = (gx + 0.5) / gridW;
+          const ny = (gy + 0.5) / gridH;
+          const headCy = (framing.topLineFrac + framing.chinLineFrac) / 2;
+          const headRy = Math.max(0.15, (framing.chinLineFrac - framing.topLineFrac) / 2);
+          const headRx = headRy * 0.72 * (rule.heightMm / rule.widthMm);
+          const inHead = ((nx - framing.headCenterFrac) / headRx) ** 2 + ((ny - headCy) / headRy) ** 2 <= 1;
+          const inShoulders = ny > framing.chinLineFrac && Math.abs(nx - framing.headCenterFrac) < headRx * 1.7;
+          gridAlpha[gIdx] = inHead || inShoulders ? 255 : 0;
+        }
+      }
+    }
+
+    if (hasMask && !topEdgeClipped) {
+      const headMidX = Math.round(framing.headCenterFrac * gridW);
+      const halfSpan = Math.max(6, Math.round(gridW * 0.42));
+      const xStart = Math.max(0, headMidX - halfSpan);
+      const xEnd = Math.min(gridW - 1, headMidX + halfSpan);
+      let topRowForeground = 0;
+      for (let x = xStart; x <= xEnd; x += 1) {
+        if (gridAlpha[x]! >= 128) topRowForeground += 1;
+      }
+      if (topRowForeground >= Math.max(4, Math.round(gridW * 0.12))) {
+        topEdgeClipped = true;
+      }
+    }
+  }
+
+  // 2. Head height and framing margins in exact millimetres.
+  const headText = `${framing.headMm.toFixed(1)} mm`;
+  const rangeText = `${rule.headMinMm.toString()}–${rule.headMaxMm.toString()} mm`;
+  if (framing.headMm < rule.headMinMm - 0.1) {
+    checks.push({
+      id: 'head-size',
+      status: 'warn',
+      text: `Head is too small: ${headText} (needs ${rangeText})`,
+    });
+  } else if (framing.headMm > rule.headMaxMm + 0.1) {
+    checks.push({
+      id: 'head-size',
+      status: 'warn',
+      text: `Head is too large: ${headText} (needs ${rangeText})`,
+    });
+  } else if (topEdgeClipped) {
+    checks.push({
+      id: 'head-size',
+      status: 'warn',
+      text: 'Top of the head is cut off — zoom out or drag the photo down',
+    });
+  } else if (framing.topMarginMm < 1.5) {
+    checks.push({
+      id: 'head-size',
+      status: 'warn',
+      text: `Too little room above the head (${framing.topMarginMm.toFixed(1)} mm)`,
+    });
+  } else if (framing.bottomMarginMm < 3) {
+    checks.push({
+      id: 'head-size',
+      status: 'warn',
+      text: 'Chin sits too close to the bottom edge',
+    });
+  } else if (Math.abs(framing.headCenterFrac - 0.5) > 0.12) {
+    checks.push({
+      id: 'head-size',
+      status: 'warn',
+      text: 'Head sits off center — drag the photo sideways to center it',
+    });
+  } else {
+    checks.push({
+      id: 'head-size',
+      status: 'pass',
+      text: `Head size fits: ${headText} (${rangeText})`,
+    });
+  }
+
+  if (!gridL || !gridChroma || !gridAlpha) {
+    return checks;
+  }
+
+  // 3. Background evenness & tone check (upper 75% where background is expected).
+  const bgLimitY = Math.round(gridH * 0.78);
+  let bgCount = 0;
+  let bgSumL = 0;
+  let bgSumL2 = 0;
+  let bgSumChroma = 0;
+  let bgGradSum = 0;
+  let bgGradCount = 0;
+
+  for (let y = 1; y < bgLimitY; y += 1) {
+    const row = y * gridW;
+    for (let x = 1; x < gridW - 1; x += 1) {
+      const idx = row + x;
+      if (gridAlpha[idx]! >= 40) continue;
+      // Skip the 2-cell transition edge right next to the subject so hair edges do not inflate background variance.
+      if (
+        gridAlpha[idx - 1]! >= 40 || gridAlpha[idx + 1]! >= 40
+        || gridAlpha[idx - gridW]! >= 40 || gridAlpha[idx + gridW]! >= 40
+      ) {
+        continue;
+      }
+      const l = gridL[idx]!;
+      bgCount += 1;
+      bgSumL += l;
+      bgSumL2 += l * l;
+      bgSumChroma += gridChroma[idx]!;
+      if (x + 1 < gridW && gridAlpha[idx + 1]! < 40 && y + 1 < bgLimitY && gridAlpha[idx + gridW]! < 40) {
+        bgGradSum += Math.abs(gridL[idx + 1]! - l) + Math.abs(gridL[idx + gridW]! - l);
+        bgGradCount += 1;
+      }
+    }
+  }
+
+  if (bgCount >= 30) {
+    const bgMeanL = bgSumL / bgCount;
+    const bgStdL = Math.sqrt(Math.max(0, bgSumL2 / bgCount - bgMeanL * bgMeanL));
+    const bgMeanChroma = bgSumChroma / bgCount;
+    const bgMeanGrad = bgGradCount > 0 ? bgGradSum / bgGradCount : 0;
+
+    if (bgStdL > 16 || bgMeanGrad > 7.5) {
+      checks.push({
+        id: 'background',
+        status: 'warn',
+        text: 'The background is not even',
+      });
+    } else if (rule.backgroundRule === 'no-white' && bgMeanL > 235 && bgMeanChroma < 12) {
+      checks.push({
+        id: 'background',
+        status: 'warn',
+        text: 'Background looks white — France does not allow a white background',
+      });
+    } else if (rule.backgroundRule === 'white-or-off-white' && (bgMeanL < 192 || bgMeanChroma > 24)) {
+      checks.push({
+        id: 'background',
+        status: 'warn',
+        text: 'Background is not plain white or off-white',
+      });
+    } else if (rule.backgroundRule === 'light-gray' && (bgMeanL < 140 || bgMeanL > 246 || bgMeanChroma > 22)) {
+      checks.push({
+        id: 'background',
+        status: 'warn',
+        text: 'Background should be plain light gray',
+      });
+    } else if ((rule.backgroundRule === 'plain-light' || rule.backgroundRule === 'white-or-light') && (bgMeanL < 162 || bgMeanChroma > 28)) {
+      checks.push({
+        id: 'background',
+        status: 'warn',
+        text: 'Background is too dark or colored — use a plain light wall',
+      });
+    } else if (rule.backgroundRule === 'no-white' && (bgMeanL < 135 || bgMeanChroma > 42)) {
+      checks.push({
+        id: 'background',
+        status: 'warn',
+        text: 'Background should be plain light gray or light blue',
+      });
+    } else {
+      checks.push({
+        id: 'background',
+        status: 'pass',
+        text: 'Plain, even background',
+      });
+    }
+
+    // 4. Shadow behind head check: compare a halo band just outside the head outline to the outer corners.
+    const haloDistMax = Math.max(4, Math.round(gridW * 0.11));
+    const headStartY = Math.max(1, Math.floor(framing.topLineFrac * gridH));
+    const headEndY = Math.min(bgLimitY - 1, Math.ceil(framing.chinLineFrac * gridH));
+    let haloLeftSum = 0;
+    let haloLeftCount = 0;
+    let haloRightSum = 0;
+    let haloRightCount = 0;
+    let outerSum = 0;
+    let outerCount = 0;
+
+    for (let y = headStartY; y <= headEndY; y += 1) {
+      const row = y * gridW;
+      let subjLeft = gridW;
+      let subjRight = -1;
+      for (let x = 0; x < gridW; x += 1) {
+        if (gridAlpha[row + x]! >= 128) {
+          if (x < subjLeft) subjLeft = x;
+          if (x > subjRight) subjRight = x;
+        }
+      }
+      if (subjRight <= subjLeft) continue;
+
+      for (let x = 1; x < gridW - 1; x += 1) {
+        const idx = row + x;
+        if (gridAlpha[idx]! >= 32) continue;
+        const distLeft = subjLeft - x;
+        const distRight = x - subjRight;
+        if (distLeft >= 2 && distLeft <= haloDistMax) {
+          haloLeftSum += gridL[idx]!;
+          haloLeftCount += 1;
+        } else if (distRight >= 2 && distRight <= haloDistMax) {
+          haloRightSum += gridL[idx]!;
+          haloRightCount += 1;
+        } else if (distLeft > haloDistMax + 2 || distRight > haloDistMax + 2) {
+          outerSum += gridL[idx]!;
+          outerCount += 1;
+        }
+      }
+    }
+
+    // Also include top background corners in outer reference when sides are tight.
+    const topCornerEnd = Math.max(2, Math.floor(framing.topLineFrac * gridH) - 1);
+    for (let y = 1; y < topCornerEnd; y += 1) {
+      const row = y * gridW;
+      for (let x = 1; x < gridW - 1; x += 1) {
+        if (gridAlpha[row + x]! < 32) {
+          outerSum += gridL[row + x]!;
+          outerCount += 1;
+        }
+      }
+    }
+
+    const haloLeft = haloLeftCount >= 12 ? haloLeftSum / haloLeftCount : null;
+    const haloRight = haloRightCount >= 12 ? haloRightSum / haloRightCount : null;
+    const outerMean = outerCount >= 16 ? outerSum / outerCount : bgMeanL;
+    const darkDropLeft = haloLeft !== null ? outerMean - haloLeft : 0;
+    const darkDropRight = haloRight !== null ? outerMean - haloRight : 0;
+    const sideSplit = haloLeft !== null && haloRight !== null ? Math.abs(haloLeft - haloRight) : 0;
+
+    if (Math.max(darkDropLeft, darkDropRight) > 18 || sideSplit > 26) {
+      checks.push({
+        id: 'shadow',
+        status: 'warn',
+        text: 'A shadow falls behind the head',
+      });
+    } else {
+      checks.push({
+        id: 'shadow',
+        status: 'pass',
+        text: 'No strong shadow behind the head',
+      });
+    }
+  }
+
+  // 5. Face lighting & side-to-side balance check (relative ratio so dark and fair skin tones are judged equally).
+  const faceTopY = Math.max(0, Math.floor((framing.topLineFrac + (framing.chinLineFrac - framing.topLineFrac) * 0.22) * gridH));
+  const faceBotY = Math.min(gridH - 1, Math.ceil((framing.chinLineFrac - (framing.chinLineFrac - framing.topLineFrac) * 0.08) * gridH));
+  const headHalfW = Math.max(4, Math.round((framing.chinLineFrac - framing.topLineFrac) * gridH * 0.34));
+  const midX = Math.round(framing.headCenterFrac * gridW);
+
+  let leftSum = 0;
+  let leftCount = 0;
+  let rightSum = 0;
+  let rightCount = 0;
+  const faceLums: number[] = [];
+  let blownCount = 0;
+
+  for (let y = faceTopY; y <= faceBotY; y += 1) {
+    const row = y * gridW;
+    for (let x = Math.max(0, midX - headHalfW); x <= Math.min(gridW - 1, midX + headHalfW); x += 1) {
+      const idx = row + x;
+      if (gridAlpha[idx]! < 128) continue;
+      const l = gridL[idx]!;
+      faceLums.push(l);
+      if (l >= 248) blownCount += 1;
+      if (x < midX) {
+        leftSum += l;
+        leftCount += 1;
+      } else if (x > midX) {
+        rightSum += l;
+        rightCount += 1;
+      }
+    }
+  }
+
+  if (faceLums.length >= 24 && leftCount >= 8 && rightCount >= 8) {
+    faceLums.sort((a, b) => a - b);
+    const p90 = faceLums[Math.min(faceLums.length - 1, Math.floor(faceLums.length * 0.9))]!;
+    const leftMean = leftSum / leftCount;
+    const rightMean = rightSum / rightCount;
+    const avgMean = (leftMean + rightMean) / 2;
+    const relDiff = (rightMean - leftMean) / Math.max(32, avgMean);
+
+    if (p90 < 52) {
+      checks.push({
+        id: 'lighting',
+        status: 'warn',
+        text: 'The face is too dark',
+      });
+    } else if (blownCount / faceLums.length > 0.28) {
+      checks.push({
+        id: 'lighting',
+        status: 'warn',
+        text: 'Bright glare or washed-out light on the face',
+      });
+    } else if (relDiff > 0.22 && rightMean - leftMean > 14) {
+      checks.push({
+        id: 'lighting',
+        status: 'warn',
+        text: 'Too dark on the left side',
+      });
+    } else if (relDiff < -0.22 && leftMean - rightMean > 14) {
+      checks.push({
+        id: 'lighting',
+        status: 'warn',
+        text: 'Too dark on the right side',
+      });
+    } else {
+      checks.push({
+        id: 'lighting',
+        status: 'pass',
+        text: 'Even light across the face',
+      });
+    }
+  }
+
+  return checks;
+}

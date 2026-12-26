@@ -34,6 +34,7 @@ export interface FileMenuContext extends Pick<EditorState,
   openLayeredExport: (mode: LayeredExportMode) => void;
   openNewDialog: () => void;
   openNewFromPhotos: () => void;
+  openPassportPhotoDialog: () => void;
   openPrintDialog: () => void;
   openSampleTourCommand: (item: EmptyCanvasSampleTourItem) => Promise<void>;
   openSaveAsDialog: () => void;
@@ -58,7 +59,7 @@ export interface FileMenuContext extends Pick<EditorState,
 export function fileMenu(context: FileMenuContext): WorkspaceMenu {
   const {
     actions, activeLayer, detachedProjectName, hasDocument, hasOpenedProjectFile, hubFileCommands, hubOpen,
-    openExportDialog, openLayeredExport, openNewDialog, openNewFromPhotos, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
+    openExportDialog, openLayeredExport, openNewDialog, openNewFromPhotos, openPassportPhotoDialog, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
     PROJECT_LINKED_COPY, projectLinked, quickExportLast, recoveryCheckpointsWaiting, revertRefusal, sampleTourItems,
     setBrandKitsMounted, setBrandKitsOpen, setDocumentInfoOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
     setRecentDialogOpen,
@@ -148,6 +149,14 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
         shortcut: SHORTCUTS.print,
         disabled: !hasDocument,
         onSelect: openPrintDialog,
+      },
+      {
+        commandId: 'editor.file.passport-photo',
+        label: 'Passport or ID Photo…',
+        sideEffect: 'external',
+        opensDialog: true,
+        disabled: !hasDocument,
+        onSelect: openPassportPhotoDialog,
       },
       { label: '-' },
       { label: IMAGE_SIZE_PACK_ENTRY.menu, commandId: 'editor.file.prepare-image-sizes', sideEffect: 'external', opensDialog: true, managesFocusOnClose: true, onSelect: () => setImageSizePackOpen(true) },
