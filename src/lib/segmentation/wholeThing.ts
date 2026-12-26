@@ -7,6 +7,7 @@
  *
  * Pure: the finder is a function handed in, and everything is measured on one small grid over the photo.
  */
+import { colorNumber, colorStep } from './photoThings';
 
 /** Places the finder is asked about at most, beside the four of the last step (about 10 ms each on a laptop GPU). */
 export const WHOLE_THING_MAX_ASKS = 14;
@@ -53,19 +54,10 @@ export interface WholeThing {
   readonly round: boolean;
 }
 
-const BINS = 52;
-const binAt = (light: number, green: number, blue: number) => (light * BINS + green) * BINS + blue;
-
-/** A cell's color as one number. Hue is a difference over the brightness, so a thing keeps it from its lit side to its shaded one. */
-function colorBin(pixels: ArrayLike<number>, i: number, bytes = 4): number {
-  const r = pixels[i * bytes]!, g = pixels[i * bytes + 1]!, b = pixels[i * bytes + 2]!, sum = r + g + b + 60;
-  return binAt(Math.floor((r + g + b) / 62), 25 + Math.round(((r - g) / sum) * 50), 25 + Math.round(((r + g - 2 * b) / (2 * sum)) * 50));
-}
-
 /** Each cell's color, and for each color the share of the mark that has it or one right beside it. */
 function colorsOf({ width, height, rgba, mark }: WholeThingInput): { bins: Int32Array; share: Map<number, number> } {
   const bins = new Int32Array(width * height), count = new Map<number, number>(), share = new Map<number, number>();
-  for (let i = 0; i < bins.length; i++) bins[i] = colorBin(rgba, i);
+  for (let i = 0; i < bins.length; i++) bins[i] = colorNumber(rgba, i, 4);
   let area = 0;
   for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
     const i = y * width + x;
@@ -76,7 +68,7 @@ function colorsOf({ width, height, rgba, mark }: WholeThingInput): { bins: Int32
   }
   for (const key of new Set(bins)) {
     let near = 0;
-    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) near += count.get(key + binAt(a, b, c)) ?? 0;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) near += count.get(key + colorStep(a, b, c)) ?? 0;
     share.set(key, area ? near / area : 0);
   }
   return { bins, share };
@@ -89,32 +81,6 @@ function sameMaterial(piece: Uint8Array, whole: Uint8Array, fresh: number, bins:
   let sum = 0;
   for (const [key, value] of count) sum += Math.min(value / fresh, share.get(key)!);
   return sum;
-}
-
-/** The share of colors two outlines have in common, of the one that shares less; `rgb` holds 3 bytes a cell. Inner cells only. */
-export function sharedColors(a: Uint8Array, b: Uint8Array, rgb: ArrayLike<number>, width: number): number {
-  const read = (cells: Uint8Array) => {
-    const count = new Map<number, number>();
-    let area = 0;
-    for (let i = width; i < cells.length - width; i++) {
-      if (!cells[i] || !cells[i - 1] || !cells[i + 1] || !cells[i - width] || !cells[i + width]) continue;
-      const key = colorBin(rgb, i, 3);
-      count.set(key, (count.get(key) ?? 0) + 1);
-      area++;
-    }
-    return { count, area };
-  };
-  const one = read(a), other = read(b);
-  const taken = (from: typeof one, by: typeof one) => {
-    let sum = 0;
-    for (const [key, value] of from.count) {
-      let near = 0;
-      for (let l = -1; l <= 1; l++) for (let g = -1; g <= 1; g++) for (let u = -1; u <= 1; u++) near += by.count.get(key + binAt(l, g, u)) ?? 0;
-      sum += Math.min(value / from.area, near / by.area);
-    }
-    return sum;
-  };
-  return one.area && other.area ? Math.min(taken(one, other), taken(other, one)) : 0;
 }
 
 function areaOf(cells: Uint8Array): number {

@@ -11,8 +11,7 @@
  *
  * Pure; runs in the finder's worker.
  */
-import { THING_PLANE, hasCell, type PhotoThing, type PlaneColours, type ThingAnswer } from './photoThings';
-import { sharedColors } from './wholeThing';
+import { THING_PLANE, hasCell, sharedColors, type PhotoThing, type PlaneColours, type ThingAnswer } from './photoThings';
 
 const CELLS = THING_PLANE * THING_PLANE;
 
@@ -217,7 +216,6 @@ export async function wholesOfParts(things: readonly PhotoThing[], colours: Plan
     const by = (mirrored: boolean) => cells.map((cell) => answers.get(`${cell}${mirrored}`)).filter((answer): answer is Float32Array => !!answer);
     return [by(false), by(true)];
   };
-  const likeness = (a: Uint8Array, b: Uint8Array) => sharedColors(a, b, colours, THING_PLANE);
   /** Whether a thing lies on the rest and is another one. */
   const liesOn = (i: number, rest: Uint8Array) => {
     if (shareOf(rims[i]!, rest) < LIES_ON) return false;
@@ -241,7 +239,7 @@ export async function wholesOfParts(things: readonly PhotoThing[], colours: Plan
   for (const [i, j] of pairs) {
     if (!open.includes(i) || !open.includes(j)) continue;
     const a = parts[i]!, b = parts[j]!, [one, other] = bothWays(i, j);
-    if (Math.min(one, other) < REACH && !((one + other) / 2 >= REACH_ALIKE && shareOf(b, rims[i]!) > 0 && likeness(a, b) >= ALIKE)) continue;
+    if (Math.min(one, other) < REACH && !((one + other) / 2 >= REACH_ALIKE && shareOf(b, rims[i]!) > 0 && sharedColors(a, b, colours) >= ALIKE)) continue;
     // Two things that lie apart are two things, whatever the small copy makes of them.
     const plane = outlineOf([[...said(i)[0], ...said(j)[0]], [...said(i)[1], ...said(j)[1]]]), all = Uint8Array.from(plane, (v, cell) => (v > 0 || a[cell] || b[cell] ? 1 : 0));
     if (shareOf(b, hangingOn(a, all)) >= 0.5 && !liesOn(i, b) && !liesOn(j, a)) home[root(j)] = root(i);
