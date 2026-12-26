@@ -19,8 +19,8 @@ export interface AskPresenceFacts {
 
 /**
  * Held wins because nothing will move until the person acts; work outranks a waiting draft because a second
- * request can run over one; a question outranks the draft it is about; a waiting draft outranks typing so the satellite
- * stays lit until Keep or Discard. Refused is last: typing the next request is already the way on from it.
+ * request can run over one; a question outranks the draft it is about; a waiting draft outranks typing so the small
+ * door stays until Keep or Discard. Refused is last: typing the next request is already the way on from it.
  */
 export function askPresenceState({ working, draft, listening, held, needs, refused }: AskPresenceFacts): AskPresenceState {
   if (held) return 'held';

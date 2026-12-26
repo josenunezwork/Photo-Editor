@@ -101,7 +101,7 @@ function hasMaskedNeighbor(mask: Uint8Array, width: number, height: number, x: n
 }
 
 /**
- * Composites a `<= maxEdge` RGBA preview showing the step mask in coral (`#ff5a3c`) and any
+ * Composites a `<= maxEdge` RGBA preview showing the step mask in coral (`#ff6a5c`) and any
  * overlap with the host foreground guard mask in amber (`#ffc400`). Darkens and desaturates the
  * underlying photo and draws a 1 px contrasting outline around mask edges so both hues stay
  * legible on white, grey, tan, and dark photographs.

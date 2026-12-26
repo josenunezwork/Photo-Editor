@@ -11,8 +11,7 @@
 
 import {
   applyFeatherRadius,
-  combineSelections,
-  createSelectionFromMask,
+  createSelectionFromNormalizedMask,
   rasterizePolygon,
   type PointShape,
   type Selection,
@@ -163,12 +162,19 @@ export function rankCircleItCandidatesV1(
   });
 }
 
-function selectionFromAlpha8(alpha8: Uint8Array, width: number, height: number): Selection {
-  const coverage = new Float32Array(alpha8.length);
-  for (let index = 0; index < alpha8.length; index += 1) {
-    coverage[index] = alpha8Selected(alpha8[index]) ? 1 : 0;
+/**
+ * The ring, cut down to the candidate where there is one, as a hard selection. One walk and one plane: a selection each
+ * for ring and candidate and a third for their intersection hold the window about twice as long on a large photo.
+ */
+function hardSelection(ring: Uint8Array, candidate: Uint8Array | null | undefined, width: number, height: number): Selection {
+  if (candidate && candidate.length !== ring.length) {
+    throw new Error('Circle It candidate and ring masks must share one plane.');
   }
-  return createSelectionFromMask(width, height, coverage);
+  const coverage = new Float32Array(ring.length);
+  for (let index = 0; index < ring.length; index += 1) {
+    if (alpha8Selected(ring[index]) && (!candidate || alpha8Selected(candidate[index]))) coverage[index] = 1;
+  }
+  return createSelectionFromNormalizedMask(width, height, coverage);
 }
 
 export interface CircleItPreviewSelectionRequestV1 {
@@ -189,22 +195,9 @@ export function circleItPreviewSelectionV1(
   request: CircleItPreviewSelectionRequestV1,
 ): Selection | null {
   const { ring, candidate, width, height } = request;
-  const feather = request.featherPx ?? CIRCLE_IT_REVIEWED_FEATHER_PX;
-  const rawRing = selectionFromAlpha8(ring, width, height);
-  if (rawRing.bounds === null) return null;
-  if (!candidate) return applyFeatherRadius(rawRing, feather, true);
-  const intersected = combineSelections(
-    rawRing,
-    selectionFromAlpha8(candidate, width, height),
-    'intersect',
-    width,
-    height,
-  );
-  // `combineSelections` returns a Selection for every non-replace mode with a
-  // non-null `current`; an empty intersection arrives as a zero plane whose
-  // bounds are null. Both shapes are refusals here.
-  if (!intersected || intersected.bounds === null) return null;
-  return applyFeatherRadius(intersected, feather, true);
+  const hard = hardSelection(ring, candidate, width, height);
+  if (hard.bounds === null) return null;
+  return applyFeatherRadius(hard, request.featherPx ?? CIRCLE_IT_REVIEWED_FEATHER_PX, true);
 }
 
 /**

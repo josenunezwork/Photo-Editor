@@ -92,6 +92,8 @@ export async function openedImageNotes(file: File): Promise<string[]> {
         : isWebp(head) ? ascii(head, 12, 4) === 'VP8X' && (head[20]! & 0x02) !== 0
           : readFtypBrands(head)?.major === 'avis';
     if (animated) return [imageImportNoteCopy.firstFrameOnly(file.name)];
+    // A TIFF whose layers can be read opens as layers and never comes here.
+    if (isTiffSignature(head)) return await (await import('./tiffLayers')).tiffHoldsPhotoshopLayers(file) ? [imageImportNoteCopy.withoutLayers(file.name)] : [];
     return isJpeg(head) && jpegIsUntaggedCmyk(head) ? [imageImportNoteCopy.cmykApproximated] : [];
   } catch {
     return [];

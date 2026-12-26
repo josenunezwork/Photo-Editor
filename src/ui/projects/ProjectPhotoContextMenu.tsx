@@ -171,7 +171,7 @@ export function ProjectPhotoHostMenu({ host, photo, working, opener, moves, chil
       setMarks(host.current?.menuMarks?.(photo)
         ?? (several ? { flag: undefined, rating: undefined } : { flag: documentFlag(photo), rating: documentRating(photo) }));
     }}
-    onOpen={() => { const button = opener(); if (button) host.current?.open(photo, button); }}
+    onOpen={() => { const button = opener(); if (button) host.current?.open(photo, button, true); }}
     onQuickLook={() => host.current?.quickLook(photo)}
     onFlag={value => host.current?.flagFromMenu(photo, value)}
     onRate={value => host.current?.rateFromMenu(photo, value)}

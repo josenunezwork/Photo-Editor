@@ -1,5 +1,6 @@
 import { useRef, type CSSProperties, type ReactNode } from 'react';
-import { MOTION_LOOP_DUR, MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
+import { MOTION_MS } from '@/ui/primitives/motion';
+import { MOTION_LOOP_DUR, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/svgLoops';
 import type { GeneralImagePhotoWorkStep } from './generalImageCanvasResultCopy';
 import { ASK_CORNER_SPARK } from '@/ui/primitives/askSpark';
 

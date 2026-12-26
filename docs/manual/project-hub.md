@@ -51,6 +51,9 @@ The line of steps above the photos counts how far you are. Click a number to see
 | **Checked** | Photos you decided about: kept, sent as the original, or left out |
 | **Delivered** | Photos that were exported and have not changed since |
 
+Double-click a photo to work on it in the editor. With several chosen, **Open** puts each in a tab of its own, 12 at a
+time.
+
 Below the photos are the project's size and dates (**Project Info**), **Notes**, and **Instructions for Ask**: what to
 keep and what to avoid. Two kinds of lines are enforced, "Keep the background white" and "Keep label colors unchanged": a
 draft that Ask makes on this device is refused when it breaks one. Other lines are shown as notes.

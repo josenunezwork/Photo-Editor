@@ -6,6 +6,7 @@ import { askLiveBakeScope, clearAskPhotoEditMemory, recordAskPhotoKeep, unmarkAs
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { loadProjectDocumentSnapshot, loadProjectDocumentSnapshotHeader, saveProjectDocumentSnapshotAtIdV1 } from '@/lib/library/projectDocuments';
 import { projectPhotoHead } from '@/lib/library/projectPhotoHead';
+import { savedCopyNotes, unseenLosses } from '@/lib/project/layersLeftOut';
 import { STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import { makeAdjustmentLayer, makeRasterLayer, makeSingleLayerDocument } from '@/test/factories';
 import { createDocument } from '@/model/Document';
@@ -386,12 +387,14 @@ describe('save a project photo edit', () => {
     const other = makeSingleLayerDocument();
     rememberProjectDocumentLink(other.id, link);
     const assertActive = vi.fn();
+    unseenLosses.set(document.id, { bits: 16, editing: false });
     const receipt = await retainProjectBatchResult(actions, project.id, ref, {
       documentId: document.id, leaseId: 'batch', tabId: 'batch-tab', sourceDocumentId: null, sourceTabId: 'source-tab',
       assertActive, mutationAuthority: { assertActive, isolationToken: {} as never },
     });
     const stored = (await loadProject(project.id))!;
     expect(receipt).toEqual({ tileDocumentId: 'saved-edit', projectUpdatedAt: stored.updatedAt });
+    expect(savedCopyNotes.get('saved-edit')).toBe(COPY.runSavedIn8Bit(16));
     expect(stored.documents[0].versions?.map(version => version.tileDocumentId)).toEqual(['earlier-tile', 'old-head']);
     expect(actions.captureLibrarySnapshot).toHaveBeenCalledWith('editable', expect.objectContaining({ expectedDocument: document }));
     expect(projectPhotoIsStale(document, stored, stored.documents[0])).toBe(false);
