@@ -77,7 +77,7 @@ export function LayerRowMask({ handlers, layer, maskActive, thumbnail }: {
         <Tooltip content={layer.maskLinked ? 'Mask moves with the layer. Click to unlink' : 'Mask stays put when the layer moves. Click to link'} side="left">
           <button
             aria-label={(layer.maskLinked ? 'Unlink' : 'Link') + ' mask of ' + layer.name}
-            className={clsx('focus-ring mo-press grid h-8 w-4 place-items-center rounded hover:text-primary', layer.maskLinked ? 'text-muted' : 'text-accent')}
+            className={clsx('focus-ring mo-press grid h-8 w-6 place-items-center rounded hover:text-primary', layer.maskLinked ? 'text-muted' : 'text-accent')}
             data-layer-cell={'link' satisfies LayerRowCell}
             onClick={(event) => {
               event.stopPropagation();

@@ -435,6 +435,24 @@ describe('White Balance eyedropper, Hue/Saturation ranges, and HistogramStrip ed
     act(() => useEditorStore.getState().undo());
     expect(hueParam()[1]).toBe(0);
     expect(hueParam()[0]).toBe(1);
+
+    // Setting Overlap on Reds and arrowing it back to 0% on All colors commits 0 instead of cancelling.
+    const overlapOnReds = screen.getByRole('slider', { name: 'Overlap' });
+    fireEvent.keyDown(overlapOnReds, { key: 'ArrowRight' });
+    fireEvent.keyUp(overlapOnReds, { key: 'ArrowRight' });
+    const raisedOverlap = Number(activeLayerOf(useEditorStore.getState().document)!.effects[0]!.params.overlap);
+    expect(raisedOverlap).toBeGreaterThan(0);
+
+    await user.click(screen.getByRole('combobox', { name: 'Color range' }));
+    await user.click(screen.getByRole('option', { name: /All colors/ }));
+
+    const overlapOnAll = screen.getByRole('slider', { name: 'Overlap' });
+    fireEvent.keyDown(overlapOnAll, { key: 'Home' });
+    fireEvent.keyUp(overlapOnAll, { key: 'Home' });
+    expect(activeLayerOf(useEditorStore.getState().document)!.effects[0]!.params.overlap).toBe(0);
+
+    act(() => useEditorStore.getState().undo());
+    expect(activeLayerOf(useEditorStore.getState().document)!.effects[0]!.params.overlap).toBe(raisedOverlap);
   });
 
   it('renders HistogramStrip cleanly for empty, transparent-only, and single-pixel histograms across linear and log scales', () => {

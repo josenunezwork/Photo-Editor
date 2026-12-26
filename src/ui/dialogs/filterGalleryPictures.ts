@@ -6,7 +6,7 @@ import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import type { SmallPhotoPicture, SmallPhotoVariant } from '@/lib/shell/smallPhotoPictures';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
-import { activeLayerOf } from '@/model/Layer';
+import { activeLayerOf, findLayerById } from '@/model/Layer';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { WHOLE_LAYER_FILTER_CATALOG } from '@/ui/canvas/pixelOps/wholeLayerFilterCatalog';
 import type { WholeLayerFilterCoverage } from '@/ui/canvas/pixelOps/wholeLayerFilterSelection';
@@ -127,6 +127,21 @@ function useLiveVariants(tiles: readonly FilterGalleryTile[], span: number, blen
 
 const blendModeOf = (document: Document | null) => activeLayerOf(document)?.blendMode;
 
+/** Preview every tile over the whole photo and reveal a hidden active layer (and its hidden groups) so tiles are never blank. */
+function galleryPreviewDocument(document: Document | null): Document | null {
+  if (!document) return null;
+  const hiddenIds = new Set<string>();
+  for (let current = activeLayerOf(document); current; current = current.parentId ? findLayerById(document.layers, current.parentId) ?? null : null) {
+    if (!current.visible) hiddenIds.add(current.id);
+  }
+  if (!document.selection && hiddenIds.size === 0) return document;
+  return {
+    ...document,
+    selection: null,
+    ...(hiddenIds.size > 0 ? { layers: document.layers.map((layer) => (hiddenIds.has(layer.id) ? { ...layer, visible: true } : layer)) } : {}),
+  };
+}
+
 /** The gallery's pictures by tile, with the part of the photo they show. Nothing is stored: closing lets them go. */
 export function useFilterGalleryPictures(actions: CanvasActions | null, document: Document | null, tiles: readonly FilterGalleryTile[]): {
   readonly frame: AdjustmentPictureFrame | null; readonly live: SmallPictureShelf; readonly worked: SmallPictureShelf;
@@ -135,8 +150,9 @@ export function useFilterGalleryPictures(actions: CanvasActions | null, document
   const span = frame?.w ?? 0;
   const variants = useLiveVariants(tiles, span, blendModeOf(document));
   const tile = document && span > 0 ? { height: document.height * TILE.width / span, width: document.width * TILE.width / span } : TILE;
+  const wholePhoto = useMemo(() => galleryPreviewDocument(document), [document]);
   const live = useSmallPhotoPictures({
-    document, enabled: variants.length > 0, inView: 1 + tiles.slice(0, IN_VIEW).filter(({ type }) => type).length, layerId: document?.activeLayerId, readSource: actions?.smallPhotoSource, tile, variants,
+    document: wholePhoto, enabled: variants.length > 0, inView: 1 + tiles.slice(0, IN_VIEW).filter(({ type }) => type).length, layerId: document?.activeLayerId, readSource: actions?.smallPhotoSource, tile, variants,
   });
   const plain = useSmallPicture(live, PLAIN);
   const methods = tiles.flatMap(({ method }) => method ?? []).join(' ');

@@ -25,6 +25,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Shadows-Highlights', 'Tools > Dodge / Burn'], [
     'remove glare', 'less glare',
     'bring out shadows', 'brighten shadows', 'lighten shadows', 'lift shadows', 'dark shadows', 'recover highlights', 'darken highlights', 'blown out', 'backlit', 'recover sky', 'less shine', 'less shiny', 'too shiny', 'too much shine']],
+  [['Image > Hue-Saturation', 'Image > Selective Color', 'Image > Channel Mixer'], ['color mixer', 'hsl mixer']],
   [['Image > Hue-Saturation', 'Image > Vibrance'], [
     'saturate', 'more color', 'more colorful', 'more saturated', 'more saturation', 'less color', 'less colorful', 'less saturated', 'less saturation', 'too colorful', 'duller']],
   [['Image > Vibrance', 'Image > Hue-Saturation', 'Image > Clarity'], ['pop', 'colors pop', 'more vivid', 'more vibrant', 'brighter colors']],
@@ -87,8 +88,9 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['File > New Collage from Photos', 'Layer > Change Photo Layout', 'File > Place as Layer'], [
     'collage', 'photo grid', 'grid', 'grid of photos', 'layout', 'template', 'mood board', 'moodboard',
     'photos in one', 'several photos', 'photos in grid', 'photos in row', 'diptych', 'triptych', 'multiple photos',
-    'before and after', 'collage maker', 'picture collage', 'photos side by side', 'two photos side by side', 'pictures side by side', 'photos next to each other', 'two photos next to each other', 'pictures next to each other']],
-  [['File > New Collage from Photos', 'View > Show Before and After'], ['before after', 'before and after photo', 'before and after picture', 'comparison photo']],
+    'collage maker', 'picture collage', 'photos side by side', 'two photos side by side', 'pictures side by side', 'photos next to each other', 'two photos next to each other', 'pictures next to each other']],
+  [['View > Show Before and After'], ['before and after', 'before after']],
+  [['File > New Collage from Photos', 'View > Show Before and After'], ['before and after photo', 'before and after picture', 'comparison photo']],
   [['Layer > New Rectangle Frame', 'Layer > New Rounded Frame', 'Layer > New Circle Frame'], ['frame', 'photo frame', 'picture frame', 'add frame', 'placeholder', 'image frame']],
   [['Layer > New Circle Frame'], ['round photo', 'circle photo', 'photo in circle', 'photo in shape', 'round frame']],
   // Below: what people ask of a photo in words no menu uses.
@@ -184,7 +186,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Select > Replace Background', 'Select > Subject'], ['without background', 'transparent', 'transparency', 'png background', 'knock out', 'cutout', 'silhouette', 'green screen', 'black background', 'colored background', 'solid background', 'studio background', 'plain background']],
   [['File > Place as Layer', 'Window > Go to Layers Panel'], ['double exposure', 'overlap photos', 'blend photos', 'blend images', 'blend two photos', 'merge photo', 'merge photos', 'merge image', 'merge images', 'join photos', 'join images', 'two photos', 'combine two pictures', 'superimpose', 'face swap', 'photo on photo', 'picture in picture', 'next to each other', 'signature', 'add signature']],
   [['Window > Go to Layers Panel'], ['multiply', 'screen blend', 'overlay', 'soft light', 'hard light', 'color dodge', 'color burn', 'layer', 'fill opacity', 'where layers', 'where are my layers', 'see through']],
-  [['Looks > Browse Looks', 'Filter > Repeat Last Filter'], ['filter', 'lut', 'luts', 'preset', 'style', 'styles', 'aesthetic', 'mood', 'moody', 'effect', 'color grading', 'color grade']],
+  [['Looks > Browse Looks', 'Filter > Repeat Last Filter'], ['filter', 'lut', 'luts', '3d lut', 'preset', 'style', 'styles', 'aesthetic', 'mood', 'moody', 'effect', 'color grading', 'color grade']],
   [['Look Presets > Apply Matte Fade Look', 'Looks > Browse Looks'], ['fade', 'faded', 'matte']],
   [['File > Open', 'Image > Exposure', 'Image > Color Temperature'], ['camera raw', 'raw', 'develop']],
   [['File > Open'], ['import', 'import photo', 'import image', 'choose photo', 'load image']],
@@ -215,6 +217,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tools > Color Picker'], ['pick color', 'pick color from', 'match this color', 'what color', 'get color', 'copy color']],
   [['Window > Go to Color Panel', 'Tools > Color Picker'], ['color wheel', 'color palette', 'choose color', 'palette']],
   [['Select > Subject', 'Select > Replace Background'], ['cut out dog', 'cut out product', 'cut out of', 'cut out from']],
+  [['Tools > Lasso', 'Select > Subject', 'Tools > Crop', 'Edit > Cut Pixels', 'Layer > Layer via Cut'], ['cut piece out', 'cut out piece', 'cut a piece out', 'cut out a piece', 'cut part out']],
+  [['Image > Channel Mixer', 'Window > Go to Color Panel', 'Image > Color Balance', 'Tools > Gradient'], ['mix colors', 'mix color', 'color mixer', 'blend colors', 'blend color']],
   [['Help > Keyboard Shortcuts', `Help > About ${APP_NAME}`], ['help', 'shortcuts', 'hotkey', 'tutorial', 'support']],
   [['File > Print', 'File > New Collage from Photos'], ['print two on page', 'print two photos on page']],
   [['Window > Project Hub', 'File > Open Recent'], ['where are my files', 'find my photos', 'my photos']],
@@ -240,6 +244,7 @@ export const NO_COMMAND_FOR: ReadonlyArray<{ readonly says: string; readonly nea
   { says: 'Pictures are saved in RGB, not CMYK. Closest:', nearest: ['File > Export Image', 'Image > Selective Color'], words: ['cmyk'], anywhere: true },
   { says: 'Words in a photo cannot be read out or translated. Closest:', nearest: ['Window > Ask', 'Tools > Text'], words: ['ocr', 'extract text', 'translate'], anywhere: true },
   { says: 'Photos are renamed together in their project:', nearest: ['Window > Project Hub'], words: ['batch rename', 'rename photos'], anywhere: true },
+  { says: 'There is no mail merge here. To repeat one edit across photos, open a project:', nearest: ['Window > Project Hub', 'Layer > Add Text Layer'], words: ['mail merge', 'data merge'], anywhere: true },
   absent('Pantone library', 'pantone', 'Window > Go to Color Panel', 'File > Brand Kits'),
   absent('soft proof', 'soft proof', 'File > Print', 'File > Document Info'),
   absent('bleed', 'bleed', 'Image > Canvas Size', 'File > Print'),

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { revealSavedFileAction } from '@/ui/canvas/hooks/projectSaveCopy';
 import { PhotoArches } from '@/ui/primitives/PhotoArches';
@@ -65,7 +65,7 @@ import { ExportQuickPresetChips } from './ExportQuickPresetChips';
 import { INITIAL_EXPORT_PREVIEW_STATE, type ExportPreviewState } from './exportPreviewState';
 import { createExportPreviewView } from './exportPreviewView';
 import { EXPORT_BYTE_LIMIT_COPY } from './exportByteLimitCopy';
-import { PREVIEW_PLATE_CLASS, PreviewBusy, QUIET_LINK_CLASS, exportSizeText, type MeasuredSize } from './exportPreviewStatus';
+import { PREVIEW_PLATE_CLASS, PreviewBusy, QUIET_LINK_CLASS, QUIET_NOTE_CLASS, TransparentAreasNote, exportSizeText, type MeasuredSize } from './exportPreviewStatus';
 import { useExportChoiceSizes } from './useExportChoiceSizes';
 import { SAMPLE_DETAIL_ZOOM, exportSampleRegion, useExportPreviewDetail } from './useExportPreviewDetail';
 import { useExportLiveSize, useExportOriginal, type ExportEncodeInput } from './useExportPreviewEncodes';
@@ -183,9 +183,6 @@ const DEEP_ACTUAL_PIXELS_SCOPE_REASON = 'A 16-bit TIFF this large shows actual p
 const DEEP_ACTUAL_PIXELS_FAILED_REASON = 'A full-size region of this 16-bit TIFF could not be read for the preview.';
 /** How long a changed setting (a Quality drag) must hold before the preview encodes it. */
 const EXPORT_PREVIEW_SETTLE_MS = 120;
-/** A suggestion under the format choice: quiet, because nothing is wrong with the file as set. */
-const QUIET_NOTE_CLASS = 'flex flex-wrap items-baseline gap-x-1.5 text-[11px] leading-4 text-muted';
-/** A small action among running words, underlined so it reads as one. */
 const EXPORT_PRESET_NONE = '__none__';
 /** The preset an export opens on when nothing has been exported on this device yet. */
 const EXPORT_OPENING_PRESET_ID = 'jpeg';
@@ -463,6 +460,14 @@ export function ExportDialog({
       ? editExportQueue(current, { type: 'scale', scale: draft.scale, repeatLongEdge: draft.repeatLongEdge })
       : current);
     setMetadataPolicy(draft.metadataPolicy);
+  };
+  const switchToPng = (background: ExportBackground) => (event: MouseEvent<HTMLButtonElement>) => {
+    const section = event.currentTarget.closest('section');
+    rememberFormatDraft();
+    onFormatChange('png');
+    onBackgroundChange(background);
+    // The button unmounts with this click; hand focus to the control that shows the result.
+    requestAnimationFrame(() => section?.querySelector<HTMLElement>('[data-export-format-cards] [role="radio"][aria-checked="true"]')?.focus());
   };
 
   /** Compare Formats decides the format and its quality only; the size and the rest stay as set. */
@@ -2318,18 +2323,13 @@ export function ExportDialog({
                   {exportFormat === 'tiff' && shownDocument ? <TiffExportLossNotice document={shownDocument} onKeep16Bits={deepColorAvailable ? () => setBitDepth(16) : undefined} scope={exportScope} to8Bits={to8Bits} /> : null}
                   {sizeNote ? <p className="text-[11px] leading-4 text-muted">{sizeNote}</p> : null}
                   {deliveryFormats.length > 1 && deliveryQualitySupported && !simple ? <p className="text-[11px] leading-4 text-muted">{EXPORT_FORMAT_SET_COPY.quality}</p> : null}
-                  {offerExactWhite && !sizeNote ? <div className={QUIET_NOTE_CLASS}>
-                    <p className="min-w-0">{EXPORT_CODEC_COPY.lossyWhite}</p>
-                    <button type="button" className={QUIET_LINK_CLASS}
-                      onClick={(event) => {
-                        const section = event.currentTarget.closest('section');
-                        rememberFormatDraft();
-                        onFormatChange('png');
-                        onBackgroundChange('white');
-                        // The button unmounts with this click; hand focus to the control that shows the result.
-                        requestAnimationFrame(() => section?.querySelector<HTMLElement>('[data-export-format-cards] [role="radio"][aria-checked="true"]')?.focus());
-                      }}>{EXPORT_CODEC_COPY.useWhitePng}</button>
-                  </div> : null}
+                  <TransparentAreasNote document={exportFormat === 'jpeg' && matteHidden && exportScope === 'document' && !sizeNote ? shownDocument ?? null : null}
+                    fill={backgroundForFormat === 'black' ? 'black' : 'white'} onUsePng={switchToPng('transparent')}>
+                    {offerExactWhite && !sizeNote ? <div className={QUIET_NOTE_CLASS}>
+                      <p className="min-w-0">{EXPORT_CODEC_COPY.lossyWhite}</p>
+                      <button type="button" className={QUIET_LINK_CLASS} onClick={switchToPng('white')}>{EXPORT_CODEC_COPY.useWhitePng}</button>
+                    </div> : null}
+                  </TransparentAreasNote>
                   {offerLosslessWebp && !sizeNote ? <div className={QUIET_NOTE_CLASS}>
                     <p className="min-w-0">{EXPORT_CODEC_COPY.lossyTones}</p>
                     <button type="button" className={QUIET_LINK_CLASS}

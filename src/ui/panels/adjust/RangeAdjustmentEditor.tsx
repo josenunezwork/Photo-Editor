@@ -100,6 +100,14 @@ export function RangeAdjustmentEditor({ admit, createGesture, histogram, isCompo
   const [rangeIndex, setRangeIndex] = useState(node.type === 'color-balance' ? BALANCE_RANGE_LABELS.indexOf('Midtones') : 0);
   const selectorRef = useRef<HTMLButtonElement | null>(null);
   const { configuration, parameters, shared } = layout;
+  const sharedValue = node.params[shared.name] ?? shared.defaultValue;
+  // Keep Overlap mounted on All colors once shown so dragging or arrowing it down to 0% commits instead of cancelling.
+  const [overlapShownOnAllFor, setOverlapShownOnAllFor] = useState<string | null>(
+    () => (node.type === 'hue-saturation' && sharedValue !== 0 ? node.id : null),
+  );
+  if (node.type === 'hue-saturation' && rangeIndex === 0 && sharedValue !== 0 && overlapShownOnAllFor !== node.id) {
+    setOverlapShownOnAllFor(node.id);
+  }
   const rangeLabel = configuration.labels[rangeIndex]!;
   const options = rangeSelectorOptions(layout);
 
@@ -107,6 +115,9 @@ export function RangeAdjustmentEditor({ admit, createGesture, histogram, isCompo
   /** One selection for the ring and the select: the ring's node order is the select's range order. View state only. */
   const chooseRange = (nextIndex: number): boolean => {
     if (nextIndex < 0 || nextIndex >= options.length || nextIndex === rangeIndex || isComposing() || !admit()) return false;
+    if (node.type === 'hue-saturation') {
+      setOverlapShownOnAllFor(nextIndex === 0 && sharedValue !== 0 ? node.id : null);
+    }
     setRangeIndex(nextIndex);
     return true;
   };
@@ -149,9 +160,11 @@ export function RangeAdjustmentEditor({ admit, createGesture, histogram, isCompo
         index={rangeIndex} key={spec.name + ':' + rangeIndex} label={rangeLabel}
         onSet={next => setParam(spec.name, next)} spec={spec} value={value} />)}
     </div>
-    <div aria-label={COPY.effectWide} className="space-y-1.5 border-t border-border pt-3" role="group">
-      <ParamControl createGesture={createGesture} histogram={histogram} node={node} setParam={setParam} spec={shared} />
-      <p className="text-[11px] leading-4 text-secondary">{configuration.scope}</p>
-    </div>
+    {node.type === 'hue-saturation' && rangeIndex === 0 && sharedValue === 0 && overlapShownOnAllFor !== node.id ? null : (
+      <div aria-label={COPY.effectWide} className="space-y-1.5 border-t border-border pt-3" role="group">
+        <ParamControl createGesture={createGesture} histogram={histogram} node={node} setParam={setParam} spec={shared} />
+        <p className="text-[11px] leading-4 text-secondary">{configuration.scope}</p>
+      </div>
+    )}
   </div>;
 }

@@ -32,11 +32,11 @@ export const RULE_HELP: Readonly<Record<RuleId, string>> = {
 };
 export const SKIP_LABELS: Readonly<Record<MarketplaceSkipReason, string>> = {
   changed: 'This source changed after intake. Remove it and add it again.',
-  opaque: 'This photo needs its background removed first.', jpeg: 'This photo needs its background removed first.', 'colour-managed': 'This PNG has a color profile. Only PNGs without one can be processed.', 'high-bit-depth': '16-bit PNGs can’t be processed.', undecodable: 'This image could not be opened.', 'too-large': 'This image is too large to process on this device.', unavailable: 'This image can’t be reached, or permission was refused.',
+  opaque: 'This photo needs its background removed first.', jpeg: 'This photo needs its background removed first.', 'colour-managed': 'This PNG has a color profile. Only PNGs without one can be processed.', 'high-bit-depth': '16-bit PNGs can’t be processed.', undecodable: 'This photo could not be opened.', 'too-large': 'This photo is too large to process on this device.', unavailable: 'This photo can’t be reached, or permission was refused.',
 };
 export const SHADOW_LABELS: Readonly<Record<ShadowPresetId, string>> = { none: 'No shadow', 'contact-soft': 'Soft contact', 'contact-firm': 'Firm contact', 'drop-soft': 'Soft drop' };
 export const COPY = {
-  subtitle: 'Check product photos against marketplace image rules, on this device.',
+  subtitle: 'Check product photos against marketplace image rules, on this device. Originals stay unchanged.',
   imageCount: (n: number) => countNoun(n, 'photo'),
   dropHint: 'Drop PNG or JPEG photos here',
   wrongType: (skipped: number) => `${countNoun(skipped, 'file')} not added. Only PNG and JPEG photos work here.`,
@@ -46,7 +46,7 @@ export const COPY = {
   cutoutFirst: (n: number) => n === 1 ? 'Cut out the photo before running.' : 'Cut out the photos before running.',
   cutoutLoading: 'Getting the cutout tool ready…',
   cutoutWorking: (name: string) => `Cutting out “${name}”…`,
-  cutoutReady: 'Inspect this cutout before running. You can cancel if it misses the subject.',
+  cutoutReady: 'Check this cutout before running, or remove it if it misses.',
   cutoutPreview: (name: string) => `Cutout source for “${name}”`,
   cutoutDetails: `Uses the same on-device tool as ${arrowText('Select', 'Subject')} and on-device plain-background product cutout. The first use downloads about 26 MB. Inspect each cutout preview before running.`,
   cutoutFailed: 'The cutout could not be prepared. Try again or cancel and use a manually cut-out image.',
@@ -74,7 +74,7 @@ export const COPY = {
   unfinished: (n: number) => `${countNoun(n, 'image')} unfinished.`,
   stopped: 'Stopped. Results include only completed images.',
   removeImage: (name: string) => `Remove “${name}”`,
-  classifying: 'Checking images…', title: 'Make Marketplace-Ready Images', images: 'Images', addFiles: 'Add Files…', addFolder: 'Add Folder…', addProject: 'Add from project', chooseProject: 'Choose a project', remove: 'Remove', profiles: 'Marketplaces', minSide: 'Minimum longest side (px)', shadow: 'Shadow', shadowRefusal: 'Shadows need the image engine. Choose No shadow to run on this device.', worker: 'Cutouts run on this device. Inspect the source preview before running; the original stays unchanged.', noImages: 'Add images before running.', noProfiles: 'Choose at least one marketplace.', walmart: 'Enter a Walmart minimum of 100–10,000 px for the longest side.', running: 'Making images', stop: 'Stop', results: 'Results', notChecked: 'Not checked by machine: text, props, packaging claims.', includeWarnings: 'Include warnings', report: 'Download Report', runsHere: 'Ready, runs here', needsWorker: 'Needs the image engine', skipped: 'Skipped', noShadow: 'No shadow', yes: 'Yes', no: 'No', error: 'Not made', fail: 'Failed', warn: 'Passed with warnings', pass: 'Passed', export: 'Export',
+  classifying: 'Checking photos…', title: 'Make Marketplace-Ready Images', images: 'Photos', addFiles: 'Add Files…', addFolder: 'Add Folder…', addProject: 'Add from project', chooseProject: 'Choose a project', remove: 'Remove', profiles: 'Marketplaces', minSide: 'Minimum longest side (px)', shadow: 'Shadow', shadowRefusal: 'Shadows need the image engine. On this device, photos run without a shadow.', worker: 'Cutouts run on this device. Inspect the source preview before running; the original stays unchanged.', noImages: 'Add photos before running.', noReadyPhotos: 'No photos are ready to run.', noProfiles: 'Choose at least one marketplace.', walmart: 'Enter a Walmart minimum of 100–10,000 px for the longest side.', running: 'Making images', stop: 'Stop', results: 'Results', notChecked: 'Not checked by machine: text, props, packaging claims.', includeWarnings: 'Include warnings', report: 'Download Report', runsHere: 'Ready, runs here', needsWorker: 'Needs the image engine', skipped: 'Skipped', noShadow: 'No shadow', yes: 'Yes', no: 'No', error: 'Not made', fail: 'Failed', warn: 'Passed with warnings', pass: 'Passed', export: 'Export',
   sourceStatus: (only: readonly string[] | null) => `Rules for ${only ? only.join(', ') : 'every marketplace'} come from third-party guides, not verified against the marketplaces.`,
   sizeUpTo: (size: string) => `Up to ${size}`,
   sizeYouSet: 'At least the size you set',
@@ -87,7 +87,8 @@ export const COPY = {
   sourceUnavailable: 'This photo is no longer available. Close this dialog and open it again from the photo.',
   sourceTooLarge: 'This photo is too large to process on this device.',
   /** With nothing to run on the button names its action, never "0 images"; the reason is written beside it. */
-  run: (n: number) => n <= 1 ? 'Make Marketplace-Ready' : `Run on ${countNoun(n, 'image')}`,
+  run: (n: number) => n <= 1 ? 'Make Marketplace-Ready' : `Run on ${countNoun(n, 'photo')}`,
+  readySummary: (ready: number, skipped: number) => `${countNoun(ready, 'photo')} ready · ${countNoun(skipped, 'photo')} will be skipped`,
   download: (n: number, withWarnings = false) => `Download ${countNoun(n, withWarnings ? 'Image' : 'Passing Image')}`,
   nonePassed: 'No images passed, so there is nothing to download.',
   nonePassedButWarned: 'No images passed. Include warnings to download the ones with warnings.',

@@ -5,6 +5,7 @@ import { SlidersHorizontal } from '@/ui/icons/startupIcons';
 import type { ParamSpec } from '@/engine/ops/registry';
 import type { EditorCommandParamSpec, EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { isSeedLocked } from '@/lib/effect/seedLock';
+import { effectivelyVisibleLayers } from '@/lib/stampVisible';
 import {
   formatFilterParamValue,
   filterDisplayNumber,
@@ -419,9 +420,11 @@ export function FilterDialog({
   // A locked seed is kept through Reset, as the lock says.
   const keepsSeed = (name: string) => name === 'seed' && isSeedLocked(node.id);
   const atDefaults = table.params.every((spec) => keepsSeed(spec.name) || values[spec.name] === table.defaults[spec.name]);
-  // With a mask being edited the filter still works on the layer, so the heading says which of the two it is.
+  // With a hidden layer or a mask being edited the filter still changes the layer's pixels, so the heading says so.
+  const hidden = Boolean(liveDocument && activeLayer && !effectivelyVisibleLayers(liveDocument).some((layer) => layer.id === activeLayer.id));
   const editingMask = Boolean(activeLayer?.hasMask && editTarget?.kind === 'mask' && editTarget.layerId === activeLayer.id);
-  const subtitle = activeLayer ? `Layer “${activeLayer.name}”${editingMask ? ' (not its mask)' : ''}` : 'No layer selected';
+  const notes = [hidden ? 'hidden' : '', editingMask ? 'not its mask' : ''].filter(Boolean).join(', ');
+  const subtitle = activeLayer ? `Layer “${activeLayer.name}”${notes ? ` (${notes})` : ''}` : 'No layer selected';
   const resetToDefaults = () => onValuesChange({ ...table.defaults, ...Object.fromEntries(table.params.filter((spec) => keepsSeed(spec.name) && values[spec.name] !== undefined).map((spec) => [spec.name, values[spec.name]])) });
 
   const footer = (

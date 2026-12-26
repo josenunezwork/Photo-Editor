@@ -3,7 +3,7 @@ import { PROJECT_STAGES, type ProjectStage } from './projectOverview';
 // Strongest first: what is delivered reads as the filled part, what is only chosen as the empty track.
 const ORDER = [...PROJECT_STAGES].reverse();
 const FILL: Record<ProjectStage, string> = {
-  delivered: 'bg-success', checked: 'bg-accent', edited: 'bg-accent-muted', chosen: 'bg-transparent',
+  delivered: 'bg-primary', checked: 'bg-accent', edited: 'bg-accent-muted', chosen: 'bg-transparent',
 };
 
 /** A slim bar over the chosen photos, each drawn once at the furthest stage it reached. Decorative: the caller names it. */
