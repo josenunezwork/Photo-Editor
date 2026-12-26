@@ -14,6 +14,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Tooltip } from '@/ui/primitives';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { DoorMark } from '@/ui/primitives/DoorMark';
 import { ListMotion } from '@/ui/primitives/layoutMotion';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
@@ -87,7 +88,8 @@ function observeTabDocument(log: TabDocumentLog, tabId: string, documentId: stri
   log.last = { tabId, documentId };
 }
 
-const ACTIVE_TAB = "mt-[3px] rounded-t-inner bg-canvas text-primary [[data-theme='light']_&]:text-on-canvas";
+/** Its surface is dark in Light too, so there the small door is the logo's own coral. */
+const ACTIVE_TAB = "mt-[3px] rounded-t-inner bg-canvas text-primary [--door:var(--ask-action)] [[data-theme='light']_&]:text-on-canvas";
 
 /** The two small curves where the active tab's foot runs out into the photo area. */
 function TabFeet() {
@@ -611,9 +613,9 @@ export function DocumentTabStrip() {
                 tabIndex={-1}
                 type="button"
               >
-                {/* One dot rule: a dot means unsaved, nothing means saved. The dot rests in the close
+                {/* One rule: the small door means unsaved, nothing means saved. The door rests in the close
                     button's seat, so a tab never shifts on save, turns into the busy mark while the photo is written, and gives way to the X under the
-                    pointer or focus. Touch has no hover, so there both stay, the dot at the corner. */}
+                    pointer or focus. Touch has no hover, so there both stay, the door at the corner. */}
                 {tabSaving ? (
                   <span
                     aria-hidden="true"
@@ -623,9 +625,8 @@ export function DocumentTabStrip() {
                     <BusyMark size={12} onFill />
                   </span>
                 ) : tabDirty ? (
-                  <span
-                    aria-hidden="true"
-                    className="col-start-1 row-start-1 h-1.5 w-1.5 rounded-full bg-current transition-opacity duration-150 ease-pro group-hover:opacity-0 group-focus-visible/close:opacity-0 [@media(pointer:coarse)]:-translate-y-2 [@media(pointer:coarse)]:translate-x-2 [@media(pointer:coarse)]:opacity-100"
+                  <DoorMark
+                    className="col-start-1 row-start-1 transition-opacity duration-150 ease-pro group-hover:opacity-0 group-focus-visible/close:opacity-0 [@media(pointer:coarse)]:-translate-y-2 [@media(pointer:coarse)]:translate-x-2 [@media(pointer:coarse)]:opacity-100"
                     data-tab-unsaved-dot="true"
                   />
                 ) : null}

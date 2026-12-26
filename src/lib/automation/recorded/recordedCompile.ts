@@ -49,6 +49,7 @@ import {
   type RecordedPlacedTextV1,
   type RecordedReferenceV1,
   type RecordedRoleNameV1,
+  type RecordedShapeV1,
 } from './recordedAutomationTypes';
 import { placeAnchoredV1, placeBesideV1, placeBoxInFrameV1, placeInFrameV1, recordedAnchorSizeV1, recordedOverhangV1, recordedResizeOffsetV1, recordedTextLeadV1, referenceBoxV1, type RecordedPixelBoxV1 } from './recordedGeneralize';
 import type { RecordedStepContextV1 } from './recordedStepContext';
@@ -61,6 +62,8 @@ export interface RecordedBoxLayerV1 {
   readonly stepId: string;
   readonly layer: RoleLayer;
   readonly binding: BoxBinding;
+  /** Which part of the box it covers; absent when it covers all of it. The program knows only the box. */
+  readonly shape?: RecordedShapeV1;
 }
 
 export type RecordedHoldConstraintV1 = Extract<RecordedConstraintV1, { kind: 'hold-if' }>;
@@ -221,8 +224,8 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
           hold(step.id, placeHeld);
           continue;
         }
-        // A canvas box is placed by its own fractions, so a box under one pixel of the smallest draft grid is held by
-        // the binder on every photo. A part box is judged on the placed rectangle, per photo.
+        // A canvas box is placed by its own fractions, so one that is too thin (`RECORDED_MIN_BOX_GRID`) is held by the
+        // binder on every photo. A part box is judged on the placed rectangle, per photo.
         // A saved box pin moves a box step before replay: thinness is judged at that pinned place, not the recorded one.
         const placed = binding.kind === 'relative-box' ? pinnedBoxes.get(step.id) ?? binding : null;
         if (placed && placed.of === 'canvas' && boxTooThinV1(placed, null)) {
@@ -241,7 +244,7 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
         }
         target.push(copy({ ...step.literal, where }) as RoleLayer);
         if (frameThin) hold(step.id, 'thin', 'box-too-thin');
-        if (binding.kind === 'relative-box') boxLayers.push({ stepId: step.id, layer: copy(step.literal), binding: copy(binding) });
+        if (binding.kind === 'relative-box') boxLayers.push({ stepId: step.id, layer: copy(step.literal), binding: copy(binding), ...(step.shape ? { shape: step.shape } : {}) });
         else layerSteps.push({ stepId: step.id, layerId: step.literal.id });
         continue;
       }
@@ -372,8 +375,8 @@ export function applyConstraintsV1(plan: RecordedCompiledPlanV1, constraints: re
         break;
       }
       case 'tone': {
-        // Only a role method matches a set; a run with a crop or a text draws every photo by itself.
-        if (plan.crops || plan.documentSteps.length > 0) {
+        // Only a role method matches a set; a run with a crop, a text or an area of its own shape draws every photo by itself.
+        if (plan.crops || plan.documentSteps.length > 0 || boxLayers.some(({ shape }) => shape)) {
           ignored.push(constraint);
           break;
         }
@@ -560,10 +563,13 @@ function rectToPixelBox(rect: NormRect, size: RecordedStepContextV1['size']): Re
   return { x, y, width: (rect.right * size.width) / 10_000 - x, height: (rect.bottom * size.height) / 10_000 - y };
 }
 
-/** Smallest grid a Try-on draft decides a box on; a box under one pixel here holds on every photo. */
-const RECORDED_MIN_BOX_GRID = Object.freeze({ width: 64, height: 64 });
+/**
+ * A box under one pixel of a photo this size is refused before Save. A larger one, such as a speck of dust or a scratch,
+ * is judged on each photo.
+ */
+const RECORDED_MIN_BOX_GRID = Object.freeze({ width: 1024, height: 1024 });
 
-/** True when a canvas box rounds to nothing on the smallest draft grid, or on the frame's output grid after one. */
+/** True when a canvas box rounds to nothing on that grid, or on the frame's output grid after one. */
 function boxTooThinV1(binding: BoxBinding, frameOutput: Readonly<{ width: number; height: number }> | null): boolean {
   const scale = (value: number) => Math.round(value * 10_000);
   const rect = { left: scale(binding.x0), top: scale(binding.y0), right: scale(binding.x1), bottom: scale(binding.y1) };
@@ -883,8 +889,8 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
     }
     const grids = outputSize ? [outputSize] : [context.size, photo.atlas.workingSize, photo.atlas.nativeSize];
     const box = rectToPixelBox(rect, outputSize ?? context.size);
-    // A canvas box under one pixel on the smallest draft grid holds on every photo (save time reads the same rule);
-    // a part box is judged only on the grids it is written on, as the role method does.
+    // A canvas box that is too thin before Save (`RECORDED_MIN_BOX_GRID`) holds on every photo; a part box is judged only
+    // on the grids it is written on, as the role method does.
     if ((of === 'canvas' && rectPixelArea(rect, RECORDED_MIN_BOX_GRID) === 0) || grids.some((grid) => rectPixelArea(rect, grid) === 0)) {
       fail(entry.stepId, 'box-too-thin', of === 'canvas' ? null : of.role);
       continue;
