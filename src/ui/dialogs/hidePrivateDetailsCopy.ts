@@ -9,6 +9,7 @@ export const HIDE_PRIVATE_COPY = {
   ),
   stageHintIdle: 'Click a thing to hide it, or drag a box',
   stageHintHidden: 'Click a hidden area to show it again',
+  nothingThere: 'Nothing found there. Drag a box over it.',
   findSection: 'Find on this device',
   findButton: 'Find',
   hideAllButton: 'Hide All',
@@ -19,16 +20,13 @@ export const HIDE_PRIVATE_COPY = {
     return things.length > 0 ? `Found ${things.join(', ')}.` : 'Nothing found.';
   },
   noFaceFinder: 'Faces could not be looked for.',
-  downloadingObjectFinder: (loadedMb: string, totalMb: string): string => (
-    totalMb ? `Loading object finder (${loadedMb} / ${totalMb} MB)…` : 'Loading object finder…'
-  ),
   styleSection: 'Style',
   styleBlocks: 'Blocks',
   styleBlur: 'Blur',
   styleSolid: 'Solid',
   keepBelowLabel: 'Keep the Photo Underneath',
   goneNote: 'What you hide is cut from the photo too. Undo brings it back.',
-  keptBelowNote: 'Anyone with the project file could uncover it.',
+  keptBelowNote: 'Files with layers (project, PSD, ORA, SVG) still hold it.',
   privacyFooter: 'Nothing leaves this computer. Finds where faces are, never whose.',
   zoomLabel: 'Preview zoom',
   fitView: 'Fit',

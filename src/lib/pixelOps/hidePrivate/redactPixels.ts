@@ -747,10 +747,12 @@ export function extractMaskContours(
     if (chain.length < 3) continue;
     const simplified: HidePrivatePoint[] = [];
     const len = chain.length;
+    // Through the middle of every small step, so a slope is a line and not a staircase.
+    const middles = chain.map(({ x, y }, i) => ({ x: (x + chain[(i + 1) % len]!.x) / 2, y: (y + chain[(i + 1) % len]!.y) / 2 }));
     for (let i = 0; i < len; i += 1) {
-      const prev = chain[(i - 1 + len) % len]!;
-      const curr = chain[i]!;
-      const next = chain[(i + 1) % len]!;
+      const prev = middles[(i - 1 + len) % len]!;
+      const curr = middles[i]!;
+      const next = middles[(i + 1) % len]!;
       const cross = (curr.x - prev.x) * (next.y - prev.y) - (curr.y - prev.y) * (next.x - curr.x);
       if (Math.abs(cross) > 1e-4) simplified.push(curr);
     }

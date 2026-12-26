@@ -26,10 +26,10 @@ import {
   freshRedactionSeed,
   type RgbaImageBuffer,
 } from '@/lib/pixelOps/hidePrivate/redactPixels';
+import { askForPutBehindFinder, usePutBehindFinderAsk, type PutBehindFinderAsk } from '@/lib/shell/putBehindRequest';
 import { createId } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import type { PromptDownloadProgress } from '@/ui/canvas/segmentation-lazy/promptSegmentationProtocol';
 import { Dialog, Switch, ToggleGroup, type ToggleGroupItem } from '@/ui/primitives';
 import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import {
@@ -67,11 +67,8 @@ interface FindSummary {
   readonly faceUnavailable?: boolean;
 }
 
-interface DownloadProgressState {
-  readonly loaded: number;
-  readonly total: number;
-  readonly cancel: () => void;
-}
+/** The person wants no object finder: clicks go by what is round them until the app is opened again. */
+let finderDeclined = false;
 
 function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError';
@@ -87,21 +84,9 @@ function drawRgbaToCanvas(canvas: HTMLCanvasElement, rgba: Uint8Array, width: nu
   ctx.putImageData(new ImageData(copy, width, height), 0, 0);
 }
 
-function contoursToPathD(contours: HidePrivateContours): string {
-  const parts: string[] = [];
-  for (const loop of contours) {
-    if (loop.length < 3) continue;
-    const first = loop[0]!;
-    let seg = `M${first.x.toFixed(1)} ${first.y.toFixed(1)}`;
-    for (let i = 1; i < loop.length; i += 1) {
-      const pt = loop[i]!;
-      seg += ` L${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`;
-    }
-    seg += ' Z';
-    parts.push(seg);
-  }
-  return parts.join(' ');
-}
+const contoursToPathD = (contours: HidePrivateContours): string => (
+  contours.map((loop) => `M${loop.map(({ x, y }) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L')}Z`).join('')
+);
 
 const boxPath = ({ x, y, w, h }: HidePrivateRect): string => `M${x.toString()} ${y.toString()}h${w.toString()}v${h.toString()}h${(-w).toString()}Z`;
 const ringPath = (x: number, y: number, r: number): string => (
@@ -155,23 +140,16 @@ const STYLE_ITEMS: ToggleGroupItem[] = [
   { value: 'solid', label: COPY.styleSolid },
 ];
 
-interface HidePrivateBodyProps {
-  readonly findButtonRef: RefObject<HTMLButtonElement>;
-  readonly onInFlightChange: (inFlight: boolean) => void;
-  readonly onCancel: () => void;
-  readonly onDone: () => void;
-  readonly onSubtitle: (text: string) => void;
-  readonly registerFooter: (footer: React.ReactNode) => void;
+export interface HidePrivateDetailsDialogProps {
+  readonly onOpenChange: (open: boolean) => void;
+  readonly open: boolean;
 }
 
-function HidePrivateBody({
-  findButtonRef,
-  onInFlightChange,
-  onCancel,
-  onDone,
-  onSubtitle,
-  registerFooter,
-}: HidePrivateBodyProps) {
+export function HidePrivateDetailsDialog(props: HidePrivateDetailsDialogProps) {
+  return <HidePrivateDetailsWindow key={useDialogVisit(props.open)} {...props} />;
+}
+
+function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDialogProps) {
   const actions = useCanvasActions();
   const doc = useEditorStore((state) => state.document);
   const resourceBridge = useEditorStore((state) => state.resourceBridge);
@@ -182,14 +160,18 @@ function HidePrivateBody({
   const [keepBelow, setKeepBelow] = useState(false);
   const [zoomMode, setZoomMode] = useState<ZoomMode>('fit');
   const [busy, setBusy] = useState<BusyProgress | null>(null);
-  const [downloadProgress, setDownloadProgress] = useState<DownloadProgressState | null>(null);
   const [pickingPoint, setPickingPoint] = useState<{ readonly x: number; readonly y: number } | null>(null);
+  const [nothingThere, setNothingThere] = useState(false);
+  // The canvas asks the same question while this window is shut.
+  const asking = usePutBehindFinderAsk() !== null && open;
   const [dragRect, setDragRect] = useState<HidePrivateRect | null>(null);
   const [findSummary, setFindSummary] = useState<FindSummary | null>(null);
   const [hoverStatus, setHoverStatus] = useState<'hidden' | 'suggested' | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
 
+  const findButtonRef = useRef<HTMLButtonElement>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stageBoxRef = useRef<HTMLDivElement | null>(null);
   const stageFrameRef = useRef<HTMLDivElement | null>(null);
   const workerRef = useRef<HidePrivateDetailsWorkerClient | null>(null);
   const activeOpAbortRef = useRef<AbortController | null>(null);
@@ -221,19 +203,37 @@ function HidePrivateBody({
     }
   }, []);
 
-  // Clean up worker and abort any running tasks when the dialog unmounts.
-  useEffect(() => () => {
-    clearProgressTimer();
-    activeOpAbortRef.current?.abort();
+  /** Ends the look round a click, and the question about the object finder with it. */
+  const stopLooking = useCallback(() => {
     clickAbortRef.current?.abort();
-    previewRenderAbortRef.current?.abort();
-    workerRef.current?.dispose();
-    workerRef.current = null;
-  }, [clearProgressTimer]);
+    askForPutBehindFinder(null);
+    setPickingPoint(null);
+    setNothingThere(false);
+  }, []);
+
+  // Closing ends whatever still runs.
+  useEffect(() => {
+    if (!open) return undefined;
+    return () => {
+      clearProgressTimer();
+      activeOpAbortRef.current?.abort();
+      stopLooking();
+      previewRenderAbortRef.current?.abort();
+      workerRef.current?.dispose();
+      workerRef.current = null;
+    };
+  }, [clearProgressTimer, open, stopLooking]);
+
+  // The photo's pixels go once the closing window has faded.
+  useEffect(() => {
+    if (open) return undefined;
+    const faded = window.setTimeout(() => setPreview(null), 400);
+    return () => window.clearTimeout(faded);
+  }, [open]);
 
   // Read a bounded preview sample of the current document immediately without blocking the window.
   useEffect(() => {
-    if (!doc || !actions) return undefined;
+    if (!open || !doc || !actions) return undefined;
     const controller = new AbortController();
     let active = true;
     const load = async () => {
@@ -259,32 +259,19 @@ function HidePrivateBody({
       active = false;
       controller.abort();
     };
-  }, [actions, doc, resourceBridge]);
+  }, [actions, doc, open, resourceBridge]);
 
   const hiddenRegions = useMemo(() => regions.filter((r) => r.status === 'hidden'), [regions]);
   const suggestedRegions = useMemo(() => regions.filter((r) => r.status === 'suggested'), [regions]);
   const hiddenCount = hiddenRegions.length;
   const suggestedCount = suggestedRegions.length;
-  const inFlight = busy !== null || dragRect !== null || pickingPoint !== null || downloadProgress !== null;
+  const inFlight = busy !== null || dragRect !== null || pickingPoint !== null || asking;
 
   const canZoom = Boolean(preview && (preview.width > ZOOM_MIN_PREVIEW_W || preview.height > ZOOM_MIN_PREVIEW_H));
   const zoomItems: ToggleGroupItem[] = useMemo(() => [
     { value: 'fit', label: COPY.fitView },
     { value: 'actual', label: preview && preview.width < docW ? COPY.zoomView : COPY.actualView },
   ], [docW, preview]);
-
-  useEffect(() => {
-    if (hiddenCount === 0 && suggestedCount === 0 && doc) {
-      const label = doc.name.replace(/\.[^.]+$/, '') || doc.name;
-      onSubtitle(`${label} · ${docW.toString()} × ${docH.toString()}`);
-    } else {
-      onSubtitle(COPY.subtitle(hiddenCount, suggestedCount));
-    }
-  }, [doc, docH, docW, hiddenCount, onSubtitle, suggestedCount]);
-
-  useEffect(() => {
-    onInFlightChange(inFlight);
-  }, [inFlight, onInFlightChange]);
 
   // Center the scroll viewport on the middle of the photo when switching into zoomed view.
   useEffect(() => {
@@ -356,8 +343,7 @@ function HidePrivateBody({
   const handleFind = useCallback(async () => {
     if (!preview || !doc || busy) return;
     setErrorText(null);
-    clickAbortRef.current?.abort();
-    setPickingPoint(null);
+    stopLooking();
     const controller = startBusy('find');
     try {
       const faceResult = await findFacesOnDevice(preview, docW, docH, controller.signal, (f) => {
@@ -419,7 +405,7 @@ function HidePrivateBody({
     } finally {
       if (!controller.signal.aborted) stopBusy();
     }
-  }, [busy, doc, docH, docW, getWorker, preview, startBusy, stopBusy]);
+  }, [busy, doc, docH, docW, getWorker, preview, startBusy, stopBusy, stopLooking]);
 
   const handleHideAll = useCallback(() => {
     setRegions((prev) => prev.map((item) => (
@@ -430,17 +416,15 @@ function HidePrivateBody({
   }, []);
 
   const handleClear = useCallback(() => {
-    clickAbortRef.current?.abort();
-    setPickingPoint(null);
+    stopLooking();
     setRegions([]);
     setFindSummary(null);
-  }, []);
+  }, [stopLooking]);
 
   const handleKeep = useCallback(async () => {
     if (!doc || !actions || !preview || hiddenCount === 0 || busy) return;
     setErrorText(null);
-    clickAbortRef.current?.abort();
-    setPickingPoint(null);
+    stopLooking();
     const controller = startBusy('keep');
     try {
       const committed = await commitHiddenDetailsToDocument({
@@ -460,7 +444,7 @@ function HidePrivateBody({
       stopBusy();
       if (committed) {
         actions.showToast(COPY.keptToast(hiddenCount), 'success');
-        onDone();
+        onOpenChange(false);
       }
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -468,7 +452,7 @@ function HidePrivateBody({
         setErrorText(error instanceof Error && error.message.trim() ? error.message.trim() : COPY.commitFailed);
       }
     }
-  }, [actions, busy, doc, getWorker, hiddenCount, keepBelow, onDone, preview, regions, startBusy, stopBusy, style]);
+  }, [actions, busy, doc, getWorker, hiddenCount, keepBelow, onOpenChange, preview, regions, startBusy, stopBusy, stopLooking, style]);
 
   // Keyboard Escape during active work, box dragging, or click-picking cancels that action without closing the dialog.
   useEffect(() => {
@@ -480,68 +464,15 @@ function HidePrivateBody({
       if (dragStateRef.current || dragRect) {
         dragStateRef.current = null;
         setDragRect(null);
-      } else if (downloadProgress) {
-        downloadProgress.cancel();
-        setDownloadProgress(null);
-        clickAbortRef.current?.abort();
-        setPickingPoint(null);
-      } else if (pickingPoint) {
-        clickAbortRef.current?.abort();
-        setPickingPoint(null);
+      } else if (pickingPoint || asking) {
+        stopLooking();
       } else if (busy) {
         cancelActiveOp();
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [busy, cancelActiveOp, downloadProgress, dragRect, inFlight, pickingPoint]);
-
-  // Register pinned dialog footer actions: Clear on the far left, Cancel + one filled Keep on the right.
-  useEffect(() => {
-    const needsSelection = hiddenCount === 0 && busy === null && Boolean(preview);
-    registerFooter(
-      <div className="flex w-full items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
-          {regions.length > 0 ? (
-            <button
-              className={DIALOG_RESET_BUTTON_CLASS}
-              data-hide-private-clear=""
-              disabled={busy !== null}
-              onClick={handleClear}
-              type="button"
-            >
-              {COPY.clearButton}
-            </button>
-          ) : null}
-          {errorText ? (
-            <div className="min-w-0 truncate text-[12px] text-danger" role="alert">
-              {errorText}
-            </div>
-          ) : null}
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <button
-            className={DIALOG_CANCEL_BUTTON_CLASS}
-            onClick={busy ? cancelActiveOp : onCancel}
-            type="button"
-          >
-            {COPY.cancel}
-          </button>
-          <button
-            aria-disabled={needsSelection ? 'true' : undefined}
-            className={needsSelection ? `${DIALOG_SUBMIT_BUTTON_CLASS} ${DIALOG_SUBMIT_REASON_CLASS}` : DIALOG_SUBMIT_BUTTON_CLASS}
-            data-hide-private-keep=""
-            disabled={busy !== null || !preview}
-            onClick={needsSelection ? (event) => event.preventDefault() : () => void handleKeep()}
-            title={needsSelection ? COPY.keepDisabledReason : undefined}
-            type="button"
-          >
-            {COPY.keep}
-          </button>
-        </div>
-      </div>,
-    );
-  }, [busy, cancelActiveOp, errorText, handleClear, handleKeep, hiddenCount, onCancel, preview, regions.length, registerFooter]);
+  }, [asking, busy, cancelActiveOp, dragRect, inFlight, pickingPoint, stopLooking]);
 
   const clientToDoc = useCallback((clientX: number, clientY: number): { readonly x: number; readonly y: number } | null => {
     const canvas = canvasRef.current;
@@ -552,6 +483,39 @@ function HidePrivateBody({
     const y = Math.max(0, Math.min(docH, ((clientY - rect.top) / rect.height) * docH));
     return { x, y };
   }, [docH, docW]);
+
+  const hideThingAt = useCallback((point: { readonly x: number; readonly y: number }) => {
+    const over = stageBoxRef.current;
+    if (!actions || !doc || !preview || !over) return;
+    stopLooking();
+    const { signal } = clickAbortRef.current = new AbortController();
+    setPickingPoint(point);
+    const ask = (now: Pick<PutBehindFinderAsk, 'progress' | 'stage'>) => askForPutBehindFinder({
+      ...now, over,
+      onDownload: () => { hideThingAt(point); },
+      onStop: () => { finderDeclined = true; hideThingAt(point); },
+    });
+    const read = (longest: number) => actions.sampleMergedPixels(longest) ?? preview;
+    // A finder that is on this device already reports every byte as loaded at once: nothing is downloaded then.
+    let downloads = false;
+    void pickThingAtClick({
+      picture: { id: doc.id, sampleKey, width: docW, height: docH, read, readAsync: (longest) => Promise.resolve(read(longest)), refine: () => Promise.resolve(null) },
+      point,
+      worker: getWorker(),
+      signal,
+      guess: finderDeclined,
+      onDownload: (progress) => {
+        downloads ||= progress.loaded < progress.total;
+        if (downloads && !signal.aborted) ask({ stage: 'downloading', progress });
+      },
+    }).catch(() => ({ finder: 'cannot-run', region: null } as const)).then(({ finder, region }) => {
+      if (signal.aborted) return;
+      stopLooking();
+      if (region) { setRegions((now) => [...now, region]); return; }
+      setNothingThere(true);
+      if (finder !== 'used' && finder !== 'cannot-run' && !finderDeclined) ask({ stage: finder === 'not-here' ? 'ask' : finder });
+    });
+  }, [actions, doc, docH, docW, getWorker, preview, sampleKey, stopLooking]);
 
   const handleStagePointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || busy || !preview) return;
@@ -637,40 +601,9 @@ function HidePrivateBody({
       return;
     }
 
-    // 3. Clicking anywhere else asks the tapped-object finder for its edge and hides it.
-    if (!actions) return;
-    clickAbortRef.current?.abort();
-    const controller = new AbortController();
-    clickAbortRef.current = controller;
-    setPickingPoint(pt);
-    setDownloadProgress(null);
-    void pickThingAtClick({
-      sampleKey,
-      actions,
-      preview,
-      docWidth: docW,
-      docHeight: docH,
-      docX: pt.x,
-      docY: pt.y,
-      worker: getWorker(),
-      signal: controller.signal,
-      onDownloadProgress: (progress: PromptDownloadProgress, cancel: () => void) => {
-        if (!controller.signal.aborted) {
-          setDownloadProgress({ loaded: progress.loaded, total: progress.total, cancel });
-        }
-      },
-    }).then((found) => {
-      if (controller.signal.aborted) return;
-      setPickingPoint(null);
-      setDownloadProgress(null);
-      if (found) setRegions((prev) => [...prev, found]);
-    }).catch(() => {
-      if (!controller.signal.aborted) {
-        setPickingPoint(null);
-        setDownloadProgress(null);
-      }
-    });
-  }, [actions, busy, clientToDoc, docH, docW, getWorker, preview, regions, sampleKey]);
+    // 3. Anywhere else, what stands there is found and hidden.
+    hideThingAt(pt);
+  }, [busy, clientToDoc, hideThingAt, preview, regions]);
 
   const handleStagePointerCancel = useCallback(() => {
     dragStateRef.current = null;
@@ -681,30 +614,21 @@ function HidePrivateBody({
     ? 'cursor-pointer'
     : 'cursor-crosshair';
 
-  const progressBanner = downloadProgress
+  const progressBanner = busy?.showBar
     ? {
-      label: COPY.downloadingObjectFinder(
-        (downloadProgress.loaded / (1024 * 1024)).toFixed(1),
-        downloadProgress.total > 0 ? (downloadProgress.total / (1024 * 1024)).toFixed(0) : '',
-      ),
-      percent: Math.round(Math.max(0.04, Math.min(1, downloadProgress.total > 0 ? downloadProgress.loaded / downloadProgress.total : 0.1)) * 100),
-      onCancel: () => { downloadProgress.cancel(); setDownloadProgress(null); },
+      label: busy.kind === 'find' ? COPY.finding : COPY.hiding,
+      percent: Math.max(4, Math.min(100, Math.round(busy.fraction * 100))),
+      onCancel: cancelActiveOp,
     }
-    : busy?.showBar
-      ? {
-        label: busy.kind === 'find' ? COPY.finding : COPY.hiding,
-        percent: Math.max(4, Math.min(100, Math.round(busy.fraction * 100))),
-        onCancel: cancelActiveOp,
-      }
-      : null;
+    : null;
 
-  return (
+  const body = (
     <div className="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,1fr)_272px]">
       {/* Left: frameless toolbar above the rounded photo stage, matching Combine Group Photos and Print */}
       <div className="flex min-w-0 flex-col gap-2">
         <div className="flex min-h-7 items-center justify-between gap-2" data-hide-private-stage-bar="">
           <span className="truncate text-[12px] text-secondary">
-            {hiddenCount > 0 ? COPY.stageHintHidden : COPY.stageHintIdle}
+            {nothingThere && !asking ? COPY.nothingThere : hiddenCount > 0 ? COPY.stageHintHidden : COPY.stageHintIdle}
           </span>
           {canZoom ? (
             <ToggleGroup
@@ -716,7 +640,7 @@ function HidePrivateBody({
           ) : null}
         </div>
 
-        <div className="relative flex h-[clamp(340px,calc(100vh-240px),520px)] w-full flex-col overflow-hidden rounded-floating bg-canvas">
+        <div className="relative flex h-[clamp(340px,calc(100vh-240px),520px)] w-full flex-col overflow-hidden rounded-floating bg-canvas" ref={stageBoxRef}>
           <div
             className={`relative flex min-h-0 flex-1 w-full select-none p-3 ${zoomMode === 'actual' ? 'overflow-auto' : 'items-center justify-center overflow-hidden'}`}
             ref={stageFrameRef}
@@ -762,7 +686,7 @@ function HidePrivateBody({
           )}
         </div>
 
-        {/* Calm progress strip for long operations (after 1 s) or consented object-finder model downloads, with Cancel */}
+        {/* How far it is, once it takes longer than a second, with Cancel. */}
         {progressBanner ? (
           <div className="absolute inset-x-3 bottom-3 z-20 rounded-inner border border-hairline bg-elevated px-3.5 py-2.5 shadow-floating">
             <div className="flex items-center justify-between gap-3 text-[12px]">
@@ -856,21 +780,51 @@ function HidePrivateBody({
       </div>
     </div>
   );
-}
 
-/** Edit ▸ Hide Private Details… dialog host. */
-export function HidePrivateDetailsDialog({
-  onOpenChange,
-  open,
-}: {
-  readonly onOpenChange: (open: boolean) => void;
-  readonly open: boolean;
-}) {
-  const visit = useDialogVisit(open);
-  const findButtonRef = useRef<HTMLButtonElement>(null);
-  const [subtitle, setSubtitle] = useState<string>('');
-  const [inFlight, setInFlight] = useState(false);
-  const [footer, setFooter] = useState<React.ReactNode>(null);
+  // Clear on the far left, Cancel and the one filled Keep on the right.
+  const needsSelection = hiddenCount === 0 && busy === null && preview !== null;
+  const footer = (
+    <div className="flex w-full items-center justify-between gap-3">
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+        {regions.length > 0 ? (
+          <button
+            className={DIALOG_RESET_BUTTON_CLASS}
+            data-hide-private-clear=""
+            disabled={busy !== null}
+            onClick={handleClear}
+            type="button"
+          >
+            {COPY.clearButton}
+          </button>
+        ) : null}
+        {errorText ? (
+          <div className="min-w-0 truncate text-[12px] text-danger" role="alert">
+            {errorText}
+          </div>
+        ) : null}
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <button
+          className={DIALOG_CANCEL_BUTTON_CLASS}
+          onClick={busy ? cancelActiveOp : () => onOpenChange(false)}
+          type="button"
+        >
+          {COPY.cancel}
+        </button>
+        <button
+          aria-disabled={needsSelection ? 'true' : undefined}
+          className={needsSelection ? `${DIALOG_SUBMIT_BUTTON_CLASS} ${DIALOG_SUBMIT_REASON_CLASS}` : DIALOG_SUBMIT_BUTTON_CLASS}
+          data-hide-private-keep=""
+          disabled={busy !== null || !preview}
+          onClick={needsSelection ? (event) => event.preventDefault() : () => void handleKeep()}
+          title={needsSelection ? COPY.keepDisabledReason : undefined}
+          type="button"
+        >
+          {COPY.keep}
+        </button>
+      </div>
+    </div>
+  );
 
   return (
     <Dialog
@@ -881,22 +835,14 @@ export function HidePrivateDetailsDialog({
       initialFocusRef={findButtonRef as RefObject<HTMLElement>}
       onOpenChange={onOpenChange}
       open={open}
-      subtitle={subtitle}
+      subtitle={regions.length > 0 || !doc
+        ? COPY.subtitle(hiddenCount, suggestedCount)
+        : `${doc.name.replace(/\.[^.]+$/, '') || doc.name} · ${docW.toString()} × ${docH.toString()}`}
       surfaceWidthClass={DIALOG_WIDTH_XL}
       title={COPY.title}
       tone="tool"
     >
-      {open ? (
-        <HidePrivateBody
-          findButtonRef={findButtonRef}
-          key={visit}
-          onCancel={() => onOpenChange(false)}
-          onDone={() => onOpenChange(false)}
-          onInFlightChange={setInFlight}
-          onSubtitle={setSubtitle}
-          registerFooter={setFooter}
-        />
-      ) : null}
+      {body}
     </Dialog>
   );
 }

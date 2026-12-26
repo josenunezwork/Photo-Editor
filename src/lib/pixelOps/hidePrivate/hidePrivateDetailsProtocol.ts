@@ -40,17 +40,6 @@ export type HidePrivateWorkerRequest =
   }
   | {
     readonly id: number;
-    readonly kind: 'click-fallback';
-    readonly width: number;
-    readonly height: number;
-    readonly docWidth: number;
-    readonly docHeight: number;
-    readonly rgba: ArrayBuffer;
-    readonly clickX: number;
-    readonly clickY: number;
-  }
-  | {
-    readonly id: number;
     readonly kind: 'compact-click-mask';
     readonly mask: ArrayBuffer;
     readonly docWidth: number;
@@ -82,15 +71,6 @@ export type HidePrivateWorkerRequest =
 export type HidePrivateWorkerResponse =
   | { readonly id: number; readonly kind: 'progress'; readonly fraction: number }
   | { readonly id: number; readonly kind: 'found-text-and-plates'; readonly items: readonly DetectedTextOrPlate[] }
-  | {
-    readonly id: number;
-    readonly kind: 'clicked-fallback';
-    readonly rect: HidePrivateRect;
-    readonly maskWidth: number;
-    readonly maskHeight: number;
-    readonly maskAlpha: ArrayBuffer;
-    readonly contours: HidePrivateContours;
-  }
   | {
     readonly id: number;
     readonly kind: 'compacted-click-mask';

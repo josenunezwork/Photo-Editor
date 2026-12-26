@@ -142,32 +142,6 @@ export class HidePrivateDetailsWorkerClient {
     return res.items;
   }
 
-  async clickFallback(
-    rgba: Uint8Array,
-    width: number,
-    height: number,
-    docWidth: number,
-    docHeight: number,
-    clickX: number,
-    clickY: number,
-    signal?: AbortSignal,
-  ): Promise<{ readonly rect: HidePrivateRect; readonly mask: HidePrivateMask; readonly contours: HidePrivateContours }> {
-    const copy = rgba.slice().buffer;
-    const res = await this.send(
-      (id) => ({
-        request: { id, kind: 'click-fallback', width, height, docWidth, docHeight, rgba: copy, clickX, clickY },
-        transfer: [copy],
-      }),
-      'clicked-fallback',
-      signal,
-    );
-    return {
-      rect: res.rect,
-      mask: { width: res.maskWidth, height: res.maskHeight, alpha: new Uint8Array(res.maskAlpha) },
-      contours: res.contours,
-    };
-  }
-
   /** Transfers a freshly returned document-sized `askObjectSelector` mask to the worker for compaction. */
   async compactClickMask(
     mask: Float32Array,

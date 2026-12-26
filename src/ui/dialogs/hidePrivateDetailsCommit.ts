@@ -20,7 +20,7 @@ import { useEditorStore } from '@/state/editorStore';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 import { paintPastTransparencyLock } from '@/state/transparencyLock';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import type { PromptDownloadProgress } from '@/ui/canvas/segmentation-lazy/promptSegmentationProtocol';
+import type { FinderDownload, FinderUse, PressedPicture, PressPoint } from '@/ui/canvas/put-behind-lazy/thingInPicture';
 
 import { HIDE_PRIVATE_COPY as COPY } from './hidePrivateDetailsCopy';
 import { buildLayerEraseClusters } from './hidePrivateLayerErase';
@@ -64,61 +64,21 @@ export async function findFacesOnDevice(
 }
 
 /**
- * The clicked thing, with its edge: from the object finder Ask uses, or, when its model is not on this device, from the
- * colors around the click.
+ * The clicked thing with its edge, looked for as Put Behind looks for it, but only what lies right at the click: the
+ * plate, not the car. With `guess` (the person wants no object finder) it goes by what is round the click.
  */
-export async function pickThingAtClick(options: {
-  readonly sampleKey: string;
-  readonly actions: CanvasActions;
-  readonly preview: RgbaImageBuffer;
-  readonly docWidth: number;
-  readonly docHeight: number;
-  readonly docX: number;
-  readonly docY: number;
+export async function pickThingAtClick({ picture, point, worker, signal, guess, onDownload }: {
+  readonly picture: PressedPicture;
+  readonly point: PressPoint;
   readonly worker: HidePrivateDetailsWorkerClient;
   readonly signal: AbortSignal;
-  readonly onDownloadProgress?: (progress: PromptDownloadProgress, cancel: () => void) => void;
-}): Promise<HidePrivateRegion | null> {
-  const { sampleKey, actions, preview, docWidth, docHeight, docX, docY, worker, signal, onDownloadProgress } = options;
-  if (signal.aborted) return null;
-
-  const hidden = ({ rect, mask, contours }: Pick<HidePrivateRegion, 'rect' | 'mask' | 'contours'>): HidePrivateRegion => ({
-    id: createId('hide'), kind: 'object', status: 'hidden', rect, mask, contours, seed: freshRedactionSeed(),
-  });
-
-  try {
-    const { selectAskObject } = await import('@/ui/canvas/segmentation-lazy/askObjectSelector');
-    if (signal.aborted) return null;
-    const answer = await selectAskObject({
-      sampleKey,
-      read: () => ({ width: preview.width, height: preview.height, data: preview.data.slice() }),
-      readAt: async (maxEdge: number) => {
-        if (signal.aborted) return null;
-        const liveBridge = useEditorStore.getState().resourceBridge;
-        if (liveBridge?.captureCompositeSampleAsync) {
-          return liveBridge.captureCompositeSampleAsync(maxEdge, signal);
-        }
-        return actions.sampleMergedPixels(maxEdge);
-      },
-      docWidth,
-      docHeight,
-      points: [{ x: docX, y: docY }],
-      mode: 'click',
-      signal,
-      ...(onDownloadProgress ? { onProgress: onDownloadProgress } : {}),
-    });
-    if (signal.aborted) return null;
-    if (answer.ok) {
-      const compact = await worker.compactClickMask(answer.mask, docWidth, docHeight, docX, docY, signal);
-      if (signal.aborted) return null;
-      if (compact) return hidden(compact);
-    }
-  } catch {
-    if (signal.aborted) return null;
-  }
-
-  const local = await worker.clickFallback(preview.data, preview.width, preview.height, docWidth, docHeight, docX, docY, signal);
-  return signal.aborted ? null : hidden(local);
+  readonly guess: boolean;
+  readonly onDownload: (progress: FinderDownload) => void;
+}): Promise<{ readonly region: HidePrivateRegion | null; readonly finder: FinderUse }> {
+  const { thingInPicture } = await import('@/ui/canvas/put-behind-lazy/thingInPicture');
+  const { finder, thing } = await thingInPicture(picture, point, signal, { guess, onDownload, part: true });
+  const found = thing && await worker.compactClickMask(thing, picture.width, picture.height, point.x, point.y, signal);
+  return { finder, region: found && { id: createId('hide'), kind: 'object', status: 'hidden', ...found, seed: freshRedactionSeed() } };
 }
 
 type Painter = LayerResourceBridge & Required<Pick<LayerResourceBridge, 'applyImageRegion' | 'applySelectionCoverage'>>;

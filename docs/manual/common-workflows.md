@@ -96,7 +96,7 @@ More: [Take something away](painting.md#take-something-away), [Filters](filters.
 
 ## Hide private details
 
-**Edit ▸ Hide Private Details…** finds faces, number plates and lines of small writing on your computer, lets you click or drag over anything else to cover with irreversible blocks, blur or solid fill, and optionally removes the hidden areas from the layers below in the project file.
+**Edit ▸ Hide Private Details…** covers faces, number plates and writing. **Find** looks for them on your computer and can miss some; click a thing or drag a box over the rest. What you hide is cut out of the photo as well, so no file you save still holds it.
 
 ## Prepare a print
 

@@ -1,22 +1,13 @@
-/**
- * Dedicated Web Worker for Edit ▸ Hide Private Details….
- *
- * Keeps CPU-intensive text/plate detection, local click region grabs, 24 MP click-mask compaction,
- * and full-resolution tile redaction rendering completely off the main thread.
- */
+/** The worker of Edit ▸ Hide Private Details: finds plates and writing, packs the mask of a clicked thing, draws the cover. */
 
-import { compactPromptMask, detectTextAndPlates, localClickObjectMask } from './findPrivateDetails';
+import { compactPromptMask, detectTextAndPlates } from './findPrivateDetails';
 import {
   deserializeRegionInWorker,
   type HidePrivateWorkerRequest,
   type HidePrivateWorkerResponse,
   type SerializedRedactionTile,
 } from './hidePrivateDetailsProtocol';
-import {
-  extractMaskContours,
-  renderHiddenDetailsTiles,
-  renderRedactedComposite,
-} from './redactPixels';
+import { renderHiddenDetailsTiles, renderRedactedComposite } from './redactPixels';
 
 interface WorkerScope {
   postMessage: (message: HidePrivateWorkerResponse, transfer: Transferable[]) => void;
@@ -35,26 +26,6 @@ self.addEventListener('message', (event: MessageEvent<HidePrivateWorkerRequest>)
       const rgba = new Uint8Array(req.rgba);
       const items = detectTextAndPlates(rgba, req.width, req.height, req.docWidth, req.docHeight, req.faceRects);
       reply({ id: req.id, kind: 'found-text-and-plates', items });
-      return;
-    }
-
-    if (req.kind === 'click-fallback') {
-      const rgba = new Uint8Array(req.rgba);
-      const found = localClickObjectMask(rgba, req.width, req.height, req.clickX, req.clickY, req.docWidth, req.docHeight);
-      const contours = extractMaskContours(found.mask.alpha, found.mask.width, found.mask.height, found.rect);
-      const alphaBuf = found.mask.alpha.slice().buffer;
-      reply(
-        {
-          id: req.id,
-          kind: 'clicked-fallback',
-          rect: found.rect,
-          maskWidth: found.mask.width,
-          maskHeight: found.mask.height,
-          maskAlpha: alphaBuf,
-          contours,
-        },
-        [alphaBuf],
-      );
       return;
     }
 
