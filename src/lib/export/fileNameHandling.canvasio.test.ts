@@ -148,4 +148,31 @@ describe('file name handling — uncovered edge cases and defects', () => {
     })).rejects.toBeInstanceOf(FolderConflictWriteError);
     expect(folder.calls).toEqual([]);
   });
+
+  it('canonicalExportFileName, exportFileNamePreview and exportTargetFileName sanitize C1 controls and keep >255-byte emoji names with suffixes folder-valid', () => {
+    const tricky = `dir/sub_${'a'.repeat(180)}_📷_"quoted"_\u0085_'apos'_\\back`;
+    for (const format of ['jpeg', 'png', 'webp', 'tiff', 'pdf'] as const) {
+      const out = canonicalExportFileName(tricky, format);
+      expect(isValidFolderFileName(out)).toBe(true);
+      expect(out).not.toMatch(/[/\\"]/);
+      const preview = exportFileNamePreview(tricky, format).downloadName;
+      expect(preview).toBe(out);
+      expect(isValidFolderFileName(preview)).toBe(true);
+    }
+    const emojiHeavy = '📷'.repeat(80);
+    const outEmoji = canonicalExportFileName(emojiHeavy, 'jpeg');
+    expect(isValidFolderFileName(outEmoji)).toBe(true);
+    expect(new TextEncoder().encode(outEmoji).length).toBeLessThanOrEqual(255);
+    expect(exportFileNamePreview(emojiHeavy, 'jpeg').downloadName).toBe(outEmoji);
+
+    const scaled2x = exportTargetFileName(emojiHeavy, 'png', { scale: 2, suffix: '-2x' }, 2);
+    expect(isValidFolderFileName(scaled2x)).toBe(true);
+    expect(scaled2x.endsWith('-2x.png')).toBe(true);
+    expect(new TextEncoder().encode(scaled2x).length).toBeLessThanOrEqual(255);
+
+    const autoSuffix = exportTargetFileName(`${emojiHeavy}\u0085`, 'png', { scale: 0.5, suffix: '' }, 2);
+    expect(isValidFolderFileName(autoSuffix)).toBe(true);
+    expect(autoSuffix.endsWith(`${suggestedExportSuffix(0.5)}.png`)).toBe(true);
+    expect(new TextEncoder().encode(autoSuffix).length).toBeLessThanOrEqual(255);
+  });
 });

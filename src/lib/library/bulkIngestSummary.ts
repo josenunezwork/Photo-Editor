@@ -146,6 +146,8 @@ export const INGEST_SKIP_REASONS = {
   exceedsImportLimit: 'file is above the 512 MB import limit',
   exceedsUnpackedLimit: 'file is too large to open once unpacked',
   emptyFile: 'file is empty (0 bytes)',
+  notAnImage: 'file does not hold an image, whatever its name says',
+  bigTiff: 'BigTIFF is not supported — save as standard TIFF, PNG or JPEG',
   damagedOrUnreadable: 'file may be empty or damaged',
 } as const;
 

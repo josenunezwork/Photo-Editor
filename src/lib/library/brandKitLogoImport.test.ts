@@ -92,10 +92,64 @@ describe('sizedSvgText', () => {
     expect([plain.getAttribute('width'), plain.getAttribute('height'), plain.getAttribute('viewBox')]).toEqual(['1024', '2048', '0 0 20 40']);
   });
 
-  it('refuses a drawing with no size and text that is no SVG', () => {
+  it('refuses a drawing with no size and text that is no SVG, unless allowUnsized infers a viewport', () => {
     expect(sizedSvgText(svg(''), 2_048)).toBeNull();
     expect(sizedSvgText('<p>hello</p>', 2_048)).toBeNull();
     expect(sizedSvgText('<svg', 2_048)).toBeNull();
+
+    const inferred = root(sizedSvgText(
+      '<svg xmlns="http://www.w3.org/2000/svg"><rect x="0" y="0" width="140" height="60"/><text x="16" y="40">Hi</text></svg>',
+      2_048,
+      { allowUnsized: true },
+    ));
+    expect([inferred.getAttribute('width'), inferred.getAttribute('height'), inferred.getAttribute('viewBox')])
+      .toEqual(['2048', '878', '0 0 140 60']);
+
+    const fallback = root(sizedSvgText(
+      '<svg xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%"/></svg>',
+      1_000,
+      { allowUnsized: true },
+    ));
+    expect([fallback.getAttribute('width'), fallback.getAttribute('height'), fallback.getAttribute('viewBox')])
+      .toEqual(['1000', '500', '0 0 300 150']);
+
+    // Skips non-rendered `<defs><pattern>` shapes so they do not shrink the real artwork.
+    const withDefs = root(sizedSvgText(
+      '<svg xmlns="http://www.w3.org/2000/svg"><defs><pattern id="p"><rect width="5000" height="5000"/></pattern></defs><rect x="10" y="20" width="80" height="40"/></svg>',
+      800,
+      { allowUnsized: true },
+    ));
+    expect([withDefs.getAttribute('width'), withDefs.getAttribute('height'), withDefs.getAttribute('viewBox')])
+      .toEqual(['800', '400', '10 20 80 40']);
+
+    // Applies ancestor `transform` so translated groups are not cropped blank.
+    const translated = root(sizedSvgText(
+      '<svg xmlns="http://www.w3.org/2000/svg"><g transform="translate(200,100)"><rect width="80" height="40"/><text x="10" y="28">Hi</text></g></svg>',
+      800,
+      { allowUnsized: true },
+    ));
+    expect([translated.getAttribute('width'), translated.getAttribute('height'), translated.getAttribute('viewBox')])
+      .toEqual(['800', '400', '200 100 80 40']);
+
+    // Measures `<path d="...">` bounds alongside `<text>` so the path is not cropped off.
+    const pathAndText = root(sizedSvgText(
+      '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0 H200 V100 H0 Z"/><text x="10" y="30">Hi</text></svg>',
+      1_000,
+      { allowUnsized: true },
+    ));
+    expect([pathAndText.getAttribute('width'), pathAndText.getAttribute('height'), pathAndText.getAttribute('viewBox')])
+      .toEqual(['1000', '500', '0 0 200 100']);
+
+    // Honors `text-anchor="middle"` and inherited/CSS `font-size`.
+    const centeredText = root(sizedSvgText(
+      '<svg xmlns="http://www.w3.org/2000/svg"><g style="font-size: 40px"><text x="100" y="50" text-anchor="middle">HELLO</text></g></svg>',
+      1_000,
+      { allowUnsized: true },
+    ));
+    const centeredBox = (centeredText.getAttribute('viewBox') ?? '').split(' ').map(Number);
+    expect(centeredBox[0]!).toBeLessThan(100);
+    expect(centeredBox[0]! + centeredBox[2]!).toBeGreaterThan(100);
+    expect(centeredBox[2]!).toBeGreaterThanOrEqual(120);
   });
 
   it('holds its size against the file\'s own CSS, and refuses a drawing that expands without limit', () => {

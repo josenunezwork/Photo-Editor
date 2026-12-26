@@ -75,7 +75,7 @@ export async function readSvgForEditor(file: File, photo: Size | null, maxTextur
   if (drawing.kind === 'shapes') return { kind: 'shapes', drawing, size: sized(drawing.size) };
   const own = drawing.size && sized(drawing.size);
   const edge = Math.round(Math.min(maxTextureSize, MAX_PICTURE_EDGE, photo ? Math.max(PICTURE_EDGE, own ? 2 * Math.max(own.w, own.h) : 0) : own ? Math.max(own.w, own.h) : PICTURE_EDGE));
-  const pixels = await drawSvgPicture(text, edge).catch(() => null);
+  const pixels = await drawSvgPicture(text, edge, { allowUnsized: true }).catch(() => null);
   if (!pixels) throw refuse('too-complex');
   return {
     kind: 'picture',

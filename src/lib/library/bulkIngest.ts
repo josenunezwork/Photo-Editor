@@ -38,7 +38,7 @@
  * in input order). They are imported only from here, so they stay in this lazy chunk.
  */
 
-import { recordDiagnostic } from '@/lib/platform/errorLog';
+import { isQuotaExceededError, recordDiagnostic } from '@/lib/platform/errorLog';
 import { createId } from '@/model/Layer';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/exportFormats';
 import { createImageDecodeSession, type ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
@@ -70,6 +70,7 @@ import {
   readSnapshot,
   type HandleMeta,
   type IngestKind,
+  type SnapshotDecode,
 } from './bulkIngestRead';
 import { isOriginalOfEditedPhoto } from './bulkIngestEdited';
 import { tellEditedPhotosFound } from './editedPhotosFound';
@@ -588,6 +589,30 @@ async function ingestAsHandle(
   return ingestAsLink(source, { kind: 'handle', handle }, kind, decodeWorker, sourceByteHash, predecodedMeta);
 }
 
+/**
+ * Refines an unclassified flat-raster decode error from the file's actual bytes (including desktop
+ * folder reads). Never runs on project containers (`.psd`/`.gimpshop`/`.ora`) or post-decode steps,
+ * and maps to `notAnImage` only when bytes unmistakably hold non-image content.
+ */
+async function diagnoseRasterIngestFailure(file: File, error: unknown): Promise<string | null> {
+  if (isQuotaExceededError(error) || classifyError(error) !== INGEST_SKIP_REASONS.damagedOrUnreadable) return null;
+  if (file.size === 0) return INGEST_SKIP_REASONS.emptyFile;
+  try {
+    const { diagnoseImageFailure, isClearlyNonImageHead } = await import('@/lib/image/openDiagnosis');
+    const problem = await diagnoseImageFailure(file, error);
+    if (problem.reason === 'empty') return INGEST_SKIP_REASONS.emptyFile;
+    if (problem.reason === 'too-large') return INGEST_SKIP_REASONS.exceedsUnpackedLimit;
+    if (problem.reason === 'unsupported') return INGEST_SKIP_REASONS.bigTiff;
+    if (problem.reason === 'not-image') {
+      const head = new Uint8Array(await file.slice(0, 1024).arrayBuffer());
+      return isClearlyNonImageHead(head) ? INGEST_SKIP_REASONS.notAnImage : null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /** The ref of a linked photo, by file handle or by folder grant: metadata and a thumbnail, no pixels. */
 async function ingestAsLink(
   source: IngestSource,
@@ -598,7 +623,16 @@ async function ingestAsLink(
   predecodedMeta?: HandleMeta,
 ): Promise<IngestOutcome> {
   const { file } = source;
-  const meta = predecodedMeta ?? await readHandleMeta(file, kind, decodeWorker, sourceByteHash);
+  let meta: HandleMeta;
+  try {
+    meta = predecodedMeta ?? await readHandleMeta(file, kind, decodeWorker, sourceByteHash);
+  } catch (error) {
+    if (kind === 'raster') {
+      const diagnosed = await diagnoseRasterIngestFailure(file, error);
+      if (diagnosed) return diagnosed;
+    }
+    throw error;
+  }
   const capture = await readCaptureForKind(file, kind);
   const ref: LibraryDocumentRef = {
     ...source.record,
@@ -635,7 +669,16 @@ async function ingestAsSnapshot(
   decodeWorker?: ImageWorkerDecoder,
 ): Promise<IngestOutcome> {
   const { file } = source;
-  const snap = await readSnapshot(file, kind, decodeWorker, sourceByteHash);
+  let snap: SnapshotDecode;
+  try {
+    snap = await readSnapshot(file, kind, decodeWorker, sourceByteHash);
+  } catch (error) {
+    if (kind === 'raster') {
+      const diagnosed = await diagnoseRasterIngestFailure(file, error);
+      if (diagnosed) return diagnosed;
+    }
+    throw error;
+  }
 
   if (!snap.composite) {
     return 'no composite preview';

@@ -3,7 +3,5 @@ type src/lib/export/exportSource.ts -> src/model/Document.ts
 type src/lib/export/folderConflictWriter.ts -> src/lib/library/batchExportSettings.ts
 type src/lib/export/pngSizePack/contract.ts -> src/lib/marketplace/layout.ts
 value src/lib/export/exportPresetInventory.ts -> src/lib/library/unreadableStoredRows.ts
-value src/lib/export/exportSizePresets.ts -> src/lib/project/projectFileKinds.ts
 value src/lib/export/folderConflictWriter.ts -> src/lib/library/batchExportNames.ts
 value src/lib/export/pngSizePack/process.ts -> src/lib/marketplace/resample.ts
-value src/lib/export/summary.ts -> src/lib/project/gimpshop.ts

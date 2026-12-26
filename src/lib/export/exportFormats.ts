@@ -169,13 +169,42 @@ export function stripExportExtension(name: string): string {
   return name.trim().replace(EXPORT_EXTENSION_PATTERN, '');
 }
 
+const MAX_EXPORT_FILENAME_BYTES = 255;
+/** Characters a file system cannot hold in a file name (POSIX/Windows reserved and control characters). */
+const UNSAFE_EXPORT_NAME_CHARS = /[\u0000-\u001f\u007f-\u009f\\/:*?"<>|]/g;
+const EXPORT_NAME_ENCODER = new TextEncoder();
+
+function trimExportStemToUtf8Bytes(stem: string, maxBytes: number): string {
+  if (EXPORT_NAME_ENCODER.encode(stem).length <= maxBytes) return stem;
+  let bytes = 0;
+  let end = 0;
+  for (const char of stem) {
+    const next = EXPORT_NAME_ENCODER.encode(char).length;
+    if (bytes + next > maxBytes) break;
+    bytes += next;
+    end += char.length;
+  }
+  return stem.slice(0, end).trimEnd();
+}
+
 /**
  * The only extension spelling used for reviewed export grants and browser
  * downloads. In particular, JPEG/TIFF use their conventional short forms.
+ * Replaces characters file systems forbid and trims to the 255-byte UTF-8 limit
+ * on code-point boundaries (reserving any `suffix` bytes inside the budget)
+ * so long names with emoji, slashes or quotes save cleanly.
  */
-export function canonicalExportFileName(name: string, format: ExportFormat): string {
-  const stem = stripExportExtension(name) || 'Untitled';
-  return `${stem}.${exportExtension(format)}`;
+export function canonicalExportFileName(name: string, format: ExportFormat, suffix = ''): string {
+  const ext = `.${exportExtension(format)}`;
+  const rawStem = stripExportExtension(name).replace(UNSAFE_EXPORT_NAME_CHARS, '_').replace(/\s+/g, ' ').trim() || 'Untitled';
+  const cleanSuffix = suffix.replace(UNSAFE_EXPORT_NAME_CHARS, '_').replace(/\s+/g, ' ').trimEnd();
+  const budget = MAX_EXPORT_FILENAME_BYTES - EXPORT_NAME_ENCODER.encode(ext).length;
+  const suffixBytes = EXPORT_NAME_ENCODER.encode(cleanSuffix).length;
+  const fitted = suffixBytes < budget
+    ? `${trimExportStemToUtf8Bytes(rawStem, budget - suffixBytes)}${cleanSuffix}`
+    : trimExportStemToUtf8Bytes(cleanSuffix, budget);
+  const base = fitted.trim() || 'Untitled';
+  return `${base}${ext}`;
 }
 
 export function exportFileNameDraft(documentName: string, format: ExportFormat): string {

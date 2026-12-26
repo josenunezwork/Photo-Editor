@@ -2155,4 +2155,26 @@ describe('pooled snapshot reads', () => {
     // Every snapshot saved beyond the six consumed was reclaimed.
     expect(saveSnapshotMock.mock.calls.length - discardSnapshotMock.mock.calls.length).toBe(5);
   });
+
+  it('distinguishes plain-text and BigTIFF raster failures without misclassifying damaged PSDs or binary headers', async () => {
+    openImageFileMock.mockRejectedValue(new Error('decode failed'));
+    parsePhotoshopFileMock.mockRejectedValue(new Error('bad psd'));
+
+    const textAsPng = new File([new TextEncoder().encode('This is plain text, not an image.\n')], 'notes.png', { type: 'image/png' });
+    const bigTiff = new File([new Uint8Array([0x49, 0x49, 0x2b, 0x00, 0x08, 0x00, 0x00, 0x00])], 'huge.tif', { type: 'image/tiff' });
+    const badPsd = new File([new Uint8Array([0x38, 0x42, 0x50, 0x53, 0x00, 0x01])], 'broken.psd', { type: 'image/vnd.adobe.photoshop' });
+
+    const { deps } = captureRefs();
+    const summary = await ingestFilesToProject([
+      { file: textAsPng },
+      { file: bigTiff },
+      { file: badPsd },
+    ], 'p1', { ...deps, readConcurrency: 1 });
+
+    expect(summary.skipped).toEqual([
+      { name: 'notes.png', reason: INGEST_SKIP_REASONS.notAnImage },
+      { name: 'huge.tif', reason: INGEST_SKIP_REASONS.bigTiff },
+      { name: 'broken.psd', reason: INGEST_SKIP_REASONS.damagedOrUnreadable },
+    ]);
+  });
 });

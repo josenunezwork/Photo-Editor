@@ -16,6 +16,7 @@ export const imageImportNoteCopy = {
   withoutLayers: (name: string): string => `The Photoshop layers in “${name}” could not be read. Only its finished picture was opened.`,
   rawDeveloped: 'This camera RAW was developed to 8 bits per channel with the camera’s own white balance.',
   cmykApproximated: 'This CMYK image has no color profile, so its colors were converted to RGB approximately.',
+  gainMapLeftOut: 'This photo has an HDR gain map. Only its standard-range picture was opened.',
   keptAt16Bit: 'Opened in 16 bits per channel, which a .gimpshop file keeps up to 512 MB. Merging, Ask, some filters and projects use 8 bits.',
   reducedTo8Bit: (bits: number, float: boolean): string => `This ${bits.toString()}-bit${float ? ' HDR' : ''} image was reduced to 8 bits per channel for editing.`,
 };
@@ -30,5 +31,5 @@ export const imageOpenProblemCopy = {
   webPage: (name: string): string => `${imageSubject(name)} is a web page saved under an image name. The file is unchanged. Download the image again, then open it.`,
   video: (name: string): string => `${imageSubject(name)} is a video, not an image. The file is unchanged. Save a frame as JPEG or PNG, then open that.`,
   noImage: (name: string): string => `${imageSubject(name)} holds nothing the editor recognizes as an image, whatever its name says. The file is unchanged. Find the original image, then open that.`,
-  damaged: (name: string): string => `${imageSubject(name)} is damaged or only partly downloaded, so it could not be opened.`,
+  damaged: (name: string): string => `${imageSubject(name)} is damaged or only partly downloaded, so it could not be opened. The file is unchanged. Copy or download it again, then open that copy.`,
 };

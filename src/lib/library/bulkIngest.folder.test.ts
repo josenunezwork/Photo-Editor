@@ -293,4 +293,16 @@ describe('ingestFilesToProject with folder sources', () => {
     expect(sources).toEqual([{ file, handle }, { file: plain }]);
     expect(dropProjectFolderSource({})).toBeNull();
   });
+
+  it('diagnoses a text-named .png inside a granted desktop folder using the bytes read from the folder', async () => {
+    fakeFolders({ 'notes.png': new TextEncoder().encode('This is plain text, not a PNG.\n') });
+    openImageFileMock.mockRejectedValueOnce(new Error('decode failed'));
+    const { deps: ingestDeps } = stagingDeps();
+    const summary = await ingestFilesToProject(
+      [{ file: new File([], 'notes.png'), folder: { grantId: GRANT, path: 'notes.png', size: 31 } }],
+      'p1',
+      ingestDeps,
+    );
+    expect(summary.skipped).toEqual([{ name: 'notes.png', reason: INGEST_SKIP_REASONS.notAnImage }]);
+  });
 });

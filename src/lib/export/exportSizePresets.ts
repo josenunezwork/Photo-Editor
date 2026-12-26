@@ -1,7 +1,6 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
-import { exportExtension, type ExportFormat } from '@/lib/export/exportFormats';
-import { exportFileNamePreview, type ExportBackground } from '@/lib/export/summary';
-import { sanitizeFileName } from '@/lib/project/projectFileKinds';
+import { canonicalExportFileName, type ExportFormat } from '@/lib/export/exportFormats';
+import type { ExportBackground } from '@/lib/export/summary';
 import { parseExportDeliveryPreset, type ExportDeliveryPreset } from './exportDeliveryPreset';
 import { clampExportScale, MAX_EXPORT_SCALE, MIN_EXPORT_SCALE } from './resolution';
 
@@ -203,12 +202,9 @@ export function exportTargetFileName(
   target: ExportSizeTarget,
   targetCount: number,
 ): string {
-  const extension = '.' + exportExtension(format);
-  const normalizedName = exportFileNamePreview(fileName, format).downloadName;
-  const stem = normalizedName.slice(0, -extension.length);
   const suffix = target.suffix.trim() || (targetCount > 1 ? suggestedExportSuffix(target.scale) : '');
 
-  return sanitizeFileName(stem + suffix) + extension;
+  return canonicalExportFileName(fileName, format, suffix);
 }
 
 export function createExportWorkspacePreset(
