@@ -34,6 +34,7 @@ export const CLEAN_PAGE_COPY = {
   resultHeading: 'Cleaned page',
   findCorners: 'Find corners',
   fullPhoto: 'Full photo',
+  zoomGroup: 'Preview zoom',
   zoomActual: '100%',
   zoomFit: 'Fit',
   cornerNames: ['Top left corner', 'Top right corner', 'Bottom right corner', 'Bottom left corner'] as const,
@@ -43,10 +44,9 @@ export const CLEAN_PAGE_COPY = {
   openPageBadge: 'Open photo',
   addPage: 'Add a Page…',
   removePage: (index: number) => `Remove page ${(index + 1).toString()}`,
-  moveEarlier: (index: number) => `Move page ${(index + 1).toString()} earlier`,
-  moveLater: (index: number) => `Move page ${(index + 1).toString()} later`,
   pageNumber: (index: number) => `Page ${(index + 1).toString()}`,
-  reorderHint: 'Drag pages to change their order in the PDF.',
+  pageCount: (count: number) => `${count.toString()} pages`,
+  reorderHint: 'Drag or use arrow keys to change PDF order.',
 
   pdfPaperLabel: 'PDF paper',
   pdfPapers: [

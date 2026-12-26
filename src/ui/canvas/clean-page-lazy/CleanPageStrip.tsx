@@ -1,5 +1,8 @@
-import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
-import { ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
+import { useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import { X } from 'lucide-react';
+
+import { choiceCard } from '@/ui/primitives/choiceCard';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
 import { CLEAN_PAGE_COPY as COPY } from './cleanPageCopy';
 
@@ -15,33 +18,25 @@ interface CleanPageStripProps {
   readonly activePageId: string;
   readonly disabled: boolean;
   readonly onSelect: (pageId: string) => void;
-  readonly onAddFiles: (files: readonly File[]) => void;
   readonly onReorder: (fromIndex: number, toIndex: number) => void;
   readonly onRemove: (pageId: string) => void;
 }
 
 /**
- * Bottom thumbnail strip collecting one or more pages, with drag-and-drop reordering, keyboard reorder controls,
- * and Add a Page… file picker for multi-page PDF assembly.
+ * Horizontal page strip shown once a second page is added, supporting drag-and-drop and arrow-key reordering
+ * for multi-page PDF export.
  */
 export function CleanPageStrip({
   activePageId,
   disabled,
-  onAddFiles,
   onRemove,
   onReorder,
   onSelect,
   pages,
 }: CleanPageStripProps) {
-  const inputRef = useRef<HTMLInputElement>(null);
+  const stripRef = useRef<HTMLDivElement>(null);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [overIndex, setOverIndex] = useState<number | null>(null);
-
-  const handleFiles = (event: ChangeEvent<HTMLInputElement>) => {
-    const picked = event.target.files ? Array.from(event.target.files) : [];
-    event.target.value = '';
-    if (picked.length > 0) onAddFiles(picked);
-  };
 
   const handleDragStart = (index: number) => (event: DragEvent<HTMLDivElement>) => {
     if (disabled || pages.length < 2) return;
@@ -72,28 +67,44 @@ export function CleanPageStrip({
     setOverIndex(null);
   };
 
+  const handleCardKeyDown = (page: CleanPageStripItem, index: number) => (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (disabled) return;
+    if (event.key === 'ArrowLeft' && index > 0) {
+      event.preventDefault();
+      onReorder(index, index - 1);
+      requestAnimationFrame(() => {
+        stripRef.current?.querySelector<HTMLButtonElement>(`[data-clean-page-select="${page.id}"]`)?.focus();
+      });
+    } else if (event.key === 'ArrowRight' && index + 1 < pages.length) {
+      event.preventDefault();
+      onReorder(index, index + 1);
+      requestAnimationFrame(() => {
+        stripRef.current?.querySelector<HTMLButtonElement>(`[data-clean-page-select="${page.id}"]`)?.focus();
+      });
+    } else if ((event.key === 'Delete' || event.key === 'Backspace') && !page.isOpenPhoto) {
+      event.preventDefault();
+      onRemove(page.id);
+    }
+  };
+
   return (
-    <div className="flex flex-col gap-1.5 border-t border-hairline pt-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-medium uppercase tracking-[0.04em] text-secondary">
-          {COPY.pagesLabel} ({pages.length.toString()})
+    <div className="flex flex-col gap-2 border-t border-hairline pt-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className={DIALOG_SECTION_LABEL_CLASS}>
+          {COPY.pagesLabel} · {pages.length.toString()}
         </span>
-        {pages.length > 1 ? (
-          <span className="text-[11px] text-secondary">{COPY.reorderHint}</span>
-        ) : null}
+        <span className="text-[11px] text-secondary">{COPY.reorderHint}</span>
       </div>
 
-      <div className="flex items-center gap-2 overflow-x-auto pb-0.5" data-clean-page-strip="">
+      <div className="flex items-center gap-2 overflow-x-auto pb-0.5" data-clean-page-strip="" ref={stripRef}>
         {pages.map((page, index) => {
           const active = page.id === activePageId;
           const isDropTarget = overIndex === index && dragIndex !== null && dragIndex !== index;
           return (
             <div
-              className={`group relative flex shrink-0 items-center gap-2 rounded-floating border px-2 py-1.5 transition-colors duration-[var(--motion-fast)] ${
-                active
-                  ? 'border-accent bg-accent-surface'
-                  : 'border-hairline bg-control-fill hover:bg-control-fill-hover'
-              } ${isDropTarget ? 'ring-2 ring-ask' : ''} ${dragIndex === index ? 'opacity-50' : ''}`}
+              className={`group/page relative flex shrink-0 items-center rounded-floating ${
+                isDropTarget ? 'ring-2 ring-ask' : ''
+              } ${dragIndex === index ? 'opacity-50' : ''}`}
               data-clean-page-item={page.id}
               draggable={!disabled && pages.length > 1}
               key={page.id}
@@ -104,53 +115,34 @@ export function CleanPageStrip({
             >
               <button
                 aria-current={active ? 'page' : undefined}
-                className="focus-ring flex items-center gap-2 rounded-inner text-left"
+                className={`flex items-center gap-2.5 rounded-floating py-1.5 pl-2 text-left ${
+                  page.isOpenPhoto ? 'pr-3' : 'pr-7'
+                } ${choiceCard(active)}`}
+                data-clean-page-select={page.id}
                 disabled={disabled}
                 onClick={() => onSelect(page.id)}
+                onKeyDown={handleCardKeyDown(page, index)}
                 type="button"
               >
-                <span className="grid h-11 w-9 shrink-0 place-items-center overflow-hidden rounded-[3px] bg-canvas shadow-[0_0_0_1px_var(--tile-edge)]">
+                <span className="grid h-10 w-8 shrink-0 place-items-center overflow-hidden rounded-[2px] bg-canvas shadow-[0_0_0_1px_var(--tile-edge)]">
                   {page.thumbUrl ? (
                     <img alt="" className="max-h-full max-w-full object-contain" draggable={false} src={page.thumbUrl} />
                   ) : null}
                 </span>
                 <span className="flex min-w-0 flex-col">
-                  <span className="max-w-[104px] truncate text-[12px] font-medium leading-4 text-primary">
+                  <span className="max-w-[112px] truncate text-[12px] font-medium leading-4 text-primary">
                     {COPY.pageNumber(index)}
                   </span>
-                  <span className="max-w-[104px] truncate text-[11px] leading-4 text-secondary">
+                  <span className="max-w-[112px] truncate text-[11px] leading-4 text-secondary">
                     {page.isOpenPhoto ? COPY.openPageBadge : page.label}
                   </span>
                 </span>
               </button>
 
-              {pages.length > 1 ? (
-                <div className="flex flex-col gap-0.5">
-                  <button
-                    aria-label={COPY.moveEarlier(index)}
-                    className="focus-ring grid h-4 w-4 place-items-center rounded text-secondary hover:bg-button-fill-hover hover:text-primary disabled:opacity-30"
-                    disabled={disabled || index === 0}
-                    onClick={() => onReorder(index, index - 1)}
-                    type="button"
-                  >
-                    <ChevronLeft aria-hidden size={11} />
-                  </button>
-                  <button
-                    aria-label={COPY.moveLater(index)}
-                    className="focus-ring grid h-4 w-4 place-items-center rounded text-secondary hover:bg-button-fill-hover hover:text-primary disabled:opacity-30"
-                    disabled={disabled || index === pages.length - 1}
-                    onClick={() => onReorder(index, index + 1)}
-                    type="button"
-                  >
-                    <ChevronRight aria-hidden size={11} />
-                  </button>
-                </div>
-              ) : null}
-
               {!page.isOpenPhoto ? (
                 <button
                   aria-label={COPY.removePage(index)}
-                  className="focus-ring grid h-5 w-5 place-items-center rounded-full text-secondary hover:bg-button-fill-hover hover:text-primary disabled:opacity-40"
+                  className="focus-ring absolute right-1.5 top-1/2 grid h-5 w-5 -translate-y-1/2 place-items-center rounded-full text-secondary opacity-70 transition-opacity duration-[var(--mo-hover)] ease-pro hover:bg-button-fill-hover hover:text-primary hover:opacity-100 focus-visible:opacity-100 group-hover/page:opacity-100 disabled:opacity-35"
                   disabled={disabled}
                   onClick={() => onRemove(page.id)}
                   type="button"
@@ -161,25 +153,6 @@ export function CleanPageStrip({
             </div>
           );
         })}
-
-        <input
-          accept="image/*"
-          className="hidden"
-          multiple
-          onChange={handleFiles}
-          ref={inputRef}
-          type="file"
-        />
-        <button
-          className="focus-ring inline-flex h-[58px] shrink-0 items-center gap-1.5 rounded-floating border border-dashed border-[var(--control-edge)] px-3 text-[12px] font-medium text-secondary transition-colors duration-[var(--motion-fast)] hover:bg-control-fill-hover hover:text-primary disabled:opacity-50"
-          data-clean-page-add=""
-          disabled={disabled}
-          onClick={() => inputRef.current?.click()}
-          type="button"
-        >
-          <Plus aria-hidden size={14} />
-          <span>{COPY.addPage}</span>
-        </button>
       </div>
     </div>
   );

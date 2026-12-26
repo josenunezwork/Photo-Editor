@@ -633,4 +633,12 @@ describe('Clean Up a Page geometry and cleanup', () => {
     }
     expect(rSum / n - gSum / n).toBeGreaterThan(75);
   });
+
+  it('does not falsely detect a page on a scenic horizon or table-edge band touching opposite photo borders', () => {
+    const scene = makeBlankPage(360, 240, [95, 118, 140]); // sky
+    drawRect(scene, 0, 150, 360, 48, [198, 190, 175]); // bright sidewalk/table band from left border to right border
+    drawRect(scene, 0, 198, 360, 42, [74, 62, 54]); // dark foreground
+    const detected = detectPageCorners(scene);
+    expect(detected.found).toBe(false);
+  });
 });

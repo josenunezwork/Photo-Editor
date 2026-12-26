@@ -90,6 +90,24 @@ function previewDimensions(shapeW: number, shapeH: number): { readonly width: nu
   };
 }
 
+/**
+ * Samples ~45,000 sharp pixels directly from `stored.full` (never box-averaged through `previewSrc`) so tone
+ * thresholds and automatic mode choice stay identical across preview, 100% zoom crops, Keep, and PDF export,
+ * even on 12–24 MP documents with sub-pixel 7-point writing.
+ */
+function sampleSharpFullPage(
+  full: RgbaImage,
+  corners: PageCorners,
+  shapeW: number,
+  shapeH: number,
+): RgbaImage {
+  const maxSampleEdge = 260;
+  const scale = Math.min(1, maxSampleEdge / Math.max(shapeW, shapeH));
+  const sw = Math.max(16, Math.round(shapeW * scale));
+  const sh = Math.max(16, Math.round(shapeH * scale));
+  return warpPagePerspective(full, corners, sw, sh);
+}
+
 function handleLoadedImage(
   requestId: number,
   pageId: string,
@@ -110,9 +128,10 @@ function handleLoadedImage(
   sendProgress(requestId, 0.78, 'Cleaning paper…');
 
   const illum = estimatePageIllumination(warped);
-  const tone = analyzePageTone(warped, illum);
+  const sharpSample = sampleSharpFullPage(full, detected.corners, shape.width, shape.height);
+  const tone = analyzePageTone(sharpSample, illum);
   stored.previewStats = { key: geometryKey(detected.corners, 'auto'), illum, tone };
-  const suggestedMode = detectPageMode(warped, illum);
+  const suggestedMode = detectPageMode(sharpSample, illum);
   const cleaned = cleanWarpedPage(warped, suggestedMode, illum, undefined, {
     x: 0,
     y: 0,
@@ -158,7 +177,8 @@ function ensurePreviewStats(
   const pDim = previewDimensions(shapeW, shapeH);
   const warped = warpPagePerspective(stored.previewSrc, corners, pDim.width, pDim.height);
   const illum = estimatePageIllumination(warped);
-  const tone = analyzePageTone(warped, illum);
+  const sharpSample = sampleSharpFullPage(stored.full, corners, shapeW, shapeH);
+  const tone = analyzePageTone(sharpSample, illum);
   const stats: CachedPreviewStats = { key, illum, tone };
   stored.previewStats = stats;
   return stats;
@@ -210,7 +230,8 @@ function renderForPage(
     let stats = stored.previewStats?.key === key ? stored.previewStats : undefined;
     if (!stats && mode !== 'photo') {
       const illum = estimatePageIllumination(warped);
-      stats = { key, illum, tone: analyzePageTone(warped, illum) };
+      const sharpSample = sampleSharpFullPage(stored.full, corners, shape.width, shape.height);
+      stats = { key, illum, tone: analyzePageTone(sharpSample, illum) };
       stored.previewStats = stats;
     }
     const cleaned = mode === 'photo' || !stats

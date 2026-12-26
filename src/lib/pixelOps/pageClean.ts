@@ -66,22 +66,84 @@ function quantile(values: Float32Array | readonly number[], q: number): number {
   return sorted[Math.max(0, Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * q)))]!;
 }
 
-/** Runs in-place SOR harmonic relaxation on masked cells while keeping known bare-paper cells fixed. */
-function relaxSor(out: Float32Array, masked: Uint8Array, w: number, h: number, iterations: number, omega = 1.68): void {
+/** Runs fused 3-channel SOR relaxation for `Σ w*(u_p - u_q - g_pq) = 0` on masked cells, sharing one material-edge pass. */
+function relaxPoissonSorRgb(
+  uR: Float32Array,
+  uG: Float32Array,
+  uB: Float32Array,
+  masked: Uint8Array,
+  guideY: Float32Array,
+  sameX: Uint8Array,
+  sameY: Uint8Array,
+  gradScale: number,
+  bounds: readonly [number, number, number, number, number, number],
+  w: number,
+  h: number,
+  iterations: number,
+  omega = 1.6,
+): void {
+  const [minR, maxR, minG, maxG, minB, maxB] = bounds;
+  const diffW = 0.25;
   for (let iter = 0; iter < iterations; iter += 1) {
     for (let y = 0; y < h; y += 1) {
       const row = y * w;
       for (let x = 0; x < w; x += 1) {
         const c = row + x;
         if (!masked[c]) continue;
-        let sum = 0;
-        let n = 0;
-        if (x > 0) { sum += out[c - 1]!; n += 1; }
-        if (x + 1 < w) { sum += out[c + 1]!; n += 1; }
-        if (y > 0) { sum += out[c - w]!; n += 1; }
-        if (y + 1 < h) { sum += out[c + w]!; n += 1; }
-        if (n > 0) {
-          out[c] = out[c]! + omega * (sum / n - out[c]!);
+        const gc = guideY[c]!;
+        let sumR = 0, sumG = 0, sumB = 0, wSum = 0;
+        if (x > 0) {
+          const n = c - 1;
+          const same = sameX[n]!;
+          const wt = !masked[n] || same ? 1 : diffW;
+          const rawG = same ? gc - guideY[n]! : 0;
+          const g = gradScale * (rawG < -0.22 ? -0.22 : rawG > 0.22 ? 0.22 : rawG);
+          sumR += (uR[n]! + g) * wt;
+          sumG += (uG[n]! + g) * wt;
+          sumB += (uB[n]! + g) * wt;
+          wSum += wt;
+        }
+        if (x + 1 < w) {
+          const n = c + 1;
+          const same = sameX[c]!;
+          const wt = !masked[n] || same ? 1 : diffW;
+          const rawG = same ? gc - guideY[n]! : 0;
+          const g = gradScale * (rawG < -0.22 ? -0.22 : rawG > 0.22 ? 0.22 : rawG);
+          sumR += (uR[n]! + g) * wt;
+          sumG += (uG[n]! + g) * wt;
+          sumB += (uB[n]! + g) * wt;
+          wSum += wt;
+        }
+        if (y > 0) {
+          const n = c - w;
+          const same = sameY[n]!;
+          const wt = !masked[n] || same ? 1 : diffW;
+          const rawG = same ? gc - guideY[n]! : 0;
+          const g = gradScale * (rawG < -0.22 ? -0.22 : rawG > 0.22 ? 0.22 : rawG);
+          sumR += (uR[n]! + g) * wt;
+          sumG += (uG[n]! + g) * wt;
+          sumB += (uB[n]! + g) * wt;
+          wSum += wt;
+        }
+        if (y + 1 < h) {
+          const n = c + w;
+          const same = sameY[c]!;
+          const wt = !masked[n] || same ? 1 : diffW;
+          const rawG = same ? gc - guideY[n]! : 0;
+          const g = gradScale * (rawG < -0.22 ? -0.22 : rawG > 0.22 ? 0.22 : rawG);
+          sumR += (uR[n]! + g) * wt;
+          sumG += (uG[n]! + g) * wt;
+          sumB += (uB[n]! + g) * wt;
+          wSum += wt;
+        }
+        if (wSum > 0) {
+          const invW = 1 / wSum;
+          const nr = uR[c]! + omega * (sumR * invW - uR[c]!);
+          const ng = uG[c]! + omega * (sumG * invW - uG[c]!);
+          const nb = uB[c]! + omega * (sumB * invW - uB[c]!);
+          uR[c] = nr < minR ? minR : nr > maxR ? maxR : nr;
+          uG[c] = ng < minG ? minG : ng > maxG ? maxG : ng;
+          uB[c] = nb < minB ? minB : nb > maxB ? maxB : nb;
         }
       }
     }
@@ -89,65 +151,201 @@ function relaxSor(out: Float32Array, masked: Uint8Array, w: number, h: number, i
 }
 
 /**
- * Harmonically fills `field` across cells where `masked[i] === 1` from the surrounding unmasked paper cells.
- * Solves coarse-to-fine across a 2× pyramid down to `<= 20 px` so shadows bridge wide colored drawings (100+ cells)
- * smoothly to equilibrium instead of leaving opposing seed-front seams.
+ * Marks adjacent masked cell pairs that share material chromaticity and exhibit pure illumination (shadow) change
+ * rather than color bleed across an object boundary. Returns `sameX`/`sameY` once for all three RGB channels.
  */
-function diffuseAcrossMasked(field: Float32Array, masked: Uint8Array, w: number, h: number): Float32Array {
+function buildSameMaterialEdges(
+  masked: Uint8Array,
+  logR: Float32Array,
+  logG: Float32Array,
+  logB: Float32Array,
+  rg: Float32Array,
+  gb: Float32Array,
+  w: number,
+  h: number,
+): { readonly sameX: Uint8Array; readonly sameY: Uint8Array } {
+  const cells = w * h;
+  const sameX = new Uint8Array(cells);
+  const sameY = new Uint8Array(cells);
+  const isSame = (a: number, b: number): number => {
+    if (!masked[a] || !masked[b]) return 0;
+    const dRg = rg[a]! - rg[b]!;
+    const dGb = gb[a]! - gb[b]!;
+    const warmCool = (dRg + dGb) * 0.7071;
+    const ortho = (dRg - dGb) * 0.7071;
+    if (Math.hypot(warmCool * 0.65, ortho * 1.35) >= 0.13) return 0;
+    // Reject edges with opposite-sign / uneven channel jumps (bleed from an adjacent colored object like a brown door).
+    const dR = logR[a]! - logR[b]!;
+    const dG = logG[a]! - logG[b]!;
+    const dB = logB[a]! - logB[b]!;
+    if (Math.abs(dR - dG) > 0.075 || Math.abs(dG - dB) > 0.075) return 0;
+    return 1;
+  };
+  for (let y = 0; y < h; y += 1) {
+    const row = y * w;
+    for (let x = 0; x < w; x += 1) {
+      const c = row + x;
+      if (x + 1 < w) sameX[c] = isSame(c, c + 1);
+      if (y + 1 < h) sameY[c] = isSame(c, c + w);
+    }
+  }
+  return { sameX, sameY };
+}
+
+/**
+ * Solves per-channel log-illumination `(L_R, L_G, L_B)` across masked drawings/stamps coarse-to-fine down to `<= 20 px`.
+ * When a cast shadow crosses the bare paper around a masked object, same-material interior edges guide all three
+ * channels with the shared log-luminance shadow gradient so curved hand/thumb shadows follow the true shadow edge
+ * right across crayon grass and solid blocks without blurring or introducing color fringes at object borders.
+ */
+function diffuseRgbAcrossMasked(
+  clR: Float32Array,
+  clG: Float32Array,
+  clB: Float32Array,
+  masked: Uint8Array,
+  rg: Float32Array,
+  gb: Float32Array,
+  w: number,
+  h: number,
+): { readonly r: Float32Array; readonly g: Float32Array; readonly b: Float32Array } {
+  const cells = w * h;
   let hasMasked = false;
   let hasKnown = false;
-  for (let i = 0; i < masked.length; i += 1) {
-    if (masked[i]) hasMasked = true;
-    else hasKnown = true;
+  let uMinR = Infinity, uMaxR = -Infinity;
+  let uMinG = Infinity, uMaxG = -Infinity;
+  let uMinB = Infinity, uMaxB = -Infinity;
+  const logR = new Float32Array(cells);
+  const logG = new Float32Array(cells);
+  const logB = new Float32Array(cells);
+  const logY = new Float32Array(cells);
+  for (let i = 0; i < cells; i += 1) {
+    const lr = Math.log(Math.max(8, clR[i]!));
+    const lg = Math.log(Math.max(8, clG[i]!));
+    const lb = Math.log(Math.max(8, clB[i]!));
+    logR[i] = lr;
+    logG[i] = lg;
+    logB[i] = lb;
+    logY[i] = Math.log(Math.max(8, clR[i]! * RED + clG[i]! * GREEN + clB[i]! * BLUE));
+    if (masked[i]) {
+      hasMasked = true;
+    } else {
+      hasKnown = true;
+      if (lr < uMinR) uMinR = lr;
+      if (lr > uMaxR) uMaxR = lr;
+      if (lg < uMinG) uMinG = lg;
+      if (lg > uMaxG) uMaxG = lg;
+      if (lb < uMinB) uMinB = lb;
+      if (lb > uMaxB) uMaxB = lb;
+    }
   }
-  if (!hasMasked || !hasKnown) return field.slice();
+  if (!hasMasked || !hasKnown) {
+    return { r: clR.slice(), g: clG.slice(), b: clB.slice() };
+  }
+
+  // Only engage same-material shadow tracking when bare paper actually has uneven lighting / cast shadows;
+  // on an evenly lit page, pure harmonic diffusion preserves every subtle artistic shading gradient.
+  const paperSpan = Math.max(uMaxR - uMinR, uMaxG - uMinG, uMaxB - uMinB);
+  const gradScale = smoothstep(0.14, 0.32, paperSpan);
+  const guideY0 = boxBlurExtrapolated(logY, w, h, 1);
+  const guideR0 = boxBlurExtrapolated(logR, w, h, 1);
+  const guideG0 = boxBlurExtrapolated(logG, w, h, 1);
+  const guideB0 = boxBlurExtrapolated(logB, w, h, 1);
+  const guideRg0 = boxBlurExtrapolated(rg, w, h, 1);
+  const guideGb0 = boxBlurExtrapolated(gb, w, h, 1);
 
   interface PyramidLevel {
     readonly w: number;
     readonly h: number;
-    readonly field: Float32Array;
+    readonly uR: Float32Array;
+    readonly uG: Float32Array;
+    readonly uB: Float32Array;
+    readonly guideY: Float32Array;
+    readonly guideR: Float32Array;
+    readonly guideG: Float32Array;
+    readonly guideB: Float32Array;
     readonly masked: Uint8Array;
+    readonly rg: Float32Array;
+    readonly gb: Float32Array;
   }
-  const levels: PyramidLevel[] = [{ w, h, field, masked }];
+  const levels: PyramidLevel[] = [{
+    w, h, uR: logR, uG: logG, uB: logB,
+    guideY: guideY0, guideR: guideR0, guideG: guideG0, guideB: guideB0,
+    masked, rg: guideRg0, gb: guideGb0,
+  }];
+
   while (Math.max(levels[levels.length - 1]!.w, levels[levels.length - 1]!.h) > 20) {
     const prev = levels[levels.length - 1]!;
     const nw = Math.max(4, Math.ceil(prev.w * 0.5));
     const nh = Math.max(4, Math.ceil(prev.h * 0.5));
-    const nf = new Float32Array(nw * nh);
-    const nm = new Uint8Array(nw * nh);
+    const nLen = nw * nh;
+    const nuR = new Float32Array(nLen);
+    const nuG = new Float32Array(nLen);
+    const nuB = new Float32Array(nLen);
+    const ngY = new Float32Array(nLen);
+    const ngR = new Float32Array(nLen);
+    const ngG = new Float32Array(nLen);
+    const ngB = new Float32Array(nLen);
+    const nm = new Uint8Array(nLen);
+    const nrg = new Float32Array(nLen);
+    const ngb = new Float32Array(nLen);
     for (let y = 0; y < nh; y += 1) {
       const y0 = y * 2;
       const y1 = Math.min(prev.h - 1, y0 + 1);
       for (let x = 0; x < nw; x += 1) {
         const x0 = x * 2;
         const x1 = Math.min(prev.w - 1, x0 + 1);
-        let sum = 0;
-        let knownCount = 0;
+        let sUR = 0, sUG = 0, sUB = 0, knownCount = 0;
+        let sGY = 0, sGR = 0, sGG = 0, sGB = 0, sRg = 0, sGb = 0, allCount = 0;
         for (let py = y0; py <= y1; py += 1) {
           const row = py * prev.w;
           for (let px = x0; px <= x1; px += 1) {
             const idx = row + px;
+            sGY += prev.guideY[idx]!;
+            sGR += prev.guideR[idx]!;
+            sGG += prev.guideG[idx]!;
+            sGB += prev.guideB[idx]!;
+            sRg += prev.rg[idx]!;
+            sGb += prev.gb[idx]!;
+            allCount += 1;
             if (!prev.masked[idx]) {
-              sum += prev.field[idx]!;
+              sUR += prev.uR[idx]!;
+              sUG += prev.uG[idx]!;
+              sUB += prev.uB[idx]!;
               knownCount += 1;
             }
           }
         }
         const dst = y * nw + x;
+        const invAll = allCount > 0 ? 1 / allCount : 1;
+        ngY[dst] = sGY * invAll;
+        ngR[dst] = sGR * invAll;
+        ngG[dst] = sGG * invAll;
+        ngB[dst] = sGB * invAll;
+        nrg[dst] = sRg * invAll;
+        ngb[dst] = sGb * invAll;
         if (knownCount > 0) {
-          nf[dst] = sum / knownCount;
+          const invK = 1 / knownCount;
+          nuR[dst] = sUR * invK;
+          nuG[dst] = sUG * invK;
+          nuB[dst] = sUB * invK;
           nm[dst] = 0;
         } else {
           nm[dst] = 1;
         }
       }
     }
-    levels.push({ w: nw, h: nh, field: nf, masked: nm });
+    levels.push({
+      w: nw, h: nh, uR: nuR, uG: nuG, uB: nuB,
+      guideY: ngY, guideR: ngR, guideG: ngG, guideB: ngB,
+      masked: nm, rg: nrg, gb: ngb,
+    });
   }
 
-  // Seed coarsest grid from known paper cells, then relax to full harmonic convergence.
+  // Seed coarsest grid from known paper cells, then relax all three channels against the shared material edges.
   const coarsest = levels[levels.length - 1]!;
-  let cur = coarsest.field.slice();
+  let curR = coarsest.uR.slice();
+  let curG = coarsest.uG.slice();
+  let curB = coarsest.uB.slice();
   const known = new Uint8Array(coarsest.w * coarsest.h);
   for (let i = 0; i < coarsest.masked.length; i += 1) {
     if (!coarsest.masked[i]) known[i] = 1;
@@ -161,14 +359,16 @@ function diffuseAcrossMasked(field: Float32Array, masked: Uint8Array, w: number,
       for (let x = fwd ? 0 : coarsest.w - 1; x >= 0 && x < coarsest.w; x += step) {
         const c = row + x;
         if (known[c]) continue;
-        let sum = 0;
-        let n = 0;
-        if (x > 0 && known[c - 1]) { sum += cur[c - 1]!; n += 1; }
-        if (x + 1 < coarsest.w && known[c + 1]) { sum += cur[c + 1]!; n += 1; }
-        if (y > 0 && known[c - coarsest.w]) { sum += cur[c - coarsest.w]!; n += 1; }
-        if (y + 1 < coarsest.h && known[c + coarsest.w]) { sum += cur[c + coarsest.w]!; n += 1; }
+        let sr = 0, sg = 0, sb = 0, n = 0;
+        if (x > 0 && known[c - 1]) { sr += curR[c - 1]!; sg += curG[c - 1]!; sb += curB[c - 1]!; n += 1; }
+        if (x + 1 < coarsest.w && known[c + 1]) { sr += curR[c + 1]!; sg += curG[c + 1]!; sb += curB[c + 1]!; n += 1; }
+        if (y > 0 && known[c - coarsest.w]) { sr += curR[c - coarsest.w]!; sg += curG[c - coarsest.w]!; sb += curB[c - coarsest.w]!; n += 1; }
+        if (y + 1 < coarsest.h && known[c + coarsest.w]) { sr += curR[c + coarsest.w]!; sg += curG[c + coarsest.w]!; sb += curB[c + coarsest.w]!; n += 1; }
         if (n > 0) {
-          cur[c] = sum / n;
+          const inv = 1 / n;
+          curR[c] = sr * inv;
+          curG[c] = sg * inv;
+          curB[c] = sb * inv;
           known[c] = 1;
         } else {
           remaining = true;
@@ -177,13 +377,23 @@ function diffuseAcrossMasked(field: Float32Array, masked: Uint8Array, w: number,
     }
     if (!remaining) break;
   }
-  relaxSor(cur, coarsest.masked, coarsest.w, coarsest.h, 80, 1.55);
+  const bounds: readonly [number, number, number, number, number, number] = [
+    uMinR - 0.04, uMaxR + 0.04,
+    uMinG - 0.04, uMaxG + 0.04,
+    uMinB - 0.04, uMaxB + 0.04,
+  ];
+  const coarseEdges = buildSameMaterialEdges(
+    coarsest.masked, coarsest.guideR, coarsest.guideG, coarsest.guideB, coarsest.rg, coarsest.gb, coarsest.w, coarsest.h,
+  );
+  relaxPoissonSorRgb(curR, curG, curB, coarsest.masked, coarsest.guideY, coarseEdges.sameX, coarseEdges.sameY, gradScale, bounds, coarsest.w, coarsest.h, 64, 1.55);
 
   // Prolongate coarse -> fine via bilinear interpolation on masked cells, anchored to known cells, then relax.
   for (let lvl = levels.length - 2; lvl >= 0; lvl -= 1) {
     const fine = levels[lvl]!;
     const coarse = levels[lvl + 1]!;
-    const next = fine.field.slice();
+    const nextR = fine.uR.slice();
+    const nextG = fine.uG.slice();
+    const nextB = fine.uB.slice();
     for (let y = 0; y < fine.h; y += 1) {
       const cy = Math.min(coarse.h - 1, Math.max(0, ((y + 0.5) * coarse.h) / fine.h - 0.5));
       const y0 = Math.min(Math.max(0, coarse.h - 2), Math.floor(cy));
@@ -200,15 +410,31 @@ function diffuseAcrossMasked(field: Float32Array, masked: Uint8Array, w: number,
         const x0 = Math.min(Math.max(0, coarse.w - 2), Math.floor(cx));
         const x1 = coarse.w > 1 ? x0 + 1 : x0;
         const fx = coarse.w > 1 ? cx - x0 : 0;
-        const v0 = cur[row0 + x0]! * (1 - fx) + cur[row0 + x1]! * fx;
-        const v1 = cur[row1 + x0]! * (1 - fx) + cur[row1 + x1]! * fx;
-        next[dst] = v0 * ify + v1 * fy;
+        const ifx = 1 - fx;
+        const i00 = row0 + x0, i10 = row0 + x1, i01 = row1 + x0, i11 = row1 + x1;
+        nextR[dst] = (curR[i00]! * ifx + curR[i10]! * fx) * ify + (curR[i01]! * ifx + curR[i11]! * fx) * fy;
+        nextG[dst] = (curG[i00]! * ifx + curG[i10]! * fx) * ify + (curG[i01]! * ifx + curG[i11]! * fx) * fy;
+        nextB[dst] = (curB[i00]! * ifx + curB[i10]! * fx) * ify + (curB[i01]! * ifx + curB[i11]! * fx) * fy;
       }
     }
-    relaxSor(next, fine.masked, fine.w, fine.h, lvl === 0 ? 32 : 40, 1.68);
-    cur = next;
+    const fineEdges = buildSameMaterialEdges(
+      fine.masked, fine.guideR, fine.guideG, fine.guideB, fine.rg, fine.gb, fine.w, fine.h,
+    );
+    relaxPoissonSorRgb(nextR, nextG, nextB, fine.masked, fine.guideY, fineEdges.sameX, fineEdges.sameY, gradScale, bounds, fine.w, fine.h, lvl === 0 ? 22 : 28, 1.6);
+    curR = nextR;
+    curG = nextG;
+    curB = nextB;
   }
-  return cur;
+
+  const outR = new Float32Array(cells);
+  const outG = new Float32Array(cells);
+  const outB = new Float32Array(cells);
+  for (let i = 0; i < cells; i += 1) {
+    outR[i] = masked[i] ? Math.exp(curR[i]!) : clR[i]!;
+    outG[i] = masked[i] ? Math.exp(curG[i]!) : clG[i]!;
+    outB[i] = masked[i] ? Math.exp(curB[i]!) : clB[i]!;
+  }
+  return { r: outR, g: outG, b: outB };
 }
 
 /**
@@ -351,13 +577,11 @@ export function estimatePageIllumination(img: RgbaImage): PageIlluminationField 
         dilated[y * w + x] = hit;
       }
     }
-    const diffR = diffuseAcrossMasked(clR, dilated, w, h);
-    const diffG = diffuseAcrossMasked(clG, dilated, w, h);
-    const diffB = diffuseAcrossMasked(clB, dilated, w, h);
-    const smoothR = Math.max(2, Math.round(Math.min(w, h) * 0.012));
-    const baseR = boxBlurExtrapolated(boxBlurExtrapolated(diffR, w, h, smoothR), w, h, smoothR);
-    const baseG = boxBlurExtrapolated(boxBlurExtrapolated(diffG, w, h, smoothR), w, h, smoothR);
-    const baseB = boxBlurExtrapolated(boxBlurExtrapolated(diffB, w, h, smoothR), w, h, smoothR);
+    const { r: diffR, g: diffG, b: diffB } = diffuseRgbAcrossMasked(clR, clG, clB, dilated, rg, gb, w, h);
+    const smoothR = Math.max(2, Math.round(Math.min(w, h) * 0.01));
+    const baseR = boxBlurExtrapolated(diffR, w, h, smoothR);
+    const baseG = boxBlurExtrapolated(diffG, w, h, smoothR);
+    const baseB = boxBlurExtrapolated(diffB, w, h, smoothR);
 
     // Edge-aware guided refinement on bare paper lets the illumination field track crisp hand/phone shadow edges
     // without glowing halos, while masked colored regions keep the pure harmonic diffusion.
@@ -394,6 +618,8 @@ export function estimatePageIllumination(img: RgbaImage): PageIlluminationField 
   }
 
   // Measure normalized content fractions on the downsampled copy to guide automatic mode choice.
+  // Use morphologically closed luminance (`clY`) for `midGrayFraction` so thin text strokes (including dense or pale
+  // receipts) never inflate mid-gray via downsampling blur, while genuine shaded grayscale sketches/photos do.
   let paperCount = 0;
   let strongColorCount = 0;
   let mediumColorCount = 0;
@@ -407,7 +633,12 @@ export function estimatePageIllumination(img: RgbaImage): PageIlluminationField 
     if (ny >= 0.8 && chroma < 0.12) paperCount += 1;
     if (chroma >= 0.16 && ny < 0.96) strongColorCount += 1;
     if (chroma >= 0.105 && ny < 0.94) mediumColorCount += 1;
-    if (chroma < 0.095 && ny >= 0.28 && ny <= 0.78) midGrayCount += 1;
+    const cnr = Math.min(1.15, clR[i]! / lumR[i]!);
+    const cng = Math.min(1.15, clG[i]! / lumG[i]!);
+    const cnb = Math.min(1.15, clB[i]! / lumB[i]!);
+    const cny = cnr * RED + cng * GREEN + cnb * BLUE;
+    const cChroma = Math.max(cnr, cng, cnb) - Math.min(cnr, cng, cnb);
+    if (cChroma < 0.095 && cny >= 0.25 && cny <= 0.78) midGrayCount += 1;
   }
 
   return {
@@ -458,7 +689,7 @@ export function detectPageMode(img: RgbaImage, field?: PageIlluminationField): C
     }
   }
 
-  if (f.midGrayFraction >= 0.14) return 'gray';
+  if (f.midGrayFraction >= 0.12) return 'gray';
   return 'bw';
 }
 
@@ -503,14 +734,18 @@ export function analyzePageTone(warped: RgbaImage, illum: PageIlluminationField)
   const rowLG = new Float32Array(iw);
   const rowLB = new Float32Array(iw);
 
-  // Sample ~32,000 pixels to adapt white-point (paper grain / show-through) and black-point (pale receipts vs bold ink).
+  // Sample ~32,000 interior pixels (skipping a 2% border so tiny corner overhang onto a dark table never skews ink stats)
+  // to adapt white-point (paper grain / show-through) and black-point (pale receipts vs bold ink).
   const stride = Math.max(1, Math.round(Math.sqrt((width * height) / 32000)));
+  const marginX = Math.min(16, Math.floor(width * 0.02));
+  const marginY = Math.min(16, Math.floor(height * 0.02));
   const paperDevs: number[] = [];
   const inkLumas: number[] = [];
-  for (let y = stride >> 1; y < height; y += stride) {
+  const strongInkLumas: number[] = [];
+  for (let y = marginY + (stride >> 1); y < height - marginY; y += stride) {
     loadIllumRow(illum, height, y, rowLR, rowLG, rowLB);
     const rowOff = y * width * 4;
-    for (let x = stride >> 1; x < width; x += stride) {
+    for (let x = marginX + (stride >> 1); x < width - marginX; x += stride) {
       const c = left[x]!;
       const f = frac[x]!;
       const invF = 1 - f;
@@ -527,14 +762,22 @@ export function analyzePageTone(warped: RgbaImage, illum: PageIlluminationField)
         paperDevs.push(Math.abs(1 - Math.min(1.06, ny)));
       } else if (ny < 0.9) {
         inkLumas.push(ny);
+        // Separate clear ink strokes (< 0.83) from faint backside show-through (0.83–0.90) so show-through on a
+        // dark-ink letter never fools preview or full-res tone analysis into treating the page as a pale receipt.
+        if (ny < 0.83) strongInkLumas.push(ny);
       }
     }
   }
 
   const paperMad = paperDevs.length > 32 ? quantile(paperDevs, 0.5) : 0.018;
-  const inkLow = inkLumas.length > 24 ? quantile(inkLumas, 0.15) : 0.22;
+  const inkSource = strongInkLumas.length > 24 ? strongInkLumas : inkLumas;
+  const inkDark = inkSource.length > 24 ? quantile(inkSource, 0.05) : 0.14;
+  const inkLow = inkSource.length > 24 ? quantile(inkSource, 0.15) : 0.22;
   const inkMed = inkLumas.length > 24 ? quantile(inkLumas, 0.5) : 0.45;
-  const isPalePrint = inkLow > 0.44 || (inkLow > 0.36 && inkMed > 0.68);
+  const strongMed = inkSource.length > 24 ? quantile(inkSource, 0.5) : inkMed;
+  // Dark-ink letters keep their darkest 5% of ink well below 0.43 even at 960 px preview resolution, whereas genuine
+  // pale thermal receipts sit above 0.48 everywhere; checking both stops heavy show-through from flipping preview tone.
+  const isPalePrint = inkDark > 0.43 && (inkLow > 0.44 || (inkLow > 0.36 && strongMed > 0.68));
 
   // Base white threshold clears paper grain and faint backside show-through; raised for pale thermal receipts so thin 7pt ink holds.
   let whitePoint = Math.max(0.84, Math.min(0.915, 0.908 - Math.min(0.055, paperMad * 1.55)));
@@ -542,7 +785,7 @@ export function analyzePageTone(warped: RgbaImage, illum: PageIlluminationField)
     whitePoint = Math.min(0.96, Math.max(0.94, Math.max(whitePoint, inkMed + 0.14)));
   } else if (inkLow < 0.34) {
     // Bold dark writing leaves ample room above ink strokes to sweep away thin-page backside show-through cleanly.
-    whitePoint = Math.min(whitePoint, 0.888);
+    whitePoint = Math.min(whitePoint, 0.872);
   }
 
   const blackPointColor = isPalePrint ? Math.min(0.36, (inkLow - 0.22) * 0.68) : 0.055;
@@ -740,7 +983,10 @@ export function cleanWarpedPage(
 
       // Color mode: spotless neutral white paper, crisp dark ink, vivid stamps/markers/crayons.
       const colorGuard = smoothstep(0.055, 0.165, chroma);
-      const wp = whitePoint + colorGuard * (0.985 - whitePoint);
+      // Inside deep shadows on dark-ink pages, amplified noise + show-through sit slightly lower in `ny`; lower
+      // only the achromatic white point by up to 0.016 so shadowed white margins match lit ones without affecting colors.
+      const shadowPaperBoost = !isPalePrint ? 0.016 * (1 - colorGuard) * smoothstep(172, 115, lumY) : 0;
+      const wp = whitePoint - shadowPaperBoost + colorGuard * (0.985 - whitePoint);
       if (ny >= wp && colorGuard < 0.02) {
         out[idx] = 255;
         out[idx + 1] = 255;

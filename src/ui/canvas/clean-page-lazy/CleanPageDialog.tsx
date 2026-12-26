@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Download, FileImage } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { Download, FileImage, Plus } from 'lucide-react';
 
 import type { PdfImage } from '@/lib/export/pdf';
 import { CleanPageWorkerClient, type RenderedCleanCrop } from '@/lib/pixelOps/cleanPageWorkerClient';
@@ -12,6 +12,7 @@ import {
 } from '@/lib/pixelOps/pageGeometry';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
 import { closeCleanPage, useCleanPageDialog } from '@/lib/shell/cleanPageState';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import type { Document as EditorDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -35,6 +36,7 @@ import { CleanPagePreviewPane, type ActualCropViewport } from './CleanPagePrevie
 import { CleanPageStrip, type CleanPageStripItem } from './CleanPageStrip';
 
 const WIDTH_CLASS = 'w-[min(1040px,calc(100vw-24px))]';
+const PHOTO_ACCEPT = 'image/*,.avif,.heic,.heif,.hif,.tif,.tiff';
 const PROGRESS_DELAY_MS = 1000;
 const THUMB_MAX_EDGE = 120;
 
@@ -71,18 +73,22 @@ interface BusyState {
   readonly step: string;
 }
 
+interface DialogBridgeState {
+  readonly busy: BusyState;
+  readonly ready: boolean;
+  readonly subtitle: string;
+  readonly isDragging: boolean;
+  readonly keepLabel: string;
+  readonly paper: CleanPagePdfPaper;
+  readonly onPaperChange: (paper: CleanPagePdfPaper) => void;
+  readonly onAddPage: () => void;
+  readonly onSavePdf: () => void;
+  readonly onCancel: () => void;
+}
+
 interface CleanPageBodyProps {
   readonly formId: string;
-  readonly onStateChange: (state: {
-    readonly busy: BusyState;
-    readonly ready: boolean;
-    readonly pageCount: number;
-    readonly keepLabel: string;
-    readonly paper: CleanPagePdfPaper;
-    readonly onPaperChange: (paper: CleanPagePdfPaper) => void;
-    readonly onSavePdf: () => void;
-    readonly onCancel: () => void;
-  }) => void;
+  readonly onStateChange: (state: DialogBridgeState) => void;
 }
 
 function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
@@ -92,6 +98,7 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
   const clientRef = useRef<CleanPageWorkerClient | null>(null);
   const activeAbortRef = useRef<AbortController | null>(null);
   const progressTimerRef = useRef<number | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const nextPageNumRef = useRef(1);
   const mountedRef = useRef(true);
 
@@ -102,6 +109,7 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
 
   const [paper, setPaper] = useState<CleanPagePdfPaper>('a4');
   const [renderingPreview, setRenderingPreview] = useState(false);
+  const [isDraggingCorner, setIsDraggingCorner] = useState(false);
   const [actualViewport, setActualViewport] = useState<ActualCropViewport | null>(null);
   const [actualCrop, setActualCrop] = useState<RenderedCleanCrop | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -227,7 +235,6 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
     if (previewBusyRef.current || !clientRef.current) return;
     const map = queuedPreviewsRef.current;
     if (map.size === 0) return;
-    // Always prioritize the currently visible page first, then finish any background page's pending update.
     const nextKey = map.has(activePageIdRef.current) ? activePageIdRef.current : map.keys().next().value;
     if (!nextKey) return;
     const job = map.get(nextKey);
@@ -389,6 +396,16 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
     }
   }, [busy.kind, ensureClient, maxEdge, pages.length, startBusy, stopBusy, updateBusyProgress]);
 
+  const handleFileInput = (event: ChangeEvent<HTMLInputElement>) => {
+    const picked = event.target.files ? Array.from(event.target.files) : [];
+    event.target.value = '';
+    if (picked.length > 0) void handleAddFiles(picked);
+  };
+
+  const handleTriggerAddPage = useCallback(() => {
+    fileInputRef.current?.click();
+  }, []);
+
   const handleReorder = useCallback((fromIndex: number, toIndex: number) => {
     if (busy.kind !== null) return;
     setPages((prev) => {
@@ -517,18 +534,29 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
     ? COPY.keepOpenPhoto
     : COPY.keep;
 
+  const subtitle = useMemo(() => {
+    if (!activePage) return '';
+    const parts: string[] = [];
+    if (activePage.shape.matched) parts.push(COPY.shapeName(activePage.shape.matched));
+    parts.push(dimensionText(activePage.shape.width, activePage.shape.height));
+    if (pages.length > 1) parts.push(COPY.pageCount(pages.length));
+    return parts.join(' · ');
+  }, [activePage, pages.length]);
+
   useEffect(() => {
     onStateChange({
       busy,
       ready: pages.length > 0 && busy.kind === null,
-      pageCount: pages.length,
+      subtitle,
+      isDragging: isDraggingCorner,
       keepLabel,
       paper,
       onPaperChange: setPaper,
+      onAddPage: handleTriggerAddPage,
       onSavePdf: () => { void handleSavePdf(); },
       onCancel: handleCancel,
     });
-  }, [busy, handleCancel, handleSavePdf, keepLabel, onStateChange, pages.length, paper]);
+  }, [busy, handleCancel, handleSavePdf, handleTriggerAddPage, isDraggingCorner, keepLabel, onStateChange, pages.length, paper, subtitle]);
 
   const stripItems: readonly CleanPageStripItem[] = useMemo(() => pages.map((p) => ({
     id: p.id,
@@ -538,6 +566,7 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
   })), [pages]);
 
   const isDisabled = busy.kind !== null || !activePage;
+  const showStrip = pages.length > 1;
 
   return (
     <form
@@ -582,14 +611,17 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
 
       <div className="grid grid-cols-2 gap-4">
         <CleanPageCornerStage
+          compact={showStrip}
           corners={activePage?.corners ?? fullFrameCorners()}
           detectedCorners={activePage?.detectedCorners ?? fullFrameCorners()}
           disabled={isDisabled}
           found={activePage?.found ?? false}
+          loadingText={busy.kind === 'load' && busy.step ? busy.step : COPY.loadingOpen}
           onCornersChange={(next) => {
             setInfoText(null);
             updateActivePage((entry) => ({ corners: next, shapePreset: entry.shapePreset, mode: entry.mode }));
           }}
+          onDragActiveChange={setIsDraggingCorner}
           onFullFrame={() => {
             setInfoText(null);
             updateActivePage((entry) => ({ corners: fullFrameCorners(), shapePreset: entry.shapePreset, mode: entry.mode }));
@@ -603,6 +635,7 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
 
         <CleanPagePreviewPane
           actualCrop={actualCrop}
+          compact={showStrip}
           onActualViewportChange={handleActualViewportChange}
           pageId={activePage?.id ?? ''}
           previewOut={activePage?.previewOut ?? null}
@@ -618,20 +651,32 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
         <p className="text-[12px] leading-4 text-danger" role="alert">{errorText}</p>
       ) : null}
 
-      <CleanPageStrip
-        activePageId={activePage?.id ?? ''}
-        disabled={busy.kind !== null}
-        onAddFiles={(files) => { void handleAddFiles(files); }}
-        onRemove={handleRemove}
-        onReorder={handleReorder}
-        onSelect={(id) => {
-          setInfoText(null);
-          setErrorText(null);
-          setActivePageId(id);
-          setActualCrop(null);
-        }}
-        pages={stripItems}
+      <input
+        accept={PHOTO_ACCEPT}
+        aria-label={COPY.addPage}
+        className="hidden"
+        multiple
+        onChange={handleFileInput}
+        ref={fileInputRef}
+        tabIndex={-1}
+        type="file"
       />
+
+      {showStrip ? (
+        <CleanPageStrip
+          activePageId={activePage?.id ?? ''}
+          disabled={busy.kind !== null}
+          onRemove={handleRemove}
+          onReorder={handleReorder}
+          onSelect={(id) => {
+            setInfoText(null);
+            setErrorText(null);
+            setActivePageId(id);
+            setActualCrop(null);
+          }}
+          pages={stripItems}
+        />
+      ) : null}
     </form>
   );
 }
@@ -642,27 +687,20 @@ export function CleanPageDialog() {
   const formId = useId();
   const visit = useDialogVisit(open);
   const keepRef = useRef<HTMLButtonElement>(null);
-  const [footerState, setFooterState] = useState<{
-    readonly busy: BusyState;
-    readonly ready: boolean;
-    readonly pageCount: number;
-    readonly keepLabel: string;
-    readonly paper: CleanPagePdfPaper;
-    readonly onPaperChange: (paper: CleanPagePdfPaper) => void;
-    readonly onSavePdf: () => void;
-    readonly onCancel: () => void;
-  }>({
+  const [footerState, setFooterState] = useState<DialogBridgeState>({
     busy: { kind: null, showProgress: false, fraction: 0, step: '' },
     ready: false,
-    pageCount: 0,
+    subtitle: '',
+    isDragging: false,
     keepLabel: COPY.keep,
     paper: 'a4',
     onPaperChange: () => undefined,
+    onAddPage: () => undefined,
     onSavePdf: () => undefined,
     onCancel: closeCleanPage,
   });
 
-  const handleStateChange = useCallback((next: typeof footerState) => {
+  const handleStateChange = useCallback((next: DialogBridgeState) => {
     setFooterState(next);
   }, []);
 
@@ -670,9 +708,21 @@ export function CleanPageDialog() {
 
   return (
     <Dialog
+      escapeDismissable={!footerState.isDragging}
       footer={(
         <div className="flex w-full flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              className={`${DIALOG_CANCEL_BUTTON_CLASS} inline-flex items-center gap-1.5`}
+              data-clean-page-add=""
+              disabled={!footerState.ready}
+              onClick={footerState.onAddPage}
+              type="button"
+            >
+              <Plus aria-hidden size={13} />
+              <span>{COPY.addPage}</span>
+            </button>
+            <span aria-hidden className="h-4 w-px bg-hairline" />
             <ToggleGroup
               items={COPY.pdfPapers.map((p) => ({ label: p.label, value: p.value, disabled: !footerState.ready }))}
               label={COPY.pdfPaperLabel}
@@ -741,6 +791,7 @@ export function CleanPageDialog() {
         if (!next) footerState.onCancel();
       }}
       open={open}
+      subtitle={footerState.subtitle}
       surfaceWidthClass={WIDTH_CLASS}
       title={COPY.title}
       tone="tool"

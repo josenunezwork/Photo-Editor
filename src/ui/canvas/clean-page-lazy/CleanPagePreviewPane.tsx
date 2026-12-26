@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
-import { ZoomIn, ZoomOut } from 'lucide-react';
 
 import type { RenderedCleanCrop } from '@/lib/pixelOps/cleanPageWorkerClient';
 import type { PageShapeEstimate } from '@/lib/pixelOps/pageGeometry';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
-import { dimensionText } from '@/lib/shell/copyFormat';
 
 import { CLEAN_PAGE_COPY as COPY } from './cleanPageCopy';
 
@@ -21,6 +19,7 @@ interface CleanPagePreviewPaneProps {
   readonly actualCrop: RenderedCleanCrop | null;
   readonly shape: PageShapeEstimate | null;
   readonly rendering: boolean;
+  readonly compact: boolean;
   readonly onActualViewportChange: (viewport: ActualCropViewport | null) => void;
 }
 
@@ -28,11 +27,12 @@ const PREVIEW_PAD = 18;
 const CROP_OVERDRAW = 72;
 
 /**
- * Displays the live flattened, cleaned page on a calm neutral stage, with a Fit / 100% zoom toggle
+ * Displays the live flattened, cleaned page on a calm neutral stage, with a Fit / 100% segmented control
  * that fetches true native-resolution viewport crops from the worker so 7-point writing can be inspected at 1:1.
  */
 export function CleanPagePreviewPane({
   actualCrop,
+  compact,
   onActualViewportChange,
   pageId,
   previewOut,
@@ -42,7 +42,7 @@ export function CleanPagePreviewPane({
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cropCanvasRef = useRef<HTMLCanvasElement>(null);
-  const [stageSize, setStageSize] = useState({ width: 460, height: 404 });
+  const [stageSize, setStageSize] = useState({ width: 460, height: 420 });
   const [actualSize, setActualSize] = useState(false);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const dragRef = useRef<{ readonly startX: number; readonly startY: number; readonly ox: number; readonly oy: number } | null>(null);
@@ -173,13 +173,6 @@ export function CleanPagePreviewPane({
     stageSize.width,
   ]);
 
-  const toggleZoom = () => {
-    setActualSize((prev) => {
-      if (prev) setPan({ x: 0, y: 0 });
-      return !prev;
-    });
-  };
-
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (!actualSize) return;
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -202,36 +195,46 @@ export function CleanPagePreviewPane({
     dragRef.current = null;
   };
 
-  const shapeCaption = shape
-    ? `${shape.matched ? `${COPY.shapeName(shape.matched)} · ` : ''}${dimensionText(shape.width, shape.height)}`
-    : '';
+  const heightClass = compact
+    ? 'h-[min(390px,calc(100dvh-356px))] min-h-[220px]'
+    : 'h-[min(456px,calc(100dvh-256px))] min-h-[260px]';
 
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <div className="flex items-center justify-between gap-2 px-0.5">
-        <div className="flex min-w-0 items-baseline gap-2">
-          <span className="text-[12px] font-medium text-primary">{COPY.resultHeading}</span>
-          {shapeCaption ? (
-            <span className="numeric truncate text-[11px] text-secondary" data-clean-page-shape-summary="">
-              {shapeCaption}
-            </span>
-          ) : null}
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[12px] font-medium text-secondary">{COPY.resultHeading}</span>
+        <div aria-label={COPY.zoomGroup} className="inline-flex rounded bg-control-fill p-0.5" role="group">
+          <button
+            aria-pressed={!actualSize}
+            className={
+              'focus-ring rounded px-2 py-0.5 text-[11px] font-medium transition-colors duration-[var(--mo-hover)] ease-pro disabled:opacity-45 '
+              + (!actualSize ? 'bg-elevated text-primary' : 'text-secondary hover:text-primary')
+            }
+            data-clean-page-zoom-fit=""
+            disabled={!previewOut}
+            onClick={() => { setActualSize(false); setPan({ x: 0, y: 0 }); }}
+            type="button"
+          >
+            {COPY.zoomFit}
+          </button>
+          <button
+            aria-pressed={actualSize}
+            className={
+              'focus-ring rounded px-2 py-0.5 text-[11px] font-medium transition-colors duration-[var(--mo-hover)] ease-pro disabled:opacity-45 '
+              + (actualSize ? 'bg-elevated text-primary' : 'text-secondary hover:text-primary')
+            }
+            data-clean-page-zoom=""
+            disabled={!previewOut}
+            onClick={() => setActualSize(true)}
+            type="button"
+          >
+            {COPY.zoomActual}
+          </button>
         </div>
-        <button
-          aria-pressed={actualSize}
-          className="focus-ring inline-flex h-6 items-center gap-1 rounded-inner bg-button-fill px-2 text-[11px] text-secondary transition-colors duration-[var(--motion-fast)] hover:bg-button-fill-hover hover:text-primary disabled:opacity-50"
-          data-clean-page-zoom=""
-          disabled={!previewOut}
-          onClick={toggleZoom}
-          type="button"
-        >
-          {actualSize ? <ZoomOut aria-hidden size={12} /> : <ZoomIn aria-hidden size={12} />}
-          <span>{actualSize ? COPY.zoomFit : COPY.zoomActual}</span>
-        </button>
       </div>
 
       <div
-        className={`relative h-[min(404px,calc(100dvh-356px))] min-h-[240px] w-full select-none overflow-hidden rounded-floating bg-canvas ${actualSize ? 'cursor-grab active:cursor-grabbing' : ''}`}
+        className={`relative ${heightClass} w-full select-none overflow-hidden rounded-floating bg-canvas ${actualSize ? 'cursor-grab active:cursor-grabbing' : ''}`}
         data-clean-page-result-stage=""
         onPointerCancel={endDrag}
         onPointerDown={handlePointerDown}
@@ -266,11 +269,6 @@ export function CleanPagePreviewPane({
               maxHeight: 'none',
             }}
           />
-        ) : null}
-        {!previewOut ? (
-          <div className="grid h-full w-full place-items-center text-[12px] text-on-canvas">
-            {COPY.loadingOpen}
-          </div>
         ) : null}
       </div>
     </div>

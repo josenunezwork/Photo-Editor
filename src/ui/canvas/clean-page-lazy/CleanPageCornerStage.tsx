@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { Maximize2, Scan } from 'lucide-react';
 
 import { isRenderableQuad } from '@/lib/homography';
 import type { PageCorners, PagePoint } from '@/lib/pixelOps/pageGeometry';
@@ -13,9 +12,12 @@ interface CleanPageCornerStageProps {
   readonly detectedCorners: PageCorners;
   readonly disabled: boolean;
   readonly found: boolean;
+  readonly compact: boolean;
+  readonly loadingText: string;
   readonly onCornersChange: (next: PageCorners) => void;
   readonly onResetAuto: () => void;
   readonly onFullFrame: () => void;
+  readonly onDragActiveChange: (active: boolean) => void;
 }
 
 const STAGE_PAD = 18;
@@ -23,6 +25,7 @@ const CORNER_OVERHANG = 0.08;
 const MAGNIFIER_SIZE = 112;
 const MAGNIFIER_ZOOM = 4;
 const MAGNIFIER_OFFSET = 76;
+const STAGE_BTN_CLASS = 'focus-ring inline-flex h-6 items-center rounded bg-control-fill px-2 text-[11px] font-medium text-secondary transition-colors duration-[var(--mo-hover)] ease-pro hover:bg-control-fill-hover hover:text-primary disabled:opacity-45';
 
 function clampCorner(pt: PagePoint): PagePoint {
   return {
@@ -44,14 +47,17 @@ function cornersValid(corners: PageCorners): boolean {
 
 /**
  * Interactive source photo with four draggable page corners, edge nudging, keyboard support,
- * and a live circular magnifier offset cleanly beside the pointer while dragging.
+ * Escape-to-revert mid-drag, and a live circular magnifier offset cleanly beside the pointer while dragging.
  */
 export function CleanPageCornerStage({
+  compact,
   corners,
   detectedCorners,
   disabled,
   found,
+  loadingText,
   onCornersChange,
+  onDragActiveChange,
   onFullFrame,
   onResetAuto,
   previewSrc,
@@ -59,9 +65,33 @@ export function CleanPageCornerStage({
   const stageRef = useRef<HTMLDivElement>(null);
   const srcCanvasRef = useRef<HTMLCanvasElement>(null);
   const loupeCanvasRef = useRef<HTMLCanvasElement>(null);
-  const [stageSize, setStageSize] = useState({ width: 460, height: 400 });
+  const dragStartCornersRef = useRef<PageCorners | null>(null);
+  const [stageSize, setStageSize] = useState({ width: 460, height: 420 });
   const [draggingCorner, setDraggingCorner] = useState<number | null>(null);
   const [draggingEdge, setDraggingEdge] = useState<{ readonly index: number; readonly startPt: PagePoint; readonly startCorners: PageCorners } | null>(null);
+
+  const isDragging = draggingCorner !== null || draggingEdge !== null;
+
+  useEffect(() => {
+    onDragActiveChange(isDragging);
+  }, [isDragging, onDragActiveChange]);
+
+  // Pressing Escape while dragging a corner or edge reverts that drag without closing the dialog.
+  useEffect(() => {
+    if (!isDragging) return undefined;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      const before = dragStartCornersRef.current;
+      dragStartCornersRef.current = null;
+      setDraggingCorner(null);
+      setDraggingEdge(null);
+      if (before) onCornersChange(before);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [isDragging, onCornersChange]);
 
   useEffect(() => {
     const el = stageRef.current;
@@ -78,7 +108,7 @@ export function CleanPageCornerStage({
     return () => ro.disconnect();
   }, []);
 
-  // Draw the source preview image into an offscreen/visible canvas whenever the page changes.
+  // Draw the source preview image into the visible canvas whenever the page changes.
   useEffect(() => {
     const canvas = srcCanvasRef.current;
     if (!canvas || !previewSrc) return;
@@ -214,6 +244,7 @@ export function CleanPageCornerStage({
     event.preventDefault();
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
+    dragStartCornersRef.current = corners;
     setDraggingCorner(index);
   };
 
@@ -228,6 +259,7 @@ export function CleanPageCornerStage({
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
+    dragStartCornersRef.current = null;
     setDraggingCorner(null);
   };
 
@@ -236,6 +268,7 @@ export function CleanPageCornerStage({
     event.preventDefault();
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
+    dragStartCornersRef.current = corners;
     setDraggingEdge({ index, startPt: toNorm(event.clientX, event.clientY), startCorners: corners });
   };
 
@@ -258,6 +291,7 @@ export function CleanPageCornerStage({
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
+    dragStartCornersRef.current = null;
     setDraggingEdge(null);
   };
 
@@ -301,36 +335,38 @@ export function CleanPageCornerStage({
     Math.abs(c.x - detectedCorners[i]!.x) < 0.002 && Math.abs(c.y - detectedCorners[i]!.y) < 0.002
   ));
 
+  const heightClass = compact
+    ? 'h-[min(390px,calc(100dvh-356px))] min-h-[220px]'
+    : 'h-[min(456px,calc(100dvh-256px))] min-h-[260px]';
+
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <div className="flex items-center justify-between gap-2 px-0.5">
-        <span className="text-[12px] font-medium text-primary">{COPY.sourceHeading}</span>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[12px] font-medium text-secondary">{COPY.sourceHeading}</span>
         <div className="flex items-center gap-1.5">
           {found ? (
             <button
-              className="focus-ring inline-flex h-6 items-center gap-1 rounded-inner bg-button-fill px-2 text-[11px] text-secondary transition-colors duration-[var(--motion-fast)] hover:bg-button-fill-hover hover:text-primary disabled:opacity-50"
+              className={STAGE_BTN_CLASS}
               disabled={disabled || cornersAtAuto}
               onClick={onResetAuto}
               type="button"
             >
-              <Scan aria-hidden size={12} />
-              <span>{COPY.findCorners}</span>
+              {COPY.findCorners}
             </button>
           ) : null}
           <button
-            className="focus-ring inline-flex h-6 items-center gap-1 rounded-inner bg-button-fill px-2 text-[11px] text-secondary transition-colors duration-[var(--motion-fast)] hover:bg-button-fill-hover hover:text-primary disabled:opacity-50"
+            className={STAGE_BTN_CLASS}
             disabled={disabled}
             onClick={onFullFrame}
             type="button"
           >
-            <Maximize2 aria-hidden size={11} />
-            <span>{COPY.fullPhoto}</span>
+            {COPY.fullPhoto}
           </button>
         </div>
       </div>
 
       <div
-        className="relative h-[min(404px,calc(100dvh-356px))] min-h-[240px] w-full select-none overflow-hidden rounded-floating bg-canvas"
+        className={`relative ${heightClass} w-full select-none overflow-hidden rounded-floating bg-canvas`}
         data-clean-page-source-stage=""
         ref={stageRef}
       >
@@ -424,7 +460,7 @@ export function CleanPageCornerStage({
           </svg>
         ) : (
           <div className="grid h-full w-full place-items-center text-[12px] text-on-canvas">
-            {COPY.loadingOpen}
+            {loadingText}
           </div>
         )}
 

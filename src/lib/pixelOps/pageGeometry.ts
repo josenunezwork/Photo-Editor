@@ -912,6 +912,8 @@ export function detectPageCorners(img: RgbaImage): DetectedPage {
       const borderCount = Number(p1.a.isBorder) + Number(p1.b.isBorder) + Number(p2.a.isBorder) + Number(p2.b.isBorder);
       // Require at least 2 real detected page edges (so 1- or 2-edge cut-off pages work, but pure image frame never dominates).
       if (borderCount > 2) continue;
+      // Never combine two opposite photo borders (e.g. left + right around a horizon or table edge in a regular photo).
+      if ((p1.a.isBorder && p1.b.isBorder) || (p2.a.isBorder && p2.b.isBorder)) continue;
 
       const c0 = intersectLines(p1.a, p2.a);
       const c1 = intersectLines(p1.a, p2.b);
@@ -925,7 +927,18 @@ export function detectPageCorners(img: RgbaImage): DetectedPage {
       const quad = orderCornersClockwise(rawPts);
       if (!isRenderableQuad(quad) || !quadInteriorAnglesValid(quad)) continue;
       const area = quadArea(quad);
-      if (area < imgArea * MIN_PAGE_AREA_SHARE || area > imgArea * 1.08) continue;
+      const minAreaShare = borderCount === 2 ? 0.24 : MIN_PAGE_AREA_SHARE;
+      if (area < imgArea * minAreaShare || area > imgArea * 1.08) continue;
+
+      // Reject extreme panoramic slivers when synthetic photo borders are involved (a regular photo's floor/horizon strip).
+      if (borderCount >= 1) {
+        const topL = Math.hypot(quad[1].x - quad[0].x, quad[1].y - quad[0].y);
+        const botL = Math.hypot(quad[2].x - quad[3].x, quad[2].y - quad[3].y);
+        const leftL = Math.hypot(quad[3].x - quad[0].x, quad[3].y - quad[0].y);
+        const rightL = Math.hypot(quad[2].x - quad[1].x, quad[2].y - quad[1].y);
+        const quadRatio = Math.max(topL, botL) / Math.max(1, Math.max(leftL, rightL));
+        if (quadRatio < 0.25 || quadRatio > 4.0) continue;
+      }
 
       // Match each ordered side back to whether it came from a synthetic photo border.
       const sideLines = [p1.a, p1.b, p2.a, p2.b];
@@ -1172,10 +1185,19 @@ export function detectPageCorners(img: RgbaImage): DetectedPage {
       if (realSidesSupported < realCount) continue;
       const minSide = Math.min(...sideScores);
       if (minSide < 0.2) continue;
+      if (borderCount >= 1) {
+        let minRealSide = Infinity;
+        for (let s = 0; s < 4; s += 1) {
+          if (!sideIsBorder[s] && sideScores[s]! < minRealSide) minRealSide = sideScores[s]!;
+        }
+        if (minRealSide < (borderCount === 2 ? 0.58 : 0.36)) continue;
+      }
       const meanSide = (sideScores[0]! + sideScores[1]! + sideScores[2]! + sideScores[3]!) * 0.25;
       const areaBonus = 0.78 + 0.22 * Math.sqrt(Math.min(1, area / imgArea));
       const cornerClosure = Math.max(0.32, 1 - continuingEnds * 0.16);
       const score = (meanSide * 0.65 + minSide * 0.35) * areaBonus * cornerClosure;
+      const minRequiredScore = borderCount === 2 ? 0.54 : borderCount === 1 ? 0.44 : 0.34;
+      if (score < minRequiredScore) continue;
 
       if (score > bestScore) {
         bestScore = score;
