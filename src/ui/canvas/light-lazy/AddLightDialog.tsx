@@ -45,12 +45,14 @@ import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold'
 import { useBeforePress } from '@/ui/hooks/useBeforePress';
 import { Dialog, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { BEFORE_COPY } from '@/ui/primitives/beforeCompare';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { BUTTON_GHOST, BUTTON_ICON, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { ClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
 import {
   DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_RESET_BUTTON_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
+  DIALOG_SUBMIT_REASON_CLASS,
 } from '@/ui/primitives/dialogLayout';
 
 import { ADD_LIGHT_COPY as COPY } from './addLightCopy';
@@ -1068,10 +1070,9 @@ function AddLightSheet() {
               {COPY.cancel}
             </button>
             <button
-              className={DIALOG_SUBMIT_BUTTON_CLASS}
-              disabled={!canKeep}
-              onClick={() => { void handleKeep(); }}
+              className={`${DIALOG_SUBMIT_BUTTON_CLASS} ${DIALOG_SUBMIT_REASON_CLASS}`}
               type="button"
+              {...busyRefusal(!canKeep, () => { void handleKeep(); })}
             >
               {COPY.keep}
             </button>
@@ -1102,9 +1103,8 @@ function AddLightSheet() {
                 <button
                   aria-label={COPY.addLampAria}
                   className={lamps.length > 1 ? BUTTON_GHOST : BUTTON_SECONDARY}
-                  disabled={!prepared || keeping}
-                  onClick={handleAddLamp}
                   type="button"
+                  {...busyRefusal(!prepared || keeping, handleAddLamp)}
                 >
                   <Plus aria-hidden="true" className="h-3.5 w-3.5" />
                   {lamps.length > 1 ? COPY.addNext : COPY.addFirst}
@@ -1115,9 +1115,8 @@ function AddLightSheet() {
                   <button
                     aria-label={COPY.removeLampAria(activeIndex)}
                     className={BUTTON_ICON}
-                    disabled={keeping}
-                    onClick={() => handleRemoveLamp(activeLamp.id)}
                     type="button"
+                    {...busyRefusal(keeping, () => handleRemoveLamp(activeLamp.id))}
                   >
                     <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
                   </button>
