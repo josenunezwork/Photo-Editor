@@ -48,4 +48,12 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
   ],
+  // Filter ▸ Touch Up Portrait: its window, single-Undo group commit, and worker host.
+  'menu-rare-touch-up-portrait': [
+    'src/tools/portrait/touchUpPortraitProtocol.ts',
+    'src/tools/portrait/touchUpPortraitWorkerClient.ts',
+    'src/ui/dialogs/TouchUpPortraitDialog.tsx',
+    'src/ui/dialogs/touchUpPortraitCommit.ts',
+    'src/ui/dialogs/touchUpPortraitCopy.ts',
+  ],
 } as const;
