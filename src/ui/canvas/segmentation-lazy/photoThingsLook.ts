@@ -150,23 +150,27 @@ export async function lookForThings(host: PhotoThingsHost, progress: PhotoThings
     points.push(...more);
     chosen = choose(answers);
   }
-  const outlines: { alpha: Uint8Array; at: number }[] = [];
-  const draw = async (pieces: readonly ThingAnswer[], finish: (planes: readonly Float32Array[], asked: readonly PromptPoint[]) => void) => {
+  const outlines: { alpha: Uint8Array; at: number; parts?: Uint8Array[] }[] = [];
+  const finish = (plane: Float32Array, asked: readonly PromptPoint[]) => finishPromptMask(plane, width, height, asked).alpha;
+  const draw = async (pieces: readonly ThingAnswer[], done: (planes: readonly Float32Array[], asked: readonly PromptPoint[]) => void) => {
     const asked = inFrame(pieces.map((piece) => points[piece.point]!)), planes: Float32Array[] = [];
     await host.decode(asked, (index, logits) => {
       const from = pieces[index]!.candidate * THING_PLANE * THING_PLANE;
       planes.push(logits.slice(from, from + THING_PLANE * THING_PLANE));
     });
-    finish(planes, asked);
+    done(planes, asked);
   };
   // A small copy costs the finder one more look at the photo: only where a thing might be a part.
   const wholes = chosen.some(mayBePart) ? await askAtHalfSize(host, (ask) => wholesOfParts(chosen, colours, ask)) : [];
   const single = chosen.map((_, i) => i).filter((i) => !wholes.some((whole) => whole.parts.includes(i)));
-  await draw(single.map((i) => chosen[i]!), (planes, asked) => planes.forEach((plane, k) => outlines.push({ alpha: finishPromptMask(plane, width, height, [asked[k]!]).alpha, at: single[k]! })));
-  for (const whole of wholes) await draw(piecesOf(whole, chosen, answers), (planes, asked) => outlines.push({ alpha: finishPromptMask(wholePlane(whole, planes), width, height, asked).alpha, at: Math.min(...whole.parts) }));
+  await draw(single.map((i) => chosen[i]!), (planes, asked) => planes.forEach((plane, k) => outlines.push({ alpha: finish(plane, [asked[k]!]), at: single[k]! })));
+  // The pieces of a whole begin with its parts.
+  for (const whole of wholes) await draw(piecesOf(whole, chosen, answers), (planes, asked) => outlines.push({
+    alpha: finish(wholePlane(whole, planes), asked), at: Math.min(...whole.parts), parts: whole.parts.map((_, k) => finish(planes[k]!, [asked[k]!])),
+  }));
   outlines.sort((a, b) => a.at - b.at);
   const things: PromptThing[] = [];
-  for (const { alpha, at } of outlines) {
+  for (const { alpha, at, parts } of outlines) {
     const box = maskBounds(alpha, width, height);
     const inside = box && deepestPoint(alpha, width, box);
     if (!inside) continue;
@@ -174,7 +178,7 @@ export async function lookForThings(host: PhotoThingsHost, progress: PhotoThings
       x: inside.point.x / width, y: inside.point.y / height,
       box: { left: box.x / width, top: box.y / height, width: box.width / width, height: box.height / height },
       person: chosen[at]!.person >= 0.4,
-      alpha, picture: thingPicture(frame, alpha, box),
+      alpha, ...(parts ? { parts } : {}), picture: thingPicture(frame, alpha, box),
     });
   }
   return { width, height, things };

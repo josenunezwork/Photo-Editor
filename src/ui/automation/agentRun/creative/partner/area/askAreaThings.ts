@@ -105,6 +105,23 @@ export function askAreaThingAt(photo: Photo, x: number, y: number): AskAreaThing
   return best;
 }
 
+/** What a click on a thing that is marked already marks at a document point: the part of it there, or null where the finder has to be asked. */
+export function askAreaPartAt(things: AskAreaPhotoThings, { parts = [], ...whole }: AskAreaThing, x: number, y: number): AskAreaThing | null {
+  let best = null as AskAreaThing | null;
+  for (const alpha of parts) {
+    const part = { ...whole, alpha, area: shareOf(alpha) };
+    if ((!best || part.area < best.area) && holds(things, part, x / things.docWidth, y / things.docHeight)) best = part;
+  }
+  return best;
+}
+
+/** The share of the photo an outline covers. */
+function shareOf(alpha: Uint8Array): number {
+  let cells = 0;
+  for (let i = 0; i < alpha.length; i += 1) if (alpha[i]) cells += 1;
+  return cells / alpha.length;
+}
+
 /** Sample points across one thing's box, each way. */
 const SAMPLES = 24;
 /** This much of a thing is marked when it counts as marked, and this much of the mark must be the marked things. */
@@ -138,7 +155,7 @@ export function askAreaThingsInMark(things: AskAreaPhotoThings, mask: Float32Arr
 
 const PLACES = ASK_AREA_LIVE_COPY.thingPlaces;
 /** Names by what the finder knows (a person or a pet, or a thing) and where it stands; a second one there is counted. */
-export function nameAskAreaThings(found: readonly PromptThing[], width: number, height: number): AskAreaThing[] {
+export function nameAskAreaThings(found: readonly PromptThing[]): AskAreaThing[] {
   const used = new Map<string, number>();
   const third = (at: number) => (at < 0.36 ? 0 : at > 0.64 ? 2 : 1);
   return found.map((thing, index) => {
@@ -147,9 +164,7 @@ export function nameAskAreaThings(found: readonly PromptThing[], width: number, 
     const name = `${thing.person ? ASK_AREA_LIVE_COPY.thingPerson : ASK_AREA_LIVE_COPY.thingOther} ${place}`;
     const count = (used.get(name) ?? 0) + 1;
     used.set(name, count);
-    let cells = 0;
-    for (let i = 0; i < thing.alpha.length; i += 1) if (thing.alpha[i]) cells += 1;
-    return { ...thing, id: String(index), name: count > 1 ? `${name}, ${String(count)}` : name, area: cells / (width * height) };
+    return { ...thing, id: String(index), name: count > 1 ? `${name}, ${String(count)}` : name, area: shareOf(thing.alpha) };
   });
 }
 

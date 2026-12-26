@@ -69,7 +69,7 @@ import { isAskAreaPointPick, noteAskAreaPointPick, useAskAreaShownMask } from '.
 import { AskAreaVectorEdge, RASTER_EDGE_CLIPPED, useAskAreaContourRings } from './AskAreaVectorEdge';
 import { bindAskAreaLinkSection } from './askAreaLink';
 import { provideAskAreaContextMarker } from './askAreaMenu';
-import { askAreaThingAt, askAreaThingMask, askAreaThingsInMark, askAreaThingWash, getAskAreaThings, provideAskAreaThingMarker, setAskAreaLitThing, useAskAreaLitThing, type AskAreaThing } from './askAreaThings';
+import { askAreaPartAt, askAreaThingAt, askAreaThingMask, askAreaThingsInMark, askAreaThingWash, getAskAreaThings, provideAskAreaThingMarker, setAskAreaLitThing, useAskAreaLitThing, type AskAreaThing } from './askAreaThings';
 import { useAskAreaThingsLook } from './useAskAreaThingsLook';
 import { noteAskAreaClickPick, readAskAreaFinderQuestion, useAskAreaFinderQuestion } from './askAreaFinderQuestion';
 import {
@@ -1325,11 +1325,13 @@ export function AskAreaCanvasOverlay({
       }
       const mark = resolveActiveAskArea(doc);
       if (outcome.combine === 'remove' && !mark.hasArea) return;
-      // The lit outline is what a click marks. On a thing that is marked already a click asks for all of it, as ever.
+      // The lit outline is what a click marks. On a thing that is marked already a click takes the part of it there; of
+      // one that was found in one piece it asks for all.
       const things = getAskAreaThings();
       const thing = cur.liveHoverOutlines ? askAreaThingAt(doc, outcome.point.x, outcome.point.y) : null;
       const again = things && thing && outcome.combine !== 'remove' && mark.source === 'ask' && mark.featheredMask && askAreaThingsInMark(things, mark.featheredMask).has(thing);
-      if (thing && !again) cur.markThing(thing, outcome.combine, outcome.point);
+      const next = again ? askAreaPartAt(things, thing, outcome.point.x, outcome.point.y) : thing;
+      if (next) cur.markThing(next, outcome.combine, outcome.point);
       else cur.markPointAt(outcome.point, false, null, outcome.combine);
     };
     const onPointerCancel = () => {
