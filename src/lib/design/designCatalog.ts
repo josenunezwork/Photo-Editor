@@ -639,6 +639,54 @@ function fitFontSizeToWords(
   return Math.max(12, Math.min(fontSize, maxSafe));
 }
 
+/** Pure line-count estimate matching `fitFontSizeToWords`'s width model so 1-line titles sit snugly above rules and details. */
+function estimateLines(
+  content: string,
+  boxWidth: number,
+  fontSize: number,
+  letterSpacing = 0,
+  caps?: TextCaps,
+): number {
+  const safeSize = fitFontSizeToWords(content, boxWidth, fontSize, letterSpacing, caps);
+  const charW = safeSize * (caps === 'all' ? 0.62 : 0.56) + Math.max(0, letterSpacing);
+  const spaceW = safeSize * 0.28;
+  let total = 0;
+  for (const para of content.split('\n')) {
+    const words = para.trim().split(/\s+/u).filter(Boolean);
+    if (words.length === 0) {
+      total += 1;
+      continue;
+    }
+    let lineW = 0;
+    total += 1;
+    for (const word of words) {
+      const w = Array.from(word).length * charW;
+      if (lineW > 0 && lineW + spaceW + w > boxWidth) {
+        total += 1;
+        lineW = w;
+      } else {
+        lineW += (lineW > 0 ? spaceW : 0) + w;
+      }
+    }
+  }
+  return Math.max(1, total);
+}
+
+function tightTextHeight(
+  content: string,
+  boxWidth: number,
+  fontSize: number,
+  lineHeight: number,
+  maxHeight: number,
+  letterSpacing = 0,
+  caps?: TextCaps,
+): number {
+  const lines = Math.min(3, estimateLines(content, boxWidth, fontSize, letterSpacing, caps));
+  const floor = px(fontSize * (lineHeight + 0.14));
+  const wanted = px(fontSize * (lines * lineHeight + 0.16));
+  return px(clamp(wanted, floor, Math.max(floor, maxHeight)));
+}
+
 function makeText(input: TextSpecInput): LaidOutDesignText {
   const fontSize = Math.max(12, px(input.fontSize));
   const bold = input.bold ?? false;
@@ -726,16 +774,17 @@ export function layOutDesign(
 
   switch (design.layout) {
     case 'museum-mat': {
-      const m = px(unit * 0.082);
-      const photoH = px((h - 2 * m) * (isTall ? 0.64 : 0.675));
+      const m = px(unit * 0.08);
+      const photoH = px((h - 2 * m) * (isTall ? 0.655 : 0.705));
       const photoBox: RectShape = { x: m, y: m, w: w - 2 * m, h: photoH };
       pushFrame(0, photoBox, 'rect');
 
-      const footerTop = m + photoH + px(unit * 0.04);
+      const footerTop = m + photoH + px(unit * 0.042);
       const footerH = h - m - footerTop;
       const titleSize = px(clamp(unit * 0.06, 46, 100));
-      const bodySize = px(clamp(unit * 0.023, 22, 40));
-      const titleH = px(Math.min(footerH * 0.56, titleSize * 2.12));
+      const bodySize = px(clamp(unit * 0.024, 22, 40));
+      const titleTrack = design.titleCaps === 'all' ? px(titleSize * 0.04) : -px(titleSize * 0.015);
+      const titleH = tightTextHeight(copy.title, w - 2 * m, titleSize, 1.16, footerH * 0.58, titleTrack, design.titleCaps);
       const bodyY = footerTop + titleH + px(unit * 0.012);
       const bodyH = Math.max(bodySize * 2.2, h - m - bodyY);
 
@@ -743,7 +792,7 @@ export function layOutDesign(
       texts.push(makeText({
         name: 'Title', role: titleRole, content: copy.title, fontFamily: titleFamily, fontSize: titleSize,
         color: titleColor, align: 'left', bold: design.titleBold, italic: design.titleItalic, caps: design.titleCaps,
-        letterSpacing: design.titleCaps === 'all' ? px(titleSize * 0.04) : -px(titleSize * 0.015), lineHeight: 1.18,
+        letterSpacing: titleTrack, lineHeight: 1.16,
         box: { x: m, y: footerTop, w: w - 2 * m, h: titleH },
       }));
       texts.push(makeText({
@@ -756,8 +805,9 @@ export function layOutDesign(
 
     case 'split-editorial': {
       const m = px(unit * 0.072);
-      const titleSize = px(clamp(unit * 0.064, 46, 108));
-      const bodySize = px(clamp(unit * 0.024, 22, 40));
+      const titleSize = px(clamp(unit * (isWide ? 0.068 : 0.064), 48, 110));
+      const bodySize = px(clamp(unit * 0.025, 22, 42));
+      const titleTrack = -px(titleSize * 0.015);
 
       if (isWide) {
         // Two-column editorial spread for landscape cards: calm left paper column + full-height right photo bleed.
@@ -765,25 +815,26 @@ export function layOutDesign(
         shapes.push(filledRectShape('Panel', 'surface', { x: 0, y: 0, w: colW, h }, palette.surface));
         pushFrame(0, { x: colW, y: 0, w: w - colW, h }, 'rect');
         const textW = colW - 2 * m;
-        const kickerH = copy.kicker ? px(bodySize * 2.1) : 0;
+        const kickerTrack = px(bodySize * 0.12);
+        const kickerH = copy.kicker ? tightTextHeight(copy.kicker, textW, bodySize, 1.25, bodySize * 2.8, kickerTrack, 'all') : 0;
         if (copy.kicker) {
           texts.push(makeText({
             name: 'Eyebrow', role: 'accent', content: copy.kicker, fontFamily: bodyFamily, fontSize: bodySize,
-            color: palette.accent, align: 'left', fontWeight: 600, caps: 'all', letterSpacing: px(bodySize * 0.12), lineHeight: 1.25,
+            color: palette.accent, align: 'left', fontWeight: 600, caps: 'all', letterSpacing: kickerTrack, lineHeight: 1.25,
             box: { x: m, y: m, w: textW, h: kickerH },
           }));
         }
-        // Anchor the title, rule, and details into the lower half so wide cards feel weighted, not adrift.
-        const bodyH = px(Math.max(bodySize * 4.2, h * 0.22));
+        // Anchor the title, rule, and details tightly together in the lower half so wide cards feel weighted, not adrift.
+        const bodyH = px(Math.max(bodySize * 4.4, h * 0.24));
         const bodyY = h - m - bodyH;
-        const ruleY = bodyY - px(unit * 0.032);
-        const titleH = px(Math.min(h * 0.24, titleSize * 2.3));
-        const titleY = Math.max(m + kickerH + px(unit * 0.06), ruleY - px(unit * 0.024) - titleH);
-        shapes.push(filledRectShape('Rule', 'rule', { x: m, y: ruleY, w: px(textW * 0.34), h: rulePx }, palette.rule));
+        const ruleY = bodyY - px(unit * 0.028);
+        const titleH = tightTextHeight(copy.title, textW, titleSize, 1.14, h * 0.28, titleTrack, design.titleCaps);
+        const titleY = Math.max(m + kickerH + px(unit * 0.05), ruleY - px(unit * 0.022) - titleH);
+        shapes.push(filledRectShape('Rule', 'rule', { x: m, y: ruleY, w: px(textW * 0.32), h: rulePx }, palette.rule));
         texts.push(makeText({
           name: 'Title', role: titleRole, content: copy.title, fontFamily: titleFamily, fontSize: titleSize,
           color: titleColor, align: 'left', bold: design.titleBold, italic: design.titleItalic, caps: design.titleCaps,
-          letterSpacing: -px(titleSize * 0.015), lineHeight: 1.14,
+          letterSpacing: titleTrack, lineHeight: 1.14,
           box: { x: m, y: titleY, w: textW, h: titleH },
         }));
         texts.push(makeText({
@@ -793,30 +844,31 @@ export function layOutDesign(
         }));
       } else {
         // Vertical portrait/story adaptation: top photo bleed + lower tinted paper panel.
-        const photoH = px(h * 0.55);
+        const photoH = px(h * 0.57);
         pushFrame(0, { x: 0, y: 0, w, h: photoH }, 'rect');
         shapes.push(filledRectShape('Panel', 'surface', { x: 0, y: photoH, w, h: h - photoH }, palette.surface));
         const textW = w - 2 * m;
-        let cursor = photoH + px(unit * 0.068);
+        let cursor = photoH + px(unit * 0.064);
         if (copy.kicker) {
-          const kh = px(bodySize * 1.9);
+          const kickerTrack = px(bodySize * 0.12);
+          const kh = tightTextHeight(copy.kicker, textW, bodySize, 1.25, bodySize * 2.6, kickerTrack, 'all');
           texts.push(makeText({
             name: 'Eyebrow', role: 'accent', content: copy.kicker, fontFamily: bodyFamily, fontSize: bodySize,
-            color: palette.accent, align: 'left', fontWeight: 600, caps: 'all', letterSpacing: px(bodySize * 0.12), lineHeight: 1.25,
+            color: palette.accent, align: 'left', fontWeight: 600, caps: 'all', letterSpacing: kickerTrack, lineHeight: 1.25,
             box: { x: m, y: cursor, w: textW, h: kh },
           }));
-          cursor += kh + px(unit * 0.018);
+          cursor += kh + px(unit * 0.016);
         }
         const remaining = h - m - cursor;
-        const titleH = px(Math.min(remaining * 0.4, titleSize * 2.1));
-        const ruleY = cursor + titleH + px(unit * 0.02);
-        const bodyY = ruleY + px(unit * 0.028);
+        const titleH = tightTextHeight(copy.title, textW, titleSize, 1.14, remaining * 0.44, titleTrack, design.titleCaps);
+        const ruleY = cursor + titleH + px(unit * 0.022);
+        const bodyY = ruleY + px(unit * 0.026);
         const bodyH = Math.max(bodySize * 2.5, h - m - bodyY);
-        shapes.push(filledRectShape('Rule', 'rule', { x: m, y: ruleY, w: px(textW * 0.22), h: rulePx }, palette.rule));
+        shapes.push(filledRectShape('Rule', 'rule', { x: m, y: ruleY, w: px(textW * 0.2), h: rulePx }, palette.rule));
         texts.push(makeText({
           name: 'Title', role: titleRole, content: copy.title, fontFamily: titleFamily, fontSize: titleSize,
           color: titleColor, align: 'left', bold: design.titleBold, italic: design.titleItalic, caps: design.titleCaps,
-          letterSpacing: -px(titleSize * 0.015), lineHeight: 1.14,
+          letterSpacing: titleTrack, lineHeight: 1.14,
           box: { x: m, y: cursor, w: textW, h: titleH },
         }));
         texts.push(makeText({
@@ -830,22 +882,22 @@ export function layOutDesign(
 
     case 'arch-window': {
       const m = px(unit * 0.09);
-      const archW = px(Math.min(w - 2 * m, h * 0.58));
-      const archH = px(Math.min(h * 0.6, archW * 1.28));
+      const archW = px(Math.min(w - 2 * m, h * 0.6));
+      const archH = px(Math.min(h * 0.62, archW * 1.3));
       const archX = px((w - archW) / 2);
       const archY = m;
       pushFrame(0, { x: archX, y: archY, w: archW, h: archH }, 'arch');
 
-      const ruleW = px(unit * 0.12);
-      const ruleY = archY + archH + px(unit * 0.05);
+      const ruleW = px(unit * 0.11);
+      const ruleY = archY + archH + px(unit * 0.048);
       shapes.push(filledRectShape('Rule', 'accent', { x: px((w - ruleW) / 2), y: ruleY, w: ruleW, h: Math.max(2, rulePx) }, palette.accent));
 
-      const titleSize = px(clamp(unit * 0.058, 44, 96));
-      const bodySize = px(clamp(unit * 0.023, 22, 38));
+      const titleSize = px(clamp(unit * 0.06, 44, 98));
+      const bodySize = px(clamp(unit * 0.024, 22, 40));
       const textW = w - 2 * m;
-      const titleY = ruleY + px(unit * 0.032);
+      const titleY = ruleY + px(unit * 0.03);
       const avail = h - m - titleY;
-      const titleH = px(Math.min(avail * 0.44, titleSize * 1.85));
+      const titleH = tightTextHeight(copy.title, textW, titleSize, 1.15, avail * 0.48, 0, design.titleCaps);
       const bodyY = titleY + titleH + px(unit * 0.014);
       const bodyH = Math.max(bodySize * 2, h - m - bodyY);
 
@@ -871,25 +923,26 @@ export function layOutDesign(
       const bodySize = px(clamp(unit * 0.024, 22, 38));
       const innerW = w - 2 * inner;
       const innerH = h - 2 * inner;
+      const kickerTrack = px(bodySize * 0.12);
 
       if (isWide) {
         const plateW = px(innerW * 0.47);
         pushFrame(0, { x: inner, y: inner, w: plateW, h: innerH }, 'rect');
         const colX = inner + plateW + px(unit * 0.065);
         const colW = w - inner - colX;
-        const kickerH = copy.kicker ? px(bodySize * 2) : 0;
+        const kickerH = copy.kicker ? tightTextHeight(copy.kicker, colW, bodySize, 1.2, bodySize * 2.5, kickerTrack, 'all') : 0;
         if (copy.kicker) {
           texts.push(makeText({
             name: 'Eyebrow', role: 'accent', content: copy.kicker, fontFamily: bodyFamily, fontSize: bodySize,
-            color: palette.accent, align: 'left', fontWeight: 600, caps: 'all', letterSpacing: px(bodySize * 0.12), lineHeight: 1.2,
+            color: palette.accent, align: 'left', fontWeight: 600, caps: 'all', letterSpacing: kickerTrack, lineHeight: 1.2,
             box: { x: colX, y: inner, w: colW, h: kickerH },
           }));
         }
         const bodyH = px(Math.max(bodySize * 3.8, innerH * 0.24));
         const bodyY = h - inner - bodyH;
-        const ruleY = bodyY - px(unit * 0.032);
-        const titleH = px(Math.min(innerH * 0.34, titleSize * 2.35));
-        const titleY = Math.max(inner + kickerH + px(unit * 0.06), ruleY - px(unit * 0.026) - titleH);
+        const ruleY = bodyY - px(unit * 0.028);
+        const titleH = tightTextHeight(copy.title, colW, titleSize, 1.15, innerH * 0.38);
+        const titleY = Math.max(inner + kickerH + px(unit * 0.05), ruleY - px(unit * 0.022) - titleH);
         shapes.push(filledRectShape('Rule', 'rule', { x: colX, y: ruleY, w: px(colW * 0.3), h: rulePx }, palette.rule));
         texts.push(makeText({
           name: 'Title', role: titleRole, content: copy.title, fontFamily: titleFamily, fontSize: titleSize,
@@ -902,23 +955,23 @@ export function layOutDesign(
           box: { x: colX, y: bodyY, w: colW, h: bodyH },
         }));
       } else {
-        // Framed gallery plate occupying the upper 56% inside the hairline border so the lower card feels poised.
-        const plateH = px(innerH * 0.56);
+        // Framed gallery plate occupying the upper 59% inside the hairline border so the lower card feels poised.
+        const plateH = px(innerH * 0.59);
         pushFrame(0, { x: inner, y: inner, w: innerW, h: plateH }, 'rect');
-        let y = inner + plateH + px(unit * 0.056);
+        let y = inner + plateH + px(unit * 0.054);
         if (copy.kicker) {
-          const kh = px(bodySize * 1.9);
+          const kh = tightTextHeight(copy.kicker, innerW, bodySize, 1.2, bodySize * 2.5, kickerTrack, 'all');
           texts.push(makeText({
             name: 'Eyebrow', role: 'accent', content: copy.kicker, fontFamily: bodyFamily, fontSize: bodySize,
-            color: palette.accent, align: 'left', fontWeight: 600, caps: 'all', letterSpacing: px(bodySize * 0.12), lineHeight: 1.2,
+            color: palette.accent, align: 'left', fontWeight: 600, caps: 'all', letterSpacing: kickerTrack, lineHeight: 1.2,
             box: { x: inner, y, w: innerW, h: kh },
           }));
-          y += kh + px(unit * 0.02);
+          y += kh + px(unit * 0.016);
         }
         const avail = h - inner - y;
-        const titleH = px(Math.min(avail * 0.48, titleSize * 2.3));
-        const ruleY = y + titleH + px(unit * 0.02);
-        const bodyY = ruleY + px(unit * 0.026);
+        const titleH = tightTextHeight(copy.title, innerW, titleSize, 1.15, avail * 0.52);
+        const ruleY = y + titleH + px(unit * 0.022);
+        const bodyY = ruleY + px(unit * 0.024);
         shapes.push(filledRectShape('Rule', 'rule', { x: inner, y: ruleY, w: px(innerW * 0.16), h: rulePx }, palette.rule));
         texts.push(makeText({
           name: 'Title', role: titleRole, content: copy.title, fontFamily: titleFamily, fontSize: titleSize,
@@ -937,35 +990,36 @@ export function layOutDesign(
     case 'letterpress-center': {
       const m = px(unit * 0.1);
       const titleSize = px(clamp(unit * 0.074, 54, 120));
-      const bodySize = px(clamp(unit * 0.022, 22, 36));
-      const photoW = px(Math.min(w * 0.45, h * 0.35));
-      const photoH = px(Math.min(h * 0.44, photoW * 1.4));
+      const bodySize = px(clamp(unit * 0.023, 22, 38));
+      const photoW = px(Math.min(w * 0.46, h * 0.36));
+      const photoH = px(Math.min(h * 0.45, photoW * 1.4));
       const photoX = px((w - photoW) / 2);
       const photoY = m;
       pushFrame(0, { x: photoX, y: photoY, w: photoW, h: photoH }, 'rect');
 
-      let cursor = photoY + photoH + px(unit * 0.062);
+      let cursor = photoY + photoH + px(unit * 0.06);
       const textW = w - 2 * m;
       if (copy.kicker) {
-        const kh = px(bodySize * 2);
+        const kickerTrack = px(bodySize * 0.16);
+        const kh = tightTextHeight(copy.kicker, textW, bodySize, 1.25, bodySize * 2.6, kickerTrack, 'all');
         texts.push(makeText({
           name: 'Eyebrow', role: 'muted', content: copy.kicker, fontFamily: bodyFamily, fontSize: bodySize,
-          color: palette.muted, align: 'center', caps: 'all', letterSpacing: px(bodySize * 0.16), lineHeight: 1.25,
+          color: palette.muted, align: 'center', caps: 'all', letterSpacing: kickerTrack, lineHeight: 1.25,
           box: { x: m, y: cursor, w: textW, h: kh },
         }));
-        cursor += kh + px(unit * 0.022);
+        cursor += kh + px(unit * 0.018);
       }
       const remaining = h - m - cursor;
-      const titleH = px(Math.min(remaining * 0.36, titleSize * 1.75));
-      const ruleY = cursor + titleH + px(unit * 0.022);
+      const titleH = tightTextHeight(copy.title, textW, titleSize, 1.14, remaining * 0.4);
+      const ruleY = cursor + titleH + px(unit * 0.024);
       const ruleW = px(unit * 0.1);
-      const bodyY = ruleY + px(unit * 0.03);
+      const bodyY = ruleY + px(unit * 0.028);
       const bodyH = Math.max(bodySize * 2.5, h - m - bodyY);
 
       shapes.push(filledRectShape('Rule', 'rule', { x: px((w - ruleW) / 2), y: ruleY, w: ruleW, h: rulePx }, palette.rule));
       texts.push(makeText({
         name: 'Title', role: titleRole, content: copy.title, fontFamily: titleFamily, fontSize: titleSize,
-        color: titleColor, align: 'center', bold: design.titleBold, italic: design.titleItalic, lineHeight: 1.15,
+        color: titleColor, align: 'center', bold: design.titleBold, italic: design.titleItalic, lineHeight: 1.14,
         box: { x: m, y: cursor, w: textW, h: titleH },
       }));
       texts.push(makeText({
@@ -985,16 +1039,18 @@ export function layOutDesign(
 
       let top = m;
       if (copy.kicker) {
-        const kh = px(bodySize * 1.9);
+        const kickerTrack = px(bodySize * 0.14);
+        const kh = tightTextHeight(copy.kicker, textW, bodySize, 1.2, bodySize * 2.4, kickerTrack, 'all');
         texts.push(makeText({
           name: 'Eyebrow', role: 'accent', content: copy.kicker, fontFamily: bodyFamily, fontSize: bodySize,
-          color: palette.accent, align: 'left', fontWeight: 600, caps: 'all', letterSpacing: px(bodySize * 0.14), lineHeight: 1.2,
+          color: palette.accent, align: 'left', fontWeight: 600, caps: 'all', letterSpacing: kickerTrack, lineHeight: 1.2,
           box: { x: m, y: top, w: textW, h: kh },
         }));
-        top += kh + px(unit * 0.02);
+        top += kh + px(unit * 0.018);
       }
 
-      const footerReserve = px(Math.max(h * 0.21, titleSize * 2.3 + bodySize * 2.8));
+      const titleH = tightTextHeight(copy.title, textW, titleSize, 1.12, titleSize * 2.4);
+      const footerReserve = px(Math.max(h * 0.175, titleH + bodySize * 3.2));
       const galleryH = Math.max(200, h - top - m - footerReserve);
       if (isTall) {
         // Stacked diptych for 9:16 stories.
@@ -1007,9 +1063,7 @@ export function layOutDesign(
         pushFrame(1, { x: m + eachW + gap, y: top, w: textW - eachW - gap, h: galleryH }, 'rect');
       }
 
-      const footerY = top + galleryH + px(unit * 0.042);
-      const footerH = h - m - footerY;
-      const titleH = px(Math.min(footerH * 0.5, titleSize * 1.8));
+      const footerY = top + galleryH + px(unit * 0.04);
       const bodyY = footerY + titleH + px(unit * 0.012);
       const bodyH = Math.max(bodySize * 2, h - m - bodyY);
 
@@ -1029,19 +1083,19 @@ export function layOutDesign(
     case 'framed-darkroom': {
       // Classic fine-art print mat: balanced margins and a weighted bottom gallery mat with room to breathe.
       const top = px(isWide ? h * 0.08 : unit * 0.095);
-      const side = px(isWide ? w * 0.12 : unit * 0.095);
-      const bottom = px(h * (isWide ? 0.30 : 0.24));
+      const side = px(isWide ? w * 0.115 : unit * 0.095);
+      const bottom = px(h * (isWide ? 0.28 : 0.235));
       const photoH = h - top - bottom;
       pushFrame(0, { x: side, y: top, w: w - 2 * side, h: photoH }, 'rect');
 
-      const titleSize = px(clamp(unit * (isWide ? 0.052 : 0.054), 42, 92));
-      const bodySize = px(clamp(unit * 0.022, 20, 36));
+      const titleSize = px(clamp(unit * (isWide ? 0.056 : 0.056), 44, 94));
+      const bodySize = px(clamp(unit * 0.023, 21, 38));
       const textW = w - 2 * side;
-      const bottomPad = px(unit * 0.065);
-      const titleY = top + photoH + px(unit * (isWide ? 0.048 : 0.044));
+      const bottomPad = px(unit * 0.06);
+      const titleY = top + photoH + px(unit * (isWide ? 0.044 : 0.042));
       const avail = h - bottomPad - titleY;
-      const titleH = px(Math.min(avail * 0.54, titleSize * 1.75));
-      const bodyY = titleY + titleH + px(unit * 0.018);
+      const titleH = tightTextHeight(copy.title, textW, titleSize, 1.12, avail * 0.56);
+      const bodyY = titleY + titleH + px(unit * 0.014);
       const bodyH = Math.max(bodySize * 1.9, h - bottomPad - bodyY);
 
       texts.push(makeText({
@@ -1060,19 +1114,20 @@ export function layOutDesign(
     case 'swiss-poster': {
       const m = px(unit * 0.075);
       const innerW = w - 2 * m;
-      const titleSize = px(clamp(unit * 0.068, 52, 126));
-      const bodySize = px(clamp(unit * 0.019, 20, 32));
-      const titleH = px(h * 0.2);
-      const ruleY = m + titleH + px(unit * 0.026);
+      const titleSize = px(clamp(unit * 0.07, 52, 128));
+      const bodySize = px(clamp(unit * 0.021, 21, 36));
+      const titleTrack = -px(titleSize * 0.025);
+      const titleH = tightTextHeight(copy.title, innerW, titleSize, 1.06, h * 0.22, titleTrack);
+      const ruleY = m + titleH + px(unit * 0.028);
 
       texts.push(makeText({
         name: 'Title', role: titleRole, content: copy.title, fontFamily: titleFamily, fontSize: titleSize,
-        color: titleColor, align: 'left', bold: design.titleBold ?? true, letterSpacing: -px(titleSize * 0.025), lineHeight: 1.04,
+        color: titleColor, align: 'left', bold: design.titleBold ?? true, letterSpacing: titleTrack, lineHeight: 1.06,
         box: { x: m, y: m, w: innerW, h: titleH },
       }));
       shapes.push(filledRectShape('Rule', 'ink', { x: m, y: ruleY, w: innerW, h: Math.max(3, rulePx * 1.5) }, palette.ink));
 
-      const rowY = ruleY + px(unit * 0.04);
+      const rowY = ruleY + px(unit * 0.042);
       const rowH = h - m - rowY;
       const gap = px(unit * 0.042);
       const leftW = px(innerW * 0.43);
@@ -1092,37 +1147,44 @@ export function layOutDesign(
       const m = px(unit * 0.08);
       const innerW = w - 2 * m;
       const titleSize = px(clamp(unit * 0.06, 46, 102));
-      const bodySize = px(clamp(unit * 0.022, 20, 36));
-      const headerH = px(h * (isTall && copy.meta ? 0.135 : 0.112));
+      const bodySize = px(clamp(unit * 0.023, 21, 38));
+      const titleTrack = -px(titleSize * 0.015);
+      const metaTrack = px(bodySize * 0.12);
+      let headerH = tightTextHeight(copy.title, innerW, titleSize, 1.12, h * 0.14, titleTrack);
 
       if (copy.meta && isTall) {
         // On narrow 9:16 stories, stack Meta above Title so the headline keeps the full width.
-        const metaH = px(bodySize * 1.9);
+        const metaH = tightTextHeight(copy.meta, innerW, bodySize, 1.25, bodySize * 2.4, metaTrack, 'all');
         const titleY = m + metaH + px(unit * 0.014);
+        const th = tightTextHeight(copy.title, innerW, titleSize, 1.12, h * 0.14, titleTrack);
+        headerH = metaH + px(unit * 0.014) + th;
         texts.push(makeText({
           name: 'Meta', role: 'accent', content: copy.meta, fontFamily: bodyFamily, fontSize: bodySize,
-          color: palette.accent, align: 'left', fontWeight: 600, caps: 'all', letterSpacing: px(bodySize * 0.12), lineHeight: 1.25,
+          color: palette.accent, align: 'left', fontWeight: 600, caps: 'all', letterSpacing: metaTrack, lineHeight: 1.25,
           box: { x: m, y: m, w: innerW, h: metaH },
         }));
         texts.push(makeText({
           name: 'Title', role: titleRole, content: copy.title, fontFamily: titleFamily, fontSize: titleSize,
           color: titleColor, align: 'left', bold: design.titleBold, italic: design.titleItalic,
-          letterSpacing: -px(titleSize * 0.015), lineHeight: 1.12,
-          box: { x: m, y: titleY, w: innerW, h: Math.max(titleSize * 1.4, headerH - metaH - px(unit * 0.014)) },
+          letterSpacing: titleTrack, lineHeight: 1.12,
+          box: { x: m, y: titleY, w: innerW, h: th },
         }));
       } else if (copy.meta) {
         const metaW = px(innerW * 0.28);
         const titleW = innerW - metaW - px(unit * 0.03);
+        const th = tightTextHeight(copy.title, titleW, titleSize, 1.12, h * 0.14, titleTrack);
+        const mh = tightTextHeight(copy.meta, metaW, bodySize, 1.35, h * 0.14, metaTrack, 'all');
+        headerH = Math.max(th, mh);
         texts.push(makeText({
           name: 'Title', role: titleRole, content: copy.title, fontFamily: titleFamily, fontSize: titleSize,
           color: titleColor, align: 'left', bold: design.titleBold, italic: design.titleItalic,
-          letterSpacing: -px(titleSize * 0.015), lineHeight: 1.12,
+          letterSpacing: titleTrack, lineHeight: 1.12,
           box: { x: m, y: m, w: titleW, h: headerH },
         }));
         texts.push(makeText({
           name: 'Meta', role: 'accent', content: copy.meta, fontFamily: bodyFamily, fontSize: bodySize,
-          color: palette.accent, align: 'right', fontWeight: 600, caps: 'all', letterSpacing: px(bodySize * 0.12), lineHeight: 1.35,
-          box: { x: m + innerW - metaW, y: m + px(unit * 0.008), w: metaW, h: headerH },
+          color: palette.accent, align: 'right', fontWeight: 600, caps: 'all', letterSpacing: metaTrack, lineHeight: 1.35,
+          box: { x: m + innerW - metaW, y: m + px(unit * 0.006), w: metaW, h: headerH },
         }));
       } else {
         texts.push(makeText({
@@ -1132,13 +1194,13 @@ export function layOutDesign(
         }));
       }
 
-      const photoY = m + headerH + px(unit * 0.026);
-      const footerH = px(Math.max(h * 0.11, bodySize * 3.2));
-      const photoH = Math.max(200, h - m - footerH - px(unit * 0.032) - photoY);
+      const photoY = m + headerH + px(unit * 0.028);
+      const footerH = px(Math.max(h * 0.095, bodySize * 3.1));
+      const photoH = Math.max(200, h - m - footerH - px(unit * 0.034) - photoY);
       pushFrame(0, { x: m, y: photoY, w: innerW, h: photoH }, 'rect');
 
-      const footerY = photoY + photoH + px(unit * 0.032);
-      shapes.push(filledRectShape('Rule', 'rule', { x: m, y: footerY - px(unit * 0.016), w: innerW, h: rulePx }, palette.rule));
+      const footerY = photoY + photoH + px(unit * 0.034);
+      shapes.push(filledRectShape('Rule', 'rule', { x: m, y: footerY - px(unit * 0.017), w: innerW, h: rulePx }, palette.rule));
       texts.push(makeText({
         name: 'Details', role: 'muted', content: copy.body, fontFamily: bodyFamily, fontSize: bodySize,
         color: palette.muted, align: 'left', lineHeight: 1.45,
@@ -1151,27 +1213,28 @@ export function layOutDesign(
       const m = px(unit * 0.09);
       const innerW = w - 2 * m;
       const titleSize = px(clamp(unit * 0.062, 46, 102));
-      const bodySize = px(clamp(unit * 0.023, 22, 38));
+      const bodySize = px(clamp(unit * 0.024, 22, 40));
 
       let top = m;
       if (copy.kicker) {
-        const kh = px(bodySize * 2);
+        const kickerTrack = px(bodySize * 0.16);
+        const kh = tightTextHeight(copy.kicker, innerW, bodySize, 1.2, bodySize * 2.4, kickerTrack, 'all');
         texts.push(makeText({
           name: 'Eyebrow', role: 'accent', content: copy.kicker, fontFamily: bodyFamily, fontSize: bodySize,
-          color: palette.accent, align: 'center', fontWeight: 600, caps: 'all', letterSpacing: px(bodySize * 0.16), lineHeight: 1.2,
+          color: palette.accent, align: 'center', fontWeight: 600, caps: 'all', letterSpacing: kickerTrack, lineHeight: 1.2,
           box: { x: m, y: top, w: innerW, h: kh },
         }));
-        top += kh + px(unit * 0.03);
+        top += kh + px(unit * 0.028);
       }
 
-      const diameter = px(Math.min(innerW * 0.74, h * 0.46));
+      const diameter = px(Math.min(innerW * 0.76, h * 0.48));
       const cx = px((w - diameter) / 2);
       pushFrame(0, { x: cx, y: top, w: diameter, h: diameter }, 'circle');
 
       const titleY = top + diameter + px(unit * 0.056);
       const avail = h - m - titleY;
-      const titleH = px(Math.min(avail * 0.38, titleSize * 1.72));
-      const ruleY = titleY + titleH + px(unit * 0.02);
+      const titleH = tightTextHeight(copy.title, innerW, titleSize, 1.15, avail * 0.42);
+      const ruleY = titleY + titleH + px(unit * 0.022);
       const ruleW = px(unit * 0.09);
       const bodyY = ruleY + px(unit * 0.026);
       const bodyH = Math.max(bodySize * 2.2, h - m - bodyY);
@@ -1196,33 +1259,34 @@ export function layOutDesign(
       const innerW = w - 2 * m;
       shapes.push(strokedRectShape('Border', 'rule', { x: outer, y: outer, w: w - 2 * outer, h: h - 2 * outer }, palette.rule, rulePx));
 
-      const titleSize = px(clamp(unit * 0.066, 48, 112));
+      const titleSize = px(clamp(unit * 0.068, 48, 114));
       const bodySize = px(clamp(unit * 0.026, 22, 44));
 
       let cursor = m;
       if (copy.kicker) {
-        const kh = px(bodySize * 2);
+        const kickerTrack = px(bodySize * 0.14);
+        const kh = tightTextHeight(copy.kicker, innerW, bodySize, 1.2, bodySize * 2.4, kickerTrack, 'all');
         texts.push(makeText({
           name: 'Eyebrow', role: 'accent', content: copy.kicker, fontFamily: bodyFamily, fontSize: bodySize,
-          color: palette.accent, align: 'center', fontWeight: 600, caps: 'all', letterSpacing: px(bodySize * 0.14), lineHeight: 1.2,
+          color: palette.accent, align: 'center', fontWeight: 600, caps: 'all', letterSpacing: kickerTrack, lineHeight: 1.2,
           box: { x: m, y: cursor, w: innerW, h: kh },
         }));
-        cursor += kh + px(unit * 0.022);
+        cursor += kh + px(unit * 0.02);
       }
 
-      const titleH = px(titleSize * 1.55);
+      const titleH = tightTextHeight(copy.title, innerW, titleSize, 1.12, titleSize * 2.4);
       texts.push(makeText({
         name: 'Title', role: titleRole, content: copy.title, fontFamily: titleFamily, fontSize: titleSize,
         color: titleColor, align: 'center', bold: design.titleBold, italic: design.titleItalic, lineHeight: 1.12,
         box: { x: m, y: cursor, w: innerW, h: titleH },
       }));
-      cursor += titleH + px(unit * 0.028);
+      cursor += titleH + px(unit * 0.026);
 
       const ruleW = px(innerW * 0.24);
       shapes.push(filledRectShape('Rule', 'rule', { x: px((w - ruleW) / 2), y: cursor, w: ruleW, h: rulePx }, palette.rule));
-      cursor += px(unit * 0.068);
+      cursor += px(unit * 0.064);
 
-      const metaReserve = copy.meta ? px(bodySize * 2.8) : 0;
+      const metaReserve = copy.meta ? px(bodySize * 2.6) : 0;
       const bodyH = Math.max(bodySize * 6, h - m - metaReserve - cursor);
       texts.push(makeText({
         name: 'Courses', role: 'ink', content: copy.body, fontFamily: bodyFamily, fontSize: bodySize,
@@ -1243,9 +1307,9 @@ export function layOutDesign(
     case 'bold-typo-sign': {
       const m = px(unit * 0.095);
       const innerW = w - 2 * m;
-      // Keep the editorial title ceiling within narrow 9:16 width for long compound words while preserving poster punch.
-      const titleSize = px(clamp(unit * (design.titleAccent ? 0.165 : 0.068), 52, 280));
-      const bodySize = px(clamp(unit * 0.025, 22, 42));
+      // Preserve bold poster scale on sale signs and give editorial notes strong presence while auto-fitting German compounds.
+      const titleSize = px(clamp(unit * (design.titleAccent ? 0.175 : 0.086), 54, 290));
+      const bodySize = px(clamp(unit * 0.026, 22, 44));
 
       // Subtle vertical accent bar along the left margin gives quiet architectural structure.
       shapes.push(filledRectShape('Accent Bar', 'accent', { x: m, y: m, w: Math.max(5, px(unit * 0.006)), h: px(unit * 0.11) }, palette.accent));
@@ -1258,8 +1322,8 @@ export function layOutDesign(
         }));
       }
 
-      const titleY = px(h * 0.34);
-      const titleH = px(h * 0.3);
+      const titleY = px(h * 0.33);
+      const titleH = px(h * 0.34);
       const ruleY = h - m - px(bodySize * 5.2);
       const bodyY = ruleY + px(unit * 0.035);
       const bodyH = Math.max(bodySize * 3, h - m - bodyY);

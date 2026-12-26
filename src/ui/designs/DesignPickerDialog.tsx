@@ -18,12 +18,14 @@ import {
   type DesignColorSet,
   type DesignColorSetId,
 } from '@/lib/design/designColorSets';
+import { isDesignDocument } from '@/lib/design/designLayerRoles';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { NewFromDesign } from '@/ui/icons/glyphs/file';
 import { Dialog, Tooltip } from '@/ui/primitives';
+import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { choiceCard } from '@/ui/primitives/choiceCard';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -37,13 +39,14 @@ import { DesignDrawing, type DesignFramePhotoOverride } from './DesignDrawing';
 import {
   decodePreviewDataUrlForForeignFile,
   designSamplePhotoUrl,
+  pixelsToDataUrl,
   readPhotoColorSetFromBlob,
   readPhotoColorSetFromUrl,
 } from './designSamplePhotos';
 
 const WIDTH_CLASS = 'w-[min(1060px,calc(100vw-24px))]';
 const PHOTO_ACCEPT = 'image/*,.avif,.heic,.heif,.hif,.tif,.tiff';
-const PREVIEW_BOX = { w: 348, h: 304 };
+const PREVIEW_BOX = { w: 348, h: 256 };
 const PROGRESS_SHOW_DELAY_MS = 1000;
 
 const COPY = {
@@ -55,8 +58,9 @@ const COPY = {
   choosePhoto: 'Choose Photo…',
   replaceFrame: (index: number) => `Photo ${index.toString()}`,
   resetPhotos: 'Reset',
-  openPhotos: 'Open photos',
-  dropHint: 'Opens as live layers. Click words to edit, or drop photos into frames.',
+  openPhotos: 'Open',
+  dropHint: 'Opens as live layers. Double-click words to edit, or drop photos here.',
+  textOnlyHint: 'Opens as live layers. Double-click any text to edit.',
   create: 'Create',
   creating: 'Creating…',
   cancel: 'Cancel',
@@ -92,27 +96,16 @@ interface SubmitRun {
   readonly end: () => void;
 }
 
+/** Open photo tabs (excluding designs already created from this picker, so cards do not clutter photo picks). */
 function readOpenTabPhotos(): readonly OpenTabPhoto[] {
   return useDocumentTabsStore.getState().tabs
-    .filter((tab) => tab.session?.document)
+    .filter((tab) => tab.session?.document && !isDesignDocument(tab.session.document))
     .slice(0, 8)
     .map((tab) => ({ id: tab.id, name: tab.displayTitle ?? tab.title, url: tab.preview ?? null }));
 }
 
 function isImageFile(file: File): boolean {
   return file.type.startsWith('image/') || /\.(?:avif|heic|heif|hif|tiff?|jpe?g|png|webp)$/iu.test(file.name);
-}
-
-function pixelsToDataUrl(rgba: Uint8Array, width: number, height: number): string | null {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext('2d', { colorSpace: 'srgb' });
-  if (!context) return null;
-  const copy = new Uint8ClampedArray(width * height * 4);
-  copy.set(rgba.subarray(0, copy.length));
-  context.putImageData(new ImageData(copy, width, height), 0, 0);
-  return canvas.toDataURL('image/png');
 }
 
 /** Three-tone split swatch representing a design color set (paper ground, ink, accent). */
@@ -258,7 +251,7 @@ function DesignPickerBody({ firstRef, formId, initialOpenTabs, onBeginSubmit, on
 
   const primaryPhotoSource = useMemo<{ readonly blob?: Blob; readonly url: string | null }>(() => {
     if (!hasPhotos) return { url: null };
-    const custom = customPhotos[0] ?? Object.values(customPhotos)[0];
+    const custom = customPhotos[0] ?? (design.photos.length > 1 ? customPhotos[1] : undefined);
     if (custom) {
       // Use the preview data URL for foreign formats (TIFF/HEIC) once decoded; use the File directly for browser formats.
       if (custom.file && custom.url?.startsWith('blob:')) return { blob: custom.file, url: custom.url };
@@ -304,9 +297,8 @@ function DesignPickerBody({ firstRef, formId, initialOpenTabs, onBeginSubmit, on
   const pickDesign = (next: DesignSpec) => {
     setDesignId(next.id);
     setSizeId(next.sizes[0]);
-    setColorSetId(next.defaultColorSet);
+    setColorSetId((current) => (current === 'from-photo' && next.photos.length > 0 ? 'from-photo' : next.defaultColorSet));
     setTargetFrame(0);
-    setCustomPhotos({});
   };
 
   const assignFiles = (files: readonly File[], startIndex: number) => {
@@ -376,10 +368,9 @@ function DesignPickerBody({ firstRef, formId, initialOpenTabs, onBeginSubmit, on
     const run = onBeginSubmit();
     try {
       const resolvedPhotos: Record<number, DesignPhotoReplacement> = {};
-      const entries = Object.entries(customPhotos);
-      for (let i = 0; i < entries.length; i += 1) {
-        const [key, entry] = entries[i]!;
-        const index = Number(key);
+      for (let index = 0; index < design.photos.length; index += 1) {
+        const entry = customPhotos[index];
+        if (!entry) continue;
         if (entry.file) {
           resolvedPhotos[index] = { file: entry.file, name: entry.name };
         } else if (entry.tabId) {
@@ -430,7 +421,7 @@ function DesignPickerBody({ firstRef, formId, initialOpenTabs, onBeginSubmit, on
     }
     return out;
   }, [customPhotos]);
-  const hasCustomPhotos = Object.keys(customPhotos).length > 0;
+  const hasCustomPhotos = design.photos.some((_, index) => Boolean(customPhotos[index]));
   const activeSlot = design.photos.length > 0 ? targetFrame % design.photos.length : 0;
 
   return (
@@ -470,7 +461,7 @@ function DesignPickerBody({ firstRef, formId, initialOpenTabs, onBeginSubmit, on
         </div>
 
         <div
-          className="grid max-h-[504px] grid-cols-3 gap-2.5 overflow-y-auto pr-1 [scrollbar-gutter:stable]"
+          className="grid h-[476px] grid-cols-3 content-start gap-2.5 overflow-y-auto pr-1 [scrollbar-gutter:stable]"
           data-design-gallery=""
         >
           {visibleDesigns.map((entry) => (
@@ -485,10 +476,10 @@ function DesignPickerBody({ firstRef, formId, initialOpenTabs, onBeginSubmit, on
       </div>
 
       {/* Right pane: live interactive preview + size + color sets + photo replacement */}
-      <div className="flex min-w-0 flex-col gap-3.5">
+      <div className="flex min-w-0 flex-col gap-3">
         <div
           aria-label="Design preview"
-          className={'grid place-items-center rounded-floating bg-canvas p-3 ' + (fileOver ? 'outline outline-2 outline-offset-2 outline-accent' : '')}
+          className={'grid place-items-center rounded-floating bg-canvas p-2.5 ' + (fileOver ? 'outline outline-2 outline-offset-2 outline-accent' : '')}
           data-design-preview=""
           onDragLeave={() => setFileOver(false)}
           onDragOver={(event) => {
@@ -498,7 +489,7 @@ function DesignPickerBody({ firstRef, formId, initialOpenTabs, onBeginSubmit, on
           }}
           onDrop={onDrop}
           role="group"
-          style={{ height: PREVIEW_BOX.h + 24 }}
+          style={{ height: PREVIEW_BOX.h + 20 }}
         >
           <div
             className="overflow-hidden shadow-[0_2px_10px_rgba(0,0,0,0.22)]"
@@ -517,7 +508,7 @@ function DesignPickerBody({ firstRef, formId, initialOpenTabs, onBeginSubmit, on
 
         <div className="space-y-1.5">
           <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.size}</div>
-          <div aria-label={COPY.size} className="grid grid-cols-3 gap-1.5" role="group">
+          <div aria-label={COPY.size} className={`grid ${design.sizes.length === 2 ? 'grid-cols-2' : 'grid-cols-3'} gap-1.5`} role="group">
             {design.sizes.map((id) => {
               const preset = designSizePreset(id);
               const chosen = id === activeSizeId;
@@ -525,7 +516,7 @@ function DesignPickerBody({ firstRef, formId, initialOpenTabs, onBeginSubmit, on
               return (
                 <button
                   aria-pressed={chosen}
-                  className={'flex h-11 min-w-0 items-center justify-center gap-2 rounded-floating px-2 ' + choiceCard(chosen)}
+                  className={'flex h-10 min-w-0 items-center justify-center gap-2 rounded-floating px-2 ' + choiceCard(chosen)}
                   data-design-size={id}
                   data-dialog-choice=""
                   key={id}
@@ -593,7 +584,7 @@ function DesignPickerBody({ firstRef, formId, initialOpenTabs, onBeginSubmit, on
             <div className="flex flex-wrap items-center gap-1.5">
               {design.photos.length === 1 ? (
                 <button
-                  className={DIALOG_CANCEL_BUTTON_CLASS + ' inline-flex items-center gap-1.5'}
+                  className={BUTTON_SECONDARY}
                   onClick={() => openPickerForFrame(0)}
                   type="button"
                 >
@@ -603,8 +594,7 @@ function DesignPickerBody({ firstRef, formId, initialOpenTabs, onBeginSubmit, on
               ) : (
                 design.photos.map((_, index) => (
                   <button
-                    className={DIALOG_CANCEL_BUTTON_CLASS + ' inline-flex items-center gap-1.5'
-                      + (activeSlot === index ? ' ring-1 ring-inset ring-accent' : '')}
+                    className={BUTTON_SECONDARY + (activeSlot === index ? ' ring-1 ring-inset ring-accent' : '')}
                     data-design-slot-button={index}
                     key={index}
                     onClick={() => openPickerForFrame(index)}
@@ -616,22 +606,25 @@ function DesignPickerBody({ firstRef, formId, initialOpenTabs, onBeginSubmit, on
                 ))
               )}
               {openTabs.length > 0 ? (
-                <div aria-label={COPY.openPhotos} className="ml-auto flex items-center gap-1" role="group">
-                  {openTabs.slice(0, 4).map((tab) => (
-                    <Tooltip content={`Use ${tab.name} in ${design.photos.length > 1 ? COPY.replaceFrame(activeSlot + 1) : 'photo'}`} key={tab.id} side="top">
-                      <button
-                        aria-label={`Use ${tab.name}`}
-                        className="focus-ring grid h-7 w-7 place-items-center overflow-hidden rounded bg-control-fill text-[10px] font-medium text-secondary ring-1 ring-inset ring-border hover:ring-accent"
-                        data-design-open-tab={tab.id}
-                        onClick={() => assignOpenTab(tab)}
-                        type="button"
-                      >
-                        {tab.url
-                          ? <img alt="" className="block h-full w-full object-cover" draggable={false} src={tab.url} />
-                          : <span aria-hidden="true" className="truncate px-0.5">{tab.name.slice(0, 2).toUpperCase()}</span>}
-                      </button>
-                    </Tooltip>
-                  ))}
+                <div aria-label="Open photos" className="ml-auto flex items-center gap-1.5" role="group">
+                  <span className="text-[11px] text-muted">{COPY.openPhotos}</span>
+                  <div className="flex items-center gap-1">
+                    {openTabs.slice(0, 4).map((tab) => (
+                      <Tooltip content={`Use ${tab.name} in ${design.photos.length > 1 ? COPY.replaceFrame(activeSlot + 1) : 'photo'}`} key={tab.id} side="top">
+                        <button
+                          aria-label={`Use ${tab.name}`}
+                          className="focus-ring grid h-7 w-7 place-items-center overflow-hidden rounded bg-control-fill text-[10px] font-medium text-secondary ring-1 ring-inset ring-border hover:ring-accent"
+                          data-design-open-tab={tab.id}
+                          onClick={() => assignOpenTab(tab)}
+                          type="button"
+                        >
+                          {tab.url
+                            ? <img alt="" className="block h-full w-full object-cover" draggable={false} src={tab.url} />
+                            : <span aria-hidden="true" className="truncate px-0.5">{tab.name.slice(0, 2).toUpperCase()}</span>}
+                        </button>
+                      </Tooltip>
+                    ))}
+                  </div>
                 </div>
               ) : null}
             </div>
@@ -652,7 +645,7 @@ function DesignPickerBody({ firstRef, formId, initialOpenTabs, onBeginSubmit, on
           </div>
         ) : null}
 
-        <p className="mt-auto text-[11px] leading-4 text-secondary">{COPY.dropHint}</p>
+        <p className="mt-auto text-[11px] leading-4 text-secondary">{hasPhotos ? COPY.dropHint : COPY.textOnlyHint}</p>
       </div>
     </form>
   );

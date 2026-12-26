@@ -3,11 +3,8 @@ import type { DesignPalette } from '@/lib/design/designColorSets';
 import { newDesignRoleLayerId } from '@/lib/design/designLayerRoles';
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { decodeImageInWorker, unpackDecodedImageSurface } from '@/lib/image/decodeWorkerClient';
-import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
-import { toBrowserDecodableImageFile } from '@/lib/image/foreignImageFormat';
-import { isTiffSignature } from '@/lib/image/openableImageFile';
 import { coveringPlacement, newPhotoFrameShapeId } from '@/lib/layer/photoFrame';
-import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { planNewPointTextLayerV1 } from '@/lib/text/pointTextSourcePlan';
 import { renderTextToPixels } from '@/lib/text/text';
 import { drawnOnPhoto, planNewShapeLayer } from '@/lib/vector/shapeSourcePlan';
@@ -22,7 +19,7 @@ import { createSourceLayerPixels } from '@/state/sourceLayerPixels';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { collagePhotoSize } from '@/ui/dialogs/collagePhotoFit';
 
-import { readDesignSamplePhotoBlob, readPhotoColorSetFromUrl } from './designSamplePhotos';
+import { prepareImageFileForDecode, readDesignSamplePhotoBlob, readPhotoColorSetFromUrl } from './designSamplePhotos';
 
 export interface DesignPhotoReplacement {
   readonly file: Blob;
@@ -144,50 +141,26 @@ async function decodePhotoForFrame(
   maxTextureSize: number,
   signal?: AbortSignal,
 ): Promise<DecodedFramePhoto> {
-  throwIfAborted(signal);
-  const rawFile = blob instanceof File ? blob : new File([blob], name, { type: blob.type || 'image/jpeg' });
-  const browserFile = await toBrowserDecodableImageFile(rawFile, { systemImage: getPlatformHost().image });
-  throwIfAborted(signal);
+  const prepared = await prepareImageFileForDecode(blob, name, signal);
+  if (!prepared) throw new Error(`Could not read “${name}”.`);
 
-  const head = browserFile.size >= 4 ? new Uint8Array(await browserFile.slice(0, 4).arrayBuffer()) : new Uint8Array();
-  throwIfAborted(signal);
-  const tiff = isTiffSignature(head);
-  let bytes: Uint8Array | undefined;
-  let natural = await probeImageDimensionsFast(browserFile);
-  throwIfAborted(signal);
-
-  if (!natural && tiff) {
-    bytes = new Uint8Array(await browserFile.arrayBuffer());
-    throwIfAborted(signal);
-    const { readTiffDimensions } = await import('@/lib/image/tiffDecoder');
-    natural = readTiffDimensions(bytes);
-  }
-  if (!natural && typeof createImageBitmap === 'function') {
-    const probeBitmap = await createImageBitmap(browserFile, { imageOrientation: 'from-image' });
-    natural = { width: probeBitmap.width, height: probeBitmap.height };
-    probeBitmap.close();
-  }
-  if (!natural || natural.width <= 0 || natural.height <= 0) {
-    throw new Error(`Could not read “${name}”.`);
-  }
-
-  const fitted = collagePhotoSize({ w: natural.width, h: natural.height }, { w: frameBox.w, h: frameBox.h });
+  const fitted = collagePhotoSize({ w: prepared.width, h: prepared.height }, { w: frameBox.w, h: frameBox.h });
   const target = clampToMaxEdge(fitted.w, fitted.h, maxTextureSize);
-  const resized = target.w !== natural.width || target.h !== natural.height;
+  const resized = target.w !== prepared.width || target.h !== prepared.height;
   const request = {
-    file: browserFile,
+    file: prepared.file,
     width: target.w,
     height: target.h,
     resized,
     preview: false,
-    ...(bytes ? { bytes } : {}),
+    ...(prepared.bytes ? { bytes: prepared.bytes } : {}),
   };
 
   let surface = await decodeImageInWorker(request);
   throwIfAborted(signal);
   if (!surface) {
     const { decodeImageSurface } = await import('@/lib/image/decodeImageSurface');
-    surface = unpackDecodedImageSurface(await decodeImageSurface(request, bytes));
+    surface = unpackDecodedImageSurface(await decodeImageSurface(request, prepared.bytes));
     throwIfAborted(signal);
   }
 
@@ -484,6 +457,11 @@ export async function createDesignDocument({
         tab.id === tabsState.activeTabId ? { ...tab, title: design.name, displayTitle: design.name } : tab
       ));
       tabsState.publish(updatedTabs, tabsState.activeTabId);
+    }
+    // Show Layers and the bottom color/text bar instead of photo-retouching Ask suggestions when coming from a photo tab.
+    const ask = useAgentWorkspaceStore.getState();
+    if (ask.open && ask.surface === 'ask' && !ask.liveRunGuard && !ask.editorPanelsVisible) {
+      useAgentWorkspaceStore.setState({ editorPanelsVisible: true });
     }
     actions.fitToWindow();
     useEditorStore.getState().setActiveTool('move');

@@ -101,7 +101,7 @@ export function DesignColorStrip() {
   const { activeId, applySet, sets } = useDesignColorSets();
 
   return (
-    <div aria-label="Design colors" className="flex items-center gap-1 px-0.5" data-design-color-strip="" role="group">
+    <div aria-label="Design colors" className="mr-0.5 flex items-center gap-1 border-r border-hairline pl-0.5 pr-1.5" data-design-color-strip="" role="group">
       {sets.map((set) => {
         const active = set.id === activeId;
         return (

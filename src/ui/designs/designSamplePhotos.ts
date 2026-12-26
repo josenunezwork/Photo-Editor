@@ -146,15 +146,15 @@ export function readPhotoColorSetFromUrl(url: string): Promise<DesignColorSet> {
   return pending;
 }
 
-function pixelsToDataUrl(pixels: { readonly width: number; readonly height: number; readonly data: Uint8Array }): string | null {
+export function pixelsToDataUrl(rgba: Uint8Array, width: number, height: number): string | null {
   const canvas = document.createElement('canvas');
-  canvas.width = pixels.width;
-  canvas.height = pixels.height;
+  canvas.width = width;
+  canvas.height = height;
   const context = canvas.getContext('2d', { colorSpace: 'srgb' });
   if (!context) return null;
-  const copy = new Uint8ClampedArray(pixels.width * pixels.height * 4);
-  copy.set(pixels.data.subarray(0, copy.length));
-  context.putImageData(new ImageData(copy, pixels.width, pixels.height), 0, 0);
+  const copy = new Uint8ClampedArray(width * height * 4);
+  copy.set(rgba.subarray(0, copy.length));
+  context.putImageData(new ImageData(copy, width, height), 0, 0);
   return canvas.toDataURL('image/png');
 }
 
@@ -168,37 +168,71 @@ function bitmapToDataUrl(bitmap: CanvasImageSource, width: number, height: numbe
   return canvas.toDataURL('image/png');
 }
 
+export interface PreparedImageDecode {
+  readonly file: File;
+  readonly width: number;
+  readonly height: number;
+  readonly bytes?: Uint8Array;
+}
+
+/**
+ * Converts HEIC/HEIF/HIF when needed and probes natural dimensions (including TIFF headers)
+ * before handing the file to the off-thread image worker.
+ */
+export async function prepareImageFileForDecode(
+  blob: Blob,
+  name: string,
+  signal?: AbortSignal,
+): Promise<PreparedImageDecode | null> {
+  const checkAbort = () => { if (signal?.aborted) throw new DOMException('Aborted', 'AbortError'); };
+  checkAbort();
+  const rawFile = blob instanceof File ? blob : new File([blob], name, { type: blob.type || 'image/jpeg' });
+  const file = await toBrowserDecodableImageFile(rawFile, { systemImage: getPlatformHost().image });
+  checkAbort();
+  const head = file.size >= 4 ? new Uint8Array(await file.slice(0, 4).arrayBuffer()) : new Uint8Array();
+  checkAbort();
+  const tiff = isTiffSignature(head);
+  let bytes: Uint8Array | undefined;
+  let dims = await probeImageDimensionsFast(file);
+  checkAbort();
+  if (!dims && tiff) {
+    bytes = new Uint8Array(await file.arrayBuffer());
+    checkAbort();
+    const { readTiffDimensions } = await import('@/lib/image/tiffDecoder');
+    dims = readTiffDimensions(bytes);
+  }
+  if (!dims && typeof createImageBitmap === 'function') {
+    const probeBitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    dims = { width: probeBitmap.width, height: probeBitmap.height };
+    probeBitmap.close();
+  }
+  if (!dims || dims.width <= 0 || dims.height <= 0) return null;
+  return { file, width: dims.width, height: dims.height, ...(bytes ? { bytes } : {}) };
+}
+
 /**
  * Decodes a browser-unreadable image (such as TIFF or HEIC) in the image worker into a small preview data URL
  * so the picker preview and `From Photo` palette work even for non-browser formats.
  */
 export async function decodePreviewDataUrlForForeignFile(file: File, maxEdge = 480): Promise<string | null> {
   try {
-    const browserFile = await toBrowserDecodableImageFile(file, { systemImage: getPlatformHost().image });
-    const head = browserFile.size >= 4 ? new Uint8Array(await browserFile.slice(0, 4).arrayBuffer()) : new Uint8Array();
-    const tiff = isTiffSignature(head);
-    const bytes = tiff ? new Uint8Array(await browserFile.arrayBuffer()) : undefined;
-    const probed = await probeImageDimensionsFast(browserFile);
-    let dims = probed;
-    if (!dims && tiff && bytes) {
-      const { readTiffDimensions } = await import('@/lib/image/tiffDecoder');
-      dims = readTiffDimensions(bytes);
-    }
-    if (!dims && typeof createImageBitmap === 'function') {
-      const probeBitmap = await createImageBitmap(browserFile, { imageOrientation: 'from-image' });
-      dims = { width: probeBitmap.width, height: probeBitmap.height };
-      probeBitmap.close();
-    }
-    if (!dims || dims.width <= 0 || dims.height <= 0) return null;
+    const prepared = await prepareImageFileForDecode(file, file.name);
+    if (!prepared) return null;
+    const scale = Math.min(1, maxEdge / Math.max(prepared.width, prepared.height));
+    const width = Math.max(1, Math.round(prepared.width * scale));
+    const height = Math.max(1, Math.round(prepared.height * scale));
+    const resized = width !== prepared.width || height !== prepared.height;
 
-    const scale = Math.min(1, maxEdge / Math.max(dims.width, dims.height));
-    const width = Math.max(1, Math.round(dims.width * scale));
-    const height = Math.max(1, Math.round(dims.height * scale));
-    const resized = width !== dims.width || height !== dims.height;
-
-    const surface = await decodeImageInWorker({ file: browserFile, width, height, resized, preview: true, bytes });
+    const surface = await decodeImageInWorker({
+      file: prepared.file,
+      width,
+      height,
+      resized,
+      preview: true,
+      ...(prepared.bytes ? { bytes: prepared.bytes } : {}),
+    });
     if (!surface) return null;
-    if (surface.pixels) return pixelsToDataUrl(surface.pixels);
+    if (surface.pixels) return pixelsToDataUrl(surface.pixels.data, surface.pixels.width, surface.pixels.height);
     const bitmap = surface.bitmap;
     try {
       return bitmapToDataUrl(bitmap as CanvasImageSource, width, height);
