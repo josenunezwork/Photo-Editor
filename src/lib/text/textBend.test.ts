@@ -70,9 +70,11 @@ describe('text bend', () => {
 
     // An open stroke drawn right-to-left flips automatically so words read upright left-to-right.
     const reversed: VectorPath = { subpaths: [{ closed: false, anchors: [{ x: 400, y: 120 }, { x: 100, y: 120 }] }] };
-    const built = buildTextPathBend(reversed, 120, { width: 800, height: 600 })!;
-    expect(built.bend.flip).toBe(true);
+    const built = buildTextPathBend(reversed, { letters: 8, fontSize: 26 }, { w: 800, h: 600 })!;
+    expect(built).toMatchObject({ position: { x: 100, y: 120 }, fontSize: 26, bend: { flip: true } });
     expect(built.bend.start).toBeGreaterThan(0.2);
+    // Words too large for a short line are made small enough to stand on it.
+    expect(buildTextPathBend(reversed, { letters: 8, fontSize: 200 }, { w: 800, h: 600 })!.fontSize).toBeLessThan(60);
 
     // Long text on a closed loop stops before hitting its own first letter.
     const [looped] = placeTextOnPath({ style: 'path', path: squareLoop, start: 0 }, [line(40, 25)], { x: 0, y: 0 }, 24);

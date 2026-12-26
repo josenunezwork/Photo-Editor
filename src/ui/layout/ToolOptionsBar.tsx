@@ -236,25 +236,20 @@ export function ToolOptionsBar() {
   const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
   const heldCombineMode = useHeldCombineMode();
   const activeLayer = activeLayerOf(document);
-  const activePenDraft = useActivePenDraft();
-  const pathLayerForText = activeLayer?.vector?.shapes.some((shape) => shape.path.subpaths.some((sub) => sub.anchors.length >= 2)) && document && !layerHasLockedAncestry(document, activeLayer)
-    ? activeLayer : null;
-  const warmTextOnPath = () => { void import('@/lib/text/textOnPath'); };
-  const putTextOnCurrentPath = () => {
-    if (!document) return;
-    const draft = activeTool === 'pen' ? activePenDraft : null;
-    const layerTarget = pathLayerForText;
-    if (!draft && !layerTarget) return;
-    inlineTextDraftAdmission(actions).runEdit(() => {
-      void import('@/lib/text/textOnPath').then(({ putTextOnPath }) => {
-        const liveDoc = useEditorStore.getState().document;
-        if (!liveDoc) return;
-        const draftPath = draft ? draft.take() : null;
-        if (!draftPath && !layerTarget) return;
-        putTextOnPath({ color: foregroundColor, document: liveDoc, draftPath, layer: draftPath ? null : layerTarget });
-      });
-    });
-  };
+  const penDraft = useActivePenDraft();
+  const drawnPath = activeTool === 'pen' ? penDraft : null, pathLayer = activeLayer?.vector ? activeLayer : null;
+  const putTextOnPath = () => inlineTextDraftAdmission(actions).runEdit(() => {
+    void import('@/lib/text/textOnPath').then((onPath) => {
+      const path = drawnPath ? drawnPath.read() : pathLayer && onPath.pathOnPhoto(pathLayer);
+      const added = path && onPath.putTextOnPath(path, foregroundColor);
+      if (!added) return;
+      drawnPath?.clear();
+      // Its words are chosen, so typing replaces them.
+      actions?.editActiveTextOnCanvas?.(added.documentId, added.layerId);
+    }, () => actions?.showToast(toolOptionsBarCopy.textOnPath.notLoaded, 'error'));
+  });
+  const textOnPathButton = drawnPath || pathLayer
+    ? <button className={GHOST_OPTION_BUTTON_CLASS} onClick={putTextOnPath} title={toolOptionsBarCopy.textOnPath.tooltip} type="button">{toolOptionsBarCopy.textOnPath.label}</button> : null;
   const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
   const hasDocument = document !== null;
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
@@ -1270,11 +1265,7 @@ export function ToolOptionsBar() {
               onCommit={() => { if (!inlineTextStyle) layerEdit.end(); }}
               onReturnFocus={inlineTextStyle ? () => actions?.focusInlineText?.() : undefined}
             />
-          ) : pathLayerForText ? (
-            <button className={GHOST_OPTION_BUTTON_CLASS} onClick={putTextOnCurrentPath} onFocus={warmTextOnPath} onMouseEnter={warmTextOnPath} title="Create text that follows the selected path" type="button">
-              Put Text on This Path
-            </button>
-          ) : null,
+          ) : textOnPathButton,
           readableControl: inlineTextStyle || selectedTextLayer
             ? <ReadableTextOption draft={inlineTextStyle !== null} layerId={inlineTextScope?.layerId ?? selectedTextLayer?.id} readable={readable} text={inlineTextStyle ?? selectedTextLayer?.text} /> : null,
           styleMenu: <TextStyleMenu active={textStyleWorn} custom={customTextStylePresets} document={document} layer={selectedTextLayer}
@@ -1419,11 +1410,7 @@ export function ToolOptionsBar() {
           ) : activeTool === 'shape' && options.shapeKind === 'line' && (
             <LineHeadsSegment onChange={(shapeLineHeads) => updateToolOptions({ shapeLineHeads })} value={options.shapeLineHeads} />
           )}
-          {(activeTool === 'pen' && (activePenDraft || pathLayerForText)) || (activeTool === 'shape' && pathLayerForText) ? (
-            <button className={GHOST_OPTION_BUTTON_CLASS} onClick={putTextOnCurrentPath} onFocus={warmTextOnPath} onMouseEnter={warmTextOnPath} title={activeTool === 'shape' ? "Create text that follows this shape's outline" : 'Create text that follows this path'} type="button">
-              Put Text on This Path
-            </button>
-          ) : null}
+          {activeTool === 'pen' ? textOnPathButton : null}
           {/* Each paint is one thing: its switch, then its color. A line is always a stroke, so it has no switches. */}
           {drawsLine ? null : (
             <div className="flex items-center gap-2">

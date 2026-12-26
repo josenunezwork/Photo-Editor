@@ -167,12 +167,8 @@ export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutC
   const bend = activeTextBend(liveText);
   const bentStops = useMemo(() => (bend ? placeTextBendStops(bend, layout, { x: text.x, y: text.y }) : null), [bend, layout, text.x, text.y]);
   const bentBox = useMemo(() => {
-    if (!bend) return null;
-    const ink = measureTextInkBounds(liveText, 4);
-    if (ink) {
-      return { x: ink.left - text.x, y: ink.top - text.y, w: Math.max(1, ink.right - ink.left), h: Math.max(1, ink.bottom - ink.top) };
-    }
-    return null;
+    const ink = bend ? measureTextInkBounds(liveText, 4) : null;
+    return ink && { x: ink.left - text.x, y: ink.top - text.y, w: Math.max(1, ink.right - ink.left), h: Math.max(1, ink.bottom - ink.top) };
   }, [bend, liveText, text.x, text.y]);
   const box = bentBox ?? frame;
   const width = text.boxWidth ?? frame.w + Math.min(0, frame.x);
@@ -281,25 +277,15 @@ export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutC
     const { x, y } = sourcePoint;
     if (empty) return { stop: layout.editingLines[0]!.caretStops[0]!, line: { ...layout.editingLines[0]!, start: 0, end: 0, paintEnd: 0 } };
     if (bentStops) {
-      let bestDist = Infinity;
+      // Bent words: the caret place whose middle is nearest to the press.
+      let nearest = Infinity;
       let best: { stop: CaretStop; line: TextEditingLayout['editingLines'][number] } | null = null;
-      for (let lineIndex = 0; lineIndex < visibleLines.length; lineIndex += 1) {
-        const line = visibleLines[lineIndex]!;
-        const places = bentStops[lineIndex];
-        if (!places) continue;
-        const mid = line.ascent * 0.5;
-        for (let stopIndex = 0; stopIndex < line.caretStops.length; stopIndex += 1) {
-          const place = places[stopIndex];
-          if (!place) continue;
-          const cx = place.x - text.x + mid * Math.sin(place.angle);
-          const cy = place.y - text.y - mid * Math.cos(place.angle);
-          const dist = Math.hypot(x - cx, y - cy);
-          if (dist < bestDist) {
-            bestDist = dist;
-            best = { stop: line.caretStops[stopIndex]!, line };
-          }
-        }
-      }
+      visibleLines.forEach((line, lineIndex) => bentStops[lineIndex]?.forEach((place, stopIndex) => {
+        const stop = line.caretStops[stopIndex];
+        const up = line.ascent * 0.5;
+        const away = Math.hypot(x - (place.x - text.x + up * Math.sin(place.angle)), y - (place.y - text.y - up * Math.cos(place.angle)));
+        if (stop && away < nearest) { nearest = away; best = { stop, line }; }
+      }));
       if (best) return best;
     }
     // Hit-test against the measured line boxes rather than dividing by a
@@ -396,28 +382,27 @@ export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutC
     }
   };
   const selectionBand = inlineTextSelectionBand(text.color, inputFocused);
-  const selectionRects = (() => {
+  const selectionRects = ((): Array<{ left: number; top: number; height: number; width: number; turn?: { transform: string; transformOrigin: string } }> => {
     const start = Math.min(selection.anchor, selection.focus); const end = Math.max(selection.anchor, selection.focus);
-    if (start === end) return [] as Array<{ left: number; top: number; height: number; width: number; angle?: number; originY?: number }>;
+    if (start === end) return [];
     return visibleLines.flatMap((line, lineIndex) => {
       const from = Math.max(start, line.start); const to = Math.min(end, line.end);
       if (from >= to) return [];
       const places = bentStops?.[lineIndex];
       if (places) {
-        const picked: Array<{ x: number; y: number }> = [];
-        for (let i = 0; i < line.caretStops.length; i += 1) {
-          const stop = line.caretStops[i]!;
-          if (stop.offset >= from && stop.offset <= to && places[i]) picked.push(places[i]!);
-        }
-        const bands: Array<{ left: number; top: number; height: number; width: number; angle?: number; originY?: number }> = [];
-        for (let i = 0; i < picked.length - 1; i += 1) {
-          const a = picked[i]!, b = picked[i + 1]!;
-          const dx = b.x - a.x, dy = b.y - a.y;
-          const segW = Math.hypot(dx, dy);
-          if (segW < 0.25) continue;
-          bands.push({ left: a.x - text.x, top: a.y - text.y - line.ascent, height: line.height, width: segW + 0.75, angle: Math.atan2(dy, dx), originY: line.ascent });
-        }
-        return bands;
+        // Bent words: one short band from each caret place to the next, each turned as the line runs there.
+        const marks = places.filter((_place, index) => { const offset = line.caretStops[index]?.offset ?? -1; return offset >= from && offset <= to; });
+        return marks.slice(1).flatMap((next, index) => {
+          const previous = marks[index]!;
+          // Words written from right to left run against the line.
+          const against = (next.x - previous.x) * Math.cos(next.angle) + (next.y - previous.y) * Math.sin(next.angle) < 0;
+          const [a, b] = against ? [next, previous] : [previous, next];
+          const across = Math.hypot(b.x - a.x, b.y - a.y);
+          return across < 0.25 ? [] : [{
+            left: a.x - text.x, top: a.y - text.y - line.ascent, height: line.height, width: across + 0.75,
+            turn: { transform: `rotate(${Math.atan2(b.y - a.y, b.x - a.x).toString()}rad)`, transformOrigin: `0px ${line.ascent.toString()}px` },
+          }];
+        });
       }
       const a = positionForOffset(layout, text, from, line.start === from ? 'downstream' : selection.anchorAffinity); const b = positionForOffset(layout, text, to, line.end === to ? 'upstream' : selection.focusAffinity);
       return [{ left: Math.min(a.x, b.x), top: line.top, height: line.height, width: Math.max(2, Math.abs(b.x - a.x)) }];
@@ -521,16 +506,11 @@ export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutC
     <div className="absolute" data-inline-text-box="true" style={{ left: -box.x * zoom, top: -box.y * zoom, width: width * zoom, height: height * zoom }}>
     <div className="relative" style={{ width, height, transform: 'scale(' + zoom.toString() + ')', transformOrigin: '0 0' }}>
     <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ overflow: layout.clipped && !bend ? 'hidden' : 'visible' }} data-inline-text-layout-preview="true">
-      {selectionRects.map((rect, index) => <span className="absolute" data-inline-text-selection="true" key={'selection-' + index.toString()}
-        style={{
-          backgroundColor: selectionBand.backgroundColor,
-          opacity: selectionBand.opacity,
-          left: rect.left,
-          top: rect.top,
-          width: rect.width,
-          height: rect.height,
-          ...(rect.angle !== undefined ? { transform: `rotate(${rect.angle}rad)`, transformOrigin: `0px ${rect.originY ?? 0}px` } : {}),
-        }} />)}
+      {/* See-through as one: bands that meet on a curve overlap a little. */}
+      <div className="absolute inset-0" style={{ opacity: selectionBand.opacity }}>
+        {selectionRects.map(({ turn, ...rect }, index) => <span className="absolute" data-inline-text-selection="true" key={'selection-' + index.toString()}
+          style={{ backgroundColor: selectionBand.backgroundColor, ...rect, ...turn }} />)}
+      </div>
       <canvas ref={previewRef} data-inline-text-pixels="true" className="absolute" style={{ ...(empty ? { opacity: PLACEHOLDER_OPACITY } : {}), filter: readableTextFilter(text, readable), left: previewLeft, top: previewTop, width: previewWidth, height: previewHeight }} />
       {selection.anchor === selection.focus ? (
         <span

@@ -62,6 +62,12 @@ export const toolOptionsBarCopy = {
     'selection-feather', 'wand-feather', 'text-tracking', 'text-line-height', 'text-bend',
     'gradient-reverse', 'gradient-dither', 'wand-edge', 'wand-preview', 'bucket-edge', 'move-align', 'move-size',
   ]),
+  /** For a path drawn with the Pen, and for a shape. */
+  textOnPath: {
+    label: 'Put Text on This Path',
+    tooltip: 'Add words that follow this line',
+    notLoaded: 'Put Text on This Path did not load. Check your connection, then try again.',
+  },
   /** The colors of the next shape or path. */
   vectorColors: {
     fill: { label: 'Fill color', tooltip: 'Fill of the next shape or path' },

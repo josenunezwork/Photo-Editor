@@ -1,143 +1,89 @@
 import { trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { flattenVectorPath } from '@/lib/vector/vector';
-import type { Document } from '@/model/Document';
-import type { Layer, TextPathBend } from '@/model/Layer';
-import type { Point } from '@/model/types';
+import { DEFAULT_TEXT_CONTENT, type Layer, type TextPathBend } from '@/model/Layer';
+import type { Point, Size } from '@/model/types';
 import type { VectorAnchor, VectorPath, VectorSubpath } from '@/model/VectorContent';
 import { useEditorStore } from '@/state/editorStore';
 
-/** First shape's path on a vector layer that has at least one segment (two or more points). */
-export function vectorLayerPath(layer: Layer | null | undefined): VectorPath | null {
-  if (!layer?.vector) return null;
-  for (const shape of layer.vector.shapes) {
-    if (shape.path.subpaths.some((sub) => sub.anchors.length >= 2)) return shape.path;
-  }
-  return null;
-}
+/** What a letter takes along the line on average, as a share of the size: close enough to guess how long the words are. */
+const LETTER_WIDTH = 0.58;
+/** How much of a short line the words may fill. */
+const FILLS = 0.9;
+const SMALLEST_SIZE = 12;
 
-/** Projects a vector layer's source-space path into document pixels, keeping its bezier handles aligned with the photo. */
-export function documentPathOfLayer(layer: Layer, path: VectorPath): VectorPath | null {
-  const subpaths: VectorSubpath[] = [];
-  for (const sub of path.subpaths) {
-    if (sub.anchors.length < 2) continue;
-    const anchors: VectorAnchor[] = [];
-    for (const anchor of sub.anchors) {
-      const point = trySourceToDocumentPoint(layer, anchor);
-      const hIn = anchor.hIn ? trySourceToDocumentPoint(layer, anchor.hIn) : undefined;
-      const hOut = anchor.hOut ? trySourceToDocumentPoint(layer, anchor.hOut) : undefined;
-      if (!point || hIn === null || hOut === null) return null;
-      anchors.push({ ...point, ...(hIn ? { hIn } : {}), ...(hOut ? { hOut } : {}) });
-    }
-    subpaths.push({ closed: sub.closed, anchors });
-  }
-  return subpaths.length ? { subpaths } : null;
+const moved = ({ hIn, hOut, x, y }: VectorAnchor, to: (point: Point) => Point): VectorAnchor => ({
+  ...to({ x, y }), ...(hIn ? { hIn: to(hIn) } : {}), ...(hOut ? { hOut: to(hOut) } : {}),
+});
+
+/** The path of a shape layer in pixels of the photo, or null without one of two points or more. */
+export function pathOnPhoto(layer: Layer): VectorPath | null {
+  const path = layer.vector?.shapes.find((shape) => shape.path.subpaths.some(({ anchors }) => anchors.length >= 2))?.path;
+  if (!path) return null;
+  let lost = false;
+  const place = (point: Point): Point => {
+    const placed = trySourceToDocumentPoint(layer, point);
+    lost ||= !placed;
+    return placed ?? point;
+  };
+  const subpaths = path.subpaths.map(({ anchors, closed }) => ({ closed, anchors: anchors.map((anchor) => moved(anchor, place)) }));
+  return lost ? null : { subpaths };
 }
 
 /**
- * Turns a document-space path into a text layer's `(position, TextPathBend)`: the path is rebased to its own top-left
- * corner (relative to `text.x, text.y`), open right-to-left strokes flip automatically so the words read upright, and
- * the starting point places the initial words centered along the path (or across the top of a closed loop).
+ * A path on the photo as the place, the bend and the size of a text. The words follow the path's longest line, counted from
+ * that line's own top left corner. A line drawn from right to left is turned round, so that the words stand upright. They
+ * begin so that they stand in its middle, on a closed line at its top, and are made small enough to fit on it.
  */
 export function buildTextPathBend(
-  docPath: VectorPath,
-  estimatedWordsWidth: number,
-  bounds?: Readonly<{ width: number; height: number }>,
-): { readonly position: Point; readonly bend: TextPathBend } | null {
-  const flattened = flattenVectorPath(docPath, 0.5);
-  let best: { points: Point[]; closed: boolean; length: number } | null = null;
-  let minX = Infinity, minY = Infinity;
-  for (const sub of flattened) {
-    if (sub.points.length < 2) continue;
-    const pts = sub.closed ? [...sub.points, sub.points[0]!] : [...sub.points];
-    let length = 0;
-    for (let i = 0; i < pts.length; i += 1) {
-      const p = pts[i]!;
-      minX = Math.min(minX, p.x);
-      minY = Math.min(minY, p.y);
-      if (i > 0) length += Math.hypot(p.x - pts[i - 1]!.x, p.y - pts[i - 1]!.y);
-    }
-    if (length > 1 && (!best || length > best.length)) best = { points: pts, closed: sub.closed, length };
+  path: VectorPath, words: Readonly<{ letters: number; fontSize: number }>, photo: Size,
+): { readonly position: Point; readonly bend: TextPathBend; readonly fontSize: number } | null {
+  let longest: { length: number; line: VectorSubpath; points: readonly Point[] } | null = null;
+  for (const line of path.subpaths) {
+    const flat = flattenVectorPath({ subpaths: [line] }, 0.5)[0];
+    if (!flat || flat.points.length < 2) continue;
+    const points = flat.closed ? [...flat.points, flat.points[0]!] : flat.points;
+    const length = points.reduce((sum, { x, y }, i) => (i ? sum + Math.hypot(x - points[i - 1]!.x, y - points[i - 1]!.y) : 0), 0);
+    if (length > 1 && (!longest || length > longest.length)) longest = { length, line, points };
   }
-  if (!best || !Number.isFinite(minX) || !Number.isFinite(minY)) return null;
+  if (!longest) return null;
+  const { length, line, points } = longest;
+  const fontSize = Math.max(SMALLEST_SIZE, Math.min(words.fontSize, Math.floor((length * FILLS) / (words.letters * LETTER_WIDTH))));
+  const wordsLength = words.letters * LETTER_WIDTH * fontSize;
+  const edge = (of: (point: Point) => number, size: number) => Math.max(0, Math.min(size - 1, Math.round(points.reduce((least, point) => Math.min(least, of(point)), Infinity))));
+  const position = { x: edge(({ x }) => x, photo.w), y: edge(({ y }) => y, photo.h) };
 
-  const origin = {
-    x: bounds ? Math.max(0, Math.min(bounds.width - 1, Math.round(minX))) : Math.round(minX),
-    y: bounds ? Math.max(0, Math.min(bounds.height - 1, Math.round(minY))) : Math.round(minY),
-  };
-  const shift = (point: Point): Point => ({ x: point.x - origin.x, y: point.y - origin.y });
-  const localPath: VectorPath = {
-    subpaths: docPath.subpaths.filter((sub) => sub.anchors.length >= 2).map((sub) => ({
-      closed: sub.closed,
-      anchors: sub.anchors.map((anchor) => ({
-        ...shift(anchor),
-        ...(anchor.hIn ? { hIn: shift(anchor.hIn) } : {}),
-        ...(anchor.hOut ? { hOut: shift(anchor.hOut) } : {}),
-      })),
-    })),
-  };
-
-  // An open path drawn right-to-left flips so the letters start upright on top; a closed loop starts across its top.
-  const first = best.points[0]!, last = best.points[best.points.length - 1]!;
-  let flip = false;
-  let start = 0;
-  if (!best.closed) {
-    flip = last.x < first.x;
-    start = Math.max(0, Math.min(0.45, (1 - estimatedWordsWidth / best.length) / 2));
-  } else {
-    // Check signed area (screen y down: positive = clockwise, where the top reads left-to-right).
-    let area = 0;
-    for (let i = 0; i < best.points.length - 1; i += 1) {
-      const a = best.points[i]!, b = best.points[i + 1]!;
-      area += a.x * b.y - b.x * a.y;
-    }
-    flip = area < 0;
-    const walked = flip ? [...best.points].reverse() : best.points;
-    let cum = 0, topD = 0, topY = Infinity;
-    for (let i = 0; i < walked.length; i += 1) {
-      if (i > 0) cum += Math.hypot(walked[i]!.x - walked[i - 1]!.x, walked[i]!.y - walked[i - 1]!.y);
-      if (walked[i]!.y < topY) { topY = walked[i]!.y; topD = cum; }
-    }
-    const half = Math.min(best.length * 0.45, estimatedWordsWidth / 2);
-    start = (((topD - half) % best.length) + best.length) % best.length / best.length;
+  // On the screen y runs down: a closed line whose area is negative runs against the clock, and its top from right to left.
+  const flip = line.closed
+    ? points.reduce((area, { x, y }, i) => (i ? area + points[i - 1]!.x * y - x * points[i - 1]!.y : 0), 0) < 0
+    : points[points.length - 1]!.x < points[0]!.x;
+  let start = Math.max(0, (length - wordsLength) / 2);
+  if (line.closed) {
+    const way = flip ? [...points].reverse() : points;
+    let walked = 0, top = 0, highest = Infinity;
+    way.forEach(({ x, y }, i) => {
+      if (i) walked += Math.hypot(x - way[i - 1]!.x, y - way[i - 1]!.y);
+      if (y < highest) { highest = y; top = walked; }
+    });
+    start = (top - Math.min(length, wordsLength) / 2 + length) % length;
   }
-
-  return {
-    position: origin,
-    bend: flip ? { style: 'path', path: localPath, start, flip: true } : { style: 'path', path: localPath, start },
-  };
+  const local = { closed: line.closed, anchors: line.anchors.map((anchor) => moved(anchor, ({ x, y }) => ({ x: x - position.x, y: y - position.y }))) };
+  return { position, fontSize, bend: { style: 'path', path: { subpaths: [local] }, start: start / length, ...(flip ? { flip } : {}) } };
 }
 
-/** Creates a text layer following the selected vector path or active Pen draft, as one Undo step, and switches to Text. */
-export function putTextOnPath(params: {
-  readonly document: Document;
-  readonly layer?: Layer | null;
-  readonly draftPath?: VectorPath | null;
-  readonly color: string;
-}): boolean {
-  const { document, layer, draftPath, color } = params;
-  const docPath = draftPath ?? (layer && vectorLayerPath(layer) ? documentPathOfLayer(layer, vectorLayerPath(layer)!) : null);
-  if (!docPath) return false;
-  const state = useEditorStore.getState();
-  const options = state.toolOptions;
-  const content = options.textContent.trim() || 'Text on path';
-  const fontSize = Math.max(12, options.textFontSize);
-  const estimatedWidth = content.length * fontSize * 0.58;
-  const built = buildTextPathBend(docPath, estimatedWidth, document);
-  if (!built) return false;
-
-  state.addTextLayer({
-    align: options.textAlign,
-    bend: built.bend,
-    bold: options.textBold,
-    color,
-    content,
-    fontFamily: options.textFontFamily,
-    fontSize,
-    italic: options.textItalic,
-    letterSpacing: options.textLetterSpacing,
-    lineHeight: options.textLineHeight,
-    position: built.position,
+/** Adds a text whose words follow a path of the photo, as one step of History, with the Text tool in hand. Null when nothing was added. */
+export function putTextOnPath(path: VectorPath, color: string): { readonly documentId: string; readonly layerId: string } | null {
+  // Taking up the Text tool gives new text its size, by the size of the photo.
+  useEditorStore.getState().setActiveTool('text');
+  const { activeLayerId: before, addTextLayer, document, toolOptions } = useEditorStore.getState();
+  if (!document) return null;
+  const content = toolOptions.textContent.trim() || DEFAULT_TEXT_CONTENT;
+  const placed = buildTextPathBend(path, { fontSize: toolOptions.textFontSize, letters: content.length }, { w: document.width, h: document.height });
+  if (!placed) return null;
+  addTextLayer({
+    align: toolOptions.textAlign, bend: placed.bend, bold: toolOptions.textBold, color, content, fontFamily: toolOptions.textFontFamily,
+    fontSize: placed.fontSize, italic: toolOptions.textItalic, letterSpacing: toolOptions.textLetterSpacing, lineHeight: toolOptions.textLineHeight,
+    position: placed.position,
   });
-  state.setActiveTool('text');
-  return true;
+  const { activeLayerId } = useEditorStore.getState();
+  return activeLayerId && activeLayerId !== before ? { documentId: document.id, layerId: activeLayerId } : null;
 }

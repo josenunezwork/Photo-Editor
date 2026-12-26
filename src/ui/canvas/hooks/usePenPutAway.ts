@@ -153,27 +153,20 @@ export function usePenPutAway({ activeTool, containerRef, documentId, interactio
     setInteraction(kept.path);
   }, [activeTool, containerRef, documentId, interactionRef, setInteraction]);
 
-  // Publish an open Pen path once it has at least two anchors so the options bar can offer "Put Text on This Path".
+  // After every change of the path: the options row offers to put text on it.
   useEffect(() => {
-    const open = interactionRef.current;
-    if (open?.type === 'pen' && open.anchors.length >= 2) {
-      publishActivePenDraft({
-        key: open.anchors,
-        closed: open.closed,
-        take: () => {
-          const live = interactionRef.current;
-          if (live?.type !== 'pen' || live.anchors.length < 2) return null;
-          const path = penDraftToVectorPath(live.anchors, live.closed);
-          interactionRef.current = null;
-          setInteraction(null);
-          publishActivePenDraft(null);
-          return path;
-        },
-      });
-    } else {
-      publishActivePenDraft(null);
-    }
+    const drawn = () => { const open = interactionRef.current; return open?.type === 'pen' && open.anchors.length >= 2 ? open : null; };
+    const open = drawn();
+    publishActivePenDraft(open && {
+      key: open.anchors,
+      closed: open.closed,
+      read: () => { const live = drawn(); return live && penDraftToVectorPath(live.anchors, live.closed); },
+      clear: () => {
+        interactionRef.current = null;
+        setInteraction(null);
+        publishActivePenDraft(null);
+      },
+    });
   });
-
   useEffect(() => () => publishActivePenDraft(null), []);
 }

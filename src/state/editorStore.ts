@@ -7194,32 +7194,15 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         ? options.overflow
         : baseText.overflow;
       const caps = parseTextTypographyDefaults({ caps: options.caps });
-      const parsedBend = parseTextBend(options.bend);
-      const bend = isTextBendActive(parsedBend) ? parsedBend : undefined;
-      const text = position
-        ? {
-            ...baseText,
-            ...caps,
-            align,
-            bold,
-            content,
-            color,
-            fontFamily,
-            fontSize,
-            fontWeight,
-            fontStretch,
-            italic,
-            letterSpacing,
-            lineHeight,
-            ...(boxWidth ? { boxWidth } : {}),
-            ...(boxHeight ? { boxHeight } : {}),
-            overflow,
-            ...(runs ? { runs } : {}),
-            ...(bend ? { bend } : {}),
-            x: Math.max(0, Math.min(before.width - 1, Math.round(position.x))),
-            y: Math.max(0, Math.min(before.height - 1, Math.round(position.y))),
-          }
-        : { ...baseText, ...caps, align, bold, color, content, fontFamily, fontSize, fontWeight, fontStretch, italic, letterSpacing, lineHeight, ...(boxWidth ? { boxWidth } : {}), ...(boxHeight ? { boxHeight } : {}), overflow, ...(runs ? { runs } : {}), ...(bend ? { bend } : {}) };
+      const bend = parseTextBend(options.bend);
+      const text = {
+        ...baseText, ...caps, align, bold, color, content, fontFamily, fontSize, fontWeight, fontStretch, italic, letterSpacing, lineHeight, overflow,
+        ...(boxWidth ? { boxWidth } : {}), ...(boxHeight ? { boxHeight } : {}), ...(runs ? { runs } : {}), ...(isTextBendActive(bend) ? { bend } : {}),
+        ...(position ? {
+          x: Math.max(0, Math.min(before.width - 1, Math.round(position.x))),
+          y: Math.max(0, Math.min(before.height - 1, Math.round(position.y))),
+        } : {}),
+      };
       let layer = createRasterLayer({
         name: options.name?.trim() ? options.name : layerName(before, 'Text'),
         width: before.width,

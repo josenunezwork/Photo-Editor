@@ -1,5 +1,5 @@
 import { flattenVectorPath } from '@/lib/vector/vector';
-import { isTextBendActive, parseTextBend, type ResolvedRunStyle, type TextBend, type TextContent, type TextPathBend } from '@/model/Layer';
+import { isTextBendActive, type ResolvedRunStyle, type TextBend, type TextContent, type TextPathBend } from '@/model/Layer';
 import type { Point } from '@/model/types';
 import type { TextEditingLayout } from './text';
 
@@ -28,9 +28,8 @@ const STRIKETHROUGH_CENTER_EM = -0.25;
 /** Tiny overlap at interior bar joins so rotated segments meet seamlessly without anti-aliased cracks. */
 const BAR_JOIN_OVERLAP_PX = 0.4;
 
-/** The bend that paints, or null for straight text; a stored value from anywhere is checked again here. */
-export function activeTextBend(text: Pick<TextContent, 'bend'>): TextBend | null {
-  const bend = parseTextBend(text.bend);
+/** The bend that paints, or null for straight text. */
+export function activeTextBend({ bend }: Pick<TextContent, 'bend'>): TextBend | null {
   return isTextBendActive(bend) ? bend : null;
 }
 
