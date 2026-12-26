@@ -29,7 +29,7 @@ function workspaceHarness() {
   };
   const slice = createWorkspaceSlice({ set, get: () => state, assertWorkspaceMutationAllowed: () => undefined });
   state = { ...state, ...slice };
-  return { get: () => state, slice };
+  return { get: () => state, set, slice };
 }
 
 function presetHarness() {
@@ -68,6 +68,50 @@ describe('workspace slice', () => {
 
     slice.updateToolOptions({ cloneSourceArmed: false });
     expect(get().toolOptions.cloneSourceArmed).toBe(false);
+  });
+
+  it('remembers clone sources per document across tab switches, and scales untouched brush size to large photos', () => {
+    const { get, set, slice } = workspaceHarness();
+    const applyPatch = (doc: { id: string; width: number; height: number } | null) => {
+      const patch = slice.workspacePatchForDocument(doc);
+      set(patch);
+      return patch;
+    };
+    const first = { documentId: 'doc-1', point: { x: 100, y: 120 } };
+    slice.setCloneSource(first);
+    expect(get().cloneSource).toEqual(first);
+    expect(slice.workspacePatchForDocument({ id: 'doc-2', width: 800, height: 600 }).cloneSource).toBeNull();
+    applyPatch({ id: 'doc-2', width: 800, height: 600 });
+    expect(get().cloneSource).toBeNull();
+    expect(slice.workspacePatchForDocument({ id: 'doc-1', width: 800, height: 600 }).cloneSource).toEqual(first);
+    applyPatch({ id: 'doc-1', width: 800, height: 600 });
+    expect(get().cloneSource).toEqual(first);
+    slice.setCloneSource(null);
+    expect(slice.workspacePatchForDocument({ id: 'doc-1', width: 800, height: 600 }).cloneSource).toBeUndefined();
+
+    // A brush tool picked before opening or on a small photo rescales when switching to a 6000x4000 photo.
+    expect(get().brushSizeAutomatic).toBe(true);
+    slice.setActiveTool('heal');
+    applyPatch({ id: 'small', width: 800, height: 600 });
+    expect(get().toolOptions.brushSize).toBe(24);
+    // Passing the unchanged brushSize (e.g. cancelling a Liquify or Quick Selection adjust drag) keeps auto-sizing on.
+    slice.updateToolOptions({ brushSize: 24, liquifySize: 90 });
+    expect(get().brushSizeAutomatic).toBe(true);
+    slice.updateToolOptions({ brushSize: 16 }, { automaticBrushSize: get().brushSizeAutomatic });
+    expect(get().brushSizeAutomatic).toBe(true);
+    applyPatch({ id: 'big', width: 6000, height: 4000 });
+    expect(get().toolOptions.brushSize).toBe(120);
+
+    // Cancelling a brush-adjust resize restores both the size and automatic scaling; manual changes turn it off.
+    slice.updateToolOptions({ brushSize: 32 });
+    expect(get().brushSizeAutomatic).toBe(false);
+    slice.updateToolOptions({ brushSize: 120 }, { automaticBrushSize: true });
+    expect(get().brushSizeAutomatic).toBe(true);
+    slice.updateToolOptions({ brushSize: 32 });
+    expect(get().brushSizeAutomatic).toBe(false);
+    expect(slice.workspacePatchForDocument({ id: 'other', width: 2000, height: 1500 }).toolOptions).toBeUndefined();
+    slice.setActiveTool('clone');
+    expect(get().toolOptions.brushSize).toBe(32);
   });
 });
 

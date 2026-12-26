@@ -111,7 +111,7 @@ export function preloadHealScratchRepair(): Promise<HealScratchRepair | null> {
  */
 export function healScratchAgain(
   session: HealSession, compositor: Compositor | null, signal: AbortSignal, waiting: readonly HealPoint[], shown: () => void,
-): Promise<void> | null {
+): Promise<boolean | void> | null {
   const { scratch } = session;
   if (!scratch?.doubtful(waiting.length) || !compositor) return null;
   if (repair) return repair.repairStroke(session, scratch, compositor, signal, waiting, shown);

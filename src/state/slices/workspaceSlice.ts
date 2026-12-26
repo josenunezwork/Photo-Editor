@@ -13,6 +13,7 @@ import { normalizeHexColor, hexToRgba, lumaSrgb } from '@/lib/color/color';
 import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import type { CanvasSize, ToolId, ToolOptionsState, Viewport } from '@/model/EditorValueTypes';
+import { toolHasFamily } from '@/model/toolRegistry';
 import type { CloneSource } from '@/lib/shell/cloneSource';
 import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR } from '@/state/editorStateHelpers';
 
@@ -38,6 +39,7 @@ export interface WorkspaceSliceState {
   savedPaletteUndo: string[] | null;
   toolOptions: ToolOptionsState;
   cloneSource: CloneSource | null;
+  brushSizeAutomatic: boolean;
   textFontSizeAutomatic: boolean;
   activeEssentialPanel: EssentialPanelDockPanelId;
   collapsedPanels: Record<PanelDockPanelId, boolean>;
@@ -89,8 +91,12 @@ export interface WorkspaceSliceActions {
   undoSavedPaletteChange(): boolean;
   swapColors(): void;
   resetColors(scope?: 'preference'): void;
-  updateToolOptions(options: Partial<ToolOptionsState>): void;
+  updateToolOptions(options: Partial<ToolOptionsState>, meta?: { automaticBrushSize?: boolean }): void;
   setCloneSource(source: CloneSource | null): void;
+  workspacePatchForDocument(
+    document: Pick<Document, 'id' | 'width' | 'height'> | null | undefined,
+    state?: Pick<WorkspaceSliceState, 'activeTool' | 'brushSizeAutomatic' | 'cloneSource' | 'toolOptions'>,
+  ): Partial<Pick<WorkspaceSliceState, 'cloneSource' | 'toolOptions'>>;
   setActiveEssentialPanel(panel: EssentialPanelDockPanelId): void;
   setAllPanelsCollapsed(collapsed: boolean): void;
   focusPanel(panel: PanelDockPanelId): void;
@@ -287,8 +293,26 @@ function panelLayoutChange(state: PanelDockLayoutPrefs, changes: Partial<PanelDo
   return next;
 }
 
+/** Useful starting brush size for a photo before the person picks their own: about 3% of the shorter edge. */
+export function startingBrushSize(width: number, height: number): number {
+  return Math.max(24, Math.min(160, Math.round(Math.min(width, height) * 0.03)));
+}
+
+function automaticBrushPatch(
+  state: Pick<WorkspaceSliceState, 'activeTool' | 'brushSizeAutomatic' | 'toolOptions'>,
+  document: Pick<Document, 'width' | 'height'> | null | undefined,
+  activeTool: ToolId = state.activeTool,
+): Partial<Pick<WorkspaceSliceState, 'toolOptions'>> {
+  if (!document || !state.brushSizeAutomatic || !toolHasFamily(activeTool, 'paint-dab')) return {};
+  const brushSize = startingBrushSize(document.width, document.height);
+  return brushSize === state.toolOptions.brushSize ? {} : { toolOptions: { ...state.toolOptions, brushSize } };
+}
+
+const MAX_REMEMBERED_CLONE_SOURCES = 24;
+
 export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: WorkspaceSlicePorts<State>): WorkspaceSlice {
   const { set, assertWorkspaceMutationAllowed } = ports;
+  const cloneSourcesByDocument = new Map<string, CloneSource>();
   const panelDockLayout = loadPanelDockLayoutPrefs();
   const canvasViewPreferences = loadCanvasViewPreferences();
   const panelsCollapsedState = (mode: ExperienceMode, collapsed: boolean): Partial<Record<PanelDockPanelId, boolean>> => Object.fromEntries(visiblePanelDockPanelIds(mode).map((panel) => [panel, collapsed]));
@@ -326,12 +350,34 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
 
   const slice: WorkspaceSlice = {
     cloneSource: null,
-    setCloneSource: (cloneSource) => set({ cloneSource }),
+    setCloneSource: (cloneSource) => {
+      if (cloneSource) {
+        cloneSourcesByDocument.delete(cloneSource.documentId);
+        cloneSourcesByDocument.set(cloneSource.documentId, cloneSource);
+        if (cloneSourcesByDocument.size > MAX_REMEMBERED_CLONE_SOURCES) {
+          const oldest = cloneSourcesByDocument.keys().next().value;
+          if (oldest !== undefined) cloneSourcesByDocument.delete(oldest);
+        }
+      } else {
+        const currentId = ports.get().cloneSource?.documentId;
+        if (currentId) cloneSourcesByDocument.delete(currentId);
+      }
+      set({ cloneSource });
+    },
+    workspacePatchForDocument: (document, state = ports.get()) => {
+      const remembered = document?.id ? cloneSourcesByDocument.get(document.id) ?? null : null;
+      return {
+        ...(state.cloneSource !== remembered ? { cloneSource: remembered } : {}),
+        ...automaticBrushPatch(state, document),
+      };
+    },
     ...loadColorPreferences(),
-    activeTool: 'move', appearance: loadAppearance(), experienceMode: loadExperienceMode(), maskForegroundWhite: false, maskGrays: NO_MASK_GRAYS, recentColors: loadRecentColors(), savedColors: loadSavedColors(), savedPaletteUndo: null, toolOptions: DEFAULT_TOOL_OPTIONS, textFontSizeAutomatic: true, activeEssentialPanel: panelDockLayout.activeEssentialPanel, collapsedPanels: { ...panelDockLayout.collapsedPanels }, panelOrder: panelDockLayout.panelOrder, hiddenPanels: panelDockLayout.hiddenPanels, panelDockFocusRequest: null, panelDockFocusGeneration: 0, panelWidth: loadPanelDockWidth(), showRulers: canvasViewPreferences.showRulers, showGuides: true, showAnnotations: true, snapToGuides: true, showPixelGrid: canvasViewPreferences.showPixelGrid, showPanels: panelDockLayout.showPanels, showPerfHud: false, zenMode: false, hubOpen: true, compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null,
-    setActiveTool: (activeTool) => set((state) => ({ activeTool,
+    activeTool: 'move', appearance: loadAppearance(), experienceMode: loadExperienceMode(), maskForegroundWhite: false, maskGrays: NO_MASK_GRAYS, recentColors: loadRecentColors(), savedColors: loadSavedColors(), savedPaletteUndo: null, toolOptions: DEFAULT_TOOL_OPTIONS, brushSizeAutomatic: true, textFontSizeAutomatic: true, activeEssentialPanel: panelDockLayout.activeEssentialPanel, collapsedPanels: { ...panelDockLayout.collapsedPanels }, panelOrder: panelDockLayout.panelOrder, hiddenPanels: panelDockLayout.hiddenPanels, panelDockFocusRequest: null, panelDockFocusGeneration: 0, panelWidth: loadPanelDockWidth(), showRulers: canvasViewPreferences.showRulers, showGuides: true, showAnnotations: true, snapToGuides: true, showPixelGrid: canvasViewPreferences.showPixelGrid, showPanels: panelDockLayout.showPanels, showPerfHud: false, zenMode: false, hubOpen: true, compareEffectsEnabled: false, compareEffectsSplit: 0.5, compareEffectsPeek: false, effectSoloTarget: null,
+    setActiveTool: (activeTool) => set((state) => ({
+      activeTool,
       ...(activeTool === 'text' && state.textFontSizeAutomatic && state.document
-        ? { toolOptions: { ...state.toolOptions, textFontSize: startingTextFontSize(state.document.width, state.document.height) } } : {}),
+        ? { toolOptions: { ...state.toolOptions, textFontSize: startingTextFontSize(state.document.width, state.document.height) } }
+        : automaticBrushPatch(state, state.document, activeTool)),
     })),
     setAppearanceTheme: (theme) => set((state) => { if (state.appearance.theme === theme) return {}; const appearance = { ...state.appearance, theme }; saveAppearance(appearance); applyAppearance(appearance); return { appearance }; }),
     toggleAppearanceTheme: () => set((state) => { const appearance = { ...state.appearance, theme: resolveThemeMode(state.appearance.theme) === 'light' ? 'dark' : 'light' } as AppearanceState; saveAppearance(appearance); applyAppearance(appearance); return { appearance }; }),
@@ -367,9 +413,15 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
         return DEFAULT_COLORS;
       });
     },
-    updateToolOptions: (options) => set((state) => ({
+    updateToolOptions: (options, meta) => set((state) => ({
       toolOptions: toolOptionsChange(state.toolOptions, options) ? { ...state.toolOptions, ...options } : state.toolOptions,
-      ...(options.textFontSize !== undefined ? { textFontSizeAutomatic: false } : {}) })),
+      ...(options.textFontSize !== undefined && options.textFontSize !== state.toolOptions.textFontSize ? { textFontSizeAutomatic: false } : {}),
+      ...(meta?.automaticBrushSize !== undefined
+        ? { brushSizeAutomatic: meta.automaticBrushSize }
+        : options.brushSize !== undefined && options.brushSize !== state.toolOptions.brushSize
+          ? { brushSizeAutomatic: false }
+          : {}),
+    })),
     setActiveEssentialPanel: (activeEssentialPanel) => set((state) => { if (activeEssentialPanel === state.activeEssentialPanel) return {}; return panelLayoutChange(state, { activeEssentialPanel }); }),
     setAllPanelsCollapsed: (collapsed) => set((state) => { if (state.experienceMode === 'essentials') return {}; const collapsedPanels = { ...state.collapsedPanels, ...panelsCollapsedState(state.experienceMode, collapsed) }; for (const id of state.hiddenPanels) if (id !== 'automation') collapsedPanels[id] = true; return panelLayoutChange(state, { collapsedPanels }); }),
     focusPanel: (panel) => set((state) => { if (state.experienceMode === 'essentials') { if (!isEssentialPanelDockPanelId(panel) || panel === state.activeEssentialPanel) return {}; return panelLayoutChange(state, { activeEssentialPanel: panel }); } const visible = visiblePanelDockPanelIds(state.experienceMode); if (!visible.includes(panel)) return {}; const collapsedPanels = { ...state.collapsedPanels }; for (const id of visible) collapsedPanels[id] = id !== panel; return panelLayoutChange(state, { collapsedPanels }); }),

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import { createRasterLayer } from '@/model/Layer';
 import type { HealSession } from '@/ui/canvas/hooks/interactionTypes';
-import { healAlong } from './healScratchRepair';
+import { healAlong, repairStroke } from './healScratchRepair';
 import { healScratchAgain, HealScratchStroke, preloadHealScratchRepair } from './healScratchStroke';
 import type { PixelRegionRect } from './regionTileHistory';
 
@@ -117,5 +117,41 @@ describe('healing a stroke again', () => {
     }))!);
     expect([at(100, 200), at(100, 165), at(80, 225), at(200, 200)]).toEqual([90, 90, 90, 90]);
     expect(at(240, 222)).toBe(20);
+  });
+
+  it('keeps an already-uploaded scratch draft when texture fill fails instead of replaying waiting dabs', async () => {
+    run.mockResolvedValue({ kind: 'failed', reason: 'worker failed' });
+    const before = (x: number, y: number) => (x > 100 && x < 330 && Math.abs(y - 200) < 3 ? 240 : 90);
+    const stroke = new HealScratchStroke(20);
+    for (let x = 100; x <= 300; x += 8) stroke.dab({ x, y: 200 }, 100);
+    const tookOver = vi.fn();
+    const shown = vi.fn();
+    let uploaded: { rect: PixelRegionRect; data: Uint8Array } | null = null;
+    const makeTiles = (rects: readonly { x: number; y: number; width: number; height: number }[], value: number) =>
+      rects.map((r) => ({ ...r, glY: 0, role: 'resource-color' as const, storage: 'rgba16f-float32' as const, data: new Float32Array(r.width * r.height * 4).fill(value) }));
+    const bridge = {
+      captureDrawableTiles: (_id: string, _kind: string, _src: string, rects: readonly { x: number; y: number; width: number; height: number }[]) => makeTiles(rects, 1),
+      applyImageRegion: (_id: string, _kind: string, _src: string, _w: number, _h: number, rect: PixelRegionRect, data: Uint8Array) => { uploaded = { rect, data }; return true; },
+      restoreDrawableTilesChecked: () => {},
+    };
+    const layer = createRasterLayer({ name: 'Photo', width: 400, height: 400 });
+    const session = {
+      scratch: stroke,
+      dabs: { tookOver },
+      tiles: { before: (rects: readonly { x: number; y: number; width: number; height: number }[]) => makeTiles(rects, 0), append: () => {} },
+      bridge,
+      document: { id: 'doc', revision: 1, selection: null },
+      options: { brushOpacity: 100 },
+      pixels: { read: (part: PixelRegionRect) => paint(part, before), write: () => {}, keepHidden: (_r: PixelRegionRect, data: Uint8Array) => data },
+      endpoint: { x: 300, y: 200 },
+      target: { layer, width: 400, height: 400 },
+    } as unknown as HealSession;
+    const compositor = {
+      readLayerRegionPixelsSrgb: (_l: unknown, part: PixelRegionRect) => ({ width: part.w, height: part.h, data: uploaded?.data ?? paint(part, before).data }),
+    } as unknown as Compositor;
+    const result = await repairStroke(session, stroke, compositor, new AbortController().signal, [{ x: 200, y: 200 }], shown);
+    expect(tookOver).toHaveBeenCalledOnce();
+    expect(shown).toHaveBeenCalledOnce();
+    expect(result).toBe(true);
   });
 });

@@ -40,7 +40,7 @@ function readout(tool: ToolId, options: BrushAdjustOptions, axis: BrushAdjustAxi
  * so there is no Undo step.
  */
 export function useBrushAdjustGesture(brushRingStateRef: MutableRefObject<BrushRingState | null>): BrushAdjustGesture {
-  const dragRef = useRef<{ pointerId: number; tool: ToolId; from: LocalPoint; start: BrushAdjustOptions; axis: BrushAdjustAxis | null } | null>(null);
+  const dragRef = useRef<{ pointerId: number; tool: ToolId; from: LocalPoint; start: BrushAdjustOptions; brushSizeAutomatic: boolean; axis: BrushAdjustAxis | null } | null>(null);
   const contextMenuRef = useRef(false);
 
   return useMemo(() => {
@@ -52,16 +52,19 @@ export function useBrushAdjustGesture(brushRingStateRef: MutableRefObject<BrushR
       const drag = dragRef.current;
       if (!drag) return false;
       const { brushHardness, brushSize, healHardness, liquifySize, quickSelectSize } = drag.start;
-      useEditorStore.getState().updateToolOptions({ brushHardness, brushSize, healHardness, liquifySize, quickSelectSize });
+      useEditorStore.getState().updateToolOptions(
+        { brushHardness, brushSize, healHardness, liquifySize, quickSelectSize },
+        { automaticBrushSize: drag.brushSizeAutomatic },
+      );
       finish();
       return true;
     };
     return {
       begin: (event, point) => {
         contextMenuRef.current = false;
-        const { activeTool, toolOptions } = useEditorStore.getState();
+        const { activeTool, brushSizeAutomatic, toolOptions } = useEditorStore.getState();
         if (dragRef.current || !toolHasFamily(activeTool, 'brush-cursor') || !startsBrushAdjust(event)) return false;
-        dragRef.current = { pointerId: event.pointerId, tool: activeTool, from: point, start: toolOptions, axis: null };
+        dragRef.current = { pointerId: event.pointerId, tool: activeTool, from: point, start: toolOptions, brushSizeAutomatic, axis: null };
         contextMenuRef.current = true;
         brushRingStateRef.current = { adjusting: readout(activeTool, toolOptions, null), trail: null };
         event.currentTarget.setPointerCapture(event.pointerId);

@@ -147,6 +147,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   ],
   'menu-rare-smooth-skin': [
     'src/ui/canvas/smooth-skin-lazy/findSkin.ts',
+    'src/ui/canvas/smooth-skin-lazy/findSkinRuntime.ts',
     'src/ui/canvas/smooth-skin-lazy/skinArea.ts',
     'src/ui/canvas/smooth-skin-lazy/smoothSkinCopy.ts',
     'src/ui/canvas/smooth-skin-lazy/smoothSkinRun.ts',
@@ -394,6 +395,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/tools/paint/healShade.ts',
     'src/tools/paint/healStain.ts',
     'src/ui/canvas/pixelOps/healScratchRepair.ts',
+    'src/ui/canvas/pixelOps/healStrokeAnalyzeWorker.ts',
   ],
   'menu-rare-print-on-bed': ['src/tools/printOnBed.ts'],
   'menu-rare-paper-crop': ['src/ui/dialogs/cropToPaper.ts'],

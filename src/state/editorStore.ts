@@ -848,6 +848,7 @@ export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTi
   savedPaletteUndo: string[] | null;
   toolOptions: ToolOptionsState;
   cloneSource: CloneSource | null;
+  brushSizeAutomatic: boolean;
   textFontSizeAutomatic: boolean;
   activeEssentialPanel: EssentialPanelDockPanelId;
   collapsedPanels: Record<PanelId, boolean>;
@@ -914,8 +915,9 @@ export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTi
   undoSavedPaletteChange: () => boolean;
   swapColors: () => void;
   resetColors: WorkspaceSliceActions['resetColors'];
-  updateToolOptions: (options: Partial<ToolOptionsState>) => void;
+  updateToolOptions: WorkspaceSliceActions['updateToolOptions'];
   setCloneSource: (source: CloneSource | null) => void;
+  workspacePatchForDocument: WorkspaceSliceActions['workspacePatchForDocument'];
   setActiveEssentialPanel: (panel: EssentialPanelDockPanelId) => void;
   setAllPanelsCollapsed: (collapsed: boolean) => void;
   focusPanel: (panel: PanelId) => void;
@@ -2504,6 +2506,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         historyThumbnailCache,
         historyThumbnailVersion: 0,
         historyThumbnailCaptureTarget: null,
+        ...get().workspacePatchForDocument(document),
       });
     } catch (error) { publicationErrors.push(error); }
     refreshMaskTokens(get().document, get().resourceBridge);
@@ -5534,6 +5537,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           pendingInitialFit: installedDocument !== null && !canFit,
           viewport: canFit ? fitViewport(installedDocument, state.canvasSize) : state.viewport,
           viewportFollowsCanvas: canFit,
+          ...state.workspacePatchForDocument(installedDocument, state),
         };
       });
       } catch (error) { publicationErrors.push(error); }

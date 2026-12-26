@@ -172,6 +172,56 @@ it('a photo swapped into a frame does not take over the old one’s', async () =
   expect(steps().map(({ type }) => type)).toEqual(['sepia']);
 });
 
+it('cancels finding skin cleanly without adding an effect or showing an error', async () => {
+  let cancelAction: (() => void) | undefined;
+  registerShopReadyPort({
+    editIsActive: () => false, markDirty: vi.fn(),
+    notify: (message, _tone, action) => { said.push(message); if (action?.label === COPY.cancel) cancelAction = action.run; },
+    find: async () => null, mend: async () => {},
+    renderer: () => ({ readLayerSampleSrgb: () => ({ pixels: { width: W, height: H, data: pixels } }) }) as never,
+  });
+  let receivedSignal: AbortSignal | undefined;
+  let resolveFind!: (value: SkinFound | null) => void;
+  finder.run.mockImplementationOnce((_photo: unknown, _doc: unknown, signal?: AbortSignal) => {
+    receivedSignal = signal;
+    return new Promise((resolve) => { resolveFind = resolve; });
+  });
+  store().addEffectToActiveLayer('smooth-skin');
+  await vi.waitFor(() => { expect(cancelAction).toBeDefined(); });
+  cancelAction!();
+  expect(receivedSignal?.aborted).toBe(true);
+  resolveFind(skin(20, 80, 1000));
+  await running;
+  expect(steps()).toEqual([]);
+  expect(said).toEqual([COPY.finding]);
+});
+
+it('cancelling a queued second photo releases it immediately so a retry runs once the first finishes', async () => {
+  const cancels: (() => void)[] = [];
+  registerShopReadyPort({
+    editIsActive: () => false, markDirty: vi.fn(),
+    notify: (message, _tone, action) => { said.push(message); if (action?.label === COPY.cancel) cancels.push(action.run); },
+    find: async () => null, mend: async () => {},
+    renderer: () => ({ readLayerSampleSrgb: () => ({ pixels: { width: W, height: H, data: pixels } }) }) as never,
+  });
+  let finishFirst!: () => void;
+  finder.run
+    .mockImplementationOnce(() => new Promise((resolve) => { finishFirst = () => resolve(skin(20, 80, 1000)); }))
+    .mockResolvedValueOnce(skin(40, 120, 1000));
+  store().addEffectToActiveLayer('smooth-skin');
+  await vi.waitFor(() => { expect(cancels).toHaveLength(1); });
+  open('second');
+  store().addEffectToActiveLayer('smooth-skin');
+  await vi.waitFor(() => { expect(cancels).toHaveLength(2); });
+  cancels[1]!();
+  // Immediately retry on 'second' while 'first' is still running.
+  store().addEffectToActiveLayer('smooth-skin');
+  await vi.waitFor(() => { expect(cancels).toHaveLength(3); });
+  finishFirst();
+  await running;
+  expect(steps().map(({ type }) => type)).toEqual(['smooth-skin']);
+});
+
 it('is the only step of its kind, so a new one is met here first', () => {
   expect(OP_DEFINITIONS.filter(({ type }) => opFindsItsArea(type)).map(({ type }) => type)).toEqual(['smooth-skin']);
   expect(createNewAdjustmentNode('smooth-skin').area).toBeUndefined();

@@ -1976,7 +1976,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
               || live.document?.id !== documentId || activeLayerOf(live.document)?.id !== layerId
               || live.toolOptions.brushSize !== toolOptions.brushSize || live.toolOptions.healAutomatic !== toolOptions.healAutomatic
               || live.toolOptions.cloneSampleMerged !== sampleMerged || (sampledSource && live.cloneSource !== sampledSource)) return;
-            live.updateToolOptions({ brushSize: capacity });
+            live.updateToolOptions({ brushSize: capacity }, { automaticBrushSize: live.brushSizeAutomatic });
           },
         });
       }

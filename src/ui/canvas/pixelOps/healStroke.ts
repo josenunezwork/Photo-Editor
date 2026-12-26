@@ -60,8 +60,8 @@ function postHealDab(run: () => void): void {
 /** One dab, stopping wherever the page may draw before it goes on. `stopped`: the layer can no longer be healed. */
 export type HealDab = Generator<void, 'done' | 'refused' | 'stopped'>;
 
-/** Heals a released stroke as a whole, with the dabs still `waiting` to be done; null when dabs are to heal it. */
-export type HealAgain = (signal: AbortSignal, waiting: readonly HealPoint[]) => Promise<void> | null;
+/** Heals a released stroke as a whole, with the dabs still `waiting` to be done; null (or resolving false) leaves it to dabs. */
+export type HealAgain = (signal: AbortSignal, waiting: readonly HealPoint[]) => Promise<boolean | void> | null;
 
 /** Each dab reads the previous dab's live pixels. Yield between them so input and painting can run. */
 export class HealStrokeDabs {
@@ -76,6 +76,9 @@ export class HealStrokeDabs {
   private again: HealAgain | null = null;
   /** Set while `again` works on the released stroke. */
   private working: AbortController | null = null;
+  /** Waiting dabs held while `again` decides whether to take over the stroke. */
+  private saved: HealPoint[] = [];
+  private takenOver = false;
 
   constructor(
     private readonly apply: (point: HealPoint) => HealDab | void,
@@ -119,11 +122,27 @@ export class HealStrokeDabs {
     if (!this.current) this.finish();
   }
 
+  /** Called once `again` has drawn a replacement (e.g. a scratch draft), so `settleSync` will not replay waiting dabs on top. */
+  tookOver(): void {
+    this.takenOver = true;
+    this.saved = [];
+  }
+
   /** History and a new press must see the previous released gesture settled first. */
   settleSync(): void {
     if (!this.complete) return;
     while (this.current) this.advance();
     if (!this.closed && this.again) this.finish();
+    if (!this.closed && this.working) {
+      const waiting = this.saved;
+      this.working.abort();
+      this.working = null;
+      this.saved = [];
+      if (waiting.length) {
+        this.points = waiting;
+        this.next = 0;
+      }
+    }
     while (this.pending) this.advance();
     if (!this.closed) this.publish();
   }
@@ -132,6 +151,8 @@ export class HealStrokeDabs {
     this.closed = true;
     this.working?.abort();
     this.working = null;
+    this.saved = [];
+    this.takenOver = false;
     this.again = null;
     this.points = [];
     this.next = 0;
@@ -173,6 +194,7 @@ export class HealStrokeDabs {
     const { again } = this;
     if (this.complete && again) {
       this.again = null;
+      this.takenOver = false;
       const working = new AbortController();
       const work = again(working.signal, this.points.slice(this.next));
       if (work) { this.goOver(work, working); return; }
@@ -183,12 +205,24 @@ export class HealStrokeDabs {
     this.next = 0;
   }
 
-  private goOver(work: Promise<void>, working: AbortController): void {
+  private goOver(work: Promise<boolean | void>, working: AbortController): void {
+    this.saved = this.takenOver ? [] : this.points.slice(this.next);
     this.points = [];
     this.next = 0;
     this.working = working;
-    work.then(() => {
-      if (!working.signal.aborted) this.publish();
+    work.then((handled) => {
+      if (working.signal.aborted) return;
+      const waiting = this.saved;
+      this.working = null;
+      this.saved = [];
+      if (handled === false) {
+        this.points = waiting;
+        this.next = 0;
+        if (this.pending) this.post(this.run);
+        else this.publish();
+        return;
+      }
+      this.publish();
     }, () => {
       if (working.signal.aborted) return;
       this.cancel();

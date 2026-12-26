@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 
+import { clsx } from 'clsx';
+
 import type { Compositor } from '@/engine/Compositor';
 import { layerHasVisibleAncestry, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import type { ShowNotification } from '@/lib/platform/notifications';
@@ -106,6 +108,7 @@ function FindSpecksOverlay({
   const [amount, setAmount] = useState(USUAL_SPECK_AMOUNT);
   const [leftOut, setLeftOut] = useState<ReadonlySet<SpeckFind>>(() => new Set());
   const [pointed, setPointed] = useState<SpeckFind | null>(null);
+  const [pointedByKeyboard, setPointedByKeyboard] = useState(false);
   const overlayRef = useRef<HTMLDivElement>(null);
   const loupeRef = useRef<HTMLDivElement>(null);
   const loupeCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -174,9 +177,10 @@ function FindSpecksOverlay({
   };
 
   /** Draws the speck and what is round it, larger, and seats the glass at a point of the overlay. */
-  const point = (find: SpeckFind | null, at?: { x: number; y: number }) => {
+  const point = (find: SpeckFind | null, at?: { x: number; y: number }, byKeyboard = false) => {
     const loupe = loupeRef.current, canvas = loupeCanvasRef.current;
     if (find !== pointed) setPointed(find);
+    if (find !== null && byKeyboard !== pointedByKeyboard) setPointedByKeyboard(byKeyboard);
     if (!find || !layer || !loupe || !canvas) { hidePointerReadout(loupe); return; }
     if (find !== pointed) {
       const { w, h } = layerSourceSize(layer);
@@ -295,7 +299,7 @@ function FindSpecksOverlay({
       useEditorStore.getState().setViewport({ panX, panY });
       x = box.width / 2; y = box.height / 2;
     }
-    point(find, { x, y });
+    point(find, { x, y }, true);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const command = event.metaKey || event.ctrlKey;
@@ -338,12 +342,12 @@ function FindSpecksOverlay({
         <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full animate-fade-in overflow-visible" fill="none" key={ready ? 'found' : 'none'}>
           <g transform={`matrix(${viewport.zoom} 0 0 ${viewport.zoom} ${viewport.panX} ${viewport.panY})`}>
             {phase.kind === 'found' || phase.kind === 'cleaning' ? shown.map((find, index) => {
-              const taken = !leftOut.has(find), d = rings[index];
+              const taken = !leftOut.has(find), d = rings[index], active = find === pointed;
               return (
-                <g data-speck-ring={taken ? 'kept' : 'left-out'} key={`${find.x},${find.y}`} opacity={taken ? 1 : 0.7}>
-                  <path d={d} stroke="var(--canvas-ink-casing)" strokeWidth={find === pointed ? 3.5 : 2.5} vectorEffect="non-scaling-stroke" />
-                  <path d={d} stroke="var(--canvas-ink)" strokeDasharray={taken ? undefined : '2 3'}
-                    strokeWidth={find === pointed ? 2 : 1.25} vectorEffect="non-scaling-stroke" />
+                <g data-speck-ring={taken ? 'kept' : 'left-out'} key={`${find.x},${find.y}`} opacity={taken || active ? 1 : 0.7}>
+                  <path d={d} stroke="var(--canvas-ink-casing)" strokeWidth={active ? 4.5 : 2.5} vectorEffect="non-scaling-stroke" />
+                  <path d={d} stroke={active ? 'var(--door)' : 'var(--canvas-ink)'} strokeDasharray={taken ? undefined : '2 3'}
+                    strokeWidth={active ? 2.5 : 1.25} vectorEffect="non-scaling-stroke" />
                 </g>
               );
             }) : null}
@@ -359,25 +363,28 @@ function FindSpecksOverlay({
             <canvas className="block h-full w-full" ref={loupeCanvasRef} />
             <span className="absolute inset-0 rounded-full border border-strong" />
           </span>
-          <span className="w-32 text-center">{pointed && leftOut.has(pointed) ? COPY.take : COPY.leave}</span>
+          <span className="w-32 text-center">
+            {pointed && leftOut.has(pointed) ? (pointedByKeyboard ? COPY.takeKey : COPY.take) : (pointedByKeyboard ? COPY.leaveKey : COPY.leave)}
+          </span>
         </div>
       </div>
-      <div className={barClassName} data-find-specks="bar" onKeyDown={onKeyDown} onPointerDown={(event) => event.stopPropagation()}>
-        <div className="flex min-h-7 flex-auto items-center gap-2 rounded bg-input px-2 text-[12px]">
+      <div className={clsx(barClassName, '!flex-nowrap')} data-find-specks="bar" onKeyDown={onKeyDown} onPointerDown={(event) => event.stopPropagation()}>
+        <div className="flex min-h-7 min-w-0 flex-1 items-center gap-2 rounded bg-input px-2 text-[12px]">
           {busy ? <BusyMark progress={phase.kind === 'cleaning' ? phase.fraction : null} /> : null}
-          <span className="numeric min-w-[4.5rem] text-primary" role="status">
+          <span className="numeric min-w-[4.5rem] shrink-0 whitespace-nowrap text-primary" role="status">
             {status}
             {ready && out > 0 ? <span className="text-secondary">{` · ${COPY.leftOut(out)}`}</span> : null}
             {ready && pointed ? <span className="sr-only">{COPY.at(shown.indexOf(pointed) + 1, shown.length, !leftOut.has(pointed))}</span> : null}
           </span>
           {ready && finds.length > 0 ? (
-            <span className="flex items-center gap-2 text-secondary">
+            <span className="flex shrink-0 items-center gap-2 text-secondary">
               <span aria-hidden="true">{COPY.few}</span>
-              <span className="w-32"><Slider defaultValue={USUAL_SPECK_AMOUNT} label={COPY.slider} max={100} min={0} onChange={(next) => { point(null); setAmount(next); }}
+              <span className="w-24 min-[1360px]:w-32"><Slider defaultValue={USUAL_SPECK_AMOUNT} label={COPY.slider} max={100} min={0} onChange={(next) => { point(null); setAmount(next); }}
                 tooltip={COPY.sliderTooltip} value={amount} valueText={COPY.found(shown.length)} /></span>
               <span aria-hidden="true">{COPY.many}</span>
             </span>
           ) : null}
+          {ready && busyAreas > 0 ? <span className="min-w-0 truncate text-[11px] text-secondary" title={COPY.busyAreas(busyAreas)}>{`· ${COPY.busyAreasShort(busyAreas)}`}</span> : null}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <button className={BUTTON_CLASS + 'btn-quiet bg-button-fill text-primary hover:bg-button-fill-hover'} onClick={stop} type="button">
@@ -389,7 +396,6 @@ function FindSpecksOverlay({
             </button>
           ) : null}
         </div>
-        {ready && busyAreas > 0 ? <p className="w-full px-2 pb-1 text-[11px] leading-4 text-secondary">{COPY.busyAreas(busyAreas)}</p> : null}
       </div>
     </>
   );

@@ -174,86 +174,95 @@ export function healAlong(stroke: HealScratchStroke, { draft, rest, size, read, 
   };
   const photo = { width: rect.w, height: rect.h, data: healed };
   const onPhoto = way.map((point) => ({ x: point.x - rect.x, y: point.y - rect.y }));
-  // First: the dark rim of a stain is a line too, and filled by itself it would leave the rest of the stain.
-  const stain = clicked ? null : findStain(photo, onPhoto, radius);
-  if (stain) return Promise.resolve({ rect, now, healed: blend(healed.slice(), stain.data, stain.rect) });
-  const fold = clicked ? null : findFold(photo, onPhoto, radius);
-  const scratch = clicked ? clickCover(stroke, rect, now, healed) : fold?.line;
-  if (!scratch) return null;
-  const { rect: line, cover } = scratch;
-  const near = clicked ? stroke.way : onPhoto.map((point) => ({ x: point.x - line.x, y: point.y - line.y }));
-  const pieceOf = piecesAlong(scratch, near);
-  /** What the scratch is filled from: the photo without the shade beside it. */
-  const ground = fold?.evened?.data ?? healed;
-  const filled = ground.slice();
-  const pieces = [...new Set(pieceOf)].filter((piece) => piece >= 0).sort((a, b) => a - b);
-  const evened = fold?.evened ? blend(healed.slice(), ground, fold.evened.rect) : healed;
-  /** The photo with `filled` where the scratch was. */
-  const blended = (): Uint8Array => blend(evened.slice(), filled, line, cover);
-  /** One piece with its surroundings; the pieces `left` out are neither filled nor copied from. */
-  const pieceAt = (piece: number, around: number, left: (other: number) => boolean) => {
-    const own = rectOnImage(boundsOf(pieceOf, line, piece, around), { width: rect.w, height: rect.h })!;
-    const state = new Uint8Array(own.w * own.h);
-    const pixels = new Uint8ClampedArray(cut(filled, { ...rect, x: 0, y: 0 }, own));
-    for (let i = 0; i < state.length; i += 1) {
-      const px = own.x + i % own.w - line.x;
-      const py = own.y + Math.floor(i / own.w) - line.y;
-      const other = px < 0 || py < 0 || px >= line.w || py >= line.h ? -1 : pieceOf[py * line.w + px]!;
-      if (other === piece) state[i] = FILL_HOLE;
-      else if (pixels[i * 4 + 3] !== 255 || (other >= 0 && left(other))) state[i] = FILL_IGNORED;
-    }
-    const put = (from: Uint8ClampedArray) => {
-      for (let i = 0; i < pieceOf.length; i += 1) if (pieceOf[i] === piece) {
-        const px = line.x + i % line.w;
-        const py = line.y + Math.floor(i / line.w);
-        for (let c = 0; c < 3; c += 1) filled[(py * rect.w + px) * 4 + c] = from[((py - own.y) * own.w + px - own.x) * 4 + c]!;
+  const finishWith = (stain: ReturnType<typeof findStain>, fold: ReturnType<typeof findFold>) => {
+    if (stain) return Promise.resolve({ rect, now, healed: blend(healed.slice(), stain.data, stain.rect) });
+    const scratch = clicked ? clickCover(stroke, rect, now, healed) : fold?.line;
+    if (!scratch) return null;
+    const { rect: line, cover } = scratch;
+    const near = clicked ? stroke.way : onPhoto.map((point) => ({ x: point.x - line.x, y: point.y - line.y }));
+    const pieceOf = piecesAlong(scratch, near);
+    /** What the scratch is filled from: the photo without the shade beside it. */
+    const ground = fold?.evened?.data ?? healed;
+    const filled = ground.slice();
+    const pieces = [...new Set(pieceOf)].filter((piece) => piece >= 0).sort((a, b) => a - b);
+    const evened = fold?.evened ? blend(healed.slice(), ground, fold.evened.rect) : healed;
+    /** The photo with `filled` where the scratch was. */
+    const blended = (): Uint8Array => blend(evened.slice(), filled, line, cover);
+    /** One piece with its surroundings; the pieces `left` out are neither filled nor copied from. */
+    const pieceAt = (piece: number, around: number, left: (other: number) => boolean) => {
+      const own = rectOnImage(boundsOf(pieceOf, line, piece, around), { width: rect.w, height: rect.h })!;
+      const state = new Uint8Array(own.w * own.h);
+      const pixels = new Uint8ClampedArray(cut(filled, { ...rect, x: 0, y: 0 }, own));
+      for (let i = 0; i < state.length; i += 1) {
+        const px = own.x + i % own.w - line.x;
+        const py = own.y + Math.floor(i / own.w) - line.y;
+        const other = px < 0 || py < 0 || px >= line.w || py >= line.h ? -1 : pieceOf[py * line.w + px]!;
+        if (other === piece) state[i] = FILL_HOLE;
+        else if (pixels[i * 4 + 3] !== 255 || (other >= 0 && left(other))) state[i] = FILL_IGNORED;
       }
-    };
-    return { own, state, pixels, put };
-  };
-  let shownNow: Uint8Array = now;
-  if (draft && !clicked) {
-    for (const piece of pieces) {
-      const { own, state, pixels, put } = pieceAt(piece, DRAFT_SURROUND, (other) => other > piece);
-      const smooth = fillSmooth({ width: own.w, height: own.h, data: pixels }, state);
-      if (smooth) put(smooth);
-    }
-    const first = blended();
-    draft(rect, now, first);
-    shownNow = first;
-    filled.set(ground);
-  }
-  const fill = async () => {
-    const engine = await import('./selectionFillWorkerFactory').catch(() => null);
-    if (!engine || signal.aborted) return null;
-    /** Fills one piece from the photo and the pieces already filled; those still to come are left out of it. */
-    const fillPiece = async (piece: number, done: (other: number) => boolean): Promise<boolean> => {
-      const { own, state, pixels, put } = pieceAt(piece, margin, (other) => !done(other));
-      const result = await engine.runSelectionFillWorker(engine.createSelectionFillWorker, { kind: 'texture', region: own, pixels, state }, { signal });
-      if (result.kind !== 'ok' || signal.aborted) return false;
-      put(result.pixels);
-      return true;
-    };
-    // Every other piece first, side by side; the ones between them then join filled ground at both ends.
-    for (const turn of [0, 1]) {
-      const waiting = pieces.filter((piece) => piece % 2 === turn);
-      const work = async (): Promise<boolean> => {
-        for (let piece = waiting.shift(); piece !== undefined; piece = waiting.shift()) {
-          if (!await fillPiece(piece, (other) => turn === 1 && other % 2 === 0)) return false;
+      const put = (from: Uint8ClampedArray) => {
+        for (let i = 0; i < pieceOf.length; i += 1) if (pieceOf[i] === piece) {
+          const px = line.x + i % line.w;
+          const py = line.y + Math.floor(i / line.w);
+          for (let c = 0; c < 3; c += 1) filled[(py * rect.w + px) * 4 + c] = from[((py - own.y) * own.w + px - own.x) * 4 + c]!;
         }
+      };
+      return { own, state, pixels, put };
+    };
+    let shownNow: Uint8Array = now;
+    if (draft && !clicked) {
+      for (const piece of pieces) {
+        const { own, state, pixels, put } = pieceAt(piece, DRAFT_SURROUND, (other) => other > piece);
+        const smooth = fillSmooth({ width: own.w, height: own.h, data: pixels }, state);
+        if (smooth) put(smooth);
+      }
+      const first = blended();
+      draft(rect, now, first);
+      shownNow = first;
+      filled.set(ground);
+    }
+    const fill = async () => {
+      const engine = await import('./selectionFillWorkerFactory').catch(() => null);
+      if (!engine || signal.aborted) return null;
+      /** Fills one piece from the photo and the pieces already filled; those still to come are left out of it. */
+      const fillPiece = async (piece: number, done: (other: number) => boolean): Promise<boolean> => {
+        const { own, state, pixels, put } = pieceAt(piece, margin, (other) => !done(other));
+        const result = await engine.runSelectionFillWorker(engine.createSelectionFillWorker, { kind: 'texture', region: own, pixels, state }, { signal });
+        if (result.kind !== 'ok' || signal.aborted) return false;
+        put(result.pixels);
         return true;
       };
-      if ((await Promise.all(Array.from({ length: Math.min(AT_ONCE, waiting.length) }, work))).includes(false)) return null;
-    }
-    return { rect, now: shownNow, healed: blended() };
+      // Every other piece first, side by side; the ones between them then join filled ground at both ends.
+      for (const turn of [0, 1]) {
+        const waiting = pieces.filter((piece) => piece % 2 === turn);
+        const work = async (): Promise<boolean> => {
+          for (let piece = waiting.shift(); piece !== undefined; piece = waiting.shift()) {
+            if (!await fillPiece(piece, (other) => turn === 1 && other % 2 === 0)) return false;
+          }
+          return true;
+        };
+        if ((await Promise.all(Array.from({ length: Math.min(AT_ONCE, waiting.length) }, work))).includes(false)) return null;
+      }
+      return { rect, now: shownNow, healed: blended() };
+    };
+    return fill();
   };
-  return fill();
+  // Large strokes analyze stain and fold off the main thread so a wide swipe on a large photo never freezes the window.
+  if (!clicked && typeof Worker !== 'undefined' && rect.w * rect.h > 200_000) {
+    return import('./healStrokeAnalyzeWorker')
+      .then(({ analyzeHealStrokeInWorker }) => analyzeHealStrokeInWorker(rect.w, rect.h, healed, onPhoto, radius, signal))
+      .then((found) => (found && !signal.aborted ? finishWith(found.stain, found.fold) : null));
+  }
+  // First: the dark rim of a stain is a line too, and filled by itself it would leave the rest of the stain.
+  const stain = clicked ? null : findStain(photo, onPhoto, radius);
+  const fold = clicked || stain ? null : findFold(photo, onPhoto, radius);
+  return finishWith(stain, fold);
 }
 
 /** Heals the stroke of `session` again and shows it. See `healScratchAgain`, which calls it. */
 export function repairStroke(
   session: HealSession, stroke: HealScratchStroke, compositor: Compositor, signal: AbortSignal, waiting: readonly HealPoint[], shown: () => void,
-): Promise<void> | null {
+): Promise<boolean | void> | null {
   const { document, options, target } = session;
   const toDocument = prepareSourceToDocumentPoint(target.layer);
   const at = { x: 0, y: 0 };
@@ -269,16 +278,24 @@ export function repairStroke(
     session.refusal = undefined;
     shown();
   };
+  let drafted = false;
+  const showDraft = (rect: PixelRegionRect, now: Uint8Array, healed: Uint8Array): void => {
+    drafted = true;
+    session.dabs?.tookOver();
+    show(rect, now, healed);
+  };
   try {
     return healAlong(stroke, {
-      draft: show,
+      draft: showDraft,
       rest: [...waiting, session.endpoint].map((point) => documentToSourcePoint(target.layer, point)),
       size: target,
       read: (rect) => session.pixels.read(rect),
       strengthAt: (x, y) => (toDocument(x + 0.5, y + 0.5, at) ? options.brushOpacity / 100 * selectionValue(document.selection, at.x, at.y) : 0),
       signal,
     })?.then((result) => {
-      if (result && !signal.aborted) show(result.rect, result.now, result.healed);
+      if (!result) return drafted;
+      if (!signal.aborted) show(result.rect, result.now, result.healed);
+      return true;
     }) ?? null;
   } catch (error) {
     return Promise.reject(error instanceof Error ? error : new Error(String(error)));

@@ -255,6 +255,37 @@ describe('healing dab scheduling', () => {
       await Promise.resolve();
       expect(trace).toEqual(['commit']);
     });
+
+    it('replays waiting dabs when off-thread analysis resolves false', async () => {
+      const { dabs, tasks, trace } = queue();
+      tasks.shift()!();
+      dabs.release(() => { trace.push('commit'); }, () => Promise.resolve(false));
+      tasks.shift()!();
+      await Promise.resolve();
+      while (tasks.length) tasks.shift()!();
+      expect(trace).toEqual([4, 8, 12, 'commit']);
+    });
+
+    it('replays waiting dabs when settleSync interrupts off-thread analysis before takeover, and keeps draft after takeover', () => {
+      const interrupted = queue();
+      interrupted.tasks.shift()!();
+      let aborted = false;
+      interrupted.dabs.release(() => { interrupted.trace.push('commit'); }, (signal) => new Promise<boolean>(() => {
+        signal.addEventListener('abort', () => { aborted = true; });
+      }));
+      interrupted.dabs.settleSync();
+      expect(aborted).toBe(true);
+      expect(interrupted.trace).toEqual([4, 8, 12, 'commit']);
+
+      const drafted = queue();
+      drafted.tasks.shift()!();
+      drafted.dabs.release(() => { drafted.trace.push('commit'); }, () => {
+        drafted.dabs.tookOver();
+        return new Promise<boolean>(() => {});
+      });
+      drafted.dabs.settleSync();
+      expect(drafted.trace).toEqual([4, 'commit']);
+    });
   });
 
   it('changes only the pixels under a cleaned speck, down to the stored value, and puts all back when History refuses', () => {

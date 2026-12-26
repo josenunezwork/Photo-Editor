@@ -17,6 +17,8 @@ export interface ToggleGroupItem {
    * tooltip, so an icon-only segment is never unnamed.
    */
   iconOnly?: boolean;
+  /** Optional class on the visible label span (e.g. responsive hide on narrow bars). */
+  labelClassName?: string;
   label: string;
   tooltip?: string;
   /** The quiet second line under the tooltip's name (see Tooltip). */
@@ -122,7 +124,7 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
         const content = (
           <>
             {item.icon}
-            {item.iconOnly && item.icon ? null : <span>{item.label}</span>}
+            {item.iconOnly && item.icon ? null : <span className={item.labelClassName}>{item.label}</span>}
           </>
         );
         const control = item.disabled ? (

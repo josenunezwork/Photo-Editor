@@ -138,6 +138,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/detailUpscale.worker': 8 * KB,
   // 2026-12-25: raised from 21 kB; telling scan dust from stars, lamps and freckles, and following hairs, adds 3.4 kB.
   'worker-lazy/findSpecks.worker': 25 * KB,
+  // 2026-12-26: dedicated worker for large Spot Healing stroke stain/fold analysis (~9.92 kB esbuild gzip-9).
+  'worker-lazy/healStrokeAnalyze.worker': 13 * KB,
   'worker-lazy/lightField.worker': 6 * KB,
   'worker-lazy/livewire.worker': 6 * KB,
   'worker-lazy/maskSelection.worker': 8 * KB,
