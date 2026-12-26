@@ -460,6 +460,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.filter.edge-detect': { tier: 'agent-run', rationale: 'Scalar effect op edge-detect, reachable through manage_effect.' },
   'editor.filter.emboss': { tier: 'agent-run', rationale: 'Scalar effect op emboss, reachable through manage_effect.' },
   'editor.filter.film-grain': { tier: 'reviewed-local', rationale: 'Seed-injected procedural op held out of the agent effect vocabulary.' },
+  'editor.filter.find-cables-and-wires': { tier: 'reviewed-local', rationale: 'Highlights cables and wires found on the photo; a person toggles lines or drags missed ones and removes the rest.' },
   'editor.filter.gaussian-blur': { tier: 'agent-run', rationale: 'Scalar effect op gaussian-blur, reachable through manage_effect.' },
   'editor.filter.glitch': { tier: 'reviewed-local', rationale: 'Seed-injected procedural op held out of the agent effect vocabulary.' },
   'editor.filter.glow': { tier: 'agent-run', rationale: 'Scalar effect op glow, reachable through manage_effect.' },

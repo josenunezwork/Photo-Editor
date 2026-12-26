@@ -63,6 +63,8 @@ color. Each photo stays its own layer in its own frame, so you can replace or mo
 
 **File ▸ New Photo Mosaic…** builds one large picture out of thirty or more photos from a project or a folder, with square, 3:2 or hexagon tiles, tile clicking to swap any photo, and print export up to 20,000 pixels or as an A2 or A1 PDF.
 
+**File ▸ New Calendar…** turns 12 or 13 photos into a wall calendar, desk tent or single-page year poster for any year and starting month, kept as one live-layer project whose design can be changed across all pages and exported as pictures or a print-shop PDF with bleed and crop marks.
+
 **File ▸ Join into a Panorama…** joins two to eight overlapping photos, taken from one spot, into one wide picture. In a project, choose the photos first and find it under **More**.
 
 To play without a photo of your own, open the **Sample photo** on the start page. Pro has more under **File ▸ Samples**.

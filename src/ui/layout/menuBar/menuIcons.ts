@@ -7,7 +7,7 @@ import {
   Undo2, UserRound, WandSparkles, Waves,
 } from 'lucide-react';
 
-import { NewFromDesign, NewFromPhotos, NewPhotoMosaic, Panorama } from '@/ui/icons/glyphs/file';
+import { NewCalendar, NewFromDesign, NewFromPhotos, NewPhotoMosaic, Panorama } from '@/ui/icons/glyphs/file';
 import { NewFrame } from '@/ui/icons/glyphs/layer';
 import { SlidersHorizontal, Trash2 } from '@/ui/icons/startupIcons';
 
@@ -19,6 +19,7 @@ export const MENU_ICONS: Readonly<Record<string, ReactElement>> = Object.fromEnt
   'File/editor.file.new-from-design': NewFromDesign,
   'File/editor.file.new-from-photos': NewFromPhotos,
   'File/editor.file.new-photo-mosaic': NewPhotoMosaic,
+  'File/editor.file.new-calendar': NewCalendar,
   'File/editor.file.join-panorama': Panorama,
   'File/Open…': FolderOpen,
   'File/Open Recent…': Clock3,

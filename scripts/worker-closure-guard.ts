@@ -143,6 +143,7 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/detailUpscale.worker': 8 * KB,
   // 2026-12-25: raised from 21 kB; telling scan dust from stars, lamps and freckles, and following hairs, adds 3.4 kB.
   'worker-lazy/findSpecks.worker': 25 * KB,
+  'worker-lazy/findCables.worker': 45 * KB,
   // 2026-12-26: raised from 38 kB; Ask's strokes also write, draw signs, move an edge and follow a thing's outline and hair (51.4 kB measured).
   // 2026-12-26: raised from 52 kB; the same strokes also run on a photo file from the command line, with its own size and camera data (52.5 kB measured).
   'worker-lazy/hand.worker': 54 * KB,
@@ -181,6 +182,7 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/selectionFill.worker': 29 * KB,
   // 2026-12-26: dedicated worker for Group similar shots (~9.16 kB esbuild minified pako-gzip-6).
   'worker-lazy/similarShots.worker': 13 * KB,
+  'worker-lazy/steady.worker': 16 * KB,
   'worker-lazy/subjectCutout.worker': 209 * KB,
   'worker-lazy/tileEncode.worker': 8 * KB,
   // 2026-12-26: Turn into Shapes follows the outlines here (19.45 kB measured).

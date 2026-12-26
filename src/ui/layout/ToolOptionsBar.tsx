@@ -45,6 +45,7 @@ import { QUICK_MASK_OTHER_TOOL_HINT, QUICK_MASK_PAINT_HINT, QUICK_MASK_REFUSED_T
 import { finishAskAreaMarking, useAskAreaHint } from './askAreaHint';
 import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
+import { isSteadyEnabled, steadySwitchProps } from '@/ui/canvas/hand/steadyOptions';
 import { MaskTintSwatches } from '@/ui/canvas/overlay/MaskTintSwatches';
 import { QUICK_SELECT_SIZE_MAX, QUICK_SELECT_SIZE_MIN } from '@/lib/shell/toolSizeLimits';
 import { toolHasFamily } from '@/model/toolRegistry';
@@ -300,6 +301,8 @@ export function ToolOptionsBar() {
     transformMode: options.transformMode,
     transformsSet,
     lassoMode: options.lassoMode,
+    steady: isSteadyEnabled(activeTool, options),
+    paintBlendMode: options.paintBlendMode,
     marqueeStyle: options.marqueeStyle,
     selectionMode: options.selectionMode,
     healSampled: options.healAutomatic === false,
@@ -503,6 +506,7 @@ export function ToolOptionsBar() {
 
   // Exposure and Strength are how strong these tools are, so they take Opacity's place and Opacity and Flow rest in More.
   const hasOwnStrength = activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge';
+  const steadyProps = steadySwitchProps(activeTool, options, editingMask, quickMaskActive, updateToolOptions), steadySwitch = steadyProps ? <OptionSwitchButton {...steadyProps} /> : null;
   const opacityControl = () => isPaintTool && activeTool !== 'smudge' ? group('paint-opacity',
     <SliderField {...toolSliderMeta('brush-opacity')} kind="opacity" unit="%" value={options.brushOpacity} onChange={(brushOpacity) => updateToolOptions({ brushOpacity })} />,
     hasOwnStrength ? options.brushOpacity !== 100 : undefined,
@@ -650,6 +654,7 @@ export function ToolOptionsBar() {
               value={options.lassoMode}
             />
           ) : null}
+          {activeTool === 'lasso' && steadySwitch ? group('selection-steady', steadySwitch) : null}
           {activeTool === 'magneticLasso' ? (
             <>
               <CompactNumber
@@ -784,6 +789,7 @@ export function ToolOptionsBar() {
           ) : group('paint-hardness',
             <div className={HARDNESS_SLOT_CLASS}><SliderField {...toolSliderMeta('brush-hardness')} kind="hardness" unit="%" value={activeTool === 'heal' ? healEffectiveHardness(options.healHardness) : options.brushHardness} {...(activeTool === 'heal' ? { max: HEAL_HARDNESS_MAX, min: 0 } : {})} onChange={(hardness) => updateToolOptions(activeTool === 'heal' ? { healHardness: hardness } : { brushHardness: hardness })} /></div>,
           )}
+          {steadySwitch && !quickMaskPausesTool ? group('paint-steady', steadySwitch) : null}
           {hasOwnStrength ? null : opacityControl()}
           {hasOwnStrength || activeTool === 'clone' ? null : flowControl()}
           {activeTool === 'dodgeBurn' ? <SliderField ariaLabel="Dodge and burn exposure" unit="%" defaultValue={50} label="Exposure" max={100} min={0} onChange={(dodgeBurnExposure) => updateToolOptions({ dodgeBurnExposure })} tooltip="How much each stroke lightens or darkens" value={options.dodgeBurnExposure} /> : null}

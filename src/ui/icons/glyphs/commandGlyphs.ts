@@ -11,6 +11,7 @@ export const COMMAND_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.file.new-from-design': g.NewFromDesign,
   'editor.file.new-from-photos': g.NewFromPhotos,
   'editor.file.new-photo-mosaic': g.NewPhotoMosaic,
+  'editor.file.new-calendar': g.NewCalendar,
   'editor.file.join-panorama': g.Panorama,
   'editor.file.open': g.OpenPhoto,
   'editor.file.open-folder': g.ImportFolder,

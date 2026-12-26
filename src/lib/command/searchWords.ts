@@ -103,6 +103,9 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'post', 'social post', 'greeting card', 'holiday card', 'seasons greetings', 'party invite']],
   [['File > New from a Design', 'Layer > Words on Photo', 'Tools > Text'], ['poster', 'flyer', 'invitation']],
   [['File > New from a Design', 'File > New Collage from Photos', 'Layer > Change Photo Layout'], ['template', 'templates']],
+  [['File > New Calendar'], [
+    'calendar', 'photo calendar', 'wall calendar', 'desk calendar', 'year calendar', 'year poster', '2027 calendar',
+    'calendar from photos', 'make calendar', 'printable calendar', 'monthly calendar', 'calendar with holidays', 'birthday calendar']],
   [['File > New Collage from Photos', 'Layer > Change Photo Layout', 'File > Place as Layer'], [
     'collage', 'photo grid', 'grid', 'grid of photos', 'layout', 'mood board', 'moodboard',
     'photos in one', 'several photos', 'photos in grid', 'photos in row', 'diptych', 'triptych', 'multiple photos',
@@ -121,8 +124,11 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'skin retouch', 'retouch skin', 'smooth face', 'soften face', 'perfect skin', 'better skin', 'uneven skin', 'blotchy skin', 'blotches', 'red skin', 'red face', 'redness', 'pores', 'complexion']],
   [['Filter > Touch Up Portrait', 'Tools > Healing Brush'], ['pimple', 'pimples', 'acne', 'blemish', 'blemishes', 'zit', 'spots on face', 'spots on skin']],
   [['Tools > Healing Brush', 'Filter > Smooth Skin'], ['wrinkle', 'scar', 'freckles', 'scratches', 'stain']],
+  [['Filter > Find Cables and Wires', 'Tools > Healing Brush'], [
+    'cable', 'cables', 'wire', 'wires', 'cord', 'cords', 'string', 'strings', 'power line', 'power lines', 'overhead wires', 'phone lines', 'telephone wires', 'hanging cord', 'hanging wire',
+    'remove cables', 'remove cable', 'remove wires', 'remove power lines', 'take power lines out', 'take out power lines', 'erase wires', 'erase cables']],
   [['Tools > Healing Brush', 'Tools > Clone', 'Edit > Content-Aware Fill'], [
-    'erase something', 'erase object', 'erase person', 'erase people', 'delete object', 'delete person', 'remove logo', 'remove cable', 'remove tattoo', 'remove reflection', 'remove glasses', 'photobomb', 'power lines']],
+    'erase something', 'erase object', 'erase person', 'erase people', 'delete object', 'delete person', 'remove logo', 'remove tattoo', 'remove reflection', 'remove glasses', 'photobomb']],
   [['Tools > Liquify', 'Edit > Free Transform'], ['slim', 'slimmer', 'thinner', 'slim face', 'slim body', 'slim waist', 'smaller nose', 'bigger eyes', 'bigger lips', 'reshape', 'body', 'waist', 'nose', 'skinny', 'funny face']],
   [['Image > Hue-Saturation', 'Image > Selective Color', 'Select > Color Range'], [
     'change color of', 'different color', 'other color', 'new color', 'hair color', 'eye color', 'change hair color', 'change eye color', 'color change', 'swap color']],
