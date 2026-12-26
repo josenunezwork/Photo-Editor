@@ -122,8 +122,8 @@ export async function readBrowserRaster(blob: Blob, options?: ReadBrowserRasterO
     : await loadImageElement(blob);
 
   try {
-    const sourceWidth = getImageSourceWidth(source);
-    const sourceHeight = getImageSourceHeight(source);
+    // An image element without a place in the page has its true size only under these names.
+    const [sourceWidth, sourceHeight] = 'naturalWidth' in source ? [source.naturalWidth, source.naturalHeight] : [source.width, source.height];
     const longest = Math.max(sourceWidth, sourceHeight);
     const maxEdge = options?.maxEdge;
     const scale = maxEdge && maxEdge > 0 && longest > maxEdge ? maxEdge / longest : 1;
@@ -153,44 +153,8 @@ export async function readBrowserRaster(blob: Blob, options?: ReadBrowserRasterO
     }
     return context.getImageData(0, 0, width, height);
   } finally {
-    if (typeof ImageBitmap !== 'undefined' && source instanceof ImageBitmap) {
-      source.close();
-    } else if ('close' in source && typeof source.close === 'function') {
-      source.close();
-    }
+    if ('close' in source) source.close();
   }
-}
-
-function getImageSourceWidth(source: CanvasImageSource): number {
-  if (typeof HTMLImageElement !== 'undefined' && source instanceof HTMLImageElement) {
-    return source.naturalWidth;
-  }
-
-  if (typeof HTMLVideoElement !== 'undefined' && source instanceof HTMLVideoElement) {
-    return source.videoWidth;
-  }
-
-  if ('width' in source && typeof source.width === 'number') {
-    return source.width;
-  }
-
-  throw new Error('Unable to determine image width.');
-}
-
-function getImageSourceHeight(source: CanvasImageSource): number {
-  if (typeof HTMLImageElement !== 'undefined' && source instanceof HTMLImageElement) {
-    return source.naturalHeight;
-  }
-
-  if (typeof HTMLVideoElement !== 'undefined' && source instanceof HTMLVideoElement) {
-    return source.videoHeight;
-  }
-
-  if ('height' in source && typeof source.height === 'number') {
-    return source.height;
-  }
-
-  throw new Error('Unable to determine image height.');
 }
 
 async function loadImageElement(blob: Blob): Promise<HTMLImageElement> {
