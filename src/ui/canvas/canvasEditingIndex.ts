@@ -17,7 +17,7 @@ export { computeBucketFillRegion } from '@/ui/canvas/pixelOps/bucketFillRegion';
 export { aimHealDab } from '@/ui/canvas/pixelOps/healDabAim';
 export { clearOutside, isSolidWithin, isWithin, partFitsWhenMoved, readPastEdge, rectOnImage } from '@/ui/canvas/pixelOps/healPastEdge';
 export { HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
-export { healScratchAgain, HealScratchStroke, uploadHealedRect } from '@/ui/canvas/pixelOps/healScratchStroke';
+export { healScratchAgain, HealScratchStroke, preloadHealScratchRepair, uploadHealedRect } from '@/ui/canvas/pixelOps/healScratchStroke';
 export { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
 export { documentPixelsOnLayer, healDocumentRect, healLayerIsPlain, healReadableLayer, healSampleOffset, healSourcePoint, turnedHealCoverage, turnedHealDabGeometry } from '@/ui/canvas/pixelOps/healTurnedLayer';
 export { createCompatibleRegionTileDiffCommandParts, fullLayerHistoryBytes, imagePixelsRegion, planRegionTileHistory, planRegionTileHistoryFromRects, regionTileRects } from '@/ui/canvas/pixelOps/regionTileHistory';

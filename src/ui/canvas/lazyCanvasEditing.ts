@@ -95,6 +95,7 @@ export let HealStrokeSpacing: CanvasEditing['HealStrokeSpacing'];
 export let HealStrokeTiles: CanvasEditing['HealStrokeTiles'];
 export let healScratchAgain: CanvasEditing['healScratchAgain'];
 export let HealScratchStroke: CanvasEditing['HealScratchStroke'];
+export let preloadHealScratchRepair: CanvasEditing['preloadHealScratchRepair'];
 export let uploadHealedRect: CanvasEditing['uploadHealedRect'];
 export let HealStrokePixels: CanvasEditing['HealStrokePixels'];
 export let documentPixelsOnLayer: CanvasEditing['documentPixelsOnLayer'];
@@ -144,7 +145,7 @@ export function loadCanvasEditing(): Promise<void> {
       BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction, applyBucketFillToDrawable,
       bucketFillCoverage, bucketFillCoverageToFullBytes, bucketFillCoverageToRectBytes, computeBucketFillRegion,
       aimHealDab, clearOutside, isSolidWithin, isWithin, partFitsWhenMoved, readPastEdge, rectOnImage,
-      HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles, HealStrokePixels, healScratchAgain, HealScratchStroke, uploadHealedRect,
+      HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles, HealStrokePixels, healScratchAgain, HealScratchStroke, preloadHealScratchRepair, uploadHealedRect,
       documentPixelsOnLayer, healDocumentRect, healLayerIsPlain, healReadableLayer, healSampleOffset,
       healSourcePoint, turnedHealCoverage, turnedHealDabGeometry, createCompatibleRegionTileDiffCommandParts,
       fullLayerHistoryBytes, imagePixelsRegion, planRegionTileHistory, planRegionTileHistoryFromRects,
