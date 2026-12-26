@@ -34,8 +34,8 @@ function circleRing(cx: number, cy: number, r: number, count: number, wobble: (a
 }
 
 describe('steadyOptions', () => {
-  it('defaults Steady on for Lasso only, and gates edge-keep and hold-shape by tool', () => {
-    expect(DEFAULT_STEADY_OPTIONS.lassoSteady).toBe(true);
+  it('starts with Steady off everywhere, and gates edge-keep and hold-shape by tool', () => {
+    expect(DEFAULT_STEADY_OPTIONS.lassoSteady).toBe(false);
     expect(DEFAULT_STEADY_OPTIONS.brushSteady).toBe(false);
     expect(DEFAULT_STEADY_OPTIONS.eraserSteady).toBe(false);
     expect(DEFAULT_STEADY_OPTIONS.dodgeBurnSteady).toBe(false);

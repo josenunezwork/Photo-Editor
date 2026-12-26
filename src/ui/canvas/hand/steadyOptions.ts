@@ -7,9 +7,9 @@ export type SteadyOptionKey = 'lassoSteady' | 'brushSteady' | 'eraserSteady' | '
 const OPTION_KEYS: Readonly<Record<SteadyToolId, SteadyOptionKey>> = {
   lasso: 'lassoSteady', brush: 'brushSteady', eraser: 'eraserSteady', dodgeBurn: 'dodgeBurnSteady', sponge: 'spongeSteady',
 };
-/** Freehand Lasso starts on (Undo #1 restores the drawn line); paint tools start off. */
+/** Every one starts off: a careful outline must stay as it was drawn, and snapping can roughen it. */
 export const DEFAULT_STEADY_OPTIONS: Readonly<Record<SteadyOptionKey, boolean>> = {
-  lassoSteady: true, brushSteady: false, eraserSteady: false, dodgeBurnSteady: false, spongeSteady: false,
+  lassoSteady: false, brushSteady: false, eraserSteady: false, dodgeBurnSteady: false, spongeSteady: false,
 };
 
 export function steadyOptionKey(tool: ToolId, options?: Pick<ToolOptionsState, 'lassoMode'>): SteadyOptionKey | null {
