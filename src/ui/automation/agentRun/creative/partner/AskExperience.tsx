@@ -86,7 +86,7 @@ import { AskEngineDoorPopover } from './AskEngineDoorPopover';
 import { AskLatestRequestGlyph, AskMarkAreaGlyph, AskOptionsGlyph } from './askOptionGlyphs';
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { askRequestParts, wordingsOfLatest } from './askRequestParts';
-import { askPartsOptions, ASK_REFUSAL_EXAMPLE_STARTERS, keptEdits, graphSinceKeep, keptOperationContents, unchangedKeptOperations } from './askExperienceHelpers';
+import { askClarificationOptions, askPartsOptions, ASK_REFUSAL_EXAMPLE_STARTERS, keptEdits, graphSinceKeep, keptOperationContents, unchangedKeptOperations } from './askExperienceHelpers';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
@@ -1138,7 +1138,8 @@ export function AskExperience(props: AskExperienceProps) {
       : /^(?:brighter (?:and|or|but) darker|darker (?:and|or|but) brighter)$/u.test(direction)
         ? { question: ASK_COPY.brightnessQuestion, answers: [ASK_COPY.brighterAnswer, ASK_COPY.darkerAnswer] }
         : requestParts ? askPartsOptions(requestParts)
-          : unclearBesideDraft !== null ? { question: ASK_COPY.clarification(unclearBesideDraft), answers: askPartsOptions([unclearBesideDraft]).answers } : null;
+          : unclearBesideDraft !== null ? { question: ASK_COPY.clarification(unclearBesideDraft), answers: askPartsOptions([unclearBesideDraft]).answers }
+            : askClarificationOptions(affectedWords, view.reply, view.currentDraft !== null);
   const question = needsAnswer && replySettled ? (protectionQuestion ? ASK_COPY.protectBeforeDraft(protectionQuestion) : options?.question) ?? (view.decision?.kind === 'constraint'
     ? ASK_COPY.constraintQuestion(questionClauses.map(clause => clause.wording))
     : view.reply?.kind === 'hint' && view.reply.reason === 'which-quality' ? view.reply.text : ASK_COPY.clarification(affectedWords, view.currentDraft !== null)) : null;

@@ -2,7 +2,7 @@ import { isRetouchRemoveRequest, isSpotHealRequest } from './spotHealRequest';
 import { commandAliasKeywords, commandPhraseRank, commandWordsWithoutArticles } from './commandAliases';
 import { joinCommandKeywords } from './commandPaletteCore';
 import { rankPaletteCommands, type PaletteCommand } from './commandPalette';
-import { stripConversationalEdgesV1 } from './requestNormalizer';
+import { normalizeEverydayCommandWordsV1, stripConversationalEdgesV1 } from './requestNormalizer';
 import { imageEngineFallbackKind } from './imageEngineFallbackKind';
 
 const FILLER = new Set(['the', 'a', 'an', 'it', 'this', 'that', 'my', 'photo', 'image', 'picture', 'please', 'to', 'of', 'for', 'in', 'on', 'me', 'can', 'you', 'i', 'want', 'make', 'do']);
@@ -37,7 +37,7 @@ const SECOND_JOB_RE = /\b(?:and|then|also)\s+(?:then |also )?(?:make|remove|eras
  * ("now", "please", "can you"…) come off once, through the shared normaliser, before either reading.
  */
 export function askEditorCommands(commands: readonly PaletteCommand[], words: string): PaletteCommand[] {
-  const spoken = stripConversationalEdgesV1(words);
+  const spoken = normalizeEverydayCommandWordsV1(stripConversationalEdgesV1(words));
   // Mood, auto-correction, and shop-cleanup requests belong to Ask's draft, with or without their articles.
   if (!spoken || ASK_OWNED_WHOLE_REQUEST_RE.test(spoken)) return [];
   // Extending the canvas preserves the photo; a square crop would remove the content the person wants to keep.

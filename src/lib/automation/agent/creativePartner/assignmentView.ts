@@ -11,6 +11,8 @@ export type CreativeAssignmentPresentationV1 = 'live-document' | 'progressive-dr
 export type CreativeAssignmentActionV1 = 'submit' | 'steer' | 'set-strength' | 'choose-direction' | 'accept-demonstration' | 'answer-taste' | 'start-taste' | 'view-taste' | 'finish-taste' | 'accept-region' | 'set-scope' | 'set-involvement' | 'dismiss-preview' | 'withdraw-clause' | 'pause' | 'continue' | 'stop' | 'reconcile-source' | 'keep';
 /** MAGIC1 L5: one quality a reply line names, and which way the draft moved it. */
 export type CreativeAssignmentReplyPartV1 = Readonly<{ quality: string; direction: 'more' | 'less' }>;
+/** Plain-word follow-up choice derived from the draft's changed qualities when Ask asks "More/Less of which?". */
+export type CreativeAssignmentReplyChoiceV1 = Readonly<{ label: string; words: string }>;
 /**
  * MAGIC1 L5: Ask's own reply, derived from the request's words and the graph it produced, never from
  * a model. `draft` describes the change on the photo ("Warmer, +48%", "Brighter and more contrast",
@@ -31,7 +33,7 @@ export type CreativeAssignmentReplyV1 =
    * be done), `at-limit` and `already-there` (understood, but the draft would not move).
    */
   | Readonly<{ kind: 'hint'; reason: 'no-last-change' | 'nothing-to-undo' | 'already-kept' | 'which-quality' | 'look-elsewhere' | 'not-understood'
-    | 'needs-area' | 'unclear' | 'at-limit' | 'already-there'; text: string }>;
+    | 'needs-area' | 'unclear' | 'at-limit' | 'already-there'; text: string; choices?: readonly CreativeAssignmentReplyChoiceV1[] }>;
 export type CreativeAssignmentActionAvailabilityV1 = Readonly<{ enabled: true }> | Readonly<{ enabled: false; reason: CreativeAssignmentRefusalV1 }>;
 export interface CreativeAssignmentViewV1 {
   /** A failed local follow-up returned to the earlier checked, unkept draft. */
