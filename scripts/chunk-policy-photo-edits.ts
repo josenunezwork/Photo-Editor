@@ -38,4 +38,14 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-duplicate-photo': ['src/ui/canvas/hooks/duplicateDocument.ts'],
   // The Canvas Size window (`menu-rare-canvas-dialogs`), Another Size and a recorded crop read it.
   'menu-rare-canvas-frame': ['src/lib/document/canvasFrame.ts'],
+  // Edit ▸ Combine Group Photos: its window, and the host of its worker.
+  'menu-rare-combine-group': [
+    'src/lib/combineGroup/combineGroupProtocol.ts',
+    'src/lib/combineGroup/combineGroupWorkerClient.ts',
+    'src/ui/dialogs/CombineGroupInspector.tsx',
+    'src/ui/dialogs/CombineGroupPhotosDialog.tsx',
+    'src/ui/dialogs/CombineGroupPickStage.tsx',
+    'src/ui/dialogs/combineGroupDocument.ts',
+    'src/ui/dialogs/combineGroupPhotosCopy.ts',
+  ],
 } as const;

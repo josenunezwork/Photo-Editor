@@ -21,7 +21,7 @@ code disagree, the code is right: please correct the page.
 
 ## In short
 
-GIMPshop Web is a photo editor that runs in the browser: React for the screens, Zustand for the state, WebGL2 for the
+Creative Gates is a photo editor that runs in the browser: React for the screens, Zustand for the state, WebGL2 for the
 pixels, strict TypeScript for all of it. The standard version has no server of its own. Six decisions explain most of the code:
 
 1. **Photos stay on the device.** Only two things can send one away: a request to a model that the person starts, and Cloud
@@ -324,7 +324,7 @@ Everything under `src/`. A new folder needs its place here and in [DIRECTORY_LAY
 | Folder | Holds |
 | --- | --- |
 | `platform/`, `clipboard/`, `recent/` | Browser features, storage and recovery; clipboard; recent files, colors and commands |
-| `color/`, `effect/`, `fill/`, `sky/`, `specks/`, `src/lib/pixelOps/` | Color math, details of effects, fills, sky masks and moods, dust, filters on a whole layer |
+| `color/`, `effect/`, `fill/`, `sky/`, `specks/`, `combineGroup/`, `src/lib/pixelOps/` | Color math, details of effects, fills, sky masks and moods, dust, combining group photos, filters on a whole layer |
 | `src/lib/layer/`, `src/lib/selection/`, `text/`, `vector/`, `badge/` | Layers, selections, text, shapes, badges |
 | `document/`, `history/`, `command/`, `shell/` | Tabs and presets, the words of History, command search, settings and texts of the window |
 | `image/`, `export/`, `src/lib/project/` | Opening, exporting, project files |

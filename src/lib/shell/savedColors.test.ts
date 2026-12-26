@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { APP_SLUG } from '@/lib/brand';
 import {
   loadSavedColors,
   MAX_SAVED_COLORS,
@@ -63,8 +64,8 @@ describe('saved colors', () => {
     expect(savedPaletteCssTokensText(['#ABC', '#123456', 'not-a-color', '#abc'])).toBe(
       [
         ':root {',
-        '  --gimpshop-palette-01: #AABBCC;',
-        '  --gimpshop-palette-02: #123456;',
+        `  --${APP_SLUG}-palette-01: #AABBCC;`,
+        `  --${APP_SLUG}-palette-02: #123456;`,
         '}',
       ].join('\n'),
     );

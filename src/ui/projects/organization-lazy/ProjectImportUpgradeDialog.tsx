@@ -5,6 +5,7 @@ import { PROJECT_IMPORT_UPGRADE_COPY as COPY } from '@/lib/library/organization-
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Checkbox } from '@/ui/primitives/Checkbox';
+import { pressDialogActionFromChoice } from '@/ui/primitives/dialogChoiceEnter';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
@@ -96,6 +97,7 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
           onEscapeKeyDown={event => {
             if (event.isComposing || event.keyCode === 229) event.preventDefault();
           }}
+          onKeyDown={pressDialogActionFromChoice}
           onKeyDownCapture={closeTooltip.wake}
           onPointerMove={closeTooltip.wake}
         >

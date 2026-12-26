@@ -187,7 +187,7 @@ Projects screen shows how much they take and can ask the browser not to clear th
 | You see | What to do |
 | --- | --- |
 | *Projects can't save in this browser* | Private windows and switched-off storage cannot keep projects. Use a normal window |
-| *Another GIMPshop Web tab has the library database open* | Close the other tab, then **Try Again** |
+| *Another Creative Gates tab has the library database open* | Close the other tab, then **Try Again** |
 | *Permission to read the file was denied* | The browser asks again after a restart. Allow it, or open the project from the same folder |
 | *This photo's saved copy is no longer on this device* | The browser's storage was cleared, or the file moved. Add the file again |
 | Storage is full | Delete old projects under **Recently deleted**, or earlier versions of large photos |
