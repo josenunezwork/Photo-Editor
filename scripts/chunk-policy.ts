@@ -99,6 +99,8 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   ...LATER_EDIT_SOURCE_PATHS,
   ...PROJECT_WORK_SOURCE_PATHS,
   ...SHARED_EDIT_SOURCE_PATHS,
+  // By itself: the desktop Power screen reads it as well as Ask, and must not load the engine for it.
+  'menu-rare-agy-plan': ['src/lib/shell/agyPlan.ts'],
   'menu-rare-badges': [
     'src/lib/badge/badgeColors.ts',
     'src/lib/badge/badgeDesigns.ts',
@@ -521,8 +523,7 @@ export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/lib/effect/effectSoloPreviewCopy.ts',
   'src/lib/layer/layerWorkflowFilters.ts',
   'src/lib/platform/perfStats.ts',
-  // The desktop Power screen reads these two as well; unpinned, the engine's chunk takes them and Power loads the engine.
-  'src/lib/shell/agyPlan.ts',
+  // The desktop Power screen reads this as well; unpinned, the engine's chunk takes it and Power loads the engine.
   'src/lib/shell/pictureRest.ts',
   'src/lib/shell/photoKeyboard.ts',
   'src/lib/shell/toolOptionControls.ts',
