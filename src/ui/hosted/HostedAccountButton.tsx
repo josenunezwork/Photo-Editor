@@ -100,7 +100,7 @@ export function HostedAccountButton() {
         </div>
       </Dialog>
       <Dialog
-        description="Permanently delete the hosted identity and billing link for this account."
+        description="This deletes your account and ends a paid subscription at once."
         dismissable={!hosted.deleteBusy}
         onOpenChange={(next) => {
           if (!hosted.deleteBusy) setDeleteOpen(next);
@@ -109,13 +109,14 @@ export function HostedAccountButton() {
         open={deleteOpen}
         role="alertdialog"
         showCloseButton={!hosted.deleteBusy}
-        title="Delete Hosted Account?"
+        title="Delete Your Account?"
       >
+        {/* What the server really deletes and keeps: supabase/functions/delete-account and docs/HOSTED_DEPLOYMENT.md, "Backups and recovery". */}
         <div className="mt-3 rounded border border-danger bg-danger-surface p-3 text-[11px] leading-5 text-secondary">
-          <strong className="text-primary">This cannot be undone.</strong> Active billing is cleaned up before the hosted account is removed. If provider cleanup fails, your account stays signed in so you can retry or contact support.
+          <strong className="text-primary">This cannot be undone.</strong> If you used Cloud backup, its copies are deleted too, photos included. First download any project that is only there.
         </div>
         <p className="mt-3 text-[11px] leading-5 text-secondary">
-          Your pixels and documents were never uploaded. Deleting the hosted account does <strong className="text-primary">not</strong> erase open documents, exports, or crash-recovery data in this browser.
+          Work in this browser stays: projects, open photos and recovery copies. To open it later you need a new account. The service’s own backups still hold your email address and the names, notes and small previews of backed-up projects for a while.
         </p>
         <label className="mt-4 block text-[11px] font-medium text-secondary" htmlFor="hosted-delete-confirmation-email">
           Type {hosted.userEmail ?? 'your signed-in email'} to confirm
@@ -134,7 +135,7 @@ export function HostedAccountButton() {
           checked={understandsLocalFiles}
           className="mt-3 w-full"
           disabled={hosted.deleteBusy}
-          label="I understand local-only documents are not deleted automatically and will remain on this browser."
+          label="I understand that Cloud backup copies are deleted and the work in this browser stays."
           onChange={(event) => setUnderstandsLocalFiles(event.target.checked)}
           rowClassName="items-start text-[11px] leading-4 text-secondary [&>input]:mt-0.5"
         />
@@ -146,7 +147,7 @@ export function HostedAccountButton() {
           type="button"
         >
           {hosted.deleteBusy ? <span aria-hidden="true" className="inline-flex h-4 w-4 items-center justify-center"><BusyMark size={16} /></span> : <Trash2 aria-hidden="true" className="h-4 w-4" />}
-          <SteadyLabel busy={hosted.deleteBusy} rest="Permanently delete hosted account" working="Deleting hosted account…" />
+          <SteadyLabel busy={hosted.deleteBusy} rest="Delete Account" working="Deleting account…" />
         </button>
       </Dialog>
     </>
