@@ -156,14 +156,13 @@ describe('syncBadgeTitle', () => {
 });
 
 describe('backupStoppedText and backupTurnedOffText', () => {
-  it('words connection, offline, and timeout errors as no connection with since when', () => {
+  it('says no connection only where the browser is sure of it, and since when', () => {
     const syncedAt = new Date(2026, 11, 25, 14, 20).getTime();
     const now = new Date(2026, 11, 25, 15, 0).getTime();
-    for (const lastError of [SYNC_UNAVAILABLE_MESSAGE, SYNC_OFFLINE_MESSAGE, SYNC_TIMEOUT_MESSAGE]) {
-      expect(backupStoppedText(makeSync({ syncedAt, lastError }), now)).toBe(
-        `Not backed up since ${clockTimeText(syncedAt)}: no connection.`,
-      );
-      expect(backupStoppedText(makeSync({ syncedAt: null, lastError }), now)).toBe('Not backed up yet: no connection.');
+    const unreachable = 'the backup service could not be reached';
+    for (const [lastError, reason] of [[SYNC_OFFLINE_MESSAGE, 'no connection'], [SYNC_UNAVAILABLE_MESSAGE, unreachable], [SYNC_TIMEOUT_MESSAGE, unreachable]]) {
+      expect(backupStoppedText(makeSync({ syncedAt, lastError }), now)).toBe(`Not backed up since ${clockTimeText(syncedAt)}: ${reason}.`);
+      expect(backupStoppedText(makeSync({ syncedAt: null, lastError }), now)).toBe(`Not backed up yet: ${reason}.`);
     }
   });
 

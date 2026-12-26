@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { syncArchiveTooLargeErrorText } from '@/lib/hosted/syncErrorCopy';
-import { CLOUD_BACKUP_REMOVED_ELSEWHERE, SYNC_UNAVAILABLE_MESSAGE } from '@/lib/library/cloudBackupFailure';
+import { CLOUD_BACKUP_REMOVED_ELSEWHERE, SYNC_OFFLINE_MESSAGE } from '@/lib/library/cloudBackupFailure';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectSyncBackend } from '@/state/libraryStore';
 import { TooltipProvider } from '@/ui/primitives';
@@ -227,7 +227,7 @@ describe('Cloud backup authority controls', () => {
       view.unmount();
       const offlineView = renderControls(<CloudBackupSection
         onDialogOpenChange={() => undefined}
-        project={{ ...project, sync: { ...project.sync!, lastError: SYNC_UNAVAILABLE_MESSAGE } }}
+        project={{ ...project, sync: { ...project.sync!, lastError: SYNC_OFFLINE_MESSAGE } }}
       />);
       const offlineBox = offlineView.container.querySelector('[data-cloud-backup-error]')?.textContent ?? '';
       const offlineTitle = offlineView.container.querySelector('[data-sync-state="error"]')?.getAttribute('title') ?? '';

@@ -8,7 +8,7 @@
  * transport engine (wave-2) owns the network.
  */
 
-import { CLOUD_BACKUP_REMOVED_ELSEWHERE, isNoConnectionSyncError } from '@/lib/library/cloudBackupFailure';
+import { CLOUD_BACKUP_REMOVED_ELSEWHERE, isNoConnectionSyncError, SYNC_OFFLINE_MESSAGE } from '@/lib/library/cloudBackupFailure';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { calendarDaysBetween, clockTimeText, exactTimeText, exactTimeTitle } from '@/lib/shell/timeFormat';
 import type { LibraryProject, LibraryProjectSyncMeta } from '@/lib/library/types';
@@ -149,7 +149,9 @@ export function backupStoppedText(
     ? 'Not backed up since ' + (calendarDaysBetween(syncedAt, now) === 0 ? clockTimeText(syncedAt) : exactTimeText(syncedAt))
     : 'Not backed up yet';
   const reason = sync?.lastError?.trim() ?? '';
-  if (isNoConnectionSyncError(reason)) return since + ': no connection.';
+  // A browser that is online cannot tell a dead line from a service that is down, so only the sure case is named.
+  if (reason === SYNC_OFFLINE_MESSAGE) return since + ': no connection.';
+  if (isNoConnectionSyncError(reason)) return since + ': the backup service could not be reached.';
   if (reason.length === 0) return since + '.';
   return since + '. ' + reason + (/[.!?]$/.test(reason) ? '' : '.');
 }
