@@ -4,7 +4,7 @@ import type { Document } from '@/model/Document';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
 import type { Point } from '@/model/types';
-import type { VectorContent } from '@/model/VectorContent';
+import type { VectorContent, VectorPath, VectorStroke } from '@/model/VectorContent';
 
 import { vectorPaintHull } from './vectorPaintHull';
 
@@ -16,18 +16,29 @@ import { vectorPaintHull } from './vectorPaintHull';
  */
 const STEP = 128;
 
+/** The path with every point and handle where `at` puts it. */
+export function vectorPathMapped(path: VectorPath, at: (point: Point) => Point): VectorPath {
+  return { ...path, subpaths: path.subpaths.map((subpath) => ({
+    ...subpath, anchors: subpath.anchors.map((anchor) => ({
+      ...anchor, ...at(anchor), ...(anchor.hIn ? { hIn: at(anchor.hIn) } : {}), ...(anchor.hOut ? { hOut: at(anchor.hOut) } : {}),
+    })),
+  })) };
+}
+
 /** The same shapes counted from another corner; the very same object when that is the corner they have. */
 export function vectorContentShifted(content: VectorContent, by: Point): VectorContent {
   if (by.x === 0 && by.y === 0) return content;
   // Never -0, which would turn a 0 into another number for whoever compares the points.
   const left = by.x || 0, top = by.y || 0;
   const at = ({ x, y }: Point): Point => ({ x: x + left, y: y + top });
-  return { ...content, shapes: content.shapes.map((shape) => ({ ...shape, path: { ...shape.path, subpaths: shape.path.subpaths.map((subpath) => ({
-    ...subpath, anchors: subpath.anchors.map((anchor) => ({
-      ...anchor, ...at(anchor), ...(anchor.hIn ? { hIn: at(anchor.hIn) } : {}), ...(anchor.hOut ? { hOut: at(anchor.hOut) } : {}),
-    })),
-  })) } })) };
+  return { ...content, shapes: content.shapes.map((shape) => ({ ...shape, path: vectorPathMapped(shape.path, at) })) };
 }
+
+/** A line `by` times as thick, its dashes along with it. */
+export const strokeGrown = (stroke: VectorStroke, by: number): VectorStroke => ({
+  ...stroke, width: stroke.width * by,
+  ...(stroke.dash ? { dash: { pattern: stroke.dash.pattern.map((step) => step * by), offset: stroke.dash.offset * by } } : {}),
+});
 
 /** How far a pixel of `from` lies from the same spot's pixel in `to`, for one layer before and after it grew. */
 export function layerFrameShift(from: Layer, to: Layer): Point {
