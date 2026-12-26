@@ -8,6 +8,7 @@ import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { errorMessage } from '@/lib/platform/errors';
 import { exportExtension } from '@/lib/export/exportFormats';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import { assertNoLayersLeftOut, reasonLeftAlone } from '@/lib/project/layersLeftOut';
 import { projectDocumentToFile } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { OpPreset } from '@/engine/ops/presets';
@@ -870,6 +871,8 @@ async function runAutomationBatchUnlocked(
       mutationAuthority.assertActive();
       const recipeGuard = combineAutomationRunGuards(guard, lease);
       recipeGuard?.assertActive();
+      // The save would refuse it too, but only after an earlier step may have downloaded a file.
+      if (projectTarget?.retainResult) assertNoLayersLeftOut(lease.documentId);
       // CR8 — the advisory before-state is read inside this lease, before any
       // recipe step runs, and the after-state before the lease closes. Both
       // hooks are total by contract; neither may fail the target.
@@ -898,7 +901,8 @@ async function runAutomationBatchUnlocked(
     }, openOptions).catch((error: unknown): AutomationRunResult => {
       // Skippable only while the photo's edited copy is the run's one output; a file may already have been downloaded otherwise.
       const leftAlone = error instanceof StepDoesNotFitPhotoError && savesOnly;
-      const skipReason = leftAlone ? error.skipReason : error instanceof TextureLimitError && !downloaded ? error.message : null;
+      const skipReason = leftAlone ? error.skipReason
+        : downloaded ? null : error instanceof TextureLimitError ? error.message : reasonLeftAlone(error);
       if (skipReason === null) throw error;
       guard?.assertActive();
       return { needsCheck: skipReason, ...(leftAlone ? { leftAlone } : {}), documentName: file.name, exportFiles: [], notes: [skipReason],

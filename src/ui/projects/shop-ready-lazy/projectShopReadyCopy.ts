@@ -32,7 +32,7 @@ export const PROJECT_SHOP_READY_COPY = {
   photo: (title: string, before: boolean) => `${title}, ${before ? 'before' : 'shop-ready'}`,
   reasons: {
     layers: 'It already has more than one layer.',
-    layered: 'It is a layered file. Open it and use Image > Make Shop-Ready.',
+    layered: 'Not everything in its file can be read here. Open it and use Image > Make Shop-Ready.',
     locked: 'Its layer is locked.',
     masked: 'It already has a mask.',
     open: 'It is open. Use Make Shop-Ready there, or close it first.',

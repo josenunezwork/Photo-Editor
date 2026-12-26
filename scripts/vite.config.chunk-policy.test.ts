@@ -2140,6 +2140,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextImportFidelity.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextExport.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopShownLayers.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopReadingLoss.ts' },
   { chunk: 'photoshop-vendor', match: 'exact', path: 'src/lib/project/psdCompressionAdapter.ts' },
   { chunk: 'gpu-paint', match: 'exact', path: 'src/engine/gpuPaint.ts' },
   { chunk: 'wand-select-host', match: 'prefix', path: 'src/tools/select/wandSelect.worker.ts' },

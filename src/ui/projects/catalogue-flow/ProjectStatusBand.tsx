@@ -1,7 +1,8 @@
-import { Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, X } from 'lucide-react';
-import { MOTION_EASE, MOTION_MS, motionStill, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
+import { MOTION_MS, motionStill } from '@/ui/primitives/motion';
+import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 
 import { photoStanding, type PhotoDecisions } from '@/lib/library/deliverables/photoStanding';
@@ -179,12 +180,11 @@ function StatusGlyph({ tone, stage }: Readonly<{ tone: GlyphTone; stage: Catalog
   </span>;
 }
 
-/** A batch the band can draw: how many photos are finished of how many, and which finished ones failed. */
+/** A batch the band can draw: how many photos are finished of how many, and how many of the finished ones failed. */
 export interface CatalogueBatch {
   readonly done: number;
   readonly total: number;
-  /** Positions (0-based) of finished photos that failed; drawn warn. */
-  readonly failedAt?: readonly number[];
+  readonly failed?: number;
 }
 
 // The line groups its thousands (`countText`), so a count read back from it drops the commas.
@@ -228,12 +228,6 @@ function projectStatusBandLiveInput(
   }
   return { phase: model.stage, text: defaultText, progress: null, throttle: false };
 }
-const SEGMENT_LIMIT = 16;
-const TRACK_WIDTH = 160;
-const TRACK_HEIGHT = 8;
-/** One left-to-right sweep when a batch completes: inside the 120-320ms band. */
-const SWEEP_MS = MOTION_MS.arrive;
-const SETTLE_MS = 480;
 
 /** The batch the band's own words already count ("Adding 3 of 14…"), or null when they name no count. */
 export function catalogueBatchFromModel(model: CatalogueStage): CatalogueBatch | null {
@@ -242,121 +236,6 @@ export function catalogueBatchFromModel(model: CatalogueStage): CatalogueBatch |
   if (!match) return null;
   const done = readCount(match[1]), total = readCount(match[2]);
   return total > 0 && done >= 0 ? { done: Math.min(done, total), total } : null;
-}
-
-const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
-const subscribeStill = (listener: () => void) => {
-  const query = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(REDUCED_MOTION) : null;
-  query?.addEventListener?.('change', listener);
-  return () => { query?.removeEventListener?.('change', listener); };
-};
-const prefersStill = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(REDUCED_MOTION).matches;
-
-/**
- * The batch to draw: the live one, and for one sweep after a batch that reached its last photo ends, a full copy
- * that the light crosses once before it leaves. Under reduced motion the track just leaves with the work.
- */
-function useBatchTrack(batch: CatalogueBatch | null): { shown: CatalogueBatch | null; sweeping: boolean } {
-  const still = useSyncExternalStore(subscribeStill, prefersStill, () => false);
-  const [sweep, setSweep] = useState<CatalogueBatch | null>(null);
-  const before = useRef<CatalogueBatch | null>(null);
-  const done = batch?.done, total = batch?.total, failed = batch?.failedAt?.join(',');
-  const key = batch ? `${String(done)}/${String(total)}/${failed ?? ''}` : '';
-  useEffect(() => {
-    const last = before.current;
-    before.current = batch;
-    if (batch || !last || still || last.done < last.total - 1) return undefined;
-    setSweep({ ...last, done: last.total });
-    const timer = window.setTimeout(() => { setSweep(null); }, SWEEP_MS + SETTLE_MS);
-    return () => { window.clearTimeout(timer); };
-    // `key` stands for the batch's values: the object is rebuilt on every render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the key string carries the batch's values
-  }, [key, still]);
-  return { shown: batch ?? sweep, sweeping: !batch && sweep !== null };
-}
-
-/**
- * The slim progress track beside a batch's words: one rounded segment per photo up to 16 (finished fill in the row's
- * tone, the live one shimmers, failed are warn), else one bar with a 1px gap every 10%. Decoration only: the line
- * beside it already says the count in words. Still under reduced motion.
- */
-function BatchTrack({ batch, sweeping, tone }: Readonly<{ batch: CatalogueBatch; sweeping: boolean; tone: string }>) {
-  const still = useSyncExternalStore(subscribeStill, prefersStill, () => false);
-  const light = useRef<HTMLSpanElement>(null);
-  const mask = useId();
-  useEffect(() => {
-    const element = light.current;
-    if (!sweeping || !element || typeof element.animate !== 'function') return;
-    element.animate([{ transform: 'translateX(-100%)', opacity: 1 }, { transform: 'translateX(200%)', opacity: 1 }],
-      { duration: SWEEP_MS, easing: MOTION_EASE.out, fill: 'both' });
-  }, [sweeping]);
-  const { done, total } = batch;
-  const failed = new Set(batch.failedAt ?? []);
-  const segmented = total <= SEGMENT_LIMIT;
-  // The live segment shimmers only while a photo is in work; the track's timeline is held while the tab is hidden.
-  const track = useRef<SVGSVGElement>(null);
-  useSvgLoopsPauseWhenHidden(track, segmented && !sweeping && !still && done < total);
-  const gap = 2;
-  const width = (TRACK_WIDTH - gap * (total - 1)) / total;
-  return <span className="inline-flex shrink-0 items-center" data-catalogue-band-batch={segmented ? 'segments' : 'bar'}>
-    <span aria-hidden="true" className="relative inline-flex overflow-hidden rounded-full" data-catalogue-band-track={sweeping ? 'done' : 'live'}
-      style={{ width: TRACK_WIDTH, height: TRACK_HEIGHT }}>
-      <svg ref={track} viewBox={`0 0 ${String(TRACK_WIDTH)} ${String(TRACK_HEIGHT)}`} width={TRACK_WIDTH} height={TRACK_HEIGHT} focusable="false">
-        {segmented ? Array.from({ length: total }, (_, index) => {
-          const isFailed = index < done && failed.has(index);
-          const live = index === done && !sweeping;
-          const state = isFailed ? 'failed' : index < done ? 'done' : live ? 'live' : 'todo';
-          // A failed photo stands a little taller than the rest, so it reads by shape as well as colour.
-          return <rect key={index} x={index * (width + gap)} y={isFailed ? 0 : 1} width={width} height={isFailed ? TRACK_HEIGHT : TRACK_HEIGHT - 2} rx={3}
-            data-segment={state}
-            style={{ fill: state === 'failed' ? 'var(--warn)' : state === 'done' || live ? tone : 'var(--control-track)',
-              opacity: live ? 0.45 : 1, transition: 'fill var(--mo-swap) var(--ease-out)' }}>
-            {live && !still ? <animate attributeName="opacity" values="0.3;0.9;0.3" dur={`${String(MOTION_MS.tempo / 2)}ms`} repeatCount="indefinite" /> : null}
-          </rect>;
-        }) : <>
-          <defs>
-            <mask id={mask}>
-              <rect x={0} y={0} width={TRACK_WIDTH} height={TRACK_HEIGHT} fill="white" />
-              {Array.from({ length: 9 }, (_, tick) => <rect key={tick} x={((tick + 1) / 10) * TRACK_WIDTH - 0.5} y={0} width={1} height={TRACK_HEIGHT}
-                data-tick="true" fill="black" />)}
-            </mask>
-          </defs>
-          <g mask={`url(#${mask})`}>
-            <rect x={0} y={0} width={TRACK_WIDTH} height={TRACK_HEIGHT} rx={TRACK_HEIGHT / 2} style={{ fill: 'var(--control-track)' }} />
-            {/* Full width, slid left by what remains, as `ProgressFill` is; the frame clips it. */}
-            <rect x={0} y={0} width={TRACK_WIDTH} height={TRACK_HEIGHT} rx={TRACK_HEIGHT / 2} data-segment="fill"
-              style={{ transform: `translateX(${String((done / total - 1) * TRACK_WIDTH)}px)`, fill: tone, transition: 'transform var(--motion-base) var(--ease-out)' }} />
-            {[...failed].filter(at => at < total).map(at => <rect key={at} x={(at / total) * TRACK_WIDTH} y={0} width={2} height={TRACK_HEIGHT} data-segment="failed" style={{ fill: 'var(--warn)' }} />)}
-          </g>
-        </>}
-      </svg>
-      {sweeping ? <span ref={light} data-catalogue-band-sweep="true" className="pointer-events-none absolute inset-y-0 left-0 w-1/2"
-        style={{ background: 'linear-gradient(90deg, transparent, color-mix(in srgb, white 70%, transparent), transparent)', transform: still ? 'translateX(200%)' : undefined }} /> : null}
-    </span>
-  </span>;
-}
-
-const SPLIT_PARTS = [
-  { key: 'ready', className: 'bg-success' },
-  { key: 'held', className: 'bg-warn' },
-  { key: 'settled', className: 'bg-muted' },
-  { key: 'todo', className: '' },
-] as const;
-
-/**
- * A live run's one bar: ready, need you, otherwise finished, and still to come, each as wide as its share. All four
- * parts are always there so a share that starts at nothing grows in instead of appearing. Decoration only: the line
- * beside it says the counts in words. Under reduced motion the shares jump.
- */
-function RunSplitTrack({ split }: Readonly<{ split: CatalogueRunSplit }>) {
-  const still = useSyncExternalStore(subscribeStill, prefersStill, () => false);
-  const counts = { ready: split.ready, held: split.held, settled: Math.max(0, split.done - split.ready - split.held), todo: Math.max(0, split.total - split.done) };
-  return <span aria-hidden="true" className="inline-flex shrink-0 overflow-hidden rounded-full" data-catalogue-band-split="true"
-    style={{ width: TRACK_WIDTH, height: TRACK_HEIGHT }}>
-    {SPLIT_PARTS.map(part => <span key={part.key} className={`h-full min-w-0 ${part.className}`} data-split-part={part.key} data-split-count={counts[part.key]}
-      style={{ flexGrow: counts[part.key], flexBasis: 0, background: part.key === 'todo' ? 'var(--control-track)' : undefined,
-        transition: still ? 'none' : 'flex-grow var(--motion-base) var(--ease-out)' }} />)}
-  </span>;
 }
 
 /**
@@ -589,15 +468,11 @@ export function ProjectStatusBand({ model, details, primaryDisabledReason = null
   readonly handlers: ProjectStatusBandHandlers;
 }) {
   const parsed = useMemo(() => catalogueBatchFromModel(model), [model.stage, model.headline]); // eslint-disable-line react-hooks/exhaustive-deps -- the count comes from these two fields only
-  const batchKey = batchOverride ? `${String(batchOverride.done)}/${String(batchOverride.total)}/${batchOverride.failedAt?.join(',') ?? ''}` : '';
-  const batch = useMemo(() => batchOverride ?? parsed, [batchKey, parsed]); // eslint-disable-line react-hooks/exhaustive-deps -- batchKey stands for the override's values
-  // A live run draws its split instead of the plain count track.
+  const batch = batchOverride ?? parsed;
+  // A live run draws its own counts, and the photos that need the person stand out among its arches.
   const split = model.split && model.split.total > 0 ? model.split : null;
+  const run = split ? { ...split, failed: split.held } : batch;
   const paceLine = useRunPaceLine(model.split, model.primary?.kind === 'stop' && (model.primary.disabled || model.primary.pausing === true));
-  const track = useBatchTrack(split ? null : batch);
-  // The sweep after a batch outlives its model, so the tone is kept from the last live render.
-  const trackTone = useRef('var(--accent)');
-  if (batch && !split) trackTone.current = model.work ? 'var(--ask)' : 'var(--accent)';
   const exportHeld = useExportHeldUnderPointer(model.primary?.kind);
   const stopShown = model.primary?.kind === 'stop-export' || model.primary?.kind === 'stop-import' || model.primary?.kind === 'stop';
   const heldAfterStop = useStartHeldAfterStop(stopShown);
@@ -710,8 +585,8 @@ export function ProjectStatusBand({ model, details, primaryDisabledReason = null
       {model.work ? <span className="inline-flex shrink-0" data-catalogue-band-dot="work">
         <EnergyMark view={energyView(model.stage === 'keeping' ? 'keeping' : 'working', model.work.progress)} ask={false} />
       </span> : <StatusGlyph tone={restTone(model)} stage={model.stage} />}
-      {split ? <RunSplitTrack split={split} />
-        : track.shown ? <BatchTrack batch={track.shown} sweeping={track.sweeping} tone={trackTone.current} /> : null}
+      {/* The words come first where the band is narrow. The share is of the band, not of what the words leave: those change with every photo. */}
+      {run ? <PhotoArches done={run.done} total={run.total} failed={run.failed} className="max-w-[calc(45%-160px)]" /> : null}
       <p className={`min-w-0 truncate${lineLinks ? '' : ' flex-1'}`} title={line}
         data-ingest-progress={model.stage === 'importing' ? 'true' : undefined}>
         {model.headline ? <span>{model.headline}</span> : null}

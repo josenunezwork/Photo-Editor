@@ -959,6 +959,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/panels/recorded-lazy/recordedPictureCopy.ts',
     'src/lib/automation/recorded/recordedBatch.ts',
     'src/lib/automation/recorded/recordedStepContext.ts',
+    'src/lib/automation/recorded/recordedShape.ts',
     'src/lib/automation/recorded/recordedCompile.ts',
     'src/lib/automation/recorded/recordedCrop.ts',
     // Replay planning over the compiler; History's sheet and the project Run Automation reader both reach it.
@@ -1149,6 +1150,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextImportFidelity.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextExport.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopShownLayers.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopReadingLoss.ts' },
   // ag-psd source imports this encoder while its retained Pako inflater lives
   // in photoshop-vendor. Co-locate both to avoid an emitted static cycle.
   { chunk: 'photoshop-vendor', match: 'exact', path: 'src/lib/project/psdCompressionAdapter.ts' },

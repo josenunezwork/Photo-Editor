@@ -3,7 +3,7 @@ import { readProjectExportActivity, subscribeProjectExportActivity } from '@/lib
 import { exactTimeTitle, whenText } from '@/lib/shell/timeFormat';
 import { useLibraryStore } from '@/state/libraryStore';
 import { PROJECT_EXPORT_ACTIVITY_COPY } from '@/ui/hub/projectExportActivityCopy';
-import { ProgressFill } from '@/ui/primitives/ProgressFill';
+import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { readRunningProjectExports, subscribeRunningProjectExports } from '@/ui/projects/runningProjectExports';
@@ -52,10 +52,10 @@ function ExportRow({ row, onOpenProject }: { row: ActivityExportRow; onOpenProje
           aria-valuemax={Math.max(row.total, 1)}
           aria-valuemin={0}
           aria-valuenow={row.done}
-          className="mb-0.5 mt-1.5 h-1 overflow-hidden rounded-full bg-control-track"
+          className="mb-0.5 mt-1.5"
           role="progressbar"
         >
-          <ProgressFill percent={row.total === 0 ? 0 : (row.done / row.total) * 100} />
+          <PhotoArches done={row.done} total={row.total} />
         </div>
       ) : null}
     </li>

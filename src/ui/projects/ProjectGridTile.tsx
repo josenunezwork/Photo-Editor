@@ -7,6 +7,7 @@ import { energyView, type EnergyTints } from '@/ui/primitives/energy';
 import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 import { Checkbox, Tooltip } from '@/ui/primitives';
 import { COMPARE_PILL_CLASS } from '@/ui/primitives/beforeCompare';
+import { DoorMark } from '@/ui/primitives/DoorMark';
 import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import { EnergyMark } from '@/ui/primitives/energyMark';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
@@ -36,7 +37,8 @@ import { useProjectPhotoHoldReason, useProjectReadyDraft } from './useProjectPho
  */
 export interface ProjectGridTileHost {
   activate: (photo: LibraryDocumentRef, event: MouseEvent<HTMLButtonElement>) => void;
-  open: (photo: LibraryDocumentRef, opener: HTMLButtonElement) => void;
+  /** Opens the photo in the editor. `withSelection` opens the whole selection when the photo belongs to it. */
+  open: (photo: LibraryDocumentRef, opener: HTMLButtonElement, withSelection?: boolean) => void;
   keyDown: (event: KeyboardEvent<HTMLButtonElement>, photo: LibraryDocumentRef) => void;
   focus: (id: string, target: HTMLButtonElement) => void;
   blur: (event: FocusEvent<HTMLButtonElement>) => void;
@@ -324,8 +326,8 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
           {/* The old dot's classes stay as the hooks; the glyph inside replaces its look. */}
           <span aria-hidden="true" className={'project-tile-run-dot ' + (progress === 'working' ? 'project-tile-run-dot-working' : 'project-tile-run-dot-waiting')} data-project-run-dot={progress}
             style={{ width: 12, height: 12, border: 0, background: 'transparent', position: 'relative' }}>
-            {/* The caption line is 12px tall; the 14px mark is scaled into it so nothing clips. */}
-            <span style={{ position: 'absolute', left: '50%', top: '50%', display: 'flex', transform: 'translate(-50%, -50%) scale(0.857)' }}>
+            {/* The caption line is 12px tall; the 14px ring and the 16px moon are scaled into it so nothing clips. */}
+            <span style={{ position: 'absolute', left: '50%', top: '50%', display: 'flex', transform: `translate(-50%, -50%) scale(${progress === 'working' ? '0.75' : '0.857'})` }}>
               {progress === 'working' ? <EnergyMark view={TILE_WORKING_ENERGY} ask={false} /> : <ProjectRunWaitingGlyph />}
             </span>
           </span>
@@ -496,6 +498,10 @@ function ProjectGridTileView({
         {flagLabel ? (
           <ProjectFlagBadge flag={flag} label={flagLabel} />
         ) : null}
+        {/* The small door for a new result: the caption and the photo's spoken name say Ready. It arrives with the
+            result a tile watched being made, and is simply there on a tile scrolled into view. */}
+        {lookState === 'ready' ? <DoorMark onPhoto data-project-doc-new={ref.id}
+          className={(sawRun.current ? 'mo-reveal ' : '') + 'pointer-events-none absolute top-1.5 ' + (flagLabel ? 'right-7' : 'right-1.5')} /> : null}
         {/* Same prohibition: the curated "N stars" name never reached the
             tree, while the run of ★ glyphs it was meant to replace did.
             Text content is exposed on any host, so the sentence moves to
