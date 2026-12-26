@@ -587,7 +587,7 @@ export function ProjectStatusBand({ model, details, primaryDisabledReason = null
       </span> : <StatusGlyph tone={restTone(model)} stage={model.stage} />}
       {/* The words come first where the band is narrow. The share is of the band, not of what the words leave: those change with every photo. */}
       {run ? <PhotoArches done={run.done} total={run.total} failed={run.failed} className="max-w-[calc(45%-160px)]" /> : null}
-      <p className={`min-w-0 truncate${lineLinks ? '' : ' flex-1'}`} title={line}
+      <p className={`min-w-0 truncate${lineLinks ? '' : ' flex-auto'}`} title={line}
         data-ingest-progress={model.stage === 'importing' ? 'true' : undefined}>
         {model.headline ? <span>{model.headline}</span> : null}
         {model.secondary && !checks ? <span className="text-secondary">{model.headline ? ' · ' : ''}{model.secondary}</span> : null}
@@ -612,8 +612,9 @@ export function ProjectStatusBand({ model, details, primaryDisabledReason = null
           onClick={event => handlers.onOpenWaiting(checks.destination, event.currentTarget)}>{checks.label}</button>
         <span className="flex-1" />
       </> : null}
-      {/* Outside the announced line: a pace that changes every photo would be read out every photo. */}
-      {paceLine ? <span className="hidden min-w-0 shrink truncate text-[12px] tabular-nums text-secondary min-[900px]:inline" data-catalogue-band-pace="true"
+      {/* Outside the announced line: a pace that changes every photo would be read out every photo. It gives way before the
+          count does: a hair less room would already cut the count's last word. */}
+      {paceLine ? <span className="hidden min-w-0 shrink-[9999] truncate text-[12px] tabular-nums text-secondary min-[900px]:inline" data-catalogue-band-pace="true"
         title={paceLine}>{paceLine}</span> : null}
       <CatalogueInlineNotice notice={notice} noticeKey={noticeKey} onDone={onNoticeDone} />
       <span ref={seats} className="flex shrink-0 items-center gap-1" onPointerEnter={exportHeld.enter} onPointerLeave={exportHeld.leave}>

@@ -1,5 +1,6 @@
 import { locksOn, locksOnMove } from '@/lib/layer/layerLocks';
 import type { NotificationAction, ShowNotification } from '@/lib/platform/notifications';
+import { findAddedLightGroup, openAddLight } from '@/lib/shell/addLightState';
 import type { Document } from '@/model/Document';
 import { activeLayerOf, type Layer } from '@/model/Layer';
 import type { ToolId } from '@/model/toolRegistry';
@@ -14,6 +15,8 @@ export const lockRefusalCopy = {
   holds: (name: string, inside: string) => `“${name}” holds a locked layer, “${inside}”.`,
   transparentPixels: (name: string) => `The transparent pixels of “${name}” are locked.`,
   photoStays: 'Click the photo first, then drag to move it.',
+  light: 'Open Edit Light to move this light.',
+  editLight: 'Edit Light…',
   unlock: 'Unlock',
   unlockGroup: 'Unlock Group',
 } as const;
@@ -52,14 +55,23 @@ export function lockRefusal(document: Document, layer: Layer): LockRefusal | nul
   return refusalFor(document, layer, locksOn(document, layer));
 }
 
+/** An added light ends at the edge of the photo, and dragged alone it would show that edge inside the photo. Its window moves it. */
+function lightAloneRefusal(document: Document, moved: readonly Layer[]): LockRefusal | null {
+  const lights = moved.map((layer) => (layer.type === 'raster' ? null : findAddedLightGroup(document, layer.id)));
+  const [light] = lights;
+  if (!light || !lights.every(Boolean) || document.layers.some(({ parentId, type }) => type === 'raster' && parentId === light.id)) return null;
+  return { message: lockRefusalCopy.light, action: { label: lockRefusalCopy.editLight, run: onLivePhoto(document.id, () => openAddLight(light.id)) } };
+}
+
 /**
  * Why a drag, a nudge or a transform of `target` stays put. A locked layer inside a group stops it too, and any locked
- * one of several that move together. It answers for the same moves as `moveRefusedByLock`.
+ * one of several that move together, as `moveRefusedByLock` answers. An added light moves only together with a picture.
  */
 export function moveLockRefusal(document: Document, target: Layer, maskTargetId?: string, selectedLayerIds?: readonly string[]): LockRefusal | null {
   if (moveCarriesMaskAlone(target, maskTargetId)) return lockRefusal(document, target);
-  const stopped = layersMovedWith(document, target, selectedLayerIds).filter((layer) => locksOnMove(document, layer).length > 0);
-  return stopped[0] ? refusalFor(document, stopped[0], stopped.flatMap((layer) => locksOnMove(document, layer))) : null;
+  const moved = layersMovedWith(document, target, selectedLayerIds);
+  const stopped = moved.filter((layer) => locksOnMove(document, layer).length > 0);
+  return stopped[0] ? refusalFor(document, stopped[0], stopped.flatMap((layer) => locksOnMove(document, layer))) : lightAloneRefusal(document, moved);
 }
 
 export function transparentPixelsRefusal(document: Document, layer: Layer): LockRefusal {
