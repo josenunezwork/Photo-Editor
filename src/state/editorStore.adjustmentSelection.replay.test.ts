@@ -214,6 +214,34 @@ describe('a recording keeps where each look applied', () => {
     expect(parseStoredRecordedAutomationV1(automationOf(steps))).toMatchObject({ ok: true, automation: { steps } });
   });
 
+  it('keeps an area in its shape, however soft or faint, and refuses a broken one', async () => {
+    /** Selects each pixel by its distance from the middle, brightens, and says how much brighter another photo gets at three places. */
+    const played = async (takenAt: (distance: number) => number) => {
+      openPhoto();
+      const recording = record();
+      const data = Float32Array.from({ length: SIZE * SIZE }, (_, at) => takenAt(Math.hypot((at % SIZE) + 0.5 - SIZE / 2, Math.floor(at / SIZE) + 0.5 - SIZE / 2)));
+      store().setSelectionDirect(createSelectionFromMask(SIZE, SIZE, data), 'Lasso select');
+      tune(addLook(), 0.8);
+      const saved = parseStoredRecordedAutomationV1(JSON.parse(JSON.stringify(automationOf(recording.stop().steps))));
+      if (!saved.ok) throw new Error(saved.errors.join());
+      const { steps } = saved.automation, photo = freshPhoto(), { data: after } = await play(steps, photo);
+      const brighter = (x: number, y: number) => after[(y * FRESH + x) * 4]! - photo.data[(y * FRESH + x) * 4]!;
+      return { steps, middle: brighter(48, 48), halfway: brighter(72, 48), corner: brighter(21, 21) };
+    };
+    const { steps, ...soft } = await played((distance) => Math.min(1, Math.max(0, (20 - distance) / 8)));
+    expect(steps).toMatchObject([{ kind: 'role-layer', binding: { kind: 'relative-box', of: 'canvas' }, shape: { columns: 40, rows: 40 } }]);
+    expect(soft.corner).toBe(0);
+    expect(soft.middle).toBeGreaterThan(12);
+    expect(soft.halfway).toBeGreaterThan(soft.middle * 0.35);
+    expect(soft.halfway).toBeLessThan(soft.middle * 0.65);
+    const faint = await played((distance) => (distance < 20 ? 0.4 : 0));
+    expect(faint.corner).toBe(0);
+    expect(faint.middle).toBeGreaterThan(soft.middle * 0.25);
+    expect(faint.middle).toBeLessThan(soft.middle * 0.55);
+    const broken = automationOf(steps.map((step) => (step.kind === 'role-layer' && step.shape ? { ...step, shape: { ...step.shape, rows: 41 } } : step)));
+    expect(parseStoredRecordedAutomationV1(broken)).toMatchObject({ ok: false });
+  });
+
   it('keeps the area of a look added before the recording started', () => {
     openPhoto();
     select(LEFT);

@@ -39,6 +39,10 @@ export const RECORDED_AUTOMATION_LIMITS = Object.freeze({
   maxLookParts: 16,
   /** Base64 of every picture put on the photo, together: the rest of the automation has to fit beside them. */
   maxPictureChars: 150_000,
+  /** Cells along the longer side of a stored shape, base64 of one, and of all of them together. */
+  maxShapeCells: 512,
+  maxShapeChars: 12_000,
+  maxShapesChars: 24_000,
   /** The longest side a canvas may have, as in the editor (MAX_PROJECT_DIMENSION). */
   maxCanvasPx: 16_384,
 });
@@ -188,6 +192,16 @@ export interface RecordedLookLeftV1 {
   readonly parts?: readonly RecordedLookPartV1[];
 }
 
+/** The shape of an area that is no plain box, such as an oval or a soft edge, as cells over the box it lies in. */
+export interface RecordedShapeV1 {
+  readonly columns: number;
+  readonly rows: number;
+  /** Row by row, neighbouring cells that are alike as two bytes, how many and how much of each is taken (0 to 255), in base64. */
+  readonly runs: string;
+  /** Its edge is sharp, however large the photo; absent when it fades. */
+  readonly sharp?: true;
+}
+
 export type RecordedStepStatusV1 = 'decided' | 'needs-decision' | 'cannot-repeat';
 
 interface RecordedStepBaseV1 {
@@ -202,7 +216,8 @@ interface RecordedStepBaseV1 {
 }
 
 export type RecordedStepV1 =
-  | (RecordedStepBaseV1 & Readonly<{ kind: 'role-layer'; literal: RoleLayer }>)
+  /** `shape` counts where the step is bound to a box. */
+  | (RecordedStepBaseV1 & Readonly<{ kind: 'role-layer'; literal: RoleLayer; shape?: RecordedShapeV1 }>)
   | (RecordedStepBaseV1 & Readonly<{ kind: 'reframe'; literal: RoleReframeSpec }>)
   /** Automations saved before `placed` have none: their texts are set in the app's own font. */
   | (RecordedStepBaseV1 & Readonly<{ kind: 'document'; literal: AutomationRecipeStep; placed?: RecordedPutOnV1; look?: RecordedLookLeftV1 }>)

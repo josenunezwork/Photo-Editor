@@ -61,6 +61,7 @@ export interface RecordedRuleResultV1 {
 }
 
 const round3 = (value: number): number => Math.round(value * 1000) / 1000 + 0;
+const round4 = (value: number): number => Math.round(value * 10_000) / 10_000 + 0;
 const { minFraction, maxFraction } = RECORDED_AUTOMATION_LIMITS;
 const inRange = (value: number): boolean => Number.isFinite(value) && value >= minFraction && value <= maxFraction;
 
@@ -71,8 +72,9 @@ function decided(binding: RecordedBindingV1): RecordedRuleResultV1 {
   return { binding, candidates: [], status: 'decided' };
 }
 
-function canvasBox(bbox: RecordedCanvasBoxV1): RecordedBindingV1 {
-  return { kind: 'relative-box', of: 'canvas', x0: bbox.x0, y0: bbox.y0, x1: bbox.x1, y1: bbox.y1 };
+/** The same spot on every photo, to the pixel where the selection was measured that way. */
+function canvasBox({ bbox, place = bbox }: RecordedSelectionSummaryV1): RecordedBindingV1 {
+  return { kind: 'relative-box', of: 'canvas', x0: place.x0, y0: place.y0, x1: place.x1, y1: place.y1 };
 }
 
 function roleRef(role: RecordedRoleNameV1, selection?: 'one'): RoleMatteExpr {
@@ -89,7 +91,7 @@ export function ruleSelectionMatchesRoleV1(selection: RecordedSelectionSummaryV1
   if (matches.length === 0) return null;
   if (matches.length === 1) return decided({ kind: 'role', where: roleRef(matches[0]!) });
   return {
-    binding: canvasBox(selection.bbox),
+    binding: canvasBox(selection),
     candidates: matches.map((role): RecordedBindingV1 => ({ kind: 'role', where: roleRef(role) })),
     status: 'needs-decision',
   };
@@ -103,7 +105,7 @@ export function ruleSelectionMatchesInverseV1(selection: RecordedSelectionSummar
   if (matches.length === 0) return null;
   if (matches.length === 1) return decided({ kind: 'role', where: { not: roleRef(matches[0]!) } });
   return {
-    binding: canvasBox(selection.bbox),
+    binding: canvasBox(selection),
     candidates: matches.map((role): RecordedBindingV1 => ({ kind: 'role', where: { not: roleRef(role) } })),
     status: 'needs-decision',
   };
@@ -115,10 +117,10 @@ export function ruleSelectionOneOfSeveralV1(selection: RecordedSelectionSummaryV
     && (selection.instanceIou[entry.role] ?? 0) >= RECORDED_GENERALIZE_THRESHOLDS.roleIou
     && (selection.iou[entry.role] ?? 0) < RECORDED_GENERALIZE_THRESHOLDS.roleIou);
   if (!role) return null;
-  const fallback = canvasBox(selection.bbox);
+  const fallback = canvasBox(selection);
   return {
     binding: fallback,
-    candidates: [{ kind: 'role', where: roleRef(role.role, 'one') }, canvasBox(selection.bbox)],
+    candidates: [{ kind: 'role', where: roleRef(role.role, 'one') }, canvasBox(selection)],
     status: 'needs-decision',
   };
 }
@@ -133,8 +135,8 @@ export function relativeToBoxV1(inner: RecordedCanvasBoxV1, outer: RecordedCanva
   const w = outer.x1 - outer.x0, h = outer.y1 - outer.y0;
   if (w <= 0 || h <= 0) return null;
   const out = {
-    x0: round3((inner.x0 - outer.x0) / w), y0: round3((inner.y0 - outer.y0) / h),
-    x1: round3((inner.x1 - outer.x0) / w), y1: round3((inner.y1 - outer.y0) / h),
+    x0: round4((inner.x0 - outer.x0) / w), y0: round4((inner.y0 - outer.y0) / h),
+    x1: round4((inner.x1 - outer.x0) / w), y1: round4((inner.y1 - outer.y0) / h),
   };
   return [out.x0, out.y0, out.x1, out.y1].every(inRange) && out.x1 > out.x0 && out.y1 > out.y0 ? out : null;
 }
@@ -142,12 +144,12 @@ export function relativeToBoxV1(inner: RecordedCanvasBoxV1, outer: RecordedCanva
 export function ruleSelectionInsideSubjectV1(selection: RecordedSelectionSummaryV1, context: RecordedStepContextV1): RecordedRuleResultV1 | null {
   const subject = context.roles.find((entry) => entry.role === 'subject');
   if (!subject || !inside(selection.bbox, subject.bbox)) return null;
-  const relative = relativeToBoxV1(selection.bbox, subject.bbox);
+  const relative = relativeToBoxV1(selection.place ?? selection.bbox, subject.place ?? subject.bbox);
   return relative ? decided({ kind: 'relative-box', of: { role: 'subject' }, ...relative }) : null;
 }
 
 export function ruleSelectionCanvasBoxV1(selection: RecordedSelectionSummaryV1): RecordedRuleResultV1 {
-  return decided(canvasBox(selection.bbox));
+  return decided(canvasBox(selection));
 }
 
 /** The background: the backdrop role, or everything but the product. */
@@ -187,7 +189,7 @@ function withAlternatives(result: RecordedRuleResultV1, selection: RecordedSelec
   // A selection that is the background (rec-bgplace) is never offered the whole canvas: its box spans the frame, so
   // "the same spot" and "the whole photo" would both brighten the product too.
   const background = isBackgroundBinding(result.binding);
-  const box = canvasBox(selection.bbox);
+  const box = canvasBox(selection);
   const options = [result.binding, ...(inside ? [inside.binding] : []), ...(background && spansCanvas(selection.bbox) ? [] : [box]),
     ...roles, ...ones, ...(background ? [] : [wholePhoto])];
   const seen = new Set<string>();
@@ -219,8 +221,8 @@ export function ruleUnnamedBackgroundV1(result: RecordedRuleResultV1, selection:
     || (binding.kind === 'role' && JSON.stringify(binding.where) === JSON.stringify({ role: 'full-frame' }));
   if (!wholeFrame) return result;
   return {
-    binding: canvasBox(selection.bbox),
-    candidates: [{ kind: 'role', where: roleRef('backdrop') }, canvasBox(selection.bbox)],
+    binding: canvasBox(selection),
+    candidates: [{ kind: 'role', where: roleRef('backdrop') }, canvasBox(selection)],
     status: 'needs-decision',
   };
 }
@@ -616,8 +618,9 @@ function generalizeRoleLayer(step: Extract<RecordedStepV1, { kind: 'role-layer' 
   const where: RoleMatteExpr = result.binding.kind === 'role' && !('kind' in result.binding.where)
     ? JSON.parse(JSON.stringify(result.binding.where)) as RoleMatteExpr
     : { role: 'full-frame' };
-  const literal = { ...step.literal, where } as RoleLayer;
-  return { ...withResult({ ...step, literal }, result), say: sayRoleLayerV1(literal, result.binding) } as RecordedStepV1;
+  const literal = { ...step.literal, where } as RoleLayer, shape = context.selection?.shape;
+  const inBox = shape !== undefined && [result.binding, ...result.candidates].some((binding) => binding.kind === 'relative-box');
+  return { ...withResult({ ...step, literal }, result), say: sayRoleLayerV1(literal, result.binding), ...(inBox ? { shape: { ...shape } } : {}) } as RecordedStepV1;
 }
 
 function generalizeDocument(step: Extract<RecordedStepV1, { kind: 'document' }>, context: RecordedStepContextV1 | undefined): RecordedStepV1 {
