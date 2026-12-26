@@ -1,5 +1,43 @@
 /** Edits of one photo that are stored just after the install: a part of `BACKGROUND_FEATURE_SOURCE_PATHS` in `chunk-policy.ts`. */
 export const LATER_EDIT_SOURCE_PATHS = {
+  // Ask working by hand: it loads with the first wish for it. `handWords.ts`, which says what leads there, loads with Ask.
+  'agent-ask-hand': [
+    'src/lib/automation/agent/creativePartner/hand/handAgreement.ts',
+    'src/lib/automation/agent/creativePartner/hand/handAnswer.ts',
+    'src/lib/automation/agent/creativePartner/hand/handColors.ts',
+    'src/lib/automation/agent/creativePartner/hand/handPlaces.ts',
+    'src/lib/automation/agent/creativePartner/hand/handPrompt.ts',
+    'src/lib/automation/agent/creativePartner/hand/handRows.ts',
+    'src/lib/automation/agent/creativePartner/hand/handWish.ts',
+    'src/ui/automation/agentRun/creative/partner/AskHandTurn.tsx',
+    'src/ui/canvas/agent/askHandSession.ts',
+  ],
+  // The hand itself, apart from Ask, so that whoever else asks for it does not load Ask. What only its worker reads needs
+  // no line; a new file that the page reads does.
+  'agent-hand': [
+    'src/lib/hand/contract.ts',
+    'src/lib/hand/guide.ts',
+    'src/lib/hand/letters.ts',
+    'src/lib/hand/look.ts',
+    'src/lib/hand/patch.ts',
+    'src/lib/hand/readPlaces.ts',
+    'src/lib/hand/shape.ts',
+    'src/lib/hand/signs.ts',
+    'src/lib/hand/snapLine.ts',
+    'src/lib/hand/snapPath.ts',
+    'src/lib/hand/strokePieces.ts',
+    'src/lib/hand/write.ts',
+    'src/ui/canvas/hand/handCanvas.ts',
+    'src/ui/canvas/hand/handCanvasPorts.ts',
+    'src/ui/canvas/hand/steadyEdgeKeep.ts',
+    'src/ui/canvas/hand/steadyLasso.ts',
+    'src/ui/canvas/hand/steadyLassoMath.ts',
+    'src/ui/canvas/hand/steadyRuntime.ts',
+    'src/ui/canvas/hand/steadyShape.ts',
+    'src/ui/canvas/hand/steadyWorkerClient.ts',
+  ],
+  // What a stroke of the hand touches, looked for by the object finder. Only a stroke that names a thing loads it.
+  'menu-rare-hand-thing': ['src/ui/canvas/hand/handThings.ts'],
   // What a large fill asks the small model on this device, and its question about the download.
   'menu-rare-fill-idea': ['src/ui/canvas/pixelOps/fillIdea.ts'],
   // The filters of the Filter menu that rewrite a layer's pixels: their window with its live preview, and the run on the
@@ -12,6 +50,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/filterDialogVeil.ts',
   ],
   'menu-rare-filter-run': [
+    'src/ui/canvas/pixelOps/lockedTransparency.ts',
     'src/ui/canvas/pixelOps/wholeLayerFilterResolvedParams.ts',
     'src/ui/canvas/pixelOps/wholeLayerFilterSelection.ts',
     'src/ui/canvas/pixelOps/wholeLayerFilterUploadPlan.ts',
@@ -22,14 +61,24 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/pixelOps/wholeLayerPixelOpTransaction.ts',
     'src/ui/canvas/pixelOps/wholeLayerReadbackStaging.ts',
   ],
-  // Exposure Fusion and Focus Stack, with their worker's host. Every other merge runs in the installed compositor.
+  // Exposure Fusion, Focus Stack, Take People Away, and Less Noise, with shared alignment and worker host.
   'menu-rare-photographic-merge': [
+    'src/lib/align/featureMatch.ts',
+    'src/lib/align/photoAlign.ts',
+    'src/lib/linearSystem.ts',
     'src/lib/pixelOps/exposureFusion.ts',
     'src/lib/pixelOps/filters2Wasm.ts',
     'src/lib/pixelOps/focusStack.ts',
     'src/lib/pixelOps/imagePyramid.ts',
+    'src/lib/pixelOps/multiShotStacks.ts',
     'src/ui/canvas/pixelOps/multiLayerMergeWorkerFactory.ts',
     'src/ui/canvas/pixelOps/multiLayerMergeWorkerHost.ts',
+  ],
+  'menu-rare-line-up-photos': [
+    'src/lib/layer/lineUpDocumentPlan.ts',
+    'src/ui/canvas/line-up-lazy/LineUpPhotosDialog.tsx',
+    'src/ui/canvas/line-up-lazy/ManualPointsStage.tsx',
+    'src/ui/canvas/line-up-lazy/lineUpBase.ts',
   ],
   // Image Size's Detail: its picture code, and the client that runs it in workers.
   'menu-rare-detail-upscale': [
@@ -48,6 +97,13 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/light-lazy/LightKeys.tsx',
     'src/ui/canvas/light-lazy/LightValueRow.tsx',
     'src/ui/canvas/light-lazy/addLightCopy.ts',
+  ],
+  // Image ▸ Screenshot…: detector, rim/palette analysis, live-layer framing planner, and sheet.
+  'menu-rare-screenshot': [
+    'src/ui/canvas/screenshot-lazy/ScreenshotDialog.tsx',
+    'src/ui/canvas/screenshot-lazy/screenshotDetect.ts',
+    'src/ui/canvas/screenshot-lazy/screenshotPlan.ts',
+    'src/ui/canvas/screenshot-lazy/screenshotResources.ts',
   ],
   // Image ▸ Repair & Detail ▸ Restore Old Photo…: its window with the preview, the layers it keeps, and the host of its worker.
   'menu-rare-restore-old-photo': [
@@ -157,6 +213,15 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/CombineGroupPickStage.tsx',
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
+  ],
+  // File ▸ New Photo Mosaic: its window, 3×3 matcher, streaming print PNG / A2-A1 PDF writers, and worker client.
+  'menu-rare-photo-mosaic': [
+    'src/lib/image/photoMosaic/photoMosaicCore.ts',
+    'src/lib/image/photoMosaic/photoMosaicPrint.ts',
+    'src/lib/image/photoMosaic/photoMosaicWorkerClient.ts',
+    'src/ui/dialogs/photoMosaic/PhotoMosaicDialog.tsx',
+    'src/ui/dialogs/photoMosaic/PhotoMosaicStage.tsx',
+    'src/ui/dialogs/photoMosaic/photoMosaicIO.ts',
   ],
   // Layer ▸ Add QR Code…: its window, what draws the codes, and what reads the finished code back.
   'menu-rare-codes': [

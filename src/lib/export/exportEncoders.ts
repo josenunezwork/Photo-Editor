@@ -1,11 +1,10 @@
-import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 
-import { EXPORT_DELIVERY_COPY } from './exportDeliveryCopy';
+import { assertWebpSize, canvasWritesAvif, encodeBrowserRaster, readBrowserRaster } from './browserRaster';
 import type { NormalizedExportMetadata } from './metadata';
 import { exportOutputDimensions, resolveExportOptions } from './exportOptions';
 import type { EncodePdfOptions } from './pdf';
-import { MAX_WEBP_DIMENSION, normalizeImageDpi } from './resolution';
+import { normalizeImageDpi } from './resolution';
 import {
   blobMatchesExportFormat,
   exportMimeType,
@@ -29,43 +28,7 @@ export async function isAvifExportSupported(): Promise<boolean> {
     return avifExportSupportProbe;
   }
 
-  avifExportSupportProbe = (async () => {
-    try {
-      if (typeof OffscreenCanvas !== 'undefined') {
-        const canvas = new OffscreenCanvas(1, 1);
-        const context = canvas.getContext('2d');
-
-        if (!context) {
-          return false;
-        }
-
-        const blob = await canvas.convertToBlob({ type: 'image/avif' });
-        return blob.type === 'image/avif';
-      }
-
-      if (typeof document === 'undefined') {
-        return false;
-      }
-
-      const canvas = document.createElement('canvas');
-      canvas.width = 1;
-      canvas.height = 1;
-      const context = canvas.getContext('2d');
-
-      if (!context) {
-        return false;
-      }
-
-      return await new Promise<boolean>((resolve) => {
-        canvas.toBlob(
-          (blob) => resolve(blob?.type === 'image/avif'),
-          'image/avif',
-        );
-      });
-    } catch {
-      return false;
-    }
-  })();
+  avifExportSupportProbe = canvasWritesAvif();
 
   return avifExportSupportProbe;
 }
@@ -397,64 +360,6 @@ async function encodeFullQualityWebp(pixels: PixelBuffer, alpha: boolean): Promi
   return new Blob([encodeWebpLossless(pixels)], { type: mimeType });
 }
 
-function assertWebpSize({ width, height }: PixelBuffer): void {
-  if (Math.max(width, height) > MAX_WEBP_DIMENSION) throw new Error(EXPORT_DELIVERY_COPY.webpTooLarge);
-}
-
-async function encodeBrowserRaster(
-  { data, width, height }: PixelBuffer,
-  mimeType: string,
-  quality: number | undefined,
-  alpha: boolean,
-): Promise<Blob> {
-  // The browser would write a cropped picture and report success.
-  if (mimeType === 'image/webp') assertWebpSize({ data, width, height });
-  // putImageData consumes the bytes synchronously. A clamped view of an ordinary
-  // buffer preserves the same RGBA bytes without allocating another full raster.
-  const imageBytes = data.buffer instanceof ArrayBuffer
-    ? new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength)
-    : new Uint8ClampedArray(data);
-  const imageData = new ImageData(imageBytes, width, height);
-
-  if (typeof OffscreenCanvas !== 'undefined') {
-    const source = new OffscreenCanvas(width, height);
-    const sourceContext = source.getContext('2d', { alpha });
-
-    if (!sourceContext) {
-      throw new Error('Unable to encode image: 2D canvas context is unavailable.');
-    }
-
-    sourceContext.putImageData(imageData, 0, 0);
-
-    return source.convertToBlob({ type: mimeType, quality });
-  }
-
-  const source = document.createElement('canvas');
-  source.width = width;
-  source.height = height;
-  const sourceContext = source.getContext('2d', { alpha });
-
-  if (!sourceContext) {
-    throw new Error('Unable to encode image: 2D canvas context is unavailable.');
-  }
-
-  sourceContext.putImageData(imageData, 0, 0);
-
-  return new Promise<Blob>((resolve, reject) => {
-    source.toBlob(
-      (blob) => {
-        if (blob) {
-          resolve(blob);
-        } else {
-          reject(new Error('The browser could not encode the image.'));
-        }
-      },
-      mimeType,
-      quality,
-    );
-  });
-}
-
 export async function encodeDeepPixelsToBlob(
   pixels: PixelBuffer16,
   options: DeepEncodeOptions = {},
@@ -474,35 +379,11 @@ export async function encodeDeepPixelsToBlob(
   );
 }
 
-export async function decodeBlobToImageData(blob: Blob, options?: Pick<ImageBitmapOptions, 'colorSpaceConversion'>): Promise<ImageData> {
-  const source = typeof createImageBitmap === 'function'
-    ? await createImageBitmap(blob, {
-        colorSpaceConversion: options?.colorSpaceConversion ?? 'none',
-        imageOrientation: 'from-image',
-        premultiplyAlpha: 'none',
-      })
-    : await loadImageElement(blob);
-
-  try {
-    const width = getImageSourceWidth(source);
-    const height = getImageSourceHeight(source);
-    checkedRgba8BufferByteLength(width, height, 'Decoded image');
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext('2d', { alpha: true });
-
-    if (!context) {
-      throw new Error('Unable to decode image data: 2D canvas context is unavailable.');
-    }
-
-    context.drawImage(source, 0, 0);
-    return context.getImageData(0, 0, width, height);
-  } finally {
-    if (typeof ImageBitmap !== 'undefined' && source instanceof ImageBitmap) {
-      source.close();
-    }
-  }
+export function decodeBlobToImageData(blob: Blob, options?: Pick<ImageBitmapOptions, 'colorSpaceConversion'>): Promise<ImageData> {
+  return readBrowserRaster(blob, {
+    colorSpaceConversion: options?.colorSpaceConversion,
+    premultiplyAlpha: 'none',
+  });
 }
 
 const SRGB8_TO_LINEAR = Float64Array.from({ length: 256 }, (_, code) => srgbToLinearChannel(code / 255));
@@ -531,52 +412,4 @@ function flattenAlphaForOpaqueFormat(
   }
 
   return flattened ?? source;
-}
-
-function getImageSourceWidth(source: CanvasImageSource): number {
-  if (source instanceof HTMLImageElement) {
-    return source.naturalWidth;
-  }
-
-  if (source instanceof HTMLVideoElement) {
-    return source.videoWidth;
-  }
-
-  if ('width' in source && typeof source.width === 'number') {
-    return source.width;
-  }
-
-  throw new Error('Unable to determine image width.');
-}
-
-function getImageSourceHeight(source: CanvasImageSource): number {
-  if (source instanceof HTMLImageElement) {
-    return source.naturalHeight;
-  }
-
-  if (source instanceof HTMLVideoElement) {
-    return source.videoHeight;
-  }
-
-  if ('height' in source && typeof source.height === 'number') {
-    return source.height;
-  }
-
-  throw new Error('Unable to determine image height.');
-}
-
-async function loadImageElement(blob: Blob): Promise<HTMLImageElement> {
-  const url = URL.createObjectURL(blob);
-
-  try {
-    return await new Promise<HTMLImageElement>((resolve, reject) => {
-      const image = new Image();
-      image.decoding = 'async';
-      image.onload = () => resolve(image);
-      image.onerror = () => reject(new Error('Unable to decode image blob.'));
-      image.src = url;
-    });
-  } finally {
-    URL.revokeObjectURL(url);
-  }
 }

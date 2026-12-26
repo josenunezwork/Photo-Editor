@@ -307,6 +307,9 @@ export function layerRowMetaTooltip(layer: LayerMeta, groupChildCount?: number, 
     const prefix = (blockedByGroup ? 'Group off. ' : '') + groupChildCountTooltipPrefix(groupChildCount);
 
     if (layer.clipToBelow) {
+      if (layer.blendMode === 'pass-through' && passThroughGroupIsolationReasons(layer).length === 0) {
+        return prefix + 'Clipped pass-through group: children affect the clipping base, limited to its alpha.';
+      }
       return prefix + 'Clipped group: children render as an isolated stack, then the result is limited to the clipping-base alpha.';
     }
 
@@ -457,8 +460,6 @@ export type LayerLockTargetMeta = Pick<Layer, 'locked' | 'name'>;
 export const passThroughIsolationReasonText: Record<PassThroughGroupIsolationReason, string> = {
   'has-blend-if': 'Blend If',
   'has-effects': 'enabled effects',
-  'has-mask': 'an enabled mask',
-  'has-opacity': 'opacity below 100%',
   'has-styles': 'enabled layer styles',
   'has-transform': 'a group transform',
 };

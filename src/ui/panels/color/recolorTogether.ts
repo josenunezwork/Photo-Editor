@@ -44,7 +44,12 @@ function runAll(steps: readonly LayerPixels[], way: 'redo' | 'undo', shown: Docu
  * make one step per layer. `growth` is for a shape among them that needs a wider layer. False, with nothing changed,
  * when there is no memory for it.
  */
-export function recolorTogether(label: string, before: Document, colored: ReadonlyMap<string, Layer>, growth?: ShapeLayerGrowth | null): boolean {
+export function recolorTogether(
+  label: string,
+  before: Document,
+  colored: ReadonlyMap<string, Layer>,
+  growth?: ShapeLayerGrowth | ReadonlyMap<string, ShapeLayerGrowth> | null,
+): boolean {
   const store = useEditorStore;
   const { history, resourceBridge } = store.getState();
   const after: Document = { ...before, layers: before.layers.map(layer => colored.get(layer.id) ?? layer) };
@@ -65,9 +70,12 @@ export function recolorTogether(label: string, before: Document, colored: Readon
     refusal: () => 'There is not enough memory for these shapes.',
     onCleanupFailure: () => undefined,
   });
+  const growthOf = (layerId: string): ShapeLayerGrowth | null => (
+    !growth ? null : 'layer' in growth ? (growth.layer.id === layerId ? growth : null) : growth.get(layerId) ?? null
+  );
   const pixelsOf = (layer: Layer, next: Layer): LayerPixels | null => {
     if (next.vector) {
-      const source = shapes.prepare({ layer, previousLayer: layer, next: next.vector, growth: growth?.layer.id === layer.id ? growth : null });
+      const source = shapes.prepare({ layer, previousLayer: layer, next: next.vector, growth: growthOf(layer.id) });
       return source && source !== 'refused' ? { redo: () => source.redo(before, after), undo: source.undo, retire: source.retire,
         bytes: source.memoryBytes, backupIds: source.backupIds ?? [] } : null;
     }

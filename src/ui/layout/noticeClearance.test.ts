@@ -33,3 +33,19 @@ it.each([[false, ''], [true, '44px']])('counts a bar on the photo only while it 
   expect(seat.style.getPropertyValue('--notice-clear')).toBe(clear);
   stop();
 });
+
+it('clears the active calendar workspace bar so editor notices never overlap page tabs', () => {
+  document.body.innerHTML = '<div><main><div data-calendar-workspace-bar="true"></div></main><div id="seat"><div>Updated.</div></div></div>';
+  const at = (selector: string, top: number, height: number) => {
+    const element = document.querySelector<HTMLElement>(selector)!;
+    element.getBoundingClientRect = () => new DOMRect(100, top, 800, height);
+    return element;
+  };
+  const seat = at('#seat', 120, 40);
+  at('#seat > div', 124, 36);
+  at('[data-calendar-workspace-bar]', 108, 36);
+  const stop = keepNoticesClearOfBars(seat);
+  // Bar bottom (144) + 8 px gap - seat usual top (120) = 32 px clearance.
+  expect(seat.style.getPropertyValue('--notice-clear')).toBe('32px');
+  stop();
+});
