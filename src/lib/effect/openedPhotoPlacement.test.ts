@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { publishPointMove, tiePointMove } from '@/lib/document/canvasPointMoves';
-import { followPixelMoves, layerPixelStory, layingPixelsAnew, noteLayerCopy } from '@/lib/document/layerPixelRecord';
+import { followPixelMoves, layingPixelsAnew, noteLayerCopy } from '@/lib/document/layerPixelRecord';
+import { layerPixelStory } from '@/lib/document/layerPixelStory';
 import type { Point, Size } from '@/model/types';
 import { createHistoryState, type Command } from '@/state/history';
 

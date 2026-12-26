@@ -1,0 +1,42 @@
+import type { CreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
+import { useEditorStore } from '@/state/editorStore';
+import { askGlareOffer, type AskGlareOffer } from './AskGlareOffer';
+import { ASK_AREA_COPY } from './area/askAreaCopy';
+import { askAreaWasFilled } from './area/askAreaFill';
+import { isAskMarkedArea, resolveActiveAskArea } from './area/askAreaState';
+import { ASK_CONTROL_CLASS } from './askCopy';
+
+type EngineRoute = ((words: string) => void) | undefined;
+
+/**
+ * What Ask says and offers beside a removal it made by filling the marked area: the fill is named as what it is, and the
+ * engine, which can rebuild what stood behind a thing, is one click away while the mark it needs is still there. Null for
+ * every other draft.
+ */
+export function askAreaFillOffer(input: Readonly<{
+  /** The settled, unkept draft in view, or null. */
+  draft: CreativeAssignmentDraftV1 | null;
+  words: string;
+  engineLabel: string;
+  onOpenEngine: EngineRoute;
+}>): AskGlareOffer | null {
+  if (!askAreaWasFilled(input.draft)) return null;
+  const { words, engineLabel, onOpenEngine } = input;
+  const marked = (): boolean => isAskMarkedArea(resolveActiveAskArea(useEditorStore.getState().document));
+  return {
+    withNote: line => line === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.markRemoved ? ASK_AREA_COPY.filled : line,
+    engineAction: onOpenEngine && marked() ? <button key="area-fill-engine" type="button" data-ask-area-fill-engine="true"
+      className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => { if (marked()) onOpenEngine(words); }}>{engineLabel}</button> : null,
+  };
+}
+
+/** What Ask adds to a device draft that needs a word more than its name: a filled area, or a glare that is still there. */
+export function askDraftOffer(input: Parameters<typeof askAreaFillOffer>[0] & Readonly<{
+  requestText: string | undefined;
+  areaMarked: boolean;
+  onConnectEngine: EngineRoute;
+}>): AskGlareOffer {
+  const { draft, requestText, areaMarked, onOpenEngine, onConnectEngine } = input;
+  return askAreaFillOffer(input) ?? askGlareOffer({ draftGraph: draft?.graph ?? null, requestText, areaMarked, onOpenEngine, onConnectEngine });
+}

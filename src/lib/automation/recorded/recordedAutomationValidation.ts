@@ -29,6 +29,7 @@ import {
   isAutomationMintedStepType,
   validateAutomationRecipe,
 } from '@/lib/automation/recipe/recipeValidation';
+import type { CanvasSideAsk, Rgb } from '@/lib/document/canvasFrame';
 import { MAX_STRAIGHTEN } from '@/tools/cropGeometry';
 import {
   RECORDED_AUTOMATION_LIMITS as LIMITS,
@@ -38,6 +39,7 @@ import {
   type CompileAnswerV1,
   type RecordedAutomationV1,
   type RecordedBindingV1,
+  type RecordedCanvasV1,
   type RecordedCompiledV1,
   type RecordedConstraintV1,
   type RecordedCropV1,
@@ -93,6 +95,7 @@ const BINDINGS_FOR_KIND: Readonly<Record<RecordedStepKindV1, ReadonlySet<Recorde
   reframe: new Set(['frame', 'relative-box', 'literal']),
   document: new Set(['anchor', 'relative-box', 'literal']),
   crop: new Set(['literal']),
+  canvas: new Set(['literal']),
 };
 
 class Refusal extends Error {}
@@ -270,6 +273,41 @@ function parseCropLiteral(value: unknown, path: string): RecordedCropV1 {
   };
 }
 
+function parseCanvasSide(value: unknown, path: string): CanvasSideAsk {
+  const rec = exact(value, path, [], ['px', 'share', 'add', 'addShare', 'follows']), max = ROLE_PROGRAM_LIMITS.maxDimension;
+  if (Object.keys(rec).length !== 1) refuse(path, 'must ask for one thing.');
+  if (rec.px !== undefined) return { px: int(rec.px, path + '.px', 1, max) };
+  if (rec.share !== undefined) return { share: finite(rec.share, path + '.share', 1 / max, max) };
+  if (rec.add !== undefined) return { add: int(rec.add, path + '.add', 0, max) };
+  if (rec.addShare !== undefined) return { addShare: finite(rec.addShare, path + '.addShare', 0, max) };
+  if (rec.follows !== true) refuse(path + '.follows', 'must be true.');
+  return { follows: true };
+}
+
+function parseRgb(value: unknown, path: string): Rgb {
+  const rgb = list(value, path, 3);
+  if (rgb.length !== 3) refuse(path, 'must have three channels.');
+  return [int(rgb[0], path + '[0]', 0, 255), int(rgb[1], path + '[1]', 0, 255), int(rgb[2], path + '[2]', 0, 255)];
+}
+
+function parseCanvasLiteral(value: unknown, path: string): RecordedCanvasV1 {
+  const rec = exact(value, path, ['width', 'height', 'of', 'anchor', 'asked']);
+  const of = exact(rec.of, path + '.of', ['width', 'height']), asked = exact(rec.asked, path + '.asked', ['width', 'height'], ['shape', 'fill']);
+  const side = (size: unknown, at: string) => int(size, path + at, 1, ROLE_PROGRAM_LIMITS.maxDimension);
+  if (typeof rec.anchor !== 'string' || !ANCHORS.has(rec.anchor as AutomationCanvasAnchor)) refuse(path + '.anchor', 'is not one of the nine anchor points.');
+  const width = parseCanvasSide(asked.width, path + '.asked.width'), height = parseCanvasSide(asked.height, path + '.asked.height');
+  if ('follows' in width && 'follows' in height) refuse(path + '.asked', 'must say a size.');
+  const shape = asked.shape === undefined ? null : list(asked.shape, path + '.asked.shape', 2).map((part) => int(part, path + '.asked.shape', 1, 100));
+  if (shape && shape.length !== 2) refuse(path + '.asked.shape', 'must have two sides.');
+  return {
+    width: side(rec.width, '.width'), height: side(rec.height, '.height'),
+    of: { width: side(of.width, '.of.width'), height: side(of.height, '.of.height') },
+    anchor: rec.anchor as AutomationCanvasAnchor,
+    asked: { width, height, ...(shape ? { shape: [shape[0]!, shape[1]!] as const } : {}),
+      ...(asked.fill !== undefined ? { fill: asked.fill === 'edge' ? 'edge' as const : parseRgb(asked.fill, path + '.asked.fill') } : {}) },
+  };
+}
+
 // ── Bindings ────────────────────────────────────────────────────────────
 
 function parseReference(value: unknown, path: string): RecordedReferenceV1 {
@@ -345,7 +383,7 @@ function parseStep(value: unknown, path: string, mode: ParseMode): RecordedStepV
   const from = exact(rec.from, path + '.from', ['historyIndex', 'producer']);
   if (typeof from.producer !== 'string' || !PRODUCER_SET.has(from.producer)) refuse(path + '.from.producer', 'is not a known recorder.');
   const producer = from.producer as RecordedStepProducerV1;
-  const kind = oneOf(rec.kind, path + '.kind', ['role-layer', 'reframe', 'document', 'crop'] as const);
+  const kind = oneOf(rec.kind, path + '.kind', ['role-layer', 'reframe', 'document', 'crop', 'canvas'] as const);
   const base = {
     id: id(rec.id, path + '.id'),
     say: text(rec.say, path + '.say', LIMITS.maxSayChars),
@@ -361,6 +399,7 @@ function parseStep(value: unknown, path: string, mode: ParseMode): RecordedStepV
     case 'reframe': return { ...base, kind, literal: parseReframeLiteral(rec.literal, path + '.literal') };
     case 'document': return { ...base, kind, literal: parseDocumentLiteral(rec.literal, path + '.literal', producer, mode) };
     case 'crop': return { ...base, kind, literal: parseCropLiteral(rec.literal, path + '.literal') };
+    case 'canvas': return { ...base, kind, literal: parseCanvasLiteral(rec.literal, path + '.literal') };
   }
 }
 
@@ -414,13 +453,7 @@ function parseConstraint(value: unknown, path: string, steps: readonly RecordedS
         stepOfKind(steps, rec.stepId, path + '.stepId', ['role-layer']);
         const color = exact(rec.color, path + '.color', ['kind', 'rgb']);
         if (color.kind !== 'explicit') refuse(path + '.color.kind', 'must be "explicit".');
-        const rgb = list(color.rgb, path + '.color.rgb', 3);
-        if (rgb.length !== 3) refuse(path + '.color.rgb', 'must have three channels.');
-        return {
-          kind: 'pin',
-          stepId: rec.stepId as string,
-          color: { kind: 'explicit', rgb: [int(rgb[0], path + '.color.rgb[0]', 0, 255), int(rgb[1], path + '.color.rgb[1]', 0, 255), int(rgb[2], path + '.color.rgb[2]', 0, 255)] },
-        };
+        return { kind: 'pin', stepId: rec.stepId as string, color: { kind: 'explicit', rgb: parseRgb(color.rgb, path + '.color.rgb') } };
       }
       const rec = exact(value, path, ['kind', 'stepId', 'binding']);
       const step = stepOfKind(steps, rec.stepId, path + '.stepId');

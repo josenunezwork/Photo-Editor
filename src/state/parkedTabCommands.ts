@@ -13,8 +13,11 @@ export interface ParkedTabCommands {
   commitToParkedTab: (tabId: string, label: string, buildNext: (document: Document) => Document, held?: StepHolds) => Command | null;
   /** Takes that step back while it is still the newest thing done in the photo. */
   undoInParkedTab: (tabId: string, command: Command) => boolean;
-  /** Ties the picture in a tab to its other sizes. The picture stays as it is, so this is no step, and Undo keeps it. */
-  linkSizes: (tabId: string, link: SizeLink) => void;
+  /**
+   * Ties the picture in a tab to its other sizes. The picture stays as it is, so this is no step, and Undo keeps it.
+   * `isKept`: it lies in a project or a file, and the copy there does not know them yet.
+   */
+  linkSizes: (tabId: string, link: SizeLink, isKept?: boolean) => void;
 }
 
 /** Pictures a step made or replaced, freed when it leaves History. */
@@ -100,11 +103,11 @@ export function createParkedTabCommands(ports: ParkedTabPorts): ParkedTabCommand
       publish(tabId, { ...session, document: withSizeLinkKept(command, session.document, step.before), history, dirty: !isSaved, effectSoloTarget: null });
       return true;
     },
-    linkSizes: (tabId, sizeLink) => {
+    linkSizes: (tabId, sizeLink, isKept = false) => {
       ports.assertIdle();
       const isOpen = tabId === useDocumentTabsStore.getState().activeTabId, session = isOpen ? null : readSession(tabId), before = isOpen ? ports.shown() : session?.document;
       if (!before) return;
-      const after = { ...before, sizeLink }, isNews = !before.sizeLink && !isOnlyPhoto(before);
+      const after = { ...before, sizeLink }, isNews = !before.sizeLink && (isKept || !isOnlyPhoto(before));
       if (!session) { ports.publishUnseen(before, after, isNews); return; }
       ports.carryHistory(before, after);
       // A step whose Undo is still offered goes on from here too.

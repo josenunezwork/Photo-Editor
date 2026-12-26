@@ -1476,9 +1476,10 @@ export function documentMatchesHistoryCheckpoint(document: Document | null, targ
   return checkpoint !== undefined && documentHistoryCheckpoints.get(document) === checkpoint;
 }
 
-/** Whether a recovery copy of `captured` holds `document`: an eye press keeps the History checkpoint, so the shown layers must match too. */
+/** Whether a recovery copy of `captured` holds `document`: an eye press and sizes made from it keep the History checkpoint, so those must match too. */
 export function recoveryCopyHoldsDocument(document: Document, captured: Document): boolean {
-  return documentMatchesHistoryCheckpoint(document, captured) && showsSameLayers(document, captured);
+  return documentMatchesHistoryCheckpoint(document, captured) && showsSameLayers(document, captured)
+    && document.sizeLink?.family === captured.sizeLink?.family;
 }
 
 function linkPublishedDocuments(command: Command, published: Document, exactPredecessor?: Document): void {
@@ -8382,6 +8383,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       shown: () => get().document,
       publishUnseen: (before, after, dirty) => {
         assertDocumentMutationAllowed();
+        if (dirty) cleanHistory.invalidate(get().history);
         publishViewedDocument(before, after, { dirty: dirty || get().dirty });
       },
       carryHistory: carryHistoryOver,
@@ -8458,6 +8460,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       changeLayerVisibility,
       admitDocumentGrowthOrWarn,
       renderTextLayerPixels,
+      renderVectorLayerPixels,
     }), createPhotoFrameSlice({
       get,
       settlePendingStroke: () => {

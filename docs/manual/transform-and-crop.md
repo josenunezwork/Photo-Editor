@@ -80,7 +80,7 @@ photo ends that.
 
 **Level a photo.** **Auto** in the bar on the photo finds a horizon or an upright edge by itself. When it cannot tell, press
 **Draw Horizon** beside it and draw along something that should be level. Or drag **Straighten**, or drag outside the
-frame.
+frame. On a scan with room around the paper print, **Auto** levels the print and puts the frame along its edges.
 
 **Exact size.** Type **W** and **H** in the bar; the place is under **⋯**. For a passport photo or a screen, **Custom** takes
 your own proportion.
@@ -112,7 +112,7 @@ app follows simple rules, and you may want to move a line.
 
 The sizes stay linked. Change the date, a logo or a color in one of them, and **Update Sizes** appears beside the tabs: one
 press brings the change to all the others, and each keeps its own layout. If you changed the same thing in two of them, the
-app shows both and you choose which one all of them get.
+app shows both and you choose which one all of them get. **File ▸ Save All** keeps them together in one project.
 
 **Show All of It** keeps a photo whole and fills the sides with its edge color. **Fill the Size** cuts what does not fit.
 

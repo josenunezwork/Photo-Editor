@@ -132,7 +132,7 @@ type PlaceGlyphV1 = 'same-spot' | 'part' | 'anchor' | 'frame' | 'fixed';
 
 /** A small picture of where a step lands; the place menu keeps the words. */
 function placeGlyphV1(binding: RecordedStepV1['binding'], kind: RecordedStepV1['kind']): readonly [PlaceGlyphV1, LucideIcon] {
-  if (kind === 'crop') return ['frame', Crop];
+  if (kind === 'crop' || kind === 'canvas') return ['frame', Crop];
   switch (binding.kind) {
     case 'relative-box': return binding.of === 'canvas' ? ['same-spot', Focus] : ['part', ScanSearch];
     case 'role': return ['part', ScanSearch];

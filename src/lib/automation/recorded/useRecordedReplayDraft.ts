@@ -299,7 +299,7 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
   const compiled = options.compiled ?? compileRecordedForReplayV1(automation);
   const { signal } = options;
   const photo: RecordedFrameV1 = { pixels, judgeOn: options.judgeOn ?? pixels, photoSize: options.photoSize ?? null };
-  const cropped = compiled.crops ? (await import('./recordedCropRender')).recordedCroppedPhotoV1(automation, compiled.crops, photo) : null;
+  const cropped = compiled.crops ? await (await import('./recordedCropRender')).recordedCroppedPhotoV1(automation, compiled.crops, photo) : null;
   const frames = cropped?.frames ?? [photo], last = frames.length - 1;
   const parts = (cropped?.parts ?? [{ compiled, frame: 0, on: 0 }]).map((part): RecordedPartV1 => (options.wholePhoto
     ? { ...part, compiled: recordedOnWholePhotoV1(part.compiled, frames[part.frame]!.photoSize ?? frames[part.frame]!.pixels) } : part));

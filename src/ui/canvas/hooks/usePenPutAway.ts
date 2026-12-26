@@ -6,7 +6,7 @@ import type { ShowNotification } from '@/lib/platform/notifications';
 import { carryDraftPointTime } from '@/lib/shell/canvasDraftUndo';
 import type { ToolId } from '@/model/toolRegistry';
 import type { Size } from '@/model/types';
-import type { HistoryState } from '@/state/history';
+import { historyBaselineToken, type HistoryState } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
 import { penPathLeftBehindMessage } from '@/ui/canvas/textEditCopy';
 import { TOOL_CANVAS } from '@/ui/canvas/toolCanvas';
@@ -108,7 +108,8 @@ export function usePenPutAway({ activeTool, containerRef, documentId, interactio
       return;
     }
     if (state.history === previous.history || !photo) return;
-    followPixelMoves(photo.id, previous.history, state.history);
+    followPixelMoves(photo.id, previous.history, state.history,
+      previous.history.undoStack.length > 0 && historyBaselineToken(previous.history) !== historyBaselineToken(state.history));
     const now = openPhoto()!;
     photoRef.current = now;
     const steps = pointStepsBetween(previous.history, state.history);

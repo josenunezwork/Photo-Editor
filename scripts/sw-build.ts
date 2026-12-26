@@ -489,8 +489,8 @@ export function isOnDemandTargetReviewAssetPath(path: string): boolean {
 /**
  * The whole-layer CPU filter registry: fetched when a person picks one of the 22
  * filters from Image > Filters, with no Agent Run workspace involved. Because
- * only the exact root matches, `assets/whole-layer-pixel-ops-*.js` — which still
- * carries the Layer > Merge float-pyramid trio — stays install-cached.
+ * only the exact root matches, `assets/whole-layer-pixel-ops-*.js`, which
+ * healing and resizing call, stays install-cached.
  */
 export function isOnDemandWholeLayerFiltersAssetPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/').replace(/^\.?\/+/, '');

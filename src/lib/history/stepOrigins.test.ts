@@ -6,6 +6,7 @@ import { putLookOn } from '@/lib/effect/putLookOn';
 import { getPreset } from '@/engine/ops/presets';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
+import { visitHistoryStep } from '@/state/visitHistoryStep';
 import { takeOutStep } from '@/ui/panels/historyStepActions';
 import { watchStepOrigins } from '@/ui/panels/watchStepOrigins';
 
@@ -64,6 +65,26 @@ describe('taking a step out of the middle', () => {
     expect(refusalOf(0)).toBe('group-locked');
     expect(takeOutStep(steps()[0]!)).toBeNull();
     expect(effects()).toEqual(['gaussian-blur']);
+  });
+});
+
+describe('a visit to an earlier step', () => {
+  it('leaves every step and the chosen layer as they were, and stays away once the photo was edited meanwhile', async () => {
+    const photo = store().activeLayerId!;
+    store().addEffectToActiveLayer('gaussian-blur');
+    store().addAdjustmentLayer('brightness-contrast');
+    store().setLayerSelection([photo], photo);
+    const { history } = store();
+    expect(await visitHistoryStep(0, ({ document }) => document!.layers.length)).toBe(1);
+    expect(steps()).toEqual(history.undoStack);
+    expect(store().history.redoStack).toEqual([]);
+    expect(store().document!.layers).toHaveLength(2);
+    expect(store().activeLayerId).toBe(photo);
+
+    const visit = visitHistoryStep(0, () => 'looked');
+    store().addEffectToActiveLayer('brightness-contrast');
+    expect(await visit).toBeNull();
+    expect(steps()).toHaveLength(3);
   });
 });
 
