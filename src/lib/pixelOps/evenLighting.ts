@@ -9,6 +9,14 @@
  */
 
 import { REC709, type RgbaImage } from './rgbaImage';
+import {
+  boxBlurExtrapolated,
+  buildHorizontalTaps,
+  fitGuidedField,
+  loadBilinearRowPair,
+  maxFilterSeparable,
+  minFilterSeparable,
+} from './scalarFieldFilter';
 
 export interface EvenLightingOptions {
   /** 0 leaves the light as it is, 1 makes every region as light as the lit ones. */
@@ -36,80 +44,6 @@ let MOVED: Float32Array | undefined;
 const [RED, GREEN, BLUE] = REC709;
 
 const logit = (v: number): number => Math.log(v / (1 - v));
-
-/** The largest value within `r` cells along rows, then along columns (clamp-to-edge borders). */
-function dilate(cells: Float32Array, w: number, h: number, r: number): Float32Array {
-  const pass = (src: Float32Array, length: number, lines: number, step: number, next: number): Float32Array => {
-    const out = new Float32Array(src.length);
-    const queue = new Int32Array(length);
-    for (let line = 0; line < lines; line += 1) {
-      const at = line * next;
-      let head = 0, tail = 0;
-      for (let i = 0; i < length + r; i += 1) {
-        if (i < length) {
-          while (tail > head && src[at + queue[tail - 1]! * step]! <= src[at + i * step]!) tail -= 1;
-          queue[tail++] = i;
-        }
-        if (queue[head]! < i - 2 * r) head += 1;
-        if (i >= r) out[at + (i - r) * step] = src[at + queue[head]! * step]!;
-      }
-    }
-    return out;
-  };
-  return pass(pass(cells, w, h, 1, w), h, w, w, 1);
-}
-
-/**
- * Separable box blur with linear-extrapolated borders (`2 * edge - interior`).
- *
- * A truncated border pulls a falling slope at the edge toward the interior, leaving a faint shade along the frame of a
- * vignetted sweep; linear extrapolation preserves constant planes and linear ramps exactly up to pixels 0 and w - 1.
- */
-function boxBlurExtrapolated(src: Float32Array, w: number, h: number, radius: number): Float32Array {
-  const r = Math.floor(radius);
-  if (r <= 0 || w < 1 || h < 1) return src.slice();
-
-  const inv = 1 / (2 * r + 1);
-  const tmp = new Float32Array(w * h);
-  const line = new Float64Array(Math.max(w, h) + 2 * r);
-
-  const sample1d = (arr: Float32Array, base: number, step: number, len: number, idx: number): number => {
-    if (idx < 0) {
-      const mirror = Math.min(len - 1, -idx);
-      return 2 * arr[base]! - arr[base + mirror * step]!;
-    }
-    if (idx >= len) {
-      const mirror = Math.max(0, 2 * (len - 1) - idx);
-      return 2 * arr[base + (len - 1) * step]! - arr[base + mirror * step]!;
-    }
-    return arr[base + idx * step]!;
-  };
-
-  for (let y = 0; y < h; y += 1) {
-    const row = y * w;
-    for (let k = 0; k < w + 2 * r; k += 1) line[k] = sample1d(src, row, 1, w, k - r);
-    let sum = 0;
-    for (let k = 0; k < 2 * r + 1; k += 1) sum += line[k]!;
-    tmp[row] = sum * inv;
-    for (let x = 1; x < w; x += 1) {
-      sum += line[x + 2 * r]! - line[x - 1]!;
-      tmp[row + x] = sum * inv;
-    }
-  }
-
-  const out = new Float32Array(w * h);
-  for (let x = 0; x < w; x += 1) {
-    for (let k = 0; k < h + 2 * r; k += 1) line[k] = sample1d(tmp, x, w, h, k - r);
-    let sum = 0;
-    for (let k = 0; k < 2 * r + 1; k += 1) sum += line[k]!;
-    out[x] = sum * inv;
-    for (let y = 1; y < h; y += 1) {
-      sum += line[y + 2 * r]! - line[y - 1]!;
-      out[y * w + x] = sum * inv;
-    }
-  }
-  return out;
-}
 
 /** Fills transparent (-Infinity) cells from their nearest visible neighbours so holes do not pull the light down. */
 function fillUnseen(level: Float32Array, w: number, h: number): Float32Array {
@@ -195,24 +129,17 @@ function readLight(level: Float32Array, w: number, h: number, reach: number, spe
   const filled = fillUnseen(level, w, h);
   // First remove narrow bright spikes (white shoe soles, specular glints) via morphological opening, so closing never
   // inflates them into a bright mound that casts a faint shade around the object.
-  let base = filled;
-  if (specReach > 0) {
-    const neg = new Float32Array(filled.length);
-    for (let i = 0; i < filled.length; i += 1) neg[i] = -filled[i]!;
-    const eroded = dilate(neg, w, h, specReach);
-    for (let i = 0; i < eroded.length; i += 1) eroded[i] = -eroded[i]!;
-    base = dilate(eroded, w, h, specReach);
-  }
+  const base = specReach > 0
+    ? maxFilterSeparable(minFilterSeparable(filled, w, h, specReach), w, h, specReach)
+    : filled;
   // Linear-extrapolated padding keeps flat sweeps and falling walls accurate right up to the frame edge.
   const mw = w + 2 * reach, mh = h + 2 * reach;
   const wide = padLinear(base, w, h, reach);
-  const dilated = dilate(wide, mw, mh, reach);
-  for (let i = 0; i < dilated.length; i += 1) dilated[i] = -dilated[i]!;
-  const closed = dilate(dilated, mw, mh, reach);
+  const closed = minFilterSeparable(maxFilterSeparable(wide, mw, mh, reach), mw, mh, reach);
   const light = new Float32Array(w * h);
   for (let y = 0; y < h; y += 1) {
     for (let x = 0; x < w; x += 1) {
-      light[y * w + x] = -closed[(y + reach) * mw + x + reach]!;
+      light[y * w + x] = closed[(y + reach) * mw + x + reach]!;
     }
   }
   // A dark thing surrounded by lighter ground takes 100% of that ground's light and stays dark.
@@ -260,27 +187,13 @@ export function evenLighting(img: RgbaImage, { strength, saturation, contrast }:
 
   for (let c = 0; c < cells; c += 1) luma[c] = seen[c]! > 0 ? luma[c]! / seen[c]! / 255 : 0.5;
   const near = Math.max(2, Math.round(reach / 5));
-  const mean = (values: Float32Array): Float32Array => boxBlurExtrapolated(values, w, h, near);
-  const meanY = mean(luma), meanS = mean(step);
-  const meanYS = mean(luma.map((v, c) => v * step[c]!)), meanYY = mean(luma.map((v) => v * v));
-  const slope = meanY.map((m, c) => (meanYS[c]! - m * meanS[c]!) / (Math.max(0, meanYY[c]! - m * m) + 0.003));
-  const slopes = mean(slope), bases = mean(meanS.map((s, c) => s - slope[c]! * meanY[c]!));
+  const { slopes, bases } = fitGuidedField(luma, step, 0.003, (values) => boxBlurExtrapolated(values, w, h, near));
 
   // One row of pixels: its cells' lines blended between rows, then a non-negative step per pixel.
-  const left = new Int32Array(width), across = new Float32Array(width);
-  for (let x = 0; x < width; x += 1) {
-    const at = Math.min(w - 1, Math.max(0, ((x + 0.5) * w) / width - 0.5));
-    left[x] = Math.min(w - 2, Math.floor(at));
-    across[x] = at - left[x]!;
-  }
+  const { left, frac: across } = buildHorizontalTaps(width, w);
   const rowSlope = new Float32Array(w), rowBase = new Float32Array(w);
   const loadRow = (y: number): void => {
-    const at = Math.min(h - 1, Math.max(0, ((y + 0.5) * h) / height - 0.5));
-    const row = Math.min(h - 2, Math.floor(at)), f = at - row, top = row * w;
-    for (let c = 0; c < w; c += 1) {
-      rowSlope[c] = (slopes[top + c]! * (1 - f) + slopes[top + w + c]! * f) / 255;
-      rowBase[c] = bases[top + c]! * (1 - f) + bases[top + w + c]! * f;
-    }
+    loadBilinearRowPair(slopes, bases, w, h, height, y, rowSlope, rowBase, 255);
   };
   /** Which of the tables below the pixel at `x` with brightness `v` reads. Clamped >= 0 so edges never darken. */
   const tableAt = (x: number, v: number): number => {

@@ -10,8 +10,14 @@
  *    to pure black. Negative `omega` runs the scattering model forward to add a soft, edge-respecting atmospheric veil.
  */
 
-import { boxBlurSeparable, minFilterSeparable } from './dehaze';
 import { REC709, type RgbaImage } from './rgbaImage';
+import {
+  boxBlurSeparable,
+  buildHorizontalTaps,
+  fitGuidedField,
+  loadBilinearRowPair,
+  minFilterSeparable,
+} from './scalarFieldFilter';
 
 export interface PhotoDehazeOptions {
   /** Dark-channel patch radius (1..11, scaled for a 512 px working copy). Default 7. */
@@ -169,8 +175,8 @@ function estimateSoftAtmosphere(
   return [ar, ag, ab, luma];
 }
 
-/** Fast Guided Filter: linear coefficients (slope, intercept) predicting `field` from luminance `guide`. */
-function fitGuidedField(
+/** Fast Guided Filter over optional transparency mask. */
+function fitMaskedGuidedField(
   guide: Float32Array,
   field: Float32Array,
   vis: Float32Array | null,
@@ -180,50 +186,8 @@ function fitGuidedField(
   radius: number,
   eps: number,
 ): { readonly slopes: Float32Array; readonly bases: Float32Array } {
-  const n = w * h;
-  if (radius <= 0) {
-    return { slopes: new Float32Array(n), bases: field.slice() };
-  }
-  const meanI = smoothField(guide, vis, visBlur, w, h, radius);
-  const meanP = smoothField(field, vis, visBlur, w, h, radius);
-  const ii = new Float32Array(n);
-  const ip = new Float32Array(n);
-  for (let i = 0; i < n; i += 1) {
-    const g = guide[i]!;
-    ii[i] = g * g;
-    ip[i] = g * field[i]!;
-  }
-  const meanII = smoothField(ii, vis, visBlur, w, h, radius);
-  const meanIP = smoothField(ip, vis, visBlur, w, h, radius);
-  const a = new Float32Array(n);
-  const b = new Float32Array(n);
-  for (let i = 0; i < n; i += 1) {
-    const mI = meanI[i]!;
-    const mP = meanP[i]!;
-    const varI = Math.max(0, meanII[i]! - mI * mI);
-    const covIP = meanIP[i]! - mI * mP;
-    const slope = covIP / (varI + eps);
-    a[i] = slope;
-    b[i] = mP - slope * mI;
-  }
-  return {
-    slopes: smoothField(a, vis, visBlur, w, h, radius),
-    bases: smoothField(b, vis, visBlur, w, h, radius),
-  };
-}
-
-/** Precomputed horizontal bilinear taps from working width `w` to full width `width`. */
-function buildHorizontalTaps(width: number, w: number): { readonly left: Int32Array; readonly frac: Float32Array } {
-  const left = new Int32Array(width);
-  const frac = new Float32Array(width);
-  if (w <= 1) return { left, frac };
-  for (let x = 0; x < width; x += 1) {
-    const at = Math.min(w - 1, Math.max(0, ((x + 0.5) * w) / width - 0.5));
-    const x0 = Math.min(w - 2, Math.floor(at));
-    left[x] = x0;
-    frac[x] = at - x0;
-  }
-  return { left, frac };
+  if (radius <= 0) return { slopes: new Float32Array(w * h), bases: field.slice() };
+  return fitGuidedField(guide, field, eps, (values) => smoothField(values, vis, visBlur, w, h, radius));
 }
 
 /** Measured dehaze (omega > 0) and soft haze addition (omega < 0). Input is never mutated. */
@@ -261,20 +225,7 @@ export function photoDehaze(img: RgbaImage, options: PhotoDehazeOptions = {}): R
   const rowBase = new Float32Array(w);
 
   const loadRow = (slopes: Float32Array, bases: Float32Array, py: number): void => {
-    if (h <= 1) {
-      rowSlope.set(slopes);
-      rowBase.set(bases);
-      return;
-    }
-    const at = Math.min(h - 1, Math.max(0, ((py + 0.5) * h) / height - 0.5));
-    const y0 = Math.min(h - 2, Math.floor(at));
-    const fy = at - y0;
-    const top = y0 * w;
-    const bot = top + w;
-    for (let cx = 0; cx < w; cx += 1) {
-      rowSlope[cx] = slopes[top + cx]! * (1 - fy) + slopes[bot + cx]! * fy;
-      rowBase[cx] = bases[top + cx]! * (1 - fy) + bases[bot + cx]! * fy;
-    }
+    loadBilinearRowPair(slopes, bases, w, h, height, py, rowSlope, rowBase);
   };
 
   // Negative omega: add soft atmospheric haze (forward scattering model).
@@ -290,7 +241,7 @@ export function photoDehaze(img: RgbaImage, options: PhotoDehazeOptions = {}): R
       // Slightly thicker mist in brighter / distant tones, gentle everywhere, never opaque.
       hazeField[c] = addStrength * 0.46 * (0.68 + 0.32 * smoothY[c]!);
     }
-    const { slopes, bases } = fitGuidedField(y, hazeField, maskVis, maskVisBlur, w, h, Math.max(2, smoothR), 0.01);
+    const { slopes, bases } = fitMaskedGuidedField(y, hazeField, maskVis, maskVisBlur, w, h, Math.max(2, smoothR), 0.01);
     for (let py = 0, idx = 0; py < height; py += 1) {
       loadRow(slopes, bases, py);
       for (let px = 0; px < width; px += 1, idx += 4) {
@@ -419,7 +370,7 @@ export function photoDehaze(img: RgbaImage, options: PhotoDehazeOptions = {}): R
   }
 
   // Fast Guided Filter snaps the veil to luminance edges so silhouettes get no bright halos.
-  const { slopes, bases } = fitGuidedField(y, rawVeil, maskVis, maskVisBlur, w, h, smoothR, 0.0025);
+  const { slopes, bases } = fitMaskedGuidedField(y, rawVeil, maskVis, maskVisBlur, w, h, smoothR, 0.0025);
   const airMax = Math.max(ar, ag, ab, 0.25);
 
   for (let py = 0, idx = 0; py < height; py += 1) {
