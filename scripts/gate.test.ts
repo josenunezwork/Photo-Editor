@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import ts from 'typescript';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import qualification from '../tests/runner/dependency-qualification.json';
-import { unitGroups, TEST_GROUPS, assertClassified, changedFiles, classifyUnitTest, competingJobs, pinCheckArgs, bundleBudgetArgs, excludedUnitTests, importedFiles, isInfrastructure, listFiles, parseOptions, planGroups, needsHostedCheck, runSteps, failureReasons, unitFailureReasons, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus, manifestChange, packageManifestChange, invokedScriptReferences, narrowRetry, retriesAfterFailure, artifactImports, artifactReason, desktopSteps, DESKTOP_INSTALL_HINT, agenticImports, agenticSteps, agenticReason, scriptGroupSelection, stopsOnRed, REAL_CATALOGUE_TESTS, realCatalogueTests } from './gate.mjs';
+import { unitGroups, TEST_GROUPS, assertClassified, changedFiles, classifyUnitTest, competingJobs, pinCheckArgs, bundleBudgetArgs, excludedUnitTests, importedFiles, isInfrastructure, listFiles, parseOptions, planGroups, needsHostedCheck, runSteps, failureReasons, unitFailureReasons, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus, manifestChange, packageManifestChange, invokedScriptReferences, narrowRetry, retriesAfterFailure, artifactImports, artifactReason, desktopSteps, DESKTOP_INSTALL_HINT, agenticImports, agenticSteps, agenticReason, scriptGroupSelection, stopsOnRed } from './gate.mjs';
 import type { GateStep } from './gate.mjs';
 import { relatedScriptTests } from './gate/relatedTests.mjs';
 
@@ -279,12 +279,6 @@ beforeAll(() => {
   start('exact files', { GATE_UNIT_FILES: JSON.stringify(EXACT_FILES) });
   // The changed-file case returns before listing on an unsupported runtime, so its listing is never started there.
   if (qualifiedRuntime) start('changed files', { GATE_UNIT_GROUPS: 'editor-unit', GATE_UNIT_FILES: JSON.stringify([CHANGED_FILE]) }, ['--changed', 'HEAD']);
-});
-
-const cataloguePart = 'src/lib/automation/generalImage/methodLocalMarginText.catalogue-lockers.part2.test.ts';
-
-it('widens the required real-catalogue parts with tracked part files', () => {
-  expect(realCatalogueTests(['src/a.test.ts', cataloguePart, REAL_CATALOGUE_TESTS[1]])).toEqual([...REAL_CATALOGUE_TESTS, cataloguePart]);
 });
 
 it('defaults blank unit selectors to the full corpus and rejects unknown or empty members', () => {
@@ -883,7 +877,7 @@ describe('landing stops and deterministic reruns', () => {
   it('cancels running and waiting steps at the first deterministic red verdict while keeping the overlap', async () => {
     const events: string[] = [];
     const steps = [fixture('typecheck', { deterministic: true, serialGroup: 'static' }), fixture('lint', { deterministic: true, serialGroup: 'static' }),
-      fixture('unit:process-1'), fixture('bundle', { after: ['unit:process-1'] }), fixture('unit:real-catalogue', { overlapGroup: undefined })];
+      fixture('unit:process-1'), fixture('bundle', { after: ['unit:process-1'] }), fixture('heavy', { overlapGroup: undefined })];
     const result = await runSteps(steps, false, (step, signal) => new Promise(done => {
       events.push(`start:${step.name}`);
       if (step.name === 'typecheck') { setImmediate(() => done({ code: 2, output: 'error TS2322: fixture' })); return; }
@@ -892,12 +886,12 @@ describe('landing stops and deterministic reruns', () => {
     }), narrowRetry, { stopOnRed: true });
     expect(events).toEqual(['start:typecheck', 'start:unit:process-1', 'cancel:unit:process-1']);
     expect(result.results.map(row => [row.name, row.code])).toEqual([['typecheck', 2]]);
-    expect(result.skipped.sort()).toEqual(['bundle', 'lint', 'unit:process-1', 'unit:real-catalogue']);
+    expect(result.skipped.sort()).toEqual(['bundle', 'heavy', 'lint', 'unit:process-1']);
   });
 
   it('still gives a failed unit shard its isolated rerun before stopping, and stops after a red batch', async () => {
     const attempts = new Map<string, number>();
-    const steps = [fixture('unit:source-1'), fixture('typecheck', { deterministic: true }), fixture('unit:real-catalogue', { overlapGroup: undefined })];
+    const steps = [fixture('unit:source-1'), fixture('typecheck', { deterministic: true }), fixture('heavy', { overlapGroup: undefined })];
     const run = (secondPasses: boolean) => runSteps(steps, false, async step => {
       const attempt = (attempts.get(step.name) ?? 0) + 1; attempts.set(step.name, attempt);
       return { code: step.name === 'unit:source-1' && (attempt === 1 || !secondPasses) ? 1 : 0, output: 'FAIL fixture' };
@@ -908,7 +902,7 @@ describe('landing stops and deterministic reruns', () => {
     const red = await run(false);
     expect(attempts.get('unit:source-1')).toBe(2);
     expect(red.results.map(row => row.name)).toEqual(['unit:source-1', 'typecheck']);
-    expect(red.skipped).toEqual(['unit:real-catalogue']);
+    expect(red.skipped).toEqual(['heavy']);
   });
 
   it('stops on red for the lander scoped run or on request, never for a full or diagnostic run', () => {
