@@ -61,7 +61,7 @@ interface Run {
   /** The task allowance; below two regional holds the near-miss slot is not planned. */
   readonly allowance?: number;
   /**
-   * What becomes of the first paid patch. 'wins' (default); 'lost': the comparison keeps the local draft; 'refused': the
+   * What becomes of the first paid patch. 'wins' (default); 'lost': the reply is empty and put away; 'refused': the
    * service charged for a picture and refused it; 'blocked': charged, but the provider blocked it and sent no picture;
    * 'unknown': the answer never came back.
    */
@@ -70,7 +70,7 @@ interface Run {
   readonly engineRefusesRepeat?: boolean;
   /** The second draft loses its comparison too. */
   readonly secondLoses?: boolean;
-  /** The comparison's reason when a draft loses; the default is one no check result has. */
+  /** The comparison's reason when a draft loses: one that says the reply is empty, as any other shows it. The default names no fault. */
   readonly lostReason?: string;
   /** The service's reason for refusing the first picture. */
   readonly refusal?: GeneralImageServiceFailureReason;
@@ -193,7 +193,7 @@ export async function replay(scene: ReplayScene, options: Run = {}) {
   const probe = (residual.y + (residual.height >> 1)) * size.width + residual.x + (residual.width >> 1);
   vi.spyOn(paidPatchCompetition, 'paidPatchWins').mockImplementation(async () =>
     (requests.length === 1 ? options.first === 'lost' : options.secondLoses === true)
-      ? { winner: 'local', rankCalls: 0, reason: options.lostReason ?? 'paid-worse-residual' }
+      ? { winner: 'local', rankCalls: 0, reason: options.lostReason ?? 'identical-to-local' }
       : { winner: 'paid', rankCalls: 0, reason: 'paid-measurably-better' });
   const journal: string[] = [], events: Readonly<{ text: string; event?: string }>[] = [];
 

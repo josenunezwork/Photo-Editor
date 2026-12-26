@@ -366,10 +366,11 @@ export function AskResultBar({ label, name, status = null, amount = null, amount
   const hasAbove = !beside && (hasVersions || hasRow);
   const inRow = !beside && stackRoom !== null;
   const check = hasCheck && checkLine ? <div data-ask-result-check="true" data-general-image-pill-avoid="true"
-    className={`pointer-events-auto flex min-w-0 items-start gap-2 rounded-floating border border-border floating-material px-3 py-1 text-[11px] leading-4 text-primary shadow-md shadow-black/30 ${checkLine.text ? '' : 'ml-auto w-max max-w-full'}`}>
-    {checkLine.text ? <p data-ask-result-check-text="true" className="min-w-0 flex-1">{checkLine.text}</p> : null}
+    className={`pointer-events-auto flex min-w-0 flex-wrap items-start gap-x-2 rounded-floating border border-border floating-material px-3 py-1 text-[11px] leading-4 text-primary shadow-md shadow-black/30 ${checkLine.text ? '' : 'ml-auto w-max max-w-full'}`}>
+    {/* The sentence comes first: on a narrow bar what stands beside it goes to the next line. */}
+    {checkLine.text ? <p data-ask-result-check-text="true" className="min-w-0 shrink grow basis-48">{checkLine.text}</p> : null}
     {checkLine.end !== undefined && checkLine.end !== null && checkLine.end !== false
-      ? <div data-ask-result-check-end="true" className="ml-auto flex shrink-0 items-center gap-2 whitespace-nowrap text-secondary">{checkLine.end}</div> : null}
+      ? <div data-ask-result-check-end="true" className="ml-auto flex min-w-0 max-w-full flex-wrap items-center gap-x-2 whitespace-nowrap text-secondary">{checkLine.end}</div> : null}
   </div> : null;
   const renderPartChip = (part: AskResultBarPart, isNewest: boolean) => <span key={part.key} data-ask-result-draft-part={part.key}
     data-ask-result-part-newest={isNewest ? 'true' : undefined}

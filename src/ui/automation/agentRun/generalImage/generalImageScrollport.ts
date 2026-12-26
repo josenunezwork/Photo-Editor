@@ -1,4 +1,4 @@
-/** Room kept above the task when the thread is brought to it, clear of the thread's faded top edge. */
+/** Room kept above what the thread is brought to, clear of the thread's faded edge, and below it. */
 const TOP_GAP_PX = 8;
 
 /**
@@ -28,5 +28,14 @@ export function scrollTaskToStart(card: HTMLElement): void {
   if (scrollport.scrollHeight <= scrollport.clientHeight) return;
   const start = card.closest<HTMLElement>('[data-general-image-task]') ?? card;
   const top = layoutTop(start) - layoutTop(scrollport) - scrollport.clientTop - TOP_GAP_PX;
+  if (top > scrollport.scrollTop) scrollport.scrollTop = top;
+}
+
+/** Scrolls on until all of `last` is in view, as far as `first` stays in view with it. Never scrolls back up. */
+export function scrollOnTo(first: HTMLElement, last: HTMLElement): void {
+  const body = last.closest<HTMLElement>('[data-general-image-body]');
+  if (!body) return;
+  const scrollport = generalImageScrollport(body), edge = layoutTop(scrollport) + scrollport.clientTop;
+  const top = Math.min(layoutTop(first) - edge - TOP_GAP_PX, layoutTop(last) + last.offsetHeight - edge + TOP_GAP_PX - scrollport.clientHeight);
   if (top > scrollport.scrollTop) scrollport.scrollTop = top;
 }

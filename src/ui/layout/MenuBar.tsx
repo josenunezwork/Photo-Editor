@@ -19,6 +19,7 @@ import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
 import { foldRefusedSubmenu, menuFamily } from '@/ui/layout/menuBar/menuFamilies';
 import { filterTitle, workspaceMenu, type WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import { usePaletteCommands } from '@/ui/layout/menuBar/usePaletteCommands';
+import { useViewAndStatusCommands } from '@/ui/layout/menuBar/useViewAndStatusCommands';
 
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 
@@ -76,7 +77,6 @@ import { layerMaskApplyDisabledReason } from '@/lib/layer/layerMaskActions';
 import { layerMergeDownActionMeta } from '@/lib/layer/layerMerge';
 import { layerMergeKeyMergesSelection, layerMergeSetMeta } from '@/lib/layer/layerMergeSet';
 import { layerStackSummaryPayload } from '@/lib/layer/layerStackSummary';
-import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { useLayerDuplicateWorkflow } from '@/ui/layout/menuBar/useLayerDuplicateWorkflow';
 import { LayerDuplicateLoadBoundary } from '@/ui/layout/menuBar/LayerDuplicateLoadBoundary';
 import { activeLayerStatusCopyText } from '@/lib/layer/layerMeta';
@@ -122,16 +122,13 @@ import { type SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
 import type { ColorRangeSettings } from '@/lib/color/colorRange';
 import type { SelectionCombineMode } from '@/model/Selection';
 import type { SelectCriterion } from '@/model/ToolValueTypes';
-import { selectionStatusCopyText } from '@/lib/selection/selectionBarCopy';
 import { stampVisibleActionMeta } from '@/lib/stampVisible';
 import { multiLayerMergeActionMeta } from '@/lib/multiLayerMerge';
 import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/text/textCss';
 import { DEFAULT_TEXT_FONT_FAMILY } from '@/lib/text/textOptions';
 import { pickerLastPickMeta } from '@/lib/shell/pickerLastPickMeta';
-import { navigatorFitRectViewport, navigatorViewCopyPayload, type NavigatorRect } from '@/lib/shell/navigator';
 import { workspaceResetSummary, type WorkspaceResetSummary } from '@/lib/shell/workspaceReset';
 import { includeAutomationInWorkspaceReset } from '@/ui/layout/menuBar/workspaceResetWithAutomation';
-import { workspaceSummaryPayload } from '@/lib/shell/workspaceSummary';
 import { createOpenFileResult, useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { NextStepsStripMount } from '@/ui/canvas/overlay/lazyPhotoControls';
 import { useSizeNews } from '@/lib/shell/anotherSizeState';
@@ -1481,112 +1478,13 @@ export function MenuBar() {
         actions?.showToast(clipboardErrorMessage(error, 'Could not copy active layer status.'), 'error');
       });
   }, [actions]);
-  const copySelectionStatus = useCallback(() => {
-    const state = useEditorStore.getState();
-    const selection = state.document?.selection ?? null;
-
-    if (!selection?.bounds) {
-      actions?.showToast('Make a selection before copying selection status.', 'refused');
-      return;
-    }
-
-    void copyTextToClipboard(selectionStatusCopyText(selection))
-      .then(() => actions?.showToast('Copied selection status', 'success'))
-      .catch((error: unknown) => {
-        actions?.showToast(clipboardErrorMessage(error, 'Could not copy selection status.'), 'error');
-      });
-  }, [actions]);
-
-  const fitViewToTarget = useCallback((target: NavigatorRect | null) => {
-    if (!target) {
-      return;
-    }
-
-    const state = useEditorStore.getState();
-    const currentDocument = state.document;
-    if (!currentDocument) {
-      return;
-    }
-
-    const nextViewport = navigatorFitRectViewport(
-      target,
-      currentDocument.width,
-      currentDocument.height,
-      state.canvasSize.width,
-      state.canvasSize.height,
-    );
-    if (!nextViewport) {
-      return;
-    }
-
-    state.setViewport(nextViewport);
-  }, []);
-
-  const fitViewToSelection = useCallback(() => {
-    fitViewToTarget(useEditorStore.getState().document?.selection?.bounds ?? null);
-  }, [fitViewToTarget]);
-
-  const fitViewToActiveLayer = useCallback(() => {
-    const currentDocument = useEditorStore.getState().document;
-    const layer = activeLayerOf(currentDocument);
-    if (!layer || layer.type === 'group') {
-      return;
-    }
-
-    fitViewToTarget(layerContentBounds(layer));
-  }, [fitViewToTarget]);
-
-  const copyNavigatorViewSummary = useCallback(() => {
-    const state = useEditorStore.getState();
-    const currentDocument = state.document;
-
-    if (!currentDocument) {
-      actions?.showToast('Open or create a document before copying Navigator view summary.', 'refused');
-      return;
-    }
-
-    const payload = navigatorViewCopyPayload(
-      currentDocument.width,
-      currentDocument.height,
-      state.canvasSize.width,
-      state.canvasSize.height,
-      state.viewport,
-      { documentName: currentDocument.name },
-    );
-
-    void copyTextToClipboard(payload.text)
-      .then(() => actions?.showToast(payload.successMessage, 'success'))
-      .catch((error: unknown) => {
-        actions?.showToast(clipboardErrorMessage(error, 'Could not copy Navigator view summary.'), 'error');
-      });
-  }, [actions]);
-
-  const copyWorkspaceSummary = useCallback(() => {
-    const state = useEditorStore.getState();
-    const payload = workspaceSummaryPayload({
-      activeEssentialPanel: state.activeEssentialPanel,
-      collapsedPanels: state.collapsedPanels,
-      compareEffectsEnabled: state.compareEffectsEnabled,
-      compareEffectsPeek: state.compareEffectsPeek,
-      compareEffectsSplit: state.compareEffectsSplit,
-      experienceMode: state.experienceMode,
-      hiddenPanels: state.hiddenPanels,
-      panelOrder: state.panelOrder,
-      panelWidth: state.panelWidth,
-      showPanels: state.showPanels,
-      showPixelGrid: state.showPixelGrid,
-      showRulers: state.showRulers,
-      showPerfHud: state.showPerfHud,
-      showGuides: state.showGuides,
-      snapToGuides: state.snapToGuides,
-    });
-
-    void copyTextToClipboard(payload.text)
-      .then(() => actions?.showToast(payload.successMessage, 'success'))
-      .catch((error: unknown) => {
-        actions?.showToast(clipboardErrorMessage(error, 'Could not copy workspace summary.'), 'error');
-      });
-  }, [actions]);
+  const {
+    copySelectionStatus,
+    fitViewToSelection,
+    fitViewToActiveLayer,
+    copyNavigatorViewSummary,
+    copyWorkspaceSummary,
+  } = useViewAndStatusCommands(actions);
 
   const sampleTourItems = useMemo(() => emptyCanvasSampleTourItems(), []);
   const openSampleTourCommand = useCallback(async (item: EmptyCanvasSampleTourItem) => {

@@ -48,9 +48,21 @@ export function generalImageNothingDelivered(view: GeneralImageTaskView): boolea
   return view.phase === 'partial' && view.candidates.length === 0 && view.steps.length === 0;
 }
 
-/** The phase the panel's status chip and announcement name: {@link generalImageNothingDelivered} reads as `failed`. */
+/** A `partial` request whose shown result answers every part, while a check only asks the person to look at it first. */
+export function generalImageOnlyNeedsALook(view: GeneralImageTaskView): boolean {
+  const shown = view.candidates.find(candidate => candidate.id === view.selectedCandidateId);
+  const verdict = view.layerProgramVerdict;
+  return view.phase === 'partial' && verdict?.state === 'look' && !!shown && shown.requirementIds.length > 0
+    && shown.requirementIds.every(id => shown.metRequirementIds.includes(id))
+    && view.unmet.every(note => verdict.doubts.some(doubt => doubt.note === note));
+}
+
+/**
+ * The phase the panel's status chip and announcement name: {@link generalImageNothingDelivered} reads as `failed`,
+ * {@link generalImageOnlyNeedsALook} as `ready`.
+ */
 export function generalImagePresentedPhase(view: GeneralImageTaskView): GeneralImageTaskPhase {
-  return generalImageNothingDelivered(view) ? 'failed' : view.phase;
+  return generalImageNothingDelivered(view) ? 'failed' : generalImageOnlyNeedsALook(view) ? 'ready' : view.phase;
 }
 
 /**
