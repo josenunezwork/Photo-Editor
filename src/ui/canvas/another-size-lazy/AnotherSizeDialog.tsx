@@ -58,18 +58,18 @@ async function previewIn(compositor: Compositor, picture: PictureInHand, size: F
 function SizeCard({ chosen, disabled, onPick, pickRef, preview, size }: {
   chosen: boolean; disabled: boolean; onPick: () => void; pickRef?: RefObject<HTMLButtonElement>; preview: Preview | null | undefined; size: NamedSize;
 }) {
-  const scale = Math.min(PREVIEW.width / size.width, PREVIEW.height / size.height);
+  const ratio = size.width / size.height;
   return (
-    <button aria-label={COPY.card(size.name, size.width, size.height) + (preview === null ? `, ${COPY.noPreview}` : '')} aria-pressed={chosen} className={'relative flex min-w-0 flex-col items-center rounded-floating px-1 pb-2 pt-2.5 ' + choiceCard(chosen)}
+    <button aria-label={COPY.card(size.name, size.width, size.height) + (preview === null ? `, ${COPY.noPreview}` : '')} aria-pressed={chosen} className={'relative flex min-w-0 flex-col items-center rounded-floating px-1 pb-1.5 pt-2 [@media(min-height:760px)]:pb-2 [@media(min-height:760px)]:pt-2.5 ' + choiceCard(chosen)}
       data-dialog-choice="" disabled={disabled} onClick={onPick} ref={pickRef} type="button">
-      <span aria-hidden="true" className="grid w-full place-items-center" style={{ height: PREVIEW.height }}>
-        <span className={'block overflow-hidden rounded-[2px] shadow-[0_0_0_1px_var(--control-edge)] ' + (preview && !preview.fill ? 'checkerboard' : 'bg-control-fill-hover')}
-          style={{ width: Math.max(3, size.width * scale), height: Math.max(3, size.height * scale), ...(preview?.fill ? { background: `rgb(${preview.fill.join(' ')})` } : {}) }}>
+      <span aria-hidden="true" className="grid h-[94px] w-full place-items-center [--preview-h:94px] [@media(min-height:760px)]:h-[116px] [@media(min-height:760px)]:[--preview-h:116px]">
+        <span className={'block max-h-full overflow-hidden rounded-[2px] shadow-[0_0_0_1px_var(--control-edge)] ' + (preview && !preview.fill ? 'checkerboard' : 'bg-control-fill-hover')}
+          style={{ aspectRatio: `${size.width.toString()} / ${size.height.toString()}`, width: `max(3px, min(${PREVIEW.width.toString()}px, calc(var(--preview-h) * ${ratio.toString()})))`, maxWidth: '100%', minHeight: 3, ...(preview?.fill ? { background: `rgb(${preview.fill.join(' ')})` } : {}) }}>
           {preview ? <img alt="" className="block h-full w-full" data-size-preview={size.name} draggable={false} src={preview.url} /> : null}
           {preview === null ? <span className="grid h-full place-items-center px-1 text-center text-[11px] leading-4 text-secondary">{COPY.noPreview}</span> : null}
         </span>
       </span>
-      <span className="mt-1.5 max-w-full truncate text-[12px] font-medium leading-4 text-primary">{size.name}</span>
+      <span className="mt-1 max-w-full truncate text-[12px] font-medium leading-4 text-primary [@media(min-height:760px)]:mt-1.5">{size.name}</span>
       <span className="numeric whitespace-nowrap text-[11px] leading-4 text-secondary">{dimensionText(size.width, size.height)}</span>
       {chosen ? <span aria-hidden="true" className="absolute right-1.5 top-1.5 grid h-4 w-4 place-items-center rounded-full bg-accent text-on-accent"><Check size={11} strokeWidth={3} /></span> : null}
     </button>

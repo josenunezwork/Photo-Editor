@@ -23,6 +23,8 @@ export const PROJECT_LIFECYCLE_COPY = {
   /** It was archived before it was deleted, so Restore returns it to Archived. */
   restoredArchivedNotice: (name: string) => `“${name}” is restored and back in Archived.`,
   unarchivedNotice: (name: string) => `“${name}” is back in Projects.`,
+  goToActive: 'View in Active',
+  goToArchived: 'View in Archived',
   find: (view: 'archived' | 'deleted') => view === 'deleted' ? 'Find a recently deleted project' : 'Find an archived project',
   findPlaceholder: 'Find a project…',
   findCount: (shown: number, total: number) => `${countText(shown)} of ${countText(total)} shown`,

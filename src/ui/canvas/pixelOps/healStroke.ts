@@ -74,6 +74,7 @@ export class HealStrokeDabs {
   private closed = false;
   private complete: (() => void) | null = null;
   private again: HealAgain | null = null;
+  private asked = false;
   /** Set while `again` works on the released stroke. */
   private working: AbortController | null = null;
 
@@ -109,8 +110,9 @@ export class HealStrokeDabs {
 
   /**
    * `again` may go over the stroke once more before it is published. It is asked as soon as no dab is under way: a quick
-   * stroke is far ahead of its dabs, and those it takes over are never done. If it fails, the whole stroke is taken
-   * back. Whoever cannot wait for it gets what it has shown by the time it returns.
+   * stroke is far ahead of its dabs, and those it takes over are never done. Where it leaves the stroke to them, it is
+   * asked again when they are, for they may have found nothing that fits. If it fails, the whole stroke is taken back.
+   * Whoever cannot wait for it gets what it has shown by the time it returns.
    */
   release(complete: () => void, again?: HealAgain): void {
     if (this.closed || this.complete) return;
@@ -171,10 +173,11 @@ export class HealStrokeDabs {
   /** No dab is under way: publishes a released stroke, or leaves it to `again` or to the dabs still waiting. */
   private finish(): void {
     const { again } = this;
-    if (this.complete && again) {
-      this.again = null;
+    if (this.complete && again && !(this.asked && this.pending)) {
+      this.asked = true;
       const working = new AbortController();
       const work = again(working.signal, this.points.slice(this.next));
+      if (work || !this.pending) this.again = null;
       if (work) { this.goOver(work, working); return; }
     }
     if (this.pending) return;

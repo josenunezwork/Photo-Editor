@@ -121,7 +121,7 @@ export function CullFilmstrip({ documents, currentIndex, comparedId, interaction
               />
               {flag ? <ProjectFlagBadge flag={flag} label={flag === 'pick' ? 'Pick' : 'Reject'} /> : null}
               {rating !== null ? (
-                <span className="numeric absolute bottom-1.5 left-1.5 rounded-full border border-warn-border bg-warn-surface px-1.5 text-[11px] font-semibold leading-4 text-primary shadow-sm">
+                <span className="numeric absolute bottom-1.5 left-1.5 rounded-full bg-panel-raised px-2 py-0.5 text-[11px] font-medium text-secondary shadow-sm">
                   {`${rating.toString()}★`}
                 </span>
               ) : null}

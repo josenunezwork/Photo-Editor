@@ -43,6 +43,7 @@ export const MENU_ICONS: Readonly<Record<string, ReactElement>> = Object.fromEnt
   'Image/Rotate & Flip': RotateCw,
   'Image/Crop to Selection': Crop,
   'Layer/New Layer…': SquarePlus,
+  'Layer/editor.layer.add-from-another-photo': ImagePlus,
   'Layer/New Adjustment Layer': SlidersHorizontal,
   'Layer/Add Text Layer…': Type,
   'Layer/New Frame': NewFrame,

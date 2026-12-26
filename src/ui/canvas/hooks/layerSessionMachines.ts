@@ -48,7 +48,9 @@ import { historyBrushPixelsFor, useHistoryBrushStore } from '@/state/historyBrus
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { createCloneSourceTileCache } from '@/ui/canvas/pixelOps/cloneSourceTileCache';
 import { hasVisibleAlpha, type DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
+import { transparentPixelsRefusal } from '@/ui/canvas/lockRefusal';
 import { fadedStrokePixels } from '@/ui/canvas/pixelOps/fadedStrokePixels';
+import { rectOnImage } from '@/ui/canvas/pixelOps/healPastEdge';
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
 import {
   fullLayerHistoryBytes,
@@ -72,6 +74,7 @@ import {
 } from '@/ui/canvas/pixelOps/strokeSamples';
 import { strokeAxisPoint, type StrokeAxisLock } from './gestureGeometry';
 import { holdLiquify, isLiquifyHoldStep } from './liquifyHold';
+import { toolPressBlockCopy } from './toolPressBlockCopy';
 import { copyDrawableTarget, redoFromCopy, restoreDrawableTarget } from './useDrawableTarget';
 import type { CloneSession, ConvolveSession, LiquifySession, RasterFrameFlush, SmudgeSession } from './interactionTypes';
 import {
@@ -868,12 +871,16 @@ export function discardUnchangedFullDrawable(
   const bridge = useEditorStore.getState().resourceBridge;
   if (!bridge?.captureDrawableTiles) return false;
   const options = target.kind === 'layer' ? { preferHalfFloat: true } : undefined;
-  const unchanged = drawableMatchesBackup({
+  // A locked cut-out may stay clear for a hundred tiles before its first change, too many to read back one by one:
+  // the graphics card compares them all at once.
+  const area = target.layer.transparencyLocked && rectOnImage(within ?? { x: 0, y: 0, w: target.width, h: target.height }, target);
+  const differs = area ? bridge.beginSelectionEditDifference?.(target.layer.id, target.kind, backupId, area)?.finishSync() ?? null : null;
+  const unchanged = differs === null ? drawableMatchesBackup({
     captureTiles: (sourceId, rects) => bridge.captureDrawableTiles!(target.layer.id, target.kind, sourceId, rects, options),
     captureTilePair: bridge.captureDrawableTilePair
       ? (beforeId, afterId, rects) => bridge.captureDrawableTilePair!(target.layer.id, target.kind, beforeId, afterId, rects, options)
       : undefined,
-  }, backupId, target.layer.id, target.width, target.height, within);
+  }, backupId, target.layer.id, target.width, target.height, within) : !differs;
   if (unchanged) bridge.disposeBackup(backupId);
   return unchanged;
 }
@@ -1271,7 +1278,12 @@ export const cloneSessionMachine = createLayerSessionMachine<
     const earlier = history ? historyBrushPixelsFor(compositor, target.layer.id) : null;
     if (history && !earlier) {
       const { refusal } = useHistoryBrushStore.getState();
-      if (refusal) ports.showToast(refusal, 'info');
+      if (refusal === toolPressBlockCopy['transparency-locked']) {
+        const lock = transparentPixelsRefusal(currentDocument, target.layer);
+        ports.showToast(lock.message, 'refused', lock.action);
+      } else if (refusal) {
+        ports.showToast(refusal, 'info');
+      }
       return null;
     }
     const sourcePoint = history ? docPoint : cloneSourcePoint(cloneSource, currentDocument.id);
@@ -1520,7 +1532,8 @@ export const smudgeSessionMachine = createLayerSessionMachine<
     }
     const initial: BrushSample = { x: point.x, y: point.y, pressure: pointerPressure(event) };
     const stroke = beginSmudgeStroke(
-      sourcePixels.data, target.width, target.height, target.layer, initial, ports.options(), currentDocument.selection,
+      sourcePixels.data, target.width, target.height, target.layer, initial,
+      { ...ports.options(), transparencyLocked: target.layer.transparencyLocked === true }, currentDocument.selection,
       sourceSnapshot ? (rect) => sourceSnapshot.readRegion(rect)?.data ?? null : undefined,
     );
     const session: SmudgeSession = {
@@ -1546,7 +1559,7 @@ export const smudgeSessionMachine = createLayerSessionMachine<
     kind: 'smoothed',
     smoothing: (ports) => ports.smoothing,
     applySample: (ports, session, target, sample) => {
-      extendSmudgeStroke(session.stroke, sample, ports.options());
+      extendSmudgeStroke(session.stroke, sample, { ...ports.options(), transparencyLocked: target.layer.transparencyLocked === true });
       flushSmudgeSession(session, target, ports.applyImageReplaceScoped);
     },
   },

@@ -23,13 +23,13 @@ const shade = (below: number) => 1 + (below < 0 ? 0.11 : -0.18) * Math.max(0, 1 
 
 /** How far the tones around a place, `below` the line, are off those of the whole print. */
 const whole = print(() => 1).data;
-const offAt = (data: Uint8Array, x: number, below: number) => {
+const offAt = (data: Uint8Array, x: number, below: number, reach = 7) => {
   let sum = 0;
-  for (let j = -7; j <= 7; j += 1) for (let i = -7; i <= 7; i += 1) {
+  for (let j = -reach; j <= reach; j += 1) for (let i = -7; i <= 7; i += 1) {
     const at = ((Math.round(lineAt(x)) + below + j) * W + x + i) * 4;
     sum += data[at]! - whole[at]!;
   }
-  return Math.abs(sum) / 225;
+  return Math.abs(sum) / (15 * (reach * 2 + 1));
 };
 
 describe('findFold', () => {
@@ -40,6 +40,8 @@ describe('findFold', () => {
     for (const x of [192, 235]) for (const below of [-40, -12, 12, 40]) {
       expect(offAt(evened!.data, x, below), `${x}, ${below} below`).toBeLessThan(4);
     }
+    // Right beside the line, where a rest of the shade would show as a seam.
+    for (const below of [-6, 6]) expect(offAt(evened!.data, 235, below, 1), `235, ${below} below`).toBeLessThan(3);
     expect(offAt(fold.data, 235, 12)).toBeGreaterThan(12);
   });
 

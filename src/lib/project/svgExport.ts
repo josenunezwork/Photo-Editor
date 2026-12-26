@@ -18,6 +18,8 @@ import type { Document } from '@/model/Document';
 import { isDefaultBlendIf, layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
 import type { VectorGradient, VectorPath, VectorShape } from '@/model/VectorContent';
 
+import type { SavedSelection } from '@/model/SavedSelection';
+import { svgDocumentLossWarnings } from './interchangeLossWarnings';
 import type { LayeredExportWarning } from './layeredExportWorkflow';
 
 export const SVG_MIME_TYPE = 'image/svg+xml';
@@ -184,9 +186,10 @@ export interface SvgExportRequest {
   readonly only?: ReadonlySet<string>;
   /** Draws a document made of some of these layers. Absent where only shapes and words are wanted. */
   readonly drawPixels?: (document: Document) => ReadbackPixels | null;
+  readonly savedSelections?: readonly SavedSelection[];
 }
 
-export async function createSvgExport({ document: source, only, drawPixels }: SvgExportRequest): Promise<SvgExport> {
+export async function createSvgExport({ document: source, only, drawPixels, savedSelections }: SvgExportRequest): Promise<SvgExport> {
   const warnings: LayeredExportWarning[] = [];
   const warn = (code: string, message: string, severity: LayeredExportWarning['severity'], layer?: Layer) => {
     warnings.push({ code, message, severity, ...(layer ? { layerName: layer.name } : {}) });
@@ -302,6 +305,9 @@ export async function createSvgExport({ document: source, only, drawPixels }: Sv
   for (const [font, layers] of fonts) warn('font-by-name', `${quoted(layers)} ${layers.length === 1 ? 'uses' : 'use'} the font ${font}. A computer without it shows another font.`, 'compatibility');
   if (seeThrough.length > 0) warn('see-through-mix', `${quoted([...new Set(seeThrough)])} ${new Set(seeThrough).size === 1 ? 'is' : 'are'} see-through. Other programs mix see-through colors differently, so their tone shifts.`, 'compatibility');
   if (hidden.length > 0) warn('hidden-left-out', `${quoted(hidden)} ${hidden.length === 1 ? 'is hidden and is' : 'are hidden and are'} left out.`, 'lossy');
+  for (const extra of svgDocumentLossWarnings(source, savedSelections, only)) {
+    warnings.push(extra);
+  }
 
   let page = { x: 0, y: 0, w: source.width, h: source.height };
   if (only) {

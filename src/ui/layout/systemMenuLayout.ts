@@ -23,7 +23,7 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
     ['command-palette'],
   ],
   Image: [
-    ['make-shop-ready'],
+    ['make-shop-ready', 'choose-by-eye'],
     ['Auto Corrections', 'auto-levels', 'auto-color', 'auto-contrast', 'auto-white-balance'],
     ['Tone', 'Color', 'Repair & Detail', 'Artistic'],
     ['image-size', 'canvas-size', 'same-in-another-size', 'update-sizes', 'content-aware-scale', 'Rotate & Flip'],
@@ -31,7 +31,7 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
     ['flatten-image'],
   ],
   Layer: [
-    ['new-layer', 'New Adjustment Layer', 'add-text-layer', 'add-badge', 'New Frame', 'change-photo-layout'],
+    ['new-layer', 'New Adjustment Layer', 'add-from-another-photo', 'add-text-layer', 'words-on-photo', 'add-badge', 'New Frame', 'change-photo-layout'],
     ['rename-layer', 'Duplicate', 'delete-layer'],
     ['Masks', 'create-clipping-mask', 'add-contact-shadow'],
     ['Transform', 'Align & Snap', 'Arrange'],
