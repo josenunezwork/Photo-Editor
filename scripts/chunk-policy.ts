@@ -377,6 +377,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/pixelOps/healScratchRepair.ts',
   ],
   'menu-rare-print-on-bed': ['src/tools/printOnBed.ts'],
+  'menu-rare-paper-crop': ['src/ui/dialogs/cropToPaper.ts'],
   // Exposure Fusion and Focus Stack, with their worker's host. Every other merge runs in the installed compositor.
   'menu-rare-photographic-merge': [
     'src/lib/pixelOps/exposureFusion.ts',

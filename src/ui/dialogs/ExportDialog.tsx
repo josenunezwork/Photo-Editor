@@ -104,19 +104,19 @@ import { useExportDeliveryReceipt } from './useExportDeliveryReceipt';
 import { ExportDeliveryReceiptOwner } from './ExportDeliveryReceiptOwner';
 import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY } from './exportDeliveryReceiptOwnerCopy';
 import { EXPORT_COMPLETION_COPY, exportCompletedSuccessfully, exportCompletionSummary } from './exportCompletionCopy';
-import { EXPORT_MORE_OPTIONS_LABEL, exportHiddenSettings, loadExportMoreOptions, saveExportMoreOptions } from './exportMoreOptions';
+import { EXPORT_MORE_OPTIONS_LABEL, exportHiddenSettings, useExportMoreOptions } from './exportMoreOptions';
 import { encodeExportChoice, EXPORT_PREVIEW_DETAIL_THRESHOLD, exportChoiceOptions, exportPresetOptions, quickPresetWorkspaceScale, type HeldPixels, type HeldSample } from './exportChoiceFile';
 import { ExportAllSizes } from './ExportAllSizes';
-import { rememberExportRun, repeatedExportFiles, repeatedExportSizes } from './lastExportFiles';
+import { exportRunSettings, rememberExportRun, repeatedExportFiles, repeatedExportSizes } from './lastExportFiles';
 import { AddSizeButton, ExportSizeTabs } from './ExportSizeTabs';
 import { ExportWebpRefusal } from './ExportWebpRefusal';
 import { useWhiteEdge } from './useWhiteEdge';
-import { carriesPaperSize, ExportPaperRow, paperSizeText } from './ExportPaperRow';
+import { carriesPaperSize, ExportPaperRow, paperSizeText, useCropToPaper } from './ExportPaperRow';
 import { everyLayerHidden } from './quickExportCopy';
 import { useEditorStore } from '@/state/editorStore';
 import {
   clearRequestedExportPreset, loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets, requestedExportPreset,
-  paperScale, PRINT_PPI, printedPpi, quickExportSizeForTarget, quickExportSizeMatches, saveQuickExportPreset, type ExportPrint, type QuickExportPreset,
+  paperScale, PRINT_PPI, printedPpi, quickExportSizeForTarget, quickExportSizeMatches, saveQuickExportPreset, type ExportPaper, type ExportPrint, type QuickExportPreset,
 } from '@/lib/export/quickPresets';
 import { EXPORT_FLOW_COPY, exportFillNote } from './exportFlowCopy';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
@@ -211,19 +211,9 @@ export function ExportDialog({
   const snapshotComposite = actions?.snapshotComposite;
   // Essentials opens the simple form until More export options is chosen (remembered); Pro always gets the full form.
   const essentials = useEditorStore((state) => state.experienceMode) === 'essentials';
-  const [moreOptions, setMoreOptions] = useState(loadExportMoreOptions);
+  const [moreOptions, toggleMoreOptions] = useExportMoreOptions();
   const simple = essentials && !moreOptions;
-  const moreOptionsAnchorRef = useRef<{ button: HTMLElement; top: number } | null>(null);
-  // The full form also adds rows above this control. Hold the control where it was pressed, and no lower than the middle
-  // of the column when it opens, so the sections it opens come into view.
-  useLayoutEffect(() => {
-    const anchor = moreOptionsAnchorRef.current;
-    moreOptionsAnchorRef.current = null;
-    const column = anchor?.button.closest('[data-export-column]');
-    if (!anchor || !column) return;
-    const middle = column.getBoundingClientRect().top + column.clientHeight / 2;
-    column.scrollTop += anchor.button.getBoundingClientRect().top - (moreOptions ? Math.min(anchor.top, middle) : anchor.top);
-  }, [moreOptions]);
+  const paperCrop = useCropToPaper(visit, actions?.startCropPreview, () => onOpenChange(false));
   const [queue, setQueue] = useState(() => seedExportQueue());
   const [formatSet, setFormatSet] = useState<ExportFormatSetChoice>(() => ({ primary: exportFormat, companions: [] }));
   const deliveryFormats = exportDeliveryFormats(exportFormat, formatSet);
@@ -1003,12 +993,15 @@ export function ExportDialog({
     setExportErrorStorageFull(false);
     previewView.fit(false);
     // Open ready: the last-used settings, else the photo at its own size — never an empty "Choose a preset".
-    const requestedId = requestedExportPreset(review.summary.documentId);
-    const requested = quickPresets.find((preset) => preset.id === requestedId);
+    const requested = requestedExportPreset(review.summary.documentId);
+    const asked = typeof requested === 'string' ? quickPresets.find((preset) => preset.id === requested) : requested;
     const last = loadLastExportPreset(review.summary.documentId);
     const opening = quickPresets.find((preset) => preset.id === EXPORT_OPENING_PRESET_ID);
-    if (requested) applyQuickPreset(requested);
-    else if (last) applyQuickPreset({ ...last, id: 'last-used' });
+    if (asked) {
+      applyQuickPreset(asked);
+      // Back from cropping to the paper: the author and description typed before it are still here.
+      if (asked === requested) setMetadataDraft(metadataDraft);
+    } else if (last) applyQuickPreset({ ...last, id: 'last-used' });
     // The default opening must not change the document's matte: PNG/WebP chosen later export what main did.
     else if (opening) applyQuickPreset({ ...opening, background: exportBackground });
     setInitializedVisit(visit);
@@ -1459,6 +1452,12 @@ export function ExportDialog({
     const saved = saveQuickExportPreset(updated);
     if (saved) setQuickPresets(loadQuickExportPresets());
     setPresetSaveNotice(saved ? EXPORT_FLOW_COPY.presetSaved : EXPORT_FLOW_COPY.presetFailed);
+  };
+
+  const cropForPaper = (paper: ExportPaper) => {
+    const now = exportRunSettings({ files: [], quality: exportQuality, scope: exportScope, targets: selectedDownloadTargets }, documentName ?? undefined,
+      { askedScale: limitAskedScale, wantedQuality, print });
+    if (now && sourceIsCurrent(review) && !exportAbortRef.current) void paperCrop.start(paper, { ...now, id: quickPresetId || now.id });
   };
 
   const changeExportScope = (scope: ExportScope) => {
@@ -2056,6 +2055,7 @@ export function ExportDialog({
             // `useDialogFocusRestore` schedules. This surface builds its own Content, so it
             // must opt in explicitly; the restore itself is the shared one, not a copy.
             event.preventDefault();
+            paperCrop.afterClose();
           }}
           onEscapeKeyDown={(event) => {
             // The size queue, metadata and scope are all configured in this one
@@ -2352,7 +2352,7 @@ export function ExportDialog({
                   onPaper={(paper) => {
                     setPrint({ ppi: PRINT_PPI, paper });
                     if (squareSize === undefined && !deepColor) queuePanel.onEdit({ type: 'scale', scale: paper ? paperScale(scopedSourceWidth!, scopedSourceHeight!, paper) : 1 });
-                  }} /> : null}
+                  }} onCrop={actions?.startCropPreview && exportScope === 'document' && squareSize === undefined && selectedDownloadTargets.length > 0 ? cropForPaper : undefined} /> : null}
                 <ExportByteLimitPanel bytes={shownSize && sizeKnown ? shownSize.bytes : null} busy={sizeFit.busy} disabled={exporting}
                   others={byteLimitOthers}
                   draft={byteLimitDraft} error={byteLimit.error} fit={sizeFit.fit} maxBytes={byteLimit.maxBytes} onDraftChange={setByteLimitDraft}
@@ -2362,11 +2362,7 @@ export function ExportDialog({
                     aria-describedby={hiddenSettings ? 'export-hidden-settings' : undefined}
                     aria-expanded={moreOptions}
                     className="btn btn-ghost focus-ring mo-press inline-flex min-h-7 shrink-0 items-center gap-1 rounded px-1 text-[12px] font-medium text-secondary [@media(pointer:coarse)]:min-h-11 transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
-                    onClick={(event) => {
-                      moreOptionsAnchorRef.current = { button: event.currentTarget, top: event.currentTarget.getBoundingClientRect().top };
-                      saveExportMoreOptions(!moreOptions);
-                      setMoreOptions(!moreOptions);
-                    }}
+                    onClick={(event) => toggleMoreOptions(event.currentTarget)}
                     type="button"
                   >
                     <ChevronDown aria-hidden="true" className={clsx('h-3.5 w-3.5 transition-transform duration-[var(--motion-fast)] ease-pro', !moreOptions && '-rotate-90')} />

@@ -87,8 +87,8 @@ More: [Take something away](painting.md#take-something-away), [Filters](filters.
 
 ## Prepare a print
 
-1. **Crop** (`C`) to the shape of the paper. **3:2** fits 4 × 6 inch and 10 × 15 cm, **Custom** takes any other.
-2. Press ⇧⌘E, choose the preset **Print** and the paper. A line says whether the photo has enough pixels.
+1. Press ⇧⌘E, choose the preset **Print** and the paper. A line says whether the photo has enough pixels.
+2. If the photo has another shape than the paper, press **Crop to Fill the Paper**. Move the frame to what matters and press Enter: Export opens again.
 
 More: [Save and export](saving-and-export.md#export-a-picture).
 
