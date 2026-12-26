@@ -31,9 +31,9 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
     ['flatten-image'],
   ],
   Layer: [
-    ['new-layer', 'New Adjustment Layer', 'add-text-layer', 'add-badge', 'turn-into-shapes', 'New Frame', 'change-photo-layout'],
+    ['new-layer', 'New Adjustment Layer', 'add-from-another-photo', 'add-text-layer', 'words-on-photo', 'add-badge', 'New Frame', 'change-photo-layout'],
     ['rename-layer', 'Duplicate', 'delete-layer'],
-    ['Masks', 'create-clipping-mask', 'add-contact-shadow'],
+    ['Masks', 'create-clipping-mask', 'add-contact-shadow', 'turn-into-shapes'],
     ['Transform', 'Align & Snap', 'Arrange'],
     ['Groups', 'Selected Layers', 'Merge', 'Visibility, Lock & Label'],
     ['Selection', 'Specialist Tools'],

@@ -2,7 +2,10 @@ import type { Compositor } from '@/engine/Compositor';
 import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { fullResolutionBlockReason, awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
-import type { assessProjectSnapshotCapacity, AuthoritativeSavedProjectDocumentSnapshot, ProjectSnapshotCapacityError } from '@/lib/library/projectDocuments';
+import type {
+  assessProjectSnapshotCapacity, AuthoritativeSavedProjectDocumentSnapshot, ProjectDocumentSnapshotInput, ProjectSnapshotCapacityError,
+} from '@/lib/library/projectDocuments';
+import { deepCopiesBytes, packDeepHalfPixelsAsRgba8 } from '@/lib/library/deepHalfPixelPack';
 import { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES } from '@/lib/library/projectSnapshotLimits';
 import { STORED_PICTURE_EDGE } from '@/lib/library/thumbnailBudget';
 import type { SnapshotFidelity } from '@/lib/library/types';
@@ -11,6 +14,7 @@ import type { ShowNotification } from '@/lib/platform/notifications';
 import { PhotoLeftAloneError, TOO_LARGE_MESSAGE } from '@/lib/project/layersLeftOut';
 import type { Document } from '@/model/Document';
 import { createId, layerSourceSize } from '@/model/Layer';
+import type { SavedSelection } from '@/model/SavedSelection';
 import { reportLostMasks, settleMissingMasks, type SettledMasks } from '@/ui/canvas/missingLayerMasks';
 import { encodeStoredPicture } from '@/ui/canvas/snapshot/photoThumbnailEncode';
 import { prepareBoundedPngSource } from '@/ui/canvas/snapshot/snapshotEncode';
@@ -45,9 +49,12 @@ interface PhotoPixels {
   readonly settled: SettledMasks;
   readonly composite: PixelBuffer;
   readonly layers: ReadonlyMap<string, PixelBuffer | null>;
+  /** The 16-bit copy of every pixel layer, or nothing: the photo is then saved in 8 bits. */
+  readonly deepLayers: ReadonlyMap<string, PixelBuffer>;
   readonly masks: ReadonlyMap<string, PixelBuffer | null>;
 }
 
+/** The 8-bit pictures of an editable version. The 16-bit copies are not counted: they give way before a photo is refused. */
 function readBytes(document: Document): number {
   return document.layers.reduce((bytes, layer) => {
     const { w, h } = layerSourceSize(layer);
@@ -64,34 +71,74 @@ function readThumbnail(compositor: Compositor, document: Document): PixelBuffer 
   } catch { return null; }
 }
 
+/** Never fails: a photo whose 16-bit copies cannot be read or would not fit is saved in 8 bits, and the caller says so. */
+async function readDeepLayers(compositor: Compositor, document: Document): Promise<PhotoPixels['deepLayers']> {
+  if (document.bitDepth !== 16 || deepCopiesBytes(document.layers, readBytes(document)) === null) return new Map();
+  try {
+    const copies = await Promise.all(document.layers.filter((layer) => layer.type === 'raster').map(async (layer) => {
+      const half = await (readsSubmitAtOnce ? compositor.readLayerHalfPixelsAtOnce(layer) : compositor.readLayerHalfPixels(layer));
+      return half && [layer.id, packDeepHalfPixelsAsRgba8(half)] as const;
+    }));
+    return new Map(copies.every((copy) => copy !== null) ? copies : []);
+  } catch { return new Map(); }
+}
+
 /**
  * Submits every read before its first await. Layer textures are painted in place, so a read submitted after an await
  * could hold the next stroke, or a photo half of each.
  */
-async function readPhoto(compositor: Compositor, settled: SettledMasks): Promise<PhotoPixels> {
+export async function readPhoto(compositor: Compositor, settled: SettledMasks, fidelity: SnapshotFidelity): Promise<PhotoPixels> {
   const { document } = settled;
   const composite = readPixelOnlyDocumentOutput('library-flattened-snapshot', document, (target) => readsSubmitAtOnce
     ? compositor.readCompositePixelsSrgbAsync(target) : compositor.readCompositePixelsSrgb(target));
-  const layers = document.layers.filter((layer) => layer.type === 'raster').map((layer) => ({
+  const stored = fidelity === 'editable' ? document.layers : [];
+  const layers = stored.filter((layer) => layer.type === 'raster').map((layer) => ({
     id: layer.id, read: readsSubmitAtOnce ? compositor.readLayerPixelsSrgbAsync(layer) : compositor.readLayerPixelsSrgb(layer),
   }));
-  const masks = document.layers.filter((layer) => layer.hasMask).map((layer) => ({
+  const masks = stored.filter((layer) => layer.hasMask).map((layer) => ({
     id: layer.id, read: readsSubmitAtOnce ? compositor.readMaskPixelsSrgbAsync(layer) : compositor.readMaskPixelsSrgb(layer),
   }));
+  const deep = fidelity === 'editable' ? readDeepLayers(compositor, document) : new Map<string, PixelBuffer>();
   const settle = async (reads: typeof layers) => new Map(await Promise.all(reads.map(async ({ id, read }) => [id, await read] as const)));
-  const [pixels, layerPixels, maskPixels] = await Promise.all([composite, settle(layers), settle(masks)]);
+  const [pixels, layerPixels, maskPixels, deepLayers] = await Promise.all([composite, settle(layers), settle(masks), deep]);
   // The async read answers null where the synchronous one throws: the graphics card would not draw the photo.
   if (!pixels) throw new PhotoNotTakenError('not-drawn');
-  return { settled, composite: pixels, layers: layerPixels, masks: maskPixels };
+  return { settled, composite: pixels, layers: layerPixels, masks: maskPixels, deepLayers };
+}
+
+/** What the store is given for a photo that was read. */
+export function snapshotOf(
+  { settled, composite, layers, deepLayers, masks }: PhotoPixels, fidelity: SnapshotFidelity, savedSelections: readonly SavedSelection[] | undefined,
+): ProjectDocumentSnapshotInput {
+  return {
+    document: settled.document,
+    ...(savedSelections ? { savedSelections } : {}),
+    fidelity,
+    composite,
+    readLayerPixels: (layer) => layers.get(layer.id) ?? null,
+    readLayerDeepPixels: (layer) => deepLayers.get(layer.id) ?? null,
+    readMaskPixels: (layer) => masks.get(layer.id) ?? null,
+  };
+}
+
+/** What a stored version lacks and holds, in the words of the capture that made it. */
+export interface StoredVersion {
+  /** It lacks a mask, whatever a later capture of the same document could read. */
+  readonly leftMaskOut?: boolean;
+  /** It holds the 16 bits of a 16-bit photo. */
+  readonly storedDepth?: 16;
+  /** The named selections it holds; absent when the capture did not say, and then nobody may rely on it for them. */
+  readonly savedSelections?: readonly SavedSelection[];
 }
 
 export interface PhotoAtSavePorts {
   readonly compositor: Compositor;
+  /** The photo's saved selections; undefined when they are not known, and then the version says nothing about them. */
+  readonly savedSelections: readonly SavedSelection[] | undefined;
   readonly tabId: string;
   /** The photo still holds `document` in an open tab, with no edit under way on its pixels. */
   readonly holdsUnchanged: (document: Document) => boolean;
-  /** Whether the stored version lacks a mask that could not be read. */
-  readonly noteMaskLeftOut: (document: Document, leftOut: boolean) => void;
+  readonly noteStoredVersion: (document: Document, version: StoredVersion) => void;
   readonly showToast: ShowNotification;
 }
 
@@ -99,7 +146,9 @@ export interface PhotoAtSavePorts {
  * The photo as it stands now. Its pixels are on their way to memory when this returns, so painting on, another tab, the
  * Projects screens or closing the tab cannot change what is saved.
  */
-export function capturePhotoAtSave(document: Document, { compositor, tabId, holdsUnchanged, noteMaskLeftOut, showToast }: PhotoAtSavePorts): PhotoToSave {
+export function capturePhotoAtSave(
+  document: Document, { compositor, savedSelections, tabId, holdsUnchanged, noteStoredVersion, showToast }: PhotoAtSavePorts,
+): PhotoToSave {
   const isWhole = fullResolutionBlockReason(document.id) === null
     && !document.layers.some((layer) => layer.hasMask && compositor.maskIsGone(layer));
   // `store` refuses this size with its own words; reading it first could exhaust memory.
@@ -113,11 +162,11 @@ export function capturePhotoAtSave(document: Document, { compositor, tabId, hold
     }
     const settled = await settleMissingMasks({ document, tabId, masks: compositor, isCurrent: () => holdsUnchanged(document) });
     if (!holdsUnchanged(document)) throw new PhotoNotTakenError('changed');
-    return { thumbnail: readThumbnail(compositor, settled.document), pixels: await readPhoto(compositor, settled) };
+    return { thumbnail: readThumbnail(compositor, settled.document), pixels: await readPhoto(compositor, settled, 'editable') };
   };
   const readNow = async () => {
     const thumbnail = readThumbnail(compositor, document);
-    return { thumbnail, pixels: await readPhoto(compositor, { document, lost: [], unreadable: [], older: [] }) };
+    return { thumbnail, pixels: await readPhoto(compositor, { document, lost: [], unreadable: [], older: [] }, 'editable') };
   };
   const read = isTooLarge ? null : isWhole ? readNow() : readLater();
   read?.catch(() => undefined);
@@ -133,23 +182,21 @@ export function capturePhotoAtSave(document: Document, { compositor, tabId, hold
       const library = await loadProjectDocuments();
       await assertSnapshotFits(library, document, 'editable');
       if (!read) throw new library.ProjectSnapshotCapacityError(SNAPSHOT_CAPACITY_COPY.offerFlattened);
-      const { settled, composite, layers, masks } = (await read).pixels;
-      const saved = await library.saveProjectDocumentSnapshotAtIdV1({
-        document: settled.document, fidelity: 'editable', composite,
-        readLayerPixels: (layer) => layers.get(layer.id) ?? null,
-        readMaskPixels: (layer) => masks.get(layer.id) ?? null,
-      }, createId('library-doc'));
-      noteMaskLeftOut(document, settled.unreadable.length > 0);
-      reportLostMasks(settled, 'saved', showToast);
+      const { pixels } = await read;
+      const saved = await library.saveProjectDocumentSnapshotAtIdV1(snapshotOf(pixels, 'editable', savedSelections), createId('library-doc'));
+      noteStoredVersion(document, { leftMaskOut: pixels.settled.unreadable.length > 0, storedDepth: saved.storedDepth, savedSelections });
+      reportLostMasks(pixels.settled, 'saved', showToast);
       return saved;
     },
   };
 }
 
-/** The same for a photo on a canvas nobody sees. One that is too large is left alone. */
-export function captureOffscreenPhoto(document: Document, compositor: Compositor): PhotoToSave {
+/** The same for a photo on a canvas nobody sees, with the saved selections its version holds. One that is too large is left alone. */
+export function captureOffscreenPhoto(document: Document, compositor: Compositor, savedSelections: PhotoAtSavePorts['savedSelections']): PhotoToSave {
   if (isTooLargeToRead(document)) throw new PhotoLeftAloneError(TOO_LARGE_MESSAGE);
-  return capturePhotoAtSave(document, { compositor, tabId: '', holdsUnchanged: () => true, noteMaskLeftOut: () => undefined, showToast: () => undefined });
+  return capturePhotoAtSave(document, {
+    compositor, savedSelections, tabId: '', holdsUnchanged: () => true, noteStoredVersion: () => undefined, showToast: () => undefined,
+  });
 }
 
 /** Refuses a snapshot this device has no room for; an editable one never silently becomes a flattened one. */
