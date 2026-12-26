@@ -166,12 +166,8 @@ function AnotherSizeBody({ firstRef, formId, onState }: {
         files.push(await fileInSize(compositor, activeTabId, seen, size, seen.photoGround ? fit ?? seen.startFit : 'stretch', name, from));
         if (left.current) return;
       }
-      if (useEditorStore.getState().document === live) {
-        useEditorStore.getState().linkSizes(activeTabId, from.link);
-        const { dirty, markDocumentDirty, savedProjectName } = useEditorStore.getState();
-        // What its project or its file holds does not know the sizes yet. A photo that was only opened has neither.
-        if (!live.sizeLink && (dirty || savedProjectName !== null || actions.canSaveCurrentDocumentInHub?.())) markDocumentDirty();
-      }
+      const store = useEditorStore.getState();
+      if (store.document === live) store.linkSizes(activeTabId, from.link, store.savedProjectName !== null || actions.canSaveCurrentDocumentInHub?.());
     } catch {
       setStatus(null);
       setProblem(COPY.failed(at));
