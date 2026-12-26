@@ -580,7 +580,7 @@ const readyRows = (surface: HTMLElement) => {
 };
 
 /** Observes whether a menu viewport overflows above or below so macOS overlay scrollbars cannot hide rows silently. */
-function useMenuScrollCue(surface: HTMLElement | null, revision: number | string): { above: boolean; below: boolean } {
+function useMenuScrollCue(surface: HTMLElement | null, revision: number | string, hasFilter = false): { above: boolean; below: boolean } {
   const [cue, setCue] = useState({ above: false, below: false });
   useLayoutEffect(() => {
     if (!surface) {
@@ -590,6 +590,9 @@ function useMenuScrollCue(surface: HTMLElement | null, revision: number | string
     const measure = () => {
       const above = surface.scrollTop > 2;
       const below = surface.scrollHeight - surface.clientHeight - surface.scrollTop > 2;
+      // Keep keyboard-focused rows clear of the sticky filter line and scroll cues.
+      surface.style.scrollPaddingTop = hasFilter ? (above ? '56px' : '36px') : (above ? '28px' : '');
+      surface.style.scrollPaddingBottom = below ? '28px' : '';
       setCue((current) => (current.above === above && current.below === below ? current : { above, below }));
     };
     measure();
@@ -601,8 +604,10 @@ function useMenuScrollCue(surface: HTMLElement | null, revision: number | string
       window.cancelAnimationFrame(frame);
       surface.removeEventListener('scroll', measure);
       observer?.disconnect();
+      surface.style.scrollPaddingTop = '';
+      surface.style.scrollPaddingBottom = '';
     };
-  }, [surface, revision]);
+  }, [surface, revision, hasFilter]);
   return cue;
 }
 
@@ -617,9 +622,9 @@ function MenuScrollCue({ edge, hasFilter = false }: { edge: 'top' | 'bottom'; ha
     >
       <div
         className={'absolute inset-x-0 flex h-6 justify-center ' + (top ? 'top-0 items-start pt-0.5' : 'bottom-0 items-end pb-0.5')}
-        style={{ background: `linear-gradient(to ${top ? 'bottom' : 'top'}, var(--bg-panel-raised) 30%, transparent)` }}
+        style={{ background: `linear-gradient(to ${top ? 'bottom' : 'top'}, var(--bg-panel-raised) 72%, transparent)` }}
       >
-        {top ? <ChevronUp className="h-3 w-3 text-secondary" /> : <ChevronDown className="h-3 w-3 text-secondary" />}
+        {top ? <ChevronUp className="h-3.5 w-3.5 text-muted" /> : <ChevronDown className="h-3.5 w-3.5 text-muted" />}
       </div>
     </div>
   );
@@ -635,7 +640,7 @@ function DropdownStoreItems({ content, filterRef, onManagedFocusSelect, onSearch
   const { beforeSelect, items } = useSyncExternalStore(store.subscribe, store.get);
   const long = items.filter((item) => item.label !== '-').length > MENU_FILTER_ROWS;
   const filter = useMenuFilter({ active: long && content !== null, rows: readyRows, surface: () => content });
-  const scrollCue = useMenuScrollCue(content, `${items.length}:${filter.query}`);
+  const scrollCue = useMenuScrollCue(content, `${items.length}:${filter.query}`, long);
   useLayoutEffect(() => {
     filterRef.current = filter;
     return () => { filterRef.current = null; };

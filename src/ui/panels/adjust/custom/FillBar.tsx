@@ -9,6 +9,7 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 
 import { formatNumber } from '@/ui/panels/adjust/ParameterSliderControls';
 import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/adjust/useEffectDraftGesture';
+import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 
 export interface FillBarProps {
@@ -257,6 +258,7 @@ export function FillBar({ label, value, min, max, step, defaultValue, createGest
       </div>
       {editing ? (
         <input
+          {...{ [DRAFT_ACTIVE_ATTRIBUTE]: 'true' }}
           autoFocus
           aria-label={label + ' value'}
           className="focus-ring absolute inset-y-1 right-1 w-20 rounded bg-input px-1 text-right text-[11px] tabular-nums text-primary"

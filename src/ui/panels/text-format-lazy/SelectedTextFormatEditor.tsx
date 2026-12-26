@@ -179,7 +179,7 @@ export function SelectedTextFormatEditor({ summary, disabled, onApply }: {
               return { ...previous, [field]: String(next) };
             });
           }}
-          step={bounds.step} type="number" value={value ?? ''} />
+          step="any" type="number" value={value ?? ''} />
       </div>
       {field === 'fontStretch' ? <p className="text-[11px] leading-4 text-muted" id={`${id}-${field}-help`}>{COPY.widthHelp}</p> : null}
       {field === 'fontWeight' ? <div className="flex flex-wrap gap-1.5">
