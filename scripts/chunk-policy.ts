@@ -24,6 +24,7 @@
 // Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { LOCAL_INPAINT_PINNED_SOURCES } from './chunk-policy-inpaint';
 import { LATER_EDIT_SOURCE_PATHS } from './chunk-policy-photo-edits';
 import { SHARED_EDIT_SOURCE_PATHS } from './chunk-policy-shared-edits';
 
@@ -448,6 +449,7 @@ export const AUTOMATION_RUNTIME_AND_BACKGROUND_FEATURE_PINS = Object.freeze([
   ...START_UP_SHARED_SOURCE_PATHS.map((path) => ({ chunk: 'start-up-shared', match: 'exact' as const, path })),
   ...CUTOUT_MEND_SOURCE_PATHS.map((path) => ({ chunk: 'local-segmentation', match: 'exact' as const, path })),
   ...STRAY_SOURCE_HOMES.map(([chunk, path]) => ({ chunk, match: 'exact' as const, path })),
+  ...LOCAL_INPAINT_PINNED_SOURCES,
   ...Object.entries(BACKGROUND_FEATURE_SOURCE_PATHS).flatMap(([chunk, paths]) =>
     paths.map((path) => ({ chunk, match: 'exact' as const, path }))),
 ]);
@@ -1147,9 +1149,11 @@ export const CULL_ON_DEMAND_CHUNK_NAMES = Object.freeze(['cull-mode', 'project-p
 export const LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'local-segmentation',
   'local-upscale',
+  'local-inpaint',
   'segmentation-worker-math',
   'objectSegmentation.worker',
   'promptSegmentation.worker',
+  'migan.worker',
   'litert-runtime',
 ] as const);
 /** Exact reviewed Creative Studio workspace and local artifact-rendering entries. */

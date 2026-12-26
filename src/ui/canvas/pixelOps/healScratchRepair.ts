@@ -7,6 +7,7 @@ import { findFold } from '@/tools/paint/healShade';
 import { findStain } from '@/tools/paint/healStain';
 import type { HealSession } from '@/ui/canvas/hooks/interactionTypes';
 import { selectionValue } from './coverage';
+import { createLargeHealProgress, largeHealStrokeCover, largeHealStrokeMargin, makeSingleHealPieces } from './healLargeStroke';
 import { rectOnImage } from './healPastEdge';
 import { uploadHealedRect, type HealScratchStroke } from './healScratchStroke';
 import type { HealPoint } from './healStroke';
@@ -119,7 +120,7 @@ function clickCover({ way, kept, radius }: HealScratchStroke, rect: PixelRegionR
  * The layer around the stroke now and with only its scratch or its click filled, or its stain taken off. Null at once
  * when nothing of the kind was found, null later when it could not be filled.
  */
-export function healAlong(stroke: HealScratchStroke, { draft, rest, size, read, strengthAt, signal }: {
+export function healAlong(stroke: HealScratchStroke, { draft, rest, size, read, strengthAt, signal, onCancel }: {
   /** Shows a first repair, in the tones beside the scratch, while the full one is worked out. */
   readonly draft?: (rect: PixelRegionRect, now: Uint8Array, healed: Uint8Array) => void;
   /** The way after the last dab, to where the pointer came up. */
@@ -129,11 +130,13 @@ export function healAlong(stroke: HealScratchStroke, { draft, rest, size, read, 
   /** Brush opacity and selection at a layer pixel. */
   readonly strengthAt: (x: number, y: number) => number;
   readonly signal: AbortSignal;
+  /** Cancels and rolls back the whole stroke when the person cancels a large-fill prompt or wait. */
+  readonly onCancel?: () => void;
 }): Promise<{ readonly rect: PixelRegionRect; readonly now: Uint8Array; readonly healed: Uint8Array } | null> | null {
   const { kept, radius } = stroke;
   const clicked = stroke.clicked && rest.length < 2;
   const way = clicked ? stroke.way : [...stroke.way, ...rest];
-  const margin = Math.ceil(clicked ? Math.max(SURROUND, radius * 1.75) : SURROUND);
+  const margin = Math.ceil(clicked ? Math.max(SURROUND, radius * 1.75) : largeHealStrokeMargin(radius, SURROUND));
   const reach = Math.ceil(radius) + margin;
   // A dab that grew to hold a whole spot reaches further than the ring: all it changed must lie inside.
   const beside = clicked ? margin : 0;
@@ -178,11 +181,13 @@ export function healAlong(stroke: HealScratchStroke, { draft, rest, size, read, 
   const stain = clicked ? null : findStain(photo, onPhoto, radius);
   if (stain) return Promise.resolve({ rect, now, healed: blend(healed.slice(), stain.data, stain.rect) });
   const fold = clicked ? null : findFold(photo, onPhoto, radius);
-  const scratch = clicked ? clickCover(stroke, rect, now, healed) : fold?.line;
+  const largeStroke = !clicked && !fold?.line ? largeHealStrokeCover(radius, onPhoto, rect, healed) : null;
+  const scratch = clicked ? clickCover(stroke, rect, now, healed) : (fold?.line ?? largeStroke);
   if (!scratch) return null;
+  const singlePiece = clicked || largeStroke !== null;
   const { rect: line, cover } = scratch;
   const near = clicked ? stroke.way : onPhoto.map((point) => ({ x: point.x - line.x, y: point.y - line.y }));
-  const pieceOf = piecesAlong(scratch, near);
+  const pieceOf = largeStroke ? makeSingleHealPieces(cover) : piecesAlong(scratch, near);
   /** What the scratch is filled from: the photo without the shade beside it. */
   const ground = fold?.evened?.data ?? healed;
   const filled = ground.slice();
@@ -212,7 +217,7 @@ export function healAlong(stroke: HealScratchStroke, { draft, rest, size, read, 
     return { own, state, pixels, put };
   };
   let shownNow: Uint8Array = now;
-  if (draft && !clicked) {
+  if (draft && !singlePiece) {
     for (const piece of pieces) {
       const { own, state, pixels, put } = pieceAt(piece, DRAFT_SURROUND, (other) => other > piece);
       const smooth = fillSmooth({ width: own.w, height: own.h, data: pixels }, state);
@@ -224,28 +229,45 @@ export function healAlong(stroke: HealScratchStroke, { draft, rest, size, read, 
     filled.set(ground);
   }
   const fill = async () => {
-    const engine = await import('./selectionFillWorkerFactory').catch(() => null);
-    if (!engine || signal.aborted) return null;
-    /** Fills one piece from the photo and the pieces already filled; those still to come are left out of it. */
-    const fillPiece = async (piece: number, done: (other: number) => boolean): Promise<boolean> => {
-      const { own, state, pixels, put } = pieceAt(piece, margin, (other) => !done(other));
-      const result = await engine.runSelectionFillWorker(engine.createSelectionFillWorker, { kind: 'texture', region: own, pixels, state }, { signal });
-      if (result.kind !== 'ok' || signal.aborted) return false;
-      put(result.pixels);
-      return true;
-    };
-    // Every other piece first, side by side; the ones between them then join filled ground at both ends.
-    for (const turn of [0, 1]) {
-      const waiting = pieces.filter((piece) => piece % 2 === turn);
-      const work = async (): Promise<boolean> => {
-        for (let piece = waiting.shift(); piece !== undefined; piece = waiting.shift()) {
-          if (!await fillPiece(piece, (other) => turn === 1 && other % 2 === 0)) return false;
-        }
-        return true;
+    const progress = largeStroke ? createLargeHealProgress(signal, onCancel) : null;
+    try {
+      const engine = await import('./selectionFillWorkerFactory').catch(() => null);
+      if (!engine || signal.aborted) return null;
+      /** Fills one piece from the photo and the pieces already filled; those still to come are left out of it. */
+      const fillPiece = async (piece: number, done: (other: number) => boolean): Promise<'ok' | 'cancelled' | 'failed'> => {
+        const { own, state, pixels, put } = pieceAt(piece, margin, (other) => !done(other));
+        const result = await engine.runSelectionFillWorker(
+          engine.createSelectionFillWorker,
+          { kind: 'texture', region: own, pixels, state },
+          { signal, ...(progress ? { onProgress: progress.onProgress } : {}) },
+        );
+        if (result.kind === 'cancelled' || signal.aborted) return 'cancelled';
+        if (result.kind !== 'ok') return 'failed';
+        put(result.pixels);
+        return 'ok';
       };
-      if ((await Promise.all(Array.from({ length: Math.min(AT_ONCE, waiting.length) }, work))).includes(false)) return null;
+      // Every other piece first, side by side; the ones between them then join filled ground at both ends.
+      for (const turn of [0, 1]) {
+        const waiting = pieces.filter((piece) => piece % 2 === turn);
+        const work = async (): Promise<'ok' | 'cancelled' | 'failed'> => {
+          for (let piece = waiting.shift(); piece !== undefined; piece = waiting.shift()) {
+            const status = await fillPiece(piece, (other) => turn === 1 && other % 2 === 0);
+            if (status !== 'ok') return status;
+          }
+          return 'ok';
+        };
+        const outcomes = await Promise.all(Array.from({ length: Math.min(AT_ONCE, waiting.length) }, work));
+        if (outcomes.includes('cancelled')) {
+          // Roll back raw dabs cleanly instead of committing them to History on Cancel.
+          onCancel?.();
+          throw new DOMException('Healing was cancelled.', 'AbortError');
+        }
+        if (outcomes.includes('failed')) return null;
+      }
+      return { rect, now: shownNow, healed: blended() };
+    } finally {
+      progress?.dispose();
     }
-    return { rect, now: shownNow, healed: blended() };
   };
   return fill();
 }
@@ -277,6 +299,7 @@ export function repairStroke(
       read: (rect) => session.pixels.read(rect),
       strengthAt: (x, y) => (toDocument(x + 0.5, y + 0.5, at) ? options.brushOpacity / 100 * selectionValue(document.selection, at.x, at.y) : 0),
       signal,
+      onCancel: () => session.cancel(),
     })?.then((result) => {
       if (result && !signal.aborted) show(result.rect, result.now, result.healed);
     }) ?? null;

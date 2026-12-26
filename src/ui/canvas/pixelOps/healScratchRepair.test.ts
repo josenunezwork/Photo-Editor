@@ -118,4 +118,13 @@ describe('healing a stroke again', () => {
     expect([at(100, 200), at(100, 165), at(80, 225), at(200, 200)]).toEqual([90, 90, 90, 90]);
     expect(at(240, 222)).toBe(20);
   });
+
+  it('cancels and rejects on worker cancellation so raw dabs are rolled back instead of published', async () => {
+    run.mockResolvedValue({ kind: 'cancelled' });
+    const onCancel = vi.fn();
+    await expect(healAlong(click(5_000), {
+      rest: [{ x: 200, y: 200 }], size: SIZE, read, strengthAt: () => 1, signal: new AbortController().signal, onCancel,
+    })).rejects.toThrow(/cancelled/i);
+    expect(onCancel).toHaveBeenCalledOnce();
+  });
 });

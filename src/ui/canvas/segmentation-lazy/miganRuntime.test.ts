@@ -9,6 +9,7 @@ import {
   MIGAN_UPSTREAM_WEIGHTS,
   MiganLiteRtRuntime,
   MiganModelCorruptError,
+  MiganModelNotAllowedError,
   MiganModelUnpinnedError,
   MiganWebGpuUnavailableError,
   MiganWorkerClient,
@@ -91,31 +92,42 @@ afterEach(() => {
 });
 
 describe('miganRuntime provenance, URL allowlist, and SHA-256 verification', () => {
-  it('records verified official MI-GAN MIT provenance and keeps default descriptor unpinned', () => {
+  it('records verified official MI-GAN MIT provenance and pins the LiteRT fp16 model', () => {
     expect(MIGAN_UPSTREAM_WEIGHTS.repository).toBe('https://github.com/Picsart-AI-Research/MI-GAN');
     expect(MIGAN_UPSTREAM_WEIGHTS.licence).toBe('MIT');
     expect(MIGAN_UPSTREAM_WEIGHTS.tracedSha256).toMatch(/^[0-9a-f]{64}$/);
-    expect(MIGAN_MODEL.url).toBeNull();
+    expect(MIGAN_MODEL.url).toBe(
+      'https://huggingface.co/litert-community/MI-GAN-512-Places2-LiteRT/resolve/75d4375ae01baaf0451bd97a9034bd0c2ba1e6de/migan_fp16.tflite',
+    );
+    expect(MIGAN_MODEL.byteLength).toBe(16_312_640);
+    expect(MIGAN_MODEL.sha256).toBe('ef53f8dca69e5ce29629441128322c4d9a0a527b2a043703e0ab497f2463c25f');
+    expect(MIGAN_MODEL.layout).toBe('nchw');
     expect(MIGAN_MODEL.licence).toBe('MIT');
     expect(MIGAN_MODEL.size).toBe(MIGAN_SIZE);
   });
 
-  it('allows only same-origin or official Picsart-AI-Research HTTPS URLs', () => {
+  it('allows only same-origin or official MI-GAN / LiteRT community HTTPS URLs', () => {
     const base = 'https://editor.example/app/';
     expect(validateMiganModelUrl('/models/migan-512.tflite', base)).toBe('https://editor.example/models/migan-512.tflite');
     expect(validateMiganModelUrl('https://github.com/Picsart-AI-Research/MI-GAN/releases/download/v1/migan.tflite', base))
       .toContain('Picsart-AI-Research/MI-GAN');
     expect(validateMiganModelUrl('https://huggingface.co/Picsart-AI-Research/MI-GAN/resolve/main/migan.tflite', base))
       .toContain('huggingface.co/Picsart-AI-Research');
+    expect(validateMiganModelUrl(MIGAN_MODEL.url!, base)).toBe(MIGAN_MODEL.url);
     expect(() => validateMiganModelUrl('https://evil.example/migan.tflite', base)).toThrow(/official/i);
     expect(() => validateMiganModelUrl('http://github.com/Picsart-AI-Research/MI-GAN/migan.tflite', base)).toThrow(/official/i);
     expect(() => validateMiganModelUrl('data:application/octet-stream;base64,AA==', base)).toThrow(/official/i);
   });
 
-  it('fails closed on unpinned model without calling fetch', async () => {
+  it('fails closed on unpinned model, omitted consent, or denied consent without calling fetch', async () => {
     const fetchSpy = vi.fn();
-    await expect(loadMiganModelBytes({ model: MIGAN_MODEL, fetch: fetchSpy as unknown as typeof fetch, caches: null }))
+    const unpinned: MiganModelDescriptor = { ...MIGAN_MODEL, url: null, byteLength: 0, sha256: '' };
+    await expect(loadMiganModelBytes({ model: unpinned, mayDownload: true, fetch: fetchSpy as unknown as typeof fetch, caches: null }))
       .rejects.toThrow(MiganModelUnpinnedError);
+    await expect(loadMiganModelBytes({ model: MIGAN_MODEL, fetch: fetchSpy as unknown as typeof fetch, caches: null }))
+      .rejects.toThrow(MiganModelNotAllowedError);
+    await expect(loadMiganModelBytes({ model: MIGAN_MODEL, mayDownload: false, fetch: fetchSpy as unknown as typeof fetch, caches: null }))
+      .rejects.toThrow(MiganModelNotAllowedError);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
@@ -138,21 +150,21 @@ describe('miganRuntime provenance, URL allowlist, and SHA-256 verification', () 
     const mem = createMemoryCaches();
     // 1. Corrupt download -> MiganModelCorruptError, never written to Cache Storage.
     const badFetch = vi.fn(async () => new Response(badBytes));
-    await expect(loadMiganModelBytes({ model, fetch: badFetch as unknown as typeof fetch, caches: mem.caches }))
+    await expect(loadMiganModelBytes({ model, mayDownload: true, fetch: badFetch as unknown as typeof fetch, caches: mem.caches }))
       .rejects.toThrow(MiganModelCorruptError);
     expect(mem.puts).toBe(0);
 
     // 2. Poisoned cache entry -> deleted on re-hash, replaced with verified download.
     mem.store.set(url, badBytes);
     const goodFetch = vi.fn(async () => new Response(validBytes));
-    const loaded = await loadMiganModelBytes({ model, fetch: goodFetch as unknown as typeof fetch, caches: mem.caches });
+    const loaded = await loadMiganModelBytes({ model, mayDownload: true, fetch: goodFetch as unknown as typeof fetch, caches: mem.caches });
     expect(loaded).toEqual(validBytes);
     expect(mem.deletes).toBe(1);
     expect(mem.puts).toBe(1);
     expect(goodFetch).toHaveBeenCalledTimes(1);
 
-    // 3. Subsequent load hits verified cache with zero fetches.
-    const cached = await loadMiganModelBytes({ model, fetch: goodFetch as unknown as typeof fetch, caches: mem.caches });
+    // 3. Subsequent load hits verified cache with zero fetches even when mayDownload is false.
+    const cached = await loadMiganModelBytes({ model, mayDownload: false, fetch: goodFetch as unknown as typeof fetch, caches: mem.caches });
     expect(cached).toEqual(validBytes);
     expect(goodFetch).toHaveBeenCalledTimes(1);
   });
@@ -342,13 +354,27 @@ describe('miganRuntime mask-aware pre/postprocessing and LiteRT WebGPU lifecycle
           kind: 'inpaint',
           id: 2,
           wasmUrl: 'https://editor.example/litert-wasm/',
-          model: MIGAN_MODEL,
+          model: { ...MIGAN_MODEL, url: null, byteLength: 0, sha256: '' },
           crop: { width: 4, height: 4, data: new Uint8Array(4 * 4 * 4) },
           hole: new Uint8Array(16),
         },
       } as MessageEvent<MiganWorkerRequest>);
       await new Promise(resolve => setTimeout(resolve, 20));
       expect(replies).toContainEqual(expect.objectContaining({ kind: 'error', id: 2, code: 'unpinned', cancelled: false }));
+
+      // Legacy direct inpaint without explicit mayDownload must fail closed with not-allowed and zero fetch.
+      fakeSelf.onmessage?.({
+        data: {
+          kind: 'inpaint',
+          id: 3,
+          wasmUrl: 'https://editor.example/litert-wasm/',
+          model: MIGAN_MODEL,
+          crop: { width: 4, height: 4, data: new Uint8Array(4 * 4 * 4) },
+          hole: new Uint8Array(16),
+        },
+      } as MessageEvent<MiganWorkerRequest>);
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(replies).toContainEqual(expect.objectContaining({ kind: 'error', id: 3, code: 'not-allowed', cancelled: false }));
     } finally {
       (globalThis as { self?: unknown }).self = originalSelf;
     }

@@ -3,8 +3,7 @@ import type { MarkRemovalPatch } from '@/lib/automation/agent/creativePartner/ma
 import { createRasterLayer } from '@/model/Layer';
 import { createSelectionFromNormalizedMask } from '@/model/Selection';
 import { applySelectionFill, prepareSelectionFill } from '@/ui/canvas/pixelOps/selectionFill';
-import { createSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorkerFactory';
-import { runSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorkerHost';
+import { createSelectionFillWorker, runSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorkerFactory';
 
 /**
  * The marked area filled the way Content-Aware Fill fills a selection, as a removal's patch: for a thing that cannot be
@@ -13,7 +12,7 @@ import { runSelectionFillWorker } from '@/ui/canvas/pixelOps/selectionFillWorker
  */
 export async function fillMarkedAreaV1(
   photo: ReadbackPixels, area: Uint8Array, signal: AbortSignal, createWorker: () => Worker = createSelectionFillWorker,
-): Promise<MarkRemovalPatch | null> {
+): Promise<MarkRemovalPatch | 'cancelled' | null> {
   const { width, height } = photo;
   const strength = new Float32Array(width * height);
   for (let i = 0; i < strength.length; i += 1) strength[i] = area[i]! / 255;
@@ -21,6 +20,7 @@ export async function fillMarkedAreaV1(
   const prepared = prepareSelectionFill(createRasterLayer({ name: '', width, height }), photo, selection, 'texture');
   if ('skip' in prepared) return null;
   const outcome = await runSelectionFillWorker(createWorker, prepared, { signal });
+  if (outcome.kind === 'cancelled') return 'cancelled';
   if (outcome.kind !== 'ok') return null;
   const { output: rgba, rect } = applySelectionFill(prepared, outcome.pixels);
   const core = new Uint8Array(rect.w * rect.h);

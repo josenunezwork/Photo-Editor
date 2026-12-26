@@ -1026,6 +1026,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         if (signal.aborted) return refused('cancelled');
         if (adapter !== native || !environmentCurrent()) return refused('stale-source');
         if (markedArea && resolveActiveAskArea(liveDoc).featheredMask !== activeAskArea?.featheredMask) return refused('stale-region');
+        if (preparation === 'cancelled') return refused('cancelled');
         if (preparation === 'not-isolated') return refused('mark-removal-not-isolated');
         if (preparation !== 'ready') return refused('unsupported');
         interpreted = interpretCreativeAssignmentLocallyV1({ ...request, markRemovalReady: true, markRemovalInMarkedArea: markedArea !== null });

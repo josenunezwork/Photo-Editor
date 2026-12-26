@@ -33,12 +33,17 @@ it('fills a marked area whose thing cannot be told from its ground, nothing besi
 
   const patch = await fillMarkedAreaV1(photo, area, new AbortController().signal, flatFill);
   expect(patch).toMatchObject({ x: 12, y: 10, width: 10, height: 10 });
-  const shown = renderMarkRemovalPatch(patch!, MARK_REMOVAL_INITIAL_PERMILLE);
+  const shown = renderMarkRemovalPatch(patch as Exclude<typeof patch, 'cancelled' | null>, MARK_REMOVAL_INITIAL_PERMILLE);
   for (let y = 0; y < 10; y += 1) for (let x = 0; x < 10; x += 1) {
     const i = (y * 10 + x) * 4;
     if (area[(y + 10) * SIZE + x + 12]) expect([...shown.subarray(i, i + 4)]).toEqual([FILL, FILL, FILL, 255]);
     else expect(shown[i + 3]).toBe(0);
   }
+
+  // Cancelling a fill returns `'cancelled'` instead of null so Ask cancels quietly rather than refusing plain-background isolation.
+  const aborted = new AbortController();
+  aborted.abort();
+  expect(await fillMarkedAreaV1(photo, area, aborted.signal, flatFill)).toBe('cancelled');
 
   const draft = { assignmentId: 'fill', graph: { operations: [{ kind: 'mark-removal', retouchPermille: 800,
     scope: { kind: 'whole-photo' }, instanceId: 'owned-1-0' }] } } as unknown as CreativeAssignmentDraftV1;

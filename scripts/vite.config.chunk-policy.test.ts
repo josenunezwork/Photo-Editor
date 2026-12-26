@@ -421,6 +421,11 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(manualChunkForPinnedSource('/project/src/ui/canvas/segmentation-lazy/localUpscaleRuntime.ts')).toBe('local-upscale');
     expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/upscaleLiteRt.ts')).toBe('local-upscale');
     expect(emittedChunkFileName('local-upscale')).toBe('segmentation-lazy/[name]-[hash].js');
+    expect(manualChunkForPinnedSource('/project/src/ui/canvas/segmentation-lazy/miganFillClient.ts')).toBe('local-inpaint');
+    expect(manualChunkForPinnedSource('/project/src/ui/canvas/segmentation-lazy/miganRuntime.ts')).toBe('local-inpaint');
+    expect(emittedChunkFileName('local-inpaint')).toBe('segmentation-lazy/[name]-[hash].js');
+    expect(manualChunkForPinnedSource('/project/src/ui/canvas/segmentation-lazy/migan.worker.ts')).toBe('migan.worker');
+    expect(emittedChunkFileName('migan.worker')).toBe('segmentation-lazy/[name]-[hash].js');
   });
 
   it('defers the Jobs target ledger reader separately from the review UI', () => {

@@ -39,6 +39,7 @@ import {
 import { offlineTier } from './offline-plan';
 import { PROMPT_OBJECT_MODEL } from '@/lib/segmentation/promptObjectModel';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
+import { MIGAN_MODEL } from '@/ui/canvas/segmentation-lazy/miganRuntime';
 import { APPROVED_REMOTE_MODEL_ARTIFACTS, evaluateRemoteModelArtifacts } from './remote-model-artifacts';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -669,8 +670,9 @@ describe('first-use remote model allowlist', () => {
     expect(APPROVED_REMOTE_MODEL_ARTIFACTS).toEqual({
       [SALIENT_OBJECT_MODEL.url]: SALIENT_OBJECT_MODEL.sha256,
       ...Object.fromEntries(files.map((file) => [file.url, file.sha256])),
+      [MIGAN_MODEL.url!]: MIGAN_MODEL.sha256,
     });
-    for (const url of [SALIENT_OBJECT_MODEL.url, ...files.map((file) => file.url)]) expect(url).toMatch(/\/resolve\/[0-9a-f]{40}\//);
+    for (const url of [SALIENT_OBJECT_MODEL.url, ...files.map((file) => file.url), MIGAN_MODEL.url!]) expect(url).toMatch(/\/resolve\/[0-9a-f]{40}\//);
   });
 
   it('checks the object selector constants file like the model files, not only .tflite', () => {

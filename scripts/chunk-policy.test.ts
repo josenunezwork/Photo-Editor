@@ -101,15 +101,19 @@ describe('reviewed non-agent on-demand roots', () => {
     expect([...LOCAL_SEGMENTATION_ON_DEMAND_CHUNK_NAMES]).toEqual([
       'local-segmentation',
       'local-upscale',
+      'local-inpaint',
       'segmentation-worker-math',
       'objectSegmentation.worker',
       'promptSegmentation.worker',
+      'migan.worker',
       'litert-runtime',
     ]);
     expect(isLocalSegmentationOnDemandChunkName('local-segmentation')).toBe(true);
+    expect(isLocalSegmentationOnDemandChunkName('local-inpaint')).toBe(true);
     expect(isLocalSegmentationOnDemandChunkName('litert-runtime')).toBe(true);
     expect(isLocalSegmentationOnDemandChunkName('objectSegmentation.worker')).toBe(true);
     expect(isLocalSegmentationOnDemandChunkName('promptSegmentation.worker')).toBe(true);
+    expect(isLocalSegmentationOnDemandChunkName('migan.worker')).toBe(true);
     expect(isLocalSegmentationOnDemandChunkName('local-segmentation-future')).toBe(false);
     expect(isLocalSegmentationOnDemandChunkName('assets/segmentation-lazy')).toBe(false);
   });

@@ -1002,7 +1002,7 @@ function steadyOutline(points: Int32Array, values: Float32Array, width: number, 
 }
 
 /** Adds the smooth correction that closes the step at the hole's edge and at the joins between copied pieces. */
-function evenSeams(image: TextureFillImage, out: Uint8ClampedArray, state: Uint8Array, offset: Int32Array, coarse: Match,
+export function evenSeams(image: TextureFillImage, out: Uint8ClampedArray, state: Uint8Array, offset: Int32Array, coarse: Match | null,
   native: TextureFillNative | null): void {
   const { width, height, data } = image;
   let x0 = width, y0 = height, x1 = -1, y1 = -1;
@@ -1013,12 +1013,22 @@ function evenSeams(image: TextureFillImage, out: Uint8ClampedArray, state: Uint8
     if (y > y1) y1 = y;
   }
   if (x1 < x0) return;
-  const { light } = coarse;
+  const light = coarse?.light ?? null;
   const coarseOf = (p: number): number =>
-    Math.min(((p / width) | 0) >> 1, coarse.height - 1) * coarse.width + Math.min((p % width) >> 1, coarse.width - 1);
+    Math.min(((p / width) | 0) >> 1, coarse!.height - 1) * coarse!.width + Math.min((p % width) >> 1, coarse!.width - 1);
   /** What the piece with source `s` shows at `p`. */
   const shown = (p: number, s: number, c: number): number =>
     data[s * 4 + c]! + (light ? light[coarseOf(p) * 3 + c]! - light[coarseOf(s) * 3 + c]! : 0);
+  /** Steps one pixel from source `s` only when the neighbour stays in-bounds on the same row/col and is `FILL_KNOWN`. */
+  const stepSource = (s: number, step: number): number => {
+    const sx = s % width;
+    const sy = (s / width) | 0;
+    const nx = step === -1 ? sx - 1 : step === 1 ? sx + 1 : sx;
+    const ny = step === -width ? sy - 1 : step === width ? sy + 1 : sy;
+    if (nx < 0 || nx >= width || ny < 0 || ny >= height) return s;
+    const next = ny * width + nx;
+    return state[next] === FILL_KNOWN ? next : s;
+  };
   x0 = Math.max(0, x0 - 1); y0 = Math.max(0, y0 - 1); x1 = Math.min(width - 1, x1 + 1); y1 = Math.min(height - 1, y1 + 1);
   const bw = x1 - x0 + 1;
   const bh = y1 - y0 + 1;
@@ -1047,15 +1057,18 @@ function evenSeams(image: TextureFillImage, out: Uint8ClampedArray, state: Uint8
       const s = p + offset[p]!;
       if (state[q] === FILL_KNOWN) {
         const at = (((((q / width) | 0) - y0) / shrink) | 0) * w + ((((q % width) - x0) / shrink) | 0);
-        for (let c = 0; c < 3; c += 1) edge[at * 3 + c] = edge[at * 3 + c]! + data[q * 4 + c]! - shown(q, s + step, c);
+        const sNext = stepSource(s, step);
+        for (let c = 0; c < 3; c += 1) edge[at * 3 + c] = edge[at * 3 + c]! + data[q * 4 + c]! - shown(q, sNext, c);
         edgeCount[at] = edgeCount[at]! + 1;
       } else if (offset[q] !== offset[p] && side % 2 === 1) {
         const t = q + offset[q]!;
         const other = (((((q / width) | 0) - y0) / shrink) | 0) * w + ((((q % width) - x0) / shrink) | 0);
+        const sNext = stepSource(s, step);
+        const tPrev = stepSource(t, -step);
         for (let c = 0; c < 3; c += 1) {
           // Wanted step across the join: the mean of what each piece shows there. `push` carries what is missing.
           const here = shown(p, s, c), there = shown(q, t, c);
-          const wanted = (shown(q, s + step, c) - here + there - shown(p, t - step, c)) / 2;
+          const wanted = (shown(q, sNext, c) - here + there - shown(p, tPrev, c)) / 2;
           const missing = clamp(wanted - (there - here), -40, 40);
           push[cell * 3 + c] = push[cell * 3 + c]! - missing;
           push[other * 3 + c] = push[other * 3 + c]! + missing;
@@ -1067,7 +1080,13 @@ function evenSeams(image: TextureFillImage, out: Uint8ClampedArray, state: Uint8
   for (let k = 0; k < edgeCount.length; k += 1) if (edgeCount[k]! > 0) outline.push(k);
   if (outline.length === 0) {
     // Nothing known touches the hole, so there is no step to close.
-    for (let p = 0; p < state.length; p += 1) if (state[p] === FILL_HOLE) copyThrough(image, out, offset, coarse, p);
+    for (let p = 0; p < state.length; p += 1) if (state[p] === FILL_HOLE) {
+      if (coarse) copyThrough(image, out, offset, coarse, p);
+      else {
+        const s = p + offset[p]!;
+        for (let c = 0; c < 3; c += 1) out[p * 4 + c] = data[s * 4 + c]!;
+      }
+    }
     return;
   }
   const points = Int32Array.from(outline);
@@ -1105,14 +1124,14 @@ function evenSeams(image: TextureFillImage, out: Uint8ClampedArray, state: Uint8
   for (let y = y0; y <= y1; y += 1) {
     const gy = clamp((y - y0 + 0.5) / shrink - 0.5, 0, h - 1);
     const iy = gy | 0, jy = Math.min(iy + 1, h - 1), fy = gy - iy;
-    const lightRow = Math.min(y >> 1, coarse.height - 1) * coarse.width;
+    const lightRow = light && coarse ? Math.min(y >> 1, coarse.height - 1) * coarse.width : 0;
     for (let x = x0; x <= x1; x += 1) {
       const p = y * width + x;
       if (state[p] !== FILL_HOLE) continue;
       const gx = clamp((x - x0 + 0.5) / shrink - 0.5, 0, w - 1);
       const ix = gx | 0, jx = Math.min(ix + 1, w - 1), fx = gx - ix;
       const s = p + offset[p]!;
-      const here = light ? (lightRow + Math.min(x >> 1, coarse.width - 1)) * 3 : 0;
+      const here = light && coarse ? (lightRow + Math.min(x >> 1, coarse.width - 1)) * 3 : 0;
       const there = light ? coarseOf(s) * 3 : 0;
       for (let c = 0; c < 3; c += 1) {
         const top = membrane[(iy * w + ix) * 3 + c]! * (1 - fx) + membrane[(iy * w + jx) * 3 + c]! * fx;

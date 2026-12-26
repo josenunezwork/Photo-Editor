@@ -175,8 +175,10 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'segmentation-lazy/segmentation-worker-math.js': background('project Methods, marketplace batches and project families'),
   'segmentation-lazy/objectSegmentation.worker.js': onlineOnce(SEGMENTATION_MODEL),
   'segmentation-lazy/promptSegmentation.worker.js': onlineOnce(SEGMENTATION_MODEL),
+  'segmentation-lazy/migan.worker.js': onlineOnce(SEGMENTATION_MODEL),
   'segmentation-lazy/projectPhotoPrepObject.worker.js': onlineOnce(SEGMENTATION_MODEL),
   'segmentation-lazy/local-upscale.js': onlineOnce('on-device upscaling (its model needs the 2.8 MB runtime)'),
+  'segmentation-lazy/local-inpaint.js': onlineOnce(SEGMENTATION_MODEL),
   'worker-lazy/subjectCutout.worker.js': onlineOnce(SEGMENTATION_MODEL),
   'worker-lazy/upscale.worker.js': onlineOnce('on-device upscaling (its model needs the 2.8 MB runtime)'),
   // Not in the background with the rest of its root: 275 kB that only people who shoot RAW ever need.

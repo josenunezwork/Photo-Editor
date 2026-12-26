@@ -14,6 +14,9 @@ export const APPROVED_REMOTE_MODEL_ARTIFACTS: Readonly<Record<string, string>> =
     '80d668b19156c548f31a8c8eb3cc1da2127de36e24e96ef923467a1e54c99e76',
   'https://huggingface.co/litert-community/SAM2.1-Hiera-Tiny-Mask-Decoder/resolve/8378b56235cbf6e4d74b487c1536e528b0d8c017/prompt_encode_const.bin':
     'c1ac798f0cc0bd5e4b0dc94efe26f2f9dfe4d1d4cec141ab0350580ce7a48588',
+  // The on-device MI-GAN 512 fill model behind Content-Aware Fill, Ask's Remove and large Healing Brush strokes.
+  'https://huggingface.co/litert-community/MI-GAN-512-Places2-LiteRT/resolve/75d4375ae01baaf0451bd97a9034bd0c2ba1e6de/migan_fp16.tflite':
+    'ef53f8dca69e5ce29629441128322c4d9a0a527b2a043703e0ab497f2463c25f',
 });
 export const REMOTE_MODEL_ROOT = 'segmentation-lazy/';
 const REMOTE_MODEL_URL = /https?:\/\/[^\s"'`<>]+?\.(?:tflite|onnx|task|safetensors|bin)(?:[/?#][^\s"'`<>]*)?(?=$|[\s"'`<>])/gu;

@@ -8,6 +8,7 @@ import {
 } from '@/lib/automation/generalImage/capability/capabilityBrowserSandbox';
 import { PROMPT_OBJECT_MODEL } from '@/lib/segmentation/promptObjectModel';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
+import { MIGAN_MODEL } from '@/ui/canvas/segmentation-lazy/miganRuntime';
 import {
   AGENTIC_CONNECT_SOURCES,
   buildCspHeaderValue,
@@ -32,6 +33,7 @@ const MODEL_CONNECT_SOURCES = [
   'https://huggingface.co/litert-community/SAM2.1-Hiera-Tiny-Image-Encoder/resolve/d701df10082ef6bc9d5c47484070813578539df1/sam2_tiny_image_encoder_v2_fp16.tflite',
   'https://huggingface.co/litert-community/SAM2.1-Hiera-Tiny-Mask-Decoder/resolve/8378b56235cbf6e4d74b487c1536e528b0d8c017/sam2_tiny_mask_decoder_v2_fp16.tflite',
   'https://huggingface.co/litert-community/SAM2.1-Hiera-Tiny-Mask-Decoder/resolve/8378b56235cbf6e4d74b487c1536e528b0d8c017/prompt_encode_const.bin',
+  'https://huggingface.co/litert-community/MI-GAN-512-Places2-LiteRT/resolve/75d4375ae01baaf0451bd97a9034bd0c2ba1e6de/migan_fp16.tflite',
   'https://us.aws.cdn.hf.co',
 ];
 
@@ -58,6 +60,7 @@ describe('CSP build modes', () => {
     expect(MODEL_CONNECT_SOURCES.slice(1, 4)).toEqual([
       PROMPT_OBJECT_MODEL.files.encoder.url, PROMPT_OBJECT_MODEL.files.decoder.url, PROMPT_OBJECT_MODEL.files.promptConst.url,
     ]);
+    expect(MODEL_CONNECT_SOURCES[4]).toBe(MIGAN_MODEL.url);
     expect(STANDALONE_CONNECT_SOURCES).toEqual(["'self'", ...MODEL_CONNECT_SOURCES]);
     expect(buildCspHeaderValue('standalone')).not.toContain('openai');
     expect(buildCspHeaderValue('standalone')).not.toContain('supabase');
@@ -98,7 +101,7 @@ describe('CSP build modes', () => {
     // stay an enumeration of exact origins.
     const connect = cspDirectives('agentic').find((directive) => directive.name === 'connect-src');
     expect(connect?.values).not.toContain('https:');
-    expect(connect?.values).toHaveLength(9);
+    expect(connect?.values).toHaveLength(10);
   });
 
   it('leaves the standalone and hosted policies byte-identical when agentic exists', () => {
@@ -145,7 +148,7 @@ describe('CSP build modes', () => {
 });
 
 describe('first-use model download boundary', () => {
-  const pinned = Object.values(PROMPT_OBJECT_MODEL.files).map((file) => file.url);
+  const pinned = [...Object.values(PROMPT_OBJECT_MODEL.files).map((file) => file.url), MIGAN_MODEL.url!];
 
   it('lets the browser fetch exactly the pinned object-selector files and follow their CDN redirect', () => {
     for (const url of pinned) expect(connectAllows(STANDALONE_CONNECT_SOURCES, url), url).toBe(true);

@@ -9,6 +9,8 @@ export type SelectionFillOutcome =
 export interface SelectionFillRunOptions {
   readonly signal: AbortSignal;
   readonly onProgress?: (fraction: number) => void;
+  /** When false (e.g. live dialog preview), never prompts or downloads the fill model; uses cached weights or classical fill. */
+  readonly mayAsk?: boolean;
 }
 
 /**

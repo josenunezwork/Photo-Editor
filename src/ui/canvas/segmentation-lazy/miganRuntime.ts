@@ -1,10 +1,16 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { RgbCrop } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { MiganInpaintPort } from '@/lib/automation/generalImage/sources/miganSource';
+import { MIGAN_MODEL_BYTES } from '@/lib/segmentation/miganModelFacts';
 import { isModelStartFailure } from '@/lib/segmentation/modelStart';
 import { createLiteRtWorker, loadWasmOnce } from './createLiteRtWorker';
 import { browserUrl, type LiteRtModule } from './localSegmentationRuntime';
 import { LOCAL_MODEL_CACHE } from './objectSegmentationRuntime';
+
+export interface MiganDownloadProgress {
+  readonly loaded: number;
+  readonly total: number;
+}
 
 interface Disposable { delete(): void }
 interface MiganTensor extends Disposable { data(): Promise<Float32Array | Uint8Array | Int32Array> }
@@ -44,14 +50,15 @@ export interface MiganModelDescriptor {
 }
 
 export const MIGAN_MODEL: MiganModelDescriptor = /* @__PURE__ */ Object.freeze({
-  id: 'migan-512-litert-v1',
-  fileName: 'migan-512.tflite',
-  url: null,
-  byteLength: 0,
-  sha256: '',
+  id: 'migan-512-places2-fp16-v1',
+  fileName: 'migan_fp16.tflite',
+  /** Revision-pinned LiteRT export (verified inputs `[1, 4, 512, 512]` NCHW, outputs `[1, 3, 512, 512]` NCHW float32). */
+  url: 'https://huggingface.co/litert-community/MI-GAN-512-Places2-LiteRT/resolve/75d4375ae01baaf0451bd97a9034bd0c2ba1e6de/migan_fp16.tflite',
+  byteLength: MIGAN_MODEL_BYTES,
+  sha256: 'ef53f8dca69e5ce29629441128322c4d9a0a527b2a043703e0ab497f2463c25f',
   licence: 'MIT',
   size: MIGAN_SIZE,
-  layout: 'nhwc',
+  layout: 'nchw',
 });
 
 const SHA256_HEX = /^[0-9a-f]{64}$/;
@@ -60,7 +67,15 @@ const ALLOWED_OFFICIAL_PREFIXES: readonly string[] = Object.freeze([
   'https://github.com/Picsart-AI-Research/MI-GAN/',
   'https://raw.githubusercontent.com/Picsart-AI-Research/MI-GAN/',
   'https://huggingface.co/Picsart-AI-Research/',
+  'https://huggingface.co/litert-community/MI-GAN-512-Places2-LiteRT/',
 ]);
+
+export class MiganModelNotAllowedError extends Error {
+  constructor(message = 'The on-device MI-GAN model is not cached and its download has not been allowed.') {
+    super(message);
+    this.name = 'MiganModelNotAllowedError';
+  }
+}
 
 export class MiganModelUnpinnedError extends Error {
   constructor(message = 'The on-device MI-GAN model does not have a pinned URL and SHA-256 hash yet.') {
@@ -83,7 +98,7 @@ export class MiganWebGpuUnavailableError extends Error {
   }
 }
 
-export type MiganWorkerErrorCode = 'unpinned' | 'corrupt' | 'webgpu-unavailable' | 'failed';
+export type MiganWorkerErrorCode = 'unpinned' | 'not-allowed' | 'corrupt' | 'webgpu-unavailable' | 'failed';
 
 export type MiganWorkerRequest =
   | Readonly<{
@@ -93,6 +108,8 @@ export type MiganWorkerRequest =
       model: MiganModelDescriptor;
       crop: { readonly width: number; readonly height: number; readonly data: Uint8Array };
       hole: Uint8Array;
+      /** Must be explicitly true to download uncached weights; defaults to fail-closed cache-only. */
+      mayDownload?: boolean;
     }>
   | Readonly<{ kind: 'cancel'; id: number }>
   | Readonly<{ kind: 'release'; id: number }>;
@@ -179,12 +196,67 @@ export interface LoadMiganModelBytesOptions {
   readonly caches?: Pick<CacheStorage, 'open'> | null;
   readonly signal?: AbortSignal;
   readonly baseHref?: string;
+  /** Must be explicitly `true` to fetch uncached weights; omitted or `false` reads Cache Storage only and throws `MiganModelNotAllowedError` with zero fetch. */
+  readonly mayDownload?: boolean;
+  /** Streaming progress during a network download (never called for a verified cache hit). */
+  readonly onProgress?: (progress: MiganDownloadProgress) => void;
+}
+
+const PROGRESS_STEP = 256 * 1024;
+
+/** True when an entry for the pinned model URL already sits in Cache Storage. Never fetches. */
+export async function isMiganModelCached(options: Pick<LoadMiganModelBytesOptions, 'model' | 'caches' | 'baseHref'> = {}): Promise<boolean> {
+  const model = options.model ?? MIGAN_MODEL;
+  if (!isPinnedMiganModel(model)) return false;
+  const url = validateMiganModelUrl(model.url, options.baseHref);
+  const cache = await openModelCache(options.caches);
+  if (!cache) return false;
+  return Boolean(await cache.match(url).catch(() => undefined));
+}
+
+async function readMiganBody(response: Response, total: number, onProgress?: (progress: MiganDownloadProgress) => void): Promise<Uint8Array<ArrayBuffer>> {
+  const contentLength = response.headers.get('content-length');
+  if (contentLength !== null && /^\s*\d+\s*$/.test(contentLength)) {
+    const declared = Number(contentLength);
+    if (!Number.isSafeInteger(declared) || declared > total + Math.ceil(total / 100) + 1024) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new MiganModelCorruptError();
+    }
+  }
+  onProgress?.({ loaded: 0, total });
+  if (!response.body) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > total) throw new MiganModelCorruptError();
+    onProgress?.({ loaded: bytes.byteLength, total });
+    return bytes;
+  }
+  const bytes = new Uint8Array(total);
+  const reader = response.body.getReader();
+  let loaded = 0;
+  let reported = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (loaded + value.byteLength > total) {
+      await reader.cancel().catch(() => undefined);
+      throw new MiganModelCorruptError();
+    }
+    bytes.set(value, loaded);
+    loaded += value.byteLength;
+    if (onProgress && (loaded - reported >= PROGRESS_STEP || loaded >= total)) {
+      reported = loaded;
+      onProgress({ loaded, total });
+    }
+  }
+  if (onProgress && loaded !== reported) onProgress({ loaded, total });
+  return loaded === total ? bytes : bytes.slice(0, loaded);
 }
 
 /**
  * Lazy-loads MI-GAN weights with pinned SHA-256 verification and Cache Storage caching.
  * - Unpinned descriptors throw `MiganModelUnpinnedError` without calling `fetch`.
  * - Cached copies are re-hashed on every load; corrupt cache entries are deleted before re-fetching.
+ * - When `mayDownload === false`, throws `MiganModelNotAllowedError` instead of fetching.
  * - Downloaded bytes are verified against `byteLength` and `sha256` before caching; corrupt downloads
  *   throw `MiganModelCorruptError` and are never written to cache.
  */
@@ -206,6 +278,10 @@ export async function loadMiganModelBytes(options: LoadMiganModelBytesOptions = 
     }
   }
 
+  if (options.mayDownload !== true) {
+    throw new MiganModelNotAllowedError();
+  }
+
   options.signal?.throwIfAborted();
   const response = await (options.fetch ?? fetch)(url, {
     method: 'GET',
@@ -218,7 +294,7 @@ export async function loadMiganModelBytes(options: LoadMiganModelBytesOptions = 
   if (!response.ok) {
     throw new Error(`The on-device MI-GAN model could not be downloaded (${response.status}).`);
   }
-  const bytes = new Uint8Array(await response.arrayBuffer());
+  const bytes = await readMiganBody(response, model.byteLength, options.onProgress);
   if (!await bytesMatchModel(bytes, model)) {
     throw new MiganModelCorruptError();
   }
@@ -371,14 +447,21 @@ export function postprocessMiganOutput(
   return out;
 }
 
+export interface MiganInpaintCallOptions {
+  readonly mayDownload?: boolean;
+  readonly onDownloadProgress?: (progress: MiganDownloadProgress) => void;
+}
+
 export interface MiganLiteRtRuntimeOptions {
   readonly model?: MiganModelDescriptor;
   readonly wasmUrl?: string;
   readonly loadModule?: () => Promise<LiteRtModule>;
-  readonly loadModelBytes?: (signal?: AbortSignal) => Promise<Uint8Array>;
+  readonly loadModelBytes?: (signal?: AbortSignal, callOptions?: MiganInpaintCallOptions) => Promise<Uint8Array>;
   readonly fetch?: typeof fetch;
   readonly caches?: Pick<CacheStorage, 'open'> | null;
   readonly idleReleaseMs?: number;
+  readonly mayDownload?: boolean;
+  readonly onDownloadProgress?: (progress: MiganDownloadProgress) => void;
 }
 
 interface CompiledMiganState {
@@ -419,19 +502,23 @@ export class MiganLiteRtRuntime implements MiganInpaintPort {
     (this.idleTimer as unknown as { unref?: () => void }).unref?.();
   }
 
-  private ready(signal?: AbortSignal): Promise<CompiledMiganState> {
+  private ready(signal?: AbortSignal, callOptions?: MiganInpaintCallOptions): Promise<CompiledMiganState> {
     if (this.disposed) return Promise.reject(new Error('MI-GAN runtime is disposed.'));
     if (this.compiled) return this.compiled;
     const descriptor = this.options.model ?? MIGAN_MODEL;
+    const mayDownload = (callOptions?.mayDownload ?? this.options.mayDownload) === true;
+    const onProgress = callOptions?.onDownloadProgress ?? this.options.onDownloadProgress;
     const pending = (async (): Promise<CompiledMiganState> => {
       signal?.throwIfAborted();
       // Validate pin / load weights first so an unpinned model never even starts the LiteRT WASM runtime.
       const bytes = this.options.loadModelBytes
-        ? await this.options.loadModelBytes(signal)
+        ? await this.options.loadModelBytes(signal, callOptions)
         : await loadMiganModelBytes({
             model: descriptor,
+            mayDownload,
             ...(this.options.fetch ? { fetch: this.options.fetch } : {}),
             ...(this.options.caches !== undefined ? { caches: this.options.caches } : {}),
+            ...(onProgress ? { onProgress } : {}),
             ...(signal ? { signal } : {}),
           });
       signal?.throwIfAborted();
@@ -460,11 +547,11 @@ export class MiganLiteRtRuntime implements MiganInpaintPort {
     return pending;
   }
 
-  inpaint(crop: RgbCrop, hole: Uint8Array, signal?: AbortSignal): Promise<RgbCrop> {
+  inpaint(crop: RgbCrop, hole: Uint8Array, signal?: AbortSignal, callOptions?: MiganInpaintCallOptions): Promise<RgbCrop> {
     const work = async (): Promise<RgbCrop> => {
       signal?.throwIfAborted();
       this.clearIdleTimer();
-      const state = await this.ready(signal);
+      const state = await this.ready(signal, callOptions);
       signal?.throwIfAborted();
       const { descriptor, module, model } = state;
       const inputData = preprocessForMigan(crop.data, hole, crop.width, crop.height, descriptor.layout, descriptor.size);
@@ -515,6 +602,7 @@ export class MiganLiteRtRuntime implements MiganInpaintPort {
 
 function workerErrorFromReply(code: MiganWorkerErrorCode, message: string): Error {
   if (code === 'unpinned') return new MiganModelUnpinnedError(message);
+  if (code === 'not-allowed') return new MiganModelNotAllowedError(message);
   if (code === 'corrupt') return new MiganModelCorruptError(message);
   if (code === 'webgpu-unavailable') return new MiganWebGpuUnavailableError(message);
   return new Error(message);
@@ -537,6 +625,7 @@ export class MiganWorkerClient implements MiganInpaintPort {
     private readonly createWorker: () => Promise<MiganWorkerLike> | MiganWorkerLike,
     private readonly resolveWasmUrl: () => string,
     private readonly model: MiganModelDescriptor = MIGAN_MODEL,
+    private readonly mayDownload = false,
   ) {}
 
   private async started(): Promise<MiganWorkerLike> {
@@ -608,6 +697,7 @@ export class MiganWorkerClient implements MiganInpaintPort {
             model: this.model,
             crop: { width: crop.width, height: crop.height, data: cropBytes },
             hole: holeBytes,
+            mayDownload: this.mayDownload,
           } satisfies MiganWorkerRequest,
           [cropBytes.buffer, holeBytes.buffer],
         );

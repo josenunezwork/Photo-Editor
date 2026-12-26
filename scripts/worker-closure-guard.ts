@@ -129,6 +129,7 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'agent-lazy/subjectCutoutFull.worker': 7 * KB,
   'segmentation-lazy/objectSegmentation.worker': 208 * KB,
   'segmentation-lazy/promptSegmentation.worker': 208 * KB,
+  'segmentation-lazy/migan.worker': 220 * KB,
   'worker-lazy/areaMask.worker': 5 * KB,
   'worker-lazy/askStarterThumbnailEncode.worker': 4 * KB,
   'worker-lazy/codec-worker-decode': 49 * KB,
