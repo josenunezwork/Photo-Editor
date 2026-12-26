@@ -14,10 +14,11 @@ function tailByte(histogram: Uint32Array, allowedClip: number): number {
 }
 
 /**
- * Creative Looks tolerate tiny specular white glints, sunlit clouds, and pure-white studio backdrops rolling off while
- * still capping temperature and tint against the 95th-percentile non-specular subject highlight so pale skin and bright
- * product surfaces do not clip to 255.
+ * Creative Looks ignore neutral specular glints and pure-white studio backdrops, and only relax near-clipped
+ * sky/glare highlights down to a 237 ceiling so bright non-specular skin and product highlights never clip to 255.
  */
+const LOOK_HIGHLIGHT_FLOOR = 237;
+
 function lookHighlightStatistics(sample: LookPhotoSample, statistics: PhotoStatistics): PhotoStatistics {
   const { data } = sample;
   const pixels = data.length / 4;
@@ -40,13 +41,17 @@ function lookHighlightStatistics(sample: LookPhotoSample, statistics: PhotoStati
     if (b < 255) blueHist[b]! += 1;
   }
   if (nonSpecularCount < Math.max(8, Math.floor(statistics.sampleCount * 0.05))) return statistics;
-  const singleTail = Math.floor(nonSpecularCount * 0.05);
-  const dualTail = Math.floor(nonSpecularCount * 0.025);
+  const strictSingle = Math.floor(nonSpecularCount * 0.011);
+  const strictDual = Math.floor(nonSpecularCount * 0.0055);
+  const relaxedSingle = Math.floor(nonSpecularCount * 0.05);
+  const relaxedDual = Math.floor(nonSpecularCount * 0.025);
+  const ceiling = (orig: number | undefined, hist: Uint32Array, strict: number, relaxed: number) =>
+    Math.min(orig ?? 255, tailByte(hist, strict), Math.max(LOOK_HIGHLIGHT_FLOOR, tailByte(hist, relaxed)));
   return {
     ...statistics,
-    safeHighlightByte: Math.min(statistics.safeHighlightByte ?? 255, tailByte(maxHist, dualTail)),
-    safeRedHighlightByte: Math.min(statistics.safeRedHighlightByte ?? 255, tailByte(redHist, singleTail)),
-    safeBlueHighlightByte: Math.min(statistics.safeBlueHighlightByte ?? 255, tailByte(blueHist, singleTail)),
+    safeHighlightByte: ceiling(statistics.safeHighlightByte, maxHist, strictDual, relaxedDual),
+    safeRedHighlightByte: ceiling(statistics.safeRedHighlightByte, redHist, strictSingle, relaxedSingle),
+    safeBlueHighlightByte: ceiling(statistics.safeBlueHighlightByte, blueHist, strictSingle, relaxedSingle),
   };
 }
 

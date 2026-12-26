@@ -122,4 +122,13 @@ it('shrinks 1024 px neighbour-op samples before measuring Look adaptation and ne
   }
   const alpineAdapt = lookPhotoAdaptation({ width: 64, height: 64, data: alpine })!;
   expect(alpineAdapt.safeTemperaturePermille(500, 100)).toBe(500);
+
+  // Small bright non-specular portrait skin highlights (~3% of frame) keep strict highlight protection instead of blasting to +50%.
+  const portrait = new Uint8Array(64 * 64 * 4);
+  for (let i = 0; i < 64 * 64; i += 1) {
+    const cheek = i < 120; // ~3% bright warm skin highlight against a darker backdrop
+    portrait[i * 4] = cheek ? 235 : 150; portrait[i * 4 + 1] = cheek ? 195 : 110; portrait[i * 4 + 2] = cheek ? 175 : 90; portrait[i * 4 + 3] = 255;
+  }
+  const portraitAdapt = lookPhotoAdaptation({ width: 64, height: 64, data: portrait })!;
+  expect(portraitAdapt.safeTemperaturePermille(500, 100)).toBeLessThan(300);
 });
