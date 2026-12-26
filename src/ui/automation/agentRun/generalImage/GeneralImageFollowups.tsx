@@ -27,12 +27,14 @@ export function GeneralImageFollowups({
   imageSpentMicros = null,
   framed = false,
   agyPlan = false,
+  onePicture = false,
 }: Readonly<{ session: Followups; keptUndone?: boolean; paidHoldSummary?: string | null; imageSpentMicros?: number | null; framed?: boolean;
-  /** Whether this task's pictures used the person's Antigravity, where the app sees only what it charged itself. */ agyPlan?: boolean }>) {
+  /** Whether this task's pictures used the person's Antigravity, where the app sees only what it charged itself. */ agyPlan?: boolean;
+  /** One picture made from the person's words: every offer here is a planner's pass at a planner's price, so only the notice stays. */ onePicture?: boolean }>) {
   const state: GeneralImageFollowupOfferState = session.snapshot();
   const strengthDraft = useStrengthDraft(session, state.busy);
-  if (!state.count) return null;
-  const routeOffered = state.imageRouteAvailable === true;
+  if (!state.count || (onePicture && !state.notice)) return null;
+  const routeOffered = !onePicture && state.imageRouteAvailable === true;
   const contextual = /\b(remove|erase|clean up)\b/iu.test(state.goal) ? COPY.removal
     : /\b(replace|change|swap)\b[^.!?;]*\bbackground\b/iu.test(state.goal) ? COPY.background
       : /\b(add|adjust|soften|relight|brighten)\b[^.!?;]*\b(light|lighting|sunlight|rays|beams)\b|\brelight\b/iu.test(state.goal) ? COPY.lighting : COPY.detail;

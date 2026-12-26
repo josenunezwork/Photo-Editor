@@ -1,3 +1,4 @@
+import type { DirectPictureRequest } from '@/lib/automation/generalImage/directPictureProtocol';
 import { generalImageReceiptFromResult } from '@/lib/automation/generalImage/imageReceipt';
 import { imageProviderRefusalOfReason } from '@/lib/automation/generalImage/imageProviderRefusal';
 import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
@@ -11,7 +12,9 @@ import { nearMissSlotFits, paidTurnSlotFor, plannedExtraSlotHolds, type PaidTurn
 import { SourceUnavailableError } from '@/lib/automation/generalImage/sources/types';
 import { SPEND_LEDGER_UNREADABLE_MESSAGE, SPEND_RECORD_BLOCKED, isSpendRecordBlockedMessage, effectiveSpendCallChargedMicros, effectiveSpendCallOverageMicros } from '@/lib/automation/generalImage/spendLedgerProtocol';
 import type {
+  GeneralImageImageEditDispatchListener,
   GeneralImageImageReceipt,
+  GeneralImagePartialPreviewListener,
   GeneralImageSpendCallEntry,
   GeneralImageSpendLedgerHealth,
   GeneralImageSpendLedgerSnapshot,
@@ -78,6 +81,19 @@ const REFUSED_PICTURE_REASONS: ReadonlySet<string> = new Set(['overlay-structure
  * worst-case hold; `nearMiss` marks the near-miss slot, which only a removal's marked second try takes.
  */
 type TurnSlot = Readonly<{ turn: number; extraHoldMicros: number | null; nearMiss?: true }>;
+
+/** What the caller of a paid call brings: its life, the request it shows, and what it does with the picture. */
+export interface PaidImageRun<Result, RequestToken> {
+  readonly signal: AbortSignal;
+  readonly live: () => boolean;
+  readonly begin: (reservedMicros: number) => RequestToken;
+  readonly end: (token: RequestToken) => void;
+  readonly onDelivered: (result: Awaited<ReturnType<GeneralImageWorkerPort['imageEdit']>>) => Result;
+  /** A removal's marked second try (second draft or near-miss call); `secondTrySlot` says which slot it may take. */
+  readonly nearMiss?: boolean;
+  /** The caller shows a paid picture a check doubts beside that doubt; without it the engine refuses such a picture. */
+  readonly showDoubts?: boolean;
+}
 
 interface InFlightImageEdit {
   readonly assignmentId: string | null;
@@ -623,29 +639,65 @@ export function createGeneralImageSpendLedger(
     return paidTurnSlotFor(turnSlots(), holdMicros);
   }
 
-  async function dispatchImageEdit<Result, RequestToken>(
-    request: Parameters<GeneralImageWorkerPort['imageEdit']>[0],
-    run: {
-      readonly signal: AbortSignal;
-      readonly live: () => boolean;
-      readonly begin: (reservedMicros: number) => RequestToken;
-      readonly end: (token: RequestToken) => void;
-      readonly onDelivered: (result: Awaited<ReturnType<GeneralImageWorkerPort['imageEdit']>>) => Result;
-      /** A removal's marked second try (second draft or near-miss call); `secondTrySlot` says which slot it may take. */
-      readonly nearMiss?: boolean;
-    },
+  function dispatchImageEdit<Result, RequestToken>(
+    request: Parameters<GeneralImageWorkerPort['imageEdit']>[0], run: PaidImageRun<Result, RequestToken>,
+  ): Promise<Result> {
+    return dispatchPaidCall({
+      holdMicros: request.maxCostMicros,
+      imageService: request.imageService,
+      references: request.approvedReferenceDigests ?? [],
+      // The last look at what leaves. The route asks the same question earlier; one that did not is stopped here, unreserved.
+      admit() { if (ports.needsWholePhotoClick?.(request)) throw new WholePhotoConsentRequiredError(); },
+      mayTakeSlot: () => request.cropOnly === true || wholePhotoMayTakeSlot(request.imageService, state.turnFirstFree),
+      send: (signal, onPartial, onDispatch) => worker.imageEdit(request, signal, onPartial, onDispatch,
+        { ...(run.nearMiss === true ? { refuseRepeat: true as const } : {}), run: `${request.intentEpoch ?? 0}-${turnSequence}`,
+          ...(run.showDoubts === true ? { showDoubts: true as const } : {}) }),
+    }, run);
+  }
+
+  /**
+   * The one call of a direct picture (`directPictureRun.ts`). The person's press for it is already with the engine, which
+   * refuses the call without it; here it takes the turn's first place, under the hold its card showed, and no other.
+   */
+  async function dispatchDirectPicture<Result, RequestToken>(request: DirectPictureRequest, run: PaidImageRun<Result, RequestToken>): Promise<Result> {
+    let answered: unknown;
+    try {
+      return await dispatchPaidCall({
+        holdMicros: request.maxCostMicros,
+        imageService: request.imageService,
+        references: [],
+        admit() { if (!worker.directPicture) throw new GeneralImageImageServiceError('input', 'notSent'); },
+        mayTakeSlot: () => state.turnFirstFree,
+        send: signal => worker.directPicture!(request, signal).catch((error: unknown) => { answered = error; throw error; }),
+      }, run);
+    } catch (error) {
+      // The run says in its own line what the service answered, so it gets that and not the planner's version of it.
+      throw answered ?? error;
+    }
+  }
+
+  async function dispatchPaidCall<Result, RequestToken>(
+    call: Readonly<{
+      holdMicros: number;
+      imageService: Parameters<GeneralImageWorkerPort['imageEdit']>[0]['imageService'];
+      references: readonly string[];
+      /** Throws when the person has not agreed to what this call would send. */
+      admit: () => void;
+      mayTakeSlot: () => boolean;
+      send: (signal: AbortSignal, onPartial: GeneralImagePartialPreviewListener, onDispatch: GeneralImageImageEditDispatchListener) => ReturnType<GeneralImageWorkerPort['imageEdit']>;
+    }>,
+    run: PaidImageRun<Result, RequestToken>,
   ): Promise<Result> {
     const { signal, onDelivered } = run;
-    const reserved = request.maxCostMicros;
-    const approvedReferenceDigests = request.approvedReferenceDigests ?? [];
+    const reserved = call.holdMicros;
+    const approvedReferenceDigests = call.references;
     // Stopped while this call was being prepared: nothing is reserved, and the stopped view keeps its settlement.
     if (!run.live() || signal.aborted) throw new Error('Generative source stopped before dispatch.');
-    // The last look at what leaves. The route asks the same question earlier; one that did not is stopped here, unreserved.
-    if (ports.needsWholePhotoClick?.(request)) throw new WholePhotoConsentRequiredError();
+    call.admit();
     // The reservation point: a call that fits no free slot of the turn is refused here, unsent and unreserved,
     // even if a route did not ask first. The first call must fit the hold shown for it; a later call an extra slot's hold.
     // A removal's marked second try has its own rule (`secondTrySlot`); every other call never sees the near-miss slot.
-    const freeSlot = state.turnPaidImageCalls >= state.turnPaidImageCallLimit || request.cropOnly !== true && !wholePhotoMayTakeSlot(request.imageService, state.turnFirstFree) ? null
+    const freeSlot = state.turnPaidImageCalls >= state.turnPaidImageCallLimit || !call.mayTakeSlot() ? null
       : run.nearMiss === true ? secondTrySlot(reserved)
         : paidTurnSlotFor(turnSlots(), reserved);
     if (freeSlot === null) {
@@ -692,8 +744,7 @@ export function createGeneralImageSpendLedger(
       throw new Error('Generative source stopped before dispatch.');
     }
     try {
-      const editPromise = worker.imageEdit(
-        request,
+      const editPromise = call.send(
         inFlight.callAbort.signal,
         partial => {
           if (ownsImageRun()) {
@@ -704,7 +755,6 @@ export function createGeneralImageSpendLedger(
         dispatch => {
           if (ownsImageRun()) ports.set({ imageEditDispatch: dispatch });
         },
-        { ...(run.nearMiss === true ? { refuseRepeat: true as const } : {}), run: `${request.intentEpoch ?? 0}-${turnSequence}` },
       );
       let detachedOnStop = false;
       const service = await new Promise<Awaited<typeof editPromise> | null>((resolve, reject) => {
@@ -718,7 +768,7 @@ export function createGeneralImageSpendLedger(
           value => {
             signal.removeEventListener('abort', onAbort);
             // A picture came, so what this service answered last no longer stands, whether or not the turn was stopped.
-            if (request.imageService) restPictures(request.imageService.provider, null);
+            if (call.imageService) restPictures(call.imageService.provider, null);
             if (detachedOnStop) {
               try {
                 const validCharge =
@@ -1288,6 +1338,7 @@ export function createGeneralImageSpendLedger(
       clearOpenImageCalls(true);
     },
     dispatchImageEdit,
+    dispatchDirectPicture,
     applyWorkerLedger,
     startLedgerPoll,
     syncFromWorkerLedger,
