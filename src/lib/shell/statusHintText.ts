@@ -151,7 +151,7 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
   }
 
   if (context.findingCables) {
-    return 'Find Cables and Wires is open, Esc closes it.';
+    return 'Click a line to leave it out, drag to add one, Esc closes.';
   }
 
   // Quick mask changes what a stroke means, so it outranks every per-tool

@@ -683,6 +683,11 @@ function evaluateCandidate(
     a * scaleGap + prependedLen,
     b * scaleGap + prependedLen,
   ]);
+  const totalRawGapLen = rawGaps.reduce((sum, [a, b]) => sum + Math.max(0, b - a), 0);
+  // Real occluded cables bridge 1-3 poles or branches; railings stitched across many posts/people are not cables.
+  if (rawGaps.length >= 5 || (rawGaps.length >= 4 && totalRawGapLen > length * 0.14) || totalRawGapLen > length * 0.32) {
+    return null;
+  }
   const inRawGap = (dist: number) => rawGaps.some(([a, b]) => dist >= a - 2 && dist <= b + 2);
 
   const evalStep = Math.max(4, Math.round(length / 84));
@@ -752,7 +757,7 @@ function evaluateCandidate(
     const wlLs: number[] = [], wlAs: number[] = [], wlBs: number[] = [];
     const wrLs: number[] = [], wrAs: number[] = [], wrBs: number[] = [];
     for (let k = 0; k < 5; k += 1) {
-      const d = wideBase * (0.70 + 0.20 * k);
+      const d = wideBase * (0.55 + 0.20 * k);
       const lp = fullPixelLab(image, st.x - nm.x * d, st.y - nm.y * d);
       if (lp[3]) { wlLs.push(lp[0]); wlAs.push(lp[1]); wlBs.push(lp[2]); }
       const rp = fullPixelLab(image, st.x + nm.x * d, st.y + nm.y * d);
@@ -980,8 +985,8 @@ function evaluateCandidate(
   const medContrast = medianOf(contrasts);
   const medRelContrast = medianOf(relContrasts);
   const medSym = medianOf(symRatios);
-  const medWideSym = wideSymRatios.length >= 4 ? medianOf(wideSymRatios) : medSym;
-  const medShoulder = shoulderRatios.length >= 4 ? medianOf(shoulderRatios) : 0;
+  const medWideSym = wideSymRatios.length >= 2 ? medianOf(wideSymRatios) : medSym;
+  const medShoulder = shoulderRatios.length >= 2 ? medianOf(shoulderRatios) : 0;
   const medEdgeSym = edgeSymRatios.length >= 4 ? medianOf(edgeSymRatios) : 0.6;
   const medDipole = medianOf(dipoleRatios);
   const medBgParallel = bgParallelRatios.length >= 4 ? medianOf(bgParallelRatios) : 0;
@@ -1035,12 +1040,16 @@ function evaluateCandidate(
   let borderEnds = 0;
   let sameThingEnds = 0;
   let perpJunctions = 0;
+  const borderSides: string[] = [];
 
   for (const atEnd of [0, 1] as const) {
     const { pt, dx, dy } = endTangent(pts, atEnd);
-    const onBorder = pt.x <= borderMargin || pt.x >= W - 1 - borderMargin || pt.y <= borderMargin || pt.y >= H - 1 - borderMargin;
+    const onH = pt.x <= borderMargin ? 'L' : pt.x >= W - 1 - borderMargin ? 'R' : '';
+    const onV = pt.y <= borderMargin ? 'T' : pt.y >= H - 1 - borderMargin ? 'B' : '';
+    const onBorder = onH !== '' || onV !== '';
     if (onBorder) {
       borderEnds += 1;
+      borderSides.push(onH || onV);
       continue;
     }
     const pnx = -dy, pny = dx;
@@ -1086,12 +1095,19 @@ function evaluateCandidate(
     if (perpHits >= 4) perpJunctions += 1;
   }
 
+  // Short corner-clipping edges (countertops, table corners, cushion rims cutting a corner triangle)
+  // must not inherit full-span wire privileges or bypass surface/shoulder checks.
+  const isAdjacentCorner = borderSides.length === 2
+    && ((borderSides[0] === 'L' || borderSides[0] === 'R') !== (borderSides[1] === 'L' || borderSides[1] === 'R'));
+  const isShortCornerClip = isAdjacentCorner && length < maxDim * 0.30;
+  const effBorderEnds = isShortCornerClip ? 1 : borderEnds;
+
   // Hard rejections grounded in image physics:
   const aspect = length / medWidth;
-  if (medWideSym > 0.85 && borderEnds < 2) return null;
+  if (medWideSym > 0.85 && effBorderEnds < 2) return null;
   if (medWideSym > 1.15) return null;
   // Wide ambient-occlusion shoulder: crevice, contact shadow, earpad crease, bevel (real cables have shoulder <= 0.05).
-  if (medShoulder > 0.16 && borderEnds < 2) return null;
+  if (medShoulder > 0.22 || (medShoulder > 0.16 && effBorderEnds < 2)) return null;
   // Short interior monotonic arc (mug/candle/plate/lamp base rims).
   const isTightInteriorArc = borderEnds === 0 && length < maxDim * 0.32 && Math.abs(signedTurn) > 0.48 && straightness < 0.985;
   if (isTightInteriorArc) return null;
@@ -1145,9 +1161,9 @@ function evaluateCandidate(
     clamp01(sSmooth);
 
   // Border-exiting lines and very long spans score higher; short stubs and interior object strokes are penalized.
-  if (borderEnds === 2) score = Math.min(1, score + 0.18);
-  else if (borderEnds === 1 && length >= maxDim * 0.16) score = Math.min(1, score + 0.09);
-  else if (borderEnds === 1) score -= 0.06;
+  if (effBorderEnds === 2) score = Math.min(1, score + 0.18);
+  else if (effBorderEnds === 1 && length >= maxDim * 0.16) score = Math.min(1, score + 0.09);
+  else if (effBorderEnds === 1) score -= 0.06;
   else if (length < maxDim * 0.16) score -= 0.28;
   else if (length < maxDim * 0.34) score -= 0.18;
   else if (aspect < 34) score -= 0.10;

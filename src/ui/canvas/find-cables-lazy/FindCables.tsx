@@ -323,6 +323,15 @@ function FindCablesOverlay({
     const reach = Math.max(8, Math.min(22, Math.round(12 / Math.max(0.25, viewport.zoom))));
     const pad = reach + 34;
     const id = `manual-${manualSeq.current++}`;
+    const rawFallback = (): CableFind => ({
+      id,
+      points: [...strokePoints],
+      widths: strokePoints.map(() => 6),
+      width: 6,
+      length: Math.round(rawLen),
+      score: 1,
+      manual: true,
+    });
 
     try {
       const strokeChunks = splitStrokeForSnap(strokePoints);
@@ -357,29 +366,9 @@ function FindCablesOverlay({
         ? await snapManualCableInWorker(id, w, h, reach, strokePoints, transfers, controller.signal)
         : null;
       if (controller.signal.aborted) return;
-
-      const added: CableFind = snapped ?? {
-        id,
-        points: [...strokePoints],
-        widths: strokePoints.map(() => 6),
-        width: 6,
-        length: Math.round(rawLen),
-        score: 1,
-        manual: true,
-      };
-      setFinds((prev) => [...prev, added]);
+      setFinds((prev) => [...prev, snapped ?? rawFallback()]);
     } catch {
-      if (!controller.signal.aborted) {
-        setFinds((prev) => [...prev, {
-          id,
-          points: [...strokePoints],
-          widths: strokePoints.map(() => 6),
-          width: 6,
-          length: Math.round(rawLen),
-          score: 1,
-          manual: true,
-        }]);
-      }
+      if (!controller.signal.aborted) setFinds((prev) => [...prev, rawFallback()]);
     } finally {
       if (!controller.signal.aborted) setDrawingPoints(null);
     }
@@ -622,7 +611,7 @@ function FindCablesOverlay({
             {ready && pointed ? <span className="sr-only">{COPY.at(shown.indexOf(pointed) + 1, shown.length, !leftOut.has(pointed.id))}</span> : null}
           </span>
           {ready && hasAutoFinds ? (
-            <span className="flex items-center gap-2 text-secondary">
+            <span className="ml-1.5 flex items-center gap-2 text-secondary">
               <span aria-hidden="true">{COPY.sure}</span>
               <span className="w-32">
                 <Slider
@@ -655,7 +644,6 @@ function FindCablesOverlay({
             </button>
           ) : null}
         </div>
-        {ready && shown.length > 0 ? <p className="w-full px-2 pb-1 text-[11px] leading-4 text-secondary">{COPY.dragHint}</p> : null}
       </div>
     </>
   );

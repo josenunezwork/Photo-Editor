@@ -17,7 +17,6 @@ export const FIND_CABLES_COPY = {
   instructions: 'Cables and wires found on the photo. Click a line to leave it out, drag along a missed one to add it, Arrow keys step between lines, Delete leaves one out, Enter removes the rest, Escape closes.',
   leave: 'Click to leave out',
   take: 'Click to remove too',
-  dragHint: 'Drag along a missed line to add it',
   at: (index: number, count: number, kept: boolean) => `Cable ${index.toString()} of ${count.toString()}, ${kept ? 'will be removed' : 'left out'}`,
   done: (count: number) => `Removed ${cables(count)}`,
   hidden: 'This layer is hidden. Show it to look for cables and wires.',

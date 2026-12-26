@@ -144,9 +144,9 @@ function splitIntoChunks(cables: readonly CableFind[]): CableChunk[] {
   return chunks;
 }
 
-/** Rasterizes all visible cable chunks into a compact exclusion grid so sibling cables are never sampled as donors. */
-function buildCableIndexGrid(chunks: readonly CableChunk[], width: number, height: number): {
-  readonly grid: Uint8Array;
+/** Rasterizes all visible cable chunks into a compact per-chunk exclusion grid so neither sibling cables nor unhealed chunks of the same cable are sampled as donors. */
+function buildChunkIndexGrid(chunks: readonly CableChunk[], width: number, height: number): {
+  readonly grid: Uint16Array;
   readonly scale: number;
   readonly gw: number;
   readonly gh: number;
@@ -154,10 +154,11 @@ function buildCableIndexGrid(chunks: readonly CableChunk[], width: number, heigh
   const scale = Math.max(1, Math.ceil(Math.max(width, height) / 1500));
   const gw = Math.ceil(width / scale);
   const gh = Math.ceil(height / scale);
-  const grid = new Uint8Array(gw * gh);
+  const grid = new Uint16Array(gw * gh);
 
-  for (const chunk of chunks) {
-    const tag = Math.min(255, chunk.cableIndex + 1);
+  for (let ci = 0; ci < chunks.length; ci += 1) {
+    const chunk = chunks[ci]!;
+    const tag = Math.min(65535, ci + 1);
     const rad = Math.max(1.5, (chunk.width * 0.65 + 3.5) / scale);
     const dense = evenPoints(chunk.points, Math.max(2, scale * 1.5), false);
     const rInt = Math.ceil(rad);
@@ -228,7 +229,7 @@ function fallbackHealChunk(
   width: number,
   height: number,
   chunk: CableChunk,
-  applyIgnore: (region: HealRect, state: Uint8Array, skipCableIdx: number) => void,
+  applyIgnore: (region: HealRect, state: Uint8Array) => void,
   native: TextureFillNative | null,
 ): { rect: HealRect; healed: Uint8Array } | null {
   const half = Math.max(2.5, chunk.width * 0.58 + 2.5);
@@ -338,7 +339,7 @@ function fallbackHealChunk(
       }
     }
     if (holeCount === 0) continue;
-    applyIgnore(region, state, chunk.cableIndex);
+    applyIgnore(region, state);
 
     const img = { width: bw, height: bh, data: pixels };
     const filled = fillTexture(img, state, { seed: 1, native }) ?? fillSmooth(img, state, { seed: 1, native });
@@ -395,14 +396,13 @@ export async function removeCables(
   const chunks = splitIntoChunks(cables);
   if (chunks.length === 0) return [];
 
-  const exclusion = buildCableIndexGrid(chunks, width, height);
-  const healedCables = new Set<number>();
+  const exclusion = buildChunkIndexGrid(chunks, width, height);
+  const healedChunks = new Set<number>();
   const tilesX = Math.ceil(width / PATCH_TILE);
   const savedBefore = new Map<number, { readonly rect: HealRect; readonly data: Uint8Array }>();
 
-  /** Marks pixels of OTHER not-yet-healed cables inside `region` as FILL_IGNORED so parallel wires aren't cloned. */
-  const applyIgnore = (region: HealRect, state: Uint8Array, activeCableIndex: number) => {
-    const activeTag = Math.min(255, activeCableIndex + 1);
+  /** Marks pixels of every not-yet-healed chunk (sibling cables, future chunks of the same cable, and unmasked rims) as FILL_IGNORED. */
+  const applyIgnore = (region: HealRect, state: Uint8Array) => {
     const { grid, scale, gw, gh } = exclusion;
     for (let y = 0; y < region.h; y += 1) {
       const gy = Math.min(gh - 1, Math.floor((region.y + y) / scale));
@@ -413,7 +413,7 @@ export async function removeCables(
         if (state[p] !== 0) continue;
         const gx = Math.min(gw - 1, Math.floor((region.x + x) / scale));
         const tag = grid[gRow + gx]!;
-        if (tag !== 0 && tag !== activeTag && !healedCables.has(tag - 1)) {
+        if (tag !== 0 && !healedChunks.has(tag - 1)) {
           state[p] = FILL_IGNORED;
         }
       }
@@ -428,18 +428,27 @@ export async function removeCables(
       if (isPastCut(chunk.startCut, x + 0.5, y + 0.5) || isPastCut(chunk.endCut, x + 0.5, y + 0.5)) return 0;
       return strengthAt(x, y);
     };
+    let readOriginX = 0;
+    let readOriginY = 0;
+    let fillCalled = false;
 
     const healed = await healAlong(
       { way: [...chunk.points], kept: [], start: null, radius, clicked: false },
       {
         rest: [],
         size: { width, height },
-        read: (rect) => readRect(work, width, height, rect),
+        read: (rect) => {
+          readOriginX = rect.x;
+          readOriginY = rect.y;
+          return readRect(work, width, height, rect);
+        },
         strengthAt: chunkStrength,
         signal,
         fill: async (region, pixels, state) => {
+          fillCalled = true;
           if (signal.aborted) return null;
-          applyIgnore(region, state, chunk.cableIndex);
+          // `healAlong` passes `region` relative to the `rect` it requested in `read(rect)`.
+          applyIgnore({ x: readOriginX + region.x, y: readOriginY + region.y, w: region.w, h: region.h }, state);
           const fillImg = { width: region.w, height: region.h, data: pixels };
           return fillTexture(fillImg, state, { seed: 1, native }) ?? fillSmooth(fillImg, state, { seed: 1, native });
         },
@@ -447,9 +456,9 @@ export async function removeCables(
     );
     if (signal.aborted) return null;
 
-    // Verify `healAlong` covered the visible centerline; if it returned null or missed most of a wide/faint cable, fall back cleanly.
+    // Accept `healAlong` only when it ran texture fill (not its stain-color-wash path) and covered the centerline.
     let covered = false;
-    if (healed) {
+    if (healed && fillCalled) {
       const { rect, now, healed: after } = healed;
       let hit = 0;
       const stride = Math.max(1, Math.floor(chunk.points.length / 24));
@@ -468,7 +477,7 @@ export async function removeCables(
         }
         if (diff) hit += 1;
       }
-      if (checked > 0 && hit / checked >= 0.45) {
+      if (checked > 0 && hit / checked >= 0.78) {
         covered = true;
         snapshotTilesInRect(work, width, height, rect, tilesX, savedBefore);
         for (let y = 0; y < rect.h; y += 1) {
@@ -507,10 +516,7 @@ export async function removeCables(
       }
     }
 
-    const nextChunk = chunks[idx + 1];
-    if (!nextChunk || nextChunk.cableIndex !== chunk.cableIndex) {
-      healedCables.add(chunk.cableIndex);
-    }
+    healedChunks.add(idx);
     onProgress?.((idx + 1) / chunks.length);
   }
 

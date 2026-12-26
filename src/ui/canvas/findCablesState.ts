@@ -59,6 +59,11 @@ export function registerCableProbe(probe: CableProbe | null): () => void {
   };
 }
 
+/** True when the live canvas host has registered its cable probe. */
+export function hasCableProbe(): boolean {
+  return activeProbe !== null;
+}
+
 /**
  * Checks the open photo for cables and wires in a worker; if at least one is found at default certainty,
  * opens Find Cables and Wires immediately with those lines loaded and returns the count. Returns 0 when none are found.

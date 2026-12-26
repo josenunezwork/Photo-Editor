@@ -88,7 +88,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'skin retouch', 'retouch skin', 'retouch face', 'smooth face', 'soften face', 'perfect skin', 'better skin', 'uneven skin', 'blotchy skin', 'blotches', 'red skin', 'red face', 'redness', 'shiny skin', 'shiny face', 'shiny forehead', 'oily skin', 'pores', 'complexion']],
   [['Tools > Healing Brush', 'Filter > Smooth Skin'], ['wrinkle', 'pimple', 'acne', 'spots', 'scar', 'freckles', 'scratches', 'dust', 'stain', 'lint']],
   [['Filter > Find Cables and Wires', 'Tools > Healing Brush'], [
-    'cables', 'wires', 'power lines', 'overhead wires', 'phone lines', 'telephone wires', 'hanging cord', 'hanging wire',
+    'cable', 'cables', 'wire', 'wires', 'cord', 'cords', 'string', 'strings', 'power line', 'power lines', 'overhead wires', 'phone lines', 'telephone wires', 'hanging cord', 'hanging wire',
     'remove cables', 'remove cable', 'remove wires', 'remove power lines', 'take power lines out', 'take out power lines', 'erase wires', 'erase cables']],
   [['Tools > Healing Brush', 'Tools > Clone', 'Edit > Content-Aware Fill'], [
     'erase something', 'erase object', 'erase person', 'erase people', 'delete object', 'delete person', 'remove logo', 'remove tattoo', 'remove reflection', 'remove glasses', 'photobomb']],

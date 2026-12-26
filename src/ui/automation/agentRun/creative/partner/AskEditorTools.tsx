@@ -5,7 +5,8 @@ import { SPOT_HEAL_MAX_POINTS } from '@/lib/automation/generalImage/markedSpotHe
 import { persistRecentCommands, loadRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
 import type { Command } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
-import { openFindCablesIfFound, takeLastRemovedCablesCount, useFindCablesOpen } from '@/ui/canvas/findCablesState';
+import { hasCableProbe, openFindCablesIfFound, takeLastRemovedCablesCount, useFindCablesOpen } from '@/ui/canvas/findCablesState';
+export { hasCableProbe };
 import { useInspectorEffectUndo } from '@/ui/panels/adjust/useInspectorEffectUndo';
 import { armAskSpotHeal, type AskSpotDraftStatus } from './askSpotHealHandoff';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS } from './askCopy';
@@ -18,13 +19,13 @@ export interface AskEditorToolsProps {
   readonly introduced?: boolean;
   readonly spotRequestKey?: string;
   readonly cableRequestKey?: string;
-  readonly onCableHandled?: (key: string | null) => void;
+  readonly onCableMissed?: (key: string | null) => void;
   readonly onSpotComplete?: () => void;
 }
 
 /** The human click invokes the same live menu closure as Search Commands. */
 export function AskEditorTools({
-  commands, getCommands, composerRef, alternative, introduced, spotRequestKey, cableRequestKey, onCableHandled, onSpotComplete,
+  commands, getCommands, composerRef, alternative, introduced, spotRequestKey, cableRequestKey, onCableMissed, onSpotComplete,
 }: AskEditorToolsProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const documentId = useEditorStore(state => state.document?.id ?? null);
@@ -34,6 +35,7 @@ export function AskEditorTools({
   const [failed, setFailed] = useState(false);
   const [spotDraft, setSpotDraft] = useState<AskSpotDraftStatus | null>(null);
   const [spotReceipt, setSpotReceipt] = useState<{ command: Command; count: number } | null>(null);
+  const [cableState, setCableState] = useState<'idle' | 'probing' | 'found' | 'cancelled'>('idle');
   const [cableFoundCount, setCableFoundCount] = useState<number | null>(null);
   const [cableReceipt, setCableReceipt] = useState<{ command: Command; count: number } | null>(null);
   const cablesOpen = useFindCablesOpen();
@@ -46,8 +48,8 @@ export function AskEditorTools({
   getCommandsRef.current = getCommands;
   const spotCompleteRef = useRef(onSpotComplete);
   spotCompleteRef.current = onSpotComplete;
-  const cableHandledRef = useRef(onCableHandled);
-  cableHandledRef.current = onCableHandled;
+  const cableMissedRef = useRef(onCableMissed);
+  cableMissedRef.current = onCableMissed;
   useEffect(() => {
     if (!spotRequestKey || handledSpotRef.current === spotRequestKey) return;
     const command = getCommandsRef.current().find(entry => entry.id === 'tool:heal' || entry.id === 'tool.heal');
@@ -66,42 +68,49 @@ export function AskEditorTools({
   }, [spotRequestKey]);
   useEffect(() => {
     if (!cableRequestKey) {
+      setCableState('idle');
       setCableFoundCount(null);
       setCableReceipt(null);
-      cableHandledRef.current?.(null);
+      cableMissedRef.current?.(null);
       return;
     }
     if (handledCableRef.current === cableRequestKey) return;
     setCableReceipt(null);
+    setCableFoundCount(null);
+    setCableState('probing');
     const controller = new AbortController();
     void openFindCablesIfFound(controller.signal).then((count) => {
       if (controller.signal.aborted) return;
       handledCableRef.current = cableRequestKey;
       if (count > 0) {
         setCableFoundCount(count);
-        cableHandledRef.current?.(cableRequestKey);
+        setCableState('found');
+        cableMissedRef.current?.(null);
       } else {
         setCableFoundCount(null);
-        cableHandledRef.current?.(null);
+        setCableState('idle');
+        cableMissedRef.current?.(cableRequestKey);
       }
     });
     return () => controller.abort();
   }, [cableRequestKey]);
-  // When Find Cables closes after Ask opened it, either replace the prompt with a removal receipt or clear it.
+  // When Find Cables closes after Ask opened it (or after reopening from Ask's button), show a receipt or calm cancelled note.
   useEffect(() => {
     const wasOpen = wasCablesOpenRef.current;
     wasCablesOpenRef.current = cablesOpen;
-    if (!wasOpen || cablesOpen || cableFoundCount === null) return;
+    if (!wasOpen || cablesOpen) return;
+    if (cableState !== 'found' && cableState !== 'cancelled') return;
     const removed = takeLastRemovedCablesCount();
     const topCommand = useEditorStore.getState().history.undoStack.at(-1);
     setCableFoundCount(null);
     if (removed !== null && removed > 0 && topCommand) {
+      setCableState('idle');
       setCableReceipt({ command: topCommand, count: removed });
-    } else {
+    } else if (cableState === 'found') {
+      setCableState('cancelled');
       setCableReceipt(null);
-      cableHandledRef.current?.(null);
     }
-  }, [cablesOpen, cableFoundCount]);
+  }, [cablesOpen, cableState]);
   const run = (id: string) => {
     const command = getCommands().find(entry => entry.id === id);
     if (!command?.enabled) return;
@@ -120,22 +129,30 @@ export function AskEditorTools({
       if (!command.automation?.requiresInput && !command.managesFocusOnClose) composerRef.current?.focus({ preventScroll: true });
     } catch { setFailed(true); }
   };
-  const showCableOpenNote = cableFoundCount !== null && cablesOpen;
+  const showCableProbing = cableState === 'probing';
+  const showCableOpenNote = cableState === 'found' && cableFoundCount !== null && cablesOpen;
+  const showCableCancelled = cableState === 'cancelled' && !cablesOpen;
   const showCableReceipt = cableReceipt !== null && newestCommand === cableReceipt.command;
   const uniqueCommands = commands.filter((command, index) => {
-    if ((cablesOpen || showCableReceipt) && command.id === 'editor.filter.find-cables-and-wires') return false;
+    if ((showCableProbing || cablesOpen || showCableReceipt) && command.id === 'editor.filter.find-cables-and-wires') return false;
     return commands.findIndex(other => other.title.trim().toLowerCase() === command.title.trim().toLowerCase()) === index;
   });
   if (
     uniqueCommands.length === 0 && !applied && !failed && !spotDraft
-    && !showCableOpenNote && !showCableReceipt
+    && !showCableProbing && !showCableOpenNote && !showCableCancelled && !showCableReceipt
     && !(spotReceipt && newestCommand === spotReceipt.command)
   ) return null;
   return <div ref={rootRef} className="grid min-w-0 gap-2" data-ask-editor-tools="true">
+    {showCableProbing ? <p role="status" className="text-[12px] leading-5 text-secondary" data-ask-cables-probing="true">
+      Looking for cables and wires…
+    </p> : null}
     {showCableOpenNote ? <p role="status" className="text-[12px] leading-5 text-primary" data-ask-cables-found={cableFoundCount}>
       {cableFoundCount === 1
         ? 'Found 1 cable on the photo. Click it to leave it out, or press Remove.'
         : `Found ${cableFoundCount.toLocaleString('en-US')} cables on the photo. Click any to leave it out, or press Remove.`}
+    </p> : null}
+    {showCableCancelled ? <p role="status" className="text-[12px] leading-5 text-secondary" data-ask-cables-cancelled="true">
+      No cables were removed.
     </p> : null}
     {showCableReceipt ? <p className="flex flex-wrap items-center gap-2 text-[12px] leading-5 text-secondary" data-ask-cables-removed={cableReceipt.count}>
       {cableReceipt.count === 1 ? 'Removed 1 cable.' : `Removed ${cableReceipt.count.toLocaleString('en-US')} cables.`}
@@ -146,7 +163,7 @@ export function AskEditorTools({
           spotCompleteRef.current?.();
         }
         setCableReceipt(null);
-        cableHandledRef.current?.(null);
+        setCableState('cancelled');
         composerRef.current?.focus({ preventScroll: true });
       }}>{ASK_COPY.undoKeep}</button>
     </p> : null}
@@ -178,7 +195,7 @@ export function AskEditorTools({
         }}>{ASK_COPY.discard}</button>
       </div>
     </> : uniqueCommands.length > 0 ? <>
-      {!introduced && !showCableOpenNote ? <p className="text-[12px] leading-5 text-secondary">{alternative ? ASK_COPY.editorToolsAlternative : ASK_COPY.editorTools}</p> : null}
+      {!introduced && !showCableOpenNote && !showCableCancelled && !showCableProbing ? <p className="text-[12px] leading-5 text-secondary">{alternative ? ASK_COPY.editorToolsAlternative : ASK_COPY.editorTools}</p> : null}
       <div className="flex min-w-0 flex-wrap gap-2">
         {uniqueCommands.map(command => <div key={command.id} className="grid max-w-full gap-1">
           <button type="button" className={`${ASK_CONTROL_CLASS} max-w-full whitespace-normal break-words text-left`}
