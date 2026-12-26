@@ -38,8 +38,11 @@ function readyCommand(id: string) {
   });
 }
 
-/** Specks in the sky and on the water that Find Specks rings at its first setting: fractions of the photo, and a radius in its pixels. */
-const DUST = [[0.08, 0.1, 2.4], [0.29, 0.06, 2.4], [0.43, 0.18, 2.8], [0.6, 0.09, 2.4], [0.88, 0.13, 2.6], [0.2, 0.38, 2.4], [0.75, 0.18, 2.4]] as const;
+/** Specks in the sky and on the water that Find Specks rings at its first setting: fractions of the photo. */
+const DUST = [[0.08, 0.1], [0.29, 0.06], [0.43, 0.18], [0.62, 0.05], [0.88, 0.13], [0.2, 0.38], [0.75, 0.18]] as const;
+
+/** In the photo's pixels. A little wider, and a speck has the round core of a rivet or a printed dot, which the finder leaves alone in one browser and not in another. */
+const SPECK_RADIUS = 2.2;
 
 /** Small enough to show the specks at first sight. On a full-size photo specks this plain would have to be as large as buttons, and those the finder leaves alone. */
 const DUSTY_WIDTH = 1280;
@@ -56,10 +59,10 @@ async function dustySampleFile(): Promise<File> {
   context.imageSmoothingQuality = 'high';
   context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
-  context.fillStyle = context.strokeStyle = 'rgb(74, 52, 42)';
-  for (const [x, y, radius] of DUST) {
+  context.fillStyle = 'rgb(74, 52, 42)';
+  for (const [x, y] of DUST) {
     context.beginPath();
-    context.arc(x * canvas.width, y * canvas.height, radius, 0, Math.PI * 2);
+    context.arc(x * canvas.width, y * canvas.height, SPECK_RADIUS, 0, Math.PI * 2);
     context.fill();
   }
   const blob = await new Promise<Blob | null>((resolve) => { canvas.toBlob(resolve, 'image/png'); });
