@@ -328,9 +328,11 @@ describe('native point-text source growth', () => {
     expect(centered.offset).toBe(before.offset);
   });
 
-  it('confirms the exact grown publication from a numeric text metric', () => {
+  it.each([false, true])('confirms the exact grown publication from a numeric text metric, and moves the words to a typed place (flipped: %s)', (flipped) => {
     const { document, layer } = setup();
+    const quad = flipped ? layerQuadFromCorners([1, 0, 3, 2].map((at) => layerDocumentCorners(layer)[at]!))! : undefined;
     const state = useEditorStore.getState();
+    state.setDocument({ ...document, layers: [{ ...layer, quad }] });
     useEditorStore.setState({ hubOpen: false, zenMode: false, experienceMode: 'pro', collapsedPanels: { ...state.collapsedPanels, properties: false } });
     const owner = captureTextMetricOwner(document.id, layer.id);
     expect(owner).not.toBeNull();
@@ -338,6 +340,10 @@ describe('native point-text source growth', () => {
     const after = useEditorStore.getState().document!;
     expect(after.layers[0]!.text!.fontSize).toBe(80);
     expect(after.layers[0]!.sourceSize.w).toBeGreaterThan(layer.sourceSize.w);
+    expect(applyTextMetric(captureTextMetricOwner(document.id, layer.id)!, 'x', -7, { min: -99, max: 99, step: 1 }, () => true)).toBe('applied');
+    const [moved] = useEditorStore.getState().document!.layers;
+    expect(sourceToDocumentPoint(moved!, moved!.text!).x).toBeCloseTo(-7);
+    expect(moved!.text).toBe(after.layers[0]!.text);
   });
 
   it('centers grown text in document coordinates rather than source coordinates', () => {
