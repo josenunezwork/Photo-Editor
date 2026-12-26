@@ -8,7 +8,8 @@ import type { MutableRefObject } from 'react';
 
 import type { Compositor } from '@/engine/Compositor';
 import { graphicsMemoryJustRefused, TextureRefusedError } from '@/engine/gl/textureRefusedError';
-import { layerPixelStory, sizeAfterMoves, type LayerPixelMove } from '@/lib/document/layerPixelRecord';
+import type { LayerPixelMove } from '@/lib/document/layerPixelRecord';
+import { layerPixelStory, sizeAfterMoves } from '@/lib/document/layerPixelStory';
 import { createDocument, type Document } from '@/model/Document';
 import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import type { Size } from '@/model/types';

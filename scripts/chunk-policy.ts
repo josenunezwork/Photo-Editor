@@ -361,7 +361,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/find-specks-lazy/speckWorkerHost.ts',
   ],
   // Picking the History Brush fetches it; the old pixels have to be read then anyway.
-  'menu-rare-history-brush': ['src/ui/canvas/hooks/historyBrushPixels.ts'],
+  'menu-rare-history-brush': ['src/ui/canvas/hooks/historyBrushPixels.ts', 'src/lib/document/layerPixelStory.ts'],
   'menu-rare-background-replacement': ['src/ui/canvas/overlay/BackgroundReplacementDialog.tsx'],
   'menu-rare-whole-thing': ['src/lib/segmentation/wholeThing.ts', 'src/ui/automation/agentRun/creative/partner/area/askAreaWholeThing.ts'],
 } as const);
