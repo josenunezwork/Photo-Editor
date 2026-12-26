@@ -262,6 +262,33 @@ export function loadLastExportPreset(documentId?: string | null): QuickExportPre
   const { withSizes: _withSizes, ...alone } = last;
   return lastExportOf(documentId) ?? alone;
 }
+
+const flattensAlpha = (format: ExportFormat): boolean => format === 'jpeg' || format === 'bmp';
+
+/**
+ * Opening preset for Export Image when nothing was explicitly requested: this photo's own last export,
+ * else the global last export unless an opaque JPEG/BMP would flatten a fresh transparent document,
+ * else the document's offered format (including non-preset formats like TIFF and BMP).
+ */
+export function resolveOpeningExportPreset(
+  quickPresets: readonly QuickExportPreset[],
+  openingPresetId: string,
+  documentId: string,
+  offered: ExportFormat | null,
+  preserveTransparency: boolean,
+  exportBackground: ExportBackground,
+): QuickExportPreset | undefined {
+  const last = loadLastExportPreset(documentId);
+  const ownLast = lastExportOf(documentId);
+  const skipGlobalOpaqueLast = ownLast === null && last !== null && preserveTransparency && flattensAlpha(last.format);
+  if (last && !skipGlobalOpaqueLast) return { ...last, id: 'last-used' };
+  const fallback = quickPresets.find((preset) => preset.id === openingPresetId);
+  const matched = offered === null ? fallback
+    : quickPresets.find((preset) => preset.id === offered)
+      ?? (fallback ? { ...fallback, id: '', name: '', format: offered, quality: 1 } : undefined);
+  // The default opening must not change the document's matte: PNG/WebP chosen later export what main did.
+  return matched ? { ...matched, background: exportBackground } : undefined;
+}
 export function loadLastExportMetadata(owner: ExportMetadataOwner): ExportMetadata | undefined {
   const authored = lastOfPhoto.get(owner.documentId)?.authored ?? lastAuthoredMetadata;
   if (authored?.documentId === owner.documentId && authored.replacementEpoch === owner.replacementEpoch) {

@@ -15,13 +15,13 @@ export const LAYERED_EXPORT_COPY = {
   reviewFailed: 'The export review could not open. No download was requested. Prepare the export again.',
   requested: (fileName: string, warningSummary?: string | null) => (savesGoStraightToDownloads()
     ? `Saved “${fileName}” to Downloads.`
-    : `Download requested for “${fileName}”. Check your browser downloads; saving to disk is not confirmed.`) + (warningSummary ? ` ${warningSummary}` : ''),
+    : `Sent “${fileName}” to your browser’s downloads. Check your browser downloads; saving to disk is not confirmed.`) + (warningSummary ? ` ${warningSummary}` : ''),
   unconfirmed: (fileName: string) => savesGoStraightToDownloads()
     ? `Saving “${fileName}” to Downloads could not be confirmed. Check your Downloads folder before preparing another export.`
     : `The download request for “${fileName}” could not be confirmed. Check your browser downloads before preparing another export.`,
 } as const;
 
-/** The finish line after Export Image: where the file went on desktop; the web keeps its short line. */
+/** The finish line after Export Image: where the file went, on desktop and in a browser. */
 export function imageExportedCopy(fileName: string): string {
-  return savesGoStraightToDownloads() ? `Saved ${fileName} to Downloads` : `Exported ${fileName}`;
+  return savesGoStraightToDownloads() ? `Saved ${fileName} to Downloads` : `Sent ${fileName} to your browser’s downloads`;
 }

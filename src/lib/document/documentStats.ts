@@ -81,7 +81,7 @@ export type ProjectCollectionSaveStatus = {
   readonly projectName: string;
 } & ({ readonly state: 'saved' | 'unsaved' | 'saving' } | { readonly state: 'failed' | 'detached'; readonly reason: string });
 
-export const DOWNLOAD_REQUESTED = 'Download requested';
+export const DOWNLOAD_REQUESTED = 'Sent to downloads';
 
 export function documentSaveStatusText(
   document: Document | null,

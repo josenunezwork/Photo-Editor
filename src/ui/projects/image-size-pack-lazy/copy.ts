@@ -31,7 +31,7 @@ export const COPY = {
   duplicateName: 'Another photo has this name; the photo number tells them apart.',
   deliveryStartError: 'Saving could not start. Choose the folder again, or download the ZIP.',
   closedDelivery: 'Stopping. Files already created stay in the chosen folder. Keep this window open to see which ones.',
-  saved: 'Saved and checked', uncertain: 'May be saved; not checked', unwritten: 'Not written', downloaded: 'Download requested',
+  saved: 'Saved and checked', uncertain: 'May be saved; not checked', unwritten: 'Not written', downloaded: 'Sent to downloads',
   duplicate: (index: number) => `Identical to Photo ${index + 1}; both are kept.`,
   files: (count: number) => countNoun(count, 'photo'),
   progress: (done: number, total: number) => `${countText(done)} of ${countNoun(total, 'copy', 'copies')} finished`,

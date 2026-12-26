@@ -128,14 +128,26 @@ export function useCompositeSnapshot({ compositorRef, documentTabsRef, sourceDoc
         const useDirectSample = scope === 'document'
           && !trustedCropRect
           && Math.max(capturedDocument.width, capturedDocument.height) > boundedEdge;
-        const pixels = useDirectSample
-          ? readPixelOnlyDocumentOutput(
+        const useDirectAsyncSample = useDirectSample && typeof compositor.captureCompositeSampleAsync === 'function';
+        if (useDirectAsyncSample) {
+          await graphicsCaughtUp(compositor);
+          if (!documentIsCurrent()) return null;
+        }
+        const pixels = useDirectAsyncSample
+          ? await readPixelOnlyDocumentOutput(
               pixelOutputPurpose,
               capturedDocument,
-              // A picture no larger than a stored one is only looked at, so it is averaged down rather than sampled.
-              (target) => compositor.captureCompositeSample(target, boundedEdge, boundedEdge <= STORED_PICTURE_EDGE),
+              (target) => compositor.captureCompositeSampleAsync(target, boundedEdge, undefined, documentIsCurrent, boundedEdge <= STORED_PICTURE_EDGE),
             )
-          : await scopedExportPixelsAsync(compositor, capturedDocument, scope, documentIsCurrent);
+          : useDirectSample
+            ? readPixelOnlyDocumentOutput(
+                pixelOutputPurpose,
+                capturedDocument,
+                // A picture no larger than a stored one is only looked at, so it is averaged down rather than sampled.
+                (target) => compositor.captureCompositeSample(target, boundedEdge, boundedEdge <= STORED_PICTURE_EDGE),
+              )
+            : await scopedExportPixelsAsync(compositor, capturedDocument, scope, documentIsCurrent);
+        if (!pixels || !documentIsCurrent()) return null;
         checkedRgba8BufferByteLength(pixels.width, pixels.height, 'Snapshot image');
         const scale = Math.min(1, boundedEdge / Math.max(pixels.width, pixels.height));
         const width = Math.max(1, Math.round(pixels.width * scale));
