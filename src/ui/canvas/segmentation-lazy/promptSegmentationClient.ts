@@ -2,8 +2,9 @@ import workerUrl from './promptSegmentation.worker?worker&url';
 import { createLiteRtWorker } from './createLiteRtWorker';
 import { needsConnection } from '@/lib/segmentation/modelStart';
 import { promptObjectModelAllowed } from '@/lib/segmentation/promptObjectModelChoice';
+import type { ThingPrint } from '@/lib/segmentation/sameThing';
 import type {
-  PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, PromptOutcome, PromptPoint, PromptRefinedMask, PromptSegmentationReply, PromptSegmentationRequest, PromptThing, PromptThings, PromptUnavailableReason,
+  PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, PromptOutcome, PromptPoint, PromptRefinedMask, PromptSegmentationReply, PromptSegmentationRequest, PromptThing, PromptThings, PromptUnavailableReason, SameThingFound,
 } from './promptSegmentationProtocol';
 
 export type { PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, PromptOutcome, PromptPoint, PromptUnavailableReason } from './promptSegmentationProtocol';
@@ -203,6 +204,30 @@ export class PromptSegmentationClient {
   async things(options: { sampleKey: string; words: readonly PromptThing['box'][]; signal?: AbortSignal }): Promise<PromptOutcome<PromptThings>> {
     const reply = await this.request(id => ({ kind: 'things', id, wasmUrl: this.wasmUrl(), sampleKey: options.sampleKey, words: options.words }), options);
     return reply.kind === 'things' ? { ok: true, value: reply.found } : failure(reply);
+  }
+
+  /** Whether an outline in a photo (one bit per cell of `THING_PLANE`) is mostly a person. */
+  async somebody(options: { frame: PromptFrame; outline: Uint32Array; signal?: AbortSignal }): Promise<PromptOutcome<boolean>> {
+    const { frame, outline } = options;
+    const reply = await this.request(id => ({ kind: 'somebody', id, wasmUrl: this.wasmUrl(), frame, outline }), options);
+    return reply.kind === 'somebody' ? { ok: true, value: reply.isSomebody } : failure(reply);
+  }
+
+  /** What to remember of an outlined thing, to look for it in other photos; null when the outline is empty. Never downloads. */
+  async print(options: { frame: PromptFrame; outline: Uint32Array; signal?: AbortSignal }): Promise<PromptOutcome<ThingPrint | null>> {
+    const { frame, outline } = options;
+    const reply = await this.request(id => ({ kind: 'print', id, wasmUrl: this.wasmUrl(), frame, outline }), options);
+    return reply.kind === 'print' ? { ok: true, value: reply.print } : failure(reply);
+  }
+
+  /**
+   * Where another photo shows the remembered thing, or null (about half a second, in turns so short that a click never
+   * waits for it). With `at`, the thing at that place (shares of the photo), because somebody pointed it out.
+   */
+  async sameThing(options: { frame: PromptFrame; print: ThingPrint; at?: PromptPoint; signal?: AbortSignal }): Promise<PromptOutcome<SameThingFound | null>> {
+    const { at, frame, print } = options;
+    const reply = await this.request(id => ({ kind: 'same-thing', id, wasmUrl: this.wasmUrl(), frame, print, ...(at ? { at } : {}) }), options);
+    return reply.kind === 'same-thing' ? { ok: true, value: reply.found } : failure(reply);
   }
 
   /**

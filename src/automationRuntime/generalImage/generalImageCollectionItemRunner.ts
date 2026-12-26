@@ -18,8 +18,12 @@ import { digestGeneralImagePixels } from '@/lib/automation/generalImage/pixelDig
 import { digestGeneralImageMethodInvocation, verifyGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import { digestGeneralImageImageServiceContext } from '@/lib/automation/generalImage/imageServiceContext';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import type { AiMade } from '@/lib/aiMadeType';
+import { hasAiMadePixels } from '@/lib/automation/generalImage/aiMadePixels';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { embedPngExportMetadata, fileMetadata } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { aiMarkChoice } from '@/lib/layer/aiMark';
 
 const sameCollectionData = (left: unknown, right: unknown) => canonicalStableJson(left, COLLECTION_JSON_BUDGET) === canonicalStableJson(right, COLLECTION_JSON_BUDGET);
 
@@ -32,6 +36,7 @@ export interface GeneralImageCollectionItemInput {
   readonly attemptId: string;
   readonly taskId: string;
   readonly source: GeneralImageAsset;
+  readonly sourceAiMade?: AiMade;
   readonly reference?: VerifiedGeneralImageCollectionReference;
   readonly deadlineAt: number;
   readonly signal: AbortSignal;
@@ -132,7 +137,12 @@ export async function runGeneralImageCollectionItem(worker: GeneralImageCollecti
     if (finite.status === 'ready') {
       const rgba = decodeGeneralImagePixels(finite.pixels);
       if (!rgba) return failed(COLLECTION_RUNTIME_COPY.missingPixels);
-      const encoded = encodeRgba8Png({ width: source.width, height: source.height, data: rgba });
+      const rawEncoded = encodeRgba8Png({ width: source.width, height: source.height, data: rgba });
+      const aiMade = aiMarkChoice.getState().on
+        ? (manifest.method.definition.artifact.kind === 'image-service' || hasAiMadePixels(finite.pixels)
+          ? 'part' as const : input.sourceAiMade)
+        : undefined;
+      const encoded = aiMade ? embedPngExportMetadata(rawEncoded, fileMetadata(undefined, aiMade)) : rawEncoded;
       const candidatePngDigest = await sha256Bytes(encoded);
       if (!current()) return failed(COLLECTION_RUNTIME_COPY.stopped);
       result = issueGeneralImageCollectionResultIdentity({ collectionId: parent.collectionId, memberId: member.memberId, attemptId, executionEpoch: parent.executionEpoch, manifestDigest: parent.manifestDigest, sourceOriginalSha256: member.source.originalSha256, sourcePixelDigest, methodContentDigest: manifest.method.contentDigest, invocationDigest, ...(referenceSetDigest ? { referenceSetDigest } : {}), ...(manifest.serviceContextDigest ? { serviceContextDigest: manifest.serviceContextDigest } : {}), ...(repairProof ? { repair: repairProof } : {}), ...(finite.preparation ? { preparation: finite.preparation, resolvedInvocationDigest: finite.preparation.resolvedInvocationDigest } : {}), candidatePixelDigest: finite.candidateDigest, candidatePngDigest, visualRequirementsDigest: requirementsDigest, reviewReceiptId: finite.reviewReceiptId });

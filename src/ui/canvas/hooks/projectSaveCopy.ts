@@ -1,5 +1,6 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
+import { PROJECT_FILE_EXTENSION } from '@/lib/project/projectFileKinds';
 
 /**
  * True in the desktop app, where a download is saved straight into the Downloads folder with no dialog,
@@ -30,7 +31,7 @@ export const PROJECT_SAVE_WAITING_COPY = {
 
 /** The person picked a name the editor would not open again, or one that belongs to another kind of file. */
 export function projectSaveNameReason(fileName: string, unsaved: boolean): string {
-  return `“${fileName}” does not end in .gimpshop, so the project was not saved there. ${chosenFileState(unsaved)} Save again with a name that ends in .gimpshop.`;
+  return `“${fileName}” does not end in ${PROJECT_FILE_EXTENSION}, so the project was not saved there. ${chosenFileState(unsaved)} Save again with a name that ends in ${PROJECT_FILE_EXTENSION}.`;
 }
 
 /** The browser empties an existing file as it is chosen, so a save that stops after that has already cost its old contents. */

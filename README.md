@@ -2,10 +2,11 @@
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="./docs/readme/intro-still.webp" />
+  <source media="(prefers-color-scheme: light)" srcset="./docs/readme/intro-light.svg" />
   <img src="./docs/readme/intro.svg" alt="The app's own icons, each turning into what it does. A brush paints a mountain lake, a crop frame closes around it, sliders turn day into dusk, a headline slips behind the peak, a lasso runs around a red shoe, “make it blue” colors it, and a grid of products goes onto white." width="1000" />
 </picture>
 
-# GIMPshop Web
+# Creative Gates
 
 **A full photo editor with layers. It runs in your browser, on your own device.**
 

@@ -1,4 +1,5 @@
 import { isProjectManagementCommand } from './projectManagement';
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { errorMessage } from '@/lib/platform/errors';
 import { isRecord } from '@/lib/guards';
 import { AI_TREATMENT_UNSAFE_PHOTO_ACTION_IDS } from '@/lib/automation/project/aiTreatmentPlan';
@@ -366,7 +367,7 @@ function agentCommandFromToolCall(call: AutomationToolCall): { agentCommand: Rec
     };
   }
 
-  return { agentCommand: null, errors: ['Unsupported GIMPshop tool call: ' + call.name] };
+  return { agentCommand: null, errors: ['Unsupported ' + APP_SHORT_NAME + ' tool call: ' + call.name] };
 }
 
 export function automationToolCallToAgentCommand(call: AutomationToolCall): { errors: string[]; result: AutomationToolCallAdapterResult | null } {

@@ -49,24 +49,53 @@ const TOUCHED_SIDE = 0.01;
 /** How near a side counts as touching it: the finder often stops a few pixels short of the end of the photo. */
 const NEAR_SIDE = 0.006;
 
+/**
+ * The pixels in each separate part of a cut-out, joined over corners as `labelComponents` joins them. It goes by runs
+ * along a row: a label for each pixel took ten times as long on 24 megapixels, while the page stood still.
+ */
+function partSizes(data: Float32Array, width: number, { x, y, w, h }: NonNullable<Selection['bounds']>): number[] {
+  const joinedTo: number[] = [], sizes: number[] = [];
+  const partOf = (run: number): number => {
+    while (joinedTo[run] !== run) run = joinedTo[run] = joinedTo[joinedTo[run]!]!;
+    return run;
+  };
+  /** Three numbers for each run of the row above: its first column, its last, and which run it is. */
+  let above: number[] = [];
+  for (let row = 0; row < h; row += 1) {
+    const at = (y + row) * width + x, runs: number[] = [];
+    let near = 0;
+    for (let column = 0; column < w; column += 1) {
+      if (data[at + column]! <= 0) continue;
+      const from = column, run = sizes.length;
+      while (column + 1 < w && data[at + column + 1]! > 0) column += 1;
+      joinedTo.push(run);
+      sizes.push(column - from + 1);
+      while (near < above.length && above[near + 1]! < from - 1) near += 3;
+      for (let touching = near; touching < above.length && above[touching]! <= column + 1; touching += 3) {
+        const part = partOf(above[touching + 2]!), own = partOf(run);
+        if (part === own) continue;
+        joinedTo[own] = part;
+        sizes[part]! += sizes[own]!;
+      }
+      runs.push(from, column, run);
+    }
+    above = runs;
+  }
+  return sizes.filter((_, run) => joinedTo[run] === run);
+}
+
 /** Reads a found cut-out for what the app can tell is doubtful, most serious first. `unsure` is the finder's own word on it. */
 export function cutoutDoubt({ bounds, data, height, width }: Selection, unsure: boolean): CutoutDoubt | null {
   if (!bounds) return { kind: 'nothing' };
   const { x, y, w, h } = bounds;
-  const covered = new Uint8Array(w * h);
   let kept = 0;
   for (let row = 0; row < h; row += 1) {
     const from = (y + row) * width + x;
-    for (let column = 0; column < w; column += 1) {
-      const value = data[from + column]!;
-      if (value <= 0) continue;
-      covered[row * w + column] = 1;
-      kept += value;
-    }
+    for (let column = 0; column < w; column += 1) if (data[from + column]! > 0) kept += data[from + column]!;
   }
   const share = kept / (width * height);
   if (share > ALMOST_ALL) return { kind: 'all' };
-  const parts = labelComponents(covered, w, h).components.map(({ pixels }) => pixels);
+  const parts = partSizes(data, width, bounds);
   const largest = parts.reduce((most, pixels) => Math.max(most, pixels), 0);
   const count = parts.filter((pixels) => pixels > largest * SPECK).length;
   if (count > 1) return { kind: 'parts', count };

@@ -19,6 +19,8 @@ const modeWord = (filter: number, deflate: number) => (deflate << 8) | filter;
 export const PNG_WASM_EXPORT_MODE = modeWord(5, 2);
 /** PNG Size Pack and saves: adaptive filter, zlib level 3. */
 export const PNG_WASM_PACK_MODE = modeWord(5, 3);
+/** The clipboard's PNG: "up" filter, fdeflate. 24 megapixels take 0.2 s instead of 0.8 s, and 54 MB instead of 34 MB. */
+export const PNG_WASM_CLIPBOARD_MODE = modeWord(2, 0);
 
 /** After a call leaves linear memory above this, the instance is dropped (memory cannot shrink) and rebuilt. */
 const RETAIN_MEMORY_BYTES = 256 * 1024 * 1024;

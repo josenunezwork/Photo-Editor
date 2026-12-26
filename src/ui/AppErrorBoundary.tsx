@@ -1,6 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 
-import { APP_NAME } from '@/lib/brand';
+import { APP_NAME, APP_SLUG } from '@/lib/brand';
 import { recordDiagnostic, serializeDiagnostics } from '@/lib/platform/errorLog';
 import { BUTTON_GHOST_LARGE, BUTTON_PRIMARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { BrokenFrame } from './BrokenFrame';
@@ -45,7 +45,7 @@ interface AppErrorBoundaryState {
 export const APP_ERROR_BOUNDARY_COPY = {
   body: 'Your saved photos and projects are unchanged. Reload offers to restore unsaved work from its last crash-recovery copy. Tabs marked Not protected may have none, and restored tabs start with no Undo history.',
   copyCopied: 'Copied diagnostic details.',
-  copyDownloaded: 'Downloaded gimpshop-diagnostics.json.',
+  copyDownloaded: `Downloaded ${APP_SLUG}-diagnostics.json.`,
   copyFailed: 'Could not copy or download diagnostics.',
   heading: `${APP_NAME} Stopped Working`,
 } as const;
@@ -91,7 +91,7 @@ async function copyDiagnostics(): Promise<Exclude<DiagnosticCopyStatus, 'idle'>>
       href = URL.createObjectURL(blob);
       anchor = document.createElement('a');
       anchor.href = href;
-      anchor.download = 'gimpshop-diagnostics.json';
+      anchor.download = `${APP_SLUG}-diagnostics.json`;
       document.body.appendChild(anchor);
       anchor.click();
       return 'downloaded';

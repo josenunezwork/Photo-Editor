@@ -47,6 +47,7 @@ import {
   type AutomationJobRecord,
   type AutomationJobStatus,
 } from '@/lib/automation/project/jobs/index';
+import { APP_SLUG } from '@/lib/brand';
 import { saveTextFile } from '@/lib/export/exportFormats';
 import { loadProjectsStrict, loadProjectStrict, restoreProjectDocumentVersion } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
@@ -1181,7 +1182,7 @@ function JobRow({
       // Use the shared download path: it defers Blob URL revocation so browsers
       // (notably Safari) can consume the click before the URL is released.
       saveTextFile(
-        `gimpshop-job-${job.id}-summary.md`,
+        `${APP_SLUG}-job-${job.id}-summary.md`,
         (reportSummary ?? '') + '\n',
         'text/markdown;charset=utf-8',
       );

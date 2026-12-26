@@ -16,6 +16,13 @@ async function pick(s: Stage, target: Locator): Promise<void> {
   await s.click(target, 0);
 }
 
+/** Waits for the photo of the tab in front: until it is open, the panels are covered. */
+async function opened(s: Stage): Promise<void> {
+  await s.idle();
+  await s.page.locator('[data-photo-wait]').first().waitFor({ state: 'hidden', timeout: 30_000 });
+  await s.pause(200);
+}
+
 /** Sets a line of text in the photo; the top left corner is a fraction of it. */
 async function line(s: Stage, text: string, size: number, fx: number, fy: number): Promise<void> {
   await s.key('t');
@@ -117,12 +124,12 @@ export const takes: Record<string, Take> = {
       await s.click(s.role('button', 'Make 3 Sizes'), 650);
       await s.mark('make');
       await s.role('tab', /Banner/).waitFor({ timeout: 30_000 });
-      await s.idle();
+      await opened(s);
       await s.mark('banner');
       await s.pause(1100);
       for (const size of ['Square', 'Story']) {
         await s.click(s.role('tab', new RegExp(size)), 700);
-        await s.idle();
+        await opened(s);
         await s.mark(size.toLowerCase());
         await s.pause(1000);
       }

@@ -7,7 +7,7 @@
  * reach over the outline it lies along.
  */
 
-import { boxBlurSeparable } from './dehaze';
+import { boxBlurSeparable } from './scalarFieldFilter';
 import { delaunay, LOW_POLY_WORKING_EDGE, mulberry32, type Point } from './lowPoly';
 import type { RgbaImage } from './rgbaImage';
 

@@ -85,6 +85,7 @@ import {
   automationRunReportMarkdown,
   automationVariantReportMarkdown
 } from '@/lib/automation/recipe/automationRunReports';
+import { APP_SLUG } from '@/lib/brand';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { saveTextFile } from '@/lib/export/exportFormats';
 import { createAutomationBlankDocument } from '@/lib/shell/automationBlankDocument';
@@ -2008,16 +2009,16 @@ export function AutomationPanel() {
       return;
     }
 
-    saveTextFile(selectedRecipe.id + '.gimpshop-recipe.json', automationRecipeJson(selectedRecipe), 'application/json;charset=utf-8');
+    saveTextFile(`${selectedRecipe.id}.${APP_SLUG}-recipe.json`, automationRecipeJson(selectedRecipe), 'application/json;charset=utf-8');
     actions?.showToast('Downloaded recipe JSON', 'success');
   };
 
   const downloadLlmManifest = () => {
-    saveTextFile('gimpshop-llm-tools.json', JSON.stringify(AUTOMATION_LLM_TOOL_MANIFEST, null, 2), 'application/json;charset=utf-8');
+    saveTextFile(`${APP_SLUG}-llm-tools.json`, JSON.stringify(AUTOMATION_LLM_TOOL_MANIFEST, null, 2), 'application/json;charset=utf-8');
     actions?.showToast('Downloaded LLM tool manifest', 'success');
   };
   const downloadAgentPlaybook = () => {
-    saveTextFile('gimpshop-automation-agent-playbook.md', automationAgentPlaybookMarkdown());
+    saveTextFile(`${APP_SLUG}-automation-agent-playbook.md`, automationAgentPlaybookMarkdown());
     actions?.showToast('Downloaded automation agent playbook', 'success');
   };
   const copyLatestReport = () => {

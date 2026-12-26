@@ -16,7 +16,7 @@ import { gradientLineCopy as COPY } from './gradientLineCopy';
 
 /** A press that travels less than this opens the handle's color instead of moving it. */
 const HANDLE_DRAG_MIN_PX = 3;
-const HANDLE_CLASS = 'focus-ring pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 touch-none rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.35),0_1px_3px_rgba(0,0,0,0.35)]';
+const HANDLE_CLASS = 'focus-ring pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 touch-none rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(14,14,16,0.65),0_1px_3px_rgba(14,14,16,0.45)]';
 
 type LineEnd = 'start' | 'end';
 
@@ -235,7 +235,7 @@ export function GradientLineOverlay({
     >
       <p className="sr-only" id={instructionsId}>{COPY.instructions}</p>
       <svg aria-hidden="true" className="absolute inset-0 h-full w-full" fill="none">
-        {[{ stroke: 'var(--canvas-ink-casing)', className: '[stroke-width:3] [[data-theme=light]_&]:[stroke-width:4]' }, { stroke: 'var(--canvas-ink)', className: '[stroke-width:1] [[data-theme=light]_&]:[stroke-width:2]' }].map((ink) => (
+        {[{ stroke: 'var(--canvas-ink-casing)', strokeWidth: 3 }, { stroke: 'var(--canvas-ink)', strokeWidth: 1 }].map((ink) => (
           <g key={ink.stroke} {...ink}>
             <line x1={screen.start.x} x2={screen.end.x} y1={screen.start.y} y2={screen.end.y} />
             {custom && shape === 'conical' ? <circle cx={screen.start.x} cy={screen.start.y} r={lineLength(screen) / 2} /> : null}
@@ -341,7 +341,7 @@ function HandleColor({ alpha = false, children, label, onChange, value }: {
       <Popover.Portal>
         <Popover.Content
           aria-label={COPY.colorPicker(label)}
-          className="z-dialog origin-[var(--radix-popover-content-transform-origin)] rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
+          className="z-dialog max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-16px)] origin-[var(--radix-popover-content-transform-origin)] overflow-y-auto overscroll-contain rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
           collisionPadding={12}
           onCloseAutoFocus={(event) => {
             // The popover has an anchor, not a trigger, so it cannot find its way back alone.

@@ -21,7 +21,7 @@ code disagree, the code is right: please correct the page.
 
 ## In short
 
-GIMPshop Web is a photo editor that runs in the browser: React for the screens, Zustand for the state, WebGL2 for the
+Creative Gates is a photo editor that runs in the browser: React for the screens, Zustand for the state, WebGL2 for the
 pixels, strict TypeScript for all of it. The standard version has no server of its own. Six decisions explain most of the code:
 
 1. **Photos stay on the device.** Only two things can send one away: a request to a model that the person starts, and Cloud
@@ -195,9 +195,9 @@ and every saved format are promises to people: they change only with a plan for 
 | Way | Code |
 | --- | --- |
 | Open a picture (JPEG, PNG, WebP, HEIC, TIFF, camera raw and more) | `src/lib/image/open.ts` |
-| The editor's own file, `.gimpshop` | `src/lib/project/gimpshop.ts`: a ZIP with a description and the layers |
+| The editor's own file, `.gates` (older: `.gimpshop`) | `src/lib/project/gimpshop.ts`: a ZIP with a description and the layers. The endings are in `projectFileKinds.ts` beside it |
 | Photoshop and OpenRaster | `src/lib/project/photoshop.ts`, `src/lib/project/openRaster.ts` |
-| A whole project, `.gimpshoproj` | `src/lib/project/projectArchive.ts` |
+| A whole project, `.gatesproject` (older: `.gimpshoproj`) | `src/lib/project/projectArchive.ts` |
 | Export | `src/lib/export/`: one list of formats and one set of encoders for the dialog, projects and the command line |
 
 - **Saving over a file** and picking folders go through `src/lib/platform/fsAccess.ts`. Not every browser can do it; there it
@@ -324,7 +324,7 @@ Everything under `src/`. A new folder needs its place here and in [DIRECTORY_LAY
 | Folder | Holds |
 | --- | --- |
 | `platform/`, `clipboard/`, `recent/` | Browser features, storage and recovery; clipboard; recent files, colors and commands |
-| `color/`, `effect/`, `fill/`, `specks/`, `src/lib/pixelOps/` | Color math, details of effects, fills, dust, filters on a whole layer |
+| `color/`, `effect/`, `fill/`, `light/`, `specks/`, `combineGroup/`, `src/lib/pixelOps/` | Color math, details of effects, fills, added lights, dust, combining group photos, filters on a whole layer |
 | `src/lib/layer/`, `src/lib/selection/`, `text/`, `vector/`, `badge/` | Layers, selections, text, shapes, badges |
 | `document/`, `history/`, `command/`, `shell/` | Tabs and presets, the words of History, command search, settings and texts of the window |
 | `image/`, `export/`, `src/lib/project/` | Opening, exporting, project files |

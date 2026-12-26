@@ -1,10 +1,10 @@
 import { exportExtension } from '@/lib/export/exportFormats';
+import { fitExportFileName } from '@/lib/export/fitExportFileName';
 
 import {
   batchExportBaseName,
   decollideExportStems,
   exportNameKey,
-  fitExportFileName,
   reserveExportFileName,
   sanitizeBatchExportStem,
   type BatchExportPlanEntry,

@@ -9,6 +9,7 @@ import {
 
 import { Select } from '@/ui/primitives/Select';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
+import { pressDialogActionFromChoice } from '@/ui/primitives/dialogChoiceEnter';
 import { DialogIconTile } from '@/ui/primitives/dialogParts';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -386,6 +387,7 @@ export function ProjectAutomationWorkspace({
           aria-describedby="project-automation-description"
           className="fixed inset-0 z-dialog flex h-[100dvh] w-full flex-col overflow-hidden border-border bg-panel text-primary shadow-dialog outline-none sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-auto sm:max-h-[min(860px,calc(100dvh-48px))] sm:w-[min(980px,calc(100vw-48px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded"
           data-automation-workspace-host="true"
+          onKeyDown={pressDialogActionFromChoice}
           onEscapeKeyDown={(event) => {
             if (enqueueInFlight.current) event.preventDefault();
           }}
@@ -687,6 +689,7 @@ export function ProjectAutomationWorkspace({
                       : undefined
                   }
                   className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-4 text-[12px] font-medium text-on-action transition-colors hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-dim aria-disabled:cursor-not-allowed aria-disabled:opacity-dim`}
+                  data-dialog-form-submit=""
                   disabled={!plan || !execution.available}
                   aria-disabled={running || undefined}
                   onClick={() => void startRun()}

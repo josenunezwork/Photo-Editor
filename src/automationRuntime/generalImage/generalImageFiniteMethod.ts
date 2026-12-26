@@ -1,4 +1,5 @@
 import { generalImageSpendCopy } from '@/lib/automation/generalImage/imageSpend';
+import { noteAiMadePixels } from '@/lib/automation/generalImage/aiMadePixels';
 import { matchesGeneralImageFinitePreparedReference } from './generalImageFinitePreparationReference';
 import { COLLECTION_RUNTIME_COPY } from './generalImageCollectionRuntimeCopy';
 import { createGeneralImageMethodReferenceWitnessFromCollection, digestGeneralImageMethodReferenceWitness } from '@/lib/automation/generalImage/methodReferenceWitness';
@@ -88,6 +89,7 @@ export async function runGeneralImageFiniteMethod(worker: GeneralImageFiniteMeth
       imageReceipt = {chargedMicros:result.chargedMicros,costStatus:result.costStatus,reservedMicros:task.imageService.maxCostMicrosPerCall,...(result.usage?{usage:result.usage}:{})};
       if (result.chargedMicros > task.imageService.maxCostMicrosPerCall) return {...fail(generalImageSpendCopy(imageReceipt),true),imageReceipt};
       pixels = result.pixels;
+      noteAiMadePixels(pixels);
     }
     return {...await reviewGeneralImageFiniteCandidate(worker, input, pixels, preparation, preparationOverlayPixels),...(imageReceipt?{imageReceipt}:{})};
   } catch { return unresolved(); }

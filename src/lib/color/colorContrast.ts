@@ -1,3 +1,4 @@
+import { APP_SLUG } from '@/lib/brand';
 import { hexToRgba, normalizeHexColor, srgbToLinearChannel } from './color';
 
 export type ColorContrastRating = 'Low' | 'AA' | 'AAA';
@@ -144,13 +145,13 @@ export function colorContrastCssTokensText(
 
   return [
     ':root {',
-    '  --gimpshop-fg: ' + foreground + ';',
-    '  --gimpshop-bg: ' + background + ';',
+    `  --${APP_SLUG}-fg: ${foreground};`,
+    `  --${APP_SLUG}-bg: ${background};`,
     '}',
     '',
-    '.gimpshop-color-pair {',
-    '  color: var(--gimpshop-fg);',
-    '  background: var(--gimpshop-bg);',
+    `.${APP_SLUG}-color-pair {`,
+    `  color: var(--${APP_SLUG}-fg);`,
+    `  background: var(--${APP_SLUG}-bg);`,
     '}',
     '',
     '/* Contrast: ' + ratioText + ' (' + rating + ') */',

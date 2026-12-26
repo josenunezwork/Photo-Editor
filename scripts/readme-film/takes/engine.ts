@@ -137,6 +137,9 @@ export const takes: Record<string, Take> = {
 
 export const stills: Record<string, Still> = {};
 
+// Every view stays below the app's top bar: these two were filmed before the app had its name, and are not filmed again.
+/** The photo and Ask, from under Ask's title to the bottom. */
+const WORK = { x: 147, y: 124, width: 1081 };
 const PHOTO = { x: 100, y: 205, width: 752 };
 const COMPOSER = { x: 820, y: 512, width: 460 };
 const NOTE = { x: 862, y: 232, width: 418 };
@@ -146,11 +149,11 @@ export const clips: Record<string, Clip> = {
   'engine-remove': {
     file: 'clip-engine-remove.webp', width: 1280, fps: 15,
     segments: [
-      { take: 'engine-remove', from: 'start+0.3', to: 'start+1.5' },
+      { take: 'engine-remove', from: 'start+0.3', to: 'start+1.5', view: WORK },
       { take: 'engine-remove', from: 'start+2.2', to: 'marked-0.9', view: PHOTO, seconds: 3.5 },
       { take: 'engine-remove', from: 'typed-2.7', to: 'typed+0.3', view: COMPOSER, seconds: 2.1 },
-      { take: 'engine-remove', from: 'card+1.2', to: 'sent+0.2' },
-      { take: 'engine-remove', from: 'done+0.2', to: 'done+1.3' },
+      { take: 'engine-remove', from: 'card+1.2', to: 'sent+0.2', view: READY },
+      { take: 'engine-remove', from: 'done+0.2', to: 'done+1.3', view: WORK },
       { take: 'engine-remove', from: 'done+1.45', to: 'done+3.2', view: NOTE },
       { take: 'engine-remove', from: 'clear+0.3', to: 'end', view: PHOTO },
     ],
@@ -158,9 +161,9 @@ export const clips: Record<string, Clip> = {
   'engine-logo': {
     file: 'clip-engine-logo.webp', width: 1280, fps: 15,
     segments: [
-      { take: 'engine-logo', from: 'start+0.2', to: 'marked+0.8' },
+      { take: 'engine-logo', from: 'start+0.2', to: 'marked+0.8', view: WORK },
       { take: 'engine-logo', from: 'attached-1.4', to: 'typed+0.3', view: COMPOSER, seconds: 3.5 },
-      { take: 'engine-logo', from: 'card+1.2', to: 'sent+0.2' },
+      { take: 'engine-logo', from: 'card+1.2', to: 'sent+0.2', view: READY },
       { take: 'engine-logo', from: 'done+0.2', to: 'done+2.5', view: READY },
       { take: 'engine-logo', from: 'clear+0.1', to: 'end', view: PHOTO },
     ],

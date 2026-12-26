@@ -64,7 +64,7 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
   Help: [['whats-new', 'keyboard-shortcuts']],
 };
 
-/** Rows macOS keeps in the app's own menu, as Settings… and About GIMPshop. */
+/** Rows macOS keeps in the app's own menu, as Settings… and About. */
 export const SYSTEM_MENU_OMITS: ReadonlySet<string> = new Set(['editor.edit.preferences', 'editor.help.about-gimpshop-web']);
 
 /** Commands only a person has carry no word of whether they ask something first; these do, so their row ends in "…". */

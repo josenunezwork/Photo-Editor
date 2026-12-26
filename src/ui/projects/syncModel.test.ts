@@ -1,9 +1,17 @@
-import { exactTimeText } from '@/lib/shell/timeFormat';
+import {
+  CLOUD_BACKUP_REMOVED_ELSEWHERE,
+  SYNC_OFFLINE_MESSAGE,
+  SYNC_TIMEOUT_MESSAGE,
+  SYNC_UNAVAILABLE_MESSAGE,
+} from '@/lib/library/cloudBackupFailure';
+import { clockTimeText, exactTimeText } from '@/lib/shell/timeFormat';
 import { describe, expect, it } from 'vitest';
 
 import type { LibraryDocumentRef, LibraryProject, LibraryProjectSyncMeta } from '@/lib/library/types';
 
 import {
+  backupStoppedText,
+  backupTurnedOffText,
   handleSourceDocCount,
   isBackupEnabled,
   retainedCloudCopyState,
@@ -123,7 +131,7 @@ describe('syncStateForProject', () => {
 describe('syncBadgeTitle', () => {
   it('surfaces the persisted lastError verbatim in the error state', () => {
     const project = makeProject({ sync: makeSync({ lastError: 'Upload failed: 507 Insufficient Storage' }) });
-    expect(syncBadgeTitle('error', project, 'Backup error')).toBe('Upload failed: 507 Insufficient Storage');
+    expect(syncBadgeTitle('error', project, 'Not backed up')).toContain('Upload failed: 507 Insufficient Storage');
   });
 
   it('falls back to the label when the error state has no recorded lastError', () => {
@@ -144,6 +152,24 @@ describe('syncBadgeTitle', () => {
   it('gives the exact time of the last backup', () => {
     const syncedAt = new Date(2026, 11, 3, 15, 40).getTime();
     expect(syncBadgeTitle('synced', makeProject({ sync: makeSync({ syncedAt }) }), 'Backed up · Dec 3')).toBe(`Backed up · ${exactTimeText(syncedAt)}`);
+  });
+});
+
+describe('backupStoppedText and backupTurnedOffText', () => {
+  it('says no connection only where the browser is sure of it, and since when', () => {
+    const syncedAt = new Date(2026, 11, 25, 14, 20).getTime();
+    const now = new Date(2026, 11, 25, 15, 0).getTime();
+    const unreachable = 'the backup service could not be reached';
+    for (const [lastError, reason] of [[SYNC_OFFLINE_MESSAGE, 'no connection'], [SYNC_UNAVAILABLE_MESSAGE, unreachable], [SYNC_TIMEOUT_MESSAGE, unreachable]]) {
+      expect(backupStoppedText(makeSync({ syncedAt, lastError }), now)).toBe(`Not backed up since ${clockTimeText(syncedAt)}: ${reason}.`);
+      expect(backupStoppedText(makeSync({ syncedAt: null, lastError }), now)).toBe(`Not backed up yet: ${reason}.`);
+    }
+  });
+
+  it('shows the deleted-on-another-device notice only for the matching account', () => {
+    const removed = makeSync({ enabled: false, lastError: CLOUD_BACKUP_REMOVED_ELSEWHERE });
+    expect(backupTurnedOffText(removed, true)).toContain('deleted on another device');
+    expect(backupTurnedOffText(removed, false)).toBeNull();
   });
 });
 

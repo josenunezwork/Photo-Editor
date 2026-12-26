@@ -40,6 +40,7 @@ export function getTexImageSourceSize(source: TexImageSource): { width: number; 
 export class Texture {
   #gl: WebGL2RenderingContext;
   #storageMutationGenerationValue = 0;
+  #allocationGenerationValue = 0;
   #width: number;
   #height: number;
   #handle: WebGLTexture;
@@ -83,6 +84,14 @@ export class Texture {
     return this.#storageMutationGenerationValue;
   }
 
+  /**
+   * Counts the storages this texture has been given. Every `texImage2D` here must raise it: `Framebuffer` asks the card
+   * about a storage once, and one put in its place uncounted would pass for the one that was asked about.
+   */
+  get allocationGeneration(): number {
+    return this.#allocationGenerationValue;
+  }
+
   constructor(gl: WebGL2RenderingContext, options: TextureOptions) {
     assertValidTextureDimensions(options.width, options.height);
 
@@ -114,6 +123,7 @@ export class Texture {
     const size = getTexImageSourceSize(source);
     assertValidTextureDimensions(size.width, size.height, 'image texture');
     this.advanceStorageMutationGeneration();
+    this.#allocationGenerationValue += 1;
     this.bind(0);
     this.#gl.pixelStorei(this.#gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     this.#gl.pixelStorei(this.#gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, this.#gl.NONE);
@@ -124,6 +134,7 @@ export class Texture {
 
   uploadPixels(data: ArrayBufferView | null, format = this.format, type = this.type): void {
     this.advanceStorageMutationGeneration();
+    this.#allocationGenerationValue += 1;
     this.bind(0);
     this.#gl.texImage2D(this.#gl.TEXTURE_2D, 0, this.internalFormat, this.width, this.height, 0, format, type, data);
   }
@@ -155,6 +166,7 @@ export class Texture {
     }
 
     this.advanceStorageMutationGeneration();
+    this.#allocationGenerationValue += 1;
     this.#width = width;
     this.#height = height;
     this.bind(0);
@@ -179,6 +191,7 @@ export class Texture {
 
   destroy(): void {
     this.advanceStorageMutationGeneration();
+    this.#allocationGenerationValue += 1;
     this.#gl.deleteTexture(this.handle);
     noteDeletedHandle(this.handle);
   }

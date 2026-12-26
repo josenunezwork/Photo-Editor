@@ -165,7 +165,7 @@ export function CanvasEdgesOnPhoto(props: CanvasEdgesProps) {
   const isLit = (way: EdgeGrip) => active !== null
     && Boolean(way.x) === Boolean(active.x) && Boolean(way.y) === Boolean(active.y)
     && (way.x === active.x || pairedX) && (way.y === active.y || pairedY);
-  const ink = cuts ? 'var(--warn)' : 'var(--accent)';
+  const ink = cuts ? 'var(--warn)' : 'var(--canvas-ink)';
 
   return (
     <>

@@ -43,7 +43,7 @@ npm --silent run method -- run --method studio.look.json --in photos --out resul
 It reads PNG, JPEG, WebP, HEIC and DNG, also in folders inside the folder. The output folder must be a new one outside the
 photos. The first run may download the part that finds products (176 MB, once).
 
-You get, for each photo, a PNG and a `.gimpshop` file that opens in the app with its layers, and:
+You get, for each photo, a PNG and a `.gates` file that opens in the app with its layers, and:
 
 | File | What is in it |
 | --- | --- |
@@ -89,7 +89,7 @@ the ZIP is made only if every picture has that size.
 **As a project in the app**, to check and correct by hand:
 
 ```sh
-npm --silent run method -- review-project --in photos --out result --file review.gimpshoproj --name "Shop review"
+npm --silent run method -- review-project --in photos --out result --file review.gatesproject --name "Shop review"
 ```
 
 Open the file with **File ▸ Open…** and search for "Needs check".

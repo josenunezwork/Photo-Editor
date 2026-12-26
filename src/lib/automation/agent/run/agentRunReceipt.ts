@@ -11,13 +11,12 @@ import {
   type AgentJournalEntryV1,
   type AgentRunBudgetV1,
 } from '@/lib/automation/agent/agentRunProtocol';
-import { APP_NAME } from '@/lib/brand';
+import { APP_NAME, APP_SLUG } from '@/lib/brand';
 import { deriveAgentRunMutationAccountingV1 } from './agentRunLimits';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const AGENT_RUN_RECEIPT_VERSION = 'agent-run-receipt-v1' as const;
-export const AGENT_RUN_RECEIPT_FILENAME =
-  'gimpshop-agent-run-receipt.json' as const;
+export const AGENT_RUN_RECEIPT_FILENAME = `${APP_SLUG}-agent-run-receipt.json`;
 
 type ReceiptStage = 'idle' | 'active' | 'paused' | 'finished' | 'stopped';
 

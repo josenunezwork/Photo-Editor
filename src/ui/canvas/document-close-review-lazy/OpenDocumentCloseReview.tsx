@@ -16,6 +16,7 @@ import { byteSizeText } from '@/lib/shell/byteFormat';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import type { OpenDocumentCloseVisit } from '@/ui/canvas/hooks/useOpenDocumentCloseLauncher';
 import { Checkbox } from '@/ui/primitives/Checkbox';
+import { pressDialogActionFromChoice } from '@/ui/primitives/dialogChoiceEnter';
 import {
   DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
@@ -294,7 +295,9 @@ export function OpenDocumentCloseReview({
           event.preventDefault();
           event.stopPropagation();
           workflow.finish();
+          return;
         }
+        pressDialogActionFromChoice(event);
       }}
       ref={container}
       role="dialog"

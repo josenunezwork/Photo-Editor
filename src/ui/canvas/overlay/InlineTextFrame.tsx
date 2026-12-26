@@ -10,8 +10,8 @@ import { cursorClassForTransformHandle, type TransformCorners } from '@/ui/canva
 import type { TextBoxDragMark } from '@/ui/canvas/hooks/useInlineTextBox';
 import { inlineTextBoxCopy } from '@/ui/canvas/textEditCopy';
 
-import { HANDLE_FILL, readCanvasInk } from './canvasInk';
-import { crispLine, handleSize } from './markPainters';
+import { HANDLE_ACTIVE_FILL, HANDLE_EDGE, HANDLE_FILL, readCanvasInk } from './canvasInk';
+import { crispLine, handleSize, markWidth } from './markPainters';
 import { PhotoPlate } from './PhotoPlate';
 
 /** Which edges a handle takes: -1 the left or top one, 1 the right or bottom one. */
@@ -124,8 +124,7 @@ export function InlineTextFrame({ box, onLayoutChange, onScale, overflowing, poi
   const ink = readCanvasInk();
   const at = (value: number) => (upright ? crispLine(value, ink) : value);
   const outline = 'M' + corners.map(corner => at(corner.x).toString() + ' ' + at(corner.y).toString()).join('L') + 'Z';
-  const width = ink.light ? 2 : 1;
-  const dash = overflowing ? '4 4' : undefined;
+  const width = markWidth(ink);
   const angle = upright ? 0 : Math.atan2(b.y - a.y, b.x - a.x);
   const across = Math.hypot(b.x - a.x, b.y - a.y), down = Math.hypot(d.x - a.x, d.y - a.y);
   const sides = boxed ? SIDES.filter(({ sx }) => (sx ? down : across) >= SIDE_MARK_PX) : [];
@@ -208,8 +207,8 @@ export function InlineTextFrame({ box, onLayoutChange, onScale, overflowing, poi
   const readoutAt = heldHandle && placeOf(heldHandle);
   return <div className="absolute left-0 top-0" data-inline-text-frame="true" ref={rootRef}>
     <svg aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-px w-px overflow-visible" fill="none">
-      <path d={outline} stroke="var(--canvas-ink-casing)" strokeDasharray={dash} strokeWidth={width + 2} />
-      <path d={outline} stroke="var(--canvas-ink)" strokeDasharray={dash} strokeWidth={width} />
+      <path d={outline} stroke="var(--canvas-ink-casing)" strokeDasharray={overflowing ? '6 2' : undefined} strokeDashoffset={1} strokeWidth={width + 2} />
+      <path d={outline} stroke="var(--canvas-ink)" strokeDasharray={overflowing ? '4 4' : undefined} strokeWidth={width} />
     </svg>
     {handles.map((handle) => {
       const place = placeOf(handle);
@@ -230,10 +229,10 @@ export function InlineTextFrame({ box, onLayoutChange, onScale, overflowing, poi
           left: -4 + reach(handle.sx < 0), right: -4 + reach(handle.sx > 0), top: -4 + reach(handle.sy < 0), bottom: -4 + reach(handle.sy > 0),
         }} />
         <span aria-hidden="true" className="absolute" data-text-handle={state} style={{
-          left: -size / 2, top: -size / 2, width: size, height: size, borderWidth: 1, borderStyle: 'solid',
-          borderColor: state === 'active' ? HANDLE_FILL : 'var(--canvas-ink)',
-          backgroundColor: state === 'active' ? 'var(--canvas-ink)' : state === 'hover' ? `color-mix(in srgb, var(--canvas-ink) 40%, ${HANDLE_FILL})` : HANDLE_FILL,
-          boxShadow: '0 0 0 1px var(--canvas-ink-casing)', ...(handle.kind === 'edge' ? { transform: 'rotate(45deg)' } : {}),
+          left: -size / 2, top: -size / 2, width: size, height: size, borderWidth: state === 'rest' ? 1 : 1.5, borderStyle: 'solid',
+          borderColor: state === 'active' ? HANDLE_FILL : state === 'hover' ? HANDLE_ACTIVE_FILL : HANDLE_EDGE,
+          backgroundColor: state === 'active' ? HANDLE_ACTIVE_FILL : HANDLE_FILL,
+          boxShadow: state === 'active' ? '0 0 0 1px var(--canvas-ink-casing)' : 'none', ...(handle.kind === 'edge' ? { transform: 'rotate(45deg)' } : {}),
         }} />
       </button>;
     })}

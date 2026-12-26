@@ -73,7 +73,11 @@ export function createWholeLayerFilterActions(run: RunWholeLayerPixelOp): WholeL
         selectionScope?: WholeLayerFilterSelectionScope,
       ) => {
         const table = WHOLE_LAYER_FILTER_PARAMS[method];
-        const named = params && selectionScope === 'whole' && table?.savedWhenNamed
+        // Saved commands keep their original kernel, except Dehaze's new negative range (adding haze),
+        // which the older Dark Channel Prior kernel could not represent and previously rejected.
+        const keepsSaved = table?.savedWhenNamed
+          && !(method === 'dehazeImage' && typeof params?.omega === 'number' && params.omega < 0);
+        const named = params && selectionScope === 'whole' && keepsSaved
           ? { ...params, savedKernel: table.savedDefaults!.savedKernel }
           : params;
         const baseParams = named ?? table?.savedDefaults ?? table?.defaults ?? {};

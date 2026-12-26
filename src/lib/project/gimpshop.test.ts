@@ -281,12 +281,12 @@ describe('.gimpshop archive safety', () => {
 
   it('rejects archives without a manifest and resolves absent project assets explicitly', async () => {
     await expect(parseGimpshopProject(projectFile(zipSync({ 'orphan.bin': new Uint8Array([1]) })))).rejects.toThrow(
-      'This .gimpshop file is missing manifest.json.',
+      'This project file is missing manifest.json.',
     );
 
     // A truncated archive must not toast the raw JSON SyntaxError.
     await expect(parseGimpshopProject(projectFile(zipSync({ 'manifest.json': strToU8('{ not json') })))).rejects.toThrow(
-      'This .gimpshop file has a damaged manifest.json.',
+      'This project file has a damaged manifest.json.',
     );
 
     const parsed = await parseGimpshopProject(projectFile(await simpleProjectArchive()));
@@ -300,8 +300,8 @@ describe('.gimpshop archive safety', () => {
       change: (manifest: MutableProjectManifest) => void;
       message: RegExp;
     }> = [
-      { change: (manifest) => { manifest.format = 'future-editor'; }, message: /unsupported .* project version/i },
-      { change: (manifest) => { manifest.version = 10; }, message: /unsupported .* project version/i },
+      { change: (manifest) => { manifest.format = 'future-editor'; }, message: /unsupported project file version/i },
+      { change: (manifest) => { manifest.version = 10; }, message: /unsupported project file version/i },
       { change: (manifest) => { manifest.layers = {} as unknown as Array<Record<string, unknown>>; }, message: /layers must be an array/i },
       { change: (manifest) => { manifest.document = null as unknown as Record<string, unknown>; }, message: /manifest\.document to be an object/i },
       { change: (manifest) => { manifest.document.width = 0; }, message: /document\.width to be a positive integer/i },
@@ -1566,40 +1566,41 @@ describe('parseTextContent', () => {
 });
 
 describe('projectDownloadName', () => {
-  it('does not double the extension when the document name already ends in .gimpshop', () => {
-    expect(projectDownloadName({ name: 'Retouch.gimpshop' } as never)).toBe('Retouch.gimpshop');
-    expect(projectDownloadName({ name: 'Retouch.GIMPSHOP' } as never)).toBe('Retouch.gimpshop');
-    expect(projectDownloadName({ name: 'Retouch' } as never)).toBe('Retouch.gimpshop');
-    expect(projectDownloadName({ name: '' } as never)).toBe('Untitled.gimpshop');
+  it('gives a new file one ending, whatever the document name already ends in', () => {
+    expect(projectDownloadName({ name: 'Retouch.gates' } as never)).toBe('Retouch.gates');
+    expect(projectDownloadName({ name: 'Retouch.GIMPSHOP' } as never)).toBe('Retouch.gates');
+    expect(projectDownloadName({ name: 'Retouch' } as never)).toBe('Retouch.gates');
+    expect(projectDownloadName({ name: '' } as never)).toBe('Untitled.gates');
   });
 });
 
 describe('projectFileNamePreview', () => {
-  it('keeps a single .gimpshop extension for project downloads', () => {
-    expect(projectFileNamePreview('Retouch.gimpshop')).toEqual({
-      downloadName: 'Retouch.gimpshop',
-      note: 'Downloads as Retouch.gimpshop',
+  it('keeps the ending somebody typed, the one from before the rename too', () => {
+    expect(projectFileNamePreview('Retouch.gates')).toEqual({
+      downloadName: 'Retouch.gates',
+      note: 'Downloads as Retouch.gates',
     });
+    expect(projectFileNamePreview('Retouch.gimpshop').downloadName).toBe('Retouch.gimpshop');
   });
 
   it('strips repeated project extensions before previewing the final download name', () => {
-    expect(projectFileNamePreview('Retouch.gimpshop.gimpshop')).toEqual({
-      downloadName: 'Retouch.gimpshop',
-      note: 'Downloads as Retouch.gimpshop',
+    expect(projectFileNamePreview('Retouch.gimpshop.gates')).toEqual({
+      downloadName: 'Retouch.gates',
+      note: 'Downloads as Retouch.gates',
     });
   });
 
   it('sanitizes unsupported filename characters', () => {
     expect(projectFileNamePreview('Hero: edit?')).toEqual({
-      downloadName: 'Hero_ edit_.gimpshop',
-      note: 'Downloads as Hero_ edit_.gimpshop',
+      downloadName: 'Hero_ edit_.gates',
+      note: 'Downloads as Hero_ edit_.gates',
     });
   });
 
   it('explains the blank-name fallback', () => {
     expect(projectFileNamePreview('   ')).toEqual({
-      downloadName: 'Untitled.gimpshop',
-      note: 'Blank names download as Untitled.gimpshop',
+      downloadName: 'Untitled.gates',
+      note: 'Blank names download as Untitled.gates',
     });
   });
 });

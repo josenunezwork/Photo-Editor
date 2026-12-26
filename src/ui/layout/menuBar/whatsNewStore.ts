@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { deviceNeverHadLibrary } from '@/lib/library/firstRunDevice';
 
 /** The day of the first row of `WHATS_NEW` (`src/ui/whatsNew/whatsNewTable.tsx`), which start-up may not load. The compiler holds the two together. */
-export const WHATS_NEW_DAY = '2026-12-25';
+export const WHATS_NEW_DAY = '2026-12-26';
 
 const SEEN_KEY = 'gimpshop:whatsNewSeen';
 

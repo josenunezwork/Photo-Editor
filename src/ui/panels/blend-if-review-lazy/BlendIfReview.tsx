@@ -6,6 +6,7 @@ import { BLEND_IF_BANDS, BLEND_IF_CHANNEL_LABEL, blendIfTrackGradient, type Blen
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { BLEND_IF_CHANNELS, type BlendIf, type BlendIfChannel, type BlendIfRange } from '@/model/Layer';
 import { BLEND_IF_RANGE_FIELDS, type BlendIfApplyResult, type BlendIfReviewOwner } from '@/ui/panels/adjust/blendIfReviewOwner';
+import { pressDialogActionFromChoice } from '@/ui/primitives/dialogChoiceEnter';
 import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_OVERLAY_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS,
   dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
@@ -102,6 +103,7 @@ export function BlendIfReview({ owner, original, available, message, onClose, on
       <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
       <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(620px,calc(100vw-24px))]' })}
         data-blend-if-review={owner.token} data-gimpshop-focus-layer="true"
+        onKeyDown={pressDialogActionFromChoice}
         onKeyDownCapture={closeTooltip.wake}
         onPointerMove={closeTooltip.wake}
         onOpenAutoFocus={(event) => {
@@ -186,7 +188,10 @@ export function BlendIfReview({ owner, original, available, message, onClose, on
                       const text = boundedBlendIfText(input.value);
                       setDraft((previous) => ({ ...previous, [band]: { ...previous[band], [field]: text } })); setFeedback('');
                     }} onKeyDown={(event) => {
-                      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || composing()) return;
+                      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || composing()) {
+                        if (event.key === 'Enter') event.stopPropagation();
+                        return;
+                      }
                       if (event.key === 'Escape' && escapeBelongsToActiveDraft(event.currentTarget)) {
                         event.preventDefault(); event.stopPropagation();
                         const focus = interactionRef.current.focus;
@@ -194,7 +199,7 @@ export function BlendIfReview({ owner, original, available, message, onClose, on
                         event.currentTarget.value = focus.text;
                         event.currentTarget.removeAttribute('data-draft-active');
                         setDraft((previous) => ({ ...previous, [band]: { ...previous[band], [field]: focus.text } })); setFeedback('');
-                      } else if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); event.currentTarget.blur(); }
+                      }
                     }} type="text" />
                 </label>)}
               </div>

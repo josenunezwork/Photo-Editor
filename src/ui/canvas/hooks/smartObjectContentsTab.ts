@@ -1,5 +1,6 @@
 import type { Compositor } from '@/engine/Compositor';
 import type { DocumentTabSession, SmartObjectContentsEdit } from '@/lib/document/documentTabs';
+import { aiMadeIn } from '@/lib/layer/aiMade';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import type { Document as EditorDocument } from '@/model/Document';
 import { findLayerById } from '@/model/Layer';
@@ -116,6 +117,7 @@ export async function commitSmartObjectContentsTab({
   }
 
   const flattened = compositor.readCompositePixelsSrgb(contentsDocument);
+  const nextAiMade = aiMadeIn(contentsDocument);
   await switchDocumentTab(link.parentTabId);
 
   const parentDocument = useEditorStore.getState().document;
@@ -138,7 +140,7 @@ export async function commitSmartObjectContentsTab({
     throw new ConfirmDialogRefusal(smartObjectPreviewCopy.parentLocked(layer.name));
   }
 
-  const witness = writeSmartObjectContents(layer, link, flattened);
+  const witness = writeSmartObjectContents(parentDocument, layer, link, flattened, nextAiMade);
   // The contents tab's changes were just saved — into the parent — so closing it must not warn
   // that "unsaved changes will be lost". Clearing the link at the same time stops a stale one
   // from surviving if the close is somehow cancelled.

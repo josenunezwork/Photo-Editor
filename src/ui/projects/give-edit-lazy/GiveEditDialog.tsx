@@ -3,88 +3,27 @@ import { clsx } from 'clsx';
 
 import { fittedLeftOutText } from '@/lib/effect/fittedSteps';
 import { ADJUSTMENT_PARTS, adjustmentPartOf, type AdjustmentPart } from '@/lib/effect/copiedAdjustments';
-import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
-import { operationNotificationPolicy, shownEverywhere } from '@/lib/platform/notifications';
+import type { LibraryProject } from '@/lib/library/types';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import type { CopiedAdjustment } from '@/state/adjustmentClipboardStore';
-import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { useEditorStore } from '@/state/editorStore';
 import { closeGiveEdit, useGiveEditStore, type GiveEditRequest } from '@/state/giveEditStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { inProjectTurn, projectChangeUndone, recordedWrite } from '@/state/projectUndoStack';
-import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ADJUSTMENT_PART_LABEL, boundReasonText } from '@/ui/dialogs/pasteAdjustmentsCopy';
 import { Adjustment } from '@/ui/icons/glyphs/correct';
 import { Checkbox, Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBMIT_REASON_CLASS, DIALOG_WIDTH_LG } from '@/ui/primitives/dialogLayout';
 import { PhotoArches } from '@/ui/primitives/PhotoArches';
-import { projectEditorSession, projectSessionHasUnsavedEdit } from '@/ui/projects/projectEditorSession';
-import { undoProjectGridChange } from '@/ui/projects/projectGridUndo';
-import { useLibraryThumbnail, useSteadyPicture } from '@/ui/projects/useLibraryThumbnailSource';
-import { giveEditChange, giveEditToPhotos, type GiveEditResult } from './giveEdit';
+import { giveEditToPhotos, photoRefusal } from './giveEdit';
 import { GIVE_EDIT_COPY as COPY } from './giveEditCopy';
-import { forgetGivenEdit, rememberGivenEdit, type GivenEdit } from './givenEdits';
-
-const UNDO_MS = 30_000;
-const NOTICE_KEY = 'give-edit';
+import { forgetGivenEdit, rememberGivenEdit } from './givenEdits';
+import { PhotoChoice } from './PhotoChoice';
+import { tellPhotosEdited } from './tellPhotosEdited';
 
 function toggled<T>(set: ReadonlySet<T>, value: T): ReadonlySet<T> {
   const next = new Set(set);
   if (!next.delete(value)) next.add(value);
   return next;
-}
-
-/** Why a photo cannot get the edit now, or null. */
-function refusalOf(project: LibraryProject, ref: LibraryDocumentRef): string | null {
-  if (ref.source.kind === 'placeholder') return COPY.placeholder;
-  const { activeTabId, tabs } = useDocumentTabsStore.getState();
-  const open = projectEditorSession(project.id, ref.id, tabs, activeTabId, useEditorStore.getState().document);
-  return projectSessionHasUnsavedEdit(ref, open) ? COPY.unsaved : null;
-}
-
-/** One notice for the whole run and one for each thing its copies hold less than the files, and one step in the project's Undo. */
-function tellGiven(project: Pick<LibraryProject, 'id' | 'createdAt'>, { given, notes, refused, steps }: GiveEditResult, edit: GivenEdit, actions: CanvasActions): void {
-  const { showToast } = actions;
-  const details = refused.map(({ reason, title }) => ({ message: title ? `${title}: ${reason}` : reason }));
-  const policy = { ...shownEverywhere(operationNotificationPolicy(null, 'success'), NOTICE_KEY), ending: { kind: 'timed', delayMs: UNDO_MS }, replaceKey: NOTICE_KEY } as const;
-  if (given.length === 0) {
-    if (refused.length > 0) showToast(COPY.told(COPY.givenNone, refused), 'refused', undefined, details, policy);
-    return;
-  }
-  rememberGivenEdit(edit);
-  const step = giveEditChange(project, given, steps, actions);
-  // Taken back, the edit is not the project's any more, and a later photo is not offered it.
-  const change = { ...step, kept: { ...step.kept!, undo: async () => {
-    const outcome = await step.kept!.undo();
-    if (outcome.restored > 0) forgetGivenEdit(project.id);
-    return outcome;
-  } } };
-  // Recorded after the run: a project's turn is too short to hold it.
-  void recordedWrite(project.id, () => Promise.resolve(), () => change);
-  // In a notice of its own each, because one shows three lines.
-  for (const note of notes) showToast(note, 'info', undefined, undefined, { ...policy, replaceKey: note });
-  showToast(COPY.told(COPY.given(given.length), refused), 'success', { label: COPY.undo, run: () => {
-    void inProjectTurn(project.id, async () => {
-      showToast(projectChangeUndone(change) ? COPY.alreadyUndone : await undoProjectGridChange(change), 'info');
-    }).catch(() => showToast(COPY.undoFailed, 'error'));
-  } }, details, policy);
-}
-
-/** The picture is the project's own, so a photo that got the edit shows it while the others still wait. */
-function PhotoChoice({ isTicked, onToggle, photo, projectId, refusal }: { projectId: string; isTicked: boolean; onToggle: () => void; photo: LibraryDocumentRef; refusal: string | null }) {
-  const picture = useLibraryStore(({ projects }) => projects.find(({ id }) => id === projectId)?.documents.find(({ id }) => id === photo.id)?.thumbnail ?? photo.thumbnail);
-  const stored = useLibraryThumbnail(picture);
-  const source = useSteadyPicture(photo.id, stored.source, stored.pending);
-  return (
-    <li className="min-w-0" data-give-edit-photo={photo.id}>
-      {/* A larger target for the tick box under it, which is what a keyboard or screen reader uses. */}
-      <div aria-hidden="true" className={clsx('relative aspect-[3/2] overflow-hidden rounded bg-inset', !isTicked && 'opacity-dim', !refusal && 'cursor-pointer')} onClick={refusal ? undefined : onToggle}>
-        {source ? <img alt="" className="absolute inset-0 h-full w-full object-contain" draggable={false} src={source} /> : null}
-      </div>
-      <Checkbox checked={isTicked} className="min-w-0" description={refusal ?? (photo.flag === 'reject' ? COPY.rejected : undefined)} disabled={refusal !== null}
-        disabledReason={refusal ?? undefined} label={<span className="block truncate" title={photo.title}>{photo.title}</span>} onChange={onToggle} />
-    </li>
-  );
 }
 
 function GiveEditBody({ onClose, open, project, request }: { onClose: () => void; open: boolean; project: LibraryProject; request: GiveEditRequest }) {
@@ -94,7 +33,7 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
   const submitRef = useRef<HTMLButtonElement>(null);
   const actions = useCanvasActions();
   // The list is the one the dialog opened with: nothing behind it can add or edit a photo.
-  const [rows] = useState(() => project.documents.filter(({ id }) => id !== fromPhotoId).map((photo) => ({ photo, refusal: refusalOf(project, photo) })));
+  const [rows] = useState(() => project.documents.filter(({ id }) => id !== fromPhotoId).map((photo) => ({ photo, refusal: photoRefusal(project, photo) })));
   const willing = rows.filter(({ refusal }) => !refusal).map(({ photo }) => photo.id);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set(rows.filter(({ photo, refusal }) => !refusal
     && (photoIds ? photoIds.includes(photo.id) : photo.flag !== 'reject')).map(({ photo }) => photo.id)));
@@ -126,7 +65,9 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
     try {
       const result = await giveEditToPhotos({ project, photoIds: chosen, items, actions, signal: abort.signal,
         onDone: (done, refused) => setRun((current) => current && { ...current, done, refused }) });
-      tellGiven(project, result, { projectId: project.id, createdAt: project.createdAt, at, fromPhotoId, photoName: copied.photoName, items, toldUpTo: at }, actions);
+      if (result.given.length > 0) rememberGivenEdit({ projectId: project.id, createdAt: project.createdAt, at, fromPhotoId, photoName: copied.photoName, items, toldUpTo: at });
+      // Taken back, the edit is not the project's any more, and a later photo is not offered it.
+      tellPhotosEdited(project, result, { step: COPY.step, done: COPY.given, none: COPY.givenNone }, actions, () => forgetGivenEdit(project.id));
     } catch {
       actions.showToast(COPY.failed, 'error');
     } finally {
@@ -191,7 +132,7 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
             </div>
             <ul className="mt-1 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
               {rows.map(({ photo, refusal: why }) => (
-                <PhotoChoice isTicked={ticked.has(photo.id)} key={photo.id} onToggle={() => { if (!run) setTicked((current) => toggled(current, photo.id)); }} photo={photo} projectId={project.id} refusal={why} />
+                <PhotoChoice description={photo.flag === 'reject' ? COPY.rejected : undefined} isTicked={ticked.has(photo.id)} key={photo.id} onToggle={() => { if (!run) setTicked((current) => toggled(current, photo.id)); }} photo={photo} projectId={project.id} refusal={why} />
               ))}
             </ul>
           </fieldset>

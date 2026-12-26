@@ -122,12 +122,12 @@ describe('ingestFilesToProject dispatch', () => {
       { file: makeFile('shot.dng') },
       { file: makeFile('offline.psd'), handle: fakeHandle },
       { file: makeFile('denied.png'), handle: fakeHandle },
-      { file: makeFile('corrupt.png'), handle: fakeHandle },
+      { file: new File([Uint8Array.of(0x89, 0x50, 0x4e, 0x47)], 'corrupt.png'), handle: fakeHandle },
     ], 'p1', { ...deps, readConcurrency: 1 });
 
     expect(summary.skipped).toEqual([
       { name: 'IMG_0001.CR2', reason: INGEST_SKIP_REASONS.rawConvert },
-      { name: 'shot.dng', reason: INGEST_SKIP_REASONS.damagedOrUnreadable },
+      { name: 'shot.dng', reason: INGEST_SKIP_REASONS.notAnImage },
       { name: 'offline.psd', reason: INGEST_SKIP_REASONS.photoshopOffline },
       { name: 'denied.png', reason: INGEST_SKIP_REASONS.permissionDenied },
       { name: 'corrupt.png', reason: INGEST_SKIP_REASONS.damagedOrUnreadable },
@@ -418,7 +418,7 @@ describe('sequencing and summary', () => {
     const summary = await ingestFilesToProject(sources, 'p1', deps, { onProgress: progress });
 
     expect(summary.added).toBe(2);
-    expect(summary.skipped).toEqual([{ name: 'bad.png', reason: INGEST_SKIP_REASONS.damagedOrUnreadable }]);
+    expect(summary.skipped).toEqual([{ name: 'bad.png', reason: INGEST_SKIP_REASONS.notAnImage }]);
     expect(summary.added + summary.skipped.length).toBe(sources.length);
     expect(progress.mock.calls).toEqual([[1, 3, true], [2, 3, false], [3, 3, true]]);
   });

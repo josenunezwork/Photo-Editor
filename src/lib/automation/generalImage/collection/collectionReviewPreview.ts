@@ -2,6 +2,8 @@
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { digestGeneralImagePixelBytes } from '@/lib/automation/generalImage/pixelDigest';
+import { pngAiMark } from '@/lib/export/fileAiMark';
+import { embedPngExportMetadata, fileMetadata } from '@/lib/export/metadata';
 import { encodeRgba8Png, type Rgba8Pixels } from '@/lib/export/pngWriter';
 import { decodeRgba8Png, isRgba8Png } from '@/lib/image/pngDecoder';
 import { collectionSpoolKey } from '@/lib/library/imageCollectionSchema';
@@ -47,7 +49,13 @@ async function checkedPixels(png: Blob, binding: Readonly<{ width: number; heigh
     if (view.getUint32(16) !== binding.width || view.getUint32(20) !== binding.height) invalid();
     pixels = await decodeRgba8Png(bytes);
     if (pixels.width !== binding.width || pixels.height !== binding.height || pixels.data.length !== binding.width * binding.height * 4) invalid();
-    canonical = encodeRgba8Png(pixels);
+    const mark = pngAiMark(bytes);
+    const raw = encodeRgba8Png(pixels);
+    if (mark) {
+      try { canonical = embedPngExportMetadata(raw, fileMetadata(undefined, mark)); } finally { raw.fill(0); }
+    } else {
+      canonical = raw;
+    }
     if (canonical.length !== bytes.length || !canonical.every((value, index) => value === bytes![index]) || await digestGeneralImagePixelBytes(pixels.data) !== digest) invalid();
     retained = true; return pixels;
   } finally { bytes?.fill(0); canonical?.fill(0); if (!retained) pixels?.data.fill(0); }

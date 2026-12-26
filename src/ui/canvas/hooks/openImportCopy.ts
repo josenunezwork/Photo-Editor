@@ -4,22 +4,27 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { isModulePreloadError } from '@/lib/platform/errorLog';
 import { operationNotificationPolicy, type NotificationPolicy } from '@/lib/platform/notifications';
 import { FOREIGN_IMAGE_EXTENSIONS, hasRawImageExtension, hasUndecodedRawExtension, RAW_DECODED_EXTENSIONS } from '@/lib/image/foreignImageFormat';
-import { imageSubject } from '@/lib/image/imageSubject';
+import { imageSubject, quotedFileName } from '@/lib/image/imageSubject';
 import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
+import { hasProjectFileExtension, PROJECT_ARCHIVE_EXTENSIONS, PROJECT_FILE_EXTENSIONS } from '@/lib/project/projectFileKinds';
+
+/** The browser adds the first ending to a name typed without one, and lets an older file keep its own. */
+const PROJECT_FILE_TYPE = { 'application/x-gimpshop': [...PROJECT_FILE_EXTENSIONS] };
+
 export const OPEN_FILE_ACCEPT_TYPES: FilePickerAcceptType[] = [
   { description: 'Images', accept: { 'image/*': [...RASTER_IMAGE_EXTENSIONS, ...FOREIGN_IMAGE_EXTENSIONS, '.svg'] as `.${string}`[] } },
-  { description: `${APP_SHORT_NAME} documents`, accept: { 'application/x-gimpshop': ['.gimpshop'] } },
+  { description: `${APP_SHORT_NAME} documents`, accept: PROJECT_FILE_TYPE },
   { description: 'OpenRaster documents', accept: { 'image/openraster': ['.ora'] } },
   { description: 'Photoshop documents', accept: { 'image/vnd.adobe.photoshop': ['.psd', '.psb'] } },
-  { description: `${APP_SHORT_NAME} projects`, accept: { 'application/x-gimpshop-project': ['.gimpshoproj'] } },
+  { description: `${APP_SHORT_NAME} projects`, accept: { 'application/x-gimpshop-project': [...PROJECT_ARCHIVE_EXTENSIONS] } },
 ];
 
 export const SAVE_PROJECT_ACCEPT_TYPES: FilePickerAcceptType[] = [
-  { description: `${APP_SHORT_NAME} documents`, accept: { 'application/x-gimpshop': ['.gimpshop'] } },
+  { description: `${APP_SHORT_NAME} documents`, accept: PROJECT_FILE_TYPE },
 ];
 
 /** HTML accepts a comma-separated string, unlike File System Access descriptors. */
-export const OPEN_FILE_INPUT_ACCEPT = `.gimpshoproj,.gimpshop,.ora,.psd,.psb,application/x-gimpshop-project,application/x-gimpshop,image/openraster,image/vnd.adobe.photoshop,image/png,image/jpeg,image/webp,.svg,image/svg+xml,.avif,.heic,.heif,.hif,.tif,.tiff,image/avif,image/heic,image/heif,image/tiff,${RAW_DECODED_EXTENSIONS.join(',')},image/*`;
+export const OPEN_FILE_INPUT_ACCEPT = `${[...PROJECT_ARCHIVE_EXTENSIONS, ...PROJECT_FILE_EXTENSIONS].join(',')},.ora,.psd,.psb,application/x-gimpshop-project,application/x-gimpshop,image/openraster,image/vnd.adobe.photoshop,image/png,image/jpeg,image/webp,.svg,image/svg+xml,.avif,.heic,.heif,.hif,.tif,.tiff,image/avif,image/heic,image/heif,image/tiff,${RAW_DECODED_EXTENSIONS.join(',')},image/*`;
 
 const OPENABLE_KINDS = `Open a JPEG, PNG, WebP, HEIC, TIFF or camera RAW (DNG, NEF or ARW) photo, an SVG drawing, or ${A_SHORT_NAME}, Photoshop or OpenRaster file.`;
 
@@ -52,10 +57,10 @@ function isGimpXcfFile(file: Pick<File, 'name' | 'type'>): boolean {
 
 /** The refusal for one file the open path does not admit: a GIMP file, a camera RAW and a drawing each get their way out. */
 export function unsupportedOpenFileMessage(file: Pick<File, 'name' | 'type'>): string {
-  if (isGimpXcfFile(file)) return `GIMP .xcf files can’t be opened yet. In GIMP, export “${file.name}” as OpenRaster (.ora), Photoshop (.psd) or PNG, then open that copy.`;
+  if (isGimpXcfFile(file)) return `${imageSubject(file.name)} is a GIMP file. Export it from GIMP as .ora, .psd or PNG and open that.`;
   if (hasRawImageExtension(file.name)) return openDecodeFailureMessage('raw', file.name);
-  if (isVectorFile(file)) return `${imageSubject(file.name)} is a drawing or page, not a photo, so the editor can’t open it. The file is unchanged. Export it as PNG, then open that copy.`;
-  return `${imageSubject(file.name)} is not a kind of file the editor opens. The file is unchanged. ${OPENABLE_KINDS}`;
+  if (isVectorFile(file)) return `${imageSubject(file.name)} is a drawing or page, not a photo. Export it as PNG and open that.`;
+  return `${imageSubject(file.name)} is not a kind of file this app opens. ${OPENABLE_KINDS}`;
 }
 
 export const PLACE_IMAGE_UNAVAILABLE_MESSAGE = 'The image could not be placed. Your photo is unchanged. Choose the image again.';
@@ -63,7 +68,7 @@ export const PLACE_IMAGE_UNAVAILABLE_MESSAGE = 'The image could not be placed. Y
 export const OPEN_IN_TAB_LABEL = 'Open in a Tab';
 
 export function placeLayeredRefusalMessage(name: string): string {
-  return `“${name}” has its own layers, so it can’t be placed as one. Your photo is unchanged.`;
+  return `${quotedFileName(name)} has its own layers, so it can’t be placed as one. Your photo is unchanged.`;
 }
 
 /** A decode failure the decoder explains plainly, where the generic "check it opens elsewhere" advice is wrong. */
@@ -85,12 +90,12 @@ export function openDecodeReason(error: unknown, fileName?: string): OpenDecodeR
       return code === 'too-large' ? 'too-large' : code === 'unsupported' ? 'raw' : null;
     }
     if (at.name === 'HeicDecoderUnavailableError') return 'heic-download';
-    // These readers are stored in the background, so before that they can be out of reach offline. A `.gimpshop` file
+    // These readers are stored in the background, so before that they can be out of reach offline. A project file
     // needs one only when it is too large to open whole.
     if (fileName !== undefined && isModulePreloadError(at)) {
       if (/\.tiff?$/iu.test(fileName)) return 'tiff-download';
       if (/\.ora$/iu.test(fileName)) return 'ora-download';
-      if (/\.gimpshop$/iu.test(fileName)) return 'large-download';
+      if (hasProjectFileExtension(fileName)) return 'large-download';
     }
     if (at.name === 'PhotoshopLimitError') return 'too-large';
   }
@@ -108,10 +113,10 @@ export function openDecodeFailureMessage(reason: OpenDecodeReason, fileName?: st
   if (reason in DOWNLOADED_KINDS) {
     return `${subject} was not opened because ${DOWNLOADED_KINDS[reason as keyof typeof DOWNLOADED_KINDS]} need a one-time download. The file is unchanged. Check your internet connection, then open it again.`;
   }
-  if (reason === 'too-large') return `${subject} is larger than the editor can open. The file is unchanged. Export a smaller copy, then open that.`;
+  if (reason === 'too-large') return `${subject} is larger than this app can open. Export a smaller copy and open that.`;
   return reason === 'tiff-layout'
-    ? `${subject} uses a TIFF layout the editor can’t read. The file is unchanged. Save it as a standard TIFF, PNG or JPEG, then open that copy.`
-    : `${subject} is a camera RAW file the editor can’t read yet. The file is unchanged. Convert it to JPEG, PNG or TIFF, then open it.`;
+    ? `${subject} is a rare kind of TIFF. Save it as a standard TIFF, PNG or JPEG and open that.`
+    : `${subject} is a camera RAW this app can’t read yet. Convert it to JPEG, PNG or TIFF.`;
 }
 
 export type OpenFailureReason = 'unsupported' | 'damaged' | 'empty' | 'not-image' | 'too-large' | 'stalled' | 'raw' | 'raw-download' | 'heic-download' | 'tiff-download' | 'ora-download' | 'large-download' | 'xcf' | 'drawing' | 'layered' | 'oversized' | 'svg';

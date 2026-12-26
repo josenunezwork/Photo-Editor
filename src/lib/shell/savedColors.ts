@@ -1,3 +1,4 @@
+import { APP_SLUG } from '@/lib/brand';
 import { hexToRgba, normalizeHexColor, rgbToHsv } from '@/lib/color/color';
 import { countNoun } from './copyFormat';
 
@@ -64,7 +65,7 @@ export function savedPaletteCssTokensText(colors: readonly string[]): string {
   const normalizedColors = normalizeSavedColors(colors);
   const lines = normalizedColors.map((color, index) => {
     const tokenIndex = (index + 1).toString().padStart(2, '0');
-    return '  --gimpshop-palette-' + tokenIndex + ': ' + color.toUpperCase() + ';';
+    return `  --${APP_SLUG}-palette-${tokenIndex}: ${color.toUpperCase()};`;
   });
 
   return [':root {', ...lines, '}'].join('\n');

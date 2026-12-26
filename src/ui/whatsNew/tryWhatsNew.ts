@@ -3,8 +3,7 @@ import { agentWorkspaceLeavesDockShown, useAgentWorkspaceStore } from '@/lib/she
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { SAMPLE_PHOTO, readSamplePhotoFile } from '@/ui/hub/samplePhoto';
-import secondSampleUrl from '@/ui/hub/sample-hills.jpg';
+import { SAMPLE_PHOTO, SECOND_SAMPLE_PHOTO, readSamplePhotoFile } from '@/ui/hub/samplePhoto';
 import { personCommands } from '@/ui/layout/menuBar/personCommands';
 import { WHATS_NEW_COPY } from '@/ui/layout/menuBar/whatsNewCopy';
 
@@ -39,13 +38,11 @@ function readyCommand(id: string) {
   });
 }
 
-const SECOND_SAMPLE = { url: secondSampleUrl, fileName: 'Hills.jpg' };
+/** Specks in the sky and on the water that Find Specks rings at its first setting: fractions of the photo, and a radius in its pixels. */
+const DUST = [[0.08, 0.1, 2.4], [0.29, 0.06, 2], [0.43, 0.18, 2.8], [0.6, 0.09, 2.2], [0.88, 0.13, 2.6], [0.2, 0.38, 2.4], [0.75, 0.18, 2]] as const;
 
-/** Specks that Find Specks rings at its first setting, as fractions of the photo and a radius in its pixels. */
-const DUST = [[0.16, 0.2, 2.4], [0.31, 0.11, 1.8], [0.44, 0.31, 2.8], [0.63, 0.16, 2], [0.9, 0.12, 1.8], [0.12, 0.47, 2.2], [0.86, 0.5, 2.4]] as const;
-
-/** The size at which the finder rings every speck of `DUST`: on the full-size sample it misses some. */
-const DUSTY_WIDTH = 960;
+/** Small enough to show the specks at first sight. On a full-size photo specks this plain would have to be as large as buttons, and those the finder leaves alone. */
+const DUSTY_WIDTH = 1280;
 
 /** The sample as it might come off a dusty table, so that cleaning it shows something. */
 async function dustySampleFile(): Promise<File> {
@@ -56,6 +53,7 @@ async function dustySampleFile(): Promise<File> {
   canvas.height = Math.round(DUSTY_WIDTH * bitmap.height / bitmap.width);
   const context = canvas.getContext('2d');
   if (!context) return clean;
+  context.imageSmoothingQuality = 'high';
   context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
   context.fillStyle = context.strokeStyle = 'rgb(74, 52, 42)';
@@ -102,7 +100,7 @@ export function whatsNewTry(actions: CanvasActions): WhatsNewTry {
     showTwoPhotos: async () => {
       await showPhoto();
       if (useDocumentTabsStore.getState().tabs.length > 1) return;
-      await openSample(readSamplePhotoFile(SECOND_SAMPLE));
+      await openSample(readSamplePhotoFile(SECOND_SAMPLE_PHOTO));
       await editorShown();
     },
     showPanels: () => {

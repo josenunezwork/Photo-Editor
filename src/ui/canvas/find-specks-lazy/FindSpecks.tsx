@@ -342,7 +342,7 @@ function FindSpecksOverlay({
               return (
                 <g data-speck-ring={taken ? 'kept' : 'left-out'} key={`${find.x},${find.y}`} opacity={taken ? 1 : 0.7}>
                   <path d={d} stroke="var(--canvas-ink-casing)" strokeWidth={find === pointed ? 3.5 : 2.5} vectorEffect="non-scaling-stroke" />
-                  <path d={d} stroke={taken ? 'var(--canvas-ink)' : 'var(--canvas-ink-casing)'} strokeDasharray={taken ? undefined : '2 3'}
+                  <path d={d} stroke="var(--canvas-ink)" strokeDasharray={taken ? undefined : '2 3'}
                     strokeWidth={find === pointed ? 2 : 1.25} vectorEffect="non-scaling-stroke" />
                 </g>
               );

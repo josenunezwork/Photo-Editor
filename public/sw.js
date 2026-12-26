@@ -1,5 +1,5 @@
 /*
- * GIMPshop Web service worker.
+ * The app's service worker.
  *
  * One worker version serves exactly one build. The build writes the SHA-256 of every file it shipped into this
  * worker (`BUILD_FILES`, see scripts/sw-build.ts), and a response is stored or served as one of those files only

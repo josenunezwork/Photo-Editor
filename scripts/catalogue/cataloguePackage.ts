@@ -4,6 +4,7 @@ import { hasNoDuplicateJsonKeys } from '@/lib/automation/core/canonicalJson';
 import { isRecord } from '@/lib/guards';
 import { DEFAULT_ARCHIVE_LIMITS } from '@/lib/platform/archiveLimits';
 import { StreamingZipWriter } from '@/lib/project/projectArchiveZip';
+import { hasProjectFileExtension } from '@/lib/project/projectFileKinds';
 import { batchInput, batchRead, missing, refuseHeldOutPath } from './batchJournal';
 import { hash } from './identity';
 import { readRegularMethodFile, writeVerifiedMethodArchive } from './methodFileIO';
@@ -13,7 +14,6 @@ import { acceptedFolder } from './reviewPack/accepted';
 import { namedAccepts, type NamedAccept } from './reviewPack/report';
 import { directory, inside, message, outputPath } from './storage';
 
-const GIMPSHOP_OUTPUT = /\.gimpshop$/iu;
 const SHA256_HEX = /^[a-f0-9]{64}$/u;
 const MAX_REPORT_BYTES = 64 * 1024 ** 2;
 const MAX_OUTPUT_BYTES = 128 * 1024 ** 2;
@@ -30,7 +30,7 @@ export interface CataloguePackageOptions {
   readonly file?: string;
   /** Optional JSON object mapping release-relative source paths to portable SKUs. */
   readonly skuMap?: string;
-  /** Include Method `.gimpshop` sidecars alongside packaged images (default false). */
+  /** Include Method's editable files (`.gates`, older ones `.gimpshop`) alongside packaged images (default false). */
   readonly includeGimpshop?: boolean;
 }
 
@@ -43,9 +43,9 @@ export interface PackagedFileEntry {
   readonly route: CataloguePackageRoute;
   /** Release-relative output path that was verified and packaged. */
   readonly releasePath: string;
-  /** Output file role: rendered image or optional editable `.gimpshop` sidecar. */
+  /** Output file role: rendered image or optional editable file. */
   readonly kind: 'image' | 'gimpshop';
-  /** Lowercase file extension without leading dot (for example `jpg`, `png`, `gimpshop`). */
+  /** Lowercase file extension without leading dot (for example `jpg`, `png`, `gates`). */
   readonly format: string;
   /** Verified SHA-256 digest of the packaged bytes. */
   readonly sha256: string;
@@ -330,7 +330,7 @@ async function readVerifiedOutput(item: PlannedOutput): Promise<Buffer> {
 /**
  * Packages the verified released outputs of a completed flat or `--recursive` catalogue release into a clean
  * directory (`--dir`) or verified ZIP archive (`--file`), under original relative names or `--sku-map` SKUs.
- * Local only; skips `.gimpshop` sidecars unless `includeGimpshop` is true; never overwrites existing files.
+ * Local only; skips the editable files unless `includeGimpshop` is true; never overwrites existing files.
  */
 export async function packageCatalogueRelease(options: CataloguePackageOptions): Promise<CataloguePackageResult> {
   if (Boolean(options.dir) === Boolean(options.file)) {
@@ -406,11 +406,11 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
         throw new Error(`Released row ${JSON.stringify(treeSource)} has no route in ${reportLabel}.`);
       }
       const outputs = named?.files ?? (held ? row.draft!.outputs : row.outputs);
-      const images = named ? named.files.filter(file => !GIMPSHOP_OUTPUT.test(file.path)) : rowPictures(row);
+      const images = named ? named.files.filter(file => !hasProjectFileExtension(file.path)) : rowPictures(row);
       if (!images.length) {
         throw new Error(`Released row ${JSON.stringify(treeSource)} has no image output in ${reportLabel}.`);
       }
-      const gimpshops = includeGimpshop ? outputs.filter(output => GIMPSHOP_OUTPUT.test(output.path)) : [];
+      const gimpshops = includeGimpshop ? outputs.filter(output => hasProjectFileExtension(output.path)) : [];
       releasedSources.add(treeSource);
       releasedRows.push({
         source: treeSource,
@@ -477,8 +477,9 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
     }
     for (let index = 0; index < row.gimpshops.length; index++) {
       const output = row.gimpshops[index]!;
+      const ext = posix.extname(output.path).toLowerCase();
       const suffix = row.gimpshops.length > 1 ? `-${index + 1}` : '';
-      const name = `${stem}${suffix}.gimpshop`;
+      const name = `${stem}${suffix}${ext}`;
       claimTarget(name, row.source);
       planned.push({
         source: row.source,
@@ -487,7 +488,7 @@ export async function packageCatalogueRelease(options: CataloguePackageOptions):
         releasePath: row.folder ? `${row.folder}/${output.path}` : output.path,
         absolute: await containedReleasePath(releaseRoot, row.base, output.path),
         kind: 'gimpshop',
-        format: 'gimpshop',
+        format: ext.slice(1),
         sha256: output.sha256,
         ...(sku ? { sku } : {}),
         ...(row.acceptedAt ? { acceptedAt: row.acceptedAt } : {}),
@@ -686,7 +687,7 @@ export function formatCataloguePackageSummary(result: CataloguePackageResult): s
   const extras = [
     routes,
     formats,
-    ...(sidecars ? [`${sidecars} gimpshop`] : []),
+    ...(sidecars ? [`${sidecars} editable`] : []),
     ...(held ? [`${held} held`] : []),
     ...(result.skippedPhotos ? [`${result.skippedPhotos} not read`] : []),
   ].filter(Boolean).join('; ');
@@ -704,7 +705,7 @@ Collects verified released outputs from a finished flat or --recursive catalogue
 --sku-map. A held photo, or a released picture still marked for review, is left out until you accept it with
 catalogue:review; a picture you rejected is left out too. A held photo a named reviewer accepted (--answers) goes into
 its own folder, accepted-by-NAME/, and is counted apart. The summary and the JSON name every photo left out.
-Skips .gimpshop editable projects by default; pass --include-gimpshop to include them.
+Skips the editable .gates projects by default; pass --include-gimpshop to include them.
 Local only; reads only the release folder and writes nothing back into it. Prints JSON to stdout and a short
 summary to stderr. Exit 0 when every photo is in the package, 2 when any was left out or not read, 1 on refusal.`;
 

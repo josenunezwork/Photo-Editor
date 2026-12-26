@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { Clock, FileText, History, Save } from 'lucide-react';
 
+import { projectSaveAsName } from '@/lib/project/projectFileKinds';
 import { projectSavePresentationText, type ProjectSaveAttempt, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -101,8 +102,7 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
       await readLinkedProjectSaveTarget(state.document, link, isCurrentVisit).catch(() => null);
       if (!isCurrentVisit()) return;
     }
-    const name = state.document.name.trim() || 'Untitled';
-    setSaveAsName(state.savedProjectName ?? (/\.gimpshop$/i.test(name) ? name : name + '.gimpshop'));
+    setSaveAsName(projectSaveAsName(state.savedProjectName, state.document.name));
   };
 
   if (saveAsName !== null) return <SaveProjectAsDialog

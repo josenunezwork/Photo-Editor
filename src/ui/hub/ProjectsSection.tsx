@@ -25,6 +25,7 @@ import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { registerUnloadGuard } from '@/lib/platform/unloadGuard';
 import { hasForeignImageExtension } from '@/lib/image/foreignImageFormat';
 import { isRasterImageFileName } from '@/lib/image/openableImageFile';
+import { hasProjectFileExtension } from '@/lib/project/projectFileKinds';
 import type { IngestSource, IngestSummary } from '@/lib/library/bulkIngest';
 import { LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
@@ -372,7 +373,7 @@ function dropProjectNothingReadNotice(summary: IngestSummary): string {
 function isIngestableFileName(name: string): boolean {
   const lower = name.toLowerCase();
   return (
-    lower.endsWith('.gimpshop')
+    hasProjectFileExtension(lower)
     || lower.endsWith('.ora')
     || lower.endsWith('.psd')
     || lower.endsWith('.psb')
@@ -457,9 +458,17 @@ export function ProjectsSection() {
     // Strict Mode replays mount effects; consume the gesture only after that replay.
     const frame = requestAnimationFrame(() => {
       // An empty screen that leads with Import Folder… has no New Project button; its lead button stands in.
-      const opener = document.querySelector<HTMLButtonElement>('[data-project-create-first], [data-project-create]')
+      const fallbackOpener = document.querySelector<HTMLButtonElement>('[data-project-create-first], [data-project-create]')
         ?? document.querySelector<HTMLButtonElement>('[data-projects-empty] button');
-      if (opener && takeProjectCreationRequest()) creation.begin(opener);
+      if (!fallbackOpener) return;
+      const request = takeProjectCreationRequest();
+      if (!request) return;
+      const opener = request.opener?.isConnected
+        && !request.opener.matches(':disabled')
+        && !request.opener.closest('[hidden], [inert]')
+        ? request.opener
+        : fallbackOpener;
+      creation.begin(opener);
     });
     return () => cancelAnimationFrame(frame);
   }, [hydrated, creation, creationRequests]);
@@ -1483,8 +1492,9 @@ export function ProjectsSection() {
   // (once archived or deleted projects exist) and the right-aligned Active grid actions.
   const projectsReady = !(hydrationStatus === 'loading' && !hydrated) && hydrationStatus !== 'error';
   const showProjectActions = projectsReady && !hasNothing && lifecycleView === 'active';
-  const showLifecycleNav = projectsReady && (lifecycleView !== 'active' || allProjects.some(project => project.archivedAt !== undefined || project.deletedAt !== undefined));
-  const lifecycleCount = lifecycleView === 'active' ? 0 : projectsInView(allProjects, lifecycleView).length;
+  const lifecycleCounts = { archived: projectsInView(allProjects, 'archived').length, deleted: projectsInView(allProjects, 'deleted').length };
+  const showLifecycleNav = projectsReady && (lifecycleView !== 'active' || lifecycleCounts.archived > 0 || lifecycleCounts.deleted > 0);
+  const lifecycleCount = lifecycleView === 'active' ? 0 : lifecycleCounts[lifecycleView];
   // The first import runs with no project yet: a lone 0 beside the title would say nothing.
   const projectsHeaderCount = !selectedProject && showProjectActions && projects.length + remoteProjects.length > 0
     ? PROJECTS_SECTION_COPY.projectCountLabel(visibleProjects.length, projects.length, remoteProjects.length)
@@ -1502,7 +1512,7 @@ export function ProjectsSection() {
   const pageHeader = showProjectActions || showLifecycleNav ? (
     <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2" data-projects-header="true">
       {/* The scope switch only earns its place once something is archived or deleted (or is being viewed). */}
-      {showLifecycleNav ? <ProjectLifecycleNavigation view={lifecycleView} onChange={showLifecycleView} /> : null}
+      {showLifecycleNav ? <ProjectLifecycleNavigation counts={lifecycleCounts} view={lifecycleView} onChange={showLifecycleView} /> : null}
       {/* On the actions' own row: with a few projects its left side is empty, and a row of its own pushed the cards down. */}
       {showProjectActions && !landingInFlight && projects.length <= FEW_PROJECTS ? (
         <p className="min-w-0 text-[12px] text-secondary" data-hub-drop-hint="true">
@@ -1660,7 +1670,7 @@ export function ProjectsSection() {
           </div>
         </div>
       ) : !selectedProject && lifecycleView !== 'active' ? (
-        <ProjectLifecycleList key={lifecycleView} view={lifecycleView} searchHitId={archivedSearchId} />
+        <ProjectLifecycleList key={lifecycleView} onNavigateView={showLifecycleView} searchHitId={archivedSearchId} view={lifecycleView} />
       ) : selectedProject ? (
         <Suspense fallback={<ProjectPageWait />}>
           <ProjectDetailLazy

@@ -179,8 +179,28 @@ export const PHOTO_NOISE_METHOD = 'reducePhotoNoise';
  * host translates, unless `savedKernel` says that the settings were made for the older kernel.
  */
 export const NEWER_KERNELS: Readonly<Record<string, string>> = {
+  dehazeImage: 'photoDehaze',
   denoiseImage: PHOTO_NOISE_METHOD,
   lowPolyImage: 'lowPolyDetail',
   retinexImage: 'evenLighting',
   stippleImage: 'stippleDots',
 };
+
+/** Which filter worker script owns a method: `'photo'` for light/noise/surface-blur, `'whole'` for the rest. */
+export type WholeLayerFilterWorkerKind = 'whole' | 'photo';
+
+/** Worker method names served by `photoLayerFilter.worker.ts` (kept in sync with `photoLayerFilterRegistry.ts`). */
+export const PHOTO_LAYER_FILTER_METHODS: ReadonlySet<string> = new Set([
+  'adaptiveEqualize',
+  'dehazeImage',
+  'denoiseImage',
+  'retinexImage',
+  'surfaceBlur',
+  NEWER_KERNELS.dehazeImage!,
+  NEWER_KERNELS.denoiseImage!,
+  NEWER_KERNELS.retinexImage!,
+]);
+
+export function workerKindForFilterMethod(method: string): WholeLayerFilterWorkerKind {
+  return PHOTO_LAYER_FILTER_METHODS.has(method) ? 'photo' : 'whole';
+}

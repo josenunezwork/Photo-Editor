@@ -8,6 +8,7 @@ import {
 } from './agentRunReceipt';
 import { MAX_AGENT_REFUNDED_ATTEMPTS } from '@/lib/automation/agent/review/agentRepairLoop';
 import { AGENT_RUN_PROTOCOL_VERSION, MAX_AGENT_ACCOUNTED_REPAIR_REFUNDS, parseAgentTurnRequestV1 } from '@/lib/automation/agent/agentRunProtocol';
+import { APP_SLUG } from '@/lib/brand';
 
 const digest = 'a'.repeat(64);
 const input = () => ({
@@ -87,7 +88,7 @@ describe('Agent Run receipt V1', () => {
       'thought',
     ])
       expect(text).not.toContain(forbidden);
-    expect(AGENT_RUN_RECEIPT_FILENAME).toBe('gimpshop-agent-run-receipt.json');
+    expect(AGENT_RUN_RECEIPT_FILENAME).toBe(`${APP_SLUG}-agent-run-receipt.json`);
   });
 
   it('keeps the receipt byte shape independent of preview-consent tempo', () => {

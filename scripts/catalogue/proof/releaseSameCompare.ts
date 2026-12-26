@@ -1,8 +1,9 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { extname, join, relative } from 'node:path';
+import { PROJECT_FILE_EXTENSIONS } from '@/lib/project/projectFileKinds';
 import { firstDifference } from './releaseSameRecorder';
 
-const PICTURES = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gimpshop', '.gz']);
+const PICTURES = new Set<string>(['.png', '.jpg', '.jpeg', '.webp', ...PROJECT_FILE_EXTENSIONS, '.gz']);
 /** Lock files name the process that made them. */
 const SKIPPED = new Set(['.batch-locks']);
 

@@ -1,6 +1,7 @@
 /** `--review-pack`, `--answers` and their flags, the same for `catalogue:release` and `method run`. Imports only what `--help` can wait for. */
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { APP_SLUG } from '@/lib/brand';
 import { AGENTS_MAY_ACCEPT, agentShell, NOTICE, PERSON_ONLY } from './trust';
 import type { WithoutPicture } from './noPicture';
 import type { ReviewPackResult } from './write';
@@ -15,7 +16,7 @@ export const REVIEW_PACK_USAGE = `--review-pack DIR  When the run is finished, a
   An accepted photo is "Accepted by NAME", never Ready.${AGENTS_MAY_ACCEPT ? '' : ' For now an agent can only suggest: a person accepts.'}`;
 
 const VALUES = ['--review-pack', '--answers', '--reviewer', '--owner-said'];
-const RESERVED = ['ready', 'you', 'person', 'owner', 'engine', 'gimpshop', 'item'];
+const RESERVED = ['ready', 'you', 'person', 'owner', 'engine', APP_SLUG, 'gimpshop', 'item'];
 
 /** "Ready to sell", or "Ready" with a letter of another alphabet that looks the same. */
 const looksReady = (name: string) => name.normalize('NFKD').toLowerCase().split(/[^\p{L}\p{M}]+/u)

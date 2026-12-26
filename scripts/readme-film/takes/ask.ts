@@ -12,11 +12,9 @@ export const takes: Record<string, Take> = {
     prepare: async (s) => {
       await s.openPhoto('coral-shoe', { ask: 'open', workspace: 'simple' });
       await s.idle();
-      // Mark and clear once, so the model has already read the photo when the camera starts.
-      await s.click(await s.photo(...SHOE), 0);
-      await s.page.getByText('This Area').first().waitFor({ timeout: 60_000 });
-      await s.click(s.role('button', 'Clear area'), 0);
-      await s.pause(3000);
+      // Ask has looked for the things in the photo: from now on a click marks the shoe at once.
+      await s.page.locator('[data-ask-area-things="true"]').waitFor({ timeout: 60_000 });
+      await s.pause(1500);
       await s.hover(REST, 0);
       await s.tidy();
     },

@@ -1,10 +1,12 @@
 import type { LucideIcon } from 'lucide-react';
 
 import { FRAME, box, disc, glyph } from './draw';
+import { Lighten } from './option';
 
 /** The first adjustments and styles the empty Adjust panel offers, keyed by type. */
 export const QUICK_ADJUSTMENT_GLYPHS: Record<string, LucideIcon> = {
   'brightness-contrast': glyph('brightness-contrast', disc(8, 8, 5.75), 'M8 4.25a3.75 3.75 0 0 1 0 7.5Z'),
+  exposure: Lighten,
   levels: glyph('levels', 'M2.25 13.25H13.75M3.75 10.25V8.25M6.75 10.25V2.75M9.75 10.25V5M12.75 10.25V7.5'),
   curves: glyph('curves', FRAME + 'M5 11C8.75 10.75 7.25 5.25 11 5'),
 };

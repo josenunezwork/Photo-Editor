@@ -129,7 +129,7 @@ export function createDeepRasterCollector(
   };
 }
 
-const VERIFY_LABEL = '.gimpshop ZIP archive';
+const VERIFY_LABEL = 'project file ZIP archive';
 
 /**
  * How far a finished archive is over the reader's limits, read from its own central directory by the same
@@ -227,7 +227,7 @@ function readDeepRasterHeader(
     || bytes[2] !== DEEP_RASTER_ASSET_MAGIC[2]
     || bytes[3] !== DEEP_RASTER_ASSET_MAGIC[3]
   ) {
-    throw new Error('This .gimpshop deep raster asset is malformed.');
+    throw new Error('This project file’s deep raster asset is malformed.');
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const version = view.getUint16(4, true);
@@ -242,14 +242,14 @@ function readDeepRasterHeader(
   const height = view.getUint32(12, true);
   const payloadBytes = checkedRgba16BufferByteLength(width, height, 'Deep project raster');
   if (assetByteLength !== DEEP_RASTER_HEADER_BYTES + payloadBytes) {
-    throw new Error('This .gimpshop deep raster asset payload length does not match its header.');
+    throw new Error('This project file’s deep raster asset payload length does not match its header.');
   }
   if (expected) {
     if (width !== expected.width || height !== expected.height) {
-      throw new Error('This .gimpshop deep raster asset dimensions do not match its layer.');
+      throw new Error('This project file’s deep raster asset dimensions do not match its layer.');
     }
     if (expected.format && format !== expected.format) {
-      throw new Error('This .gimpshop deep raster asset format does not match its manifest.');
+      throw new Error('This project file’s deep raster asset format does not match its manifest.');
     }
   }
   return { format, width, height, payloadBytes };
@@ -281,7 +281,7 @@ export function parseDeepLayerFields(
 ): { deepRasterAsset?: string; deepRasterFormat?: DeepProjectRasterFormat } {
   if (assetValue === undefined && formatValue === undefined) return {};
   if (type !== 'raster' || typeof assetValue !== 'string' || assetValue.length === 0 || !isDeepProjectRasterFormat(formatValue)) {
-    throw new Error('This .gimpshop file contains an invalid deep raster declaration.');
+    throw new Error('This project file contains an invalid deep raster declaration.');
   }
   return { deepRasterAsset: assetValue, deepRasterFormat: formatValue };
 }
@@ -307,7 +307,7 @@ export function validateDeepLayerAsset(
 ): void {
   if (layer.deepRasterAsset === undefined) return;
   if (manifestVersion < deepRasterManifestVersion) {
-    throw new Error('This .gimpshop file declares a deep raster layer in a project version that cannot carry one.');
+    throw new Error('This project file declares a deep raster layer in a project version that cannot carry one.');
   }
   if (!layer.rasterAsset) {
     throw new Error('Project layer "' + layer.name + '" has a deep raster asset but no 8-bit raster asset.');

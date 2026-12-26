@@ -21,7 +21,7 @@ async function waitForAutomationBridgeRoot(timeoutMs) {
     });
     const timer = window.setTimeout(() => {
       observer.disconnect();
-      reject(new Error('The GIMPshop automation bridge did not report data-gimpshop-automation="ready" within ' + budgetMs + 'ms. Open GIMPshop Web and try again.'));
+      reject(new Error('The Creative Gates automation bridge did not report data-gimpshop-automation="ready" within ' + budgetMs + 'ms. Open Creative Gates and try again.'));
     }, budgetMs);
 
     observer.observe(document.documentElement, {
@@ -77,8 +77,8 @@ async function waitForGimpshopAutomation(options) {
       const api = window.gimpshopAutomation;
 
       reject(new Error(api
-        ? 'window.gimpshopAutomation is missing required methods after ' + timeoutMs + 'ms: ' + missingMethods(api).join(', ') + '. Refresh GIMPshop Web and try again.'
-        : 'window.gimpshopAutomation was not installed within ' + timeoutMs + 'ms. Open GIMPshop Web, or fall back to dom-event-plan-creative-brief.js.'));
+        ? 'window.gimpshopAutomation is missing required methods after ' + timeoutMs + 'ms: ' + missingMethods(api).join(', ') + '. Refresh Creative Gates and try again.'
+        : 'window.gimpshopAutomation was not installed within ' + timeoutMs + 'ms. Open Creative Gates, or fall back to dom-event-plan-creative-brief.js.'));
     }, timeoutMs);
 
     observer.observe(document.documentElement, {

@@ -33,7 +33,7 @@ import { SECONDARY as RESULT_FULL_REVIEW_BUTTON } from './projectButtonStyles';
 import { sameNameNumbers } from './sameNameNumbers';
 import { BAND_LINE_PACKED, SECONDARY, SECTION_HEADING, TEXT_LINK } from './projectButtonStyles';
 import { BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
-import { projectResultRun, useProjectResultRunOrdinal } from './catalogue-flow/useProjectRunTileState';
+import { projectResultRun, useProjectResultRunOrdinal, useProjectRunDone } from './catalogue-flow/useProjectRunTileState';
 import { beginCatalogueKeepAll, catalogueKeepAllEndToast, catalogueKeepAllProgress, endCatalogueKeepAll, reportCatalogueKeepAll, stopCatalogueKeepAll, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
 import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow, type ProjectWaitingDestination } from './projectWaitingModel';
 import { useProjectWaiting, type ProjectWaitingInputs } from './useProjectWaiting';
@@ -325,6 +325,7 @@ import { useProjectNewPhotos, type ProjectShowPhotosRequest } from './useProject
 import { PROJECT_IMPORT_RESULT_COPY } from './projectImportResultCopy';
 import { FOREIGN_IMAGE_EXTENSIONS } from '@/lib/image/foreignImageFormat';
 import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
+import { PROJECT_FILE_EXTENSIONS } from '@/lib/project/projectFileKinds';
 import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
@@ -340,7 +341,7 @@ const QUICK_EXPORT_SCOPE_NAMES = {
   finished: PROJECT_STATUS_BAND_COPY.exportFinishedScope,
 } as const;
 /** The "Add files…" picker: the shared single-image list, HEIC/HEIF, plus the layered formats project import reads. */
-export const PROJECT_FILE_INPUT_ACCEPT = [...RASTER_IMAGE_EXTENSIONS, ...FOREIGN_IMAGE_EXTENSIONS, '.psd', '.psb', '.ora', '.gimpshop'].join(',');
+export const PROJECT_FILE_INPUT_ACCEPT = [...RASTER_IMAGE_EXTENSIONS, ...FOREIGN_IMAGE_EXTENSIONS, '.psd', '.psb', '.ora', ...PROJECT_FILE_EXTENSIONS].join(',');
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy Brief and Disabled Controls — Brief loading failure and disabled-action wrappers guard optional project actions.
@@ -3200,12 +3201,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const statusCounts = useMemo(() => photoDecidedCounts(project.documents, photoDecisions), [project.documents, photoDecisions]);
   const importSummaryOnPage = Boolean(importNotice && importStatus?.needsLook);
   const editedCount = overview.ids.edited.size, isAllEdited = editedCount > 0 && editedCount === overview.ids.chosen.size;
+  const runDone = useProjectRunDone(runJob?.id ?? null, runJob?.batchSummary?.completed);
   const liveStageInputs: CatalogueStageInputs = {
     photoCount: project.documents.length,
     run: runJob ? {
       ready: runReady, held: resultPinned.length, stopping: runJob.control.kind === 'cancel', pausing: runJob.control.kind === 'pause',
       // `completed` is every photo the run has finished; `processed` leaves out the ones that need the person.
-      ...(runJob.batchSummary ? { done: runJob.batchSummary.completed, total: runJob.batchSummary.total } : {}),
+      ...(runJob.batchSummary ? { done: runDone ?? runJob.batchSummary.completed, total: runJob.batchSummary.total } : {}),
     } : measuredRun,
     ...(leftAloneCount > 0 ? { leftAlone: leftAloneCount } : {}),
     ...(runDetails ? { runSummary: true as const } : {}),
@@ -3787,7 +3789,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 <button
                   aria-label={refusedProjectControlName(`Rate ${ref.title} ${star === 1 ? '1 star' : `${star.toString()} stars`}`, working ? PROJECT_BUSY_REFUSAL : null)}
                   aria-pressed={filled}
-                  className="btn btn-hit btn-ghost focus-ring mo-press inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-warn [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+                  className="btn btn-hit btn-ghost focus-ring mo-press inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
                   data-project-doc-rating-star={star.toString()}
                   aria-disabled={working || undefined}
                   onClick={event => { if (!working) tileCull.rate(ref.id, star, event); }}
@@ -3795,7 +3797,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 >
                   <Star
                     aria-hidden="true"
-                    className={'h-3.5 w-3.5 ' + (filled ? 'fill-warn text-warn' : '')}
+                    className={'h-3.5 w-3.5 ' + (filled ? 'fill-primary text-primary' : '')}
                   />
                 </button>
                 </Tooltip>
@@ -4378,7 +4380,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                   {/* The label reads inside the control ("Sort: Added"); the trigger's name stays "Sort photos" (or "Sort documents" in a mixed project). */}
                   <span aria-hidden="true" className="pointer-events-none absolute left-2 top-1/2 z-[1] -translate-y-1/2 text-[12px] font-medium text-secondary">{PROJECT_DETAIL_COPY.sortPrefix}</span>
                   <Select
-                    className="h-7 gap-1 pl-[38px] font-medium text-primary [&:not(:focus-visible)]:!shadow-none !border-transparent !bg-transparent hover:!bg-hover data-[state=open]:!bg-hover [@media(pointer:coarse)]:min-h-11"
+                    className="h-7 gap-1 pl-[2.375rem] font-medium text-primary [&:not(:focus-visible)]:!shadow-none !border-transparent !bg-transparent hover:!bg-hover data-[state=open]:!bg-hover [@media(pointer:coarse)]:min-h-11"
                     label={PROJECT_DETAIL_COPY.sortName(photosOnly)}
                     onChange={(value) => { tileCull.cancelFocus(); setDocSort(value as DocumentSortOrder); writeProjectGridView(project.id, { sort: value as DocumentSortOrder }); grid.setSort(value as DocumentSortOrder); }}
                     options={DOCUMENT_SORT_OPTIONS}
@@ -4553,7 +4555,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       </div> : null}
 
       {/* Once the person asks Ask for something the proposal folds to its title row; it stays mounted, so Show brings it back as it was. */}
-      {lookProposalShown && lookFolded ? <div className="mt-3 flex min-h-8 items-center gap-2 text-[12px] text-secondary" data-project-look-folded="true">
+      {lookProposalShown && lookFolded && !productsOpen ? <div className="mt-3 flex min-h-8 items-center gap-2 text-[12px] text-secondary" data-project-look-folded="true">
         <p className="min-w-0 flex-1">{CATALOGUE_LOOK_PROPOSAL_COPY.title}</p>
         <button className={SECONDARY}
           onClick={() => setLookFoldedFor(null)} type="button">{ASK_SET_GRID_COPY.showLook}</button>
@@ -4562,7 +4564,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onGone={forgetStart} onTry={(startLook, opener) => { rememberDialogOpener(opener); setMethodsOpen({ reviewJobId: null, startLook }); }} project={project} /> : null}
       <ProjectQualityChoiceLazy project={project} />
       {/* The look stays where it is while photos are selected, or the grid would move under the pointer at the first one. The selection bar then holds the one filled button. */}
-      {lookProposalShown ? <div {...(keepingDrafts ? { inert: '' } : {})} hidden={lookFolded}><Suspense fallback={null}><CatalogueLookProposal key={`${project.id}:${modelAsk.failures}`} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt} onTrying={setLookTrying}
+      {lookProposalShown ? <div {...(keepingDrafts ? { inert: '' } : {})} hidden={lookFolded || productsOpen}><Suspense fallback={null}><CatalogueLookProposal key={`${project.id}:${modelAsk.failures}`} project={project} suspended={methodsOpen !== null || productsOpen} adopt={lookProposalAdopt} onTrying={setLookTrying}
         modelReady={modelAsk.ready} quiet={selection.ids.size > 0}
         modelQuestion={modelAsking ? <Suspense fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} quiet={selection.ids.size > 0} /></Suspense> : null}
         onAvailability={available => {
@@ -4816,7 +4818,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           className="relative mt-1.5 grid items-start gap-2"
           ref={grid.gridRef}
           role="grid"
-          style={{ gridTemplateColumns: `repeat(auto-fill,minmax(${grid.size.width}px,1fr))`, paddingTop: grid.window.paddingTop, paddingBottom: grid.window.paddingBottom, overflowAnchor: 'none' }}
+          style={{ gridTemplateColumns: `repeat(auto-fill,minmax(${grid.size.width}px,1fr))`, paddingTop: grid.window.paddingTop, paddingBottom: grid.window.paddingBottom + (selectionBarVisible || shownBarVisible ? 56 : 0), overflowAnchor: 'none' }}
           data-project-doc-grid="true"
         >
           {/* Only the rows near the viewport are mounted; padding stands in for the rest, and overflow-anchor: none stops browser scroll anchoring from jumping scrollTop when rows swap. */}

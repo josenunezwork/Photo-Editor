@@ -92,6 +92,7 @@ import {
   LAYER_BOUNDS_SELECTION_LABELS,
   insertLayer,
   insertionIndexAboveActive,
+  layerCountHistoryLabel,
   normalizeSelectedLayerIds,
   operationLayerIdsForRequestedLayer,
   parentForNewLayer,
@@ -8334,7 +8335,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         height: before.height,
         parentId: plan.parentId,
       });
-      runDocumentCommand('Group layer', (document) => projectLayerGrouping(document, plan, group),
+      runDocumentCommand(layerCountHistoryLabel('Group', plan.rootIds.length), (document) => projectLayerGrouping(document, plan, group),
         undefined, undefined, undefined, undefined, undefined, () => [group.id]);
     },
     ungroupLayer: (layerId) => {

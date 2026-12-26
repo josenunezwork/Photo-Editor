@@ -28,6 +28,7 @@ import type {
   McpInboxTransitionV1,
 } from '../src/lib/automation/agent/mcp/mcpInboxProtocol';
 import type { McpToolV1 } from '../src/lib/automation/agent/mcp/mcpToolCatalog';
+import { APP_SHORT_NAME } from '../src/lib/brand';
 import { isRecord } from '../src/lib/guards';
 
 /** The inbound MCP route. Deliberately outside `LOCAL_AI_COMPANION_PATH`. */
@@ -433,7 +434,7 @@ export function createMcpCompanion(options: McpCompanionOptionsV1): McpCompanion
         expiresAt: entry.expiresAt,
         outcome: 'pending-human-review',
         requestId: entry.id,
-        review: 'An operator must load and run this command in the GIMPshop Web tab. Nothing runs automatically.',
+        review: `An operator must load and run this command in the ${APP_SHORT_NAME} tab. Nothing runs automatically.`,
         status: entry.status,
         tool: name,
       },

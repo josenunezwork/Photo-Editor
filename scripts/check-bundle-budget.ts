@@ -358,7 +358,7 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
 
 /** Exact same-origin LiteRT distribution; extra loader variants fail closed. */
 export const APPROVED_LITERT_RUNTIME_ARTIFACTS = {
-  'litert-wasm/NOTICE.txt': '9cdb3b4490c30a791c70123aa85ae6e33ead2d1ad682a458bd027bde07bf5423',
+  'litert-wasm/NOTICE.txt': '54302d7cc4d2e51b9a30e8bc6b14921a1ba02735a65c8cadfb09b15da70ecf3b',
   'litert-wasm/litert_wasm_compat_internal.js': 'e8c5f6cc6e559bcf543053e906b99756d0c025bfeff68c5af933764f571f7a55',
   'litert-wasm/litert_wasm_compat_internal.wasm': '5255c8ad06eabdbd2522cdebf6b22fc10faf74625c23a49b9e072570cd1fa41c',
   'litert-wasm/litert_wasm_internal.js': '4a2f5563316d8ee156605e54aa6e0be842eef3b849a766d8df346c960d7f3c98',
@@ -878,6 +878,7 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'automation-jobs-dialog-lazy/',
   'clear-history-lazy/',
   'project-photo-conflict-lazy/',
+  'blob-ai-mark-lazy/',
   'text-format-lazy/',
   'color-comparison-lazy/',
   'library-organization-lazy/',
@@ -1014,6 +1015,7 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'automation-jobs-dialog-lazy',
   'clear-history-lazy',
   'project-photo-conflict-lazy',
+  'blob-ai-mark-lazy',
   'text-format-lazy',
   'color-comparison-lazy',
   'library-organization-lazy',

@@ -2,6 +2,7 @@ import { readFile, mkdir, rmdir, stat, writeFile, open, unlink } from 'node:fs/p
 import { basename, extname, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Page } from '@playwright/test';
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { isRecord } from '@/lib/guards';
 import { parseAutomationCommand } from '@/lib/automation/recipe/commands';
 import { PROJECT_MANAGEMENT_METHODS, isProjectManagementCommand } from '@/lib/automation/recipe/projectManagement';
@@ -221,7 +222,7 @@ export async function waitForProjectLookJob(page: Page, request: { projectId: st
 
 /** Said beside the list, so a look this build cannot read is never only absent from it. */
 export function unreadableLooksLine(count: number): string {
-  return `${count} saved look${count === 1 ? '' : 's'} in this project could not be read by this version, so ${count === 1 ? 'it is' : 'they are'} not listed. Nothing was changed; update GIMPshop to read ${count === 1 ? 'it' : 'them'}.`;
+  return `${count} saved look${count === 1 ? '' : 's'} in this project could not be read by this version, so ${count === 1 ? 'it is' : 'they are'} not listed. Nothing was changed; update ${APP_SHORT_NAME} to read ${count === 1 ? 'it' : 'them'}.`;
 }
 
 export async function runProjectCliWithReceipt(page: Page, input: unknown, output: string, wait: LookWaitOptions,

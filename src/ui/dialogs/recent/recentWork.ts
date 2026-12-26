@@ -123,7 +123,7 @@ export function recentWork(
     }
   }
 
-  // A photo opened from a file, and the project photo or .gimpshop file saved from it, are one piece of work.
+  // A photo opened from a file, and the project photo or .gates file saved from it, are one piece of work.
   const originals = new Map<string, RecentFileWork>();
   const oldestFirst = [...photos].sort((a, b) => a.ref.addedAt - b.ref.addedAt);
   let files: RecentFileWork[] = [];

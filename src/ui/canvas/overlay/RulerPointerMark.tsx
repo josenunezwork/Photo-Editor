@@ -36,11 +36,11 @@ function RulerSpan({ axis, stripOffset = 0 }: RulerMarksProps) {
   const length = Math.max(1, Math.round(pan + (horizontal ? bounds.x + bounds.w : bounds.y + bounds.h) * viewport.zoom) - from);
   return <span
     aria-hidden="true"
-    className={'absolute left-0 top-0 ' + (horizontal ? 'h-full ' : 'w-full ') + (dragged ? 'border-canvas-ink ' + (horizontal ? 'border-x' : 'border-y') : '')}
+    className={'absolute left-0 top-0 ' + (horizontal ? 'h-full ' : 'w-full ') + (dragged ? 'border-accent ' + (horizontal ? 'border-x' : 'border-y') : '')}
     data-ruler-drag={dragged ? axis : undefined}
     style={horizontal ? { transform: `translateX(${from.toString()}px)`, width: length + (dragged ? 1 : 0) }
       : { transform: `translateY(${from.toString()}px)`, height: length + (dragged ? 1 : 0) }}
-  ><span className="absolute inset-0 bg-canvas-ink opacity-20" /></span>;
+  ><span className="absolute inset-0 bg-accent opacity-20" /></span>;
 }
 
 /** A small arrow on the ruler's inner edge at each guide it measures, pointing at the line. */
@@ -55,7 +55,7 @@ function RulerGuideNotches({ axis, guideDraft, stripOffset = 0 }: RulerMarksProp
     const at = Math.round((horizontal ? viewport.panX : viewport.panY) + guide.position * viewport.zoom - stripOffset);
     return <span
       aria-hidden="true"
-      className={'absolute bg-canvas-ink ' + (horizontal
+      className={'absolute bg-accent ' + (horizontal
         ? 'bottom-0 left-[-3px] h-[5px] w-[7px] [clip-path:polygon(0_0,100%_0,50%_100%)]'
         : 'right-0 top-[-3px] h-[7px] w-[5px] [clip-path:polygon(0_0,100%_50%,0_100%)]')}
       data-ruler-guide={guide.id}

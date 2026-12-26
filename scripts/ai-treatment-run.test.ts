@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Page } from 'playwright';
 import { PNG } from 'pngjs';
 
+import { APP_NAME } from '@/lib/brand';
 import { runOpenAiAutomationInstruction, type OpenAiResponsesRequest } from '@/lib/automation/provider/responsesProtocol';
 import { aiTreatmentProviderInstructions, aiTreatmentProviderStatusFromPage, aiTreatmentProviderToolDefinitions, annotateVisionContext, approvedAiTreatmentReplayTargets, assertApprovedArtifactArguments, assertRunnerAppUrl, assertRunnerStayedOnAppUrl, assertRunnerTaskCanary, assertVisionContextBudget, closeCompletedRunnerPage, executeAiTreatmentToolCall, mockApprovedRolloutResponder, openTrustedEditorPage, parseAiTreatmentRunnerArgs, planExternalAiTreatmentArtifact, preflightAiTreatmentAssets, preflightApprovedArtifactRollout, prepareDeclaredTargetContexts, runAiTreatmentPlanningAttempt, runAiTreatmentRunner, runnerStartupBudgetMs, shouldContinueApprovedRollout, shouldStopAfterTargetRecipe, startViteOnPort, type ViteStartupChild, viteExitedEarly } from './ai-treatment-run';
 import { LIVE_PROVIDER_DEADLINE_MS, ProviderDeadlineError } from './provider-deadline';
@@ -848,7 +849,7 @@ describe('AI treatment external runner guards', () => {
     });
     const page = {
       close,
-      evaluate: async (predicate: () => boolean) => predicate(),
+      evaluate: async (predicate: (given: string) => boolean, given: string) => predicate(given),
       goto: navigation,
       off,
       on: vi.fn(),
@@ -856,7 +857,7 @@ describe('AI treatment external runner guards', () => {
       waitForFunction,
     } as unknown as Page;
     vi.stubGlobal('window', { gimpshopAutomation: bridge });
-    vi.stubGlobal('document', { title: 'GIMPshop Web' });
+    vi.stubGlobal('document', { title: `Photo.jpg — ${APP_NAME}` });
     try {
       expect(await openTrustedEditorPage({ newPage: async () => page }, appUrl)).toBe(page);
       expect(navigation).toHaveBeenCalledWith(appUrl, { timeout: runnerStartupBudgetMs(), waitUntil: 'domcontentloaded' });

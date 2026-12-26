@@ -8,6 +8,7 @@ import { ChannelMixerMatrix, type ChannelMixerCell } from '@/ui/panels/adjust/cu
 import { CHANNEL_MIXER_EDITOR_COPY as COPY } from '@/ui/panels/adjust/channelMixerEditorCopy';
 import { CHANNEL_MIXER_WEIGHTS, type ChannelMixerApplyResult, type ChannelMixerRecipe, type ChannelMixerReviewOwner, type ChannelMixerWeight } from '@/ui/panels/adjust/channelMixerReviewOwner';
 import { ChoiceControl } from '@/ui/primitives/Checkbox';
+import { pressDialogActionFromChoice } from '@/ui/primitives/dialogChoiceEnter';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import {
   DIALOG_BODY_CLASS,
@@ -126,6 +127,7 @@ export function ChannelMixerReview({ owner, original, available, message, onClos
       <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
       <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(680px,calc(100vw-24px))]' }) + ' data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out'}
         data-channel-mixer-review={owner.token} data-gimpshop-focus-layer="true"
+        onKeyDown={pressDialogActionFromChoice}
         onKeyDownCapture={closeTooltip.wake}
         onPointerMove={closeTooltip.wake}
         onOpenAutoFocus={(event) => {
@@ -240,7 +242,10 @@ export function ChannelMixerReview({ owner, original, available, message, onClos
                           const text = boundedChannelMixerText(event.currentTarget.value);
                           setDraft((previous) => ({ ...previous, [field]: text })); setFeedback('');
                         }} onKeyDown={(event) => {
-                          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || composing()) return;
+                          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || composing()) {
+                            if (event.key === 'Enter') event.stopPropagation();
+                            return;
+                          }
                           if (event.key === 'Escape' && escapeBelongsToActiveDraft(event.currentTarget)) {
                             event.preventDefault(); event.stopPropagation();
                             const focus = interactionRef.current.focus;
@@ -250,7 +255,7 @@ export function ChannelMixerReview({ owner, original, available, message, onClos
                             event.currentTarget.value = text;
                             event.currentTarget.removeAttribute('data-draft-active');
                             setDraft((previous) => ({ ...previous, [field]: text })); setFeedback('');
-                          } else if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); event.currentTarget.blur(); }
+                          }
                         }} type="text" />
                       <span className="truncate text-right text-[11px] text-muted tabular-nums">{COPY.originalValue(original[field])}</span>
                     </div>;

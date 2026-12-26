@@ -42,6 +42,22 @@ export function pollIssuedPrograms(gl: WebGL2RenderingContext): number {
   return pending;
 }
 
+/** A driver that never reports a link done is asked the old way after this long: the draw then waits for it. */
+const LINK_PATIENCE_MS = 4_000;
+
+/**
+ * Resolves once the card has linked every program issued so far; the page goes on until then, where a draw that meets an
+ * unlinked one holds it. Programs issued later are not waited for, or idle preparation could keep this going for seconds.
+ * A hidden window does not wait: its timers run once a second or less, and nobody sees it stand.
+ */
+export async function whenIssuedProgramsLinked(gl: WebGL2RenderingContext, signal?: AbortSignal): Promise<void> {
+  const waiting = [...issuedPrograms].filter((program) => program.ownedBy(gl));
+  const until = performance.now() + LINK_PATIENCE_MS;
+  while (!signal?.aborted && !globalThis.document?.hidden && performance.now() < until && waiting.some((program) => program.poll() === 'issued')) {
+    await new Promise<void>((resolve) => { setTimeout(resolve, 4); });
+  }
+}
+
 export class Program {
   private readonly gl: WebGL2RenderingContext;
   readonly handle: WebGLProgram;

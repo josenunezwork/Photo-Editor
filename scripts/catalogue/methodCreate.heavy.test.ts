@@ -319,7 +319,7 @@ it('measures --reference-photo without embedding paths and delivers an editable 
       expect.objectContaining({ metric: 'source-preservation', status: 'pass', value: 0 }),
     ]) },
   }]);
-  const archive = unzipSync(await readFile(join(fixture.out, '0001-source.png-result.gimpshop')));
+  const archive = unzipSync(await readFile(join(fixture.out, '0001-source.png-result.gates')));
   const manifest = JSON.parse(new TextDecoder().decode(archive['manifest.json']!)) as GimpshopManifest;
   const original = manifest.layers.find(layer => layer.id === 'source');
   expect(original).toMatchObject({ visible: false, rasterAsset: 'layers/source.png' });

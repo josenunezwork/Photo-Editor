@@ -1,13 +1,13 @@
 # Deployment
 
-GIMPshop Web has three deployment tracks. Pick one artifact for a release;
+Creative Gates has three deployment tracks. Pick one artifact for a release;
 the hosted and agentic build flags are mutually exclusive.
 
 | Track | What it is | Cloud services | Guide |
 | --- | --- | --- | --- |
 | **A. Static-only** | The default, 100% client-side offline PWA — the free primary product. `npm run build` produces `dist/` and that is the whole deliverable. | None required (an optional Cloudflare/Netlify account only to host static files). | This page. |
 | **B. Hosted control plane** | The optional commercial build with Supabase Auth, a 10-seat admission lease, and Stripe billing. | Supabase + Stripe + Cloudflare, a domain, and SMTP. | [HOSTED_DEPLOYMENT.md](./HOSTED_DEPLOYMENT.md). |
-| **C. Agentic (BYO key)** | Track A plus the ADR 0046 browser provider transports: the user supplies their own OpenAI or Gemini API key and Agent Run calls the provider from the page. `npm run agentic:build`. | No GIMPshop-operated backend. The user needs a provider account and key. | This page, below. |
+| **C. Agentic (BYO key)** | Track A plus the ADR 0046 browser provider transports: the user supplies their own OpenAI or Gemini API key and Agent Run calls the provider from the page. `npm run agentic:build`. | No Creative Gates-operated backend. The user needs a provider account and key. | This page, below. |
 
 If you only want the free editor online, you are on **Track A** — read on. If you
 are standing up the paid hosted experience, skip to **Track B** below.

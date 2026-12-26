@@ -28,11 +28,6 @@ const ROUND_TRIP_ALLOWLIST: Readonly<Record<string, string>> = {
   'lib/export/exportEncoders.ts': 'putImageData then convertToBlob/toBlob is how the browser encoders are fed.',
 };
 
-/** Project screens that still read a photo's small picture through a <canvas>. No new names. */
-const PAGE_CANVAS_STILL: readonly string[] = [
-  'ui/projects/duplicates-lazy/projectDuplicateScan.ts', 'ui/projects/families-lazy/projectFamilyScan.ts', 'ui/projects/projectTileEnergy.ts',
-];
-
 const CONTEXT_2D = /getContext\(\s*['"`]2d['"`]/;
 const PUT_IMAGE_DATA = /\bputImageData\b/;
 const BLOB_ENCODE = /\b(?:convertToBlob|toBlob)\b/;
@@ -90,7 +85,7 @@ describe('canvas-2D boundary', () => {
       const code = codeOnly(source);
       return code.includes('willReadFrequently') && /createElement\(\s*['"`]canvas['"`]/.test(code) && !code.includes('OffscreenCanvas');
     }).map((path) => relative(SRC_ROOT, path).split('\\').join('/'));
-    expect(reading.filter((name) => !PAGE_CANVAS_STILL.includes(name))).toEqual([]);
+    expect(reading).toEqual([]);
   });
 
   it('flags a new 2D context or round trip (the scanner reaches both predicates)', () => {

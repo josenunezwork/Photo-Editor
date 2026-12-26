@@ -56,7 +56,7 @@ for (const [name, w, h] of SIZES) {
     const t = performance.now();
     const outputs = await encodeLocalMethodOutputs(candidate, method, receipt);
     times.push(performance.now() - t);
-    archiveBytes = outputs.find(o => o.name === 'result.gimpshop')!.bytes.length;
+    archiveBytes = outputs.find(o => o.name !== 'result.png')!.bytes.length;
   }
   times.sort((a, b) => a - b);
   rows.push({ size: name, medianMs: Math.round(times[2]!), minMs: Math.round(times[0]!), archiveBytes });

@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-25T17:30:59.409Z",
-  "instructions": "GIMPshop Web is a browser photo editor. This endpoint is a relay, not an executor.\n\nCalling a command tool does not run it. The command is parked in a bounded queue and appears in the visible Agent Command inbox of the AI & Automation panel, labeled as external. A person loads and runs it there, through the same preview, confirmation, allowlist, and policy gates a hand-pasted command passes. There is no auto-run, not even for read-only commands.\n\nEvery call returns immediately with a request id. Poll it with gimpshop-request-status; withdraw not-yet-run work with gimpshop-request-cancel. Arrival is poll-only and the browser polls only while the AI & Automation panel is open, so a command submitted to an unattended tab expires unseen. Treat “expired” as “nobody was looking”, not as a failure to retry blindly.\n\nOmitted commands. 4 automation methods are reachable only from the in-page browser API and cannot ride this transport (runOpenAiMockSmoke(), runOpenAiMockSourceImageSmoke(), listRecentFiles(), openProjectDocument(projectId, documentId)); 2 retired provider commands remain parseable only so callers get a stable removal error (get-openai-edit-status, run-openai-edit). Omission is transport truth, not policy.\n\nTool annotations describe whether a command reads or changes state. They are not permissions. Which editor commands an agent may reach, and which are destructive or manual-only, is decided in the browser by the capability catalog, the parity decisions, and the execution gates — see docs/CAPABILITY_MATRIX.md. A refusal from those gates is the authoritative answer.",
+  "generatedAt": "2026-12-26T10:00:44.248Z",
+  "instructions": "Creative Gates is a browser photo editor. This endpoint is a relay, not an executor.\n\nCalling a command tool does not run it. The command is parked in a bounded queue and appears in the visible Agent Command inbox of the AI & Automation panel, labeled as external. A person loads and runs it there, through the same preview, confirmation, allowlist, and policy gates a hand-pasted command passes. There is no auto-run, not even for read-only commands.\n\nEvery call returns immediately with a request id. Poll it with gimpshop-request-status; withdraw not-yet-run work with gimpshop-request-cancel. Arrival is poll-only and the browser polls only while the AI & Automation panel is open, so a command submitted to an unattended tab expires unseen. Treat “expired” as “nobody was looking”, not as a failure to retry blindly.\n\nOmitted commands. 4 automation methods are reachable only from the in-page browser API and cannot ride this transport (runOpenAiMockSmoke(), runOpenAiMockSourceImageSmoke(), listRecentFiles(), openProjectDocument(projectId, documentId)); 2 retired provider commands remain parseable only so callers get a stable removal error (get-openai-edit-status, run-openai-edit). Omission is transport truth, not policy.\n\nTool annotations describe whether a command reads or changes state. They are not permissions. Which editor commands an agent may reach, and which are destructive or manual-only, is decided in the browser by the capability catalog, the parity decisions, and the execution gates — see docs/CAPABILITY_MATRIX.md. A refusal from those gates is the authoritative answer.",
   "omittedCommands": [
     {
       "label": "runOpenAiMockSmoke()",
@@ -39,7 +39,7 @@
         "readOnlyHint": true
       },
       "command": "list-recipes",
-      "description": "GIMPshop Web automation command “list-recipes”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: listRecipes().",
+      "description": "Creative Gates automation command “list-recipes”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: listRecipes().",
       "inputSchema": {
         "additionalProperties": false,
         "description": "This command takes no payload.",
@@ -56,7 +56,7 @@
         "readOnlyHint": true
       },
       "command": "get-manifest",
-      "description": "GIMPshop Web automation command “get-manifest”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getManifest().",
+      "description": "Creative Gates automation command “get-manifest”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getManifest().",
       "inputSchema": {
         "additionalProperties": false,
         "description": "This command takes no payload.",
@@ -73,7 +73,7 @@
         "readOnlyHint": true
       },
       "command": "get-prompt",
-      "description": "GIMPshop Web automation command “get-prompt”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getPrompt().",
+      "description": "Creative Gates automation command “get-prompt”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getPrompt().",
       "inputSchema": {
         "additionalProperties": false,
         "description": "This command takes no payload.",
@@ -90,7 +90,7 @@
         "readOnlyHint": true
       },
       "command": "get-status",
-      "description": "GIMPshop Web automation command “get-status”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getStatus().",
+      "description": "Creative Gates automation command “get-status”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getStatus().",
       "inputSchema": {
         "additionalProperties": false,
         "description": "This command takes no payload.",
@@ -107,7 +107,7 @@
         "readOnlyHint": true
       },
       "command": "list-editor-commands",
-      "description": "GIMPshop Web automation command “list-editor-commands”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: listEditorCommands(request?).",
+      "description": "Creative Gates automation command “list-editor-commands”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: listEditorCommands(request?).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -138,7 +138,7 @@
         "readOnlyHint": true
       },
       "command": "preview-editor-command",
-      "description": "GIMPshop Web automation command “preview-editor-command”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: previewEditorCommand(request).",
+      "description": "Creative Gates automation command “preview-editor-command”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: previewEditorCommand(request).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -162,7 +162,7 @@
         "readOnlyHint": false
       },
       "command": "run-editor-command",
-      "description": "GIMPshop Web automation command “run-editor-command”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runEditorCommand(request).",
+      "description": "Creative Gates automation command “run-editor-command”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runEditorCommand(request).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -194,7 +194,7 @@
         "readOnlyHint": true
       },
       "command": "run-local-method",
-      "description": "GIMPshop Web automation command “run-local-method”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runLocalMethod(request).",
+      "description": "Creative Gates automation command “run-local-method”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runLocalMethod(request).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -264,7 +264,7 @@
         "readOnlyHint": true
       },
       "command": "compile-layer-program",
-      "description": "GIMPshop Web automation command “compile-layer-program”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: compileLayerProgram(request).",
+      "description": "Creative Gates automation command “compile-layer-program”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: compileLayerProgram(request).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -342,7 +342,7 @@
         "readOnlyHint": true
       },
       "command": "run-layer-program",
-      "description": "GIMPshop Web automation command “run-layer-program”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runLayerProgram(request).",
+      "description": "Creative Gates automation command “run-layer-program”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runLayerProgram(request).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -424,7 +424,7 @@
         "readOnlyHint": false
       },
       "command": "correct-photo-tone",
-      "description": "GIMPshop Web automation command “correct-photo-tone”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: correctPhotoTone(policy).",
+      "description": "Creative Gates automation command “correct-photo-tone”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: correctPhotoTone(policy).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -465,7 +465,7 @@
         "readOnlyHint": false
       },
       "command": "run-openai-mock-edit",
-      "description": "GIMPshop Web automation command “run-openai-mock-edit”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runOpenAiMockEdit(payload).",
+      "description": "Creative Gates automation command “run-openai-mock-edit”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runOpenAiMockEdit(payload).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -545,7 +545,7 @@
         "readOnlyHint": true
       },
       "command": "get-creative-brief-example",
-      "description": "GIMPshop Web automation command “get-creative-brief-example”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getCreativeBriefExample().",
+      "description": "Creative Gates automation command “get-creative-brief-example”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getCreativeBriefExample().",
       "inputSchema": {
         "additionalProperties": false,
         "description": "This command takes no payload.",
@@ -562,7 +562,7 @@
         "readOnlyHint": true
       },
       "command": "plan-creative-brief",
-      "description": "GIMPshop Web automation command “plan-creative-brief”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: planCreativeBrief(briefOrJson).",
+      "description": "Creative Gates automation command “plan-creative-brief”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: planCreativeBrief(briefOrJson).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -627,7 +627,7 @@
         "readOnlyHint": true
       },
       "command": "list-task-packs",
-      "description": "GIMPshop Web automation command “list-task-packs”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: listTaskPacks().",
+      "description": "Creative Gates automation command “list-task-packs”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: listTaskPacks().",
       "inputSchema": {
         "additionalProperties": false,
         "description": "This command takes no payload.",
@@ -644,7 +644,7 @@
         "readOnlyHint": true
       },
       "command": "get-task-pack-command",
-      "description": "GIMPshop Web automation command “get-task-pack-command”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getTaskPackCommand(id).",
+      "description": "Creative Gates automation command “get-task-pack-command”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getTaskPackCommand(id).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -668,7 +668,7 @@
         "readOnlyHint": false
       },
       "command": "create-blank-document",
-      "description": "GIMPshop Web automation command “create-blank-document”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: createBlankDocument(payload).",
+      "description": "Creative Gates automation command “create-blank-document”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: createBlankDocument(payload).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -705,7 +705,7 @@
         "readOnlyHint": false
       },
       "command": "open-image-data-url",
-      "description": "GIMPshop Web automation command “open-image-data-url”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: openImageDataUrl(payload).",
+      "description": "Creative Gates automation command “open-image-data-url”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: openImageDataUrl(payload).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -737,7 +737,7 @@
         "readOnlyHint": false
       },
       "command": "create-and-run-recipe-json",
-      "description": "GIMPshop Web automation command “create-and-run-recipe-json”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: createAndRunRecipeJson(payload).",
+      "description": "Creative Gates automation command “create-and-run-recipe-json”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: createAndRunRecipeJson(payload).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -794,7 +794,7 @@
         "readOnlyHint": false
       },
       "command": "create-and-run-recipe-json-variants",
-      "description": "GIMPshop Web automation command “create-and-run-recipe-json-variants”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: createAndRunRecipeJsonVariants(payload).",
+      "description": "Creative Gates automation command “create-and-run-recipe-json-variants”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: createAndRunRecipeJsonVariants(payload).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -868,7 +868,7 @@
         "readOnlyHint": true
       },
       "command": "validate-recipe",
-      "description": "GIMPshop Web automation command “validate-recipe”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: validateRecipe(recipeOrJson).",
+      "description": "Creative Gates automation command “validate-recipe”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: validateRecipe(recipeOrJson).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -892,7 +892,7 @@
         "readOnlyHint": false
       },
       "command": "import-recipe-json",
-      "description": "GIMPshop Web automation command “import-recipe-json”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: importRecipeJson(json).",
+      "description": "Creative Gates automation command “import-recipe-json”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: importRecipeJson(json).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -916,7 +916,7 @@
         "readOnlyHint": false
       },
       "command": "delete-custom-recipe",
-      "description": "GIMPshop Web automation command “delete-custom-recipe”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: deleteCustomRecipe(id).",
+      "description": "Creative Gates automation command “delete-custom-recipe”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: deleteCustomRecipe(id).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -940,7 +940,7 @@
         "readOnlyHint": false
       },
       "command": "run-recipe-by-id",
-      "description": "GIMPshop Web automation command “run-recipe-by-id”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runRecipeById(id, variables?).",
+      "description": "Creative Gates automation command “run-recipe-by-id”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runRecipeById(id, variables?).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -969,7 +969,7 @@
         "readOnlyHint": false
       },
       "command": "run-recipe-json",
-      "description": "GIMPshop Web automation command “run-recipe-json”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runRecipeJson(json, variables?).",
+      "description": "Creative Gates automation command “run-recipe-json”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runRecipeJson(json, variables?).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -999,7 +999,7 @@
         "readOnlyHint": false
       },
       "command": "run-ai-treatment-artifact",
-      "description": "GIMPshop Web automation command “run-ai-treatment-artifact”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runAiTreatmentArtifact(artifactJson).",
+      "description": "Creative Gates automation command “run-ai-treatment-artifact”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runAiTreatmentArtifact(artifactJson).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1025,7 +1025,7 @@
         "readOnlyHint": false
       },
       "command": "run-recipe-variants-by-id",
-      "description": "GIMPshop Web automation command “run-recipe-variants-by-id”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runRecipeVariantsById(id, jobs).",
+      "description": "Creative Gates automation command “run-recipe-variants-by-id”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runRecipeVariantsById(id, jobs).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1071,7 +1071,7 @@
         "readOnlyHint": false
       },
       "command": "run-recipe-json-variants",
-      "description": "GIMPshop Web automation command “run-recipe-json-variants”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runRecipeJsonVariants(json, jobs).",
+      "description": "Creative Gates automation command “run-recipe-json-variants”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runRecipeJsonVariants(json, jobs).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1118,7 +1118,7 @@
         "readOnlyHint": false
       },
       "command": "run-project-batch",
-      "description": "GIMPshop Web automation command “run-project-batch”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runProjectBatch(payload).",
+      "description": "Creative Gates automation command “run-project-batch”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runProjectBatch(payload).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1155,7 +1155,7 @@
         "readOnlyHint": false
       },
       "command": "run-task-pack-by-id",
-      "description": "GIMPshop Web automation command “run-task-pack-by-id”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runTaskPackById(id).",
+      "description": "Creative Gates automation command “run-task-pack-by-id”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runTaskPackById(id).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1179,7 +1179,7 @@
         "readOnlyHint": true
       },
       "command": "list-projects",
-      "description": "GIMPshop Web automation command “list-projects”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: listProjects().",
+      "description": "Creative Gates automation command “list-projects”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: listProjects().",
       "inputSchema": {
         "additionalProperties": false,
         "description": "This command takes no payload.",
@@ -1196,7 +1196,7 @@
         "readOnlyHint": false
       },
       "command": "create-project",
-      "description": "GIMPshop Web automation command “create-project”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: createProject(name).",
+      "description": "Creative Gates automation command “create-project”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: createProject(name).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1220,7 +1220,7 @@
         "readOnlyHint": false
       },
       "command": "update-project-metadata",
-      "description": "GIMPshop Web automation command “update-project-metadata”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: updateProjectMetadata(projectId, patch).",
+      "description": "Creative Gates automation command “update-project-metadata”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: updateProjectMetadata(projectId, patch).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1250,7 +1250,7 @@
         "readOnlyHint": true
       },
       "command": "get-project-analytics",
-      "description": "GIMPshop Web automation command “get-project-analytics”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getProjectAnalytics(projectId).",
+      "description": "Creative Gates automation command “get-project-analytics”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getProjectAnalytics(projectId).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1274,7 +1274,7 @@
         "readOnlyHint": true
       },
       "command": "get-project-photo-measurements",
-      "description": "GIMPshop Web automation command “get-project-photo-measurements”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getProjectPhotoMeasurements(projectId).",
+      "description": "Creative Gates automation command “get-project-photo-measurements”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getProjectPhotoMeasurements(projectId).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1298,7 +1298,7 @@
         "readOnlyHint": true
       },
       "command": "list-project-documents",
-      "description": "GIMPshop Web automation command “list-project-documents”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: listProjectDocuments(request).",
+      "description": "Creative Gates automation command “list-project-documents”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: listProjectDocuments(request).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1418,7 +1418,7 @@
         "readOnlyHint": false
       },
       "command": "add-photos-to-project",
-      "description": "GIMPshop Web automation command “add-photos-to-project”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: addPhotosToProject(request).",
+      "description": "Creative Gates automation command “add-photos-to-project”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: addPhotosToProject(request).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1475,7 +1475,7 @@
         "readOnlyHint": false
       },
       "command": "rename-documents",
-      "description": "GIMPshop Web automation command “rename-documents”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: renameDocuments(request).",
+      "description": "Creative Gates automation command “rename-documents”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: renameDocuments(request).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1518,7 +1518,7 @@
         "readOnlyHint": false
       },
       "command": "save-document-version",
-      "description": "GIMPshop Web automation command “save-document-version”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: saveDocumentVersion(request).",
+      "description": "Creative Gates automation command “save-document-version”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: saveDocumentVersion(request).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1549,7 +1549,7 @@
         "readOnlyHint": false
       },
       "command": "export-documents",
-      "description": "GIMPshop Web automation command “export-documents”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: exportDocuments(request).",
+      "description": "Creative Gates automation command “export-documents”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: exportDocuments(request).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1614,7 +1614,7 @@
         "readOnlyHint": false
       },
       "command": "delete-project",
-      "description": "GIMPshop Web automation command “delete-project”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: deleteProject(request).",
+      "description": "Creative Gates automation command “delete-project”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: deleteProject(request).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1639,7 +1639,7 @@
         "readOnlyHint": false
       },
       "command": "set-project-brief",
-      "description": "GIMPshop Web automation command “set-project-brief”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: setProjectBrief(request).",
+      "description": "Creative Gates automation command “set-project-brief”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: setProjectBrief(request).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1708,7 +1708,7 @@
         "readOnlyHint": true
       },
       "command": "query-project-documents",
-      "description": "GIMPshop Web automation command “query-project-documents”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: queryProjectDocuments(request).",
+      "description": "Creative Gates automation command “query-project-documents”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: queryProjectDocuments(request).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1828,7 +1828,7 @@
         "readOnlyHint": false
       },
       "command": "set-document-rating",
-      "description": "GIMPshop Web automation command “set-document-rating”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: setDocumentRating(request).",
+      "description": "Creative Gates automation command “set-document-rating”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: setDocumentRating(request).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1876,7 +1876,7 @@
         "readOnlyHint": false
       },
       "command": "set-document-flag",
-      "description": "GIMPshop Web automation command “set-document-flag”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: setDocumentFlag(request).",
+      "description": "Creative Gates automation command “set-document-flag”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: setDocumentFlag(request).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1921,7 +1921,7 @@
         "readOnlyHint": false
       },
       "command": "undo-rename-documents",
-      "description": "GIMPshop Web automation command “undo-rename-documents”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: undoRenameDocuments(request).",
+      "description": "Creative Gates automation command “undo-rename-documents”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: undoRenameDocuments(request).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1952,7 +1952,7 @@
         "readOnlyHint": true
       },
       "command": "list-versions",
-      "description": "GIMPshop Web automation command “list-versions”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: listVersions(request).",
+      "description": "Creative Gates automation command “list-versions”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: listVersions(request).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -1983,7 +1983,7 @@
         "readOnlyHint": false
       },
       "command": "restore-version",
-      "description": "GIMPshop Web automation command “restore-version”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: restoreVersion(request).",
+      "description": "Creative Gates automation command “restore-version”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: restoreVersion(request).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -2020,7 +2020,7 @@
         "readOnlyHint": false
       },
       "command": "archive-project",
-      "description": "GIMPshop Web automation command “archive-project”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: archiveProject(request).",
+      "description": "Creative Gates automation command “archive-project”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: archiveProject(request).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -2045,7 +2045,7 @@
         "readOnlyHint": false
       },
       "command": "unarchive-project",
-      "description": "GIMPshop Web automation command “unarchive-project”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: unarchiveProject(request).",
+      "description": "Creative Gates automation command “unarchive-project”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: unarchiveProject(request).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -2070,7 +2070,7 @@
         "readOnlyHint": false
       },
       "command": "restore-project",
-      "description": "GIMPshop Web automation command “restore-project”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: restoreProject(request).",
+      "description": "Creative Gates automation command “restore-project”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: restoreProject(request).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -2095,7 +2095,7 @@
         "readOnlyHint": true
       },
       "command": "get-project-brief",
-      "description": "GIMPshop Web automation command “get-project-brief”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getProjectBrief(request).",
+      "description": "Creative Gates automation command “get-project-brief”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getProjectBrief(request).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -2120,7 +2120,7 @@
         "readOnlyHint": false
       },
       "command": "rename-project",
-      "description": "GIMPshop Web automation command “rename-project”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: renameProject(request).",
+      "description": "Creative Gates automation command “rename-project”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: renameProject(request).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -2133,7 +2133,7 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 256
+            "maxLength": 200
           }
         },
         "required": [
@@ -2151,7 +2151,7 @@
         "readOnlyHint": false
       },
       "command": "run-project-selection",
-      "description": "GIMPshop Web automation command “run-project-selection”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runProjectSelection(request).",
+      "description": "Creative Gates automation command “run-project-selection”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runProjectSelection(request).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -2207,7 +2207,7 @@
         "readOnlyHint": true
       },
       "command": "get-project-batch-status",
-      "description": "GIMPshop Web automation command “get-project-batch-status”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getProjectBatchStatus(request).",
+      "description": "Creative Gates automation command “get-project-batch-status”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getProjectBatchStatus(request).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -2238,7 +2238,7 @@
         "readOnlyHint": true
       },
       "command": "list-project-looks",
-      "description": "GIMPshop Web automation command “list-project-looks”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: listProjectLooks(request).",
+      "description": "Creative Gates automation command “list-project-looks”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: listProjectLooks(request).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -2263,7 +2263,7 @@
         "readOnlyHint": true
       },
       "command": "get-project-look-results",
-      "description": "GIMPshop Web automation command “get-project-look-results”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getProjectLookResults(request).",
+      "description": "Creative Gates automation command “get-project-look-results”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: getProjectLookResults(request).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -2303,7 +2303,7 @@
         "readOnlyHint": true
       },
       "command": "list-project-photo-measurements",
-      "description": "GIMPshop Web automation command “list-project-photo-measurements”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: listProjectPhotoMeasurements(request).",
+      "description": "Creative Gates automation command “list-project-photo-measurements”. Reads automation state and returns it; it changes no document, recipe, or project. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: listProjectPhotoMeasurements(request).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -2328,7 +2328,7 @@
         "readOnlyHint": false
       },
       "command": "run-project-look",
-      "description": "GIMPshop Web automation command “run-project-look”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runProjectLook(request).",
+      "description": "Creative Gates automation command “run-project-look”. Changes editor, recipe, or Library state once an operator runs it. Submitting it parks it for human review in the visible Agent Command inbox; it does not run. Browser API: runProjectLook(request).",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

@@ -113,11 +113,14 @@ const SIXTY: ReadonlyArray<readonly [query: string, first: string]> = [
   ['expo', 'Image > Exposure'],
   ['satur', 'Image > Hue-Saturation'],
   ['sel subj', 'Select > Subject'],
+  ['match colors', 'Image > Match Color to Reference'],
+  ['add labels', 'Layer > Add Badge'],
+  ['rezie', 'Image > Image Size'],
+  ['invery', 'Image > Invert'],
 ];
 
 describe('sixty things a person types into Search Commands', () => {
   it('lists the command they mean first', () => {
-    expect(SIXTY).toHaveLength(59);
     expect(SIXTY.map(([query]) => [query, rows(query)[0] ? named(rows(query)[0]!.command) : null])).toEqual(SIXTY);
   });
 
@@ -130,6 +133,22 @@ describe('sixty things a person types into Search Commands', () => {
       expect(rows(size).slice(0, 2).map((match) => named(match.command)), size).toEqual(['File > Export Image', 'Tool Options > Crop: 13 × 18 cm (18:13)']);
     }
   });
+
+  it('reads Spanish where nothing answers in English, and leaves what is typed in English alone', () => {
+    const first = (query: string) => named(rows(query)[0]!.command);
+    expect(['¿quitar el fondo?', 'añadir máscara', 'mas brillo', 'blanco y negro'].map(first)).toEqual([
+      'Select > Replace Background', 'Layer > Add Mask', 'Image > Brightness-Contrast', 'Image > Black & White']);
+    // Half of "add mask", and a word about make-up.
+    expect(first('add mas')).toBe('Layer > Add Mask');
+    expect(rows('fix mascara').map((match) => named(match.command))).not.toContain('Layer > Add Mask');
+  });
+
+  it('finds a switch by the same words whether it is on or off', async () => {
+    const other = await listWith({ snapToGuides: false, zenMode: true });
+    const first = (query: string) => [commands, other].map((list) => named(rows(query, list)[0]!.command));
+    expect(first('snap to grid')).toEqual(['View > Disable Snap to Guides', 'View > Enable Snap to Guides']);
+    expect(first('clean view')).toEqual(['View > Zen Mode', 'View > Exit Zen Mode']);
+  }, 60_000);
 
   it('lists each panel once while it is hidden, and Go to above Hide while it is open or folded', async () => {
     const hidden = await listWith({ hiddenPanels: ['history'] });

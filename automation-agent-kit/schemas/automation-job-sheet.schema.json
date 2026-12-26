@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "GIMPshop Automation Job Sheet",
+  "title": "Creative Gates Automation Job Sheet",
   "description": "A compact queue of designer-loop task-pack jobs that can emit one validated handoff bundle per row.",
   "type": "object",
   "additionalProperties": false,

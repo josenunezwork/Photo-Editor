@@ -4,7 +4,7 @@ import { concatenateBytes as concatenate } from '@/lib/bytes';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
 import type { PixelBuffer } from './exportFormats';
-import { exportMetadataXmp, type NormalizedExportMetadata } from './metadata';
+import type { NormalizedExportMetadata } from './metadata';
 import {
   pdfBoxEntryV1,
   pdfCropMarkOperatorsV1,
@@ -51,6 +51,8 @@ export interface EncodePdfOptions {
    * while it is present rather than being a second, disagreeing source.
    */
   production?: PdfProductionGeometryV1 | null;
+  /** An XMP packet, for what the information dictionary has no field for. Handed over, so that this writer loads no file headers. */
+  xmp?: Uint8Array | null;
 }
 
 interface PdfStream {
@@ -314,8 +316,7 @@ export async function encodePdfPages(
   const profileBytes = options.colorProfile && options.colorProfile.byteLength > 0 ? options.colorProfile : null;
   const profileStream = profileBytes ? await encodeLosslessStream(profileBytes, compressor) : null;
   const profileObjectNumber = profileStream ? nextObjectNumber++ : null;
-  // The information dictionary has no field for the AI mark: with one, the same facts also stand in an XMP packet.
-  const xmp = options.metadata?.aiMade ? textEncoder.encode(exportMetadataXmp(options.metadata)) : null;
+  const { xmp } = options;
   const xmpObjectNumber = xmp ? nextObjectNumber++ : null;
 
   // An ICCBased colour space is a direct array whose only indirect member is the

@@ -19,6 +19,11 @@
 import { isRecord } from '@/lib/guards';
 import { syncRefusalErrorText } from '@/lib/hosted/syncErrorCopy';
 import { HostedApiError } from '@/lib/hosted/types';
+import {
+  SYNC_OFFLINE_MESSAGE,
+  SYNC_TIMEOUT_MESSAGE,
+  SYNC_UNAVAILABLE_MESSAGE,
+} from '@/lib/library/cloudBackupFailure';
 import { PROJECT_COLOR_TAGS as MODEL_PROJECT_COLOR_TAGS } from '@/model/projectColorTags';
 
 // ---------------------------------------------------------------------------
@@ -330,10 +335,7 @@ const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 // ---------------------------------------------------------------------------
 
 const SYNC_READ_TIMEOUT_MS = 20_000;
-const SYNC_UNAVAILABLE_MESSAGE = 'The cloud backup service could not be reached.';
-const SYNC_OFFLINE_MESSAGE = 'This device is offline, so Cloud backup could not be reached. Reconnect, then try again.';
 const SYNC_AUTH_EXPIRED_MESSAGE = 'Your sign-in expired. Sign in again to resume Cloud backup.';
-const SYNC_TIMEOUT_MESSAGE = 'The Cloud backup service did not respond in time. Check your connection and try again.';
 const JWT_EXPIRED_PATTERN = /\bJWT expired\b/i;
 
 function syncFailure(code: string, message: string, status = 502): HostedApiError {

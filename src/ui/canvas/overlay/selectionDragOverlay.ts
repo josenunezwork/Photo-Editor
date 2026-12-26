@@ -4,8 +4,8 @@ import { combineModeWithSelection, selectionBoundsFromPoints } from '@/lib/selec
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { useEditorStore } from '@/state/editorStore';
-import { inkAlpha, inkCasing, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
-import { READOUT, drawHandle, drawReadout } from '@/ui/canvas/overlay/markPainters';
+import { inkAlpha, inkCasing, inkVeil, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
+import { READOUT, drawHandle, drawReadout, setCasingDash } from '@/ui/canvas/overlay/markPainters';
 import { overlayRepaint } from '@/ui/canvas/overlay/overlayMotion';
 import type { MagneticLassoInteraction } from '@/ui/canvas/hooks/interactionTypes';
 
@@ -39,7 +39,7 @@ function dragCombineMode(): SelectionCombineMode {
 }
 
 interface DragLine {
-  readonly dash: readonly number[];
+  readonly dash: readonly [] | readonly [number, number];
   readonly cap: CanvasLineCap;
   readonly width: number;
   readonly casing: number;
@@ -58,7 +58,7 @@ const DRAG_LINES: Readonly<Record<SelectionCombineMode, DragLine>> = {
 const CLOSING_LINE: DragLine = { dash: [3, 4], cap: 'butt', width: 1.15, casing: 2.25 };
 const CLOSING_LINE_ALPHA = 0.85;
 
-const VEIL_ALPHA = 0.18;
+const VEIL_ALPHA = 0.24;
 const HATCH_ALPHA = 0.6;
 const HATCH_CASING_ALPHA = 0.3;
 const HATCH_GAP = 14;
@@ -67,11 +67,15 @@ const HATCH_GAP = 14;
 function strokeDragLine(context: CanvasRenderingContext2D, ink: CanvasInk, line: DragLine, trace: () => void): void {
   context.setLineDash([...line.dash]);
   context.lineCap = line.cap;
+  // A round end carries the casing round itself; a square one needs it longer than the dash.
+  if (line.dash.length === 2 && line.cap === 'butt') setCasingDash(context, line.dash, (line.casing - line.width) / 2);
   context.lineWidth = line.casing;
   context.strokeStyle = inkCasing(ink, 0.8);
   context.beginPath();
   trace();
   context.stroke();
+  context.setLineDash([...line.dash]);
+  context.lineDashOffset = 0;
   context.lineWidth = line.width;
   context.strokeStyle = ink.ink;
   context.beginPath();
@@ -121,7 +125,7 @@ function fillDragShape(
     context.strokeStyle = inkAlpha(ink.ink, HATCH_ALPHA);
     context.stroke();
   } else {
-    context.fillStyle = inkAlpha(ink.ink, VEIL_ALPHA);
+    context.fillStyle = inkVeil(VEIL_ALPHA);
     context.fillRect(left, top, right - left, bottom - top);
   }
   context.restore();

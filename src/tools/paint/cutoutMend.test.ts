@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createSelectionFromNormalizedMask } from '@/model/Selection';
 
 import { beginBrushStroke, extendBrushStroke, type BrushOptions } from './brush';
-import { CutoutMend } from './cutoutMend';
+import { CutoutMend, cutoutDoubt } from './cutoutMend';
 
 const SIDE = 96;
 const OPTIONS: BrushOptions = { size: 40, hardness: 80, opacity: 100, flow: 100, spacing: 12, kind: 'brush' };
@@ -48,6 +48,12 @@ describe('a mending stroke that follows edges', () => {
     const mend = mendWith((x) => [100 + x / 4, 100 + x / 5, 100 + x / 6]);
     expect([at(mend, 20), at(mend, 36), at(mend, 52), at(mend, 80)]).toEqual([0, 0, 0, 1]);
   });
+});
+
+it('counts the separate things in a cut-out: two legs that meet further down are one, and so is a slanting line', () => {
+  const rows = ['............', '.#..#..#....', '.#..#...#...', '.####....#..', '............'];
+  const mask = Float32Array.from(rows.join(''), (mark) => Number(mark === '#'));
+  expect(cutoutDoubt(createSelectionFromNormalizedMask(12, 5, mask), false)).toEqual({ kind: 'parts', count: 2 });
 });
 
 const area = (x0: number, x1: number, y0: number, y1: number) => Uint8Array.from({ length: SIDE * SIDE }, (_, i) => (i % SIDE >= x0 && i % SIDE < x1 && i >= y0 * SIDE && i < y1 * SIDE ? 255 : 0));

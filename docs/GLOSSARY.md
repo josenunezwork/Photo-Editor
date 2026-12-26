@@ -37,6 +37,7 @@ keys, `data-` attributes and chunk names keep their older words, because changin
 | Save These Steps | The dialog that turns steps of the History into an automation (`SaveStepsDialog.tsx`) | `src/ui/panels/` | history recipe recorder |
 | Open Documents | The list of all open documents (`OpenDocumentsDialog`) | `src/ui/layout/` | document navigator: the Navigator is the map of the photo |
 | Recent files | The names of files opened before; no pictures (`recentFiles.ts`) | `src/lib/recent/` | a bare "recent" |
+| Project file | One photo with its layers, `.gates`. A whole project in one file is a project archive, `.gatesproject`; a person makes one with **Back Up Project**. Files from an earlier version end in `.gimpshop` and `.gimpshoproj`, and the code still calls the format gimpshop | `src/lib/project/` | |
 | Export encoder | Turns finished pixels into the bytes of one format (`exportEncoders.ts`); `exportFormats.ts` lists the formats | `src/lib/export/` | encode, encoding |
 | Export size presets | Saved sets of sizes for an export (`exportSizePresets.ts`) | `src/lib/export/`, `src/ui/dialogs/` | workspace |
 | AI mark | The entry in a file that says an image model painted the picture or a part of it. A layer remembers it (`aiMade`), `aiMark.ts` holds the switch, `metadata.ts` writes it | `src/lib/layer/`, `src/lib/export/` | watermark, AI label |
@@ -83,7 +84,7 @@ The same name in different places. The full path tells them apart.
 
 | Name | Where, and what each is |
 | --- | --- |
-| `project` | `src/lib/project/` reads and writes the `.gimpshop` file; `src/ui/projects/` holds the project screens; `src/lib/automation/project/` runs work over many photos |
+| `project` | `src/lib/project/` reads and writes project files; `src/ui/projects/` holds the project screens; `src/lib/automation/project/` runs work over many photos |
 | `recipe` | `src/lib/automation/recipe/` defines and runs recipes; `src/lib/automation/agent/recipe/` turns recipe steps into proposals |
 | `layer` | `src/lib/layer/` changes layers for the whole editor; `src/lib/automation/agent/layer/` checks and runs a model's layer changes |
 | `automation` | `src/lib/automation/` holds the rules, `src/ui/automation/` the screens, `src/automationRuntime/` the long-running parts |

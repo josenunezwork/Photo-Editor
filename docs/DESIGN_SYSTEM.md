@@ -109,7 +109,7 @@ States
 --warn:  --warn-surface:  --warn-border:
 
 On the photo and in graphs
---canvas-ink:  --canvas-ink-casing:                        handles, frames, guides and the line under them
+--canvas-ink:  --canvas-ink-casing:                        white marks on the photo (handles, frames, guides) and the dark edge under them
 --mark-casing:                  under a line in the color of the controls
 --brush-ground-light:  --reference-ground:                 behind a brush picture, behind an attached logo
 --checker-tint:                 the squares that mean transparent
@@ -362,11 +362,12 @@ the door's coral is `--door`. Ask's spark has the same coral, so a door beside i
 Whatever lies on the photo must be seen on white, on black and on a busy picture. So every line is two lines: the ink,
 and the opposite tone around it.
 
-- **Marks** come from `src/ui/canvas/overlay/markPainters.ts` and use `--canvas-ink`. A solid line is there; a dashed
-  one is not fixed yet.
-- **Handles** are white with an edge of ink. A square resizes, a diamond on a side stretches, a circle turns or bends.
-  Under the pointer a handle grows and takes a tint; held or chosen it fills with ink.
-- **The crop frame** is the one white mark, because it is the edge of the picture.
+- **Marks** come from `src/ui/canvas/overlay/markPainters.ts` and use white `--canvas-ink` in a dark
+  `--canvas-ink-casing` in both appearances. Guides, snap lines and distances are dashed, to read apart from a layer's
+  solid edge, and the dark edge goes round every dash. An area marked in a window is the coral `AREA_TINT`, see-through.
+- **Handles** are white with a thin dark edge. A square resizes, a diamond on a side stretches, a circle turns or bends.
+  Under the pointer a handle grows with a bolder dark edge; held or chosen it fills dark with a white edge.
+- **The crop frame** stands apart by its corner and side grips and the outside shade, marking the edge of the picture.
 - **Measurements** (size, angle, position) stand on one dark plate in both appearances, and it keeps its width while the
   digits run: `drawReadout`, or `PhotoPlate` for an element.
 - **Cursors** are light shapes in a dark rim (`src/ui/canvas/cursors/canvasCursors.ts`). The point that counts is where

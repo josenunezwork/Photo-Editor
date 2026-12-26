@@ -620,7 +620,7 @@ describe('clahe.wasm', () => {
           await new Promise((r) => setTimeout(r, 5));
           return bytes;
         });
-        await import('@/ui/canvas/pixelOps/wholeLayerFilter.worker');
+        await import('@/ui/canvas/pixelOps/photoLayerFilter.worker');
         deliver({
           kind: 'run',
           method: 'adaptiveEqualize',
@@ -670,7 +670,7 @@ describe('clahe.wasm', () => {
         vi.resetModules();
         const wasm = await import('./filtersWasm');
         wasm.resetFiltersWasmForTests(async () => { throw new Error('offline'); });
-        await import('@/ui/canvas/pixelOps/wholeLayerFilter.worker');
+        await import('@/ui/canvas/pixelOps/photoLayerFilter.worker');
         deliver({
           kind: 'run',
           method: 'adaptiveEqualize',

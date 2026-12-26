@@ -667,7 +667,7 @@ function paintAnimatedRasterPhase(state: AnimatedSelectionRasterState, phase: nu
 
   if (state.appearance === 'preview') {
     const on = inkChannels(ink);
-    const casing = ink.light ? [255, 255, 255] as const : [14, 14, 16] as const;
+    const casing = [14, 14, 16] as const;
     for (let i = 0; i < edges.length; i += 1) {
       const pixel = edges[i]! * 4;
       const inked = ((phases[i]! - step) & 7) >= PREVIEW_DASH[1];
@@ -1543,6 +1543,8 @@ function rasterSelectionBoundary(
     sourceData: selection.data,
   });
   const image = rasterContext.createImageData(width, height);
+  const previewOn = appearance === 'preview' ? inkChannels(DEFAULT_CANVAS_INK) : null;
+  const previewCasing = [14, 14, 16] as const;
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const index = y * width + x;
@@ -1556,11 +1558,12 @@ function rasterSelectionBoundary(
 
       const pixel = index * 4;
       if (appearance === 'preview') {
-        const [red, green, blue] = inkChannels(DEFAULT_CANVAS_INK);
+        const inked = boundaryTangentPhase(x, y, left, right, up, down) >= PREVIEW_DASH[1];
+        const [red, green, blue] = inked ? previewOn! : previewCasing;
         image.data[pixel] = red;
         image.data[pixel + 1] = green;
         image.data[pixel + 2] = blue;
-        image.data[pixel + 3] = Math.round(255 * PREVIEW_INK_ALPHA);
+        image.data[pixel + 3] = Math.round(255 * (inked ? PREVIEW_INK_ALPHA : PREVIEW_CASING_ALPHA));
       } else {
         const light = boundaryTangentPhase(x, y, left, right, up, down) < 4;
         image.data[pixel] = light ? 255 : 0;

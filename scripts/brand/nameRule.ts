@@ -2,20 +2,21 @@ import { APP_NAME, APP_SHORT_NAME } from '@/lib/brand';
 
 const APP_NAME_PATTERN = new RegExp(String.raw`GIMPshop|\b(?:${[APP_NAME, APP_SHORT_NAME].map(name => name.replace(/[.]/gu, '\\.')).join('|')})\b`, 'u');
 
-/** Words for a model or an agent, and the engine's own errors: exchanged, pinned, and not what a person reads. */
+/** Instructions that only a model reads, and the line the test driver writes: exchanged, pinned, and not what a person reads. */
 const NAME_KEPT_DIRECTORIES: readonly string[] = [
-  'src/lib/brand.ts', 'desktop/src/brand.ts', 'src/engine/', 'src/driver/',
-  'src/lib/automation/agent/', 'src/lib/automation/provider/', 'src/lib/automation/recipe/',
+  'src/lib/brand.ts', 'desktop/src/brand.ts', 'src/driver/',
+  'src/lib/automation/agent/agentProviderTurn.ts', 'src/lib/automation/provider/responsesProtocol.ts',
+  'src/lib/automation/recipe/toolCatalog.ts',
   'src/lib/automation/project/projectIntentDisclosure.ts', 'src/lib/automation/project/projectIntentPlanningContract.ts',
   'src/lib/automation/project/projectVisualAnalysisPlanning.ts', 'src/lib/automation/studio/prepareCandidate.ts',
 ];
 
 /** Stored or matched text, by file: how many lines hold the name of the day it was written. */
 export const NAME_KEPT: Readonly<Record<string, number>> = {
-  // Compared with the sentence the renderer throws.
-  'src/ui/canvas/engineErrorCopy.ts': 1,
   // The desktop app's data folder.
   'src/ui/automation/agentRun/generalImage/desktopEngineStart.ts': 1,
+  // Written by `npm run brand`: this file imports nothing.
+  'src/lib/platform/host/desktopBridgeContract.ts': 1,
 };
 
 /** The same for `desktop/src`: the keychain item and the data folders. */

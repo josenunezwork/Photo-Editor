@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { openRasterDownloadName, projectFileNamePreview, sanitizeFileName } from './projectFileKinds';
+import { isGimpshopProjectFile, isProjectArchiveFile, openRasterDownloadName, projectFileNamePreview, sanitizeFileName } from './projectFileKinds';
 
 describe('sanitizeFileName', () => {
   it('keeps Unicode letters and ordinary punctuation', () => {
@@ -26,7 +26,16 @@ describe('sanitizeFileName', () => {
 
 describe('download names keep Unicode', () => {
   it('project and OpenRaster names', () => {
-    expect(projectFileNamePreview('Café').downloadName).toBe('Café.gimpshop');
+    expect(projectFileNamePreview('Café').downloadName).toBe('Café.gates');
     expect(openRasterDownloadName({ name: 'Café crème.ora' })).toBe('Café crème.ora');
   });
+});
+
+it('knows our files by the ending of today, the one from before the rename and their type, and never takes one kind for the other', () => {
+  const kinds = (name: string, type = '') => [isGimpshopProjectFile({ name, type }), isProjectArchiveFile({ name, type })];
+  for (const name of ['photo.gates', 'photo.gimpshop', 'PHOTO.GIMPSHOP']) expect(kinds(name)).toEqual([true, false]);
+  for (const name of ['trip.gatesproject', 'trip.gimpshoproj', 'TRIP.GIMPSHOPROJ']) expect(kinds(name)).toEqual([false, true]);
+  expect(kinds('x', 'application/x-gimpshop')).toEqual([true, false]);
+  expect(kinds('x', 'application/x-gimpshop-project')).toEqual([false, true]);
+  expect(kinds('photo.png')).toEqual([false, false]);
 });

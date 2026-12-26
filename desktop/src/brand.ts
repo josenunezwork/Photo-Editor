@@ -2,6 +2,6 @@
 // Change the names there; `npm run ui:contract:check` finds a copy that differs.
 
 /** The page's name, as its window title ends. */
-export const APP_NAME = 'GIMPshop Web';
+export const APP_NAME = 'Creative Gates';
 /** The desktop app's own name. */
-export const APP_SHORT_NAME = 'GIMPshop';
+export const APP_SHORT_NAME = 'Creative Gates';
