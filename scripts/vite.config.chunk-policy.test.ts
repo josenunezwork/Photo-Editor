@@ -1676,7 +1676,6 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/pixelOps/floydSteinberg.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/focusStack.ts': ['menu-rare-photographic-merge', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/halftoneCmyk.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/hidePrivate/findPrivateDetails.ts': ['menu-rare-hide-private', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/hidePrivate/findPrivateFaces.ts': ['menu-rare-hide-private-faces', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/hidePrivate/hidePrivateDetailsProtocol.ts': ['menu-rare-hide-private', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/hidePrivate/hidePrivateDetailsWorkerClient.ts': ['menu-rare-hide-private', 'whole-layer-pixel-ops'],
