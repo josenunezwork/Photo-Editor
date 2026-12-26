@@ -434,6 +434,8 @@ const STRAY_SOURCE_HOMES = [
   ['menu-rare-photo-measurements', 'src/lib/bilinearResample.ts'],
   ['project-methods', 'src/lib/automation/project/decide/index.ts'],
   ['promptSegmentation.worker', 'src/lib/segmentation/photoWholes.ts'],
+  // Not on demand: a photo is opened and saved with it, by the page and by the projects' code.
+  ['worker-codec-core', 'src/lib/library/deepHalfPixelPack.ts'],
 ] as const;
 
 /** The automation host's pins and the background features', ready for `MANUAL_CHUNK_SOURCE_PINS` in vite.config.ts. */
