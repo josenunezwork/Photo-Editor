@@ -124,6 +124,7 @@ import { busyWorkAnnouncement, cancelBusyWorkLabel, featureLoadDocumentChanged, 
 import { geometryEditCanvasLimitMessage, geometryEditDocumentChangedMessage, geometryEditNotReadyMessage, geometryEditResourceLimitMessage, geometryEditUnrepresentableMessage } from './geometryEditCopy';
 import {
   createSelectionFromMask,
+  createSelectionFromNormalizedMask,
   type PointShape,
   type RectShape,
   type Selection,
@@ -6950,14 +6951,8 @@ export function CanvasView() {
 
   const openLocalSegmentationSelection = useCallback(async (initialKind: 'subject' | 'background' | 'sky-estimate' = 'subject', mode?: import('@/model/Selection').SelectionCombineMode, reviewDetachedParts = true) => {
     if (initialKind !== 'sky-estimate') return selectSubject(initialKind, mode, reviewDetachedParts);
-    const currentDocument = useEditorStore.getState().document;
-    if (!compositorRef.current || !currentDocument) return;
-    if (currentDocument.width * currentDocument.height > 16 * 1024 * 1024) {
-      showToast('This document is too large for the local selection model. Use manual selection tools instead.', 'info');
-      return;
-    }
-    setLocalSegmentationSelection(initialKind);
-  }, [selectSubject, showToast]);
+    if (compositorRef.current && useEditorStore.getState().document) setLocalSegmentationSelection(initialKind);
+  }, [selectSubject]);
 
   const openSamSelection = useCallback(() => {
     if (!__AGENTIC_PROVIDERS__) return;
@@ -6973,7 +6968,7 @@ export function CanvasView() {
     setSamSelectionOpen(true);
   }, [showToast]);
 
-  const captureLocalSegmentationSource = useCallback(() => readOpenPhotoPixels(compositorRef.current, () => canvasGenerationRef.current), []);
+  const captureLocalSegmentationSource = useCallback((maxPixels?: number) => readOpenPhotoPixels(compositorRef.current, () => canvasGenerationRef.current, maxPixels), []);
 
   /* ── CR7 Cut 2: Circle It ring assist ──────────────────────────────────────
    *
@@ -8830,7 +8825,7 @@ export function CanvasView() {
                 // transition settles.
                 state.assertDocumentTransitionIdle();
                 state.setSelectionDirect(
-                  createSelectionFromMask(expected.width, expected.height, coverage),
+                  createSelectionFromNormalizedMask(expected.width, expected.height, coverage),
                   label,
                 );
               } catch (error) {
