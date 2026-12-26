@@ -922,51 +922,6 @@ function paintShape(ctx: CanvasRenderingContext2D, shape: VectorShape, scratchFo
  * `origin` draws only the `width` × `height` region that starts at that whole source pixel, so an
  * edit to a small shape on a large photo needs canvases the size of the shape.
  */
-/** Packed RGBA uint32 when `content` is a single solid axis-aligned rectangle covering the entire output. */
-function solidCoveringRectRgba(
-  content: VectorContent,
-  width: number,
-  height: number,
-  origin: Readonly<{ x: number; y: number }>,
-): number | null {
-  if (content.code || content.shapes.length !== 1) return null;
-  const shape = content.shapes[0]!;
-  if (!shape.fill.enabled || shape.fill.gradient || (shape.stroke.enabled && shape.stroke.width > 0 && shape.stroke.alpha > 0)) return null;
-  if (shape.path.subpaths.length !== 1) return null;
-  const subpath = shape.path.subpaths[0]!;
-  if (!subpath.closed || subpath.anchors.length !== 4) return null;
-  if (subpath.anchors.some((a) => a.hIn || a.hOut)) return null;
-  const xs = subpath.anchors.map((a) => a.x);
-  const ys = subpath.anchors.map((a) => a.y);
-  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-  if (x0 > origin.x + 1e-6 || y0 > origin.y + 1e-6 || x1 < origin.x + width - 1e-6 || y1 < origin.y + height - 1e-6) return null;
-  // Must visit all 4 distinct corners with alternating horizontal/vertical edges (rejects bowties and duplicate corners).
-  let seenCorners = 0;
-  const corners: number[] = [];
-  for (const a of subpath.anchors) {
-    const onLeft = Math.abs(a.x - x0) < 1e-6;
-    const onRight = Math.abs(a.x - x1) < 1e-6;
-    const onTop = Math.abs(a.y - y0) < 1e-6;
-    const onBottom = Math.abs(a.y - y1) < 1e-6;
-    if ((!onLeft && !onRight) || (!onTop && !onBottom)) return null;
-    const corner = (onRight ? 1 : 0) | (onBottom ? 2 : 0);
-    seenCorners |= 1 << corner;
-    corners.push(corner);
-  }
-  if (seenCorners !== 0b1111) return null;
-  for (let i = 0; i < 4; i += 1) {
-    const diff = corners[i]! ^ corners[(i + 1) & 3]!;
-    if (diff !== 1 && diff !== 2) return null;
-  }
-  const rgba = hexToRgba(shape.fill.color);
-  const r = Math.round(Math.min(1, Math.max(0, rgba.r)) * 255);
-  const g = Math.round(Math.min(1, Math.max(0, rgba.g)) * 255);
-  const b = Math.round(Math.min(1, Math.max(0, rgba.b)) * 255);
-  const alpha = Math.round(Math.min(1, Math.max(0, shape.fill.alpha)) * 255);
-  const packed = new Uint32Array(new Uint8Array([r, g, b, alpha]).buffer)[0]!;
-  return packed === 0 ? null : packed;
-}
-
 export function renderVectorToPixels(
   content: VectorContent,
   width: number,
@@ -975,14 +930,6 @@ export function renderVectorToPixels(
 ): Uint8ClampedArray {
   const canvasWidth = Math.max(1, Math.floor(Number.isFinite(width) ? width : 1));
   const canvasHeight = Math.max(1, Math.floor(Number.isFinite(height) ? height : 1));
-
-  // Fast path: a single axis-aligned solid rectangle covering the whole output needs no Canvas2D readback.
-  const solidFill = solidCoveringRectRgba(content, canvasWidth, canvasHeight, origin);
-  if (solidFill) {
-    const out = new Uint8ClampedArray(canvasWidth * canvasHeight * 4);
-    new Uint32Array(out.buffer).fill(solidFill);
-    return out;
-  }
 
   // Node-side unit tests exercise the model/flattening halves without a DOM;
   // a browser always has both a document and a 2d context.

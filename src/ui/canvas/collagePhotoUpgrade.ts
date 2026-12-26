@@ -5,22 +5,30 @@ import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { collagePhotoSize } from '@/lib/image/collagePhotoSize';
 import { createCollageDecodeSession, type DecodedImageSurface } from '@/lib/image/decodeWorkerClient';
 import { operationNotificationPolicy } from '@/lib/platform/notifications';
-import { bumpRevision, replaceLayers, type Document } from '@/model/Document';
+import { bumpRevision, type Document } from '@/model/Document';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import type { Size } from '@/model/types';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { useEditorStore } from '@/state/editorStore';
+import { useEditorStore, type EditorState } from '@/state/editorStore';
+import type { Command } from '@/state/history';
 import { peekPublishedCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 export interface CollagePhotoRecord {
   readonly documentId: string;
   readonly layerId: string;
-  readonly file: File | null;
+  readonly file: File;
   readonly name: string;
   readonly natural: Size;
   decoded: Size;
   sourceRevision: number;
-  warnedUnreadable: boolean;
+}
+
+interface TrackedPhoto extends CollagePhotoRecord {
+  /** A person's own pixels are in the layer, now or one Undo away: its file never replaces them again. */
+  edited: boolean;
+  /** Image Size, or its Undo, drew the layer anew since it was last looked at. */
+  resized: boolean;
+  told: boolean;
   upgrading: boolean;
 }
 
@@ -34,53 +42,52 @@ export type CollageUpgradeNeed =
   | { readonly kind: 'image-size'; readonly exactSize: Size }
   | { readonly kind: 'enlarged'; readonly frame: Size; readonly target: Size };
 
-const UPGRADE_WORKER_POOL_SIZE = 3;
-const yieldTick = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0); });
+const IMAGE_SIZE = 'Image size';
+const DECODE_WORKERS = 3;
 
 type DecodeSession = ReturnType<typeof createCollageDecodeSession>;
 
-const records = new Map<string, CollagePhotoRecord>();
+const records = new Map<string, TrackedPhoto>();
+/** The newest History step of each collage when it was last on screen. */
+const lastSteps = new Map<string, Command | undefined>();
 let installed = false;
 let activePorts: CollageUpgradePorts | null = null;
-let poolSessions: DecodeSession[] = [];
+
+let sessions: DecodeSession[] = [];
 let idleSessions: DecodeSession[] = [];
 const sessionWaiters: Array<(session: DecodeSession) => void> = [];
-let activeUpgradeJobs = 0;
-let uploadGate = Promise.resolve();
 
-function acquireUpgradeSession(): Promise<DecodeSession> {
-  const ready = idleSessions.pop();
-  if (ready) return Promise.resolve(ready);
-  if (poolSessions.length < UPGRADE_WORKER_POOL_SIZE) {
-    const session = createCollageDecodeSession();
-    poolSessions.push(session);
-    return Promise.resolve(session);
+/** Runs `work` with one of at most three decode workers, so twenty photos never decode at once. */
+export async function withCollageDecoder<T>(work: (session: DecodeSession) => Promise<T>): Promise<T> {
+  let session = idleSessions.pop();
+  if (!session && sessions.length < DECODE_WORKERS) {
+    session = createCollageDecodeSession();
+    sessions.push(session);
   }
-  return new Promise((resolve) => { sessionWaiters.push(resolve); });
-}
-
-function releaseUpgradeSession(session: DecodeSession): void {
-  const waiter = sessionWaiters.shift();
-  if (waiter) {
-    waiter(session);
-    return;
+  session ??= await new Promise<DecodeSession>((resolve) => { sessionWaiters.push(resolve); });
+  try {
+    return await work(session);
+  } finally {
+    const next = sessionWaiters.shift();
+    if (next) next(session);
+    else idleSessions.push(session);
+    if (idleSessions.length === sessions.length) {
+      for (const idle of sessions) idle.dispose();
+      sessions = [];
+      idleSessions = [];
+    }
   }
-  idleSessions.push(session);
 }
 
-function disposePoolIfIdle(): void {
-  if (activeUpgradeJobs > 0 || sessionWaiters.length > 0) return;
-  for (const session of poolSessions) session.dispose();
-  poolSessions = [];
-  idleSessions = [];
-}
+let turn = Promise.resolve();
 
-function runUploadOnMainTick(work: () => void): Promise<void> {
-  const next = uploadGate.then(async () => {
-    await yieldTick();
-    work();
+/** One upload or commit per task, so the window answers between two photos. */
+export function onOwnTask<T>(work: () => T): Promise<T> {
+  const next = turn.then(async () => {
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    return work();
   });
-  uploadGate = next.then(() => undefined, () => undefined);
+  turn = next.then(() => undefined, () => undefined);
   return next;
 }
 
@@ -96,7 +103,7 @@ export function collageUpgradeNeed(
   if (record.natural.w <= record.decoded.w && record.natural.h <= record.decoded.h) return { kind: 'none' };
   const currentSource = layerSourceSize(layer);
   if (
-    lastHistoryLabel === 'Image size'
+    lastHistoryLabel === IMAGE_SIZE
     && (currentSource.w > record.decoded.w || currentSource.h > record.decoded.h)
   ) {
     return { kind: 'image-size', exactSize: currentSource };
@@ -109,15 +116,16 @@ export function collageUpgradeNeed(
   return { kind: 'enlarged', frame: display, target };
 }
 
-export function unreadableCollagePhotoMessage(name: string): string {
-  return `Could not read ${name} again for the larger size. Showing the smaller copy.`;
+function unreadableMessage(names: readonly string[]): string {
+  return names.length === 1 ? `Could not read ${names[0]!} at the larger size. Its smaller copy stays.`
+    : `Could not read ${names.length.toString()} photos at the larger size. Their smaller copies stay.`;
 }
 
-function closeSurface(surface: DecodedImageSurface): void {
+export function closeSurface(surface: DecodedImageSurface): void {
   if (typeof ImageBitmap !== 'undefined' && surface.bitmap instanceof ImageBitmap) surface.bitmap.close();
 }
 
-function uploadSurface(compositor: Compositor, layerId: string, surface: DecodedImageSurface): void {
+export function uploadSurface(compositor: Compositor, layerId: string, surface: DecodedImageSurface): void {
   try {
     if (surface.pixels) {
       compositor.uploadPixelsToLayer(layerId, surface.pixels.width, surface.pixels.height, surface.pixels.data);
@@ -129,223 +137,170 @@ function uploadSurface(compositor: Compositor, layerId: string, surface: Decoded
   }
 }
 
-function syncSourceSizeInStore(documentId: string, layerId: string, decoded: Size): void {
-  const state = useEditorStore.getState();
-  const doc = state.document;
-  if (!doc || doc.id !== documentId) return;
-  const layer = doc.layers.find((entry) => entry.id === layerId);
-  if (!layer || layer.hasMask) return;
-  const current = layerSourceSize(layer);
-  if (current.w === decoded.w && current.h === decoded.h) return;
-  const nextLayers = doc.layers.map((entry) => (entry.id === layerId ? { ...entry, sourceSize: decoded } : entry));
-  useEditorStore.setState({ document: bumpRevision(replaceLayers(doc, nextLayers, doc.activeLayerId)) });
+const unreadable = new Map<string, string[]>();
+
+/** Says once, for all photos that fail together, that they stay as they are. */
+export function tellUnreadable(documentId: string, name: string): void {
+  const names = unreadable.get(documentId);
+  if (names) { names.push(name); return; }
+  const first = [name];
+  unreadable.set(documentId, first);
+  setTimeout(() => {
+    unreadable.delete(documentId);
+    peekPublishedCanvasActions()?.showToast(unreadableMessage(first), 'info', undefined, undefined, operationNotificationPolicy(documentId, 'info'));
+  }, 500);
 }
 
-function warnUnreadable(record: CollagePhotoRecord): void {
-  if (record.warnedUnreadable) return;
-  record.warnedUnreadable = true;
-  peekPublishedCanvasActions()?.showToast(
-    unreadableCollagePhotoMessage(record.name),
-    'info',
-    undefined,
-    undefined,
-    operationNotificationPolicy(record.documentId, 'info'),
-  );
+function documentWithSource(document: Document, layerId: string, sourceSize: Size): Document {
+  return { ...document, layers: document.layers.map((entry) => (entry.id === layerId ? { ...entry, sourceSize } : entry)) };
 }
 
-async function runUpgrade(record: CollagePhotoRecord, need: Exclude<CollageUpgradeNeed, { kind: 'none' }>): Promise<void> {
+async function runUpgrade(record: TrackedPhoto, need: Exclude<CollageUpgradeNeed, { kind: 'none' }>): Promise<void> {
   const compositor = activePorts?.compositorRef.current;
-  if (!compositor || compositor.isContextLost()) return;
-  const expectedSourceRevision = compositor.getSourceRevision(record.layerId);
-  if (!record.file) {
-    if (need.kind === 'image-size') record.sourceRevision = expectedSourceRevision;
-    warnUnreadable(record);
-    return;
-  }
+  if (!compositor) return;
+  const { sourceRevision } = record;
   record.upgrading = true;
-  activeUpgradeJobs += 1;
-  let session: DecodeSession | null = null;
   try {
-    session = await acquireUpgradeSession();
-    const request = need.kind === 'image-size'
-      ? { collage: 'fit' as const, file: record.file, exactSize: need.exactSize, maxTextureSize: compositor.caps.maxTextureSize }
-      : { collage: 'fit' as const, file: record.file, frame: need.frame, maxTextureSize: compositor.caps.maxTextureSize };
-    const decoded = await session.decode(request);
-    releaseUpgradeSession(session);
-    session = null;
-    if (!decoded) {
-      if (need.kind === 'image-size') record.sourceRevision = expectedSourceRevision;
-      warnUnreadable(record);
-      return;
-    }
-    await runUploadOnMainTick(() => {
-      const liveCompositor = activePorts?.compositorRef.current;
-      const liveState = useEditorStore.getState();
-      const liveDoc = liveState.document;
-      const liveLayer = liveDoc?.id === record.documentId ? liveDoc.layers.find((entry) => entry.id === record.layerId) : null;
-      if (
-        records.get(record.layerId) !== record
-        || !liveCompositor || liveCompositor !== compositor || liveCompositor.isContextLost()
-        || !liveDoc || !liveLayer || liveLayer.hasMask
-      ) {
-        closeSurface(decoded.surface);
-        return;
-      }
-      if (liveCompositor.getSourceRevision(liveLayer.id) !== expectedSourceRevision) {
-        // Destructive pixel edits landed while decoding; drop tracking so original file pixels never overwrite edits.
-        records.delete(record.layerId);
-        closeSurface(decoded.surface);
-        return;
-      }
-      if (need.kind === 'enlarged') {
-        const nextDoc: Document = {
-          ...liveDoc,
-          layers: liveDoc.layers.map((entry) => (entry.id === liveLayer.id ? { ...entry, sourceSize: { w: decoded.width, h: decoded.height } } : entry)),
-        };
-        const admission = admitDocumentByteGrowth({
-          beforeDocument: liveDoc,
-          afterDocument: nextDoc,
-          historyBytes: liveState.history.estimatedMemoryBytes,
-          history: liveState.history,
-        });
-        if (!admission.admitted) {
-          closeSurface(decoded.surface);
-          return;
-        }
-      } else {
-        const current = layerSourceSize(liveLayer);
-        if (current.w !== decoded.width || current.h !== decoded.height) {
-          closeSurface(decoded.surface);
-          return;
-        }
-      }
-      uploadSurface(liveCompositor, liveLayer.id, decoded.surface);
-      record.decoded = { w: decoded.width, h: decoded.height };
-      record.sourceRevision = liveCompositor.getSourceRevision(liveLayer.id);
-      if (need.kind === 'enlarged') {
-        syncSourceSizeInStore(record.documentId, liveLayer.id, record.decoded);
-      }
+    const decoded = await withCollageDecoder((session) => session.decode({
+      collage: 'fit', file: record.file, maxTextureSize: compositor.caps.maxTextureSize,
+      ...(need.kind === 'image-size' ? { exactSize: need.exactSize } : { frame: need.frame }),
+    }));
+    if (!decoded) throw new Error('The image decoder returned no pixels.');
+    await onOwnTask(() => {
+      const { document, history } = useEditorStore.getState();
+      const layer = document?.id === record.documentId ? document.layers.find((entry) => entry.id === record.layerId) : undefined;
+      const size: Size = { w: decoded.width, h: decoded.height };
+      const stillWanted = document && layer && !layer.hasMask && records.get(record.layerId) === record && !record.edited
+        && activePorts?.compositorRef.current === compositor && !compositor.isContextLost()
+        && !useEditorStore.getState().automationDocumentIsolationActive
+        // Also refuses a stroke that is still being painted: it has no History step yet.
+        && compositor.getSourceRevision(record.layerId) === sourceRevision
+        && (need.kind === 'enlarged'
+          ? !pixelSizeIsPinned() && admitDocumentByteGrowth({
+            beforeDocument: document, afterDocument: documentWithSource(document, layer.id, size), historyBytes: history.estimatedMemoryBytes, history,
+          }).admitted
+          : layerSourceSize(layer).w === size.w && layerSourceSize(layer).h === size.h);
+      if (!stillWanted) { closeSurface(decoded.surface); return; }
+      uploadSurface(compositor, layer.id, decoded.surface);
+      record.decoded = size;
+      record.sourceRevision = compositor.getSourceRevision(layer.id);
+      matchSourceSize(document, layer, size);
       if (activePorts?.dirtyRef) activePorts.dirtyRef.current = true;
     });
   } catch {
-    if (need.kind === 'image-size') record.sourceRevision = expectedSourceRevision;
-    warnUnreadable(record);
+    if (!record.told) tellUnreadable(record.documentId, record.name);
+    record.told = true;
   } finally {
-    if (session) releaseUpgradeSession(session);
     record.upgrading = false;
-    activeUpgradeJobs -= 1;
-    disposePoolIfIdle();
+    if (record.resized) scheduleInspect();
   }
 }
 
-function inspectDocument(document: Document | null): void {
-  if (!document || records.size === 0) return;
-  const compositor = activePorts?.compositorRef.current;
-  if (!compositor || compositor.isContextLost()) return;
-  const { history } = useEditorStore.getState();
-  const lastLabel = history.undoStack.at(-1)?.label;
-  const redoLabel = history.redoStack.at(-1)?.label;
-  const isImageSizeApply = lastLabel === 'Image size';
-  const isImageSizeUndo = redoLabel === 'Image size';
+/** Undo and Redo bring back a document that knows the pixels' earlier size; the pixels stay as large as they are. */
+function matchSourceSize(document: Document, layer: Layer, size: Size): boolean {
+  const named = layerSourceSize(layer);
+  if (named.w === size.w && named.h === size.h) return false;
+  useEditorStore.setState({ document: bumpRevision(documentWithSource(document, layer.id, size)) });
+  return true;
+}
 
-  for (const record of Array.from(records.values())) {
+/** Undo and Redo of Image Size, and of any step that keeps a copy of the pixels, need the pixels in the size they left them. */
+function pixelSizeIsPinned(): boolean {
+  const { history: { redoStack, undoStack } } = useEditorStore.getState();
+  return [...undoStack, ...redoStack].some((step) => step.structuralSnapshot || step.label === IMAGE_SIZE || step.label === 'Canvas size');
+}
+
+/**
+ * Runs inside every change of the document, before a second one can follow: seen only later, a stroke and the Image Size
+ * after it look like one Image Size, and the photo's file would replace the stroke.
+ */
+function noticeEdits(state: EditorState, previous: EditorState): void {
+  const { document, history } = state;
+  const compositor = activePorts?.compositorRef.current;
+  if (!document || !compositor || records.size === 0) return;
+  const done = history.undoStack.at(-1);
+  const undone = history.redoStack.at(-1);
+  const resized = (done !== previous.history.undoStack.at(-1) && done?.label === IMAGE_SIZE)
+    || (undone !== previous.history.redoStack.at(-1) && undone?.label === IMAGE_SIZE);
+  // A tab that comes back puts its pixels on the graphics card anew; with the same last step, nobody edited them.
+  const cameBack = previous.document?.id !== document.id && lastSteps.has(document.id) && lastSteps.get(document.id) === done;
+  let tracked = false;
+  for (const record of records.values()) {
+    if (record.documentId !== document.id) continue;
+    tracked = true;
+    const revision = compositor.getSourceRevision(record.layerId);
+    if (revision === record.sourceRevision) continue;
+    record.sourceRevision = revision;
+    if (resized) record.resized = true;
+    else if (!cameBack) record.edited = true;
+  }
+  if (tracked) lastSteps.set(document.id, done);
+}
+
+function inspectDocument(): void {
+  const compositor = activePorts?.compositorRef.current;
+  if (records.size === 0 || !compositor || compositor.isContextLost()) return;
+  for (const record of records.values()) {
+    const { automationDocumentIsolationActive, document } = useEditorStore.getState();
+    if (!document || automationDocumentIsolationActive) return;
     if (record.documentId !== document.id || record.upgrading) continue;
     const layer = document.layers.find((entry) => entry.id === record.layerId);
-    if (!layer) continue;
-
-    const liveSourceRevision = compositor.getSourceRevision(layer.id);
-    const texture = compositor.resources.getTexture?.(layer.id);
-    const current = layerSourceSize(layer);
-
-    if (liveSourceRevision !== record.sourceRevision) {
-      if (isImageSizeUndo) {
-        // Undo of Image size restores the smaller backup texture; resync decoded size so later Redo/Swap/resize still upgrades.
-        if (texture && !layer.hasMask && texture.width === current.w && texture.height === current.h) {
-          record.decoded = { w: texture.width, h: texture.height };
-          record.sourceRevision = liveSourceRevision;
-        } else {
-          records.delete(record.layerId);
-        }
-        continue;
-      }
-      if (!isImageSizeApply) {
-        // Any non-Image-size pixel mutation is a destructive edit (paint, heal, erase, filter, crop): never overwrite later.
-        records.delete(record.layerId);
-        continue;
-      }
-      if (layer.hasMask) {
-        records.delete(record.layerId);
-        continue;
-      }
-      const need = collageUpgradeNeed(record, layer, liveSourceRevision, compositor.caps.maxTextureSize, lastLabel);
-      if (need.kind !== 'none') {
-        void runUpgrade(record, need);
-      } else {
-        // Image size scaled down or stayed within decoded/natural resolution: keep tracking at the restored texture size.
-        record.decoded = texture ? { w: texture.width, h: texture.height } : current;
-        record.sourceRevision = liveSourceRevision;
-      }
-      continue;
-    }
-
-    // Keep sourceSize aligned with an already-upgraded live texture after Undo/Redo of a non-pixel edit.
-    if (
-      texture && !layer.hasMask
-      && texture.width === record.decoded.w && texture.height === record.decoded.h
-      && (current.w !== record.decoded.w || current.h !== record.decoded.h)
-    ) {
-      syncSourceSizeInStore(document.id, layer.id, record.decoded);
-      continue;
-    }
-    const need = collageUpgradeNeed(record, layer, liveSourceRevision, compositor.caps.maxTextureSize, lastLabel);
-    if (need.kind !== 'none') void runUpgrade(record, need);
-  }
-}
-
-function pruneClosedDocuments(): void {
-  if (records.size === 0) return;
-  const open = new Set<string>();
-  const active = useEditorStore.getState().document;
-  if (active) open.add(active.id);
-  for (const tab of useDocumentTabsStore.getState().tabs) {
-    if (tab.session?.document) open.add(tab.session.document.id);
-  }
-  for (const [layerId, record] of records) {
-    if (!open.has(record.documentId)) records.delete(layerId);
+    const texture = layer && compositor.resources.getTexture?.(layer.id);
+    if (!layer || !texture) continue;
+    const live: Size = { w: texture.width, h: texture.height };
+    if (matchSourceSize(document, layer, live)) continue;
+    const { resized } = record;
+    record.resized = false;
+    if (record.edited) continue;
+    const need = collageUpgradeNeed(record, layer, record.sourceRevision, compositor.caps.maxTextureSize, resized ? IMAGE_SIZE : undefined);
+    if (need.kind === 'image-size' || (need.kind === 'enlarged' && !resized && !pixelSizeIsPinned())) void runUpgrade(record, need);
+    else if (resized) record.decoded = live;
   }
 }
 
 let inspectScheduled = false;
 
+/** Later than the change that asks for it: a store must not be written while it tells its subscribers. */
 function scheduleInspect(): void {
   if (inspectScheduled) return;
   inspectScheduled = true;
   setTimeout(() => {
     inspectScheduled = false;
-    inspectDocument(useEditorStore.getState().document);
+    inspectDocument();
   }, 0);
+}
+
+function forgetClosedDocuments(): void {
+  const open = new Set([useEditorStore.getState().document?.id, ...useDocumentTabsStore.getState().tabs.map((tab) => tab.session?.document?.id)]);
+  for (const [layerId, record] of records) if (!open.has(record.documentId)) records.delete(layerId);
+  for (const id of lastSteps.keys()) if (!open.has(id)) lastSteps.delete(id);
 }
 
 function ensureInstalled(): void {
   if (installed) return;
   installed = true;
   useEditorStore.subscribe((state, previous) => {
-    if (state.document !== previous.document) scheduleInspect();
+    if (state.document === previous.document && state.history === previous.history
+      && state.automationDocumentIsolationActive === previous.automationDocumentIsolationActive) return;
+    noticeEdits(state, previous);
+    scheduleInspect();
   });
   useDocumentTabsStore.subscribe((state, previous) => {
-    if (state.tabs !== previous.tabs) pruneClosedDocuments();
+    if (state.tabs !== previous.tabs) forgetClosedDocuments();
   });
 }
 
-/** Tracks a downscaled collage layer so swapping or enlarging it later re-reads the original file at full sharpness. */
-export function registerCollagePhotoSource(record: Omit<CollagePhotoRecord, 'warnedUnreadable' | 'upgrading'>, ports: CollageUpgradePorts): void {
+/** Keeps the file of a photo that came in smaller than it is, to read it again when its place grows. */
+export function registerCollagePhotoSource(record: CollagePhotoRecord, ports: CollageUpgradePorts): void {
   activePorts = ports;
   ensureInstalled();
-  records.set(record.layerId, { ...record, warnedUnreadable: false, upgrading: false });
+  records.set(record.layerId, { ...record, edited: false, resized: false, told: false, upgrading: false });
+  lastSteps.set(record.documentId, useEditorStore.getState().document?.id === record.documentId
+    ? useEditorStore.getState().history.undoStack.at(-1) : lastSteps.get(record.documentId));
 }
 
-/** Test-only cleanup so isolated unit tests start with an empty source map. */
+/** For tests: an empty list to start from. */
 export function clearCollagePhotoSources(): void {
   records.clear();
-  disposePoolIfIdle();
+  lastSteps.clear();
 }

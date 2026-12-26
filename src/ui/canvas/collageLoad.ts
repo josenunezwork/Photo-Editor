@@ -3,11 +3,10 @@ import type { MutableRefObject, RefObject } from 'react';
 import type { Compositor } from '@/engine/Compositor';
 import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { collagePhotoSize } from '@/lib/image/collagePhotoSize';
-import { createCollageDecodeSession, type CollageDecodedResult, type DecodedImageSurface } from '@/lib/image/decodeWorkerClient';
+import type { CollageDecodedResult, DecodedImageSurface } from '@/lib/image/decodeWorkerClient';
 import { sniffForeignImageFile } from '@/lib/image/foreignImageFormat';
-import { registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { forgetFullResolutionUpgrade, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { coveringPlacement, photoFrameBox, photoFramesInOrder } from '@/lib/layer/photoFrame';
-import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { replaceLayers, type Document } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
@@ -18,14 +17,13 @@ import { peekPublishedCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { openFailureReason } from '@/ui/canvas/hooks/documentOpenFailure';
 import { OPEN_BATCH_NOTICE_POLICY, openBatchFailureMessage, type OpenBatchFailure } from '@/ui/canvas/hooks/openImportCopy';
 
-import { registerCollagePhotoSource } from './collagePhotoUpgrade';
+import { closeSurface, onOwnTask, registerCollagePhotoSource, tellUnreadable, uploadSurface, withCollageDecoder } from './collagePhotoUpgrade';
 
 export interface CollageSlotInput {
   readonly file: File;
   readonly natural?: Size;
   readonly previewBlob?: Blob | null;
   readonly focus?: Point | null;
-  readonly fromFile: boolean;
 }
 
 export interface PopulateCollageOptions {
@@ -40,15 +38,8 @@ export interface PopulateCollageOptions {
 }
 
 const PREVIEW_EDGE = 384;
-const WORKER_POOL_SIZE = 3;
 
 const yieldTick = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0); });
-
-type DecodeSession = ReturnType<typeof createCollageDecodeSession>;
-
-function closeSurface(surface: DecodedImageSurface): void {
-  if (typeof ImageBitmap !== 'undefined' && surface.bitmap instanceof ImageBitmap) surface.bitmap.close();
-}
 
 function layerNameFromFile(file: File): string {
   return file.name.replace(/\.[^.]+$/u, '') || 'Photo';
@@ -141,7 +132,6 @@ async function runCollagePopulation({
   const frames = photoFramesInOrder(initialDoc);
   const count = Math.min(slots.length, frames.length);
   const failures: OpenBatchFailure[] = [...missed];
-  const sharpFailures: OpenBatchFailure[] = [];
   if (count === 0) {
     if (failures.length > 0) peekPublishedCanvasActions()?.showToast(openBatchFailureMessage(failures), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
     return;
@@ -149,67 +139,28 @@ async function runCollagePopulation({
 
   const frameIds = new Set(frames.map((frame) => frame.id));
   const maxTextureSize = compositor.caps.maxTextureSize;
-  const poolSize = Math.min(WORKER_POOL_SIZE, count);
-  const sessions = Array.from({ length: poolSize }, () => createCollageDecodeSession());
-
-  // Work-stealing bounded pool so a slow HEIC/RAW decode on one worker never stalls JPEGs on the other workers.
-  const idleSessions: DecodeSession[] = [...sessions];
-  const sessionWaiters: Array<(session: DecodeSession) => void> = [];
-  const acquireSession = (): Promise<DecodeSession> => {
-    const ready = idleSessions.pop();
-    if (ready) return Promise.resolve(ready);
-    return new Promise((resolve) => { sessionWaiters.push(resolve); });
-  };
-  const releaseSession = (session: DecodeSession): void => {
-    const waiter = sessionWaiters.shift();
-    if (waiter) {
-      waiter(session);
-      return;
-    }
-    idleSessions.push(session);
-  };
-  const runInPool = async <T>(work: (session: DecodeSession) => Promise<T>): Promise<T> => {
-    const session = await acquireSession();
-    try {
-      return await work(session);
-    } finally {
-      releaseSession(session);
-    }
-  };
-
-  // Serialize main-thread commits and GPU texture uploads across separate ticks so input and paint stay smooth.
-  let mainThreadGate = Promise.resolve();
-  const runOnMainTick = <T>(work: () => T | Promise<T>): Promise<T> => {
-    const next = mainThreadGate.then(async () => {
-      await yieldTick();
-      return work();
-    });
-    mainThreadGate = next.then(() => undefined, () => undefined);
-    return next;
-  };
-
   const pendingSharp: Promise<void>[] = [];
   const upgradePorts = { compositorRef, dirtyRef };
 
   const queueSharpUpgrade = (entry: PlacedSlot): void => {
     pendingSharp.push(
-      runInPool(async (session): Promise<{ readonly kind: 'ok'; readonly sharp: CollageDecodedResult } | { readonly kind: 'skip' } | { readonly kind: 'failed'; readonly error: unknown }> => {
+      withCollageDecoder(async (session): Promise<{ readonly kind: 'ok'; readonly sharp: CollageDecodedResult } | { readonly kind: 'skip' } | { readonly kind: 'failed' }> => {
         if (signal?.aborted) return { kind: 'skip' };
         const found = findCollageDocument(documentId);
         if (!found || !found.document.layers.some((item) => item.id === entry.layerId)) return { kind: 'skip' };
         try {
           const sharp = await session.decode({ collage: 'fit', file: entry.slot.file, frame: entry.cell, maxTextureSize });
-          if (!sharp) return { kind: 'failed', error: new Error('The image decoder returned no pixels.') };
+          if (!sharp) return { kind: 'failed' };
           return { kind: 'ok', sharp };
-        } catch (error) {
-          return { kind: 'failed', error };
+        } catch {
+          return { kind: 'failed' };
         }
       }).then(async (outcome) => {
         if (outcome.kind === 'skip') return;
         if (outcome.kind === 'failed') {
           const found = findCollageDocument(documentId);
           if (!signal?.aborted && found && found.document.layers.some((item) => item.id === entry.layerId)) {
-            sharpFailures.push({ name: entry.slot.file.name, reason: openFailureReason(outcome.error, entry.slot.file.name) });
+            tellUnreadable(documentId, entry.slot.file.name);
           }
           return;
         }
@@ -232,7 +183,7 @@ async function runCollagePopulation({
               }
               continue;
             }
-            const uploaded = await runOnMainTick(() => {
+            const uploaded = await onOwnTask(() => {
               const liveComp = compositorRef.current;
               const liveFound = findCollageDocument(documentId);
               if (signal?.aborted || !liveFound || !liveFound.document.layers.some((item) => item.id === entry.layerId)) {
@@ -243,23 +194,17 @@ async function runCollagePopulation({
                 return 'retry' as const;
               }
               try {
-                if (sharp.surface.pixels) {
-                  liveComp.uploadPixelsToLayer(entry.layerId, sharp.surface.pixels.width, sharp.surface.pixels.height, sharp.surface.pixels.data);
-                } else {
-                  liveComp.uploadImageToLayer(entry.layerId, sharp.surface.bitmap);
-                }
-              } catch (error) {
-                sharpFailures.push({ name: entry.slot.file.name, reason: openFailureReason(error, entry.slot.file.name) });
+                uploadSurface(liveComp, entry.layerId, sharp.surface);
+              } catch {
+                tellUnreadable(documentId, entry.slot.file.name);
                 return 'done' as const;
-              } finally {
-                closeSurface(sharp.surface);
               }
               if (dirtyRef) dirtyRef.current = true;
               if (entry.natural.w > sharp.width || entry.natural.h > sharp.height) {
                 registerCollagePhotoSource({
                   documentId,
                   layerId: entry.layerId,
-                  file: entry.slot.fromFile ? entry.slot.file : null,
+                  file: entry.slot.file,
                   name: entry.slot.file.name,
                   natural: entry.natural,
                   decoded: { w: sharp.width, h: sharp.height },
@@ -289,7 +234,7 @@ async function runCollagePopulation({
     if (slot.previewBlob && slot.natural) {
       ready = { kind: 'blob', blob: slot.previewBlob, natural: slot.natural };
     } else {
-      ready = await runInPool(async (session) => {
+      ready = await withCollageDecoder(async (session) => {
         if (signal?.aborted || !findCollageDocument(documentId)) return null;
         // HEIC/RAW take a full decode either way, so decode directly at fitted target size once instead of twice.
         const foreign = await sniffForeignImageFile(slot.file);
@@ -352,7 +297,7 @@ async function runCollagePopulation({
         closeBitmap();
         return;
       }
-      const attempt = await runOnMainTick(() => {
+      const attempt = await onOwnTask(() => {
         const liveState = useEditorStore.getState();
         const liveDoc = liveState.document;
         const liveCompositor = compositorRef.current;
@@ -413,6 +358,7 @@ async function runCollagePopulation({
         }
 
         try {
+          forgetFullResolutionUpgrade(documentId);
           const canCoalesce = liveState.history.undoStack.at(-1)?.coalesceKey === coalesceKey;
           liveState.commitDocumentChange(
             'Create collage',
@@ -430,6 +376,8 @@ async function runCollagePopulation({
             return { kind: 'stop' as const };
           }
           return { kind: 'retry-delay' as const };
+        } finally {
+          registerPendingFullResolutionUpgrade(documentId, everySharp);
         }
 
         closeBitmap();
@@ -437,7 +385,7 @@ async function runCollagePopulation({
           registerCollagePhotoSource({
             documentId,
             layerId: layer.id,
-            file: slot.fromFile ? slot.file : null,
+            file: slot.file,
             name: slot.file.name,
             natural,
             decoded: target,
@@ -458,25 +406,18 @@ async function runCollagePopulation({
     }
   };
 
+  let settle = () => {};
+  /** Until it settles, the collage says "Wait for the full photo" to an edit, and a save waits: a stroke on a small picture would be lost under the sharp one. */
+  const everySharp = new Promise<void>((resolve) => { settle = resolve; });
+  registerPendingFullResolutionUpgrade(documentId, everySharp);
   try {
-    // Commit each slot as soon as its preview resolves so a slow HEIC/RAW never blocks faster photos.
+    // Each photo comes in as soon as its small picture is there, so a slow HEIC holds up no other.
     await Promise.all(slots.slice(0, count).map((slot, index) => placeSlot(slot, index)));
-
-    if (pendingSharp.length > 0) {
-      const sharpAll = Promise.all(pendingSharp).then(() => {
-        if (sharpFailures.length > 0) throw new Error(openBatchFailureMessage(sharpFailures));
-      });
-      // Register after Pass 1 finishes committing layers so user saves/exports/switches wait for full sharpness.
-      registerPendingFullResolutionUpgrade(documentId, sharpAll);
-      await sharpAll.catch(() => undefined);
-    }
+    await Promise.all(pendingSharp);
   } finally {
-    for (const session of sessions) session.dispose();
+    settle();
   }
-
-  const allFailures = [...failures, ...sharpFailures];
-  if (!signal?.aborted && allFailures.length > 0 && findCollageDocument(documentId)) {
-    const policy = sharpFailures.length > 0 ? operationNotificationPolicy(documentId, 'error') : OPEN_BATCH_NOTICE_POLICY;
-    peekPublishedCanvasActions()?.showToast(openBatchFailureMessage(allFailures), 'error', undefined, undefined, policy);
+  if (!signal?.aborted && failures.length > 0 && findCollageDocument(documentId)) {
+    peekPublishedCanvasActions()?.showToast(openBatchFailureMessage(failures), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
   }
 }

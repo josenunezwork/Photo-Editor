@@ -332,6 +332,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/collageLoad.ts',
     'src/ui/canvas/collagePhotoUpgrade.ts',
     'src/ui/dialogs/PhotoLayoutDialog.tsx',
+    'src/ui/dialogs/collagePhotoFit.ts',
     'src/ui/dialogs/collageShapes.ts',
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],

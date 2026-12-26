@@ -460,14 +460,14 @@ function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, o
         if (run.signal.aborted) return;
         const entryFocus = focus.get(entry.key) ?? null;
         if (entry.file) {
-          slots.push({ file: entry.file, natural: entry.size, previewBlob: entry.previewBlob, focus: entryFocus, fromFile: true });
+          slots.push({ file: entry.file, natural: entry.size, previewBlob: entry.previewBlob, focus: entryFocus });
           continue;
         }
         if (!entry.tabId) continue;
         const one = await photoLayouts.readPhotos([entry.tabId]);
         if (run.signal.aborted) return;
         missed.push(...one.missed);
-        if (one.files[0]) slots.push({ file: one.files[0], natural: entry.size, focus: entryFocus, fromFile: false });
+        if (one.files[0]) slots.push({ file: one.files[0], natural: entry.size, focus: entryFocus });
       }
       if (run.signal.aborted) return;
       const photos: PhotosForLayout = { files: slots.map(({ file }) => file), missed };
