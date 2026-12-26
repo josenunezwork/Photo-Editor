@@ -10,7 +10,7 @@ import {
 } from '@/model/SavedSelection';
 import { dimensionText, percentText } from '@/lib/shell/copyFormat';
 import { publishSelectionOverlayActive } from '@/lib/shell/canvasDraftPresence';
-import { SAVED_SELECTION_METADATA_COPY, savedSelectionSizeLine } from '@/lib/selection/savedSelectionCopy';
+import { SAVED_SELECTION_METADATA_COPY } from '@/lib/selection/savedSelectionCopy';
 import { savedSelectionRequestIsCurrent, type SavedSelectionDialogRequest } from '@/state/slices/selectionSlices';
 import type { Selection, SelectionBounds, SelectionCombineMode } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
@@ -46,6 +46,7 @@ import {
   savedSelectionSaveActionLabel,
   savedSelectionSaveOutcome,
   savedSelectionSavesAsLine,
+  savedSelectionSizeLine,
   savedSelectionSlotAddressLine,
 } from './savedSelectionDialogCopy';
 import { selectionPreviewInk } from './selectionPreviewInk';

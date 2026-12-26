@@ -360,8 +360,6 @@ export function ColorRangeDialog({
 
   if (noDocument) {
     previewHeadline = 'No photo open';
-  } else if (untouched) {
-    previewHeadline = COPY.pick;
   } else if (effectiveBounds) {
     if (isFullCanvas) {
       previewHeadline = 'Full canvas matched';
@@ -371,7 +369,7 @@ export function ColorRangeDialog({
       previewHeadline = 'Matched area';
     }
     previewDetail = dimensionText(effectiveBounds.w, effectiveBounds.h);
-  } else if (previewReady) {
+  } else if (previewReady && !untouched) {
     previewHeadline = COPY.noMatch;
     previewDetail = COPY.noMatchDetail;
   } else {
@@ -379,8 +377,8 @@ export function ColorRangeDialog({
   }
   const asksForColor = previewHeadline === COPY.pick;
 
-  const actionDisabled = noDocument || submitting || untouched;
-  const disabledReason = actionDisabled ? (submitting ? COPY.selecting : noDocument ? COPY.noDocumentReason : COPY.pick) : null;
+  const actionDisabled = noDocument || submitting;
+  const disabledReason = actionDisabled ? (submitting ? COPY.selecting : COPY.noDocumentReason) : null;
 
   const footer = (
     <>
@@ -434,7 +432,7 @@ export function ColorRangeDialog({
         onSubmit={(event) => {
           event.preventDefault();
           // The action stays focusable while unavailable, so refuse here too.
-          if (!actionDisabled) onSubmit();
+          if (!noDocument && !submitting) onSubmit();
         }}
       >
         {/* Keeps DraftNumberInput's Enter-to-submit and out-of-range clamp interception active with a pinned footer. */}

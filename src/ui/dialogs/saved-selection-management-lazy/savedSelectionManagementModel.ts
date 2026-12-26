@@ -3,11 +3,12 @@ import { EMPTY_SAVED_SELECTIONS, MAX_SAVED_SELECTIONS_PER_DOCUMENT, normalizeSav
   type SavedSelection } from '@/model/SavedSelection';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
-import { savedSelectionCommandLabel, savedSelectionSizeLine } from '@/lib/selection/savedSelectionCopy';
+import { savedSelectionCommandLabel } from '@/lib/selection/savedSelectionCopy';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { HistoryState } from '@/state/history';
 import { savedSelectionRequestIsCurrent, type SavedSelectionDialogRequest } from '@/state/slices/selectionSlices';
+import { savedSelectionSizeLine } from '@/ui/dialogs/savedSelectionDialogCopy';
 import type { SavedSelectionHold } from '@/ui/dialogs/savedSelectionReturn';
 
 export type ManagementState = ReturnType<typeof useEditorStore.getState>;

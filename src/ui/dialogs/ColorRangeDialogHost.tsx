@@ -78,9 +78,11 @@ export function ColorRangeDialogHost() {
   // Mirrors submitAbortRef for rendering: Select Colors is refused while a submit computes.
   const [submitting, setSubmitting] = useState(false);
   const [showOverlay, setShowOverlay] = useState(true);
+  // Follows the ref when a match arrives, so "nothing matches" is never said of a color still being looked for.
+  const touchedRef = useRef(false);
+  const [untouched, setUntouched] = useState(true);
   /** A color was picked in this visit; until then the reference is only the foreground color. */
   const colorChosenRef = useRef(false);
-  const [untouched, setUntouched] = useState(true);
   const [pickAs, setPickAs] = useState<ColorPickKind>('new');
   const pickAsRef = useRef(pickAs);
   pickAsRef.current = pickAs;
@@ -136,6 +138,7 @@ export function ColorRangeDialogHost() {
     latestPreviewRef.current = null;
     setPreviewState({ ready: false, selection: null });
     setShowOverlay(true);
+    touchedRef.current = false;
     colorChosenRef.current = false;
     setUntouched(true);
     setPickAs('new');
@@ -157,10 +160,8 @@ export function ColorRangeDialogHost() {
   const handleSettingsChange = useCallback((patch: Partial<ColorRangeSettings>) => {
     abortSubmit();
     setSubmitError(null);
-    if (patch.color !== undefined || patch.samples !== undefined) {
-      colorChosenRef.current = true;
-      setUntouched(false);
-    }
+    touchedRef.current = true;
+    if (patch.color !== undefined) colorChosenRef.current = true;
     updateSettings(patch);
   }, [abortSubmit, updateSettings]);
 
@@ -185,9 +186,8 @@ export function ColorRangeDialogHost() {
     const { as, before } = pickedRef.current;
     const now = useColorRangeDialogStore.getState().settings;
     if (as === 'new') {
-      if (!colorChosenRef.current || hex !== now.color || now.samples?.length) {
-        handleSettingsChange({ color: hex, samples: [] });
-      }
+      // The first pick counts even where it is the foreground color the window opened with.
+      if (!colorChosenRef.current || hex !== now.color || now.samples?.length) handleSettingsChange({ color: hex, samples: [] });
       return;
     }
     const last = now.samples?.at(-1);
@@ -257,7 +257,7 @@ export function ColorRangeDialogHost() {
   // Presentation-only canvas preview. document.selection and History move
   // exactly once, when the operator submits.
   useEffect(() => {
-    if (!open || !liveDocument || untouched) {
+    if (!open || !liveDocument) {
       cancelPendingPreview();
       latestPreviewRef.current = null;
       setPreviewState({ ready: false, selection: null });
@@ -269,6 +269,7 @@ export function ColorRangeDialogHost() {
         const selection = computeSelection(scanSettings);
         setPreviewBounds(selection?.bounds ?? null);
         setPreviewState({ ready: selection !== null, selection });
+        setUntouched(!touchedRef.current);
       }, COLOR_RANGE_PREVIEW_DEBOUNCE_MS);
 
       return () => window.clearTimeout(timer);
@@ -305,6 +306,7 @@ export function ColorRangeDialogHost() {
         }
         setPreviewBounds(selection?.bounds ?? null);
         setPreviewState({ ready: selection !== null, selection });
+        setUntouched(!touchedRef.current);
       }).catch(() => {
         // A failed preview leaves the last overlay; OK recomputes and reports.
       });
@@ -321,7 +323,7 @@ export function ColorRangeDialogHost() {
       }
       controller.abort();
     };
-  }, [computeAsync, cancelPendingPreview, computeSelection, liveDocument, open, scanSettings, session, setPreviewBounds, untouched]);
+  }, [computeAsync, cancelPendingPreview, computeSelection, liveDocument, open, scanSettings, session, setPreviewBounds]);
 
   // Keep the live canvas marching-ants overlay in sync with both the resolved preview and the eye toggle
   // so hiding/restoring the overlay never re-runs the worker or flashes ants back on after a slider edit.

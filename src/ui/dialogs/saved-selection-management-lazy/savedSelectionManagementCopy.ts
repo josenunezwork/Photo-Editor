@@ -1,5 +1,6 @@
-import { SAVED_SELECTION_METADATA_COPY, SAVED_SELECTION_MANAGEMENT_HOST_COPY } from '@/lib/selection/savedSelectionCopy';
+import { SAVED_SELECTION_METADATA_COPY } from '@/lib/selection/savedSelectionCopy';
 import { arrowText } from '@/lib/shell/copyFormat';
+import { SAVED_SELECTION_MANAGEMENT_HOST_COPY } from '@/ui/dialogs/savedSelectionDialogCopy';
 
 export const SAVED_SELECTION_MANAGEMENT_COPY = Object.freeze({
   ...SAVED_SELECTION_MANAGEMENT_HOST_COPY,
