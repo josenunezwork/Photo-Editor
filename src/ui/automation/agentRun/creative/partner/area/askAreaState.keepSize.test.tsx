@@ -1,4 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import { noteOnePictureKept } from '@/ui/automation/agentRun/creative/partner/host/onePictureOffer';
 import {
   askAreaClearedBySize,
   rebindAskMarkedAreaAfterKeep,
@@ -49,5 +53,29 @@ describe('Keep that changes the photo size (rebindAskMarkedAreaAfterKeep)', () =
     expect(rebindAskMarkedAreaAfterUndo(mask, photo(4))).toBe(true);
     expect(resolveActiveAskArea(photo(4)).featheredMask).toBe(mask);
     expect(askAreaClearedBySize(photo(4))).toBe(false);
+  });
+});
+
+describe('a mark that a kept picture used up (takeAskMarkedArea)', () => {
+  it.each(['ask', 'selection'] as const)('comes back with the Undo of that Keep and goes again with its Redo, for a mark from %s', source => {
+    const editor = useEditorStore.getState(), mask = marked();
+    const drawn = createDocument({ id: 'photo', name: 'Photo', width: 16, height: 8, layers: [createRasterLayer({ id: 'base', name: 'Background', width: 16, height: 8 })], activeLayerId: 'base' });
+    editor.setDocument(source === 'ask' ? drawn : { ...drawn, selection: { id: 'marked', width: 16, height: 8, data: mask, feather: 0, bounds: { x: 0, y: 0, w: 16, h: 3 } } });
+    if (source === 'ask') mark(mask);
+    const area = () => resolveActiveAskArea(useEditorStore.getState().document);
+    const before = area().featheredMask;
+    expect([area().source, before === null]).toEqual([source, false]);
+
+    editor.addAdjustmentLayer('levels');
+    noteOnePictureKept('photo', { words: 'take this away', pointed: true }, useEditorStore.getState().document!.activeLayerId!);
+    expect(area().hasArea).toBe(false);
+    editor.undo();
+    expect([area().source, area().featheredMask === before]).toEqual([source, true]);
+    editor.redo();
+    expect(area().hasArea).toBe(false);
+
+    const since = mark();
+    editor.undo();
+    expect(area().featheredMask).toBe(since);
   });
 });

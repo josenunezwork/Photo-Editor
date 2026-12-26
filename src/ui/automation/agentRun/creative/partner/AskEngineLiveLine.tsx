@@ -2,7 +2,7 @@ import { ChevronRight } from 'lucide-react';
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
-import { engineEstimateRoute, generalImageUsualMs } from '@/ui/automation/agentRun/generalImage/generalImageEstimate';
+import { engineTaskRoute, generalImageUsualMs, ONE_PICTURE_GRACE } from '@/ui/automation/agentRun/generalImage/generalImageEstimate';
 import { generalImageLiveStage, generalImageRailStep } from '@/ui/automation/agentRun/generalImage/generalImageStageTiming';
 import { EnergyMark } from '@/ui/primitives/energyMark';
 import { leaveGhost, MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
@@ -41,6 +41,8 @@ export interface AskEngineLiveLineProps {
   readonly startedAt: number | null;
   /** How long this kind of request usually takes (`generalImageUsualMs`); null shows the elapsed time alone. */
   readonly usualMs: number | null;
+  /** One direct picture: a single step, so no dots and nothing to open, and a few seconds more are not called late. */
+  readonly onePicture?: boolean;
   readonly now?: () => number;
   /** A paused turn: the mark goes still and grey, the words say Paused, and no time is promised. */
   readonly paused?: boolean;
@@ -62,13 +64,14 @@ export interface AskEngineLiveLineProps {
  * The clock is hidden from screen readers so they are not told each second; the words are not a live region, so
  * the panel's own status line stays the one voice that announces.
  */
-export function AskEngineLiveLine({ phase, doing = null, startedAt, usualMs, now = wallClock, paused = false, standIn = false, defaultOpen = false, children, stop = null }: AskEngineLiveLineProps) {
+export function AskEngineLiveLine({ phase, doing = null, startedAt, usualMs, onePicture = false, now = wallClock, paused = false, standIn = false, defaultOpen = false, children, stop = null }: AskEngineLiveLineProps) {
   const bodyId = useId();
   const [open, setOpen] = useState(defaultOpen);
   const current = useLiveClock(now, startedAt !== null && !paused);
   const step: AskLivePhase = phase === 'done' ? 'checking' : phase;
   const line = askLiveLine({ phase: step, doing: paused ? COPY.paused : phase === 'done' ? doing ?? COPY.finishing : doing,
-    elapsedMs: startedAt === null ? 0 : Math.max(0, current - startedAt), usualMs: paused || phase === 'done' ? null : usualMs });
+    elapsedMs: startedAt === null ? 0 : Math.max(0, current - startedAt), usualMs: paused || phase === 'done' ? null : usualMs,
+    ...(onePicture ? { still: COPY.stillPicture, grace: ONE_PICTURE_GRACE } : {}) });
   const stepIndex = ASK_LIVE_PHASES.indexOf(step);
   const toggle = () => setOpen(value => !value);
 
@@ -92,7 +95,7 @@ export function AskEngineLiveLine({ phase, doing = null, startedAt, usualMs, now
     };
   }, []);
 
-  const canOpen = children !== undefined && children !== null && children !== false;
+  const canOpen = !onePicture && children !== undefined && children !== null && children !== false;
   const dots = <AskStepTrack count={ASK_LIVE_PHASES.length} current={phase === 'done' ? ASK_LIVE_PHASES.length : stepIndex} paused={paused} />;
   const stepWords = COPY.stepOf(COPY.step[step], stepIndex + 1, ASK_LIVE_PHASES.length);
   return <div ref={row} data-ask-engine-live-line={line.stage} data-ask-thread-row="working" data-ask-live-open={open ? 'true' : 'false'} className="grid min-w-0 gap-1 px-1 animate-slide-up-fade motion-reduce:animate-none">
@@ -106,14 +109,14 @@ export function AskEngineLiveLine({ phase, doing = null, startedAt, usualMs, now
       {stop ? <span data-ask-live-stop="true" className="ml-auto shrink-0" onClick={event => event.stopPropagation()}>{stop}</span> : null}
     </p>
     {/* pl-5 puts the first dot under the first letter: the 14px mark plus the row's 6px gap. */}
-    <div className="flex min-w-0 items-center pl-5">
+    {onePicture ? null : <div className="flex min-w-0 items-center pl-5">
       {canOpen ? <button type="button" data-ask-live-dots="true" aria-expanded={open} aria-controls={bodyId} aria-label={`${stepWords}. ${open ? COPY.hideSteps : COPY.showSteps}`} title={open ? COPY.hideSteps : COPY.showSteps} onClick={toggle}
         className="btn btn-ghost focus-ring ask-focus-ring -mx-1.5 -my-1 inline-flex min-h-5 items-center gap-1.5 rounded px-1.5 py-1 font-medium mo-press hover:bg-button-fill [@media(pointer:coarse)]:min-h-11">{dots}
           {/* The visible word and chevron say the dots open the steps; the button's name stays its aria-label. */}
           <span aria-hidden="true" className="inline-flex items-center gap-0.5 text-[11px] font-normal leading-4 text-secondary">{COPY.steps}
             <ChevronRight size={12} strokeWidth={1.5} absoluteStrokeWidth className={`shrink-0 transition-transform duration-[var(--mo-swap)] ease-pro motion-reduce:transition-none ${open ? 'rotate-90' : ''}`} /></span></button>
         : <span role="img" data-ask-live-dots="true" aria-label={stepWords} className="inline-flex min-h-3 items-center">{dots}</span>}
-    </div>
+    </div>}
     {/* The small lines share one size and one left edge (the words'), in this order: stand-in, keep working, then the
         route line the thread draws under the row. */}
     {standIn ? <p data-ask-live-stand-in="true" className="pl-5 text-[11px] leading-4 text-secondary">{COPY.standIn}</p> : null}
@@ -149,8 +152,8 @@ export function AskEngineTaskLiveLine({ view, worker, imageServiceAllowed = fals
   if (stage === null) return null;
   const step = generalImageRailStep(view);
   const phase: AskLivePhase | 'done' = stage === 'saving' ? 'done' : step ?? 'reading';
-  return <AskEngineLiveLine phase={phase} doing={doing} startedAt={view.startedAt} usualMs={generalImageUsualMs(worker, engineEstimateRoute(view.goal, imageServiceAllowed))}
-    now={now} paused={stage === 'paused'} standIn={standIn} defaultOpen={defaultOpen}
+  return <AskEngineLiveLine phase={phase} doing={doing} startedAt={view.startedAt} usualMs={generalImageUsualMs(worker, engineTaskRoute(view, imageServiceAllowed))}
+    onePicture={view.directPicture !== undefined} now={now} paused={stage === 'paused'} standIn={standIn} defaultOpen={defaultOpen}
     stop={onStop && stage !== 'paused' ? <AskStopControl compact label={COPY.stop} stoppingLabel={COPY.stopping} onStop={onStop} /> : null}>
     <Suspense fallback={null}>
       <GeneralImageProgress variant="body" view={view} worker={worker} now={now} onHold={onHold} onCancelHold={onCancelHold} />

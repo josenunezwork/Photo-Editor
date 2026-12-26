@@ -220,6 +220,9 @@ describe('paid hold disclosure registry and rendering coverage', () => {
     // After an Antigravity picture the app knows only what it charged itself.
     expect(spent(0, true)).toBe(` · ${AGY_PLAN_REQUEST}`);
     expect(spent(130_000, true)).toBe(` · $0.13 charged so far. ${AGY_PLAN_REQUEST}`);
+    // Beside one picture, sold at a few cents, no pass at a planner's price is offered.
+    expect(render(<GeneralImageFollowups session={session} paidHoldSummary={oneImageHold} onePicture />).container.childElementCount).toBe(0);
+    cleanup();
 
     // Canvas correction (GeneralImageRetry)
     const onCorrection = vi.fn();
