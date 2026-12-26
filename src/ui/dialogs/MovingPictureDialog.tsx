@@ -28,7 +28,6 @@ import {
   DURATION_STEP_SEC,
   estimateMovingPictureBytes,
   evaluateMotionPhase,
-  frameCountFor,
   MAX_DURATION_SEC,
   MIN_DURATION_SEC,
   movingPictureFileName,
@@ -63,12 +62,12 @@ const STAGE_H = 384;
 const STAGE_PAD = 16;
 const PREVIEW_MAX_SOURCE_EDGE = 960;
 const PREVIEW_STAGE_MAX_EDGE = 760;
-const MEASURE_DEBOUNCE_MS = 500;
+const MEASURE_DEBOUNCE_MS = 250;
 const PROGRESS_DELAY_MS = 1000;
 const PLAYBACK_UI_STEP_MS = 80;
 const FOCUS_FLASH_MS = 900;
-/** Skip automatic background GIF measurement above ~40M frame-pixels so heavy GIFs stay on "About …" until Save. */
-const AUTO_MEASURE_GIF_PIXEL_LIMIT = 40_000_000;
+/** Cap cached measured blobs per dialog visit so flipping choices stays instant without holding unbounded RAM. */
+const MAX_MEASURED_CACHE_BYTES = 24 * 1024 * 1024;
 const LOAD_RETRIES = 20;
 const LOAD_RETRY_MS = 180;
 
@@ -194,6 +193,7 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
   const [focusFlash, setFocusFlash] = useState(false);
 
   const [measured, setMeasured] = useState<{ readonly key: string; readonly file: Blob } | null>(null);
+  const [liveEstimate, setLiveEstimate] = useState<{ readonly key: string; readonly bytes: number } | null>(null);
   const [suppressedMeasureKey, setSuppressedMeasureKey] = useState<string | null>(null);
   const [saveJob, setSaveJob] = useState<SaveJobState | null>(null);
   const saving = saveJob !== null;
@@ -207,6 +207,7 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
   const focusFlashTimerRef = useRef<number | null>(null);
   const showProgressRef = useRef(false);
   const highResCacheRef = useRef<CapturedMovingPictureSources | null>(null);
+  const measuredCacheRef = useRef<Map<string, Blob>>(new Map());
   const inFlightRef = useRef<{
     readonly key: string;
     readonly controller: AbortController;
@@ -259,6 +260,7 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     if (!doc) return undefined;
     const controller = new AbortController();
     highResCacheRef.current = null;
+    measuredCacheRef.current.clear();
     kindInitializedRef.current = false;
     setSources(null);
     setLoadError(null);
@@ -359,14 +361,19 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
   );
 
   const estimatedBytes = useMemo(
-    () => estimateMovingPictureBytes(outputDims, durationSec, effectiveFormat, kind),
-    [durationSec, effectiveFormat, kind, outputDims],
+    () => estimateMovingPictureBytes(outputDims, durationSec, effectiveFormat, kind, sources?.stageCount ?? 2),
+    [durationSec, effectiveFormat, kind, outputDims, sources?.stageCount],
   );
 
-  const activeMeasured = measured && measured.key === settingsKey ? measured.file : null;
+  const activeMeasured = measured && measured.key === settingsKey
+    ? measured.file
+    : measuredCacheRef.current.get(settingsKey) ?? null;
+  const activeEstimateBytes = liveEstimate && liveEstimate.key === settingsKey
+    ? liveEstimate.bytes
+    : estimatedBytes;
   const sizeReadout = activeMeasured
     ? formatExportBytes(activeMeasured.size)
-    : COPY.aboutSize(formatExportBytes(estimatedBytes));
+    : COPY.aboutSize(formatExportBytes(activeEstimateBytes));
 
   useEffect(() => {
     onSubtitle(`${outputDims.width.toString()} × ${outputDims.height.toString()} · ${COPY.seconds(durationSec)} · ${COPY.formats[effectiveFormat]}`);
@@ -593,7 +600,20 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
           for (const listener of entry.progressListeners) listener(fraction);
         },
         controller.signal,
+        (bytes) => {
+          if (!controller.signal.aborted) setLiveEstimate({ key, bytes });
+        },
       );
+      const cache = measuredCacheRef.current;
+      cache.delete(key);
+      cache.set(key, file);
+      let cachedBytes = 0;
+      for (const blob of cache.values()) cachedBytes += blob.size;
+      for (const [oldestKey, oldestBlob] of cache) {
+        if (cachedBytes <= MAX_MEASURED_CACHE_BYTES || cache.size <= 1) break;
+        cache.delete(oldestKey);
+        cachedBytes -= oldestBlob.size;
+      }
       setMeasured({ key, file });
       return file;
     })().finally(() => {
@@ -608,16 +628,11 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     return promise;
   }, [aiMadeInFile, durationSec, effectiveFormat, ensureExportSources, focus, kind, outputDims.height, outputDims.width]);
 
-  const shouldAutoMeasure = useMemo(() => {
-    if (effectiveFormat !== 'gif') return true;
-    return frameCountFor(durationSec, 'gif') * outputDims.width * outputDims.height <= AUTO_MEASURE_GIF_PIXEL_LIMIT;
-  }, [durationSec, effectiveFormat, outputDims.height, outputDims.width]);
-
-  // Debounced background measurement: keeps "About …" honest until real encoding finishes,
-  // skips heavy/slow GIFs and cancelled settings, and makes Save instant when measured.
+  // Debounced background measurement: refines "About …" mid-encode, measures every choice in the
+  // worker so the readout is true before saving, and makes Save instant when measured.
   useEffect(() => {
-    if (!previewReady || mp4Supported === null || draggingFocus || saving || !shouldAutoMeasure) return undefined;
-    if (measured?.key === settingsKey || suppressedMeasureKey === settingsKey) return undefined;
+    if (!previewReady || mp4Supported === null || draggingFocus || saving) return undefined;
+    if (activeMeasured || suppressedMeasureKey === settingsKey) return undefined;
     let active = true;
     const timer = window.setTimeout(() => {
       if (!active || savingRef.current) return;
@@ -631,11 +646,12 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
         inFlightRef.current = null;
       }
     };
-  }, [draggingFocus, measured?.key, mp4Supported, previewReady, runEncodeForCurrentSettings, saving, settingsKey, shouldAutoMeasure, suppressedMeasureKey]);
+  }, [activeMeasured, draggingFocus, mp4Supported, previewReady, runEncodeForCurrentSettings, saving, settingsKey, suppressedMeasureKey]);
 
   // Clean up timers and any in-flight worker on unmount.
   useEffect(() => () => {
     if (focusFlashTimerRef.current !== null) window.clearTimeout(focusFlashTimerRef.current);
+    measuredCacheRef.current.clear();
     inFlightRef.current?.controller.abort();
     inFlightRef.current = null;
     savingControllerRef.current?.abort();
