@@ -24,6 +24,7 @@
 // Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { LATER_EDIT_SOURCE_PATHS } from './chunk-policy-photo-edits';
 import { SHARED_EDIT_SOURCE_PATHS } from './chunk-policy-shared-edits';
 
 // ── 1. Module Lookup Types ───────────────────────────────────────────────────
@@ -120,6 +121,7 @@ export const WORK_RECOVERY_SOURCE_PATHS = Object.freeze([
  * `import()`. The search words have their own chunk because Ask reads them and must not load the palette for them.
  */
 export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
+  ...LATER_EDIT_SOURCE_PATHS,
   ...SHARED_EDIT_SOURCE_PATHS,
   'menu-rare-badges': [
     'src/lib/badge/badgeColors.ts',
@@ -158,26 +160,6 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   // The Add adjustment list shows plain names until they are stored.
   'menu-rare-adjustment-pictures': ['src/ui/panels/adjust/adjustmentExamples.ts'],
   'menu-rare-filter-gallery': ['src/ui/dialogs/FilterGallery.tsx', 'src/ui/dialogs/filterGalleryPictures.ts'],
-  // The filters of the Filter menu that rewrite a layer's pixels: their window with its live preview, and the run on the
-  // layer with the worker's host, which Ask's denoise starts too. `offline-plan.ts` stores the worker with them.
-  'photo-action-preview': [
-    'src/ui/canvas/pixelOps/wholeLayerFilterMerge.ts',
-    'src/ui/dialogs/filterDialogCanvasPreview.ts',
-    'src/ui/dialogs/filterDialogPresets.ts',
-    'src/ui/dialogs/filterDialogSharedState.ts',
-    'src/ui/dialogs/filterDialogVeil.ts',
-  ],
-  'menu-rare-filter-run': [
-    'src/ui/canvas/pixelOps/wholeLayerFilterResolvedParams.ts',
-    'src/ui/canvas/pixelOps/wholeLayerFilterSelection.ts',
-    'src/ui/canvas/pixelOps/wholeLayerFilterUploadPlan.ts',
-    'src/ui/canvas/pixelOps/wholeLayerFilterWorkerFactory.ts',
-    'src/ui/canvas/pixelOps/wholeLayerFilterWorkerHost.ts',
-    'src/ui/canvas/pixelOps/wholeLayerFilterWorkerProtocol.ts',
-    'src/ui/canvas/pixelOps/wholeLayerPixelOpRun.ts',
-    'src/ui/canvas/pixelOps/wholeLayerPixelOpTransaction.ts',
-    'src/ui/canvas/pixelOps/wholeLayerReadbackStaging.ts',
-  ],
   // The font button shows its font without them.
   'menu-rare-fonts': ['src/lib/shell/fontCatalogList.ts', 'src/lib/shell/fontShelf.ts', 'src/ui/panels/FontList.tsx', 'src/ui/panels/adjust/textPreviewFrame.ts'],
   'menu-rare-type-styles': ['src/ui/panels/adjust/TextStylePictures.tsx'],
@@ -307,17 +289,23 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-shortcuts': ['src/ui/dialogs/ShortcutsDialog.copy.ts', 'src/ui/dialogs/ShortcutsDialog.tsx'],
   'menu-rare-canvas-dialogs': [
     'src/lib/document/trimScan.ts',
+    'src/ui/dialogs/CanvasEdgesOnPhoto.tsx',
+    'src/ui/dialogs/CanvasSizeDialog.tsx',
     'src/ui/dialogs/DuplicateLayerDialog.tsx',
     'src/ui/dialogs/FillDialog.tsx',
+    'src/ui/dialogs/FrameMiniature.tsx',
     'src/ui/dialogs/NewGuideDialog.tsx',
+    'src/ui/dialogs/PhotoFramePreview.tsx',
     'src/ui/dialogs/RotateImageDialog.tsx',
     'src/ui/dialogs/TextLayerDialog.copy.ts',
     'src/ui/dialogs/TextLayerDialog.tsx',
     'src/ui/dialogs/TrimDialog.tsx',
+    'src/ui/dialogs/canvasEdgeDrag.ts',
     'src/ui/dialogs/fillPaint.ts',
     'src/ui/dialogs/layerDuplicateReviewCopy.ts',
     'src/ui/dialogs/layerDuplicateReviewModel.ts',
     'src/ui/dialogs/rareMenuBarDialogs.ts',
+    'src/ui/dialogs/useRoomAroundPhoto.ts',
   ],
   'menu-rare-scopes': [
     'src/lib/shell/scopes.ts',
@@ -397,15 +385,6 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/pixelOps/healScratchRepair.ts',
   ],
   'menu-rare-print-on-bed': ['src/tools/printOnBed.ts'],
-  // Exposure Fusion and Focus Stack, with their worker's host. Every other merge runs in the installed compositor.
-  'menu-rare-photographic-merge': [
-    'src/lib/pixelOps/exposureFusion.ts',
-    'src/lib/pixelOps/filters2Wasm.ts',
-    'src/lib/pixelOps/focusStack.ts',
-    'src/lib/pixelOps/imagePyramid.ts',
-    'src/ui/canvas/pixelOps/multiLayerMergeWorkerFactory.ts',
-    'src/ui/canvas/pixelOps/multiLayerMergeWorkerHost.ts',
-  ],
   // Mend Cut-Out, Make Shop-Ready and Replace Background say the same line about a doubtful edge.
   'menu-rare-cutout-doubt': ['src/ui/canvas/overlay/cutoutDoubtLine.ts'],
 } as const);
