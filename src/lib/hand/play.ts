@@ -6,6 +6,7 @@ import { playPen } from './playPen';
 import { playPush } from './playPush';
 import { layPatch, type HandPatch } from './patch';
 import type { HandPhoto, HandPoint } from './snapPath';
+import type { HandThing } from './thing';
 
 /**
  * Plays a plan on a photo, stroke after stroke: each one sees what the strokes before it left. Nothing here touches the
@@ -31,7 +32,8 @@ export interface HandPorts {
   readonly fill: (pixels: Uint8ClampedArray, state: Uint8Array, width: number, height: number, signal: AbortSignal) => Promise<Uint8ClampedArray | null>;
 }
 
-export interface HandTask { readonly photo: HandPhoto; readonly stroke: HandStroke; readonly scale: number; readonly ports: HandPorts; readonly signal: AbortSignal }
+/** `thing`: all of what a stroke touches, for one that names a thing instead of drawing its outline. */
+export interface HandTask { readonly photo: HandPhoto; readonly stroke: HandStroke; readonly scale: number; readonly ports: HandPorts; readonly signal: AbortSignal; readonly thing?: HandThing | null }
 /** What each family of tools hands back; `playHand` makes the report out of it. */
 export interface HandAnswer { readonly say: string; readonly patch: HandPatch | null; readonly path: readonly HandPoint[]; readonly numbers?: Readonly<Record<string, number>> }
 
@@ -41,15 +43,18 @@ const FAMILIES: Readonly<Record<HandTool, (task: HandTask) => HandAnswer | Promi
   heal: playHeal, lighten: playLight, darken: playLight, blur: playFocus, sharpen: playFocus, smudge: playFocus, paint: playPen, tint: playPen, clone: playPen, push: playPush,
 };
 
-/** Plays every stroke of `plan`. `photo` stays as it is; `onStroke` hears of each stroke as it is done. */
-export async function playHand(photo: HandPhoto, plan: HandPlan, ports: HandPorts, { signal = new AbortController().signal, onStroke }: {
+const NO_THING = 'The app could not find that thing by itself. Draw its outline instead: "path" around it with "area": true and "hold": "edge".';
+
+/** Plays every stroke of `plan`. `photo` stays as it is; `things` are what its strokes touch, by their numbers; `onStroke` hears of each stroke as it is done. */
+export async function playHand(photo: HandPhoto, plan: HandPlan, ports: HandPorts, { signal = new AbortController().signal, things = [], onStroke }: {
   readonly signal?: AbortSignal;
+  readonly things?: readonly (HandThing | null)[];
   readonly onStroke?: (work: HandWork, index: number) => void;
 } = {}): Promise<{ readonly works: readonly HandWork[]; readonly photo: HandPhoto }> {
   const now = { width: photo.width, height: photo.height, data: photo.data.slice() }, works: HandWork[] = [];
   for (const [index, stroke] of plan.strokes.entries()) {
     signal.throwIfAborted();
-    const { say, patch, path, numbers = {} } = await FAMILIES[stroke.tool]({ photo: now, stroke, scale: stroke.scale, ports, signal });
+    const thing = things[index] ?? null, { say, patch, path, numbers = {} } = stroke.thing && !thing ? { say: NO_THING, patch: null, path: stroke.path } : await FAMILIES[stroke.tool]({ photo: now, stroke, scale: stroke.scale, ports, signal, thing });
     const work = { patch, report: { tool: stroke.tool, done: patch !== null, say, path, numbers } };
     if (patch) layPatch(now, patch);
     works.push(work);

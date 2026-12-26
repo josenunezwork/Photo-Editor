@@ -24,7 +24,7 @@ scope.onmessage = async ({ data }) => {
       scope.postMessage({ kind: 'looked', look }, [look.pixels.buffer]);
       return;
     }
-    const { works } = await playHand(data.photo, data.plan, { fill }, { onStroke: (_, index) => scope.postMessage({ kind: 'stroke', index }) });
+    const { works } = await playHand(data.photo, data.plan, { fill }, { things: data.things, onStroke: (_, index) => scope.postMessage({ kind: 'stroke', index }) });
     scope.postMessage({ kind: 'played', works }, works.flatMap(({ patch }) => (patch ? [patch.data.buffer] : [])));
   } catch { scope.postMessage({ kind: 'failed' }); }
 };

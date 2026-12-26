@@ -5,6 +5,7 @@ import { rounded, type HandAnswer, type HandTask } from './play';
 import { coverAlong, coverInside, curveThrough, rectAround, type HandCover } from './shape';
 import { snapToSpot, type HandPhoto, type HandPoint } from './snapPath';
 import { OUTSIDE, strokeCover } from './strokeCover';
+import { widened } from './thing';
 
 /** The least of the surroundings the fill looks for its texture in. */
 const SURROUND = 60;
@@ -90,7 +91,7 @@ const NOTHING = 'Nothing near it could be used to heal it.';
 export async function playHeal(task: HandTask): Promise<HandAnswer> {
   const { photo, stroke, scale } = task, { path, size } = stroke;
   if (stroke.area) {
-    const { line, note, numbers } = strokeCover(task), cover = coverInside(line, stroke.soft, photo);
+    const { line, cover: found, note, numbers } = strokeCover(task), cover = task.thing ? found && widened(found, scale) : coverInside(line, stroke.soft, photo);
     if (!cover) return { say: OUTSIDE, patch: null, path: line };
     const patch = await fillUnder(task, cover);
     return { say: patch ? `Filled the area from its surroundings.${note}` : NOTHING, patch, path: line, numbers };

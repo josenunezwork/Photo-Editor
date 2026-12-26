@@ -191,6 +191,20 @@ describe('what a program may ask', () => {
     expect(redder(photo.data)).toBeGreaterThan(80);
     expect(redder(after.data)).toBeLessThan(26);
   });
+  it('colors all of a thing that was touched, but not its hole and not the part that was left out', async () => {
+    // A cup: a disk with a hole in it, on a foot of another color. The finder's outlines are off by a pixel or two.
+    const cup = (x: number, y: number) => Math.hypot(x - 160, y - 90), photo = picture((x, y) => (cup(x, y) < 60 && cup(x, y) > 20 ? [210, 70, 60] : x > 130 && x < 190 && y > 90 && y < 175 && cup(x, y) >= 60 ? [60, 58, 56] : null));
+    const found = (inside: (x: number, y: number) => boolean) => ({ rect: { x: 0, y: 0, w: W, h: H }, data: Float32Array.from({ length: W * H }, (_, i) => (inside(i % W + 0.5, Math.floor(i / W) + 0.5) ? 1 : 0)) });
+    const foot = (x: number, y: number, more: number) => x > 130 - more && x < 190 + more && y > 90 && y < 175 + more && cup(x, y) >= 61;
+    const things = [{ on: [found((x, y) => (cup(x, y) < 61 && cup(x, y) > 19) || foot(x, y, 0))], off: [found((x, y) => foot(x, y, -2))] }];
+    const { works, photo: after } = await playHand(photo, plan([{ tool: 'tint', color: '#3060b0', thing: true, path: [[120, 90]], not: [[160, 165]] }]), ports, { things });
+    const bluer = (x: number, y: number) => after.data[(y * W + x) * 4 + 2]! - after.data[(y * W + x) * 4]!;
+    expect(works[0]!.report.done).toBe(true);
+    for (const [x, y] of [[104, 90], [160, 34], [138, 90], [215, 90]]) expect(bluer(x!, y!)).toBeGreaterThan(60);
+    for (const [x, y] of [[160, 90], [177, 90], [160, 165], [131, 165], [160, 173], [160, 26]]) expect(Math.abs(bluer(x!, y!))).toBeLessThan(16);
+    const { works: lost } = await playHand(photo, plan([{ tool: 'tint', color: '#3060b0', thing: true, path: [[120, 90]] }]), ports);
+    expect(lost[0]!.report).toMatchObject({ done: false, say: expect.stringContaining('Draw its outline instead') });
+  });
   it('takes strokes from different close-ups in one plan', () => {
     const read = readHandPlan({ strokes: [{ tool: 'heal', path: [[10, 10]] }, { tool: 'heal', path: [[10, 10]], seen: { box: [200, 100, 50, 50], size: [500, 500] } }] }, { width: W, height: H });
     expect('plan' in read && read.plan.strokes.map((s) => [s.path[0]!.x, s.path[0]!.y, s.scale])).toEqual([[10, 10, 1], [201, 101, 0.1]]);

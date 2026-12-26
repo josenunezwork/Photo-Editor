@@ -2,8 +2,9 @@ import { readHandPlan, type HandPlan, type HandStroke } from '@/lib/hand/contrac
 import { LOOK_EDGE, type HandLook } from '@/lib/hand/look';
 import type { HandPatch } from '@/lib/hand/patch';
 import type { HandReport, HandWork } from '@/lib/hand/play';
-import { rectAround, type HandRect } from '@/lib/hand/shape';
+import { cornersOf, rectAround, type HandCover, type HandRect } from '@/lib/hand/shape';
 import type { HandPhoto, HandPoint } from '@/lib/hand/snapPath';
+import type { HandThing } from '@/lib/hand/thing';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import type { Compositor } from '@/engine/Compositor';
@@ -44,8 +45,8 @@ const AROUND_LEAST = 220;
 interface StrokeLayer { readonly layer: Layer; readonly patch: HandPatch; readonly index: number }
 
 /** The part of the photo that all strokes of a plan may read. */
-function placeOf(plan: HandPlan, photo: { readonly width: number; readonly height: number }): HandRect {
-  const points = plan.strokes.flatMap((s) => [...s.path, ...s.to, ...(s.from ? [s.from] : [])]), widest = Math.max(...plan.strokes.map((s) => s.size + s.soft)), own = rectAround(points, 1, photo);
+function placeOf(plan: HandPlan, things: readonly (HandThing | null)[], photo: { readonly width: number; readonly height: number }): HandRect {
+  const points = [...plan.strokes.flatMap((s) => [...s.path, ...s.to, ...(s.from ? [s.from] : [])]), ...things.flatMap((thing) => thing?.on.flatMap(({ rect }) => cornersOf(rect)) ?? [])], widest = Math.max(...plan.strokes.map((s) => s.size + s.soft)), own = rectAround(points, 1, photo);
   return rectAround(points, Math.max(AROUND_LEAST, widest * 1.5, own ? Math.min(own.w, own.h) * 0.75 : 0), photo) ?? { x: 0, y: 0, w: 1, h: 1 };
 }
 
@@ -55,6 +56,7 @@ const moved = <T extends HandPoint>(p: T, dx: number, dy: number): T => ({ ...p,
 function shifted(plan: HandPlan, dx: number, dy: number): HandPlan {
   return { ...plan, strokes: plan.strokes.map((s) => ({ ...s, path: s.path.map((p) => moved(p, dx, dy)), to: s.to.map((p) => moved(p, dx, dy)), from: s.from && moved(s.from, dx, dy) })) };
 }
+const movedCover = ({ rect, data }: HandCover, dx: number, dy: number): HandCover => ({ rect: { ...rect, x: rect.x + dx, y: rect.y + dy }, data });
 
 export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports: HandCanvasPorts, onLost: () => void) {
   const initial = useEditorStore.getState(), { document, resourceBridge: bridge, history } = initial;
@@ -156,9 +158,10 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
     async play(input: unknown, signal = new AbortController().signal, onStroke?: (index: number) => void): Promise<HandAnswerOnCanvas> {
       const asked = readHandPlan(input, document);
       if ('wrong' in asked) return asked;
-      const place = placeOf(asked.plan, document), photo = await read(document, place, signal);
+      const things = asked.plan.strokes.some((stroke) => stroke.thing) ? await ports.find(asked.plan, document, port.renderer, signal) : [];
+      const place = placeOf(asked.plan, things, document), photo = await read(document, place, signal), here = (cover: HandCover) => movedCover(cover, -place.x, -place.y);
       if (!photo) return { wrong: 'The photo changed or cannot be read now. Look at it again.' };
-      const done = await ports.play(photo, shifted(asked.plan, -place.x, -place.y), signal, onStroke);
+      const done = await ports.play(photo, shifted(asked.plan, -place.x, -place.y), things.map((thing) => thing && { on: thing.on.map(here), off: thing.off.map(here) }), signal, onStroke);
       if (signal.aborted || !current()) return { wrong: 'The photo changed meanwhile. Look at it again.' };
       if (!done) return { wrong: 'The strokes could not be played. Send them again, or fewer at once.' };
       const back = (patch: HandPatch): HandPatch => ({ ...patch, rect: { ...patch.rect, x: patch.rect.x + place.x, y: patch.rect.y + place.y } });

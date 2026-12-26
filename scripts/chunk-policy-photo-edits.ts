@@ -27,6 +27,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/hand/handCanvas.ts',
     'src/ui/canvas/hand/handCanvasPorts.ts',
   ],
+  // What a stroke of the hand touches, looked for by the object finder. Only a stroke that names a thing loads it.
+  'menu-rare-hand-thing': ['src/ui/canvas/hand/handThings.ts'],
   // The filters of the Filter menu that rewrite a layer's pixels: their window with its live preview, and the run on the
   // layer with the worker's host, which Ask's denoise starts too. `offline-plan.ts` stores the worker with them.
   'photo-action-preview': [

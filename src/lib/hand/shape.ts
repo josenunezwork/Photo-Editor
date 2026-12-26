@@ -15,6 +15,8 @@ export function rectAround(points: readonly HandPoint[], margin: number, { width
   return w > 0 && h > 0 ? { x, y, w, h } : null;
 }
 
+export const cornersOf = ({ x, y, w, h }: HandRect): HandPoint[] => [{ x, y }, { x: x + w, y: y + h }];
+
 /** The place on the line from `a` to `b` that is nearest to `p`, and how much of the way there it is. */
 export function nearestOn(p: HandPoint, a: HandPoint, b: HandPoint): HandPoint & { readonly share: number } {
   const dx = b.x - a.x, dy = b.y - a.y, share = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));

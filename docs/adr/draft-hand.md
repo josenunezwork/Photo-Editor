@@ -17,6 +17,10 @@ pixels wide they place points 1 to 4 pixels off, which is near, but not on the e
 - **It writes and draws signs itself.** A model names the words or the sign and the line they stand on. The app's own pen
   strokes make the letters, with four pens to choose from. A model that had to spell letters out in points would need
   hundreds of them and still get a shaky line.
+- **A thing can be touched instead of drawn around** (`thing`, and `not` for what does not belong to it). The object finder
+  that already serves Ask's Point finds it on this device, and the hand then works out the exact share of every pixel along
+  its edge. Nothing is downloaded for this: where the finder is not installed, or cannot tell the thing apart, the stroke
+  does nothing and asks for an outline.
 - **An edge can be moved** (`push`): the photo's own pixels go along, fully at the edge and less and less away from it,
   and straight lines beside it stay straight where there is room. Where the photo would tear, the edge goes only a part
   of the way, and the report says so. Its line on a card is on or off: at half strength the edge would stand there twice.
@@ -30,7 +34,7 @@ pixels wide they place points 1 to 4 pixels off, which is near, but not on the e
 ## What Ask gets of it
 
 Ask's own list (`handAnswer.ts`) gives a model every tool so far: heal, light, color, drawing, writing and signs, copying,
-softening, and `push` with `to` and `grow`. Each of them only adds to the draft that the person sees. What selects, hides,
+softening, touching a thing (`thing`, `not`), and `push` with `to` and `grow`. Each of them only adds to the draft that the person sees. What selects, hides,
 erases, changes a layer that exists or reads a file stays out of that list until it has a decision of its own.
 
 ## What this does not allow
@@ -39,4 +43,4 @@ erases, changes a layer that exists or reads a file stays out of that list until
   layer names or settings.
 - Nothing leaves the device through this. Showing a close-up to a model that runs elsewhere needs its own yes, and the
   door that does so writes its own record.
-- No program can use this inside the app yet. On the command line it works on files a person names.
+- Inside the app only Ask can use this, through its own list above. On the command line it works on files a person names.
