@@ -47,6 +47,7 @@ everywhere, export it as a picture.
 | Setting | What it does |
 | --- | --- |
 | **Line height**, **Letter spacing** | More or less air between lines and letters |
+| **Bend** (Text tool options) | Puts the words on an arc, round a circle or on a wave, or on a Pen path with **Put Text on This Path**. Arc at 100 is half a circle; Circle at 100 closes the ring. Drag the dot on the photo to bend or move where path text starts |
 | **Bold**, **Italic**, **Underline**, **Strikethrough**, **All caps** | All caps changes only how it looks, not what you typed |
 | Left, center, right, justify | Justify needs a text box |
 | **Text box** | Gives the text a fixed width and height, and says what happens to words that do not fit |

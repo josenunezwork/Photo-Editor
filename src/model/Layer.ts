@@ -4,7 +4,7 @@ import { isEmbeddedSourceId } from './EmbeddedSource';
 import { isRecord } from '@/lib/guards';
 import type { AdjustmentNode } from './AdjustmentNode';
 import type { BlendMode, LayerType, Point, Size } from './types';
-import type { VectorContent } from './VectorContent';
+import type { VectorAnchor, VectorContent, VectorPath, VectorSubpath } from './VectorContent';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Text Contracts and CSS Sanitizers      — Text types, run/paragraph bounds, and CSS color and font-family sanitizers.
@@ -188,6 +188,107 @@ export interface TextContent {
    * serialize an empty array, omit the key.
    */
   paragraphs?: readonly TextParagraph[];
+
+  /** Text on a curve. Absent is straight; an older reader ignores the key and shows straight text. */
+  bend?: TextBend;
+}
+
+export const TEXT_BEND_STYLES = ['arc', 'circle', 'wave'] as const;
+export type TextBendStyle = typeof TEXT_BEND_STYLES[number];
+
+export interface TextCurveBend {
+  readonly style: TextBendStyle;
+  /** -100 to 100: 0 is straight, 100 bends the longest line into a full circle, below 0 bends the other way. */
+  readonly amount: number;
+}
+
+export interface TextPathBend {
+  readonly style: 'path';
+  /** Curve in text-origin coordinates (`text.x`, `text.y`), so moving, scaling or resizing the layer carries the path along. */
+  readonly path: VectorPath;
+  /** 0..1 share along the path where the words start. */
+  readonly start: number;
+  /** True puts the words on the other side of the path. */
+  readonly flip?: boolean;
+}
+
+export type TextBend = TextCurveBend | TextPathBend;
+
+const MAX_TEXT_BEND_PATH_ANCHORS = 4096;
+
+function parseBendPoint(value: unknown): Point | null {
+  if (!isRecord(value) || typeof value.x !== 'number' || typeof value.y !== 'number'
+    || !Number.isFinite(value.x) || !Number.isFinite(value.y)) return null;
+  return { x: value.x, y: value.y };
+}
+
+function parseBendPath(value: unknown): VectorPath | null {
+  if (!isRecord(value) || !Array.isArray(value.subpaths)) return null;
+  const subpaths: VectorSubpath[] = [];
+  let totalAnchors = 0;
+  let usable = false;
+  for (const entry of value.subpaths) {
+    if (!isRecord(entry) || typeof entry.closed !== 'boolean' || !Array.isArray(entry.anchors)) return null;
+    totalAnchors += entry.anchors.length;
+    if (totalAnchors > MAX_TEXT_BEND_PATH_ANCHORS) return null;
+    const anchors: VectorAnchor[] = [];
+    for (const raw of entry.anchors) {
+      const point = parseBendPoint(raw);
+      if (!point) return null;
+      const hIn = raw.hIn === undefined || raw.hIn === null ? undefined : parseBendPoint(raw.hIn);
+      const hOut = raw.hOut === undefined || raw.hOut === null ? undefined : parseBendPoint(raw.hOut);
+      if (hIn === null || hOut === null) return null;
+      anchors.push({ ...point, ...(hIn ? { hIn } : {}), ...(hOut ? { hOut } : {}) });
+    }
+    if (anchors.length >= 2) usable = true;
+    subpaths.push({ closed: entry.closed, anchors });
+  }
+  return usable ? { subpaths } : null;
+}
+
+/** Whether a bend actually curves or follows a path (0 amount on a curve is straight). */
+export function isTextBendActive(bend: TextBend | undefined): bend is TextBend {
+  return Boolean(bend && (bend.style === 'path' || bend.amount !== 0));
+}
+
+function samePoint(a: Point | null | undefined, b: Point | null | undefined): boolean {
+  return (!a && !b) || Boolean(a && b && a.x === b.x && a.y === b.y);
+}
+
+/** Structural equality for bends, so identical bends keep identity in store/History comparisons. */
+export function sameTextBend(a: TextBend | undefined, b: TextBend | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.style !== b.style) return false;
+  if (a.style !== 'path') return a.amount === (b as TextCurveBend).amount;
+  const other = b as TextPathBend;
+  if (a.start !== other.start || Boolean(a.flip) !== Boolean(other.flip)
+    || a.path.subpaths.length !== other.path.subpaths.length) return false;
+  return a.path.subpaths.every((sub, sIndex) => {
+    const oSub = other.path.subpaths[sIndex]!;
+    return sub.closed === oSub.closed && sub.anchors.length === oSub.anchors.length
+      && sub.anchors.every((anchor, aIndex) => {
+        const oAnchor = oSub.anchors[aIndex]!;
+        return anchor.x === oAnchor.x && anchor.y === oAnchor.y
+          && samePoint(anchor.hIn, oAnchor.hIn) && samePoint(anchor.hOut, oAnchor.hOut);
+      });
+  });
+}
+
+/** Admits a stored bend; anything else is no bend, never an error, so a damaged file still opens. */
+export function parseTextBend(value: unknown): TextBend | undefined {
+  if (!isRecord(value)) return undefined;
+  if (value.style === 'path') {
+    const path = parseBendPath(value.path);
+    if (!path) return undefined;
+    const rawStart = value.start === undefined ? 0 : value.start;
+    if (typeof rawStart !== 'number' || !Number.isFinite(rawStart)) return undefined;
+    if (value.flip !== undefined && typeof value.flip !== 'boolean') return undefined;
+    const start = Math.max(0, Math.min(1, rawStart));
+    return value.flip ? { style: 'path', path, start, flip: true } : { style: 'path', path, start };
+  }
+  if (typeof value.amount !== 'number' || !Number.isFinite(value.amount)) return undefined;
+  const style = TEXT_BEND_STYLES.find((name) => name === value.style);
+  return style ? { style, amount: Math.max(-100, Math.min(100, value.amount)) } : undefined;
 }
 
 /**
@@ -1635,10 +1736,14 @@ export function normalizeLayerTextStyles(layers: readonly Layer[]): Layer[] {
     const color = sanitizeCssColor(text.color) ?? DEFAULT_TEXT_COLOR;
     const fontFamily = sanitizeCssFontFamily(text.fontFamily) ?? DEFAULT_TEXT_FONT_FAMILY;
     const defaultsUnchanged = TEXT_TYPOGRAPHY_DEFAULT_FIELDS.every((field) => text[field] === defaults[field]);
+    // A bend read back from the browser's store is checked like one from a file; a bad one opens straight.
+    const bend = parseTextBend(text.bend);
+    const bendUnchanged = text.bend === undefined || (bend !== undefined && sameTextBend(bend, text.bend));
 
     if (
       runs === text.runs
       && paragraphs === text.paragraphs
+      && bendUnchanged
       && defaultsUnchanged
       && color === text.color
       && fontFamily === text.fontFamily
@@ -1649,7 +1754,7 @@ export function normalizeLayerTextStyles(layers: readonly Layer[]): Layer[] {
     const {
       runs: _runs, paragraphs: _paragraphs,
       baselineShift: _baselineShift, underline: _underline, strikethrough: _strikethrough, caps: _caps,
-      spaceBefore: _spaceBefore, spaceAfter: _spaceAfter, firstLineIndent: _firstLineIndent,
+      spaceBefore: _spaceBefore, spaceAfter: _spaceAfter, firstLineIndent: _firstLineIndent, bend: _bend,
       ...rest
     } = text;
     return {
@@ -1661,6 +1766,7 @@ export function normalizeLayerTextStyles(layers: readonly Layer[]): Layer[] {
         ...defaults,
         ...(runs ? { runs } : {}),
         ...(paragraphs ? { paragraphs } : {}),
+        ...(bend ? { bend } : {}),
       },
     };
   });

@@ -42,6 +42,15 @@ function AnchorOptions({ content, editIsActive, layer, locked }: {
     if (next && next !== content && !editIsActive?.()) useEditorStore.getState().updateVectorContent(layer.id, next, label);
   };
 
+  const hasPath = content.shapes.some((shape) => shape.path.subpaths.some((sub) => sub.anchors.length >= 2));
+  const putTextOnPath = () => {
+    const state = useEditorStore.getState();
+    if (!state.document || locked || editIsActive?.()) return;
+    void import('@/lib/text/textOnPath').then(({ putTextOnPath: apply }) => {
+      if (state.document) apply({ color: state.foregroundColor, document: state.document, layer });
+    });
+  };
+
   return (
     <>
       <GlyphSegment
@@ -61,6 +70,11 @@ function AnchorOptions({ content, editIsActive, layer, locked }: {
       <Tooltip content={toolOptionsBarCopy.directSelectGuide()} side="bottom">
         <span className="numeric whitespace-nowrap text-[11px] text-secondary">{vectorSelectionSummary(content, ref)}</span>
       </Tooltip>
+      {hasPath && !locked ? (
+        <button className={GHOST_OPTION_BUTTON_CLASS} onClick={putTextOnPath} title="Create text that follows this path" type="button">
+          Put Text on This Path
+        </button>
+      ) : null}
     </>
   );
 }

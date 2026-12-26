@@ -165,7 +165,7 @@ import {
 } from '@/model/Document';
 import { lutAssetByteLength, type LutAsset } from '@/model/LutAsset';
 import { buildLutEffect } from '@/lib/layer/lutEffect';
-import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, createRasterLayer, createSmartObjectContent, createTextContent, findLayerById, layerSourceSize, normalizeBlendIf, normalizeTextRuns, parseTextTypographyDefaults, type AdjustmentScope, type BlendIf, type Layer, type TextContent } from '@/model/Layer';
+import { activeLayerOf, createAdjustmentLayer, createGroupLayer, createId, createRasterLayer, createSmartObjectContent, createTextContent, findLayerById, isTextBendActive, layerSourceSize, normalizeBlendIf, normalizeTextRuns, parseTextBend, parseTextTypographyDefaults, type AdjustmentScope, type BlendIf, type Layer, type TextContent } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { applyTextSplices, type TextSplice, type TextSpliceFailureReason } from '@/lib/text/textSplice';
 import { keepTextLinesInPlace } from '@/lib/text/textLinePlace';
@@ -7190,6 +7190,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         ? options.overflow
         : baseText.overflow;
       const caps = parseTextTypographyDefaults({ caps: options.caps });
+      const parsedBend = parseTextBend(options.bend);
+      const bend = isTextBendActive(parsedBend) ? parsedBend : undefined;
       const text = position
         ? {
             ...baseText,
@@ -7209,10 +7211,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             ...(boxHeight ? { boxHeight } : {}),
             overflow,
             ...(runs ? { runs } : {}),
+            ...(bend ? { bend } : {}),
             x: Math.max(0, Math.min(before.width - 1, Math.round(position.x))),
             y: Math.max(0, Math.min(before.height - 1, Math.round(position.y))),
           }
-        : { ...baseText, ...caps, align, bold, color, content, fontFamily, fontSize, fontWeight, fontStretch, italic, letterSpacing, lineHeight, ...(boxWidth ? { boxWidth } : {}), ...(boxHeight ? { boxHeight } : {}), overflow, ...(runs ? { runs } : {}) };
+        : { ...baseText, ...caps, align, bold, color, content, fontFamily, fontSize, fontWeight, fontStretch, italic, letterSpacing, lineHeight, ...(boxWidth ? { boxWidth } : {}), ...(boxHeight ? { boxHeight } : {}), overflow, ...(runs ? { runs } : {}), ...(bend ? { bend } : {}) };
       let layer = createRasterLayer({
         name: options.name?.trim() ? options.name : layerName(before, 'Text'),
         width: before.width,
@@ -7665,6 +7668,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
               ...(request.layout.letterSpacing !== undefined ? { letterSpacing: request.layout.letterSpacing } : {}),
               ...(request.layout.color !== undefined ? { color: request.layout.color } : {}),
               ...(request.layout.caps !== undefined ? { caps: request.layout.caps } : {}),
+              ...(Object.prototype.hasOwnProperty.call(request.layout, 'bend') ? { bend: request.layout.bend } : {}),
               } : {}),
             }, size.w, size.h, get().resourceBridge ? textBoxRoomV1(layer, document) : undefined) : keepTextLinesInPlace(layer.text, replayed.text);
             // Admission keeps an origin inside the layer; one that keeps recolored lines in place may sit just above it.

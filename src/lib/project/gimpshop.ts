@@ -27,7 +27,7 @@ import { adoptLegacySelectionAreas, adoptStoredAdjustmentAreas, documentHasAdjus
 import { documentAdjustmentAreaRecords } from '@/model/adjustmentAreaRecords';
 import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { DOCUMENT_LUT_MAX_ASSETS, DOCUMENT_LUT_MAX_BYTES, DOCUMENT_LUT_MAX_SIZE, documentLutAssetBytes, isLutAssetId, lutPayloadDigest, type LutAsset } from '@/model/LutAsset';
-import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, isDefaultBlendIf, normalizeBlendIf, normalizeSmartObject, normalizeTextParagraphs, normalizeTextRuns, parseTextAlign, parseTextTypographyDefaults, sanitizeCssColor, sanitizeCssFontFamily, textCarriesParagraphTypography, textCarriesRunDecoration, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
+import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, isDefaultBlendIf, normalizeBlendIf, normalizeSmartObject, normalizeTextParagraphs, normalizeTextRuns, parseTextAlign, parseTextBend, parseTextTypographyDefaults, sanitizeCssColor, sanitizeCssFontFamily, textCarriesParagraphTypography, textCarriesRunDecoration, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { normalizeLayerClipping } from '@/model/LayerClipping';
 import { validateVectorContent } from '@/model/VectorContent';
 import type { Selection, SelectionBounds } from '@/model/Selection';
@@ -1333,6 +1333,7 @@ export function parseTextContent(value: unknown): TextContent | undefined {
   // this reader and the IndexedDB one cannot drift apart on bounds. Each key is
   // spread only when it survived; absent is the pre-DT6a meaning exactly.
   const typography = parseTextTypographyDefaults(value);
+  const bend = parseTextBend(value.bend);
   return {
     content: value.content,
     fontFamily: sanitizeCssFontFamily(value.fontFamily) ?? 'Inter, system-ui, sans-serif',
@@ -1364,6 +1365,7 @@ export function parseTextContent(value: unknown): TextContent | undefined {
     // Same rule as `runs`: omitted when nothing survives, because an absent key
     // is the pre-DT6a document and an empty array is not.
     ...(paragraphs ? { paragraphs } : {}),
+    ...(bend ? { bend } : {}),
   };
 }
 

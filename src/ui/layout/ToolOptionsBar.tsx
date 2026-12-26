@@ -55,6 +55,10 @@ import { DirectSelectOptions } from './DirectSelectOptions';
 import { ViewOptions } from './ViewOptions';
 import { GradientShapeGlyph, LayerColorSwatch, VectorPaintSwatch } from './OptionPieces';
 import { createOneStepLayerEdit, type OneStepLayerEdit } from './oneStepLayerEdit';
+import { useActivePenDraft } from '@/lib/text/activePenDraft';
+import { isTextBendActive } from '@/model/Layer';
+import { TextBendOption } from './TextBendOption';
+import { LazyTextBendHandle } from '@/ui/canvas/overlay/lazyTextBendHandle';
 import { useNextShapeLook } from './useNextShapeLook';
 import { CloneSourceArmToggle, CloneSourceStatus } from './CloneSourceControls';
 import { CropFrameActions, GlyphAction, GlyphSegment, MoveAutoSelectControl, OptionSwitchButton, SubjectSelectActions } from './OptionGlyphControls';
@@ -233,6 +237,25 @@ export function ToolOptionsBar() {
   const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
   const heldCombineMode = useHeldCombineMode();
   const activeLayer = activeLayerOf(document);
+  const activePenDraft = useActivePenDraft();
+  const pathLayerForText = activeLayer?.vector?.shapes.some((shape) => shape.path.subpaths.some((sub) => sub.anchors.length >= 2)) && document && !layerHasLockedAncestry(document, activeLayer)
+    ? activeLayer : null;
+  const warmTextOnPath = () => { void import('@/lib/text/textOnPath'); };
+  const putTextOnCurrentPath = () => {
+    if (!document) return;
+    const draft = activeTool === 'pen' ? activePenDraft : null;
+    const layerTarget = pathLayerForText;
+    if (!draft && !layerTarget) return;
+    inlineTextDraftAdmission(actions).runEdit(() => {
+      void import('@/lib/text/textOnPath').then(({ putTextOnPath }) => {
+        const liveDoc = useEditorStore.getState().document;
+        if (!liveDoc) return;
+        const draftPath = draft ? draft.take() : null;
+        if (!draftPath && !layerTarget) return;
+        putTextOnPath({ color: foregroundColor, document: liveDoc, draftPath, layer: draftPath ? null : layerTarget });
+      });
+    });
+  };
   const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
   const hasDocument = document !== null;
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
@@ -1234,6 +1257,25 @@ export function ToolOptionsBar() {
             applyToSelectedTextLayer({ fontWeight });
             actions?.focusInlineText?.();
           },
+          bendControl: inlineTextStyle || selectedTextLayer ? (
+            <TextBendOption
+              bend={(inlineTextStyle ?? selectedTextLayer?.text)?.bend}
+              key={inlineTextScope?.layerId ?? selectedTextLayer?.id ?? 'draft'}
+              onChange={(next) => {
+                if (inlineTextStyle) {
+                  actions?.updateInlineTextStyle?.({ bend: next });
+                } else if (selectedTextLayer) {
+                  inlineTextDraftAdmission(actions).runEdit(() => layerEdit.text(selectedTextLayer.id, 'bend', { bend: next }));
+                }
+              }}
+              onCommit={() => { if (!inlineTextStyle) layerEdit.end(); }}
+            />
+          ) : pathLayerForText ? (
+            <button className={GHOST_OPTION_BUTTON_CLASS} onClick={putTextOnCurrentPath} onFocus={warmTextOnPath} onMouseEnter={warmTextOnPath} title="Create text that follows the selected path" type="button">
+              Put Text on This Path
+            </button>
+          ) : null,
+          isBent: isTextBendActive((inlineTextStyle ?? selectedTextLayer?.text)?.bend) || Boolean(!inlineTextStyle && !selectedTextLayer && pathLayerForText),
           readableControl: inlineTextStyle || selectedTextLayer
             ? <ReadableTextOption draft={inlineTextStyle !== null} layerId={inlineTextScope?.layerId ?? selectedTextLayer?.id} readable={readable} text={inlineTextStyle ?? selectedTextLayer?.text} /> : null,
           styleMenu: <TextStyleMenu active={textStyleWorn} custom={customTextStylePresets} document={document} layer={selectedTextLayer}
@@ -1378,6 +1420,16 @@ export function ToolOptionsBar() {
           ) : activeTool === 'shape' && options.shapeKind === 'line' && (
             <LineHeadsSegment onChange={(shapeLineHeads) => updateToolOptions({ shapeLineHeads })} value={options.shapeLineHeads} />
           )}
+          {activeTool === 'pen' && (activePenDraft || pathLayerForText) ? (
+            <button className={GHOST_OPTION_BUTTON_CLASS} onClick={putTextOnCurrentPath} onFocus={warmTextOnPath} onMouseEnter={warmTextOnPath} title="Create text that follows this path" type="button">
+              Put Text on This Path
+            </button>
+          ) : null}
+          {activeTool === 'shape' && pathLayerForText ? (
+            <button className={GHOST_OPTION_BUTTON_CLASS} onClick={putTextOnCurrentPath} onFocus={warmTextOnPath} onMouseEnter={warmTextOnPath} title="Create text that follows this shape's outline" type="button">
+              Put Text on This Path
+            </button>
+          ) : null}
           {/* Each paint is one thing: its switch, then its color. A line is always a stroke, so it has no switches. */}
           {drawsLine ? null : (
             <div className="flex items-center gap-2">
@@ -1494,6 +1546,7 @@ export function ToolOptionsBar() {
       ref={optionsBarRef}
     >
       <PhotoOnItsWay place="options" />
+      {activeTool === 'text' && selectedTextLayer ? <LazyTextBendHandle key={selectedTextLayer.id} layerId={selectedTextLayer.id} runEdit={(edit) => inlineTextDraftAdmission(actions).runEdit(edit)} /> : null}
       {/* Horizontal scrolling stays as the last resort for a phone-width bar
           whose fixed groups alone do not fit; it has no buttons of its own. */}
       <div
@@ -2035,6 +2088,8 @@ function textToolControls({
   onReturnFocus,
   onWeightChange,
   readableControl,
+  bendControl,
+  isBent,
   styleMenu,
   weight,
   weights,
@@ -2072,6 +2127,10 @@ function textToolControls({
   onWeightChange: (weight: number) => void;
   /** Null while there are no words for it to act on. */
   readableControl: ReactNode;
+  /** Bend, for a selected text layer. */
+  bendControl: ReactNode;
+  /** A bent text keeps Bend in the row when it is tight, as a changed spacing does. */
+  isBent: boolean;
   styleMenu: ReactNode;
   /** Null when the letters differ. */
   weight: number | null;
@@ -2176,6 +2235,7 @@ function textToolControls({
         step={0.5}
         value={letterSpacing}
       />, letterSpacing !== 0 || mixed.letterSpacing)}
+      {bendControl ? group('text-bend', bendControl, isBent) : null}
       {readableControl ? group('text-readable', readableControl) : null}
       {group('text-placeholder', <div className="flex items-center gap-2">
         <span aria-hidden="true" className="shrink-0 text-[11px] text-secondary [[data-options-more-content]_&]:hidden">{textPlacementCopy.newTextDefaults}</span>

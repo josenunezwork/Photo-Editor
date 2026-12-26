@@ -110,6 +110,7 @@ export const toolOptionsBarCopy = {
     'text-line-height': 'Line height',
     'text-style-preset': 'Style',
     'text-readable': 'Readable',
+    'text-bend': 'Bend',
     'text-alignment': 'Alignment',
     'text-emphasis': 'Bold, italic',
     'text-weight': 'Weight',

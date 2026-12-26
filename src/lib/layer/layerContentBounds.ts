@@ -9,6 +9,7 @@ import { layerDocumentBounds, layerDocumentCorners, tryDocumentToSourcePoint, tr
 import { layerMaskInEffect, maskCompositeGeometry } from '@/lib/layer/maskProperties';
 import { quadTransform } from '@/lib/layer/layerQuad';
 import { measureTextInkBounds } from '@/lib/text/text';
+import { activeTextBend } from '@/lib/text/textBend';
 import { measureTextEditingLayout, textFrameBox, type TextFrameBox } from '@/lib/text/textFrame';
 import { headedLines } from '@/lib/vector/lineHeads';
 import { flattenVectorPath } from '@/lib/vector/vector';
@@ -138,7 +139,8 @@ const textFrames = new WeakMap<TextContent, { epoch: string; box: TextFrameBox }
 /** The corners of the box the Text tool draws round finished words: the same one that is round them while they are typed. */
 export function textLayerFrameCorners(layer: Layer): [Point, Point, Point, Point] {
   const { text } = layer;
-  if (!text?.content.trim()) return layerContentCorners(layer);
+  // Bent words leave the straight box: the frame, its handles and a click on the words go round the letters as painted.
+  if (!text?.content.trim() || activeTextBend(text)) return layerContentCorners(layer);
   const epoch = fontEpoch();
   let frame = textFrames.get(text);
   if (frame?.epoch !== epoch) {
