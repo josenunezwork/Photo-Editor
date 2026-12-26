@@ -58,7 +58,7 @@ export const WordsTile = memo(function WordsTile({ arrangement, color, isChosen,
         onClick={() => onChoose(arrangement)}
         type="button"
       >
-        <span aria-hidden="true" className={`relative block overflow-hidden rounded-inner ${photo ? 'checkerboard' : 'bg-control-fill-hover'}`} style={{ height: size.height, width: size.width }}>
+        <span aria-hidden="true" className={`relative block overflow-hidden rounded-inner ${photo ? '' : 'bg-control-fill-hover'}`} style={{ height: size.height, width: size.width }}>
           {photo ? <TilePhoto photo={photo} /> : null}
           {set && words ? <WordsDrawing parts={set.parts} scale={size.width / words.photo.width} /> : null}
         </span>

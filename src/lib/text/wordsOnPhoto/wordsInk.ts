@@ -20,7 +20,7 @@ const DARK_READS = 5.6, LIGHT_GROUND = 0.285;
 const SPECKS = 0.05;
 /** Nobody sees a veil this thin: a better color is worth it. */
 const UNSEEN = 0.1;
-/** A dark veil on a photo looks like shade, a light one like fog: white letters may need this much more of a veil. */
+/** A dark veil on a photo looks like shade, a light one like fog: it shows by this much more. */
 const FOG = 0.08;
 const WHITE = '#ffffff';
 /** For words beside a cut-out: the lightest gray that reads on white paper, and it still shows on dark squares. */
@@ -109,12 +109,21 @@ function inkOn(grounds: readonly (Ground | null)[], color: string): WordsInk {
   return { color, veil: Math.max(...veils), shades: veils.map((veil) => (veil > 0 ? { strength: readableStrengthFor(veil) } : null)) };
 }
 
-/** The tone of this color nearest to it that reads on all of the ground, or else the one that needs the least veil. */
-function readingTone(grounds: readonly (Ground | null)[], color: Oklch, lightest = 1): WordsInk {
-  const seen = ({ veil }: WordsInk) => Math.max(UNSEEN, veil);
-  return LIGHTNESSES.filter((l) => l <= lightest).sort((one, other) => Math.abs(one - color.l) - Math.abs(other - color.l))
-    .map((l) => inkOn(grounds, hexOf({ ...color, l })))
-    .reduce((best, tone) => (seen(tone) < seen(best) - 0.001 ? tone : best));
+const isLightInk = (color: string) => linearLuma709(...linearOfHex(color)) > LIGHT_INK;
+
+/** How much one sees of the veil that letters of this color need. */
+function seenVeil({ color, veil }: WordsInk): number {
+  if (veil <= UNSEEN) return UNSEEN;
+  return isLightInk(color) ? veil : veil + FOG;
+}
+
+/** This color darker and lighter, the nearest to it first. */
+const tonesOf = (color: Oklch) => LIGHTNESSES.map((l) => ({ l, hex: hexOf({ ...color, l }) }))
+  .sort((one, other) => Math.abs(one.l - color.l) - Math.abs(other.l - color.l));
+
+/** The first of these tones that reads on all of the ground, or else the one whose veil one sees least. */
+function readingTone(grounds: readonly (Ground | null)[], tones: readonly { readonly hex: string }[]): WordsInk {
+  return tones.map(({ hex }) => inkOn(grounds, hex)).reduce((best, tone) => (seenVeil(tone) < seenVeil(best) - 0.001 ? tone : best));
 }
 
 /**
@@ -123,16 +132,17 @@ function readingTone(grounds: readonly (Ground | null)[], color: Oklch, lightest
  */
 export function inkForWords(map: CalmMap, letters: readonly Letters[], chosen: string | null): WordsInk {
   const grounds = letters.map((each) => groundUnder(map, each));
-  if (chosen !== null) {
-    const color = oklchOf(...linearOfHex(chosen));
-    return color.c < COLORFUL ? inkOn(grounds, chosen) : readingTone(grounds, color);
-  }
   const area = ({ lines }: Letters) => lines.reduce((sum, { h, w }) => sum + w * h, 0);
   const largest = grounds[letters.reduce((best, each, index) => (area(each) > area(letters[best]!) ? index : best), 0)];
+  const isDim = Boolean(largest && largest.mean < LIGHT_GROUND);
+  if (chosen !== null) {
+    const color = oklchOf(...linearOfHex(chosen));
+    return color.c < COLORFUL ? inkOn(grounds, chosen) : readingTone(grounds, tonesOf(color).filter(({ hex }) => !isDim || isLightInk(hex)));
+  }
   if (!largest) return inkOn(grounds, ON_ANYTHING);
   const white = inkOn(grounds, WHITE);
-  if (white.veil <= UNSEEN || largest.mean < LIGHT_GROUND) return white;
+  if (isDim || white.veil <= UNSEEN) return white;
   const { c, h } = largest.color;
-  const deep = readingTone(grounds, { l: DEEP.lightness, c: Math.min(DEEP.chroma, c * DEEP.stronger), h }, DEEP.lightness);
-  return deep.veil <= UNSEEN || deep.veil + FOG < white.veil ? deep : white;
+  const deep = readingTone(grounds, tonesOf({ l: DEEP.lightness, c: Math.min(DEEP.chroma, c * DEEP.stronger), h }).filter(({ l }) => l <= DEEP.lightness));
+  return seenVeil(deep) < seenVeil(white) ? deep : white;
 }
