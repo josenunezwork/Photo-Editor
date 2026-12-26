@@ -2466,7 +2466,7 @@ describe('useDocumentLifecycle close ordering', () => {
     const { result } = renderHook(() => useDocumentLifecycle(ports));
 
     await expect(result.current.saveProject()).resolves.toBe(true);
-    expect(showToast).toHaveBeenCalledWith(DOCUMENT_DEPTH_COPY.savedReduced('Deep.gimpshop', 2), 'info');
+    expect(showToast).toHaveBeenCalledWith(DOCUMENT_DEPTH_COPY.savedReduced('deep.gimpshop', 2), 'info');
     // The 16-bit values are in no file, so closing still asks.
     expect(useEditorStore.getState().dirty).toBe(true);
   });
@@ -4031,7 +4031,7 @@ describe('saving to a file chosen in the browser Save dialog', () => {
 
     it.each([
       ['the write fails', fail, 'shared.gimpshop', 'Could not write “shared.gimpshop”. The file you chose may now be empty.'],
-      ['the name is refused', undefined, 'photo.psd', 'does not end in .gimpshop'],
+      ['the name is refused', undefined, 'photo.psd', 'does not end in .gates'],
     ])('unbinds and unsaves it when %s, and closing it asks first', async (_name, write, name, message) => {
       const disk = { bytes: [] as number[] };
       const { ports, result } = await twoTabs(handleOn(disk));
@@ -4154,7 +4154,7 @@ describe('saving to a file chosen in the browser Save dialog', () => {
     expect(useEditorStore.getState().dirty).toBe(false);
   });
 
-  it('writes nothing to a chosen name that is not a .gimpshop file', async () => {
+  it('writes nothing to a chosen name that is not a project file', async () => {
     const file = chosenFile('photo.psd');
     picker.mockResolvedValue(file.handle);
     const { ports, result } = mount();
@@ -4164,6 +4164,6 @@ describe('saving to a file chosen in the browser Save dialog', () => {
     expect(downloadBlob).not.toHaveBeenCalled();
     expect(useEditorStore.getState().dirty).toBe(true);
     expect(ports.documentFileHandlesRef.current.has('source')).toBe(false);
-    expect(ports.showToast).toHaveBeenCalledWith(...failureNotice('“photo.psd” does not end in .gimpshop, so the project was not saved there. The file you chose may now be empty. Your work is still open and unsaved. Save again with a name that ends in .gimpshop.'));
+    expect(ports.showToast).toHaveBeenCalledWith(...failureNotice('“photo.psd” does not end in .gates, so the project was not saved there. The file you chose may now be empty. Your work is still open and unsaved. Save again with a name that ends in .gates.'));
   });
 });

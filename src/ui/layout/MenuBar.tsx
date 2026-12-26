@@ -10,6 +10,7 @@ import { getProjectUndoMenu, subscribeProjectUndoMenu } from '@/ui/projects/proj
 import { projectChangeName } from '@/lib/library/projectChangeNames';
 import { useProjectSteps } from '@/state/projectUndoStack';
 import type { LayeredExportMode } from '@/lib/project/layeredExportWorkflow';
+import { projectSaveAsName } from '@/lib/project/projectFileKinds';
 import type { LayeredExportDialogRequest } from '@/ui/dialogs/useLayeredExportWorkflow';
 import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteSearchSnapshot';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
@@ -283,11 +284,6 @@ function mapDropdownItems(
   });
 }
 
-function projectFileNameDraft(documentName: string): string {
-  const trimmed = documentName.trim() || 'Untitled';
-  return /\.gimpshop$/i.test(trimmed) ? trimmed : trimmed + '.gimpshop';
-}
-
 // ── 3. Command and rendering closure ─────────────────────────────────────────
 
 const NO_DOCUMENT_TABS: readonly DocumentTabSummary[] = [];
@@ -554,7 +550,7 @@ export function MenuBar() {
   const [textLayerLetterSpacing, setTextLayerLetterSpacing] = useState(0);
   const [textLayerLineHeight, setTextLayerLineHeight] = useState(1.25);
   const [textLayerColor, setTextLayerColor] = useState('#f2f2f4');
-  const [saveAsName, setSaveAsName] = useState('Untitled.gimpshop');
+  const [saveAsName, setSaveAsName] = useState(() => projectSaveAsName(null, ''));
   const commandPaletteLauncherRef = useRef<HTMLButtonElement>(null);
   const windowMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const menuTriggerElementsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -1063,7 +1059,7 @@ export function MenuBar() {
     }
 
     saveAsSource.current = actions?.readProjectSaveDestination?.() ?? null;
-    setSaveAsName(savedProjectName ?? projectFileNameDraft(currentDocument.name));
+    setSaveAsName(projectSaveAsName(savedProjectName, currentDocument.name));
     saveAsVisitRef.current += 1;
     setSaveAsVisit(saveAsVisitRef.current);
     setSaveAsDialogOpen(true);

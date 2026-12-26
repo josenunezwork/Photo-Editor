@@ -1,0 +1,9 @@
+{
+  "lane": "mb-u5-newname",
+  "files": [
+    "scripts/catalogue/methodRun.ts",
+    "src/lib/automation/generalImage/methodOutputs.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Only the file name of the editable result changes, from result.gimpshop to result.gates. encodeLocalMethodOutputs before and after the change was run on five synthetic photos (1x9 to 800x600): the PNG and the editable file have the same bytes and SHA-256 each time. methodRun.ts reads the journal of an earlier run under either ending, so a finished photo of a run from before is kept and not made again (methodContinue.test.ts); no pixel, matte or hold is decided there."
+}

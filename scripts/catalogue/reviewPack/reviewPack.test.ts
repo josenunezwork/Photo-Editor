@@ -3,6 +3,7 @@ import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node
 import { dirname, join, resolve } from 'node:path';
 import { unzipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { packageCatalogueRelease } from '../cataloguePackage';
 import { compareCatalogueReleases } from '../catalogueReleaseCompare';
@@ -445,7 +446,7 @@ describe('an agent\'s answers', () => {
   });
 
   it('are kept apart for the owner, photo beside picture, for the first 30 on this computer', async () => {
-    const place = join(here.home, 'Pictures', 'GIMPshop', 'First agent accepts'), names = async () => (await readdir(place)).sort();
+    const place = join(here.home, 'Pictures', APP_SHORT_NAME, 'First agent accepts'), names = async () => (await readdir(place)).sort();
     const suggested = await release(); await suggested.answer((await suggested.pack()).truth);
     const person = await release(); await person.answer((await person.pack()).truth, {}, { kind: 'person', may: true });
     expect(existsSync(place)).toBe(false);

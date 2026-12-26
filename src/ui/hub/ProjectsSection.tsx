@@ -25,6 +25,7 @@ import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { registerUnloadGuard } from '@/lib/platform/unloadGuard';
 import { hasForeignImageExtension } from '@/lib/image/foreignImageFormat';
 import { isRasterImageFileName } from '@/lib/image/openableImageFile';
+import { hasProjectFileExtension } from '@/lib/project/projectFileKinds';
 import type { IngestSource, IngestSummary } from '@/lib/library/bulkIngest';
 import { LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
@@ -372,7 +373,7 @@ function dropProjectNothingReadNotice(summary: IngestSummary): string {
 function isIngestableFileName(name: string): boolean {
   const lower = name.toLowerCase();
   return (
-    lower.endsWith('.gimpshop')
+    hasProjectFileExtension(lower)
     || lower.endsWith('.ora')
     || lower.endsWith('.psd')
     || lower.endsWith('.psb')
