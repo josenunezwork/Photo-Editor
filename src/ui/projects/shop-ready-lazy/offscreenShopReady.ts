@@ -94,12 +94,14 @@ export async function findIn(renderer: Compositor, document: Document, signal: A
 export function createOffscreenShopReady() {
   const renderer = new Compositor(document.createElement('canvas'));
   const bridge: Pick<LayerResourceBridge, 'createLayer' | 'createMask' | 'deleteMask' | 'disposeLayer' | 'installLayerPixelsChecked'
-    | 'replaceLayerPixelsChecked' | 'uploadMask' | 'uploadMaskTopDown'> = {
+    | 'readMaskPixels' | 'replaceLayerPixelsChecked' | 'uploadMask' | 'uploadMaskTopDown'> = {
     createLayer: (layer, fill) => renderer.createLayerTexture(layer, fill),
     createMask: (layer, fill) => renderer.createMask(layer, fill),
     deleteMask: (layerId) => renderer.deleteMaskResource(layerId),
     disposeLayer: (layerId) => renderer.disposeLayerResource(layerId),
     installLayerPixelsChecked: (layer, width, height, pixels) => renderer.installLayerPixelsChecked(layer, width, height, pixels),
+    // The frame cuts the masks of hidden groups and adjustment layers too.
+    readMaskPixels: (layer) => renderer.readMaskPixelsSrgb(layer),
     replaceLayerPixelsChecked: (layer, width, height, pixels) => renderer.replaceLayerPixelsChecked(layer, width, height, pixels),
     uploadMask: (layerId, width, height, data) => { renderer.uploadMaskData(layerId, width, height, data); },
     uploadMaskTopDown: (layerId, width, height, data) => { renderer.uploadMaskDataTopDown(layerId, width, height, data); },
