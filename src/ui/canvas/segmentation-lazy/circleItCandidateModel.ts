@@ -80,6 +80,28 @@ export function circleItRingAlpha8V1(
 }
 
 /**
+ * `plane` for a picture of another size, each pixel from the one at its place. The finder refuses a photo above its limit, so
+ * a larger one is looked at on a smaller copy: the ring goes down to the copy, and what was found comes back up.
+ */
+export function selectionPlaneAtSize<Plane extends Uint8Array | Float32Array>(
+  plane: Plane, width: number, height: number, toWidth: number, toHeight: number,
+): Plane {
+  if (width === toWidth && height === toHeight) return plane;
+  const out = (plane instanceof Float32Array ? new Float32Array(toWidth * toHeight) : new Uint8Array(toWidth * toHeight)) as Plane;
+  const columns = new Uint32Array(toWidth);
+  for (let x = 0; x < toWidth; x += 1) columns[x] = Math.floor((x + 0.5) * width / toWidth);
+  let last = -1;
+  for (let y = 0; y < toHeight; y += 1) {
+    const row = Math.floor((y + 0.5) * height / toHeight);
+    const start = y * toWidth;
+    if (row === last) out.copyWithin(start, start - toWidth, start);
+    else for (let x = 0; x < toWidth; x += 1) out[start + x] = plane[row * width + columns[x]!]!;
+    last = row;
+  }
+  return out;
+}
+
+/**
  * One candidate's hard-mask agreement with the ring. `ring` and `candidate`
  * must be the same length; a mismatch is a caller bug, not a score of zero.
  */

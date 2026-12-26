@@ -144,15 +144,18 @@ export function layerShowsInSelection(document: Document, layerId: string, selec
   return paintPoints(layer, selection).some((points) => showsAt(points.filter((point) => layerStrengthAt(document.layers, layer, point) >= FAINT)));
 }
 
+interface PhotoRun { readonly parts: readonly Layer[]; readonly parentId: string | null; readonly siblings: readonly Layer[]; readonly first: number; readonly last: number }
+
 /**
- * Where a mask that keeps `subject` goes: on the one layer that shows it, or on a new group when the photo is several
- * layers together (a retouch painted above it, an adjustment). Words, shapes and small pictures standing on the photo stay out.
+ * The photo that shows the subject, as siblings from `first` to `last` in the innermost group that holds all its `parts`:
+ * one layer, or several together (a retouch painted above it, an adjustment). Words, shapes and small pictures standing on
+ * the photo stay out. Null where no layer shows the subject.
  */
-export function photoMaskTarget(document: Document, subject: Selection, groupName: string, samePicture: (a: Layer, b: Layer) => boolean): PhotoMaskTargetResult {
+function photoRun(document: Document, subject: Selection): PhotoRun | null {
   const seen = seenLayers(document, subjectPoints(subject));
   let parts = seen.filter(({ layer, share }) => isPicture(layer) && share >= PART).map(({ layer }) => layer);
   if (!parts.length) parts = seen.filter(({ share }) => share >= PART).map(({ layer }) => layer);
-  if (!parts.length) return { status: 'none' };
+  if (!parts.length) return null;
   // Paint anywhere on a layer as large as the photo belongs to the photo, also where the subject is not.
   parts = seen.map(({ layer }) => layer).filter((layer) => parts.includes(layer)
     || (isPicture(layer) && fillsDocument(document, layer) && layerHasPaint(layer)));
@@ -163,12 +166,26 @@ export function photoMaskTarget(document: Document, subject: Selection, groupNam
   const places = lines.map((line) => siblings.findIndex(({ id }) => line.includes(id)));
   const first = Math.min(...places);
   let last = Math.max(...places);
-  // An adjustment right above would change the new background too: white would not stay white.
+  // An adjustment right above would change a new background too: white would not stay white.
   for (let at = last + 1; at < siblings.length; at += 1) {
     const layer = siblings[at]!;
     if (layer.type === 'adjustment' || layer.clipToBelow) last = at;
     else if (layer.type !== 'raster' || !isPicture(layer) || layerHasPaint(layer)) break;
   }
+  return { first, last, parentId, parts, siblings };
+}
+
+/** The layer or group that a change of the subject's look goes right over, or null where no layer shows the subject. */
+export function topOfPhoto(document: Document, subject: Selection): Layer | null {
+  const found = photoRun(document, subject);
+  return found && found.siblings[found.last]!;
+}
+
+/** Where a mask that keeps `subject` goes: on the one layer that shows it, or on a new group when the photo is several layers together. */
+export function photoMaskTarget(document: Document, subject: Selection, groupName: string, samePicture: (a: Layer, b: Layer) => boolean): PhotoMaskTargetResult {
+  const found = photoRun(document, subject);
+  if (!found) return { status: 'none' };
+  const { first, last, parentId, parts, siblings } = found;
   const range = siblings.slice(first, last + 1);
   const locked = range.find((layer) => layerMaskEditLockedReason(document, layer));
   if (locked) return { status: 'locked', name: (lineage(document, locked).find((layer) => layer.locked) ?? locked).name };

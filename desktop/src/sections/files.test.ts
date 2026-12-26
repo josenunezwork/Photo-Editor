@@ -119,7 +119,7 @@ describe('files section: opened files', () => {
   });
 
   it('knows the declared extensions', () => {
-    for (const ext of ['jpg', 'JPEG', 'png', 'webp', 'tif', 'tiff', 'heic', 'heif', 'psd']) expect(hasOpenableExtension(`x.${ext}`)).toBe(true);
+    for (const ext of ['jpg', 'JPEG', 'png', 'webp', 'tif', 'tiff', 'heic', 'heif', 'psd', 'gates', 'gimpshop', 'gatesproject', 'gimpshoproj']) expect(hasOpenableExtension(`x.${ext}`)).toBe(true);
     for (const name of ['x.txt', 'x', '.png', 'x.png.exe']) expect(hasOpenableExtension(name)).toBe(false);
   });
 

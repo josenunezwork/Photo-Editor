@@ -106,8 +106,8 @@ describe('the whole-layer filter worker entry', () => {
     // what is under test is that the entry answers a CLOSED reason and keeps its message loop,
     // not which of the 22 happens to be fragile this month.
     vi.resetModules();
-    vi.doMock('./wholeLayerFilterRegistry', () => ({
-      workerFilterSpec: () => ({ process: () => { throw new Error('secret internal detail'); } }),
+    vi.doMock('./wholeLayerFilterCoreRegistry', () => ({
+      coreWorkerFilterSpec: () => ({ process: () => { throw new Error('secret internal detail'); } }),
     }));
     await import('./wholeLayerFilter.worker');
 
@@ -116,13 +116,13 @@ describe('the whole-layer filter worker entry', () => {
     expect(posted).toHaveLength(1);
     expect(posted[0].message).toEqual({ kind: 'failed', identity: identity(), reason: 'kernel-threw' });
     expect(JSON.stringify(posted[0].message)).not.toContain('secret internal detail');
-    vi.doUnmock('./wholeLayerFilterRegistry');
+    vi.doUnmock('./wholeLayerFilterCoreRegistry');
   });
 
   it('refuses to post pixels when a kernel returns the wrong dimensions', async () => {
     vi.resetModules();
-    vi.doMock('./wholeLayerFilterRegistry', () => ({
-      workerFilterSpec: () => ({ process: () => ({ width: 3, height: 3, data: new Uint8ClampedArray(3 * 3 * 4) }) }),
+    vi.doMock('./wholeLayerFilterCoreRegistry', () => ({
+      coreWorkerFilterSpec: () => ({ process: () => ({ width: 3, height: 3, data: new Uint8ClampedArray(3 * 3 * 4) }) }),
     }));
     await import('./wholeLayerFilter.worker');
 
@@ -130,37 +130,7 @@ describe('the whole-layer filter worker entry', () => {
 
     expect(posted[0].message).toEqual({ kind: 'failed', identity: identity(), reason: 'bad-output' });
     expect(posted[0].transfer).toEqual([]);
-    vi.doUnmock('./wholeLayerFilterRegistry');
-  });
-
-  it('measures photo noise in the worker and transfers the original buffer back without copying', () => {
-    const width = 24;
-    const height = 24;
-    const pixels = new Uint8ClampedArray(width * height * 4);
-    for (let i = 0; i < pixels.length; i += 4) {
-      pixels[i] = (i * 13) & 255;
-      pixels[i + 1] = (i * 29) & 255;
-      pixels[i + 2] = (i * 47) & 255;
-      pixels[i + 3] = 255;
-    }
-    const expectedNoise = encodeNoiseProfile(measurePhotoNoise({ width, height, data: pixels }));
-    const buffer = pixels.buffer;
-
-    deliver({
-      kind: 'measure-noise',
-      identity: identity({ requestId: 11 }),
-      width,
-      height,
-      pixels: buffer,
-    });
-
-    expect(posted).toHaveLength(1);
-    const [reply] = posted;
-    expect(reply.message.kind).toBe('noise-ok');
-    expect(reply.message.identity).toEqual(identity({ requestId: 11 }));
-    expect(reply.message.noise).toBe(expectedNoise);
-    expect(reply.message.pixels).toBe(buffer);
-    expect(reply.transfer).toEqual([buffer]);
+    vi.doUnmock('./wholeLayerFilterCoreRegistry');
   });
 
   it('merges selection coverage inside the worker for single-worker run requests (solid and feathered)', () => {
@@ -228,5 +198,53 @@ describe('the whole-layer filter worker entry', () => {
       coverage: { rect: { x: 4, y: 0, w: 4, h: 2 }, bytes: null },
     });
     expect(posted).toHaveLength(3);
+  });
+});
+
+describe('the photo-layer filter worker entry', () => {
+  beforeEach(async () => {
+    posted.length = 0;
+    vi.resetModules();
+    await import('./photoLayerFilter.worker');
+  });
+
+  it('runs light-repair operations and rejects operations owned by the other worker', () => {
+    deliver({ ...request('photoDehaze'), params: { patchRadius: 7, omega: 0.5, smoothRadius: 24 } });
+    expect(posted).toHaveLength(1);
+    expect(posted[0]!.message.kind).toBe('ok');
+    expect(posted[0]!.transfer).toEqual([posted[0]!.message.pixels]);
+
+    deliver(request('equalizeImage'));
+    expect(posted[1]!.message).toMatchObject({ kind: 'failed', reason: 'unknown-operation' });
+  });
+
+  it('measures photo noise in the worker and transfers the original buffer back without copying', () => {
+    const width = 24;
+    const height = 24;
+    const pixels = new Uint8ClampedArray(width * height * 4);
+    for (let i = 0; i < pixels.length; i += 4) {
+      pixels[i] = (i * 13) & 255;
+      pixels[i + 1] = (i * 29) & 255;
+      pixels[i + 2] = (i * 47) & 255;
+      pixels[i + 3] = 255;
+    }
+    const expectedNoise = encodeNoiseProfile(measurePhotoNoise({ width, height, data: pixels }));
+    const buffer = pixels.buffer;
+
+    deliver({
+      kind: 'measure-noise',
+      identity: identity({ requestId: 11 }),
+      width,
+      height,
+      pixels: buffer,
+    });
+
+    expect(posted).toHaveLength(1);
+    const [reply] = posted;
+    expect(reply.message.kind).toBe('noise-ok');
+    expect(reply.message.identity).toEqual(identity({ requestId: 11 }));
+    expect(reply.message.noise).toBe(expectedNoise);
+    expect(reply.message.pixels).toBe(buffer);
+    expect(reply.transfer).toEqual([buffer]);
   });
 });

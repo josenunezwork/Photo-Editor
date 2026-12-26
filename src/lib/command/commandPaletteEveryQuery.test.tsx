@@ -96,7 +96,7 @@ const SIXTY: ReadonlyArray<readonly [query: string, first: string]> = [
   ['upscale', 'Image > Image Size'],
   ['side by side', 'View > Two Up'],
   ['switch tab', 'Window > Open Documents'],
-  ['print', 'File > Export Image'],
+  ['print', 'File > Print'],
   ['remove person', 'Tools > Healing Brush'],
   ['layers', 'Window > Go to Layers Panel'],
   ['show layers panel', 'Window > Go to Layers Panel'],
@@ -162,6 +162,12 @@ describe('sixty things a person types into Search Commands', () => {
     expect(place('Dark', true)).toBe('Appearance');
     expect(place('Open')).toBe('File');
     expect(place('Open', true)).toBeNull();
+  });
+
+  it('lists New Collage from Photos for collage, grid, layout, side by side and before and after', () => {
+    for (const query of ['collage', 'grid', 'layout', 'side by side', 'before and after']) {
+      expect(rows(query).map((match) => named(match.command)), query).toContain('File > New Collage from Photos');
+    }
   });
 
   it('sends every search-only phrase to a command the menus register', () => {
