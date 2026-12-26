@@ -1185,6 +1185,8 @@ export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTi
    * `replaces` is a text layer whose words it took over, which goes in the same step.
    */
   addShapeWithWords: (made: ShapeWithWords, label: string, selectedLayerId: string, replaces?: string) => Command | null;
+  /** Puts a group of ordinary editable text layers on top as one History step and selects `selectedLayerId`. */
+  addTextGroup: (group: Layer, textLayers: readonly Layer[], label: string, selectedLayerId?: string) => boolean;
   addContactShadow: (source: Document, target: Layer, shadow: ContactShadow) => boolean;
   /**
    * The one anchor the Direct Selection (A) tool has selected on the ACTIVE
@@ -7754,6 +7756,34 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       textLayerCreations.set(command, { before, after, epoch: get().documentReplacementEpoch });
       set({ activeLayerId: selectedLayerId, selectedLayerIds: [selectedLayerId], effectSoloTarget: null, selectedEffectId: null });
       return command;
+    },
+    addTextGroup: (group, textLayers, label, selectedLayerId) => {
+      settleRasterEditsBeforeHistoryMoves();
+      const before = get().document;
+      if (!before || textLayers.length === 0) return false;
+      const targetId = selectedLayerId ?? group.id;
+      const made = [group, ...textLayers];
+      const withMade = (document: Document) => replaceLayers(document, [...document.layers, ...made], targetId);
+      if (!admitDocumentGrowthOrWarn(before, withMade(before))) return false;
+      const dispose = () => { for (const { id } of textLayers) get().resourceBridge?.disposeLayer(id); };
+      try {
+        runDocumentCommand(label, withMade, () => {
+          try {
+            for (const layer of textLayers) get().resourceBridge?.createLayer(layer);
+            for (const layer of textLayers) renderTextLayerPixels(layer);
+          } catch (error) {
+            dispose();
+            throw error;
+          }
+        }, dispose, undefined, undefined, { consumesFreshCanvas: true });
+      } catch (error) {
+        if (error instanceof TextureRefusedError) return false;
+        throw error;
+      }
+      const after = get().document;
+      if (!after || after === before) return false;
+      set({ activeLayerId: targetId, selectedLayerIds: [targetId], effectSoloTarget: null, selectedEffectId: null });
+      return true;
     },
     addContactShadow: (source, target, shadow) => {
       const state = get();

@@ -693,6 +693,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.layer.toggle-selected-layers': { tier: 'reviewed-local', rationale: 'Multi-select visibility; the typed tool addresses one observed layer per call.' },
   'editor.layer.ungroup-layer': { tier: 'agent-run', rationale: 'manage_layer_stack ungroup on one observed unlocked, unmasked group; the editor menu reviews impact and requires UI input.' },
   'editor.layer.vector-path-to-selection': { tier: 'reviewed-local', rationale: 'Requires a human-authored vector path; the harness cannot draw one.' },
+  'editor.layer.words-on-photo': { tier: 'reviewed-local', rationale: 'The person types their words, chooses an arrangement on the photo and drags or sizes the block; an agent can add text layers with its own checked tools.' },
   'editor.preset.fx.beveled-button': { tier: 'agent-run', rationale: 'manage_layer_stack apply-style-preset with presetId beveled-button.' },
   'editor.preset.fx.chrome': { tier: 'agent-run', rationale: 'manage_layer_stack apply-style-preset with presetId chrome.' },
   'editor.preset.fx.embossed': { tier: 'agent-run', rationale: 'manage_layer_stack apply-style-preset with presetId embossed.' },

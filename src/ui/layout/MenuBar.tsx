@@ -131,6 +131,7 @@ import { createOpenFileResult, useCanvasActions } from '@/ui/canvas/CanvasAction
 import { NextStepsStripMount } from '@/ui/canvas/overlay/lazyPhotoControls';
 import { useSizeNews } from '@/lib/shell/anotherSizeState';
 import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
+import { useWordsOnPhotoStore } from '@/ui/dialogs/wordsOnPhoto/wordsOnPhotoStore';
 import {
   openColorRangeDialog as requestColorRangeDialogOpen,
   useColorRangeDialogStore,
@@ -186,7 +187,7 @@ import {
   LayerMaskReviewDialogHost, LayeredExportDialog, MarketplaceBatchDialog, MaskCommandDialog,
   NewGroupDialog, NewGuideDialog, NewLayerDialog, OpenDocumentsHost, PasteAdjustmentsDialog, PreferencesDialog, RecentFilesDialog,
   RenameLayerDialog, RotateImageDialog, SaveProjectAsDialog, SavedSelectionDialog, ShortcutsDialog, SizeOnlyDialog,
-  TextLayerDialog, TrimDialog, prefetchMenuBarDialogs,
+  TextLayerDialog, TrimDialog, WordsOnPhotoDialog, prefetchMenuBarDialogs,
 } from './menuBar/lazyMenuBarDialogs';
 import { MenuBarMenu } from './menuBar/MenuBarMenu';
 import { menuCommandTitle, menuLeafPaletteId } from './menuBar/menuCommandTitle';
@@ -436,6 +437,7 @@ export function MenuBar() {
   // group's mount gate must see it open even though no MenuBar callback runs.
   const savedSelectionDialogMode = useEditorStore((state) => state.savedSelectionDialog);
   const badgePanelOpen = useBadgePanelStore((state) => state.open);
+  const wordsOnPhotoOpen = useWordsOnPhotoStore((state) => state.open);
   const colorRangeDialogOpen = useColorRangeDialogStore((state) => state.open);
   const ungroupAsked = useLayerUngroupQuestion((state) => state.asked);
   const layerMaskReviewVisit = useLayerMaskReviewStore((state) => state.review?.visit ?? null);
@@ -468,6 +470,7 @@ export function MenuBar() {
   const [menuDialogsMounted, setMenuDialogsMounted] = useState(false);
   const [rareDialogsMounted, setRareDialogsMounted] = useState(false);
   const [badgePanelMounted, setBadgePanelMounted] = useState(false);
+  const [wordsOnPhotoMounted, setWordsOnPhotoMounted] = useState(false);
   const [colorRangeDialogMounted, setColorRangeDialogMounted] = useState(false);
   const [canvasDialogOpen, setCanvasDialogOpen] = useState(false);
   const [trimDialogOpen, setTrimDialogOpen] = useState(false);
@@ -606,7 +609,8 @@ export function MenuBar() {
 
   useEffect(() => {
     if (badgePanelOpen) setBadgePanelMounted(true);
-  }, [badgePanelOpen]);
+    if (wordsOnPhotoOpen) setWordsOnPhotoMounted(true);
+  }, [badgePanelOpen, wordsOnPhotoOpen]);
 
   useEffect(() => {
     if (colorRangeDialogOpen) setColorRangeDialogMounted(true);
@@ -2807,6 +2811,7 @@ export function MenuBar() {
         </SeparateSuspense>
       ) : null}
       {badgePanelOpen || badgePanelMounted ? <BadgePanel onOpenChange={useBadgePanelStore.getState().setOpen} open={badgePanelOpen && hasDocument} /> : null}
+      {wordsOnPhotoOpen || wordsOnPhotoMounted ? <WordsOnPhotoDialog onOpenChange={useWordsOnPhotoStore.getState().setOpen} open={wordsOnPhotoOpen && hasDocument} /> : null}
       {rareDialogsVisible ? (
         <SeparateSuspense>
           <EditorHandoffFallbackDialog

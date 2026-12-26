@@ -17,6 +17,8 @@ apply to just those. ⇧⌘> and ⇧⌘< make marked letters larger and smaller;
 
 **Move the words while typing** by holding ⌘ and dragging them. They snap as with the Move tool; with ⌥ held they go anywhere.
 
+**Layer ▸ Words on Photo…** sets a title, an optional second line and a small line in eight ready arrangements on a calm part of the photo, in a readable color, as editable text layers in one group.
+
 ### Read them on any photo
 
 **Readable**, in the tool's settings and in the **Adjust** panel, puts a soft shade around the letters, dark or light, only as

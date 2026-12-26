@@ -62,6 +62,7 @@ export const FilterPreviewHost = retryableSurface(async () => ({ default: (await
 export const RecentFilesDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RecentFilesDialog }), 'Recent Files', 'dialog', { widthClass: 'w-[min(560px,calc(100vw-24px))]', rows: 6, title: 'Open Recent' });
 // Search Commands and the Shape options ask for it through `badgePanelStore`.
 export const BadgePanel = retryableSurface(async () => ({ default: (await import('@/ui/badges/BadgePanel')).BadgePanel }), 'Badges', 'dialog', { widthClass: 'w-[min(380px,calc(100vw-24px))]', rows: 6 });
+export const WordsOnPhotoDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/wordsOnPhoto/WordsOnPhotoDialog')).WordsOnPhotoDialog }), 'Words on Photo', 'dialog', { widthClass: 'w-[min(960px,calc(100vw-24px))]', rows: 8, title: 'Words on Photo' });
 export const ColorRangeDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/ColorRangeDialogHost')).ColorRangeDialogHost }), 'Color Range', 'dialog', { rows: 6 });
 export const SavedSelectionDialog = retryableSurface(async () => ({ default: (await importSavedSelectionDialog()).SavedSelectionDialog }), 'Saved Selection', 'dialog', { title: null });
 // First-use (`menu-rare-lazy/`, not precached, not idle-warmed): no offline path needs these three, so they load
