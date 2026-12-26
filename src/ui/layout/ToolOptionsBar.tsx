@@ -118,7 +118,7 @@ import type { MarqueeAspectRatioPreset, BlurSharpenMode, BrushPressureMode, Dodg
 import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS, type VectorShape } from '@/model/VectorContent';
 import { MAX_ROW_STROKE_WIDTH, isLineShape, nextShapeColors } from '@/lib/vector/nextShapePaint';
 import { maxCornerRadius, rectPathWithRadius, roundedRectOf } from '@/lib/vector/rectCorners';
-import { clearDetachedShapeFrame, detachShapeFrame, framedLayer, useDetachedShapeFrame } from '@/ui/canvas/madeFrame';
+import { changeShapeKind, clearDetachedShapeFrame, framedLayer, useDetachedShapeFrame } from '@/ui/canvas/madeFrame';
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { MIXED_STYLE_MARK_CLASS } from '@/ui/primitives/mixedStyleMark';
 import { useCanvasActions, useInlineTextScope, useInlineTextStyle } from '@/ui/canvas/CanvasActionsContext';
@@ -141,6 +141,9 @@ import { GHOST_OPTION_BUTTON_CLASS, MORE_OWN_LABEL_CLASS, toolOptionsBarCopy } f
 import { movableOptionGroups, nextOverflow, type ToolOptionsGroupId } from './toolOptionsOverflow';
 import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
 import { Badge } from '@/ui/icons/glyphs/badge';
+import { ReadyShapesButton } from './ReadyShapesButton';
+import { armReadyShape, pickedShapeKind, useReadyShapeArm } from './readyShapeArm';
+import { useReadyShapeNumbers } from './useReadyShapeNumbers';
 import { LineHeadsSegment, pathDirection, pathTakesHeads } from './LineHeadsSegment';
 import { MoveSetSize } from './MoveSetPosition';
 import { GradientStrip, gradientModeStops, gradientPreviewStops } from './GradientStrip';
@@ -272,7 +275,8 @@ export function ToolOptionsBar() {
   // layer of several shapes has no one style to show; the Adjust panel edits those one by one.
   const detachedShape = useDetachedShapeFrame();
   useEffect(() => { clearDetachedShapeFrame(); }, [activeTool, activeLayer?.id]);
-  const layerInFrame = useEditorStore(framedLayer);
+  // A new function each time, or the store would give its last answer again when only `detachedShape` has changed.
+  const layerInFrame = useEditorStore((state) => framedLayer(state));
   const framedShape = activeTool === 'shape' && layerInFrame?.vector?.shapes.length === 1 ? layerInFrame.vector.shapes[0]! : null;
   const framedRect = framedShape ? roundedRectOf(framedShape.path) : null;
   const changeFramedShape = (step: string, change: (shape: VectorShape) => VectorShape, keep?: () => void) => {
@@ -283,6 +287,8 @@ export function ToolOptionsBar() {
   const vectorPaint = framedShape ? { fill: framedShape.fill.enabled, stroke: framedShape.stroke.enabled }
     : newVectorPaint(activeTool === 'pen' ? 'pen' : 'shape', options);
   const drawsLine = framedShape ? isLineShape(framedShape) && framedShape.stroke.enabled : activeTool === 'shape' && options.shapeKind === 'line';
+  const readyShapeArmed = useReadyShapeArm((state) => state.armed !== null);
+  const readyShapeNumbers = useReadyShapeNumbers(framedShape, (change, keep) => changeFramedShape(toolOptionsBarCopy.framedShape.steps.ready, change, keep));
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
   const ActiveToolIcon = toolIcons[activeTool];
   const [alignReference, setAlignChoice] = useAlignReference();
@@ -1352,30 +1358,32 @@ export function ToolOptionsBar() {
               items={shapeKindToggleItems()}
               label="Shape kind"
               onValueChange={(value) => {
-                const currentChoice = shapeListChoice(options);
-                if (layerInFrame && value !== currentChoice) detachShapeFrame(layerInFrame.id, currentChoice);
-                else if (detachedShape && value === detachedShape.kind) clearDetachedShapeFrame();
+                changeShapeKind(layerInFrame, pickedShapeKind(shapeListChoice(options)), value);
+                armReadyShape(null);
                 updateToolOptions(shapeListOptions(value));
               }}
-              value={shapeListChoice(options)}
+              value={readyShapeArmed ? '' : shapeListChoice(options)}
             />
           ) : null}
+          {activeTool === 'shape' ? <ReadyShapesButton /> : null}
           {activeTool === 'shape' && document ? (
             <GlyphAction detail={toolOptionsBarCopy.badges.detail} glyph={Badge} label={toolOptionsBarCopy.badges.label} onPress={() => useBadgePanelStore.getState().setOpen(true)} />
           ) : null}
-          {activeTool === 'shape' && shapeKindUsesSides(options.shapeKind) ? (
+          {activeTool === 'shape' && readyShapeNumbers ? readyShapeNumbers.knobs.map(({ label, max, min, start, tooltip, unit }, index) => (
             <SliderField
-              ariaLabel={options.shapeKind === 'star' ? 'Star points' : 'Polygon sides'}
-              defaultValue={VECTOR_POLYGON_DEFAULT_SIDES}
-              label={options.shapeKind === 'star' ? 'Points' : 'Sides'}
-              max={VECTOR_POLYGON_MAX_SIDES}
-              min={VECTOR_POLYGON_MIN_SIDES}
-              onChange={(shapeSides) => updateToolOptions({ shapeSides })}
-              tooltip={options.shapeKind === 'star' ? 'How many points the star gets.' : 'How many sides the regular polygon gets.'}
-              value={options.shapeSides}
+              ariaLabel={label}
+              defaultValue={start}
+              key={`${readyShapeNumbers.of}-${label}`}
+              label={label}
+              max={max}
+              min={min}
+              onChange={(value) => readyShapeNumbers.set(index, value)}
+              onSettle={layerEdit.end}
+              tooltip={tooltip}
+              unit={unit}
+              value={readyShapeNumbers.values[index] ?? start}
             />
-          ) : null}
-          {framedRect ? (
+          )) : framedRect ? (
             <SliderField
               ariaLabel={toolOptionsBarCopy.cornerRadiusLabel}
               unit="px"
@@ -1394,7 +1402,18 @@ export function ToolOptionsBar() {
               tooltip={toolOptionsBarCopy.framedShape.radiusTooltip}
               value={Math.round(framedRect.radius * 10) / 10}
             />
-          ) : activeTool === 'shape' && options.shapeKind === 'rect' ? (
+          ) : activeTool === 'shape' && !readyShapeArmed && shapeKindUsesSides(options.shapeKind) ? (
+            <SliderField
+              ariaLabel={options.shapeKind === 'star' ? 'Star points' : 'Polygon sides'}
+              defaultValue={VECTOR_POLYGON_DEFAULT_SIDES}
+              label={options.shapeKind === 'star' ? 'Points' : 'Sides'}
+              max={VECTOR_POLYGON_MAX_SIDES}
+              min={VECTOR_POLYGON_MIN_SIDES}
+              onChange={(shapeSides) => updateToolOptions({ shapeSides })}
+              tooltip={options.shapeKind === 'star' ? 'How many points the star gets.' : 'How many sides the regular polygon gets.'}
+              value={options.shapeSides}
+            />
+          ) : activeTool === 'shape' && !readyShapeArmed && options.shapeKind === 'rect' ? (
             <SliderField
               ariaLabel={toolOptionsBarCopy.cornerRadiusLabel}
               unit="px"

@@ -9,6 +9,7 @@ import type { ToolId } from '@/model/toolRegistry';
 import { cropOutputRect } from '@/tools/cropGeometry';
 import type { CanvasInteraction } from '@/ui/canvas/hooks/interactionTypes';
 import { activeUnlockedRasterLayer } from '@/ui/canvas/hooks/toolPressBlock';
+import { hitShapeGrip, madeFrame } from '@/ui/canvas/madeFrame';
 import {
   hitCropTarget,
   hitTransformHandle,
@@ -50,6 +51,10 @@ export function hoveredHandle({ activeTool, document, interaction, point, select
     return grip && grip !== 'move' ? { kind: 'crop', grip } : null;
   }
   if (interaction) return null;
+  if (activeTool === 'shape') {
+    const made = madeFrame(document, activeTool, selectedLayerIds ?? [], zoom), grip = made && hitShapeGrip(made, point, zoom);
+    return grip && { kind: 'vector', ref: grip.ref, part: 'radius' };
+  }
   if (activeTool === 'directSelect') {
     const layer = activeLayerOf(document);
     const reach = VECTOR_GRAB_RADIUS_SCREEN_PX / zoom;

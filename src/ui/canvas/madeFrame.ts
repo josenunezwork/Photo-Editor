@@ -2,6 +2,9 @@ import { useSyncExternalStore } from 'react';
 
 import { layerContentCorners, textLayerFrameCorners } from '@/lib/layer/layerContentBounds';
 import { layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
+import { readyShapeDrawings } from '@/lib/vector/readyShapeDrawings';
+import type { ReadyShapeGrip } from '@/lib/vector/readyShapes';
+import { hitCornerGrip } from '@/lib/vector/rectCorners';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { ToolId } from '@/model/toolRegistry';
@@ -27,6 +30,8 @@ export interface FrameMarks {
   readonly sides: readonly number[];
   /** The mark in the middle that moves the shape. */
   readonly middle: boolean;
+  /** A ready shape's own handles, on the photo: a bubble's tail, a star's points. */
+  readonly shapeGrips?: readonly ReadyShapeGrip[];
 }
 
 const ALL_SIDES = [0, 1, 2, 3] as const;
@@ -67,6 +72,13 @@ export function clearDetachedShapeFrame(): void {
   notifyDetach();
 }
 
+/** Another kind is for the next drag, so the shape in its frame steps aside. `from`, picked again, brings the frame back. */
+export function changeShapeKind(framed: Layer | null, from: string, to: string): void {
+  if (framed && to !== from) detachShapeFrame(framed.id, from);
+  else if (detachedShape?.kind === to) clearDetachedShapeFrame();
+}
+
+/** The editor store does not hold which frame was let go, so whoever draws or reads the frame asks here too. */
 export function useDetachedShapeFrame(): DetachedShapeFrame | null {
   return useSyncExternalStore(
     (listener) => { detachListeners.add(listener); return () => { detachListeners.delete(listener); }; },
@@ -88,10 +100,15 @@ export function madeFrame(document: EditorDocument | null, activeTool: ToolId, s
   const corners = layerContentCorners(layer);
   const across = sideLength(corners, 0) * zoom, down = sideLength(corners, 1) * zoom;
   const thin = Math.min(across, down) < THIN_PX && Math.max(across, down) >= THIN_PX * 2;
+  const shapeGrips = layer.vector?.shapes.length === 1 && layer.vector.shapes[0]!.ready
+    ? readyShapeDrawings()?.readyShapeGrips(layer, layer.vector, zoom) ?? [] : [];
   return {
     corners, layer,
-    marks: thin ? { corners: false, sides: across < down ? [0, 2] : [1, 3], middle: false }
-      : { corners: true, sides: ALL_SIDES, middle: Math.min(across, down) >= SMALL_PX },
+    marks: {
+      ...(thin ? { corners: false, sides: across < down ? [0, 2] : [1, 3], middle: false }
+        : { corners: true, sides: ALL_SIDES, middle: Math.min(across, down) >= SMALL_PX }),
+      ...(shapeGrips.length > 0 ? { shapeGrips } : {}),
+    },
   };
 }
 
@@ -101,8 +118,15 @@ export function framedLayer({ activeEditTarget, activeTool, document, quickMaskA
   return quickMaskActive || activeEditTarget?.kind === 'mask' ? null : layerInHand(document, activeTool, selectedLayerIds);
 }
 
+/** The ready shape's own handle here. It lies inside the frame, so it goes before the frame's marks. */
+export function hitShapeGrip({ marks }: MadeFrame, point: LocalPoint, zoom: number): ReadyShapeGrip | null {
+  return hitCornerGrip(marks.shapeGrips ?? [], point, 7 / zoom);
+}
+
 /** What a press here takes hold of; null leaves the press to the tool, which draws or types. */
-export function hitMadeFrame({ corners, layer, marks }: MadeFrame, point: LocalPoint, zoom: number, altKey: boolean): TransformHandle | null {
+export function hitMadeFrame(made: MadeFrame, point: LocalPoint, zoom: number, altKey: boolean): TransformHandle | null {
+  if (hitShapeGrip(made, point, zoom)) return null;
+  const { corners, layer, marks } = made;
   const hit = hitTransformHandle(corners, point, zoom);
   if (hit.kind === 'rotate') {
     const turns = transformRotateHandles(corners, zoom);

@@ -241,8 +241,6 @@ const absent = (what: string, words: string, ...nearest: string[]) => ({ says: `
 export const NO_COMMAND_FOR: ReadonlyArray<{ readonly says: string; readonly nearest: readonly string[]; readonly words: readonly string[]; readonly anywhere?: true }> = [
   { says: 'There is no video editing here; a photo can be exported as a short moving picture. Closest:', nearest: ['File > Export Moving Picture', 'File > Export Image'], anywhere: true,
     words: ['video', 'videos', 'movie', 'slideshow', 'slide show', 'music'] },
-  { says: 'There is no ready shape for this. Build it from simple ones, or draw it with the Pen:', nearest: ['Tools > Shape', 'Tools > Pen'],
-    words: ['speech bubble', 'add speech bubble', 'speech balloon', 'thought bubble', 'heart', 'add heart', 'heart shape'] },
   { says: 'This is not one step here. Its two halves:', nearest: ['Filter > Smooth Skin', 'Filter > High Pass'],
     words: ['frequency separation'] },
   { says: 'Pictures are saved in RGB, not CMYK. Closest:', nearest: ['File > Export Image', 'Image > Selective Color'], words: ['cmyk'], anywhere: true },
