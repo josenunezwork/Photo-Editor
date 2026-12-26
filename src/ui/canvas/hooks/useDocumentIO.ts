@@ -1944,12 +1944,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const opened = await runAsNewDocumentTab(
       title,
       async (transitionToken) => {
-        await openImage(
+        const openPicture = () => openImage(
           file,
           'open',
           { ...options, pasted, confirmDiscard: false, deferPublication: (effect) => publicationEffects.push(effect) },
           transitionToken,
         );
+        if (options.mayHoldLayers) await (await import('./layeredFile')).openWithLayers(file, { compositorRef, openPicture, setLoadedDocument, transitionToken });
+        else await openPicture();
       },
       {
         origin: pasted ? undefined : { kind: 'opened-file', name: file.name },
@@ -1964,7 +1966,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     );
     return opened;
 
-  }, [openImage, runAsNewDocumentTab, showToast]);
+  }, [compositorRef, openImage, runAsNewDocumentTab, setLoadedDocument, showToast]);
 
   /**
    * CR9 § 3A — the transient lease, made independent of what opened the tab.
@@ -2221,6 +2223,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           recordRecent: false,
           executionGateAlreadyOwned: true,
           allowTextureLimitResize: options.allowTextureLimitResize === true,
+          // The smaller copy a person agreed to is one picture.
+          mayHoldLayers: options.allowTextureLimitResize !== true,
           preserveHubOnOpen: options.preserveHubOnOpen,
         },
         true,

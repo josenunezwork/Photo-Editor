@@ -14,6 +14,7 @@ import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type { LibraryDocumentRef, SnapshotFidelity, LibraryProject } from '@/lib/library/types';
 import { METHOD_CLIPPED_CONTACT } from '@/lib/automation/generalImage/methodLocalFraming';
 import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
+import { LayersLeftOutError } from '@/lib/project/layersLeftOut';
 import {
   OPEN_PROJECTS_FOR_STORAGE,
   StorageFullError,
@@ -535,7 +536,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         const sizeLimited = error instanceof TextureLimitError || error instanceof Error && (/texture limit/i.test(error.message) || /device supports up to [\d,]+ px per side/i.test(error.message));
         const message = quota?.message ?? (error instanceof Error && error.message === PROJECT_LINKED_COPY.full
           ? COPY.noteCapacityFull
-          : error instanceof Error && (error.message === ASK_SET_COPY.changed || KEEP_REFUSALS.has(error.message) || isUnreadableProjectRefusal(error) || isPhotoWriteRefusalNote(error.message)) ? error.message
+          : error instanceof Error && (error.message === ASK_SET_COPY.changed || KEEP_REFUSALS.has(error.message) || error instanceof LayersLeftOutError || isUnreadableProjectRefusal(error) || isPhotoWriteRefusalNote(error.message)) ? error.message
             : sizeLimited ? COPY.smallerVersionMeaning(COPY.deviceSizeLimit) : COPY.noteSaveFailed);
         if (isStillCurrent()) {
           if (quota) actions.showToast?.(quota.message, 'error', {

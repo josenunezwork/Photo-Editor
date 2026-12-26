@@ -8,15 +8,40 @@ import { initializeCanvas, writePsd } from 'ag-psd';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { photoshopImageSourceData, psdLayerInfo, writeTiff } from '@/../scripts/bench/compat/writers';
+import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 import { readTiffPhotoshopLayersFromFile } from '@/lib/image/tiffLayers';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import { LAYERS_LEFT_OUT_MESSAGE } from '@/lib/project/layersLeftOut';
 import type { ParsedPhotoshopDocument } from '@/lib/project/photoshop';
+import type { Document as EditorDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
+import { makeSingleLayerDocument } from '@/test/factories';
+import { createOffscreenPhotos } from '@/ui/projects/give-edit-lazy/offscreenGiveEdit';
+import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
+import { createOffscreenShopReady } from '@/ui/projects/shop-ready-lazy/offscreenShopReady';
+import { PROJECT_SHOP_READY_COPY } from '@/ui/projects/shop-ready-lazy/projectShopReadyCopy';
 import { useDocumentIO, useDocumentLifecycle, type DocumentIOPorts, type DocumentLifecyclePorts } from './useDocumentIO';
+
+const standIn = vi.hoisted(() => ({ renderer: {}, file: null as File | null }));
+vi.mock('@/engine/Compositor', () => ({ Compositor: vi.fn(function Compositor() { return standIn.renderer; }) }));
+vi.mock('@/lib/library/linkedSource', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/library/linkedSource')>(),
+  readLinkedFile: async () => ({ ok: true, file: standIn.file }) }));
+// A layered file decoded like a photo comes out as one flat picture.
+vi.mock('@/lib/image/open', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/image/open')>(),
+  decodeToDocument: async () => ({ document: makeSingleLayerDocument(), warning: null }) }));
+vi.mock('@/lib/selection/subjectSelection', async () => {
+  const { SUBJECT_SELECTION_COPY } = await import('@/lib/selection/subjectSelectionCopy');
+  return { createSubjectSelection: ({ notify }: { notify: (message: string) => void }) => ({
+    select: async () => { notify(SUBJECT_SELECTION_COPY.noSubject); }, isUnsure: () => false, dispose: () => undefined }) };
+});
 
 // The compatibility corpus is procedural (scripts/bench/compat/makeCorpus.ts), not photo data.
 const fixture = (name: string) => new Uint8Array(readFileSync(join(import.meta.dirname, '../../../../tests/fixtures/compat', name)));
 const layeredBytes = fixture('tiff-photoshop-layers.tif');
 const flatBytes = fixture('tiff-rgba8-lzw.tif');
+/** Its layers are there, but the reader refuses them. */
+const damagedBytes = layeredBytes.slice();
+damagedBytes.set([0x4d, 0x49, 0x42, 0x38], Buffer.from(damagedBytes).indexOf('8BIMLayr', 0, 'latin1'));
 // Node's File: jsdom's Blob has no `arrayBuffer`, which every real browser has.
 const tiff = (bytes: Uint8Array, name: string) => new NodeFile([new Uint8Array(bytes)], name, { type: 'image/tiff' }) as unknown as File;
 
@@ -54,6 +79,39 @@ function ioPorts(maxTextureSize: number) {
   return { ports, openImage, openPhotoshop };
 }
 
+const createRenderer = () => ({
+  caps: { maxTextureSize: 4096 },
+  resources: {
+    disposeAll: vi.fn(), uploadMaskDataTopDown: vi.fn(), documentResourceIds: vi.fn(), hydrateLayerResource: vi.fn(), isLayerResourcePaged: () => false,
+    pageLayerResource: vi.fn().mockResolvedValue(true), rememberDocumentResourceIds: vi.fn(), residentLayerResourceIds: () => [],
+  },
+  uploadPixelsToLayer: vi.fn(), disposeLayerResource: vi.fn(), invalidate: vi.fn(), invalidateLayerCache: vi.fn(),
+});
+
+function lifecyclePorts(compositor: object, captureRecentAsset = vi.fn()): DocumentLifecyclePorts {
+  return {
+    activeDocumentTabIdRef: { current: 'tab' }, activeSpatialContentAwareFillLeaseRef: { current: null },
+    activeSpatialDocumentIsolationRef: { current: null }, captureRecentAssetRef: { current: captureRecentAsset },
+    latestRecentCaptureTokensRef: { current: new Map() }, activeRecentCaptureTokensRef: { current: new Set() },
+    recentCapturePredecessorsRef: { current: new WeakMap() }, recentCaptureStatesRef: { current: new Map() },
+    closeLoadedProjectLayers: vi.fn(), compositorRef: { current: compositor },
+    confirmDiscardIfNeeded: vi.fn().mockResolvedValue(true), deferHeavyWorkRef: { current: new Set() }, dirtyRef: { current: false },
+    documentTabsRef: { current: [createEmptyDocumentTab('tab')] }, documentFileHandlesRef: { current: new Map() },
+    documentFileHandleDocumentsRef: { current: new Map() }, saveInFlightRef: { current: new Set() },
+    fileInputRef: { current: null }, filePickerModeRef: { current: 'open' }, inlineTextEditRef: { current: null },
+    interactionRef: { current: null }, liquifyRef: { current: null }, moveRef: { current: null },
+    cloneRef: { current: null }, strokeRef: { current: null },
+    // A .tif is never a Photoshop name: only the reader's layers may take this path.
+    isPhotoshop: () => false,
+    normalizeProjectFileName: (name: string) => name,
+    remapImportedProjectIds: (document: ParsedPhotoshopDocument['document']) => ({
+      document, sourceLayerIdByRuntimeId: new Map(document.layers.map((layer) => [layer.id, layer.id])),
+    }),
+    setCloseDocumentRequest: vi.fn(), showToast: vi.fn(), sourceDocumentDraftIsActive: () => false,
+    sourceDocumentEditIsActive: () => false, tabOperationBusyRef: { current: false }, tabTransitionRef: { current: false },
+  } as unknown as DocumentLifecyclePorts;
+}
+
 describe('editor File > Open / drop of a TIFF with Photoshop layers', () => {
   it('routes a layered TIFF to the layered open with the reader\'s layers', async () => {
     const { ports, openImage, openPhotoshop } = ioPorts(4096);
@@ -71,11 +129,9 @@ describe('editor File > Open / drop of a TIFF with Photoshop layers', () => {
   });
 
   it('opens flat exactly as before: a flat TIFF, a damaged layer block, a place, and a too-large document', async () => {
-    const damaged = layeredBytes.slice();
-    damaged.set([0x4d, 0x49, 0x42, 0x38], Buffer.from(damaged).indexOf('8BIMLayr', 0, 'latin1'));
     const cases: { file: File; mode: 'open' | 'place'; maxTextureSize: number }[] = [
       { file: tiff(flatBytes, 'scan.tif'), mode: 'open', maxTextureSize: 4096 },
-      { file: tiff(damaged, 'poster.tif'), mode: 'open', maxTextureSize: 4096 },
+      { file: tiff(damagedBytes, 'poster.tif'), mode: 'open', maxTextureSize: 4096 },
       { file: tiff(layeredBytes, 'poster.tif'), mode: 'place', maxTextureSize: 4096 },
       // 240x160: the flat path can resize to a 128 texture limit; the layered open would refuse.
       { file: tiff(layeredBytes, 'poster.tif'), mode: 'open', maxTextureSize: 128 },
@@ -121,36 +177,11 @@ describe('editor File > Open / drop of a TIFF with Photoshop layers', () => {
     expect(layered).not.toBeNull();
     const photoshop = await import('@/lib/project/photoshop');
     const parse = vi.spyOn(photoshop, 'parsePhotoshopBuffer');
-    const uploadPixelsToLayer = vi.fn();
-    const compositor = {
-      caps: { maxTextureSize: 4096 },
-      resources: { disposeAll: vi.fn(), uploadMaskDataTopDown: vi.fn() },
-      uploadPixelsToLayer, disposeLayerResource: vi.fn(),
-    };
+    const compositor = createRenderer();
     const captureRecentAsset = vi.fn();
     const rememberRecentFile = vi.spyOn(useEditorStore.getState(), 'rememberRecentFile');
     const deferred: (() => void)[] = [];
-    const ports = {
-      activeDocumentTabIdRef: { current: 'tab' }, activeSpatialContentAwareFillLeaseRef: { current: null },
-      activeSpatialDocumentIsolationRef: { current: null }, captureRecentAssetRef: { current: captureRecentAsset },
-      latestRecentCaptureTokensRef: { current: new Map() }, activeRecentCaptureTokensRef: { current: new Set() },
-      recentCapturePredecessorsRef: { current: new WeakMap() }, recentCaptureStatesRef: { current: new Map() },
-      closeLoadedProjectLayers: vi.fn(), compositorRef: { current: compositor },
-      confirmDiscardIfNeeded: vi.fn().mockResolvedValue(true), deferHeavyWorkRef: { current: new Set() }, dirtyRef: { current: false },
-      documentTabsRef: { current: [] }, documentFileHandlesRef: { current: new Map() },
-      documentFileHandleDocumentsRef: { current: new Map() }, saveInFlightRef: { current: new Set() },
-      fileInputRef: { current: null }, filePickerModeRef: { current: 'open' }, inlineTextEditRef: { current: null },
-      interactionRef: { current: null }, liquifyRef: { current: null }, moveRef: { current: null },
-      cloneRef: { current: null }, strokeRef: { current: null },
-      // A .tif is never a Photoshop name: only the reader's layers may take this path.
-      isPhotoshop: () => false,
-      normalizeProjectFileName: (name: string) => name,
-      remapImportedProjectIds: (document: ParsedPhotoshopDocument['document']) => ({
-        document, sourceLayerIdByRuntimeId: new Map(document.layers.map((layer) => [layer.id, layer.id])),
-      }),
-      setCloseDocumentRequest: vi.fn(), showToast: vi.fn(), sourceDocumentDraftIsActive: () => false,
-      sourceDocumentEditIsActive: () => false, tabOperationBusyRef: { current: false }, tabTransitionRef: { current: false },
-    } as unknown as DocumentLifecyclePorts;
+    const ports = lifecyclePorts(compositor, captureRecentAsset);
     const { result } = renderHook(() => useDocumentLifecycle(ports));
 
     // Without the reader's layers a .tif never reaches the layered open.
@@ -159,7 +190,7 @@ describe('editor File > Open / drop of a TIFF with Photoshop layers', () => {
 
     await result.current.openPhotoshop(file, { recordRecent: true, deferPublication: (effect) => deferred.push(effect) }, undefined, layered!.parsed);
     expect(parse).not.toHaveBeenCalled();
-    expect(uploadPixelsToLayer).toHaveBeenCalledTimes(2);
+    expect(compositor.uploadPixelsToLayer).toHaveBeenCalledTimes(2);
     const installed = useEditorStore.getState().document!;
     expect(installed.layers.map((layer) => layer.name)).toEqual(['Chart', 'Hidden red']);
     expect(installed).toMatchObject({ name: 'poster', width: 240, height: 160 });
@@ -168,4 +199,22 @@ describe('editor File > Open / drop of a TIFF with Photoshop layers', () => {
     expect(rememberRecentFile).toHaveBeenCalledWith('poster.tif', 'image');
     expect(captureRecentAsset).toHaveBeenCalledWith('poster.tif', 'image', undefined);
   });
+});
+
+const linkedPhoto = { id: 'c', title: 'poster', layerCount: 2, source: { kind: 'folder', grantId: 'f'.repeat(32), path: 'poster.tif' } } as LibraryDocumentRef;
+/** Every way a project's photo is changed and saved without a person opening its file: why it refuses one, and the photo it reads to be saved. */
+const ways: [string, string, (file: File) => Promise<EditorDocument>][] = [
+  ['Give This Edit', LAYERS_LEFT_OUT_MESSAGE, async (file) => (await (await createOffscreenPhotos()).open(linkedPhoto, file)).document],
+  ['Make Shop-Ready', PROJECT_SHOP_READY_COPY.reasons.layered, async (file) => {
+    standIn.file = file;
+    return (await createOffscreenShopReady().find(linkedPhoto, new AbortController().signal)).document;
+  }],
+  ['The tab that recorded steps and Keep in Ask borrow', LAYERS_LEFT_OUT_MESSAGE, (file) => renderHook(() => useDocumentLifecycle(lifecyclePorts(standIn.renderer)))
+    .result.current.withTransientImageDocument(file, async () => useEditorStore.getState().document!)],
+];
+
+it.each(ways)('%s keeps the layers of a linked file, or saves no copy of it', async (_way, refusal, read) => {
+  standIn.renderer = createRenderer();
+  expect((await read(tiff(layeredBytes, 'poster.tif'))).layers.map((layer) => layer.name)).toEqual(['Chart', 'Hidden red']);
+  await expect(read(tiff(damagedBytes, 'poster.tif')).then((document) => saveProjectEdit('project', linkedPhoto, document, {} as never))).rejects.toThrow(refusal);
 });
