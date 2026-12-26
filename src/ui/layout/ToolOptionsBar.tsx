@@ -1238,6 +1238,7 @@ export function ToolOptionsBar() {
           readableControl: inlineTextStyle || selectedTextLayer
             ? <ReadableTextOption draft={inlineTextStyle !== null} layerId={inlineTextScope?.layerId ?? selectedTextLayer?.id} readable={readable} text={inlineTextStyle ?? selectedTextLayer?.text} /> : null,
           styleMenu: <TextStyleMenu active={textStyleWorn} custom={customTextStylePresets} document={document} layer={selectedTextLayer}
+            onClose={inlineTextStyle ? () => actions?.focusInlineText?.() : undefined}
             onPick={applyTextToolStylePreset} words={options.textContent} />,
         }) : null}
 

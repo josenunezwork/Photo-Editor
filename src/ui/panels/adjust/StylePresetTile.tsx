@@ -46,7 +46,7 @@ export function StylePresetTile({ ariaLabel, label, lockedReason, onApply, onDel
       </span>
       <span
         aria-hidden="true"
-        className="block truncate px-0.5 pt-1 text-center text-[11px] leading-4 text-secondary transition-colors duration-150 ease-pro group-focus-visible/tile:text-primary group-hover/preset:text-primary"
+        className="block truncate pt-1 text-center text-[10.5px] leading-4 tracking-[-0.01em] text-secondary transition-colors duration-150 ease-pro group-focus-visible/tile:text-primary group-hover/preset:text-primary"
       >
         {label}
       </span>

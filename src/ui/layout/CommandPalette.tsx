@@ -880,7 +880,7 @@ export function CommandPalette({
                         </span>
                         <span className="mt-1 min-h-[32px] text-[11px] leading-4 text-secondary">{suggestion.rationale}</span>
                         <span className="mt-auto flex w-full items-center justify-between gap-2 pt-2 text-[11px] text-muted">
-                          <span className="truncate">{suggestion.command.group}</span>
+                          <span className="truncate">{suggestion.edits === 'text' ? 'Layer' : suggestion.command.group}</span>
                           {suggestion.command.shortcut ? (
                             <kbd className="numeric shrink-0 rounded bg-elevated px-1 py-0.5 leading-none">
                               {shortcutGlyphLabel(suggestion.command.shortcut)}

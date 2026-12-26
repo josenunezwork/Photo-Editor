@@ -353,8 +353,7 @@ export function useInlineTextBox({ editRef, inputRef, onStyleRefused, onUndoPlac
           nextColor = judged.text.color;
           nextReadable = judged.readable;
         } else if (wantsAutoColor) {
-          const verdict = sampleJudge(inkBox, DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, LARGE_LETTERS_GAP);
-          if (verdict) nextColor = verdict.dark ? DEFAULT_FOREGROUND_COLOR : DEFAULT_BACKGROUND_COLOR;
+          nextColor = newTextColor(inkBox, sampleJudge);
         }
         if (nextColor === initialColor && sameReadableText(nextReadable, initialReadable)) return;
         const reink = (snap: typeof current) => ({ ...snap, currentText: { ...snap.currentText, color: nextColor }, readable: nextReadable });

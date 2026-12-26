@@ -2875,10 +2875,13 @@ function TextEditorSection({
           <Tooltip content={READABLE_TEXT_COPY.hint} side="bottom">
             <span className="shrink-0"><Switch checked={readable !== null} disabledReason={locked ? textPlacementCopy.unlockToStyle : undefined} label={READABLE_TEXT_COPY.label} onChange={readableText.toggle} /></span>
           </Tooltip>
-          {readable ? <div className="min-w-0 flex-1">
-            <Slider ariaLabel={READABLE_TEXT_COPY.strengthLabel} label="" disabled={locked} max={100} min={0}
-              onChange={readableText.setStrength} onCommit={readableText.end} value={readable.strength} valueText={readable.strength.toString() + '%'} />
-          </div> : null}
+          {readable ? <>
+            <div className="min-w-0 flex-1">
+              <Slider ariaLabel={READABLE_TEXT_COPY.strengthLabel} label="" disabled={locked} max={100} min={0}
+                onChange={readableText.setStrength} onCommit={readableText.end} value={readable.strength} valueText={readable.strength.toString() + '%'} />
+            </div>
+            <span aria-hidden="true" className="numeric w-8 shrink-0 text-right text-[11px] text-secondary">{readable.strength}%</span>
+          </> : null}
         </div>
         {readableText.notNeeded
           ? <p className="text-[11px] leading-4 text-secondary">{READABLE_TEXT_COPY.notNeeded}</p>
