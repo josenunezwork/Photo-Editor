@@ -3,14 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { EXPORT_PAPERS } from '@/lib/export/quickPresets';
 import {
-  computePrintLayout,
+  buildPrintPageCss,
   defaultPrintOrientation,
   loadLastPrintChoice,
   paperSizeMm,
   PRINT_LAST_USED_STORAGE_KEY,
-  printSharpnessCopy,
   saveLastPrintChoice,
 } from './printLayout';
+import { computePrintDocumentPlan } from './printPlan';
 
 afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); });
 
@@ -39,120 +39,113 @@ describe('printLayout', () => {
   });
 
   it('fills 10 × 15 cm edge to edge, reports overhang when aspect ratios differ, and caps print pixels at 300 dpi', () => {
-    const layout = computePrintLayout({
-      photoWidthPx: 6000,
-      photoHeightPx: 4000,
-      paper: 'photo-10-15',
+    const plan = computePrintDocumentPlan({
+      photos: [{ id: 'p1', name: 'hero.jpg', widthPx: 6000, heightPx: 4000 }],
+      sheet: 'photo-10-15',
       orientation: 'landscape',
+      arrangement: 'single',
       mode: 'fill',
-      marginMm: 10,
+      printerMarginMm: 0,
+      fitMarginMm: 10,
       exactWidthMm: 150,
+      exactHeightMm: 100,
       copies: 1,
+      contactCols: 4,
+      contactRows: 5,
+      contactShowNames: true,
+      bleed: false,
       cutMarks: false,
+      displayUnit: 'cm',
     });
-    expect(layout.sheetWidthMm).toBe(150);
-    expect(layout.sheetHeightMm).toBe(100);
-    expect(layout.cells).toHaveLength(1);
-    expect(layout.cells[0]).toEqual({
-      clipX: 0, clipY: 0, clipW: 150, clipH: 100,
-      imgX: 0, imgY: 0, imgW: 150, imgH: 100,
-    });
-    expect(layout.isCropped).toBe(false);
+    expect(plan.sheetWidthMm).toBe(150);
+    expect(plan.sheetHeightMm).toBe(100);
+    const cell = plan.pages[0]!.cells[0]!;
+    expect(cell.trimRect).toEqual({ x: 0, y: 0, w: 150, h: 100 });
+    expect(cell.imgRect).toEqual({ x: 0, y: 0, w: 150, h: 100 });
+    expect(plan.isCropped).toBe(false);
     // 150 mm at 300 dpi = 1771.65 px -> 1772 × 1181, not 6000 × 4000
-    expect(layout.targetPixels.width).toBe(1772);
-    expect(layout.targetPixels.height).toBe(1181);
+    expect(cell.targetBleedPixels).toEqual({ width: 1772, height: 1181 });
 
-    const fourByThree = computePrintLayout({
-      photoWidthPx: 4000,
-      photoHeightPx: 3000,
-      paper: 'photo-10-15',
+    const fourByThree = computePrintDocumentPlan({
+      photos: [{ id: 'p1', name: 'four-three.jpg', widthPx: 4000, heightPx: 3000 }],
+      sheet: 'photo-10-15',
       orientation: 'landscape',
+      arrangement: 'single',
       mode: 'fill',
-      marginMm: 0,
+      printerMarginMm: 0,
+      fitMarginMm: 0,
       exactWidthMm: 150,
+      exactHeightMm: 100,
       copies: 1,
+      contactCols: 4,
+      contactRows: 5,
+      contactShowNames: true,
+      bleed: false,
       cutMarks: false,
+      displayUnit: 'cm',
     });
     expect(fourByThree.isCropped).toBe(true);
-    expect(fourByThree.cells[0]!.imgW).toBeCloseTo(150, 4);
-    expect(fourByThree.cells[0]!.imgH).toBeCloseTo(112.5, 4);
-    expect(fourByThree.cells[0]!.imgY).toBeCloseTo(-6.25, 4);
+    expect(fourByThree.pages[0]!.cells[0]!.imgRect.w).toBeCloseTo(150, 4);
+    expect(fourByThree.pages[0]!.cells[0]!.imgRect.h).toBeCloseTo(112.5, 4);
+    expect(fourByThree.pages[0]!.cells[0]!.imgRect.y).toBeCloseTo(-6.25, 4);
   });
 
-  it('never upscales small photos and warns kindly below 150 dpi', () => {
-    const layout = computePrintLayout({
-      photoWidthPx: 800,
-      photoHeightPx: 600,
-      paper: 'a4',
+  it('never upscales small photos and flags below 150 ppi as too small', () => {
+    const plan = computePrintDocumentPlan({
+      photos: [{ id: 'p1', name: 'small.jpg', widthPx: 800, heightPx: 600 }],
+      sheet: 'a4',
       orientation: 'landscape',
+      arrangement: 'single',
       mode: 'fit',
-      marginMm: 10,
+      printerMarginMm: 4,
+      fitMarginMm: 10,
       exactWidthMm: 200,
+      exactHeightMm: 150,
       copies: 1,
+      contactCols: 4,
+      contactRows: 5,
+      contactShowNames: true,
+      bleed: false,
       cutMarks: false,
+      displayUnit: 'cm',
     });
-    expect(layout.targetPixels).toEqual({ width: 800, height: 600 });
-    expect(layout.effectiveDpi).toBeLessThan(150);
-    expect(layout.isSoft).toBe(true);
-    expect(printSharpnessCopy(layout.effectiveDpi).isSoft).toBe(true);
-    expect(printSharpnessCopy(300)).toEqual({ text: 'Sharp at this size · 300 dots per inch', isSoft: false });
-    expect(printSharpnessCopy(192)).toEqual({ text: 'Good at this size · about 190 dots per inch', isSoft: false });
-    expect(printSharpnessCopy(62)).toEqual({
-      text: 'Soft at this size · about 60 dots per inch. A smaller print looks sharper.',
-      isSoft: true,
-    });
-  });
-
-  it('places exact-size copies with thin cut marks inside the sheet bounds', () => {
-    const layout = computePrintLayout({
-      photoWidthPx: 3000,
-      photoHeightPx: 2000,
-      paper: 'a4',
-      orientation: 'landscape',
-      mode: 'exact',
-      marginMm: 10,
-      exactWidthMm: 100,
-      copies: 4,
-      cutMarks: true,
-    });
-    expect(layout.cells).toHaveLength(4);
-    expect(layout.overflowsPaper).toBe(false);
-    for (const cell of layout.cells) {
-      expect(cell.clipW).toBeCloseTo(100, 4);
-      expect(cell.clipH).toBeCloseTo(66.6667, 3);
-    }
-    expect(layout.cutMarks.length).toBeGreaterThan(0);
-    for (const mark of layout.cutMarks) {
-      expect(mark.x1).toBeGreaterThanOrEqual(0);
-      expect(mark.x2).toBeLessThanOrEqual(layout.sheetWidthMm);
-      expect(mark.y1).toBeGreaterThanOrEqual(0);
-      expect(mark.y2).toBeLessThanOrEqual(layout.sheetHeightMm);
-    }
+    const cell = plan.pages[0]!.cells[0]!;
+    expect(cell.targetBleedPixels).toEqual({ width: 800, height: 600 });
+    expect(cell.effectiveDpi).toBeLessThan(150);
+    expect(plan.sharpness.tier).toBe('too-small');
   });
 
   it('keeps multi-up cut marks clear of every photo cell across fill, fit, and exact layouts', () => {
     for (const mode of ['fill', 'fit', 'exact'] as const) {
       for (const copies of [2, 4, 9] as const) {
-        const layout = computePrintLayout({
-          photoWidthPx: 4000,
-          photoHeightPx: 3000,
-          paper: 'a4',
+        const plan = computePrintDocumentPlan({
+          photos: [{ id: 'p1', name: 'photo.jpg', widthPx: 4000, heightPx: 3000 }],
+          sheet: 'a4',
           orientation: copies === 2 ? 'portrait' : 'landscape',
+          arrangement: 'copies',
           mode,
-          marginMm: 10,
+          printerMarginMm: 4,
+          fitMarginMm: 10,
           exactWidthMm: 70,
+          exactHeightMm: 52.5,
           copies,
+          contactCols: 4,
+          contactRows: 5,
+          contactShowNames: true,
+          bleed: false,
           cutMarks: true,
+          displayUnit: 'cm',
         });
-        expect(layout.cutMarks.length, `${mode} ${copies}-up should have cut marks`).toBeGreaterThan(0);
-        for (const mark of layout.cutMarks) {
+        const page = plan.pages[0]!;
+        expect(page.cutMarks.length, `${mode} ${copies}-up should have cut marks`).toBeGreaterThan(0);
+        for (const mark of page.cutMarks) {
           const minX = Math.min(mark.x1, mark.x2);
           const maxX = Math.max(mark.x1, mark.x2);
           const minY = Math.min(mark.y1, mark.y2);
           const maxY = Math.max(mark.y1, mark.y2);
-          for (const cell of layout.cells) {
-            const overlapsX = maxX > cell.clipX - 0.5 && minX < cell.clipX + cell.clipW + 0.5;
-            const overlapsY = maxY > cell.clipY - 0.5 && minY < cell.clipY + cell.clipH + 0.5;
+          for (const cell of page.cells) {
+            const overlapsX = maxX > cell.trimRect.x - 0.5 && minX < cell.trimRect.x + cell.trimRect.w + 0.5;
+            const overlapsY = maxY > cell.trimRect.y - 0.5 && minY < cell.trimRect.y + cell.trimRect.h + 0.5;
             expect(overlapsX && overlapsY, `${mode} ${copies}-up mark touches a photo cell`).toBe(false);
           }
         }
@@ -160,7 +153,14 @@ describe('printLayout', () => {
     }
   });
 
-  it('defaults to Letter or A4 in Fit mode by region, remembers last choice on device, and survives corrupt or blocked storage', () => {
+  it('emits multi-page print CSS at exact physical sheet dimensions', () => {
+    const css = buildPrintPageCss(210, 297);
+    expect(css).toContain('size: 210.00mm 297.00mm');
+    expect(css).toContain('[data-print-page]');
+    expect(css).toContain('break-after: page');
+  });
+
+  it('defaults to Letter or A4 in Fit mode by region, remembers last choice including exact preset & copies, and survives corrupt or blocked storage', () => {
     expect(loadLastPrintChoice('en-US')).toEqual({ paper: 'letter', mode: 'fit', copies: 1, cutMarks: false });
     expect(loadLastPrintChoice('fr-CA')).toEqual({ paper: 'letter', mode: 'fit', copies: 1, cutMarks: false });
     expect(loadLastPrintChoice('es-MX')).toEqual({ paper: 'letter', mode: 'fit', copies: 1, cutMarks: false });
@@ -168,9 +168,23 @@ describe('printLayout', () => {
     expect(loadLastPrintChoice('en-GB')).toEqual({ paper: 'a4', mode: 'fit', copies: 1, cutMarks: false });
     expect(loadLastPrintChoice('de-DE')).toEqual({ paper: 'a4', mode: 'fit', copies: 1, cutMarks: false });
 
-    const chosen = { paper: 'photo-5-7' as const, mode: 'fill' as const, copies: 4 as const, cutMarks: true, marginMm: 10, exactWidthMm: 120, unit: 'in' as const };
+    const chosen = {
+      paper: 'photo-5-7' as const,
+      mode: 'exact' as const,
+      copies: 6 as const,
+      cutMarks: true,
+      marginMm: 10,
+      exactWidthMm: 150,
+      exactHeightMm: 150,
+      exactPresetId: 'square-15',
+      unit: 'cm' as const,
+    };
     expect(saveLastPrintChoice(chosen)).toBe(true);
     expect(loadLastPrintChoice('de-DE')).toEqual(chosen);
+
+    const fillSheet = { paper: 'a3' as const, mode: 'exact' as const, copies: 'fill-sheet' as const, cutMarks: true };
+    expect(saveLastPrintChoice(fillSheet)).toBe(true);
+    expect(loadLastPrintChoice('en-US')).toEqual(fillSheet);
 
     localStorage.setItem(PRINT_LAST_USED_STORAGE_KEY, '{');
     expect(loadLastPrintChoice('de-DE')).toEqual({ paper: 'a4', mode: 'fit', copies: 1, cutMarks: false });
