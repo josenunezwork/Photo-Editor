@@ -51,7 +51,7 @@ const TOOLS: Readonly<Record<HandTool, true | null>> = { paint: true, tint: true
 const FIELDS: Readonly<Record<HandField, object | null>> = {
   seen: SEEN, area: { type: 'boolean' }, hold: { type: 'string', enum: ['edge', 'line', 'none'] }, size: { type: 'number' }, soft: { type: 'number' },
   amount: { type: 'number' }, color: { type: 'string' }, even: { type: 'boolean' }, from: numbers(2), taper: numbers(2), corners: { type: 'boolean' },
-  pen: { type: 'string', enum: HAND_PENS }, write: { type: 'string', maxLength: HAND_LIMITS.letters }, hand: { type: 'string', enum: HANDWRITINGS }, sign: { type: 'string', enum: HAND_SIGNS },
+  pen: { type: 'string', enum: HAND_PENS }, write: { type: 'string' }, hand: { type: 'string', enum: HANDWRITINGS }, sign: { type: 'string', enum: HAND_SIGNS },
 };
 const given = <T>(list: Readonly<Record<string, T | null>>) => Object.entries(list).filter((one): one is [string, T] => one[1] !== null);
 const GIVEN_TOOLS: readonly unknown[] = given(TOOLS).map(([tool]) => tool);
@@ -59,13 +59,14 @@ const STROKE = {
   type: 'object', additionalProperties: false, required: ['tool', 'path'],
   properties: {
     tool: { type: 'string', enum: GIVEN_TOOLS },
-    path: { type: 'array', minItems: 1, maxItems: MOST_POINTS, items: { type: 'array', minItems: 2, maxItems: 3, items: { type: 'number' } } },
+    // No longest length here nor for the strokes or the words to write: Google refuses a form that counts far, and `readHandAnswer` counts anyway.
+    path: { type: 'array', minItems: 1, items: { type: 'array', minItems: 2, maxItems: 3, items: { type: 'number' } } },
     ...Object.fromEntries(given(FIELDS)),
   },
 };
 
 /** The same in words: a model hears it before it answers, and again when an answer goes beyond it. */
-export const HAND_GIVEN = `"tool" is one of ${GIVEN_TOOLS.join(', ')}. A stroke may have ${Object.keys(STROKE.properties).join(', ')}, and nothing else, with at most ${MOST_POINTS} points in its path.`;
+export const HAND_GIVEN = `"tool" is one of ${GIVEN_TOOLS.join(', ')}. A stroke may have ${Object.keys(STROKE.properties).join(', ')}, and nothing else, with at most ${MOST_POINTS} points in its path. There may be ${HAND_LIMITS.strokes} strokes.`;
 
 export const HAND_ANSWER_TOOL = 'answer_by_hand';
 
@@ -81,9 +82,9 @@ export function handAnswerTool(step: HandStep): OpenAiAutomationFunctionTool {
         action: { type: 'string', enum: [...actions] },
         ...(strokes ? {
           seen: SEEN,
-          strokes: { type: 'array', minItems: 1, maxItems: HAND_LIMITS.strokes, items: STROKE },
+          strokes: { type: 'array', minItems: 1, items: STROKE },
           lines: {
-            type: 'array', maxItems: HAND_LIMITS.strokes,
+            type: 'array',
             items: { type: 'object', additionalProperties: false, required: ['say', 'strokes'], properties: { say: { type: 'string', maxLength: MOST_WORDS }, strokes: { type: 'array', items: { type: 'integer' } } } },
           },
         } : {}),
@@ -107,11 +108,17 @@ export function handWords(value: unknown, wish: string): string | null {
 
 const same = (a: HandSeen, b: HandSeen) => a.box.every((v, i) => v === b.box[i]) && a.size.every((v, i) => v === b.size[i]);
 
-/** The picture a stroke's points were read from: the one it names, or the only one there was. */
-function seenOf(raw: unknown, shown: readonly HandSeen[], known: readonly HandSeen[]): HandSeen | null {
+/**
+ * The picture a stroke's points were read from: the one it names, or the only one there was. A model that was shown a
+ * thing in two halves counts on across them: a frame of its own is as good while it lies on the photo and is not distorted.
+ */
+function seenOf(raw: unknown, shown: readonly HandSeen[], photo: Size): HandSeen | null {
   if (raw === undefined) return shown.every((seen) => same(seen, shown[0]!)) ? shown[0] ?? null : null;
   const named = readExactDataRecord(raw, { required: ['box', 'size'] }), box = named && readDenseDataArray(named.box, 4), size = named && readDenseDataArray(named.size, 2);
-  return known.find((seen) => box?.length === 4 && size?.length === 2 && seen.box.every((v, i) => v === box[i]) && seen.size.every((v, i) => v === size[i])) ?? null;
+  if (box?.length !== 4 || size?.length !== 2 || ![...box, ...size].every((v) => typeof v === 'number' && Number.isFinite(v))) return null;
+  const [x, y, w, h] = box as [number, number, number, number], [across, down] = size as [number, number];
+  if (w < 1 || h < 1 || across < 1 || down < 1 || x < -2 || y < -2 || x + w > photo.width + 2 || y + h > photo.height + 2) return null;
+  return Math.abs(Math.log((across / w) / (down / h))) < 0.03 ? { box: [x, y, w, h], size: [across, down] } : null;
 }
 
 function readLines(raw: unknown, count: number, wish: string): readonly HandAnswerLine[] {
@@ -135,12 +142,9 @@ function readPlace(raw: unknown, { box, size }: HandSeen, photo: Size): HandRect
   return placeWithin({ x: box[0] + x! * kx, y: box[1] + y! * ky, w: w! * kx, h: h! * ky }, photo);
 }
 
-/**
- * Reads an answer. `shown` are the pictures of this question, `known` all pictures of this wish: a stroke kept from an
- * earlier try still names the picture that it was placed in.
- */
-export function readHandAnswer(raw: unknown, step: HandStep, { photo, shown, known = shown, wish }: {
-  readonly photo: Size; readonly shown: readonly HandSeen[]; readonly known?: readonly HandSeen[]; readonly wish: string;
+/** Reads an answer. `shown` are the pictures of this question. */
+export function readHandAnswer(raw: unknown, step: HandStep, { photo, shown, wish }: {
+  readonly photo: Size; readonly shown: readonly HandSeen[]; readonly wish: string;
 }): { readonly answer: HandAnswer } | { readonly wrong: string } {
   const actions: readonly string[] = HAND_ACTIONS[step], outer = readExactDataRecord(raw, { required: ['action'], optional: ['seen', 'strokes', 'lines', 'places'] });
   if (!outer || typeof outer.action !== 'string' || !actions.includes(outer.action)) return { wrong: `"action" is one of ${actions.join(', ')}, with nothing in the answer that the tool does not name.` };
@@ -152,12 +156,10 @@ export function readHandAnswer(raw: unknown, step: HandStep, { photo, shown, kno
   if (outer.action !== 'strokes') return { answer: { action: outer.action as 'unfit' | 'good' | 'first' | 'second' } };
   const list = readDenseDataArray(outer.strokes, HAND_LIMITS.strokes), strokes: Record<string, unknown>[] = [];
   if (!list?.length) return { wrong: `"strokes" is a list of 1 to ${HAND_LIMITS.strokes} strokes.` };
-  // Points without a picture's size may also be meant in pixels of the photo itself, as the hand reads them everywhere.
-  const pictures = [...known, { box: [0, 0, photo.width, photo.height], size: [photo.width, photo.height] } as const];
   for (const [index, one] of list.entries()) {
-    const own = one !== null && typeof one === 'object' ? one as Record<string, unknown> : {}, seen = seenOf(own.seen ?? outer.seen, shown, pictures);
+    const own = one !== null && typeof one === 'object' ? one as Record<string, unknown> : {}, seen = seenOf(own.seen ?? outer.seen, shown, photo);
     if (!GIVEN_TOOLS.includes(own.tool) || !Object.keys(own).every((name) => Object.hasOwn(STROKE.properties, name))) return { wrong: `Stroke ${index + 1} goes beyond what you may use. ${HAND_GIVEN}` };
-    if (!seen) return { wrong: `Stroke ${index + 1}: "seen" is not one of the pictures you were shown. Copy it from the picture that you read its points from.` };
+    if (!seen) return { wrong: `Stroke ${index + 1}: "seen" does not fit the photo. Copy it from the picture that you read its points from.` };
     strokes.push({ ...own, seen });
   }
   const input: HandPlanInput = { strokes }, read = readHandPlan(input, photo);

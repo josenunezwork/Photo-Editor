@@ -38,8 +38,8 @@ export function placesOf(strokes: readonly HandStroke[], photo: Size): readonly 
     places.splice(near.b, 1);
     places[near.a] = near.joined;
   }
-  // One long thing, a cable across the whole photo, is looked at piece by piece.
-  const [only] = places, pieces = places.length === 1 ? Math.min(HAND_PLACES, Math.ceil(long(only!) / FULL_SIZE)) : 1;
+  // One long thing, a cable across the whole photo, is looked at piece by piece. An outline is not: halves of it say little.
+  const [only] = places, pieces = places.length === 1 && !strokes.some((stroke) => stroke.area) ? Math.min(HAND_PLACES, Math.ceil(long(only!) / FULL_SIZE)) : 1;
   if (only && pieces > 1) {
     const step = long(only) / pieces, across = only.w >= only.h;
     return Array.from({ length: pieces }, (_, i) => placeWithin(across ? { ...only, x: only.x + step * i, w: step } : { ...only, y: only.y + step * i, h: step }, photo));

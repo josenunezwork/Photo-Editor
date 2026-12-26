@@ -3,7 +3,7 @@ import type { HandLook } from '@/lib/hand/look';
 import type { HandReport } from '@/lib/hand/play';
 import { rectAround, type HandRect } from '@/lib/hand/shape';
 import type { HandAgreement, HandRefusal } from './handAgreement';
-import { readHandAnswer, type HandAnswer, type HandAnswerLine, type HandPlanInput, type HandSeen, type HandStep } from './handAnswer';
+import { readHandAnswer, type HandAnswer, type HandAnswerLine, type HandPlanInput, type HandStep } from './handAnswer';
 import { handColors } from './handColors';
 import { placesOf } from './handPlaces';
 import { handRequest, type HandTold } from './handPrompt';
@@ -49,7 +49,7 @@ export async function runHandWish({ wish, change = null, ports, signal, onStage,
   /** New strokes are on the photo. */
   readonly onTry: (strokes: HandTry, reports: readonly HandReport[]) => void;
 }): Promise<HandWishEnd> {
-  const { photo, agreement } = ports, known: HandSeen[] = change?.strokes.input.strokes.map((stroke) => stroke.seen as HandSeen) ?? [], done: HandWishEnd = { code: 'done' };
+  const { photo, agreement } = ports, done: HandWishEnd = { code: 'done' };
   const ended = (why: Extract<HandWishEnd, { code: 'ended' }>['why']): HandWishEnd => ({ code: 'ended', why: signal.aborted ? 'cancelled' : why });
 
   const seat = async (shows: string, box: HandRect | null, strokes: boolean): Promise<Seat | null> => { const look = await ports.look(box, strokes, signal); return look && { shows, look }; };
@@ -62,9 +62,8 @@ export async function runHandWish({ wish, change = null, ports, signal, onStage,
     const urls = await ports.pictures(shown.map((one) => one.look));
     if (!urls) return { refused: 'invalid-request' };
     const pictures = shown.map((one, i) => ({ shows: one.shows, seen: one.look.seen, url: urls[i]! }));
-    known.push(...pictures.map((picture) => picture.seen));
     const turn = await agreement.ask(purpose, handRequest(agreement.model, { step, wish, photo, pictures, ...(change ? { asked: change.wish } : {}), ...more }), signal);
-    return 'refused' in turn ? turn : readHandAnswer(turn.answer, step, { photo, shown: pictures.map((picture) => picture.seen), known, wish });
+    return 'refused' in turn ? turn : readHandAnswer(turn.answer, step, { photo, shown: pictures.map((picture) => picture.seen), wish });
   };
   /** Each place of these strokes, before and after them, and what the app measured there. */
   const compare = async ({ input, plan }: HandTry, reports: readonly HandReport[], strengths?: readonly number[]) => {
