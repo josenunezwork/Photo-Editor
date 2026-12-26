@@ -403,6 +403,7 @@ const STRAY_SOURCE_HOMES = [
   ['menu-rare-dialogs', 'src/lib/shell/askPhotoOpenCopy.ts'],
   ['project-record', 'src/lib/automation/project/decide/standingChoices.ts'],
   ['project-automation', 'src/ui/automation/applyRecordedSteps/projectAutomationSelection.ts'],
+  ['agent-image-kernels', 'src/engine/ops/areaLevels.ts'],
   ['agent-leaf', 'src/lib/automation/core/modelOperationRanges.ts'],
   ['agent-leaf', 'src/lib/platform/host/appPageOrigin.ts'],
   ['catalogue-check', 'src/lib/hosted/localPrivacy.ts'],
