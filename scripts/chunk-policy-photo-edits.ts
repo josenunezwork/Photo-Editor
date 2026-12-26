@@ -152,6 +152,21 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
   ],
+  // Layer ▸ Add QR Code…: its window, what draws the codes, and what reads the finished code back.
+  'menu-rare-codes': [
+    'src/lib/codes/barcodes.ts',
+    'src/lib/codes/codeLetters.ts',
+    'src/lib/codes/codeProblem.ts',
+    'src/lib/codes/codeReader.ts',
+    'src/lib/codes/codeVector.ts',
+    'src/lib/codes/qrEncode.ts',
+    'src/ui/dialogs/codes/CodeDialog.tsx',
+    'src/ui/dialogs/codes/CodeOnPhoto.tsx',
+    'src/ui/dialogs/codes/codeCopy.ts',
+    'src/ui/dialogs/codes/codePlace.ts',
+    'src/ui/dialogs/codes/readCodeLogo.ts',
+    'src/ui/dialogs/codes/useCodeCheck.ts',
+  ],
   // File ▸ Passport or ID Photo…: its window, and what looks at the photo.
   'menu-rare-passport': [
     'src/lib/export/passportChecks.ts',

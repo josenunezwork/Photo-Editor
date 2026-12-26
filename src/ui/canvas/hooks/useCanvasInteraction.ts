@@ -220,6 +220,7 @@ import {
   cancelledCropDragRect,
   isZoomClick,
   clickedOneOfSeveral,
+  codeLayerAtDocumentPoint,
   lassoPressIsClick,
   pressMovesSelection,
   selectionMoveDelta,
@@ -254,6 +255,7 @@ import { clipboardPasteErrorMessage, useCanvasKeyboardInteraction } from './useC
 import { isCanvasToolTarget } from './useCanvasPointerBoundary';
 import { cropCoversPhoto, cropFrameAtRest, cropTargetAt } from './useCropPreviewEntry';
 import { useCropPutAway } from './useCropPutAway';
+import { useCodeDialogStore } from '@/ui/dialogs/codeDialogStore';
 import { PEN_HOVER_CURSOR, penPathTarget, pressPenOnPath, writeContinuedPath } from './penPathTarget';
 import { showsPenPath, usePenPutAway } from './usePenPutAway';
 import { strokeHasStrength, useSelectionLimitNotice } from './useSelectionLimitNotice';
@@ -3948,8 +3950,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       ? { ...style.line, ...(toolOptions.shapeLineHeads === 'none' ? {} : { heads: toolOptions.shapeLineHeads }) }
       : style.stroke;
 
-    const ready = toolOptions.shapeKind === 'line' ? null : armedReadyShapePath(rect);
-    if (ready) { useEditorStore.getState().addPathLayer(ready.path, { fill: style.fill, stroke: style.stroke }, ready.name, ready.ready); return; }
+    const picked = toolOptions.shapeKind === 'line' ? null : armedReadyShapePath(rect);
+    if (picked) {
+      const { name, ...drawn } = picked;
+      useEditorStore.getState().addVectorLayer({ shapes: [{ id: createId('shape'), ...drawn, fill: style.fill, stroke: style.stroke }] }, name, 'Add shape layer');
+      return;
+    }
     useEditorStore.getState().addShapeLayer(
       toolOptions.shapeKind,
       { x: rect.x, y: rect.y, w: rect.w, h: rect.h },
@@ -4731,6 +4737,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (layer) {
+      return;
+    }
+
+    const code = codeLayerAtDocumentPoint(document, docPoint);
+    if (code) {
+      moveRef.current = null;
+      if (!refuseLocked(code)) {
+        useEditorStore.getState().setActiveLayer(code.id);
+        useCodeDialogStore.getState().openEdit(code.id);
+      }
+      event.preventDefault();
       return;
     }
 

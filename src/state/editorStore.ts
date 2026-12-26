@@ -181,6 +181,7 @@ import type { ContactShadow } from '@/lib/layer/contactShadow';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import type { ShapeWithWords } from '@/model/shapeWithWords';
 import { growShapeLayer, planNewShapeLayer, planRasterizedShape } from '@/lib/vector/shapeSourcePlan';
+import { openCodeLogos } from '@/lib/vector/codeLogo';
 import { decimatePolyline, flattenVectorPath, renderVectorToPixels, vectorPaintBounds } from '@/lib/vector/vector';
 import { reconcileAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { SHAPE_LAYER_NAMES } from '@/lib/vector/vectorLayer';
@@ -191,7 +192,6 @@ import {
   type VectorContent,
   type VectorFill,
   type VectorPath,
-  type VectorReadyShape,
   type VectorShapeKind,
   type VectorStroke,
 } from '@/model/VectorContent';
@@ -1180,17 +1180,16 @@ export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice
     rect: { x: number; y: number; w: number; h: number },
     options: { sides?: number; cornerRadius?: number; fill: VectorFill; stroke: VectorStroke },
   ) => void;
-  /**
-   * False when the path was not added: the person has been told why, and the caller still holds the path.
-   * `name` is a ready shape's, which its layer takes; `ready` keeps its editable parameters beside its normal path.
-   */
-  addPathLayer: (path: VectorPath, style: { fill: VectorFill; stroke: VectorStroke }, name?: string, ready?: VectorReadyShape) => boolean;
+  /** False when the path was not added: the person has been told why, and the caller still holds the path. */
+  addPathLayer: (path: VectorPath, style: { fill: VectorFill; stroke: VectorStroke }) => boolean;
   /**
    * Puts a group with its live shape and text on top of everything as one History step, and selects `selectedLayerId`.
    * Null when there was no room. `cancelTextLayerCreation` takes the step back while nothing came after it.
    * `replaces` is a text layer whose words it took over, which goes in the same step.
    */
   addShapeWithWords: (made: ShapeWithWords, label: string, selectedLayerId: string, replaces?: string) => Command | null;
+  /** Puts shapes made elsewhere on top as one layer and one History step. False when they are not right, or there was no room. */
+  addVectorLayer: (content: VectorContent, baseName: string, label: string) => boolean;
   /** Puts a group with its live texts on top of everything as one History step, and selects it. False when there was no room. */
   addTextGroup: (group: Layer, textLayers: readonly Layer[], label: string) => boolean;
   addContactShadow: (source: Document, target: Layer, shadow: ContactShadow) => boolean;
@@ -5484,6 +5483,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       settleRasterEditsBeforeDocumentIsReplaced();
       assertDocumentReplacementAllowed(options?.isolationToken, options?.transitionToken);
       const installedDocument = documentWithActiveLayerInvariant(document);
+      if (installedDocument) void openCodeLogos(installedDocument.layers);
       if (!installedDocument && options?.initialSavedSelections?.length) throw new Error(SAVED_SELECTION_METADATA_COPY.hydrationOwnership);
       if (options?.initialSavedSelections !== undefined && (!options.transitionToken
         || options.transitionToken !== activeDocumentTransition?.token || activeDocumentTransition.phase !== 'running')) {
@@ -7717,17 +7717,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       insertVectorLayer(content, kind === 'line' && options.stroke.heads ? 'Arrow' : SHAPE_LAYER_NAMES[kind], 'Add shape layer');
     },
-    addPathLayer: (path, style, name, ready) => {
-      const content = validateVectorContent({
-        shapes: [{ id: createId('shape'), path, fill: style.fill, stroke: style.stroke, ...(ready ? { ready } : {}) }],
-      });
-
-      if (!content) {
-        return false;
-      }
-
+    addPathLayer: (path, style) => get().addVectorLayer({ shapes: [{ id: createId('shape'), path, fill: style.fill, stroke: style.stroke }] }, 'Path', 'Add path layer'),
+    addVectorLayer: (made, baseName, label) => {
+      const content = validateVectorContent(made);
+      if (!content) return false;
       try {
-        return insertVectorLayer(content, name ?? 'Path', name ? 'Add shape layer' : 'Add path layer');
+        return insertVectorLayer(content, baseName, label);
       } catch (error) {
         // The graphics card had no room, and the notice has said so.
         if (error instanceof TextureRefusedError) return false;

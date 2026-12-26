@@ -47,3 +47,5 @@ export const PhotoMerge = glyph('photo-merge', box(2.25, 5.75, 11.5, 8, 1.75) + 
 export const LayerStyle = glyph('layer-style', box(2.25, 2.25, 8.5, 8.5, 1.75), 'M12.5 5a2 2 0 0 1 2 2V11.5a3 3 0 0 1-3 3H7a2 2 0 0 1-2-2H10.25A2.25 2.25 0 0 0 12.5 10.25Z');
 export const ContactShadow = glyph('contact-shadow', disc(8, 6, 3.75), 'M2.25 13.5a5.75 1.25 0 1 0 11.5 0a5.75 1.25 0 1 0-11.5 0Z');
 export const AlignLayers = glyph('align-layers', 'M2.25 1.75V14.25' + box(5.25, 2.75, 8.5, 3.5, 1), box(4.5, 9, 6.5, 5, 1.5));
+/** Three corner eyes and a few modules: a QR code. */
+export const QrCode = glyph('qr-code', box(2.25, 2.25, 4.25, 4.25, 0.75) + box(9.5, 2.25, 4.25, 4.25, 0.75) + box(2.25, 9.5, 4.25, 4.25, 0.75) + 'M9.75 9.75h1.5v1.5h-1.5ZM12.25 12.25h1.5v1.5h-1.5ZM12.25 9.75h1.5M9.75 12.25v1.5');

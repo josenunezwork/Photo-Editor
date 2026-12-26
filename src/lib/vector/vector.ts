@@ -11,6 +11,7 @@ import {
   type VectorStroke,
 } from '@/model/VectorContent';
 
+import { paintCodeLogo } from './codeLogo';
 import { headedLines, LINE_HEAD_REACH } from './lineHeads';
 
 /** One flattened subpath: a polyline approximation of its bezier geometry. */
@@ -956,6 +957,8 @@ export function renderVectorToPixels(
   for (const shape of content.shapes) {
     paintShape(ctx, shape, scratchFor);
   }
+
+  paintCodeLogo(ctx, content);
 
   ctx.globalAlpha = 1;
   // `getImageData` allocates a fresh buffer nothing else holds, so it is returned as it is; a second

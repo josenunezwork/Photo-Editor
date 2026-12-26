@@ -147,6 +147,9 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Layer > Add Badge', 'Tool Options > Draw Arrow', 'Layer > Add Text Layer'], [
     'number', 'step', 'step number', 'numbered step', 'add number', 'numbered circle', 'circle with number', 'number in circle',
     'annotate', 'annotation', 'annotations', 'callout', 'label', 'add label']],
+  [['Layer > Add QR Code'], [
+    'qr', 'qr code', 'qrcode', 'add qr', 'make qr', 'qr maker', 'wifi qr', 'wi-fi qr', 'vcard',
+    'barcode', 'bar code', 'add barcode', 'ean', 'ean-13', 'ean13', 'upc', 'upc-a', 'upca', 'code 128', 'code128', 'price tag code']],
   [['Tools > Shape', 'Tool Options > Draw Arrow', 'Layer > Add Badge'], ['highlight', 'highlight area', 'highlight something', 'highlight button', 'point out', 'point at', 'mark', 'mark up', 'markup', 'draw frame', 'frame around']],
   [['Image > Canvas Size'], ['expand image', 'expand photo', 'extend image', 'extend photo', 'uncrop', 'outpaint', 'outpainting', 'zoom out photo', 'border', 'borders', 'polaroid', 'passe partout', 'letterbox', 'square with white', 'fit square', 'no crop square']],
   [['Edit > Content-Aware Fill', 'Window > Ask'], ['generative fill', 'ai fill', 'generative expand', 'inpaint', 'inpainting', 'generate image', 'ai image', 'fill in']],
@@ -234,8 +237,6 @@ const absent = (what: string, words: string, ...nearest: string[]) => ({ says: `
 export const NO_COMMAND_FOR: ReadonlyArray<{ readonly says: string; readonly nearest: readonly string[]; readonly words: readonly string[]; readonly anywhere?: true }> = [
   { says: 'There is no video editing here; a photo can be exported as a short moving picture. Closest:', nearest: ['File > Export Moving Picture', 'File > Export Image'], anywhere: true,
     words: ['video', 'videos', 'movie', 'slideshow', 'slide show', 'music'] },
-  { says: 'There is no code maker. A code saved as a picture can be placed:', nearest: ['File > Place as Layer'], anywhere: true,
-    words: ['qr', 'qr code', 'qrcode', 'barcode', 'bar code'] },
   { says: 'This is not one step here. Its two halves:', nearest: ['Filter > Smooth Skin', 'Filter > High Pass'],
     words: ['frequency separation'] },
   { says: 'Pictures are saved in RGB, not CMYK. Closest:', nearest: ['File > Export Image', 'Image > Selective Color'], words: ['cmyk'], anywhere: true },
