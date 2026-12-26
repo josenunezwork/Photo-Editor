@@ -383,38 +383,3 @@ export function filterHistoryLabel(
   const suffix = hidden > 0 ? `${shown.join(', ')}, +${hidden.toString()} more` : shown.join(', ');
   return `${baseLabel} (${suffix})`;
 }
-
-/** Reads a number parameter, falling back to the table default. Total by construction. */
-export function numberParam(
-  method: string,
-  params: EditorCommandParameters,
-  name: string,
-): number {
-  const value = params[name];
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  const fallback = WHOLE_LAYER_FILTER_PARAMS[method]?.defaults[name];
-  return typeof fallback === 'number' ? fallback : 0;
-}
-
-/** Reads a boolean parameter, falling back to the table default. */
-export function booleanParam(
-  method: string,
-  params: EditorCommandParameters,
-  name: string,
-): boolean {
-  const value = params[name];
-  if (typeof value === 'boolean') return value;
-  return WHOLE_LAYER_FILTER_PARAMS[method]?.defaults[name] === true;
-}
-
-/** Reads an enum parameter, falling back to the table default. */
-export function enumParam(
-  method: string,
-  params: EditorCommandParameters,
-  name: string,
-): string {
-  const value = params[name];
-  if (typeof value === 'string' && value.length > 0) return value;
-  const fallback = WHOLE_LAYER_FILTER_PARAMS[method]?.defaults[name];
-  return typeof fallback === 'string' ? fallback : '';
-}
