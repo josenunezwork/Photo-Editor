@@ -5,7 +5,7 @@
  */
 
 import { Compositor } from '@/engine/Compositor';
-import { getPreset, instantiateOpPresetNodes, opPresetInstanceKey } from '@/engine/ops/presets';
+import { getPreset, instantiateOpPresetNodes, loadCustomPresets, opPresetInstanceKey } from '@/engine/ops/presets';
 import { createAdjustmentNode, hasOp } from '@/engine/ops/registry';
 import { loadLookPhotoAdaptation } from '@/lib/shell/lookPhotoAdaptationLoader';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
@@ -38,10 +38,18 @@ function asLeft(nodes: readonly AdjustmentNode[], parts: readonly RecordedLookPa
   });
 }
 
+/** One of the app's Looks, or a saved one. */
+const lookOf = (presetId: string) => getPreset(presetId) ?? loadCustomPresets().find((entry) => entry.id === presetId);
+
+/** Whether the step's Look was deleted, or was saved on another device. Opening the photo would not help then. */
+export function isRecordedLookMissing(step: RecordedEffectStepV1): boolean {
+  return step.type === 'apply-look-preset' && !lookOf(step.presetId);
+}
+
 /** The step's adjustments as the editor puts them on a photo; a Look is fitted to the photo it lands on. */
 async function nodesOf(step: RecordedEffectStepV1, gl: Compositor, photo: Document, look: RecordedLookLeftV1 | undefined): Promise<AdjustmentNode[]> {
   if (step.type === 'apply-look-preset') {
-    const preset = getPreset(step.presetId);
+    const preset = lookOf(step.presetId);
     if (!preset) return [];
     const { lookPhotoAdaptation } = await loadLookPhotoAdaptation();
     // One key for every photo, so grain and other chance patterns are the same each time a photo is drawn.

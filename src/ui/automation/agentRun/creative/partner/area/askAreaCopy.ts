@@ -10,7 +10,7 @@ export const ASK_AREA_COPY = Object.freeze({
   pointToolTooltip: 'Click an object to change just that part',
   brushTool: 'Brush on Photo',
   brushToolShort: 'Brush',
-  brushToolTooltip: 'Brush over a part to change just that part. Or click an object on the photo; click it again for all of it.',
+  brushToolTooltip: 'Brush over a part to change just that part. Or click an object on the photo; click it again for more or less of it.',
   /** Why Point and Brush are unavailable, said in their tooltip and accessible name. */
   toolsWaitForFinder: 'Finding the object you clicked; Brush is back in a moment',
   toolsWaitForTyping: 'Finish typing, then mark an area',
@@ -60,6 +60,8 @@ export const ASK_AREA_COPY = Object.freeze({
   menuRemove: 'Remove object',
   /** Said for a removal that could not tell the thing from its ground and filled the marked area instead. */
   filled: 'Filled the area from what’s around it.',
+  /** The same removal in the bar, the kept line and History. */
+  filledName: 'Filled the area',
   menuRecolor: 'Recolor',
   menuBlur: 'Blur',
   menuCutOut: 'Cut Out',

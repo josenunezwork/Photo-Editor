@@ -180,6 +180,15 @@ describe('the last look at a found subject', () => {
     expect(wrong).toBeLessThan(80 * 130 * 0.03);
   });
 
+  it('gives a dog back the head that contrast left out, with the patch on it that has the colour of the sand', async () => {
+    const w = 320, h = 240, sand = [140, 104, 76], fur = (x: number, y: number) => (x * 5 + y * 3) % 13, head = (x: number, y: number) => Math.hypot(x - 206, y - 72) < 28;
+    const body = (x: number, y: number) => Math.hypot((x - 160) / 60, (y - 124) / 38) < 1 || (y >= 130 && y < 206 && [120, 152, 186].some(at => x >= at && x < at + 15)), dog = (x: number, y: number) => body(x, y) || head(x, y);
+    const photo = scene(w, h, (x, y) => dog(x, y) && !(y < 60 && x >= 197 && x < 215) ? [190 + fur(x, y), 122 + fur(x, y), 54] : dog(x, y) || y >= 90 + x / 6 ? sand : y < 60 ? [236, 214, 196] : [170, 170, 176].map(v => v + 16 * Math.sin(x / 9 + y)));
+    const { alpha, unsure } = (await finishFoundSubject({ alpha: plane(w, h, body), unsure: true, byContrast: true }, w, h, ports(photo)))!;
+    expect(alpha.reduce((sum, v, i) => sum + Number(v > 127 !== dog(i % w, Math.floor(i / w))), 0)).toBeLessThan(100);
+    expect(unsure).toBe(false);
+  });
+
   it('clears the triangle under a bracket and keeps a white label on its plate', async () => {
     const w = 300, h = 300, bracket = (x: number, y: number) => x >= 60 && y >= 60 && x + y <= 330, opening = (x: number, y: number) => x >= 80 && y >= 80 && x + y <= 240, label = (x: number, y: number) => x >= 215 && x < 255 && y >= 235 && y < 265;
     const plate = (x: number, y: number) => x >= 180 && x < 290 && y >= 210 && y < 290;

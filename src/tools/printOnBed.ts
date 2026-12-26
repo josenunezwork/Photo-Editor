@@ -35,6 +35,18 @@ export interface PrintOnBed {
   readonly corners: readonly PointShape[];
 }
 
+/** One thing with four straight edges on a plain ground, seen straight on or at an angle. */
+export interface SheetOnGround extends Pick<PrintOnBed, 'corners'> {
+  /** The share of the picture it covers. */
+  readonly area: number;
+  /** How much the ground differs from place to place; 0 where it was painted. */
+  readonly grain: number;
+  /** The box round it: its turn, its half sides, and how far each edge leans from it, all angles in radians. */
+  readonly turn: number;
+  readonly half: PointShape;
+  readonly leans: readonly number[];
+}
+
 const middleOf = (values: number[]): number => values.sort((a, b) => a - b)[values.length >> 1] ?? 0;
 
 /**
@@ -150,7 +162,7 @@ function lineThrough(points: readonly PointShape[], away: number): { readonly at
   return { at: y - slope * x, slope };
 }
 
-export function findPrintOnBed(sample: StraightenSample): PrintOnBed | null {
+export function findSheetOnGround(sample: StraightenSample): SheetOnGround | null {
   const { width, height, data } = sample;
   if (Math.min(width, height) < 64) return null;
   const bed = offBed(sample);
@@ -194,12 +206,6 @@ export function findPrintOnBed(sample: StraightenSample): PrintOnBed | null {
     return lineThrough(points, WAVY + across * 2 * WAVY_SHARE);
   });
   if (!edges.every((edge) => edge !== null)) return null;
-  const leans = edges.map(({ slope }) => Math.atan(slope));
-  const lengths = [half.x, half.y, half.x, half.y];
-  const mean = leans.reduce((sum, lean, side) => sum + lean * lengths[side]!, 0) / (half.x + half.y) / 2;
-  if (leans.some((lean) => Math.abs(lean - mean) > SQUARE)) return null;
-  // A box or a cabinet cut out for a shop has four square edges too. But it stands level, and its ground has no grain.
-  if (bed.grain === 0 && Math.abs(turn + mean) < LEVEL) return null;
   const corners = edges.map((edge, side) => {
     // The edge before this one, seen from this one's side: there it stands upright at its left end.
     const before = edges[(side + 3) % 4]!;
@@ -211,6 +217,19 @@ export function findPrintOnBed(sample: StraightenSample): PrintOnBed | null {
       y: (center.y + along * Math.sin(facing) + down * Math.cos(facing)) / height,
     };
   });
+  const area = mask.reduce((sum, value) => sum + value, 0) / mask.length;
+  return { area, corners, grain: bed.grain, half, leans: edges.map(({ slope }) => Math.atan(slope)), turn };
+}
+
+export function findPrintOnBed(sample: StraightenSample): PrintOnBed | null {
+  const sheet = findSheetOnGround(sample);
+  if (!sheet) return null;
+  const { corners, grain, half, leans, turn } = sheet;
+  const lengths = [half.x, half.y, half.x, half.y];
+  const mean = leans.reduce((sum, lean, side) => sum + lean * lengths[side]!, 0) / (half.x + half.y) / 2;
+  if (leans.some((lean) => Math.abs(lean - mean) > SQUARE)) return null;
+  // A box or a cabinet cut out for a shop has four square edges too. But it stands level, and its ground has no grain.
+  if (grain === 0 && Math.abs(turn + mean) < LEVEL) return null;
   return { lean: turn + mean, corners };
 }
 

@@ -7,6 +7,7 @@
  *
  * Pure: the finder is a function handed in, and everything is measured on one small grid over the photo.
  */
+import { colorNumber, colorStep } from './photoThings';
 
 /** Places the finder is asked about at most, beside the four of the last step (about 10 ms each on a laptop GPU). */
 export const WHOLE_THING_MAX_ASKS = 14;
@@ -53,19 +54,10 @@ export interface WholeThing {
   readonly round: boolean;
 }
 
-const BINS = 52;
-const binAt = (light: number, green: number, blue: number) => (light * BINS + green) * BINS + blue;
-
-/** A cell's color as one number. Hue is a difference over the brightness, so a thing keeps it from its lit side to its shaded one. */
-function colorBin(rgba: ArrayLike<number>, i: number): number {
-  const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!, sum = r + g + b + 60;
-  return binAt(Math.floor((r + g + b) / 62), 25 + Math.round(((r - g) / sum) * 50), 25 + Math.round(((r + g - 2 * b) / (2 * sum)) * 50));
-}
-
 /** Each cell's color, and for each color the share of the mark that has it or one right beside it. */
 function colorsOf({ width, height, rgba, mark }: WholeThingInput): { bins: Int32Array; share: Map<number, number> } {
   const bins = new Int32Array(width * height), count = new Map<number, number>(), share = new Map<number, number>();
-  for (let i = 0; i < bins.length; i++) bins[i] = colorBin(rgba, i);
+  for (let i = 0; i < bins.length; i++) bins[i] = colorNumber(rgba, i, 4);
   let area = 0;
   for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
     const i = y * width + x;
@@ -76,7 +68,7 @@ function colorsOf({ width, height, rgba, mark }: WholeThingInput): { bins: Int32
   }
   for (const key of new Set(bins)) {
     let near = 0;
-    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) near += count.get(key + binAt(a, b, c)) ?? 0;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) near += count.get(key + colorStep(a, b, c)) ?? 0;
     share.set(key, area ? near / area : 0);
   }
   return { bins, share };

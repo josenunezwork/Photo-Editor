@@ -626,15 +626,17 @@ export function askRemovalTarget(words: string): string | null {
   return target;
 }
 
-const ASK_POINTED_OBJECT = '(?:this|these|those|that)(?:\\s+(?:one|ones|thing|things|object|objects|part|parts|bit|spot|spots|area))?';
+const ASK_POINTED_OBJECT = '(?:something|(?:this|these|those|that)(?:\\s+(?:one|ones|thing|things|object|objects|part|parts|bit|spot|spots|area))?)';
 
 /**
- * A request that names its object by pointing ("remove this", "brighten this part") needs the person to point first.
+ * A request that names its object by pointing ("remove this", "brighten this part") needs the person to point first, and so
+ * does one that names none: "Remove something…" leaves only "Remove" in the box.
  * "Make this look expensive" is about the photo, so a bare "this" counts only as the object of a removal or at the end.
  */
 export function askPointRequest(words: string): boolean {
   const spoken = words.trim().replace(/[.!?]+$/u, '');
-  return new RegExp(`${ASK_REMOVE_VERB_RE.source}${ASK_POINTED_OBJECT}$`, 'iu').test(spoken)
+  return /^(?:please\s+)?(?:remove|erase|delete)$/iu.test(spoken)
+    || new RegExp(`${ASK_REMOVE_VERB_RE.source}${ASK_POINTED_OBJECT}$`, 'iu').test(spoken)
     || /\b(?:this|these|those)\s+(?:one|ones|thing|things|object|objects|part|parts|bit|spot|spots)\b/iu.test(spoken)
     || /\b(?:brighten|darken|blur|sharpen|recolou?r|fix)\s+(?:this|these|those)$/iu.test(spoken);
 }
