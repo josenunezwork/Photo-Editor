@@ -15,7 +15,7 @@ import { issueSubjectBackgroundCapabilityV1 } from './regions/subjectBackgroundC
 import { readStraightenIntentV1 } from './geometryAndNoise';
 import { readCreativeAssignmentCompoundStepsV1 } from './compoundSteps';
 import { readEverydayAskWordsV1 } from './askEverydayWords';
-import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1, describeCreativeAssignmentHintV1, describeNearestOnDeviceV1 } from './replyLine';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1, describeCreativeAssignmentHintV1, describeNearestOnDeviceV1, isNearestToolReplyV1 } from './replyLine';
 
 function request(text: string): CreativeAssignmentStageRequestV1 & { text: string } {
   return { attempt: creativeAssignmentAttemptFixtureV1(), brief: { ...creativeAssignmentBriefFixtureV1(), originalText: text, clauses: [] },
@@ -588,7 +588,7 @@ describe('everyday wording', () => {
     const switched = interpret(steer(selective, 'black and white but keep the blue'));
     const blueRange = switched.graph.operations.find(op => op.kind === 'color-range');
     expect(blueRange?.kind === 'color-range' && blueRange.bluesSaturationPermille === 0 && blueRange.redsSaturationPermille === -1000).toBe(true);
-    expect(describeCreativeAssignmentDraftReplyV1({ text: 'black and white but keep the blue', before: selective.graph, after: switched.graph })?.text).toBe('Black and white, keeping the blues');
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'black and white but keep the blue', before: selective.graph, after: switched.graph })?.text).toBe('Black and white with blues kept');
     // Bare "keep the <color>" never turns an unrelated request black-and-white, and compound selective color keeps its color.
     const keepBlue = interpret(request('warmer, keep the blue'));
     expect(keepBlue.graph.operations.some(op => op.kind === 'color-range')).toBe(false);
@@ -611,6 +611,8 @@ describe('everyday wording', () => {
     expect(describeCreativeAssignmentHintV1({ unserved: [{ wording: 'bigger', support: 'unsupported' }], conversation: null })?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestSize);
     expect(describeCreativeAssignmentHintV1({ unserved: [{ wording: 'make it bigger', support: 'unsupported', scope: { kind: 'region', regionId: 'r1' } }], conversation: null })?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestMoveResize);
     expect(describeCreativeAssignmentHintV1({ unserved: [{ wording: 'take the person out', support: 'unsupported' }], conversation: null })?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestRetouch);
+    expect(describeCreativeAssignmentHintV1({ unserved: [{ wording: 'a word on it', support: 'unsupported' }], conversation: null })?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestTextFrame);
+    expect(isNearestToolReplyV1(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestTextFrame)).toBe(true);
     expect(describeNearestOnDeviceV1('change her outfit to a winter coat')).toMatch(/image engine/u);
     expect(describeNearestOnDeviceV1('change her shirt to blue')).toBeNull();
     expect(describeNearestOnDeviceV1('change the jacket to dark red')).toBeNull();

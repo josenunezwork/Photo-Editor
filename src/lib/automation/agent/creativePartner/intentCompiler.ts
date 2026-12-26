@@ -14,7 +14,7 @@ import { isCreativeAssignmentExplorationRequestV1, namesCreativeAssignmentSelect
 import { bisectSteeringIntervalV1, readComparativeSteeringV1, readSteeringFollowUpPhraseV1, stepSteeringValueV1 } from './steeringPhrases';
 import { readCreativeAssignmentEarlierReferenceV1, withoutCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
 import { readWholeFrameLook } from './lightBackgroundProduct';
-import { COLOR_RANGES, readColorTreatment } from './colorTreatments';
+import { COLOR_RANGES, SELECTIVE_COLOR_PHRASE_RE, readColorTreatment } from './colorTreatments';
 import { issueSubjectBackgroundCapabilityV1, subjectBackgroundCapabilityAdmitsV1 } from './regions/subjectBackgroundCapability';
 import { stripCreativeAssignmentAreaPointingWordsV1 } from './regions/areaPointingWords';
 import { readCreativeAssignmentAreaPrivacyWordsV1 } from './regions/areaPrivacyWords';
@@ -2253,7 +2253,7 @@ export function splitCreativeAssignmentSubmissionV1(text: string, hasDraftContex
     phrase => phrase.replace(/\s/gu, HELD),
   );
   const selectiveColorHeld = productPhrasesHeld.replace(
-    /\b(?:blac?k\s*(?:and|&)\s*whi?te|b\s*&\s*w|monochrome|gr[ae]yscale)(?:,?\s+(?:but|and|while|except)\s+|\s+)(?:keep(?:ing)?|leave|leaving|preserve|preserving)?(?: only)?\s+(?:the\s+)?(?:reds?|oranges?|yellows?|greens?|cyans?|blues?|magentas?)(?:\s+in\s+colou?r)?\b/giu,
+    SELECTIVE_COLOR_PHRASE_RE,
     phrase => phrase.replace(/\s/gu, HELD).replace(/,/gu, ''),
   );
   const held = selectiveColorHeld.replace(/\b(?:blac?k\s*(?:and|&)\s*whi?te|airy\s+and\s+bright|bright\s+and\s+airy|light\s+and\s+airy|(?:teal\s*(?:and|&)\s*orange|orange\s*(?:and|&)\s*teal|warm highlights and cool shadows|cool highlights and warm shadows))\b|^\s*(?:(?:and|also|then|so|now|ok|okay|please|just)[\s,]+)*(?:the\s+)?same(?:\s+thing)?\s*,?\s+but\s+(?:a\s+(?:bit|little)\s+)?(?:less|more)\b/giu,
