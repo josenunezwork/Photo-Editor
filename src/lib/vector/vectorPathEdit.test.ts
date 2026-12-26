@@ -10,7 +10,16 @@ import { describe, expect, it } from 'vitest';
 import { createRasterLayer } from '@/model/Layer';
 import { validateVectorContent, type VectorContent } from '@/model/VectorContent';
 
-import { anchorAt, deleteVectorAnchor, isReasonablePoint, moveVectorAnchor, moveVectorHandle, reconcileAnchorRef } from './vectorPathEdit';
+import {
+  anchorAt,
+  deleteVectorAnchor,
+  deleteVectorShapeOrSubpath,
+  isReasonablePoint,
+  moveVectorAnchor,
+  moveVectorHandle,
+  moveVectorShapeToAnchor,
+  reconcileAnchorRef,
+} from './vectorPathEdit';
 import { continuedPenDraft, continuedVectorContent, insertVectorAnchor } from './penOnPath';
 import { convertVectorAnchor, vectorSelectionSummary } from './vectorAnchorEdit';
 
@@ -142,6 +151,36 @@ describe('deleteVectorAnchor', () => {
 
   it('refuses an unknown ref', () => {
     expect(deleteVectorAnchor(SQUARE, { ...REF, shapeIndex: 9 })).toBeNull();
+  });
+});
+
+describe('deleteVectorShapeOrSubpath and moveVectorShapeToAnchor', () => {
+  const twoShapes: VectorContent = {
+    shapes: [
+      { ...SQUARE.shapes[0]!, id: 'line-a' },
+      {
+        ...SQUARE.shapes[0]!,
+        id: 'line-b',
+        path: { subpaths: [{ closed: false, anchors: [{ x: 20, y: 20 }, { x: 40, y: 20 }] }] },
+      },
+    ],
+  };
+
+  it('removes a selected shape when multiple shapes exist and refuses on the sole remaining subpath', () => {
+    const afterDelete = deleteVectorShapeOrSubpath(twoShapes, { shapeIndex: 1, subpathIndex: 0, anchorIndex: 0 });
+    expect(afterDelete?.shapes).toHaveLength(1);
+    expect(afterDelete?.shapes[0]?.id).toBe('line-a');
+    expect(validateVectorContent(afterDelete)).not.toBeNull();
+    expect(deleteVectorShapeOrSubpath(afterDelete!, REF)).toBeNull();
+  });
+
+  it('moves every anchor and handle of the selected shape together', () => {
+    const moved = moveVectorShapeToAnchor(twoShapes, { shapeIndex: 1, subpathIndex: 0, anchorIndex: 0 }, { x: 35, y: 50 });
+    expect(moved.shapes[1]?.path.subpaths[0]?.anchors).toEqual([
+      { x: 35, y: 50 },
+      { x: 55, y: 50 },
+    ]);
+    expect(moved.shapes[0]).toBe(twoShapes.shapes[0]);
   });
 });
 

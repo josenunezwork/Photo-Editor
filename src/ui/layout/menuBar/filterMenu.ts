@@ -1,4 +1,5 @@
 import type { OpCategory } from '@/engine/ops/registry';
+import { openColoringPage } from '@/lib/shell/coloringPageState';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { REPEAT_LAST_FILTER_COPY, repeatLastFilter, repeatLastFilterLabel, type LastAppliedFilterV1, type useRecentFilters } from '@/lib/shell/repeatLastFilter';
@@ -61,6 +62,16 @@ export function filterMenu(context: FilterMenuContext): WorkspaceMenu {
       })),
       { label: '-' },
       ...opItemsForCategories(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']),
+      { label: '-' },
+      {
+        label: 'Coloring Page…',
+        commandId: 'editor.filter.coloring-page',
+        opensDialog: true,
+        sideEffect: 'reversible-edit',
+        disabled: !hasDocument,
+        disabledReason: !hasDocument ? noDocumentReason : undefined,
+        onSelect: () => openColoringPage(),
+      },
     ],
   };
 }

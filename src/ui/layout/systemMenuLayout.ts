@@ -48,6 +48,7 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
   Filter: [
     ['all-filters', 'repeat-last-filter'],
     ['Blur', 'Sharpen', 'Noise', 'pixelize', 'Stylize', 'Distort'],
+    ['coloring-page'],
   ],
   View: [
     ['zoom-in', 'zoom-out', 'fit-on-screen', 'actual-size', 'fit-selection', 'fit-active-layer'],

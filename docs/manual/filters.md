@@ -71,7 +71,7 @@ Sharpen last, at 100% zoom, after you have made the photo its final size. Halos 
 
 - **Mood**: Vignette, Film Grain, Glow, Light Leak, Lens Flare.
 - **Print and drawing**: Halftone, Comic, Sketch, Dither. Finer, as photo filters: CMYK Halftone, Ink Sketch, Crosshatch Sketch,
-  Stipple.
+  Stipple. **Filter ▸ Coloring Page…** turns a photo into clean vector lines on white paper or a Paint by Numbers sheet with a color list and printable A4 or Letter PDF.
 - **Painting**: Oil Paint. As a photo filter, Painterly follows the shapes in the photo.
 - **Screen and pixels**: Pixelize, CRT Scanlines, Glitch, Chromatic Aberration. As photo filters: Pixel Art, Reduce Colors, Pixel
   Sort.

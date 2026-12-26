@@ -200,6 +200,71 @@ export function deleteVectorAnchor(content: VectorContent, ref: VectorAnchorRef)
 }
 
 /**
+ * Translates an entire shape by the offset that moves the grabbed anchor to `to`,
+ * carrying every anchor and handle in that shape together (e.g. moving a single line or number).
+ */
+export function moveVectorShapeToAnchor(
+  content: VectorContent,
+  ref: VectorAnchorRef,
+  to: Point,
+): VectorContent {
+  const anchor = anchorAt(content, ref);
+  const shape = content.shapes[ref.shapeIndex];
+  if (!anchor || !shape || !isReasonablePoint(to)) return content;
+
+  const dx = to.x - anchor.x;
+  const dy = to.y - anchor.y;
+  if (dx === 0 && dy === 0) return content;
+
+  const shift = (p: Point): Point => ({ x: p.x + dx, y: p.y + dy });
+  for (const subpath of shape.path.subpaths) {
+    for (const a of subpath.anchors) {
+      if (!isReasonablePoint(shift(a))) return content;
+      if (a.hIn && !isReasonablePoint(shift(a.hIn))) return content;
+      if (a.hOut && !isReasonablePoint(shift(a.hOut))) return content;
+    }
+  }
+
+  const shiftedSubpaths = shape.path.subpaths.map((subpath) => ({
+    ...subpath,
+    anchors: subpath.anchors.map((a) => ({
+      ...a,
+      x: a.x + dx,
+      y: a.y + dy,
+      ...(a.hIn ? { hIn: shift(a.hIn) } : {}),
+      ...(a.hOut ? { hOut: shift(a.hOut) } : {}),
+    })),
+  }));
+  const shapes = content.shapes.map((candidate, index) => (
+    index === ref.shapeIndex ? { ...candidate, path: { ...candidate.path, subpaths: shiftedSubpaths } } : candidate
+  ));
+  return { shapes };
+}
+
+/**
+ * Removes the selected shape (when multiple shapes exist, e.g. one contour or one multi-digit number)
+ * or the selected subpath (when one shape holds multiple subpaths). Returns `null` when it is the
+ * sole remaining subpath on the layer so a vector layer is never left empty.
+ */
+export function deleteVectorShapeOrSubpath(content: VectorContent, ref: VectorAnchorRef): VectorContent | null {
+  const shape = content.shapes[ref.shapeIndex];
+  if (!shape || !shape.path.subpaths[ref.subpathIndex]?.anchors[ref.anchorIndex]) return null;
+
+  if (content.shapes.length > 1) {
+    return { shapes: content.shapes.filter((_, index) => index !== ref.shapeIndex) };
+  }
+  if (shape.path.subpaths.length > 1) {
+    const subpaths = shape.path.subpaths.filter((_, index) => index !== ref.subpathIndex);
+    return {
+      shapes: content.shapes.map((candidate, index) => (
+        index === ref.shapeIndex ? { ...candidate, path: { ...candidate.path, subpaths } } : candidate
+      )),
+    };
+  }
+  return null;
+}
+
+/**
  * Clamps a ref back into range after the content changed underneath it.
  *
  * Indices are positional, so any structural edit can leave a selection pointing at an anchor that
