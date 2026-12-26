@@ -218,6 +218,7 @@ import {
   cancelledCropDragRect,
   isZoomClick,
   clickedOneOfSeveral,
+  codeLayerAtDocumentPoint,
   lassoPressIsClick,
   pressMovesSelection,
   selectionMoveDelta,
@@ -252,6 +253,7 @@ import { clipboardPasteErrorMessage, useCanvasKeyboardInteraction } from './useC
 import { isCanvasToolTarget } from './useCanvasPointerBoundary';
 import { cropCoversPhoto, cropFrameAtRest, cropTargetAt } from './useCropPreviewEntry';
 import { useCropPutAway } from './useCropPutAway';
+import { useCodeDialogStore } from '@/ui/dialogs/codeDialogStore';
 import { PEN_HOVER_CURSOR, penPathTarget, pressPenOnPath, writeContinuedPath } from './penPathTarget';
 import { showsPenPath, usePenPutAway } from './usePenPutAway';
 import { strokeHasStrength, useSelectionLimitNotice } from './useSelectionLimitNotice';
@@ -4726,6 +4728,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (layer) {
+      return;
+    }
+
+    const code = codeLayerAtDocumentPoint(document, docPoint);
+    if (code) {
+      moveRef.current = null;
+      if (!refuseLocked(code)) {
+        useEditorStore.getState().setActiveLayer(code.id);
+        useCodeDialogStore.getState().openEdit(code.id);
+      }
+      event.preventDefault();
       return;
     }
 

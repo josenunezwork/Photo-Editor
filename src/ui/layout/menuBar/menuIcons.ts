@@ -2,7 +2,7 @@ import { createElement, type ReactElement } from 'react';
 
 import {
   Aperture, Blend, CircleDashed, ClipboardPaste, Clock3, CloudSun, Contrast, Copy, CopyPlus, Crop, Download, Droplet, Eye, FilePlus2, Film, Folder,
-  FolderOpen, Frame, Grid3x3, Grip, Image, ImagePlus, Layers, type LucideIcon, Merge, Move3d, Palette, PencilLine, Pipette, Printer, Redo2, Repeat2,
+  FolderOpen, Frame, Grid3x3, Grip, Image, ImagePlus, Layers, type LucideIcon, Merge, Move3d, Palette, PencilLine, Pipette, Printer, QrCode, Redo2, Repeat2,
   RotateCw, Save, Scaling, Scissors, Search, Settings, Shapes, SquareDashed, SquareDashedMousePointer, SquarePlus, Sun, Triangle, Type,
   Undo2, UserRound, WandSparkles, Waves,
 } from 'lucide-react';
@@ -48,6 +48,7 @@ export const MENU_ICONS: Readonly<Record<string, ReactElement>> = Object.fromEnt
   'Layer/editor.layer.add-from-another-photo': ImagePlus,
   'Layer/New Adjustment Layer': SlidersHorizontal,
   'Layer/Add Text Layer…': Type,
+  'Layer/Add QR Code…': QrCode,
   'Layer/New Frame': NewFrame,
   'Layer/Rename Layer…': PencilLine,
   'Layer/Duplicate': CopyPlus,

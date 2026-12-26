@@ -215,6 +215,7 @@ import { usePanoramaDialog } from '@/ui/layout/menuBar/usePanoramaDialog';
 import { usePrintDialog } from '@/ui/layout/menuBar/usePrintDialog';
 import { usePassportPhotoDialog } from '@/ui/layout/menuBar/usePassportPhotoDialog';
 import { useMovingPictureDialog } from '@/ui/layout/menuBar/useMovingPictureDialog';
+import { CodeDialogMount } from './menuBar/CodeDialogMount';
 import { ConvertPhotosMount } from './menuBar/ConvertPhotosMount';
 import { personCommands } from './menuBar/personCommands';
 import { layerMenu } from './menuBar/layerMenu';
@@ -2825,6 +2826,7 @@ export function MenuBar() {
         </SeparateSuspense>
       ) : null}
       {badgePanelOpen || badgePanelMounted ? <BadgePanel onOpenChange={useBadgePanelStore.getState().setOpen} open={badgePanelOpen && hasDocument} /> : null}
+      <CodeDialogMount hasDocument={hasDocument} />
       {wordsOnPhotoOpen || wordsOnPhotoMounted ? <WordsOnPhotoDialog onOpenChange={useWordsOnPhotoStore.getState().setOpen} open={wordsOnPhotoOpen && hasDocument} /> : null}
       {rareDialogsVisible ? (
         <SeparateSuspense>

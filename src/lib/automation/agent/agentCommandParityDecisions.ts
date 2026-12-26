@@ -568,6 +568,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.layer.add-layer-bounds-to-selection': { tier: 'agent-run', rationale: 'manage_selection derives the observed active layer bounds and combines them with add.' },
   'editor.layer.add-mask-from-selection': { tier: 'agent-run', rationale: 'manage_layer_mask consumes only the existing local selection and creates an undoable mask.' },
   'editor.layer.add-mask-hide-selection': { tier: 'reviewed-local', rationale: 'Stack authoring with no typed verb; manage_layer_mask has no inverted-selection operation, so a person adds this undoable mask.' },
+  'editor.layer.add-qr-code': { tier: 'reviewed-local', rationale: 'The person enters the link, Wi-Fi, contact or shop barcode on the device and checks scanability in the live preview.' },
   'editor.layer.add-text-layer': { tier: 'agent-run', rationale: 'Reachable through the add_text_layer tool with reviewed typography arguments.' },
   'editor.layer.add-text-to-selection': { tier: 'agent-run', rationale: 'manage_selection derives the observed active text outline and combines it with add.' },
   'editor.layer.add-white-layer-mask': { tier: 'agent-run', rationale: 'manage_layer_mask add-white-mask creates an undoable uniform mask.' },
