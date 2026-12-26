@@ -105,12 +105,12 @@ you see, **This layer** only at the chosen layer. While you point, a dashed line
 | **Border** | Keeps only a band along the edge |
 
 **View** shows the result as a dashed line, under red, on black, on white, or in black and white. Black shows light rims
-best, and white dark ones. **Apply** keeps it, and **Cancel** or Escape closes the panel. **Select ▸ Transform Selection** scales and turns the outline
-without touching the photo: drag the handles and press Enter.
+best, and white dark ones. **Apply** keeps it, and **Cancel** or Escape closes the panel. **Select ▸ Transform Selection**
+scales and turns the outline without touching the photo: drag the handles and press Enter.
 
 ## Paint a selection: Quick Mask
 
-Press **⇧Q** (the Brush is chosen for you). What is *not* selected turns red. Now paint with the Brush: white selects, black takes away, **X** swaps them,
+Press **⇧Q**. What is *not* selected turns red. Now paint with the Brush: white selects, black takes away, **X** swaps them,
 and a brush with low opacity selects partly. A red subject? Change the red to yellow, green or blue in the tool's settings.
 Press **⇧Q** again to go back to the dashed line.
 

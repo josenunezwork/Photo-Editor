@@ -902,11 +902,13 @@ export function ProjectHub(props: ProjectHubProps) {
     HUB_SECTION_METAS[0];
   const askEntryClass = clsx(BUTTON_ASK_ENTRY, '[@media(pointer:coarse)]:h-11', mobileSearchOpen && 'max-sm:hidden');
   const groupEngineSending = useGroupEngineSending();
-  // Ask in the hub header needs a live destination: an open photo, a project page, or a live/sending run.
-  // Without one, clicking it would land on an empty "No document" canvas.
+  // A brand-new library (no project, no recent, no open photo) already shows "Drop product photos
+  // here"; a header Ask asking for a photo there would be a second front door, so it
+  // waits for the first photo. A live legacy run (its refusal) or a sending group run (its reopen)
+  // keeps the button, because hiding it would strand that run.
   // The editor keeps an empty tab when nothing is open; it is not an open photo.
   const hasOpenDocument = props.continueTabs.some(tab => tab.kind === 'document');
-  const showHeaderAsk = inProjectDetail || hasLiveDocument || hasOpenDocument
+  const showHeaderAsk = searchVisible || hasLiveDocument || hasOpenDocument
     || legacyRunActive || groupEngineSending;
   const askProjectId = inProjectDetail ? hubProjectId : null;
   const askDestination = askProjectId !== null

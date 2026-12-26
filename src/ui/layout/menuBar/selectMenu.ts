@@ -1,7 +1,7 @@
 import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
 import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import type { SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
-import { SHORTCUTS, toggleQuickMaskWithBrush } from '@/lib/shell/keymap';
+import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
@@ -224,7 +224,7 @@ export function selectMenu(context: SelectMenuContext): WorkspaceMenu {
         standaloneToggle: true,
         disabled: !hasDocument,
         disabledReason: noDocumentReason,
-        onSelect: () => toggleQuickMaskWithBrush(useEditorStore.getState()),
+        onSelect: () => useEditorStore.getState().toggleQuickMask(),
       },
       { label: '-' },
       // It changes the photo, so it stands apart from the rows that only select.

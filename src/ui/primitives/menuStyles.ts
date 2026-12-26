@@ -60,12 +60,10 @@ export function takeOverFromMenu(node: HTMLElement): void {
   }
 }
 
-const MENU_COLLISION_PADDING = { top: 44, bottom: 32, left: 8, right: 8 } as const;
-
-export const MENU_PLACEMENT = { collisionPadding: MENU_COLLISION_PADDING } as const;
+export const MENU_PLACEMENT = { collisionPadding: 8 } as const;
 
 /** `alignOffset` undoes the submenu's own padding, so its first row sits level with the row that opened it. */
-export const SUBMENU_PLACEMENT = { alignOffset: -4, collisionPadding: MENU_COLLISION_PADDING, sideOffset: 2 } as const;
+export const SUBMENU_PLACEMENT = { alignOffset: -4, collisionPadding: 8, sideOffset: 2 } as const;
 
 /**
  * For a row that cannot run now and can say why. Radix's own `disabled` drops a row out of the arrow keys and
