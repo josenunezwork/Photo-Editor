@@ -8,8 +8,11 @@ export const PHOTO_SHEET_OVERLAY_CLASS = 'photo-sheet-backdrop !bg-transparent !
 const EDGE_GAP = 12;
 /** Below this the canvas and the panels beside it have no side to stand at, so the sheet stays a centred dialog. */
 const MIN_ROOM = 480;
-/** A sheet is up to 400 px wide: on a narrower canvas it would stand on most of the photo, so it goes over the panels. */
-const ROOMY_CANVAS_WIDTH = 960;
+/**
+ * In rem, because sheets grow with the browser's text size. On a narrower canvas a sheet of up to 25rem would stand on
+ * most of the photo, so it goes over the panels.
+ */
+const ROOMY_CANVAS_REM = 60;
 /** The strips CanvasView draws inside the workspace; the sheet stands clear of the top one. */
 export const PHOTO_RULER_TOP = 24;
 export const PHOTO_RULER_LEFT = 28;
@@ -24,7 +27,8 @@ function photoWorkspace(): HTMLElement | null {
 function measurePlace(overPanels: boolean): string {
   const box = photoWorkspace()?.getBoundingClientRect();
   if (!box || window.innerWidth - box.left < MIN_ROOM) return '';
-  const aside = overPanels || box.width < ROOMY_CANVAS_WIDTH;
+  const rem = parseFloat(getComputedStyle(globalThis.document.documentElement).fontSize) || 16;
+  const aside = overPanels || box.width < ROOMY_CANVAS_REM * rem;
   const canvasTop = Math.max(0, box.top) + EDGE_GAP + (useEditorStore.getState().showRulers ? PHOTO_RULER_TOP : 0);
   const top = aside ? Math.max(EDGE_GAP, canvasTop - TAB_ROW) : canvasTop;
   return [
