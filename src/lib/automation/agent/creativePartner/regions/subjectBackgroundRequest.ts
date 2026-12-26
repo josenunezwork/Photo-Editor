@@ -11,7 +11,7 @@ import {
 } from './backgroundReplacement';
 import { subjectBackgroundCapabilityAdmitsV1 } from './subjectBackgroundCapability';
 import { hasRecolorColorName, readSubjectRecolor, readSubjectRecolorFollowUp, type SubjectRecolorOperation, type SubjectRecolorRequest } from './subjectRecolor';
-import { isUnsafePersonBodyRequest, parsePersonHairWish } from './personRecolorParts';
+import { isUndressingWish, parsePersonHairWish } from './personRecolorWords';
 import { SUBJECT_PERSON_NOUN_SOURCE, SUBJECT_PRODUCT_NOUN_SOURCE, SUBJECT_SCENE_NOUN_SOURCE } from './subjectNouns';
 import { parseCreativeAssignmentBriefV1, parseCreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentValidation';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -59,9 +59,9 @@ export function readSubjectBackgroundRequest(
   // “The background behind it” is the background: the subject it sits behind is the subject or the marked area.
   const text = stripConversationalEdgesV1(repairAskSpellingV1(wording).text)
     .replace(/\b(background|backdrop) (?:behind|around) (?:it|this|that|them)\b/u, '$1');
-  if (isUnsafePersonBodyRequest(text)) return null;
+  if (isUndressingWish(text)) return null;
   const recolor = readSubjectRecolor(text);
-  if (recolor) return Object.freeze([{ target: recolor.personTarget === 'hair' ? 'hair' : 'subject', operations: [], recolor }]);
+  if (recolor) return Object.freeze([{ target: recolor.person?.wish === 'hair' ? 'hair' : 'subject', operations: [], recolor }]);
   const hairWish = parsePersonHairWish(text, hasRecolorColorName);
   if (hairWish) {
     if (hairWish.kind === 'exposure') return Object.freeze([{ target: 'hair', operations: Object.freeze([Object.freeze({ kind: 'exposure' as const, exposureMilliEv: hairWish.exposureMilliEv })]) }]);
@@ -220,7 +220,7 @@ export function interpretSubjectBackgroundRequestV1(
   bindings: readonly Readonly<{ target: SubjectBackgroundTarget; region: import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRegionV1; recolorOperation?: SubjectRecolorOperation }>[],
 ): import('@/lib/automation/agent/creativePartner/intentCompiler').CreativeAssignmentSubmittedInterpretationV1 | import('@/lib/automation/agent/creativePartner/assignmentTypes').CreativeAssignmentRefusedV1 {
   const descriptions: readonly SubjectBackgroundRequest[] | null = request.recolorRevision && request.attempt.origin === 'local'
-    ? [{ target: request.recolorRevision.personTarget === 'hair' ? 'hair' : 'subject', operations: [], recolor: request.recolorRevision }]
+    ? [{ target: request.recolorRevision.person?.wish === 'hair' ? 'hair' : 'subject', operations: [], recolor: request.recolorRevision }]
     : readSubjectBackgroundRequest(request.text, request.attempt.origin, request.attempt.source, {
       studioLightBackground: request.studioLightBackground,
       nearWhiteBackground: request.nearWhiteBackground,

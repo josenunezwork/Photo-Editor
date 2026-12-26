@@ -3,7 +3,7 @@ import type { PromptThing } from '@/ui/canvas/segmentation-lazy/promptSegmentati
 import { noteAskAreaModelObject } from './askAreaBrushObject';
 import { ASK_AREA_LIVE_COPY } from './askAreaLiveCopy';
 import type { AskLiveClickCombine } from './askAreaPointer';
-import { refineClickedPersonClothingMask, type PickObjectAtPointOptions } from './askAreaSegmentation';
+import type { PickObjectAtPointOptions } from './askAreaSegmentation';
 import type { AskAreaWashMask } from './askAreaState';
 
 /** One of the photo's things, found on this device without a click. Places are shares of the photo, 0 to 1. */
@@ -180,9 +180,7 @@ export async function askAreaThingMask(things: AskAreaPhotoThings, thing: AskAre
   const alpha = keep ? widened(thing, width, height) : thing.alpha;
   if (keep) for (const other of keep) if (other !== thing) for (let i = 0; i < alpha.length; i += 1) if (other.alpha[i]) alpha[i] = 0;
   const mask = await markFromOutline({ docWidth: options.docWidth, docHeight: options.docHeight, read: sample, ...(sampleAt ? { readAt: sampleAt } : {}) }, { alpha, width, height }, options.signal);
-  if (keep || !mask) return mask;
-  const cut = await refineClickedPersonClothingMask(mask, options);
-  return cut.cutToPersonClothing ? cut.mask : noteAskAreaModelObject(cut.mask);
+  return keep || !mask ? mask : noteAskAreaModelObject(mask);
 }
 
 /** The outline read up close may have moved outwards by about this share of the thing's longer side. */

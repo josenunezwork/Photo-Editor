@@ -6,14 +6,7 @@ import { dilate, labelComponents } from '@/lib/marketplace/morphology';
 import { deltaE2000Srgb8, encodeLinear, linearLuma709, linearRgbToOklab, oklabToLinearRgb, SRGB8_TO_LINEAR, srgbLuma709 } from '@/lib/marketplace/color';
 import { bracketDiamond } from '@/lib/automation/generalImage/perceptualBracket';
 import { markedPaintCoverage } from './recolorCoverage';
-import {
-  buildMultiPieceGarmentAlpha8,
-  isUnsafePersonBodyRequest,
-  parsePersonClothingRecolor,
-  parsePersonHairWish,
-  type PersonGarmentRegion,
-  type PersonRecolorTarget,
-} from './personRecolorParts';
+import { isUndressingWish, parsePersonClothingRecolor, parsePersonHairWish, type PersonGarmentRegion } from './personRecolorWords';
 import { SUBJECT_NOUN_RE, SUBJECT_POSITION_RE } from './subjectNouns';
 
 type Hsl = readonly [hue: number, saturation: number, lightness: number];
@@ -29,11 +22,8 @@ export interface SubjectRecolorRequest {
   readonly preserve: Hsl | null;
   /** The words name one part of the product (its cap, lid, door, label…), which the whole-subject matte cannot isolate. */
   readonly namesPart: boolean;
-  /** When set, scopes recolor to a person's clothing or hair and excludes skin/face/hair accordingly. */
-  readonly personTarget?: PersonRecolorTarget;
-  readonly personGarmentRegion?: PersonGarmentRegion;
-  /** True when words refer to a person's garment ("her dress", "his shirt") rather than a standalone product. */
-  readonly personPossessive?: boolean;
+  /** The words name what a person wears (“her dress”) or their hair; `whose` when they say it is a person's. */
+  readonly person?: Readonly<{ wish: 'hair' | PersonGarmentRegion; whose: boolean }>;
 }
 
 function hueOf(r: number, g: number, b: number, max: number, chroma: number): number {
@@ -166,40 +156,25 @@ export function readSubjectRecolorFollowUp(words: string): Pick<SubjectRecolorRe
     destinationText: changes.length > 0 ? wanted : rest };
 }
 
-/** A recolour verb, or an everyday verb whose surface names the subject, one of its parts, or a person's clothing/hair. */
+/** “Make her dress green”, “make his hair auburn”: read before the everyday words, which would take the whole person. */
+function readPersonRecolor(text: string): SubjectRecolorRequest | null {
+  const hair = parsePersonHairWish(text, hasRecolorColorName), worn = hair ? null : parsePersonClothingRecolor(text, hasRecolorColorName);
+  const destinationText = hair?.kind === 'recolor' ? hair.colorText : worn?.destinationColorText, rgb = destinationText ? colorRgb(destinationText) : null;
+  if (!destinationText || !rgb) return null;
+  const from = worn?.sourceColorText ? colorRgb(worn.sourceColorText) : null, except = worn?.exclusionText ? readSurfaceAndColor(worn.exclusionText) : null;
+  if (worn?.exclusionText && !except) return null;
+  // “The trainers” may stand on a table; “her trainers” are worn.
+  if (worn && !worn.possessive && (worn.garmentRegion === 'feet' || PART_NOUN.test(worn.garmentNoun) || SUBJECT_NOUN_RE.test(worn.garmentNoun))) return null;
+  return { source: from && colorHsl(from), destination: colorHsl(rgb), destinationRgb: rgb, destinationText, preserve: except && colorHsl(except.rgb),
+    namesPart: worn?.needsPartMark ?? false, person: { wish: worn?.garmentRegion ?? 'hair', whose: worn?.possessive ?? true } };
+}
+
+/** A recolour verb, or an everyday verb whose surface names the subject or one of its parts. */
 export function readSubjectRecolor(words: string): SubjectRecolorRequest | null {
-  if (isUnsafePersonBodyRequest(words)) return null;
   const text = stripConversationalEdgesV1(words);
-  const hairWish = parsePersonHairWish(text, hasRecolorColorName);
-  if (hairWish?.kind === 'recolor') {
-    const rgb = colorRgb(hairWish.colorText);
-    if (!rgb) return null;
-    return {
-      source: null, destination: colorHsl(rgb), destinationRgb: rgb,
-      destinationText: hairWish.colorText, preserve: null, namesPart: false,
-      personTarget: 'hair', personPossessive: true,
-    };
-  }
-  const clothing = parsePersonClothingRecolor(text, hasRecolorColorName);
-  // Standalone footwear words ("the sandals", "the trainers") stay owned by everyday-object product recolour unless possessive ("her sandals").
-  if (clothing && (clothing.possessive || (clothing.garmentRegion !== 'feet' && !PART_NOUN.test(clothing.garmentNoun) && !SUBJECT_NOUN_RE.test(clothing.garmentNoun)))) {
-    const destRgb = colorRgb(clothing.destinationColorText);
-    const sourceRgb = clothing.sourceColorText ? colorRgb(clothing.sourceColorText) : null;
-    const exclusion = clothing.exclusionText ? readSurfaceAndColor(clothing.exclusionText) : null;
-    if (destRgb && (!clothing.exclusionText || exclusion)) {
-      return {
-        source: sourceRgb ? colorHsl(sourceRgb) : null,
-        destination: colorHsl(destRgb),
-        destinationRgb: destRgb,
-        destinationText: clothing.destinationColorText,
-        preserve: exclusion ? colorHsl(exclusion.rgb) : null,
-        namesPart: false,
-        personTarget: 'clothes',
-        personGarmentRegion: clothing.garmentRegion,
-        personPossessive: clothing.possessive,
-      };
-    }
-  }
+  if (isUndressingWish(text)) return null;
+  const person = readPersonRecolor(text);
+  if (person) return person;
   const named = RECOLOR.exec(text)?.groups;
   const everyday = named ? undefined : EVERYDAY_RECOLOR.exec(everydayRecolorWords(text))?.groups;
   const match = named ?? everyday;
@@ -233,7 +208,6 @@ const MARKED_RECOLOR = new RegExp(`^(?:(?:make|turn|change|switch|paint|colou?r|
  * null when the words are not a plain colour for the object (“a bit more green”, “warmer”, “make the background green”).
  */
 export function readMarkedSubjectRecolorWordingV1(words: string): string | null {
-  if (isUnsafePersonBodyRequest(words)) return null;
   const text = stripConversationalEdgesV1(words);
   if (text.length > 200) return null;
   const color = MARKED_RECOLOR.exec(text)?.groups?.color ?? text;
@@ -628,6 +602,8 @@ function prepareNeutralFinishRecolor(
   request: SubjectRecolorRequest,
   sample: FinishSample,
   subject: Uint8Array,
+  /** Paint every color in the mark by its light. */
+  whole = false,
 ): Readonly<{ alpha8: Uint8Array; operation: SubjectRecolorOperation }> | null | undefined {
   const rgba = sample.data;
   let total = 0, neutral = 0;
@@ -639,7 +615,7 @@ function prepareNeutralFinishRecolor(
     const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!;
     const max = Math.max(r, g, b), chroma = max - Math.min(r, g, b);
     total += weight;
-    if (chroma > NEUTRAL_CHROMA) {
+    if (chroma > NEUTRAL_CHROMA && !whole) {
       const bin = Math.round(hueOf(r, g, b, max, chroma) / 30) % 12;
       tintWeight[bin] += weight;
       tintChroma[bin] += weight * chroma;
@@ -698,7 +674,7 @@ function prepareNeutralFinishRecolor(
   // the surface past the colour's own brightest channel, where it clips flat. Below it, shading and texture keep
   // their luma ratios; above it, only the brightest glints remain, and those fade back to neutral.
   const litLuma = histogramPercentile(lumaHistogram, surface, NEUTRAL_FINISH_LIT_PERCENTILE);
-  if (litLuma < NEUTRAL_FINISH_MIN_LIT_LUMA) return null;
+  if (litLuma < NEUTRAL_FINISH_MIN_LIT_LUMA && !whole) return null;
   const swatch = neutralFinishSwatch(request.destinationRgb, litLuma);
   const grey = byte(litLuma);
   const paleCover = (hue: number) => {
@@ -715,7 +691,7 @@ function prepareNeutralFinishRecolor(
     if (!weight || rgba[i * 4 + 3] === 0) continue;
     const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!;
     const max = Math.max(r, g, b), chroma = max - Math.min(r, g, b);
-    const tint = Math.max(0, Math.min(1, (chroma - NEUTRAL_CHROMA) / 12));
+    const tint = whole ? 0 : Math.max(0, Math.min(1, (chroma - NEUTRAL_CHROMA) / 12));
     const tintCover = tint === 0 ? 1 : 1 - tint + tint * paleCover(hueOf(r, g, b, max, chroma));
     const luma = srgbLuma709(r, g, b);
     const shadowCover = shadowStart > 0 ? Math.max(0, Math.min(1, (luma - shadowStart) / shadowStart)) : 1;
@@ -737,52 +713,15 @@ export function prepareSubjectRecolor(
   subject: Uint8Array,
   signal: AbortSignal,
   marked: boolean,
-  personGuard?: Readonly<{ clampGuard: Uint8Array; allowMultiHue: boolean }>,
+  keepOut: Uint8Array | null = null,
 ): Readonly<{ alpha8: Uint8Array; operation: SubjectRecolorOperation }> | null {
-  const finish = (
-    result: Readonly<{ alpha8: Uint8Array; operation: SubjectRecolorOperation }> | null,
-  ): Readonly<{ alpha8: Uint8Array; operation: SubjectRecolorOperation }> | null => {
-    if (!personGuard || signal.aborted) return result;
-    const { clampGuard, allowMultiHue } = personGuard;
-    if (clampGuard.length !== subject.length) return result;
-    if (result) {
-      const clamped = new Uint8Array(result.alpha8.length);
-      let covered = 0;
-      for (let i = 0; i < clamped.length; i += 1) {
-        const v = Math.round((result.alpha8[i]! * clampGuard[i]!) / 255);
-        clamped[i] = v;
-        if (v >= 16) covered += 1;
-      }
-      if (allowMultiHue && !request.source && request.preserve === null) {
-        const completed = buildMultiPieceGarmentAlpha8(sample, subject, clampGuard, clamped);
-        if (completed) return { alpha8: completed.alpha8, operation: result.operation };
-      }
-      if (covered >= 16) return { alpha8: clamped, operation: result.operation };
-    }
-    if (!allowMultiHue || request.source !== null || request.preserve !== null) return null;
-    const multi = buildMultiPieceGarmentAlpha8(sample, subject, clampGuard, null);
-    if (!multi) return null;
-    const swatch = neutralFinishSwatch(request.destinationRgb, multi.litLuma);
-    const grey = byte(multi.litLuma);
-    return {
-      alpha8: multi.alpha8,
-      operation: {
-        kind: 'recolor', redByte: swatch[0], greenByte: swatch[1], blueByte: swatch[2],
-        referenceLumaPermille: Math.max(1, Math.min(1000, Math.round((multi.litLuma / 255) * 1000))),
-        amountPermille: 1000, sourceFinishRgb24: (grey << 16) | (grey << 8) | grey, finishLayers: 1,
-      },
-    };
-  };
-  return finish(prepareSubjectRecolorCore(request, sample, subject, signal, marked));
-}
-
-function prepareSubjectRecolorCore(
-  request: SubjectRecolorRequest,
-  sample: FinishSample,
-  subject: Uint8Array,
-  signal: AbortSignal,
-  marked: boolean,
-): Readonly<{ alpha8: Uint8Array; operation: SubjectRecolorOperation }> | null {
+  if (keepOut) {
+    // Clothes and hair of many colors (a flowered dress, streaks) have no one finish to match: all of the piece is painted by its light.
+    const made = prepareSubjectRecolor(request, sample, subject, signal, marked)
+      ?? (request.source || request.preserve || signal.aborted ? null : prepareNeutralFinishRecolor(request, sample, subject, true));
+    // Paint follows a cloth's color a little past the mark. Skin may have that color.
+    return made ? { ...made, alpha8: made.alpha8.map((value, i) => Math.min(value, 255 - keepOut[i]!)) } : null;
+  }
   const { width, height, data: rgba } = sample;
   if (subject.length !== width * height || rgba.length !== subject.length * 4
     || signal.aborted || request.source && hslChroma(request.source) <= NEUTRAL_CHROMA) return null;

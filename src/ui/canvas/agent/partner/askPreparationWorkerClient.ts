@@ -1,3 +1,4 @@
+import type { PeoplePhoto, PersonPieces, PersonView, PersonWish } from '@/lib/automation/agent/creativePartner/regions/personPieces';
 import { runChunkedAskRange, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import type { LightBackgroundMask, LightBackgroundReference } from '@/lib/automation/agent/creativePartner/lightBackground';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
@@ -9,11 +10,7 @@ import {
   executeAskPreparationRequest,
   type AskPrepDigestMaskResponse,
   type AskPrepExpandMaskResponse,
-  type AskPrepPersonHairMaskRequest,
-  type AskPrepPersonHairMaskResult,
   type AskPrepPhotoStatisticsResponse,
-  type AskPrepPickPersonClothingRequest,
-  type AskPrepPickPersonClothingResult,
   type AskPrepRecolorRequest,
   type AskPrepRecolorResult,
   type AskPrepSetTileAnalyzeResponse,
@@ -281,18 +278,24 @@ export function createAskPreparationWorkerClient(customFactory?: AskPreparationW
   }
 
   return {
+    /** Copies the photo to the worker: the caller goes on to paint it. */
+    async cutPersonPiece(photo: PeoplePhoto, view: PersonView, wish: PersonWish, signal: AbortSignal): Promise<PersonPieces | null> {
+      const request = (id: number): AskPreparationWorkerRequest => ({ id, kind: 'person-piece', photo, view, wish });
+      const made = await callWorker(id => ({ request: request(id) }), signal);
+      if (signal.aborted) return null;
+      const response = made ?? (await executeAskPreparationRequest(request(0))).response;
+      return response.ok && response.kind === 'person-piece' ? response.pieces : null;
+    },
+
     async prepareRecolor(
       recolor: AskPrepRecolorRequest['recolor'],
       sample: AskPrepRecolorRequest['sample'],
       subject: Uint8Array,
       signal: AbortSignal,
       marked: boolean,
-      personEvidence?: AskPrepRecolorRequest['personEvidence'],
+      keepOut: Uint8Array | null = null,
     ): Promise<AskPrepRecolorResult | null> {
-      const request = (id: number): AskPrepRecolorRequest => ({
-        id, kind: 'prepare-recolor', recolor, sample, subject, marked,
-        ...(personEvidence ? { personEvidence } : {}),
-      });
+      const request = (id: number): AskPrepRecolorRequest => ({ id, kind: 'prepare-recolor', recolor, sample, subject, marked, keepOut });
       // The caller owns the readback and matte. Transfer both to avoid full-size copies before inference.
       const transfer: Transferable[] = [];
       for (const bytes of [sample.data, subject]) {
@@ -307,37 +310,6 @@ export function createAskPreparationWorkerClient(customFactory?: AskPreparationW
       if (sample.data.length === 0 || subject.length === 0 || !await yieldToAskInput(signal, { background: true })) return null;
       const { response } = await executeAskPreparationRequest(request(0));
       return !signal.aborted && response.ok && response.kind === 'prepare-recolor' ? response.result : null;
-    },
-
-    async pickPersonClothing(
-      input: Omit<AskPrepPickPersonClothingRequest, 'id' | 'kind'> & { readonly signal: AbortSignal },
-    ): Promise<AskPrepPickPersonClothingResult | null> {
-      const { signal, ...rest } = input;
-      if (signal.aborted) return null;
-      const request = (id: number): AskPrepPickPersonClothingRequest => ({ id, kind: 'pick-person-clothing', ...rest });
-      const workerResult = await callWorker(id => ({ request: request(id) }), signal);
-      if (signal.aborted) return null;
-      if (workerResult) return workerResult.ok && workerResult.kind === 'pick-person-clothing' ? workerResult.result : null;
-      if (!await yieldToAskInput(signal, { background: true })) return null;
-      const { response } = await executeAskPreparationRequest(request(0));
-      return !signal.aborted && response.ok && response.kind === 'pick-person-clothing' ? response.result : null;
-    },
-
-    async preparePersonHairMask(
-      sample: AskPrepPersonHairMaskRequest['sample'],
-      evidence: AskPrepPersonHairMaskRequest['evidence'],
-      signal: AbortSignal,
-    ): Promise<AskPrepPersonHairMaskResult | null> {
-      if (signal.aborted) return null;
-      const request = (id: number): AskPrepPersonHairMaskRequest => ({ id, kind: 'person-hair-mask', sample, evidence });
-      const transfer: Transferable[] = sample.data.buffer instanceof ArrayBuffer
-        && sample.data.byteLength === sample.data.buffer.byteLength ? [sample.data.buffer] : [];
-      const workerResult = await callWorker(id => ({ request: request(id), transfer }), signal);
-      if (signal.aborted) return null;
-      if (workerResult) return workerResult.ok && workerResult.kind === 'person-hair-mask' ? workerResult.result : null;
-      if (sample.data.length === 0 || !await yieldToAskInput(signal, { background: true })) return null;
-      const { response } = await executeAskPreparationRequest(request(0));
-      return !signal.aborted && response.ok && response.kind === 'person-hair-mask' ? response.result : null;
     },
 
     async prepareMarkRemoval(source: BrandMarkRaster, target: MarkRemovalRequest, signal: AbortSignal, markedArea: Uint8Array | null = null) {

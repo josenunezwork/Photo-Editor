@@ -11,7 +11,7 @@ import { isBackgroundBlurOnlyRequestV1, readSubjectBackgroundRequest } from '@/l
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { namedThingV1, readNamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner/regions/namedObject';
 import { readMarkedSubjectRecolorWordingV1, readSubjectRecolorFollowUp } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
-import { isUnsafePersonBodyRequest } from '@/lib/automation/agent/creativePartner/regions/personRecolorParts';
+import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
 import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
 import { readCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
@@ -105,7 +105,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   noSkyFound: 'No sky found in this photo. Try “only the background”.',
   noFaceFound: 'No clear face found. Drag over the face, then ask again.',
   noHairFound: 'No hair found in this photo. Brush over the hair, then ask again.',
-  personColorOnly: 'I can only change the color of clothes or hair, not remove clothing or change a body.',
+  personColorOnly: 'I can change the color of clothes and hair, but not take clothes off or color skin.',
   inspectedNone: 'Nothing changed yet. Try “warmer” or “more contrast”.',
   inspected: (details: string) => `Changed so far: ${details}.`,
   undone: (changes: string, target: DraftScopeRegionTargetV1 | null = null) => `Undid ${changes}${target ? ` on ${TARGET_LABEL[target]}` : ''}.`,
@@ -793,8 +793,8 @@ export function describeCreativeAssignmentHintV1(input: Readonly<{
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
   const notUnderstood = notUnderstoodFor(input.unserved);
   const hint = (reason: Extract<CreativeAssignmentReplyV1, { kind: 'hint' }>['reason'], text: string): CreativeAssignmentReplyV1 => Object.freeze({ kind: 'hint', reason, text });
-  if ((input.requestText && isUnsafePersonBodyRequest(input.requestText))
-    || input.unserved.some(clause => isUnsafePersonBodyRequest(clause.wording))) {
+  if ((input.requestText && isUndressingWish(input.requestText))
+    || input.unserved.some(clause => isUndressingWish(clause.wording))) {
     return hint('not-understood', copy.personColorOnly);
   }
   const engineFallback = input.requestText && describeImageEngineFallback(input.requestText);

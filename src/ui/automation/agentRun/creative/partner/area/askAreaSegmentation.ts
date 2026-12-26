@@ -428,65 +428,6 @@ export async function refinePickedObject(options: RefinePickedObjectOptions): Pr
 }
 
 /**
- * Cuts a clicked mark on a photo with a confirmed person to the single piece of clothing under the pointer
- * (shirt, skirt, trousers, dress, hat, shoes), strictly excluding skin, face, and hair. Returns `mask` unchanged
- * on non-people, subject confirmations, hover previews, or clicks on skin/hair.
- */
-export async function refineClickedPersonClothingMask(
-  mask: Float32Array,
-  options: PickObjectAtPointOptions,
-): Promise<{ readonly mask: Float32Array; readonly cutToPersonClothing: boolean }> {
-  if (
-    options.signal.aborted
-    || options.excludePeople === true
-    || Boolean(options.computeCutout)
-    || Boolean(options.onFallbackRefused)
-    || typeof window === 'undefined'
-    || typeof Worker === 'undefined'
-  ) {
-    return { mask, cutToPersonClothing: false };
-  }
-  try {
-    const pixels = typeof options.sample === 'function' ? await options.sample() : options.sample;
-    if (!pixels || pixels.data.buffer.byteLength === 0 || options.signal.aborted) {
-      return { mask, cutToPersonClothing: false };
-    }
-    const { width, height } = pixels;
-    const data = pixels.data instanceof Uint8Array
-      ? pixels.data
-      : new Uint8Array(pixels.data.buffer, pixels.data.byteOffset, width * height * 4);
-    const sample = { width, height, data };
-    const cx = (options.docX * width) / options.docWidth;
-    const cy = (options.docY * height) / options.docHeight;
-    const side = Math.max(width, height) * 0.24;
-    const fx = Math.max(0, Math.min(width - 1, Math.floor(cx - side / 2)));
-    const fy = Math.max(0, Math.min(height - 1, Math.floor(cy - side / 2)));
-    const focusBox = { x: fx, y: fy, width: Math.min(width - fx, Math.ceil(side)), height: Math.min(height - fy, Math.ceil(side)) };
-    const [{ resolvePersonEvidence, trimMaskWithSkinHairExclude }, { runPeopleClassesWorker }, { askPreparationWorkerClient }] = await Promise.all([
-      import('@/lib/automation/agent/creativePartner/regions/personRecolorParts'),
-      import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient'),
-      import('@/ui/canvas/agent/partner/askPreparationWorkerClient'),
-    ]);
-    if (options.signal.aborted) return { mask, cutToPersonClothing: false };
-    const evidence = await resolvePersonEvidence(sample, runPeopleClassesWorker, options.signal, focusBox);
-    if (!evidence.hasPerson || options.signal.aborted) return { mask, cutToPersonClothing: false };
-    const picked = await askPreparationWorkerClient.pickPersonClothing({
-      sample, docWidth: options.docWidth, docHeight: options.docHeight,
-      docX: options.docX, docY: options.docY, evidence, signal: options.signal,
-    });
-    if (!picked || options.signal.aborted) return { mask, cutToPersonClothing: false };
-    if (picked.clothingMask) return { mask: picked.clothingMask, cutToPersonClothing: true };
-    if (picked.skinHairExclude) {
-      const trimmed = trimMaskWithSkinHairExclude(mask, options.docWidth, options.docHeight, picked.skinHairExclude, picked.sampleWidth, picked.sampleHeight);
-      if (trimmed) return { mask: trimmed, cutToPersonClothing: true };
-    }
-    return { mask, cutToPersonClothing: false };
-  } catch {
-    return { mask, cutToPersonClothing: false };
-  }
-}
-
-/**
  * Picks the object or background under `(docX, docY)` using the on-device Subject/Background
  * segmenter combined with adaptive colour-connected component isolation. The work runs in the subject-cutout
  * worker; this thread only reads the pixels (once per photo revision) and receives the mask.
@@ -528,8 +469,7 @@ export async function pickObjectAtPoint(options: PickObjectAtPointOptions): Prom
     if (selected === UNCLEAR) return null;
     if (selected) {
       selectorAnswered = true;
-      const cut = await refineClickedPersonClothingMask(selected, options);
-      return cut.mask;
+      return selected;
     }
   }
   if (canPickInWorker(options)) {
@@ -540,8 +480,7 @@ export async function pickObjectAtPoint(options: PickObjectAtPointOptions): Prom
         options.onFallbackRefused();
         return null;
       }
-      const res = await checked(picked.mask);
-      return res ? (await refineClickedPersonClothingMask(res, options)).mask : null;
+      return checked(picked.mask);
     }
   }
   const sample = typeof options.sample === 'function' ? await options.sample() : options.sample;

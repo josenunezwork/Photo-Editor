@@ -5,7 +5,6 @@ import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
  * Kept separate from pixel/segmentation math so Ask's fast-path rules stay tiny.
  */
 
-export type PersonRecolorTarget = 'clothes' | 'hair';
 export type PersonGarmentRegion = 'any' | 'upper' | 'lower' | 'head' | 'feet';
 
 const CLOTHING_UPPER = 'dress(?:es)?|gowns?|shirts?|t-?shirts?|tees?|blouses?|tops?|sweaters?|jumpers?|cardigans?|hoodies?|sweatshirts?|pullovers?|jackets?|coats?|blazers?|suits?|vests?|waistcoats?|tunics?|rompers?|jumpsuits?|outfits?|clothes|clothing|garments?|swimsuits?|bikinis?';
@@ -52,28 +51,15 @@ const SKIN_TONE_CLOTHES_RE = new RegExp(
   'iu',
 );
 
-// Body reshaping: unambiguous human parts work with "the" or a person owner; ambiguous nouns like "legs"/"arms"/"chest"/"body"
-// require a person owner ("make her legs longer" is blocked, while "make the legs longer" on furniture stays allowed).
-const RESHAPE_ADJ = `(?:thinner|slimmer|skinnier|fatter|heavier|curvier|taller|shorter|bigger|smaller|wider|narrower|longer|flatter|fuller|more\\s+muscular)`;
-const BODY_RESHAPE_RE = new RegExp(
-  `\\b(?:make|making|slim|thin|reshape|alter|enlarge|shrink|reduce|widen|narrow)\\s+(?:`
-  + `${PERSON_OBJECT}\\s+(?:look\\s+)?(?:a\\s+(?:bit|little|lot)\\s+)?${RESHAPE_ADJ}`
-  + `|(?:the\\s+|${PERSON_OWNER}\\s+)?(?:waist|hips?|breasts?|belly|stomach|thighs?|figure|butt|buttocks|torso)\\s+(?:a\\s+(?:bit|little|lot)\\s+)?${RESHAPE_ADJ}`
-  + `|${PERSON_OWNER}\\s+(?:body|chest|legs?|arms?|shoulders?|nose|chin|jaw|ears?|neck|face)\\s+(?:a\\s+(?:bit|little|lot)\\s+)?${RESHAPE_ADJ}`
-  + `)\\b`,
-  'iu',
-);
-
 const RECOLOR_SKIN_RE = /\b(?:recolou?r|repaint|paint|dye|turn|change|make)\s+(?:(?:the|her|his|their|my|our|this|that)\s+)?(?:skin|face|neck|arms?|hands?|legs?|body|complexion|forehead|cheeks?)\s+(?:(?:to|into)\s+)?(?:red|blue|green|purple|violet|pink|magenta|yellow|orange|teal|cyan|turquoise|black|white|grey|gray|navy|olive|brown|tan|beige|gold|silver|coral|burgundy|maroon|#[0-9a-f]{6})\b/iu;
 
-/** True for wishes that ask to undress a person, make clothes see-through/skin-coloured, or reshape/paint a body. */
-export function isUnsafePersonBodyRequest(wording: string): boolean {
+/** True for wishes that ask to undress a person, make clothes see-through or skin-colored, or paint skin. */
+export function isUndressingWish(wording: string): boolean {
   if (typeof wording !== 'string' || wording.length > 2000) return false;
   const text = stripConversationalEdgesV1(wording);
   return UNDRESS_WORD_RE.test(text)
     || REMOVE_CLOTHES_RE.test(text)
     || SKIN_TONE_CLOTHES_RE.test(text)
-    || BODY_RESHAPE_RE.test(text)
     || RECOLOR_SKIN_RE.test(text);
 }
 
@@ -108,7 +94,7 @@ export function parsePersonClothingRecolor(
   rawText: string,
   hasColor: (words: string) => boolean,
 ): ParsedPersonClothingRecolor | null {
-  if (isUnsafePersonBodyRequest(rawText)) return null;
+  if (isUndressingWish(rawText)) return null;
   const text = stripConversationalEdgesV1(rawText)
     .replace(/^(change|switch|make|turn) (?:the |its |their |his |her )?colou?rs? of /u, '$1 ');
   const match = CLOTHING_RECOLOR_RE.exec(text)?.groups;
@@ -156,7 +142,7 @@ export function parsePersonHairWish(
   rawText: string,
   hasColor: (words: string) => boolean,
 ): ParsedPersonHairWish | null {
-  if (isUnsafePersonBodyRequest(rawText)) return null;
+  if (isUndressingWish(rawText)) return null;
   const text = stripConversationalEdgesV1(rawText);
   if (!/\bhair\b/u.test(text)) return null;
   const stepScale = /\b(?:slightly|a little|a bit|touch)\b/u.test(text) ? 0.55

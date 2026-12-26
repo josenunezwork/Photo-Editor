@@ -22,8 +22,8 @@ import { subjectBackgroundCapabilityAdmitsV1 } from '@/lib/automation/agent/crea
 import { LOOK_EXCLUSION_SCOPE_WORDS } from '@/lib/automation/agent/creativePartner/regions/lookExclusion';
 import { findSubjectBackdropV1, readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
-import { isUnsafePersonBodyRequest } from '@/lib/automation/agent/creativePartner/regions/personRecolorParts';
-import { capturePersonSample, focusBoxFromAlpha8, resolvePersonEvidenceForSample, resolvePersonHairRegion } from './creativePartnerPersonRecolor';
+import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
+import { capturePersonSample, personHair, personScope } from './creativePartnerPersonRecolor';
 import { correctedBackgroundWordingV1, readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { readMarkedSubjectRecolorWordingV1, readSubjectRecolorFollowUp, type SubjectRecolorOperation, type SubjectRecolorRequest } from '@/lib/automation/agent/creativePartner/regions/subjectRecolor';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
@@ -33,7 +33,7 @@ import { regionComplementMaskV1 } from '@/lib/selection/subjectMask';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import type { SubjectCutoutRefusalReason } from '@/lib/marketplace/busySceneCutout';
 import { isAskMarkedArea, rebindAskMarkedAreaAfterUndo, resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
-import { askAreaHideCoverMask, isAskAreaPointPick, noteAskAreaPointEdit } from '@/ui/automation/agentRun/creative/partner/area/askAreaHideCover';
+import { askAreaHideCoverMask, askAreaPickPoints, isAskAreaPointPick, noteAskAreaPointEdit } from '@/ui/automation/agentRun/creative/partner/area/askAreaHideCover';
 import { askAreaRefinementRunning, settleAskAreaRefinement } from '@/ui/automation/agentRun/creative/partner/area/askAreaMarkRefinement';
 import { noteAskAreaBrushUse, resolveAskAreaBrushObject } from '@/ui/automation/agentRun/creative/partner/area/askAreaBrushObject';
 import { readAskAreaWordingV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaWording';
@@ -981,7 +981,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           const recolor = { ...subjectRecolors.get(region.acceptanceId)!, ...palette, treatment: previous.kind };
           recolorRevision = { request: recolor, region,
             ...(previous.kind === 'recolor' ? { amountPermille: previous.amountPermille } : {}) };
-          targets = [{ target: 'subject', operations: [], recolor }];
+          targets = [{ target: recolor.person?.wish === 'hair' ? 'hair' : 'subject', operations: [], recolor }];
         }
       }
       // A named subject can use the confirmed mask. “Them” can refer to the current marked-area draft.
@@ -998,6 +998,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         noteAskAreaBrushUse(activeArea.featheredMask, 'stroke');
         return areaMaskAlpha8V1(activeArea.featheredMask);
       };
+      /** Hair the model did not find can be brushed; a clicked thing is never taken for hair. */
+      const readBrushedAlpha8 = (width: number, height: number): Uint8Array | null =>
+        isAskAreaPointPick(activeAskArea?.featheredMask) ? null : readDraggedAreaAlpha8(width, height);
       // A rough Brush mark points at an object: requests about the object read the object it points at
       // (askAreaBrushObject.ts has the rule). Null keeps the mark as brushed.
       const readBrushedObjectAlpha8 = async (width: number, height: number): Promise<Uint8Array | null> => {
@@ -1166,11 +1169,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             } else if (draftScope === 'hair') {
               const env = bound;
               const { width, height } = request.attempt.source;
-              const draggedHair = readDraggedAreaAlpha8(width, height);
               const sample = env ? await capturePersonSample(env.renderer, creativePartnerDocumentWithoutSelectionV1(env.document), width, height, signal) : null;
               ports.markDirty();
-              const hairRegion = !signal.aborted && sample ? await resolvePersonHairRegion(sample, signal, draggedHair ? focusBoxFromAlpha8(draggedHair, width, height) : null) : null;
-              const rawHair = hairRegion?.alpha8 ?? draggedHair;
+              const rawHair = (sample && await personHair(sample, signal)) ?? readBrushedAlpha8(width, height);
               if (!rawHair) return signal.aborted ? refused('cancelled') : needsAreaInterpretation();
               const alpha8 = withinProtection(rawHair, width, height);
               if (!alpha8 || native !== adapter || !environmentCurrent()) return refused(!alpha8 ? 'unsupported' : 'stale-source');
@@ -1428,15 +1429,14 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             if (signal.aborted) return refused('cancelled');
             if (native !== adapter || !environmentCurrent()) return refused('stale-source');
             if (!sample) return refused('proof-unavailable');
-            const personEvidence = await resolvePersonEvidenceForSample(sample, signal, confirmedTargetAlpha ? focusBoxFromAlpha8(confirmedTargetAlpha, width, height) : null);
+            const scope = await personScope(sample, confirmedTargetAlpha, askAreaPickPoints(confirmedTargetAlpha && activeAskArea?.featheredMask), target.recolor.person?.wish ?? null, signal);
             if (signal.aborted || native !== adapter || !environmentCurrent()) return refused(signal.aborted ? 'cancelled' : 'stale-source');
-            if (!confirmedTargetAlpha && (target.recolor.personTarget === 'hair' || target.recolor.personPossessive) && !personEvidence?.hasPerson) return needsAreaInterpretation();
-            const subject = confirmedTargetAlpha
-              ?? (target.recolor.personTarget && personEvidence?.hasPerson ? new Uint8Array(width * height) : (await preparation.resolvePrepared('subject', signal, false))?.alpha8);
+            if (scope === 'who' || !scope && target.recolor.person && (target.target === 'hair' || !confirmedTargetAlpha && target.recolor.person.whose)) return needsAreaInterpretation();
+            const subject = scope?.piece ?? confirmedTargetAlpha ?? (await preparation.resolvePrepared('subject', signal, false))?.alpha8;
             if (signal.aborted) return refused('cancelled');
             if (!subject) return unsettled || preparation.subjectNeedsPick() ? needsAreaInterpretation() : refused('unsupported');
             const shows = unsettled ? namedRecolorCheckV1((await readSample())?.sample ?? null, subject, request.attempt.source, target.recolor.destinationRgb) : null;
-            const prepared = await askPreparationWorkerClient.prepareRecolor(target.recolor, sample, subject, signal, confirmedTargetAlpha !== null, personEvidence);
+            const prepared = await askPreparationWorkerClient.prepareRecolor(target.recolor, sample, subject, signal, confirmedTargetAlpha !== null || scope !== null, scope?.keepOut);
             if (signal.aborted || native !== adapter || !environmentCurrent()) return refused(signal.aborted ? 'cancelled' : 'stale-source');
             if (shows && !shows(prepared)) return needsAreaInterpretation();
             if (!prepared) return refused('unsupported');
@@ -1465,12 +1465,10 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             const sample = await capturePersonSample(env.renderer, creativePartnerDocumentWithoutSelectionV1(env.document), width, height, signal);
             ports.markDirty();
             if (signal.aborted || native !== adapter || !environmentCurrent()) return refused(signal.aborted ? 'cancelled' : 'stale-source');
-            const draggedHair = readDraggedAreaAlpha8(width, height);
-            const hairRegion = sample ? await resolvePersonHairRegion(sample, signal, draggedHair ? focusBoxFromAlpha8(draggedHair, width, height) : null) : null;
+            const alpha8 = (sample && await personHair(sample, signal)) ?? readBrushedAlpha8(width, height);
             if (signal.aborted || native !== adapter || !environmentCurrent()) return refused(signal.aborted ? 'cancelled' : 'stale-source');
-            const alpha8 = hairRegion?.alpha8 ?? draggedHair;
             if (!alpha8) return needsAreaInterpretation();
-            const admitted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt, target: 'hair', alpha8, forKeep: async () => alpha8, ...(hairRegion ? { precomputed: hairRegion.precomputed } : {}) }, signal);
+            const admitted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt, target: 'hair', alpha8, forKeep: async () => alpha8 }, signal);
             if (admitted.code !== 'accepted') return admitted;
             subjectBackgroundRegions.set('hair', admitted.region);
             bindings.push({ target: 'hair', region: admitted.region });
@@ -1814,7 +1812,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       productSteps.skippedReasons.clear();
       subjectBackground?.clearFailure();
       if (signal.aborted) return refused('cancelled');
-      if (request.attempt.origin === 'local' && isUnsafePersonBodyRequest(request.text)) {
+      if (request.attempt.origin === 'local' && isUndressingWish(request.text)) {
         refusalCause = 'person-color-only';
         return refused('unsupported');
       }
@@ -1958,7 +1956,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       ? 'local' : provider.composition.getOrigin(),
     getSubjectBackgroundCapability: () => native?.getSubjectBackgroundCapability(),
     targetForSubjectBackgroundRegion: region => subjectRecolors.has(region.acceptanceId)
-      ? (subjectRecolors.get(region.acceptanceId)?.personTarget === 'hair' ? 'hair' : 'subject')
+      ? (subjectRecolors.get(region.acceptanceId)?.person?.wish === 'hair' ? 'hair' : 'subject')
       : [...subjectBackgroundRegions].find(([, binding]) =>
         binding.regionId === region.regionId && binding.acceptanceId === region.acceptanceId)?.[0] ?? null,
     withKeptLooks: (graph, like) => graphBeforeKeptLooksV1(graph, like, native?.readKeptLooks?.() ?? []),
