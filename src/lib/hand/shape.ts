@@ -1,4 +1,4 @@
-import { evenPoints, type HandPoint } from './snapPath';
+import type { HandPoint } from './snapPath';
 
 /** Where a stroke works and how much, as numbers from 0 to 1 over a rectangle of the photo. */
 export interface HandRect { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
@@ -45,20 +45,37 @@ export function thinEnds(path: readonly Required<PressedPoint>[], [start, end]: 
   if (!(start > 0 || end > 0) || path.length < 2) return [...path];
   const at = [0];
   for (let i = 1; i < path.length; i += 1) at.push(at[i - 1]! + Math.hypot(path[i]!.x - path[i - 1]!.x, path[i]!.y - path[i - 1]!.y));
-  const all = at.at(-1)! || 1, ease = (t: number) => Math.sin(Math.min(1, Math.max(0, t)) * Math.PI / 2);
+  const all = at.at(-1)!;
+  if (!(all > 0)) return [...path];
+  const ease = (t: number) => Math.sin(Math.min(1, Math.max(0, t)) * Math.PI / 2);
   return path.map((p, i) => ({ ...p, press: p.press * (start > 0 ? ease(at[i]! / all / start) : 1) * (end > 0 ? ease((1 - at[i]! / all) / end) : 1) }));
+}
+
+/** Resamples `line` at even arc-length spacing while interpolating `press` along the path. */
+function evenPressed(line: readonly PressedPoint[], spacing: number): Required<PressedPoint>[] {
+  const first = { x: line[0]!.x, y: line[0]!.y, press: line[0]!.press ?? 1 };
+  if (line.length < 2) return [first];
+  const at = [0];
+  for (let i = 1; i < line.length; i += 1) at.push(at[i - 1]! + Math.hypot(line[i]!.x - line[i - 1]!.x, line[i]!.y - line[i - 1]!.y));
+  const total = at.at(-1)!;
+  if (!(total > 0)) return [first];
+  const steps = Math.max(1, Math.round(total / spacing)), out: Required<PressedPoint>[] = [];
+  for (let k = 0, i = 1; k <= steps; k += 1) {
+    const want = total * k / steps;
+    while (i < line.length - 1 && at[i]! < want) i += 1;
+    const span = at[i]! - at[i - 1]!, t = span > 0 ? (want - at[i - 1]!) / span : 0, a = line[i - 1]!, b = line[i]!;
+    out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, press: (a.press ?? 1) + ((b.press ?? 1) - (a.press ?? 1)) * t });
+  }
+  return out;
 }
 
 /** Everything within half of `size` of a line, fading out over `soft` pixels around that rim. */
 export function coverAlong(line: readonly PressedPoint[], size: number, soft: number, photo: Size): HandCover | null {
   const fade = Math.max(1, soft), reach = size / 2 + fade / 2, rect = rectAround(line, reach + 1, photo);
   if (!rect) return null;
-  const spaced = line.length > 1 ? evenPoints(line, Math.max(1.5, size / 14), false) : line, data = new Float32Array(rect.w * rect.h);
-  // Presses are looked up on the line itself: evening out the points drops them.
-  const pressAt = (p: HandPoint) => { let near = Infinity, press = 1; for (const q of line) { const d = (q.x - p.x) ** 2 + (q.y - p.y) ** 2; if (d < near) { near = d; press = q.press ?? 1; } } return press; };
-  const pressed = line.some((p) => (p.press ?? 1) !== 1) ? spaced.map(pressAt) : null;
+  const spaced = evenPressed(line, Math.max(1.5, size / 14)), data = new Float32Array(rect.w * rect.h);
   for (let i = 0; i < Math.max(1, spaced.length - 1); i += 1) {
-    const a = spaced[i]!, b = spaced[i + 1] ?? a, half = size / 2 * (pressed?.[i] ?? 1), more = size / 2 * (pressed?.[i + 1] ?? pressed?.[i] ?? 1) - half, far = half + Math.max(0, more) + fade / 2;
+    const a = spaced[i]!, b = spaced[i + 1] ?? a, half = size / 2 * a.press, more = size / 2 * b.press - half, far = half + Math.max(0, more) + fade / 2;
     const dx = b.x - a.x, dy = b.y - a.y, long = dx * dx + dy * dy;
     const x0 = Math.max(rect.x, Math.floor(Math.min(a.x, b.x) - far)), x1 = Math.min(rect.x + rect.w, Math.ceil(Math.max(a.x, b.x) + far) + 1);
     const y0 = Math.max(rect.y, Math.floor(Math.min(a.y, b.y) - far)), y1 = Math.min(rect.y + rect.h, Math.ceil(Math.max(a.y, b.y) + far) + 1);
@@ -89,26 +106,42 @@ export function coverInside(outline: readonly HandPoint[], soft: number, photo: 
       for (let x = Math.floor(from); x < to; x += 1) hard[row + x] += (Math.min(to, x + 1) - Math.max(from, x)) / rows;
     }
   }
-  return { rect, data: soft > 1 ? fadeOver(hard, w, h, soft) : hard };
+  return { rect, data: soft > 1 ? fadeOver(hard, w, h, soft, true) : hard };
 }
 
 /**
  * Softens a shape so that its rim fades out over about `soft` pixels: three running means are nearly a bell curve.
  * Where the shape is cut off by the photo's border it goes on beyond it and does not fade.
  */
-export function fadeOver(shape: Float32Array, w: number, h: number, soft: number): Float32Array {
-  const radius = Math.max(1, Math.round(soft / 5.4));
-  let from: Float32Array = shape, to: Float32Array = new Float32Array(shape.length);
-  const run = (length: number, lines: number, at: (line: number, i: number) => number) => {
-    for (let line = 0; line < lines; line += 1) {
-      const value = (i: number) => from[at(line, Math.min(length - 1, Math.max(0, i)))]!;
-      let sum = 0;
-      for (let i = -radius; i < radius; i += 1) sum += value(i);
-      for (let i = 0; i < length; i += 1) { sum += value(i + radius); to[at(line, i)] = sum / (2 * radius + 1); sum -= value(i - radius); }
+export function fadeOver(shape: Float32Array, w: number, h: number, soft: number, inPlace = false): Float32Array {
+  const radius = Math.max(1, Math.round(soft / 5.4)), inv = 1 / (2 * radius + 1);
+  const out = inPlace ? shape : shape.slice(), line = new Float32Array(Math.max(w, h));
+  for (let round = 0; round < 3; round += 1) {
+    for (let y = 0; y < h; y += 1) {
+      const base = y * w;
+      for (let x = 0; x < w; x += 1) line[x] = out[base + x]!;
+      const first = line[0]!, last = line[w - 1]!;
+      let sum = first * radius;
+      for (let i = 0; i < radius; i += 1) sum += line[i < w ? i : w - 1]!;
+      for (let x = 0; x < w; x += 1) {
+        sum += x + radius < w ? line[x + radius]! : last;
+        out[base + x] = sum * inv;
+        sum -= x >= radius ? line[x - radius]! : first;
+      }
     }
-    [from, to] = [to, from === shape ? new Float32Array(shape.length) : from];
-  };
-  for (let round = 0; round < 3; round += 1) { run(w, h, (line, i) => line * w + i); run(h, w, (line, i) => i * w + line); }
+    for (let x = 0; x < w; x += 1) {
+      for (let y = 0; y < h; y += 1) line[y] = out[y * w + x]!;
+      const first = line[0]!, last = line[h - 1]!;
+      let sum = first * radius;
+      for (let i = 0; i < radius; i += 1) sum += line[i < h ? i : h - 1]!;
+      for (let y = 0; y < h; y += 1) {
+        sum += y + radius < h ? line[y + radius]! : last;
+        out[y * w + x] = sum * inv;
+        sum -= y >= radius ? line[y - radius]! : first;
+      }
+    }
+  }
   // The last traces of a rim change nothing that is seen, and a fill would take each such pixel for unknown.
-  return from.map((v) => (v < 0.002 ? 0 : Math.min(1, v)));
+  for (let i = 0; i < out.length; i += 1) { const v = out[i]!; out[i] = v < 0.002 ? 0 : v > 1 ? 1 : v; }
+  return out;
 }

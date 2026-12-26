@@ -45,7 +45,7 @@ export function rimOf(photo: HandPhoto, line: readonly HandPoint[], { rect, data
     let count = 0;
     for (let a = band + 1; a <= far; a += Math.max(1, band / 4)) for (let b = -band; b <= band; b += band / 2) {
       const px = Math.floor(x + o.x * a * sign - o.y * b - x0), py = Math.floor(y + o.y * a * sign + o.x * b - y0), i = py * w + px;
-      if (px < 0 || py < 0 || px >= w || py >= h || near[i]! >= 0 || (sign < 0 ? share[i]! < 0.99 : share[i]! > 0.01)) continue;
+      if (px < 0 || py < 0 || px >= w || py >= h || near[i]! >= 0 || (sign < 0 ? share[i]! < 0.99 : share[i]! > 0.01) || photo.data[((py + y0) * photo.width + px + x0) * 4 + 3]! < 255) continue;
       const c = [byte(i, 0), byte(i, 1), byte(i, 2)], light = lightOf(c[0]!, c[1]!, c[2]!);
       count += 1; sums[0]! += light; sums[4]! += light * light;
       for (let k = 0; k < 3; k += 1) { const tone = c[k]! - light; sums[k + 1]! += tone; sums[5]! += tone * tone; }

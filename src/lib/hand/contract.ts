@@ -46,7 +46,7 @@ export interface HandPlan { readonly strokes: readonly HandStroke[] }
 interface Size { readonly width: number; readonly height: number }
 
 const FIELDS = ['seen', 'area', 'hold', 'size', 'soft', 'amount', 'color', 'even', 'from', 'taper', 'corners'] as const;
-const NEEDS_SIZE: ReadonlySet<HandTool> = new Set(['paint', 'tint', 'clone', 'smudge']);
+const NEEDS_SIZE: ReadonlySet<HandTool> = new Set(['paint', 'tint', 'clone', 'blur', 'sharpen', 'smudge']);
 const LIGHT: ReadonlySet<HandTool> = new Set(['lighten', 'darken']);
 const isNumber = (value: unknown, least: number, most: number): value is number => typeof value === 'number' && Number.isFinite(value) && value >= least && value <= most;
 
@@ -58,13 +58,13 @@ function readSeen(raw: unknown): Seen | null {
   const seen = readExactDataRecord(raw, { required: ['box', 'size'] }), b = seen && readDenseDataArray(seen.box, 4), s = seen && readDenseDataArray(seen.size, 2);
   if (!b || !s || b.length !== 4 || s.length !== 2 || !b.every((v) => isNumber(v, 0, 65_535)) || !s.every((v) => isNumber(v, 1, 16_384))) return null;
   const [x, y, w, h] = b as number[], [width, height] = s as number[];
-  return w! > 0 && h! > 0 ? { box: [x!, y!, w!, h!], size: [width!, height!] } : null;
+  return w! >= 1 && h! >= 1 ? { box: [x!, y!, w!, h!], size: [width!, height!] } : null;
 }
 
 /** A line may run out of the picture and an outline around its border, by half the picture at most: further off, the point belongs to another picture. */
-function placed(raw: unknown, { box, size }: Seen): HandPathPoint | null {
-  const p = readDenseDataArray(raw, 3);
-  if (!p || p.length < 2 || !isNumber(p[0], -size[0] / 2, size[0] * 1.5) || !isNumber(p[1], -size[1] / 2, size[1] * 1.5) || (p.length === 3 && !isNumber(p[2], 0, 1))) return null;
+function placed(raw: unknown, { box, size }: Seen, allowPress = true): HandPathPoint | null {
+  const p = readDenseDataArray(raw, allowPress ? 3 : 2);
+  if (!p || p.length < 2 || (!allowPress && p.length !== 2) || !isNumber(p[0], -size[0] / 2, size[0] * 1.5) || !isNumber(p[1], -size[1] / 2, size[1] * 1.5) || (p.length === 3 && !isNumber(p[2], 0, 1))) return null;
   return { x: box[0] + p[0] * box[2] / size[0], y: box[1] + p[1] * box[3] / size[1], press: p.length === 3 ? p[2] as number : 1 };
 }
 
@@ -84,7 +84,7 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
     if (!s) return wrong(`needs "tool" and "path"; it may have ${FIELDS.join(', ')} and nothing else.`);
     const seen = s.seen === undefined ? given : readSeen(s.seen);
     if (!seen) return wrong(SEEN);
-    const { box, size: shown } = seen, scale = box[2] / shown[0], place = (raw: unknown) => placed(raw, seen);
+    const { box, size: shown } = seen, scale = box[2] / shown[0], maxScale = Math.max(scale, box[3] / shown[1]), place = (raw: unknown) => placed(raw, seen);
     const tool = HAND_TOOLS.find((name) => name === s.tool);
     if (!tool) return wrong(`"tool" is one of ${HAND_TOOLS.join(', ')}.`);
     const path = readDenseDataArray(s.path, HAND_LIMITS.points)?.map(place);
@@ -95,24 +95,26 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
     for (const name of ['area', 'even', 'corners'] as const) if (s[name] !== undefined && typeof s[name] !== 'boolean') return wrong(`"${name}" is true or false.`);
     if (s.hold !== undefined && s.hold !== 'edge' && s.hold !== 'line' && s.hold !== 'none') return wrong('"hold" is "edge", "line" or "none".');
     const area = s.area === true, light = LIGHT.has(tool);
+    if (area && tool === 'smudge') return wrong('"smudge" drags along a path and cannot take "area".');
     if (area && path.length < 3) return wrong('an area needs at least 3 points.');
-    if (s.size !== undefined && !isNumber(s.size, 0.5, 4000)) return wrong('"size" is the width of the brush in pixels of the picture.');
+    const size = s.size === undefined ? 0 : s.size as number;
+    if (s.size !== undefined && (!isNumber(s.size, 0.5, 4000) || size * maxScale > 4000)) return wrong('"size" is the width of the brush in pixels of the picture (at most 4000 on the photo).');
     if (s.size === undefined && !area && (NEEDS_SIZE.has(tool) || (light && path.length > 0))) return wrong('needs "size", the width of the brush in pixels of the picture.');
-    if (s.soft !== undefined && !isNumber(s.soft, 0, 2000)) return wrong('"soft" is the number of pixels over which the work fades out at its rim.');
+    const rawSoft = s.soft === undefined ? (light || tool === 'blur' ? size * 0.4 : Math.min(size * 0.15, 3)) : s.soft as number;
+    if (s.soft !== undefined && (!isNumber(s.soft, 0, 2000) || rawSoft * maxScale > 2000)) return wrong('"soft" is the number of pixels over which the work fades out at its rim (at most 2000 on the photo).');
     if (s.amount !== undefined && !(light ? isNumber(s.amount, 0.02, 3) : isNumber(s.amount, 0.02, 1))) return wrong(light ? '"amount" is in stops, 0.02 to 3.' : '"amount" is 0.02 to 1.');
     if (light && s.amount === undefined && s.even !== true) return wrong('needs "amount" in stops, or "even": true to stop by itself once it matches.');
     const color = typeof s.color === 'string' ? /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(s.color) : null;
     if ((s.color !== undefined || tool === 'paint' || tool === 'tint') && !color) return wrong('"color" is written "#rrggbb".');
-    const from = s.from === undefined ? null : place(s.from);
+    const from = s.from === undefined ? null : placed(s.from, seen, false);
     if ((s.from !== undefined && !from) || (tool === 'clone' && !from)) return wrong('"from" is the point that the first point of the path copies.');
     const taper = s.taper === undefined ? [0, 0] : readDenseDataArray(s.taper, 2);
     if (taper?.length !== 2 || !taper.every((v) => isNumber(v, 0, 1))) return wrong('"taper" is [start, end], each 0 to 1.');
-    const size = s.size === undefined ? 0 : s.size as number;
     strokes.push({
       tool, area, path: path as HandPathPoint[],
       hold: s.hold ?? (tool === 'heal' && !area && path.length > 1 ? 'line' : 'none'),
       size: size * scale,
-      soft: (s.soft === undefined ? (light || tool === 'blur' ? size * 0.4 : Math.min(size * 0.15, 3)) : s.soft as number) * scale,
+      soft: rawSoft * scale,
       amount: s.amount === undefined ? 1 : s.amount as number,
       color: color ? [parseInt(color[1]!, 16), parseInt(color[2]!, 16), parseInt(color[3]!, 16)] : [0, 0, 0],
       even: s.even === true, from, taper: [taper[0] as number, taper[1] as number], corners: s.corners === true, scale,

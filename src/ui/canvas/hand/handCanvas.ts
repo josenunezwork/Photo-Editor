@@ -1,7 +1,7 @@
 import { readHandPlan, type HandPlan, type HandStroke } from '@/lib/hand/contract';
 import { LOOK_EDGE, type HandLook } from '@/lib/hand/look';
 import type { HandPatch } from '@/lib/hand/patch';
-import type { HandReport, HandWork } from '@/lib/hand/play';
+import { outsideStroke, planPlaces, type HandReport, type HandWork } from '@/lib/hand/play';
 import type { HandRect } from '@/lib/hand/shape';
 import type { HandPhoto, HandPoint } from '@/lib/hand/snapPath';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
@@ -37,19 +37,8 @@ export type HandAnswerOnCanvas = { readonly wrong: string } | { readonly reports
 /** A draft put aside, so that an earlier and better one can come back without playing it again. */
 export interface HandCanvasDraft { readonly plan: HandPlan; readonly works: readonly HandWork[]; readonly strengths: readonly number[] }
 
-/** What a stroke needs around it: the surroundings that a repair is made from and light is compared with. */
-const AROUND_LEAST = 220;
-
 /** One stroke as a layer. All of them stay with the renderer while the draft is there: a new strength needs no new pixels. */
 interface StrokeLayer { readonly layer: Layer; readonly patch: HandPatch; readonly index: number }
-
-/** The part of the photo that all strokes of a plan may read. */
-function placeOf(plan: HandPlan, { width, height }: { readonly width: number; readonly height: number }): HandRect {
-  const points = plan.strokes.flatMap((s) => [...s.path, ...(s.from ? [s.from] : [])]), widest = Math.max(...plan.strokes.map((s) => s.size + s.soft));
-  const xs = points.map((p) => p.x), ys = points.map((p) => p.y), margin = Math.ceil(Math.max(AROUND_LEAST, widest * 1.5, Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 0.75));
-  const x = Math.max(0, Math.floor(Math.min(...xs)) - margin), y = Math.max(0, Math.floor(Math.min(...ys)) - margin);
-  return { x, y, w: Math.max(1, Math.min(width, Math.ceil(Math.max(...xs)) + margin) - x), h: Math.max(1, Math.min(height, Math.ceil(Math.max(...ys)) + margin) - y) };
-}
 
 const moved = <T extends HandPoint>(p: T, dx: number, dy: number): T => ({ ...p, x: p.x + dx, y: p.y + dy });
 
@@ -158,14 +147,23 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
     async play(input: unknown, signal = new AbortController().signal, onStroke?: (index: number) => void): Promise<HandAnswerOnCanvas> {
       const asked = readHandPlan(input, document);
       if ('wrong' in asked) return asked;
-      const place = placeOf(asked.plan, document), photo = await read(document, place, signal);
-      if (!photo) return { wrong: 'The photo changed or cannot be read now. Look at it again.' };
-      const done = await ports.play(photo, shifted(asked.plan, -place.x, -place.y), signal, onStroke);
-      if (signal.aborted || !current()) return { wrong: 'The photo changed meanwhile. Look at it again.' };
-      if (!done) return { wrong: 'The strokes could not be played. Send them again, or fewer at once.' };
-      const back = (patch: HandPatch): HandPatch => ({ ...patch, rect: { ...patch.rect, x: patch.rect.x + place.x, y: patch.rect.y + place.y } });
+      const groups = planPlaces(asked.plan, document);
+      const nextWorks: HandWork[] = asked.plan.strokes.map((s, i) => ({ patch: null, report: { tool: s.tool, done: false, say: outsideStroke(i), path: s.path, numbers: {} } }));
+      for (const { rect: place, indices } of groups) {
+        const photo = await read(document, place, signal);
+        if (!photo) return { wrong: 'The photo changed or cannot be read now. Look at it again.' };
+        const subPlan: HandPlan = { strokes: indices.map((i) => asked.plan.strokes[i]!) };
+        const done = await ports.play(photo, shifted(subPlan, -place.x, -place.y), signal, (k) => onStroke?.(indices[k]!));
+        if (signal.aborted || !current()) return { wrong: 'The photo changed meanwhile. Look at it again.' };
+        if (!done) return { wrong: 'The strokes could not be played. Send them again, or fewer at once.' };
+        const back = (patch: HandPatch): HandPatch => ({ ...patch, rect: { ...patch.rect, x: patch.rect.x + place.x, y: patch.rect.y + place.y } });
+        done.forEach(({ patch, report }, k) => {
+          const i = indices[k]!;
+          nextWorks[i] = { patch: patch && back(patch), report: { ...report, say: report.say === outsideStroke(k) ? outsideStroke(i) : report.say, path: report.path.map((p) => moved(p, place.x, place.y)) } };
+        });
+      }
       plan = asked.plan;
-      works = done.map(({ patch, report }) => ({ patch: patch && back(patch), report: { ...report, path: report.path.map((p) => moved(p, place.x, place.y)) } }));
+      works = nextWorks;
       strengths = works.map(() => 1);
       return { reports: works.map((work) => work.report), shown: await show() };
     },

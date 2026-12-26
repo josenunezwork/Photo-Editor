@@ -1,18 +1,33 @@
 import { applyLight, matchLight } from './matchLight';
-import { changedPatch, cutOut, layPatch, LINEAR, toByte } from './patch';
+import { changedPatch, cutOut, LINEAR, toByte, type HandPatch } from './patch';
 import { rounded, type HandAnswer, type HandTask } from './play';
 import { fadeOver, type HandCover } from './shape';
 import type { HandPhoto } from './snapPath';
 import { OUTSIDE, strokeCover } from './strokeCover';
 
 /** Stops by which the place under `cover` is lighter than what lies just around it. */
-export function lighterThanAround(photo: HandPhoto, { rect, data }: HandCover): number {
+export function lighterThanAround(photo: HandPhoto, { rect, data }: HandCover, patch?: HandPatch | null): number {
   const inside: number[] = [], around: number[] = [], step = Math.max(1, Math.floor(Math.sqrt(rect.w * rect.h / 40_000)));
-  const ring = fadeOver(data, rect.w, rect.h, Math.max(24, Math.min(rect.w, rect.h) * 0.3));
-  for (let y = 0; y < rect.h; y += step) for (let x = 0; x < rect.w; x += step) {
-    const i = y * rect.w + x, p = ((y + rect.y) * photo.width + x + rect.x) * 4;
-    const list = data[i]! > 0.75 ? inside : data[i]! < 0.02 && ring[i]! > 0.03 ? around : null;
-    list?.push(Math.log2(Math.max(0.003, LINEAR[photo.data[p]!]! * 0.2126 + LINEAR[photo.data[p + 1]!]! * 0.7152 + LINEAR[photo.data[p + 2]!]! * 0.0722)));
+  const gw = Math.ceil(rect.w / step), gh = Math.ceil(rect.h / step);
+  const small = step === 1 ? data : Float32Array.from({ length: gw * gh }, (_, i) => data[(Math.floor(i / gw) * step) * rect.w + (i % gw) * step]!);
+  const ring = fadeOver(small, gw, gh, Math.max(24, Math.min(rect.w, rect.h) * 0.3) / step);
+  const pr = patch?.rect;
+  for (let gy = 0; gy < gh; gy += 1) for (let gx = 0; gx < gw; gx += 1) {
+    const x = gx * step, y = gy * step, i = gy * gw + gx, px = x + rect.x, py = y + rect.y, p = (py * photo.width + px) * 4;
+    if (photo.data[p + 3]! === 0) continue;
+    const list = small[i]! > 0.75 ? inside : small[i]! < 0.02 && ring[i]! > 0.03 ? around : null;
+    if (!list) continue;
+    let r = photo.data[p]!, g = photo.data[p + 1]!, b = photo.data[p + 2]!;
+    if (patch && pr && px >= pr.x && py >= pr.y && px < pr.x + pr.w && py < pr.y + pr.h) {
+      const q = ((py - pr.y) * pr.w + px - pr.x) * 4, a = patch.data[q + 3]! / 255;
+      if (a > 0) {
+        const da = photo.data[p + 3]! / 255, outA = a + da * (1 - a);
+        r = Math.round((patch.data[q]! * a + r * da * (1 - a)) / outA);
+        g = Math.round((patch.data[q + 1]! * a + g * da * (1 - a)) / outA);
+        b = Math.round((patch.data[q + 2]! * a + b * da * (1 - a)) / outA);
+      }
+    }
+    list.push(Math.log2(Math.max(0.003, LINEAR[r]! * 0.2126 + LINEAR[g]! * 0.7152 + LINEAR[b]! * 0.0722)));
   }
   const middle = (list: number[]) => list.sort((a, b) => a - b)[list.length >> 1] ?? 0;
   return inside.length && around.length ? middle(inside) - middle(around) : 0;
@@ -29,18 +44,24 @@ export function playLight(task: HandTask): HandAnswer {
     const copy = { width: found.rect.w, height: found.rect.h, data: cutOut(photo, found.rect) };
     applyLight(copy, { ...found, rect: { x: 0, y: 0, w: found.rect.w, h: found.rect.h }, from: { x: found.from.x - found.rect.x, y: found.from.y - found.rect.y } }, amount);
     numbers.stops = rounded((found.step[0] * 0.2126 + found.step[1] * 0.7152 + found.step[2] * 0.0722) * amount);
-    const patch = changedPatch(photo, found.rect, copy.data);
-    if (patch) { const now = { ...photo, data: photo.data.slice() }; layPatch(now, patch); numbers.lighterAfter = rounded(lighterThanAround(now, cover)); }
+    const patch = changedPatch(photo, found.rect, copy.data, true);
+    if (patch) numbers.lighterAfter = rounded(lighterThanAround(photo, cover, patch));
     return { say: `Evened out the light.${note}`, patch, path: line, numbers };
   }
   const data = new Uint8ClampedArray(rect.w * rect.h * 4), most = up ? amount : -amount, all = 2 ** most;
+  let any = false;
   for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) {
     const i = y * rect.w + x, v = cover.data[i]!;
     if (!(v > 0.002)) continue;
-    const p = ((y + rect.y) * photo.width + x + rect.x) * 4, shared = mix(i, (own) => [own[0] * all, own[1] * all, own[2] * all], 1), k = 2 ** (most * v);
+    const p = ((y + rect.y) * photo.width + x + rect.x) * 4, srcA = photo.data[p + 3]!;
+    if (srcA === 0) continue;
+    const shared = srcA === 255 ? mix(i, (own) => [own[0] * all, own[1] * all, own[2] * all], 1) : null;
+    const k = srcA === 255 ? 2 ** (most * v) : all, alpha = srcA === 255 ? 255 : Math.round(v * srcA);
+    if (alpha === 0) continue;
     for (let c = 0; c < 3; c += 1) data[i * 4 + c] = shared ? shared[c]! : toByte(LINEAR[photo.data[p + c]!]! * k);
-    data[i * 4 + 3] = 255;
+    data[i * 4 + 3] = alpha; any = true;
   }
+  if (!any) return { say: 'Nothing opaque lay under the path.', patch: null, path: line, numbers };
   numbers.lighterAfter = rounded(numbers.lighterBefore + most);
   return { say: `${up ? 'Lightened' : 'Darkened'} by ${rounded(amount)} stops.${note}`, patch: { rect, data }, path: line, numbers };
 }

@@ -25,13 +25,14 @@ export function bridgeLine(photo: HandPhoto, line: readonly HandPoint[], width: 
   // The strip: row r of it lies across the line at place r. Two runs of rows more at each end, for slants.
   const sides = Math.ceil(half * 3 + DEEP + 2), across = sides * 2 + 1, strip = new Float32Array(n * across * 3);
   for (let r = 0; r < n; r += 1) for (let s = -sides; s <= sides; s += 1) {
-    const x = Math.min(photo.width - 1.001, Math.max(0, rows[r]!.x + normals[r]!.x * s - 0.5)), y = Math.min(photo.height - 1.001, Math.max(0, rows[r]!.y + normals[r]!.y * s - 0.5));
-    const x0 = x | 0, y0 = y | 0, tx = x - x0, ty = y - y0, p = (y0 * photo.width + x0) * 4, q = p + photo.width * 4, to = (r * across + s + sides) * 3;
-    for (let c = 0; c < 3; c += 1) strip[to + c] = (photo.data[p + c]! * (1 - tx) + photo.data[p + 4 + c]! * tx) * (1 - ty) + (photo.data[q + c]! * (1 - tx) + photo.data[q + 4 + c]! * tx) * ty;
+    const x = Math.min(photo.width - 1, Math.max(0, rows[r]!.x + normals[r]!.x * s - 0.5)), y = Math.min(photo.height - 1, Math.max(0, rows[r]!.y + normals[r]!.y * s - 0.5));
+    const x0 = Math.floor(x), y0 = Math.floor(y), x1 = Math.min(photo.width - 1, x0 + 1), y1 = Math.min(photo.height - 1, y0 + 1), tx = x - x0, ty = y - y0;
+    const p0 = (y0 * photo.width + x0) * 4, p1 = (y0 * photo.width + x1) * 4, q0 = (y1 * photo.width + x0) * 4, q1 = (y1 * photo.width + x1) * 4, to = (r * across + s + sides) * 3;
+    for (let c = 0; c < 3; c += 1) strip[to + c] = (photo.data[p0 + c]! * (1 - tx) + photo.data[p1 + c]! * tx) * (1 - ty) + (photo.data[q0 + c]! * (1 - tx) + photo.data[q1 + c]! * tx) * ty;
   }
   const look = (row: number, side: number, out: Float32Array, to: number) => {
-    const r = Math.min(n - 1.001, Math.max(0, row)), s = Math.min(across - 1.001, Math.max(0, side + sides)), r0 = r | 0, s0 = s | 0, tr = r - r0, ts = s - s0;
-    const a = (r0 * across + s0) * 3, b = a + 3, d = a + across * 3, e = d + 3;
+    const r = Math.min(n - 1, Math.max(0, row)), s = Math.min(across - 1, Math.max(0, side + sides)), r0 = Math.floor(r), s0 = Math.floor(s), r1 = Math.min(n - 1, r0 + 1), s1 = Math.min(across - 1, s0 + 1), tr = r - r0, ts = s - s0;
+    const a = (r0 * across + s0) * 3, b = (r0 * across + s1) * 3, d = (r1 * across + s0) * 3, e = (r1 * across + s1) * 3;
     for (let c = 0; c < 3; c += 1) out[to + c] = (strip[a + c]! * (1 - ts) + strip[b + c]! * ts) * (1 - tr) + (strip[d + c]! * (1 - ts) + strip[e + c]! * ts) * tr;
   };
 
@@ -111,8 +112,9 @@ export function bridgeLine(photo: HandPhoto, line: readonly HandPoint[], width: 
   for (let i = 0; i < nearest.length; i += 1) {
     const share = Math.min(1, half + 0.5 - Math.sqrt(nearest[i]!));
     if (!(share > 0)) continue;
-    const r = Math.min(n - 1.001, Math.max(0, row[i]!)), g = Math.min(wide - 1.001, Math.max(0, side[i]! + gap)), r0 = r | 0, g0 = g | 0, tr = r - r0, tg = g - g0, p = (r0 * wide + g0) * 3;
-    for (let c = 0; c < 3; c += 1) data[i * 4 + c] = Math.round((filled[p + c]! * (1 - tg) + filled[p + 3 + c]! * tg) * (1 - tr) + (filled[p + wide * 3 + c]! * (1 - tg) + filled[p + wide * 3 + 3 + c]! * tg) * tr);
+    const r = Math.min(n - 1, Math.max(0, row[i]!)), g = Math.min(wide - 1, Math.max(0, side[i]! + gap)), r0 = Math.floor(r), g0 = Math.floor(g), r1 = Math.min(n - 1, r0 + 1), g1 = Math.min(wide - 1, g0 + 1), tr = r - r0, tg = g - g0;
+    const p0 = (r0 * wide + g0) * 3, p1 = (r0 * wide + g1) * 3, q0 = (r1 * wide + g0) * 3, q1 = (r1 * wide + g1) * 3;
+    for (let c = 0; c < 3; c += 1) data[i * 4 + c] = Math.round((filled[p0 + c]! * (1 - tg) + filled[p1 + c]! * tg) * (1 - tr) + (filled[q0 + c]! * (1 - tg) + filled[q1 + c]! * tg) * tr);
     data[i * 4 + 3] = Math.round(share * 255);
   }
   return { rect, data };
