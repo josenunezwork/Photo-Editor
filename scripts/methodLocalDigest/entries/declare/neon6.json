@@ -1,0 +1,10 @@
+{
+  "lane": "neon6",
+  "files": [
+    "src/lib/export/metadata.ts",
+    "src/lib/image/open.ts",
+    "src/lib/library/projectDocuments.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Reading and carrying IPTC Digital Source Type XMP AI-mark metadata does not alter any saved Look's rendered pixels, mattes, tones, or holds."
+}

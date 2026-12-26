@@ -11,7 +11,7 @@ export { OPEN_RASTER_MIME_TYPE, isOpenRasterFile, openRasterDownloadName } from 
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { embedPngExportMetadata, fileMetadata, pngAiMark } from '@/lib/export/metadata';
 import { aiMadeIn } from '@/lib/layer/aiMade';
-import { aiMarkChoice, exportAiMark } from '@/lib/layer/aiMark';
+import { exportAiMark } from '@/lib/layer/aiMark';
 import { effectivelyVisibleLayers } from '@/lib/stampVisible';
 import {
   ArchiveLimitError, assertArchiveCompressedSize, assertArchiveReadable, assertPlannedArchiveReadable, limitedUnzipSync, plannedEntries, zippableBytes,
@@ -205,6 +205,7 @@ interface ExportContext {
   nextAsset: number;
   pendingAssets: Array<{ aiMade?: AiMade; label: string; path: string; pixels: ReadbackPixels }>;
   readLayerPixels: (layer: Layer) => ReadbackPixels | null;
+  visibleRasterIds: ReadonlySet<string>;
   warnings: OpenRasterWarning[];
 }
 
@@ -261,11 +262,17 @@ export async function createOpenRasterArchive({
   if (document.layers.filter((layer) => layer.type !== 'adjustment').length > MAX_ORA_XML_ELEMENTS - 2) {
     throw new DocumentFileRefusal('content', documentFileRefusalCopy.openRasterTooManyLayers(MAX_ORA_XML_ELEMENTS - 2));
   }
+  const visibleRasterIds = new Set(
+    effectivelyVisibleLayers(document)
+      .filter((layer) => layer.type === 'raster' && layer.opacity > 0)
+      .map((layer) => layer.id),
+  );
   const context: ExportContext = {
     childrenByParent,
     nextAsset: 1,
     pendingAssets: [],
     readLayerPixels,
+    visibleRasterIds,
     warnings,
   };
 
@@ -318,7 +325,6 @@ export async function createOpenRasterArchive({
     [MIMETYPE_PATH]: [strToU8(OPEN_RASTER_MIME_TYPE), { level: 0 }],
     [STACK_PATH]: strToU8(stackXml),
   };
-  const markOn = aiMarkChoice.getState().on;
   const docAiMade = exportAiMark(document);
   const tagPng = (png: Uint8Array, aiMade: AiMade | undefined): Uint8Array =>
     aiMade ? embedPngExportMetadata(png, fileMetadata(undefined, aiMade)) : png;
@@ -329,14 +335,14 @@ export async function createOpenRasterArchive({
     const encoded = await encodeExactPngsInWorker([...context.pendingAssets.map((e) => e.pixels), mergedPixels, thumbnailPixels]);
     context.pendingAssets.forEach((e, i) => {
       const validated = validateEncodedPng(encoded[i]!, e.pixels, e.label);
-      files[e.path] = [tagPng(validated, markOn ? e.aiMade : undefined), { level: 0 }];
+      files[e.path] = [tagPng(validated, docAiMade ? e.aiMade : undefined), { level: 0 }];
     });
     mergedPng = tagPng(validateEncodedPng(encoded[context.pendingAssets.length]!, mergedPixels, 'OpenRaster merged image'), docAiMade);
     thumbnailPng = validateEncodedPng(encoded[context.pendingAssets.length + 1]!, thumbnailPixels, 'OpenRaster thumbnail');
   } else {
     for (const e of context.pendingAssets) {
       const validated = await encodeAndValidatePng(e.pixels, encodePng, e.label);
-      files[e.path] = [tagPng(validated, markOn ? e.aiMade : undefined), { level: 0 }];
+      files[e.path] = [tagPng(validated, docAiMade ? e.aiMade : undefined), { level: 0 }];
     }
     mergedPng = tagPng(await encodeAndValidatePng(mergedPixels, encodePng, 'OpenRaster merged image'), docAiMade);
     thumbnailPng = await encodeAndValidatePng(thumbnailPixels, encodePng, 'OpenRaster thumbnail');
@@ -810,7 +816,8 @@ function serializeExportLayer(
   validatePixels(pixels, `OpenRaster layer "${layer.name}"`);
   const path = `data/layer${context.nextAsset.toString().padStart(4, '0')}.png`;
   context.nextAsset += 1;
-  context.pendingAssets.push({ ...(layer.aiMade ? { aiMade: layer.aiMade } : {}), label: `OpenRaster layer "${layer.name}"`, path, pixels });
+  const layerAiMade = layer.aiMade && context.visibleRasterIds.has(layer.id) ? layer.aiMade : undefined;
+  context.pendingAssets.push({ ...(layerAiMade ? { aiMade: layerAiMade } : {}), label: `OpenRaster layer "${layer.name}"`, path, pixels });
   const x = roundedOffset(layer.offset.x, layer, 'x', context.warnings);
   const y = roundedOffset(layer.offset.y, layer, 'y', context.warnings);
   const compositeOp = exportCompositeOp(layer.blendMode, layer, context.warnings);

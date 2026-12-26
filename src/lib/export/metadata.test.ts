@@ -515,5 +515,73 @@ describe('the AI mark', () => {
     ], { type: 'application/pdf' });
     expect(await readBlobAiMark(headPdf)).toBe('all');
     expect(readFileAiMark(new Uint8Array(await headPdf.arrayBuffer()))).toBe('all');
+
+    // Hidden AI layer in OpenRaster leaves both mergedimage.png and every data/*.png unmarked.
+    const hiddenAiDoc = createDocument({
+      name: 'HiddenAI',
+      width: 2,
+      height: 1,
+      layers: [photoLayer, { ...aiLayer, visible: false }],
+      activeLayerId: 'photo',
+    });
+    const hiddenOra = await createOpenRasterArchive({ document: hiddenAiDoc, readLayerPixels: () => photo, readMergedPixels: () => photo });
+    const parsedHiddenOra = parseOpenRasterArchive(hiddenOra.archive);
+    expect(readFileAiMark(parsedHiddenOra.files['mergedimage.png']!)).toBeUndefined();
+    for (const [entryName, entryBytes] of Object.entries(parsedHiddenOra.files)) {
+      if (entryName.startsWith('data/')) expect(readFileAiMark(entryBytes), entryName).toBeUndefined();
+    }
+
+    // Streamed ZIP mark reads for `.ora` and `.gimpshop` respect layer visibility without full decompression.
+    const { readProjectFileAiMark } = await import('@/lib/library/bulkIngestRead');
+    const { createGimpshopArchive } = await import('@/lib/project/gimpshop');
+    const visibleGimpshop = await createGimpshopArchive({
+      document: doc,
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      readLayerPixels: () => photo,
+      readMaskPixels: () => null,
+    });
+    const hiddenGimpshop = await createGimpshopArchive({
+      document: hiddenAiDoc,
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      readLayerPixels: () => photo,
+      readMaskPixels: () => null,
+    });
+    expect(await readProjectFileAiMark(new File([ora.archive as BlobPart], 'shelf.ora'))).toBe('part');
+    expect(await readProjectFileAiMark(new File([hiddenOra.archive as BlobPart], 'hidden.ora'))).toBeUndefined();
+    expect(await readProjectFileAiMark(new File([visibleGimpshop as BlobPart], 'shelf.gimpshop'))).toBe('part');
+    expect(await readProjectFileAiMark(new File([hiddenGimpshop as BlobPart], 'hidden.gimpshop'))).toBeUndefined();
+
+    // PNG chunk scanner handles >256 IDAT chunks before trailing XMP and >256 KB pre-IDAT ancillary chunks in Blobs.
+    const buildPngChunk = (type: string, data: Uint8Array): Uint8Array => {
+      const out = new Uint8Array(12 + data.byteLength);
+      new DataView(out.buffer).setUint32(0, data.byteLength, false);
+      out.set(encoder.encode(type), 4);
+      out.set(data, 8);
+      new DataView(out.buffer).setUint32(8 + data.byteLength, independentCrc32(out.subarray(4, 8 + data.byteLength)), false);
+      return out;
+    };
+    const markedSmallPng = embedPngExportMetadata(fakePng(), fileMetadata(undefined, 'part'));
+    const xmpChunk = markedSmallPng.subarray(33, markedSmallPng.byteLength - 12);
+    const dummyIdat = buildPngChunk('IDAT', new Uint8Array(4));
+    const manyIdatsParts: Uint8Array[] = [fakePng().subarray(0, 33)];
+    for (let i = 0; i < 300; i += 1) manyIdatsParts.push(dummyIdat);
+    manyIdatsParts.push(xmpChunk, fakePng().subarray(fakePng().byteLength - 12));
+    const manyIdatsPng = new Uint8Array(manyIdatsParts.reduce((sum, p) => sum + p.byteLength, 0));
+    let pos = 0;
+    for (const part of manyIdatsParts) { manyIdatsPng.set(part, pos); pos += part.byteLength; }
+    expect(readFileAiMark(manyIdatsPng)).toBe('part');
+
+    const markedAllPng = embedPngExportMetadata(fakePng(), fileMetadata(undefined, 'all'));
+    const xmpAllChunk = markedAllPng.subarray(33, markedAllPng.byteLength - 12);
+    const hugeIccp = buildPngChunk('iCCP', new Uint8Array(300_000));
+    const bigIdat = buildPngChunk('IDAT', new Uint8Array(300_000));
+    const hugeIccpBlob = new Blob([
+      fakePng().subarray(0, 33) as BlobPart,
+      hugeIccp as BlobPart,
+      xmpAllChunk as BlobPart,
+      bigIdat as BlobPart,
+      fakePng().subarray(fakePng().byteLength - 12) as BlobPart,
+    ], { type: 'image/png' });
+    expect(await readBlobAiMark(hugeIccpBlob)).toBe('all');
   });
 });

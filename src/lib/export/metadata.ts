@@ -220,8 +220,10 @@ function pngTextChunk(keyword: 'Author' | 'Copyright' | 'Description' | 'XML:com
  * first splice point for an ancillary chunk is always byte 33.
  */
 const PNG_HEADER_BYTES = 33;
-/** Bound on chunk-table walks so a malformed file cannot spin. */
+/** Bound on pre-IDAT chunk-table walks so a malformed file cannot spin. */
 const MAX_PNG_CHUNK_SCAN = 256;
+/** Bound on full-PNG chunk walks (matching plainPng.ts) so 24 MP+ files with 8 KB IDAT chunks still reach trailing XMP. */
+const MAX_PNG_AI_CHUNK_SCAN = 65_536;
 
 function assertPngHeader(source: Uint8Array, purpose: string): void {
   if (source.byteLength < PNG_HEADER_BYTES || !bytesStartWith(source, PNG_SIGNATURE)
@@ -336,7 +338,7 @@ export function pngAiMark(source: Uint8Array): AiMade | undefined {
   if (source.byteLength < PNG_HEADER_BYTES || !bytesStartWith(source, PNG_SIGNATURE)) return undefined;
   const view = new DataView(source.buffer, source.byteOffset, source.byteLength);
   let offset = 8;
-  for (let scanned = 0; scanned < MAX_PNG_CHUNK_SCAN && offset + 12 <= source.byteLength; scanned += 1) {
+  for (let scanned = 0; scanned < MAX_PNG_AI_CHUNK_SCAN && offset + 12 <= source.byteLength; scanned += 1) {
     const length = view.getUint32(offset, false);
     const end = offset + 12 + length;
     if (!Number.isSafeInteger(end) || end > source.byteLength) return undefined;
@@ -486,6 +488,48 @@ export function readFileAiMark(source: Uint8Array): AiMade | undefined {
   return undefined;
 }
 
+async function readPngBlobAiMark(blob: Blob): Promise<AiMade | undefined> {
+  const frontLen = Math.min(blob.size, 262_144);
+  const front = new Uint8Array(await blob.slice(0, frontLen).arrayBuffer());
+  if (front.byteLength < PNG_HEADER_BYTES || !bytesStartWith(front, PNG_SIGNATURE)) return undefined;
+  const view = new DataView(front.buffer, front.byteOffset, front.byteLength);
+  let offset = 8;
+  let scanned = 0;
+  let hitIdat = false;
+  for (; scanned < MAX_PNG_CHUNK_SCAN && offset + 12 <= front.byteLength; scanned += 1) {
+    const length = view.getUint32(offset, false);
+    const end = offset + 12 + length;
+    const type = String.fromCharCode(front[offset + 4]!, front[offset + 5]!, front[offset + 6]!, front[offset + 7]!);
+    if (type === 'IDAT') { hitIdat = true; break; }
+    if (type === 'IEND') return undefined;
+    if (!Number.isSafeInteger(end) || end > blob.size) return undefined;
+    if (end > front.byteLength) break;
+    if ((type === 'iTXt' || type === 'tEXt') && length <= MAX_READ_XMP_BYTES) {
+      const mark = readXmpAiMark(textDecoder.decode(front.subarray(offset + 8, offset + 8 + length)));
+      if (mark) return mark;
+    }
+    offset = end;
+  }
+  while (!hitIdat && scanned < MAX_PNG_CHUNK_SCAN && offset + 12 <= blob.size) {
+    scanned += 1;
+    const header = new Uint8Array(await blob.slice(offset, offset + 8).arrayBuffer());
+    if (header.byteLength < 8) return undefined;
+    const length = new DataView(header.buffer, header.byteOffset, header.byteLength).getUint32(0, false);
+    const end = offset + 12 + length;
+    if (!Number.isSafeInteger(end) || end > blob.size) return undefined;
+    const type = String.fromCharCode(header[4]!, header[5]!, header[6]!, header[7]!);
+    if (type === 'IDAT') { hitIdat = true; break; }
+    if (type === 'IEND') return undefined;
+    if ((type === 'iTXt' || type === 'tEXt') && length <= MAX_READ_XMP_BYTES) {
+      const data = new Uint8Array(await blob.slice(offset + 8, offset + 8 + length).arrayBuffer());
+      const mark = readXmpAiMark(textDecoder.decode(data));
+      if (mark) return mark;
+    }
+    offset = end;
+  }
+  return readXmpAiMark(textDecoder.decode(new Uint8Array(await blob.slice(Math.max(0, blob.size - 262_144)).arrayBuffer())));
+}
+
 /**
  * Reads the AI mark from a Blob/File using bounded slices so 24 MP+ photos never allocate full-file buffers.
  */
@@ -493,11 +537,7 @@ export async function readBlobAiMark(blob: Blob): Promise<AiMade | undefined> {
   if (blob.size < 8) return undefined;
   if (blob.size <= 512 * 1024) return readFileAiMark(new Uint8Array(await blob.arrayBuffer()));
   const head = new Uint8Array(await blob.slice(0, 34).arrayBuffer());
-  if (bytesStartWith(head, PNG_SIGNATURE)) {
-    const front = pngAiMark(new Uint8Array(await blob.slice(0, 262_144).arrayBuffer()));
-    if (front) return front;
-    return readXmpAiMark(textDecoder.decode(new Uint8Array(await blob.slice(Math.max(0, blob.size - 262_144)).arrayBuffer())));
-  }
+  if (bytesStartWith(head, PNG_SIGNATURE)) return readPngBlobAiMark(blob);
   if (head[0] === 0xff && head[1] === 0xd8) {
     const first = scanJpegAiMark(new Uint8Array(await blob.slice(0, 524_288).arrayBuffer()));
     if (first === 'part' || first === 'all') return first;
