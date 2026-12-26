@@ -14,6 +14,23 @@ export function assertWebpSize({ width, height }: PixelBuffer): void {
   if (Math.max(width, height) > MAX_WEBP_DIMENSION) throw new Error(EXPORT_DELIVERY_COPY.webpTooLarge);
 }
 
+/** A canvas of this size and its way to a file, in a worker as in the window. */
+function fileCanvas(width: number, height: number, alpha: boolean) {
+  if (typeof OffscreenCanvas !== 'undefined') {
+    const canvas = new OffscreenCanvas(width, height);
+    return { context: canvas.getContext('2d', { alpha }), write: (type: string, quality?: number) => canvas.convertToBlob({ type, quality }) };
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  return {
+    context: canvas.getContext('2d', { alpha }),
+    write: (type: string, quality?: number) => new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('The browser could not encode the image.'))), type, quality);
+    }),
+  };
+}
+
 /**
  * Probe whether the browser can encode AVIF from a canvas. Canvases silently
  * fall back to PNG for unsupported MIME types, so we encode a 1x1 canvas and
@@ -21,37 +38,8 @@ export function assertWebpSize({ width, height }: PixelBuffer): void {
  */
 export async function canvasWritesAvif(): Promise<boolean> {
   try {
-    if (typeof OffscreenCanvas !== 'undefined') {
-      const canvas = new OffscreenCanvas(1, 1);
-      const context = canvas.getContext('2d');
-
-      if (!context) {
-        return false;
-      }
-
-      const blob = await canvas.convertToBlob({ type: 'image/avif' });
-      return blob.type === 'image/avif';
-    }
-
-    if (typeof document === 'undefined') {
-      return false;
-    }
-
-    const canvas = document.createElement('canvas');
-    canvas.width = 1;
-    canvas.height = 1;
-    const context = canvas.getContext('2d');
-
-    if (!context) {
-      return false;
-    }
-
-    return await new Promise<boolean>((resolve) => {
-      canvas.toBlob(
-        (blob) => resolve(blob?.type === 'image/avif'),
-        'image/avif',
-      );
-    });
+    const { context, write } = fileCanvas(1, 1, true);
+    return context !== null && (await write('image/avif')).type === 'image/avif';
   } catch {
     return false;
   }
@@ -71,44 +59,10 @@ export async function encodeBrowserRaster(
     ? new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength)
     : new Uint8ClampedArray(data);
   const imageData = new ImageData(imageBytes, width, height);
-
-  if (typeof OffscreenCanvas !== 'undefined') {
-    const source = new OffscreenCanvas(width, height);
-    const sourceContext = source.getContext('2d', { alpha });
-
-    if (!sourceContext) {
-      throw new Error('Unable to encode image: 2D canvas context is unavailable.');
-    }
-
-    sourceContext.putImageData(imageData, 0, 0);
-
-    return source.convertToBlob({ type: mimeType, quality });
-  }
-
-  const source = document.createElement('canvas');
-  source.width = width;
-  source.height = height;
-  const sourceContext = source.getContext('2d', { alpha });
-
-  if (!sourceContext) {
-    throw new Error('Unable to encode image: 2D canvas context is unavailable.');
-  }
-
-  sourceContext.putImageData(imageData, 0, 0);
-
-  return new Promise<Blob>((resolve, reject) => {
-    source.toBlob(
-      (blob) => {
-        if (blob) {
-          resolve(blob);
-        } else {
-          reject(new Error('The browser could not encode the image.'));
-        }
-      },
-      mimeType,
-      quality,
-    );
-  });
+  const { context, write } = fileCanvas(width, height, alpha);
+  if (!context) throw new Error('Unable to encode image: 2D canvas context is unavailable.');
+  context.putImageData(imageData, 0, 0);
+  return write(mimeType, quality);
 }
 
 export async function readBrowserRaster(blob: Blob, options?: ReadBrowserRasterOptions): Promise<ImageData> {
