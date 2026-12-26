@@ -17,7 +17,7 @@ export const imageImportNoteCopy = {
   rawDeveloped: 'This camera RAW was developed to 8 bits per channel with the camera’s own white balance.',
   cmykApproximated: 'This CMYK image has no color profile, so its colors were converted to RGB approximately.',
   hdrLeftOut: 'This photo is HDR. It opens, and exports, in normal brightness.',
-  keptAt16Bit: 'Opened in 16 bits per channel, which a .gates file keeps up to 512 MB. Merging, Ask, some filters and projects use 8 bits.',
+  keptAt16Bit: 'Opened in 16 bits per channel. Merging, Ask and some filters use 8 bits.',
   reducedTo8Bit: (bits: number, float: boolean): string => `This ${bits.toString()}-bit${float ? ' HDR' : ''} image was reduced to 8 bits per channel for editing.`,
 };
 
