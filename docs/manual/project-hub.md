@@ -166,8 +166,9 @@ An archived project is only out of the way: **Archived** on the Projects screen 
 
 <a id="portable-project-archives-gimpshoproj"></a>
 
-1. **Project options ▸ Back Up Project…**, then **Back Up**. You get one `.gimpshoproj` file.
-2. Copy it to the other Mac or browser and open it with **File ▸ Open…**. It becomes a new project there.
+1. **Project options ▸ Back Up Project…**, then **Back Up**. You get one `.gatesproject` file.
+2. Copy it to the other Mac or browser and open it with **File ▸ Open…**. It becomes a new project there. Older backups, which end
+   in `.gimpshoproj`, open the same way.
 
 The file holds the photos with their layers, your original files where they can be read, ratings, products, notes and
 looks. It does not hold earlier versions, export history, brand kits or conversations with Ask. If a photo could not be

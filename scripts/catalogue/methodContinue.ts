@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { lstat, mkdir, readdir, realpath, rmdir } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, normalize, sep } from 'node:path';
 import { isRecord } from '@/lib/guards';
+import { PROJECT_FILE_EXTENSIONS } from '@/lib/project/projectFileKinds';
 import { methodAnswer } from '../run/answers';
 import { GO_ON, LiveRun } from '../run/live';
 import { openRunRecord, photoDigests, type OpenRunRecord } from '../run/record';
@@ -9,7 +10,7 @@ import { REPLACED, replaceOutput, setAside as setAsideFor, type MadeFor } from '
 import { batchLock, batchRead, batchWrite, clearPendingBatchWrites, missing } from './batchJournal';
 import { BatchStoppedError } from './batchSupervisor';
 import { emptyTallyWithHeld, tallyAlreadyDone, tallyFailed, tallyFinished, tallyText, type BatchTally } from './batchTally';
-import { readRegularMethodFile } from './methodFileIO';
+import { editableBeside, readRegularMethodFile } from './methodFileIO';
 import {
   isDigest, METHOD_REPORT_NAMES, photoOutputBase, readOutput, resolveMethodPaths, retryMethodHold,
   runMethodFiles, suppliedMatteDigest, type MethodContinuation, type MethodReportName, type MethodRunOptions, type MethodRunRow,
@@ -91,7 +92,8 @@ async function logReplaced(root: string, log: (line: string) => void): Promise<v
     + 'Delete that folder when you no longer need them.');
 }
 
-const RUN_OUTPUT = /^\d{4,}-.+-result\.(?:png|gimpshop)$/u;
+const RUN_OUTPUT_ENDINGS = ['.png', ...PROJECT_FILE_EXTENSIONS] as const;
+const isRunOutput = (name: string) => /^\d{4,}-./u.test(name) && RUN_OUTPUT_ENDINGS.some(ending => name.endsWith('-result' + ending));
 
 /**
  * What the run-v1 record needs from a run: its photos, when its first file is there, and which photos lost a file at the end.
@@ -123,9 +125,10 @@ async function openContinuation(root: string, options: MethodContinueOptions, lo
     if (await suppliedMatteDigest(matteDirectory, row.sourceSha256) !== row.matteSha256) return false;
     const base = photoOutputBase(row.source, number, row.status !== 'written');
     if (row.status === 'written' ? row.outputs.length !== 2 : !original && row.outputs.length > 0) return false;
+    const png = base + '-result.png', editable = editableBeside(png, row.outputs)?.path ?? png;
     const seen = new Set<string>();
     for (const output of row.outputs) {
-      if (![base + '-result.png', base + '-result.gimpshop'].includes(output.path) || seen.has(output.path) || !isDigest(output.sha256)) return false;
+      if (![png, editable].includes(output.path) || seen.has(output.path) || !isDigest(output.sha256)) return false;
       seen.add(output.path);
       const bytes = await readOutput(root, output.path).catch(() => null);
       if (!bytes || hash(bytes) !== output.sha256) return false;
@@ -151,7 +154,7 @@ async function openContinuation(root: string, options: MethodContinueOptions, lo
     async read(input, numbers, maximumBytes, target, matteDirectory) {
       await record.photos([...numbers.keys()], finishedIn(recorded.rows));
       for (const [name, number] of numbers) for (const held of [false, true]) {
-        for (const kind of ['png', 'gimpshop']) photoOf.set(`${photoOutputBase(name, number, held)}-result.${kind}`, name);
+        for (const ending of RUN_OUTPUT_ENDINGS) photoOf.set(`${photoOutputBase(name, number, held)}-result${ending}`, name);
       }
       const reports = new Map<MethodReportName, Uint8Array>();
       for (const name of METHOD_REPORT_NAMES) {
@@ -216,7 +219,7 @@ async function openContinuation(root: string, options: MethodContinueOptions, lo
         if (await absent(realpath(path)) !== path) continue;
         for (const name of await readdir(path)) {
           const path = join(parent, name);
-          if (!RUN_OUTPUT.test(name) || current.has(path) || !(await lstat(join(root, path))).isFile()) continue;
+          if (!isRunOutput(name) || current.has(path) || !(await lstat(join(root, path))).isFile()) continue;
           await setAside(path);
         }
       }

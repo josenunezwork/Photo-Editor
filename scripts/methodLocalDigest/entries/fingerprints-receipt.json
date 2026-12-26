@@ -1,16 +1,16 @@
 {
-  "base": "fd922a86f21de89a8573c1c71b7dde6566de006eef51c7f01e2990df0de78238",
-  "result": "a7c9a5df64d851f4bf771789f02388f4d9bc002487ec091b9ffdf03dae0bdf7c",
+  "base": "5439fd44719adaaed97d31528a2169729e1ee4a024d4e7542162c7f0b81483b0",
+  "result": "3ac55f89a9b891ca4f86b2508c3c4f9625208887e0514137ebbf1f9de1caff58",
   "declarations": [
     {
-      "lane": "mb-u5-freeze2",
+      "lane": "neon6",
       "files": [
-        "src/lib/automation/core/digest.ts",
-        "src/lib/automation/spatial/localSegmentation.ts",
-        "src/lib/selection/areaMaskFeather.ts"
+        "src/lib/export/metadata.ts",
+        "src/lib/image/open.ts",
+        "src/lib/library/projectDocuments.ts"
       ],
       "kind": "equivalent",
-      "reason": "Speed only. digest.ts and localSegmentation.ts were run side by side with their versions at 3b212f0e4a: the same mask bytes and the same digest in 410 cases, the same refusal in 82 (13 sizes from 1 x 1 to 5016 x 3344, subject, background, skin and sky, several thresholds), and localSegmentation.test.ts holds the match against a plain rewrite of the rule. areaMaskFeather.ts only gained enlargeMask, moved as it was from askObjectSelector.ts; none of its other functions changed."
+      "reason": "Reading and carrying IPTC Digital Source Type XMP AI-mark metadata does not alter any saved Look's rendered pixels, mattes, tones, or holds."
     }
   ]
 }

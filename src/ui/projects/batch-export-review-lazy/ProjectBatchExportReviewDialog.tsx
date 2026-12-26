@@ -97,6 +97,7 @@ import { plannedBatchExportOutput, summarizeBatchExportOutput } from './batchExp
 import { batchExportOutputHelp } from './batchExportDimensionsCopy';
 import { BATCH_EXPORT_ALT_TEXT_COPY as ALT_COPY, batchExportAltTextTokens, type AltTextToken } from './batchExportAltTextCopy';
 import { ExportFileMetadataFields, withExportFileMetadataField } from './ExportFileMetadataFields';
+import { BatchExportAiMark } from './BatchExportAiMark';
 import { ExportFileSizeField } from './ExportFileSizeField';
 import { ExportFolderTemplateField } from './ExportFolderTemplateField';
 import { ExportSecondSize } from './ExportSecondSize';
@@ -1182,6 +1183,7 @@ export function ProjectBatchExportReviewDialog({
       {showConflictOutside ? conflictControl : null}
     </div>
     <p className={`${META_CLASS} -mt-2`} data-batch-export-privacy="true">{COPY.privacyLine}</p>
+    <BatchExportAiMark disabled={picking} documents={activeDocuments} usesSavedAppearance={usesSavedAppearance} />
     </>
   );
 
