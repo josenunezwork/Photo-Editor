@@ -33,7 +33,8 @@ export function mendLines(photo: RestoreImage, lines: readonly FoundLine[], nati
     const own = line.halfWidth + radius / 16, found = findFold(before, points, radius);
     // The brush takes in what lies beside the line as well: right for the dark rim of a scratch, wrong for a thing in the photo.
     const fold = found && (found.evened ?? hasRim(before, points, own, areaOf(found.line) / lengthOf(points) / 2)) ? found : null;
-    const after = fillAlong({ ...before, data: fold?.evened?.data ?? before.data }, fold?.line ?? coverAlong(points, own, rect.width, rect.height), points, native);
+    const ground = fold?.evened ? { ...before, data: flatAtEnds(before, fold.evened.data, points, radius, ({ x: u, y: v }) => Math.min(x + u, y + v, photo.width - x - u, photo.height - y - v) > radius) } : before;
+    const after = fillAlong(ground, fold ? withEdge(fold.line, rect) : coverAlong(points, own, rect.width, rect.height), points, native);
     const patches = patchesWhereChanged(before, after, x, y);
     layPatches(photo, patches);
     onProgress?.((index + 1) / lines.length);
@@ -69,6 +70,34 @@ function hasRim({ width, height, data }: RestoreImage, points: readonly Point[],
     return steps.sort((a, b) => a - b)[steps.length >> 1] ?? 0;
   }) as [number, number];
   return left + right < -RIM;
+}
+
+/** The photo with a fold's shade evened out, less and less towards an end that lies in the photo: there the paper flattens out. */
+function flatAtEnds({ width, height, data }: RestoreImage, evened: Uint8Array, points: readonly Point[], radius: number, isInside: (end: Point) => boolean): Uint8Array {
+  const out = new Uint8Array(evened), wide = Math.ceil(radius * 4);
+  for (const way of [points, points.slice().reverse()]) {
+    const end = way[0]!, on = way.find((p) => Math.hypot(p.x - end.x, p.y - end.y) >= radius) ?? way.at(-1)!, far = Math.hypot(on.x - end.x, on.y - end.y);
+    if (!far || !isInside(end)) continue;
+    for (let y = Math.max(0, Math.floor(end.y) - wide); y < Math.min(height, end.y + wide); y += 1) for (let x = Math.max(0, Math.floor(end.x) - wide); x < Math.min(width, end.x + wide); x += 1) {
+      const share = Math.max(0, ((x + 0.5 - end.x) * (on.x - end.x) + (y + 0.5 - end.y) * (on.y - end.y)) / far / radius);
+      if (share >= 1) continue;
+      const at = (y * width + x) * 4;
+      for (let c = at; c < at + 3; c += 1) out[c] = Math.round(data[c]! + (out[c]! - data[c]!) * share);
+    }
+  }
+  return out;
+}
+
+/** The cover and one pixel more around it, where the soft edge of the line would stay as a row of dots. */
+function withEdge({ rect, cover }: ScratchCover, { width, height }: { readonly width: number; readonly height: number }): ScratchCover {
+  const x = Math.max(0, rect.x - 1), y = Math.max(0, rect.y - 1), w = Math.min(width, rect.x + rect.w + 1) - x, h = Math.min(height, rect.y + rect.h + 1) - y;
+  const out = new Float32Array(w * h);
+  cover.forEach((share, i) => {
+    if (!share) return;
+    const u = (i % rect.w) + rect.x - x, v = Math.floor(i / rect.w) + rect.y - y;
+    for (let b = Math.max(0, v - 1); b <= Math.min(h - 1, v + 1); b += 1) for (let a = Math.max(0, u - 1); a <= Math.min(w - 1, u + 1); a += 1) out[b * w + a] = Math.max(out[b * w + a]!, share);
+  });
+  return { rect: { x, y, w, h }, cover: out };
 }
 
 /** For a line that the brush could not tell from the picture: its own way, as wide as it was found. */
