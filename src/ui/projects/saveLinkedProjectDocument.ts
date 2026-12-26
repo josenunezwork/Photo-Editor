@@ -14,7 +14,7 @@ import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { PhotoToSave } from '@/ui/canvas/hooks/photoAtSave';
-import { noteSaveHoldsEdits, projectCollectionSavepointMatches, readLinkedProjectSaveAttempt, readProjectCollectionSave, recordLinkedProjectSaveAttempt } from './projectCollectionSaveState';
+import { noteProjectSnapshotStoredDepth, noteSaveHoldsEdits, projectCollectionSavepointMatches, readLinkedProjectSaveAttempt, readProjectCollectionSave, recordLinkedProjectSaveAttempt } from './projectCollectionSaveState';
 import { detachedProjectPhotos, getProjectDocumentLink, linkedProjectPhoto, projectDocumentMatchesOpenHead, projectDocumentsAtOpen,
   projectPhotoConflictOrigin, tellOfUnseenLoss, useProjectDocumentLinkStore, type ProjectDocumentLink } from './projectDocumentLinkState';
 import { isProjectPhotoConflictMessage, projectLinkedFailureMessage, projectPhotoConflictMessage, PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
@@ -203,6 +203,7 @@ async function savePhotoToNewProject({ document, photo: atSave, actions }: Taken
       committed = true;
       const stored = project.documents.find(({ id }) => id === ref.id) ?? project.documents[0];
       linkage.rememberProjectDocumentLink(document.id, linkage.projectDocumentLink(project.id, stored, document.revision, project.createdAt), false);
+      noteProjectSnapshotStoredDepth(saved.tileDocumentId, saved.storedDepth);
       linkage.recordProjectDocumentCommit(document, project, stored);
       const action = {
         label: COPY.viewProject,
@@ -211,7 +212,7 @@ async function savePhotoToNewProject({ document, photo: atSave, actions }: Taken
       const recovered = saveRecoveredPolicy(document.id, operation), said = beside ? COPY.savedIn(project.name) : COPY.savedToProjects(project.name);
       if (recovered) actions.showToast(said, 'success', action, undefined, recovered);
       else actions.showToast(said, 'success', action);
-      tellOfUnseenLoss(document, actions.showToast);
+      tellOfUnseenLoss(document, actions.showToast, saved.storedDepth === 16);
       return true;
     } catch (error) {
       quota = error instanceof StorageFullError

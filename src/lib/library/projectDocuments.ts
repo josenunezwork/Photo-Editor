@@ -30,6 +30,12 @@ import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE } from './libraryRecordGuards';
 import { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES } from './projectSnapshotLimits';
 import {
+  normalizeSnapshotSavedSelections,
+  projectSnapshotLayerDeepResourceId,
+  snapshotSavedSelectionsBytes,
+} from './projectSnapshotExtras';
+import type { SavedSelection } from '@/model/SavedSelection';
+import {
   PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID,
   PROJECT_SNAPSHOT_TILE_DATABASE,
   loadSnapshotFittedComposite,
@@ -170,6 +176,8 @@ export interface ProjectDocumentSnapshotPayload {
   version: 1;
   /** Additive fields may be absent from snapshots written by older builds. */
   document: StoredProjectSnapshotDocument;
+  /** Additive saved selections carried with the document; absent on older snapshots. */
+  savedSelections?: readonly SavedSelection[];
   /** Undefined only on snapshots written before fidelity classification existed. */
   fidelity?: SnapshotFidelity;
   /** Content-addressed resource table; absent on legacy tile-manifest snapshots. */
@@ -178,6 +186,8 @@ export interface ProjectDocumentSnapshotPayload {
 
 export interface ProjectDocumentSnapshotInput {
   document: Document;
+  /** Named selections owned by this document; omitted when empty so older callers stay unchanged. */
+  savedSelections?: readonly SavedSelection[];
   /**
    * Requested fidelity. When omitted, compatibility writers are classified from
    * the resources they actually provide. Explicit `editable` saves fail closed
@@ -195,6 +205,8 @@ export interface ProjectDocumentSnapshotInput {
    * `null` when a compatibility writer can only provide a flattened snapshot.
    */
   readLayerPixels: (layer: Layer) => PixelBuffer | null;
+  /** Optional 16-bit half-float pixels packed as double-width RGBA8 (`packDeepHalfPixelsAsRgba8`). */
+  readLayerDeepPixels?: (layer: Layer) => PixelBuffer | null;
   /** Reads a layer mask's pixels (source size) when the layer carries one. */
   readMaskPixels?: (layer: Layer) => PixelBuffer | null;
 }
@@ -203,9 +215,12 @@ export interface LoadedProjectDocumentSnapshot {
   /** Undefined only on compatibility test doubles/callers; storage loads always populate it. */
   fidelity?: SnapshotFidelity;
   document: Document;
+  savedSelections?: readonly SavedSelection[];
   composite: PixelBuffer;
   /** Rehydrated source pixels keyed by layer id (absent for metadata-only layers). */
   layerPixels: Map<string, PixelBuffer>;
+  /** Rehydrated 16-bit deep pixels keyed by layer id (double-width RGBA8 packed half-floats). */
+  layerDeepPixels?: Map<string, PixelBuffer>;
   /** Rehydrated mask pixels keyed by layer id. */
   maskPixels: Map<string, PixelBuffer>;
 }
@@ -218,11 +233,14 @@ export type AuthoritativeLoadedProjectDocumentSnapshot = LoadedProjectDocumentSn
 export interface ProjectDocumentSnapshotHeader {
   fidelity: SnapshotFidelity;
   document: Document;
+  savedSelections?: readonly SavedSelection[];
   resourceIds: readonly string[];
   compositeResource?: ProjectDocumentSnapshotResourceRef;
   readonly resourceRefs?: Readonly<Record<string, ProjectDocumentSnapshotResourceRef>>;
   /** Layer id -> tile resource id. Flattened heads point here at `__composite__`. */
   layerSourceResourceIds: ReadonlyMap<string, string>;
+  /** Layer id -> deep 16-bit half-float resource id (editable 16-bit heads only). */
+  layerDeepResourceIds?: ReadonlyMap<string, string>;
   /** Layer id -> mask resource id (editable heads only). */
   layerMaskResourceIds: ReadonlyMap<string, string>;
 }
@@ -252,14 +270,15 @@ function assertPixelBuffer(pixels: PixelBuffer, width: number, height: number, l
  * (`embeddedColorProfile`, selection data) are represented by their byte length
  * rather than serialized, mirroring `sessionRecovery.ts`'s estimate.
  */
-function metadataBytes(document: Document & StoredAdjustmentAreas): number {
+function metadataBytes(document: Document & StoredAdjustmentAreas, savedSelections?: readonly SavedSelection[]): number {
   const json = JSON.stringify(document, (_key, value) => (
     ArrayBuffer.isView(value) ? { byteLength: value.byteLength } : value
   ));
   const typedArrayBytes = (document.embeddedColorProfile?.byteLength ?? 0)
     + (document.selection ? document.selection.data.byteLength : 0)
     + documentLutAssetBytes(document.lutAssets) + embeddedSourceBytes(document.originalEmbeddedSources)
-    + adjustmentAreaBytesTotal(document.adjustmentAreas ?? documentAdjustmentAreaRecords(document));
+    + adjustmentAreaBytesTotal(document.adjustmentAreas ?? documentAdjustmentAreaRecords(document))
+    + snapshotSavedSelectionsBytes(savedSelections);
   return new TextEncoder().encode(json ?? '').byteLength + typedArrayBytes;
 }
 
@@ -281,6 +300,9 @@ export function estimateProjectSnapshotBytes(document: Document, fidelity: Snaps
       const sourceSize = layerSourceSize(layer);
       if (layer.type === 'raster') {
         bytes += rgbaBytes(sourceSize.w, sourceSize.h);
+        if (document.bitDepth === 16) {
+          bytes += sourceSize.w * sourceSize.h * 8;
+        }
       }
       if (layer.hasMask) {
         bytes += rgbaBytes(sourceSize.w, sourceSize.h);
@@ -313,10 +335,11 @@ function isSnapshotFidelity(value: unknown): value is SnapshotFidelity {
 }
 
 /** Restores fields added after snapshot v1 before any document reaches a caller. */
-function migrateStoredProjectSnapshotDocument({ bitDepth: _bitDepth, ...document }: StoredProjectSnapshotDocument): Document {
-  // A project version stores its pixels in 8 bits, so what comes back is an 8-bit document.
+function migrateStoredProjectSnapshotDocument({ bitDepth, ...document }: StoredProjectSnapshotDocument, preserveDeep = false): Document {
+  // Older project versions (and 8-bit saves) hold 8-bit pixels; 16-bit depth stays only when deep rasters were stored.
   return restoreStoredAdjustmentAreas({
     ...document,
+    ...(preserveDeep && bitDepth === 16 ? { bitDepth: 16 as const } : {}),
     annotations: document.annotations ?? [],
     layoutFrames: document.layoutFrames ?? [],
     lutAssets: document.lutAssets ?? cloneLutAssets(null),
@@ -618,6 +641,8 @@ export interface SavedProjectDocumentSnapshot {
   estimatedBytes: number;
   /** Undefined only on compatibility test doubles/callers; storage saves always populate it. */
   fidelity?: SnapshotFidelity;
+  /** Present when an editable 16-bit snapshot stored deep half-float rasters. */
+  storedDepth?: 16;
 }
 
 export type AuthoritativeSavedProjectDocumentSnapshot = SavedProjectDocumentSnapshot & {
@@ -720,6 +745,8 @@ async function saveProjectDocumentSnapshotWithIdentity(input: ProjectDocumentSna
 export interface PreparedProjectDocumentSnapshot {
   /** Carries its adjustment areas, which a worker's document cannot look up once it reaches the editor thread. */
   readonly document: Document & StoredAdjustmentAreas;
+  readonly savedSelections?: readonly SavedSelection[];
+  readonly storedDepth?: 16;
   readonly fidelity: SnapshotFidelity;
   readonly casWrites: readonly StoredRecoveryResourceRecord[];
   readonly resourceRefs: Readonly<Record<string, ProjectDocumentSnapshotResourceRef>>;
@@ -765,21 +792,30 @@ type ProjectSnapshotPrepareTask =
 function collectProjectDocumentSnapshotTasks(input: ProjectDocumentSnapshotInput): {
   readonly tasks: readonly ProjectSnapshotPrepareTask[];
   readonly logicalPixelBytes: number;
+  readonly storedDepth?: 16;
 } {
-  const { document, composite, readLayerPixels, readMaskPixels } = input;
+  const { document, composite, readLayerPixels, readLayerDeepPixels, readMaskPixels } = input;
   assertPixelBuffer(composite, document.width, document.height, 'composite');
 
   // Every readback happens here, in one turn before the first encode is awaited: the editor's callbacks read
   // live layers, and a save must capture all of them at the same moment, not between worker round trips.
-  const captured: { layer: Layer; sourcePixels: PixelBuffer | null; maskPixels: PixelBuffer | null }[] = [];
+  const captured: { layer: Layer; sourcePixels: PixelBuffer | null; deepPixels: PixelBuffer | null; maskPixels: PixelBuffer | null }[] = [];
+  let rasterCount = 0;
+  let deepCount = 0;
   if (input.fidelity !== 'flattened') {
     for (const layer of document.layers) {
       const sourceSize = layerSourceSize(layer);
       const sourcePixels = layer.type === 'raster' ? readLayerPixels(layer) : null;
       if (sourcePixels) assertPixelBuffer(sourcePixels, sourceSize.w, sourceSize.h, `layer "${layer.name}" source`);
+      if (layer.type === 'raster') rasterCount += 1;
+      const deepPixels = layer.type === 'raster' && document.bitDepth === 16 && readLayerDeepPixels ? readLayerDeepPixels(layer) : null;
+      if (deepPixels) {
+        assertPixelBuffer(deepPixels, sourceSize.w * 2, sourceSize.h, `layer "${layer.name}" deep source`);
+        deepCount += 1;
+      }
       const maskPixels = layer.hasMask && readMaskPixels ? readMaskPixels(layer) : null;
       if (maskPixels) assertPixelBuffer(maskPixels, sourceSize.w, sourceSize.h, `layer "${layer.name}" mask`);
-      captured.push({ layer, sourcePixels, maskPixels });
+      captured.push({ layer, sourcePixels, deepPixels, maskPixels });
     }
   }
 
@@ -788,8 +824,12 @@ function collectProjectDocumentSnapshotTasks(input: ProjectDocumentSnapshotInput
   ];
   let logicalPixelBytes = composite.width * composite.height * 4;
 
+  const keepDeep = input.fidelity !== 'flattened'
+    && document.bitDepth === 16
+    && (rasterCount === 0 || (Boolean(readLayerDeepPixels) && deepCount === rasterCount));
+
   if (input.fidelity !== 'flattened') {
-    for (const { layer, sourcePixels, maskPixels } of captured) {
+    for (const { layer, sourcePixels, deepPixels, maskPixels } of captured) {
       if (sourcePixels) {
         const sourceResourceId = projectSnapshotLayerSourceResourceId(layer.id);
         logicalPixelBytes += sourcePixels.width * sourcePixels.height * 4;
@@ -805,6 +845,11 @@ function collectProjectDocumentSnapshotTasks(input: ProjectDocumentSnapshotInput
         }
       }
 
+      if (keepDeep && deepPixels) {
+        logicalPixelBytes += deepPixels.width * deepPixels.height * 4;
+        tasks.push({ kind: 'encode', resourceId: projectSnapshotLayerDeepResourceId(layer.id), encodeKind: 'rgba8', pixels: deepPixels });
+      }
+
       if (maskPixels) {
         logicalPixelBytes += maskPixels.width * maskPixels.height * 4;
         tasks.push({ kind: 'encode', resourceId: projectSnapshotLayerMaskResourceId(layer.id), encodeKind: 'mask-rgba8', pixels: maskPixels });
@@ -812,13 +857,15 @@ function collectProjectDocumentSnapshotTasks(input: ProjectDocumentSnapshotInput
     }
   }
 
-  return { tasks, logicalPixelBytes };
+  const storedDepth = keepDeep ? (16 as const) : undefined;
+  return { tasks, logicalPixelBytes, storedDepth };
 }
 
 function createProjectSnapshotAccumulator(
   input: ProjectDocumentSnapshotInput,
   storedHashes: ReadonlySet<string>,
   logicalPixelBytes: number,
+  storedDepth?: 16,
 ) {
   const savedAt = Date.now();
   const knownHashes = new Set(storedHashes);
@@ -873,7 +920,10 @@ function createProjectSnapshotAccumulator(
     }
     const fidelity: SnapshotFidelity = input.fidelity ?? (completeEditable ? 'editable' : 'flattened');
 
-    const metaBytes = metadataBytes(document);
+    const savedSelections = input.savedSelections !== undefined
+      ? normalizeSnapshotSavedSelections(input.savedSelections)
+      : undefined;
+    const metaBytes = metadataBytes(document, savedSelections);
     const logicalEstimatedBytes = logicalPixelBytes + metaBytes;
     const recordError = projectSnapshotBudgetError(logicalEstimatedBytes, 0);
 
@@ -881,7 +931,15 @@ function createProjectSnapshotAccumulator(
       throw new Error(recordError);
     }
 
-    return { document: { ...document, ...storedAdjustmentAreas(document) }, fidelity, casWrites: [...casWrites.values()], resourceRefs, orderedResourceIds };
+    return {
+      document: { ...document, ...storedAdjustmentAreas(document) },
+      ...(savedSelections !== undefined ? { savedSelections } : {}),
+      ...(fidelity === 'editable' && storedDepth === 16 ? { storedDepth: 16 as const } : {}),
+      fidelity,
+      casWrites: [...casWrites.values()],
+      resourceRefs,
+      orderedResourceIds,
+    };
   };
 
   return { knownHashes, commitEncoded, commitAliasComposite, finalize };
@@ -890,8 +948,8 @@ function createProjectSnapshotAccumulator(
 /** Builds the same detached CAS payload on either thread. It grants no authority to write a snapshot. */
 export function prepareProjectDocumentSnapshot(input: ProjectDocumentSnapshotInput,
   storedHashes: ReadonlySet<string>): PreparedProjectDocumentSnapshot {
-  const { tasks, logicalPixelBytes } = collectProjectDocumentSnapshotTasks(input);
-  const acc = createProjectSnapshotAccumulator(input, storedHashes, logicalPixelBytes);
+  const { tasks, logicalPixelBytes, storedDepth } = collectProjectDocumentSnapshotTasks(input);
+  const acc = createProjectSnapshotAccumulator(input, storedHashes, logicalPixelBytes, storedDepth);
   for (const task of tasks) {
     if (task.kind === 'alias-composite') {
       acc.commitAliasComposite(task.resourceId);
@@ -912,8 +970,8 @@ export function prepareProjectDocumentSnapshot(input: ProjectDocumentSnapshotInp
 /** {@link prepareProjectDocumentSnapshot} pipelined across the worker pool while committing in deterministic order. */
 async function prepareProjectDocumentSnapshotOffThread(input: ProjectDocumentSnapshotInput,
   storedHashes: ReadonlySet<string>): Promise<PreparedProjectDocumentSnapshot> {
-  const { tasks, logicalPixelBytes } = collectProjectDocumentSnapshotTasks(input);
-  const acc = createProjectSnapshotAccumulator(input, storedHashes, logicalPixelBytes);
+  const { tasks, logicalPixelBytes, storedDepth } = collectProjectDocumentSnapshotTasks(input);
+  const acc = createProjectSnapshotAccumulator(input, storedHashes, logicalPixelBytes, storedDepth);
   const maxInFlight = getRecoveryResourcePoolSize();
   type PendingTask =
     | { readonly kind: 'alias-composite'; readonly resourceId: string }
@@ -1017,10 +1075,10 @@ export async function savePreparedLinkedProjectDocumentSnapshots(original: Prepa
 async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectDocumentSnapshot,
   tileDocumentId: string, createOnly: boolean, reuseConcurrentWrites = false,
   reserveFresh = reserveFreshTileProvisioningV1): Promise<AuthoritativeSavedProjectDocumentSnapshot> {
-  const { document, fidelity, orderedResourceIds } = snapshot;
+  const { document, fidelity, orderedResourceIds, savedSelections, storedDepth } = snapshot;
   const resourceRefs = { ...snapshot.resourceRefs };
   const savedAt = Date.now();
-  const metaBytes = metadataBytes(document);
+  const metaBytes = metadataBytes(document, savedSelections);
   const uniqueHashes = [...new Set(Object.values(resourceRefs).map(ref => ref.contentHash))];
   // Another Keep may already have saved a raster prepared concurrently by this worker.
   const casWrites = new Map(snapshot.casWrites.map(entry => [entry.contentHash, entry]));
@@ -1088,7 +1146,13 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
       const record: TileDocumentRecord<ProjectDocumentSnapshotPayload> = {
         documentId: tileDocumentId,
         estimatedBytes,
-        payload: { version: 1, document, fidelity, resourceRefs },
+        payload: {
+          version: 1,
+          document,
+          ...(savedSelections !== undefined ? { savedSelections } : {}),
+          fidelity,
+          resourceRefs,
+        },
         resourceIds: [...orderedResourceIds],
         resourceHashes: uniqueHashes,
         savedAt,
@@ -1128,7 +1192,7 @@ async function persistPreparedProjectDocumentSnapshot(snapshot: PreparedProjectD
         }
         throw error;
       }
-      const receipt = { tileDocumentId, estimatedBytes, fidelity };
+      const receipt = { tileDocumentId, estimatedBytes, fidelity, ...(storedDepth === 16 ? { storedDepth: 16 as const } : {}) };
       if (reservation !== null) { Object.freeze(receipt); freshSnapshotReceipts.set(receipt, reservation); }
       return receipt;
     });
@@ -1346,13 +1410,17 @@ async function decodeProjectDocumentSnapshotHeader(
     return null;
   }
 
-  const storedDocument = migrateStoredProjectSnapshotDocument(payload.document);
-  const completeEditable = hasCompleteEditableResources(storedDocument, resourceIds);
+  const storedRas = payload.document.layers.filter((layer) => layer.type === 'raster');
+  const completeEditable = hasCompleteEditableResources(payload.document as Document, resourceIds);
   if (payload.fidelity === 'editable' && !completeEditable) {
     throw new Error(`Editable project snapshot "${tileDocumentId}" is corrupt: required layer resources are missing.`);
   }
 
   const fidelity: SnapshotFidelity = payload.fidelity ?? (completeEditable ? 'editable' : 'flattened');
+  const hasStoredDeep = payload.document.bitDepth === 16
+    && fidelity !== 'flattened'
+    && (storedRas.length === 0 || storedRas.every((layer) => resourceIds.has(projectSnapshotLayerDeepResourceId(layer.id))));
+  const storedDocument = migrateStoredProjectSnapshotDocument(payload.document, hasStoredDeep);
   const rawDocument = fidelity === 'flattened'
     ? normalizedFlattenedDocument(storedDocument)
     : { ...storedDocument, lutAssets: cloneLutAssets(storedDocument.lutAssets) };
@@ -1367,7 +1435,11 @@ async function decodeProjectDocumentSnapshotHeader(
       h: rawDocument.height,
     }),
   });
+  const savedSelections = payload.savedSelections !== undefined
+    ? normalizeSnapshotSavedSelections(payload.savedSelections)
+    : undefined;
   const layerSourceResourceIds = new Map<string, string>();
+  const layerDeepResourceIds = new Map<string, string>();
   const layerMaskResourceIds = new Map<string, string>();
 
   if (fidelity === 'flattened') {
@@ -1377,6 +1449,10 @@ async function decodeProjectDocumentSnapshotHeader(
     for (const layer of document.layers) {
       if (layer.type === 'raster') {
         layerSourceResourceIds.set(layer.id, projectSnapshotLayerSourceResourceId(layer.id));
+        if (hasStoredDeep) {
+          const deepId = projectSnapshotLayerDeepResourceId(layer.id);
+          if (resourceIds.has(deepId)) layerDeepResourceIds.set(layer.id, deepId);
+        }
       }
       if (layer.hasMask) {
         layerMaskResourceIds.set(layer.id, projectSnapshotLayerMaskResourceId(layer.id));
@@ -1387,10 +1463,12 @@ async function decodeProjectDocumentSnapshotHeader(
   return {
     fidelity,
     document,
+    ...(savedSelections !== undefined ? { savedSelections } : {}),
     resourceIds: [...record.resourceIds],
     compositeResource: payload.resourceRefs?.[PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID],
     resourceRefs: payload.resourceRefs,
     layerSourceResourceIds,
+    ...(layerDeepResourceIds.size > 0 ? { layerDeepResourceIds } : {}),
     layerMaskResourceIds,
   };
 }
@@ -1421,6 +1499,8 @@ export async function loadProjectDocumentSnapshot(
   for (const layer of header.document.layers) {
     const sourceResourceId = header.layerSourceResourceIds.get(layer.id);
     if (sourceResourceId) enqueueResourceId(sourceResourceId);
+    const deepResourceId = header.layerDeepResourceIds?.get(layer.id);
+    if (deepResourceId) enqueueResourceId(deepResourceId);
     const maskResourceId = header.layerMaskResourceIds.get(layer.id);
     if (maskResourceId) enqueueResourceId(maskResourceId);
   }
@@ -1459,6 +1539,7 @@ export async function loadProjectDocumentSnapshot(
   assertPixelBuffer(composite, header.document.width, header.document.height, 'composite');
 
   const layerPixels = new Map<string, PixelBuffer>();
+  const layerDeepPixels = new Map<string, PixelBuffer>();
   const maskPixels = new Map<string, PixelBuffer>();
 
   for (const layer of header.document.layers) {
@@ -1468,6 +1549,13 @@ export async function loadProjectDocumentSnapshot(
       const sourceSize = layerSourceSize(layer);
       assertPixelBuffer(source, sourceSize.w, sourceSize.h, `layer "${layer.name}" source`);
       layerPixels.set(layer.id, source);
+    }
+    const deepResourceId = header.layerDeepResourceIds?.get(layer.id);
+    if (deepResourceId) {
+      const deep = requireLoadedResource(deepResourceId);
+      const sourceSize = layerSourceSize(layer);
+      assertPixelBuffer(deep, sourceSize.w * 2, sourceSize.h, `layer "${layer.name}" deep source`);
+      layerDeepPixels.set(layer.id, deep);
     }
     const maskResourceId = header.layerMaskResourceIds.get(layer.id);
     if (maskResourceId) {
@@ -1481,8 +1569,10 @@ export async function loadProjectDocumentSnapshot(
   return {
     fidelity: header.fidelity,
     document: header.document,
+    ...(header.savedSelections !== undefined ? { savedSelections: header.savedSelections } : {}),
     composite,
     layerPixels,
+    ...(layerDeepPixels.size > 0 ? { layerDeepPixels } : {}),
     maskPixels,
   };
 }

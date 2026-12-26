@@ -21,6 +21,7 @@ import type { LibraryDocumentRef, SnapshotFidelity } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { saveProjectEdit } from './saveProjectEdit';
 import { useLibraryStore } from '@/state/libraryStore';
+import { noteProjectSnapshotStoredDepth } from '@/ui/projects/projectCollectionSaveState';
 import { getProjectDocumentLink, projectDocumentLink, recordProjectDocumentCommit, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 
 export interface AddCurrentDocumentDeps {
@@ -85,6 +86,7 @@ export async function addCurrentDocument({
   rememberProjectDocumentLink(document.id, projectDocumentLink(projectId, ref, document.revision, project?.createdAt), false);
   const committedProject = useLibraryStore.getState().projects.find(item => item.id === projectId);
   const committedRef = committedProject?.documents.find(item => item.id === ref.id);
+  noteProjectSnapshotStoredDepth(saved.tileDocumentId, saved.storedDepth);
   if (committedProject && committedRef) recordProjectDocumentCommit(document, committedProject, committedRef);
   return ref;
 }

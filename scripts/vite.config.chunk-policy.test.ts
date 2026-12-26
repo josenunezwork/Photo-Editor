@@ -639,6 +639,12 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   it('keeps project documents in the installed automation-host closure', () => {
     expect(manualChunkForPinnedSource('/project/src/lib/library/projectDocuments.ts'))
       .toBe('AutomationRoot');
+    expect(manualChunkForPinnedSource('/project/src/lib/library/projectSnapshotExtras.ts'))
+      .toBe('AutomationRoot');
+    expect(manualChunkForPinnedSource('/project/src/lib/library/deepHalfPixelPack.ts'))
+      .toBe('worker-codec-core');
+    expect(manualChunkForPinnedSource('/project/src/lib/project/interchangeLossWarnings.ts'))
+      .toBe('menu-rare-interchange-loss');
     expect(manualChunkForPinnedSource('/project/src/lib/library/libraryVersionActions.ts'))
       .toBe('AutomationRoot');
     expect(manualChunkForPinnedSource('/project/src/lib/library/creativeCompanionActions.ts'))
@@ -2080,6 +2086,8 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportDialog.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportMetadataSection.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportAiMark.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/lib/project/tiffExportLoss.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/TiffExportLossNotice.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportScopeFallback.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportPreviewToolbar.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportPreviewViewport.tsx' },

@@ -34,11 +34,15 @@ export interface ProjectCollectionSaveReceipt {
   readonly tileDocumentId: string;
   readonly fidelity: SnapshotFidelity;
   readonly savedAt: number;
+  /** Present when the committed editable snapshot persisted 16-bit rasters. */
+  readonly storedDepth?: 16;
   /** Set here, never by callers: this version lacks a mask, whatever a later capture of the same document could read. */
   readonly leftMaskOut?: true;
 }
 
 const receipts = new DocumentIdentityWeakMap<Readonly<ProjectCollectionSaveReceipt>>();
+/** Snapshot tile ids whose committed payload persisted 16-bit deep rasters. */
+const deepSnapshotTileIds = new Set<string>();
 export type LinkedProjectSaveAttempt = { state: 'saving' } | { state: 'failed'; reason: string };
 /** Documents whose latest library copy left out a mask that could not be read. */
 const savedWithoutMask = new DocumentIdentityWeakMap<true>();
@@ -77,12 +81,31 @@ export function documentIsBeingWritten(documentId: string): boolean {
   return false;
 }
 
+/** Records whether a persisted snapshot stored 16-bit rasters, keyed by its immutable tileDocumentId. */
+export function noteProjectSnapshotStoredDepth(tileDocumentId: string, storedDepth: 16 | undefined): void {
+  if (storedDepth === 16) {
+    deepSnapshotTileIds.add(tileDocumentId);
+    if (deepSnapshotTileIds.size > 512) {
+      const oldest = deepSnapshotTileIds.values().next().value;
+      if (oldest !== undefined) deepSnapshotTileIds.delete(oldest);
+    }
+  } else {
+    deepSnapshotTileIds.delete(tileDocumentId);
+  }
+}
+
 export function recordProjectCollectionSave(
   document: Document,
   receipt: ProjectCollectionSaveReceipt,
 ): void {
+  const storedDepth = receipt.storedDepth ?? (deepSnapshotTileIds.has(receipt.tileDocumentId) ? 16 : undefined);
+  if (storedDepth === 16) noteProjectSnapshotStoredDepth(receipt.tileDocumentId, 16);
   // Kept with the version: a later whole capture clears the document's flag before its own row is written, and may fail.
-  receipts.set(document, Object.freeze({ ...receipt, ...(savedWithoutMask.has(document) ? { leftMaskOut: true as const } : {}) }));
+  receipts.set(document, Object.freeze({
+    ...receipt,
+    ...(storedDepth === 16 ? { storedDepth: 16 as const } : {}),
+    ...(savedWithoutMask.has(document) ? { leftMaskOut: true as const } : {}),
+  }));
   const live = useEditorStore.getState();
   // Undo and Redo record the same version again for the picture they bring back; the first word on it stands.
   if (versionsWithEdits.get(document.id) !== receipt.tileDocumentId) {

@@ -309,4 +309,40 @@ describe('snapshot ⇄ sync archive round-trip', () => {
     expect(restored.document.selection?.bounds).toEqual(document.selection.bounds);
     expect(restored.document.selection?.data[side + 1]).toBe(1);
   }, 60_000);
+
+  it('round-trips 16-bit deep rasters and saved selections through backup archives', async () => {
+    const { packDeepHalfPixelsAsRgba8, unpackDeepHalfPixelsFromRgba8 } = await import('./deepHalfPixelPack');
+    const { createSavedSelection } = await import('@/model/SavedSelection');
+    const baseSnapshot = twoLayerSnapshot();
+    const halfData = new Uint16Array(4 * 2 * 4);
+    for (let i = 0; i < halfData.length; i += 4) {
+      halfData[i] = 0x3555;
+      halfData[i + 1] = 0x3666;
+      halfData[i + 2] = 0x3777;
+      halfData[i + 3] = 0x3c00;
+    }
+    const packed = packDeepHalfPixelsAsRgba8({ width: 4, height: 2, data: halfData });
+    const savedSel = createSavedSelection({
+      id: 'sel-backup', name: 'Hero',
+      selection: createSelectionFromMask(4, 2, new Float32Array(8).fill(1), 1),
+    })!;
+    const snapshot: LoadedProjectDocumentSnapshot = {
+      ...baseSnapshot,
+      document: { ...baseSnapshot.document, bitDepth: 16 },
+      savedSelections: [savedSel],
+      layerDeepPixels: new Map([
+        ['base', packed],
+        ['overlay', packed],
+      ]),
+    };
+
+    const archive = await snapshotToSyncArchive(snapshot);
+    const restored = await syncArchiveToSnapshot(archive);
+
+    expect(restored.document.bitDepth).toBe(16);
+    expect(restored.savedSelections?.map((entry) => entry.name)).toEqual(['Hero']);
+    const restoredDeep = restored.layerDeepPixels?.get('base');
+    expect(restoredDeep).toBeDefined();
+    expect(unpackDeepHalfPixelsFromRgba8(restoredDeep!, 4, 2)?.data).toEqual(halfData);
+  });
 });

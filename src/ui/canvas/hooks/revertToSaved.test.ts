@@ -238,4 +238,37 @@ describe('reverting', () => {
     expect(showToast).toHaveBeenCalledExactlyOnceWith(REVERT_COPY.finishEditing, 'info');
     expect(store().document).toBe(document);
   });
+
+  it('reverts saved selections from a project snapshot and warns when 16-bit falls back to 8-bit', async () => {
+    const { createSavedSelection } = await import('@/model/SavedSelection');
+    const { createSelectionFromMask } = await import('@/model/Selection');
+    const { DOCUMENT_DEPTH_COPY } = await import('./projectSaveCopy');
+    const { document } = openProjectPhoto();
+    const saved = createSavedSelection({
+      id: 'sel-orig', name: 'Original', selection: createSelectionFromMask(2, 1, new Float32Array([1, 0]), 0),
+    })!;
+    const extra = createSavedSelection({
+      id: 'sel-new', name: 'Added', selection: createSelectionFromMask(2, 1, new Float32Array([0, 1]), 0),
+    })!;
+    useEditorStore.setState({ savedSelections: { [document.id]: [extra] } });
+    const header = io.header as {
+      document: typeof document;
+      layerSourceResourceIds: Map<string, string>;
+      layerMaskResourceIds: Map<string, string>;
+      layerDeepResourceIds?: Map<string, string>;
+      savedSelections?: readonly (typeof saved)[];
+    };
+    const savedLayerId = header.document.layers[0]!.id;
+    header.document = { ...header.document, bitDepth: 16 };
+    header.layerDeepResourceIds = new Map([[savedLayerId, 'deep']]);
+    header.savedSelections = [saved];
+    edit();
+
+    await run();
+
+    expect(store().savedSelectionsForDocument(document.id).map((entry) => entry.name)).toEqual(['Original']);
+    // Mock compositor lacks colorBufferFloat, so bitDepth is cleared and the 8-bit device notice is shown.
+    expect(store().document?.bitDepth).toBeUndefined();
+    expect(showToast).toHaveBeenCalledWith(DOCUMENT_DEPTH_COPY.deviceEditsIn8Bit, 'info');
+  });
 });

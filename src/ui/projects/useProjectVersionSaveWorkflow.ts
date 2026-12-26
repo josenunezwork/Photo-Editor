@@ -18,6 +18,7 @@ import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import type { ProjectVersionEvictionSummary } from './ProjectVersionEvictionDialog';
 import { projectVersionDescription } from './projectDetailCopy';
 import { editableSnapshotDecision } from './projectSnapshotModel';
+import { noteProjectSnapshotStoredDepth } from './projectCollectionSaveState';
 import { recordProjectDocumentCommit, getProjectDocumentLink } from './projectDocumentLinkage';
 import { requestProjectVersionInspection } from './projectVersionInspectionRequest';
 import { projectPhotoConflictOrigin } from './projectDocumentLinkState';
@@ -187,7 +188,10 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
       if (result?.status === 'changed') {
         const ref = result.project.documents.find(candidate => candidate.id === attempt.view.refId);
         const attached = ref?.source.kind === 'snapshot' && ref.source.tileDocumentId === saved.tileDocumentId;
-        if (attached) recordProjectDocumentCommit(document, result.project, ref);
+        if (attached) {
+          noteProjectSnapshotStoredDepth(saved.tileDocumentId, saved.storedDepth);
+          recordProjectDocumentCommit(document, result.project, ref);
+        }
         publish(attempt, { ...attempt.view, phase: attached ? 'saved' : 'unconfirmed',
           message: attached ? COPY.saved(ref.versions?.length ?? 0) : COPY.unconfirmed });
         return;

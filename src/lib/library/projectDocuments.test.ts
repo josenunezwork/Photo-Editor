@@ -310,6 +310,103 @@ describe('project document snapshots', () => {
     expect((await loadProjectDocumentSnapshot(tileDocumentId))?.document).not.toHaveProperty('bitDepth');
   });
 
+  it('preserves 16-bit deep rasters and saved selections when supplied', async () => {
+    const { packDeepHalfPixelsAsRgba8, unpackDeepHalfPixelsFromRgba8 } = await import('./deepHalfPixelPack');
+    const { createSelectionFromMask } = await import('@/model/Selection');
+    const { createSavedSelection } = await import('@/model/SavedSelection');
+    const { document, background, overlay, composite, sources, masks } = twoLayerDocument();
+    const makeHalf = (w: number, h: number, seed: number) => {
+      const data = new Uint16Array(w * h * 4);
+      for (let i = 0; i < data.length; i += 4) {
+        data[i] = 0x3555 + seed;
+        data[i + 1] = 0x3666;
+        data[i + 2] = 0x3777;
+        data[i + 3] = 0x3c00;
+      }
+      return { width: w, height: h, data };
+    };
+    const deepById = new Map([
+      [background.id, makeHalf(background.sourceSize.w, background.sourceSize.h, 1)],
+      [overlay.id, makeHalf(overlay.sourceSize.w, overlay.sourceSize.h, 2)],
+    ]);
+    // Owned readback buffers pack without allocating a second copy.
+    const bgHalf = deepById.get(background.id)!;
+    expect(packDeepHalfPixelsAsRgba8(bgHalf).data.buffer).toBe(bgHalf.data.buffer);
+    const mask = new Float32Array(document.width * document.height).fill(1);
+    const savedSel = createSavedSelection({ id: 'sel-1', name: 'Subject', selection: createSelectionFromMask(document.width, document.height, mask, 2) })!;
+    const saved = await saveProjectDocumentSnapshotDetailed({
+      document: { ...document, bitDepth: 16 },
+      savedSelections: [savedSel],
+      fidelity: 'editable',
+      composite,
+      readLayerPixels: (layer) => sources.get(layer.id) ?? null,
+      readLayerDeepPixels: (layer) => {
+        const half = deepById.get(layer.id);
+        return half ? packDeepHalfPixelsAsRgba8(half) : null;
+      },
+      readMaskPixels: (layer) => masks.get(layer.id) ?? null,
+    });
+    expect(saved.storedDepth).toBe(16);
+    const header = await loadProjectDocumentSnapshotHeader(saved.tileDocumentId);
+    expect(header?.document.bitDepth).toBe(16);
+    expect(header?.savedSelections?.map((s) => s.name)).toEqual(['Subject']);
+    const bgDeepId = header?.layerDeepResourceIds?.get(background.id);
+    expect(bgDeepId).toBeTruthy();
+    const deepBuf = await loadProjectDocumentSnapshotResource(saved.tileDocumentId, bgDeepId!);
+    const unpacked = deepBuf ? unpackDeepHalfPixelsFromRgba8(deepBuf, background.sourceSize.w, background.sourceSize.h) : null;
+    expect(unpacked?.data).toEqual(bgHalf.data);
+    // Full snapshot loads also include deep rasters and saved selections for backup/sync.
+    const loaded = await loadProjectDocumentSnapshot(saved.tileDocumentId);
+    expect(loaded?.document.bitDepth).toBe(16);
+    expect(loaded?.savedSelections?.map((s) => s.name)).toEqual(['Subject']);
+    expect(loaded?.layerDeepPixels?.get(background.id)?.data).toEqual(packDeepHalfPixelsAsRgba8(bgHalf).data);
+  });
+
+  it('counts 16-bit deep bytes in capacity estimates and aligns partial/zero-raster 16-bit saves with loads', async () => {
+    const { packDeepHalfPixelsAsRgba8 } = await import('./deepHalfPixelPack');
+    const layers24mp = Array.from({ length: 4 }, (_, index) => createRasterLayer({
+      id: `l-${index}`, name: `Layer ${index}`, width: 6000, height: 4000,
+    }));
+    const doc8 = createDocument({ name: 'Big8', width: 6000, height: 4000, layers: layers24mp, activeLayerId: layers24mp[0]!.id });
+    const doc16 = { ...doc8, bitDepth: 16 as const };
+    const editableDelta = (estimateProjectSnapshotBytes(doc16, 'editable') - estimateProjectSnapshotBytes(doc16, 'flattened'))
+      - (estimateProjectSnapshotBytes(doc8, 'editable') - estimateProjectSnapshotBytes(doc8, 'flattened'));
+    expect(editableDelta).toBe(4 * 6000 * 4000 * 8);
+    expect((await assessProjectSnapshotCapacity(doc16, 'editable')).decision).toBe('offer-flattened');
+
+    // Partial deep readback drops deep tasks and marks neither storedDepth nor bitDepth.
+    const { document, background, composite, sources, masks } = twoLayerDocument();
+    const partialSaved = await saveProjectDocumentSnapshotDetailed({
+      document: { ...document, bitDepth: 16 },
+      fidelity: 'editable',
+      composite,
+      readLayerPixels: (layer) => sources.get(layer.id) ?? null,
+      readLayerDeepPixels: (layer) => (layer.id === background.id
+        ? packDeepHalfPixelsAsRgba8({ width: background.sourceSize.w, height: background.sourceSize.h, data: new Uint16Array(background.sourceSize.w * background.sourceSize.h * 4) })
+        : null),
+      readMaskPixels: (layer) => masks.get(layer.id) ?? null,
+    });
+    expect(partialSaved.storedDepth).toBeUndefined();
+    const partialHeader = await loadProjectDocumentSnapshotHeader(partialSaved.tileDocumentId);
+    expect(partialHeader?.document.bitDepth).toBeUndefined();
+    expect(partialHeader?.layerDeepResourceIds).toBeUndefined();
+
+    // Zero-raster 16-bit editable document keeps depth consistently on save and reload.
+    const groupOnly = createDocument({
+      name: 'VectorOnly16', width: 6, height: 4, bitDepth: 16,
+      layers: [{ ...createRasterLayer({ id: 'grp', name: 'Group', width: 6, height: 4 }), type: 'group' }],
+      activeLayerId: 'grp',
+    });
+    const zeroSaved = await saveProjectDocumentSnapshotDetailed({
+      document: groupOnly,
+      fidelity: 'editable',
+      composite,
+      readLayerPixels: () => null,
+    });
+    expect(zeroSaved.storedDepth).toBe(16);
+    expect((await loadProjectDocumentSnapshotHeader(zeroSaved.tileDocumentId))?.document.bitDepth).toBe(16);
+  });
+
   it('retains source bytes in editable snapshots and accounts for them once', async () => {
     const { document, background, overlay, composite, sources, masks } = twoLayerDocument();
     background.smartObject = { version: 1, name: 'Preview', originalSourceId: 'embedded-library' };

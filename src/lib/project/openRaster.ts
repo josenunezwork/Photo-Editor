@@ -19,6 +19,8 @@ import { createGroupLayer, createRasterLayer, isDefaultBlendIf, layerSourceSize,
 import type { BlendMode } from '@/model/types';
 import { DocumentFileRefusal } from './documentFileRefusal';
 import type { ReadingLoss } from './layersLeftOut';
+import { openRasterDocumentLossWarnings, openRasterLayerExtraLossWarnings } from './interchangeLossWarnings';
+import type { SavedSelection } from '@/model/SavedSelection';
 import { readOpenRasterPngInfo, type OpenRasterPngInfo } from './openRasterPngInfo';
 import { assertGroupNestingReadable, documentFileRefusalCopy, MAX_FILE_GROUP_NESTING } from './documentFileRefusalCopy';
 
@@ -98,6 +100,7 @@ export interface OpenRasterExportOptions {
   encodePng?: (pixels: ReadbackPixels) => Promise<Uint8Array>;
   readLayerPixels: (layer: Layer) => ReadbackPixels | null;
   readMergedPixels: () => ReadbackPixels | null;
+  savedSelections?: readonly SavedSelection[];
 }
 
 export interface OpenRasterExportResult {
@@ -111,6 +114,7 @@ export interface OpenRasterExportResult {
 interface FlattenedOpenRasterExportBaseOptions {
   document: Document;
   encodePng?: (pixels: ReadbackPixels) => Promise<Uint8Array>;
+  savedSelections?: readonly SavedSelection[];
 }
 
 export type FlattenedOpenRasterExportOptions = FlattenedOpenRasterExportBaseOptions & (
@@ -246,6 +250,7 @@ export async function createOpenRasterArchive({
   encodePng = encodeOpenRasterPng,
   readLayerPixels,
   readMergedPixels,
+  savedSelections,
 }: OpenRasterExportOptions): Promise<OpenRasterExportResult> {
   const width = validateProjectDimension(document.width, 'OpenRaster document width');
   const height = validateProjectDimension(document.height, 'OpenRaster document height');
@@ -278,6 +283,10 @@ export async function createOpenRasterArchive({
 
   if (document.layoutFrames.length > 0) {
     addWarning(warnings, 'layout-frames-not-exported', `OpenRaster baseline has no layout frame metadata; ${document.layoutFrames.length.toString()} layout frame(s) are omitted.`, 'lossy');
+  }
+
+  for (const extra of openRasterDocumentLossWarnings(document, savedSelections)) {
+    addWarning(warnings, extra.code, extra.message, extra.severity);
   }
 
   const dpi = Math.max(1, Math.round(document.dpi));
@@ -391,6 +400,10 @@ export async function createFlattenedOpenRasterArchive(
   );
 
   const dpi = Math.max(1, Math.round(document.dpi));
+
+  for (const extra of openRasterDocumentLossWarnings(document, options.savedSelections)) {
+    addWarning(warnings, extra.code, extra.message, extra.severity);
+  }
 
   if (dpi !== document.dpi) {
     addWarning(warnings, 'dpi-rounded', `Document resolution ${document.dpi.toString()} was rounded to ${dpi.toString()} ppi for OpenRaster.`, 'lossy');
@@ -811,8 +824,11 @@ function serializeExportLayer(
 }
 
 function warnUnsupportedLayerSemantics(layer: Layer, warnings: OpenRasterWarning[]): void {
-  if (layer.effects.length > 0) {
+  if (layer.type !== 'adjustment' && layer.effects.length > 0) {
     addWarning(warnings, 'effects-not-editable', `Layer "${layer.name}" has ${layer.effects.length.toString()} non-destructive effect(s) that OpenRaster baseline cannot preserve as editable effects.`, 'lossy', layer.id);
+  }
+  for (const extra of openRasterLayerExtraLossWarnings(layer)) {
+    addWarning(warnings, extra.code, extra.message, extra.severity, layer.id);
   }
 
   if (layer.styles.length > 0) {

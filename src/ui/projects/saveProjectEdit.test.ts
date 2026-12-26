@@ -79,8 +79,17 @@ describe('save a project photo edit', () => {
     };
     await save({ ...document, revision: document.revision + 1 });
     expect(showToast).not.toHaveBeenCalledWith(COPY.savedIn8Bit, 'info');
-    await save({ ...document, revision: document.revision + 2, bitDepth: 16 });
-    await save({ ...document, revision: document.revision + 3, bitDepth: 16 });
+    const deepDoc = { ...document, revision: document.revision + 2, bitDepth: 16 as const };
+    vi.mocked(actions.captureLibrarySnapshot).mockResolvedValueOnce({
+      tileDocumentId: 'saved-deep', estimatedBytes: 256, fidelity: 'editable', storedDepth: 16,
+    });
+    await save(deepDoc);
+    expect(showToast).not.toHaveBeenCalledWith(COPY.savedIn8Bit, 'info');
+    expect(readProjectCollectionSaveReceipt(deepDoc, project.id, ref.id)?.storedDepth).toBe(16);
+    const fellBackDoc = { ...document, revision: document.revision + 3, bitDepth: 16 as const };
+    await save(fellBackDoc);
+    expect(readProjectCollectionSaveReceipt(fellBackDoc, project.id, ref.id)?.storedDepth).toBeUndefined();
+    await save({ ...document, revision: document.revision + 4, bitDepth: 16 });
     expect(showToast.mock.calls.filter(([message]) => message === COPY.savedIn8Bit)).toHaveLength(1);
   });
 

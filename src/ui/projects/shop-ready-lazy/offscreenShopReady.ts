@@ -20,7 +20,7 @@ import { judgeShopReady, shopReadyPhoto } from '@/ui/canvas/shop-ready-lazy/meas
 import { lookAgain, type FoundCutout } from '@/ui/canvas/shop-ready-lazy/secondLook';
 import { installShopReady } from '@/ui/canvas/shop-ready-lazy/shopReadyRun';
 import { assertSnapshotResourcePixels, snapshotRgbaToMask } from '@/ui/canvas/snapshot/snapshotEncode';
-import { uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydration';
+import { hydratedSnapshotDocument, uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydration';
 
 import { PROJECT_SHOP_READY_COPY as COPY } from './projectShopReadyCopy';
 
@@ -128,10 +128,10 @@ export function createOffscreenShopReady() {
         if (!header) throw new HeldBack(COPY.reasons.file);
         const runtime = remapImportedDocumentIds({ ...header.document, selection: null });
         requirePhoto(runtime.document);
-        await uploadSnapshotLayers(renderer, header, runtime, (id) => loadProjectDocumentSnapshotResource(tileDocumentId, id),
+        const uploadResult = await uploadSnapshotLayers(renderer, header, runtime, (id) => loadProjectDocumentSnapshotResource(tileDocumentId, id),
           { assertSize: assertSnapshotResourcePixels, toMask: snapshotRgbaToMask }, (id) => owned.add(id));
         signal.throwIfAborted();
-        return { document: runtime.document, fileDigest: null, release };
+        return { document: hydratedSnapshotDocument(runtime.document, uploadResult), fileDigest: null, release };
       }
       const read = await readLinkedFile(ref.source, { prompt: true, stillWanted: () => !signal.aborted });
       signal.throwIfAborted();

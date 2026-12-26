@@ -20,10 +20,11 @@ import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { assertSnapshotResourcePixels, snapshotRgbaToMask } from '@/ui/canvas/snapshot/snapshotEncode';
-import { uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydration';
+import { hydratedSnapshotDocument, uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydration';
 import { projectDocumentsAtOpen, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 import { readLayers } from './layeredFile';
 import { recordOpenedLayers } from './openedLayers';
+import { DOCUMENT_DEPTH_COPY } from './projectSaveCopy';
 import { readRevertToSavedRefusal, REVERT_COPY, savedRevertSource, type SavedRevertFile, type SavedRevertSource } from './savedRevertSource';
 
 export interface RevertToSavedPorts {
@@ -40,6 +41,7 @@ interface ReloadedDocument {
   readonly document: Document;
   /** Undefined when the saved copy's format holds none, so the current ones stay. */
   readonly savedSelections?: readonly SavedSelection[];
+  readonly depthNotice?: string;
 }
 
 class RevertRefusal extends Error {}
@@ -94,10 +96,20 @@ async function reloadVersion(
     throw new Error('The saved selection does not match its photo.');
   }
   admit(document);
-  await uploadSnapshotLayers(compositor, header, { ...runtime, document },
+  const uploadResult = await uploadSnapshotLayers(compositor, header, { ...runtime, document },
     (resourceId) => loadProjectDocumentSnapshotResource(source.tileDocumentId, resourceId),
     { assertSize: assertSnapshotResourcePixels, toMask: snapshotRgbaToMask }, onCreated);
-  return { document };
+  const hydrated = hydratedSnapshotDocument(document, uploadResult);
+  const depthNotice = uploadResult.deviceEditsIn8Bit
+    ? DOCUMENT_DEPTH_COPY.deviceEditsIn8Bit
+    : uploadResult.unusableDepthLayers > 0
+      ? DOCUMENT_DEPTH_COPY.depthUnusable(uploadResult.unusableDepthLayers)
+      : undefined;
+  return {
+    document: hydrated,
+    ...(header.savedSelections !== undefined ? { savedSelections: header.savedSelections } : {}),
+    ...(depthNotice ? { depthNotice } : {}),
+  };
 }
 
 async function reloadFile(
@@ -205,6 +217,7 @@ export async function revertToSaved(ports: RevertToSavedPorts): Promise<void> {
       }
       compositor.invalidate();
       showDocumentEditSuccess(showToast, REVERT_COPY.done, result.witness);
+      if (reloaded.depthNotice) showToast(reloaded.depthNotice, 'info');
       showMissingAreaNotice(reloaded.document, before.id, showToast);
     } catch (error) {
       // Once the step is in History the reloaded layers are the photo; only its command may free them.

@@ -74,6 +74,7 @@ import { ExportRunManifest } from './ExportRunManifest';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { ExportAiMark, useExportAiMark } from './ExportAiMark';
+import { TiffExportLossNotice } from './TiffExportLossNotice';
 import { ExportByteLimitPanel } from './ExportByteLimitPanel';
 import { ExportFormatSetPanel } from './ExportFormatSetPanel';
 import {
@@ -2311,6 +2312,7 @@ export function ExportDialog({
                   {/* Two lines are kept for whichever note a format brings, under the line about AI where there is one. */}
                   <div className={aiMark.aiMade ? 'min-h-16' : 'min-h-8'}>
                   {aiMark.aiMade ? <ExportAiMark aiMade={aiMark.aiMade} disabled={exporting} format={exportFormat} /> : null}
+                  {exportFormat === 'tiff' ? <TiffExportLossNotice activeLayerId={shownDocument?.activeLayerId ?? null} bitDepth={bitDepth} canChoose16Bit={!simple && deepColorAvailable} document={shownDocument ?? null} exportScope={exportScope} format={exportFormat} openMoreOptionsFor16Bit={simple && deepColorAvailable} /> : null}
                   {sizeNote ? <p className="text-[11px] leading-4 text-muted">{sizeNote}</p> : null}
                   {deliveryFormats.length > 1 && deliveryQualitySupported && !simple ? <p className="text-[11px] leading-4 text-muted">{EXPORT_FORMAT_SET_COPY.quality}</p> : null}
                   {offerExactWhite && !sizeNote ? <div className={QUIET_NOTE_CLASS}>

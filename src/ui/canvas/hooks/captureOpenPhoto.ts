@@ -1,13 +1,16 @@
 import type { Compositor } from '@/engine/Compositor';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/projectDocuments';
+import { packDeepHalfPixelsAsRgba8 } from '@/lib/library/deepHalfPixelPack';
 import type { SnapshotFidelity } from '@/lib/library/types';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
 import { reportLostMasks, settleMissingMasks } from '@/ui/canvas/missingLayerMasks';
 import { assertSnapshotFits, type PhotoAtSavePorts } from './photoAtSave';
 
@@ -28,6 +31,7 @@ export async function captureOpenPhoto(document: Document, { compositor, fidelit
   const assertCaptureStillMatches = (): void => {
     if (!isCurrent()) throw new Error('The document changed while it was being saved to the project. Save it again to keep the latest changes.');
   };
+  const savedSelections = [...useEditorStore.getState().savedSelectionsForDocument(document.id)];
   // Never store a progressive open's 2048 px preview as the full-size layer.
   if (fullResolutionBlockReason(document.id) !== null) {
     try { await awaitPendingFullResolutionUpgrade(document.id); }
@@ -47,6 +51,21 @@ export async function captureOpenPhoto(document: Document, { compositor, fidelit
   const stored = await settleMissingMasks({ document, tabId, masks: compositor, isCurrent });
 
   assertCaptureStillMatches();
+  const canSaveDeep = fidelity === 'editable' && stored.document.bitDepth === 16 && Boolean(compositor.caps?.colorBufferFloat);
+  const deepLayers = new Map<string, PixelBuffer | null>();
+  if (canSaveDeep) {
+    const useAsyncHalfRead = typeof compositor.readLayerHalfPixelsAsync === 'function';
+    for (const layer of stored.document.layers) {
+      if (layer.type !== 'raster') continue;
+      assertCaptureStillMatches();
+      const half = useAsyncHalfRead
+        ? await compositor.readLayerHalfPixelsAsync(layer)
+        : compositor.readLayerHalfPixels(layer);
+      assertCaptureStillMatches();
+      deepLayers.set(layer.id, half ? packDeepHalfPixelsAsRgba8(half) : null);
+    }
+  }
+  assertCaptureStillMatches();
   const composite = readPixelOnlyDocumentOutput(
     'library-flattened-snapshot',
     document,
@@ -58,12 +77,19 @@ export async function captureOpenPhoto(document: Document, { compositor, fidelit
     : saveProjectDocumentSnapshotDetailed;
   const saved = await saveSnapshot({
     document: stored.document,
+    ...(fidelity === 'editable' ? { savedSelections } : {}),
     fidelity,
     composite,
     readLayerPixels: (layer) => {
       assertCaptureStillMatches();
       return compositor.readLayerPixelsSrgb(layer);
     },
+    ...(canSaveDeep ? {
+      readLayerDeepPixels: (layer) => {
+        assertCaptureStillMatches();
+        return deepLayers.get(layer.id) ?? null;
+      },
+    } : {}),
     readMaskPixels: (layer) => {
       assertCaptureStillMatches();
       return compositor.readMaskPixelsSrgb(layer);

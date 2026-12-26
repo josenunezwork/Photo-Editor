@@ -3,14 +3,15 @@ import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import { createSvgExport, SVG_MIME_TYPE, SvgExportEmpty } from '@/lib/project/svgExport';
 import type { Document } from '@/model/Document';
 
+import type { SavedSelection } from '@/model/SavedSelection';
 import { LAYERED_EXPORT_COPY } from './layeredExportCopy';
 import { LayeredExportPreflightRefusal } from './layeredExportRefusal';
 
 /** The document, or only some of its layers, as the SVG file of a layered export. */
 export async function svgLayeredFile(document: Document, only: ReadonlySet<string> | undefined, requestedFileName: string | undefined,
-  { assertSource, compositor }: { readonly assertSource: () => void; readonly compositor: Compositor }) {
+  { assertSource, compositor, savedSelections }: { readonly assertSource: () => void; readonly compositor: Compositor; readonly savedSelections?: readonly SavedSelection[] }) {
   assertSource();
-  const result = await createSvgExport({ document, only, drawPixels: (part) => {
+  const result = await createSvgExport({ document, only, savedSelections, drawPixels: (part) => {
     assertSource();
     compositor.invalidate();
     try { return compositor.readCompositePixelsSrgb(part); } finally { compositor.invalidate(); }

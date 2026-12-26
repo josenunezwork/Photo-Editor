@@ -39,7 +39,13 @@ export interface ProjectShopReadyOutcome {
 }
 
 /** One saved photo: what it was, and the head that replaced it. */
-interface Kept { readonly before: LibraryDocumentRef; readonly tileDocumentId: string; readonly thumbnail: string; readonly fileDigest: string | null }
+interface Kept {
+  readonly before: LibraryDocumentRef;
+  readonly tileDocumentId: string;
+  readonly thumbnail: string;
+  readonly fileDigest: string | null;
+  readonly storedDepth?: 16;
+}
 
 /** Photos whose pixels may wait in memory for their save while the next one is made. */
 const SAVES_AT_ONCE = 2;
@@ -81,7 +87,7 @@ async function keep(project: LibraryProject, ref: LibraryDocumentRef, photo: Pho
     if (!committed) await discardFreshProjectDocumentSnapshotV1(saved).catch(() => undefined);
   }
   if (!committed || !before) throw new HeldBack(refusal);
-  return { before, tileDocumentId: saved.tileDocumentId, thumbnail, fileDigest };
+  return { before, tileDocumentId: saved.tileDocumentId, thumbnail, fileDigest, storedDepth: saved.storedDepth };
 }
 
 /** What a save changed in a photo's record. Everything else may be newer than the save and stays. */
@@ -197,7 +203,7 @@ export async function runProjectShopReady(project: LibraryProject, refs: readonl
         isProjectPhotoOpenInThisTab(project.id, ref.id) ? 'editor-busy' as const : keep(project, ref, photo, fileDigest, ends)));
       if (typeof result === 'string') throw new HeldBack(COPY.reasons.open);
       kept.push(result);
-      made.push({ id: ref.id, title: ref.title, before: result.before.thumbnail, after: result.thumbnail, notes: unseenLossNotes(photo.document) });
+      made.push({ id: ref.id, title: ref.title, before: result.before.thumbnail, after: result.thumbnail, notes: unseenLossNotes(photo.document, result.storedDepth === 16) });
       tell();
     } catch (error) { settle(ref, error); }
   };
