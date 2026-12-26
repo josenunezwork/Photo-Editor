@@ -9,7 +9,7 @@ import { useEditorStore } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
-import { askHandName, createAskHand, type AskHandHost } from './askHandControl';
+import { askHandName, createAskHand, type AskHandHost, type AskHandMemory } from './askHandControl';
 import { ASK_HAND_COPY as COPY } from './askHandCopy';
 import type { AskMessage } from './askPresentationTypes';
 import { nextAskMessageId, settleAskMessages } from './askSessionMessages';
@@ -41,6 +41,8 @@ function useHandProvider(session: CreativePartnerCanvasSessionV1 | null, writing
 
 export interface AskHandBinding {
   readonly session: CreativePartnerCanvasSessionV1 | null;
+  /** The photo's own record in Ask, where the hand's part waits while another photo is in front. */
+  readonly photo: { hand?: AskHandMemory | null };
   /** One open photo is what Ask works on now. */
   readonly onePhoto: boolean;
   readonly messages: readonly AskMessage[];
@@ -55,7 +57,7 @@ export interface AskHandBinding {
 }
 
 /** Ask works by hand (`draft-hand-ask`): the few things the host needs to seat it in the thread and over the photo. */
-export function useAskHand({ session, onePhoto, messages, setMessages, record, writing, changed, takeUpPhoto, host }: AskHandBinding) {
+export function useAskHand({ session, photo, onePhoto, messages, setMessages, record, writing, changed, takeUpPhoto, host }: AskHandBinding) {
   const stored = useHandProvider(session, writing), provider = onePhoto ? stored : null, latest = [...messages].reverse().find((message) => message.role === 'user');
   const hostRef = useRef<AskHandHost>(null!);
   hostRef.current = {
@@ -69,7 +71,10 @@ export function useAskHand({ session, onePhoto, messages, setMessages, record, w
     },
   };
   const [hand] = useState(() => createAskHand(() => hostRef.current)), view = useSyncExternalStore(hand.subscribe, hand.getView);
-  useEffect(() => () => hand.close(), [hand]);
+  useEffect(() => {
+    if (photo.hand) void hand.enter(photo.hand);
+    return () => { photo.hand = hand.leave(); };
+  }, [hand, photo]);
 
   // Its own Keep, and that Keep's Undo and Redo, are no news: Ask reads the photo again and goes on.
   const history = useEditorStore((state) => state.history);
@@ -122,7 +127,7 @@ export function useAskHand({ session, onePhoto, messages, setMessages, record, w
     event.preventDefault();
     event.stopPropagation();
   };
-  const reply: ReactNode = mine && !working && (view.show !== 'ended' || view.note !== null) ? <Suspense fallback={null}><AskHandTurn hand={hand} view={view} /></Suspense> : null;
+  const reply: ReactNode = mine && !working && view.show !== 'away' && (view.show !== 'ended' || view.note !== null) ? <Suspense fallback={null}><AskHandTurn hand={hand} view={view} /></Suspense> : null;
   return {
     /** Whether Send leads to the hand for these words. */
     takes: (words: string): boolean => hand.takes(words, provider),
@@ -130,7 +135,9 @@ export function useAskHand({ session, onePhoto, messages, setMessages, record, w
     hears: hand.hears,
     start: (words: string): void => { if (provider) hand.start(words, provider); },
     /** The turn stands under the person's words, so Ask's own line, offers and refusals from before step aside. */
-    turn: mine ? { reply } : null,
+    turn: mine ? { reply, strokes: onPhoto, undoes: onPhoto || view.show === 'kept' } : null,
+    /** Discard was a slip: Ask's own Bring Back, on the discarded turn. */
+    discarded: mine && view.show === 'away' ? { onBringBack: hand.bringBack } : null,
     running: working ? { id: view.turn!.id, text: view.turn!.words, line: COPY.working[view.stage ?? 'looking'], onStop: hand.stop } : null,
     onPhoto: onPhoto ? <Suspense fallback={null}><AskHandOnPhoto hand={hand} view={view} /></Suspense> : null,
     onKeyDownCapture,

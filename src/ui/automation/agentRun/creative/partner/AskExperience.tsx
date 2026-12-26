@@ -311,7 +311,8 @@ export function AskExperience(props: AskExperienceProps) {
   // before the input it belongs to (`onInputMeta`), never as a second argument to `onInput`, which has its own.
   const emit = (input: CreativeAssignmentInputV1, meta?: AskInputMeta): boolean => {
     setFailure(null);
-    if (input.type === 'submit') coverAskPhotoForRequest();
+    // Strokes made by hand are a draft on the photo that this preview does not know: it must not cover them.
+    if (input.type === 'submit' && !props.handTurn?.strokes) coverAskPhotoForRequest();
     try {
       if (input.type === 'submit' || input.type === 'steer') props.onInputMeta?.(meta ?? null);
       const result = onInput(input);
@@ -1925,7 +1926,7 @@ export function AskExperience(props: AskExperienceProps) {
         {hasTools && engineReplyShown && onSendToEngine && !retouchReply ? <div className="mb-2 grid gap-2" data-ask-help="engine"><p className="text-[12px] leading-5 text-primary">{ASK_COPY.engineReply}</p><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{engineOpenLabel(engineWords)}</button></div> : null}
         <AskConversation onReviewSavedPhoto={props.onReviewSavedPhoto} photoName={hasOpenPhoto ? sourceLabel ?? null : null} onClearEarlier={props.onClearEarlier}
           cleared={props.clearedThread && acknowledged === null ? { line: props.clearedThread.line, onUndo: () => { props.clearedThread?.onUndo(); inputRef.current?.focus({ preventScroll: true }); } } : null}
-          stepHistory={keptUndo ? { onUndo: keptUndo.onStepUndo ?? keptUndo.onUndo, undoAvailable: keptUndo.stepUndoAvailable ?? keptUndo.available, onRedo: keptUndo.onRedo ?? null } : null} view={view} messages={messages} acknowledged={acknowledged} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
+          stepHistory={keptUndo && !props.handTurn?.undoes ? { onUndo: keptUndo.onStepUndo ?? keptUndo.onUndo, undoAvailable: keptUndo.stepUndoAvailable ?? keptUndo.available, onRedo: keptUndo.onRedo ?? null } : null} view={view} messages={messages} acknowledged={acknowledged} onWithdrawClause={emit} latestRequestRef={latestRequestRef}
           onUseRequestAsDraft={onUseRequestAsDraft ? useRequestAsDraft : undefined} requestDraftDisabledReason={reuseReason} requestDraftReasonId={`${id}-reuse-reason`}
           unsentEngineTurn={props.unsentEngineTurn ?? null}
           onReviewRequestReplacement={reviewingReplacement ? (messageId, owner) => {

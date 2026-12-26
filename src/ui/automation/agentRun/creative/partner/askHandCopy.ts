@@ -5,11 +5,12 @@ import type { AskHandEnd } from '@/ui/canvas/agent/askHandSession';
 const SERVICE: Readonly<Record<CreativePartnerProviderV1, string>> = { openai: 'OpenAI', gemini: 'Google' };
 
 /** Why a wish done by hand has no new strokes. `not-sent`: the person closed the card. `lost`: the photo is another one now. */
-export type AskHandEnding = AskHandEnd | 'not-sent' | 'lost' | 'not-loaded' | 'not-kept';
+export type AskHandEnding = AskHandEnd | 'not-sent' | 'lost' | 'left' | 'not-loaded' | 'not-kept';
 
 const ENDED: Readonly<Record<AskHandEnding, (service: string) => string>> = {
   'not-sent': () => 'Nothing was sent.',
   cancelled: () => 'Stopped.',
+  left: () => 'Ask stopped when you went to another photo.',
   lost: () => 'Your photo changed, so these strokes are gone. Ask again to start from the photo as it is now.',
   'stale-request': () => 'Your photo changed, so Ask stopped. Ask again to start from the photo as it is now.',
   'stale-context': () => 'Your photo changed, so Ask stopped. Ask again to start from the photo as it is now.',
@@ -36,7 +37,7 @@ export const ASK_HAND_COPY = Object.freeze({
   card: (provider: CreativePartnerProviderV1) => `Send to ${SERVICE[provider]}`,
   photoAlt: 'The photo that goes',
   goes: (provider: CreativePartnerProviderV1, strokes: boolean) => (strokes
-    ? `Your photo and the strokes on it go to ${SERVICE[provider]} with your words, then close-ups of them, to place the new strokes and check them.`
+    ? `Your photo and the strokes on it go to ${SERVICE[provider]} with your words so far, then close-ups of them, to place the new strokes and check them.`
     : `Your photo goes to ${SERVICE[provider]} with your words, then close-ups of it, to place the strokes and check them.`),
   /** What one press allows, and who pays. */
   terms: (provider: CreativePartnerProviderV1) => `At most four requests with your own key. ${SERVICE[provider]} may charge you for them.`,
@@ -52,6 +53,12 @@ export const ASK_HAND_COPY = Object.freeze({
   shown: (say: string) => `Show “${say}”`,
   again: 'Try again',
   notQuite: 'Not quite? Say what to change.',
+  /** Said instead where light was evened out: a wide soft shadow on a smooth wall does not always go without a trace. */
+  faint: 'A soft shadow can leave a faint trace. Say what to change.',
+  /** What became of words that only moved the sliders, and of a change that was taken back. */
+  turnedDown: 'Turned it down.',
+  turnedUp: 'Turned it up.',
+  takenBack: 'Undone. These are the strokes from before.',
   more: (first: string, count: number) => `${first} and ${count} more`,
   /** Names the draft, its group of layers and the step in History when the model said nothing usable. */
   name: 'Done by hand',

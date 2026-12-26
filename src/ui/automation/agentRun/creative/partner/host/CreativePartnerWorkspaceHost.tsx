@@ -2337,7 +2337,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     return askInput(input);
   };
   // What strokes do better than any other edit here: Ask works by hand (`draft-hand-ask`).
-  const hand = useAskHand({ session, messages, setMessages, onePhoto: currentDocumentId !== null && !projectScopeId && !generalImageOpen, writing: draft.text.trim() !== '',
+  const hand = useAskHand({ session, photo: conversation, messages, setMessages, onePhoto: currentDocumentId !== null && !projectScopeId && !generalImageOpen, writing: draft.text.trim() !== '',
     record: (words, id) => { retireInitialRequest(); setInstantUnserved(null); recordMessage(words, id); }, changed: view?.sourceStatus === 'changed', takeUpPhoto: () => { void admitSource(); },
     host: { say: setFailure, clearBox: () => changeDraft({ text: '', context: null }), deviceServes: onDeviceServes, placeMarked: () => resolveActiveAskArea(useEditorStore.getState().document).hasArea,
       draftOpen: () => view !== null && view.currentDraft !== null && view.publication !== 'committed' } });
@@ -3280,7 +3280,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       </div> : null}
       {documentWorkspace.batchControls}
       <AskExperience {...askHostHooks} canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectRequest} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} refusalCauseLine={refusalCauseLine} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askSurfaceInput} onInputMeta={meta => { announcedMeta.current = meta; }}
-        handTurn={hand.turn} acknowledged={hand.running ?? (acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: findingProduct ? ASK_COPY.findingProduct : COPY.firstRequestWorking, onStop: stopFirstRequest } : null)} checkingPhoto={checking && currentDocumentName !== null} findingProduct={findingProduct}
+        handTurn={hand.turn} discardedDraft={hand.discarded ?? askHostHooks.discardedDraft} acknowledged={hand.running ?? (acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: findingProduct ? ASK_COPY.findingProduct : COPY.firstRequestWorking, onStop: stopFirstRequest } : null)} checkingPhoto={checking && currentDocumentName !== null} findingProduct={findingProduct}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,
           announcement: draftReplacement.state.noticeRevision === displayView.viewRevision ? draftReplacement.state.notice : null,

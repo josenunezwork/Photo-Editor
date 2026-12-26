@@ -21,6 +21,9 @@ const WORKING = energyView('working');
 
 interface AskHandPartProps { readonly hand: AskHandControl; readonly view: AskHandView }
 
+/** For buttons that leave once they are pressed: the keyboard goes on to the box, where Escape stops and the next words are typed. */
+const thenBox = (act: () => void) => (): void => { document.querySelector<HTMLElement>('[data-ask-composer]')?.focus({ preventScroll: true }); act(); };
+
 /** What Send will do, said before the press: the photo as it goes, the person's words, who gets them. */
 function AskHandCard({ hand, view }: AskHandPartProps) {
   const card = useRef<HTMLElement>(null), photo = useDocumentExceptEffectPreview(), [picture, setPicture] = useState<string | null>(null);
@@ -38,13 +41,13 @@ function AskHandCard({ hand, view }: AskHandPartProps) {
       <div className="h-12 w-16 shrink-0 overflow-hidden rounded">
         {picture ? <img src={picture} alt={COPY.photoAlt} className="h-full w-full object-contain" /> : <div aria-hidden="true" className="h-full w-full bg-panel" />}
       </div>
-      <p className="min-w-0 flex-1 break-words text-[13px] leading-5 text-primary">{COPY.quote(view.turn!.words)}</p>
+      <p className="min-w-0 flex-1 break-words text-[13px] leading-5 text-primary">{COPY.quote(view.asks)}</p>
     </div>
     <p data-ask-hand-goes="true" className="break-words text-[13px] font-medium leading-5 text-primary">{COPY.goes(provider, view.rows !== null)}</p>
     <p className="break-words text-[12px] leading-4 text-secondary">{COPY.terms(provider)}</p>
     <div data-ask-pill-avoid="true" className="grid gap-1">
-      <button type="button" data-ask-hand-send="true" className={`${ASK_PRIMARY_CLASS} w-full`} onClick={() => { void hand.send(); }}>{COPY.send}</button>
-      <button type="button" data-ask-hand-dismiss="true" onClick={hand.dismiss}
+      <button type="button" data-ask-hand-send="true" className={`${ASK_PRIMARY_CLASS} w-full`} onClick={thenBox(() => { void hand.send(); })}>{COPY.send}</button>
+      <button type="button" data-ask-hand-dismiss="true" onClick={thenBox(hand.dismiss)}
         className="btn btn-ghost focus-ring ask-focus-ring mo-press justify-self-center rounded px-2 py-1 text-[12px] font-medium leading-4 text-secondary hover:bg-button-fill hover:text-primary">{COPY.dont}</button>
     </div>
   </section>;
@@ -54,7 +57,7 @@ function AskHandCard({ hand, view }: AskHandPartProps) {
 function AskHandLines({ hand, view }: AskHandPartProps) {
   const rows = view.rows!;
   return <div className="grid min-w-0 gap-2">
-    {view.note ? <p role="status" className="break-words text-[13px] leading-5 text-primary">{view.note}</p> : null}
+    {view.note ? <p role="status" className="break-words text-[13px] leading-5 text-primary">{view.note.line}</p> : null}
     <ul aria-label={COPY.lines} data-ask-hand-lines="true" className="grid min-w-0 gap-0.5 rounded-panel bg-panel-raised p-1.5" onPointerLeave={() => hand.light(null)}>
       {rows.map((row, i) => <li key={i} data-ask-hand-line="true" className={`grid min-w-0 grid-cols-[minmax(0,1fr)_84px] items-center gap-3 rounded px-1.5 transition-colors duration-[var(--motion-fast)] ${view.lit === i ? 'bg-[var(--control-fill-hover)]' : ''}`}
         // A line that comes to lie under a resting pointer lights nothing up: first the photo is seen as it is now.
@@ -67,8 +70,8 @@ function AskHandLines({ hand, view }: AskHandPartProps) {
     </ul>
     <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-1.5 px-1 text-[12px] leading-4 text-secondary">
       {view.stage === 'checking' ? <><span aria-hidden="true" className="inline-flex shrink-0"><EnergyMark view={WORKING} /></span><span role="status">{COPY.working.checking}</span></>
-        : <><span>{COPY.notQuite}</span><button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={hand.again}>{COPY.again}</button>
-          {view.earlier ? <button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={hand.undo}>{ASK_COPY.undoKeep}</button> : null}</>}
+        : <><span>{view.evened ? COPY.faint : COPY.notQuite}</span><button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={view.note?.retry ? hand.retry : hand.again}>{COPY.again}</button>
+          {view.earlier ? <button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={thenBox(hand.undo)}>{ASK_COPY.undoKeep}</button> : null}</>}
     </div>
   </div>;
 }
@@ -88,7 +91,8 @@ export function AskHandTurn({ hand, view }: AskHandPartProps) {
   if (view.show === 'card') return <AskHandCard key={view.turn.id} hand={hand} view={view} />;
   if (view.show === 'strokes' && view.rows) return <AskHandLines hand={hand} view={view} />;
   if (view.show === 'kept' && view.kept) return <AskHandKept {...view.kept} />;
-  return view.show === 'ended' && view.note ? <AskReply line={view.note} /> : null;
+  return view.show === 'ended' && view.note
+    ? <AskReply line={view.note.line} action={view.note.retry ? <button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={hand.retry}>{COPY.again}</button> : null} /> : null;
 }
 
 /** On the photo: the bar with Before, Discard and Keep, and the place of the line under the pointer. */

@@ -6,7 +6,7 @@ import { isAskKeepConfirmation } from '@/lib/automation/agent/creativePartner/st
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import type { HandRect } from '@/lib/hand/shape';
 import type { Command } from '@/state/history';
-import type { AskHandSession, AskHandStrokes } from '@/ui/canvas/agent/askHandSession';
+import type { AskHandParked, AskHandSession, AskHandStrokes } from '@/ui/canvas/agent/askHandSession';
 import { ASK_HAND_COPY as COPY, type AskHandEnding } from './askHandCopy';
 import type { AskMessage } from './askPresentationTypes';
 
@@ -18,8 +18,10 @@ interface AskHandTurnWords { readonly id: string; readonly words: string }
 export interface AskHandView {
   /** The turn of the thread that the hand answers; null while it has nothing to say. */
   readonly turn: AskHandTurnWords | null;
-  /** The card waits for Send; the wish is being worked on; the draft's lines; or how the turn ended. */
-  readonly show: 'card' | 'working' | 'strokes' | 'kept' | 'ended';
+  /** The card waits for Send; the wish is being worked on; the draft's lines; the draft is discarded and can come back; or how the turn ended. */
+  readonly show: 'card' | 'working' | 'strokes' | 'away' | 'kept' | 'ended';
+  /** What the card's press asks for, in the person's words. */
+  readonly asks: string;
   readonly stage: HandStage | null;
   /** The strokes on the photo, also while a change of them is being worked on. */
   readonly rows: readonly AskHandRow[] | null;
@@ -27,13 +29,15 @@ export interface AskHandView {
   readonly earlier: boolean;
   /** The card asks for the same wish once more. */
   readonly again: boolean;
+  /** Light was evened out, which can leave a faint trace. */
+  readonly evened: boolean;
   /** The photo is shown without them for a moment. */
   readonly before: boolean;
   /** The line whose place is lit on the photo. */
   readonly lit: number | null;
   readonly provider: CreativePartnerProviderV1 | null;
-  /** One plain sentence about what came of the turn, where that is not plain to see. */
-  readonly note: string | null;
+  /** One plain sentence about what came of the turn, where that is not plain to see; `retry`: the same press can be tried again. */
+  readonly note: Readonly<{ line: string; retry: boolean }> | null;
   readonly kept: Readonly<{ command: Command; name: string }> | null;
 }
 
@@ -55,7 +59,10 @@ export interface AskHandHost {
   readonly onKept: (command: Command) => void;
 }
 
-const NOTHING: AskHandView = { turn: null, show: 'ended', stage: null, rows: null, earlier: false, again: false, before: false, lit: null, provider: null, note: null, kept: null };
+/** What the hand remembers of a photo while another one is in front: in memory only, with that photo's thread. */
+export interface AskHandMemory { readonly view: AskHandView; readonly turns: readonly AskHandTurnWords[]; readonly changed: AskHandTurnWords | null; readonly wish: string; readonly parked: AskHandParked | null }
+
+const NOTHING: AskHandView = { turn: null, show: 'ended', asks: '', stage: null, rows: null, earlier: false, again: false, evened: false, before: false, lit: null, provider: null, note: null, kept: null };
 const TAKES_BACK = /^(?:(?:discard|scrap|forget|cancel|ditch|remove)(?: (?:it|that|this|them|all|everything|(?:the|these|those) strokes?))?|never ?mind)$/u;
 /** Words that only ask for less or more of what is there move the sliders; nothing needs to be sent for them. */
 const LESS_OR_MORE: Readonly<Partial<Record<string, number>>> = { less: 0.7, 'much-less': 0.45, half: 0.5, more: 1.4, 'much-more': 2, double: 2 };
@@ -76,9 +83,9 @@ const sharesOf = (rows: readonly AskHandRow[]): readonly number[] => {
  * no pixels and sends nothing itself: the session behind it loads with the first card.
  */
 export function createAskHand(hostNow: () => AskHandHost) {
-  let view = NOTHING, session: AskHandSession | null = null, keeping = false;
-  /** The turns whose strokes are on the photo. */
-  let turns: readonly AskHandTurnWords[] = [];
+  let view = NOTHING, session: AskHandSession | null = null, parked: AskHandParked | null = null, keeping = false;
+  /** The turns whose strokes are on the photo, or were until Discard; the one among them that made the last change; and what all of them asked for. */
+  let turns: readonly AskHandTurnWords[] = [], changed: AskHandTurnWords | null = null, wish = '';
   const listeners = new Set<() => void>();
   const now = (): AskHandView => view;
   const set = (next: Partial<AskHandView>): void => { view = { ...view, ...next }; for (const listener of [...listeners]) listener(); };
@@ -93,51 +100,72 @@ export function createAskHand(hostNow: () => AskHandHost) {
     if (!turn || !provider) return;
     const said = COPY.ended(why, provider), itself = why === 'lost' || why === 'stale-request' || why === 'stale-context' || why === 'unfit' || why === 'not-kept';
     if (rows) {
-      set({ show: 'strokes', stage: null, again: false, note: itself ? said : `${said} ${COPY.still}` });
-      if (!turns.includes(turn)) patch([turn], { reply: said, replyDrafted: false });
+      const nothingNew = !turns.includes(turn);
+      set({ show: 'strokes', stage: null, again: false, note: { line: itself ? said : `${said} ${COPY.still}`, retry: nothingNew && why !== 'unfit' } });
+      if (nothingNew) patch([turn], { reply: said, replyDrafted: false });
       return;
     }
     session?.close();
     session = null;
-    const note = itself ? said : `${said} ${COPY.untouched}`;
-    set({ show: 'ended', stage: null, again: false, note, before: false, lit: null });
-    patch([turn], { reply: note, replyDrafted: false, unkept: false });
+    const line = itself ? said : `${said} ${COPY.untouched}`;
+    // Strokes that are gone with the photo they were made on: the next press asks for all that they were.
+    set({ show: 'ended', stage: null, again: false, note: { line, retry: why !== 'unfit' }, before: false, lit: null, ...(why === 'lost' ? { asks: wish } : {}) });
+    patch([turn], { reply: line, replyDrafted: false, unkept: false });
   };
 
-  const strokesArrived = ({ rows, shares, places, earlier }: AskHandStrokes): void => {
-    const { turn } = view;
+  const strokesArrived = ({ rows, shares, places, earlier, back, wish: asked, evened }: AskHandStrokes): void => {
+    const { turn, show } = view;
     if (!turn) return;
+    wish = asked;
     const shown = rows.map(({ say, strokes }): AskHandRow => {
       const share = Math.max(...strokes.map((n) => shares[n] ?? 1));
       return { say, strokes, amount: share > 0 ? Math.round(share * 100) : 100, on: share > 0, places: strokes.flatMap((n) => places[n] ?? []) };
     });
-    if (!turns.includes(turn)) turns = [...turns, turn];
-    set({ show: 'strokes', rows: shown, earlier, again: false, note: null, lit: null, before: false });
-    patch([turn], { reply: `${askHandName(shown)}.`, replyDrafted: true, unkept: true });
+    // A change that had words of its own and was taken back: those words are not what is on the photo.
+    const takenBack = back && turn === changed;
+    if (back || view.again) changed = null; else if (view.rows && !turns.includes(turn)) changed = turn;
+    set({ show: 'strokes', rows: shown, earlier, again: false, evened, note: takenBack ? { line: COPY.takenBack, retry: false } : null, lit: null, before: false });
+    if (show === 'away') { patch([...turns, turn], { discarded: false }); patch(turns, { unkept: true }); return; }
+    turns = takenBack ? turns.filter((one) => one !== turn) : turns.includes(turn) ? turns : [...turns, turn];
+    patch([turn], takenBack ? { reply: COPY.takenBack, replyDrafted: false, unkept: false } : { reply: `${askHandName(shown)}.`, replyDrafted: true, unkept: true });
   };
 
   const lost = (): void => {
     session = null;
     const wasThere = view.rows !== null, gone = turns;
     turns = [];
+    changed = null;
     if (!view.turn || view.show === 'kept') return;
+    if (view.show === 'away') set({ show: 'ended' });
     if (wasThere) { patch(gone, { unkept: false }); set({ rows: null, earlier: false }); }
     if (wasThere || view.show === 'working') end(wasThere ? 'lost' : 'stale-request');
     // A card that waits for Send shows the photo as it is now; the press reads it anew.
   };
+
+  const open = (from: Awaited<ReturnType<typeof load>>, provider: CreativePartnerProviderV1): AskHandSession | null =>
+    from.openAskHand(provider, { name: askHandName, strokeName: (_, index) => COPY.strokeName(index), presentation: COPY.canvas }, {
+      onStage: (stage) => set({ stage }),
+      onStrokes: strokesArrived,
+      // Other words may stand in the thread by now; how the press before them ended is no answer to those.
+      onEnded: (why) => { if (view.show === 'working') end(why); },
+      onLost: lost,
+      onParked: (waiting) => { session = null; parked = waiting.on || waiting.earlier ? waiting : null; },
+    }, parked);
 
   /** The person's words in the thread, and the box free for the next ones. */
   const newTurn = (words: string): AskHandTurnWords => {
     const host = hostNow(), { turn, show, provider } = view;
     if (turn && provider && show === 'card' && !view.again) patch([turn], { reply: COPY.ended('not-sent', provider), replyDrafted: false });
     if (view.before) void session?.before(false);
+    // Discarded strokes stay discarded once something else is asked for.
+    if (show === 'away') turns = [];
     session?.stop();
     host.say(null);
     host.clearBox();
     return { id: host.record(words), words };
   };
   const ask = (words: string, provider: CreativePartnerProviderV1): void => {
-    set({ turn: newTurn(words), show: 'card', stage: null, again: false, note: null, before: false, lit: null, provider, kept: null });
+    set({ turn: newTurn(words), show: 'card', asks: words, stage: null, again: false, note: null, before: false, lit: null, provider, kept: null });
     // The card is read for a moment: what the press needs loads meanwhile.
     void load().catch(() => undefined);
   };
@@ -145,7 +173,7 @@ export function createAskHand(hostNow: () => AskHandHost) {
   const show = (rows: readonly AskHandRow[]): void => {
     // The person has taken over: nothing changes the strokes under their hand any more.
     session?.stop();
-    set({ rows, stage: null, ...(view.before ? { before: false } : {}) });
+    set({ rows, stage: null, note: null, ...(view.before ? { before: false } : {}) });
     void session?.strengths(sharesOf(rows));
   };
   /** Less or more of what is there, in the person's words; false when more than the sliders have is asked for. */
@@ -154,9 +182,11 @@ export function createAskHand(hostNow: () => AskHandHost) {
     if (!factor || (factor > 1 && !showing(rows).some((row) => row.amount < 100))) return false;
     const by = said.small ? Math.sqrt(factor) : factor, turn = newTurn(words);
     turns = [...turns, turn];
-    set({ turn, show: 'strokes', stage: null, again: false, note: null, lit: null });
+    changed = turn;
+    session?.mark();
+    set({ turn, show: 'strokes', stage: null, earlier: true, again: false, note: null, lit: null });
     show(rows.map((row) => ({ ...row, amount: Math.min(100, Math.max(1, Math.round(row.amount * by))) })));
-    patch([turn], { reply: `${askHandName(rows)}.`, replyDrafted: true, unkept: true });
+    patch([turn], { reply: factor > 1 ? COPY.turnedUp : COPY.turnedDown, replyDrafted: true, unkept: true });
     return true;
   };
 
@@ -178,7 +208,7 @@ export function createAskHand(hostNow: () => AskHandHost) {
       if (creativeAssignmentFollowUpV1(words)?.kind === 'undo') { host.clearBox(); control.undo(); return true; }
       if (TAKES_BACK.test(stripConversationalEdgesV1(words))) { host.clearBox(); control.discard(); return true; }
       if (asksHandAgain(words)) { host.clearBox(); control.again(); return true; }
-      if (asksBesidesHand(words) && host.deviceServes(words)) { host.say(COPY.strokesFirst); return true; }
+      if (asksBesidesHand(words) && host.deviceServes(words)) { set({ note: { line: COPY.strokesFirst, retry: false } }); return true; }
       if (!nudge(words, rows)) ask(words, provider);
       return true;
     },
@@ -191,22 +221,16 @@ export function createAskHand(hostNow: () => AskHandHost) {
       (session ? session.picture(signal) : load().then((module) => module.askHandPicture(signal))).catch(() => null),
     /** The press. Nothing has left this device before it. */
     async send(): Promise<void> {
-      const { turn, provider, again } = view;
+      const { turn, provider, again, asks } = view;
       if (!turn || !provider || view.show !== 'card') return;
       set({ show: 'working', stage: 'looking', note: null });
       const module = await load().catch(() => null);
       // Stop, or other words, while the code was loading.
       if (now().turn !== turn || now().show !== 'working') return;
       if (!module) { end('not-loaded'); return; }
-      session ??= module.openAskHand(provider, { name: askHandName, strokeName: (_, index) => COPY.strokeName(index), presentation: COPY.canvas }, {
-        onStage: (stage) => set({ stage }),
-        onStrokes: strokesArrived,
-        // Other words may stand in the thread by now; how the press before them ended is no answer to those.
-        onEnded: (why) => { if (view.show === 'working') end(why); },
-        onLost: lost,
-      });
+      session ??= open(module, provider);
       if (!session) { end('not-shown'); return; }
-      await session.run(again ? null : turn.words);
+      await session.run(again ? null : asks);
     },
     /** Closes the card unsent. */
     dismiss(): void {
@@ -226,8 +250,10 @@ export function createAskHand(hostNow: () => AskHandHost) {
     again(): void {
       if (!view.rows || !view.turn || view.show !== 'strokes') return;
       session?.stop();
-      set({ show: 'card', stage: null, again: true, note: null, lit: null });
+      set({ show: 'card', asks: wish, stage: null, again: true, note: null, lit: null });
     },
+    /** The press that brought nothing, once more: its card again. */
+    retry(): void { if (view.note?.retry) set({ show: 'card', note: null, lit: null }); },
     /** Back to the strokes before the last change; the first ones go altogether. */
     undo(): void {
       if (view.earlier && view.show === 'strokes') void session?.undo(); else if (view.rows) control.discard();
@@ -249,15 +275,35 @@ export function createAskHand(hostNow: () => AskHandHost) {
       set({ show: 'kept', stage: null, rows: null, earlier: false, again: false, before: false, lit: null, note: null, kept: { command, name } });
     },
     discard(): void {
-      if (!view.rows) return;
-      session?.close();
-      session = null;
-      patch(turns, { unkept: false, discarded: true });
-      turns = [];
-      set({ ...NOTHING, turn: view.turn, provider: view.provider });
+      const { rows, turn, provider } = view;
+      if (!rows || !turn) return;
+      session?.discard();
+      patch([...turns, turn], { unkept: false, discarded: true });
+      changed = null;
+      set({ ...NOTHING, turn, provider, show: 'away' });
     },
-    /** Ask closed, or the page goes: nothing of the draft stays on the photo. */
-    close(): void { session?.close(); session = null; turns = []; view = NOTHING; },
+    /** Discard was a slip: the same strokes again, for as long as nothing else was asked for. */
+    bringBack(): void { if (view.show === 'away') void session?.undo(); },
+    /** Another photo comes to the front, or Ask goes: nothing of the draft stays on the canvas. The answer brings it back. */
+    leave(): AskHandMemory | null {
+      session?.park();
+      const memory = view.turn && { view: { ...view, before: false, lit: null }, turns, changed, wish, parked };
+      session = null; parked = null; turns = []; changed = null; view = NOTHING;
+      return memory;
+    },
+    /** This photo is in front again. Its strokes come back as they were; a wish that was being worked on has stopped. */
+    async enter(memory: AskHandMemory): Promise<void> {
+      ({ turns, changed, wish, parked } = memory);
+      const working = memory.view.show === 'working', { provider, rows } = memory.view;
+      set({ ...memory.view, stage: null });
+      if (working) end('left');
+      if (!parked) { if (rows) lost(); return; }
+      const module = await load().catch(() => null);
+      if (!parked) return;
+      session = module && open(module, provider!);
+      parked = null;
+      if (session) await session.back(); else lost();
+    },
   };
   return control;
 }

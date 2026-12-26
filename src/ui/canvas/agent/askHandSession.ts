@@ -4,6 +4,7 @@ import { runHandWish, type HandDraft, type HandStage, type HandTry, type HandWis
 import { CREATIVE_PARTNER_PROVIDER_LIMITS_V1 as LIMITS, type CreativePartnerProviderV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import type { HandLook } from '@/lib/hand/look';
 import type { HandRect } from '@/lib/hand/shape';
+import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import { openHandCanvas, type HandCanvasCopy, type HandCanvasDraft } from '@/ui/canvas/hand/handCanvas';
@@ -17,6 +18,12 @@ export interface AskHandStrokes {
   readonly places: readonly (HandRect | null)[];
   /** The strokes before the last change can come back. */
   readonly earlier: boolean;
+  /** These are the strokes from before a change that was taken back. */
+  readonly back: boolean;
+  /** What the person asked for so far: it goes along with every further press. */
+  readonly wish: string;
+  /** Light was evened out, which can leave a faint trace. */
+  readonly evened: boolean;
 }
 export type AskHandEnd = Extract<HandWishEnd, { code: 'ended' }>['why'];
 
@@ -29,6 +36,8 @@ export interface AskHandEvents {
   readonly onEnded: (why: AskHandEnd) => void;
   /** The photo changed, or another draft took the place: the strokes are gone from the photo. */
   readonly onLost: () => void;
+  /** Another photo came to the front: what waits for this one to return. */
+  readonly onParked: (parked: AskHandParked) => void;
 }
 
 /** Room for the words of a request beside its pictures. */
@@ -59,20 +68,26 @@ async function handPictures(looks: readonly HandLook[]): Promise<readonly string
   return urls.every((url): url is string => url !== null) ? urls : null;
 }
 
-interface Kept { readonly draft: HandDraft; readonly rows: readonly HandRow[] }
+/** Strokes with their lines, and with their pixels, so that they can be shown again. */
+interface Held { readonly draft: HandDraft; readonly rows: readonly HandRow[]; readonly canvas: HandCanvasDraft }
+/** The strokes of a photo that is not in front, in memory only: those on it, and those that Undo or Bring Back would show again. */
+export interface AskHandParked { readonly photo: Document; readonly on: Held | null; readonly earlier: Held | null }
 
 /**
  * The open photo while Ask works on it by hand: from the first press of Send until Keep, Discard, or the photo is another
  * one. Every wish and every change is one press with an agreement of its own; nothing is written before Keep.
  */
-export function openAskHand(provider: CreativePartnerProviderV1, copy: Omit<HandCanvasCopy, 'name'> & { readonly name: (rows: readonly HandRow[]) => string }, events: AskHandEvents) {
+export function openAskHand(provider: CreativePartnerProviderV1, copy: Omit<HandCanvasCopy, 'name'> & { readonly name: (rows: readonly HandRow[]) => string }, events: AskHandEvents, parked: AskHandParked | null = null) {
   const port = handCanvasPort(), opened = useEditorStore.getState().document;
-  if (!port || !opened) return null;
+  if (!port || !opened || (parked && parked.photo !== opened)) return null;
   const photo = opened;
-  let on: Kept | null = null, earlier: Kept & { readonly canvas: HandCanvasDraft } | null = null, open = true;
+  /** What is on the photo; and what stood there before the last change, or before Discard. */
+  let on: Held | null = parked?.on ?? null, earlier: Held | null = parked?.earlier ?? null, open = true;
   let task: AbortController | null = null, running: Promise<void> = Promise.resolve(), drawing: Promise<unknown> = Promise.resolve(), wanted: readonly number[] | null = null;
 
-  const lose = (): void => { if (open) { close(); events.onLost(); } };
+  /** Another photo comes to the front: this one's strokes wait, off the canvas. */
+  const park = (): void => { if (open) { const waiting = { photo, on, earlier }; close(); events.onParked(waiting); } };
+  const lose = (): void => { if (useEditorStore.getState().document?.id !== photo.id) park(); else if (open) { close(); events.onLost(); } };
   const drawn = openHandCanvas(port, { ...copy, get name() { return copy.name(on?.rows ?? []); } }, handCanvasPorts, () => lose());
   if (!drawn) return null;
   const canvas = drawn;
@@ -88,37 +103,41 @@ export function openAskHand(provider: CreativePartnerProviderV1, copy: Omit<Hand
     wanted = shares;
     return waiting ? drawing : draw(async () => { const next = wanted; wanted = null; if (next && open) await canvas.strengths(next); });
   };
+  const show = (what: Held): Promise<boolean> => draw(() => canvas.restore({ ...what.canvas, strengths: what.draft.strengths }));
   /** A stroke that a change left as it was keeps the strength that the person gave it. */
   const carried = (next: HandTry): number[] => {
     const old = on?.draft.strokes.input.strokes.map((stroke) => JSON.stringify(stroke)) ?? [];
     return next.input.strokes.map((stroke) => { const at = old.indexOf(JSON.stringify(stroke)); return at < 0 ? 1 : on!.draft.strengths[at] ?? 1; });
   };
-  const arrived = (next: Kept): void => {
+  const arrived = (next: Held, back = false): void => {
+    const { strokes, reports, strengths: shares, wish } = next.draft;
     on = next;
-    if (next.draft.strengths.some((share) => share !== 1)) void strengths(next.draft.strengths);
-    events.onStrokes({ rows: next.rows, shares: next.draft.strengths, places: canvas.places(), earlier: earlier !== null });
+    events.onStrokes({ rows: next.rows, shares, places: canvas.places(), earlier: earlier !== null, back, wish, evened: strokes.plan.strokes.some((stroke, n) => stroke.even && reports[n]?.done === true) });
   };
 
   async function work(controller: AbortController, words: string | null): Promise<void> {
     const start = on, wish = words ?? start?.draft.wish ?? '', asked = start && words !== null ? `${start.draft.wish}; ${words}` : wish;
-    const held = canvas.capture(), before = start && held && { ...start, canvas: held }, agreement = openHandAgreement({ provider, samePhoto });
+    const agreement = openHandAgreement({ provider, samePhoto });
     let end: HandWishEnd = { code: 'ended', why: 'useless' };
     try {
       end = await runHandWish({
         wish, change: start?.draft, signal: controller.signal, onStage: (stage) => { if (task === controller) events.onStage(stage); },
         onTry: (strokes, reports) => {
-          if (!samePhoto()) return;
-          earlier = before;
-          arrived({ draft: { strokes, reports, strengths: carried(strokes), wish: asked }, rows: handRows(strokes, reports) });
+          const pixels = samePhoto() ? canvas.capture() : null;
+          if (!pixels) return;
+          const shares = carried(strokes);
+          earlier = start;
+          arrived({ draft: { strokes, reports, strengths: shares, wish: asked }, rows: handRows(strokes, reports), canvas: pixels });
+          if (shares.some((share) => share !== 1)) void strengths(shares);
         },
         ports: {
           photo, agreement, pictures: handPictures,
           look: (box, strokes, signal) => canvas.look(box ?? undefined, signal, strokes),
           play: (strokes, signal) => canvas.play(strokes.input, signal),
           aside: () => {
-            const now = canvas.capture(), of = on;
+            const was = on;
             // The person may have moved a slider since: their strengths come back with the strokes.
-            return now && (() => draw(async () => { await canvas.restore(now); if (on && on.draft.strokes === of?.draft.strokes) await canvas.strengths(on.draft.strengths); }));
+            return was && (() => show(on?.draft.strokes === was.draft.strokes ? on : was));
           },
         },
       });
@@ -138,20 +157,35 @@ export function openAskHand(provider: CreativePartnerProviderV1, copy: Omit<Hand
       task = controller;
       await running;
       if (task !== controller) return;
+      // Discarded strokes can come back only until the next wish.
+      if (!on) earlier = null;
       running = work(controller, words);
       await running;
     },
     /** Ends what is under way. Strokes that are on the photo stay. */
     stop(): void { task?.abort(); },
     strengths,
-    /** Brings the strokes before the last change back. */
+    /** What `undo` brings back from now on: the strokes as they are. */
+    mark(): void { earlier = on; },
+    /** Takes the strokes off the photo; `undo` brings them back. */
+    discard(): void {
+      task?.abort();
+      earlier = on;
+      on = null;
+      canvas.release();
+    },
+    /** Brings back the strokes from before the last change, or the discarded ones. */
     async undo(): Promise<void> {
       const back = earlier;
       task?.abort();
       await running;
-      if (!back || !samePhoto() || !(await draw(() => canvas.restore(back.canvas))) || !open) return;
+      if (!back || !samePhoto() || !(await show(back)) || !open) return;
       earlier = null;
-      arrived(back);
+      arrived(back, true);
+    },
+    /** This photo is in front again: its strokes as they were. */
+    async back(): Promise<void> {
+      if (on && !(await show(on))) lose();
     },
     /** The photo without the strokes for a moment, or with them again. */
     before: (without: boolean): Promise<unknown> => draw(() => canvas.before(without)),
@@ -164,14 +198,13 @@ export function openAskHand(provider: CreativePartnerProviderV1, copy: Omit<Hand
       await drawing;
       if (!samePhoto()) { lose(); return null; }
       // The step changes the photo, and that must not read as somebody else's change.
-      const held = canvas.capture();
       open = false;
       const command = canvas.keep();
       open = true;
-      if (command) close(); else if (!samePhoto() || !held || !(await draw(() => canvas.restore(held)))) lose();
+      if (command) close(); else if (!samePhoto() || !on || !(await show(on))) lose();
       return command;
     },
-    close,
+    park, close,
   };
 }
 export type AskHandSession = NonNullable<ReturnType<typeof openAskHand>>;
