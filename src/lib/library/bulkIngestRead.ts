@@ -453,6 +453,11 @@ function closeDecodedBitmap(bitmap: unknown): void {
  * test seam), where the caller degrades to no thumbnail / a skipped composite.
  */
 function canvasToPixelBuffer(source: TexImageSource, width: number, height: number): PixelBuffer | null {
+  // 16-bit PNG/TIFF decodes (`deepSource: true`) return an `ImageData` directly rather than an `ImageBitmap`.
+  if (typeof ImageData !== 'undefined' && source instanceof ImageData && source.width === width && source.height === height) {
+    return { width, height, data: new Uint8Array(source.data.buffer, source.data.byteOffset, source.data.byteLength) };
+  }
+
   if (typeof document === 'undefined') {
     return null;
   }
@@ -466,9 +471,17 @@ function canvasToPixelBuffer(source: TexImageSource, width: number, height: numb
     return null;
   }
 
-  // `openImageFile` always yields a drawable canvas/bitmap, never the `ImageData`
-  // arm of `TexImageSource`, so narrowing to `CanvasImageSource` here is sound.
-  context.drawImage(source as CanvasImageSource, 0, 0, width, height);
+  if (typeof ImageData !== 'undefined' && source instanceof ImageData) {
+    const temp = typeof OffscreenCanvas === 'undefined'
+      ? Object.assign(document.createElement('canvas'), { height: source.height, width: source.width })
+      : new OffscreenCanvas(source.width, source.height);
+    const tempCtx = temp.getContext('2d');
+    if (!tempCtx) return null;
+    tempCtx.putImageData(source, 0, 0);
+    context.drawImage(temp as CanvasImageSource, 0, 0, width, height);
+  } else {
+    context.drawImage(source as CanvasImageSource, 0, 0, width, height);
+  }
   // `getImageData` returns a fresh buffer this call alone holds, so it is viewed, not copied again.
   const { data } = context.getImageData(0, 0, width, height);
   return { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };

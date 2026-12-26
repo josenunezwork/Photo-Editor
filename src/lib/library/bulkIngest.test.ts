@@ -2163,9 +2163,13 @@ describe('pooled snapshot reads', () => {
     const raw = [48_188, 32_767, 65_535, 8_191, 25_464, 48_189, 0, 65_535];
     const deepData = new Uint16Array(raw);
     const backing = deepData.buffer;
+    // Real 16-bit PNG/TIFF decodes (`deepSource: true`) return an `ImageData` in `bitmap` without `pixels`.
+    const imageDataBitmap = typeof ImageData !== 'undefined'
+      ? new ImageData(new Uint8ClampedArray([128, 128, 128, 255, 128, 128, 128, 255]), 2, 1)
+      : ({ width: 2, height: 1, close: vi.fn() } as unknown as ImageBitmap);
     openImageFileMock.mockResolvedValueOnce({
-      bitmap: { width: 2, height: 1, close: vi.fn() } as unknown as ImageBitmap,
-      pixels: pixels(2, 1, 128),
+      bitmap: imageDataBitmap,
+      ...(typeof ImageData !== 'undefined' ? {} : { pixels: pixels(2, 1, 128) }),
       deepPixels: { format: 'rgba16-srgb', width: 2, height: 1, data: deepData },
       width: 2,
       height: 1,

@@ -130,32 +130,8 @@ function convertSrgb16RangeToHalf(
 /**
  * Packs top-down decoded 16-bit pixels (`rgba16-srgb`, `rgba16f-linear`, or `rgba16f-half`) into the
  * double-width RGBA8 linear binary16 snapshot buffer expected by `saveProjectDocumentSnapshotAtIdV1`.
- * When `inPlace` is true, `rgba16-srgb` pixels are converted in place to avoid doubling peak memory.
- */
-export function packDeepDecodedPixelsAsRgba8(
-  pixels: {
-    readonly format: 'rgba16-srgb' | 'rgba16f-linear' | 'rgba16f-half';
-    readonly width: number;
-    readonly height: number;
-    readonly data: Uint16Array;
-  },
-  options?: { readonly inPlace?: boolean },
-): PixelBuffer {
-  if (pixels.format !== 'rgba16-srgb') return packDeepHalfPixelsAsRgba8(pixels);
-  const { width, height, data } = pixels;
-  const expectedLength = width * height * 4;
-  if (data.length !== expectedLength) {
-    throw new Error(`Deep pixel buffer size does not match ${width}×${height}.`);
-  }
-  const { srgb, alpha } = deepSrgbLuts();
-  const half = options?.inPlace ? data : new Uint16Array(expectedLength);
-  convertSrgb16RangeToHalf(data, half, 0, expectedLength, srgb, alpha);
-  return packDeepHalfPixelsAsRgba8({ width, height, data: half });
-}
-
-/**
- * Async variant of {@link packDeepDecodedPixelsAsRgba8} that yields between slices on large 16-bit
- * `rgba16-srgb` photos so 24 MP ingest does not stall the main thread or double memory.
+ * Yields between slices on large 16-bit `rgba16-srgb` photos so 24 MP ingest does not stall the main thread;
+ * when `inPlace` is true, converts in place to avoid doubling peak memory.
  */
 export async function packDeepDecodedPixelsAsRgba8Async(
   pixels: {
