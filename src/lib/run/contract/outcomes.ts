@@ -128,7 +128,7 @@ const WORDS: ReadonlyMap<string, RunReasonCode> = new Map([
     'no-trustworthy-anchor', 'no-comparable-view-peer', 'wb-anchor-disagreement', 'hardware-albedo-mismatch-skipped', 'exposure-anchor-conflict', 'paint-hue-guard',
     'no-invariant-exposure-anchor', 'no-neutral-wb-anchor'),
   ...each('unlike-the-rest', 'exposure-outlier'),
-  ...each('step-not-possible', 'needs-the-app', 'cannot-repeat', 'font-missing', 'step-failed', 'unsupported-fixed-step', 'editing-plan-incomplete', 'cannot-meet'),
+  ...each('step-not-possible', 'needs-the-app', 'cannot-repeat', 'font-missing', 'look-missing', 'step-failed', 'unsupported-fixed-step', 'editing-plan-incomplete', 'cannot-meet'),
   // Sending and paying (`paid-outline-*` in a release row)
   ...each('service-refused', 'paid-outline-refused', 'reply-not-rgba'),
   ...each('service-failed', 'paid-outline-failed'),
