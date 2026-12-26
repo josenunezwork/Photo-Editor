@@ -361,6 +361,12 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/find-specks-lazy/speckRings.ts',
     'src/ui/canvas/find-specks-lazy/speckWorkerHost.ts',
   ],
+  // Picking the History Brush fetches it, and so does Show as Before in History: both have old pixels to read then anyway.
+  'menu-rare-history-brush': [
+    'src/ui/canvas/hooks/historyBrushPixels.ts', 'src/lib/document/layerPixelStory.ts', 'src/state/visitHistoryStep.ts',
+  ],
+  // Apart from it: the mark needs the panels, and the brush must not wait for them.
+  'menu-rare-history-brush-mark': ['src/ui/panels/HistoryBrushMark.tsx'],
   'menu-rare-background-replacement': ['src/ui/canvas/overlay/BackgroundReplacementDialog.tsx'],
   'menu-rare-whole-thing': ['src/lib/segmentation/wholeThing.ts', 'src/ui/automation/agentRun/creative/partner/area/askAreaWholeThing.ts'],
   // Exposure Fusion and Focus Stack, with their worker's host. Every other merge runs in the installed compositor.
