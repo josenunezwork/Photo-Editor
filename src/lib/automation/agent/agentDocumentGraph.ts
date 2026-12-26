@@ -3,6 +3,7 @@ import { getOpDefinition, hasOp, type ParamSpec } from '@/engine/ops/registry';
 import type { Document } from '@/model/Document';
 import type { LayerStyleType } from '@/model/Layer';
 import type { BlendMode } from '@/model/types';
+import { AGENT_DOCUMENT_GRAPH_MAX_EDGE, AGENT_DOCUMENT_GRAPH_MAX_OFFSET, AGENT_DOCUMENT_GRAPH_MAX_ROTATION_DEGREES, MAX_AGENT_DOCUMENT_GRAPH_LAYERS } from './agentDocumentGraphLimits';
 
 /**
  * A deliberately small document graph that is safe to disclose to a provider.
@@ -10,12 +11,6 @@ import type { BlendMode } from '@/model/types';
  * this boundary, and a handle is only usable with the revision that produced it.
  */
 export const AGENT_DOCUMENT_GRAPH_V1 = 'agent-document-graph-v1';
-export const MAX_AGENT_DOCUMENT_GRAPH_LAYERS = 256;
-
-/** Shared representability bounds for every provider-visible document graph. */
-export const AGENT_DOCUMENT_GRAPH_MAX_EDGE = 100_000;
-export const AGENT_DOCUMENT_GRAPH_MAX_OFFSET = 1_000_000;
-export const AGENT_DOCUMENT_GRAPH_MAX_ROTATION_DEGREES = 360_000;
 const MAX_DOCUMENT_EDGE = AGENT_DOCUMENT_GRAPH_MAX_EDGE;
 const MAX_OFFSET = AGENT_DOCUMENT_GRAPH_MAX_OFFSET;
 const MAX_ROTATION_DEGREES = AGENT_DOCUMENT_GRAPH_MAX_ROTATION_DEGREES;

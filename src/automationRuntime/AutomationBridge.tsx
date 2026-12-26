@@ -14,7 +14,8 @@ import { AUTOMATION_DESIGNER_LOOP_TASK_PACKS, automationDesignerLoopTaskPackComm
 import { AUTOMATION_LLM_TOOL_MANIFEST, automationLlmPrompt } from '@/lib/automation/recipe/llmToolManifest';
 import { loadCustomAutomationRecipes, persistCustomAutomationRecipesResult } from '@/lib/automation/recipe/recipeStorage';
 import { type AutomationDesignerLoopTaskPack, type AutomationRecipe, type AutomationRecipeVariables, type AutomationValidationResult, type AutomationVariantJob } from '@/lib/automation/recipe/recipeTypes';
-import { automationRecipeWithUniqueId, parseAutomationRecipeJson, validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
+import { parseAutomationRecipeJson, validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
+import { automationRecipeWithUniqueId } from '@/lib/automation/recipe/uniqueRecipeId';
 import {
   automationCommandDescriptor,
   type AutomationBridgeHandlerCommand,

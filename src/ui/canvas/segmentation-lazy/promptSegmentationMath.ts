@@ -1,5 +1,5 @@
 import { encodeSparsePrompt, parseSam2PromptConstants, sampleStrokePrompts, type Sam2PromptConstants } from '@/lib/segmentation/sam2PromptEncode';
-import { clickFollowUpPoint, clickSeedPoints, resolveClickMarkMask, resolveStrokeMask, type PromptPointDecode, type PromptPointsDecode } from '@/lib/segmentation/sam2MaskSelection';
+import { clickFollowUpPoint, clickSeedPoints, resolveClickMarkMask, resolvePartMask, resolveStrokeMask, type PromptPointDecode, type PromptPointsDecode } from '@/lib/segmentation/sam2MaskSelection';
 import { resolveZoomMask, zoomPlan, zoomProbeNeeded, type PromptZoomDecode, type PromptZoomStep } from '@/lib/segmentation/sam2ZoomSelection';
 import { clickNudgePoints, resolveClickNudges } from '@/lib/segmentation/sam2ClickNudge';
 import type { PromptMode, PromptPoint } from './promptSegmentationProtocol';
@@ -42,8 +42,8 @@ export const PROMPT_MASK_MATH: PromptMaskMath = {
   strokePoints: (path, width, height) => sampleStrokePrompts(path, width, height),
   clickFollowUp: (decode, width, height) => clickFollowUpPoint(decode, decode.point, width, height),
   clickSeeds: (decodes, width, height) => clickSeedPoints(decodes, width, height),
-  resolve: (mode, decodes, width, height) => (mode === 'click'
-    ? resolveClickMarkMask(decodes, width, height)
+  resolve: (mode, decodes, width, height) => (mode === 'click' ? resolveClickMarkMask(decodes, width, height)
+    : mode === 'part' ? resolvePartMask(decodes[0]!, width, height)
     : resolveStrokeMask(decodes, width, height))?.alpha ?? null,
   zoomPlan: (mode, decodes, width, height) => zoomPlan(mode, decodes, width, height),
   zoomPromptNeeded: (lead, prompt, width, height) => zoomProbeNeeded(lead, prompt[0]!, width, height),

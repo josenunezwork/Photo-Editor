@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { History } from 'lucide-react';
 
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
@@ -10,7 +10,7 @@ import { graphicsCaughtUp } from '@/ui/canvas/hooks/graphicsCaughtUp';
 import { useDialogVisit } from '@/ui/dialogs/useDialogVisit';
 import { Dialog, Slider } from '@/ui/primitives';
 import { BUSY_REFUSED_CLASS, busyRefusal } from '@/ui/primitives/busyRefusal';
-import { CompareDividerArt, ComparePills } from '@/ui/primitives/compareSplitControls';
+import { CompareStageDivider } from '@/ui/primitives/compareSplitControls';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_WIDTH_XL } from '@/ui/primitives/dialogLayout';
 import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { SwitchFace } from '@/ui/primitives/Switch';
@@ -103,34 +103,6 @@ function FaultRow({ fault, settings, isBusy, onPoint, onChange }: Readonly<{
   </li>;
 }
 
-/** The line between before and after. Pressing anywhere on the photo brings it there. */
-function Divider({ percent, onChange }: Readonly<{ percent: number; onChange: (percent: number) => void }>) {
-  const grabbed = useRef<number | null>(null);
-  const move = (event: PointerEvent<HTMLDivElement>) => {
-    const { left, width } = event.currentTarget.getBoundingClientRect();
-    onChange(Math.min(100, Math.max(0, ((event.clientX - left) / width) * 100)));
-  };
-  const down = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.button > 0) return;
-    grabbed.current = event.pointerId;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    move(event);
-  };
-  const key = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step = event.shiftKey ? 10 : 1;
-    const next = { ArrowLeft: percent - step, ArrowDown: percent - step, ArrowRight: percent + step, ArrowUp: percent + step, Home: 0, End: 100 }[event.key];
-    if (next === undefined || event.metaKey || event.ctrlKey || event.altKey) return;
-    event.preventDefault();
-    onChange(Math.min(100, Math.max(0, Math.round(next))));
-  };
-  return <div className="absolute inset-0 z-10 cursor-ew-resize touch-none select-none" onLostPointerCapture={() => { grabbed.current = null; }}
-    onPointerDown={down} onPointerMove={(event) => { if (grabbed.current === event.pointerId) move(event); }}>
-    <ComparePills after={COPY.after} before={COPY.before} percent={percent} />
-    <div aria-label={COPY.divider} aria-orientation="horizontal" aria-valuemax={100} aria-valuemin={0} aria-valuenow={Math.round(percent)} className="group absolute inset-y-0 z-10 w-8 -translate-x-1/2 outline-none"
-      data-restore-divider="" onKeyDown={key} role="slider" style={{ left: `${percent.toFixed(2)}%` }} tabIndex={0}><CompareDividerArt /></div>
-  </div>;
-}
-
 function RestoreWindow({ open }: Readonly<{ open: boolean }>) {
   const beforeRef = useRef<HTMLCanvasElement>(null), afterRef = useRef<HTMLCanvasElement>(null), mainRef = useRef<HTMLButtonElement>(null), preview = useRef<RestorePreview | null>(null);
   const [shape, setShape] = useState<{ readonly width: number; readonly height: number } | null>(null);
@@ -191,7 +163,7 @@ function RestoreWindow({ open }: Readonly<{ open: boolean }>) {
           <canvas className="absolute inset-0 h-full w-full" data-restore-canvas="before" ref={beforeRef} />
           <canvas className="absolute inset-0 h-full w-full" data-restore-canvas="after" ref={afterRef} style={{ clipPath: `inset(0 0 0 ${percent.toFixed(2)}%)`, visibility: faults.length ? 'visible' : 'hidden' }} />
           {shown && old && size ? <RestoreMarksOverlay fault={shown} height={size.height} isStraight={settings.on.angle} old={old} width={size.width} /> : null}
-          {faults.length ? <Divider onChange={setPercent} percent={percent} /> : null}
+          {faults.length ? <CompareStageDivider after={COPY.after} before={COPY.before} label={COPY.divider} onChange={setPercent} percent={percent} /> : null}
         </div>
       </div>
       <div className="min-w-0 flex-1">

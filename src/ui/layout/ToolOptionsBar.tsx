@@ -51,7 +51,7 @@ import { toolHasFamily } from '@/model/toolRegistry';
 import { PhotoOnItsWay } from './PhotoOnItsWay';
 import { ShapeSelectionHost } from './ShapeSelectionHost';
 import { SHAPE_SELECTION_COPY } from './shapeSelectionCopy';
-import { DirectSelectOptions } from './DirectSelectOptions';
+import { DirectSelectOptions, preloadVectorControls } from './vectorControls';
 import { ViewOptions } from './ViewOptions';
 import { GradientShapeGlyph, LayerColorSwatch, VectorPaintSwatch } from './OptionPieces';
 import { createOneStepLayerEdit, type OneStepLayerEdit } from './oneStepLayerEdit';
@@ -238,6 +238,8 @@ export function ToolOptionsBar() {
   const activeLayer = activeLayerOf(document);
   const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
   const hasDocument = document !== null;
+  const needsVectorControls = activeTool === 'shape' || activeTool === 'pen' || (document?.layers.some((layer) => layer.vector) ?? false);
+  useEffect(() => { if (needsVectorControls) preloadVectorControls(); }, [needsVectorControls]);
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
   const cloneCanPaint = activeTool === 'clone' && clonePaintLayerIsEligible(activeLayer, editingMask);
   // A lock stops edits, not reading: the pick works on a locked layer.
@@ -1500,7 +1502,7 @@ export function ToolOptionsBar() {
         </>
       ) : null}
 
-      {activeTool === 'directSelect' ? <DirectSelectOptions document={document} editIsActive={actions?.isCanvasEditActive} layer={activeLayer} /> : null}
+      {activeTool === 'directSelect' ? <Suspense fallback={<div className="h-7" />}><DirectSelectOptions document={document} editIsActive={actions?.isCanvasEditActive} layer={activeLayer} /></Suspense> : null}
 
       {activeTool === 'hand' || activeTool === 'zoom' ? <ViewOptions steps={activeTool === 'zoom'} /> : null}
     </>
