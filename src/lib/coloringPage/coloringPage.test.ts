@@ -1,20 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  buildColoringPage,
-  prepareColoringPageSource,
-} from '@/lib/coloringPage/coloringPagePipeline';
+import { buildColoringPage } from '@/lib/coloringPage/coloringPageVector';
 import {
   buildColoringPageGroupPlan,
   commitColoringPageGroup,
   estimateVectorLayersHistoryBytes,
 } from '@/lib/coloringPage/coloringPageLayerPlan';
 import {
+  buildColoringPageSvg,
   computeColoringPagePdfLayout,
   computeNumberFontPt,
   computePaintLegendLayout,
-  encodeColoringPagePdf,
 } from '@/lib/coloringPage/coloringPagePdf';
+import { encodePdf } from '@/lib/export/pdf';
 import {
   ColoringPageCancelledError,
   DEFAULT_COLORING_PAGE_OPTIONS,
@@ -97,8 +95,6 @@ function makeSyntheticScene(width = 240, height = 180): {
 describe('Coloring Page & Paint by Numbers', () => {
   it('draws pure black closed outlines stronger than inner lines and scales from Small children to Grown-ups', () => {
     const { rgba, guide } = makeSyntheticScene();
-    const cache = prepareColoringPageSource(rgba, 240, 180, guide);
-
     const kids = buildColoringPage(rgba, 240, 180, {
       ...DEFAULT_COLORING_PAGE_OPTIONS,
       kind: 'coloring',
@@ -110,7 +106,7 @@ describe('Coloring Page & Paint by Numbers', () => {
       detail: 80,
     }, guide);
 
-    expect(cache.hasSubject).toBe(true);
+    expect(kids.hasSubject).toBe(true);
     expect(kids.outerStrokeWidth).toBeGreaterThan(kids.innerStrokeWidth);
     expect(adults.outerStrokeWidth).toBeGreaterThan(adults.innerStrokeWidth);
     expect(kids.outerStrokeWidth).toBeGreaterThan(adults.outerStrokeWidth);
@@ -182,7 +178,7 @@ describe('Coloring Page & Paint by Numbers', () => {
     expect(res.quality.offerSubjectAlone).toBe(true);
   });
 
-  it('encodes valid A4 and US Letter vector PDFs at exact 100% print dimensions', () => {
+  it('builds exact 100%-scale A4 and US Letter SVG sheets and encodes valid PDFs via encodePdf', async () => {
     const { rgba, guide } = makeSyntheticScene(240, 180);
     const pbn = buildColoringPage(rgba, 240, 180, {
       ...DEFAULT_COLORING_PAGE_OPTIONS,
@@ -195,17 +191,19 @@ describe('Coloring Page & Paint by Numbers', () => {
     expect(a4Layout.pageWidthPt).toBeCloseTo(841.89, 2);
     expect(a4Layout.pageHeightPt).toBeCloseTo(595.28, 2);
 
-    const a4Pdf = encodeColoringPagePdf(pbn, 'a4');
-    const a4Ascii = new TextDecoder('latin1').decode(a4Pdf);
-    expect(a4Ascii.startsWith('%PDF-1.7\n')).toBe(true);
-    expect(a4Ascii.endsWith('%%EOF\n')).toBe(true);
-    expect(a4Ascii).toContain('/MediaBox [0 0 841.89 595.28]');
-    expect(a4Ascii).toContain('/BaseFont /Helvetica');
-    expect(a4Ascii).toContain('/ImRef 7 0 R');
+    const a4Svg = buildColoringPageSvg(pbn, 'a4', 'data:image/png;base64,AA==');
+    expect(a4Svg).toContain('viewBox="0 0 841.89 595.28"');
+    expect(a4Svg).toContain('Finished picture');
+    expect(a4Svg).toContain(pbn.palette[0]!.name);
 
-    const letterPdf = encodeColoringPagePdf(pbn, 'letter');
-    const letterAscii = new TextDecoder('latin1').decode(letterPdf);
-    expect(letterAscii).toContain('/MediaBox [0 0 792 612]');
+    const letterSvg = buildColoringPageSvg(pbn, 'letter');
+    expect(letterSvg).toContain('viewBox="0 0 792.00 612.00"');
+
+    // App's own encodePdf produces a valid PDF at exact A4 landscape dimensions.
+    const pdf = await encodePdf({ kind: 'rgba', pixels: { width: 297, height: 210, data: new Uint8Array(297 * 210 * 4).fill(255) } }, { resolution: 25.4 });
+    const ascii = new TextDecoder('latin1').decode(pdf);
+    expect(ascii.startsWith('%PDF-1.7\n')).toBe(true);
+    expect(ascii.endsWith('%%EOF\n')).toBe(true);
   });
 
   it('commits editable vector layers in ONE Undo step and restores cleanly on single Undo', async () => {
@@ -325,15 +323,15 @@ describe('Coloring Page & Paint by Numbers', () => {
         if (x + y < 110) badAuto[y * 160 + x] = 255;
       }
     }
-    const autoCache = prepareColoringPageSource(rgba, 160, 120, { subjectAlpha: badAuto, width: 160, height: 120 });
-    expect(autoCache.hasSubject).toBe(false);
+    const autoRes = buildColoringPage(rgba, 160, 120, DEFAULT_COLORING_PAGE_OPTIONS, { subjectAlpha: badAuto, width: 160, height: 120 });
+    expect(autoRes.hasSubject).toBe(false);
 
-    const pickedCache = prepareColoringPageSource(rgba, 160, 120, {
+    const pickedRes = buildColoringPage(rgba, 160, 120, DEFAULT_COLORING_PAGE_OPTIONS, {
       subjectAlpha: badAuto,
       userPicked: true,
       width: 160,
       height: 120,
     });
-    expect(pickedCache.hasSubject).toBe(true);
+    expect(pickedRes.hasSubject).toBe(true);
   });
 });

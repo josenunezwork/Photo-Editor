@@ -83,7 +83,7 @@ import {
   reconcileAnchorRef,
 } from '@/lib/vector/vectorPathEdit';
 import { hitTestProjectedVectorAnchors, projectVectorAnchors } from '@/lib/vector/vectorPathProjection';
-import { DELETE_VECTOR_ANCHOR_BLOCKED, deleteVectorAnchor, deleteVectorShapeOrSubpath, moveVectorShapeToAnchor } from '@/lib/vector/vectorPathEdit';
+import { DELETE_VECTOR_ANCHOR_BLOCKED, deleteVectorAnchor } from '@/lib/vector/vectorPathEdit';
 import type { PenOnPath } from '@/lib/vector/penOnPath';
 import { nudgeVectorAnchorInDocument } from '@/lib/vector/vectorAnchorNudge';
 import { toolHasFamily, type ToolId } from '@/model/toolRegistry';
@@ -6401,9 +6401,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         // A corner's grab offset is the press itself, negated, so `target` is the distance dragged.
         ? rect ? withCornerRadius(interaction.startContent, interaction.ref.shapeIndex, draggedCornerRadius(rect, interaction.ref.anchorIndex, { x: 0, y: 0 }, target)) : interaction.startContent
         : interaction.kind === 'anchor'
-        ? (event.altKey
-          ? moveVectorShapeToAnchor(interaction.startContent, interaction.ref, target)
-          : moveVectorAnchor(interaction.startContent, interaction.ref, target))
+        ? moveVectorAnchor(interaction.startContent, interaction.ref, target)
         : moveVectorHandle(interaction.startContent, interaction.ref, interaction.kind, target, breakTangent);
 
       setInteraction({ ...interaction, breakTangent, currentDocument: docPoint, previewContent });
@@ -7406,7 +7404,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // Delete or Backspace removes the selected anchor, as the Properties button does.
       if (
         activeTool === 'directSelect' && !interaction && (event.key === 'Delete' || event.key === 'Backspace')
-        && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey
+        && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
       ) {
         const state = useEditorStore.getState();
         if (activeLayerOf(state.document)?.vector && state.vectorSelection) {
@@ -7417,19 +7415,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           const layer = activeLayerOf(store.document);
           const ref = store.vectorSelection;
           if (!layer?.vector || !ref || refuseLocked(layer)) return;
-          if (event.shiftKey) {
-            const removed = deleteVectorShapeOrSubpath(layer.vector, ref);
-            if (removed) store.updateVectorContent(layer.id, removed, 'Delete path');
-            else showToast(DELETE_VECTOR_ANCHOR_BLOCKED, 'info');
-            return;
-          }
           const next = deleteVectorAnchor(layer.vector, ref);
           if (next) store.updateVectorContent(layer.id, next, 'Delete anchor');
-          else {
-            const removed = deleteVectorShapeOrSubpath(layer.vector, ref);
-            if (removed) store.updateVectorContent(layer.id, removed, 'Delete path');
-            else showToast(DELETE_VECTOR_ANCHOR_BLOCKED, 'info');
-          }
+          else showToast(DELETE_VECTOR_ANCHOR_BLOCKED, 'info');
           return;
         }
       }

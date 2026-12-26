@@ -5,8 +5,6 @@ export const directSelectOptionsCopy = {
   cornerTooltip: 'A sharp point, with no handles',
   smoothTooltip: 'A curve, with handles that follow its neighbors',
   remove: 'Delete anchor',
-  removePath: 'Delete path',
-  removePathTooltip: 'Remove this whole line or shape (Shift+Delete)',
   pickAnchor: 'Click an anchor on the path first',
   locked: 'Unlock the layer first',
   selectPath: 'Select a path',

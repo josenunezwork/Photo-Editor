@@ -1,6 +1,6 @@
 import { shortenName } from '@/lib/shell/copyFormat';
 import { convertVectorAnchor, vectorSelectionSummary } from '@/lib/vector/vectorAnchorEdit';
-import { DELETE_VECTOR_ANCHOR_BLOCKED, anchorAt, deleteVectorAnchor, deleteVectorShapeOrSubpath } from '@/lib/vector/vectorPathEdit';
+import { DELETE_VECTOR_ANCHOR_BLOCKED, anchorAt, deleteVectorAnchor } from '@/lib/vector/vectorPathEdit';
 import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
@@ -36,10 +36,7 @@ function AnchorOptions({ content, editIsActive, layer, locked }: {
   const ref = anchor ? held : null;
   const reason = locked ? COPY.locked : ref === null ? COPY.pickAnchor : null;
   const remaining = ref ? deleteVectorAnchor(content, ref) : null;
-  const remainingWithoutPath = ref ? deleteVectorShapeOrSubpath(content, ref) : null;
-  const hasMultiplePaths = content.shapes.length > 1 || content.shapes.some((s) => s.path.subpaths.length > 1);
   const removeReason = reason ?? (remaining === null ? DELETE_VECTOR_ANCHOR_BLOCKED : null);
-  const removePathReason = reason ?? (remainingWithoutPath === null ? COPY.pickAnchor : null);
   const smooth = Boolean(anchor && (anchor.hIn ?? anchor.hOut));
   const edit = (next: VectorContent | null, label: string) => {
     if (next && next !== content && !editIsActive?.()) useEditorStore.getState().updateVectorContent(layer.id, next, label);
@@ -61,18 +58,6 @@ function AnchorOptions({ content, editIsActive, layer, locked }: {
       <TooltipIconButton disabled={removeReason !== null} label={COPY.remove} onClick={() => edit(remaining, 'Delete anchor')} side="bottom" size="sm" tooltip={removeReason ?? COPY.remove}>
         <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
       </TooltipIconButton>
-      {hasMultiplePaths ? (
-        <Tooltip content={removePathReason ?? COPY.removePathTooltip} side="bottom">
-          <button
-            className={GHOST_OPTION_BUTTON_CLASS}
-            disabled={removePathReason !== null}
-            onClick={() => edit(remainingWithoutPath, 'Delete path')}
-            type="button"
-          >
-            {COPY.removePath}
-          </button>
-        </Tooltip>
-      ) : null}
       <Tooltip content={toolOptionsBarCopy.directSelectGuide()} side="bottom">
         <span className="numeric whitespace-nowrap text-[11px] text-secondary">{vectorSelectionSummary(content, ref)}</span>
       </Tooltip>
