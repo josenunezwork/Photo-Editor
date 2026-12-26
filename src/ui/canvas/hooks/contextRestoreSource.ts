@@ -34,8 +34,8 @@ export interface PreparedReopenLayers {
   readonly document: EditorDocument;
   /** What only a `.gimpshop` stores beside its layers; decoded on request, because a context restore needs none of it. */
   readonly readSelections?: () => Promise<{ readonly saved: readonly SavedSelection[]; readonly select: (document: EditorDocument) => EditorDocument }>;
-  /** The file holds layers that `document` has not. */
-  readonly leftOut?: boolean;
+  /** What the reader said of a PSD, a layered TIFF or an OpenRaster file, for work that has to know whether every layer came. */
+  readonly report?: { readonly colorMode?: number; readonly warnings: readonly { readonly code: string; readonly layerId?: string }[] };
   readonly close: () => void;
 }
 
@@ -148,8 +148,7 @@ async function prepareOpenRaster(file: File, maxTextureSize: number): Promise<Pr
     closeReopenLayers(layers);
     throw error;
   }
-  const leftOut = project.warnings.some(({ code }) => code === 'layer-omitted-from-document' || code === 'unsupported-stack-element');
-  return { ...preparedLayers(project.document, layers, maxTextureSize), leftOut };
+  return { ...preparedLayers(project.document, layers, maxTextureSize), report: { warnings: project.warnings } };
 }
 
 /** A PSD or a layered TIFF, read the way `openPhotoshop` reads it. Pixels are plain bytes; nothing to close. */
@@ -164,9 +163,6 @@ async function preparePhotoshop(file: File, layeredTiff: boolean, maxTextureSize
     const photoshop = await loadPhotoshop();
     project = photoshop.parsePhotoshopBuffer(new Uint8Array(await file.arrayBuffer()), { sourceName: file.name });
   }
-  const read = new Set(project.document.layers.map(({ id }) => id));
-  // Each layer the reader had to omit has a warning in its name. Of a CMYK file (color mode 4) it reads only the finished picture.
-  const leftOut = project.header.colorMode === 4 || project.warnings.some(({ layerId }) => layerId !== undefined && !read.has(layerId));
   return { ...preparedLayers(project.document, project.document.layers.map((model): PreparedReopenLayer => {
     const asset = model.type === 'raster' ? project.layerAssets[model.id] : undefined;
     const mask = project.maskAssets[model.id];
@@ -177,7 +173,7 @@ async function preparePhotoshop(file: File, layeredTiff: boolean, maxTextureSize
         : mask ? { kind: 'clear' } : null,
       mask: mask ? { width: mask.width, height: mask.height, data: mask.data } : null,
     };
-  }), maxTextureSize), leftOut };
+  }), maxTextureSize), report: { colorMode: project.header.colorMode, warnings: project.warnings } };
 }
 
 /**

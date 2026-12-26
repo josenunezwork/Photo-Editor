@@ -233,6 +233,8 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   // Apart from its layers, which bring the Photoshop reader: the image workers load the decoder too, and no page code.
   'menu-rare-tiff': ['src/lib/image/tiffDecoder.ts'],
   'menu-rare-tiff-layers': ['src/lib/image/tiffLayers.ts'],
+  // Reads a photo's file with its layers for Revert to Saved, Give This Edit, Make Shop-Ready and recorded steps.
+  'menu-rare-layered-file': ['src/ui/canvas/hooks/layeredFile.ts'],
   'menu-rare-tool-hint': [
     'src/ui/canvas/editor-coach-lazy/GestureDrawing.tsx',
     'src/ui/canvas/editor-coach-lazy/ToolHint.tsx',
@@ -371,6 +373,7 @@ const START_UP_SHARED_SOURCE_PATHS = [
   'src/lib/platform/gpuTextureLimits.ts',
   'src/lib/platform/imageSizeLimitCopy.ts',
   'src/lib/platform/recoveryResourcePoolSize.ts',
+  'src/lib/project/layersLeftOut.ts',
   'src/lib/shell/runProgressTitle.ts',
   'src/state/swatchLayers.ts',
   'src/ui/automation/shared/EditorCommandRegistry.tsx',

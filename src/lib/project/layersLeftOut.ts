@@ -10,13 +10,9 @@ export class LayersLeftOutError extends Error {
 }
 
 /** The photo last opened for a moment without all its layers. Only one is open like that at a time, and its id never comes back. */
-let openedWithoutThem: string | null = null;
-
-export function noteLayersLeftOut(documentId: string): void {
-  openedWithoutThem = documentId;
-}
+export const openedWithoutLayers: { documentId: string | null } = { documentId: null };
 
 /** In a tab the person sees what a file came without, and saving it is their choice. Work that opens a photo itself has to ask here. */
 export function assertNoLayersLeftOut(documentId: string): void {
-  if (documentId === openedWithoutThem) throw new LayersLeftOutError();
+  if (documentId === openedWithoutLayers.documentId) throw new LayersLeftOutError();
 }

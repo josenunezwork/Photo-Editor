@@ -7,7 +7,7 @@ import type { MutableRefObject } from 'react';
 import type { Compositor } from '@/engine/Compositor';
 import { isTiffSignature } from '@/lib/image/openableImageFile';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
-import { LayersLeftOutError, noteLayersLeftOut } from '@/lib/project/layersLeftOut';
+import { LayersLeftOutError, openedWithoutLayers } from '@/lib/project/layersLeftOut';
 import { loadPhotoshop } from '@/lib/project/photoshopLoader';
 import { isGimpshopProjectFile, isOpenRasterFile } from '@/lib/project/projectFileKinds';
 import { remapImportedDocumentIds, type Document } from '@/model/Document';
@@ -16,7 +16,7 @@ import { useEditorStore, type DocumentTransitionToken } from '@/state/editorStor
 import { isPhotoshopFileCandidate } from '@/ui/canvas/canvasFileRouting';
 
 import type { ContextReopenSource } from './contextReopenSources';
-import { installPreparedReopen, prepareContextReopen } from './contextRestoreSource';
+import { installPreparedReopen, prepareContextReopen, type PreparedReopenLayers } from './contextRestoreSource';
 import { DOCUMENT_IO_ERROR_COPY } from './documentIoErrorCopy';
 import { FileOpenRefusal } from './fileOpenRefusal';
 
@@ -49,6 +49,16 @@ export async function recognizeLayeredFile(file: File): Promise<LayeredFile | nu
   return await tiffHoldsPhotoshopLayers(file) ? { kind: 'photoshop', file, layeredTiff: true } : null;
 }
 
+/** Whether the file holds layers the reader had to leave out. Of a CMYK file (color mode 4) it reads only the finished picture. */
+function lacksLayers({ document, report }: PreparedReopenLayers): boolean {
+  if (!report) return false;
+  const read = new Set(document.layers.map(({ id }) => id));
+  // The Photoshop reader names the layer in its warning; the OpenRaster reader has two kinds of warning for it.
+  return report.colorMode === 4 || report.warnings.some(({ code, layerId }) => (
+    layerId === undefined ? code === 'layer-omitted-from-document' || code === 'unsupported-stack-element' : !read.has(layerId)
+  ));
+}
+
 export async function readLayers(layered: LayeredFile, maxTextureSize: number): Promise<ReadLayers> {
   // The reader refuses it too, but only after the whole file is in memory.
   if (layered.kind === 'photoshop' && !layered.layeredTiff && layered.file.size > (await loadPhotoshop()).MAX_PHOTOSHOP_FILE_BYTES) {
@@ -66,7 +76,7 @@ export async function readLayers(layered: LayeredFile, maxTextureSize: number): 
     const { document: remapped } = remapImportedDocumentIds(source);
     const document = selections ? selections.select(remapped) : remapped;
     return {
-      document, savedSelections: selections?.saved ?? [], leftOut: prepared.leftOut === true, close: prepared.close,
+      document, savedSelections: selections?.saved ?? [], leftOut: lacksLayers(prepared), close: prepared.close,
       upload: (renderer, own) => {
         for (const layer of document.layers) own(layer.id);
         installPreparedReopen(prepared, document, renderer);
@@ -128,7 +138,7 @@ export async function openWithLayers(file: File, { compositorRef, openPicture, s
     const { document: before } = useEditorStore.getState();
     await openPicture();
     const { document } = useEditorStore.getState();
-    if (document && document !== before) noteLayersLeftOut(document.id);
+    if (document && document !== before) openedWithoutLayers.documentId = document.id;
     return;
   }
   const { close, document, leftOut, savedSelections, upload } = read;
