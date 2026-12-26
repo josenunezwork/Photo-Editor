@@ -8,6 +8,7 @@ import { useBeforeKeyPeek, useBeforePress } from '@/ui/hooks/useBeforePress';
 import { BeforePill, BEFORE_COPY } from '@/ui/primitives/beforeCompare';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { isTextEntryTarget } from '@/lib/shell/shortcutBoundaries';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 import { documentFlag, documentRating } from './browserModel';
 import { earlierVersionCount } from './projectPhotoCardMeta';
@@ -354,7 +355,11 @@ export function ProjectQuickLook({ projectId, photo, result: resultSource = NO_R
       icon={Eye}
       onOpenChange={open => { if (!open) onClose(); }}
       open
-      subtitle={nameNumber === undefined ? photo.title : `${photo.title} · #${nameNumber}`}
+      subtitle={[
+        photo.title,
+        nameNumber === undefined ? null : `#${nameNumber}`,
+        photo.width > 0 && photo.height > 0 ? dimensionText(photo.width, photo.height) : null,
+      ].filter(Boolean).join(' · ')}
       surfaceWidthClass="w-[min(1440px,calc(100vw-48px))]"
       title={COPY.quickLook}
       tone="tool"
