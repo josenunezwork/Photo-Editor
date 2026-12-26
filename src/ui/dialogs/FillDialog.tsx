@@ -5,12 +5,15 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { addFillLayer, fillCoversPicture } from '@/ui/canvas/hooks/fillKeyColors';
 import { FillFromAround } from '@/ui/icons/glyphs/selection';
 import { Checkbox, ColorSwatch, Dialog, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { choiceCardLabel } from '@/ui/primitives/choiceCard';
 import { FoldMotion } from '@/ui/primitives/layoutMotion';
 
-import { commitFill, fillTarget, openFillPreview, previewContentAware, readFillAlpha, type FillBlend, type FillPaint, type FillPreview, type FillWith } from './fillPaint';
+import {
+  commitFill, fillTarget, openFillLayerPreview, openFillPreview, previewContentAware, readFillAlpha, type FillBlend, type FillPaint, type FillPreview, type FillWith,
+} from './fillPaint';
 import { FrameDialogFooter } from './FrameDialogFooter';
 import { FRAME_SHEET_WIDTH_CLASS } from './FrameMiniature';
 import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetStyle } from './photoSheet';
@@ -35,8 +38,13 @@ const COPY = {
   failed: 'Could not show this here. Fill still works.',
   mask: 'A mask holds no picture to fill from',
   misses: 'The selection does not overlap this layer.',
+  newLayer: 'On a new layer',
+  newLayerKeeps: 'A new layer has no transparency to keep',
+  newLayerTitle: 'New layer · the whole photo',
   noSelection: 'Make a selection first',
   noSurround: 'Everything is selected: nothing is left to fill from',
+  overAll: 'Nothing is selected, so the color covers the whole photo. To take something away with Content-Aware, select it first.',
+  overLayer: 'Nothing is selected, so the color replaces everything on this layer.',
   reading: 'Reading the layer…',
   unreadable: 'Could not read this layer’s transparency.',
   working: 'Filling from around the selection…',
@@ -97,6 +105,9 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
   });
   const noContentAware = isMask ? COPY.mask : !place.selected ? COPY.noSelection : coversAll ? COPY.noSurround : null;
   const start = noContentAware ? START : START_SELECTED;
+  // Over a picture the color goes on a layer of its own, unless the person wants it on the picture itself.
+  const [coversPicture] = useState(fillCoversPicture);
+  const [onNewLayer, setOnNewLayer] = useState(coversPicture);
   const [draft, setDraft] = useState<FillSettings>(() => (
     lastUsed?.with === 'content-aware' && noContentAware ? { ...lastUsed, with: 'foreground' } : lastUsed ?? start
   ));
@@ -110,7 +121,7 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
   usePhotoSheetPreviewHold();
 
   const smart = draft.with === 'content-aware';
-  const keeps = draft.preserveTransparency && !isMask && !smart;
+  const keeps = draft.preserveTransparency && !isMask && !smart && !onNewLayer;
   const colors: Record<Exclude<FillWith, 'content-aware'>, string> = { ...FIXED, background, color: draft.color, foreground };
   const color = smart ? null : colors[draft.with];
   const { blend, opacity } = draft;
@@ -130,13 +141,13 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
   // One stand-in for every color; Content-Aware brings its own.
   useEffect(() => {
     if (!open || smart) return;
-    const preview = openFillPreview(actions?.previewTransientDocument);
+    const preview = (onNewLayer ? openFillLayerPreview : openFillPreview)(actions?.previewTransientDocument);
     shown.current = preview;
     return () => {
       shown.current = null;
       if (!applying.current) preview?.dispose();
     };
-  }, [actions?.previewTransientDocument, open, smart]);
+  }, [actions?.previewTransientDocument, onNewLayer, open, smart]);
 
   useEffect(() => {
     if (!open || color === null || waiting || !own?.coverage) return;
@@ -145,7 +156,7 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
       setNote(shown.current?.show(fill, typeof alpha === 'string' ? null : alpha) ? null : COPY.failed);
     });
     return () => cancelAnimationFrame(frame);
-  }, [alpha, blend, color, keeps, opacity, open, own, waiting]);
+  }, [alpha, blend, color, keeps, onNewLayer, opacity, open, own, waiting]);
 
   const contentAware = useRef<{ dispose: () => void } | null>(null);
   useEffect(() => {
@@ -177,11 +188,15 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
       const done = () => preview?.dispose();
       void actions?.contentAwareFill().then(done, done);
     } else {
-      const preview = shown.current;
+      const preview = shown.current, { step } = LABELS[draft.with];
+      const done = () => preview?.dispose();
       try {
-        commitFill({ blend, color, opacity, preserveTransparency: keeps }, typeof alpha === 'string' ? null : alpha, LABELS[draft.with].step, () => preview?.dispose());
+        if (onNewLayer) {
+          addFillLayer(color as `#${string}`, step, { blendMode: blend, opacity: opacity / 100 });
+          done();
+        } else commitFill({ blend, color, opacity, preserveTransparency: keeps }, typeof alpha === 'string' ? null : alpha, step, done);
       } catch {
-        preview?.dispose();
+        done();
         actions?.showToast('Could not fill. Nothing was changed.', 'error');
       }
     }
@@ -240,11 +255,11 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
       footer={(
         <FrameDialogFooter
           actionLabel="Fill"
-          atStart={draft.with === start.with && draft.blend === START.blend && draft.opacity === START.opacity && !draft.preserveTransparency}
+          atStart={draft.with === start.with && draft.blend === START.blend && draft.opacity === START.opacity && !draft.preserveTransparency && onNewLayer === coversPicture}
           disabledReason={refusal}
           formId={formId}
           onCancel={() => onOpenChange(false)}
-          onReset={() => setDraft(start)}
+          onReset={() => { setDraft(start); setOnNewLayer(coversPicture); }}
         />
       )}
       icon={PaintBucket}
@@ -252,7 +267,7 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
       onOpenChange={onOpenChange}
       open={open}
       overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
-      subtitle={place.title}
+      subtitle={onNewLayer ? COPY.newLayerTitle : place.title}
       surfaceStyle={sheetStyle}
       surfaceWidthClass={FRAME_SHEET_WIDTH_CLASS}
       title="Fill"
@@ -260,12 +275,19 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
     >
       <form className="space-y-3" id={formId} onSubmit={(event) => { event.preventDefault(); submit(); }}>
         <div aria-label="Fill with" className="grid grid-cols-4 gap-1.5" role="radiogroup">{CARDS.map(card)}</div>
-        <div aria-live="polite" className="text-[12px] leading-4 text-secondary empty:hidden">{refusal ?? note}</div>
+        <div aria-live="polite" className={`text-[12px] leading-4 text-secondary empty:hidden ${coversPicture ? 'min-h-8' : ''}`}>
+          {refusal ?? note ?? (coversPicture ? (onNewLayer ? COPY.overAll : COPY.overLayer) : null)}
+        </div>
         {smart ? null : (
           <>
             {isMask ? null : (
-              <Checkbox checked={draft.preserveTransparency} label="Preserve transparency"
-                onChange={(event) => change({ preserveTransparency: event.currentTarget.checked })} />
+              <div className="flex flex-wrap items-center gap-x-5">
+                {coversPicture ? (
+                  <Checkbox checked={onNewLayer} label={COPY.newLayer} onChange={(event) => setOnNewLayer(event.currentTarget.checked)} />
+                ) : null}
+                <Checkbox checked={draft.preserveTransparency && !onNewLayer} disabled={onNewLayer} disabledReason={COPY.newLayerKeeps} label="Preserve transparency"
+                  onChange={(event) => change({ preserveTransparency: event.currentTarget.checked })} />
+              </div>
             )}
             <div className="border-t border-hairline pt-1" ref={moreRow}>
               <FoldMotion of={moreRow} open={more} />

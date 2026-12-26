@@ -8,6 +8,7 @@ import {
 } from '@/ui/icons/glyphs/strokeStyle';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import type { SliderKind } from '@/ui/primitives/sliderArt';
+import { sliderValueText } from '@/ui/primitives/sliderMeta';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 
 import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, resetEffectParameter } from './ParameterSliderControls';
@@ -15,13 +16,14 @@ import type { undoColorPick } from './undoColorPick';
 import type { VectorStyleGesture } from './useVectorStyleTarget';
 import { vectorStepGesture } from './vectorStepGesture';
 
-/** A length of the chosen shape in pixels, drawn and driven as every other row of the panel: drag, type, or double-click its name. */
-export function VectorLengthRow({ defaultValue, disabled, eased = false, kind, label, max, onSet, takeBack, value }: {
+/**
+ * A length of the chosen shape in pixels, drawn and driven as every other row of the panel: drag, type, or double-click
+ * its name. Up to 10 px in tenths, and in tenths with Alt anywhere.
+ */
+export function VectorLengthRow({ defaultValue, disabled, kind, label, max, onSet, takeBack, value }: {
   /** Omitted where there is no value to go back to. */
   defaultValue?: number;
   disabled: boolean;
-  /** Gives the small values most of the track. */
-  eased?: boolean;
   kind: SliderKind;
   label: string;
   max: number;
@@ -34,16 +36,16 @@ export function VectorLengthRow({ defaultValue, disabled, eased = false, kind, l
   return (
     <fieldset className={disabled ? 'pointer-events-none min-w-0 space-y-1 opacity-dim' : 'min-w-0 space-y-1'} disabled={disabled}>
       <div className="flex items-baseline justify-between gap-2 text-[11px] text-muted">
-        <EffectParameterLabel createGesture={createGesture} defaultValue={defaultValue} label={label} scrub={{ min: 0, max, step: 1 }} value={value} />
+        <EffectParameterLabel createGesture={createGesture} defaultValue={defaultValue} label={label} scrub={{ fineStep: 0.1, min: 0, max, step: 1 }} value={value} />
         <span className="flex min-w-0 items-baseline gap-0.5">
-          <EffectNumberInput createGesture={createGesture} inline label={label} max={max} min={0}
+          <EffectNumberInput createGesture={createGesture} fineStep={0.1} inline label={label} max={max} min={0}
             onClamp={(typed, committed) => setClampNotice(clampNoticeText(label, typed, committed, 'px'))}
             onSet={(next) => { setClampNotice(null); if (!disabled) onSet(next); }} step={1} value={value} />
           <span aria-hidden="true">px</span>
         </span>
       </div>
-      <EffectDraftSlider createGesture={createGesture} defaultValue={defaultValue} eased={eased} kind={kind} label={label} max={max} min={0}
-        onThumbDoubleClick={() => resetEffectParameter(createGesture, defaultValue, value)} step={1} value={value} valueText={value.toString() + ' px'} />
+      <EffectDraftSlider createGesture={createGesture} defaultValue={defaultValue} eased="length" kind={kind} label={label} max={max} min={0}
+        onThumbDoubleClick={() => resetEffectParameter(createGesture, defaultValue, value)} step={1} value={value} valueText={sliderValueText(value, ' px')} />
       <ClampNotice text={clampNotice} />
     </fieldset>
   );

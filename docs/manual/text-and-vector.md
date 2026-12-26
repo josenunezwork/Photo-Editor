@@ -14,7 +14,7 @@ To change words later, double-click them. To change only some of them, mark thos
 apply to just those. ⇧⌘> and ⇧⌘< make marked letters larger and smaller; ⌥ with an arrow key gives them more or less room,
 ← and → between the letters, ↑ and ↓ between the lines.
 
-**Move the words while typing** by holding ⌘ and dragging them.
+**Move the words while typing** by holding ⌘ and dragging them. They snap as with the Move tool; with ⌥ held they go anywhere.
 
 ### Read them on any photo
 
