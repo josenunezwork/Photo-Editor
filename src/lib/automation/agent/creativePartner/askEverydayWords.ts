@@ -24,7 +24,10 @@ const EVERYDAY: readonly Rewrite[] = [
   [/^((?:a bit|a little|kinda|slightly|too|so|really|very|bit|still)\s+)?(blurry|out of focus)(?=$|\s*[,.]|\s+(?:and|can|could|pls|please|fix)\b)/iu, "it's $1$2"],
   // The amount stays: "a bit out of focus" sharpens gently, as "a bit blurry" does.
   [/\bout of focus\b/giu, 'blurry'],
-  [/\b(?:too much|lots of|a lot of) (?:noise|grain)\b/giu, 'too noisy'],
+  // "I want lots of grain" is a wish: only "too much", or saying the photo has it, complains.
+  [/(?<!\badd )\btoo much (?:noise|grain)\b/giu, 'too noisy'],
+  [/\b(?:there(?:'?s| is)|it has|it'?s got) (?:so much|lots of|a lot of|loads of) (?:noise|grain)\b/giu, 'too noisy'],
+  [new RegExp(`^(?:so much|lots of|a lot of) noise${POLITE_END}`, 'iu'), 'too noisy'],
   [new RegExp(`^underexposed(?:,?\\s*(?:fix it|can you fix(?: it)?))?${POLITE_END}`, 'iu'), "it's underexposed"],
   [new RegExp(`\\bfix the light${POLITE_END}`, 'giu'), 'fix the lighting'],
   [/\bmake (?:the )?whites? white\b/giu, 'fix the white balance'],
@@ -37,10 +40,17 @@ const EVERYDAY: readonly Rewrite[] = [
   [/\b(?:square|1:1) (?:for|4) (?:insta(?:gram)?|ig|the gram|a post)\b/giu, 'crop to square'],
   [/\bcrop (?:out )?(?:the )?(?:edges|borders|sides)\b/giu, 'crop in a bit'],
   [/\bcontrastier\b/giu, 'more contrast'],
+  [new RegExp(`^(?:make it |give it )?high[- ]contrast${POLITE_END}`, 'iu'), 'more contrast'],
+  [new RegExp(`^(?:(?:i want|give it|add) )?(${DEGREE} )?(more|less) light${POLITE_END}`, 'iu'),
+    (_m, degree = '', way: string) => `${degree}${way.toLowerCase() === 'more' ? 'brighter' : 'darker'}`],
   // "High-contrast b&w" meets the Noir row of the phrase table, which knows "high contrast" with a space.
   [/\bhigh-contrast\b/giu, 'high contrast'],
   [/\bhigh contrast (?:b ?& ?w|b\/w|bw)\b/giu, 'high contrast black and white'],
-  [/\b(?:dark corners|darker corners|dark edges)\b/giu, 'darken the edges'],
+  // Only the wish for them: "less dark corners" and "remove the dark corners" ask for the opposite.
+  [new RegExp(`^(?:(?:add|give it|i want|with) )?(?:some )?dark(?:er)? (?:corners|edges)${POLITE_END}`, 'iu'), 'darken the edges'],
+  // The dark corners a lens leaves: lifting the edges is the edit that takes them away.
+  [new RegExp(`^(?:brighten|lighten|lift|less|fewer|no|fix|remove|get rid of|take out) (?:the |my |those )?dark(?:er)? (?:corners|edges)${POLITE_END}`, 'iu'), 'white vignette'],
+  [new RegExp(`^(?:brighten|lighten) (?:the )?(?:corners|edges)${POLITE_END}`, 'iu'), 'white vignette'],
   [/\b(?:show|bring out|get) more detail in the (?:dark (?:bits|parts|areas)|shadows)\b/giu, 'lift the shadows'],
   [/\bdark (?:bits|parts)\b/giu, 'shadows'],
   [new RegExp(`^(?:more|add|add some|bring out) (?:more )?detail${POLITE_END}`, 'iu'), 'more clarity'],
@@ -63,6 +73,12 @@ const EVERYDAY: readonly Rewrite[] = [
   [lookOf('painting|painted|watercolou?r'), 'oil painting'],
   [lookOf('cartoon|comic|cartoony'), 'comic book'],
   [lookOf('drawing|sketch|pencil drawing'), 'pencil sketch'],
+  // "Plain" says no more than the colour does, and the backdrop reader knows the colour.
+  [/\b(?:plain|simple|clean|solid) (white|black|gr[ae]y) (background|backdrop)\b/giu, '$1 $2'],
+  [/\b(background|backdrop) (?:to )?(?:plain|clean|solid) (white|black|gr[ae]y)\b/giu, '$1 $2'],
+  [/\bremove the (?:background|backdrop)(?:,| and|, and) (?:then )?(?:make|turn) it (?:plain |pure |clean )?(white|black|gr[ae]y)\b/giu, 'make the background $1'],
+  [/\bcut out (?:the |this |my )?(?:product|item|object|thing|subject)(?:,| on| with)? (?:a )?(white|black|gr[ae]y) (background|backdrop)\b/giu, 'put it on a $1 $2'],
+  [/\bcut out (?:the |this |my )?(?:product|item|object|thing|subject)(?:,| and|, and)? (?:then )?(?:put|place|set) (?:it|them) on(?:to)? (?=(?:a |an )?(?:white|black|gr[ae]y)\b)/giu, 'put it on '],
   // "Cut out the product to a new layer" lifts a marked area; only the bare request means the background goes.
   [/\bcut out the (?:product|item|object|thing)\b(?!\s+(?:on|onto|to|into)\b)/giu, 'remove the background'],
 ];

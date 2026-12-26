@@ -20,7 +20,7 @@ const NEAREST: ReadonlyArray<readonly [RegExp, string]> = [
   [new RegExp(`\\b(?:open|close) ${PERSON} eyes\\b|\\bmake ${PERSON} (?:smile|laugh|look happ(?:y|ier))\\b|\\b(?:add|give \\w+) a smile\\b|\\bchange ${PERSON} (?:face|expression|hair ?style)\\b|\\bremove (?:the |my |his |her )?wrinkles\\b`, 'iu'), NEAREST_ON_DEVICE_COPY.face],
   [/^(?:add|put in|make it) (?:some )?snow(?:ing|y)?\b/iu, NEAREST_ON_DEVICE_COPY.snow],
   [/^(?:add|put in|insert|draw|paint in) (?:an? |some |the )?(?:rainbow|rain|fog|mist|sun|sunshine|moon|stars?|birds?|clouds?|people|person|flowers?|fireworks|lens flare|butterfl(?:y|ies)|trees?|reflection)\b/iu, NEAREST_ON_DEVICE_COPY.newContent],
-  [/\b(?:put|place|set|show) (?:it|this|that|them|the \w+) (?:on|in|onto|at|against) (?:an?|the|some) (?!(?:layer|new layer|own layer|separate layer)\b)\w+/iu, NEAREST_ON_DEVICE_COPY.newScene],
+  [/\b(?:put|place|set|show) (?:it|this|that|them|the \w+) (?:on|in|onto|at|against) (?:an?|the|some) (?!(?:new |own |separate )?layer\b|frame\b|border\b|(?:very )?(?:top|bottom|left|right|cent(?:er|re)|middle|front|back|side|corner|edge)\b|(?:\w+ ){0,2}(?:background|backdrop)\b)\w+/iu, NEAREST_ON_DEVICE_COPY.newScene],
 ];
 
 /** The nearest on-device answer for a request the device cannot do, or null when none of these is about it. */

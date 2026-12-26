@@ -14,7 +14,7 @@ import { interpretSubjectBackgroundRequestV1, readSubjectBackgroundRequest } fro
 import { issueSubjectBackgroundCapabilityV1 } from './regions/subjectBackgroundCapability';
 import { readStraightenIntentV1 } from './geometryAndNoise';
 import { readCreativeAssignmentCompoundStepsV1 } from './compoundSteps';
-import { describeCreativeAssignmentFallbackHintV1 } from './replyLine';
+import { describeCreativeAssignmentFallbackHintV1, describeNearestOnDeviceV1 } from './replyLine';
 
 function request(text: string): CreativeAssignmentStageRequestV1 & { text: string } {
   return { attempt: creativeAssignmentAttemptFixtureV1(), brief: { ...creativeAssignmentBriefFixtureV1(), originalText: text, clauses: [] },
@@ -547,6 +547,10 @@ describe('everyday wording', () => {
     ['underexposed, fix it', 'exposure.exposureMilliEv>0'],
     ['soft, please', 'brightness-contrast.contrastPermille<0 clarity.amountPermille<0'], ['square for insta', 'crop'],
     ['more detail please', 'clarity'], ['get rid of the noise', 'denoise'],
+    // Wishes that share words with a complaint: grain asked for, dark corners to be rid of, light rather than a lamp.
+    ['i want lots of grain', 'film-grain'], ['there is a lot of grain', 'denoise'], ['less dark corners', 'vignette.vignettePermille>0'],
+    ['add dark corners', 'vignette.vignettePermille<0'], ['a bit more light', 'exposure.exposureMilliEv>0'],
+    ['more light less contrast', 'exposure.exposureMilliEv>0 brightness-contrast.contrastPermille<0'], ['high contrast', 'brightness-contrast.contrastPermille>0'],
   ] as const)('%s', (text, expected) => {
     const result = interpretCreativeAssignmentLocallyV1(request(text));
     const ops = result.code === 'interpreted' ? result.graph.operations.filter(op => op.scope.kind === 'whole-photo') : [];
@@ -571,5 +575,7 @@ describe('everyday wording', () => {
       expect(interpreted.code === 'interpreted' && interpreted.brief.clauses.every(c => c.support !== 'needs-target')).toBe(true);
       expect(describeCreativeAssignmentFallbackHintV1([{ support: 'needs-target', wording }])).not.toMatchObject({ reason: 'needs-area' });
     }
+    expect(describeNearestOnDeviceV1('put it on a marble table')).toMatch(/^A new scene/u);
+    for (const wording of ['put it in a frame', 'put it on a plain white background', 'put it in the middle']) expect(describeNearestOnDeviceV1(wording)).toBeNull();
   });
 });
