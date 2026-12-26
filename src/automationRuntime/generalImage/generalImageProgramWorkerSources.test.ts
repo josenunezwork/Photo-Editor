@@ -44,9 +44,9 @@ import {
 } from '@/lib/automation/generalImage/compressionRepair';
 import type { RgbCrop } from '@/lib/automation/generalImage/layerProgramTypes';
 import { createHash } from 'node:crypto';
-import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
+import { GeneralImageImageServiceError, GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
-import type { GeneralImageModelRequest, GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
+import type { GeneralImageCandidate, GeneralImageCanvasPort, GeneralImageModelRequest, GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { candidateFixtureStatus } from '@/test/generalImageCandidateFixture';
 import { generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { createGeneralImageTaskController } from './generalImageTaskController';
@@ -1319,6 +1319,8 @@ describe('generalImageProgramWorkerSources.paidRemoval', () => {
     readonly providerOutcome: 'clean' | 'worse-flat' | 'cap-refusal';
     readonly rankerEnabled?: boolean;
     readonly openEdge?: boolean;
+    /** The check of products and people passes the on-device draft and doubts the clean paid picture. */
+    readonly gateDoubtsPaid?: boolean;
   }) {
     const fixture = makeStructuredScene(options.structured);
     const { width, height, clean, marked, markBox, markAlpha } = fixture;
@@ -1466,6 +1468,8 @@ describe('generalImageProgramWorkerSources.paidRemoval', () => {
           summary: 'Remove the red mark.',
         });
       }
+      // A second try fails the way it does when the model's answer cannot be read.
+      if (request.layerProgram?.mode === 'diff') throw new GeneralImageModelTurnError('invalid-json');
       return generalImageTestTurn(request, {
         kind: 'layer-program-review',
         findings: [],
@@ -1473,6 +1477,14 @@ describe('generalImageProgramWorkerSources.paidRemoval', () => {
       });
     });
 
+    const publish = vi.fn<GeneralImageCanvasPort['publish']>(async () => ({
+      status: 'published', historyEntryId: 'history', layerId: 'layer', form: 'replacement',
+      binding: { documentId: 'doc', revision: 2, generation: 1 }, sourceKey: 'louver-photo',
+    }));
+    const gate = async (candidate: GeneralImageCandidate) => {
+      const paid = sha256(decodeGeneralImagePixels(candidate.pixels)!) === sha256(clean.data);
+      return { pass: !paid, failures: paid ? ['product-identity'] : [], measured: ['product-identity', 'person-identity'] };
+    };
     const controller = createGeneralImageTaskController(
       {
         status: async () => ({
@@ -1487,8 +1499,9 @@ describe('generalImageProgramWorkerSources.paidRemoval', () => {
         experiment: vi.fn(),
         cancel: vi.fn(),
       },
-      { capture: vi.fn(), publish: vi.fn() },
+      { capture: vi.fn(), publish },
       {
+        ...(options.gateDoubtsPaid ? { deliveryPolicy: { gate, gateVetoesAccept: true } } : {}),
         layerProgramHooks: {
           buildSceneAndAtlas: () => ({ scene: wireScene, atlas, sceneModel }),
           resolveMatte: (where, protect, activeAtlas, grid, context) => {
@@ -1500,7 +1513,7 @@ describe('generalImageProgramWorkerSources.paidRemoval', () => {
       },
     );
 
-    return { fixture, controller, imageEdit, runLayerSource, providerCalls, sourceAsset };
+    return { fixture, controller, imageEdit, runLayerSource, providerCalls, sourceAsset, publish };
   }
 
   describe('Ask production paid-removal route (worker sources + removalFloorTrigger + clean-plate + selector)', () => {
@@ -1543,7 +1556,7 @@ describe('generalImageProgramWorkerSources.paidRemoval', () => {
       }
     });
 
-    it('rejects a worse clean-plate draft via the fixed selector and stays byte-identical to local', async () => {
+    it('shows a worse clean-plate draft with its doubt, and the on-device one stays a version beside it', async () => {
       const paidOff = buildAskHarness({
         structured: true,
         paidEnabled: false,
@@ -1584,13 +1597,39 @@ describe('generalImageProgramWorkerSources.paidRemoval', () => {
         const localPixels = decodeGeneralImagePixels(
           localSnap.candidates.find(c => c.id === localSnap.selectedCandidateId)!.pixels,
         )!;
-        const chosenPixels = decodeGeneralImagePixels(
-          paidSnap.candidates.find(c => c.id === paidSnap.selectedCandidateId)!.pixels,
-        )!;
-        expect(sha256(chosenPixels)).toBe(sha256(localPixels));
+        const chosen = paidSnap.candidates.find(c => c.id === paidSnap.selectedCandidateId)!;
+        expect(chosen.verificationNotes?.[0]).toMatch(/Look closely\.$/u);
+        expect(chosen.review).toBe('revise');
+        expect(paidSnap.candidates.filter(c => c.id !== chosen.id).map(c => sha256(decodeGeneralImagePixels(c.pixels)!))).toContain(sha256(localPixels));
       } finally {
         paidOff.controller.dispose();
         worsePaid.controller.dispose();
+      }
+    });
+
+    it('leaves a paid picture in front when the check of products and people doubts it, and only the person keeps it', async () => {
+      const harness = buildAskHarness({
+        structured: true, paidEnabled: true, maxImageCostMicros: 500_000, providerOutcome: 'clean', gateDoubtsPaid: true,
+      });
+      try {
+        await harness.controller.start({
+          goal: 'Remove the red mark.', assets: [harness.sourceAsset], binding: { documentId: 'doc', revision: 1, generation: 1 },
+          sourceKey: 'louver-photo', sharePreviews: true, requireInitialPlan: true, maxImageCostMicros: 500_000, maxModelCostMicros: 5_000_000,
+        });
+        const view = harness.controller.getSnapshot();
+        const chosen = view.candidates.find(c => c.id === view.selectedCandidateId)!;
+        expect(sha256(decodeGeneralImagePixels(chosen.pixels)!)).toBe(sha256(harness.fixture.clean.data));
+        expect(view.layerProgramVerdict?.doubts[0]?.note).toBe('A product or a person may look different from before. Look closely.');
+        expect(view.selectedKeepCheck).toBeUndefined();
+        expect((await harness.controller.keep()).status).toBe('invalid');
+        expect(harness.publish).not.toHaveBeenCalled();
+        // A second try that ends with nothing leaves the picture where it was, with its doubt, for the person to keep.
+        await harness.controller.correct('Try the wall again.');
+        const after = harness.controller.getSnapshot();
+        expect([after.phase, after.selectedCandidateId, after.layerProgramVerdict?.doubts[0]?.note]).toEqual(['partial', chosen.id, view.layerProgramVerdict?.doubts[0]?.note]);
+        expect((await harness.controller.keep('human')).status).toBe('published');
+      } finally {
+        harness.controller.dispose();
       }
     });
 

@@ -24,7 +24,7 @@ const QUIET_ACTION_CLASS = 'focus-ring inline-flex min-h-7 w-fit items-center ro
  * what happened, what to check, then the actions, so it mounts the two halves apart with `part`; without it the card
  * is one block.
  */
-export function GeneralImageFailureCard({ part, view, sentence, help, disabled, retryDisabled, retryDisclosure, retryHold, retryBlockedReason, onRetry, onTryOnDevice, onNewRequest, onKeepAndFinish, checkHistory, engineGone = false, canTryOnDevice = false, onOpenEngineDoor }: Readonly<{
+export function GeneralImageFailureCard({ part, view, sentence, help, disabled, retryDisabled, retryDisclosure, retryHold, retryBlockedReason, onRetry, onTryOnDevice, onNewRequest, longerWay, onKeepAndFinish, checkHistory, engineGone = false, canTryOnDevice = false, onOpenEngineDoor }: Readonly<{
   part?: 'sentence' | 'actions';
   view: GeneralImageTaskView;
   sentence: string;
@@ -37,6 +37,8 @@ export function GeneralImageFailureCard({ part, view, sentence, help, disabled, 
   onRetry: () => void;
   onTryOnDevice: () => void;
   onNewRequest: () => void;
+  /** After one picture that gave nothing: what the planner's way does and may cost, and its press. */
+  longerWay?: Readonly<{ cost: string; onPress: () => void }>;
   onKeepAndFinish?: (tool: GeneralImageFinishTool) => void;
   checkHistory?: string;
   /** The engine this request went to was stopped or replaced since, so what it said of itself is moot and only pairing again helps. */
@@ -50,8 +52,11 @@ export function GeneralImageFailureCard({ part, view, sentence, help, disabled, 
   const retry = help?.action === 'try-again';
   const stop = onKeepAndFinish || engineGone ? null : engineFailureForTask(view, retry);
   // A draft to keep comes before a used-up plan's wait; the sentence beside it already says when the plan is back.
-  const engineFailure = stop?.kind === 'usage-limit' && help === null ? null : stop;
-  const action = retry ? onRetry : help?.action === 'try-on-device' ? onTryOnDevice : onNewRequest;
+  const engineFailure = view.directPicture && view.phase === 'unsupported' || stop?.kind === 'usage-limit' && help === null ? null : stop;
+  const longer = help?.action === 'longer-way' ? longerWay : undefined;
+  // A new scene that did not come needs other words, which Ask's box takes: no button for that here.
+  const offered = view.directPicture && help?.action === 'change-request' ? null : help;
+  const action = retry ? onRetry : help?.action === 'try-on-device' ? onTryOnDevice : longer ? longer.onPress : onNewRequest;
   // The reassurance is said only where the state guarantees it, and never twice when the sentence already says it.
   const reassurance = /unchanged|nothing was sent/iu.test(sentence) ? null : generalImageFailureReassurance(view);
   const surface = generalImageFailureTone(view) === 'warn' ? WARN_SURFACE_CLASS : NEUTRAL_SURFACE_CLASS;
@@ -71,11 +76,12 @@ export function GeneralImageFailureCard({ part, view, sentence, help, disabled, 
       {retryDisclosure ? <p>{retryDisclosure}</p> : null}
       {retryBlockedReason ? <p>{retryBlockedReason}</p> : null}
     </div> : null}
+    {longer ? <p id={retryDescriptionId} data-one-picture-longer-way="true" className="break-words text-[12px] leading-4 text-secondary">{longer.cost}</p> : null}
     {/* One primary action, read last; it carries the accent only when it is the one way forward. Finishing by hand
         stays beside it as quiet text, and the support disclosure waits at the far end of the same row. */}
     <div data-general-image-failure-actions="true" className="flex flex-wrap items-start gap-x-3 gap-y-1">
-      {help ? <button type="button" data-general-image-failure-action={help.action} data-general-image-failure-action-look={onKeepAndFinish ? 'quiet' : 'primary'} className={`${onKeepAndFinish ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} group inline-flex items-center gap-1.5`}
-        aria-describedby={retry ? retryDescriptionId : undefined} disabled={disabled || (retry && retryDisabled)} onClick={action}><AskGlyph name={retry ? 'retry' : help.action === 'try-on-device' ? 'onDevice' : 'spark'} size={14} motion="twinkle" className="shrink-0" />{help.actionLabel}</button> : null}
+      {offered ? <button type="button" data-general-image-failure-action={offered.action} data-general-image-failure-action-look={onKeepAndFinish || longer ? 'quiet' : 'primary'} className={`${onKeepAndFinish || longer ? ASK_CONTROL_CLASS : ASK_PRIMARY_CLASS} group inline-flex items-center gap-1.5`}
+        aria-describedby={retry || longer ? retryDescriptionId : undefined} disabled={disabled || (retry && retryDisabled)} onClick={action}><AskGlyph name={retry ? 'retry' : offered.action === 'try-on-device' ? 'onDevice' : 'spark'} size={14} motion="twinkle" className="shrink-0" />{offered.actionLabel}</button> : null}
       {onKeepAndFinish ? <>
         <button type="button" className={QUIET_ACTION_CLASS} disabled={disabled} onClick={() => onKeepAndFinish('heal')}>{COPY.keepAndHeal}</button>
         <button type="button" className={QUIET_ACTION_CLASS} disabled={disabled} onClick={() => onKeepAndFinish('clone')}>{COPY.keepAndClone}</button>

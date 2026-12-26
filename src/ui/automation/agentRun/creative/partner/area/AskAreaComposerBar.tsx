@@ -47,6 +47,8 @@ const warmQuickPick = () => { prepareAskAreaQuickPick(); };
 export interface AskAreaComposerBarProps {
   readonly disabled?: boolean;
   readonly includeTools?: boolean;
+  /** Opens the card for one picture from the waiting words, instead of the click they wait for. */
+  readonly onPictureInstead?: (() => void) | null;
 }
 
 /**
@@ -152,6 +154,7 @@ function focusAskAreaSurface(): void {
 export function AskAreaComposerBar({
   disabled = false,
   includeTools = false,
+  onPictureInstead = null,
 }: AskAreaComposerBarProps) {
   const openDocument = useDocumentExceptEffectPreview();
   const area = useActiveAskArea(openDocument);
@@ -276,14 +279,26 @@ export function AskAreaComposerBar({
               {ASK_AREA_COPY.cancelPendingDrag}
             </button>
           ) : area.pendingRequest !== null && area.toolMode !== 'idle' ? (
-            <button
-              type="button"
-              data-ask-area-cancel="true"
-              className="btn btn-ghost focus-ring ask-focus-ring mo-press inline-flex min-h-5 items-center rounded px-1.5 py-0.5 text-[11px] font-medium leading-4 text-secondary hover:bg-button-fill hover:text-primary"
-              onClick={() => cancelAskAreaPendingRequest()}
-            >
-              {ASK_AREA_COPY.cancelPendingDrag}
-            </button>
+            <span className="ml-auto inline-flex items-center gap-1">
+              {onPictureInstead ? <Tooltip content={ASK_AREA_COPY.pictureInsteadTooltip} side="top">
+                <button
+                  type="button"
+                  data-ask-area-picture-instead="true"
+                  className="btn btn-ghost focus-ring ask-focus-ring mo-press inline-flex min-h-5 items-center rounded px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary hover:bg-button-fill"
+                  onClick={onPictureInstead}
+                >
+                  {ASK_AREA_COPY.pictureInstead}
+                </button>
+              </Tooltip> : null}
+              <button
+                type="button"
+                data-ask-area-cancel="true"
+                className="btn btn-ghost focus-ring ask-focus-ring mo-press inline-flex min-h-5 items-center rounded px-1.5 py-0.5 text-[11px] font-medium leading-4 text-secondary hover:bg-button-fill hover:text-primary"
+                onClick={() => cancelAskAreaPendingRequest()}
+              >
+                {ASK_AREA_COPY.cancelPendingDrag}
+              </button>
+            </span>
           ) : null}
         </div>
       ) : null}

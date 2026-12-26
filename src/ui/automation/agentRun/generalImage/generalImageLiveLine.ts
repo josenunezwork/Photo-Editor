@@ -10,7 +10,7 @@ export const GENERAL_IMAGE_QUIET_AFTER_MS = 10_000;
 
 export type GeneralImageLiveLine = Readonly<{ key: string; text: string; quietSeconds: number | null }>;
 /** `requirements` is optional: a caller that leaves it out gets the planner's usual sentence. */
-type LiveLineView = Pick<GeneralImageTaskView, 'taskId' | 'phase' | 'activeRequest' | 'imageVariantsPending' | 'journal' | 'candidates'> & { readonly requirements?: readonly unknown[] };
+type LiveLineView = Pick<GeneralImageTaskView, 'taskId' | 'phase' | 'activeRequest' | 'imageVariantsPending' | 'journal' | 'candidates' | 'directPicture'> & { readonly requirements?: readonly unknown[] };
 
 /**
  * The rail's sentence for the running step. A journal event this lane words wins for 1.5 s unless a request started
@@ -45,6 +45,8 @@ export function generalImageLiveLine(view: LiveLineView, now: number): GeneralIm
  * often enough to retire a 1.5 s event sentence on time. Null with no request, or a kind with no sentence of its own.
  */
 export function generalImageRequestSentence(view: LiveLineView): string | null {
+  // A direct picture is one step from the press to the picture, whatever is on the wire at the moment.
+  if (view.directPicture && view.phase !== 'publishing') return COPY.onePicture;
   const request = view.activeRequest;
   if (!request) return null;
   const replanning = request.kind === 'planner' && view.journal.some(entry => entry.taskId === view.taskId && entry.event === 'verdict');

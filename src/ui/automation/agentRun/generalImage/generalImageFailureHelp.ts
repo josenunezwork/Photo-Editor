@@ -7,15 +7,16 @@ import { GENERAL_IMAGE_OPERATION_COPY } from '@/lib/automation/generalImage/oper
 import { formatGeneralImageMoney } from '@/lib/automation/generalImage/money';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { PERSPECTIVE_STRAIGHTEN_COPY } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
-import { SCENE_STAGING_COPY } from '@/lib/automation/generalImage/sceneStagingRequest';
+import { readSceneStagingRequest, SCENE_STAGING_COPY } from '@/lib/automation/generalImage/sceneStagingRequest';
 
-export type GeneralImageFailureActionKind = 'try-again' | 'try-on-device' | 'change-request' | 'pair-again' | 'new-request';
+export type GeneralImageFailureActionKind = 'try-again' | 'try-on-device' | 'change-request' | 'pair-again' | 'new-request' | 'longer-way';
 
 export const GENERAL_IMAGE_FAILURE_HELP_COPY = Object.freeze({
   actions: Object.freeze({
     'try-again': 'Try Again',
     'try-on-device': 'Try on Device',
     'change-request': 'Change the Request',
+    'longer-way': 'Try the Longer Way',
   }),
 });
 
@@ -139,6 +140,12 @@ export function generalImageFailureHelp(
   }
   const hasKeepable = options.selected !== null && options.selected.hardChecks === 'passed';
   if (hasKeepable) return null;
+  // One picture says itself why there is none; nothing more is sent until the person asks for the longer way. The planner
+  // takes no new scene, so for those words only other words help; and what blocks the picture at its price blocks the planner.
+  if (view.directPicture && view.phase === 'unsupported') {
+    const action = view.directPictureNone?.blocked || readSceneStagingRequest(view.goal) ? 'change-request' : 'longer-way';
+    return { sentence: view.summary, action, actionLabel: GENERAL_IMAGE_FAILURE_HELP_COPY.actions[action] };
+  }
 
   const spending = generalImageSpendingStopped(view);
   const endedWithoutResult = view.phase === 'failed'

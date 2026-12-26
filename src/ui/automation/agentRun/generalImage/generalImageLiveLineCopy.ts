@@ -17,6 +17,7 @@ export const GENERAL_IMAGE_LIVE_LINE_COPY = Object.freeze({
     critic: 'Comparing it with your request',
     'image-variants-finish': 'Finishing the chosen version',
   } satisfies Partial<Record<GeneralImageActiveRequest['kind'], string>>),
+  onePicture: 'Making the picture',
   /** The planner's first call, before it has named any part: the rail still says Reading, so the sentence reads too. */
   readingRequest: 'Looking at your photo and your words',
   /** The planner after a check has come back: it is revising, not starting. */

@@ -11,6 +11,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { extractSamePhotoCropRgba, GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE } from '@/lib/automation/generalImage/approvedReferences';
+import { DIRECT_PICTURE_SERVICE, directPictureHoldMicros, type DirectPictureShare } from '@/lib/automation/generalImage/directPicture';
+import { DIRECT_PICTURE_VERSION } from '@/lib/automation/generalImage/directPictureProtocol';
 import type { GeneralImageLayerProgramContext, GeneralImageLayerProgramMode, LayerProgramWirePart, LayerProgramWireScene } from '@/lib/automation/generalImage/layerProgramContract';
 import type { LayerProgram } from '@/lib/automation/generalImage/layerProgramTypes';
 import { paidPatchPrompt } from '@/lib/automation/generalImage/paidPatchPrompt';
@@ -20,7 +22,10 @@ import { buildTurnBrief, type TurnBriefSubject } from '@/lib/automation/generalI
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageModelRequest, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetReviewCopy';
-import { createGeminiFullFrameImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS, GEMINI_IMAGE_NANO_BANANA_2_1_MODEL, type GeminiImageModel, type GeminiImageServiceOptions } from './geminiImageService';
+import { ONE_PICTURE_COPY } from '@/ui/automation/agentRun/generalImage/onePictureCopy';
+import { createGeminiFullFrameImageService, createGeminiInteractions, GEMINI_IMAGE_MIN_RESERVATION_MICROS, GEMINI_IMAGE_NANO_BANANA_2_1_MODEL, type GeminiImageModel, type GeminiImageServiceOptions } from './geminiImageService';
+import { createGeminiDirectPicture } from './geminiDirectPicture';
+import { createAnsweredModelGuard } from './answeredModel';
 import { projectAgyRequest } from './agyCliProtocol';
 import { projectClaudeRequest } from './claudeCliProtocol';
 import { projectCodexRequest } from './codexCliProtocol';
@@ -80,6 +85,9 @@ const sendGeminiAs = (model: GeminiImageModel, regionalMask?: GeminiImageService
   const service = createGeminiFullFrameImageService({ model, apiKey: 'fixture', maxCostMicrosPerCall: GEMINI_IMAGE_MIN_RESERVATION_MICROS, fetcher, imageSize: 'auto', focusWindow: 'auto', allowApprovedReference: true, ...(regionalMask ? { regionalMask } : {}) });
   const signal = new AbortController().signal;
   await service.imageEdit({ ...base, imageService: await service.status(signal), maxCostMicros: GEMINI_IMAGE_MIN_RESERVATION_MICROS, ...extra }, signal).catch(() => undefined);
+  return readGeminiBody(bodies);
+};
+function readGeminiBody(bodies: readonly string[]): Outbound {
   expect(bodies).toHaveLength(1);
   const body = JSON.parse(bodies[0]!) as { input: { type: string; text?: string; data?: string }[]; generation_config: object; response_format: object };
   expect(Object.keys(body).sort()).toEqual(['generation_config', 'input', 'model', 'response_format', 'store', 'tools']);
@@ -94,10 +102,23 @@ const sendGeminiAs = (model: GeminiImageModel, regionalMask?: GeminiImageService
   // The tagged route marks its outline with an annotation, the envelope route with a sentence.
   const outline = /edit mask/u.test(text) || said.includes('"reference_type":"mask"');
   return { body, images, outline, references: images - 1 - Number(outline), text };
-};
+}
 /** The envelope route, and the default model with its default tagged outline. */
 const sendGemini = sendGeminiAs(GEMINI_IMAGE_NANO_BANANA_2_1_MODEL, 'envelope');
 const sendGeminiTagged = sendGeminiAs('gemini-nano-banana-3');
+
+/** The card for one picture: the person's own sentence, with the photo as it is or only the part around their mark. */
+const onePictureWords = 'take the charging cable off the desk';
+async function sendOnePicture(share: DirectPictureShare, marked = share === 'marked-part'): Promise<Outbound> {
+  const bodies: string[] = [];
+  const google = createGeminiInteractions('fixture', async (_url, init) => { bodies.push(String(init!.body)); return Response.json({}, { status: 500 }); });
+  const maxCostMicros = directPictureHoldMicros(onePictureWords);
+  await createGeminiDirectPicture({ google, answered: createAnsweredModelGuard() })({
+    version: DIRECT_PICTURE_VERSION, taskId: 'sendline', assignmentId: 'sendline', assignmentAllowanceMicros: maxCostMicros, maxCostMicros, words: onePictureWords, share,
+    source, mark: marked ? boxMask : null, markPoints: marked, imageService: { ...DIRECT_PICTURE_SERVICE, maxCostMicrosPerCall: GEMINI_IMAGE_MIN_RESERVATION_MICROS, executionRevision: 'fixture' },
+  }, new AbortController().signal).catch(() => undefined);
+  return readGeminiBody(bodies);
+}
 
 async function sendOpenAI(extra: Partial<GeneralImageServiceRequest> & { readonly prompt: string }): Promise<Outbound> {
   const forms: FormData[] = [];
@@ -173,6 +194,21 @@ describe('the image-service sentences say what the request carries', () => {
     expect(sent.text).toContain(wholePhoto.prompt);
     expect(serviceSentence(false)).toMatch(/whole photo/u);
     expectDisclosed(serviceSentence(false), sent);
+  });
+
+  it('one picture: the photo and the person’s own sentence go to Google, and nothing beside them but where a mark lies', async () => {
+    const whole = await sendOnePicture('whole-photo');
+    expect(whole).toMatchObject({ images: 1, outline: false, references: 0, text: `${onePictureWords}\n` });
+    expect(ONE_PICTURE_COPY.goes('whole-photo', false)).toBe('Your whole photo goes to Google, with your words.');
+    const placed = await sendOnePicture('whole-photo', true);
+    expect(placed).toMatchObject({ images: 1, outline: false, references: 0 });
+    expect(placed.text.split('\n').filter(Boolean)).toEqual([onePictureWords, expect.stringMatching(/^\(This is about the point \[\d+, \d+\], .*\)$/u)]);
+    expect(ONE_PICTURE_COPY.goes('whole-photo', true)).toBe('Your whole photo goes to Google, with your words and the place you marked.');
+    const some = await sendOnePicture('marked-part');
+    expect(some).toMatchObject({ images: 1, outline: false, references: 0 });
+    expect(some.text.split('\n').filter(Boolean)).toEqual([onePictureWords,
+      '(This is a part of a larger photo. It is about the point [500, 465], given as [y, x] normalized to 0-1000, in the centre of it.)']);
+    expect(ONE_PICTURE_COPY.goes('marked-part', true)).toBe('Only the part around your mark goes to Google, with your words and the place you marked.');
   });
 
   it('openai: a ticked reference photo goes along and is counted', async () => {
@@ -393,6 +429,9 @@ const requestKinds: Readonly<Record<string, () => unknown>> = {
   'image-gemini-whole': () => bodyOf(sendGemini(wholePhoto)),
   'image-gemini-whole-reference': () => bodyOf(sendGemini({ ...wholePhoto, approvedReference })),
   'image-gemini-graphic-print': () => bodyOf(sendGeminiTagged({ cropOnly: true, quality: 'low', patchKind: 'add-integrate', prompt: printPrompt, softZone: inkZone, approvedReference })),
+  'image-gemini-one-picture': () => bodyOf(sendOnePicture('whole-photo')),
+  'image-gemini-one-picture-mark': () => bodyOf(sendOnePicture('whole-photo', true)),
+  'image-gemini-one-picture-part': () => bodyOf(sendOnePicture('marked-part')),
   'image-openai-crop': () => bodyOf(sendOpenAI(removal)),
   'image-openai-whole': () => bodyOf(sendOpenAI(wholePhoto)),
   'image-openai-whole-reference': () => bodyOf(sendOpenAI({ ...wholePhoto, approvedReference })),
@@ -434,6 +473,7 @@ const builderPlaces: Readonly<Record<string, readonly [number, number, number, n
   'agyCliProtocol.ts': [0, 0, 0, 1, 'planner-by-agy-cli'],
   'geminiImageService.ts': [2, 2, 0, 0, 'lists models with no body; every image-gemini kind but the tagged crop'],
   'geminiHardMask.ts': [0, 1, 0, 0, 'image-gemini-tagged-crop'],
+  'geminiDirectPicture.ts': [0, 1, 0, 0, 'every image-gemini-one-picture kind'],
   'openAIImageService.ts': [1, 0, 1, 0, 'every image-openai kind'],
   'modelContract.ts': [0, 0, 0, 1, 'the contract itself'],
   'workingInputRegistry.ts': [0, 0, 0, 1, 'measures a request; sends nothing'],

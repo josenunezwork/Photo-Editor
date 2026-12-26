@@ -102,6 +102,8 @@ export interface AskComposerProps {
   readonly onPlaceImage?: (file: File) => Promise<unknown>;
   /** Replaces the empty box's placeholder (a project request says how many photos it covers); a draft's own two stay. */
   readonly placeholder?: string;
+  /** One picture of the engine's is being made, or waits on the photo for Keep. It is no draft that words could change. */
+  readonly onePicture?: 'coming' | 'waits' | null;
   /** Replaces the Ideas tip's words. */
   readonly ideasTooltip?: string;
 }
@@ -129,7 +131,7 @@ const DEVICE_IMAGE_USES = ['insert'] as const;
 export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, submitKind = 'show', canSubmit, disabledReason, reasonId, onChange, onSubmit, holdSend,
   onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, areaControls, areaTools, holdSendWhileReloading = false, documentId,
   onIdeas, listOpen = false, onListKey, onKeepDraft, onUndoKeep, draftArrivedAt = null, keepChecking = false, beforeShown = false, onEnterKeepsChange,
-  onStop = null, stopsEngine = false, sendRoute, onPlaceImage, placeholder: situationPlaceholder,
+  onStop = null, stopsEngine = false, sendRoute, onPlaceImage, placeholder: situationPlaceholder, onePicture = null,
   ideasTooltip = ASK_COMPOSER_COPY.ideasTooltip }: AskComposerProps) {
   useEffect(() => { void preloadAskReferenceSurfaces(); }, []);
   const id = useId();
@@ -362,7 +364,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   const clickMarks = useEditorStore(state => state.activeTool === 'move') && Boolean(areaTools);
   const emptyPlaceholder = situationPlaceholder ?? (clickMarks ? ASK_COMPOSER_COPY.placeholderClick : ASK_COMPOSER_COPY.placeholder);
   const draftShown = useCanvasDraftPresent() || draftArrivedAt !== null;
-  const placeholder = areaQuestion ?? (!draftShown ? emptyPlaceholder
+  const placeholder = areaQuestion ?? (onePicture === 'waits' ? ASK_COMPOSER_COPY.placeholderPicture : onePicture || !draftShown ? emptyPlaceholder
     : onKeepDraft && draftArrivedAt !== null && !keepChecking && !beforeShown ? ASK_COMPOSER_COPY.placeholderKeepable : ASK_COMPOSER_COPY.placeholderDraft);
   const bindInput = useCallback((node: HTMLTextAreaElement | null) => {
     fieldRef.current = node;
