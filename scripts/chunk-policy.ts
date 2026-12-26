@@ -1245,6 +1245,7 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/exportRemainingRevisionCopy.ts',
   'src/ui/dialogs/ExportRunManifest.tsx',
   'src/ui/dialogs/exportByteLimitModel.ts',
+  'src/ui/dialogs/ExportByteLimitField.tsx',
   'src/ui/dialogs/ExportByteLimitPanel.tsx',
   'src/ui/dialogs/exportFormatSetModel.ts',
   'src/ui/dialogs/ExportFormatSetPanel.tsx',
