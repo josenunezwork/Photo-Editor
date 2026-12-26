@@ -1137,6 +1137,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/automationRuntime/generalImage/layerBlameAblation.ts': ['agent-image-program', 'agent-image-task'],
   'src/automationRuntime/generalImage/layerProgramFindings.ts': ['agent-image-program', 'agent-image-task'],
   'src/automationRuntime/generalImage/layerProgramFlow.ts': ['agent-image-program', 'agent-image-task'],
+  'src/automationRuntime/generalImage/modelPaintedLayers.ts': ['agent-image-program', 'agent-image-task'],
   'src/automationRuntime/generalImage/paidPatchCache.ts': ['agent-image-program', 'agent-image-task'],
   'src/automationRuntime/generalImage/plannerGenerativeAdmission.ts': ['agent-image-program', 'agent-image-task'],
   'src/automationRuntime/generalImage/removalLeftStanding.ts': ['agent-image-program', 'agent-image-task'],
