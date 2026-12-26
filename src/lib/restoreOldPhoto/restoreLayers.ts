@@ -77,9 +77,11 @@ export function restoreLayers(old: OldPhoto, pictures: Readonly<Partial<Record<P
     if (!picture) return null;
     const corners = cornersOf(picture).map(toDocument);
     if (corners.some((corner) => !corner)) return null;
-    const [offset] = corners as [Point, Point, Point, Point], size = { width: picture.width * across, height: picture.height * down };
-    const layer = createRasterLayer({ name: RESTORE_NAMES[id], ...size, sourceSize: { w: picture.columns, h: picture.rows }, offset, parentId });
-    return isLeaning ? { ...layer, quad: { corners: corners as unknown as QuadCorners } } : layer;
+    const [{ x, y }] = corners as [Point, Point, Point, Point], named = { name: RESTORE_NAMES[id], sourceSize: { w: picture.columns, h: picture.rows }, parentId };
+    // On whole pixels: between them every repair would be drawn a little soft.
+    if (!isLeaning) return createRasterLayer({ ...named, width: picture.columns, height: picture.rows, offset: { x: Math.round(x), y: Math.round(y) } });
+    const layer = createRasterLayer({ ...named, width: picture.width * across, height: picture.height * down, offset: { x, y } });
+    return { ...layer, quad: { corners: corners as unknown as QuadCorners } };
   };
   const stain = ({ columns, rows, cover, gains: lift, ...rect }: Stain): AdjustmentNode[] => {
     const map = fromCorners(cornersOf({ x: 0, y: 0, width, height }).map(toPage).map((at) => at && { x: ((at.x - rect.x) / rect.width) * columns, y: ((at.y - rect.y) / rect.height) * rows }));

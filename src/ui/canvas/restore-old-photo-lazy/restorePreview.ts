@@ -1,5 +1,5 @@
 import { Compositor } from '@/engine/Compositor';
-import { keptFrame, restoreLayers, type PixelRepairId, type RepairPicture, type RestoreLayer } from '@/lib/restoreOldPhoto/restoreLayers';
+import { restoreLayers, type PixelRepairId, type RepairPicture, type RestoreLayer } from '@/lib/restoreOldPhoto/restoreLayers';
 import { isRepaired, type OldPhoto, type RestoreImage, type RestoreSettings } from '@/lib/restoreOldPhoto/restoreTypes';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -38,15 +38,15 @@ export function createRestorePreview(old: OldPhoto): RestorePreview {
   // The same pixels serve a print laid straight and one left as it lies.
   const stack = (isStraight: boolean) => restoreLayers(old, pictures, { width, height, parentId: null, isStraight }).map(({ id, layer }) => ({ id, layer: { ...layer, id } }));
   const straight = old.corners ? stack(true) : null, asItLies = stack(false), empty = createDocument({ name: '', width, height, layers: [base] });
+  const print = straight?.find(({ id }) => id === 'angle')?.layer;
   let { revision } = empty;
   return {
     draw: (settings) => {
-      const isStraight = straight !== null && settings.on.angle, frame = keptFrame(old, isStraight);
+      const isStraight = straight !== null && settings.on.angle, { offset: { x, y }, size } = isStraight && print ? print : base;
       const layers = layersInUse(isStraight ? straight : asItLies, settings).map(({ layer }) => layer);
       revision += 1;
       const drawn = renderer.readCompositePixelsSrgb({ ...empty, layers: [base, ...layers], revision });
-      const across = width / old.photo.width, down = height / old.photo.height;
-      const x = Math.round(frame.x * across), y = Math.round(frame.y * down), wide = Math.min(width - x, Math.round(frame.width * across)), high = Math.min(height - y, Math.round(frame.height * down));
+      const wide = Math.min(width - x, size.w), high = Math.min(height - y, size.h);
       return { before: cut(photo, x, y, wide, high), after: cut(drawn, x, y, wide, high) };
     },
     dispose: () => renderer.dispose(),

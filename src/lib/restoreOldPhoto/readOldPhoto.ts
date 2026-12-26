@@ -64,7 +64,7 @@ const isOnLine = (find: SpeckFind, line: FoundLine): boolean => line.points.some
 /** The page after a repair, small, and see-through where it is as before. */
 function changedPart(before: RestoreImage, after: RestoreImage): RestoreImage {
   const data = new Uint8Array(after.data);
-  for (let at = 0; at < data.length; at += 4) if (data[at] === before.data[at] && data[at + 1] === before.data[at + 1] && data[at + 2] === before.data[at + 2]) data.fill(0, at, at + 4);
+  for (let at = 0; at < data.length; at += 4) if (data[at] === before.data[at] && data[at + 1] === before.data[at + 1] && data[at + 2] === before.data[at + 2]) data[at + 3] = 0;
   return { ...after, data };
 }
 

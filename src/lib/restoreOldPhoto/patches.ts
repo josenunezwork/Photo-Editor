@@ -1,6 +1,9 @@
 import type { RestoreImage } from './restoreTypes';
 
-/** A tile of repaired pixels: opaque where the repair changed the photo, clear elsewhere. */
+/**
+ * A tile of repaired pixels: opaque where the repair changed the photo, clear elsewhere. The clear pixels right beside
+ * hide the photo's color. A layer that is turned or scaled mixes neighbors, and black ones would draw a dark line round the repair.
+ */
 export interface Patch {
   readonly x: number;
   readonly y: number;
@@ -30,10 +33,14 @@ export function patchesWhereChanged(before: RestoreImage, after: RestoreImage, x
   for (let top = 0; top < before.height; top += TILE) for (let left = 0; left < before.width; left += TILE) {
     const width = Math.min(TILE, before.width - left), height = Math.min(TILE, before.height - top), data = new Uint8Array(width * height * 4);
     let isChanged = false;
-    for (let v = 0; v < height; v += 1) for (let u = 0; u < width; u += 1) {
-      const from = ((top + v) * before.width + left + u) * 4, to = (v * width + u) * 4;
-      if (!differs(from)) continue;
-      data[to] = after.data[from]!; data[to + 1] = after.data[from + 1]!; data[to + 2] = after.data[from + 2]!; data[to + 3] = 255;
+    for (let v = -1; v <= height; v += 1) for (let u = -1; u <= width; u += 1) {
+      const row = top + v, column = left + u;
+      if (row < 0 || column < 0 || row >= before.height || column >= before.width || !differs((row * before.width + column) * 4)) continue;
+      for (let j = Math.max(0, v - 1); j <= Math.min(height - 1, v + 1); j += 1) for (let i = Math.max(0, u - 1); i <= Math.min(width - 1, u + 1); i += 1) {
+        const from = ((top + j) * before.width + left + i) * 4, to = (j * width + i) * 4;
+        data[to] = after.data[from]!; data[to + 1] = after.data[from + 1]!; data[to + 2] = after.data[from + 2]!;
+        if (i === u && j === v) data[to + 3] = 255;
+      }
       isChanged = true;
     }
     if (isChanged) patches.push({ x: x + left, y: y + top, width, height, data });
@@ -44,10 +51,11 @@ export function patchesWhereChanged(before: RestoreImage, after: RestoreImage, x
 /** Puts patches on `target`, which must be larger than all of them together. */
 export function layPatches({ width, data }: RestoreImage, patches: readonly Patch[], { x, y } = { x: 0, y: 0 }): void {
   for (const patch of patches) for (let v = 0; v < patch.height; v += 1) for (let u = 0; u < patch.width; u += 1) {
-    const from = (v * patch.width + u) * 4;
-    if (!patch.data[from + 3]) continue;
-    const to = ((patch.y - y + v) * width + patch.x - x + u) * 4;
-    data[to] = patch.data[from]!; data[to + 1] = patch.data[from + 1]!; data[to + 2] = patch.data[from + 2]!; data[to + 3] = 255;
+    const from = (v * patch.width + u) * 4, to = ((patch.y - y + v) * width + patch.x - x + u) * 4;
+    const isOpaque = patch.data[from + 3] === 255, hidesColor = patch.data[from]! + patch.data[from + 1]! + patch.data[from + 2]! > 0;
+    if (!isOpaque && (!hidesColor || data[to + 3])) continue;
+    data[to] = patch.data[from]!; data[to + 1] = patch.data[from + 1]!; data[to + 2] = patch.data[from + 2]!;
+    if (isOpaque) data[to + 3] = 255;
   }
 }
 
