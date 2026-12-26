@@ -53,6 +53,7 @@ import { useAskAreaHint } from './askAreaHint';
 import { toggleSelectionEdges, useSelectionEdgesHidden } from '@/lib/shell/selectionEdges';
 import { useTransformRotating } from '@/ui/canvas/transformRotating';
 import { useTransformSelectionOpen } from '@/ui/canvas/transformSelectionState';
+import { useChangeWordsPhase } from '@/ui/canvas/changeWordsState';
 import { useFindSpecksOpen } from '@/ui/canvas/findSpecksState';
 import type { ToolId } from '@/model/EditorValueTypes';
 
@@ -357,6 +358,7 @@ export function StatusBar() {
     transformRotating,
     transformingSelection: useTransformSelectionOpen(),
     findingSpecks: useFindSpecksOpen(),
+    changingWords: useChangeWordsPhase(),
     lassoMode: toolOptions.lassoMode,
     marqueeStyle: toolOptions.marqueeStyle,
     selectionMode: toolOptions.selectionMode,

@@ -150,6 +150,9 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
     return 'Find Specks is open, Esc closes it.';
   }
 
+  if (context.changingWords === 'picking') return 'Change Words is open, Esc closes it.';
+  if (context.changingWords === 'editing') return 'Pull a side for more room, a corner for a sign seen from the side; Enter keeps, Esc cancels.';
+
   // Quick mask changes what a stroke means, so it outranks every per-tool
   // branch below — including the unlocked-raster-layer guards, because a
   // rerouted stroke writes the selection mask and needs no layer at all.

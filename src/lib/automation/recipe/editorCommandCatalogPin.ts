@@ -38,6 +38,7 @@ export interface PinnedEditorCommand {
  * once you have decided the change is intended.
  */
 export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
+  { group: 'Edit', id: 'editor.edit.change-words-in-photo', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Change Words in Photo' },
   { group: 'Edit', id: 'editor.edit.clear-history', requiresConfirmation: true, requiresInput: true, sideEffect: 'destructive', title: 'Clear History' },
   { group: 'Edit', id: 'editor.edit.clear-recent-colors', requiresConfirmation: true, requiresInput: false, sideEffect: 'destructive', title: 'Clear Recent Colors' },
   { group: 'Edit', id: 'editor.edit.combine-group-photos', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Combine Group Photos' },
