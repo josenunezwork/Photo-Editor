@@ -255,6 +255,12 @@ function CandidateMaskPreview({
   );
 }
 
+/**
+ * Rating a kind, making the selection and drawing it each walk every pixel of the photo. Awaited between two of them: in one
+ * task they hold the window for their sum. Whatever could have changed meanwhile is checked again afterwards.
+ */
+const nextTask = () => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+
 export function CircleItCandidateHost({
   ringPoints,
   ringCoverage,
@@ -359,8 +365,7 @@ export function CircleItCandidateHost({
       if (controller.signal.aborted || controllerRef.current !== controller) return;
       const scored: DerivedCandidate[] = [];
       for (const result of results) {
-        // Each kind walks every pixel of the photo, so each gets a task of its own: in one task they hold the window for their sum.
-        await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+        await nextTask();
         if (controller.signal.aborted || controllerRef.current !== controller) return;
         const alpha8 = readLocalSegmentationSelectionCandidateAlpha8(result.candidate);
         if (!alpha8 || alpha8.length !== ringAlpha8.length) continue;
@@ -442,14 +447,17 @@ export function CircleItCandidateHost({
     const token = mintLocalSegmentationSelectionAcceptanceToken(chosenCandidate.candidate, binding);
     if (!token) { setStatus('stale'); return; }
     const publish = acceptRef.current;
+    const superseded = () => acceptanceEpochRef.current !== acceptanceEpoch || !bindingStillCurrent(binding);
     void consumeAcceptanceToken(token, chosenCandidate.candidate, binding)
-      .then((accepted) => {
-        if (acceptanceEpochRef.current !== acceptanceEpoch || !bindingStillCurrent(binding)) return;
+      .then(async (accepted) => {
+        if (superseded()) return;
         if (!accepted) { setStatus('stale'); return; }
         const alpha8 = readAcceptedLocalSegmentationSelectionAlpha8(accepted);
         if (!alpha8) { setStatus('stale'); return; }
         const preview = circleItPreviewSelectionV1({ ring: ringAlpha8, candidate: alpha8, width, height, featherPx });
         if (!preview) { setStatus('stale'); return; }
+        await nextTask();
+        if (superseded()) return;
         publish(preview, CIRCLE_IT_CANDIDATE_LABELS[chosenCandidate.kind]);
       })
       .catch(() => {
