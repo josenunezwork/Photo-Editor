@@ -36,8 +36,8 @@ function outlineOf(layer: Layer, { data, height, width }: Picture): Outline | nu
   const { components, labels } = labelComponents(Uint8Array.from({ length: width * height }, (_, at) => Number(data[at * 4 + 3]! > 127)), width, height);
   const crumb = Math.max(0, ...components.map(({ pixels }) => pixels)) * CRUMB, parts = new Set(components.filter(({ pixels }) => pixels >= crumb).map(({ id }) => id));
   const place = prepareSourceToDocumentPoint(layer), point = { x: 0, y: 0 }, across = layer.sourceSize.w / width, down = layer.sourceSize.h / height;
-  const scan = (use: () => void) => {
-    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (parts.has(labels[y * width + x]!) && place((x + 0.5) * across, (y + 0.5) * down, point)) use();
+  const scan = (visit: () => void) => {
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (parts.has(labels[y * width + x]!) && place((x + 0.5) * across, (y + 0.5) * down, point)) visit();
   };
   let left = Infinity, right = -Infinity, top = Infinity;
   scan(() => { left = Math.min(left, point.x); right = Math.max(right, point.x); top = Math.min(top, point.y); });

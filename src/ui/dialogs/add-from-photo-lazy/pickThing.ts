@@ -1,4 +1,6 @@
-import { thingInPicture, type FinderDownload, type FinderUse, type PressPoint } from '@/ui/canvas/put-behind-lazy/thingInPicture';
+import { dilate, erode } from '@/lib/marketplace/morphology';
+import { labelComponents } from '@/lib/pixelOps/connectedComponents';
+import { shareInside, thingInPicture, type FinderDownload, type FinderUse, type PressPoint } from '@/ui/canvas/put-behind-lazy/thingInPicture';
 
 import type { OtherPhoto } from './otherPhoto';
 import { OPEN_GROUND } from './settleMark';
@@ -11,17 +13,39 @@ export interface Click {
   readonly mark: Float32Array;
 }
 
+/** Of what is left along the outline of something taken away: how wide a strip is no part of it, as a share of the photo's longer side, and how small a piece, as a share of the largest one. */
+const STRIP = 0.004, CRUMB = 0.02;
+
+/** What is left of `chosen` without `mark`. No two outlines agree to the pixel, so the strips and crumbs along this one go with it. */
+function without(chosen: Float32Array, mark: Float32Array, width: number): Float32Array {
+  const height = chosen.length / width, half = Math.max(1, Math.round((Math.max(width, height) * STRIP) / 2)), rim = 2;
+  const gone = Uint8Array.from(mark, (share) => Number(share >= 0.5)), along = dilate(gone, width, height, half * 2 + rim);
+  const stays = erode(Uint8Array.from(chosen, (share, at) => Number(share >= 0.5 && !gone[at])), width, height, half);
+  const { components, labels } = labelComponents(stays, width, height), largest = Math.max(0, ...components.map(({ pixels }) => pixels));
+  const crumbs = new Uint8Array(stays.length);
+  for (const { box, id, pixels } of components) {
+    if (pixels >= largest * CRUMB) continue;
+    const cells: number[] = [];
+    for (let y = box.y; y < box.y + box.height; y += 1) for (let at = y * width + box.x; at < y * width + box.x + box.width; at += 1) if (labels[at] === id) cells.push(at);
+    if (cells.some((at) => along[at])) for (const at of cells) { stays[at] = 0; crumbs[at] = 1; }
+  }
+  const kept = dilate(stays, width, height, half + rim), crumbled = dilate(crumbs, width, height, half + rim);
+  return chosen.map((share, at) => (gone[at] || (!kept[at] && (along[at] || crumbled[at])) ? OPEN_GROUND : Math.min(share, 1 - Math.max(0, mark[at]!))));
+}
+
 /** What is chosen after one more click, 0 to 1. Ground stays out once it is known for ground, unless the click was made on it. */
 export function chosenAfter(chosen: Float32Array | null, { away, mark, point }: Click, width: number): Float32Array | null {
   if (!chosen) return away ? null : mark;
   const meant = chosen[Math.floor(point.y) * width + Math.floor(point.x)] === OPEN_GROUND;
-  const next = chosen.map((share, at) => {
+  const next = away ? without(chosen, mark, width) : chosen.map((share, at) => {
     const more = mark[at]!;
-    if (away) return more >= 0.5 ? OPEN_GROUND : Math.min(share, 1 - Math.max(0, more));
     return !(meant && more > 0) && (share < 0 || more < 0) ? OPEN_GROUND : Math.max(share, more);
   });
   return next.some((share) => share >= 0.5) ? next : null;
 }
+
+/** The finder is surer of a single thing than of a group: the candle alone has its wick, on its plate it lacks it. This much of the part must lie in the whole for the two to belong together. */
+const OF_THE_WHOLE = 0.9;
 
 interface ClickOptions {
   /** Without the object finder: take what the photo's colors suggest. */
@@ -57,12 +81,18 @@ export function createThingPick(photo: OtherPhoto, show: (chosen: Float32Array |
   };
 
   const lookCloser = async (entry: (typeof open)[number], byFinder: boolean) => {
-    const { mark, point } = entry.click;
+    const { away, point } = entry.click;
+    let { mark } = entry.click;
     try {
-      const finer = byFinder && await (await import('@/ui/canvas/segmentation-lazy/askObjectSelector')).refineAskObject({
-        sampleKey, mask: mark, points: [point], readAt: photo.read, docWidth: width, docHeight: height, signal: closed,
-      });
-      entry.click = { ...entry.click, mark: await photo.settle((finer || mark).slice()) };
+      if (byFinder) {
+        const { thing: part } = away ? { thing: null } : await thingInPicture(photo, point, closed, { part: true });
+        if (part && shareInside(part, mark) >= OF_THE_WHOLE) mark = mark.map((share, at) => Math.max(share, part[at]!));
+        mark = await (await import('@/ui/canvas/segmentation-lazy/askObjectSelector')).refineAskObject({
+          sampleKey, mask: mark, points: [point], readAt: photo.read, docWidth: width, docHeight: height, signal: closed,
+        }) ?? mark;
+      }
+      // Ground in what is taken away goes with it.
+      entry.click = { ...entry.click, mark: away ? mark : await photo.settle(mark.slice()) };
     } catch { /* The first outline stays. */ }
     entry.final = true;
     publish();
@@ -72,7 +102,8 @@ export function createThingPick(photo: OtherPhoto, show: (chosen: Float32Array |
     looking.abort();
     looking = new AbortController();
     const signal = AbortSignal.any([looking.signal, closed]);
-    const answer = await thingInPicture(photo, point, signal, { guess, onDownload: (progress) => { if (!signal.aborted) onDownload(progress); } })
+    // A click takes the whole thing, Option takes away only what lies right there.
+    const answer = await thingInPicture(photo, point, signal, { guess, part: away, onDownload: (progress) => { if (!signal.aborted) onDownload(progress); } })
       .catch((error: unknown) => { if (signal.aborted) return null; throw error; });
     if (!answer || signal.aborted) return null;
     const { byFinder, finder, thing } = answer;

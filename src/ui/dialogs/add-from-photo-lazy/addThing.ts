@@ -19,7 +19,7 @@ import type { CutThing } from './otherPhoto.worker';
 import { standingShadow } from './standingShadow';
 
 /** Long sides of the pictures that are read: the thing, the photo, the parts the light is read in; and of squares at the photo's own size. */
-const THING = 512, PHOTO = 1024, LIGHT = 256, NEAR = 512, CALM = 384;
+const THING = 512, PHOTO = 1024, LIGHT = 256, NEAR = 512, CALM = 192;
 /** How far round a thing the light is read, as a share of its size. */
 const ROUND = 0.75;
 /** What a thing without a clear edge in it is taken for, and the blur, in photo pixels, that nobody sees. */
@@ -73,7 +73,7 @@ async function fitOf(renderer: Compositor, document: Document, at: number, layer
   };
   const box = standsAt(layer, thing.whole), photo = box && await renderer.captureCompositeSampleAsync(under, PHOTO, signal, undefined, true);
   if (!photo) return null;
-  const scale = photo.width / document.width, whole = small(photo, LIGHT), { busy, calm } = spotsIn(whole, (CALM * whole.width) / document.width);
+  const scale = photo.width / document.width, whole = small(photo, LIGHT), { busy, calm } = spotsIn(photo, CALM * scale);
   const round = { x: (box.x - box.w * ROUND) * scale, y: (box.y - box.h * ROUND) * scale, w: box.w * (1 + 2 * ROUND) * scale, h: box.h * (1 + 2 * ROUND) * scale };
   const near = await squareAt(renderer, under, box.x + box.w / 2, box.y + box.h / 2, NEAR, signal);
   const even = await squareAt(renderer, under, calm.x * document.width, calm.y * document.height, CALM, signal);
@@ -83,11 +83,12 @@ async function fitOf(renderer: Compositor, document: Document, at: number, layer
     const telling = await squareAt(renderer, under, busy.x * document.width, busy.y * document.height, NEAR, signal);
     soft = telling && softnessOf(telling);
   }
-  const own = scaleOf(layer), blur = Math.sqrt(Math.max(0, (soft ?? 0) ** 2 - (softnessOf(thing.near) ?? SHARP) ** 2)), grain = grainLacking([even, near], thing.near);
+  const own = scaleOf(layer), softer = Math.sqrt(Math.max(0, (soft ?? 0) ** 2 - (softnessOf(thing.near) ?? SHARP) ** 2)), blur = softer < UNSEEN ? 0 : softer;
+  const grain = grainLacking([even, near], thing.near, blur);
   const light = lightOfPlace(thing.whole, partOf(photo, round, Math.min(1, LIGHT / Math.max(round.w, round.h))), whole);
   return {
     light: await createLutAsset(createId(PLACED_LIGHT_LUT_ID), lightCube(light, matchColorLutTitle(document.name))),
-    blur: blur < UNSEEN ? 0 : blur / own,
+    blur: blur / own,
     grain: grain && { ...grain, size: Math.min(5, Math.max(0.5, grain.size / own)) },
     shadow: standingShadow(layer, thing.whole, { w: document.width, h: document.height }, shadowOfThing(document, layer)?.sourceSize),
   };
@@ -159,12 +160,16 @@ async function seenOnCanvas(renderer: Compositor, document: Document, layer: Lay
   if (mask) for (let y = 0; y < whole.height; y += 1) for (let x = 0; x < whole.width; x += 1) {
     whole.data[(y * whole.width + x) * 4 + 3] = mask.data[(Math.floor(((y + 0.5) * mask.height) / whole.height) * mask.width + Math.floor(((x + 0.5) * mask.width) / whole.width)) * 4]!;
   }
-  const box = standsAt(layer, whole), alone: Document = {
+  const box = standsAt(layer, whole), alone = (hasMask: boolean): Document => ({
     ...document, selection: null, revision: nextTransientRenderRevision(document.revision),
-    layers: [{ ...layer, blendIf: undefined, blendMode: 'normal', clipToBelow: false, effects: [], opacity: 1, parentId: null, styles: [], visible: true }],
-  };
-  const near = box && await squareAt(renderer, alone, box.x + box.w / 2, box.y + box.h / 2, NEAR, signal);
-  return near && { whole, near };
+    layers: [{ ...layer, blendIf: undefined, blendMode: 'normal', clipToBelow: false, effects: [], hasMask, opacity: 1, parentId: null, styles: [], visible: true }],
+  });
+  const square = (from: Document) => box && squareAt(renderer, from, box.x + box.w / 2, box.y + box.h / 2, NEAR, signal);
+  const near = await square(alone(layer.hasMask)), uncut = near && await square(alone(false));
+  if (!near || !uncut) return null;
+  // Where the mask hides them, the pixels are still those of its own photo.
+  for (let alpha = 3; alpha < near.data.length; alpha += 4) uncut.data[alpha] = near.data[alpha]!;
+  return { whole, near: uncut };
 }
 
 /** Fits a thing to where it stands now, in one step. False when nothing was changed. */

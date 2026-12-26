@@ -48,7 +48,7 @@ const COPY = {
   add: 'Add',
   adding: 'Adding…',
   failed: 'It could not be added. Try again.',
-  added: 'Added. Drag it into place, then choose Match Again in Adjust.',
+  added: 'Drag it into place, then Match Again in Adjust.',
 } as const;
 
 /** After Not Now the question stays away until the page is loaded again; a click then takes what the photo's colors suggest. */
