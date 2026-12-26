@@ -964,7 +964,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
             <Reset aria-hidden="true" className="h-4 w-4" />
           </button>
         </Tooltip>
-        <Tooltip content={CURVE_EDIT_COPY.help} side="left">
+        <Tooltip content={CURVE_EDIT_COPY.help} openOnPress side="left">
           <button aria-describedby={feedbackId} aria-label={CURVE_EDIT_COPY.helpLabel}
             className={BUTTON_ICON_SMALL}
             data-curve-help="true" type="button"><CircleHelp aria-hidden="true" className="h-3.5 w-3.5" /></button>

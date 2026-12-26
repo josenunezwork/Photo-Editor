@@ -92,7 +92,7 @@ you see, **This layer** only at the chosen layer. While you point, a dashed line
 
 ## Make the edge better
 
-**Select ▸ Refine Edge…** (⌥⌘R) opens the **Refine Selection** panel over the photo:
+With something selected, **Select ▸ Refine Edge…** (⌥⌘R) opens the **Refine Selection** panel over the photo (before you select, disabled **Refine Selection** stands in its place):
 
 ![The Hair Brush beside a woman's curls: what is not selected lies under red, and the Refine Selection panel stands at the left](../screenshots/selections-refine-edge.webp)
 
@@ -105,8 +105,8 @@ you see, **This layer** only at the chosen layer. While you point, a dashed line
 | **Border** | Keeps only a band along the edge |
 
 **View** shows the result as a dashed line, under red, on black, on white, or in black and white. Black shows light rims
-best, and white dark ones. **Apply to Selection** keeps it. **Select ▸ Transform Selection** scales and turns the outline
-without touching the photo: drag the handles and press Enter.
+best, and white dark ones. **Apply to Selection** keeps it. **Select ▸ Transform Selection** (also shown once something is
+selected) scales and turns the outline without touching the photo: drag the handles and press Enter.
 
 ## Paint a selection: Quick Mask
 

@@ -24,6 +24,8 @@ interface TooltipProps {
   side?: TooltipSide;
   /** Controlled state, for a caller that must veto an open (see Dialog's close button). */
   open?: boolean;
+  /** For informational "?" / "i" buttons: pressing toggles the tip open alongside hover and focus. */
+  openOnPress?: boolean;
   onOpenChange?: (open: boolean) => void;
 }
 
@@ -86,7 +88,7 @@ export function Tooltip(props: TooltipProps) {
   return useContext(ProviderPresent) ? <TooltipRoot {...props} /> : <TooltipProvider><TooltipRoot {...props} /></TooltipProvider>;
 }
 
-function TooltipRoot({ children, content, detail, letterKeys = false, more, onOpenChange, open, shortcut, side = 'right' }: TooltipProps) {
+function TooltipRoot({ children, content, detail, letterKeys = false, more, onOpenChange, open, openOnPress = false, shortcut, side = 'right' }: TooltipProps) {
   const written = !shortcut && typeof content === 'string' ? splitTooltipShortcut(content, letterKeys) : null;
   const silent = content === null || content === undefined || content === '' || content === false;
   const words = written?.text ?? content;
@@ -97,6 +99,7 @@ function TooltipRoot({ children, content, detail, letterKeys = false, more, onOp
   const triggerNow = useRef<HTMLElement | null>(null);
   const attachTrigger = useCallback((node: HTMLElement | null) => { triggerNow.current = node; setTrigger(node); }, []);
   const [internalOpen, setInternalOpen] = useState(false);
+  const [pinned, setPinned] = useState(false);
   // A press (a scrub, a held brush button, a right-click) leaves Radix's hover delay running, and the bubble would then
   // open under the drag or over the context menu. It stays shut until the pointer leaves.
   const pressed = useRef(false);
@@ -110,7 +113,15 @@ function TooltipRoot({ children, content, detail, letterKeys = false, more, onOp
   }, [side]);
   const [menuExpanded, setMenuExpanded] = useState(false);
   // The same for an open from just before the hold: Radix never reports the blur or leave that ended it meanwhile.
-  useLayoutEffect(() => { if (open === false) setInternalOpen(false); }, [open]);
+  useLayoutEffect(() => {
+    if (open === false) {
+      setInternalOpen(false);
+      setPinned(false);
+    } else if (open === true) {
+      pressed.current = false;
+      setYielded(false);
+    }
+  }, [open]);
 
   useLayoutEffect(() => {
     if (!trigger) return;
@@ -131,11 +142,11 @@ function TooltipRoot({ children, content, detail, letterKeys = false, more, onOp
     return () => observer.disconnect();
   }, [trigger]);
 
-  const shown = !silent && !menuExpanded && (open ?? internalOpen);
+  const shown = !silent && !menuExpanded && (open ?? (pinned || internalOpen));
   const inMenu = trigger?.closest('[role="menu"]') != null;
   const inLayer = inMenu || trigger?.closest('[role="dialog"], [role="alertdialog"]') != null;
   const [yielded, setYielded] = useState(false);
-  const drop = useCallback(() => setYielded(true), []);
+  const drop = useCallback(() => { setYielded(true); setPinned(false); }, []);
   useEffect(() => () => { if (dropShown === drop) dropShown = null; }, [drop]);
   // An open tooltip is Radix's topmost dismissable layer, so it would take the Escape meant for the menu or dialog its
   // trigger is in: Tab to a dialog's Close, "Close (Esc)" opens, and Esc closes only the bubble. Window capture runs
@@ -143,13 +154,39 @@ function TooltipRoot({ children, content, detail, letterKeys = false, more, onOp
   const tellCaller = useRef(onOpenChange);
   useLayoutEffect(() => { tellCaller.current = onOpenChange; });
   useEffect(() => {
-    if (!shown || !inLayer) return;
+    if (!shown || !inLayer || pinned) return;
     const yieldEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') flushSync(() => { setInternalOpen(false); setYielded(true); tellCaller.current?.(false); });
     };
     window.addEventListener('keydown', yieldEscape, true);
     return () => window.removeEventListener('keydown', yieldEscape, true);
-  }, [inLayer, shown]);
+  }, [inLayer, pinned, shown]);
+  useEffect(() => {
+    if (!pinned) return undefined;
+    const dismiss = (suppressHover: boolean) => {
+      if (suppressHover) pressed.current = true;
+      setPinned(false);
+      setInternalOpen(false);
+      setYielded(true);
+      tellCaller.current?.(false);
+    };
+    const onOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && triggerNow.current?.contains(event.target)) return;
+      dismiss(false);
+    };
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      flushSync(() => dismiss(true));
+    };
+    window.addEventListener('pointerdown', onOutside, true);
+    window.addEventListener('keydown', onEscape, true);
+    return () => {
+      window.removeEventListener('pointerdown', onOutside, true);
+      window.removeEventListener('keydown', onEscape, true);
+    };
+  }, [pinned]);
 
   return (
     <TooltipPrimitive.Root
@@ -178,16 +215,38 @@ function TooltipRoot({ children, content, detail, letterKeys = false, more, onOp
     >
       <TooltipPrimitive.Trigger
         asChild
+        {...(openOnPress ? { 'aria-expanded': pinned } : {})}
         // A menu focuses the row under the pointer, and focus opens a tooltip at once: sweeping down a menu would flash
         // every reason. Preventing Radix's focus handler leaves the hovered row to the ordinary delay.
         // The same for focus the app moved (see `focusCarried`); the browser calls that `:focus-visible` too.
         onFocus={(event) => { if (!focusCarried || (inMenu && event.currentTarget.matches(':hover'))) event.preventDefault(); }}
         // Refused here, before Radix counts it as an open: one it thinks it opened makes every other tooltip instant.
         onPointerMove={(event) => { if (silent || pressed.current || hasExpandedMenu(event.currentTarget)) event.preventDefault(); }}
-        onPointerDown={() => { pressed.current = true; setYielded(true); }}
-        onContextMenu={() => { pressed.current = true; setInternalOpen(false); }}
+        onPointerEnter={() => { pressed.current = false; }}
+        onPointerDown={() => { if (!openOnPress) { pressed.current = true; setYielded(true); } }}
+        onClick={openOnPress ? (event) => {
+          if (silent || hasExpandedMenu(triggerNow.current)) return;
+          // Stop Radix's own trigger onClick from firing context.onClose on the click that opens this tip.
+          event.preventDefault();
+          const next = event.detail === 0 ? !shown : !pinned;
+          if (next) {
+            pressed.current = false;
+            if (dropShown !== drop) dropShown?.();
+            dropShown = drop;
+            setYielded(false);
+            setPinned(true);
+            onOpenChange?.(true);
+          } else {
+            pressed.current = true;
+            setPinned(false);
+            setInternalOpen(false);
+            setYielded(true);
+            onOpenChange?.(false);
+          }
+        } : undefined}
+        onContextMenu={() => { pressed.current = true; setInternalOpen(false); setPinned(false); }}
         onPointerLeave={() => { pressed.current = false; }}
-        onBlur={() => { pressed.current = false; }}
+        onBlur={() => { pressed.current = false; setPinned(false); }}
         ref={attachTrigger}
       >{children}</TooltipPrimitive.Trigger>
       {/* In a menu, on a press, on Escape, or when a neighbour's opens, it leaves without the exit animation, which would keep the layer, and the Escape, for its length. */}

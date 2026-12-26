@@ -33,8 +33,10 @@ function GestureKeys({ keys }: { keys: string }) {
   const caps: ReactNode[] = [];
   keys.split(' / ').forEach((chord, at) => {
     const parts = chord.split('+');
-    // A chord of real keys is one cap in the platform's own order (⌘D); one that ends in a gesture is caps, then the word.
-    const whole = GESTURE.test(parts[parts.length - 1]!) ? parts.map((part) => shortcutGlyph(part, mac)) : [shortcutGlyphLabel(chord)];
+    // A chord of real keys is one cap in the platform's own order (⌘D); bare modifiers and gestures map to platform glyphs.
+    const whole = GESTURE.test(parts[parts.length - 1]!)
+      ? parts.map((part) => shortcutGlyph(part, mac))
+      : [parts.length === 1 ? shortcutGlyph(chord, mac) : shortcutGlyphLabel(chord)];
     whole.forEach((part, index) => caps.push(GESTURE.test(part)
       ? <span className="text-secondary" key={`${at}-${index}`}>{index ? part.toLowerCase() : part}</span>
       : <kbd className={KEY_CAP} key={`${at}-${index}`}>{part}</kbd>));
