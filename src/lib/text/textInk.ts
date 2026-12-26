@@ -90,3 +90,49 @@ export function readableTextInk(box: TextInkRect, read: ReadPixels, light: strin
   const verdict = judgeTextInk(box, read, light, dark, LARGE_LETTERS_GAP);
   return verdict && (verdict.dark ? dark : light);
 }
+
+export interface TextInkSample {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Uint8Array;
+}
+
+/** Reads a sample-space rectangle out of an already-captured small composite sample, with zero GPU stalls. */
+export function cropTextInkSample(sample: TextInkSample, rect: TextInkRect): { readonly data: Uint8Array } | null {
+  if (sample.width <= 0 || sample.height <= 0) return null;
+  const x = Math.max(0, Math.min(sample.width - 1, Math.round(rect.x)));
+  const y = Math.max(0, Math.min(sample.height - 1, Math.round(rect.y)));
+  const w = Math.min(sample.width - x, Math.max(1, Math.round(rect.w)));
+  const h = Math.min(sample.height - y, Math.max(1, Math.round(rect.h)));
+  const data = new Uint8Array(w * h * 4);
+  for (let row = 0; row < h; row += 1) {
+    const from = ((y + row) * sample.width + x) * 4;
+    data.set(sample.data.subarray(from, from + w * 4), row * w * 4);
+  }
+  return { data };
+}
+
+/**
+ * Judges two `#rrggbb` inks against an already-captured small composite sample.
+ * Scales the box into sample coordinates so `textInkPatches` samples full patches rather than single pixels.
+ */
+export function judgeTextInkInSample(
+  sample: TextInkSample,
+  docWidth: number,
+  docHeight: number,
+  box: TextInkRect,
+  light: string,
+  dark: string,
+  gap = SMALL_LETTERS_GAP,
+): TextInkVerdict | null {
+  if (sample.width <= 0 || sample.height <= 0 || docWidth <= 0 || docHeight <= 0) return null;
+  const scaleX = sample.width / docWidth;
+  const scaleY = sample.height / docHeight;
+  const scaled: TextInkRect = {
+    x: Math.max(0, box.x) * scaleX,
+    y: Math.max(0, box.y) * scaleY,
+    w: Math.max(1, box.w * scaleX),
+    h: Math.max(1, box.h * scaleY),
+  };
+  return judgeTextInk(scaled, (rect) => cropTextInkSample(sample, rect), light, dark, gap);
+}

@@ -27,6 +27,7 @@ export const FIRST_RUN_COPY = Object.freeze({
   dropCounted: (count: number) => count === 1 ? 'Drop to open this photo' : `Drop to make a project of ${countNoun(count, 'photo')}`,
   /** What a drop does. Only a drop: `chooseDetail` stands under it on the door, for the button beside it does otherwise. */
   dropDetail: 'One photo opens in the editor. Several, or a folder, become a project.',
+  dropConvert: 'Drop here to convert or make smaller',
   chooseDetail: 'Choose Photos opens each in its own tab.',
   chooseHint: 'Choose photos or a .gates project. Each opens in its own tab.',
 });

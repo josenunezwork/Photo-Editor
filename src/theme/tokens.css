@@ -181,6 +181,9 @@
   --skeleton-band: rgba(255, 255, 255, 0.6);
   /* Checkerboard transparency tint — light-on-dark on the dark theme. */
   --checker-tint: rgba(255, 255, 255, 0.045);
+  /* Fine neutral checkerboard for small transparency previews (handles, strips, swatches). */
+  --checker-sm-base: #e5e5e5;
+  --checker-sm-cell: #a3a3a3;
   /* Behind an attached image's thumbnail: a mid grey in both themes, so a dark or a white logo without a background shows. */
   --reference-ground: #a4a8af;
   /* Dialog language (docs/design/dialog-language.md): one lifted surface, hairlines divide, fields are filled.
@@ -305,6 +308,8 @@
   --scroll-thumb: rgba(0, 0, 0, 0.46);
   --scroll-thumb-hover: rgba(0, 0, 0, 0.6);
   --checker-tint: rgba(0, 0, 0, 0.06);
+  --checker-sm-base: #efefef;
+  --checker-sm-cell: #b3b3b3;
   --mark-casing: rgba(255, 255, 255, 0.85);
   --tile-edge: rgba(0, 0, 0, 0.12);
   --scroll-edge: rgba(0, 0, 0, 0.14);

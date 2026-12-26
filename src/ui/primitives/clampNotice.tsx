@@ -4,13 +4,32 @@
  * (React only) so the options bar can use it without loading a dialog chunk.
  */
 
+export type DraftNumberProblem =
+  | { readonly kind: 'invalid'; readonly text: string }
+  | { readonly kind: 'below-min' | 'above-max'; readonly typed: number; readonly bound: number };
+
+function boundWithUnit(value: number, unit: string): string {
+  return value.toLocaleString('en-US') + (unit ? (/^[%°]/.test(unit) ? '' : ' ') + unit : '');
+}
+
 /**
  * "Width set to the 16,384 px maximum." `unit` is appended to the bound when
  * given, a sign tight against it; `shown` is the bound to print when the field counts in another unit.
  */
 export function clampNoticeText(field: string, typed: number, committed: number, unit = '', shown = committed): string {
-  const bound = shown.toLocaleString('en-US') + (unit ? (/^[%°]/.test(unit) ? '' : ' ') + unit : '');
+  const bound = boundWithUnit(shown, unit);
   return field + ' set to the ' + bound + (typed > committed ? ' maximum.' : ' minimum.');
+}
+
+/** Live feedback while an invalid or out-of-range value is typed in a number field. */
+export function draftProblemText(field: string, problem: DraftNumberProblem, unit = '', shownBound?: number): string {
+  if (problem.kind === 'invalid') return `Enter a number for ${field}.`;
+  const value = shownBound ?? problem.bound;
+  const bound = boundWithUnit(value, unit);
+  if (problem.kind === 'below-min') {
+    return value === 0 ? `${field} must be ${bound} or more.` : `${field} must be at least ${bound}.`;
+  }
+  return `${field} can be at most ${bound}.`;
 }
 
 /** The same reason said on the field itself, whose name is read just before it. */
@@ -30,10 +49,14 @@ export function heldClampText(notice: HeldClampNotice | null, shown: Readonly<Re
   return notice && shown[notice.field] === notice.committed ? notice.text : null;
 }
 
-/** The one-line reason under a field that clamped a typed value. */
-export function ClampNotice({ text }: { text: string | null }) {
+/** The one-line reason under a field that clamped or rejected a typed value. */
+export function ClampNotice({ text, tone = 'info' }: { text: string | null; tone?: 'info' | 'error' }) {
   return text ? (
-    <p aria-atomic="true" className="numeric text-[11px] leading-4 text-secondary" role="status">
+    <p
+      aria-atomic="true"
+      className={'numeric text-[11px] leading-4 ' + (tone === 'error' ? 'text-ai-error-raised' : 'text-secondary')}
+      role={tone === 'error' ? 'alert' : 'status'}
+    >
       {text}
     </p>
   ) : null;

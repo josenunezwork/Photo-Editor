@@ -37,7 +37,7 @@ confirmed, not when you come back from the payment page.
 
 Click the button at the top right:
 
-- **Manage subscription** (paid) opens Stripe for your card, invoices and cancelling. **Review Pro options** (free) opens the
+- **Manage subscription** (paid) opens Stripe for your card, invoices and canceling. **Review Pro options** (free) opens the
   payment page. **Save your work first: both leave the app.**
 - **Sign out** asks what happens to the work in this browser:
   - **Keep local workspace** on your own computer. Everything is there the next time.

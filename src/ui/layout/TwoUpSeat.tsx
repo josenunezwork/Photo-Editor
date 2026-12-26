@@ -60,7 +60,7 @@ function TwoUpOpening() {
       <div aria-hidden="true" className="bg-panel" style={{ gridColumn: 2, gridRow: '1 / 3' }} />
       <section aria-label={COPY.name} className="flex min-h-0 min-w-0 flex-col bg-canvas" data-two-up-opening="true" ref={ref} style={{ gridColumn: 3, gridRow: '1 / 3' }}>
         <header className="flex h-9 shrink-0 items-center border-b border-hairline bg-panel pl-3 pr-1">
-          <span className="wait-quiet min-w-0 flex-1 truncate text-[12px] text-secondary">{COPY.opening}</span>
+          <span className="wait-quiet [--mo-wait:var(--mo-wait-opening)] min-w-0 flex-1 truncate text-[12px] text-secondary">{COPY.opening}</span>
           <button aria-label={COPY.close} className={BUTTON_ICON} onClick={closeTwoUp} title={COPY.close} type="button"><X aria-hidden="true" className="h-4 w-4" /></button>
         </header>
         {/* On a panel strip: the canvas behind the pane stays dark in the light theme. */}

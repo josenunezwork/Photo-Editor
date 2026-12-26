@@ -110,6 +110,21 @@ export interface PrintCutMark {
   readonly y2: number;
 }
 
+/** A rectangular printed cell in sheet millimetres for corner cut-mark generation. */
+export interface CutMarkRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface CornerCutMarkOptions {
+  readonly gapMm?: number;
+  readonly lengthMm?: number;
+  readonly minLengthMm?: number;
+  readonly edgeMarginMm?: number;
+}
+
 export interface PrintLayoutInput {
   readonly photoWidthPx: number;
   readonly photoHeightPx: number;
@@ -226,7 +241,20 @@ function clampRectToSheet(
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
-function buildCutMarks(cells: readonly PrintCell[], sheetW: number, sheetH: number): PrintCutMark[] {
+/**
+ * Generates deduplicated corner cut marks around printed cells that never cross into neighbouring cells.
+ * Shared by both Print (`computePrintLayout`) and Passport print sheets (`computePassportSheetLayout`).
+ */
+export function buildCornerCutMarks(
+  rects: readonly CutMarkRect[],
+  sheetW: number,
+  sheetH: number,
+  options: CornerCutMarkOptions = {},
+): PrintCutMark[] {
+  const gapMm = options.gapMm ?? CUT_MARK_GAP_MM;
+  const lengthMm = options.lengthMm ?? CUT_MARK_LENGTH_MM;
+  const minLengthMm = options.minLengthMm ?? 0.8;
+  const edgeMarginMm = options.edgeMarginMm ?? gapMm;
   const marks: PrintCutMark[] = [];
   const seen = new Set<string>();
   const pushSegment = (x1: number, y1: number, x2: number, y2: number) => {
@@ -234,7 +262,7 @@ function buildCutMarks(cells: readonly PrintCell[], sheetW: number, sheetH: numb
     const cy1 = Math.max(0, Math.min(sheetH, y1));
     const cx2 = Math.max(0, Math.min(sheetW, x2));
     const cy2 = Math.max(0, Math.min(sheetH, y2));
-    if (Math.hypot(cx2 - cx1, cy2 - cy1) < 0.8) return;
+    if (Math.hypot(cx2 - cx1, cy2 - cy1) < minLengthMm) return;
     // Normalize direction so identical gutter marks shared by neighbouring cells deduplicate cleanly.
     const ordered = cx1 < cx2 || (cx1 === cx2 && cy1 <= cy2)
       ? { x1: cx1, y1: cy1, x2: cx2, y2: cy2 }
@@ -245,16 +273,16 @@ function buildCutMarks(cells: readonly PrintCell[], sheetW: number, sheetH: numb
     marks.push(ordered);
   };
 
-  // Keep every cut mark at least CUT_MARK_GAP_MM away from any neighbouring photo cell.
+  // Keep every cut mark at least `gapMm` away from any neighbouring photo cell.
   const pushHorizontal = (cornerX: number, y: number, dir: -1 | 1) => {
-    const startX = cornerX + dir * CUT_MARK_GAP_MM;
-    let endX = startX + dir * CUT_MARK_LENGTH_MM;
-    for (const other of cells) {
-      if (y < other.clipY - CROP_EPSILON_MM || y > other.clipY + other.clipH + CROP_EPSILON_MM) continue;
-      if (dir === -1 && other.clipX + other.clipW <= cornerX + CROP_EPSILON_MM) {
-        endX = Math.max(endX, other.clipX + other.clipW + CUT_MARK_GAP_MM);
-      } else if (dir === 1 && other.clipX >= cornerX - CROP_EPSILON_MM) {
-        endX = Math.min(endX, other.clipX - CUT_MARK_GAP_MM);
+    const startX = cornerX + dir * gapMm;
+    let endX = startX + dir * lengthMm;
+    for (const other of rects) {
+      if (y < other.y - CROP_EPSILON_MM || y > other.y + other.height + CROP_EPSILON_MM) continue;
+      if (dir === -1 && other.x + other.width <= cornerX + CROP_EPSILON_MM) {
+        endX = Math.max(endX, other.x + other.width + gapMm);
+      } else if (dir === 1 && other.x >= cornerX - CROP_EPSILON_MM) {
+        endX = Math.min(endX, other.x - gapMm);
       }
     }
     if ((dir === -1 && startX > endX) || (dir === 1 && endX > startX)) {
@@ -263,14 +291,14 @@ function buildCutMarks(cells: readonly PrintCell[], sheetW: number, sheetH: numb
   };
 
   const pushVertical = (x: number, cornerY: number, dir: -1 | 1) => {
-    const startY = cornerY + dir * CUT_MARK_GAP_MM;
-    let endY = startY + dir * CUT_MARK_LENGTH_MM;
-    for (const other of cells) {
-      if (x < other.clipX - CROP_EPSILON_MM || x > other.clipX + other.clipW + CROP_EPSILON_MM) continue;
-      if (dir === -1 && other.clipY + other.clipH <= cornerY + CROP_EPSILON_MM) {
-        endY = Math.max(endY, other.clipY + other.clipH + CUT_MARK_GAP_MM);
-      } else if (dir === 1 && other.clipY >= cornerY - CROP_EPSILON_MM) {
-        endY = Math.min(endY, other.clipY - CUT_MARK_GAP_MM);
+    const startY = cornerY + dir * gapMm;
+    let endY = startY + dir * lengthMm;
+    for (const other of rects) {
+      if (x < other.x - CROP_EPSILON_MM || x > other.x + other.width + CROP_EPSILON_MM) continue;
+      if (dir === -1 && other.y + other.height <= cornerY + CROP_EPSILON_MM) {
+        endY = Math.max(endY, other.y + other.height + gapMm);
+      } else if (dir === 1 && other.y >= cornerY - CROP_EPSILON_MM) {
+        endY = Math.min(endY, other.y - gapMm);
       }
     }
     if ((dir === -1 && startY > endY) || (dir === 1 && endY > startY)) {
@@ -278,31 +306,39 @@ function buildCutMarks(cells: readonly PrintCell[], sheetW: number, sheetH: numb
     }
   };
 
-  for (const cell of cells) {
-    const left = cell.clipX;
-    const top = cell.clipY;
-    const right = cell.clipX + cell.clipW;
-    const bottom = cell.clipY + cell.clipH;
+  for (const rect of rects) {
+    const left = rect.x;
+    const top = rect.y;
+    const right = rect.x + rect.width;
+    const bottom = rect.y + rect.height;
 
-    if (left > CUT_MARK_GAP_MM) {
+    if (left > edgeMarginMm) {
       pushHorizontal(left, top, -1);
       pushHorizontal(left, bottom, -1);
     }
-    if (right < sheetW - CUT_MARK_GAP_MM) {
+    if (right < sheetW - edgeMarginMm) {
       pushHorizontal(right, top, 1);
       pushHorizontal(right, bottom, 1);
     }
-    if (top > CUT_MARK_GAP_MM) {
+    if (top > edgeMarginMm) {
       pushVertical(left, top, -1);
       pushVertical(right, top, -1);
     }
-    if (bottom < sheetH - CUT_MARK_GAP_MM) {
+    if (bottom < sheetH - edgeMarginMm) {
       pushVertical(left, bottom, 1);
       pushVertical(right, bottom, 1);
     }
   }
 
   return marks;
+}
+
+function buildCutMarks(cells: readonly PrintCell[], sheetW: number, sheetH: number): PrintCutMark[] {
+  return buildCornerCutMarks(
+    cells.map((cell) => ({ x: cell.clipX, y: cell.clipY, width: cell.clipW, height: cell.clipH })),
+    sheetW,
+    sheetH,
+  );
 }
 
 /** Computes exact physical layout in millimetres for both the on-screen preview and the printed sheet. */

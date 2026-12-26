@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import { bumpRevision, createBlankDocument } from '@/model/Document';
 import { type Selection, createSelectionFromMask, featherSelection, growSelection, shrinkSelection, borderSelection } from '@/model/Selection';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { createHistoryState } from '@/state/history';
 import { refinementMask, type RefinementKind } from '@/lib/selection/refinementMask';
@@ -11,6 +12,7 @@ import { edgeRefinementMask, edgeRefinementSeed } from '@/lib/selection/edgeRefi
 import { useSelectionRefinementWorkflow } from './useSelectionRefinementWorkflow';
 
 const initial = useEditorStore.getState();
+const initialTabs = useDocumentTabsStore.getState();
 beforeEach(() => {
   const source = createSelectionFromMask(19, 13, Float32Array.from({ length: 19 * 13 }, (_, i) => {
     const x = i % 19, y = Math.floor(i / 19);
@@ -23,7 +25,7 @@ beforeEach(() => {
   vi.spyOn(canvas, 'getClientRects').mockReturnValue([{ width: 800, height: 600 }] as unknown as DOMRectList);
   document.body.append(canvas);
 });
-afterEach(() => { cleanup(); document.body.replaceChildren(); useEditorStore.setState(initial, true); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); document.body.replaceChildren(); useEditorStore.setState(initial, true); useDocumentTabsStore.setState(initialTabs, true); vi.restoreAllMocks(); });
 
 function open() {
   const hook = renderHook(() => useSelectionRefinementWorkflow());
@@ -167,5 +169,22 @@ describe('selection refinement publication', () => {
     act(() => hook.result.current.preview(next.token, next.decision, refinementMask(view.source!, 'grow', 2)));
     expect(hook.result.current.view?.ready).toBe(false);
     expect(hook.result.current.view?.preview).toBeNull();
+  });
+  it('closes when switching tabs, replacing the document, or opening the Hub instead of leaking onto another photo', () => {
+    const hook = open();
+    expect(hook.result.current.view).not.toBeNull();
+    act(() => useDocumentTabsStore.setState({ activeTabId: 'other-tab' }));
+    expect(hook.result.current.view).toBeNull();
+
+    act(() => useDocumentTabsStore.setState(initialTabs, true));
+    act(() => hook.result.current.open('feather'));
+    expect(hook.result.current.view).not.toBeNull();
+    act(() => useEditorStore.setState((state) => ({ documentReplacementEpoch: state.documentReplacementEpoch + 1 })));
+    expect(hook.result.current.view).toBeNull();
+
+    act(() => hook.result.current.open('feather'));
+    expect(hook.result.current.view).not.toBeNull();
+    act(() => useEditorStore.setState({ hubOpen: true }));
+    expect(hook.result.current.view).toBeNull();
   });
 });

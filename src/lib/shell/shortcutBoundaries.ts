@@ -75,13 +75,13 @@ export function documentHistoryShortcut(event: HistoryShortcutEvent): 'undo' | '
 function askSharesEditorCommand(event: EditorKeymapEvent): boolean {
   const { target } = event;
   const helpShortcut = (event.key === '?' || event.key === 'F1') && !event.metaKey && !event.ctrlKey && !event.altKey;
-  if ((!(event.metaKey || event.ctrlKey) && !helpShortcut) || event.key === 'Escape' || event.defaultPrevented
+  const whileTyping = keyWhileTyping(event) !== null;
+  if ((!(event.metaKey || event.ctrlKey) && !helpShortcut && !whileTyping) || event.key === 'Escape' || event.defaultPrevented
     || event.isComposing || event.keyCode === 229 || typeof Element === 'undefined' || !(target instanceof Element)) return false;
 
   // An inner automation surface owns its keys even when it is displayed inside Ask.
   const host = target.closest(`[${AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE}]`);
   // Files, windows and the view: from Ask's own box too, and whatever Ask is showing, as they leave words and photo alone.
-  const whileTyping = keyWhileTyping(event) !== null;
   if (!host
     || target.closest(`[${CREATIVE_STUDIO_WORKSPACE_BOUNDARY_ATTRIBUTE}]`)
     || target.closest(EDITABLE_SHORTCUT_BOUNDARY_SELECTOR)
@@ -375,6 +375,10 @@ export function editorKeymapAllowedInHub(event: HubKeymapEvent, canSaveProjectPh
   }
 
   if ((event.key === '?' || event.key === 'F1') && !command && !event.altKey) {
+    return true;
+  }
+
+  if (event.key === 'F10' && !event.shiftKey && !command && !event.altKey) {
     return true;
   }
 

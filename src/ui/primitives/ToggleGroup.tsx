@@ -17,6 +17,8 @@ export interface ToggleGroupItem {
    * tooltip, so an icon-only segment is never unnamed.
    */
   iconOnly?: boolean;
+  /** Optional class on the visible label span (e.g. responsive hide on narrow bars). */
+  labelClassName?: string;
   label: string;
   tooltip?: string;
   /** The quiet second line under the tooltip's name (see Tooltip). */
@@ -113,7 +115,7 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
       {items.map((item) => {
         const itemLabel = toggleGroupItemAriaLabel(item);
         const itemClassName = clsx(
-          'focus-ring control-segment mo-press relative inline-flex h-6 min-w-6 items-center justify-center gap-1 rounded-[6px] px-2 text-[12px] hover:text-primary [&_svg]:shrink-0',
+          'focus-ring control-segment mo-press relative inline-flex h-6 min-w-6 items-center justify-center gap-1 whitespace-nowrap rounded-[6px] px-2 text-[12px] hover:text-primary [&_svg]:shrink-0',
           // Read from the value, not `data-state`: a segment's Tooltip writes its own open/closed state there.
           item.value === value ? 'text-primary' : 'text-secondary hover:bg-control-fill-hover',
           coarse === 'floor' && TOGGLE_GROUP_COARSE_FLOOR_CLASS,
@@ -122,7 +124,7 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
         const content = (
           <>
             {item.icon}
-            {item.iconOnly && item.icon ? null : <span>{item.label}</span>}
+            {item.iconOnly && item.icon ? null : <span className={item.labelClassName}>{item.label}</span>}
           </>
         );
         const control = item.disabled ? (

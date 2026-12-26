@@ -92,11 +92,15 @@ const STEEPEST_LIGHT = 40;
 /** Colour-and-energy distance from the hole's immediate surround beyond which a source is something else. */
 const SURROUND_REACH = 26;
 
-interface Level {
+/** A smaller copy of the picture: `CHANNELS` numbers a pixel. */
+export interface TextureFillLevel {
   readonly width: number;
   readonly height: number;
   readonly state: Uint8Array;
   readonly px: Float32Array;
+}
+
+interface Level extends TextureFillLevel {
   /** `holeDepth` and `cleanCentres` of `state`. */
   readonly depth: Uint16Array;
   readonly clean: Uint8Array;
@@ -121,7 +125,7 @@ function clamp(value: number, low: number, high: number): number {
 }
 
 /** City-block distance to the nearest non-hole pixel; the photo's own edge does not count as one. */
-function holeDepth(state: Uint8Array, width: number, height: number): Uint16Array {
+export function holeDepth(state: Uint8Array, width: number, height: number): Uint16Array {
   const depth = new Uint16Array(width * height);
   for (let y = 0, p = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, p += 1) {
     if (state[p] !== FILL_HOLE) continue;
@@ -220,7 +224,7 @@ function cleanCentres(state: Uint8Array, width: number, height: number): Uint8Ar
   return clean;
 }
 
-function largest(list: Uint16Array): number {
+export function largest(list: Uint16Array): number {
   let most = 0;
   for (const value of list) if (value > most) most = value;
   return most;
@@ -585,6 +589,22 @@ class LevelSearch {
     this.uses[now] = this.uses[now]! + 1;
   }
 
+  /** Gives a target its first source. */
+  private give(p: number, s: number): void {
+    const c = this.cell(s);
+    this.source[p] = s;
+    this.uses[c] = this.uses[c]! + 1;
+  }
+
+  /** Starts from these sources instead, as they are. */
+  take(from: Int32Array): void {
+    this.uses.fill(0);
+    for (const p of this.targets) {
+      this.give(p, from[p]!);
+      if (this.level.state[p] === FILL_HOLE) this.paint(p, from[p]!);
+    }
+  }
+
   private arrays(): LevelArrays {
     const { width, height, state, px } = this.level;
     const { weight, light, allowed, targets, source, cost, shift, uses, usesWidth } = this;
@@ -604,7 +624,7 @@ class LevelSearch {
     const stride = Math.max(1, Math.floor(this.sources.length / samples));
     const peeled = this.native?.peel(this.arrays(), { depth, sources: this.sources, stride, thorough }, this.rand) ?? false;
     if (!peeled) this.peelHere(depth, stride, thorough);
-    for (const p of this.targets) { const c = this.cell(this.source[p]!); this.uses[c] = this.uses[c]! + 1; }
+    for (const p of this.targets) this.give(p, this.source[p]!);
     return thorough;
   }
 
@@ -677,9 +697,7 @@ class LevelSearch {
         }
       }
       if (!this.allowed[s]) s = this.sources[(this.rand.next() * this.sources.length) | 0]!;
-      this.source[p] = s;
-      const c = this.cell(s);
-      this.uses[c] = this.uses[c]! + 1;
+      this.give(p, s);
       for (let k = 0; k < 3; k += 1) this.shift[p * 3 + k] = coarse.shift[q * 3 + k]!;
       if (state[p] === FILL_HOLE) this.paint(p, s);
     }
@@ -1124,8 +1142,20 @@ function evenSeams(image: TextureFillImage, out: Uint8ClampedArray, state: Uint8
   }
 }
 
+/** An idea of what stood behind the hole (startFromIdea.ts). It says where the search starts, and none of it is copied. */
+export interface TextureFillIdea {
+  /** Whether to start on a copy whose pixels are `f` of the picture's and that has so many targets, and make no smaller one. */
+  startsOn(f: number, targets: number): boolean;
+  /**
+   * The source of every target on that copy, from those the smaller one found (`before`). Null where the copy shows more
+   * than the idea does: from there on the search goes on by itself.
+   */
+  sources(level: TextureFillLevel, f: number, places: { readonly targets: Int32Array; readonly allowed: Uint8Array; readonly before: Int32Array | null }, random: () => number): Int32Array | null;
+}
+
 export interface TextureFillOptions {
   readonly seed?: number;
+  readonly idea?: TextureFillIdea;
   readonly onProgress?: FillProgress;
   /** The native loops, when the host has them. They change how long the fill takes, never its bytes. */
   readonly native?: TextureFillNative | null;
@@ -1142,6 +1172,7 @@ export function fillTexture(
   const progress = options.onProgress ?? (() => undefined);
   const rand = new Dice(options.seed ?? 1);
   const native = options.native ?? null;
+  const { idea } = options;
   const clean = cleanCentres(state, width, height);
   if (!clean.includes(1)) return null;
 
@@ -1155,6 +1186,7 @@ export function fillTexture(
     const last = levels[levels.length - 1]!;
     const deepest = largest(last.depth);
     if (deepest <= COARSEST_DEPTH || levels.length >= MAX_LEVELS || Math.min(last.width, last.height) < COARSEST_MIN_EDGE * 2) break;
+    if (idea?.startsOn(2 ** levels.length, listed(nearHole(last.state, last.width, last.height)).length)) break;
     const next = halve(last);
     if (sourcesOn(next) < (deepest > DEEP_HOLE ? FEWEST_SOURCES : ENOUGH_SOURCES)) break;
     levels.push(next);
@@ -1164,8 +1196,8 @@ export function fillTexture(
   const coarsest = levels[levels.length - 1]!;
   // Judged on the photo's own colours: with the lighting gone, two materials can look alike.
   const alike = surroundSources(coarsest);
-  // Taken out of every level before any matching, so sources and targets are compared on the same footing.
-  const lit = coarsest.state.length > LARGE_LIGHT ? wideLight(coarsest, native) : surroundLight(coarsest, native);
+  // Taken out of every level before any matching, so sources and targets are compared on the same footing. An idea has its own light.
+  const lit = idea ? null : coarsest.state.length > LARGE_LIGHT ? wideLight(coarsest, native) : surroundLight(coarsest, native);
   if (lit) {
     const even = alike.slice();
     let left = 0;
@@ -1209,8 +1241,10 @@ export function fillTexture(
     const rounds = !match ? 8 : large ? (n === 0 ? 0 : 1) : n >= 2 ? 4 : n === 1 ? 2 : 1;
     const radius = !match ? Math.max(level.width, level.height) : n >= 2 ? 16 : n === 1 ? 4 : 1;
     let thorough = true;
-    if (match) search.inherit(match); else thorough = search.peel(depth);
-    if (thorough) search.refine(Array.from({ length: rounds }, () => radius));
+    if (match) search.inherit(match); else if (!idea) thorough = search.peel(depth);
+    const start = idea?.sources(level, 2 ** (n + 1), { targets: search.targets, allowed, before: match ? search.source : null }, () => rand.next());
+    if (start) search.take(start);
+    else if (thorough) search.refine(Array.from({ length: rounds }, () => radius));
     // Nearly all of a thin selection's time goes here, so its rounds are told apart.
     else search.refine(SPARSE_RADII, (round) => progress(0.08 + (0.62 * 0.5 ** n * (round + 1)) / (SPARSE_RADII.length + 1)));
     match = search.result();

@@ -89,7 +89,7 @@ import {
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { textPlacementCopy } from '@/ui/canvas/textEditCopy';
-import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
+import { MOTION_EASE, MOTION_MS, motionStill, watchMotionVisibility } from '@/ui/primitives/motion';
 import { Dialog, SearchInput, Select, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
 import { dropdownItemDisabledMeta } from '@/ui/primitives/dropdownMeta';
@@ -522,6 +522,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   );
   const filtering = historySearch.trim().length > 0 || historyKindFilter !== null;
   const recordingHere = recordedSession !== null && recordedSession.documentId === documentId;
+  useEffect(() => (recordingHere ? watchMotionVisibility() : undefined), [recordingHere]);
   // An annotated step says who made it, so it is never folded away.
   // A search shows every match, and a recording shows the steps Stop will save, so neither folds.
   const runs = useMemo(
@@ -1318,7 +1319,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
           data-history-recording-row=""
           role="group"
         >
-          <span aria-hidden="true" className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-danger-action motion-reduce:animate-none" />
+          <span aria-hidden="true" data-mo-loop="" className="h-2 w-2 shrink-0 rounded-full bg-danger-action [animation:mo-light_calc(var(--mo-tempo)/2)_ease-in-out_infinite_alternate] motion-reduce:animate-none" />
           <span aria-live="polite" className="min-w-0 flex-1 truncate text-[11px] text-primary" data-history-recording-count="" title={historyRecordingStatusLabel(recordingStepCount)}>
             <span aria-hidden="true"><span className="font-medium">{HISTORY_RECORDING_BAR_LABEL}</span>{' · ' + historyRecordingStepCount(recordingStepCount)}</span>
             <span className="sr-only">{historyRecordingStatusLabel(recordingStepCount)}</span>
@@ -1830,6 +1831,7 @@ function HistoryBookmarks({
             className="h-5 w-5 border-0 text-muted"
             data-history-bookmarks-about=""
             label={HISTORY_BOOKMARKS_ABOUT_LABEL}
+            openOnPress
             side="bottom"
             size="sm"
             tooltip={HISTORY_BOOKMARK_EXPLAINER}

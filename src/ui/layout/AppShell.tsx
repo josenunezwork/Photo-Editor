@@ -1,13 +1,14 @@
 import { WaitBlock, WaitLine } from '@/ui/primitives/Waiting';
 import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 import { isolatedImageWorkMessage } from '@/ui/canvas/busyOverlayCopy';
+import { useGeometryProgressOpen } from '@/ui/canvas/geometryProgressPresence';
 import { AskPanelRail, ASK_PANEL_RAIL_WIDTH } from './AskPanelRail';
 import { keepNoticesClearOfBars } from './noticeClearance';
 import { useAfterFirstScreen, warmAfterFirstScreen } from './useAfterFirstScreen';
 import { ScheduledRunsSeat } from './ScheduledRunsSeat';
 import { HistoryRecordingSeat } from './HistoryRecordingSeat';
 import { GiveEditSeat } from '@/ui/projects/GiveEditSeat';
-import { PutBehindFinderSeat } from '@/ui/PutBehindFinderSeat';
+import { ModelQuestionSeat } from '@/ui/ModelQuestionSeat';
 import { SystemMenuSeat } from './SystemMenuSeat';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { useAskStageFit } from './useAskStageFit';
@@ -155,11 +156,10 @@ const AutomationWorkspaceHost = retryableSurface(async () => ({
 // after the first screen is drawn (`useAfterFirstScreen`), so
 // `window.gimpshopAutomation` still appears and queued jobs still resume
 // without user interaction, and evaluating them never holds up the Hub. Browser automation clients wait for the global before using it.
-const AutomationRoot = retryableSurface(async () => ({
-  default: (await import('@/automationRuntime/AutomationRoot')).AutomationRoot,
 // A defect here still reaches the application boundary: this root owns document isolation, and an editor left
 // isolated with nothing to end the isolation offers no way out but the reload that screen gives.
-}), 'Automation', 'corner', false, { catches: 'loads' });
+const AutomationRoot = retryableSurface(async () => (await import('@/automationRuntime/AutomationRoot')).loadAutomationRoot(),
+  'Automation', 'corner', false, { catches: 'loads', quietOffline: true });
 
 // All five lazy seats share the lazyEditorChrome barrel with the photo's own controls (`lazyPhotoControls.tsx`). Hub actions that open the
 // editor start that import on hover, focus or press while preparing the
@@ -1575,7 +1575,7 @@ export function AppShell() {
               quarantine={effectiveStudioPublicationQuarantine}
               title="Creative Studio Recovery Required"
             />
-            <PutBehindFinderSeat />
+            <ModelQuestionSeat />
             {creativeStudioMounted ? (
               <Suspense fallback={creativeStudioOpen ? <CreativeStudioLoadingSurface onClose={closeCreativeStudioAndRestoreFocus} /> : null}>
                 <CreativeStudioRoot
@@ -1766,6 +1766,7 @@ function recoverySurfaceStyleFromWindow(): CSSProperties {
 }
 
 function AutomationIsolationGuard({ active, behindPage }: { active: boolean; behindPage: boolean }) {
+  const geometryProgressOpen = useGeometryProgressOpen();
   useEffect(() => {
     if (!active) {
       return;
@@ -1785,8 +1786,8 @@ function AutomationIsolationGuard({ active, behindPage }: { active: boolean; beh
       window.removeEventListener('keydown', blockInteractiveShortcut, true);
   }, [active]);
 
-  // The drafts bar shows a Keep's progress; a dimmed window per photo would strobe over it.
-  if (!active || behindPage) {
+  // The drafts bar shows a Keep's progress, and GeometryProgressDialog owns its own modal screen.
+  if (!active || behindPage || geometryProgressOpen) {
     return null;
   }
 

@@ -45,7 +45,7 @@ export function repairStroke(
       signal,
       fill: async (region, pixels, state, kind) => {
         const engine = await import('./selectionFillWorkerFactory').catch(() => null);
-        const result = engine && !signal.aborted ? await engine.runSelectionFillWorker(engine.createSelectionFillWorker, { kind, region, pixels, state }, { signal }) : null;
+        const result = engine && !signal.aborted ? await engine.runSelectionFillWorker(engine.createSelectionFillWorker, { kind, region, pixels, state }, { signal, idea: 'if-here' }) : null;
         return result?.kind === 'ok' ? result.pixels : null;
       },
     })?.then((result) => {

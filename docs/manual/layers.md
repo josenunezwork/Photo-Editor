@@ -41,6 +41,7 @@ from any of them moves them all, and a click on one chooses that one alone.
 | Text | The Text tool, or **Layer ▸ Add Text Layer…** ([Text and shapes](text-and-vector.md)) |
 | Shape or path | The Shape and Pen tools |
 | Badge | **Layer ▸ Add Badge…**: a price, a discount or a "New" |
+| QR code or barcode | **Layer ▸ Add QR Code…** |
 | Frame | **Layer ▸ New Frame**: a shape that a photo fills. Drop a photo on it; double-click to move the photo inside |
 | Group | The folder button: a new empty group, or a group of the chosen layers |
 
@@ -131,7 +132,7 @@ Shadows, glows, outlines, bevels and color overlays that follow the layer’s sh
 open **Layer styles** in the **Adjust** panel. The letters there wear ready-made styles; rest on one to see it on the
 photo. **Add layer style** adds a single one with its own sliders.
 
-- **Layer Styles** in a row’s right-click menu copies the styles of one layer to another.
+- **Layer Styles** in a row’s right-click menu adds a soft shadow, stroke or outer glow, or copies styles between layers. Click **fx** on a row to open its styles again.
 - **Style Selected Layers…**, under **Layer tools**, gives several layers the same style.
 - **Layer ▸ Add Contact Shadow** draws a soft shadow where a cut-out product touches the ground.
 

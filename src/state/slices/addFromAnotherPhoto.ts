@@ -34,10 +34,13 @@ export interface PlaceFit {
 
 /** A layer's pixels and mask at their own size, rows top down; the mask 0 to 1. */
 export interface CutPixels { readonly data: Uint8Array; readonly mask: Float32Array }
+export interface DrawnLayer { readonly layer: Layer; readonly data: Uint8Array; readonly mask?: Float32Array }
 
 export interface AddFromAnotherPhotoSlice {
   /** Puts a cut-out over the current layer, with its shadow under it. False when nothing was changed; a lack of memory has been said then. */
   addFromAnotherPhoto: (source: Document, cutOut: Layer, pixels: CutPixels, fit: PlaceFit) => boolean;
+  /** Puts layers with their pixels at place `at` in the stack, the lowest first, in one step that chooses the last and lets go of the selection. False as above. */
+  addDrawnLayers: (source: Document, label: string, drawn: readonly DrawnLayer[], at: number) => boolean;
   /**
    * Fits such a thing to where it stands now; its new shadow has as many pixels as the old one. What the person set
    * stays: the strength of the light, and a shadow taken away.
@@ -96,6 +99,11 @@ export function shadowOfThing({ layers }: Document, thing: Layer): Layer | null 
   return under?.type === 'raster' && !under.vector && !under.text && !under.locked && under.name.startsWith(CONTACT_SHADOW_COPY.layer) ? under : null;
 }
 
+/** The document with `drawn` from place `at` on, the last of them active. */
+const withLayers = (before: Document, drawn: readonly DrawnLayer[], at: number): Document => ({
+  ...drawn.reduce((document, { layer }, index) => insertLayer(document, layer, at + index), before), activeLayerId: drawn.at(-1)!.layer.id,
+});
+
 export function createAddFromAnotherPhotoSlice({ admitDocumentGrowthOrWarn, get, runDocumentCommand, settlePendingStroke }: AddFromAnotherPhotoPorts): AddFromAnotherPhotoSlice {
   /** A light the document already holds goes by the name it has there. */
   const withItsLight = (document: Document, fit: PlaceFit) => ({ ...fit, light: lutAssetForDigest(document.lutAssets, fit.light.digest) ?? fit.light });
@@ -114,44 +122,55 @@ export function createAddFromAnotherPhotoSlice({ admitDocumentGrowthOrWarn, get,
       throw error;
     }
   };
+  /** The step from `before` to `after`, where `drawn` came in and `chosen` are selected. */
+  const layIn = (label: string, before: Document, after: Document, drawn: readonly DrawnLayer[], chosen: readonly DrawnLayer[], assetBytes = 0): boolean => {
+    if (!admitDocumentGrowthOrWarn(before, after)) return false;
+    const install = () => {
+      const live = canvas();
+      try {
+        for (const { data, layer, mask } of drawn) {
+          const { h, w } = layer.sourceSize;
+          if (live.installLayerPixelsChecked?.(layer, w, h, data) !== true) throw new TextureRefusedError('No room for the pixels of an added layer.');
+          if (!mask) continue;
+          live.createMask(layer, 1);
+          (live.uploadMaskTopDown ?? live.uploadMask)(layer.id, w, h, mask);
+        }
+      } catch (error) {
+        for (const { layer } of drawn) live.disposeLayer(layer.id);
+        throw error;
+      }
+    };
+    const bytes = drawn.reduce((sum, { data, mask }) => sum + data.byteLength + (mask?.byteLength ?? 0), assetBytes);
+    return hadRoom(() => {
+      runDocumentCommand(label, () => after, install, () => { for (const { layer } of drawn) get().resourceBridge?.disposeLayer(layer.id); },
+        undefined, bytes, undefined, () => chosen.map(({ layer }) => layer.id));
+    }) && (get().document?.layers.some(({ id }) => id === after.activeLayerId) ?? false);
+  };
 
   return {
     addFromAnotherPhoto: (source, cutOut, pixels, given) => {
       settlePendingStroke();
       const { document: before, resourceBridge } = get();
       if (!before || before !== source || !resourceBridge) return false;
-      const fit = withItsLight(before, given), { h: height, w: width } = cutOut.sourceSize;
-      const maskProperties = softened(cutOut, fit.blur), thing: Layer = { ...cutOut, effects: fitted(cutOut.effects, fit), ...(maskProperties ? { maskProperties } : {}) };
-      const shadow = fit.shadow && {
-        ...fit.shadow,
+      const fit = withItsLight(before, given), maskProperties = softened(cutOut, fit.blur);
+      const thing: DrawnLayer = { ...pixels, layer: { ...cutOut, effects: fitted(cutOut.effects, fit), ...(maskProperties ? { maskProperties } : {}) } };
+      const shadow: DrawnLayer | null = fit.shadow && {
+        data: fit.shadow.data,
         layer: {
-          ...createRasterLayer({ name: layerName(before, CONTACT_SHADOW_COPY.layer), width: fit.shadow.width, height: fit.shadow.height, opacity: fit.shadow.opacity, parentId: thing.parentId }),
+          ...createRasterLayer({ name: layerName(before, CONTACT_SHADOW_COPY.layer), width: fit.shadow.width, height: fit.shadow.height, opacity: fit.shadow.opacity, parentId: cutOut.parentId }),
           ...lyingAt(fit.shadow.at),
         },
       };
-      const parts: Layer[] = shadow ? [shadow.layer, thing] : [thing], at = insertionIndexAboveActive(before, thing.parentId);
+      const parts = shadow ? [shadow, thing] : [thing];
       // The light last: a document drops the ones that no layer in it uses.
-      const after = { ...withLutAsset(parts.reduce((document, layer, index) => insertLayer(document, layer, at + index), before), fit.light), activeLayerId: thing.id };
-      if (!admitDocumentGrowthOrWarn(before, after)) return false;
+      const after = withLutAsset(withLayers(before, parts, insertionIndexAboveActive(before, cutOut.parentId)), fit.light);
+      return layIn('Add from another photo', before, after, parts, parts, lutAssetByteLength(fit.light));
+    },
 
-      const install = () => {
-        const live = canvas(), lay = (layer: Layer, w: number, h: number, data: Uint8Array) => {
-          if (live.installLayerPixelsChecked?.(layer, w, h, data) !== true) throw new TextureRefusedError('No room for the pixels of the added thing.');
-        };
-        try {
-          lay(thing, width, height, pixels.data);
-          live.createMask(thing, 1);
-          (live.uploadMaskTopDown ?? live.uploadMask)(thing.id, width, height, pixels.mask);
-          if (shadow) lay(shadow.layer, shadow.width, shadow.height, shadow.data);
-        } catch (error) {
-          for (const { id } of parts) live.disposeLayer(id);
-          throw error;
-        }
-      };
-      return hadRoom(() => {
-        runDocumentCommand('Add from another photo', () => after, install, () => { for (const { id } of parts) get().resourceBridge?.disposeLayer(id); },
-          undefined, pixels.data.byteLength + pixels.mask.byteLength + (shadow?.data.byteLength ?? 0) + lutAssetByteLength(fit.light), undefined, () => parts.map(({ id }) => id));
-      }) && (get().document?.layers.some(({ id }) => id === thing.id) ?? false);
+    addDrawnLayers: (source, label, drawn, at) => {
+      settlePendingStroke();
+      const { document: before, resourceBridge } = get();
+      return before === source && resourceBridge !== null && layIn(label, before, withLayers({ ...before, selection: null }, drawn, at), drawn, drawn.slice(-1));
     },
 
     matchPlaceAgain: (source, layerId, given) => {

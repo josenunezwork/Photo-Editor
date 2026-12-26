@@ -21,9 +21,9 @@ import { bytesToBase64 } from '@/lib/automation/generalImage/pixels';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeReplacementLogoFile } from '@/ui/projects/project-methods-lazy/projectMethodBrandMarkUi';
 import { HAND_BUILT_DEFAULTS, handBuiltMethodVersion } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
-import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
+import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/captureLookPresetSnapshot';
 import { PROJECT_BATCH_FORBIDDEN_PHOTO_ACTION_IDS } from '@/lib/automation/project/projectBatchActionPolicy';
-import { createProjectMissionScopeV1 } from '@/lib/automation/project/projectMissionScope';
+import { createProjectMissionScopeV1 } from '@/lib/automation/project/validateProjectMissionScope';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
 function lookPlan(lookPresetSnapshots: unknown, includeSnapshots = true): Record<string, unknown> {

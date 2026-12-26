@@ -137,7 +137,7 @@ async function handle(
     : null;
   const result = await upscalerFor(wasmUrl, modelUrl, enhancedModel).upscaleRgba(request.source, request.target, signal);
   if (signal.aborted) {
-    post({ kind: 'error', id: request.id, cancelled: true, message: 'Upscale was cancelled.' });
+    post({ kind: 'error', id: request.id, cancelled: true, message: 'Upscale was canceled.' });
     return;
   }
   const data = result.data.byteOffset === 0 && result.data.byteLength === result.data.buffer.byteLength

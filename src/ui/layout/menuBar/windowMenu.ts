@@ -1,5 +1,6 @@
 import type { RefObject } from 'react';
 import { openCreativeStudio } from '@/lib/automation/studio/creativeStudioLayout';
+import { revealEditorDockFromAsk } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
@@ -67,6 +68,8 @@ export function windowMenu(context: WindowMenuContext): WorkspaceMenu {
       state.togglePanels();
     }
 
+    revealEditorDockFromAsk(state);
+
     if (focus) {
       dispatchAutomationPanelCommand('hide');
       state.focusPanel(panel);
@@ -82,6 +85,8 @@ export function windowMenu(context: WindowMenuContext): WorkspaceMenu {
     if (!state.showPanels) {
       state.togglePanels();
     }
+
+    revealEditorDockFromAsk(state);
 
     if (state.experienceMode === 'pro') {
       dispatchAutomationPanelCommand('hide');
@@ -178,7 +183,7 @@ export function windowMenu(context: WindowMenuContext): WorkspaceMenu {
     sideEffect: 'view',
     ...(macApp ? { shortcut: step === 1 ? 'Ctrl+Tab' : 'Ctrl+Shift+Tab' } : {}),
     disabled: !otherPhotos,
-    disabledReason: 'Open another photo to go from one to the other',
+    disabledReason: 'Open another photo first',
     onSelect: () => { void stepPhoto(step, () => actions); },
   });
 

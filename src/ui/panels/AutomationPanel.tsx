@@ -19,7 +19,8 @@ import { automationRecipeStats } from '@/lib/automation/recipe/recipeStats';
 import { builtInRecipeStepLabel } from '@/lib/automation/recipe/builtInRecipeFit';
 import { CUSTOM_AUTOMATION_RECIPES_CHANGED_EVENT, loadCustomAutomationRecipes, persistCustomAutomationRecipesResult } from '@/lib/automation/recipe/recipeStorage';
 import { type AutomationDesignerLoopTaskPack, type AutomationRecipe, type AutomationRecipeVariables } from '@/lib/automation/recipe/recipeTypes';
-import { automationRecipeWithUniqueId, parseAutomationRecipeJson, validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
+import { parseAutomationRecipeJson, validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
+import { automationRecipeWithUniqueId } from '@/lib/automation/recipe/uniqueRecipeId';
 import { automationRecipeDefaultVariables, automationRecipeParameterIds, parseAutomationVariablesJson, parseAutomationVariantQueueJson } from '@/lib/automation/recipe/recipeVariables';
 import {
   automationCreativeBriefExample,
