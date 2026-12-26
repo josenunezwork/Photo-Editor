@@ -37,7 +37,7 @@ export function ExportAllSizesButton({ asSetHere, disabledReason, guard, onClose
   };
   const label = behind.size > 0 ? COPY.updateFirst(open.length) : COPY.all(open.length);
   const send = (event: MouseEvent<HTMLButtonElement>) => {
-    const shown = guard.admit(event) ? source() : null;
+    const shown = !disabledReason && guard.admit(event) ? source() : null;
     if (!shown) return;
     const { expectation, summary } = shown;
     remember({
@@ -51,8 +51,8 @@ export function ExportAllSizesButton({ asSetHere, disabledReason, guard, onClose
     <Tooltip content={disabledReason ?? open.map(nameOf).join(', ')} side="top">
       <button
         aria-label={disabledReason ? `${label} — ${disabledReason}` : undefined}
-        className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover disabled:cursor-not-allowed disabled:opacity-dim`}
-        disabled={disabledReason !== null} {...guard.press} onClick={send} type="button"
+        className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-dim`}
+        aria-disabled={disabledReason !== null || undefined} {...guard.press} onClick={send} type="button"
       >
         {label}
       </button>
