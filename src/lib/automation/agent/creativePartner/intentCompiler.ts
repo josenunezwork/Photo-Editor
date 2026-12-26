@@ -6,6 +6,7 @@ import { isNoiseReductionRequest } from '@/lib/command/commandAliases';
 import { CONVERSATIONAL_EDGE_FILLER_V1, stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { consolidateCreativeAssignmentClausesV1, foldCompatibleCarriedOperationsV1, pruneNeutralCarriedOperationsV1 } from './clauseLedger';
 import { repairAskSpellingV1 } from './spellingRepair';
+import { readEverydayWishesV1 } from './askEverydayWords';
 import { CHANGE_NAMES, EFFECT_NAMES, expandUndoList, interpretUndoList, isUndoSentence, NAMED_CHANGE_RE, UNDO_ALL_RE, UNDO_BOTH_RE, type UndoReader } from './undoList';
 import { isCreativeAssignmentExplorationRequestV1, namesCreativeAssignmentSelectedAreaV1, namesCreativeAssignmentWholePhotoV1 } from './wordingQuestions';
 import { bisectSteeringIntervalV1, readComparativeSteeringV1, readSteeringFollowUpPhraseV1, stepSteeringValueV1 } from './steeringPhrases';
@@ -2221,7 +2222,7 @@ const GENTLE_TONE_CHAIN = new RegExp(
 
 export function splitLocalCreativeAssignmentSubmissionV1(text: string, hasDraftContext = false): readonly string[] {
   // A leading amount governs bare comparative siblings. An explicit amount, new target, or "then" starts its own step.
-  const qualified = text.replace(GENTLE_TONE_CHAIN, (phrase, amount: string) =>
+  const qualified = readEverydayWishesV1(text).replace(GENTLE_TONE_CHAIN, (phrase, amount: string) =>
     phrase.replace(/\s+and\s+/giu, conjunction => conjunction + amount + ' '));
   const pieces = splitCreativeAssignmentSubmissionV1(expandUndoList(qualified, UNDO_READER), hasDraftContext);
   // "It's dark and blurry" says both of the photo: the second fault is no more a request than the first.

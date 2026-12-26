@@ -12,6 +12,9 @@ import { CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, applyCreativeAssignmen
 import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1 } from './capabilityRelease';
 import { interpretSubjectBackgroundRequestV1, readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 import { issueSubjectBackgroundCapabilityV1 } from './regions/subjectBackgroundCapability';
+import { readStraightenIntentV1 } from './geometryAndNoise';
+import { readCreativeAssignmentCompoundStepsV1 } from './compoundSteps';
+import { describeCreativeAssignmentFallbackHintV1 } from './replyLine';
 
 function request(text: string): CreativeAssignmentStageRequestV1 & { text: string } {
   return { attempt: creativeAssignmentAttemptFixtureV1(), brief: { ...creativeAssignmentBriefFixtureV1(), originalText: text, clauses: [] },
@@ -510,4 +513,59 @@ describe('ordinary shop requests draft at once', () => {
       expect(result.brief.clauses.map(clause => clause.support)).toEqual(['executable']);
     },
   );
+});
+
+// Requests the way people type them. Each row names the whole-photo steps a right reading makes ('' = none:
+// the request needs a marked part or cannot run on the device). `kind.field>0` / `<0` also pins the direction, because
+// a reading the wrong way round ("to dark" made darker, "a bit blurry" blurred) is worse than no reading.
+describe('everyday wording', () => {
+  it.each([
+    ['brighter please', 'exposure.exposureMilliEv>0'], ['to dark', 'exposure.exposureMilliEv>0'], ['its overexposed', 'exposure.exposureMilliEv<0'],
+    ['a little darker please', 'exposure.exposureMilliEv<0'], ['too yellow inside', 'temperature.temperaturePermille<0'],
+    ['fix the yellow light', 'temperature.temperaturePermille<0'], ['too cold', 'temperature.temperaturePermille>0'],
+    ['hi! can u make it warmer', 'temperature.temperaturePermille>0'], ['warmmer pls', 'temperature.temperaturePermille>0'],
+    ['make it pop', 'brightness-contrast vibrance'], ['contrastier', 'brightness-contrast.contrastPermille>0'],
+    ['not so contrasty', 'brightness-contrast.contrastPermille<0'], ['colours look dull', 'vibrance.vibrancePermille>0'],
+    ['colours are too much', 'vibrance.saturationPermille<0'], ['make it moer vibrant', 'vibrance.vibrancePermille>0'],
+    ['b&w please', 'vibrance.saturationPermille<0'], ['make it a warm sepia', 'sepia'], ['old photo look', 'brightness-contrast temperature vibrance'],
+    ['dark corners', 'vignette'], ['show more detail in the dark bits', 'shadows-highlights.shadowsPermille>0'],
+    ['a bit blurry', 'sharpen'], ['a bit blurry, can you fix', 'sharpen'], ['less noisy', 'denoise'], ['too grainy', 'denoise'],
+    ['more detail', 'clarity'], ['more vivid greens', 'color-range'], ['make the sky bluer', 'color-range'],
+    ['crop to square', 'crop'], ['make it 4:5', 'crop'], ['add film grain', 'film-grain'],
+    ['sunset vibe', 'exposure temperature vibrance'], ['make it brigther and sharpr', 'exposure sharpen'],
+    ['cooler and darker', 'temperature exposure'], ['black and white with grain', 'vibrance film-grain'],
+    ['make her hair less red', ''], ['get rid of the red eyes', ''], ['remove the person in the back', ''], ['blur the background', ''],
+    ["don't make it darker", ''], ['make his shirt blue', ''],
+    // Each of these once read wrong or not at all: a typo before the everyday words, a limit read as a second wish,
+    // an "and" added after the split, a bare "soft" read as a focus complaint.
+    ['a bit blury', 'sharpen'], ['to brigth', 'exposure.exposureMilliEv<0'], ['too yelow inside', 'temperature.temperaturePermille<0'],
+    ['high contrast black and white', 'brightness-contrast.contrastPermille>0 vibrance.saturationPermille<0'],
+    ['high-contrast b&w', 'brightness-contrast.contrastPermille>0 vibrance.saturationPermille<0'],
+    ['more contrast less saturation', 'brightness-contrast.contrastPermille>0 vibrance.saturationPermille<0'],
+    ['brighter but not too warm', 'exposure.exposureMilliEv>0'], ['warmer but not too bright', 'temperature.temperaturePermille>0'],
+    ['soft, please', 'brightness-contrast.contrastPermille<0 clarity.amountPermille<0'], ['square for insta', 'crop'],
+    ['more detail please', 'clarity'], ['get rid of the noise', 'denoise'],
+  ] as const)('%s', (text, expected) => {
+    const result = interpretCreativeAssignmentLocallyV1(request(text));
+    const ops = result.code === 'interpreted' ? result.graph.operations.filter(op => op.scope.kind === 'whole-photo') : [];
+    const wanted = expected ? expected.split(' ') : [];
+    expect(ops.map(op => op.kind).sort()).toEqual(wanted.map(item => item.split('.')[0]!).sort());
+    for (const item of wanted) {
+      const signed = /^([\w-]+)\.(\w+)([<>])0$/u.exec(item);
+      if (!signed) continue;
+      const value = Number((ops.find(op => op.kind === signed[1]) as unknown as Record<string, number>)[signed[2]!]);
+      expect(signed[3] === '>' ? value > 0 : value < 0).toBe(true);
+    }
+  });
+
+  // Readings the table cannot hold: a marked area, the geometry readers, a part left out, and the answer to a
+  // request no area can serve, which must not send the person to mark one.
+  it('reaches the readers that read a request whole', () => {
+    expect(canDraftCreativeAssignmentInRegionV1('cut out the product to a new layer')).toBe(true);
+    expect(readStraightenIntentV1('its crooked')).toEqual({ kind: 'auto' });
+    expect(readCreativeAssignmentCompoundStepsV1('a bit brighter but keep the sky').exclusion?.target).toBe('non-sky');
+    for (const wording of ['get rid of the red eyes', 'make me smile', 'swap the sky for a sunset']) {
+      expect(describeCreativeAssignmentFallbackHintV1([{ support: 'needs-target', wording }])).not.toMatchObject({ reason: 'needs-area' });
+    }
+  });
 });
