@@ -862,6 +862,7 @@ async function runAutomationBatchUnlocked(
 
   for (const [index, file] of files.entries()) {
     guard?.assertActive();
+    let downloaded = false;
     const result = await withTransientImageDocument(file, async (lease): Promise<AutomationRunResult> => {
       const mutationAuthority = lease.mutationAuthority;
       if (!mutationAuthority) {
@@ -879,6 +880,7 @@ async function runAutomationBatchUnlocked(
       recipeGuard?.assertActive();
       const witnessBefore = runtime.editor.getDocumentWitness?.();
       const recipeResult = await runAutomationRecipeUnlocked(recipe, runtime, variables, recipeGuard, async (step) => {
+        if (step.artifact) downloaded = true;
         await stepObserver?.({ file, index, step });
       }, capturedLookPresets, projectTarget !== undefined, mutationAuthority);
       await projectTarget?.transientLeaseObserver?.onBeforeClose?.(lease);
@@ -908,11 +910,10 @@ async function runAutomationBatchUnlocked(
       if (savesOnly && !recipeResult.needsCheck && !changed) return { ...recipeResult, needsCheck: STEP_DOES_NOT_FIT_COPY.unchanged, leftAlone: true };
       return recipeResult;
     }, openOptions).catch((error: unknown): AutomationRunResult => {
-      // A per-photo refusal skips only this photo (even if an export step already downloaded a file) so
-      // the remaining photos still run and the end summary names which photo is missing and why.
+      // A step that fails after a file may have been downloaded stops the run. A refused save is caught above and skips only its photo.
       const leftAlone = error instanceof StepDoesNotFitPhotoError && savesOnly;
       const skipReason = leftAlone ? error.skipReason
-        : error instanceof TextureLimitError ? error.message : reasonLeftAlone(error);
+        : downloaded ? null : error instanceof TextureLimitError ? error.message : reasonLeftAlone(error);
       if (skipReason === null) throw error;
       guard?.assertActive();
       return { needsCheck: skipReason, ...(leftAlone ? { leftAlone } : {}), documentName: file.name, exportFiles: [], notes: [skipReason],
