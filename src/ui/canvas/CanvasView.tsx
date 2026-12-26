@@ -258,7 +258,7 @@ import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documen
 import { subscribeLibraryProjectRefresh, useLibraryStore } from '@/state/libraryStore';
 import { isCompositeChannelView, type MaskFill } from '@/model/EditorValueTypes';
 import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
-import { documentIsBeingWritten, documentShowsUnsaved, documentTabHasUnsavedWork, noteSaveLeftMaskOut, recordDocumentWriting, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
+import { documentIsBeingWritten, documentShowsUnsaved, documentTabHasUnsavedWork, noteStoredVersion, recordDocumentWriting, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { canSaveCurrentDocumentInHub, saveCurrentDocument, saveLinkedProjectDocument, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import {
   clearHubOpenTransitionFrame,
@@ -7452,7 +7452,7 @@ export function CanvasView() {
     snapshotRgbaToMask,
   });
   const photoAtSave = usePhotoAtSave({ activeDocumentTabIdRef, compositorRef, hasDocument: document !== null,
-    noteMaskLeftOut: noteSaveLeftMaskOut, showToast, sourceDocumentEditIsActive });
+    noteStoredVersion, showToast, sourceDocumentEditIsActive });
   const projectSavePorts = useMemo(() => ({ captureLibrarySnapshot, capturePhotoAtSave: photoAtSave, snapshotComposite, showToast,
     saveProject: projectSaveFeedback.save, readProjectSaveDestination }),
   [captureLibrarySnapshot, photoAtSave, snapshotComposite, showToast, projectSaveFeedback.save, readProjectSaveDestination]);

@@ -16,10 +16,14 @@
 
 import type { ReadbackPixels } from '@/engine/Compositor';
 import type { Document } from '@/model/Document';
+import { layerSourceSize } from '@/model/Layer';
+import type { SavedSelection } from '@/model/SavedSelection';
 import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
+import { packDeepHalfPixelsAsRgba8, unpackDeepHalfPixelsFromRgba8 } from './deepHalfPixelPack';
+import { readProjectDeepRasterAsset } from '@/lib/project/deepRasterArchive';
 import {
   createGimpshopArchive,
   documentWithProjectSelection,
@@ -98,8 +102,10 @@ export interface SyncArchiveToSnapshotOptions {
  */
 export interface SyncArchiveSnapshot {
   document: Document;
+  savedSelections?: readonly SavedSelection[];
   composite: PixelBuffer;
   layerPixels: Map<string, PixelBuffer>;
+  layerDeepPixels?: Map<string, PixelBuffer>;
   maskPixels: Map<string, PixelBuffer>;
 }
 
@@ -117,7 +123,9 @@ function toReadbackPixels(pixels: PixelBuffer): ReadbackPixels {
  * Packs a rehydrated snapshot into a backup `.gimpshop` archive with a
  * `composite.png` entry. Throws a descriptive error when the resulting archive
  * exceeds {@link MAX_SYNC_OBJECT_BYTES} so the caller can skip the document with
- * a visible notice.
+ * a visible notice. The 16-bit copies, then the saved selections, are left out
+ * first, whether they are too large or cannot be packed: a photo is never
+ * refused for what earlier backups did not hold.
  */
 export async function snapshotToSyncArchive(
   snapshot: LoadedProjectDocumentSnapshot,
@@ -125,22 +133,36 @@ export async function snapshotToSyncArchive(
 ): Promise<Uint8Array> {
   const { document, composite, layerPixels, maskPixels } = snapshot;
 
-  const archive = await createGimpshopArchive({
-    document,
-    viewport: { ...DEFAULT_SYNC_VIEWPORT },
-    readLayerPixels: (layer) => {
-      const pixels = layerPixels.get(layer.id);
-      return pixels ? toReadbackPixels(pixels) : null;
-    },
-    readMaskPixels: (layer) => {
-      const pixels = maskPixels.get(layer.id);
-      return pixels ? toReadbackPixels(pixels) : null;
-    },
-    compositePixels: toReadbackPixels(composite),
-    ...(options.encodePixels ? { encodePixels: options.encodePixels } : {}),
-  });
+  const pack = ({ layerDeepPixels, savedSelections }: Pick<LoadedProjectDocumentSnapshot, 'layerDeepPixels' | 'savedSelections'>) => (
+    createGimpshopArchive({
+      document,
+      viewport: { ...DEFAULT_SYNC_VIEWPORT },
+      ...(savedSelections?.length ? { savedSelections } : {}),
+      readLayerPixels: (layer) => {
+        const pixels = layerPixels.get(layer.id);
+        return pixels ? toReadbackPixels(pixels) : null;
+      },
+      readLayerDeepPixels: (layer) => {
+        const packed = layerDeepPixels?.get(layer.id);
+        const { w, h } = layerSourceSize(layer);
+        const half = packed ? unpackDeepHalfPixelsFromRgba8(packed, w, h) : null;
+        return half && { ...half, format: 'rgba16f-half' };
+      },
+      readMaskPixels: (layer) => {
+        const pixels = maskPixels.get(layer.id);
+        return pixels ? toReadbackPixels(pixels) : null;
+      },
+      compositePixels: toReadbackPixels(composite),
+      ...(options.encodePixels ? { encodePixels: options.encodePixels } : {}),
+    }));
 
   const maxObjectBytes = options.maxObjectBytes ?? MAX_SYNC_OBJECT_BYTES;
+  const { layerDeepPixels, savedSelections } = snapshot;
+  for (const extras of [...(layerDeepPixels ? [snapshot] : []), ...(savedSelections?.length ? [{ savedSelections }] : [])]) {
+    const archive = await pack(extras).catch(() => null);
+    if (archive && archive.byteLength <= maxObjectBytes) return archive;
+  }
+  const archive = await pack({});
 
   if (archive.byteLength > maxObjectBytes) {
     throw new SyncArchiveTooLargeError(archive.byteLength, maxObjectBytes);
@@ -170,6 +192,7 @@ export async function syncArchiveToSnapshot(
   const composite = await decodeRequiredComposite(parsed, decode);
 
   const layerPixels = new Map<string, PixelBuffer>();
+  const layerDeepPixels = new Map<string, PixelBuffer>();
   const maskPixels = new Map<string, PixelBuffer>();
 
   for (const layer of parsed.manifest.layers) {
@@ -177,6 +200,13 @@ export async function syncArchiveToSnapshot(
 
     if (rasterBytes) {
       layerPixels.set(layer.id, await decode(rasterBytes));
+    }
+
+    if (layer.deepRasterAsset) {
+      const deep = readProjectDeepRasterAsset(parsed, layer.deepRasterAsset);
+      if (deep.format === 'rgba16f-half') {
+        layerDeepPixels.set(layer.id, packDeepHalfPixelsAsRgba8(deep));
+      }
     }
 
     const maskBytes = layer.maskAsset ? parsed.files[layer.maskAsset] : undefined;
@@ -190,8 +220,10 @@ export async function syncArchiveToSnapshot(
 
   return {
     document: documentWithProjectSelection(parsed.document, parsed.manifest, selection),
+    ...(parsed.savedSelections.length > 0 ? { savedSelections: parsed.savedSelections } : {}),
     composite,
     layerPixels,
+    ...(layerDeepPixels.size > 0 ? { layerDeepPixels } : {}),
     maskPixels,
   };
 }

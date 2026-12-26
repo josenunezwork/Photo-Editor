@@ -11,14 +11,13 @@ import { EMPTY_SAVED_SELECTIONS, type SavedSelection } from '@/model/SavedSelect
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore, type EditorDocumentSession } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { recordProjectCollectionSave } from '@/ui/projects/projectCollectionSaveState';
+import { noteStoredVersion, recordProjectCollectionSave } from '@/ui/projects/projectCollectionSaveState';
 import { useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
 
-// A Library editable snapshot stores the document and its layer/mask pixels, but
-// no named selections and no viewport (captureLibrarySnapshot ->
-// saveProjectDocumentSnapshot*). The recovery checkpoint is the only copy of a
-// named selection, so a Library save covers a checkpoint only while the tab has
-// no named selections; otherwise the checkpoint stays and keeps being written.
+// The capture of a Library version notes which named selections it holds. Until
+// it has said so, the recovery checkpoint counts as their only copy: a Library
+// save then covers a checkpoint only while the tab has no named selections;
+// otherwise the checkpoint stays and keeps being written.
 
 beforeEach(() => {
   vi.stubGlobal('indexedDB', new IDBFactory());
@@ -86,6 +85,21 @@ it('a named selection saved while the Library save is in flight is still written
   await expect(writeCheckpoint(document, entries)).resolves.toMatchObject({ status: 'saved' });
 
   await expect(storedSelectionNames()).resolves.toEqual(['Sky']);
+});
+
+it('a Library save that holds the named selections clears the checkpoint, until another one is saved', async () => {
+  const document = createBlankDocument(8, 8, 'Photo');
+  const entries = sky();
+  openLibraryTab(document, entries);
+  await expect(writeCheckpoint(document, entries)).resolves.toMatchObject({ status: 'saved' });
+
+  noteStoredVersion(document, { savedSelections: entries });
+  await librarySaveLands(document);
+  await expect(writeCheckpoint(document, entries)).resolves.toMatchObject({ status: 'unchanged' });
+  await expect(storedSelectionNames()).resolves.toBe('deleted');
+
+  await expect(writeCheckpoint(document, [...entries, { ...entries[0]!, id: 'sel-2', name: 'Sea' }])).resolves.toMatchObject({ status: 'saved' });
+  await expect(storedSelectionNames()).resolves.toEqual(['Sky', 'Sea']);
 });
 
 it('with no named selections a Library save still clears the checkpoint and skips the departure write', async () => {

@@ -14,6 +14,8 @@ const io = vi.hoisted(() => ({
   throwPrepare: false,
   shades: { now: 0, earlier: 0, beforeAveraging: 0 },
   endedAt: 0,
+  bitDepth: undefined as 16 | undefined,
+  savedSelections: undefined as unknown[] | undefined,
 }));
 const pixels = (shade = 0) => ({ width: 1, height: 1, data: Uint8Array.of(shade, 0, 0, 0) });
 vi.mock('@/engine/Compositor', () => ({
@@ -62,7 +64,8 @@ vi.mock('@/lib/image/decodeWorkerClient', () => ({ unpackDecodedImageSurface: vi
 vi.mock('@/lib/library/projectDocuments', () => ({
   estimateProjectSnapshotBytes: () => 0, MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES: 1, PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID: 'composite',
   listProjectSnapshotCasHashes: () => io.listCasHashes(),
-  loadProjectDocumentSnapshotHeader: async () => ({ document: { id: 'doc', name: 'Photo', revision: 1, selection: null, layers: [] },
+  loadProjectDocumentSnapshotHeader: async () => ({ savedSelections: io.savedSelections,
+    document: { id: 'doc', name: 'Photo', revision: 1, selection: null, layers: [], bitDepth: io.bitDepth },
     layerSourceResourceIds: new Map(), layerMaskResourceIds: new Map() }),
   loadProjectDocumentSnapshotResource: async () => pixels(),
   prepareProjectDocumentSnapshot: () => {
@@ -140,6 +143,20 @@ it('keeps the rest of its answer as before: the same fields beside the new one',
   expect(fullSize).toBeDefined();
   expect(Object.keys(rest).sort()).toEqual(['candidateId', 'jobId', 'ordinal', 'originalSnapshot', 'payloadDigest', 'rasterPayloadDigest',
     'snapshot', 'thumbnail', ...('timings' in rest ? ['timings'] : [])].sort());
+});
+
+it('leaves a 16-bit photo, and one with named selections, to the editor, which keeps them', async () => {
+  try {
+    io.bitDepth = 16;
+    expect(await keep()).toBeNull();
+    io.posted = [];
+    io.bitDepth = undefined;
+    io.savedSelections = [{ name: 'Sky' }];
+    expect(await keep()).toBeNull();
+  } finally {
+    io.bitDepth = undefined;
+    io.savedSelections = undefined;
+  }
 });
 
 it('lists CAS hashes once across multiple keeps in one worker lifetime and invalidates the cache on error', async () => {

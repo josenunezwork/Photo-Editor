@@ -131,7 +131,7 @@ import {
   retireRecentCapture,
 } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import { useLibraryStore } from '@/state/libraryStore';
-import { documentTabHasUnsavedWork, noteSaveLeftMaskOut, readProjectCollectionSave, recordDocumentWriting, recordLinkedProjectSaveAttempt, recordProjectCollectionSave, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
+import { documentTabHasUnsavedWork, noteStoredVersion, readProjectCollectionSave, recordDocumentWriting, recordLinkedProjectSaveAttempt, recordProjectCollectionSave, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { detachedProjectPhotos, getProjectDocumentLink, projectDocumentsAtOpen, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { pendingPhotoSave, readLinkedProjectSaveTarget, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
@@ -153,7 +153,7 @@ import { showMissingAreaNotice } from './missingAreaNotice';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { SavedSelection } from '@/model/SavedSelection';
 import type { EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
-import { ensureSnapshotMaskLayerResource, uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydration';
+import { ensureSnapshotMaskLayerResource, hydratedSnapshotDocument, uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydration';
 import { folderScanDepthNotice, folderScanLimitNotice, folderScanUnreadableSubfoldersNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import { HUB_FOLDER_MATCH_COPY } from '@/ui/hub/hubFolderMatchCopy';
 import { dropFolderScanOptions, hubDropRoutesToProject, requestDropProject } from '@/ui/hub/hubDropProject';
@@ -382,17 +382,18 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const { document, savedSelections } = liveTabDocument(tab.id);
       // A tab still opening is already active while the editor holds the photo being left: that save is not this tab's.
       if (!document || tab.session?.document?.id !== document.id) continue;
+      const save = readProjectCollectionSave(document, projects);
       // A tab whose file was emptied already has a savepoint for this document, one that no longer counts.
-      if ((hasRecoverySavepoint(tab.id, document) && !recoveryCopyIsHeld(tab.id)) || !readProjectCollectionSave(document, projects)) continue;
-      // A Library snapshot stores no named selections: while the tab has any,
-      // the checkpoint stays (and keeps being written) as their only copy. So it does for 16-bit values: a project
-      // version holds 8.
-      const storesDepth = document.bitDepth !== 16;
-      noteRecoverySavepoint(tab.id, document, {
-        storesSavedSelections: false,
-        stillSaved: () => storesDepth && readProjectCollectionSave(document, useLibraryStore.getState().projects) !== null,
-      });
-      if (storesDepth && !savedSelections?.length) releaseRecoveryCopy(tab.id, 'file-lost');
+      if ((hasRecoverySavepoint(tab.id, document) && !recoveryCopyIsHeld(tab.id)) || !save) continue;
+      // While the version lacks the named selections, or holds 8 bits of a 16-bit photo, the checkpoint stays (and
+      // keeps being written) as their only copy.
+      const stillSaved = () => {
+        const stands = readProjectCollectionSave(document, useLibraryStore.getState().projects);
+        return stands !== null && (document.bitDepth !== 16 || stands.storedDepth === 16);
+      };
+      const stored = save.savedSelections;
+      noteRecoverySavepoint(tab.id, document, { savedSelections: stored, storesSavedSelections: stored !== undefined, stillSaved });
+      if (stillSaved() && (stored ? stored === savedSelections : !savedSelections?.length)) releaseRecoveryCopy(tab.id, 'file-lost');
       void cleanupRecoveryCheckpoint(tab.id, null, tabStillShowsItsSave(tab.id));
     }
   }, [documentTabsRef, liveTabDocument, tabStillShowsItsSave]);
@@ -3758,13 +3759,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         assertSource();
         return pixels;
       };
+      const exportSavedSelections = initial.savedSelectionsForDocument(sourceDocument.id);
       let encoded: { data: Uint8Array | Blob; page?: { width: number; height: number }; fileName: string; mimeType: string; fidelity: 'full' | 'lossy'; warnings: readonly LayeredExportWarning[]; warningSummary: string | null };
       if (mode === 'photoshop') {
         const photoshop = await loadPhotoshop();
         assertSource();
         let result: ReturnType<typeof photoshop.createPhotoshopDocument>;
         try {
-          result = photoshop.createPhotoshopDocument({ document: sourceDocument, readLayerPixels, readMaskPixels, readMergedPixels,
+          result = photoshop.createPhotoshopDocument({ document: sourceDocument, readLayerPixels, readMaskPixels, readMergedPixels, savedSelections: exportSavedSelections,
             drawLayer: (part) => {
               assertSource();
               compositor.invalidate();
@@ -3779,13 +3781,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           mimeType: photoshop.PHOTOSHOP_MIME_TYPE, fidelity: result.fidelity, warnings: result.warnings, warningSummary: photoshop.photoshopWarningSummary(result.warnings) };
       } else if (mode === 'svg') {
         const { svgLayeredFile } = await import('./svgLayeredFile');
-        encoded = await svgLayeredFile(sourceDocument, selectedLayersOnly ? new Set(initial.selectedLayerIds) : undefined, requestedFileName, { assertSource, compositor });
+        encoded = await svgLayeredFile(sourceDocument, selectedLayersOnly ? new Set(initial.selectedLayerIds) : undefined, requestedFileName, { assertSource, compositor, savedSelections: exportSavedSelections });
       } else {
         const openRaster = await import('@/lib/project/openRaster');
         assertSource();
         const result = mode === 'flattened-openraster'
-          ? await openRaster.createFlattenedOpenRasterArchive({ document: sourceDocument, readMergedPixels })
-          : await openRaster.createOpenRasterArchive({ document: sourceDocument, readLayerPixels, readMergedPixels });
+          ? await openRaster.createFlattenedOpenRasterArchive({ document: sourceDocument, readMergedPixels, savedSelections: exportSavedSelections })
+          : await openRaster.createOpenRasterArchive({ document: sourceDocument, readLayerPixels, readMergedPixels, savedSelections: exportSavedSelections });
         const requestedBaseName = requestedFileName?.trim().replace(/(?:\.ora)+$/i, '');
         const fileName = mode === 'flattened-openraster'
           ? `${sanitizeFileName(requestedBaseName || `${sourceDocument.name || 'Untitled'}-flattened`)}.ora`
@@ -4512,7 +4514,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     if (!librarySnapshotIdentityMatches(currentDocument, capturedDocument, request)) {
       throw new Error('The photo changed before it could be added. Review it and try again.');
     }
-    return captureOpenPhoto(capturedDocument, { compositor, fidelity, noteMaskLeftOut: noteSaveLeftMaskOut, ownedFresh: request.ownedFresh === true,
+    return captureOpenPhoto(capturedDocument, { compositor, fidelity, noteStoredVersion, ownedFresh: request.ownedFresh === true,
       showToast, tabId: activeDocumentTabIdRef.current,
       isCurrent: () => librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request) });
   }, [activeDocumentTabIdRef, compositorRef, librarySnapshotIdentityMatches, showToast]);
@@ -4586,34 +4588,37 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
       try {
         assertDocumentFitsTextureLimit(savedHeader.document, compositor.caps.maxTextureSize);
-        await uploadSnapshotLayers(compositor, savedHeader, { ...runtimeProject, document: runtimeDocument },
+        const uploadResult = await uploadSnapshotLayers(compositor, savedHeader, { ...runtimeProject, document: runtimeDocument },
           (resourceId) => loadProjectDocumentSnapshotResource(tileDocumentId, resourceId),
           { assertSize: assertSnapshotResourcePixels, toMask: snapshotRgbaToMask },
           (layerId) => { createdResourceIds.add(layerId); });
         refuseCancelledOpening(transitionToken);
+        const hydratedDocument = hydratedSnapshotDocument(runtimeDocument, uploadResult);
 
-        if (runtimeDocument.selection) {
+        if (hydratedDocument.selection) {
           if (
-            runtimeDocument.selection.width !== runtimeDocument.width
-            || runtimeDocument.selection.height !== runtimeDocument.height
+            hydratedDocument.selection.width !== hydratedDocument.width
+            || hydratedDocument.selection.height !== hydratedDocument.height
           ) {
             throw new Error('Library snapshot is corrupt: selection dimensions do not match its document.');
           }
           compositor.resources.updateSelectionTexture(
-            runtimeDocument.selection.width,
-            runtimeDocument.selection.height,
-            runtimeDocument.selection.data,
+            hydratedDocument.selection.width,
+            hydratedDocument.selection.height,
+            hydratedDocument.selection.data,
           );
         } else {
-          compositor.resources.updateSelectionTexture(runtimeDocument.width, runtimeDocument.height, null);
+          compositor.resources.updateSelectionTexture(hydratedDocument.width, hydratedDocument.height, null);
         }
         if (!tabOptions.retainBusyOnSuccess && !tabOptions.executionGateAlreadyOwned) {
-          flushSync(() => announceAskPhotoOpened(runtimeDocument.id));
+          flushSync(() => announceAskPhotoOpened(hydratedDocument.id));
         }
-        recordOpenedLayers(runtimeDocument.id, runtimeDocument.layers, { kind: 'version', tileDocumentId });
-        setLoadedDocument(runtimeDocument, { dirty: false, savedProjectName: null, transitionToken });
+        recordOpenedLayers(hydratedDocument.id, hydratedDocument.layers, { kind: 'version', tileDocumentId });
+        setLoadedDocument(hydratedDocument, { dirty: false, savedProjectName: null, transitionToken, initialSavedSelections: savedHeader.savedSelections });
         compositor.invalidate();
-        showMissingAreaNotice(runtimeDocument, runtimeDocument.id, showToast);
+        if (uploadResult.deviceEditsIn8Bit) showToast(DOCUMENT_DEPTH_COPY.deviceEditsIn8Bit, 'info');
+        else if (uploadResult.unusableDepthLayers > 0) showToast(DOCUMENT_DEPTH_COPY.depthUnusable(uploadResult.unusableDepthLayers), 'info');
+        showMissingAreaNotice(hydratedDocument, hydratedDocument.id, showToast);
       } catch (error) {
         failureReason = fileOpenFailure(error, failureReason);
         for (const resourceId of createdResourceIds) {

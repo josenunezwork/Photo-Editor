@@ -54,10 +54,10 @@ Click the button at the top right:
 ## Back up a project online
 
 At the bottom of a project, **Cloud backup ▸ Back up this project to your account** sends that one project to the service: its
-name, notes and color, the names, ratings and small previews of its photos, and the photos saved in it (up to 50 MB each). It
-is off until you turn it on, for each project separately. A project with more than 64 photos cannot be backed up. Of a photo
-that is only linked from your disk, just the name, rating and small preview go along. Earlier versions and unsaved work stay
-here. When two computers change the same project, the later one wins.
+name, notes and color, the names, ratings and small previews of its photos, and the photos saved in it (up to 50 MB each; a
+16-bit photo over that goes along in 8 bits). It is off until you turn it on, for each project separately. A project with more
+than 64 photos cannot be backed up. Of a photo that is only linked from your disk, just the name, rating and small preview go
+along. Earlier versions and unsaved work stay here. When two computers change the same project, the later one wins.
 If a backup cannot finish, the backup stays on and the project says since when it is not backed up and why, with **Try Again**;
 after a lost connection it also tries again by itself, waiting longer each time.
 

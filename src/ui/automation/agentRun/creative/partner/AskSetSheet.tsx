@@ -4,6 +4,7 @@ import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/pro
 import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 import type { Document } from '@/model/Document';
 import { useLibraryStore } from '@/state/libraryStore';
+import { readProjectCollectionSaveReceipt } from '@/ui/projects/projectCollectionSaveState';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { unseenLossNotes } from '@/ui/projects/projectDocumentLinkState';
 import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
@@ -226,7 +227,8 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
               throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.keep, document.width * document.height * 4) ?? error;
             }
             // The save's own notice is behind this sheet.
-            const lost = unseenLossNotes(document).join(' ');
+            const keptDepth = readProjectCollectionSaveReceipt(document, projectId, ref.id)?.storedDepth === 16;
+            const lost = unseenLossNotes(document, keptDepth).join(' ');
             if (lost) setTargets(current => current.map(item => item.id === target.id ? { ...item, reason: lost } : item));
           } finally {
             editor.releaseDocumentIsolation(token, () => useEditorStore.getState().document === expected

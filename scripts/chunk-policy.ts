@@ -100,6 +100,7 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/lib/library/libraryVersionActions.ts',
   'src/lib/library/projectDocuments.ts',
   'src/lib/library/projectPhotoOpenLock.ts',
+  'src/lib/library/projectSnapshotExtras.ts',
   'src/lib/library/projectStats.ts',
   'src/lib/library/storageUsage.ts',
   'src/lib/library/thumbnailSizing.ts',
@@ -248,13 +249,6 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/lib/shell/statusBarFacts.ts',
     'src/ui/layout/StatusPopovers.tsx',
     'src/ui/layout/toolGestureRows.ts',
-  ],
-  'menu-rare-layered-export': [
-    'src/ui/dialogs/LayeredExportDialog.tsx',
-    'src/ui/dialogs/LayeredExportReportComparison.tsx',
-    'src/ui/dialogs/layeredExportCopy.ts',
-    'src/ui/dialogs/layeredExportReportReference.ts',
-    'src/ui/dialogs/useLayeredExportWorkflow.ts',
   ],
   // The top bar holds the seat; the picture in it arrives after the photo.
   'menu-rare-drag-out': [
@@ -440,6 +434,8 @@ const STRAY_SOURCE_HOMES = [
   ['menu-rare-photo-measurements', 'src/lib/bilinearResample.ts'],
   ['project-methods', 'src/lib/automation/project/decide/index.ts'],
   ['promptSegmentation.worker', 'src/lib/segmentation/photoWholes.ts'],
+  // Not on demand: a photo is opened and saved with it, by the page and by the projects' code.
+  ['worker-codec-core', 'src/lib/library/deepHalfPixelPack.ts'],
 ] as const;
 
 /** The automation host's pins and the background features', ready for `MANUAL_CHUNK_SOURCE_PINS` in vite.config.ts. */
@@ -1268,6 +1264,8 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/ExportDialog.tsx',
   'src/ui/dialogs/ExportMetadataSection.tsx',
   'src/ui/dialogs/ExportAiMark.tsx',
+  'src/lib/project/tiffExportLoss.ts',
+  'src/ui/dialogs/TiffExportLossNotice.tsx',
   'src/ui/dialogs/exportScopeFallback.ts',
   'src/ui/dialogs/ExportPreviewToolbar.tsx',
   'src/ui/dialogs/ExportPreviewViewport.tsx',

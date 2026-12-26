@@ -6115,6 +6115,21 @@ export class Compositor {
     }));
   }
 
+  /**
+   * As {@link readLayerHalfPixelsAsync} for the whole layer, with every strip handed to the graphics card before this
+   * returns: painting on, or freeing the layer, cannot change what is read.
+   */
+  async readLayerHalfPixelsAtOnce(layer: Layer): Promise<HalfLayerPixels | null> {
+    const source = this.halfLayerSource(layer);
+    if (!source) return null;
+    // Without the texture's change counter the read never pauses between strips, and a later stroke does not refuse it.
+    const { handle, width, height, internalFormat, format, type } = source.texture;
+    const texture = { handle, width, height, internalFormat, format, type };
+    return this.trackTransientGpuOp(async () => ({
+      width, height, data: await readHalfColorTopDownAsync(this.gl, texture, { x: 0, y: 0, w: width, h: height }),
+    }));
+  }
+
   private halfLayerSource(layer: Layer): { texture: Texture; w: number; h: number } | null {
     if (this.disposed || this.isContextLost() || layer.type !== 'raster') return null;
     const texture = this.resources.getTexture(layer.id);

@@ -1,15 +1,15 @@
 {
-  "base": "c259d6757c5298ef9cd903e64e62ec43c057386245e72eea59eb56d03e08e2bf",
-  "result": "59cd975cf34ca953ad512bba212dc148725e59e69e44e82079b592d8a8353fe4",
+  "base": "59cd975cf34ca953ad512bba212dc148725e59e69e44e82079b592d8a8353fe4",
+  "result": "6280b46a0695ec774ab45c76b59b56f9feec747cc5a924147c6dfad420600afc",
   "declarations": [
     {
-      "lane": "neon4",
+      "lane": "mb-u5-neon12",
       "files": [
-        "src/lib/automation/spatial/localSegmentation.ts",
-        "src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts"
+        "src/lib/library/projectDocuments.ts",
+        "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the human-reviewed 'sky-estimate' branch changed. Saved Looks, catalogue batch runs, and role methods call localSegmentation exclusively with kind 'subject' (never 'sky-estimate'); for 'subject', 'background', and 'skin', upscaleProbability emits strictly 0 or 255, so selectedCount (>=128) and hasAnyCoverage (>0) produce bit-for-bit identical masks, digests, and refusals (verified by localSegmentation.test.ts and localSegmentationRuntime.test.ts)."
+      "reason": "A Look reads one thing of a stored photo, its 8-bit composite, through loadProjectDocumentSnapshotResource, which is unchanged, as is what is written there. The new 16-bit copies and saved selections are separate resources and fields that no Look reads. estimateProjectSnapshotBytes and its limit, which choose the size of a shadow, are unchanged and leave the 16-bit copies out. The Keep worker only hands photos that hold 16 bits or saved selections to the editor's route, which builds the result with the same buildProjectMethodResources from the same candidate. Seen in the browser, this build beside the live one: the suggested Look on a cut-out 16-bit photo with a saved selection and on two 8-bit photos made three ready drafts in both, and the three kept pictures are byte for byte equal."
     }
   ]
 }

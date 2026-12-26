@@ -15,7 +15,7 @@ export const DRIVE_LIMITS = {
   /** Size of a finished PSD. */
   'psd-output': { module: 'src/lib/project/photoshop.ts', constant: 'MAX_PHOTOSHOP_FILE_BYTES' },
   /** One photo's saved copy. */
-  'photo-record': { module: 'src/lib/library/projectDocuments.ts', constant: 'MAX_PROJECT_SNAPSHOT_RECORD_BYTES' },
+  'photo-record': { module: 'src/lib/library/projectSnapshotLimits.ts', constant: 'MAX_PROJECT_SNAPSHOT_RECORD_BYTES' },
   /** One project's saved details. */
   'project-details': { module: 'src/lib/library/libraryRecordGuards.ts', constant: 'MAX_LIBRARY_PROJECT_BYTES' },
 } as const satisfies Record<string, { module: string; constant: string }>;

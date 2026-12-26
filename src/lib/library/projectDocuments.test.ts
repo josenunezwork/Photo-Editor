@@ -301,13 +301,140 @@ describe('project document snapshots', () => {
     expect(loaded?.maskPixels.has(background.id)).toBe(false);
   });
 
-  it('gives back an 8-bit document, since a project version holds 8-bit pixels', async () => {
+  it('gives back an 8-bit document from a version of a 16-bit photo that holds only 8-bit pixels', async () => {
     const { document, composite, sources, masks } = twoLayerDocument();
     const tileDocumentId = await saveProjectDocumentSnapshot({
       document: { ...document, bitDepth: 16 }, composite,
       readLayerPixels: (layer) => sources.get(layer.id) ?? null, readMaskPixels: (layer) => masks.get(layer.id) ?? null,
     });
     expect((await loadProjectDocumentSnapshot(tileDocumentId))?.document).not.toHaveProperty('bitDepth');
+  });
+
+  it('keeps the 16 bits and named selections of a photo, and falls back to its 8 bits', async () => {
+    const { packDeepHalfPixelsAsRgba8, unpackDeepHalfPixelsFromRgba8 } = await import('./deepHalfPixelPack');
+    const { createSelectionFromMask } = await import('@/model/Selection');
+    const { createSavedSelection } = await import('@/model/SavedSelection');
+    const { document, background, overlay, composite, sources, masks } = twoLayerDocument();
+    const makeHalf = (w: number, h: number, seed: number) => {
+      const data = new Uint16Array(w * h * 4);
+      for (let i = 0; i < data.length; i += 4) {
+        data[i] = 0x3555 + seed;
+        data[i + 1] = 0x3666;
+        data[i + 2] = 0x3777;
+        data[i + 3] = 0x3c00;
+      }
+      return { width: w, height: h, data };
+    };
+    const deepById = new Map([
+      [background.id, makeHalf(background.sourceSize.w, background.sourceSize.h, 1)],
+      [overlay.id, makeHalf(overlay.sourceSize.w, overlay.sourceSize.h, 2)],
+    ]);
+    const bgHalf = deepById.get(background.id)!;
+    const mask = new Float32Array(document.width * document.height).fill(1);
+    const savedSel = createSavedSelection({ id: 'sel-1', name: 'Subject', selection: createSelectionFromMask(document.width, document.height, mask, 2) })!;
+    const saved = await saveProjectDocumentSnapshotDetailed({
+      document: { ...document, bitDepth: 16 },
+      savedSelections: [savedSel],
+      fidelity: 'editable',
+      composite,
+      readLayerPixels: (layer) => sources.get(layer.id) ?? null,
+      readLayerDeepPixels: (layer) => {
+        const half = deepById.get(layer.id);
+        return half ? packDeepHalfPixelsAsRgba8(half) : null;
+      },
+      readMaskPixels: (layer) => masks.get(layer.id) ?? null,
+    });
+    expect(saved.storedDepth).toBe(16);
+    const header = await loadProjectDocumentSnapshotHeader(saved.tileDocumentId);
+    expect(header?.document.bitDepth).toBe(16);
+    expect(header?.savedSelections?.map((s) => s.name)).toEqual(['Subject']);
+    const bgDeepId = header?.layerDeepResourceIds?.get(background.id);
+    expect(bgDeepId).toBeTruthy();
+    const deepBuf = await loadProjectDocumentSnapshotResource(saved.tileDocumentId, bgDeepId!);
+    const unpacked = deepBuf ? unpackDeepHalfPixelsFromRgba8(deepBuf, background.sourceSize.w, background.sourceSize.h) : null;
+    expect(unpacked?.data).toEqual(bgHalf.data);
+    const loaded = await loadProjectDocumentSnapshot(saved.tileDocumentId, Infinity);
+    expect(loaded?.document.bitDepth).toBe(16);
+    expect(loaded?.savedSelections?.map((s) => s.name)).toEqual(['Subject']);
+    expect(loaded?.layerDeepPixels?.get(background.id)?.data).toEqual(packDeepHalfPixelsAsRgba8(bgHalf).data);
+
+    // Two layers of 6 × 4 pixels take 384 bytes in 16 bits: with less room for them, or once one is gone, the photo is its 8-bit self.
+    const inEightBits = async (maxDeepBytes?: number) => {
+      const eight = await loadProjectDocumentSnapshot(saved.tileDocumentId, maxDeepBytes);
+      expect(eight?.document).not.toHaveProperty('bitDepth');
+      expect(eight?.layerDeepPixels).toBeUndefined();
+      expect(eight?.layerPixels.get(background.id)?.data).toEqual(sources.get(background.id)?.data);
+      expect(eight?.savedSelections).toHaveLength(1);
+    };
+    await inEightBits();
+    await inEightBits(383);
+    const store = new IndexedDbTileStore({ databaseName: 'gimpshop-library-tiles' });
+    // A 16-bit copy is stored twice as wide as its layer.
+    const contentHash = [...await store.listCasResourceHashes()].find((hash) => hash.startsWith('rgba8:12x4:'))!;
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open('gimpshop-library-tiles', 2);
+      request.onsuccess = () => resolve(request.result);
+    });
+    await new Promise<void>((resolve) => {
+      const removal = db.transaction('tiles', 'readwrite').objectStore('tiles').delete(`__cas__:${contentHash}`);
+      removal.onsuccess = () => resolve();
+    });
+    db.close();
+    await inEightBits(Infinity);
+  });
+
+  it('opens a version whose document says 16 bits without the mark that its pixels do as the 8 bits it holds', async () => {
+    const { document, background, overlay, composite, sources, masks } = twoLayerDocument();
+    await storeRawSnapshot('says-16', { ...document, bitDepth: 16 }, new Map([
+      [PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID, composite],
+      ...[background, overlay].map(({ id }) => [projectSnapshotLayerSourceResourceId(id), sources.get(id)!] as const),
+      [projectSnapshotLayerMaskResourceId(overlay.id), masks.get(overlay.id)!],
+    ]), 'editable');
+    expect((await loadProjectDocumentSnapshotHeader('says-16'))?.document).not.toHaveProperty('bitDepth');
+    expect((await loadProjectDocumentSnapshot('says-16', Infinity))?.fidelity).toBe('editable');
+  });
+
+  it('never refuses a photo for its 16-bit copies, and stores them for every pixel layer or for none', async () => {
+    const { deepCopiesBytes, packDeepHalfPixelsAsRgba8 } = await import('./deepHalfPixelPack');
+    const layers24mp = Array.from({ length: 4 }, (_, index) => createRasterLayer({
+      id: `l-${index}`, name: `Layer ${index}`, width: 6000, height: 4000,
+    }));
+    const doc8 = createDocument({ name: 'Big8', width: 6000, height: 4000, layers: layers24mp, activeLayerId: layers24mp[0]!.id });
+    expect((await assessProjectSnapshotCapacity({ ...doc8, bitDepth: 16 }, 'editable')).decision).toBe('save-requested');
+    const eightBitBytes = estimateProjectSnapshotBytes(doc8, 'editable');
+    expect(deepCopiesBytes(layers24mp, eightBitBytes)).toBeNull();
+    expect(deepCopiesBytes(layers24mp.slice(1), eightBitBytes)).toBe(3 * 6000 * 4000 * 8);
+
+    const { document, background, composite, sources, masks } = twoLayerDocument();
+    const partialSaved = await saveProjectDocumentSnapshotDetailed({
+      document: { ...document, bitDepth: 16 },
+      fidelity: 'editable',
+      composite,
+      readLayerPixels: (layer) => sources.get(layer.id) ?? null,
+      readLayerDeepPixels: (layer) => (layer.id === background.id
+        ? packDeepHalfPixelsAsRgba8({ width: background.sourceSize.w, height: background.sourceSize.h, data: new Uint16Array(background.sourceSize.w * background.sourceSize.h * 4) })
+        : null),
+      readMaskPixels: (layer) => masks.get(layer.id) ?? null,
+    });
+    expect(partialSaved.storedDepth).toBeUndefined();
+    const partialHeader = await loadProjectDocumentSnapshotHeader(partialSaved.tileDocumentId);
+    expect(partialHeader?.document.bitDepth).toBeUndefined();
+    expect(partialHeader?.layerDeepResourceIds).toBeUndefined();
+
+    // Without a pixel layer there is nothing to copy, and the photo still edits in 16 bits.
+    const groupOnly = createDocument({
+      name: 'VectorOnly16', width: 6, height: 4, bitDepth: 16,
+      layers: [{ ...createRasterLayer({ id: 'grp', name: 'Group', width: 6, height: 4 }), type: 'group' }],
+      activeLayerId: 'grp',
+    });
+    const zeroSaved = await saveProjectDocumentSnapshotDetailed({
+      document: groupOnly,
+      fidelity: 'editable',
+      composite,
+      readLayerPixels: () => null,
+    });
+    expect(zeroSaved.storedDepth).toBe(16);
+    expect((await loadProjectDocumentSnapshotHeader(zeroSaved.tileDocumentId))?.document.bitDepth).toBe(16);
   });
 
   it('retains source bytes in editable snapshots and accounts for them once', async () => {

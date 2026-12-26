@@ -758,8 +758,12 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     const snapshot = await codec.syncArchiveToSnapshot(bytes);
     const saved = await snapshots.saveProjectDocumentSnapshotDetailed({
       document: snapshot.document,
+      ...(snapshot.savedSelections !== undefined ? { savedSelections: snapshot.savedSelections } : {}),
       composite: snapshot.composite,
       readLayerPixels: (layer) => snapshot.layerPixels.get(layer.id) ?? null,
+      ...(snapshot.layerDeepPixels?.size
+        ? { readLayerDeepPixels: (layer) => snapshot.layerDeepPixels?.get(layer.id) ?? null }
+        : {}),
       readMaskPixels: (layer) => snapshot.maskPixels.get(layer.id) ?? null,
     });
     const ref: LibraryDocumentRef = {
@@ -1703,8 +1707,12 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
         if (!ownerIsCurrent(owner, generation)) return;
         transfer.saved = await snapshots.saveProjectDocumentSnapshotDetailed({
           document: snapshot.document,
+          ...(snapshot.savedSelections !== undefined ? { savedSelections: snapshot.savedSelections } : {}),
           composite: snapshot.composite,
           readLayerPixels: (layer) => snapshot.layerPixels.get(layer.id) ?? null,
+          ...(snapshot.layerDeepPixels?.size
+            ? { readLayerDeepPixels: (layer) => snapshot.layerDeepPixels?.get(layer.id) ?? null }
+            : {}),
           readMaskPixels: (layer) => snapshot.maskPixels.get(layer.id) ?? null,
         });
         if (!ownerIsCurrent(owner, generation)) return;
