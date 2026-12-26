@@ -254,7 +254,8 @@ describe('AI result over the photo, under the site policy', () => {
     expect(seen.mean).toBeLessThan(0.6);
   }, 300_000);
 
-  it.each([[1, 1, -600, -400], [0.5, 2, 0, 0]])('a marked area at %sx, screen scale %s looks as the kept photo will', async (zoom, dpr, panX, panY) => {
+  // The last one starts between two screen pixels, as zooming about the pointer leaves it.
+  it.each([[1, 1, -600, -400], [0.5, 2, 0, 0], [0.5, 2, -300.25, -200.25]])('a marked area at %sx, screen scale %s looks as the kept photo will', async (zoom, dpr, panX, panY) => {
     exact(await compare(dpr, { picture: PHOTO_4MP, route: 'area', workspace: WORKSPACE, zoom, ...(panX || panY ? { pan: { x: panX, y: panY } } : {}) }));
   }, 300_000);
 

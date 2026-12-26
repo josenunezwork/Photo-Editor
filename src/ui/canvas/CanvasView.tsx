@@ -11,7 +11,7 @@ import { layerSetFrame, layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { copyShownPhoto } from './copyShownPhoto';
 import { layerCarryTakes, useLayerCarryActions } from './layerCarry';
 import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
-import { commitPlacedWords, edgesWithShape, selectShapeWithWords, undoPlacedWords, useWordsInShape } from './hooks/useWordsInShape';
+import { edgesWithShape, selectShapeWithWords, undoPlacedWords, useWordsInShape } from './hooks/useWordsInShape';
 import { commitInlineTextPlacement, draftCommitRequest, useInlineTextBox, useInlineTextFocus, useInlineTextHistoryPublication, useInlineTextStylePublication, useSettledInlineText } from './hooks/useInlineTextBox';
 import { useInlineTextExit } from './hooks/useInlineTextExit';
 import { ArrivingPhoto } from './overlay/ArrivingPhoto';
@@ -1504,7 +1504,7 @@ export function CanvasView() {
     compositorRef.current?.readCompositeRegionPixelsSrgb(target, rect) ?? null, [compositorRef]);
   const undoPlacedWordsRef = useRef<() => void>(() => undefined);
   const wordsInShape = useWordsInShape({ editRef: inlineTextEditRef, sessionRef: inlineTextDraftSessionRef, setEdit: setInlineTextEdit });
-  const { open: openWordsInShape, settle: settleWordsInShape } = wordsInShape;
+  const { commit: commitWordsInShape, open: openWordsInShape, settle: settleWordsInShape } = wordsInShape;
   const inlineTextBox = useInlineTextBox({
     editRef: inlineTextEditRef, inputRef: inlineTextAreaRef, sessionRef: inlineTextDraftSessionRef, setEdit: setInlineTextEdit,
     onStyleRefused: refuseInlineTextStyle, onUndoPlaced: () => undoPlacedWordsRef.current(), readUnder: readUnderNewText, words: wordsInShape,
@@ -4637,7 +4637,7 @@ export function CanvasView() {
     }
 
     const session = inlineTextDraftSessionRef.current;
-    const status = commitPlacedWords(edit, session?.current.currentText ?? edit.currentText) ? 'committed'
+    const status = commitWordsInShape(edit, session?.current.currentText ?? edit.currentText) ? 'committed'
       : beforeEdit.commitTextSplices(edit.layerId, draftCommitRequest(edit, layer, session));
     if (status !== 'committed' && status !== 'unchanged') {
       showInlineTextToast(textCommitRefusalMessage(status), 'error');
@@ -4648,7 +4648,7 @@ export function CanvasView() {
     selectShapeWithWords(edit.layerId);
     if (status === 'committed') noticeEmptied(edit.documentId, edit.layerId);
     return { kind: 'settled', status };
-  }, [leaveInlineText, noticeEmptied, setInlineTextEdit, settleInlineTextOnDocument, showInlineTextToast]);
+  }, [commitWordsInShape, leaveInlineText, noticeEmptied, setInlineTextEdit, settleInlineTextOnDocument, showInlineTextToast]);
   const commitInlineTextEdit = useCallback((): InlineTextEditSettlement => (
     // Composition can queue a commit before the Hub takes over the stage.
     useEditorStore.getState().hubOpen ? { kind: 'retained', status: 'hub-open' } : finishInlineTextEdit()

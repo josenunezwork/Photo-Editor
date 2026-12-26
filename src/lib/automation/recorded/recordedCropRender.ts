@@ -1,12 +1,15 @@
 /**
- * One photo under a recording's crops. Each crop leaves a frame, and a step is bound on the frame it was recorded on, so
- * a place or "the product" means what it meant then. It is drawn where the editor draws it: a look on the photo's own
- * layer over the whole photo, which goes on past a crop, and an adjustment layer over what the last crop leaves.
+ * One photo under a recording's crops and its size rule. Each crop leaves a frame, and a step is bound on the frame it
+ * was recorded on, so a place or "the product" means what it meant then. It is drawn where the editor draws it: a look on
+ * the photo's own layer over the whole photo, which goes on past a crop, and an adjustment layer over what the last crop
+ * leaves. A size rule comes after the crops.
  */
 
+import type { Rgb } from '@/lib/document/canvasFrame';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import { resampleFramingRgba } from '@/lib/marketplace/resample';
 import type { RecordedAutomationV1, RecordedStepV1 } from './recordedAutomationTypes';
-import type { RecordedCompiledPlanV1, RecordedPhotoBindingV1 } from './recordedCompile';
+import type { RecordedCompiledPlanV1, RecordedFramedPhotoV1, RecordedPhotoBindingV1 } from './recordedCompile';
 import { recordedCropOnV1, type RecordedCropPlaceV1 } from './recordedCrop';
 import { flattenOnto, isRecordedEffectStepV1, type RecordedRasterV1 } from './recordedDocumentRender';
 import { recordedHoldsOfV1, type RecordedReplayPlanV1 } from './recordedReplay';
@@ -52,10 +55,12 @@ const onPhotoLayer = (step: RecordedStepV1): boolean => !step.from.producer.ends
 function partsOf(automation: RecordedAutomationV1, cropIds: readonly string[]): RecordedPartV1[] {
   const last = cropIds.length;
   const groups = [0, last].flatMap((on) => [...cropIds, ''].map((_, frame) => ({ frame, on, steps: [] as RecordedStepV1[] })));
-  let frame = 0;
+  let frame = 0, isFramed = false;
   for (const step of automation.steps) {
+    // A frame step leaves a new photo, so a look after it lies over that one.
+    isFramed ||= step.kind === 'reframe';
     if (step.id === cropIds[frame]) frame += 1;
-    else groups[(onPhotoLayer(step) ? 0 : last + 1) + frame]!.steps.push(step);
+    else groups[(onPhotoLayer(step) && !isFramed ? 0 : last + 1) + frame]!.steps.push(step);
   }
   return groups.flatMap(({ steps, ...at }, index) => {
     // People and products are counted on the photo itself, once.
@@ -111,6 +116,36 @@ function pictureOnto({ width, height, data }: RecordedRasterV1, to: Size, { a, b
     out[at + 3] = Math.round(alpha * 255);
   }
   return out;
+}
+
+/** What an automatic fill shows past the photo: the middle colour of its edges. */
+async function edgeFill({ width, height, data }: RecordedRasterV1): Promise<Rgb> {
+  const { edgeColor } = await import('@/lib/document/canvasFrame');
+  const column = (x: number): Uint8Array => {
+    const band = new Uint8Array(height * 4);
+    for (let y = 0; y < height; y += 1) band.set(data.subarray((y * width + x) * 4, (y * width + x + 1) * 4), y * 4);
+    return band;
+  };
+  return edgeColor([data.subarray(0, width * 4), data.subarray((height - 1) * width * 4), column(0), column(width - 1)]) ?? [255, 255, 255];
+}
+
+/**
+ * The photo on the output of a size rule or a frame step, and `carry` for a mask made on the photo. `of` is the photo's
+ * own size when `picture` is a small copy of it; the output is then no larger than that copy.
+ */
+export async function recordedFramedPictureV1(picture: RecordedRasterV1, { width, height, photo, padding }: RecordedFramedPhotoV1,
+  of: Size | null): Promise<Readonly<{ raster: RecordedRasterV1; carry: (mask: Uint8Array) => Uint8Array }>> {
+  const share = of ? Math.min(1, Math.max(picture.width, picture.height) / Math.max(width, height)) : 1;
+  const canvas: Size = { width: Math.max(1, Math.round(width * share)), height: Math.max(1, Math.round(height * share)) };
+  const scale = (photo.scale * share * (of ?? picture).width) / picture.width, left = photo.x * share, top = photo.y * share;
+  const fill = padding === 'auto' ? await edgeFill(picture) : padding === 'transparent' ? undefined : padding;
+  const data = resampleFramingRgba(picture, { scale, translateX: left, translateY: top, canvas, mode: 'centre',
+    placedBox: { left, top, right: left + picture.width * scale, bottom: top + picture.height * scale } }, fill);
+  return {
+    raster: { ...canvas, data },
+    carry: (mask) => (mask.every((value) => value === 255) ? new Uint8Array(canvas.width * canvas.height).fill(255)
+      : maskOnto(mask, picture, canvas, { a: 1 / scale, b: 0, c: 0, d: 1 / scale, e: -left / scale, f: -top / scale })),
+  };
 }
 
 /** A crop on a photo of size `of`, as maps between that photo and what the crop leaves; each may be a small copy. */

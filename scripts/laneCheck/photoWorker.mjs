@@ -53,8 +53,8 @@ function offCentre(candidate) {
 }
 
 /** Draws what Keep writes from the full-size product pixels, at the preview's size, to compare with the preview. */
-function keptPicture(B, candidate, background, glass) {
-  const native = B.prepareProjectMethodNativePixels(candidate, glass), { width: W, height: H, source: { width: w, height: h } } = candidate, { scale, translateX, translateY } = candidate.transform, bg = background.map(v => LIN[v]), out = new Uint8Array(W * H * 3), sum = new Float64Array(4);
+function keptPicture(B, candidate, background, route) {
+  const native = B.prepareProjectMethodNativePixels(candidate, route === 'plain-background-glass', route === 'local-object-model'), { width: W, height: H, source: { width: w, height: h } } = candidate, { scale, translateX, translateY } = candidate.transform, bg = background.map(v => LIN[v]), out = new Uint8Array(W * H * 3), sum = new Float64Array(4);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { sum.fill(0); const u = (x + .5 - translateX) / scale - .5, v = (y + .5 - translateY) / scale - .5, x0 = Math.floor(u), y0 = Math.floor(v);
     for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) { const X = x0 + i, Y = y0 + j; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const s = Y * w + X, a = native.alpha[s] * (i ? u - x0 : 1 - u + x0) * (j ? v - y0 : 1 - v + y0); sum[3] += a; for (let c = 0; c < 3; c++) sum[c] += LIN[native.foreground[s * 4 + c]] * a; }
     for (let c = 0; c < 3; c++) out[(y * W + x) * 3 + c] = toSrgb(sum[c] + (1 - sum[3]) * bg[c]) + .5; }
@@ -82,7 +82,7 @@ async function runProduct(side, im, unit, cases) {
       const k = Math.min(1, Math.max(width, height) / Math.max(im.w, im.h)), w = Math.round(im.w * k), h = Math.round(im.h * k), mask = pick(candidate.mask, 1, im, w, h);
       if (done) answer.centre = offCentre(candidate);
       if (done && one.frame === 'own') { const preview = new Uint8Array(width * height * 3); for (let i = 0; i < width * height; i++) preview.set(candidate.preview.rgba.subarray(i * 4, i * 4 + 3), i * 3);
-        answer.keepGap = keepGap(preview, keptPicture(B, candidate, rgb(one.colour), full.receipt.subject?.route === 'plain-background-glass'), width, height, mask.reduce((n, v) => n + (v >= 128), 0) * (candidate.transform.scale / k) ** 2); }
+        answer.keepGap = keepGap(preview, keptPicture(B, candidate, rgb(one.colour), full.receipt.subject?.route), width, height, mask.reduce((n, v) => n + (v >= 128), 0) * (candidate.transform.scale / k) ** 2); }
       Object.assign(answer, { w, h, out: pack(overPhoto(candidate.preview, candidate.transform, im, w, h)), mask: pack(mask) });
     }
     answers.push(answer);
