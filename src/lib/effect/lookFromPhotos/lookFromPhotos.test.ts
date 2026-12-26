@@ -105,8 +105,6 @@ describe('Look from Photos measurement and synthesis', () => {
 
     expect(JSON.stringify(lookB.nodes)).toBe(JSON.stringify(lookA.nodes));
     expect(JSON.stringify(lookC.nodes)).toBe(JSON.stringify(lookA.nodes));
-    expect(lookB.lookDigest).toBe(lookA.lookDigest);
-    expect(lookC.lookDigest).toBe(lookA.lookDigest);
   });
 
   it('takes over the mood, not the things: dense forest photos without neutral strips do not turn gray or faces olive-green or darken white paper', () => {
@@ -261,8 +259,44 @@ describe('Look from Photos measurement and synthesis', () => {
     const warmOnly = buildLookFromSamples(warmSamples);
     expect(built.mixedSamples).toBe(false);
     expect(JSON.stringify(built.nodes)).toBe(JSON.stringify(manualExcluded.nodes));
-    expect(built.lookDigest).toBe(manualExcluded.lookDigest);
     expect(JSON.stringify(manualExcluded.nodes)).toBe(JSON.stringify(warmOnly.nodes));
+  });
+
+  it('keeps every sample when half of them are warm and half cool, and stays gentler than with the warm ones alone', () => {
+    const tinted = (k: number, warm: number) => measureSample(
+      `${warm > 0 ? 'warm' : 'cool'}-${k}`,
+      `${k}.jpg`,
+      makeRaster(128, 128, (_x, _y, nx, ny) => {
+        const v = 0.05 + 0.9 * ny;
+        return nx < 0.2 + 0.02 * k ? [v, 0.7 * v, 0.5 * v] : [v + warm, v, v - warm];
+      }),
+    );
+    const warmthOf = (samples: MeasuredLookSample[]) => {
+      const balance = buildLookFromSamples(samples).nodes.find((node) => node.type === 'color-balance')?.params;
+      return (balance?.cyanRed as unknown as readonly number[] | undefined) ?? [0, 0, 0];
+    };
+    const warm = [tinted(0, 0.08), tinted(1, 0.08)];
+    const halfAndHalf = [...warm, tinted(2, -0.08), tinted(3, -0.08)];
+
+    const built = buildLookFromSamples(halfAndHalf);
+    expect(built.sampleReports.every((report) => report.status === 'included')).toBe(true);
+    expect(built.mixedSamples).toBe(true);
+    expect(Math.min(...warmthOf(warm))).toBeGreaterThan(0.03);
+    expect(Math.max(...warmthOf(halfAndHalf).map(Math.abs))).toBeLessThan(0.02);
+  });
+
+  it('does not take white goods on white for black and white pictures', () => {
+    const goods = [0, 1, 2].map((k) => measureSample(
+      `goods-${k}`,
+      `goods-${k}.jpg`,
+      makeRaster(128, 128, (_x, _y, nx, ny) => {
+        const isThing = Math.hypot(nx - 0.5, ny - 0.5) < 0.24 + 0.02 * k;
+        const v = isThing ? 0.8 + 0.12 * nx : 0.96;
+        return [v + 0.006, v, v - 0.006];
+      }),
+    ));
+    const strength = buildLookFromSamples(goods).nodes.find((node) => node.type === 'hue-saturation')?.params?.saturation;
+    expect((strength as unknown as readonly number[] | undefined)?.[0] ?? 0).toBeGreaterThan(-0.2);
   });
 
   it('saves as a reusable own Look that applies in one Undo step and records in saved steps', () => {

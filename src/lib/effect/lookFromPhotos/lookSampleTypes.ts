@@ -6,27 +6,14 @@ export interface LookSampleRaster {
   readonly data: Uint8Array | Uint8ClampedArray;
 }
 
-export interface LookSampleInput {
-  readonly id: string;
-  readonly name: string;
-  /** Analysis-sized RGBA raster (sRGB 8-bit). */
-  readonly raster: LookSampleRaster;
-  /** Optional native-resolution RGBA crops for accurate film-grain measurement on large photos. */
-  readonly grainPatches?: readonly LookSampleRaster[];
-}
-
-export interface ToneZoneCast {
-  /** Zero-sum sRGB channel offsets (dr + dg + db = 0) representing the gray-axis shift in this tonal zone. */
-  readonly dr: number;
-  readonly dg: number;
-  readonly db: number;
-  /** Perceptual Lab shift (a*, b*) for robust cross-sample distance & outlier reporting. */
-  readonly a: number;
-  readonly b: number;
-  /** 0..1 trustworthiness of this zone's neutral-core measurement. */
-  readonly confidence: number;
-  /** Fraction of pixels in this zone that are genuinely near-gray (C* <= 8). */
-  readonly nearGrayFraction: number;
+/** How shadows, middle or lights tint what should be gray, in sRGB steps of 0..1. */
+export interface LookSampleZoneCast {
+  /** Red against blue, halved: above 0 is warm, below 0 is cool. */
+  readonly warm: number;
+  /** Green against the mean of the three channels. */
+  readonly green: number;
+  /** 0..1: how far this zone can be believed. Little of the picture, or colored things only, counts little. */
+  readonly vote: number;
 }
 
 export interface LookSampleProfile {
@@ -34,29 +21,22 @@ export interface LookSampleProfile {
   readonly digest: string;
   readonly width: number;
   readonly height: number;
-  /** Perceptual sRGB luma quantiles: [p005, p02, p10, p25, p50, p75, p90, p98, p995]. */
-  readonly lumaQuantiles: readonly [number, number, number, number, number, number, number, number, number];
-  /** Sharpness of the left histogram floor (lower = sharper matte black lift). */
-  readonly blackCliff: number;
-  readonly shadowsCast: ToneZoneCast;
-  readonly midtonesCast: ToneZoneCast;
-  readonly highlightsCast: ToneZoneCast;
-  /** Overall perceptual HSL saturation quantiles across mid-luma pixels. */
-  readonly satP50: number;
-  readonly satP75: number;
-  readonly satP90: number;
-  /** 0..1 indicator that the photo is black-and-white or single-hue monochrome. */
-  readonly monochromeScore: number;
-  /** Circular hue concentration 0..1 across chromatic pixels (high for monochrome/sepia/cyanotype). */
-  readonly hueConcentration: number;
-  /** Per-family (Red, Yellow, Green, Cyan, Blue, Magenta) 75th-percentile saturation after cast compensation. */
-  readonly familySatP75: readonly [number, number, number, number, number, number];
-  /** Fraction of sample pixels belonging to each of the 6 color families. */
-  readonly familyCoverage: readonly [number, number, number, number, number, number];
-  /** Estimated vignette amount in [-0.75, 0] (0 when corners are not radially darkened). */
+  /** Brightness (sRGB luma): the darkest end, the middle, the lightest end, and the standard deviation. */
+  readonly black: number;
+  readonly middle: number;
+  readonly white: number;
+  readonly spread: number;
+  /** Shadows, middle, lights. */
+  readonly casts: readonly [LookSampleZoneCast, LookSampleZoneCast, LookSampleZoneCast];
+  /** The mean of the whole picture on the same scale as `warm`, things and all. */
+  readonly warmth: number;
+  /** Lab chroma of the strongest colors and of the more ordinary ones, with the cast taken off first. */
+  readonly strongColor: number;
+  readonly someColor: number;
+  /** How far colors lie from the one their brightness usually has here: near 0 in a black and white or toned print. */
+  readonly stray: number;
+  /** Estimated vignette amount in [-0.72, 0] (0 unless at least three corners are darker than what lies inside them). */
   readonly vignetteAmount: number;
-  /** Number of quadrants (0..4) showing consistent radial corner darkening. */
-  readonly vignetteQuadrants: number;
   /** Estimated film-grain intensity in [0, 0.65] (0 for clean photos). */
   readonly grainIntensity: number;
   /** Estimated film-grain size in [1.0, 2.5]. */
@@ -92,8 +72,6 @@ export interface BuiltLookFromSamples {
   readonly mixedSamples: boolean;
   /** Plain-English summary note when samples disagree strongly, else empty. */
   readonly mixedNotice: string;
-  /** Deterministic digest of the canonical nodes JSON. */
-  readonly lookDigest: string;
 }
 
 export function buildLookPresetCandidate(

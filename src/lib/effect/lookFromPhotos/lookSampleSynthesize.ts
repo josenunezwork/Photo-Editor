@@ -1,535 +1,247 @@
 import { defaultCurveMap, EVEN_GRAIN_PARAM } from '@/engine/ops/registry';
 import type { OpPresetNode } from '@/engine/ops/presets';
-import { clamp01 } from '@/lib/mathUtils';
-import type { CurveControlPoint } from '@/model/AdjustmentNode';
+import { clamp01, clampNumber } from '@/lib/mathUtils';
 import type {
   BuiltLookFromSamples,
   LookSampleProfile,
   MeasuredLookSample,
   SampleOutlierStatus,
   SampleWeightReport,
-  ToneZoneCast,
 } from './lookSampleTypes';
 
 /**
- * Neutral photographic reference anchors calibrated on real ungraded photographs.
- * Indices align with `lumaQuantiles`: [p005, p02, p10, p25, p50, p75, p90, p98, p995].
+ * What ordinary, ungraded photos show in each measure and how far they differ among themselves
+ * (36 film photos: people, rooms, streets, goods on white). Only what the samples show beyond that
+ * is their look. The rest is what happened to be in the pictures. `looks` is how far looks go.
  */
-const NEUTRAL_LUMA = {
-  p005: 0.025,
-  p02: 0.055,
-  p10: 0.14,
-  p25: 0.30,
-  p50: 0.49,
-  p75: 0.67,
-  p90: 0.83,
-  p98: 0.93,
-  p995: 0.96,
+const ORDINARY = {
+  warm: { zones: [0.026, 0.028, 0.016], spread: 0.03, splitSpread: 0.02, looks: 0.04 },
+  green: { zones: [0.001, 0.003, 0.002], spread: 0.009, splitSpread: 0.006, looks: 0.012 },
+  warmth: 0.042,
+  contrast: { value: Math.log(0.165), spread: 0.33 },
+  middle: { value: 0.6, spread: 0.18 },
+  color: { value: Math.log(21), spread: 0.42 },
+  /** The darkest and the lightest point among `n` photos: the more there are, the closer they come to black and white. */
+  blackOf: (n: number) => ({ value: 0.2 / n ** 0.85, spread: 0.11 / n ** 0.86 }),
+  whiteOf: (n: number) => ({ value: 0.98 - 0.08 / n, spread: 0.05 / n ** 0.7 }),
 } as const;
 
-/** Neutral chromatic 75th-percentile perceptual HSL saturation calibrated on real ungraded photographs. */
-const NEUTRAL_SAT_P75 = 0.285;
-const NEUTRAL_FAMILY_SAT_P75: readonly [number, number, number, number, number, number] = [
-  0.31, // Reds
-  0.31, // Yellows
-  0.29, // Greens
-  0.29, // Cyans
-  0.31, // Blues
-  0.30, // Magentas
-];
+/** The furthest a zone may be tinted. One picture may say half of it, five may say all. */
+const FURTHEST_TINT = { warm: 0.13, green: 0.035 } as const;
+
+/** `colorBalanceFragmentShader` applies this share of a parameter. */
+const COLOR_BALANCE_SHARE = 0.7;
 
 const round3 = (v: number): number => Math.round(v * 1000) / 1000;
 const round4 = (v: number): number => Math.round(v * 10000) / 10000;
-const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
+const sumOf = (values: readonly number[]): number => values.reduce((sum, v) => sum + v, 0);
+const meanOf = (values: readonly number[]): number => sumOf(values) / values.length;
 
-function median(values: readonly number[]): number {
-  if (values.length === 0) return 0;
+function medianOf(values: readonly number[]): number {
   const sorted = values.slice().sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) * 0.5;
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
-function mad(values: readonly number[], center: number): number {
-  if (values.length === 0) return 0;
-  return median(values.map((v) => Math.abs(v - center)));
+/** A sample with how much it counts: 1, or less when it is out of line with the others. */
+interface WeighedSample {
+  readonly profile: LookSampleProfile;
+  readonly weight: number;
 }
 
-function weightedAverage(values: readonly number[], weights: readonly number[]): number {
-  let num = 0;
-  let den = 0;
-  for (let i = 0; i < values.length; i += 1) {
-    num += values[i]! * weights[i]!;
-    den += weights[i]!;
-  }
-  return den > 1e-9 ? num / den : 0;
+interface Say {
+  readonly value: number;
+  readonly vote: number;
 }
 
-function weightedQuantile(values: readonly number[], weights: readonly number[], q: number): number {
-  if (values.length === 0) return 0;
-  const order = Array.from({ length: values.length }, (_, i) => i).sort((a, b) => values[a]! - values[b]! || a - b);
-  let total = 0;
-  for (let i = 0; i < weights.length; i += 1) total += weights[i]!;
-  if (total <= 1e-9) return median(values);
-  const target = clamp01(q) * total;
-  let acc = 0;
-  for (let k = 0; k < order.length; k += 1) {
-    const idx = order[k]!;
-    acc += weights[idx]!;
-    if (acc >= target) return values[idx]!;
-  }
-  return values[order[order.length - 1]!]!;
+interface Agreement {
+  readonly value: number;
+  readonly votes: number;
+  /** How far the samples differ among themselves. */
+  readonly spread: number;
 }
 
-function weightedMad(values: readonly number[], weights: readonly number[], center: number): number {
-  if (values.length === 0) return 0;
-  return weightedQuantile(values.map((v) => Math.abs(v - center)), weights, 0.5);
+/** What the samples say together. One that is far from the middle one counts less. */
+function agree(says: readonly Say[], ordinarySpread: number): Agreement {
+  const heard = says.filter((say) => say.vote > 0);
+  if (heard.length === 0) return { value: 0, votes: 0, spread: 0 };
+  const middle = medianOf(heard.map((say) => say.value));
+  const weights = heard.map((say) => say.vote / (1 + ((say.value - middle) / (1.6 * ordinarySpread)) ** 2));
+  const votes = sumOf(weights);
+  const value = sumOf(heard.map((say, i) => say.value * weights[i]!)) / votes;
+  return { value, votes, spread: Math.sqrt(sumOf(heard.map((say, i) => (say.value - value) ** 2 * weights[i]!)) / votes) };
 }
 
-interface FeatureVector {
-  readonly black: number;
-  readonly white: number;
-  readonly mid: number;
-  readonly contrast: number;
-  readonly shA: number;
-  readonly shB: number;
-  readonly midA: number;
-  readonly midB: number;
-  readonly hiA: number;
-  readonly hiB: number;
-  readonly sat: number;
-  readonly mono: number;
-  readonly vig: number;
-  readonly grain: number;
+/** Takes off what chance alone makes: small differences vanish, large ones stay almost whole. */
+function beyond(difference: number, chance: number): number {
+  return Math.abs(difference) > chance ? difference * (1 - (chance / difference) ** 2) : 0;
 }
 
-function profileFeatures(p: LookSampleProfile): FeatureVector {
-  return {
-    black: p.lumaQuantiles[0],
-    white: p.lumaQuantiles[8],
-    mid: p.lumaQuantiles[4],
-    contrast: p.lumaQuantiles[5] - p.lumaQuantiles[3],
-    shA: p.shadowsCast.a * p.shadowsCast.confidence,
-    shB: p.shadowsCast.b * p.shadowsCast.confidence,
-    midA: p.midtonesCast.a * p.midtonesCast.confidence,
-    midB: p.midtonesCast.b * p.midtonesCast.confidence,
-    hiA: p.highlightsCast.a * p.highlightsCast.confidence,
-    hiB: p.highlightsCast.b * p.highlightsCast.confidence,
-    sat: p.satP75,
-    mono: p.monochromeScore,
-    vig: p.vignetteAmount,
-    grain: p.grainIntensity,
+/** How far this many ordinary photos stray from ordinary by chance; samples that disagree stray further. */
+function chanceOf({ votes, spread }: Agreement, ordinarySpread: number, share = 0.8): number {
+  return votes > 0 ? share * Math.max(ordinarySpread / Math.sqrt(Math.min(votes, 6)), spread / Math.sqrt(votes)) : Infinity;
+}
+
+/** Black and white, or one tint on everything as in sepia. A white thing on white could be either, so it is null. */
+function isPrint({ strongColor, stray, middle, casts }: LookSampleProfile): boolean | null {
+  if (strongColor < 0.5) return true;
+  const isTinted = casts.some((cast) => Math.abs(cast.warm) >= 0.02 || Math.abs(cast.green) >= 0.02);
+  if (stray >= 1.9 || (strongColor >= 2 && !isTinted)) return false;
+  return middle > 0.86 ? null : true;
+}
+
+/** A bright scene, such as goods on white, says little about blacks and contrast. */
+const toneVote = (p: LookSampleProfile): number => clamp01((0.86 - p.middle) / 0.16);
+/** A white scene without colored things says nothing about how strong colors are. A darker one without them does. */
+const colorVote = (p: LookSampleProfile): number => Math.max(clamp01((p.someColor - 1) / 3), clamp01((0.74 - p.middle) / 0.1));
+
+/**
+ * How far the tint of a picture is from ordinary, read from the gray in its shadows and lights: the middle holds most
+ * of the things. People see sand, wood and evening sky as warmth too, so the whole picture has a small say in it,
+ * and a larger one where a sunset drenches everything and no gray is left to read.
+ */
+function castFar(p: LookSampleProfile, channel: 'warm' | 'green'): Say {
+  const votes = [p.casts[0].vote, 0.4 * p.casts[1].vote, p.casts[2].vote];
+  const sum = sumOf(votes);
+  const gray = sum > 0 ? sumOf(votes.map((vote, zone) => vote * (p.casts[zone]![channel] - ORDINARY[channel].zones[zone]!))) / sum : 0;
+  const read = Math.min(1, sum);
+  if (channel === 'green') return { value: gray, vote: read };
+  const whole = clampNumber(p.warmth - ORDINARY.warmth, -0.06, 0.06);
+  return { value: read * (0.85 * gray + 0.25 * whole) + (1 - read) * 0.5 * whole, vote: Math.max(0.5, read) };
+}
+
+type Zones = readonly [shadows: number, middle: number, lights: number];
+
+function lookTint(samples: readonly WeighedSample[], channel: 'warm' | 'green'): Zones {
+  const { zones, spread, splitSpread, looks } = ORDINARY[channel];
+  const whole = agree(samples.map(({ profile, weight }) => {
+    const { value, vote } = castFar(profile, channel);
+    return { value, vote: vote * weight };
+  }), spread);
+  const apart = agree(samples.map(({ profile: { casts }, weight }) => ({
+    value: (casts[2][channel] - zones[2] - (casts[0][channel] - zones[0])) / 2,
+    vote: Math.min(casts[0].vote, casts[2].vote) * weight,
+  })), splitSpread);
+  const tint = whole.votes > 0 ? (1.1 * whole.value) / (1 + (chanceOf(whole, spread) / looks) ** 2) : 0;
+  // A zone's pixels wear only part of its own tint and part of the next one's, so a split is wider than it measures.
+  const split = 1.4 * beyond(apart.value, chanceOf(apart, splitSpread, 1));
+  const furthest = FURTHEST_TINT[channel] * (0.45 + 0.55 * clamp01((whole.votes - 1) / 4));
+  const limited = (v: number): number => clampNumber(v, -furthest, furthest);
+  // The color of light fades in the dark, where an equal step would paint blacks, and paper stays nearly white.
+  return [limited(0.65 * tint - split), limited(tint), limited(0.85 * tint + split)];
+}
+
+/** The tint of a toned print is all the color it has, so it is taken over as it is. */
+function printTint(samples: readonly WeighedSample[], channel: 'warm' | 'green'): Zones {
+  const seen = ([0, 1, 2] as const).map((zone) => (
+    samples.map(({ profile }) => profile.casts[zone]).filter((cast) => cast.vote > 0 || cast.warm !== 0 || cast.green !== 0).map((cast) => cast[channel])
+  ));
+  const anywhere = seen.flat();
+  const tint = (zone: 0 | 1 | 2): number => {
+    const read = seen[zone]!.length > 0 ? seen[zone]! : anywhere;
+    return read.length > 0 ? medianOf(read) : 0;
   };
+  return [tint(0), tint(1), tint(2)];
 }
 
-interface DimensionDiffs {
-  readonly tone: number;
-  readonly color: number;
-  readonly sat: number;
-  readonly mono: number;
-  readonly vig: number;
-  readonly grain: number;
-  readonly total: number;
-}
-
-function outlierReason(
-  f: FeatureVector,
-  med: FeatureVector,
-  diffs: DimensionDiffs,
-  status: Exclude<SampleOutlierStatus, 'included'>,
-): string {
-  const prefix = status === 'left-out' ? 'Left out' : 'Counted less';
-  const ranked: { key: string; score: number }[] = [
-    { key: 'mono', score: diffs.mono * 1.25 },
-    { key: 'color', score: diffs.color },
-    { key: 'tone', score: diffs.tone },
-    { key: 'sat', score: diffs.sat },
-    { key: 'grain', score: diffs.grain * 0.9 },
-    { key: 'vig', score: diffs.vig * 0.9 },
-  ].sort((a, b) => b.score - a.score);
-
-  const top = ranked[0]!.key;
-  if (top === 'mono') {
-    return f.mono > med.mono
-      ? `${prefix}: black and white while the others are in color.`
-      : `${prefix}: full color while the others are monochrome.`;
-  }
-  if (top === 'color') {
-    const db = (f.shB + f.midB + f.hiB - (med.shB + med.midB + med.hiB)) / 3;
-    if (db > 4) return `${prefix}: much warmer color tone than the rest.`;
-    if (db < -4) return `${prefix}: much cooler color tone than the rest.`;
-    return `${prefix}: different color tint from the rest.`;
-  }
-  if (top === 'tone') {
-    const dMid = f.mid - med.mid;
-    const dBlack = f.black - med.black;
-    const dContrast = f.contrast - med.contrast;
-    if (dBlack > 0.05 && dContrast < -0.06) return `${prefix}: more faded blacks than the rest.`;
-    if (dMid < -0.1) return `${prefix}: much darker than the rest.`;
-    if (dMid > 0.1) return `${prefix}: much brighter than the rest.`;
-    return dContrast > 0 ? `${prefix}: much stronger contrast than the rest.` : `${prefix}: flatter contrast than the rest.`;
-  }
-  if (top === 'sat') {
-    return f.sat > med.sat
-      ? `${prefix}: much stronger colors than the rest.`
-      : `${prefix}: much more muted colors than the rest.`;
-  }
-  if (top === 'grain') {
-    return f.grain > med.grain
-      ? `${prefix}: heavier grain than the rest.`
-      : `${prefix}: cleaner with less grain than the rest.`;
-  }
-  return f.vig < med.vig
-    ? `${prefix}: darker corners than the rest.`
-    : `${prefix}: brighter corners than the rest.`;
-}
-
-function stableDigest(text: string): string {
-  let h1 = 2166136261 >>> 0;
-  let h2 = 0x9e3779b9 >>> 0;
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text.charCodeAt(i);
-    h1 ^= ch;
-    h1 = Math.imul(h1, 16777619) >>> 0;
-    h2 ^= ch + i;
-    h2 = Math.imul(h2, 2246822519) >>> 0;
-  }
-  return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
-}
-
-function canonicalSortSamples(samples: readonly MeasuredLookSample[]): MeasuredLookSample[] {
-  // Sort strictly by content fingerprint (never by filename or insertion order) so identical
-  // image sets in any order go through identical floating-point operations to the byte.
-  return samples.slice().sort((a, b) => {
-    const cmp = a.profile.digest.localeCompare(b.profile.digest);
-    if (cmp !== 0) return cmp;
-    if (a.profile.width !== b.profile.width) return a.profile.width - b.profile.width;
-    if (a.profile.height !== b.profile.height) return a.profile.height - b.profile.height;
-    return a.profile.lumaQuantiles[4] - b.profile.lumaQuantiles[4];
-  });
-}
-
-function synthesizeCurvesNode(
-  profiles: readonly LookSampleProfile[],
-  weights: readonly number[],
-  coherenceScale: number,
-): OpPresetNode | null {
-  const n = profiles.length;
-  const p005s = profiles.map((p) => p.lumaQuantiles[0]);
-  const p02s = profiles.map((p) => p.lumaQuantiles[1]);
-  const p50s = profiles.map((p) => p.lumaQuantiles[4]);
-  const p995s = profiles.map((p) => p.lumaQuantiles[8]);
-
-  // Across multiple photos, a lifted black floor raises EVEN the darkest sample's floor;
-  // taking the lower envelope rejects naturally high-key scenes.
-  const floorAnchor = n >= 3 ? weightedQuantile(p005s, weights, 0.12) : weightedQuantile(p005s, weights, 0.2);
-  const floorP02 = n >= 3 ? weightedQuantile(p02s, weights, 0.12) : weightedQuantile(p02s, weights, 0.2);
-  const cliffMed = weightedAverage(profiles.map((p) => p.blackCliff), weights);
-  const midMed = weightedAverage(p50s, weights);
-
-  // Guard single bright/high-key photos from being mistaken for a lifted matte floor.
-  const highKeyGuard = n === 1 && midMed > 0.60 ? clamp01(1 - (midMed - 0.60) / 0.2) : 1;
-  const sharpFloorEvidence = floorAnchor > 0.065 && (cliffMed < 0.85 || floorP02 > 0.095);
-  const rawBlackLift = sharpFloorEvidence ? Math.max(0, floorAnchor - NEUTRAL_LUMA.p005) * highKeyGuard : 0;
-  const blackLift = clamp(rawBlackLift * coherenceScale, 0, 0.12);
-
-  // Upper envelope of whites rejects dimly lit scenes while detecting looks that genuinely cap highlights.
-  const whiteAnchor = n >= 3 ? weightedQuantile(p995s, weights, 0.88) : weightedQuantile(p995s, weights, 0.8);
-  // Guard dark / low-key scenes (e.g. dense forest canopy with no sky) from being mistaken for a
-  // highlight-capping Look that would darken white paper on normal bright photos.
-  const lowKeyGuard = midMed < 0.44 ? clamp01((midMed - 0.36) / 0.08) : 1;
-  const rawWhiteDrop = whiteAnchor >= 0.78 && whiteAnchor < 0.92
-    ? Math.max(0, NEUTRAL_LUMA.p995 - whiteAnchor) * lowKeyGuard
-    : 0;
-  // Keep white paper nearly white unless samples consistently compress highlights.
-  const whiteDrop = clamp(rawWhiteDrop * 0.65 * coherenceScale, 0, 0.07);
-
-  // Measure consistent contrast shape & midtone lift across samples, with strong empirical-Bayes
-  // shrinkage when individual scene exposures or contrast naturally vary.
-  const iqrSamples = profiles.map((p) => p.lumaQuantiles[5] - p.lumaQuantiles[3]);
-  const spanSamples = profiles.map((p) => p.lumaQuantiles[6] - p.lumaQuantiles[2]);
-  const medIqr = weightedAverage(iqrSamples, weights);
-  const medSpan = weightedAverage(spanSamples, weights);
-  const neutralIqr = NEUTRAL_LUMA.p75 - NEUTRAL_LUMA.p25; // 0.37
-  const neutralSpan = NEUTRAL_LUMA.p90 - NEUTRAL_LUMA.p10; // 0.69
-
-  const contrastDeltaIqr = (medIqr - neutralIqr) / neutralIqr;
-  const contrastDeltaSpan = (medSpan - neutralSpan) / neutralSpan;
-  const iqrCenter = weightedQuantile(iqrSamples, weights, 0.5);
-  const contrastSpread = n >= 2 ? weightedMad(iqrSamples, weights, iqrCenter) / neutralIqr : 0.18;
-  const contrastShrink = 1 / (1 + (contrastSpread / 0.22) ** 2);
-  const rawContrast = (contrastDeltaIqr * 0.65 + contrastDeltaSpan * 0.35) * contrastShrink * coherenceScale;
-  const contrastSignal = Math.abs(rawContrast) < 0.09 ? 0 : clamp(rawContrast, -0.34, 0.42);
-
-  // Midtone exposure lift/drop: require consistent departure across scenes.
-  const p50Center = weightedQuantile(p50s, weights, 0.5);
-  const midSpread = n >= 2 ? weightedMad(p50s, weights, p50Center) : 0.11;
-  const midShrink = n === 1 ? 0.35 : 1 / (1 + (midSpread / 0.08) ** 2);
-  const rawMidDelta = (midMed - NEUTRAL_LUMA.p50) * 0.48 * midShrink * coherenceScale;
-  const midDelta = Math.abs(rawMidDelta) < 0.025 ? 0 : clamp(rawMidDelta, -0.07, 0.07);
-
-  // Blend symmetric S-curve contrast with black lift / white drop.
-  const sCurveShift = contrastSignal * 0.16;
-  const y0 = round4(clamp(blackLift, 0, 0.12));
-  const y100 = round4(clamp(1 - whiteDrop, 0.93, 1));
-  const y50 = round4(clamp(0.5 + midDelta + blackLift * 0.2 - whiteDrop * 0.2, 0.41, 0.59));
-  const y25Raw = 0.25 + midDelta * 0.7 - sCurveShift + blackLift * 0.55;
-  const y75Raw = 0.75 + midDelta * 0.7 + sCurveShift - whiteDrop * 0.55;
-
-  // Enforce strict smooth monotonicity so tones never invert or band.
-  const y25 = round4(clamp(y25Raw, y0 + 0.09, y50 - 0.10));
-  const y75 = round4(clamp(y75Raw, y50 + 0.10, y100 - 0.09));
-
-  const maxDeparture = Math.max(
-    Math.abs(y0),
-    Math.abs(y25 - 0.25),
-    Math.abs(y50 - 0.5),
-    Math.abs(y75 - 0.75),
-    Math.abs(1 - y100),
+function colorBalanceNode(warm: Zones, green: Zones): OpPresetNode | null {
+  if (Math.max(...warm.map(Math.abs), ...green.map(Math.abs)) < 0.004) return null;
+  const slider = (value: (zone: 0 | 1 | 2) => number): [number, number, number] => (
+    [round3(value(0) / COLOR_BALANCE_SHARE), round3(value(1) / COLOR_BALANCE_SHARE), round3(value(2) / COLOR_BALANCE_SHARE)]
   );
-  if (maxDeparture < 0.024) return null;
-
-  const value: CurveControlPoint[] = [
-    { id: 'curve-0', x: 0, y: y0 },
-    { id: 'curve-25', x: 0.25, y: y25 },
-    { id: 'curve-50', x: 0.5, y: y50 },
-    { id: 'curve-75', x: 0.75, y: y75 },
-    { id: 'curve-100', x: 1, y: y100 },
-  ];
-
-  return {
-    type: 'curves',
-    params: {
-      space: 'perceptual',
-      curves: { ...defaultCurveMap(), value },
-    },
-  };
-}
-
-function aggregateZoneCast(
-  casts: readonly ToneZoneCast[],
-  sampleWeights: readonly number[],
-  zone: 'shadows' | 'midtones' | 'highlights',
-  isMonochromeLook: boolean,
-  coherenceScale: number,
-): [number, number, number] {
-  const effectiveWeights = casts.map((cast, i) => sampleWeights[i]! * cast.confidence);
-  const weightSum = effectiveWeights.reduce((acc, w) => acc + w, 0);
-  const totalSampleWeight = sampleWeights.reduce((acc, w) => acc + w, 0);
-  if (weightSum < Math.max(0.12, totalSampleWeight * 0.12)) return [0, 0, 0];
-
-  const dr = weightedAverage(casts.map((c) => c.dr), effectiveWeights);
-  const dg = weightedAverage(casts.map((c) => c.dg), effectiveWeights);
-  const db = weightedAverage(casts.map((c) => c.db), effectiveWeights);
-  const meanNearGray = weightedAverage(casts.map((c) => c.nearGrayFraction), effectiveWeights);
-
-  // Consistency check across multiple samples: a true Look shifts every photo in the same color direction.
-  let consistency = 1;
-  if (casts.length >= 2) {
-    const aVals = casts.map((c) => c.a);
-    const bVals = casts.map((c) => c.b);
-    const aMed = weightedAverage(aVals, effectiveWeights);
-    const bMed = weightedAverage(bVals, effectiveWeights);
-    const mag = Math.hypot(aMed, bMed);
-    if (mag > 1) {
-      let aligned = 0;
-      for (let i = 0; i < casts.length; i += 1) {
-        const dot = (aVals[i]! * aMed + bVals[i]! * bMed) / (mag * Math.max(1, Math.hypot(aVals[i]!, bVals[i]!)));
-        aligned += effectiveWeights[i]! * Math.max(0, dot);
-      }
-      consistency = clamp01(aligned / weightSum);
-    }
-  }
-
-  // `colorBalanceFragmentShader` scales each parameter by 0.7 at zone peak.
-  const INV_SHADER_SCALE = 1 / 0.7;
-  const gain = (0.45 + 0.55 * consistency) * coherenceScale;
-  let cr = dr * INV_SHADER_SCALE * gain;
-  let mg = dg * INV_SHADER_SCALE * gain;
-  let yb = db * INV_SHADER_SCALE * gain;
-
-  // Gray stays gray unless the samples are toned on purpose; white paper stays nearly white.
-  const deadZone = zone === 'highlights' ? 0.036 : zone === 'midtones' ? 0.034 : 0.034;
-  const peak = Math.max(Math.abs(cr), Math.abs(mg), Math.abs(yb));
-  if (peak < deadZone) return [0, 0, 0];
-
-  // Smooth soft-threshold so gentle intentional toning ramps smoothly from the dead-zone.
-  const softScale = clamp01((peak - deadZone * 0.5) / peak);
-  cr *= softScale;
-  mg *= softScale;
-  yb *= softScale;
-
-  // Mood, not things: foliage/olive green spillover (where green exceeds red, unlike warm
-  // gold/sepia where red exceeds green) in any tonal zone must never turn gray or skin
-  // olive-yellow unless the samples are an intentional monochrome wash. Attenuate
-  // yellowBlue alongside magentaGreen when neutral support is weak.
-  if (!isMonochromeLook && mg > Math.max(0.012, cr) && (cr < -0.005 || yb < -0.015)) {
-    const neutralDamp = meanNearGray < 0.06 ? 0.15 : zone === 'midtones' ? 0.25 : 0.35;
-    cr *= neutralDamp;
-    mg *= neutralDamp;
-    yb *= neutralDamp;
-  } else if (!isMonochromeLook && meanNearGray < 0.06 && mg > Math.max(0.006, cr) && yb < -0.02) {
-    const oliveDamp = clamp01(meanNearGray / 0.06);
-    cr *= oliveDamp;
-    mg *= oliveDamp;
-    yb *= oliveDamp;
-  }
-
-  const maxAmp = isMonochromeLook
-    ? (zone === 'highlights' ? 0.42 : 0.55)
-    : (zone === 'highlights' ? 0.26 : zone === 'midtones' ? 0.28 : 0.36);
-  const scaleCap = Math.max(Math.abs(cr), Math.abs(mg), Math.abs(yb)) > maxAmp
-    ? maxAmp / Math.max(Math.abs(cr), Math.abs(mg), Math.abs(yb))
-    : 1;
-
-  // Midtone skin-safety cap on positive green shift.
-  const finalMg = !isMonochromeLook && zone === 'midtones' ? Math.min(0.04, mg * scaleCap) : mg * scaleCap;
-
-  return [round3(cr * scaleCap), round3(finalMg), round3(yb * scaleCap)];
-}
-
-function synthesizeColorBalanceNode(
-  profiles: readonly LookSampleProfile[],
-  weights: readonly number[],
-  isMonochromeLook: boolean,
-  coherenceScale: number,
-): OpPresetNode | null {
-  const sh = aggregateZoneCast(profiles.map((p) => p.shadowsCast), weights, 'shadows', isMonochromeLook, coherenceScale);
-  const mid = aggregateZoneCast(profiles.map((p) => p.midtonesCast), weights, 'midtones', isMonochromeLook, coherenceScale);
-  const hi = aggregateZoneCast(profiles.map((p) => p.highlightsCast), weights, 'highlights', isMonochromeLook, coherenceScale);
-
-  const cyanRed: [number, number, number] = [sh[0], mid[0], hi[0]];
-  const magentaGreen: [number, number, number] = [sh[1], mid[1], hi[1]];
-  const yellowBlue: [number, number, number] = [sh[2], mid[2], hi[2]];
-
-  const maxVal = Math.max(
-    ...cyanRed.map(Math.abs),
-    ...magentaGreen.map(Math.abs),
-    ...yellowBlue.map(Math.abs),
-  );
-  if (maxVal < 0.015) return null;
-
   return {
     type: 'color-balance',
     params: {
-      cyanRed,
-      magentaGreen,
-      yellowBlue,
+      cyanRed: slider((zone) => warm[zone] - green[zone] / 2),
+      magentaGreen: slider((zone) => green[zone]),
+      yellowBlue: slider((zone) => -warm[zone] - green[zone] / 2),
       preserveLuminosity: true,
     },
   };
 }
 
-function synthesizeHueSaturationNode(
-  profiles: readonly LookSampleProfile[],
-  weights: readonly number[],
-  coherenceScale: number,
-): { node: OpPresetNode | null; isMonochromeLook: boolean } {
-  const monoScore = weightedAverage(profiles.map((p) => p.monochromeScore), weights);
-  const isMonochromeLook = monoScore >= 0.72;
+/** How much stronger or weaker the colors become. Skin bears much less of "stronger", and one red thing can feign it. */
+function lookStrength(samples: readonly WeighedSample[], warm: Zones): number {
+  const { value, spread } = ORDINARY.color;
+  const colors = agree(samples.map(({ profile, weight }) => ({ value: Math.log(5 + profile.strongColor) - value, vote: colorVote(profile) * weight })), spread);
+  // Warm light alone makes wood, skin and sand stronger, and the tint brings that along.
+  const far = beyond(colors.value - 4 * warm[1], chanceOf(colors, spread));
+  const weakest = -0.18 - 0.52 * clamp01((colors.votes - 0.5) / 3);
+  return clampNumber(Math.exp(far > 0 ? far / 2 : far) - 1, weakest, 0.15);
+}
 
-  if (isMonochromeLook) {
-    const desat = monoScore >= 0.88 ? -1 : round3(-clamp(monoScore, 0.72, 1));
-    return {
-      isMonochromeLook: true,
-      node: {
-        type: 'hue-saturation',
-        params: {
-          hue: [0, 0, 0, 0, 0, 0, 0],
-          saturation: [desat, 0, 0, 0, 0, 0, 0],
-          lightness: [0, 0, 0, 0, 0, 0, 0],
-          overlap: 0.35,
-        },
-      },
-    };
-  }
-
-  const satP75 = weightedAverage(profiles.map((p) => p.satP75), weights);
-  const rawMaster = (satP75 / NEUTRAL_SAT_P75 - 1) * coherenceScale;
-  const master = Math.abs(rawMaster) < 0.065 ? 0 : round3(clamp(rawMaster, -0.78, 0.36));
-
-  const satRanges: [number, number, number, number, number, number, number] = [master, 0, 0, 0, 0, 0, 0];
-  let anyFamily = false;
-
-  for (let k = 0; k < 6; k += 1) {
-    let weightedSat = 0;
-    let totalCov = 0;
-    let totalW = 0;
-    for (let i = 0; i < profiles.length; i += 1) {
-      const cov = profiles[i]!.familyCoverage[k]!;
-      const sat = profiles[i]!.familySatP75[k]!;
-      if (cov <= 0.004 || sat <= 0) continue;
-      const w = weights[i]! * cov;
-      weightedSat += sat * w;
-      totalCov += cov * weights[i]!;
-      totalW += w;
-    }
-    const weightSum = weights.reduce((acc, w) => acc + w, 0);
-    const meanCoverage = weightSum > 0 ? totalCov / weightSum : 0;
-    if (totalW <= 1e-6 || meanCoverage < 0.015) continue;
-
-    const familySat = weightedSat / totalW;
-    // Empirical-Bayes shrinkage: a color family barely seen in the samples stays neutral.
-    const evidence = meanCoverage / (meanCoverage + 0.075);
-    const rawResidual = ((familySat / NEUTRAL_FAMILY_SAT_P75[k]! - 1) - master) * evidence * coherenceScale;
-    if (Math.abs(rawResidual) < 0.065) continue;
-
-    // Skin protection on Red (k=0) and Yellow (k=1): never over-boost skin hues into neon orange.
-    const isSkinFamily = k === 0 || k === 1;
-    let clamped = clamp(rawResidual, isSkinFamily ? -0.32 : -0.55, isSkinFamily ? 0.18 : 0.32);
-    if (isSkinFamily && master + clamped > 0.24) {
-      clamped = Math.max(-0.32, 0.24 - master);
-    }
-    const rounded = round3(clamped);
-    if (Math.abs(rounded) >= 0.05) {
-      satRanges[k + 1] = rounded;
-      anyFamily = true;
-    }
-  }
-
-  if (master === 0 && !anyFamily) {
-    return { node: null, isMonochromeLook: false };
-  }
-
+/**
+ * One strength for all colors. Hue/Saturation changes strength at a hard border between color families,
+ * so a look that treats reds and yellows apart leaves patches in skin, wood and evening skies.
+ */
+function hueSaturationNode(strength: number): OpPresetNode | null {
+  if (Math.abs(strength) < 0.03) return null;
   return {
-    isMonochromeLook: false,
-    node: {
-      type: 'hue-saturation',
-      params: {
-        hue: [0, 0, 0, 0, 0, 0, 0],
-        saturation: satRanges,
-        lightness: [0, 0, 0, 0, 0, 0, 0],
-        overlap: 0.35,
-      },
+    type: 'hue-saturation',
+    params: {
+      hue: [0, 0, 0, 0, 0, 0, 0],
+      saturation: [round3(strength), 0, 0, 0, 0, 0, 0],
+      lightness: [0, 0, 0, 0, 0, 0, 0],
+      overlap: 0.35,
     },
   };
 }
 
-function synthesizeVignetteNode(
-  profiles: readonly LookSampleProfile[],
-  weights: readonly number[],
-  coherenceScale: number,
-): OpPresetNode | null {
-  const totalWeight = weights.reduce((acc, w) => acc + w, 0);
-  if (totalWeight <= 1e-9) return null;
+/** Matte blacks and whites, contrast, and how bright the middle is. */
+function curvesNode(samples: readonly WeighedSample[]): OpPresetNode | null {
+  const darkest = Math.min(...samples.map(({ profile }) => profile.black));
+  const lightest = Math.max(...samples.map(({ profile }) => profile.white));
+  const tone = meanOf(samples.map(({ profile }) => toneVote(profile)));
+  const black = ORDINARY.blackOf(samples.length);
+  const white = ORDINARY.whiteOf(samples.length);
+  // A darkest point above 0.3 is a scene without black, a lightest one below 0.75 a scene without white.
+  const lift = clampNumber(tone * clamp01((0.32 - darkest) / 0.12) * beyond(Math.max(0, darkest - black.value), black.spread), 0, 0.12);
+  const cap = clampNumber(0.9 * clamp01((lightest - 0.74) / 0.08) * beyond(Math.min(0, lightest - white.value), white.spread), -0.1, 0);
 
-  // Require vignette evidence to be present on a clear majority of weighted samples
-  // (at least 65% for sets of 3+) and use weighted median so 1 dark-corner lamp photo never creates a false vignette.
-  let vigWeight = 0;
-  for (let i = 0; i < profiles.length; i += 1) {
-    if (profiles[i]!.vignetteAmount <= -0.08 && profiles[i]!.vignetteQuadrants >= 3) {
-      vigWeight += weights[i]!;
-    }
+  const contrasts = agree(samples.map(({ profile, weight }) => ({ value: Math.log(Math.max(0.01, profile.spread)) - ORDINARY.contrast.value, vote: toneVote(profile) * weight })), ORDINARY.contrast.spread);
+  const middles = agree(samples.map(({ profile, weight }) => ({ value: profile.middle - ORDINARY.middle.value, vote: weight })), ORDINARY.middle.spread);
+  const contrast = clampNumber(0.7 * beyond(contrasts.value, chanceOf(contrasts, ORDINARY.contrast.spread, 0.9)) - 0.35 * Math.log(1 + cap - lift), -0.15, 0.35);
+  const brighter = clampNumber(0.35 * beyond(middles.value, chanceOf(middles, ORDINARY.middle.spread)), -0.05, 0.05);
+
+  const top = 1 + cap;
+  const half = clampNumber(0.5 + brighter + lift * 0.4 + cap * 0.5, 0.38, 0.62);
+  const quarter = 0.25 * (1 + contrast) * (top - lift);
+  const ys = [
+    lift,
+    clampNumber(half - quarter, lift + 0.05, half - 0.08),
+    half,
+    clampNumber(half + quarter, half + 0.08, top - 0.04),
+    top,
+  ];
+  if (ys.every((y, i) => Math.abs(y - i / 4) < 0.012)) return null;
+  return {
+    type: 'curves',
+    params: {
+      space: 'perceptual',
+      curves: { ...defaultCurveMap(), value: ys.map((y, i) => ({ id: `curve-${(i * 25).toString()}`, x: i / 4, y: round4(y) })) },
+    },
+  };
+}
+
+/** What most samples have at least of something that a scene can feign too. */
+function sharedByMost(samples: readonly WeighedSample[], amountOf: (profile: LookSampleProfile) => number): number {
+  const most = 0.6 * sumOf(samples.map(({ weight }) => weight));
+  let sum = 0;
+  for (const s of samples.map(({ profile, weight }) => ({ amount: amountOf(profile), weight })).sort((a, b) => b.amount - a.amount)) {
+    sum += s.weight;
+    if (sum >= most) return s.amount;
   }
-  const majorityNeeded = profiles.length >= 3 ? 0.62 : 0.5;
-  if (vigWeight < totalWeight * majorityNeeded) return null;
+  return 0;
+}
 
-  const medAmount = weightedQuantile(profiles.map((p) => Math.max(-0.55, p.vignetteAmount)), weights, 0.5) * 0.85 * coherenceScale;
-  if (medAmount > -0.10) return null;
-
+/** A lamp in the middle of a room darkens the corners as well, so few samples make only a faint vignette. */
+function vignetteNode(samples: readonly WeighedSample[]): OpPresetNode | null {
+  const amount = Math.min(0.85 * sharedByMost(samples, (p) => -p.vignetteAmount), 0.1 + 0.1 * samples.length, 0.5);
+  if (amount < 0.1) return null;
   return {
     type: 'vignette',
     params: {
-      amount: round3(clamp(medAmount, -0.58, -0.10)),
+      amount: round3(-amount),
       midpoint: 0.52,
       roundness: 0.5,
       feather: 0.55,
@@ -541,275 +253,118 @@ function synthesizeVignetteNode(
   };
 }
 
-function synthesizeGrainNode(
-  profiles: readonly LookSampleProfile[],
-  weights: readonly number[],
-  coherenceScale: number,
-): OpPresetNode | null {
-  const totalWeight = weights.reduce((acc, w) => acc + w, 0);
-  if (totalWeight <= 1e-9) return null;
-
-  // Use weighted median so a single high-ISO photo does not add grain to a clean Look.
-  const medIntensity = weightedQuantile(profiles.map((p) => p.grainIntensity), weights, 0.5) * coherenceScale;
-  if (medIntensity < 0.045) return null;
-
-  const grainyWeights = profiles.map((p, i) => (p.grainIntensity >= 0.04 ? weights[i]! : 0));
-  const size = round3(clamp(weightedAverage(profiles.map((p) => p.grainSize), grainyWeights), 1, 2.4));
-  const monoShare = weightedAverage(profiles.map((p) => (p.grainMonochrome ? 1 : 0)), grainyWeights);
-
+function filmGrainNode(samples: readonly WeighedSample[]): OpPresetNode | null {
+  const intensity = sharedByMost(samples, (p) => p.grainIntensity);
+  if (intensity < 0.045) return null;
+  const grainy = samples.filter(({ profile }) => profile.grainIntensity >= 0.04).map(({ profile }) => profile);
   return {
     type: 'film-grain',
     params: {
-      intensity: round3(clamp(medIntensity, 0.045, 0.45)),
-      size: Math.round(size * 10) / 10,
-      monochrome: monoShare >= 0.5,
+      intensity: round3(Math.min(0.45, intensity)),
+      size: Math.round(clampNumber(meanOf(grainy.map((p) => p.grainSize)), 1, 2.4) * 10) / 10,
+      monochrome: grainy.filter((p) => p.grainMonochrome).length * 2 >= grainy.length,
       [EVEN_GRAIN_PARAM]: 1,
     },
   };
 }
 
-interface RobustPassResult {
-  readonly weights: number[];
-  readonly statuses: SampleOutlierStatus[];
-  readonly reasons: string[];
-  readonly fixedSpreads: number[];
+interface LineVerdict {
+  readonly weight: number;
+  readonly status: SampleOutlierStatus;
+  readonly reason: string;
 }
 
-function medianFeatureVector(features: readonly FeatureVector[]): FeatureVector {
-  return {
-    black: median(features.map((f) => f.black)),
-    white: median(features.map((f) => f.white)),
-    mid: median(features.map((f) => f.mid)),
-    contrast: median(features.map((f) => f.contrast)),
-    shA: median(features.map((f) => f.shA)),
-    shB: median(features.map((f) => f.shB)),
-    midA: median(features.map((f) => f.midA)),
-    midB: median(features.map((f) => f.midB)),
-    hiA: median(features.map((f) => f.hiA)),
-    hiB: median(features.map((f) => f.hiB)),
-    sat: median(features.map((f) => f.sat)),
-    mono: median(features.map((f) => f.mono)),
-    vig: median(features.map((f) => f.vig)),
-    grain: median(features.map((f) => f.grain)),
+const IN_LINE: LineVerdict = { weight: 1, status: 'included', reason: '' };
+
+function countPrints(profiles: readonly LookSampleProfile[]): { prints: number; colored: number } {
+  const kinds = profiles.map(isPrint);
+  return { prints: kinds.filter((kind) => kind === true).length, colored: kinds.filter((kind) => kind === false).length };
+}
+
+/** Holds each sample against the middle one, in units of how far ordinary photos lie apart. */
+function judgeLine(profiles: readonly LookSampleProfile[]): LineVerdict[] {
+  if (profiles.length < 3) return profiles.map(() => IN_LINE);
+  const { prints, colored } = countPrints(profiles);
+  if (prints > 0 && colored > 0 && prints !== colored) {
+    const arePrintsOdd = prints < colored;
+    const reason = arePrintsOdd ? 'black and white while the others are in color' : 'in color while the others are black and white';
+    return profiles.map((p) => (isPrint(p) === arePrintsOdd ? { weight: 0, status: 'left-out', reason } : IN_LINE));
+  }
+
+  const lineOf = (measure: (p: LookSampleProfile) => Say, spread: number, less: string, more: string) => {
+    const heard = profiles.map(measure).filter((say) => say.vote >= 0.3);
+    const middle = heard.length > 0 ? medianOf(heard.map((say) => say.value)) : 0;
+    return (p: LookSampleProfile) => {
+      const { value, vote } = measure(p);
+      const steps = vote >= 0.3 ? (value - middle) / spread : 0;
+      return { steps: Math.abs(steps), reason: steps < 0 ? less : more };
+    };
   };
+  const lines = [
+    lineOf((p) => castFar(p, 'warm'), ORDINARY.warm.spread, 'much cooler than the rest', 'much warmer than the rest'),
+    lineOf((p) => castFar(p, 'green'), ORDINARY.green.spread, 'more magenta than the rest', 'more green than the rest'),
+    lineOf((p) => ({ value: p.middle, vote: 1 }), ORDINARY.middle.spread, 'much darker than the rest', 'much brighter than the rest'),
+  ];
+  const verdicts = profiles.map((p): LineVerdict => {
+    const { steps, reason } = lines.map((line) => line(p)).reduce((a, b) => (b.steps > a.steps ? b : a));
+    if (steps > 3.4) return { weight: 0, status: 'left-out', reason };
+    return steps > 2.6 ? { weight: 0.4, status: 'reduced', reason } : IN_LINE;
+  });
+  // Where half of them would be odd there is no line to be out of: the samples are simply mixed.
+  const odd = verdicts.filter((verdict) => verdict !== IN_LINE).length;
+  return odd * 2 < profiles.length ? verdicts : profiles.map(() => IN_LINE);
 }
 
-function evaluateRobustWeights(features: readonly FeatureVector[]): RobustPassResult {
-  const n = features.length;
-  const weights = new Array<number>(n).fill(1);
-  const statuses = new Array<SampleOutlierStatus>(n).fill('included');
-  const reasons = new Array<string>(n).fill('');
-  const fixedSpreads = new Array<number>(n).fill(0);
-
-  if (n < 3) return { weights, statuses, reasons, fixedSpreads };
-
-  const med = medianFeatureVector(features);
-
-  // Floors match natural scene-to-scene photographic variation so diverse photos wearing
-  // the SAME Look stay included while genuinely off-style outliers get down-weighted or left out.
-  const sTone = Math.max(0.14, 1.4826 * mad(features.map((f) => f.mid), med.mid));
-  const sContrast = Math.max(0.14, 1.4826 * mad(features.map((f) => f.contrast), med.contrast));
-  const sBlack = Math.max(0.08, 1.4826 * mad(features.map((f) => f.black), med.black));
-  const sSat = Math.max(0.16, 1.4826 * mad(features.map((f) => f.sat), med.sat));
-  const sColor = Math.max(
-    12.0,
-    1.4826 * mad(features.map((f) => Math.hypot(f.shA - med.shA, f.shB - med.shB, f.midA - med.midA, f.midB - med.midB, f.hiA - med.hiA, f.hiB - med.hiB)), 0),
-  );
-  const sVig = Math.max(0.32, 1.4826 * mad(features.map((f) => f.vig), med.vig));
-  const sGrain = Math.max(0.12, 1.4826 * mad(features.map((f) => f.grain), med.grain));
-
-  for (let i = 0; i < n; i += 1) {
-    const f = features[i]!;
-    const dTone = Math.hypot((f.mid - med.mid) / sTone, (f.contrast - med.contrast) / sContrast, (f.black - med.black) / sBlack) * 0.65;
-    const colorRaw = Math.hypot(f.shA - med.shA, f.shB - med.shB, f.midA - med.midA, f.midB - med.midB, f.hiA - med.hiA, f.hiB - med.hiB);
-    const dColor = colorRaw / sColor;
-    const dSat = Math.abs(f.sat - med.sat) / sSat;
-    const dMono = Math.abs(f.mono - med.mono) / 0.30;
-    const dVig = Math.abs(f.vig - med.vig) / sVig;
-    const dGrain = Math.abs(f.grain - med.grain) / sGrain;
-    const total = Math.hypot(dTone, dColor, dSat, dMono, dVig * 0.55, dGrain * 0.6);
-
-    // Fixed-scale style disagreement detects when samples wear genuinely different Looks
-    // (weighting Look attributes — color cast, saturation, monochrome, black floor — over
-    // scene-dependent midtone brightness).
-    fixedSpreads[i] = Math.hypot(
-      (f.mid - med.mid) / 0.24,
-      (f.contrast - med.contrast) / 0.20,
-      (f.black - med.black) / 0.14,
-      colorRaw / 18,
-      Math.abs(f.sat - med.sat) / 0.22,
-      Math.abs(f.mono - med.mono) / 0.40,
-    );
-
-    const diffs: DimensionDiffs = { tone: dTone, color: dColor, sat: dSat, mono: dMono, vig: dVig, grain: dGrain, total };
-    if (total >= 3.1) {
-      weights[i] = 0;
-      statuses[i] = 'left-out';
-      reasons[i] = outlierReason(f, med, diffs, 'left-out');
-    } else if (total > 2.05) {
-      const u = (total - 2.05) / (3.1 - 2.05);
-      const w = (1 - u * u) ** 2;
-      if (w < 0.2) {
-        weights[i] = 0;
-        statuses[i] = 'left-out';
-        reasons[i] = outlierReason(f, med, diffs, 'left-out');
-      } else if (w < 0.72) {
-        weights[i] = round3(w);
-        statuses[i] = 'reduced';
-        reasons[i] = outlierReason(f, med, diffs, 'reduced');
-      } else {
-        weights[i] = round3(w);
-      }
-    }
-  }
-
-  // Never drop every sample; if all fell outside, fall back to inverse-distance weights.
-  if (weights.every((w) => w <= 0)) {
-    for (let i = 0; i < n; i += 1) {
-      weights[i] = round3(1 / (1 + fixedSpreads[i]!));
-      statuses[i] = 'reduced';
-    }
-  }
-
-  return { weights, statuses, reasons, fixedSpreads };
+/** Samples in an order of their own, so the same pictures give the same Look to the byte however they were dropped. */
+function inFixedOrder(samples: readonly MeasuredLookSample[]): MeasuredLookSample[] {
+  return samples.slice().sort((a, b) => (
+    a.profile.digest < b.profile.digest ? -1 : a.profile.digest > b.profile.digest ? 1 : a.profile.width - b.profile.width || a.profile.height - b.profile.height
+  ));
 }
 
-/**
- * Synthesizes an editable Look (at most 5 ordinary adjustments) from 1..10 measured samples.
- * Canonical sample ordering guarantees that the same samples in any order produce the exact
- * same adjustment stack to the byte.
- */
+/** Synthesizes an editable Look (at most 5 ordinary adjustments) from 1..10 measured samples. */
 export function buildLookFromSamples(
   samples: readonly MeasuredLookSample[],
   excludedIds: ReadonlySet<string> = new Set(),
 ): BuiltLookFromSamples {
-  const activeOriginal = samples.filter((s) => !excludedIds.has(s.id));
-  if (activeOriginal.length === 0) {
-    return {
-      nodes: [],
-      sampleReports: samples.map((s) => ({ id: s.id, name: s.name, weight: 0, status: 'left-out', reason: '' })),
-      mixedSamples: false,
-      mixedNotice: '',
-      lookDigest: stableDigest('[]'),
-    };
+  const verdicts = new Map<string, LineVerdict>();
+  let kept = inFixedOrder(samples.filter((sample) => !excludedIds.has(sample.id)));
+
+  // Judged again after each round without those left out: a sample left out has no say at all, as if the person had done it.
+  for (let last = 0; kept.length !== last;) {
+    last = kept.length;
+    const round = judgeLine(kept.map((sample) => sample.profile));
+    kept.forEach((sample, i) => verdicts.set(sample.id, round[i]!));
+    kept = kept.filter((_, i) => round[i]!.weight > 0);
   }
 
-  // Canonical content-ordered list for strictly order-invariant math.
-  const ordered = canonicalSortSamples(activeOriginal);
-  const features = ordered.map((s) => profileFeatures(s.profile));
-
-  const weights = new Array<number>(ordered.length).fill(1);
-  const statuses = new Array<SampleOutlierStatus>(ordered.length).fill('included');
-  const reasons = new Array<string>(ordered.length).fill('');
-
-  let mixedSamples = false;
-  let mixedNotice = '';
-  let coherenceScale = 1;
-
-  // Iteratively drop weight=0 ('left-out') outliers and recompute inlier medians/weights on the
-  // surviving set so a sample reported as "Left out" has strictly zero effect on the built Look.
-  let keptIndices = ordered.map((_, i) => i);
-  let keptFixedSpreads: number[] = new Array<number>(ordered.length).fill(0);
-  if (ordered.length >= 3) {
-    for (let pass = 0; pass < ordered.length; pass += 1) {
-      const subFeatures = keptIndices.map((idx) => features[idx]!);
-      const res = evaluateRobustWeights(subFeatures);
-      let droppedAny = false;
-      const nextKept: number[] = [];
-      for (let k = 0; k < keptIndices.length; k += 1) {
-        const idx = keptIndices[k]!;
-        weights[idx] = res.weights[k]!;
-        statuses[idx] = res.statuses[k]!;
-        reasons[idx] = res.reasons[k]!;
-        if (res.weights[k]! > 0) {
-          nextKept.push(idx);
-        } else {
-          droppedAny = true;
-        }
-      }
-      keptFixedSpreads = res.fixedSpreads;
-      if (!droppedAny || nextKept.length === 0) {
-        keptIndices = nextKept.length > 0 ? nextKept : keptIndices;
-        break;
-      }
-      keptIndices = nextKept;
-      if (keptIndices.length < 3) {
-        for (const idx of keptIndices) {
-          weights[idx] = 1;
-          statuses[idx] = 'included';
-          reasons[idx] = '';
-        }
-        break;
-      }
-    }
-  }
-
-  const keptProfiles = keptIndices.map((idx) => ordered[idx]!.profile);
-  const keptWeights = keptIndices.map((idx) => weights[idx]!);
-  const keptFeatures = keptIndices.map((idx) => features[idx]!);
-
-  if (keptFeatures.length >= 3) {
-    const meanSpread = weightedAverage(keptFixedSpreads, keptWeights);
-    if (meanSpread > 1.05) {
-      mixedSamples = true;
-      mixedNotice = 'These photos look quite different from one another, so the Look stays gentle.';
-      coherenceScale = clamp(1 - (meanSpread - 1.05) * 0.38, 0.55, 0.9);
-    }
-  } else if (keptFeatures.length === 2) {
-    const a = keptFeatures[0]!;
-    const b = keptFeatures[1]!;
-    const colorRaw = Math.hypot(a.shA - b.shA, a.shB - b.shB, a.midA - b.midA, a.midB - b.midB, a.hiA - b.hiA, a.hiB - b.hiB);
-    const pairDist = Math.hypot(
-      (a.mid - b.mid) / 0.24,
-      (a.contrast - b.contrast) / 0.20,
-      (a.black - b.black) / 0.14,
-      colorRaw / 18,
-      Math.abs(a.sat - b.sat) / 0.22,
-      Math.abs(a.mono - b.mono) / 0.45,
-    );
-    if (pairDist > 1.7) {
-      mixedSamples = true;
-      mixedNotice = 'These two photos look quite different, so the Look blends them gently.';
-      coherenceScale = 0.72;
-    }
-  }
-
-  const { node: hueSatNode, isMonochromeLook } = synthesizeHueSaturationNode(keptProfiles, keptWeights, coherenceScale);
-  const curvesNode = synthesizeCurvesNode(keptProfiles, keptWeights, coherenceScale);
-  const colorBalanceNode = synthesizeColorBalanceNode(keptProfiles, keptWeights, isMonochromeLook, coherenceScale);
-  const vignetteNode = synthesizeVignetteNode(keptProfiles, keptWeights, coherenceScale);
-  const grainNode = synthesizeGrainNode(keptProfiles, keptWeights, coherenceScale);
-
-  // Canonical order: Curves -> Hue-Saturation -> Color Balance -> Vignette -> Film Grain (at most 5).
-  const nodes: OpPresetNode[] = [
-    curvesNode,
-    hueSatNode,
-    colorBalanceNode,
-    vignetteNode,
-    grainNode,
-  ].filter((node): node is OpPresetNode => node !== null);
-
-  // Map canonical results back to each input sample id for the UI.
-  const reportById = new Map<string, SampleWeightReport>();
-  ordered.forEach((sample, index) => {
-    reportById.set(sample.id, {
-      id: sample.id,
-      name: sample.name,
-      weight: weights[index]!,
-      status: statuses[index]!,
-      reason: reasons[index]!,
-    });
+  const sampleReports = samples.map(({ id, name }): SampleWeightReport => {
+    const verdict = verdicts.get(id);
+    return verdict ? { id, name, ...verdict } : { id, name, weight: 0, status: 'left-out', reason: '' };
   });
+  if (kept.length === 0) return { nodes: [], sampleReports, mixedSamples: false, mixedNotice: '' };
 
-  const sampleReports = samples.map((sample): SampleWeightReport => (
-    reportById.get(sample.id) ?? { id: sample.id, name: sample.name, weight: 0, status: 'left-out', reason: '' }
-  ));
+  const weighed = kept.map(({ id, profile }): WeighedSample => ({ profile, weight: verdicts.get(id)!.weight }));
+  const { prints, colored } = countPrints(kept.map((sample) => sample.profile));
+  const isPrintLook = prints > colored;
+  const warmths = kept.map(({ profile }) => castFar(profile, 'warm').value);
+  const warmthSpread = Math.sqrt(meanOf(warmths.map((v) => (v - meanOf(warmths)) ** 2)));
+  const mixedSamples = (prints > 0 && colored > 0) || (!isPrintLook && warmthSpread > 1.5 * ORDINARY.warm.spread);
+
+  const tintOf = isPrintLook ? printTint : lookTint;
+  const warm = tintOf(weighed, 'warm');
+  const nodes = [
+    curvesNode(weighed),
+    hueSaturationNode(isPrintLook ? -1 : lookStrength(weighed, warm)),
+    colorBalanceNode(warm, tintOf(weighed, 'green')),
+    vignetteNode(weighed),
+    filmGrainNode(weighed),
+  ].filter((node): node is OpPresetNode => node !== null);
 
   return {
     nodes,
     sampleReports,
     mixedSamples,
-    mixedNotice,
-    lookDigest: stableDigest(JSON.stringify(nodes)),
+    mixedNotice: mixedSamples ? 'These photos look quite different from one another, so the Look stays gentle.' : '',
   };
 }

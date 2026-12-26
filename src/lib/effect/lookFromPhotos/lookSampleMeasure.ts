@@ -1,5 +1,5 @@
-import { clamp01 } from '@/lib/mathUtils';
-import type { LookSampleProfile, LookSampleRaster, ToneZoneCast } from './lookSampleTypes';
+import { clamp01, clampNumber } from '@/lib/mathUtils';
+import type { LookSampleProfile, LookSampleRaster, LookSampleZoneCast } from './lookSampleTypes';
 
 const ANALYSIS_MAX_DIM = 256;
 const SRGB_TO_LINEAR = new Float32Array(256);
@@ -8,37 +8,21 @@ for (let i = 0; i < 256; i += 1) {
   SRGB_TO_LINEAR[i] = s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
 }
 
-function fLab(t: number): number {
+function labCurve(t: number): number {
   return t > 0.008856451679035631 ? Math.cbrt(t) : 7.787037037037037 * t + 16 / 116;
 }
 
-/** Fast deterministic sRGB [0..1] -> CIE Lab (D65) for neutral-core chroma & cast measurement. */
-function srgbToLab(r: number, g: number, b: number): [number, number, number] {
-  const rl = r <= 0.04045 ? r / 12.92 : ((r + 0.055) / 1.055) ** 2.4;
-  const gl = g <= 0.04045 ? g / 12.92 : ((g + 0.055) / 1.055) ** 2.4;
-  const bl = b <= 0.04045 ? b / 12.92 : ((b + 0.055) / 1.055) ** 2.4;
-  const x = (0.4124564 * rl + 0.3575761 * gl + 0.1804375 * bl) / 0.95047;
-  const y = 0.2126729 * rl + 0.7151522 * gl + 0.0721750 * bl;
-  const z = (0.0193339 * rl + 0.1191920 * gl + 0.9503041 * bl) / 1.08883;
-  const fx = fLab(x);
-  const fy = fLab(y);
-  const fz = fLab(z);
-  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
-}
+type Lab = readonly [l: number, a: number, b: number];
 
-/** Matches `rgb2hsl` in `src/engine/shaders/ops/color.ts`. */
-function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  const l = (max + min) * 0.5;
-  const d = max - min;
-  if (d <= 1e-6) return [0, 0, l];
-  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-  let h: number;
-  if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
-  else if (max === g) h = (b - r) / d + 2;
-  else h = (r - g) / d + 4;
-  return [h / 6, s, l];
+/** sRGB bytes to CIE Lab (D65). */
+function srgb8ToLab(r: number, g: number, b: number): Lab {
+  const rl = SRGB_TO_LINEAR[r]!;
+  const gl = SRGB_TO_LINEAR[g]!;
+  const bl = SRGB_TO_LINEAR[b]!;
+  const fx = labCurve((0.4124564 * rl + 0.3575761 * gl + 0.1804375 * bl) / 0.95047);
+  const fy = labCurve(0.2126729 * rl + 0.7151522 * gl + 0.0721750 * bl);
+  const fz = labCurve((0.0193339 * rl + 0.1191920 * gl + 0.9503041 * bl) / 1.08883);
+  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
 }
 
 function hashFnv1a32(data: Uint8Array | Uint8ClampedArray, seed: number): number {
@@ -51,12 +35,10 @@ function hashFnv1a32(data: Uint8Array | Uint8ClampedArray, seed: number): number
 }
 
 /** Deterministic box-sampled grid capped at `maxDim` on the longer edge. */
-export function downsampleRasterDeterministic(source: LookSampleRaster, maxDim = ANALYSIS_MAX_DIM): LookSampleRaster {
+function downsampleRasterDeterministic(source: LookSampleRaster, maxDim = ANALYSIS_MAX_DIM): LookSampleRaster {
   const { width, height, data } = source;
   const longer = Math.max(width, height);
-  if (longer <= maxDim) {
-    return { width, height, data: data instanceof Uint8Array ? data : new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
-  }
+  if (longer <= maxDim) return source;
   const scale = maxDim / longer;
   const outW = Math.max(1, Math.round(width * scale));
   const outH = Math.max(1, Math.round(height * scale));
@@ -93,22 +75,9 @@ export function downsampleRasterDeterministic(source: LookSampleRaster, maxDim =
   return { width: outW, height: outH, data: out };
 }
 
-function quantileFromHistogram(hist: Uint32Array, total: number, q: number): number {
-  if (total <= 0) return q;
-  const target = q * total;
-  let acc = 0;
-  for (let bin = 0; bin < hist.length; bin += 1) {
-    const c = hist[bin]!;
-    if (acc + c >= target && c > 0) {
-      const frac = (target - acc) / c;
-      return clamp01((bin + frac) / (hist.length - 1));
-    }
-    acc += c;
-  }
-  return 1;
-}
+const ascending = (a: number, b: number): number => a - b;
 
-function quantileSorted(values: number[], q: number): number {
+function quantileSorted(values: ArrayLike<number>, q: number): number {
   if (values.length === 0) return 0;
   const pos = clamp01(q) * (values.length - 1);
   const lo = Math.floor(pos);
@@ -134,114 +103,117 @@ function weightedMedian(values: readonly number[], weights: readonly number[]): 
   return values[order[n - 1]!]!;
 }
 
-interface ZoneAccumulator {
-  dr: number[];
-  dg: number[];
-  db: number[];
-  a: number[];
-  b: number[];
-  chroma: number[];
-  toneWeight: number[];
-  nearGrayCount: number;
-  totalCount: number;
+interface SamplePixel {
+  /** sRGB, 0..1. */
+  readonly r: number;
+  readonly g: number;
+  readonly b: number;
+  /** HSL lightness, which Color Balance sorts shadows, middle and lights by. */
+  readonly lightness: number;
+  readonly zones: readonly [shadows: number, middle: number, lights: number];
+  readonly lab: Lab;
+  readonly chroma: number;
 }
 
-function emptyZone(): ZoneAccumulator {
-  return { dr: [], dg: [], db: [], a: [], b: [], chroma: [], toneWeight: [], nearGrayCount: 0, totalCount: 0 };
+/** The zone weights of `colorBalanceFragmentShader`, so what is measured in a zone is what its slider changes. */
+function zoneWeights(lightness: number): SamplePixel['zones'] {
+  const shadows = clamp01((lightness - 0.333) / -0.25 + 0.5);
+  const lights = clamp01((lightness + 0.333 - 1) / 0.25 + 0.5);
+  return [shadows, (1 - shadows) * (1 - lights), lights];
 }
 
-function finalizeZoneCast(zone: ZoneAccumulator, hueConcentration: number): ToneZoneCast {
-  const n = zone.totalCount;
-  if (n < 16) return { dr: 0, dg: 0, db: 0, a: 0, b: 0, confidence: 0, nearGrayFraction: 0 };
+/** Every second pixel: enough for medians and quantiles at this size. */
+function readSamplePixels({ data }: LookSampleRaster): SamplePixel[] {
+  const pixels: SamplePixel[] = [];
+  for (let o = 0; o < data.length; o += 8) {
+    if (data[o + 3]! < 128) continue;
+    const r = data[o]!;
+    const g = data[o + 1]!;
+    const b = data[o + 2]!;
+    const lightness = (Math.max(r, g, b) + Math.min(r, g, b)) / 510;
+    const lab = srgb8ToLab(r, g, b);
+    pixels.push({ r: r / 255, g: g / 255, b: b / 255, lightness, zones: zoneWeights(lightness), lab, chroma: Math.hypot(lab[1], lab[2]) });
+  }
+  return pixels;
+}
 
-  const sortedChroma = zone.chroma.slice().sort((x, y) => x - y);
-  const cP10 = quantileSorted(sortedChroma, 0.1);
-  const cP90 = quantileSorted(sortedChroma, 0.9);
-  const nearGrayFraction = zone.nearGrayCount / n;
+function measureBrightness({ data }: LookSampleRaster): Pick<LookSampleProfile, 'black' | 'middle' | 'white' | 'spread'> {
+  const luma: number[] = [];
+  let sum = 0;
+  for (let o = 0; o < data.length; o += 4) {
+    if (data[o + 3]! < 128) continue;
+    const y = (0.2126 * data[o]! + 0.7152 * data[o + 1]! + 0.0722 * data[o + 2]!) / 255;
+    luma.push(y);
+    sum += y;
+  }
+  if (luma.length === 0) return { black: 0, middle: 0.5, white: 1, spread: 0 };
+  const mean = sum / luma.length;
+  let squares = 0;
+  for (const y of luma) squares += (y - mean) ** 2;
+  luma.sort(ascending);
+  return {
+    black: (quantileSorted(luma, 0.005) + quantileSorted(luma, 0.02)) / 2,
+    middle: quantileSorted(luma, 0.5),
+    white: quantileSorted(luma, 0.995),
+    spread: Math.sqrt(squares / luma.length),
+  };
+}
 
-  // Distinguish a genuine single-hue monochrome wash (sepia, cyanotype, toned B&W) from a
-  // normal scene dominated by one object color family (dense green forest, warm beach sand,
-  // tungsten indoor room): in a true monochrome wash, ALL pixels in the zone collapse tightly
-  // around a single (a*, b*) point with very narrow chromatic spread.
-  let isUniformWash = false;
-  if (hueConcentration > 0.92) {
-    const aMedAll = quantileSorted(zone.a.slice().sort((x, y) => x - y), 0.5);
-    const bMedAll = quantileSorted(zone.b.slice().sort((x, y) => x - y), 0.5);
-    const abDists = new Array<number>(n);
-    for (let i = 0; i < n; i += 1) {
-      abDists[i] = Math.hypot(zone.a[i]! - aMedAll, zone.b[i]! - bMedAll);
+/**
+ * The tint of one zone, read from its palest colors. Where even the palest tenth is clearly colored
+ * the zone holds things and no gray (a face, a wooden table), so its vote falls to nothing.
+ */
+function measureZoneCast(pixels: readonly SamplePixel[], zone: 0 | 1 | 2): LookSampleZoneCast {
+  const own = pixels.filter((p) => p.zones[zone] >= 0.25 && p.lightness > 0.03 && p.lightness < 0.975);
+  if (own.length < 24) return { warm: 0, green: 0, vote: 0 };
+  const palest = quantileSorted(own.map((p) => p.chroma).sort(ascending), 0.1);
+  const knee = clampNumber(palest * 1.15, 7.5, 15);
+  const cutoff = Math.max(palest + 1, clampNumber(palest + 9, 17, 24));
+  const weights = own.map((p) => (p.chroma > cutoff ? 0 : p.zones[zone] / (1 + (p.chroma / knee) ** 4)));
+  return {
+    warm: weightedMedian(own.map((p) => (p.r - p.b) / 2), weights),
+    green: weightedMedian(own.map((p) => p.g - (p.r + p.g + p.b) / 3), weights),
+    vote: clamp01(own.length / pixels.length / 0.06) * clamp01((26 - palest) / 13),
+  };
+}
+
+/** How strong the colors are once the cast is off: a warm light must not pass for strong reds. */
+function measureColorStrength(pixels: readonly SamplePixel[], casts: LookSampleProfile['casts']): Pick<LookSampleProfile, 'strongColor' | 'someColor'> {
+  const toByte = (v: number): number => Math.round(clamp01(v) * 255);
+  const chromas: number[] = [];
+  for (const { r, g, b, lightness, zones } of pixels) {
+    if (lightness < 0.08 || lightness > 0.94) continue;
+    let warm = 0;
+    let green = 0;
+    for (const zone of [0, 1, 2] as const) {
+      const share = zones[zone] * casts[zone].vote;
+      warm += share * casts[zone].warm;
+      green += share * casts[zone].green;
     }
-    abDists.sort((x, y) => x - y);
-    const allAbSpread = quantileSorted(abDists, 0.5);
-    isUniformWash = allAbSpread < 5.0 && (cP90 - cP10) < 12;
+    const lab = srgb8ToLab(toByte(r - warm + green / 2), toByte(g - green), toByte(b + warm + green / 2));
+    chromas.push(Math.hypot(lab[1], lab[2]));
   }
+  chromas.sort(ascending);
+  return {
+    strongColor: (quantileSorted(chromas, 0.9) + quantileSorted(chromas, 0.97)) / 2,
+    someColor: quantileSorted(chromas, 0.6),
+  };
+}
 
-  // 4th-order Butterworth low-pass on chroma: strongly favors low-chroma neutral pixels while
-  // letting intentional tinted grades (where the neutral axis itself moved to cP10) come through.
-  const knee = isUniformWash ? Math.max(16, Math.min(40, cP10 * 1.2)) : Math.max(7.5, Math.min(15, cP10 * 1.15));
-  const hardCut = isUniformWash ? Math.max(46, cP10 + 16) : Math.max(17, Math.min(24, cP10 + 9));
+const STRAY_BANDS = 12;
 
-  const weights = new Array<number>(n);
-  let sumWeight = 0;
-  let usedCount = 0;
-  let lowChromaCount = 0;
-  for (let i = 0; i < n; i += 1) {
-    const c = zone.chroma[i]!;
-    if (c <= 15) lowChromaCount += 1;
-    if (c > hardCut) {
-      weights[i] = 0;
-      continue;
-    }
-    const ratio = c / knee;
-    const wChroma = 1 / (1 + ratio * ratio * ratio * ratio);
-    const w = zone.toneWeight[i]! * wChroma;
-    weights[i] = w;
-    sumWeight += w;
-    if (w > 0.05) usedCount += 1;
+/** In a black and white or toned print every brightness has one color, so nothing lies far from it. */
+function measureStray(pixels: readonly SamplePixel[]): number {
+  const bands: Lab[][] = Array.from({ length: STRAY_BANDS }, () => []);
+  for (const { lab } of pixels) bands[clampNumber(Math.floor((lab[0] / 100) * STRAY_BANDS), 0, STRAY_BANDS - 1)]!.push(lab);
+  const distances: number[] = [];
+  for (const band of bands) {
+    if (band.length < 20) continue;
+    const a = quantileSorted(band.map((lab) => lab[1]).sort(ascending), 0.5);
+    const b = quantileSorted(band.map((lab) => lab[2]).sort(ascending), 0.5);
+    for (const lab of band) distances.push(Math.hypot(lab[1] - a, lab[2] - b));
   }
-
-  if (sumWeight <= 1e-6 || usedCount < 8) {
-    return { dr: 0, dg: 0, db: 0, a: 0, b: 0, confidence: 0, nearGrayFraction };
-  }
-
-  const rawDr = weightedMedian(zone.dr, weights);
-  const rawDg = weightedMedian(zone.dg, weights);
-  const rawDb = weightedMedian(zone.db, weights);
-  // Enforce exact zero-sum offset so color balance stays luminosity-neutral.
-  const avg = (rawDr + rawDg + rawDb) / 3;
-  const dr = rawDr - avg;
-  const dg = rawDg - avg;
-  const db = rawDb - avg;
-  const a = weightedMedian(zone.a, weights);
-  const b = weightedMedian(zone.b, weights);
-
-  // Measure tightness of the weighted neutral core around (a, b).
-  let spreadSum = 0;
-  for (let i = 0; i < n; i += 1) {
-    const w = weights[i]!;
-    if (w <= 0) continue;
-    const da = zone.a[i]! - a;
-    const dbv = zone.b[i]! - b;
-    spreadSum += w * Math.hypot(da, dbv);
-  }
-  const coreSpread = spreadSum / sumWeight;
-
-  // High confidence requires genuine neutral support: either real near-gray pixels (C* <= 8),
-  // an intentional monochrome wash, or a tight shifted neutral cluster (e.g. a strong vintage/warm
-  // grade that moved true grays to C* ~ 9..14 without landing in green-olive foliage territory).
-  const coverageFactor = clamp01(usedCount / 160);
-  const tightnessFactor = clamp01(1 - Math.max(0, coreSpread - 6) / 14);
-  const objectPenalty = !isUniformWash && cP10 > 14 ? clamp01(1 - (cP10 - 14) / 8) : 1;
-  const lowChromaFraction = lowChromaCount / n;
-  const isFoliageSector = a < -3 && b > 3;
-  const nearGraySupport = clamp01(nearGrayFraction / 0.045);
-  const shiftedNeutralSupport = !isFoliageSector && cP10 <= 14 && coreSpread < 5.5
-    ? clamp01(lowChromaFraction / 0.14) * clamp01(1 - Math.max(0, cP10 - 8) / 7) * 0.85
-    : 0;
-  const neutralSupport = isUniformWash ? 1 : Math.max(nearGraySupport, shiftedNeutralSupport);
-  const confidence = coverageFactor * tightnessFactor * objectPenalty * neutralSupport;
-
-  return { dr, dg, db, a, b, confidence, nearGrayFraction };
+  return quantileSorted(distances.sort(ascending), 0.93);
 }
 
 /**
@@ -249,14 +221,10 @@ function finalizeZoneCast(zone: ZoneAccumulator, hueConcentration: number): Tone
  * Comparing each corner to its own quadrant's inner neighbor rejects natural sky/ground gradients
  * while accurately capturing radially symmetric vignettes.
  */
-function measureVignette(grid: LookSampleRaster): { amount: number; quadrants: number } {
+function measureVignette(grid: LookSampleRaster): number {
   const { width, height, data } = grid;
-  if (width < 24 || height < 24) return { amount: 0, quadrants: 0 };
+  if (width < 24 || height < 24) return 0;
 
-  const innerSum = new Float64Array(4);
-  const innerCount = new Uint32Array(4);
-  const outerSum = new Float64Array(4);
-  const outerCount = new Uint32Array(4);
   const innerLumas: [number[], number[], number[], number[]] = [[], [], [], []];
   const outerLumas: [number[], number[], number[], number[]] = [[], [], [], []];
 
@@ -278,49 +246,26 @@ function measureVignette(grid: LookSampleRaster): { amount: number; quadrants: n
       const dCorner = Math.hypot(nx * 2, ny * 2) / Math.SQRT2;
       const dShader = Math.hypot(nx * xScale, ny) * Math.SQRT2;
       const lum = 0.2126 * SRGB_TO_LINEAR[data[o]!]! + 0.7152 * SRGB_TO_LINEAR[data[o + 1]!]! + 0.0722 * SRGB_TO_LINEAR[data[o + 2]!]!;
-      if (dCorner >= 0.22 && dCorner <= 0.52) {
-        innerSum[q]! += lum;
-        innerCount[q]! += 1;
-        innerLumas[q]!.push(lum);
-      } else if (dCorner >= 0.76 && dShader >= 0.78) {
-        outerSum[q]! += lum;
-        outerCount[q]! += 1;
-        outerLumas[q]!.push(lum);
-      }
+      if (dCorner >= 0.22 && dCorner <= 0.52) innerLumas[q]!.push(lum);
+      else if (dCorner >= 0.76 && dShader >= 0.78) outerLumas[q]!.push(lum);
     }
   }
 
   const ratios: number[] = [];
-  let darkenedQuadrants = 0;
   for (let q = 0; q < 4; q += 1) {
-    if (innerCount[q]! < 16 || outerCount[q]! < 16) continue;
-    const inSorted = innerLumas[q]!.sort((a, b) => a - b);
-    const outSorted = outerLumas[q]!.sort((a, b) => a - b);
-    const inMed = quantileSorted(inSorted, 0.5);
-    const outMed = quantileSorted(outSorted, 0.5);
+    if (innerLumas[q]!.length < 16 || outerLumas[q]!.length < 16) continue;
+    const inMed = quantileSorted(innerLumas[q]!.sort(ascending), 0.5);
+    const outMed = quantileSorted(outerLumas[q]!.sort(ascending), 0.5);
     // Avoid near-black quadrants where division is noisy, and near-clipped white corners.
     if (inMed < 0.025 || inMed > 0.92) continue;
-    const ratio = outMed / inMed;
-    ratios.push(ratio);
-    if (ratio < 0.93) darkenedQuadrants += 1;
+    ratios.push(outMed / inMed);
   }
+  if (ratios.filter((ratio) => ratio < 0.93).length < 3) return 0;
 
-  if (ratios.length < 3 || darkenedQuadrants < 3) {
-    return { amount: 0, quadrants: darkenedQuadrants };
-  }
-
-  ratios.sort((a, b) => a - b);
   // Use the 2nd-brightest corner (conservative against 1 dark foreground object in a corner).
-  const conservativeRatio = ratios[ratios.length - 2]!;
-  if (conservativeRatio >= 0.93) {
-    return { amount: 0, quadrants: darkenedQuadrants };
-  }
+  const conservativeRatio = ratios.sort(ascending)[ratios.length - 2]!;
   // At outer corner band (d ≈ 0.87), smoothstep(0.5, 1.0, 0.87) ≈ 0.84.
-  const rawAmount = -(1 - conservativeRatio) / 0.84;
-  return {
-    amount: Math.max(-0.72, Math.min(0, rawAmount)),
-    quadrants: darkenedQuadrants,
-  };
+  return Math.max(-0.72, (conservativeRatio - 1) / 0.84);
 }
 
 interface GrainMeasurement {
@@ -382,7 +327,8 @@ function measureGrainFromRasters(rasters: readonly LookSampleRaster[]): GrainMea
         if (!valid) continue;
 
         const meanY = sumY / 64;
-        if (meanY < 0.12 || meanY > 0.88) continue;
+        // A smooth white backdrop counts: it proves that there is no grain where the goods on it are knitted.
+        if (meanY < 0.12 || meanY > 0.95) continue;
         // Skip blocks straddling an edge or steep shading ramp.
         const gradMag = Math.abs(sumLeft - sumRight) / 32 + Math.abs(sumTop - sumBottom) / 32;
         if (gradMag > 0.085) continue;
@@ -471,9 +417,9 @@ function measureGrainFromRasters(rasters: readonly LookSampleRaster[]): GrainMea
   const hi = Math.max(lo + 3, Math.floor(blockSamples.length * 0.32));
   const slice = blockSamples.slice(lo, Math.min(blockSamples.length, hi));
 
-  const sigmas = slice.map((s) => s.sigmaLuma / Math.max(0.45, s.lumaWeight)).sort((a, b) => a - b);
-  const chromaRatios = slice.map((s) => s.sigmaChroma / Math.max(1e-4, s.sigmaLuma)).sort((a, b) => a - b);
-  const rhos = slice.map((s) => s.rho1).sort((a, b) => a - b);
+  const sigmas = slice.map((s) => s.sigmaLuma / Math.max(0.45, s.lumaWeight)).sort(ascending);
+  const chromaRatios = slice.map((s) => s.sigmaChroma / Math.max(1e-4, s.sigmaLuma)).sort(ascending);
+  const rhos = slice.map((s) => s.rho1).sort(ascending);
 
   const flatSigma = quantileSorted(sigmas, 0.5);
   // Natural clean camera/JPEG sensor noise floor (~4/255 sRGB) so ordinary digital photos do not spawn fake grain.
@@ -497,7 +443,7 @@ function measureGrainFromRasters(rasters: readonly LookSampleRaster[]): GrainMea
 }
 
 /** Extracts deterministic native-resolution interior patches for grain measurement from a full raster. */
-export function extractNativeGrainPatches(raster: LookSampleRaster, patchSize = 64, gridCount = 3): LookSampleRaster[] {
+function extractNativeGrainPatches(raster: LookSampleRaster, patchSize = 64, gridCount = 3): LookSampleRaster[] {
   const { width, height, data } = raster;
   if (width <= 320 && height <= 320) return [raster];
   const pw = Math.min(patchSize, width);
@@ -526,199 +472,24 @@ export function measureLookSample(
   raster: LookSampleRaster,
   grainPatches?: readonly LookSampleRaster[],
 ): LookSampleProfile {
-  const grid = downsampleRasterDeterministic(raster, ANALYSIS_MAX_DIM);
-  const { width, height, data } = grid;
-  const pixelCount = width * height;
+  const grid = downsampleRasterDeterministic(raster);
+  const pixels = readSamplePixels(grid);
+  const casts = [measureZoneCast(pixels, 0), measureZoneCast(pixels, 1), measureZoneCast(pixels, 2)] as const;
+  const grain = measureGrainFromRasters(grainPatches && grainPatches.length > 0 ? grainPatches : extractNativeGrainPatches(raster));
 
-  const lumaHist = new Uint32Array(256);
-  let visibleCount = 0;
-
-  // Pass 1: luma histogram & circular hue coherence (needed to distinguish true monochrome washes from scenes).
-  let hueCos = 0;
-  let hueSin = 0;
-  let hueWeightSum = 0;
-  const satValues: number[] = [];
-
-  for (let i = 0; i < pixelCount; i += 1) {
-    const o = i * 4;
-    if (data[o + 3]! < 128) continue;
-    const r = data[o]! / 255;
-    const g = data[o + 1]! / 255;
-    const b = data[o + 2]! / 255;
-    const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    lumaHist[Math.min(255, Math.max(0, Math.round(y * 255)))]! += 1;
-    visibleCount += 1;
-
-    const [h, s, l] = rgbToHsl(r, g, b);
-    if (l >= 0.1 && l <= 0.9) {
-      satValues.push(s);
-      if (s > 0.06) {
-        const angle = h * Math.PI * 2;
-        const w = s;
-        hueCos += Math.cos(angle) * w;
-        hueSin += Math.sin(angle) * w;
-        hueWeightSum += w;
-      }
-    }
-  }
-
-  const hueConcentration = hueWeightSum > 1e-5 ? Math.hypot(hueCos, hueSin) / hueWeightSum : 0;
-
-  const lumaQuantiles: [number, number, number, number, number, number, number, number, number] = [
-    quantileFromHistogram(lumaHist, visibleCount, 0.005),
-    quantileFromHistogram(lumaHist, visibleCount, 0.02),
-    quantileFromHistogram(lumaHist, visibleCount, 0.1),
-    quantileFromHistogram(lumaHist, visibleCount, 0.25),
-    quantileFromHistogram(lumaHist, visibleCount, 0.5),
-    quantileFromHistogram(lumaHist, visibleCount, 0.75),
-    quantileFromHistogram(lumaHist, visibleCount, 0.9),
-    quantileFromHistogram(lumaHist, visibleCount, 0.98),
-    quantileFromHistogram(lumaHist, visibleCount, 0.995),
-  ];
-  const blackCliff = (lumaQuantiles[1] - lumaQuantiles[0]) / Math.max(0.012, lumaQuantiles[0]);
-
-  // Pass 2: tonal-zone neutral-core casts matching `colorBalanceFragmentShader` zone envelopes.
-  const shadows = emptyZone();
-  const midtones = emptyZone();
-  const highlights = emptyZone();
-
-  const stride = Math.max(1, Math.floor(pixelCount / 24_000));
-  for (let i = 0; i < pixelCount; i += stride) {
-    const o = i * 4;
-    if (data[o + 3]! < 128) continue;
-    const r = data[o]! / 255;
-    const g = data[o + 1]! / 255;
-    const b = data[o + 2]! / 255;
-    const l = (Math.max(r, g, b) + Math.min(r, g, b)) * 0.5;
-    if (l < 0.04 || l > 0.97) continue;
-
-    const avg = (r + g + b) / 3;
-    const dr = r - avg;
-    const dg = g - avg;
-    const db = b - avg;
-    const [, aLab, bLab] = srgbToLab(r, g, b);
-    const chroma = Math.hypot(aLab, bLab);
-
-    // Exact tonal weights from `colorBalanceFragmentShader`.
-    const wSh = clamp01((l - 0.333) / -0.25 + 0.5);
-    const wMid = clamp01((l - 0.333) / 0.25 + 0.5) * clamp01((l + 0.333 - 1) / -0.25 + 0.5);
-    const wHi = clamp01((l + 0.333 - 1) / 0.25 + 0.5);
-
-    const push = (zone: ZoneAccumulator, w: number) => {
-      zone.dr.push(dr);
-      zone.dg.push(dg);
-      zone.db.push(db);
-      zone.a.push(aLab);
-      zone.b.push(bLab);
-      zone.chroma.push(chroma);
-      zone.toneWeight.push(w);
-      zone.totalCount += 1;
-      if (chroma <= 8) zone.nearGrayCount += 1;
-    };
-
-    if (wSh > 0.25) push(shadows, wSh);
-    if (wMid > 0.25) push(midtones, wMid);
-    if (wHi > 0.25) push(highlights, wHi);
-  }
-
-  const shadowsCast = finalizeZoneCast(shadows, hueConcentration);
-  const midtonesCast = finalizeZoneCast(midtones, hueConcentration);
-  const highlightsCast = finalizeZoneCast(highlights, hueConcentration);
-
-  // Pass 3: saturation per color family AFTER subtracting the measured tonal gray-axis shift,
-  // so a warm or cool cast doesn't impersonate oversaturated reds/blues.
-  const familyBuckets: [number[], number[], number[], number[], number[], number[]] = [[], [], [], [], [], []];
-  const compSats: number[] = [];
-  const chromaticSats: number[] = [];
-  let compVisible = 0;
-
-  for (let i = 0; i < pixelCount; i += stride) {
-    const o = i * 4;
-    if (data[o + 3]! < 128) continue;
-    const r0 = data[o]! / 255;
-    const g0 = data[o + 1]! / 255;
-    const b0 = data[o + 2]! / 255;
-    const l0 = (Math.max(r0, g0, b0) + Math.min(r0, g0, b0)) * 0.5;
-    if (l0 < 0.1 || l0 > 0.9) continue;
-
-    const wSh = clamp01((l0 - 0.333) / -0.25 + 0.5);
-    const wMid = clamp01((l0 - 0.333) / 0.25 + 0.5) * clamp01((l0 + 0.333 - 1) / -0.25 + 0.5);
-    const wHi = clamp01((l0 + 0.333 - 1) / 0.25 + 0.5);
-    const cSh = wSh * shadowsCast.confidence;
-    const cMid = wMid * midtonesCast.confidence;
-    const cHi = wHi * highlightsCast.confidence;
-
-    const r = clamp01(r0 - (shadowsCast.dr * cSh + midtonesCast.dr * cMid + highlightsCast.dr * cHi));
-    const g = clamp01(g0 - (shadowsCast.dg * cSh + midtonesCast.dg * cMid + highlightsCast.dg * cHi));
-    const b = clamp01(b0 - (shadowsCast.db * cSh + midtonesCast.db * cMid + highlightsCast.db * cHi));
-    const [h, s, l] = rgbToHsl(r, g, b);
-    compVisible += 1;
-    compSats.push(s);
-    if (s > 0.08 && l >= 0.12 && l <= 0.88) {
-      chromaticSats.push(s);
-      // Exact 6-family hue sextant binning matching `hueSaturationFragmentShader`.
-      const bucket = Math.floor((h * 6 + 0.5) % 6);
-      familyBuckets[bucket]!.push(s);
-    }
-  }
-
-  satValues.sort((a, b) => a - b);
-  compSats.sort((a, b) => a - b);
-  chromaticSats.sort((a, b) => a - b);
-  const rawSatP90 = quantileSorted(satValues, 0.9);
-  const satP50 = quantileSorted(compSats, 0.5);
-  // Measure 75th-percentile saturation among chromatic pixels (S > 0.08) weighted by chromatic
-  // presence so neutral walls/sky never masquerade as a desaturated Look.
-  const chromaticShare = compVisible > 0 ? chromaticSats.length / compVisible : 0;
-  const chromP75 = chromaticSats.length >= 24 ? quantileSorted(chromaticSats, 0.75) : quantileSorted(compSats, 0.75);
-  const allP85 = quantileSorted(compSats, 0.85);
-  const satP75 = chromaticShare < 0.08 ? allP85 : chromP75 * 0.65 + allP85 * 0.35;
-  const satP90 = quantileSorted(compSats, 0.9);
-  // Both pure B&W (rawSatP90 near 0) and genuine single-hue monochrome washes (sepia/cyanotype,
-  // where hueConcentration > 0.94 and post-cast saturation is near zero) register cleanly.
-  const pureBwScore = 1 - clamp01((rawSatP90 - 0.03) / 0.11);
-  const tintedMonoScore = hueConcentration > 0.94 && satP90 < 0.11
-    ? (1 - clamp01((satP90 - 0.03) / 0.08)) * clamp01((hueConcentration - 0.94) / 0.05)
-    : 0;
-  const monochromeScore = Math.max(pureBwScore, tintedMonoScore);
-
-  const familySatP75: [number, number, number, number, number, number] = [0, 0, 0, 0, 0, 0];
-  const familyCoverage: [number, number, number, number, number, number] = [0, 0, 0, 0, 0, 0];
-  for (let k = 0; k < 6; k += 1) {
-    const bucket = familyBuckets[k]!;
-    familyCoverage[k] = compVisible > 0 ? bucket.length / compVisible : 0;
-    if (bucket.length >= 12) {
-      bucket.sort((a, b) => a - b);
-      familySatP75[k] = quantileSorted(bucket, 0.75);
-    }
-  }
-
-  const vignette = measureVignette(grid);
-  const grainSources = grainPatches && grainPatches.length > 0 ? grainPatches : extractNativeGrainPatches(raster);
-  const grain = measureGrainFromRasters(grainSources);
-
-  const h1 = hashFnv1a32(grid.data, 2166136261 ^ (width * 7919 + height * 104729));
+  const h1 = hashFnv1a32(grid.data, 2166136261 ^ (grid.width * 7919 + grid.height * 104729));
   const h2 = hashFnv1a32(grid.data, 0x9e3779b9 ^ Math.round(grain.intensity * 10000));
-  const digest = h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
 
   return {
-    digest,
+    digest: h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0'),
     width: raster.width,
     height: raster.height,
-    lumaQuantiles,
-    blackCliff,
-    shadowsCast,
-    midtonesCast,
-    highlightsCast,
-    satP50,
-    satP75,
-    satP90,
-    monochromeScore,
-    hueConcentration,
-    familySatP75,
-    familyCoverage,
-    vignetteAmount: vignette.amount,
-    vignetteQuadrants: vignette.quadrants,
+    ...measureBrightness(grid),
+    casts,
+    warmth: pixels.length > 0 ? pixels.reduce((sum, p) => sum + (p.r - p.b) / 2, 0) / pixels.length : 0,
+    ...measureColorStrength(pixels, casts),
+    stray: measureStray(pixels),
+    vignetteAmount: measureVignette(grid),
     grainIntensity: grain.intensity,
     grainSize: grain.size,
     grainMonochrome: grain.monochrome,
