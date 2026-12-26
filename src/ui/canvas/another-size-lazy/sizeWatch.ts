@@ -1,9 +1,9 @@
 import { pixelCount } from '@/lib/document/sizeNews';
 import { offeredExportFormat } from '@/lib/export/exportFormats';
-import { provideSizeExports } from '@/lib/export/quickPresets';
+import { ofSizes } from '@/lib/export/quickPresets';
 import { sizeExports } from '@/lib/export/sizeExports';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
-import { registerSizeUpdate, useSizeNews } from '@/lib/shell/anotherSizeState';
+import { useSizeNews } from '@/lib/shell/anotherSizeState';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -47,18 +47,18 @@ export function watchSizes(actions: () => CanvasActions | null): () => void {
     soon = window.setTimeout(look, SOON_MS);
     rest = window.setTimeout(() => { void read(); }, REST_MS);
   };
-  provideSizeExports(sizeExports((documentId) => openSizes().find(({ document }) => document.id === documentId)?.document.sizeLink?.size));
+  ofSizes.exports = sizeExports((documentId) => openSizes().find(({ document }) => document.id === documentId)?.document.sizeLink?.size);
+  useSizeNews.setState({ update: () => { const now = actions(); if (now) void updateSizes(now); } });
   const stops = [
     useEditorStore.subscribe((state, before) => { if (state.document !== before.document) changed(); }),
     useDocumentTabsStore.subscribe((state, before) => { if (state.tabs !== before.tabs || state.activeTabId !== before.activeTabId) changed(); }),
     useSizeNews.subscribe((state, before) => { if (before.updating && !state.updating) changed(); }),
-    registerSizeUpdate(() => { const now = actions(); if (now) void updateSizes(now); }),
   ];
   changed();
   return () => {
     for (const stop of stops) stop();
     clearTimeout(soon); clearTimeout(rest);
     reading?.abort();
-    useSizeNews.setState({ open: [], behind: new Map(), from: null });
+    useSizeNews.setState({ open: [], behind: new Map(), from: null, update: null });
   };
 }

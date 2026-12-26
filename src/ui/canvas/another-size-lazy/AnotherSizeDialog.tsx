@@ -7,7 +7,7 @@ import { MAX_DOCUMENT_TABS } from '@/lib/document/documentTabLimit';
 import type { GroundFit } from '@/lib/document/sameInAnotherSize';
 import { linkToGive, type SizeInHand } from '@/lib/document/sizeNews';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
-import { closeAnotherSize, useAnotherSizeDialog } from '@/lib/shell/anotherSizeState';
+import { useAnotherSizeDialog } from '@/lib/shell/anotherSizeState';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { createId, type Layer } from '@/model/Layer';
@@ -36,6 +36,7 @@ const SIZES: readonly NamedSize[] = [
 ];
 const PREVIEW = { width: 132, height: 116 };
 const PREVIEW_SHARP = 2;
+const close = (): void => { useAnotherSizeDialog.setState({ open: false }); };
 /** Ten seconds in all. */
 const LOOK_TRIES = 40, LOOK_AGAIN_MS = 250;
 
@@ -171,7 +172,7 @@ function AnotherSizeBody({ firstRef, formId, onState }: {
       setProblem(COPY.failed(at));
       return;
     }
-    closeAnotherSize();
+    close();
     for (const file of files) {
       if (!(await actions.openFileByMode(file, 'open', NEW_WORK_OPEN_OPTIONS)).opened) return;
       // Each is drawn before the next one opens: a picture opened over one that is still being drawn shows up in stripes.
@@ -219,13 +220,13 @@ export function AnotherSizeDialog() {
       footer={(
         <>
           <span aria-live="polite" className="mr-auto self-center text-[12px] text-secondary">{status}</span>
-          <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={closeAnotherSize} type="button">Cancel</button>
+          <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={close} type="button">Cancel</button>
           <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={chosen === 0 || status !== null} form={formId} title={chosen === 0 ? COPY.none : undefined} type="submit">{COPY.make(chosen)}</button>
         </>
       )}
       icon={Proportions}
       initialFocusRef={firstRef as RefObject<HTMLElement>}
-      onOpenChange={(next) => { if (!next) closeAnotherSize(); }}
+      onOpenChange={(next) => { if (!next) close(); }}
       open={open}
       subtitle={sourceSize}
       surfaceWidthClass="w-[min(680px,calc(100vw-24px))]"

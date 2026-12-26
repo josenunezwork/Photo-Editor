@@ -95,8 +95,7 @@ export interface SizeExports {
   readonly read: (documentId: string) => unknown;
   readonly write: (documentId: string, preset: QuickExportPreset) => void;
 }
-let ofSizes: SizeExports | null = null;
-export function provideSizeExports(exports: SizeExports): void { ofSizes = exports; }
+export const ofSizes: { exports: SizeExports | null } = { exports: null };
 
 function isStoredScale(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 8;
@@ -193,7 +192,7 @@ export function requestedExportPreset(documentId: string): string | null {
 export function clearRequestedExportPreset(): void { requestedPreset = null; }
 
 /** How this photo itself went out last. */
-export const lastExportOf = (documentId: string): QuickExportPreset | null => parsePreset(lastOfPhoto.get(documentId)?.preset ?? ofSizes?.read(documentId));
+export const lastExportOf = (documentId: string): QuickExportPreset | null => parsePreset(lastOfPhoto.get(documentId)?.preset ?? ofSizes.exports?.read(documentId));
 /** How this photo went out last, else how the last photo did, by itself. */
 export function loadLastExportPreset(documentId?: string | null): QuickExportPreset | null {
   const last = parsePreset(read(LAST_KEY));
@@ -219,7 +218,7 @@ export function saveLastExportPreset(preset: QuickExportPreset, authored?: Autho
   lastAuthoredMetadata = authored && values ? { ...authored, values } : undefined;
   if (documentId) {
     lastOfPhoto.set(documentId, { preset: settings, authored: lastAuthoredMetadata });
-    ofSizes?.write(documentId, settings);
+    ofSizes.exports?.write(documentId, settings);
   } else lastOfPhoto.clear();
   return true;
 }

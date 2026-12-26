@@ -1,13 +1,16 @@
 import { Suspense, type ComponentProps } from 'react';
 
 import { retryableLazy } from '@/lib/platform/retryableLazy';
-import { useSizeNews } from '@/lib/shell/anotherSizeState';
+import { useEditorStore } from '@/state/editorStore';
 
 import { rememberExportRun } from './lastExportFiles';
 
-const Button = retryableLazy(async () => ({ default: (await import('@/ui/canvas/another-size-lazy/ExportAllSizesButton')).ExportAllSizesButton }));
+/** Export works without it, so a button that did not load is left out. */
+const Button = retryableLazy(async () => ({
+  default: await import('@/ui/canvas/another-size-lazy/ExportAllSizesButton').then((part) => part.ExportAllSizesButton, () => () => null),
+}));
 
-/** The seat beside Export. The button came with the list of the open sizes, so nobody waits for it. */
+/** The seat beside Export of a picture that has other sizes. */
 export function ExportAllSizes(props: Omit<ComponentProps<typeof Button>, 'remember'>) {
-  return useSizeNews((state) => state.open.length > 1) ? <Suspense fallback={null}><Button {...props} remember={rememberExportRun} /></Suspense> : null;
+  return useEditorStore((state) => state.document?.sizeLink) ? <Suspense fallback={null}><Button {...props} remember={rememberExportRun} /></Suspense> : null;
 }

@@ -7,8 +7,7 @@ import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { peekPublishedCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { repeatLastExport } from '@/ui/dialogs/quickExport';
-import { tabsSettled } from '@/ui/layout/stepPhoto';
+import type { repeatLastExport } from '@/ui/dialogs/quickExport';
 
 import { EXPORT_SIZES_COPY as COPY } from './copy';
 import { readPrints } from './pixelPrints';
@@ -31,7 +30,7 @@ interface Beside {
 }
 
 /** Exports the size in front as Quick Export would, without its notices. The names of the files, and why one is missing. */
-async function sendFront(actions: CanvasActions, beside: Beside, signal: AbortSignal): Promise<{ sent: string[]; reason: string | null }> {
+async function sendFront(repeat: typeof repeatLastExport, actions: CanvasActions, beside: Beside, signal: AbortSignal): Promise<{ sent: string[]; reason: string | null }> {
   const sent: string[] = [];
   let reason: string | null = null;
   await awaitPendingFullResolutionUpgrade(useEditorStore.getState().document!.id);
@@ -39,7 +38,7 @@ async function sendFront(actions: CanvasActions, beside: Beside, signal: AbortSi
   const own = lastExportOf(documentId), values = loadLastExportMetadata({ documentId, replacementEpoch }) ?? beside.values;
   const preset = own && (own.scope ?? 'document') === 'document' ? own : { ...firstExportOfSize(beside.preset, offeredExportFormat(document!)), sourceName: document!.name };
   if (!saveLastExportPreset({ ...preset, withSizes: true }, values && { documentId, replacementEpoch, values }, documentId)) return { sent, reason: COPY.failed };
-  await repeatLastExport({
+  await repeat({
     showToast: (message, tone) => { if (tone === 'error') reason = message; },
     exportCompositeWithMetadata: async (request) => {
       const result = await actions.exportCompositeWithMetadata({ ...request, signal, outcomeShown: true });
@@ -51,6 +50,7 @@ async function sendFront(actions: CanvasActions, beside: Beside, signal: AbortSi
 }
 
 async function sendAll(): Promise<void> {
+  const [{ repeatLastExport }, { tabsSettled }] = await Promise.all([import('@/ui/dialogs/quickExport'), import('@/ui/layout/stepPhoto')]);
   await tabsSettled(ARRIVAL_WAIT_MS);
   const first = front(), sizes = openSizes(), shown = sizes.find(({ isOpen }) => isOpen), documentId = shown?.document.id ?? '', preset = loadLastExportPreset(documentId);
   if (!shown || !preset) { say(COPY.left(0, sizes.map(({ title }) => title)), 'error', undefined, undefined, notice({ kind: 'dismissed' })); return; }
@@ -73,7 +73,7 @@ async function sendAll(): Promise<void> {
       const actions = peekPublishedCanvasActions();
       if (front() !== tabId || !actions) { left.push({ layerName: title, message: said ?? COPY.notShown }); continue; }
       last = tabId;
-      const result = await sendFront(actions, beside, stop.signal).catch(() => ({ sent: [], reason: COPY.failed }));
+      const result = await sendFront(repeatLastExport, actions, beside, stop.signal).catch(() => ({ sent: [], reason: COPY.failed }));
       sent.push(...result.sent);
       if (result.reason && !stop.signal.aborted) left.push({ layerName: title, message: said ?? result.reason });
     }
