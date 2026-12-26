@@ -81,11 +81,11 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
     }
 
     if (activeLayer.type !== 'raster') {
-      return 'Select a raster layer first';
+      return 'Select a pixel layer first';
     }
 
     if (activeLayer.locked) {
-      return 'Unlock the active raster layer first';
+      return 'Unlock the active pixel layer first';
     }
 
     return 'Select an unlocked pixel layer first';
@@ -101,7 +101,7 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
 
   if (title === 'Replace Contents') {
     if (!activeLayer || activeLayer.type !== 'raster') {
-      return 'Select a raster layer before replacing contents';
+      return 'Select a pixel layer before replacing contents';
     }
 
     if (activeLayer.text || activeLayer.vector) {
@@ -109,7 +109,7 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
     }
 
     if (activeLayer.locked) {
-      return 'Unlock the active raster layer before replacing contents';
+      return 'Unlock the active pixel layer before replacing contents';
     }
 
     return 'Select an unlocked pixel layer before replacing contents';
@@ -230,7 +230,7 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
   }
 
   if (title === 'Apply Layer Mask') {
-    return layerMaskApplyDisabledReason(activeLayer) ?? 'Select a raster layer with a mask first';
+    return layerMaskApplyDisabledReason(activeLayer) ?? 'Select a pixel layer with a mask first';
   }
 
   if (title.includes('Layer Mask') || title.includes('Mask from Selection')) {
@@ -263,15 +263,15 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
     }
 
     // Effects ignore the lock; only the Auto commands also need raster pixels.
-    return 'Select a raster layer first';
+    return 'Select a pixel layer first';
   }
 
   if (title === 'Content-Aware Fill' || title === 'Smooth Fill') {
     if (!activeLayer || activeLayer.type !== 'raster') {
-      return 'Select a raster layer first';
+      return 'Select a pixel layer first';
     }
     if (activeLayer.locked) {
-      return 'Unlock the active raster layer first';
+      return 'Unlock the active pixel layer first';
     }
     return selectionReason;
   }
@@ -302,10 +302,10 @@ export function paletteDisabledReason(menuLabel: string, title: string, ctx: Pal
     title === 'Match Color to Layer Below'
   ) {
     if (!activeLayer || activeLayer.type !== 'raster') {
-      return 'Select a raster layer first';
+      return 'Select a pixel layer first';
     }
     if (activeLayer.locked) {
-      return 'Unlock the active raster layer first';
+      return 'Unlock the active pixel layer first';
     }
     if (title === 'Match Color to Layer Below' && !hasRasterBelow) {
       return 'No photo layer below to match color from';

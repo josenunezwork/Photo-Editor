@@ -322,7 +322,7 @@ export function RecentsSection({
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto p-4" data-activity-clearance="true" onKeyDown={moveHubCardFocus}>
+    <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8 pt-4" data-activity-clearance="true" onKeyDown={moveHubCardFocus}>
       {parts.map((part, index) => {
         const headingId = 'recents-files-' + index.toString();
         return (
