@@ -6,7 +6,6 @@ import { useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
 import { useEditorStore } from '@/state/editorStore';
 import { useChangeWordsOpen } from '@/ui/canvas/changeWordsState';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
-import { useAnyFindOverlayOpen } from '@/ui/canvas/findSpecksState';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { ASK_AREA_COPY } from './askAreaCopy';
@@ -507,7 +506,7 @@ export interface AskAreaCanvasOverlayProps {
 }
 
 const FINDING_ENERGY = energyView('reading');
-const LIVE_UI_EXCLUDE_SELECTOR = '[data-automation-workspace-host="true"], [data-ask-area-tag], [data-agent-canvas-reply-controls], [data-find-cables], [data-find-specks], button, a, input, textarea, select, [role="button"], [role="menu"], [role="dialog"]';
+const LIVE_UI_EXCLUDE_SELECTOR = '[data-automation-workspace-host="true"], [data-ask-area-tag], [data-agent-canvas-reply-controls], [data-shop-ready-card], [data-find-cables], [data-find-specks], button, a, input, textarea, select, [role="button"], [role="menu"], [role="dialog"]';
 const LIVE_ESC_OWNED_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="menuitem"], [role="listbox"], [role="option"], [role="combobox"]';
 /** Faint hover outline opacity in live mode before a click commits the mark. */
 const HOVER_OUTLINE_OPACITY = 0.45;
@@ -537,19 +536,17 @@ export function AskAreaCanvasOverlay({
   computeCutout,
 }: AskAreaCanvasOverlayProps) {
   const changingWords = useChangeWordsOpen();
-  const suppressed = suppressedProp || changingWords;
+  const selectionOverlayBusy = useSelectionOverlayActive();
+  const suppressed = suppressedProp || changingWords || selectionOverlayBusy;
   const openDocument = useDocumentExceptEffectPreview();
   const viewport = useEditorStore((s) => s.viewport);
   const activeTool = useEditorStore((s) => s.activeTool);
   const quickMaskActive = useEditorStore((s) => s.quickMaskActive);
   const zoom = viewport.zoom;
   const draftPresent = useCanvasDraftPresent();
-  const findOverlayOpen = useAnyFindOverlayOpen();
-  const effectiveSuppressed = suppressed || findOverlayOpen;
-  const selectionOverlayBusy = useSelectionOverlayActive();
   const area = useActiveAskArea(openDocument);
-  const effectiveMode = resolveAskAreaMode(area.toolMode, { askOpen: active, activeTool, suppressed: effectiveSuppressed });
-  const liveMode = effectiveMode === 'live' && !draftPresent && !selectionOverlayBusy && !quickMaskActive;
+  const effectiveMode = resolveAskAreaMode(area.toolMode, { askOpen: active, activeTool, suppressed });
+  const liveMode = effectiveMode === 'live' && !draftPresent && !quickMaskActive;
   const [host, setHost] = useState<HTMLElement | null>(null);
   const [liveBrushMask, setLiveBrushMask] = useState<Float32Array | null>(null);
   const [cursorDoc, setCursorDoc] = useState<AskAreaPoint | null>(null);
@@ -608,10 +605,10 @@ export function AskAreaCanvasOverlay({
   }, []);
 
   useEffect(() => {
-    if ((!active || effectiveSuppressed) && area.toolMode !== 'idle') {
+    if ((!active || suppressed) && area.toolMode !== 'idle') {
       setAskAreaToolMode('idle');
     }
-  }, [active, area.toolMode, effectiveSuppressed]);
+  }, [active, area.toolMode, suppressed]);
 
   // A click whose photo changed, or whose Point was turned off, can no longer mark anything. It must not keep the
   // download question open: Download there would fetch the model for a mark that never comes.
@@ -1190,11 +1187,11 @@ export function AskAreaCanvasOverlay({
   // A right-click off the mark marks the object under it only once this overlay says how; with no marker the
   // layer picker opens instead (askAreaMenu's gate). Reads liveRef so the marker never holds a stale document.
   useEffect(() => {
-    if (!active || effectiveSuppressed) return undefined;
+    if (!active || suppressed) return undefined;
     const undo = [provideAskAreaContextMarker((pt) => liveRef.current.markPointAt(pt, false)),
       provideAskAreaThingMarker((thing, combine) => liveRef.current.markThing(thing, combine))];
     return () => undo.forEach(run => run());
-  }, [active, effectiveSuppressed]);
+  }, [active, suppressed]);
   const liveDocId = openDocument?.id ?? null;
   const liveDocRevision = openDocument?.revision ?? -1;
   useEffect(() => {

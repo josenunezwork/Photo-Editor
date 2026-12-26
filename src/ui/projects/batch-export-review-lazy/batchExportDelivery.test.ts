@@ -18,7 +18,10 @@ import {
 } from './batchExportDelivery';
 import * as conversion from './convertBatchExportFile';
 import * as audit from './batchExportAudit';
-import { createStoredZip } from './storedZip';
+import { createStoredZip } from '@/lib/export/storedZip';
+import { BATCH_EXPORT_REVIEW_COPY as REVIEW_COPY } from './batchExportReviewCopy';
+
+const ZIP_ERRORS = { writeFailed: REVIEW_COPY.zipWriteFailed, fileNameTooLong: REVIEW_COPY.zipFileNameTooLong };
 
 const MiB = 1024 * 1024;
 
@@ -41,7 +44,7 @@ describe('batch ZIP delivery', () => {
   it('writes 300 entries incrementally with backpressure and bounded payload chunks', async () => {
     const sink = memorySink();
     const write = vi.fn(sink.write);
-    const zip = createStoredZip({ ...sink, write });
+    const zip = createStoredZip({ ...sink, write }, ZIP_ERRORS);
     for (let index = 0; index < 300; index++) {
       await zip.add(`photo-${index}.jpg`, new Blob([String(index).padStart(4096, '0')]), () => true);
     }
@@ -69,7 +72,7 @@ describe('batch ZIP delivery', () => {
         }
       },
       rewind: vi.fn(),
-    });
+    }, ZIP_ERRORS);
     const pending = backpressured.add('large.jpg', large, () => true);
     await firstPayload;
     expect(slice).toHaveBeenCalledTimes(1);
@@ -82,7 +85,7 @@ describe('batch ZIP delivery', () => {
 
   it('rolls back a partially written entry after a read failure and accepts the next photo', async () => {
     const sink = memorySink();
-    const zip = createStoredZip(sink);
+    const zip = createStoredZip(sink, ZIP_ERRORS);
     const broken = new Blob([new Uint8Array(MiB + 1)]);
     const slice = broken.slice.bind(broken);
     vi.spyOn(broken, 'slice').mockImplementation((start, end) => {
@@ -229,7 +232,7 @@ const photos: LibraryDocumentRef[] = ['first', 'unreadable', 'broken', 'last'].m
 it('accounts for skipped and failed photos while publishing one ZIP with the rest', async () => {
   const open = vi.fn(async () => {
     const sink = memorySink();
-    const zip = createStoredZip(sink);
+    const zip = createStoredZip(sink, ZIP_ERRORS);
     return {
       write: async (file: File, name: string, current: ProjectExportFence) => {
         if (name === 'broken.png') throw new Error('Read failed');

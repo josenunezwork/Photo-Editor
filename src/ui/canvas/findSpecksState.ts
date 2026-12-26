@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { CableSearch } from '@/lib/cables/findCables';
+import { publishSelectionOverlayActive } from '@/lib/shell/canvasDraftPresence';
 import { useEditorStore } from '@/state/editorStore';
 
 export type ActiveFindOverlay = 'none' | 'specks' | 'cables';
@@ -8,7 +9,12 @@ type CableProbe = (signal: AbortSignal) => Promise<{ readonly count: number } | 
 
 let active: ActiveFindOverlay = 'none', pendingInitial: InitialCableSearch | null = null, lastRemovedCount: number | null = null, activeProbe: CableProbe | null = null;
 const listeners = new Set<() => void>();
-const setOverlay = (next: ActiveFindOverlay) => { if (active !== next) { active = next; for (const fn of [...listeners]) fn(); } };
+const setOverlay = (next: ActiveFindOverlay) => {
+  if (active === next) return;
+  active = next;
+  publishSelectionOverlayActive('find-specks', next !== 'none');
+  for (const fn of [...listeners]) fn();
+};
 const subscribe = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 const openOverlay = (kind: 'specks' | 'cables') => {
   const s = useEditorStore.getState();
