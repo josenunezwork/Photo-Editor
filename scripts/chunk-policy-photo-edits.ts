@@ -29,7 +29,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/pixelOps/multiLayerMergeWorkerFactory.ts',
     'src/ui/canvas/pixelOps/multiLayerMergeWorkerHost.ts',
   ],
-  // Tiled Detail enlargement for Image Size, with its dedicated worker factory and client.
+  // Image Size's Detail: its picture code, and the client that runs it in workers.
   'menu-rare-detail-upscale': [
     'src/lib/detailUpscale.ts',
     'src/ui/canvas/pixelOps/detailUpscaleClient.ts',

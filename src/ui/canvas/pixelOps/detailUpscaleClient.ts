@@ -1,132 +1,90 @@
-import { detailUpscaleRgbaCooperative } from '@/lib/detailUpscale';
-import type { DetailUpscaleWorkerReply, DetailUpscaleWorkerRequest } from './detailUpscale.worker';
+import { writeFloat32AsHalfBits } from '@/engine/gl/rawTextureSnapshot';
+import { detailSourceRows, enlargeBand, type DetailBand } from '@/lib/detailUpscale';
+import { getRecoveryResourcePoolSize } from '@/lib/platform/recoveryResourcePoolSize';
+import type { DetailUpscaleWorkerReply } from './detailUpscale.worker';
 import { createDetailUpscaleWorker } from './detailUpscaleWorkerFactory';
 
-export interface RunDetailUpscaleOptions {
-  readonly width: number;
-  readonly height: number;
-  readonly pixels: Uint8Array;
-  readonly targetWidth: number;
-  readonly targetHeight: number;
-  readonly crispness: number;
+const BAND_ROWS = 512;
+/** A band of a very wide picture has fewer rows, so that the few in work at a time stay small. */
+const BAND_BYTES = 32 * 1024 * 1024;
+
+type Band = Omit<DetailBand, 'pixels'> & { readonly pixels: Uint16Array<ArrayBuffer> };
+
+export interface DetailEnlargement extends Omit<DetailBand, 'bottom' | 'top'> {
   readonly signal: AbortSignal;
-  readonly onProgress?: (fraction: number) => void;
+  /** Takes each band as soon as it is made, in any order; its rows run bottom up. The next one waits until this is done. */
+  readonly onBand: (band: { readonly top: number; readonly height: number; readonly pixels: Uint16Array<ArrayBuffer> }) => Promise<void>;
+  readonly onProgress?: (share: number) => void;
   readonly createWorker?: () => Worker;
 }
 
-function abortError(signal: AbortSignal): Error {
-  const reason = signal.reason;
-  return reason instanceof Error ? reason : new DOMException('The operation was aborted.', 'AbortError');
+/** A worker that has started, or null where this browser starts none. */
+function startWorker(createWorker: () => Worker, workers: Worker[]): Promise<Worker | null> {
+  return new Promise((resolve) => {
+    try {
+      const worker = createWorker();
+      workers.push(worker);
+      worker.onmessage = () => { resolve(worker); };
+      worker.onerror = () => { resolve(null); };
+    } catch {
+      resolve(null);
+    }
+  });
 }
 
-/**
- * Runs Image Size's tiled Detail enlargement in a dedicated Web Worker so 12–24 MP photos never stall the UI.
- * Cancelling aborts immediately by terminating the worker; if a worker cannot start, falls back silently to
- * cooperative main-thread tiling so the enlargement still completes cleanly.
- */
-export async function runDetailUpscaleInWorker({
-  width,
-  height,
-  pixels,
-  targetWidth,
-  targetHeight,
-  crispness,
-  signal,
-  onProgress,
-  createWorker = createDetailUpscaleWorker,
-}: RunDetailUpscaleOptions): Promise<Uint8Array> {
-  signal.throwIfAborted();
+function makeInWorker(worker: Worker, band: Band): Promise<Uint16Array<ArrayBuffer>> {
+  return new Promise((resolve, reject) => {
+    const fail = () => { reject(new Error('Detail stopped before the band was done.')); };
+    worker.onmessage = ({ data }: MessageEvent<DetailUpscaleWorkerReply>) => { if (typeof data === 'string') fail(); else resolve(data); };
+    worker.onerror = fail;
+    worker.onmessageerror = fail;
+    worker.postMessage(band, [band.pixels.buffer]);
+  });
+}
 
-  let worker: Worker | null = null;
-  if (typeof Worker !== 'undefined') {
-    try {
-      worker = createWorker();
-    } catch {
-      worker = null;
-    }
+/** For a browser that starts no worker: one tile at a time, so the window still answers. */
+async function makeOnPage(band: Band, signal: AbortSignal): Promise<Uint16Array<ArrayBuffer>> {
+  const tiles = enlargeBand(band, writeFloat32AsHalfBits);
+  for (;;) {
+    const tile = tiles.next();
+    if (tile.done) return tile.value;
+    await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+    signal.throwIfAborted();
   }
+}
 
-  if (worker) {
-    const activeWorker = worker;
-    const transferCopy = pixels.slice();
-    const id = 1;
-    let workerStarted = false;
-    try {
-      return await new Promise<Uint8Array>((resolve, reject) => {
-        let settled = false;
-        const cleanup = () => {
-          signal.removeEventListener('abort', onAbort);
-          activeWorker.onmessage = null;
-          activeWorker.onerror = null;
-          activeWorker.onmessageerror = null;
-          activeWorker.terminate();
-        };
-        const finishResolve = (result: Uint8Array) => {
-          if (settled) return;
-          settled = true;
-          cleanup();
-          resolve(result);
-        };
-        const finishReject = (error: Error) => {
-          if (settled) return;
-          settled = true;
-          cleanup();
-          reject(error);
-        };
-        const onAbort = () => finishReject(abortError(signal));
-
-        signal.addEventListener('abort', onAbort, { once: true });
-        activeWorker.onmessage = (event: MessageEvent<DetailUpscaleWorkerReply>) => {
-          const reply = event.data;
-          if (!reply || reply.id !== id) return;
-          if (reply.kind === 'started') {
-            workerStarted = true;
-            return;
-          }
-          if (reply.kind === 'progress') {
-            workerStarted = true;
-            onProgress?.(reply.fraction);
-            return;
-          }
-          if (reply.kind === 'ok' && reply.width === targetWidth && reply.height === targetHeight
-            && reply.pixels.byteLength === targetWidth * targetHeight * 4) {
-            finishResolve(new Uint8Array(reply.pixels));
-            return;
-          }
-          workerStarted = true;
-          finishReject(new Error('Detail upscale worker failed.'));
-        };
-        activeWorker.onerror = () => finishReject(new Error('Detail upscale worker error.'));
-        activeWorker.onmessageerror = () => finishReject(new Error('Detail upscale worker message error.'));
-
-        const message: DetailUpscaleWorkerRequest = {
-          id,
-          width,
-          height,
-          targetWidth,
-          targetHeight,
-          crispness,
-          pixels: transferCopy.buffer,
-        };
-        activeWorker.postMessage(message, [transferCopy.buffer]);
-      });
-    } catch (error) {
-      // Never re-run a worker that crashed mid-compute on the main thread; only fall back if it never started.
-      if (signal.aborted || workerStarted) throw error;
-    }
-  }
-
+/** Runs Image Size's Detail over a whole layer, band by band, in a few workers. Cancel ends them at once. */
+export async function enlargeWithDetail({ signal, onBand, onProgress, createWorker = createDetailUpscaleWorker, pixels, ...picture }: DetailEnlargement): Promise<void> {
   signal.throwIfAborted();
-  const result = await detailUpscaleRgbaCooperative(
-    { width, height, data: pixels },
-    targetWidth,
-    targetHeight,
-    {
-      crispness,
-      onProgress,
-      shouldCancel: () => signal.aborted,
-    },
-  );
-  if (signal.aborted || !result) throw abortError(signal);
-  return result;
+  const { width, targetWidth, targetHeight } = picture;
+  const bandRows = Math.max(1, Math.min(BAND_ROWS, Math.floor(BAND_BYTES / (targetWidth * 8))));
+  const count = Math.ceil(targetHeight / bandRows);
+  const workers: Worker[] = [];
+  let next = 0;
+  let made = 0;
+  const makeBands = async (worker: Worker | null) => {
+    while (next < count) {
+      const top = bandRows * next;
+      next += 1;
+      const rows = { ...picture, top, bottom: Math.min(targetHeight, top + bandRows) };
+      const [first, end] = detailSourceRows(rows);
+      const band: Band = { ...rows, pixels: pixels.slice(first * width * 4, end * width * 4) };
+      await onBand({ top, height: rows.bottom - top, pixels: worker ? await makeInWorker(worker, band) : await makeOnPage(band, signal) });
+      made += 1;
+      onProgress?.(made / count);
+    }
+  };
+  const makeAll = async () => {
+    const started = await Promise.all(Array.from({ length: Math.min(count, getRecoveryResourcePoolSize()) }, () => startWorker(createWorker, workers)));
+    const running = started.filter((worker) => worker !== null);
+    await Promise.all((running.length > 0 ? running : [null]).map(makeBands));
+  };
+  const canceled = new Promise<never>((_, reject) => {
+    signal.addEventListener('abort', () => { reject(signal.reason as Error); }, { once: true });
+  });
+  try {
+    await Promise.race([makeAll(), canceled]);
+  } finally {
+    for (const worker of workers) worker.terminate();
+  }
 }

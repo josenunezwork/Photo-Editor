@@ -73,14 +73,14 @@ describe('Image Size resolution and resampling', () => {
     await retype(user, 'Width in pixels', '6000');
     const detailBox = screen.getByRole('checkbox', { name: 'Detail' }) as HTMLInputElement;
     expect(detailBox.checked).toBe(true);
-    expect(screen.getByRole('slider', { name: 'Detail crispness' })).toBeTruthy();
+    expect(screen.getByRole('slider', { name: 'Detail, from natural to crisp' })).toBeTruthy();
     await user.click(action());
     expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ detail: 0.5, height: 4500, width: 6000 });
 
     await user.click(screen.getByRole('button', { name: 'Reopen' }));
     await retype(user, 'Width in pixels', '6000');
     await user.click(screen.getByRole('checkbox', { name: 'Detail' }));
-    expect(screen.queryByRole('slider', { name: 'Detail crispness' })).toBeNull();
+    expect(screen.queryByRole('slider')).toBeNull();
     await user.click(action());
     expect(onSubmit).toHaveBeenLastCalledWith({ height: 4500, width: 6000 });
 

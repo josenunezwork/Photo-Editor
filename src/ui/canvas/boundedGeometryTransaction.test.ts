@@ -7,33 +7,26 @@ import { executeBoundedGeometry, GEOMETRY_PROGRESS_DELAY_MS, type BoundedGeometr
 import { useEditorStore } from '@/state/editorStore';
 import { GeometryTextureAllocationError } from '@/engine/boundedDocumentGeometry';
 import type { Compositor } from '@/engine/Compositor';
+import type { CommandSpillController } from '@/state/history';
 import { geometryEditFailedMessage, geometryEditRecoveryRequiredMessage, geometryEditCancelledMessage } from './geometryEditResultCopy';
 
 const command = vi.hoisted(() => ({ label: 'Geometry', do: vi.fn(), undo: vi.fn() }));
-const spillMock = vi.hoisted(() => ({
-  available: false,
-  records: new Map<string, Uint8Array>(),
-  seq: 0,
-}));
 vi.mock('@/state/editorStore', () => ({ useEditorStore: { getState: vi.fn() }, commandPublishedForWitness: () => command,
   commandPublishedForDocument: () => null }));
+/** This device's storage. */
+const stored = vi.hoisted(() => new Map<string, Uint8Array>());
 vi.mock('./pixelOps/regionTileSpillStore', () => ({
-  isRegionTileSpillAvailable: () => spillMock.available,
-  createRegionTileSpillId: () => `spill-test-${++spillMock.seq}`,
-  writeRegionTileSpillRecord: vi.fn(async (id: string, payload: Uint8Array) => {
-    if (!spillMock.available) return 'unavailable' as const;
-    spillMock.records.set(id, payload.slice());
-    return 'opfs' as const;
-  }),
-  readRegionTileSpillRecord: vi.fn(async (id: string) => spillMock.records.get(id)?.slice() ?? null),
-  deleteRegionTileSpillRecord: vi.fn(async (id: string) => { spillMock.records.delete(id); }),
+  createRegionTileSpillId: () => `record-${stored.size}`,
+  writeRegionTileSpillRecord: (id: string, bytes: Uint8Array) => { stored.set(id, bytes.slice()); return Promise.resolve('opfs'); },
+  readRegionTileSpillRecord: (id: string) => Promise.resolve(stored.get(id)?.slice() ?? null),
+  deleteRegionTileSpillRecord: (id: string) => { stored.delete(id); return Promise.resolve(); },
 }));
 
-function harness(operation: DocumentGeometryOperation = { kind: 'scale-image', width: 900, height: 750 }, layerCount = 1) {
+function harness(operation: DocumentGeometryOperation = { kind: 'scale-image', width: 900, height: 750 }, layerCount = 1, size = { width: 1200, height: 1000 }) {
   const layers = Array.from({ length: layerCount }, (_, index) =>
-    createRasterLayer({ id: `layer-${index}`, name: `Photo ${index}`, width: 1200, height: 1000 }),
+    createRasterLayer({ id: `layer-${index}`, name: `Photo ${index}`, ...size }),
   );
-  const before = createDocument({ name: 'Photo', width: 1200, height: 1000, layers });
+  const before = createDocument({ name: 'Photo', ...size, layers });
   const plan = planDocumentGeometry(before, operation);
   if (plan.kind !== 'planned') throw new Error('Expected plan.');
   const checkpoint: import('@/engine/boundedDocumentGeometry').GeometryCheckpoint = [];
@@ -100,12 +93,7 @@ function harness(operation: DocumentGeometryOperation = { kind: 'scale-image', w
   };
 }
 
-beforeEach(() => {
-  vi.clearAllMocks();
-  spillMock.available = false;
-  spillMock.records.clear();
-  spillMock.seq = 0;
-});
+beforeEach(() => vi.clearAllMocks());
 
 describe('bounded geometry transaction publication and recovery', () => {
   it('says nothing on success for a step its caller names (an Ask Keep, which says Kept itself); the label is History\'s', async () => {
@@ -270,158 +258,34 @@ it('refuses a driver allocation limit before isolation, disk capture, mutation, 
   expect(state.commitCompletedDocumentResourceCommand).not.toHaveBeenCalled();
 });
 
-it('uploads checked Detail pixels, accounts for retained bytes or spills to disk, rolls back upload failures, and keeps progress monotonic', async () => {
-  const makeDetailHarness = (targetW: number, targetH: number) => {
-    const before = createDocument({
-      name: 'Small',
-      width: 16,
-      height: 12,
-      layers: [createRasterLayer({ id: 'photo-1', name: 'Photo', width: 16, height: 12 })],
-    });
-    const plan = planDocumentGeometry(before, { kind: 'scale-image', width: targetW, height: targetH });
-    if (plan.kind !== 'planned') throw new Error('Expected plan.');
-    const beforeCp: import('@/engine/boundedDocumentGeometry').GeometryCheckpoint = [];
-    const adapter = {
-      validateTargets: vi.fn(),
-      capture: vi.fn().mockImplementation(async (_plan, step: () => Promise<void>) => {
-        await step();
-        return beforeCp;
-      }),
-      transform: vi.fn().mockImplementation(async (work, step: () => Promise<void>, onLayerReplaced?: (count: number) => void) => {
-        await step();
-        onLayerReplaced?.(work.beforePlan.length);
-      }),
-      transformSync: vi.fn(),
-      matchesPlan: vi.fn(() => true),
-      matchesAsync: vi.fn().mockResolvedValue(true),
-      restoreAsync: vi.fn().mockResolvedValue(undefined),
-      witness: vi.fn(() => () => true),
-      matches: vi.fn(() => true),
-      restore: vi.fn(),
-    };
-    const sourcePixels = new Uint8Array(16 * 12 * 4).fill(128);
-    const uploadAndVerifyPixelsToLayerChecked = vi.fn(() => true);
-    const installLayerPixelsCheckedAsync = vi.fn(async (_layer, _w, _h, _px, opts?: { onProgress?: (f: number) => void }) => {
-      opts?.onProgress?.(0.5);
-      opts?.onProgress?.(1);
-      return true;
-    });
-    const installPreparedWholeLayerPixelsChecked = vi.fn(() => true);
-    const disposeLayerResource = vi.fn();
-    const runtime = {
-      prepareBoundedDocumentGeometry: vi.fn().mockResolvedValue(adapter),
-      createBoundedDocumentGeometry: vi.fn(() => adapter),
-      isContextLost: () => false,
-      finishBoundedDocumentGeometry: vi.fn(),
-      readLayerPixelsSrgbAsync: vi.fn().mockResolvedValue({ width: 16, height: 12, data: sourcePixels }),
-      uploadAndVerifyPixelsToLayerChecked,
-      installLayerPixelsCheckedAsync,
-      installPreparedWholeLayerPixelsChecked,
-      disposeLayerResource,
-    };
-    let redoFn: (() => void) | null = null;
-    let undoFn: (() => void) | null = null;
-    let commitOptions: Record<string, unknown> | undefined;
-    const state = {
-      document: before,
-      resourceBridge: {},
-      history: { estimatedMemoryBytes: 0 },
-      acquireDocumentIsolation: vi.fn(() => ({})),
-      releaseDocumentIsolation: vi.fn((_token, verify: () => boolean) => { if (!verify()) throw new Error('Invalid publication.'); }),
-      quarantineDocumentIsolation: vi.fn(),
-      commitCompletedDocumentResourceCommand: vi.fn((_label, _before, after, redo: () => void, undo: () => void, _backups, _bytes, options) => {
-        redoFn = redo;
-        undoFn = undo;
-        commitOptions = options;
-        state.document = { ...after, revision: before.revision + 1 };
-        return { documentId: before.id, revision: before.revision + 1 };
-      }),
-    };
-    vi.mocked(useEditorStore.getState).mockImplementation(() => state as unknown as ReturnType<typeof useEditorStore.getState>);
-    const host: BoundedGeometryHost = {
-      runtime: runtime as unknown as Compositor,
-      precision: 'float16',
-      currentRuntime: () => runtime as unknown as Compositor,
-      plan,
-      detail: 0.5,
-      isEditing: () => false,
-      pauseRendering: vi.fn(),
-      busy: vi.fn(),
-      toast: vi.fn(),
-    };
-    return {
-      before, beforeCp, adapter, runtime, state, host,
-      uploadAndVerifyPixelsToLayerChecked, installLayerPixelsCheckedAsync,
-      installPreparedWholeLayerPixelsChecked, disposeLayerResource,
-      getRedo: () => redoFn, getUndo: () => undoFn, getOptions: () => commitOptions,
-    };
-  };
+it('lays Detail over the plain enlarging, again on Redo, and keeps it on storage only', async () => {
+  const small = { width: 16, height: 12 };
+  const { host, adapter, runtime, state, getRedo, getUndo, getOptions } = harness({ kind: 'scale-image', width: 32, height: 24 }, 1, small);
+  const restoreDrawableTiles = vi.fn();
+  Object.assign(runtime, { restoreDrawableTiles, readLayerHalfPixelsAsync: () => Promise.resolve({ ...small, data: new Uint16Array(16 * 12 * 4).fill(0x3c00) }) });
+  await executeBoundedGeometry({ ...host, detail: 0.5 });
+  const white = [['layer-0', 'layer', [{ role: 'resource-color', storage: 'rgba16f-half', x: 0, y: 0, glY: 0, width: 32, height: 24, data: new Uint16Array(32 * 24 * 4).fill(0x3c00) }]]];
+  expect(restoreDrawableTiles.mock.calls).toEqual(white);
+  expect(adapter.transform.mock.invocationCallOrder[0]).toBeLessThan(restoreDrawableTiles.mock.invocationCallOrder[0]!);
+  expect(host.toast).toHaveBeenCalledWith('Scale image applied.', 'success', undefined, undefined, expect.anything());
 
-  // 1) When disk spill is unavailable, spill.residentMemoryBytes() reports retained Detail bytes honestly.
-  const inRam = makeDetailHarness(32, 24);
-  const clock = vi.spyOn(performance, 'now');
-  let now = 0;
-  clock.mockImplementation(() => {
-    now += GEOMETRY_PROGRESS_DELAY_MS + 50;
-    return now;
-  });
-  try {
-    await executeBoundedGeometry(inRam.host);
-  } finally {
-    clock.mockRestore();
-  }
-  expect(inRam.installLayerPixelsCheckedAsync).toHaveBeenCalledTimes(1);
-  expect(inRam.installPreparedWholeLayerPixelsChecked).toHaveBeenCalledTimes(1);
-  expect(inRam.disposeLayerResource).toHaveBeenCalledTimes(1);
-  const percents = vi.mocked(inRam.host.busy).mock.calls
-    .map(([label]) => (typeof label === 'string' ? /(\d+)%/u.exec(label)?.[1] : null))
-    .filter((value): value is string => value !== null)
-    .map(Number);
-  expect(percents.length).toBeGreaterThan(1);
-  for (let i = 1; i < percents.length; i += 1) {
-    expect(percents[i]!).toBeGreaterThanOrEqual(percents[i - 1]!);
-  }
-  const ramSpill = inRam.getOptions()?.spillController as import('@/state/history').CommandSpillController;
-  expect(ramSpill.residentMemoryBytes()).toBe(32 * 24 * 4);
-  inRam.getUndo()!();
-  expect(inRam.adapter.restore).toHaveBeenLastCalledWith(inRam.beforeCp, expect.any(Function));
-  inRam.getRedo()!();
-  expect(inRam.uploadAndVerifyPixelsToLayerChecked).toHaveBeenCalledTimes(1);
-  inRam.uploadAndVerifyPixelsToLayerChecked.mockReturnValueOnce(false);
-  expect(() => inRam.getRedo()!()).toThrow('Detail geometry history upload failed.');
+  const { spillController, disposeRetainedSnapshots } = getOptions() as { spillController: CommandSpillController; disposeRetainedSnapshots: () => void };
+  expect(spillController.residentMemoryBytes()).toBe(0);
+  getUndo()!();
+  runtime.prepareBoundedDocumentGeometry.mockResolvedValue(adapter);
+  expect(await spillController.hydrate()).toBe(true);
+  restoreDrawableTiles.mockClear();
+  getRedo()!();
+  expect(restoreDrawableTiles.mock.calls).toEqual(white);
+  expect(adapter.transformSync).toHaveBeenCalledTimes(1);
+  expect(stored.size).toBe(1);
+  disposeRetainedSnapshots();
+  await vi.waitFor(() => { expect(stored.size).toBe(0); });
+  expect(state.quarantineDocumentIsolation).not.toHaveBeenCalled();
 
-  // 2) When disk spill is available, History keeps 0 B resident and hydrates exact pixels for Redo.
-  spillMock.available = true;
-  const spilled = makeDetailHarness(32, 24);
-  await executeBoundedGeometry(spilled.host);
-  const diskSpill = spilled.getOptions()?.spillController as import('@/state/history').CommandSpillController;
-  expect(spillMock.records.size).toBe(1);
-  expect(diskSpill.residentMemoryBytes()).toBe(0);
-  expect(diskSpill.needsHydration()).toBe(true);
-  expect(await diskSpill.hydrate()).toBe(true);
-  expect(diskSpill.residentMemoryBytes()).toBe(32 * 24 * 4);
-  spilled.getRedo()!();
-  expect(spilled.uploadAndVerifyPixelsToLayerChecked).toHaveBeenCalledTimes(1);
-  await diskSpill.beginSpill();
-  expect(diskSpill.residentMemoryBytes()).toBe(0);
-  (spilled.getOptions()?.disposeRetainedSnapshots as () => void)();
-  await Promise.resolve();
-  expect(spillMock.records.size).toBe(0);
-
-  // 3) Checked GPU upload failure rolls back to beforeCheckpoint and cleans up spilled records.
-  const failing = makeDetailHarness(32, 24);
-  failing.installLayerPixelsCheckedAsync.mockResolvedValueOnce(false);
-  failing.uploadAndVerifyPixelsToLayerChecked.mockReturnValueOnce(false);
-  await executeBoundedGeometry(failing.host);
-  expect(failing.adapter.restoreAsync).toHaveBeenCalledTimes(1);
-  expect(failing.state.commitCompletedDocumentResourceCommand).not.toHaveBeenCalled();
-  expect(failing.host.toast).toHaveBeenCalledWith(geometryEditFailedMessage(failing.host.plan.operation), 'error');
-  expect(spillMock.records.size).toBe(0);
-
-  // 4) Mixed-axis resize (enlarge width, shrink height) skips Detail and uses GPU resampling alone.
-  const mixed = makeDetailHarness(32, 6);
-  await executeBoundedGeometry(mixed.host);
-  expect(mixed.installLayerPixelsCheckedAsync).not.toHaveBeenCalled();
-  expect(mixed.uploadAndVerifyPixelsToLayerChecked).not.toHaveBeenCalled();
-  expect(mixed.state.commitCompletedDocumentResourceCommand).toHaveBeenCalledTimes(1);
+  // Layers kept in 8 bits are enlarged as before, and the closing line says so.
+  const plain = harness({ kind: 'scale-image', width: 32, height: 24 }, 1, small);
+  await executeBoundedGeometry({ ...plain.host, detail: 0.5, precision: 'uint8' });
+  expect(plain.adapter.transform).toHaveBeenCalledTimes(1);
+  expect(plain.host.toast).toHaveBeenCalledWith('Scale image applied without Detail, which this device can’t do at this size.', 'success', undefined, undefined, expect.anything());
 });

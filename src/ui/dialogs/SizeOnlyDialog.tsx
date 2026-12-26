@@ -34,13 +34,14 @@ const SIZE_ONLY_COPY = {
   detail: 'Detail',
   natural: 'Natural',
   crisp: 'Crisp',
+  crispness: 'Detail, from natural to crisp',
   sameSize: 'Change the width, height or resolution first.',
   unchanged: 'Change the width or height first.',
   paperOnly: 'The pixels stay as they are. Only the print size changes.',
   pixelsHeld: 'Turn on Resample to use this',
 } as const;
 
-/** What the dialog asks for. `dpi`, `sampling` and `detail` are named only when active. */
+/** What the dialog asks for. `dpi`, `sampling` and `detail` (0 natural to 1 crisp) are named only when they apply. */
 export interface ImageSizeChange extends FrameSize { dpi?: number; sampling?: 'nearest'; detail?: number }
 
 export interface SizeOnlyDialogProps {
@@ -280,7 +281,7 @@ function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnly
           <ClampNotice text={notice} />
         </div>
         {kind === 'image' ? (
-          <div className="space-y-2.5">
+          <div className="space-y-1">
             <div className="flex min-h-8 items-center justify-between gap-2">
               <Checkbox checked={resamples} label={SIZE_ONLY_COPY.resample} onChange={(event) => resample(event.currentTarget.checked)} />
               <ToggleGroup
@@ -291,25 +292,13 @@ function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnly
               />
             </div>
             {showsDetail ? (
-              <div className="space-y-2 rounded-floating bg-control-fill px-3 py-2.5">
+              <div className="flex min-h-8 items-center gap-6">
                 <Checkbox checked={detail} label={SIZE_ONLY_COPY.detail} onChange={(event) => setDetail(event.currentTarget.checked)} />
                 {detail ? (
-                  <div className="space-y-1">
-                    <Slider
-                      ariaLabel="Detail crispness"
-                      defaultValue={DEFAULT_DETAIL_CRISPNESS}
-                      label={SIZE_ONLY_COPY.detail}
-                      max={100}
-                      min={0}
-                      onChange={setCrispness}
-                      step={1}
-                      value={crispness}
-                      valueText={crispness <= 20 ? SIZE_ONLY_COPY.natural : crispness >= 80 ? SIZE_ONLY_COPY.crisp : `${String(crispness)}%`}
-                    />
-                    <div aria-hidden="true" className="flex items-center justify-between text-[11px] leading-4 text-secondary">
-                      <span>{SIZE_ONLY_COPY.natural}</span>
-                      <span>{SIZE_ONLY_COPY.crisp}</span>
-                    </div>
+                  <div className="flex min-w-0 flex-1 items-center gap-3 text-[12px] leading-4 text-secondary">
+                    <span aria-hidden="true">{SIZE_ONLY_COPY.natural}</span>
+                    <Slider ariaLabel={SIZE_ONLY_COPY.crispness} defaultValue={DEFAULT_DETAIL_CRISPNESS} label={SIZE_ONLY_COPY.detail} onChange={setCrispness} value={crispness} />
+                    <span aria-hidden="true">{SIZE_ONLY_COPY.crisp}</span>
                   </div>
                 ) : null}
               </div>

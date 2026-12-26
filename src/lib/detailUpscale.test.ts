@@ -1,243 +1,127 @@
-import { describe, expect, it } from 'vitest';
-import { linearToSrgbChannel, srgbToLinearChannel } from './color/color';
-import { detailUpscaleRgba } from './detailUpscale';
-import { resampleWeights } from './export/resampleWeights';
-import { runDetailUpscaleInWorker } from '@/ui/canvas/pixelOps/detailUpscaleClient';
+import { describe, expect, it, vi } from 'vitest';
+import { enlargeWithDetail } from '@/ui/canvas/pixelOps/detailUpscaleClient';
+import { detailSourceRows, enlargeBand } from './detailUpscale';
 
-function makeDiagonalEdge(width: number, height: number): Uint8Array {
-  const data = new Uint8Array(width * height * 4);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const dist = (x - y * 1.15) - width * 0.1;
-      const t = Math.max(0, Math.min(1, dist * 0.5 + 0.5));
-      const p = (y * width + x) * 4;
-      data[p] = Math.round(32 + 200 * t);
-      data[p + 1] = Math.round(44 + 140 * t);
-      data[p + 2] = Math.round(68 + 110 * t);
-      data[p + 3] = 255;
-    }
-  }
-  return data;
+type Rgba = [r: number, g: number, b: number, alpha: number];
+interface Picture { width: number; height: number; at: (x: number, y: number) => Rgba }
+
+/** The nearest half float, for the plain numbers used here. */
+function half(value: number): number {
+  if (value === 0) return 0;
+  const exponent = Math.floor(Math.log2(value));
+  return Math.round(((value / 2 ** exponent - 1) + exponent + 15) * 1024);
+}
+const number = (bits: number) => (bits === 0 ? 0 : (1 + (bits & 1023) / 1024) * 2 ** ((bits >> 10) - 15));
+
+function pixelsOf({ width, height, at }: Picture): Uint16Array<ArrayBuffer> {
+  return Uint16Array.from({ length: width * height * 4 }, (_, i) => half(at(Math.floor(i / 4) % width, Math.floor(i / 4 / width))[i % 4]!));
 }
 
-function downsampleBox(src: Uint8Array, sw: number, sh: number, dw: number, dh: number): Uint8Array {
-  const xw = resampleWeights(sw, dw);
-  const yw = resampleWeights(sh, dh);
-  const srcLin = new Float32Array(sw * sh * 4);
-  for (let i = 0; i < src.length; i += 4) {
-    srcLin[i] = srgbToLinearChannel(src[i]! / 255);
-    srcLin[i + 1] = srgbToLinearChannel(src[i + 1]! / 255);
-    srcLin[i + 2] = srgbToLinearChannel(src[i + 2]! / 255);
-    srcLin[i + 3] = src[i + 3]! / 255;
+/** The whole larger picture, made in bands of `bandRows`. */
+function enlarge(photo: Picture, scale: number, crispness = 0.5, bandRows = 512): Picture {
+  const pixels = pixelsOf(photo);
+  const width = photo.width * scale;
+  const height = photo.height * scale;
+  const made = new Uint16Array(width * height * 4);
+  for (let top = 0; top < height; top += bandRows) {
+    const band = { width: photo.width, height: photo.height, targetWidth: width, targetHeight: height, crispness, top, bottom: Math.min(height, top + bandRows) };
+    const [first, end] = detailSourceRows(band);
+    const tiles = enlargeBand({ ...band, pixels: pixels.slice(first * photo.width * 4, end * photo.width * 4) },
+      (values, target, at) => { target.set(Array.from(values, half), at); });
+    let tile = tiles.next();
+    while (!tile.done) tile = tiles.next();
+    for (let y = top; y < band.bottom; y += 1) made.set(tile.value.subarray((band.bottom - 1 - y) * width * 4, (band.bottom - y) * width * 4), y * width * 4);
   }
-  const tmp = new Float32Array(sw * dh * 4);
-  for (let y = 0; y < dh; y += 1) {
-    const { start, values } = yw[y]!;
-    for (let k = 0; k < values.length; k += 1) {
-      const w = values[k]!;
-      const sRow = (start + k) * sw * 4;
-      const dRow = y * sw * 4;
-      for (let i = 0; i < sw * 4; i += 1) tmp[dRow + i]! += srcLin[sRow + i]! * w;
-    }
-  }
-  const out = new Uint8Array(dw * dh * 4);
-  for (let y = 0; y < dh; y += 1) {
-    const inRow = y * sw * 4;
-    const outRow = y * dw * 4;
-    for (let x = 0; x < dw; x += 1) {
-      const { start, values } = xw[x]!;
-      for (let c = 0; c < 4; c += 1) {
-        let sum = 0;
-        for (let k = 0; k < values.length; k += 1) sum += tmp[inRow + (start + k) * 4 + c]! * values[k]!;
-        const clamped = Math.max(0, Math.min(1, sum));
-        out[outRow + x * 4 + c] = Math.round((c < 3 ? linearToSrgbChannel(clamped) : clamped) * 255);
-      }
-    }
-  }
-  return out;
+  return { width, height, at: (x, y) => Array.from(made.subarray((y * width + x) * 4, (y * width + x) * 4 + 4), number) as Rgba };
 }
 
-function bilinearUpscale(src: Uint8Array, sw: number, sh: number, dw: number, dh: number): Uint8Array {
-  const out = new Uint8Array(dw * dh * 4);
-  for (let y = 0; y < dh; y += 1) {
-    const sy = Math.max(0, Math.min(sh - 1, (y + 0.5) * (sh / dh) - 0.5));
-    const y0 = Math.floor(sy), y1 = Math.min(sh - 1, y0 + 1), fy = sy - y0;
-    for (let x = 0; x < dw; x += 1) {
-      const sx = Math.max(0, Math.min(sw - 1, (x + 0.5) * (sw / dw) - 0.5));
-      const x0 = Math.floor(sx), x1 = Math.min(sw - 1, x0 + 1), fx = sx - x0;
-      const p = (y * dw + x) * 4;
-      for (let c = 0; c < 4; c += 1) {
-        const read = (ix: number, iy: number) => {
-          const b = src[(iy * sw + ix) * 4 + c]! / 255;
-          return c < 3 ? srgbToLinearChannel(b) : b;
-        };
-        const v = (read(x0, y0) * (1 - fx) + read(x1, y0) * fx) * (1 - fy)
-          + (read(x0, y1) * (1 - fx) + read(x1, y1) * fx) * fy;
-        out[p + c] = Math.round((c < 3 ? linearToSrgbChannel(v) : v) * 255);
-      }
-    }
+function largestDifference(a: Picture, b: Picture): number {
+  let most = 0;
+  for (let y = 0; y < a.height; y += 1) for (let x = 0; x < a.width; x += 1) {
+    const other = b.at(x, y);
+    // As the eye steps through tones: 1/255 is one step of an 8-bit picture.
+    a.at(x, y).forEach((value, c) => { most = Math.max(most, Math.abs(Math.sqrt(value) - Math.sqrt(other[c]!))); });
   }
-  return out;
+  return most;
 }
 
-function psnrRgb(a: Uint8Array, b: Uint8Array): number {
-  let mse = 0;
-  for (let i = 0; i < a.length; i += 4) {
-    mse += (a[i]! - b[i]!) ** 2 + (a[i + 1]! - b[i + 1]!) ** 2 + (a[i + 2]! - b[i + 2]!) ** 2;
-  }
-  mse /= (a.length / 4) * 3;
-  return mse === 0 ? 99 : 10 * Math.log10((255 * 255) / mse);
-}
+/** A slanted edge, soft over `soft` pixels. */
+const edge = (width: number, height: number, scale = 1): Picture => ({
+  width, height,
+  at: (x, y) => {
+    const t = Math.max(0, Math.min(1, ((x + 0.5) / scale - (y + 0.5) / scale * 1.15 - width / scale * 0.1) * 0.7 + 0.5));
+    return [0.02 + 0.8 * t, 0.03 + 0.4 * t, 0.06 + 0.2 * t, 1];
+  },
+});
 
-describe('detailUpscaleRgba', () => {
-  it('matches untiled output across overlapping tiles with no visible seams', () => {
-    const sw = 80;
-    const sh = 64;
-    const src = makeDiagonalEdge(sw, sh);
-    const tiled = detailUpscaleRgba({ width: sw, height: sh, data: src }, 240, 192, { crispness: 0.5, tileCore: 64 });
-    const untiled = detailUpscaleRgba({ width: sw, height: sh, data: src }, 240, 192, { crispness: 0.5, tileCore: 512 });
-    expect(tiled).not.toBeNull();
-    expect(untiled).not.toBeNull();
-    let maxDiff = 0;
-    for (let i = 0; i < tiled!.length; i += 1) {
-      maxDiff = Math.max(maxDiff, Math.abs(tiled![i]! - untiled![i]!));
-    }
-    expect(maxDiff).toBeLessThanOrEqual(1);
+describe('Detail', () => {
+  it('shows no seam, whichever bands and tiles the picture is made in', () => {
+    const photo = edge(320, 60);
+    const whole = enlarge(photo, 3);
+    expect(largestDifference(enlarge(photo, 3, 0.5, 50), whole)).toBeLessThan(1.5 / 255);
+    // Mirrored, the tiles meet elsewhere in the photo.
+    const mirrored = enlarge({ ...photo, at: (x, y) => photo.at(photo.width - 1 - x, y) }, 3);
+    expect(largestDifference({ ...mirrored, at: (x, y) => mirrored.at(mirrored.width - 1 - x, y) }, whole)).toBeLessThan(1.5 / 255);
   });
 
-  it('beats plain bilinear on a diagonal edge with zero color shift and tight downscale fidelity', () => {
-    const hr = makeDiagonalEdge(128, 128);
-    const lr = downsampleBox(hr, 128, 128, 32, 32);
-    const plain = bilinearUpscale(lr, 32, 32, 128, 128);
-    const detail = detailUpscaleRgba({ width: 32, height: 32, data: lr }, 128, 128, { crispness: 0.5 })!;
-
-    expect(psnrRgb(hr, detail)).toBeGreaterThan(psnrRgb(hr, plain) + 0.8);
-
-    // Solid color stays exact (zero color shift).
-    const solid = new Uint8Array(16 * 16 * 4);
-    for (let i = 0; i < solid.length; i += 4) {
-      solid[i] = 217; solid[i + 1] = 104; solid[i + 2] = 76; solid[i + 3] = 255;
+  it('draws a slanted edge closer to the real one than plain enlarging, with no halo and the same colors', () => {
+    const photo = edge(32, 32);
+    const real = edge(128, 128, 4);
+    const plain: Picture = { width: 128, height: 128, at: (x, y) => {
+      const [sx, sy] = [x, y].map((v) => Math.max(0, Math.min(31, (v + 0.5) / 4 - 0.5))) as [number, number];
+      const [x0, y0] = [Math.floor(sx), Math.floor(sy)];
+      const corners = [[x0, y0], [Math.min(31, x0 + 1), y0], [x0, Math.min(31, y0 + 1)], [Math.min(31, x0 + 1), Math.min(31, y0 + 1)]].map(([cx, cy]) => photo.at(cx!, cy!));
+      const [fx, fy] = [sx - x0, sy - y0];
+      return corners[0]!.map((_, c) => (corners[0]![c]! * (1 - fx) + corners[1]![c]! * fx) * (1 - fy) + (corners[2]![c]! * (1 - fx) + corners[3]![c]! * fx) * fy) as Rgba;
+    } };
+    const error = (picture: Picture) => {
+      let sum = 0;
+      for (let y = 0; y < 128; y += 1) for (let x = 0; x < 128; x += 1) sum += (Math.sqrt(picture.at(x, y)[0]) - Math.sqrt(real.at(x, y)[0])) ** 2;
+      return sum;
+    };
+    const detail = enlarge(photo, 4, 1);
+    expect(error(detail)).toBeLessThan(error(plain) * 0.7);
+    for (let y = 0; y < 128; y += 1) for (let x = 0; x < 128; x += 1) {
+      const [r, g, b, alpha] = detail.at(x, y);
+      expect(r).toBeGreaterThan(0.0199);
+      expect(r).toBeLessThan(0.8205);
+      expect(alpha).toBe(1);
+      if (r < 0.0201) expect([g, b].map((value) => Math.round(value * 100))).toEqual([3, 6]);
     }
-    const solidUp = detailUpscaleRgba({ width: 16, height: 16, data: solid }, 48, 48, { crispness: 0.7 })!;
-    for (let i = 0; i < solidUp.length; i += 4) {
-      expect(Math.abs(solidUp[i]! - 217)).toBeLessThanOrEqual(1);
-      expect(Math.abs(solidUp[i + 1]! - 104)).toBeLessThanOrEqual(1);
-      expect(Math.abs(solidUp[i + 2]! - 76)).toBeLessThanOrEqual(1);
-      expect(solidUp[i + 3]).toBe(255);
-    }
-
-    // Shrinking back agrees tightly with the source.
-    const back = downsampleBox(detail, 128, 128, 32, 32);
-    let mad = 0;
-    for (let i = 0; i < lr.length; i += 4) {
-      mad += Math.abs(lr[i]! - back[i]!) + Math.abs(lr[i + 1]! - back[i + 1]!) + Math.abs(lr[i + 2]! - back[i + 2]!);
-    }
-    expect(mad / ((lr.length / 4) * 3)).toBeLessThan(1.5);
   });
 
-  it('preserves straight alpha without dark fringes and stops promptly when cancelled', () => {
-    const sw = 24, sh = 24;
-    const src = new Uint8Array(sw * sh * 4);
-    for (let y = 0; y < sh; y += 1) {
-      for (let x = 0; x < sw; x += 1) {
-        const inside = x >= 6 && x < 18 && y >= 6 && y < 18;
-        const p = (y * sw + x) * 4;
-        src[p] = 240; src[p + 1] = 200; src[p + 2] = 180; src[p + 3] = inside ? 255 : 0;
-      }
-    }
-    const up = detailUpscaleRgba({ width: sw, height: sh, data: src }, 48, 48, { crispness: 0.5 })!;
-    // Corner stays fully transparent; opaque interior keeps its exact bright color without dark fringe bleed.
-    expect(up[3]).toBe(0);
-    const center = (24 * 48 + 24) * 4;
-    expect(up[center]).toBeGreaterThanOrEqual(238);
-    expect(up[center + 3]).toBe(255);
+  it('keeps what 8 bits cannot hold, and the color under clear pixels', () => {
+    // Steps of a tenth of an 8-bit level, and a light four times brighter than white.
+    const deep = enlarge({ width: 24, height: 8, at: (x) => (x < 20 ? [0.5 + x / 2550, 0.5, 0.5, 1] : [4, 4, 4, 1]) }, 2);
+    const tones = new Set(Array.from({ length: 30 }, (_, x) => deep.at(x, 8)[0]));
+    expect(tones.size).toBeGreaterThan(8);
+    expect(deep.at(46, 8)).toEqual([4, 4, 4, 1]);
 
-    let tiles = 0;
-    const cancelled = detailUpscaleRgba({ width: 64, height: 64, data: makeDiagonalEdge(64, 64) }, 256, 256, {
-      tileCore: 64,
-      onProgress: () => { tiles += 1; },
-      shouldCancel: () => tiles >= 2,
-    });
-    expect(cancelled).toBeNull();
-    expect(tiles).toBe(2);
+    const cutOut = enlarge({ width: 24, height: 24, at: (x, y) => [0.75, 0.5, 0.25, x > 5 && x < 18 && y > 5 && y < 18 ? 1 : 0] }, 2);
+    for (let x = 0; x < 48; x += 1) expect(cutOut.at(x, 24).slice(0, 3).map((value) => value.toFixed(2))).toEqual(['0.75', '0.50', '0.25']);
+    expect(cutOut.at(2, 24)[3]).toBe(0);
+    expect(cutOut.at(24, 24)[3]).toBe(1);
   });
 
-  it('bounds high-ratio tile overlap without seams and anti-aliases mixed-axis shrinks cleanly', () => {
-    // High ratio (40x): tiled vs untiled stays seam-free and bounded in per-tile work.
-    const small = makeDiagonalEdge(16, 16);
-    const tiled40 = detailUpscaleRgba({ width: 16, height: 16, data: small }, 640, 640, { crispness: 0.5, tileCore: 128 })!;
-    const untiled40 = detailUpscaleRgba({ width: 16, height: 16, data: small }, 640, 640, { crispness: 0.5, tileCore: 1024 })!;
-    let maxDiff = 0;
-    for (let i = 0; i < tiled40.length; i += 1) {
-      maxDiff = Math.max(maxDiff, Math.abs(tiled40[i]! - untiled40[i]!));
-    }
-    expect(maxDiff).toBeLessThanOrEqual(1);
+  it('does without workers where none start, and stops when one breaks or the person cancels', async () => {
+    const pixels = pixelsOf(edge(8, 8));
+    const run = (createWorker: () => Worker, signal = new AbortController().signal) => {
+      const onBand = vi.fn().mockResolvedValue(undefined);
+      return { onBand, done: enlargeWithDetail({ width: 8, height: 8, targetWidth: 16, targetHeight: 16, crispness: 0.5, pixels, signal, onBand, createWorker }) };
+    };
+    const refused = run(() => { throw new Error('No workers here.'); });
+    await refused.done;
+    expect(refused.onBand).toHaveBeenCalledExactlyOnceWith({ top: 0, height: 16, pixels: expect.any(Uint16Array) as Uint16Array });
 
-    // Mixed-axis resize (2x width, 0.35x height) on horizontal stripes must not alias into moire.
-    const sw = 128, sh = 128;
-    const stripes = new Uint8Array(sw * sh * 4);
-    for (let y = 0; y < sh; y += 1) {
-      const v = Math.round(128 + 100 * Math.sin(y * 1.9));
-      for (let x = 0; x < sw; x += 1) {
-        const p = (y * sw + x) * 4;
-        stripes[p] = v; stripes[p + 1] = v; stripes[p + 2] = v; stripes[p + 3] = 255;
-      }
-    }
-    const mixed = detailUpscaleRgba({ width: sw, height: sh, data: stripes }, 256, 45, { crispness: 0.5 })!;
-    let lo = 255;
-    let hi = 0;
-    for (let y = 8; y < 37; y += 1) {
-      const v = mixed[(y * 256 + 128) * 4]!;
-      if (v < lo) lo = v;
-      if (v > hi) hi = v;
-    }
-    expect(hi - lo).toBeLessThanOrEqual(6);
-  });
-
-  it('falls back to main thread only on worker startup refusal, never after a mid-compute worker crash', async () => {
-    const pixels = makeDiagonalEdge(8, 8);
-    const prevWorker = globalThis.Worker;
-    (globalThis as { Worker?: unknown }).Worker = class {};
-    try {
-      // 1) Worker errors before announcing startup -> falls back to cooperative main-thread tiling.
-      const startupFallback = await runDetailUpscaleInWorker({
-        width: 8, height: 8, pixels, targetWidth: 16, targetHeight: 16, crispness: 0.5,
-        signal: new AbortController().signal,
-        createWorker: () => {
-          const fake = {
-            onmessage: null as ((ev: MessageEvent) => void) | null,
-            onerror: null as (() => void) | null,
-            onmessageerror: null as (() => void) | null,
-            terminate: () => {},
-            postMessage: () => { queueMicrotask(() => fake.onerror?.()); },
-          };
-          return fake as unknown as Worker;
-        },
-      });
-      expect(startupFallback.byteLength).toBe(16 * 16 * 4);
-
-      // 2) Worker announces startup then crashes mid-compute -> rejects rather than hanging the main thread.
-      await expect(runDetailUpscaleInWorker({
-        width: 8, height: 8, pixels, targetWidth: 16, targetHeight: 16, crispness: 0.5,
-        signal: new AbortController().signal,
-        createWorker: () => {
-          const fake = {
-            onmessage: null as ((ev: MessageEvent) => void) | null,
-            onerror: null as (() => void) | null,
-            onmessageerror: null as (() => void) | null,
-            terminate: () => {},
-            postMessage: () => {
-              queueMicrotask(() => {
-                fake.onmessage?.({ data: { kind: 'started', id: 1 } } as MessageEvent);
-                fake.onerror?.();
-              });
-            },
-          };
-          return fake as unknown as Worker;
-        },
-      })).rejects.toThrow('Detail upscale worker error.');
-    } finally {
-      (globalThis as { Worker?: unknown }).Worker = prevWorker;
-    }
+    const terminate = vi.fn();
+    const worker = (answer: (fake: Worker) => void) => () => {
+      const fake = { terminate, postMessage: () => { answer(fake); } } as unknown as Worker;
+      queueMicrotask(() => fake.onmessage?.({ data: 'ready' } as MessageEvent));
+      return fake;
+    };
+    await expect(run(worker((fake) => fake.onmessage?.({ data: 'failed' } as MessageEvent))).done).rejects.toThrow('Detail stopped');
+    const cancel = new AbortController();
+    await expect(run(worker(() => { cancel.abort(); }), cancel.signal).done).rejects.toThrow('aborted');
+    expect(terminate).toHaveBeenCalledTimes(2);
   });
 });

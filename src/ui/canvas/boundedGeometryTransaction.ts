@@ -7,32 +7,31 @@ import {
   estimateBoundedGeometrySteps,
   geometryCheckpointControllers,
   type GeometryCheckpoint,
+  type GeometryCheckpointLayer,
 } from '@/engine/boundedDocumentGeometry';
+import { BoundedGeometryCheckpoint } from '@/engine/boundedGeometryCheckpoint';
+import type { AgentDocumentGeometryResourcePlanEntry } from '@/engine/agentDocumentGeometryResources';
 import {
   inverseDocumentGeometryResourceWork,
   planDocumentGeometryResources,
   sliceDocumentGeometryResourceWork,
+  type DocumentGeometryResourceWork,
 } from '@/engine/documentGeometryResources';
+import { rawTileGlY } from '@/engine/gl/rasterTileRects';
 import { publishPointMove } from '@/lib/document/canvasPointMoves';
 import { materializeDocumentGeometryPlan, type DocumentGeometryPlan } from '@/lib/document/documentGeometry';
 import type { Document } from '@/model/Document';
+import type { Layer } from '@/model/Layer';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { byteSizeAndLimit } from '@/lib/shell/byteFormat';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, storageFullMessage } from '@/lib/platform/storageFullCopy';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
-import { resolveDeviceHistoryMemoryBudgetBytes, type CommandSpillController } from '@/state/history';
+import { resolveDeviceHistoryMemoryBudgetBytes } from '@/state/history';
 import { useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
 import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { showDocumentEditSuccess } from './documentEditNotifications';
-import {
-  createRegionTileSpillId,
-  deleteRegionTileSpillRecord,
-  isRegionTileSpillAvailable,
-  readRegionTileSpillRecord,
-  writeRegionTileSpillRecord,
-} from './pixelOps/regionTileSpillStore';
 import { type GeometryCompanion } from './geometryCompanion';
 import { withGeometryCompanion } from './geometryCompanionCommit';
 import {
@@ -55,144 +54,6 @@ function allocationReason({ kind }: DocumentGeometryPlan['operation'], { width, 
 
 export const GEOMETRY_PROGRESS_DELAY_MS = 400;
 
-let detailStageSequence = 0;
-
-interface SpilledDetailLayer {
-  readonly layerId: string;
-  readonly width: number;
-  readonly height: number;
-  readonly byteLength: number;
-  pixels: Uint8Array | null;
-  spillId: string | null;
-  digest: Uint8Array | null;
-}
-
-function asDigestView(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
-  if (bytes.buffer instanceof ArrayBuffer) {
-    return new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  }
-  const copy = new Uint8Array(new ArrayBuffer(bytes.byteLength));
-  copy.set(bytes);
-  return copy;
-}
-
-async function sha256Bytes(bytes: Uint8Array): Promise<Uint8Array | null> {
-  const subtle = globalThis.crypto?.subtle;
-  if (!subtle) return null;
-  return new Uint8Array(await subtle.digest('SHA-256', asDigestView(bytes)));
-}
-
-/** Spills a detailed layer's RGBA8 pixels to on-device History storage so Redo keeps 0 B resident in JS heap. */
-async function trySpillDetailLayer(item: SpilledDetailLayer): Promise<void> {
-  if (!item.pixels || item.spillId !== null || !isRegionTileSpillAvailable()) return;
-  let id: string | null = null;
-  try {
-    const digest = await sha256Bytes(item.pixels);
-    if (!digest) return;
-    id = createRegionTileSpillId();
-    const written = await writeRegionTileSpillRecord(id, item.pixels);
-    if (written === 'opfs' || written === 'idb') {
-      item.spillId = id;
-      item.digest = digest;
-      item.pixels = null;
-      return;
-    }
-    await deleteRegionTileSpillRecord(id);
-  } catch {
-    if (id) await deleteRegionTileSpillRecord(id);
-  }
-}
-
-async function hydrateDetailLayer(item: SpilledDetailLayer): Promise<boolean> {
-  if (item.pixels !== null) return true;
-  if (item.spillId === null || item.digest === null) return false;
-  try {
-    const payload = await readRegionTileSpillRecord(item.spillId);
-    if (!payload || payload.byteLength !== item.byteLength) return false;
-    const digest = await sha256Bytes(payload);
-    if (!digest || digest.length !== item.digest.length || !digest.every((v, i) => v === item.digest![i])) {
-      return false;
-    }
-    item.pixels = payload;
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function disposeDetailLayers(items: readonly SpilledDetailLayer[]): Promise<void> {
-  const ids: string[] = [];
-  for (const item of items) {
-    item.pixels = null;
-    if (item.spillId !== null) {
-      ids.push(item.spillId);
-      item.spillId = null;
-      item.digest = null;
-    }
-  }
-  await Promise.all(ids.map((id) => deleteRegionTileSpillRecord(id)));
-}
-
-async function uploadDetailedLayerAsync(
-  runtime: Compositor,
-  afterLayer: Document['layers'][number] | undefined,
-  item: SpilledDetailLayer,
-  signal: AbortSignal,
-  onProgress?: (fraction: number) => void,
-): Promise<void> {
-  signal.throwIfAborted();
-  const pixels = item.pixels;
-  if (!pixels) throw new Error('Detail layer pixels are unavailable for upload.');
-  if (
-    afterLayer
-    && afterLayer.type === 'raster'
-    && typeof runtime.installLayerPixelsCheckedAsync === 'function'
-    && typeof runtime.installPreparedWholeLayerPixelsChecked === 'function'
-  ) {
-    const stageId = `__detail-stage-${afterLayer.id}-${++detailStageSequence}`;
-    const stageLayer = {
-      ...afterLayer,
-      id: stageId,
-      mask: undefined,
-      size: { w: item.width, h: item.height },
-      sourceSize: { w: item.width, h: item.height },
-    };
-    try {
-      const staged = await runtime.installLayerPixelsCheckedAsync(stageLayer, item.width, item.height, pixels, {
-        signal,
-        onProgress,
-      });
-      signal.throwIfAborted();
-      if (staged && runtime.installPreparedWholeLayerPixelsChecked(item.layerId, stageId, item.width, item.height)) {
-        return;
-      }
-      if (signal.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
-      if (runtime.isContextLost()) throw new Error('Detail layer upload failed.');
-      // Async staging needs an extra full-size layer texture; if VRAM refused that copy, fall through
-      // to direct checked upload (one fewer layer texture) after disposing the stage texture.
-    } finally {
-      runtime.disposeLayerResource?.(stageId);
-    }
-  }
-  signal.throwIfAborted();
-  if (
-    typeof runtime.uploadAndVerifyPixelsToLayerChecked !== 'function'
-    || !runtime.uploadAndVerifyPixelsToLayerChecked(item.layerId, item.width, item.height, pixels)
-  ) {
-    throw new Error('Detail layer upload failed.');
-  }
-}
-
-function uploadDetailedLayerSync(runtime: Compositor, item: SpilledDetailLayer): void {
-  if (!item.pixels) throw new Error('Hydrate detail geometry Redo before replay.');
-  if (
-    typeof runtime.uploadAndVerifyPixelsToLayerChecked !== 'function'
-    || !runtime.uploadAndVerifyPixelsToLayerChecked(item.layerId, item.width, item.height, item.pixels)
-  ) {
-    throw new Error('Detail geometry history upload failed.');
-  }
-}
-
 export interface BoundedGeometryHost {
   readonly runtime: Compositor;
   readonly precision: 'float16' | 'uint8';
@@ -200,7 +61,7 @@ export interface BoundedGeometryHost {
   readonly plan: DocumentGeometryPlan;
   readonly afterTransform?: (after: Document) => Document;
   readonly companion?: GeometryCompanion;
-  /** When set (0..1) on an enlarging `scale-image`, raster photo layers run tiled Detail enlargement in a worker. */
+  /** Image Size's Detail, from 0 (natural) to 1 (crisp), for a step that makes the photo larger. */
   readonly detail?: number;
   readonly fitViewportOnAspectChange?: boolean;
   /**
@@ -216,6 +77,50 @@ export interface BoundedGeometryHost {
 
 /** History owns a quarter of device RAM; geometry may use the other two quarters while Undo lives on disk. */
 export function geometryDeviceBudgetBytes(): number { return resolveDeviceHistoryMemoryBudgetBytes() * 3; }
+
+interface DetailLayer {
+  readonly layer: Layer;
+  readonly from: AgentDocumentGeometryResourcePlanEntry;
+  readonly to: AgentDocumentGeometryResourcePlanEntry;
+}
+
+/** The photo layers Detail draws. Masks and every other layer are enlarged in the plain way. */
+function detailLayersOf(work: DocumentGeometryResourceWork, { layers }: Document): DetailLayer[] {
+  return work.beforePlan.flatMap((from, index) => {
+    const to = work.afterPlan[index]!;
+    const layer = layers.find(({ id }) => id === from.layerId);
+    return layer?.type === 'raster' && from.source && layer.text === undefined && layer.vector === undefined
+      && Math.min(from.width, from.height) > 1 && to.width >= from.width && to.height >= from.height && to.width * to.height > from.width * from.height
+      ? [{ layer, from, to }] : [];
+  });
+}
+
+/** The most memory the bands in work take together, whatever the size of the photo. */
+const DETAIL_BANDS_BYTES = 256 * 1024 * 1024;
+
+/** What Detail needs besides: one layer's pixels at a time, and the bands in work. */
+function detailWorkingBytes(layers: readonly DetailLayer[]): number {
+  return Math.max(0, ...layers.map(({ from, to }) => from.width * from.height * 8 + Math.min(DETAIL_BANDS_BYTES, to.width * to.height * 16)));
+}
+
+/**
+ * Draws one layer with Detail and keeps it on this device's storage, as Undo keeps the one before it: Redo lays it down
+ * again, and the larger layer is never whole in memory. `kept` holds it from the start, so a stop can discard it.
+ */
+async function drawDetail(runtime: Compositor, { layer, to }: DetailLayer, crispness: number, signal: AbortSignal, kept: GeometryCheckpointLayer[], onProgress: (share: number) => void): Promise<void> {
+  const photo = await runtime.readLayerHalfPixelsAsync(layer);
+  signal.throwIfAborted();
+  if (!photo) return;
+  const { enlargeWithDetail } = await import('./pixelOps/detailUpscaleClient');
+  const rows = new BoundedGeometryCheckpoint();
+  kept.push({ entry: to, source: rows, mask: null });
+  await enlargeWithDetail({
+    width: photo.width, height: photo.height, pixels: photo.data, targetWidth: to.width, targetHeight: to.height, crispness, signal, onProgress,
+    onBand: ({ top, height, pixels }) => rows.append({
+      role: 'resource-color', storage: 'rgba16f-half', x: 0, y: top, width: to.width, height, glY: rawTileGlY(to.height, top, height), data: pixels,
+    }),
+  });
+}
 
 function resolveReplayAdapter(
   host: BoundedGeometryHost,
@@ -238,46 +143,18 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
   const bridge = initial.resourceBridge;
   if (!before || !bridge) return;
   const work = planDocumentGeometryResources(host.plan);
-  // Collect raster photo layers where neither axis shrinks and at least one grows; masks & other layers follow the plain path.
-  const detailTargets = host.detail !== undefined && host.plan.operation.kind === 'scale-image'
-    ? work.beforePlan.flatMap((entry, index) => {
-        const afterEntry = work.afterPlan[index]!;
-        const layer = before.layers.find((candidate) => candidate.id === entry.layerId);
-        if (
-          !entry.source || !layer || layer.type !== 'raster'
-          || layer.text !== undefined || layer.vector !== undefined
-          || afterEntry.width < entry.width || afterEntry.height < entry.height
-          || (afterEntry.width === entry.width && afterEntry.height === entry.height)
-        ) {
-          return [];
-        }
-        return [{ layer, beforeEntry: entry, afterEntry }];
-      })
-    : [];
-  const canSpillDetail = detailTargets.length > 0 && isRegionTileSpillAvailable();
-  const detailSourcePeak = detailTargets.reduce(
-    (max, item) => Math.max(max, item.beforeEntry.width * item.beforeEntry.height * 8),
-    0,
-  );
-  const detailOutputCpuBytes = canSpillDetail
-    ? detailTargets.reduce((max, item) => Math.max(max, item.afterEntry.width * item.afterEntry.height * 4), 0)
-    : detailTargets.reduce((sum, item) => sum + item.afterEntry.width * item.afterEntry.height * 4, 0);
-  const detailGpuStageBytes = detailTargets.reduce(
-    (max, item) => Math.max(max, item.afterEntry.width * item.afterEntry.height * (host.precision === 'float16' ? 12 : 8)),
-    0,
-  );
-  const detailExtraBytes = detailTargets.length > 0
-    ? detailSourcePeak + detailOutputCpuBytes + detailGpuStageBytes
-    : 0;
+  const detailWanted = host.detail === undefined || host.plan.operation.kind !== 'scale-image' ? [] : detailLayersOf(work, before);
   const peak = boundedGeometryPeakBytes(work, host.precision);
   const affectedBefore = work.beforePlan.reduce((sum, entry) => sum + entry.width * entry.height * (Number(entry.source) * 8 + Number(entry.mask) * 4), 0);
   const unaffected = Math.max(0, estimateDocumentRetainedBytes(before) - affectedBefore);
-  const predicted = peak + unaffected + initial.history.estimatedMemoryBytes + detailExtraBytes
+  const predicted = peak + unaffected + initial.history.estimatedMemoryBytes
     + (host.plan.selectionPlan?.outputBytes ?? 0) + host.plan.outputSize.w * host.plan.outputSize.h * 16;
   const budget = geometryDeviceBudgetBytes();
   if (!Number.isSafeInteger(predicted) || predicted > budget) {
     host.toast(geometryEditMemoryMessage(...byteSizeAndLimit(predicted, budget)), 'error'); return;
   }
+  // A size this device can make is made: without Detail when Detail alone is too much for it.
+  const detailLayers = host.precision === 'float16' && predicted + detailWorkingBytes(detailWanted) <= budget ? detailWanted : [];
   const adapter = await host.runtime.prepareBoundedDocumentGeometry();
   if (useEditorStore.getState().document !== before || useEditorStore.getState().history !== initial.history || host.isEditing()
     || host.currentRuntime() !== host.runtime) return;
@@ -296,18 +173,14 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
   const token = initial.acquireDocumentIsolation(before.id, { mode: 'strict' });
   const controller = new AbortController();
   const start = performance.now();
-  const hasDetail = detailTargets.length > 0;
   let lastYield = start;
   let steps = 0;
-  let phase: 'capture' | 'detail' | 'transform' | 'upload' = 'capture';
-  let phaseSteps = 0;
-  let detailPercent = 0;
-  let maxPublishedPct = 0;
-  const total = estimateBoundedGeometrySteps(work, needsCheckpoint);
-  const transformTotal = Math.max(1, estimateBoundedGeometrySteps(work, false));
-  const captureTotal = Math.max(1, total - transformTotal);
+  const plainSteps = estimateBoundedGeometrySteps(work, needsCheckpoint);
+  // Detail takes nearly all of the time.
+  const detailSteps = detailLayers.length > 0 ? plainSteps * 19 : 0;
+  const total = plainSteps + detailSteps;
   let beforeCheckpoint: GeometryCheckpoint | null = null;
-  const detailedLayers: SpilledDetailLayer[] = [];
+  const detailed: GeometryCheckpointLayer[] = [];
   let mutated = false;
   let completedLayers = 0;
   let published = false;
@@ -316,17 +189,9 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
 
   const current = () => useEditorStore.getState().document === before && useEditorStore.getState().history === initial.history
     && useEditorStore.getState().resourceBridge === bridge && host.currentRuntime() === host.runtime && !host.runtime.isContextLost();
-  const computePercent = () => {
-    if (!hasDetail) return Math.min(99, Math.round(steps / Math.max(1, total) * 100));
-    if (phase === 'capture') return Math.min(12, Math.round((phaseSteps / captureTotal) * 12));
-    if (phase === 'transform') return Math.min(92, Math.round(86 + (phaseSteps / transformTotal) * 6));
-    return detailPercent;
-  };
   const publishProgress = () => {
     if (!progressActive) return;
-    const pct = Math.min(99, Math.max(maxPublishedPct, computePercent()));
-    maxPublishedPct = pct;
-    const label = geometryEditProgressMessage(host.plan.operation, pct);
+    const label = geometryEditProgressMessage(host.plan.operation, Math.min(99, Math.round(steps / Math.max(1, total) * 100)));
     host.busy(label, () => controller.abort());
   };
   const stopProgress = () => {
@@ -341,7 +206,6 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
     controller.signal.throwIfAborted();
     if (!current()) throw new Error('Geometry source changed.');
     steps += 1;
-    phaseSteps += 1;
     const now = performance.now();
     if (now - start >= GEOMETRY_PROGRESS_DELAY_MS && now - lastYield >= 32) {
       publishProgress();
@@ -426,131 +290,45 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
       return witness;
     }
 
-    phase = 'capture';
-    phaseSteps = 0;
     beforeCheckpoint = await adapter.capture(work.beforePlan, step);
-
-    if (detailTargets.length > 0) {
-      const { runDetailUpscaleInWorker } = await import('./pixelOps/detailUpscaleClient');
-      const crispness = host.detail!;
-      phase = 'detail';
-      detailPercent = 12;
-      if (performance.now() - start >= GEOMETRY_PROGRESS_DELAY_MS && current()) publishProgress();
-      for (let idx = 0; idx < detailTargets.length; idx += 1) {
-        const { layer, beforeEntry, afterEntry } = detailTargets[idx]!;
-        controller.signal.throwIfAborted();
-        if (!current()) throw new Error('Geometry source changed.');
-        const readback = typeof host.runtime.readLayerPixelsSrgbAsync === 'function'
-          ? await host.runtime.readLayerPixelsSrgbAsync(layer, controller.signal)
-          : host.runtime.readLayerPixelsSrgb?.(layer) ?? null;
-        controller.signal.throwIfAborted();
-        if (!current()) throw new Error('Geometry source changed.');
-        if (!readback || readback.width !== beforeEntry.width || readback.height !== beforeEntry.height) continue;
-        const sourceBytes = new Uint8Array(readback.data.buffer, readback.data.byteOffset, readback.data.byteLength);
-        const pixels = await runDetailUpscaleInWorker({
-          width: readback.width,
-          height: readback.height,
-          pixels: sourceBytes,
-          targetWidth: afterEntry.width,
-          targetHeight: afterEntry.height,
-          crispness,
-          signal: controller.signal,
-          onProgress: (fraction) => {
-            const overall = (idx + fraction) / detailTargets.length;
-            detailPercent = Math.min(86, Math.max(12, Math.round(12 + overall * 74)));
-            if (performance.now() - start >= GEOMETRY_PROGRESS_DELAY_MS && current()) publishProgress();
-          },
-        });
-        controller.signal.throwIfAborted();
-        if (!current()) throw new Error('Geometry source changed.');
-        const item: SpilledDetailLayer = {
-          layerId: layer.id,
-          width: afterEntry.width,
-          height: afterEntry.height,
-          byteLength: pixels.byteLength,
-          pixels,
-          spillId: null,
-          digest: null,
-        };
-        detailedLayers.push(item);
-        // On multi-layer enlargements, spill each finished layer immediately so at most one output sits in JS heap.
-        if (detailTargets.length > 1) {
-          await trySpillDetailLayer(item);
-        }
-      }
-      detailPercent = 86;
-      if (performance.now() - start >= GEOMETRY_PROGRESS_DELAY_MS && current()) publishProgress();
+    const captured = steps;
+    for (const [index, layer] of detailLayers.entries()) {
+      await drawDetail(host.runtime, layer, host.detail!, controller.signal, detailed, share => {
+        steps = captured + detailSteps * (index + share) / detailLayers.length;
+        if (performance.now() - start >= GEOMETRY_PROGRESS_DELAY_MS) publishProgress();
+      });
+      if (!current()) throw new Error('Geometry source changed.');
     }
-
     mutated = true;
-    phase = 'transform';
-    phaseSteps = 0;
     await adapter.transform(work, step, count => { completedLayers = count; });
-    if (detailedLayers.length > 0) {
-      phase = 'upload';
-      detailPercent = 92;
-      if (performance.now() - start >= GEOMETRY_PROGRESS_DELAY_MS && current()) publishProgress();
-      for (let idx = 0; idx < detailedLayers.length; idx += 1) {
-        const item = detailedLayers[idx]!;
+    for (const { entry, source } of detailed) {
+      await source!.forEachAsync(tile => {
         controller.signal.throwIfAborted();
         if (!current()) throw new Error('Geometry source changed.');
-        if (item.pixels === null && !await hydrateDetailLayer(item)) {
-          throw new Error('Detail layer pixels could not be restored from storage.');
-        }
-        controller.signal.throwIfAborted();
-        if (!current()) throw new Error('Geometry source changed.');
-        const afterLayer = after.layers.find((candidate) => candidate.id === item.layerId);
-        await uploadDetailedLayerAsync(host.runtime, afterLayer, item, controller.signal, (fraction) => {
-          const overall = (idx + fraction) / detailedLayers.length;
-          detailPercent = Math.min(99, Math.max(92, Math.round(92 + overall * 7)));
-          if (performance.now() - start >= GEOMETRY_PROGRESS_DELAY_MS && current()) publishProgress();
-        });
-        controller.signal.throwIfAborted();
-        if (!current()) throw new Error('Geometry source changed.');
-        if (item.spillId !== null) {
-          item.pixels = null;
-        } else {
-          await trySpillDetailLayer(item);
-        }
-      }
+        host.runtime.restoreDrawableTiles(entry.layerId, 'layer', [tile]);
+      });
     }
     if (!adapter.matchesPlan(work.afterPlan) || !current()) throw new Error('Geometry result could not be verified.');
     controller.signal.throwIfAborted();
     stopProgress();
 
     const retainedBefore = beforeCheckpoint;
-    let retainedDetailed: SpilledDetailLayer[] = detailedLayers.slice();
-    const detailResidentBytes = () => retainedDetailed.reduce((sum, item) => sum + (item.pixels?.byteLength ?? 0), 0);
-    const releaseDetailed = () => {
-      for (const item of retainedDetailed) {
-        if (item.spillId !== null) item.pixels = null;
+    const baseSpill = geometryCheckpointControllers([retainedBefore, detailed]);
+    const redraw = (redone: DocumentGeometryResourceWork) => {
+      replayAdapter.transformSync(redone);
+      for (const { entry, source } of detailed) {
+        if (redone.afterPlan.some(({ layerId }) => layerId === entry.layerId)) source!.forEach(tile => replayRuntime.restoreDrawableTiles(entry.layerId, 'layer', [tile]));
       }
+      replayRuntime.finishBoundedDocumentGeometry(redone.afterPlan);
     };
-    const baseSpill = geometryCheckpointControllers([retainedBefore]);
     let replayRuntime = host.runtime;
     let replayAdapter = adapter;
-    const spill: CommandSpillController = {
+    const spill = {
       ...baseSpill,
-      canSpill: () => baseSpill.canSpill() || retainedDetailed.some((item) => item.spillId !== null && item.pixels !== null),
-      residentMemoryBytes: () => baseSpill.residentMemoryBytes() + detailResidentBytes(),
-      needsHydration: () => baseSpill.needsHydration() || retainedDetailed.some((item) => item.spillId !== null && item.pixels === null),
-      beginSpill: async () => {
-        const baseOk = await baseSpill.beginSpill();
-        releaseDetailed();
-        return baseOk;
-      },
       hydrate: async () => {
         if (!await baseSpill.hydrate()) return false;
-        for (const item of retainedDetailed) {
-          if (item.pixels === null && item.spillId !== null && !await hydrateDetailLayer(item)) {
-            releaseDetailed();
-            await baseSpill.beginSpill();
-            return false;
-          }
-        }
         const runtime = host.currentRuntime();
         if (!runtime || runtime.isContextLost()) {
-          releaseDetailed();
           await baseSpill.beginSpill();
           return false;
         }
@@ -559,7 +337,6 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
           replayRuntime = runtime;
           return true;
         } catch {
-          releaseDetailed();
           await baseSpill.beginSpill();
           return false;
         }
@@ -574,11 +351,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
       if (host.currentRuntime() !== replayRuntime || replayRuntime.isContextLost() || !replayAdapter.matchesPlan(work.beforePlan)) {
         throw new Error('Geometry history predecessor changed.');
       }
-      replayAdapter.transformSync(work);
-      for (const item of retainedDetailed) {
-        uploadDetailedLayerSync(replayRuntime, item);
-      }
-      replayRuntime.finishBoundedDocumentGeometry(work.afterPlan);
+      redraw(work);
       if (!replayAdapter.matchesPlan(work.afterPlan)) throw new Error('Geometry history restore is inexact.');
       verifyReplay = replayAdapter.witness(work.afterPlan);
     };
@@ -603,17 +376,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
 
     const compensateUndoLossy = () => {
       if (host.currentRuntime() !== replayRuntime || replayRuntime.isContextLost()) throw new Error('Geometry recovery renderer changed.');
-      if (undoCompletedLayers > 0) {
-        const partial = sliceDocumentGeometryResourceWork(work, 0, undoCompletedLayers);
-        replayAdapter.transformSync(partial);
-        if (retainedDetailed.length > 0) {
-          const restoredIds = new Set(partial.afterPlan.map((entry) => entry.layerId));
-          for (const item of retainedDetailed) {
-            if (restoredIds.has(item.layerId)) uploadDetailedLayerSync(replayRuntime, item);
-          }
-        }
-        replayRuntime.finishBoundedDocumentGeometry(partial.afterPlan);
-      }
+      if (undoCompletedLayers > 0) redraw(sliceDocumentGeometryResourceWork(work, 0, undoCompletedLayers));
       if (!replayAdapter.matchesPlan(work.afterPlan)) throw new Error('Geometry recovery is inexact.');
     };
 
@@ -630,17 +393,13 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
       redoLossy,
       undoLossy,
       undefined,
-      detailResidentBytes(),
+      0,
       {
         isolationToken: token,
         fitViewportOnAspectChange: host.fitViewportOnAspectChange,
         fitViewportOnSizeChange: host.plan.operation.kind === 'scale-image' || host.plan.operation.kind === 'crop',
         spillController: spill,
-        disposeRetainedSnapshots: () => {
-          void disposeDetailLayers(retainedDetailed);
-          retainedDetailed = [];
-          void disposeGeometryCheckpoint(retainedBefore);
-        },
+        disposeRetainedSnapshots: () => { void disposeGeometryCheckpoint([...retainedBefore, ...detailed]); },
         resourceReplayRecovery: {
           compensateRedo: compensateRedoLossy,
           compensateUndo: compensateUndoLossy,
@@ -655,7 +414,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
     host.runtime.finishBoundedDocumentGeometry(work.afterPlan);
     initial.releaseDocumentIsolation(token, () => useEditorStore.getState().document === committed && host.currentRuntime() === host.runtime && verifyInitial());
     released = true;
-    if (host.historyLabel === undefined) showDocumentEditSuccess(host.toast, geometryEditSuccessMessage(host.plan.operation), witness);
+    if (host.historyLabel === undefined) showDocumentEditSuccess(host.toast, geometryEditSuccessMessage(host.plan.operation, detailLayers.length < detailWanted.length), witness);
     return witness;
   } catch (error) {
     stopProgress();
@@ -683,11 +442,11 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
       }
       initial.releaseDocumentIsolation(token, current);
       released = true;
-      if (beforeCheckpoint) await disposeGeometryCheckpoint(beforeCheckpoint);
-      if (detailedLayers.length > 0) await disposeDetailLayers(detailedLayers);
+      await disposeGeometryCheckpoint([...beforeCheckpoint ?? [], ...detailed]);
       if (!controller.signal.aborted && isQuotaExceededError(error)) {
         const checkpointBytes = work.beforePlan.reduce((bytes, entry) => bytes + entry.width * entry.height *
-          (Number(entry.source) * (host.precision === 'float16' ? 8 : 4) + Number(entry.mask) * 4), 0);
+          (Number(entry.source) * (host.precision === 'float16' ? 8 : 4) + Number(entry.mask) * 4), 0)
+          + detailLayers.reduce((bytes, { to }) => bytes + to.width * to.height * 8, 0);
         host.toast(storageFullMessage(STORAGE_FULL_OPERATION.geometryUndo, checkpointBytes), 'error', {
           label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage,
         });
@@ -702,9 +461,6 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
     stopProgress();
     host.busy(null, null);
     host.pauseRendering(false);
-    if (!released && !published) {
-      if (beforeCheckpoint) await disposeGeometryCheckpoint(beforeCheckpoint);
-      if (detailedLayers.length > 0) await disposeDetailLayers(detailedLayers);
-    }
+    if (!released && !published) await disposeGeometryCheckpoint([...beforeCheckpoint ?? [], ...detailed]);
   }
 }
