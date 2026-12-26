@@ -242,18 +242,23 @@ export function renderMagnifyLoupePixels(
   const ringRgb: readonly [number, number, number] = chromeTone === 'dark' ? [232, 232, 236] : [36, 36, 40];
   const rimRgb: readonly [number, number, number] = chromeTone === 'dark' ? [28, 28, 32] : [255, 255, 255];
   const samplePx = new Uint8Array(4);
+  const smoothstep = (edge0: number, edge1: number, x: number): number => {
+    const t = Math.max(0, Math.min(1, (x - edge0) / Math.max(1e-5, edge1 - edge0)));
+    return t * t * (3 - 2 * t);
+  };
 
   for (let y = 0; y < size; y += 1) {
     const dy = y + 0.5 - cy;
     for (let x = 0; x < size; x += 1) {
       const dx = x + 0.5 - cx;
       const dist = Math.hypot(dx, dy);
-      if (dist > outerR + 0.75) continue;
+      if (dist > outerR + 1.25) continue;
 
       const at = (y * size + x) * 4;
-      const outerAlpha = Math.max(0, Math.min(1, outerR + 0.5 - dist));
+      const outerAlpha = 1 - smoothstep(outerR - 0.6, outerR + 0.7, dist);
+      if (outerAlpha <= 0) continue;
 
-      if (dist <= innerR + 0.5) {
+      if (dist <= innerR + 0.75) {
         const sx = srcCenterX + (dx / Math.max(1, innerR)) * sourceRadiusPx;
         const sy = srcCenterY + (dy / Math.max(1, innerR)) * sourceRadiusPx;
 
@@ -269,14 +274,14 @@ export function renderMagnifyLoupePixels(
           sampleBilinear(source, sx, sy, samplePx, 0);
         }
 
-        const ringMix = Math.max(0, Math.min(1, dist - (innerR - 0.5)));
+        const ringMix = smoothstep(innerR - 0.75, innerR + 0.65, dist);
         data[at] = Math.round(samplePx[0]! * (1 - ringMix) + ringRgb[0] * ringMix);
         data[at + 1] = Math.round(samplePx[1]! * (1 - ringMix) + ringRgb[1] * ringMix);
         data[at + 2] = Math.round(samplePx[2]! * (1 - ringMix) + ringRgb[2] * ringMix);
         data[at + 3] = Math.round(255 * outerAlpha);
       } else {
-        // Subtle dual-tone neutral bezel ring so the loupe separates on both light and dark surfaces.
-        const rimMix = dist > outerR - 1.1 ? 0.55 : 0;
+        // Smooth anti-aliased dual-tone bezel so the loupe separates cleanly on both light and dark surfaces.
+        const rimMix = 0.55 * smoothstep(outerR - 1.5, outerR - 0.3, dist);
         data[at] = Math.round(ringRgb[0] * (1 - rimMix) + rimRgb[0] * rimMix);
         data[at + 1] = Math.round(ringRgb[1] * (1 - rimMix) + rimRgb[1] * rimMix);
         data[at + 2] = Math.round(ringRgb[2] * (1 - rimMix) + rimRgb[2] * rimMix);

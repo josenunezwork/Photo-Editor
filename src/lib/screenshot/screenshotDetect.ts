@@ -498,32 +498,24 @@ export function extractScreenshotPalette(
   const chromeTone: 'light' | 'dark' = topLuma < 122 ? 'dark' : 'light';
   const accent = bestAccent ?? avg;
 
-  // Contrast subtly against the screenshot's own tone so the frame separates effortlessly.
+  // Three clearly distinct calm studio tones derived from the screenshot's own palette.
   const ownFrom = chromeTone === 'dark'
-    ? softenColor(accent, [224, 224, 229], 0.72)
-    : softenColor(accent, [238, 238, 242], 0.74);
+    ? softenColor(accent, [224, 224, 230], 0.72)
+    : softenColor(accent, [236, 237, 242], 0.74);
   const ownTo = chromeTone === 'dark'
-    ? softenColor(avg, [188, 190, 198], 0.76)
-    : softenColor(avg, [208, 210, 218], 0.76);
+    ? softenColor(avg, [186, 188, 198], 0.76)
+    : softenColor(avg, [206, 209, 218], 0.76);
 
-  const mistFrom = softenColor(accent, [242, 243, 247], 0.84);
-  const mistTo = softenColor(accent, [218, 220, 227], 0.84);
+  const warmFrom = softenColor(accent, [244, 239, 232], 0.84);
+  const warmTo = softenColor(accent, [220, 213, 204], 0.84);
 
-  const warmFrom = softenColor(accent, [244, 240, 235], 0.85);
-  const warmTo = softenColor(accent, [224, 218, 211], 0.85);
-
-  const duskFrom = softenColor(accent, [54, 55, 62], 0.8);
-  const duskTo = softenColor(avg, [30, 31, 36], 0.84);
-
-  const inkFrom = softenColor(accent, [36, 36, 40], 0.88);
-  const inkTo = softenColor(avg, [18, 18, 21], 0.92);
+  const darkFrom = softenColor(accent, [50, 51, 58], 0.82);
+  const darkTo = softenColor(avg, [24, 25, 30], 0.88);
 
   const softenedOptions: SoftenedBackdropOption[] = [
     { id: 'own', name: 'Softened', from: rgb255ToHex(ownFrom), to: rgb255ToHex(ownTo), angleDeg: 135 },
-    { id: 'mist', name: 'Mist', from: rgb255ToHex(mistFrom), to: rgb255ToHex(mistTo), angleDeg: 145 },
     { id: 'warm', name: 'Warm Stone', from: rgb255ToHex(warmFrom), to: rgb255ToHex(warmTo), angleDeg: 135 },
-    { id: 'dusk', name: 'Dusk', from: rgb255ToHex(duskFrom), to: rgb255ToHex(duskTo), angleDeg: 140 },
-    { id: 'ink', name: 'Graphite', from: rgb255ToHex(inkFrom), to: rgb255ToHex(inkTo), angleDeg: 150 },
+    { id: 'dark', name: 'Graphite', from: rgb255ToHex(darkFrom), to: rgb255ToHex(darkTo), angleDeg: 145 },
   ];
 
   return { chromeTone, softenedOptions };

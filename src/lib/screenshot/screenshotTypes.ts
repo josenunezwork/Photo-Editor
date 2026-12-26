@@ -162,13 +162,12 @@ export const SCREENSHOT_PLAIN_SWATCHES: readonly { readonly name: string; readon
   { name: 'Chalk', color: '#f4f4f6' },
   { name: 'Stone', color: '#e6e5e2' },
   { name: 'Mist', color: '#d8d9de' },
-  { name: 'Slate', color: '#3b3c40' },
-  { name: 'Graphite', color: '#242427' },
+  { name: 'Graphite', color: '#28282c' },
   { name: 'Ink', color: '#141416' },
 ];
 
 export const SCREENSHOT_ACCENT_SWATCHES: readonly { readonly name: string; readonly color: string }[] = [
-  { name: 'Coral', color: '#ff6a5c' },
+  { name: 'Coral', color: '#e6574a' },
   { name: 'Ink', color: '#1c1c1e' },
   { name: 'White', color: '#f5f5f7' },
 ];
@@ -195,7 +194,7 @@ export const DEFAULT_SCREENSHOT_LOOK: ScreenshotLook = {
   browserAddress: 'example.com',
   chromeTone: 'auto',
   sizePreset: 'auto',
-  accentColor: '#ff6a5c',
+  accentColor: '#e6574a',
   hideStyle: 'blur',
   magnifyZoom: 2,
 };

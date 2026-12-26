@@ -34,7 +34,6 @@ import {
   type ScreenshotAnalysis,
   type ScreenshotAnnotation,
   type ScreenshotBackgroundMode,
-  type ScreenshotChromeTone,
   type ScreenshotExplainTool,
   type ScreenshotFrameKind,
   type ScreenshotHideStyle,
@@ -68,10 +67,12 @@ import { ScreenshotFrame } from '@/ui/icons/glyphs/place';
 import { Dialog, Slider, Switch, TextField, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { BEFORE_COPY } from '@/ui/primitives/beforeCompare';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
-import { BUTTON_GHOST, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
+import { BUTTON_GHOST, BUTTON_SECONDARY, BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import {
   DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_RESET_BUTTON_CLASS,
+  DIALOG_SUBMIT_BUTTON_CLASS,
+  DIALOG_SUBMIT_REASON_CLASS,
 } from '@/ui/primitives/dialogLayout';
 
 import { ScreenshotCanvasOverlay } from './ScreenshotCanvasOverlay';
@@ -159,6 +160,23 @@ function mergePatchCache(
   }
 }
 
+function isDefaultLook(look: ScreenshotLook): boolean {
+  return look.trimEmptyRim === DEFAULT_SCREENSHOT_LOOK.trimEmptyRim
+    && look.backgroundMode === DEFAULT_SCREENSHOT_LOOK.backgroundMode
+    && look.softenedIndex === DEFAULT_SCREENSHOT_LOOK.softenedIndex
+    && look.plainColor.toLowerCase() === DEFAULT_SCREENSHOT_LOOK.plainColor
+    && look.photoBlur === DEFAULT_SCREENSHOT_LOOK.photoBlur
+    && look.padding === DEFAULT_SCREENSHOT_LOOK.padding
+    && look.cornerRadius === DEFAULT_SCREENSHOT_LOOK.cornerRadius
+    && look.shadow === DEFAULT_SCREENSHOT_LOOK.shadow
+    && look.frame === DEFAULT_SCREENSHOT_LOOK.frame
+    && look.browserAddress === DEFAULT_SCREENSHOT_LOOK.browserAddress
+    && look.sizePreset === DEFAULT_SCREENSHOT_LOOK.sizePreset
+    && look.accentColor.toLowerCase() === DEFAULT_SCREENSHOT_LOOK.accentColor
+    && look.hideStyle === DEFAULT_SCREENSHOT_LOOK.hideStyle
+    && look.magnifyZoom === DEFAULT_SCREENSHOT_LOOK.magnifyZoom;
+}
+
 function ScreenshotSheet() {
   usePhotoSheetPreviewHold();
   const actions = useCanvasActions();
@@ -166,12 +184,13 @@ function ScreenshotSheet() {
   const sheetStyle = usePhotoSheetOverPanels(true);
 
   const [prepared, setPrepared] = useState<PreparedScreenshot | null>(null);
-  const [look, setLook] = useState<ScreenshotLook>(() => loadScreenshotLastLook());
+  const [look, setLook] = useState<ScreenshotLook>(() => ({ ...loadScreenshotLastLook(), chromeTone: 'auto' }));
   const [backdropPhoto, setBackdropPhoto] = useState<LoadedBackdropPhoto | null>(null);
   const [annotations, setAnnotations] = useState<readonly ScreenshotAnnotation[]>([]);
   const [activeTool, setActiveTool] = useState<ScreenshotExplainTool>('move');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [status, setStatus] = useState<string>(COPY.preparing);
+  const [commitError, setCommitError] = useState<string>('');
   const [progress, setProgress] = useState<number | null>(null);
   const [keeping, setKeeping] = useState(false);
   const [comparingBefore, setComparingBefore] = useState(false);
@@ -179,6 +198,7 @@ function ScreenshotSheet() {
   const [previewRetry, setPreviewRetry] = useState(0);
 
   const [ownerToken] = useState(() => createId('screenshot-studio'));
+  const openedDocIdRef = useRef<string | null>(docId);
   const sessionRef = useRef<ScreenshotAnalysisSession | null>(null);
   const leaseTokenRef = useRef<string | null>(null);
   const installedRef = useRef<InstalledPreview | null>(null);
@@ -519,8 +539,24 @@ function ScreenshotSheet() {
     disposeInstalledPreview,
   ]);
 
+  const handleClose = useCallback(() => {
+    keepAbortRef.current?.abort();
+    keepAbortRef.current = null;
+    previewGenRef.current += 1;
+    clearPreview();
+    closeScreenshotStudio();
+  }, [clearPreview]);
+
+  // Switching to another tab closes this sheet cleanly instead of leaving stale chrome over another document.
+  useEffect(() => {
+    if (docId !== openedDocIdRef.current) {
+      handleClose();
+    }
+  }, [docId, handleClose]);
+
   const updateLook = useCallback((patch: Partial<ScreenshotLook>) => {
     setComparingBefore(false);
+    setCommitError('');
     setLook((current) => ({ ...current, ...patch }));
   }, []);
 
@@ -533,14 +569,6 @@ function ScreenshotSheet() {
     () => annotations.find((a) => a.id === selectedId) ?? null,
     [annotations, selectedId],
   );
-
-  const handleClose = useCallback(() => {
-    keepAbortRef.current?.abort();
-    keepAbortRef.current = null;
-    previewGenRef.current += 1;
-    clearPreview();
-    closeScreenshotStudio();
-  }, [clearPreview]);
 
   const finalizeCommit = useCallback((
     source: Document,
@@ -573,7 +601,7 @@ function ScreenshotSheet() {
     const committed = commitScreenshotPlan(source, plan, COPY.historyLabel);
     if (!committed.ok) {
       setKeeping(false);
-      setStatus(committed.reason);
+      setCommitError(committed.reason);
       setPreviewRetry((n) => n + 1);
       return;
     }
@@ -611,6 +639,7 @@ function ScreenshotSheet() {
     });
     const missing = fullSpec.allJobs.filter((j) => !patchCacheRef.current.has(j.key));
 
+    setCommitError('');
     setKeeping(true);
     if (missing.length === 0) {
       // Fast synchronous commit inside the click gesture so Copy as Picture writes to clipboard directly.
@@ -671,6 +700,7 @@ function ScreenshotSheet() {
 
   const handleReset = () => {
     setComparingBefore(false);
+    setCommitError('');
     setLook(DEFAULT_SCREENSHOT_LOOK);
     setAnnotations([]);
     setSelectedId(null);
@@ -682,24 +712,27 @@ function ScreenshotSheet() {
     onChange: (showing) => setComparingBefore(showing),
   });
 
+  const isAtDefault = annotations.length === 0 && isDefaultLook(look);
   const isBusy = (!prepared && status === COPY.preparing) || keeping;
-  const isWarnStatus = Boolean(status) && !isBusy;
-  const canCommit = Boolean(prepared && previewLayout && !keeping && !isWarnStatus);
+  const activeNotice = commitError || status;
+  const isWarnStatus = Boolean(activeNotice) && !isBusy;
+  const canCommit = Boolean(prepared && previewLayout && !keeping && !(status && !isBusy));
 
   const softenedOptions = prepared?.analysis.softenedOptions ?? [];
   const subtitle = previewLayout
-    ? `${dimensionText(previewLayout.canvasWidth, previewLayout.canvasHeight)} · Live layers`
+    ? dimensionText(previewLayout.canvasWidth, previewLayout.canvasHeight)
     : COPY.subtitle;
 
   const statusDisplay = isBusy && progress !== null
     ? `${keeping ? COPY.keeping : COPY.preparing} ${Math.round(progress * 100)}%`
-    : status;
+    : activeNotice;
 
-  // Drive contextual Explain options from the active creation tool, or from the selected callout in Select mode.
+  // In Select mode (`move`), contextual options read/edit the selected callout.
+  // While a creation tool is active, options configure the next callout to draw without mutating the last placed one.
+  const editingSelected = activeTool === 'move' && selectedAnnotation !== null;
   const optionsKind = activeTool !== 'move' ? activeTool : (selectedAnnotation?.kind ?? null);
-  const matchesSelected = selectedAnnotation !== null && selectedAnnotation.kind === optionsKind;
   const activeColor = (
-    matchesSelected && (selectedAnnotation.kind === 'step' || selectedAnnotation.kind === 'arrow' || selectedAnnotation.kind === 'highlight')
+    editingSelected && (selectedAnnotation.kind === 'step' || selectedAnnotation.kind === 'arrow' || selectedAnnotation.kind === 'highlight')
       ? selectedAnnotation.color
       : look.accentColor
   ).toLowerCase();
@@ -715,13 +748,15 @@ function ScreenshotSheet() {
           hideStyle={look.hideStyle}
           layout={previewLayout}
           magnifyZoom={look.magnifyZoom}
-          onAddAnnotation={(ann) => setAnnotations((cur) => [...cur, ann])}
+          onAddAnnotation={(ann) => { setCommitError(''); setAnnotations((cur) => [...cur, ann]); }}
+          onCancelTool={() => setActiveTool('move')}
           onDeleteAnnotation={(id) => {
+            setCommitError('');
             setAnnotations((cur) => renumberSteps(cur.filter((a) => a.id !== id)));
             setSelectedId((cur) => (cur === id ? null : cur));
           }}
           onSelect={setSelectedId}
-          onUpdateAnnotation={(id, next) => setAnnotations((cur) => cur.map((a) => (a.id === id ? next : a)))}
+          onUpdateAnnotation={(id, next) => { setCommitError(''); setAnnotations((cur) => cur.map((a) => (a.id === id ? next : a))); }}
           selectedId={selectedId}
           sourceDocSize={{ width: prepared.source.width, height: prepared.source.height }}
           uiBoxes={normalizedBoxes}
@@ -729,29 +764,30 @@ function ScreenshotSheet() {
       ) : null}
 
       <Dialog
+        escapeDismissable={activeTool === 'move'}
         icon={ScreenshotFrame}
         onOpenChange={(open) => { if (!open) handleClose(); }}
         open
         overlayClassName={`${PHOTO_SHEET_OVERLAY_CLASS} !z-[48]`}
         subtitle={subtitle}
         surfaceStyle={sheetStyle}
-        surfaceWidthClass="w-[min(368px,calc(100vw-24px))]"
+        surfaceWidthClass="w-[min(372px,calc(100vw-24px))]"
         title={COPY.title}
         tone="tool"
         footer={
           <>
             <button
-              className={DIALOG_RESET_BUTTON_CLASS}
+              className={clsx(DIALOG_RESET_BUTTON_CLASS, '!px-2 whitespace-nowrap')}
               type="button"
-              {...busyRefusal(!prepared || keeping, handleReset)}
+              {...busyRefusal(isAtDefault || !prepared || keeping, handleReset)}
             >
               {COPY.reset}
             </button>
-            <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={handleClose} type="button">
+            <button className={clsx(DIALOG_CANCEL_BUTTON_CLASS, '!px-2.5 whitespace-nowrap')} onClick={handleClose} type="button">
               {COPY.cancel}
             </button>
             <button
-              className={BUTTON_SECONDARY}
+              className={clsx(BUTTON_SECONDARY_LARGE, '!px-2.5 whitespace-nowrap')}
               data-screenshot-keep="true"
               type="button"
               {...busyRefusal(!canCommit, () => commitCurrent(false))}
@@ -759,18 +795,18 @@ function ScreenshotSheet() {
               {COPY.keep}
             </button>
             <button
-              className={clsx(BUTTON_PRIMARY, 'inline-flex items-center gap-1.5')}
+              className={clsx(DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBMIT_REASON_CLASS, 'inline-flex items-center gap-1.5 whitespace-nowrap !px-3')}
               data-screenshot-copy="true"
               type="button"
               {...busyRefusal(!canCommit, () => commitCurrent(true))}
             >
-              <Copy aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2} />
+              <Copy aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
               {COPY.copyAsPicture}
             </button>
           </>
         }
       >
-        <div className="flex flex-col gap-3.5" data-screenshot-dialog="true">
+        <div className="flex flex-col gap-2.5" data-screenshot-dialog="true">
           {/* Top bar: Size preset + Before compare */}
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0 flex-1">
@@ -790,7 +826,7 @@ function ScreenshotSheet() {
                 aria-disabled={!prepared || keeping || undefined}
                 aria-pressed={comparingBefore}
                 className={clsx(
-                  'focus-ring mo-press inline-flex h-7 shrink-0 select-none items-center gap-1 rounded px-2 text-[12px] font-medium aria-disabled:opacity-dim',
+                  'focus-ring mo-press inline-flex h-7 shrink-0 select-none items-center gap-1.5 rounded px-2 text-[12px] font-medium aria-disabled:opacity-dim',
                   comparingBefore ? 'bg-action text-on-action' : 'text-primary hover:bg-button-fill',
                 )}
                 data-screenshot-compare={comparingBefore ? 'before' : 'after'}
@@ -804,9 +840,9 @@ function ScreenshotSheet() {
           </div>
 
           {/* Background: Softened / Plain / Photo */}
-          <section className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[12px] font-medium text-secondary">{COPY.backgroundLabel}</span>
+          <section className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12px] text-secondary">{COPY.backgroundLabel}</span>
               <ToggleGroup
                 items={(['softened', 'plain', 'photo'] as const).map((mode) => ({
                   label: COPY.backgrounds[mode],
@@ -828,8 +864,8 @@ function ScreenshotSheet() {
                         aria-checked={active}
                         aria-label={opt.name}
                         className={clsx(
-                          'focus-ring mo-press h-7 flex-1 rounded-inner border transition-transform duration-150',
-                          active ? 'border-primary ring-2 ring-action' : 'border-control hover:scale-[1.03]',
+                          'focus-ring mo-press h-6 flex-1 rounded-inner border transition-transform duration-150',
+                          active ? 'border-primary ring-2 ring-action' : 'border-control hover:scale-[1.02]',
                         )}
                         data-screenshot-softened={opt.id}
                         onClick={() => updateLook({ softenedIndex: idx })}
@@ -853,7 +889,7 @@ function ScreenshotSheet() {
                         aria-label={swatch.name}
                         aria-pressed={active}
                         className={clsx(
-                          'focus-ring mo-press h-7 flex-1 rounded-inner border',
+                          'focus-ring mo-press h-6 flex-1 rounded-inner border',
                           active ? 'border-primary ring-2 ring-action' : 'border-control',
                         )}
                         onClick={() => updateLook({ plainColor: swatch.color })}
@@ -863,7 +899,7 @@ function ScreenshotSheet() {
                     </Tooltip>
                   );
                 })}
-                <label className="focus-ring relative h-7 w-7 shrink-0 cursor-pointer overflow-hidden rounded-inner border border-control" title="Custom color">
+                <label className="focus-ring relative h-6 w-6 shrink-0 cursor-pointer overflow-hidden rounded-inner border border-control" title="Custom color">
                   <input
                     aria-label="Custom background color"
                     className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
@@ -903,20 +939,18 @@ function ScreenshotSheet() {
                   />
                 </div>
                 {backdropPhoto ? (
-                  <div className="flex items-center gap-3">
-                    <span className="w-12 text-[12px] text-secondary">{COPY.photoBlur}</span>
-                    <div className="min-w-0 flex-1">
-                      <Slider
-                        defaultValue={DEFAULT_SCREENSHOT_LOOK.photoBlur}
-                        label={COPY.photoBlur}
-                        max={100}
-                        min={0}
-                        onChange={(photoBlur) => updateLook({ photoBlur })}
-                        value={look.photoBlur}
-                        valueText={`${look.photoBlur} px`}
-                      />
-                    </div>
-                    <span className="numeric w-8 text-right text-[12px] text-primary">{look.photoBlur}</span>
+                  <div className="grid grid-cols-[54px_minmax(0,1fr)_42px] items-center gap-x-2">
+                    <span className="text-[12px] text-secondary">{COPY.photoBlur}</span>
+                    <Slider
+                      defaultValue={DEFAULT_SCREENSHOT_LOOK.photoBlur}
+                      label={COPY.photoBlur}
+                      max={100}
+                      min={0}
+                      onChange={(photoBlur) => updateLook({ photoBlur })}
+                      value={look.photoBlur}
+                      valueText={`${look.photoBlur} px`}
+                    />
+                    <span className="numeric text-right text-[12px] text-primary">{look.photoBlur} px</span>
                   </div>
                 ) : null}
               </div>
@@ -924,49 +958,26 @@ function ScreenshotSheet() {
           </section>
 
           {/* Frame: None / Browser / Window / Phone / Laptop */}
-          <section className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[12px] font-medium text-secondary">{COPY.frameLabel}</span>
-              {look.frame === 'browser' || look.frame === 'window' ? (
-                <ToggleGroup
-                  items={(['auto', 'light', 'dark'] as const).map((tone) => ({
-                    label: COPY.chromeTones[tone],
-                    value: tone,
-                  }))}
-                  label={COPY.chromeToneLabel}
-                  onValueChange={(value) => updateLook({ chromeTone: value as ScreenshotChromeTone })}
-                  value={look.chromeTone}
-                />
-              ) : null}
+          <section className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12px] text-secondary">{COPY.frameLabel}</span>
             </div>
-            <div aria-label={COPY.frameLabel} className="grid grid-cols-5 gap-1" role="radiogroup">
-              {FRAME_CHOICES.map((choice) => {
-                const active = look.frame === choice.id;
-                return (
-                  <button
-                    aria-checked={active}
-                    className={clsx(
-                      'focus-ring mo-press h-7 rounded-inner text-[12px] font-medium transition-colors duration-150',
-                      active
-                        ? 'bg-[var(--segment-thumb)] text-primary shadow-thumb'
-                        : 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary',
-                    )}
-                    data-screenshot-frame={choice.id}
-                    key={choice.id}
-                    onClick={() => updateLook({ frame: choice.id })}
-                    role="radio"
-                    type="button"
-                  >
-                    {choice.label}
-                  </button>
-                );
-              })}
+            <div className="w-full [&>div]:grid [&>div]:w-full">
+              <ToggleGroup
+                items={FRAME_CHOICES.map((choice) => ({
+                  label: choice.label,
+                  value: choice.id,
+                }))}
+                label={COPY.frameLabel}
+                onValueChange={(value) => updateLook({ frame: value as ScreenshotFrameKind })}
+                value={look.frame}
+              />
             </div>
             {look.frame === 'browser' ? (
               <TextField
                 data-screenshot-address="true"
                 label={COPY.addressLabel}
-                labelWidth={58}
+                labelWidth={54}
                 onChange={(e) => updateLook({ browserAddress: e.currentTarget.value })}
                 placeholder={COPY.addressPlaceholder}
                 value={look.browserAddress}
@@ -974,25 +985,21 @@ function ScreenshotSheet() {
             ) : null}
           </section>
 
-          {/* Trim rim, Space, Corners, Shadow */}
-          <section className="space-y-2.5 border-t border-hairline pt-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
+          {/* Trim rim (only when an empty rim exists), Space, Corners, Shadow */}
+          <section className="space-y-1.5 border-t border-hairline pt-2">
+            {prepared?.analysis.hasEmptyRim ? (
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-[12px] text-primary">{COPY.trimRim}</span>
-                {prepared && !prepared.analysis.hasEmptyRim ? (
-                  <span className="ml-2 text-[11px] text-muted">{COPY.trimRimNone}</span>
-                ) : null}
+                <Switch
+                  aria-label={COPY.trimRim}
+                  checked={look.trimEmptyRim}
+                  label=""
+                  onChange={(e) => updateLook({ trimEmptyRim: e.currentTarget.checked })}
+                />
               </div>
-              <Switch
-                aria-label={COPY.trimRim}
-                checked={look.trimEmptyRim}
-                disabled={Boolean(prepared && !prepared.analysis.hasEmptyRim)}
-                label=""
-                onChange={(e) => updateLook({ trimEmptyRim: e.currentTarget.checked })}
-              />
-            </div>
+            ) : null}
 
-            <div className="grid grid-cols-[58px_minmax(0,1fr)_32px] items-center gap-x-2 gap-y-2">
+            <div className="grid grid-cols-[54px_minmax(0,1fr)_42px] items-center gap-x-2 gap-y-2">
               <span className="text-[12px] text-secondary">{COPY.space}</span>
               <Slider
                 defaultValue={DEFAULT_SCREENSHOT_LOOK.padding}
@@ -1003,7 +1010,7 @@ function ScreenshotSheet() {
                 value={look.padding}
                 valueText={`${look.padding} px`}
               />
-              <span className="numeric text-right text-[12px] text-primary">{look.padding}</span>
+              <span className="numeric text-right text-[12px] text-primary">{look.padding} px</span>
 
               <span className="text-[12px] text-secondary">{COPY.corners}</span>
               <Slider
@@ -1015,7 +1022,7 @@ function ScreenshotSheet() {
                 value={look.cornerRadius}
                 valueText={`${look.cornerRadius} px`}
               />
-              <span className="numeric text-right text-[12px] text-primary">{look.cornerRadius}</span>
+              <span className="numeric text-right text-[12px] text-primary">{look.cornerRadius} px</span>
             </div>
 
             <div className="flex items-center justify-between gap-2">
@@ -1030,15 +1037,16 @@ function ScreenshotSheet() {
           </section>
 
           {/* Explain tools: Step, Arrow, Highlight, Magnify, Hide */}
-          <section className="space-y-2 border-t border-hairline pt-2.5">
+          <section className="space-y-1.5 border-t border-hairline pt-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[12px] font-medium text-secondary">{COPY.sections.explain}</span>
+              <span className="text-[12px] text-secondary">{COPY.sections.explain}</span>
               <div className="flex items-center gap-1">
                 {selectedAnnotation ? (
                   <button
                     className={clsx(BUTTON_GHOST, 'h-6 px-1.5 text-[11px]')}
                     data-screenshot-remove-selected="true"
                     onClick={() => {
+                      setCommitError('');
                       setAnnotations((cur) => renumberSteps(cur.filter((a) => a.id !== selectedAnnotation.id)));
                       setSelectedId(null);
                     }}
@@ -1052,7 +1060,7 @@ function ScreenshotSheet() {
                   <button
                     className={clsx(BUTTON_GHOST, 'h-6 px-1.5 text-[11px] text-secondary')}
                     data-screenshot-clear-annotations="true"
-                    onClick={() => { setAnnotations([]); setSelectedId(null); }}
+                    onClick={() => { setCommitError(''); setAnnotations([]); setSelectedId(null); }}
                     type="button"
                   >
                     {COPY.clearAnnotations} ({annotations.length})
@@ -1065,34 +1073,35 @@ function ScreenshotSheet() {
               {EXPLAIN_TOOLS.map(({ icon: Icon, id, label }) => {
                 const active = activeTool === id;
                 return (
-                  <button
-                    aria-pressed={active}
-                    className={clsx(
-                      'focus-ring mo-press flex h-12 flex-col items-center justify-center gap-1 rounded-inner text-[11px] font-medium transition-colors duration-150',
-                      active
-                        ? 'bg-action text-on-action'
-                        : 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary',
-                    )}
-                    data-screenshot-tool={id}
-                    key={id}
-                    onClick={() => {
-                      const next = active ? 'move' : id;
-                      setActiveTool(next);
-                      if (next !== 'move' && selectedAnnotation && selectedAnnotation.kind !== next) {
-                        setSelectedId(null);
-                      }
-                    }}
-                    type="button"
-                  >
-                    <Icon aria-hidden="true" className="h-4 w-4" strokeWidth={1.8} />
-                    <span>{label}</span>
-                  </button>
+                  <Tooltip content={COPY.toolHints[id]} key={id} side="top">
+                    <button
+                      aria-pressed={active}
+                      className={clsx(
+                        'focus-ring mo-press flex h-11 flex-col items-center justify-center gap-0.5 rounded-inner text-[11px] font-medium transition-colors duration-150',
+                        active
+                          ? 'bg-[var(--segment-thumb)] text-primary shadow-thumb ring-1 ring-inset ring-control'
+                          : 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary',
+                      )}
+                      data-screenshot-tool={id}
+                      onClick={() => {
+                        const next = active ? 'move' : id;
+                        setActiveTool(next);
+                        if (next !== 'move' && selectedAnnotation && selectedAnnotation.kind !== next) {
+                          setSelectedId(null);
+                        }
+                      }}
+                      type="button"
+                    >
+                      <Icon aria-hidden="true" className="h-4 w-4" strokeWidth={1.8} />
+                      <span>{label}</span>
+                    </button>
+                  </Tooltip>
                 );
               })}
             </div>
 
-            {/* Active tool (or selected callout in Select mode) contextual options */}
-            <div className="flex min-h-7 items-center justify-between gap-2">
+            {/* Single steady contextual row: active creation tool options, or selected callout options in Select mode */}
+            <div className="flex h-7 items-center justify-between gap-2">
               {optionsKind === 'hide' ? (
                 <>
                   <span className="text-[12px] text-secondary">{COPY.hideStyleLabel}</span>
@@ -1102,11 +1111,11 @@ function ScreenshotSheet() {
                     onValueChange={(value) => {
                       const nextStyle = value as ScreenshotHideStyle;
                       updateLook({ hideStyle: nextStyle });
-                      if (matchesSelected && selectedAnnotation.kind === 'hide') {
+                      if (editingSelected && selectedAnnotation.kind === 'hide') {
                         setAnnotations((cur) => cur.map((a) => (a.id === selectedAnnotation.id && a.kind === 'hide' ? { ...a, style: nextStyle } : a)));
                       }
                     }}
-                    value={matchesSelected && selectedAnnotation.kind === 'hide' ? selectedAnnotation.style : look.hideStyle}
+                    value={editingSelected && selectedAnnotation.kind === 'hide' ? selectedAnnotation.style : look.hideStyle}
                   />
                 </>
               ) : optionsKind === 'magnify' ? (
@@ -1118,11 +1127,11 @@ function ScreenshotSheet() {
                     onValueChange={(value) => {
                       const z = Number(value);
                       updateLook({ magnifyZoom: z });
-                      if (matchesSelected && selectedAnnotation.kind === 'magnify') {
+                      if (editingSelected && selectedAnnotation.kind === 'magnify') {
                         setAnnotations((cur) => cur.map((a) => (a.id === selectedAnnotation.id && a.kind === 'magnify' ? { ...a, zoom: z } : a)));
                       }
                     }}
-                    value={String(matchesSelected && selectedAnnotation.kind === 'magnify' ? selectedAnnotation.zoom : look.magnifyZoom)}
+                    value={String(editingSelected && selectedAnnotation.kind === 'magnify' ? selectedAnnotation.zoom : look.magnifyZoom)}
                   />
                 </>
               ) : optionsKind === 'step' || optionsKind === 'arrow' || optionsKind === 'highlight' ? (
@@ -1142,7 +1151,7 @@ function ScreenshotSheet() {
                             )}
                             onClick={() => {
                               updateLook({ accentColor: swatch.color });
-                              if (matchesSelected && (selectedAnnotation.kind === 'step' || selectedAnnotation.kind === 'arrow' || selectedAnnotation.kind === 'highlight')) {
+                              if (editingSelected && (selectedAnnotation.kind === 'step' || selectedAnnotation.kind === 'arrow' || selectedAnnotation.kind === 'highlight')) {
                                 setAnnotations((cur) => cur.map((a) => (a.id === selectedAnnotation.id ? { ...a, color: swatch.color } : a)));
                               }
                             }}
@@ -1155,13 +1164,11 @@ function ScreenshotSheet() {
                   </div>
                 </>
               ) : (
-                <p className="text-[11px] leading-4 text-secondary">{COPY.toolHints.move}</p>
+                <p className="truncate text-[11px] leading-4 text-secondary">
+                  {annotations.length > 0 ? COPY.toolHints.move : COPY.toolHints.empty}
+                </p>
               )}
             </div>
-
-            {activeTool !== 'move' ? (
-              <p className="text-[11px] leading-4 text-secondary">{COPY.toolHints[activeTool]}</p>
-            ) : null}
           </section>
 
           {statusDisplay ? (

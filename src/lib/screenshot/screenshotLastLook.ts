@@ -37,7 +37,7 @@ export function normalizeScreenshotLook(raw: unknown): ScreenshotLook {
     trimEmptyRim: typeof r.trimEmptyRim === 'boolean' ? r.trimEmptyRim : DEFAULT_SCREENSHOT_LOOK.trimEmptyRim,
     backgroundMode: BACKGROUND_MODES.has(r.backgroundMode as ScreenshotBackgroundMode)
       ? (r.backgroundMode as ScreenshotBackgroundMode) : DEFAULT_SCREENSHOT_LOOK.backgroundMode,
-    softenedIndex: clampNumber(r.softenedIndex, 0, 4, DEFAULT_SCREENSHOT_LOOK.softenedIndex),
+    softenedIndex: clampNumber(r.softenedIndex, 0, 2, DEFAULT_SCREENSHOT_LOOK.softenedIndex),
     plainColor: typeof r.plainColor === 'string' && HEX_COLOR.test(r.plainColor) ? r.plainColor.toLowerCase() : DEFAULT_SCREENSHOT_LOOK.plainColor,
     photoBlur: clampNumber(r.photoBlur, 0, 120, DEFAULT_SCREENSHOT_LOOK.photoBlur),
     padding: clampNumber(r.padding, 0, 180, DEFAULT_SCREENSHOT_LOOK.padding),
@@ -51,7 +51,10 @@ export function normalizeScreenshotLook(raw: unknown): ScreenshotLook {
       ? (r.chromeTone as ScreenshotChromeTone) : DEFAULT_SCREENSHOT_LOOK.chromeTone,
     sizePreset: SIZE_PRESETS.has(r.sizePreset as ScreenshotSizePreset)
       ? (r.sizePreset as ScreenshotSizePreset) : DEFAULT_SCREENSHOT_LOOK.sizePreset,
-    accentColor: typeof r.accentColor === 'string' && HEX_COLOR.test(r.accentColor) ? r.accentColor.toLowerCase() : DEFAULT_SCREENSHOT_LOOK.accentColor,
+    // Map older saved bright coral to the calibrated light/dark coral swatch.
+    accentColor: typeof r.accentColor === 'string' && HEX_COLOR.test(r.accentColor)
+      ? (r.accentColor.toLowerCase() === '#ff6a5c' ? DEFAULT_SCREENSHOT_LOOK.accentColor : r.accentColor.toLowerCase())
+      : DEFAULT_SCREENSHOT_LOOK.accentColor,
     hideStyle: HIDE_STYLES.has(r.hideStyle as ScreenshotHideStyle)
       ? (r.hideStyle as ScreenshotHideStyle) : DEFAULT_SCREENSHOT_LOOK.hideStyle,
     magnifyZoom: typeof r.magnifyZoom === 'number' && MAGNIFY_ZOOMS.has(r.magnifyZoom)

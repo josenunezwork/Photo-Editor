@@ -16,6 +16,7 @@ vi.mock('@/lib/text/text', async (importOriginal) => {
   };
 });
 
+import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
@@ -98,7 +99,12 @@ describe('screenshot live layer plan, last look persistence, and 1-step Undo com
     expect(original?.clipToBelow).toBe(true);
     expect(plan.after.layers.some((l) => l.name === 'Background' && l.vector)).toBe(true);
     expect(plan.after.layers.some((l) => l.name === 'Shadow' && l.effects.some((e) => e.type === 'gaussian-blur'))).toBe(true);
-    expect(plan.after.layers.some((l) => l.name === 'Address' && l.text?.content === 'docs.example.com')).toBe(true);
+    const addressLayer = plan.after.layers.find((l) => l.name === 'Address' && l.text?.content === 'docs.example.com');
+    expect(addressLayer).toBeDefined();
+    // Bounded centered text anchors at `x + boxWidth / 2`; verify it is centered on the browser frame, not shifted right.
+    const addressCenter = addressLayer!.offset.x + addressLayer!.text!.x + (addressLayer!.text!.boxWidth ?? 0) / 2;
+    const frameCenter = plan.layout.frameRect.x + plan.layout.frameRect.w / 2;
+    expect(Math.abs(addressCenter - frameCenter)).toBeLessThanOrEqual(2);
     expect(plan.after.layers.some((l) => l.name === 'Arrow 1' && l.vector?.shapes[0]?.stroke.heads === 'end')).toBe(true);
     expect(plan.after.layers.some((l) => l.name === 'Step 2' && l.type === 'group')).toBe(true);
     // Highlight Dim is a live vector compound path (zero full-canvas CPU raster allocation).
@@ -139,6 +145,27 @@ describe('screenshot live layer plan, last look persistence, and 1-step Undo com
       { ...DEFAULT_SCREENSHOT_LOOK, frame: 'phone', trimEmptyRim: true },
     );
     expect(phoneLayout.activeSourceRect.h).toBe(820);
+
+    // 24 MP (6000x4000) Keep plan stays well within the session memory admission ceiling.
+    const bigBefore = createDocument({
+      name: 'Large Photo',
+      width: 6000,
+      height: 4000,
+      layers: [createRasterLayer({ id: 'big-1', name: 'Large Photo', width: 6000, height: 4000 })],
+    });
+    const bigPlan = buildScreenshotDocumentPlan({
+      before: bigBefore,
+      analysis: makeAnalysis(6000, 4000),
+      look: { ...DEFAULT_SCREENSHOT_LOOK, trimEmptyRim: false, frame: 'none' },
+      annotations: [
+        { id: 'hl-big', kind: 'highlight', x: 0.2, y: 0.2, w: 0.4, h: 0.4, color: '#e6574a' },
+      ],
+      backdropPhoto: null,
+      maxTextureSize: 8192,
+      idPrefix: 'shot-24mp',
+    });
+    const verdict = admitDocumentByteGrowth({ beforeDocument: bigBefore, afterDocument: bigPlan.after, historyBytes: 0 });
+    expect(verdict.admitted).toBe(true);
   });
 
   it('persists and sanitizes the last look', () => {

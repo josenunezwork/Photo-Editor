@@ -36,6 +36,7 @@ interface ScreenshotCanvasOverlayProps {
   readonly selectedId: string | null;
   readonly disabled: boolean;
   readonly onSelect: (id: string | null) => void;
+  readonly onCancelTool: () => void;
   readonly onAddAnnotation: (annotation: ScreenshotAnnotation) => void;
   readonly onUpdateAnnotation: (id: string, next: ScreenshotAnnotation) => void;
   readonly onDeleteAnnotation: (id: string) => void;
@@ -358,9 +359,12 @@ export function ScreenshotCanvasOverlay(props: ScreenshotCanvasOverlayProps) {
         let sx = clamp01(uv.u);
         let sy = clamp01(uv.v);
         if (felt) {
-          // Place numbered step neatly at the top-left corner of the felt button/field.
-          sx = clamp01(felt.x);
-          sy = clamp01(felt.y);
+          // Gently snap to the nearest corner/edge midpoint when close; never hijack a deliberate click inside a large card.
+          const snapped = snapPointToBoxEdge(uv.u, uv.v, felt, reachU, reachV);
+          if (snapped.snapped) {
+            sx = clamp01(snapped.u);
+            sy = clamp01(snapped.v);
+          }
         }
         const step: StepAnnotation = {
           id: createId('step'),
@@ -513,13 +517,21 @@ export function ScreenshotCanvasOverlay(props: ScreenshotCanvasOverlayProps) {
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
-      if (event.key === 'Escape' && drag) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        drag = null;
-        setRubberBand(null);
-        setGuides([]);
-        return;
+      if (event.key === 'Escape') {
+        if (drag) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          drag = null;
+          setRubberBand(null);
+          setGuides([]);
+          return;
+        }
+        if (live.current.activeTool !== 'move') {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          live.current.onCancelTool();
+          return;
+        }
       }
       if ((event.key === 'Delete' || event.key === 'Backspace') && live.current.selectedId) {
         event.preventDefault();
@@ -697,28 +709,29 @@ export function ScreenshotCanvasOverlay(props: ScreenshotCanvasOverlayProps) {
         if (ann.kind === 'arrow') {
           const endInteractive = canEditShotHandle(activeTool, selectedId, ann, 'from');
           const endClass = endInteractive ? 'pointer-events-auto cursor-grab' : 'pointer-events-none';
+          const handleLook = isSel
+            ? 'h-2.5 w-2.5 rounded-full border border-hairline bg-elevated'
+            : 'h-5 w-5 rounded-full bg-transparent';
           return (
             <div key={ann.id}>
               <div
-                className={`${endClass} absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border border-hairline bg-elevated`}
+                className={`${endClass} absolute -translate-x-1/2 -translate-y-1/2 ${handleLook}`}
                 data-shot-handle="from"
                 data-shot-id={ann.id}
                 style={{
                   left: sx(ann.fromX),
                   top: sy(ann.fromY),
-                  opacity: isSel ? 1 : 0.72,
-                  boxShadow: isSel ? '0 0 0 2px var(--door)' : '0 1px 3px var(--canvas-ink-casing)',
+                  boxShadow: isSel ? '0 0 0 1.5px var(--door)' : undefined,
                 }}
               />
               <div
-                className={`${endClass} absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border border-hairline bg-elevated`}
+                className={`${endClass} absolute -translate-x-1/2 -translate-y-1/2 ${handleLook}`}
                 data-shot-handle="to"
                 data-shot-id={ann.id}
                 style={{
                   left: sx(ann.toX),
                   top: sy(ann.toY),
-                  opacity: isSel ? 1 : 0.72,
-                  boxShadow: isSel ? '0 0 0 2px var(--door)' : '0 1px 3px var(--canvas-ink-casing)',
+                  boxShadow: isSel ? '0 0 0 1.5px var(--door)' : undefined,
                 }}
               />
             </div>

@@ -535,6 +535,7 @@ function buildFrameChrome(
         const trimmedAddress = look.browserAddress.trim();
         if (trimmedAddress.length > 0) {
           const fontSize = Math.max(10, Math.min(14, Math.round(pillH * 0.52)));
+          const insetX = 10;
           const text = {
             ...createTextContent(canvasWidth, canvasHeight),
             content: trimmedAddress,
@@ -546,9 +547,11 @@ function buildFrameChrome(
             fontWeight: 500,
             letterSpacing: 0,
             lineHeight: 1.15,
-            x: Math.round(pillX + pillW / 2),
-            y: Math.round(pillY + pillH / 2 - fontSize * 0.50),
-            boxWidth: Math.max(40, pillW - 20),
+            // Bounded text treats `x` as the box's left edge; center alignment anchors at `x + boxWidth / 2`.
+            x: Math.round(pillX + insetX),
+            y: Math.round(pillY + (pillH - fontSize * 1.15) / 2),
+            boxWidth: Math.max(40, pillW - insetX * 2),
+            boxHeight: pillH,
             overflow: 'clip' as const,
           };
           const addressLayer = planNewPointTextLayerV1({
@@ -708,10 +711,17 @@ export function buildScreenshotDocumentPlan(input: {
   const { canvasWidth, canvasHeight, activeSourceRect, scale, screenRect, frameRect, laptopBaseRect, screenRadii, frameRadii } = layout;
 
   const isPreview = typeof previewMaxEdge === 'number' && previewMaxEdge > 0;
-  const texScale = isPreview && Math.max(canvasWidth, canvasHeight) > previewMaxEdge
-    ? previewMaxEdge / Math.max(canvasWidth, canvasHeight)
+  const maxDim = Math.max(1, canvasWidth, canvasHeight);
+  const texScale = isPreview && maxDim > previewMaxEdge
+    ? previewMaxEdge / maxDim
     : 1;
+  // Keep ordinary screenshots (<=2400 px) at 1:1 native textures; on >2400 px canvases (e.g. 24 MP)
+  // bound full-canvas vector helpers so Keep stays fast and well inside the session memory ceiling.
+  const bgTexScale = isPreview ? texScale : (maxDim > 2400 ? 1024 / maxDim : 1);
+  const shadowTexScale = isPreview ? texScale : (maxDim > 2400 ? 1400 / maxDim : 1);
+  const helperTexScale = isPreview ? texScale : (maxDim > 2400 ? 2048 / maxDim : 1);
   const scaleTag = texScale < 1 ? `:s${roundKey(texScale)}` : '';
+  const helperScaleTag = helperTexScale < 1 ? `:s${roundKey(helperTexScale)}` : '';
 
   const patchSpec = collectScreenshotPatchJobs({
     layout,
@@ -792,7 +802,7 @@ export function buildScreenshotDocumentPlan(input: {
         : { color: look.plainColor, alpha: 1, enabled: true },
       stroke: { color: '#000000', alpha: 0, width: 0, enabled: false },
     };
-    const bgLayer = makeVectorLayer(bgId, 'Background', canvasWidth, canvasHeight, [bgShape], maxTextureSize, { texScale });
+    const bgLayer = makeVectorLayer(bgId, 'Background', canvasWidth, canvasHeight, [bgShape], maxTextureSize, { texScale: bgTexScale });
     if (bgLayer) {
       layers.push(bgLayer);
       createdLayerIds.push(bgId);
@@ -841,7 +851,7 @@ export function buildScreenshotDocumentPlan(input: {
     const shadowLayer = makeVectorLayer(shadowId, 'Shadow', canvasWidth, canvasHeight, shadowShapes, maxTextureSize, {
       effects: [blur],
       reach,
-      texScale,
+      texScale: shadowTexScale,
     });
     if (shadowLayer) {
       layers.push(shadowLayer);
@@ -853,7 +863,7 @@ export function buildScreenshotDocumentPlan(input: {
   }
 
   // 3. Screenshot Clip Shape (base of clipping run) + live original Screenshot layer(s) clipped inside.
-  const clipKey = `clip:${rectKey(screenRect)}:${radiiKey(screenRadii)}${scaleTag}`;
+  const clipKey = `clip:${rectKey(screenRect)}:${radiiKey(screenRadii)}${helperScaleTag}`;
   const { id: clipId, reused: clipReused } = resolveLayerId('clip', clipKey);
   const clipShape: VectorShape = {
     id: createId('shape'),
@@ -861,7 +871,7 @@ export function buildScreenshotDocumentPlan(input: {
     fill: { color: '#ffffff', alpha: 1, enabled: true },
     stroke: { color: '#000000', alpha: 0, width: 0, enabled: false },
   };
-  const clipLayer = makeVectorLayer(clipId, 'Screenshot Mask', canvasWidth, canvasHeight, [clipShape], maxTextureSize, { texScale });
+  const clipLayer = makeVectorLayer(clipId, 'Screenshot Mask', canvasWidth, canvasHeight, [clipShape], maxTextureSize, { texScale: helperTexScale });
   if (clipLayer) {
     layers.push(clipLayer);
     createdLayerIds.push(clipId);
@@ -948,8 +958,8 @@ export function buildScreenshotDocumentPlan(input: {
       w: Math.max(4, hl.w * screenRect.w),
       h: Math.max(4, hl.h * screenRect.h),
     }));
-    const holeRadius = Math.max(4, Math.min(10, Math.round(Math.min(screenRect.w, screenRect.h) * 0.012)));
-    const dimKey = `hl-dim:${rectKey(screenRect)}:${holeRadius}:${holes.map(rectKey).join('|')}${scaleTag}`;
+    const holeRadius = Math.max(4, Math.min(18, Math.round(Math.min(screenRect.w, screenRect.h) * 0.012)));
+    const dimKey = `hl-dim:${rectKey(screenRect)}:${holeRadius}:${holes.map(rectKey).join('|')}${helperScaleTag}`;
     const { id: dimId, reused } = resolveLayerId('hl-dim', dimKey);
     const dimShape: VectorShape = {
       id: createId('shape'),
@@ -959,7 +969,7 @@ export function buildScreenshotDocumentPlan(input: {
     };
     const dimLayer = makeVectorLayer(dimId, 'Highlight Dim', canvasWidth, canvasHeight, [dimShape], maxTextureSize, {
       clipToBelow: true,
-      texScale,
+      texScale: helperTexScale,
     });
     if (dimLayer) {
       layers.push(dimLayer);
@@ -972,15 +982,15 @@ export function buildScreenshotDocumentPlan(input: {
 
   // 5. Thin neutral Frame chrome (Browser / Window / Phone / Laptop, or subtle 1px hairline).
   const tentativeFrameKey = look.frame === 'none'
-    ? `frame:none:${layout.chromeTone}:${rectKey(layout.screenRect)}:${radiiKey(layout.screenRadii)}${scaleTag}`
-    : `frame:${look.frame}:${layout.chromeTone}:${rectKey(frameRect)}:${rectKey(screenRect)}:${radiiKey(frameRadii)}:${radiiKey(screenRadii)}:${layout.headerHeight}:${laptopBaseRect ? rectKey(laptopBaseRect) : ''}${scaleTag}`;
+    ? `frame:none:${layout.chromeTone}:${rectKey(layout.screenRect)}:${radiiKey(layout.screenRadii)}${helperScaleTag}`
+    : `frame:${look.frame}:${layout.chromeTone}:${rectKey(frameRect)}:${rectKey(screenRect)}:${radiiKey(frameRadii)}:${radiiKey(screenRadii)}:${layout.headerHeight}:${laptopBaseRect ? rectKey(laptopBaseRect) : ''}${helperScaleTag}`;
   const { id: frameId, reused: frameReused } = resolveLayerId('frame', tentativeFrameKey);
   const frameBuilt = buildFrameChrome(
     layout,
     look,
     { group: nextId('frame-group'), frame: frameId, address: nextId('address') },
     maxTextureSize,
-    texScale,
+    helperTexScale,
   );
   for (const layer of frameBuilt.layers) {
     layers.push(layer);
@@ -1015,9 +1025,9 @@ export function buildScreenshotDocumentPlan(input: {
     createdLayerIds.push(annGroupId);
 
     if (highlights.length > 0) {
-      const hlRadius = Math.max(4, Math.min(10, Math.round(Math.min(screenRect.w, screenRect.h) * 0.012)));
-      const hlStrokeW = Math.max(2, Math.min(3.5, Math.round(Math.min(screenRect.w, screenRect.h) * 0.0035)));
-      const hlKey = `hl-frame:${hlRadius}:${hlStrokeW}:${highlights.map((h) => `${roundKey(h.x)},${roundKey(h.y)},${roundKey(h.w)},${roundKey(h.h)},${h.color}`).join('|')}:${rectKey(screenRect)}${scaleTag}`;
+      const hlRadius = Math.max(4, Math.min(18, Math.round(Math.min(screenRect.w, screenRect.h) * 0.012)));
+      const hlStrokeW = Math.max(2, Math.min(12, Math.round(Math.min(screenRect.w, screenRect.h) * 0.0038)));
+      const hlKey = `hl-frame:${hlRadius}:${hlStrokeW}:${highlights.map((h) => `${roundKey(h.x)},${roundKey(h.y)},${roundKey(h.w)},${roundKey(h.h)},${h.color}`).join('|')}:${rectKey(screenRect)}${helperScaleTag}`;
       const { id: hlFrameId, reused } = resolveLayerId('hl-frame', hlKey);
       const hlShapes: VectorShape[] = highlights.map((hl) => ({
         id: createId('shape'),
@@ -1035,7 +1045,7 @@ export function buildScreenshotDocumentPlan(input: {
       }));
       const hlFrameLayer = makeVectorLayer(hlFrameId, 'Highlight Frame', canvasWidth, canvasHeight, hlShapes, maxTextureSize, {
         parentId: annGroupId,
-        texScale,
+        texScale: helperTexScale,
       });
       if (hlFrameLayer) {
         layers.push(hlFrameLayer);
@@ -1055,13 +1065,14 @@ export function buildScreenshotDocumentPlan(input: {
       const uy = dy / dist;
 
       const lineColor = layout.chromeTone === 'dark' ? '#e5e5ea' : '#2c2c2e';
-      const lineKey = `mag-line:${Math.round(tx)},${Math.round(ty)},${Math.round(lx)},${Math.round(ly)},${targetR},${loupeR},${lineColor}${scaleTag}`;
+      const magStrokeW = Math.max(2, Math.min(10, Math.round(shortCanvas * 0.003)));
+      const lineKey = `mag-line:${Math.round(tx)},${Math.round(ty)},${Math.round(lx)},${Math.round(ly)},${targetR},${loupeR},${magStrokeW},${lineColor}${helperScaleTag}`;
       const { id: lineId, reused: lineReused } = resolveLayerId('mag-line', lineKey);
       const lineShapes: VectorShape[] = [{
         id: createId('shape'),
         path: circlePath(tx, ty, targetR),
         fill: { color: '#000000', alpha: 0, enabled: false },
-        stroke: { color: lineColor, alpha: 0.92, width: 2, enabled: true, dash: { pattern: [5, 4], offset: 0 } },
+        stroke: { color: lineColor, alpha: 0.92, width: magStrokeW, enabled: true, dash: { pattern: [Math.round(magStrokeW * 2.5), Math.round(magStrokeW * 2)], offset: 0 } },
       }];
       if (dist > targetR + loupeR + 2) {
         lineShapes.push({
@@ -1071,12 +1082,12 @@ export function buildScreenshotDocumentPlan(input: {
             { x: lx - ux * loupeR, y: ly - uy * loupeR },
           ]),
           fill: { color: '#000000', alpha: 0, enabled: false },
-          stroke: { color: lineColor, alpha: 0.9, width: 2, enabled: true, cap: 'round' },
+          stroke: { color: lineColor, alpha: 0.9, width: magStrokeW, enabled: true, cap: 'round' },
         });
       }
       const lineLayer = makeVectorLayer(lineId, `Magnify ${index + 1} Line`, canvasWidth, canvasHeight, lineShapes, maxTextureSize, {
         parentId: annGroupId,
-        texScale,
+        texScale: helperTexScale,
       });
       if (lineLayer) {
         layers.push(lineLayer);
@@ -1128,7 +1139,7 @@ export function buildScreenshotDocumentPlan(input: {
       const ay = screenRect.y + arrow.fromY * screenRect.h;
       const bx = screenRect.x + arrow.toX * screenRect.w;
       const by = screenRect.y + arrow.toY * screenRect.h;
-      const strokeW = Math.max(2.5, Math.min(5, Math.round(shortCanvas * 0.0045)));
+      const strokeW = Math.max(3, Math.min(16, Math.round(shortCanvas * 0.0052)));
       const arrowKey = `arrow:${arrow.id}:${Math.round(ax)},${Math.round(ay)},${Math.round(bx)},${Math.round(by)},${arrow.color},${strokeW}${scaleTag}`;
       const { id: arrowId, reused } = resolveLayerId('arrow', arrowKey);
       const arrowShape: VectorShape = {
@@ -1161,7 +1172,7 @@ export function buildScreenshotDocumentPlan(input: {
       }
     });
 
-    const stepR = Math.max(13, Math.min(20, Math.round(shortCanvas * 0.022)));
+    const stepR = Math.max(13, Math.min(48, Math.round(shortCanvas * 0.022)));
     steps.forEach((step) => {
       const sx = Math.round(screenRect.x + step.x * screenRect.w);
       const sy = Math.round(screenRect.y + step.y * screenRect.h);
@@ -1173,15 +1184,18 @@ export function buildScreenshotDocumentPlan(input: {
         height: canvasHeight,
         parentId: annGroupId,
       });
-      const ink = inkThatReadsOn(step.color);
-      const ringColor = ink === '#ffffff' ? '#ffffff' : '#161616';
-      const circleKey = `step-c:${step.id}:${sx},${sy},${stepR},${step.color},${ringColor}${scaleTag}`;
+      const lowerColor = step.color.toLowerCase();
+      const isWhiteFill = lowerColor === '#f5f5f7' || lowerColor === '#ffffff';
+      const ink = isWhiteFill ? '#161616' : (lowerColor === '#e6574a' ? '#ffffff' : inkThatReadsOn(step.color));
+      const ringColor = isWhiteFill ? '#161616' : '#ffffff';
+      const ringW = Math.max(2, Math.min(4, Math.round(stepR * 0.13)));
+      const circleKey = `step-c:${step.id}:${sx},${sy},${stepR},${step.color},${ringColor},${ringW}${scaleTag}`;
       const { id: circleId, reused: circleReused } = resolveLayerId('step-circle', circleKey);
       const circleShape: VectorShape = {
         id: createId('shape'),
         path: circlePath(sx, sy, stepR),
         fill: { color: step.color, alpha: 1, enabled: true },
-        stroke: { color: ringColor, alpha: 0.92, width: 2, enabled: true, align: 'outside' },
+        stroke: { color: ringColor, alpha: 0.94, width: ringW, enabled: true, align: 'outside' },
       };
       const shadow = createLayerStyle('drop-shadow');
       shadow.params = { color: '#000000', opacity: 0.3, distance: 3, angle: 90, size: 8 };

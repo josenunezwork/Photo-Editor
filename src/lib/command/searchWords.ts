@@ -139,7 +139,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'product photo', 'packshot', 'listing', 'sell', 'to sell']],
   [['Image > Screenshot'], [
     'screenshot', 'make it presentable', 'presentable', 'mockup', 'browser frame', 'window frame', 'phone frame', 'laptop frame',
-    'redact', 'hide text', 'hide name', 'hide key', 'blur sensitive', 'magnify', 'loupe', 'step callout', 'screenshot frame']],
+    'redact', 'hide text', 'hide name', 'hide key', 'blur sensitive', 'magnify', 'loupe', 'step callout', 'screenshot frame',
+    'annotate screenshot', 'frame screenshot', 'clean screenshot', 'screenshot callout']],
   [['Edit > Free Transform'], ['tilted building', 'fix tilted building', 'leaning building', 'keystone', 'walls lean', 'leaning walls', 'lean', 'leaning', 'upright', 'walls upright', 'straight walls', 'straighten walls', 'converging lines','scale', 'scale layer', 'resize layer', 'resize object', 'resize logo', 'stretch', 'warp', 'distort', 'make object smaller', 'transform layer', 'rotate layer', 'resize text']],
   [['Image > Rotate Image by Angle', 'Tool Options > Straighten'], ['rotate little', 'rotate bit', 'rotate slightly']],
   [['Tool Options > Straighten', 'Image > Rotate Image by Angle'], ['horizon', 'uneven']],
