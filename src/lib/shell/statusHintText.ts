@@ -158,6 +158,10 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
     return 'Find Specks is open, Esc closes it.';
   }
 
+  if (context.findingCables) {
+    return 'Click a line to leave it out, drag to add one, Esc closes.';
+  }
+
   if (context.changingWords === 'picking') return 'Change Words is open, Esc closes it.';
   if (context.changingWords === 'editing') return 'Pull a side for more room, a corner for a sign seen from the side; Enter keeps, Esc cancels.';
 

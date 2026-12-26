@@ -143,6 +143,7 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/detailUpscale.worker': 8 * KB,
   // 2026-12-25: raised from 21 kB; telling scan dust from stars, lamps and freckles, and following hairs, adds 3.4 kB.
   'worker-lazy/findSpecks.worker': 25 * KB,
+  'worker-lazy/findCables.worker': 45 * KB,
   // 2026-12-26: raised from 38 kB; Ask's strokes also write, draw signs, move an edge and follow a thing's outline and hair (51.4 kB measured).
   'worker-lazy/hand.worker': 52 * KB,
   'worker-lazy/hidePrivateDetails.worker': 15 * KB,

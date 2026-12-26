@@ -1,3 +1,4 @@
+import { isCableRemovalRequest } from './cableRemovalRequest';
 import { isRetouchRemoveRequest, isSpotHealRequest } from './spotHealRequest';
 import { commandAliasKeywords, commandPhraseRank, commandWordsWithoutArticles } from './commandAliases';
 import { joinCommandKeywords } from './commandPaletteCore';
@@ -94,6 +95,10 @@ function matchAskEditorCommands(commands: readonly PaletteCommand[], words: stri
   if (isSpotHealRequest(words)) {
     const heal = toolCommand(commands, 'heal');
     return heal ? [heal] : [];
+  }
+  if (isCableRemovalRequest(words)) {
+    const findCables = commands.find(command => command.id === 'editor.filter.find-cables-and-wires');
+    if (findCables) return [findCables];
   }
   if (isRetouchRemoveRequest(words)) {
     return [toolCommand(commands, 'heal'), toolCommand(commands, 'clone')].filter((command): command is PaletteCommand => command !== undefined);

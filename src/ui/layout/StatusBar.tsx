@@ -56,8 +56,8 @@ import { useDetachedShapeFrame } from '@/ui/canvas/madeFrame';
 import { useTransformRotating } from '@/ui/canvas/transformRotating';
 import { useTransformSelectionOpen } from '@/ui/canvas/transformSelectionState';
 import { useChangeWordsPhase } from '@/ui/canvas/changeWordsState';
-import { useFindSpecksOpen } from '@/ui/canvas/findSpecksState';
 import { isSteadyEnabled } from '@/ui/canvas/hand/steadyOptions';
+import { useFindCablesOpen, useFindSpecksOpen } from '@/ui/canvas/findSpecksState';
 import type { ToolId } from '@/model/EditorValueTypes';
 
 const loadPopovers = () => import('./StatusPopovers');
@@ -364,6 +364,7 @@ export function StatusBar() {
     transformRotating,
     transformingSelection: useTransformSelectionOpen(),
     findingSpecks: useFindSpecksOpen(),
+    findingCables: useFindCablesOpen(),
     changingWords: useChangeWordsPhase(),
     lassoMode: toolOptions.lassoMode,
     steady: isSteadyEnabled(activeTool, toolOptions),

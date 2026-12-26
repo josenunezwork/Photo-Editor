@@ -356,12 +356,19 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/hooks/matchColorLook.ts',
     'src/ui/canvas/overlay/MatchColorDialog.tsx',
   ],
+  'menu-rare-find-shared': ['src/ui/canvas/pixelOps/commitCleanedRegionPatches.ts', 'src/ui/canvas/pixelOps/findOverlayLayer.ts'],
   'menu-rare-find-specks': [
     'src/lib/specks/speckAmount.ts',
     'src/ui/canvas/find-specks-lazy/FindSpecks.tsx',
     'src/ui/canvas/find-specks-lazy/commitCleanedSpecks.ts',
     'src/ui/canvas/find-specks-lazy/findSpecksCopy.ts',
     'src/ui/canvas/find-specks-lazy/speckRings.ts',
+  ],
+  'menu-rare-find-cables': [
+    'src/lib/cables/cableCertainty.ts',
+    'src/ui/canvas/find-cables-lazy/FindCables.tsx',
+    'src/ui/canvas/find-cables-lazy/cablePaths.ts',
+    'src/ui/canvas/find-cables-lazy/cableWorkerHost.ts',
   ],
   // Picking the History Brush fetches it, and so does Show as Before in History: both have old pixels to read then anyway.
   'menu-rare-history-brush': [
@@ -679,6 +686,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   ...IMAGE_ENGINE_ASK_SOURCE_PATHS,
   'src/lib/command/askEditorCommands.ts',
   'src/lib/command/askProjectExport.ts',
+  'src/lib/command/cableRemovalRequest.ts',
   'src/lib/command/imageEngineFallbackKind.ts',
   'src/lib/command/paletteCommandData.ts',
   'src/lib/command/spotHealRequest.ts',

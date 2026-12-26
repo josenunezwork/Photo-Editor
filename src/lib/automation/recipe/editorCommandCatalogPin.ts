@@ -133,6 +133,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Filter', id: 'editor.filter.edge-detect', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Edge Detect' },
   { group: 'Filter', id: 'editor.filter.emboss', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Emboss' },
   { group: 'Filter', id: 'editor.filter.film-grain', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Film Grain' },
+  { group: 'Filter', id: 'editor.filter.find-cables-and-wires', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Find Cables and Wires' },
   { group: 'Filter', id: 'editor.filter.gaussian-blur', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Gaussian Blur' },
   { group: 'Filter', id: 'editor.filter.glitch', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Glitch' },
   { group: 'Filter', id: 'editor.filter.glow', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Glow' },
