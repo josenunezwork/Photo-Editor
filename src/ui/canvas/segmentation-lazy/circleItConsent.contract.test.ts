@@ -132,14 +132,16 @@ describe('clause 2 — the review surface accepts only by a labelled press', () 
 describe('clause 3 — the invariant, driven', () => {
   const LIVE_SOURCE = () => ({
     document: {}, documentId: 'document-1', revision: 1, generation: 1,
-    width: 8, height: 8, rgba: new Uint8Array(8 * 8 * 4).fill(255),
+    width: 8, height: 8,
   });
   const props = {
     ringPoints: [{ x: 1, y: 1 }, { x: 5, y: 1 }, { x: 5, y: 5 }, { x: 1, y: 5 }],
     width: 8,
     height: 8,
     ringKey: 'ring-1',
+    // Null in every case below: the press that publishes never reads the photo's pixels.
     captureSource: () => null,
+    sourceNow: () => null,
     onCancel: vi.fn(),
     digestSource: async () => 'a'.repeat(64),
   };
@@ -163,7 +165,7 @@ describe('clause 3 — the invariant, driven', () => {
   it('publishes once, and only for the labelled control', async () => {
     const user = userEvent.setup();
     const onAccept = vi.fn<(selection: Selection, label: string) => boolean>(() => true);
-    render(createElement(CircleItCandidateHost, { ...props, captureSource: LIVE_SOURCE, onAccept }));
+    render(createElement(CircleItCandidateHost, { ...props, sourceNow: LIVE_SOURCE, onAccept }));
 
     await user.click(screen.getByRole('button', { name: CIRCLE_IT_ACCEPT_LABEL }));
     await waitFor(() => expect(onAccept).toHaveBeenCalledTimes(1));
@@ -172,7 +174,7 @@ describe('clause 3 — the invariant, driven', () => {
   it('is operable by keyboard alone, with the same single publish', async () => {
     const user = userEvent.setup();
     const onAccept = vi.fn<(selection: Selection, label: string) => boolean>(() => true);
-    render(createElement(CircleItCandidateHost, { ...props, captureSource: LIVE_SOURCE, onAccept }));
+    render(createElement(CircleItCandidateHost, { ...props, sourceNow: LIVE_SOURCE, onAccept }));
 
     screen.getByRole('button', { name: CIRCLE_IT_ACCEPT_LABEL }).focus();
     await user.keyboard('{Enter}');
