@@ -1186,8 +1186,8 @@ export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTi
    * `replaces` is a text layer whose words it took over, which goes in the same step.
    */
   addShapeWithWords: (made: ShapeWithWords, label: string, selectedLayerId: string, replaces?: string) => Command | null;
-  /** Puts a group of ordinary editable text layers on top as one History step and selects `selectedLayerId`. */
-  addTextGroup: (group: Layer, textLayers: readonly Layer[], label: string, selectedLayerId?: string) => boolean;
+  /** Puts a group with its live texts on top of everything as one History step, and selects it. False when there was no room. */
+  addTextGroup: (group: Layer, textLayers: readonly Layer[], label: string) => boolean;
   addContactShadow: (source: Document, target: Layer, shadow: ContactShadow) => boolean;
   /**
    * The one anchor the Direct Selection (A) tool has selected on the ACTIVE
@@ -7784,13 +7784,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       set({ activeLayerId: selectedLayerId, selectedLayerIds: [selectedLayerId], effectSoloTarget: null, selectedEffectId: null });
       return command;
     },
-    addTextGroup: (group, textLayers, label, selectedLayerId) => {
+    addTextGroup: (group, textLayers, label) => {
       settleRasterEditsBeforeHistoryMoves();
       const before = get().document;
-      if (!before || textLayers.length === 0) return false;
-      const targetId = selectedLayerId ?? group.id;
-      const made = [group, ...textLayers];
-      const withMade = (document: Document) => replaceLayers(document, [...document.layers, ...made], targetId);
+      if (!before) return false;
+      const withMade = (document: Document) => replaceLayers(document, [...document.layers, group, ...textLayers], group.id);
       if (!admitDocumentGrowthOrWarn(before, withMade(before))) return false;
       const dispose = () => { for (const { id } of textLayers) get().resourceBridge?.disposeLayer(id); };
       try {
@@ -7804,12 +7802,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           }
         }, dispose, undefined, undefined, { consumesFreshCanvas: true });
       } catch (error) {
+        // The graphics card had no room, and the notice has said so.
         if (error instanceof TextureRefusedError) return false;
         throw error;
       }
-      const after = get().document;
-      if (!after || after === before) return false;
-      set({ activeLayerId: targetId, selectedLayerIds: [targetId], effectSoloTarget: null, selectedEffectId: null });
+      if (get().document === before) return false;
+      set({ activeLayerId: group.id, selectedLayerIds: [group.id], effectSoloTarget: null, selectedEffectId: null });
       return true;
     },
     addContactShadow: (source, target, shadow) => {

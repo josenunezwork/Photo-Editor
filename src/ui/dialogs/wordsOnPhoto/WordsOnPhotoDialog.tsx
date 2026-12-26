@@ -1,615 +1,263 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { clsx } from 'clsx';
-import { Type } from 'lucide-react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
-import { layerContentBounds } from '@/lib/layer/layerContentBounds';
-import { layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
+import { Contrast, Type } from 'lucide-react';
+
 import { colorName } from '@/lib/shell/colorName';
-import { dimensionText } from '@/lib/shell/copyFormat';
-import {
-  buildWordsArrangement,
-  SAMPLE_WORDS_COPY,
-  WORDS_ARRANGEMENTS,
-  type WordsArrangementId,
-  type WordsCopyInput,
-  type WordsTone,
-} from '@/lib/text/wordsOnPhoto/arrangements';
-import { resolveFontPalette } from '@/lib/text/wordsOnPhoto/availableFonts';
+import { WORDS_ARRANGEMENTS, type WordsArrangement, type WordsPart, type WordsWeight } from '@/lib/text/wordsOnPhoto/arrangements';
 import { makeWordsOnPhotoGroup } from '@/lib/text/wordsOnPhoto/makeWordsOnPhotoGroup';
-import {
-  analyzePhotoForWords,
-  withPhotoPalette,
-  wordsColorSwatches,
-  type PhotoCalmMap,
-} from '@/lib/text/wordsOnPhoto/photoCalmMap';
+import { findWordsPlace, setWords, type WordsOnPhoto, type WordsPlace } from '@/lib/text/wordsOnPhoto/setWords';
+import { findTypefaces } from '@/lib/text/wordsOnPhoto/typefaces';
 import type { Document } from '@/model/Document';
-import type { TextAlign } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
-import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { pictureMainColors } from '@/ui/canvas/hooks/documentColors';
-import { Dialog, Slider, TextField, ToggleGroup, Tooltip } from '@/ui/primitives';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_WIDTH_XL } from '@/ui/primitives/dialogLayout';
-import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from '@/ui/dialogs/photoSheet';
+import { useDialogVisit } from '@/ui/dialogs/useDialogVisit';
+import { Dialog, Slider, TextField, ToggleGroup } from '@/ui/primitives';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_RESET_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBMIT_REASON_CLASS } from '@/ui/primitives/dialogLayout';
 
-import { WordsOnPhotoStage, WordsOnPhotoTile } from './WordsOnPhotoPreview';
-
-const PREVIEW_EDGE = 768;
-const AUTO_COLOR = 'auto';
-const SLOW_SAMPLING_MS = 1000;
-
-interface SessionDraft {
-  readonly title: string;
-  readonly secondLine: string;
-  readonly smallLine: string;
-  readonly selectedId: WordsArrangementId;
-  readonly sizePercent: number;
-  readonly tone: WordsTone;
-  readonly colorChoice: string;
-}
-
-const DEFAULT_DRAFT: SessionDraft = {
-  title: '',
-  secondLine: '',
-  smallLine: '',
-  selectedId: 'editorial',
-  sizePercent: 100,
-  tone: 'light',
-  colorChoice: AUTO_COLOR,
-};
+import { usePhotoForWords } from './usePhotoForWords';
+import { WordsOnCanvas } from './WordsOnCanvas';
+import { photoForTiles, WordsTile } from './WordsTile';
 
 const COPY = {
   title: 'Words on Photo',
-  fallbackSubtitle: 'Set words cleanly on the photo',
-  titleField: 'Title',
-  secondField: 'Second line',
-  smallField: 'Small line',
+  hint: 'Drag the words to move them',
+  fields: { title: 'Title', second: 'Second line', small: 'Small line' },
   optional: 'Optional',
+  arrangements: 'Arrangements',
   size: 'Size',
   weight: 'Weight',
   light: 'Light',
   strong: 'Strong',
   color: 'Color',
-  colorAuto: 'Automatic color from the photo, black or white',
-  colorSwatch: (hex: string) => colorName(hex),
-  arrangements: 'Arrangements',
-  dragHint: 'Drag the words on the photo to move them',
-  movedHint: 'Custom place',
-  resetPlace: 'Reset place',
-  resetAll: 'Reset',
-  shadeNote: 'Soft shade',
+  auto: 'Auto',
+  autoDetail: 'Light or dark, whatever can be read there',
+  move: 'Move the words with the arrow keys',
+  reset: 'Reset',
   cancel: 'Cancel',
-  add: 'Add Words',
-  missingWords: 'Type a title to add',
-} as const;
+  add: 'Add',
+  nothingTyped: 'Type a title first',
+};
+/** Shown until something is typed. */
+const SAMPLE_COPY: WordsOnPhoto['copy'] = { title: 'Your title', second: 'A second line', small: 'Small line' };
+/** More than this no arrangement can hold. */
+const LONGEST: Readonly<Record<WordsPart, number>> = { title: 120, second: 160, small: 80 };
 
-interface PhotoSnapshot {
-  readonly documentId: string;
-  readonly revision: number;
-  readonly url: string;
-  readonly calmMap: PhotoCalmMap;
-  readonly paletteReady: boolean;
+interface Draft {
+  readonly copy: WordsOnPhoto['copy'];
+  readonly arrangement: WordsArrangement;
+  readonly weight: WordsWeight;
+  /** Null leaves the color to the photo. */
+  readonly color: string | null;
+  /** In percent of the arrangement's own size. */
+  readonly size: number;
+  /** Where the words were put by hand; null where they found their place themselves. */
+  readonly moved: WordsPlace | null;
 }
 
-function pixelsToDataUrl(width: number, height: number, data: ArrayLike<number>): string | null {
-  try {
-    const canvas = globalThis.document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-    const image = ctx.createImageData(width, height);
-    image.data.set(data);
-    ctx.putImageData(image, 0, 0);
-    const url = canvas.toDataURL('image/jpeg', 0.88);
-    canvas.width = 0;
-    canvas.height = 0;
-    return url;
-  } catch {
-    return null;
-  }
+const AS_ARRANGED = { weight: 'light', color: null, size: 100, moved: null } as const;
+const EMPTY: Draft = { copy: { title: '', second: '', small: '' }, arrangement: WORDS_ARRANGEMENTS[0]!, ...AS_ARRANGED };
+
+/** The words of the last visit, as long as the photo does not carry them: a window closed by mistake loses nothing, and after an Undo it goes on from there. */
+let lastVisit: { readonly documentId: string; readonly draft: Draft; readonly groupId: string | null } | null = null;
+
+function draftFor({ id, layers }: Document): Draft {
+  if (!lastVisit || lastVisit.documentId !== id || layers.some((layer) => layer.id === lastVisit?.groupId)) return EMPTY;
+  return lastVisit.draft;
 }
 
-export function WordsOnPhotoDialog({ onOpenChange, open }: { onOpenChange: (open: boolean) => void; open: boolean }) {
-  const actions = useCanvasActions();
-  const document = useEditorStore((state) => state.document);
-  const resourceBridge = useEditorStore((state) => state.resourceBridge);
-  const readSource = actions?.smallPhotoSource;
-  const titleInputRef = useRef<HTMLInputElement>(null);
-  const reasonId = useId();
+/** The place for the words is found again after a pause in the typing: at every letter it would make them jump. */
+const PAUSE_MS = 450;
 
-  const [title, setTitle] = useState(DEFAULT_DRAFT.title);
-  const [secondLine, setSecondLine] = useState(DEFAULT_DRAFT.secondLine);
-  const [smallLine, setSmallLine] = useState(DEFAULT_DRAFT.smallLine);
-  const [selectedId, setSelectedId] = useState<WordsArrangementId>(DEFAULT_DRAFT.selectedId);
-  const [sizePercent, setSizePercent] = useState(DEFAULT_DRAFT.sizePercent);
-  const [tone, setTone] = useState<WordsTone>(DEFAULT_DRAFT.tone);
-  const [colorChoice, setColorChoice] = useState<string>(DEFAULT_DRAFT.colorChoice);
-  const [customOrigin, setCustomOrigin] = useState<{ readonly x: number; readonly y: number } | null>(null);
-  const [lockedAlign, setLockedAlign] = useState<TextAlign | null>(null);
-  const [snapshot, setSnapshot] = useState<PhotoSnapshot | null>(null);
-  const [isSampling, setIsSampling] = useState(false);
-  const [isSlowSampling, setIsSlowSampling] = useState(false);
-
-  const committedRef = useRef<{ readonly documentId: string | null; readonly draft: SessionDraft }>({
-    documentId: document?.id ?? null,
-    draft: DEFAULT_DRAFT,
-  });
-  const justCommittedRef = useRef(false);
-  const wasOpenRef = useRef(open);
-  const snapshotRef = useRef<PhotoSnapshot | null>(null);
-  snapshotRef.current = snapshot;
-
-  const applyDraft = (draft: SessionDraft) => {
-    setTitle(draft.title);
-    setSecondLine(draft.secondLine);
-    setSmallLine(draft.smallLine);
-    setSelectedId(draft.selectedId);
-    setSizePercent(draft.sizePercent);
-    setTone(draft.tone);
-    setColorChoice(draft.colorChoice);
-    setCustomOrigin(null);
-    setLockedAlign(null);
-  };
-
-  // Resolve available local app fonts on each open so installed fonts are detected accurately.
-  const [fonts, setFonts] = useState(() => resolveFontPalette());
+function usePaused<T>(value: T): T {
+  const [paused, setPaused] = useState(value);
   useEffect(() => {
-    if (open) setFonts(resolveFontPalette());
-  }, [open]);
+    const timer = window.setTimeout(() => setPaused(value), PAUSE_MS);
+    return () => window.clearTimeout(timer);
+  }, [value]);
+  return paused;
+}
 
-  // Reset all session controls and cached photo sample whenever the active document switches.
-  useEffect(() => {
-    const nextDocId = document?.id ?? null;
-    if (committedRef.current.documentId === nextDocId) return;
-    committedRef.current = { documentId: nextDocId, draft: DEFAULT_DRAFT };
-    applyDraft(DEFAULT_DRAFT);
-    setSnapshot(null);
-  }, [document?.id]);
+/** The sheet's width, and what it holds beside the pictures of the arrangements: its head and foot, the fields and the rows under them. */
+const SHEET_CLASS = 'w-[min(348px,calc(100vw-24px))]', INNER_WIDTH = 316, OTHER_HEIGHT = 374;
+const GAP = 8, CARD_EDGE = 4;
 
-  // Discard cancelled unapplied edits whenever the dialog closes without Add Words.
-  useEffect(() => {
-    const wasOpen = wasOpenRef.current;
-    wasOpenRef.current = open;
-    if (wasOpen && !open) {
-      if (justCommittedRef.current) {
-        justCommittedRef.current = false;
-        setCustomOrigin(null);
-        setLockedAlign(null);
-      } else {
-        const baseline = committedRef.current.documentId === (document?.id ?? null)
-          ? committedRef.current.draft
-          : DEFAULT_DRAFT;
-        applyDraft(baseline);
-      }
-    } else if (!wasOpen && open) {
-      setCustomOrigin(null);
-      setLockedAlign(null);
-    }
-  }, [document?.id, open]);
+/** As large as the pictures can be with all of them in sight, and how many stand side by side. */
+function pictureSize({ height, width }: Document, room: number): { readonly columns: number; readonly height: number; readonly width: number } {
+  return [2, 3, 4].map((columns) => {
+    const rows = Math.ceil(WORDS_ARRANGEMENTS.length / columns);
+    const wide = (INNER_WIDTH - GAP * (columns - 1)) / columns - CARD_EDGE * 2, tall = (room - GAP * (rows - 1)) / rows - CARD_EDGE * 2;
+    const scale = Math.max(0.001, Math.min(wide / width, tall / height));
+    return { columns, height: Math.round(height * scale), width: Math.round(width * scale) };
+  }).reduce((best, next) => (next.width > best.width ? next : best));
+}
 
-  // Sample the photo composite asynchronously at <= 768 px so multi-layer 24 MP photos never block
-  // the window, cancelling cleanly if the person closes the dialog or switches photos.
-  useEffect(() => {
-    if (!open || !document) {
-      setIsSampling(false);
-      setIsSlowSampling(false);
-      return undefined;
-    }
+const InkDot = ({ color }: { readonly color: string }) => <span aria-hidden="true" className="h-3.5 w-3.5 rounded-full ring-1 ring-inset ring-border" style={{ background: color }} />;
 
-    const existing = snapshotRef.current;
-    if (existing && existing.documentId === document.id && existing.revision === document.revision && existing.paletteReady) {
-      setIsSampling(false);
-      setIsSlowSampling(false);
-      return undefined;
-    }
-
-    const controller = new AbortController();
-    setIsSampling(true);
-    const slowTimer = window.setTimeout(() => {
-      if (!controller.signal.aborted) setIsSlowSampling(true);
-    }, SLOW_SAMPLING_MS);
-
-    const run = async () => {
-      let sampled: { readonly width: number; readonly height: number; readonly data: ArrayLike<number> } | null = null;
-      try {
-        if (resourceBridge?.captureCompositeSampleAsync) {
-          // Wait asynchronously for any in-flight GPU composite frame first so the dialog paints immediately.
-          if (resourceBridge.whenPhotoDrawn) {
-            await resourceBridge.whenPhotoDrawn(controller.signal);
-            if (controller.signal.aborted) return;
-          }
-          sampled = await resourceBridge.captureCompositeSampleAsync(PREVIEW_EDGE, controller.signal);
-        } else if (resourceBridge?.captureCompositeSample) {
-          sampled = resourceBridge.captureCompositeSample(PREVIEW_EDGE);
-        } else {
-          sampled = readSource?.()?.renderer.captureCompositeSample?.(document, PREVIEW_EDGE, true) ?? null;
-        }
-      } catch {
-        sampled = null;
-      } finally {
-        window.clearTimeout(slowTimer);
-        if (!controller.signal.aborted) {
-          setIsSampling(false);
-          setIsSlowSampling(false);
-        }
-      }
-
-      if (controller.signal.aborted) return;
-      if (!sampled) {
-        setSnapshot(null);
-        return;
-      }
-
-      const occupied = document.layers
-        .filter((layer) => (layer.text || layer.vector) && layerHasVisibleAncestry(document, layer))
-        .map(layerContentBounds);
-      const data = new Uint8ClampedArray(sampled.data);
-      const url = pixelsToDataUrl(sampled.width, sampled.height, data) ?? '';
-      const picture = { width: sampled.width, height: sampled.height, data };
-
-      // Run photo calmness analysis once; attach extracted photo inks to the same map once ready.
-      const initialMap = analyzePhotoForWords(picture, document.width, document.height, [], occupied);
-      setSnapshot({
-        documentId: document.id,
-        revision: document.revision,
-        url,
-        calmMap: initialMap,
-        paletteReady: false,
-      });
-
-      const palette = await pictureMainColors(picture).catch(() => [] as readonly string[]);
-      if (controller.signal.aborted) return;
-      setSnapshot((prev) => {
-        if (!prev || prev.documentId !== document.id || prev.revision !== document.revision) return prev;
-        const calmMap = palette.length > 0 ? withPhotoPalette(prev.calmMap, palette) : prev.calmMap;
-        return { ...prev, calmMap, paletteReady: true };
-      });
-    };
-
-    void run();
-
-    return () => {
-      controller.abort();
-      window.clearTimeout(slowTimer);
-      setIsSampling(false);
-      setIsSlowSampling(false);
-    };
-  }, [document, open, readSource, resourceBridge]);
-
-  const activeSnap = snapshot && document && snapshot.documentId === document.id ? snapshot : null;
-  const photoWidth = document?.width ?? 1600;
-  const photoHeight = document?.height ?? 1067;
-
-  const hasUserWords = title.trim().length > 0 || secondLine.trim().length > 0 || smallLine.trim().length > 0;
-  const activeCopy: WordsCopyInput = useMemo(
-    () => (hasUserWords ? { title, secondLine, smallLine } : SAMPLE_WORDS_COPY),
-    [hasUserWords, secondLine, smallLine, title],
-  );
-
-  const sizeScale = sizePercent / 100;
-  const swatches = useMemo(() => wordsColorSwatches(activeSnap?.calmMap ?? null), [activeSnap]);
-  const activeColorChoice = useMemo(() => {
-    if (colorChoice === AUTO_COLOR) return AUTO_COLOR;
-    return swatches.some((hex) => hex.toLowerCase() === colorChoice.toLowerCase()) ? colorChoice : AUTO_COLOR;
-  }, [colorChoice, swatches]);
-  const forcedColor = activeColorChoice === AUTO_COLOR ? null : activeColorChoice;
-
-  // Once the photo's palette is ready, drop any non-auto swatch that no longer belongs to this photo.
-  useEffect(() => {
-    if (!activeSnap?.paletteReady) return;
-    if (colorChoice !== AUTO_COLOR && activeColorChoice === AUTO_COLOR) {
-      setColorChoice(AUTO_COLOR);
-    }
-  }, [activeColorChoice, activeSnap?.paletteReady, colorChoice]);
-
-  // All 8 live arrangements drawn with the person's own photo and words.
-  const arrangements = useMemo(() => (
-    WORDS_ARRANGEMENTS.map((spec) => buildWordsArrangement(spec, {
-      photoWidth,
-      photoHeight,
-      copy: activeCopy,
-      tone,
-      sizeScale,
-      calmMap: activeSnap?.calmMap ?? null,
-      forcedColor,
-      fonts,
-    }))
-  ), [activeCopy, activeSnap, fonts, forcedColor, photoHeight, photoWidth, sizeScale, tone]);
-
-  // Active arrangement honors any dragged position on the photo and re-checks 4.5:1 ink + soft shade live.
-  const activeLayout = useMemo(() => {
-    const spec = WORDS_ARRANGEMENTS.find((item) => item.id === selectedId) ?? WORDS_ARRANGEMENTS[0]!;
-    if (!customOrigin) {
-      return arrangements.find((item) => item.spec.id === spec.id) ?? arrangements[0]!;
-    }
-    return buildWordsArrangement(spec, {
-      photoWidth,
-      photoHeight,
-      copy: activeCopy,
-      tone,
-      sizeScale,
-      calmMap: activeSnap?.calmMap ?? null,
-      customOrigin,
-      lockedAlign,
-      forcedColor,
-      fonts,
-    });
-  }, [activeCopy, activeSnap, arrangements, customOrigin, fonts, forcedColor, lockedAlign, photoHeight, photoWidth, selectedId, sizeScale, tone]);
-
-  const isModified = customOrigin !== null || sizePercent !== 100 || tone !== 'light' || activeColorChoice !== AUTO_COLOR;
-
-  const handleReset = () => {
-    setSizePercent(100);
-    setTone('light');
-    setColorChoice(AUTO_COLOR);
-    setCustomOrigin(null);
-    setLockedAlign(null);
-  };
-
-  const handleSelectArrangement = (id: WordsArrangementId) => {
-    setSelectedId(id);
-    // Picking another arrangement adopts its calm photo placement cleanly.
-    setCustomOrigin(null);
-    setLockedAlign(null);
-  };
-
-  const handleAdd = () => {
-    const state = useEditorStore.getState();
-    const liveDoc: Document | null = state.document;
-    if (!liveDoc || !hasUserWords) return;
-    const made = makeWordsOnPhotoGroup(liveDoc, activeLayout);
-    if (!made) return;
-    const ok = state.addTextGroup(made.group, made.textLayers, 'Add words on photo', made.group.id);
-    if (!ok) return;
-    committedRef.current = {
-      documentId: liveDoc.id,
-      draft: {
-        title,
-        secondLine,
-        smallLine,
-        selectedId,
-        sizePercent,
-        tone,
-        colorChoice: activeColorChoice,
-      },
-    };
-    justCommittedRef.current = true;
-    state.setActiveTool('move');
-    onOpenChange(false);
-  };
-
-  const subtitle = document
-    ? `${document.name.trim() || 'Untitled'} · ${dimensionText(document.width, document.height)}`
-    : COPY.fallbackSubtitle;
-
-  const missingReason = hasUserWords ? null : COPY.missingWords;
-
-  const footer = (
-    <div className="flex w-full items-center justify-between gap-3">
-      <div className="flex min-w-0 items-center gap-3">
-        {isModified ? (
-          <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={handleReset} type="button">
-            {COPY.resetAll}
-          </button>
-        ) : null}
-        {missingReason ? (
-          <p className="min-w-0 truncate text-[11px] leading-4 text-secondary" id={reasonId}>{missingReason}</p>
-        ) : null}
-      </div>
-      <div className="flex shrink-0 items-center gap-2">
-        <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => onOpenChange(false)} type="button">
-          {COPY.cancel}
-        </button>
-        <button
-          aria-describedby={missingReason ? reasonId : undefined}
-          aria-disabled={missingReason ? 'true' : undefined}
-          className={clsx(
-            DIALOG_SUBMIT_BUTTON_CLASS,
-            missingReason && 'aria-disabled:cursor-default aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100',
-          )}
-          data-words-add-button=""
-          onClick={() => { if (!missingReason) handleAdd(); }}
-          title={missingReason ?? undefined}
-          type="button"
-        >
-          {COPY.add}
-        </button>
-      </div>
+function Row({ children, label }: { readonly children: ReactNode; readonly label: string }) {
+  return (
+    <div className="grid min-h-7 grid-cols-[72px_minmax(0,1fr)] items-center gap-x-2">
+      <span className="text-[12px] text-secondary">{label}</span>
+      <div className="flex min-w-0 items-center gap-3">{children}</div>
     </div>
   );
+}
+
+const ARROWS: Readonly<Record<string, readonly [number, number]>> = { ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1] };
+/** How far an arrow key moves the words, in shares of the photo's short side; the second with Shift. */
+const STEP = 0.005, LONG_STEP = 0.03;
+const AUTO = 'auto';
+
+function WordsSheet({ document, onOpenChange, open }: { readonly document: Document; readonly onOpenChange: (open: boolean) => void; readonly open: boolean }) {
+  const { reading, sample } = usePhotoForWords(document, open);
+  const sheetStyle = usePhotoSheetOverPanels(open);
+  const [draft, setDraft] = useState(() => draftFor(document));
+  const [isKeyed, setIsKeyed] = useState(false);
+  const titleRef = useRef<HTMLInputElement>(null), moveRef = useRef<HTMLButtonElement>(null);
+  const typefaces = useMemo(() => findTypefaces(), []);
+  const change = (part: Partial<Draft>) => setDraft((now) => ({ ...now, ...part }));
+
+  const isTyped = Object.values(draft.copy).some((words) => words.trim() !== '');
+  const copy = isTyped ? draft.copy : SAMPLE_COPY;
+  const paused = usePaused(copy);
+  const { height, width } = document;
+  const ground = useMemo(() => reading && { calm: reading.calm, photo: { height, width }, typefaces, weight: draft.weight }, [draft.weight, height, reading, typefaces, width]);
+  const places = useMemo(() => ground && new Map(WORDS_ARRANGEMENTS.map((arrangement) => [arrangement.id, findWordsPlace(arrangement, { ...ground, copy: paused })])), [ground, paused]);
+  const words = useMemo((): WordsOnPhoto | null => ground && { ...ground, copy }, [copy, ground]);
+
+  const { arrangement, color, moved, size } = draft;
+  const set = useMemo(() => {
+    const place = moved ?? places?.get(arrangement.id);
+    return words && place ? setWords(arrangement, words, place, size / 100, color) : null;
+  }, [arrangement, color, moved, places, size, words]);
+  // The pictures follow when there is time: typing and dragging come first.
+  const pictured = useDeferredValue(useMemo(() => ({ color, moved: { id: arrangement.id, place: moved }, places, size, words }), [arrangement, color, moved, places, size, words]));
+  const picture = useMemo(() => pictureSize(document, Number(sheetStyle?.maxHeight ?? window.innerHeight - 24) - OTHER_HEIGHT), [document, sheetStyle?.maxHeight]);
+  const tilePhoto = useMemo(() => sample && photoForTiles(sample, picture), [picture, sample]);
+  const choose = useCallback((next: WordsArrangement) => setDraft((now) => ({ ...now, arrangement: next, moved: null })), []);
+
+  const close = (groupId: string | null = null) => {
+    lastVisit = { documentId: document.id, draft, groupId };
+    onOpenChange(false);
+  };
+  const add = () => {
+    const state = useEditorStore.getState();
+    if (!isTyped || !set || state.document?.id !== document.id) return;
+    const { group, textLayers } = makeWordsOnPhotoGroup(state.document, set);
+    // A refusal has said why, and the window stays for another try.
+    if (!state.addTextGroup(group, textLayers, 'Add words on photo')) return;
+    state.setActiveTool('move');
+    close(group.id);
+  };
+  const moveByKey = (event: KeyboardEvent) => {
+    // After a drag the keys go here, and Enter does what it does in the rest of the window.
+    if (event.key === 'Enter') { event.preventDefault(); add(); return; }
+    const way = ARROWS[event.key];
+    if (!way || !set || event.altKey || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    const step = Math.min(width, height) * (event.shiftKey ? LONG_STEP : STEP);
+    setIsKeyed(true);
+    change({ moved: { ...set.place, x: set.place.x + way[0] * step / width, y: set.place.y + way[1] * step / height } });
+  };
+  const isAsArranged = Object.entries(AS_ARRANGED).every(([name, value]) => draft[name as keyof typeof AS_ARRANGED] === value);
+  const field = (part: WordsPart) => ({
+    label: COPY.fields[part], maxLength: LONGEST[part], value: draft.copy[part],
+    onChange: (event: { readonly currentTarget: { readonly value: string } }) => change({ copy: { ...draft.copy, [part]: event.currentTarget.value } }),
+  });
 
   return (
-    <Dialog
-      footer={footer}
-      icon={Type}
-      initialFocusRef={titleInputRef}
-      onOpenChange={onOpenChange}
-      open={open}
-      scrollHint
-      subtitle={subtitle}
-      surfaceWidthClass={DIALOG_WIDTH_XL}
-      title={COPY.title}
-      tone="tool"
-    >
-      <div
-        className="space-y-3"
-        onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.altKey && hasUserWords) {
-            event.preventDefault();
-            handleAdd();
-          }
-        }}
+    <>
+      {open && set ? (
+        <WordsOnCanvas isKeyed={isKeyed} isSample={!isTyped} onMove={(place) => change({ moved: place })} onPress={() => moveRef.current?.focus()} photo={document} words={set} />
+      ) : null}
+      <Dialog
+        dismissable={false}
+        escapeDismissable
+        footer={
+          <>
+            <button className={DIALOG_RESET_BUTTON_CLASS} type="button" {...busyRefusal(isAsArranged, () => change(AS_ARRANGED))}>{COPY.reset}</button>
+            <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => close()} type="button">{COPY.cancel}</button>
+            <button className={`${DIALOG_SUBMIT_BUTTON_CLASS} ${DIALOG_SUBMIT_REASON_CLASS}`} type="button" {...busyRefusal(!isTyped || !set, add, isTyped ? undefined : COPY.nothingTyped)}>{COPY.add}</button>
+          </>
+        }
+        icon={Type}
+        initialFocusRef={titleRef}
+        onOpenChange={(next) => { if (!next) close(); }}
+        open={open}
+        overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
+        subtitle={COPY.hint}
+        surfaceStyle={sheetStyle}
+        surfaceWidthClass={SHEET_CLASS}
+        title={COPY.title}
+        tone="tool"
       >
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1.45fr)_minmax(280px,1fr)]">
-          {/* Left: live interactive photo stage */}
-          <div className="min-w-0 space-y-1.5">
-            <WordsOnPhotoStage
-              isPlaceholder={!hasUserWords}
-              isSampling={isSampling}
-              isSlowSampling={isSlowSampling}
-              layout={activeLayout}
-              onMoveBlock={(origin, align) => {
-                setCustomOrigin(origin);
-                setLockedAlign(align);
-              }}
-              photoHeight={photoHeight}
-              photoUrl={activeSnap?.url ?? null}
-              photoWidth={photoWidth}
-            />
-            <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] leading-4 text-secondary">
-              <div className="flex min-w-0 items-center gap-2">
-                <span className="truncate">{customOrigin ? COPY.movedHint : COPY.dragHint}</span>
-                {customOrigin ? (
-                  <button
-                    className="focus-ring shrink-0 rounded px-1 text-[11px] font-medium text-primary underline decoration-[var(--border-control)] underline-offset-2 hover:text-accent"
-                    onClick={() => { setCustomOrigin(null); setLockedAlign(null); }}
-                    type="button"
-                  >
-                    {COPY.resetPlace}
-                  </button>
-                ) : null}
-              </div>
-              <span className="shrink-0 truncate text-muted" data-words-font-summary="">
-                {activeLayout.fontLabels.join(' · ')}{activeLayout.usesShade ? ` · ${COPY.shadeNote}` : ''}
-              </span>
-            </div>
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1.5">
+            <TextField {...field('title')} inputRef={titleRef} placeholder={SAMPLE_COPY.title} />
+            <TextField {...field('second')} placeholder={COPY.optional} />
+            <TextField {...field('small')} placeholder={COPY.optional} />
           </div>
-
-          {/* Right: words and quiet controls */}
-          <div className="flex min-w-0 flex-col justify-start gap-3">
-            <div className="space-y-2">
-              <TextField
-                id="words-on-photo-title"
-                label={COPY.titleField}
-                labelWidth={76}
-                onChange={(event) => setTitle(event.currentTarget.value)}
-                placeholder={SAMPLE_WORDS_COPY.title}
-                inputRef={titleInputRef}
-                value={title}
-              />
-              <TextField
-                id="words-on-photo-second"
-                label={COPY.secondField}
-                labelWidth={76}
-                onChange={(event) => setSecondLine(event.currentTarget.value)}
-                placeholder={COPY.optional}
-                value={secondLine}
-              />
-              <TextField
-                id="words-on-photo-small"
-                label={COPY.smallField}
-                labelWidth={76}
-                onChange={(event) => setSmallLine(event.currentTarget.value)}
-                placeholder={COPY.optional}
-                value={smallLine}
-              />
-            </div>
-
-            <div className="space-y-2.5 border-t border-[var(--hairline)] pt-2.5">
-              {/* Size slider */}
-              <div className="grid grid-cols-[76px_1fr] items-center gap-2">
-                <span className="text-[12px] text-secondary">{COPY.size}</span>
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <div className="min-w-0 flex-1">
-                    <Slider
-                      defaultValue={100}
-                      label={COPY.size}
-                      max={180}
-                      min={50}
-                      onChange={(next) => setSizePercent(Math.round(next))}
-                      step={5}
-                      value={sizePercent}
-                      valueText={`${sizePercent.toString()}%`}
-                    />
-                  </div>
-                  <span aria-hidden="true" className="numeric w-10 text-right text-[12px] text-primary">
-                    {sizePercent}%
-                  </span>
-                </div>
-              </div>
-
-              {/* Light or Strong */}
-              <div className="grid grid-cols-[76px_1fr] items-center gap-2">
-                <span className="text-[12px] text-secondary">{COPY.weight}</span>
-                <div className="min-w-0 [&_.control-segment]:flex-1 [&_.control-segmented]:flex [&_.control-segmented]:w-full">
-                  <ToggleGroup
-                    items={[
-                      { value: 'light', label: COPY.light },
-                      { value: 'strong', label: COPY.strong },
-                    ]}
-                    label={COPY.weight}
-                    onValueChange={(next) => setTone(next as WordsTone)}
-                    value={tone}
-                  />
-                </div>
-              </div>
-
-              {/* Color swatches: Auto + white + black + photo-derived tones */}
-              <div className="grid grid-cols-[76px_1fr] items-center gap-2">
-                <span className="text-[12px] text-secondary">{COPY.color}</span>
-                <div aria-label={COPY.color} className="flex flex-wrap items-center gap-1.5" role="radiogroup">
-                  <Tooltip content={COPY.colorAuto} side="bottom">
-                    <button
-                      aria-checked={activeColorChoice === AUTO_COLOR}
-                      aria-label={COPY.colorAuto}
-                      className={clsx(
-                        'focus-ring mo-press relative grid h-6 w-6 place-items-center overflow-hidden rounded-full ring-1 ring-inset',
-                        activeColorChoice === AUTO_COLOR ? 'ring-2 ring-accent ring-offset-1 ring-offset-elevated' : 'ring-[var(--border-control)]',
-                      )}
-                      data-words-color="auto"
-                      onClick={() => setColorChoice(AUTO_COLOR)}
-                      role="radio"
-                      style={{ background: 'linear-gradient(135deg, #ffffff 50%, #141418 50%)' }}
-                      type="button"
-                    />
-                  </Tooltip>
-                  {swatches.map((hex) => {
-                    const active = activeColorChoice.toLowerCase() === hex.toLowerCase();
-                    return (
-                      <Tooltip content={COPY.colorSwatch(hex)} key={hex} side="bottom">
-                        <button
-                          aria-checked={active}
-                          aria-label={COPY.colorSwatch(hex)}
-                          className={clsx(
-                            'focus-ring mo-press h-6 w-6 rounded-full ring-1 ring-inset',
-                            active ? 'ring-2 ring-accent ring-offset-1 ring-offset-elevated' : 'ring-[var(--border-control)]',
-                          )}
-                          data-words-color={hex}
-                          onClick={() => setColorChoice(hex)}
-                          role="radio"
-                          style={{ backgroundColor: hex }}
-                          type="button"
-                        />
-                      </Tooltip>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Bottom: eight live arrangements */}
-        <div className="space-y-1.5">
-          <p className={DIALOG_SECTION_LABEL_CLASS}>{COPY.arrangements}</p>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label={COPY.arrangements}>
-            {arrangements.map((layout) => (
-              <WordsOnPhotoTile
-                isPlaceholder={!hasUserWords}
-                isSampling={isSampling}
-                key={layout.spec.id}
-                layout={layout}
-                onSelect={() => handleSelectArrangement(layout.spec.id)}
-                photoHeight={photoHeight}
-                photoUrl={activeSnap?.url ?? null}
-                photoWidth={photoWidth}
-                selected={layout.spec.id === selectedId}
+          <div aria-label={COPY.arrangements} className="grid gap-2" role="group" style={{ gridTemplateColumns: `repeat(${picture.columns.toString()}, minmax(0, 1fr))` }}>
+            {WORDS_ARRANGEMENTS.map((each) => (
+              <WordsTile
+                arrangement={each}
+                color={pictured.color}
+                isChosen={each === arrangement}
+                key={each.id}
+                onChoose={choose}
+                photo={tilePhoto}
+                place={(each.id === pictured.moved.id ? pictured.moved.place : null) ?? pictured.places?.get(each.id) ?? null}
+                scale={pictured.size}
+                size={picture}
+                words={pictured.words}
               />
             ))}
           </div>
+          <button
+            aria-label={COPY.move}
+            className="sr-only"
+            onBlur={() => setIsKeyed(false)}
+            onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) setIsKeyed(true); }}
+            onKeyDown={moveByKey}
+            ref={moveRef}
+            type="button"
+          />
+          <div className="flex flex-col gap-2">
+            <Row label={COPY.size}>
+              <div className="min-w-0 flex-1">
+                <Slider defaultValue={100} label={COPY.size} max={180} min={50} onChange={(next) => change({ size: Math.round(next) })} step={5} value={size} valueText={`${size.toString()}%`} />
+              </div>
+              <span aria-hidden="true" className="numeric w-10 text-right text-[12px] text-primary">{size}%</span>
+            </Row>
+            <Row label={COPY.weight}>
+              <ToggleGroup
+                items={[{ label: COPY.light, value: 'light' }, { label: COPY.strong, value: 'strong' }]}
+                label={COPY.weight}
+                onValueChange={(next) => change({ weight: next as WordsWeight })}
+                value={draft.weight}
+              />
+            </Row>
+            <Row label={COPY.color}>
+              <ToggleGroup
+                items={[
+                  { detail: COPY.autoDetail, icon: <Contrast aria-hidden="true" className="h-3.5 w-3.5" />, iconOnly: true, label: COPY.auto, value: AUTO },
+                  ...['#ffffff', '#000000', ...reading?.inks ?? []].map((ink) => ({ icon: <InkDot color={ink} />, iconOnly: true, label: colorName(ink), value: ink })),
+                ]}
+                label={COPY.color}
+                onValueChange={(next) => change({ color: next === AUTO ? null : next })}
+                value={color ?? AUTO}
+              />
+            </Row>
+          </div>
         </div>
-      </div>
-    </Dialog>
+      </Dialog>
+    </>
   );
+}
+
+/** Designed titles for a photo: they find a calm place and a color that can be read, and stay ordinary text layers. */
+export function WordsOnPhotoDialog({ onOpenChange, open }: { readonly onOpenChange: (open: boolean) => void; readonly open: boolean }) {
+  const document = useEditorStore((state) => state.document);
+  const visit = useDialogVisit(open);
+  return document ? <WordsSheet document={document} key={`${document.id} ${visit.toString()}`} onOpenChange={onOpenChange} open={open} /> : null;
 }

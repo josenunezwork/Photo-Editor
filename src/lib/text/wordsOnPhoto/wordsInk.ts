@@ -1,0 +1,138 @@
+import { hexToRgba, linearLuma709, linearToSrgb, rgbaToHex, srgbToLinear } from '@/lib/color/color';
+import { linearRgbOf, oklchOf, type Oklch } from '@/lib/color/oklab';
+import { readableStrengthFor, type ReadableText } from '@/lib/text/readableText';
+
+import type { CalmMap, Letters } from './calmMap';
+
+export interface WordsInk {
+  readonly color: string;
+  /** The soft shade each of the letters needs with this color, null where the color alone reads. */
+  readonly shades: readonly (ReadableText | null)[];
+  /** How dense the densest of them is, 0 to 1. */
+  readonly veil: number;
+}
+
+/** The least contrast with what lies behind the letters, and with its lightest or darkest specks, which large letters bear better. */
+const READS = 4.5, LARGE_READS_ON_SPECKS = 3;
+/** Dark letters look duller than their contrast says: they need this, and a ground at least this light. */
+const DARK_READS = 5.6, LIGHT_GROUND = 0.285;
+/** This much of what lies behind counts as odd specks, at either end. */
+const SPECKS = 0.05;
+/** Nobody sees a veil this thin: a better color is worth it. */
+const UNSEEN = 0.1;
+/** A dark veil on a photo looks like shade, a light one like fog: white letters may need this much more of a veil. */
+const FOG = 0.08;
+const WHITE = '#ffffff';
+/** For words beside a cut-out: the lightest gray that reads on white paper, and it still shows on dark squares. */
+const ON_ANYTHING = '#767676';
+/** Lighter than this, letters are light ones and take a dark veil. */
+const LIGHT_INK = 0.18;
+/** The deep tone of the ground's own color: how light it is at most, and how strong. */
+const DEEP = { lightness: 0.34, chroma: 0.08, stronger: 1.6 };
+const LIGHTNESSES = Array.from({ length: 23 }, (_, step) => 0.98 - step * 0.04);
+const linearOf = Float32Array.from({ length: 256 }, (_, value) => srgbToLinear(value / 255));
+
+/** What letters stand on: its luminance, darkest to lightest, and its mean color. */
+interface Ground { readonly dark: number; readonly mean: number; readonly light: number; readonly color: Oklch; readonly isSmall: boolean }
+
+/** Null where there is mostly transparency: nobody knows what the letters will stand on there. */
+function groundUnder({ height, picture, width }: CalmMap, { isSmall, lines }: Letters): Ground | null {
+  const across = picture.width / width, down = picture.height / height;
+  const seen: number[] = [];
+  let r = 0, g = 0, b = 0, all = 0;
+  for (const line of lines) {
+    const left = Math.max(0, Math.min(picture.width - 1, Math.floor(line.x * across)));
+    const top = Math.max(0, Math.min(picture.height - 1, Math.floor(line.y * down)));
+    const right = Math.max(left + 1, Math.min(picture.width, Math.ceil((line.x + line.w) * across)));
+    const bottom = Math.max(top + 1, Math.min(picture.height, Math.ceil((line.y + line.h) * down)));
+    const step = Math.max(1, Math.round(Math.sqrt((right - left) * (bottom - top) / 600)));
+    for (let y = top; y < bottom; y += step) for (let x = left; x < right; x += step) {
+      const at = (y * picture.width + x) * 4;
+      all += 1;
+      if (picture.data[at + 3]! < 128) continue;
+      const pixel = [linearOf[picture.data[at]!]!, linearOf[picture.data[at + 1]!]!, linearOf[picture.data[at + 2]!]!] as const;
+      r += pixel[0]; g += pixel[1]; b += pixel[2];
+      seen.push(linearLuma709(...pixel));
+    }
+  }
+  if (seen.length * 2 <= all) return null;
+  seen.sort((one, other) => one - other);
+  const mean = [r / seen.length, g / seen.length, b / seen.length] as const;
+  return {
+    dark: seen[Math.floor((seen.length - 1) * SPECKS)]!, light: seen[Math.ceil((seen.length - 1) * (1 - SPECKS))]!,
+    mean: linearLuma709(...mean), color: oklchOf(...mean), isSmall,
+  };
+}
+
+const linearOfHex = (hex: string) => { const { b, g, r } = hexToRgba(hex); return [srgbToLinear(r), srgbToLinear(g), srgbToLinear(b)] as const; };
+
+/** Weaker colors than this look gray, and there are white and black for that. Two that differ by fewer degrees than this are one. */
+const COLORFUL = 0.04, SAME_HUE = 28, MOST_INKS = 4;
+
+/** The colors among a photo's main ones that words can take, the strongest first. */
+export function inksFromPhoto(colors: readonly string[]): readonly string[] {
+  const kept: { readonly hex: string; readonly color: Oklch }[] = [];
+  const strong = colors.map((hex) => ({ hex, color: oklchOf(...linearOfHex(hex)) })).filter(({ color }) => color.c >= COLORFUL).sort((one, other) => other.color.c - one.color.c);
+  for (const next of strong) {
+    const isNew = kept.every(({ color }) => Math.abs((color.h - next.color.h + 540) % 360 - 180) >= SAME_HUE);
+    if (isNew && kept.length < MOST_INKS) kept.push(next);
+  }
+  return kept.map(({ hex }) => hex);
+}
+
+/** A color as `#rrggbb`, paler where the screen cannot show it that strong. */
+function hexOf(color: Oklch): string {
+  for (let { c } = color; ; c = c < 0.004 ? 0 : c * 0.9) {
+    const channels = linearRgbOf({ ...color, c });
+    if (c > 0 && channels.some((value) => value < -0.0005 || value > 1.0005)) continue;
+    const [r, g, b] = channels.map((value) => linearToSrgb(Math.max(0, Math.min(1, value)))) as [number, number, number];
+    return rgbaToHex({ r, g, b, a: 1 }).slice(0, 7);
+  }
+}
+
+/** How dense a veil letters of this luminance need behind them, 0 to 1: a black one behind light letters, a white one behind dark ones. */
+function veilNeeded(ink: number, { dark, isSmall, light, mean }: Ground): number {
+  const against = (contrast: number, ground: number) => {
+    if (ink > LIGHT_INK) {
+      const lightest = Math.max(0, (ink + 0.05) / contrast - 0.05);
+      return ground <= lightest ? 0 : 1 - lightest / ground;
+    }
+    const darkest = Math.min(1, contrast * (ink + 0.05) - 0.05);
+    return ground >= darkest ? 0 : (darkest - ground) / (1 - ground);
+  };
+  return Math.max(against(ink > LIGHT_INK ? READS : DARK_READS, mean), against(isSmall ? READS : LARGE_READS_ON_SPECKS, ink > LIGHT_INK ? light : dark));
+}
+
+function inkOn(grounds: readonly (Ground | null)[], color: string): WordsInk {
+  const ink = linearLuma709(...linearOfHex(color));
+  const veils = grounds.map((ground) => (ground ? veilNeeded(ink, ground) : 0));
+  return { color, veil: Math.max(...veils), shades: veils.map((veil) => (veil > 0 ? { strength: readableStrengthFor(veil) } : null)) };
+}
+
+/** The tone of this color nearest to it that reads on all of the ground, or else the one that needs the least veil. */
+function readingTone(grounds: readonly (Ground | null)[], color: Oklch, lightest = 1): WordsInk {
+  const seen = ({ veil }: WordsInk) => Math.max(UNSEEN, veil);
+  return LIGHTNESSES.filter((l) => l <= lightest).sort((one, other) => Math.abs(one - color.l) - Math.abs(other - color.l))
+    .map((l) => inkOn(grounds, hexOf({ ...color, l })))
+    .reduce((best, tone) => (seen(tone) < seen(best) - 0.001 ? tone : best));
+}
+
+/**
+ * The color for letters that stand there, one for all of them. By itself: white, or a deep tone of the ground's own color
+ * where that reads better. A color from the photo is taken lighter or darker until it reads; black and white stay.
+ */
+export function inkForWords(map: CalmMap, letters: readonly Letters[], chosen: string | null): WordsInk {
+  const grounds = letters.map((each) => groundUnder(map, each));
+  if (chosen !== null) {
+    const color = oklchOf(...linearOfHex(chosen));
+    return color.c < COLORFUL ? inkOn(grounds, chosen) : readingTone(grounds, color);
+  }
+  const area = ({ lines }: Letters) => lines.reduce((sum, { h, w }) => sum + w * h, 0);
+  const largest = grounds[letters.reduce((best, each, index) => (area(each) > area(letters[best]!) ? index : best), 0)];
+  if (!largest) return inkOn(grounds, ON_ANYTHING);
+  const white = inkOn(grounds, WHITE);
+  if (white.veil <= UNSEEN || largest.mean < LIGHT_GROUND) return white;
+  const { c, h } = largest.color;
+  const deep = readingTone(grounds, { l: DEEP.lightness, c: Math.min(DEEP.chroma, c * DEEP.stronger), h }, DEEP.lightness);
+  return deep.veil <= UNSEEN || deep.veil + FOG < white.veil ? deep : white;
+}
