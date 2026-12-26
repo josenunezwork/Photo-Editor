@@ -92,7 +92,7 @@ export function markedPaintCoverage(
 
   // Colour without brightness: red's and blue's share of the pixel's light, 0 for a neutral. Mixing light mixes them.
   const red = new Float32Array(size), blue = new Float32Array(size), light = new Float32Array(size), inside = new Uint8Array(size);
-  const hue = new Uint8Array(size), hueOff = new Uint8Array(size), kin = new Uint8Array(size), dull = new Uint8Array(size), luma = new Uint8Array(size);
+  const hue = new Uint8Array(size), kin = new Uint8Array(size), dull = new Uint8Array(size), luma = new Uint8Array(size);
   let finishRed = 0, finishBlue = 0, weight = 0;
   for (let y = 0, i = 0; y < h; y++) {
     let p = ((box.y + y) * width + box.x) * 4;
@@ -105,7 +105,6 @@ export function markedPaintCoverage(
       luma[i] = Math.round(srgbLuma709(r8, g8, b8));
       inside[i] = data[p + 3] === 0 ? 0 : mark[p >> 2]!;
       const off = hueOffset(r8, g8, b8);
-      hueOff[i] = Math.min(255, Math.round(off));
       hue[i] = Math.round(255 * Math.max(0, Math.min(1, (OTHER_HUE - off) / (OTHER_HUE - SAME_HUE))));
       if (off < KIN_HUE) kin[i] = 1;
       dull[i] = Math.max(r8, g8, b8) - Math.min(r8, g8, b8);
@@ -296,70 +295,6 @@ export function markedPaintCoverage(
       else { pale[i] = 1; if (cover[i]! < 0.95) glints[i] = 1; }
     }
   }
-  // Separate material lying on or beside the finish:
-  // (a) a large off-hue chromatic region (a beige throw on a green sofa),
-  // (b) a large much paler or shifted lower-saturation surface beside a vivid finish (warm skin beside a vivid red dress), or
-  // (c) a large richer, off-hue substance inside a muted finish (warm orange-brown coffee inside a sage ceramic mug).
-  // Measure the finish's own core only from pixels closely matching its mode hue (`hueOff < 10`) so neither skin nor
-  // coffee can bias the finish baseline.
-  const foreignMask = new Uint8Array(size);
-  let bodyStrength = strength;
-  {
-    const chromaHist = new Uint32Array(256);
-    let chromaN = 0;
-    for (let i = 0; i < size; i++) if (inside[i]! >= 250 && hueOff[i]! < 10 && dull[i]! >= 10) { chromaHist[dull[i]!]! += 1; chromaN += 1; }
-    let p75Chroma = 0, p50Chroma = 0, seen = 0;
-    for (let c = 0; c < 256; c++) {
-      seen += chromaHist[c]!;
-      if (!p50Chroma && seen >= chromaN * 0.5) p50Chroma = c;
-      if (seen >= chromaN * 0.75) { p75Chroma = c; break; }
-    }
-    let coreR = 0, coreB = 0, coreN = 0;
-    for (let i = 0; i < size; i++) {
-      if (inside[i]! >= 250 && hueOff[i]! < 10 && dull[i]! >= p75Chroma) { coreR += red[i]!; coreB += blue[i]!; coreN += 1; }
-    }
-    if (coreN >= 4) { coreR /= coreN; coreB /= coreN; }
-    const coreStrength = coreR * coreR + coreB * coreB;
-    if (p50Chroma > 0 && p50Chroma <= 45) {
-      let br = 0, bb = 0, bn = 0;
-      for (let i = 0; i < size; i++) {
-        if (inside[i]! >= 250 && hueOff[i]! < 12 && dull[i]! >= 12 && dull[i]! <= p50Chroma + 10) { br += red[i]!; bb += blue[i]!; bn += 1; }
-      }
-      if (bn >= 16) { br /= bn; bb /= bn; bodyStrength = br * br + bb * bb; }
-    }
-    const cand = new Uint8Array(size);
-    for (let i = 0; i < size; i++) {
-      if (inside[i]! < 128) continue;
-      const distinctHue = hueOff[i]! >= 24 && dull[i]! >= 24;
-      const coreAlong = coreStrength > 1e-5 ? (red[i]! * coreR + blue[i]! * coreB) / coreStrength : 1;
-      // Vivid finish (e.g. red dress, coreStrength ~ 0.35): exclude much paler areas and warm skin shifted >= 9 deg off the dress hue.
-      const muchPaler = coreStrength > 0.09 && cover[i]! > 0
-        && (coreAlong < 0.42 || (hueOff[i]! >= 9 && dull[i]! >= 18 && coreAlong < 0.78));
-      // Muted finish (e.g. sage mug, bodyStrength ~ 0.03): exclude a much richer, off-hue foreign substance (warm coffee).
-      const pxStrength = red[i]! * red[i]! + blue[i]! * blue[i]!;
-      const muchRicher = bodyStrength < 0.055 && hueOff[i]! >= 10 && dull[i]! >= Math.max(46, p50Chroma + 16)
-        && pxStrength > bodyStrength * 1.85;
-      if (distinctHue || muchPaler || muchRicher) cand[i] = 1;
-    }
-    const { labels, components } = labelComponents(cand, w, h);
-    // Keep foreign parts as small as 0.25% of the mark (e.g. a face, hand, neck, or coffee pool) while ignoring tiny speckles/dots.
-    const foreignMin = Math.max(40, area * 0.0025);
-    for (let i = 0; i < size; i++) {
-      const label = labels[i]!;
-      if (label > 0 && components[label - 1]!.pixels >= foreignMin) { cover[i] = 0; foreignMask[i] = 1; }
-    }
-  }
-  // A muted low-chroma surface (such as sage ceramic or matte olive cloth) washes pale on its sunlit side while
-  // keeping a faint trace of the finish's own tint; a neutral white label has neither chroma nor tint and stays untouched.
-  if (bodyStrength < 0.055) {
-    for (let i = 0; i < size; i++) {
-      if (inside[i]! < 128 || foreignMask[i] || hueOff[i]! >= 22 || dull[i]! < 10 || luma[i]! >= LIGHT) continue;
-      const a = along(red[i]!, blue[i]!);
-      if (a < 0.08) continue;
-      const litFace = step(0.08, 0.22, a) * step(60, 120, luma[i]!);
-      if (litFace > cover[i]!) cover[i] = litFace;
-    }
-  }
   // Light on the finish lies within it. A pale spot beside another part (the shine on the coffee) belongs to that part.
   const small = Math.max(12, area * SMALL_SPOT_SHARE);
   const spots = (set: Uint8Array, judge: (i: number, within: number, pixels: number, core: number) => void): void => {
@@ -376,12 +311,12 @@ export function markedPaintCoverage(
       if (label > 0) judge(i, within[label]! / Math.max(1, around[label]!), components[label - 1]!.pixels, core[label]!);
     }
   };
-  spots(patches, (i, within, pixels) => { if (!foreignMask[i] && within >= GLINT_WITHIN && pixels <= small) cover[i] = 1; });
-  spots(shades, (i, within, pixels) => { if (!foreignMask[i] && within >= 0.7 && pixels <= small) cover[i] = 1; });
+  spots(patches, (i, within, pixels) => { if (within >= GLINT_WITHIN && pixels <= small) cover[i] = 1; });
+  spots(shades, (i, within, pixels) => { if (within >= 0.7 && pixels <= small) cover[i] = 1; });
   spots(pale, (i, within, pixels) => { if (within < 0.7 && pixels <= small) cover[i] = 0; });
   // A glint has a bright core and fades out from it; a pale fleck of a pale cloth has none and takes the paint.
   spots(glints, (i, within, pixels, core) => {
-    if (foreignMask[i] || within < GLINT_WITHIN || pixels > small) return;
+    if (within < GLINT_WITHIN || pixels > small) return;
     const from = CORE + (litLuma * 1.1 - CORE) * Math.min(1, core / 4);
     cover[i] = Math.max(cover[i]!, 1 - step(from, LIGHT, luma[i]!));
   });

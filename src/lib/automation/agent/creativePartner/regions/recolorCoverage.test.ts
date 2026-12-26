@@ -67,32 +67,4 @@ describe('paint coverage of a marked thing', () => {
       : Math.hypot(x % 16 - 8, y % 16 - 8) < 3 ? [206, 206, 204] : SAGE), mark((x, y) => x >= 30 && x < 130 && y >= 30 && y < 130));
     for (let y = 36; y < 124; y++) for (let x = 36; x < 124; x++) expect(alpha(x, y), `${x},${y}`).toBe(255);
   });
-
-  it('keeps warm peach skin untouched beside a vivid red garment and keeps warm coffee untouched inside a sage mug', () => {
-    const hueOf = (r: number, g: number, b: number) => {
-      const max = Math.max(r, g, b), c = max - Math.min(r, g, b);
-      if (!c) return 0;
-      return ((max === r ? (g - b) / c : max === g ? 2 + (b - r) / c : 4 + (r - g) / c) * 60 + 360) % 360;
-    };
-    const hueOffFrom = (target: number) => (r: number, g: number, b: number) => {
-      const c = Math.max(r, g, b) - Math.min(r, g, b);
-      if (c < 8) return 0;
-      const d = Math.abs(((hueOf(r, g, b) - target + 540) % 360) - 180);
-      return d * Math.min(1, (c - 8) / 16);
-    };
-    // 1. Vivid red dress (hue ~6) beside warm peach skin (hue ~21, lower saturation).
-    const RED: Rgb = [168, 42, 30], SKIN: Rgb = [184, 132, 102];
-    const portrait = photo((x, y) => (x < 24 || x >= 136 || y < 20 || y >= 140 ? WEAVE : y < 60 ? SKIN : RED));
-    const portraitAlpha = markedPaintCoverage(portrait, mark((x, y) => x >= 24 && x < 136 && y >= 20 && y < 140), hueOffFrom(6), 92, 145)!;
-    expect(portraitAlpha[100 * size + 80]).toBeGreaterThan(240);
-    expect(portraitAlpha[36 * size + 80]).toBe(0);
-
-    // 2. Muted sage mug (body + sunlit side) containing richer warm orange-brown coffee.
-    const MUG_BODY: Rgb = [96, 92, 64], MUG_LIT: Rgb = [172, 175, 152], COFFEE: Rgb = [132, 86, 46];
-    const mug = photo((x, y) => (x < 24 || x >= 136 || y < 24 || y >= 136 ? WEAVE : y < 48 ? COFFEE : x < 54 ? MUG_LIT : MUG_BODY));
-    const mugAlpha = markedPaintCoverage(mug, mark((x, y) => x >= 24 && x < 136 && y >= 24 && y < 136), hueOffFrom(50), 98, 165)!;
-    expect(mugAlpha[90 * size + 90]).toBeGreaterThan(240);
-    expect(mugAlpha[90 * size + 36]).toBeGreaterThan(200);
-    expect(mugAlpha[34 * size + 80]).toBe(0);
-  });
 });
