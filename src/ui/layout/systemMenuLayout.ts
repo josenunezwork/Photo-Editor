@@ -11,7 +11,7 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
     ['new', 'new-from-photos', 'open', 'open-recent', 'Open Recent', 'open-folder', 'Samples'],
     ['place-as-layer', 'replace-contents'],
     ['save-project', 'save-all', 'save-project-file', 'save-project-as', 'revert-to-saved'],
-    ['export-as', 'quick-export', 'quick-export-png', 'Export Layered File', 'share'],
+    ['export-as', 'quick-export', 'quick-export-png', 'Export Layered File', 'print', 'share'],
     ['prepare-image-sizes', 'make-marketplace-ready-images', 'brand-kits'],
     ['document-info', 'show-in-finder', 'duplicate-document', 'review-recovery-checkpoints', 'close-document', 'close-all'],
   ],
