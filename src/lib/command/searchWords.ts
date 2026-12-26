@@ -103,7 +103,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   // An old print: what the years did to it, and the paper it goes back on.
   [['Tools > Healing Brush', 'Edit > Content-Aware Fill', 'Tools > Clone'], [
     'torn', 'tear', 'tears', 'rip', 'ripped', 'fold', 'folds', 'folded', 'crease', 'creases', 'creased', 'crack', 'cracks', 'cracked', 'damage', 'damaged',
-    'remove tear', 'remove fold', 'remove folds', 'remove crease', 'remove creases', 'remove crack', 'remove cracks', 'fix tear', 'fix fold', 'fix crease']],
+    'remove tear', 'remove fold', 'remove folds', 'remove crease', 'remove creases', 'remove crack', 'remove cracks', 'fix tear', 'fix fold', 'fix crease',
+    'stains', 'remove stains', 'coffee', 'coffee ring', 'coffee stain', 'remove coffee stain', 'wine stain', 'ink stain']],
   [['Edit > Content-Aware Fill', 'Tools > Clone', 'Tools > Crop'], ['torn corner', 'torn edge', 'torn edges', 'missing corner', 'missing piece', 'missing part']],
   [['Tools > Healing Brush', 'Image > Auto Color', 'Looks > Browse Looks'], [
     'old photo', 'old photos', 'old picture', 'old print', 'old family photo', 'restoration', 'photo restoration', 'restore old photo', 'fix old photo', 'repair old photo']],
