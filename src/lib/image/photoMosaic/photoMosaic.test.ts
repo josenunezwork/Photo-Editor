@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   analyzeSourceThumbnail, applyPhotographicTileTint, applyTilePhotoSwap, buildMosaicGrid,
   columnsForLongEdge, descriptorDistanceSq, extractTargetTileDescriptors, findAlternativePhotosForTile,
-  findSmartCropFocus, hitTestMosaicTile, matchMosaicTiles,
+  findSmartCropFocus, hitTestMosaicTile, insetTilePixelBox, matchMosaicTiles,
   type MosaicPhotoDescriptor, type MosaicTileShape,
 } from './photoMosaicCore';
 import { computeMosaicPdfLayout, StreamingRgbPngWriter, streamTiledMosaicPdf } from './photoMosaicPrint';
@@ -76,6 +76,23 @@ describe('photoMosaic core matching, geometry, tint, and streaming print writers
 
     const mid = Math.floor(cells.length / 2);
     expect(hitTestMosaicTile(cells, cells[mid]!.cx, cells[mid]!.cy, shape)).toBe(mid);
+  });
+
+  it('aligns square and 3:2 tiles to whole pixels without uneven seams at fit and print widths', () => {
+    const { cells } = buildMosaicGrid(760, 507, 'square', 46);
+    const firstRow = cells.filter((c) => c.row === 0);
+    const covered = new Int32Array(760);
+    for (const c of firstRow) {
+      const box = insetTilePixelBox(c, 760, 507, 0.02);
+      expect(Number.isInteger(box.x) && Number.isInteger(box.w)).toBe(true);
+      for (let x = box.x; x < box.x + box.w; x += 1) covered[x]! += 1;
+    }
+    expect(Array.from(covered).every((n) => n === 1)).toBe(true);
+
+    const printBoxes = firstRow.map((c) => insetTilePixelBox(c, 12_000, 8_000, 0.02));
+    const gaps = printBoxes.slice(1).map((b, i) => b.x - (printBoxes[i]!.x + printBoxes[i]!.w));
+    expect(gaps[0]).toBeGreaterThan(0);
+    expect(gaps.every((g) => g === gaps[0])).toBe(true);
   });
 
   it('swaps tiles safely, keeps tall photos bounded, and tints smoothly from 0', () => {

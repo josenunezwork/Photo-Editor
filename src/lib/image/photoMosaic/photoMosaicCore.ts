@@ -123,12 +123,20 @@ export function computeCoverCropRect(srcW: number, srcH: number, dstAspect: numb
 }
 
 export function insetTilePixelBox(cell: MosaicTileCell, cw: number, ch: number, gapRatio: number) {
-  const rw = cell.w * cw, rh = cell.h * ch, g = Math.max(0, Math.min(0.16, gapRatio)) * Math.min(rw, rh) * 0.5;
-  return { x: cell.x * cw + g, y: cell.y * ch + g, w: Math.max(1, rw - g * 2), h: Math.max(1, rh - g * 2) };
+  const xEnd = cell.x === cell.col * cell.w ? (cell.col + 1) * cell.w : cell.x + cell.w;
+  const yEnd = cell.y === cell.row * cell.h ? (cell.row + 1) * cell.h : cell.y + cell.h;
+  const x0 = Math.round(cell.x * cw), x1 = Math.round(xEnd * cw);
+  const y0 = Math.round(cell.y * ch), y1 = Math.round(yEnd * ch);
+  const g = Math.round(Math.max(0, Math.min(0.16, gapRatio)) * Math.min(cell.w * cw, cell.h * ch));
+  const lead = Math.floor(g / 2), trail = g - lead;
+  return { x: x0 + lead, y: y0 + lead, w: Math.max(1, x1 - x0 - lead - trail), h: Math.max(1, y1 - y0 - lead - trail) };
 }
 
 export function insetHexPixelVertices(cell: MosaicTileCell, cw: number, ch: number, gapRatio: number): MosaicPoint[] {
-  const cx = cell.cx * cw, cy = cell.cy * ch, s = Math.max(0.75, 1 - Math.max(0, Math.min(0.16, gapRatio)));
+  const cx = cell.cx * cw, cy = cell.cy * ch;
+  const clamped = Math.max(0, Math.min(0.16, gapRatio)), minDim = Math.min(cell.w * cw, cell.h * ch);
+  const gapPx = clamped * minDim;
+  const s = gapPx < 1 ? 1 + 1.2 / Math.max(2, minDim) : Math.max(0.75, 1 - clamped);
   return (cell.hexVertices ?? []).map((p) => ({ x: cx + (p.x * cw - cx) * s, y: cy + (p.y * ch - cy) * s }));
 }
 

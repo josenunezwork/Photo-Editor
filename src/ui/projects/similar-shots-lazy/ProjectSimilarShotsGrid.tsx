@@ -63,7 +63,7 @@ export function ProjectSimilarShotsGrid(props: ProjectSimilarShotsGridProps) {
   const { phase, done, total, grouping, fullGrouping, cancel, retry } = useSimilarShots(projectId, projectCreatedAt, projectPhotos, photos);
   const [openReview, setOpenReview] = useState<{ readonly stacks: readonly SimilarShotStack[]; readonly index: number } | null>(null);
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<{ readonly error: boolean; readonly message: string } | null>(null);
+  const [notice, setNotice] = useState<{ readonly error: boolean; readonly message: string; readonly change?: ProjectChange; readonly seen?: boolean } | null>(null);
   const [lastChange, setLastChange] = useState<ProjectChange | null>(null);
   const [reviewDepth, setReviewDepth] = useState({ undo: 0, redo: 0 });
   const [showAllSingles, setShowAllSingles] = useState(false);
@@ -73,6 +73,7 @@ export function ProjectSimilarShotsGrid(props: ProjectSimilarShotsGridProps) {
 
   const steps = useProjectSteps(projectId, projectCreatedAt);
   const undoable = lastChange !== null && steps.undo === lastChange ? lastChange : null;
+  const visibleNotice = notice && (!notice.change || steps.undo === notice.change || !notice.seen) ? notice : null;
   const docsById = useMemo(() => new Map(projectPhotos.map(p => [p.id, p])), [projectPhotos]);
   const fullById = useMemo(() => new Map(fullGrouping.stacks.map(s => [s.id, s])), [fullGrouping.stacks]);
   const ordered = useMemo(() => [
@@ -83,6 +84,12 @@ export function ProjectSimilarShotsGrid(props: ProjectSimilarShotsGridProps) {
   useEffect(() => { onOrderChange?.(ordered); return () => onOrderChange?.(null); }, [onOrderChange, ordered]);
   useEffect(() => { if (phase === 'ready') onLayoutReady?.(); }, [onLayoutReady, phase]);
   useEffect(() => { setOpenReview(null); setNotice(null); setLastChange(null); setReviewDepth({ undo: 0, redo: 0 }); setShowAllSingles(false); sessionKeptRef.current.clear(); }, [projectId]);
+
+  useEffect(() => {
+    if (!notice?.change) return;
+    if (steps.undo === notice.change && !notice.seen) setNotice(cur => (cur === notice ? { ...cur, seen: true } : cur));
+    else if (notice.seen && steps.undo !== notice.change) setNotice(cur => (cur === notice ? null : cur));
+  }, [notice, steps.undo]);
 
   // If every photo in the currently open review stack was removed externally, close cleanly and restore focus.
   useEffect(() => {
@@ -128,7 +135,7 @@ export function ProjectSimilarShotsGrid(props: ProjectSimilarShotsGridProps) {
         sessionPicksByChangeRef.current.set(res.change, pickedIds);
         setLastChange(res.change);
         if (inReview) setReviewDepth(d => ({ undo: d.undo + 1, redo: 0 }));
-        setNotice({ error: false, message: onChanged(res.picked, res.rejected) });
+        setNotice({ error: false, message: onChanged(res.picked, res.rejected), change: res.change });
       } else if (res.status === 'unchanged' && !inReview) setNotice({ error: false, message: 'Every stack already has your choice.' });
       else if (res.status !== 'unchanged') setNotice({ error: true, message: 'Could not save photo flags. Try again.' });
     } catch { if (turn.current()) setNotice({ error: true, message: 'Could not save photo flags. Try again.' }); }
@@ -202,11 +209,11 @@ export function ProjectSimilarShotsGrid(props: ProjectSimilarShotsGridProps) {
               {grouping.stacks.length ? `${countNoun(grouping.stacks.length, 'stack')} · ${countNoun(stackedCount, 'shot')}${grouping.singles.length ? ` · ${countNoun(grouping.singles.length, 'single')}` : ''}` : `No similar shots found in ${countNoun(photos.length, 'photo')}.`}
             </p>
           )}
-          {notice ? <span className={`text-[12px] ${notice.error ? 'text-danger' : 'text-primary'}`} data-similar-shots-notice="true" role={notice.error ? 'alert' : 'status'}>{notice.message}</span> : null}
+          {visibleNotice ? <span className={`text-[12px] ${visibleNotice.error ? 'text-danger' : 'text-primary'}`} data-similar-shots-notice="true" role={visibleNotice.error ? 'alert' : 'status'}>{visibleNotice.message}</span> : null}
         </div>
         {grouping.stacks.length ? (
           <div className="flex shrink-0 items-center gap-2">
-            {undoable && !notice?.error ? <ProjectUndoButton busy={busy} className={BUTTON_SECONDARY} data-similar-shots-undo="true" onFocusLost={onUndoFocusLost} onUndo={() => { void runHistory(() => onUndo(undoable), 0, undoable); }}>Undo</ProjectUndoButton> : null}
+            {undoable && !visibleNotice?.error ? <ProjectUndoButton busy={busy} className={BUTTON_SECONDARY} data-similar-shots-undo="true" onFocusLost={onUndoFocusLost} onUndo={() => { void runHistory(() => onUndo(undoable), 0, undoable); }}>Undo</ProjectUndoButton> : null}
             <Tooltip content={keepBestPlan.decisions.length ? 'Pick the best shot in each stack and set the others aside. Photos you already picked or rated stay unchanged.' : 'Every stack already has your choice.'} side="bottom">
               <button aria-disabled={keepBestDisabled || undefined} className={BUTTON_SECONDARY} data-similar-keep-best-all="true" onClick={() => {
                 if (keepBestDisabled) return;
@@ -301,7 +308,7 @@ export function ProjectSimilarShotsGrid(props: ProjectSimilarShotsGridProps) {
           onRedo={() => runHistory(onRedo, 1, steps.redo)}
           onSingleFlag={applySingleFlag}
           onUndo={() => runHistory(() => onUndo(), -1, steps.undo)}
-          stackIndex={openReview.index} stacks={openReview.stacks} statusMessage={notice?.message ?? null} />
+          stackIndex={openReview.index} stacks={openReview.stacks} statusMessage={visibleNotice?.message ?? null} />
       ) : null}
     </section>
   );

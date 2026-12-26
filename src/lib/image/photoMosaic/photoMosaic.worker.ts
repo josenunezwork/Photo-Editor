@@ -42,11 +42,12 @@ async function renderStrip(req: Extract<MosaicWorkerReq, { kind: 'render-strip' 
 
   try {
     for (const spec of req.tiles) {
+      const isHex = req.shape === 'hexagon';
       const box = insetTilePixelBox(spec.cell, req.outputWidth, req.outputHeight, req.gapRatio);
       const rawY0 = spec.cell.y * req.outputHeight, rawY1 = rawY0 + spec.cell.h * req.outputHeight;
-      if (rawY1 <= req.stripY || rawY0 >= req.stripY + req.stripHeight) continue;
-      const tileW = Math.max(1, Math.ceil(req.shape === 'hexagon' ? spec.cell.w * req.outputWidth : box.w));
-      const tileH = Math.max(1, Math.ceil(req.shape === 'hexagon' ? spec.cell.h * req.outputHeight : box.h));
+      if (isHex ? (rawY1 + 2 <= req.stripY || rawY0 - 2 >= req.stripY + req.stripHeight) : (box.y + box.h <= req.stripY || box.y >= req.stripY + req.stripHeight)) continue;
+      const tileW = isHex ? Math.max(1, Math.ceil(spec.cell.w * req.outputWidth) + 2) : box.w;
+      const tileH = isHex ? Math.max(1, Math.ceil(spec.cell.h * req.outputHeight) + 2) : box.h;
 
       let cached = bitmapCache.get(spec.photoId);
       if (cached) { bitmapCache.delete(spec.photoId); bitmapCache.set(spec.photoId, cached); }
@@ -70,14 +71,14 @@ async function renderStrip(req: Extract<MosaicWorkerReq, { kind: 'render-strip' 
       }
 
       ctx.save();
-      if (req.shape === 'hexagon') {
+      if (isHex) {
         const verts = insetHexPixelVertices(spec.cell, req.outputWidth, req.outputHeight, req.gapRatio);
         if (verts.length === 6) {
           ctx.beginPath(); ctx.moveTo(verts[0]!.x, verts[0]!.y - req.stripY);
           for (let v = 1; v < 6; v += 1) ctx.lineTo(verts[v]!.x, verts[v]!.y - req.stripY);
           ctx.closePath(); ctx.clip();
         }
-        ctx.drawImage(tileCanvas, spec.cell.x * req.outputWidth, rawY0 - req.stripY, spec.cell.w * req.outputWidth, spec.cell.h * req.outputHeight);
+        ctx.drawImage(tileCanvas, spec.cell.x * req.outputWidth - 1, rawY0 - req.stripY - 1, spec.cell.w * req.outputWidth + 2, spec.cell.h * req.outputHeight + 2);
       } else {
         ctx.drawImage(tileCanvas, box.x, box.y - req.stripY, box.w, box.h);
       }
