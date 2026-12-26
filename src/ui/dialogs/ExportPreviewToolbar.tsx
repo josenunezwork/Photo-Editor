@@ -8,9 +8,9 @@ import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { EXPORT_FLOW_COPY as COPY } from './exportFlowCopy';
 import type { ExportPreviewView } from './exportPreviewView';
 
-/** The row under the preview needs 43rem with its full words and every control on it; a narrower one uses the short words. */
-export const IN_WIDE_ROW = 'hidden [@container(min-width:43rem)]:inline';
-export const IN_NARROW_ROW = '[@container(min-width:43rem)]:hidden';
+/** With the backdrop choice on it the row needs 43rem for its full words; a narrower one says Original alone. */
+const IN_WIDE_ROW = 'hidden [@container(min-width:43rem)]:inline';
+const IN_NARROW_ROW = '[@container(min-width:43rem)]:hidden';
 
 interface ExportPreviewToolbarProps {
   view: ExportPreviewView;
@@ -71,7 +71,7 @@ export function ExportPreviewToolbar({ view, actualPixelsUnavailable, original, 
         onPointerUp={() => original.hold(false)}
         title={original.disabledReason ?? COPY.holdOriginalHint}
         type="button"
-      ><span className={IN_WIDE_ROW}>{COPY.holdOriginal}</span><span className={IN_NARROW_ROW}>{COPY.original}</span></button> : null}
+      >{children ? <><span className={IN_WIDE_ROW}>{COPY.holdOriginal}</span><span className={IN_NARROW_ROW}>{COPY.original}</span></> : COPY.holdOriginal}</button> : null}
     </div>
   );
 }

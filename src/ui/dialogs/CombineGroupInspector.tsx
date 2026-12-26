@@ -6,7 +6,7 @@ import { Slider } from '@/ui/primitives';
 import { choiceCard } from '@/ui/primitives/choiceCard';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
-import { shortName } from './CombineGroupPickStage';
+import { ShotLine, shortName } from './CombineGroupPickStage';
 import { COMBINE_GROUP_COPY as COPY } from './combineGroupPhotosCopy';
 
 export interface SpotThumbItem {
@@ -106,7 +106,7 @@ export function CombineGroupInspector({
                     </span>
                   ) : null}
                 </div>
-                <span className="w-full truncate text-center text-[11px] text-primary">{shortName(shot.name)}</span>
+                <ShotLine name={shot.name} />
               </button>
             );
           })}
@@ -166,9 +166,7 @@ export function CombineGroupInspector({
                     type="button"
                   >
                     <img alt="" className="block aspect-square w-full rounded-[2px] object-cover" draggable={false} src={thumb.url} />
-                    <span className="w-full truncate text-center text-[11px] text-primary">
-                      {thumb.covered ? shortName(thumb.name) : COPY.outsideShot}
-                    </span>
+                    <ShotLine covered={thumb.covered} name={thumb.name} />
                   </button>
                 );
               })}

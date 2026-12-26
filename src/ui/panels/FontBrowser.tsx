@@ -65,7 +65,7 @@ export function FontBrowser({ align = 'end', disabled = false, label = 'Font', m
           data-gimpshop-focus-layer="true"
           sideOffset={6}
         >
-          <Suspense fallback={<div className="h-[min(460px,calc(var(--radix-popover-content-available-height,460px)-20px))]" />}>
+          <Suspense fallback={<div className="h-[460px]" />}>
             <FontList mixed={mixed} onPick={(fontFamily) => { setOpen(false); onChange(fontFamily); }} previewOnText={previewOnText} value={value} />
           </Suspense>
         </Popover.Content>

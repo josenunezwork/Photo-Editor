@@ -1939,7 +1939,7 @@ function GradientRampEditor({
             ))}
           </div>
           <button
-            className={POPOVER_QUIET_BUTTON_CLASS + ' mt-3 h-7 shrink-0 gap-1.5 px-2.5'}
+            className={POPOVER_QUIET_BUTTON_CLASS + ' mt-3 h-7 shrink-0 gap-1.5 self-start px-2.5'}
             onClick={addStop}
             type="button"
           >

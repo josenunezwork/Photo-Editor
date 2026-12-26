@@ -30,7 +30,7 @@ function measurePlace(overPanels: boolean): string {
   return [
     (aside ? 0 : Math.max(0, window.innerWidth - box.right)) + EDGE_GAP,
     top,
-    Math.min(window.innerHeight, box.bottom) - top - EDGE_GAP,
+    (aside ? window.innerHeight : Math.min(window.innerHeight, box.bottom)) - top - EDGE_GAP,
   ].map(Math.round).join(',');
 }
 

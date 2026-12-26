@@ -308,7 +308,7 @@ export function FontList({ mixed, onPick, previewOnText, value }: {
     */}
     <div
       aria-label="Font families"
-      className="mt-2 min-h-0 flex-1 max-h-[380px] scroll-pt-7 overflow-y-auto overscroll-contain pb-1 pr-1"
+      className="mt-2 h-[380px] min-h-0 scroll-pt-7 overflow-y-auto overscroll-contain pb-1 pr-1"
       onKeyDown={handleListKeyDown}
       ref={bindList}
       role="listbox"

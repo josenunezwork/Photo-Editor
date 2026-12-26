@@ -23,6 +23,15 @@ export function shortName(name: string): string {
   return dot > 0 ? name.slice(0, dot) : name;
 }
 
+/** The line under a shot's small picture. Shots of one scene share the start of their names, so a long name is cut there. */
+export function ShotLine({ covered = true, name }: { readonly covered?: boolean; readonly name: string }) {
+  return (
+    <span className="w-full truncate text-center text-[11px] text-primary" dir={covered ? 'rtl' : undefined}>
+      {covered ? <bdi>{shortName(name)}</bdi> : COPY.outsideShot}
+    </span>
+  );
+}
+
 /** Pick 2 to 5 shots from disk or open tabs for Edit ▸ Combine Group Photos…. */
 export function CombineGroupPickStage({
   chooseRef,
