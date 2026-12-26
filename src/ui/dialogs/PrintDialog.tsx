@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Printer, RectangleHorizontal, RectangleVertical } from 'lucide-react';
 
-import { EXPORT_PAPERS } from '@/lib/export/quickPresets';
+import { EXPORT_PAPERS, orderedExportPapers } from '@/lib/export/quickPresets';
 import {
   computePrintLayout,
   defaultMarginMm,
   defaultPrintOrientation,
   formatPhysicalSize,
+  loadLastPrintChoice,
   maxMarginMm,
   mmToUnit,
   paperSizeMm,
   paperUnit,
   PRINT_COPIES_OPTIONS,
   printSharpnessCopy,
+  saveLastPrintChoice,
   unitToMm,
   type PrintCopies,
   type PrintFitMode,
@@ -40,8 +42,6 @@ const STAGE_H = 384;
 const STAGE_PAD = 34;
 const PREVIEW_MAX_EDGE = 1200;
 const PROGRESS_DELAY_MS = 1000;
-
-const PAPER_OPTIONS = Object.entries(EXPORT_PAPERS).map(([value, { name }]) => ({ value, label: name }));
 
 function roundInput(value: number): number {
   return Math.round(value * 10) / 10;
@@ -207,23 +207,42 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onSubtitle }: Print
   const photoH = doc?.height ?? 1;
   const photoAspect = photoW / photoH;
 
-  const [paper, setPaper] = useState<PrintPaperId>('photo-10-15');
-  const [copies, setCopies] = useState<PrintCopies>(1);
-  const [orientation, setOrientation] = useState<PrintOrientation>(() => defaultPrintOrientation(photoW, photoH, 1));
+  const initial = useMemo(() => loadLastPrintChoice(), []);
+  const paperOptions = useMemo(
+    () => orderedExportPapers().map((value) => ({ value, label: EXPORT_PAPERS[value].name })),
+    [],
+  );
+
+  const [paper, setPaper] = useState<PrintPaperId>(initial.paper);
+  const [copies, setCopies] = useState<PrintCopies>(initial.copies);
+  const [orientation, setOrientation] = useState<PrintOrientation>(() => defaultPrintOrientation(photoW, photoH, initial.copies));
   const [orientationPinned, setOrientationPinned] = useState(false);
-  const [mode, setMode] = useState<PrintFitMode>('fill');
-  const [unit, setUnit] = useState<PrintUnit>(() => paperUnit('photo-10-15'));
-  const [marginMm, setMarginMm] = useState<number>(() => defaultMarginMm('photo-10-15'));
+  const [mode, setMode] = useState<PrintFitMode>(initial.mode);
+  const [unit, setUnit] = useState<PrintUnit>(() => initial.unit ?? paperUnit(initial.paper));
+  const [marginMm, setMarginMm] = useState<number>(() => {
+    const initialSheet = paperSizeMm(initial.paper, defaultPrintOrientation(photoW, photoH, initial.copies));
+    if (initial.marginMm !== undefined) {
+      return Math.min(initial.marginMm, maxMarginMm(initialSheet.widthMm, initialSheet.heightMm));
+    }
+    return defaultMarginMm(initial.paper);
+  });
   const [exactWidthMm, setExactWidthMm] = useState<number>(() => {
-    const initialSheet = paperSizeMm('photo-10-15', defaultPrintOrientation(photoW, photoH, 1));
-    const margin = defaultMarginMm('photo-10-15');
+    if (initial.exactWidthMm !== undefined) return initial.exactWidthMm;
+    const initialSheet = paperSizeMm(initial.paper, defaultPrintOrientation(photoW, photoH, initial.copies));
+    const margin = defaultMarginMm(initial.paper);
     const availW = Math.max(20, initialSheet.widthMm - margin * 2);
     const availH = Math.max(20, initialSheet.heightMm - margin * 2);
     return Math.min(availW, availH * photoAspect);
   });
   const [draftWidthMm, setDraftWidthMm] = useState<number | null>(null);
   const [sizeNotice, setSizeNotice] = useState<string | null>(null);
-  const [cutMarks, setCutMarks] = useState(false);
+  const [cutMarks, setCutMarks] = useState(initial.cutMarks);
+  const hasUserEditedChoiceRef = useRef(false);
+
+  useEffect(() => {
+    if (!hasUserEditedChoiceRef.current) return;
+    saveLastPrintChoice({ paper, mode, copies, cutMarks, marginMm, exactWidthMm, unit });
+  }, [copies, cutMarks, exactWidthMm, marginMm, mode, paper, unit]);
 
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [prepared, setPrepared] = useState<PreparedPrintImage | null>(null);
@@ -298,17 +317,24 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onSubtitle }: Print
 
   const handlePaperChange = (next: string) => {
     if (!(next in EXPORT_PAPERS)) return;
+    hasUserEditedChoiceRef.current = true;
     const nextPaper = next as PrintPaperId;
+    const prevDefaultMargin = defaultMarginMm(paper);
     setPaper(nextPaper);
     const nextUnit = paperUnit(nextPaper);
     setUnit(nextUnit);
     const nextSheet = paperSizeMm(nextPaper, orientation);
-    setMarginMm((prev) => Math.min(prev, maxMarginMm(nextSheet.widthMm, nextSheet.heightMm)));
+    setMarginMm((prev) => (
+      Math.abs(prev - prevDefaultMargin) < 0.05
+        ? defaultMarginMm(nextPaper)
+        : Math.min(prev, maxMarginMm(nextSheet.widthMm, nextSheet.heightMm))
+    ));
   };
 
   const handleCopiesChange = (value: string) => {
     const next = Number(value) as PrintCopies;
     if (!PRINT_COPIES_OPTIONS.includes(next)) return;
+    hasUserEditedChoiceRef.current = true;
     setCopies(next);
     if (!orientationPinned) {
       setOrientation(defaultPrintOrientation(photoW, photoH, next));
@@ -322,12 +348,14 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onSubtitle }: Print
   };
 
   const commitWidthInUnit = (valueInUnit: number) => {
+    hasUserEditedChoiceRef.current = true;
     setDraftWidthMm(null);
     setSizeNotice(null);
     setExactWidthMm(Math.max(5, unitToMm(valueInUnit, unit)));
   };
 
   const commitHeightInUnit = (valueInUnit: number) => {
+    hasUserEditedChoiceRef.current = true;
     setDraftWidthMm(null);
     setSizeNotice(null);
     setExactWidthMm(Math.max(5, unitToMm(valueInUnit, unit) * photoAspect));
@@ -356,6 +384,7 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onSubtitle }: Print
   const handlePrint = useCallback(async () => {
     if (!doc || !actions || preparingRef.current) return;
     setErrorText(null);
+    saveLastPrintChoice({ paper, mode, copies, cutMarks, marginMm, exactWidthMm, unit });
 
     if (printReadyForLayout && prepared) {
       await triggerBrowserPrint(prepared.url);
@@ -424,7 +453,7 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onSubtitle }: Print
     } finally {
       stopBusy();
     }
-  }, [actions, cancelPrepareRef, doc, layout.effectiveDpi, layout.targetPixels.height, layout.targetPixels.width, onBusyChange, prepared, printReadyForLayout, triggerBrowserPrint]);
+  }, [actions, cancelPrepareRef, copies, cutMarks, doc, exactWidthMm, layout.effectiveDpi, layout.targetPixels.height, layout.targetPixels.width, marginMm, mode, onBusyChange, paper, prepared, printReadyForLayout, triggerBrowserPrint, unit]);
 
   const exactWDisplay = roundInput(mmToUnit(exactWidthMm, unit));
   const exactHDisplay = roundInput(mmToUnit(exactWidthMm / photoAspect, unit));
@@ -492,7 +521,7 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onSubtitle }: Print
                 className="min-w-0 flex-1"
                 label={COPY.paper}
                 onChange={handlePaperChange}
-                options={PAPER_OPTIONS}
+                options={paperOptions}
                 value={paper}
               />
               <ToggleGroup
@@ -519,7 +548,10 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onSubtitle }: Print
               ]}
               label={COPY.sizeOnPaper}
               onValueChange={(value) => {
-                if (value === 'fill' || value === 'fit' || value === 'exact') setMode(value);
+                if (value === 'fill' || value === 'fit' || value === 'exact') {
+                  hasUserEditedChoiceRef.current = true;
+                  setMode(value);
+                }
               }}
               value={mode}
             />
@@ -534,7 +566,10 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onSubtitle }: Print
                       label={COPY.margin}
                       max={maxMargin}
                       min={0}
-                      onChange={(next) => setMarginMm(Math.round(next * 2) / 2)}
+                      onChange={(next) => {
+                        hasUserEditedChoiceRef.current = true;
+                        setMarginMm(Math.round(next * 2) / 2);
+                      }}
                       step={0.5}
                       value={Math.min(marginMm, maxMargin)}
                       valueText={`${marginDisplayVal.toString()} ${marginUnit}`}
@@ -584,6 +619,7 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onSubtitle }: Print
                     label={COPY.units}
                     onValueChange={(next) => {
                       if (next === 'cm' || next === 'in') {
+                        hasUserEditedChoiceRef.current = true;
                         setDraftWidthMm(null);
                         setSizeNotice(null);
                         setUnit(next);
@@ -611,7 +647,10 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onSubtitle }: Print
                 disabled={!layout.canShowCutMarks}
                 disabledReason={COPY.cutMarksNoRoom}
                 label={COPY.cutMarks}
-                onChange={(event) => setCutMarks(event.target.checked)}
+                onChange={(event) => {
+                  hasUserEditedChoiceRef.current = true;
+                  setCutMarks(event.target.checked);
+                }}
               />
             </div>
           </div>

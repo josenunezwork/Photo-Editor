@@ -1,4 +1,4 @@
-import { CM, EXPORT_PAPERS, PRINT_PPI, type ExportPaper } from './quickPresets';
+import { CM, defaultExportPaper, EXPORT_PAPERS, PRINT_PPI, type ExportPaper } from './quickPresets';
 
 export type PrintPaperId = ExportPaper;
 export type PrintOrientation = 'portrait' | 'landscape';
@@ -11,6 +11,82 @@ export const PRINT_SOFT_DPI = 150;
 export const PRINT_MAX_DPI = PRINT_PPI;
 export const MM_PER_INCH = 25.4;
 export const MM_PER_CM = 10;
+/** `gimpshop:` prefix so Erase Local Data clears it without any extra wiring. */
+export const PRINT_LAST_USED_STORAGE_KEY = 'gimpshop:print-last-used:v1';
+
+/** Last print choices kept on this device; orientation still turns with each photo. */
+export interface PrintLastUsed {
+  readonly paper: PrintPaperId;
+  readonly mode: PrintFitMode;
+  readonly copies: PrintCopies;
+  readonly cutMarks: boolean;
+  readonly marginMm?: number;
+  readonly exactWidthMm?: number;
+  readonly unit?: PrintUnit;
+}
+
+/** First-time default on a fresh device: Letter in Letter regions, A4 elsewhere, Fit with its margin. */
+export function defaultPrintChoice(language?: string): PrintLastUsed {
+  return {
+    paper: defaultExportPaper(language),
+    mode: 'fit',
+    copies: 1,
+    cutMarks: false,
+  };
+}
+
+function parsePrintLastUsed(value: unknown): PrintLastUsed | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  if (typeof record.paper !== 'string' || !Object.hasOwn(EXPORT_PAPERS, record.paper)) return null;
+  if (record.mode !== 'fill' && record.mode !== 'fit' && record.mode !== 'exact') return null;
+  if (typeof record.copies !== 'number' || !PRINT_COPIES_OPTIONS.includes(record.copies as PrintCopies)) return null;
+  if (typeof record.cutMarks !== 'boolean') return null;
+
+  const marginMm = typeof record.marginMm === 'number' && Number.isFinite(record.marginMm) && record.marginMm >= 0 && record.marginMm <= 150
+    ? record.marginMm
+    : undefined;
+  const exactWidthMm = typeof record.exactWidthMm === 'number' && Number.isFinite(record.exactWidthMm) && record.exactWidthMm >= 5 && record.exactWidthMm <= 2000
+    ? record.exactWidthMm
+    : undefined;
+  const unit = record.unit === 'cm' || record.unit === 'in' ? record.unit : undefined;
+
+  return {
+    paper: record.paper as PrintPaperId,
+    mode: record.mode,
+    copies: record.copies as PrintCopies,
+    cutMarks: record.cutMarks,
+    ...(marginMm !== undefined ? { marginMm } : {}),
+    ...(exactWidthMm !== undefined ? { exactWidthMm } : {}),
+    ...(unit !== undefined ? { unit } : {}),
+  };
+}
+
+/** Reads the last print choice saved on this device, falling back cleanly to regional defaults when absent or invalid. */
+export function loadLastPrintChoice(language?: string): PrintLastUsed {
+  try {
+    const raw = localStorage.getItem(PRINT_LAST_USED_STORAGE_KEY);
+    if (raw) {
+      const parsed = parsePrintLastUsed(JSON.parse(raw));
+      if (parsed) return parsed;
+    }
+  } catch {
+    // Missing, corrupt, or blocked storage falls back cleanly to regional defaults.
+  }
+  return defaultPrintChoice(language);
+}
+
+/** Saves the person's print choice on this device. Returns false without throwing if storage is blocked. */
+export function saveLastPrintChoice(choice: PrintLastUsed): boolean {
+  const parsed = parsePrintLastUsed(choice);
+  if (!parsed) return false;
+  try {
+    localStorage.setItem(PRINT_LAST_USED_STORAGE_KEY, JSON.stringify(parsed));
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** A single photo placement on the sheet, in exact millimetres from the sheet's top-left corner. */
 export interface PrintCell {
@@ -393,17 +469,17 @@ export function formatPhysicalSize(widthMm: number, heightMm: number, unit: Prin
   return `${fmt(widthMm)} × ${fmt(heightMm)} ${unit}`;
 }
 
-/** Plain-language sharpness summary ("About 240 dots per inch, good") with a kind note below 150. */
+/** Plain-language sharpness summary, verdict first, warning kindly below 150 dots per inch. */
 export function printSharpnessCopy(effectiveDpi: number): { readonly text: string; readonly isSoft: boolean } {
   const shown = roundedPrintDpi(effectiveDpi);
-  if (effectiveDpi >= PRINT_MAX_DPI) {
-    return { text: `${PRINT_MAX_DPI.toString()} dots per inch, sharp`, isSoft: false };
+  if (effectiveDpi >= PRINT_MAX_DPI || shown >= PRINT_MAX_DPI) {
+    return { text: `Sharp at this size · ${PRINT_MAX_DPI.toString()} dots per inch`, isSoft: false };
   }
   if (effectiveDpi >= PRINT_SOFT_DPI) {
-    return { text: `About ${shown.toString()} dots per inch, good`, isSoft: false };
+    return { text: `Good at this size · about ${shown.toString()} dots per inch`, isSoft: false };
   }
   return {
-    text: `About ${shown.toString()} dots per inch — may look soft at this size. A smaller print will look sharper.`,
+    text: `Soft at this size · about ${shown.toString()} dots per inch. A smaller print looks sharper.`,
     isSoft: true,
   };
 }

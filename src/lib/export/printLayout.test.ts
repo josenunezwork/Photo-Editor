@@ -1,12 +1,18 @@
-import { describe, expect, it } from 'vitest';
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { EXPORT_PAPERS } from '@/lib/export/quickPresets';
 import {
   computePrintLayout,
   defaultPrintOrientation,
+  loadLastPrintChoice,
   paperSizeMm,
+  PRINT_LAST_USED_STORAGE_KEY,
   printSharpnessCopy,
+  saveLastPrintChoice,
 } from './printLayout';
+
+afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); });
 
 describe('printLayout', () => {
   it('uses the shared EXPORT_PAPERS list with all nine paper sizes at exact physical dimensions', () => {
@@ -89,7 +95,12 @@ describe('printLayout', () => {
     expect(layout.effectiveDpi).toBeLessThan(150);
     expect(layout.isSoft).toBe(true);
     expect(printSharpnessCopy(layout.effectiveDpi).isSoft).toBe(true);
-    expect(printSharpnessCopy(238)).toEqual({ text: 'About 240 dots per inch, good', isSoft: false });
+    expect(printSharpnessCopy(300)).toEqual({ text: 'Sharp at this size · 300 dots per inch', isSoft: false });
+    expect(printSharpnessCopy(192)).toEqual({ text: 'Good at this size · about 190 dots per inch', isSoft: false });
+    expect(printSharpnessCopy(62)).toEqual({
+      text: 'Soft at this size · about 60 dots per inch. A smaller print looks sharper.',
+      isSoft: true,
+    });
   });
 
   it('places exact-size copies with thin cut marks inside the sheet bounds', () => {
@@ -147,5 +158,28 @@ describe('printLayout', () => {
         }
       }
     }
+  });
+
+  it('defaults to Letter or A4 in Fit mode by region, remembers last choice on device, and survives corrupt or blocked storage', () => {
+    expect(loadLastPrintChoice('en-US')).toEqual({ paper: 'letter', mode: 'fit', copies: 1, cutMarks: false });
+    expect(loadLastPrintChoice('fr-CA')).toEqual({ paper: 'letter', mode: 'fit', copies: 1, cutMarks: false });
+    expect(loadLastPrintChoice('es-MX')).toEqual({ paper: 'letter', mode: 'fit', copies: 1, cutMarks: false });
+    expect(loadLastPrintChoice('fil-PH')).toEqual({ paper: 'letter', mode: 'fit', copies: 1, cutMarks: false });
+    expect(loadLastPrintChoice('en-GB')).toEqual({ paper: 'a4', mode: 'fit', copies: 1, cutMarks: false });
+    expect(loadLastPrintChoice('de-DE')).toEqual({ paper: 'a4', mode: 'fit', copies: 1, cutMarks: false });
+
+    const chosen = { paper: 'photo-5-7' as const, mode: 'fill' as const, copies: 4 as const, cutMarks: true, marginMm: 10, exactWidthMm: 120, unit: 'in' as const };
+    expect(saveLastPrintChoice(chosen)).toBe(true);
+    expect(loadLastPrintChoice('de-DE')).toEqual(chosen);
+
+    localStorage.setItem(PRINT_LAST_USED_STORAGE_KEY, '{');
+    expect(loadLastPrintChoice('de-DE')).toEqual({ paper: 'a4', mode: 'fit', copies: 1, cutMarks: false });
+
+    localStorage.setItem(PRINT_LAST_USED_STORAGE_KEY, JSON.stringify({ paper: 'unknown', mode: 'fit', copies: 1, cutMarks: false }));
+    expect(loadLastPrintChoice('en-US')).toEqual({ paper: 'letter', mode: 'fit', copies: 1, cutMarks: false });
+
+    vi.stubGlobal('localStorage', { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } });
+    expect(saveLastPrintChoice(chosen)).toBe(false);
+    expect(loadLastPrintChoice('es-CL')).toEqual({ paper: 'letter', mode: 'fit', copies: 1, cutMarks: false });
   });
 });

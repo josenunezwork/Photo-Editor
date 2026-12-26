@@ -27,6 +27,48 @@ export const EXPORT_PAPERS = {
   'photo-8-10': { name: '8 × 10 in', sides: [8, 10], perInch: 1 },
 } as const;
 export type ExportPaper = keyof typeof EXPORT_PAPERS;
+/**
+ * Territories that use US Letter paper (CLDR US-Letter set plus US territories and neighbouring Letter markets).
+ * Read only from `navigator.language` on this device — never asks a server.
+ */
+const LETTER_REGIONS = new Set([
+  'US', 'CA', 'MX', 'PH', 'CL', 'CO', 'VE',
+  'BZ', 'BO', 'CR', 'DO', 'GT', 'HN', 'NI', 'PA', 'PR', 'SV',
+  'AS', 'GU', 'MP', 'UM', 'VI',
+]);
+const ALL_EXPORT_PAPERS = Object.keys(EXPORT_PAPERS) as readonly ExportPaper[];
+const LETTER_FIRST_PAPERS: readonly ExportPaper[] = [
+  ...ALL_EXPORT_PAPERS.filter((paper) => EXPORT_PAPERS[paper].perInch === 1),
+  ...ALL_EXPORT_PAPERS.filter((paper) => EXPORT_PAPERS[paper].perInch === CM),
+];
+
+/** True when the browser language names a Letter-paper region (US, Canada, Mexico, Philippines, Chile, Colombia, Venezuela and smaller ones). */
+export function usesLetterPaper(
+  language: string | undefined = typeof navigator !== 'undefined' ? navigator.language : undefined,
+): boolean {
+  if (!language) return false;
+  const normalized = language.trim().replace(/_/g, '-');
+  if (!normalized) return false;
+  try {
+    const region = new Intl.Locale(normalized).region?.toUpperCase();
+    if (region) return LETTER_REGIONS.has(region);
+  } catch {
+    const match = /-([A-Za-z]{2})(?:$|[-])/u.exec(normalized);
+    if (match?.[1]) return LETTER_REGIONS.has(match[1].toUpperCase());
+  }
+  return false;
+}
+
+/** First-time default paper for this region: Letter in Letter regions, A4 everywhere else. */
+export function defaultExportPaper(language?: string): ExportPaper {
+  return usesLetterPaper(language) ? 'letter' : 'a4';
+}
+
+/** Paper ids ordered for the region: Letter and inch sizes first in Letter regions, metric sizes first elsewhere. */
+export function orderedExportPapers(language?: string): readonly ExportPaper[] {
+  return usesLetterPaper(language) ? LETTER_FIRST_PAPERS : ALL_EXPORT_PAPERS;
+}
+
 /** The size on paper written into a file: a fixed resolution, or the one that fills `paper`. */
 export interface ExportPrint { ppi: number; paper?: ExportPaper }
 
