@@ -1,38 +1,34 @@
 import {
-  useCallback, useEffect, useMemo, useRef, useState,
-  type DragEvent, type PointerEvent, type RefObject,
+  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  type PointerEvent, type RefObject,
 } from 'react';
-import { Check, Eye, ImagePlus, Layers, Redo2, Undo2, X } from 'lucide-react';
+import { Eye, Layers, Redo2, Undo2, X } from 'lucide-react';
 
 import type { GroupPhotoInput, GroupPhotoPick, PreviewSeamOutline } from '@/lib/combineGroup/combineGroupProtocol';
 import {
-  CombineGroupWorkerClient, type AlignedGroupResult, type CombineProgress,
+  CombineGroupWorkerClient, type AlignedGroupResult, type CombineProgress, type RenderedGroupTile,
 } from '@/lib/combineGroup/combineGroupWorkerClient';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { Dialog, Slider } from '@/ui/primitives';
-import { choiceCard } from '@/ui/primitives/choiceCard';
+import { Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
-import { openCombinedGroupDocument, rgbaToDataUrl } from './combineGroupDocument';
+import { CombineGroupInspector, type ShotDisplay, type SpotThumbItem } from './CombineGroupInspector';
+import {
+  CombineGroupPickStage, MAX_SHOTS, MIN_SHOTS, shortName, type ChosenPhoto,
+} from './CombineGroupPickStage';
+import {
+  basePointToRef, openCombinedGroupDocument, prepareGroupPhotoFile, refSpotToBase, rgbaToDataUrl,
+} from './combineGroupDocument';
 import { COMBINE_GROUP_COPY as COPY } from './combineGroupPhotosCopy';
 import { useDialogVisit } from './useDialogVisit';
 
 const PICK_WIDTH_CLASS = 'w-[min(680px,calc(100vw-32px))]';
 const EDIT_WIDTH_CLASS = 'w-[min(1100px,calc(100vw-32px))]';
-const PHOTO_ACCEPT = 'image/*,.avif,.heic,.heif,.hif,.tif,.tiff';
-const MAX_SHOTS = 5;
-const MIN_SHOTS = 2;
+const ACTUAL_TILE_MARGIN = 128;
+const ACTUAL_TILE_MAX_W = 1400;
+const ACTUAL_TILE_MAX_H = 1100;
 const EMPTY_EDIT: EditSnapshot = { baseIndex: 0, picks: [] };
-
-interface ChosenPhoto {
-  readonly id: string;
-  readonly name: string;
-  readonly url: string | null;
-  readonly file?: File;
-  readonly tabId?: string;
-}
 
 interface EditSnapshot {
   readonly baseIndex: number;
@@ -48,21 +44,6 @@ interface ActiveSpot {
   readonly radius: number;
 }
 
-interface SpotThumbItem {
-  readonly shotIndex: number;
-  readonly name: string;
-  readonly covered: boolean;
-  readonly url: string;
-}
-
-interface ShotDisplay {
-  readonly index: number;
-  readonly id: string;
-  readonly name: string;
-  readonly sameScene: boolean;
-  readonly thumbUrl: string;
-}
-
 type Phase =
   | { readonly kind: 'pick'; readonly notice: string | null }
   | { readonly kind: 'aligning'; readonly progress: CombineProgress }
@@ -70,13 +51,10 @@ type Phase =
     readonly kind: 'edit';
     readonly refWidth: number;
     readonly refHeight: number;
-    readonly previewWidth: number;
-    readonly previewHeight: number;
     readonly bestBaseIndex: number;
     readonly shots: readonly ShotDisplay[];
     readonly leftOutNames: readonly string[];
-  }
-  | { readonly kind: 'building'; readonly progress: CombineProgress };
+  };
 
 function readOpenTabPhotos(): readonly ChosenPhoto[] {
   const tabs = useDocumentTabsStore.getState().tabs.filter(({ session }) => session?.document);
@@ -86,11 +64,6 @@ function readOpenTabPhotos(): readonly ChosenPhoto[] {
     tabId: id,
     url: preview ?? null,
   }));
-}
-
-function shortName(name: string): string {
-  const dot = name.lastIndexOf('.');
-  return dot > 0 ? name.slice(0, dot) : name;
 }
 
 function isAbortError(error: unknown): boolean {
@@ -128,156 +101,6 @@ function WorkProgress({ progress }: { readonly progress: CombineProgress }) {
   );
 }
 
-/** Pick 2 to 5 shots from disk or open tabs. */
-function PickStage({
-  chooseRef,
-  notice,
-  onAddFiles,
-  onRemove,
-  onThumbError,
-  onToggleOpen,
-  openPhotos,
-  photos,
-}: {
-  readonly chooseRef: RefObject<HTMLButtonElement>;
-  readonly notice: string | null;
-  readonly onAddFiles: (files: readonly File[]) => void;
-  readonly onRemove: (id: string) => void;
-  readonly onThumbError: (id: string) => void;
-  readonly onToggleOpen: (photo: ChosenPhoto) => void;
-  readonly openPhotos: readonly ChosenPhoto[];
-  readonly photos: readonly ChosenPhoto[];
-}) {
-  const fileInput = useRef<HTMLInputElement>(null);
-  const [dragging, setDragging] = useState(false);
-
-  const openPicker = () => fileInput.current?.click();
-  const handleDrop = (event: DragEvent) => {
-    event.preventDefault();
-    setDragging(false);
-    onAddFiles(Array.from(event.dataTransfer.files));
-  };
-
-  return (
-    <div className="space-y-4">
-      <p className="text-[13px] leading-5 text-secondary">{COPY.pickIntro}</p>
-
-      {notice ? (
-        <div className="rounded-floating bg-danger-surface px-3.5 py-2.5 text-[12px] leading-4 text-primary" role="alert">
-          {notice}
-        </div>
-      ) : null}
-
-      <div
-        className={
-          'rounded-floating bg-control-fill p-4 transition-colors duration-[var(--mo-hover)] ease-pro '
-          + (dragging ? 'outline outline-2 outline-offset-1 outline-[var(--ask)]' : 'shadow-[inset_0_0_0_1px_var(--control-hairline)]')
-        }
-        onDragLeave={() => setDragging(false)}
-        onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
-        onDrop={handleDrop}
-      >
-        {photos.length === 0 ? (
-          <div className="flex min-h-[180px] flex-col items-center justify-center gap-3 text-center">
-            <div className="grid h-10 w-10 place-items-center rounded-full bg-control-fill text-secondary">
-              <ImagePlus aria-hidden size={20} />
-            </div>
-            <div className="text-[13px] text-secondary">{COPY.dropPrompt}</div>
-            <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={openPicker} ref={chooseRef} type="button">
-              {COPY.choosePhotos}
-            </button>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <div className="grid grid-cols-5 gap-2.5">
-              {photos.map((photo) => (
-                <div className="group relative flex flex-col gap-1.5" key={photo.id}>
-                  <div className="relative aspect-square w-full overflow-hidden rounded bg-elevated shadow-[0_0_0_1px_var(--control-hairline)]">
-                    {photo.url ? (
-                      <img alt="" className="block h-full w-full object-cover" draggable={false} onError={() => onThumbError(photo.id)} src={photo.url} />
-                    ) : (
-                      <span className="grid h-full w-full place-items-center px-2 text-center text-[11px] text-secondary">
-                        {shortName(photo.name)}
-                      </span>
-                    )}
-                    <button
-                      aria-label={COPY.removePhoto(photo.name)}
-                      className="focus-ring absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-elevated text-primary opacity-90 shadow-floating transition-opacity duration-[var(--mo-hover)] ease-pro hover:opacity-100"
-                      onClick={() => onRemove(photo.id)}
-                      type="button"
-                    >
-                      <X aria-hidden size={12} />
-                    </button>
-                  </div>
-                  <span className="truncate text-[11px] text-secondary" title={photo.name}>{shortName(photo.name)}</span>
-                </div>
-              ))}
-              {photos.length < MAX_SHOTS ? (
-                <button
-                  aria-label={COPY.addMore}
-                  className="focus-ring flex aspect-square w-full flex-col items-center justify-center gap-1 rounded bg-control-fill text-secondary transition-colors duration-[var(--mo-hover)] ease-pro hover:bg-control-fill-hover hover:text-primary"
-                  onClick={openPicker}
-                  ref={chooseRef}
-                  type="button"
-                >
-                  <ImagePlus aria-hidden size={18} />
-                  <span className="text-[11px]">{COPY.addMore}</span>
-                </button>
-              ) : null}
-            </div>
-            {photos.length < MIN_SHOTS ? (
-              <div className="text-[12px] text-secondary">{COPY.needMore}</div>
-            ) : null}
-          </div>
-        )}
-        <input
-          accept={PHOTO_ACCEPT}
-          aria-label={COPY.choosePhotos}
-          className="hidden"
-          data-combine-group-input=""
-          multiple
-          onChange={(event) => { onAddFiles(Array.from(event.target.files ?? [])); event.target.value = ''; }}
-          ref={fileInput}
-          tabIndex={-1}
-          type="file"
-        />
-      </div>
-
-      {openPhotos.length > 0 ? (
-        <div className="space-y-1.5">
-          <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.openPhotos}</div>
-          <div className="flex flex-wrap gap-2" role="group" aria-label={COPY.openPhotos}>
-            {openPhotos.map((photo) => {
-              const selected = photos.some((p) => p.id === photo.id);
-              return (
-                <button
-                  aria-label={photo.name}
-                  aria-pressed={selected}
-                  className={
-                    'focus-ring relative h-11 w-11 overflow-hidden rounded bg-control-fill transition-opacity duration-[var(--mo-hover)] ease-pro '
-                    + (selected ? 'shadow-[0_0_0_1.5px_var(--accent)]' : 'opacity-70 hover:opacity-100')
-                  }
-                  key={photo.id}
-                  onClick={() => onToggleOpen(photo)}
-                  title={photo.name}
-                  type="button"
-                >
-                  {photo.url ? <img alt="" className="block h-full w-full object-cover" draggable={false} src={photo.url} /> : null}
-                  {selected ? (
-                    <span aria-hidden="true" className="absolute bottom-0.5 right-0.5 grid h-3.5 w-3.5 place-items-center rounded-full bg-elevated text-primary">
-                      <Check size={10} strokeWidth={3} />
-                    </span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 /** Main Combine Group Photos body, re-keyed per dialog visit. */
 function CombineGroupBody({
   chooseRef,
@@ -302,6 +125,8 @@ function CombineGroupBody({
 }) {
   const actions = useCanvasActions();
   const [phase, setPhase] = useState<Phase>({ kind: 'pick', notice: null });
+  const [buildingProgress, setBuildingProgress] = useState<CombineProgress | null>(null);
+  const [editNotice, setEditNotice] = useState<string | null>(null);
   const [photos, setPhotos] = useState<readonly ChosenPhoto[]>([]);
   const [history, setHistory] = useState<readonly EditSnapshot[]>([{ baseIndex: 0, picks: [] }]);
   const [historyIdx, setHistoryIdx] = useState(0);
@@ -312,31 +137,70 @@ function CombineGroupBody({
   const [zoomMode, setZoomMode] = useState<'fit' | 'actual'>('fit');
   const [showingOriginal, setShowingOriginal] = useState(false);
   const [showingGuides, setShowingGuides] = useState(true);
+  const [actualTileBox, setActualTileBox] = useState<{
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  } | null>(null);
 
-  const clientRef = useRef<CombineGroupWorkerClient | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
-  const blobUrlsRef = useRef<Set<string>>(new Set());
-  const previewCanvasRef = useRef<HTMLCanvasElement>(null);
-  const stageRef = useRef<HTMLDivElement>(null);
-  const previewRgbaRef = useRef<{ readonly width: number; readonly height: number; readonly rgba: Uint8Array } | null>(null);
-  const originalRgbaRef = useRef<{ readonly width: number; readonly height: number; readonly rgba: Uint8Array } | null>(null);
-  const showingOriginalRef = useRef(false);
-  showingOriginalRef.current = showingOriginal;
-  const dragPanRef = useRef<{ x: number; y: number; scrollLeft: number; scrollTop: number; moved: boolean } | null>(null);
-  const pickSeqRef = useRef(1);
-  const renderInFlightRef = useRef(false);
-  const pendingRenderRef = useRef<EditSnapshot | null>(null);
-  const sampleInFlightRef = useRef(false);
-  const pendingSampleRef = useRef<ActiveSpot | null>(null);
-  const renderedBaseIndexRef = useRef<number | null>(null);
-
+  const isBuilding = buildingProgress !== null;
   const currentEdit = history[historyIdx] ?? EMPTY_EDIT;
   const canUndo = historyIdx > 0;
   const canRedo = historyIdx + 1 < history.length;
 
+  const clientRef = useRef<CombineGroupWorkerClient | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const blobUrlsRef = useRef<Set<string>>(new Set());
+  const photosRef = useRef<readonly ChosenPhoto[]>(photos);
+  photosRef.current = photos;
+  const phaseRef = useRef<Phase>(phase);
+  phaseRef.current = phase;
+  const currentEditRef = useRef<EditSnapshot>(currentEdit);
+  currentEditRef.current = currentEdit;
+  const zoomModeRef = useRef<'fit' | 'actual'>(zoomMode);
+  zoomModeRef.current = zoomMode;
+  const isBuildingRef = useRef(isBuilding);
+  isBuildingRef.current = isBuilding;
+  const previewCanvasRef = useRef<HTMLCanvasElement>(null);
+  const actualTileCanvasRef = useRef<HTMLCanvasElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const previewRgbaRef = useRef<{ readonly width: number; readonly height: number; readonly rgba: Uint8Array } | null>(null);
+  const originalRgbaRef = useRef<{ readonly width: number; readonly height: number; readonly rgba: Uint8Array } | null>(null);
+  const actualTileDataRef = useRef<{ readonly edit: EditSnapshot; readonly tile: RenderedGroupTile } | null>(null);
+  const showingOriginalRef = useRef(false);
+  showingOriginalRef.current = showingOriginal;
+  const dragPanRef = useRef<{
+    pointerId: number;
+    x: number;
+    y: number;
+    scrollLeft: number;
+    scrollTop: number;
+    moved: boolean;
+  } | null>(null);
+  const pickSeqRef = useRef(1);
+  const renderInFlightRef = useRef(false);
+  const pendingRenderRef = useRef<EditSnapshot | null>(null);
+  const sampleInFlightRef = useRef(false);
+  const pendingSampleRef = useRef<{ readonly baseIndex: number; readonly spot: ActiveSpot } | null>(null);
+  const tileInFlightRef = useRef(false);
+  const pendingTileReqRef = useRef<{
+    readonly edit: EditSnapshot;
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  } | null>(null);
+  const tileTimerRef = useRef<number | null>(null);
+  const renderedBaseIndexRef = useRef<number | null>(null);
+
   useEffect(() => {
     const urls = blobUrlsRef.current;
     return () => {
+      if (tileTimerRef.current !== null) {
+        window.clearTimeout(tileTimerRef.current);
+        tileTimerRef.current = null;
+      }
       abortRef.current?.abort();
       clientRef.current?.dispose();
       for (const url of urls) URL.revokeObjectURL(url);
@@ -345,6 +209,10 @@ function CombineGroupBody({
 
   useEffect(() => {
     if (!open) {
+      if (tileTimerRef.current !== null) {
+        window.clearTimeout(tileTimerRef.current);
+        tileTimerRef.current = null;
+      }
       abortRef.current?.abort();
       abortRef.current = null;
       clientRef.current?.dispose();
@@ -353,25 +221,27 @@ function CombineGroupBody({
   }, [open]);
 
   useEffect(() => {
-    const wide = phase.kind === 'edit' || phase.kind === 'building';
-    const busy = phase.kind === 'aligning' || phase.kind === 'building';
+    const wide = phase.kind === 'edit';
+    const busy = phase.kind === 'aligning' || isBuilding;
     onPhaseChange(wide, busy);
     if (phase.kind === 'pick') onSubtitle(COPY.subtitlePick(photos.length));
     else if (phase.kind === 'aligning') onSubtitle(COPY.aligning);
-    else if (phase.kind === 'building') onSubtitle(COPY.creatingPhoto);
+    else if (isBuilding) onSubtitle(COPY.creatingPhoto);
     else onSubtitle(COPY.subtitleEdit(phase.shots.filter((s) => s.sameScene).length, currentEdit.picks.length));
-  }, [currentEdit.picks.length, onPhaseChange, onSubtitle, phase, photos.length]);
+  }, [currentEdit.picks.length, isBuilding, onPhaseChange, onSubtitle, phase, photos.length]);
 
   useEffect(() => {
-    onActiveSpotChange(phase.kind === 'edit' && activeSpot !== null);
-  }, [activeSpot, onActiveSpotChange, phase.kind]);
+    onActiveSpotChange(phase.kind === 'edit' && !isBuilding && activeSpot !== null);
+  }, [activeSpot, isBuilding, onActiveSpotChange, phase.kind]);
 
   const pushSnapshot = useCallback((next: EditSnapshot) => {
+    setEditNotice(null);
     setHistory((prev) => [...prev.slice(0, historyIdx + 1), next]);
     setHistoryIdx((idx) => idx + 1);
   }, [historyIdx]);
 
   const syncSpotAfterJump = useCallback((target: EditSnapshot | undefined) => {
+    setEditNotice(null);
     setActiveSpot((cur) => {
       if (!cur?.pickId || !target) return null;
       const kept = target.picks.find((p) => p.id === cur.pickId);
@@ -396,7 +266,7 @@ function CombineGroupBody({
 
   // Support Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, and Escape (dismiss spot chooser before closing the dialog).
   useEffect(() => {
-    if (phase.kind !== 'edit') return undefined;
+    if (phase.kind !== 'edit' || isBuilding) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && activeSpot) {
         event.preventDefault();
@@ -415,68 +285,112 @@ function CombineGroupBody({
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [activeSpot, canRedo, canUndo, phase.kind, redo, undo]);
+  }, [activeSpot, canRedo, canUndo, isBuilding, phase.kind, redo, undo]);
 
   const addFiles = useCallback((files: readonly File[]) => {
-    const valid = files.filter((file) => file.type.startsWith('image/') || /\.(?:avif|heic|heif|hif|tiff?|jpe?g|png|webp)$/iu.test(file.name));
+    const valid = files.filter((file) => (
+      file.type.startsWith('image/')
+      || /\.(?:avif|heic|heif|hif|dng|nef|arw|tiff?|jpe?g|png|webp)$/iu.test(file.name)
+    ));
     if (valid.length === 0) return;
-    let clipped = false;
-    setPhotos((prev) => {
-      const room = Math.max(0, MAX_SHOTS - prev.length);
-      if (valid.length > room) clipped = true;
-      const take = valid.slice(0, room).map((file): ChosenPhoto => {
-        const url = URL.createObjectURL(file);
-        blobUrlsRef.current.add(url);
-        return { id: url, name: file.name, url, file };
-      });
-      return [...prev, ...take];
+    const prev = photosRef.current;
+    const room = Math.max(0, MAX_SHOTS - prev.length);
+    const clipped = valid.length > room;
+    const take = valid.slice(0, room).map((file): ChosenPhoto => {
+      const url = URL.createObjectURL(file);
+      blobUrlsRef.current.add(url);
+      return { id: url, name: file.name, url, file };
     });
+    if (take.length > 0) {
+      const next = [...prev, ...take];
+      photosRef.current = next;
+      setPhotos(next);
+    }
     if (clipped) setPhase({ kind: 'pick', notice: COPY.maxFive });
     else setPhase((cur) => (cur.kind === 'pick' && cur.notice ? { kind: 'pick', notice: null } : cur));
   }, []);
 
   const removePhoto = useCallback((id: string) => {
-    setPhotos((prev) => prev.filter((p) => p.id !== id));
+    const next = photosRef.current.filter((p) => p.id !== id);
+    photosRef.current = next;
+    setPhotos(next);
+    setPhase((cur) => (cur.kind === 'pick' && cur.notice === COPY.maxFive ? { kind: 'pick', notice: null } : cur));
   }, []);
 
   const clearBrokenThumb = useCallback((id: string) => {
-    setPhotos((prev) => prev.map((p) => (p.id === id ? { ...p, url: null } : p)));
+    const next = photosRef.current.map((p) => (p.id === id ? { ...p, url: null } : p));
+    photosRef.current = next;
+    setPhotos(next);
   }, []);
 
   const toggleOpenPhoto = useCallback((photo: ChosenPhoto) => {
-    setPhotos((prev) => {
-      if (prev.some((p) => p.id === photo.id)) return prev.filter((p) => p.id !== photo.id);
-      if (prev.length >= MAX_SHOTS) return prev;
-      return [...prev, photo];
-    });
+    const prev = photosRef.current;
+    if (prev.some((p) => p.id === photo.id)) {
+      const next = prev.filter((p) => p.id !== photo.id);
+      photosRef.current = next;
+      setPhotos(next);
+      setPhase((cur) => (cur.kind === 'pick' && cur.notice === COPY.maxFive ? { kind: 'pick', notice: null } : cur));
+      return;
+    }
+    if (prev.length >= MAX_SHOTS) {
+      setPhase({ kind: 'pick', notice: COPY.maxFive });
+      return;
+    }
+    const next = [...prev, photo];
+    photosRef.current = next;
+    setPhotos(next);
+    setPhase((cur) => (cur.kind === 'pick' && cur.notice ? { kind: 'pick', notice: null } : cur));
   }, []);
 
   const cancelWork = useCallback(() => {
+    if (tileTimerRef.current !== null) {
+      window.clearTimeout(tileTimerRef.current);
+      tileTimerRef.current = null;
+    }
     abortRef.current?.abort();
     abortRef.current = null;
     clientRef.current?.dispose();
     clientRef.current = null;
+    setBuildingProgress(null);
     onCancel();
   }, [onCancel]);
 
   const startAlign = useCallback(async () => {
-    if (photos.length < MIN_SHOTS) return;
+    const chosen = photosRef.current;
+    if (chosen.length < MIN_SHOTS) return;
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    setPhase({ kind: 'aligning', progress: { fraction: 0.04, step: COPY.aligning } });
+    setBuildingProgress(null);
+    setEditNotice(null);
+    setPhase({ kind: 'aligning', progress: { fraction: 0.04, step: COPY.preparingPhoto(1, chosen.length) } });
 
     try {
       const inputs: GroupPhotoInput[] = [];
-      for (const p of photos) {
+      for (let i = 0; i < chosen.length; i += 1) {
+        const p = chosen[i]!;
         if (controller.signal.aborted) return;
+        setPhase({
+          kind: 'aligning',
+          progress: {
+            fraction: 0.04 + (i / chosen.length) * 0.16,
+            step: COPY.preparingPhoto(i + 1, chosen.length),
+          },
+        });
         if (p.file) {
-          inputs.push({ id: p.id, name: p.name, file: p.file });
+          const readyFile = await prepareGroupPhotoFile(p.file, controller.signal);
+          if (controller.signal.aborted) return;
+          inputs.push({ id: p.id, name: p.name, file: readyFile });
         } else if (p.tabId && actions?.photoLayouts) {
           // Read open tabs one at a time so a skipped tab can never pair another tab's pixels with the wrong name.
           const read = await actions.photoLayouts.readPhotos([p.tabId]);
+          if (controller.signal.aborted) return;
           const file = read.files[0];
-          if (file) inputs.push({ id: p.id, name: p.name, file });
+          if (file) {
+            const readyFile = await prepareGroupPhotoFile(file, controller.signal);
+            if (controller.signal.aborted) return;
+            inputs.push({ id: p.id, name: p.name, file: readyFile });
+          }
         }
       }
       if (controller.signal.aborted) return;
@@ -490,7 +404,12 @@ function CombineGroupBody({
       clientRef.current = client;
 
       const result: AlignedGroupResult = await client.align(inputs, controller.signal, (progress) => {
-        if (!controller.signal.aborted) setPhase({ kind: 'aligning', progress });
+        if (!controller.signal.aborted) {
+          setPhase({
+            kind: 'aligning',
+            progress: { fraction: 0.2 + progress.fraction * 0.8, step: progress.step },
+          });
+        }
       });
       if (controller.signal.aborted) return;
 
@@ -505,6 +424,11 @@ function CombineGroupBody({
         index: shot.index,
         id: shot.id,
         name: shot.name,
+        width: shot.width,
+        height: shot.height,
+        previewWidth: shot.previewWidth,
+        previewHeight: shot.previewHeight,
+        transform: shot.transform,
         sameScene: shot.sameScene,
         thumbUrl: rgbaToDataUrl(shot.thumbRgba, shot.thumbWidth, shot.thumbHeight),
       }));
@@ -513,6 +437,7 @@ function CombineGroupBody({
       const baseFrame = { width: result.previewWidth, height: result.previewHeight, rgba: result.previewRgba };
       originalRgbaRef.current = baseFrame;
       previewRgbaRef.current = baseFrame;
+      actualTileDataRef.current = null;
       renderedBaseIndexRef.current = result.bestBaseIndex;
       const initialEdit: EditSnapshot = { baseIndex: result.bestBaseIndex, picks: [] };
       // Skip redundant worker re-render right after align already delivered the initial base preview.
@@ -521,26 +446,27 @@ function CombineGroupBody({
       pendingRenderRef.current = null;
       sampleInFlightRef.current = false;
       pendingSampleRef.current = null;
+      tileInFlightRef.current = false;
+      pendingTileReqRef.current = null;
       setHistory([initialEdit]);
       setHistoryIdx(0);
       setActiveSpot(null);
       setSpotThumbs([]);
       setOutlines([]);
       setPickThumbs({});
+      setActualTileBox(null);
       setZoomMode('fit');
       setShowingOriginal(false);
       setPhase({
         kind: 'edit',
         refWidth: result.refWidth,
         refHeight: result.refHeight,
-        previewWidth: result.previewWidth,
-        previewHeight: result.previewHeight,
         bestBaseIndex: result.bestBaseIndex,
         shots,
         leftOutNames,
       });
     } catch (error) {
-      if (isAbortError(error)) return;
+      if (controller.signal.aborted || isAbortError(error)) return;
       clientRef.current?.dispose();
       clientRef.current = null;
       setPhase({
@@ -548,18 +474,29 @@ function CombineGroupBody({
         notice: error instanceof Error ? error.message : 'Could not line up these photos.',
       });
     }
-  }, [actions, photos]);
+  }, [actions]);
 
-  // Paint the live or original preview onto the canvas whenever phase or toggle changes.
+  // Paint the live or original preview onto the canvas whenever edit mounts, toggles, or returns from building.
   const paintCurrentCanvas = useCallback((showOrig: boolean) => {
     const canvas = previewCanvasRef.current;
     const frame = showOrig ? originalRgbaRef.current : previewRgbaRef.current;
     if (canvas && frame) drawRgbaToCanvas(canvas, frame.rgba, frame.width, frame.height);
   }, []);
 
-  useEffect(() => {
-    if (phase.kind === 'edit') paintCurrentCanvas(showingOriginal);
-  }, [paintCurrentCanvas, phase.kind, showingOriginal]);
+  const paintActualTile = useCallback((showOrig: boolean) => {
+    const canvas = actualTileCanvasRef.current;
+    const entry = actualTileDataRef.current;
+    if (!canvas || !entry) return;
+    const bytes = showOrig ? (entry.tile.originalRgba ?? entry.tile.rgba) : entry.tile.rgba;
+    drawRgbaToCanvas(canvas, bytes, entry.tile.width, entry.tile.height);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (phase.kind === 'edit' && !isBuilding) {
+      paintCurrentCanvas(showingOriginal);
+      paintActualTile(showingOriginal);
+    }
+  }, [actualTileBox, isBuilding, paintActualTile, paintCurrentCanvas, phase.kind, showingOriginal]);
 
   // Coalesce preview renders (latest-wins, 1 in flight) so dragging Area size never floods the worker queue.
   const lastRenderedRef = useRef<EditSnapshot | null>(null);
@@ -611,12 +548,12 @@ function CombineGroupBody({
   // Coalesce spot thumbnail sampling (latest-wins, 1 in flight) while sliding Area size.
   const drainSampleQueue = useCallback(() => {
     if (sampleInFlightRef.current) return;
-    const spot = pendingSampleRef.current;
+    const job = pendingSampleRef.current;
     const client = clientRef.current;
-    if (!spot || !client) return;
+    if (!job || !client) return;
     pendingSampleRef.current = null;
     sampleInFlightRef.current = true;
-    void client.sampleSpot(spot.cx, spot.cy, spot.radius).then((samples) => {
+    void client.sampleSpot(job.baseIndex, job.spot.cx, job.spot.cy, job.spot.radius).then((samples) => {
       if (clientRef.current !== client) return;
       setSpotThumbs(samples.map((s) => ({
         shotIndex: s.shotIndex,
@@ -635,43 +572,150 @@ function CombineGroupBody({
       pendingSampleRef.current = null;
       return;
     }
-    pendingSampleRef.current = activeSpot;
+    pendingSampleRef.current = { baseIndex: currentEdit.baseIndex, spot: activeSpot };
     drainSampleQueue();
-  }, [activeSpot, drainSampleQueue, phase.kind]);
+  }, [activeSpot, currentEdit.baseIndex, drainSampleQueue, phase.kind]);
 
-  /** Scrolls the 100% stage so the given reference-pixel point lands in the center of the view. */
-  const centerStageOn = useCallback((refX: number, refY: number, refW: number, refH: number, prevW: number, prevH: number) => {
-    requestAnimationFrame(() => {
-      const stage = stageRef.current;
-      if (!stage) return;
-      const px = (refX / refW) * prevW;
-      const py = (refY / refH) * prevH;
-      stage.scrollLeft = Math.max(0, Math.round(px - stage.clientWidth * 0.5));
-      stage.scrollTop = Math.max(0, Math.round(py - stage.clientHeight * 0.5));
+  // Coalesce true 1:1 full-resolution viewport tile renders (latest-wins, 1 in flight) in 100% zoom mode.
+  const drainTileQueue = useCallback(() => {
+    if (tileInFlightRef.current) return;
+    const req = pendingTileReqRef.current;
+    const client = clientRef.current;
+    if (!req || !client) return;
+    pendingTileReqRef.current = null;
+    tileInFlightRef.current = true;
+    void client.renderTile(req.edit.baseIndex, req.edit.picks, {
+      x: req.x,
+      y: req.y,
+      width: req.width,
+      height: req.height,
+    }).then((tile) => {
+      if (
+        clientRef.current !== client
+        || zoomModeRef.current !== 'actual'
+        || currentEditRef.current !== req.edit
+      ) return;
+      actualTileDataRef.current = { edit: req.edit, tile };
+      setActualTileBox({ x: tile.x, y: tile.y, width: tile.width, height: tile.height });
+    }, () => undefined).finally(() => {
+      tileInFlightRef.current = false;
+      if (pendingTileReqRef.current) drainTileQueue();
     });
   }, []);
 
+  const requestActualTileNow = useCallback(() => {
+    const curPhase = phaseRef.current;
+    const stage = stageRef.current;
+    if (curPhase.kind !== 'edit' || isBuildingRef.current || zoomModeRef.current !== 'actual' || !stage) return;
+    const edit = currentEditRef.current;
+    const baseShot = curPhase.shots[edit.baseIndex];
+    if (!baseShot || (baseShot.width <= baseShot.previewWidth && baseShot.height <= baseShot.previewHeight)) {
+      return;
+    }
+    const viewW = Math.max(1, stage.clientWidth);
+    const viewH = Math.max(1, stage.clientHeight);
+    const scrollL = stage.scrollLeft;
+    const scrollT = stage.scrollTop;
+
+    // Reuse the existing 1:1 tile if it matches the current edit and still covers the visible viewport.
+    const existing = actualTileDataRef.current;
+    if (
+      existing
+      && existing.edit === edit
+      && existing.tile.x <= scrollL
+      && existing.tile.y <= scrollT
+      && existing.tile.x + existing.tile.width >= Math.min(baseShot.width, scrollL + viewW)
+      && existing.tile.y + existing.tile.height >= Math.min(baseShot.height, scrollT + viewH)
+    ) {
+      return;
+    }
+
+    const x0 = Math.max(0, Math.floor(scrollL) - ACTUAL_TILE_MARGIN);
+    const y0 = Math.max(0, Math.floor(scrollT) - ACTUAL_TILE_MARGIN);
+    const x1 = Math.min(baseShot.width, Math.ceil(scrollL + viewW) + ACTUAL_TILE_MARGIN);
+    const y1 = Math.min(baseShot.height, Math.ceil(scrollT + viewH) + ACTUAL_TILE_MARGIN);
+    const width = Math.min(ACTUAL_TILE_MAX_W, Math.max(0, x1 - x0));
+    const height = Math.min(ACTUAL_TILE_MAX_H, Math.max(0, y1 - y0));
+    if (width < 1 || height < 1) return;
+
+    pendingTileReqRef.current = { edit, x: x0, y: y0, width, height };
+    drainTileQueue();
+  }, [drainTileQueue]);
+
+  const scheduleActualTile = useCallback((delayMs = 140) => {
+    if (tileTimerRef.current !== null) {
+      window.clearTimeout(tileTimerRef.current);
+      tileTimerRef.current = null;
+    }
+    if (delayMs <= 0) {
+      requestActualTileNow();
+      return;
+    }
+    tileTimerRef.current = window.setTimeout(() => {
+      tileTimerRef.current = null;
+      requestActualTileNow();
+    }, delayMs);
+  }, [requestActualTileNow]);
+
+  useEffect(() => {
+    if (phase.kind !== 'edit' || isBuilding || zoomMode !== 'actual') {
+      if (tileTimerRef.current !== null) {
+        window.clearTimeout(tileTimerRef.current);
+        tileTimerRef.current = null;
+      }
+      pendingTileReqRef.current = null;
+      if (zoomMode !== 'actual') {
+        actualTileDataRef.current = null;
+        setActualTileBox(null);
+      }
+      return;
+    }
+    // Hide stale 1:1 tile whenever the edit snapshot changed so live preview updates show right away.
+    if (actualTileDataRef.current && actualTileDataRef.current.edit !== currentEdit) {
+      actualTileDataRef.current = null;
+      setActualTileBox(null);
+    }
+    scheduleActualTile(actualTileDataRef.current ? 0 : 120);
+  }, [currentEdit, isBuilding, phase.kind, scheduleActualTile, zoomMode]);
+
+  /** Scrolls the 100% stage so the given base-shot full-res pixel lands in the center of the view. */
+  const centerStageOn = useCallback((baseX: number, baseY: number) => {
+    requestAnimationFrame(() => {
+      const stage = stageRef.current;
+      if (!stage) return;
+      stage.scrollLeft = Math.max(0, Math.round(baseX - stage.clientWidth * 0.5));
+      stage.scrollTop = Math.max(0, Math.round(baseY - stage.clientHeight * 0.5));
+      scheduleActualTile(0);
+    });
+  }, [scheduleActualTile]);
+
   const handlePhotoClick = useCallback((clientX: number, clientY: number) => {
     if (phase.kind !== 'edit') return;
+    const baseShot = phase.shots[currentEdit.baseIndex] ?? phase.shots[phase.bestBaseIndex];
     const canvas = previewCanvasRef.current;
-    if (!canvas) return;
+    if (!canvas || !baseShot) return;
     const box = canvas.getBoundingClientRect();
     if (box.width <= 0 || box.height <= 0) return;
     const nx = Math.max(0, Math.min(1, (clientX - box.left) / box.width));
     const ny = Math.max(0, Math.min(1, (clientY - box.top) / box.height));
-    const cx = nx * phase.refWidth;
-    const cy = ny * phase.refHeight;
+    const bx = nx * baseShot.width;
+    const by = ny * baseShot.height;
+    setEditNotice(null);
 
     // Clicking near an existing pick re-opens that pick for adjustment or switching.
-    const existing = currentEdit.picks.find((p) => Math.hypot(p.cx - cx, p.cy - cy) <= Math.max(p.radius * 0.65, Math.min(phase.refWidth, phase.refHeight) * 0.04));
+    const existing = currentEdit.picks.find((p) => {
+      const pb = refSpotToBase(p.cx, p.cy, p.radius, baseShot.transform, phase.refWidth, phase.refHeight, baseShot.width, baseShot.height);
+      return Math.hypot(pb.x - bx, pb.y - by) <= Math.max(pb.radius * 0.65, Math.min(baseShot.width, baseShot.height) * 0.04);
+    });
     if (existing) {
       setActiveSpot({ pickId: existing.id, cx: existing.cx, cy: existing.cy, radius: existing.radius });
       return;
     }
 
-    const defaultRadius = Math.round(Math.min(phase.refWidth, phase.refHeight) * 0.1);
-    setActiveSpot({ pickId: null, cx, cy, radius: defaultRadius });
-  }, [currentEdit.picks, phase]);
+    const mappedRef = basePointToRef(bx, by, baseShot.transform, baseShot.width, baseShot.height, phase.refWidth, phase.refHeight);
+    const defaultRadiusInRef = Math.round((Math.min(baseShot.width, baseShot.height) * 0.1) / (mappedRef.scale || 1));
+    setActiveSpot({ pickId: null, cx: mappedRef.x, cy: mappedRef.y, radius: defaultRadiusInRef });
+  }, [currentEdit.baseIndex, currentEdit.picks, phase]);
 
   const chooseShotForActiveSpot = useCallback((shotIndex: number, thumbUrl: string) => {
     if (!activeSpot) return;
@@ -748,29 +792,45 @@ function CombineGroupBody({
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    setPhase({ kind: 'building', progress: { fraction: 0.04, step: COPY.creatingPhoto } });
+    setEditNotice(null);
+    setBuildingProgress({ fraction: 0.04, step: COPY.creatingPhoto });
 
     try {
       const built = await client.buildFullRes(currentEdit.baseIndex, currentEdit.picks, controller.signal, (p) => {
         if (!controller.signal.aborted) {
-          setPhase({ kind: 'building', progress: { fraction: p.fraction * 0.65, step: p.step } });
+          setBuildingProgress({ fraction: p.fraction * 0.65, step: p.step });
         }
       });
       if (controller.signal.aborted) return;
 
-      await openCombinedGroupDocument(built, actions, controller.signal, (fraction, step) => {
+      const opened = await openCombinedGroupDocument(built, actions, controller.signal, (fraction, step) => {
         if (!controller.signal.aborted) {
-          setPhase({ kind: 'building', progress: { fraction: 0.65 + fraction * 0.35, step } });
+          setBuildingProgress({ fraction: 0.65 + fraction * 0.35, step });
         }
       });
       if (controller.signal.aborted) return;
+      if (!opened) {
+        // The editor refused opening a new tab (tab limit, active canvas edit, or busy) and already toasted the reason.
+        setBuildingProgress(null);
+        return;
+      }
       client.dispose();
       clientRef.current = null;
+      setBuildingProgress(null);
       onDone();
     } catch (error) {
-      if (isAbortError(error)) return;
-      actions.showToast?.(error instanceof Error ? error.message : COPY.installFailed, 'error');
-      setPhase({ kind: 'pick', notice: error instanceof Error ? error.message : COPY.installFailed });
+      if (controller.signal.aborted || isAbortError(error)) return;
+      const message = error instanceof Error ? error.message : COPY.installFailed;
+      setBuildingProgress(null);
+      actions.showToast?.(message, 'error');
+      if (clientRef.current?.isAlive) {
+        // Keep the aligned session, worker, and taken parts intact so the person can adjust and retry.
+        setEditNotice(message);
+      } else {
+        clientRef.current?.dispose();
+        clientRef.current = null;
+        setPhase({ kind: 'pick', notice: message });
+      }
     }
   }, [actions, currentEdit.baseIndex, currentEdit.picks, onDone, phase.kind]);
 
@@ -790,7 +850,7 @@ function CombineGroupBody({
           </button>
         </>,
       );
-    } else if (phase.kind === 'aligning' || phase.kind === 'building') {
+    } else if (phase.kind === 'aligning' || isBuilding) {
       registerFooter(
         <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={cancelWork} type="button">{COPY.cancel}</button>,
       );
@@ -803,6 +863,9 @@ function CombineGroupBody({
               onClick={() => {
                 clientRef.current?.dispose();
                 clientRef.current = null;
+                setEditNotice(null);
+                setActualTileBox(null);
+                actualTileDataRef.current = null;
                 setPhase({ kind: 'pick', notice: null });
               }}
               type="button"
@@ -841,11 +904,11 @@ function CombineGroupBody({
         </div>,
       );
     }
-  }, [buildAndOpenDocument, canRedo, canUndo, cancelWork, phase.kind, photos.length, redo, registerFooter, startAlign, undo]);
+  }, [buildAndOpenDocument, canRedo, canUndo, cancelWork, isBuilding, phase.kind, photos.length, redo, registerFooter, startAlign, undo]);
 
   if (phase.kind === 'pick') {
     return (
-      <PickStage
+      <CombineGroupPickStage
         chooseRef={chooseRef}
         notice={phase.notice}
         onAddFiles={addFiles}
@@ -858,21 +921,31 @@ function CombineGroupBody({
     );
   }
 
-  if (phase.kind === 'aligning' || phase.kind === 'building') {
+  if (phase.kind === 'aligning') {
     return <WorkProgress progress={phase.progress} />;
   }
 
+  if (buildingProgress) {
+    return <WorkProgress progress={buildingProgress} />;
+  }
+
   const matchedShots = phase.shots.filter((s) => s.sameScene);
-  const minDim = Math.min(phase.refWidth, phase.refHeight);
+  const activeBaseShot = phase.shots[currentEdit.baseIndex] ?? phase.shots[phase.bestBaseIndex] ?? matchedShots[0]!;
+  const baseW = activeBaseShot.width;
+  const baseH = activeBaseShot.height;
+  const minDim = Math.min(baseW, baseH);
   const minRadius = Math.max(24, Math.round(minDim * 0.035));
   const maxRadius = Math.max(minRadius + 20, Math.round(minDim * 0.32));
   const activePick = activeSpot?.pickId ? currentEdit.picks.find((p) => p.id === activeSpot.pickId) ?? null : null;
   const activeShotIndex = activePick ? activePick.shotIndex : currentEdit.baseIndex;
   const activeOutline = activeSpot?.pickId ? outlines.find((o) => o.pickId === activeSpot.pickId) ?? null : null;
+  const activeSpotInBase = activeSpot
+    ? refSpotToBase(activeSpot.cx, activeSpot.cy, activeSpot.radius, activeBaseShot.transform, phase.refWidth, phase.refHeight, baseW, baseH)
+    : null;
 
   // Position floating spot popover to the side of the clicked spot so it never hides the face being judged.
-  const spotNx = activeSpot ? activeSpot.cx / phase.refWidth : 0.5;
-  const spotNy = activeSpot ? activeSpot.cy / phase.refHeight : 0.5;
+  const spotNx = activeSpotInBase ? activeSpotInBase.x / baseW : 0.5;
+  const spotNy = activeSpotInBase ? activeSpotInBase.y / baseH : 0.5;
   const placeLeft = spotNx > 0.58;
   const placeAbove = spotNy > 0.68;
 
@@ -881,12 +954,14 @@ function CombineGroupBody({
     const stage = stageRef.current;
     if (zoomMode === 'actual' && stage) {
       dragPanRef.current = {
+        pointerId: event.pointerId,
         x: event.clientX,
         y: event.clientY,
         scrollLeft: stage.scrollLeft,
         scrollTop: stage.scrollTop,
         moved: false,
       };
+      try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* Synthetic events may lack an active pointer. */ }
     } else {
       dragPanRef.current = null;
     }
@@ -896,6 +971,10 @@ function CombineGroupBody({
     const drag = dragPanRef.current;
     const stage = stageRef.current;
     if (!drag || !stage || zoomMode !== 'actual') return;
+    if ((event.buttons & 1) === 0) {
+      dragPanRef.current = null;
+      return;
+    }
     const dx = event.clientX - drag.x;
     const dy = event.clientY - drag.y;
     if (!drag.moved && Math.hypot(dx, dy) > 5) drag.moved = true;
@@ -907,13 +986,42 @@ function CombineGroupBody({
 
   const onCanvasPointerUp = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
-    const moved = dragPanRef.current?.moved === true;
+    const drag = dragPanRef.current;
+    const moved = drag?.moved === true;
     dragPanRef.current = null;
+    if (drag && event.currentTarget.hasPointerCapture?.(drag.pointerId)) {
+      try { event.currentTarget.releasePointerCapture(drag.pointerId); } catch { /* Already released. */ }
+    }
     if (!moved) handlePhotoClick(event.clientX, event.clientY);
+    else scheduleActualTile(0);
+  };
+
+  const onCanvasPointerCancel = (event: PointerEvent<HTMLDivElement>) => {
+    const drag = dragPanRef.current;
+    dragPanRef.current = null;
+    if (drag && event.currentTarget.hasPointerCapture?.(drag.pointerId)) {
+      try { event.currentTarget.releasePointerCapture(drag.pointerId); } catch { /* Already released. */ }
+    }
+    if (drag?.moved) scheduleActualTile(0);
   };
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_272px] gap-4">
+    <div className="space-y-3">
+      {editNotice ? (
+        <div className="flex items-start justify-between gap-3 rounded-floating bg-danger-surface px-3.5 py-2.5 text-[12px] leading-4 text-primary" role="alert">
+          <span>{editNotice}</span>
+          <button
+            aria-label={COPY.cancel}
+            className="focus-ring -mr-1 -mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded text-secondary hover:bg-control-fill hover:text-primary"
+            onClick={() => setEditNotice(null)}
+            type="button"
+          >
+            <X aria-hidden size={12} />
+          </button>
+        </div>
+      ) : null}
+
+      <div className="grid grid-cols-[minmax(0,1fr)_272px] gap-4">
       {/* Left: main interactive photo stage */}
       <div className="flex min-w-0 flex-col gap-2.5">
         <div className="flex items-center justify-between gap-2">
@@ -939,9 +1047,9 @@ function CombineGroupBody({
                 }
                 onClick={() => {
                   setZoomMode('actual');
-                  const tx = activeSpot ? activeSpot.cx : phase.refWidth * 0.5;
-                  const ty = activeSpot ? activeSpot.cy : phase.refHeight * 0.5;
-                  centerStageOn(tx, ty, phase.refWidth, phase.refHeight, phase.previewWidth, phase.previewHeight);
+                  const tx = activeSpotInBase ? activeSpotInBase.x : baseW * 0.5;
+                  const ty = activeSpotInBase ? activeSpotInBase.y : baseH * 0.5;
+                  centerStageOn(tx, ty);
                 }}
                 type="button"
               >
@@ -984,10 +1092,14 @@ function CombineGroupBody({
             'relative h-[clamp(340px,calc(100vh-240px),520px)] w-full rounded-floating bg-canvas '
             + (zoomMode === 'actual' ? 'overflow-auto' : 'grid place-items-center overflow-hidden p-3')
           }
+          onScroll={() => {
+            if (zoomMode === 'actual' && !dragPanRef.current) scheduleActualTile(140);
+          }}
           ref={stageRef}
         >
           <div
             className={'relative inline-block select-none ' + (zoomMode === 'actual' ? 'cursor-crosshair' : 'max-h-full max-w-full cursor-crosshair')}
+            onPointerCancel={onCanvasPointerCancel}
             onPointerDown={onCanvasPointerDown}
             onPointerMove={onCanvasPointerMove}
             onPointerUp={onCanvasPointerUp}
@@ -1000,8 +1112,24 @@ function CombineGroupBody({
               }
               data-combine-group-preview=""
               ref={previewCanvasRef}
-              style={zoomMode === 'actual' ? { width: phase.previewWidth, height: phase.previewHeight } : { width: 'auto', height: 'auto' }}
+              style={zoomMode === 'actual' ? { width: baseW, height: baseH } : { width: 'auto', height: 'auto' }}
             />
+
+            {/* True 1:1 full-resolution viewport tile rendered on demand in 100% mode over the scaled preview. */}
+            {zoomMode === 'actual' && actualTileBox ? (
+              <canvas
+                aria-hidden="true"
+                className="pointer-events-none absolute block"
+                data-combine-group-actual-tile=""
+                ref={actualTileCanvasRef}
+                style={{
+                  left: actualTileBox.x,
+                  top: actualTileBox.y,
+                  width: actualTileBox.width,
+                  height: actualTileBox.height,
+                }}
+              />
+            ) : null}
 
             {/* Quiet spot markers and active seam ring (coral accent only, no blue, no glow). */}
             {!showingOriginal && showingGuides ? (
@@ -1011,7 +1139,7 @@ function CombineGroupBody({
                 preserveAspectRatio="none"
                 viewBox="0 0 1000 1000"
               >
-                {activeSpot ? (
+                {activeSpotInBase ? (
                   activeOutline && activeOutline.points.length >= 3 ? (
                     <polygon
                       fill="none"
@@ -1023,11 +1151,11 @@ function CombineGroupBody({
                     />
                   ) : (
                     <ellipse
-                      cx={(activeSpot.cx / phase.refWidth) * 1000}
-                      cy={(activeSpot.cy / phase.refHeight) * 1000}
+                      cx={(activeSpotInBase.x / baseW) * 1000}
+                      cy={(activeSpotInBase.y / baseH) * 1000}
                       fill="none"
-                      rx={(activeSpot.radius / phase.refWidth) * 1000}
-                      ry={(activeSpot.radius / phase.refHeight) * 1000}
+                      rx={(activeSpotInBase.radius / baseW) * 1000}
+                      ry={(activeSpotInBase.radius / baseH) * 1000}
                       stroke="var(--ask)"
                       strokeDasharray="10 6"
                       strokeWidth="2.5"
@@ -1041,7 +1169,8 @@ function CombineGroupBody({
             {/* Small numbered pins sit at the top edge of the spot so they never cover a person's face. */}
             {!showingOriginal && showingGuides ? currentEdit.picks.map((pick, idx) => {
               const isSelected = activeSpot?.pickId === pick.id;
-              const pinY = Math.max(phase.refHeight * 0.03, pick.cy - pick.radius * 1.05);
+              const pickInBase = refSpotToBase(pick.cx, pick.cy, pick.radius, activeBaseShot.transform, phase.refWidth, phase.refHeight, baseW, baseH);
+              const pinY = Math.max(baseH * 0.03, pickInBase.y - pickInBase.radius * 1.05);
               return (
                 <button
                   aria-label={COPY.partNumber(idx + 1)}
@@ -1057,8 +1186,8 @@ function CombineGroupBody({
                   onPointerDown={(event) => event.stopPropagation()}
                   onPointerUp={(event) => event.stopPropagation()}
                   style={{
-                    left: `${((pick.cx / phase.refWidth) * 100).toFixed(2)}%`,
-                    top: `${((pinY / phase.refHeight) * 100).toFixed(2)}%`,
+                    left: `${((pickInBase.x / baseW) * 100).toFixed(2)}%`,
+                    top: `${((pinY / baseH) * 100).toFixed(2)}%`,
                   }}
                   type="button"
                 >
@@ -1126,165 +1255,34 @@ function CombineGroupBody({
       </div>
 
       {/* Right: calm inspector panel for Base shot, active spot size, and Taken parts list */}
-      <div className="flex min-w-0 flex-col gap-4">
-        {phase.leftOutNames.length > 0 ? (
-          <div className="rounded-floating bg-control-fill px-3 py-2 text-[12px] leading-4 text-secondary">
-            {COPY.leftOut(phase.leftOutNames)}
-          </div>
-        ) : null}
-
-        {/* Base photo selector */}
-        <div className="space-y-2">
-          <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.basePhoto}</div>
-          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={COPY.basePhoto}>
-            {matchedShots.map((shot) => {
-              const isBase = shot.index === currentEdit.baseIndex;
-              return (
-                <button
-                  aria-label={shortName(shot.name)}
-                  aria-pressed={isBase}
-                  className={'flex flex-col items-center gap-1 rounded-floating p-1.5 ' + choiceCard(isBase)}
-                  data-base-shot={shot.index}
-                  key={shot.id}
-                  onClick={() => switchBaseShot(shot.index)}
-                  title={shot.name}
-                  type="button"
-                >
-                  <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[2px] bg-canvas">
-                    <img alt="" className="block h-full w-full object-cover" draggable={false} src={shot.thumbUrl} />
-                    {shot.index === phase.bestBaseIndex ? (
-                      <span className="absolute bottom-0.5 left-0.5 rounded bg-elevated px-1 text-[9px] font-medium text-primary">
-                        {COPY.bestBadge}
-                      </span>
-                    ) : null}
-                  </div>
-                  <span className="w-full truncate text-center text-[10px] text-primary">{shortName(shot.name)}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Active spot controls */}
-        {activeSpot ? (
-          <div className="space-y-3 rounded-floating bg-control-fill p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.areaSize}</span>
-              {activePick ? (
-                <button
-                  className="focus-ring text-[11px] text-secondary underline-offset-2 hover:text-primary hover:underline"
-                  onClick={() => removePick(activePick.id)}
-                  type="button"
-                >
-                  {COPY.takeBack}
-                </button>
-              ) : null}
-            </div>
-            <div className="flex items-center gap-2.5">
-              <div className="min-w-0 flex-1">
-                <Slider
-                  defaultValue={Math.round(minDim * 0.1)}
-                  label={COPY.areaSize}
-                  max={maxRadius}
-                  min={minRadius}
-                  onChange={(val) => resizeActiveSpot(Math.round(val))}
-                  step={Math.max(1, Math.round(minDim * 0.01))}
-                  value={Math.max(minRadius, Math.min(maxRadius, activeSpot.radius))}
-                  valueText={`${Math.round((activeSpot.radius / minDim) * 100).toString()}%`}
-                />
-              </div>
-              <span className="numeric w-9 text-right text-[11px] text-secondary">
-                {Math.round((activeSpot.radius / minDim) * 100)}%
-              </span>
-            </div>
-
-            {zoomMode === 'actual' && spotThumbs.length > 0 ? (
-              <div className="grid grid-cols-3 gap-1.5 pt-1">
-                {spotThumbs.map((thumb) => {
-                  const chosen = thumb.shotIndex === activeShotIndex;
-                  return (
-                    <button
-                      aria-label={shortName(thumb.name)}
-                      aria-pressed={chosen}
-                      className={
-                        'focus-ring flex flex-col items-center gap-1 rounded p-1 '
-                        + (chosen ? 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--ask)]' : 'bg-control-fill hover:bg-control-fill-hover')
-                        + (!thumb.covered ? ' opacity-45' : '')
-                      }
-                      data-spot-shot={thumb.shotIndex}
-                      disabled={!thumb.covered}
-                      key={thumb.shotIndex}
-                      onClick={() => chooseShotForActiveSpot(thumb.shotIndex, thumb.url)}
-                      type="button"
-                    >
-                      <img alt="" className="block aspect-square w-full rounded-[2px] object-cover" draggable={false} src={thumb.url} />
-                      <span className="w-full truncate text-center text-[10px] text-primary">
-                        {thumb.covered ? shortName(thumb.name) : COPY.outsideShot}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-
-        {/* Taken parts list */}
-        <div className="flex min-h-0 flex-1 flex-col gap-2">
-          <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.changesHeading}</div>
-          {currentEdit.picks.length === 0 ? (
-            <p className="text-[12px] leading-4 text-muted">{COPY.noPartsYet}</p>
-          ) : (
-            <div className="flex flex-col gap-1.5 overflow-y-auto pr-0.5">
-              {currentEdit.picks.map((pick, idx) => {
-                const shot = phase.shots[pick.shotIndex];
-                const selected = activeSpot?.pickId === pick.id;
-                const thumb = pickThumbs[pick.id];
-                return (
-                  <div
-                    className={
-                      'flex items-center gap-2 rounded-floating p-1.5 transition-colors duration-[var(--mo-hover)] ease-pro '
-                      + (selected ? 'bg-accent-surface shadow-[inset_0_0_0_1.5px_var(--ask)]' : 'bg-control-fill hover:bg-control-fill-hover')
-                    }
-                    key={pick.id}
-                  >
-                    <button
-                      className="focus-ring flex min-w-0 flex-1 items-center gap-2 text-left"
-                      onClick={() => {
-                        setActiveSpot({ pickId: pick.id, cx: pick.cx, cy: pick.cy, radius: pick.radius });
-                        if (zoomMode === 'actual') {
-                          centerStageOn(pick.cx, pick.cy, phase.refWidth, phase.refHeight, phase.previewWidth, phase.previewHeight);
-                        }
-                      }}
-                      type="button"
-                    >
-                      {thumb ? (
-                        <img alt="" className="h-8 w-8 shrink-0 rounded-[2px] object-cover" draggable={false} src={thumb} />
-                      ) : (
-                        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[2px] bg-canvas text-[11px] font-medium text-secondary">
-                          {idx + 1}
-                        </span>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-[12px] text-primary">{shortName(shot?.name ?? 'Photo')}</div>
-                        <div className="text-[11px] text-secondary">{COPY.partNumber(idx + 1)}</div>
-                      </div>
-                    </button>
-                    <button
-                      aria-label={`${COPY.takeBack} ${COPY.partNumber(idx + 1)}`}
-                      className="focus-ring grid h-6 w-6 shrink-0 place-items-center rounded text-secondary hover:bg-elevated hover:text-primary"
-                      onClick={() => removePick(pick.id)}
-                      title={COPY.takeBack}
-                      type="button"
-                    >
-                      <X aria-hidden size={13} />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+      <CombineGroupInspector
+        activePickId={activePick?.id ?? null}
+        activeShotIndex={activeShotIndex}
+        activeSpotInBase={activeSpotInBase}
+        baseIndex={currentEdit.baseIndex}
+        bestBaseIndex={phase.bestBaseIndex}
+        leftOutNames={phase.leftOutNames}
+        matchedShots={matchedShots}
+        maxRadius={maxRadius}
+        minDim={minDim}
+        minRadius={minRadius}
+        onChooseSpotShot={chooseShotForActiveSpot}
+        onRemovePick={removePick}
+        onResizeSpotInRef={resizeActiveSpot}
+        onSelectPick={(pick) => {
+          setActiveSpot({ pickId: pick.id, cx: pick.cx, cy: pick.cy, radius: pick.radius });
+          if (zoomMode === 'actual') {
+            const pt = refSpotToBase(pick.cx, pick.cy, pick.radius, activeBaseShot.transform, phase.refWidth, phase.refHeight, baseW, baseH);
+            centerStageOn(pt.x, pt.y);
+          }
+        }}
+        onSwitchBaseShot={switchBaseShot}
+        picks={currentEdit.picks}
+        pickThumbs={pickThumbs}
+        shots={phase.shots}
+        spotThumbs={spotThumbs}
+        zoomMode={zoomMode}
+      />
       </div>
     </div>
   );

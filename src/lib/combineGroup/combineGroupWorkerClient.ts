@@ -38,6 +38,15 @@ export interface RenderedGroupPreview {
   readonly outlines: readonly PreviewSeamOutline[];
 }
 
+export interface RenderedGroupTile {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly rgba: Uint8Array;
+  readonly originalRgba: Uint8Array | null;
+}
+
 export interface BuiltFullResGroup {
   readonly width: number;
   readonly height: number;
@@ -87,6 +96,11 @@ export class CombineGroupWorkerClient {
     worker.onmessageerror = failAll;
     this.worker = worker;
     return worker;
+  }
+
+  /** True while the backing worker instance is alive and holds the aligned session. */
+  get isAlive(): boolean {
+    return this.worker !== null;
   }
 
   /** Stops the running worker immediately and rejects all in-flight promises with an AbortError. */
@@ -156,9 +170,15 @@ export class CombineGroupWorkerClient {
     };
   }
 
-  async sampleSpot(cx: number, cy: number, radius: number, signal?: AbortSignal): Promise<readonly SpotThumbnail[]> {
+  async sampleSpot(
+    baseIndex: number,
+    cx: number,
+    cy: number,
+    radius: number,
+    signal?: AbortSignal,
+  ): Promise<readonly SpotThumbnail[]> {
     const reply = await this.send(
-      (requestId) => ({ kind: 'sample-spot', requestId, cx, cy, radius }),
+      (requestId) => ({ kind: 'sample-spot', requestId, baseIndex, cx, cy, radius }),
       'spot-samples',
       signal,
     );
@@ -180,6 +200,36 @@ export class CombineGroupWorkerClient {
       height: reply.height,
       rgba: new Uint8Array(reply.rgba),
       outlines: reply.outlines,
+    };
+  }
+
+  async renderTile(
+    baseIndex: number,
+    picks: readonly GroupPhotoPick[],
+    rect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+    signal?: AbortSignal,
+  ): Promise<RenderedGroupTile> {
+    const reply = await this.send(
+      (requestId) => ({
+        kind: 'render-tile',
+        requestId,
+        baseIndex,
+        picks,
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+      }),
+      'tile-rendered',
+      signal,
+    );
+    return {
+      x: reply.x,
+      y: reply.y,
+      width: reply.width,
+      height: reply.height,
+      rgba: new Uint8Array(reply.rgba),
+      originalRgba: reply.originalRgba ? new Uint8Array(reply.originalRgba) : null,
     };
   }
 

@@ -17,6 +17,8 @@ export interface AlignedShotInfo {
   readonly name: string;
   readonly width: number;
   readonly height: number;
+  readonly previewWidth: number;
+  readonly previewHeight: number;
   readonly qualityScore: number;
   readonly sameScene: boolean;
   readonly transform: SimilarityTransform;
@@ -72,6 +74,7 @@ export type CombineGroupWorkerRequest =
   | {
     readonly kind: 'sample-spot';
     readonly requestId: number;
+    readonly baseIndex: number;
     readonly cx: number;
     readonly cy: number;
     readonly radius: number;
@@ -81,6 +84,16 @@ export type CombineGroupWorkerRequest =
     readonly requestId: number;
     readonly baseIndex: number;
     readonly picks: readonly GroupPhotoPick[];
+  }
+  | {
+    readonly kind: 'render-tile';
+    readonly requestId: number;
+    readonly baseIndex: number;
+    readonly picks: readonly GroupPhotoPick[];
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
   }
   | {
     readonly kind: 'build-full-res';
@@ -120,6 +133,16 @@ export type CombineGroupWorkerResponse =
     readonly height: number;
     readonly rgba: ArrayBuffer;
     readonly outlines: readonly PreviewSeamOutline[];
+  }
+  | {
+    readonly kind: 'tile-rendered';
+    readonly requestId: number;
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+    readonly rgba: ArrayBuffer;
+    readonly originalRgba: ArrayBuffer | null;
   }
   | {
     readonly kind: 'full-res-built';

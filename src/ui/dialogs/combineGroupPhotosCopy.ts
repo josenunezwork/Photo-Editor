@@ -14,6 +14,7 @@ export const COMBINE_GROUP_COPY = {
   maxFive: 'Only the first five photos were kept.',
   alignAction: 'Line Up Photos',
   aligning: 'Lining up photos…',
+  preparingPhoto: (index: number, total: number) => `Preparing photo ${index.toString()} of ${total.toString()}…`,
   changePhotos: 'Change Photos',
   createPhoto: 'Create Photo',
   creatingPhoto: 'Creating photo…',

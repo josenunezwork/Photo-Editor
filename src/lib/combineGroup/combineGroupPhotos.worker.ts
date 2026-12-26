@@ -42,6 +42,7 @@ const BASE_THUMB_MAX_EDGE = 120;
 const SPOT_THUMB_SIZE = 112;
 const FULL_PATCH_SIZE = 96;
 const STRIP_ROWS = 1024;
+const MAX_TILE_EDGE = 1400;
 
 interface StoredShot {
   readonly index: number;
@@ -55,8 +56,10 @@ interface StoredShot {
   /** Backward similarity transform from `refIndex` full-res coordinates to this shot's full-res coordinates. */
   readonly transform: SimilarityTransform;
   readonly verification: SceneVerification;
-  /** Preview-resolution RGBA aligned into `refIndex`'s preview frame (`previewW x previewH`), or null if not same scene. */
-  readonly alignedPreview: Uint8Array | null;
+  /** This shot's own unwarped preview RGBA (`previewWidth x previewHeight`, <= PREVIEW_MAX_EDGE), or null if not same scene. */
+  readonly nativePreview: Uint8Array | null;
+  readonly previewWidth: number;
+  readonly previewHeight: number;
 }
 
 interface WorkerState {
@@ -90,7 +93,7 @@ async function decodeBitmap(file: File): Promise<ImageBitmap> {
       premultiplyAlpha: 'none',
     });
   } catch {
-    throw new Error(`Could not read "${file.name}". Choose JPEG, PNG, WebP or AVIF photos.`);
+    throw new Error(`Could not read "${file.name}". Choose standard photo files such as JPEG, PNG, WebP, HEIC or TIFF.`);
   }
 }
 
@@ -161,6 +164,34 @@ function extractSubrect(rgba: Uint8Array, fullW: number, rect: RectBounds): Uint
     out.set(rgba.subarray(srcStart, srcStart + rowBytes), py * rowBytes);
   }
   return out;
+}
+
+function rectsIntersect(a: RectBounds, b: RectBounds): boolean {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+/** Composites the intersecting portion of `srcPatch`/`srcMask` (in `srcBounds`) onto `dstRgba` (in `dstBounds`). */
+function compositeRectOverlapLinear(
+  dstRgba: Uint8Array,
+  dstBounds: RectBounds,
+  srcPatch: Uint8Array,
+  srcMask: Uint8Array,
+  srcBounds: RectBounds,
+): void {
+  const x0 = Math.max(dstBounds.x, srcBounds.x);
+  const y0 = Math.max(dstBounds.y, srcBounds.y);
+  const x1 = Math.min(dstBounds.x + dstBounds.w, srcBounds.x + srcBounds.w);
+  const y1 = Math.min(dstBounds.y + dstBounds.h, srcBounds.y + srcBounds.h);
+  if (x1 <= x0 || y1 <= y0) return;
+  const iw = x1 - x0;
+  const ih = y1 - y0;
+  const subPatch = extractSubrect(srcPatch, srcBounds.w, { x: x0 - srcBounds.x, y: y0 - srcBounds.y, w: iw, h: ih });
+  const subMask = new Uint8Array(iw * ih);
+  for (let py = 0; py < ih; py += 1) {
+    const srcOff = (y0 - srcBounds.y + py) * srcBounds.w + (x0 - srcBounds.x);
+    subMask.set(srcMask.subarray(srcOff, srcOff + iw), py * iw);
+  }
+  compositePatchLinear(dstRgba, dstBounds.w, dstBounds.h, x0 - dstBounds.x, y0 - dstBounds.y, iw, ih, subPatch, subMask);
 }
 
 function stripExtension(name: string): string {
@@ -254,10 +285,12 @@ async function handleAlign(requestId: number, inputs: readonly GroupPhotoInput[]
       sameScene: true,
       transform: IDENTITY_SIMILARITY,
       verification: refVerification,
-      alignedPreview: refPreviewRgba,
+      nativePreview: refPreviewRgba,
+      previewWidth: previewW,
+      previewHeight: previewH,
     };
 
-    // 2. Refine every matching shot on native full-res patches and warp preview copies.
+    // 2. Refine every matching shot on native full-res patches and keep its unwarped preview copy.
     const otherIndices = inputs.map((_, i) => i).filter((i) => i !== refIndex);
     for (let stepIdx = 0; stepIdx < otherIndices.length; stepIdx += 1) {
       const idx = otherIndices[stepIdx]!;
@@ -333,26 +366,16 @@ async function handleAlign(requestId: number, inputs: readonly GroupPhotoInput[]
         }
       }
 
-      // Warp preview-resolution copy into reference preview coordinates for instant interactive spot picking.
-      let alignedPreview: Uint8Array | null = null;
+      // Keep this shot's own unwarped preview so switching Base photo never adds foreign borders or crops edges.
+      let nativePreview: Uint8Array | null = null;
+      let shotPrevW = 0;
+      let shotPrevH = 0;
       if (verification.sameScene) {
         reportProgress(requestId, baseFrac + (0.45 / otherIndices.length), 'Preparing preview…');
-        const srcPrevSize = fitEdge(srcW, srcH, Math.round(PREVIEW_MAX_EDGE * 1.1));
-        const srcPrevRgba = readBitmapScaledRgba(srcBitmap, srcPrevSize.w, srcPrevSize.h);
-        const prevTransform = rescaleSimilarity(fullTransform, refW, srcW, previewW, srcPrevSize.w, srcH, srcPrevSize.h);
-        alignedPreview = warpRgbaRegionBicubic(
-          srcPrevRgba,
-          srcPrevSize.w,
-          srcPrevSize.h,
-          0,
-          0,
-          srcPrevSize.w,
-          srcPrevSize.h,
-          previewW,
-          previewH,
-          { x: 0, y: 0, w: previewW, h: previewH },
-          prevTransform,
-        );
+        const shotPrevSize = fitEdge(srcW, srcH, PREVIEW_MAX_EDGE);
+        shotPrevW = shotPrevSize.w;
+        shotPrevH = shotPrevSize.h;
+        nativePreview = readBitmapScaledRgba(srcBitmap, shotPrevW, shotPrevH);
       }
 
       storedShots[idx] = {
@@ -366,7 +389,9 @@ async function handleAlign(requestId: number, inputs: readonly GroupPhotoInput[]
         sameScene: verification.sameScene,
         transform: fullTransform,
         verification,
-        alignedPreview,
+        nativePreview,
+        previewWidth: shotPrevW,
+        previewHeight: shotPrevH,
       };
     }
 
@@ -390,6 +415,8 @@ async function handleAlign(requestId: number, inputs: readonly GroupPhotoInput[]
         name: s.name,
         width: s.width,
         height: s.height,
+        previewWidth: s.previewWidth,
+        previewHeight: s.previewHeight,
         qualityScore: s.qualityScore,
         sameScene: s.sameScene,
         transform: s.transform,
@@ -424,48 +451,83 @@ async function handleAlign(requestId: number, inputs: readonly GroupPhotoInput[]
   }
 }
 
-function handleSampleSpot(requestId: number, cx: number, cy: number, radius: number): void {
+function handleSampleSpot(requestId: number, baseIndex: number, cx: number, cy: number, radius: number): void {
   if (!session) {
     post({ kind: 'error', requestId, message: 'No photos are aligned yet.' });
     return;
   }
-  const { previewWidth: pw, previewHeight: ph, refWidth: rw, refHeight: rh, shots } = session;
-  const scaleX = pw / rw;
-  const scaleY = ph / rh;
-  const pcx = cx * scaleX;
-  const pcy = cy * scaleY;
-  const pr = Math.max(14, radius * Math.min(scaleX, scaleY) * 1.35);
-  // Keep spot crops strictly square even near the photo border so thumbnails never stretch faces.
-  const cropSide = Math.min(pw, ph, Math.max(16, Math.round(pr * 2)));
-  const x0 = Math.max(0, Math.min(pw - cropSide, Math.round(pcx - cropSide * 0.5)));
-  const y0 = Math.max(0, Math.min(ph - cropSide, Math.round(pcy - cropSide * 0.5)));
-  const cropW = cropSide;
-  const cropH = cropSide;
+  const { refIndex, refWidth: rw, refHeight: rh, shots } = session;
+  const baseShot = shots[baseIndex];
+  if (!baseShot?.nativePreview) {
+    post({ kind: 'error', requestId, message: 'The chosen base shot is unavailable.' });
+    return;
+  }
+
+  const bw = baseShot.width;
+  const bh = baseShot.height;
+  const bpw = baseShot.previewWidth;
+  const bph = baseShot.previewHeight;
+  const refToBase = baseIndex === refIndex ? IDENTITY_SIMILARITY : baseShot.transform;
+  const baseToRef = invertSimilarity(refToBase);
+  const { scale: baseScale } = transformScaleAndAngle(refToBase);
+
+  const centerBase = baseIndex === refIndex
+    ? { u: cx, v: cy }
+    : applySimilarity(refToBase, cx, cy, rw, rh, bw, bh);
+  const scaleX = bpw / bw;
+  const scaleY = bph / bh;
+  const pcx = centerBase.u * scaleX;
+  const pcy = centerBase.v * scaleY;
+  const pr = Math.max(14, radius * baseScale * Math.min(scaleX, scaleY) * 1.35);
+  // Keep spot crops strictly square in the base shot's native frame so thumbnails never stretch faces.
+  const cropSide = Math.min(bpw, bph, Math.max(16, Math.round(pr * 2)));
+  const x0 = Math.max(0, Math.min(bpw - cropSide, Math.round(pcx - cropSide * 0.5)));
+  const y0 = Math.max(0, Math.min(bph - cropSide, Math.round(pcy - cropSide * 0.5)));
   const outSize = SPOT_THUMB_SIZE;
 
   const samples: SpotThumbnail[] = [];
   const transfer: Transferable[] = [];
 
   for (const shot of shots) {
-    if (!shot.sameScene || !shot.alignedPreview) continue;
-    const src = shot.alignedPreview;
+    if (!shot.sameScene || !shot.nativePreview) continue;
+    const src = shot.nativePreview;
+    const spw = shot.previewWidth;
+    const sph = shot.previewHeight;
+    const isBase = shot.index === baseIndex;
+    const baseToSrcFull = isBase
+      ? IDENTITY_SIMILARITY
+      : baseIndex === refIndex
+        ? shot.transform
+        : composeSimilarity(shot.transform, baseToRef);
+    const basePrevToSrcPrev = isBase
+      ? IDENTITY_SIMILARITY
+      : rescaleSimilarity(baseToSrcFull, bw, shot.width, bpw, spw, shot.height, sph);
+
     const out = new Uint8Array(outSize * outSize * 4);
     let opaqueCount = 0;
     for (let oy = 0; oy < outSize; oy += 1) {
-      const sy = y0 + ((oy + 0.5) * cropH) / outSize - 0.5;
-      const iy0 = Math.max(0, Math.min(ph - 1, Math.floor(sy)));
-      const iy1 = Math.min(ph - 1, iy0 + 1);
-      const fy = Math.max(0, Math.min(1, sy - iy0));
+      const by = y0 + ((oy + 0.5) * cropSide) / outSize - 0.5;
       const oRow = oy * outSize * 4;
       for (let ox = 0; ox < outSize; ox += 1) {
-        const sx = x0 + ((ox + 0.5) * cropW) / outSize - 0.5;
-        const ix0 = Math.max(0, Math.min(pw - 1, Math.floor(sx)));
-        const ix1 = Math.min(pw - 1, ix0 + 1);
-        const fx = Math.max(0, Math.min(1, sx - ix0));
-        const i00 = (iy0 * pw + ix0) * 4;
-        const i10 = (iy0 * pw + ix1) * 4;
-        const i01 = (iy1 * pw + ix0) * 4;
-        const i11 = (iy1 * pw + ix1) * 4;
+        const bx = x0 + ((ox + 0.5) * cropSide) / outSize - 0.5;
+        let sx = bx;
+        let sy = by;
+        if (!isBase) {
+          const mapped = applySimilarity(basePrevToSrcPrev, bx, by, bpw, bph, spw, sph);
+          sx = mapped.u;
+          sy = mapped.v;
+        }
+        if (sx < 0 || sy < 0 || sx > spw - 1 || sy > sph - 1) continue;
+        const ix0 = Math.floor(sx);
+        const iy0 = Math.floor(sy);
+        const ix1 = Math.min(spw - 1, ix0 + 1);
+        const iy1 = Math.min(sph - 1, iy0 + 1);
+        const fx = sx - ix0;
+        const fy = sy - iy0;
+        const i00 = (iy0 * spw + ix0) * 4;
+        const i10 = (iy0 * spw + ix1) * 4;
+        const i01 = (iy1 * spw + ix0) * 4;
+        const i11 = (iy1 * spw + ix1) * 4;
         const w00 = (1 - fx) * (1 - fy);
         const w10 = fx * (1 - fy);
         const w01 = (1 - fx) * fy;
@@ -479,8 +541,16 @@ function handleSampleSpot(requestId: number, cx: number, cy: number, radius: num
         if (alpha >= 245) opaqueCount += 1;
       }
     }
-    const centerIdx = (Math.min(ph - 1, Math.max(0, Math.round(pcy))) * pw + Math.min(pw - 1, Math.max(0, Math.round(pcx)))) * 4;
-    const covered = src[centerIdx + 3]! >= 245 && opaqueCount >= outSize * outSize * 0.45;
+
+    const mappedCenter = isBase
+      ? { u: pcx, v: pcy }
+      : applySimilarity(basePrevToSrcPrev, pcx, pcy, bpw, bph, spw, sph);
+    let centerOpaque = false;
+    if (mappedCenter.u >= 0 && mappedCenter.v >= 0 && mappedCenter.u <= spw - 1 && mappedCenter.v <= sph - 1) {
+      const cIdx = (Math.round(mappedCenter.v) * spw + Math.round(mappedCenter.u)) * 4;
+      centerOpaque = src[cIdx + 3]! >= 245;
+    }
+    const covered = centerOpaque && opaqueCount >= outSize * outSize * 0.45;
     transfer.push(out.buffer);
     samples.push({
       shotIndex: shot.index,
@@ -500,54 +570,76 @@ function handleRenderPreview(requestId: number, baseIndex: number, picks: readon
     post({ kind: 'error', requestId, message: 'No photos are aligned yet.' });
     return;
   }
-  const { previewWidth: pw, previewHeight: ph, refWidth: rw, refHeight: rh, shots } = session;
+  const { refIndex, refWidth: rw, refHeight: rh, shots } = session;
   const baseShot = shots[baseIndex];
-  const refShot = shots[session.refIndex];
-  if (!baseShot?.alignedPreview || !refShot?.alignedPreview) {
+  if (!baseShot?.nativePreview) {
     post({ kind: 'error', requestId, message: 'The chosen base shot is unavailable.' });
     return;
   }
 
-  // Start from the base shot; if the user switched base shots, fill any uncovered outer border from the reference shot.
-  const composite = baseShot.alignedPreview.slice();
-  if (baseIndex !== session.refIndex) {
-    const refPx = refShot.alignedPreview;
-    for (let i = 0; i < composite.length; i += 4) {
-      if (composite[i + 3]! < 245) {
-        composite[i] = refPx[i]!;
-        composite[i + 1] = refPx[i + 1]!;
-        composite[i + 2] = refPx[i + 2]!;
-        composite[i + 3] = 255;
-      }
-    }
-  }
+  const bw = baseShot.width;
+  const bh = baseShot.height;
+  const bpw = baseShot.previewWidth;
+  const bph = baseShot.previewHeight;
+  const refToBase = baseIndex === refIndex ? IDENTITY_SIMILARITY : baseShot.transform;
+  const baseToRef = invertSimilarity(refToBase);
+  const { scale: baseScale } = transformScaleAndAngle(refToBase);
 
-  const scaleX = pw / rw;
-  const scaleY = ph / rh;
+  // Start directly from the chosen base shot's clean native preview frame — no foreign border backfill.
+  const composite = baseShot.nativePreview.slice();
+  const scaleX = bpw / bw;
+  const scaleY = bph / bh;
   const scaleAvg = Math.min(scaleX, scaleY);
   const outlines: PreviewSeamOutline[] = [];
 
   for (const pick of picks) {
     const srcShot = shots[pick.shotIndex];
-    if (!srcShot?.alignedPreview || pick.shotIndex === baseIndex) continue;
-    const pcx = pick.cx * scaleX;
-    const pcy = pick.cy * scaleY;
-    const pr = Math.max(8, pick.radius * scaleAvg);
+    if (!srcShot?.nativePreview || pick.shotIndex === baseIndex) continue;
+    const centerBase = baseIndex === refIndex
+      ? { u: pick.cx, v: pick.cy }
+      : applySimilarity(refToBase, pick.cx, pick.cy, rw, rh, bw, bh);
+    const pcx = centerBase.u * scaleX;
+    const pcy = centerBase.v * scaleY;
+    const pr = Math.max(8, pick.radius * baseScale * scaleAvg);
     const pad = Math.ceil(pr * 1.65) + 8;
-    const rect = clampRect(pcx - pad, pcy - pad, pad * 2, pad * 2, pw, ph);
+    const rect = clampRect(pcx - pad, pcy - pad, pad * 2, pad * 2, bpw, bph);
     if (!rect || rect.w < 8 || rect.h < 8) continue;
 
-    const baseSub = extractSubrect(composite, pw, rect);
-    const srcSub = extractSubrect(srcShot.alignedPreview, pw, rect);
+    const baseToSrcFull = baseIndex === refIndex
+      ? srcShot.transform
+      : composeSimilarity(srcShot.transform, baseToRef);
+    const basePrevToSrcPrev = rescaleSimilarity(
+      baseToSrcFull,
+      bw,
+      srcShot.width,
+      bpw,
+      srcShot.previewWidth,
+      srcShot.height,
+      srcShot.previewHeight,
+    );
+    const srcSub = warpRgbaRegionBicubic(
+      srcShot.nativePreview,
+      srcShot.previewWidth,
+      srcShot.previewHeight,
+      0,
+      0,
+      srcShot.previewWidth,
+      srcShot.previewHeight,
+      bpw,
+      bph,
+      rect,
+      basePrevToSrcPrev,
+    );
+    const baseSub = extractSubrect(composite, bpw, rect);
     const localCx = pcx - rect.x;
     const localCy = pcy - rect.y;
     const blended = blendGroupPatch(baseSub, srcSub, rect.w, rect.h, localCx, localCy, pr, {
       left: rect.x === 0,
       top: rect.y === 0,
-      right: rect.x + rect.w >= pw,
-      bottom: rect.y + rect.h >= ph,
+      right: rect.x + rect.w >= bpw,
+      bottom: rect.y + rect.h >= bph,
     });
-    compositePatchLinear(composite, pw, ph, rect.x, rect.y, rect.w, rect.h, blended.patchRgba, blended.maskAlpha8);
+    compositePatchLinear(composite, bpw, bph, rect.x, rect.y, rect.w, rect.h, blended.patchRgba, blended.maskAlpha8);
 
     const nAngles = blended.seamRadii.length;
     const points: { x: number; y: number }[] = [];
@@ -555,8 +647,8 @@ function handleRenderPreview(requestId: number, baseIndex: number, picks: readon
       const phi = (a * 2 * Math.PI) / nAngles;
       const r = blended.seamRadii[a]!;
       points.push({
-        x: Math.max(0, Math.min(1, (pcx + r * Math.cos(phi)) / pw)),
-        y: Math.max(0, Math.min(1, (pcy + r * Math.sin(phi)) / ph)),
+        x: Math.max(0, Math.min(1, (pcx + r * Math.cos(phi)) / bpw)),
+        y: Math.max(0, Math.min(1, (pcy + r * Math.sin(phi)) / bph)),
       });
     }
     outlines.push({ pickId: pick.id, points });
@@ -566,13 +658,180 @@ function handleRenderPreview(requestId: number, baseIndex: number, picks: readon
     {
       kind: 'preview-rendered',
       requestId,
-      width: pw,
-      height: ph,
+      width: bpw,
+      height: bph,
       rgba: composite.buffer,
       outlines,
     },
     [composite.buffer],
   );
+}
+
+/**
+ * Renders a true 1:1 full-resolution viewport tile in the chosen base shot's native frame for `100%` zoom,
+ * using the exact same patch bounds, bicubic warp, and seam blend as `handleBuildFullRes` while keeping
+ * peak memory strictly bounded to the visible tile and intersecting patches.
+ */
+async function handleRenderTile(
+  requestId: number,
+  baseIndex: number,
+  picks: readonly GroupPhotoPick[],
+  reqX: number,
+  reqY: number,
+  reqW: number,
+  reqH: number,
+): Promise<void> {
+  if (!session) {
+    post({ kind: 'error', requestId, message: 'No photos are aligned yet.' });
+    return;
+  }
+  const { shots, refIndex, refWidth, refHeight } = session;
+  const baseShot = shots[baseIndex];
+  if (!baseShot || !baseShot.sameScene) {
+    post({ kind: 'error', requestId, message: 'The chosen base shot is unavailable.' });
+    return;
+  }
+
+  const outW = baseShot.width;
+  const outH = baseShot.height;
+  const clampedW = Math.min(MAX_TILE_EDGE, Math.max(1, Math.round(reqW)));
+  const clampedH = Math.min(MAX_TILE_EDGE, Math.max(1, Math.round(reqH)));
+  const tileRect = clampRect(reqX, reqY, clampedW, clampedH, outW, outH);
+  if (!tileRect) {
+    post({ kind: 'error', requestId, message: 'The requested 100% tile is outside the photo.' });
+    return;
+  }
+
+  const refToBase = baseIndex === refIndex ? IDENTITY_SIMILARITY : baseShot.transform;
+  const baseToRef = invertSimilarity(refToBase);
+  const { scale: baseScale } = transformScaleAndAngle(refToBase);
+  const activePicks = picks.filter((p) => p.shotIndex !== baseIndex && shots[p.shotIndex]?.sameScene);
+
+  const decodedCache = new Map<number, ImageBitmap>();
+  const baseBitmap = await decodeBitmap(baseShot.file);
+  try {
+    const tileOriginal = readBitmapSubrectRgba(baseBitmap, tileRect);
+    if (activePicks.length === 0) {
+      const buf = tileOriginal.buffer as ArrayBuffer;
+      post(
+        {
+          kind: 'tile-rendered',
+          requestId,
+          x: tileRect.x,
+          y: tileRect.y,
+          width: tileRect.w,
+          height: tileRect.h,
+          rgba: buf,
+          originalRgba: null,
+        },
+        [buf],
+      );
+      return;
+    }
+
+    const planned = activePicks.map((pick) => {
+      const centerInBase = baseIndex === refIndex
+        ? { u: pick.cx, v: pick.cy }
+        : applySimilarity(refToBase, pick.cx, pick.cy, refWidth, refHeight, outW, outH);
+      const radiusInBase = Math.max(16, pick.radius * baseScale);
+      const pad = Math.ceil(radiusInBase * 1.7) + 16;
+      const dstRect = clampRect(centerInBase.u - pad, centerInBase.v - pad, pad * 2, pad * 2, outW, outH);
+      return { pick, centerInBase, radiusInBase, dstRect };
+    });
+
+    // Include picks intersecting the tile plus any earlier pick that overlaps one of them so seam order matches full-res build.
+    const needed = new Array<boolean>(planned.length).fill(false);
+    for (let i = 0; i < planned.length; i += 1) {
+      const rect = planned[i]!.dstRect;
+      if (rect && rect.w >= 16 && rect.h >= 16 && rectsIntersect(rect, tileRect)) needed[i] = true;
+    }
+    for (let i = planned.length - 1; i >= 0; i -= 1) {
+      if (!needed[i]) continue;
+      const rectI = planned[i]!.dstRect;
+      if (!rectI) continue;
+      for (let j = 0; j < i; j += 1) {
+        if (needed[j]) continue;
+        const rectJ = planned[j]!.dstRect;
+        if (rectJ && rectJ.w >= 16 && rectJ.h >= 16 && rectsIntersect(rectJ, rectI)) needed[j] = true;
+      }
+    }
+
+    const tileComposite = tileOriginal.slice();
+    const computed: { readonly rect: RectBounds; readonly patchRgba: Uint8Array; readonly maskAlpha8: Uint8Array }[] = [];
+
+    for (let i = 0; i < planned.length; i += 1) {
+      if (!needed[i]) continue;
+      const { pick, centerInBase, radiusInBase, dstRect } = planned[i]!;
+      if (!dstRect) continue;
+      const srcShot = shots[pick.shotIndex]!;
+      const baseToSrc = baseIndex === refIndex
+        ? srcShot.transform
+        : composeSimilarity(srcShot.transform, baseToRef);
+      const srcRect = sourceBoundsForDstRect(dstRect, outW, outH, srcShot.width, srcShot.height, baseToSrc);
+      if (!srcRect) continue;
+
+      let srcBitmap = decodedCache.get(srcShot.index);
+      if (!srcBitmap) {
+        srcBitmap = await decodeBitmap(srcShot.file);
+        decodedCache.set(srcShot.index, srcBitmap);
+      }
+
+      const srcSubRgba = readBitmapSubrectRgba(srcBitmap, srcRect);
+      const warpedSrc = warpRgbaRegionBicubic(
+        srcSubRgba,
+        srcRect.w,
+        srcRect.h,
+        srcRect.x,
+        srcRect.y,
+        srcShot.width,
+        srcShot.height,
+        outW,
+        outH,
+        dstRect,
+        baseToSrc,
+      );
+
+      const baseSubRgba = readBitmapSubrectRgba(baseBitmap, dstRect);
+      for (const prev of computed) {
+        if (rectsIntersect(prev.rect, dstRect)) {
+          compositeRectOverlapLinear(baseSubRgba, dstRect, prev.patchRgba, prev.maskAlpha8, prev.rect);
+        }
+      }
+
+      const localCx = centerInBase.u - dstRect.x;
+      const localCy = centerInBase.v - dstRect.y;
+      const blended = blendGroupPatch(baseSubRgba, warpedSrc, dstRect.w, dstRect.h, localCx, localCy, radiusInBase, {
+        left: dstRect.x === 0,
+        top: dstRect.y === 0,
+        right: dstRect.x + dstRect.w >= outW,
+        bottom: dstRect.y + dstRect.h >= outH,
+      });
+
+      computed.push({ rect: dstRect, patchRgba: blended.patchRgba, maskAlpha8: blended.maskAlpha8 });
+      if (rectsIntersect(dstRect, tileRect)) {
+        compositeRectOverlapLinear(tileComposite, tileRect, blended.patchRgba, blended.maskAlpha8, dstRect);
+      }
+    }
+
+    const compBuf = tileComposite.buffer as ArrayBuffer;
+    const origBuf = tileOriginal.buffer as ArrayBuffer;
+    post(
+      {
+        kind: 'tile-rendered',
+        requestId,
+        x: tileRect.x,
+        y: tileRect.y,
+        width: tileRect.w,
+        height: tileRect.h,
+        rgba: compBuf,
+        originalRgba: origBuf,
+      },
+      [compBuf, origBuf],
+    );
+  } finally {
+    baseBitmap.close();
+    for (const bmp of decodedCache.values()) bmp.close();
+  }
 }
 
 async function handleBuildFullRes(requestId: number, baseIndex: number, picks: readonly GroupPhotoPick[]): Promise<void> {
@@ -725,9 +984,11 @@ self.addEventListener('message', (event: MessageEvent<CombineGroupWorkerRequest>
   const run = async () => {
     try {
       if (req.kind === 'align') await handleAlign(req.requestId, req.inputs);
-      else if (req.kind === 'sample-spot') handleSampleSpot(req.requestId, req.cx, req.cy, req.radius);
+      else if (req.kind === 'sample-spot') handleSampleSpot(req.requestId, req.baseIndex, req.cx, req.cy, req.radius);
       else if (req.kind === 'render-preview') handleRenderPreview(req.requestId, req.baseIndex, req.picks);
-      else if (req.kind === 'build-full-res') await handleBuildFullRes(req.requestId, req.baseIndex, req.picks);
+      else if (req.kind === 'render-tile') {
+        await handleRenderTile(req.requestId, req.baseIndex, req.picks, req.x, req.y, req.width, req.height);
+      } else if (req.kind === 'build-full-res') await handleBuildFullRes(req.requestId, req.baseIndex, req.picks);
     } catch (error) {
       post({
         kind: 'error',
