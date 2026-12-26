@@ -1,4 +1,4 @@
-import { agentWorkspaceLeavesDockShown, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { revealEditorDockFromAsk } from '@/lib/shell/agentWorkspaceLayout';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
@@ -46,8 +46,7 @@ function revealSelectedEffect(document: Document | null, selectedEffectId: strin
 
   if (state.zenMode) state.setZenMode(false);
   if (!state.showPanels) state.togglePanels();
-  const ask = useAgentWorkspaceStore.getState();
-  if (!agentWorkspaceLeavesDockShown(ask)) ask.showEditorPanels();
+  revealEditorDockFromAsk();
   if (state.experienceMode === 'essentials') {
     state.focusPanel('properties');
   } else if (state.collapsedPanels.properties) {

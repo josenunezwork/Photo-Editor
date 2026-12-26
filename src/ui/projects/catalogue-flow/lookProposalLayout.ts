@@ -14,8 +14,8 @@ export const LOOK_PANEL_HEIGHT = { shortWindow: 720, short: 208, tallWindow: 900
 export const LOOK_PANEL_PADDING = 16;
 /** The right column: title, summary, the primary at full width, and the two quiet actions. */
 export const LOOK_ACTION_COLUMN_WIDTH = 300;
-/** The least width the sample pairs keep before the action column wraps under them (the list's flex basis). */
-export const LOOK_PAIRS_MIN_WIDTH = 320;
+/** The least width three Before/After pairs keep (~74 px per frame) before the action column wraps cleanly under them. */
+export const LOOK_PAIRS_MIN_WIDTH = 480;
 /** The gap between the pairs and the action column (`gap-x-4`). */
 export const LOOK_STRIP_COLUMN_GAP = 16;
 /**

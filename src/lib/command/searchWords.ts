@@ -87,8 +87,9 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['File > New Collage from Photos', 'Layer > Change Photo Layout', 'File > Place as Layer'], [
     'collage', 'photo grid', 'grid', 'grid of photos', 'layout', 'template', 'mood board', 'moodboard',
     'photos in one', 'several photos', 'photos in grid', 'photos in row', 'diptych', 'triptych', 'multiple photos',
-    'before and after', 'collage maker', 'picture collage', 'photos side by side', 'two photos side by side', 'pictures side by side', 'photos next to each other', 'two photos next to each other', 'pictures next to each other']],
-  [['File > New Collage from Photos', 'View > Show Before and After'], ['before after', 'before and after photo', 'before and after picture', 'comparison photo']],
+    'collage maker', 'picture collage', 'photos side by side', 'two photos side by side', 'pictures side by side', 'photos next to each other', 'two photos next to each other', 'pictures next to each other']],
+  [['View > Show Before and After'], ['before and after', 'before after']],
+  [['File > New Collage from Photos', 'View > Show Before and After'], ['before and after photo', 'before and after picture', 'comparison photo']],
   [['Layer > New Rectangle Frame', 'Layer > New Rounded Frame', 'Layer > New Circle Frame'], ['frame', 'photo frame', 'picture frame', 'add frame', 'placeholder', 'image frame']],
   [['Layer > New Circle Frame'], ['round photo', 'circle photo', 'photo in circle', 'photo in shape', 'round frame']],
   // Below: what people ask of a photo in words no menu uses.
@@ -212,6 +213,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tools > Color Picker'], ['pick color', 'pick color from', 'match this color', 'what color', 'get color', 'copy color']],
   [['Window > Go to Color Panel', 'Tools > Color Picker'], ['color wheel', 'color palette', 'choose color', 'palette']],
   [['Select > Subject', 'Select > Replace Background'], ['cut out dog', 'cut out product', 'cut out of', 'cut out from']],
+  [['Tools > Lasso', 'Select > Subject', 'Tools > Crop', 'Edit > Cut Pixels', 'Layer > Layer via Cut'], ['cut piece out', 'cut out piece', 'cut a piece out', 'cut out a piece', 'cut part out']],
+  [['Image > Channel Mixer', 'Window > Go to Color Panel', 'Image > Color Balance', 'Tools > Gradient'], ['mix colors', 'mix color', 'color mixer', 'blend colors', 'blend color']],
   [['Help > Keyboard Shortcuts', `Help > About ${APP_NAME}`], ['help', 'shortcuts', 'hotkey', 'tutorial', 'support']],
   [['File > Print', 'File > New Collage from Photos'], ['print two on page', 'print two photos on page']],
   [['Window > Project Hub', 'File > Open Recent'], ['where are my files', 'find my photos', 'my photos']],
@@ -239,6 +242,7 @@ export const NO_COMMAND_FOR: ReadonlyArray<{ readonly says: string; readonly nea
   { says: 'Pictures are saved in RGB, not CMYK. Closest:', nearest: ['File > Export Image', 'Image > Selective Color'], words: ['cmyk'], anywhere: true },
   { says: 'Words in a photo cannot be read out or translated. Closest:', nearest: ['Window > Ask', 'Tools > Text'], words: ['ocr', 'extract text', 'translate'], anywhere: true },
   { says: 'Photos are renamed together in their project:', nearest: ['Window > Project Hub'], words: ['batch rename', 'rename photos'], anywhere: true },
+  { says: 'There is no mail merge here. To repeat one edit across photos, open a project:', nearest: ['Window > Project Hub', 'Layer > Add Text Layer'], words: ['mail merge', 'data merge'], anywhere: true },
   absent('Pantone library', 'pantone', 'Window > Go to Color Panel', 'File > Brand Kits'),
   absent('soft proof', 'soft proof', 'File > Print', 'File > Document Info'),
   absent('bleed', 'bleed', 'Image > Canvas Size', 'File > Print'),

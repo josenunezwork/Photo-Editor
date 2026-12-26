@@ -275,6 +275,8 @@ const TextStylePictures = retryableSurface(async () => ({ default: (await import
 const EMPTY_LAYER_STYLE_QUICK_STARTS = emptyLayerStyleQuickStartOptions();
 const EFFECT_SOLO_HELP_ID = 'effect-solo-preview-help';
 const LOOK_PRESET_HOVER_DELAY_MS = 120;
+/** From look to look the next one comes sooner than the last one leaves, or the photo as it was would flash between them. */
+const LOOK_PRESET_NEXT_DELAY_MS = 40;
 const LOOK_MOVE_KEYS: readonly string[] = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'];
 const TEXT_HANDOFF_FORMAT_OPTIONS: Array<{ value: TextLayerClipboardFormat; label: string }> = [
   { value: 'text', label: 'Text' },
@@ -766,13 +768,14 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
       lookPreviewTimerRef.current = null;
 
       if (hoveredLookPresetIdRef.current === preset.id) {
-        startLookPresetPreview(preset);
+        const last = previewingLookPresetIdRef.current;
+        if (!startLookPresetPreview(preset) && last) stopLookPresetPreview(last);
       } else {
         pendingLookPresetIdRef.current = null;
         pendingLookPresetRef.current = null;
       }
-    }, LOOK_PRESET_HOVER_DELAY_MS);
-  }, [cancelPendingLookPreview, startLookPresetPreview]);
+    }, previewingLookPresetIdRef.current ? LOOK_PRESET_NEXT_DELAY_MS : LOOK_PRESET_HOVER_DELAY_MS);
+  }, [cancelPendingLookPreview, startLookPresetPreview, stopLookPresetPreview]);
 
   // A chip the layout moves out from under a still pointer gets no pointerleave, so a hover
   // preview checks each frame that its chip is still under the pointer's last position.
@@ -785,25 +788,19 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     lookHoverWatchRef.current = null;
   }, []);
   useEffect(() => stopLookHoverWatch, [stopLookHoverWatch]);
+  const lookLeaveTimerRef = useRef(0);
   const endLookPresetHover = useCallback((presetId: string) => {
     stopLookHoverWatch();
     suppressLookFocusPreviewRef.current = false;
-
-    if (hoveredLookPresetIdRef.current === presetId) {
-      hoveredLookPresetIdRef.current = null;
-    }
-
-    if (focusedLookPresetIdRef.current !== presetId) {
-      const wasPreviewing = previewingLookPresetIdRef.current === presetId;
-      const focusedPreset = focusedLookPresetRef.current;
-      stopLookPresetPreview(presetId);
-
-      if (wasPreviewing && focusedPreset && focusedPreset.id !== presetId) {
-        startLookPresetPreview(focusedPreset);
-      }
-    } else if (pendingLookPresetIdRef.current === presetId) {
-      cancelPendingLookPreview();
-    }
+    if (hoveredLookPresetIdRef.current === presetId) hoveredLookPresetIdRef.current = null;
+    if (pendingLookPresetIdRef.current === presetId) cancelPendingLookPreview();
+    window.clearTimeout(lookLeaveTimerRef.current);
+    lookLeaveTimerRef.current = window.setTimeout(() => {
+      const shown = previewingLookPresetIdRef.current;
+      if (!shown || shown === focusedLookPresetIdRef.current || hoveredLookPresetIdRef.current !== null) return;
+      stopLookPresetPreview(shown);
+      if (focusedLookPresetRef.current) startLookPresetPreview(focusedLookPresetRef.current);
+    }, LOOK_PRESET_HOVER_DELAY_MS);
   }, [cancelPendingLookPreview, startLookPresetPreview, stopLookHoverWatch, stopLookPresetPreview]);
   const watchLookPresetHover = useCallback((chip: HTMLElement, presetId: string, x: number, y: number) => {
     stopLookHoverWatch();

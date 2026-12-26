@@ -633,11 +633,11 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   const stuckHeld = !ready && step.kind === 'stuck';
   return <section aria-labelledby="catalogue-look-proposal-title" className={`mt-2 ${suspended ? 'hidden' : 'grid'} gap-2 rounded-panel bg-panel px-3 py-2 [container-type:inline-size]`}
     data-catalogue-look-proposal={ready ? 'ready' : step.kind === 'stuck' ? 'stuck' : committing ? 'starting' : 'preparing'}>
-    {/* One row while the panel itself is wide enough (LOOK_ONE_ROW_MIN_WIDTH), never taller than the layout's limit.
-        Narrower, by the window or by Ask open beside the page, the column wraps under the pairs and nothing is capped. */}
-    <div className="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-2 [@container_(min-width:636px)]:max-h-[var(--look-strip-max)] [@container_(min-width:636px)]:overflow-y-auto" data-catalogue-look-proposal-strip
-      style={{ '--look-strip-max': LOOK_STRIP_MAX_HEIGHT_CSS, '--look-frame-edge': LOOK_FRAME_EDGE_CSS } as CSSProperties}>
-    {nothingToShow ? null : <ul aria-label={COPY.pairsLabel} className="flex min-w-0 flex-[1_1_320px] gap-3">
+    {/* One row while the panel itself is wide enough (LOOK_ONE_ROW_MIN_WIDTH = 796 px), never taller than the layout's limit.
+        Narrower, by the window or by Ask open beside the page, the column wraps under the pairs so thumbnails never crush. */}
+    <div className="flex min-w-0 flex-wrap items-start gap-x-4 gap-y-2 [@container_(min-width:796px)]:max-h-[var(--look-strip-max)] [@container_(min-width:796px)]:overflow-y-auto" data-catalogue-look-proposal-strip
+      style={{ '--look-action-w': `${LOOK_ACTION_COLUMN_WIDTH}px`, '--look-strip-max': LOOK_STRIP_MAX_HEIGHT_CSS, '--look-frame-edge': LOOK_FRAME_EDGE_CSS } as CSSProperties}>
+    {nothingToShow ? null : <ul aria-label={COPY.pairsLabel} className="flex min-w-0 flex-[1_1_480px] gap-3">
       {sampleSlots.map(({ id, motion }) => {
         const made = trialFor(id);
         // While the question about the download stands, a sample without a picture is one to come, not one without a result.
@@ -657,7 +657,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
           : <span className={FRAME}><SkeletonSheen index={index} /></span>}
       </li>)}
     </ul>}
-    <div className="grid max-w-full shrink-0 content-start gap-1" data-catalogue-look-proposal-actions style={{ width: LOOK_ACTION_COLUMN_WIDTH }}>
+    <div className="grid w-full max-w-full shrink-0 content-start gap-1 [@container_(min-width:796px)]:w-[var(--look-action-w)]" data-catalogue-look-proposal-actions>
       <h2 className="text-[13px] font-medium text-primary" id="catalogue-look-proposal-title">{COPY.title}</h2>
       {/* The look's line keeps its height before the look has words, so the photos under the strip do not step down
           when they arrive. Waiting for the download's answer there are none to come, and a held line reads as a hole. */}
