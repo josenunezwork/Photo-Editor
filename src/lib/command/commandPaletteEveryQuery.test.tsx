@@ -96,7 +96,7 @@ const SIXTY: ReadonlyArray<readonly [query: string, first: string]> = [
   ['upscale', 'Image > Image Size'],
   ['side by side', 'View > Two Up'],
   ['switch tab', 'Window > Open Documents'],
-  ['print', 'File > Export Image'],
+  ['print', 'File > Print'],
   ['remove person', 'Tools > Healing Brush'],
   ['layers', 'Window > Go to Layers Panel'],
   ['show layers panel', 'Window > Go to Layers Panel'],

@@ -4,6 +4,7 @@ import { ChevronRight } from 'lucide-react';
 
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
+import { DoorMark } from '@/ui/primitives/DoorMark';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { useDocumentTabUnsaved } from '@/ui/projects/projectCollectionSaveState';
 
@@ -124,10 +125,8 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
                   type="button"
                 >
                   {card.preview ? <img alt="" className="h-7 w-9 shrink-0 rounded-inner bg-control-fill object-cover" decoding="async" draggable={false} src={card.preview} /> : null}
-                  {/* Dirty dot matches DocumentTabStrip: h-1.5 w-1.5, accent when unsaved. */}
-                  {cardDirty ? (
-                    <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" data-hub-tab-dirty="true" />
-                  ) : null}
+                  {/* The same sign as on the photo's tab. */}
+                  {cardDirty ? <DoorMark className="shrink-0" data-hub-tab-dirty="true" /> : null}
                   <span className="truncate text-[12px] font-medium">{card.title}</span>
                   {card.tabNumber === undefined ? null : <span className="numeric shrink-0 text-[11px] text-secondary">{CONTINUE_STRIP_COPY.tabNumber(card.tabNumber)}</span>}
                 </button>

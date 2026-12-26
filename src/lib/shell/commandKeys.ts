@@ -73,7 +73,7 @@ export const isExportAsKey = (event: KeyPress): boolean => isPressOf(event, EXPO
 
 /** Save, Export, and going to another photo or the projects: these take the photo as it stands. */
 const PHOTO_KEYS = [
-  'Cmd+S', 'Shift+Cmd+S', 'Alt+Cmd+S', 'Alt+Shift+Cmd+S', 'Shift+Cmd+E', EXPORT_AS_KEY, "Shift+Cmd+'", 'Cmd+O', 'Shift+Cmd+P',
+  'Cmd+S', 'Shift+Cmd+S', 'Alt+Cmd+S', 'Alt+Shift+Cmd+S', 'Shift+Cmd+E', EXPORT_AS_KEY, "Shift+Cmd+'", 'Cmd+P', 'Cmd+O', 'Shift+Cmd+P',
 ];
 const WINDOW_AND_VIEW_KEYS = [
   'Cmd+K', 'Cmd+/', 'Cmd+,', 'Cmd+N', 'Cmd+0', 'Alt+Cmd+0', 'Cmd+1', 'Cmd+=', 'Cmd+-', 'Cmd+R', 'Cmd+;', 'Shift+Cmd+;', "Cmd+'",

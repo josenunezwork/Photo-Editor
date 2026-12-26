@@ -345,6 +345,12 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/collageShapes.ts',
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],
+  'menu-rare-print': [
+    'src/lib/export/printLayout.ts',
+    'src/ui/dialogs/PrintDialog.tsx',
+    'src/ui/dialogs/PrintSheetPortal.tsx',
+    'src/ui/dialogs/printCopy.ts',
+  ],
   'menu-rare-another-size': [
     'src/lib/document/arrangeInSize.ts', 'src/lib/document/edgeBands.ts', 'src/lib/export/sizeExports.ts',
     'src/lib/document/groundRoom.ts', 'src/ui/canvas/another-size-lazy/SizeQuestionsDialog.tsx', 'src/ui/canvas/another-size-lazy/sizeQuestions.ts',
