@@ -2078,6 +2078,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportFlowSettings.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportDialog.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportMetadataSection.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportAiMark.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportScopeFallback.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportPreviewToolbar.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportPreviewViewport.tsx' },
