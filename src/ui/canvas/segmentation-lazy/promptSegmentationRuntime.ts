@@ -5,6 +5,7 @@ import {
   REFINE_SAME_OBJECT, REFINE_TILE_AGREES, bestCandidateFor, deepestPoint, keepMarkJoined, maskBounds, mergeRefineTiles, pasteRefinePlane, refineBand, refineCropRect, refineTiles, resizeBinaryMask, snapMaskEdge,
   type RefineRect, type RefineTileAnswer,
 } from '@/lib/segmentation/sam2EdgeRefine';
+import { settleStrands } from '@/lib/selection/strandEdge';
 import { fillSmallHoles, removeSmallIslands } from '@/lib/segmentation/sam2MaskSelection';
 import { loadWasmOnce } from './createLiteRtWorker';
 import { browserUrl } from './localSegmentationRuntime';
@@ -538,7 +539,7 @@ export class PromptSegmentationRuntime {
       fillSmallHoles(merged, width, height);
       removeSmallIslands(merged, width, height);
       signal?.throwIfAborted();
-      const alpha = snapMaskEdge(merged, source.rgba, width, height);
+      const alpha = settleStrands(snapMaskEdge(merged, source.rgba, width, height), { width, height, data: source.rgba });
       return { width, height, alpha, tiles: tiles.length, accepted: answers.length, refineMs: this.now() - started };
     });
   }

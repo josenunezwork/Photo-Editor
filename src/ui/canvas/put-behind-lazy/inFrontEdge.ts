@@ -1,4 +1,5 @@
 import { linearToSrgb, srgbToLinear } from '@/lib/color/color';
+import { settleStrands } from '@/lib/selection/strandEdge';
 
 /**
  * The outline of the thing that stands in front, read anew from the photo. What finds the thing gives a good shape with a
@@ -282,13 +283,17 @@ export async function edgeFromPhoto(mask: Float32Array, photo: EdgePhoto, letter
     covered[i] = value < 0.03 ? 0 : value > 0.97 ? 1 : value;
   }
   dropLoose(covered, kind, width, height);
+  await breathe();
+  // The gaps between strands, and the ground that shows through them.
+  const strands = settleStrands(Uint8Array.from(covered, (value) => Math.round(value * 255)), { width, height, data: rgb });
+  for (let i = 0; i < covered.length; i += 1) covered[i] = Math.min(covered[i]!, strands[i]! / 255);
 
   const out = new Float32Array(mask.length);
   for (let i = 0; i < kind.length; i += 1) {
     let value = covered[i]!;
     if (value === 0) continue;
-    if (letters && value < 1) {
-      const at = slot[i]!;
+    const at = slot[i]!;
+    if (letters && value < 1 && at >= 0) {
       let along = 0, whole = 0;
       for (let c = 0; c < 3; c += 1) {
         const step = LINEAR[rgb[i * 4 + c]!]! - letters[c]!;
@@ -299,8 +304,8 @@ export async function edgeFromPhoto(mask: Float32Array, photo: EdgePhoto, letter
     }
     const x = i % width, to = ((i - x) / width + top) * fullWidth + x + left;
     out[to] = value;
-    if (clean && value < 1) for (let c = 0; c < 3; c += 1) {
-      clean[to * 4 + c] = Math.round(255 * linearToSrgb(Math.max(0, Math.min(1, LINEAR[rgb[i * 4 + c]!]! + (1 - value) * apartness[slot[i]! * 3 + c]!))));
+    if (clean && value < 1 && at >= 0) for (let c = 0; c < 3; c += 1) {
+      clean[to * 4 + c] = Math.round(255 * linearToSrgb(Math.max(0, Math.min(1, LINEAR[rgb[i * 4 + c]!]! + (1 - value) * apartness[at * 3 + c]!))));
     }
   }
   return out;
