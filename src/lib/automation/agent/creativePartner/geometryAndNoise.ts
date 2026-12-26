@@ -197,7 +197,7 @@ function readCropShape(text: string): CropIntentV1 | null {
     if (text === 'square') return null;
     return { kind: 'aspect', aspectWidth: 1, aspectHeight: 1 };
   }
-  if (/^(?:(?:crop|make|turn|frame|format)(?: (?:it|this|that|the (?:photo|image|picture)))? (?:to |into |as )?)?widescreen(?: crop)?$|^crop (?:it )?widescreen$/u.test(text)) {
+  if (/^(?:(?:crop|make|turn|frame|format)(?: (?:it|this|that|the (?:photo|image|picture)))? (?:to |into |as )?)?widescreen(?: 16\s*[:x]\s*9)?(?: crop)?$|^crop (?:it )?widescreen(?: 16\s*[:x]\s*9)?$/u.test(text)) {
     return { kind: 'aspect', aspectWidth: 16, aspectHeight: 9 };
   }
   if (/^(?:(?:make|crop|turn|change|switch|frame)(?: (?:it|this|that|the (?:photo|image|picture)))? (?:to |into |in )?landscape(?: orientation| aspect| crop)?|landscape crop|crop landscape)$/u.test(text)) {

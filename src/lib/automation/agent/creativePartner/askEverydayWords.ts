@@ -8,11 +8,15 @@
 // reader repairs its words, so an "and" added here would stay inside one clause.
 // Every rewrite must leave its own output unchanged: readers repair words the splitter has already rewritten.
 
+import { normalizeMindGerundV1 } from '@/lib/command/requestNormalizer';
+import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
+
 const ADJECTIVES = 'dark|bright|light|warm|cold|cool|yellow|blue|orange|green|pink|red|saturated|harsh|flat|noisy|grainy|blurry|soft|dull';
 const DEGREE = '(?:a bit|a little|slightly|kinda|bit)';
-/** A whole-clause rewrite still matches with a trailing "please": readers strip it only after repairing. */
-const POLITE_END = String.raw`(?=,?\s*(?:please|pls|thanks|thank you)?\s*[.!]?$)`;
-const lookOf = (words: string) => new RegExp(`^(?:(?:can|could|would) you )?(?:please )?(?:make it |turn it into |make it look )?(?:like )?(?:a |an )?(?:${words})(?: look| style)?${POLITE_END}`, 'iu');
+/** A whole-clause rewrite still matches with a trailing "please" or question mark: readers strip them only after repairing. */
+const POLITE_END = String.raw`(?=,?\s*(?:for me)?,?\s*(?:please|pls|thanks|thank you)?\s*[.!?]?$)`;
+const NEGATED_OPENING = /^\s*(?:(?:no|nope|please|just|actually),?\s+)*(?:don'?t|do not|never|i (?:don'?t|do not) want)\b/iu;
+const lookOf = (words: string) => new RegExp(`^(?:(?:can|could|would) you )?(?:(?:please|maybe) )*(?:make it |turn it into |make it look )?(?:like )?(?:a |an )?(?:${words})(?: look| style)?${POLITE_END}`, 'iu');
 
 type Rewrite = readonly [RegExp, string | ((match: string, ...groups: string[]) => string)];
 
@@ -35,7 +39,7 @@ const EVERYDAY: readonly Rewrite[] = [
   [new RegExp(`^(?:a )?soft(?:er)? (?:look|feel|vibe)${POLITE_END}`, 'iu'), 'softer'],
   // A bare "soft" is a wish for the look; "a bit soft" may be a complaint about focus, so it is left unread.
   [new RegExp(`^soft${POLITE_END}`, 'iu'), 'softer'],
-  [/\b(?:it'?s|its|the photo is|the horizon is|horizon is|it looks) (?:a bit |slightly |kinda |so )?(?:crooked|wonky|tilted|slanted|skewed|not straight|uneven)\b/giu, 'straighten it'],
+  [/\b(?:it'?s|its|this is|that'?s|that is|(?:the|this|that|my) (?:photo|image|picture|pic|shot|horizon) (?:is|looks?|seems?)|horizon (?:is|looks?)|it (?:looks?|seems?)) (?:(?:a (?:bit|little|touch|tad)|slightly|kinda|kind of|sort of|so|really|very|pretty|quite|too) )?(?:crooked|wonky|tilted|slanted|skewed|off[- ]level|not straight|not level|uneven|leaning)\b/giu, 'straighten it'],
   [/\brotate it (?:a (?:bit|little|touch)|slightly)\b/giu, 'straighten it'],
   [/\b(?:square|1:1) (?:for|4) (?:insta(?:gram)?|ig|the gram|a post)\b/giu, 'crop to square'],
   [/\bcrop (?:out )?(?:the )?(?:edges|borders|sides)\b/giu, 'crop in a bit'],
@@ -46,8 +50,10 @@ const EVERYDAY: readonly Rewrite[] = [
   // "High-contrast b&w" meets the Noir row of the phrase table, which knows "high contrast" with a space.
   [/\bhigh-contrast\b/giu, 'high contrast'],
   [/\bhigh contrast (?:b ?& ?w|b\/w|bw)\b/giu, 'high contrast black and white'],
-  // Only the wish for them: "less dark corners" and "remove the dark corners" ask for the opposite.
+  // Only the wish for them: "less dark corners", "the corners are too dark", and "remove the dark corners" ask for the opposite.
   [new RegExp(`^(?:(?:add|give it|i want|with) )?(?:some )?dark(?:er)? (?:corners|edges)${POLITE_END}`, 'iu'), 'darken the edges'],
+  [new RegExp(`^(?:(?:can|could|would) you )?(?:(?:please|maybe) )*(?:make|turn|get) (?:the )?(?:corners|edges) (?:(${DEGREE}) )?dark(?:er)?(?: (${DEGREE}))?${POLITE_END}`, 'iu'),
+    (_m, before = '', after = '') => (before || after) ? `${before || after} darken the edges` : 'darken the edges'],
   // The dark corners a lens leaves: lifting the edges is the edit that takes them away.
   [new RegExp(`^(?:brighten|lighten|lift|less|fewer|no|fix|remove|get rid of|take out) (?:the |my |those )?dark(?:er)? (?:corners|edges)${POLITE_END}`, 'iu'), 'white vignette'],
   [new RegExp(`^(?:brighten|lighten) (?:the )?(?:corners|edges)${POLITE_END}`, 'iu'), 'white vignette'],
@@ -60,23 +66,29 @@ const EVERYDAY: readonly Rewrite[] = [
   [new RegExp(`\\b(?:the )?colou?rs (?:are|look) (${DEGREE} |way |far |much )?(?:too much|over the top|too strong|too loud)\\b`, 'giu'),
     (_m, degree = '') => /^(?:way|far|much) $/iu.test(degree) ? 'way too saturated' : degree ? `${degree}less saturated` : 'too saturated'],
   [/\btoo (yellow|orange|blue|green|warm|cold) (?:inside|indoors|in here|in the room)\b/giu, 'too $1'],
-  [/\bfix the (yellow|orange|blue) (?:light|lights|lighting|cast|tint)\b/giu, 'too $1'],
-  // "Get rid of" is "remove" to every reader: "get rid of the noise" denoises, as "remove the noise" does.
+  [/\bfix the (yellow|orange|blue) (?:(?:indoor|room|warm|harsh|fluorescent|tungsten) )?(?:light|lights|lighting|cast|tint)\b/giu, 'too $1'],
+  // "Get rid of" and "take ... away/out" are "remove" to every reader: "get rid of the noise" denoises, "take the lamp away" names the removal.
   [/\bget rid of\b/giu, 'remove'],
+  [/\btake ((?:the|this|that|my|a|an) [\p{L}'’-]+(?: [\p{L}'’-]+){0,3}) (?:away|out)(?=$|\s*[,.!?]|\s+(?:of|from|and|but|please|pls)\b)/giu, 'remove $1'],
+  [/\btake away ((?:the|this|that|my|a|an) [\p{L}'’-]+(?: [\p{L}'’-]+){0,3})(?=$|\s*[,.!?]|\s+(?:from|and|but|please|pls)\b)/giu, 'remove $1'],
   // "Remove the yellow" is a cast, not a thing for Heal or Clone; "remove the yellow flowers" keeps its words.
-  [/\b(?:remove|take out) (?:the |that )?(yellow|orange|blue|green|magenta|pink)(?: (?:cast|tint|tone))?(?=$|\s*[,.!]|\s+(?:and|but|please|pls|from|in|on)\b)/giu, 'too $1'],
+  [/\b(?:remove|take out) (?:the |that )?(yellow|orange|blue|green|magenta|pink)(?: (?:cast|tint|tone))?(?=$|\s*[,.!?]|\s+(?:and|but|please|pls|from|in|on)\b)/giu, 'too $1'],
   [/\b(?:a |an )?(?:old (?:photo|picture|school)|old[- ]timey|retro film|old film|aged) (?:look|feel|vibe|style)\b/giu, 'vintage'],
   [/\b(blur|soften) (?:what'?s |everything )?behind(?: (?:it|them|him|her|me|us|the (?:subject|person|product|object|model|dog|cat|portrait))\b|(?=$|\s*[,.!?]|\s+(?:and|but|please|pls|a bit|a little|slightly|more|less)\b))/giu, '$1 the background'],
   [/\bmake it look (?:old|aged|vintage|retro)\b/giu, 'vintage'],
-  [/\bsunset (?:vibe|look|feel|tones?|glow)\b/giu, 'golden hour look'],
+  [/\b(?:sunset|golden hour) (?:vibe|look|feel|tones?|glow)\b/giu, 'golden hour look'],
   [/\b(?:a )?warm sepia\b/giu, 'sepia'],
+  // "Turn this into black and white" / "turn it into sepia": "into" is not in the tone filler list.
+  [/\bturn (it|this|that|(?:the|this|that|my) (?:photo|image|picture)) into (?=(?:black and white|b ?& ?w|b\/w|bw|monochrome|grayscale|greyscale|sepia|noir|vintage|retro|pastel|cinematic|moody)\b)/giu, 'make $1 '],
   // Looks the device has but cannot draft: the reply names the Look to choose.
-  [lookOf('painting|painted|watercolou?r'), 'oil painting'],
+  [lookOf('oil painting|painting|painted|watercolou?r'), 'oil painting'],
   [lookOf('cartoon|comic|cartoony'), 'comic book'],
-  [lookOf('drawing|sketch|pencil drawing'), 'pencil sketch'],
+  [lookOf('pencil sketch|drawing|sketch|pencil drawing'), 'pencil sketch'],
   // "Plain" says no more than the colour does, and the backdrop reader knows the colour.
   [/\b(?:plain|simple|clean|solid) (white|black|gr[ae]y) (background|backdrop)\b/giu, '$1 $2'],
   [/\b(background|backdrop) (?:to )?(?:plain|clean|solid) (white|black|gr[ae]y)\b/giu, '$1 $2'],
+  [/\bgive (?:it|this|that|(?:the|this|my) (?:photo|image|picture|product|subject)) (?:a )?([a-z -]+?) (background|backdrop)\b/giu,
+    (match, colour: string, noun: string) => resolveBackgroundColourName(colour.trim()) ? `on a ${colour} ${noun}` : match],
   [/\bremove the (?:background|backdrop)(?:,| and|, and) (?:then )?(?:make|turn) it (?:plain |pure |clean )?(white|black|gr[ae]y)\b/giu, 'make the background $1'],
   [/\bcut out (?:the |this |my )?(?:product|item|object|thing|subject)(?:,| on| with)? (?:a )?(white|black|gr[ae]y) (background|backdrop)\b/giu, 'put it on a $1 $2'],
   [/\bcut out (?:the |this |my )?(?:product|item|object|thing|subject)(?:,| and|, and)? (?:then )?(?:put|place|set) (?:it|them) on(?:to)? (?=(?:a |an )?(?:white|black|gr[ae]y)\b)/giu, 'put it on '],
@@ -84,9 +96,10 @@ const EVERYDAY: readonly Rewrite[] = [
   [/\bcut out the (?:product|item|object|thing)\b(?!\s+(?:on|onto|to|into)\b)/giu, 'remove the background'],
 ];
 
-/** People's wording rewritten into the words the readers know; unchanged when no rewrite applies. */
+/** People's wording rewritten into the words the readers know; unchanged when negated or no rewrite applies. */
 export function readEverydayAskWordsV1(text: string): string {
-  let words = text;
+  if (NEGATED_OPENING.test(text)) return text;
+  let words = normalizeMindGerundV1(text);
   for (const [pattern, replacement] of EVERYDAY) {
     words = typeof replacement === 'string' ? words.replace(pattern, replacement) : words.replace(pattern, replacement);
   }
@@ -112,6 +125,7 @@ const RESTRAINT = /^(?<wish>.+?)(?:,?\s+but\s+|,\s+)(?:not|don'?t (?:make it|go|
  * the wish does not change it. "More contrast less saturation" gains the "and" that makes it two wishes.
  */
 export function readEverydayWishesV1(text: string): string {
+  if (NEGATED_OPENING.test(text)) return text;
   const restraint = RESTRAINT.exec(text.trim())?.groups;
   let words = text;
   if (restraint) {
@@ -121,5 +135,8 @@ export function readEverydayWishesV1(text: string): string {
     const lead = /^(?:make it|make)\s+/iu.exec(wish)?.[0] ?? '';
     words = same && !gentle ? `${lead}a bit ${wish.slice(lead.length)}` : wish;
   }
-  return words.replace(/\b(more|less) ((?!(?:or|and|than|but|then|of)\b)[a-z]+) (more|less) ([a-z]+)\b/giu, '$1 $2 and $3 $4');
+  return words
+    // Join misspelled monochrome pairs before clause splitting so "blak and wite" is not split on "and".
+    .replace(/\b(?:blak|black)\s+(?:and|&|n)\s+(?:wite|whit)\b|\bblak\s+(?:and|&|n)\s+white\b/giu, 'black and white')
+    .replace(/\b(more|less) ((?!(?:or|and|than|but|then|of)\b)[a-z]+) (more|less) ([a-z]+)\b/giu, '$1 $2 and $3 $4');
 }
