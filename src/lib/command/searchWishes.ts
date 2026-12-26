@@ -154,6 +154,21 @@ export function wishContent(phrase: string): readonly string[] {
 
 const REGION_WORDS = new Set(PHOTO_REGIONS.flatMap(({ words }) => words));
 
+/** When `words[at..at+length)` lies inside a longer supported phrase (e.g. "before and after video" covers "video"), returns that phrase's keys. */
+function supportedPhraseCovering(words: readonly string[], at: number, length: number): readonly string[] | null {
+  const end = at + length;
+  for (let start = 0; start <= at; start += 1) {
+    for (let stop = end; stop <= words.length; stop += 1) {
+      if (stop - start <= length) continue;
+      const span = words.slice(start, stop).join(' ');
+      if (SEARCH_PHRASE_KEYS.has(span) && !NO_COMMAND_WORDS.has(span)) {
+        return SEARCH_PHRASE_KEYS.get(span) ?? null;
+      }
+    }
+  }
+  return null;
+}
+
 /**
  * Reads a whole wish ("make the sky bluer", "remove the cable from the wall"). `phrase` is normalised: no articles, no
  * "please". Order matters: what the app cannot do, then a phrase about a part of the photo, then taking something away,
@@ -168,7 +183,11 @@ export function readWish(phrase: string, labelKey: LabelKey): Wish | null {
     for (let at = 0; at + length <= words.length; at += 1) {
       const run = words.slice(at, at + length).join(' ');
       const missing = NO_COMMAND_WORDS.get(run);
-      if (missing?.anywhere) return { keys: plainWordKeys(run), note: missing.says };
+      if (missing?.anywhere) {
+        const covered = supportedPhraseCovering(words, at, length);
+        if (covered) return { keys: covered, note: CLOSEST };
+        return { keys: plainWordKeys(run), note: missing.says };
+      }
     }
   }
 
