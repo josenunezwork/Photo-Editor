@@ -29,6 +29,11 @@ export type PdfImage = PdfJpegImage | PdfRgbaImage;
 
 export type PdfStreamCompressor = (bytes: Uint8Array) => Promise<Uint8Array | null>;
 
+/** Sheets of paper in PDF points, the short side first. */
+const PDF_SHEETS = { a4: [595.2756, 841.8898], letter: [612, 792] } as const;
+
+export type PdfSheet = keyof typeof PDF_SHEETS;
+
 export interface EncodePdfOptions {
   /** Embedded ICC profile bytes. Present ⇒ `/ICCBased`; absent ⇒ `/DeviceRGB`. */
   colorProfile?: Uint8Array | null;
@@ -41,6 +46,8 @@ export interface EncodePdfOptions {
   metadata?: NormalizedExportMetadata | null;
   /** Authoring density in dots per inch, which fixes the page size. Defaults to 72. */
   resolution?: number;
+  /** Every page is this sheet, turned to its image's longer side, with the image in the middle as large as it fits. */
+  sheet?: PdfSheet;
   /**
    * Production page geometry: bleed / trim / art boxes and crop marks (DT7).
    *
@@ -290,6 +297,7 @@ async function pdfParts(pages: readonly (PdfImage | PdfPhotoPage)[], options: En
 
   const compressor = options.compressor;
   const production = options.production ?? null;
+  const paper = options.sheet && !production ? PDF_SHEETS[options.sheet] : null;
   const preparedPages: PreparedPdfPage[] = [];
   let nextObjectNumber = 3;
 
@@ -365,16 +373,18 @@ async function pdfParts(pages: readonly (PdfImage | PdfPhotoPage)[], options: En
 
   for (const page of preparedPages) {
     const pageGroup = page.softMaskStream ? ' /Group << /S /Transparency /CS ' + colorSpace + ' >>' : '';
-    const pageWidth = pdfNumber(production ? production.artworkWidthPt : page.width * page.pointsPerPixel);
-    const pageHeight = pdfNumber(production ? production.artworkHeightPt : page.height * page.pointsPerPixel);
-    const offsetX = production ? production.artworkOffsetPt[0] : 0;
-    const offsetY = production ? production.artworkOffsetPt[1] : 0;
+    const [sheetWidth, sheetHeight] = !paper ? [0, 0] : page.width > page.height ? [paper[1], paper[0]] : paper;
+    const scale = paper ? Math.min(sheetWidth / page.width, sheetHeight / page.height) : page.pointsPerPixel;
+    const artWidth = production ? production.artworkWidthPt : page.width * scale;
+    const artHeight = production ? production.artworkHeightPt : page.height * scale;
+    const offsetX = production ? production.artworkOffsetPt[0] : paper ? (sheetWidth - artWidth) / 2 : 0;
+    const offsetY = production ? production.artworkOffsetPt[1] : paper ? (sheetHeight - artHeight) / 2 : 0;
     const cropMarks = production ? pdfCropMarkOperatorsV1(production) : '';
     const content = ascii(
       'q\n'
-        + pageWidth
+        + pdfNumber(artWidth)
         + ' 0 0 '
-        + pageHeight
+        + pdfNumber(artHeight)
         // Through `pdfRealV1`, not a bare `toString`: it clamps to four decimals
         // and refuses exponent form. `pdfNumber` is the wrong guard here — it
         // validates a page DIMENSION and rejects zero, and this offset is exactly
@@ -391,7 +401,7 @@ async function pdfParts(pages: readonly (PdfImage | PdfPhotoPage)[], options: En
         + ' ' + pdfBoxEntryV1('BleedBox', production.bleedBox)
         + ' ' + pdfBoxEntryV1('TrimBox', production.trimBox)
         + ' ' + pdfBoxEntryV1('ArtBox', production.artBox)
-      : '/MediaBox [0 0 ' + pageWidth + ' ' + pageHeight + ']';
+      : '/MediaBox [0 0 ' + pdfNumber(paper ? sheetWidth : artWidth) + ' ' + pdfNumber(paper ? sheetHeight : artHeight) + ']';
     const imageDictionary = '/Type /XObject /Subtype /Image'
       + ' /Width ' + page.width.toString()
       + ' /Height ' + page.height.toString()
