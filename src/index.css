@@ -230,11 +230,13 @@
     height: calc(var(--editor-notice-h, 3rem) - 0.5rem);
   }
 
-  /* Hub: a toast's message box holds three lines (3rem), taller than the 2.5rem card; grow the card
-     instead of letting the third line spill past its border. One-line notices keep today's height. */
+  /* Hub: a notice holds up to four lines, as in the editor, and its card grows with them instead of letting the
+     last one spill past its border. One and two lines keep the height of one row. */
   .app-chrome[data-hub-open='true'] .editor-notice {
+    --editor-notice-message-max: 4rem;
     height: auto;
     min-height: calc(var(--editor-notice-h, 3rem) - 0.5rem);
+    padding-block: 0.1875rem;
   }
 
   /*
@@ -295,7 +297,8 @@
     padding-block: 0.125rem;
   }
 
-  .app-chrome[data-hub-open='false'] > .editor-notice-seat > :is(.editor-notice, [data-document-tab-recovery]) {
+  /* In the hub too: `[data-hub-open]` outweighs the one-row pin of both seats, wherever it stands. */
+  .app-chrome[data-hub-open] > .editor-notice-seat > :is(.editor-notice, [data-document-tab-recovery]) {
     height: auto;
   }
 
@@ -587,6 +590,11 @@
 
   .on-photo-check input[type='checkbox']:is(:checked, :indeterminate) {
     box-shadow: 0 0 0 1px var(--canvas-ink-casing);
+  }
+
+  /* A ticked box is dark in Light, so its edge there is white. */
+  :root[data-theme='light'] .on-photo-check input[type='checkbox']:is(:checked, :indeterminate) {
+    box-shadow: 0 0 0 1px var(--mark-casing);
   }
 
   /* A checkbox with role="switch" is the Switch: a 30x18 track and a 14px knob. */

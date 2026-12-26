@@ -40,6 +40,7 @@ export interface PinnedEditorCommand {
 export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Edit', id: 'editor.edit.clear-history', requiresConfirmation: true, requiresInput: true, sideEffect: 'destructive', title: 'Clear History' },
   { group: 'Edit', id: 'editor.edit.clear-recent-colors', requiresConfirmation: true, requiresInput: false, sideEffect: 'destructive', title: 'Clear Recent Colors' },
+  { group: 'Edit', id: 'editor.edit.combine-group-photos', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Combine Group Photos' },
   { group: 'Edit', id: 'editor.edit.command-palette', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Command Palette' },
   { group: 'Edit', id: 'editor.edit.content-aware-fill', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Content-Aware Fill' },
   { group: 'Edit', id: 'editor.edit.copy-active-layer-status', requiresConfirmation: true, requiresInput: false, sideEffect: 'external', title: 'Copy Active Layer Status' },

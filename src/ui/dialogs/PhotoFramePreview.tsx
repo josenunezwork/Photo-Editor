@@ -60,7 +60,7 @@ export function FrameOnPhoto({ cuts, fill, frame, photo }: {
           <Surround inner={frame} outer={whole} place={place} style={{ background: LEAVING }} />
           <div
             className="absolute"
-            style={{ ...place(frame), boxShadow: `0 0 0 1.5px ${cuts ? 'var(--warn)' : 'var(--accent)'}, 0 0 0 2.5px var(--canvas-ink-casing)` }}
+            style={{ ...place(frame), boxShadow: `0 0 0 1.5px ${cuts ? 'var(--warn)' : 'var(--canvas-ink)'}, 0 0 0 2.5px var(--canvas-ink-casing)` }}
           />
         </>
       )}
@@ -82,7 +82,7 @@ export function TurnOnPhoto({ degrees, photo, sample, size }: {
         <>
           {/* The room, over the unturned photo. */}
           <div className="absolute inset-0 bg-canvas" />
-          <div className="checkerboard absolute overflow-hidden" style={{ ...place(canvas), boxShadow: '0 0 0 1.5px var(--accent)' }}>
+          <div className="checkerboard absolute overflow-hidden" style={{ ...place(canvas), boxShadow: '0 0 0 1.5px var(--canvas-ink), 0 0 0 2.5px var(--canvas-ink-casing)' }}>
             <div
               className="absolute left-1/2 top-1/2"
               style={{ ...place({ ...photo, x: 0, y: 0 }), left: '50%', top: '50%', transform: `translate(-50%, -50%) rotate(${String(degrees)}deg)` }}

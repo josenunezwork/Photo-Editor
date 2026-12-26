@@ -7,6 +7,8 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { LocalSegmentationSourceBinding } from '@/lib/automation/spatial/localSegmentation';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { SAM_SELECTION_MAX_DIMENSION, SAM_SELECTION_MAX_PIXELS, SAM_SELECTION_MAX_PROMPTS, SAM_SELECTION_VERSION, type SamSelectionBox, type SamSelectionPoint, type SamSelectionScoreKind } from '@/lib/segmentation/samSelectionProtocol';
+import { AREA_TINT, HANDLE_ACTIVE_FILL, HANDLE_EDGE, HANDLE_FILL, readCanvasInk } from '@/ui/canvas/overlay/canvasInk';
+import { drawHandle, strokeCased } from '@/ui/canvas/overlay/markPainters';
 import { choiceCard } from '@/ui/primitives/choiceCard';
 import { Dialog, ToggleGroup } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -292,14 +294,26 @@ export function SamSelectionHost({ onClose, captureSource, publishAcceptedSelect
       const index = Math.floor(y * height / canvas.height) * width + Math.floor(x * width / canvas.width);
       const to = (y * canvas.width + x) * 4;
       image.data.set(source.rgba.subarray(index * 4, index * 4 + 4), to);
-      if (alpha?.[index] === 255) { image.data[to] = image.data[to]! * .55 + 59 * .45; image.data[to + 1] = image.data[to + 1]! * .55 + 130 * .45; image.data[to + 2] = image.data[to + 2]! * .55 + 246 * .45; }
+      if (alpha?.[index] === 255) for (let channel = 0; channel < 3; channel += 1) image.data[to + channel] = (image.data[to + channel]! + AREA_TINT[channel]!) / 2;
     }
     context.putImageData(image, 0, 0);
-    for (const [points, color] of [[foreground, '#34d399'], [background, '#ef4444']] as const) for (const [x, y] of points) {
-      context.beginPath(); context.arc(x * canvas.width, y * canvas.height, 5, 0, Math.PI * 2); context.fillStyle = color; context.fill(); context.strokeStyle = '#181818'; context.lineWidth = 2; context.stroke();
+    const ink = readCanvasInk();
+    if (box) {
+      context.beginPath();
+      context.rect(box[0][0] * canvas.width, box[0][1] * canvas.height, (box[1][0] - box[0][0]) * canvas.width, (box[1][1] - box[0][1]) * canvas.height);
+      strokeCased(context, ink);
     }
-    if (box) { context.strokeStyle = '#fbbf24'; context.lineWidth = 2; context.strokeRect(box[0][0] * canvas.width, box[0][1] * canvas.height, (box[1][0] - box[0][0]) * canvas.width, (box[1][1] - box[0][1]) * canvas.height); }
-    if (boxStart) { context.fillStyle = '#fbbf24'; context.fillRect(boxStart[0] * canvas.width - 4, boxStart[1] * canvas.height - 4, 8, 8); }
+    if (boxStart) drawHandle(context, 'corner', { x: boxStart[0] * canvas.width, y: boxStart[1] * canvas.height }, ink);
+    // Told apart by sign and fill, not by color: a light plus keeps, a dark minus leaves out.
+    for (const [points, keeps] of [[foreground, true], [background, false]] as const) for (const [px, py] of points) {
+      const x = px * canvas.width, y = py * canvas.height;
+      context.beginPath(); context.arc(x, y, 7, 0, Math.PI * 2);
+      context.fillStyle = keeps ? HANDLE_FILL : HANDLE_ACTIVE_FILL; context.fill();
+      context.lineWidth = 1.5; context.strokeStyle = keeps ? HANDLE_EDGE : HANDLE_FILL; context.stroke();
+      context.beginPath(); context.moveTo(x - 3, y); context.lineTo(x + 3, y);
+      if (keeps) { context.moveTo(x, y - 3); context.lineTo(x, y + 3); }
+      context.strokeStyle = keeps ? HANDLE_ACTIVE_FILL : HANDLE_FILL; context.stroke();
+    }
   }, [source, result, selected, foreground, background, box, boxStart]);
 
   const check = async () => {

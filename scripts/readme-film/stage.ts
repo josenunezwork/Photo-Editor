@@ -7,6 +7,7 @@ import type { Locator, Page } from '@playwright/test';
 import type { ColorLabelId } from '@/driver/driverApi';
 import { driverAnchorSelector, type DriverAnchorId } from '@/driver/driverAnchors';
 import { easedPath, emptyRunEvents, launchDriveBrowser, Pointer, readSample, sliderTrackBox, type Box, type DriveBrowser, type DriveMouse, type RunEvents } from '../drive/lib';
+import type { Step } from './cut';
 import { seedLocalModels } from './models';
 import { readPhoto } from './photos';
 
@@ -30,17 +31,25 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 
 /** A filmed hand keeps its time: on a busy machine it leaves out the points it is late for, or its drags would grow longer. */
 class Hand extends Pointer {
+  /** Where it has been: `pointerJumps` in cut.ts holds it against the pictures. */
+  readonly way: Step[] = [];
+
   constructor(private readonly own: DriveMouse, start: { readonly x: number; readonly y: number }) {
     super(own, undefined, start);
   }
 
   override async to(x: number, y: number, ms = 600): Promise<void> {
-    if (ms <= 0) { await super.to(x, y, 0); return; }
+    if (ms <= 0) {
+      await super.to(x, y, 0);
+      this.way.push({ t: Date.now() / 1000, x, y });
+      return;
+    }
     const path = easedPath({ x: this.x, y: this.y }, { x, y }, ms);
     const start = Date.now();
     for (let index = 0; index < path.length; index += 1) {
       index = Math.min(path.length - 1, Math.max(index, Math.floor(((Date.now() - start) * path.length) / ms)));
       await this.own.move(path[index]!.x, path[index]!.y);
+      this.way.push({ t: Date.now() / 1000, ...path[index]! });
       await sleep(Math.max(0, start + (ms * (index + 1)) / path.length - Date.now()));
     }
     this.x = x;
@@ -49,7 +58,7 @@ class Hand extends Pointer {
 }
 
 export class Stage {
-  readonly pointer: Pointer;
+  readonly pointer: Hand;
   readonly page: Page;
   private readonly marks: { label: string; t: number; at?: Box }[] = [];
   private projectId = null as string | null;

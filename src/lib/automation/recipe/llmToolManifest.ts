@@ -3,6 +3,7 @@ import { PROJECT_MANAGEMENT_SCHEMAS, PROJECT_MANAGEMENT_DESCRIPTIONS } from './p
  * The LLM tool manifest and the API tool definitions derived from it.
  */
 
+import { A_SHORT_NAME, APP_NAME, APP_SHORT_NAME } from '@/lib/brand';
 import { AUTOMATION_AGENT_CAPABILITIES } from './agentCapabilities';
 import { AUTOMATION_AGENT_COMMAND_EXAMPLES, AUTOMATION_AGENT_COMMAND_SCHEMA } from './agentCommandSchema';
 import { AUTOMATION_BROWSER_API_METHODS, AUTOMATION_BROWSER_GLOBAL, AUTOMATION_COMMAND_EVENT, AUTOMATION_EVENT_COMMANDS, AUTOMATION_MANIFEST_ELEMENT_ID, AUTOMATION_READY_ATTRIBUTE, AUTOMATION_REPORT_EVENT, AUTOMATION_RESULT_EVENT, OPENAI_AUTOMATION_BROWSER_RUN_EVENT } from './bridge';
@@ -57,7 +58,7 @@ export const AUTOMATION_LLM_TOOL_MANIFEST = {
     },
     {
       name: 'gimpshop.list_editor_commands',
-      description: 'Search the live GIMPshop menu, tool, preset, and command-palette surface. Returns semantic ids, current availability, disabled reasons, dialog requirements, side effects, and confirmation requirements.',
+      description: `Search the live ${APP_SHORT_NAME} menu, tool, preset, and command-palette surface. Returns semantic ids, current availability, disabled reasons, dialog requirements, side effects, and confirmation requirements.`,
       inputSchema: AUTOMATION_EDITOR_COMMAND_LIST_SCHEMA,
     },
     {
@@ -134,7 +135,7 @@ export const AUTOMATION_LLM_TOOL_MANIFEST = {
     },
     {
       name: 'gimpshop.validate_recipe',
-      description: 'Validate a GIMPshop automation recipe before asking the browser editor to run it.',
+      description: `Validate ${A_SHORT_NAME} automation recipe before asking the browser editor to run it.`,
       inputSchema: AUTOMATION_RECIPE_SCHEMA,
     },
     {
@@ -200,7 +201,7 @@ export const AUTOMATION_LLM_TOOL_MANIFEST = {
   builtInRecipeIds: BUILT_IN_AUTOMATION_RECIPES.map((recipe) => recipe.id),
   agentPlaybook: {
     format: 'markdown',
-    title: 'GIMPshop Web Automation Agent Playbook',
+    title: `${APP_NAME} Automation Agent Playbook`,
     content: automationAgentPlaybookMarkdown(),
   },
 } as const;
@@ -241,13 +242,13 @@ export function automationApiToolDefinitions(): AutomationApiToolDefinition[] {
 
 export function automationLlmPrompt(): string {
   return [
-    'You are preparing a GIMPshop Web automation recipe for a designer.',
-    'Return only JSON that matches the GIMPshop Automation Recipe schema.',
+    `You are preparing an automation recipe in ${APP_NAME} for a designer.`,
+    `Return only JSON that matches the ${APP_SHORT_NAME} Automation Recipe schema.`,
     'For repeatable loops, declare recipe.parameters and use {{parameterId}} placeholders in text, colors, file suffixes, and operator notes.',
     'When running a templated recipe through the browser API, pass variables as the second argument or as { id, variables } / { json, variables } in DOM event payloads.',
     'For multiple copy/design variants, pass an array of variable objects or { name, variables } jobs to runRecipeVariantsById or runRecipeJsonVariants.',
     'For a saved Library project, call gimpshop.run_project_batch with its projectId and a recipe; it queues a durable local job receipt rather than returning a combined batch report. Supply idempotencyKey only when retrying the identical request.',
-    'If page globals or event constructors are unavailable, fill the Automation panel Agent Command textarea with JSON that matches the GIMPshop Visible Agent Command schema, then click Run Agent Command.',
+    'If page globals or event constructors are unavailable, fill the Automation panel Agent Command textarea with JSON that matches the ' + APP_SHORT_NAME + ' Visible Agent Command schema, then click Run Agent Command.',
     'Use the same command names for DOM events and the visible Agent Command inbox.',
     'Run get-status as a preflight before editing so you know whether a document is open and which layer is active; if no document is open, prefer create-and-run-recipe-json or create-and-run-recipe-json-variants for one-step generated jobs, or use create-blank-document before later commands.',
     'For a capability not represented by a recipe step, call list-editor-commands, then preview-editor-command, then run-editor-command with the returned semantic id. Respect enabled, disabledReason, requiresInput, requiresConfirmation, parameters, and sideEffect.',

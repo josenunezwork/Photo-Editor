@@ -3,7 +3,7 @@ import { exportOutputDimensions } from './exportOptions';
 import type { ExportBackground } from './summary';
 
 /** One file's settings as the dialog, presets and export requests state them: a fill color, not encoder flags. */
-export type ExportFileEncoding = Omit<EncodeOptions, 'flattenAlpha' | 'matte' | 'omitColorProfile' | 'padToCanvas' | 'padToSquare' | 'resolution'> & {
+export type ExportFileEncoding = Omit<EncodeOptions, 'flattenAlpha' | 'matte' | 'omitColorProfile' | 'padToCanvas' | 'padToSquare' | 'quickPng' | 'resolution'> & {
   background?: ExportBackground;
 };
 

@@ -236,7 +236,8 @@ describe('whole-layer worker: first Ink Sketch and Surface Blur run in WASM (rul
       let loads = 0;
       // Async source, as a worker's fetch: without the preload the first call would latch JS.
       wasm.resetFiltersWasmForTests(async () => { loads += 1; await new Promise((r) => setTimeout(r, 5)); return bytes; });
-      await import('@/ui/canvas/pixelOps/wholeLayerFilter.worker');
+      if (method === 'surfaceBlur') await import('@/ui/canvas/pixelOps/photoLayerFilter.worker');
+      else await import('@/ui/canvas/pixelOps/wholeLayerFilter.worker');
       deliver({
         kind: 'run', method, params, width: w, height: h, pixels: pixels.slice().buffer,
         identity: { requestId: 1, generation: 0, documentId: 'doc-a', layerId: 'layer-1', revision: 1 },

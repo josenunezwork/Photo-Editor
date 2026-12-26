@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -55,6 +55,19 @@ it.each(['ends', 'answers'])('finishes the photo in hand at Ctrl+C when its work
   const { receipt } = await run();
   expect([made, await rows(), await readNow(out)]).toEqual([1, ['1.png', '2.png', '3.png'], null]);
   expect(receipt.rows).toEqual((await run('clean')).receipt.rows);
+}, 60_000);
+
+it('keeps the finished photos of a run from before the app was renamed, under the names they have', async () => {
+  making = photo => { if (photo === 2) process.emit('SIGINT', 'SIGINT'); };
+  await expect(run()).rejects.toThrow('Stopped by you');
+  for (const photo of ['0001-1.png', '0002-2.png']) await rename(join(out, `${photo}-result.gates`), join(out, `${photo}-result.gimpshop`));
+  const journal = join(out, 'rows.ndjson');
+  await writeFile(journal, (await readFile(journal, 'utf8')).replaceAll('-result.gates', '-result.gimpshop'));
+
+  making = () => {}; made = 0;
+  const { receipt } = await run();
+  expect([made, receipt.rows.map(row => row.outputs[1]!.path)])
+    .toEqual([1, ['0001-1.png-result.gimpshop', '0002-2.png-result.gimpshop', '0003-3.png-result.gates']]);
 }, 60_000);
 
 it('says to leave out --fresh only once the run has started over, and what it says makes every photo again exactly once', async () => {

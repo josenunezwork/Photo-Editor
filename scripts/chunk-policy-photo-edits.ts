@@ -29,6 +29,12 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/pixelOps/multiLayerMergeWorkerFactory.ts',
     'src/ui/canvas/pixelOps/multiLayerMergeWorkerHost.ts',
   ],
+  // Image Size's Detail: its picture code, and the client that runs it in workers.
+  'menu-rare-detail-upscale': [
+    'src/lib/detailUpscale.ts',
+    'src/ui/canvas/pixelOps/detailUpscaleClient.ts',
+    'src/ui/canvas/pixelOps/detailUpscaleWorkerFactory.ts',
+  ],
   'menu-rare-replace-contents': [
     'src/ui/canvas/hooks/replaceContentsCutOut.ts',
     'src/ui/canvas/hooks/replaceContentsMemory.ts',
@@ -38,4 +44,14 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-duplicate-photo': ['src/ui/canvas/hooks/duplicateDocument.ts'],
   // The Canvas Size window (`menu-rare-canvas-dialogs`), Another Size and a recorded crop read it.
   'menu-rare-canvas-frame': ['src/lib/document/canvasFrame.ts'],
+  // Edit ▸ Combine Group Photos: its window, and the host of its worker.
+  'menu-rare-combine-group': [
+    'src/lib/combineGroup/combineGroupProtocol.ts',
+    'src/lib/combineGroup/combineGroupWorkerClient.ts',
+    'src/ui/dialogs/CombineGroupInspector.tsx',
+    'src/ui/dialogs/CombineGroupPhotosDialog.tsx',
+    'src/ui/dialogs/CombineGroupPickStage.tsx',
+    'src/ui/dialogs/combineGroupDocument.ts',
+    'src/ui/dialogs/combineGroupPhotosCopy.ts',
+  ],
 } as const;
