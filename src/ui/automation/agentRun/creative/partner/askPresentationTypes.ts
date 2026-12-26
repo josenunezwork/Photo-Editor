@@ -12,6 +12,7 @@ import type { AskReferenceRoute } from './askReferenceAttachmentState';
 import type { AskEngineOpenTarget } from './askEngineOpenRoute';
 import type { AskPhotoFacts } from '@/ui/canvas/agent/partner/askPhotoFacts';
 import type { AskStarterFit } from './askStarterFit';
+import type { GeneralImageDiscardWait, GeneralImageEmptyTurn, GeneralImageWaitingPicture } from '@/ui/automation/agentRun/generalImage/generalImageThreadSeat';
 
 /** Bodies the header can navigate between. */
 export type AskBody = 'conversation' | 'context' | 'activity';
@@ -226,6 +227,10 @@ export interface AskExperienceProps {
   readonly onOpenEngine?: (text: string) => void;
   /** Where `onOpenEngine` with these words goes, read from the host's own hand-off decision; it names the button. */
   readonly engineOpenRoute?: (text: string) => AskEngineOpenTarget;
+  /** Where Google can make one picture from these words: opens its card, which sends nothing by itself. Null where it cannot. */
+  readonly onePictureInstead?: (text: string) => (() => void) | null;
+  /** The words in the box need a new picture and a draft waits: Send keeps the draft first, so the picture is made from what is seen. */
+  readonly keepsDraftFirst?: boolean;
   /** The one place to turn the engine on, check it and fix it. Opening it starts, connects and sends nothing. */
   readonly onOpenEngineDoor?: () => void;
   /** Clears the project's conversation; the photos stay as they are. */
@@ -271,9 +276,13 @@ export interface AskExperienceProps {
    * ends that wait and loses the result, then goes through Ask's ordinary submit: a Send card shows exactly where that
    * setup shows one for any request. `undo` brings the result back. `refusal` says why the words would start nothing.
    */
-  readonly engineDiscard?: Readonly<{ finish: () => void; undo: () => void; refusal: (words: string) => string | null }>;
+  readonly engineDiscard?: GeneralImageDiscardWait & Readonly<{ refusal: (words: string) => string | null }>;
+  /** One picture is being made (`coming`) or waits for Keep; words sent over it keep it first (`askPictureWords.ts`). */
+  readonly enginePicture?: GeneralImageWaitingPicture | 'coming' | null;
   /** The engine's panel shows the card that starts its request, so the box may point at it. */
   readonly engineStartShown?: boolean;
+  /** That card cannot start its request, or its one picture did not come: a send puts it away and then goes through Ask's ordinary submit. */
+  readonly engineNothingToStart?: GeneralImageEmptyTurn | null;
   /** The turn whose Send card closed unsent; `onReopen` shows that card again and sends nothing. */
   readonly unsentEngineTurn?: Readonly<{ messageId: string; onReopen: () => void }> | null;
   /** The live displayed progressive draft, if one is on screen right now. */
@@ -341,6 +350,11 @@ export type AskExperienceHostProps = AskExperienceProps & Readonly<{
    * takes the reply's seat, and `onStop` turns the composer's send button into Stop for the whole turn.
    */
   engineTurn?: Readonly<{ live: ReactNode; onStop: (() => void) | null }> | null;
+  /**
+   * Ask works on the latest request by hand (`useAskHand`): what it has to show takes the reply's seat. `strokes`: its
+   * draft is on the photo; `undoes`: an Undo of its own stands there, so no earlier row offers one.
+   */
+  handTurn?: Readonly<{ reply: ReactNode; strokes: boolean; undoes: boolean }> | null;
   /** Where an on-device turn ran, for its row in the thread (`AskConversation`'s `turnRoute`); the host keeps it in memory only. */
   turnRoute?: Readonly<{ requestId: string; line: string }> | null;
   /** The draft the person just discarded, held in memory until the next request, a photo change or End Ask. */

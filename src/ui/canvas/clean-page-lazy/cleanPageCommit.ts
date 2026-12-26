@@ -41,11 +41,15 @@ export async function readOpenDocumentRgba(
   const live = useEditorStore.getState().document;
   const compositor = shopReadyPort()?.renderer();
   if (!live || live.id !== expectedDocumentId || !compositor) return null;
-  const pixels = readPixelOnlyDocumentOutput(
+  const pixels = await readPixelOnlyDocumentOutput(
     'editor-composite-readback',
     live,
-    (target) => compositor.readCompositePixelsSrgb(target),
+    (target) => (typeof compositor.readCompositePixelsSrgbAsync === 'function'
+      ? compositor.readCompositePixelsSrgbAsync(target, signal)
+      : compositor.readCompositePixelsSrgb(target)),
   );
+  if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+  if (!pixels) return null;
   return {
     document: live,
     image: {

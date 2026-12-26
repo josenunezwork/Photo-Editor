@@ -33,6 +33,7 @@ import {
 import { cloneSampleOffset } from '@/tools/paint/clone';
 import { convolveKernel } from '@/tools/paint/convolve';
 import { cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
+import { rectOnImage } from '@/tools/paint/healRect';
 import { createLiquifyField, liquifyFieldPixelBounds, liquifyGridSize, type LiquifyDirtyRegion } from '@/tools/paint/liquify';
 import { createSmoother, flushSmoother, smoothPath, type StrokeSmoother } from '@/tools/paint/strokeSmoothing';
 import {
@@ -50,7 +51,6 @@ import { createCloneSourceTileCache } from '@/ui/canvas/pixelOps/cloneSourceTile
 import { hasVisibleAlpha, type DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 import { transparentPixelsRefusal } from '@/ui/canvas/lockRefusal';
 import { fadedStrokePixels } from '@/ui/canvas/pixelOps/fadedStrokePixels';
-import { rectOnImage } from '@/ui/canvas/pixelOps/healPastEdge';
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
 import {
   fullLayerHistoryBytes,
@@ -475,13 +475,40 @@ function tryScheduleCloneAsyncCommit(
   );
 }
 
+function isDisplayLost(compositorRef: MutableRefObject<Compositor | null> | undefined): boolean {
+  return Boolean(compositorRef && (!compositorRef.current || compositorRef.current.isContextLost?.() === true));
+}
+
+function createStrokeSourceGuarded<T>(
+  compositor: Compositor,
+  backupId: string,
+  showToast: ShowNotification | undefined,
+  create: () => T,
+): { readonly ok: true; readonly value: T } | { readonly ok: false } {
+  if (compositor.isContextLost?.() === true) {
+    useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+    showToast?.(paintStrokeCopy.displayUnavailable, 'info');
+    return { ok: false };
+  }
+  try {
+    return { ok: true, value: create() };
+  } catch (error) {
+    useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+    if (compositor.isContextLost?.() !== true) throw error;
+    showToast?.(paintStrokeCopy.displayUnavailable, 'info');
+    return { ok: false };
+  }
+}
+
 function flushSmudgeSession(
   session: SmudgeSession,
   target: DrawableTarget,
   applyImageReplaceScoped: ApplyImageReplaceScopedPort,
   forceSync = false,
   presentAfter = forceSync,
+  compositorRef?: MutableRefObject<Compositor | null>,
 ): void {
+  if (isDisplayLost(compositorRef)) return;
   const flush = session.frameFlush;
   if (flush && !forceSync && flush.flushedOnce && flush.scheduleFrameFlush) {
     if (!flush.pendingFrameFlush) {
@@ -490,12 +517,13 @@ function flushSmudgeSession(
       flush.scheduleFrameFlush(() => {
         flush.pendingFrameFlush = false;
         if (!flush.isActive() || drawableBecameHidden(queuedIn, session.layerId)) return;
-        flushSmudgeSession(session, target, applyImageReplaceScoped, true, false);
+        flushSmudgeSession(session, target, applyImageReplaceScoped, true, false, compositorRef);
       });
     }
     return;
   }
   if (flush) flush.pendingFrameFlush = false;
+  if (isDisplayLost(compositorRef)) return;
   const pending = consumeSmudgePendingRegion(session.stroke);
   if (!pending) return;
   const wasFlushedOnce = flush?.flushedOnce ?? false;
@@ -607,7 +635,9 @@ function flushConvolveSession(
   opacity: number,
   forceSync = false,
   presentAfter = forceSync,
+  compositorRef?: MutableRefObject<Compositor | null>,
 ): void {
+  if (isDisplayLost(compositorRef)) return;
   const clampedOpacity = Math.min(1, Math.max(0, opacity));
   const flush = session.frameFlush;
   if (flush && !forceSync && flush.flushedOnce && flush.scheduleFrameFlush) {
@@ -617,12 +647,13 @@ function flushConvolveSession(
       flush.scheduleFrameFlush(() => {
         flush.pendingFrameFlush = false;
         if (!flush.isActive() || drawableBecameHidden(queuedIn, session.layerId)) return;
-        flushConvolveSession(session, target, applyImageReplaceScoped, clampedOpacity, true, false);
+        flushConvolveSession(session, target, applyImageReplaceScoped, clampedOpacity, true, false, compositorRef);
       });
     }
     return;
   }
   if (flush) flush.pendingFrameFlush = false;
+  if (isDisplayLost(compositorRef)) return;
   const wasFlushedOnce = flush?.flushedOnce ?? false;
   const gpu = gpuConvolveSessions.get(session);
   if (gpu && !gpu.retired) {
@@ -1093,12 +1124,13 @@ type ApplyImageRegionPort = (
  * when the region seam refuses.
  */
 export function applyCloneFrame(
-  ports: Pick<CloneContinuePorts, 'applyImage' | 'applyImageRegion' | 'restoreTarget' | 'toolOptions'>,
+  ports: Pick<CloneContinuePorts, 'applyImage' | 'applyImageRegion' | 'compositorRef' | 'restoreTarget' | 'toolOptions'>,
   session: CloneSession,
   target: DrawableTarget,
   forceSync = false,
   presentAfter = forceSync,
 ): void {
+  if (isDisplayLost(ports.compositorRef)) return;
   const opacity = ports.toolOptions.brushOpacity / 100;
   if (tryGpuCloneFrame(session, target, opacity, forceSync)) return;
   const flush = session.mode === 'heal' ? null : session.frameFlush;
@@ -1178,6 +1210,7 @@ interface CloneBeginPorts {
 interface CloneContinuePorts {
   readonly applyImage: ApplyImagePort;
   readonly applyImageRegion: ApplyImageRegionPort;
+  readonly compositorRef?: MutableRefObject<Compositor | null>;
   readonly document: EditorDocument | null;
   readonly restoreTarget: RestoreTargetPort;
   readonly toolOptions: EditorState['toolOptions'];
@@ -1186,6 +1219,7 @@ interface CloneContinuePorts {
 interface CloneFinishPorts extends CloneContinuePorts, LayerSessionSettlementPorts {
   readonly commitRegionTileCommand: NonNullable<LayerSessionSettlementPorts['commitRegionTileCommand']>;
   readonly planTileHistory: PlanTileHistoryPort;
+  readonly showToast?: ShowNotification;
 }
 
 interface ConvolveBeginPorts {
@@ -1196,11 +1230,13 @@ interface ConvolveBeginPorts {
   readonly mode: EditorState['toolOptions']['blurSharpenMode'];
   readonly paintFrameFlushPortRef?: MutableRefObject<PaintFrameFlushPort>;
   readonly rate: number;
+  readonly showToast?: ShowNotification;
 }
 
 interface ConvolveFramePorts {
   readonly applyImageReplaceScoped: ApplyImageReplaceScopedPort;
   readonly brushOptions: () => BrushOptions;
+  readonly compositorRef?: MutableRefObject<Compositor | null>;
   readonly document: EditorDocument | null;
 }
 
@@ -1220,11 +1256,14 @@ interface SmudgeBeginPorts {
   readonly copyTarget: CopyTargetPort;
   readonly options: () => SmudgeOptions;
   readonly paintFrameFlushPortRef?: MutableRefObject<PaintFrameFlushPort>;
+  readonly showToast?: ShowNotification;
 }
 
 interface SmudgeFramePorts {
   readonly applyImageReplaceScoped: ApplyImageReplaceScopedPort;
+  readonly compositorRef?: MutableRefObject<Compositor | null>;
   readonly options: () => SmudgeOptions;
+  readonly showToast?: ShowNotification;
 }
 
 interface SmudgeContinuePorts extends SmudgeFramePorts {
@@ -1273,6 +1312,10 @@ export const cloneSessionMachine = createLayerSessionMachine<
     const target = getTarget();
 
     if (!compositor || !currentDocument || !target || target.kind !== 'layer') return null;
+    if (compositor.isContextLost?.() === true) {
+      ports.showToast(paintStrokeCopy.displayUnavailable, 'info');
+      return null;
+    }
     // The History Brush copies this layer's own earlier pixels to the place they had: no source to set, and no offset.
     const history = mode === 'history';
     const earlier = history ? historyBrushPixelsFor(compositor, target.layer.id) : null;
@@ -1307,16 +1350,27 @@ export const cloneSessionMachine = createLayerSessionMachine<
     const backupId = createId('clone-backup');
     ports.copyTarget(target, backupId);
     const earlierId = earlier?.document?.layers[0]?.id;
-    const sourceSnapshot = earlier
+    const openedSource = createStrokeSourceGuarded(compositor, backupId, ports.showToast, () => (earlier
       ? earlierId ? compositor.createRasterStrokeSource(currentDocument, target.layer, false, earlierId) : undefined
-      : compositor.createRasterStrokeSource?.(currentDocument, target.layer, sampleMerged, backupId, gpuSource !== null);
+      : compositor.createRasterStrokeSource?.(currentDocument, target.layer, sampleMerged, backupId, gpuSource !== null)));
+    if (!openedSource.ok) return null;
+    const sourceSnapshot = openedSource.value;
     const readLater = sourceSnapshot ?? (earlier && target);
     const sourcePixels = readLater
       ? { width: readLater.width, height: readLater.height, data: new Uint8Array(0) }
       : sampleMerged ? compositor.readCompositePixelsSrgb(currentDocument) : compositor.readLayerPixelsSrgb(target.layer);
-    if (!sourcePixels) {
+    if (!sourcePixels || compositor.isContextLost?.() === true) {
+      sourceSnapshot?.dispose();
       useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+      if (compositor.isContextLost?.() === true) ports.showToast(paintStrokeCopy.displayUnavailable, 'info');
       return null;
+    }
+    let fadeSource: ReturnType<NonNullable<Compositor['createRasterStrokeSource']>> | undefined;
+    if (fades) {
+      const openedFade = createStrokeSourceGuarded(compositor, backupId, ports.showToast,
+        () => compositor.createRasterStrokeSource(currentDocument, target.layer, false, backupId));
+      if (!openedFade.ok) { sourceSnapshot?.dispose(); return null; }
+      fadeSource = openedFade.value;
     }
     const stroke = beginBrushStroke(
       target.width,
@@ -1365,8 +1419,8 @@ export const cloneSessionMachine = createLayerSessionMachine<
       layerGeometry,
       smoother: createSmoother(initialSample),
       lastRaw: initialSample,
-      fade: fades ? {
-        from: createCloneSourceTileCache(compositor.createRasterStrokeSource(currentDocument, target.layer, false, backupId)),
+      fade: fadeSource ? {
+        from: createCloneSourceTileCache(fadeSource),
         writtenTiles: new Set(),
       } : undefined,
       gpuClone: gpuSource && ports.paintFrameFlushPortRef ? { strokeKey: backupId, sampleMerged, flushedOnce: false, pendingFrameFlush: false, dirtyRef: ports.paintFrameFlushPortRef.current.dirtyRef, scheduleFrameFlush: ports.paintFrameFlushPortRef.current.schedulePaintFrameFlush, presentNow: ports.paintFrameFlushPortRef.current.presentPaintFrameNow, pendingAsyncCommitRef: ports.paintFrameFlushPortRef.current.pendingAsyncCommitRef, isActive: () => _sessionRef.current === session } : null,
@@ -1383,6 +1437,7 @@ export const cloneSessionMachine = createLayerSessionMachine<
     kind: 'smoothed',
     smoothing: (ports) => ports.toolOptions.brushSmoothing,
     applySample: (ports, session, target, sample) => {
+      if (isDisplayLost(ports.compositorRef)) return;
       extendBrushStroke(
         session.stroke,
         sample,
@@ -1393,6 +1448,12 @@ export const cloneSessionMachine = createLayerSessionMachine<
     },
   },
   planFinish: (ports, session, target) => {
+    if (isDisplayLost(ports.compositorRef)) {
+      session.sourceSnapshot?.dispose();
+      session.wholeDrawableRewrite = false;
+      ports.showToast?.(paintStrokeCopy.displayUnavailable, 'info');
+      return { kind: 'discard' };
+    }
     if (session.gpuClone ? !tryGpuCloneFrame(session, target, ports.toolOptions.brushOpacity / 100, true) : session.mode !== 'heal') applyCloneFrame(ports, session, target, true);
     session.sourceSnapshot?.dispose();
     if (ports.toolOptions.brushOpacity <= 0 || !(session.hasVisiblePaint || hasVisibleAlpha(session.outputPixels))) return { kind: 'discard' };
@@ -1428,6 +1489,10 @@ export const convolveSessionMachine = createLayerSessionMachine<
     const currentDocument = useEditorStore.getState().document;
     const target = getTarget();
     if (!compositor || !currentDocument || !target || target.kind !== 'layer') return null;
+    if (compositor.isContextLost?.() === true) {
+      ports.showToast?.(paintStrokeCopy.displayUnavailable, 'info');
+      return null;
+    }
     const point = strokeStartPoint(target, docPoint);
     if (!point) return null;
     const useGpu = canUseGpuConvolve(currentDocument, target);
@@ -1436,13 +1501,17 @@ export const convolveSessionMachine = createLayerSessionMachine<
     ports.copyTarget(target, backupId);
     // The stroke-start pixels come from the backup a frame's footprint at a time;
     // a whole-layer readback here froze a 16 MP press for hundreds of milliseconds.
-    const sourceSnapshot = compositor.createRasterStrokeSource?.(currentDocument, target.layer, false, backupId);
+    const openedSource = createStrokeSourceGuarded(compositor, backupId, ports.showToast,
+      () => compositor.createRasterStrokeSource?.(currentDocument, target.layer, false, backupId));
+    if (!openedSource.ok) return null;
+    const sourceSnapshot = openedSource.value;
     const sourcePixels = sourceSnapshot || useGpu
       ? { width: target.width, height: target.height, data: new Uint8Array(0) }
       : compositor.readLayerPixelsSrgb(target.layer);
-    if (!sourcePixels || sourcePixels.width !== target.width || sourcePixels.height !== target.height) {
+    if (!sourcePixels || sourcePixels.width !== target.width || sourcePixels.height !== target.height || compositor.isContextLost?.() === true) {
       sourceSnapshot?.dispose();
       useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+      if (compositor.isContextLost?.() === true) ports.showToast?.(paintStrokeCopy.displayUnavailable, 'info');
       return null;
     }
     const initial: BrushSample = { x: point.x, y: point.y, pressure: pointerPressure(event) };
@@ -1468,18 +1537,25 @@ export const convolveSessionMachine = createLayerSessionMachine<
       kind: 'session',
       target,
       session,
-      apply: () => flushConvolveSession(session, target, ports.applyImageReplaceScoped, ports.brushOptions().opacity / 100, true),
+      apply: () => flushConvolveSession(session, target, ports.applyImageReplaceScoped, ports.brushOptions().opacity / 100, true, true, ports.compositorRef),
     };
   },
   motion: {
     kind: 'smoothed',
     smoothing: (ports) => ports.smoothing,
     applySample: (ports, session, target, sample) => {
+      if (isDisplayLost(ports.compositorRef)) return;
       extendBrushStroke(session.stroke, sample, convolveBrushOptions(ports.brushOptions(), isGpuConvolveActive(session)), ports.document?.selection ?? null);
-      flushConvolveSession(session, target, ports.applyImageReplaceScoped, ports.brushOptions().opacity / 100);
+      flushConvolveSession(session, target, ports.applyImageReplaceScoped, ports.brushOptions().opacity / 100, false, false, ports.compositorRef);
     },
   },
   planFinish: (ports, session, target) => {
+    if (isDisplayLost(ports.compositorRef)) {
+      session.sourceSnapshot?.dispose();
+      session.wholeDrawableRewrite = false;
+      ports.showToast(paintStrokeCopy.displayUnavailable, 'info');
+      return { kind: 'discard' };
+    }
     const opacityPercent = ports.brushOptions().opacity;
     if (opacityPercent <= 0) {
       session.sourceSnapshot?.dispose();
@@ -1487,7 +1563,7 @@ export const convolveSessionMachine = createLayerSessionMachine<
       ports.showToast(paintStrokeCopy.zeroOpacityNoPaint, 'info');
       return { kind: 'discard' };
     }
-    flushConvolveSession(session, target, ports.applyImageReplaceScoped, opacityPercent / 100, true);
+    flushConvolveSession(session, target, ports.applyImageReplaceScoped, opacityPercent / 100, true, true, ports.compositorRef);
     session.sourceSnapshot?.dispose();
     if (!strokeHasCoverage(session.stroke)) return { kind: 'discard' };
     const label = session.mode === 'blur' ? 'Blur stroke' : 'Sharpen stroke';
@@ -1517,24 +1593,32 @@ export const smudgeSessionMachine = createLayerSessionMachine<
     const currentDocument = useEditorStore.getState().document;
     const target = getTarget();
     if (!compositor || !currentDocument || !target || target.kind !== 'layer') return null;
+    if (compositor.isContextLost?.() === true) {
+      ports.showToast?.(paintStrokeCopy.displayUnavailable, 'info');
+      return null;
+    }
     const point = strokeStartPoint(target, docPoint);
     if (!point) return null;
     const backupId = createId('smudge-backup');
     ports.copyTarget(target, backupId);
-    const sourceSnapshot = compositor.createRasterStrokeSource?.(currentDocument, target.layer, false, backupId);
+    const openedSource = createStrokeSourceGuarded(compositor, backupId, ports.showToast,
+      () => compositor.createRasterStrokeSource?.(currentDocument, target.layer, false, backupId));
+    if (!openedSource.ok) return null;
+    const sourceSnapshot = openedSource.value;
     const sourcePixels = sourceSnapshot
       ? { width: target.width, height: target.height, data: new Uint8Array(0) }
       : compositor.readLayerPixelsSrgb(target.layer);
-    if (!sourcePixels || sourcePixels.width !== target.width || sourcePixels.height !== target.height) {
+    if (!sourcePixels || sourcePixels.width !== target.width || sourcePixels.height !== target.height || compositor.isContextLost?.() === true) {
       sourceSnapshot?.dispose();
       useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+      if (compositor.isContextLost?.() === true) ports.showToast?.(paintStrokeCopy.displayUnavailable, 'info');
       return null;
     }
     const initial: BrushSample = { x: point.x, y: point.y, pressure: pointerPressure(event) };
     const stroke = beginSmudgeStroke(
       sourcePixels.data, target.width, target.height, target.layer, initial,
       { ...ports.options(), transparencyLocked: target.layer.transparencyLocked === true }, currentDocument.selection,
-      sourceSnapshot ? (rect) => sourceSnapshot.readRegion(rect)?.data ?? null : undefined,
+      sourceSnapshot ? (rect) => (compositor.isContextLost?.() === true ? null : sourceSnapshot.readRegion(rect)?.data ?? null) : undefined,
     );
     const session: SmudgeSession = {
       pointerId: event.pointerId,
@@ -1552,19 +1636,26 @@ export const smudgeSessionMachine = createLayerSessionMachine<
       kind: 'session',
       target,
       session,
-      apply: () => flushSmudgeSession(session, target, ports.applyImageReplaceScoped, true),
+      apply: () => flushSmudgeSession(session, target, ports.applyImageReplaceScoped, true, true, ports.compositorRef),
     };
   },
   motion: {
     kind: 'smoothed',
     smoothing: (ports) => ports.smoothing,
     applySample: (ports, session, target, sample) => {
+      if (isDisplayLost(ports.compositorRef)) return;
       extendSmudgeStroke(session.stroke, sample, { ...ports.options(), transparencyLocked: target.layer.transparencyLocked === true });
-      flushSmudgeSession(session, target, ports.applyImageReplaceScoped);
+      flushSmudgeSession(session, target, ports.applyImageReplaceScoped, false, false, ports.compositorRef);
     },
   },
   planFinish: (ports, session, target) => {
-    flushSmudgeSession(session, target, ports.applyImageReplaceScoped, true);
+    if (isDisplayLost(ports.compositorRef)) {
+      session.sourceSnapshot?.dispose();
+      session.wholeDrawableRewrite = false;
+      ports.showToast?.(paintStrokeCopy.displayUnavailable, 'info');
+      return { kind: 'discard' };
+    }
+    flushSmudgeSession(session, target, ports.applyImageReplaceScoped, true, true, ports.compositorRef);
     session.sourceSnapshot?.dispose();
     if (!session.wholeDrawableRewrite && !smudgeStrokeDirtyRect(session.stroke)) return { kind: 'discard' };
     const dirtyRect = session.wholeDrawableRewrite ? null : smudgeStrokeDirtyRect(session.stroke);

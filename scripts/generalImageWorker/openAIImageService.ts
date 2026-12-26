@@ -27,7 +27,7 @@ import { boundedOpenAIJson } from './openAIResponseBody';
 import { attachAdapterBatchSettlementEvidence, attachAdapterSettlementEvidence, splitQuoteMicros, type AdapterSettlementEvidence } from './paidImageCall';
 import { auditsImageEscalation, IMAGE_ESCALATION_RECIPIENTS, recordImageEscalation } from './imageEscalationReceipt';
 import { reportImageDispatchSize, reportImageUploadStarting } from './imageDispatchSize';
-import { admitImageRequest } from './postedImageRequests';
+import { admitImageRequest, paidDoubtsShown } from './postedImageRequests';
 
 const OPENAI_IMAGES_EDITS_ENDPOINT = IMAGE_ESCALATION_RECIPIENTS.openai;
 export const OPENAI_IMAGE_EXECUTION_REVISION = 'openai-image-png-v5' as const;
@@ -259,7 +259,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
     const target = focus && windowSource && windowMask
       ? { source: windowSource, mask: windowMask, width: focus.width, height: focus.height }
       : { source: sourcePixels, mask: localMask, width, height };
-    const compose = (candidate: Uint8Array) => {
+    const compose = (candidate: Uint8Array, showDoubts = false) => {
       // Read only here, after the reply: the mask, crop, size and quote never depend on where the reply may be written.
       const pasteZone = sentPasteZone(request.pasteZone, focus);
       const softZoneRgba = !pasteZone && request.softZone?.width === width && request.softZone.height === height ? decodeGeneralImagePixels(request.softZone) : null;
@@ -284,6 +284,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
           fullFrame: true, gateMode: 'report', targetRects: requestTargetRects(request), prompt: request.prompt, ...(resolvedPatchKind ? { patchKind: resolvedPatchKind } : {}), regionalPatch: request.cropOnly,
           registrationReference, carrierRegistration: registration,
           ...(pasteZone ? { follow: pasteZone.follow } : {}),
+          ...(showDoubts ? { showDoubts } : {}),
           checkpoint: () => signal.throwIfAborted(),
         });
         return { ...composed, providerAlphaPixels };
@@ -348,7 +349,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
     // Give the edit socket's disconnect a turn before starting a billable POST after synchronous raster work.
     await setImmediate();
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
-    const markPosted = await admitImageRequest(OPENAI_IMAGES_EDITS_ENDPOINT, form);
+    const markPosted = await admitImageRequest(OPENAI_IMAGES_EDITS_ENDPOINT, form), showDoubts = paidDoubtsShown();
     const headers: Record<string, string> = { Authorization: 'Bearer ' + key };
     let body: FormData | Blob = form;
     if (auditsImageEscalation()) {
@@ -504,7 +505,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         if (imageBytes === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service did not return a same-dimension PNG result.');
         const decoded = await decodePngPixels(imageBytes);
         hasProviderImage = true;
-        const composed = compose(decoded.data);
+        const composed = compose(decoded.data, showDoubts);
         const pixels = encodeGeneralImagePixels(width, height, composed.pixels);
         if (pixels === null) throw new ImageServiceFailure('invalid', 'sent', 'The image service returned invalid pixel data.');
         const baseMeasurements = { ...capPaidCarrierMeasurements({ ...(focus ? { ...geminiFocusWindowMeasurements(focus), cropWidth: focus.width, cropHeight: focus.height } : {}), providerImageBytes, ...pasteZoneFacts(request.pasteZone), ...composed.measurements }, usage && actual !== null ? 29 : 31), providerAlphaPixels: composed.providerAlphaPixels };

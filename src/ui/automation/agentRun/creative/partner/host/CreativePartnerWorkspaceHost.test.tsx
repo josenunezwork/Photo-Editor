@@ -64,7 +64,8 @@ import { ACTIVITY_COPY } from '@/ui/automation/agentRun/creative/partner/activit
 import { useLibraryStore } from '@/state/libraryStore';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
 import { AgentWorkspacePeekProvider, type AgentWorkspacePeekContextValue } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
-import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, dispatchWrittenIntentionV1, rebindDemonstratedDraftV1, splitKeepUndoPrefix } from './CreativePartnerWorkspaceHost';
+import { CreativePartnerWorkspaceHost, creativePartnerSeriesContextSelectionV1, dispatchWrittenIntentionV1, rebindDemonstratedDraftV1 } from './CreativePartnerWorkspaceHost';
+import { splitKeepUndoPrefix } from './askKeepUndoWords';
 import { takeProjectInstructionsRequest } from '@/ui/projects/projectMethodsRequest';
 import { preloadAskOpenSurfaces } from '@/ui/automation/agentRun/creative/partner/AskExperience';
 import { preloadEngineDoorBody } from '@/ui/automation/agentRun/generalImage/engineDoorSeat';

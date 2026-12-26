@@ -324,8 +324,9 @@ Everything under `src/`. A new folder needs its place here and in [DIRECTORY_LAY
 | Folder | Holds |
 | --- | --- |
 | `platform/`, `clipboard/`, `recent/` | Browser features, storage and recovery; clipboard; recent files, colors and commands |
-| `color/`, `effect/`, `fill/`, `light/`, `sky/`, `specks/`, `restoreOldPhoto/`, `combineGroup/`, `panorama/`, `movingPicture/`, `src/lib/pixelOps/` | Color math, details of effects, fills, added lights, finding the sky and its moods, dust, restoring old photos, combining group photos, joining panoramas, moving pictures, filters on a whole layer |
-| `src/lib/layer/`, `src/lib/selection/`, `text/`, `vector/`, `badge/`, `codes/` | Layers, selections, text, shapes, badges, QR codes and barcodes |
+| `align/`, `color/`, `effect/`, `fill/`, `light/`, `sky/`, `specks/`, `cables/`, `restoreOldPhoto/`, `combineGroup/`, `panorama/`, `movingPicture/`, `src/lib/pixelOps/` | Photo alignment, color math, details of effects, fills, added lights, finding the sky and its moods, dust, cables and wires, restoring old photos, combining group photos, joining panoramas, moving pictures, filters on a whole layer |
+| `hand/` | The hand: brush strokes that a model places as data and the app draws exactly |
+| `src/lib/layer/`, `src/lib/selection/`, `text/`, `vector/`, `badge/`, `codes/`, `design/` | Layers, selections, text, shapes, badges, QR codes and barcodes, starting designs |
 | `document/`, `history/`, `command/`, `shell/` | Tabs and presets, the words of History, command search, settings and texts of the window |
 | `image/`, `export/`, `src/lib/project/` | Opening, exporting, project files |
 | `library/`, `src/lib/library/organization-lazy/` | Projects on the device; subsets, product lists, replacing photos |
@@ -360,7 +361,7 @@ for the image engine.
 
 | Folder | Holds |
 | --- | --- |
-| `layout/`, `panels/`, `dialogs/`, `badges/` | The window, the panels, the dialogs, the Badges sheet |
+| `layout/`, `panels/`, `dialogs/`, `badges/`, `designs/` | The window, the panels, the dialogs, the Badges sheet, the New from a Design picker |
 | `text-format-lazy/`, `color-comparison-lazy/` | Two parts of panels that load on first use |
 | `primitives/`, `icons/`, `src/ui/hooks/` | Buttons, menus, sliders and dialogs; icons; shared hooks. Use these instead of building new ones |
 | `src/ui/canvas/` | The canvas and everything that touches it |

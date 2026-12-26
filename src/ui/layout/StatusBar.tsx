@@ -56,7 +56,8 @@ import { useDetachedShapeFrame } from '@/ui/canvas/madeFrame';
 import { useTransformRotating } from '@/ui/canvas/transformRotating';
 import { useTransformSelectionOpen } from '@/ui/canvas/transformSelectionState';
 import { useChangeWordsPhase } from '@/ui/canvas/changeWordsState';
-import { useFindSpecksOpen } from '@/ui/canvas/findSpecksState';
+import { isSteadyEnabled } from '@/ui/canvas/hand/steadyOptions';
+import { useFindCablesOpen, useFindSpecksOpen } from '@/ui/canvas/findSpecksState';
 import type { ToolId } from '@/model/EditorValueTypes';
 
 const loadPopovers = () => import('./StatusPopovers');
@@ -363,8 +364,11 @@ export function StatusBar() {
     transformRotating,
     transformingSelection: useTransformSelectionOpen(),
     findingSpecks: useFindSpecksOpen(),
+    findingCables: useFindCablesOpen(),
     changingWords: useChangeWordsPhase(),
     lassoMode: toolOptions.lassoMode,
+    steady: isSteadyEnabled(activeTool, toolOptions),
+    paintBlendMode: toolOptions.paintBlendMode,
     marqueeStyle: toolOptions.marqueeStyle,
     selectionMode: toolOptions.selectionMode,
     healSampled: toolOptions.healAutomatic === false,
@@ -426,7 +430,7 @@ export function StatusBar() {
           {askAreaArmed ? null : <>
             <span className={statusBarFieldClass('hint') + ' min-w-0 items-center'}><StatusValue className="truncate text-secondary" meta={hint} /></span>
             <ToolGesturesButton tool={activeTool} context={{
-              hasSelection, lassoMode: toolOptions.lassoMode, transformMode, healSampled: toolOptions.healAutomatic === false, readyShapeArmed,
+              hasSelection, lassoMode: toolOptions.lassoMode, steady: isSteadyEnabled(activeTool, toolOptions), transformMode, healSampled: toolOptions.healAutomatic === false, readyShapeArmed,
             }} />
           </>}
         </div>

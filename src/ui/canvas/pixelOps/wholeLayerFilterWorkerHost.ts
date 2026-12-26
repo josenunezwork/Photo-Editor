@@ -1,5 +1,6 @@
 import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 import type { SelectionEditCoverage } from './coverage';
+import { enforceLockedTransparency } from './lockedTransparency';
 import type { WholeLayerFilterCoverage } from './wholeLayerFilterSelection';
 import {
   NEWER_KERNELS,
@@ -62,6 +63,8 @@ export interface WholeLayerFilterWorkerRunInput {
   readonly pixels: Uint8ClampedArray;
   /** The part of the layer to change; absent or `whole` for all of it. */
   readonly coverage?: WholeLayerFilterCoverage;
+  /** Lock Transparent Pixels: preserve every pixel's alpha byte and leave alpha-0 pixels untouched. */
+  readonly preserveAlpha?: boolean;
 }
 
 export type WholeLayerFilterWorkerOutcome =
@@ -171,18 +174,20 @@ function buildSingleRunPayload(
   height: number,
   pixels: ArrayBuffer,
   coverage: SelectionEditCoverage | null,
+  preserveAlpha?: boolean,
 ): { readonly payload: WholeLayerFilterRunRequest; readonly transfer: Transferable[] } {
   const transfer: Transferable[] = [pixels];
+  const lock = preserveAlpha ? { preserveAlpha: true } : {};
   if (!coverage) {
     return {
-      payload: { kind: 'run', identity, method, params, width, height, pixels },
+      payload: { kind: 'run', identity, method, params, width, height, pixels, ...lock },
       transfer,
     };
   }
   const workerCoverage = serializeCoverage(coverage);
   if (workerCoverage.bytes) transfer.push(workerCoverage.bytes);
   return {
-    payload: { kind: 'run', identity, method, params, width, height, pixels, coverage: workerCoverage },
+    payload: { kind: 'run', identity, method, params, width, height, pixels, coverage: workerCoverage, ...lock },
     transfer,
   };
 }
@@ -409,6 +414,7 @@ interface BandStageState {
   remaining: number;
   readonly destination: Uint8ClampedArray;
   readonly restoreAlphaFrom: Uint8ClampedArray | null;
+  readonly preserveAlpha: boolean;
   readonly onComplete: () => void;
 }
 
@@ -435,6 +441,7 @@ const IDLE_STAGE: BandStageState = {
   remaining: 0,
   destination: new Uint8ClampedArray(0),
   restoreAlphaFrom: null,
+  preserveAlpha: false,
   onComplete: () => undefined,
 };
 
@@ -556,6 +563,7 @@ export class WholeLayerFilterWorkerHost {
       input.height,
       buffer,
       activeCoverage,
+      input.preserveAlpha,
     );
     return this.#admitAndPostSingle(
       input.identity,
@@ -874,6 +882,7 @@ export class WholeLayerFilterWorkerHost {
         input.height,
         buffer,
         coverage,
+        input.preserveAlpha,
       );
       return this.#admitAndPostSingle(
         input.identity,
@@ -967,6 +976,7 @@ export class WholeLayerFilterWorkerHost {
           const pixels = sliceRowBand(source, width, band.srcRowStart, band.srcRowCount);
           const transfer: Transferable[] = [pixels];
           if (bandCoverage?.bytes) transfer.push(bandCoverage.bytes);
+          const lock = input.preserveAlpha ? { preserveAlpha: true } : {};
           const message: WholeLayerFilterBandRequest = bandCoverage
             ? {
                 kind: 'run-band',
@@ -981,6 +991,7 @@ export class WholeLayerFilterWorkerHost {
                 keepHeight: band.rowCount,
                 pixels,
                 coverage: bandCoverage,
+                ...lock,
               }
             : {
                 kind: 'run-band',
@@ -994,6 +1005,7 @@ export class WholeLayerFilterWorkerHost {
                 trimTop: band.trimTop,
                 keepHeight: band.rowCount,
                 pixels,
+                ...lock,
               };
           prepared.push({ worker: workers[i]!, message, transfer });
           slots.push({ dstRowStart: band.rowStart, dstRowCount: band.rowCount });
@@ -1010,6 +1022,7 @@ export class WholeLayerFilterWorkerHost {
           remaining: slots.length,
           destination,
           restoreAlphaFrom: null,
+          preserveAlpha: false,
           onComplete: () => { onComplete(destination); },
         };
         try {
@@ -1077,6 +1090,7 @@ export class WholeLayerFilterWorkerHost {
               pixels,
               originalPixels,
               coverage: bandCoverage,
+              ...(input.preserveAlpha ? { preserveAlpha: true } : {}),
             };
           } else {
             message = {
@@ -1111,6 +1125,7 @@ export class WholeLayerFilterWorkerHost {
           remaining: slots.length,
           destination,
           restoreAlphaFrom: mergeInWorker ? null : restoreAlphaFrom,
+          preserveAlpha: input.preserveAlpha === true,
           onComplete: () => { onComplete(destination); },
         };
         try {
@@ -1163,6 +1178,7 @@ export class WholeLayerFilterWorkerHost {
               input.height,
               returnedPixels,
               coverage,
+              input.preserveAlpha,
             );
             this.#postSingleOnWorker(
               pool[0]!,
@@ -1380,8 +1396,12 @@ export class WholeLayerFilterWorkerHost {
     stage.destination.set(bandBytes, dstOffset);
     if (stage.restoreAlphaFrom !== null) {
       const endOffset = dstOffset + bandBytes.length;
-      for (let a = dstOffset + 3; a < endOffset; a += 4) {
-        stage.destination[a] = stage.restoreAlphaFrom[a]!;
+      if (stage.preserveAlpha) {
+        enforceLockedTransparency(stage.restoreAlphaFrom, stage.destination, dstOffset, endOffset);
+      } else {
+        for (let a = dstOffset + 3; a < endOffset; a += 4) {
+          stage.destination[a] = stage.restoreAlphaFrom[a]!;
+        }
       }
     }
 

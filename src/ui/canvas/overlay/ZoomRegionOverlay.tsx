@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 
 import type { Viewport } from '@/model/EditorValueTypes';
+import { useEditorStore } from '@/state/editorStore';
 import type { ZoomRegionPreview } from '@/ui/canvas/hooks/useZoomRegionGesture';
+import { LazyMeasureOverlay } from '@/ui/canvas/measure/lazyMeasureOverlay';
 import { PhotoPlate } from '@/ui/canvas/overlay/PhotoPlate';
 import { zoomRegionCopy as COPY, zoomRegionPercent } from '@/ui/canvas/hooks/zoomRegionCopy';
 
@@ -13,6 +15,7 @@ export function ZoomRegionOverlay({ preview, viewport, instructionsVisible }: {
   viewport: Viewport;
   instructionsVisible: boolean;
 }) {
+  const measureActive = useEditorStore((s) => Boolean(s.document && s.activeTool === 'measure' && !s.hubOpen));
   const rect = preview.rect;
   const done = !rect && preview.zoom !== undefined && preview.message !== '';
   const [expired, setExpired] = useState<ZoomRegionPreview | null>(null);
@@ -26,6 +29,7 @@ export function ZoomRegionOverlay({ preview, viewport, instructionsVisible }: {
   const width = rect ? rect.w * viewport.zoom : 0;
   const height = rect ? rect.h * viewport.zoom : 0;
   return <>
+    {measureActive ? <LazyMeasureOverlay viewport={viewport} /> : null}
     <p className="sr-only" id="canvas-zoom-region-instructions">{instructionsVisible ? COPY.instructions : ''}</p>
     <div className="sr-only" role="status">{instructionsVisible ? preview.message : ''}</div>
     {rect ? <div

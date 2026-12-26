@@ -4,8 +4,8 @@ import {
   PDF_CROP_MARK_OFFSET_PT,
   pdfBoxEntryV1,
   pdfCropMarkOperatorsV1,
-  pdfProductionGeometryV1,
 } from './pdfProduction';
+import { pdfProductionGeometryV1 } from './pdfProductionGeometry';
 import { encodePdf } from './pdf';
 
 const ASCII = new TextDecoder('latin1');
@@ -112,6 +112,38 @@ describe('PDF production geometry', () => {
     expect(wide.mediaBox[2]).toBeGreaterThan(narrow.mediaBox[2]);
     const bleedDeltaPt = ((100 - 10) * 72) / 300;
     expect(wide.mediaBox[2] - narrow.mediaBox[2]).toBeCloseTo(bleedDeltaPt * 2, 4);
+  });
+
+  it('draws dashed desk fold marks strictly outside the bleed box alongside corner crop marks', () => {
+    const bleedPx = Math.round((3 / 25.4) * 300);
+    const geometry = pdfProductionGeometryV1({
+      mediaWidthPx: 2_000, mediaHeightPx: 3_000, bleedPx, dpi: 300, cropMarks: true, foldLineY: 1_465,
+    });
+    const ops = pdfCropMarkOperatorsV1(geometry);
+    expect(ops).toContain('[2 2] 0 d');
+    const segments = ops
+      .split('\n')
+      .filter((line) => line.endsWith(' l S'))
+      .map((line) => {
+        const n = line.split(' ').filter((token) => /^-?[\d.]+$/u.test(token)).map(Number);
+        return { x0: n[0]!, y0: n[1]!, x1: n[2]!, y1: n[3]! };
+      });
+    // 8 corner crop marks + 2 horizontal score marks.
+    expect(segments).toHaveLength(10);
+    const [bLeft, bBottom, bRight, bTop] = geometry.bleedBox;
+    const [mLeft, mBottom, mRight, mTop] = geometry.mediaBox;
+    for (const seg of segments) {
+      for (const [x, y] of [[seg.x0, seg.y0], [seg.x1, seg.y1]] as const) {
+        expect(x > bLeft && x < bRight && y > bBottom && y < bTop).toBe(false);
+        expect(x).toBeGreaterThanOrEqual(mLeft);
+        expect(x).toBeLessThanOrEqual(mRight);
+        expect(y).toBeGreaterThanOrEqual(mBottom);
+        expect(y).toBeLessThanOrEqual(mTop);
+      }
+    }
+    expect(() => pdfProductionGeometryV1({
+      mediaWidthPx: 200, mediaHeightPx: 200, bleedPx: 10, dpi: 72, cropMarks: true, foldLineY: 180,
+    })).toThrow(/fold line/u);
   });
 
   it('draws nothing when marks were not asked for', () => {

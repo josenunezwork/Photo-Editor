@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
+import { publishSelectionOverlayActive } from '@/lib/shell/canvasDraftPresence';
 import type { Point } from '@/model/types';
 import { useEditorStore } from '@/state/editorStore';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
@@ -43,7 +44,13 @@ export function useCanvasBox(): DOMRect | undefined {
 /** Takes the presses on `surface`, which lies over the canvas, before the sheet sees them. The wheel still zooms the photo. */
 export function usePhotoPress(surface: RefObject<HTMLElement | null>, press: PhotoPress): void {
   const live = useRef(press);
+  const ownerId = `photo-press:${useId()}`;
   useLayoutEffect(() => { live.current = press; });
+
+  useEffect(() => {
+    publishSelectionOverlayActive(ownerId, true);
+    return () => publishSelectionOverlayActive(ownerId, false);
+  }, [ownerId]);
 
   useEffect(() => {
     let held: { readonly pointerId: number; readonly x: number; readonly y: number; isDrag: boolean } | null = null;
