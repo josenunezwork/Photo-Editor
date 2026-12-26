@@ -4,6 +4,7 @@ import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { countNoun, countText } from '@/lib/shell/copyFormat';
+import { joinProjectPhotosIntoPanorama } from '@/ui/layout/menuBar/panoramaEvent';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -95,7 +96,7 @@ export function ProjectDocumentSelectionToggle({ enabled, busy, photosOnly, trig
     type="button"><span className={RESERVE_LABEL} data-reserve={COPY.selectPhotos}>{enabled ? COPY.finish : photosOnly ? COPY.selectPhotos : COPY.select}</span></button>;
 }
 
-export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onInvertSelection, onSelectSample, onSelectIds, documents, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpen, onRemove, onRating, onFlag, onClearProductDetails, onBackToOriginal, onShopReady, onRename, onAskSet, onMakeConsistent, onCheckConsistency, leaveAlone }: {
+export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onInvertSelection, onSelectSample, onSelectIds, documents, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpen, onRemove, onRating, onFlag, onClearProductDetails, onBackToOriginal, onShopReady, onRename, onAskSet, onMakeConsistent, onCheckConsistency, readSelected, leaveAlone }: {
   /** The look's own action on the selected photos, drawn by the look's lazy module. */
   leaveAlone?: ReactNode;
   onRename: () => void;
@@ -104,6 +105,8 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
   onAskSet?: () => void;
   onMakeConsistent?: () => void;
   onCheckConsistency?: () => void;
+  /** The selected photos, in the order the page shows them. */
+  readSelected?: () => readonly LibraryDocumentRef[];
   onShopReady?: () => void;
   onInvertSelection?: () => void;
   onSelectSample?: () => void;
@@ -255,6 +258,11 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
               {onCheckConsistency ? <SelectionMenuRow data-project-selection-consistency="true" disabled={busy} refusedBy={noneSelected}
                 onSelect={() => runOverlayAction(() => onCheckConsistency())}>
                 <RowLabel>{PROJECT_DETAIL_COPY.checkConsistency}</RowLabel>
+              </SelectionMenuRow> : null}
+              {readSelected ? <SelectionMenuRow data-project-selection-panorama="true" disabled={busy}
+                reason={total === 1 || total > 8 ? COPY.joinPanoramaRange : undefined} refusedBy={noneSelected}
+                onSelect={() => runOverlayAction(opener => { opener.focus({ preventScroll: true }); joinProjectPhotosIntoPanorama(readSelected()); })}>
+                <RowLabel>{COPY.joinPanorama}</RowLabel>
               </SelectionMenuRow> : null}
               <SelectionMenuRow disabled={busy} refusedBy={noneSelected} onSelect={() => runOverlayAction(() => onCull())}>
                 <RowLabel>{COPY.cull}</RowLabel>
