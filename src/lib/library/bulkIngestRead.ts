@@ -21,7 +21,7 @@ import { ADJUSTMENT_AREA_PROJECT_VERSION, documentWithProjectSelection, parseGim
 import { hasProjectFileExtension } from '@/lib/project/projectFileKinds';
 
 import { readCaptureMetadata } from './captureMetadata';
-import { packDeepDecodedPixelsAsRgba8Async } from './deepHalfPixelPack';
+import { packDeepDecodedPixelsAsRgba8Async } from './deepDecodedPack';
 import { decodeInterchangePngToPixels, decodePngToPixels } from './syncArchive';
 import { LIBRARY_THUMBNAIL_MAX_EDGE } from './thumbnailSizing';
 import type { LibraryCaptureMetadata } from './types';
