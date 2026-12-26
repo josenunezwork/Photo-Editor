@@ -512,19 +512,19 @@ function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, o
                 const [w, h] = turned ? [entry.h, entry.w] : [entry.w, entry.h];
                 const edge = 18 / Math.max(w, h);
                 return (
-                  <button aria-label={entry.name} aria-pressed={chosen} className={'flex h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-floating px-0.5 ' + choiceCard(chosen)}
+                  <button aria-label={entry.name} aria-pressed={chosen} className={'flex h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-floating ' + choiceCard(chosen)}
                     data-dialog-choice="" key={entry.key} onClick={() => setShape(entry)} title={chosen ? `${entry.name} · ${dimensionText(canvas.w, canvas.h)}` : entry.name} type="button">
                     <span aria-hidden="true" className={'block shrink-0 rounded-[2px] border-[1.5px] ' + (chosen ? 'border-accent bg-accent-surface-strong' : 'border-control bg-button-fill')}
                       style={{ width: w * edge, height: h * edge }} />
-                    <span className="max-w-full truncate text-[10px] leading-3 text-secondary">{entry.name}</span>
+                    <span className="max-w-full truncate text-[11px] leading-3 text-secondary">{entry.name}</span>
                   </button>
                 );
               })}
               <button aria-label={COPY.turn} aria-pressed={isTurned}
-                className={'flex h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-floating px-0.5 disabled:opacity-45 disabled:pointer-events-none ' + choiceCard(isTurned)}
+                className={'flex h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-floating disabled:opacity-45 disabled:pointer-events-none ' + choiceCard(isTurned)}
                 data-dialog-choice="" disabled={!canTurn} onClick={() => setTurned(!turned)} title={COPY.turn} type="button">
                 {(shape.w > shape.h) !== turned ? <RectangleVertical aria-hidden size={16} /> : <RectangleHorizontal aria-hidden size={16} />}
-                <span className="max-w-full truncate text-[10px] leading-3 text-secondary">{COPY.turn}</span>
+                <span className="max-w-full truncate text-[11px] leading-3 text-secondary">{COPY.turn}</span>
               </button>
             </div>
           </div>

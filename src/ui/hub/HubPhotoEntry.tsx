@@ -56,7 +56,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
   const blank = emptyCanvasActionMeta('new');
   const actions = useOptionalCanvasActions();
   const firstVisit = useLibraryStore(state => state.projects.length === 0) && !recent;
-  const column = recent ? 'max-w-none' : 'max-w-[600px]';
+  const column = recent ? 'max-w-none' : 'max-w-[37.5rem]';
   // Which sample tile was pressed; it stays so until the editor or Projects takes over, or the open fails.
   const [busyTile, setBusyTile] = useState<'photo' | 'project' | null>(null);
   const opening = useRef(false);

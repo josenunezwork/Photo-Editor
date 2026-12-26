@@ -341,7 +341,7 @@ function HandleColor({ alpha = false, children, label, onChange, value }: {
       <Popover.Portal>
         <Popover.Content
           aria-label={COPY.colorPicker(label)}
-          className="z-dialog origin-[var(--radix-popover-content-transform-origin)] rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
+          className="z-dialog max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-16px)] origin-[var(--radix-popover-content-transform-origin)] overflow-y-auto overscroll-contain rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
           collisionPadding={12}
           onCloseAutoFocus={(event) => {
             // The popover has an anchor, not a trigger, so it cannot find its way back alone.
