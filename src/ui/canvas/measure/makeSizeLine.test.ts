@@ -1,13 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { RECORDED_AUTOMATION_SCHEMA, type RecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
-import { canonicalRecordedAutomationJsonV1, parseStoredRecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
-import { compileRecordedV1 } from '@/lib/automation/recorded/recordedCompile';
-import { recordedFromHistoryV1 } from '@/lib/automation/recorded/recordedFromHistory';
-import { planRecordedReplayV1 } from '@/lib/automation/recorded/recordedReplay';
-import { recordedRunRefusalV1 } from '@/lib/automation/recorded/recordedRunRefusal';
-import { recordedWholePhotoAtlasV1 } from '@/lib/automation/recorded/recordedRoleAtlas';
-import { buildRecordedStepContextV1 } from '@/lib/automation/recorded/recordedStepContext';
 import { createBlankDocument, type Document } from '@/model/Document';
 import { loadSizeLineStyle } from '@/model/sizeLineIdentity';
 import { useEditorStore } from '@/state/editorStore';
@@ -24,8 +16,7 @@ import {
   sizeLineFontSize,
   solveLiveEndDrag,
 } from './makeSizeLine';
-import { useMeasureStore } from './measureStore';
-import { addActiveLineAsSize, applyRecordedSizeLineStyle, changeSizeLineStyle, moveSizeLine, restyleAllSizeLines, straightenByActiveLine } from './sizeLineActions';
+import { addActiveLineAsSize, changeSizeLineStyle, moveSizeLine, straightenByActiveLine, useMeasureStore } from './sizeLineActions';
 
 afterEach(() => {
   useMeasureStore.setState({ line: null, scales: {}, style: { ends: 'bars', ink: 'dark' }, unit: 'cm', refusal: null, refusalDocumentId: null });
@@ -90,7 +81,7 @@ describe('live size lines keep distance, respect locks/visibility, preserve edit
     expect(moveSizeLine(heightLine.group.id, { x: 200, y: 300 }, { x: 200, y: 650 }, 32, null)).toBe(false);
 
     const beforeStyleUndoCount = useEditorStore.getState().history.undoStack.length;
-    expect(restyleAllSizeLines({ ends: 'arrows', ink: 'light' })).toBe(true);
+    expect(changeSizeLineStyle({ ends: 'arrows', ink: 'light' })).toBe(true);
     expect(useEditorStore.getState().history.undoStack.length).toBe(beforeStyleUndoCount + 1);
     const afterRestyle = findSizeLines(useEditorStore.getState().document!);
     expect(afterRestyle.find((l) => l.pair.group.id === widthLine.group.id)?.style).toEqual({ ends: 'arrows', ink: 'light' });
@@ -108,75 +99,23 @@ describe('live size lines keep distance, respect locks/visibility, preserve edit
 
     // Moving an end updates the number when a scale is set (600 px = 60 cm -> 300 px = 30 cm).
     const scale = { documentId: doc.id, unitsPerPixel: 60 / 600, unit: 'cm' as const };
-    expect(moveSizeLine(widthLine.group.id, { x: 200, y: 650 }, { x: 500, y: 650 }, 32, scale, 'de-DE', 'Move size end', { updateLabel: true })).toBe(true);
+    expect(moveSizeLine(widthLine.group.id, { x: 200, y: 650 }, { x: 500, y: 650 }, 32, scale, 'de-DE', 'Move size end')).toBe(true);
     const moved = findSizeLines(useEditorStore.getState().document!).find((line) => line.pair.group.id === widthLine.group.id)!;
     expect(moved.label).toBe('30 cm');
 
-    // Editing the number refits the plate; then sliding standoff preserves hand-edited text even with scale set.
+    // Editing the number refits the plate without changing the photo.
     const nextText = { ...moved.pair.text.text!, content: '62,2 cm (inside)' };
     const refit = refitSizeLineForWords(moved.pair, nextText, useEditorStore.getState().document!, 4096);
     expect(refit).not.toBeNull();
     expect(refit!.text.text?.content).toBe('62,2 cm (inside)');
-    useEditorStore.getState().setTextContent(moved.pair.text.id, { content: '62,2 cm (inside)' });
-    expect(moveSizeLine(widthLine.group.id, { x: 200, y: 650 }, { x: 500, y: 650 }, 64, scale, 'de-DE', 'Move size line', { updateLabel: false })).toBe(true);
-    expect(findSizeLines(useEditorStore.getState().document!).find((line) => line.pair.group.id === widthLine.group.id)?.label).toBe('62,2 cm (inside)');
   });
 
-  it('records typed size-line style changes cleanly on existing or new lines and replays them on another photo', () => {
-    const start: Document = { ...createBlankDocument(800, 600), id: 'rec-measure' };
+  it('persists the chosen size-line style across photos', () => {
+    const start: Document = { ...createBlankDocument(800, 600), id: 'style-persist' };
     useEditorStore.getState().setDocument(start);
-
-    // Add a size line BEFORE recording starts, then record only changing its style (Bars -> Arrows -> Dots + Light).
     useMeasureStore.getState().setLine({ documentId: start.id, start: { x: 150, y: 420 }, end: { x: 550, y: 420 } });
     expect(addActiveLineAsSize('en-US')).toBe(true);
-    const startIndex = useEditorStore.getState().history.undoStack.length;
-
-    expect(changeSizeLineStyle({ ends: 'arrows' })).toBe(true);
     expect(changeSizeLineStyle({ ends: 'dots', ink: 'light' })).toBe(true);
-
-    const entries = useEditorStore.getState().history.undoStack;
-    const range = { startIndex, endIndex: entries.length - 1 };
-    const { steps, unrecorded } = recordedFromHistoryV1(entries, range, new Map(), { document: useEditorStore.getState().document! });
-    expect(unrecorded).toEqual([]);
-    expect(steps).toHaveLength(1);
-    expect(steps[0]).toMatchObject({
-      kind: 'size-line-style',
-      say: 'Size line style: Dots, Light',
-      literal: { ends: 'dots', ink: 'light' },
-      status: 'decided',
-    });
-
-    const automation: RecordedAutomationV1 = {
-      schema: RECORDED_AUTOMATION_SCHEMA,
-      id: 'size-style-rec',
-      name: 'Product size style',
-      createdAt: '2026-12-26T00:00:00.000Z',
-      steer: null,
-      steps,
-      constraints: [],
-    };
-    expect(parseStoredRecordedAutomationV1(JSON.parse(canonicalRecordedAutomationJsonV1(automation)!))).toMatchObject({ ok: true });
-    expect(recordedRunRefusalV1(automation)).toBeNull();
-
-    // Replay plan binds cleanly with no holds.
-    const compiled = compileRecordedV1(automation);
-    const atlas = recordedWholePhotoAtlasV1(400, 300);
-    const context = buildRecordedStepContextV1({ width: 400, height: 300, layers: [] }, null, atlas);
-    expect(planRecordedReplayV1(compiled, { sourceSha256: 'a'.repeat(64), atlas, context })).toMatchObject({
-      status: 'ready',
-      keep: 'size-line-style',
-      sizeLineStyle: { ends: 'dots', ink: 'light' },
-    });
-
-    // Applying the recorded automation on Photo B restyles its live size lines and updates stored defaults.
-    const photoB: Document = { ...createBlankDocument(800, 600), id: 'photo-b' };
-    useEditorStore.getState().setDocument(photoB);
-    const bLine = makeSizeLine(photoB, { x: 100, y: 300 }, { x: 500, y: 300 }, '50 cm', { ends: 'bars', ink: 'dark' }, 4096)!;
-    useEditorStore.getState().addShapeWithWords(bLine, 'Add size', bLine.text.id);
-    useMeasureStore.getState().setStyle({ ends: 'bars', ink: 'dark' });
-
-    expect(applyRecordedSizeLineStyle(automation)).toBe(true);
-    expect(findSizeLines(useEditorStore.getState().document!)[0]?.style).toEqual({ ends: 'dots', ink: 'light' });
     expect(loadSizeLineStyle()).toEqual({ ends: 'dots', ink: 'light' });
   });
 

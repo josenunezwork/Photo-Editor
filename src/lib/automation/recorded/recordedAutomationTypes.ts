@@ -76,7 +76,6 @@ export const RECORDED_STEP_PRODUCERS = Object.freeze([
   'operator-place-image',
   'operator-paint-trace',
   'operator-move-layer',
-  'operator-size-line-style',
   'engine-layer-program',
 ] as const);
 
@@ -118,13 +117,7 @@ export type RecordedBindingV1 =
 
 export type RecordedBindingKindV1 = RecordedBindingV1['kind'];
 
-export type RecordedStepKindV1 = 'role-layer' | 'reframe' | 'document' | 'crop' | 'canvas' | 'size-line-style';
-
-/** One look for every size line, kept in recorded steps so a product set stays consistent. */
-export interface RecordedSizeLineStyleV1 {
-  readonly ends: 'bars' | 'arrows' | 'dots';
-  readonly ink: 'dark' | 'light';
-}
+export type RecordedStepKindV1 = 'role-layer' | 'reframe' | 'document' | 'crop' | 'canvas';
 
 /** A crop as the person made it, in the recorded photo's own pixels. `recordedCropOnV1` says where it goes on another photo. */
 export interface RecordedCropV1 {
@@ -229,8 +222,7 @@ export type RecordedStepV1 =
   /** Automations saved before `placed` have none: their texts are set in the app's own font. */
   | (RecordedStepBaseV1 & Readonly<{ kind: 'document'; literal: AutomationRecipeStep; placed?: RecordedPutOnV1; look?: RecordedLookLeftV1 }>)
   | (RecordedStepBaseV1 & Readonly<{ kind: 'crop'; literal: RecordedCropV1 }>)
-  | (RecordedStepBaseV1 & Readonly<{ kind: 'canvas'; literal: RecordedCanvasV1 }>)
-  | (RecordedStepBaseV1 & Readonly<{ kind: 'size-line-style'; literal: RecordedSizeLineStyleV1 }>);
+  | (RecordedStepBaseV1 & Readonly<{ kind: 'canvas'; literal: RecordedCanvasV1 }>);
 
 /**
  * Typed steering constraints (decision 14). The person's words map to these;

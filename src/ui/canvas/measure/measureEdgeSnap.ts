@@ -7,387 +7,143 @@ import type { Layer } from '@/model/Layer';
 import { isSizeLineShape } from '@/model/sizeLineIdentity';
 
 export type SnapPoint = { readonly x: number; readonly y: number };
-
-/** Below this change of brightness (0–255 across one pixel, Sobel) nothing counts as an edge and the end stays put. */
-const EDGE_FLOOR = 36;
-/** Edge strength floor along a receding box edge: quieter than a single-point click because many samples agree. */
-const RAY_EDGE_FLOOR = 24;
-/** Maximum angle (radians) a perspective edge-follower may turn from the pointer's drag (~13°). */
-const MAX_FOLLOW_TURN = (13 * Math.PI) / 180;
-/**
- * Longest side of the cached downscaled luma map for edge snapping and perspective ray following.
- * One read per photo state keeps 24 MP drags completely free of per-move GPU composites or readPixels.
- */
-const EDGE_MAP_MAX_EDGE = 1280;
-
 export interface MeasurePhotoSource {
   readonly renderer: SmallPhotoSource['renderer'] & {
-    captureCompositeSampleAsync?(
-      document: Document,
-      maxEdge?: number,
-      signal?: AbortSignal,
-      beforeResolve?: () => boolean,
-      averaged?: boolean,
-    ): Promise<ReadbackPixels | null>;
+    captureCompositeSampleAsync?(doc: Document, maxEdge?: number, signal?: AbortSignal, beforeResolve?: () => boolean, averaged?: boolean): Promise<ReadbackPixels | null>;
   };
   readonly caughtUp?: (signal: AbortSignal) => Promise<void>;
 }
 
-interface CachedEdgeMap {
-  readonly documentId: string;
-  readonly width: number;
-  readonly height: number;
-  readonly photoLayers: readonly Layer[];
-  readonly sourceRevs: string;
-  readonly sampleWidth: number;
-  readonly sampleHeight: number;
-  readonly luma: Float32Array;
+const EDGE_FLOOR = 36, RAY_EDGE_FLOOR = 24, MAX_TURN = (13 * Math.PI) / 180, MAX_EDGE = 1280;
+interface EdgeMap { readonly key: string; readonly w: number; readonly h: number; readonly layers: readonly Layer[]; readonly sw: number; readonly sh: number; readonly luma: Float32Array }
+
+let cached: EdgeMap | null = null;
+let inflight: string | null = null;
+export function clearMeasureEdgeCache(): void { cached = null; inflight = null; }
+const rgbaLuma = (d: ArrayLike<number>, i: number) => 0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!;
+
+/** Photo layers without Measure Size lines, plus a cache key so drags do zero per-move GPU work. */
+function barePhoto(doc: Document, source: MeasurePhotoSource) {
+  const skip = new Set<string>(), groups = new Set<string>();
+  for (const l of doc.layers) if (isSizeLineShape(l)) { skip.add(l.id); if (l.parentId) groups.add(l.parentId); }
+  const layers = skip.size === 0 ? doc.layers : doc.layers.filter((l) => !skip.has(l.id) && !groups.has(l.id) && !(l.parentId && groups.has(l.parentId)));
+  if (layers.length === 0) return null;
+  const bare = layers === doc.layers ? doc : { ...doc, layers, revision: nextTransientRenderRevision(0) };
+  return { bare, layers, key: `${doc.id}:${doc.width}:${doc.height}:${photoLayerRevisions(bare, source.renderer)}:${layers.length}` };
 }
 
-let cachedMap: CachedEdgeMap | null = null;
-let inflightKey: string | null = null;
+const hitMap = (key: string, layers: readonly Layer[]) =>
+  cached && cached.key === key && cached.layers.length === layers.length && cached.layers.every((l, i) => l === layers[i]) ? cached : null;
 
-/** Clears the cached downscaled luma map (document switches, Measure unmount, and tests). */
-export function clearMeasureEdgeCache(): void {
-  cachedMap = null;
-  inflightKey = null;
+function storeMap(key: string, doc: Document, layers: readonly Layer[], px: ReadbackPixels | null | undefined): EdgeMap | null {
+  if (!px || px.width < 3 || px.height < 3) return null;
+  const luma = new Float32Array(px.width * px.height);
+  for (let i = 0; i < luma.length; i += 1) luma[i] = rgbaLuma(px.data, i * 4);
+  return (cached = { key, w: doc.width, h: doc.height, layers, sw: px.width, sh: px.height, luma });
 }
 
-const rgbaLuma = (data: ArrayLike<number>, index: number) => 0.2126 * data[index]! + 0.7152 * data[index + 1]! + 0.0722 * data[index + 2]!;
-
-/** Photo layers with all Measure Size line groups and their children removed so later drags feel photo edges, not size-line halos. */
-function photoOnlyDocument(document: Document): { readonly bare: Document; readonly photoLayers: readonly Layer[] } {
-  const sizeGroups = new Set<string>();
-  const sizeChildren = new Set<string>();
-  for (const layer of document.layers) {
-    if (isSizeLineShape(layer)) {
-      sizeChildren.add(layer.id);
-      if (layer.parentId) sizeGroups.add(layer.parentId);
-    }
-  }
-  const photoLayers = sizeGroups.size === 0 && sizeChildren.size === 0
-    ? document.layers
-    : document.layers.filter((layer) => !sizeGroups.has(layer.id) && !sizeChildren.has(layer.id) && !(layer.parentId && sizeGroups.has(layer.parentId)));
-  const bare = photoLayers === document.layers
-    ? document
-    : { ...document, layers: photoLayers, revision: nextTransientRenderRevision(0) };
-  return { bare, photoLayers };
-}
-
-function sameLayers(left: readonly Layer[], right: readonly Layer[]): boolean {
-  if (left.length !== right.length) return false;
-  for (let i = 0; i < left.length; i += 1) {
-    if (left[i] !== right[i]) return false;
-  }
-  return true;
-}
-
-function cacheMatches(
-  document: Document,
-  photoLayers: readonly Layer[],
-  sourceRevs: string,
-): CachedEdgeMap | null {
-  if (
-    cachedMap
-    && cachedMap.documentId === document.id
-    && cachedMap.width === document.width
-    && cachedMap.height === document.height
-    && cachedMap.sourceRevs === sourceRevs
-    && sameLayers(cachedMap.photoLayers, photoLayers)
-  ) {
-    return cachedMap;
-  }
-  return null;
-}
-
-function storeEdgeMap(
-  document: Document,
-  photoLayers: readonly Layer[],
-  sourceRevs: string,
-  pixels: ReadbackPixels,
-): CachedEdgeMap | null {
-  if (pixels.width < 3 || pixels.height < 3) return null;
-  const luma = new Float32Array(pixels.width * pixels.height);
-  for (let i = 0; i < luma.length; i += 1) luma[i] = rgbaLuma(pixels.data, i * 4);
-  cachedMap = {
-    documentId: document.id,
-    width: document.width,
-    height: document.height,
-    photoLayers,
-    sourceRevs,
-    sampleWidth: pixels.width,
-    sampleHeight: pixels.height,
-    luma,
-  };
-  return cachedMap;
-}
-
-/**
- * Warms the bounded downscaled luma map asynchronously via PBO readback when Measure opens or the photo changes,
- * so the very first pointer drag on a 24 MP photo does zero GPU work.
- */
-export async function warmMeasureEdgeMap(
-  document: Document,
-  source: MeasurePhotoSource | null | undefined,
-  signal: AbortSignal,
-): Promise<void> {
-  if (!source || signal.aborted) return;
-  const { bare, photoLayers } = photoOnlyDocument(document);
-  if (photoLayers.length === 0) return;
-  const sourceRevs = photoLayerRevisions(bare, source.renderer);
-  if (cacheMatches(document, photoLayers, sourceRevs)) return;
-
-  const key = `${document.id}:${document.width}x${document.height}:${sourceRevs}:${photoLayers.length}`;
-  if (inflightKey === key) return;
-  inflightKey = key;
+export async function warmMeasureEdgeMap(doc: Document, source: MeasurePhotoSource | null | undefined, signal: AbortSignal): Promise<void> {
+  const info = source && !signal.aborted ? barePhoto(doc, source) : null;
+  if (!info || hitMap(info.key, info.layers) || inflight === info.key) return;
+  inflight = info.key;
   try {
-    await source.caughtUp?.(signal);
+    await source!.caughtUp?.(signal);
     if (signal.aborted) return;
-    const pixels = source.renderer.captureCompositeSampleAsync
-      ? await source.renderer.captureCompositeSampleAsync(bare, EDGE_MAP_MAX_EDGE, signal, undefined, true)
-      : source.renderer.captureCompositeSample?.(bare, EDGE_MAP_MAX_EDGE, true) ?? null;
-    if (!signal.aborted && pixels) storeEdgeMap(document, photoLayers, sourceRevs, pixels);
-  } catch {
-    /* A busy or lost GPU leaves snapping gracefully off until the next read. */
-  } finally {
-    if (inflightKey === key) inflightKey = null;
-  }
+    const px = source!.renderer.captureCompositeSampleAsync
+      ? await source!.renderer.captureCompositeSampleAsync(info.bare, MAX_EDGE, signal, undefined, true)
+      : source!.renderer.captureCompositeSample?.(info.bare, MAX_EDGE, true);
+    if (!signal.aborted) storeMap(info.key, doc, info.layers, px);
+  } catch { /* GPU unavailable */ } finally { if (inflight === info.key) inflight = null; }
 }
 
-/** Returns the cached downscaled luma map, populating it once synchronously if the user drags before async warm finishes. */
-function ensureEdgeMap(document: Document, source: MeasurePhotoSource | null | undefined): CachedEdgeMap | null {
-  if (!source) return null;
-  const { bare, photoLayers } = photoOnlyDocument(document);
-  if (photoLayers.length === 0) return null;
-  const sourceRevs = photoLayerRevisions(bare, source.renderer);
-  const hit = cacheMatches(document, photoLayers, sourceRevs);
+function ensureMap(doc: Document, source: MeasurePhotoSource | null | undefined): EdgeMap | null {
+  const info = source ? barePhoto(doc, source) : null;
+  if (!info) return null;
+  const hit = hitMap(info.key, info.layers);
   if (hit) return hit;
-
-  try {
-    const pixels = source.renderer.captureCompositeSample?.(bare, EDGE_MAP_MAX_EDGE, true) ?? null;
-    return pixels ? storeEdgeMap(document, photoLayers, sourceRevs, pixels) : null;
-  } catch {
-    return null;
-  }
+  try { return storeMap(info.key, doc, info.layers, source!.renderer.captureCompositeSample?.(info.bare, MAX_EDGE, true)); } catch { return null; }
 }
 
-function sobelAtLuma(luma: ArrayLike<number>, width: number, x: number, y: number): { gx: number; gy: number; strength: number } {
-  const at = (dx: number, dy: number) => luma[(y + dy) * width + x + dx]!;
+function sobel(luma: ArrayLike<number>, stride: number, x: number, y: number) {
+  const at = (dx: number, dy: number) => luma[(y + dy) * stride + x + dx]!;
   const gx = at(1, -1) + 2 * at(1, 0) + at(1, 1) - at(-1, -1) - 2 * at(-1, 0) - at(-1, 1);
   const gy = at(-1, 1) + 2 * at(0, 1) + at(1, 1) - at(-1, -1) - 2 * at(0, -1) - at(1, -1);
   return { gx, gy, strength: Math.hypot(gx, gy) / 4 };
 }
 
-/**
- * The pixel with the strongest edge in a luma patch, refined to sub-pixel accuracy along its gradient.
- * `(cx, cy)` is the pointer within the patch. Null when the patch holds no edge worth holding to.
- */
-function strongestEdgeInLuma(
-  luma: ArrayLike<number>,
-  stride: number,
-  ox: number,
-  oy: number,
-  width: number,
-  height: number,
-  cx: number,
-  cy: number,
-): SnapPoint | null {
-  const reach = Math.max(width, height);
-  let bestX = -1, bestY = -1, bestScore = 0, bestGx = 0, bestGy = 0, bestStrength = 0;
-  for (let y = 1; y < height - 1; y += 1) {
-    for (let x = 1; x < width - 1; x += 1) {
-      const { gx, gy, strength } = sobelAtLuma(luma, stride, ox + x, oy + y);
-      if (strength < EDGE_FLOOR) continue;
-      // A near edge wins over a slightly stronger far one: the person pointed at it.
-      const score = strength * (1 - 0.55 * Math.hypot(x - cx, y - cy) / reach);
-      if (score > bestScore) {
-        bestScore = score;
-        bestX = x;
-        bestY = y;
-        bestGx = gx;
-        bestGy = gy;
-        bestStrength = strength;
-      }
-    }
+function strongestInLuma(luma: ArrayLike<number>, stride: number, ox: number, oy: number, w: number, h: number, cx: number, cy: number): SnapPoint | null {
+  const reach = Math.max(w, h);
+  let bx = -1, by = -1, best = 0;
+  for (let y = 1; y < h - 1; y += 1) for (let x = 1; x < w - 1; x += 1) {
+    const { strength } = sobel(luma, stride, ox + x, oy + y);
+    const score = strength >= EDGE_FLOOR ? strength * (1 - (0.55 * Math.hypot(x - cx, y - cy)) / reach) : 0;
+    if (score > best) { best = score; bx = x; by = y; }
   }
-  if (bestX < 0) return null;
-
-  // Parabolic sub-pixel refinement along the gradient normal when neighbors lie inside the patch.
-  const norm = Math.hypot(bestGx, bestGy) || 1;
-  const nx = Math.round(bestGx / norm), ny = Math.round(bestGy / norm);
-  let sub = 0;
-  if (bestX - nx >= 1 && bestX - nx < width - 1 && bestY - ny >= 1 && bestY - ny < height - 1
-    && bestX + nx >= 1 && bestX + nx < width - 1 && bestY + ny >= 1 && bestY + ny < height - 1) {
-    const minus = sobelAtLuma(luma, stride, ox + bestX - nx, oy + bestY - ny).strength;
-    const plus = sobelAtLuma(luma, stride, ox + bestX + nx, oy + bestY + ny).strength;
-    const denom = minus - 2 * bestStrength + plus;
-    if (denom < -1e-3) sub = Math.max(-0.5, Math.min(0.5, (minus - plus) / (2 * denom)));
-  }
-  return { x: bestX + sub * (bestGx / norm), y: bestY + sub * (bestGy / norm) };
+  return bx >= 0 ? { x: bx, y: by } : null;
 }
 
-/**
- * The pixel with the strongest edge in an RGBA patch, preferring the near ones: `(cx, cy)` is the pointer within the
- * patch. Null when the patch holds no edge worth holding to (an even wall, a plain backdrop).
- */
-export function strongestEdgeNear(data: ArrayLike<number>, width: number, height: number, cx: number, cy: number): SnapPoint | null {
-  const luma = new Float32Array(width * height);
+export function strongestEdgeNear(data: ArrayLike<number>, w: number, h: number, cx: number, cy: number): SnapPoint | null {
+  const luma = new Float32Array(w * h);
   for (let i = 0; i < luma.length; i += 1) luma[i] = rgbaLuma(data, i * 4);
-  return strongestEdgeInLuma(luma, width, 0, 0, width, height, cx, cy);
+  return strongestInLuma(luma, w, 0, 0, w, h, cx, cy);
 }
 
-/**
- * Follows a straight edge (such as a receding box edge in perspective) running from `start` roughly toward `end`
- * inside a luma buffer. Returns the projected endpoint along the detected edge when enough samples along the ray
- * agree on one crisp edge direction, or null when dragging across open space.
- */
-export function followEdgeInLuma(
-  luma: ArrayLike<number>,
-  width: number,
-  height: number,
-  start: SnapPoint,
-  end: SnapPoint,
-  corridorRadius: number,
-): SnapPoint | null {
-  const dx = end.x - start.x, dy = end.y - start.y;
-  const length = Math.hypot(dx, dy);
-  if (length < 20) return null;
-  const ux = dx / length, uy = dy / length;
-  const px = -uy, py = ux;
-  const corridor = Math.max(4, Math.min(20, Math.ceil(corridorRadius)));
-  const samples = Math.min(18, Math.max(10, Math.round(length / 18)));
-
-  const positive: { s: number; d: number; strength: number }[] = [];
-  const negative: { s: number; d: number; strength: number }[] = [];
-
+/** Follows a straight receding edge from `start` toward `end` using median slope of perpendicular Sobel hits. */
+export function followEdgeInLuma(luma: ArrayLike<number>, w: number, h: number, start: SnapPoint, end: SnapPoint, radius: number): SnapPoint | null {
+  const dx = end.x - start.x, dy = end.y - start.y, len = Math.hypot(dx, dy);
+  if (len < 20) return null;
+  const ux = dx / len, uy = dy / len, px = -uy, py = ux;
+  const corr = Math.max(4, Math.min(20, Math.ceil(radius))), samples = Math.min(16, Math.max(10, Math.round(len / 18)));
+  const pos: { s: number; d: number }[] = [], neg: typeof pos = [];
   for (let i = 1; i <= samples; i += 1) {
-    const t = 0.1 + (0.82 * i) / (samples + 1);
-    const s = t * length;
-    const bx = start.x + ux * s, by = start.y + uy * s;
-    let bestPos: { d: number; strength: number } | null = null;
-    let bestNeg: { d: number; strength: number } | null = null;
-
-    for (let offset = -corridor; offset <= corridor; offset += 1) {
-      const sx = Math.round(bx + px * offset), sy = Math.round(by + py * offset);
-      if (sx < 1 || sx >= width - 1 || sy < 1 || sy >= height - 1) continue;
-      const { gx, gy, strength } = sobelAtLuma(luma, width, sx, sy);
-      if (strength < RAY_EDGE_FLOOR) continue;
-      // Gradient must be nearly perpendicular to the ray (edge runs along the ray within ~28°).
-      const gLen = Math.hypot(gx, gy) || 1;
-      const align = (gx * px + gy * py) / gLen;
-      if (Math.abs(align) < 0.88) continue;
-      // Slightly prefer samples nearer the pointer's ray.
-      const weighted = strength * (1 - 0.35 * Math.abs(offset) / corridor);
-      if (align > 0) {
-        if (!bestPos || weighted > bestPos.strength) bestPos = { d: offset, strength: weighted };
-      } else if (!bestNeg || weighted > bestNeg.strength) {
-        bestNeg = { d: offset, strength: weighted };
-      }
+    const s = (0.1 + (0.82 * i) / (samples + 1)) * len, bx = start.x + ux * s, by = start.y + uy * s;
+    let bp = 0, dp = 0, bn = 0, dn = 0;
+    for (let o = -corr; o <= corr; o += 1) {
+      const sx = Math.round(bx + px * o), sy = Math.round(by + py * o);
+      if (sx < 1 || sx >= w - 1 || sy < 1 || sy >= h - 1) continue;
+      const { gx, gy, strength } = sobel(luma, w, sx, sy);
+      const align = strength >= RAY_EDGE_FLOOR ? (gx * px + gy * py) / (Math.hypot(gx, gy) || 1) : 0;
+      const sc = Math.abs(align) >= 0.88 ? strength * (1 - (0.35 * Math.abs(o)) / corr) : 0;
+      if (align > 0 && sc > bp) { bp = sc; dp = o; } else if (align < 0 && sc > bn) { bn = sc; dn = o; }
     }
-    if (bestPos) positive.push({ s, ...bestPos });
-    if (bestNeg) negative.push({ s, ...bestNeg });
+    if (bp > 0) pos.push({ s, d: dp });
+    if (bn > 0) neg.push({ s, d: dn });
   }
-
-  const chosen = positive.length >= negative.length ? positive : negative;
+  const chosen = pos.length >= neg.length ? pos : neg;
   if (chosen.length < Math.max(5, Math.ceil(samples * 0.5))) return null;
-
-  // Median slope through start resists shadows or objects crossing part of the box edge.
-  const slopes = chosen.map(({ d, s }) => d / s).sort((a, b) => a - b);
-  const medianSlope = slopes[Math.floor(slopes.length / 2)]!;
-  const turn = Math.atan(medianSlope);
-  if (Math.abs(turn) > MAX_FOLLOW_TURN) return null;
-
-  // Keep inliers close to the median ray and refine with weighted least squares through start.
-  const inliers = chosen.filter(({ d, s }) => Math.abs(d - medianSlope * s) <= 2.5);
-  if (inliers.length < Math.max(5, Math.ceil(samples * 0.45))) return null;
-
-  let sumSS = 0, sumSD = 0;
-  for (const { d, s, strength } of inliers) {
-    sumSS += strength * s * s;
-    sumSD += strength * s * d;
-  }
-  const slope = sumSS > 0 ? sumSD / sumSS : medianSlope;
-  if (Math.abs(Math.atan(slope)) > MAX_FOLLOW_TURN) return null;
-
-  const rayX = ux + px * slope, rayY = uy + py * slope;
-  const rayLen = Math.hypot(rayX, rayY) || 1;
-  const ex = rayX / rayLen, ey = rayY / rayLen;
-  const along = (end.x - start.x) * ex + (end.y - start.y) * ey;
-  if (along < 8) return null;
-  return { x: start.x + ex * along, y: start.y + ey * along };
+  const slope = chosen.map(({ d, s }) => d / s).sort((a, b) => a - b)[Math.floor(chosen.length / 2)]!;
+  if (Math.abs(Math.atan(slope)) > MAX_TURN || chosen.filter(({ d, s }) => Math.abs(d - slope * s) <= 2.5).length < Math.max(5, Math.ceil(samples * 0.45))) return null;
+  const rx = ux + px * slope, ry = uy + py * slope, rl = Math.hypot(rx, ry) || 1, ex = rx / rl, ey = ry / rl, along = dx * ex + dy * ey;
+  return along >= 8 ? { x: start.x + ex * along, y: start.y + ey * along } : null;
 }
 
-function snapPointInMap(map: CachedEdgeMap, point: SnapPoint, radius: number): SnapPoint {
-  const scaleX = map.sampleWidth / map.width;
-  const scaleY = map.sampleHeight / map.height;
-  const mx = point.x * scaleX;
-  const my = point.y * scaleY;
-  const r = Math.max(3, Math.min(24, Math.ceil(radius * Math.max(scaleX, scaleY))));
-  const x = Math.max(0, Math.floor(mx) - r);
-  const y = Math.max(0, Math.floor(my) - r);
-  const w = Math.min(map.sampleWidth, Math.floor(mx) + r + 1) - x;
-  const h = Math.min(map.sampleHeight, Math.floor(my) + r + 1) - y;
-  if (w < 3 || h < 3) return point;
-  const edge = strongestEdgeInLuma(map.luma, map.sampleWidth, x, y, w, h, mx - x, my - y);
-  return edge ? { x: (x + edge.x + 0.5) / scaleX, y: (y + edge.y + 0.5) / scaleY } : point;
+function snapInMap(map: EdgeMap, pt: SnapPoint, radius: number): SnapPoint {
+  const sx = map.sw / map.w, sy = map.sh / map.h, mx = pt.x * sx, my = pt.y * sy;
+  const r = Math.max(3, Math.min(24, Math.ceil(radius * Math.max(sx, sy))));
+  const x = Math.max(0, Math.floor(mx) - r), y = Math.max(0, Math.floor(my) - r);
+  const w = Math.min(map.sw, Math.floor(mx) + r + 1) - x, h = Math.min(map.sh, Math.floor(my) + r + 1) - y;
+  const edge = w >= 3 && h >= 3 ? strongestInLuma(map.luma, map.sw, x, y, w, h, mx - x, my - y) : null;
+  return edge ? { x: (x + edge.x + 0.5) / sx, y: (y + edge.y + 0.5) / sy } : pt;
 }
 
-/**
- * Where an end of a measured line settles: on the edge of the thing nearest the pointer, within `radius` photo pixels,
- * read from the cached downscaled photo map (excluding existing size lines).
- */
-export function snapToEdge(
-  document: Document,
-  point: SnapPoint,
-  radius: number,
-  source?: MeasurePhotoSource | null,
-): SnapPoint {
-  const map = ensureEdgeMap(document, source);
-  return map ? snapPointInMap(map, point, radius) : point;
+export const snapToEdge = (doc: Document, pt: SnapPoint, r: number, src?: MeasurePhotoSource | null): SnapPoint => {
+  const map = ensureMap(doc, src);
+  return map ? snapInMap(map, pt, r) : pt;
+};
+
+export function snapToExistingCorner(pt: SnapPoint, corners: readonly SnapPoint[], r: number): SnapPoint | null {
+  let near: SnapPoint | null = null, best = r;
+  for (const c of corners) { const d = Math.hypot(c.x - pt.x, c.y - pt.y); if (d <= best) { best = d; near = c; } }
+  return near;
 }
 
-/** Snaps to a nearby measured corner of an existing size line so width, height and depth share crisp corners. */
-export function snapToExistingCorner(point: SnapPoint, corners: readonly SnapPoint[], radius: number): SnapPoint | null {
-  let nearest: SnapPoint | null = null;
-  let best = radius;
-  for (const corner of corners) {
-    const distance = Math.hypot(corner.x - point.x, corner.y - point.y);
-    if (distance <= best) {
-      best = distance;
-      nearest = corner;
-    }
-  }
-  return nearest;
-}
-
-/**
- * Guides the moving end of a drag along a visible edge (including a box's receding edge in perspective) when one runs
- * straight from `start` toward `pointer`, then refines the end against the local edge.
- */
-export function snapMeasuredEndpoint(
-  document: Document,
-  start: SnapPoint,
-  pointer: SnapPoint,
-  radius: number,
-  corners: readonly SnapPoint[] = [],
-  source?: MeasurePhotoSource | null,
-): { readonly point: SnapPoint; readonly edgeGuided: boolean } {
-  const corner = snapToExistingCorner(pointer, corners, radius * 1.4);
-  if (corner && Math.hypot(corner.x - start.x, corner.y - start.y) >= 4) {
-    return { point: corner, edgeGuided: false };
-  }
-  const map = ensureEdgeMap(document, source);
-  if (!map) return { point: pointer, edgeGuided: false };
-  const snappedEnd = snapPointInMap(map, pointer, radius);
-  const scaleX = map.sampleWidth / map.width;
-  const scaleY = map.sampleHeight / map.height;
-  const startInMap = { x: start.x * scaleX - 0.5, y: start.y * scaleY - 0.5 };
-  const endInMap = { x: snappedEnd.x * scaleX - 0.5, y: snappedEnd.y * scaleY - 0.5 };
-  const mapLength = Math.hypot(endInMap.x - startInMap.x, endInMap.y - startInMap.y);
-  if (mapLength < 20) return { point: snappedEnd, edgeGuided: false };
-
-  const corridor = Math.max(4, Math.min(18, Math.ceil(radius * 1.2 * Math.max(scaleX, scaleY))));
-  const guided = followEdgeInLuma(map.luma, map.sampleWidth, map.sampleHeight, startInMap, endInMap, corridor);
-  if (!guided) return { point: snappedEnd, edgeGuided: false };
-  return { point: { x: (guided.x + 0.5) / scaleX, y: (guided.y + 0.5) / scaleY }, edgeGuided: true };
+export function snapMeasuredEndpoint(doc: Document, start: SnapPoint, pt: SnapPoint, r: number, corners: readonly SnapPoint[] = [], src?: MeasurePhotoSource | null) {
+  const corner = snapToExistingCorner(pt, corners, r * 1.4);
+  if (corner && Math.hypot(corner.x - start.x, corner.y - start.y) >= 4) return { point: corner, edgeGuided: false };
+  const map = ensureMap(doc, src);
+  if (!map) return { point: pt, edgeGuided: false };
+  const snapped = snapInMap(map, pt, r), sx = map.sw / map.w, sy = map.sh / map.h;
+  const sm = { x: start.x * sx - 0.5, y: start.y * sy - 0.5 }, em = { x: snapped.x * sx - 0.5, y: snapped.y * sy - 0.5 };
+  const g = Math.hypot(em.x - sm.x, em.y - sm.y) >= 20 ? followEdgeInLuma(map.luma, map.sw, map.sh, sm, em, Math.max(4, Math.min(18, Math.ceil(r * 1.2 * Math.max(sx, sy))))) : null;
+  return g ? { point: { x: (g.x + 0.5) / sx, y: (g.y + 0.5) / sy }, edgeGuided: true } : { point: snapped, edgeGuided: false };
 }

@@ -7,7 +7,6 @@
  * reasons and no raster.
  */
 
-import { saveSizeLineStyle } from '@/model/sizeLineIdentity';
 import { recordedPixelDigestV1 } from './recordedAnnotatedImage';
 import type { RecordedAutomationV1 } from './recordedAutomationTypes';
 import { recordedProjectRunHoldsV1 } from './recordedBatch';
@@ -88,7 +87,6 @@ export async function runRecordedProjectBatchV1(automation: RecordedAutomationV1
   }
   // Compiled once for the whole run: the automation does not change between photos.
   const compiled = compileRecordedForReplayV1(automation);
-  if (compiled.sizeLineStyle) saveSizeLineStyle(compiled.sizeLineStyle.style);
   const need = Object.freeze({ people: recordedPeopleCheckNeededV1(compiled) });
   for (const photoId of photoIds) {
     signal?.throwIfAborted();

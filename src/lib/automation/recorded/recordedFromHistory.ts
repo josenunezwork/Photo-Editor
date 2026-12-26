@@ -33,8 +33,7 @@ import type { Layer } from '@/model/Layer';
 import type { Command } from '@/state/history';
 import { RECORDED_HOLD_REASON_COPY } from './recordedAutomationCopy';
 import {
-  isRecordedPictureV1, RECORDED_AUTOMATION_LIMITS, type RecordedLookLeftV1, type RecordedPutOnV1,
-  type RecordedSizeLineStyleV1, type RecordedStepProducerV1, type RecordedStepV1,
+  isRecordedPictureV1, RECORDED_AUTOMATION_LIMITS, type RecordedLookLeftV1, type RecordedPutOnV1, type RecordedStepProducerV1, type RecordedStepV1,
 } from './recordedAutomationTypes';
 import { recordedNeedsEditorRendererV1 } from './recordedCompile';
 import { sayRecordedCanvasV1, sayRecordedCropV1 } from './recordedCrop';
@@ -267,14 +266,11 @@ export function recordedFromHistoryV1(
       : cannotRepeat(id, from.historyIndex, from.producer);
   };
 
-  let lastSizeLineStyleOffset = -1;
   commands.forEach((command, offset) => {
     const minted = readHistoryRecipeMintWitnessV1(command.recipeMintWitness, command);
     const key = minted?.lineage.supersedesKey;
-    if (key) lastSupersessionOffset.set(key, offset);
-    if (readHistoryRecordedPayloadV1(historyRecordedWitnessV1(command), command)?.payload.kind === 'size-line-style') {
-      lastSizeLineStyleOffset = offset;
-    }
+    if (!key) return;
+    lastSupersessionOffset.set(key, offset);
   });
 
   /** One adjustment, where it applies; without a place, wherever it was put on. */
@@ -409,12 +405,6 @@ export function recordedFromHistoryV1(
         else steps.push(cannotRepeat(nextId(), historyIndex, producer));
         return;
       }
-      case 'size-line-style': {
-        if (offset !== lastSizeLineStyleOffset) return;
-        const literal: RecordedSizeLineStyleV1 = { ends: payload.ends, ink: payload.ink };
-        steps.push({ id: nextId(), say: sayRecordedSizeLineStyleV1(literal), from: { historyIndex, producer }, kind: 'size-line-style', literal, binding: { kind: 'literal' }, status: 'decided' });
-        return;
-      }
       case 'paint-trace':
       case 'move-layer':
         steps.push(cannotRepeat(nextId(), historyIndex, producer));
@@ -441,12 +431,6 @@ export function recordedFromHistoryV1(
     unrecorded,
     truncated,
   };
-}
-
-function sayRecordedSizeLineStyleV1({ ends, ink }: RecordedSizeLineStyleV1): string {
-  const endWord = ends === 'arrows' ? 'Arrows' : ends === 'dots' ? 'Dots' : 'Bars';
-  const inkWord = ink === 'light' ? 'Light' : 'Dark';
-  return `Size line style: ${endWord}, ${inkWord}`;
 }
 
 function historyStepSay(step: AutomationRecipeStep, look?: RecordedLookLeftV1): string {

@@ -307,7 +307,6 @@ export function placeChoiceShortV1(binding: RecordedBindingV1, step?: RecordedSt
   if (binding.kind === 'literal' && step?.kind === 'document' && WHOLE_PHOTO_STEPS.has(step.literal.type)) return 'Every photo · whole photo';
   if (step?.kind === 'crop') return 'Every photo · same place';
   if (step?.kind === 'canvas') return 'Every photo · ' + RECORDED_ANCHOR_COPY[step.literal.anchor];
-  if (step?.kind === 'size-line-style') return 'Every photo · size lines';
   const full = placeChoiceLabelV1(binding);
   const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
   const bare = (text: string) => text.replace(/^the /u, '');
@@ -366,7 +365,6 @@ const STEP_ALLOWED_BINDINGS: Readonly<Record<RecordedStepV1['kind'], ReadonlySet
   document: new Set(['anchor', 'relative-box', 'literal']),
   crop: new Set(['literal']),
   canvas: new Set(['literal']),
-  'size-line-style': new Set(['literal']),
 };
 
 /** True when every `stepId` the constraint references still exists in `steps` with a valid kind and frame order. */

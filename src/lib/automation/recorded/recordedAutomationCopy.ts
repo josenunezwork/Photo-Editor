@@ -41,7 +41,6 @@ export const RECORDED_STEP_KIND_COPY: Readonly<Record<RecordedStepKindV1, string
   document: 'Add to the photo',
   crop: 'Crop the photo',
   canvas: 'Change the canvas size',
-  'size-line-style': 'Match size line style',
 });
 
 export const RECORDED_STEP_STATUS_COPY: Readonly<Record<RecordedStepStatusV1, string>> = Object.freeze({
