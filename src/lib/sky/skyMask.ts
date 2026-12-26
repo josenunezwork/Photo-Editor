@@ -925,7 +925,7 @@ export function computeSkyMask(
     if (!horizonRows) return gh - 1;
     const row = horizonRows[Math.min(w - 1, Math.floor(((x + 0.5) * w) / gw))]!;
     const lowest = horizon
-      ? Math.ceil(horizon.border[x]! + horizon.half) - 1
+      ? Math.ceil(horizon.border[x]! + horizon.half[x]!) - 1
       : Math.round(((row + 0.5 - Math.max(0, strictDelta) * 1.5) * gh) / h);
     return Math.max(2, Math.min(gh - 1, lowest));
   });
@@ -1204,7 +1204,8 @@ export function computeSkyMask(
       // Along a straight horizon with nothing in front, the line alone decides. No pixel has more sky than it allows.
       if (horizon) {
         const below = fgy + 0.5 - (horizon.border[ixA]! * (1 - gtx) + horizon.border[ixB]! * gtx);
-        const most = 1 - ramp(-horizon.half, horizon.half, below);
+        const half = horizon.half[ixA]! * (1 - gtx) + horizon.half[ixB]! * gtx;
+        const most = 1 - ramp(-half, half, below);
         const free = sampleBilinear(horizon.free, gr0, gr1, ixA, ixB, gtx, gty);
         alpha = Math.min(most, alpha * (1 - free) + most * free);
       }
