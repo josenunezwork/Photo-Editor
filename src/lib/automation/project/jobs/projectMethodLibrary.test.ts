@@ -2173,3 +2173,22 @@ describe('projectMethodLibrary.undoLinkedOriginal', () => {
     expect(await journaledForDeletion(archived.tileDocumentId)).toBe(false);
   });
 });
+
+it('undoes a kept Look after the photo was opened (lastOpenedAt and openCount are not edits)', async () => {
+  const s = await setup();
+  expect(await keepProjectMethodResults('method-job', [0], s.ports)).toEqual(['kept']);
+  const openedAt = Date.now() + 5_000;
+  await mutateProject(s.project.id, project => ({
+    ...project,
+    lastOpenedAt: openedAt,
+    openCount: (project.openCount ?? 0) + 1,
+    documents: project.documents.map((ref, i) => i === 0
+      ? { ...ref, lastOpenedAt: openedAt, openCount: (ref.openCount ?? 0) + 1 }
+      : ref),
+  }));
+  expect(await undoProjectMethodResult('method-job', 0, s.ports)).toBe('undone');
+  const restored = (await loadProject(s.project.id))!.documents[0]!;
+  expect(restored.source).toEqual(s.project.documents[0]!.source);
+  expect(restored.lastOpenedAt).toBe(openedAt);
+  expect(restored.openCount).toBe(1);
+});
