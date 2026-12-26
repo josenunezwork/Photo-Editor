@@ -216,7 +216,7 @@ it('a paid draft that loses its comparison takes the free second-try slot once a
     mayRefineNearMiss: () => { asks.push('near-miss'); return true; },
     maySendAnotherPaidCall: () => { asks.push('second-draft'); return false; },
   } });
-  vi.mocked(paidPatchCompetition.paidPatchWins).mockResolvedValue({ winner: 'local', rankCalls: 0, reason: 'paid-worse-residual' });
+  vi.mocked(paidPatchCompetition.paidPatchWins).mockResolvedValue({ winner: 'local', rankCalls: 0, reason: 'identical-to-local' });
   const outcome = await pending;
   expect(dispatches, attemptsOf(outcome)).toHaveLength(2);
   expect(nearMissAttempts(outcome)).toEqual([]);

@@ -1,5 +1,6 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { RgbCrop, RunSourceFn, Source } from '@/lib/automation/generalImage/layerProgramTypes';
+import { notePaidResultDoubt, paidResultDoubtBits } from '@/lib/automation/generalImage/paidResultDoubt';
 import { SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 
 type GenerativeSource = Extract<Source, { generative: unknown }>;
@@ -24,6 +25,8 @@ export function createPaidPatchCache() {
       const checked = staged.get(source);
       if (!checked) return;
       staged.delete(source);
+      // The same picture handed out again, unpaid, keeps the doubt it was shown with.
+      notePaidResultDoubt(checked.patch, paidResultDoubtBits(source));
       patches.set(checked.key, checked.patch);
       if (patches.size > 4) patches.delete(patches.keys().next().value!);
     },
@@ -54,7 +57,10 @@ export function createPaidPatchCache() {
       const key = await sha256Bytes(bytes, { domain: 'general-image/session-paid-patch/v1' });
       if (!isCurrent()) throw new SourceUnavailableError('source:generative', 'The paid patch request is no longer current.');
       const cached = patches.get(key);
-      if (cached) return { ...cached, roi: { ...cached.roi }, data: cached.data.slice() };
+      if (cached) {
+        notePaidResultDoubt(source, paidResultDoubtBits(cached));
+        return { ...cached, roi: { ...cached.roi }, data: cached.data.slice() };
+      }
       if (!dispatch) throw new SourceUnavailableError('source:generative', 'The checked paid patch is no longer cached.');
       // A superseded turn must settle independently. Sharing in-flight requests would couple their cancellation.
       const result = await dispatch();
