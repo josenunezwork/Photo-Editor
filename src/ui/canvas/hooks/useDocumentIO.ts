@@ -21,7 +21,7 @@ import { lastCopiedLayers } from '@/state/copiedLayers';
 import { centredPlacement, copiedAiMade, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
 import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
 import { PhotoLeftAloneError, rememberReducedBits } from '@/lib/project/layersLeftOut';
-import { FileOpenRefusal, MemoryLimitRefusal, OpenEditRefusal } from './fileOpenRefusal';
+import { FileOpenRefusal, MemoryLimitRefusal, OpenEditRefusal, PhotoDisplayRefusal } from './fileOpenRefusal';
 import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import type { OversizedKind } from '@/lib/project/oversizedDocument';
 import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
@@ -31,6 +31,7 @@ import { maskedToSelection } from './pasteInto';
 import { usePlaceFiles } from './usePlaceFiles';
 import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
+import { SAMPLE_OPEN_FAILED } from '@/ui/canvas/editorActionErrorCopy';
 
 import type { Compositor } from '@/engine/Compositor';
 import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
@@ -165,7 +166,7 @@ import {
 } from '@/ui/canvas/transientDocumentLifecycle';
 import { PLACE_IMAGE_UNAVAILABLE_MESSAGE } from './openImportCopy';
 import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
-import { recordContextReopenSource, type ContextReopenSource } from './contextReopenSources';
+import { installPreparedReopen, prepareContextReopen, recordContextReopenSource, releasePreparedContextReopen, type ContextReopenSource } from './contextReopenSources';
 import type { Size } from '@/model/types';
 import type { SvgForEditor } from './openSvg';
 import { recordOpenedLayers } from './openedLayers';
@@ -257,7 +258,6 @@ export interface DocumentLifecyclePorts {
   readonly liquifyRef: MutableRefObject<LiquifySession | null>;
   readonly moveRef: MutableRefObject<MoveSession | null>;
   readonly normalizeProjectFileName: (name: string) => string;
-  readonly onSampleLayersHydrated?: () => void;
   readonly remapImportedProjectIds: (document: EditorDocument) => {
     document: EditorDocument;
     sourceLayerIdByRuntimeId: ReadonlyMap<string, string>;
@@ -333,7 +333,6 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     inlineTextEditRef,
     isPhotoshop: isPhotoshopFileCandidate,
     normalizeProjectFileName,
-    onSampleLayersHydrated,
     remapImportedProjectIds,
     setCloseDocumentRequest,
     saveLinkedProject,
@@ -1327,151 +1326,24 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     [compositorRef, confirmDiscardIfNeeded, setLoadedDocument, tabTransitionRef],
   );
 
-  const createSample = useCallback(async (
-    transitionToken?: DocumentTransitionToken,
-  ) => {
+  const createSample = useCallback(async (transitionToken?: DocumentTransitionToken) => {
     const compositor = compositorRef.current;
-
-    if (!compositor) {
-      return false;
+    if (!compositor || !(await confirmDiscardIfNeeded())) return false;
+    // Read whole before anything on the canvas goes: without a connection, what is open stays as it is.
+    const sample = await prepareContextReopen({ kind: 'sample' }, { maxTextureSize: compositor.caps.maxTextureSize })
+      .catch(() => { throw new FileOpenRefusal(SAMPLE_OPEN_FAILED); });
+    try {
+      if (sample.kind !== 'layers') throw new FileOpenRefusal(SAMPLE_OPEN_FAILED);
+      if (!tabTransitionRef.current) compositor.resources.disposeAll();
+      installPreparedReopen(sample, sample.document, compositor);
+      setLoadedDocument(sample.document, { dirty: false, savedProjectName: null, transitionToken, reopenSource: { kind: 'sample' } });
+      recordOpenedLayers(sample.document.id, sample.document.layers, { kind: 'sample' });
+    } finally {
+      releasePreparedContextReopen(sample);
     }
-
-    const confirmed = await confirmDiscardIfNeeded();
-
-    if (!confirmed) {
-      return false;
-    }
-
-    if (!tabTransitionRef.current) {
-      compositor.resources.disposeAll();
-    }
-    const sampleModule = await import('@/lib/image/sample');
-    const sample = sampleModule.createSampleDocumentModel();
-    const uploadToLayer = (layerId: string, source: TexImageSource) => {
-      compositor.uploadImageToLayer(layerId, source);
-    };
-    const baseRaster = sample.rasterLayers[0];
-    if (baseRaster) {
-      sampleModule.uploadSampleLayer(compositor.resources, uploadToLayer, baseRaster);
-    }
-
-    const remainingRasters = sample.rasterLayers.slice(1);
-    const remainingMasks = sample.maskLayers;
-    const baseLayer = sample.document.layers[0];
-    const hasRemainder = baseLayer !== undefined && (remainingRasters.length > 0 || remainingMasks.length > 0);
-    const initialDocument: EditorDocument = hasRemainder
-      ? {
-          ...sample.document,
-          layers: [{ ...baseLayer, effects: [] }],
-          activeLayerId: baseLayer.id,
-        }
-      : sample.document;
-
-    setLoadedDocument(initialDocument, { dirty: false, savedProjectName: null, transitionToken, reopenSource: { kind: 'sample' } });
-    recordOpenedLayers(sample.document.id, sample.document.layers, { kind: 'sample' });
     noteOpened('Opened the sample document');
-
-    if (hasRemainder) {
-      const hydrateRemainder = () => {
-        if (compositorRef.current !== compositor || compositor.isContextLost()) {
-          return;
-        }
-        const liveState = useEditorStore.getState();
-        const liveDocument = liveState.document;
-        if (!liveDocument || liveDocument.id !== sample.document.id) {
-          return;
-        }
-        for (const raster of remainingRasters) {
-          sampleModule.uploadSampleLayer(compositor.resources, uploadToLayer, raster);
-        }
-        for (const mask of remainingMasks) {
-          sampleModule.uploadSampleMask(compositor.resources, mask);
-        }
-
-        const mergeSampleIntoDocument = (doc: EditorDocument): EditorDocument => {
-          const baseIndex = doc.layers.findIndex((layer) => layer.id === baseLayer.id);
-          const existingIds = new Set(doc.layers.map((layer) => layer.id));
-          const extraLayers = sample.document.layers.slice(1).filter((layer) => !existingIds.has(layer.id));
-          const mergedLayers = doc.layers.map((layer) => {
-            if (layer.id !== baseLayer.id) return layer;
-            const existingEffectIds = new Set(layer.effects.map((effect) => effect.id));
-            const missingEffects = baseLayer.effects.filter((effect) => !existingEffectIds.has(effect.id));
-            return missingEffects.length > 0
-              ? { ...layer, effects: [...missingEffects, ...layer.effects] }
-              : layer;
-          });
-          if (extraLayers.length > 0) {
-            const insertAt = baseIndex >= 0 ? baseIndex + 1 : mergedLayers.length;
-            mergedLayers.splice(insertAt, 0, ...extraLayers);
-          }
-          const keepUserSelection = doc.activeLayerId !== baseLayer.id;
-          return {
-            ...doc,
-            layers: mergedLayers,
-            activeLayerId: keepUserSelection ? doc.activeLayerId : sample.document.activeLayerId,
-          };
-        };
-
-        useEditorStore.setState((state) => {
-          if (!state.document || state.document.id !== sample.document.id) {
-            return {};
-          }
-          const nextDoc = mergeSampleIntoDocument(state.document);
-          const nextActiveId = nextDoc.activeLayerId;
-          const keepSelection = state.document.activeLayerId !== baseLayer.id;
-          const wrapHistoryCommand = (cmd: typeof state.history.undoStack[number]) => ({
-            ...cmd,
-            do: () => {
-              cmd.do();
-              useEditorStore.setState((s) => (
-                s.document && s.document.id === sample.document.id
-                  ? { document: mergeSampleIntoDocument(s.document) }
-                  : {}
-              ));
-            },
-            undo: () => {
-              cmd.undo();
-              useEditorStore.setState((s) => (
-                s.document && s.document.id === sample.document.id
-                  ? { document: mergeSampleIntoDocument(s.document) }
-                  : {}
-              ));
-            },
-          });
-          const hasCommands = state.history.undoStack.length > 0 || state.history.redoStack.length > 0;
-          return {
-            document: nextDoc,
-            activeLayerId: nextActiveId,
-            selectedLayerIds: keepSelection ? state.selectedLayerIds : (nextActiveId ? [nextActiveId] : []),
-            activeEditTarget: keepSelection ? state.activeEditTarget : (nextActiveId ? { kind: 'layer', layerId: nextActiveId } : null),
-            ...(hasCommands
-              ? {
-                  history: {
-                    ...state.history,
-                    undoStack: state.history.undoStack.map(wrapHistoryCommand),
-                    redoStack: state.history.redoStack.map(wrapHistoryCommand),
-                  },
-                }
-              : {}),
-          };
-        });
-
-        compositor.invalidate();
-        dirtyRef.current = true;
-        onSampleLayersHydrated?.();
-      };
-      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-        window.requestAnimationFrame(() => {
-          window.requestAnimationFrame(() => {
-            window.setTimeout(hydrateRemainder, 50);
-          });
-        });
-      } else {
-        hydrateRemainder();
-      }
-    }
     return true;
-  }, [compositorRef, confirmDiscardIfNeeded, dirtyRef, onSampleLayersHydrated, setLoadedDocument, noteOpened, tabTransitionRef]);
+  }, [compositorRef, confirmDiscardIfNeeded, setLoadedDocument, noteOpened, tabTransitionRef]);
 
   const storageCloseRef = useRef<(tabId: string) => void>(() => {});
   const refreshPagedTabBytes = useCallback(async () => {
@@ -1837,12 +1709,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
       if (documentBefore) await hydratePagedDocument(documentBefore);
       if (options.executionGateAlreadyOwned && (error instanceof TextureLimitError || error instanceof PhotoLeftAloneError)) throw error;
-      storageFailure = error instanceof (await import('./documentTabPaging')).DocumentPagingStorageError;
+      // Without the display there may be no connection either, so nothing more is loaded to say so.
+      const noDisplay = error instanceof PhotoDisplayRefusal ? error : null;
+      storageFailure = !noDisplay && error instanceof (await import('./documentTabPaging')).DocumentPagingStorageError;
       if (!storageFailure && opening?.signal.aborted) {
         // The person asked for this ending, so there is nothing to report.
       } else if (!storageFailure && options.onFailure) {
         options.onFailure(error);
-      } else if (!storageFailure && !options.takesFailure?.(error)) {
+      } else if (!storageFailure && !noDisplay?.told && !options.takesFailure?.(error)) {
         const failureAction = options.failureAction?.(error);
         const message = fileOpenFailure(
           error,
@@ -1852,7 +1726,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         if (failureAction) showToast(message, 'error', failureAction);
         else showToast(message, 'error');
       }
-      if (options.failureFeedback) options.failureFeedback.reported = true;
+      if (options.failureFeedback) Object.assign(options.failureFeedback, { reported: true, reason: noDisplay?.message });
       return false;
       } finally {
         releaseResourceVisit?.();
@@ -4283,6 +4157,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     let skipped = 0;
     const smallerCopies: string[] = [];
     let cancelled = false;
+    let noDisplay = false;
 
     for (const { file, handle } of openable) {
       // One Cancel ends the batch; the tabs already open stay.
@@ -4290,7 +4165,12 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       const batchOptions: BatchOpenFileOptions = {
         ...options,
         goToOpenTab: true,
-        onOpenFailure: (error) => { failures.push({ name: file.name, reason: openFailureReason(error, file.name) }); },
+        onOpenFailure: (error) => {
+          if (error instanceof PhotoDisplayRefusal) {
+            noDisplay = true;
+            if (!error.told) showToast(error.message, 'error');
+          } else failures.push({ name: file.name, reason: openFailureReason(error, file.name) });
+        },
         onCancelled: () => { cancelled = true; },
         onOpenedSmallerCopy: (name) => { smallerCopies.push(name); },
       };
@@ -4298,6 +4178,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         await openFileByMode(file, 'open', options, handle ?? undefined);
         continue;
       }
+      // No other photo would open either, and that has been said.
+      if (noDisplay) continue;
       const tabs = documentTabsRef.current;
       const isOpen = await tabShowingFile(file, handle) !== null;
       const activeTab = tabs.find((tab) => tab.id === activeDocumentTabIdRef.current);

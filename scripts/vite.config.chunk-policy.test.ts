@@ -2778,7 +2778,7 @@ function resolveSourceImports(path: string, specifiers: readonly string[]): stri
     const base = specifier.startsWith('@/') ? resolve(process.cwd(), 'src', specifier.slice(2))
       : specifier.startsWith('.') ? resolve(process.cwd(), path, '..', specifier) : undefined;
     // A stylesheet or a picture (imported as its URL) evaluates no module, so it adds no load edge.
-    if (base === undefined || specifier.includes('?') || /\.(?:css|jpg|svg)$/u.test(specifier)) return [];
+    if (base === undefined || specifier.includes('?') || /\.(?:css|jpg|png|svg|webp)$/u.test(specifier)) return [];
     for (const candidate of [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) {
       try { readFileSync(candidate); return [relative(process.cwd(), candidate)]; } catch { /* next */ }
     }

@@ -55,6 +55,8 @@ describe('closed project management capabilities', () => {
     expect(() => parseProjectManagementRequest('rename-documents', { projectId: 'p', documentIds: ['d', 'd'], pattern: 'Pick' })).toThrow();
     expect(() => parseProjectManagementRequest('add-photos-to-project', { projectId: 'p', paths: ['/private/photo.jpg'] })).toThrow();
     expect(() => parseProjectManagementRequest('set-project-brief', { projectId: 'p', brief: { objective: 'x'.repeat(401), keep: [], avoid: [], successChecks: [] } })).toThrow();
+    expect(() => parseProjectManagementRequest('rename-project', { projectId: 'p', name: 'x'.repeat(201) })).toThrow(/length/);
+    expect(parseProjectManagementRequest('rename-project', { projectId: 'p', name: 'x'.repeat(200) }).name).toHaveLength(200);
     expect(() => parseProjectManagementRequest('export-documents', { projectId: 'p', documentIds: ['d'], preset: { format: 'jpeg', longEdge: 9000 } })).toThrow();
     expect(parseAutomationCommand({ command: 'permanently-delete-project', payload: { projectId: 'p' } }).command).toBeNull();
   });

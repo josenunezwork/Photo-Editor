@@ -1,4 +1,5 @@
 import type { OpCategory } from '@/engine/ops/registry';
+import { openAddLight } from '@/lib/shell/addLightState';
 import { openAnotherSize, updateSizes } from '@/lib/shell/anotherSizeState';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { requestShopReady } from '@/lib/shell/shopReadyState';
@@ -118,6 +119,15 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
             disabled: !hasDocument,
             disabledReason: noDocumentReason,
             onSelect: openSkyMood,
+          },
+          {
+            label: 'Add Light…',
+            commandId: 'editor.image.add-light',
+            sideEffect: 'reversible-edit',
+            opensDialog: true,
+            disabled: !hasDocument,
+            disabledReason: noDocumentReason,
+            onSelect: () => openAddLight(),
           },
           { label: MATCH_COLOR_COPY.menu, commandId: 'editor.image.match-color-to-reference', sideEffect: 'reversible-edit', opensDialog: true,
             disabled: !canCutPixels || !hasMatchColorReference,

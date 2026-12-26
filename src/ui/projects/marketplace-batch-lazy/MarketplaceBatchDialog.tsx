@@ -1,5 +1,5 @@
 import { choiceCardLabel } from '@/ui/primitives/choiceCard';
-import { ProgressFill } from '@/ui/primitives/ProgressFill';
+import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -239,7 +239,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
     {/* At the far left, never where Check and Download arrive: a late press on Stop must not check again or save files. */}
     {running || cutting ? <button ref={stop} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => abort.current.abort()}>{COPY.stop}</button> : null}
     <div className="min-w-0 flex-1 space-y-1.5"><p id="marketplace-run-status" className="text-[12px] text-secondary" role="status" aria-atomic="true">{running || cutting ? progress : refused ? refused : result ? `${result.stopped ? COPY.stopped + ' ' : result.completion.state === 'result-limit' ? COPY.resultLimit + ' ' : ''}${COPY.results}: ${COPY.summary(result.report.summary.checked, result.report.summary.passed, result.report.summary.warned, result.report.summary.failed)}${result.completion.unfinished ? ' ' + COPY.unfinished(result.completion.unfinished) : ''}` : ''}</p>
-      {running && <div role="progressbar" aria-label={COPY.running} aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={doneCount} className="h-1 w-full max-w-80 overflow-hidden rounded-full bg-control-track"><ProgressFill percent={(doneCount / Math.max(1, items.length)) * 100} /></div>}</div>
+      {running && <div role="progressbar" aria-label={COPY.running} aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={doneCount} className="w-full max-w-80"><PhotoArches done={doneCount} total={items.length} /></div>}</div>
     {running || cutting ? null : <>
       <button className={canDownload ? secondary : DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled={(opening && !refused) || undefined} disabled={!!refused} aria-describedby={refused ? 'marketplace-run-status' : undefined} onClick={() => { if (!opening) void run(); }}>{COPY.run(items.length)}</button>
       {canDownload && <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => downloads.forEach(({ blob, fileName }) => downloadBlob(blob, fileName))}>{COPY.download(downloads.length, includeWarnings)}</button>}

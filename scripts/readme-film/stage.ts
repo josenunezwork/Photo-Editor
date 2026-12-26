@@ -96,33 +96,6 @@ export class Stage {
     await this.goto('project');
   }
 
-  /** Projects that reuse the built-in sample photos ("scene" is samples/scene.png), in the order given. */
-  async sampleHub(projects: readonly { readonly name: string; readonly colorLabel: ColorLabelId; readonly photos: readonly string[] }[]): Promise<void> {
-    await this.sampleProject();
-    await this.role('button', 'Honey jar').waitFor();
-    await this.idle();
-    const scene = await readSample('samples/scene.png');
-    await this.page.evaluate(async (arg) => {
-      const files = new Map([['scene', { ...arg.scene, name: 'Hills at dusk.png' }]]);
-      for (const image of document.querySelectorAll<HTMLImageElement>('[role="gridcell"] img')) {
-        const name = image.closest('[role="gridcell"]')!.querySelector('button[aria-label^="Rename "]')?.getAttribute('aria-label')?.slice(7);
-        if (!name) continue;
-        await image.decode();
-        const canvas = new OffscreenCanvas(image.naturalWidth, image.naturalHeight);
-        canvas.getContext('2d')!.drawImage(image, 0, 0);
-        const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
-        files.set(name, { name: `${name}.png`, type: 'image/png', bytes: btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join('')) });
-      }
-      for (const project of arg.projects) {
-        await window.__gimpshopDriver!.seed!.project({ name: project.name, colorLabel: project.colorLabel, files: project.photos.map((photo) => {
-          const file = files.get(photo);
-          if (!file) throw new Error(`No sample photo "${photo}".`);
-          return file;
-        }) });
-      }
-    }, { projects, scene });
-  }
-
   /** A project of demo photos, opened. The photos keep the order given; `[photo, title]` gives one its own title. */
   async photoProject(project: { readonly name: string; readonly colorLabel?: ColorLabelId; readonly photos: readonly (string | readonly [photo: string, title: string])[] }): Promise<void> {
     const files = await Promise.all(project.photos.map((photo) => (typeof photo === 'string' ? readPhoto(photo) : readPhoto(...photo))));

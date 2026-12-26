@@ -4,12 +4,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
-import { SAMPLE_PRODUCT_FOLDER_NAME, SAMPLE_PRODUCT_SPECS } from '@/ui/hub/hubSampleProductSpecs';
+import { SAMPLE_PRODUCTS } from '@/ui/hub/hubSampleProductNames';
 import { SAMPLE_TOUR_COPY, SampleTourHint } from './SampleTourHint';
 import { finishSampleTourStep, sampleTourHint, useSampleTourHint } from './sampleTourSteps';
 
-const sample = { id: 'sample', name: SAMPLE_PRODUCT_FOLDER_NAME, createdAt: 1, updatedAt: 1,
-  documents: SAMPLE_PRODUCT_SPECS.map((spec, index) => ({ id: String(index), title: spec.file })) } as unknown as LibraryProject;
+const sample = { id: 'sample', name: SAMPLE_PRODUCTS.name, createdAt: 1, updatedAt: 1,
+  documents: SAMPLE_PRODUCTS.files.map((title, index) => ({ id: String(index), title })) } as unknown as LibraryProject;
 
 beforeEach(() => { localStorage.clear(); useLibraryStore.setState({ projects: [sample] }); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });

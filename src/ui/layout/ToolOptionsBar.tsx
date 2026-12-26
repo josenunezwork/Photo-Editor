@@ -168,10 +168,10 @@ const GradientStopHandles = retryableSurface(async () => ({ default: (await impo
 const BrushTipAngleDial = retryableSurface(async () => ({ default: (await import('./BrushTipAngleDial')).BrushTipAngleDial }), 'Tip Angle', 'inline');
 
 /** Tool popovers are popovers, not modals: the elevated surface without a DialogIconTile header. */
-const POPOVER_SURFACE_CLASS = 'z-dialog rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in';
+const POPOVER_SURFACE_CLASS = 'z-dialog max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-16px)] rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in';
 const POPOVER_QUIET_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex items-center rounded bg-button-fill text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
 /** One width for the Hardness slider and for the words that stand in for it, so Opacity starts at the same x after either. */
-const HARDNESS_SLOT_CLASS = 'w-[170px]';
+const HARDNESS_SLOT_CLASS = 'w-[10.625rem]';
 const POPOVER_ACTIVE_ROW_CLASS = 'bg-accent-surface text-primary';
 
 const criteria = toolOptionsBarCopy.selectCriteria.map((criterion) => ({ ...criterion }));
@@ -473,7 +473,7 @@ export function ToolOptionsBar() {
     </>
   );
 
-  // Exposure and Rate are how strong these tools are, so they take Opacity's place and Opacity and Flow rest in More.
+  // Exposure and Strength are how strong these tools are, so they take Opacity's place and Opacity and Flow rest in More.
   const hasOwnStrength = activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge';
   const opacityControl = () => isPaintTool && activeTool !== 'smudge' ? group('paint-opacity',
     <SliderField {...toolSliderMeta('brush-opacity')} kind="opacity" unit="%" value={options.brushOpacity} onChange={(brushOpacity) => updateToolOptions({ brushOpacity })} />,
@@ -727,6 +727,7 @@ export function ToolOptionsBar() {
             <SubjectSelectActions
               combineHint={document?.selection?.bounds ? SUBJECT_SELECTION_COPY.combineHint(altKeyLabel()) : ''}
               disabled={!document || !actions?.openLocalSegmentationSelection}
+              onReplaceBackground={() => { setMoreOpenFor(null); actions?.openBackgroundReplacement(); }}
               onSelect={(target, event) => { if (!document) return; setMoreOpenFor(null); void actions?.openLocalSegmentationSelection(target, combineModeWithSelection(resolveModifierCombineMode(event, activeTool === 'quickSelect' ? options.quickSelectMode : options.selectionMode), Boolean(document.selection?.bounds))); }}
             />
           </div>)}
@@ -758,18 +759,19 @@ export function ToolOptionsBar() {
           {hasOwnStrength ? null : opacityControl()}
           {hasOwnStrength || activeTool === 'clone' ? null : flowControl()}
           {activeTool === 'dodgeBurn' ? <SliderField ariaLabel="Dodge and burn exposure" unit="%" defaultValue={50} label="Exposure" max={100} min={0} onChange={(dodgeBurnExposure) => updateToolOptions({ dodgeBurnExposure })} tooltip="How much each stroke lightens or darkens" value={options.dodgeBurnExposure} /> : null}
-          {activeTool === 'sponge' ? <SliderField ariaLabel="Sponge rate" unit="%" defaultValue={50} label="Rate" max={100} min={0} onChange={(spongeRate) => updateToolOptions({ spongeRate })} tooltip="How much each stroke changes the color" value={options.spongeRate} /> : null}
-          {activeTool === 'blurSharpen' ? <SliderField ariaLabel="Blur and sharpen rate" unit="%" defaultValue={50} label="Rate" max={100} min={0} onChange={(blurSharpenRate) => updateToolOptions({ blurSharpenRate })} tooltip={toolOptionsBarCopy.blurSharpenRateTooltip} value={options.blurSharpenRate} /> : null}
-          {activeTool === 'smudge' ? <SliderField ariaLabel="Smudge rate" unit="%" defaultValue={50} label="Rate" max={100} min={0} onChange={(smudgeRate) => updateToolOptions({ smudgeRate })} tooltip={toolOptionsBarCopy.smudgeRateTooltip} value={options.smudgeRate} /> : null}
+          {activeTool === 'sponge' ? <SliderField ariaLabel="Sponge strength" unit="%" defaultValue={50} label="Strength" max={100} min={0} onChange={(spongeRate) => updateToolOptions({ spongeRate })} tooltip="How much each stroke changes the color" value={options.spongeRate} /> : null}
+          {activeTool === 'blurSharpen' ? <SliderField ariaLabel="Blur and sharpen strength" unit="%" defaultValue={50} label="Strength" max={100} min={0} onChange={(blurSharpenRate) => updateToolOptions({ blurSharpenRate })} tooltip={toolOptionsBarCopy.blurSharpenRateTooltip} value={options.blurSharpenRate} /> : null}
+          {activeTool === 'smudge' ? <SliderField ariaLabel="Smudge strength" unit="%" defaultValue={50} label="Strength" max={100} min={0} onChange={(smudgeRate) => updateToolOptions({ smudgeRate })} tooltip={toolOptionsBarCopy.smudgeRateTooltip} value={options.smudgeRate} /> : null}
           {maskControls}
           {activeTool === 'heal' && !quickMaskPausesTool ? (
             <GlyphSegment glyphs={HEAL_GLYPHS}
               items={[
-                { value: 'automatic', label: toolOptionsBarCopy.healAutomaticLabel, tooltip: toolOptionsBarCopy.healAutomaticTooltip },
+                { value: 'automatic', label: toolOptionsBarCopy.healAutomaticShort, ariaLabel: toolOptionsBarCopy.healAutomaticLabel, tooltip: toolOptionsBarCopy.healAutomaticTooltip },
                 { value: 'sampled', label: toolOptionsBarCopy.healSampledLabel, tooltip: toolOptionsBarCopy.healSampledTooltip },
               ]}
               label={toolOptionsBarCopy.healModeLabel}
               onValueChange={(value) => updateToolOptions({ healAutomatic: value === 'automatic', cloneSourceArmed: false })}
+              showLabels
               value={options.healAutomatic !== false ? 'automatic' : 'sampled'}
             />
           ) : null}
@@ -808,7 +810,7 @@ export function ToolOptionsBar() {
             />,
           ) : null}
           {activeTool === 'heal' && !quickMaskPausesTool ? (
-            <GlyphAction detail={toolOptionsBarCopy.findSpecksTooltip} glyph={FindSpecks} label={toolOptionsBarCopy.findSpecksLabel} onPress={openFindSpecks} />
+            <GlyphAction detail={toolOptionsBarCopy.findSpecksTooltip} glyph={FindSpecks} label={toolOptionsBarCopy.findSpecksLabel} onPress={openFindSpecks} showLabel />
           ) : null}
           {(activeTool === 'clone' || activeTool === 'heal') && !quickMaskPausesTool && activeLayer?.name !== toolOptionsBarCopy.retouchLayerName ? group('paint-retouch-layer',
             <GlyphAction detail={toolOptionsBarCopy.retouchLayerTooltip} glyph={NewLayer} label={toolOptionsBarCopy.retouchLayerAction} onPress={startRetouchLayer} />,
@@ -855,6 +857,7 @@ export function ToolOptionsBar() {
               items={toolOptionsBarCopy.blurSharpenModes}
               label="Blur or sharpen mode"
               onValueChange={(value) => updateToolOptions({ blurSharpenMode: value as BlurSharpenMode })}
+              showLabels
               value={options.blurSharpenMode}
             />
           ) : null}
@@ -1532,7 +1535,7 @@ export function ToolOptionsBar() {
           <Popover.Content
             align="end"
             aria-label={toolOptionsBarCopy.moreLabel(activeToolMeta.label)}
-            className={POPOVER_SURFACE_CLASS + ' flex max-h-[var(--radix-popover-content-available-height,calc(100vh-1rem))] max-w-[calc(100vw-16px)] flex-col gap-1 overflow-y-auto p-2 outline-none'}
+            className={POPOVER_SURFACE_CLASS + ' flex flex-col gap-1 overflow-y-auto p-2 outline-none'}
             collisionPadding={8}
             data-options-more-content=""
             // Focus the panel, not its first control: that control's tooltip
@@ -1812,7 +1815,7 @@ function GradientRampEditor({
         <Popover.Content
           align="start"
           aria-label="Custom gradient"
-          className={POPOVER_SURFACE_CLASS + ' w-[330px] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto'}
+          className={POPOVER_SURFACE_CLASS + ' flex w-[330px] flex-col overflow-hidden'}
           collisionPadding={8}
           onEscapeKeyDown={(event) => {
             if (escapeBelongsToActiveDraft(event.target)) {
@@ -1821,7 +1824,7 @@ function GradientRampEditor({
           }}
           sideOffset={6}
         >
-          <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
             <div className={DIALOG_SECTION_LABEL_CLASS}>Custom gradient</div>
             <TooltipIconButton
               label="Reset custom gradient"
@@ -1836,7 +1839,7 @@ function GradientRampEditor({
           <Tooltip content={toolOptionsBarCopy.gradientAddStopHere} side="top">
             <button
               aria-label={toolOptionsBarCopy.gradientAddStopHere}
-              className="focus-ring block w-full cursor-copy rounded"
+              className="focus-ring block w-full shrink-0 cursor-copy rounded"
               onClick={(event) => {
                 const bounds = event.currentTarget.getBoundingClientRect();
                 // A key press has no pointer position; it takes the widest gap, as Add stop does.
@@ -1848,10 +1851,10 @@ function GradientRampEditor({
               <GradientStrip className="h-8 rounded" stops={cssGradient} />
             </button>
           </Tooltip>
-          <div className="mb-2">
+          <div className="mb-2 shrink-0">
             <Suspense fallback={<div className="h-6" />}><GradientStopHandles onMove={(id, offset) => updateStop(id, { offset })} onRemove={removeStop} stops={normalized} /></Suspense>
           </div>
-          <div className="mb-3 flex flex-wrap gap-1">
+          <div className="mb-3 flex shrink-0 flex-wrap gap-1">
             {GRADIENT_PRESETS.map((preset) => {
               const presetStops = instantiateGradientPreset(preset);
 
@@ -1869,11 +1872,11 @@ function GradientRampEditor({
               );
             })}
           </div>
-          <div aria-hidden="true" className="mb-1 grid grid-cols-[22px_1fr_1fr_28px] gap-2 pr-1 text-[11px] text-muted">
+          <div aria-hidden="true" className="mb-1 grid shrink-0 grid-cols-[22px_1fr_1fr_28px] gap-2 pr-1 text-[11px] text-muted">
             <span className="col-start-2">Position</span>
             <span>Opacity</span>
           </div>
-          <div className="max-h-56 space-y-1.5 overflow-y-auto pb-1 pr-1">
+          <div className="max-h-56 min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain pb-1 pr-1">
             {normalized.map((stop, index) => (
               <Fragment key={stop.id}>
               <div className="grid grid-cols-[22px_1fr_1fr_28px] items-center gap-2">
@@ -1936,7 +1939,7 @@ function GradientRampEditor({
             ))}
           </div>
           <button
-            className={POPOVER_QUIET_BUTTON_CLASS + ' mt-3 h-7 gap-1.5 px-2.5'}
+            className={POPOVER_QUIET_BUTTON_CLASS + ' mt-3 h-7 shrink-0 gap-1.5 self-start px-2.5'}
             onClick={addStop}
             type="button"
           >
@@ -2425,18 +2428,18 @@ function BrushTipPicker({
         </Popover.Trigger>
         </Tooltip>
         <Popover.Portal>
-          <Popover.Content align="start" aria-label={toolOptionsBarCopy.brushTipsHeading} className={POPOVER_SURFACE_CLASS + ' w-[360px] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto'} collisionPadding={8} sideOffset={6} onOpenAutoFocus={(event) => {
+          <Popover.Content align="start" aria-label={toolOptionsBarCopy.brushTipsHeading} className={POPOVER_SURFACE_CLASS + ' flex w-[360px] flex-col overflow-hidden'} collisionPadding={8} sideOffset={6} onOpenAutoFocus={(event) => {
             // Open on the tip in use, scrolled into view, so the arrows start from it.
             const current = tipListRef.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
             if (!current) return;
             event.preventDefault();
             current.focus();
           }}>
-            <div className="mb-2 flex items-center justify-between px-1">
+            <div className="mb-2 flex shrink-0 items-center justify-between px-1">
               <span className={DIALOG_SECTION_LABEL_CLASS}>{toolOptionsBarCopy.brushTipsHeading}</span>
               <span className="numeric text-[11px] text-secondary">{toolOptionsBarCopy.brushTipSize(options.brushSize)}</span>
             </div>
-            <div className="max-h-80 space-y-1 overflow-y-auto pb-1" onKeyDown={moveTipFocus} ref={tipListRef}>
+            <div className="max-h-80 min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain pb-1" onKeyDown={moveTipFocus} ref={tipListRef}>
               {rows.map(({ id, name, stored, tip }) => {
                 const round = id === ROUND_TIP_ID;
                 const active = round ? activeId === null : activeId === id;
@@ -2460,11 +2463,11 @@ function BrushTipPicker({
                 );
               })}
             </div>
-            <button aria-describedby={brushTipLibraryFull ? 'brush-tip-library-full-hint' : undefined} className={POPOVER_QUIET_BUTTON_CLASS + ' mt-2 h-7 w-full justify-center gap-1.5'} disabled={brushTipLibraryFull} onClick={() => fileInput.current?.click()} type="button">
+            <button aria-describedby={brushTipLibraryFull ? 'brush-tip-library-full-hint' : undefined} className={POPOVER_QUIET_BUTTON_CLASS + ' mt-2 h-7 w-full shrink-0 justify-center gap-1.5'} disabled={brushTipLibraryFull} onClick={() => fileInput.current?.click()} type="button">
               <Upload aria-hidden="true" className="h-3.5 w-3.5" /> Import Tip…
             </button>
-            {customTips.length > 0 && !brushTipLibraryFull ? <p className="numeric mt-1 text-[11px] text-muted">{customTips.length} of {MAX_CUSTOM_BRUSH_TIPS} imported</p> : null}
-            {brushTipLibraryFull ? <p className="mt-1 text-[11px] text-muted" id="brush-tip-library-full-hint">{toolOptionsBarCopy.brushTipLibraryFull(MAX_CUSTOM_BRUSH_TIPS)}</p> : null}
+            {customTips.length > 0 && !brushTipLibraryFull ? <p className="numeric mt-1 shrink-0 text-[11px] text-muted">{customTips.length} of {MAX_CUSTOM_BRUSH_TIPS} imported</p> : null}
+            {brushTipLibraryFull ? <p className="mt-1 shrink-0 text-[11px] text-muted" id="brush-tip-library-full-hint">{toolOptionsBarCopy.brushTipLibraryFull(MAX_CUSTOM_BRUSH_TIPS)}</p> : null}
             <input accept="image/png,.png" aria-label="Import brush tip PNG" className="hidden" onChange={(event) => void importTip(event)} ref={fileInput} type="file" />
           </Popover.Content>
         </Popover.Portal>
