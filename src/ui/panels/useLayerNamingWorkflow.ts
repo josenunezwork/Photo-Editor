@@ -1,10 +1,11 @@
-import type { RefObject } from 'react';
+import { useRef, type RefObject } from 'react';
 
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { LAYER_NAMING_WORKFLOW_COPY as COPY } from './layerNamingWorkflowCopy';
 import { useLayerReview } from './useLayerReview';
 
 export function useLayerNamingWorkflow(panelRef: RefObject<HTMLDivElement>, filterKey: string, notify: ShowNotification | undefined) {
+  const menuRequestRef = useRef(false);
   const { admitted, commit, finish, ...review } = useLayerReview({
     panelRef, filterKey, notify, copy: COPY, methods: ['setLayerNames'],
     load: () => import('@/ui/panels/layer-naming-lazy/LayerNamingWorkspace'),
@@ -24,5 +25,15 @@ export function useLayerNamingWorkflow(panelRef: RefObject<HTMLDivElement>, filt
       matches: (next) => module.layerNamingSuccessorMatches(document, next, members),
     });
   };
-  return { ...review, apply };
+  const clearContextMenuRequest = () => { menuRequestRef.current = false; };
+  const requestFromContextMenu = () => { menuRequestRef.current = true; };
+  const onContextMenuCloseAutoFocus = () => {
+    if (!menuRequestRef.current) return false;
+    menuRequestRef.current = false;
+    const details = panelRef.current?.querySelector<HTMLDetailsElement>('details[data-layer-tools]');
+    if (details) details.open = true;
+    review.open();
+    return true;
+  };
+  return { ...review, apply, clearContextMenuRequest, requestFromContextMenu, onContextMenuCloseAutoFocus };
 }

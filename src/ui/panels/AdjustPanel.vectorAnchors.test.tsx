@@ -8,7 +8,7 @@
  * instead of a silent no-op — the failure mode this milestone exists to end.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdjustPanel } from './AdjustPanel';
 import { VECTOR_STYLE_COPY } from './adjust/vectorSectionCopy';
@@ -106,6 +106,15 @@ function activeVectorLayer() {
   const state = useEditorStore.getState();
   return state.document?.layers.find((layer) => layer.id === state.document?.activeLayerId);
 }
+
+/** The controls of shapes load with the first shape and stand at once for every later one. */
+beforeAll(async () => {
+  const restore = stubCanvas2D();
+  renderInspectorWithShapeLayer();
+  await screen.findByRole('list', { name: 'Anchors' });
+  cleanup();
+  restore();
+});
 
 beforeEach(() => {
   restoreCanvas = stubCanvas2D();

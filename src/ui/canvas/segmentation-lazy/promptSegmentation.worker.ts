@@ -1,3 +1,4 @@
+import { BehindHole } from './behindHole';
 import { LocalSegmentationRuntime } from './localSegmentationRuntime';
 import { lookForPhotoThings } from './photoThingsLook';
 import { PromptSegmentationRuntime, promptUnavailableReason } from './promptSegmentationRuntime';
@@ -10,6 +11,7 @@ import { findSameThing, isSomebody, printMarkedThing, thingUnderPoint } from './
 let runtime: PromptSegmentationRuntime | null = null;
 /** The bundled people model, started only by the first look for the photo's things or for people in a mark. */
 let people: LocalSegmentationRuntime | null = null;
+let behindHole: BehindHole | null = null;
 const running = new Map<number, AbortController>();
 /** Decodes waiting on the page's `source` answer, by request id. */
 const sources = new Map<number, (frame: PromptFrame | null) => void>();
@@ -65,7 +67,7 @@ async function handle(request: Exclude<PromptSegmentationRequest, { kind: 'cance
     case 'things': {
       if (!runtime) { post({ id, kind: 'unavailable', reason: 'not-encoded' }); return; }
       const found = await lookForPhotoThings(runtime, peopleFor(request.wasmUrl), request.sampleKey, request.words, signal);
-      post({ id, kind: 'things', found }, found.things.flatMap(thing => [thing.alpha.buffer as ArrayBuffer, thing.picture.rgba.buffer as ArrayBuffer]));
+      post({ id, kind: 'things', found }, found.things.flatMap(thing => [thing.alpha, thing.picture.rgba, ...thing.parts ?? []].map(pixels => pixels.buffer as ArrayBuffer)));
       return;
     }
     case 'somebody':
@@ -78,6 +80,11 @@ async function handle(request: Exclude<PromptSegmentationRequest, { kind: 'cance
       const { at, frame, print, wasmUrl } = request, finder = runtimeFor(wasmUrl);
       const found = at ? await thingUnderPoint(finder, peopleFor(wasmUrl), print, frame, at, signal) : await findSameThing(finder, peopleFor(wasmUrl), print, frame, signal);
       post({ id, kind: 'same-thing', found });
+      return;
+    }
+    case 'behind-hole': {
+      const picture = await (behindHole ??= new BehindHole(peopleFor(request.wasmUrl))).look(request.view, { signal, onProgress, mayDownload: request.download === true });
+      post({ id, kind: 'behind-hole', picture }, picture ? [picture.buffer] : []);
       return;
     }
     case 'release':

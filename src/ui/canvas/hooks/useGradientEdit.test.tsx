@@ -223,4 +223,15 @@ describe('a gradient stays editable on the canvas', () => {
     act(() => useEditorStore.getState().undo());
     expect(useEditorStore.getState().documentStartContext).toBe('blank-canvas');
   });
+
+  it('reuses a matching live GPU preview on release without repainting the full layer a second time', () => {
+    const { result } = renderHook(useHarness);
+    const document = useEditorStore.getState().document!;
+    act(() => result.current.previewLine(FIRST, 5));
+    expect(pixels.applyGradient).toHaveBeenCalledTimes(1);
+    act(() => result.current.commitLine(FIRST, { expectedDocument: document, layerId, targetKind: 'layer' }));
+    expect(pixels.applyGradient).toHaveBeenCalledTimes(1);
+    expect(labels()).toEqual(['Linear gradient']);
+    expect(pixels.read(layerId)).toEqual(['photo', '0,4,8,36,false,1']);
+  });
 });

@@ -14,7 +14,7 @@ export const RUN_DETAILS_COPY = {
   photos: (count: number) => countNoun(count, 'photo'),
   ready: (count: number) => `${countText(count)} ready`,
   drafts: (count: number) => countNoun(count, 'draft'),
-  measured: (count: number) => `${count.toString()} measured at full size`,
+  measured: (count: number) => `${count.toString()} checked at full size`,
   needYou: RESULT_GRID_COPY.needYou,
   setAside: PROJECT_STATUS_BAND_COPY.setAside,
   kept: (count: number) => `${count.toString()} kept`,
@@ -23,7 +23,7 @@ export const RUN_DETAILS_COPY = {
   leftAlone: PROJECT_STATUS_BAND_COPY.leftAlone,
   /** Shown only when every result of the run has a stored row and every row says it was made on the device. */
   madeHere: 'Made on this computer. Nothing was sent. Nothing was paid for.',
-  fullSize: 'Drafts are measured at full size after they are made. A draft counts as ready once it has passed.',
+  fullSize: 'Drafts are checked at full size after they are made. A draft counts as ready once it has passed.',
   /** Closes the short form of the not-looked-after list. */
   andMore: (count: number) => `and ${count.toString()} more`,
   show: 'Show',

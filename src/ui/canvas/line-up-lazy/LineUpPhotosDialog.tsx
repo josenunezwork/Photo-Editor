@@ -117,6 +117,7 @@ function LineUpPhotosSheet() {
   const [keeping, setKeeping] = useState(false);
 
   const hostRef = useRef<MultiLayerMergeWorkerHost | null>(null);
+  const workerHasCacheRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const leaseRef = useRef<string | null>(null);
   const bmpRef = useRef<ImageBitmap | null>(null);
@@ -133,6 +134,7 @@ function LineUpPhotosSheet() {
   const cleanup = useCallback(() => {
     abortRef.current?.abort(); abortRef.current = null;
     hostRef.current?.dispose(); hostRef.current = null;
+    workerHasCacheRef.current = false;
     clearPreview(); setBmp(null);
   }, [clearPreview, setBmp]);
   const handleClose = useCallback(() => { cleanup(); closeLineUpPhotos(); }, [cleanup]);
@@ -162,23 +164,34 @@ function LineUpPhotosSheet() {
     if (skipIndices.length >= layers.length - 1) { setHomographies(new Map()); setIdentityIds(new Set()); setUnalignedIds([]); setBusy(false); setProgress(null); setShowProg(false); return; }
     const refIdx = Math.max(0, layers.findIndex((c) => c.id === refId));
     let host = hostRef.current;
-    if (!host) { host = await createMultiLayerMergeWorkerHost(); hostRef.current = host; }
+    if (!host) { host = await createMultiLayerMergeWorkerHost(); hostRef.current = host; workerHasCacheRef.current = false; }
     if (signal.aborted) return;
+    let runBuffers = buffers;
+    if (!runBuffers && (!host || !workerHasCacheRef.current)) {
+      const fresh: Uint8ClampedArray[] = [];
+      for (let i = 0; i < layers.length; i += 1) {
+        const srcLayer = doc.layers.find((l) => l.id === layers[i]!.id);
+        const full = srcLayer ? await readLayerPixels(doc, srcLayer, 2000201 + i, signal) : null;
+        if (!full || signal.aborted) return;
+        fresh.push(full.data);
+      }
+      runBuffers = fresh;
+    }
     if (host) {
       const res = await host.runAlign({
-        identity: host.nextIdentity(doc.id, doc.revision), kind: buffers ? 'align' : 'realign',
+        identity: host.nextIdentity(doc.id, doc.revision), kind: runBuffers ? 'align' : 'realign',
         width: doc.width, height: doc.height, referenceIndex: refIdx, skipIndices,
-        ...(buffers ? { inputs: buffers } : {}),
-        onProgress: (f, step) => { if (!signal.aborted) setProgress({ fraction: buffers ? 0.22 + f * 0.78 : f, step }); },
+        ...(runBuffers ? { inputs: runBuffers } : {}),
+        onProgress: (f, step) => { if (!signal.aborted) setProgress({ fraction: runBuffers ? 0.22 + f * 0.78 : f, step }); },
       }, signal);
-      if (signal.aborted) return;
-      if (res.kind === 'aligned') { applyOutcomes(layers, refId, res.alignments, doc.width, doc.height); return; }
-      if (res.kind === 'cancelled') return;
+      if (signal.aborted) { workerHasCacheRef.current = false; return; }
+      if (res.kind === 'aligned') { workerHasCacheRef.current = true; applyOutcomes(layers, refId, res.alignments, doc.width, doc.height); return; }
+      if (res.kind === 'cancelled') { workerHasCacheRef.current = false; return; }
       throw new Error(res.kind === 'failed' ? res.reason : 'Alignment could not finish.');
     }
-    if (!buffers) return;
+    if (!runBuffers) return;
     const { alignPreparedPair, prepareAlignPhoto } = await import('@/lib/align/photoAlign');
-    const prep = buffers.map((data) => prepareAlignPhoto({ width: doc.width, height: doc.height, data }, 900, 800));
+    const prep = runBuffers.map((data) => prepareAlignPhoto({ width: doc.width, height: doc.height, data }, 900, 800));
     const skip = new Set(skipIndices);
     const out: AlignedLayerOutcome[] = prep.map((p, i) => (i === refIdx || skip.has(i)
       ? { layerIndex: i, aligned: i === refIdx, forwardH: IDENTITY_HOMOGRAPHY, isIdentity: true }
@@ -267,6 +280,7 @@ function LineUpPhotosSheet() {
 
   const handleChangeBase = useCallback(async (nextId: string) => {
     if (!session || nextId === baseId) return;
+    if (hostRef.current?.busy) workerHasCacheRef.current = false;
     abortRef.current?.abort(); const abort = new AbortController(); abortRef.current = abort;
     setBaseId(nextId); setManualMode(false); setManualPairs({}); setManualErr(null); setError(null);
     setManualLayerId(session.layers.find((l) => l.id !== nextId && !l.locked)?.id ?? '');
@@ -405,7 +419,7 @@ function LineUpPhotosSheet() {
                       <Checkbox checked={cropToShared && canCrop} data-line-up-toggle="crop"
                         description={canCrop && plan.sharedCrop ? `${plan.sharedCrop.width} × ${plan.sharedCrop.height} px` : undefined}
                         disabled={!canCrop} disabledReason="Already shares the full frame" label="Crop to what both share" onChange={(e) => setCropToShared(e.target.checked)} />
-                      <Checkbox checked={matchColor} data-line-up-toggle="match-color" description="Adjusts exposure and color cast to the stationary photo"
+                      <Checkbox checked={matchColor} data-line-up-toggle="match-color" description="Matches light and color to the still photo"
                         label="Match light and color" onChange={(e) => setMatchColor(e.target.checked)} />
                     </div>
                   ) : null}
@@ -426,7 +440,7 @@ function LineUpPhotosSheet() {
 
       {!manualMode && !busy && session && baseLayer && comparedLayer && plan && plan.movedLayerCount > 0 ? (
         <ResultSplitCompare
-          accentColor="var(--door)" afterLabel={comparedLayer.name} before={beforePic} beforeLabel={baseLayer.name}
+          accentColor="neutral" afterLabel={comparedLayer.name} before={beforePic} beforeLabel={baseLayer.name}
           captureBackdrop initialFraction={0.5} showDivider={showCompare}
           overlay={cropToShared && canCrop && plan.sharedCrop ? (photo) => (
             <div aria-hidden="true" className="pointer-events-none absolute overflow-hidden" data-line-up-crop-guide="true"

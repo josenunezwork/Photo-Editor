@@ -474,15 +474,31 @@ export function LevelsWidget({ createGesture, histogram, levels, nodeId, onSet }
     if (nodeId) noteMeasuredOnPhoto(nodeId, MEASURED_LABEL.autoLevels, { levels: next });
   };
 
+  const editedRgbNames = channel === 'value' && !levelsChannelEdited(current)
+    ? (['red', 'green', 'blue'] as const).filter(key => levelsChannelEdited(levels[key])).map(key => CHANNEL_LABELS[key])
+    : [];
+  const rgbChannelsNote = editedRgbNames.length === 0
+    ? null
+    : editedRgbNames.length === 1
+      ? `${editedRgbNames[0]} channel adjusted`
+      : editedRgbNames.length === 2
+        ? `${editedRgbNames[0]} and ${editedRgbNames[1]} channels adjusted`
+        : LEVELS_INLINE_COPY.rgbChannelsEdited;
+
   return <div className="space-y-2" data-tone-glide={live ? undefined : ''} data-tone-primary="levels">
     <div className="flex items-center justify-between gap-2">
       <ToneChannelPicker combined={CHANNEL_LABELS.value} edited={entry => levelsChannelEdited(levels[entry])} label={LEVELS_INLINE_COPY.levelsChannel}
         onChange={setChannel} value={channel} />
       <Tooltip content={displayHistogram ? LEVELS_INLINE_COPY.autoHelp : LEVELS_INLINE_COPY.autoUnavailable}>
-        <button aria-disabled={!displayHistogram} aria-label={LEVELS_INLINE_COPY.auto} className={BUTTON_ICON}
-          data-levels-auto="true" onClick={applyAuto} type="button"><AutoLevels aria-hidden="true" className="h-4 w-4" /></button>
+        <button aria-disabled={!displayHistogram} aria-label={LEVELS_INLINE_COPY.auto}
+          className="btn btn-ghost focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-dim [@media(pointer:coarse)]:h-11"
+          data-levels-auto="true" onClick={applyAuto} type="button">
+          <AutoLevels aria-hidden="true" className="h-3.5 w-3.5" />
+          <span>{LEVELS_INLINE_COPY.auto}</span>
+        </button>
       </Tooltip>
     </div>
+    {rgbChannelsNote ? <p className="text-[11px] leading-4 text-secondary">{rgbChannelsNote}</p> : null}
     {/* The handles stand on the ends of the scale, so the scale keeps half a handle free on each side. */}
     <div className="mx-1.5">
       <div className="relative" ref={graphRef}>
@@ -964,7 +980,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
             <Reset aria-hidden="true" className="h-4 w-4" />
           </button>
         </Tooltip>
-        <Tooltip content={CURVE_EDIT_COPY.help} side="left">
+        <Tooltip content={CURVE_EDIT_COPY.help} openOnPress side="left">
           <button aria-describedby={feedbackId} aria-label={CURVE_EDIT_COPY.helpLabel}
             className={BUTTON_ICON_SMALL}
             data-curve-help="true" type="button"><CircleHelp aria-hidden="true" className="h-3.5 w-3.5" /></button>

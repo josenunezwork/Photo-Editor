@@ -11,8 +11,24 @@ export const LUT_IMPORT_CHANGED_ERROR = 'The document changed during import. The
 export const LUT_IMPORT_FAILED = 'The LUT could not be read. Your photo is unchanged. Check the file or choose another LUT.';
 export const LUT_IMPORT_UNAVAILABLE_TOOLTIP = 'Select a raster or adjustment layer to import a 3D LUT';
 
+export function lutImportedMessage(title: string | null | undefined): string {
+  const clean = title?.trim();
+  return clean ? `Imported 3D LUT “${clean}”.` : 'Imported 3D LUT.';
+}
+
 export function lutImportFailedMessage(reason: string | null): string {
-  return reason ? `${reason} Your photo is unchanged.` : LUT_IMPORT_FAILED;
+  if (!reason) return LUT_IMPORT_FAILED;
+  const sizeRange = /^LUT_3D_SIZE must be between 2 and (\d+)\.$/.exec(reason);
+  if (sizeRange) {
+    return `The size of this color table must be between 2 and ${sizeRange[1]}. Export a standard 3D .cube file and try again. Your photo is unchanged.`;
+  }
+  if (reason === '1D LUTs are not supported.') {
+    return '1D color tables are not supported. Choose a 3D .cube file instead. Your photo is unchanged.';
+  }
+  if (/LUT_3D_SIZE|DOMAIN_MIN|DOMAIN_MAX|TITLE/.test(reason)) {
+    return 'This .cube file could not be read as a 3D color table. Export a standard 3D .cube file and try again. Your photo is unchanged.';
+  }
+  return `${reason} Your photo is unchanged.`;
 }
 export const ADJUSTMENT_PICKER_ROUTE_LABEL = 'Adjustment layer';
 

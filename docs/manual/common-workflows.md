@@ -16,6 +16,7 @@ More: [Adjustments](adjustments.md), [Looks](presets-and-looks.md).
 
 - **A spot or a scratch:** `J`, then click the spot, or drag along the scratch.
 - **A thing:** draw around it with the Lasso (`L`), a little wider than the thing itself. Then **Edit ▸ Content-Aware Fill**.
+  Or in [Ask](ask.md): press **Brush** below the box, paint over the thing, and send “remove”.
 - **Something large, or in front of a busy background:** Clone (`S`), piece by piece: ⌥-click where to copy from, then paint.
   In versions with the [image engine](general-image-editing.md), Ask can do it for you; that uses an online service and can
   cost money.
@@ -79,6 +80,10 @@ More: [The same on other photos](adjustments.md#the-same-on-other-photos).
 
 ## Repair an old photo
 
+**Image ▸ Repair & Detail ▸ Restore Old Photo…** finds dust, scratches, folds, stains and faded colors, and shows the photo before and after. Switch off what should stay, then **Keep**. Each repair is a layer of its own above your photo.
+
+What is left, or all of it by hand:
+
 1. **Edit ▸ Find Specks…** for dust, then `J` for scratches and folds: drag once along each.
 2. **Image ▸ Auto Color** against yellowing.
 3. **Image ▸ Repair & Detail ▸ Denoise…**, gently, if the grain of the paper shows.
@@ -88,6 +93,10 @@ More: [Take something away](painting.md#take-something-away), [Filters](filters.
 ## Combine group photos
 
 **Edit ▸ Combine Group Photos…** lines up two to five shots of the same scene, lets you click anyone to take their best shot, and opens a layered photo where every taken part has its own mask.
+
+## Hide private details
+
+**Edit ▸ Hide Private Details…** covers faces, number plates and writing. **Find** looks for them on your computer and can miss some; click a thing or drag a box over the rest. What you hide is cut out of the photo as well, so no file you save still holds it.
 
 ## Prepare a print
 

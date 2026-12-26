@@ -18,16 +18,16 @@ const DIALOG_SURFACE_BASE =
 export const DIALOG_OVERLAY_CLASS =
   'fixed inset-0 z-dialog bg-scrim transition-[background-color] duration-[var(--mo-swap)] ease-pro data-[dialog-aside]:bg-[color-mix(in_srgb,var(--scrim)_35%,transparent)] data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out';
 
-export const DIALOG_SURFACE_WIDTH_CLASS = 'w-[min(420px,calc(100vw-24px))]';
+export const DIALOG_SURFACE_WIDTH_CLASS = 'w-[min(26.25rem,calc(100vw-24px))]';
 
 /*
  * The wider steps, one per size class so sibling dialogs stop differing by 20 px. Round a dialog UP to the
  * next step (440-560 -> MD, 620-720 -> LG, 760-960 -> XL); 400 px canvas-side dialogs and anything
  * 1000 px or wider keep their own width. All keep the 12 px edge gap of the 420 default.
  */
-export const DIALOG_WIDTH_MD = 'w-[min(560px,calc(100vw-24px))]';
-export const DIALOG_WIDTH_LG = 'w-[min(720px,calc(100vw-24px))]';
-export const DIALOG_WIDTH_XL = 'w-[min(960px,calc(100vw-24px))]';
+export const DIALOG_WIDTH_MD = 'w-[min(35rem,calc(100vw-24px))]';
+export const DIALOG_WIDTH_LG = 'w-[min(45rem,calc(100vw-24px))]';
+export const DIALOG_WIDTH_XL = 'w-[min(60rem,calc(100vw-24px))]';
 
 export const DIALOG_SURFACE_CLASS = `${DIALOG_SURFACE_BASE} ${DIALOG_SURFACE_WIDTH_CLASS}`;
 

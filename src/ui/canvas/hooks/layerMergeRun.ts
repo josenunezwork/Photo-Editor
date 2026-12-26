@@ -462,11 +462,26 @@ export async function executeMultiLayerMerge(
               // Distinct per input: the compositor caches by document id + revision.
               revision: currentDocument.revision + 1000003 + index,
             };
-            const readback = readPixelOnlyDocumentOutput(
-              'flatten',
-              isolated,
-              (target) => compositor.readCompositePixelsSrgb(target),
-            );
+            const readback = largePhoto && typeof compositor.readCompositePixelsSrgbAsync === 'function'
+              ? await readPixelOnlyDocumentOutput(
+                'flatten',
+                isolated,
+                (target) => compositor.readCompositePixelsSrgbAsync(target),
+              )
+              : readPixelOnlyDocumentOutput(
+                'flatten',
+                isolated,
+                (target) => compositor.readCompositePixelsSrgb(target),
+              );
+            if (!readback || userCancelled || (workerHost && identity && workerHost.generation !== identity.generation)) {
+              return;
+            }
+            if (!documentStillCurrent()) {
+              if (!closedRef.current) {
+                showToast('The photo changed before the merge could start, so nothing was merged. Try again.', 'refused');
+              }
+              return;
+            }
 
             inputs.push({
               width: readback.width,

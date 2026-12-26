@@ -228,10 +228,23 @@ export function alignPhotoPair(ref: RgbaImage, moving: RgbaImage, opts: { readon
   return alignPreparedPair(prepareAlignPhoto(ref, opts.maxLongEdge ?? 900), prepareAlignPhoto(moving, opts.maxLongEdge ?? 900), opts);
 }
 
+const CUBIC_BINS = 256;
+const CUBIC_LUT = (() => {
+  const lut = new Float32Array((CUBIC_BINS + 1) * 4);
+  for (let i = 0; i <= CUBIC_BINS; i += 1) {
+    const t = i / CUBIC_BINS, t2 = t * t, t3 = t2 * t, o = i * 4;
+    lut[o] = -0.5 * t + t2 - 0.5 * t3;
+    lut[o + 1] = 1 - 2.5 * t2 + 1.5 * t3;
+    lut[o + 2] = 0.5 * t + 2 * t2 - 1.5 * t3;
+    lut[o + 3] = -0.5 * t2 + 0.5 * t3;
+  }
+  return lut;
+})();
+
 export function warpRgbaHomography(src: RgbaImage, outW: number, outH: number, backwardH: Homography): RgbaImage {
   if (src.width === outW && src.height === outH && maxCornerDisplacement(backwardH, outW, outH) < 0.05) return src;
   const { width: sw, height: sh, data: sData } = src, out = new Uint8ClampedArray(outW * outH * 4);
-  const [h0, h1, h2, h3, h4, h5, h6, h7, h8] = backwardH, maxU = sw - 1, maxV = sh - 1;
+  const [h0, h1, h2, h3, h4, h5, h6, h7, h8] = backwardH, maxU = sw - 1, maxV = sh - 1, limU = sw - 2, limV = sh - 2, rowStride = sw * 4;
   for (let y = 0; y < outH; y += 1) {
     const hyU = h1 * y + h2, hyV = h4 * y + h5, hyW = h7 * y + h8;
     for (let x = 0, dst = y * outW * 4; x < outW; x += 1, dst += 4) {
@@ -239,6 +252,35 @@ export function warpRgbaHomography(src: RgbaImage, outW: number, outH: number, b
       if (w <= 1e-6) continue;
       const u = (h0 * x + hyU) / w, v = (h3 * x + hyV) / w;
       if (u < -0.5 || v < -0.5 || u > maxU + 0.5 || v > maxV + 0.5) continue;
+      if (u >= 1 && v >= 1 && u < limU && v < limV) {
+        const x0 = u | 0, y0 = v | 0, ix = (((u - x0) * CUBIC_BINS + 0.5) | 0) << 2, iy = (((v - y0) * CUBIC_BINS + 0.5) | 0) << 2;
+        const wx0 = CUBIC_LUT[ix]!, wx1 = CUBIC_LUT[ix + 1]!, wx2 = CUBIC_LUT[ix + 2]!, wx3 = CUBIC_LUT[ix + 3]!;
+        const wy0 = CUBIC_LUT[iy]!, wy1 = CUBIC_LUT[iy + 1]!, wy2 = CUBIC_LUT[iy + 2]!, wy3 = CUBIC_LUT[iy + 3]!;
+        const r1 = (y0 * sw + x0) * 4, r0 = r1 - rowStride, r2 = r1 + rowStride, r3 = r2 + rowStride;
+        const a00 = sData[r1 + 3]!, a10 = sData[r1 + 7]!, a01 = sData[r2 + 3]!, a11 = sData[r2 + 7]!;
+        if ((a00 & a10 & a01 & a11 & sData[r0 - 1]! & sData[r0 + 11]! & sData[r3 - 1]! & sData[r3 + 11]!) === 255) {
+          const sr0 = sData[r0 - 4]! * wx0 + sData[r0]! * wx1 + sData[r0 + 4]! * wx2 + sData[r0 + 8]! * wx3;
+          const sr1 = sData[r1 - 4]! * wx0 + sData[r1]! * wx1 + sData[r1 + 4]! * wx2 + sData[r1 + 8]! * wx3;
+          const sr2 = sData[r2 - 4]! * wx0 + sData[r2]! * wx1 + sData[r2 + 4]! * wx2 + sData[r2 + 8]! * wx3;
+          const sr3 = sData[r3 - 4]! * wx0 + sData[r3]! * wx1 + sData[r3 + 4]! * wx2 + sData[r3 + 8]! * wx3;
+          const sg0 = sData[r0 - 3]! * wx0 + sData[r0 + 1]! * wx1 + sData[r0 + 5]! * wx2 + sData[r0 + 9]! * wx3;
+          const sg1 = sData[r1 - 3]! * wx0 + sData[r1 + 1]! * wx1 + sData[r1 + 5]! * wx2 + sData[r1 + 9]! * wx3;
+          const sg2 = sData[r2 - 3]! * wx0 + sData[r2 + 1]! * wx1 + sData[r2 + 5]! * wx2 + sData[r2 + 9]! * wx3;
+          const sg3 = sData[r3 - 3]! * wx0 + sData[r3 + 1]! * wx1 + sData[r3 + 5]! * wx2 + sData[r3 + 9]! * wx3;
+          const sb0 = sData[r0 - 2]! * wx0 + sData[r0 + 2]! * wx1 + sData[r0 + 6]! * wx2 + sData[r0 + 10]! * wx3;
+          const sb1 = sData[r1 - 2]! * wx0 + sData[r1 + 2]! * wx1 + sData[r1 + 6]! * wx2 + sData[r1 + 10]! * wx3;
+          const sb2 = sData[r2 - 2]! * wx0 + sData[r2 + 2]! * wx1 + sData[r2 + 6]! * wx2 + sData[r2 + 10]! * wx3;
+          const sb3 = sData[r3 - 2]! * wx0 + sData[r3 + 2]! * wx1 + sData[r3 + 6]! * wx2 + sData[r3 + 10]! * wx3;
+          const rr = sr0 * wy0 + sr1 * wy1 + sr2 * wy2 + sr3 * wy3;
+          const gg = sg0 * wy0 + sg1 * wy1 + sg2 * wy2 + sg3 * wy3;
+          const bb = sb0 * wy0 + sb1 * wy1 + sb2 * wy2 + sb3 * wy3;
+          out[dst] = rr <= 0 ? 0 : rr >= 255 ? 255 : (rr + 0.5) | 0;
+          out[dst + 1] = gg <= 0 ? 0 : gg >= 255 ? 255 : (gg + 0.5) | 0;
+          out[dst + 2] = bb <= 0 ? 0 : bb >= 255 ? 255 : (bb + 0.5) | 0;
+          out[dst + 3] = 255;
+          continue;
+        }
+      }
       const cu = u < 0 ? 0 : u > maxU ? maxU : u, cv = v < 0 ? 0 : v > maxV ? maxV : v;
       const x0 = cu | 0, y0 = cv | 0, x1 = x0 < maxU ? x0 + 1 : maxU, y1 = y0 < maxV ? y0 + 1 : maxV;
       const fx = cu - x0, fy = cv - y0, w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;

@@ -1,9 +1,9 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { createNewAdjustmentNode, opFindsItsArea } from '@/engine/ops/registry';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
 import { bindHistoryRecipeMintWitnessPlanV1, createExactHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
-import { autoColorMap, autoContrastMap, autoLevelsMap, autoWhiteBalanceGains } from '@/lib/autoEnhance';
+import { autoCommandParams } from '@/lib/autoEnhance';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { addAdjustments } from '@/model/AdjustmentArea';
 import { activeLayerOf } from '@/model/Layer';
@@ -31,6 +31,51 @@ function previewAvailable(state: MenuPreviewState): boolean {
     && !state.automationIsolationQuarantine && !canvasDraftPresent();
 }
 
+type HistogramMemo = {
+  state: MenuPreviewState;
+  value: HistogramData | null | undefined;
+  ready: boolean;
+  controller?: AbortController;
+  listeners: Set<() => void>;
+};
+
+function readHistogramForPreview(
+  state: MenuPreviewState,
+  memoRef: { current: HistogramMemo | null },
+  onReady?: () => void,
+): HistogramData | null | undefined {
+  const layer = activeLayerOf(state.document);
+  if (!layer || layer.type === 'group') return null;
+  const current = memoRef.current;
+  if (current && samePreviewSource(state, current.state)) {
+    if (current.ready) return current.value;
+    if (onReady) current.listeners.add(onReady);
+    return undefined;
+  }
+  current?.controller?.abort();
+  const asyncCapture = state.resourceBridge?.captureHistogramAsync;
+  if (asyncCapture) {
+    const controller = new AbortController();
+    const memo: HistogramMemo = { state, value: undefined, ready: false, controller, listeners: new Set() };
+    if (onReady) memo.listeners.add(onReady);
+    memoRef.current = memo;
+    const settle = (value: HistogramData | null) => {
+      if (controller.signal.aborted || memoRef.current !== memo) return;
+      memo.value = value;
+      memo.ready = true;
+      const listeners = [...memo.listeners];
+      memo.listeners.clear();
+      if (!samePreviewSource(useEditorStore.getState(), memo.state)) return;
+      for (const notify of listeners) notify();
+    };
+    void asyncCapture(layer, controller.signal).then(settle, () => settle(null));
+    return undefined;
+  }
+  const value = (state.resourceBridge?.captureSelectionHistogram ?? state.resourceBridge?.captureHistogram)?.(layer) ?? null;
+  memoRef.current = { state, value, ready: true, listeners: new Set() };
+  return value;
+}
+
 /** Explicit defaults retain procedural seeds across the audition and the click. */
 export function menuEffectPreviewPreset(
   source: MenuEffectSource,
@@ -45,9 +90,12 @@ export function menuEffectPreviewPreset(
   if ('auto' in source) {
     const histogram = captureHistogram();
     if (!histogram?.sampleCount) return null;
-    node.params = source.auto === 'white-balance'
-      ? { ...node.params, ...autoWhiteBalanceGains(histogram) }
-      : { ...node.params, levels: (source.auto === 'levels' ? autoLevelsMap : source.auto === 'color' ? autoColorMap : autoContrastMap)(histogram) };
+    const command = source.auto === 'white-balance'
+      ? 'Auto White Balance'
+      : source.auto === 'levels' ? 'Auto Levels' : source.auto === 'color' ? 'Auto Color' : 'Auto Contrast';
+    const params = autoCommandParams(command, histogram);
+    if (!params) return null;
+    node.params = { ...node.params, ...params };
   }
   return { id: 'menu-preview:' + ('type' in source ? source.type : 'auto-' + source.auto), label, nodes: [{ type: node.type, params: node.params }] };
 }
@@ -58,26 +106,39 @@ export function menuEffectPreviewBinding(
   label: string,
   preview: (request: LookPresetPreviewRequest) => boolean,
   fallback: () => unknown,
-  captureHistogram?: (state: MenuPreviewState) => HistogramData | null | undefined,
+  captureHistogram?: (state: MenuPreviewState, onReady?: () => void) => HistogramData | null | undefined,
 ) {
   let prepared: { state: ReturnType<typeof useEditorStore.getState>; preset: OpPreset; layerId: string } | null = null;
   let shown = false;
   let auditionRequested = false;
+  let wantShow = false;
+  const localHistogram: { current: HistogramMemo | null } = { current: null };
   const current = () => {
     if (!prepared) return false;
     const state = useEditorStore.getState();
     return samePreviewSource(state, prepared.state) && previewAvailable(state);
   };
   const hide = () => {
+    wantShow = false;
     if (shown && prepared) preview({ kind: 'hide', layerId: prepared.layerId, presetId: prepared.preset.id });
     shown = false;
+  };
+  const onHistogramReady = () => {
+    if (!wantShow) return;
+    if (!prepare() || !prepared) return;
+    auditionRequested = true;
+    shown = preview({ kind: 'show', layerId: prepared.layerId, preset: prepared.preset });
   };
   const prepare = () => {
     const state = useEditorStore.getState();
     const layer = activeLayerOf(state.document);
     if (!layer || layer.type === 'group' || !previewAvailable(state)) return false;
     if (!current()) {
-      const preset = menuEffectPreviewPreset(source, label, () => captureHistogram ? captureHistogram(state) : (state.resourceBridge?.captureSelectionHistogram ?? state.resourceBridge?.captureHistogram)?.(layer));
+      const preset = menuEffectPreviewPreset(
+        source,
+        label,
+        () => captureHistogram ? captureHistogram(state, onHistogramReady) : readHistogramForPreview(state, localHistogram, onHistogramReady),
+      );
       if (!preset) return false;
       prepared = { state, preset, layerId: layer.id };
       auditionRequested = false;
@@ -92,6 +153,7 @@ export function menuEffectPreviewBinding(
     preview: {
       prepare,
       show: () => {
+        wantShow = true;
         if (!prepare() || !prepared) return false;
         auditionRequested = true;
         shown = preview({ kind: 'show', layerId: prepared.layerId, preset: prepared.preset });
@@ -125,8 +187,6 @@ export function menuEffectPreviewBinding(
   };
 }
 
-type HistogramMemo = { state: MenuPreviewState; value: HistogramData | null | undefined };
-
 // Build the retained callbacks outside the hook callback's scope so they cannot hold
 // its fallback argument and, through it, an older MenuBar render's menu and palette.
 function retainedMenuEffectPreviewBinding(
@@ -137,13 +197,13 @@ function retainedMenuEffectPreviewBinding(
   fallbacks: ReadonlyMap<string, () => unknown>,
   histogram: { current: HistogramMemo | null },
 ) {
-  return menuEffectPreviewBinding(source, label, request => transport.current(request), () => fallbacks.get(key)?.(), current => {
-    if (!histogram.current?.value?.sampleCount || !samePreviewSource(current, histogram.current.state)) {
-      const layer = activeLayerOf(current.document);
-      histogram.current = { state: current, value: layer ? (current.resourceBridge?.captureSelectionHistogram ?? current.resourceBridge?.captureHistogram)?.(layer) : null };
-    }
-    return histogram.current.value;
-  });
+  return menuEffectPreviewBinding(
+    source,
+    label,
+    request => transport.current(request),
+    () => fallbacks.get(key)?.(),
+    (current, onReady) => readHistogramForPreview(current, histogram, onReady),
+  );
 }
 
 /** Keep an audition alive when canvas action metadata refreshes without a source edit. */
@@ -154,11 +214,16 @@ export function useMenuEffectPreviewBindings(preview: (request: LookPresetPrevie
   const fallbacks = useRef(new Map<string, () => unknown>());
   const sourceState = useRef<ReturnType<typeof useEditorStore.getState> | null>(null);
   const histogram = useRef<HistogramMemo | null>(null);
+  useEffect(() => () => {
+    histogram.current?.controller?.abort();
+    histogram.current = null;
+  }, []);
   return useCallback((source: MenuEffectSource, label: string, fallback: () => unknown) => {
     const state = useEditorStore.getState();
     const before = sourceState.current;
     if (!before || !samePreviewSource(state, before)) {
       cache.current.clear();
+      histogram.current?.controller?.abort();
       histogram.current = null;
       sourceState.current = state;
     }

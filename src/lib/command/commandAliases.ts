@@ -83,6 +83,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
 
   // Image — geometry
   'image size': 'resize scale resample dimensions resolution dpi shrink enlarge',
+  'convert photos': 'heic to jpg heic to jpeg heif convert batch convert compress make smaller reduce file size shrink photos zip pdf avif webp png jpeg metadata exif strip gps',
   'prepare image sizes': 'social instagram facebook pinterest web email platform sizes size pack batch',
   'make marketplace-ready images': 'marketplace amazon etsy ebay walmart shopify product listing catalog packshot white background batch',
   'canvas size': 'resize extend border dimensions padding',
@@ -242,6 +243,8 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'box blur': 'soften smooth blur fast',
   'motion blur': 'directional speed streak blur',
   'smooth skin': 'skin face portrait retouch soften blotches redness shine pores blemish beauty',
+  'touch up portrait': 'retouch face skin spots blemish pimple acne shine shiny oily tired under eyes dark circles bags',
+  'background blur': 'soft background portrait mode depth of field bokeh lens blur out of focus behind person product',
   'tilt-shift': 'miniature depth of field bokeh blur',
   'unsharp mask': 'sharpen clarity crisp detail usm',
   sharpen: 'crisp clarity detail',
@@ -453,7 +456,7 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'rotate layer 90° cw': ['rotate right', 'turn it'],
   'add text layer': ['add text', 'write on it', 'text box', 'add text box', 'insert text', 'write text', 'watermark', 'add watermark'],
   'canvas size': ['add a border', 'frame it', 'white border', 'add white border', 'add frame', 'add padding', 'change canvas size'],
-  'image size': ['make it smaller', 'shrink it', 'resize image', 'resize photo', 'resize picture', 'change size', 'change image size', 'change photo size', 'change dimensions', 'scale image', 'scale photo', 'scale down', 'reduce size', 'make image smaller', 'make photo smaller', 'make bigger', 'make image bigger', 'make photo bigger', 'scale up'],
+  'image size': ['bigger', 'smaller', 'make it bigger', 'make it smaller', 'shrink it', 'resize image', 'resize photo', 'resize picture', 'change size', 'change image size', 'change photo size', 'change dimensions', 'scale image', 'scale photo', 'scale down', 'reduce size', 'make image smaller', 'make photo smaller', 'make bigger', 'make image bigger', 'make photo bigger', 'scale up'],
   'fit on screen': ['fit to screen', 'fit image', 'fit photo'],
   // Enabled actions rank ahead of disabled creation rows when the active layer already has a mask.
   'add mask': ['mask', 'add mask', 'layer mask'],

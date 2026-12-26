@@ -7,6 +7,7 @@ import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { combineSelectionsOwned, type Selection } from '@/model/Selection';
 import { attachCombinedSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import { useEditorStore } from '@/state/editorStore';
+import { publishSelectionOverlayActive } from '@/lib/shell/canvasDraftPresence';
 import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { canvasCursor } from '@/ui/canvas/cursors/canvasCursors';
@@ -128,6 +129,11 @@ export function ColorRangeDialogHost() {
   }, [readPhoto]);
 
   useEffect(() => {
+    publishSelectionOverlayActive('color-range', open);
+    return () => publishSelectionOverlayActive('color-range', false);
+  }, [open]);
+
+  useEffect(() => {
     pixelsRef.current = null;
     latestPreviewRef.current = null;
     setPreviewState({ ready: false, selection: null });
@@ -180,7 +186,8 @@ export function ColorRangeDialogHost() {
     const { as, before } = pickedRef.current;
     const now = useColorRangeDialogStore.getState().settings;
     if (as === 'new') {
-      if (hex !== now.color || now.samples?.length) handleSettingsChange({ color: hex, samples: [] });
+      // The first pick counts even where it is the foreground color the window opened with.
+      if (!colorChosenRef.current || hex !== now.color || now.samples?.length) handleSettingsChange({ color: hex, samples: [] });
       return;
     }
     const last = now.samples?.at(-1);

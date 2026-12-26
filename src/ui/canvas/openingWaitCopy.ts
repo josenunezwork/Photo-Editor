@@ -22,10 +22,10 @@ export const OPENING_WAIT_COPY = Object.freeze({
       case 'opening': return `Still opening ${named(name)}. Large files take longer.`;
     }
   },
-  problem: (kind: OpeningProblem, name: string): string => {
+  problem: (kind: OpeningProblem, name: string, canChoose = true): string => {
     switch (kind) {
       case 'refused': return `${APP_SHORT_NAME} was not allowed to open ${named(name)}.`;
-      case 'missing': return `${name ? named(name) : 'This photo'} is no longer where it was. It may have been moved, renamed or deleted.`;
+      case 'missing': return `${name ? named(name) : 'This photo'} is no longer where it was. ${canChoose ? 'Choose the file from its new place, or put it back and try again.' : 'Put it back in its folder, or add it again from its new place.'}`;
       case 'unreadable': return `${name ? named(name) : 'This photo'} could not be read.`;
     }
   },

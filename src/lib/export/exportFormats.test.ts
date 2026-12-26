@@ -738,3 +738,15 @@ describe('encodePixelsToBlob square export and codec truth', () => {
     }
   });
 });
+
+describe('an estimate from tiles alone', () => {
+  it('skips encoding sample.visible when omitted for non-displayable formats', async () => {
+    const { encodeExportSample } = await import('./previewEstimate');
+    const encode = vi.fn(async (pixels: { width: number; height: number }) => new Blob([new Uint8Array(pixels.width * pixels.height)]));
+    const atlas = { width: 16, height: 16, data: new Uint8Array(16 * 16 * 4) };
+    const result = await encodeExportSample({ atlas, width: 64, height: 64 }, { format: 'pdf' }, encode);
+    expect(encode).toHaveBeenCalledTimes(2);
+    expect(result.blob.size).toBe(0);
+    expect(result.estimate).toBeGreaterThan(0);
+  });
+});

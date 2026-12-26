@@ -4,6 +4,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Shapes } from '@/ui/icons/toolIcons';
 import { selectionModeToggleItems } from '@/lib/shell/toolOptionControls';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
+import { arrowStepDelta } from '@/lib/shell/scrub';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { SHAPE_SELECTION_COPY as COPY } from '@/ui/layout/shapeSelectionCopy';
@@ -16,7 +17,7 @@ import { DIALOG_SECTION_LABEL_CLASS, DialogIconTile } from '@/ui/primitives/dial
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
-import { parseShapeDraft, parseShapeNumber, type ShapeSelectionDraft } from './shapeSelectionModel';
+import { parseShapeDraft, parseShapeNumber, stepShapeSelectionField, type ShapeNumericField, type ShapeSelectionDraft } from './shapeSelectionModel';
 
 export { shapeSelectionModel } from './shapeSelectionModel';
 
@@ -49,7 +50,6 @@ function ShapeDiagram({ kind }: { kind: 'rectangle' | 'ellipse' | ShapeSelection
   </>);
 }
 const NUMERIC_FIELDS = ['x', 'y', 'w', 'h', 'feather'] as const;
-type NumericField = typeof NUMERIC_FIELDS[number];
 
 /**
  * Text drafts retain browser text Undo. Apply, or Enter in a number field (not composing, not repeating), is the one
@@ -65,7 +65,7 @@ export function ShapeSelectionDialog({ visit, source, message, present, close, a
   const updateDraft = (next: ShapeSelectionDraft) => { draftRef.current = next; setDraft(next); };
   const editable = !visit.retired && !visit.consumed && !visit.busy;
   const geometry = parseShapeDraft(draft, source.width, source.height);
-  const fieldKey = (event: KeyboardEvent<HTMLInputElement>, field: NumericField) => {
+  const fieldKey = (event: KeyboardEvent<HTMLInputElement>, field: ShapeNumericField) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229 || composingRef.current) return;
     if ((event.metaKey || event.ctrlKey) && (event.key.toLowerCase() === 'z' || event.key.toLowerCase() === 'y')) {
       event.stopPropagation(); return;
@@ -73,6 +73,12 @@ export function ShapeSelectionDialog({ visit, source, message, present, close, a
     if (event.key === 'Enter') {
       event.preventDefault(); event.stopPropagation();
       if (!event.repeat) applyDraft();
+      return;
+    }
+    const delta = editable ? arrowStepDelta(event, 1, composingRef.current) : null;
+    if (delta !== null) {
+      event.preventDefault();
+      updateDraft(stepShapeSelectionField(draftRef.current, source.draft, field, delta, source.width, source.height));
       return;
     }
     if (editable && event.key === 'Escape' && event.currentTarget.getAttribute('data-draft-active') === 'true') {

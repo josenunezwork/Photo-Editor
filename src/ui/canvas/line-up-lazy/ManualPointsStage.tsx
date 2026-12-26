@@ -59,8 +59,8 @@ export function ManualPointsStage({ baseImage, movingImage, baseName, movingName
   };
 
   const prompt = pending ? `Click the same spot (${pairs.length + 1}) on the right photo.`
-    : pairs.length < 4 ? `Click landmark ${pairs.length + 1} on the left photo.` : '4 pairs handle perspective tilt. Drag any pin to refine.';
-  const hint = ['Set 2 to 4 matching pairs of points.', 'Set 2 to 4 matching pairs of points.', '2 pairs align move, turn, and scale. Add a 3rd or 4th for tilt.', '3 pairs align move, turn, scale, and shear. Add a 4th for perspective.', '4 pairs handle perspective tilt. Drag any pin to refine.'][Math.min(4, pairs.length)];
+    : pairs.length < 4 ? `Click point ${pairs.length + 1} on the left photo.` : '4 pairs set perspective tilt. Drag any pin to adjust.';
+  const hint = ['Set 2 to 4 matching pairs of points.', 'Set 2 to 4 matching pairs of points.', '2 pairs align move, turn, and scale. Add a 3rd or 4th for tilt.', '3 pairs add slant. Add a 4th for perspective tilt.', '4 pairs set perspective tilt. Drag any pin to adjust.'][Math.min(4, pairs.length)];
 
   const pane = (side: 'ref' | 'src', label: string, ref: typeof refCv, wait: boolean) => (
     <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -68,18 +68,18 @@ export function ManualPointsStage({ baseImage, movingImage, baseName, movingName
         <span className="truncate font-medium text-primary">{label}</span>
         <span className="shrink-0 text-muted">{side === 'ref' ? 'Stays still' : 'Lines up'}</span>
       </div>
-      <div className={'flex min-h-[180px] items-center justify-center overflow-hidden rounded-lg border bg-control-fill select-none ' + (wait ? 'border-[var(--door)]' : 'border-hairline')} ref={side === 'ref' ? frameRef : undefined}>
+      <div className={'flex min-h-[180px] items-center justify-center overflow-hidden rounded-lg border bg-control-fill select-none ' + (wait ? 'border-primary' : 'border-hairline')} ref={side === 'ref' ? frameRef : undefined}>
         <div className="relative shrink-0 cursor-crosshair select-none" data-manual-points-pane={side} onPointerDown={(e) => onClick(side, e)} style={box}>
           <canvas className="block h-full w-full" ref={ref} />
           {pairs.map((pair, idx) => (
-            <button aria-label={`Point ${idx + 1} on ${label}`} className="absolute flex size-6 -translate-x-1/2 -translate-y-1/2 cursor-grab items-center justify-center rounded-full border-2 border-white text-[11px] font-semibold text-white shadow-md active:cursor-grabbing"
+            <button aria-label={`Point ${idx + 1} on ${label}`} className="absolute flex size-6 -translate-x-1/2 -translate-y-1/2 cursor-grab items-center justify-center rounded-full border border-black/85 bg-white text-[11px] font-semibold text-black shadow-[0_1px_3px_rgba(0,0,0,0.55)] active:cursor-grabbing"
               data-manual-pin={`${side}-${idx + 1}`} key={`${side}-${idx}`}
               onPointerCancel={() => setDrag(null)} onPointerUp={() => setDrag(null)} onPointerMove={onPinMove}
               onPointerDown={(e) => { if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* synthetic */ } setDrag({ side, index: idx, id: e.pointerId }); }}
-              style={{ left: `${((side === 'ref' ? pair.refX : pair.srcX) / Math.max(1, docWidth)) * 100}%`, top: `${((side === 'ref' ? pair.refY : pair.srcY) / Math.max(1, docHeight)) * 100}%`, background: 'var(--door)' }} type="button">{idx + 1}</button>
+              style={{ left: `${((side === 'ref' ? pair.refX : pair.srcX) / Math.max(1, docWidth)) * 100}%`, top: `${((side === 'ref' ? pair.refY : pair.srcY) / Math.max(1, docHeight)) * 100}%` }} type="button">{idx + 1}</button>
           ))}
           {side === 'ref' && pending ? (
-            <span aria-hidden="true" className="pointer-events-none absolute flex size-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white bg-black/80 text-[11px] font-semibold text-white shadow-md"
+            <span aria-hidden="true" className="pointer-events-none absolute flex size-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/95 bg-black/80 text-[11px] font-semibold text-white shadow-[0_0_0_1px_rgba(0,0,0,0.75)]"
               style={{ left: `${(pending.refX / Math.max(1, docWidth)) * 100}%`, top: `${(pending.refY / Math.max(1, docHeight)) * 100}%` }}>{pairs.length + 1}</span>
           ) : null}
         </div>

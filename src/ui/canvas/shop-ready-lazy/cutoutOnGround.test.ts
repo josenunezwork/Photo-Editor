@@ -5,7 +5,7 @@ import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
 
 import { restoreCanvasMask } from './canvasMasks';
-import { cutoutOnGround, GROUND_GRID } from './cutoutOnGround';
+import { cutoutOnGround, cutoutOnGroundAsync, GROUND_GRID } from './cutoutOnGround';
 import { lightFrom } from './measureShopReady';
 import { installShopReady } from './shopReadyRun';
 
@@ -37,6 +37,18 @@ describe('a second look at a cut-out on a coloured ground', () => {
     expect(told).not.toBeNull();
     expect(share(told!.seed, cup)).toBeGreaterThan(0.98);
     expect(share(told!.seed, (x, y) => x > 226 && shade(x, y) < 1)).toBeLessThan(0.1);
+  });
+
+  it('matches cutoutOnGround asynchronously and stops cleanly on abort', async () => {
+    const bitten = (x: number, y: number) => cup(x, y) && !(x < 128 && y > 140 && y < 170);
+    const sample = photo();
+    const initial = [mask((x, y) => bitten(x, y) || shade(x, y) < 0.9)];
+    const sync = cutoutOnGround(sample, initial);
+    const asyncResult = await cutoutOnGroundAsync(sample, initial);
+    expect(asyncResult).toEqual(sync);
+    const stopped = new AbortController();
+    stopped.abort();
+    expect(await cutoutOnGroundAsync(sample, initial, stopped.signal)).toBeNull();
   });
 
   it('never takes the colour of the ground for the colour of the light', () => {

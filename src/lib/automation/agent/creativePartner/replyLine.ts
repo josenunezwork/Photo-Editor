@@ -699,7 +699,7 @@ export function describeAskQuestionV1(wording: string): string | null {
 export function isNearestToolReplyV1(text: string): boolean {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
   return ([
-    copy.nearestSize, copy.nearestLogo, copy.nearestExport, copy.nearestResize, copy.nearestCrop,
+    copy.nearestSize, copy.nearestLogo, copy.nearestTextFrame, copy.nearestExport, copy.nearestResize, copy.nearestCrop,
     ...Object.values(NEAREST_ON_DEVICE_COPY),
   ] as readonly string[]).includes(text);
 }
@@ -718,13 +718,13 @@ function nearestCapabilityCopy(wording: string, inArea = false): string | null {
   const nearestOnDevice = describeNearestOnDeviceV1(wording);
   if (nearestOnDevice) return nearestOnDevice;
   // With nothing marked, “it” is the photo or the product in it.
-  if (!inArea && /\b(?:make|making) (?:it|this|(?:the|this|my) (?:photo|image|picture)) (?:a (?:bit|little) |much )?(?:bigger|smaller|larger)\b/iu.test(wording)) return copy.nearestSize;
+  if (!inArea && (/\b(?:make|making) (?:it|this|(?:the|this|my) (?:photo|image|picture)) (?:a (?:bit|little) |much )?(?:bigger|smaller|larger)\b/iu.test(wording) || /^\W*(?:(?:a (?:bit|little)|much) )?(?:bigger|smaller|larger)\W*$/iu.test(wording))) return copy.nearestSize;
   // Moving or resizing part of the photo by words is not built; a lifted layer can be moved by hand.
-  if (/\b(?:move|drag|nudge|reposition)\b|\b(?:make|making) (?:it|this|that|the \w+) (?:a (?:bit|little) )?(?:bigger|smaller|larger)\b/iu.test(wording)) return copy.nearestMoveResize;
+  if (/\b(?:move|drag|nudge|reposition)\b|\b(?:make|making) (?:it|this|that|the \w+) (?:a (?:bit|little) )?(?:bigger|smaller|larger)\b|^\W*(?:(?:a (?:bit|little)|much) )?(?:bigger|smaller|larger)\W*$/iu.test(wording)) return copy.nearestMoveResize;
   if (/\b(?:crop|rotate|straighten|horizon|flip|aspect|square|16:9|4:5)\b/iu.test(wording)) return copy.nearestCrop;
-  if (/\b(?:remove|erase|delete|heal|clone|blemish|spot|acne|wires?|power ?lines?|cables?|distraction|watermark)\b/iu.test(repairAskSpellingV1(wording).text)) return copy.nearestRetouch;
+  if (/\b(?:remove|erase|delete|heal|clone|blemish|spot|acne|wires?|power ?lines?|cables?|distraction|watermark|get rid of)\b|\btake (?:(?:the|that|this|a|my) )?[\p{L}'’-]+(?: [\p{L}'’-]+){0,3} out\b/iu.test(repairAskSpellingV1(wording).text)) return copy.nearestRetouch;
   if (/\b(?:add|put|place|insert)\b.*\blogos?\b/iu.test(wording)) return copy.nearestLogo;
-  if (/\b(?:text|caption|title|logo|border|frame)\b/iu.test(wording)) return copy.nearestTextFrame;
+  if (/\b(?:text|caption|title|logo|border|frame)\b|\b(?:add|put|write|type)\b.*\bwords?\b|\ba words? on (?:it|this|the photo)\b|\bwrite on (?:it|this|the photo)\b/iu.test(wording)) return copy.nearestTextFrame;
   if (/^\W*(?:please )?(?:export|save|download)\b(?!.*\b(?:resize|upscale|downscale|resolution|dpi)\b)/iu.test(wording)) return copy.nearestExport;
   const question = describeAskQuestionV1(wording);
   if (question) return question;

@@ -6,6 +6,7 @@ import { readProjectCollectionSave, documentTabHasUnsavedWork } from '@/ui/proje
 import { clearProjectDocumentLinks, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import * as currentProjectReader from '@/lib/library/currentProjectReader';
 import * as libraryDb from '@/lib/library/libraryDb';
 import * as snapshots from '@/lib/library/projectDocuments';
 import type { LibraryProject } from '@/lib/library/types';
@@ -144,7 +145,7 @@ it('reuses the current project reader for one bulk action and checks the durable
   vi.spyOn(libraryDb, 'loadProjectStrict').mockResolvedValue(project);
   const read = Object.assign(vi.fn<() => Promise<LibraryProject | null>>()
     .mockResolvedValueOnce(project).mockResolvedValueOnce(changed).mockResolvedValue(project), { acceptCommitted: vi.fn() });
-  const createReader = vi.spyOn(libraryDb, 'createCurrentProjectReader').mockReturnValue(read);
+  const createReader = vi.spyOn(currentProjectReader, 'createCurrentProjectReader').mockReturnValue(read);
 
   await withBulkProjectMethodKeepPorts(actions, async ports => {
     await expect(ports.getProject(project.id)).resolves.toBe(project);

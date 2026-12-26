@@ -304,7 +304,8 @@ export function ResultSplitCompare({
   const handleTop = span.top + (span.height - SPLIT_COMPARE_HANDLE.height) / 2;
   const labelClass = 'pointer-events-none absolute max-w-[160px] truncate select-none whitespace-nowrap rounded-full bg-black/70 px-2.5 py-0.5 text-[11px] font-medium leading-4 text-white';
   const boundary = { [AUTOMATION_WORKSPACE_BOUNDARY_ATTRIBUTE]: 'true' };
-  const isCustom = accentColor !== 'var(--ask)';
+  const isNeutral = accentColor === 'neutral';
+  const isCustom = !isNeutral && accentColor !== 'var(--ask)';
   return createPortal(<section aria-label={COPY.region} data-result-split-compare={open ? 'open' : 'rest'} {...boundary}
     className="pointer-events-none absolute inset-0 z-[8] overflow-hidden">
     {showing ? <><canvas ref={canvasRef} aria-hidden="true" data-result-split-compare-before="true" className="pointer-events-none absolute select-none"
@@ -321,7 +322,7 @@ export function ResultSplitCompare({
     <span aria-hidden="true" data-result-split-compare-label="after" className={labelClass}
       style={{ right: area.width - (span.left + span.width) + PILL_INSET_PX, top: span.top + 8,
         opacity: clamp01((span.left + span.width - PILL_INSET_PX - PILL_WIDTH_PX.after - x) / PILL_FADE_PX), ...glide('opacity') }}>
-      <span data-result-split-compare-pill-dot="true" className="mr-1.5 inline-block size-1.5 rounded-full align-middle" style={{ background: accentColor }} />{afterLabel}
+      {isNeutral ? null : <span data-result-split-compare-pill-dot="true" className="mr-1.5 inline-block size-1.5 rounded-full align-middle" style={{ background: accentColor }} />}{afterLabel}
     </span></>}
     {open ? null : <div aria-hidden="true" data-result-split-compare-stub="true"
       className="pointer-events-none absolute w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
@@ -336,9 +337,9 @@ export function ResultSplitCompare({
       onPointerEnter={() => setHovering(true)} onPointerLeave={() => setHovering(false)}
       onKeyDown={keyDown} onContextMenu={event => event.preventDefault()}>
       <span aria-hidden="true" data-result-split-compare-grip={dragging ? 'drag' : hovering ? 'hover' : 'idle'}
-        className="pointer-events-none flex size-7 items-center justify-center rounded-full text-[var(--ask)] shadow-raised group-focus-visible:ring-2 group-focus-visible:ring-[var(--ask-hover)] group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-app"
-        style={{ background: engaged ? (isCustom ? accentColor : 'var(--ask-muted)') : 'var(--bg-panel-raised)',
-          color: isCustom ? (engaged ? '#ffffff' : 'var(--text-primary)') : undefined,
+        className={'pointer-events-none flex size-7 items-center justify-center rounded-full shadow-raised ' + (isNeutral ? 'border border-black/75 bg-white text-black group-focus-visible:ring-2 group-focus-visible:ring-white/90 group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-black' : 'text-[var(--ask)] group-focus-visible:ring-2 group-focus-visible:ring-[var(--ask-hover)] group-focus-visible:ring-offset-1 group-focus-visible:ring-offset-app')}
+        style={{ background: isNeutral ? '#ffffff' : engaged ? (isCustom ? accentColor : 'var(--ask-muted)') : 'var(--bg-panel-raised)',
+          color: isNeutral ? '#111111' : isCustom ? (engaged ? '#ffffff' : 'var(--text-primary)') : undefined,
           transform: still ? undefined : `scale(${String(GRIP_GROW[dragging ? 'drag' : hovering ? 'hover' : 'idle'])})`,
           transition: still ? undefined : `transform ${String(GROW_MS)}ms ${SETTLE_EASING}, background-color ${String(GROW_MS)}ms ${SETTLE_EASING}` }}>
         <CompareGripGlyph hook="data-result-split-compare-glyph" />
