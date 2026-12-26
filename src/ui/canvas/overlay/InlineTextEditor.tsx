@@ -18,6 +18,7 @@ import { InlineTextBoxControls } from './InlineTextBoxControls';
 import { InlineTextFrame, type TextOriginRoom } from './InlineTextFrame';
 import { inlineTextCaretCasing } from './inlineTextInk';
 import { useInlineTextInput } from './InlineTextInput';
+import type { TextMoveSnap } from './useTextMoveSnap';
 
 interface Props {
   readonly controlsHost?: RefObject<HTMLElement | null>;
@@ -30,6 +31,8 @@ interface Props {
   /** Where the frame is drawn, and from a point round the text's origin to the screen pixels there. */
   readonly frameHost?: HTMLElement | null;
   readonly projectFrame?: (point: Point) => Point | null;
+  /** Lines the words up with the photo and its layers while they are dragged. */
+  readonly moveSnap?: TextMoveSnap;
   /** The shadow the finished text will have. */
   readonly readable?: ReadableText | null;
   readonly room?: TextOriginRoom;
@@ -118,6 +121,8 @@ function nextClickCount(previous: ClickRecord | null, time: number, x: number, y
   if (Math.hypot(x - previous.x, y - previous.y) > MULTI_CLICK_SLOP_PX) return 1;
   return Math.min(3, previous.count + 1);
 }
+/** How far a press on the frame travels before the words follow, in screen pixels: a click must not pull them onto a line. */
+const MOVE_SLOP_PX = 3;
 /** How far outside the frame a press still takes hold of it, in screen pixels. */
 const FRAME_GRAB_PX = 8;
 /** Cmd-drag moves the text from anywhere on it; Ctrl does on Windows and Linux, while on a Mac Ctrl+click is a right-click. */
@@ -142,7 +147,7 @@ function reducedMotion(): boolean {
   try { return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true; } catch { return false; }
 }
 
-export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutChange, onScale, controlsHost, frameHost, projectFrame, openedAt, readable = null, room = ON_ITS_OWN_PIXELS, screenScale = zoom }: Props) {
+export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutChange, onScale, controlsHost, frameHost, moveSnap, projectFrame, openedAt, readable = null, room = ON_ITS_OWN_PIXELS, screenScale = zoom }: Props) {
   const { composing, inputRef, presentation } = useInlineTextInput();
   const placeholder = useEditorStore(state => state.toolOptions.textContent);
   const empty = value === '';
@@ -158,7 +163,7 @@ export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutC
   const caretRef = useRef<HTMLSpanElement>(null);
   const [inputFocused, setInputFocused] = useState(true);
   const pointerDragRef = useRef<{ pointerId: number; anchor: number; anchorAffinity: Affinity; granularity: Granularity; anchorEnd: number } | null>(null);
-  const moveRef = useRef<{ readonly pointerId: number; readonly grabX: number; readonly grabY: number; readonly x: number; readonly y: number; moved: boolean } | null>(null);
+  const moveRef = useRef<{ readonly pointerId: number; readonly grabX: number; readonly grabY: number; readonly x: number; readonly y: number; readonly pressX: number; readonly pressY: number; readonly byKey: boolean; moved: boolean } | null>(null);
   const editorRef = useRef<HTMLDivElement>(null);
   const lastClickRef = useRef<ClickRecord | null>(null);
   const visibleLines = layout.editingLines.slice(0, layout.maxLines);
@@ -228,7 +233,8 @@ export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutC
     event.preventDefault();
     event.stopPropagation();
     inputRef.current?.focus({ preventScroll: true });
-    moveRef.current = { pointerId: event.pointerId, grabX: point.x + text.x, grabY: point.y + text.y, x: text.x, y: text.y, moved: false };
+    moveRef.current = { pointerId: event.pointerId, grabX: point.x + text.x, grabY: point.y + text.y, x: text.x, y: text.y,
+      pressX: event.clientX, pressY: event.clientY, byKey: event.metaKey || event.ctrlKey, moved: false };
     editorRef.current?.setPointerCapture?.(event.pointerId);
   };
   const continueMove = (event: PointerEvent<HTMLElement>) => {
@@ -236,10 +242,15 @@ export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutC
     if (!move || !onLayoutChange || move.pointerId !== event.pointerId) return;
     event.stopPropagation();
     const point = sourcePointAt(event);
-    if (!point) return;
+    if (!point || (!move.moved && Math.hypot(event.clientX - move.pressX, event.clientY - move.pressY) < MOVE_SLOP_PX)) return;
     const limit = (value: number, low: number, high: number) => Math.max(low, Math.min(Math.max(low, Math.floor(high)), Math.round(value)));
-    const x = limit(move.x + point.x + text.x - move.grabX, room.left, room.right - (text.boxWidth ?? 1));
-    const y = limit(move.y + point.y + text.y - move.grabY, room.top, room.bottom - (text.boxHeight ?? 1));
+    const within = (origin: Point): Point => ({
+      x: limit(origin.x, room.left, room.right - (text.boxWidth ?? 1)), y: limit(origin.y, room.top, room.bottom - (text.boxHeight ?? 1)),
+    });
+    const free = within({ x: move.x + point.x + text.x - move.grabX, y: move.y + point.y + text.y - move.grabY });
+    // As with the Move tool, Option lets go of the lines, and so does Command where it did not begin the drag.
+    const loose = event.altKey || (!move.byKey && (event.metaKey || event.ctrlKey));
+    const { x, y } = moveSnap?.land({ ...liveText, ...free }, loose, within) ?? free;
     if (!move.moved && x === Math.round(move.x) && y === Math.round(move.y)) return;
     onLayoutChange({ x, y }, move.moved ? 'move' : 'start');
     move.moved = true;
@@ -249,6 +260,7 @@ export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutC
     if (!move || move.pointerId !== event.pointerId) return;
     event.stopPropagation();
     moveRef.current = null;
+    moveSnap?.end();
     if (editorRef.current?.hasPointerCapture?.(event.pointerId)) editorRef.current.releasePointerCapture(event.pointerId);
     if (cancelled && move.moved) onLayoutChange?.({ x: move.x, y: move.y }, 'move');
   };
@@ -439,7 +451,7 @@ export function InlineTextEditor({ text, value, zoom, pointerToSource, onLayoutC
     data-inline-text-effective-font-size={layout.effectiveFontSize}
     onLostPointerCapture={(event) => {
       if (pointerDragRef.current?.pointerId === event.pointerId) pointerDragRef.current = null;
-      if (moveRef.current?.pointerId === event.pointerId) moveRef.current = null;
+      if (moveRef.current?.pointerId === event.pointerId) { moveRef.current = null; moveSnap?.end(); }
     }}
     onPointerCancel={(event) => { endMove(event, true); endPointerSelection(event, false); }}
     onPointerDown={beginPointerSelection}
