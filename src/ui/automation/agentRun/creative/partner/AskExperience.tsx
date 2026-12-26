@@ -40,7 +40,7 @@ import { ASK_KEPT_PILL_COPY } from './askKeptPillCopy';
 import { AskComposer, preloadAskReferenceSurfaces } from './AskComposer';
 import { ASK_KEEP_WORDS, readAskDiscardWords } from './askDiscardWords';
 import { AskEnginePausedLine, useAskEngineHeldReply } from './AskEnginePausedLine';
-import { askDraftOffer } from './AskAreaFillOffer';
+import { askAreaFillName, askDraftOffer } from './AskAreaFillOffer';
 import { AskOpenPhotoTarget } from './AskOpenPhotoTarget';
 import { AskAreaComposerBar, AskAreaComposerTools } from './area/AskAreaComposerBar';
 import { useAskWordsFollowRun } from './useAskWordsFollowRun';
@@ -161,7 +161,7 @@ export const ASK_STOP_SEAT_GUARD_MS = 500;
 /** How long Before may stand with no picture to show (a view change re-reads it) before the draft is called what it is. */
 const BEFORE_LOST_MS = 1500;
 
-/** Each Ask Keep's name on its kept line, by its History command: Keep again (the editor's Redo) brings the same name back. */
+/** Each Ask Keep's name on its kept line, by its History command: it outlasts the draft when Ask reads the photo again, and Keep again brings it back. */
 const ASK_KEPT_LINE_NAMES = new WeakMap<Command, string>();
 
 export function AskExperience(props: AskExperienceProps) {
@@ -971,7 +971,7 @@ export function AskExperience(props: AskExperienceProps) {
       ? lastKept.current.name : null;
     draftName.current = view.reply.text === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone
       ? (revived ?? graphSummary ?? lastSuccessfulDescription ?? null)
-      : view.reply.change ?? view.reply.text;
+      : askAreaFillName(view.reply.change ?? view.reply.text, view.currentDraft);
   }
   // A request after a Keep builds on the kept graph: while that Keep stands on top of History (and is not a draft brought
   // back by its Undo), the bar leaves its operations out of the name and the count.
@@ -1934,7 +1934,7 @@ export function AskExperience(props: AskExperienceProps) {
           onUseWordsAsDraft={onUseRequestAsDraft ? useWordsAsDraft : undefined}
           wordsDraftDisabledReason={composing ? ASK_REQUEST_DRAFT_REFUSAL_COPY.composing : requestDraftDisabledReason ? ASK_REQUEST_DRAFT_REFUSAL_COPY[requestDraftDisabledReason] : null}
           {...{ waiting }}
-          reply={needsAreaPromptShown || engineNeededReply ? null : replyLine} replyKind={replyKind} replyDetail={!setReviewOpen && kept && !undone ? ((keptUndo?.redone && historyTop ? ASK_KEPT_LINE_NAMES.get(historyTop) : undefined) ?? keptSummary.current ?? draftName.current) : null} replyAction={replyActionWithArea}
+          reply={needsAreaPromptShown || engineNeededReply ? null : replyLine} replyKind={replyKind} replyDetail={!setReviewOpen && kept && !undone ? ((historyTop ? ASK_KEPT_LINE_NAMES.get(historyTop) : undefined) ?? keptSummary.current ?? draftName.current) : null} replyAction={replyActionWithArea}
           question={questionInConversation ? question : null} questionActions={questionInConversation ? answerButtons : null}
           working={shownWorkingLine === null || !hasRequests ? null : { line: shownWorkingLine, action: null }}
           nowReply={props.engineTurn ? props.engineTurn.live : null} nowBelow={bringBack} turnRoute={setReviewOpen || keptRouteLine !== null ? null : props.turnRoute ?? null}

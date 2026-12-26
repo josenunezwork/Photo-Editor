@@ -2085,7 +2085,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const weight = coverage[i] ?? 0;
       if (weight <= 0) continue;
       const offset = i * 4;
-      if (sampleMerged) {
+      if (sampleMerged && !target.layer.transparencyLocked) {
         const dstR = original.data[offset] ?? 0;
         const dstG = original.data[offset + 1] ?? 0;
         const dstB = original.data[offset + 2] ?? 0;
@@ -5141,7 +5141,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       const lock = settingSource || (activeTool === 'heal' && ports.askSpotPointActive?.() === true) ? null
-        : paintLockRefusal(document, activeTool, activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === document.activeLayerId);
+        : paintLockRefusal(document);
       if (lock) {
         straightPaintGesture?.retire();
         showToast(lock.message, 'refused', lock.action);

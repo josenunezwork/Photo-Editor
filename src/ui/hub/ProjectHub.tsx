@@ -48,7 +48,7 @@ import { peelProjectDetailEscape } from '@/ui/projects/projectDetailEscape';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { useStartRecentProjects } from './startRecentProjects';
 import { focusHubCards } from './hubCardKeys';
-import { existingSampleProject } from './hubSampleExisting';
+import { isSampleProject } from './hubSampleExisting';
 import { projectPhotoWork, recentUnderName, recentWork, type RecentWork } from '@/ui/dialogs/recent/recentWork';
 import { provideRecentWorkHubParts } from '@/ui/dialogs/recent/recentWorkHubParts';
 import { recentWorkFace } from '@/ui/dialogs/recent/recentWorkFace';
@@ -56,7 +56,7 @@ import { RecentsSection, START_CARD_GRID, StartRecentRow, type RecentsSectionPro
 import { onEditedPhotosFound } from '@/lib/library/editedPhotosFound';
 import { deviceNeverHadLibrary } from '@/lib/library/firstRunDevice';
 import { HubSearchRow } from './HubSearchRow';
-import { SAMPLE_PHOTO } from './samplePhoto';
+import { isSamplePhotoName } from './samplePhoto';
 import { useOpenRecentWork } from '@/ui/dialogs/recent/useOpenRecentWork';
 import { StartSection, type StartSectionProps } from './StartSection';
 import { HubDropOverlay } from './HubDropOverlay';
@@ -797,11 +797,8 @@ export function ProjectHub(props: ProjectHubProps) {
   const startNewProject = () => { requestProjectCreation(); navigate('projects'); };
 
   // Trying the sample photo leaves someone new: Start keeps offering the sample project until a file of their own is recent.
-  const ownRecents = useMemo(() => {
-    const sample = existingSampleProject(allProjects);
-    return recentWork(props.recentPreview.filter((entry) => entry.name !== SAMPLE_PHOTO.fileName), allProjects.filter(project => project !== sample), recoveryCopies, continueTabs)
-      .filter(work => work.kind !== 'project' && !SAMPLE_PHOTO.fileName.startsWith(`${work.name}.`));
-  }, [allProjects, continueTabs, props.recentPreview, recoveryCopies]);
+  const ownRecents = useMemo(() => recentWork(props.recentPreview.filter(entry => !isSamplePhotoName(entry.name)), allProjects.filter(project => !isSampleProject(project)), recoveryCopies, continueTabs)
+    .filter(work => work.kind !== 'project' && !isSamplePhotoName(work.name)), [allProjects, continueTabs, props.recentPreview, recoveryCopies]);
   // The link goes with the page it is on, so focus moves to the rail item for the page that replaces it.
   const showAllRecents = () => {
     navigate('recents');

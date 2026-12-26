@@ -1,5 +1,6 @@
 import { isRecord } from '@/lib/guards';
 import type { GeneralImageMethodRecipeTone } from '@/lib/automation/generalImage/methodRecipeTypes';
+import { MAX_PROJECT_NAME_CHARS } from '@/lib/library/projectNames';
 import type { LibraryDocumentSource } from '@/lib/library/types';
 
 export interface ProjectRequest { projectId: string }
@@ -131,7 +132,7 @@ export const PROJECT_MANAGEMENT_SCHEMAS = {
   'delete-project': object(project, ['projectId']), 'restore-project': object(project, ['projectId']),
   'get-project-brief': object(project, ['projectId']),
   'set-project-brief': object({ ...project, brief: { ...brief, type: ['object', 'null'] } }, ['projectId', 'brief']),
-  'rename-project': object({ ...project, name: { type: 'string', minLength: 1, maxLength: 256 } }, ['projectId', 'name']),
+  'rename-project': object({ ...project, name: { type: 'string', minLength: 1, maxLength: MAX_PROJECT_NAME_CHARS } }, ['projectId', 'name']),
   'run-project-selection': object({ ...documents, recipe: { type: 'string', minLength: 1, maxLength: 1000000 },
     variables: { type: 'object', properties: {}, additionalProperties: { type: 'string', maxLength: 10000 } }, idempotencyKey: { type: 'string', minLength: 8, maxLength: 96 } }, ['projectId', 'documentIds', 'recipe']),
   'list-project-looks': object(project, ['projectId']),
