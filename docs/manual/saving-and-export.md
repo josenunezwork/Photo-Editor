@@ -11,6 +11,7 @@ website, a shop, a print or a friend. You usually do both.
 | Paper from your own printer | **File ▸ Print…** (⌘P) — pick the paper size, fill, fit or exact centimetres or inches, copies on one sheet, and cut marks |
 | The picture in another program right now | ⌘C, or drag that small photo out of the window |
 | Layers for Photoshop, GIMP or a drawing program | **File ▸ Export Layered File** |
+| A short looping MP4 or GIF of your photo | **File ▸ Export Moving Picture…** — Before and after, Slow zoom, or Built up from layers |
 | Many photos in another format, a smaller size or one PDF | **File ▸ Convert Photos…**, or drop them on **Convert** on the start page |
 
 ## Save
@@ -49,7 +50,7 @@ steps you can undo.
 4. Press the large button at the bottom right. It names the format and the size of the file.
 
 When AI painted a part of the picture, the file says so in the entry that Google and shops read, without your name or your words;
-the same switch in Export, Export Photos and Export Layered File turns that off, and a marked file keeps its entry when opened again.
+the same switch in Export, Export Photos, Export Layered File and Export Moving Picture (MP4) turns that off, and a marked file keeps its entry when opened again.
 
 ### Which format
 
