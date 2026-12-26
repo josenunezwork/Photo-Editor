@@ -3,6 +3,7 @@
  * border would be laid in as a change like any other.
  */
 import type { LaidInRect } from './laidInReply';
+import { asksForNewSurroundings } from './newPictureRequest';
 
 const FRAME = Object.freeze({
   /** A side of a frame takes at most this share of the picture. */
@@ -97,15 +98,17 @@ function insideFrame(rgba: Uint8Array, photo: Uint8Array | null, width: number, 
   return { left: past(left), top: past(top), right: width - past(right), bottom: height - past(bottom) };
 }
 
-/** Words that may want one: "make it look like a polaroid", "a wooden frame around it". */
-const NAMES_A_FRAME = /\b(?:fram(?:e[sd]?|ing)|border(?:s|ed)?|margins?|outlin(?:e[sd]?|ing)|edges?|strips?|lines?|polaroids?|instax|postcards?|cards?|posters?|prints?|stamps?|covers?|passe-?partouts?|matt?e[ds]?|letterbox(?:ed)?|bars?)\b/iu;
+/** Words that may want one: "make it look like a polaroid", "a wooden frame around it", "a white line on all sides". */
+const NAMES_A_FRAME = /\b(?:fram(?:e[sd]?|ing)|border(?:s|ed)?|margins?|polaroids?|instax|postcards?|cards?|posters?|prints?|stamps?|covers?|passe-?partouts?|matt?e[ds]?|letterbox(?:ed)?|bars?)\b|\b(?:outlines?|edges?|strips?|lines?)\b.* (?:around|round (?:it|this|the|my)|all round|on all sides)\b/iu;
+/** Words that want another wall around the thing: "paint the wall navy", "the clutter behind it". A clock on the wall does not. */
+const NAMES_THE_WALL = /(?<!\b(?:on|off|from|to|at|against|by|near|over|above|in) (?:\S+ ){0,2})\bwalls?\b|\bstudio\b|\bbehind (?:it|them|him|her)\b/iu;
 
 /**
  * The reply with its picture run on, mirrored, over a frame nobody asked for, and the rectangle that is the picture itself.
- * Null when it has no frame, when the `words` name one, or when the photo has one too. Both are RGBA of the same size.
+ * Null when it has no frame, when the `words` name one or want a backdrop as plain as one, or when the photo has one too. Both are RGBA of the same size.
  */
 export function withoutFrame(reply: Uint8Array, photo: Uint8Array, width: number, height: number, words: string): Readonly<{ reply: Uint8Array; inside: LaidInRect }> | null {
-  const inside = NAMES_A_FRAME.test(words) ? null : insideFrame(reply, photo, width, height);
+  const inside = NAMES_A_FRAME.test(words) || NAMES_THE_WALL.test(words) || asksForNewSurroundings(words, false) ? null : insideFrame(reply, photo, width, height);
   if (!inside || insideFrame(photo, null, width, height)) return null;
   const { left, top, right, bottom } = inside, picture = new Uint8Array(reply);
   const mirrored = (at: number, first: number, end: number) => (at < first ? Math.min(end - 1, 2 * first - 1 - at) : at >= end ? Math.max(first, 2 * end - 1 - at) : at);

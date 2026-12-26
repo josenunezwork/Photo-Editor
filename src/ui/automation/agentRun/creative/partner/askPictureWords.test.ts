@@ -12,11 +12,13 @@ import { useAskEngineTurnBox } from './useAskEngineTurnBox';
 // The card, the part that is sent and the engine all follow this. A thing read as a limit comes back cut at the stroke, and paid for.
 it.each([
   ['this-one', ['paint this wall light blue', 'make that chair red', 'make the whole wall blue', 'make her dress blue', 'close this door', 'Make the background a beach. That is done. The floor too.',
-    'make the display in the shop window red', 'move this to the left', 'move the lamp in the living room to the left', 'paint the drop ceiling in the kitchen white', 'put the mug by a mountain lake', 'show it in a cafe', 'I want it on a wooden table']],
-  ['limit', ['make this blue', 'make this light blue', 'make this corner green', 'make this area look old', 'make the whole photo look like winter']],
+    'make the display in the shop window red', 'move this to the left', 'move the lamp in the living room to the left', 'paint the drop ceiling in the kitchen white', 'put the mug by a mountain lake', 'show it in a cafe', 'I want it on a wooden table',
+    'move the marked lamp to the left', 'put the lamp where the vase is', 'put the chairs around the table']],
+  ['limit', ['make this blue', 'make this light blue', 'make this corner green', 'make this area look old', 'make the whole photo look like winter', 'put this area in shadow']],
   ['take-out', ['remove this man', 'take this lamp away', 'make that sign disappear', 'remove the tv set in the living room', 'take the vase off the counter']],
   ['background', ['make the background a beach', 'I want a beach background', 'change the plain white background to a beach', 'use a forest as the background']],
-  ['put-here', ['put a vase in the background', 'replace the background people with trees', 'put flowers on the counter', 'place candles on the table in the living room', 'replace the tv set in the living room with a painting']],
+  ['put-here', ['put a vase in the background', 'replace the background people with trees', 'put flowers on the counter', 'place candles on the table in the living room', 'replace the tv set in the living room with a painting',
+    'move the lamp here', 'put the lamp in the marked area']],
   // Only the photo's own thing gone somewhere else altogether leaves a mark nothing to say.
   ['new-scene', ['put the mug in a kitchen scene', 'place it on a marble countertop', 'show it on a beach']],
 ] as const)('reads a stroke beside the words as %s', (meaning, sentences) => {
@@ -26,8 +28,8 @@ it.each([
 // A marked thing that moves is shown at both of its places. For any other words a change away from the mark is left out.
 it('reads which words move a thing', () => {
   const moves = ['move this lamp to the left', 'put this lamp on the table', 'Shift the chair a little to the right', 'bring him to the front', 'can you move it closer to the window?', 'could you place the vase on the shelf?', 'make it darker. move it up',
-    'I want it on a beach', 'make it float in the clouds'];
-  expect([...moves, 'put a cat here', 'bring a chair', 'remove this lamp', 'make this blue', 'add flowers on the table', 'replace the lamp with a vase', 'put her hair in a bun', 'put the lights on', 'Put this area in shadow'].filter(movesAThing)).toEqual(moves);
+    'I want it on a beach', 'make it float in the clouds', 'bring the woman forward', 'put the vase on the black and white rug', 'move this part to the left', 'put the lamp in this area'];
+  expect([...moves, 'put a cat here', 'bring a chair', 'remove this lamp', 'make this blue', 'add flowers on the table', 'replace the lamp with a vase', 'put her hair in a bun', 'put the lights on', 'Put this area in shadow', 'set it to red', 'put the wall in brick'].filter(movesAThing)).toEqual(moves);
 });
 
 // A cut-out is sent on white. Read as a new place, all of the reply is shown; as anything else, none of what lies around the thing.
@@ -88,8 +90,12 @@ it('treats polite wishes, story-then-wish and photo nouns as wishes, and plain s
     'I took this at night but I want it to look like day', 'I forgot to iron my shirt, smooth out the wrinkles',
     'I took this indoors so it should look brighter', 'I left my scarf on the floor, hide it', 'I missed the sunset, I need the sky warmer', 'I kept the blinds closed, show sunlight on the wall',
     'remove the steps', 'hide the solar panels', 'take off the mask', 'replace the picture with a mirror', 'fill the selection with grass',
+    'can they wear hats?', 'remove the mask', 'show it on a laptop screen', 'I took this yesterday. Could the sky be blue?', 'is this free? can you remove the lamp?',
   ];
-  const noChange = ['I took this at night', 'would a cooler tone work better?', 'hide the layers panel', 'clear all my edit steps', 'show me the original'];
+  const noChange = ['I took this at night', 'would a cooler tone work better?', 'hide the layers panel', 'clear all my edit steps', 'show me the original',
+    // After a question only what changes a photo is a wish.
+    'do you keep my photo? I want it deleted', 'where is my photo? I need it back', 'is my photo safe? can you tell me?', 'is it possible to undo this?', 'what if my photo was deleted?',
+    'draw a selection around the man', 'close the filters panel', 'delete the blur step'];
   expect(wishes.filter(asksForNoChange)).toEqual([]);
   expect(noChange.filter(words => !asksForNoChange(words))).toEqual([]);
 });
@@ -98,7 +104,7 @@ it('treats polite wishes, story-then-wish and photo nouns as wishes, and plain s
 describe('words over a picture that waits for Keep', () => {
   it.each([
     'another one', 'Another', 'a different one', 'one more time', 'One more try, please', 'try another one', 'Show me a different version',
-    'give me another picture', 'Can I see another one?', 'make a new one', 'no, try again', 'Try it again', 'do it once more', 'redo that', 'different one!',
+    'give me another picture', 'Can I see another one?', 'make a new one', 'no, try again', 'Try it again', 'do it once more', 'redo that', 'different one!', 'give it another try', 'take another shot',
   ])('asks for the same once more: %s', text => {
     expect(readAskPictureWords(text)).toBe('again');
   });
@@ -108,6 +114,7 @@ describe('words over a picture that waits for Keep', () => {
     'now the can too', 'make the wall a different colour', 'show the time on the clock', 'take the picture off the wall', 'give her a different hat', 'put a new lamp there',
     'and the plant next to it', 'remove the man in the back', 'the sofa should be blue', 'warmer', 'a bit brighter', 'more contrast', 'black and white', 'white background', 'crop it square', 'straighten it',
     'perfect, now remove the lamp', 'yes, but warmer', 'make it smaller',
+    'add a title', 'zoom in a bit', 'make the logo bigger', 'remove the red eyes', 'keep only the bottle', 'put an original coke bottle on the table', 'make the wall blue and leave everything else as it was',
   ])('goes on from the picture: %s', text => {
     expect(readAskPictureWords(text)).toBeNull();
   });
@@ -116,6 +123,7 @@ describe('words over a picture that waits for Keep', () => {
     ['discard', ['get rid of it', 'throw it away', "don't keep it", 'delete this picture', 'remove this picture', 'no', 'go back', 'never mind']],
     ['neither', ['I hate it', "I don't like it", 'you removed the wrong lamp', 'stop', 'wait', 'how much was that?', 'what did you change?', "it's too dark", 'too dark', 'the lamp is still there', 'nothing changed', 'that looks fake', 'put the lamp back',
       'keep the original', 'restore the original', 'change it back to the original', 'put the lamp back where it was', 'remove what you added', 'try something else', 'delete the lamp you added',
+      'restore the lamp', 'take the hat off again', 'make her look like herself again', 'let the lamp stay', 'delete this and add a plant', 'make a better one', 'make it less fake',
       'remove this', 'Remove', 'remove something', 'remove the picture', 'fix it', 'make it better', 'like it was before', 'show me the original', 'delete this layer', 'thanks', 'hmm',
       'again but brighter', 'not like that', 'no, the lamp instead', 'try it again with a vase']],
   ] as const)('never keeps a picture for words that turn it down, ask about it or are no edit: %s', (read, sentences) => {

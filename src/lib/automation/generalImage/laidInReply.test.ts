@@ -255,11 +255,19 @@ describe('a small change, a far one, and one nobody asked for', () => {
     for (const words of ['add a white outline around the photo', 'put a white edge around the picture', 'add a white strip around it', 'draw a white line around the photo']) {
       expect(withoutFrame(own, photo, width, height, words), words).toBeNull();
     }
+    // An edge, a strip or a line in the photo is no frame, and neither is the wall a clock hangs on.
+    for (const words of ['put a cup on the edge of the round table', 'remove the power lines', 'peel off the strip of tape', 'hang a clock on the wall']) {
+      expect(withoutFrame(own, photo, width, height, words), words).not.toBeNull();
+    }
+    // A new wall may be as plain as a frame, also where the photo has no edge of its own to tell by.
+    for (const words of ['paint the wall navy blue', 'make the background navy blue', 'put it in a white studio', 'make everything behind it white']) {
+      expect(withoutFrame(own, photo, width, height, words), words).toBeNull();
+    }
     // A box filling most of the photo already has edges on those lines, so turning its cluttered backdrop white stays.
     const product = box(36, 24, wide - 36, high - 24);
     const boxedPhoto = draw((x, y) => (product(x, y) ? 60 : wood(x, y)));
     const whiteWall = draw((x, y) => (product(x, y) ? 60 : 254));
-    for (const words of ['make the background a plain white wall', 'paint the wall white', 'remove the clutter behind it']) {
+    for (const words of ['make the background a plain white wall', 'paint the wall white', 'remove the clutter behind it', 'remove everything around the cabinet']) {
       expect(withoutFrame(whiteWall, boxedPhoto, width, height, words), words).toBeNull();
     }
     // A backdrop ends first at the thing before it, and one stripe is no frame.

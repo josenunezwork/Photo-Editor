@@ -7,6 +7,7 @@ import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { createBlankDocument } from '@/model/Document';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { GENERAL_IMAGE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
@@ -309,6 +310,18 @@ describe('the same words after Discard', () => {
     type(words);
     enter();
     await waitFor(() => expect(first.controller.stop).toHaveBeenCalledTimes(1));
+  });
+
+  // "Project" and "folder" are the app's own words, but these name a set of photos to edit.
+  it.each(['brighten all photos in this project', 'straighten the photos in my folder'])('still takes words about a set of photos: %s', async words => {
+    const before = useDocumentTabsStore.getState();
+    useDocumentTabsStore.setState({ tabs: ['a', 'b'].map(id => ({ id, title: id, kind: 'document' as const, dirty: false, memoryBytes: 0, session: {} as never })) });
+    try {
+      const first = await discardFirstResult();
+      type(words);
+      enter();
+      await waitFor(() => expect(first.controller.stop).toHaveBeenCalledTimes(1));
+    } finally { useDocumentTabsStore.setState(before, true); }
   });
 
   it.each([
