@@ -1,13 +1,21 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import * as Popover from '@radix-ui/react-popover';
-import { useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { isEditableTarget, shouldIgnoreGlobalEditorKeymapEvent, useGlobalKeymap } from '@/lib/shell/keymap';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
+import { CanvasActionsProvider, type CanvasActions, useCanvasActionsRegistry } from '@/ui/canvas/CanvasActionsContext';
+import { BackgroundReplacementDialog } from '@/ui/canvas/overlay/BackgroundReplacementDialog';
+import { FillDialog } from '@/ui/dialogs/FillDialog';
+import { PhotoLayoutDialog } from '@/ui/dialogs/PhotoLayoutDialog';
+import { TextLayerDialog } from '@/ui/dialogs/TextLayerDialog';
 
+import { ColorSwatch } from './ColorSwatch';
 import { Dialog } from './Dialog';
 import { TooltipProvider } from './Tooltip';
 
@@ -72,12 +80,33 @@ function ListWithQuestion() {
 
 const initial = useEditorStore.getState();
 const restore = {
+  addLayer: initial.addLayer,
+  document: initial.document,
   hubOpen: initial.hubOpen,
+  recentColors: initial.recentColors,
   redo: initial.redo,
+  resourceBridge: initial.resourceBridge,
   setActiveTool: initial.setActiveTool,
   swapColors: initial.swapColors,
   undo: initial.undo,
 };
+
+function ActionsRegistrar({ actions, children }: { actions: Partial<CanvasActions>; children: ReactNode }) {
+  const { setActions } = useCanvasActionsRegistry();
+  useEffect(() => {
+    setActions(actions as CanvasActions);
+    return () => setActions(null);
+  }, [actions, setActions]);
+  return <>{children}</>;
+}
+
+function pickSwatchColor(label: string, value: string) {
+  fireEvent.click(screen.getByRole('button', { name: label }));
+  const hex = screen.getByRole('textbox', { name: 'Hex' });
+  fireEvent.change(hex, { target: { value } });
+  fireEvent.keyDown(hex, { key: 'Enter' });
+  fireEvent.keyDown(hex, { key: 'Enter' });
+}
 
 afterEach(() => {
   cleanup();
@@ -132,5 +161,170 @@ describe('keyboard ownership while a modal dialog is open', () => {
     fireEvent.click(cancel);
 
     await waitFor(() => expect(document.activeElement).toBe(pressed));
+  });
+
+  it('does not add a picked ColorSwatch color to recentColors when a dialog is cancelled', () => {
+    useEditorStore.setState({ recentColors: [] });
+    function SwatchDialog() {
+      const [color, setColor] = useState('#ffffff');
+      const [open, setOpen] = useState(true);
+      return (
+        <TooltipProvider>
+          <Dialog onOpenChange={setOpen} open={open} title="Fill">
+            <ColorSwatch hideLabel label="Fill color" onChange={setColor} value={color} />
+            <button onClick={() => setOpen(false)} type="button">Cancel</button>
+          </Dialog>
+        </TooltipProvider>
+      );
+    }
+    render(<SwatchDialog />);
+    pickSwatchColor('Fill color', '#12ab34');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(useEditorStore.getState().recentColors).toEqual([]);
+  });
+
+  it('publishes TextLayerDialog color to recentColors only when picked and submitted', () => {
+    useEditorStore.setState({ recentColors: ['#aa0000'] });
+    const onSubmit = vi.fn();
+    function Harness() {
+      const [open, setOpen] = useState(true);
+      const [color, setColor] = useState('#ffffff');
+      const [content, setContent] = useState('Hello');
+      return (
+        <TooltipProvider>
+          <TextLayerDialog
+            align="left" bold={false} color={color} content={content} fontFamily="sans-serif" fontSize={24}
+            italic={false} letterSpacing={0} lineHeight={1.25} name="Text"
+            onAlignChange={() => undefined} onBoldChange={() => undefined} onColorChange={setColor}
+            onContentChange={setContent} onFontFamilyChange={() => undefined} onFontSizeChange={() => undefined}
+            onItalicChange={() => undefined} onLetterSpacingChange={() => undefined} onLineHeightChange={() => undefined}
+            onNameChange={() => undefined} onOpenChange={setOpen} onSubmit={onSubmit} open={open}
+          />
+        </TooltipProvider>
+      );
+    }
+    const { rerender } = render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add Text Layer' }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(useEditorStore.getState().recentColors).toEqual(['#aa0000']);
+
+    pickSwatchColor('Color', '#22cc44');
+    fireEvent.click(screen.getByRole('button', { name: 'Add Text Layer' }));
+    expect(useEditorStore.getState().recentColors[0]).toBe('#22cc44');
+    rerender(<Harness />);
+  });
+
+  it('does not leak PhotoLayoutDialog recent color on default submit or cancel while reading photos', async () => {
+    useEditorStore.setState({ recentColors: ['#aa0000'] });
+    let resolvePhotos: (photos: { files: File[]; missed: [] }) => void = () => undefined;
+    const create = vi.fn();
+    const readPhotos = vi.fn(() => new Promise<{ files: File[]; missed: [] }>((resolve) => { resolvePhotos = resolve; }));
+    function Harness() {
+      const [open, setOpen] = useState(true);
+      return (
+        <TooltipProvider>
+          <CanvasActionsProvider>
+            <ActionsRegistrar actions={{ photoLayouts: { create, readPhotos, readPicture: vi.fn() } }}>
+              <PhotoLayoutDialog change={false} onOpenChange={setOpen} open={open} />
+            </ActionsRegistrar>
+          </CanvasActionsProvider>
+        </TooltipProvider>
+      );
+    }
+    render(<Harness />);
+    pickSwatchColor('Background', '#1188ff');
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await act(async () => { resolvePhotos({ files: [], missed: [] }); });
+    expect(create).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().recentColors).toEqual(['#aa0000']);
+    cleanup();
+
+    const createImmediate = vi.fn();
+    const readImmediate = vi.fn(async () => ({ files: [] as File[], missed: [] as [] }));
+    render(
+      <TooltipProvider>
+        <CanvasActionsProvider>
+          <ActionsRegistrar actions={{ photoLayouts: { create: createImmediate, readPhotos: readImmediate, readPicture: vi.fn() } }}>
+            <PhotoLayoutDialog change={false} onOpenChange={() => undefined} open />
+          </ActionsRegistrar>
+        </CanvasActionsProvider>
+      </TooltipProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(createImmediate).toHaveBeenCalledTimes(1));
+    expect(useEditorStore.getState().recentColors).toEqual(['#aa0000']);
+    cleanup();
+
+    render(
+      <TooltipProvider>
+        <CanvasActionsProvider>
+          <ActionsRegistrar actions={{ photoLayouts: { create: createImmediate, readPhotos: readImmediate, readPicture: vi.fn() } }}>
+            <PhotoLayoutDialog change={false} onOpenChange={() => undefined} open />
+          </ActionsRegistrar>
+        </CanvasActionsProvider>
+      </TooltipProvider>,
+    );
+    pickSwatchColor('Background', '#44aa88');
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(createImmediate).toHaveBeenCalledTimes(2));
+    expect(useEditorStore.getState().recentColors[0]).toBe('#44aa88');
+  });
+
+  it('does not leak FillDialog or BackgroundReplacementDialog colors on failed fill or untouched defaults', async () => {
+    useEditorStore.setState({ recentColors: ['#aa0000'] });
+    const layer = createRasterLayer({ id: 'fill-l', name: 'Layer 1', width: 8, height: 8 });
+    useEditorStore.getState().setDocument(createDocument({ activeLayerId: layer.id, id: 'fill-doc', layers: [layer], name: 'Fill', width: 8, height: 8 }));
+    const showToast = vi.fn();
+    const addLayer = vi.fn(() => { throw new Error('disk full'); });
+    useEditorStore.setState({
+      addLayer,
+      resourceBridge: {
+        captureHistogram: () => ({
+          red: new Uint32Array([32, ...Array<number>(254).fill(0), 32]),
+          green: new Uint32Array([32, ...Array<number>(254).fill(0), 32]),
+          blue: new Uint32Array([32, ...Array<number>(254).fill(0), 32]),
+          luminance: new Uint32Array([32, ...Array<number>(254).fill(0), 32]),
+          sampleCount: 64,
+        }),
+      } as unknown as ReturnType<typeof useEditorStore.getState>['resourceBridge'],
+    });
+    render(
+      <TooltipProvider>
+        <CanvasActionsProvider>
+          <ActionsRegistrar actions={{ showToast }}>
+            <FillDialog onOpenChange={() => undefined} open />
+          </ActionsRegistrar>
+        </CanvasActionsProvider>
+      </TooltipProvider>,
+    );
+    pickSwatchColor('Fill color', '#336699');
+    fireEvent.click(screen.getByRole('button', { name: 'Fill' }));
+    expect(showToast).toHaveBeenCalledWith('Could not fill. Nothing was changed.', 'error');
+    expect(useEditorStore.getState().recentColors).toEqual(['#aa0000']);
+    cleanup();
+
+    const close = vi.fn();
+    render(
+      <TooltipProvider>
+        <BackgroundReplacementDialog close={close} existingMask={false} grouped={false} keep={async () => true} />
+      </TooltipProvider>,
+    );
+    fireEvent.click(screen.getByRole('radio', { name: /Custom/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+    expect(useEditorStore.getState().recentColors).toEqual(['#aa0000']);
+    cleanup();
+
+    render(
+      <TooltipProvider>
+        <BackgroundReplacementDialog close={close} existingMask={false} grouped={false} keep={async () => true} />
+      </TooltipProvider>,
+    );
+    fireEvent.click(screen.getByRole('radio', { name: /Custom/i }));
+    pickSwatchColor('Backdrop color', '#557799');
+    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    await waitFor(() => expect(close).toHaveBeenCalledTimes(2));
+    expect(useEditorStore.getState().recentColors[0]).toBe('#557799');
   });
 });

@@ -5,6 +5,7 @@ import {
   layoutForPhotos, layoutPhotoCount, mostRadius, mostSpacing, PHOTO_LAYOUTS, photoLayoutCells, photoLayoutIn, photoLayoutLine, startingSpacing,
   type PhotoLayoutId, type PhotoLayoutSpacing,
 } from '@/lib/layer/photoLayouts';
+import { publishBridgedRecentColor } from '@/lib/recent/recentColors';
 import { countNoun, dimensionText, percentText } from '@/lib/shell/copyFormat';
 import type { RectShape } from '@/model/Selection';
 import type { Size } from '@/model/types';
@@ -271,6 +272,7 @@ function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, o
   const [radius, setRadius] = useState(found?.layout.radius ?? 0);
   const [background, setBackground] = useState<string | null>(found ? found.layout.background : WHITE);
   const [color, setColor] = useState(background ?? WHITE);
+  const pickedColor = useRef<string | null>(null);
   const { add, pictures, setPictures } = usePictures(openPhotos.ticked);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -319,11 +321,15 @@ function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, o
   const submit = async () => {
     const layout: PhotoLayoutRequest = { background, cells, line, radius: Math.min(radius, roundest) };
     const photoLayouts = actions?.photoLayouts;
-    if (change) useEditorStore.getState().applyPhotoLayout(layout);
-    else if (photoLayouts) {
+    const picked = background ? pickedColor.current : null;
+    if (change) {
+      useEditorStore.getState().applyPhotoLayout(layout);
+      if (picked) publishBridgedRecentColor(picked);
+    } else if (photoLayouts) {
       const stillWanted = onReading();
       const photos = await photoLayouts.readPhotos(pictures.slice(0, count).flatMap(({ file, tabId }) => file ?? tabId ?? []));
       if (!stillWanted()) return;
+      if (picked) publishBridgedRecentColor(picked);
       void photoLayouts.create({ width: canvas.w, height: canvas.h, layout, photos });
     }
     onDone();
@@ -400,10 +406,13 @@ function LayoutBody({ change, firstRef, formId, onDone, onReading, onSubtitle, o
             <ToggleGroup
               items={[{ icon: <FillSwatch style={{ background: color }} />, label: COPY.color, value: 'color' }, { icon: <FillSwatch style={TRANSPARENT_SWATCH} />, label: COPY.none, value: 'none' }]}
               label={COPY.background}
-              onValueChange={(value) => setBackground(value === 'none' ? null : color)}
+              onValueChange={(value) => {
+                if (value === 'none') pickedColor.current = null;
+                setBackground(value === 'none' ? null : color);
+              }}
               value={background ? 'color' : 'none'}
             />
-            {background ? <ColorSwatch hideLabel label={COPY.background} onChange={(next) => { setColor(next); setBackground(next); }} value={color} /> : null}
+            {background ? <ColorSwatch hideLabel label={COPY.background} onChange={(next) => { setColor(next); setBackground(next); }} onClose={(next) => { pickedColor.current = next; }} value={color} /> : null}
           </div>
         </div>
       </div>

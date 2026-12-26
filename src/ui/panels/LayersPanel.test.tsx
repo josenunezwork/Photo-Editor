@@ -1983,4 +1983,56 @@ describe('LayersPanel calm by default (UX10)', () => {
     await user.click(screen.getByRole('button', { name: 'Move Layer' }));
     expect(await screen.findByRole('dialog', { name: 'Move Layer' })).toBeTruthy();
   });
+
+  it('groups two selected layers through Group Selection and confirms with an Undo toast', async () => {
+    const { base, hero } = installStandardDocument();
+    act(() => useEditorStore.getState().setLayerSelection([base.id, hero.id], hero.id));
+    const showToast = vi.fn();
+    const user = userEvent.setup();
+    renderPanel({ showToast });
+
+    await user.click(screen.getByRole('button', { name: GROUP_COPY.launcher }));
+    await user.click(screen.getByRole('menuitem', { name: GROUP_COPY.selection }));
+    const dialog = await screen.findByRole('dialog', { name: 'Group Selection' });
+    await user.click(within(dialog).getByRole('button', { name: 'Create Group' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Group Selection' })).toBeNull());
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Group 2 layers');
+    expect(showToast.mock.lastCall?.slice(0, 3)).toEqual([
+      expect.stringContaining('Created “'),
+      'success',
+      expect.objectContaining({ label: 'Undo' }),
+    ]);
+  });
+
+  it('keeps keyboard focus inside Layers when unlocking nested locked groups removes a filtered row', async () => {
+    const outer = createGroupLayer({ collapsed: false, id: 'outer-locked', locked: true, name: 'Outer Locked', width: 200, height: 120 });
+    const inner = createGroupLayer({ collapsed: false, id: 'inner-locked', locked: true, name: 'Inner Locked', parentId: outer.id, width: 200, height: 120 });
+    const leaf = createRasterLayer({ id: 'nested-leaf', name: 'Nested Leaf', parentId: inner.id, width: 200, height: 120 });
+    const other = createRasterLayer({ id: 'other-locked', locked: true, name: 'Other Locked', width: 200, height: 120 });
+    installDocument(createDocument({
+      activeLayerId: leaf.id,
+      id: 'nested-lock-focus-doc',
+      layers: [other, outer, inner, leaf],
+      name: 'Nested Locks',
+      width: 200,
+      height: 120,
+    }));
+    const user = userEvent.setup();
+    renderPanel();
+
+    revealFindLayers();
+    await user.click(screen.getByRole('button', { name: FILTER_COPY.menu }));
+    await openContextSubmenu(FILTER_COPY.lock);
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Locked' }));
+
+    const unlockButton = within(row('Nested Leaf')).getByRole('button', { name: 'Unlock group Inner Locked' });
+    act(() => unlockButton.focus());
+    fireEvent.click(unlockButton);
+
+    expect(layerById(outer.id).locked).toBe(false);
+    expect(layerById(inner.id).locked).toBe(false);
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Unlock 2 layers');
+    expect(document.activeElement).toBe(row('Other Locked'));
+  });
 });

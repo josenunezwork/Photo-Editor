@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode 
 import { ChevronRight, PaintBucket } from 'lucide-react';
 
 import { dimensionText } from '@/lib/shell/copyFormat';
+import { publishBridgedRecentColor } from '@/lib/recent/recentColors';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -117,6 +118,7 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
   const [refused, setRefused] = useState<string | null>(null);
   const shown = useRef<FillPreview | null>(null);
   const applying = useRef(false);
+  const pickedColor = useRef<string | null>(null);
   const change = (next: Partial<FillSettings>) => setDraft((current) => ({ ...current, ...next }));
   usePhotoSheetPreviewHold();
 
@@ -195,6 +197,7 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
           addFillLayer(color as `#${string}`, step, { blendMode: blend, opacity: opacity / 100 });
           done();
         } else commitFill({ blend, color, opacity, preserveTransparency: keeps }, typeof alpha === 'string' ? null : alpha, step, done);
+        if (draft.with === 'color' && pickedColor.current) publishBridgedRecentColor(pickedColor.current);
       } catch {
         done();
         actions?.showToast('Could not fill. Nothing was changed.', 'error');
@@ -228,6 +231,7 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
         <div className={look} key={choice}>
           <span className={TILE}>
             <ColorSwatch fill hideLabel label="Fill color" onChange={(value) => change({ color: value.slice(0, 7), with: 'color' })}
+              onClose={(value) => { pickedColor.current = value.slice(0, 7); }}
               onOpenChange={(opened) => { if (opened) change({ with: 'color' }); }} value={draft.color} />
           </span>
           <label className="block cursor-pointer">{radio}{caption}</label>
@@ -259,7 +263,7 @@ function FillBody({ onOpenChange, open }: { onOpenChange: (open: boolean) => voi
           disabledReason={refusal}
           formId={formId}
           onCancel={() => onOpenChange(false)}
-          onReset={() => { setDraft(start); setOnNewLayer(coversPicture); }}
+          onReset={() => { pickedColor.current = null; setDraft(start); setOnNewLayer(coversPicture); }}
         />
       )}
       icon={PaintBucket}

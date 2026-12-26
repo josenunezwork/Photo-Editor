@@ -81,6 +81,7 @@ export function transformAgainOnCopy(): string | null {
   const moves = new Set([...target.members, ...target.masks].map(({ id }) => id));
   const areas = new Set(target.areas.map(({ id }) => id));
   duplicateActiveLayer({
+    step: 'Transform again on a copy',
     moved: {
       layerIds: normalizeLayerOperationIds(document!, chosen, 'structural'),
       place: (withCopies, copyIds) => {

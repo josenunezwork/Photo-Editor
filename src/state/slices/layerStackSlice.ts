@@ -395,7 +395,7 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
       }
 
       runDocumentCommand(
-        layerCountHistoryLabel('Duplicate', rootIds.length),
+        options.step ?? layerCountHistoryLabel('Duplicate', rootIds.length),
         (document) => {
           const withCopies = replaceLayers(document, layersWithClones, activeCloneId ?? document.activeLayerId);
           return options.moved ? options.moved.place(withCopies, idMap) : withCopies;
@@ -616,18 +616,25 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
       );
     },
     setLayerLocked: (layerId, locked, includeSelection = true) => {
-      runDocumentCommand(locked ? 'Lock layer' : 'Unlock layer', (document) => {
-        const layerIds = typeof includeSelection === 'boolean' ? operationLayerIdsForRequestedLayer(
-          document,
-          get().selectedLayerIds,
-          layerId,
-          'property',
-          includeSelection,
-        ) : includeSelection;
-        return updateLayerSet(document, layerIds, (layer) => (
+      settlePendingStroke();
+      const before = get().document;
+      if (!before) return;
+      const layerIds = [...new Set(typeof includeSelection === 'boolean' ? operationLayerIdsForRequestedLayer(
+        before,
+        get().selectedLayerIds,
+        layerId,
+        'property',
+        includeSelection,
+      ) : includeSelection)];
+      const changedCount = layerIds.filter((id) => {
+        const layer = findLayerById(before.layers, id);
+        return layer !== undefined && layer.locked !== locked;
+      }).length;
+      runDocumentCommand(layerCountHistoryLabel(locked ? 'Lock' : 'Unlock', changedCount), (document) =>
+        updateLayerSet(document, layerIds, (layer) => (
           layer.locked === locked ? layer : { ...layer, locked }
-        ));
-      });
+        )),
+      );
     },
     setLayerName: (layerId, name) => {
       const trimmed = name.trim();

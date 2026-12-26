@@ -18,6 +18,7 @@ import {
 import { createLayerPlacementSlice } from './layerPlacementSlice';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import { rememberTransform, transformAgainOnCopy } from '@/state/transformAgain';
 import { historyIconForCommand } from '@/state/history';
 import { createLayerStyleSlice, layerStyleParamLabel, type LayerStyleCommitOptions } from './layerStyleSlice';
 import { layerMaskCreateOptions, layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
@@ -795,14 +796,46 @@ describe('layerMaskSlice.history', () => {
       expect(labels().slice(-2).map(icon)).toEqual(['mask', 'mask']);
     });
 
-    it('names the one property a feather or density edit changes', () => {
+    it('names the one property a feather, density, or invert edit changes', () => {
       state().setLayerMaskProperties('a', { feather: 4 });
       state().setLayerMaskProperties('a', { density: 0.5 });
+      state().setLayerMaskProperties('a', { inverted: true });
       state().setLayerMaskProperties('a', { feather: 2, density: 0.25 });
 
-      expect(labels().slice(-3)).toEqual(['Feather layer mask', 'Layer mask density', 'Change layer mask']);
+      expect(labels().slice(-4)).toEqual(['Feather layer mask', 'Layer mask density', 'Invert layer mask', 'Change layer mask']);
       expect(icon('Change mask properties')).toBe('mask');
-      expect(labels().slice(-3).map(icon)).toEqual(['mask', 'mask', 'mask']);
+      expect(labels().slice(-4).map(icon)).toEqual(['mask', 'mask', 'mask', 'mask']);
+    });
+
+    it('names multi-layer group/lock and transform-again-on-copy steps plainly with exact Undo/Redo', () => {
+      state().setResourceBridge({ ...state().resourceBridge!, createLayer: vi.fn(), duplicateLayer: vi.fn(), disposeLayer: vi.fn() });
+      state().addLayer({ name: 'B' });
+      const bId = state().document!.activeLayerId!;
+      state().setLayerSelection(['a', bId], 'a');
+      state().setLayerLocked('a', true, true);
+      expect(labels().at(-1)).toBe('Lock 2 layers');
+      state().setLayerLocked('a', false, true);
+      expect(labels().at(-1)).toBe('Unlock 2 layers');
+      state().setLayerLocked('a', true, false);
+      state().setLayerLocked('a', false, ['a', 'a']);
+      expect(labels().at(-1)).toBe('Unlock layer');
+      state().groupActiveLayer();
+      expect(labels().at(-1)).toBe('Group 2 layers');
+      state().undo();
+      expect(state().document!.layers.map((layer) => layer.id)).toEqual(['a', bId]);
+
+      state().setActiveLayer('a');
+      rememberTransform(
+        [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }],
+        [{ x: 4, y: 2 }, { x: 14, y: 2 }, { x: 14, y: 12 }, { x: 4, y: 12 }],
+      );
+      expect(transformAgainOnCopy()).toBeNull();
+      expect(labels().at(-1)).toBe('Transform again on a copy');
+      expect(state().document!.layers).toHaveLength(3);
+      state().undo();
+      expect(state().document!.layers).toHaveLength(2);
+      state().redo();
+      expect(state().document!.layers).toHaveLength(3);
     });
   });
 

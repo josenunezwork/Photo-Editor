@@ -930,6 +930,37 @@ describe('editorStore.selectionBehavior', () => {
       expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 8, y: 0, w: 4, h: 16 });
       expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Mask to selection']);
     });
+
+    it('names Add, Subtract, and Intersect mask-to-selection steps plainly and undoes cleanly', async () => {
+      const store = useEditorStore.getState();
+      const { bridge } = createMaskBridge();
+      const maskRgba = new Uint8Array(16 * 16 * 4);
+      for (let y = 0; y < 16; y += 1) {
+        for (let x = 4; x < 12; x += 1) {
+          const i = (y * 16 + x) * 4;
+          maskRgba[i] = maskRgba[i + 1] = maskRgba[i + 2] = maskRgba[i + 3] = 255;
+        }
+      }
+      bridge.readMaskPixels = () => ({ width: 16, height: 16, data: maskRgba });
+      store.setResourceBridge(bridge);
+      store.addLayerMask('white');
+      store.applySelection(rectSelection(0, 0, 8, 16), 'replace', 'Marquee select');
+
+      expect(await useEditorStore.getState().selectFromActiveLayerMask('add')).toBe('applied');
+      expect(await useEditorStore.getState().selectFromActiveLayerMask('intersect')).toBe('applied');
+      const beforeSubtract = useEditorStore.getState().document!.selection?.bounds;
+      expect(await useEditorStore.getState().selectFromActiveLayerMask('subtract')).toBe('applied');
+      const afterSubtract = useEditorStore.getState().document!.selection?.bounds;
+      expect(useEditorStore.getState().history.undoStack.slice(-3).map((c) => c.label)).toEqual([
+        'Add mask to selection',
+        'Intersect mask with selection',
+        'Subtract mask from selection',
+      ]);
+      useEditorStore.getState().undo();
+      expect(useEditorStore.getState().document!.selection?.bounds).toEqual(beforeSubtract);
+      useEditorStore.getState().redo();
+      expect(useEditorStore.getState().document!.selection?.bounds).toEqual(afterSubtract);
+    });
   });
 
   describe('multi-step selection workflow with Undo/Redo', () => {
