@@ -45,6 +45,9 @@ steps you can undo.
 3. Look at the picture at the left. **100%** shows what the smaller file does to fine detail; **Hold for Original** compares.
 4. Press the large button at the bottom right. It names the format and the size of the file.
 
+When AI painted a part of the picture, the file says so in the entry that Google and shops read, without your name or your words;
+the switch in the window turns that off.
+
 ### Which format
 
 | For | Take | Why |

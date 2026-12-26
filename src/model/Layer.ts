@@ -1,3 +1,4 @@
+import type { AiMade } from '@/lib/aiMadeType';
 import type { MaskProperties } from '@/lib/layer/maskProperties';
 import { isEmbeddedSourceId } from './EmbeddedSource';
 import { isRecord } from '@/lib/guards';
@@ -1219,6 +1220,8 @@ export function normalizeSmartObject(value: unknown): SmartObjectContent | undef
   return isEmbeddedSourceId(record.originalSourceId) ? { ...content, originalSourceId: record.originalSourceId } : content;
 }
 
+export type { AiMade };
+
 export interface Layer {
   id: string;
   name: string;
@@ -1239,6 +1242,8 @@ export interface Layer {
   quad?: LayerQuad;
   /** Present only when a raster was created from a user-supplied file. */
   sourceProvenance?: RasterSourceProvenance;
+  /** Present when these pixels came from an image model; an exported file then says so. See `lib/layer/aiMark.ts`. */
+  aiMade?: AiMade;
   hasMask: boolean;
   maskEnabled: boolean;
   maskLinked: boolean;
@@ -1342,6 +1347,7 @@ export interface RasterLayerOptions {
   blendIf?: BlendIf;
   sourceSize?: Size;
   sourceProvenance?: RasterSourceProvenance;
+  aiMade?: AiMade;
 }
 
 export interface GroupLayerOptions {
@@ -1432,6 +1438,7 @@ export function createRasterLayer({
   blendIf,
   sourceSize = { w: width, h: height },
   sourceProvenance,
+  aiMade,
 }: RasterLayerOptions): Layer {
   return {
     id,
@@ -1446,6 +1453,7 @@ export function createRasterLayer({
     sourceSize: { ...sourceSize },
     size: { w: width, h: height },
     ...(sourceProvenance ? { sourceProvenance } : {}),
+    ...(aiMade ? { aiMade } : {}),
     hasMask,
     maskEnabled,
     maskLinked,

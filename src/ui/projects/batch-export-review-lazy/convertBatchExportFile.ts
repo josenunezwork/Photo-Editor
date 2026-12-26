@@ -19,7 +19,7 @@ import {
   resolveBatchExportLongEdgePx,
   type BatchExportSettings,
 } from '@/lib/library/batchExportSettings';
-import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';
+import { loadProjectDocumentComposite, projectDocumentAiMark } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { projectExportOriginalSource, readProjectExportOriginalSource } from '@/ui/projects/projectEditExport';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
@@ -166,10 +166,12 @@ export async function exportConfiguredProjectPhotoDetailed(
   };
 
   let pixels: PixelBuffer | null = null;
+  let aiMade: EncodeOptions['aiMade'];
 
   // The reviewed project ref is the source witness. An open editor can contain edits or drafts outside that saved head.
   if (!original && ref.source.kind === 'snapshot') {
     pixels = await loadProjectDocumentComposite(ref.source.tileDocumentId);
+    aiMade = await projectDocumentAiMark(ref.source.tileDocumentId);
   } else {
     const sourceFile = original
       ? await readProjectExportOriginalSource(original).catch((error: unknown) => {
@@ -221,6 +223,7 @@ export async function exportConfiguredProjectPhotoDetailed(
         ...(settings.format === 'png' ? {} : { quality: quality / 100 }),
         ...(matte ? { matte, flattenAlpha: true } : {}),
         ...(fileMetadata ? { metadata: fileMetadata } : {}),
+        ...(aiMade ? { aiMade } : {}),
       },
       true,
       watch.signal,

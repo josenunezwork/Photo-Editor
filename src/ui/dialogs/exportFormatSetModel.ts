@@ -1,5 +1,6 @@
 import type { ExportMetadataPolicy } from '@/lib/export/exportFlowSettings';
 import type { ExportFormat } from '@/lib/export/exportFormats';
+import type { AiMade } from '@/model/Layer';
 import type { ExportScope } from '@/ui/canvas/CanvasActionsContext';
 import { exportMetadataHasValues, formatCarriesExportMetadata, type ExportMetadata } from '@/lib/export/metadata';
 import { printedPpi, type ExportPrint } from '@/lib/export/quickPresets';
@@ -30,6 +31,7 @@ export interface ExportFileDescriptor extends ExportDownloadTarget {
   readonly repeatLongEdge?: number;
   readonly squareSize?: number;
   readonly metadataPolicy?: ExportMetadataPolicy;
+  readonly aiMade?: AiMade;
   /** The name before it made room for a file already exported, and before one of several sizes got its suffix: what Last used
    *  remembers, so names do not grow and a later single file is not called `-1x`. */
   readonly askedFileName?: string;
@@ -51,6 +53,8 @@ export function exportDeliveryFormats(primary: ExportFormat, choice: ExportForma
 
 /** The dialog's output choices that decide what goes into every file, whatever its name and size. */
 export interface ExportFileChoices {
+  /** What the files say about AI; absent when they say nothing. */
+  aiMade?: AiMade;
   background: ExportBackground;
   bitDepth: 8 | 16;
   metadata: ExportMetadata;
@@ -71,6 +75,7 @@ export function exportFileSettings(
     ...(choices.squareSize !== undefined ? { squareSize: choices.squareSize } : {}),
     ...(choices.scope === 'document' && size.repeatLongEdge !== undefined ? { repeatLongEdge: size.repeatLongEdge } : {}),
     ...(choices.metadataPolicy ? { metadataPolicy: choices.metadataPolicy } : {}),
+    ...(choices.aiMade ? { aiMade: choices.aiMade } : {}),
     background, bitDepth: choices.bitDepth, format,
     metadata: formatCarriesExportMetadata(format) && exportMetadataHasValues(choices.metadata) ? choices.metadata : undefined,
     quality: exportFormatUsesQuality(format, background) ? choices.quality : undefined,

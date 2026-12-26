@@ -10,6 +10,7 @@ import {
   getNativePreviewOperationRaster,
   isNativeResolutionKeepExecution,
   issueLayerProgramFrameKeep,
+  renderLayerProgramPublication,
 } from './layerProgramKeep';
 import type { LayerProgramExecutionResult } from './layerProgramRunner';
 import { encodeGeneralImagePixels } from './pixels';
@@ -197,6 +198,25 @@ describe('layerProgramKeep', () => {
     // Outer padded corner lies outside the 16x16 source box.
     expect(warpedPre.mask?.[0]).toBe(0);
     expect(opRaster.adjustments![1]?.id).toBe('post-adj');
+  });
+
+  it('says which kept layer an image model painted: the patch above a look, or the picture under it', () => {
+    const size = { width: 16, height: 16 };
+    const place = { section: 'pre' as const, roi: { x: 2, y: 2, width: 4, height: 4 } };
+    const execution = (order: readonly string[]) => makeExecution({
+      traces: order.map(layerId => ({ layerId, section: 'pre' })) as unknown as LayerProgramExecutionResult['traces'],
+      retainedPatches: [{ ...place, layerId: 'painted', sourceSize: size, workingSource: null, detail: 'none',
+        patch: { width: 4, height: 4, data: makeSolidRgba(4, 4, [200, 10, 10]) }, alpha: new Uint8Array(16).fill(255), band: new Uint8Array(16) }],
+      retainedAdjustments: [{ ...place, layerId: 'look', name: 'Look', node: { type: 'exposure', params: { exposure: 0.3 } },
+        mask: new Uint8Array(256).fill(255), maskSize: size }],
+    });
+    const kept = (...order: string[]) => {
+      const { programSteps } = buildLayerProgramOperationRaster(execution(order), 0, null, undefined, new Set(['painted']));
+      const { baseAiMade, layers } = renderLayerProgramPublication({ ...size, data: makeSolidRgba(16, 16, [90, 100, 110]) }, programSteps!);
+      return { baseAiMade, layers: layers.map(item => item.kind === 'raster' && item.aiMade) };
+    };
+    expect(kept('look', 'painted')).toEqual({ baseAiMade: false, layers: [false, true] });
+    expect(kept('painted', 'look')).toEqual({ baseAiMade: true, layers: [false] });
   });
 
   it('rejects an unissued Keep receipt before reading its retained operations', () => {
