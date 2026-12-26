@@ -4,6 +4,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { noticesAreGathered, operationNotificationPolicy, saveFailedPolicy, saveOperation, saveRecoveredPolicy, saveStorageFullPolicy, shownEverywhere, type NotificationAction, type NotificationPolicy } from '@/lib/platform/notifications';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
+import { useSizeNews } from '@/lib/shell/anotherSizeState';
 import { provideSaveAll } from '@/lib/shell/saveAllPort';
 import type { Document } from '@/model/Document';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
@@ -164,10 +165,17 @@ async function claimLeaseInTurn(): Promise<symbol | null> {
   }
 }
 
+/** The project the photo lies in, while both are there. */
+async function projectWith(documentId: string): Promise<string | null> {
+  const link = getProjectDocumentLink(documentId);
+  return link && linkedProjectPhoto(await loadProjectStrict(link.projectId).catch(() => null), link) ? link.projectId : null;
+}
+
 async function savePhotoToNewProject({ document, photo: atSave, actions }: TakenPhoto, hasLease: boolean): Promise<boolean> {
   const operation = saveOperation(document.id, 'projects');
   const title = document.name.trim() || 'Untitled';
-  const reservation = reserveProjectName(title, useLibraryStore.getState().projects.map(project => project.name));
+  const sizes = document.sizeLink && await useSizeNews.getState().projectFor?.(document, projectWith), beside = sizes?.projectId;
+  const reservation = reserveProjectName(sizes?.name.trim() || title, useLibraryStore.getState().projects.map(project => project.name));
   try {
     if (!hasLease) throw new Error(COPY.saveBusy);
     const [{ discardFreshProjectDocumentSnapshotV1 }, linkage, { captureFittingLibraryThumbnail }] = await Promise.all([
@@ -189,18 +197,20 @@ async function savePhotoToNewProject({ document, photo: atSave, actions }: Taken
         thumbnail, source: { kind: 'snapshot', tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity },
         addedAt: Date.now(), revisionAtAdd: document.revision, storageBytes: saved.estimatedBytes,
       };
-      const project = await useLibraryStore.getState().createProject(reservation.name, [ref], reservation);
+      const library = useLibraryStore.getState();
+      if (beside) await library.addDocumentToProject(beside, ref);
+      const project = beside ? useLibraryStore.getState().projects.find(({ id }) => id === beside)! : await library.createProject(reservation.name, [ref], reservation);
       committed = true;
-      const stored = project.documents[0];
+      const stored = project.documents.find(({ id }) => id === ref.id) ?? project.documents[0];
       linkage.rememberProjectDocumentLink(document.id, linkage.projectDocumentLink(project.id, stored, document.revision, project.createdAt), false);
       linkage.recordProjectDocumentCommit(document, project, stored);
       const action = {
         label: COPY.viewProject,
         run: () => openProjectHub({ section: 'projects', projectId: project.id }),
       };
-      const recovered = saveRecoveredPolicy(document.id, operation);
-      if (recovered) actions.showToast(COPY.savedToProjects(project.name), 'success', action, undefined, recovered);
-      else actions.showToast(COPY.savedToProjects(project.name), 'success', action);
+      const recovered = saveRecoveredPolicy(document.id, operation), said = beside ? COPY.savedIn(project.name) : COPY.savedToProjects(project.name);
+      if (recovered) actions.showToast(said, 'success', action, undefined, recovered);
+      else actions.showToast(said, 'success', action);
       tellOf8BitProjectSave(document, actions.showToast);
       return true;
     } catch (error) {

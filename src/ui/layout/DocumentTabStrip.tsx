@@ -24,7 +24,6 @@ import { getProjectDocumentLink, linkedProjectPhoto, useProjectDocumentLinkStore
 
 import type { DocumentTabMenuVisit } from './DocumentTabMenu';
 import { DOCUMENT_TAB_STRIP_COPY } from './documentTabStripCopy';
-import { UpdateSizesButton } from './UpdateSizesButton';
 import { OPEN_DOCUMENTS_COPY } from './openDocumentsCopy';
 import { OpenDocumentsLoadBoundary, OpenDocumentsLoadFailureNotice } from './OpenDocumentsLoadBoundary';
 import { retryableSurface } from './LazySurfaceBoundary';
@@ -683,7 +682,7 @@ export function DocumentTabStrip() {
         </Tooltip>
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-0.5 px-1">
-        <UpdateSizesButton activeTabId={activeTabId} />
+        {sizeNews.UpdateButton ? <sizeNews.UpdateButton activeTabId={activeTabId} /> : null}
         <Tooltip content={OPEN_DOCUMENTS_COPY.open} side="bottom">
           <button aria-label={OPEN_DOCUMENTS_COPY.open} className={BUTTON_ICON}
             onClick={(event) => { rememberDialogOpener(event.currentTarget); recovery.dismiss(); openDocuments.showOpenDocuments(); }} type="button">

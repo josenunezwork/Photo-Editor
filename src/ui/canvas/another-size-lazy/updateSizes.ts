@@ -4,7 +4,7 @@ import { admitDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { linkHavingGiven, linkWithNews, newsFor, printMask, type PixelPrints, type SizeNews } from '@/lib/document/sizeNews';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { operationNotificationPolicy, shownEverywhere } from '@/lib/platform/notifications';
-import { askWhichSize, useSizeNews, useSizeQuestions, type SizeAnswers, type SizeQuestion } from '@/lib/shell/anotherSizeState';
+import { useSizeNews, useSizeQuestions, type SizeAnswers, type SizeQuestion } from '@/lib/shell/anotherSizeState';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { renderTextToPixels } from '@/lib/text/text';
 import { drawnOnPhoto } from '@/lib/vector/shapeSourcePlan';
@@ -35,9 +35,8 @@ const NOTICE_KEY = 'update-sizes';
 const LAYER_BYTES = 8, MASK_BYTES = 4;
 
 /** The open pictures that are sizes of the one on screen, itself included. */
-export function openSizes(): OpenSize[] {
+export function openSizes(family = useEditorStore.getState().document?.sizeLink?.family): OpenSize[] {
   const { activeTabId, tabs } = useDocumentTabsStore.getState(), shown = useEditorStore.getState().document;
-  const family = shown?.sizeLink?.family;
   if (!family) return [];
   const sizes = tabs.flatMap((tab) => {
     const isOpen = tab.id === activeTabId, document = isOpen ? shown : tab.session?.document;
@@ -279,6 +278,11 @@ async function update(renderer: Compositor, actions: NoticeActions, answers: Siz
   return [];
 }
 
+/** Null when the person changed their mind. */
+const askWhich = (asked: readonly SizeQuestion[]): Promise<SizeAnswers | null> => new Promise((resolve) => {
+  useSizeQuestions.setState({ asked, answer: (answers) => { useSizeQuestions.setState({ answer: null }); resolve(answers); } });
+});
+
 export async function updateSizes(actions: NoticeActions): Promise<void> {
   const port = shopReadyPort(), renderer = port?.renderer();
   if (!renderer || useSizeNews.getState().updating || useSizeQuestions.getState().answer) return;
@@ -289,6 +293,6 @@ export async function updateSizes(actions: NoticeActions): Promise<void> {
   if (busy || transitioning) { actions.showToast(COPY.wait, 'refused'); return; }
   const asked = await update(renderer, actions, null);
   // Nothing is held while the person thinks it over: the pictures are read again afterwards.
-  const answers = asked.length > 0 ? await askWhichSize(asked) : null;
+  const answers = asked.length > 0 ? await askWhich(asked) : null;
   if (answers) await update(renderer, actions, answers);
 }

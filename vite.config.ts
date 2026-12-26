@@ -924,6 +924,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // One frame around several layers: the store's edit and the geometry it reads, beside the layer and text code they call.
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/layerSetTransform.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/state/layerSetTransform.ts' },
+  { chunk: 'editor-core', match: 'exact', path: 'src/state/sharpLayerScale.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/state/textUniformScale.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/vector/rectCorners.ts' },
   // A shape's own box, for the store's edits and the options row; it measures shapes with editor-core's vector code.
