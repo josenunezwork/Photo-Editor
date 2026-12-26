@@ -371,6 +371,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   // Runs once a healing stroke has ended. Until it is stored a stroke keeps what its dabs made of it.
   'menu-rare-heal-scratch': [
     'src/lib/fill/smoothFill.ts',
+    'src/tools/paint/healAlong.ts',
     'src/tools/paint/healScratch.ts',
     'src/tools/paint/healShade.ts',
     'src/tools/paint/healStain.ts',
@@ -585,7 +586,7 @@ export const IMAGE_FILE_HEADER_SOURCE_PATHS = Object.freeze([
  */
 export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/programWarmupRequest.ts',
-  'src/lib/shell/addLightState.ts',
+  'src/lib/shell/addLightState.ts', 'src/ui/canvas/hand/handCanvasPort.ts',
   'src/lib/shell/skyMoodState.ts', 'src/lib/shell/turnIntoShapesState.ts',
   'src/lib/shell/smoothSkinRequest.ts',
   'src/engine/blendModes.ts',
@@ -612,7 +613,7 @@ export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'agent-ask-context',
   'agent-ask-replay',
   'agent-ask-export',
-  'agent-ask-surfaces',
+  'agent-ask-surfaces', 'agent-ask-hand', 'agent-hand',
   'agent-preparation-shared',
   'agent-pixel-math',
   'agent-set-pixels',
