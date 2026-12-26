@@ -1,34 +1,32 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 
 import type { Compositor } from '@/engine/Compositor';
-import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import type { SpeckFind } from '@/lib/specks/findSpecks';
 import { leastSpeckScore, USUAL_SPECK_AMOUNT } from '@/lib/specks/speckAmount';
 import { planSpeckPatches } from '@/lib/specks/speckPatches';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
-import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { closeFindSpecks } from '@/ui/canvas/findSpecksState';
 import { hidePointerReadout, placeBesidePointer } from '@/ui/canvas/hooks/pointerReadout';
 import {
-  chooseFindOverlayTarget,
+  commitFindOverlayPatches,
+  FindOverlayBar,
   layerPixelsAreEmpty,
+  panOverlayPointIntoView,
   readLayerPixelsSrgb,
   shouldPassFindOverlayKey,
   useFindOverlayFocus,
+  useFindOverlayTarget,
   type FindOverlayTarget,
 } from '@/ui/canvas/pixelOps/findOverlayLayer';
 import { healReadableLayer } from '@/ui/canvas/pixelOps/healTurnedLayer';
 import type { WholeLayerPixelOpRun } from '@/ui/canvas/pixelOps/wholeLayerPixelOpRun';
-import { BusyMark } from '@/ui/primitives/BusyMark';
-import { Slider } from '@/ui/primitives/Slider';
-import { commitCleanedSpecks, type CleanedPatch } from './commitCleanedSpecks';
+import type { CleanedPatch } from './commitCleanedSpecks';
 import { FIND_SPECKS_COPY as COPY } from './findSpecksCopy';
 import { areaIsInReach, speckAt, speckIsInReach, speckRingPath } from './speckRings';
 import { fillSpecks, searchForSpecks } from './speckWorkerHost';
 
-const BUTTON_CLASS = 'btn focus-ring mo-press inline-flex h-7 items-center rounded border border-transparent px-2.5 text-[12px] font-medium ';
 const LOUPE_PX = 132;
 
 export interface FindSpecksProps {
@@ -65,14 +63,8 @@ function hideMasked(finds: readonly SpeckFind[], compositor: Compositor, layer: 
 
 /** Healing ▸ Find Specks: rings every speck of dust on the photo and cleans them in one step. */
 export function FindSpecks(props: FindSpecksProps) {
-  const [target] = useState(() => chooseFindOverlayTarget(props.editIsActive, COPY));
-  const [openedWith] = useState(() => useEditorStore.getState().activeTool);
-  const document = useEditorStore((state) => state.document);
-  const activeTool = useEditorStore((state) => state.activeTool);
-  // Undo, another command, another tab or another tool ends it: the rings belong to a photo that is gone.
-  const current = (typeof target === 'string' || document === target.document) && activeTool === openedWith;
-  useEffect(() => { if (!current) closeFindSpecks(); }, [current]);
-  return current ? <FindSpecksOverlay {...props} target={target} /> : null;
+  const target = useFindOverlayTarget(props.editIsActive, COPY, closeFindSpecks);
+  return target !== null ? <FindSpecksOverlay {...props} target={target} /> : null;
 }
 
 function FindSpecksOverlay({
@@ -188,28 +180,16 @@ function FindSpecksOverlay({
         return [{ plan, before, after }];
       });
       if (patches.length === 0) { giveUp(COPY.notCleaned); return; }
-      // No await from here to History: the photo checked is the photo written.
-      const live = useEditorStore.getState();
-      if (live.document !== target.document || live.resourceBridge !== target.bridge || compositorRef.current !== compositor || editIsActive()) {
-        showToast(COPY.changed, 'info');
-        closeFindSpecks();
-        return;
-      }
-      live.assertDocumentMutationAuthority(undefined);
-      let witness: ReturnType<typeof commitLayerTileCommand> = null;
-      commitCleanedSpecks(patches, {
-        bridge: target.bridge, layerId: target.layer.id, size,
-        read: (rect) => compositor.readLayerRegionPixelsSrgb(readable, rect),
-        commit: (diff) => {
-          witness = commitLayerTileCommand(COPY.history, target.layer.id, diff, { consumesFreshCanvas: true });
-          return witness !== null;
-        },
-      });
-      dirtyRef.current = true;
       // A mark with nothing opaque round it had to stay; the notice counts only what went.
       const cleaned = kept.filter(({ x, y }) => patches.some(({ plan: { rect } }) => x >= rect.x && x < rect.x + rect.w && y >= rect.y && y < rect.y + rect.h));
-      showDocumentEditSuccess(showToast, COPY.done(cleaned.length), witness);
-      closeFindSpecks();
+      commitFindOverlayPatches(
+        patches.map(({ plan, before, after }) => ({ rect: plan.rect, mask: plan.mask, before, after })),
+        {
+          target, compositor, compositorRef, dirtyRef, editIsActive, commitLayerTileCommand, showToast,
+          tileSize: 64, historyLabel: COPY.history, changedCopy: COPY.changed, doneCopy: COPY.done(cleaned.length),
+          onDone: closeFindSpecks, onAbortClose: closeFindSpecks,
+        },
+      );
     } catch {
       dirtyRef.current = true;
       if (!controller.signal.aborted) giveUp(COPY.notCleaned);
@@ -246,17 +226,8 @@ function FindSpecksOverlay({
 
   const step = (by: number) => {
     if (!layer || shown.length === 0) return;
-    const from = pointed ? shown.indexOf(pointed) : by > 0 ? -1 : 0;
-    const find = shown[(from + by + shown.length) % shown.length]!;
-    const at = sourceToDocumentPoint(layer, find);
-    const box = overlayRef.current?.getBoundingClientRect();
-    let x = viewport.panX + at.x * viewport.zoom, y = viewport.panY + at.y * viewport.zoom;
-    if (box && (x < 24 || y < 24 || x > box.width - 24 || y > box.height - 24)) {
-      const panX = viewport.panX + box.width / 2 - x, panY = viewport.panY + box.height / 2 - y;
-      useEditorStore.getState().setViewport({ panX, panY });
-      x = box.width / 2; y = box.height / 2;
-    }
-    point(find, { x, y });
+    const find = shown[((pointed ? shown.indexOf(pointed) : by > 0 ? -1 : 0) + by + shown.length) % shown.length]!;
+    point(find, panOverlayPointIntoView(layer, find, overlayRef.current));
   };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const command = event.metaKey || event.ctrlKey;
@@ -321,35 +292,26 @@ function FindSpecksOverlay({
           <span className="w-32 text-center">{pointed && leftOut.has(pointed) ? COPY.take : COPY.leave}</span>
         </div>
       </div>
-      <div className={barClassName} data-find-specks="bar" onKeyDown={onKeyDown} onPointerDown={(event) => event.stopPropagation()}>
-        <div className="flex min-h-7 flex-auto items-center gap-2 rounded bg-input px-2 text-[12px]">
-          {busy ? <BusyMark progress={phase.kind === 'cleaning' ? phase.fraction : null} /> : null}
-          <span className="numeric min-w-[4.5rem] text-primary" role="status">
-            {status}
-            {ready && out > 0 ? <span className="text-secondary">{` · ${COPY.leftOut(out)}`}</span> : null}
-            {ready && pointed ? <span className="sr-only">{COPY.at(shown.indexOf(pointed) + 1, shown.length, !leftOut.has(pointed))}</span> : null}
-          </span>
-          {ready && finds.length > 0 ? (
-            <span className="flex items-center gap-2 text-secondary">
-              <span aria-hidden="true">{COPY.few}</span>
-              <span className="w-32"><Slider defaultValue={USUAL_SPECK_AMOUNT} label={COPY.slider} max={100} min={0} onChange={(next) => { point(null); setAmount(next); }}
-                tooltip={COPY.sliderTooltip} value={amount} valueText={COPY.found(shown.length)} /></span>
-              <span aria-hidden="true">{COPY.many}</span>
-            </span>
-          ) : null}
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <button className={BUTTON_CLASS + 'btn-quiet bg-button-fill text-primary hover:bg-button-fill-hover'} onClick={stop} type="button">
-            {COPY.cancel}
-          </button>
-          {ready && finds.length > 0 || phase.kind === 'cleaning' ? (
-            <button className={BUTTON_CLASS + 'btn-solid numeric bg-action text-on-action hover:bg-action-hover disabled:opacity-dim'} disabled={!ready || kept.length === 0} onClick={() => void clean()} type="button">
-              {COPY.clean(kept.length)}
-            </button>
-          ) : null}
-        </div>
-        {ready && busyAreas > 0 ? <p className="w-full px-2 pb-1 text-[11px] leading-4 text-secondary">{COPY.busyAreas(busyAreas)}</p> : null}
-      </div>
+      <FindOverlayBar
+        actionDisabled={!ready || kept.length === 0}
+        actionLabel={(ready && finds.length > 0) || phase.kind === 'cleaning' ? COPY.clean(kept.length) : null}
+        busy={busy}
+        cancelLabel={COPY.cancel}
+        className={barClassName}
+        dataAttr="data-find-specks"
+        footer={ready && busyAreas > 0 ? <p className="w-full px-2 pb-1 text-[11px] leading-4 text-secondary">{COPY.busyAreas(busyAreas)}</p> : null}
+        leftOutText={ready && out > 0 ? COPY.leftOut(out) : null}
+        onAction={() => void clean()}
+        onCancel={stop}
+        onKeyDown={onKeyDown}
+        progress={phase.kind === 'cleaning' ? phase.fraction : null}
+        slider={ready && finds.length > 0 ? {
+          defaultValue: USUAL_SPECK_AMOUNT, high: COPY.many, label: COPY.slider, low: COPY.few,
+          onChange: (next) => { point(null); setAmount(next); }, tooltip: COPY.sliderTooltip, value: amount, valueText: COPY.found(shown.length),
+        } : null}
+        srStatus={ready && pointed ? COPY.at(shown.indexOf(pointed) + 1, shown.length, !leftOut.has(pointed)) : null}
+        status={status}
+      />
     </>
   );
 }

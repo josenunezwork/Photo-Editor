@@ -1,94 +1,28 @@
+import type { CableFind, CablePoint, CableSearch } from '@/lib/cables/findCables';
 import type { CableHealPatch } from '@/lib/cables/removeCables';
-import type { CableFind, CablePoint, CableSearch } from '@/lib/cables/types';
-
+import type { HealRect } from '@/tools/paint/healRect';
+import { runOverlayWorker } from '@/ui/canvas/pixelOps/findOverlayLayer';
 import FindCablesWorker from './findCables.worker?worker';
-import type {
-  CableSelectionMaskTransfer,
-  CableWorkerRequest,
-  CableWorkerResponse,
-  ManualSnapChunkTransfer,
-} from './cableWorkerProtocol';
 
-type Reply<K extends CableWorkerResponse['kind']> = Extract<CableWorkerResponse, { kind: K }>;
+export interface CableSelectionMaskTransfer { readonly rect: HealRect; readonly alpha: ArrayBuffer }
+export interface ManualSnapChunkTransfer { readonly rect: HealRect; readonly pixels: ArrayBuffer; readonly points: readonly CablePoint[] }
+export type CableWorkerRequest =
+  | { readonly kind: 'find'; readonly width: number; readonly height: number; readonly pixels: ArrayBuffer }
+  | { readonly kind: 'snap'; readonly id: string; readonly layerWidth: number; readonly layerHeight: number; readonly reachPx: number; readonly roughFallback: readonly CablePoint[]; readonly chunks: readonly ManualSnapChunkTransfer[] }
+  | { readonly kind: 'remove'; readonly width: number; readonly height: number; readonly pixels: ArrayBuffer; readonly cables: readonly CableFind[]; readonly selectionMask: CableSelectionMaskTransfer | null };
+export type CableWorkerResponse =
+  | { readonly kind: 'found'; readonly search: CableSearch }
+  | { readonly kind: 'snapped'; readonly find: CableFind | null }
+  | { readonly kind: 'progress'; readonly fraction: number }
+  | { readonly kind: 'removed'; readonly patches: readonly CableHealPatch[] }
+  | { readonly kind: 'failed' };
 
-/**
- * Runs one cable search, manual stroke snap, or removal in a dedicated worker. Aborting terminates
- * the worker immediately so cancelling releases pixel buffers and stops CPU work at once.
- */
-function askCableWorker<K extends 'found' | 'snapped' | 'removed'>(
-  request: CableWorkerRequest,
-  answer: K,
-  transfers: Transferable[],
-  signal: AbortSignal,
-  onProgress?: (fraction: number) => void,
-): Promise<Reply<K> | null> {
-  if (signal.aborted) return Promise.resolve(null);
-  return new Promise((resolve, reject) => {
-    const worker = new FindCablesWorker();
-    const settle = (finish: () => void) => {
-      signal.removeEventListener('abort', stop);
-      worker.terminate();
-      finish();
-    };
-    const stop = () => settle(() => resolve(null));
-    const fail = () => settle(() => reject(new Error('The cable finder worker did not finish.')));
-    signal.addEventListener('abort', stop, { once: true });
-    worker.onerror = fail;
-    worker.onmessageerror = fail;
-    worker.onmessage = (event: MessageEvent<CableWorkerResponse>) => {
-      const reply = event.data;
-      if (reply.kind === 'progress') onProgress?.(reply.fraction);
-      else if (reply.kind === answer) settle(() => resolve(reply as Reply<K>));
-      else fail();
-    };
-    worker.postMessage(request, transfers);
-  });
-}
+const ask = <K extends 'found' | 'snapped' | 'removed'>(req: CableWorkerRequest, answer: K, transfers: Transferable[], signal: AbortSignal, onProgress?: (f: number) => void) =>
+  runOverlayWorker<CableWorkerRequest, CableWorkerResponse, K>(() => new FindCablesWorker(), req, answer, transfers, signal, 'The cable finder worker did not finish.', onProgress);
 
-export async function searchForCables(
-  width: number,
-  height: number,
-  pixels: ArrayBuffer,
-  signal: AbortSignal,
-): Promise<CableSearch | null> {
-  return (await askCableWorker({ kind: 'find', width, height, pixels }, 'found', [pixels], signal))?.search ?? null;
-}
-
-export async function snapManualCableInWorker(
-  id: string,
-  layerWidth: number,
-  layerHeight: number,
-  reachPx: number,
-  roughFallback: readonly CablePoint[],
-  chunks: readonly ManualSnapChunkTransfer[],
-  signal: AbortSignal,
-): Promise<CableFind | null> {
-  const transfers: Transferable[] = chunks.map((chunk) => chunk.pixels);
-  const reply = await askCableWorker(
-    { kind: 'snap', id, layerWidth, layerHeight, reachPx, roughFallback, chunks },
-    'snapped',
-    transfers,
-    signal,
-  );
-  return reply?.find ?? null;
-}
-
-export async function removeFoundCables(
-  width: number,
-  height: number,
-  pixels: ArrayBuffer,
-  cables: readonly CableFind[],
-  selectionMask: CableSelectionMaskTransfer | null,
-  signal: AbortSignal,
-  onProgress: (fraction: number) => void,
-): Promise<readonly CableHealPatch[] | null> {
-  const transfers: Transferable[] = [pixels];
-  if (selectionMask) transfers.push(selectionMask.alpha);
-  return (await askCableWorker(
-    { kind: 'remove', width, height, pixels, cables, selectionMask },
-    'removed',
-    transfers,
-    signal,
-    onProgress,
-  ))?.patches ?? null;
-}
+export const searchForCables = async (width: number, height: number, pixels: ArrayBuffer, signal: AbortSignal) =>
+  (await ask({ kind: 'find', width, height, pixels }, 'found', [pixels], signal))?.search ?? null;
+export const snapManualCableInWorker = async (id: string, layerWidth: number, layerHeight: number, reachPx: number, roughFallback: readonly CablePoint[], chunks: readonly ManualSnapChunkTransfer[], signal: AbortSignal) =>
+  (await ask({ kind: 'snap', id, layerWidth, layerHeight, reachPx, roughFallback, chunks }, 'snapped', chunks.map((c) => c.pixels), signal))?.find ?? null;
+export const removeFoundCables = async (width: number, height: number, pixels: ArrayBuffer, cables: readonly CableFind[], selectionMask: CableSelectionMaskTransfer | null, signal: AbortSignal, onProgress: (f: number) => void) =>
+  (await ask({ kind: 'remove', width, height, pixels, cables, selectionMask }, 'removed', selectionMask ? [pixels, selectionMask.alpha] : [pixels], signal, onProgress))?.patches ?? null;

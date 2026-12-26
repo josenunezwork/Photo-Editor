@@ -1,116 +1,90 @@
 import type { Compositor } from '@/engine/Compositor';
-import type { CableFind, CablePoint } from '@/lib/cables/types';
+import { leastCableScore, USUAL_CABLE_CERTAINTY } from '@/lib/cables/cableCertainty';
+import type { CableFind, CablePoint } from '@/lib/cables/findCables';
 import { prepareSourceToDocumentPoint, tryDocumentToSourcePoint } from '@/lib/layer/layerTransform';
 import type { Document as EditorDocument } from '@/model/Document';
-import type { Layer } from '@/model/Layer';
-import { layerSourceSize } from '@/model/Layer';
+import { layerSourceSize, type Layer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
 import type { Point } from '@/model/types';
+import { useEditorStore } from '@/state/editorStore';
+import { openFindCables } from '@/ui/canvas/findSpecksState';
 import { selectionValue } from '@/ui/canvas/pixelOps/coverage';
+import { chooseFindOverlayTarget, layerPixelsAreEmpty, readLayerPixelsSrgb } from '@/ui/canvas/pixelOps/findOverlayLayer';
+import { searchForCables } from './cableWorkerHost';
 
-/** Hit-test reach in screen pixels so a thin 2px cable is easy to click at fit zoom. */
-const HIT_REACH_PX = 9;
+const cables = (n: number) => (n === 1 ? '1 cable' : `${n.toLocaleString('en-US')} cables`);
 
-const layerPixelsPerScreen = (layer: Layer, zoom: number) => layerSourceSize(layer).w / Math.max(1, layer.size.w) / Math.max(0.05, zoom);
+export const FIND_CABLES_COPY = {
+  history: 'Remove cables and wires', looking: 'Looking for cables and wires…', removing: 'Removing…', found: cables,
+  leftOut: (n: number) => `${n.toLocaleString('en-US')} left out`,
+  none: (sel: boolean) => (sel ? 'No cables found in the selection' : 'No cables found — drag along one to add it'),
+  slider: 'How sure', sure: 'Sure', more: 'More', remove: 'Remove', cancel: 'Cancel',
+  sliderTooltip: 'Sure keeps only the plainest cables. More includes fainter lines too, and may pick up other thin edges.',
+  instructions: 'Cables and wires found on the photo. Click a line to leave it out, drag along a missed one to add it, Arrow keys step between lines, Delete leaves one out, Enter removes the rest, Escape closes.',
+  leave: 'Click to leave out', take: 'Click to remove too',
+  at: (i: number, n: number, kept: boolean) => `Cable ${i.toString()} of ${n.toString()}, ${kept ? 'will be removed' : 'left out'}`,
+  done: (n: number) => `Removed ${cables(n)}`,
+  hidden: 'This layer is hidden. Show it to look for cables and wires.',
+  empty: 'This layer is empty. Select the photo’s layer to look for cables and wires.',
+  busy: 'Finish the current edit first, then look for cables and wires.',
+  unreadable: 'The photo could not be read. Try again.',
+  failed: 'Looking for cables and wires did not finish. Your photo is unchanged. Try again.',
+  changed: 'The photo changed, so nothing was removed. Look for cables and wires again.',
+  notRemoved: 'The cables could not be removed. Your photo is unchanged. Try again.',
+  outsideSelection: 'Draw inside the selection, or clear the selection first.',
+} as const;
 
-/** SVG polyline path in document coordinates for a cable find, wherever its layer is placed or rotated. */
 export function cableSvgPath(points: readonly CablePoint[], layer: Layer): string {
   if (points.length < 2) return '';
-  const toDocument = prepareSourceToDocumentPoint(layer);
-  const at = { x: 0, y: 0 };
-  const parts: string[] = [];
-  for (const pt of points) {
-    if (!toDocument(pt.x, pt.y, at)) continue;
-    parts.push(`${at.x.toFixed(2)} ${at.y.toFixed(2)}`);
-  }
+  const toDoc = prepareSourceToDocumentPoint(layer), at = { x: 0, y: 0 }, parts: string[] = [];
+  for (const pt of points) if (toDoc(pt.x, pt.y, at)) parts.push(`${at.x.toFixed(2)} ${at.y.toFixed(2)}`);
   return parts.length >= 2 ? `M${parts.join('L')}` : '';
 }
 
-function distToSegment(p: Point, a: CablePoint, b: CablePoint): number {
-  const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
-  const t = l2 > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
-  return Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
-}
-
-/** Index of the cable nearest to a document point within clickable reach, or -1 for none. */
 export function cableAt(finds: readonly CableFind[], point: Point, layer: Layer, zoom: number): number {
   const at = tryDocumentToSourcePoint(layer, point);
   if (!at) return -1;
-  const baseReach = HIT_REACH_PX * layerPixelsPerScreen(layer, zoom);
-  let nearest = -1;
-  let best = Infinity;
+  const baseReach = 9 * (layerSourceSize(layer).w / Math.max(1, layer.size.w) / Math.max(0.05, zoom));
+  let nearest = -1, best = Infinity;
   finds.forEach((find, index) => {
-    const reach = Math.max(baseReach, find.width * 0.65 + 4);
     let minD = Infinity;
     for (let i = 1; i < find.points.length; i += 1) {
-      const d = distToSegment(at, find.points[i - 1]!, find.points[i]!);
-      if (d < minD) minD = d;
+      const a = find.points[i - 1]!, b = find.points[i]!, dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+      const t = l2 > 0 ? Math.max(0, Math.min(1, ((at.x - a.x) * dx + (at.y - a.y) * dy) / l2)) : 0;
+      minD = Math.min(minD, Math.hypot(at.x - (a.x + dx * t), at.y - (a.y + dy * t)));
     }
-    if (minD <= reach && minD < best) {
-      best = minD;
-      nearest = index;
-    }
+    if (minD <= Math.max(baseReach, find.width * 0.65 + 4) && minD < best) { best = minD; nearest = index; }
   });
   return nearest;
 }
 
-/** Whether a cable lies mostly inside the canvas and, when there is a selection, overlaps the selection. */
-export function cableIsInReach(
-  find: CableFind,
-  layer: Layer,
-  canvas: { readonly width: number; readonly height: number },
-  selection: Selection | null,
-): boolean {
-  const toDocument = prepareSourceToDocumentPoint(layer);
-  const at = { x: 0, y: 0 };
-  let inside = 0;
-  for (const pt of find.points) {
-    if (!toDocument(pt.x, pt.y, at)) continue;
-    if (at.x < 0 || at.y < 0 || at.x >= canvas.width || at.y >= canvas.height) continue;
-    if (selectionValue(selection, at.x, at.y) >= 0.5) inside += 1;
-  }
-  return find.points.length > 0 && inside >= Math.max(2, Math.floor(find.points.length * 0.25));
-}
-
-/** Whether at least one point of a hand-drawn stroke falls inside an active selection. */
-export function strokeTouchesSelection(
-  points: readonly CablePoint[],
-  layer: Layer,
-  selection: Selection | null,
-): boolean {
+export function strokeTouchesSelection(points: readonly CablePoint[], layer: Layer, selection: Selection | null): boolean {
   if (!selection?.bounds) return true;
-  const toDocument = prepareSourceToDocumentPoint(layer);
-  const at = { x: 0, y: 0 };
-  for (const pt of points) {
-    if (!toDocument(pt.x, pt.y, at)) continue;
-    if (selectionValue(selection, at.x, at.y) >= 0.5) return true;
-  }
-  return false;
+  const toDoc = prepareSourceToDocumentPoint(layer), at = { x: 0, y: 0 };
+  return points.some((pt) => toDoc(pt.x, pt.y, at) && selectionValue(selection, at.x, at.y) >= 0.5);
 }
 
-/** Filters cables to those inside the canvas/selection and not hidden under an active layer mask (shared by FindCables and Ask). */
-export function filterVisibleCables(
-  finds: readonly CableFind[],
-  compositor: Compositor,
-  layer: Layer,
-  document: EditorDocument,
-): readonly CableFind[] {
-  const inReach = finds.filter((find) => cableIsInReach(find, layer, document, document.selection ?? null));
+export function filterVisibleCables(finds: readonly CableFind[], compositor: Compositor, layer: Layer, document: EditorDocument): readonly CableFind[] {
+  const toDoc = prepareSourceToDocumentPoint(layer), at = { x: 0, y: 0 }, sel = document.selection ?? null;
+  const inReach = finds.filter((f) => f.points.filter((pt) => toDoc(pt.x, pt.y, at) && at.x >= 0 && at.y >= 0 && at.x < document.width && at.y < document.height && selectionValue(sel, at.x, at.y) >= 0.5).length >= Math.max(2, Math.floor(f.points.length * 0.25)));
   const sample = layer.hasMask && layer.maskEnabled ? compositor.captureEffectiveMaskSample(layer, 1024) : null;
   if (!sample) return inReach;
   const { w, h } = layerSourceSize(layer);
-  return inReach.filter((find) => {
-    let visible = 0;
-    for (const pt of find.points) {
-      const u = Math.min(sample.width - 1, Math.max(0, Math.floor((pt.x / w) * sample.width)));
-      const v = Math.min(sample.height - 1, Math.max(0, Math.floor((pt.y / h) * sample.height)));
-      if (sample.data[(v * sample.width + u) * 4]! >= 128) visible += 1;
-    }
-    return visible >= Math.max(2, Math.floor(find.points.length * 0.25));
-  });
+  return inReach.filter((f) => f.points.filter((pt) => sample.data[(Math.min(sample.height - 1, Math.max(0, Math.floor((pt.y / h) * sample.height))) * sample.width + Math.min(sample.width - 1, Math.max(0, Math.floor((pt.x / w) * sample.width)))) * 4]! >= 128).length >= Math.max(2, Math.floor(f.points.length * 0.25)));
 }
 
-/** Representative midpoint of a cable in layer coordinates (used for keyboard pan-into-view). */
-export function cableMidpoint(find: CableFind): CablePoint {
-  return find.points[find.points.length >> 1] ?? find.points[0] ?? { x: 0, y: 0 };
+export const cableMidpoint = (find: CableFind): CablePoint => find.points[find.points.length >> 1] ?? find.points[0] ?? { x: 0, y: 0 };
+
+export async function probeAndOpenFindCables(compositor: Compositor | null, editIsActive: () => boolean, signal: AbortSignal): Promise<{ readonly count: number } | null> {
+  if (!compositor || signal.aborted) return null;
+  const target = chooseFindOverlayTarget(editIsActive, FIND_CABLES_COPY);
+  if (typeof target === 'string') return null;
+  const { document, layer } = target, pixels = await readLayerPixelsSrgb(compositor, layer, signal);
+  if (!pixels || signal.aborted || layerPixelsAreEmpty(pixels)) return null;
+  const { w, h } = layerSourceSize(layer), search = await searchForCables(w, h, pixels.buffer, signal);
+  if (!search || signal.aborted || useEditorStore.getState().document !== document || editIsActive()) return null;
+  const visible = filterVisibleCables(search.finds, compositor, layer, document).filter((f) => f.score >= leastCableScore(USUAL_CABLE_CERTAINTY));
+  if (visible.length === 0) return { count: 0 };
+  openFindCables({ documentId: document.id, layerId: layer.id, search });
+  return { count: visible.length };
 }

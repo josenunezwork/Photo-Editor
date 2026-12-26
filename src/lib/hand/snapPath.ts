@@ -12,8 +12,6 @@ export interface SnapOptions {
   readonly closed?: boolean;
   /** How far, in photo pixels, the exact place may lie from the rough line. */
   readonly reach?: number;
-  /** Distance in photo pixels between sampled stations along the line (default 2). */
-  readonly station?: number;
 }
 
 export interface SnappedPath {
@@ -112,11 +110,8 @@ const STATION = 2, SIDE = 5;
 interface Band { readonly stations: HandPoint[]; readonly normals: HandPoint[]; readonly colors: Float32Array; readonly n: number; readonly k: number; readonly middle: number }
 
 /** Colors across the rough line: `k` samples one pixel apart along each station's normal. */
-function bandOf(photo: HandPhoto, line: readonly HandPoint[], closed: boolean, half: number, station = STATION): Band {
-  const step = Math.max(1, station);
-  const stations = evenPoints(line, step, closed);
-  const normals = normalsOf(stations, closed, Math.min(6, Math.max(2, Math.round(12 / step))));
-  const n = stations.length, k = half * 2 + 1;
+function bandOf(photo: HandPhoto, line: readonly HandPoint[], closed: boolean, half: number): Band {
+  const stations = evenPoints(line, STATION, closed), normals = normalsOf(stations, closed, 6), n = stations.length, k = half * 2 + 1;
   const colors = new Float32Array(n * k * 3);
   for (let i = 0; i < n; i++) for (let o = 0; o < k; o++) eyeColor(photo, stations[i]!.x + normals[i]!.x * (o - half), stations[i]!.y + normals[i]!.y * (o - half), colors, (i * k + o) * 3);
   return { stations, normals, colors, n, k, middle: half };
@@ -153,7 +148,7 @@ const between = (before: number, best: number, after: number): number => {
 /** The edge of a thing near a roughly drawn outline. */
 export function snapToEdge(photo: HandPhoto, rough: readonly HandPoint[], options: SnapOptions = {}): SnappedPath {
   const closed = options.closed ?? false, reach = Math.max(2, Math.round(options.reach ?? 12));
-  const half = reach + SIDE + 6, band = bandOf(photo, rough, closed, half, options.station), { n, k } = band;
+  const half = reach + SIDE + 6, band = bandOf(photo, rough, closed, half), { n, k } = band;
   if (n < 4) return { points: [...rough], moved: 0, sure: 0 };
   const colors = calmAlong(band.colors, n, k, closed);
   // What each side looks like hereabouts: the median-like mean of the samples just past the reach, over a stretch of line.
@@ -201,8 +196,7 @@ export function snapToEdge(photo: HandPhoto, rough: readonly HandPoint[], option
 /** The middle of a thin line (cable, wire, crack, hair) near a roughly drawn one, and how wide it is there. */
 export function snapToLine(photo: HandPhoto, rough: readonly HandPoint[], options: SnapOptions & { readonly widest?: number } = {}): SnappedLine {
   const closed = options.closed ?? false, reach = Math.max(2, Math.round(options.reach ?? 12)), widest = Math.max(2, Math.round(options.widest ?? 24));
-  const step = Math.max(1, options.station ?? STATION);
-  const half = reach + widest + 4, band = bandOf(photo, rough, closed, half, step), { n, k } = band;
+  const half = reach + widest + 4, band = bandOf(photo, rough, closed, half), { n, k } = band;
   if (n < 4) return { points: [...rough], widths: rough.map(() => 1), moved: 0, sure: 0 };
   const colors = calmAlong(band.colors, n, k, closed), sums = new Float64Array((k + 1) * 3);
   const widths: number[] = [];
@@ -248,8 +242,7 @@ export function snapToLine(photo: HandPhoto, rough: readonly HandPoint[], option
   const { points, moved } = placed(band, shifted, (i, o) => between(at(i, o - start - 1), at(i, o - start), at(i, o - start + 1)));
   const raw = Array.from(way, (p, i) => wide[i * places + p]!);
   // A crossing or a glint changes the width at one place only: the middle one of the neighbourhood is the line's own.
-  const halfWin = Math.min(8, Math.max(3, Math.round(16 / step)));
-  const own = raw.map((_, i) => { const around = []; for (let w = -halfWin; w <= halfWin; w++) around.push(raw[closed ? (i + w + n) % n : Math.min(n - 1, Math.max(0, i + w))]!); return around.sort((a, b) => a - b)[halfWin]!; });
+  const own = raw.map((_, i) => { const around = []; for (let w = -8; w <= 8; w++) around.push(raw[closed ? (i + w + n) % n : Math.min(n - 1, Math.max(0, i + w))]!); return around.sort((a, b) => a - b)[8]!; });
   return { points: calmLine(points, closed, 3), widths: own, moved, sure: clear / n };
 }
 

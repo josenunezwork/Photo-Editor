@@ -2,13 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import { isCableRemovalRequest } from '@/lib/command/cableRemovalRequest';
 import { useEditorStore } from '@/state/editorStore';
-import { closeFindCables, openFindCables } from '@/ui/canvas/findCablesState';
-import { closeFindSpecks, getActiveFindOverlay, openFindSpecks } from '@/ui/canvas/findSpecksState';
+import { closeFindCables, closeFindSpecks, getActiveFindOverlay, openFindCables, openFindSpecks } from '@/ui/canvas/findSpecksState';
 import { leastCableScore, USUAL_CABLE_CERTAINTY } from './cableCertainty';
-import { findCables } from './findCables';
+import { findCables, snapManualCable, snapManualCableChunks, type CableImage, type CablePoint } from './findCables';
 import { removeCables, type CableHealPatch } from './removeCables';
-import { snapManualCable, snapManualCableChunks } from './snapManualCable';
-import type { CableImage, CablePoint } from './types';
 
 function makeImage(width: number, height: number, fill: (x: number, y: number) => [number, number, number]): CableImage {
   const data = new Uint8Array(width * height * 4);
@@ -232,7 +229,7 @@ describe('Find Cables and Wires', () => {
     expect(Math.abs(snapped!.points[snapped!.points.length >> 1]!.y - 100)).toBeLessThan(2.5);
 
     const chunked = snapManualCableChunks(
-      [{ rect: { x: 0, y: 0, w: W, h: H }, data: new Uint8Array(photo.data), points: rough, trimStartPx: 0, trimEndPx: 0 }],
+      [{ rect: { x: 0, y: 0, w: W, h: H }, data: new Uint8Array(photo.data), points: rough }],
       { width: W, height: H },
       rough,
       'manual-2',

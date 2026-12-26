@@ -1,76 +1,23 @@
-import { findCables } from '@/lib/cables/findCables';
+import { findCables, snapManualCableChunks } from '@/lib/cables/findCables';
 import { removeCables } from '@/lib/cables/removeCables';
-import { snapManualCableChunks } from '@/lib/cables/snapManualCable';
 import { loadTextureFillWasm } from '@/lib/fill/textureFillWasm';
+import type { CableWorkerRequest, CableWorkerResponse } from './cableWorkerHost';
 
-import type { CableWorkerRequest, CableWorkerResponse } from './cableWorkerProtocol';
+const scope = self as unknown as { onmessage: ((e: MessageEvent<CableWorkerRequest>) => void) | null; postMessage: (m: CableWorkerResponse, t?: Transferable[]) => void };
 
-const scope = self as unknown as {
-  onmessage: ((event: MessageEvent<CableWorkerRequest>) => void) | null;
-  postMessage: (message: CableWorkerResponse, transfer?: Transferable[]) => void;
-};
-
-scope.onmessage = async (event) => {
-  const request = event.data;
+scope.onmessage = async ({ data: req }) => {
   try {
-    if (request.kind === 'find') {
-      const { width, height } = request;
-      scope.postMessage({ kind: 'found', search: findCables({ width, height, data: new Uint8Array(request.pixels) }) });
+    if (req.kind === 'find') { scope.postMessage({ kind: 'found', search: findCables({ width: req.width, height: req.height, data: new Uint8Array(req.pixels) }) }); return; }
+    if (req.kind === 'snap') {
+      scope.postMessage({ kind: 'snapped', find: snapManualCableChunks(req.chunks.map((c) => ({ rect: c.rect, data: new Uint8Array(c.pixels), points: c.points })), { width: req.layerWidth, height: req.layerHeight }, req.roughFallback, req.id, req.reachPx) });
       return;
     }
-    if (request.kind === 'snap') {
-      const find = snapManualCableChunks(
-        request.chunks.map((chunk) => ({
-          rect: chunk.rect,
-          data: new Uint8Array(chunk.pixels),
-          points: chunk.points,
-          trimStartPx: chunk.trimStartPx,
-          trimEndPx: chunk.trimEndPx,
-        })),
-        { width: request.layerWidth, height: request.layerHeight },
-        request.roughFallback,
-        request.id,
-        request.reachPx,
-      );
-      scope.postMessage({ kind: 'snapped', find });
-      return;
-    }
-    const { width, height, cables } = request;
-    const native = await loadTextureFillWasm();
-    const selRect = request.selectionMask?.rect ?? null;
-    const selAlpha = request.selectionMask ? new Uint8Array(request.selectionMask.alpha) : null;
-    const controller = new AbortController();
-    const patches = await removeCables(
-      { width, height, data: new Uint8Array(request.pixels) },
-      cables,
-      {
-        signal: controller.signal,
-        native,
-        inPlace: true,
-        onProgress: (fraction) => scope.postMessage({ kind: 'progress', fraction }),
-        ...(selRect && selAlpha ? {
-          strengthAt: (x: number, y: number) => {
-            const lx = x - selRect.x, ly = y - selRect.y;
-            if (lx < 0 || ly < 0 || lx >= selRect.w || ly >= selRect.h) return 0;
-            return (selAlpha[ly * selRect.w + lx] ?? 0) / 255;
-          },
-        } : {}),
-      },
-    );
-    if (!patches) {
-      scope.postMessage({ kind: 'failed' });
-      return;
-    }
-    const transfers: Transferable[] = [];
-    for (const patch of patches) {
-      transfers.push(
-        patch.mask.buffer as ArrayBuffer,
-        patch.before.buffer as ArrayBuffer,
-        patch.after.buffer as ArrayBuffer,
-      );
-    }
-    scope.postMessage({ kind: 'removed', patches }, transfers);
-  } catch {
-    scope.postMessage({ kind: 'failed' });
-  }
+    const native = await loadTextureFillWasm(), sr = req.selectionMask?.rect ?? null, sa = req.selectionMask ? new Uint8Array(req.selectionMask.alpha) : null;
+    const patches = await removeCables({ width: req.width, height: req.height, data: new Uint8Array(req.pixels) }, req.cables, {
+      signal: new AbortController().signal, native, inPlace: true, onProgress: (fraction) => scope.postMessage({ kind: 'progress', fraction }),
+      ...(sr && sa ? { strengthAt: (x: number, y: number) => (x < sr.x || y < sr.y || x >= sr.x + sr.w || y >= sr.y + sr.h ? 0 : (sa[(y - sr.y) * sr.w + x - sr.x] ?? 0) / 255) } : {}),
+    });
+    if (!patches) { scope.postMessage({ kind: 'failed' }); return; }
+    scope.postMessage({ kind: 'removed', patches }, patches.flatMap((p) => [p.mask.buffer as ArrayBuffer, p.before.buffer as ArrayBuffer, p.after.buffer as ArrayBuffer]));
+  } catch { scope.postMessage({ kind: 'failed' }); }
 };
