@@ -492,9 +492,10 @@ function createStrokeSourceGuarded<T>(
   }
   try {
     return { ok: true, value: create() };
-  } catch {
+  } catch (error) {
     useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
-    if (compositor.isContextLost?.() === true) showToast?.(paintStrokeCopy.displayUnavailable, 'info');
+    if (compositor.isContextLost?.() !== true) throw error;
+    showToast?.(paintStrokeCopy.displayUnavailable, 'info');
     return { ok: false };
   }
 }
