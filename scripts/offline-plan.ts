@@ -88,6 +88,8 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'worker-lazy/skyMask.worker.js': background('Select Sky and Sky'),
   'worker-lazy/traceShapes.worker.js': background('Turn into Shapes'),
   'worker-lazy/combineGroupPhotos.worker.js': background('Combine Group Photos'),
+  'worker-lazy/photoMosaic.worker.js': background('Photo Mosaic'),
+  'worker-lazy/printRender.worker.js': background('Print and print-shop PDFs'),
   'worker-lazy/movingPictureEncode.worker.js': background('Export Moving Picture'),
   'worker-lazy/hidePrivateDetails.worker.js': background('Hide Private Details'),
   'worker-lazy/panorama.worker.js': background('Join into a Panorama'),
@@ -122,7 +124,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'layer-naming-lazy/*': background('naming layers'),
   // Its two methods' code is `menu-rare-photographic-merge`. Merge Down, Merge Layers, Stamp and Flatten need none of this.
   'layer-photographic-merge-lazy/*': background('Exposure Fusion and Focus Stack'),
-  'worker-lazy/multiLayerMerge.worker.js': background('Exposure Fusion and Focus Stack'),
+  'worker-lazy/multiLayerMerge.worker.js': background('Exposure Fusion, Focus Stack, Take People Away, Less Noise, and Line Up Photos'),
   'worker-lazy/detailUpscale.worker.js': background('Image Size Detail'),
   'clear-history-lazy/*': background('clearing History'),
   'history-return-lazy/*': background('returning to an earlier History state'),
@@ -167,6 +169,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'worker-lazy/projectMethodResultMeasure.worker.js': background('measuring Method results'),
   // Without it a run in a hidden window renews its lease on the page's slowed timer, as it did before this worker.
   'worker-lazy/steadyTimer.worker.js': background('keeping a project run on time while its window is hidden'),
+  'worker-lazy/similarShots.worker.js': background('grouping similar shots'),
   'design-grammar-lazy/*': background('Designer Team'),
   'design-council-lazy/*': background('Designer Team'),
   'design-evaluators-lazy/*': background('Designer Team'),
@@ -193,6 +196,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'segmentation-lazy/projectPhotoPrepObject.worker.js': onlineOnce(SEGMENTATION_MODEL),
   'segmentation-lazy/local-upscale.js': onlineOnce('on-device upscaling (its model needs the 2.8 MB runtime)'),
   'worker-lazy/subjectCutout.worker.js': onlineOnce(SEGMENTATION_MODEL),
+  'worker-lazy/hand.worker.js': onlineOnce('Ask working with the brushes; Ask needs a connection anyway'),
   'worker-lazy/upscale.worker.js': onlineOnce('on-device upscaling (its model needs the 2.8 MB runtime)'),
   // Not in the background with the rest of its root: 275 kB that only people who shoot RAW ever need.
   'heic-lazy/raw_decoder.wasm': onlineOnce('opening camera RAW photos'),

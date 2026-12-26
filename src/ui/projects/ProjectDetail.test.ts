@@ -118,7 +118,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     // defect, and no rendered assertion can see the difference once the store
     // is seeded by hand.
     expect(PROJECT_DETAIL_SOURCE).toMatch(
-      /const ordered = grid\.scope\.groupByProduct && groupedOrderRef\.current\?\.length === visibleDocuments\.length\s*\? groupedOrderRef\.current : visibleDocuments;/u,
+      /const ordered = \(grid\.scope\.groupByProduct \|\| grid\.scope\.groupSimilarShots\) && groupedOrderRef\.current\?\.length === visibleDocuments\.length\s*\? groupedOrderRef\.current : visibleDocuments;/u,
     );
     expect(PROJECT_DETAIL_SOURCE).toContain('openCull(project.id, 0, ordered.map(ref => ref.id), true, ');
     expect(PROJECT_DETAIL_SOURCE).not.toContain('openCull(project.id, 0)');

@@ -8,7 +8,9 @@ import * as g from './index';
  */
 export const COMMAND_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.file.new': g.NewCanvas,
+  'editor.file.new-from-design': g.NewFromDesign,
   'editor.file.new-from-photos': g.NewFromPhotos,
+  'editor.file.new-photo-mosaic': g.NewPhotoMosaic,
   'editor.file.join-panorama': g.Panorama,
   'editor.file.open': g.OpenPhoto,
   'editor.file.open-folder': g.ImportFolder,
@@ -52,6 +54,7 @@ export const COMMAND_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.image.auto-color': g.AutoColor,
   'editor.image.auto-white-balance': g.AutoWhiteBalance,
   'editor.image.make-shop-ready': g.ShopReady,
+  'editor.image.screenshot': g.ScreenshotFrame,
   'editor.image.add-light': g.Lighten,
   'editor.image.sky': g.SelectSky,
   'editor.image.same-in-another-size': g.ImageSizes,

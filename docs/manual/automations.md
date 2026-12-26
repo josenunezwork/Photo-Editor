@@ -44,7 +44,8 @@ Open the project and choose **Project options ▸ Run Automation…**.
 
 If you already made the edit without recording, choose **Save These Steps…** in History, pick the first and the last step,
 and give them a name. In a project, **Project options ▸ Apply Recorded Steps…** then repeats them. This one saves a new
-version of each photo as it runs, so try it on a few photos first. The earlier version of each photo stays.
+version of each photo as it runs, so try it on a few photos first. The earlier version of each photo stays. Recorded steps
+carry a copy of any Look they use, so they still work if that Look is later edited, deleted or moved to another device.
 
 ## Repeat it on a folder, from the command line
 
@@ -67,3 +68,17 @@ that came out clean, and a `report.json` that names every photo that did not, wi
 The command ends with `0` when every photo came out, `2` when some were held, and `1` when nothing ran because a file, a
 folder or an option was wrong. The same input always gives the same files. Use a file that the app saved; others are
 refused.
+
+## Retouch one photo by hand, from the command line
+
+To let a terminal AI program do brush work on a single photo file (PNG, JPEG, WebP or TIFF) without opening the app:
+
+```sh
+npm --silent run hand -- guide
+npm --silent run hand -- look photo.jpg --box 600,400,1000,800 --at 900,700
+npm --silent run hand -- play photo.jpg plan.json --out edited.jpg --sheet
+npm --silent run hand -- adjust edited.jpg --stroke 1 --strength 0.7 --sheet
+```
+
+The untouched photo and every stroke stay in `edited.jpg.hand.json` beside the output so later rounds replay cleanly from
+the original, keeping its size, color profile and camera data. Each plan belongs to one photo at a time.

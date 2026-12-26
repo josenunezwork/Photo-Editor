@@ -160,6 +160,11 @@ function mountWithWorker(
   const deferHeavyWork = vi.fn<LayerMergeActionsPorts['deferHeavyWork']>(async (_label, work) => {
     await work();
   });
+  const setBusyLabel = vi.fn();
+  let currentCancellable: { cancel: () => void; label: string; owner: object } | null = null;
+  const setCancellableBusyWork = vi.fn<NonNullable<LayerMergeActionsPorts['setCancellableBusyWork']>>((next) => {
+    currentCancellable = typeof next === 'function' ? next(currentCancellable) : next;
+  });
   const reviewedWorkIsAvailable = vi.fn(() => true);
 
   const rendered = renderHook(() => useLayerMergeActions({
@@ -169,6 +174,8 @@ function mountWithWorker(
     deferHeavyWork,
     multiLayerMergeWorkerHost: host,
     reviewedWorkIsAvailable,
+    setBusyLabel,
+    setCancellableBusyWork,
     showToast,
   }));
 
@@ -181,6 +188,8 @@ function mountWithWorker(
       isCurrent: vi.fn(() => true),
       onExecuting: vi.fn(() => true),
       onPublishing: vi.fn(() => true),
+      onProgress: vi.fn(),
+      onCancelReady: vi.fn(),
     };
   };
 
@@ -193,6 +202,9 @@ function mountWithWorker(
     showToast,
     commitCompletedDocumentResourceCommand,
     deferHeavyWork,
+    setBusyLabel,
+    setCancellableBusyWork,
+    getCancellable: () => currentCancellable,
     reviewedWorkIsAvailable,
     captureReviewed,
   };
@@ -395,6 +407,37 @@ describe('useLayerMergeActions worker execution, fences, cancel and supersede', 
     expect(fixture.workers[0]!.terminated).toBe(true);
     expect(fixture.commitCompletedDocumentResourceCommand).not.toHaveBeenCalled();
     expect(fixture.showToast).not.toHaveBeenCalled();
+  });
+
+  it('wires worker progress and Cancel to setBusyLabel/setCancellableBusyWork and reviewed callbacks', async () => {
+    let postedRequest: MultiLayerMergeWorkerRequest | null = null;
+    let resolvePosted!: () => void;
+    const postedReady = new Promise<void>((resolve) => { resolvePosted = resolve; });
+    const fixture = mountWithWorker(makeDoc(8, 6, 3), (_worker, request) => {
+      postedRequest = request;
+      resolvePosted();
+    });
+
+    const pending = fixture.actions.runMultiLayerMerge('exposure-fusion');
+    await postedReady;
+    expect(fixture.getCancellable()).not.toBeNull();
+
+    fixture.workers[0]!.reply({
+      kind: 'progress',
+      identity: postedRequest!.identity,
+      fraction: 0.42,
+      step: 'Lining up shot 2 of 3…',
+    });
+    expect(fixture.setBusyLabel).toHaveBeenCalledWith('Lining up shot 2 of 3… (42%)');
+    expect(fixture.getCancellable()?.label).toBe('Lining up shot 2 of 3… (42%)');
+
+    fixture.getCancellable()!.cancel();
+    await pending;
+
+    expect(fixture.workers[0]!.terminated).toBe(true);
+    expect(fixture.getCancellable()).toBeNull();
+    expect(fixture.commitCompletedDocumentResourceCommand).not.toHaveBeenCalled();
+    expect(fixture.showToast.mock.calls.some(([, level]) => level === 'error')).toBe(false);
   });
 });
 

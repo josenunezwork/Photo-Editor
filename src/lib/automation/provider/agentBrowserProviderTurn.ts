@@ -44,7 +44,7 @@ import {
   OPENAI_AUTOMATION_DEFAULT_MODEL,
   openAiNodeResponder,
 } from './openaiNodeTransport';
-import { GEMINI_AGENT_RUN_MODEL } from './providerDefaults';
+import { GEMINI_AGENT_RUN_MODEL, type GeminiThinkingLevel } from './providerDefaults';
 import type { AutomationProvider } from './providerModelSelection';
 import type { OpenAiResponsesRequest } from './responsesProtocol';
 
@@ -299,6 +299,8 @@ export interface AgentBrowserProviderResponderOptionsV1 {
   readonly fetcher?: typeof fetch;
   readonly provider: AgentBrowserProviderV1;
   readonly signal?: AbortSignal;
+  /** How long Gemini thinks before it answers; an Agent Run's level when left out. */
+  readonly thinkingLevel?: GeminiThinkingLevel;
 }
 
 export interface AgentBrowserProviderResponderHandleV1 {
@@ -322,10 +324,11 @@ export interface AgentBrowserProviderResponderHandleV1 {
 function vendorResponder(
   provider: AgentBrowserProviderV1,
   transport: { apiKey: string; fetcher: typeof fetch; signal?: AbortSignal },
+  thinkingLevel: GeminiThinkingLevel,
 ): (request: OpenAiResponsesRequest) => Promise<unknown> {
   switch (provider) {
     case 'gemini':
-      return geminiNodeResponder({ ...transport, thinkingLevel: AGENT_BROWSER_GEMINI_THINKING_LEVEL });
+      return geminiNodeResponder({ ...transport, thinkingLevel });
     case 'openai':
       return openAiNodeResponder(transport);
     default: {
@@ -355,7 +358,7 @@ export function createAgentBrowserProviderResponderV1(
     apiKey: resolveBrowserProviderKey(options.apiKey),
     fetcher: probedFetcher(probe, options.fetcher),
     signal: options.signal,
-  });
+  }, options.thinkingLevel ?? AGENT_BROWSER_GEMINI_THINKING_LEVEL);
   return Object.freeze({
     // Only Gemini retains continuation state, but a caller that dispatches by
     // union should not have to know which vendor that is — the same reasoning

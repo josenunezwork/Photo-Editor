@@ -1,3 +1,4 @@
+import { isDirectPictureService } from '@/lib/automation/generalImage/directPicture';
 import type { GeneralImageImageRouteBlocker, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { generalImageServiceAvailability } from '@/automationRuntime/generalImage/generalImageServiceAvailability';
 import { readImageRouteBlocker, regionalImageCallCeilingMicros } from '@/automationRuntime/generalImage/imageRouteAvailability';
@@ -46,7 +47,8 @@ export function readGeneralImageRouteOfferBlocker(input: GeneralImageRouteOfferI
   return readImageRouteBlocker({
     imageService: service,
     serviceAvailability: generalImageServiceAvailability({
-      runtimeReady: worker.runtime === 'ready',
+      // One picture from the photo and the words needs only the service, not the planner's workspace.
+      runtimeReady: worker.runtime === 'ready' || worker.directPicture === true && isDirectPictureService(service),
       priceCeiling: service ? regionalImageCallCeilingMicros(service) : null,
       providerBlocked: worker.imageProviderRefusal !== undefined,
       assignmentAllowance: allowance,
