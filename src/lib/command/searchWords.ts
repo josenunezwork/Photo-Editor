@@ -42,6 +42,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Filter > Gaussian Blur', 'Tools > Blur / Sharpen Brush'], ['make blurry', 'make photo blurry', 'blurrier', 'more blurry', 'softer', 'too sharp']],
   [['Tools > Blur / Sharpen Brush', 'Filter > Pixelize'], ['blur face', 'blur faces', 'hide face', 'blur part']],
   [['Image > Dehaze'], ['remove haze', 'remove fog', 'less hazy', 'less foggy', 'hazy', 'foggy', 'too hazy']],
+  [['Image > Add Light'], ['add light', 'lamp', 'relight', 'fill light', 'brighten corner', 'dark corner', 'face in shade', 'backlit', 'against the window', 'studio light']],
   [['Filter > Film Grain'], ['add grain', 'more grain', 'grainier']],
   [['Image > Canvas Size'], [
     'bigger canvas', 'larger canvas', 'smaller canvas', 'wider canvas', 'taller canvas', 'increase canvas', 'increase canvas size', 'extend canvas', 'expand canvas', 'enlarge canvas',

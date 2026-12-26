@@ -484,6 +484,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.help.about-gimpshop-web': { tier: 'reviewed-local', rationale: 'Local informational dialog; the harness has no view verb.' },
   'editor.help.keyboard-shortcuts': { tier: 'reviewed-local', rationale: 'Local informational dialog; the harness has no view verb.' },
   'editor.image.adaptive-equalize-clahe': { tier: 'agent-run', rationale: 'Provider-safe photo action adaptive-equalize, reachable through apply_recipe.' },
+  'editor.image.add-light': { tier: 'reviewed-local', rationale: 'The person drags and shapes movable lights live on the photo before keeping the editable light group.' },
   'editor.image.auto-color': { tier: 'reviewed-local', rationale: 'One-shot store command with no typed tool and no effect-node equivalent.' },
   'editor.image.auto-contrast': { tier: 'reviewed-local', rationale: 'One-shot store command with no typed tool and no effect-node equivalent.' },
   'editor.image.auto-levels': { tier: 'reviewed-local', rationale: 'One-shot store command with no typed tool and no effect-node equivalent.' },

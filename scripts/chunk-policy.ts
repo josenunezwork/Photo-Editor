@@ -361,6 +361,14 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/hooks/matchColorLook.ts',
     'src/ui/canvas/overlay/MatchColorDialog.tsx',
   ],
+  'menu-rare-add-light': [
+    'src/lib/light/addLightPlan.ts',
+    'src/lib/light/lightField.ts',
+    'src/lib/light/lightFieldWorkerClient.ts',
+    'src/ui/canvas/light-lazy/AddLightDialog.tsx',
+    'src/ui/canvas/light-lazy/LightCanvasOverlay.tsx',
+    'src/ui/canvas/light-lazy/addLightCopy.ts',
+  ],
   'menu-rare-find-specks': [
     'src/lib/specks/speckAmount.ts',
     'src/lib/specks/speckPatches.ts',
@@ -593,6 +601,7 @@ export const IMAGE_FILE_HEADER_SOURCE_PATHS = Object.freeze([
  */
 export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/programWarmupRequest.ts',
+  'src/lib/shell/addLightState.ts',
   'src/lib/shell/smoothSkinRequest.ts',
   'src/engine/blendModes.ts',
   'src/engine/gl/rasterTileRects.ts',
@@ -741,6 +750,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/model/SavedSelection.ts',
   'src/model/Selection.ts',
   'src/model/VectorContent.ts',
+  'src/model/AddedLight.ts',
   'src/model/projectColorTags.ts',
   'src/model/toolRegistry.ts',
   'src/state/documentTabsStore.ts',

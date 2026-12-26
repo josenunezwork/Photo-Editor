@@ -157,6 +157,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Help', id: 'editor.help.about-gimpshop-web', requiresConfirmation: false, requiresInput: true, sideEffect: 'view', title: `About ${APP_NAME}` },
   { group: 'Help', id: 'editor.help.keyboard-shortcuts', requiresConfirmation: false, requiresInput: true, sideEffect: 'view', title: 'Keyboard Shortcuts' },
   { group: 'Image', id: 'editor.image.adaptive-equalize-clahe', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Adaptive Equalize (CLAHE)' },
+  { group: 'Image', id: 'editor.image.add-light', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Add Light' },
   { group: 'Image', id: 'editor.image.auto-color', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Auto Color' },
   { group: 'Image', id: 'editor.image.auto-contrast', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Auto Contrast' },
   { group: 'Image', id: 'editor.image.auto-levels', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Auto Levels' },

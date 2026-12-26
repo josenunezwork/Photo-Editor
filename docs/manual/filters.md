@@ -37,6 +37,7 @@ photo filters always work on the whole layer, and their window says so.
 | Skin that looks rested, with its pores | **Filter ▸ Blur ▸ Smooth Skin** |
 | Dust and small scratches | **Edit ▸ Find Specks…** ([how](painting.md#take-something-away)) |
 | Less haze in the distance | **Dehaze…** |
+| Light on a dark corner or shaded face | **Add Light…** — drag up to three soft lights on the photo; Keep makes an editable group you can open again later |
 | A photo that is bright on one side and dark on the other | **Even Out Lighting…** |
 | More detail in flat, gray places | **Local Contrast…** |
 | Smooth surfaces with sharp edges | **Surface Blur…** or **Edge-Preserving Smooth…** |
