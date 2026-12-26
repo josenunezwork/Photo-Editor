@@ -1,3 +1,4 @@
+import { noteDeletedHandle } from './keptGlState';
 import { TextureRefusedError } from './textureRefusedError';
 
 export interface TextureOptions {
@@ -179,6 +180,7 @@ export class Texture {
   destroy(): void {
     this.advanceStorageMutationGeneration();
     this.#gl.deleteTexture(this.handle);
+    noteDeletedHandle(this.handle);
   }
 
   private advanceStorageMutationGeneration(): void {
