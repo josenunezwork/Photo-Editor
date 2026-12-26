@@ -146,7 +146,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   sourceLabel: 'Photo source',
   sourceEdited: 'Saved project appearance',
   sourceOriginals: 'Linked originals where available',
-  savedAppearanceHelp: 'Exports saved copies; originals stay unchanged. Drafts stay out.',
+  savedAppearanceHelp: 'Exports saved copies. Originals stay unchanged, and drafts stay out.',
   unsavedPhotos: (count: number) => `${countNoun(count, 'photo')} with unsaved edits`,
   originalFallback: (count: number) => count === 1
     ? '1 photo has no linked original and will use its saved project copy.'

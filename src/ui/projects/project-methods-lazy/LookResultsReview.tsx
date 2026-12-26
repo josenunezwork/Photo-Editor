@@ -2198,7 +2198,7 @@ function ReviewJob({ jobId, project, fixKinds = NO_FIX_KINDS, actions, footerHos
   // The footer's right group is More, Proof Sheet, Close and the one forward action; the rest of what a state adds lives in More.
   // One undone photo does not take Export's seat: Keep Again leads only once nothing kept is left to export.
   const exportKeptPrimary = terminal && !showKeepAllReady && keptIds.length > 0 && Boolean(onExportKept);
-  const doneIsPrimary = terminal && !showKeepAllReady && !showKeepAgain && !exportKeptPrimary;
+  const doneIsPrimary = terminal && !showKeepAllReady && !showKeepAgain && !exportKeptPrimary && !(job && (paused || resumeStopped) && runControlMode);
   // Export Kept Photos… arrives in Keep All Ready's seat when a Keep ends: held under the pointer that pressed Keep, as the band's Export is.
   const exportKeptHeld = useExportHeldUnderPointer(exportKeptPrimary ? 'export' : showKeepAllReady || showKeepAgain ? 'keep-ready' : undefined);
   // Run in Background gives its seat to Keep All Ready when the run ends; a late press on it must not keep or export.

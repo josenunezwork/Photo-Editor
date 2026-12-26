@@ -1,7 +1,7 @@
 import * as refinement from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applySubjectAlpha, cutoutMarketplaceInput, needsSourceCutout, retainMarketplaceInput, MarketplaceSubjectNotFound, keepMarketplaceBackground } from './sourceCutout';
-import { COPY } from './marketplaceBatchCopy';
+import { COPY, SKIP_LABELS } from './marketplaceBatchCopy';
 import type { LoadedInput, MarketplaceInputItem, MarketplaceInputRoute } from './marketplaceRun';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { embedPngExportMetadata, fileMetadata } from '@/lib/export/metadata';
@@ -117,7 +117,7 @@ it('refuses oversized JPEG headers before allocating decoded pixels', async () =
 });
 it('maps a mid-scan JPEG decode failure to the undecodable skip reason', async () => {
   vi.stubGlobal('createImageBitmap', vi.fn(async () => { throw new DOMException('truncated', 'EncodingError'); }));
-  await expect(cutoutMarketplaceInput(item(jpegInput(200, 200)), new AbortController().signal, vi.fn())).rejects.toThrow('This image could not be opened.');
+  await expect(cutoutMarketplaceInput(item(jpegInput(200, 200)), new AbortController().signal, vi.fn())).rejects.toThrow(SKIP_LABELS.undecodable);
 });
 it.each([true, false])('decodes an admitted JPEG and closes its bitmap (context=%s)', async available => {
   const close = vi.fn();

@@ -2112,7 +2112,7 @@ export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedI
         {noSpareSample ? <p className="text-[12px] text-primary" id="project-method-no-spare-sample" role="status">
           {COPY.noSpareSample}{back === 'samples' ? ` ${COPY.noSpareSampleFixedLook}` : ''}
         </p> : null}
-        {sampleCheckStatus ? <p className="text-[12px] text-secondary" data-project-method-sample-readiness="true" role="status">{sampleCheckStatus}</p> : null}
+        {sampleCheckStatus && !allChosenChecked ? <p className="text-[12px] text-secondary" data-project-method-sample-readiness="true" role="status">{sampleCheckStatus}</p> : null}
         {trialProgress !== null ? <div className="flex flex-wrap items-center gap-2">
           <p className="text-[12px] text-primary" data-project-method-sample-progress="true" role="status">{COPY.trying(trialProgress, samples.length)}</p>
           <StepProgressBar done={trialProgress} label={COPY.trying(trialProgress, samples.length)} total={samples.length} />

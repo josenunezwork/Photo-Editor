@@ -381,6 +381,15 @@ it('keeps Run disabled when all added photos are skipped without needing cutout,
   await waitFor(() => expect(screen.queryByRole('button', { name: COPY.cutoutRetry })).toBeNull());
   expect(screen.getByRole('button', { name: COPY.run(0) }).hasAttribute('disabled')).toBe(true);
   expect(screen.getByText(COPY.noReadyPhotos)).toBeTruthy();
+  const ready = { id: 'ready', name: 'ready.png', path: 'ready.png', origin: 'file' as const, load: vi.fn(), identity: 'test' };
+  vi.mocked(prepareMarketplaceInput).mockResolvedValueOnce({ item: ready, route: { route: 'local' }, size: undefined });
+  vi.mocked(runMarketplaceBatchInBrowser).mockResolvedValueOnce({
+    ...stubResult(),
+    skipped: [{ item: truncated, reason: 'jpeg' }],
+  });
+  await addFile('ready.png');
+  fireEvent.click(screen.getByRole('button', { name: COPY.run(1) }));
+  await screen.findByText(`trunc.jpg: ${COPY.skipped} — ${SKIP_LABELS.undecodable}`);
 });
 
 it('attempts later files after a failed cutout and retries only the failures', async () => {

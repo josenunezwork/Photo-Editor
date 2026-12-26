@@ -32,7 +32,7 @@ export const RULE_HELP: Readonly<Record<RuleId, string>> = {
 };
 export const SKIP_LABELS: Readonly<Record<MarketplaceSkipReason, string>> = {
   changed: 'This source changed after intake. Remove it and add it again.',
-  opaque: 'This photo needs its background removed first.', jpeg: 'This photo needs its background removed first.', 'colour-managed': 'This PNG has a color profile. Only PNGs without one can be processed.', 'high-bit-depth': '16-bit PNGs can’t be processed.', undecodable: 'This image could not be opened.', 'too-large': 'This image is too large to process on this device.', unavailable: 'This image can’t be reached, or permission was refused.',
+  opaque: 'This photo needs its background removed first.', jpeg: 'This photo needs its background removed first.', 'colour-managed': 'This PNG has a color profile. Only PNGs without one can be processed.', 'high-bit-depth': '16-bit PNGs can’t be processed.', undecodable: 'This photo could not be opened.', 'too-large': 'This photo is too large to process on this device.', unavailable: 'This photo can’t be reached, or permission was refused.',
 };
 export const SHADOW_LABELS: Readonly<Record<ShadowPresetId, string>> = { none: 'No shadow', 'contact-soft': 'Soft contact', 'contact-firm': 'Firm contact', 'drop-soft': 'Soft drop' };
 export const COPY = {
@@ -46,7 +46,7 @@ export const COPY = {
   cutoutFirst: (n: number) => n === 1 ? 'Cut out the photo before running.' : 'Cut out the photos before running.',
   cutoutLoading: 'Getting the cutout tool ready…',
   cutoutWorking: (name: string) => `Cutting out “${name}”…`,
-  cutoutReady: 'Inspect this cutout before running. You can cancel if it misses the subject.',
+  cutoutReady: 'Check this cutout before running, or remove it if it misses.',
   cutoutPreview: (name: string) => `Cutout source for “${name}”`,
   cutoutDetails: `Uses the same on-device tool as ${arrowText('Select', 'Subject')} and on-device plain-background product cutout. The first use downloads about 26 MB. Inspect each cutout preview before running.`,
   cutoutFailed: 'The cutout could not be prepared. Try again or cancel and use a manually cut-out image.',

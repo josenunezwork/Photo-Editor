@@ -39,6 +39,8 @@ describe('marketplace browser run', () => {
     const preparedBig = await prepareMarketplaceInput(big, new AbortController().signal);
     expect(preparedBig.route).toEqual({ route: 'skip', reason: 'too-large' });
     expect(preparedBig.size).toEqual({ width: 6000, height: 4000 });
+    const runResult = await runMarketplaceBatchInBrowser([broken, big], options, {}, control());
+    expect(runResult.skipped.map(s => [s.item.id, s.reason])).toEqual([['broken', 'undecodable'], ['big', 'too-large']]);
   });
   it('renders fixtures and validates the downloadable report', async () => {
     const start = performance.now(); const result = await runMarketplaceBatchInBrowser([item('cutout-disk.png', pixels(1200,1200,true)), item('tiny-dot.png', pixels(400,400,false))], options, {}, control());

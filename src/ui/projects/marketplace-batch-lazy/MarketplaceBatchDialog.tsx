@@ -78,7 +78,10 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
   const stop = useRef<HTMLButtonElement>(null), results = useRef<HTMLHeadingElement>(null);
   const finishingFocus = useRef<Element | null>(null);
   useLayoutEffect(() => {
-    if (result && finishingFocus.current && (document.activeElement === finishingFocus.current || document.activeElement === document.body)) results.current?.focus();
+    if (result) {
+      results.current?.scrollIntoView?.({ block: 'start' });
+      if (finishingFocus.current && (document.activeElement === finishingFocus.current || document.activeElement === document.body)) results.current?.focus();
+    }
     finishingFocus.current = null;
   }, [result]);
   const itemList = useRef<HTMLUListElement>(null), addInput = useRef<HTMLInputElement>(null), removedAt = useRef<number | null>(null);
@@ -128,7 +131,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
                   : null;
             setItems(old => old.map(current => current.item.id === entry.item.id ? {
               ...current,
-              cutoutError: reason,
+              cutoutError: terminalSkip ? undefined : reason,
               ...(terminalSkip ? { route: { route: 'skip' as const, reason: terminalSkip } } : {}),
             } : current));
           }
@@ -220,12 +223,16 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
     try {
       const next = await runMarketplaceBatchInBrowser(sources, { profileIds: profiles, walmartMin: minimum, shadow }, {}, { signal: abort.current.signal, progress: (done, total, current) => { setProgress(COPY.progress(done, total, current)); setDoneCount(done); } });
       if (!mounted.current) return;
+      const terminalSkips = new Map(items.flatMap(entry => entry.route.route === 'skip' && !needsSourceCutout(entry.route) ? [[entry.item.id, entry.route.reason] as const] : []));
+      const resolved = next.skipped.some(skip => skip.reason === 'jpeg' && terminalSkips.has(skip.item.id))
+        ? { ...next, skipped: next.skipped.map(skip => skip.reason === 'jpeg' && terminalSkips.has(skip.item.id) ? { ...skip, reason: terminalSkips.get(skip.item.id)! } : skip) }
+        : next;
       setItems(old => old.map(entry => {
-        const skipped = next.skipped.find(skip => skip.item.id === entry.item.id);
+        const skipped = resolved.skipped.find(skip => skip.item.id === entry.item.id);
         const saved = captured.get(entry.item.id);
         return saved && skipped && needsSourceCutout({ route: 'skip', reason: skipped.reason }) ? { ...entry, item: retainMarketplaceInput(entry.item, saved), captured: true, route: { route: 'skip', reason: skipped.reason } } : entry;
       }));
-      finishingFocus.current = document.activeElement === stop.current ? stop.current : null; setResult(next); setState(next.stopped ? 'stopped' : 'done');
+      finishingFocus.current = document.activeElement === stop.current ? stop.current : null; setResult(resolved); setState(resolved.stopped ? 'stopped' : 'done');
     }
     catch { setError(COPY.runFailed); setState('idle'); }
   }
