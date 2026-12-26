@@ -5,6 +5,14 @@ import { renderVectorToPixels } from '@/lib/vector/vector';
 import { createId, layerSourceSize, type Layer } from '@/model/Layer';
 import type { LayerResourceBridge } from './layerResourceBridge';
 
+/** What the canvas can do with text that has to be drawn again at another size. Without a canvas it is nothing. */
+export function textRedrawAbilities(bridge: LayerResourceBridge | null): Readonly<{ rendered: boolean; allowMasked: boolean }> {
+  return {
+    rendered: Boolean(bridge?.replaceLayerPixelsChecked || bridge?.installLayerPixelsChecked),
+    allowMasked: Boolean(bridge?.readMaskPixels && (bridge.uploadMaskTopDown ?? bridge.uploadMask)),
+  };
+}
+
 /** Draws a text layer into a resized source texture atomically, staging when dimensions change. */
 export function replaceResizedTextLayerPixels(bridge: LayerResourceBridge | null, layer: Layer, resized: boolean): void {
   if (!layer.text || !bridge) return;

@@ -12,7 +12,7 @@ import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { selectionRetainedBytes } from '@/model/Selection';
 import { useEditorStore, type DocumentCommitWitness, type DocumentIsolationToken, type LayerResourceBridge } from '@/state/editorStore';
 import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
-import { prepareScaledGeometryTextLayers } from '@/state/sourceLayerPixels';
+import { prepareScaledGeometryTextLayers, textRedrawAbilities } from '@/state/sourceLayerPixels';
 import { scaleDocumentGeometryText } from '@/state/textUniformScale';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { type GeometryCompanion } from '@/ui/canvas/geometryCompanion';
@@ -142,12 +142,8 @@ export async function executeCheckedGeometry({
     const rawAfter = documentGeometryModule.materializeDocumentGeometryPlan(planned, beforeDocument);
     const transformedAfter = rawAfter && afterTransform ? afterTransform(rawAfter) : rawAfter;
     if (!transformedAfter) throw new Error('Geometry plan is stale.');
-    const canRenderText = Boolean(bridge.replaceLayerPixelsChecked || bridge.installLayerPixelsChecked);
-    const canScaleMaskedText = Boolean(bridge.readMaskPixels && (bridge.uploadMaskTopDown ?? bridge.uploadMask));
-    const scaled = scaleDocumentGeometryText(
-      beforeDocument, transformedAfter, planned, runtime.caps?.maxTextureSize ?? Infinity, canRenderText,
-      { allowMasked: canScaleMaskedText },
-    );
+    const redraw = textRedrawAbilities(bridge);
+    const scaled = scaleDocumentGeometryText(beforeDocument, transformedAfter, planned, runtime.caps?.maxTextureSize ?? Infinity, redraw.rendered, redraw);
     const afterDocument = scaled.document;
     rescaledText = scaled.rescaled;
     renderScaledText = prepareScaledGeometryTextLayers(() => useEditorStore.getState().resourceBridge, rescaledText);

@@ -30,7 +30,7 @@ import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { resolveDeviceHistoryMemoryBudgetBytes } from '@/state/history';
 import { useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
 import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
-import { prepareScaledGeometryTextLayers } from '@/state/sourceLayerPixels';
+import { prepareScaledGeometryTextLayers, textRedrawAbilities } from '@/state/sourceLayerPixels';
 import { scaleDocumentGeometryText } from '@/state/textUniformScale';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { showDocumentEditSuccess } from './documentEditNotifications';
@@ -169,11 +169,9 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
   const rawAfter = materializeDocumentGeometryPlan(host.plan, before);
   const transformedAfter = rawAfter && host.afterTransform ? host.afterTransform(rawAfter) : rawAfter;
   if (!transformedAfter) return;
-  const canRenderText = Boolean(bridge.replaceLayerPixelsChecked || bridge.installLayerPixelsChecked);
-  const canScaleMaskedText = Boolean(bridge.readMaskPixels && (bridge.uploadMaskTopDown ?? bridge.uploadMask));
+  const redraw = textRedrawAbilities(bridge);
   const { document: after, rescaled: rescaledText } = scaleDocumentGeometryText(
-    before, transformedAfter, host.plan, host.runtime.caps?.maxTextureSize ?? Infinity, canRenderText,
-    { allowMasked: canScaleMaskedText },
+    before, transformedAfter, host.plan, host.runtime.caps?.maxTextureSize ?? Infinity, redraw.rendered, redraw,
   );
   const renderScaledText = prepareScaledGeometryTextLayers(() => useEditorStore.getState().resourceBridge, rescaledText);
 

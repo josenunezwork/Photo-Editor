@@ -14,7 +14,7 @@ import { upsampleAlpha8Bilinear } from '@/lib/selection/subjectBackgroundFill';
 import type { Document } from '@/model/Document';
 import { createId, createRasterLayer } from '@/model/Layer';
 import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
-import { prepareScaledGeometryTextLayers } from '@/state/sourceLayerPixels';
+import { prepareScaledGeometryTextLayers, textRedrawAbilities } from '@/state/sourceLayerPixels';
 import { scaleDocumentGeometryText, type RescaledGeometryTextLayer } from '@/state/textUniformScale';
 import type { Command, HistoryState } from '@/state/history';
 import { fullLayerHistoryBytes } from '@/ui/canvas/pixelOps/regionTileHistory';
@@ -756,12 +756,8 @@ export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartner
       const { w: width, h: height } = plan.outputSize;
       const rawAfter = materializeDocumentGeometryPlan(plan, built.document);
       if (!rawAfter) return null;
-      const canRenderText = Boolean(a.initialBridge.replaceLayerPixelsChecked || a.initialBridge.installLayerPixelsChecked);
-      const canScaleMaskedText = Boolean(a.initialBridge.readMaskPixels && (a.initialBridge.uploadMaskTopDown ?? a.initialBridge.uploadMask));
-      const scaledText = scaleDocumentGeometryText(
-        built.document, rawAfter, plan, renderer.caps?.maxTextureSize ?? Infinity, canRenderText,
-        { allowMasked: canScaleMaskedText },
-      );
+      const redraw = textRedrawAbilities(a.initialBridge);
+      const scaledText = scaleDocumentGeometryText(built.document, rawAfter, plan, renderer.caps?.maxTextureSize ?? Infinity, redraw.rendered, redraw);
       if (scaledText.rescaled.length > 0) keepRescaledText.set(p, scaledText.rescaled);
       const after = scaledText.document;
       const outputMasks: CreativePartnerAdapterMaskV1[] = [];
