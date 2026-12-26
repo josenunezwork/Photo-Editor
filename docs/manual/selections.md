@@ -35,9 +35,9 @@ Here **Subject** finds the shoe, and **Cut Out** in the bar takes the background
 
 ![The Select menu opens, Subject puts an outline around a red shoe, and after Cut Out the shoe stands alone](../screenshots/selections-cut-out.webp)
 
-**Select ▸ Sky…** is a rough guess along the top of the photo, so look at its edge before you use it. Raise **Strictness**
-there when too much is taken. Some versions of the app also have **Select Object…**, which marks a thing you click or draw a
-box around. It needs an extra model that has to be set up first; **Quick Selection** works without.
+**Select ▸ Sky…** finds the sky with its clouds, down to trees, roofs and hair, and says so when a photo has none. Raise
+**Strictness** when too much is taken. Some versions of the app also have **Select Object…**, which marks a thing you click
+or draw a box around. It needs an extra model that has to be set up first; **Quick Selection** works without.
 
 Subject works best on one clear thing against a different background. On glass, thin wires, or hair of the same color as
 what is behind it, finish by hand.
@@ -80,14 +80,14 @@ Raise **Contrast** when the edge is faint.
 
 **Magic Wand.** Click a color. **Threshold** says how different a pixel may be: raise it when too little is taken.
 **Touching** takes only what is joined to the place you clicked, **Everywhere** the whole photo. **All layers** looks at what
-you see, **This layer** only at the chosen layer. While you point, a blue line shows what a click would take.
+you see, **This layer** only at the chosen layer. While you point, a dashed line shows what a click would take.
 
 **Quick Selection.** Paint over the thing; the selection grows to its edges. `[` and `]` change the brush size.
 
 **Feather**, in the settings of most tools, makes the edge soft from the start. Leave it at 0 for products.
 
 **Color Range…** takes a color from the whole photo. Click the color in the photo; ⇧-click adds a second shade and
-⌥-click takes one out. Then set **Threshold** until the blue line covers what you want, and press **Select Colors**.
+⌥-click takes one out. Then set **Threshold** until the outline goes round what you want, and press **Select Colors**.
 **Luminosity** (⌥⌘2) selects by brightness: light parts fully, dark parts hardly.
 
 ## Make the edge better

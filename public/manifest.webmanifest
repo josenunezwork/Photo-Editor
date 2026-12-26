@@ -1,6 +1,6 @@
 {
-  "name": "GIMPshop Web — Photo Editor",
-  "short_name": "GIMPshop Web",
+  "name": "Creative Gates — Photo Editor",
+  "short_name": "Gates",
   "description": "A browser-based, Photoshop/GIMP-class photo editor with a WebGL2 compositor and a non-destructive, GEGL-inspired image pipeline. 100% client-side — works offline.",
   "id": "./",
   "start_url": ".",
@@ -56,8 +56,8 @@
         "image/x-sony-arw": [".arw"],
         "image/vnd.adobe.photoshop": [".psd", ".psb"],
         "image/openraster": [".ora"],
-        "application/x-gimpshop": [".gimpshop"],
-        "application/x-gimpshop-project": [".gimpshoproj"]
+        "application/x-gimpshop": [".gates", ".gimpshop"],
+        "application/x-gimpshop-project": [".gatesproject", ".gimpshoproj"]
       }
     }
   ]

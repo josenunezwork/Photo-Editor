@@ -166,8 +166,9 @@ An archived project is only out of the way: **Archived** on the Projects screen 
 
 <a id="portable-project-archives-gimpshoproj"></a>
 
-1. **Project options ▸ Back Up Project…**, then **Back Up**. You get one `.gimpshoproj` file.
-2. Copy it to the other Mac or browser and open it with **File ▸ Open…**. It becomes a new project there.
+1. **Project options ▸ Back Up Project…**, then **Back Up**. You get one `.gatesproject` file.
+2. Copy it to the other Mac or browser and open it with **File ▸ Open…**. It becomes a new project there. Older backups, which end
+   in `.gimpshoproj`, open the same way.
 
 The file holds the photos with their layers, your original files where they can be read, ratings, products, notes and
 looks. It does not hold earlier versions, export history, brand kits or conversations with Ask. If a photo could not be
@@ -187,7 +188,7 @@ Projects screen shows how much they take and can ask the browser not to clear th
 | You see | What to do |
 | --- | --- |
 | *Projects can't save in this browser* | Private windows and switched-off storage cannot keep projects. Use a normal window |
-| *Another GIMPshop Web tab has the library database open* | Close the other tab, then **Try Again** |
+| *Another Creative Gates tab has the library database open* | Close the other tab, then **Try Again** |
 | *Permission to read the file was denied* | The browser asks again after a restart. Allow it, or open the project from the same folder |
 | *This photo's saved copy is no longer on this device* | The browser's storage was cleared, or the file moved. Add the file again |
 | Storage is full | Delete old projects under **Recently deleted**, or earlier versions of large photos |

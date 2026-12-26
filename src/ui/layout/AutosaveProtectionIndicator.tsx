@@ -26,7 +26,7 @@ function noticeAnnounces(snapshot: AutosaveProtectionSnapshot, activeTabId: stri
  * conditions that produce it (no local database, no storage left, a document
  * past the checkpoint budget) are permanent until the user or the environment
  * changes something. Clicking the pill rescues work directly (opening Projects
- * storage management on quota exhaustion, or saving a `.gimpshop` file to disk
+ * storage management on quota exhaustion, or saving a `.gates` file to disk
  * otherwise). The live region announces each transition once; the store only
  * republishes on a real change. A full storage in the photo on screen is
  * announced by the canvas notice alone, which is raised with it; the notice of

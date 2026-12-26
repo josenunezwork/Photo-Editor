@@ -1,6 +1,7 @@
 import { describe, expect, it, afterEach, vi } from 'vitest';
 
 import { HostedApiError } from '@/lib/hosted/types';
+import { isNoConnectionSyncError } from '@/lib/library/cloudBackupFailure';
 import {
   MAX_PROJECT_ARCHIVE_BYTES,
   MAX_REMOTE_THUMBNAIL_BYTES,
@@ -960,6 +961,8 @@ describe('projectSync.transport', () => {
           status: 0,
         });
         expect((error as HostedApiError).message).not.toContain(raw.message);
+        // Recorded as the project's lastError, this must read as "no connection" so automatic retry runs.
+        expect(isNoConnectionSyncError((error as HostedApiError).message)).toBe(true);
       }
     });
 
@@ -978,6 +981,7 @@ describe('projectSync.transport', () => {
         message: OFFLINE_MESSAGE,
         status: 0,
       });
+      expect(isNoConnectionSyncError((error as HostedApiError).message)).toBe(true);
     });
 
     it('maps PGRST301 and JWT expired server errors to project_sync_auth_expired', async () => {
@@ -1018,6 +1022,7 @@ describe('projectSync.transport', () => {
         message: 'permission denied',
         status: 502,
       });
+      expect(isNoConnectionSyncError((error as HostedApiError).message)).toBe(false);
     });
 
     it('times out a hung fetchRemote after 20 s and clears timers on settlement', async () => {
@@ -1049,6 +1054,7 @@ describe('projectSync.transport', () => {
         message: TIMEOUT_MESSAGE,
         status: 0,
       });
+      expect(isNoConnectionSyncError((error as HostedApiError).message)).toBe(true);
       expect(vi.getTimerCount()).toBe(0);
 
       // Late rejection from the abandoned request must not trigger an unhandled rejection.
@@ -1182,6 +1188,8 @@ describe('projectSync.transport', () => {
           status: 0,
         });
         expect((error as HostedApiError).message).not.toContain(raw.message);
+        // Recorded as the project's lastError, this must read as "no connection" so automatic retry runs.
+        expect(isNoConnectionSyncError((error as HostedApiError).message)).toBe(true);
       }
     });
 
@@ -1257,6 +1265,7 @@ describe('projectSync.transport', () => {
         message: FALLBACK_UNAVAILABLE_MESSAGE,
         status: 0,
       });
+      expect(isNoConnectionSyncError((downloadError as HostedApiError).message)).toBe(true);
 
       vi.stubGlobal('navigator', { onLine: false });
       const uploadApi = await makeFailingApi(new TypeError('Load failed'));
@@ -1271,6 +1280,7 @@ describe('projectSync.transport', () => {
         message: OFFLINE_MESSAGE,
         status: 0,
       });
+      expect(isNoConnectionSyncError((uploadError as HostedApiError).message)).toBe(true);
 
       const removeApi = await makeFailingApi(new TypeError('NetworkError when attempting to fetch resource.'));
       const removeError = await removeApi.mutations!.removeCleanupObjects([v2Path])
@@ -1282,6 +1292,7 @@ describe('projectSync.transport', () => {
         message: OFFLINE_MESSAGE,
         status: 0,
       });
+      expect(isNoConnectionSyncError((removeError as HostedApiError).message)).toBe(true);
     });
 
     it('keeps real PostgREST and Storage HTTP error responses mapped to auth-expired or project_sync_failed', async () => {

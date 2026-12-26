@@ -26,6 +26,7 @@ import { operationNotificationPolicy, quietNotificationPolicy, type Notification
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
+import { fitExportFileName } from '@/lib/export/fitExportFileName';
 import { fitExportSize, type FittedExportSize } from '@/lib/export/exportSizeLimits';
 import { exportEncodedSize, exportEncodeOptions } from '@/lib/export/exportEncodeOptions';
 import { resolveExportOptions } from '@/lib/export/exportOptions';
@@ -109,7 +110,7 @@ async function createBoundedReviewedExportPreview(
 
 function normalizeExportFileName(name: string, format: ExportRequest['format']): string {
   // Matches exportFileNamePreview without pulling summary.ts -> gimpshop.ts into composite-export.
-  return `${sanitizeFileName(stripExportExtension(name))}.${exportExtension(format)}`;
+  return fitExportFileName(sanitizeFileName(stripExportExtension(name)), '', `.${exportExtension(format)}`);
 }
 
 /** A name that was asked for is kept; the photo's own makes room when a file was already exported under it. */
@@ -488,7 +489,8 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
           throw new ImageCopyRefusal(scope === 'selection' ? CLIPBOARD_SELECTION_COPY.transparent : CLIPBOARD_COPY_IMAGE_COPY.layerTransparent);
         }
         const { scale } = checkedClipboardImageTargetDimensions(copied.region.w, copied.region.h, requestedScale);
-        const blob = await encodePixelsToBlob(copied.pixels, { format: 'png', scale }, true);
+        const aiMade = exportAiMark(currentDocument, scope);
+        const blob = await encodePixelsToBlob(copied.pixels, { format: 'png', quickPng: true, scale, ...(aiMade ? { aiMade } : {}) }, true);
         return {
           blob,
           region: scale === 1 ? copiedRegionOf(currentDocument, copied.region, aiMadeInExport(currentDocument, scope)) : null,

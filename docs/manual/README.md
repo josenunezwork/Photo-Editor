@@ -1,6 +1,6 @@
 # Manual
 
-How to use GIMPshop Web. New here? Read the first page and try it on a photo of your own; the rest is for looking things up.
+How to use Creative Gates. New here? Read the first page and try it on a photo of your own; the rest is for looking things up.
 
 In the app, `⌘K` finds every command by name, and `?` shows all keys.
 

@@ -100,7 +100,7 @@ export const PROJECT_CARD_COPY = {
   importStopping: 'Stopping import…',
   importBusy: 'An import is already in progress for this project.',
   importStoppedBeforeAdding: 'Stopped before adding any files.',
-  importUnsupported: 'This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file.',
+  importUnsupported: 'This file type is not supported. Drop an image, .gates, .ora, or .psd/.psb file.',
   importFailed: 'The import stopped before every dropped file was added. Your files are unchanged. Drop them again.',
   stopPreparingTooltip: 'Stop before adding files',
   renameAction: 'Rename',

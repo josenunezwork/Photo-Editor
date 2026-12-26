@@ -1,4 +1,5 @@
 import type { ExportFormat } from '@/lib/export/exportFormats';
+import { AI_MARK_COPY } from '@/lib/layer/aiMark';
 import { QUICK_EXPORT_PRESETS, type QuickExportPreset } from '@/lib/export/quickPresets';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { AiMade } from '@/model/Layer';
@@ -51,7 +52,7 @@ export const EXPORT_FLOW_COPY = {
   fill: 'Background',
   background: 'Background',
   authorship: 'Author and copyright',
-  aiMark: { part: 'Says in the file that a part was made with AI', all: 'Says in the file that the picture was made with AI' },
+  aiMark: AI_MARK_COPY,
   /** In place of the switch, for a format that holds no such entry. */
   aiMarkNoPlace: (format: ExportFormat, aiMade: AiMade) => `${exportDeliveryFormatLabel(format)} has no place to say that ${
     aiMade === 'all' ? 'the picture' : 'a part'} was made with AI.`,

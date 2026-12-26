@@ -93,8 +93,11 @@ export const WHOLE_LAYER_FILTER_PARAMS: Readonly<Record<string, WholeLayerFilter
   dehazeImage: {
     // patchRadius drives a (2r+1)^2 dark-channel min filter: 7 -> 225 samples/px, 12 -> 625 (2.8x).
     // Capped at 11 (529, 2.35x) which is already past where the transmission map stops improving.
-    params: Object.freeze([num('patchRadius', 1, 11, true), num('omega', 0.5, 1, false), num('smoothRadius', 1, 40, true)]),
+    params: Object.freeze([num('patchRadius', 1, 11, true), num('omega', -1, 1, false), num('smoothRadius', 1, 40, true)]),
     defaults: Object.freeze({ patchRadius: 7, omega: 0.95, smoothRadius: 12 }),
+    // 1 is the Dark Channel Prior kernel (`dehaze`), kept for saved recipes and named commands.
+    savedDefaults: Object.freeze({ patchRadius: 7, omega: 0.95, smoothRadius: 12, savedKernel: 1 }),
+    savedWhenNamed: true,
     selectionClippable: false, // Atmospheric light is estimated globally.
   },
   surfaceBlur: {

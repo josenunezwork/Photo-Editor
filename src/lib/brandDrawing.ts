@@ -16,8 +16,8 @@ export interface BrandShape {
 export const BRAND_CORAL = '#ff6a5c';
 
 const SMALL: BrandShape = {
-  arches: [[21.5, 0, 8.75], [27.7, 20.8, 8.18], [44.4, 34.7, 6.82], [65.8, 35.7, 4.83], [83.2, 24.9, 2.27]],
-  door: [72.08, 0.406],
+  arches: [[20.1, 0, 8.75], [26.7, 20.7, 8.18], [44.2, 34.5, 6.82], [66.6, 35.5, 4.83], [84.9, 24.8, 2.27]],
+  door: [73.33, 0.406],
 };
 const shapeOf = (detail: BrandDetail): BrandShape => (detail === 'small' ? SMALL : detail);
 

@@ -1,5 +1,6 @@
 import type { Compositor } from '@/engine/Compositor';
 import { createGimpshopArchive } from '@/lib/project/gimpshop';
+import { PROJECT_FILE_EXTENSION } from '@/lib/project/projectFileKinds';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import { duplicateLayerNameDraft } from '@/lib/layer/layerNames';
 import { useEditorStore } from '@/state/editorStore';
@@ -32,5 +33,5 @@ export async function captureDocumentCopy(compositor: Compositor, tabId: string,
     ...deepSaveOptions(compositor, settled.document, (layerIds) => { onReduced?.(layerIds.length); }),
   });
   if (!isCurrent()) throw new Error('The document changed while it was being duplicated.');
-  return new File([uint8ArrayToArrayBuffer(archive)], name + '.gimpshop', { type: 'application/x-gimpshop' });
+  return new File([uint8ArrayToArrayBuffer(archive)], name + PROJECT_FILE_EXTENSION, { type: 'application/x-gimpshop' });
 }

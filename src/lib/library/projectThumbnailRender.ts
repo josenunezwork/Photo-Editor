@@ -4,6 +4,7 @@ import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { FOREIGN_IMAGE_SNIFF_BYTES, sniffForeignImageFile } from '@/lib/image/foreignImageFormat';
 import { jpegFileWithXmpOrientation } from '@/lib/image/jpegXmpOrientation';
 import { isTiffSignature } from '@/lib/image/openableImageFile';
+import { hasProjectFileExtension } from '@/lib/project/projectFileKinds';
 import { readGridDerivative, writeGridDerivative } from './projectGridDerivativeStore';
 import type { SharpGridThumbnailResult } from './projectGridThumbnails';
 import type { ProjectThumbnailRequest } from './projectThumbnailWorkerClient';
@@ -204,7 +205,7 @@ async function decodeDirectFileToCanvas(
       canvas: composite ? canvasFromPixelBuffer(downsamplePixelBuffer(composite, targetEdge)) : null,
     };
   }
-  if (lower.endsWith('.gimpshop')) {
+  if (hasProjectFileExtension(lower)) {
     const { parseGimpshopProject } = await import('@/lib/project/gimpshop');
     const parsed = await parseGimpshopProject(file);
     const compositeBytes = parsed.compositeAsset ? parsed.files[parsed.compositeAsset] : undefined;

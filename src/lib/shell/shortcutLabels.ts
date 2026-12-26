@@ -63,6 +63,7 @@ export const SHORTCUTS = {
   save: displayShortcut('Cmd+S'),
   export: displayShortcut('Shift+Cmd+E'),
   quickExport: displayShortcut("Shift+Cmd+'"),
+  print: displayShortcut('Cmd+P'),
   copyEditorHandoffPack: displayShortcut('Shift+Cmd+H'),
   cut: displayShortcut('Cmd+X'),
   copy: displayShortcut('Cmd+C'),

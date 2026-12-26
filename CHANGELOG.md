@@ -1,6 +1,6 @@
 # Changelog
 
-All notable, user-visible changes to GIMPshop Web are recorded here.
+All notable, user-visible changes to Creative Gates are recorded here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project is pre-1.0 and does **not** yet follow Semantic Versioning; the

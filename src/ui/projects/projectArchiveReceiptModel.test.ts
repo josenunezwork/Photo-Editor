@@ -15,7 +15,7 @@ describe('bounded detached backup receipts', () => {
     const filename = projectArchiveReceiptFilename(manifest());
     const extension = filename.slice(filename.lastIndexOf('.'));
     expect(PROJECT_DETAIL_COPY.backupProject).toBe('Back Up Project…');
-    expect(extension).toBe('.gimpshoproj');
+    expect(extension).toBe('.gatesproject');
     expect(PROJECT_DETAIL_COPY.backupProjectName).toBe('Back Up Project');
   });
 
@@ -25,7 +25,7 @@ describe('bounded detached backup receipts', () => {
     returned.documents[0].title = 'Changed';
     returned.excluded[0].reason = 'Changed';
     returned.project.name = 'Changed';
-    expect(receipt).toMatchObject({ filename: 'Portraits.gimpshoproj', byteCount: 123, projectName: 'Portraits',
+    expect(receipt).toMatchObject({ filename: 'Portraits.gatesproject', byteCount: 123, projectName: 'Portraits',
       includedCount: 2, excludedCount: 1, snapshotCount: 1, originalFileCount: 1, detailsAvailable: true, requestStatus: 'ready' });
     expect(receipt.rows).toEqual([{ kind: 'included', id: 'snapshot', title: 'Saved', sourceKind: 'snapshot', width: 4, height: 3 },
       { kind: 'included', id: 'linked', title: 'Original', sourceKind: 'handle', width: 8, height: 6 },
@@ -44,7 +44,7 @@ describe('bounded detached backup receipts', () => {
     returned.documents[0].title = 'x'.repeat(65_536);
     expect(captureProjectArchiveReceipt(returned, 1)).toMatchObject({ rows: [], detailsAvailable: false, includedCount: 2 });
     returned.project.name = 'x'.repeat(65_536);
-    expect(projectArchiveReceiptFilename(returned)).toBe('project.gimpshoproj');
-    expect(captureProjectArchiveReceipt(returned, 1)).toMatchObject({ projectName: null, filename: 'project.gimpshoproj' });
+    expect(projectArchiveReceiptFilename(returned)).toBe('project.gatesproject');
+    expect(captureProjectArchiveReceipt(returned, 1)).toMatchObject({ projectName: null, filename: 'project.gatesproject' });
   });
 });

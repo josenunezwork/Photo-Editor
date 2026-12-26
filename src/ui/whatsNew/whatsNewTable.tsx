@@ -1,4 +1,4 @@
-import { canDragFileOut } from '@/lib/export/dragOut';
+import { APP_NAME } from '@/lib/brand';
 import { useTwoUpStore } from '@/state/twoUpStore';
 import { useEditorStore } from '@/state/editorStore';
 import { WHATS_NEW_COPY } from '@/ui/layout/menuBar/whatsNewCopy';
@@ -6,12 +6,12 @@ import type { WHATS_NEW_DAY } from '@/ui/layout/menuBar/whatsNewStore';
 
 import type { WhatsNewTry } from './tryWhatsNew';
 import {
-  AllFiltersPicture, ArrowPicture, BadgePicture, DragOutPicture, HealPicture, KeysPicture, LargestFilePicture, LayoutPicture, MendPicture, PutBehindPicture,
+  AllFiltersPicture, ArrowPicture, BadgePicture, HealPicture, KeysPicture, LargestFilePicture, LayoutPicture, MendPicture, NewNamePicture, PutBehindPicture,
   SameEditsPicture, ShopReadyPicture, SpecksPicture, TextStylesPicture, TwoUpPicture, type WhatsNewPicture,
 } from './whatsNewPictures';
 
-/** What a person wants to do. The page shows the groups in this order. */
-const GROUPS = ['Repair', 'Cut Out', 'Text and Badges', 'Layouts', 'Arrange', 'Export and Share', 'Adjust', 'Find Your Way'] as const;
+/** The app itself, then what a person wants to do. The page shows the groups in this order. */
+const GROUPS = ['The App', 'Repair', 'Cut Out', 'Text and Badges', 'Layouts', 'Arrange', 'Export and Share', 'Adjust', 'Find Your Way'] as const;
 
 interface WhatsNewRow {
   readonly id: string;
@@ -26,8 +26,6 @@ interface WhatsNewRow {
   readonly day: string;
   /** The name for the line on Start, where two of them stand. */
   readonly short?: string;
-  /** Leaves the row out where the app cannot do it. */
-  readonly isHere?: () => boolean;
 }
 
 /** The page is something to look through, not an archive: older rows drop off its end. */
@@ -39,6 +37,11 @@ const MOST_ROWS = 15;
  * it within one press of Try It. A fix, a faster start or a tidier panel is not: it goes in the changelog alone.
  */
 const WHATS_NEW = [
+  {
+    id: 'new-name', group: 'The App', title: 'A New Name', short: 'a new name', day: '2026-12-26', picture: NewNamePicture,
+    sentence: `The app is now called ${APP_NAME}. Your photos, projects and files are where they were.`,
+    tryIt: (app) => app.run('editor.help.about-gimpshop-web'),
+  },
   {
     id: 'put-behind', group: 'Arrange', title: 'Words Behind Things', short: 'words behind a person', day: '2026-12-25', picture: PutBehindPicture,
     sentence: 'Put words or a picture behind a person or thing, and it stays behind when you move it.',
@@ -69,8 +72,8 @@ const WHATS_NEW = [
     tryIt: async (app) => { await app.showPhoto(); await app.run('editor.help.keyboard-shortcuts'); },
   },
   {
-    id: 'new-from-photos', group: 'Layouts', title: 'New from Photos', short: 'layouts', day: '2026-12-24', picture: LayoutPicture,
-    sentence: 'Put two, three or four photos into one picture, or show a before and an after.',
+    id: 'new-from-photos', group: 'Layouts', title: 'New Collage from Photos', short: 'layouts', day: '2026-12-24', picture: LayoutPicture,
+    sentence: 'Put two to nine photos into one collage, or show a before and an after.',
     tryIt: (app) => app.run('editor.file.new-from-photos'),
   },
   {
@@ -126,19 +129,13 @@ const WHATS_NEW = [
     sentence: 'See two photos side by side, and drag a layer from one to the other.',
     tryIt: async (app) => { await app.showTwoPhotos(); if (!useTwoUpStore.getState().open) await app.run('editor.view.toggle-two-up'); },
   },
-  {
-    id: 'drag-out', group: 'Export and Share', title: 'Drag the Photo Out', day: '2026-12-24', picture: DragOutPicture, isHere: canDragFileOut,
-    sentence: 'Drag the small photo at the top of the window to your desktop or an email, and it lands as a file.',
-    tryIt: async (app) => { await app.showPhoto(); await app.run('human:file:drag-photo-out'); },
-  },
 ] as const satisfies readonly WhatsNewRow[];
 
 /** Fails to compile when the first row and the day start-up knows part ways. */
 export const NEWEST_DAY: typeof WHATS_NEW_DAY = WHATS_NEW[0].day;
 
 export function whatsNewRows(): readonly WhatsNewRow[] {
-  const rows: readonly WhatsNewRow[] = WHATS_NEW;
-  return rows.filter((row) => row.isHere?.() !== false).slice(0, MOST_ROWS);
+  return WHATS_NEW.slice(0, MOST_ROWS);
 }
 
 /** The groups that have something, each with its rows, newest first. */

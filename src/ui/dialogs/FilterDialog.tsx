@@ -94,7 +94,7 @@ function holdPointerUntilItMoves(at: { readonly x: number; readonly y: number })
 function sliderStep(spec: Extract<EditorCommandParamSpec, { kind: 'number' }>): number {
   if (spec.integer) return 1;
   const span = spec.max - spec.min;
-  if (span <= 1) return 0.01;
+  if (span <= 2) return 0.01;
   if (span <= 10) return 0.1;
   return 1;
 }
@@ -264,6 +264,7 @@ function ParamControl({
           label={label}
           max={spec.max}
           min={spec.min}
+          origin={spec.min < 0 && spec.max > 0 ? 0 : undefined}
           onThumbDoubleClick={() => {
             if (typeof defaultValue === 'number') {
               onChange(spec.name, defaultValue);

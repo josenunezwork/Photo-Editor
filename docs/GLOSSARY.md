@@ -22,7 +22,7 @@ keys, `data-` attributes and chunk names keep their older words, because changin
 | Selection bar | The bar on the photo with the size of a selection and its actions (`SelectionBar`) | `src/ui/canvas/`, `src/lib/selection/` | selection HUD |
 | Crop frame | The box the Crop tool draws, with shade, grid and grips (`cropFramePainters.ts`) | `src/ui/canvas/overlay/` | geometry frame |
 | Brush ring | The circle at the pointer that shows size and softness. `brushCursorRing.ts` measures it, `brushRingPainter.ts` draws it | `src/lib/shell/`, `src/ui/canvas/overlay/` | brush HUD, brush ring metrics |
-| Photo frame | A shape a photo is seen through; several in a pattern are a photo layout | `src/lib/layer/`, `src/state/slices/photoFrameSlice.ts` | layout frame (that is guide data), collage |
+| Photo frame | A shape a photo is seen through; several in a pattern are a collage, and the pattern is its layout | `src/lib/layer/`, `src/state/slices/photoFrameSlice.ts` | layout frame (that is guide data), New from Photos (now New Collage from Photos) |
 | Sizes of a picture | The picture and what **Same in Another Size** made from it. They share a size link (`src/model/SizeLink.ts`); the size that has a change is the giver, one that lacks it is behind | `src/ui/canvas/another-size-lazy/`, `src/lib/document/` | variants, linked copies |
 | Badge | A price or a few words on a drawn shape: a group with one live shape and one live text | `src/ui/badges/`, `src/lib/badge/`, `src/model/shapeWithWords.ts` | a count or mark on a control |
 | Adjust panel | The panel with the selected layer's settings and its adjustments (`AdjustPanel.tsx`) | `src/ui/panels/`, `src/ui/panels/adjust/` | Properties panel, inspector |
@@ -37,6 +37,7 @@ keys, `data-` attributes and chunk names keep their older words, because changin
 | Save These Steps | The dialog that turns steps of the History into an automation (`SaveStepsDialog.tsx`) | `src/ui/panels/` | history recipe recorder |
 | Open Documents | The list of all open documents (`OpenDocumentsDialog`) | `src/ui/layout/` | document navigator: the Navigator is the map of the photo |
 | Recent files | The names of files opened before; no pictures (`recentFiles.ts`) | `src/lib/recent/` | a bare "recent" |
+| Project file | One photo with its layers, `.gates`. A whole project in one file is a project archive, `.gatesproject`; a person makes one with **Back Up Project**. Files from an earlier version end in `.gimpshop` and `.gimpshoproj`, and the code still calls the format gimpshop | `src/lib/project/` | |
 | Export encoder | Turns finished pixels into the bytes of one format (`exportEncoders.ts`); `exportFormats.ts` lists the formats | `src/lib/export/` | encode, encoding |
 | Export size presets | Saved sets of sizes for an export (`exportSizePresets.ts`) | `src/lib/export/`, `src/ui/dialogs/` | workspace |
 | AI mark | The entry in a file that says an image model painted the picture or a part of it. A layer remembers it (`aiMade`), `aiMark.ts` holds the switch, `metadata.ts` writes it | `src/lib/layer/`, `src/lib/export/` | watermark, AI label |
@@ -83,7 +84,7 @@ The same name in different places. The full path tells them apart.
 
 | Name | Where, and what each is |
 | --- | --- |
-| `project` | `src/lib/project/` reads and writes the `.gimpshop` file; `src/ui/projects/` holds the project screens; `src/lib/automation/project/` runs work over many photos |
+| `project` | `src/lib/project/` reads and writes project files; `src/ui/projects/` holds the project screens; `src/lib/automation/project/` runs work over many photos |
 | `recipe` | `src/lib/automation/recipe/` defines and runs recipes; `src/lib/automation/agent/recipe/` turns recipe steps into proposals |
 | `layer` | `src/lib/layer/` changes layers for the whole editor; `src/lib/automation/agent/layer/` checks and runs a model's layer changes |
 | `automation` | `src/lib/automation/` holds the rules, `src/ui/automation/` the screens, `src/automationRuntime/` the long-running parts |

@@ -22,7 +22,7 @@ export interface NormalizedExportMetadata {
  * The AI mark: IPTC "Digital Source Type", the entry Google and the shops read. The two names say "made with generative AI"
  * and "a photo edited with generative AI" (https://cv.iptc.org/newscodes/digitalsourcetype/).
  */
-const DIGITAL_SOURCE_TYPE: Readonly<Record<AiMade, string>> = {
+export const DIGITAL_SOURCE_TYPE: Readonly<Record<AiMade, string>> = {
   all: 'http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia',
   part: 'http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia',
 };
@@ -40,10 +40,10 @@ const EXPORT_METADATA_UTF8_LIMITS = Object.freeze({
   total: 11_264,
 });
 const EXPORT_METADATA_FIELDS = ['author', 'copyright', 'description'] as const;
-const XMP_APP1_IDENTIFIER = 'http://ns.adobe.com/xap/1.0/\0';
+export const XMP_APP1_IDENTIFIER = 'http://ns.adobe.com/xap/1.0/\0';
 const textEncoder = new TextEncoder();
 
-function bytesStartWith(bytes: Uint8Array, expected: ArrayLike<number>, offset = 0): boolean {
+export function bytesStartWith(bytes: Uint8Array, expected: ArrayLike<number>, offset = 0): boolean {
   for (let index = 0; index < expected.length; index += 1) {
     if (bytes[offset + index] !== expected[index]) return false;
   }
@@ -214,9 +214,9 @@ function pngTextChunk(keyword: 'Author' | 'Copyright' | 'Description' | 'XML:com
  * A valid PNG opens with its 8-byte signature and a 13-byte IHDR chunk, so the
  * first splice point for an ancillary chunk is always byte 33.
  */
-const PNG_HEADER_BYTES = 33;
-/** Bound on chunk-table walks so a malformed file cannot spin. */
-const MAX_PNG_CHUNK_SCAN = 256;
+export const PNG_HEADER_BYTES = 33;
+/** Bound on pre-IDAT chunk-table walks so a malformed file cannot spin. */
+export const MAX_PNG_CHUNK_SCAN = 256;
 
 function assertPngHeader(source: Uint8Array, purpose: string): void {
   if (source.byteLength < PNG_HEADER_BYTES || !bytesStartWith(source, PNG_SIGNATURE)
@@ -315,13 +315,6 @@ export function embedPngExportMetadata(
 
   const chunks = pngMetadataChunks(metadata);
   return concatenate([source.subarray(0, PNG_HEADER_BYTES), ...chunks, source.subarray(PNG_HEADER_BYTES)]);
-}
-
-/** What a PNG of this editor says about AI, for a caller that writes the picture again in another format. */
-export function pngAiMark(source: Uint8Array): AiMade | undefined {
-  // The entry stands among the small chunks in front of the pixels.
-  const head = new TextDecoder().decode(source.subarray(0, 8_192));
-  return (['all', 'part'] as const).find((kind) => head.includes(DIGITAL_SOURCE_TYPE[kind]));
 }
 
 /** JFIF APP0 density unit 1: dots per inch. */

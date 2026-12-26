@@ -61,9 +61,9 @@ describe('Ask editor command offers', () => {
     expect(ran).toBe(false);
   });
 
-  it('has no print command to offer, even when a filter mentions printing', () => {
-    expect(commands.some(command => command.title === 'Print')).toBe(false);
-    expect(askEditorCommands(commands, 'print')).toEqual([]);
+  it('offers Print when asked to print, not filters that mention printing', () => {
+    expect(commands.some(command => command.title === 'Print')).toBe(true);
+    expect(askEditorCommands(commands, 'print').map(command => command.id)).toEqual(['editor.file.print']);
   });
 
   it('caps exact alternatives at three and does not include weaker fuzzy alternatives', () => {

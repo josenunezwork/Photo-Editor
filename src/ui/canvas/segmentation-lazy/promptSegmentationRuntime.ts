@@ -190,6 +190,16 @@ interface Resident extends Embedding {
 /** Reads the photo at most `maxEdge` on its long edge, or null; called by the runtime only before a zoom window. */
 export type PromptSourceReader = (maxEdge: number) => Promise<PromptFrame | null>;
 
+/** Takes the three raw outlines at each asked point, and the model's own guess of how good each is. */
+type ReadOutlines = (index: number, logits: Float32Array, iou: Float32Array) => void;
+
+/** A picture under {@link PromptSegmentationRuntime.visit}. */
+export interface VisitedPicture {
+  /** What the encoder makes of it: 64 x 64 places, one plane of them for each of its 256 numbers. */
+  readonly map: Float32Array;
+  decode(points: readonly PromptPoint[], read: ReadOutlines): Promise<void>;
+}
+
 const shapeKey = (shape: ArrayLike<number>) => Array.from(shape).join('x');
 const DEFAULT_IDLE_MS = 3 * 60_000;
 /** Decodes in one turn of {@link PromptSegmentationRuntime.decodeMany}: about 30 ms, the longest a click waits for it. */
@@ -541,19 +551,40 @@ export class PromptSegmentationRuntime {
    * point after another. Every {@link MANY_POINTS_TURN} points are a turn of their own in the queue, so a click made
    * meanwhile is answered next and not after all of them.
    */
-  async decodeMany(sampleKey: string, points: readonly PromptPoint[], width: number, height: number, read: (index: number, logits: Float32Array, iou: Float32Array) => void, signal?: AbortSignal): Promise<void> {
+  decodeMany(sampleKey: string, points: readonly PromptPoint[], width: number, height: number, read: ReadOutlines, signal?: AbortSignal): Promise<void> {
+    return this.decodeInTurns(() => {
+      if (this.resident?.sampleKey !== sampleKey || !this.compiled) throw new PromptSegmentationUnavailableError('not-encoded');
+      return this.resident;
+    }, points, width, height, read, signal);
+  }
+
+  private async decodeInTurns(photo: () => Embedding, points: readonly PromptPoint[], width: number, height: number, read: ReadOutlines, signal?: AbortSignal): Promise<void> {
     for (let from = 0; from < points.length; from += MANY_POINTS_TURN) {
       await this.enqueue(async () => {
         signal?.throwIfAborted();
-        const resident = this.resident;
-        if (!resident || resident.sampleKey !== sampleKey || !this.compiled) throw new PromptSegmentationUnavailableError('not-encoded');
-        const state = await this.ready(signal);
+        const embedding = photo(), state = await this.ready(signal);
         for (let i = from; i < Math.min(points.length, from + MANY_POINTS_TURN); i++) {
-          const { logits, iou } = await this.runDecoder(state, resident, this.math.sparsePrompt(state.constants, [points[i]!], width, height), signal);
+          const { logits, iou } = await this.runDecoder(state, embedding, this.math.sparsePrompt(state.constants, [points[i]!], width, height), signal);
           read(i, logits, iou);
         }
       });
     }
+  }
+
+  /**
+   * Another picture read beside the resident photo, which stays: the encoder's map of it, and the raw outlines at
+   * points of it, in turns as short as those of {@link decodeMany}. Its embedding goes when `work` ends.
+   */
+  async visit<T>(frame: PromptFrame, work: (picture: VisitedPicture) => Promise<T>, signal?: AbortSignal): Promise<T> {
+    const embedding = await this.enqueue(async () => {
+      signal?.throwIfAborted();
+      const state = await this.ready(signal);
+      return this.embed(state, preprocessForPromptObject(frame.rgba, frame.width, frame.height));
+    });
+    try {
+      const map = await this.enqueue(async () => new Float32Array(await embedding.byShape.get(shapeKey(PROMPT_OBJECT_MODEL.tensors.imageEmbedding))!.data()));
+      return await work({ map, decode: (points, read) => this.decodeInTurns(() => embedding, points, frame.width, frame.height, read, signal) });
+    } finally { embedding.outputs.forEach(output => output.delete()); }
   }
 
   /** Drops the resident photo (new document, closed photo). */

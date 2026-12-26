@@ -17,7 +17,7 @@ export interface ExportAllRow {
 export interface ExportAllDeps<Row extends ExportAllRow = RecordedProjectRunRowV1> {
   /** Re-renders one ready row; null when its source or output digest no longer matches. */
   readonly reproduce: (row: Row) => Promise<RecordedProjectRasterV1 | null>;
-  readonly encode: (raster: RecordedProjectRasterV1) => Uint8Array;
+  readonly encode: (raster: RecordedProjectRasterV1, row: ExportAllRow) => Uint8Array | Promise<Uint8Array>;
   readonly title: (photoId: string) => string;
   /** Present where the browser can pick a folder; otherwise one zip is downloaded. */
   readonly pickDirectory?: () => Promise<ExportAllDirectory>;
@@ -204,7 +204,8 @@ async function openStagedZip(storage: StorageManager | undefined): Promise<Stage
       if (!raster) {
         skipped.push({ photoId: row.photoId, reason: 'changed' });
       } else {
-        const bytes = deps.encode(raster);
+        const bytes = await deps.encode(raster, row);
+        if (deps.signal.aborted) break;
         const stem = recordedExportFileName(deps.title(row.photoId)).replace(/\.png$/, '');
         const name = reserveExportFileName(stem, '.png', used);
         if (directory) {

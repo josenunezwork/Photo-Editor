@@ -39,9 +39,10 @@ export interface PhotoFrameSlice {
   addPhotoFrame: (shape: PhotoFrameShape, box: RectShape) => boolean;
   /**
    * Puts the photo's frames in the layout, in one History step: the photos keep their order and go along, frames too many
-   * go if they are empty, and missing ones are made. On a canvas just made, `blankLayerId` is its empty layer, which goes.
+   * go if they are empty, and missing ones are made. On a canvas just made, `blankLayerId` is its empty layer, which goes,
+   * and `coalesceKey` lets the photos placed right after join this same History step.
    */
-  applyPhotoLayout: (request: PhotoLayoutRequest, blankLayerId?: string) => boolean;
+  applyPhotoLayout: (request: PhotoLayoutRequest, blankLayerId?: string, coalesceKey?: string) => boolean;
   /**
    * `photo`, whose pixels are on the graphics card already, takes the place of the one in its frame, in one History step.
    * It keeps the old one's look but not its mask, which was cut for another picture. Throws when nothing was changed.
@@ -61,7 +62,7 @@ export interface PhotoFrameSlicePorts<State extends PhotoFrameSliceState> {
     resourceUndo?: (before: Document, after: Document) => void,
     backupIds?: string[],
     memoryBytes?: number,
-    options?: { readonly consumesFreshCanvas?: boolean },
+    options?: { readonly coalesceKey?: string; readonly consumesFreshCanvas?: boolean },
     selectAfter?: (before: Document, after: Document, beforeSelectedLayerIds: readonly string[]) => readonly string[],
   ) => void;
   renderVectorLayerPixels: (layer: Layer) => void;
@@ -123,14 +124,15 @@ export function createPhotoFrameSlice<State extends PhotoFrameSliceState>(ports:
   };
 
   /** One History step that redraws the shapes named by `drawn` and drops the shapes `after` no longer has. */
-  const commit = (label: string, before: Document, after: Document, drawn: ReadonlySet<string>, select: (kept: readonly string[]) => readonly string[], fresh = false): boolean => {
+  const commit = (label: string, before: Document, after: Document, drawn: ReadonlySet<string>, select: (kept: readonly string[]) => readonly string[], fresh = false, coalesceKey?: string): boolean => {
     if (!admitDocumentGrowthOrWarn(before, after)) return false;
     const kept = new Set(after.layers.map((layer) => layer.id));
     const old = before.layers.filter((layer) => drawn.has(layer.id) || !kept.has(layer.id));
     const next = after.layers.filter((layer) => drawn.has(layer.id));
+    const options = fresh || coalesceKey ? { ...(fresh ? { consumesFreshCanvas: true } : {}), ...(coalesceKey ? { coalesceKey } : {}) } : undefined;
     try {
       runDocumentCommand(label, () => after, () => exchange(old, next), () => exchange(next, old), undefined, undefined,
-        fresh ? { consumesFreshCanvas: true } : undefined, (_before, _after, selected) => select(selected));
+        options, (_before, _after, selected) => select(selected));
     } catch (error) {
       // The graphics card had no room, and the notice has said so.
       if (error instanceof TextureRefusedError) return false;
@@ -154,7 +156,7 @@ export function createPhotoFrameSlice<State extends PhotoFrameSliceState>(ports:
       return commit('Add frame', document, insertLayer(document, frame, at), new Set([frame.id]), () => [frame.id], true);
     },
 
-    applyPhotoLayout: ({ background, cells, line, radius }, blankLayerId) => {
+    applyPhotoLayout: ({ background, cells, line, radius }, blankLayerId, coalesceKey) => {
       settlePendingStroke();
       const document = get().document;
       if (!document || cells.length === 0) return false;
@@ -202,10 +204,10 @@ export function createPhotoFrameSlice<State extends PhotoFrameSliceState>(ports:
       ];
       const first = runs.at(-1)![0]!.id;
       const active = layers.some((layer) => layer.id === document.activeLayerId) ? document.activeLayerId! : first;
-      return commit(blankLayerId ? 'Add photo layout' : 'Change photo layout', document, replaceLayers(document, layers, active), drawn, (selected) => {
+      return commit(blankLayerId ? 'Create collage' : 'Change photo layout', document, replaceLayers(document, layers, active), drawn, (selected) => {
         const kept = selected.filter((id) => layers.some((layer) => layer.id === id));
         return kept.includes(active) ? kept : [active];
-      }, blankLayerId !== undefined);
+      }, blankLayerId !== undefined, coalesceKey);
     },
 
     replaceFramedPhoto: (oldId, photo, label) => {

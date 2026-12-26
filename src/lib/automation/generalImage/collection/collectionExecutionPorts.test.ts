@@ -4,6 +4,8 @@ import { createGeneralImagePreview, encodeGeneralImagePixels } from '@/lib/autom
 import { GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA } from '@/lib/automation/generalImage/qualityEvidenceTypes';
 import { describe, expect, it } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { pngAiMark } from '@/lib/export/fileAiMark';
+import { embedPngExportMetadata, fileMetadata } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { issueGeneralImageMethodRegionPreparationSummary } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
@@ -88,6 +90,36 @@ describe('collection execution persistence boundaries', () => {
     await expect(verifyStoredCollectionQuality(f.holder.state, { ...saved, qualityEvidence: { ...qualityEvidence, viewSetDigest: hash(88) }, qualityReviewContext: { ...qualityReviewContext, viewSetDigest: hash(88) } })).rejects.toThrow('view digest');
     const row = f.holder.state.rows.spool.find(row => (row as { id: string }).id === collectionSpoolKey('project', 'collection', 'one')) as { previewPng: Blob };
     expect(row.previewPng.size).toBeLessThanOrEqual(80 * 1024); expect(await sha256Bytes(new Uint8Array(await row.previewPng.arrayBuffer()))).toBe(metadata.previewPngDigest);
+  });
+
+  it('commits AI-marked source and result PNGs and generates review preview without rejecting XMP chunks', async () => {
+    const f = await fixture();
+    const markedSource = embedPngExportMetadata(f.sourceBytes, fileMetadata(undefined, 'part'));
+    const spoolId = collectionSpoolKey('project', 'collection', 'one');
+    f.holder.state = {
+      ...f.holder.state,
+      rows: {
+        ...f.holder.state.rows,
+        spool: f.holder.state.rows.spool.map(row => (row as { id: string }).id === spoolId
+          ? { ...(row as Record<string, unknown>), sourcePng: new Blob([Uint8Array.from(markedSource).buffer], { type: 'image/png' }) }
+          : row),
+      },
+    };
+    await f.reserve(); await f.admit(); const item = f.holder.state.items[0]!;
+    const member = f.manifest.members[0]!; if (member.kind !== 'image') throw new Error('image');
+    const candidatePixels = new Uint8Array([90, 80, 70, 1]);
+    const markedCandidate = embedPngExportMetadata(encodeRgba8Png({ width: 1, height: 1, data: candidatePixels }), fileMetadata(undefined, 'all'));
+    const identity = { collectionId: 'collection', manifestDigest: f.holder.state.header.manifestDigest, memberId: 'one', attemptId: item.attemptId!, executionEpoch: 1,
+      sourceOriginalSha256: member.source.originalSha256, sourcePixelDigest: member.source.sourcePixelDigest, methodContentDigest: f.manifest.method.contentDigest,
+      invocationDigest: member.invocationDigest, candidatePixelDigest: await sha256Bytes(candidatePixels), candidatePngDigest: await sha256Bytes(markedCandidate),
+      visualRequirementsDigest: await digestGeneralImageCollectionVisualRequirements(f.manifest.visualRequirements), reviewReceiptId: hash(90) };
+    const receipt = issueGeneralImageCollectionItemResultReceipt({ collectionBinding: { collectionId: 'collection', manifestDigest: f.holder.state.header.manifestDigest, admissionId: 'parent', executionEpoch: 1, memberId: 'one', attemptId: item.attemptId! }, ledgerId: 'ledger', ledgerRevision: 3, taskId: item.taskId!, outcome: 'ready', dispatch: 'dispatched', retained: zero, conclusive: true, result: identity })!;
+    const resultPng = new Blob([Uint8Array.from(markedCandidate).buffer], { type: 'image/png' });
+    await f.api.commitAttempt({ ...f.write(), receipt, resultPng }, f.lease);
+    const saved = f.holder.state.items[0]!;
+    expect(parseCollectionReviewPreviewMetadata(saved.reviewPreview)).toMatchObject({ width: 192, height: 96, sourcePixelDigest: member.source.sourcePixelDigest, candidatePixelDigest: identity.candidatePixelDigest });
+    const row = f.holder.state.rows.spool.find(row => (row as { id: string }).id === spoolId) as { resultPng: Blob };
+    expect(pngAiMark(new Uint8Array(await row.resultPng.arrayBuffer()))).toBe('all');
   });
 
   it('reserves exact worst-case allowance and requires durable original issued admission before dispatch', async () => {

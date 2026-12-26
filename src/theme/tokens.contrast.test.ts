@@ -288,10 +288,17 @@ describe('Graphite shared chrome', () => {
 
 
 describe('complete light appearance', () => {
-  it('keeps light crop and transform outlines visible on white and black photographs', () => {
-    const ink = tokenValue(SELECTOR.light, 'canvas-ink');
-    for (const photo of ['#ffffff', '#000000']) {
-      expect(contrastRatio(ink, photo)).toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
+  it('keeps photo marks visible on white and black photographs in both appearances', () => {
+    for (const theme of THEMES) {
+      const ink = tokenValue(SELECTOR[theme], 'canvas-ink');
+      expect(contrastRatio(ink, '#000000'), theme + ' canvas-ink on black').toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
+      const casing = /--canvas-ink-casing:\s*rgba\(\s*(\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\s*\)/.exec(tokenBlock(SELECTOR[theme]));
+      expect(casing, theme + ' canvas-ink-casing should be rgba(...)').not.toBeNull();
+      const alpha = Number(casing?.[4] ?? 0);
+      const overWhite = '#' + [1, 2, 3].map((index) =>
+        Math.round(Number(casing?.[index] ?? 0) * alpha + 255 * (1 - alpha)).toString(16).padStart(2, '0'),
+      ).join('');
+      expect(contrastRatio(overWhite, '#ffffff'), theme + ' canvas-ink-casing on white').toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
     }
   });
 

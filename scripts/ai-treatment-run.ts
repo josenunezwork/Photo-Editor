@@ -29,6 +29,7 @@ import {
   type AiTreatmentRunApprovalArtifact,
   type AiTreatmentRunApprovalTarget,
 } from '@/lib/automation/project/aiTreatmentRunApproval';
+import { APP_NAME } from '@/lib/brand';
 import type { AiTreatmentPlanArtifact } from '@/lib/automation/project/aiTreatmentPlan';
 import { disposeGeminiNodeResponder, geminiNodeResponder, resolveGeminiApiKey } from '@/lib/automation/provider/geminiNodeTransport';
 import { openAiNodeResponder } from '@/lib/automation/provider/openaiNodeTransport';
@@ -387,7 +388,7 @@ async function availableLoopbackPort(): Promise<number> {
   await new Promise<void>((resolveListen, rejectListen) => { server.once('error', rejectListen); server.listen(0, '127.0.0.1', () => resolveListen()); });
   const address = server.address();
   await new Promise<void>((resolveClose, rejectClose) => server.close((error) => error ? rejectClose(error) : resolveClose()));
-  if (!address || typeof address === 'string') throw new Error('Could not reserve a loopback port for GIMPshop.');
+  if (!address || typeof address === 'string') throw new Error('Could not reserve a loopback port for the app.');
   return address.port;
 }
 export interface ViteStartupOutput {
@@ -463,12 +464,12 @@ export async function startViteOnPort(port: number, options: ViteStartupOptions 
     // substring match never sees the port the server just claimed and the wait
     // runs out its whole budget. Match the styling-free text instead.
     const onData = (chunk: Buffer) => { output += plainText(chunk.toString()); if (output.includes(url)) ready(); };
-    const onExit = () => fail('GIMPshop dev server exited before it claimed its strict loopback port.');
-    const onError = () => settleFailure('Could not spawn the GIMPshop dev server.', false);
+    const onExit = () => fail('The dev server exited before it claimed its strict loopback port.');
+    const onError = () => settleFailure('Could not spawn the dev server.', false);
     const startupBudgetMs = options.startupTimeoutMs ?? runnerStartupBudgetMs();
     const startupTimer: ReturnType<typeof setTimeout> = setTimeout(
       () => fail(
-        'Timed out waiting for the spawned GIMPshop dev server to claim its loopback port after '
+        'Timed out waiting for the spawned dev server to claim its loopback port after '
         + startupBudgetMs.toString() + ' ms.',
       ),
       startupBudgetMs,
@@ -590,7 +591,7 @@ const EXTERNAL_AI_TREATMENT_TEXT_PATTERN =
 /** This runner exposes only the status read and recipe handoff it can safely replay. */
 export function aiTreatmentProviderToolDefinitions(): readonly OpenAiAutomationFunctionTool[] {
   const status = automationFullToolDefinitions().find((definition) => definition.name === 'gimpshop_get_status');
-  if (!status) throw new Error('The minimal GIMPshop status tool definition is unavailable.');
+  if (!status) throw new Error('The minimal status tool definition is unavailable.');
   return [
     status,
     {
@@ -1009,12 +1010,12 @@ export async function openTrustedEditorPage(browser: Pick<Browser, 'newPage'>, a
     guard.assertTrusted();
     await page.waitForFunction(() => (window as AiTreatmentAutomationWindow).gimpshopAutomation?.readiness?.state === 'ready', undefined, { timeout: startupBudgetMs });
     guard.assertTrusted();
-    const expectedApp = await page.evaluate(() => (
+    const expectedApp = await page.evaluate((name: string) => (
       (window as AiTreatmentAutomationWindow).gimpshopAutomation?.readiness?.state === 'ready'
-      && document.title.includes('GIMPshop')
-    ));
+      && document.title.includes(name)
+    ), APP_NAME);
     guard.assertTrusted();
-    if (!expectedApp) throw new Error('The loopback app did not present the expected GIMPshop automation marker.');
+    if (!expectedApp) throw new Error('The loopback app did not present the expected automation marker.');
     return page;
   } catch (error) {
     await guard.dispose();
@@ -1037,7 +1038,7 @@ async function openEditor(args: Args): Promise<{
     vite = await startVite();
     appUrl = vite.url;
   }
-  if (viteExitedEarly(vite)) throw new Error('GIMPshop dev server exited before the runner could connect.');
+  if (viteExitedEarly(vite)) throw new Error('The dev server exited before the runner could connect.');
   await waitForApp(appUrl);
   let launched: RunnerBrowser;
   try {

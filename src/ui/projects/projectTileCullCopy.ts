@@ -4,8 +4,7 @@ import type { ProjectTileCullOutcome } from './projectTileCullModel';
 export const PROJECT_TILE_CULL_COPY = {
   dismiss: 'Dismiss Result',
   dismissLabel: 'Dismiss the photo rating or flag result',
-  excluded: 'The saved photo did not match the filters used for this edit.',
-  historical: 'Later edits may change these ratings or flags.',
+  excluded: 'The filters hide it now.',
 };
 
 function metadataValue(outcome: ProjectTileCullOutcome, returned = false): string {

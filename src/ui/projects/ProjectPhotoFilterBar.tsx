@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, Search, X } from 'lucide-react';
 import { SlidersHorizontal } from '@/ui/icons/startupIcons';
 import { Select } from '@/ui/primitives';
 import { FoldMotion } from '@/ui/primitives/layoutMotion';
-import { BUTTON_CHIP } from '@/ui/primitives/buttonStyles';
+import { BUTTON_CHIP, BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import {
   PROJECT_PHOTO_TITLE_LIMIT, projectStageOfFilter, type ProjectPhotoCameraOption, type ProjectPhotoDateError,
@@ -49,7 +49,7 @@ const CAPTURE_OPTIONS = [
 ];
 const FIELD_CLASS = TEXT_FIELD_CLASS.panel;
 /** The search field in the grid toolbar: the same quiet filled well as SearchInput, lined up with Back and the photos. */
-const SEARCH_CLASS = 'peer ' + TEXT_FIELD_CLASS.panel + ' pl-8 pr-2 placeholder-shown:pr-7';
+const SEARCH_CLASS = 'peer ' + TEXT_FIELD_CLASS.panel + ' pl-8 pr-7';
 
 /** A filter that is on: the pressed quick chip's look, with the × that ends it. */
 const ACTIVE_CHIP = `${BUTTON_CHIP} max-w-[260px]`;
@@ -172,7 +172,18 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
               else event.currentTarget.blur();
             }}
             placeholder={photosOnly ? COPY.photoTitlePlaceholder : COPY.titlePlaceholder} ref={titleInputRef} type="text" value={query.title} />
-          {query.title ? null : <FindFieldKeyCap />}
+          {query.title ? (
+            <button
+              aria-label={COPY.clearOne(COPY.titleLabel)}
+              className={BUTTON_ICON_SMALL + ' absolute inset-y-0 right-0.5 my-auto'}
+              data-project-photo-title-clear="true"
+              onClick={() => { onChange({ title: '' }); titleInputRef.current?.focus(); }}
+              title={COPY.clearOne(COPY.titleLabel)}
+              type="button"
+            >
+              <X aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          ) : <FindFieldKeyCap />}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <button aria-controls={disclosureId} aria-expanded={expanded} className={PROJECT_TOOLBAR_GHOST}
@@ -180,12 +191,12 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
             <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />{COPY.filters}
             {expanded ? <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-muted" /> : <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-muted" />}
           </button>
-          {activeRow ? null : clearButton}
           {/* One live region that never remounts, so every change is read out; the row below draws its own copy. */}
           <p aria-atomic="true" aria-live="polite" className={count && !activeRow ? 'numeric whitespace-nowrap px-1 text-[11px] text-secondary' : 'sr-only'}
             data-project-photo-count="true">
             {count}
           </p>
+          {activeRow ? null : clearButton}
         </div>
         {children ? <div className={gridControls === 'stacked' ? 'flex basis-full flex-wrap items-center gap-x-4 gap-y-2' : 'contents'}>{children}</div> : null}
       </div>

@@ -5,7 +5,13 @@ import { OP_PRESETS } from '@/engine/ops/presets';
 import { programsForNode, sharedPreviewPrograms, type ProgramRecipe } from '@/engine/ops/programPreparation';
 import type { ProgramCache } from './programCache';
 import { programDiagnostics } from './programDiagnostics';
-import { pollIssuedPrograms } from './program';
+import { pollIssuedPrograms, whenIssuedProgramsLinked } from './program';
+
+/** Has the card link what `nodes` need for a picture of this size, all at once, and resolves when it has. A program it refuses is left for the draw to report. */
+export async function linkProgramsFor(gl: WebGL2RenderingContext, cache: ProgramCache, nodes: readonly AdjustmentNode[], width: number, height: number, signal?: AbortSignal): Promise<void> {
+  for (const node of nodes) for (const { key, fragment } of programsForNode(node, width, height)) cache.warm(key, fragment);
+  await whenIssuedProgramsLinked(gl, signal);
+}
 
 /** Kept separate from the canvas: no textures, draws, document edits or history writes. */
 export class IdleProgramWarmup {

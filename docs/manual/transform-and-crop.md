@@ -80,7 +80,7 @@ What you cut off is still there: enlarge the canvas later, or use **Image ▸ Re
 photo ends that.
 
 **Level a photo.** **Auto** in the bar on the photo finds a horizon or an upright edge by itself. When it cannot tell, press
-**Draw Horizon** beside it and draw along something that should be level. Or drag **Straighten**, or drag outside the
+**Horizon** beside it and draw along something that should be level. Or drag **Straighten**, or drag outside the
 frame. On a scan with room around the paper print, **Auto** levels the print and puts the frame along its edges.
 
 **Exact size.** Type **W** and **H** in the bar; the place is under **⋯**. For a passport photo or a screen, **Custom** takes
@@ -120,7 +120,7 @@ app shows both and you choose which one all of them get. **File ▸ Save All** k
 ## Change the number of pixels
 
 **Image ▸ Image Size…** (⌥⌘I): type the new width, and the height follows. Making a photo smaller keeps it sharp. Making it
-larger adds pixels but no detail.
+larger keeps edges clean with **Detail**, from **Natural** to **Crisp**, but can’t add what was never there.
 
 - For print, choose **in** or **cm** and set the **Resolution**, usually 300. Turn **Resample** off to change only how
   large it prints.

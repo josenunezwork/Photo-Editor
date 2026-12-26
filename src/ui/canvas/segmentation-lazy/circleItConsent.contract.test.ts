@@ -8,6 +8,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  createAspectFitPreprocess,
+  createLocalSegmentationSelectionCandidate,
+  type LocalSegmentationSourceBinding,
+} from '@/lib/automation/spatial/localSegmentation';
 import type { Selection } from '@/model/Selection';
 
 import { circleItRingGestureFinishedV1 } from '@/ui/canvas/hooks/useCanvasInteraction';
@@ -16,6 +21,7 @@ import type { Document as EditorDocument } from '@/model/Document';
 
 import { CircleItCandidateHost } from './CircleItCandidateHost';
 import { CIRCLE_IT_ACCEPT_LABEL, CIRCLE_IT_FIND_MATCH_LABEL } from './circleItCopy';
+import type { LocalSegmentationRuntime } from './localSegmentationRuntime';
 
 /**
  * CR7 Cut 2 — the ring assist's consent contract.
@@ -179,5 +185,39 @@ describe('clause 3 — the invariant, driven', () => {
     screen.getByRole('button', { name: CIRCLE_IT_ACCEPT_LABEL }).focus();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(onAccept).toHaveBeenCalledTimes(1));
+  });
+
+  it('puts a match that was found on a smaller copy at its own place on the photo', async () => {
+    const user = userEvent.setup();
+    const onAccept = vi.fn<(selection: Selection, label: string) => boolean>(() => true);
+    const photo = LIVE_SOURCE();
+    // The finder says "person" for the top left quarter of what it is shown.
+    const logits = new Float32Array(256 * 256 * 6);
+    for (let cell = 0; cell < 256 * 256; cell += 1) logits[cell * 6 + (cell < 128 * 256 && cell % 256 < 128 ? 4 : 0)] = 12;
+    const createRuntime = () => ({
+      initialize: async () => ({ backend: 'wasm' }),
+      segmentSelectionSet: async ({ binding, rgba }: { binding: LocalSegmentationSourceBinding; rgba: Uint8Array }) => [{
+        kind: 'subject',
+        candidate: await createLocalSegmentationSelectionCandidate({
+          binding, rgba, logits, kind: 'subject', threshold: 0.55, backend: 'wasm', preprocess: createAspectFitPreprocess(binding.width, binding.height),
+        }),
+      }],
+      dispose: () => undefined,
+    }) as unknown as LocalSegmentationRuntime;
+    render(createElement(CircleItCandidateHost, {
+      ...props, onAccept, createRuntime, sourceNow: () => photo,
+      captureSource: () => ({ ...photo, rgba: new Uint8Array(4 * 4 * 4), rgbaWidth: 4, rgbaHeight: 4 }),
+    }));
+
+    await user.click(screen.getByRole('button', { name: CIRCLE_IT_FIND_MATCH_LABEL }));
+    await waitFor(() => expect(screen.getByRole('radio', { checked: true })).toHaveProperty('value', 'subject'));
+    await user.click(screen.getByRole('button', { name: CIRCLE_IT_ACCEPT_LABEL }));
+    await waitFor(() => expect(onAccept).toHaveBeenCalledTimes(1));
+
+    // Ring and quarter share x and y from 1 to 3; the edge is one pixel soft.
+    const { width, height, data } = onAccept.mock.calls[0]![0];
+    expect([width, height]).toEqual([8, 8]);
+    expect(data[2 * 8 + 2]).toBeGreaterThan(0.9);
+    expect(data[5 * 8 + 5]).toBe(0);
   });
 });

@@ -79,7 +79,7 @@ export interface OversizedDocumentPlan {
 
 /** A name no file of the original's name can have. */
 export function oversizedCopyName(fileName: string): string {
-  return `${fileName.replace(/(?:\.(?:gimpshop|ora))+$/i, '').trim() || 'Untitled'} copy`;
+  return `${fileName.replace(/(?:\.(?:gates|gimpshop|ora))+$/i, '').trim() || 'Untitled'} copy`;
 }
 
 export interface PictureNeed {
@@ -287,7 +287,7 @@ async function readOpenRaster(file: File): Promise<OversizedSource> {
   const files = Object.create(null) as Record<string, Uint8Array>;
   for (const name of archive.entries.keys()) {
     const whole = name === OPEN_RASTER_STACK_PATH ? MAX_STACK_XML_BYTES : name === OPEN_RASTER_MIMETYPE_PATH ? 64 : null;
-    files[name] = whole === null ? await archive.readHead(name, 64) : (await archive.read(name, whole))!;
+    files[name] = whole === null ? await archive.readHead(name, PNG_HEAD_BYTES) : (await archive.read(name, whole))!;
   }
   // The first entry's header and name, whose lengths are 16-bit.
   const head = new Uint8Array(await file.slice(0, 30 + 2 * 0xffff).arrayBuffer());

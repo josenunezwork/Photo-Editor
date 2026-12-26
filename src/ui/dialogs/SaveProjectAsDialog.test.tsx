@@ -225,14 +225,14 @@ describe('SaveProjectAsDialog', () => {
   });
 
   it('shows the download name only when it differs from the typed name', () => {
-    renderDialog({ fileName: 'Retouch.gimpshop' });
+    renderDialog({ fileName: 'Retouch.gates' });
     const field = screen.getByRole('textbox', { name: SAVE_PROJECT_AS_DIALOG_COPY.fileName });
-    expect(screen.queryByText('Downloads as Retouch.gimpshop')).toBeNull();
+    expect(screen.queryByText('Downloads as Retouch.gates')).toBeNull();
     expect(field.getAttribute('aria-describedby')).toBeNull();
     cleanup();
 
     renderDialog({ fileName: 'Hero: edit?' });
-    expect(screen.getByText('Downloads as Hero_ edit_.gimpshop')).toBeTruthy();
+    expect(screen.getByText('Downloads as Hero_ edit_.gates')).toBeTruthy();
     expect(screen.getByRole('textbox', { name: SAVE_PROJECT_AS_DIALOG_COPY.fileName }).getAttribute('aria-describedby'))
       .toBe('save-project-file-name-preview');
   });
@@ -305,10 +305,10 @@ describe('SaveProjectAsDialog platform words', () => {
     const user = userEvent.setup();
     installPlatformHost(desktopHost);
     expect(SAVE_PROJECT_AS_DIALOG_COPY.projectCopyNote).toBe(
-      'Save an editable copy as a .gimpshop file. The photo in your project keeps its current version.',
+      'Save an editable copy as a .gates file. The photo in your project keeps its current version.',
     );
     expect(SAVE_PROJECT_AS_DIALOG_COPY.detachedCopyNote).toBe(
-      'Save the open photo as an editable .gimpshop file.',
+      'Save the open photo as an editable .gates file.',
     );
     expect(SAVE_PROJECT_AS_DIALOG_COPY.newProjectCopyVisit).toBe(
       'Choose Save a Copy as File again to save another copy.',
@@ -346,7 +346,7 @@ describe('SaveProjectAsDialog platform words', () => {
     });
     renderDialog({ fileName: 'hero.gimpshop', onSubmit, projectCopy: true });
     expect(
-      screen.getByText('Save an editable copy as a .gimpshop file. The photo in your project keeps its current version.'),
+      screen.getByText('Save an editable copy as a .gates file. The photo in your project keeps its current version.'),
     ).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Save Copy' }));

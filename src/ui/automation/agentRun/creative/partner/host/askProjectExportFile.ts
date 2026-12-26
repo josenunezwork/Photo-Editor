@@ -1,5 +1,7 @@
 import { encodePixelsToBlob, type EncodeOptions } from '@/lib/export/exportFormats';
+import { readFileAiMark } from '@/lib/export/fileAiMark';
 import type { QuickExportPreset } from '@/lib/export/quickPresets';
+import { aiMarkChoice } from '@/lib/layer/aiMark';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { projectEditExportFile } from '@/ui/projects/projectEditExport';
@@ -17,10 +19,10 @@ export async function askProjectExportFile(projectId: string, ref: LibraryDocume
   });
   if (!source) return null;
   let pixels, aiMade: EncodeOptions['aiMade'];
+  const bytes = new Uint8Array(await source.arrayBuffer());
+  if (aiMarkChoice.getState().on) aiMade = readFileAiMark(bytes);
   if (source.type === 'image/png') {
     const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('@/lib/image/pngDecoder');
-    const bytes = new Uint8Array(await source.arrayBuffer());
-    aiMade = (await import('@/lib/export/metadata')).pngAiMark(bytes);
     if (canDecodePngWithoutColorConversion(bytes)) pixels = await decodePngPixels(bytes);
   }
   if (!pixels) {

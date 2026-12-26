@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { automationCreativeBriefExample } from './briefs';
 import { automationApiToolDefinitions } from './llmToolManifest';
 import {
@@ -525,7 +526,7 @@ describe('automation tool-call adapter', () => {
       result: null,
     });
     expect(automationToolCallTextToAgentCommand(JSON.stringify({ name: 'gimpshop.nope', arguments: {} }))).toEqual({
-      errors: ['Unsupported GIMPshop tool call: gimpshop.nope'],
+      errors: [`Unsupported ${APP_SHORT_NAME} tool call: gimpshop.nope`],
       result: null,
     });
     expect(automationToolCallTextToAgentCommand(JSON.stringify({ name: 'gimpshop.create_blank_document', arguments: { width: 0 } }))).toMatchObject({

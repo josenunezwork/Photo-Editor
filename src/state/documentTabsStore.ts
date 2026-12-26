@@ -2,6 +2,7 @@ import { create } from 'zustand';
 
 import type { DocumentSaveDestination, DocumentTabSession } from '@/lib/document/documentTabs';
 import { assignDocumentTabLabels } from '@/lib/document/documentTabLabels';
+import { withoutProjectFileExtension } from '@/lib/project/projectFileKinds';
 import type { Document } from '@/model/Document';
 
 /**
@@ -130,7 +131,7 @@ export const useDocumentTabsStore = create<DocumentTabsState>((set, get) => ({
         ...candidate,
         dirty: session.dirty,
         saveDestination: destination,
-        title: document.name.trim() || projectName.replace(/(?:\.gimpshop)+$/i, '') || 'Untitled',
+        title: document.name.trim() || withoutProjectFileExtension(projectName) || 'Untitled',
         session,
       } : candidate), get().tabs),
       savedDocumentByTabId,

@@ -53,7 +53,7 @@ describe('encodeLocalMethodOutputs hidden layer encode', () => {
   it.each([[37, 23, false], [160, 120, false], [301, 199, true], [1, 9, true]] as const)('decodes the layers and mask exactly through the strict reader at %ix%i', async (width, height, hardMask) => {
     const { candidate, method, receipt } = fixture(width, height, hardMask);
     const outputs = await encodeLocalMethodOutputs(candidate, method, receipt);
-    const files = unzipSync(outputs.find(o => o.name === 'result.gimpshop')!.bytes);
+    const files = unzipSync(outputs.find(o => o.name === 'result.gates')!.bytes);
     const source = await decodeRgba8Png(files['layers/source.png']!);
     const mask = await decodeRgba8Png(files['masks/source.png']!);
     const result = await decodeRgba8Png(files['layers/result.png']!);
@@ -74,8 +74,8 @@ describe('encodeLocalMethodOutputs hidden layer encode', () => {
 
   it('opens through parseGimpshopProject with both layers and the mask asset', async () => {
     const { candidate, method, receipt } = fixture(64, 48);
-    const archive = (await encodeLocalMethodOutputs(candidate, method, receipt)).find(o => o.name === 'result.gimpshop')!.bytes;
-    const parsed = await parseGimpshopProject(new File([Uint8Array.from(archive).buffer], 'result.gimpshop'));
+    const archive = (await encodeLocalMethodOutputs(candidate, method, receipt)).find(o => o.name === 'result.gates')!.bytes;
+    const parsed = await parseGimpshopProject(new File([Uint8Array.from(archive).buffer], 'result.gates'));
     expect(parsed.document.layers.length).toBe(2);
     expect(Object.keys(parsed.files)).toContain('masks/source.png');
   });

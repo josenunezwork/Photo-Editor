@@ -1,4 +1,4 @@
-# Netlify build configuration for the default, offline-first GIMPshop Web build.
+# Netlify build configuration for the default, offline-first build.
 #
 # This is the free, 100% client-side PWA — the primary product. A dashboard
 # "connect repo" flow on Netlify picks up this file so the build never has to be

@@ -1,5 +1,6 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { exportExtension, type ExportFormat } from '@/lib/export/exportFormats';
+import { fitExportFileName } from '@/lib/export/fitExportFileName';
 import { exportFileNamePreview, type ExportBackground } from '@/lib/export/summary';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import { parseExportDeliveryPreset, type ExportDeliveryPreset } from './exportDeliveryPreset';
@@ -208,7 +209,7 @@ export function exportTargetFileName(
   const stem = normalizedName.slice(0, -extension.length);
   const suffix = target.suffix.trim() || (targetCount > 1 ? suggestedExportSuffix(target.scale) : '');
 
-  return sanitizeFileName(stem + suffix) + extension;
+  return fitExportFileName(stem, suffix && sanitizeFileName(suffix), extension);
 }
 
 export function createExportWorkspacePreset(

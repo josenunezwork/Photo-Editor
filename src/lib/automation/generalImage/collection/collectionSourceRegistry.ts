@@ -1,5 +1,7 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
+import { readFileAiMark } from '@/lib/export/fileAiMark';
+import { embedPngExportMetadata, fileMetadata } from '@/lib/export/metadata';
 import { preparePixelsInWorker } from '@/lib/automation/generalImage/pixelPreparationClient';
 import { assertCollectionSourceCurrent, COLLECTION_DECODE_REVISION, CollectionSourceError, decodeCollectionSource, type CollectionSourceCurrentness, type CollectionSourceFailure } from './collectionSourceDecode';
 
@@ -63,12 +65,13 @@ export class CollectionSourceRegistry {
     finally { this.#busy = false; }
   }
 
-  async #inspect(source: CollectionSelectedSource, current: CollectionSourceCurrentness): Promise<{ identity: CollectionSourceIdentity; pixels: Awaited<ReturnType<typeof decodeCollectionSource>> }> {
+  async #inspect(source: CollectionSelectedSource, current: CollectionSourceCurrentness): Promise<{ identity: CollectionSourceIdentity; pixels: Awaited<ReturnType<typeof decodeCollectionSource>>; aiMade?: ReturnType<typeof readFileAiMark> }> {
     const file = source.read ? await source.read() : source.file;
     assertCollectionSourceCurrent(current);
     if (!Number.isSafeInteger(file.size) || file.size < 1 || file.size > 32 * 1024 * 1024) throw new CollectionSourceError('file-size');
     const bytes = new Uint8Array(await file.arrayBuffer());
     assertCollectionSourceCurrent(current);
+    const aiMade = readFileAiMark(bytes);
     const originalSha256 = await sha256Bytes(bytes);
     assertCollectionSourceCurrent(current);
     const snapshot = new Blob([uint8ArrayToArrayBuffer(bytes)], { type: file.type });
@@ -81,7 +84,7 @@ export class CollectionSourceRegistry {
       const sourcePixelDigest = await sha256Bytes(pixels.data);
       assertCollectionSourceCurrent(current);
       transferred = true;
-      return { identity: Object.freeze({ originalSha256, encodedBytes: bytes.byteLength, sourcePixelDigest, width: pixels.width, height: pixels.height, decodeRevision: COLLECTION_DECODE_REVISION }), pixels };
+      return { identity: Object.freeze({ originalSha256, encodedBytes: bytes.byteLength, sourcePixelDigest, width: pixels.width, height: pixels.height, decodeRevision: COLLECTION_DECODE_REVISION }), pixels, ...(aiMade ? { aiMade } : {}) };
     } finally { if (!transferred) pixels.data.fill(0); }
   }
 
@@ -238,12 +241,13 @@ export class CollectionSourceRegistry {
     let retained = false;
     try {
       assertCollectionSourceCurrent(current);
-      const { identity, pixels } = await this.#inspect(source, current);
+      const { identity, pixels, aiMade } = await this.#inspect(source, current);
       assertCollectionSourceCurrent(current);
       if (!sameIdentity(identity, expected.sourceIdentity)) throw new CollectionSourceRequiredError(memberId);
       let png: Uint8Array;
       try { png = await preparePixelsInWorker({ kind: 'collectionEncodePng', width: pixels.width, height: pixels.height, rgba: pixels.data }, [pixels.data.buffer]); }
       finally { pixels.data.fill(0); }
+      if (aiMade) png = embedPngExportMetadata(png, fileMetadata(undefined, aiMade));
       assertCollectionSourceCurrent(current);
       let held: Blob | null = new Blob([uint8ArrayToArrayBuffer(png)], { type: 'image/png' });
       retained = true;

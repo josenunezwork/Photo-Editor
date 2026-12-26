@@ -1,4 +1,4 @@
-// photosPicker: the system Photos picker for the GIMPshop desktop shell, read-only.
+// photosPicker: the system Photos picker for the desktop shell, read-only.
 //
 // Usage: photosPicker --out <empty private folder> --max <1-100>
 //

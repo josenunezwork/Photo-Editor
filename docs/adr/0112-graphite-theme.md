@@ -102,3 +102,5 @@ and `--ask-action` is `#ff6a5c` in both. This supersedes `#ff7a50` above. Coral 
 no longer Ask's alone: the small door (`--door`) says that something is new or not saved yet, and marks the photo at work
 in a run. The new hue lies nearer to danger red, so an error keeps its own shape and its words. Where the parts of the
 logo stand is in the design system, "The logo in small".
+
+- 2026-12-25: Marks drawn over the photo (`--canvas-ink`) are now white (`#ffffff`) in a dark casing (`rgba(14, 14, 16, 0.55)`) in both appearances, leaving blue only for data (`--graph-blue`, channel colours, swatches and filters).

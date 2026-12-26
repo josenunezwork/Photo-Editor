@@ -98,8 +98,8 @@ export function emptyCanvasActionMeta(action: EmptyCanvasActionId): EmptyCanvasA
     return {
       ariaLabel: `Open an image or ${APP_SHORT_NAME} project from disk`,
       label: 'Open File',
-      subtitle: 'Image or .gimpshop project',
-      tooltip: 'Pick an image or .gimpshop project from disk',
+      subtitle: 'Image or .gates project',
+      tooltip: 'Pick an image or .gates project from disk',
     };
   }
 

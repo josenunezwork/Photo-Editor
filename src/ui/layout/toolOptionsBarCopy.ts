@@ -254,6 +254,7 @@ export const toolOptionsBarCopy = {
   healEdge: { label: 'Always firm', tooltip: 'Spot Healing keeps a firm edge; switch to Sampled to set Hardness' },
   findSpecksLabel: 'Find Specks',
   findSpecksTooltip: 'Rings the dust, lint and small scratches on the photo, to clean in one go',
+  healAutomaticShort: 'Spot',
   healAutomaticLabel: 'Spot Healing',
   healAutomaticTooltip: 'Finds matching texture around the spot by itself',
   healSampledLabel: 'Sampled',

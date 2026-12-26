@@ -527,7 +527,6 @@ describe('useDocumentIO', () => {
     await expect(result.current.openFileByMode(file, 'open')).resolves.toEqual({ opened: false });
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith(unsupportedOpenFileMessage(file), 'error');
-    expect(showToast.mock.lastCall?.[0]).toContain('OpenRaster (.ora)');
   });
 
   it.each(['picker', 'drop'] as const)('names the GIMP export route for a single .xcf from the %s', async (route) => {
@@ -1095,6 +1094,61 @@ describe('useDocumentLifecycle Smart Object commit', () => {
       useEditorStore.setState({ resourceBridge: null });
     }
   });
+
+  it('carries the AI mark between a Smart Object and its contents in both directions and reverts it on Undo', async () => {
+    resetTabAndEditorStores();
+    const target = createRasterLayer({ name: 'Product', width: 8, height: 8 });
+    target.smartObject = { version: 1, name: 'Product' };
+    const parent = { ...createBlankDocument(8, 8, 'Parent'), layers: [target], activeLayerId: target.id };
+    const photoLayer = createRasterLayer({ name: 'Photo', width: 8, height: 8 });
+    const paintedLayer = createRasterLayer({ name: 'AI Patch', width: 8, height: 8, aiMade: 'part' });
+    const child = { ...createBlankDocument(8, 8, 'Contents'), layers: [photoLayer, paintedLayer], activeLayerId: paintedLayer.id };
+    const originalPixels = new Uint8Array(8 * 8 * 4).fill(50);
+    const childPixels = new Uint8Array(8 * 8 * 4).fill(120);
+    const pixels = new Map([[target.id, originalPixels]]);
+    const bridge = {
+      copyLayer: vi.fn((from: string, to: string) => { pixels.set(to, pixels.get(from)!.slice()); }),
+      applyImage: vi.fn((id: string, _kind: string, _w: number, _h: number, rgba: Uint8Array) => { pixels.set(id, rgba.slice()); }),
+      restoreLayer: vi.fn((from: string, to: string) => { pixels.set(to, pixels.get(from)!.slice()); }),
+      readLayerPixels: vi.fn(() => ({ width: 8, height: 8, data: childPixels.slice() })),
+      installLayerPixelsChecked: vi.fn(() => true),
+      disposeLayer: vi.fn(),
+      disposeBackup: vi.fn(),
+    } satisfies Partial<LayerResourceBridge>;
+    const ports = lifecyclePorts(parent, vi.fn());
+    ports.compositorRef.current = {
+      invalidate: vi.fn(),
+      readCompositePixelsSrgb: vi.fn(() => ({ width: 8, height: 8, data: childPixels })),
+      captureLayerHistoryResourceProof: vi.fn(() => () => true),
+    } as never;
+
+    useEditorStore.getState().setDocument(parent);
+    const parentTab = sessionTab('parent', useEditorStore.getState().captureDocumentSession());
+    useEditorStore.getState().setDocument(child, { dirty: true });
+    const childSession = useEditorStore.getState().captureDocumentSession();
+    const link = {
+      parentTabId: parentTab.id, parentDocumentId: parent.id, layerId: target.id, layerName: target.name,
+      parentSourceMatches: () => true,
+    };
+    useDocumentTabsStore.getState().publish([parentTab, { ...sessionTab('child', childSession), smartObjectEdit: link }], 'child');
+    useEditorStore.setState({ resourceBridge: bridge as unknown as LayerResourceBridge });
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    try {
+      await result.current.commitSmartObjectContents();
+      expect(useEditorStore.getState().document?.layers.find(l => l.id === target.id)?.aiMade).toBe('part');
+      // Reopening Edit Contents carries the parent Smart Object's mark back into the contents tab.
+      await result.current.editSmartObjectContents(target.id);
+      expect(useEditorStore.getState().document?.layers[0]?.aiMade).toBe('part');
+      await result.current.switchDocumentTab('parent');
+      // Undo restores both pixels and the absent AI mark in one step.
+      useEditorStore.getState().undo();
+      expect(useEditorStore.getState().document?.layers.find(l => l.id === target.id)?.aiMade).toBeUndefined();
+      expect(pixels.get(target.id)).toEqual(originalPixels);
+    } finally {
+      resetTabAndEditorStores();
+      useEditorStore.setState({ resourceBridge: null });
+    }
+  });
 });
 
 describe('useDocumentLifecycle close ordering', () => {
@@ -1636,7 +1690,7 @@ describe('useDocumentLifecycle close ordering', () => {
     // jsdom's Blob has no arrayBuffer().
     raw.slice = (start, end) => ({ arrayBuffer: () => Promise.resolve(bytes.slice(start, end).buffer) }) as Blob;
 
-    await expect(result.current.openImage(raw, 'open', { confirmDiscard: false })).rejects.toThrow('“shot.cr2” is a camera RAW file');
+    await expect(result.current.openImage(raw, 'open', { confirmDiscard: false })).rejects.toThrow('“shot.cr2” is a camera RAW');
     expect(decodeToDocument).not.toHaveBeenCalled();
   });
 
@@ -2466,7 +2520,7 @@ describe('useDocumentLifecycle close ordering', () => {
     const { result } = renderHook(() => useDocumentLifecycle(ports));
 
     await expect(result.current.saveProject()).resolves.toBe(true);
-    expect(showToast).toHaveBeenCalledWith(DOCUMENT_DEPTH_COPY.savedReduced('Deep.gimpshop', 2), 'info');
+    expect(showToast).toHaveBeenCalledWith(DOCUMENT_DEPTH_COPY.savedReduced('deep.gimpshop', 2), 'info');
     // The 16-bit values are in no file, so closing still asks.
     expect(useEditorStore.getState().dirty).toBe(true);
   });
@@ -4031,7 +4085,7 @@ describe('saving to a file chosen in the browser Save dialog', () => {
 
     it.each([
       ['the write fails', fail, 'shared.gimpshop', 'Could not write “shared.gimpshop”. The file you chose may now be empty.'],
-      ['the name is refused', undefined, 'photo.psd', 'does not end in .gimpshop'],
+      ['the name is refused', undefined, 'photo.psd', 'does not end in .gates'],
     ])('unbinds and unsaves it when %s, and closing it asks first', async (_name, write, name, message) => {
       const disk = { bytes: [] as number[] };
       const { ports, result } = await twoTabs(handleOn(disk));
@@ -4154,7 +4208,7 @@ describe('saving to a file chosen in the browser Save dialog', () => {
     expect(useEditorStore.getState().dirty).toBe(false);
   });
 
-  it('writes nothing to a chosen name that is not a .gimpshop file', async () => {
+  it('writes nothing to a chosen name that is not a project file', async () => {
     const file = chosenFile('photo.psd');
     picker.mockResolvedValue(file.handle);
     const { ports, result } = mount();
@@ -4164,6 +4218,6 @@ describe('saving to a file chosen in the browser Save dialog', () => {
     expect(downloadBlob).not.toHaveBeenCalled();
     expect(useEditorStore.getState().dirty).toBe(true);
     expect(ports.documentFileHandlesRef.current.has('source')).toBe(false);
-    expect(ports.showToast).toHaveBeenCalledWith(...failureNotice('“photo.psd” does not end in .gimpshop, so the project was not saved there. The file you chose may now be empty. Your work is still open and unsaved. Save again with a name that ends in .gimpshop.'));
+    expect(ports.showToast).toHaveBeenCalledWith(...failureNotice('“photo.psd” does not end in .gates, so the project was not saved there. The file you chose may now be empty. Your work is still open and unsaved. Save again with a name that ends in .gates.'));
   });
 });

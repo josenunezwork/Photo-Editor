@@ -118,6 +118,10 @@ export async function executeReplaceContents({
     throw new FileOpenRefusal(REPLACE_CONTENTS_COPY.tooLarge);
   }
   const opened = await openImageFile(file, { maxTextureSize: compositor.caps.maxTextureSize, probe: nextSource }, 'place');
+  if (opened.aiMade) {
+    afterLayer = { ...afterLayer, aiMade: opened.aiMade };
+    after = documentWith(afterLayer);
+  }
   const oldContents = heldContentsIds('replaced-contents', target.hasMask);
   let newContents = heldContentsIds('replacing-contents', target.hasMask);
   let publishing = false;

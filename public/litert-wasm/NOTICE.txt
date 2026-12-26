@@ -9,7 +9,7 @@ The compat, default relaxed-SIMD and threaded WASM binaries and source JavaScrip
 in public/ are exact files from the pinned npm package. Production builds remove
 JavaScript comments and formatting with Terser; compression and identifier
 mangling are disabled. The source and built loaders have separate SHA-256 pins.
-GIMPshop Web loads the threaded pair only in its own model workers on a
+This app loads the threaded pair only in its own model workers on a
 cross-origin isolated page, and otherwise one of the other two pairs. The
 package's JSPI variant is intentionally not distributed because this app never
 opts into it.

@@ -1,6 +1,8 @@
 import { assessSubjectMatteConfidenceV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { readFileAiMark } from '@/lib/export/fileAiMark';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { aiMarkChoice } from '@/lib/layer/aiMark';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
 import { COPY } from './marketplaceBatchCopy';
@@ -60,12 +62,22 @@ export class MarketplaceSubjectNotFound extends Error {
   constructor(readonly item: MarketplaceInputItem, readonly preview: Blob, reason: string = COPY.cutoutEmpty) { super(reason); }
 }
 
+function carrySourceAiMark(item: MarketplaceInputItem, loaded: LoadedInput): MarketplaceInputItem {
+  const sourceMark = loaded.kind === 'bytes' ? readFileAiMark(loaded.bytes) : undefined;
+  if (!sourceMark) return item;
+  const existing = item.aiMark;
+  return {
+    ...item,
+    aiMark: async () => (await existing?.()) ?? (aiMarkChoice.getState().on ? sourceMark : undefined),
+  };
+}
+
 export async function keepMarketplaceBackground(item: MarketplaceInputItem, signal: AbortSignal) {
   const loaded = await item.load(signal);
   checkCancelled(signal);
   const pixels = await decodeSource(loaded);
   checkCancelled(signal);
-  return retainMarketplaceInput({ ...item, identity: undefined, keepBackground: true }, { kind: 'pixels', ...pixels });
+  return retainMarketplaceInput({ ...carrySourceAiMark(item, loaded), identity: undefined, keepBackground: true }, { kind: 'pixels', ...pixels });
 }
 
 export async function cutoutMarketplaceInput(item: MarketplaceInputItem, signal: AbortSignal, progress: (message: string) => void) {
@@ -105,5 +117,5 @@ export async function cutoutMarketplaceInput(item: MarketplaceInputItem, signal:
   const rgba = applySubjectAlpha(pixels.rgba, chosen.alpha);
   const bytes = await encodeRgba8Png({ width: pixels.width, height: pixels.height, data: rgba });
   checkCancelled(signal);
-  return { item: retainMarketplaceInput({ ...item, identity: undefined }, { kind: 'bytes', bytes }), preview: new Blob([new Uint8Array(bytes)], { type: 'image/png' }) };
+  return { item: retainMarketplaceInput({ ...carrySourceAiMark(item, loaded), identity: undefined }, { kind: 'bytes', bytes }), preview: new Blob([new Uint8Array(bytes)], { type: 'image/png' }) };
 }

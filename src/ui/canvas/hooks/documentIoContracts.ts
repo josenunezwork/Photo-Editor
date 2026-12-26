@@ -9,7 +9,7 @@ import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/pr
 import type { SnapshotFidelity } from '@/lib/library/types';
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import type { OpenBatchFailure } from './openImportCopy';
-import type { PlacedSet } from './placedSet';
+import type { PlacedSet, PlacedSetJoin } from './placedSet';
 import type { OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
 import type { RecentFileEntry } from '@/lib/recent/recentFiles';
 import type { DocumentTransitionToken } from '@/state/editorStore';
@@ -175,6 +175,13 @@ export interface DocumentIOPorts {
   ) => void;
 }
 
+export interface PlaceFilesOptions {
+  /** Joins an earlier History step (such as a new collage's frames) so one Undo removes both. */
+  readonly join?: PlacedSetJoin;
+  /** Stops placing further files quietly when aborted. */
+  readonly signal?: AbortSignal;
+}
+
 export interface DocumentIOActions {
   readonly openFileByMode: (file: File, mode: FilePickerMode, options?: OpenImageFileOptions, handle?: FileSystemFileHandle) => Promise<OpenFileResult>;
   readonly openFileList: (files: File[], options?: OpenFileListOptions, handles?: readonly (FileSystemFileHandle | null)[]) => Promise<void>;
@@ -190,7 +197,7 @@ export interface DocumentIOActions {
   ) => Promise<void>;
   readonly openPickedFiles: (files: File[], mode: FilePickerMode) => Promise<void>;
   /** Several images into the open photo in one History step. `failures` starts with the files already refused. */
-  readonly placeFiles: (openable: readonly File[], failures: OpenBatchFailure[]) => Promise<void>;
+  readonly placeFiles: (openable: readonly File[], failures: OpenBatchFailure[], options?: PlaceFilesOptions) => Promise<void>;
   /** Swap the active raster layer's pixels, keeping its transform, mask, styles, and stacking. */
   readonly replaceLayerContents: (file: File) => Promise<void>;
   readonly captureLibrarySnapshot: (

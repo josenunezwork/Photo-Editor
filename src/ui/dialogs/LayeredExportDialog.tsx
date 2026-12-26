@@ -1,11 +1,13 @@
 import { FileImage, FileStack, Layers, Shapes } from 'lucide-react';
 import { useId, useLayoutEffect, useRef } from 'react';
+import { useStore } from 'zustand';
+import { AI_MARK_COPY, aiMadeInExport, aiMadeInLayers, aiMarkChoice, chooseAiMark } from '@/lib/layer/aiMark';
 import { photoshopSupportCopy } from '@/lib/project/photoshopCopy';
 import type { LayeredExportMode } from '@/lib/project/layeredExportWorkflow';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { Checkbox, Dialog, Tooltip } from '@/ui/primitives';
+import { Checkbox, Dialog, Switch, Tooltip } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, type DialogTone } from '@/ui/primitives/dialogParts';
 import { DialogChoiceCards, type DialogChoice } from '@/ui/primitives/dialogChoiceParts';
@@ -28,7 +30,9 @@ const INLINE_ACTION_CLASS =
 export function LayeredExportDialog({ request, onClose }: { request: LayeredExportDialogRequest | null; onClose: () => void }) {
   const actions = useCanvasActions();
   const liveDocument = useEditorStore((state) => state.document);
-  const selectedCount = useEditorStore((state) => state.selectedLayerIds.length);
+  const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
+  const selectedCount = selectedLayerIds.length;
+  const aiMarkOn = useStore(aiMarkChoice, (choice) => choice.on);
   const workflow = useLayeredExportWorkflow(request, {
     openraster: actions?.exportOpenRaster ?? null,
     'flattened-openraster': actions?.exportFlattenedOpenRaster ?? null,
@@ -133,6 +137,10 @@ export function LayeredExportDialog({ request, onClose }: { request: LayeredExpo
       value: 'svg',
     },
   ];
+
+  const aiMade = !liveDocument ? undefined
+    : mode === 'svg' && selectedLayersOnly && selectedCount > 0 ? aiMadeInLayers(liveDocument, new Set(selectedLayerIds))
+      : aiMadeInExport(liveDocument);
 
   const handleClearReference = () => {
     clearReference();
@@ -254,6 +262,18 @@ export function LayeredExportDialog({ request, onClose }: { request: LayeredExpo
         {mode === 'svg' && liveDocument && selectedCount > 0 && liveDocument.layers.length > 1 ? (
           <Checkbox checked={selectedLayersOnly} disabled={frozen} label={COPY.selectedOnly(selectedCount)}
             onChange={(event) => setSelectedLayersOnly(event.currentTarget.checked)} />
+        ) : null}
+
+        {aiMade ? (
+          <Switch
+            checked={aiMarkOn}
+            className="w-full"
+            data-export-ai-mark={aiMade}
+            disabled={frozen}
+            label={<span className="text-secondary">{AI_MARK_COPY[aiMade]}</span>}
+            onChange={(event) => { chooseAiMark(event.target.checked); }}
+            rowClassName="min-h-7 [@media(pointer:coarse)]:min-h-11"
+          />
         ) : null}
 
         {reference.details ? (

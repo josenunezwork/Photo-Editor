@@ -1,4 +1,4 @@
-export type SelectionFillKind = 'texture' | 'smooth';
+export type SelectionFillKind = 'texture' | 'smooth' | 'strokes';
 
 export interface StrokeMaskPoint {
   readonly x: number;

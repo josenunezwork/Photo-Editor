@@ -56,8 +56,8 @@ export function readLookExclusionBesideLookV1(clause: string): LookExclusionV1 |
   if (full) return full;
   const bare = BARE_FORM.exec(stripConversationalEdgesV1(clause))?.groups;
   const target = bare ? partTarget(bare.thing!) : null;
-  // “Keep the lockers” and “without the product” can ask for something else.
-  return target && (target === 'subject' || /ing$/u.test(bare!.verb!) || bare!.verb === 'preserve') ? { wording: clause.trim(), target } : null;
+  // “Keep the lockers” and “without the product” can ask for something else; “keep the sky” only leaves the sky alone.
+  return target && (target === 'subject' || target === 'non-sky' || /ing$/u.test(bare!.verb!) || bare!.verb === 'preserve') ? { wording: clause.trim(), target } : null;
 }
 
 /** Splits an exclusion said inside one clause: “darken it except the background”. */

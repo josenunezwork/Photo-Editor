@@ -8,6 +8,7 @@ import type { EditorDocumentSession } from '@/state/editorStore';
 import { documentLutAssetBytes } from '@/model/LutAsset';
 import { byteSizeText } from '@/lib/shell/byteFormat';
 import { documentTabLimitMessage, MAX_DOCUMENT_TABS } from '@/lib/document/documentTabLimit';
+import { withoutProjectFileExtension } from '@/lib/project/projectFileKinds';
 import { historyRetainedBufferBytes } from '@/lib/history/historyRetainedBuffers';
 import type { Selection } from '@/model/Selection';
 import { decodeSelectionMask8, selectionMask8ExpectedLength, type SelectionMask8Snapshot } from '@/model/selectionMask8';
@@ -173,7 +174,7 @@ export function documentTabTitle(documentName: string | null | undefined, savedP
     return normalizedDocumentName;
   }
 
-  return savedProjectName?.trim().replace(/(?:\.gimpshop)+$/i, '') || 'Untitled';
+  return withoutProjectFileExtension(savedProjectName ?? '') || 'Untitled';
 }
 
 /**

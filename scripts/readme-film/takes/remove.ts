@@ -32,8 +32,8 @@ export const takes: Record<string, Take> = {
       await lasso(s, WALKER, 2200);
       await s.pause(500);
       await s.mark('area');
-      await s.hover(fill(s), 900);
-      await s.pause(150);
+      // Pressed on arrival: a moment later its tip would come up and go again at once.
+      await s.hover(fill(s), 700);
       await s.mark('press');
       await s.click(fill(s), 0);
       await s.idle(120_000, 200);

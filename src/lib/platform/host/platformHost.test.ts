@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { APP_NAME, APP_SHORT_NAME } from '@/lib/brand';
 import {
   DESKTOP_BRIDGE_GLOBAL,
   DESKTOP_BRIDGE_VERSION,
@@ -373,7 +374,7 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
         { id: 'quit' }, { id: 'editor.x; rm' }, { label: '/etc/passwd' }, { label: 'gimpshop://app' }, { label: '' }, { label: 'x'.repeat(81) },
         { shortcut: 'Q' }, { shortcut: 'Cmd+Tab' }, { shortcut: 'Cmd+Cmd+K' }, { shortcut: 'Cmd+Q' }, { shortcut: 'Shift+Cmd+Q' },
         { shortcut: 'Cmd+Alt+H' }, { shortcut: 'Cmd+M' }, { shortcut: 'Cmd+,' }, { shortcut: 'Cmd+V' }, { shortcut: 'Alt+Shift+Cmd+V' }, { shortcut: 'Ctrl+Cmd+F' },
-        { id: 'text.paste' }, { id: 'editor.edit.paste-place-image' }, { id: 'editor.select.all' }, { label: 'Quit GIMPshop' }, { label: ' Quit  GIMPshop… ' }, { label: 'Settings…' }, { label: 'Paste' },
+        { id: 'text.paste' }, { id: 'editor.edit.paste-place-image' }, { id: 'editor.select.all' }, { label: 'Quit GIMPshop' }, { label: `Quit ${APP_NAME}` }, { label: ` Quit  ${APP_SHORT_NAME}… ` }, { label: 'Settings…' }, { label: 'Paste' },
         { folder: 'Services' }, { shortcut: undefined, folder: 1 }, { folder: 'a/b' }, { folder: 'a › b › c › d' }, { role: 'quit' }, { enabled: 1 },
       ].map(wrong => ({ menu: 'File', rows: [{ id: 'editor.file.open', label: 'Open…', enabled: true, ...wrong }] })),
       { menu: 'File', rows: [1, 2].map(() => ({ id: 'editor.file.open', label: 'Open…', enabled: true })) },

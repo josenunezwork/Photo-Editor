@@ -8,7 +8,7 @@ export function syncArchiveTooLargeErrorText(
   maxBytes: number,
 ): string {
   const [size, limit] = byteSizeAndLimit(actualBytes, maxBytes);
-  return `“${title}” is too large for Cloud backup (${size}; limit ${limit}). Reduce its size, then retry.`;
+  return `“${title}” is too large for Cloud backup (${size}; limit ${limit}). Reduce its size, then try again.`;
 }
 
 /** `hasOlderCopy`: the account holds this project from when it was smaller, so only what came later is missing there. */
@@ -20,7 +20,7 @@ export function syncTooManyPhotosErrorText(count: number, max: number, hasOlderC
 /** The refusals somebody can do something about, or that trying again does not mend. */
 const REFUSAL_TEXT: ReadonlyMap<string, string> = new Map([
   ['project_backup_cap_exceeded',
-    'Your account holds as many projects as Cloud backup takes. Delete a cloud copy you no longer need, then retry.'],
+    'Your account holds as many projects as Cloud backup takes. Delete a cloud copy you no longer need, then try again.'],
   ['project_backup_project_id_history_cap_exceeded',
     'Your account has backed up as many different projects as Cloud backup takes. A new project cannot be backed up.'],
   ['project_backup_write_operation_history_cap_exceeded',

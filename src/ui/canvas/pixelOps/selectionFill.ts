@@ -43,7 +43,7 @@ export type SeenPixels = (rect: RectShape) => ReadbackPixels | null;
 
 /** How much surround a fill of this size may look at: enough to find texture, never the whole of a large photo. */
 export function selectionFillMargin(kind: SelectionFillKind, width: number, height: number, holePixels?: number): number {
-  if (kind === 'smooth') return 64;
+  if (kind === 'smooth' || kind === 'strokes') return 64;
   // Thin elongated selections (cables, hairs, scratches) need surround proportional to thickness, not diagonal length.
   const span = holePixels && holePixels > 0
     ? Math.min(Math.max(width, height), Math.max(Math.min(width, height), Math.round(Math.sqrt(holePixels) * 1.4)))

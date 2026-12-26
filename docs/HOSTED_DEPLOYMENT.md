@@ -1,6 +1,6 @@
 # Hosted Production Deployment
 
-This runbook deploys GIMPshop Web as a static Cloudflare Pages application with
+This runbook deploys Creative Gates as a static Cloudflare Pages application with
 an optional Supabase and Stripe control plane. The hosted build admits up to 10
 simultaneous free sessions. When those seats are occupied, another free user is
 shown the paid upgrade flow; a current paid subscriber bypasses the free pool.
@@ -100,7 +100,7 @@ Record these in the password manager before configuring vendors:
 | --- | --- | --- |
 | Application URL | `https://app.example.com` | HTTPS origin; no query or fragment |
 | Supabase project ref | `abcdefghijklmnopqrst` | Production project only |
-| Stripe product | `GIMPshop Web Pro` | One product for this entitlement |
+| Stripe product | `Creative Gates Pro` | One product for this entitlement; its name shows at checkout and on receipts |
 | Stripe recurring price | `$9 USD monthly` | Must match the UI label and business decision |
 | Stripe Price ID | `price_...` | The same ID must be in the database and Edge Function secret |
 | Support address | `support@example.com` | Monitored by a person |
@@ -810,7 +810,7 @@ DNS/deployment history has been reviewed and the hostname is confirmed fresh.
 
 The hosted build adds two further defenses: it removes the web manifest and
 installable-app metadata, and replaces `sw.js` with a no-fetch kill switch that
-clears historical GIMPshop caches and unregisters itself. The root HTML,
+clears historical Creative Gates caches and unregisters itself. The root HTML,
 `index.html`, and kill-switch worker are served `no-store`. `npm run
 hosted:inspect:dist` proves these properties before upload. These controls help a
 returning browser converge safely; they do not replace the fresh-origin launch
@@ -991,7 +991,7 @@ several tabs under one user are not a sufficient test.
   kill switch, and `/`, `/index.html`, and `/sw.js` are configured `no-store`.
 - The production hostname is a confirmed fresh origin that never served the
   offline PWA. The hosted runtime and kill switch still unregister old workers
-  and clear legacy GIMPshop caches as defense in depth.
+  and clear legacy Creative Gates caches as defense in depth.
 - A hosted production build requires a current online lease; the default
   self-hosted build remains the installable offline PWA.
 - The hosted commercial gate is not described as DRM. A downloadable static

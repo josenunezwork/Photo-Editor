@@ -170,13 +170,13 @@ describe('filterHistoryLabel', () => {
     expect(filterParamUnit('notAFilter', 'radius')).toBeNull();
   });
 
-  it('declares percent only on parameters that live inside 0-1', () => {
+  it('declares percent only on parameters that live inside -1 to 1', () => {
     for (const [method, table] of Object.entries(WHOLE_LAYER_FILTER_PARAMS)) {
       for (const spec of table.params) {
         if (filterParamUnit(method, spec.name) !== 'percent') continue;
         expect(spec.kind, `${method}.${spec.name}`).toBe('number');
         if (spec.kind !== 'number') continue;
-        expect(spec.min, `${method}.${spec.name}`).toBeGreaterThanOrEqual(0);
+        expect(spec.min, `${method}.${spec.name}`).toBeGreaterThanOrEqual(-1);
         expect(spec.max, `${method}.${spec.name}`).toBeLessThanOrEqual(1);
       }
     }

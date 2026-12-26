@@ -4,6 +4,7 @@ import { activeLayerOf } from '@/model/Layer';
 import type { HistoryState } from '@/state/history';
 import type { DocumentSaveDestination } from '@/lib/document/documentTabs';
 
+import { APP_SLUG } from '@/lib/brand';
 import { documentStatusCopyText } from '@/lib/document/documentStats';
 import { countNoun } from './copyFormat';
 import { historySummaryPayload } from '@/lib/history/historySummary';
@@ -43,7 +44,7 @@ export interface EditorHandoffFallbackMeta {
   statsLabel: string;
 }
 
-const HANDOFF_FILENAME_FALLBACK = 'gimpshop-editor';
+const HANDOFF_FILENAME_FALLBACK = `${APP_SLUG}-editor`;
 
 function filenameSlug(value: string): string {
   return value

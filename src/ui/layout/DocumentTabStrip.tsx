@@ -50,7 +50,7 @@ const NO_TAB_OVERFLOW: TabOverflow = { atEnd: true, atStart: true, present: fals
 const edgeFade = (start: boolean, end: boolean) => `linear-gradient(to right, ${start ? 'transparent 24px, #000 56px' : '#000 0'}, ${end ? '#000 calc(100% - 56px), transparent calc(100% - 24px)' : '#000 100%'})`;
 
 // Known file types only: “Vol. 1” and “Vol. 2” are two names, not one.
-const withoutExtension = (name: string) => name.trim().replace(/\.(?:jpe?g|png|webp|gif|tiff?|bmp|avif|hei[cf]|psd|psb|ora|gimpshop)$/iu, '');
+const withoutExtension = (name: string) => name.trim().replace(/\.(?:jpe?g|png|webp|gif|tiff?|bmp|avif|hei[cf]|psd|psb|ora|gates|gimpshop)$/iu, '');
 
 function scrollBehavior(): ScrollBehavior {
   return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';

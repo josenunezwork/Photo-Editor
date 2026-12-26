@@ -110,7 +110,7 @@ describe('autosave failure rescue end-to-end (no IndexedDB)', () => {
     vi.unstubAllGlobals();
   });
 
-  it('surfaces Not protected when IndexedDB is unavailable, rescues work straight to a .gimpshop download, and clears once recovery works again', async () => {
+  it('surfaces Not protected when IndexedDB is unavailable, rescues work straight to a project file download, and clears once recovery works again', async () => {
     const tabId = 'tab-no-idb';
     const document = makeDocument('Private Session Photo');
     openDirtyTab(tabId, document);
@@ -191,11 +191,11 @@ describe('autosave failure rescue end-to-end (no IndexedDB)', () => {
     const pill = await screen.findByRole('button', { name: /Crash recovery is unavailable/i });
     expect(pill.textContent).toContain('Not protected');
 
-    // Clicking the status-bar rescue pill downloads a .gimpshop file without touching IndexedDB.
+    // Clicking the status-bar rescue pill downloads a project file without touching IndexedDB.
     fireEvent.click(pill);
     await waitFor(() => expect(downloadBlob).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(downloadBlob).mock.calls[0]?.[1]).toBe('Private Session Photo.gimpshop');
-    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('Private Session Photo.gimpshop'), 'success');
+    expect(vi.mocked(downloadBlob).mock.calls[0]?.[1]).toBe('Private Session Photo.gates');
+    expect(showToast).toHaveBeenCalledWith(expect.stringContaining('Private Session Photo.gates'), 'success');
 
     // Once IndexedDB becomes available again and a checkpoint lands, the pill disappears.
     vi.stubGlobal('indexedDB', new IDBFactory());

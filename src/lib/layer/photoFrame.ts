@@ -120,13 +120,14 @@ export function photoFrameAt(document: Document | null, point: Point, besides?: 
   return null;
 }
 
-/** The smallest whole-pixel size and place at which an image covers the box, from its middle. */
-export function coveringPlacement(image: Size, box: RectShape): { size: Size; offset: Point } {
+/** The smallest whole-pixel size and place at which an image covers the box, from its middle or from `focus`, 0 to 1 across and down. */
+export function coveringPlacement(image: Size, box: RectShape, focus: Point = { x: 0.5, y: 0.5 }): { size: Size; offset: Point } {
   const scale = Math.max(box.w / image.w, box.h / image.h);
   // A rounding error in the scale must not add a pixel to the side that fits exactly.
   const side = (length: number) => Math.max(1, Math.ceil(length * scale - 1e-6));
   const size = { w: side(image.w), h: side(image.h) };
-  return { size, offset: { x: Math.round(box.x - (size.w - box.w) / 2) || 0, y: Math.round(box.y - (size.h - box.h) / 2) || 0 } };
+  const at = (start: number, spare: number, share: number) => Math.round(start - spare * Math.min(1, Math.max(0, share))) || 0;
+  return { size, offset: { x: at(box.x, size.w - box.w, focus.x), y: at(box.y, size.h - box.h, focus.y) } };
 }
 
 const isUpright = (layer: Layer): boolean => !layer.quad && Math.abs(layer.rotation) <= 1e-9;

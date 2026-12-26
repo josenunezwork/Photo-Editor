@@ -197,6 +197,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: EXPORT_IMAGE_COPY.title, shortcut: SHORTCUTS.export },
       { action: 'Export alternate', shortcut: commandKeyLabel('editor.file.export-as')! },
       { action: 'Quick Export', shortcut: SHORTCUTS.quickExport },
+      { action: 'Print', shortcut: SHORTCUTS.print },
     ],
   },
   {

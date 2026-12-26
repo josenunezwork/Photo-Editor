@@ -95,8 +95,12 @@ export function HairBrush({ onSubmit, strokes, view, workflow }: SelectionRefine
         if (track.points.length === 2) context.lineTo(viewport.panX + track.points[0]! * viewport.zoom + 0.01, viewport.panY + track.points[1]! * viewport.zoom);
         context.lineCap = 'round';
         context.lineJoin = 'round';
-        context.lineWidth = track.size * viewport.zoom;
-        context.strokeStyle = inkAlpha(ink.ink, stroke ? 0.35 : 0.2);
+        const strokeWidth = track.size * viewport.zoom;
+        context.lineWidth = strokeWidth + 2;
+        context.strokeStyle = inkCasing(ink, stroke ? 0.38 : 0.22);
+        context.stroke();
+        context.lineWidth = strokeWidth;
+        context.strokeStyle = inkAlpha(ink.ink, stroke ? 0.26 : 0.15);
         context.stroke();
       }
       const at = pointer.current;

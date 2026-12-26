@@ -1,10 +1,11 @@
 import { type AutomationBridgeHealthInput, type AutomationBridgeHealth, AUTOMATION_BROWSER_API_METHODS, AUTOMATION_EVENT_COMMANDS, type AutomationBridgeHealthCheck, type AutomationBridgeHealthStatus, type AutomationSurfaceMismatch } from '@/lib/automation/recipe/bridge';
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
+import { APP_SHORT_NAME } from '@/lib/brand';
 
 export const AUTOMATION_BRIDGE_SELF_TEST_RECIPE: AutomationRecipe = {
   id: 'bridge-self-test',
   name: 'Bridge Self-Test',
-  description: 'Validates the GIMPshop automation recipe contract without editing the document.',
+  description: `Validates the ${APP_SHORT_NAME} automation recipe contract without editing the document.`,
   loop: 'proofing-handoff',
   tags: ['automation', 'self-test'],
   steps: [

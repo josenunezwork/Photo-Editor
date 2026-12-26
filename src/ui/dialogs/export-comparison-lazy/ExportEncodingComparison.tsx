@@ -88,6 +88,26 @@ export function ExportEncodingComparison({ current, formats, settings, startQual
     cards.current[other(chosen)]?.focus();
     choose(other(chosen));
   };
+  const isPlainEnter = (event: KeyboardEvent) =>
+    event.key === 'Enter' && !event.defaultPrevented && !event.repeat && !event.nativeEvent.isComposing
+    && event.nativeEvent.keyCode !== 229 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+  const handleComparisonKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!isPlainEnter(event) || !(event.target instanceof Element)) return;
+    const sideNode = event.target.closest<HTMLElement>('[data-export-compared-side]');
+    if (!sideNode || !event.target.closest('button[role="radio"], [role="slider"]')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (exporting) return;
+    choose(sideNode.dataset.exportComparedSide === '1' ? 1 : 0);
+    onClose();
+  };
+  const handleToolbarKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!isPlainEnter(event) || !(event.target instanceof Element)) return;
+    if (!event.target.closest('button[role="radio"][aria-checked="true"]')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!exporting) onClose();
+  };
   const rest = other(chosen);
 
   const picture = (side: Side) => {
@@ -97,7 +117,7 @@ export function ExportEncodingComparison({ current, formats, settings, startQual
     const label = EXPORT_IMAGE_COPY.formatNames[encoding.format];
     const lossy = usesQuality(encoding.format);
     const figure = `${Math.round(encoding.quality * 100).toString()}%`;
-    return <div className="flex min-h-0 min-w-0 flex-col gap-1.5" data-export-compared={encoding.format} key={side}>
+    return <div className="flex min-h-0 min-w-0 flex-col gap-1.5" data-export-compared={encoding.format} data-export-compared-side={side} key={side}>
       {/* The card under the picture is the control; pressing the picture itself is its larger target for a mouse. */}
       <div className="min-h-0 flex-1"
         onClick={(event) => {
@@ -136,10 +156,10 @@ export function ExportEncodingComparison({ current, formats, settings, startQual
   };
 
   return <>
-    <div aria-label={COPY.title} className={`${EXPORT_PREVIEW_SEAT_CLASS} grid grid-cols-2 grid-rows-[minmax(0,1fr)] gap-2`} data-export-comparison="" role="radiogroup">
+    <div aria-label={COPY.title} className={`${EXPORT_PREVIEW_SEAT_CLASS} grid grid-cols-2 grid-rows-[minmax(0,1fr)] gap-2`} data-export-comparison="" onKeyDown={handleComparisonKeyDown} role="radiogroup">
       {picture(0)}{picture(1)}
     </div>
-    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1" onKeyDown={handleToolbarKeyDown}>
       <ExportPreviewToolbar actualPixelsUnavailable={null} original={null} view={view}>
         <span className="flex items-center gap-2">
           <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.compareWith}</span>

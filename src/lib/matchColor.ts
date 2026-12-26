@@ -3,18 +3,18 @@ import type { CubeLut3D } from '@/lib/pixelOps/lutCube';
 import { DOCUMENT_LUT_MAX_SIZE } from '@/model/LutAsset';
 
 /**
- * Match Color — statistical colour transfer (Reinhard, Ashikhmin, Gooch & Shirley,
- * "Color Transfer between Images", IEEE CG&A 2001).
+ * Match Color — bounded perceptual mood transfer in Oklab.
  *
- * Re-grades a target image so its colour "feel" matches a reference image, by
- * matching the per-channel mean and standard deviation in the **lαβ** space — a
- * decorrelated, roughly perceptual colour space (Ruderman et al.) where the three
- * axes can be shifted/scaled independently without cross-channel artifacts.
+ * Transfers the lighting mood and color feel of a reference photo onto a target photo without the extreme swings of
+ * unbounded lαβ matching:
+ * - Works in Oklab (hue-linear, perceptual, no log singularity near black) with exact in-gamut chroma compression so
+ *   channel clipping never invents a hue that is in neither photo.
+ * - Downweights pure-white studio sweeps when reading mood statistics, and anchors near-white neutral grounds and deep
+ *   blacks so a white backdrop stays white and shadows never crush.
+ * - Uses isotropic vibrancy scaling (bounded) plus a softly capped mood tint, and protects human skin tones so skin
+ *   always stays natural skin even between starkly different photos.
  *
- * Pipeline: RGB → LMS (cone response) → log → lαβ → match (x−μ_src)·(σ_ref/σ_src)
- * + μ_ref per channel → back to RGB. Pure, deterministic, no GPU.
- *
- * It is worked out from two small samples and kept as a 3D table, so the photo's own pixels never change.
+ * Kept as a 3D LUT over linear RGB, so the photo's own pixels never change and saved projects keep their exact LUT.
  */
 
 export interface ColorImage {
@@ -26,88 +26,268 @@ export interface ColorImage {
 export interface Stats {
   mean: [number, number, number];
   std: [number, number, number];
+  /** Mood statistics with pure-white studio sweeps downweighted when non-white content is present. */
+  moodMean?: [number, number, number];
+  moodStd?: [number, number, number];
+  /** 98th-percentile Oklab chroma of visible pixels, bounding how saturated transferred colors may become. */
+  p98Chroma?: number;
 }
 
 const EPS = 1e-4;
-const SQRT3 = Math.sqrt(3);
-const SQRT6 = Math.sqrt(6);
-const SQRT2 = Math.sqrt(2);
+const LINEAR_BYTE = Float32Array.from({ length: 256 }, (_, i) => srgbToLinearChannel(i / 255));
+
+const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp01((x - edge0) / (edge1 - edge0));
+  return t * t * (3 - 2 * t);
+}
+
+/** Linear sRGB (0..1) → Oklab (L in 0..1, opponent a and b). */
+function linearSrgbToOklab(r: number, g: number, b: number): [number, number, number] {
+  const l = Math.cbrt(Math.max(0, 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b));
+  const m = Math.cbrt(Math.max(0, 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b));
+  const s = Math.cbrt(Math.max(0, 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b));
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  ];
+}
+
+/** Oklab → linear sRGB (may fall outside 0..1 when out of gamut). */
+function oklabToLinearSrgb(L: number, a: number, b: number): [number, number, number] {
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.291485548 * b;
+  const l = l_ * l_ * l_;
+  const m = m_ * m_ * m_;
+  const s = s_ * s_ * s_;
+  return [
+    +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ];
+}
+
+/** Projects Oklab (L, a, b) smoothly into the linear sRGB gamut at constant lightness & hue. */
+function oklabToInGamutLinearRgb(L: number, a: number, b: number, output: Float32Array, offset: number): void {
+  const lc = clamp01(L);
+  let [r, g, bVal] = oklabToLinearSrgb(lc, a, b);
+  if (r >= 0 && r <= 1 && g >= 0 && g <= 1 && bVal >= 0 && bVal <= 1) {
+    output[offset] = r;
+    output[offset + 1] = g;
+    output[offset + 2] = bVal;
+    return;
+  }
+  let lo = 0;
+  let hi = 1;
+  for (let step = 0; step < 10; step += 1) {
+    const mid = (lo + hi) * 0.5;
+    const [tr, tg, tb] = oklabToLinearSrgb(lc, a * mid, b * mid);
+    if (tr >= 0 && tr <= 1 && tg >= 0 && tg <= 1 && tb >= 0 && tb <= 1) lo = mid;
+    else hi = mid;
+  }
+  [r, g, bVal] = oklabToLinearSrgb(lc, a * lo, b * lo);
+  output[offset] = clamp01(r);
+  output[offset + 1] = clamp01(g);
+  output[offset + 2] = clamp01(bVal);
+}
 
 /**
- * Alpha-weighted mean and std of each lαβ channel. Transparent texels carry arbitrary RGB (straight alpha), so weighting
- * by alpha keeps invisible pixels from polluting the statistics. Falls back to equal weights if the image is fully transparent.
+ * Smooth membership in the human skin region of Oklab (covers fair ivory through deep brown skin: warm hue angle
+ * ~20°..70°, moderate chroma 0.02..0.15, lightness 0.22..0.88).
+ */
+function skinWeight(L: number, a: number, b: number): number {
+  const chroma = Math.hypot(a, b);
+  if (chroma < 0.015 || a <= 0 || b <= 0) return 0;
+  const hue = Math.atan2(b, a); // radians; human skin sits around 0.72 rad (~41 deg)
+  const hueScore = Math.exp(-(((hue - 0.74) / 0.34) ** 2));
+  const chromaScore = smoothstep(0.015, 0.04, chroma) * smoothstep(0.17, 0.11, chroma);
+  const lumaScore = smoothstep(0.18, 0.3, L) * smoothstep(0.92, 0.8, L);
+  return hueScore * chromaScore * lumaScore;
+}
+
+/**
+ * Alpha-weighted Oklab mean and standard deviation (plus backdrop-filtered mood statistics and chroma ceiling).
+ * Transparent pixels carry arbitrary hidden RGB, so weighting by alpha excludes them; falls back to equal weights if
+ * the image is fully transparent.
  */
 export function labStats(data: Uint8ClampedArray, width: number, height: number): Stats {
   const n = width * height;
   const lab = new Float64Array(n * 3);
+  const alphaW = new Float64Array(n);
+  const chromas: number[] = [];
   let wsum = 0;
+  let nonWhiteW = 0;
+
   for (let i = 0; i < n; i += 1) {
     const o = i * 4;
-    const R = data[o]! / 255;
-    const G = data[o + 1]! / 255;
-    const B = data[o + 2]! / 255;
-    const lL = Math.log10(0.3811 * R + 0.5783 * G + 0.0402 * B + EPS);
-    const lM = Math.log10(0.1967 * R + 0.7244 * G + 0.0782 * B + EPS);
-    const lS = Math.log10(0.0241 * R + 0.1288 * G + 0.8444 * B + EPS);
-    lab[i * 3] = (lL + lM + lS) / SQRT3;
-    lab[i * 3 + 1] = (lL + lM - 2 * lS) / SQRT6;
-    lab[i * 3 + 2] = (lL - lM) / SQRT2;
-    wsum += data[o + 3]! / 255;
+    const [L, a, b] = linearSrgbToOklab(
+      LINEAR_BYTE[data[o]!]!,
+      LINEAR_BYTE[data[o + 1]!]!,
+      LINEAR_BYTE[data[o + 2]!]!,
+    );
+    lab[i * 3] = L;
+    lab[i * 3 + 1] = a;
+    lab[i * 3 + 2] = b;
+    const w = data[o + 3]! / 255;
+    alphaW[i] = w;
+    wsum += w;
+    if (w > 0.05) {
+      const c = Math.hypot(a, b);
+      chromas.push(c);
+      if (!(L > 0.95 && c < 0.018)) nonWhiteW += w;
+    }
   }
+
   const unweighted = wsum <= EPS;
   if (unweighted) wsum = n;
+
   const mean: [number, number, number] = [0, 0, 0];
   const std: [number, number, number] = [0, 0, 0];
   for (let c = 0; c < 3; c += 1) {
     let sum = 0;
-    for (let i = 0; i < n; i += 1) sum += lab[i * 3 + c]! * (unweighted ? 1 : data[i * 4 + 3]! / 255);
+    for (let i = 0; i < n; i += 1) sum += lab[i * 3 + c]! * (unweighted ? 1 : alphaW[i]!);
     mean[c] = sum / wsum;
     let spread = 0;
-    for (let i = 0; i < n; i += 1) spread += (unweighted ? 1 : data[i * 4 + 3]! / 255) * (lab[i * 3 + c]! - mean[c]!) ** 2;
+    for (let i = 0; i < n; i += 1) {
+      const d = lab[i * 3 + c]! - mean[c]!;
+      spread += (unweighted ? 1 : alphaW[i]!) * d * d;
+    }
     std[c] = Math.sqrt(spread / wsum);
   }
-  return { mean, std };
+
+  // Downweight pure-white studio backdrops in the mood stats when real non-white subject content exists,
+  // so a product on a pure white sweep carries the subject's mood instead of blowing out targets to white.
+  let moodMean: [number, number, number] = [...mean];
+  let moodStd: [number, number, number] = [...std];
+  if (!unweighted && nonWhiteW >= wsum * 0.05 && nonWhiteW < wsum * 0.92) {
+    const moodW = new Float64Array(n);
+    let mSum = 0;
+    for (let i = 0; i < n; i += 1) {
+      const w = alphaW[i]!;
+      if (w <= 0) continue;
+      const L = lab[i * 3]!;
+      const c = Math.hypot(lab[i * 3 + 1]!, lab[i * 3 + 2]!);
+      const isBackdrop = L > 0.95 && c < 0.018;
+      const mw = isBackdrop ? w * 0.06 : w;
+      moodW[i] = mw;
+      mSum += mw;
+    }
+    if (mSum > EPS) {
+      moodMean = [0, 0, 0];
+      moodStd = [0, 0, 0];
+      for (let c = 0; c < 3; c += 1) {
+        let sum = 0;
+        for (let i = 0; i < n; i += 1) sum += lab[i * 3 + c]! * moodW[i]!;
+        moodMean[c] = sum / mSum;
+        let spread = 0;
+        for (let i = 0; i < n; i += 1) {
+          const d = lab[i * 3 + c]! - moodMean[c]!;
+          spread += moodW[i]! * d * d;
+        }
+        moodStd[c] = Math.sqrt(spread / mSum);
+      }
+    }
+  }
+
+  chromas.sort((x, y) => x - y);
+  const p98Chroma = chromas.length > 0 ? chromas[Math.min(chromas.length - 1, Math.floor(chromas.length * 0.98))]! : 0;
+
+  return { mean, std, moodMean, moodStd, p98Chroma };
 }
 
-/** The transfer from encoded RGB (0..1) to linear RGB (0..1). */
+/** Max perceptual lightness shift in Oklab (enough for a clear bright/moody shift without crushing or blowing out). */
+const MAX_LUMA_SHIFT = 0.12;
+/** Max perceptual mood tint in Oklab (rich warm/cool cast without turning neutral scenes neon). */
+const MAX_CHROMA_SHIFT = 0.042;
+
+/** The transfer from encoded sRGB (0..1) to linear RGB (0..1). */
 export function createColorTransfer(src: Stats, ref: Stats) {
-  // Per-channel scale = σ_ref/σ_src (1 when the source channel is flat).
-  const scale0 = src.std[0] > EPS ? ref.std[0] / src.std[0] : 1;
-  const scale1 = src.std[1] > EPS ? ref.std[1] / src.std[1] : 1;
-  const scale2 = src.std[2] > EPS ? ref.std[2] / src.std[2] : 1;
-  const srcMean0 = src.mean[0];
-  const srcMean1 = src.mean[1];
-  const srcMean2 = src.mean[2];
-  const refMean0 = ref.mean[0];
-  const refMean1 = ref.mean[1];
-  const refMean2 = ref.mean[2];
+  const sMean = src.moodMean ?? src.mean;
+  const rMean = ref.moodMean ?? ref.mean;
+  const sStd = src.moodStd ?? src.std;
+  const rStd = ref.moodStd ?? ref.std;
+
+  // Bounded smooth lightness shift: transfers small differences cleanly, saturates gracefully on extreme pairs.
+  const rawDL = rMean[0] - sMean[0];
+  const shiftL = MAX_LUMA_SHIFT * Math.tanh((rawDL * 0.55) / MAX_LUMA_SHIFT);
+
+  // Bounded contrast ratio: gentle adaptation without crushing shadows or clipping highlights.
+  const rawScaleL = sStd[0] > 0.015 ? rStd[0] / Math.max(sStd[0], 0.035) : 1;
+  const scaleL = Math.min(1.25, Math.max(0.82, 1 + (rawScaleL - 1) * 0.55));
+
+  // Bounded chromatic mood tint (vector-capped so hue direction is preserved without inventing garish casts).
+  const rawDa = rMean[1] - sMean[1];
+  const rawDb = rMean[2] - sMean[2];
+  const rawMag = Math.hypot(rawDa, rawDb);
+  const cappedMag = rawMag > 1e-6 ? MAX_CHROMA_SHIFT * Math.tanh((rawMag * 0.7) / MAX_CHROMA_SHIFT) : 0;
+  const shiftA = rawMag > 1e-6 ? (rawDa / rawMag) * cappedMag : 0;
+  const shiftB = rawMag > 1e-6 ? (rawDb / rawMag) * cappedMag : 0;
+
+  // Isotropic vibrancy scale (plus tiny per-axis balance) so hues stay faithful and never invent alien colors.
+  const srcCStd = Math.hypot(sStd[1], sStd[2]);
+  const refCStd = Math.hypot(rStd[1], rStd[2]);
+  const isoScale = srcCStd > 0.008
+    ? Math.min(1.22, Math.max(0.76, 1 + (refCStd / Math.max(srcCStd, 0.02) - 1) * 0.45))
+    : 1;
+  const axisBalance = (rAxis: number, sAxis: number): number => {
+    if (sAxis <= 0.012) return isoScale;
+    const ratio = rAxis / Math.max(sAxis, 0.02);
+    const bounded = Math.min(1.12, Math.max(0.88, ratio / Math.max(0.5, isoScale)));
+    return isoScale * bounded;
+  };
+  const scaleA = axisBalance(rStd[1], sStd[1]);
+  const scaleB = axisBalance(rStd[2], sStd[2]);
+
+  // Saturation ceiling: never invent a saturation level absent from both target and reference.
+  const maxPaletteChroma = Math.max(src.p98Chroma ?? 0.22, ref.p98Chroma ?? 0.22, 0.04);
+
+  const srcMeanL = sMean[0];
+  const srcMeanA = sMean[1];
+  const srcMeanB = sMean[2];
 
   return (R0: number, G0: number, B0: number, output: Float32Array, offset: number) => {
-    const lL0 = Math.log10(0.3811 * R0 + 0.5783 * G0 + 0.0402 * B0 + EPS);
-    const lM0 = Math.log10(0.1967 * R0 + 0.7244 * G0 + 0.0782 * B0 + EPS);
-    const lS0 = Math.log10(0.0241 * R0 + 0.1288 * G0 + 0.8444 * B0 + EPS);
-    const l = (lL0 + lM0 + lS0) / SQRT3;
-    const a = (lL0 + lM0 - 2 * lS0) / SQRT6;
-    const b = (lL0 - lM0) / SQRT2;
+    const linR = srgbToLinearChannel(clamp01(R0));
+    const linG = srgbToLinearChannel(clamp01(G0));
+    const linB = srgbToLinearChannel(clamp01(B0));
+    const [L, a, b] = linearSrgbToOklab(linR, linG, linB);
+    const chroma = Math.hypot(a, b);
 
-    const nl = (l - srcMean0) * scale0 + refMean0;
-    const na = (a - srcMean1) * scale1 + refMean1;
-    const nb = (b - srcMean2) * scale2 + refMean2;
+    // Pin black & white endpoints, and protect white/near-white neutral studio grounds completely.
+    const endFade = smoothstep(0.02, 0.14, L) * smoothstep(0.99, 0.86, L);
+    const whiteGround = smoothstep(0.83, 0.94, L) * smoothstep(0.055, 0.014, chroma);
+    const keep = endFade * (1 - whiteGround);
 
-    const lL = nl / SQRT3 + na / SQRT6 + nb / SQRT2;
-    const lM = nl / SQRT3 + na / SQRT6 - nb / SQRT2;
-    const lS = nl / SQRT3 - (2 * na) / SQRT6;
-    const L = 10 ** lL - EPS;
-    const M = 10 ** lM - EPS;
-    const S = 10 ** lS - EPS;
-    output[offset] = encodeLinear(4.4679 * L - 3.5873 * M + 0.1193 * S);
-    output[offset + 1] = encodeLinear(-1.2186 * L + 2.3809 * M - 0.1624 * S);
-    output[offset + 2] = encodeLinear(0.0497 * L - 0.2439 * M + 1.2045 * S);
+    // Protect human skin tones from turning blue, green, or neon pink while still letting warm/cool mood harmonize.
+    const skin = skinWeight(L, a, b);
+    const lumaWeight = keep * (1 - 0.4 * skin);
+    const chromaShiftWeight = keep * (1 - 0.72 * skin);
+    const chromaScaleBlend = keep * (1 - 0.55 * skin);
+
+    // Lightness transfer (monotonic and anchored away from clipping).
+    const targetL = (L - srcMeanL) * scaleL + srcMeanL + shiftL;
+    const newL = clamp01(L + (targetL - L) * lumaWeight);
+
+    // Chromatic transfer: tempered on near-neutral grays so grays carry a subtle mood cast without looking dyed.
+    const grayTemper = 0.55 + 0.45 * smoothstep(0, 0.035, chroma);
+    const scaledA = a + ((a - srcMeanA) * scaleA + srcMeanA - a) * chromaScaleBlend;
+    const scaledB = b + ((b - srcMeanB) * scaleB + srcMeanB - b) * chromaScaleBlend;
+    let newA = scaledA + shiftA * chromaShiftWeight * grayTemper;
+    let newB = scaledB + shiftB * chromaShiftWeight * grayTemper;
+
+    // Never exceed the richer of the two photos' own saturation ceiling (while keeping target's own vivid pixels).
+    const newChroma = Math.hypot(newA, newB);
+    const cap = Math.max(chroma, maxPaletteChroma);
+    if (newChroma > cap && newChroma > 1e-6) {
+      const shrink = cap / newChroma;
+      newA *= shrink;
+      newB *= shrink;
+    }
+
+    oklabToInGamutLinearRgb(newL, newA, newB, output, offset);
   };
-}
-
-function encodeLinear(value: number): number {
-  return srgbToLinearChannel(Math.max(0, Math.min(1, value)));
 }
 
 /** So many of the photo's pixels, gone over so often, settle the table. */

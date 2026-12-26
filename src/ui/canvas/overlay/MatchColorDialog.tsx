@@ -22,6 +22,8 @@ const LABEL_CLASS = 'text-[12px] leading-4 text-secondary';
 const KEEP_REASON_ID = 'match-color-keep-reason';
 /** Radix items cannot carry an empty value, so the unchosen state is a disabled sentinel option. */
 const CHOOSE_VALUE = '__choose__';
+/** Starting match strength: takes over the reference's mood naturally without overdoing stark pairs. */
+const DEFAULT_STRENGTH = 65;
 
 interface Props {
   review: MatchColorReview;
@@ -93,7 +95,7 @@ function buildSubtitle(review: MatchColorReview): string {
 export function MatchColorDialog({ review, sample, preview, keep, close, turnOffCompare }: Props) {
   usePhotoSheetPreviewHold();
   const [sourceKey, setSourceKey] = useState(() => firstMatchColorReference(review)?.key ?? '');
-  const [strength, setStrength] = useState(100);
+  const [strength, setStrength] = useState(DEFAULT_STRENGTH);
   const [loaded, setLoaded] = useState<LoadedMatch | null>(null);
   const [shown, setShown] = useState<{ asset: LutAsset; strength: number } | null>(null);
   const [feedback, setFeedback] = useState('');
@@ -255,9 +257,9 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
       onOpenChange={open => { if (!open) close(); }}
       footer={
         <>
-          <button aria-disabled={strength === 100 || undefined} className={DIALOG_RESET_BUTTON_CLASS} onClick={() => changeStrength(100)} type="button">{COPY.reset}</button>
+          <button aria-disabled={strength === DEFAULT_STRENGTH || undefined} className={DIALOG_RESET_BUTTON_CLASS} onClick={() => changeStrength(DEFAULT_STRENGTH)} type="button">{COPY.reset}</button>
           <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={close} type="button">{COPY.cancel}</button>
-          <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={!canKeep} aria-describedby={keepReason ? KEEP_REASON_ID : undefined} onClick={keepMatch} type="button">{COPY.keep}</button>
+          <button className={DIALOG_SUBMIT_BUTTON_CLASS} data-dialog-form-submit="" disabled={!canKeep} aria-describedby={keepReason ? KEEP_REASON_ID : undefined} onClick={keepMatch} type="button">{COPY.keep}</button>
         </>
       }
     >
@@ -349,11 +351,11 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
           <Slider
             disabled={!asset}
             label={COPY.strength}
-            defaultValue={100}
+            defaultValue={DEFAULT_STRENGTH}
             max={100}
             min={0}
             onChange={changeStrength}
-            onThumbDoubleClick={() => changeStrength(100)}
+            onThumbDoubleClick={() => changeStrength(DEFAULT_STRENGTH)}
             value={strength}
             valueText={`${strength}%`}
           />

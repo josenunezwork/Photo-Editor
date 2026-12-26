@@ -43,6 +43,8 @@ export const takes: Record<string, Take> = {
       await s.click(look(s, 'Teal & Orange'), 100);
       await s.pause(500);
       await s.mark('chosen');
+      // Beside the looks: under a pointer that rests on them the panel would bring up another look, and the photo flickers.
+      await s.hover({ x: 1273, y: (await s.point(look(s, 'Teal & Orange'))).y }, 250);
       await scrollPanel(s, -130);
       await s.click(s.role('button', /^Show the effects in/), 500);
       await s.role('slider', 'Balance').waitFor();

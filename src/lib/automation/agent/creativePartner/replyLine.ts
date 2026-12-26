@@ -14,6 +14,8 @@ import { autoCorrectionKind } from './autoCorrectionRequest';
 import { isCompositeIntegrationRequestV1 } from './compositeRequest';
 import { readCreativeAssignmentEarlierReferenceV1 } from './earlierKeepWords';
 import { describeImageEngineFallback } from './imageEngineFallbackCopy';
+import { describeNearestOnDeviceV1, NEAREST_ON_DEVICE_COPY } from './nearestOnDeviceReply';
+export { describeNearestOnDeviceV1 } from './nearestOnDeviceReply';
 import { quoteCreativeAssignmentWorkingExamplesV1 } from './workingExamples';
 import {
   findWholePhotoCropV1, formatStraightenDegreesV1, isStraightenRequestV1, readCropIntentV1, readCropToAreaIntentV1,
@@ -693,10 +695,13 @@ export function describeAskQuestionV1(wording: string): string | null {
   return null;
 }
 
-/** Whether a hint names the editor command that does the job, so the command's button can stand under it. */
+/** Whether a hint names the editor command or on-device alternative that does the job, so it beats the generic refusal. */
 export function isNearestToolReplyV1(text: string): boolean {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
-  return ([copy.nearestSize, copy.nearestLogo, copy.nearestExport, copy.nearestResize, copy.nearestCrop] as readonly string[]).includes(text);
+  return ([
+    copy.nearestSize, copy.nearestLogo, copy.nearestExport, copy.nearestResize, copy.nearestCrop,
+    ...Object.values(NEAREST_ON_DEVICE_COPY),
+  ] as readonly string[]).includes(text);
 }
 
 /**
@@ -710,12 +715,14 @@ function nearestCapabilityCopy(wording: string, inArea = false): string | null {
   if (engineFallback) return engineFallback;
   if (isCompositeIntegrationRequestV1(wording)) return copy.nearestCompositeEngine;
   if (isStraightenRequestV1(wording)) return copy.noStraightenLine;
+  const nearestOnDevice = describeNearestOnDeviceV1(wording);
+  if (nearestOnDevice) return nearestOnDevice;
   // With nothing marked, “it” is the photo or the product in it.
   if (!inArea && /\b(?:make|making) (?:it|this|(?:the|this|my) (?:photo|image|picture)) (?:a (?:bit|little) |much )?(?:bigger|smaller|larger)\b/iu.test(wording)) return copy.nearestSize;
   // Moving or resizing part of the photo by words is not built; a lifted layer can be moved by hand.
   if (/\b(?:move|drag|nudge|reposition)\b|\b(?:make|making) (?:it|this|that|the \w+) (?:a (?:bit|little) )?(?:bigger|smaller|larger)\b/iu.test(wording)) return copy.nearestMoveResize;
   if (/\b(?:crop|rotate|straighten|horizon|flip|aspect|square|16:9|4:5)\b/iu.test(wording)) return copy.nearestCrop;
-  if (/\b(?:remove|erase|delete|heal|clone|blemish|spot|acne|wire|powerline|distraction|watermark)\b/iu.test(wording)) return copy.nearestRetouch;
+  if (/\b(?:remove|erase|delete|heal|clone|blemish|spot|acne|wires?|power ?lines?|cables?|distraction|watermark)\b/iu.test(repairAskSpellingV1(wording).text)) return copy.nearestRetouch;
   if (/\b(?:add|put|place|insert)\b.*\blogos?\b/iu.test(wording)) return copy.nearestLogo;
   if (/\b(?:text|caption|title|logo|border|frame)\b/iu.test(wording)) return copy.nearestTextFrame;
   if (/^\W*(?:please )?(?:export|save|download)\b(?!.*\b(?:resize|upscale|downscale|resolution|dpi)\b)/iu.test(wording)) return copy.nearestExport;
@@ -814,9 +821,11 @@ export function describeCreativeAssignmentFallbackHintV1(unserved: readonly Read
     return hintOf('needs-area', copy.confirmSubject);
   }
   if (targetClause) {
-    const part = targetClause.wording && canDraftCreativeAssignmentInRegionV1(targetClause.wording)
-      ? readCreativeAssignmentTargetPartV1(targetClause.wording)
-      : null;
+    const canDraftInArea = !!targetClause.wording && canDraftCreativeAssignmentInRegionV1(targetClause.wording);
+    // Marking an area would not help a request no area can serve: say what can be done instead.
+    const nearest = targetClause.wording && !canDraftInArea ? nearestCapabilityCopy(targetClause.wording) : null;
+    if (nearest) return hintOf('not-understood', nearest);
+    const part = canDraftInArea ? readCreativeAssignmentTargetPartV1(targetClause.wording!) : null;
     return hintOf('needs-area', part ? copy.dragOverPart(part) : copy.needsArea);
   }
   if (unserved.some(clause => clause.support === 'needs-clarification')) return hintOf('unclear', copy.unclear);

@@ -2,6 +2,7 @@
  * The agent playbook, rendered as Markdown prompt copy.
  */
 
+import { APP_NAME } from '@/lib/brand';
 import { AUTOMATION_AGENT_COMMAND_SCHEMA } from './agentCommandSchema';
 import { AUTOMATION_BROWSER_GLOBAL, AUTOMATION_COMMAND_EVENT, AUTOMATION_REPORT_EVENT, AUTOMATION_RESULT_EVENT } from './bridge';
 import { AUTOMATION_DESIGNER_LOOP_TASK_PACKS } from './designerLoopTaskPacks';
@@ -9,9 +10,9 @@ import { BUILT_IN_AUTOMATION_RECIPES } from './builtInRecipes';
 
 export function automationAgentPlaybookMarkdown(): string {
   return [
-    '# GIMPshop Web Automation Agent Playbook',
+    '# ' + APP_NAME + ' Automation Agent Playbook',
     '',
-    'Use this playbook when an LLM or browser agent needs to run repeatable designer loops in GIMPshop Web.',
+    'Use this playbook when an LLM or browser agent needs to run repeatable designer loops in ' + APP_NAME + '.',
     '',
     '## Choose the transport',
     '',

@@ -26,6 +26,7 @@ import {
   type AskAreaMenuJob,
 } from './askAreaMenu';
 import { clearAskMarkedArea, getAskAreaRawState, resolveActiveAskArea, setAskAreaToolMode, useActiveAskArea } from './askAreaState';
+import { useAskAreaAllPhotos } from './useAskAreaAllPhotos';
 import { MOTION_MS } from '@/ui/primitives/motion';
 
 /** Local copy of the motion tokens this file uses, until the shared module lands. */
@@ -96,6 +97,8 @@ export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid }:
   const workspace = useElementSize(host);
   const pillRef = useRef<HTMLDivElement | null>(null);
   const [pillWidth, setPillWidth] = useState(PILL_WIDTH_GUESS);
+  /** How much of it is In All Photos, which comes a moment after the rest. */
+  const [lateWidth, setLateWidth] = useState(0);
   const [entered, setEntered] = useState(false);
   /** The job on the layers that is under way: it reads the outline up close first. */
   const [busy, setBusy] = useState<'cut-out' | 'put-behind' | null>(null);
@@ -110,6 +113,9 @@ export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid }:
   const mask = selectionMask ?? askMask;
   const anchor = mask ? askAreaTagAnchor(mask, width, height) : null;
   const shown = settled && anchor !== null;
+  // The whole mark, not the one the photo shows while its cover fades.
+  const wholeMask = area.hasArea ? area.source === 'selection' ? openDocument?.selection?.data ?? null : area.featheredMask : null;
+  const findInAllPhotos = useAskAreaAllPhotos(shown && !brushing ? openDocument : null, wholeMask), inOtherPhotos = findInAllPhotos !== null;
 
   useEffect(() => {
     if (!shown) { setEntered(false); return undefined; }
@@ -120,8 +126,9 @@ export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid }:
   useLayoutEffect(() => {
     const measured = pillRef.current?.offsetWidth ?? 0;
     if (shown && measured > 0 && measured !== pillWidth) setPillWidth(measured);
+    setLateWidth(pillRef.current?.querySelector<HTMLElement>('[data-ask-area-tag-row="in-all-photos"]')?.offsetWidth ?? 0);
     // Everything that changes what the pill holds, and so how wide it is.
-  }, [pillWidth, shown, brushing, mask, context, openDocument, provided, onJob, onMore, removePaid]);
+  }, [pillWidth, shown, brushing, mask, context, openDocument, provided, onJob, onMore, removePaid, inOtherPhotos]);
 
   // A chip or tag that goes away under the pointer never sends its leave: the link is dropped with the area.
   const hasArea = area.hasArea;
@@ -134,7 +141,7 @@ export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid }:
   }, [shown]);
 
   // The right-click's layers stay with the mark it was made on, and go when that mark does.
-  const liveMask = area.hasArea ? area.source === 'selection' ? openDocument?.selection?.data ?? null : area.featheredMask : null;
+  const liveMask = wholeMask;
   useEffect(() => { followAskAreaMenuContext(liveMask); }, [liveMask, context]);
   useEffect(() => () => setAskAreaMenuContext(null), []);
   // The brush goes back to adding once it is put down, however it was put down.
@@ -159,13 +166,13 @@ export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid }:
 
   if (!shown || !anchor || !host || !openDocument || !mask) return null;
 
-  const place = askAreaTagPlacement(anchor, viewport, workspace, pillWidth);
+  const place = askAreaTagPlacement(anchor, viewport, workspace, pillWidth, lateWidth);
   const link = (on: boolean) => setAskAreaLinked(on ? 'tag' : null);
   const chooseJob = onJob ?? provided?.onJob;
   const chooseMore = onMore ?? provided?.onMore;
   const pickLayers = context !== null && context.mask === liveMask ? context.request : null;
   const onPhoto = brushing || !liveMask ? null : layerOnPhoto(openDocument, liveMask);
-  const rows = brushing ? [] : askAreaMenuRows({ coverage: askAreaMarkCoverage(mask), layersUnderPointer: pickLayers?.layerIds.length ?? 0, somethingOnPhoto: onPhoto !== null })
+  const rows = brushing ? [] : askAreaMenuRows({ coverage: askAreaMarkCoverage(mask), layersUnderPointer: pickLayers?.layerIds.length ?? 0, somethingOnPhoto: onPhoto !== null, inOtherPhotos })
     // A job or More with nobody to hand it to is not offered.
     .filter(row => row.kind === 'job' ? chooseJob !== undefined : row.kind === 'more' ? chooseMore !== undefined : true);
   // While one job is under way the others are grey, so the pressed one stands out as the one at work.
@@ -274,6 +281,13 @@ export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid }:
               return (
                 <button key="put-behind" type="button" data-ask-area-tag-row="put-behind" title={onPhoto ? ASK_AREA_COPY.menuPutBehindTooltip(onPhoto.name) : undefined} aria-busy={busy === 'put-behind' || undefined} aria-disabled={off} className={ITEM} onClick={onLayers('put-behind')}>
                   {ASK_AREA_COPY.menuPutBehind}
+                </button>
+              );
+            }
+            if (row.kind === 'in-all-photos') {
+              return (
+                <button key="in-all-photos" type="button" data-ask-area-tag-row="in-all-photos" title={ASK_AREA_COPY.menuAllPhotosTooltip} aria-disabled={off} className={ITEM} onClick={act(() => findInAllPhotos?.())}>
+                  {ASK_AREA_COPY.menuAllPhotos}
                 </button>
               );
             }

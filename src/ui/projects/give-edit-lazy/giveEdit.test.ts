@@ -9,14 +9,20 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { makeSingleLayerDocument } from '@/test/factories';
+import { ALL_PHOTOS_COPY } from '@/ui/projects/all-photos-lazy/allPhotosCopy';
+import { allPhotosEdit, photoStamp, type ThingInPhoto } from '@/ui/projects/all-photos-lazy/allPhotosEdit';
 import { clearProjectDocumentLinks, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
-import { giveEditChange, giveEditToPhotos, type GiveEditActions } from './giveEdit';
+import { editPhotos, giveEditChange, giveEditToPhotos, PhotoRefused, type GiveEditActions } from './giveEdit';
 import { GIVE_EDIT_COPY as COPY } from './giveEditCopy';
 import type { OffscreenPhotos } from './offscreenGiveEdit';
 
 vi.mock('./offscreenGiveEdit', () => ({ opensOffscreen: () => true, createOffscreenPhotos: vi.fn() }));
 vi.mock('@/lib/library/linkedSource', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/library/linkedSource')>(),
   readLinkedFile: async () => ({ ok: true, file: new File([linkedBytes], 'c.jpg') }) }));
+
+/** The finder, whose close look at an outline is the outline. */
+vi.mock('@/ui/canvas/segmentation-lazy/askObjectSelector', () => ({ askObjectSelectorWorkSize: () => ({ width: 1, height: 1 }), warmAskObjectSelector: async () => true,
+  refineAskObject: async ({ mask }: { mask: Float32Array }) => mask }));
 
 // The real Library and the real save; only the canvas a photo is drawn on and the folder on disk are stood in for.
 const editor = useEditorStore.getState(), library = useLibraryStore.getState(), tabs = useDocumentTabsStore.getState();
@@ -53,10 +59,11 @@ beforeEach(async () => {
     withTransientLibrarySnapshotDocument: vi.fn(),
   } as unknown as GiveEditActions;
   offscreen = {
-    open: async ({ id, source }) => {
-      const document = stored.get(source.kind === 'snapshot' ? source.tileDocumentId : `tiles-${id}`);
-      if (!document) throw new Error('The stored photo is gone.');
-      return { document, release: vi.fn(), take: (edited) => ({ document: edited, thumbnail: async () => thumbnail, store: async () => {
+    open: async ({ id, source }, file) => {
+      const known = stored.get(source.kind === 'snapshot' ? source.tileDocumentId : `tiles-${id}`), value = await file?.text();
+      if (!known) throw new Error('The stored photo is gone.');
+      const document = file ? { ...known, layers: known.layers.map((layer) => ({ ...layer, sourceProvenance: { original: { fingerprint: { value } } } as never })) } : known;
+      return { document, renderer: { readLayerAlphaNear: () => 1, readLayerPixelBounds: () => null } as never, release: vi.fn(), take: (edited) => ({ document: edited, thumbnail: async () => thumbnail, store: async () => {
         saves += 1;
         stored.set(`given-${String(saves)}`, edited);
         return { tileDocumentId: `given-${String(saves)}`, fidelity: 'editable', estimatedBytes: 16 } as never;
@@ -149,6 +156,41 @@ it('edits a photo that is open in its tab, and Undo steps back there too', async
   expect(await giveEditChange({ id: 'p', createdAt: 1 }, given, steps, actions).kept!.undo()).toMatchObject({ restored: 1 });
   expect(useEditorStore.getState().document!.layers).toEqual(document.layers);
   expect(await heads()).toEqual(['tiles-a', 'tiles-b', 'tiles-c']);
+});
+
+it('puts another edit on each photo from its own pixels, open or not, and one Undo of its own name takes all back', async () => {
+  openB('tiles-b');
+  const renamed = (document: Document, name: string): Document => ({ ...document, name });
+  const { given, refused, steps } = await editPhotos({ project: { id: 'p', createdAt: 1 }, photoIds: ['a', 'b', 'c'], actions, signal: new AbortController().signal, onDone: vi.fn(), atOnce: 1, edit: {
+    name: 'Recolor',
+    offscreen: async ({ document }, { ref: { id } }) => { if (id === 'c') throw new PhotoRefused('Not here'); return renamed(document, `red ${id}`); },
+    inEditor: async (document, { ref: { id } }, commit) => { commit(renamed(document, `red ${id}`)); },
+  } }, async () => offscreen);
+  expect(refused).toEqual([{ title: 'c.jpg', reason: 'Not here' }]);
+  const now = await heads();
+  expect([stored.get(now[0]!)!.name, stored.get(now[1]!)!.name, now[2]]).toEqual(['red a', 'red b', 'tiles-c']);
+  expect(useEditorStore.getState().history.undoStack.at(-1)!.label).toBe('Recolor');
+  const { kept } = giveEditChange({ id: 'p', createdAt: 1 }, given, steps, actions, 'Recolor');
+  expect([kept!.name, await kept!.undo()]).toMatchObject(['Recolor', { restored: 2 }]);
+  expect(await heads()).toEqual(['tiles-a', 'tiles-b', 'tiles-c']);
+  expect(useEditorStore.getState().document!.name).toBe('b.jpg');
+});
+
+it('leaves a photo alone that is not the one its outline was found in any more, though as large, and says so', async () => {
+  const row = (await loadProjectStrict('p'))!, never = new AbortController().signal;
+  await saveProject({ ...row, documents: [photo('a'), photo('b'), photo('c', { kind: 'folder', grantId: 'f'.repeat(32), path: 'c.jpg' })] });
+  const found = new Map<string, ThingInPhoto>();
+  for (const ref of (await loadProjectStrict('p'))!.documents) {
+    const file = ref.id === 'c' ? new File([linkedBytes], 'c.jpg') : null;
+    found.set(ref.id, { bits: new Uint32Array(2048).fill(-1), was: photoStamp({ ref, file }, (await offscreen.open(ref, file)).document) });
+  }
+  await give(['b']);
+  linkedBytes = linkedBytes.replace('disk', 'tape');
+  const edit = allPhotosEdit('blur', { ask: { blur: async () => lit().layers[0]!.effects[0]! } as never, color: '' }, found, never);
+  const { given, refused } = await editPhotos({ project: { id: 'p', createdAt: 1 }, photoIds: ['a', 'b', 'c'], actions, signal: never, onDone: vi.fn(), edit }, async () => offscreen);
+  expect(given.map(({ refId }) => refId)).toEqual(['a']);
+  expect(refused).toEqual(['b.jpg', 'c.jpg'].map((title) => ({ title, reason: ALL_PHOTOS_COPY.changed })));
+  expect(await heads()).toEqual(['given-2', 'given-1', 'folder']);
 });
 
 it('never saves an older photo from a tab over a newer one in the project', async () => {

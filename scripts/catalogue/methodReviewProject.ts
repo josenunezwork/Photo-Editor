@@ -4,21 +4,21 @@ import { strToU8, zipSync } from 'fflate';
 import { probeStillLogoHeader } from '@/lib/image/plainPng';
 import { parseGimpshopProject } from '@/lib/project/gimpshop';
 import { buildPreparedProjectArchive } from '@/lib/project/projectArchive';
-import { PROJECT_ARCHIVE_EXTENSION } from '@/lib/project/projectFileKinds';
+import { PROJECT_ARCHIVE_EXTENSIONS, PROJECT_FILE_EXTENSION } from '@/lib/project/projectFileKinds';
 import { openMethodArtifactInput, type MethodArtifactOptions } from './methodArtifactInput';
-import { writeVerifiedMethodArchive } from './methodFileIO';
+import { editableBeside, writeVerifiedMethodArchive } from './methodFileIO';
 import type { MethodRunRow } from './methodRun';
 import { namedLookAccepts } from './reviewPack/report';
 
 function recordedPair(row: MethodRunRow, accepted?: readonly { path: string; sha256: string }[]) {
   const outputs = accepted ?? row.outputs, png = accepted ? accepted.find(item => item.path.endsWith('.png')) : row.outputs.find(item => item.path.endsWith('.png')
     && (row.status === 'written' || item.path.startsWith('needs-check' + sep)));
-  const project = png && outputs.find(item => item.path === png.path.replace(/\.png$/, '.gimpshop'));
+  const project = png && editableBeside(png.path, outputs);
   return png && project ? { png, project } : null;
 }
 
 async function toPortableSnapshot(native: Uint8Array, pngSha256: string) {
-  const parsed = await parseGimpshopProject(new File([Uint8Array.from(native).buffer], 'result.gimpshop'));
+  const parsed = await parseGimpshopProject(new File([Uint8Array.from(native).buffer], 'result' + PROJECT_FILE_EXTENSION));
   const visibleLayers = parsed.manifest.layers.filter(layer => layer.visible);
   const asset = visibleLayers.length === 1 && visibleLayers[0]?.id === 'result' ? visibleLayers[0].rasterAsset : null;
   const composite = asset ? parsed.files[asset] : null;
@@ -41,7 +41,7 @@ function reviewTitle(source: string, kind: 'written' | 'draft' | 'original', rea
 export async function exportMethodReviewProject(options: MethodArtifactOptions & { name: string }) {
   const name = options.name.replace(/\s+/gu, ' ').trim();
   if (!name || name.length > 80) throw new Error('--name must contain 1–80 characters.');
-  const input = await openMethodArtifactInput(options, PROJECT_ARCHIVE_EXTENSION);
+  const input = await openMethodArtifactInput(options, ...PROJECT_ARCHIVE_EXTENSIONS);
   const photos: { source: string; title: string; kind: 'written' | 'draft' | 'accepted' | 'original' | 'excluded'; reason?: string }[] = [];
   const byName = await namedLookAccepts(input.photos);
   const addedAt = Date.UTC(1980, 0, 1);

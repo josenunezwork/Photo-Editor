@@ -157,9 +157,10 @@ export function SaveProjectAsDialog({
     : outcome !== null
       ? 'success'
       : 'tool';
+  const extension = fileNamePreview.downloadName.slice(fileNamePreview.downloadName.lastIndexOf('.'));
   const subtitle = liveDocument
-    ? `${liveDocument.name.trim() || 'Untitled'} · ${dimensionText(liveDocument.width, liveDocument.height, '')} · .gimpshop`
-    : 'Editable .gimpshop archive';
+    ? `${liveDocument.name.trim() || 'Untitled'} · ${dimensionText(liveDocument.width, liveDocument.height, '')} · ${extension}`
+    : `Editable ${extension} archive`;
   const noteCopy = copyReason
     ? SAVE_PROJECT_AS_DIALOG_COPY.detachedCopyNote
     : projectCopy

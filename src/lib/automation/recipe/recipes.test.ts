@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { AUTOMATION_AGENT_CAPABILITIES } from './agentCapabilities';
 import { AUTOMATION_AGENT_COMMAND_EXAMPLES, AUTOMATION_AGENT_COMMAND_SCHEMA } from './agentCommandSchema';
 import { automationAgentPlaybookMarkdown } from './agentPlaybook';
@@ -37,7 +38,7 @@ describe('automation recipes', () => {
   it('exposes a schema-backed LLM tool manifest', () => {
     expect(AUTOMATION_RECIPE_SCHEMA.properties.steps.minItems).toBe(1);
     expect(AUTOMATION_RECIPE_SCHEMA.properties.parameters).toBeDefined();
-    expect(AUTOMATION_AGENT_COMMAND_SCHEMA.title).toBe('GIMPshop Visible Agent Command');
+    expect(AUTOMATION_AGENT_COMMAND_SCHEMA.title).toBe(`${APP_SHORT_NAME} Visible Agent Command`);
     expect(AUTOMATION_AGENT_COMMAND_SCHEMA.oneOf).toHaveLength(53);
     expect(JSON.stringify(AUTOMATION_AGENT_COMMAND_SCHEMA)).toContain('"run-ai-treatment-artifact"');
     expect(AUTOMATION_VARIANT_QUEUE_SCHEMA.minItems).toBe(1);
@@ -108,7 +109,7 @@ describe('automation recipes', () => {
       'gimpshop.run_project_look',
     ]);
     expect(automationLlmPrompt()).toContain('Return only JSON');
-    expect(automationLlmPrompt()).toContain('GIMPshop Visible Agent Command schema');
+    expect(automationLlmPrompt()).toContain(`${APP_SHORT_NAME} Visible Agent Command schema`);
     expect(automationLlmPrompt()).toContain('Agent Playbook');
     expect(automationLlmPrompt()).toContain('Run get-status');
     expect(automationLlmPrompt()).not.toContain('Run get-openai-edit-status');

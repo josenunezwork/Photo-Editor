@@ -26,6 +26,7 @@ import type { GeneralImageCollectionCanaryPreviewToken, GeneralImageCollectionCr
 import { GENERAL_IMAGE_COLLECTION_LIMITS, type GeneralImageCollectionImageMember, type GeneralImageCollectionReceipt, type GeneralImageCollectionWorkerPort } from '@/lib/automation/generalImage/collection/collectionTypes';
 import { issueGeneralImageCollectionReceipt, parseGeneralImageCollectionManifest, parseGeneralImageCollectionRetireReceipt, verifyGeneralImageCollectionReceipt, verifyGeneralImageCollectionAdmission } from '@/lib/automation/generalImage/collection/collectionProtocol';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { pngAiMark } from '@/lib/export/fileAiMark';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 
@@ -154,6 +155,7 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
       const predecessor = staging[lane]!; let releaseStaging!: () => void;
       staging[lane] = new Promise<void>(resolve => { releaseStaging = resolve; });
       let pixels;
+      let sourceAiMade: ReturnType<typeof pngAiMark>;
       try {
         await predecessor;
         sourcePhase = true;
@@ -165,6 +167,7 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
         const sourcePngBytes = new Uint8Array(await staged.pngBlob.arrayBuffer());
         try {
           if (!current()) return 'exception';
+          sourceAiMade = pngAiMark(sourcePngBytes);
           pixels = await preparePixelsInWorker({ kind: 'collectionDecodePng', bytes: sourcePngBytes });
         } finally { sourcePngBytes.fill(0); }
         if (!current()) return 'exception';
@@ -229,7 +232,7 @@ export function createGeneralImageCollectionController(worker: GeneralImageColle
         ...(worker.selectTrial ? { selectTrial: worker.selectTrial.bind(worker) } : {}),
       };
       let result;
-      try { result = await runGeneralImageCollectionItem(itemWorker, { manifest: snapshot.manifest, manifestDigest: snapshot.manifestDigest, parent: admitted, member, attemptId, taskId, source, ...(qualityEvidenceCapability ? { qualityEvidenceCapability } : {}), ...(reference ? { reference } : {}), deadlineAt, signal: childSignal, budget, now, onRepairTrace: async trace => { if (!row || !childCurrent()) throw new Error('Stopped.'); row = await store.recordRepairTrace({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, trace, stillAuthorized: childCurrent }, owned); await refresh(run); if (!childCurrent()) throw new Error('Stopped.'); }, onRepairActivity: phase => { if (childCurrent()) set({ repairActivity: Object.freeze([...view.repairActivity.filter(activity => activity.memberId !== member.memberId), Object.freeze({ memberId: member.memberId, phase })]) }); }, onAdmitted: async receipt => { if (!row || !childCurrent()) throw new Error('Stopped.'); row = await store.recordItemReceipt({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, receipt, stillAuthorized: childCurrent }, owned); } }); }
+      try { result = await runGeneralImageCollectionItem(itemWorker, { manifest: snapshot.manifest, manifestDigest: snapshot.manifestDigest, parent: admitted, member, attemptId, taskId, source, ...(sourceAiMade ? { sourceAiMade } : {}), ...(qualityEvidenceCapability ? { qualityEvidenceCapability } : {}), ...(reference ? { reference } : {}), deadlineAt, signal: childSignal, budget, now, onRepairTrace: async trace => { if (!row || !childCurrent()) throw new Error('Stopped.'); row = await store.recordRepairTrace({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, trace, stillAuthorized: childCurrent }, owned); await refresh(run); if (!childCurrent()) throw new Error('Stopped.'); }, onRepairActivity: phase => { if (childCurrent()) set({ repairActivity: Object.freeze([...view.repairActivity.filter(activity => activity.memberId !== member.memberId), Object.freeze({ memberId: member.memberId, phase })]) }); }, onAdmitted: async receipt => { if (!row || !childCurrent()) throw new Error('Stopped.'); row = await store.recordItemReceipt({ fence: snapshot.fence, memberId: member.memberId, expectedRevision: row.revision, receipt, stillAuthorized: childCurrent }, owned); } }); }
       finally { signal.removeEventListener('abort', revoke); }
       if (!current() || !row) return 'exception';
       if (!result.settlement) { await stop(); return 'exception'; }

@@ -21,6 +21,7 @@ export type AskAreaMenuRow =
   | Readonly<{ kind: 'job'; job: AskAreaMenuJob }>
   | Readonly<{ kind: 'cut-out' }>
   | Readonly<{ kind: 'put-behind' }>
+  | Readonly<{ kind: 'in-all-photos' }>
   | Readonly<{ kind: 'more' }>
   | Readonly<{ kind: 'pick-layer' }>;
 
@@ -31,18 +32,21 @@ export interface AskAreaMenuInput {
   readonly layersUnderPointer?: number;
   /** Something lies on the photo that could stand behind the mark (askAreaLayerJobs.ts). */
   readonly somethingOnPhoto?: boolean;
+  /** The mark can be looked for in the project's other photos (useAskAreaAllPhotos.ts). */
+  readonly inOtherPhotos?: boolean;
 }
 
 /**
  * The mark's menu, in order: "Mark less" first when the mark covers more than half the photo, then what can be done
- * with the thing (Put Behind only when something lies on the photo) and More, and "Pick Layer…" last only when the
- * right-click that opened the menu had more than one layer under it.
+ * with the thing (Put Behind only when something lies on the photo, In All Photos only when it can be looked for) and
+ * More, and "Pick Layer…" last only when the right-click that opened the menu had more than one layer under it.
  */
-export function askAreaMenuRows({ coverage, layersUnderPointer = 0, somethingOnPhoto = false }: AskAreaMenuInput): AskAreaMenuRow[] {
+export function askAreaMenuRows({ coverage, layersUnderPointer = 0, somethingOnPhoto = false, inOtherPhotos = false }: AskAreaMenuInput): AskAreaMenuRow[] {
   const rows: AskAreaMenuRow[] = [];
   if (coverage > ASK_AREA_MOSTLY_PHOTO) rows.push({ kind: 'mark-less' });
   rows.push({ kind: 'job', job: ASK_AREA_REMOVE_JOB }, { kind: 'job', job: ASK_AREA_RECOLOR_JOB }, { kind: 'job', job: ASK_AREA_BLUR_JOB }, { kind: 'cut-out' });
   if (somethingOnPhoto) rows.push({ kind: 'put-behind' });
+  if (inOtherPhotos) rows.push({ kind: 'in-all-photos' });
   rows.push({ kind: 'more' });
   if (layersUnderPointer > 1) rows.push({ kind: 'pick-layer' });
   return rows;

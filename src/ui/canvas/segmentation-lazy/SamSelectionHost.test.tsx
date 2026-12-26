@@ -23,7 +23,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 function renderHost(overrides: Partial<SamSelectionHostProps> = {}) {
-  const captureSource = vi.fn(() => ({ document: {}, documentId: 'd', revision: 1, generation: 1, width: 2, height: 2, rgba: new Uint8Array(16).fill(255) }));
+  const captureSource = vi.fn(() => ({ document: {}, documentId: 'd', revision: 1, generation: 1, width: 2, height: 2, rgba: new Uint8Array(16).fill(255), rgbaWidth: 2, rgbaHeight: 2 }));
   const publishAcceptedSelection = vi.fn<SamSelectionHostProps['publishAcceptedSelection']>(() => true);
   const props = { captureSource, onClose: vi.fn(), onPreparationFailure: vi.fn(), publishAcceptedSelection, sourceVersion: '1', ...overrides };
   const tree = (next: Partial<SamSelectionHostProps> = {}) => <TooltipProvider><SamSelectionHost {...props} {...next} /></TooltipProvider>;

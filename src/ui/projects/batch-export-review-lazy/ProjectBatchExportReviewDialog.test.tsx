@@ -4,6 +4,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
+import { embedPngExportMetadata, fileMetadata } from '@/lib/export/metadata';
+import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
+import { aiMarkChoice, chooseAiMark } from '@/lib/layer/aiMark';
+import * as linkedSource from '@/lib/library/linkedSource';
+import * as projectDocuments from '@/lib/library/projectDocuments';
 
 import {
   BATCH_EXPORT_SETTINGS_STORAGE_KEY,
@@ -1567,5 +1572,42 @@ describe('ProjectBatchExportReviewDialog', () => {
       expect(gapLine('unfinished')).toBeNull();
       expect(confirm().textContent).toBe(COPY.confirm(2));
     });
+  });
+
+  it('shows the shared AI mark switch once with the count of marked photos (snapshots and linked files), and remembers off from Export', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(projectDocuments, 'projectDocumentsAiMade').mockResolvedValue(new Map([['tile-a', 'part']]));
+    const markedPng = embedPngExportMetadata(
+      encodeRgba8PngFastBytes({ width: 2, height: 1, data: new Uint8Array(8).fill(200) }),
+      fileMetadata(undefined, 'part'),
+    );
+    const linkedFile = Object.assign(
+      new File([markedPng as BlobPart], 'linked.png', { type: 'image/png' }),
+      { arrayBuffer: async () => markedPng.slice().buffer },
+    );
+    vi.spyOn(linkedSource, 'readLinkedFile').mockResolvedValue({
+      ok: true,
+      file: linkedFile,
+    });
+    const mixedDocs: LibraryDocumentRef[] = [
+      docs[0]!,
+      { ...docs[1]!, source: { kind: 'handle', handle: {} as FileSystemFileHandle } },
+    ];
+    chooseAiMark(false);
+    try {
+      render(
+        <ProjectBatchExportReviewDialog
+          documents={mixedDocs} lookStates={new Map()} onCancel={vi.fn()} onConfirm={vi.fn()}
+          open projectName="Catalogue" scope={PROJECT_COPY.photoScopes.all}
+        />,
+        { wrapper: TooltipPrimitive.Provider },
+      );
+      const toggle = await screen.findByRole('switch', { name: /Says in the file that a part was made with AI · 2 photos/ });
+      expect((toggle as HTMLInputElement).checked).toBe(false);
+      await user.click(toggle);
+      expect(aiMarkChoice.getState().on).toBe(true);
+    } finally {
+      chooseAiMark(true);
+    }
   });
 });

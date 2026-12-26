@@ -1,6 +1,6 @@
 # FSRCNN ×4 super-resolution model
 
-GIMPshop Web uses this 45,756-byte LiteRT model to estimate luminance detail on
+The app uses this 45,756-byte LiteRT model to estimate luminance detail on
 the device. It uses the pretrained FSRCNN ×4 weights published by Saafke under
 [Apache-2.0](./fsrcnn-x4-160.LICENSE.txt). The converted model retains the
 upstream weights and fixes the input size for bounded, overlapping tiles.

@@ -146,7 +146,7 @@ describe('png-wasm encoder parity', () => {
     expect(again.map(o => o.sha256)).toEqual(wasm.map(o => o.sha256));
     const get = (outs: typeof js, name: string) => outs.find(o => o.name === name)!.bytes;
     expect(same(decodePng(get(wasm, 'result.png')).data, decodePng(get(js, 'result.png')).data)).toBe(true);
-    const jsFiles = unzipSync(get(js, 'result.gimpshop')), wasmFiles = unzipSync(get(wasm, 'result.gimpshop'));
+    const jsFiles = unzipSync(get(js, 'result.gates')), wasmFiles = unzipSync(get(wasm, 'result.gates'));
     expect(Object.keys(wasmFiles).sort()).toEqual(Object.keys(jsFiles).sort());
     let pngs = 0;
     for (const name of Object.keys(jsFiles)) {

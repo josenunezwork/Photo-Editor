@@ -4,7 +4,7 @@
 /** Lower case, no dot. */
 export const OPENABLE_EXTENSIONS: readonly string[] = Object.freeze([
   'jpg', 'jpeg', 'jpe', 'png', 'webp', 'gif', 'bmp', 'avif', 'tif', 'tiff', 'heic', 'heif', 'hif', 'dng', 'nef', 'arw',
-  'psd', 'psb', 'ora', 'gimpshop', 'gimpshoproj',
+  'psd', 'psb', 'ora', 'gates', 'gimpshop', 'gatesproject', 'gimpshoproj',
 ]);
 
 export function hasOpenableExtension(name: string): boolean {

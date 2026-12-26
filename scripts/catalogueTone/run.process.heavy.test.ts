@@ -7,6 +7,7 @@ import { describe, it, expect } from 'vitest';
 import { PNG } from 'pngjs';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { parseGimpshopProject } from '@/lib/project/gimpshop';
+import { PROJECT_FILE_EXTENSION } from '@/lib/project/projectFileKinds';
 import { decodeSource } from '../marketplaceBatch/decode';
 import { parseTonePolicy, planToneCorrection } from '@/lib/automation/agent/creativePartner/tonePolicy';
 import { startRenderer } from './browser';
@@ -35,13 +36,13 @@ it('coheres by decoded capture and retains a separate editable result for each r
     expect(repeated.toneReferences).toEqual({ rowCount: 7, captureCount: 3, comparablePeerCount: 3 });
     expect(repeated.succeeded + repeated.held).toBe(7);
     for (const source of ['dim.png', 'middle.png', 'bright.png']) {
-      for (const ext of ['png', 'gimpshop']) {
-        const name = `${source}.${ext}`;
+      for (const ext of ['.png', PROJECT_FILE_EXTENSION]) {
+        const name = source + ext;
         expect(await readFile(join(after, name))).toEqual(await readFile(join(before, name)));
       }
     }
     for (let i = 0; i < 4; i++) {
-      expect(await readFile(join(after, `alias-${i}.png.gimpshop`))).toEqual(await readFile(join(before, 'bright.png.gimpshop')));
+      expect(await readFile(join(after, `alias-${i}.png${PROJECT_FILE_EXTENSION}`))).toEqual(await readFile(join(before, 'bright.png' + PROJECT_FILE_EXTENSION)));
     }
   } finally { await renderer.close(); await rm(root, { recursive: true, force: true }); }
 }, 180_000);
@@ -91,7 +92,7 @@ describe('catalogue tone', () => {
       expect(bodies[0]! - bodies[2]!).toBeGreaterThan(50);
       expect(bodies[4]).toBe(137);
       expect(Math.max(...rendered.map(bytes => bytes[0]!)) - Math.min(...rendered.map(bytes => bytes[0]!))).toBeLessThanOrEqual(2);
-      const archive = await parseGimpshopProject(new File([await readFile(join(out, names[4] + '.gimpshop'))], 'singleton.gimpshop'));
+      const archive = await parseGimpshopProject(new File([await readFile(join(out, names[4] + PROJECT_FILE_EXTENSION))], 'singleton' + PROJECT_FILE_EXTENSION));
       expect(archive.manifest.layers.map(layer => layer.id)).toEqual(['source', 'backdrop']);
       const mask = decodeSource(archive.files[archive.manifest.layers[1]!.maskAsset!]!);
       if (!mask.ok) throw new Error(mask.reason);
@@ -173,11 +174,12 @@ describe('catalogue tone', () => {
       const summary = await runCatalogueTone(options, renderer);
       expect([summary.count, summary.succeeded, summary.failed]).toEqual([3, 1, 2]);
       await runCatalogueTone({ ...options, out: second }, renderer);
-      for (const name of ['good.png.png', 'good.png.gimpshop']) expect(await readFile(join(first, name))).toEqual(await readFile(join(second, name)));
-      const manifest = JSON.parse(strFromU8(unzipSync(await readFile(join(first, 'good.png.gimpshop')))['manifest.json']!));
+      const project = 'good.png' + PROJECT_FILE_EXTENSION;
+      for (const name of ['good.png.png', project]) expect(await readFile(join(first, name))).toEqual(await readFile(join(second, name)));
+      const manifest = JSON.parse(strFromU8(unzipSync(await readFile(join(first, project)))['manifest.json']!));
       expect(manifest.layers[0].effects[0].type).toBe('exposure');
-      const bytes = await readFile(join(first, 'good.png.gimpshop'));
-      const reopened = await parseGimpshopProject(new File([bytes], 'project.gimpshop'));
+      const bytes = await readFile(join(first, project));
+      const reopened = await parseGimpshopProject(new File([bytes], project));
       expect(reopened.document.layers[0]!.effects[0]!.type).toBe('exposure');
       const sourceAsset = reopened.manifest.layers[0]!.rasterAsset!;
       const original = decodeSource(reopened.files[sourceAsset]!);

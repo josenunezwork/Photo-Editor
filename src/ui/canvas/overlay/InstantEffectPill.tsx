@@ -65,7 +65,8 @@ export const InstantEffectPill = memo(function InstantEffectPill() {
     const row = rowRef.current, bar = barRef.current;
     if (!shown || !row || !bar || typeof ResizeObserver === 'undefined') return;
     const measure = () => {
-      const fits = row.clientWidth === 0 || bar.scrollWidth <= row.clientWidth;
+      // A laid-out pill (`bar.scrollWidth > 0`) in a collapsed `0 px` seat does not fit and must lift.
+      const fits = bar.scrollWidth === 0 || bar.scrollWidth <= row.clientWidth;
       setLift(fits ? null : globalThis.document.querySelector('[data-selection-hud]') ? 'two' : 'one');
     };
     measure();

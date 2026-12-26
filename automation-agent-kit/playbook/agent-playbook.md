@@ -1,6 +1,6 @@
-# GIMPshop Web Automation Agent Playbook
+# Creative Gates Automation Agent Playbook
 
-Use this playbook when an LLM or browser agent needs to run repeatable designer loops in GIMPshop Web.
+Use this playbook when an LLM or browser agent needs to run repeatable designer loops in Creative Gates.
 
 ## Choose the transport
 
@@ -25,7 +25,7 @@ Use this playbook when an LLM or browser agent needs to run repeatable designer 
 
 ## Visible fallback command shape
 
-- Schema: GIMPshop Visible Agent Command.
+- Schema: Creative Gates Visible Agent Command.
 - Supported commands: list-recipes, list-task-packs, get-creative-brief-example, plan-creative-brief, get-manifest, get-prompt, get-status, list-editor-commands, preview-editor-command, run-editor-command, get-task-pack-command, run-openai-mock-edit, create-blank-document, open-image-data-url, create-and-run-recipe-json, create-and-run-recipe-json-variants, validate-recipe, import-recipe-json, delete-custom-recipe, run-recipe-by-id, run-recipe-json, run-ai-treatment-artifact, run-recipe-variants-by-id, run-recipe-json-variants, run-project-batch, run-task-pack-by-id.
 - Run get-status before mutating commands to confirm hasDocument, canRunRecipes, activeLayer, selection, history, viewport, and recipe counts.
 - Use run-openai-mock-edit for no-key proof of arbitrary image-edit instructions through the visible command inbox. Include payload.sourceImage when the edit starts from a PNG/JPEG/WebP data URL or payload.document when the session needs a known blank canvas first. Use the external Node CLI handoff for live provider runs.

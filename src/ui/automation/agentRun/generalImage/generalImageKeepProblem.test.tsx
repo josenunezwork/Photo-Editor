@@ -6,6 +6,10 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { bindGeneralImageCollectionRevisionSource, getGeneralImageCollectionRevisionSession } from '@/automationRuntime/generalImage/generalImageCollectionRevisionController';
 import * as collectionEditionPixels from '@/lib/automation/generalImage/collection/collectionEditionPixels';
+import * as collectionEditionPersistence from '@/lib/automation/generalImage/collection/collectionEditionPersistence';
+import { sealCollectionEdition } from '@/lib/automation/generalImage/collection/collectionEditionProtocol';
+import { pngAiMark } from '@/lib/export/fileAiMark';
+import { chooseAiMark } from '@/lib/layer/aiMark';
 import type { PartRef } from '@/lib/automation/generalImage/layerProgramTypes';
 import { digestGeneralImagePixelBytes } from '@/lib/automation/generalImage/pixelDigest';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
@@ -245,6 +249,73 @@ describe('a Keep that does not land says so', () => {
     expect(controller.keep).toHaveBeenCalledTimes(1);
     expect(generalImageKeepProblem(publication)).not.toContain('Your photo has not changed');
     session.dispose();
+  });
+
+  it.each([true, false])('collection revision session: addReplacement keeps parent sourceAiMade on non-AI edits (switch=%s)', async (markOn) => {
+    chooseAiMark(markOn);
+    try {
+      vi.spyOn(collectionEditionPixels, 'reserveCollectionEditionPixels').mockResolvedValueOnce({ reservationId: 'res-ai' } as never);
+      vi.spyOn(collectionEditionPixels, 'retainCollectionEditionPixels').mockResolvedValueOnce(undefined);
+      vi.spyOn(collectionEditionPixels, 'cancelCollectionEditionPixelReservation').mockResolvedValue(undefined as never);
+      const srcPixels = encodeGeneralImagePixels(2, 2, new Uint8Array([10, 20, 30, 255, 10, 20, 30, 255, 10, 20, 30, 255, 10, 20, 30, 255]))!;
+      const srcAsset: GeneralImageAsset = { id: 'source', name: 'Photo.png', role: 'source', ...srcPixels };
+      const pixelDigest = await digestGeneralImagePixelBytes(decodeGeneralImagePixels(srcAsset)!);
+      const fence = { projectId: 'project', projectIncarnation: 'incarnation', collectionId: 'collection', collectionEpoch: 'epoch', forgetEpoch: null, eraseEpoch: null, generation: 1 };
+      const artifact = { artifactId: 'a-1', pngDigest: 'a'.repeat(64), pngBytes: 16, pixelDigest, width: 2, height: 2 };
+      const edition = await sealCollectionEdition({
+        schema: 'collection-edition-v1', editionId: 'ed-1', fence, manifestDigest: 'b'.repeat(64), revision: 1, parentEditionDigest: null, state: 'draft',
+        slots: [{ memberId: 'm-1', groupId: null, label: 'Photo', sourceDigest: 'c'.repeat(64), artifact: { identity: artifact, origin: { kind: 'collection-result', resultDigest: 'd'.repeat(64), deliveryIntentId: null } }, reviews: [], selectionReason: 'initial' }],
+      });
+      vi.spyOn(collectionEditionPersistence, 'collectionEditionAccessFence').mockReturnValue(fence);
+      const binding = { documentId: 'doc', revision: 1, generation: 1 };
+      const opened = {};
+      bindGeneralImageCollectionRevisionSource(opened, {
+        capture: { binding, sourceKey: 'k1', asset: srcAsset },
+        edition, memberId: 'm-1', artifact, sourceAiMade: 'part',
+        isCurrent: () => true, validateCurrent: async () => true,
+        selectionIsCurrent: () => true, validateSelection: async () => true,
+        publicationIsCurrent: () => true,
+      });
+      const session = getGeneralImageCollectionRevisionSession(opened)!;
+      let view: GeneralImageTaskView = initialGeneralImageTaskView();
+      const listeners = new Set<() => void>();
+      const published: GeneralImagePublication = { status: 'published', historyEntryId: 'h-1', layerId: 'l-1', form: 'overlay', binding, sourceKey: 'k2' };
+      const controller = {
+        getSnapshot: () => view,
+        subscribe: (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; },
+        start: vi.fn(async () => {
+          view = { ...ready, taskId: 'task-rev', assignmentId: 'a-rev', source: srcAsset, candidates: [{ ...candidate, pixels: srcAsset }], selectedCandidateId: candidate.id };
+          listeners.forEach(l => l());
+        }),
+        keep: vi.fn(async () => {
+          view = { ...view, steps: [{ step: 1, taskId: 'task-rev', candidateId: candidate.id, historyEntryId: 'h-1', layerId: 'l-1', form: 'overlay', sourceKey: 'k2', binding, basis: 'human', candidateDigest: pixelDigest, requirementIds: [], changedPixels: 1, previewDataUrl: null }] };
+          return published;
+        }),
+        answer: vi.fn(async () => {}), correct: vi.fn(async () => {}), steer: vi.fn(() => 'refused' as const), withdrawDirection: vi.fn(),
+        hold: vi.fn(() => false), resume: vi.fn(async () => {}), setPace: vi.fn(), selectCandidate: vi.fn(), proceed: vi.fn(async () => {}),
+        continueAssignment: vi.fn(async () => {}), stop: vi.fn(), dispose: vi.fn(),
+      } as GeneralImageTaskController;
+      const store = {
+        isCurrent: vi.fn(async () => true),
+        commitTaskLink: vi.fn(async ({ link }: { link: unknown }) => link),
+        read: vi.fn(async () => edition),
+        commit: vi.fn(async ({ edition: next }: { edition: unknown }) => next),
+      } as never;
+      expect(await session.start(controller, { goal: 'Tone', assets: [srcAsset], binding, sourceKey: 'k1', sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 1_000_000 }, store)).toBe(true);
+      expect(await session.keep(controller, 'human')).toEqual(published);
+      const added = await session.addReplacement(store, 'local tone adjustment');
+      expect(added).not.toBeNull();
+      const pngBytes = await new Promise<Uint8Array>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsArrayBuffer(added!.png);
+      });
+      expect(pngAiMark(pngBytes)).toBe(markOn ? 'part' : undefined);
+      session.dispose();
+    } finally {
+      chooseAiMark(true);
+    }
   });
 
   it('when Keep fails and moves to failed phase, does not tell the user to "Press Keep again" when no Keep button exists', async () => {

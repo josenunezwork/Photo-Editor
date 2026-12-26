@@ -2474,6 +2474,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         const outcome = await mod.computeSubjectCutout({ ...source, rgba, documentId }, signal, undefined, {
           retainRuntime: true, litBackdrop: true, onRefusalReason: reason => { refusalReason = reason; },
         });
+        if (outcome?.method === 'contrast') return (await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient')).surelyWhole(outcome, source, rgba, signal);
         if (outcome) return outcome;
         return refusalReason ? { alpha: null, refusalReason } : null;
       },

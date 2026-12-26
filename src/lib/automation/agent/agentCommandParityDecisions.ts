@@ -365,8 +365,10 @@ export const AGENT_COMMAND_REACHABILITY_V1: Readonly<Record<string, AgentCommand
  * `PINNED_EDITOR_COMMANDS` is ordered.
  */
 export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCommandParityDecisionV1>> = Object.freeze({
+  'editor.edit.change-words-in-photo': { tier: 'reviewed-local', rationale: 'Interactive box selection, replacement typing and corner positioning on the photo.' },
   'editor.edit.clear-history': { tier: 'manual-only', rationale: 'Destructive; discards the undo record the review ladder depends on.' },
   'editor.edit.clear-recent-colors': { tier: 'manual-only', rationale: 'Destructive; discards a stored user artifact.' },
+  'editor.edit.combine-group-photos': { tier: 'reviewed-local', rationale: 'Interactive group-shot chooser; a person picks which shot to take each part from.' },
   'editor.edit.command-palette': { tier: 'reviewed-local', rationale: 'Local instrument for finding a command; the harness has no palette verb.' },
   'editor.edit.content-aware-fill': { tier: 'reviewed-local', rationale: 'Provider-unsafe photo action; a person must define the removal area.' },
   'editor.edit.fill': { tier: 'reviewed-local', rationale: 'Opens the Fill dialog; a person picks what to fill with and sees it on the photo first.' },
@@ -419,6 +421,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.edit.undo': { tier: 'reviewed-local', rationale: 'History navigation is a local instrument; the harness reverts only its own last change.' },
   'editor.edit.undo-saved-palette-change': { tier: 'manual-only', rationale: 'Restores a stored palette artifact; human gesture required.' },
   'editor.file.prepare-image-sizes': { tier: 'manual-only', rationale: 'Local file choice, image review and delivery require human gestures; no agent tool is wired.' },
+  'editor.file.print': { tier: 'manual-only', rationale: 'Opens the browser print dialog for physical output; human gesture required.' },
   'editor.file.make-marketplace-ready-images': { tier: 'manual-only', rationale: 'Local file choice, marketplace review and export require human gestures; no agent tool is wired (MAGIC2 P3).' },
   'editor.file.close-document': { tier: 'manual-only', rationale: 'Destructive; discards the working document.' },
   'editor.file.copy-to-clipboard': { tier: 'manual-only', rationale: 'Clipboard export of rendered pixels; human gesture required.' },
@@ -484,6 +487,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.help.about-gimpshop-web': { tier: 'reviewed-local', rationale: 'Local informational dialog; the harness has no view verb.' },
   'editor.help.keyboard-shortcuts': { tier: 'reviewed-local', rationale: 'Local informational dialog; the harness has no view verb.' },
   'editor.image.adaptive-equalize-clahe': { tier: 'agent-run', rationale: 'Provider-safe photo action adaptive-equalize, reachable through apply_recipe.' },
+  'editor.image.add-light': { tier: 'reviewed-local', rationale: 'The person drags and shapes movable lights live on the photo before keeping the editable light group.' },
   'editor.image.auto-color': { tier: 'reviewed-local', rationale: 'One-shot store command with no typed tool and no effect-node equivalent.' },
   'editor.image.auto-contrast': { tier: 'reviewed-local', rationale: 'One-shot store command with no typed tool and no effect-node equivalent.' },
   'editor.image.auto-levels': { tier: 'reviewed-local', rationale: 'One-shot store command with no typed tool and no effect-node equivalent.' },
@@ -530,6 +534,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.image.pixel-sort': { tier: 'agent-run', rationale: 'Provider-safe photo action pixel-sort, reachable through apply_recipe.' },
   'editor.image.posterize': { tier: 'agent-run', rationale: 'Scalar effect op posterize, reachable through manage_effect.' },
   'editor.image.quantize-colors': { tier: 'agent-run', rationale: 'Provider-safe photo action quantize-colors, reachable through apply_recipe.' },
+  'editor.image.restore-old-photo': { tier: 'reviewed-local', rationale: 'The person reviews each detected old-photo repair before and after in a split preview before keeping the layered group.' },
   'editor.image.retinex-msrcr': { tier: 'agent-run', rationale: 'Provider-safe photo action retinex, reachable through apply_recipe.' },
   'editor.image.rotate-180': { tier: 'reviewed-local', rationale: 'resize_canvas carries only the two quarter turns; the one-step half turn is a reversible menu command an agent reaches as two of them.' },
   'editor.image.rotate-90-ccw': { tier: 'agent-run', rationale: 'resize_canvas rotate-90-ccw runs the pinned whole-document editor command as one reversible checked mutation.' },
@@ -537,6 +542,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.image.selective-color': { tier: 'agent-run', rationale: 'Fixed nine-range vectors are bounded and reachable through manage_effect.' },
   'editor.image.sepia': { tier: 'agent-run', rationale: 'Scalar effect op sepia, reachable through manage_effect.' },
   'editor.image.shadows-highlights': { tier: 'agent-run', rationale: 'Scalar effect op shadows-highlights, reachable through manage_effect.' },
+  'editor.image.sky': { tier: 'reviewed-local', rationale: 'The person reviews the sky mood and ambient land light live before keeping the editable adjustment group.' },
   'editor.image.solarize': { tier: 'agent-run', rationale: 'Scalar effect op solarize, reachable through manage_effect.' },
   'editor.image.split-toning': { tier: 'agent-run', rationale: 'Scalar effect op split-toning, reachable through manage_effect.' },
   'editor.image.stipple-weighted-voronoi': { tier: 'agent-run', rationale: 'Provider-safe photo action stipple, reachable through apply_recipe.' },

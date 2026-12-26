@@ -167,7 +167,8 @@ export function useHistoryClearWorkflow() {
           && active !== globalThis.document.body && active !== globalThis.document.documentElement
           && active.closest('[data-history-clear-visit]')?.getAttribute('data-history-clear-visit') !== focusId;
         const opener = owner.opener?.deref();
-        if (!claimed && opener?.isConnected) opener.focus({ preventScroll: true });
+        const target = opener?.isConnected ? opener : globalThis.document.getElementById('canvas-workspace');
+        if (!claimed && target?.isConnected) target.focus({ preventScroll: true });
       } finally {
         stopObserving(owner);
         if (ownerRef.current === owner) ownerRef.current = null;
@@ -254,7 +255,8 @@ export function useHistoryClearWorkflow() {
     const menuTrigger = globalThis.document.querySelector('[aria-expanded="true"][aria-haspopup]');
     const active = globalThis.document.activeElement;
     const opener = origin ?? (menuTrigger instanceof HTMLElement ? menuTrigger
-      : active instanceof HTMLElement && active !== globalThis.document.body ? active : null);
+      : active instanceof HTMLElement && active !== globalThis.document.body
+        && !active.closest('[role="menu"], [role="dialog"]') ? active : null);
     capture(opener);
   }, [capture]);
 

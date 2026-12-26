@@ -1,3 +1,4 @@
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { isRecord } from '@/lib/guards';
 import type { AutomationJobSheet, AutomationJobSheetJob } from './jobSheets';
 import type { AutomationRecipeVariables } from './recipeTypes';
@@ -42,7 +43,7 @@ export interface AutomationCreativeBriefIndex {
 
 export const AUTOMATION_CREATIVE_BRIEF_SCHEMA = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
-  title: 'GIMPshop Automation Creative Brief',
+  title: `${APP_SHORT_NAME} Automation Creative Brief`,
   description: 'A compact campaign or client brief that can be planned into a validated automation job sheet.',
   type: 'object',
   additionalProperties: false,

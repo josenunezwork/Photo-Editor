@@ -24,3 +24,15 @@ export function waitGpuFenceAsync(
   });
 }
 
+/** Resolves once the card has done everything it was sent so far; the page goes on until then. A stopped wait resolves at once. */
+export async function whenGpuCaughtUp(gl: WebGL2RenderingContext, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted || gl.isContextLost() || typeof gl.fenceSync !== 'function') return;
+  const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!sync) return;
+  gl.flush();
+  try {
+    await waitGpuFenceAsync(gl, sync, signal);
+  } finally {
+    gl.deleteSync(sync);
+  }
+}
