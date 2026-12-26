@@ -48,8 +48,7 @@ const SEEN = { type: 'object', additionalProperties: false, required: ['box', 's
 const TOOLS: Readonly<Record<HandTool, true | null>> = { paint: true, tint: true, lighten: true, darken: true, heal: true, clone: true, blur: true, sharpen: true, smudge: true };
 const FIELDS: Readonly<Record<HandField, object | null>> = {
   seen: SEEN, area: { type: 'boolean' }, hold: { type: 'string', enum: ['edge', 'line', 'none'] }, size: { type: 'number' }, soft: { type: 'number' },
-  amount: { type: 'number' }, color: { type: 'string' }, even: { type: 'boolean' }, like: { type: 'array', maxItems: 12, items: numbers(2) },
-  from: numbers(2), taper: numbers(2), corners: { type: 'boolean' },
+  amount: { type: 'number' }, color: { type: 'string' }, even: { type: 'boolean' }, from: numbers(2), taper: numbers(2), corners: { type: 'boolean' },
 };
 const given = <T>(list: Readonly<Record<string, T | null>>) => Object.entries(list).filter((one): one is [string, T] => one[1] !== null);
 const GIVEN_TOOLS: readonly unknown[] = given(TOOLS).map(([tool]) => tool);

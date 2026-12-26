@@ -71,6 +71,19 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/light-lazy/LightValueRow.tsx',
     'src/ui/canvas/light-lazy/addLightCopy.ts',
   ],
+  // Image ▸ Repair & Detail ▸ Restore Old Photo…: its window with the preview, the layers it keeps, and the host of its worker.
+  'menu-rare-restore-old-photo': [
+    'src/lib/restoreOldPhoto/patches.ts',
+    'src/lib/restoreOldPhoto/restoreLayers.ts',
+    'src/lib/restoreOldPhoto/restoreTypes.ts',
+    'src/ui/canvas/restore-old-photo-lazy/RestoreMarksOverlay.tsx',
+    'src/ui/canvas/restore-old-photo-lazy/RestoreOldPhotoDialog.tsx',
+    'src/ui/canvas/restore-old-photo-lazy/keepRestoredPhoto.ts',
+    'src/ui/canvas/restore-old-photo-lazy/photoAsSeen.ts',
+    'src/ui/canvas/restore-old-photo-lazy/restoreOldPhotoCopy.ts',
+    'src/ui/canvas/restore-old-photo-lazy/restorePreview.ts',
+    'src/ui/canvas/restore-old-photo-lazy/restoreWorkerHost.ts',
+  ],
   'menu-rare-replace-contents': [
     'src/ui/canvas/hooks/replaceContentsCutOut.ts',
     'src/ui/canvas/hooks/replaceContentsMemory.ts',
@@ -78,6 +91,17 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/hooks/replaceContentsStage.ts',
   ],
   'menu-rare-duplicate-photo': ['src/ui/canvas/hooks/duplicateDocument.ts'],
+  // File ▸ Export Layered File: its window. What a PSD, OpenRaster or SVG file will not keep of the photo it is made
+  // from stands apart, since all three writers read it.
+  'menu-rare-layered-export': [
+    'src/ui/dialogs/LayeredExportDialog.tsx',
+    'src/ui/dialogs/LayeredExportReportComparison.tsx',
+    'src/ui/dialogs/layeredExportCopy.ts',
+    'src/ui/dialogs/layeredExportLosses.ts',
+    'src/ui/dialogs/layeredExportReportReference.ts',
+    'src/ui/dialogs/useLayeredExportWorkflow.ts',
+  ],
+  'menu-rare-interchange-loss': ['src/lib/project/interchangeLossWarnings.ts'],
   // Edit ▸ Change Words in Photo: its window, and the host of its worker. What finds and reads the letters is in the worker.
   'menu-rare-change-words': [
     'src/lib/text/changeWords/fontOptions.ts',
@@ -87,6 +111,22 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/change-words-lazy/changeWordsCopy.ts',
     'src/ui/canvas/change-words-lazy/changeWordsWorkerHost.ts',
     'src/ui/canvas/change-words-lazy/commitChangedWords.ts',
+  ],
+  // Layer ▸ Words on Photo…: its window, the eight arrangements, and what finds their place and color.
+  'menu-rare-words-on-photo': [
+    'src/lib/color/oklab.ts',
+    'src/lib/text/wordsOnPhoto/arrangements.ts',
+    'src/lib/text/wordsOnPhoto/balancedLines.ts',
+    'src/lib/text/wordsOnPhoto/calmMap.ts',
+    'src/lib/text/wordsOnPhoto/makeWordsOnPhotoGroup.ts',
+    'src/lib/text/wordsOnPhoto/setWords.ts',
+    'src/lib/text/wordsOnPhoto/typefaces.ts',
+    'src/lib/text/wordsOnPhoto/wordsInk.ts',
+    'src/ui/dialogs/wordsOnPhoto/WordsDrawing.tsx',
+    'src/ui/dialogs/wordsOnPhoto/WordsOnCanvas.tsx',
+    'src/ui/dialogs/wordsOnPhoto/WordsOnPhotoDialog.tsx',
+    'src/ui/dialogs/wordsOnPhoto/WordsTile.tsx',
+    'src/ui/dialogs/wordsOnPhoto/usePhotoForWords.ts',
   ],
   // The Canvas Size window (`menu-rare-canvas-dialogs`), Another Size and a recorded crop read it.
   'menu-rare-canvas-frame': ['src/lib/document/canvasFrame.ts'],
@@ -99,6 +139,15 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/CombineGroupPickStage.tsx',
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
+  ],
+  // Adjust ▸ Looks ▸ Make a Look from Photos: its window, the reading of a Look, and the host of its worker.
+  'menu-rare-look-from-photos': [
+    'src/lib/effect/lookFromPhotos/lookSampleMeasure.ts',
+    'src/lib/effect/lookFromPhotos/lookSampleSynthesize.ts',
+    'src/lib/effect/lookFromPhotos/lookSampleTypes.ts',
+    'src/ui/panels/adjust/look-from-photos-lazy/MakeLookFromPhotosDialog.tsx',
+    'src/ui/panels/adjust/look-from-photos-lazy/lookFromPhotosCopy.ts',
+    'src/ui/panels/adjust/look-from-photos-lazy/lookFromPhotosWorkerHost.ts',
   ],
   // Finds the sky, for Select ▸ Sky… and for the Sky window.
   'menu-rare-sky-math': [

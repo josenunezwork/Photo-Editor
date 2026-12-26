@@ -1,4 +1,4 @@
-import { healAlong } from '@/tools/paint/healAlong';
+import { healLineAlong } from '@/tools/paint/healAlong';
 import { feelFor, LEAST_SURE, REACH } from './feel';
 import { cutOut, type HandPatch } from './patch';
 import { rounded, type HandAnswer, type HandTask } from './play';
@@ -31,8 +31,8 @@ async function fillUnder({ photo, ports, signal }: HandTask, cover: HandCover): 
 
 /** The scratch, cable, stain or fold under a rough line, healed by the healing brush; null when none lies there. */
 async function healLine({ photo, ports, signal }: HandTask, way: readonly HandPoint[], radius: number): Promise<HandPatch | null> {
-  const result = await healAlong({ way: [...way], kept: [], start: null, radius, clicked: false }, {
-    rest: [], size: photo, strengthAt: () => 1, signal,
+  const result = await healLineAlong({ radius, kept: [], start: null }, way, {
+    size: photo, strengthAt: () => 1, signal,
     read: (rect) => ({ width: rect.w, height: rect.h, data: new Uint8Array(cutOut(photo, rect).buffer) }),
     fill: (rect, pixels, state) => ports.fill(pixels, state, rect.w, rect.h, signal),
   });

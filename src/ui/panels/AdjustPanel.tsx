@@ -178,6 +178,7 @@ import { useSmallPhotoPictures } from './adjust/useSmallPhotoPictures';
 import { AdjustmentsMenu } from './adjust/AdjustmentsMenu';
 import { hasAdjustmentsToCopy } from '@/ui/layout/adjustmentClipboardActions';
 import { LookMoreMenu, type LookMenuAction } from './adjust/LookMoreMenu';
+import { LooksMenuLauncher } from './adjust/LooksMenuLauncher';
 import { LookRenameField } from './adjust/LookRenameField';
 import { LOOK_GROUP_LABEL, LOOK_LIST_COPY, lookCopyName, lookDeletedText, lookRenamedText } from './adjust/lookListCopy';
 import { groupLooks, nextLookIndex } from '@/lib/effect/lookGrid';
@@ -1278,6 +1279,12 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     const saved = saveLook.show(showSavedLook);
     if (saved) setLookPresetAnnouncement(savedLookText(saved));
   };
+  const applyCreatedLook = (preset: OpPreset) => {
+    showLookStrength(100);
+    if (canAddToLayer) changeLook(preset, savedLookText(preset.label), 'Apply ' + preset.label);
+    else setLookPresetAnnouncement(savedLookText(preset.label));
+    showSavedLook(preset.id);
+  };
 
   // See the empty branch: the layout frame leads only when the document has one.
   const layoutFrames = document ? <LayoutFramesSection document={document} onChange={setLayoutFrames} /> : null;
@@ -1700,7 +1707,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
               value={lookPresetSearch}
             />
             <TooltipIconButton
-              className="-mr-1.5 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               disabled={saveLookMeta.disabled}
               label={saveLookMeta.ariaLabel}
               onClick={saveLook.open}
@@ -1710,6 +1717,9 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
             >
               <SaveLook aria-hidden="true" className="h-4 w-4" />
             </TooltipIconButton>
+            <LooksMenuLauncher active={active} canAddToLayer={canAddToLayer} canSaveCurrent={!saveLookMeta.disabled}
+              documentId={document?.id ?? null} layerId={activeLayer.id} onOpenSaveLook={saveLook.open}
+              onSavedLook={applyCreatedLook} previewLookPreset={previewLookPreset} stopLookPresetPreview={stopLookPresetPreview} />
           </div>
           <LookStrengthRow
             disabled={!canAddToLayer}

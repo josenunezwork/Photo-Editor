@@ -67,6 +67,10 @@ describe('a 16-bit document keeps its pixel values', () => {
         const reopen = await load('/src/ui/canvas/hooks/contextRestoreSource.ts') as typeof import('./contextRestoreSource');
         const { encodeTiff16: tiff } = await load('/src/lib/export/tiff16.ts') as typeof import('@/lib/export/tiff16');
         const { useEditorStore } = await load('/src/state/editorStore.ts') as typeof import('@/state/editorStore');
+        const { capturePhotoAtSave, warmPhotoReads } = await load('/src/ui/canvas/hooks/photoAtSave.ts') as typeof import('./photoAtSave');
+        const versions = await load('/src/lib/library/projectDocuments.ts') as typeof import('@/lib/library/projectDocuments');
+        const { uploadSnapshotLayers } = await load('/src/ui/canvas/snapshot/snapshotLayerHydration.ts') as typeof import('@/ui/canvas/snapshot/snapshotLayerHydration');
+        const { assertSnapshotResourcePixels: assertSize, snapshotRgbaToMask: toMask } = await load('/src/ui/canvas/snapshot/snapshotEncode.ts') as typeof import('@/ui/canvas/snapshot/snapshotEncode');
         const { createRasterLayer } = await load('/src/model/Layer.ts') as typeof import('@/model/Layer');
         type Doc = import('@/model/Document').Document;
         type Renderer = InstanceType<typeof Compositor>;
@@ -136,7 +140,21 @@ describe('a 16-bit document keeps its pixel values', () => {
           else restored.uploadPixelsToLayer(back.id, eight!.width, eight!.height, eight!.data);
           recovered.push(await digest(restored.readLayerHalfPixels(back)!.data as Uint16Array<ArrayBuffer>));
         }
+
+        await warmPhotoReads(gpu);
+        const photo = capturePhotoAtSave(doc, {
+          compositor: gpu, savedSelections: [], tabId: 'tab', holdsUnchanged: () => true, noteStoredVersion: () => {}, showToast: () => {},
+        });
+        // Painted over in the same turn as Save: none of it may reach the version.
+        gpu.clearLayer(wash.id, [1, 0, 0, 1]);
+        const { storedDepth: versionDepth, tileDocumentId } = await photo.store();
+        const header = (await versions.loadProjectDocumentSnapshotHeader(tileDocumentId))!;
+        const { document: kept } = header, inProject = renderer();
+        await uploadSnapshotLayers(inProject, header, { document: kept, sourceLayerIdByRuntimeId: new Map(kept.layers.map(({ id }) => [id, id])) },
+          (id) => versions.loadProjectDocumentSnapshotResource(tileDocumentId, id), { assertSize, toMask }, () => {});
+        const version = { versionDepth, bitDepth: kept.bitDepth, layers: await layersOf(inProject, kept), tiff: await exported(inProject, kept) };
         return {
+          version,
           bitDepth: doc.bitDepth, warning: opened.warning, float: gpu.caps.colorBufferFloat, edited, saved, duplicate, reset, skipped,
           checkpoint: checkpoint.status, storedDepth: session.document.bitDepth, recovered,
           half: Array.from(gpu.readLayerHalfPixels(doc.layers[0]!)!.data),
@@ -150,7 +168,7 @@ describe('a 16-bit document keeps its pixel values', () => {
   it.each([
     ['photo.png', () => png16(deepPixels(true)), true],
     ['photo.tif', () => encodeTiff16({ width: WIDTH, height: HEIGHT, data: deepPixels(false) }), false],
-  ] as const)('%s: open, edit, Save, Duplicate, a display reset and a recovery copy', async (name, build, alpha) => {
+  ] as const)('%s: open, edit, Save, Duplicate, a display reset, a recovery copy and a project', async (name, build, alpha) => {
     const result = await travel(name, build());
     expect(result.float).toBe(true);
     expect(result.bitDepth).toBe(16);
@@ -169,6 +187,7 @@ describe('a 16-bit document keeps its pixel values', () => {
     expect(result.checkpoint).toBe('saved');
     expect(result.storedDepth).toBe(16);
     expect(result.recovered).toEqual(result.edited.layers);
+    expect(result.version).toEqual({ versionDepth: 16, bitDepth: 16, ...result.edited });
     expect(result.skipped).toEqual([]);
   }, 120_000);
 
