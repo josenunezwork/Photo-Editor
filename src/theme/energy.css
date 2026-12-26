@@ -459,6 +459,7 @@ button .energy-mark g path {
   }
 
   .energy-landing {
+    animation-duration: 240ms;
     animation-delay: 0ms;
   }
 }

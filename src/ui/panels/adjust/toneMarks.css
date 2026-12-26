@@ -39,7 +39,7 @@ html:not([data-mo-quiet]) [data-curve-point-id]:focus-visible+.tone-point .tone-
 .tone-bins[data-behind] path[data-quiet]{opacity:.22}
 @keyframes tone-rise{from{transform:scaleY(0)}}
 
-.tone-plate{position:absolute;left:0;top:0;z-index:1;display:flex;align-items:center;gap:4px;padding:2px 7px 2px 5px;border-radius:6px;background:var(--text-primary);color:var(--bg-panel);font-size:11px;font-weight:500;line-height:16px;white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:none;opacity:0;transition:opacity var(--mo-exit)}
+.tone-plate{position:absolute;left:0;top:0;z-index:1;display:flex;align-items:center;gap:4px;padding:2px 7px 2px 5px;border-radius:6px;background:var(--text-primary);color:var(--bg-panel);font-size:0.6875rem;font-weight:500;line-height:1rem;white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:none;opacity:0;transition:opacity var(--mo-exit)}
 .tone-plate[data-shown]{opacity:1;transition-duration:var(--mo-hover)}
 .tone-chip{width:14px;height:10px;border-radius:3px;box-shadow:0 0 0 1px color-mix(in srgb,var(--bg-panel) 35%,transparent)}
 .tone-seat{position:absolute;left:0;top:0;pointer-events:none;opacity:0;transition:opacity var(--mo-exit)}
@@ -59,3 +59,4 @@ html:not([data-mo-quiet]) .tone-handle:focus-visible .tone-handle-ring,[data-mo-
 /* A dot under a channel that has been changed. */
 .tone-channel-mark{transform-box:fill-box;transform-origin:center;opacity:0;transform:scale(0);transition:opacity var(--mo-hover),transform var(--mo-move) var(--ease-out)}
 .tone-channel-mark[data-on]{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){.tone-bins path,.tone-pop{animation:none}.tone-point[data-curve-point-dot=selected] .tone-body,[data-curve-point-id]:hover+.tone-point .tone-body,.tone-point[data-held] .tone-body,.tone-point[data-held] .tone-mark,.tone-point[data-leaving] .tone-body,.tone-handle:hover svg,.tone-handle[data-held] svg{transform:none}}

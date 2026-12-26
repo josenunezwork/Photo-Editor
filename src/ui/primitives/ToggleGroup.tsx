@@ -97,7 +97,7 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
       // One segmented look everywhere (dialog-language.md "Controls"): a filled track with a 2px inset, and the selected
       // segment raised on `--segment-thumb` with a 1px shadow. `control-segmented` (not `control-track`) keeps the
       // older dark-theme segment overrides in index.css off it.
-      className="control-segmented relative inline-grid auto-cols-fr grid-flow-col gap-0.5 rounded bg-control-fill p-0.5"
+      className="control-segmented relative inline-grid max-w-full min-w-0 auto-cols-fr grid-flow-col gap-0.5 rounded bg-control-fill p-0.5"
       // Roving tabindex is kept here (one tab stop on the selected segment) so the arrow keys, which move the
       // selection, and the tab order can never disagree; Radix's own roving focus only moves focus.
       rovingFocus={false}
@@ -113,7 +113,7 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
       {items.map((item) => {
         const itemLabel = toggleGroupItemAriaLabel(item);
         const itemClassName = clsx(
-          'focus-ring control-segment mo-press relative inline-flex h-6 min-w-6 items-center justify-center gap-1 rounded-[6px] px-2 text-[12px] hover:text-primary [&_svg]:shrink-0',
+          'focus-ring control-segment mo-press relative inline-flex h-6 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-center text-[12px] whitespace-normal hover:text-primary [&_svg]:shrink-0',
           // Read from the value, not `data-state`: a segment's Tooltip writes its own open/closed state there.
           item.value === value ? 'text-primary' : 'text-secondary hover:bg-control-fill-hover',
           coarse === 'floor' && TOGGLE_GROUP_COARSE_FLOOR_CLASS,

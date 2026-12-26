@@ -148,11 +148,11 @@
   --z-over-studio: 70;
   --z-safety: 100;
   --z-safety-confirm: 110;
-  --toolbar-w: 52px;
-  --panel-w: 288px;
-  --topbar-h: 40px;
-  --optionsbar-h: 40px;
-  --statusbar-h: 26px;
+  --toolbar-w: 3.25rem;
+  --panel-w: 18rem;
+  --topbar-h: 2.5rem;
+  --optionsbar-h: 2.5rem;
+  --statusbar-h: 1.625rem;
   /* Motion: one set of durations, two easings, one travel distance. Exits use --motion-fast. */
   --motion-fast: 120ms;
   --motion-base: 180ms;
@@ -307,7 +307,7 @@
   --checker-tint: rgba(0, 0, 0, 0.06);
   --mark-casing: rgba(255, 255, 255, 0.85);
   --tile-edge: rgba(0, 0, 0, 0.12);
-  --scroll-edge: rgba(0, 0, 0, 0.14);
+  --scroll-edge: rgba(0, 0, 0, 0.22);
   --skeleton-band: rgba(255, 255, 255, 0.6);
   --bg-elevated: #ffffff;
   --bg-dialog-footer: #f7f7f8;
@@ -335,7 +335,7 @@
     --energy-settle: 1ms;
     --energy-reveal: 1ms;
     --energy-step: 1ms;
-    --energy-drain: 500ms;
+    --energy-drain: 1ms;
     --motion-ai-enter: 1ms;
     --motion-ai-reveal: 1ms;
     --motion-ai-region: 1ms;
@@ -348,5 +348,38 @@
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) {
     --bg-app: #ececec;
+  }
+}
+
+/* Increased contrast: deepen structural lines, quiet ink and disabled labels across every surface in both themes. */
+@media (prefers-contrast: more) {
+  :root {
+    --border: rgba(255, 255, 255, 0.36);
+    --border-strong: rgba(255, 255, 255, 0.52);
+    --hairline: rgba(255, 255, 255, 0.36);
+    --hairline-fine: rgba(255, 255, 255, 0.44);
+    --border-control: #c7c7cc;
+    --control-edge: rgba(255, 255, 255, 0.72);
+    --tile-edge: rgba(255, 255, 255, 0.36);
+    --text-secondary: #e2e2e6;
+    --text-muted: #d6d6da;
+    --button-disabled-text: #b2b2b8;
+    --dim-opacity: 0.75;
+    --slider-track: var(--border-control);
+  }
+
+  :root[data-theme='light'] {
+    --border: rgba(0, 0, 0, 0.42);
+    --border-strong: rgba(0, 0, 0, 0.62);
+    --hairline: rgba(0, 0, 0, 0.38);
+    --hairline-fine: rgba(0, 0, 0, 0.48);
+    --border-control: #3a3a3c;
+    --control-edge: rgba(0, 0, 0, 0.72);
+    --tile-edge: rgba(0, 0, 0, 0.42);
+    --text-secondary: #262626;
+    --text-muted: #333333;
+    --button-disabled-text: #48484c;
+    --dim-opacity: 0.85;
+    --slider-track: var(--border-control);
   }
 }

@@ -51,7 +51,7 @@ export function PanelStrip({ items, onToggle }: { items: readonly PanelStripItem
   return (
     <div
       aria-label="Panels"
-      className="graphite-dock-divider flex shrink-0 gap-0.5 border-t border-strong bg-panel px-1.5 py-1 [@media(pointer:coarse)]:flex-wrap"
+      className="graphite-dock-divider flex shrink-0 flex-wrap gap-0.5 border-t border-strong bg-panel px-1.5 py-1"
       data-dock-strip="true"
       onKeyDown={step}
       ref={row}
@@ -62,7 +62,7 @@ export function PanelStrip({ items, onToggle }: { items: readonly PanelStripItem
         const label = panelColumnLabel(id);
         return (
           <PanelContextMenu items={menu} key={id} label={label + ' panel'}>
-            <span className="flex min-w-0 max-w-9 flex-1">
+            <span className="flex min-w-7 max-w-9 flex-1">
               <Tooltip content={label} detail={badge.tone === 'muted' ? undefined : badge.tooltip} side="top">
                 <button
                   aria-label={label + ' panel'}
