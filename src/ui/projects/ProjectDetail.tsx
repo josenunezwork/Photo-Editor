@@ -47,6 +47,7 @@ import { PROJECT_RUN_AUTOMATION_MENU_COPY } from './recorded-lazy/projectRunAuto
 import { openProjectMethodsFlow, PROJECT_LOOKS_LAUNCH, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, registerProjectMethodImportGuard, rememberClosedProjectMethodRun, rememberProjectMethodFocusReturn, rememberProjectMethodsFlow, subscribeProjectMethodsRequest, takeClosedProjectMethodRun, takeProjectMethodsRequest, type OpenProjectMethodsFlow } from './projectMethodsRequest';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
+import { MAX_PROJECT_NAME_CHARS, projectNameLimitNote } from '@/lib/library/projectNames';
 import { clearProjectTriage } from './projectTriageActions';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { ProjectTriageResults } from './ProjectTriageResults';
@@ -1924,6 +1925,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   }, [project.id, snapshotTileSignature]);
 
   const canAddCurrent = Boolean(actions && activeDocument) && !working && !photoBorrowed;
+  const titleLimit = rename.view?.phase === 'draft' && rename.view.edited ? projectNameLimitNote(rename.view.name) : undefined;
   const commitTitle = () => {
     if (suppressTitleBlurRef.current) {
       suppressTitleBlurRef.current = false;
@@ -4245,8 +4247,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           </Tooltip>
           <input
             aria-label="Project title"
-            aria-describedby={rename.view && rename.view.phase !== 'draft' ? 'project-detail-rename-outcome' : undefined}
+            aria-describedby={rename.view && rename.view.phase !== 'draft' ? 'project-detail-rename-outcome' : titleLimit ? 'project-detail-title-limit' : undefined}
             aria-busy={rename.busy}
+            maxLength={MAX_PROJECT_NAME_CHARS}
             className="focus-ring h-9 min-w-[8ch] max-w-full shrink truncate rounded bg-transparent px-1.5 text-[20px] font-semibold tracking-tight text-primary [field-sizing:content] hover:bg-control-fill-hover focus:bg-control-fill focus:text-clip"
             data-project-detail-title="true"
             onBlur={commitTitle}
@@ -4356,6 +4359,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             />
           </div>
         </div>
+        {titleLimit ? <p className="ml-7 mt-1 text-[11px] leading-4 text-muted" id="project-detail-title-limit">{titleLimit}</p> : null}
 
         <div className={project.documents.length > 0 && !productsOpen ? 'mt-4' : undefined}>
           {project.documents.length > 0 && !productsOpen ? (

@@ -1,5 +1,6 @@
 import { useId, useRef, type RefObject } from 'react';
 import { Pencil } from '@/ui/icons/toolIcons';
+import { MAX_PROJECT_NAME_CHARS, projectNameLimitNote } from '@/lib/library/projectNames';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Dialog } from '@/ui/primitives';
 import { TextField } from '@/ui/primitives/TextField';
@@ -250,6 +251,8 @@ export function ProjectRenameDialog({ workflow }: { workflow: ProjectRenameWorkf
               if (event.key === 'Escape') event.stopPropagation();
             }
           }}
+          maxLength={MAX_PROJECT_NAME_CHARS}
+          note={editable ? projectNameLimitNote(shown.name) : undefined}
           readOnly={workflow.readOnly}
           value={shown.name}
         />

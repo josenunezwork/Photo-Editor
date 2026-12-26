@@ -10,6 +10,7 @@ import { Pencil } from '@/ui/icons/toolIcons';
 import { formatBytes } from '@/lib/document/documentStats';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
+import { MAX_PROJECT_NAME_CHARS, projectNameLimitNote } from '@/lib/library/projectNames';
 import { UNDOABLE_NOTIFICATION_DELAY_MS } from '@/lib/platform/notifications';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useHubProjectStatus } from '@/ui/hub/hubProjectStatus';
@@ -312,7 +313,10 @@ function CardRenameDialog({ name, onClose, onSave, photoCount, returnFocus }: {
   const reasonId = useId();
   const failureId = useId();
   const trimmed = draft.trim();
-  const refusal = !trimmed ? CARD_RENAME_COPY.blankRefusal : trimmed === name ? CARD_RENAME_COPY.unchangedRefusal : null;
+  const limit = projectNameLimitNote(draft);
+  const refusal = !trimmed ? CARD_RENAME_COPY.blankRefusal : trimmed.length > MAX_PROJECT_NAME_CHARS ? limit ?? null
+    : trimmed === name ? CARD_RENAME_COPY.unchangedRefusal : null;
+  const line = refusal ?? limit;
   const submit = () => {
     if (refusal || savingRef.current) return;
     savingRef.current = true;
@@ -370,10 +374,11 @@ function CardRenameDialog({ name, onClose, onSave, photoCount, returnFocus }: {
         <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5">
           <label className="text-[12px] text-secondary" htmlFor="project-card-rename-name">{PROJECT_RENAME_COPY.name}</label>
           <input
-            aria-describedby={failure ? failureId : undefined}
+            aria-describedby={failure ? failureId : limit ? reasonId : undefined}
             className={CARD_RENAME_INPUT_CLASS}
             data-project-card-rename-name="true"
             id="project-card-rename-name"
+            maxLength={MAX_PROJECT_NAME_CHARS}
             onChange={(event) => { setDraft(event.currentTarget.value); setFailure(null); }}
             onCompositionEnd={() => { composing.current = false; }}
             onCompositionStart={() => { composing.current = true; }}
@@ -387,9 +392,9 @@ function CardRenameDialog({ name, onClose, onSave, photoCount, returnFocus }: {
             ref={input}
             value={draft}
           />
-          {refusal ? (
+          {line ? (
             <p className="col-start-2 text-[11px] text-muted" data-project-card-rename-refusal="true" id={reasonId}>
-              {refusal}
+              {line}
             </p>
           ) : null}
         </div>
