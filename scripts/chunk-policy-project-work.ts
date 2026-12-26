@@ -40,4 +40,6 @@ export const PROJECT_WORK_SOURCE_PATHS = {
   ],
   // Not with the runner: a visit that runs no job would load what it imports.
   'menu-rare-job-result': ['src/ui/projects/retainProjectBatchResult.ts'],
+  // The stored rows of a project's looks. The screens that read them are stored later too, in chunks of their own.
+  'menu-rare-look-rows': ['src/lib/library/imageMethodRows.ts'],
 } as const;
