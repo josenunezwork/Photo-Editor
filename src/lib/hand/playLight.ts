@@ -24,12 +24,11 @@ export function playLight(task: HandTask): HandAnswer {
   const { rect } = cover;
   numbers.lighterBefore = rounded(lighterThanAround(photo, cover));
   if (stroke.even) {
-    const found = matchLight(photo, [{ points: line, width: area ? Math.max(8, soft) : stroke.size, area }], { like: stroke.like, bright: !up });
+    const found = matchLight(photo, [{ points: line, width: area ? Math.max(8, soft) : stroke.size, area }], { bright: !up });
     if (!found) return { say: `Nothing ${up ? 'darker' : 'lighter'} than its surroundings was found under the stroke. Give "amount" instead of "even".`, patch: null, path: line, numbers };
     const copy = { width: found.rect.w, height: found.rect.h, data: cutOut(photo, found.rect) };
-    applyLight(copy, { ...found, rect: { x: 0, y: 0, w: found.rect.w, h: found.rect.h } }, Math.min(1, amount));
-    numbers.stops = rounded(found.step[0] * 0.2126 + found.step[1] * 0.7152 + found.step[2] * 0.0722);
-    numbers.apartBefore = rounded(found.before); numbers.apartAfter = rounded(found.after);
+    applyLight(copy, { ...found, rect: { x: 0, y: 0, w: found.rect.w, h: found.rect.h } }, amount);
+    numbers.stops = rounded((found.step[0] * 0.2126 + found.step[1] * 0.7152 + found.step[2] * 0.0722) * amount);
     const patch = changedPatch(photo, found.rect, copy.data);
     if (patch) { const now = { ...photo, data: photo.data.slice() }; layPatch(now, patch); numbers.lighterAfter = rounded(lighterThanAround(now, cover)); }
     return { say: `Evened out the light.${note}`, patch, path: line, numbers };
