@@ -49,14 +49,17 @@ export function photoRefusal(project: LibraryProject, ref: LibraryDocumentRef): 
   return projectSessionHasUnsavedEdit(ref, open) ? COPY.unsaved : null;
 }
 
+/** A photo as its project has it now, and the file it is linked to, if it is. */
+export interface PhotoNow { readonly ref: LibraryDocumentRef; readonly file: File | null }
+
 /** What a run does to each of its photos. */
 export interface PhotosEdit {
   /** The step's name in Edit > Undo, in each photo's History and in the project's own Undo. */
   readonly name: string;
   /** A photo that is in no tab: its document with the edit, whose pixels may be made on the canvas it was opened on. */
-  readonly offscreen: (photo: OffscreenPhoto, photoId: string) => Document | Promise<Document>;
+  readonly offscreen: (photo: OffscreenPhoto, now: PhotoNow) => Document | Promise<Document>;
   /** The photo in the editor's hands: puts the edit there with `commit`, or with a step of the editor's own under the same name. */
-  readonly inEditor: (document: Document, photoId: string, commit: (after: Document) => void) => void | Promise<void>;
+  readonly inEditor: (document: Document, now: PhotoNow, commit: (after: Document) => void) => void | Promise<void>;
 }
 
 export interface GiveEditResult {
@@ -94,20 +97,21 @@ const quietly = (run: PhotosEditRun, notes: Set<string>) => ({ ...run.actions, s
 async function editOffscreen(run: PhotosEditRun, photos: OffscreenPhotos, ref: LibraryDocumentRef, file: File | null, notes: Set<string>): Promise<LibraryDocumentRef> {
   const opened = await photos.open(ref, file);
   let photo;
-  try { photo = opened.take(await run.edit.offscreen(opened, ref.id)); } finally { opened.release(); }
+  try { photo = opened.take(await run.edit.offscreen(opened, { ref, file })); } finally { opened.release(); }
   return saveProjectEdit(run.project.id, ref, photo.document, quietly(run, notes), 'editable',
     { photo, expectedHead: projectPhotoHead(ref) ?? undefined, assertMaySave: () => !run.signal.aborted });
 }
 
 /** Edits the photo in the editor's hands and saves it as the project's new version. The version before stays stored. */
-async function editAndSave(run: PhotosEditRun, ref: LibraryDocumentRef, notes: Set<string>, isolationToken?: DocumentIsolationToken): Promise<LibraryDocumentRef> {
+async function editAndSave(run: PhotosEditRun, now: PhotoNow, notes: Set<string>, isolationToken?: DocumentIsolationToken): Promise<LibraryDocumentRef> {
+  const { ref } = now;
   const opened = useEditorStore.getState().document;
   if (!opened) throw new PhotoRefused(COPY.missing);
   if (fullResolutionBlockReason(opened.id) !== null) await awaitPendingFullResolutionUpgrade(opened.id);
   const store = useEditorStore.getState();
   const before = store.document;
   if (before?.id !== opened.id) throw new PhotoRefused(COPY.missing);
-  await run.edit.inEditor(before, ref.id, (edited) => { store.commitDocumentChange(run.edit.name, before, edited, isolationToken ? { isolationToken } : undefined); });
+  await run.edit.inEditor(before, now, (edited) => { store.commitDocumentChange(run.edit.name, before, edited, isolationToken ? { isolationToken } : undefined); });
   const after = useEditorStore.getState().document;
   if (!after || after === before) throw new PhotoRefused(COPY.missing);
   const command = store.history === useEditorStore.getState().history ? undefined : useEditorStore.getState().history.undoStack.at(-1);
@@ -131,23 +135,24 @@ async function giveToPhoto(run: PhotosEditRun, { inEditor, readFile, offscreen }
   const { source } = ref;
   const linked = source.kind === 'handle' || source.kind === 'folder' ? await readFile(() => readLinkedFile(source, { prompt: true })) : null;
   if (linked && !linked.ok) throw new PhotoRefused(COPY.unreadable);
+  const file = linked?.ok ? linked.file : null;
   const hub = { isolateDocument: true, preserveHubOnOpen: true } as const;
   let saved: LibraryDocumentRef;
   if (open) {
     saved = await inEditor(async () => {
       await actions.switchDocumentTab(open.tabId);
       if (useEditorStore.getState().document !== open.document) throw new PhotoRefused(COPY.unsaved);
-      const kept = await editAndSave(run, ref, notes);
+      const kept = await editAndSave(run, { ref, file }, notes);
       const command = useEditorStore.getState().history.undoStack.at(-1);
       if (command?.label === run.edit.name) steps.set(ref.id, { tabId: open.tabId, command });
       return kept;
     });
   } else if (linked?.ok && !opensOffscreen(linked.file)) {
-    saved = await inEditor(() => actions.withTransientImageDocument(linked.file, (lease) => editAndSave(run, ref, notes, lease.mutationAuthority.isolationToken), hub));
+    saved = await inEditor(() => actions.withTransientImageDocument(linked.file, (lease) => editAndSave(run, { ref, file }, notes, lease.mutationAuthority.isolationToken), hub));
   } else if (linked?.ok && await opensAsLayers(linked.file)) {
     throw new PhotoRefused(COPY.layered);
   } else if (linked?.ok || source.kind === 'snapshot') {
-    saved = await editOffscreen(run, await offscreen(), ref, linked?.ok ? linked.file : null, notes);
+    saved = await editOffscreen(run, await offscreen(), ref, file, notes);
   } else throw new PhotoRefused(COPY.placeholder);
 
   if (saved.source.kind !== 'snapshot') throw new Error(COPY.missing);
@@ -157,7 +162,6 @@ async function giveToPhoto(run: PhotosEditRun, { inEditor, readFile, offscreen }
     if (!archived) throw new Error(COPY.missing);
     return { ...common, kind: 'version', archivedVersionId: archived.id, beforeImportedSnapshot: ref.importedSnapshot };
   }
-  const file = linked?.ok ? linked.file : null;
   const original = {
     ...common, keptFidelity: saved.source.fidelity, keptStorageBytes: saved.storageBytes, keptRevision: saved.revisionAtAdd ?? 0,
     beforeWidth: ref.width, beforeHeight: ref.height, beforeLayerCount: ref.layerCount, beforeRevisionAtAdd: ref.revisionAtAdd,
@@ -272,7 +276,7 @@ export async function editPhotos(run: PhotosEditRun, createOffscreen: () => Prom
 export const giveEditToPhotos = ({ items, ...run }: GiveEditRun, createOffscreen?: () => Promise<OffscreenPhotos>): Promise<GiveEditResult> => editPhotos({ ...run, edit: {
   name: COPY.step,
   offscreen: ({ document }) => withEdit(document, items),
-  inEditor: (document, _photoId, commit) => commit(withEdit(document, items)),
+  inEditor: (document, _now, commit) => commit(withEdit(document, items)),
 } }, createOffscreen);
 
 /** Where one photo stood when Undo left it, which is what Redo starts from. */

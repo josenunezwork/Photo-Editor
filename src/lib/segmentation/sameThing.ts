@@ -2,7 +2,7 @@ import { THING_PLANE, hasCell } from './photoThings';
 
 /**
  * Whether two outlines, in two photos, show the same thing. It answers "looks the same" and nothing more: it knows no
- * names, and people are left out before it is asked (sameThingLook.ts).
+ * names, and it is for sameThingLook.ts to leave people out.
  *
  * Two numbers tell it: how much of the two pictures agrees in place and colour at once when one is laid on the other,
  * turned, mirrored or a little stretched; and how alike the finder's own map of the two is when it reads each alone on
@@ -378,9 +378,6 @@ export function sameness(alike: number, { agree }: Laid): number | null {
   return mean >= MAYBE ? mean : null;
 }
 
-/** Whether both say the same kind of thing, though perhaps in another light, tint or shape. */
-export const isAlikeInBoth = (alike: number, { agree }: Laid): boolean => alike >= 0.8 && agree >= 0.8;
-
-/** Whether nobody has to look: alike in both, and neither light, tint nor shape is far off. */
-export const isSurelySame = (alike: number, laid: Laid): boolean =>
-  isAlikeInBoth(alike, laid) && Math.abs(laid.brighter) <= 1.1 && laid.tint <= 0.6 && laid.stretch <= 0.13;
+/** Whether nobody has to look: alike in both ways, and neither light, tint nor shape is far off. */
+export const isSurelySame = (alike: number, { agree, brighter, stretch, tint }: Laid): boolean =>
+  alike >= 0.8 && agree >= 0.8 && Math.abs(brighter) <= 1.1 && tint <= 0.6 && stretch <= 0.13;

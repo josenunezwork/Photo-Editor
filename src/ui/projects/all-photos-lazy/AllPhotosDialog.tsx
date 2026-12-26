@@ -58,7 +58,7 @@ function AllPhotosBody({ onClose, open, project, request }: { onClose: () => voi
   const actions = useCanvasActions();
   // The marked photo first. The list is the one the dialog opened with: nothing behind it can add or edit a photo.
   const [rows] = useState<readonly Row[]>(() => [...project.documents].sort((a, b) => Number(b.id === photoId) - Number(a.id === photoId)).map((photo) => ({ photo, refusal: photoRefusal(project, photo) })));
-  const [answers, setAnswers] = useState<ReadonlyMap<string, PhotoAnswer>>(() => new Map([[photoId, { size: mark, thing: { bits: outlineOfMask(mark.mask, mark.width, mark.height), isSure: true } }]]));
+  const [answers, setAnswers] = useState<ReadonlyMap<string, PhotoAnswer>>(() => new Map([[photoId, { size: mark, thing: { bits: outlineOfMask(mark.mask, mark.width, mark.height), isSure: true }, was: '' }]]));
   const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set(rows.filter(({ photo, refusal }) => photo.id === photoId && !refusal).map(({ photo }) => photo.id)));
   /** What a click on a photo's picture came to, until the next one. */
   const [notes, setNotes] = useState<ReadonlyMap<string, string>>(new Map());
@@ -75,7 +75,9 @@ function AllPhotosBody({ onClose, open, project, request }: { onClose: () => voi
   });
 
   const wanted = useMemo(() => rows.filter(({ photo, refusal }) => photo.id !== photoId && !refusal), [photoId, rows]);
+  // Only while the window is open. Closed, it stays mounted, and must open no more photos and ask for no more files.
   useEffect(() => {
+    if (!open) return undefined;
     const own = searchAllPhotos({ frame, mark }), hands = watchForRest(), stop = new AbortController();
     let isGone = false;
     search.current = own;
@@ -98,7 +100,7 @@ function AllPhotosBody({ onClose, open, project, request }: { onClose: () => voi
       hands.stop();
       own.dispose();
     };
-  }, [frame, mark, wanted]);
+  }, [frame, mark, open, wanted]);
 
   const found = rows.filter(({ photo }) => answers.get(photo.id)?.thing), rest = rows.filter(({ photo }) => !answers.get(photo.id)?.thing);
   const willing = found.filter(({ refusal }) => !refusal), chosen = willing.filter(({ photo }) => ticked.has(photo.id));
@@ -126,8 +128,8 @@ function AllPhotosBody({ onClose, open, project, request }: { onClose: () => voi
     if (refusal || !actions || run) return;
     const abort = new AbortController();
     const things = new Map(chosen.map(({ photo: { id } }) => {
-      const { size, thing } = answers.get(id) as FoundThing;
-      return [id, id === photoId ? mark.mask : { ...size, bits: thing.bits }] as const;
+      const { thing, was } = answers.get(id) as FoundThing;
+      return [id, id === photoId ? mark.mask : { bits: thing.bits, was }] as const;
     }));
     looking.current?.abort();
     search.current?.dispose();

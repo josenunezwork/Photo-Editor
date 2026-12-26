@@ -21,9 +21,14 @@ export const GIVE_EDIT_COPY = {
   running: (done: number, all: number): string => `${done.toString()} of ${countNoun(all, 'photo')} done`,
   stop: 'Stop',
   stopping: 'Stopping…',
-  given: (photos: number, left: number): string => `Gave the edit to ${countNoun(photos, 'photo')}${
-    left === 0 ? '' : `. ${countNoun(left, 'photo')} left as ${left === 1 ? 'it was' : 'they were'}`}`,
+  given: (photos: number): string => `Gave the edit to ${countNoun(photos, 'photo')}`,
   givenNone: 'No photo got the edit',
+  /** The run ends on the project's page, where a notice's details cannot be opened: it says itself why the first photo was left out. */
+  told: (what: string, photos: number, left: readonly { readonly title: string; readonly reason: string }[]): string => [
+    what,
+    ...(photos > 0 && left.length > 1 ? [`${countNoun(left.length, 'photo')} left as they were`] : []),
+    ...left.slice(0, 1).map(({ reason, title }) => (title ? `${shortenName(title, 28)}: ${reason}` : reason)),
+  ].join('. '),
   undo: 'Undo',
   /** The step's name in Edit > Undo and in each photo's History. */
   step: 'Give Edit',

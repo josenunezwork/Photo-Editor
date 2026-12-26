@@ -2,6 +2,7 @@ import type { Compositor } from '@/engine/Compositor';
 import { pictureLayerOf } from '@/lib/effect/copiedAdjustments';
 import { setLayerAlphaReader, setLayerPixelBoundsReader } from '@/lib/layer/layerContentBounds';
 import { documentSelectionToSource, layerDocumentBounds } from '@/lib/layer/layerTransform';
+import { projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { hasCell, THING_PLANE } from '@/lib/segmentation/photoThings';
 import { canReplaceBackground, planNewBackground, type PhotoMaskTarget } from '@/lib/selection/photoMaskLayers';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
@@ -17,12 +18,19 @@ import { writeCutoutEdgeTiles } from '@/state/cutoutEdgeWrite';
 import { useEditorStore } from '@/state/editorStore';
 import type { AllPhotosRequest } from '@/state/giveEditStore';
 import { askObjectSelectorWorkSize, enlargeMask, markFromOutline, refineAskObject, warmAskObjectSelector } from '@/ui/canvas/segmentation-lazy/askObjectSelector';
-import { PhotoRefused, type PhotosEdit } from '@/ui/projects/give-edit-lazy/giveEdit';
+import { PhotoRefused, type PhotoNow, type PhotosEdit } from '@/ui/projects/give-edit-lazy/giveEdit';
 import { GIVE_EDIT_COPY } from '@/ui/projects/give-edit-lazy/giveEditCopy';
 import { ALL_PHOTOS_COPY as COPY, type AllPhotosWork } from './allPhotosCopy';
 
-/** The thing in one photo: a person's mark, 0 to 1 per pixel, or the finder's outline of cells in a photo of that size. */
-export type ThingInPhoto = Float32Array | { readonly bits: Uint32Array; readonly height: number; readonly width: number };
+/**
+ * What tells a photo from another one of its size: its version in the project and, for a linked photo, its file. That one is
+ * known by the bytes it was opened from, not by its date: a file from a folder of the desktop app is dated when it is read.
+ */
+export const photoStamp = ({ file, ref }: PhotoNow, { height, layers, width }: Document): string =>
+  JSON.stringify([projectPhotoHead(ref), width, height, file && [file.size, ...layers.map(({ sourceProvenance }) => sourceProvenance?.original.fingerprint?.value)]]);
+
+/** The thing in one photo: a person's mark, 0 to 1 per pixel, or the finder's outline of cells and the {@link photoStamp} of what it was found in. */
+export type ThingInPhoto = Float32Array | { readonly bits: Uint32Array; readonly was: string };
 
 const FINDER_EDGE = 1024;
 
@@ -50,10 +58,8 @@ function toShares(bytes: Uint8Array): Float32Array {
 
 /** The thing as a mark of the photo's own size. An outline is read again up close, as Ask does with a mark after a click. */
 async function markOf(document: Document, renderer: Compositor, thing: ThingInPhoto, signal: AbortSignal): Promise<Float32Array> {
-  const { height, width } = document;
-  // Cropped or turned in another tab meanwhile, the photo holds the thing somewhere else.
-  if (thing instanceof Float32Array ? thing.length !== width * height : thing.width !== width || thing.height !== height) throw new PhotoRefused(COPY.changed);
   if (thing instanceof Float32Array) return thing;
+  const { height, width } = document;
   const readAt = readPhoto(document, renderer, signal), read = () => renderer.captureCompositeSample({ ...document, selection: null }, FINDER_EDGE);
   // A new key every time: the finder keeps the photo it read last, and this one may have been edited since.
   const size = { docWidth: width, docHeight: height }, sampleKey = `all-photos:${crypto.randomUUID()}`;
@@ -142,23 +148,25 @@ function cutOut(document: Document, renderer: Compositor, { subject, target }: {
 /** One work done to the thing in every photo that has one, each from that photo's own pixels. */
 export function allPhotosEdit(work: AllPhotosWork, paint: Paint, things: ReadonlyMap<string, ThingInPhoto>, signal: AbortSignal): PhotosEdit {
   const name = COPY.work[work];
-  const markIn = (document: Document, renderer: Compositor, photoId: string) => {
-    const thing = things.get(photoId);
+  const markIn = (document: Document, renderer: Compositor, now: PhotoNow) => {
+    const thing = things.get(now.ref.id);
     if (!thing) throw new PhotoRefused(COPY.nothingThere);
+    // Another version or another file may hold the thing somewhere else.
+    if (thing instanceof Float32Array ? thing.length !== document.width * document.height : thing.was !== photoStamp(now, document)) throw new PhotoRefused(COPY.changed);
     return markOf(document, renderer, thing, signal);
   };
   const changed = async (document: Document, renderer: Compositor, mark: Float32Array) =>
     (work === 'recolor' ? recolored(document, renderer, mark, paint, signal) : blurred(document, mark, paint));
   return {
     name,
-    offscreen: async ({ document, renderer }, photoId) => {
-      const mark = await markIn(document, renderer, photoId);
+    offscreen: async ({ document, renderer }, photo) => {
+      const mark = await markIn(document, renderer, photo);
       return work === 'cut-out' ? cutOut(document, renderer, await toCutOut(document, renderer, mark, signal, true)) : changed(document, renderer, mark);
     },
-    inEditor: async (document, photoId, commit) => {
+    inEditor: async (document, photo, commit) => {
       const canvas = shopReadyPort(), renderer = canvas?.renderer();
       if (!canvas || !renderer) throw new PhotoRefused(GIVE_EDIT_COPY.unavailable);
-      const mark = await markIn(document, renderer, photoId);
+      const mark = await markIn(document, renderer, photo);
       const cut = work === 'cut-out' ? await toCutOut(document, renderer, mark, signal, false) : null;
       const after = cut ? null : await changed(document, renderer, mark);
       canvas.markDirty();
@@ -167,7 +175,7 @@ export function allPhotosEdit(work: AllPhotosWork, paint: Paint, things: Readonl
       if (after) commit(after);
       else if (!cut || !resourceBridge || !replaceLayerBackground(document, resourceBridge, cut.subject, null, cut.target, name)) throw new PhotoRefused(COPY.notCut);
       // As after Cut Out in one photo: there is nothing left round the thing that it could be told from.
-      else if (things.get(photoId) instanceof Float32Array) paint.ask.clearMark();
+      else if (things.get(photo.ref.id) instanceof Float32Array) paint.ask.clearMark();
     },
   };
 }

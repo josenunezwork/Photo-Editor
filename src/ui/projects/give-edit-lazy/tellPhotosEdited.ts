@@ -13,7 +13,7 @@ const NOTICE_KEY = 'give-edit';
 export interface PhotosEditWords {
   /** The step's name in the project's Undo. */
   readonly step: string;
-  readonly done: (photos: number, left: number) => string;
+  readonly done: (photos: number) => string;
   readonly none: string;
 }
 
@@ -24,7 +24,7 @@ export function tellPhotosEdited(project: Pick<LibraryProject, 'id' | 'createdAt
   const details = [...refused.map(({ reason, title }) => (title ? `${title}: ${reason}` : reason)), ...notes].map((message) => ({ message }));
   const policy = { ...shownEverywhere(operationNotificationPolicy(null, 'success'), NOTICE_KEY), ending: { kind: 'timed', delayMs: UNDO_MS }, replaceKey: NOTICE_KEY } as const;
   if (given.length === 0) {
-    if (refused.length > 0) showToast(none, 'refused', undefined, details, policy);
+    if (refused.length > 0) showToast(COPY.told(none, 0, refused), 'refused', undefined, details, policy);
     return;
   }
   const made = giveEditChange(project, given, steps, actions, step);
@@ -35,7 +35,7 @@ export function tellPhotosEdited(project: Pick<LibraryProject, 'id' | 'createdAt
   } } };
   // Recorded after the run: a project's turn is too short to hold it.
   void recordedWrite(project.id, () => Promise.resolve(), () => change);
-  showToast(done(given.length, refused.length), 'success', { label: COPY.undo, run: () => {
+  showToast(COPY.told(done(given.length), given.length, refused), 'success', { label: COPY.undo, run: () => {
     void inProjectTurn(project.id, async () => {
       showToast(projectChangeUndone(change) ? COPY.alreadyUndone : await undoProjectGridChange(change), 'info');
     }).catch(() => showToast(COPY.undoFailed, 'error'));

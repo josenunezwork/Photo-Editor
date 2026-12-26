@@ -1,5 +1,5 @@
 import { distinctThings, readThingAnswer, sharedOutline, thingCell, type ThingAnswer } from '@/lib/segmentation/photoThings';
-import { AGREES_LEAST, coverOf, howNear, isAlikeInBoth, isSurelySame, layOnOthers, likelyPoints, meanAlone, meanOfMap, pictureOfThing, sameness, thingOnGrey, type Laid, type ThingPrint } from '@/lib/segmentation/sameThing';
+import { AGREES_LEAST, coverOf, howNear, isSurelySame, layOnOthers, likelyPoints, meanAlone, meanOfMap, pictureOfThing, sameness, thingOnGrey, type Laid, type ThingPrint } from '@/lib/segmentation/sameThing';
 import type { LocalSegmentationRuntime } from './localSegmentationRuntime';
 import { isMostlyPerson } from './photoPeople';
 import type { PromptFrame, PromptPoint, SameThingFound } from './promptSegmentationProtocol';
@@ -64,17 +64,14 @@ export async function sameThingCandidates(finder: PromptSegmentationRuntime, mar
 }
 
 type People = Pick<LocalSegmentationRuntime, 'classScores'>;
-/** Whether an outline is mostly somebody: such a mark is never looked for, and such an outline is never an answer. */
+/** Whether the people model sees mostly somebody in an outline: such a mark is not looked for, and such an outline is no answer. */
 export const isSomebody = (people: People, frame: PromptFrame, bits: Uint32Array, signal: AbortSignal) => isMostlyPerson(frame, bits, (square) => people.classScores(square, signal));
 
-/**
- * Where a photo shows what looks the same as the marked thing, or null. What is alike in both ways is what the mark is,
- * and that was no person; anything less alike is looked at once more, so that nobody is taken for the thing.
- */
+/** Where a photo shows what looks the same as the marked thing, or null. However alike it is, somebody is no answer. */
 export async function findSameThing(finder: PromptSegmentationRuntime, people: People, marked: ThingPrint, frame: PromptFrame, signal: AbortSignal): Promise<SameThingFound | null> {
   const candidates = await sameThingCandidates(finder, marked, frame, signal);
   for (const [at, best] of candidates.entries()) {
-    if (!isAlikeInBoth(best.alike, best) && await isSomebody(people, frame, best.bits, signal)) continue;
+    if (await isSomebody(people, frame, best.bits, signal)) continue;
     const isAlone = candidates.slice(at + 1).every((other) => sharedOutline(best.bits, other.bits) > 0.3);
     return { bits: best.bits, isSure: isAlone && isSurelySame(best.alike, best) };
   }

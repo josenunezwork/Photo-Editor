@@ -47,8 +47,8 @@ function photoFrame(document: Document): PromptFrame | null {
 
 /**
  * Opens In All Photos for the mark, or null while it cannot be offered: the photo needs others beside it in a project,
- * this device the finder's model (nothing is downloaded for it), and the mark a thing. A person is never looked for, so
- * a mark that is mostly one gets no such row. `document` is null while the mark's menu is not there.
+ * this device the finder's model (nothing is downloaded for it), and the mark a thing: where the people model sees
+ * mostly somebody there is no such row. `document` is null while the mark's menu is not there.
  */
 export function useAskAreaAllPhotos(document: Document | null, mask: Float32Array | null): (() => void) | null {
   const placeOf = useGiveEditStore((state) => state.placeOf);

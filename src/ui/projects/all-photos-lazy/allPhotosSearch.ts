@@ -10,15 +10,16 @@ import { oneAtATime } from '@/ui/projects/give-edit-lazy/giveEdit';
 import { GIVE_EDIT_COPY } from '@/ui/projects/give-edit-lazy/giveEditCopy';
 import { createOffscreenPhotos, opensOffscreen, type OffscreenPhotos } from '@/ui/projects/give-edit-lazy/offscreenGiveEdit';
 import { ALL_PHOTOS_COPY as COPY } from './allPhotosCopy';
+import { photoStamp } from './allPhotosEdit';
 
 /** The finder reads a photo at most this long, as it read the marked one. */
 const LOOK_EDGE = 1024;
 /** The search begins again once the person has done nothing for this long. */
 const REST_MS = 700;
 
-/** What a photo showed. `size` is the photo's, in the proportions the outline was found in. */
+/** What a photo showed. `size` is the photo's, in the proportions the outline was found in; `was` is its {@link photoStamp} then. */
 export type PhotoAnswer =
-  | { readonly thing: SameThingFound; readonly size: { readonly width: number; readonly height: number } }
+  | { readonly thing: SameThingFound; readonly size: { readonly width: number; readonly height: number }; readonly was: string }
   | { readonly thing: null; readonly note?: string };
 
 /** Looks for one marked thing in other photos of its project, one photo after another. Nothing leaves this device. */
@@ -45,7 +46,9 @@ export function searchAllPhotos({ frame, mark }: Pick<AllPhotosRequest, 'frame' 
     const file = linked?.ok ? linked.file : null;
     if (!opensOffscreen(file) || (file && await opensAsLayers(file))) return { thing: null, note: COPY.notSearched };
     const marked = await (print ??= remember().catch((error: unknown) => { print = null; throw error; }));
-    const photo = await (await (canvas ??= createOffscreenPhotos().catch((error: unknown) => { canvas = null; throw error; }))).open(ref, file);
+    const photos = await (canvas ??= createOffscreenPhotos().catch((error: unknown) => { canvas = null; throw error; }));
+    signal.throwIfAborted();
+    const photo = await photos.open(ref, file);
     const { document, renderer } = photo;
     let small;
     try { small = await renderer.captureCompositeSampleAsync({ ...document, selection: null }, LOOK_EDGE, signal); } finally { photo.release(); }
@@ -54,7 +57,7 @@ export function searchAllPhotos({ frame, mark }: Pick<AllPhotosRequest, 'frame' 
     const { data, height, width } = small;
     const answer = await client.sameThing({ frame: { width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }, print: marked, ...(at ? { at } : {}), signal });
     if (!answer.ok) throw new Error(COPY.noFinder);
-    if (answer.value) return { thing: answer.value, size: { width: document.width, height: document.height } };
+    if (answer.value) return { thing: answer.value, size: { width: document.width, height: document.height }, was: photoStamp({ ref, file }, document) };
     return { thing: null, ...(at ? { note: COPY.nothingThere } : {}) };
   };
   return {

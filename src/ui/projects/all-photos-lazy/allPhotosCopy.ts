@@ -3,8 +3,6 @@ import { countNoun, shortenName } from '@/lib/shell/copyFormat';
 /** What a run can do to the thing in each photo. */
 export type AllPhotosWork = 'recolor' | 'blur' | 'cut-out';
 
-const left = (photos: number): string => (photos === 0 ? '' : `. ${countNoun(photos, 'photo')} left as ${photos === 1 ? 'it was' : 'they were'}`);
-
 export const ALL_PHOTOS_COPY = {
   title: 'In All Photos',
   from: (photo: string, project: string): string => `Marked in ${shortenName(photo, 32)}, in “${shortenName(project, 32)}”`,
@@ -29,15 +27,15 @@ export const ALL_PHOTOS_COPY = {
   lookedAt: (done: number, all: number): string => `${done.toString()} of ${countNoun(all, 'photo')} looked at`,
   noFinder: 'The finder did not answer. Try again in a moment.',
   notSearched: 'Files with layers are not searched',
-  changed: 'Has changed since it was marked',
+  changed: 'Has changed meanwhile',
   noColor: 'Its color cannot be changed here',
   notCut: 'Could not be cut out. It may be cut out already',
   start: (work: AllPhotosWork, photos: number): string => (photos === 0 ? ALL_PHOTOS_COPY.work[work] : `${ALL_PHOTOS_COPY.work[work]} in ${countNoun(photos, 'Photo')}`),
   done: {
-    recolor: (photos: number, others: number): string => `Recolored in ${countNoun(photos, 'photo')}${left(others)}`,
-    blur: (photos: number, others: number): string => `Blurred in ${countNoun(photos, 'photo')}${left(others)}`,
-    'cut-out': (photos: number, others: number): string => `Cut out in ${countNoun(photos, 'photo')}${left(others)}`,
-  } satisfies Record<AllPhotosWork, (photos: number, others: number) => string>,
+    recolor: (photos: number): string => `Recolored in ${countNoun(photos, 'photo')}`,
+    blur: (photos: number): string => `Blurred in ${countNoun(photos, 'photo')}`,
+    'cut-out': (photos: number): string => `Cut out in ${countNoun(photos, 'photo')}`,
+  } satisfies Record<AllPhotosWork, (photos: number) => string>,
   none: 'No photo was changed',
   failed: 'It could not go on. Photos already done keep the change.',
 } as const;

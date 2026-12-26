@@ -55,8 +55,9 @@ part that finds objects (97 MB, once). It runs on your computer. With **Not Now*
 **Remove object** takes the marked thing away on your computer. If Ask cannot tell it from what is around it, Ask fills
 the whole marked area from its surroundings and says so. Mark the thing with its shadow, and leave a little room.
 
-**In All Photos…** looks for the marked thing, never for a person, in the other photos of the
-[project](project-hub.md). Check what it found, then **Recolor**, **Blur** or **Cut Out** works on every ticked photo.
+**In All Photos…** looks for the marked thing in the other photos of the [project](project-hub.md). It is meant for
+things, and is not offered where it sees a face, hair or skin. Check what it found, then **Recolor**, **Blur** or
+**Cut Out** works on every ticked photo.
 
 ## Add a picture
 
