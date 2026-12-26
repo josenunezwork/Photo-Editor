@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import { memo, Suspense, useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import { ChevronDown, Columns2, Map as MapIcon, ZoomIn, ZoomOut, type LucideIcon } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -15,6 +15,7 @@ import { useArrivingPhotoView } from '@/ui/canvas/arrivingPhotoView';
 import { useShallow } from 'zustand/react/shallow';
 import { fillViewport, hasMeasuredCanvas } from '@/state/slices/viewportSlice';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
+import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { Dropdown, type DropdownItem } from '@/ui/primitives/Dropdown';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
@@ -205,7 +206,7 @@ const ZOOM_PRESETS_TRIGGER = (
 );
 
 /** The map appears only when asked for, so its code waits for the first press too. */
-const CanvasNavigatorCard = lazy(() => import('./CanvasNavigatorCard'));
+const CanvasNavigatorCard = retryableSurface(() => import('./CanvasNavigatorCard'), 'Navigator', 'corner', false);
 
 const COARSE_BUTTON_CLASS = '[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
 

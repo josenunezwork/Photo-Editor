@@ -9,7 +9,7 @@
  * anything else has touched History, so a stale pre-pick document never becomes an undo target.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createVectorFill, createVectorStroke } from '@/model/VectorContent';
 import { useEditorStore } from '@/state/editorStore';
@@ -47,6 +47,15 @@ function stubCanvas2D(): () => void {
 }
 
 let restoreCanvas: (() => void) | null = null;
+
+/** The controls of shapes load with the first shape and stand at once for every later one. */
+beforeAll(async () => {
+  const restore = stubCanvas2D();
+  renderShapeInspector();
+  await screen.findByRole('button', { name: /^Gradient/u });
+  cleanup();
+  restore();
+});
 
 beforeEach(() => {
   restoreCanvas = stubCanvas2D();
