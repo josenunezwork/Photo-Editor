@@ -102,10 +102,25 @@ function shareInside(part: Float32Array, whole: Float32Array): number {
   return area ? inside / area : 0;
 }
 
-/** The mean colour a layer covers with, or null when it covers nothing. */
-function colorOf(document: Document, layerId: string, renderer: Compositor): LinearColor | null {
+/** The layer on nothing, small. */
+function layerAlone(document: Document, layerId: string, renderer: Compositor) {
   const alone = document.layers.filter((layer) => layer.id === layerId).map((layer) => ({ ...layer, parentId: null, clipToBelow: false }));
-  const { data } = renderer.captureCompositeSample({ ...document, selection: null, revision: nextTransientRenderRevision(document.revision), layers: alone }, 512);
+  return renderer.captureCompositeSample({ ...document, selection: null, revision: nextTransientRenderRevision(document.revision), layers: alone }, 512);
+}
+
+/** Whether what is marked is a part of the layer itself, such as a letter of the word. */
+function isPartOfLayer(marked: Float32Array, document: Document, { data, height, width }: ReturnType<typeof layerAlone>): boolean {
+  let all = 0, on = 0;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    if (marked[Math.floor(((y + 0.5) * document.height) / height) * document.width + Math.floor(((x + 0.5) * document.width) / width)]! < 0.5) continue;
+    all += 1;
+    if (data[(y * width + x) * 4 + 3]! >= 128) on += 1;
+  }
+  return on > all * 0.6;
+}
+
+/** The mean colour a layer covers with, or null when it covers nothing. */
+function colorOf({ data }: ReturnType<typeof layerAlone>): LinearColor | null {
   const sum = [0, 0, 0];
   let covered = 0;
   for (let p = 0; p < data.length; p += 4) {
@@ -146,13 +161,13 @@ const SAME_THING = 0.7;
 /**
  * What somebody has marked already, to stand in front of the layer. A layer that lies on the thing cuts its shape out of
  * the mark, so there the finder answers for the same thing in the picture without the layer; elsewhere the mark is kept.
- * `letters` is the colour that will stand behind it, null where nothing will.
+ * Null when the mark is a part of the layer. `behind`: the layer will stand behind it, so its colour shows at the outline.
  */
 export async function markedInFront(
-  document: Document, layer: Layer, marked: Float32Array, renderer: Compositor, signal: AbortSignal,
-  letters: LinearColor | null = colorOf(document, layer.id, renderer),
-): Promise<Float32Array> {
-  const { height, width } = document, { press, read } = pictureWithout(document, layer.id, renderer);
+  document: Document, layer: Layer, marked: Float32Array, renderer: Compositor, signal: AbortSignal, behind = true,
+): Promise<Float32Array | null> {
+  const { height, width } = document, { press, read } = pictureWithout(document, layer.id, renderer), alone = layerAlone(document, layer.id, renderer);
+  if (isPartOfLayer(marked, document, alone)) return null;
   const { x, y, w, h } = layerDocumentBounds(layer), rim = Math.ceil(Math.max(width, height) * 0.01);
   const left = Math.max(0, Math.floor(x) - rim), right = Math.min(width, Math.ceil(x + w) + rim), top = Math.max(0, Math.floor(y) - rim), foot = Math.min(height, Math.ceil(y + h) + rim);
   const under = (at: number) => { const px = at % width, py = (at - px) / width; return px >= left && px < right && py >= top && py < foot; };
@@ -177,7 +192,7 @@ export async function markedInFront(
     }
     looked = true;
   }
-  return edgeFromPhoto(whole, read(Math.max(width, height)), letters, signal);
+  return edgeFromPhoto(whole, read(Math.max(width, height)), behind ? colorOf(alone) : null, signal);
 }
 
 /**
@@ -193,7 +208,7 @@ export async function thingUnderPress(
   let finder: ThingUnderPress['finder'] = 'used';
   const none = () => ({ inFront: null, finder });
   const withEdge = async (part: Float32Array): Promise<ThingUnderPress> => {
-    const letters = colorOf(document, layerId, renderer);
+    const letters = colorOf(layerAlone(document, layerId, renderer));
     return { inFront: await edgeFromPhoto(part, read(Math.max(width, height)), letters, signal), finder };
   };
 

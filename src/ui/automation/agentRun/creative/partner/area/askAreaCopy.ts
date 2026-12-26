@@ -66,6 +66,7 @@ export const ASK_AREA_COPY = Object.freeze({
   menuPutBehind: 'Put Behind',
   menuPutBehindTooltip: (layer: string) => `Put “${layer}” behind this`,
   menuPutBehindDone: (layer: string) => `“${layer}” now stands behind it, also when you move it.`,
+  menuPutBehindSelf: (layer: string) => `This is part of “${layer}” itself. Tap what should stand in front of it.`,
   /** The photo was edited while Cut Out was at work, or could not take it. */
   menuPhotoChanged: 'The photo changed meanwhile. Try again.',
   menuNotDone: 'That did not work here. The photo has not changed.',

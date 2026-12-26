@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
-import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { ASK_AREA_TAG_HEIGHT, ASK_AREA_TAG_STEM, askAreaTagAnchor, askAreaTagPlacement } from './askAreaAnchor';
 import { AskAreaCrossGlyph } from './AskAreaChip';
@@ -98,7 +97,6 @@ export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid }:
   const pillRef = useRef<HTMLDivElement | null>(null);
   const [pillWidth, setPillWidth] = useState(PILL_WIDTH_GUESS);
   const [entered, setEntered] = useState(false);
-  const notify = useOptionalCanvasActions()?.showToast;
   /** The job on the layers that is under way: it reads the outline up close first. */
   const [busy, setBusy] = useState<'cut-out' | 'put-behind' | null>(null);
 
@@ -166,7 +164,7 @@ export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid }:
   const chooseJob = onJob ?? provided?.onJob;
   const chooseMore = onMore ?? provided?.onMore;
   const pickLayers = context !== null && context.mask === liveMask ? context.request : null;
-  const onPhoto = brushing ? null : layerOnPhoto(openDocument);
+  const onPhoto = brushing || !liveMask ? null : layerOnPhoto(openDocument, liveMask);
   const rows = brushing ? [] : askAreaMenuRows({ coverage: askAreaMarkCoverage(mask), layersUnderPointer: pickLayers?.layerIds.length ?? 0, somethingOnPhoto: onPhoto !== null })
     // A job or More with nobody to hand it to is not offered.
     .filter(row => row.kind === 'job' ? chooseJob !== undefined : row.kind === 'more' ? chooseMore !== undefined : true);
@@ -175,11 +173,10 @@ export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid }:
   const act = (run: () => void) => () => { if (!off) run(); };
   const onLayers = (job: 'cut-out' | 'put-behind') => act(() => {
     const marked = area.source === 'selection' ? openDocument.selection : area.featheredMask;
-    const doing = job === 'cut-out' ? marked && cutOutMarked(marked, notify) : onPhoto && liveMask && putBehindMarked(onPhoto, liveMask, notify);
+    const doing = job === 'cut-out' ? marked && cutOutMarked(marked) : onPhoto && liveMask && putBehindMarked(onPhoto, liveMask);
     if (!doing) return;
     setBusy(job);
-    void doing.catch(() => { notify?.(ASK_AREA_COPY.menuNotDone, 'refused'); return false; })
-      .then((done) => { setBusy(null); if (done) focusAskComposer(); });
+    void doing.then((done) => { setBusy(null); if (done) focusAskComposer(); });
   });
   const armBrush = (sign: AskAreaBrushSign) => act(() => {
     if (brushing && brushSign === sign) {
