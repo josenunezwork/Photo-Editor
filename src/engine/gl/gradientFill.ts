@@ -71,6 +71,7 @@ export const gradientFillFragmentShader = (clipped: boolean): string => [
   `uniform float uStopOffsets[${GRADIENT_FILL_MAX_STOPS.toString()}];`,
   'uniform float uOpacity;',
   'uniform int uMode;',
+  'uniform int uKeepAlpha;',
   'out vec4 outColor;',
   colorManagementGLSL,
   'vec4 srcOver(vec4 dst, vec4 src, float alpha) {',
@@ -153,7 +154,11 @@ export const gradientFillFragmentShader = (clipped: boolean): string => [
   '    float value = mix(dst.r, coverage, paint.a * opacity);',
   '    outColor = vec4(vec3(value), 1.0);',
   '  } else {',
-  '    outColor = srcOver(dst, paint, opacity);',
+  '    if (uKeepAlpha == 1) {',
+  '      outColor = dst.a > 0.0 ? vec4(mix(dst.rgb, paint.rgb, clamp(paint.a * opacity, 0.0, 1.0)), dst.a) : dst;',
+  '    } else {',
+  '      outColor = srcOver(dst, paint, opacity);',
+  '    }',
   '  }',
   '}',
 ].join('\n');
@@ -177,6 +182,7 @@ export class GradientFillPrograms {
     opacity: number,
     mask: boolean,
     selection: GradientFillSelection | null,
+    keepAlpha = false,
   ): void {
     const program = selection
       ? (this.clipped ??= new Program(this.gl, this.vertexShader, gradientFillFragmentShader(true)))
@@ -203,6 +209,7 @@ export class GradientFillPrograms {
     program.setUniform('uStopOffsets', { kind: 'floatArray', value: spec.stopOffsets });
     program.setUniform('uOpacity', opacity);
     program.setUniform('uMode', { kind: 'int', value: mask ? spec.maskInverted ? 3 : 2 : 0 });
+    program.setUniform('uKeepAlpha', { kind: 'int', value: keepAlpha && !mask ? 1 : 0 });
     quad.drawFullscreen(program);
   }
 

@@ -70,7 +70,7 @@ export function transparentPixelsRefusal(document: Document, layer: Layer): Lock
 
 /**
  * What a press of a painting tool on the photo is refused for, as far as it is a lock. Lock Transparent Pixels refuses
- * no painting tool: each keeps the coverage (`paintWithinTransparencyLock`, `keepCoverage.ts`).
+ * no painting tool: each keeps the coverage (`paintWithinTransparencyLock`).
  */
 export function paintLockRefusal(document: Document): LockRefusal | null {
   const layer = activeLayerOf(document);

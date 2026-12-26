@@ -285,8 +285,6 @@ export interface LiquifySession {
   selectionWeight?: (gx: number, gy: number) => number;
   /** Alt was held at the press: this stroke runs the opposite mode. */
   invertMode: boolean;
-  /** Set once live Lock Transparent Pixels readback bumped layer revision during this stroke. */
-  liveCoverageRestored?: boolean;
 }
 
 export interface MoveSession {

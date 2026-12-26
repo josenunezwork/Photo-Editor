@@ -64,6 +64,7 @@ in vec2 vUv;
 uniform sampler2D uSource;
 uniform sampler2D uDisplacement;
 uniform vec2 uGridSize;
+uniform int uKeepAlpha;
 out vec4 outColor;
 
 ${bilinearGLSL}
@@ -87,13 +88,15 @@ vec2 sampleDisplacement(vec2 uv) {
 
 void main() {
   vec2 offset = sampleDisplacement(vec2(vUv.x, 1.0 - vUv.y));
-  if (offset == vec2(0.0)) {
-    outColor = texelFetch(uSource, ivec2(gl_FragCoord.xy), 0);
+  vec4 dst = texelFetch(uSource, ivec2(gl_FragCoord.xy), 0);
+  if (offset == vec2(0.0) || (uKeepAlpha == 1 && dst.a <= 0.0)) {
+    outColor = dst;
     return;
   }
   vec2 uv = clamp(vUv + vec2(offset.x, -offset.y) / uGridSize, vec2(0.0), vec2(1.0));
   // Premultiplied bilinear sampling keeps transparent neighbors' hidden RGB from bleeding into edges.
-  outColor = sampleBilinear(uSource, uv, vec2(1.0) / vec2(textureSize(uSource, 0)));
+  vec4 moved = sampleBilinear(uSource, uv, vec2(1.0) / vec2(textureSize(uSource, 0)));
+  outColor = uKeepAlpha == 1 ? (moved.a > 0.0 ? vec4(moved.rgb, dst.a) : dst) : moved;
 }
 `;
 
@@ -673,8 +676,12 @@ export const paintImageFragmentShader = [
   // Integer top-left origin of the uploaded paint sub-rectangle in drawable space.
   'uniform int uPaintOriginX;',
   'uniform int uPaintOriginY;',
+  // Bottom-left offset into `uSource` when drawing into a sub-rect scratch target (0 for drawable-sized draws).
+  'uniform int uSourceOffsetX;',
+  'uniform int uSourceOffsetY;',
   'uniform float uOpacity;',
   'uniform int uMode;',
+  'uniform int uKeepAlpha;',
   'out vec4 outColor;',
   colorManagementGLSL,
   'vec4 srcOver(vec4 dst, vec4 src, float alpha) {',
@@ -685,12 +692,16 @@ export const paintImageFragmentShader = [
   '  return vec4(rgb, outA);',
   '}',
   'void main() {',
-  '  ivec2 fragPx = ivec2(gl_FragCoord.xy);',
+  '  ivec2 fragPx = ivec2(gl_FragCoord.xy) + ivec2(uSourceOffsetX, uSourceOffsetY);',
   '  int targetHeight = textureSize(uSource, 0).y;',
   '  vec4 dst = texelFetch(uSource, fragPx, 0);',
   '  ivec2 paintPx = ivec2(fragPx.x - uPaintOriginX, (targetHeight - 1 - fragPx.y) - uPaintOriginY);',
   '  vec4 paint = texelFetch(uPaint, paintPx, 0);',
   '  if (uMode == 3) {',
+  '    if (uKeepAlpha == 1) {',
+  '      outColor = dst.a > 0.0 && paint.a > 0.0 ? vec4(srgb_to_linear(clamp(paint.rgb, 0.0, 1.0)), dst.a) : dst;',
+  '      return;',
+  '    }',
   '    outColor = vec4(srgb_to_linear(clamp(paint.rgb, 0.0, 1.0)), paint.a);',
   '  } else if (uMode == 2) {',
   '    float alpha = paint.a * clamp(uOpacity, 0.0, 1.0);',
@@ -707,11 +718,19 @@ export const paintImageFragmentShader = [
   '      return;',
   '    }',
   '    vec4 linearPaint = vec4(srgb_to_linear(clamp(paint.rgb, 0.0, 1.0)), paint.a);',
+  '    if (uKeepAlpha == 1) {',
+  '      outColor = dst.a > 0.0 ? vec4(mix(dst.rgb, linearPaint.rgb, clamp(linearPaint.a * alpha, 0.0, 1.0)), dst.a) : dst;',
+  '      return;',
+  '    }',
   '    outColor = srcOver(dst, linearPaint, alpha);',
   '  } else {',
   '    float alpha = clamp(uOpacity, 0.0, 1.0);',
   '    if (paint.a * alpha <= 0.0) {',
   '      outColor = dst;',
+  '      return;',
+  '    }',
+  '    if (uKeepAlpha == 1) {',
+  '      outColor = dst.a > 0.0 ? vec4(mix(dst.rgb, paint.rgb, clamp(paint.a * alpha, 0.0, 1.0)), dst.a) : dst;',
   '      return;',
   '    }',
   '    outColor = srcOver(dst, paint, alpha);',

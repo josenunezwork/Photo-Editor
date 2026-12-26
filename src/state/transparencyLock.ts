@@ -3,8 +3,9 @@ import { activeLayerOf, findLayerById, type Layer } from '@/model/Layer';
 
 import { useEditorStore, type LayerResourceBridge } from './editorStore';
 
-type Painter = Pick<LayerResourceBridge, 'applyCoverage' | 'applyCoverageRegion'>
+type BasePainter = Pick<LayerResourceBridge, 'applyCoverage' | 'applyCoverageRegion'>
   & Required<Pick<LayerResourceBridge, 'applySelectionCoverage' | 'applyGpuBrushDabs' | 'applyGpuCloneDabs'>>;
+type ExtraPainter = Partial<Pick<LayerResourceBridge, 'applyImage' | 'applyGradient' | 'applyImageRegion' | 'applyDisplacementWarp'>>;
 
 /** Whether a paint is held whatever the document says; null asks the layer it goes to. */
 let held: boolean | null = null;
@@ -22,13 +23,15 @@ export const paintAsOnLayer = <T>(layer: Layer, paint: () => T): T => paintHeld(
  * Lock Transparent Pixels, held in the one place every paint of a layer goes through: color changes, transparency does
  * not. What would erase paints the background color instead, as in Photoshop. `keep` runs a paint with alpha closed.
  */
-export function paintWithinTransparencyLock(paint: Painter, keep: <T>(run: () => T) => T): Painter {
+export function paintWithinTransparencyLock<P extends BasePainter & ExtraPainter>(paint: P, keep: <T>(run: () => T) => T): P {
   const locked = (id: string, kind: string) => {
     const { document } = useEditorStore.getState();
     return kind === 'layer' && (held ?? (document !== null && findLayerById(document.layers, id)?.transparencyLocked === true));
   };
   const instead = () => rgbaToLinearTuple(hexToRgba(useEditorStore.getState().backgroundColor));
+  const { applyImage, applyGradient, applyImageRegion, applyDisplacementWarp } = paint;
   return {
+    ...paint,
     applyCoverage: (id, kind, w, h, coverage, color, opacity, erase, blend, effect) => (locked(id, kind)
       ? keep(() => paint.applyCoverage(id, kind, w, h, coverage, erase ? instead() : color, opacity, false, blend, effect))
       : paint.applyCoverage(id, kind, w, h, coverage, color, opacity, erase, blend, effect)),
@@ -42,6 +45,18 @@ export function paintWithinTransparencyLock(paint: Painter, keep: <T>(run: () =>
       ? keep(() => paint.applyGpuBrushDabs(id, kind, from, key, w, h, rect, dabs, restyle, erase ? instead() : color, opacity, false, blend, effect, clip))
       : paint.applyGpuBrushDabs(id, kind, from, key, w, h, rect, dabs, restyle, color, opacity, erase, blend, effect, clip)),
     applyGpuCloneDabs: (id, ...dabs) => (locked(id, 'layer') ? keep(() => paint.applyGpuCloneDabs(id, ...dabs)) : paint.applyGpuCloneDabs(id, ...dabs)),
+    ...(applyImage ? { applyImage: (id, kind, w, h, pixels, opacity, replace, encoding) => (locked(id, kind)
+      ? keep(() => applyImage(id, kind, w, h, pixels, opacity, replace, encoding))
+      : applyImage(id, kind, w, h, pixels, opacity, replace, encoding)) } : {}),
+    ...(applyGradient ? { applyGradient: (id, kind, w, h, spec, opacity, selection) => (locked(id, kind)
+      ? keep(() => applyGradient(id, kind, w, h, spec, opacity, selection))
+      : applyGradient(id, kind, w, h, spec, opacity, selection)) } : {}),
+    ...(applyImageRegion ? { applyImageRegion: (id, kind, sourceId, w, h, rect, pixels, opacity, replace, encoding) => (locked(id, kind)
+      ? keep(() => applyImageRegion(id, kind, sourceId, w, h, rect, pixels, opacity, replace, encoding))
+      : applyImageRegion(id, kind, sourceId, w, h, rect, pixels, opacity, replace, encoding)) } : {}),
+    ...(applyDisplacementWarp ? { applyDisplacementWarp: (id, backupId, gw, gh, displacement, dirty) => (locked(id, 'layer')
+      ? keep(() => applyDisplacementWarp(id, backupId, gw, gh, displacement, dirty))
+      : applyDisplacementWarp(id, backupId, gw, gh, displacement, dirty)) } : {}),
   };
 }
 

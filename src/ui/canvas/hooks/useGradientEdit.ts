@@ -9,7 +9,6 @@ import type { GradientStop } from '@/model/ToolValueTypes';
 import { documentToSourcePoint } from '@/lib/layer/layerTransform';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { hasVisibleAlpha, type DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
-import { keepCoverageFromBackup } from '@/ui/canvas/pixelOps/keepCoverage';
 import { fullLayerHistoryBytes } from '@/ui/canvas/lazyCanvasEditing';
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
 
@@ -19,32 +18,6 @@ type EditorState = ReturnType<typeof useEditorStore.getState>;
 
 /** How long changes from the options bar or a color picker gather before they redraw the gradient. */
 const GRADIENT_RESTYLE_DELAY_MS = 60;
-/** Max unclipped target area for live transparency-locked gradient preview; larger layers restore on release. */
-const LIVE_LOCKED_GRADIENT_MAX_PIXELS = 4_000_000;
-
-/** The layer-space rect a translated selection clips the gradient to, or null for the whole drawable. */
-function gradientWrittenRect(target: DrawableTarget): { x: number; y: number; w: number; h: number } | null {
-  const { selection } = useEditorStore.getState().document ?? {};
-  const clipShift = selection ? selectionClipTexelShift(target.layer, target.width, target.height) : null;
-  return selection?.bounds && clipShift
-    ? { x: selection.bounds.x - clipShift.shiftX, y: selection.bounds.y - clipShift.shiftY, w: selection.bounds.w, h: selection.bounds.h }
-    : null;
-}
-
-/** Keeps locked layer coverage and removes `srcOver`'s soft-edge rim after a gradient write or interactive preview. */
-function keepLockedGradientCoverage(
-  target: DrawableTarget,
-  backupId: string,
-  written: { x: number; y: number; w: number; h: number } | null,
-  livePreview: boolean,
-): void {
-  if (target.kind !== 'layer' || !target.layer.transparencyLocked) return;
-  if (livePreview) {
-    const area = written ? written.w * written.h : target.width * target.height;
-    if (area > LIVE_LOCKED_GRADIENT_MAX_PIXELS) return;
-  }
-  keepCoverageFromBackup(target, backupId, written, { undoSrcOver: true });
-}
 
 /** What the press that drew the line was aimed at; a release onto anything else paints nothing. */
 export interface GradientLineOwner {
@@ -258,9 +231,7 @@ export function useGradientEdit(ports: GradientEditPorts) {
       if (!preview || !previewLineRef.current) return;
       portsRef.current.restoreTarget(preview.target, preview.backupId);
       portsRef.current.dirtyRef.current = true;
-      const outcome = paint(preview.target, previewLineRef.current, true, () => {});
-      if (outcome === null) cancelPreview();
-      else if (outcome === 'painted') keepLockedGradientCoverage(preview.target, preview.backupId, gradientWrittenRect(preview.target), true);
+      if (paint(preview.target, previewLineRef.current, true, () => {}) === null) cancelPreview();
     };
     if (previewRef.current) {
       window.cancelAnimationFrame(frameRef.current);
@@ -281,7 +252,6 @@ export function useGradientEdit(ports: GradientEditPorts) {
     if (!staged) return;
     previewRef.current = { pointerId, target, backupId, cancelId: session?.finalId ?? backupId };
     if (outcome === null) cancelPreview();
-    else if (outcome === 'painted') keepLockedGradientCoverage(target, backupId, gradientWrittenRect(target), true);
   }, [cancelPreview, copyUnder, endSession, liveSession, paint]);
 
   /**
@@ -301,9 +271,6 @@ export function useGradientEdit(ports: GradientEditPorts) {
       staged = true;
     };
     const outcome = paint(target, next, false, stage);
-    const written = gradientWrittenRect(target);
-    // Lock Transparent Pixels: the ramp colors what is there, leaves coverage as it was, and removes srcOver's edge rim.
-    if (outcome === 'painted') keepLockedGradientCoverage(target, backupId, written, false);
     if (outcome !== 'painted') {
       if (!session) {
         if (preview) {
@@ -317,6 +284,12 @@ export function useGradientEdit(ports: GradientEditPorts) {
     }
     portsRef.current.dirtyRef.current = true;
     if (!session) {
+      const { selection } = useEditorStore.getState().document ?? {};
+      const clipShift = selection ? selectionClipTexelShift(target.layer, target.width, target.height) : null;
+      // Under a translated selection both fills leave every texel outside its bounds as it was.
+      const written = selection?.bounds && clipShift
+        ? { x: selection.bounds.x - clipShift.shiftX, y: selection.bounds.y - clipShift.shiftY, w: selection.bounds.w, h: selection.bounds.h }
+        : null;
       if (discardUnchanged(target, backupId, written)) return;
     }
     const finalId = createId('gradient-final');
