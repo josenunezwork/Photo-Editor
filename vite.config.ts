@@ -867,7 +867,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/baselineJpeg.ts' },
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/jpegDecode.ts' },
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/plan.ts' },
-  { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/marketplace/color.ts' },
+  // Alone: beside the packer, one color sum loaded every export codec with it (45 kB) into the workers that find a subject.
+  { chunk: 'lab-color', match: 'exact', path: 'src/lib/marketplace/color.ts' },
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/marketplace/resample.ts' },
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/marketplace/types.ts' },
 
@@ -1965,7 +1966,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'native-selection', match: 'exact', path: 'src/ui/canvas/overlay/selectionOutline.ts' },
   { chunk: 'native-selection', match: 'exact', path: 'src/tools/select/wandSelectionMath.ts' },
   { chunk: 'native-selection', match: 'exact', path: 'src/tools/select/wandReducedPreview.ts' },
-  { chunk: 'look-photo-analysis', match: 'exact', path: 'src/tools/select/fuzzy.ts' },
+  { chunk: 'wand-math', match: 'exact', path: 'src/tools/select/fuzzy.ts' },
   // A spill always serializes its tiles and opens storage, so neither operation waits on a second fetch.
   { chunk: 'undo-tile-spill', match: 'exact', path: 'src/ui/canvas/pixelOps/regionTileSpillSerialization.ts' },
   { chunk: 'undo-tile-spill', match: 'exact', path: 'src/ui/canvas/pixelOps/regionTileSpillStorage.ts' },
@@ -2518,7 +2519,7 @@ export function emittedChunkFileName(chunkName: string): string {
     return 'image-codecs-lazy/[name]-[hash].js';
   }
   if (chunkName === 'codec-worker-export' || chunkName === 'codec-worker-decode' || chunkName === 'codec-worker-recovery') return 'worker-lazy/[name]-[hash].js';
-  if (chunkName === 'codec-worker-pack') return 'worker-lazy/[name]-[hash].js';
+  if (chunkName === 'codec-worker-pack' || chunkName === 'lab-color') return 'worker-lazy/[name]-[hash].js';
   if (chunkName === 'image-size-pack') return 'image-size-pack-lazy/[name]-[hash].js';
   const marketplaceBatchRoot = marketplaceBatchOnDemandChunkRoot(chunkName);
   if (marketplaceBatchRoot) return `${marketplaceBatchRoot}/[name]-[hash].js`;
