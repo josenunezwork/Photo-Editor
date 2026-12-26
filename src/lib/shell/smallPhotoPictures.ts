@@ -69,7 +69,7 @@ const CACHE_MAX_BYTES = 24 * 1024 * 1024;
  */
 const NEIGHBOUR_OPS = new Set<OpPresetNode['type']>(['sketch', 'comic', 'dither', 'edge-detect', 'emboss', 'noise-rgb', 'noise-hsv', 'spread']);
 const NEIGHBOUR_LONG_EDGE = 1024;
-const IDLE_TIMEOUT_MS = 400;
+const IDLE_TIMEOUT_MS = 100;
 const MAX_RESTARTS = 4;
 
 interface PhotoState {
@@ -193,15 +193,21 @@ function shrink(picture: SmallPhotoPicture, longEdge: number): SmallPhotoPicture
   return { width, height, data };
 }
 
-function whenIdle(): Promise<void> {
+function whenIdle(signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
   return new Promise((resolve) => {
-    if (typeof requestIdleCallback === 'function') requestIdleCallback(() => resolve(), { timeout: IDLE_TIMEOUT_MS });
-    else setTimeout(resolve, 0);
+    let done = false;
+    const finish = () => { if (!done) { done = true; signal.removeEventListener('abort', finish); resolve(); } };
+    signal.addEventListener('abort', finish, { once: true });
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(finish, { timeout: IDLE_TIMEOUT_MS });
+    else setTimeout(finish, 0);
   });
 }
 
 async function whenHandsOff({ signal, source }: Pick<SmallPhotoRequest, 'signal' | 'source'>): Promise<boolean> {
-  await whenIdle();
+  if (signal.aborted) return false;
+  await whenIdle(signal);
+  if (signal.aborted) return false;
   await source.caughtUp?.(signal);
   while (!signal.aborted && source.isBusy()) await new Promise((resolve) => { setTimeout(resolve, 80); });
   return !signal.aborted;
@@ -241,7 +247,11 @@ async function drawBatch(request: SmallPhotoRequest, waiting: Map<string, SmallP
         const stop = interrupted();
         if (stop) return stop;
         if (!plain) return 'unavailable';
-        state.adaptation = measureLookPhoto(() => plain);
+        const maxEdge = Math.max(plain.width, plain.height);
+        const adaptationSample = maxEdge > MAX_LONG_EDGE
+          ? shrink(plain, Math.floor(maxEdge / Math.ceil(maxEdge / MAX_LONG_EDGE)))
+          : plain;
+        state.adaptation = measureLookPhoto(() => adaptationSample, { document, layerId });
       }
       for (const variant of tiles) {
         if (!(await yieldToAskInput(signal, { background: true }))) return 'cancelled';
@@ -281,6 +291,7 @@ async function drawBatch(request: SmallPhotoRequest, waiting: Map<string, SmallP
 }
 
 async function drawInTurn(request: SmallPhotoRequest, waiting: Map<string, SmallPhotoVariant>): Promise<SmallPhotoOutcome> {
+  if (request.signal.aborted) return 'cancelled';
   await loadLookPhotoAdaptation().catch(() => undefined);
   for (let restarts = 0; restarts <= MAX_RESTARTS; restarts += 1) {
     if (!(await whenHandsOff(request))) return 'cancelled';

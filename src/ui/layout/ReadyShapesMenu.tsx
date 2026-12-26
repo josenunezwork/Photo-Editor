@@ -7,9 +7,11 @@ import { READY_SHAPE_GROUPS, type ReadyShapeKey } from '@/lib/vector/readyShapeN
 import { readyShapeDrawings } from '@/lib/vector/readyShapeDrawings';
 import { readyShapePath, readyShapes, type ReadyShape } from '@/lib/vector/readyShapes';
 import { parseSvgPathData, svgPathData } from '@/lib/vector/svgPathData';
+import { shapeListChoice } from '@/lib/shell/toolOptionControls';
 import { useEditorStore } from '@/state/editorStore';
+import { changeShapeKind, framedLayer } from '@/ui/canvas/madeFrame';
 import { Tooltip } from '@/ui/primitives';
-import { armReadyShape, useReadyShapeArm } from './readyShapeArm';
+import { armReadyShape, pickedShapeKind, readyShapeKind, useReadyShapeArm } from './readyShapeArm';
 
 type Drawable = Pick<ReadyShape, 'aspect' | 'outline' | 'outlineFor' | 'knobs'> & { readonly key: string; readonly readyKey?: string; readonly name: string };
 
@@ -20,28 +22,28 @@ function thumbnailPath(shape: Drawable, side: number): string {
   return svgPathData(readyShapePath(shape, { x: (side - w) / 2, y: (side - h) / 2, w, h }));
 }
 
-/** Picking a shape arms it for the next drag; picking it again puts the plain kind back. */
+/** Arms a shape for every drag from now on, until another one or a plain kind is picked. */
 function pickShape(shape: Drawable): void {
   // The canvas and the options row need them as soon as the shape is drawn.
   readyShapeDrawings();
-  const armed = useReadyShapeArm.getState().armed;
-  // A line has no inside to fill; a ready shape is drawn with the closed kinds' Fill and Stroke.
   const store = useEditorStore.getState();
+  changeShapeKind(framedLayer(store), pickedShapeKind(shapeListChoice(store.toolOptions)), readyShapeKind(shape.key));
+  // A line has no inside to fill; a ready shape is drawn with the closed kinds' Fill and Stroke.
   if (store.toolOptions.shapeKind === 'line') store.updateToolOptions({ shapeKind: 'rect' });
-  armReadyShape(armed?.key === shape.key ? null : {
+  armReadyShape({
     key: shape.key,
     ...(shape.readyKey ? { readyKey: shape.readyKey } : {}),
     name: shape.name,
     aspect: shape.aspect,
     knobs: shape.knobs,
     pathIn: (rect, values) => readyShapePath(shape, rect, values),
-  }, store.activeLayerId);
+  });
 }
 
 /** Search Commands arms a shape by its key without opening the menu. */
 export function pickReadyShapeByKey(key: ReadyShapeKey): void {
   const shape = readyShapes().find((each) => each.key === key);
-  if (shape && useReadyShapeArm.getState().armed?.key !== key) pickShape({ ...shape, readyKey: shape.key });
+  if (shape) pickShape({ ...shape, readyKey: shape.key });
 }
 
 function myDrawable(shape: MyShape): (Drawable & { readonly id: string }) | null {

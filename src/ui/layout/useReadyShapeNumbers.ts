@@ -13,26 +13,16 @@ export interface ReadyShapeNumbers {
   readonly set: (index: number, value: number) => void;
 }
 
-/**
- * The numbers the Shape tool's options show: those of the ready shape in hand, or of the one the next drag draws. A shape
- * picked while another is in hand is for the next drag; as soon as a layer is chosen, the one in hand comes first again.
- */
-export function useReadyShapeNumbers({ activeLayerId, change, shape }: {
-  readonly activeLayerId: string | undefined;
-  readonly change: (change: (shape: VectorShape) => VectorShape, keep: () => void) => void;
-  readonly shape: VectorShape | null;
-}): ReadyShapeNumbers | null {
-  const { armed, pickedOver, values } = useReadyShapeArm();
+/** The numbers the Shape tool's options show: those of the shape in its frame, or else of the one the next drag draws. */
+export function useReadyShapeNumbers(shape: VectorShape | null, change: (change: (shape: VectorShape) => VectorShape, keep: () => void) => void): ReadyShapeNumbers | null {
+  const { armed, values } = useReadyShapeArm();
   const drawings = useReadyShapeDrawings();
   const saved = Boolean(shape?.ready);
   useEffect(() => { if (saved) readyShapeDrawings(); }, [saved]);
-  useEffect(() => { if (pickedOver !== null && activeLayerId !== pickedOver) useReadyShapeArm.setState({ pickedOver: null }); }, [activeLayerId, pickedOver]);
 
-  const inHand = shape && drawings?.knobsOfReadyShape(shape);
-  if (armed && armed.key !== inHand?.key && (!shape || activeLayerId === pickedOver)) {
-    return armed.knobs.length > 0 ? { of: `next-${armed.key}`, knobs: armed.knobs, values, set: setReadyShapeKnob } : null;
-  }
-  return inHand && drawings ? {
+  if (!shape) return armed && armed.knobs.length > 0 ? { of: `next-${armed.key}`, knobs: armed.knobs, values, set: setReadyShapeKnob } : null;
+  const inHand = drawings?.knobsOfReadyShape(shape);
+  return drawings && inHand ? {
     of: `hand-${inHand.key}`,
     knobs: inHand.knobs,
     values: inHand.values,

@@ -1,16 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type MouseEventHandler, type ReactNode } from 'react';
 import { clsx } from 'clsx';
 
+import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 import { formatExportBytes } from '@/lib/export/exportSizePresets';
+import type { Document } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import type { ScopeSourceData } from '@/state/layerResourceBridge';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 
 export interface MeasuredSize { readonly bytes: number; readonly estimated: boolean }
 export const exportSizeText = ({ bytes, estimated }: MeasuredSize): string => (estimated ? '≈ ' : '') + formatExportBytes(bytes);
 
 export const PREVIEW_PLATE_CLASS = 'pointer-events-none absolute flex max-w-[calc(100%-24px)] items-center gap-1.5 rounded bg-elevated px-2 py-1 text-[11px] text-secondary shadow-xl';
+/** A suggestion under the format choice: quiet, because nothing is wrong with the file as set. */
+export const QUIET_NOTE_CLASS = 'flex flex-wrap items-baseline gap-x-1.5 text-[11px] leading-4 text-muted';
+/** A small action among running words, underlined so it reads as one. */
 export const QUIET_LINK_CLASS = 'btn btn-ghost btn-hit focus-ring relative rounded-inner text-[11px] font-medium leading-4 text-secondary underline underline-offset-2 transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11';
 /** Work shorter than this is over before a mark for it could be read. */
 const PREVIEW_BUSY_DELAY_MS = 250;
+/** The longest side of the small copy that is looked through for transparent areas. */
+const TRANSPARENCY_LOOK_EDGE = 256;
 
 /** Says the picture is being made, once it has taken long enough to notice. */
 export function PreviewBusy({ active, label }: { active: boolean; label: string }) {
@@ -24,4 +33,37 @@ export function PreviewBusy({ active, label }: { active: boolean; label: string 
     };
   }, [active]);
   return active && late ? <div className={clsx(PREVIEW_PLATE_CLASS, 'right-3 top-3 animate-fade-in')}><BusyMark size={12} />{label}</div> : null;
+}
+
+/** Whether the photo lets through what is behind it. The outermost pixels do not count: a turned photo is soft there. */
+function hasTransparentAreas({ data, height, width }: ScopeSourceData): boolean {
+  for (let y = 1; y < height - 1; y += 1) {
+    for (let x = 1; x < width - 1; x += 1) if (data[(y * width + x) * 4 + 3]! < 250) return true;
+  }
+  return false;
+}
+
+/** Says that a JPEG fills the transparent areas, with the way to keep them. For a photo without any, it shows the note it holds. */
+export function TransparentAreasNote({ children, document, fill, onUsePng }: {
+  children: ReactNode;
+  /** The photo to look through; null while there is nothing to say. */
+  document: Document | null;
+  fill: 'white' | 'black';
+  onUsePng: MouseEventHandler<HTMLButtonElement>;
+}) {
+  const [transparent, setTransparent] = useState<Document | null>(null);
+  useEffect(() => {
+    const read = document && useEditorStore.getState().resourceBridge?.captureCompositeSampleAsync;
+    if (!read) return;
+    const looking = new AbortController();
+    void read(TRANSPARENCY_LOOK_EDGE, looking.signal).then((small) => {
+      if (!looking.signal.aborted) setTransparent(small && hasTransparentAreas(small) ? document : null);
+    }, () => undefined);
+    return () => looking.abort();
+  }, [document]);
+  if (!document || transparent !== document) return children;
+  return <div className={QUIET_NOTE_CLASS}>
+    <p className="min-w-0">{EXPORT_CODEC_COPY.transparentFilled(fill)}</p>
+    <button type="button" className={QUIET_LINK_CLASS} onClick={onUsePng}>{EXPORT_CODEC_COPY.useTransparentPng}</button>
+  </div>;
 }

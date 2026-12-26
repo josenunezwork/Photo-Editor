@@ -60,15 +60,15 @@ const ADJUSTMENT_SEARCH_METADATA = {
   },
   'hue-saturation': {
     description: 'Tune hue, saturation, and lightness globally or by individual color range.',
-    keywords: ['hsl', 'colorize', 'range', 'vibrance', 'saturation'],
+    keywords: ['hsl', 'color mixer', 'hsl mixer', 'per color', 'single color', 'one color', 'boost color', 'colorize', 'range', 'vibrance', 'saturation'],
   },
   'color-balance': {
     description: 'Push shadows, midtones, and highlights along cyan-red, magenta-green, and yellow-blue axes.',
     keywords: ['cast', 'tint', 'shadows', 'midtones', 'highlights', 'grade'],
   },
   'selective-color': {
-    description: 'Shift CMYK ink balance within individual color and tonal ranges, Photoshop-style.',
-    keywords: ['selective color', 'cmyk', 'ink', 'range', 'grade', 'color correction'],
+    description: 'Shift CMYK ink balance within individual color and tonal ranges.',
+    keywords: ['selective color', 'color mixer', 'cmyk', 'ink', 'range', 'grade', 'color correction'],
   },
   'gaussian-blur': {
     description: 'Soften detail with a smooth Gaussian radius on X and Y axes.',
@@ -108,11 +108,11 @@ const ADJUSTMENT_SEARCH_METADATA = {
   },
   'black-white': {
     description: 'Build a monochrome mix from individual color-channel contributions.',
-    keywords: ['grayscale', 'greyscale', 'monochrome', 'bw', 'channel mix'],
+    keywords: ['grayscale', 'greyscale', 'monochrome', 'bw', 'b&w', 'deep sky', 'channel mix'],
   },
   'channel-mixer': {
     description: 'Remap RGB channels into each output channel, with optional monochrome output.',
-    keywords: ['rgb', 'channels', 'monochrome', 'mix', 'matrix'],
+    keywords: ['rgb', 'channels', 'color mixer', 'monochrome', 'mix', 'matrix'],
   },
   solarize: {
     description: 'Partially invert tones above a threshold for darkroom-style solarization.',
@@ -349,8 +349,8 @@ export function adjustmentSearchEmptyState(query: string): AdjustmentSearchEmpty
 
   return {
     actionLabel: 'Clear Search',
-    body: 'No filters or adjustments match “' + trimmed + '”. Clear Search to show the full operation catalog.',
-    title: 'No matching operations',
+    body: 'No adjustments or filters match “' + trimmed + '”. Clear Search to see the full list.',
+    title: 'No matching adjustments',
   };
 }
 

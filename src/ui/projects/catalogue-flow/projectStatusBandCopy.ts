@@ -80,7 +80,7 @@ export const PROJECT_STATUS_BAND_COPY = {
   results: (ready: number, needYou: number, setAside = 0) => `${countText(ready)} ${ready === 1 ? 'draft' : 'drafts'} ready${rest(needYou, setAside)}`,
   /** The results line while ready drafts are still being measured at full size; Keep takes only the measured ones. */
   measuring: (drafts: number, measured: number, needYou: number, setAside = 0) =>
-    `${countNoun(drafts, 'draft')} · ${countText(measured)} measured at full size${rest(needYou, setAside)}`,
+    `${countNoun(drafts, 'draft')} · ${countText(measured)} checked at full size${rest(needYou, setAside)}`,
   /** The band's first button after a spot check was changed while ready results not yet looked at remain. */
   lookThroughRest: 'Look Through the Rest',
   spotChecksSection: 'Your spot checks',

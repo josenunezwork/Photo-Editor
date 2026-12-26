@@ -18,7 +18,7 @@ at the top, press the one you like, and set it on the full photo.
 | Where | **Filter** menu | **Image ▸ Repair & Detail** and **Image ▸ Artistic** |
 | What they do | They sit on the layer as an [adjustment](adjustments.md). Change, hide or delete them whenever you like | They change the pixels of the layer when you press **Apply Filter** |
 | How to go back | Any time, in the **Adjust** panel | Undo, or an earlier step in **History** |
-| Work on | Any layer but a group | A photo layer that is not locked |
+| Work on | Any layer but a group (**Smooth Skin** needs a photo layer) | A photo layer that is not locked |
 
 Before a photo filter, copy the layer with **Layer ▸ Duplicate ▸ Duplicate Layer**. Then the first photo stays, and you can
 fade the copy.
@@ -92,7 +92,7 @@ and the photo is sharp there again.
 ### Bend it
 
 Twirl, Ripple, Waves, Pinch / Bulge and Polar Coordinates bend the whole layer. **Lens Correction** takes out what a real lens
-does: curved walls (**Main**, **Edge**), dark corners (**Brighten**) and color rims. Set it by eye along a straight line in the
+does: curved walls (**Curvature**, **Edge curvature**), dark corners (**Brighten**) and color rims. Set it by eye along a straight line in the
 photo. **Lens Distortion** adds or removes the curve only.
 To push one place around by hand, use [Liquify](painting.md#push-and-pull-liquify).
 

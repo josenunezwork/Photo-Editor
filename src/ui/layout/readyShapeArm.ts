@@ -24,9 +24,7 @@ export interface ArmedReadyShape {
 export const useReadyShapeArm = create<{
   readonly armed: ArmedReadyShape | null;
   readonly values: readonly number[];
-  /** The layer that was in hand when the shape was picked, until another one is; see `useReadyShapeNumbers`. */
-  readonly pickedOver: string | null;
-}>(() => ({ armed: null, values: [], pickedOver: null }));
+}>(() => ({ armed: null, values: [] }));
 
 /** Each shape's numbers as last set, for this visit: a star set to seven points stays at seven when picked again. */
 const lastValues = new Map<string, readonly number[]>();
@@ -37,11 +35,19 @@ export function rememberReadyShapeValues(key: string, values: readonly number[])
   if (useReadyShapeArm.getState().armed?.key === key) useReadyShapeArm.setState({ values: copy });
 }
 
-export function armReadyShape(shape: ArmedReadyShape | null, pickedOver: string | null = null): void {
+/** A ready shape's name as a kind of shape. Some are called like a plain kind: a star, an arrow. */
+export const readyShapeKind = (key: string): string => `ready:${key}`;
+
+/** The kind the next drag draws, ready or plain. */
+export function pickedShapeKind(plainKind: string): string {
+  const { armed } = useReadyShapeArm.getState();
+  return armed ? readyShapeKind(armed.key) : plainKind;
+}
+
+export function armReadyShape(shape: ArmedReadyShape | null): void {
   useReadyShapeArm.setState({
     armed: shape,
     values: shape ? lastValues.get(shape.key) ?? shape.knobs.map((knob) => knob.start) : [],
-    pickedOver: shape ? pickedOver : null,
   });
 }
 

@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react';
+
 import { layerContentCorners, textLayerFrameCorners } from '@/lib/layer/layerContentBounds';
 import { layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { readyShapeDrawings } from '@/lib/vector/readyShapeDrawings';
@@ -45,9 +47,48 @@ const sideLength = (corners: TransformCorners, side: number): number => {
   return Math.hypot(b.x - a.x, b.y - a.y);
 };
 
+/** A shape layer whose frame was dismissed by picking another shape kind, with the kind that re-attaches it. */
+export interface DetachedShapeFrame {
+  readonly layerId: string;
+  readonly kind: string;
+}
+
+let detachedShape: DetachedShapeFrame | null = null;
+const detachListeners = new Set<() => void>();
+
+function notifyDetach(): void {
+  for (const listener of [...detachListeners]) listener();
+}
+
+export function detachShapeFrame(layerId: string, kind: string): void {
+  if (detachedShape?.layerId === layerId && detachedShape.kind === kind) return;
+  detachedShape = { layerId, kind };
+  notifyDetach();
+}
+
+export function clearDetachedShapeFrame(): void {
+  if (!detachedShape) return;
+  detachedShape = null;
+  notifyDetach();
+}
+
+/** Another kind is for the next drag, so the shape in its frame steps aside. `from`, picked again, brings the frame back. */
+export function changeShapeKind(framed: Layer | null, from: string, to: string): void {
+  if (framed && to !== from) detachShapeFrame(framed.id, from);
+  else if (detachedShape?.kind === to) clearDetachedShapeFrame();
+}
+
+export function useDetachedShapeFrame(): DetachedShapeFrame | null {
+  return useSyncExternalStore(
+    (listener) => { detachListeners.add(listener); return () => { detachListeners.delete(listener); }; },
+    () => detachedShape,
+  );
+}
+
 function layerInHand(document: EditorDocument | null, activeTool: ToolId, selectedLayerIds: readonly string[]): Layer | null {
   if (!document || (activeTool !== 'shape' && activeTool !== 'text') || selectedLayerIds.length > 1) return null;
   const layer = activeUnlockedRasterLayer(document);
+  if (activeTool === 'shape' && layer && detachedShape?.layerId === layer.id) return null;
   return layer && (activeTool === 'shape' ? layer.vector : layer.text) && layerHasVisibleAncestry(document, layer) ? layer : null;
 }
 
