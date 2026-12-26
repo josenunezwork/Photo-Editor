@@ -64,6 +64,7 @@ const GESTURES: Record<ToolId, (context: ToolGestureContext) => readonly ToolGes
     CANCEL,
   ],
   picker: () => [row('Click', 'Pick this color'), row('Alt+click', 'Pick for the other swatch')],
+  measure: () => [row('Drag', 'Measure along something'), row('Alt+drag', 'Let the ends go free')],
   zoom: () => [row('Click', 'Zoom in'), row('Alt+click', 'Zoom out'), row('Drag', 'Frame an area'), row('Alt+drag', 'Zoom smoothly')],
   hand: () => [row('Drag', 'Move around the photo')],
 };
