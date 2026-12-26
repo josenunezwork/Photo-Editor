@@ -1,46 +1,31 @@
 import type { Point } from '@/model/types';
-import {
-  chessboardDepth,
-  medianOf,
-  percentileOf,
-} from './strokeMask';
+import { INK_EDGE, measureGlyph, type InkShape } from './glyphShapes';
+import { medianOf, percentileOf, PIXEL_SOFTNESS } from './strokeMask';
 import type { PixelBox, Quad4, StrokeExtractionResult, WordStyleReading } from './types';
 
-export interface MaskTypographyFeatures {
-  readonly capHeightPx: number;
-  readonly strokeWidthPx: number;
-  readonly weightRatio: number;
-  readonly fontWeight: number;
-  readonly serifScore: number;
-  readonly widthRatio: number;
-  readonly fontStretch: number;
-  readonly monoScore: number;
-  readonly italicScore: number;
-  readonly scriptScore: number;
-  readonly isAllCaps: boolean;
-  readonly baselineY: number;
-  readonly capTopY: number;
-  readonly glyphCount: number;
-}
+/** From these shares of ink on, one after the other, letters that touch with their soft edges fall apart. */
+const LEVELS = [INK_EDGE, 0.5, 0.65, 0.8];
 
-interface RotatedComp {
+interface InkPart {
   readonly id: number;
+  /** One of its pixels. */
+  readonly at: number;
   readonly u0: number;
   readonly u1: number;
   readonly v0: number;
   readonly v1: number;
   readonly w: number;
   readonly h: number;
-  readonly area: number;
   readonly cu: number;
   readonly cv: number;
 }
 
-function extractBinaryComps(mask: Uint8Array, width: number, height: number): RotatedComp[] {
+/** The separate pieces of ink, each with its box; `labels` says which piece a pixel belongs to. */
+function inkParts(mask: Uint8Array, width: number, height: number): { readonly parts: InkPart[]; readonly labels: Int32Array } {
   const count = width * height;
   const labels = new Int32Array(count);
   const stack = new Int32Array(count);
-  const comps: RotatedComp[] = [];
+  const parts: InkPart[] = [];
   let nextId = 1;
   for (let start = 0; start < count; start += 1) {
     if (!mask[start] || labels[start] !== 0) continue;
@@ -76,299 +61,69 @@ function extractBinaryComps(mask: Uint8Array, width: number, height: number): Ro
         }
       }
     }
-    if (area >= 3) {
-      comps.push({
-        id,
-        u0,
-        u1,
-        v0,
-        v1,
-        w: u1 - u0 + 1,
-        h: v1 - v0 + 1,
-        area,
-        cu: su / area,
-        cv: sv / area,
-      });
-    }
+    if (area >= 3) parts.push({ id, at: start, u0, u1, v0, v1, w: u1 - u0 + 1, h: v1 - v0 + 1, cu: su / area, cv: sv / area });
   }
-  return comps;
+  return { parts, labels };
+}
+
+/** The pieces tall enough to be letters: dots, commas and specks fall away. */
+function letterParts(parts: readonly InkPart[], tallest = Math.max(...parts.map((part) => part.h))): readonly InkPart[] {
+  return parts.filter((part) => part.h >= Math.max(4, tallest * 0.42));
+}
+
+/** Reads a level line of ink: where its baseline and the tops of its letters lie, and the shape of every letter. */
+function readLine(tone: Float32Array, width: number, height: number): {
+  readonly baseline: number;
+  readonly capHeight: number;
+  readonly glyphs: readonly InkShape[];
+} | null {
+  const levels = LEVELS.map((level) => inkParts(Uint8Array.from(tone, (value) => (value >= level ? 1 : 0)), width, height));
+  const { parts } = levels[0]!;
+  if (parts.length === 0) return null;
+  const letters = letterParts(parts);
+  const tallest = Math.max(...letters.map((part) => part.h));
+
+  // Letters that hang below the line (g, p, y) do not say where it is.
+  const rough = medianOf(letters.map((part) => part.v1 + 1));
+  const standing = letters.filter((part) => part.v1 + 1 <= rough + Math.max(2, tallest * 0.15));
+  const baseline = medianOf(standing.map((part) => part.v1 + 1));
+  const heights = letters.map((part) => Math.max(1, baseline - part.v0)).sort((a, b) => a - b);
+
+  const partsOf = (part: InkPart, level: number): InkShape[] => {
+    const next = levels[level + 1];
+    if (!next) return [];
+    const inside = letterParts(next.parts.filter(({ at }) => levels[level]!.labels[at] === part.id), tallest);
+    return inside.length === 1 ? partsOf(inside[0]!, level + 1) : inside.map((piece) => shapeOf(piece, level + 1));
+  };
+  const shapeOf = (part: InkPart, level: number): InkShape => {
+    const { labels } = levels[level]!;
+    const glyph = measureGlyph((x, y) => {
+      if (x < 0 || y < 0 || x >= width || y >= height) return 0;
+      const owner = labels[y * width + x]!;
+      return owner === part.id || owner === 0 ? tone[y * width + x]! : 0;
+    }, part.u0, part.v0, part.u1, part.v1);
+    return { ...glyph, bottom: glyph.bottom - baseline, parts: partsOf(part, level) };
+  };
+  return { baseline, capHeight: Math.max(6, percentileOf(heights, 0.88)), glyphs: letters.map((part) => shapeOf(part, 0)) };
 }
 
 /**
- * Shared typographic feature extractor used on BOTH the photo's rotated stroke mask AND
- * the rendered probe canvases of every candidate font in `fontMatch.ts`, ensuring apples-to-apples scoring.
+ * How soft the edges in a map of ink are, as the sigma of a blur. A soft edge leaves partly covered pixels beside it: for a
+ * blur, `cover * (1 - cover)` summed over them is sigma / sqrt(pi) for each pixel of edge, and the slope of the ink summed
+ * over the same pixels is that edge's length.
  */
-export function measureMaskTypographyFeatures(
-  mask: Uint8Array,
-  width: number,
-  height: number,
-): MaskTypographyFeatures {
-  const fallback: MaskTypographyFeatures = {
-    capHeightPx: Math.max(12, height * 0.65),
-    strokeWidthPx: 2,
-    weightRatio: 0.12,
-    fontWeight: 400,
-    serifScore: 0,
-    widthRatio: 0.62,
-    fontStretch: 100,
-    monoScore: 0,
-    italicScore: 0,
-    scriptScore: 0,
-    isAllCaps: false,
-    baselineY: height * 0.8,
-    capTopY: height * 0.15,
-    glyphCount: 0,
-  };
-  const comps = extractBinaryComps(mask, width, height);
-  if (comps.length === 0) return fallback;
-
-  const maxH = Math.max(...comps.map((c) => c.h));
-  const major = comps.filter((c) => c.h >= Math.max(4, maxH * 0.42));
-  const glyphs = major.length > 0 ? major : comps;
-
-  // Baseline: median of glyph bottoms after discarding deep descenders (g, j, p, q, y).
-  const rawBottoms = glyphs.map((c) => c.v1 + 1);
-  const roughBaseline = medianOf([...rawBottoms]);
-  const nonDescenders = glyphs.filter((c) => c.v1 + 1 <= roughBaseline + Math.max(2, maxH * 0.15));
-  const baselineY = medianOf((nonDescenders.length ? nonDescenders : glyphs).map((c) => c.v1 + 1));
-
-  // Cap height: upper envelope of letter heights above baseline.
-  const heightsAboveBase = glyphs
-    .map((c) => Math.max(1, baselineY - c.v0))
-    .sort((a, b) => a - b);
-  const capHeightPx = Math.max(6, percentileOf(heightsAboveBase, 0.88));
-  const capTopY = Math.max(0, baselineY - capHeightPx);
-
-  // Capitals vs mixed case: all-caps lines have uniform top envelope and no descenders.
-  const descenderCount = glyphs.filter((c) => c.v1 + 1 > baselineY + Math.max(2, capHeightPx * 0.14)).length;
-  const p20H = percentileOf(heightsAboveBase, 0.2);
-  const p85H = percentileOf(heightsAboveBase, 0.85);
-  const topUniformity = p85H > 0 ? p20H / p85H : 1;
-  const isAllCaps = descenderCount === 0 && glyphs.length >= 2 && topUniformity >= 0.86;
-
-  // Stroke width via isotropic area / boundary-transition formula + distance transform cross-check.
-  let area = 0;
-  let transH = 0;
-  let transV = 0;
-  for (let v = 0; v < height; v += 1) {
-    const row = v * width;
-    for (let u = 0; u < width; u += 1) {
-      const cur = mask[row + u]! ? 1 : 0;
-      area += cur;
-      const right = u + 1 < width && mask[row + u + 1]! ? 1 : 0;
-      const down = v + 1 < height && mask[row + width + u]! ? 1 : 0;
-      if (cur !== right) transH += 1;
-      if (cur !== down) transV += 1;
+function edgeSoftness(tone: Float32Array, width: number, height: number): number {
+  let partly = 0;
+  let edge = 0;
+  for (let y = 0; y < height - 1; y += 1) {
+    for (let x = 0; x < width - 1; x += 1) {
+      const i = y * width + x;
+      const cover = Math.min(1, tone[i]!);
+      partly += cover * (1 - cover);
+      edge += Math.hypot(Math.min(1, tone[i + 1]!) - cover, Math.min(1, tone[i + width]!) - cover);
     }
   }
-  const perimeter = Math.max(1, (transH + transV) * 0.82);
-  const areaStroke = (2 * area) / perimeter;
-  const depth = chessboardDepth(mask, width, height);
-  const depthSamples: number[] = [];
-  const depthStride = Math.max(1, Math.floor(area / 8000));
-  let depthSeen = 0;
-  for (let i = 0; i < mask.length; i += 1) {
-    if (mask[i] && (depthSeen++ % depthStride) === 0) depthSamples.push(depth[i]!);
-  }
-  depthSamples.sort((a, b) => a - b);
-  const depthStroke = Math.max(1, percentileOf(depthSamples, 0.88) * 2 - 0.5);
-  const strokeWidthPx = Math.max(1, Math.min(capHeightPx * 0.45, areaStroke * 0.65 + depthStroke * 0.35));
-  const weightRatio = strokeWidthPx / Math.max(6, capHeightPx);
-
-  const fontWeight = weightRatio < 0.085
-    ? 300
-    : weightRatio < 0.132
-      ? 400
-      : weightRatio < 0.165
-        ? 500
-        : weightRatio < 0.195
-          ? 600
-          : weightRatio < 0.245
-            ? 700
-            : weightRatio < 0.295
-              ? 800
-              : 900;
-
-  // Serif detection: (1) foot flaring at baseline and cap-line, (2) vertical-vs-horizontal stroke contrast.
-  const rowDensity = (vStart: number, vEnd: number): number => {
-    const r0 = Math.max(0, Math.floor(vStart));
-    const r1 = Math.min(height - 1, Math.ceil(vEnd));
-    if (r1 < r0) return 0;
-    let sum = 0;
-    for (let v = r0; v <= r1; v += 1) {
-      const row = v * width;
-      for (let u = 0; u < width; u += 1) if (mask[row + u]) sum += 1;
-    }
-    return sum / (r1 - r0 + 1);
-  };
-  const baseBand = rowDensity(baselineY - Math.max(1, capHeightPx * 0.1), baselineY - 0.5);
-  const lowerStemBand = rowDensity(baselineY - capHeightPx * 0.36, baselineY - capHeightPx * 0.18);
-  const topBand = rowDensity(capTopY, capTopY + Math.max(1, capHeightPx * 0.1));
-  const upperStemBand = rowDensity(capTopY + capHeightPx * 0.18, capTopY + capHeightPx * 0.36);
-  const bottomFlare = lowerStemBand > 0 ? baseBand / lowerStemBand : 1;
-  const topFlare = upperStemBand > 0 ? topBand / upperStemBand : 1;
-
-  // Vertical stem thickness vs horizontal bar thickness.
-  const hRuns: number[] = [];
-  const vRuns: number[] = [];
-  const maxRun = Math.max(4, Math.round(capHeightPx * 0.42));
-  const vMin = Math.max(0, Math.floor(capTopY));
-  const vMax = Math.min(height - 1, Math.ceil(baselineY));
-  const hRowStride = Math.max(1, Math.floor((vMax - vMin + 1) / 80));
-  const vColStride = Math.max(1, Math.floor(width / 320));
-  for (let v = vMin; v <= vMax; v += hRowStride) {
-    let run = 0;
-    const row = v * width;
-    for (let u = 0; u <= width; u += 1) {
-      if (u < width && mask[row + u]) run += 1;
-      else {
-        if (run >= 1 && run <= maxRun) hRuns.push(run);
-        run = 0;
-      }
-    }
-  }
-  for (let u = 0; u < width; u += vColStride) {
-    let run = 0;
-    for (let v = vMin; v <= vMax + 1; v += 1) {
-      if (v <= vMax && mask[v * width + u]) run += 1;
-      else {
-        if (run >= 1 && run <= maxRun) vRuns.push(run);
-        run = 0;
-      }
-    }
-  }
-  const stemWidth = hRuns.length ? medianOf(hRuns) : strokeWidthPx;
-  const barHeight = vRuns.length ? medianOf(vRuns) : strokeWidthPx;
-  const strokeContrast = barHeight > 0 ? stemWidth / barHeight : 1;
-
-  // Per-stem foot-serif detector: compare stem width at 24% above baseline to its horizontal foot at the baseline.
-  const baseRow = Math.max(2, Math.min(height - 1, Math.round(baselineY) - 1));
-  const stemRow = Math.max(0, baseRow - Math.max(3, Math.round(capHeightPx * 0.24)));
-  const isBaseSet = (u: number) => (
-    Boolean(mask[baseRow * width + u])
-    || (baseRow > 0 && Boolean(mask[(baseRow - 1) * width + u]))
-    || (baseRow + 1 < height && Boolean(mask[(baseRow + 1) * width + u]))
-  );
-  let stemRuns = 0;
-  let flaredStems = 0;
-  let uCursor = 0;
-  while (uCursor < width) {
-    if (!mask[stemRow * width + uCursor]) { uCursor += 1; continue; }
-    const s0 = uCursor;
-    while (uCursor < width && mask[stemRow * width + uCursor]) uCursor += 1;
-    const s1 = uCursor - 1;
-    const sw = s1 - s0 + 1;
-    if (sw < 1 || sw > capHeightPx * 0.34) continue;
-    let hitsBase = false;
-    for (let u = s0; u <= s1; u += 1) {
-      if (isBaseSet(u)) { hitsBase = true; break; }
-    }
-    if (!hitsBase) continue;
-    stemRuns += 1;
-    let b0 = s0;
-    while (b0 > 0 && isBaseSet(b0 - 1)) b0 -= 1;
-    let b1 = s1;
-    while (b1 < width - 1 && isBaseSet(b1 + 1)) b1 += 1;
-    const leftWing = s0 - b0;
-    const rightWing = b1 - s1;
-    // Serif stems flare outward at the foot on both sides (unlike clean sans stems whose foot width equals stem width).
-    if ((leftWing >= 1 && rightWing >= 1 && leftWing + rightWing >= 2)
-      || (leftWing >= 2 && rightWing === 0 && b1 - b0 + 1 <= sw * 2.5)) {
-      flaredStems += 1;
-    }
-  }
-  const stemFlareShare = stemRuns >= 3 ? flaredStems / stemRuns : 0;
-
-  // Combine band flare, per-stem foot flare, and stroke-width contrast into [0, 1] serif score.
-  const flareSignal = Math.max(0, Math.min(1, ((bottomFlare - 1.06) * 1.7 + Math.max(0, topFlare - 1.05) * 0.8)));
-  const stemSignal = Math.max(0, Math.min(1, (stemFlareShare - 0.14) * 1.9));
-  const contrastSignal = Math.max(0, Math.min(1, (strokeContrast - 1.15) * 1.35));
-  const serifScore = Math.max(0, Math.min(1, Math.max(stemSignal * 0.72 + contrastSignal * 0.28, flareSignal * 0.45 + contrastSignal * 0.35 + stemSignal * 0.2)));
-
-  // Character width ratio (wide vs narrow): exclude ultra-thin 'i'/'l'/'1' stems when wider letters exist.
-  const nonThin = glyphs.filter((c) => c.w >= capHeightPx * 0.24);
-  const widthPool = nonThin.length >= 2 ? nonThin : glyphs;
-  const widths = widthPool.map((c) => c.w / Math.max(6, capHeightPx)).sort((a, b) => a - b);
-  const widthRatio = widths.length ? percentileOf(widths, 0.55) : 0.62;
-  const fontStretch = Math.max(75, Math.min(115, Math.round((widthRatio / 0.62) * 100)));
-
-  // Monospace score: true fixed-pitch fonts put EVERY glyph on an exact constant-step lattice (cv < 0.065)
-  // and do NOT have bold serif contrast (proportional all-caps words like POSTCARD can have small pitch CV).
-  const sortedByU = [...glyphs].sort((a, b) => a.cu - b.cu);
-  const pitches: number[] = [];
-  for (let i = 1; i < sortedByU.length; i += 1) {
-    const pitch = sortedByU[i]!.cu - sortedByU[i - 1]!.cu;
-    if (pitch >= capHeightPx * 0.35 && pitch <= capHeightPx * 1.25) pitches.push(pitch);
-  }
-  let monoScore = 0;
-  if (pitches.length >= 4 && !(serifScore >= 0.45 && weightRatio >= 0.14)) {
-    const meanP = pitches.reduce((s, v) => s + v, 0) / pitches.length;
-    const sdP = Math.sqrt(pitches.reduce((s, v) => s + (v - meanP) ** 2, 0) / pitches.length);
-    const cv = meanP > 0 ? sdP / meanP : 1;
-    const baseU = sortedByU[0]!.cu;
-    let latticeErrSum = 0;
-    for (const g of sortedByU) {
-      const steps = (g.cu - baseU) / Math.max(1, meanP);
-      latticeErrSum += Math.abs(steps - Math.round(steps));
-    }
-    const meanLatticeErr = latticeErrSum / sortedByU.length;
-    if (cv < 0.095 && meanLatticeErr < 0.13 && strokeContrast < 1.32) {
-      const pitchScore = Math.max(0, Math.min(1, (0.095 - cv) / 0.06));
-      const latticeScore = Math.max(0, Math.min(1, (0.13 - meanLatticeErr) / 0.08));
-      monoScore = pitchScore * 0.5 + latticeScore * 0.5;
-    }
-  }
-
-  // Italic / slant detection via longer-baseline vertical-shift autocorrelation of the foreground mask.
-  const stepV = Math.max(4, Math.min(18, Math.round(capHeightPx * 0.42)));
-  const maxShift = Math.max(2, Math.ceil(stepV * 0.45));
-  const slantStride = Math.max(1, Math.floor(capHeightPx / 56));
-  let bestShift = 0;
-  let bestOverlap = -1;
-  for (let shift = -maxShift; shift <= maxShift; shift += 1) {
-    let overlap = 0;
-    for (let v = vMin; v + stepV <= vMax; v += slantStride) {
-      const rowA = v * width;
-      const rowB = (v + stepV) * width;
-      for (let u = Math.max(0, shift); u < Math.min(width, width + shift); u += slantStride) {
-        if (mask[rowA + u] && mask[rowB + u - shift]) overlap += 1;
-      }
-    }
-    if (overlap > bestOverlap) {
-      bestOverlap = overlap;
-      bestShift = shift;
-    }
-  }
-  // Forward lean (top shifted right relative to bottom) => positive bestShift.
-  const slantDeg = (Math.atan2(bestShift, stepV) * 180) / Math.PI;
-  const italicScore = slantDeg >= 6.5 ? Math.min(1, (slantDeg - 5.5) / 8) : 0;
-
-  // Script / handwriting signal: irregular baseline + irregular letter heights + thin organic strokes.
-  let scriptScore = 0;
-  if (nonDescenders.length >= 3) {
-    const baseErrs = nonDescenders.map((c) => Math.abs(c.v1 + 1 - baselineY) / Math.max(6, capHeightPx));
-    const baseJitter = medianOf(baseErrs);
-    if (baseJitter > 0.045) {
-      scriptScore = Math.max(0, Math.min(1, (baseJitter - 0.035) * 9 + (italicScore > 0.2 ? 0.2 : 0)));
-    }
-  }
-
-  return {
-    capHeightPx,
-    strokeWidthPx,
-    weightRatio,
-    fontWeight,
-    serifScore,
-    widthRatio,
-    fontStretch,
-    monoScore,
-    italicScore,
-    scriptScore,
-    isAllCaps,
-    baselineY,
-    capTopY,
-    glyphCount: glyphs.length,
-  };
+  return edge > 0 ? Math.sqrt(Math.PI) * partly / edge : 0;
 }
 
 /**
@@ -379,7 +134,7 @@ function measureLocalOptics(
   rgba: Uint8Array | Uint8ClampedArray,
   width: number,
   height: number,
-  core: Uint8Array,
+  tone: Float32Array,
   fillMask: Uint8Array,
   inkRgb: readonly [number, number, number],
 ): { readonly blurSigmaPx: number; readonly grainIntensity: number; readonly grainSize: number; readonly grainMonochrome: boolean } {
@@ -390,59 +145,7 @@ function measureLocalOptics(
     luma[i] = (0.2126 * rgba[p]! + 0.7152 * rgba[p + 1]! + 0.0722 * rgba[p + 2]!) / 255;
   }
 
-  // 1. Edge softness from perpendicular intensity transitions at stroke borders.
-  const sigmas: number[] = [];
-  const boundary: number[] = [];
-  for (let y = 3; y < height - 3; y += 1) {
-    const row = y * width;
-    for (let x = 3; x < width - 3; x += 1) {
-      const i = row + x;
-      if (!core[i]) continue;
-      if (!core[i - 1] || !core[i + 1] || !core[i - width] || !core[i + width]) boundary.push(i);
-    }
-  }
-  const bStep = Math.max(1, Math.floor(boundary.length / 260));
-  for (let b = 0; b < boundary.length; b += bStep) {
-    const i = boundary[b]!;
-    const x = i % width;
-    const y = (i - x) / width;
-    const gx = luma[i + 1]! - luma[i - 1]!;
-    const gy = luma[i + width]! - luma[i - width]!;
-    const mag = Math.hypot(gx, gy);
-    if (mag < 0.05) continue;
-    const nx = gx / mag;
-    const ny = gy / mag;
-    // Sample 1D profile along normal from -4..+4 px.
-    let minL = 1, maxL = 0, peakSlope = 0;
-    let prev = luma[i]!;
-    for (let s = -4; s <= 4; s += 1) {
-      const sx = Math.round(x + nx * s);
-      const sy = Math.round(y + ny * s);
-      if (sx < 0 || sx >= width || sy < 0 || sy >= height) break;
-      const val = luma[sy * width + sx]!;
-      if (val < minL) minL = val;
-      if (val > maxL) maxL = val;
-      if (s > -4) {
-        const slope = Math.abs(val - prev);
-        if (slope > peakSlope) peakSlope = slope;
-      }
-      prev = val;
-    }
-    const delta = maxL - minL;
-    if (delta >= 0.14 && peakSlope > 0.01) {
-      // For a Gaussian-blurred step edge: max|dI/dn| = delta / (sigma * sqrt(2*pi)).
-      const rawSigma = delta / (Math.SQRT2 * Math.sqrt(Math.PI) * peakSlope);
-      if (Number.isFinite(rawSigma) && rawSigma >= 0.2 && rawSigma <= 8) sigmas.push(rawSigma);
-    }
-  }
-  let blurSigmaPx = 0;
-  if (sigmas.length >= 6) {
-    sigmas.sort((a, b) => a - b);
-    const measured = percentileOf(sigmas, 0.35);
-    // Subtract native Canvas2D antialiased edge softness (~0.45 px).
-    const extra = Math.sqrt(Math.max(0, measured * measured - 0.45 * 0.45));
-    blurSigmaPx = extra >= 0.42 ? Math.min(5, Math.round(extra * 20) / 20) : 0;
-  }
+  const blurSigmaPx = Math.min(5, Math.round(Math.sqrt(Math.max(0, edgeSoftness(tone, width, height) ** 2 - PIXEL_SOFTNESS ** 2)) * 20) / 20);
 
   // 2. Local film grain on smooth background pixels (outside the stroke fill mask).
   const lapLuma: number[] = [];
@@ -525,63 +228,19 @@ function measureLocalOptics(
   return { blurSigmaPx, grainIntensity, grainSize, grainMonochrome };
 }
 
-/**
- * Estimates baseline angle, letter size, medial stroke color, weight, serifs, width, caps,
- * blur softness and film grain from the extracted strokes inside `quad`.
- */
+/** Reads the old words inside `quad`: angle, baseline, letters, color, softness and film grain. Null when there are none. */
 export function analyzeWordStyle(
   rgba: Uint8Array | Uint8ClampedArray,
   cropRect: PixelBox,
   quad: Quad4,
   stroke: StrokeExtractionResult,
-): WordStyleReading {
+): WordStyleReading | null {
+  if (!stroke.found) return null;
   const { w: width, h: height, x: ox, y: oy } = cropRect;
-  const topDx = quad[1].x - quad[0].x;
-  const topDy = quad[1].y - quad[0].y;
-  const boxAngle = Math.atan2(topDy, topDx);
-  const boxW = Math.max(12, Math.hypot(topDx, topDy));
-  const boxH = Math.max(12, Math.hypot(quad[3].x - quad[0].x, quad[3].y - quad[0].y));
-  const boxCenter: Point = {
-    x: (quad[0].x + quad[1].x + quad[2].x + quad[3].x) * 0.25,
-    y: (quad[0].y + quad[1].y + quad[2].y + quad[3].y) * 0.25,
-  };
-
-  if (!stroke.found || stroke.corePixels < 6) {
-    return {
-      found: false,
-      angleRad: boxAngle,
-      baselineCenter: { x: boxCenter.x - Math.sin(boxAngle) * boxH * 0.25, y: boxCenter.y + Math.cos(boxAngle) * boxH * 0.25 },
-      baselineSpanPx: boxW * 0.85,
-      capHeightPx: Math.max(14, boxH * 0.62),
-      baselineFraction: 0.78,
-      inkHex: stroke.inkHex,
-      inkRgb: stroke.inkRgb,
-      strokeWidthPx: Math.max(2, boxH * 0.08),
-      weightRatio: 0.12,
-      fontWeight: 400,
-      serifScore: 0,
-      hasSerifs: false,
-      widthRatio: 0.62,
-      fontStretch: 100,
-      monoScore: 0,
-      isMonospace: false,
-      italicScore: 0,
-      isItalic: false,
-      scriptScore: 0,
-      isAllCaps: false,
-      blurSigmaPx: 0,
-      grainIntensity: 0,
-      grainSize: 1,
-      grainMonochrome: true,
-      tightQuad: quad,
-      glyphCount: 0,
-    };
-  }
+  const boxAngle = Math.atan2(quad[1].y - quad[0].y, quad[1].x - quad[0].x);
 
   // 1. Estimate baseline angle from connected components of the extracted strokes.
-  const rawComps = extractBinaryComps(stroke.core, width, height);
-  const rawMaxH = rawComps.length ? Math.max(...rawComps.map((c) => c.h)) : boxH * 0.6;
-  const rawMajor = rawComps.filter((c) => c.h >= Math.max(4, rawMaxH * 0.42));
+  const rawMajor = letterParts(inkParts(stroke.core, width, height).parts);
 
   let angleRad = boxAngle;
   // First refine via PCA of foreground pixels if the line is elongated (width >= 1.7 * height).
@@ -662,7 +321,9 @@ export function analyzeWordStyle(
   // Snap tiny sub-0.6 deg jitter on horizontal text cleanly to 0 deg.
   if (Math.abs(angleRad) < (0.6 * Math.PI) / 180) angleRad = 0;
 
-  // 2. Rasterize `stroke.core` into a tight baseline-aligned binary grid (u, v) for exact typography metrics.
+  // 2. Turn the strokes level, soft edges kept, to read the letters. Around a whole pixel, so that a level line keeps its own.
+  const midX = Math.round(meanX);
+  const midY = Math.round(meanY);
   const cos = Math.cos(angleRad);
   const sin = Math.sin(angleRad);
   let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
@@ -670,8 +331,8 @@ export function analyzeWordStyle(
     const row = y * width;
     for (let x = 0; x < width; x += 1) {
       if (!stroke.core[row + x]) continue;
-      const u = (x - meanX) * cos + (y - meanY) * sin;
-      const v = -(x - meanX) * sin + (y - meanY) * cos;
+      const u = (x - midX) * cos + (y - midY) * sin;
+      const v = -(x - midX) * sin + (y - midY) * cos;
       if (u < minU) minU = u;
       if (u > maxU) maxU = u;
       if (v < minV) minV = v;
@@ -681,76 +342,55 @@ export function analyzeWordStyle(
   const pad = 2;
   const u0 = Math.floor(minU) - pad;
   const v0 = Math.floor(minV) - pad;
-  const rotW = Math.max(4, Math.ceil(maxU) - u0 + pad + 1);
-  const rotH = Math.max(4, Math.ceil(maxV) - v0 + pad + 1);
-  const rotMask = new Uint8Array(rotW * rotH);
-  for (let rv = 0; rv < rotH; rv += 1) {
-    const v = v0 + rv;
-    for (let ru = 0; ru < rotW; ru += 1) {
-      const u = u0 + ru;
-      const sx = Math.round(meanX + u * cos - v * sin);
-      const sy = Math.round(meanY + u * sin + v * cos);
-      if (sx >= 0 && sx < width && sy >= 0 && sy < height && stroke.core[sy * width + sx]) {
-        rotMask[rv * rotW + ru] = 1;
-      }
+  const levelW = Math.max(4, Math.ceil(maxU) - u0 + pad + 1);
+  const levelH = Math.max(4, Math.ceil(maxV) - v0 + pad + 1);
+  const level = new Float32Array(levelW * levelH);
+  const toneAt = (x: number, y: number) => (x < 0 || y < 0 || x >= width || y >= height ? 0 : stroke.tone[y * width + x]!);
+  for (let row = 0; row < levelH; row += 1) {
+    const v = v0 + row;
+    for (let column = 0; column < levelW; column += 1) {
+      const u = u0 + column;
+      const x = midX + u * cos - v * sin;
+      const y = midY + u * sin + v * cos;
+      const left = Math.floor(x), top = Math.floor(y);
+      const fx = x - left, fy = y - top;
+      level[row * levelW + column] = (toneAt(left, top) * (1 - fx) + toneAt(left + 1, top) * fx) * (1 - fy)
+        + (toneAt(left, top + 1) * (1 - fx) + toneAt(left + 1, top + 1) * fx) * fy;
     }
   }
 
-  const typo = measureMaskTypographyFeatures(rotMask, rotW, rotH);
-  const optics = measureLocalOptics(rgba, width, height, stroke.core, stroke.fillMask, stroke.inkRgb);
+  const line = readLine(level, levelW, levelH);
+  if (!line) return null;
+  const optics = measureLocalOptics(rgba, width, height, stroke.tone, stroke.fillMask, stroke.inkRgb);
 
-  // Convert rotated baseline & tight bounding box back to document coordinates.
+  // Convert the level line back to document coordinates.
   const toDoc = (u: number, v: number): Point => ({
-    x: ox + meanX + u * cos - v * sin,
-    y: oy + meanY + u * sin + v * cos,
+    x: ox + midX + 0.5 + (u - 0.5) * cos - (v - 0.5) * sin,
+    y: oy + midY + 0.5 + (u - 0.5) * sin + (v - 0.5) * cos,
   });
-  const baselineV = v0 + typo.baselineY;
-  const capTopV = v0 + typo.capTopY;
+  const { capHeight } = line;
+  const baselineV = v0 + line.baseline;
   const lineU0 = minU;
   const lineU1 = maxU + 1;
-  const baselineSpanPx = Math.max(8, lineU1 - lineU0);
-  const baselineCenter = toDoc((lineU0 + lineU1) * 0.5, baselineV);
 
   // Tight baseline-aligned quad with generous room for ascenders, descenders, and slight padding.
-  const qTop = Math.min(minV, capTopV) - Math.max(4, typo.capHeightPx * 0.18);
-  const qBot = Math.max(maxV + 1, baselineV + typo.capHeightPx * 0.28) + Math.max(3, typo.capHeightPx * 0.1);
-  const qLeft = lineU0 - Math.max(6, typo.capHeightPx * 0.22);
-  const qRight = lineU1 + Math.max(6, typo.capHeightPx * 0.22);
-  const tightQuad: Quad4 = [
-    toDoc(qLeft, qTop),
-    toDoc(qRight, qTop),
-    toDoc(qRight, qBot),
-    toDoc(qLeft, qBot),
-  ];
-  const baselineFraction = Math.max(0.35, Math.min(0.92, (baselineV - qTop) / Math.max(1, qBot - qTop)));
+  const qTop = Math.min(minV, baselineV - capHeight) - Math.max(4, capHeight * 0.18);
+  const qBot = Math.max(maxV + 1, baselineV + capHeight * 0.28) + Math.max(3, capHeight * 0.1);
+  const qLeft = lineU0 - Math.max(6, capHeight * 0.22);
+  const qRight = lineU1 + Math.max(6, capHeight * 0.22);
 
   return {
-    found: true,
     angleRad,
-    baselineCenter,
-    baselineSpanPx,
-    capHeightPx: typo.capHeightPx,
-    baselineFraction,
+    baselineCenter: toDoc((lineU0 + lineU1) * 0.5, baselineV),
+    capHeightPx: capHeight,
+    baselineFraction: Math.max(0.35, Math.min(0.92, (baselineV - qTop) / Math.max(1, qBot - qTop))),
     inkHex: stroke.inkHex,
-    inkRgb: stroke.inkRgb,
-    strokeWidthPx: typo.strokeWidthPx,
-    weightRatio: typo.weightRatio,
-    fontWeight: typo.fontWeight,
-    serifScore: typo.serifScore,
-    hasSerifs: typo.serifScore >= 0.42,
-    widthRatio: typo.widthRatio,
-    fontStretch: typo.fontStretch,
-    monoScore: typo.monoScore,
-    isMonospace: typo.monoScore >= 0.58,
-    italicScore: typo.italicScore,
-    isItalic: typo.italicScore >= 0.24,
-    scriptScore: typo.scriptScore,
-    isAllCaps: typo.isAllCaps,
-    blurSigmaPx: optics.blurSigmaPx,
-    grainIntensity: optics.grainIntensity,
-    grainSize: optics.grainSize,
-    grainMonochrome: optics.grainMonochrome,
-    tightQuad,
-    glyphCount: typo.glyphCount,
+    groundHex: stroke.groundHex,
+    inkReach: stroke.inkReach,
+    inkThrough: stroke.inkThrough,
+    glyphs: line.glyphs,
+    glyphSoftnessPx: edgeSoftness(level, levelW, levelH),
+    ...optics,
+    tightQuad: [toDoc(qLeft, qTop), toDoc(qRight, qTop), toDoc(qRight, qBot), toDoc(qLeft, qBot)],
   };
 }

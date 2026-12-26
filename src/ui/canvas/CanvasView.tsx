@@ -34,6 +34,7 @@ import type { CanvasFillRequest } from '@/lib/document/canvasFrame';
 import { revealAllOperation, turnCanvasOperation } from '@/lib/document/pastEdgesFrame';
 import type { TrimRect } from '@/lib/document/trimScan';
 import { useTransformSelectionOpen } from './transformSelectionState';
+import { closeChangeWords, useChangeWordsOpen } from './changeWordsState';
 import { closeFindSpecks, useFindSpecksOpen } from './findSpecksState';
 import { announceAreaWhenAskIsReady, announceAskArea, CANVAS_ASK_COMMAND_ID } from './canvasContextMenu';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
@@ -562,6 +563,7 @@ const InstantEffectPill = retryableSurface(async () => ({ default: (await import
 const GeometryProgressDialog = retryableSurface(async () => ({ default: (await import('./GeometryProgressDialog')).GeometryProgressDialog }), 'Progress', 'corner');
 const TransformSelection = retryableSurface(async () => ({ default: (await import('./transform-selection-lazy/TransformSelection')).TransformSelection }), 'Transform Selection', 'corner');
 const FindSpecks = retryableSurface(async () => ({ default: (await import('./find-specks-lazy/FindSpecks')).FindSpecks }), 'Find Specks', 'corner');
+const ChangeWords = retryableSurface(async () => ({ default: (await import('./change-words-lazy/ChangeWords')).ChangeWords }), 'Change Words in Photo', 'corner');
 const SelectionRefinementMount = retryableSurface(async () => ({ default: (await import('./SelectionRefinementMount')).SelectionRefinementMount }), 'Selection Refinement', 'corner');
 const CutoutMendPanel = retryableSurface(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).CutoutMendPanel }), 'Mend Cut-Out', 'corner');
 /*
@@ -895,6 +897,7 @@ export function CanvasView() {
   const selectionRefinement = useSelectionRefinementWorkflow(compositorRef);
   const transformingSelection = useTransformSelectionOpen();
   const findingSpecks = useFindSpecksOpen();
+  const changingWords = useChangeWordsOpen();
   const [localSegmentationSelection, setLocalSegmentationSelection] = useState<'subject' | 'background' | 'sky-estimate' | null>(null);
   const [samSelectionOpen, setSamSelectionOpen] = useState(false);
   // CR7 Cut 2 — Circle It's two pieces of canvas state: whether the ring is
@@ -8732,7 +8735,7 @@ export function CanvasView() {
         observation={editorGuardObservation}
         ports={editorGuardPorts}
       /></Suspense> : null}
-      {!hubOpen && document && !findingSpecks ? <Suspense fallback={null}><ToolHintLazy /></Suspense> : null}
+      {!hubOpen && document && !findingSpecks && !changingWords ? <Suspense fallback={null}><ToolHintLazy /></Suspense> : null}
       <div
         className="pointer-events-none absolute z-page w-32 rounded border border-border bg-panel px-2 py-1 text-center text-[12px] leading-4 text-primary shadow-lg"
         data-heal-edge-readout
@@ -8785,7 +8788,8 @@ export function CanvasView() {
         <Suspense fallback={null}><FindSpecks barClassName={selectionBarClass} commitLayerTileCommand={commitLayerTileCommand} compositorRef={compositorRef} dirtyRef={dirtyRef}
           editIsActive={sourceDocumentEditIsActive} onLoadClose={closeFindSpecks} showToast={showToast} spacePressedRef={canvasInteractionState.spacePressedRef} /></Suspense>
       ) : null}
-      {document && ((selectionBounds && !stripHoldsSelection) || selectionIsEmpty) && !transformingSelection && !findingSpecks && !cutoutMending
+      {changingWords ? <Suspense fallback={null}><ChangeWords onLoadClose={closeChangeWords} showToast={showToast} /></Suspense> : null}
+      {document && ((selectionBounds && !stripHoldsSelection) || selectionIsEmpty) && !transformingSelection && !findingSpecks && !changingWords && !cutoutMending
         // Ask puts its menu away during a drag; without this the bar would flash up in its place.
         && !(askOpen && interaction) ? (
         <SelectionBar className={selectionBarClass + ' ' + YIELDS_TO_ASK_TAG_CLASS} onCopy={() => void copyCompositeToClipboard(undefined, 'selection')} onDeselect={selectNone}

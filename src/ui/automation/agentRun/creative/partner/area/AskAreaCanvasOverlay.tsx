@@ -506,7 +506,7 @@ export interface AskAreaCanvasOverlayProps {
 }
 
 const FINDING_ENERGY = energyView('reading');
-const LIVE_UI_EXCLUDE_SELECTOR = '[data-automation-workspace-host="true"], [data-ask-area-tag], [data-agent-canvas-reply-controls], [data-change-words], button, a, input, textarea, select, [role="button"], [role="menu"], [role="dialog"]';
+const LIVE_UI_EXCLUDE_SELECTOR = '[data-automation-workspace-host="true"], [data-ask-area-tag], [data-agent-canvas-reply-controls], button, a, input, textarea, select, [role="button"], [role="menu"], [role="dialog"]';
 const LIVE_ESC_OWNED_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="menuitem"], [role="listbox"], [role="option"], [role="combobox"]';
 /** Faint hover outline opacity in live mode before a click commits the mark. */
 const HOVER_OUTLINE_OPACITY = 0.45;

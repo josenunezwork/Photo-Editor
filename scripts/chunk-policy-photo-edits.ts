@@ -36,6 +36,16 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/hooks/replaceContentsStage.ts',
   ],
   'menu-rare-duplicate-photo': ['src/ui/canvas/hooks/duplicateDocument.ts'],
+  // Edit ▸ Change Words in Photo: its window, and the host of its worker. What finds and reads the letters is in the worker.
+  'menu-rare-change-words': [
+    'src/lib/text/changeWords/fontOptions.ts',
+    'src/lib/text/changeWords/layoutText.ts',
+    'src/lib/text/changeWords/strokeMask.ts',
+    'src/ui/canvas/change-words-lazy/ChangeWords.tsx',
+    'src/ui/canvas/change-words-lazy/changeWordsCopy.ts',
+    'src/ui/canvas/change-words-lazy/changeWordsWorkerHost.ts',
+    'src/ui/canvas/change-words-lazy/commitChangedWords.ts',
+  ],
   // The Canvas Size window (`menu-rare-canvas-dialogs`), Another Size and a recorded crop read it.
   'menu-rare-canvas-frame': ['src/lib/document/canvasFrame.ts'],
   // Edit ▸ Combine Group Photos: its window, and the host of its worker.

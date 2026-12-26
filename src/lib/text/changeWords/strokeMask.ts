@@ -1,14 +1,10 @@
+import { rgbaToHex, srgbToLinear } from '@/lib/color/color';
 import type { Point } from '@/model/types';
 import type { PixelBox, Quad4, StrokeExtractionResult } from './types';
 
-const SRGB_TO_LINEAR = (() => {
-  const lut = new Float32Array(256);
-  for (let i = 0; i < 256; i += 1) {
-    const c = i / 255;
-    lut[i] = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  }
-  return lut;
-})();
+const SRGB_TO_LINEAR = Float32Array.from({ length: 256 }, (_, value) => srgbToLinear(value / 255));
+/** How soft an edge is that only the pixels themselves soften, as the sigma of a blur. */
+export const PIXEL_SOFTNESS = Math.sqrt(1 / 12);
 
 function labF(t: number): number {
   return t > 216 / 24389 ? Math.cbrt(t) : ((24389 / 27) * t + 16) / 116;
@@ -29,10 +25,30 @@ export function rgbToLabInto(r8: number, g8: number, b8: number, out: Float32Arr
   out[offset + 2] = 200 * (fy - fz);
 }
 
-export function rgbToHex(r: number, g: number, b: number): string {
-  const clampByte = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
-  const hex = (v: number) => clampByte(v).toString(16).padStart(2, '0');
-  return `#${hex(r)}${hex(g)}${hex(b)}`;
+/** One of the three parts of a Lab color (L, a, b put together as below) back as light, where 1 is white. */
+function labLight(f: number): number {
+  return f > 6 / 29 ? f * f * f : (116 * f - 16) / (24389 / 27);
+}
+
+/**
+ * How much ink covers a pixel, 0 to 1, when `ground` is what lies behind it. A lens mixes ink and paper as light, not as
+ * lightness: a pixel half covered by black on white looks much nearer to white.
+ */
+function inkCover(lab: Float32Array, ground: Float32Array, offset: number, ink: readonly [number, number, number]): number {
+  const py = (lab[offset]! + 16) / 116, gy = (ground[offset]! + 16) / 116, iy = (ink[0] + 16) / 116;
+  let along = 0;
+  let span = 0;
+  for (const [p, g, i] of [
+    [py, gy, iy],
+    [py + lab[offset + 1]! / 500, gy + ground[offset + 1]! / 500, iy + ink[1] / 500],
+    [py - lab[offset + 2]! / 200, gy - ground[offset + 2]! / 200, iy - ink[2] / 200],
+  ] as const) {
+    const from = labLight(g);
+    const reach = labLight(i) - from;
+    along += (labLight(p) - from) * reach;
+    span += reach * reach;
+  }
+  return span > 1e-6 ? along / span : 0;
 }
 
 export function medianOf(values: number[]): number {
@@ -72,6 +88,42 @@ export function quadBounds(quad: Quad4): PixelBox {
   const x = Math.floor(minX);
   const y = Math.floor(minY);
   return { x, y, w: Math.max(1, Math.ceil(maxX) - x), h: Math.max(1, Math.ceil(maxY) - y) };
+}
+
+/** The part of the photo to read for the words in `quad`: wide enough to see a letter whole that the box cuts through. */
+export function cropAround(quad: Quad4, photo: PixelBox): PixelBox {
+  const box = quadBounds(quad);
+  const collar = Math.max(14, Math.min(120, Math.round(Math.min(box.w, box.h) * 0.45)));
+  const x = Math.max(photo.x, Math.min(photo.x + photo.w - 1, box.x - collar));
+  const y = Math.max(photo.y, Math.min(photo.y + photo.h - 1, box.y - collar));
+  return {
+    x,
+    y,
+    w: Math.max(1, Math.min(photo.x + photo.w, box.x + box.w + collar) - x),
+    h: Math.max(1, Math.min(photo.y + photo.h, box.y + box.h + collar) - y),
+  };
+}
+
+/** Asphalt, cloth and wood have specks as dark as the ink, by the hundred, where writing has a few dots. */
+export function isGrainy(smallPieces: number, letters: number): boolean {
+  return smallPieces > 12 + 3 * letters;
+}
+
+/** Blurs a patch along its rows and hands it back turned over its corner: twice is a blur both ways, the right way up. */
+export function blurRows(values: Float32Array, width: number, height: number, shares: readonly number[]): Float32Array {
+  const turned = new Float32Array(values.length);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const here = y * width + x;
+      let sum = values[here]! * shares[0]!;
+      for (let far = 1; far < shares.length; far += 1) {
+        if (x >= far) sum += values[here - far]! * shares[far]!;
+        if (x + far < width) sum += values[here + far]! * shares[far]!;
+      }
+      turned[x * height + y] = sum;
+    }
+  }
+  return turned;
 }
 
 /** Chessboard distance from each non-zero pixel to the nearest zero pixel. */
@@ -297,11 +349,57 @@ export function estimateLocalSurfaceLab(
   return out;
 }
 
+/** Thin marks are followed from these shares of the way to the ink's color on: the first where the ground makes none itself. */
+const HAIRLINES = [0.12, 0.2];
+
+const atLeast = (values: Float32Array, least: number): Uint8Array => Uint8Array.from(values, (value) => (value >= least ? 1 : 0));
+
+/**
+ * Follows the strokes in `core` into their hairlines, such as the thin stems of an N in Didot, which the lens mixes with the
+ * ground until they are too pale to count as ink. `along` is how far each pixel lies on the way from the ground to the ink.
+ */
+function followHairlines(core: Uint8Array, along: Float32Array, width: number, height: number): void {
+  for (const least of HAIRLINES) {
+    const edge = atLeast(along, least);
+    const reached = core.slice();
+    const stack: number[] = [];
+    for (let i = 0; i < core.length; i += 1) if (core[i]) stack.push(i);
+    while (stack.length > 0) {
+      const at = stack.pop()!;
+      const x = at % width, y = (at - x) / width;
+      for (let ny = Math.max(0, y - 1); ny <= Math.min(height - 1, y + 1); ny += 1) {
+        for (let nx = Math.max(0, x - 1); nx <= Math.min(width - 1, x + 1); nx += 1) {
+          const next = ny * width + nx;
+          if (reached[next] || !edge[next]) continue;
+          reached[next] = 1;
+          stack.push(next);
+        }
+      }
+    }
+    let alone = 0;
+    for (let i = 0; i < core.length; i += 1) if (edge[i] && !reached[i]) alone += 1;
+    if (alone > core.length * 0.004) continue;
+
+    // A soft shadow that touches a letter is as pale, but not thin.
+    const broad = dilateBinary(Uint8Array.from(chessboardDepth(edge, width, height), (depth) => (depth > 2 ? 1 : 0)), width, height, 3);
+    const beside = dilateBinary(core, width, height, 2);
+    const hair = dilateBinary(reached.map((on, i) => (on && !broad[i] && !beside[i] ? 1 : 0)), width, height, 3);
+    for (let i = 0; i < core.length; i += 1) if (hair[i] && edge[i]) core[i] = 1;
+    return;
+  }
+}
+
+/** How far apart the light and the dark pixels of a set lie, as light. */
+function lightSpread(reds: readonly number[], greens: readonly number[], blues: readonly number[]): number {
+  const light = reds.map((red, i) => 0.2126 * SRGB_TO_LINEAR[red]! + 0.7152 * SRGB_TO_LINEAR[greens[i]!]! + 0.0722 * SRGB_TO_LINEAR[blues[i]!]!);
+  light.sort((a, b) => a - b);
+  return percentileOf(light, 0.9) - percentileOf(light, 0.1);
+}
+
 /**
  * Extracts only the old letter strokes and a thin surrounding edge inside `quad` (document coordinates)
  * from a crop `rgba` whose top-left sits at `(cropRect.x, cropRect.y)` in document coordinates.
- * The crop should include a collar of 12..32 px outside `quad` so heavy display lettering does not bias
- * the background surface estimate.
+ * The crop needs a collar outside `quad`: it shows the ground without lettering, and letters the box cuts through as a whole.
  */
 export function extractWordStrokes(
   rgba: Uint8Array | Uint8ClampedArray,
@@ -314,8 +412,12 @@ export function extractWordStrokes(
     found: false,
     rect: cropRect,
     core: new Uint8Array(count),
+    tone: new Float32Array(count),
     fillMask: new Uint8Array(count),
     inkHex: '#ffffff',
+    groundHex: '#000000',
+    inkReach: 1,
+    inkThrough: 0,
     inkRgb: [255, 255, 255],
     inkLab: [100, 0, 0],
     contrastDe: 0,
@@ -447,13 +549,14 @@ export function extractWordStrokes(
   if (!inkLab) return empty();
 
   // Segment helper: projects pixels along (surface -> ink) in CIELAB.
-  const segment = (surface: Float32Array, ink: readonly [number, number, number], coreThresh: number, edgeThresh: number) => {
+  const segment = (surface: Float32Array, ink: readonly [number, number, number], coreThresh: number) => {
     const core = new Uint8Array(count);
-    const edge = new Uint8Array(count);
+    const along = new Float32Array(count);
+    const share = new Float32Array(count);
     let coreN = 0;
     const contrasts: number[] = [];
     for (let i = 0; i < count; i += 1) {
-      if (!inside[i]) continue;
+      if (!inside[i] && !collar[i]) continue;
       const off = i * 3;
       const kl = ink[0] - surface[off]!;
       const ka = ink[1] - surface[off + 1]!;
@@ -465,24 +568,25 @@ export function extractWordStrokes(
       const pa = lab[off + 1]! - surface[off + 1]!;
       const pb = lab[off + 2]! - surface[off + 2]!;
       const t = (pl * kl + pa * ka + pb * kb) / span2;
-      if (t < edgeThresh) continue;
-      const perp = Math.hypot(pl - t * kl, pa - t * ka, pb - t * kb);
-      if (perp > Math.max(12, 0.42 * span)) continue;
-      edge[i] = 1;
+      const ofInk = Math.hypot(pl - t * kl, pa - t * ka, pb - t * kb) <= Math.max(12, 0.42 * span);
+      if (ofInk || t < 0.2) share[i] = Math.max(0, inkCover(lab, surface, off, ink));
+      if (!ofInk) continue;
+      along[i] = t;
       if (t >= coreThresh) {
         core[i] = 1;
+        if (!inside[i]) continue;
         coreN += 1;
         contrasts.push(span);
       }
     }
-    return { core, edge, coreN, contrast: contrasts.length ? medianOf(contrasts) : 0 };
+    return { core, along, share, coreN, contrast: contrasts.length ? medianOf(contrasts) : 0 };
   };
 
   // Pass 1 provisional mask -> exclude strokes -> Pass 2 refined interior surface!
-  const pass1 = segment(surfacePass1, inkLab, 0.48, 0.22);
+  const pass1 = segment(surfacePass1, inkLab, 0.48);
   let surface = surfacePass1;
   if (pass1.coreN >= 8 && pass1.coreN < insideCount * 0.72) {
-    const provDilated = dilateBinary(pass1.edge, width, height, 2);
+    const provDilated = dilateBinary(atLeast(pass1.along, 0.22), width, height, 2);
     const bgAllowed = new Uint8Array(count);
     for (let i = 0; i < count; i += 1) {
       if (rgba[i * 4 + 3]! >= 128 && !provDilated[i]) bgAllowed[i] = 1;
@@ -491,14 +595,19 @@ export function extractWordStrokes(
     inkLab = findInkFromSurface(surface, Math.max(10, minInkDe * 0.85)) ?? inkLab;
   }
 
-  const pass2 = segment(surface, inkLab, 0.46, 0.2);
+  const pass2 = segment(surface, inkLab, 0.46);
   if (pass2.coreN < 6) return empty();
+  followHairlines(pass2.core, pass2.along, width, height);
 
-  // Connected-component cleanup on `core`: drop 1..2 px noise specks and massive background leaks.
+  // Connected-component cleanup on `core`: drop 1..2 px noise specks and massive background leaks. A letter the box cuts
+  // through is taken whole when most of it lies inside, and left alone otherwise. What runs on out of the crop may be
+  // anything, so only its part in the box counts.
   const labels = new Int32Array(count);
   const stack = new Int32Array(count);
   const minCompArea = Math.max(3, Math.min(18, Math.round(shortSide * 0.05)));
-  const keptIds = new Set<number>();
+  const boxHeight = Math.min(Math.hypot(quad[3].x - quad[0].x, quad[3].y - quad[0].y), Math.hypot(quad[1].x - quad[0].x, quad[1].y - quad[0].y));
+  const pieces = new Map<number, 'whole' | 'inside' | 'none'>();
+  const small = new Map<number, number>();
   let nextId = 1;
   for (let start = 0; start < count; start += 1) {
     if (!pass2.core[start] || labels[start] !== 0) continue;
@@ -507,12 +616,21 @@ export function extractWordStrokes(
     labels[start] = id;
     stack[top++] = start;
     let area = 0;
+    let within = 0;
+    let runsOn = false;
     let borderTouch = 0;
+    let x0 = width, x1 = 0, y1 = 0;
+    const y0 = Math.floor(start / width);
     while (top > 0) {
       const idx = stack[--top]!;
       area += 1;
+      if (inside[idx]) within += 1;
       const px = idx % width;
       const py = (idx - px) / width;
+      if (px < x0) x0 = px;
+      if (px > x1) x1 = px;
+      if (py > y1) y1 = py;
+      if (px === 0 || py === 0 || px === width - 1 || py === height - 1) runsOn = true;
       if (px <= minInsideX + 1 || px >= maxInsideX - 1 || py <= minInsideY + 1 || py >= maxInsideY - 1) borderTouch += 1;
       for (let dy = -1; dy <= 1; dy += 1) {
         const ny = py + dy;
@@ -530,18 +648,26 @@ export function extractWordStrokes(
       }
     }
     // Reject background floods that fill > 75% of the box and hug the entire perimeter.
-    const isFlood = area > insideCount * 0.72 && borderTouch > (boxW + boxH) * 1.1;
-    if (area >= minCompArea && !isFlood) keptIds.add(id);
+    const isFlood = within > insideCount * 0.72 && borderTouch > (boxW + boxH) * 1.1;
+    if (area < minCompArea || isFlood) continue;
+    pieces.set(id, within < minCompArea ? 'none' : runsOn ? 'inside' : within * 2 >= area ? 'whole' : 'none');
+    if (Math.max(x1 - x0, y1 - y0) + 1 < boxHeight * 0.2) small.set(id, area);
   }
-  if (keptIds.size === 0) return empty();
+  if (isGrainy(small.size, pieces.size - small.size)) {
+    const speck = 3 * percentileOf([...small.values()].sort((a, b) => a - b), 0.9);
+    for (const [id, area] of small) if (area < speck) pieces.delete(id);
+  }
 
   const core = new Uint8Array(count);
+  const others = new Uint8Array(count);
   let corePixels = 0;
   for (let i = 0; i < count; i += 1) {
-    if (keptIds.has(labels[i]!)) {
+    const piece = labels[i] ? pieces.get(labels[i]!) : undefined;
+    if (!piece) continue;
+    if (piece === 'whole' || (piece === 'inside' && inside[i])) {
       core[i] = 255;
       corePixels += 1;
-    }
+    } else others[i] = 1;
   }
   if (corePixels < 6) return empty();
 
@@ -550,18 +676,13 @@ export function extractWordStrokes(
   for (let i = 0; i < count; i += 1) if (core[i]) coreBin[i] = 1;
   const depth = chessboardDepth(coreBin, width, height);
   const depths: number[] = [];
-  let maxDepth = 0;
   const depthStride = Math.max(1, Math.floor(corePixels / 8000));
   let depthSeen = 0;
-  for (let i = 0; i < count; i += 1) {
-    if (!coreBin[i]) continue;
-    const d = depth[i]!;
-    if (d > maxDepth) maxDepth = d;
-    if ((depthSeen++ % depthStride) === 0) depths.push(d);
-  }
+  for (let i = 0; i < count; i += 1) if (coreBin[i] && (depthSeen++ % depthStride) === 0) depths.push(depth[i]!);
   depths.sort((a, b) => a - b);
   const strokeDepthPx = percentileOf(depths, 0.9);
-  const medialMinDepth = maxDepth >= 3 ? Math.max(2, Math.floor(percentileOf(depths, 0.65))) : maxDepth;
+  // The ink is itself only where a stroke is wide: thin ones are mixed with the ground by the lens. A dozen pixels tell.
+  const medialMinDepth = Math.min(percentileOf(depths, 1 - Math.max(0.015, 12 / depths.length)), Math.max(4, strokeDepthPx));
 
   const medR: number[] = [];
   const medG: number[] = [];
@@ -569,6 +690,7 @@ export function extractWordStrokes(
   const medL: number[] = [];
   const medA: number[] = [];
   const medLabB: number[] = [];
+  const medShare: number[] = [];
   let medSeen = 0;
   for (let i = 0; i < count; i += 1) {
     if (!coreBin[i] || depth[i]! < medialMinDepth) continue;
@@ -581,7 +703,9 @@ export function extractWordStrokes(
     medL.push(lab[o]!);
     medA.push(lab[o + 1]!);
     medLabB.push(lab[o + 2]!);
+    medShare.push(pass2.share[i]!);
   }
+  const inkSpread = lightSpread(medR, medG, medB);
   const inkR = Math.round(medianOf(medR));
   const inkG = Math.round(medianOf(medG));
   const inkB = Math.round(medianOf(medB));
@@ -589,15 +713,31 @@ export function extractWordStrokes(
 
   // Hysteresis edge: keep anti-aliased fringe pixels only when adjacent to surviving core strokes.
   const nearCore = dilateBinary(coreBin, width, height, 2);
+  const softReach = dilateBinary(coreBin, width, height, 4);
   const strokesWithFringe = new Uint8Array(count);
+  const tone = new Float32Array(count);
+  // The middle of the strokes is full ink, whatever the color guess above made of thin ones.
+  const fullInk = Math.max(0.5, medianOf(medShare));
+  const shares: number[] = [];
+  for (let i = 0; i < count; i += 1) if (coreBin[i]) shares.push(pass2.share[i]!);
+  const inkReach = Math.max(1, percentileOf(shares.sort((a, b) => a - b), 0.96) / fullInk);
+  const ground: [number[], number[], number[]] = [[], [], []];
   for (let i = 0; i < count; i += 1) {
-    if (coreBin[i] || (pass2.edge[i] && nearCore[i])) strokesWithFringe[i] = 1;
+    if (coreBin[i] || (pass2.along[i]! >= 0.2 && nearCore[i])) strokesWithFringe[i] = 1;
+    // Specks dropped above are no ink, however near they lie.
+    if (softReach[i] && (coreBin[i] || !pass2.core[i])) tone[i] = pass2.share[i]! / fullInk;
+    if (softReach[i] && !nearCore[i]) ground.forEach((values, channel) => values.push(rgba[i * 4 + channel]!));
   }
+  const inkThrough = inkSpread / Math.max(1e-4, inkSpread, lightSpread(...ground));
+  const [groundR, groundG, groundB] = ground.map(medianOf) as [number, number, number];
 
   // Thin dilation around strokes (plus soft 1px feather ring) so untouched background keeps its own pixels.
   const grow = Math.max(2, Math.min(5, Math.round(strokeDepthPx * 0.45) + 2));
   const solidFill = dilateBinary(strokesWithFringe, width, height, grow);
   const featherFill = dilateBinary(solidFill, width, height, 1);
+  // Letters beside the box, and what runs on out of it, keep their edges; where the photo is clear there is nothing to fill.
+  const keeps = dilateBinary(others, width, height, 1);
+  for (let i = 0; i < count; i += 1) keeps[i] = (keeps[i] && !coreBin[i]) || (!inside[i] && !collar[i]) ? 1 : 0;
 
   // Only absorb a real drop-shadow on smooth surfaces (textured linen/wood weave has dark threads beside strokes).
   let shadowDilated: Uint8Array | null = null;
@@ -606,7 +746,7 @@ export function extractWordStrokes(
     const shadowMask = new Uint8Array(count);
     let shadowCount = 0;
     for (let i = 0; i < count; i += 1) {
-      if (!inside[i] || solidFill[i] || !shadowReach[i]) continue;
+      if (keeps[i] || solidFill[i] || !shadowReach[i]) continue;
       const off = i * 3;
       const darker = surface[off]! - lab[off]!;
       const chromaDiff = Math.hypot(lab[off + 1]! - surface[off + 1]!, lab[off + 2]! - surface[off + 2]!);
@@ -622,7 +762,7 @@ export function extractWordStrokes(
   const fillMask = new Uint8Array(count);
   let maskPixels = 0;
   for (let i = 0; i < count; i += 1) {
-    if (!inside[i] && !nearCore[i]) continue;
+    if (keeps[i]) continue;
     if (solidFill[i] || (shadowDilated && shadowDilated[i])) {
       fillMask[i] = 255;
       maskPixels += 1;
@@ -636,8 +776,12 @@ export function extractWordStrokes(
     found: maskPixels > 0,
     rect: cropRect,
     core,
+    tone,
     fillMask,
-    inkHex: rgbToHex(inkR, inkG, inkB),
+    inkHex: rgbaToHex({ r: inkR / 255, g: inkG / 255, b: inkB / 255, a: 1 }),
+    groundHex: rgbaToHex({ r: groundR / 255, g: groundG / 255, b: groundB / 255, a: 1 }),
+    inkReach,
+    inkThrough,
     inkRgb: [inkR, inkG, inkB],
     inkLab: finalInkLab,
     contrastDe: pass2.contrast,

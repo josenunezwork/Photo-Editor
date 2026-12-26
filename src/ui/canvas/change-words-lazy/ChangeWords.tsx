@@ -8,13 +8,14 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { createPortal } from 'react-dom';
 
 import { clsx } from 'clsx';
+import { CaseUpper } from 'lucide-react';
 
 import { homographyFromRect, isRenderableQuad } from '@/lib/homography';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
-import { rankNearestFontsAsync } from '@/lib/text/changeWords/fontMatch';
+import type { ShowNotification } from '@/lib/platform/notifications';
+import { fontOptions } from '@/lib/text/changeWords/fontOptions';
 import {
   planReplacementText,
   previewScaleForPlan,
@@ -22,31 +23,36 @@ import {
   quadMetrics,
   renderReplacementPreviewCanvas,
 } from '@/lib/text/changeWords/layoutText';
-import { quadBounds } from '@/lib/text/changeWords/strokeMask';
-import type { FontMatchCandidate, PixelBox, Quad4, WordStyleReading } from '@/lib/text/changeWords/types';
+import { cropAround } from '@/lib/text/changeWords/strokeMask';
+import type { FontMatchCandidate, Quad4, WordStyleReading } from '@/lib/text/changeWords/types';
 import { textCssMatrix3d } from '@/lib/text/textGeometry';
 import type { Document } from '@/model/Document';
 import type { Point } from '@/model/types';
 import { useEditorStore } from '@/state/editorStore';
-import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { closeChangeWords } from '@/ui/canvas/changeWordsState';
+import { closeChangeWords, setChangeWordsFound } from '@/ui/canvas/changeWordsState';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { panWithinReach } from '@/ui/canvas/hooks/canvasNavigation';
-import { HANDLE_FILL } from '@/ui/canvas/overlay/canvasInk';
+import { PHOTO_BAR_SURFACE_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';
+import { HANDLE_ACTIVE_FILL, HANDLE_EDGE, HANDLE_FILL } from '@/ui/canvas/overlay/canvasInk';
+import { handleSize, type HandleState } from '@/ui/canvas/overlay/markPainters';
 import { readSeenDocumentAsync } from '@/ui/canvas/pixelOps/seenPixels';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { BUTTON_GHOST, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
+import { choiceCardLabel } from '@/ui/primitives/choiceCard';
+import { ColorSwatch } from '@/ui/primitives/ColorSwatch';
+import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
+import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
 
 import { CHANGE_WORDS_COPY as COPY } from './changeWordsCopy';
 import {
   analyzeWordsInWorker,
   fillOldWordStrokes,
   findTextLineInDocument,
+  rankFontsInWorker,
   type FilledStrokePatch,
 } from './changeWordsWorkerHost';
 import { commitChangedWords } from './commitChangedWords';
 
-const BUTTON_CLASS = 'btn focus-ring mo-press inline-flex h-7 items-center justify-center rounded border px-2.5 text-[12px] font-medium transition-colors duration-[var(--mo-hover)] ease-pro ';
-const BAR_CLASS = 'pointer-events-auto absolute left-1/2 z-[21] flex -translate-x-1/2 flex-col gap-2 rounded-floating border border-hairline bg-panel p-2.5 text-[12px] text-primary shadow-floating';
 const HANDLE_HIT_PX = 14;
 const CLICK_DRAG_LIMIT_PX = 6;
 
@@ -63,18 +69,12 @@ type HandleKind =
   | { readonly kind: 'draw'; readonly origin: Point }
   | { readonly kind: 'pan'; readonly startClient: Point; readonly startPan: Point };
 
+const gripKey = (grip: HandleKind | null): string => (grip ? grip.kind + ('index' in grip ? grip.index.toString() : '') : '');
+
 interface ActiveDrag {
   readonly handle: HandleKind;
   readonly startDoc: Point;
   readonly startQuad: Quad4 | null;
-}
-
-function clampRectToDoc(rect: PixelBox, doc: Pick<Document, 'width' | 'height'>): PixelBox {
-  const x0 = Math.max(0, Math.min(doc.width - 1, Math.floor(rect.x)));
-  const y0 = Math.max(0, Math.min(doc.height - 1, Math.floor(rect.y)));
-  const x1 = Math.max(x0 + 1, Math.min(doc.width, Math.ceil(rect.x + rect.w)));
-  const y1 = Math.max(y0 + 1, Math.min(doc.height, Math.ceil(rect.y + rect.h)));
-  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
 function rectToQuad(x0: number, y0: number, x1: number, y1: number): Quad4 {
@@ -111,6 +111,27 @@ function pointInsideQuad(p: Point, quad: Quad4): boolean {
     else if (sign !== s) return false;
   }
   return true;
+}
+
+/** The arrow that says which way a side moves, for a box at any angle. */
+function sideCursor(quad: Quad4, index: 0 | 1 | 2 | 3): string {
+  const from = quad[index], to = quad[((index + 1) & 3) as 0 | 1 | 2 | 3];
+  const across = Math.atan2(to.y - from.y, to.x - from.x) / (Math.PI / 4) + 10;
+  return ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'][Math.round(across) % 4]!;
+}
+
+/** One handle, as the canvas draws its own (`drawHandle`). */
+function BoxHandle({ at, shape, state, turn = 0 }: { readonly at: Point; readonly shape: 'round' | 'side'; readonly state: HandleState; readonly turn?: number }) {
+  const size = handleSize(shape, state);
+  const rx = shape === 'round' ? size / 2 : 0;
+  const box = { height: size, rx, transform: `rotate(${turn * 180 / Math.PI + (rx ? 0 : 45)} ${at.x} ${at.y})`, width: size, x: at.x - size / 2, y: at.y - size / 2 };
+  return (
+    <>
+      {state === 'active' ? <rect {...box} stroke="var(--canvas-ink-casing)" strokeWidth={3.5} /> : null}
+      <rect {...box} fill={state === 'active' ? HANDLE_ACTIVE_FILL : HANDLE_FILL}
+        stroke={state === 'active' ? HANDLE_FILL : state === 'hover' ? HANDLE_ACTIVE_FILL : HANDLE_EDGE} strokeWidth={state === 'rest' ? 1.25 : 1.5} />
+    </>
+  );
 }
 
 /** Moves one edge parallel to itself along the opposite edges so pulling the box widens or heightens it cleanly. */
@@ -176,7 +197,7 @@ function pullCorner(quad: Quad4, cornerIndex: 0 | 1 | 2 | 3, target: Point, keep
 }
 
 /** Edit ▸ Change Words in Photo…: drag a box or click a line, then type replacement words as live editable text. */
-export function ChangeWords() {
+export function ChangeWords({ showToast }: { readonly showToast: ShowNotification }) {
   const document = useEditorStore((state) => state.document);
   const activeTool = useEditorStore((state) => state.activeTool);
   const [sourceDoc] = useState(document);
@@ -187,32 +208,29 @@ export function ChangeWords() {
     if (!current) closeChangeWords();
   }, [current]);
 
-  const workspace = typeof globalThis.document !== 'undefined'
-    ? globalThis.document.getElementById('canvas-workspace')
-    : null;
-  if (!current || !sourceDoc || !workspace) return null;
-  return createPortal(<ChangeWordsOverlay sourceDoc={sourceDoc} />, workspace);
+  return current && sourceDoc ? <ChangeWordsOverlay showToast={showToast} sourceDoc={sourceDoc} /> : null;
 }
 
-function ChangeWordsOverlay({ sourceDoc }: { readonly sourceDoc: Document }) {
+function ChangeWordsOverlay({ showToast, sourceDoc }: { readonly showToast: ShowNotification; readonly sourceDoc: Document }) {
   const viewport = useEditorStore((state) => state.viewport);
-  const actions = useOptionalCanvasActions();
 
   const [phase, setPhase] = useState<Phase>({ kind: 'pick' });
   const [quad, setQuad] = useState<Quad4 | null>(null);
   const [draftRect, setDraftRect] = useState<Quad4 | null>(null);
   const [style, setStyle] = useState<WordStyleReading | null>(null);
-  const [fonts, setFonts] = useState<FontMatchCandidate[]>([]);
-  const [selectedFontId, setSelectedFontId] = useState<string>('');
+  const [fonts, setFonts] = useState<readonly FontMatchCandidate[]>([]);
+  const [chosenFontId, setChosenFontId] = useState('');
+  /** The font the pointer rests on: the photo shows it until the pointer leaves. */
+  const [triedFontId, setTriedFontId] = useState<string | null>(null);
   const [words, setWords] = useState('');
   const [color, setColor] = useState('#ffffff');
   const [allCaps, setAllCaps] = useState(false);
   const [fillPatch, setFillPatch] = useState<FilledStrokePatch | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showProgress, setShowProgress] = useState(false);
-  const [hoverCursor, setHoverCursor] = useState<string>('crosshair');
+  const [overHandle, setOverHandle] = useState<HandleKind | null>(null);
   const [spaceHeld, setSpaceHeld] = useState(false);
-  const [isPanningDrag, setIsPanningDrag] = useState(false);
+  const [held, setHeld] = useState<HandleKind | null>(null);
 
   const overlayRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -294,8 +312,9 @@ function ChangeWordsOverlay({ sourceDoc }: { readonly sourceDoc: Document }) {
     return () => window.clearTimeout(timer);
   }, [phase.kind]);
 
-  // Focus text input as soon as edit stage opens so one can start typing immediately.
+  // The words can be typed at once, and the status line tells what the box can do.
   useEffect(() => {
+    setChangeWordsFound(phase.kind === 'edit');
     if (phase.kind === 'edit') {
       window.requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
     }
@@ -318,10 +337,7 @@ function ChangeWordsOverlay({ sourceDoc }: { readonly sourceDoc: Document }) {
     ctx.putImageData(new ImageData(bytes, fillPatch.rect.w, fillPatch.rect.h), 0, 0);
   }, [fillPatch]);
 
-  const activeFont = useMemo(
-    () => fonts.find((f) => f.id === selectedFontId) ?? fonts[0] ?? null,
-    [fonts, selectedFontId],
-  );
+  const activeFont = fonts.find(({ id }) => id === (triedFontId ?? chosenFontId)) ?? null;
 
   const planned = useMemo(() => {
     if (phase.kind !== 'edit' || !style || !quad || !activeFont) return null;
@@ -332,10 +348,6 @@ function ChangeWordsOverlay({ sourceDoc }: { readonly sourceDoc: Document }) {
       allCaps,
       quad,
       style,
-      blurSigmaPx: style.blurSigmaPx,
-      grainIntensity: style.grainIntensity,
-      grainSize: style.grainSize,
-      grainMonochrome: style.grainMonochrome,
     });
   }, [activeFont, allCaps, color, phase.kind, quad, style, words]);
 
@@ -351,7 +363,7 @@ function ChangeWordsOverlay({ sourceDoc }: { readonly sourceDoc: Document }) {
 
   const textPreviewSize = useMemo(() => {
     if (!planned || !style) return null;
-    const hasOptics = style.blurSigmaPx >= 0.35 || style.grainIntensity >= 0.015;
+    const hasOptics = planned.blurSigmaPx > 0 || style.grainIntensity >= 0.015;
     const scale = previewScaleForPlan(planned.sourceWidth, planned.sourceHeight, hasOptics, previewScaleBucket);
     return {
       w: Math.max(1, Math.round(planned.sourceWidth * scale)),
@@ -398,14 +410,14 @@ function ChangeWordsOverlay({ sourceDoc }: { readonly sourceDoc: Document }) {
       t.fontFamily,
       t.fontSize,
       t.fontWeight,
-      t.fontStretch,
       t.italic ? 1 : 0,
       t.caps,
       t.letterSpacing,
       t.color,
       Math.round(t.x * 100),
       Math.round(t.y * 100),
-      style.blurSigmaPx,
+      planned.blurSigmaPx,
+      planned.opacity,
       style.grainIntensity,
       style.grainSize,
       style.grainMonochrome ? 1 : 0,
@@ -424,18 +436,13 @@ function ChangeWordsOverlay({ sourceDoc }: { readonly sourceDoc: Document }) {
       const canvas = textCanvasRef.current;
       const { planned: curPlan, style: curStyle, previewScaleBucket: scale } = latestPreviewRef.current;
       if (!canvas || !curPlan || !curStyle) return;
-      renderReplacementPreviewCanvas(canvas, curPlan, {
-        blurSigmaPx: curStyle.blurSigmaPx,
-        grainIntensity: curStyle.grainIntensity,
-        grainSize: curStyle.grainSize,
-        grainMonochrome: curStyle.grainMonochrome,
-      }, scale);
+      renderReplacementPreviewCanvas(canvas, curPlan, curStyle, scale);
     });
     return () => window.cancelAnimationFrame(frameId);
   }, [previewRasterKey]);
 
-  /** Runs stroke extraction, style measurement, async font ranking, and stroke-only Content-Aware Fill for `targetQuad`. */
-  const runBoxAnalysis = useCallback(async (targetQuad: Quad4) => {
+  /** Reads the old words in the box, then looks for the nearest fonts and fills the old strokes at the same time. */
+  const runBoxAnalysis = useCallback(async (targetQuad: Quad4, drawnByHand: boolean) => {
     workRef.current?.abort();
     const controller = new AbortController();
     workRef.current = controller;
@@ -444,12 +451,7 @@ function ChangeWordsOverlay({ sourceDoc }: { readonly sourceDoc: Document }) {
     setFillPatch(null);
     setPhase({ kind: 'analyzing', fraction: 0.08 });
 
-    const box = quadBounds(targetQuad);
-    const collar = Math.max(14, Math.min(34, Math.round(Math.min(box.w, box.h) * 0.3)));
-    const cropRect = clampRectToDoc(
-      { x: box.x - collar, y: box.y - collar, w: box.w + collar * 2, h: box.h + collar * 2 },
-      sourceDoc,
-    );
+    const cropRect = cropAround(targetQuad, { x: 0, y: 0, w: sourceDoc.width, h: sourceDoc.height });
     const cropPixels = await readSeenDocumentAsync(sourceDoc, cropRect, controller.signal);
     if (controller.signal.aborted) return;
     if (!cropPixels) {
@@ -459,24 +461,20 @@ function ChangeWordsOverlay({ sourceDoc }: { readonly sourceDoc: Document }) {
       return;
     }
 
-    const analysis = await analyzeWordsInWorker(cropPixels.data, cropRect, targetQuad, controller.signal);
+    const analysis = await analyzeWordsInWorker(cropPixels.data, cropRect, targetQuad, drawnByHand, controller.signal);
     if (controller.signal.aborted) return;
-    if (!analysis || !analysis.stroke.found || !analysis.style.found) {
+    if (!analysis?.style) {
       setNotice(COPY.noLetters);
       setQuad(null);
       setPhase({ kind: 'pick' });
       return;
     }
 
-    setStyle(analysis.style);
-    setColor(analysis.style.inkHex);
-    setAllCaps(analysis.style.isAllCaps);
     setQuad(analysis.style.tightQuad);
     setPhase({ kind: 'analyzing', fraction: 0.25 });
 
-    // Probe nearest fonts in small main-thread slices concurrently with the Content-Aware Fill worker.
-    const [ranked, patch] = await Promise.all([
-      rankNearestFontsAsync(analysis.style, controller.signal),
+    const [matches, patch] = await Promise.all([
+      rankFontsInWorker(analysis.style, fontOptions(), controller.signal),
       fillOldWordStrokes(
         sourceDoc,
         analysis.stroke,
@@ -485,14 +483,18 @@ function ChangeWordsOverlay({ sourceDoc }: { readonly sourceDoc: Document }) {
       ),
     ]);
     if (controller.signal.aborted) return;
-    if (!patch) {
+    if (!patch || !matches) {
       setNotice(COPY.fillFailed);
       setQuad(null);
       setPhase({ kind: 'pick' });
       return;
     }
-    setFonts(ranked);
-    setSelectedFontId(ranked[0]?.id ?? '');
+    setStyle(matches.style);
+    setQuad(matches.style.tightQuad);
+    setColor(matches.style.inkHex);
+    setAllCaps(matches.allCaps);
+    setFonts(matches.fonts);
+    setChosenFontId(matches.fonts[0]!.id);
     setFillPatch(patch);
     setPhase({ kind: 'edit' });
   }, [sourceDoc]);
@@ -515,7 +517,7 @@ function ChangeWordsOverlay({ sourceDoc }: { readonly sourceDoc: Document }) {
       setPhase({ kind: 'pick' });
       return;
     }
-    await runBoxAnalysis(found.quad);
+    await runBoxAnalysis(found.quad, false);
   }, [runBoxAnalysis, sourceDoc]);
 
   const toDocPoint = useCallback((clientX: number, clientY: number): Point => {
@@ -574,7 +576,7 @@ function ChangeWordsOverlay({ sourceDoc }: { readonly sourceDoc: Document }) {
         startDoc: docPt,
         startQuad: null,
       };
-      setIsPanningDrag(true);
+      setHeld(dragRef.current.handle);
       return;
     }
     if (event.button !== 0) return;
@@ -590,6 +592,7 @@ function ChangeWordsOverlay({ sourceDoc }: { readonly sourceDoc: Document }) {
       if (hit) {
         event.currentTarget.setPointerCapture(event.pointerId);
         dragRef.current = { handle: hit, startDoc: docPt, startQuad: quad };
+        setHeld(hit);
       }
       // Stray clicks outside the box while editing keep the current edit intact (use "Pick again" to start over).
       return;
@@ -606,20 +609,8 @@ function ChangeWordsOverlay({ sourceDoc }: { readonly sourceDoc: Document }) {
     const drag = dragRef.current;
 
     if (!drag) {
-      if (phase.kind === 'edit' && quad) {
-        const hit = hitTestHandle(screenPt);
-        setHoverCursor(
-          hit?.kind === 'corner'
-            ? 'grab'
-            : hit?.kind === 'edge'
-              ? (hit.index === 0 || hit.index === 2 ? 'ns-resize' : 'ew-resize')
-              : hit?.kind === 'move'
-                ? 'move'
-                : 'default',
-        );
-      } else {
-        setHoverCursor('crosshair');
-      }
+      const over = hitTestHandle(screenPt);
+      setOverHandle((was) => (gripKey(was) === gripKey(over) ? was : over));
       return;
     }
 
@@ -647,12 +638,8 @@ function ChangeWordsOverlay({ sourceDoc }: { readonly sourceDoc: Document }) {
     }
     if (!drag.startQuad) return;
     if (drag.handle.kind === 'move') {
-      setQuad([
-        { x: drag.startQuad[0].x + dx, y: drag.startQuad[0].y + dy },
-        { x: drag.startQuad[1].x + dx, y: drag.startQuad[1].y + dy },
-        { x: drag.startQuad[2].x + dx, y: drag.startQuad[2].y + dy },
-        { x: drag.startQuad[3].x + dx, y: drag.startQuad[3].y + dy },
-      ]);
+      // By whole pixels: the words keep their place in the layer and are not drawn anew.
+      setQuad(drag.startQuad.map((at) => ({ x: at.x + Math.round(dx), y: at.y + Math.round(dy) })) as unknown as Quad4);
       return;
     }
     if (drag.handle.kind === 'edge') {
@@ -667,14 +654,14 @@ function ChangeWordsOverlay({ sourceDoc }: { readonly sourceDoc: Document }) {
   const endActiveDrag = () => {
     dragRef.current = null;
     setDraftRect(null);
-    setIsPanningDrag(false);
+    setHeld(null);
   };
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     if (!drag) return;
     dragRef.current = null;
-    setIsPanningDrag(false);
+    setHeld(null);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
@@ -692,7 +679,7 @@ function ChangeWordsOverlay({ sourceDoc }: { readonly sourceDoc: Document }) {
       } else {
         const drawn = rectToQuad(drag.handle.origin.x, drag.handle.origin.y, docPt.x, docPt.y);
         const m = quadMetrics(drawn);
-        if (m.width >= 8 && m.height >= 8) void runBoxAnalysis(drawn);
+        if (m.width >= 8 && m.height >= 8) void runBoxAnalysis(drawn, true);
       }
     }
   };
@@ -706,11 +693,11 @@ function ChangeWordsOverlay({ sourceDoc }: { readonly sourceDoc: Document }) {
     const result = commitChangedWords(sourceDoc, planned, fillPatch);
     if (!result) {
       const liveDoc = useEditorStore.getState().document;
-      actions?.showToast?.(liveDoc !== sourceDoc ? COPY.changed : COPY.commitFailed, liveDoc !== sourceDoc ? 'info' : 'error');
+      showToast(liveDoc !== sourceDoc ? COPY.changed : COPY.commitFailed, liveDoc !== sourceDoc ? 'info' : 'error');
       closeChangeWords();
       return;
     }
-    showDocumentEditSuccess(actions?.showToast, COPY.done, result.witness);
+    showDocumentEditSuccess(showToast, COPY.done, result.witness);
     closeChangeWords();
   };
 
@@ -732,6 +719,8 @@ function ChangeWordsOverlay({ sourceDoc }: { readonly sourceDoc: Document }) {
   };
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    // The color picker opens from the bar but lies outside it; its keys are its own.
+    if (!event.currentTarget.contains(event.target as Node)) return;
     const inInput = event.target === inputRef.current;
     const command = event.metaKey || event.ctrlKey;
     if (event.key === 'Escape') {
@@ -759,21 +748,24 @@ function ChangeWordsOverlay({ sourceDoc }: { readonly sourceDoc: Document }) {
     }
   };
 
-  // In pick phase only an actively dragged box renders, preventing any stale ghost outline after a failed pick.
-  const activeBox = phase.kind === 'pick' ? draftRect : (draftRect ?? quad);
-  const activeScreenCorners = activeBox ? activeBox.map(toScreenPoint) : null;
-  const activeScreenMids = phase.kind === 'edit' && quad ? edgeMidpoints(quad).map(toScreenPoint) : null;
+  const drawnBox = phase.kind === 'pick' ? draftRect : quad;
+  const corners = drawnBox?.map(toScreenPoint) ?? null;
   const busy = phase.kind === 'finding' || phase.kind === 'analyzing';
-  const overlayCursor = isPanningDrag ? 'grabbing' : spaceHeld ? 'grab' : busy ? 'progress' : hoverCursor;
+  const grip = held ?? overHandle;
+  const cursor = held?.kind === 'pan' ? 'grabbing'
+    : spaceHeld ? 'grab'
+      : busy ? 'progress'
+        : phase.kind === 'pick' ? 'crosshair'
+          : grip?.kind === 'corner' ? 'grab'
+            : grip?.kind === 'edge' && quad ? sideCursor(quad, grip.index)
+              : grip?.kind === 'move' ? 'move' : 'default';
+  const stateOf = (kind: 'corner' | 'edge', index: number): HandleState => (
+    grip?.kind !== kind || grip.index !== index ? 'rest' : held ? 'active' : 'hover'
+  );
 
-  // Place the floating bar at the top when the selected words sit near the bottom edge of the workspace.
-  const barAtTop = useMemo(() => {
-    if (!quad || !overlayRef.current) return false;
-    const avgY = quad.reduce((sum, p) => sum + (viewport.panY + p.y * viewport.zoom), 0) * 0.25;
-    return avgY > overlayRef.current.clientHeight * 0.72;
-  }, [quad, viewport.panY, viewport.zoom]);
-
-  const samplePreviewWords = words.trim().length > 0 ? words : 'New words';
+  // The bar leaves the bottom when the words stand there.
+  const middleY = quad ? quad.reduce((sum, at) => sum + viewport.panY + at.y * viewport.zoom, 0) / 4 : 0;
+  const barAtTop = middleY > (overlayRef.current?.clientHeight ?? Infinity) * 0.72;
 
   return (
     <>
@@ -786,14 +778,14 @@ function ChangeWordsOverlay({ sourceDoc }: { readonly sourceDoc: Document }) {
         onLostPointerCapture={endActiveDrag}
         onPointerCancel={endActiveDrag}
         onPointerDown={onPointerDown}
+        onPointerLeave={() => setOverHandle(null)}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         ref={overlayRef}
         role="group"
-        style={{ cursor: overlayCursor }}
+        style={{ cursor }}
         tabIndex={0}
       >
-        {/* Live stroke-only hole fill preview (transparent outside old letter strokes). */}
         {phase.kind === 'edit' && fillPatch ? (
           <canvas
             aria-hidden="true"
@@ -808,8 +800,6 @@ function ChangeWordsOverlay({ sourceDoc }: { readonly sourceDoc: Document }) {
             }}
           />
         ) : null}
-
-        {/* Live replacement text preview (baseline, angle, blur, grain, and 4-corner perspective). */}
         {phase.kind === 'edit' && planned && textPreviewMatrix && textPreviewSize ? (
           <canvas
             aria-hidden="true"
@@ -824,55 +814,22 @@ function ChangeWordsOverlay({ sourceDoc }: { readonly sourceDoc: Document }) {
             }}
           />
         ) : null}
-
-        {/* Interactive box outline and corner/side handles. */}
-        {activeScreenCorners ? (
+        {corners ? (
           <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full overflow-visible" fill="none">
-            <polygon
-              points={activeScreenCorners.map((p) => `${p.x.toString()},${p.y.toString()}`).join(' ')}
-              stroke="var(--canvas-ink-casing)"
-              strokeWidth={3}
-            />
-            <polygon
-              points={activeScreenCorners.map((p) => `${p.x.toString()},${p.y.toString()}`).join(' ')}
-              stroke="#ffffff"
-              strokeDasharray={draftRect ? '4 3' : undefined}
-              strokeWidth={1.5}
-            />
-            {activeScreenMids?.map((m, idx) => (
-              <rect
-                fill={HANDLE_FILL}
-                height={7}
-                key={`edge-${idx.toString()}`}
-                rx={1.5}
-                stroke="var(--canvas-ink-casing)"
-                strokeWidth={1.5}
-                width={7}
-                x={m.x - 3.5}
-                y={m.y - 3.5}
-              />
-            ))}
-            {phase.kind === 'edit' ? activeScreenCorners.map((c, idx) => (
-              <circle
-                cx={c.x}
-                cy={c.y}
-                data-change-words-corner={idx}
-                fill={HANDLE_FILL}
-                key={`corner-${idx.toString()}`}
-                r={5}
-                stroke="var(--door)"
-                strokeWidth={2}
-              />
+            <polygon points={corners.map(({ x, y }) => `${x},${y}`).join(' ')} stroke="var(--canvas-ink-casing)" strokeWidth={3} />
+            <polygon points={corners.map(({ x, y }) => `${x},${y}`).join(' ')} stroke="var(--canvas-ink)" strokeDasharray={draftRect ? '4 3' : undefined} strokeWidth={1.25} />
+            {phase.kind === 'edit' && quad ? edgeMidpoints(quad).map((at, index) => (
+              <BoxHandle at={toScreenPoint(at)} key={index} shape="side" state={stateOf('edge', index)} turn={quadMetrics(quad).angleRad} />
             )) : null}
+            {phase.kind === 'edit' ? corners.map((at, index) => <BoxHandle at={at} key={index} shape="round" state={stateOf('corner', index)} />) : null}
           </svg>
         ) : null}
       </div>
 
-      {/* Calm floating bar: prompt while picking, live input + 4 nearest fonts while editing. */}
       <div
         className={clsx(
-          BAR_CLASS,
-          phase.kind === 'edit' ? 'w-[min(660px,calc(100%-32px))]' : 'max-w-[min(520px,calc(100%-32px))]',
+          'pointer-events-auto absolute left-1/2 z-[21] flex -translate-x-1/2 flex-col gap-1.5 p-1.5', PHOTO_BAR_SURFACE_CLASS,
+          phase.kind === 'edit' ? 'w-[min(640px,calc(100%-32px))]' : 'max-w-[min(520px,calc(100%-32px))]',
         )}
         data-change-words="bar"
         onKeyDown={onKeyDown}
@@ -880,31 +837,19 @@ function ChangeWordsOverlay({ sourceDoc }: { readonly sourceDoc: Document }) {
         style={barAtTop ? { top: 14 } : { bottom: 64 }}
       >
         {phase.kind !== 'edit' ? (
-          <div className="flex items-center gap-3">
-            <div className="flex min-h-7 flex-1 items-center gap-2 rounded bg-input px-2.5 text-[12px]">
-              {busy && showProgress ? <BusyMark progress={phase.kind === 'analyzing' ? phase.fraction : null} /> : null}
-              <span className="text-primary" role="status">
-                {phase.kind === 'finding'
-                  ? COPY.finding
-                  : phase.kind === 'analyzing'
-                    ? COPY.preparing
-                    : notice ?? COPY.prompt}
-              </span>
-            </div>
-            <button
-              className={BUTTON_CLASS + 'border-transparent btn-quiet bg-button-fill text-primary hover:bg-button-fill-hover'}
-              onClick={handleCancel}
-              type="button"
-            >
-              {COPY.cancel}
-            </button>
+          <div className="flex items-center gap-3 pl-2 text-[12px] text-primary">
+            {busy && showProgress ? <BusyMark progress={phase.kind === 'analyzing' ? phase.fraction : null} /> : null}
+            <span role="status">
+              {phase.kind === 'finding' ? COPY.finding : phase.kind === 'analyzing' ? COPY.preparing : notice ?? COPY.prompt}
+            </span>
+            <button className={BUTTON_GHOST} onClick={handleCancel} type="button">{COPY.cancel}</button>
           </div>
         ) : (
           <>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <input
                 aria-label={COPY.wordsLabel}
-                className="focus-ring h-8 min-w-[180px] flex-1 rounded border border-hairline bg-input px-2.5 text-[13px] text-primary placeholder:text-muted"
+                className={FIELD_CLASS.panel + ' flex-1'}
                 data-change-words="input"
                 onChange={(event) => setWords(event.target.value)}
                 placeholder={COPY.placeholder}
@@ -912,115 +857,33 @@ function ChangeWordsOverlay({ sourceDoc }: { readonly sourceDoc: Document }) {
                 type="text"
                 value={words}
               />
-              <button
-                aria-pressed={allCaps}
-                className={clsx(
-                  BUTTON_CLASS,
-                  'h-8',
-                  allCaps
-                    ? 'border-[var(--door)] bg-accent-surface text-primary'
-                    : 'border-hairline bg-control-fill text-secondary hover:bg-button-fill hover:text-primary',
-                )}
-                data-change-words="caps"
-                onClick={() => setAllCaps((prev) => !prev)}
-                title={COPY.allCaps}
-                type="button"
-              >
-                AA
-              </button>
-              <label
-                className="focus-within:ring-1 focus-within:ring-[var(--door)] relative grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded border border-hairline bg-control-fill"
-                title="Text color"
-              >
-                <span
-                  aria-hidden="true"
-                  className="h-4 w-4 rounded-sm border border-hairline"
-                  style={{ backgroundColor: color }}
-                />
-                <input
-                  aria-label="Text color"
-                  className="absolute inset-0 cursor-pointer opacity-0"
-                  data-change-words="color"
-                  onChange={(event) => setColor(event.target.value)}
-                  type="color"
-                  value={color}
-                />
-              </label>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <button
-                  className={BUTTON_CLASS + 'h-8 border-transparent btn-quiet bg-control-fill text-secondary hover:bg-button-fill hover:text-primary'}
-                  onClick={handleResetBox}
-                  type="button"
-                >
-                  {COPY.resetBox}
-                </button>
-                <button
-                  className={BUTTON_CLASS + 'h-8 border-transparent btn-quiet bg-button-fill text-primary hover:bg-button-fill-hover'}
-                  onClick={handleCancel}
-                  type="button"
-                >
-                  {COPY.cancel}
-                </button>
-                <button
-                  className={BUTTON_CLASS + 'h-8 border-transparent btn-solid bg-action text-on-action hover:bg-action-hover disabled:opacity-dim'}
-                  data-change-words="keep"
-                  disabled={words.trim().length === 0}
-                  onClick={handleKeep}
-                  type="button"
-                >
-                  {COPY.keep}
-                </button>
-              </div>
+              <TooltipIconButton active={allCaps} data-change-words="caps" label={COPY.allCaps} onClick={() => setAllCaps((on) => !on)} side="top" size="sm" tooltip={COPY.allCaps}>
+                <CaseUpper aria-hidden="true" className="h-4 w-4" />
+              </TooltipIconButton>
+              <ColorSwatch hideLabel label={COPY.color} onChange={setColor} tooltip={{ content: COPY.color, side: 'top' }} value={color} />
+              <button className={BUTTON_GHOST + ' ml-1.5'} onClick={handleResetBox} type="button">{COPY.resetBox}</button>
+              <button className={BUTTON_SECONDARY} onClick={handleCancel} type="button">{COPY.cancel}</button>
+              <button className={BUTTON_PRIMARY} data-change-words="keep" disabled={words.trim().length === 0} onClick={handleKeep} type="button">{COPY.keep}</button>
             </div>
-
-            {/* Four nearest fonts offered by the app, each drawn with the new words. */}
-            {fonts.length > 0 ? (
-              <div aria-label={COPY.fontsLabel} className="grid grid-cols-4 gap-1.5" data-change-words="fonts" role="radiogroup">
-                {fonts.map((candidate) => {
-                  const selected = candidate.id === (activeFont?.id ?? '');
-                  return (
-                    <button
-                      aria-checked={selected}
-                      className={clsx(
-                        'focus-ring mo-press flex min-w-0 flex-col items-start gap-0.5 rounded border px-2 py-1.5 text-left transition-colors duration-[var(--mo-hover)] ease-pro',
-                        selected
-                          ? 'border-[var(--door)] bg-accent-surface text-primary'
-                          : 'border-hairline bg-control-fill text-primary hover:bg-hover',
-                      )}
-                      data-change-words-font={candidate.family}
-                      key={candidate.id}
-                      onClick={() => setSelectedFontId(candidate.id)}
-                      role="radio"
-                      type="button"
-                    >
-                      <span
-                        className="w-full truncate text-[14px] leading-5 text-primary"
-                        style={{
-                          fontFamily: candidate.value,
-                          fontStyle: candidate.italic ? 'italic' : 'normal',
-                          fontWeight: candidate.fontWeight,
-                          textTransform: allCaps ? 'uppercase' : 'none',
-                        }}
-                      >
-                        {samplePreviewWords}
-                      </span>
-                      <span className="w-full truncate text-[10px] leading-3.5 text-muted">
-                        {candidate.label}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
-
-            <div className="flex items-center justify-between text-[11px] leading-4 text-muted">
-              <span>{COPY.dragCornerHint}</span>
-              {planned ? (
-                <span className="numeric">
-                  {`${Math.round(planned.text.fontSize).toString()} px`}
-                  {style && Math.abs(style.angleRad) >= 0.01 ? ` · ${Math.round((style.angleRad * 180) / Math.PI).toString()}°` : ''}
-                </span>
-              ) : null}
+            <div aria-label={COPY.fontsLabel} className="grid grid-cols-4 gap-1.5" data-change-words="fonts" onPointerLeave={() => setTriedFontId(null)} role="radiogroup">
+              {fonts.map((font) => (
+                <label
+                  className={'flex min-w-0 cursor-pointer flex-col rounded px-2.5 py-1.5 ' + choiceCardLabel(font.id === chosenFontId)}
+                  data-change-words-font={font.family}
+                  key={font.id}
+                  onPointerEnter={() => setTriedFontId(font.id)}
+                >
+                  <input checked={font.id === chosenFontId} className="sr-only" name="change-words-font" onChange={() => { setChosenFontId(font.id); setTriedFontId(null); }} type="radio" />
+                  <span
+                    aria-hidden="true"
+                    className="truncate text-[15px] leading-6 text-primary"
+                    style={{ fontFamily: font.value, fontStyle: font.italic ? 'italic' : 'normal', fontWeight: font.fontWeight, textTransform: allCaps ? 'uppercase' : 'none' }}
+                  >
+                    {words.trim() || COPY.wordsLabel}
+                  </span>
+                  <span className="truncate text-[11px] leading-4 text-secondary">{font.label}</span>
+                </label>
+              ))}
             </div>
           </>
         )}

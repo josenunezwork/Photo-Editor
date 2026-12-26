@@ -1,4 +1,5 @@
 import type { Point } from '@/model/types';
+import type { InkShape } from './glyphShapes';
 
 /** Four document-space corners in TL, TR, BR, BL order. */
 export type Quad4 = readonly [Point, Point, Point, Point];
@@ -16,9 +17,17 @@ export interface StrokeExtractionResult {
   readonly rect: PixelBox;
   /** Crop-local binary mask (255 = core stroke). */
   readonly core: Uint8Array;
+  /** Crop-local share of ink in each pixel of the strokes and their soft edge: 1 is the middle of a stroke. */
+  readonly tone: Float32Array;
   /** Crop-local feathered fill mask (0..255): only strokes + thin edge. */
   readonly fillMask: Uint8Array;
   readonly inkHex: string;
+  /** The color right beside the strokes. */
+  readonly groundHex: string;
+  /** How many times as far from the ground as `inkHex` the strongest ink lies. */
+  readonly inkReach: number;
+  /** How much of the ground's light and dark shows in the ink: a print lets it through, thick paint does not. */
+  readonly inkThrough: number;
   readonly inkRgb: readonly [number, number, number];
   readonly inkLab: readonly [number, number, number];
   readonly contrastDe: number;
@@ -28,38 +37,26 @@ export interface StrokeExtractionResult {
 }
 
 export interface WordStyleReading {
-  readonly found: boolean;
   /** Baseline angle in radians (0 = horizontal, positive = clockwise). */
   readonly angleRad: number;
   /** Center of the text's baseline in document pixels. */
   readonly baselineCenter: Point;
-  /** Horizontal span of the old letters along the baseline, in pixels. */
-  readonly baselineSpanPx: number;
-  /** Height of capital letters (or dominant letter height) above the baseline, in pixels. */
+  /** Height of the tall letters above the baseline, in pixels. */
   readonly capHeightPx: number;
   /** Relative baseline position inside the box's vertical axis (0 = top edge, 1 = bottom edge). */
   readonly baselineFraction: number;
-  /** Sampled from the medial interior of the strokes, never their anti-aliased edges. */
+  /** The color of the ink: from the middle of the strokes, never their edges. */
   readonly inkHex: string;
-  readonly inkRgb: readonly [number, number, number];
-  readonly strokeWidthPx: number;
-  /** strokeWidthPx / capHeightPx. */
-  readonly weightRatio: number;
-  /** Closest standard CSS weight (300..900). */
-  readonly fontWeight: number;
-  /** 0 = clean sans-serif, 1 = strong serif. */
-  readonly serifScore: number;
-  readonly hasSerifs: boolean;
-  /** Median glyph width / capHeightPx. */
-  readonly widthRatio: number;
-  /** CSS fontStretch percentage (75..115). */
-  readonly fontStretch: number;
-  readonly monoScore: number;
-  readonly isMonospace: boolean;
-  readonly italicScore: number;
-  readonly isItalic: boolean;
-  readonly scriptScore: number;
-  readonly isAllCaps: boolean;
+  /** The color right beside the strokes. */
+  readonly groundHex: string;
+  /** How many times as far from the ground as `inkHex` the strongest ink lies: thin soft strokes are paler than their ink. */
+  readonly inkReach: number;
+  /** How much of the ground's light and dark shows in the ink, 0 for none. */
+  readonly inkThrough: number;
+  /** The old letters as shapes, to find the nearest fonts with. */
+  readonly glyphs: readonly InkShape[];
+  /** How soft the edges of these shapes are, in pixels, as the sigma of a blur. */
+  readonly glyphSoftnessPx: number;
   /** Additional Gaussian softness sigma (px) beyond crisp Canvas2D text. */
   readonly blurSigmaPx: number;
   /** Matched film-grain shader intensity (0..0.85). */
@@ -69,19 +66,36 @@ export interface WordStyleReading {
   readonly grainMonochrome: boolean;
   /** Tight baseline-aligned box around the detected letters in document coordinates. */
   readonly tightQuad: Quad4;
-  readonly glyphCount: number;
 }
 
-export interface FontMatchCandidate {
+/** A font the app offers. */
+export interface FontOption {
   readonly id: string;
   readonly family: string;
   readonly label: string;
+  /** CSS font family list. */
   readonly value: string;
-  readonly group: string;
+  readonly handwriting: boolean;
+}
+
+/** One of the nearest fonts, set the way the old words were set. */
+export interface FontMatchCandidate extends FontOption {
   readonly fontWeight: number;
-  readonly fontStretch: number;
   readonly italic: boolean;
-  readonly distance: number;
+  /** Font size of the old words in this font, in document pixels. */
+  readonly sizePx: number;
+  /** How far below the measured baseline the old letters stand, in document pixels. */
+  readonly baselineShiftPx: number;
+  /** Space added between the old letters, in parts of the font size. */
+  readonly tracking: number;
+}
+
+export interface FontMatches {
+  /** Nearest first. */
+  readonly fonts: readonly FontMatchCandidate[];
+  readonly allCaps: boolean;
+  /** The reading again, along the line its letters stand on once they are known. */
+  readonly style: WordStyleReading;
 }
 
 export interface LineFindResult {
@@ -94,5 +108,5 @@ export interface LineFindResult {
 
 export interface WordAnalysisResult {
   readonly stroke: StrokeExtractionResult;
-  readonly style: WordStyleReading;
+  readonly style: WordStyleReading | null;
 }

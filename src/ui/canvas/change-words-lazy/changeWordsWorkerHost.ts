@@ -12,7 +12,9 @@ import {
 import { readSeenDocumentAsync, readSeenSampleAsync } from '@/ui/canvas/pixelOps/seenPixels';
 import { quadMetrics } from '@/lib/text/changeWords/layoutText';
 import { quadBounds } from '@/lib/text/changeWords/strokeMask';
-import type { LineFindResult, PixelBox, Quad4, StrokeExtractionResult, WordAnalysisResult } from '@/lib/text/changeWords/types';
+import type {
+  FontMatches, FontOption, LineFindResult, PixelBox, Quad4, StrokeExtractionResult, WordAnalysisResult, WordStyleReading,
+} from '@/lib/text/changeWords/types';
 
 import ChangeWordsWorker from './changeWords.worker?worker';
 import type { ChangeWordsWorkerRequest, ChangeWordsWorkerResponse } from './changeWordsWorkerProtocol';
@@ -84,15 +86,29 @@ export async function analyzeWordsInWorker(
   pixels: Uint8Array,
   cropRect: PixelBox,
   quad: Quad4,
+  drawn: boolean,
   signal: AbortSignal,
 ): Promise<WordAnalysisResult | null> {
   const buffer = transferableBuffer(pixels);
   const requestId = nextRequestId++;
   return runWorkerRequest(
-    { kind: 'analyze', requestId, cropRect, quad, pixels: buffer },
+    { kind: 'analyze', requestId, cropRect, quad, drawn, pixels: buffer },
     [buffer],
     signal,
     (reply) => (reply.kind === 'analyzed' ? { stroke: reply.stroke, style: reply.style } : null),
+  );
+}
+
+export async function rankFontsInWorker(
+  style: WordStyleReading,
+  options: readonly FontOption[],
+  signal: AbortSignal,
+): Promise<FontMatches | null> {
+  return runWorkerRequest(
+    { kind: 'fonts', requestId: nextRequestId++, style, options },
+    [],
+    signal,
+    (reply) => (reply.kind === 'fonts-ranked' && reply.matches.fonts.length > 0 ? reply.matches : null),
   );
 }
 

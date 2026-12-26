@@ -1,305 +1,171 @@
-import { FALLBACK_FONT_CATALOG, type FontCatalogEntry } from '@/lib/shell/fontCatalog';
-import { buildFontCatalog } from '@/lib/shell/fontCatalogList';
-import { getLocalFontSessionSnapshot } from '@/lib/shell/localFontSession';
-import { missingFontSubstitute } from '@/lib/text/fontPresence';
-import { measureMaskTypographyFeatures } from './analyzeStyle';
-import type { FontMatchCandidate, WordStyleReading } from './types';
+import type { Point } from '@/model/types';
+import { hexToRgba, linearToSrgbChannel, rgbaToHex, srgbToLinearChannel } from '@/lib/color/color';
+import { CAPITAL, fitFace, INK_EDGE, measureGlyph, type FaceFit, type FontLetter, type InkShape } from './glyphShapes';
+import { blurRows, PIXEL_SOFTNESS } from './strokeMask';
+import type { FontMatches, FontOption, WordStyleReading } from './types';
 
-interface FontSignature {
-  readonly serifScore: number;
-  readonly weightRatio: number;
-  readonly widthRatio: number;
-  readonly monoScore: number;
-  readonly isHandwriting: boolean;
-  readonly isDisplay: boolean;
-  /** Hash of rendered glyph pixels so two CSS stacks falling back to the same OS font are deduplicated. */
-  readonly visualKey: string;
+/** The letters of signs and labels; ı stands for i, whose dot the photo's letters have lost too. */
+const ALPHABET = Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghıklmnopqrstuvwxyz0123456789&');
+const EM = 40;
+const CELL = { w: 74, h: 60, left: 15, baseline: 43 } as const;
+const COLUMNS = 9;
+const FINE_WEIGHTS = [300, 500, 600, 800, 900];
+/** With hundreds of installed fonts to try, the search ends here and the nearest so far count. */
+const SEARCH_LIMIT_MS = 1500;
+/** With less of the old ink explained, the line is not made of separate letters (joined-up writing): its fit says nothing. */
+const KNOWN_ENOUGH = 0.55;
+
+interface Face {
+  readonly letters: readonly FontLetter[];
+  /** Two names that draw the same letters on this device are one font. */
+  readonly key: string;
 }
 
-interface CatalogPrior {
-  readonly serif: number;
-  readonly weight: number;
-  readonly width: number;
-  readonly mono: number;
-  readonly handwriting: number;
-  readonly display: number;
-  /** Fixed-weight faces (Impact, Arial Black) carry their own boldness regardless of CSS weight. */
-  readonly fixedWeight?: number;
-}
+/** Draws a font's alphabet, as soft as the photo shows its letters, and reads the shape of every one. `soft` is the blur in pixels. */
+function drawFace(page: OffscreenCanvasRenderingContext2D, value: string, weight: number, italic: boolean, soft: number): Face {
+  const width = COLUMNS * CELL.w;
+  const height = Math.ceil(ALPHABET.length / COLUMNS) * CELL.h;
+  page.clearRect(0, 0, width, height);
+  page.font = `${italic ? 'italic ' : ''}${weight.toString()} ${EM.toString()}px ${value}`;
+  const advances = ALPHABET.map((char, i) => {
+    page.fillText(char, (i % COLUMNS) * CELL.w + CELL.left, Math.floor(i / COLUMNS) * CELL.h + CELL.baseline);
+    return page.measureText(char).width / EM;
+  });
+  const { data } = page.getImageData(0, 0, width, height);
+  const reach = Math.ceil(soft * 3);
+  const shares = Array.from({ length: reach + 1 }, (_, far) => (far === 0 ? 1 : Math.exp(-(far * far) / (2 * soft * soft))));
+  const all = shares.reduce((sum, share) => sum + share * 2, -1);
+  const kernel = shares.map((share) => share / all);
 
-const BUILTIN_PRIORS: Readonly<Record<string, CatalogPrior>> = {
-  'fallback:inter': { serif: 0.05, weight: 0.125, width: 0.62, mono: 0, handwriting: 0, display: 0 },
-  'fallback:system-ui': { serif: 0.05, weight: 0.125, width: 0.62, mono: 0, handwriting: 0, display: 0 },
-  'fallback:arial': { serif: 0.05, weight: 0.13, width: 0.63, mono: 0, handwriting: 0, display: 0 },
-  'fallback:helvetica-neue': { serif: 0.05, weight: 0.125, width: 0.62, mono: 0, handwriting: 0, display: 0 },
-  'fallback:verdana': { serif: 0.05, weight: 0.135, width: 0.74, mono: 0, handwriting: 0, display: 0 },
-  'fallback:trebuchet': { serif: 0.08, weight: 0.13, width: 0.6, mono: 0, handwriting: 0, display: 0 },
-  'fallback:georgia': { serif: 0.88, weight: 0.13, width: 0.66, mono: 0, handwriting: 0, display: 0 },
-  'fallback:times': { serif: 0.92, weight: 0.115, width: 0.56, mono: 0, handwriting: 0, display: 0 },
-  'fallback:palatino': { serif: 0.86, weight: 0.12, width: 0.65, mono: 0, handwriting: 0, display: 0 },
-  'fallback:garamond': { serif: 0.9, weight: 0.105, width: 0.58, mono: 0, handwriting: 0, display: 0 },
-  'fallback:jetbrains-mono': { serif: 0.08, weight: 0.12, width: 0.65, mono: 1, handwriting: 0, display: 0 },
-  'fallback:system-mono': { serif: 0.08, weight: 0.12, width: 0.66, mono: 1, handwriting: 0, display: 0 },
-  'fallback:courier-new': { serif: 0.55, weight: 0.1, width: 0.68, mono: 1, handwriting: 0, display: 0 },
-  'fallback:impact': { serif: 0.04, weight: 0.3, width: 0.48, mono: 0, handwriting: 0, display: 1, fixedWeight: 700 },
-  'fallback:arial-black': { serif: 0.04, weight: 0.28, width: 0.72, mono: 0, handwriting: 0, display: 1, fixedWeight: 900 },
-  'fallback:condensed': { serif: 0.05, weight: 0.125, width: 0.45, mono: 0, handwriting: 0, display: 0.5 },
-  'fallback:handwriting': { serif: 0.15, weight: 0.1, width: 0.6, mono: 0, handwriting: 1, display: 0, fixedWeight: 400 },
-};
-
-const signatureCache = new Map<string, FontSignature>();
-
-function priorFor(entry: FontCatalogEntry): CatalogPrior {
-  const known = BUILTIN_PRIORS[entry.id];
-  if (known) return known;
-  const name = entry.family.toLowerCase();
-  const isCondensed = /\b(condensed|narrow|compressed|compact)\b/.test(name);
-  const isWide = /\b(extended|expanded|wide)\b/.test(name);
-  const isHeavy = /\b(black|heavy|ultra|impact|poster)\b/.test(name);
-  return {
-    serif: entry.group === 'serif' ? 0.88 : entry.group === 'monospace' && /courier|typewriter/.test(name) ? 0.55 : 0.06,
-    weight: isHeavy ? 0.28 : 0.125,
-    width: isCondensed ? 0.45 : isWide ? 0.78 : 0.62,
-    mono: entry.group === 'monospace' ? 1 : 0,
-    handwriting: entry.group === 'handwriting' ? 1 : 0,
-    display: entry.group === 'display' ? 0.8 : 0,
-    ...(isHeavy ? { fixedWeight: 900 } : {}),
-  };
-}
-
-let probeCanvas: HTMLCanvasElement | null = null;
-let probeCtx: CanvasRenderingContext2D | null = null;
-
-function getProbeContext(): CanvasRenderingContext2D | null {
-  if (typeof document === 'undefined') return null;
-  if (!probeCanvas) {
-    probeCanvas = document.createElement('canvas');
-    probeCanvas.width = 460;
-    probeCanvas.height = 96;
-    probeCtx = probeCanvas.getContext('2d', { willReadFrequently: true });
-  }
-  return probeCtx;
-}
-
-/** Measures the actual rendered glyph signature of a candidate font on this device. */
-function measureFontSignature(entry: FontCatalogEntry, weight: number, italic: boolean, allCaps: boolean): FontSignature {
-  const prior = priorFor(entry);
-  const effectiveWeight = prior.fixedWeight ?? weight;
-  const cacheKey = `${entry.value}|${effectiveWeight}|${italic ? 1 : 0}|${allCaps ? 1 : 0}`;
-  const cached = signatureCache.get(cacheKey);
-  if (cached) return cached;
-
-  const ctx = getProbeContext();
-  if (!ctx || !probeCanvas) {
-    const fallbackSig: FontSignature = {
-      serifScore: prior.serif,
-      weightRatio: prior.weight * (effectiveWeight >= 700 && !prior.fixedWeight ? 1.45 : effectiveWeight <= 300 ? 0.72 : 1),
-      widthRatio: prior.width,
-      monoScore: prior.mono,
-      isHandwriting: prior.handwriting > 0.5,
-      isDisplay: prior.display > 0.5,
-      visualKey: entry.id,
-    };
-    signatureCache.set(cacheKey, fallbackSig);
-    return fallbackSig;
-  }
-
-  const w = probeCanvas.width;
-  const h = probeCanvas.height;
-  ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = '#000000';
-  ctx.textBaseline = 'alphabetic';
-  ctx.textAlign = 'left';
-  ctx.font = `${italic ? 'italic ' : ''}${effectiveWeight} 54px ${entry.value}`;
-
-  const iWidth = ctx.measureText('iiii').width;
-  const mWidth = ctx.measureText('MMMM').width;
-  const monoMetric = mWidth > 0 ? Math.max(0, Math.min(1, (iWidth / mWidth - 0.55) / 0.38)) : prior.mono;
-
-  ctx.fillText(allCaps ? 'HNEOGI' : 'HnxOegI', 14, 70);
-  const { data } = ctx.getImageData(0, 0, w, h);
-  const mask = new Uint8Array(w * h);
-  let hash = 2166136261;
-  for (let i = 0; i < w * h; i += 1) {
-    const a = data[i * 4 + 3]!;
-    if (a >= 120) {
-      mask[i] = 1;
-      hash = Math.imul(hash ^ (i & 0xffff), 16777619);
-    }
-  }
-  const features = measureMaskTypographyFeatures(mask, w, h);
-  // Mostly measured pixels on the same case as the photo, with a gentle catalog prior tiebreaker.
-  const sig: FontSignature = {
-    serifScore: features.glyphCount >= 4 ? features.serifScore * 0.78 + prior.serif * 0.22 : prior.serif,
-    weightRatio: features.glyphCount >= 4 ? features.weightRatio : prior.weight,
-    widthRatio: features.glyphCount >= 4 ? features.widthRatio : prior.width,
-    monoScore: Math.max(monoMetric, prior.mono * 0.85),
-    isHandwriting: prior.handwriting > 0.5,
-    isDisplay: prior.display > 0.5,
-    visualKey: `${hash >>> 0}:${Math.round(iWidth * 10)}:${Math.round(mWidth * 10)}`,
-  };
-  signatureCache.set(cacheKey, sig);
-  return sig;
-}
-
-/** Lists all fonts the app already offers (built-ins + any loaded local fonts), skipping symbols and non-Latin scripts. */
-export function availableAppFonts(): readonly FontCatalogEntry[] {
-  const faces = getLocalFontSessionSnapshot().faces;
-  const catalog = faces.length > 0 ? buildFontCatalog(faces, '') : FALLBACK_FONT_CATALOG;
-  const out: FontCatalogEntry[] = [];
-  const seen = new Set<string>();
-  for (const entry of catalog) {
-    if (entry.group === 'symbols' || entry.group === 'scripts' || entry.group === 'current') continue;
-    if (seen.has(entry.value)) continue;
-    if (!entry.availableLocally && entry.source !== 'fallback') {
-      try {
-        if (missingFontSubstitute(entry.value) !== null) continue;
-      } catch {
-        continue;
+  let hash = 0;
+  const letters = ALPHABET.flatMap((char, i): FontLetter[] => {
+    const cellX = (i % COLUMNS) * CELL.w;
+    const cellY = Math.floor(i / COLUMNS) * CELL.h;
+    let left: number = CELL.w, right = -1, top: number = CELL.h, bottom = -1;
+    for (let y = 0; y < CELL.h; y += 1) {
+      for (let x = 0; x < CELL.w; x += 1) {
+        if (data[((cellY + y) * width + cellX + x) * 4 + 3] === 0) continue;
+        left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = y;
       }
     }
-    seen.add(entry.value);
-    out.push(entry);
-  }
-  return out;
-}
-
-const MAX_FONT_PROBES = 40;
-const FONT_SLICE_BUDGET_MS = 6;
-
-/** Fast metadata-only distance so hundreds of loaded local fonts are pre-filtered before pixel probing. */
-function priorDistance(entry: FontCatalogEntry, style: WordStyleReading): number {
-  const prior = priorFor(entry);
-  const weight = prior.fixedWeight ?? style.fontWeight;
-  const estWeight = prior.weight * (weight >= 700 && !prior.fixedWeight ? 1.45 : weight <= 300 ? 0.72 : 1);
-  const dSerif = Math.abs(prior.serif - style.serifScore) * 3.0;
-  const dWeight = Math.abs(estWeight - style.weightRatio) * 8.0;
-  const dWidth = Math.abs(prior.width - style.widthRatio) * 3.5;
-  const dMono = Math.abs(prior.mono - style.monoScore) * (style.isMonospace ? 3.2 : 1.6);
-  const dHand = style.scriptScore >= 0.45
-    ? (prior.handwriting > 0.5 ? 0 : 2.2 * style.scriptScore)
-    : (prior.handwriting > 0.5 ? 2.4 : 0);
-  const dDisplay = style.weightRatio < 0.21 && prior.display > 0.5 && prior.fixedWeight ? 1.5 : 0;
-  return Math.hypot(dSerif, dWeight, dWidth, dMono, dHand, dDisplay);
-}
-
-/** Keeps all built-in fallbacks and caps local font pixel-probing to the nearest metadata matches. */
-export function selectFontsToProbe(
-  style: WordStyleReading,
-  candidates: readonly FontCatalogEntry[],
-  maxProbes = MAX_FONT_PROBES,
-): readonly FontCatalogEntry[] {
-  if (candidates.length <= maxProbes) return candidates;
-  const fallbacks: FontCatalogEntry[] = [];
-  const locals: Array<{ entry: FontCatalogEntry; dist: number }> = [];
-  for (const entry of candidates) {
-    if (entry.source === 'fallback') {
-      fallbacks.push(entry);
-    } else {
-      locals.push({ entry, dist: priorDistance(entry, style) });
+    if (right < 0) return [];
+    left -= reach; top -= reach;
+    const w = right + reach - left + 1, h = bottom + reach - top + 1;
+    let ink: Float32Array = new Float32Array(w * h);
+    for (let y = reach; y < h - reach; y += 1) {
+      for (let x = reach; x < w - reach; x += 1) ink[y * w + x] = data[((cellY + top + y) * width + cellX + left + x) * 4 + 3]! / 255;
     }
-  }
-  locals.sort((a, b) => a.dist - b.dist || a.entry.label.localeCompare(b.entry.label));
-  const localQuota = Math.max(0, maxProbes - fallbacks.length);
-  return [...fallbacks, ...locals.slice(0, localQuota).map((item) => item.entry)];
+    if (reach > 0) ink = blurRows(blurRows(ink, w, h, kernel), h, w, kernel);
+    const edge = INK_EDGE * ink.reduce((most, share) => Math.max(most, share), 0);
+    let x0 = w, x1 = -1, y0 = h, y1 = -1;
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        if (ink[y * w + x]! < edge) continue;
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = y;
+      }
+    }
+    const glyph = measureGlyph((x, y) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : ink[y * w + x]!), x0, y0, x1, y1);
+    for (const cell of glyph.ink) hash = Math.imul(hash ^ cell, 16777619);
+    return [{
+      char,
+      advance: advances[i]!,
+      ink: glyph.ink,
+      cover: glyph.cover,
+      left: (left + glyph.left - CELL.left) / EM,
+      width: glyph.width / EM,
+      height: glyph.height / EM,
+      bottom: (top + glyph.bottom - CELL.baseline) / EM,
+    }];
+  });
+  return { letters, key: `${hash.toString()}:${advances.join()}` };
 }
 
-function scoreFontCandidate(
-  entry: FontCatalogEntry,
-  style: WordStyleReading,
-): { readonly candidate: FontMatchCandidate; readonly visualKey: string } {
-  const prior = priorFor(entry);
-  const weight = prior.fixedWeight ?? style.fontWeight;
-  const italic = style.isItalic && !prior.fixedWeight && entry.group !== 'handwriting';
-  const sig = measureFontSignature(entry, weight, italic, style.isAllCaps);
+/** Joined-up writing: long thin strokes instead of letters. */
+function isJoinedUp(glyphs: readonly InkShape[]): boolean {
+  let all = 0;
+  let joined = 0;
+  for (const { width, height, ink } of glyphs) {
+    all += width * height;
+    if (width > height * 2.2 && ink.reduce((sum, value) => sum + value, 0) < ink.length * 60) joined += width * height;
+  }
+  return joined > all / 2;
+}
 
-  // Weighted feature distance across all measured attributes (concavely curved serif signal separates serif >= 0.34 from sans < 0.12).
-  const styleSerifCurve = Math.pow(Math.max(0, Math.min(1, style.serifScore)), 0.72);
-  const sigSerifCurve = Math.pow(Math.max(0, Math.min(1, sig.serifScore)), 0.72);
-  const dSerif = Math.abs(sigSerifCurve - styleSerifCurve) * 3.3;
-  const dWeight = Math.abs(sig.weightRatio - style.weightRatio) * 10.5;
-  const dWidth = Math.abs(sig.widthRatio - style.widthRatio) * 4.2;
-  const dMono = Math.abs(sig.monoScore - style.monoScore) * (style.isMonospace ? 3.2 : 1.6);
-  const dHand = style.scriptScore >= 0.45
-    ? (sig.isHandwriting ? 0 : 2.2 * style.scriptScore)
-    : (sig.isHandwriting ? 2.4 : 0);
-  // Heavy display fonts shouldn't crowd out clean sans/serifs on normal body text.
-  const dDisplay = style.weightRatio < 0.21 && sig.isDisplay && prior.fixedWeight ? 1.5 : 0;
+/** The same reading along a line turned around the middle of its baseline. */
+function turnReading(style: WordStyleReading, by: number): WordStyleReading {
+  if (by === 0) return style;
+  const cos = Math.cos(by), sin = Math.sin(by);
+  const { x, y } = style.baselineCenter;
+  const turn = (at: Point): Point => ({ x: x + (at.x - x) * cos - (at.y - y) * sin, y: y + (at.x - x) * sin + (at.y - y) * cos });
+  const [topLeft, topRight, bottomRight, bottomLeft] = style.tightQuad;
+  return { ...style, angleRad: style.angleRad + by, tightQuad: [turn(topLeft), turn(topRight), turn(bottomRight), turn(bottomLeft)] };
+}
 
-  const distance = Math.hypot(dSerif, dWeight, dWidth, dMono, dHand, dDisplay);
-  return {
-    visualKey: sig.visualKey,
-    candidate: {
-      id: entry.id,
-      family: entry.family,
-      label: entry.label,
-      value: entry.value,
-      group: entry.group,
-      fontWeight: weight,
-      fontStretch: style.fontStretch,
-      italic,
-      distance,
-    },
+/** The color of the ink itself, which is `strength` times as far from the ground as the middle of the old strokes. */
+function fullInk({ inkHex, groundHex, inkReach }: WordStyleReading, strength: number): string {
+  const ink = hexToRgba(inkHex), ground = hexToRgba(groundHex);
+  const channel = (key: 'r' | 'g' | 'b') => {
+    const behind = srgbToLinearChannel(ground[key]);
+    return linearToSrgbChannel(behind + (srgbToLinearChannel(ink[key]) - behind) * Math.max(1, Math.min(inkReach, strength)));
   };
+  return rgbaToHex({ r: channel('r'), g: channel('g'), b: channel('b'), a: 1 });
 }
 
-function pickDistinctTopFonts(
-  scored: Array<{ readonly candidate: FontMatchCandidate; readonly visualKey: string }>,
-  limit: number,
-): FontMatchCandidate[] {
-  scored.sort((a, b) => a.candidate.distance - b.candidate.distance || a.candidate.label.localeCompare(b.candidate.label));
-  // Deduplicate entries that fall back to the exact same rendered face on this device so all choices differ visibly.
-  const picked: FontMatchCandidate[] = [];
-  const usedVisuals = new Set<string>();
-  for (const item of scored) {
-    if (usedVisuals.has(item.visualKey)) continue;
-    usedVisuals.add(item.visualKey);
-    picked.push(item.candidate);
-    if (picked.length >= limit) break;
+/** A font in one weight and slant, held against the old letters. */
+interface Try {
+  readonly option: FontOption;
+  readonly weight: number;
+  readonly italic: boolean;
+  readonly key: string;
+  readonly fit: FaceFit | null;
+  readonly miss: number;
+}
+
+/** The fonts whose letters explain the old ones best, nearest first, each in its best weight and slant. */
+export function rankNearestFonts(style: WordStyleReading, options: readonly FontOption[], limit = 4): FontMatches {
+  const page = new OffscreenCanvas(COLUMNS * CELL.w, Math.ceil(ALPHABET.length / COLUMNS) * CELL.h)
+    .getContext('2d', { willReadFrequently: true });
+  if (!page) return { fonts: [], allCaps: false, style };
+  const began = performance.now();
+  // As the app will draw them: a browser makes small letters heavier than the font has them, pale ones most of all.
+  page.fillStyle = style.inkHex;
+  page.textRendering = style.capHeightPx / CAPITAL > 90 ? 'geometricPrecision' : 'auto';
+  const joinedUp = isJoinedUp(style.glyphs);
+  // Drawing spreads ink over whole pixels and so does measuring it, here and for the fonts, whose letters are larger.
+  const soft = Math.sqrt(Math.max(0, (style.glyphSoftnessPx ** 2 + PIXEL_SOFTNESS ** 2) * (EM * CAPITAL / style.capHeightPx) ** 2 - 2 * PIXEL_SOFTNESS ** 2));
+
+  const hold = (option: FontOption, weights: readonly number[], slants: readonly boolean[]): Try[] => weights.flatMap((weight) => (
+    slants.map((italic) => {
+      const { letters, key } = drawFace(page, option.value, weight, italic, soft);
+      const fit = fitFace(style.glyphs, letters);
+      return { option, weight, italic, key, fit, miss: (fit?.miss ?? 1) + (joinedUp && !option.handwriting ? 1 : 0) };
+    })
+  ));
+  // Where a font draws two weights alike the first one stays.
+  const nearest = (tries: readonly Try[]): Try => tries.reduce((best, next) => (next.miss < best.miss - 1e-4 ? next : best));
+
+  const tried: Try[] = [];
+  for (const option of options) {
+    if (performance.now() - began > SEARCH_LIMIT_MS && tried.length >= limit) break;
+    tried.push(nearest(hold(option, [400, 700], [false, true])));
   }
-  return picked;
-}
-
-/**
- * Ranks the fonts the app offers against the measured properties of the old words
- * (stroke weight, serifs, width, monospace, handwriting) and returns the `limit` nearest distinct fonts.
- */
-export function rankNearestFonts(
-  style: WordStyleReading,
-  candidates: readonly FontCatalogEntry[] = availableAppFonts(),
-  limit = 4,
-): FontMatchCandidate[] {
-  const pool = selectFontsToProbe(style, candidates);
-  const scored = pool.map((entry) => scoreFontCandidate(entry, style));
-  return pickDistinctTopFonts(scored, limit);
-}
-
-/**
- * Non-blocking sibling of `rankNearestFonts`: pre-filters large local font catalogs and yields
- * between short main-thread slices so probing never freezes a 24 MP edit session.
- */
-export async function rankNearestFontsAsync(
-  style: WordStyleReading,
-  signal?: AbortSignal,
-  candidates: readonly FontCatalogEntry[] = availableAppFonts(),
-  limit = 4,
-): Promise<FontMatchCandidate[]> {
-  if (signal?.aborted) return [];
-  const pool = selectFontsToProbe(style, candidates);
-  const scored: Array<{ readonly candidate: FontMatchCandidate; readonly visualKey: string }> = [];
-  const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
-  let sliceStart = now();
-
-  for (let i = 0; i < pool.length; i += 1) {
-    if (signal?.aborted) return [];
-    scored.push(scoreFontCandidate(pool[i]!, style));
-    if (i + 1 < pool.length && now() - sliceStart >= FONT_SLICE_BUDGET_MS) {
-      await new Promise<void>((resolve) => {
-        globalThis.setTimeout(resolve, 0);
-      });
-      if (signal?.aborted) return [];
-      sliceStart = now();
-    }
+  const picked: Try[] = [];
+  for (const next of tried.sort((a, b) => a.miss - b.miss)) {
+    if (picked.length < limit && picked.every(({ key }) => key !== next.key)) picked.push(next);
   }
-  return pickDistinctTopFonts(scored, limit);
+  const best = picked.map((next) => nearest([next, ...hold(next.option, FINE_WEIGHTS, [next.italic])])).sort((a, b) => a.miss - b.miss);
+
+  const read = (fit: FaceFit | null | undefined) => (fit && fit.known > KNOWN_ENOUGH ? fit : null);
+  const line = read(best[0]?.fit);
+  const angle = style.angleRad + (line?.tiltRad ?? 0);
+  return {
+    fonts: best.map(({ option, weight, italic, fit }) => {
+      const { sizePx, baselineShiftPx, tracking } = read(fit) ?? { sizePx: style.capHeightPx / CAPITAL, baselineShiftPx: 0, tracking: 0 };
+      // Letters set a hair apart are letters set as the font has them.
+      return { ...option, fontWeight: weight, italic, sizePx, baselineShiftPx, tracking: Math.abs(tracking) < 0.03 ? 0 : tracking };
+    }),
+    allCaps: line?.allCaps ?? false,
+    // A sign this near to level is level.
+    style: turnReading({ ...style, inkHex: fullInk(style, line?.strength ?? 1) }, (Math.abs(angle) < 0.6 * Math.PI / 180 ? 0 : angle) - style.angleRad),
+  };
 }
