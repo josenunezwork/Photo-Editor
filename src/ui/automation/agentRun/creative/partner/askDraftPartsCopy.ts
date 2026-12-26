@@ -27,7 +27,6 @@ export const ASK_DRAFT_PARTS_COPY = Object.freeze({
   moreSaturated: 'More saturated',
   lessSaturated: 'Less saturated',
   blackAndWhite: 'Black and white',
-  selectiveColor: (range: string) => `Black and white (${range})`,
   clarity: 'Clarity',
   softer: 'Softer',
   shadows: 'Shadows',

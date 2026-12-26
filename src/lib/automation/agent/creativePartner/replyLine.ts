@@ -2,7 +2,7 @@ import { dimensionText, percentText, signedPercentText } from '@/lib/shell/copyF
 import { CAST_SMALL_TEMPERATURE, CAST_SMALL_TINT, complainsOfLostFocus, readColourCastRequest, type ColourCast } from './namedProblems';
 import { readWholeFrameLook } from './lightBackgroundProduct';
 import { repairAskSpellingV1, type AskSpellingRepairV1 } from './spellingRepair';
-import { COLOR_RANGES, readColorTreatment, selectiveColorKeptRange, type ColorRange } from './colorTreatments';
+import { COLOR_RANGES, readColorTreatment, type ColorRange } from './colorTreatments';
 import { describeColorFillLabelV1, describeRequestedFillV1, findSubjectBackdropV1, sizedProductFrameOnWhiteV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { DEFAULT_SHADOW_SOFTNESS_V1 } from './regions/contactShadowIntent';
 import { isSkyScopeFollowUpV1, readDraftScopeFollowUpV1, type DraftScopeRegionTargetV1 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
@@ -631,22 +631,6 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   if (colours.length > 0 || (split && !(named?.kind === 'recipe' && recipeMade) && !listed.some(item => item.reduction))) {
     const descriptions = listed.map(item => `${capitalise(item.words)}, ${amount(item.change)}`);
     const colourTarget = listed.length === 0 && !split ? target ?? undefined : undefined;
-    const afterColorRange = colours.length > 0
-      && colours.every(change => change.field.endsWith('SaturationPermille')
-        && change.scope.kind === colours[0]!.scope.kind
-        && (change.scope.kind === 'whole-photo' || colours[0]!.scope.kind === 'region' && change.scope.regionId === colours[0]!.scope.regionId))
-      && colours.some(change => change.to <= -900)
-      ? after.operations.find(op => op.kind === 'color-range'
-        && op.scope.kind === colours[0]!.scope.kind
-        && (op.scope.kind === 'whole-photo' || colours[0]!.scope.kind === 'region' && op.scope.regionId === colours[0]!.scope.regionId))
-      : undefined;
-    const kept = afterColorRange?.kind === 'color-range' ? selectiveColorKeptRange(afterColorRange) : null;
-    if (kept) {
-      // No comma: the draft bar's overflow formatter splits on commas into "…and N more".
-      descriptions.push(`Black and white with ${kept} kept`);
-      if (split) descriptions.push(copy.splitTone(split.to < 0, percentText(Math.abs(split.to) / 1000)));
-      return reply(descriptions.join('; '), colourTarget === undefined);
-    }
     for (const range of COLOR_RANGES) {
       const fields = colours.filter(change => change.field.startsWith(range));
       if (fields.length === 0) continue;
@@ -761,7 +745,7 @@ export function describeCreativeAssignmentHintV1(input: Readonly<{
   for (const clause of input.unserved) {
     if (clause.support === 'unsupported' && clause.operation?.kind === 'color-range') {
       const requested = readColorTreatment(clause.wording);
-      const range = requested?.keepRange ?? COLOR_RANGES.find(name => Object.keys(requested?.deltas ?? {}).some(field => field.startsWith(name)));
+      const range = COLOR_RANGES.find(name => Object.keys(requested?.deltas ?? {}).some(field => field.startsWith(name)));
       if (range) return hint('not-understood', copy.absentColor(range === 'yellows' ? 'yellow or orange' : range.slice(0, -1)));
     }
     if (clause.support === 'guided' && clause.operation?.kind === 'vignette') return hint('not-understood', copy.vignetteWholePhoto);
@@ -1164,11 +1148,6 @@ export function describeCreativeAssignmentGraphSummaryV1(
         if (op.amountPermille > 0) record(`recolored ${describeColorFillLabelV1(op.redByte, op.greenByte, op.blueByte, 0).toLowerCase()}`, 900 * (op.amountPermille / 1000));
         break;
       case 'color-range': {
-        const kept = selectiveColorKeptRange(op);
-        if (kept) {
-          record(`black and white with ${kept} kept`, 850);
-          break;
-        }
         let bestRange: ColorRange | null = null;
         let bestMag = 0;
         for (const range of COLOR_RANGES) {

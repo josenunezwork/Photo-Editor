@@ -15,40 +15,9 @@ const TARGETS: Readonly<Record<string, ColorRange>> = {
   grass: 'greens', leaves: 'greens', tree: 'greens', trees: 'greens', foliage: 'greens', plants: 'greens',
 };
 
-const SELECTIVE_COLOR_NAMES = '(reds?|oranges?|yellows?|greens?|cyans?|blues?|magentas?)';
-/** Selective-color clause shape held intact by the submission splitter (including common typos like "blak"). */
-export const SELECTIVE_COLOR_PHRASE_RE = new RegExp(
-  `\\b(?:blac?k\\s*(?:and|&)\\s*whi?te|b\\s*&\\s*w|monochrome|gr[ae]yscale)(?:,?\\s+(?:but|and|while|except)\\s+|\\s+)(?:keep(?:ing)?|leave|leaving|preserve|preserving)?(?: only)?\\s+(?:the\\s+)?${SELECTIVE_COLOR_NAMES}(?:\\s+in\\s+colou?r)?\\b`,
-  'giu',
-);
-const SELECTIVE_COLOR_RE = new RegExp(
-  `^(?:(?:make|turn) (?:it |this |the photo )?)?(?:black (?:and|&) white|b ?& ?w|monochrome|gr[ae]yscale)(?:,?\\s+(?:but|and|while|except)\\s+|\\s+)(?:keep(?:ing)?|leave|leaving|preserve|preserving)?(?: only)? (?:the )?${SELECTIVE_COLOR_NAMES}(?: in colou?r)?$|^(?:only keep|keep only) (?:the )?${SELECTIVE_COLOR_NAMES}(?: in colou?r)?$|^selective colou?r ${SELECTIVE_COLOR_NAMES}$`,
-  'u',
-);
-
-/** The single kept color range when every other range is desaturated to black and white, or null. */
-export function selectiveColorKeptRange(values: Readonly<Record<string, unknown>>): ColorRange | null {
-  const desat = COLOR_RANGES.filter(range => {
-    const saturation = values[`${range}SaturationPermille`];
-    return typeof saturation === 'number' && Number.isFinite(saturation) && saturation <= -900;
-  });
-  return desat.length === COLOR_RANGES.length - 1 ? COLOR_RANGES.find(range => !desat.includes(range)) ?? null : null;
-}
-
 /** Whole phrases map colours, never object boundaries or a selection. */
-export function readColorTreatment(text: string): Readonly<{ kind: 'color-range' | 'split-tone'; deltas: Readonly<Record<string, number>>; keepRange?: ColorRange }> | null {
+export function readColorTreatment(text: string): Readonly<{ kind: 'color-range' | 'split-tone'; deltas: Readonly<Record<string, number>> }> | null {
   let words = stripConversationalEdgesV1(repairAskSpellingV1(text).text);
-  const selective = SELECTIVE_COLOR_RE.exec(words);
-  if (selective) {
-    const kept = TARGETS[(selective[1] ?? selective[2] ?? selective[3])!];
-    if (kept) {
-      const deltas: Record<string, number> = {};
-      for (const range of COLOR_RANGES) {
-        deltas[`${range}SaturationPermille`] = range === kept ? 0 : -1000;
-      }
-      return { kind: 'color-range', deltas, keepRange: kept };
-    }
-  }
   const small = /\b(?:slightly|a little|a bit)\b/u.test(words);
   words = words.replace(/\b(?:slightly|a little|a bit) /gu, '').replace(/ (?:slightly|a little|a bit)$/u, '');
   const amount = small ? 80 : 250;

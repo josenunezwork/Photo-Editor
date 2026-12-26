@@ -1,8 +1,0 @@
-{
-  "lane": "mb-u5-walks",
-  "files": [
-    "src/lib/automation/agent/creativePartner/colorTreatments.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "The tone part reads only COLOR_RANGES (treatmentMapping.ts) and COLOR_FIELDS (assignmentValidation.ts) from this file, and both are unchanged. The change adds a reading of Ask's words (\"black and white but keep the red\") to readColorTreatment, one pattern and one helper; only Ask's interpreter, its reply line and its list of draft parts import those. No saved Look, role method or recorded automation reads words through this file."
-}
