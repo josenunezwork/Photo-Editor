@@ -1,15 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { publishPointMove, tiePointMove } from '@/lib/document/canvasPointMoves';
 import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import type { Command } from '@/state/history';
 
 import {
   beforeAfterSourcesSatisfy,
-  isFrameAlreadyAligned,
   type CapturedBeforeAfterSources,
 } from './beforeAfterSources';
+import { keepsLayerPixels } from './historyStates';
 import { buildLayerStageDocuments } from './movingPictureSources';
 
 describe('buildLayerStageDocuments', () => {
@@ -88,29 +87,16 @@ describe('beforeAfterSources guards', () => {
     expect(beforeAfterSourcesSatisfy(filmCache, 1920, true)).toBe(true);
   });
 
-  it('does not bypass alignment when a later History step flips or turns a same-size document', () => {
-    const doc = createDocument({
-      name: 'flip-test',
-      width: 1000,
-      height: 800,
-      layers: [createRasterLayer({ name: 'Photo', width: 1000, height: 800 })],
-    });
-    const plainCmd: Command = { label: 'Adjust', do: () => undefined, undo: () => undefined };
-    const flipCmd: Command = { label: 'Flip Horizontal', do: () => undefined, undo: () => undefined };
+  it('walks past a mask, but not past a merge or a flattened effect, whose old pixels are gone', () => {
+    const photo = createRasterLayer({ name: 'Photo', width: 1000, height: 800 });
+    const top = createRasterLayer({ name: 'Top', width: 1000, height: 800 });
+    const withLayers = (layers: typeof photo[]) => ({ ...createDocument({ name: 'steps', width: 1000, height: 800, layers }), id: 'steps' });
+    const step: Command = { label: 'Step', do: () => undefined, undo: () => undefined };
 
-    publishPointMove(
-      {
-        expectedDocument: doc,
-        outputSize: { w: 1000, h: 800 },
-        mapPoint: ({ x, y }) => ({ x: 1000 - x, y }),
-        operation: { kind: 'flip-horizontal' },
-        resourceEntries: [],
-      },
-      () => { tiePointMove(flipCmd); },
-    );
-
-    const size = { w: 1000, h: 800 };
-    expect(isFrameAlreadyAligned({ width: 500, height: 400 }, size, size, [plainCmd], 500, 400)).toBe(true);
-    expect(isFrameAlreadyAligned({ width: 500, height: 400 }, size, size, [plainCmd, flipCmd], 500, 400)).toBe(false);
+    expect(keepsLayerPixels(step, withLayers([photo]), withLayers([{ ...photo, hasMask: true }, top]))).toBe(true);
+    expect(keepsLayerPixels(step, withLayers([{ ...photo, hasMask: true }]), withLayers([photo]))).toBe(false);
+    expect(keepsLayerPixels(step, withLayers([photo, top]), withLayers([photo]))).toBe(false);
+    const effect = { id: 'e', type: 'exposure', enabled: true, opacity: 1, params: {} } as never;
+    expect(keepsLayerPixels({ ...step, rasterizedAdjustments: [effect] }, withLayers([photo]), withLayers([photo]))).toBe(false);
   });
 });

@@ -12,9 +12,9 @@ import type { RgbaFrame } from '@/lib/movingPicture/frameRenderer';
 import { detectMainSubjectFocus } from '@/lib/movingPicture/mainSubjectFocus';
 import type { FocalPoint } from '@/lib/movingPicture/movingPicturePlan';
 import type { Document } from '@/model/Document';
-import { historyCommandDocumentSnapshots } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 
+import { captureHistoryStates, HISTORY_START, historyStepIndices } from './historyStates';
 import {
   buildLayerStageDocuments,
   captureBeforeFrame,
@@ -23,7 +23,6 @@ import {
   sampleToRgbaFrame,
 } from './movingPictureSources';
 
-const MAX_HISTORY_READBACKS = 16;
 const MIN_VISIBLE_BEFORE_AFTER_DIFF = 0.004;
 
 export type BeforeAfterStepSource = 'history' | 'layers' | 'none';
@@ -65,24 +64,6 @@ interface TaggedRgbaFrame extends RgbaFrame {
   readonly sourceIndex: number | null;
 }
 
-/** Whether a historical frame is already aligned with the final document and needs no resampling. */
-export function isFrameAlreadyAligned(
-  frame: { readonly width: number; readonly height: number },
-  fromDoc: { readonly w: number; readonly h: number },
-  toDoc: { readonly w: number; readonly h: number },
-  laterCommands: readonly Command[],
-  targetW: number,
-  targetH: number,
-): boolean {
-  return (
-    frame.width === targetW
-    && frame.height === targetH
-    && fromDoc.w === toDoc.w
-    && fromDoc.h === toDoc.h
-    && laterCommands.every((cmd) => canvasPointMoveOf(cmd) === null)
-  );
-}
-
 /**
  * Places a historical frame captured at an earlier document state (before crop, turn, flip, or resize)
  * into the final document's `(targetW, targetH)` coordinate frame using the same placement math.
@@ -95,7 +76,8 @@ export function alignFrameToTarget(
   targetW: number,
   targetH: number,
 ): RgbaFrame {
-  if (isFrameAlreadyAligned(frame, fromDoc, toDoc, laterCommands, targetW, targetH)) {
+  if (frame.width === targetW && frame.height === targetH && fromDoc.w === toDoc.w && fromDoc.h === toDoc.h
+    && laterCommands.every((command) => canvasPointMoveOf(command) === null)) {
     return frame;
   }
   const srcCanvas = new OffscreenCanvas(frame.width, frame.height);
@@ -139,48 +121,6 @@ export function alignFrameToTarget(
     dstCanvas.width = 0;
     dstCanvas.height = 0;
   }
-}
-
-interface HistorySnapshotCandidate {
-  readonly commandIndex: number;
-  readonly snapshot: Document;
-}
-
-/**
- * Extracts visually distinct `Document` checkpoints from the undo stack without mutating
- * the open document or History. Subsamples evenly if History has more than `MAX_HISTORY_READBACKS`
- * checkpoints so GPU readback stays quick even on long sessions.
- */
-export function collectHistoryStepSnapshots(
-  document: Document,
-  undoStack: readonly Command[],
-): readonly HistorySnapshotCandidate[] {
-  const candidates: HistorySnapshotCandidate[] = [];
-  let prevLayers: Document['layers'] | null = null;
-  let prevW = -1;
-  let prevH = -1;
-
-  for (let i = 0; i < undoStack.length; i += 1) {
-    const snap = historyCommandDocumentSnapshots(undoStack[i]!)?.after;
-    if (!snap) continue;
-    // Selection-only or active-layer changes keep the exact same layers reference and size.
-    if (snap.layers === prevLayers && snap.width === prevW && snap.height === prevH) continue;
-    prevLayers = snap.layers;
-    prevW = snap.width;
-    prevH = snap.height;
-    // The final document state is already captured as `after`.
-    if (snap.layers === document.layers && snap.width === document.width && snap.height === document.height) continue;
-    candidates.push({ commandIndex: i, snapshot: snap });
-  }
-
-  if (candidates.length <= MAX_HISTORY_READBACKS) return candidates;
-  const sampled: HistorySnapshotCandidate[] = [];
-  for (let s = 0; s < MAX_HISTORY_READBACKS; s += 1) {
-    const idx = Math.round((s * (candidates.length - 1)) / (MAX_HISTORY_READBACKS - 1));
-    const entry = candidates[idx];
-    if (entry && sampled[sampled.length - 1] !== entry) sampled.push(entry);
-  }
-  return sampled;
 }
 
 /** Whether a cached capture is sharp enough and includes step frames when Film needs them. */
@@ -243,30 +183,28 @@ export async function captureBeforeAfterSources(params: {
 
   const stageDocs = buildLayerStageDocuments(doc);
 
+  const captureStates = (wanted: readonly number[]) => captureHistoryStates({
+    compositor,
+    document: doc,
+    undoStack,
+    wanted,
+    maxEdge,
+    align: (frame, from, laterCommands) => alignFrameToTarget(
+      frame, { w: from.width, h: from.height }, { w: doc.width, h: doc.height }, laterCommands, after.width, after.height,
+    ),
+    signal,
+  });
+
   let before: RgbaFrame | null = canReuseExisting ? existing.before : null;
   if (!canReuseExisting) {
     before = await captureBeforeFrame(compositor, doc, undoStack, after.width, after.height, maxEdge, stageDocs, signal);
     if (signal.aborted) return null;
 
-    // For documents started from a blank canvas (e.g. a poster), use the earliest History preimage.
+    // For documents started from a blank canvas (e.g. a poster), Before is where History starts.
     if (!before && undoStack.length > 0) {
-      for (let i = 0; i < undoStack.length; i += 1) {
-        const preimage = historyCommandDocumentSnapshots(undoStack[i]!)?.before;
-        if (!preimage) continue;
-        const sample = await readSample(compositor, { ...preimage, selection: null }, maxEdge, signal);
-        if (signal.aborted) return null;
-        if (sample) {
-          before = alignFrameToTarget(
-            sampleToRgbaFrame(sample),
-            { w: preimage.width, h: preimage.height },
-            { w: doc.width, h: doc.height },
-            undoStack.slice(i),
-            after.width,
-            after.height,
-          );
-          break;
-        }
-      }
+      const states = await captureStates([HISTORY_START]);
+      if (!states) return null;
+      before = states.get(HISTORY_START) ?? null;
     }
   }
 
@@ -304,24 +242,9 @@ export async function captureBeforeAfterSources(params: {
     if (stepPlan) {
       // Export pass: only read back the exact <=8 checkpoints already chosen during the 960 px preview pass.
       if (stepPlan.source === 'history') {
-        const middle: RgbaFrame[] = [];
-        for (const commandIndex of stepPlan.commandIndices) {
-          if (signal.aborted) return null;
-          const cmd = undoStack[commandIndex];
-          const snap = cmd ? historyCommandDocumentSnapshots(cmd)?.after : null;
-          if (!snap) continue;
-          const sample = await readSample(compositor, { ...snap, selection: null }, maxEdge, signal);
-          if (signal.aborted) return null;
-          if (!sample) continue;
-          middle.push(alignFrameToTarget(
-            sampleToRgbaFrame(sample),
-            { w: snap.width, h: snap.height },
-            { w: doc.width, h: doc.height },
-            undoStack.slice(commandIndex + 1),
-            after.width,
-            after.height,
-          ));
-        }
+        const states = await captureStates(stepPlan.commandIndices);
+        if (!states) return null;
+        const middle = stepPlan.commandIndices.flatMap((index) => states.get(index) ?? []);
         steps = [before, ...middle, after];
         stepDeltas = middle.length === stepPlan.commandIndices.length && stepPlan.deltas.length === steps.length - 1
           ? stepPlan.deltas
@@ -383,22 +306,13 @@ export async function captureBeforeAfterSources(params: {
       );
 
       if (hasHistory) {
-        const historyCandidates = collectHistoryStepSnapshots(doc, undoStack);
+        const indices = historyStepIndices(undoStack);
+        const states = await captureStates(indices);
+        if (!states) return null;
         const capturedHistory: TaggedRgbaFrame[] = [{ ...before, sourceIndex: null }];
-        for (const candidate of historyCandidates) {
-          if (signal.aborted) return null;
-          const sample = await readSample(compositor, { ...candidate.snapshot, selection: null }, maxEdge, signal);
-          if (signal.aborted) return null;
-          if (!sample) continue;
-          const aligned = alignFrameToTarget(
-            sampleToRgbaFrame(sample),
-            { w: candidate.snapshot.width, h: candidate.snapshot.height },
-            { w: doc.width, h: doc.height },
-            undoStack.slice(candidate.commandIndex + 1),
-            after.width,
-            after.height,
-          );
-          capturedHistory.push({ ...aligned, sourceIndex: candidate.commandIndex });
+        for (const index of indices) {
+          const frame = states.get(index);
+          if (frame) capturedHistory.push({ ...frame, sourceIndex: index });
         }
         capturedHistory.push({ ...after, sourceIndex: null });
 
