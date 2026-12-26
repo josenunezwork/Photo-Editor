@@ -14,7 +14,7 @@ still change every part of it. There are ready styles for layers and for text as
 ![Small pictures of a breakfast table, each with another look; the pointer rests on Cool Cinematic, and the big photo shows it](../screenshots/looks-grid.webp)
 
 Click another picture and it takes the place of the first. Click the same one again and it comes off. Your own adjustments
-stay as they are.
+stay as they are. With adjustment layers over the photo, the look goes on top of them, in a layer of its own.
 
 A look is nothing but [adjustments](adjustments.md). The button beside **Strength** shows the ones inside, so you can turn one
 down, hide it or delete it. With something selected, the look changes only that part.
