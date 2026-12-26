@@ -56,8 +56,7 @@ import { ViewOptions } from './ViewOptions';
 import { GradientShapeGlyph, LayerColorSwatch, VectorPaintSwatch } from './OptionPieces';
 import { createOneStepLayerEdit, type OneStepLayerEdit } from './oneStepLayerEdit';
 import { useActivePenDraft } from '@/lib/text/activePenDraft';
-import { TextBendOption } from './TextBendOption';
-import { LazyTextBendHandle } from '@/ui/canvas/overlay/lazyTextBendHandle';
+import { TextBendHandle, TextBendOption } from './TextBendOption';
 import { useNextShapeLook } from './useNextShapeLook';
 import { CloneSourceArmToggle, CloneSourceStatus } from './CloneSourceControls';
 import { CropFrameActions, GlyphAction, GlyphSegment, MoveAutoSelectControl, OptionSwitchButton, SubjectSelectActions } from './OptionGlyphControls';
@@ -1527,7 +1526,11 @@ export function ToolOptionsBar() {
       ref={optionsBarRef}
     >
       <PhotoOnItsWay place="options" />
-      {activeTool === 'text' && selectedTextLayer ? <LazyTextBendHandle key={selectedTextLayer.id} layerId={selectedTextLayer.id} runEdit={(edit) => inlineTextDraftAdmission(actions).runEdit(edit)} /> : null}
+      {activeTool === 'text' && selectedTextLayer ? (
+        <Suspense fallback={null}>
+          <TextBendHandle key={selectedTextLayer.id} layerId={selectedTextLayer.id} runEdit={(edit) => inlineTextDraftAdmission(actions).runEdit(edit)} />
+        </Suspense>
+      ) : null}
       {/* Horizontal scrolling stays as the last resort for a phone-width bar
           whose fixed groups alone do not fit; it has no buttons of its own. */}
       <div

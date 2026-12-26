@@ -1,11 +1,14 @@
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown } from 'lucide-react';
-import { lazy, Suspense, useState } from 'react';
+import { Suspense, useState } from 'react';
 import { isTextBendActive, type TextBend, type TextBendStyle } from '@/model/Layer';
+import { retryableSurface } from './LazySurfaceBoundary';
 import { GHOST_OPTION_BUTTON_CLASS } from './toolOptionsBarCopy';
 
-// The menu loads when it first opens: the options row is start-up code and most texts stay straight.
-const TextBendMenu = lazy(async () => ({ default: (await import('./TextBendMenu')).TextBendMenu }));
+// Loaded when first needed: the options row is start-up code and most texts stay straight.
+const TextBendMenu = retryableSurface(async () => ({ default: (await import('./TextBendMenu')).TextBendMenu }), 'Bend', 'inline');
+/** The grip on the photo for the text layer that the Text tool is on. */
+export const TextBendHandle = retryableSurface(async () => ({ default: (await import('@/ui/canvas/overlay/TextBendHandle')).TextBendHandle }), 'Bend', 'corner');
 
 /**
  * The Text tool's Bend button for the selected text layer or open text draft; its menu holds the ways and slider, or
