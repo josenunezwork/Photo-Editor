@@ -6,10 +6,6 @@ import { layerTypeLabel } from '@/lib/layer/layerMeta';
 import { textFontLabel } from '@/lib/text/textOptions';
 import { HEAL_AUTOMATIC_MAX_DIAMETER } from '@/lib/shell/healReadout';
 import { altKeyLabel, cloneSourceRoutesBrief } from '@/lib/shell/cloneSourceRoutes';
-import { rasterizeVectorLayerDisabledReason } from '@/lib/shell/adjustPanelState';
-import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
-import { type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
-import { vectorSelectionSummary } from '@/lib/vector/vectorAnchorEdit';
 import { dimensionText, gridText, shortenName } from './copyFormat';
 import { altKeyName, SHORTCUTS, shortcutGlyphLabel } from './shortcutLabels';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN } from './toolSizeLimits';
@@ -65,10 +61,6 @@ type GeometryGuideLayer = {
   text?: Layer['text'];
   vector?: Layer['vector'];
 };
-type DirectSelectGuideLayer = Pick<Layer, 'locked' | 'name' | 'vector'>;
-
-/** Direct Selection's one job, and the head of its guide pill. */
-const DIRECT_SELECT_ACTION = 'Edit anchors';
 
 export interface PaintToolFixedBehavior {
   label: string;
@@ -1066,41 +1058,5 @@ export function vectorFillSwitchMeta(): ToolSwitchOptionMeta {
 
 export function vectorStrokeSwitchMeta(): ToolSwitchOptionMeta {
   return { label: 'Stroke', tooltip: 'Outline the next shape or path' };
-}
-
-/**
- * Direct Selection's guide pill — the tool's only statement of its precondition.
- *
- * Every other tool with a real gesture ships a pill; this one fell through the
- * hand-maintained exclusion list into the bare "Ready" fallback, which is a dead
- * end because every refusal downstream is silent: pointer-down returns without
- * feedback when the active layer has no vector content, the arrow-key nudge
- * returns the same way, and the canvas draws no overlay.
- *
- * Modelled on `geometryToolGuideText`: action, then either the reason it cannot
- * act or the live state it is acting on. Every sentence is one the Inspector's
- * vector gates already ship.
- */
-export function directSelectToolGuideText(
-  layer: DirectSelectGuideLayer | null,
-  selection: VectorAnchorRef | null,
-): string {
-  const content = layer?.vector ?? null;
-
-  if (!layer || !content || layer.locked) {
-    // `rasterizeVectorLayerDisabledReason`, not `vectorSectionDisabledReason`:
-    // the latter's locked sentence is about editing fill and stroke, which is
-    // not what this tool does. Both are non-null for exactly this shape.
-    const reason = rasterizeVectorLayerDisabledReason(layer);
-
-    return reason === null ? DIRECT_SELECT_ACTION : DIRECT_SELECT_ACTION + ' · ' + reason;
-  }
-
-  return [
-    DIRECT_SELECT_ACTION,
-    vectorLayerKindLabel(content),
-    shortenName(layer.name),
-    vectorSelectionSummary(content, selection),
-  ].join(' · ');
 }
 

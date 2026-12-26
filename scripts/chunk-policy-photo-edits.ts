@@ -122,13 +122,25 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // The Canvas Size window (`menu-rare-canvas-dialogs`), Another Size and a recorded crop read it.
   'menu-rare-canvas-frame': ['src/lib/document/canvasFrame.ts'],
-  // Reads a photo file of any kind, and draws its small picture: Combine Group Photos and Clean Up a Page.
-  'menu-rare-browser-photo': ['src/ui/dialogs/prepareBrowserPhotoFile.ts'],
   // Image ▸ Choose by Eye: its window and what makes the versions.
   'menu-rare-choose-by-eye': [
     'src/ui/canvas/choose-by-eye-lazy/ChooseByEyeDialog.tsx',
     'src/ui/canvas/choose-by-eye-lazy/chooseByEyeCopy.ts',
     'src/ui/canvas/choose-by-eye-lazy/chooseByEyeMath.ts',
+  ],
+  // Choosing the photos and opening the result, for Combine Group Photos and Join into a Panorama. Clean Up a Page reads
+  // its further pages with it.
+  'menu-rare-multi-photo-shared': [
+    'src/ui/dialogs/MultiPhotoPickStage.tsx',
+    'src/ui/dialogs/multiPhotoDocument.ts',
+  ],
+  // File ▸ Join into a Panorama: its window, and the host of its worker.
+  'menu-rare-panorama': [
+    'src/lib/panorama/panoramaProtocol.ts',
+    'src/lib/panorama/panoramaWorkerClient.ts',
+    'src/ui/dialogs/PanoramaDialog.tsx',
+    'src/ui/dialogs/panoramaCopy.ts',
+    'src/ui/dialogs/panoramaDocument.ts',
   ],
   // Edit ▸ Combine Group Photos: its window, and the host of its worker.
   'menu-rare-combine-group': [
@@ -229,6 +241,36 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // What the reviews of the Adjust panel (Blend If, Channel Mixer, colors, gradient ramps, reused settings) have in common.
   'menu-rare-adjust-reviews': ['src/ui/panels/adjust/propertiesReviewPresentation.ts'],
+  // What a selected shape or path shows in the Adjust panel, and Direct Selection's options. The options bar fetches them
+  // with the Shape and Pen tools, before there is a shape to select.
+  'menu-rare-vector-edit': [
+    'src/lib/vector/vectorAnchorEdit.ts',
+    'src/lib/vector/vectorPanelOptions.ts',
+    'src/ui/icons/glyphs/strokeStyle.ts',
+    'src/ui/layout/DirectSelectOptions.tsx',
+    'src/ui/layout/VectorAnchorGeometryHost.tsx',
+    'src/ui/layout/directSelectOptionsCopy.ts',
+    'src/ui/layout/useVectorAnchorGeometryWorkflow.ts',
+    'src/ui/layout/vectorAnchorGeometryCopy.ts',
+    'src/ui/panels/adjust/VectorSection.tsx',
+    'src/ui/panels/adjust/VectorShapeStyleSection.tsx',
+    'src/ui/panels/adjust/VectorStyleControls.tsx',
+    'src/ui/panels/adjust/useVectorStyleTarget.ts',
+    'src/ui/panels/adjust/vectorSectionCopy.ts',
+    'src/ui/panels/adjust/vectorStepGesture.ts',
+  ],
+  // The small map of the photo: the Navigator panel, and the card over the canvas.
+  'menu-rare-navigator': [
+    'src/lib/shell/navigatorPanelView.ts',
+    'src/lib/shell/zoomSlider.ts',
+    'src/ui/canvas/overlay/CanvasNavigatorCard.tsx',
+    'src/ui/panels/NavigatorMap.tsx',
+    'src/ui/panels/NavigatorPanel.tsx',
+    'src/ui/panels/NavigatorViewMemory.tsx',
+    'src/ui/panels/navigatorViewMemoryCopy.ts',
+    'src/ui/panels/navigatorViewMemoryModel.ts',
+    'src/ui/panels/useNavigatorViewMemory.ts',
+  ],
   // Compare: the photo as it was opened, and the even pixels every comparison is drawn with.
   'menu-rare-opened-photo': [
     'src/lib/effect/openedPhotoPlacement.ts',

@@ -42,3 +42,10 @@ export function drawShown(canvas: HTMLCanvasElement | null, picture: HTMLCanvasE
   canvas.height = Math.max(1, Math.round((picture.height * width) / picture.width));
   context.drawImage(from, 0, 0, canvas.width, canvas.height);
 }
+
+/** A page's small picture in the list of pages, 40 pixels high there. */
+export function thumbnailOf(page: RgbaImage): string {
+  const small = document.createElement('canvas');
+  drawShown(small, canvasOf(page), (40 * page.width) / Math.max(page.width, page.height));
+  return small.toDataURL('image/png');
+}

@@ -12,7 +12,7 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import type { Document as EditorDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { prepareBrowserPhotoFile, rgbaToDataUrl } from '@/ui/dialogs/prepareBrowserPhotoFile';
+import { PHOTO_ACCEPT, preparePhotoFile } from '@/ui/dialogs/multiPhotoDocument';
 import { useDialogVisit } from '@/ui/dialogs/useDialogVisit';
 import { Dialog, ToggleGroup } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -23,11 +23,10 @@ import { CLEAN_PAGE_COPY as COPY } from './cleanPageCopy';
 import { CleanPageCornerStage } from './CleanPageCornerStage';
 import { CleanPagePreviewPane, type ActualCropViewport } from './CleanPagePreviewPane';
 import { CleanPageStrip, type CleanPageStripItem } from './CleanPageStrip';
+import { thumbnailOf } from './previewStage';
 
 const WIDTH_CLASS = 'w-[min(1040px,calc(100vw-24px))]';
-const PHOTO_ACCEPT = 'image/*,.avif,.heic,.heif,.hif,.tif,.tiff';
 const PROGRESS_DELAY_MS = 1000;
-const THUMB_MAX_EDGE = 120;
 
 /** The paper most printers hold where this browser's language is spoken. */
 const usualSheet = (): PdfSheet => /-(US|CA|MX|PH|CL|CO)$/i.test(navigator.language) ? 'letter' : 'a4';
@@ -197,7 +196,7 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
           shape: loaded.shape,
           mode: loaded.suggestedMode,
           previewOut: loaded.previewOut,
-          thumbUrl: rgbaToDataUrl(loaded.previewOut.data, loaded.previewOut.width, loaded.previewOut.height, THUMB_MAX_EDGE),
+          thumbUrl: thumbnailOf(loaded.previewOut),
         };
         setPages([entry]);
         setActivePageId(entry.id);
@@ -239,7 +238,7 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
       .renderPreview(job.pageId, job.corners, job.mode, maxEdge)
       .then((rendered) => {
         if (!mountedRef.current) return;
-        const thumbUrl = rgbaToDataUrl(rendered.image.data, rendered.image.width, rendered.image.height, THUMB_MAX_EDGE);
+        const thumbUrl = thumbnailOf(rendered.image);
         setPages((prev) => prev.map((entry) => (
           entry.id === rendered.pageId
             ? { ...entry, shape: rendered.shape, previewOut: rendered.image, thumbUrl }
@@ -342,7 +341,7 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
         if (controller.signal.aborted) return;
         updateBusyProgress(i / files.length, COPY.addingPages(i + 1, files.length));
         const rawFile = files[i]!;
-        const decodable = await prepareBrowserPhotoFile(rawFile, controller.signal);
+        const { file: decodable } = await preparePhotoFile(rawFile, controller.signal);
         if (controller.signal.aborted) return;
         const pageId = `page-${(nextPageNumRef.current++).toString()}`;
         const loaded = await ensureClient().loadFile(
@@ -364,7 +363,7 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
           shape: loaded.shape,
           mode: loaded.suggestedMode,
           previewOut: loaded.previewOut,
-          thumbUrl: rgbaToDataUrl(loaded.previewOut.data, loaded.previewOut.width, loaded.previewOut.height, THUMB_MAX_EDGE),
+          thumbUrl: thumbnailOf(loaded.previewOut),
         });
       }
       if (added.length > 0 && mountedRef.current) {
