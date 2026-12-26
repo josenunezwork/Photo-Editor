@@ -125,13 +125,14 @@ export function closeSurface(surface: DecodedImageSurface): void {
   if (typeof ImageBitmap !== 'undefined' && surface.bitmap instanceof ImageBitmap) surface.bitmap.close();
 }
 
+export function putSurface(compositor: Compositor, layerId: string, { bitmap, pixels }: DecodedImageSurface): void {
+  if (pixels) compositor.uploadPixelsToLayer(layerId, pixels.width, pixels.height, pixels.data);
+  else compositor.uploadImageToLayer(layerId, bitmap);
+}
+
 export function uploadSurface(compositor: Compositor, layerId: string, surface: DecodedImageSurface): void {
   try {
-    if (surface.pixels) {
-      compositor.uploadPixelsToLayer(layerId, surface.pixels.width, surface.pixels.height, surface.pixels.data);
-    } else {
-      compositor.uploadImageToLayer(layerId, surface.bitmap);
-    }
+    putSurface(compositor, layerId, surface);
   } finally {
     closeSurface(surface);
   }

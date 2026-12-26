@@ -17,7 +17,7 @@ import { peekPublishedCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { openFailureReason } from '@/ui/canvas/hooks/documentOpenFailure';
 import { OPEN_BATCH_NOTICE_POLICY, openBatchFailureMessage, type OpenBatchFailure } from '@/ui/canvas/hooks/openImportCopy';
 
-import { closeSurface, onOwnTask, registerCollagePhotoSource, tellUnreadable, uploadSurface, withCollageDecoder } from './collagePhotoUpgrade';
+import { closeSurface, onOwnTask, putSurface, registerCollagePhotoSource, tellUnreadable, uploadSurface, withCollageDecoder } from './collagePhotoUpgrade';
 
 export interface CollageSlotInput {
   readonly file: File;
@@ -38,8 +38,6 @@ export interface PopulateCollageOptions {
 }
 
 const PREVIEW_EDGE = 384;
-
-const yieldTick = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0); });
 
 function layerNameFromFile(file: File): string {
   return file.name.replace(/\.[^.]+$/u, '') || 'Photo';
@@ -104,6 +102,17 @@ function waitUntilCollageActive(
     signal?.addEventListener('abort', onAbort, { once: true });
     check();
   });
+}
+
+/** A photo whose small picture, or for HEIC and RAW the sharp one, is ready for its frame. */
+interface Arrival {
+  readonly slot: CollageSlotInput;
+  readonly frame: Layer;
+  readonly cell: RectShape;
+  readonly natural: Size;
+  readonly surface: DecodedImageSurface;
+  readonly target: Size;
+  readonly sharp: boolean;
 }
 
 interface PlacedSlot {
@@ -222,188 +231,115 @@ async function runCollagePopulation({
     );
   };
 
+  const arrived: Arrival[] = [];
+  let placing: Promise<void> | null = null;
+  const isOver = () => signal?.aborted || !findCollageDocument(documentId) || collageWasUndone(documentId, coalesceKey, frameIds);
+
+  /** Puts every small picture that has arrived into its frame at once: one History step, one drawing of the window. */
+  const commitArrived = (): 'done' | 'retry' => {
+    const { commitDocumentChange, document: before, history } = useEditorStore.getState();
+    const live = compositorRef.current;
+    const { busy, transitioning } = useDocumentTabsStore.getState();
+    if (isOver()) { for (const { surface } of arrived.splice(0)) closeSurface(surface); return 'done'; }
+    if (before?.id !== documentId || transitioning || busy || !live || live.isContextLost()) return 'retry';
+    let after = before;
+    const placed: { readonly arrival: Arrival; readonly layerId: string }[] = [];
+    for (const arrival of arrived.splice(0)) {
+      const { cell, frame, sharp, slot, surface, target } = arrival;
+      const at = after.layers.findIndex((entry) => entry.id === frame.id);
+      if (at < 0) { closeSurface(surface); continue; }
+      const { offset, size } = coveringPlacement(target, cell, slot.focus ?? undefined);
+      const layer = createRasterLayer({
+        name: layerNameFromFile(slot.file), width: size.w, height: size.h, sourceSize: target, offset, parentId: frame.parentId, clipToBelow: true,
+      });
+      const withPhoto = replaceLayers(after, [...after.layers.slice(0, at + 1), layer, ...after.layers.slice(at + 1)], frame === frames[0] ? layer.id : after.activeLayerId);
+      try {
+        if (!admitDocumentByteGrowth({ beforeDocument: before, afterDocument: withPhoto, historyBytes: history.estimatedMemoryBytes, history }).admitted) {
+          throw new Error('There is no room for this photo.');
+        }
+        if (sharp) putSurface(live, layer.id, surface);
+        else live.uploadScaledImageToLayer(layer.id, surface.bitmap, target.w, target.h);
+      } catch {
+        live.disposeLayerResource(layer.id);
+        closeSurface(surface);
+        failures.push({ name: slot.file.name, reason: 'too-large' });
+        continue;
+      }
+      after = withPhoto;
+      placed.push({ arrival, layerId: layer.id });
+    }
+    if (placed.length === 0) return 'done';
+    try {
+      forgetFullResolutionUpgrade(documentId);
+      commitDocumentChange('Create collage', before, after, history.undoStack.at(-1)?.coalesceKey === coalesceKey
+        ? { consumesFreshCanvas: true, coalesceKey, undoDocument: startDocument } : undefined);
+    } catch {
+      // A tab change took hold of the document first.
+      for (const { layerId } of placed) live.disposeLayerResource(layerId);
+      arrived.unshift(...placed.map(({ arrival }) => arrival));
+      return 'retry';
+    } finally {
+      registerPendingFullResolutionUpgrade(documentId, everySharp);
+    }
+    for (const { arrival: { cell, natural, sharp, slot, surface, target }, layerId } of placed) {
+      closeSurface(surface);
+      if (!sharp) queueSharpUpgrade({ slot, layerId, cell, natural });
+      else if (natural.w > target.w || natural.h > target.h) {
+        registerCollagePhotoSource({
+          documentId, layerId, file: slot.file, name: slot.file.name, natural, decoded: target, sourceRevision: live.getSourceRevision(layerId),
+        }, upgradePorts);
+      }
+    }
+    return 'done';
+  };
+
+  const placeArrived = async (): Promise<void> => {
+    let tries = 0;
+    while (arrived.length > 0) {
+      if (!await waitUntilCollageActive(documentId, coalesceKey, frameIds, signal) || tries > 200) {
+        for (const { slot, surface } of arrived.splice(0)) {
+          closeSurface(surface);
+          if (!isOver()) failures.push({ name: slot.file.name, reason: 'damaged' });
+        }
+      } else if (await onOwnTask(commitArrived) === 'retry') {
+        tries += 1;
+        await new Promise((resolve) => { setTimeout(resolve, 25); });
+      }
+    }
+    placing = null;
+  };
+
   const placeSlot = async (slot: CollageSlotInput, index: number): Promise<void> => {
     const frame = frames[index]!;
     const cell = photoFrameBox(frame);
-    let ready:
-      | { readonly kind: 'blob'; readonly blob: Blob; readonly natural: Size }
-      | { readonly kind: 'decoded'; readonly decoded: CollageDecodedResult; readonly sharp: boolean }
-      | { readonly kind: 'error'; readonly error: unknown }
-      | null;
-
-    if (slot.previewBlob && slot.natural) {
-      ready = { kind: 'blob', blob: slot.previewBlob, natural: slot.natural };
-    } else {
-      ready = await withCollageDecoder(async (session) => {
-        if (signal?.aborted || !findCollageDocument(documentId)) return null;
-        // HEIC/RAW take a full decode either way, so decode directly at fitted target size once instead of twice.
-        const foreign = await sniffForeignImageFile(slot.file);
-        const decoded = await session.decode({
-          collage: foreign ? 'fit' : 'preview',
-          file: slot.file,
-          frame: cell,
-          ...(foreign ? {} : { maxEdge: PREVIEW_EDGE }),
-          maxTextureSize,
+    try {
+      if (slot.previewBlob && slot.natural) {
+        const bitmap = await createImageBitmap(slot.previewBlob);
+        const target = collagePhotoSize(slot.natural, cell, maxTextureSize);
+        arrived.push({ slot, frame, cell, natural: slot.natural, surface: { bitmap }, target, sharp: bitmap.width >= target.w && bitmap.height >= target.h });
+      } else {
+        const decoded = await withCollageDecoder(async (session) => {
+          if (signal?.aborted || !findCollageDocument(documentId)) return 'stop' as const;
+          // HEIC and RAW are read whole either way, so they come once, in the size they need.
+          const foreign = await sniffForeignImageFile(slot.file) !== null;
+          const result = await session.decode({
+            collage: foreign ? 'fit' : 'preview', file: slot.file, frame: cell, maxTextureSize, ...(foreign ? {} : { maxEdge: PREVIEW_EDGE }),
+          });
+          return result && { ...result, foreign };
         });
-        if (!decoded) return null;
-        return { kind: 'decoded' as const, decoded, sharp: foreign !== null };
-      }).catch((error: unknown) => ({ kind: 'error' as const, error }));
-    }
-
-    if (signal?.aborted || !findCollageDocument(documentId)) {
-      if (ready && ready.kind === 'decoded') closeSurface(ready.decoded.surface);
+        if (decoded === 'stop') return;
+        if (!decoded) throw new Error('The image decoder returned no pixels.');
+        const natural: Size = { w: decoded.originalWidth, h: decoded.originalHeight };
+        const own: Size = { w: decoded.width, h: decoded.height };
+        const wanted = collagePhotoSize(natural, cell, maxTextureSize);
+        const sharp = decoded.foreign || (own.w >= wanted.w && own.h >= wanted.h);
+        arrived.push({ slot, frame, cell, natural, surface: decoded.surface, target: sharp ? own : wanted, sharp });
+      }
+    } catch (error) {
+      failures.push({ name: slot.file.name, reason: openFailureReason(error, slot.file.name) });
       return;
     }
-    if (!ready || ready.kind === 'error') {
-      failures.push({ name: slot.file.name, reason: ready?.kind === 'error' ? openFailureReason(ready.error, slot.file.name) : 'damaged' });
-      return;
-    }
-
-    let natural: Size;
-    let bitmapToUpload: TexImageSource;
-    let pixelsToUpload: DecodedImageSurface['pixels'];
-    let alreadySharp = false;
-    let actualDecodedSize: Size | null = null;
-
-    if (ready.kind === 'blob') {
-      natural = ready.natural;
-      try {
-        bitmapToUpload = await createImageBitmap(ready.blob);
-      } catch (error) {
-        failures.push({ name: slot.file.name, reason: openFailureReason(error, slot.file.name) });
-        return;
-      }
-    } else {
-      natural = { w: ready.decoded.originalWidth, h: ready.decoded.originalHeight };
-      bitmapToUpload = ready.decoded.surface.bitmap;
-      pixelsToUpload = ready.decoded.surface.pixels;
-      alreadySharp = ready.sharp;
-      actualDecodedSize = { w: ready.decoded.width, h: ready.decoded.height };
-    }
-
-    const target = alreadySharp && actualDecodedSize ? actualDecodedSize : collagePhotoSize(natural, cell, maxTextureSize);
-    const previewSize = actualDecodedSize ?? (bitmapToUpload instanceof ImageBitmap ? { w: bitmapToUpload.width, h: bitmapToUpload.height } : target);
-    if (previewSize.w >= target.w && previewSize.h >= target.h) alreadySharp = true;
-
-    const closeBitmap = () => {
-      if (bitmapToUpload instanceof ImageBitmap) bitmapToUpload.close();
-    };
-
-    let committed: Layer | null = null;
-    let commitErrors = 0;
-    while (!committed) {
-      const canCommit = await waitUntilCollageActive(documentId, coalesceKey, frameIds, signal);
-      if (!canCommit) {
-        closeBitmap();
-        return;
-      }
-      const attempt = await onOwnTask(() => {
-        const liveState = useEditorStore.getState();
-        const liveDoc = liveState.document;
-        const liveCompositor = compositorRef.current;
-        const tabs = useDocumentTabsStore.getState();
-        if (signal?.aborted || !findCollageDocument(documentId) || collageWasUndone(documentId, coalesceKey, frameIds)) {
-          closeBitmap();
-          return { kind: 'stop' as const };
-        }
-        if (!liveDoc || liveDoc.id !== documentId || tabs.transitioning || tabs.busy || !liveCompositor || liveCompositor.isContextLost()) {
-          return { kind: 'retry' as const };
-        }
-
-        const liveFrameIndex = liveDoc.layers.findIndex((entry) => entry.id === frame.id);
-        if (liveFrameIndex < 0) {
-          closeBitmap();
-          return { kind: 'stop' as const };
-        }
-
-        const placement = coveringPlacement(target, cell, slot.focus ?? undefined);
-        const layer: Layer = createRasterLayer({
-          name: layerNameFromFile(slot.file),
-          width: placement.size.w,
-          height: placement.size.h,
-          sourceSize: target,
-          offset: placement.offset,
-          parentId: frame.parentId,
-          clipToBelow: true,
-        });
-
-        const nextLayers = [...liveDoc.layers];
-        nextLayers.splice(liveFrameIndex + 1, 0, layer);
-        const nextDoc = replaceLayers(liveDoc, nextLayers, layer.id);
-
-        const admission = admitDocumentByteGrowth({
-          beforeDocument: liveDoc,
-          afterDocument: nextDoc,
-          historyBytes: liveState.history.estimatedMemoryBytes,
-          history: liveState.history,
-        });
-        if (!admission.admitted) {
-          closeBitmap();
-          failures.push({ name: slot.file.name, reason: 'too-large' });
-          return { kind: 'stop' as const };
-        }
-
-        try {
-          if (alreadySharp) {
-            if (pixelsToUpload) liveCompositor.uploadPixelsToLayer(layer.id, pixelsToUpload.width, pixelsToUpload.height, pixelsToUpload.data);
-            else liveCompositor.uploadImageToLayer(layer.id, bitmapToUpload);
-          } else {
-            liveCompositor.uploadScaledImageToLayer(layer.id, bitmapToUpload, target.w, target.h);
-          }
-        } catch {
-          liveCompositor.disposeLayerResource(layer.id);
-          closeBitmap();
-          failures.push({ name: slot.file.name, reason: 'too-large' });
-          return { kind: 'stop' as const };
-        }
-
-        try {
-          forgetFullResolutionUpgrade(documentId);
-          const canCoalesce = liveState.history.undoStack.at(-1)?.coalesceKey === coalesceKey;
-          liveState.commitDocumentChange(
-            'Create collage',
-            liveDoc,
-            nextDoc,
-            canCoalesce ? { consumesFreshCanvas: true, coalesceKey, undoDocument: startDocument } : undefined,
-          );
-        } catch {
-          // A tab transition or edit fence grabbed ownership right before commit: roll back the texture and retry briefly.
-          liveCompositor.disposeLayerResource(layer.id);
-          commitErrors += 1;
-          if (commitErrors >= 10) {
-            closeBitmap();
-            failures.push({ name: slot.file.name, reason: 'damaged' });
-            return { kind: 'stop' as const };
-          }
-          return { kind: 'retry-delay' as const };
-        } finally {
-          registerPendingFullResolutionUpgrade(documentId, everySharp);
-        }
-
-        closeBitmap();
-        if (alreadySharp && (natural.w > target.w || natural.h > target.h)) {
-          registerCollagePhotoSource({
-            documentId,
-            layerId: layer.id,
-            file: slot.file,
-            name: slot.file.name,
-            natural,
-            decoded: target,
-            sourceRevision: liveCompositor.getSourceRevision(layer.id),
-          }, upgradePorts);
-        }
-        return { kind: 'ok' as const, layer };
-      });
-
-      if (attempt.kind === 'stop') return;
-      if (attempt.kind === 'ok') committed = attempt.layer;
-      else if (attempt.kind === 'retry-delay') await new Promise((resolve) => { setTimeout(resolve, 25); });
-      else await yieldTick();
-    }
-
-    if (!alreadySharp) {
-      queueSharpUpgrade({ slot, layerId: committed.id, cell, natural });
-    }
+    await (placing ??= placeArrived());
   };
 
   let settle = () => {};
