@@ -59,6 +59,8 @@ filled with; **Transparent** leaves it see-through.
 (square, 4:5, 9:16, 3:2 or a paper size), drag one photo onto another to swap them or drag inside one to move what shows, and set the gap, the margin, round corners and the ground
 color. Each photo stays its own layer in its own frame, so you can replace or move it later. The photos that are open are in it already, with their edits; click a small picture to leave one out.
 
+**File ▸ New Calendar…** turns 12 or 13 photos into a wall calendar, desk tent or single-page year poster for any year and starting month, kept as one live-layer project whose design can be changed across all pages and exported as pictures or a print-shop PDF with bleed and crop marks.
+
 To play without a photo of your own, open the **Sample photo** on the start page. Pro has more under **File ▸ Samples**.
 
 ## Put one photo into another

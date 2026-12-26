@@ -131,6 +131,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'segmentation-lazy/promptSegmentation.worker': 208 * KB,
   'worker-lazy/areaMask.worker': 5 * KB,
   'worker-lazy/askStarterThumbnailEncode.worker': 4 * KB,
+  // 2026-12-26: dedicated worker for calendar focal-point, linear composite, and print bleed (~2.65 kB esbuild gzip-9).
+  'worker-lazy/calendarRender.worker': 6 * KB,
   'worker-lazy/codec-worker-decode': 49 * KB,
   'worker-lazy/codec-worker-export': 104 * KB,
   'worker-lazy/codec-worker-recovery': 55 * KB,
