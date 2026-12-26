@@ -150,7 +150,7 @@ export function useProjectArchiveWorkflow(projectId: string, createdAt: number, 
       const extras = await readProjectBackupExtras(project.id);
       if (!current()) return;
       const built = await buildProjectArchiveWithManifest(project, {
-        loadSnapshot: tileDocumentId => current() ? loadProjectDocumentSnapshot(tileDocumentId) : Promise.resolve(null),
+        loadSnapshot: tileDocumentId => current() ? loadProjectDocumentSnapshot(tileDocumentId, Infinity) : Promise.resolve(null),
         resolveHandleFile: async ref => {
           if (!current()) return null;
           const read = await readLinkedFile(ref.source, { prompt: true, stillWanted: current });
