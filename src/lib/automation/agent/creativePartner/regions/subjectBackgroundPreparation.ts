@@ -8,7 +8,8 @@ import { regionMaskIsAdmittedV1, regionGridIsAdmittedV1, regionComplementMaskV1 
 import type { SubjectBackgroundTarget } from './subjectBackgroundRequest';
 import { extractGroundedContactShadowAlpha8, tightenSubjectEdgeSpill, upsampleAlpha8Bilinear } from '@/lib/selection/subjectMattePreparation';
 import { upsampleFaceConfidenceGridAlpha8V1, type FaceConfidenceGridV1 } from './faceRegionMask';
-import { floorShadowParams, type FloorShadowParams } from '@/lib/selection/floorShadowMap';
+import { floorShadowParams } from '@/lib/selection/floorShadowMake';
+import type { FloorShadowParams } from '@/lib/selection/floorShadowMap';
 import { subjectCutoutGrid, type SubjectCutoutGrid } from './subjectCutoutGrid';
 
 export type SubjectBackgroundStatus = 'idle' | 'preparing' | 'ready' | 'no-subject' | 'too-large' | 'unsupported' | 'translucent' | 'unavailable';

@@ -15,6 +15,8 @@ import type { Document } from '@/model/Document';
 import { createId, createRasterLayer } from '@/model/Layer';
 import { createSelectionFromNormalizedMask } from '@/model/Selection';
 import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import { prepareScaledGeometryTextLayers, textRedrawAbilities } from '@/state/sourceLayerPixels';
+import { scaleDocumentGeometryText, type RescaledGeometryTextLayer } from '@/state/textUniformScale';
 import type { Command, HistoryState } from '@/state/history';
 import { fullLayerHistoryBytes } from '@/ui/canvas/pixelOps/regionTileHistory';
 import { WHOLE_LAYER_FILTER_CATALOG } from '@/ui/canvas/pixelOps/wholeLayerFilterCatalog';
@@ -735,6 +737,7 @@ export interface CreativePartnerAdapterKeepV1 {
 /** The adapter's native Keep ports. Keep-only, so they load with this module (see the note at the top). */
 export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartnerAdapterKeepV1): CreativePartnerNativeKeepPortsV1 {
   const { compiler, claims, claimCandidates, current, absent, displayedCurrent, clear, geometryKeepPlan, renderer, registry, block, readHistoryEnvironment, storage, photoSeeThrough } = a;
+  const keepRescaledText = new WeakMap<CreativePartnerKeepPreparationV1, readonly RescaledGeometryTextLayer[]>();
   return { compiler, documentModel: creativePartnerDocumentModelV1,
     withPublication(p, action) {
       const c = claimCandidates.get(p); if (!c) return undefined;
@@ -752,8 +755,12 @@ export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartner
       if (keep?.code !== 'planned' || !keep.masked || keep.masked.kind !== 'crop') return null;
       const { plan, masked: crop } = keep;
       const { w: width, h: height } = plan.outputSize;
-      const after = materializeDocumentGeometryPlan(plan, built.document);
-      if (!after) return null;
+      const rawAfter = materializeDocumentGeometryPlan(plan, built.document);
+      if (!rawAfter) return null;
+      const redraw = textRedrawAbilities(a.initialBridge);
+      const scaledText = scaleDocumentGeometryText(built.document, rawAfter, plan, renderer.caps?.maxTextureSize ?? Infinity, redraw.rendered, redraw);
+      if (scaledText.rescaled.length > 0) keepRescaledText.set(p, scaledText.rescaled);
+      const after = scaledText.document;
       const outputMasks: CreativePartnerAdapterMaskV1[] = [];
       const emptied = new Set<string>();
       for (const mask of c.keepMasks ?? c.masks) {
@@ -786,7 +793,51 @@ export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartner
     resources(p, built) {
       {
         if (a.pendingResources || built.strategy !== 'masked-adjustment-v1') throw new Error('cp-resource-transition-busy');
-        if (built.resourcePlan.length === 0 && a.committedResources.size === 0) return null;
+        const rescaledText = keepRescaledText.get(p) ?? [];
+        const wrapWithText = (inner: CreativePartnerResourceOwnerV1 | null): CreativePartnerResourceOwnerV1 | null => {
+          if (rescaledText.length === 0) return inner;
+          const renderText = prepareScaledGeometryTextLayers(() => readHistoryEnvironment()?.bridge ?? a.initialBridge, rescaledText);
+          let textApplied = false;
+          const applyAfter = () => {
+            try { renderText('after'); textApplied = true; return true; }
+            catch {
+              if (inner) inner.rollbackUnpublished();
+              return false;
+            }
+          };
+          return {
+            retainedMemoryBytes: inner?.retainedMemoryBytes ?? 0,
+            prepare() {
+              if (inner && !inner.prepare()) return false;
+              return applyAfter();
+            },
+            ...(inner?.prepareAsync ? {
+              async prepareAsync(signal?: AbortSignal) {
+                if (!(await inner.prepareAsync!(signal))) return false;
+                return applyAfter();
+              },
+            } : {}),
+            verifyInstalled: () => (inner ? inner.verifyInstalled() : true),
+            rollbackUnpublished() {
+              let ok = true;
+              if (textApplied) {
+                try { renderText('before'); textApplied = false; } catch { ok = false; }
+              }
+              return (inner ? inner.rollbackUnpublished() : true) && ok;
+            },
+            undo() {
+              inner?.undo();
+              renderText('before');
+            },
+            redo() {
+              inner?.redo();
+              renderText('after');
+            },
+            disposeRetainedData() { inner?.disposeRetainedData(); },
+            isBlocked: () => (inner ? inner.isBlocked() : false),
+          };
+        };
+        if (built.resourcePlan.length === 0 && a.committedResources.size === 0) return wrapWithText(null);
         const after = new Map<string, CreativePartnerRetainedResourceV1>(); a.pendingResources = after;
         for (const resource of built.resourcePlan) {
           if (resource.kind !== 'mask-only' && resource.kind !== 'frozen-reference') throw new Error('cp-resource-strategy-unavailable');
@@ -826,9 +877,10 @@ export function createCreativePartnerAdapterNativeKeepPortsV1(a: CreativePartner
           after.set(resource.targetLayerId, { handle, acceptanceId: mask.region.acceptanceId, referenceKey, onPublished: () => { published = true; } });
         }
         const pendingOwner = registry.transition([...a.committedResources.values()].map(value => value.handle), [...after.values()].map(value => value.handle));
-        a.pendingOwner = pendingOwner;
         if (!pendingOwner) throw new Error('cp-mask-transition-unavailable');
-        return pendingOwner;
+        const wrappedOwner = wrapWithText(pendingOwner)!;
+        a.pendingOwner = wrappedOwner;
+        return wrappedOwner;
       }
     }, onRecovery: block,
     async verifyKept(p, built) {

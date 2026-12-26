@@ -106,8 +106,7 @@ export function readFloorShadowRequestV1(wording: string): FloorShadowIntentV1 |
 }
 
 const CUT_OUT = new RegExp('^cut out (?:' + SUBJECT_PHRASE_V1 + '|(?:the )?background)$', 'u');
-const PUT_ON_COLOR = new RegExp('^(?:put|place) ' + SUBJECT_PHRASE_V1
-  + ' on (?:a |an )?([a-z -]+?)(?: background| backdrop)?$', 'u');
+const PUT_ON_COLOR = new RegExp('^(?:put|place) (?:' + SUBJECT_PHRASE_V1 + '|this|that) on (?:a |an )?([a-z -]+?)(?: background| backdrop)?$', 'u');
 
 /** Recognizes solid colour, plain/clean-studio, and transparent background replacement requests. */
 export function readBackgroundReplacementRequestV1(wording: string): BackgroundReplacementIntentV1 | null {

@@ -1,5 +1,22 @@
 import { ImageServiceFailure } from './imageServiceFailure';
 
+/** JPEG rounding a reply of one tone may show, and the step past which a photo's pixel is another tone than the reply's. */
+const ONE_TONE_MAX_STEP = 8, OTHER_TONE_MIN_STEP = 24;
+
+/** Whether a reply holds no picture: one flat tone all over, while most of the photo outside the asked area is another. */
+export function isBlankReply(candidate: Uint8Array, photo: Uint8Array, mask: Uint8Array | null, pixels: number): boolean {
+  const step = (data: Uint8Array, at: number) =>
+    Math.max(Math.abs(data[at]! - candidate[0]!), Math.abs(data[at + 1]! - candidate[1]!), Math.abs(data[at + 2]! - candidate[2]!));
+  let outside = 0, other = 0;
+  for (let i = 0; i < pixels; i++) {
+    if (step(candidate, i * 4) > ONE_TONE_MAX_STEP) return false;
+    if (mask?.[i * 4 + 3]) continue;
+    outside++;
+    if (step(photo, i * 4) > OTHER_TONE_MIN_STEP) other++;
+  }
+  return other > outside / 2;
+}
+
 /** Reject missing source coverage and two-colour neutral checker patterns along any source-frame edge before alpha restoration. */
 export function assertSourceFrame(candidate: Uint8Array, source: Uint8Array, width: number, height: number, geometry: Readonly<{ width: number; x: number; y: number }>): void {
   const pixel = (x: number, y: number) => ((y + geometry.y) * geometry.width + x + geometry.x) * 4;

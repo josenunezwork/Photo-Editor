@@ -178,6 +178,8 @@ export interface GeneralImageCanvasResultProps {
   readonly enterKeeps?: boolean;
   /** The refine row's Try again, when this result has its own way to make another version (on-device alternatives). */
   readonly onNewTry?: () => void;
+  /** False for a result nothing corrects in place: there is no refine row, and the person's next sentence goes on from it. */
+  readonly correctable?: boolean;
 }
 
 /** The versions strip's input: the panel owns which version is selected (`askVersionsSelection`). */
@@ -343,6 +345,8 @@ const PARTIAL_BLUR_PX = [8, 4, 0] as const;
 export interface GeneralImageCanvasProgressProps {
   readonly step: GeneralImageCanvasProgressStep;
   readonly photoStep?: GeneralImagePhotoWorkStep | null;
+  /** The pill's words in place of the step's own, for work that has only one step. */
+  readonly workLabel?: string | null;
   readonly timingLabel?: string | null;
   readonly partialPreview?: GeneralImagePartialPreview | null;
   readonly editableMask?: GeneralImagePixels | null;
@@ -396,6 +400,7 @@ type PillSnapshot = Readonly<{ step: GeneralImagePhotoWorkStep | null; label: st
 export function GeneralImageCanvasProgress({
   step,
   photoStep = null,
+  workLabel = null,
   timingLabel = null,
   partialPreview = null,
   editableMask = null,
@@ -536,7 +541,7 @@ export function GeneralImageCanvasProgress({
   const clock = timingLabel ? timingLabel.split(PILL_OF)[0]!.split(PILL_DOT)[0] ?? null : null;
   const pillLabel = behindDraft
     ? draftNumber !== null ? COPY.attemptLabel(draftNumber) : COPY.photoStepRefining
-    : photoStep === 'painting' && latest !== null ? COPY.attemptLabel(latest.number) : photoStep !== null ? COPY.photoStep[photoStep] : null;
+    : photoStep === 'painting' && latest !== null ? COPY.attemptLabel(latest.number) : photoStep !== null ? workLabel ?? COPY.photoStep[photoStep] : null;
   // The pill stays one exit beat after the wait ends, fading out with its last words and place, so the end of a run
   // does not blink while the light beside it fades.
   // Behind a draft whose bar is on the photo, the bar's own line says it is still improving, with the clock and Stop.
@@ -1029,7 +1034,7 @@ function GeneralImageCanvasLoupe({
  * The result covers the source photo until Before is held or Compare clips it. The layer changes no document
  * pixels or History; Keep delegates to the same checked publication used by the panel.
  */
-export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, readyCue = true, busy, keeping = false, seatHeld = false, advice, criticWarning = null, repair = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, settledSpendLabel = null, outsidePreservedVerified = false, outsidePreservedTitle = PIXEL_LOCK_COPY.zeroOutsideSentence, loupeSource = null, loupeLocalPixels = null, loupeEnhancedPixels = null, onKeepInteractionChange, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed, onViewChange, initialView = null, resultName = null, resultLineInput = null, onStop, versions = null, enterKeeps = false, onNewTry }: GeneralImageCanvasResultProps) {
+export function GeneralImageCanvasResult({ correctable = true, reviewRef, candidateId, framed, pixels, documentId, sourceCapture = null, keepLabel, readyCue = true, busy, keeping = false, seatHeld = false, advice, criticWarning = null, repair = null, keepBlockedReason, correctionHoldSummary = null, correctionBlockedReason = null, settledSpendLabel = null, outsidePreservedVerified = false, outsidePreservedTitle = PIXEL_LOCK_COPY.zeroOutsideSentence, loupeSource = null, loupeLocalPixels = null, loupeEnhancedPixels = null, onKeepInteractionChange, holdReveal = false, focusedDoubt = null, onKeep, onTryAgain, onDiscard, onPresentedChange, onSwapPendingChange, onDraftDecodeFailed, onViewChange, initialView = null, resultName = null, resultLineInput = null, onStop, versions = null, enterKeeps = false, onNewTry }: GeneralImageCanvasResultProps) {
   // Read once: a seed is for the draft this layer mounts with, never a later one.
   const [seed] = useState(() => initialView && initialView.candidateId === candidateId ? initialView : null);
   const seededFor = useRef(seed?.candidateId ?? null);
@@ -1322,7 +1327,7 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
       if (selectedVersion !== versions.selectedId) versions.onSelect(selectedVersion);
     }} /> : null;
   const notDoneParts = line?.chips.filter(chip => chip.kind === 'try').map(chip => ({ id: chip.id, text: chip.words })) ?? null;
-  const refine = <GeneralImageRetry busy={busy || swapPending} imageHoldNotice={correctionHoldSummary} blockedReason={correctionBlockedReason}
+  const refine = !correctable ? null : <GeneralImageRetry busy={busy || swapPending} imageHoldNotice={correctionHoldSummary} blockedReason={correctionBlockedReason}
     onCorrection={onTryAgain} draftKey={shown?.candidateId ?? null} notDoneParts={notDoneParts}
     doubt={doubt ? { note: doubt.note, label: doubt.label, count: doubt.count, disabled: doubt.disabled || swapPending, paid: false } : null}
     {...(doubt ? { onRepair: doubt.onRepair } : {})} {...(onNewTry ? { onTryAgain: onNewTry } : {})} />;

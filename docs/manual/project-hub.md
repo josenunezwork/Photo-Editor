@@ -24,7 +24,7 @@ or press **⇧⌘P** (Ctrl+Shift+P); **Esc** takes you back to your photo.
 - **Start** opens a photo, a new canvas or a folder, and has a sample project to try things on.
 - **Projects** has a card for each project, with what comes next under its name. The menu on a card renames, copies,
   colors, archives or deletes it.
-- **Recents** lists files you opened before.
+- **Recents** lists photos you opened before. Hover a card or press **Delete** to take one off the list; it confirms first and never touches files on your computer.
 - **/** goes to the search field, which finds projects by name and notes, and photos by name.
 
 ## Start a project
@@ -108,6 +108,8 @@ of the set. For each you can say **Fine, Leave It** or **Draft the Fix**.
 
 The same keys work on a selected photo in the project, and **Space** opens Quick Look there. **Filters** shows only picks,
 rejects, a rating, a shape, photos that are too small, and more. Rejected photos stay in the project but are not exported.
+
+Turn on **View ▸ Group similar shots** to stack repeated shots of the same moment with the sharpest or best-framed guess first, compare a stack side by side with synced zoom, press **K** to keep one and set the others aside, or press **Keep the best of each** with one Undo (photos you already picked or rated stay unchanged).
 
 ## Work with a few photos, or one
 

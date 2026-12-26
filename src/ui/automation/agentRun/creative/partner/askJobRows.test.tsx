@@ -60,3 +60,30 @@ it('hides photo edits only on truly blank canvases, not translucent or sparse la
   expect(askRemovalTarget('take the person out')).toBe('person');
   expect(askRemovalTarget('take the yellow cast out')).toBeNull();
 });
+
+it('offers Add a shadow on-device only when the photo can take a contact shadow', () => {
+  // Busy colourful scene (checkerboard pixels): on-device contact shadow refuses, so it is hidden off-engine.
+  const busy = new Uint8Array(64 * 64 * 4);
+  for (let y = 0; y < 64; y += 1) {
+    for (let x = 0; x < 64; x += 1) {
+      const i = (y * 64 + x) * 4;
+      const odd = ((x >> 2) + (y >> 2)) & 1;
+      busy[i] = odd ? 220 : 35; busy[i + 1] = odd ? 70 : 180; busy[i + 2] = odd ? 40 : 210; busy[i + 3] = 255;
+    }
+  }
+  const busyFacts = readAskPhotoFacts({ width: 64, height: 64, data: busy });
+  expect(busyFacts.shadowEligible).toBe(false);
+  const busyFit = fitAskStarters({ photoId: 'busy', facts: busyFacts, subjectStatus: 'ready',
+    rules: { protectLabelColours: false, protectWhiteBackground: false }, wants: { background: null, shadow: null } });
+  expect(askJobList({ text: '', engine: 'off', fit: busyFit })?.map(row => row.id)).not.toContain('shadow');
+  expect(askJobList({ text: '', engine: 'on', fit: busyFit })?.map(row => row.id)).toContain('shadow');
+
+  // Plain white backdrop on a flat raster: Add a shadow is offered; on a multi-layer photo it is hidden on-device.
+  const plain = new Uint8Array(64 * 64 * 4).fill(255);
+  for (let y = 16; y < 44; y += 1) for (let x = 20; x < 44; x += 1) {
+    const i = (y * 64 + x) * 4;
+    plain[i] = 60; plain[i + 1] = 80; plain[i + 2] = 110;
+  }
+  expect(readAskPhotoFacts({ width: 64, height: 64, data: plain }, { flatRaster: true }).shadowEligible).toBe(true);
+  expect(readAskPhotoFacts({ width: 64, height: 64, data: plain }, { flatRaster: false }).shadowEligible).toBe(false);
+});

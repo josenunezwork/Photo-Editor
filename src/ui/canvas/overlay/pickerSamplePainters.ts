@@ -6,6 +6,7 @@ import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { pickerSampleLayer } from '@/ui/canvas/hooks/gesturePolicies';
 import { strokeCased } from '@/ui/canvas/overlay/markPainters';
 import type { OverlayPaintFrame } from '@/ui/canvas/overlay/overlayPaintFrame';
+import { drawSteadyOverlay } from '@/ui/canvas/hand/steadyOverlay';
 
 export function drawPickerSampleFootprint({ context, document, activeTool, toolOptions, viewport, canvasInk, toScreen, brushCursorRef }: OverlayPaintFrame): void {
   const cursor = brushCursorRef.current;
@@ -100,7 +101,9 @@ export function drawPickerSampleFootprint({ context, document, activeTool, toolO
 }
 
 // Where the last pick was taken. The loupe and Tool Options say which colour it was.
-export function drawLastPickMark({ context, document, activeTool, canvasInk, toScreen, lastPickedColor }: OverlayPaintFrame): void {
+export function drawLastPickMark(frame: OverlayPaintFrame): void {
+  drawSteadyOverlay(frame);
+  const { context, document, activeTool, canvasInk, toScreen, lastPickedColor } = frame;
   if (!document || activeTool !== 'picker' || !lastPickedColor) {
     return;
   }

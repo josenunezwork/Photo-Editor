@@ -5,6 +5,7 @@ import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands
 import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { shapeWithWords, type ShapeWithWords } from '@/model/shapeWithWords';
+import { isSizeLineShape } from '@/model/sizeLineIdentity';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
@@ -15,7 +16,8 @@ function wholeBadge(document: Document | null, wanted: boolean): ShapeWithWords 
   const group = wanted ? activeLayerOf(document) : null;
   if (!document || group?.type !== 'group') return null;
   const half = document.layers.find(({ parentId, vector }) => vector && parentId === group.id);
-  const badge = half ? shapeWithWords(document, half) : null;
+  if (!half || isSizeLineShape(half)) return null;
+  const badge = shapeWithWords(document, half);
   return badge && ![badge.shape, badge.text].some((layer) => layerHasLockedAncestry(document, layer)) ? badge : null;
 }
 

@@ -28,6 +28,7 @@ const LOCAL_SEGMENTATION_SOURCES = [
   'src/lib/selection/subjectSelection.ts',
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts',
   'src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts',
+  'src/lib/selection/floorShadowMake.ts',
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts',
   'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts',
   'src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts',
@@ -113,6 +114,8 @@ const WORKER_ONLY_SEGMENTATION_SOURCES = [
   'src/lib/selection/contactShadowRoi.ts',
   // busySceneCutout joins the parts of a pointed object here; pinned beside it in vite.config.ts.
   'src/lib/marketplace/pointObjectParts.ts',
+  // Its two small helpers serve the cutout refinement above and Ask's rules, which already load this chunk.
+  'src/lib/automation/generalImage/perceptualBracket.ts',
 ] as const;
 
 const SAM_SELECTION_SOURCES = [

@@ -52,7 +52,7 @@ modes.
 | `B` | Brush | `P` | Pen |
 | `N` | Pencil | `A` | Direct Selection |
 | `E` | Eraser | `U` | Shape |
-| `G` | Gradient | `I` | Color Picker |
+| `G` | Gradient | `I`, ⇧I | Color Picker, Measure |
 | ⇧G | Bucket Fill | `Z`, `H` | Zoom, Hand |
 
 ## While you paint

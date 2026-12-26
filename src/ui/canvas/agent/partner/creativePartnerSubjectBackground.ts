@@ -211,6 +211,12 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     },
     forKeepProduct: (signal: AbortSignal) => cache.forKeepFinished('subject', signal),
     isRoughRim: () => cache.isRoughRim(),
+    /** Checks the same working-resolution replacement gate execution uses, without allocating a full-size mask or setting `failure`. */
+    async canReplaceBackgroundDraft(signal: AbortSignal): Promise<boolean> {
+      if (disposed || !ports.isLocal() || signal.aborted) return false;
+      if (cache.replacementNeedsSubjectConfirmation() || cache.getRefusalReason() === 'more-than-one-product') return false;
+      return (await cache.getReplacementBackgroundDraft(signal)) !== null;
+    },
     getStatus: () => cache.getStatus(),
     missingProductCause,
     getRefusalReason: () => cache.getRefusalReason(),

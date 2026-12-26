@@ -2,6 +2,7 @@ import { resampleBilinearUncached, type CarveImage } from '@/lib/bilinearResampl
 
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 
+import { enforceLockedTransparency } from './lockedTransparency';
 import type { WholeLayerFilterSpec } from './wholeLayerFilterSpec';
 
 /** Smallest working edge worth running a spatial filter at. */
@@ -36,25 +37,30 @@ export function applyWholeLayerFilter(
   spec: WholeLayerFilterSpec,
   image: CarveImage,
   params: EditorCommandParameters = {},
+  preserveAlpha = false,
 ): CarveImage {
   const declared = spec.workingEdge;
   const longEdge = Math.max(image.width, image.height);
-  if (declared === undefined) return spec.process(image, params);
+  if (declared === undefined) return spec.process(image, params, preserveAlpha);
 
   const cap = Math.max(MIN_WORKING_EDGE, Math.floor(declared));
-  if (longEdge <= cap) return spec.process(image, params);
+  if (longEdge <= cap) return spec.process(image, params, preserveAlpha);
 
   const scale = cap / longEdge;
   const workWidth = Math.max(1, Math.round(image.width * scale));
   const workHeight = Math.max(1, Math.round(image.height * scale));
-  const processed = spec.process(resampleBilinearUncached(image, workWidth, workHeight), params);
+  const processed = spec.process(resampleBilinearUncached(image, workWidth, workHeight), params, preserveAlpha);
   if (processed.width !== workWidth || processed.height !== workHeight) {
     return processed;
   }
 
   const restored = resampleBilinearUncached(processed, image.width, image.height);
-  for (let a = 3; a < restored.data.length; a += 4) {
-    restored.data[a] = image.data[a];
+  if (preserveAlpha) {
+    enforceLockedTransparency(image.data, restored.data);
+  } else {
+    for (let a = 3; a < restored.data.length; a += 4) {
+      restored.data[a] = image.data[a];
+    }
   }
   return restored;
 }

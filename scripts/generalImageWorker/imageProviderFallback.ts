@@ -79,7 +79,7 @@ export function createImageProviderFallback(
     return null;
   }
 
-  async function dispatch<T>(request: GeneralImageServiceRequest, signal: AbortSignal, run: (service: GeneralImageImageService) => Promise<T>): Promise<T> {
+  async function dispatch<T>(request: Pick<GeneralImageServiceRequest, 'imageService' | 'maxCostMicros' | 'cropOnly'>, signal: AbortSignal, run: (service: GeneralImageImageService) => Promise<T>): Promise<T> {
     const route = await resolve(signal, request.imageService).catch(() => { throw new ImageServiceFailure('unknown', 'notSent'); });
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
     // Status can change after the worker admitted this task and reserved its spend. Only the exact consent may dispatch.
@@ -111,6 +111,13 @@ export function createImageProviderFallback(
       imageEditMany: (request, count, signal, onPartial) => dispatch(request, signal, adapter => {
         if (!adapter.imageEditMany) throw new ImageServiceFailure('model-unavailable', 'notSent');
         return adapter.imageEditMany(request, count, signal, onPartial);
+      }),
+    } : {}),
+    // A direct picture is priced for its own call, below the service's ceiling, as a crop is.
+    ...(routes.some(route => route.service.directPicture) ? {
+      directPicture: (request, signal) => dispatch({ imageService: request.imageService, maxCostMicros: request.maxCostMicros, cropOnly: true }, signal, adapter => {
+        if (!adapter.directPicture) throw new ImageServiceFailure('model-unavailable', 'notSent');
+        return adapter.directPicture(request, signal);
       }),
     } : {}),
     ...(reference?.originalReferenceCapability ? { originalReferenceCapability: () => reference.originalReferenceCapability!() } : {}),

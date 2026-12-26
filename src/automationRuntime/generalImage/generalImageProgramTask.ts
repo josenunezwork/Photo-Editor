@@ -104,7 +104,9 @@ import { renderRetainedOperationFrame } from '@/lib/automation/generalImage/oper
 import { readPerspectiveStraightenRequest, readsPerspectiveFaceGeometry } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
 import { GeneralImageImageServiceError, type GeneralImageModelRefusalCause } from '@/lib/automation/generalImage/errors';
 import { ledgerAdmitsSecondTry, ledgerBeforeSecondTry, type createGeneralImageSpendLedger } from './generalImageSpendLedger';
+import type { GeneralImageGateDisposition } from './generalImageTaskDelivery';
 import {
+  generalImageDeliveryGateMeasured,
   generalImageDeliveryGateVetoCopy,
   setLayerProgramDeliveryPrompts,
 } from './generalImageWorkerDeliveryGate';
@@ -161,10 +163,15 @@ import {
   resolveGeneralImageAreaOrigin,
   type GeneralImageAreaOrigin,
 } from '@/lib/automation/generalImage/editScope';
-import { buildGeneralImagePixelLockSummary, createCanonicalApprovedRegion, enforceServiceCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
+import {
+  lockPaidReply, notePaidResultDoubt, PAID_RESULT_DOUBT_MEASUREMENT, paidResultDoubtBit, paidResultDoubts, paidResultReading, withIdentityDoubt, withPaidDoubtNote,
+  type PaidResultDoubtKind,
+} from '@/lib/automation/generalImage/paidResultDoubt';
+import { buildGeneralImagePixelLockSummary, createCanonicalApprovedRegion } from '@/lib/automation/generalImage/pixelLock';
 import { canAutoRetryPaidImageFailure, isVerifiedEmptyImageReply } from '@/lib/automation/generalImage/paidActionDisclosure';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { createGeneralImageModelTurns, ModelAdmissionError } from './generalImageModelTurns';
+import { measureSceneRoleMetrics } from './sceneRoleMetrics';
 import {
   hasKnownImageMethodStructuralIncompatibility,
   plannerReceivesImageMethod,
@@ -173,7 +180,7 @@ import {
 import { parseGeneralImageMethodPreparedReferenceCapability } from '@/lib/automation/generalImage/methodRegionPreparationProtocol';
 import { parseGeneralImageMethodSupportSetCapability } from '@/lib/automation/generalImage/methodSupportSetPreparationProtocol';
 import { GENERAL_IMAGE_METHOD_SCHEMA_V6 } from '@/lib/automation/generalImage/methodTypes';
-import { compileMethodV6ToRoleProgram, compileRoleProgramToLayerProgram, partToSymbolicRole, srgbLumaToLinear } from '@/lib/automation/generalImage/roleProgram';
+import { compileMethodV6ToRoleProgram, compileRoleProgramToLayerProgram } from '@/lib/automation/generalImage/roleProgram';
 import type { RoleName } from '@/lib/automation/generalImage/roleProgramTypes';
 import { createProgramMemoryStore, extractSceneSignature } from '@/lib/automation/generalImage/roleProgramMemory';
 import { renderNumberedPartsOverlayPreview, renderReviewGroundingOverlay, wirePartSurfaceFacts } from '@/lib/automation/generalImage/layerProgramOverlay';
@@ -345,7 +352,7 @@ interface ProgramTaskPorts<RequestToken> {
   readonly updateCandidate: (candidate: GeneralImageCandidate, review: GeneralImageCandidate['review'], summary: string, metIds: readonly string[]) => GeneralImageCandidate;
   readonly candidateRequirements: (met: readonly string[], candidateId: string) => readonly GeneralImageRequirement[];
   readonly registerWholePhotoTone: (pixels: GeneralImagePixels) => void;
-  readonly deliveryGateDisposition: (candidate: GeneralImageCandidate, gate: GeneralImageDeliveryGateResult) => 'fail' | 'pass' | 'hold-people-unchecked';
+  readonly deliveryGateDisposition: (candidate: GeneralImageCandidate, gate: GeneralImageDeliveryGateResult) => GeneralImageGateDisposition;
   readonly gateOf: (candidate: GeneralImageCandidate) => GeneralImageDeliveryGateResult | Promise<GeneralImageDeliveryGateResult>;
   readonly deliveryOf: (candidate: GeneralImageCandidate, basis: GeneralImageDelivery['basis'], stopReason: string | null, pick?: { rank: readonly number[]; gate: GeneralImageDeliveryGateResult }) => GeneralImageDelivery;
   readonly settledGate: (candidate: GeneralImageCandidate) => GeneralImageDeliveryGateResult;
@@ -358,65 +365,6 @@ interface ProgramTaskPorts<RequestToken> {
    * journal empty as before; only planner-role requests carry it, never the critic.
    */
   readonly priorTurns?: () => readonly Pick<AskTurn, 'goal' | 'outcome'>[];
-}
-
-function measureMaskMeanLinearLuminance(
-  raster: Readonly<{ width: number; height: number; data: Uint8Array }>,
-  mask: Uint8Array | null,
-): number | null {
-  const total = raster.width * raster.height;
-  if (mask && mask.length !== total) return null;
-  const stride = Math.max(1, Math.floor(Math.sqrt(total / 16_384)));
-  let sum = 0;
-  let count = 0;
-  for (let y = 0; y < raster.height; y += stride) {
-    for (let x = 0; x < raster.width; x += stride) {
-      const idx = y * raster.width + x;
-      if (mask && (mask[idx] ?? 0) < 128) continue;
-      const o = idx * 4;
-      if ((raster.data[o + 3] ?? 0) < 128) continue;
-      const luma = 0.2126 * raster.data[o]! + 0.7152 * raster.data[o + 1]! + 0.0722 * raster.data[o + 2]!;
-      sum += srgbLumaToLinear(luma);
-      count += 1;
-    }
-  }
-  return count > 0 ? Math.max(0.005, Math.min(1, sum / count)) : null;
-}
-
-function measureSceneRoleMetrics(
-  sceneModel: SceneModel | null,
-  raster: Readonly<{ width: number; height: number; data: Uint8Array }>,
-  atlas: PartAtlas,
-): Readonly<{ partLuminanceByRole: Readonly<Partial<Record<RoleName, number>>>; backdropRgb: Rgb | null }> {
-  const luma: Partial<Record<RoleName, number>> = {};
-  let backdropRgb: Rgb | null = null;
-  if (sceneModel) {
-    if (sceneModel.geometry.backdropRgb) {
-      backdropRgb = Object.freeze([
-        sceneModel.geometry.backdropRgb[0],
-        sceneModel.geometry.backdropRgb[1],
-        sceneModel.geometry.backdropRgb[2],
-      ] as const);
-    }
-    for (const part of sceneModel.listParts()) {
-      const role = partToSymbolicRole(part.name, part.kind);
-      if (role && luma[role] === undefined && Number.isFinite(part.surface.meanLuma)) {
-        luma[role] = Math.max(0.005, srgbLumaToLinear(part.surface.meanLuma));
-      }
-    }
-  }
-  for (const partId of atlas.listParts()) {
-    const role = partToSymbolicRole(partId);
-    if (!role || luma[role] !== undefined) continue;
-    const mask = atlas.getMask({ part: partId }, 'working');
-    const measured = measureMaskMeanLinearLuminance(raster, mask);
-    if (measured !== null) luma[role] = measured;
-  }
-  if (luma['full-frame'] === undefined) {
-    const whole = measureMaskMeanLinearLuminance(raster, null);
-    if (whole !== null) luma['full-frame'] = whole;
-  }
-  return Object.freeze({ partLuminanceByRole: Object.freeze(luma), backdropRgb });
 }
 
 /**
@@ -1499,6 +1447,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         softZone?: Readonly<{ core: Uint8Array; protect: Uint8Array; paste?: Uint8Array; follow?: Uint8Array; shadow?: Uint8Array }>;
         graphicPrint?: true;
         nearMiss?: true;
+        showDoubts?: true;
       }>,
       frame: GeneralImageRetainedFrame | null,
       stageRaster: import('@/lib/automation/generalImage/layerProgramTypes').Raster | null = null,
@@ -1670,13 +1619,21 @@ export function createGeneralImageProgramTask<RequestToken>(
           live: () => ports.live(runEpoch),
           begin: reservedMicros => {
             const request = ports.beginRequest('image-edit', { reservedMicros });
-            if (current()) ports.journal('experiment', PAID_JOURNAL.reserved(reservedMicros), undefined, undefined, 'image-edit-reserved');
+            if (current()) {
+              ports.journal('experiment', PAID_JOURNAL.reserved(reservedMicros), undefined, undefined, 'image-edit-reserved');
+              ports.set({ imageAskedRevision: ports.view().intentRevision });
+            }
             return request;
           },
           end: ports.endRequest,
           ...(nearMiss ? { nearMiss: true } : {}),
+          ...(req.showDoubts ? { showDoubts: true } : {}),
           onDelivered: service => {
-            if (current()) ports.journal('experiment', PAID_JOURNAL.settled(service.chargedMicros, service.costStatus, serviceCeiling), undefined, undefined, 'observation');
+            if (current()) {
+              ports.journal('experiment', PAID_JOURNAL.settled(service.chargedMicros, service.costStatus, serviceCeiling), undefined, undefined, 'observation');
+              // A clean plate or a relit floor may go into its layer; a print says itself whether it was used.
+              if (!req.showDoubts && !req.graphicPrint) ports.set({ imagePartRevision: ports.view().intentRevision });
+            }
             lastGenerativeApprovedDigests = approvedReferenceDigests;
             const sliceResultCrop = (fullPixels: GeneralImagePixels): import('@/lib/automation/generalImage/layerProgramTypes').RgbCrop => {
               const decoded = decodeGeneralImagePixels(fullPixels);
@@ -1695,6 +1652,11 @@ export function createGeneralImageProgramTask<RequestToken>(
               }
               return Object.freeze({ width: crop.width, height: crop.height, data: out, roi: crop.roi });
             };
+            const withDoubt = <Reply extends object>(reply: Reply, lockDoubt?: PaidResultDoubtKind): Reply => {
+              notePaidResultDoubt(reply, service.measurements[PAID_RESULT_DOUBT_MEASUREMENT]);
+              if (lockDoubt) notePaidResultDoubt(reply, paidResultDoubtBit(lockDoubt));
+              return reply;
+            };
             if (serviceMask) {
               const stageSource = frame
                 ? renderRetainedOperationFrame(workingRaster, stageSize, frame)
@@ -1706,10 +1668,8 @@ export function createGeneralImageProgramTask<RequestToken>(
               const followed = pasteZoneCarried
                 ? followedWriteArea(req.softZone?.paste ?? matte, req.softZone?.follow, crop, stageSource.data, service.pixels) : undefined;
               const lock = pasteBackLockMask(serviceMask, maskRgba, followed ?? req.softZone?.paste, crop, softZone !== null || pasteZoneCarried);
-              const locked = enforceServiceCandidatePixelLock(stagePixels, service.pixels, lock.asset, {
-                ...(cropOnly || frame?.nativeExpansion ? { inwardFeatherPx: 0 } : {}),
-                mutate: true,
-              });
+              const locked = lockPaidReply(stagePixels, service.pixels, lock.asset,
+                cropOnly || frame?.nativeExpansion ? { inwardFeatherPx: 0 } : {}, req.showDoubts === true);
               if (!locked.ok) throw new Error(locked.message);
               lastGenerativePixelLock = buildGeneralImagePixelLockSummary(
                 stageSource.data,
@@ -1719,9 +1679,9 @@ export function createGeneralImageProgramTask<RequestToken>(
                 stageSize.height,
                 locked.composite.inwardFeatherPx,
               );
-              return sliceResultCrop(locked.pixels);
+              return withDoubt(sliceResultCrop(locked.pixels), locked.doubt);
             }
-            return sliceResultCrop(service.pixels);
+            return withDoubt(sliceResultCrop(service.pixels));
           },
         },
       );
@@ -1816,7 +1776,11 @@ export function createGeneralImageProgramTask<RequestToken>(
       upscale: upscaleReframe,
       allowMarkReplaceCleanPlate: () => canUseImageService() && captured.sharePreviews,
       allowGraphicPrint: options.paidGraphicPrint !== false,
-      onGraphicPrintNote: note => { if (current()) ports.journal('experiment', note, undefined, undefined, 'observation'); },
+      onGraphicPrintNote: (note, used) => {
+        if (!current()) return;
+        ports.journal('experiment', note, undefined, undefined, 'observation');
+        if (used) ports.set({ imagePartRevision: ports.view().intentRevision });
+      },
       onWorkerSourceOutcome: outcome => {
         if (!current()) return;
         ports.set({ workerSourceOutcomes: Object.freeze([...(ports.view().workerSourceOutcomes ?? []), Object.freeze({ ...outcome, summary: outcome.summary.slice(0, 300) })]
@@ -2121,6 +2085,16 @@ export function createGeneralImageProgramTask<RequestToken>(
       }
     };
     const drafts = activeSession.drafts ??= new WeakMap();
+    /** What the last check says about a picture that was paid for, beside the picture and in its own record: a later switch back to it says it again. */
+    const doubtPaidPicture = (
+      candidate: GeneralImageCandidate, program: LayerProgram, verdict: Verdict | null, disposition: GeneralImageGateDisposition, gate: GeneralImageDeliveryGateResult,
+    ): Verdict => {
+      const doubted = withIdentityDoubt(program, verdict, disposition === 'hold-people-unchecked' ? 'people-unchecked'
+        : generalImageDeliveryGateMeasured(gate) ? 'changed' : 'unchecked');
+      const draft = drafts.get(candidate.pixels);
+      if (draft) draft.verdict = doubted;
+      return doubted;
+    };
     const stageLayerProgramDraft = async (
       execution: LayerProgramExecutionResult,
       prog: LayerProgram,
@@ -2207,10 +2181,12 @@ export function createGeneralImageProgramTask<RequestToken>(
       const assetPlacements = Object.keys(executedAssetPlacements).length > 0 ? executedAssetPlacements : undefined;
       const candidate: GeneralImageCandidate = Object.freeze({
         ...(localVariant ? { localVariant } : {}),
+        ...withPaidDoubtNote({}, paidResultDoubts(prog)[0]?.note),
         ...(assetPlacements ? { assetPlacements } : {}),
         ...(programStrength === undefined ? {} : { programStrength }),
         id: candidateId,
         layerProgram: true as const,
+        ...(generative ? { paidPicture: true as const } : {}),
         ...(nativeResolutionKeep ? { nativeResolutionKeep: true as const } : {}),
         pixels,
         summary,
@@ -2336,7 +2312,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       const pendingBest = activeSession.bestReviewedDraft?.revision === revision
         ? ordered.find(entry => entry.id === activeSession.bestReviewedDraft?.candidateId) : undefined;
       const priorDeliverable = ordered.find(entry => drafts.has(entry.pixels)
-        && ports.deliveryGateDisposition(entry, ports.settledGate(entry)) === 'pass');
+        && (ports.paidImageCandidateIds.has(entry.id) || ports.deliveryGateDisposition(entry, ports.settledGate(entry)) === 'pass'));
       const protectedDrafts = new Set([pendingBest, priorDeliverable]);
       for (const retained of protectedDrafts) {
         if (retained && !newest.includes(retained)) {
@@ -2545,11 +2521,11 @@ export function createGeneralImageProgramTask<RequestToken>(
           personMask: resolveSessionPersonMask(),
         });
         const rawVerdict = synthesizeVerdict({
-          measuredDoubts: measured.doubts,
+          measuredDoubts: [...paidResultDoubts(steered), ...measured.doubts],
           reviewDoubts: priorReviewDoubts,
           cannotMeet: measured.fastFailed || measured.doubts.some(doubt => doubt.gating),
         });
-        const verdict = withProductReviewConcerns(
+        let verdict = withProductReviewConcerns(
           rawVerdict.state === 'look' || rawVerdict.doubts.length > 0
             ? attachConcreteFixesToVerdict(rawVerdict, doubt =>
                 describeConcreteFixForDoubt(steered, doubt, { imageServicesAllowed: canUseImageService() }))
@@ -2615,14 +2591,16 @@ export function createGeneralImageProgramTask<RequestToken>(
             });
             return true;
           }
+          if (disposition === 'hold-paid-doubt') verdict = doubtPaidPicture(candidate, steered, verdict, disposition, settled);
         }
         const isClean = verdict.state === 'clean' && verdict.doubts.length === 0;
+        const paid = paidResultReading(steered, verdict);
         const headline = isClean
           ? (verdict.productConcerns?.length ? LAYER_PROGRAM_COPY.verdictLook : LAYER_PROGRAM_COPY.verdictClean)
-          : (verdict.state === 'look' && verdict.doubts.some(doubt => doubt.from === 'measured' && !doubt.gating)
+          : paid.note ?? (verdict.state === 'look' && verdict.doubts.some(doubt => doubt.from === 'measured' && !doubt.gating)
               ? LAYER_PROGRAM_COPY.verdictLook : verdict.doubts[0]?.note || LAYER_PROGRAM_COPY.verdictLook);
-        const metIds = isClean ? steered.intent.map(item => item.id) : [];
-        const reviewed = ports.updateCandidate(candidate, isClean ? 'accepted' : 'revise', headline, metIds);
+        const metIds = isClean ? steered.intent.map(item => item.id) : paid.met;
+        const reviewed = ports.updateCandidate(withPaidDoubtNote(candidate, paid.note), isClean ? 'accepted' : 'revise', headline, metIds);
         ports.set({
           phase: isClean && leftOut().length === 0 ? 'ready' : 'partial',
           terminalReason: isClean ? 'accepted' : 'budget-minor',
@@ -2754,7 +2732,12 @@ export function createGeneralImageProgramTask<RequestToken>(
         if (candidate.id === excludedId || !drafts.has(candidate.pixels) || generalImageDeliveryStaticIneligibility(candidate)) continue;
         const gate = await ports.gateOf(candidate);
         if (!current()) return false;
-        if (ports.deliveryGateDisposition(candidate, gate) !== 'pass') continue;
+        const disposition = ports.deliveryGateDisposition(candidate, gate);
+        if (disposition !== 'pass') {
+          const draft = ports.paidImageCandidateIds.has(candidate.id) && drafts.get(candidate.pixels);
+          if (!draft) continue;
+          doubtPaidPicture(candidate, draft.program, draft.verdict, disposition, gate);
+        }
         const retained = restoreLayerProgramDraft(activeSession, candidate);
         const note = draftNote && (draftNote.candidateId === undefined || draftNote.candidateId === candidate.id) ? draftNote : undefined;
         const reviewFinding = retained.layerProgramVerdict?.doubts.find(doubt => doubt.from === 'review');
@@ -2782,7 +2765,8 @@ export function createGeneralImageProgramTask<RequestToken>(
     };
 
     // A follow-up runs on a draft this task already delivered; if it ends with nothing of its own, the draft selected
-    // at that moment is restored, provided it is a reviewed, accepted draft of this task (never an unreviewed one).
+    // at that moment is restored, provided it is a reviewed draft of this task (never an unreviewed one): an accepted
+    // one, or a picture the person paid for, with its doubt beside it (draft ADR askkeep).
     const followupBase = (() => {
       const view = ports.view();
       const delivered = view.tasks.find(task => task.taskId === taskId);
@@ -2795,7 +2779,8 @@ export function createGeneralImageProgramTask<RequestToken>(
       if (!base || latestCandidate || repairStarted || ports.modelTurns.invalidReceipt) return false;
       const view = ports.view();
       const candidate = view.candidates.find(entry => entry.id === view.selectedCandidateId);
-      if (!candidate || candidate.hardChecks !== 'passed' || candidate.review !== 'accepted'
+      const doubtedPaid = candidate?.review === 'revise' && ports.paidImageCandidateIds.has(candidate.id);
+      if (!candidate || candidate.hardChecks !== 'passed' || (candidate.review !== 'accepted' && !doubtedPaid)
         || candidate.localVariant
         || !drafts.has(candidate.pixels) || drafts.get(candidate.pixels)?.superseded) return false;
       const prior = ports.deliveryBeforeRun();
@@ -2812,7 +2797,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         unmet: Object.freeze([...(restored.layerProgramVerdict?.doubts ?? []).map(doubt => doubt.note), ...failedTry, ...leftOutLines(restored.goalCoverage)]),
         requirements: ports.candidateRequirements(candidate.metRequirementIds, candidate.id),
         delivery: prior?.taskId === taskId && prior.delivery.candidateId === candidate.id ? prior.delivery
-          : ports.deliveryOf(candidate, 'accepted', null, { gate: ports.settledGate(candidate), rank: [] }),
+          : ports.deliveryOf(candidate, doubtedPaid ? 'minor' : 'accepted', doubtedPaid ? 'look' : null, { gate: ports.settledGate(candidate), rank: [] }),
         selectedCandidateId: candidate.id,
         question: null,
         activeRequirementIds: [],
@@ -3265,15 +3250,19 @@ export function createGeneralImageProgramTask<RequestToken>(
       return;
     }
 
-    const checkDelivery = async (candidate: GeneralImageCandidate): Promise<boolean> => {
-      if (!ports.deliveryGate) return current();
+    /** The verdict to show `candidate` with once the last check has spoken; null when the run ended on that check. */
+    const checkDelivery = async (candidate: GeneralImageCandidate, program: LayerProgram, verdict: Verdict): Promise<Verdict | null> => {
+      if (!ports.deliveryGate) return current() ? verdict : null;
       const settled = await ports.gateOf(candidate);
-      if (!current()) return false;
+      if (!current()) return null;
       const disposition = ports.deliveryGateDisposition(candidate, settled);
-      if (disposition !== 'pass' && (await deliverRetainedDraft('planner-complete', candidate.id) || !current())) return false;
+      if (disposition === 'hold-paid-doubt') return doubtPaidPicture(candidate, program, verdict, disposition, settled);
+      // A free result the check does not pass makes way for one it does; a picture that was paid for stays in front.
+      if (disposition !== 'pass' && !ports.paidImageCandidateIds.has(candidate.id)
+        && (await deliverRetainedDraft('planner-complete', candidate.id) || !current())) return null;
       if (disposition === 'hold-people-unchecked') {
         ports.holdUncheckedPeople(candidate, { endDeadlineTimer: true, current });
-        return false;
+        return null;
       }
       if (disposition === 'fail') {
         ports.lifecycle.running = false;
@@ -3291,9 +3280,9 @@ export function createGeneralImageProgramTask<RequestToken>(
           activeRequirementIds: [],
         });
         ports.recordTask('partial');
-        return false;
+        return null;
       }
-      return true;
+      return verdict;
     };
 
     if (flowOutcome.status === 'cannot-meet') {
@@ -3316,20 +3305,21 @@ export function createGeneralImageProgramTask<RequestToken>(
           ports.fail(runEpoch, 'internal', 'Could not stage the best draft.', 'failed');
           return;
         }
-        if (!await checkDelivery(candidate)) return;
+        const verdict = await checkDelivery(candidate, flowOutcome.program, flowOutcome.verdict);
+        if (!verdict) return;
         activeSession.groundedDraftLayerIds = new Set(flowOutcome.execution.traces.map(trace => trace.layerId));
         ports.lifecycle.running = false;
         ports.endDeadline();
-        const partialDraftNote = flowOutcome.partialDraftNote ?? layerProgramPartialDraftNote(flowOutcome.verdict.doubts, 'cannot-meet');
+        const partialDraftNote = flowOutcome.partialDraftNote ?? layerProgramPartialDraftNote(verdict.doubts, 'cannot-meet');
         const reviewed = ports.updateCandidate(candidate, 'revise', partialDraftNote, []);
         ports.retainDeadlineDelivery(ports.view().taskId!, reviewed.id);
         ports.set({
           phase: 'partial',
           terminalReason: 'planner-complete',
           summary: layerProgramSummaryWithLeftOut(partialDraftNote, leftOut()),
-          unmet: Object.freeze([...unmet, ...leftOut()]),
+          unmet: Object.freeze([...verdict.doubts.map(d => d.note), ...leftOut()]),
           layerProgram: flowOutcome.program,
-          layerProgramVerdict: flowOutcome.verdict,
+          layerProgramVerdict: verdict,
           delivery: ports.deliveryOf(reviewed, 'best-effort', 'cannot-meet', { gate: ports.settledGate(reviewed), rank: [] }),
           selectedCandidateId: reviewed.id,
           activeRequirementIds: [],
@@ -3373,16 +3363,18 @@ export function createGeneralImageProgramTask<RequestToken>(
       ports.fail(runEpoch, 'internal', 'Could not stage the final draft.', 'failed');
       return;
     }
-    if (!await checkDelivery(finalCandidate)) return;
+    const verdict = await checkDelivery(finalCandidate, flowOutcome.program, flowOutcome.verdict);
+    if (!verdict) return;
     ports.lifecycle.running = false;
     ports.endDeadline();
-    const isClean = flowOutcome.verdict.state === 'clean';
+    const isClean = verdict.state === 'clean';
+    const paid = paidResultReading(flowOutcome.program, verdict);
     const headline = isClean
-      ? (flowOutcome.verdict.productConcerns?.length ? LAYER_PROGRAM_COPY.verdictLook : LAYER_PROGRAM_COPY.verdictClean)
-      : (flowOutcome.verdict.doubts.some(doubt => doubt.from === 'measured' && !doubt.gating)
-          ? LAYER_PROGRAM_COPY.verdictLook : flowOutcome.verdict.doubts[0]?.note || LAYER_PROGRAM_COPY.verdictLook);
-    const metIds = isClean ? flowOutcome.program.intent.map(i => i.id) : [];
-    const reviewed = ports.updateCandidate(finalCandidate, isClean ? 'accepted' : 'revise', headline, metIds);
+      ? (verdict.productConcerns?.length ? LAYER_PROGRAM_COPY.verdictLook : LAYER_PROGRAM_COPY.verdictClean)
+      : paid.note ?? (verdict.doubts.some(doubt => doubt.from === 'measured' && !doubt.gating)
+          ? LAYER_PROGRAM_COPY.verdictLook : verdict.doubts[0]?.note || LAYER_PROGRAM_COPY.verdictLook);
+    const metIds = isClean ? flowOutcome.program.intent.map(i => i.id) : paid.met;
+    const reviewed = ports.updateCandidate(withPaidDoubtNote(finalCandidate, paid.note), isClean ? 'accepted' : 'revise', headline, metIds);
     // The kept edit for the parts done stays accepted and keepable; a part left out only flags the photo as partly done.
     const notDone = leftOut();
     const finalPhase: GeneralImageTaskPhase = isClean && notDone.length === 0 ? 'ready' : 'partial';
@@ -3390,9 +3382,9 @@ export function createGeneralImageProgramTask<RequestToken>(
       phase: finalPhase,
       terminalReason: isClean ? 'accepted' : 'budget-minor',
       summary: layerProgramSummaryWithLeftOut(headline, leftOut()),
-      unmet: Object.freeze([...flowOutcome.verdict.doubts.map(d => d.note), ...notDone]),
+      unmet: Object.freeze([...verdict.doubts.map(d => d.note), ...notDone]),
       layerProgram: flowOutcome.program,
-      layerProgramVerdict: flowOutcome.verdict,
+      layerProgramVerdict: verdict,
       requirements: ports.candidateRequirements(metIds, reviewed.id),
       delivery: ports.deliveryOf(reviewed, isClean ? 'accepted' : 'minor', isClean ? null : 'look', {
         gate: ports.settledGate(reviewed),
