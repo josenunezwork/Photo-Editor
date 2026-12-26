@@ -6,6 +6,7 @@ import { detectMainSubjectFocus } from './mainSubjectFocus';
 import {
   computeCropRect,
   computeOutputDimensions,
+  estimateMovingPictureBytes,
   evaluateMotionPhase,
   GIF_MAX_LONG_EDGE,
   MP4_MAX_LONG_EDGE,
@@ -124,13 +125,32 @@ describe('detectMainSubjectFocus', () => {
 });
 
 describe('moving picture search wishes', () => {
-  it('matches "before and after video" without triggering the no-video-editing refusal', () => {
+  it('matches "before and after video" and "export video" without triggering the no-video-editing refusal', () => {
     const ba = readWish('make a before and after video', () => null);
     expect(ba?.keys).toEqual(['File > export moving picture']);
     expect(ba?.note).not.toContain('no video editing');
 
+    const exportVideo = readWish('export video', () => null);
+    expect(exportVideo?.keys).toEqual(['File > export moving picture']);
+    expect(exportVideo?.note).not.toContain('no video editing');
+
     const editVideo = readWish('edit video', () => null);
     expect(editVideo?.keys[0]).toBe('File > export moving picture');
     expect(editVideo?.note).toContain('no video editing');
+  });
+});
+
+describe('estimateMovingPictureBytes', () => {
+  it('scales small MP4s down proportionally and accounts for full-frame slow-zoom GIF size', () => {
+    const tinyMp4 = estimateMovingPictureBytes({ width: 300, height: 200 }, 3, 'mp4', 'slow-zoom');
+    const hdMp4 = estimateMovingPictureBytes({ width: 1920, height: 1280 }, 3, 'mp4', 'slow-zoom');
+    expect(tinyMp4).toBeLessThan(400_000);
+    expect(hdMp4).toBeGreaterThan(5_000_000);
+    expect(hdMp4).toBeLessThan(7_000_000);
+
+    const wipeGif = estimateMovingPictureBytes({ width: 800, height: 533 }, 3, 'gif', 'before-after');
+    const zoomGif = estimateMovingPictureBytes({ width: 800, height: 533 }, 3, 'gif', 'slow-zoom');
+    expect(zoomGif).toBeGreaterThan(wipeGif * 4);
+    expect(zoomGif).toBeGreaterThan(14_000_000);
   });
 });

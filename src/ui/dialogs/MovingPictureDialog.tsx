@@ -61,14 +61,15 @@ import {
 import { useDialogVisit } from './useDialogVisit';
 
 const WIDTH_CLASS = 'w-[min(860px,calc(100vw-24px))]';
-const STAGE_W = 504;
-const STAGE_H = 380;
+const STAGE_W = 516;
+const STAGE_H = 384;
 const STAGE_PAD = 16;
 const PREVIEW_MAX_SOURCE_EDGE = 960;
 const PREVIEW_STAGE_MAX_EDGE = 760;
 const MEASURE_DEBOUNCE_MS = 500;
 const PROGRESS_DELAY_MS = 1000;
 const PLAYBACK_UI_STEP_MS = 80;
+const FOCUS_FLASH_MS = 900;
 /** Skip automatic background GIF measurement above ~40M frame-pixels so heavy GIFs stay on "About …" until Save. */
 const AUTO_MEASURE_GIF_PIXEL_LIMIT = 40_000_000;
 const LOAD_RETRIES = 20;
@@ -123,7 +124,6 @@ const PlaybackBar = memo(forwardRef<PlaybackBarHandle, PlaybackBarProps>(functio
       </button>
       <div className="min-w-0 flex-1">
         <Slider
-          defaultValue={0}
           disabled={disabled}
           label={COPY.scrubLabel}
           max={1}
@@ -138,12 +138,18 @@ const PlaybackBar = memo(forwardRef<PlaybackBarHandle, PlaybackBarProps>(functio
           valueText={formatClock(phase * durationSec)}
         />
       </div>
-      <span className="numeric shrink-0 text-[11px] text-secondary">
+      <span className="numeric min-w-[68px] shrink-0 text-right text-[11px] text-secondary">
         {formatClock(phase * durationSec)} / {COPY.seconds(durationSec)}
       </span>
     </div>
   );
 }));
+
+interface SaveJobState {
+  readonly format: MovingPictureFormat;
+  readonly showProgress: boolean;
+  readonly percent: number | null;
+}
 
 interface FooterState {
   readonly busy: boolean;
@@ -151,14 +157,17 @@ interface FooterState {
   readonly progressPercent: number | null;
   readonly canSave: boolean;
   readonly saveLabel: string;
+  readonly sizeState: 'estimate' | 'measured';
   readonly workingFormat: MovingPictureFormat;
 }
+
+type CancelWorkFn = (options?: { readonly close?: boolean }) => void;
 
 interface MovingPictureBodyProps {
   readonly formId: string;
   readonly onSubtitle: (text: string) => void;
   readonly onFooterState: (state: FooterState) => void;
-  readonly cancelWorkRef: { current: (() => void) | null };
+  readonly cancelWorkRef: { current: CancelWorkFn | null };
   readonly onClose: () => void;
 }
 
@@ -184,13 +193,13 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
   const [focus, setFocus] = useState<FocalPoint>({ x: 0.5, y: 0.5 });
   const [playing, setPlaying] = useState(() => !prefersReducedMotion());
   const [draggingFocus, setDraggingFocus] = useState(false);
+  const [hoveringPreview, setHoveringPreview] = useState(false);
+  const [focusFlash, setFocusFlash] = useState(false);
 
   const [measured, setMeasured] = useState<{ readonly key: string; readonly result: MovingPictureEncodeResult } | null>(null);
   const [suppressedMeasureKey, setSuppressedMeasureKey] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [savingFormat, setSavingFormat] = useState<MovingPictureFormat | null>(null);
-  const [showProgress, setShowProgress] = useState(false);
-  const [progressPercent, setProgressPercent] = useState<number | null>(null);
+  const [saveJob, setSaveJob] = useState<SaveJobState | null>(null);
+  const saving = saveJob !== null;
 
   const previewCanvasRef = useRef<HTMLCanvasElement>(null);
   const reticleRef = useRef<HTMLSpanElement>(null);
@@ -198,6 +207,7 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
   const rendererRef = useRef<MovingPictureFrameRenderer | null>(null);
   const phaseRef = useRef(initialPhase);
   const focusRef = useRef(focus);
+  const focusFlashTimerRef = useRef<number | null>(null);
   const showProgressRef = useRef(false);
   const highResCacheRef = useRef<CapturedMovingPictureSources | null>(null);
   const inFlightRef = useRef<{
@@ -218,7 +228,16 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
   } | null>(null);
 
   focusRef.current = focus;
-  showProgressRef.current = showProgress;
+  showProgressRef.current = saveJob?.showProgress ?? false;
+
+  const pulseFocusReticle = useCallback(() => {
+    setFocusFlash(true);
+    if (focusFlashTimerRef.current !== null) window.clearTimeout(focusFlashTimerRef.current);
+    focusFlashTimerRef.current = window.setTimeout(() => {
+      focusFlashTimerRef.current = null;
+      setFocusFlash(false);
+    }, FOCUS_FLASH_MS);
+  }, []);
 
   const sourceW = doc?.width ?? sources?.after.width ?? 1;
   const sourceH = doc?.height ?? sources?.after.height ?? 1;
@@ -359,13 +378,14 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
   useEffect(() => {
     onFooterState({
       busy: saving,
-      showProgress,
-      progressPercent,
+      showProgress: saveJob?.showProgress ?? false,
+      progressPercent: saveJob?.percent ?? null,
       canSave: previewReady && loadError === null && mp4Supported !== null,
       saveLabel: COPY.saveLabel(effectiveFormat, sizeReadout),
-      workingFormat: savingFormat ?? effectiveFormat,
+      sizeState: activeMeasured ? 'measured' : 'estimate',
+      workingFormat: saveJob?.format ?? effectiveFormat,
     });
-  }, [effectiveFormat, loadError, mp4Supported, onFooterState, previewReady, progressPercent, saving, savingFormat, showProgress, sizeReadout]);
+  }, [activeMeasured, effectiveFormat, loadError, mp4Supported, onFooterState, previewReady, saveJob, saving, sizeReadout]);
 
   // Update focus reticle CSS coordinates imperatively (zero React re-renders during playback).
   const syncReticle = useCallback((currentPhase: number) => {
@@ -397,10 +417,10 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
   }, [syncReticle]);
 
   // Build the shared live preview renderer whenever sources, kind, or display size changes (never on focus drag).
+  // Keeps the canvas mounted smoothly while lazy stages load for Built up instead of flashing blank.
   useEffect(() => {
-    rendererRef.current?.dispose();
-    rendererRef.current = null;
     if (!sources || !previewReady) return undefined;
+    rendererRef.current?.dispose();
     const renderer = createMovingPictureRenderer({
       sources,
       kind,
@@ -609,8 +629,6 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     return () => {
       active = false;
       window.clearTimeout(timer);
-      // Never abort an encode that handleSave just started or joined (savingRef flips
-      // synchronously before setSaving(true) triggers this cleanup).
       if (inFlightRef.current && !savingRef.current) {
         inFlightRef.current.controller.abort();
         inFlightRef.current = null;
@@ -618,8 +636,9 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     };
   }, [draggingFocus, measured?.key, mp4Supported, previewReady, runEncodeForCurrentSettings, saving, settingsKey, shouldAutoMeasure, suppressedMeasureKey]);
 
-  // Clean up any in-flight worker or encoder on unmount.
+  // Clean up timers and any in-flight worker on unmount.
   useEffect(() => () => {
+    if (focusFlashTimerRef.current !== null) window.clearTimeout(focusFlashTimerRef.current);
     inFlightRef.current?.controller.abort();
     inFlightRef.current = null;
     savingControllerRef.current?.abort();
@@ -647,13 +666,12 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     const controller = new AbortController();
     savingRef.current = true;
     savingControllerRef.current = controller;
-    setSaving(true);
-    setSavingFormat(jobFormat);
-    setProgressPercent(null);
-    setShowProgress(false);
+    setSaveJob({ format: jobFormat, showProgress: false, percent: null });
 
     let progressTimer: number | null = window.setTimeout(() => {
-      if (!controller.signal.aborted) setShowProgress(true);
+      if (!controller.signal.aborted) {
+        setSaveJob((current) => (current ? { ...current, showProgress: true } : current));
+      }
     }, PROGRESS_DELAY_MS);
 
     const stopSaving = () => {
@@ -664,22 +682,17 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
       savingRef.current = false;
       savingControllerRef.current = null;
       cancelWorkRef.current = null;
-      setSaving(false);
-      setSavingFormat(null);
-      setShowProgress(false);
-      setProgressPercent(null);
+      setSaveJob(null);
     };
 
-    cancelWorkRef.current = () => {
+    cancelWorkRef.current = (options) => {
       const hadVisibleProgress = showProgressRef.current;
       controller.abort();
       inFlightRef.current?.controller.abort();
       inFlightRef.current = null;
-      // Suppress automatic background re-measurement for these cancelled settings until the person edits them.
       setSuppressedMeasureKey(jobKey);
       stopSaving();
-      // If Cancel was clicked before progress appeared (< 1 s), close right away so Cancel never feels ignored.
-      if (!hadVisibleProgress) {
+      if (options?.close || !hadVisibleProgress) {
         onClose();
       }
     };
@@ -689,7 +702,8 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
         jobKey,
         (fraction) => {
           if (!controller.signal.aborted) {
-            setProgressPercent(Math.round(fraction * 100));
+            const pct = Math.round(fraction * 100);
+            setSaveJob((current) => (current ? { ...current, percent: pct } : current));
           }
         },
         controller.signal,
@@ -711,7 +725,6 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     }
   }, [actions, activeMeasured, cancelWorkRef, doc, effectiveFormat, onClose, previewReady, runEncodeForCurrentSettings, settingsKey]);
 
-  // Interactive focus-point picking on Slow zoom, or smooth crop panning on Square/Upright framing.
   const canPlaceFocus = previewReady && !saving && (kind === 'slow-zoom' || size !== 'photo');
 
   const applyFocusDrag = useCallback((
@@ -732,7 +745,6 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     if (drag.mode === 'pan') {
       const dx = (event.clientX - drag.startClientX) / rect.width;
       const dy = (event.clientY - drag.startClientY) / rect.height;
-      // Pulling the photo right reveals pixels to the left, moving the crop focus left.
       const nextX = drag.startFocus.x - (dx * drag.startCrop.width) / sources.after.width;
       const nextY = drag.startFocus.y - (dy * drag.startCrop.height) / sources.after.height;
       setFocus(clampFocus({ x: nextX, y: nextY }));
@@ -741,56 +753,41 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
 
     const px = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
     const py = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
-    // Map against the crop frozen at pointerDown so dragging never compounds a shifting frame.
     const nextX = (drag.startCrop.x + px * drag.startCrop.width) / sources.after.width;
     const nextY = (drag.startCrop.y + py * drag.startCrop.height) / sources.after.height;
     setFocus(clampFocus({ x: nextX, y: nextY }));
   }, [sources]);
 
-  const kindOptions: readonly { readonly value: MovingPictureKind; readonly label: string; readonly hint: string; readonly unavailable: boolean; readonly disabledReason?: string }[] = [
-    {
-      value: 'before-after',
-      label: COPY.kinds['before-after'].label,
-      hint: COPY.kinds['before-after'].hint,
-      unavailable: sources !== null && !sources.hasBefore,
-      disabledReason: COPY.kinds['before-after'].disabledReason,
-    },
-    {
-      value: 'slow-zoom',
-      label: COPY.kinds['slow-zoom'].label,
-      hint: COPY.kinds['slow-zoom'].hint,
-      unavailable: false,
-    },
-    {
-      value: 'built-up',
-      label: COPY.kinds['built-up'].label,
-      hint: COPY.kinds['built-up'].hint,
-      unavailable: sources !== null && !sources.hasBuiltUp,
-      disabledReason: COPY.kinds['built-up'].disabledReason,
-    },
-  ];
+  const kindUnavailable: Readonly<Record<MovingPictureKind, boolean>> = {
+    'before-after': sources !== null && !sources.hasBefore,
+    'slow-zoom': false,
+    'built-up': sources !== null && !sources.hasBuiltUp,
+  };
 
   const isFocusMoved = sources !== null && focusChanged(focus, sources.autoFocus);
+  const showReticle = kind === 'slow-zoom' && !saving && (hoveringPreview || draggingFocus || focusFlash);
 
   return (
     <form
-      className="grid grid-cols-[minmax(0,1fr)_292px] gap-5"
+      className="grid grid-cols-[minmax(0,1fr)_280px] gap-5"
       id={formId}
       onSubmit={(event) => {
         event.preventDefault();
         void handleSave();
       }}
     >
-      {/* Left column: real animated preview, interactive focus point, playback bar, and honest size readout */}
+      {/* Left column: real animated preview, playback bar, and quiet focus/framing hint */}
       <div className="flex min-w-0 flex-col gap-2.5">
         <div
           aria-label={COPY.previewLabel}
           className="relative grid w-full place-items-center overflow-hidden rounded-floating bg-canvas"
           data-moving-picture-stage=""
+          onPointerEnter={() => setHoveringPreview(true)}
+          onPointerLeave={() => setHoveringPreview(false)}
           role="group"
           style={{ height: STAGE_H }}
         >
-          {previewReady && sources ? (
+          {sources ? (
             <div className="relative overflow-hidden rounded-[2px] shadow-floating" style={{ width: stageDisplay.cssW, height: stageDisplay.cssH }}>
               <canvas
                 className={
@@ -825,7 +822,10 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
                   };
                   pointerDragRef.current = drag;
                   setDraggingFocus(true);
-                  if (drag.mode === 'point') applyFocusDrag(event, drag);
+                  if (drag.mode === 'point') {
+                    applyFocusDrag(event, drag);
+                    pulseFocusReticle();
+                  }
                 }}
                 onPointerMove={(event) => {
                   const drag = pointerDragRef.current;
@@ -834,6 +834,7 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
                 }}
                 onPointerUp={(event) => {
                   if (!pointerDragRef.current) return;
+                  if (pointerDragRef.current.mode === 'point') pulseFocusReticle();
                   pointerDragRef.current = null;
                   setDraggingFocus(false);
                   if (event.currentTarget.hasPointerCapture(event.pointerId)) {
@@ -856,7 +857,7 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
                   style={{
                     left: '50%',
                     top: '50%',
-                    opacity: draggingFocus ? 1 : 0.85,
+                    opacity: showReticle ? 1 : 0,
                   }}
                 >
                   <span
@@ -876,9 +877,8 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
           )}
         </div>
 
-        {/* Playback controls and scrubber */}
         <PlaybackBar
-          disabled={!previewReady}
+          disabled={!previewReady || saving}
           durationSec={durationSec}
           initialPhase={initialPhase}
           onScrub={handleScrub}
@@ -887,33 +887,25 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
           ref={playbackBarRef}
         />
 
-        {/* Quiet status line: focus hint + file size readout */}
-        <div className="flex min-h-5 items-center justify-between gap-2 px-0.5 text-[12px]">
-          <div className="flex min-w-0 items-center gap-2 text-secondary">
-            {canPlaceFocus ? (
-              <span className="truncate text-[11px]">
-                {kind === 'slow-zoom' ? COPY.focusHint : COPY.cropHint}
-              </span>
-            ) : null}
-            {isFocusMoved && sources ? (
-              <button
-                className="focus-ring inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-primary transition-colors duration-[var(--motion-fast)] hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-dim"
-                data-moving-picture-reset-focus=""
-                type="button"
-                {...busyRefusal(saving, () => setFocus(sources.autoFocus))}
-              >
-                <RotateCcw size={11} />
-                {COPY.resetFocus}
-              </button>
-            ) : null}
-          </div>
-          <span
-            className="numeric shrink-0 font-medium text-primary"
-            data-moving-picture-size-state={activeMeasured ? 'measured' : 'estimate'}
-            role="status"
-          >
-            {sizeReadout}
+        {/* Fixed-height quiet line for focus/framing hint so switching movements never shifts dialog height. */}
+        <div className="flex min-h-5 items-center justify-between gap-2 px-0.5 text-[11px] text-secondary">
+          <span className="truncate">
+            {canPlaceFocus ? (kind === 'slow-zoom' ? COPY.focusHint : COPY.cropHint) : ''}
           </span>
+          {isFocusMoved && sources ? (
+            <button
+              className="focus-ring inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-primary transition-colors duration-[var(--motion-fast)] hover:bg-control-fill-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-dim"
+              data-moving-picture-reset-focus=""
+              type="button"
+              {...busyRefusal(saving, () => {
+                setFocus(sources.autoFocus);
+                if (kind === 'slow-zoom') pulseFocusReticle();
+              })}
+            >
+              <RotateCcw size={11} />
+              {COPY.resetFocus}
+            </button>
+          ) : null}
         </div>
 
         {encodeError ? (
@@ -921,14 +913,17 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
         ) : null}
       </div>
 
-      {/* Right column: movement kind, length, size, format, and AI note */}
+      {/* Right column: movement, length, size, format, and AI note */}
       <div className="flex min-w-0 flex-col gap-4">
         <div className="space-y-2">
           <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.movement}</div>
           <div aria-label={COPY.movement} className="flex flex-col gap-1.5" role="radiogroup">
-            {kindOptions.map((option) => {
-              const disabled = saving || option.unavailable;
-              const selected = kind === option.value && !option.unavailable;
+            {(['before-after', 'slow-zoom', 'built-up'] as const).map((value) => {
+              const unavailable = kindUnavailable[value];
+              const disabled = saving || unavailable;
+              const selected = kind === value && !unavailable;
+              const copy = COPY.kinds[value];
+              const reason = 'disabledReason' in copy ? copy.disabledReason : undefined;
               return (
                 <button
                   aria-checked={selected}
@@ -937,15 +932,15 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
                     + choiceCard(selected)
                     + (disabled ? ' cursor-not-allowed opacity-dim active:scale-100' : '')
                   }
-                  data-moving-picture-kind={option.value}
-                  key={option.value}
+                  data-moving-picture-kind={value}
+                  key={value}
                   role="radio"
                   type="button"
-                  {...busyRefusal(disabled, () => setKind(option.value), option.unavailable ? option.disabledReason : undefined)}
+                  {...busyRefusal(disabled, () => setKind(value), unavailable ? reason : undefined)}
                 >
-                  <span className="text-[12px] font-medium leading-4 text-primary">{option.label}</span>
+                  <span className="text-[12px] font-medium leading-4 text-primary">{copy.label}</span>
                   <span className="text-[11px] leading-4 text-secondary">
-                    {option.unavailable && option.disabledReason ? option.disabledReason : option.hint}
+                    {unavailable && reason ? reason : copy.hint}
                   </span>
                 </button>
               );
@@ -990,9 +985,6 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
             }}
             value={size}
           />
-          <p className="numeric text-[11px] leading-4 text-secondary" data-moving-picture-dimensions="">
-            {COPY.pixelSize(outputDims.width, outputDims.height, effectiveFormat)}
-          </p>
         </div>
 
         <div className="space-y-1.5">
@@ -1046,7 +1038,7 @@ export function MovingPictureDialog({ onOpenChange, open }: { readonly onOpenCha
   const formId = useId();
   const visit = useDialogVisit(open);
   const submitRef = useRef<HTMLButtonElement>(null);
-  const cancelWorkRef = useRef<(() => void) | null>(null);
+  const cancelWorkRef = useRef<CancelWorkFn | null>(null);
   const [subtitle, setSubtitle] = useState('');
   const [footerState, setFooterState] = useState<FooterState>({
     busy: false,
@@ -1054,6 +1046,7 @@ export function MovingPictureDialog({ onOpenChange, open }: { readonly onOpenCha
     progressPercent: null,
     canSave: false,
     saveLabel: 'Save MP4',
+    sizeState: 'estimate',
     workingFormat: 'mp4',
   });
 
@@ -1063,7 +1056,7 @@ export function MovingPictureDialog({ onOpenChange, open }: { readonly onOpenCha
 
   const handleCancel = useCallback(() => {
     if (cancelWorkRef.current) {
-      cancelWorkRef.current();
+      cancelWorkRef.current({ close: false });
       return;
     }
     onOpenChange(false);
@@ -1077,7 +1070,8 @@ export function MovingPictureDialog({ onOpenChange, open }: { readonly onOpenCha
             {COPY.cancel}
           </button>
           <button
-            className={DIALOG_SUBMIT_BUTTON_CLASS}
+            className={`${DIALOG_SUBMIT_BUTTON_CLASS} numeric`}
+            data-moving-picture-size-state={footerState.sizeState}
             disabled={!footerState.canSave}
             form={formId}
             ref={submitRef}
@@ -1096,8 +1090,7 @@ export function MovingPictureDialog({ onOpenChange, open }: { readonly onOpenCha
       initialFocusRef={submitRef}
       onOpenChange={(next) => {
         if (!next && cancelWorkRef.current) {
-          cancelWorkRef.current();
-          onOpenChange(false);
+          cancelWorkRef.current({ close: true });
           return;
         }
         onOpenChange(next);

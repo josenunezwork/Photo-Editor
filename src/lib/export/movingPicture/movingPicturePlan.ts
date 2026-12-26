@@ -246,11 +246,11 @@ export function frameCountFor(durationSec: number, format: MovingPictureFormat):
 /** Target H.264 bitrate chosen to preserve color fidelity within 3/255 while keeping clips compact. */
 export function mp4TargetBitrate(width: number, height: number): number {
   const pixels = Math.max(1, width * height);
-  // High-fidelity variable bitrate (~0.32 bits/pixel/frame at 30 fps, clamped to 2–16 Mbps).
-  return Math.round(clamp(pixels * MP4_FPS * 0.32, 2_000_000, 16_000_000));
+  // High-fidelity variable bitrate (~0.32 bits/pixel/frame at 30 fps, clamped to 400 kbps–16 Mbps).
+  return Math.round(clamp(pixels * MP4_FPS * 0.32, 400_000, 16_000_000));
 }
 
-/** Honest upfront size estimate before real encoding completes. */
+/** Honest upfront size estimate before real encoding completes, calibrated on real photographs. */
 export function estimateMovingPictureBytes(
   output: MovingPictureDimensions,
   durationSec: number,
@@ -260,15 +260,16 @@ export function estimateMovingPictureBytes(
   const sec = clampDuration(durationSec);
   if (format === 'mp4') {
     const bitrate = mp4TargetBitrate(output.width, output.height);
-    // VBR encodes calm loops slightly below target bitrate (~75–85%).
-    const factor = kind === 'slow-zoom' ? 0.85 : 0.78;
+    // VBR encodes calm loops close to target bitrate (~92–96%).
+    const factor = kind === 'slow-zoom' ? 0.96 : 0.92;
     return Math.round((bitrate * sec * factor) / 8 + 16_384);
   }
   const frames = frameCountFor(sec, 'gif');
   const pixels = output.width * output.height;
-  // Delta-cropped GIF compresses static/wipe frames aggressively (~0.10 bpp/frame), while full-frame zoom changes every pixel (~0.24 bpp/frame).
-  const bytesPerPixelFrame = kind === 'slow-zoom' ? 0.24 : 0.1;
-  return Math.round(pixels * 0.45 + pixels * Math.max(0, frames - 1) * bytesPerPixelFrame + 2_048);
+  // Delta-cropped wipe/layer GIFs compress static regions tightly (~0.11–0.14 B/px/frame),
+  // whereas full-frame dithered Slow zoom moves every pixel each frame (~0.65 B/px/frame).
+  const bytesPerPixelFrame = kind === 'slow-zoom' ? 0.65 : kind === 'built-up' ? 0.14 : 0.11;
+  return Math.round(pixels * 0.55 + pixels * Math.max(0, frames - 1) * bytesPerPixelFrame + 2_048);
 }
 
 export function movingPictureFileName(documentName: string, format: MovingPictureFormat): string {

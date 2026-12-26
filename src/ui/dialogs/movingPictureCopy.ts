@@ -8,7 +8,7 @@ export const MOVING_PICTURE_COPY = {
     'before-after': {
       label: 'Before and after',
       hint: 'A soft edge travels over the photo and back',
-      disabledReason: 'Edit the photo first to compare before and after',
+      disabledReason: 'Edit the photo first',
     },
     'slow-zoom': {
       label: 'Slow zoom',
@@ -33,15 +33,15 @@ export const MOVING_PICTURE_COPY = {
     mp4: 'MP4',
     gif: 'GIF',
   } as Readonly<Record<MovingPictureFormat, string>>,
-  mp4Unavailable: 'MP4 is not available in this browser, so only GIF can be saved.',
+  mp4Unavailable: 'Only GIF is available in this browser.',
   gifNoAiNote: 'GIF has no place for the AI note.',
   preparing: 'Preparing preview…',
   previewLabel: 'Moving picture preview',
   play: 'Play preview',
   pause: 'Pause preview',
   scrubLabel: 'Preview position',
-  focusHint: 'Click or drag the preview to place the focus point',
-  cropHint: 'Drag the preview to adjust framing',
+  focusHint: 'Click or drag to place the focus point',
+  cropHint: 'Drag to adjust framing',
   resetFocus: 'Reset point',
   aboutSize: (size: string) => `About ${size}`,
   measuredSize: (size: string) => size,
@@ -54,6 +54,4 @@ export const MOVING_PICTURE_COPY = {
   loadFailed: 'Could not read the open photo for a moving picture.',
   encodeFailed: 'Could not create the moving picture. Try again.',
   savedNotice: (fileName: string) => `Saved ${fileName}`,
-  pixelSize: (width: number, height: number, format: MovingPictureFormat) =>
-    format === 'gif' ? `${width.toString()} × ${height.toString()} px · up to 800 px` : `${width.toString()} × ${height.toString()} px`,
 } as const;
