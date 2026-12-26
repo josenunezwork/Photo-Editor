@@ -201,7 +201,7 @@ export function snapToLine(photo: HandPhoto, rough: readonly HandPoint[], option
   const colors = calmAlong(band.colors, n, k, closed), sums = new Float64Array((k + 1) * 3);
   const widths: number[] = [];
   for (let w = 2; w <= widest; w = Math.max(w + 1, Math.round(w * 1.3))) widths.push(w);
-  const places = reach * 2 + 1, start = half - reach, cost = new Float32Array(n * places), wide = new Float32Array(n * places);
+  const places = reach * 2 + 1, start = half - reach, cost = new Float32Array(n * places), wide = new Float32Array(n * places), tops = new Float32Array(places);
   let clear = 0;
   for (let i = 0; i < n; i++) {
     for (let o = 0; o < k; o++) for (let c = 0; c < 3; c++) sums[(o + 1) * 3 + c] = sums[o * 3 + c]! + colors[(i * k + o) * 3 + c]!;
@@ -223,8 +223,15 @@ export function snapToLine(photo: HandPhoto, rough: readonly HandPoint[], option
         const value = same <= 0 ? 0 : both * Math.min(1, 0.8 + 0.02 * w);
         if (value > top) { top = value; chosen = w; }
       }
-      const value = Math.min(1, top / 0.12), away = (p - reach) / reach;
-      cost[i * places + p] = 1 - value + 0.08 * away * away; wide[i * places + p] = chosen;
+      tops[p] = top; wide[i * places + p] = chosen;
+    }
+    // Clear enough is as good as very clear, so that a bright thing crossing the line does not pull it away. But beside
+    // the middle of a line the same line still shows, only weaker: compared with its own middle, that is worth less.
+    for (let p = 0; p < places; p++) {
+      let near = 0;
+      for (let q = Math.max(0, p - 5); q <= Math.min(places - 1, p + 5); q++) near = Math.max(near, tops[q]!);
+      const value = near ? Math.min(1, tops[p]! / 0.12) * tops[p]! / near : 0, away = (p - reach) / reach;
+      cost[i * places + p] = 1 - value + 0.08 * away * away;
       if (value > best) best = value;
     }
     clear += best;
