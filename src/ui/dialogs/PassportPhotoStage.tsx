@@ -271,7 +271,6 @@ export function PassportPhotoStage({
   const clampedTopPx = Math.max(0, Math.min(frameH, shownTopFrac * frameH));
   const clampedChinPx = Math.max(0, Math.min(frameH, shownChinFrac * frameH));
   const shownHeadMm = Math.max(0, (shownChinFrac - shownTopFrac) * rule.heightMm);
-  const headInRange = shownHeadMm >= rule.headMinMm - 0.1 && shownHeadMm <= rule.headMaxMm + 0.1;
 
   const imgStyle = photoTransformStyle(
     sourceWidth,
