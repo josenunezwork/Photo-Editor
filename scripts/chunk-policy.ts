@@ -369,14 +369,6 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/hooks/matchColorLook.ts',
     'src/ui/canvas/overlay/MatchColorDialog.tsx',
   ],
-  'menu-rare-sky-math': [
-    'src/lib/sky/skyGuidedFilter.ts', 'src/lib/sky/skyMask.ts', 'src/lib/sky/skyMaskWorkerClient.ts',
-  ],
-  'menu-rare-sky': [
-    'src/lib/sky/skyMood.ts',
-    'src/ui/canvas/sky-lazy/SkyMoodDialog.tsx',
-    'src/ui/canvas/sky-lazy/skyMoodCopy.ts',
-  ],
   'menu-rare-find-specks': [
     'src/lib/specks/speckAmount.ts',
     'src/lib/specks/speckPatches.ts',

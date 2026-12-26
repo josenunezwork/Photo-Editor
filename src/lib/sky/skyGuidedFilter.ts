@@ -287,3 +287,395 @@ export function distanceFromMask(mask: Uint8Array, w: number, h: number, maxDist
   }
   return dist;
 }
+
+function clamp01(v: number): number {
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+function smoothstep01(t: number): number {
+  const c = clamp01(t);
+  return c * c * (3 - 2 * c);
+}
+
+/**
+ * Computes grain-smoothed sRGB + Oklab and a resolution-independent edge
+ * strength (`gradPer1Pct`: Oklab change per 1% of the grid's long side).
+ * Smoothing at grain scale ensures rain streaks and ISO noise are not edges.
+ */
+export function buildGrainSmoothedLab(
+  r: Float32Array,
+  g: Float32Array,
+  b: Float32Array,
+  w: number,
+  h: number,
+): {
+  smoothR: Float32Array;
+  smoothG: Float32Array;
+  smoothB: Float32Array;
+  smoothLab: Float32Array;
+  gradPer1Pct: Float32Array;
+} {
+  const longSide = Math.max(w, h);
+  const rGrain = Math.max(1, Math.round(longSide * 0.0038));
+  const smoothR = boxBlur(r, w, h, rGrain);
+  const smoothG = boxBlur(g, w, h, rGrain);
+  const smoothB = boxBlur(b, w, h, rGrain);
+  const n = w * h;
+  const smoothLab = new Float32Array(n * 3);
+  for (let i = 0; i < n; i += 1) {
+    rgbToOklab(smoothR[i]!, smoothG[i]!, smoothB[i]!, smoothLab, i * 3);
+  }
+  const gradPer1Pct = new Float32Array(n);
+  const normScale = longSide * 0.01;
+  for (let y = 0; y < h; y += 1) {
+    const row = y * w;
+    const yPrev = y > 0 ? row - w : row;
+    const yNext = y + 1 < h ? row + w : row;
+    for (let x = 0; x < w; x += 1) {
+      const idx = row + x;
+      const xL = x > 0 ? idx - 1 : idx;
+      const xR = x + 1 < w ? idx + 1 : idx;
+      const dx = 0.5 * oklabDist(smoothLab, xL, xR);
+      const dy = 0.5 * oklabDist(smoothLab, yPrev + x, yNext + x);
+      gradPer1Pct[idx] = Math.hypot(dx, dy) * normScale;
+    }
+  }
+  return { smoothR, smoothG, smoothB, smoothLab, gradPer1Pct };
+}
+
+/**
+ * Edge-stopping Domain Transform recursive filter (Gastal & Oliveira 2011)
+ * with thresholded gradient conductance:
+ * - Below `gradFloorPer1Pct` (slow glow, mist, haze), step distance is 1 so the
+ *   filter blurs at full Gaussian radius `sigmaSpatial`.
+ * - Above `gradFloorPer1Pct` (real photo edges: walls, roofs, mountains, trees,
+ *   hair), step distance grows steeply so diffusion stops cleanly at the edge.
+ */
+export function edgePreservingSmooth(
+  src: Float32Array,
+  smoothLab: Float32Array,
+  w: number,
+  h: number,
+  sigmaSpatial: number,
+  gradFloorPer1Pct: number,
+  edgeRange: number,
+  iterations = 3,
+): Float32Array {
+  const n = w * h;
+  const longSide = Math.max(w, h);
+  const stepFloor = gradFloorPer1Pct / Math.max(1e-4, longSide * 0.01);
+  const scale = sigmaSpatial / Math.max(1e-6, edgeRange);
+
+  const dH = new Float32Array(n);
+  const dV = new Float32Array(n);
+  dH.fill(1);
+  dV.fill(1);
+
+  for (let y = 0; y < h; y += 1) {
+    const row = y * w;
+    for (let x = 1; x < w; x += 1) {
+      const idx = row + x;
+      const d = oklabDist(smoothLab, idx - 1, idx);
+      if (d > stepFloor) dH[idx] = 1 + scale * (d - stepFloor);
+    }
+  }
+  for (let y = 1; y < h; y += 1) {
+    const row = y * w;
+    for (let x = 0; x < w; x += 1) {
+      const idx = row + x;
+      const d = oklabDist(smoothLab, idx - w, idx);
+      if (d > stepFloor) dV[idx] = 1 + scale * (d - stepFloor);
+    }
+  }
+
+  const out = src.slice();
+  const denom = Math.sqrt(Math.pow(4, iterations) - 1);
+  const sqrt3 = Math.sqrt(3);
+  for (let it = 0; it < iterations; it += 1) {
+    const sigmaH = (sigmaSpatial * sqrt3 * Math.pow(2, iterations - 1 - it)) / denom;
+    const negInvSigmaH = -Math.SQRT2 / Math.max(0.5, sigmaH);
+    const a1 = Math.exp(negInvSigmaH);
+
+    for (let y = 0; y < h; y += 1) {
+      const row = y * w;
+      for (let x = 1; x < w; x += 1) {
+        const idx = row + x;
+        const d = dH[idx]!;
+        const v = d === 1 ? a1 : Math.exp(negInvSigmaH * d);
+        out[idx] = out[idx]! + v * (out[idx - 1]! - out[idx]!);
+      }
+      for (let x = w - 2; x >= 0; x -= 1) {
+        const idx = row + x;
+        const d = dH[idx + 1]!;
+        const v = d === 1 ? a1 : Math.exp(negInvSigmaH * d);
+        out[idx] = out[idx]! + v * (out[idx + 1]! - out[idx]!);
+      }
+    }
+    for (let y = 1; y < h; y += 1) {
+      const row = y * w;
+      const prev = row - w;
+      for (let x = 0; x < w; x += 1) {
+        const idx = row + x;
+        const d = dV[idx]!;
+        const v = d === 1 ? a1 : Math.exp(negInvSigmaH * d);
+        out[idx] = out[idx]! + v * (out[prev + x]! - out[idx]!);
+      }
+    }
+    for (let y = h - 2; y >= 0; y -= 1) {
+      const row = y * w;
+      const next = row + w;
+      for (let x = 0; x < w; x += 1) {
+        const idx = row + x;
+        const d = dV[next + x]!;
+        const v = d === 1 ? a1 : Math.exp(negInvSigmaH * d);
+        out[idx] = out[idx]! + v * (out[next + x]! - out[idx]!);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Last-safety edge-aware border softening for all skies:
+ * Wherever the mask's border does NOT lie on a real photo edge (slow gradient
+ * such as a lamp glow, sun haze, mist, or city light pollution), softens the
+ * transition widely (~4.5% of the photo's long side) while stopping at real
+ * edges so sharp borders (trees, mountains, hair, roofs, walls) stay untouched.
+ */
+export function computeEdgeAwareBorderSoftening(input: Readonly<{
+  snapped: Uint8Array;
+  alphaGuide: Float32Array;
+  smoothLab: Float32Array;
+  gradPer1Pct: Float32Array;
+  w: number;
+  h: number;
+}>): { alphaWide: Float32Array; softZone: Float32Array } | null {
+  const { snapped, alphaGuide, smoothLab, gradPer1Pct, w, h } = input;
+  const n = w * h;
+  const longSide = Math.max(w, h);
+  const rSearch = Math.max(2, Math.round(longSide * 0.005));
+  const edgeLo = 0.024;
+  const edgeHi = 0.056;
+
+  const softBorderSeeds: number[] = [];
+  const softBorderScores = new Float32Array(n);
+
+  for (let y = 0; y < h; y += 1) {
+    const row = y * w;
+    for (let x = 0; x < w; x += 1) {
+      const idx = row + x;
+      const cur = snapped[idx]!;
+      const isBorder =
+        (x > 0 && snapped[idx - 1]! !== cur) ||
+        (x + 1 < w && snapped[idx + 1]! !== cur) ||
+        (y > 0 && snapped[idx - w]! !== cur) ||
+        (y + 1 < h && snapped[idx + w]! !== cur);
+      if (!isBorder) continue;
+
+      let maxEdge = 0;
+      const y0 = y - rSearch < 0 ? 0 : y - rSearch;
+      const y1 = y + rSearch >= h ? h - 1 : y + rSearch;
+      const x0 = x - rSearch < 0 ? 0 : x - rSearch;
+      const x1 = x + rSearch >= w ? w - 1 : x + rSearch;
+      for (let yy = y0; yy <= y1; yy += 1) {
+        const rr = yy * w;
+        for (let xx = x0; xx <= x1; xx += 1) {
+          const g = gradPer1Pct[rr + xx]!;
+          if (g > maxEdge) maxEdge = g;
+        }
+      }
+      if (maxEdge >= edgeHi) continue;
+      const score = smoothstep01((edgeHi - maxEdge) / (edgeHi - edgeLo));
+      if (score > 0.04) {
+        softBorderScores[idx] = score;
+        softBorderSeeds.push(idx);
+      }
+    }
+  }
+
+  if (softBorderSeeds.length === 0) return null;
+
+  // Radius ~4.5% of the photo's long side (within the 3–6% range).
+  const sigmaSoft = Math.max(4, Math.round(longSide * 0.045));
+  const alphaWide = edgePreservingSmooth(alphaGuide, smoothLab, w, h, sigmaSoft, 0.032, 0.012, 3);
+
+  // Spread the soft-border zone outward only through non-edge pixels so real
+  // walls/trees/mountains nearby (including T-junctions) never get softened.
+  const rZone = Math.max(sigmaSoft + 2, Math.round(sigmaSoft * 2.2));
+  const dist = new Uint16Array(n).fill(65535);
+  const originScore = new Float32Array(n);
+  const queue = new Int32Array(n);
+  let qh = 0;
+  let qt = 0;
+  for (let i = 0; i < softBorderSeeds.length; i += 1) {
+    const idx = softBorderSeeds[i]!;
+    dist[idx] = 0;
+    originScore[idx] = softBorderScores[idx]!;
+    queue[qt++] = idx;
+  }
+
+  while (qh < qt) {
+    const cur = queue[qh++]!;
+    const cd = dist[cur]!;
+    if (cd >= rZone) continue;
+    const sc = originScore[cur]!;
+    const cx = cur % w;
+    const cy = (cur - cx) / w;
+    const nd = cd + 1;
+
+    if (cx > 0) {
+      const nb = cur - 1;
+      if (dist[nb]! > nd && gradPer1Pct[nb]! < edgeHi) { dist[nb] = nd; originScore[nb] = sc; queue[qt++] = nb; }
+    }
+    if (cx + 1 < w) {
+      const nb = cur + 1;
+      if (dist[nb]! > nd && gradPer1Pct[nb]! < edgeHi) { dist[nb] = nd; originScore[nb] = sc; queue[qt++] = nb; }
+    }
+    if (cy > 0) {
+      const nb = cur - w;
+      if (dist[nb]! > nd && gradPer1Pct[nb]! < edgeHi) { dist[nb] = nd; originScore[nb] = sc; queue[qt++] = nb; }
+    }
+    if (cy + 1 < h) {
+      const nb = cur + w;
+      if (dist[nb]! > nd && gradPer1Pct[nb]! < edgeHi) { dist[nb] = nd; originScore[nb] = sc; queue[qt++] = nb; }
+    }
+  }
+
+  const plateau = sigmaSoft * 1.1;
+  const falloffSpan = Math.max(1, rZone - plateau);
+  const rawZone = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) {
+    const d = dist[i]!;
+    if (d > rZone) continue;
+    const sc = originScore[i]!;
+    rawZone[i] = d <= plateau ? sc : sc * (1 - smoothstep01((d - plateau) / falloffSpan));
+  }
+
+  const softZone = edgePreservingSmooth(
+    rawZone,
+    smoothLab,
+    w,
+    h,
+    Math.max(2, Math.round(sigmaSoft * 0.35)),
+    0.032,
+    0.012,
+    2,
+  );
+  return { alphaWide, softZone };
+}
+
+/**
+ * Wide, soft glow attenuation around lamps / burnt-out light sources inside
+ * dark night skies so warm lamp glow stays warm and fades smoothly without a
+ * hard line. Uses sky-masked normalized blurring so bright signs behind walls
+ * never bleed across building edges into the sky.
+ */
+export function computeNightLampFade(input: Readonly<{
+  skyWeight: Float32Array;
+  smoothR: Float32Array;
+  smoothB: Float32Array;
+  smoothLab: Float32Array;
+  w: number;
+  h: number;
+}>): Float32Array | null {
+  const { skyWeight, smoothR, smoothB, smoothLab, w, h } = input;
+  const n = w * h;
+  const sampleL: number[] = [];
+  const sampleWarm: number[] = [];
+  const stride = n > 80_000 ? 3 : 1;
+  for (let i = 0; i < n; i += stride) {
+    if (skyWeight[i]! < 0.5) continue;
+    sampleL.push(smoothLab[i * 3]!);
+    sampleWarm.push(Math.max(0, smoothR[i]! - smoothB[i]!));
+  }
+  if (sampleL.length < 16) return null;
+  sampleL.sort((a, b) => a - b);
+  sampleWarm.sort((a, b) => a - b);
+  // 30th percentile pins the true unlit dark ambient sky even when a street lamp
+  // illuminates a large fraction of a narrow urban sky canyon.
+  const skyBaseL = sampleL[Math.floor(sampleL.length * 0.30)]!;
+  const skyBaseWarm = sampleWarm[Math.floor(sampleWarm.length * 0.30)]!;
+
+  const rawGlow = new Float32Array(n);
+  const glowSupport = new Float32Array(n);
+  const visited = new Uint8Array(n);
+  const queue = new Int32Array(n);
+  let qh = 0;
+  let qt = 0;
+  let maxRawGlow = 0;
+
+  for (let i = 0; i < n; i += 1) {
+    const sw = skyWeight[i]!;
+    const dL = Math.max(0, smoothLab[i * 3]! - skyBaseL);
+    const dWarm = Math.max(0, Math.max(0, smoothR[i]! - smoothB[i]!) - skyBaseWarm);
+    const g = dL + 0.45 * dWarm;
+    rawGlow[i] = g;
+    if (sw > 0.001) {
+      glowSupport[i] = sw;
+      if (g > maxRawGlow) maxRawGlow = g;
+      if (sw >= 0.35 && dL >= 0.05) {
+        visited[i] = 1;
+        queue[qt++] = i;
+      }
+    }
+  }
+
+  // Extend glow support uphill into any bright lamp/sun core directly touching the lit sky glow
+  // (never crossing dark walls) so the hot lamp bulb itself drives the wide, seamless halo ramp.
+  const lampCoreMinL = skyBaseL + 0.08;
+  const maxLampReach = Math.max(10, Math.round(Math.max(w, h) * 0.12));
+  const lampDist = new Uint16Array(n).fill(65535);
+  for (let i = 0; i < qt; i += 1) lampDist[queue[i]!] = 0;
+  while (qh < qt) {
+    const cur = queue[qh++]!;
+    const cd = lampDist[cur]!;
+    if (cd >= maxLampReach) continue;
+    const curL = smoothLab[cur * 3]!;
+    const cx = cur % w;
+    const cy = (cur - cx) / w;
+    const nd = cd + 1;
+    const neighbors = [
+      cx > 0 ? cur - 1 : -1,
+      cx + 1 < w ? cur + 1 : -1,
+      cy > 0 ? cur - w : -1,
+      cy + 1 < h ? cur + w : -1,
+    ];
+    for (const nb of neighbors) {
+      if (nb < 0 || visited[nb]) continue;
+      const nbL = smoothLab[nb * 3]!;
+      if (nbL < lampCoreMinL || nbL < curL - 0.008) continue;
+      visited[nb] = 1;
+      lampDist[nb] = nd;
+      if (glowSupport[nb]! < 1) glowSupport[nb] = 1;
+      if (rawGlow[nb]! > maxRawGlow) maxRawGlow = rawGlow[nb]!;
+      queue[qt++] = nb;
+    }
+  }
+
+  const excessStart = 0.032;
+  const excessEnd = 0.155;
+  if (maxRawGlow <= excessStart) return null;
+
+  const weightedGlow = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) weightedGlow[i] = rawGlow[i]! * glowSupport[i]!;
+
+  // Two-pass box blur of radius ~4.4% of long side produces a wide, smooth Gaussian
+  // halo (~6% effective radius) completely free of rain streaks or steps.
+  const rLamp = Math.max(4, Math.round(Math.max(w, h) * 0.044));
+  const num = boxBlur(boxBlur(weightedGlow, w, h, rLamp), w, h, rLamp);
+  const den = boxBlur(boxBlur(glowSupport, w, h, rLamp), w, h, rLamp);
+
+  const fade = new Float32Array(n);
+  let minFade = 1;
+  for (let i = 0; i < n; i += 1) {
+    const wide = den[i]! > 1e-4 ? num[i]! / den[i]! : 0;
+    const local = rawGlow[i]!;
+    // Smooth-max keeps both the wide radial halo and any compact burnt-out lamp core smoothly attenuated.
+    const excess = 0.5 * (wide + local + Math.hypot(wide - local, 0.03)) - 0.015;
+    const f = 1 - smoothstep01((excess - excessStart) / (excessEnd - excessStart));
+    fade[i] = f;
+    if (f < minFade) minFade = f;
+  }
+
+  return minFade < 0.995 ? fade : null;
+}

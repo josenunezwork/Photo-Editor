@@ -248,33 +248,38 @@ function buildMoodEffects(
   }
 
   if (mood === 'golden') {
-    const ev = isDarkSky ? 0.42 * s : isBrightSky ? -0.52 * s : -0.22 * s;
+    const ev = isDarkSky ? 0.34 * s : isBrightSky ? -0.46 * s : -0.18 * s;
     const w = warmRoom * s;
+    const c = coolRoom * s;
     return {
+      // Late sun stays clean blue above (zero green-yellow tint in the upper sky)
+      // while sunlit highlights catch only a gentle peach-amber warmth.
       skyTone: [
         makeExposure(ev),
-        makeShadowsHighlights(0.05 * s, -0.25 * s),
+        makeShadowsHighlights(0.05 * s, -0.22 * s),
         makeColorBalance(
-          [0.04 * w, 0.14 * w, 0.18 * w],
-          [0, 0.04 * w, 0.05 * w],
-          [0.05 * coolRoom * s, -0.12 * w, -0.22 * w],
+          [-0.02 * c, 0.02 * w, 0.08 * w],
+          [0, -0.01 * s, -0.015 * s],
+          [0.08 * c, 0.05 * c, -0.04 * w],
           true,
         ),
-        makeSplitToning('#3f5878', '#f2bd78', 0.12, 0.28 * s),
+        makeSplitToning('#38567a', '#f0ad76', -0.18, 0.18 * s),
         makeClarity(0.12 * s, 52),
       ],
+      // Rich late-afternoon amber-gold warmth concentrated low down along the horizon.
       horizon: [
-        makeExposure(isDarkSky ? 0.36 * s : 0.28 * s),
-        makeColorTemperature(0.38 * w, 0.04 * s),
+        makeExposure(isDarkSky ? 0.34 * s : 0.26 * s),
+        makeColorTemperature(0.46 * w, -0.02 * s),
         makeColorBalance(
-          [0.08 * w, 0.22 * w, 0.26 * w],
-          [0.02 * w, 0.06 * w, 0.05 * w],
-          [-0.08 * w, -0.22 * w, -0.28 * w],
+          [0.12 * w, 0.28 * w, 0.34 * w],
+          [-0.01 * w, -0.02 * w, -0.02 * w],
+          [-0.10 * w, -0.26 * w, -0.34 * w],
           true,
         ),
+        makeSplitToning('#485870', '#f4b572', 0.18, 0.26 * s),
       ],
       land: k > 0.005 ? [
-        makeColorTemperature(0.24 * k, 0.02 * k),
+        makeColorTemperature(0.24 * k, 0.01 * k),
         makeSplitToning('#3c4a60', '#edc28c', 0.15, 0.24 * k),
         makeExposure(isDarkSky ? 0.04 * k : -0.08 * k),
       ] : [],

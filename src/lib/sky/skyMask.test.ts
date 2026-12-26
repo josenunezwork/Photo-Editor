@@ -377,6 +377,130 @@ describe('computeSkyMask on drawn scenes with known edges', () => {
     expect(tight.hasSky).toBe(true);
     expect(loose.coverage - tight.coverage).toBeGreaterThan(0.03);
   });
+
+  it('grows night sky through a noisy slow lamp glow, fades softly at the lamp, and keeps walls sharp', () => {
+    const w = 220;
+    const h = 140;
+    const rgba = new Uint8Array(w * h * 4);
+    const leftWallX = 48;
+    const rightWallX = 180;
+    const lampX = 176;
+    const lampY = 8;
+
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        if (x < leftWallX) {
+          // Sharp concrete building on the left with lit office window.
+          const isWin = x >= 14 && x <= 34 && y >= 50 && y <= 76;
+          if (isWin) setPixel(rgba, w, x, y, 210, 212, 198);
+          else setPixel(rgba, w, x, y, 68, 63, 66);
+        } else if (x >= rightWallX && y >= 42) {
+          // Sharp dark building wall below the street lamp on the right.
+          setPixel(rgba, w, x, y, 28, 26, 26);
+        } else if (y >= 102) {
+          // Dark buildings and wet lit street at the bottom of the canyon.
+          const isLight = (x >= 92 && x <= 98 || x >= 128 && x <= 134) && y >= 110 && y <= 118;
+          const wet = ((x * 7 + y * 13) % 19) * 3;
+          if (isLight) setPixel(rgba, w, x, y, 245, 220, 150);
+          else setPixel(rgba, w, x, y, 52 + wet, 42 + wet * 0.8, 36 + wet * 0.6);
+        } else {
+          // Rainy night sky with grain/rain noise + smooth radial warm street lamp glow.
+          const dist = Math.hypot(x - lampX, y - lampY);
+          const glow = Math.exp(-(dist * dist) / (2 * 34 * 34));
+          const core = Math.exp(-(dist * dist) / (2 * 9 * 9));
+          const grain = (((x * 37 + y * 17) % 9) - 4) + (x % 11 === 0 && y % 5 < 3 ? 6 : 0);
+          const r = 36 + glow * 85 + core * 130 + grain;
+          const g = 35 + glow * 68 + core * 115 + grain;
+          const b = 35 + glow * 45 + core * 90 + grain;
+          setPixel(rgba, w, x, y, r, g, b);
+        }
+      }
+    }
+
+    const res = computeSkyMask(rgba, w, h);
+    expect(res.hasSky).toBe(true);
+
+    // Mid-glow rainy sky (clearly warmed by lamp, well left of the hot core) must stay selected (not cut out).
+    let midGlowSum = 0;
+    let midGlowN = 0;
+    for (let y = 36; y <= 66; y += 1) {
+      for (let x = 115; x <= 140; x += 1) {
+        midGlowSum += res.alpha8[y * w + x]!;
+        midGlowN += 1;
+      }
+    }
+    expect(midGlowSum / (255 * midGlowN)).toBeGreaterThan(0.75);
+
+    // Hot burnt-out lamp core fades smoothly down instead of tinting the bulb.
+    expect(res.alpha8[lampY * w + lampX]!).toBeLessThan(64);
+
+    // Transition through the glow from sky toward lamp must have no single-pixel cliff.
+    let maxStep = 0;
+    for (let x = 100; x < 174; x += 1) {
+      const step = Math.abs(res.alpha8[28 * w + x + 1]! - res.alpha8[28 * w + x]!);
+      if (step > maxStep) maxStep = step;
+    }
+    expect(maxStep).toBeLessThan(28);
+
+    // Left concrete building wall and right building wall remain cleanly excluded.
+    let leftWallBleed = 0;
+    let leftWallN = 0;
+    for (let y = 10; y < 95; y += 1) {
+      for (let x = 10; x < leftWallX - 4; x += 1) {
+        leftWallN += 1;
+        if (res.alpha8[y * w + x]! >= 64) leftWallBleed += 1;
+      }
+    }
+    expect(leftWallBleed / leftWallN).toBeLessThan(0.01);
+
+    let rightWallBleed = 0;
+    let rightWallN = 0;
+    for (let y = 50; y < 98; y += 1) {
+      for (let x = rightWallX + 4; x < w - 2; x += 1) {
+        rightWallN += 1;
+        if (res.alpha8[y * w + x]! >= 64) rightWallBleed += 1;
+      }
+    }
+    expect(rightWallBleed / rightWallN).toBeLessThan(0.01);
+  });
+
+  it('softens a non-edge misty sky border widely while keeping a sharp mountain edge crisp', () => {
+    const w = 220;
+    const h = 140;
+    const rgba = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        if (x < 96) {
+          // Left half: crisp dark mountain ridge at y = 70.
+          if (y < 70) setPixel(rgba, w, x, y, 128, 170, 224);
+          else setPixel(rgba, w, x, y, 42, 46, 42);
+        } else {
+          // Right half: very slow vertical mist gradient fading smoothly from blue sky to dark fog (no edge).
+          const t = Math.max(0, Math.min(1, (y - 30) / 86));
+          setPixel(rgba, w, x, y, 128 - 96 * t, 170 - 134 * t, 224 - 186 * t);
+        }
+      }
+    }
+
+    const res = computeSkyMask(rgba, w, h);
+    expect(res.hasSky).toBe(true);
+
+    // Sharp mountain border on left stays crisp (transition from >220 to <35 in <= 4 px).
+    let sharpSpan = 0;
+    for (let y = 50; y < 90; y += 1) {
+      const a = res.alpha8[y * w + 48]!;
+      if (a > 35 && a < 220) sharpSpan += 1;
+    }
+    expect(sharpSpan).toBeLessThanOrEqual(4);
+
+    // Featureless mist border on right softens widely (intermediate alpha spans >= 10 px, ~4.5%+ of long side).
+    let softSpan = 0;
+    for (let y = 10; y < h - 10; y += 1) {
+      const a = res.alpha8[y * w + 165]!;
+      if (a > 20 && a < 235) softSpan += 1;
+    }
+    expect(softSpan).toBeGreaterThanOrEqual(10);
+  });
 });
 
 describe('Sky mood editable adjustment group and single-step Undo', () => {

@@ -48,4 +48,14 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
   ],
+  'menu-rare-sky-math': [
+    'src/lib/sky/skyGuidedFilter.ts',
+    'src/lib/sky/skyMask.ts',
+    'src/lib/sky/skyMaskWorkerClient.ts',
+  ],
+  'menu-rare-sky': [
+    'src/lib/sky/skyMood.ts',
+    'src/ui/canvas/sky-lazy/SkyMoodDialog.tsx',
+    'src/ui/canvas/sky-lazy/skyMoodCopy.ts',
+  ],
 } as const;

@@ -7,6 +7,9 @@
 import {
   bilinearUpsample,
   boxBlur,
+  buildGrainSmoothedLab,
+  computeEdgeAwareBorderSoftening,
+  computeNightLampFade,
   distanceFromMask,
   downsampleRgb,
   guidedFilterRgbCoefficients,
@@ -158,8 +161,13 @@ export function computeSkyMask(
   const smoothL = boxBlur(chanL, w, h, 2);
   const smoothA = boxBlur(chanA, w, h, 2);
   const smoothB = boxBlur(chanB, w, h, 2);
+  const smoothLab = new Float32Array(n * 3);
   const highPass = new Float32Array(n);
   for (let i = 0; i < n; i += 1) {
+    const o = i * 3;
+    smoothLab[o] = smoothL[i]!;
+    smoothLab[o + 1] = smoothA[i]!;
+    smoothLab[o + 2] = smoothB[i]!;
     highPass[i] = Math.hypot(
       chanL[i]! - smoothL[i]!,
       (chanA[i]! - smoothA[i]!) * 1.45,
@@ -171,6 +179,7 @@ export function computeSkyMask(
   const gx = new Float32Array(n);
   const gy = new Float32Array(n);
   const grad = new Float32Array(n);
+  const sGrad = new Float32Array(n);
   for (let y = 0; y < h; y += 1) {
     const row = y * w;
     const yPrev = y > 0 ? (y - 1) * w : row;
@@ -184,6 +193,9 @@ export function computeSkyMask(
       gx[idx] = dx;
       gy[idx] = dy;
       grad[idx] = Math.hypot(dx, dy);
+      const sdx = 0.5 * oklabDist(smoothLab, xL, xR);
+      const sdy = 0.5 * oklabDist(smoothLab, yPrev + x, yNext + x);
+      sGrad[idx] = Math.hypot(sdx, sdy);
     }
   }
 
@@ -433,7 +445,7 @@ export function computeSkyMask(
   // Centered at default 0.55: strictDelta ∈ [-0.8 (35% loose), 0 (55% default), +1.0 (80% tight)].
   const strictDelta = (strictness - 0.55) / 0.25;
   const looseScale = Math.max(0.45, 1 - strictDelta * 0.40);
-  const costLimit = (isNightSky ? 0.19 : 0.44) * Math.max(0.32, 1 - strictDelta * 0.48);
+  const costLimit = (isNightSky ? 0.24 : 0.44) * Math.max(0.32, 1 - strictDelta * 0.48);
   const flatHorizonMargin = Math.round(2 - strictDelta * 2.5);
   const maxSkyY = detectedFlatHorizonY >= 0
     ? Math.max(seedRows + 2, Math.min(h - 1, detectedFlatHorizonY + flatHorizonMargin))
@@ -467,18 +479,21 @@ export function computeSkyMask(
   }
 
   const texFloor = (isNightSky ? 0.010 : 0.019) * Math.max(0.50, 1 - strictDelta * 0.35);
-  const smoothStep = (isNightSky ? 0.008 : 0.018) * Math.max(0.55, 1 - strictDelta * 0.30);
-  const edgeSlope = (isNightSky ? 24.0 : 15.0) * Math.max(0.65, 1 + strictDelta * 0.45);
-  const driftTol = (isNightSky ? 0.044 : 0.14) * Math.max(0.45, 1 - strictDelta * 0.42);
+  const smoothStep = 0.018 * Math.max(0.55, 1 - strictDelta * 0.30);
+  const edgeSlope = 15.0 * Math.max(0.65, 1 + strictDelta * 0.45);
+  const driftTol = 0.14 * Math.max(0.45, 1 - strictDelta * 0.42);
   const lumaDropAllowance = Math.max(0.14, 0.28 - strictDelta * 0.12);
   const warmStepCap = 0.020 * Math.max(0.60, 1 - strictDelta * 0.30);
   const warmJumpCap = 0.010 * Math.max(0.60, 1 - strictDelta * 0.30);
   const warmTexCap = 0.015 * Math.max(0.65, 1 - strictDelta * 0.25);
   const minWarmHorizonL = 0.80 + Math.max(0, strictDelta) * 0.05;
-  const nightDownTol = 0.042 * looseScale;
-  const nightUpTol = 0.054 * looseScale;
-  const nightMaxChroma = 0.024 * looseScale;
-  const nightMaxWarm = 0.022 * looseScale;
+  // Night-sky glow propagation uses grain-smoothed local steps (rain and noise are not edges),
+  // stopping at building walls and dark silhouettes rather than color distance from top seeds.
+  const nightDownTol = 0.050 * looseScale;
+  const nightStepFloor = 0.0052 * Math.max(0.55, 1 - strictDelta * 0.35);
+  const nightGradFloor = 0.0072 * Math.max(0.55, 1 - strictDelta * 0.35);
+  const nightEdgeSlope = 44.0 * Math.max(0.65, 1 + strictDelta * 0.40);
+  const nightGradSlope = 32.0 * Math.max(0.65, 1 + strictDelta * 0.40);
 
   for (let b = 0; b < MAX_BUCKET; b += 1) {
     const bucket = buckets[b]!;
@@ -501,23 +516,40 @@ export function computeSkyMask(
         const nxt = ny * w + nx;
         if (settled[nxt] || isSolidPerson(nxt)) continue;
 
-        const nL = chanL[nxt]!;
-        const nA = chanA[nxt]!;
-        const nB = chanB[nxt]!;
-        const nChroma = Math.hypot(nA, nB);
-        const stepD = oklabDist(lab, cur, nxt);
-
-        // Local column seed color + global seed color.
-        const sc = nearestSeedCol[nx]!;
-        const sL = sc >= 0 ? colSeedLab[sc * 3]! : seedMeanL;
-        const sA = sc >= 0 ? colSeedLab[sc * 3 + 1]! : seedMeanA;
-        const sB = sc >= 0 ? colSeedLab[sc * 3 + 2]! : seedMeanB;
-
-        // Hard appearance bounds so sky cannot leak across faint edges into wrong hues/luma.
+        let edgeCost: number;
         if (isNightSky) {
-          if (nL < Math.max(0.08, sL - nightDownTol) || nL > sL + nightUpTol || nChroma > nightMaxChroma) continue;
-          if (wr[nxt]! - wb[nxt]! > nightMaxWarm) continue;
+          const nSmL = smoothL[nxt]!;
+          const cSmL = smoothL[cur]!;
+          const nSmChroma = Math.hypot(smoothA[nxt]!, smoothB[nxt]!);
+          // Block dark building silhouettes, saturated colored neon signs, and burnt-out sign cores;
+          // allow slow warm or bright lamp glows to propagate smoothly without cumulative drift caps.
+          if (nSmL < Math.max(0.08, seedMeanL - nightDownTol)) continue;
+          if (nSmChroma > 0.12 || nSmL > 0.88) continue;
+
+          const stepSm = oklabDist(smoothLab, cur, nxt);
+          edgeCost = stepSm <= nightStepFloor
+            ? stepSm * 0.2
+            : nightStepFloor * 0.2 + (stepSm - nightStepFloor) * nightEdgeSlope;
+          const sg = sGrad[nxt]!;
+          if (sg > nightGradFloor) edgeCost += (sg - nightGradFloor) * nightGradSlope;
+          // Darkening step out of sky or lamp glow onto a darker building facade/roof.
+          const dropSmL = cSmL - nSmL;
+          if (dropSmL > 0.0035) edgeCost += (dropSmL - 0.0035) * 28.0;
+          if (dir === 3) edgeCost += 0.006;
+          if (isHairZone(nxt)) edgeCost += 0.16;
+          edgeCost += 0.00025;
         } else {
+          const nL = chanL[nxt]!;
+          const nA = chanA[nxt]!;
+          const nB = chanB[nxt]!;
+          const stepD = oklabDist(lab, cur, nxt);
+
+          // Local column seed color + global seed color.
+          const sc = nearestSeedCol[nx]!;
+          const sL = sc >= 0 ? colSeedLab[sc * 3]! : seedMeanL;
+          const sA = sc >= 0 ? colSeedLab[sc * 3 + 1]! : seedMeanA;
+          const sB = sc >= 0 ? colSeedLab[sc * 3 + 2]! : seedMeanB;
+
           // Daylight/golden/overcast sky stays luminous; never drop into dark trees, roofs, hair, or rocks.
           const minSkyL = Math.max(0.22, Math.min(sL, seedMeanL) - lumaDropAllowance);
           if (nL < minSkyL) continue;
@@ -537,39 +569,39 @@ export function computeSkyMask(
               && nB >= 0;
             if (!isSmoothRayleighGlow) continue;
           }
-        }
 
-        // Edge barrier: crossing a color/luma discontinuity is expensive.
-        let edgeCost = stepD <= smoothStep ? stepD * 0.25 : smoothStep * 0.25 + (stepD - smoothStep) * edgeSlope;
+          // Edge barrier: crossing a color/luma discontinuity is expensive.
+          edgeCost = stepD <= smoothStep ? stepD * 0.25 : smoothStep * 0.25 + (stepD - smoothStep) * edgeSlope;
 
-        // Strong downward brightness drop across a horizontal seam (sky -> ocean/shore/horizon).
-        if (dir === 0 && !isNightSky) {
-          const dropL = curL - nL;
-          if (dropL > 0.025) edgeCost += (dropL - 0.025) * 9.0;
-          if (gy[nxt]! > 0.032 && gy[nxt]! > gx[nxt]! * 1.15) {
-            edgeCost += (gy[nxt]! - 0.032) * 8.0;
+          // Strong downward brightness drop across a horizontal seam (sky -> ocean/shore/horizon).
+          if (dir === 0) {
+            const dropL = curL - nL;
+            if (dropL > 0.025) edgeCost += (dropL - 0.025) * 9.0;
+            if (gy[nxt]! > 0.032 && gy[nxt]! > gx[nxt]! * 1.15) {
+              edgeCost += (gy[nxt]! - 0.032) * 8.0;
+            }
           }
+
+          // Edge-preserving micro-texture barrier (blocks sparkling sea, leaves, sand, masonry
+          // without bleeding outward into smooth sky pixels right next to a mountain/tree/hair).
+          const t = localTex[nxt]!;
+          if (t > texFloor) edgeCost += (t - texFloor) * 24.0;
+
+          // Gradual appearance drift penalty (tolerant of Rayleigh horizon brightening/warming).
+          let driftL = nL - sL;
+          if (driftL > 0) driftL *= 0.35; // brightening toward horizon is natural
+          const driftA = (nA - sA) * (isBlueSky && nL >= 0.76 ? 0.85 : 1.35);
+          const driftB = (nB - sB) * (isBlueSky && nL >= 0.76 && nB > sB ? 0.65 : 1.35); // warm horizon glow
+          const drift = Math.hypot(driftL, driftA, driftB);
+          if (drift > driftTol) edgeCost += (drift - driftTol) * 3.5;
+
+          // Upward movement penalty discourages sneaking beneath a horizon into reflections
+          // while staying low enough to wrap naturally under a person's chin, hair curls, or tree boughs.
+          if (dir === 3) edgeCost += 0.014;
+          if (isHairZone(nxt)) edgeCost += 0.16;
+          // Tiny distance floor to discourage meandering through huge uniform areas.
+          edgeCost += 0.0003;
         }
-
-        // Edge-preserving micro-texture barrier (blocks sparkling sea, leaves, sand, masonry
-        // without bleeding outward into smooth sky pixels right next to a mountain/tree/hair).
-        const t = localTex[nxt]!;
-        if (t > texFloor) edgeCost += (t - texFloor) * (isNightSky ? 32.0 : 24.0);
-
-        // Gradual appearance drift penalty (tolerant of Rayleigh horizon brightening/warming).
-        let driftL = nL - sL;
-        if (!isNightSky && driftL > 0) driftL *= 0.35; // brightening toward horizon is natural
-        const driftA = (nA - sA) * (isBlueSky && nL >= 0.76 ? 0.85 : 1.35);
-        const driftB = (nB - sB) * (isBlueSky && nL >= 0.76 && nB > sB ? 0.65 : 1.35); // warm horizon glow
-        const drift = Math.hypot(driftL, driftA, driftB);
-        if (drift > driftTol) edgeCost += (drift - driftTol) * (isNightSky ? 6.0 : 3.5);
-
-        // Upward movement penalty discourages sneaking beneath a horizon into reflections
-        // while staying low enough to wrap naturally under a person's chin, hair curls, or tree boughs.
-        if (dir === 3) edgeCost += 0.014;
-        if (isHairZone(nxt)) edgeCost += 0.16;
-        // Tiny distance floor to discourage meandering through huge uniform areas.
-        edgeCost += 0.0003;
 
         const nextCost = curCost + edgeCost;
         if (nextCost < cost[nxt]! && nextCost <= costLimit) {
@@ -1158,7 +1190,7 @@ export function computeSkyMask(
         const nr = gr[nb]!;
         const ng = gg[nb]!;
         const nbVal = gb[nb]!;
-        if (isNightSky && nr - nbVal > 0.024 * snapScale) continue;
+        if (isNightSky && Math.abs((nr - nbVal) - (ar0 - ab0)) > 0.035 * snapScale) continue;
         if (!isNightSky && isNeutralOrCoolSeed && nr - nbVal > 0.062 && (nr - nbVal) - (ar0 - ab0) > 0.032) continue;
         const stepRgb = Math.hypot(nr - cr, ng - cg, nbVal - cb);
         const anchorRgb = Math.hypot(nr - ar0, ng - ag0, nbVal - ab0);
@@ -1213,12 +1245,49 @@ export function computeSkyMask(
   const r2 = Math.max(2, Math.min(3, Math.round(Math.min(gw, gh) * 0.003)));
   const c2 = guidedFilterRgbCoefficients(gr, gg, gb, q1, gw, gh, r2, 0.00015);
 
+  // Build guide-resolution matted alpha, grain-smoothed edge map, edge-aware wide
+  // border softening (for any border running through a slow gradient with no real
+  // photo edge), and wide smooth lamp glow attenuation for night skies.
+  const strictBias = (0.55 - strictness) * 0.34;
+  const alphaGuide = new Float32Array(gn);
+  for (let i = 0; i < gn; i += 1) {
+    const ew = edgeWeightGuide[i]!;
+    const base = initGuide[i]!;
+    if (ew <= 0.001) {
+      alphaGuide[i] = base >= 0.5 ? 1 : 0;
+    } else {
+      let guided = c2.aR[i]! * gr[i]! + c2.aG[i]! * gg[i]! + c2.aB[i]! * gb[i]! + c2.b[i]! + strictBias;
+      if (guided < 0) guided = 0;
+      else if (guided > 1) guided = 1;
+      alphaGuide[i] = base * (1 - ew) + guided * ew;
+    }
+  }
+
+  const guideSmoothed = buildGrainSmoothedLab(gr, gg, gb, gw, gh);
+  const borderSoftening = computeEdgeAwareBorderSoftening({
+    snapped,
+    alphaGuide,
+    smoothLab: guideSmoothed.smoothLab,
+    gradPer1Pct: guideSmoothed.gradPer1Pct,
+    w: gw,
+    h: gh,
+  });
+  const lampFadeGuide = isNightSky
+    ? computeNightLampFade({
+        skyWeight: alphaGuide,
+        smoothR: guideSmoothed.smoothR,
+        smoothB: guideSmoothed.smoothB,
+        smoothLab: guideSmoothed.smoothLab,
+        w: gw,
+        h: gh,
+      })
+    : null;
+
   checkAbort(options.signal);
   report(0.88);
 
   // Evaluate final linear model (aR*R + aG*G + aB*B + b) directly on FULL-RESOLUTION pixels!
   const alpha8 = new Uint8Array(width * height);
-  const strictBias = (0.55 - strictness) * 0.34;
 
   // Precompute bilinear lookup tables from full-res -> guide grid & working grid.
   const gx0 = new Int32Array(width);
@@ -1299,12 +1368,27 @@ export function computeSkyMask(
         if (alpha < 0.03) alpha = 0;
         else if (alpha > 0.97) alpha = 1;
         else alpha = (alpha - 0.03) / 0.94;
+      }
 
-        // Hard protection against solid person body/shirt pixels leaking into the edge band.
-        if (solidPersonConf) {
-          const sp = sampleBilinear(solidPersonConf, wr0, wr1, wx0[x]!, wx1[x]!, wwx[x]!, wty);
-          if (sp >= 0.65) alpha *= Math.max(0, 1 - (sp - 0.65) / 0.2);
+      // Last safety for all skies: soften borders that do not lie on a real photo edge
+      // (~4.5% of long side) while leaving borders on real edges untouched.
+      if (borderSoftening) {
+        const sz = sampleBilinear(borderSoftening.softZone, gr0, gr1, ixA, ixB, gtx, gty);
+        if (sz > 0.001) {
+          const aw = sampleBilinear(borderSoftening.alphaWide, gr0, gr1, ixA, ixB, gtx, gty);
+          alpha = alpha * (1 - sz) + aw * sz;
         }
+      }
+
+      // Smooth wide fade-out around lamps / bright light sources in dark skies so warm glow stays warm.
+      if (lampFadeGuide) {
+        alpha *= sampleBilinear(lampFadeGuide, gr0, gr1, ixA, ixB, gtx, gty);
+      }
+
+      // Hard protection against solid person body/shirt pixels leaking into the edge band.
+      if (solidPersonConf && alpha > 0) {
+        const sp = sampleBilinear(solidPersonConf, wr0, wr1, wx0[x]!, wx1[x]!, wwx[x]!, wty);
+        if (sp >= 0.65) alpha *= Math.max(0, 1 - (sp - 0.65) / 0.2);
       }
 
       const v = Math.round(alpha * 255);
