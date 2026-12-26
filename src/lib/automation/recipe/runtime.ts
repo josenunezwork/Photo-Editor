@@ -493,7 +493,7 @@ function canvasMutationOutcome(runtime: AutomationRuntime, historyLabel: string,
 }
 
 export function automationExportFileName(documentName: string, suffix: string, format: string): string {
-  const base = documentName.trim().replace(/\.(?:png|jpe?g|webp|gimpshop)$/i, '') || 'Untitled';
+  const base = documentName.trim().replace(/\.(?:png|jpe?g|webp|gates|gimpshop)$/i, '') || 'Untitled';
   const cleanSuffix = suffix.trim().replace(/[^a-z0-9._-]+/gi, '-').replace(/^-+|-+$/g, '') || 'automation';
 
   return base + '-' + cleanSuffix + '.' + format;

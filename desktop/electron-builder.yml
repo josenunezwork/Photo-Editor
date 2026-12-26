@@ -42,13 +42,14 @@ mac:
   extendInfo:
     NSPhotoLibraryUsageDescription: Creative Gates opens only the photos you pick, to import them into your project.
 # Document types the app can open from Finder, as src/openableFiles.ts lists them. Rank Alternate: it appears in
-# "Open With" and never becomes anyone's default viewer unasked. Its own two kinds it owns.
+# "Open With" and never becomes anyone's default viewer unasked. Its own two kinds it owns, under the endings of files it
+# saved before the app was renamed too.
 fileAssociations:
-  - ext: gimpshop
+  - ext: [gates, gimpshop]
     name: Creative Gates project file
     role: Editor
     rank: Owner
-  - ext: gimpshoproj
+  - ext: [gatesproject, gimpshoproj]
     name: Creative Gates project archive
     role: Editor
     rank: Owner

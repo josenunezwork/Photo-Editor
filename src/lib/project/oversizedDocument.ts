@@ -79,7 +79,7 @@ export interface OversizedDocumentPlan {
 
 /** A name no file of the original's name can have. */
 export function oversizedCopyName(fileName: string): string {
-  return `${fileName.replace(/(?:\.(?:gimpshop|ora))+$/i, '').trim() || 'Untitled'} copy`;
+  return `${fileName.replace(/(?:\.(?:gates|gimpshop|ora))+$/i, '').trim() || 'Untitled'} copy`;
 }
 
 export interface PictureNeed {

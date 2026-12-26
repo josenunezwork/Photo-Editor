@@ -6,20 +6,25 @@ import { operationNotificationPolicy, type NotificationPolicy } from '@/lib/plat
 import { FOREIGN_IMAGE_EXTENSIONS, hasRawImageExtension, hasUndecodedRawExtension, RAW_DECODED_EXTENSIONS } from '@/lib/image/foreignImageFormat';
 import { imageSubject } from '@/lib/image/imageSubject';
 import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
+import { hasProjectFileExtension, PROJECT_ARCHIVE_EXTENSIONS, PROJECT_FILE_EXTENSIONS } from '@/lib/project/projectFileKinds';
+
+/** The browser adds the first ending to a name typed without one, and lets an older file keep its own. */
+const PROJECT_FILE_TYPE = { 'application/x-gimpshop': [...PROJECT_FILE_EXTENSIONS] };
+
 export const OPEN_FILE_ACCEPT_TYPES: FilePickerAcceptType[] = [
   { description: 'Images', accept: { 'image/*': [...RASTER_IMAGE_EXTENSIONS, ...FOREIGN_IMAGE_EXTENSIONS, '.svg'] as `.${string}`[] } },
-  { description: `${APP_SHORT_NAME} documents`, accept: { 'application/x-gimpshop': ['.gimpshop'] } },
+  { description: `${APP_SHORT_NAME} documents`, accept: PROJECT_FILE_TYPE },
   { description: 'OpenRaster documents', accept: { 'image/openraster': ['.ora'] } },
   { description: 'Photoshop documents', accept: { 'image/vnd.adobe.photoshop': ['.psd', '.psb'] } },
-  { description: `${APP_SHORT_NAME} projects`, accept: { 'application/x-gimpshop-project': ['.gimpshoproj'] } },
+  { description: `${APP_SHORT_NAME} projects`, accept: { 'application/x-gimpshop-project': [...PROJECT_ARCHIVE_EXTENSIONS] } },
 ];
 
 export const SAVE_PROJECT_ACCEPT_TYPES: FilePickerAcceptType[] = [
-  { description: `${APP_SHORT_NAME} documents`, accept: { 'application/x-gimpshop': ['.gimpshop'] } },
+  { description: `${APP_SHORT_NAME} documents`, accept: PROJECT_FILE_TYPE },
 ];
 
 /** HTML accepts a comma-separated string, unlike File System Access descriptors. */
-export const OPEN_FILE_INPUT_ACCEPT = `.gimpshoproj,.gimpshop,.ora,.psd,.psb,application/x-gimpshop-project,application/x-gimpshop,image/openraster,image/vnd.adobe.photoshop,image/png,image/jpeg,image/webp,.svg,image/svg+xml,.avif,.heic,.heif,.hif,.tif,.tiff,image/avif,image/heic,image/heif,image/tiff,${RAW_DECODED_EXTENSIONS.join(',')},image/*`;
+export const OPEN_FILE_INPUT_ACCEPT = `${[...PROJECT_ARCHIVE_EXTENSIONS, ...PROJECT_FILE_EXTENSIONS].join(',')},.ora,.psd,.psb,application/x-gimpshop-project,application/x-gimpshop,image/openraster,image/vnd.adobe.photoshop,image/png,image/jpeg,image/webp,.svg,image/svg+xml,.avif,.heic,.heif,.hif,.tif,.tiff,image/avif,image/heic,image/heif,image/tiff,${RAW_DECODED_EXTENSIONS.join(',')},image/*`;
 
 const OPENABLE_KINDS = `Open a JPEG, PNG, WebP, HEIC, TIFF or camera RAW (DNG, NEF or ARW) photo, an SVG drawing, or ${A_SHORT_NAME}, Photoshop or OpenRaster file.`;
 
@@ -85,12 +90,12 @@ export function openDecodeReason(error: unknown, fileName?: string): OpenDecodeR
       return code === 'too-large' ? 'too-large' : code === 'unsupported' ? 'raw' : null;
     }
     if (at.name === 'HeicDecoderUnavailableError') return 'heic-download';
-    // These readers are stored in the background, so before that they can be out of reach offline. A `.gimpshop` file
+    // These readers are stored in the background, so before that they can be out of reach offline. A project file
     // needs one only when it is too large to open whole.
     if (fileName !== undefined && isModulePreloadError(at)) {
       if (/\.tiff?$/iu.test(fileName)) return 'tiff-download';
       if (/\.ora$/iu.test(fileName)) return 'ora-download';
-      if (/\.gimpshop$/iu.test(fileName)) return 'large-download';
+      if (hasProjectFileExtension(fileName)) return 'large-download';
     }
     if (at.name === 'PhotoshopLimitError') return 'too-large';
   }
