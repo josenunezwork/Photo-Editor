@@ -656,8 +656,12 @@ async function importSnapshotDocument(
   const snapshot = await deps.archiveToSnapshot(archiveBytes);
   const saved = await deps.saveSnapshot({
     document: snapshot.document,
+    ...(snapshot.savedSelections !== undefined ? { savedSelections: snapshot.savedSelections } : {}),
     composite: snapshot.composite,
     readLayerPixels: (layer) => snapshot.layerPixels.get(layer.id) ?? null,
+    ...(snapshot.layerDeepPixels?.size
+      ? { readLayerDeepPixels: (layer) => snapshot.layerDeepPixels?.get(layer.id) ?? null }
+      : {}),
     readMaskPixels: (layer) => snapshot.maskPixels.get(layer.id) ?? null,
   });
 

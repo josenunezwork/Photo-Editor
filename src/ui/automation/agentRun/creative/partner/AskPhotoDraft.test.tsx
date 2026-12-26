@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { passSwapHold } from '@/test/passSwapHold';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
+import type { Command } from '@/state/history';
 import { AskDraftBar, type AskDraftBarProps } from './AskPhotoDraft';
 import { AskExperience } from './AskExperience';
 import { ASK_RESULT_BAR_COPY } from './askResultBarCopy';
@@ -345,6 +346,20 @@ describe('MAGIC1 A1 items 3 and 4: a conversation, and no default Keep', () => {
     expect(document.querySelector('[data-ask-reply="true"]')!.textContent).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone);
     mounted.rerender(<AskExperience {...props({ ...restoredView, currentDraft: null, publication: 'committed', publicationReview: null, displayedFrame: null, presentation: 'live-document' }, { messages: history })} />);
     expect(document.querySelector('[data-ask-kept-summary="true"]')?.textContent).not.toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptUndone);
+  });
+
+  it('leaves a Keep the name it was kept under when the photo is read again under it', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const view: CreativeAssignmentViewV1 = { ...checked, reply: { kind: 'draft', text: 'Warmer.', parts: [] } };
+    const history = useEditorStore.getState().history;
+    onTestFinished(() => { act(() => useEditorStore.setState({ history })); });
+    const onKeep = vi.fn(async () => { useEditorStore.setState({ history: { ...history, undoStack: [{ label: 'Keep' } as unknown as Command], redoStack: [] } }); });
+    const mounted = render(<AskExperience {...props(view, { onKeep })} />);
+    await act(async () => { fireEvent.click(barKeep()); });
+    // A removal keeps a new layer: Ask reads the photo again, and only the reply's own sentence (“Warmer.”) is left of the draft.
+    mounted.rerender(<AskExperience {...props({ ...view, source: { ...view.source!, sourceDigest: 'read-again' }, currentDraft: null, publication: 'committed',
+      publicationReview: null, displayedFrame: null, presentation: 'live-document' })} />);
+    expect(document.querySelector('[data-ask-kept-summary="true"]')!.textContent).toBe('Warmer');
   });
 
   it('names a revived draft by its edits, not by the reply to an “Undo that” that drafted the photo back', async () => {

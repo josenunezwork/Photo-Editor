@@ -25,7 +25,8 @@ website, a shop, a print or a friend. You usually do both.
 To have a file to keep somewhere else or send on, choose **File ▸ Save Project File**, or **Save Project As…** for a name of
 your own (**Save a Copy as File…** for a photo from a project). **File ▸ Save All** saves every open photo.
 
-**Projects** keeps 8 bits per color. If your photo has 16, as some TIFF and RAW files do, save it as a file: that keeps all 16.
+If your photo has 16 bits per color, as some TIFF and RAW files do, **Projects** and files both keep them. When there is no room
+for that, **Projects** keeps 8 and the app says so: save it as a file then.
 
 The bottom left corner says whether everything is saved. **File ▸ Revert to Saved** goes back to the last saved state; ⌘Z undoes
 even that while the photo is open.
@@ -55,7 +56,7 @@ the same switch in Export, Export Photos and Export Layered File turns that off,
 | --- | --- | --- |
 | Photos on a website or in a shop | **JPEG**, or **WebP** for smaller files | Small, and look the same. Some shops accept only JPEG |
 | A cut-out on a see-through background, logos, screenshots | **PNG**, or **WebP** | JPEG cannot be see-through and fills it with a color |
-| A print shop | **TIFF**, **PDF** or JPEG at full size | Nothing is lost in TIFF |
+| A print shop | **TIFF**, **PDF** or JPEG at full size | TIFF keeps every pixel, as one flat picture |
 | Working on in 16 bits | **TIFF**, with 16-bit | Under **Other formats…** |
 
 ### Get it to the right size
