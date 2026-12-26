@@ -11,6 +11,7 @@ import { useAnotherSizeDialog, useSizeQuestions } from '@/lib/shell/anotherSizeS
 import { usePutBehindRequest } from '@/lib/shell/putBehindRequest';
 import { useRestoreOldPhotoDialog } from '@/lib/shell/restoreOldPhotoState';
 import { shopReadyPort, useShopReadyRequests } from '@/lib/shell/shopReadyState';
+import { useSkyMoodDialog } from '@/lib/shell/skyMoodState';
 import { registerSmoothSkin } from '@/lib/shell/smoothSkinRequest';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -28,6 +29,7 @@ const PutBehind = retryableSurface(async () => ({ default: (await import('@/ui/c
 const AnotherSize = retryableSurface(async () => ({ default: (await import('@/ui/canvas/another-size-lazy/AnotherSizeDialog')).AnotherSizeDialog }), 'Same in Another Size', 'dialog', { rows: 4 });
 const AddLight = retryableSurface(async () => ({ default: (await import('@/ui/canvas/light-lazy/AddLightDialog')).AddLightDialog }), 'Add Light', 'dialog', { rows: 4 });
 const RestoreOldPhoto = retryableSurface(async () => ({ default: (await import('@/ui/canvas/restore-old-photo-lazy/RestoreOldPhotoDialog')).RestoreOldPhotoDialog }), 'Restore Old Photo', 'dialog', { rows: 5 });
+const SkyMood = retryableSurface(async () => ({ default: (await import('@/ui/canvas/sky-lazy/SkyMoodDialog')).SkyMoodDialog }), 'Sky', 'dialog', { rows: 4 });
 const SizeQuestions = retryableSurface(async () => ({ default: (await import('@/ui/canvas/another-size-lazy/SizeQuestionsDialog')).SizeQuestionsDialog }), 'Update Sizes', 'dialog', { rows: 2 });
 const CloseQuestion = retryableSurface(async () => ({ default: (await importEditorChrome()).CloseDocumentDialog }), 'Close Document', 'dialog', { rows: 2 });
 
@@ -76,6 +78,7 @@ export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
   const anotherSize = useAnotherSizeDialog((state) => state.asked);
   const addLight = useAddLightDialog((state) => state.asked);
   const restoreOldPhoto = useRestoreOldPhotoDialog((state) => state.asked);
+  const skyMood = useSkyMoodDialog((state) => state.asked);
   const answer = useSizeQuestions((state) => state.answer), asksWhich = useOnceNeeded(answer !== null);
   useSizeWatch();
   useEffect(() => registerSmoothSkin((settings) => { void countAsWork(import('@/ui/canvas/smooth-skin-lazy/smoothSkinRun').then((module) => module.addSmoothSkin(settings),
@@ -88,6 +91,7 @@ export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
       {anotherSize ? <Suspense fallback={null}><AnotherSize /></Suspense> : null}
       {addLight ? <Suspense fallback={null}><AddLight /></Suspense> : null}
       {restoreOldPhoto ? <Suspense fallback={null}><RestoreOldPhoto /></Suspense> : null}
+      {skyMood ? <Suspense fallback={null}><SkyMood /></Suspense> : null}
       {asksWhich ? <Suspense fallback={null}><SizeQuestions onLoadClose={() => answer?.(null)} /></Suspense> : null}
     </>
   );

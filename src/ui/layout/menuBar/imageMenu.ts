@@ -3,6 +3,7 @@ import { openAddLight } from '@/lib/shell/addLightState';
 import { openAnotherSize, updateSizes } from '@/lib/shell/anotherSizeState';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { requestShopReady } from '@/lib/shell/shopReadyState';
+import { openSkyMood } from '@/lib/shell/skyMoodState';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { openRestoreOldPhoto } from '@/lib/shell/restoreOldPhotoState';
 import type { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
@@ -116,6 +117,15 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
           { label: '-' },
           { label: 'Adaptive Equalize (CLAHE)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'adaptiveEqualize', 'Adaptive Equalize (CLAHE)') },
           { label: 'Dehaze…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'dehazeImage', 'Dehaze') },
+          {
+            label: 'Sky…',
+            commandId: 'editor.image.sky',
+            sideEffect: 'reversible-edit',
+            opensDialog: true,
+            disabled: !hasDocument,
+            disabledReason: noDocumentReason,
+            onSelect: openSkyMood,
+          },
           {
             label: 'Add Light…',
             commandId: 'editor.image.add-light',

@@ -541,6 +541,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.image.selective-color': { tier: 'agent-run', rationale: 'Fixed nine-range vectors are bounded and reachable through manage_effect.' },
   'editor.image.sepia': { tier: 'agent-run', rationale: 'Scalar effect op sepia, reachable through manage_effect.' },
   'editor.image.shadows-highlights': { tier: 'agent-run', rationale: 'Scalar effect op shadows-highlights, reachable through manage_effect.' },
+  'editor.image.sky': { tier: 'reviewed-local', rationale: 'The person reviews the sky mood and ambient land light live before keeping the editable adjustment group.' },
   'editor.image.solarize': { tier: 'agent-run', rationale: 'Scalar effect op solarize, reachable through manage_effect.' },
   'editor.image.split-toning': { tier: 'agent-run', rationale: 'Scalar effect op split-toning, reachable through manage_effect.' },
   'editor.image.stipple-weighted-voronoi': { tier: 'agent-run', rationale: 'Provider-safe photo action stipple, reachable through apply_recipe.' },

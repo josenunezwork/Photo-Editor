@@ -1776,7 +1776,7 @@ describe('menu information architecture', () => {
 
     const bakedFilterRows = () => capturedMenu('Image').flatMap((item) => {
       if (item.label === 'Repair & Detail' || item.label === 'Artistic') {
-        return item.children?.filter((child) => child.label !== '-' && !child.label.startsWith('Match Color') && child.label !== 'Add Light…' && child.label !== 'Restore Old Photo…') ?? [];
+        return item.children?.filter((child) => child.label !== '-' && !child.label.startsWith('Match Color') && !['Restore Old Photo…', 'Sky…', 'Add Light…'].includes(child.label)) ?? [];
       }
       return [];
     });
