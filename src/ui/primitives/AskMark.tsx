@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 
-import { ASK_SATELLITE_SPARK, ASK_SPARK_PATH } from './askSpark';
+import { BRAND_DOOR_ALONE } from '@/lib/brandDrawing';
+
+import { ASK_SPARK_PATH } from './askSpark';
 import { MOTION_EASE, MOTION_MS, motionStill, useMotionStill } from './motion';
 
 /**
@@ -20,8 +22,8 @@ export interface AskMarkProps {
    * `engaged` (hover or focus on the control) turns the spark a quarter-eighth turn and twinkles two satellites once;
    * `working` (Ask is busy elsewhere) makes it breathe.
    * Under reduced motion nothing moves: the satellites simply stay lit while engaged or working.
-   * `waiting` (a draft waits and Ask is not showing) holds one small satellite lit at the top right, and the spark
-   * steps back to make room; `working` wins over it.
+   * `waiting` (a draft waits and Ask is not showing) holds the logo's small door at the top right, clear of the spark,
+   * which stays as it is; `working` wins over it.
    */
   readonly live?: Readonly<{ engaged?: boolean; working?: boolean; waiting?: boolean }>;
 }
@@ -31,8 +33,11 @@ const EASE_OUT = MOTION_EASE.out;
 export const ASK_MARK_TWINKLE_MS = 300;
 const ASK_MARK_TURN_MS = 240;
 const MO = MOTION_MS;
-/** "A draft is waiting": the glyph family's small satellite. Every surface that draws it uses this exact path. */
-export const ASK_MARK_WAITING_PATH = ASK_SATELLITE_SPARK;
+/**
+ * "A draft is waiting": the small door (`DoorMark`), 5 by 6 px, off the mark's top-right corner. Both have one color, so
+ * 1.75 px of the surface stays bare between them (at 14 px): any nearer, and a normal screen's smoothing joins them.
+ */
+export const ASK_MARK_WAITING_DOOR = { d: BRAND_DOOR_ALONE, transform: 'translate(10.84 -1.5) scale(.062)' } as const;
 
 /** A small four-point sparkle centred on (cx, cy), `r` units to each tip. */
 function satellitePath(cx: number, cy: number, r: number): string {
@@ -50,23 +55,12 @@ function LiveAskMark({ size, paint, className, engaged, working, waiting }: {
   const reduced = useMotionStill() || motionStill(); // the hook is false on its first render; the sync read keeps a reduced-motion first paint still
   const body = useRef<SVGGElement>(null);
   const sparks = useRef<SVGGElement>(null);
-  const waitingSpark = useRef<SVGPathElement>(null);
-  // Work is the louder fact: while Ask works the mark breathes and the waiting satellite stays out.
+  // Work is the louder fact: while Ask works the mark breathes and the door stays out.
   const held = waiting && !working;
-  // One twinkle as the satellite arrives; after that it rests, lit, until the draft is answered.
-  useEffect(() => {
-    const path = waitingSpark.current;
-    if (reduced || !held || !path?.animate) return undefined;
-    const animation = path.animate(
-      [{ opacity: 0, transform: 'rotate(0deg)' }, { opacity: 1, transform: 'rotate(45deg)', offset: 0.5 }, { opacity: 1, transform: 'rotate(0deg)' }],
-      { duration: MO.arrive, easing: EASE_OUT },
-    );
-    return () => animation.cancel();
-  }, [held, reduced]);
   // One twinkle per engagement: Web Animations where they exist, otherwise the satellites simply show.
   useEffect(() => {
     const paths = [...(sparks.current?.querySelectorAll('path') ?? [])];
-    // The held satellite owns the top-right corner, so the hover twinkle sits out while it is lit.
+    // The door owns the top-right corner, so the hover twinkle sits out while it shows.
     if (reduced || !engaged || held || !paths[0]?.animate) return undefined;
     // The second satellite follows 60 ms behind, so the whole twinkle still ends inside 300 ms.
     const animations = paths.map((path, index) => path.animate(
@@ -89,29 +83,24 @@ function LiveAskMark({ size, paint, className, engaged, working, waiting }: {
     document.addEventListener('visibilitychange', sync);
     return () => { document.removeEventListener('visibilitychange', sync); animation.cancel(); };
   }, [working, reduced]);
-  const turned = engaged && !reduced;
+  // A turned spark would reach into the door's corner.
+  const turned = engaged && !reduced && !held;
   // Still states (reduced motion) are shown by shape: the satellites stay while engaged or working.
   const sparksVisible = reduced && (engaged || working) && !held;
   return <svg data-ask-mark="true" data-ask-mark-live="true" data-ask-mark-engaged={engaged ? 'true' : undefined}
     data-ask-mark-working={working ? 'true' : undefined} data-ask-mark-waiting={held ? 'true' : undefined} aria-hidden="true" focusable="false" width={size} height={size}
-    viewBox="0 0 16 16" className={className ? `shrink-0 ${className}` : 'shrink-0'}>
-    <g data-ask-mark-room="true" style={{
-      transformOrigin: '7px 9px',
-      transform: held ? 'scale(0.85)' : 'scale(1)',
-      transition: reduced ? 'none' : `transform ${MO.enter}ms var(--ease-out)`,
-    }}>
-      <g ref={body} style={{ transformOrigin: '8px 8px' }}>
-        <g data-ask-mark-body="true" style={{
-          transformOrigin: '8px 8px',
-          transform: turned ? 'rotate(45deg)' : 'rotate(0deg)',
-          transition: reduced ? 'none' : `transform ${ASK_MARK_TURN_MS}ms var(--ease-out)`,
-        }}>
-          <path d={ASK_MARK_PATH} fill={paint} stroke={paint} strokeWidth={1.5} strokeLinejoin="round" />
-        </g>
+    viewBox="0 0 16 16" className={className ? `shrink-0 overflow-visible ${className}` : 'shrink-0 overflow-visible'}>
+    <g ref={body} style={{ transformOrigin: '8px 8px' }}>
+      <g data-ask-mark-body="true" style={{
+        transformOrigin: '8px 8px',
+        transform: turned ? 'rotate(45deg)' : 'rotate(0deg)',
+        transition: reduced ? 'none' : `transform ${ASK_MARK_TURN_MS}ms var(--ease-out)`,
+      }}>
+        <path d={ASK_MARK_PATH} fill={paint} stroke={paint} strokeWidth={1.5} strokeLinejoin="round" />
       </g>
     </g>
-    <path ref={waitingSpark} data-ask-mark-waiting-spark="true" d={ASK_MARK_WAITING_PATH} fill={paint} opacity={held ? 1 : 0}
-      style={{ transformBox: 'fill-box', transformOrigin: 'center', transition: reduced ? 'none' : `opacity ${MO.exit}ms var(--ease-in)` }} />
+    <path data-ask-mark-waiting-door="true" {...ASK_MARK_WAITING_DOOR} fill={paint} opacity={held ? 1 : 0}
+      style={{ transition: reduced ? 'none' : `opacity ${MO.exit}ms var(--ease-in)` }} />
     <g ref={sparks} data-ask-mark-satellites="true">
       {SATELLITES.map(spark => <path key={spark.id} d={satellitePath(spark.cx, spark.cy, spark.r)} fill={paint}
         opacity={sparksVisible ? 1 : 0} style={{ transformBox: 'fill-box', transformOrigin: 'center' }} />)}

@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Copy, LayoutGrid } from 'lucide-react';
 import { brandKitLook, readBrandKits } from '@/lib/library/brandKitStore';
+import { MAX_PROJECT_NAME_CHARS, projectNameLimitNote } from '@/lib/library/projectNames';
 import type { LibraryProject } from '@/lib/library/types';
 import { Dialog, Select } from '@/ui/primitives';
 import { Checkbox } from '@/ui/primitives/Checkbox';
@@ -108,7 +109,8 @@ export function ProjectSetupDialog({ mode, project, onClose, onSaved, onCreated 
         <SteadyLabel busy={busy} rest={mode === 'template' ? COPY.save : COPY.create} working={COPY.creating} /></button>
     </>}>
     <form className="space-y-4" data-project-setup-dialog={mode} id={formId} onSubmit={event => { event.preventDefault(); void submit(); }}>
-      <TextField data-project-setup-name="true" inputRef={input} label={COPY.name} maxLength={mode === 'template' ? PROJECT_TEMPLATE_LIMITS.maxNameChars : undefined}
+      <TextField data-project-setup-name="true" inputRef={input} label={COPY.name} maxLength={mode === 'template' ? PROJECT_TEMPLATE_LIMITS.maxNameChars : MAX_PROJECT_NAME_CHARS}
+        note={mode === 'template' ? undefined : projectNameLimitNote(name)}
         onChange={event => { setName(event.currentTarget.value); setError(null); }} placeholder={mode === 'template' ? undefined : 'Name the new project'} readOnly={busy} value={name} />
       <section className="space-y-1">
         <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.includes}</h3>

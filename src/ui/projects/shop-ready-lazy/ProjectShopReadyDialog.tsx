@@ -5,8 +5,9 @@ import { inProjectTurn, projectChangeUndone } from '@/state/projectUndoStack';
 import { ShopReady } from '@/ui/icons/glyphs/place';
 import { Dialog } from '@/ui/primitives';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
-import { ProgressFill } from '@/ui/primitives/ProgressFill';
+import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
+import { photosByReason } from '@/ui/projects/photosByReason';
 import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 import { GHOST, GHOST_TOGGLE, PRIMARY, TINTED } from '@/ui/projects/projectButtonStyles';
 import { undoProjectGridChange } from '@/ui/projects/projectGridUndo';
@@ -94,10 +95,11 @@ export function ProjectShopReadyDialog({ notify, onClose, project, refIds }: Pro
       {outcome ? <div className="grid gap-1">
         <p className="text-[15px] font-semibold text-primary" role="status">{COPY.made(made.length)}</p>
         {outcome.stopped ? <p className="text-[12px] text-secondary" role="alert">{outcome.stopped}</p> : null}
+        {photosByReason(made.flatMap(({ notes, title }) => notes.map((reason) => ({ title, reason })))).map((line) => <p key={line} className="text-[12px] text-secondary">{line}</p>)}
       </div> : <div className="grid gap-2">
         <ProgressStatus className="text-[13px] tabular-nums text-primary" phase={cancelling ? null : 'making'} done={finished} total={total}
           text={cancelling ? COPY.cancelling : COPY.progress(finished, total)} />
-        <div className="h-1 overflow-hidden rounded-full bg-control-fill"><ProgressFill percent={100 * finished / total} /></div>
+        <PhotoArches done={finished} failed={held.length} total={total} />
         <p className="text-[12px] text-secondary">{COPY.about}</p>
       </div>}
       {made.length ? <ul className={`grid grid-cols-3 gap-3 ${columnsFor(outcome ? made.length : total)}`} data-project-shop-ready-made={made.length}>
