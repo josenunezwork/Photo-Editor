@@ -605,6 +605,7 @@ export const IMAGE_FILE_HEADER_SOURCE_PATHS = Object.freeze([
 export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/programWarmupRequest.ts',
   'src/lib/shell/addLightState.ts',
+  'src/ui/canvas/hand/handCanvasPort.ts',
   'src/lib/shell/smoothSkinRequest.ts',
   'src/engine/blendModes.ts',
   'src/engine/gl/rasterTileRects.ts',
@@ -842,7 +843,7 @@ export const AGENT_RUN_ON_DEMAND_CHUNK_NAMES = Object.freeze([
   'agent-ask-context',
   'agent-ask-replay',
   'agent-ask-export',
-  'agent-ask-surfaces',
+  'agent-ask-surfaces', 'agent-ask-hand', 'agent-hand',
   'agent-preparation-shared',
   'agent-pixel-math',
   'agent-set-pixels',
