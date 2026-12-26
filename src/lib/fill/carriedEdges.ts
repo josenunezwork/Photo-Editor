@@ -135,7 +135,8 @@ function meanAt(reader: Reader, places: readonly Point[]): Color | null {
 /** An edge that goes straight on through the hole until the photo ends; null when the hole ends first. */
 function wayOut(reader: Reader, from: Ray): Carried | null {
   const { p, d, reach } = from;
-  if (from.share < 0.6 || from.rough > 0.3 || reach < 16 || from.clear < 1.5) return null;
+  // A short stretch is enough: often the thing that is taken away has a neighbour close by. The grounds beside it decide.
+  if (from.rough > 0.3 || reach < 16 || from.clear < 1.5) return null;
   const at = (u: number, n = 0): Point => ({ x: p.x + u * d.x - n * d.y, y: p.y + u * d.y + n * d.x });
   const role = (u: number): number => { const { x, y } = at(u); return reader.role(Math.round(x), Math.round(y)); };
   let u = 2;
