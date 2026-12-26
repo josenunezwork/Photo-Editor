@@ -71,8 +71,8 @@ export function hsvaToHex({ a, h, s, v }: Hsva, alpha = false): string {
   return `#${byte(r + m)}${byte(g + m)}${byte(b + m)}${alpha ? byte(a) : ''}`;
 }
 
-/** One row of the picker's swatches. */
-const ROW_LIMIT = 12;
+/** One row of the picker's swatches, matching the Color panel's 8-column grids. */
+const ROW_LIMIT = 8;
 
 /** The newest shared recent colours (the Color panel's Recent list), as many as fit one row. */
 export function recentPickerColors(): readonly string[] {
@@ -285,10 +285,10 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onCon
   const [shared] = useState(() => ({ palette: readBridgedPalette().map((hex) => ({ hex, source: savedColorNames()[hex] })), recent: recentPickerColors().map((hex) => ({ hex })) }));
   const brandColors = useBrandKitColors();
   const documentColors = useDocumentColors(ROW_LIMIT);
-  const rows: ReadonlyArray<{ colors: readonly PickerSwatchColor[]; columns?: 8 | 12; label: string; name: string }> = [
+  const rows: ReadonlyArray<{ colors: readonly PickerSwatchColor[]; label: string; name: string }> = [
     { colors: shared.recent, label: colorPickerCopy.recent, name: 'recent' },
     { colors: shared.palette, label: colorPickerCopy.palette, name: 'palette' },
-    { colors: BASE_SWATCHES, columns: 8, label: colorPickerCopy.swatches, name: 'swatches' },
+    { colors: BASE_SWATCHES, label: colorPickerCopy.swatches, name: 'swatches' },
     // These arrive a moment after the rest and must not push it down.
     { colors: documentColors.map((hex) => ({ hex })), label: colorPickerCopy.document, name: 'document' },
     { colors: brandColors.map(({ hex, kit }) => ({ hex, source: kit })), label: colorPickerCopy.brandKits, name: 'brand-kits' },
