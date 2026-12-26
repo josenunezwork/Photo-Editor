@@ -102,7 +102,7 @@ export function planProcessShards(files, capacity, sources, durations = {}) {
   const deferred = sources.length ? Math.max(0, (capacity.configuredProcess ?? capacity.process) - capacity.process) : 0;
   if (!deferred) return balanceFiles(files, capacity.process, durations).map((group, index) => ({ id: `process-${index + 1}`, files: group, browser: false }));
   const ends = sources
-    .map(shard => ({ id: shard.id, end: estimateSourceShard(shard.files, durations, shard.id === 'source-catalogue' ? shard.files.length : capacity.sourceWorkers ?? 1) }))
+    .map(shard => ({ id: shard.id, end: estimateSourceShard(shard.files, durations, capacity.sourceWorkers ?? 1) }))
     .sort((a, b) => a.end - b.end || a.id.localeCompare(b.id));
   const waits = Array.from({ length: deferred }, (_, index) => ends[index % ends.length]);
   const timed = Object.keys(durations).length > 0;
@@ -120,10 +120,8 @@ export const shardStepAfter = shard => (shard.after ?? []).map(id => `unit:${id}
  * @param {{file: string, projectName?: string}[]} inventory @param {string[]} selected
  * @param {{source: number, process: number, parallel: boolean, configuredProcess?: number, sourceWorkers?: number}} capacity
  * @param {(file: string) => string} source @param {Record<string, number>} [durations]
- * @param {string[]} [dedicated] source files that get one source shard of their own (the real-catalogue parts), so
- * they start at once and run side by side rather than wherever recorded durations would place them
  */
-export function planUnitShards(inventory, selected, capacity, source, durations = {}, dedicated = []) {
+export function planUnitShards(inventory, selected, capacity, source, durations = {}) {
   if (!selected.length) throw new Error('Empty selected unit corpus.');
   const wanted = new Set(selected);
   if (wanted.size !== selected.length) throw new Error('Duplicate selected unit file.');
@@ -132,10 +130,7 @@ export function planUnitShards(inventory, selected, capacity, source, durations 
   if (!capacity.parallel || rows.some(row => row.projectName !== 'isolated-source' && row.projectName !== 'independent-browsers' && !row.projectName?.startsWith('process-boundaries:'))) {
     return [{ id: 'all', files: [...selected].sort(), browser: true }];
   }
-  const own = new Set(dedicated);
   const sourceRows = rows.filter(row => row.projectName === 'isolated-source').map(row => row.file);
-  const ordinary = sourceRows.filter(file => !own.has(file));
-  const separate = sourceRows.filter(file => own.has(file)).sort();
   const boundary = rows.filter(row => row.projectName?.startsWith('process-boundaries:'));
   // Socket reservation tests and browser-owning scripts retain a single ordered controller.
   // They must not race one another while CPU-only forks use the remaining cores.
@@ -144,10 +139,7 @@ export function planUnitShards(inventory, selected, capacity, source, durations 
   const browsers = rows.filter(row => row.projectName === 'independent-browsers').map(row => row.file);
   const processes = [];
   for (const row of boundary) (isBrowser(row.file) ? browsers : processes).push(row.file);
-  const sourceShards = [
-    ...balanceFiles(ordinary, capacity.source, durations).map((files, index) => ({ id: `source-${index + 1}`, files, browser: false })),
-    ...(separate.length ? [{ id: 'source-catalogue', files: separate, browser: false }] : []),
-  ];
+  const sourceShards = balanceFiles(sourceRows, capacity.source, durations).map((files, index) => ({ id: `source-${index + 1}`, files, browser: false }));
   /** @type {{id: string, files: string[], browser: boolean, after?: string[]}[]} */
   const shards = [
     ...sourceShards,

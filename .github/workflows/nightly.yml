@@ -50,7 +50,6 @@ jobs:
       # module, so time limits are three times the usual ones, the same scale the lander uses; a real hang still fails.
       - name: Full unit corpus + coverage
         env:
-          GATE_TEST_TIMEOUT_SCALE: '3'
           TEST_CPU_BUDGET_SCALE: '3'
         run: npm run test:coverage:ci -- --parallel --testTimeout=90000
 
