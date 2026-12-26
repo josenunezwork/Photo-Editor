@@ -41,7 +41,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'sharp', 'sharper', 'crisper', 'clearer', 'more sharp', 'blurry', 'too blurry', 'fix blurry', 'less blurry', 'out of focus', 'focus']],
   // "Blurry" alone complains; "make it blurry" asks.
   [['Filter > Gaussian Blur', 'Tools > Blur / Sharpen Brush'], ['make blurry', 'make photo blurry', 'blurrier', 'more blurry', 'softer', 'too sharp']],
-  [['Tools > Blur / Sharpen Brush', 'Filter > Pixelize'], ['blur face', 'hide face', 'blur part']],
+  [['Tools > Blur / Sharpen Brush', 'Filter > Pixelize'], ['blur part']],
   [['Image > Dehaze'], ['remove haze', 'remove fog', 'less hazy', 'less foggy', 'hazy', 'foggy', 'too hazy']],
   [['Image > Add Light'], ['add light', 'lamp', 'relight', 'fill light', 'brighten corner', 'dark corner', 'face in shade', 'backlit', 'against the window', 'studio light']],
   [['Image > Sky'], ['change sky', 'better sky', 'blue sky', 'bluer sky', 'gray sky', 'dull sky', 'dark sky', 'dramatic sky', 'evening', 'sunset', 'golden hour', 'dusk', 'clouds']],
@@ -68,6 +68,9 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'combine photos', 'combine images', 'combine pictures', 'combine two photos', 'put two photos together', 'add another', 'add another photo', 'add another image', 'add another picture', 'insert photo', 'insert image', 'insert picture', 'overlay photo', 'overlay image']],
   [['Edit > Combine Group Photos'], [
     'group photo', 'group shot', 'blinking', 'blinked', 'closed eyes', 'open eyes', 'eyes closed', 'swap face', 'face swap', 'best take', 'everyone smiling', 'everyone looks good', 'merge group', 'combine group']],
+  [['File > Join into a Panorama'], [
+    'panorama', 'panoramic', 'panorama maker', 'stitch', 'stitch photos', 'stitch pictures', 'stitch images', 'photo stitch',
+    'join panorama', 'wide photo', 'wide picture', 'wide view', 'photomerge', 'merge panorama']],
   [['File > Export for Web'], [
     'save photo as jpg', 'save photo as jpeg', 'save photo as png', 'save image as jpg', 'save image as png', 'save to computer', 'save to my computer', 'send', 'email', 'post online', 'save for web']],
   [['File > Print'], [
@@ -87,11 +90,14 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Layer > New Rectangle Frame', 'Layer > New Rounded Frame', 'Layer > New Circle Frame'], ['frame', 'photo frame', 'picture frame', 'add frame', 'placeholder', 'image frame']],
   [['Layer > New Circle Frame'], ['round photo', 'circle photo', 'photo in circle', 'photo in shape', 'round frame']],
   // Below: what people ask of a photo in words no menu uses.
-  [['Tools > Dodge / Burn', 'Image > Shadows-Highlights', 'Image > Brightness-Contrast'], ['brighten face', 'brighter face', 'lighten face', 'dark face', 'brighten eyes', 'brighter eyes', 'under eye', 'dark circles', 'eye bags']],
+  [['Tools > Dodge / Burn', 'Image > Shadows-Highlights', 'Image > Brightness-Contrast'], ['brighten face', 'brighter face', 'lighten face', 'dark face', 'brighten eyes', 'brighter eyes']],
+  [['Filter > Touch Up Portrait', 'Tools > Dodge / Burn'], ['under eye', 'under eyes', 'dark circles', 'eye bags', 'bags under eyes', 'tired eyes', 'tired face', 'look less tired']],
+  [['Filter > Touch Up Portrait', 'Filter > Smooth Skin'], ['shiny skin', 'shiny face', 'shiny forehead', 'shiny nose', 'oily skin', 'face shine', 'retouch portrait', 'portrait retouch', 'retouch face', 'touch up face']],
   [['Tools > Dodge / Burn', 'Tools > Sponge'], ['whiten teeth', 'whiter teeth', 'white teeth', 'teeth', 'yellow teeth', 'teeth whitening']],
   [['Filter > Smooth Skin', 'Tools > Healing Brush', 'Image > Surface Blur'], ['smooth skin', 'soften skin', 'smoother skin', 'skin smoothing', 'skin', 'soft skin', 'airbrush skin', 'even skin', 'beautify', 'beauty',
-    'skin retouch', 'retouch skin', 'retouch face', 'smooth face', 'soften face', 'perfect skin', 'better skin', 'uneven skin', 'blotchy skin', 'blotches', 'red skin', 'red face', 'redness', 'shiny skin', 'shiny face', 'shiny forehead', 'oily skin', 'pores', 'complexion']],
-  [['Tools > Healing Brush', 'Filter > Smooth Skin'], ['wrinkle', 'pimple', 'acne', 'spots', 'scar', 'freckles', 'scratches', 'dust', 'stain', 'lint']],
+    'skin retouch', 'retouch skin', 'smooth face', 'soften face', 'perfect skin', 'better skin', 'uneven skin', 'blotchy skin', 'blotches', 'red skin', 'red face', 'redness', 'pores', 'complexion']],
+  [['Filter > Touch Up Portrait', 'Tools > Healing Brush'], ['pimple', 'pimples', 'acne', 'blemish', 'blemishes', 'zit', 'spots on face', 'spots on skin']],
+  [['Tools > Healing Brush', 'Filter > Smooth Skin'], ['wrinkle', 'spots', 'scar', 'freckles', 'scratches', 'dust', 'stain', 'lint']],
   [['Tools > Healing Brush', 'Tools > Clone', 'Edit > Content-Aware Fill'], [
     'erase something', 'erase object', 'erase person', 'erase people', 'delete object', 'delete person', 'remove logo', 'remove cable', 'remove tattoo', 'remove reflection', 'remove glasses', 'photobomb', 'power lines']],
   [['Tools > Liquify', 'Edit > Free Transform'], ['slim', 'slimmer', 'thinner', 'slim face', 'slim body', 'slim waist', 'smaller nose', 'bigger eyes', 'bigger lips', 'reshape', 'body', 'waist', 'nose', 'skinny', 'funny face']],
@@ -106,9 +112,11 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Filter > Sharpen', 'Filter > Unsharp Mask'], ['unblur', 'deblur', 'remove blur', 'fix blur', 'sharpness', 'refocus', 'soft photo', 'pixelated', 'low quality', 'better quality']],
   [['Select > Background', 'Filter > Gaussian Blur', 'Filter > Tilt-Shift'], [
     'blur background', 'background blur', 'blurry background', 'blurred background', 'background blurry', 'portrait mode', 'portrait', 'portrait blur', 'depth', 'depth of field', 'shallow depth of field', 'out of focus background']],
-  [['Filter > Pixelize', 'Tools > Blur / Sharpen Brush'], [
-    'censor', 'pixelate', 'pixelate face', 'blur license plate', 'blur licence plate', 'blur number plate', 'hide license plate', 'license plate', 'number plate', 'blur text', 'hide text', 'redact', 'anonymize', 'black out',
-    'privacy', 'private', 'unreadable', 'illegible', 'hide name', 'blur name', 'hide address', 'blur address', 'hide email', 'hide number', 'hide data', 'hide private data', 'blur out']],
+  [['Edit > Hide Private Details', 'Filter > Pixelize', 'Tools > Blur / Sharpen Brush'], [
+    'censor', 'pixelate', 'pixelate face', 'mosaic', 'blur face', 'hide face', 'hide faces', 'cover face',
+    'blur license plate', 'blur licence plate', 'blur number plate', 'hide license plate', 'license plate', 'number plate', 'hide plate', 'blur plate', 'car plate',
+    'blur text', 'hide text', 'redact', 'anonymize', 'black out',
+    'privacy', 'private', 'private details', 'unreadable', 'illegible', 'hide name', 'blur name', 'hide address', 'blur address', 'hide label', 'hide email', 'hide number', 'hide data', 'hide private data', 'blur out']],
   // An old print: what the years did to it, and the paper it goes back on.
   [['Tools > Healing Brush', 'Edit > Content-Aware Fill', 'Tools > Clone'], [
     'torn', 'tear', 'rip', 'ripped', 'fold', 'folded', 'crease', 'creased', 'crack', 'cracked', 'damage', 'damaged',
@@ -148,6 +156,9 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Layer > Duplicate Layer', 'Layer > Flip Layer Vertical'], ['reflection', 'add reflection', 'mirror reflection', 'water reflection']],
   [['Tools > Text', 'Layer > Add Text Layer'], ['bold', 'italic', 'change font', 'font size', 'bigger text', 'text size', 'edit text', 'change text', 'emoji', 'add emoji', 'letters', 'words', 'lettering', 'typography', 'underline']],
   [['Tools > Shape', 'Tool Options > Draw Arrow'], ['line', 'lines', 'straight line', 'triangle', 'draw arrow line', 'draw shape']],
+  [['Layer > Turn into Shapes'], [
+    'image trace', 'trace', 'trace image', 'trace logo', 'trace drawing', 'trace signature', 'signature to svg', 'signature to vector', 'handwriting',
+    'vectorize', 'vectorise', 'make vector', 'convert to vector', 'turn into vector', 'photo to vector', 'drawing to vector', 'bitmap to vector', 'jpeg to svg', 'jpg to svg', 'png to svg', 'logo to svg', 'drawing to svg', 'turn into svg', 'make shapes', 'convert to shapes', 'vector shapes']],
   [['Tools > Shape', 'Tools > Marquee'], ['rectangle', 'oval', 'ellipse', 'draw rectangle around']],
   [['Tool Options > Rounded Corners'], ['round corners', 'rounded edges', 'round edges', 'rounded']],
   [['Tool Options > Same Height for Each Layer', 'Tool Options > Same Width for Each Layer'], ['same size', 'equal size', 'equal height', 'equal width', 'match height', 'match size', 'one height', 'one size', 'logos same height', 'logos same size', 'layers same size', 'resize logos', 'resize layers']],
@@ -219,7 +230,6 @@ export const NO_COMMAND_FOR: ReadonlyArray<{ readonly says: string; readonly nea
   { says: 'Pictures are saved in RGB, not CMYK. Closest:', nearest: ['File > Export Image', 'Image > Selective Color'], words: ['cmyk'], anywhere: true },
   { says: 'Words in a photo cannot be read out or translated. Closest:', nearest: ['Window > Ask', 'Tools > Text'], words: ['ocr', 'extract text', 'translate'], anywhere: true },
   { says: 'Photos are renamed together in their project:', nearest: ['Window > Project Hub'], words: ['batch rename', 'rename photos'], anywhere: true },
-  absent('panorama maker', 'panorama', 'File > New Collage from Photos', 'File > Place as Layer'),
   absent('Pantone library', 'pantone', 'Window > Go to Color Panel', 'File > Brand Kits'),
   absent('soft proof', 'soft proof', 'File > Print', 'File > Document Info'),
   absent('bleed', 'bleed', 'Image > Canvas Size', 'File > Print'),

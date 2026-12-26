@@ -5,8 +5,8 @@ import { MAX_SAVED_COLORS } from '@/lib/shell/savedColors';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { findLayerById } from '@/model/Layer';
 import type { useEditorStore } from '@/state/editorStore';
-import { effectStackDragContextMatches, effectStackDragOwnsState, type EffectStackDragOwner } from './effectStackDragModel';
-import { EFFECT_COLOR_REVIEW_COPY as COPY } from './effectColorReviewCopy';
+import { effectStackDragContextMatches, effectStackDragOwnsState, type EffectStackDragOwner } from '@/ui/panels/adjust/effectStackDragModel';
+import { EFFECT_COLOR_REVIEW_COPY as COPY } from '@/ui/panels/adjust/effectColorReviewCopy';
 
 type EditorState = ReturnType<typeof useEditorStore.getState>;
 export type EffectColorApplyResult = 'applied' | 'unchanged' | 'refused' | 'unconfirmed';

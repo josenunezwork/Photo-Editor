@@ -1,6 +1,7 @@
 import { IDBDatabase, IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readProjectLookLabels, runImageMethodTransaction, saveProject } from '@/lib/library/libraryDb';
+import { runImageMethodTransaction } from '@/lib/library/imageMethodRows';
+import { readProjectLookLabels, saveProject } from '@/lib/library/libraryDb';
 import { listProjectMethods } from '@/lib/automation/generalImage/methodLibrary';
 import { methodSampleWitness } from '@/lib/automation/generalImage/methodSampleProof';
 import { sampleTestSources, sampleTestVersion, staleSampleTestLook } from '@/lib/automation/generalImage/methodSampleTestFixtures';
