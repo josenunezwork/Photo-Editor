@@ -3907,7 +3907,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                     align="end"
                     aria-label={versionHistoryLabel(ref.title)}
                     collisionPadding={8}
-                    className="z-dialog max-h-[min(70vh,var(--radix-popover-content-available-height))] w-[248px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-floating border border-hairline bg-elevated p-2 text-[12px] text-primary shadow-floating"
+                    className="z-dialog max-h-[min(70vh,var(--radix-popover-content-available-height))] w-[328px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-floating border border-hairline bg-elevated p-2 text-[12px] text-primary shadow-floating"
                     data-doc-versions-popover={ref.id}
                     onCloseAutoFocus={event => { if (restoreVisitRef.current?.active || versionReview.view !== null) event.preventDefault(); }}
                     onPointerDown={(event) => event.stopPropagation()}

@@ -2804,4 +2804,80 @@ describe('Window ▸ Panels checks a panel while it is in the dock', () => {
       restore();
     }
   });
+
+  it('leaves collapsed Pro panels unchecked, opens them on press 1, and unfolds beside Ask after Tab', () => {
+    const previous = useEditorStore.getState();
+    const previousAsk = useAgentWorkspaceStore.getState();
+    const originalWidth = window.innerWidth;
+    const originalHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 900 });
+    useEditorStore.setState({
+      collapsedPanels: { ...previous.collapsedPanels, layers: false, color: true },
+      document: createBlankDocument(16, 8, 'Panels'),
+      experienceMode: 'pro',
+      hiddenPanels: [],
+      hubOpen: false,
+      showPanels: true,
+    });
+    useAgentWorkspaceStore.setState({ open: false, surface: 'ask', sharedRowAvailable: false, askDockExpanded: false, editorPanelsVisible: false });
+    render(<MenuBar />);
+    const panelRow = (label: string) => capturedMenu('Window').find(item => item.label === 'Panels')!.children!.find(item => item.label === label)!;
+    try {
+      // Collapsed Pro panel is unchecked, opens on press 1, hides on press 2.
+      expect(panelRow('Color').checked).toBe(false);
+      act(() => { panelRow('Color').onSelect?.(); });
+      expect(useEditorStore.getState().collapsedPanels.color).toBe(false);
+      expect(panelRow('Color').checked).toBe(true);
+      act(() => { panelRow('Color').onSelect?.(); });
+      expect(useEditorStore.getState().hiddenPanels).toContain('color');
+      expect(panelRow('Color').checked).toBe(false);
+
+      // With Ask open and Tab hiding panels (showPanels: false, sharedRowAvailable: false),
+      // choosing Layers unfolds the dock beside Ask instead of hiding Ask.
+      act(() => {
+        useEditorStore.setState({ showPanels: false });
+        useAgentWorkspaceStore.setState({ open: true, surface: 'ask', sharedRowAvailable: false, askDockExpanded: false, editorPanelsVisible: false });
+      });
+      expect(panelRow('Layers').checked).toBe(false);
+      act(() => { panelRow('Layers').onSelect?.(); });
+      expect(useEditorStore.getState().showPanels).toBe(true);
+      expect(useAgentWorkspaceStore.getState()).toMatchObject({ open: true, askDockExpanded: true, editorPanelsVisible: false });
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalHeight });
+      cleanup();
+      localStorage.clear();
+      useEditorStore.setState(previous, true);
+      useAgentWorkspaceStore.setState(previousAsk, true);
+    }
+  });
+});
+
+describe('Command Search keeps plain-renamed commands in menu order', () => {
+  it('keeps New Canvas first in File and White Balance in place under Image › Color', async () => {
+    const previous = useEditorStore.getState();
+    useEditorStore.setState({ document: createBlankDocument(16, 8, 'Order'), experienceMode: 'pro', hubOpen: false });
+    const user = userEvent.setup();
+    render(<MenuBar />);
+    try {
+      await user.keyboard('{Meta>}k{/Meta}');
+      await screen.findByRole('textbox', { name: 'Command palette search' });
+
+      const fileCommands = searchCommands.current.filter((command) => command.group === 'File');
+      expect(fileCommands[0]?.title).toBe('New');
+
+      const imageCommands = searchCommands.current.filter((command) => command.group === 'Image');
+      const whiteBalanceIndex = imageCommands.findIndex((command) => command.title === 'Color Temperature');
+      const colorIndices = imageCommands
+        .map((command, index) => (command.menuPath === 'Image › Color' ? index : -1))
+        .filter((index) => index >= 0);
+      expect(whiteBalanceIndex).toBeGreaterThan(-1);
+      expect(imageCommands[whiteBalanceIndex]?.menuPath).toBe('Image › Color');
+      expect(colorIndices[colorIndices.length - 1]! - colorIndices[0]! + 1).toBe(colorIndices.length);
+    } finally {
+      cleanup();
+      useEditorStore.setState(previous, true);
+    }
+  });
 });

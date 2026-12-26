@@ -7304,7 +7304,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && interaction?.type === 'crop') {
-        cancelCropStep(interaction);
+        if (cropFrameAtRest(interaction)) {
+          interactionRef.current = null;
+          setInteraction(null);
+          useEditorStore.getState().setActiveTool('move');
+        } else {
+          cancelCropStep(interaction);
+        }
         event.preventDefault();
         return;
       }

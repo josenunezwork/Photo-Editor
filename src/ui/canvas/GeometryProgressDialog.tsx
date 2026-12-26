@@ -15,6 +15,7 @@ import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { busyWorkAnnouncement, cancelBusyWorkLabel } from './busyOverlayCopy';
 import { contentAwareScaleCancelButtonText } from './contentAwareScaleCopy';
 import { geometryEditProgressTitle } from './geometryEditCopy';
+import { enterGeometryProgress } from './geometryProgressPresence';
 
 export interface GeometryProgressWork {
   readonly label: string;
@@ -74,6 +75,8 @@ export function GeometryProgressDialog({ onSave, work }: { readonly onSave?: () 
   const subtitle = activeDocument && Number.isFinite(activeDocument.width) && Number.isFinite(activeDocument.height)
     ? `${activeDocument.name} · ${dimensionText(activeDocument.width, activeDocument.height, '')}`
     : null;
+  // Suppress the redundant bottom isolation pill while this modal progress screen owns the interaction.
+  useLayoutEffect(() => enterGeometryProgress(), []);
   // Cancel unmounts when work republishes as "Restoring…"; keep focus in the dialog, never steal it from elsewhere.
   const mounted = useRef(false);
   useLayoutEffect(() => {

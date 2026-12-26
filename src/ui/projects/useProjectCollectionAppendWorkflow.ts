@@ -122,7 +122,10 @@ export function useProjectCollectionAppendWorkflow(projectId: string, reserveWor
       if (identity.status === 'rejected' || choices.status === 'rejected') { settle(attempt, COPY.storageFailed); return; }
       if (!identity.value) { settle(attempt, COPY.sourceChanged); return; }
       attempt.incarnation = identity.value;
-      publish(attempt, { ...attempt.view, phase: 'draft', choices: choices.value, message: '' });
+      const draftView: ProjectCollectionAppendView = { ...attempt.view, phase: 'draft', choices: choices.value, message: '' };
+      publish(attempt, draftView);
+      const eligible = choices.value.filter(choice => choice.eligible);
+      if (eligible.length === 1) void choose(draftView, eligible[0]!);
     });
   };
   const choose = async (shown: ProjectCollectionAppendView, choice: ProjectCollectionChoice) => {
