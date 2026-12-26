@@ -5,7 +5,8 @@ import { createRunWakeLock, type RunWakeLock } from '@/lib/platform/runWakeLock'
 import { createRunProgressReporter, type RunProgressCounts, type RunProgressReporter } from '@/lib/platform/runProgressNotice';
 import { browserRunFinishEnvironment, createRunFinishNotifier, type RunFinishEnding, type RunFinishNotifier } from '@/lib/platform/runFinishNotice';
 import { getPreset } from '@/engine/ops/presets';
-import { createCurrentProjectReader, loadProjectStrict } from '@/lib/library/libraryDb';
+import { createCurrentProjectReader } from '@/lib/library/currentProjectReader';
+import { loadProjectStrict } from '@/lib/library/libraryDb';
 import { publishLibraryChange, subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ContextNoteV1 } from '@/lib/automation/project/context/contextTypes';
@@ -24,7 +25,7 @@ import {
   type AutomationJobRecord,
   type AutomationJobSubmission,
   type AutomationJobSubmitResult,
-} from '@/lib/automation/project/jobs/index';
+} from '@/lib/automation/project/jobs/runner';
 import { consumeAdaptiveBatchApproval } from '@/lib/automation/project/jobs/adaptiveCanary';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
@@ -40,11 +41,8 @@ import {
 } from '@/lib/automation/project/aiTreatmentCanary';
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import type { LookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
-import {
-  createDetachedProjectMissionScopeV1,
-  validateProjectMissionScopeV1,
-  type ProjectMissionScopeV1,
-} from '@/lib/automation/project/projectMissionScope';
+import { createDetachedProjectMissionScopeV1, type ProjectMissionScopeV1 } from '@/lib/automation/project/projectMissionScope';
+import { validateProjectMissionScopeV1 } from '@/lib/automation/project/validateProjectMissionScope';
 import {
   captureSourceFileContentWitness,
   isSourceFileContentWitness,

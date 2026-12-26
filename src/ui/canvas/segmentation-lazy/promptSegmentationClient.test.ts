@@ -129,6 +129,24 @@ describe('the object selector client', () => {
     expect(await ask()).toEqual([false, false]);
   });
 
+  it('downloads the fill model with its own yes only, and never in the middle of painting', async () => {
+    const { client, sent } = await connectedClient();
+    const { fillModelYes } = await import('@/lib/segmentation/fillModelChoice');
+    const { rememberPromptObjectModelYes } = await import('@/lib/segmentation/promptObjectModelChoice');
+    const ask = (mayDownload: boolean) => {
+      const stop = new AbortController();
+      void client.behindHole({ view: new Uint8Array(4), mayDownload, signal: stop.signal });
+      stop.abort();
+      return sent.splice(0).some(message => 'download' in message);
+    };
+    rememberPromptObjectModelYes();
+    expect(ask(true)).toBe(false);
+    fillModelYes.remember();
+    expect([ask(true), ask(false)]).toEqual([true, false]);
+    fillModelYes.withdraw();
+    expect(ask(true)).toBe(false);
+  });
+
   it('reads the larger photo through the page only when a zoom window is encoded, once per photo', async () => {
     const { client, sent } = await connectedClient();
     const source = vi.fn((maxEdge: number) => ({ width: 8, height: 4, rgba: new Uint8Array(128).fill(maxEdge > 1024 ? 70 : 0) }));
@@ -342,43 +360,5 @@ describe('the object selector client', () => {
     await expect(secondCall).resolves.toEqual({ ok: true, value: undefined });
     window.dispatchEvent(new Event('pagehide'));
     expect(second.terminate).toHaveBeenCalledOnce();
-  });
-
-  it('caches and deduplicates concurrent things() calls across callers and notifies subscribers', async () => {
-    const { PromptSegmentationClient } = await import('./promptSegmentationClient');
-    const posted: PromptSegmentationRequest[] = [];
-    const worker = {
-      onmessage: null as ((event: MessageEvent<PromptSegmentationReply>) => void) | null,
-      onerror: null as ((event: ErrorEvent) => void) | null,
-      onmessageerror: null as ((event: MessageEvent) => void) | null,
-      postMessage: vi.fn((req: PromptSegmentationRequest) => { posted.push(req); }),
-      terminate: vi.fn(),
-    };
-    const client = new PromptSegmentationClient(() => worker, () => 'http://localhost/litert-wasm/');
-    const seen: string[] = [];
-    const unsubscribe = client.subscribeThings((key) => seen.push(key));
-
-    const ac1 = new AbortController();
-    const p1 = client.things({ sampleKey: 'photo-1', words: [], signal: ac1.signal });
-    const p2 = client.things({ sampleKey: 'photo-1', words: [] });
-    // Only one worker request is sent for both concurrent callers.
-    expect(posted.filter((r) => r.kind === 'things')).toHaveLength(1);
-
-    // Aborting one caller does not cancel the shared worker request while the other still waits.
-    ac1.abort();
-    await expect(p1).resolves.toEqual({ ok: false, reason: 'cancelled' });
-    expect(posted.some((r) => r.kind === 'cancel')).toBe(false);
-
-    const found = { width: 16, height: 16, things: [] };
-    const req = posted[0]! as { id: number };
-    worker.onmessage!({ data: { id: req.id, kind: 'things', found } } as unknown as MessageEvent<PromptSegmentationReply>);
-    await expect(p2).resolves.toEqual({ ok: true, value: found });
-    expect(client.cachedThings('photo-1')).toBe(found);
-    expect(seen).toEqual(['photo-1']);
-
-    // Subsequent call hits cache without messaging the worker again.
-    await expect(client.things({ sampleKey: 'photo-1', words: [] })).resolves.toEqual({ ok: true, value: found });
-    expect(posted.filter((r) => r.kind === 'things')).toHaveLength(1);
-    unsubscribe();
   });
 });

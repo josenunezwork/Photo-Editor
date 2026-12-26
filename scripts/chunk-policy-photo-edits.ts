@@ -1,5 +1,7 @@
 /** Edits of one photo that are stored just after the install: a part of `BACKGROUND_FEATURE_SOURCE_PATHS` in `chunk-policy.ts`. */
 export const LATER_EDIT_SOURCE_PATHS = {
+  // What a large fill asks the small model on this device, and its question about the download.
+  'menu-rare-fill-idea': ['src/ui/canvas/pixelOps/fillIdea.ts'],
   // The filters of the Filter menu that rewrite a layer's pixels: their window with its live preview, and the run on the
   // layer with the worker's host, which Ask's denoise starts too. `offline-plan.ts` stores the worker with them.
   'photo-action-preview': [
@@ -29,6 +31,36 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/pixelOps/multiLayerMergeWorkerFactory.ts',
     'src/ui/canvas/pixelOps/multiLayerMergeWorkerHost.ts',
   ],
+  // Image Size's Detail: its picture code, and the client that runs it in workers.
+  'menu-rare-detail-upscale': [
+    'src/lib/detailUpscale.ts',
+    'src/ui/canvas/pixelOps/detailUpscaleClient.ts',
+    'src/ui/canvas/pixelOps/detailUpscaleWorkerFactory.ts',
+  ],
+  // Image ▸ Repair & Detail ▸ Add Light…: its window, and the light's own code with the host of its worker.
+  'menu-rare-add-light': [
+    'src/lib/light/addLightPlan.ts',
+    'src/lib/light/lightField.ts',
+    'src/lib/light/lightFieldWorkerClient.ts',
+    'src/lib/light/lightTones.ts',
+    'src/ui/canvas/light-lazy/AddLightDialog.tsx',
+    'src/ui/canvas/light-lazy/LightCanvasOverlay.tsx',
+    'src/ui/canvas/light-lazy/LightKeys.tsx',
+    'src/ui/canvas/light-lazy/LightValueRow.tsx',
+    'src/ui/canvas/light-lazy/addLightCopy.ts',
+  ],
+  // Image ▸ Repair & Detail ▸ Restore Old Photo…: its window with the preview, the layers it keeps, and the host of its worker.
+  'menu-rare-restore-old-photo': [
+    'src/lib/restoreOldPhoto/patches.ts',
+    'src/lib/restoreOldPhoto/restoreLayers.ts',
+    'src/lib/restoreOldPhoto/restoreTypes.ts',
+    'src/ui/canvas/restore-old-photo-lazy/RestoreMarksOverlay.tsx',
+    'src/ui/canvas/restore-old-photo-lazy/RestoreOldPhotoDialog.tsx',
+    'src/ui/canvas/restore-old-photo-lazy/keepRestoredPhoto.ts',
+    'src/ui/canvas/restore-old-photo-lazy/restoreOldPhotoCopy.ts',
+    'src/ui/canvas/restore-old-photo-lazy/restorePreview.ts',
+    'src/ui/canvas/restore-old-photo-lazy/restoreWorkerHost.ts',
+  ],
   'menu-rare-replace-contents': [
     'src/ui/canvas/hooks/replaceContentsCutOut.ts',
     'src/ui/canvas/hooks/replaceContentsMemory.ts',
@@ -36,8 +68,66 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/hooks/replaceContentsStage.ts',
   ],
   'menu-rare-duplicate-photo': ['src/ui/canvas/hooks/duplicateDocument.ts'],
+  // File ▸ Export Layered File: its window. What a PSD, OpenRaster or SVG file will not keep of the photo it is made
+  // from stands apart, since all three writers read it.
+  'menu-rare-layered-export': [
+    'src/ui/dialogs/LayeredExportDialog.tsx',
+    'src/ui/dialogs/LayeredExportReportComparison.tsx',
+    'src/ui/dialogs/layeredExportCopy.ts',
+    'src/ui/dialogs/layeredExportLosses.ts',
+    'src/ui/dialogs/layeredExportReportReference.ts',
+    'src/ui/dialogs/useLayeredExportWorkflow.ts',
+  ],
+  'menu-rare-interchange-loss': ['src/lib/project/interchangeLossWarnings.ts'],
+  // Edit ▸ Change Words in Photo: its window, and the host of its worker. What finds and reads the letters is in the worker.
+  'menu-rare-change-words': [
+    'src/lib/text/changeWords/fontOptions.ts',
+    'src/lib/text/changeWords/layoutText.ts',
+    'src/lib/text/changeWords/strokeMask.ts',
+    'src/ui/canvas/change-words-lazy/ChangeWords.tsx',
+    'src/ui/canvas/change-words-lazy/changeWordsCopy.ts',
+    'src/ui/canvas/change-words-lazy/changeWordsWorkerHost.ts',
+    'src/ui/canvas/change-words-lazy/commitChangedWords.ts',
+  ],
+  // What stands under a press: Put Behind and Add from Another Photo ask it.
+  'menu-rare-pressed-thing': ['src/ui/canvas/put-behind-lazy/thingInPicture.ts'],
+  // Layer ▸ Add from Another Photo: its window, the host of its worker, and the fitting to a place, which Match Again runs too.
+  'menu-rare-add-from-photo': [
+    'src/lib/photoNoise.ts',
+    'src/ui/dialogs/add-from-photo-lazy/AddFromPhotoDialog.tsx',
+    'src/ui/dialogs/add-from-photo-lazy/addThing.ts',
+    'src/ui/dialogs/add-from-photo-lazy/drawPick.ts',
+    'src/ui/dialogs/add-from-photo-lazy/fitToPlace.ts',
+    'src/ui/dialogs/add-from-photo-lazy/otherPhoto.ts',
+    'src/ui/dialogs/add-from-photo-lazy/pickThing.ts',
+    'src/ui/dialogs/add-from-photo-lazy/settleMark.ts',
+    'src/ui/dialogs/add-from-photo-lazy/standingShadow.ts',
+  ],
+  // Colors as the eye orders them: for Words on Photo and Touch Up Portrait.
+  'menu-rare-oklab': ['src/lib/color/oklab.ts'],
+  // Layer ▸ Words on Photo…: its window, the eight arrangements, and what finds their place and color.
+  'menu-rare-words-on-photo': [
+    'src/lib/text/wordsOnPhoto/arrangements.ts',
+    'src/lib/text/wordsOnPhoto/balancedLines.ts',
+    'src/lib/text/wordsOnPhoto/calmMap.ts',
+    'src/lib/text/wordsOnPhoto/makeWordsOnPhotoGroup.ts',
+    'src/lib/text/wordsOnPhoto/setWords.ts',
+    'src/lib/text/wordsOnPhoto/typefaces.ts',
+    'src/lib/text/wordsOnPhoto/wordsInk.ts',
+    'src/ui/dialogs/wordsOnPhoto/WordsDrawing.tsx',
+    'src/ui/dialogs/wordsOnPhoto/WordsOnCanvas.tsx',
+    'src/ui/dialogs/wordsOnPhoto/WordsOnPhotoDialog.tsx',
+    'src/ui/dialogs/wordsOnPhoto/WordsTile.tsx',
+    'src/ui/dialogs/wordsOnPhoto/usePhotoForWords.ts',
+  ],
   // The Canvas Size window (`menu-rare-canvas-dialogs`), Another Size and a recorded crop read it.
   'menu-rare-canvas-frame': ['src/lib/document/canvasFrame.ts'],
+  // Image ▸ Choose by Eye: its window and what makes the versions.
+  'menu-rare-choose-by-eye': [
+    'src/ui/canvas/choose-by-eye-lazy/ChooseByEyeDialog.tsx',
+    'src/ui/canvas/choose-by-eye-lazy/chooseByEyeCopy.ts',
+    'src/ui/canvas/choose-by-eye-lazy/chooseByEyeMath.ts',
+  ],
   // Edit ▸ Combine Group Photos: its window, and the host of its worker.
   'menu-rare-combine-group': [
     'src/lib/combineGroup/combineGroupProtocol.ts',
@@ -48,15 +138,84 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
   ],
-  // Edit ▸ Move a Thing: click a thing, drag its pixels elsewhere, fill behind it on-device.
-  'menu-rare-move-thing': [
-    'src/ui/canvas/move-thing-lazy/MoveThing.tsx',
-    'src/ui/canvas/move-thing-lazy/moveThingCommit.ts',
-    'src/ui/canvas/move-thing-lazy/moveThingCopy.ts',
-    'src/ui/canvas/move-thing-lazy/moveThingDepth.ts',
-    'src/ui/canvas/move-thing-lazy/moveThingExtraction.ts',
-    'src/ui/canvas/move-thing-lazy/moveThingPipeline.ts',
-    'src/ui/canvas/move-thing-lazy/moveThingWorkerClient.ts',
-    'src/ui/canvas/move-thing-lazy/moveThingWorkerProtocol.ts',
+  // Filter ▸ Touch Up Portrait: its window, what finds spots, shine and shade, and the layers it keeps.
+  'menu-rare-touch-up-portrait': [
+    'src/ui/canvas/touch-up-portrait-lazy/PortraitCanvasOverlay.tsx',
+    'src/ui/canvas/touch-up-portrait-lazy/TouchUpPortraitDialog.tsx',
+    'src/ui/canvas/touch-up-portrait-lazy/portraitSpots.ts',
+    'src/ui/canvas/touch-up-portrait-lazy/portraitTones.ts',
+    'src/ui/canvas/touch-up-portrait-lazy/readPortrait.ts',
+    'src/ui/canvas/touch-up-portrait-lazy/touchUpLayers.ts',
+    'src/ui/canvas/touch-up-portrait-lazy/touchUpPortraitCopy.ts',
   ],
+  // Reads the photo with its adjustments and keeps new pixel layers: for Restore Old Photo and Touch Up Portrait.
+  'menu-rare-seen-photo': [
+    'src/ui/canvas/restore-old-photo-lazy/keptPixels.ts',
+    'src/ui/canvas/restore-old-photo-lazy/photoAsSeen.ts',
+  ],
+  // Fills small marks from what is round them: for Find Specks and Touch Up Portrait.
+  'menu-rare-fill-specks': [
+    'src/lib/specks/speckPatches.ts',
+    'src/ui/canvas/find-specks-lazy/speckWorkerHost.ts',
+  ],
+  // The writer of a ZIP of any size, for Convert Photos and for the export of many projects.
+  'menu-rare-stored-zip': ['src/lib/export/storedZip.ts'],
+  // File ▸ Convert Photos: its window, and the host of its workers. What reads and writes the photos is in the workers.
+  'menu-rare-convert-photos': [
+    'src/lib/export/convertPhotos/convertDelivery.ts',
+    'src/lib/export/convertPhotos/convertPhotosModel.ts',
+    'src/lib/export/convertPhotos/convertSession.ts',
+    'src/ui/dialogs/convertPhotos/ConvertCompare.tsx',
+    'src/ui/dialogs/convertPhotos/ConvertPhotoRow.tsx',
+    'src/ui/dialogs/convertPhotos/ConvertPhotosDialog.tsx',
+    'src/ui/dialogs/convertPhotos/ConvertSettingsRail.tsx',
+    'src/ui/dialogs/convertPhotos/convertPhotosCopy.ts',
+    'src/ui/dialogs/convertPhotos/convertedFiles.ts',
+    'src/ui/dialogs/convertPhotos/readPhotos.ts',
+    'src/ui/dialogs/convertPhotos/useBlobUrl.ts',
+  ],
+  // Adjust ▸ Looks ▸ Make a Look from Photos: its window, the reading of a Look, and the host of its worker.
+  'menu-rare-look-from-photos': [
+    'src/lib/effect/lookFromPhotos/lookSampleMeasure.ts',
+    'src/lib/effect/lookFromPhotos/lookSampleSynthesize.ts',
+    'src/lib/effect/lookFromPhotos/lookSampleTypes.ts',
+    'src/ui/panels/adjust/look-from-photos-lazy/MakeLookFromPhotosDialog.tsx',
+    'src/ui/panels/adjust/look-from-photos-lazy/lookFromPhotosCopy.ts',
+    'src/ui/panels/adjust/look-from-photos-lazy/lookFromPhotosWorkerHost.ts',
+  ],
+  // Finds the sky, for Select ▸ Sky… and for the Sky window.
+  'menu-rare-sky-math': [
+    'src/lib/sky/skyBehind.ts',
+    'src/lib/sky/skyEdge.ts',
+    'src/lib/sky/skyGaps.ts',
+    'src/lib/sky/skyGuidedFilter.ts',
+    'src/lib/sky/skyHorizon.ts',
+    'src/lib/sky/skyMask.ts',
+    'src/lib/sky/skyMaskWorkerClient.ts',
+    'src/lib/sky/skyPerson.ts',
+    'src/lib/sky/skyline.ts',
+  ],
+  // Image ▸ Repair & Detail ▸ Sky…: its window and the moods.
+  'menu-rare-sky': [
+    'src/lib/sky/skyMood.ts',
+    'src/ui/canvas/sky-lazy/findSky.ts',
+    'src/ui/canvas/sky-lazy/SkyMoodDialog.tsx',
+    'src/ui/canvas/sky-lazy/skyMoodCopy.ts',
+  ],
+  // What the reviews of the Adjust panel (Blend If, Channel Mixer, colors, gradient ramps, reused settings) have in common.
+  'menu-rare-adjust-reviews': ['src/ui/panels/adjust/propertiesReviewPresentation.ts'],
+  // Compare: the photo as it was opened, and the even pixels every comparison is drawn with.
+  'menu-rare-opened-photo': [
+    'src/lib/effect/openedPhotoPlacement.ts',
+    'src/ui/canvas/overlay/OpenedPhotoBefore.tsx',
+    'src/ui/canvas/overlay/evenPhotoPixels.ts',
+  ],
+  // The open photo in the tiles of Looks and adjustments, and an adjusted layer in its row: until they are stored, the
+  // tiles show names and the row the layer without its adjustments.
+  'menu-rare-small-pictures': ['src/lib/selection/photoModelKey.ts', 'src/lib/shell/smallPhotoPictures.ts'],
+  // The marks that show on the photo where a suggested step would work, while the pointer rests on its button.
+  'menu-rare-place-marks': ['src/ui/canvas/overlay/placePreview.ts'],
+  'menu-rare-contact-shadow': ['src/lib/layer/contactShadow.ts'],
+  // The separate pieces of a mask: contact shadows, cutouts and the checks of a project ask for them.
+  'menu-rare-mask-pieces': ['src/lib/pixelOps/connectedComponents.ts'],
 } as const;

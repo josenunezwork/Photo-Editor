@@ -4,7 +4,7 @@ import { PackSession, createPackWorker, createZipWorker, type PackState } from '
 import { deliverDirectory, makeIntent, type DeliveryReceipt } from '@/lib/export/pngSizePack/delivery';
 import { browserDirectory } from '@/lib/export/pngSizePack/browserDirectory';
 import { isZipReply } from '@/lib/export/pngSizePack/workerProtocol';
-import { ProgressFill } from '@/ui/primitives/ProgressFill';
+import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import type { ImageSizePackSurfaceProps } from '@/ui/projects/ImageSizePackOwner';
 import { Check, Circle, Images, Plus, TriangleAlert, X } from 'lucide-react';
 import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
@@ -348,8 +348,8 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
           {notice ? <p className="text-secondary">{notice}</p> : null}
         </div>
         {state.running ? <>
-          <div role="progressbar" aria-label={COPY.preparing} aria-valuemin={0} aria-valuemax={state.outcomes.length} aria-valuenow={done} className="h-1 w-full max-w-80 overflow-hidden rounded-full bg-control-track">
-            <ProgressFill percent={(done / Math.max(1, state.outcomes.length)) * 100} />
+          <div role="progressbar" aria-label={COPY.preparing} aria-valuemin={0} aria-valuemax={state.outcomes.length} aria-valuenow={done} className="w-full max-w-80">
+            <PhotoArches done={done} failed={held} total={state.outcomes.length} />
           </div>
           <p className="text-[11px] text-muted">{COPY.setupLocked}</p>
         </> : null}

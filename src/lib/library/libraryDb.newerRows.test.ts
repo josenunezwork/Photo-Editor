@@ -1,5 +1,6 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { runImageMethodTransaction } from './imageMethodRows';
 import {
   ProjectFromNewerVersionError,
   appendProjectDocument,
@@ -14,7 +15,6 @@ import {
   removeProjectDocumentWithTileIntegrity,
   replaceProjectDocumentThumbnail,
   reserveProjectSyncOperationV2,
-  runImageMethodTransaction,
   saveProject,
 } from './libraryDb';
 import { TILE_EXPLICIT_DELETE_GRACE_MS, TILE_REPAIR_ORPHAN_GRACE_MS } from './tileIntegrity';

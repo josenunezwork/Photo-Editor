@@ -7,9 +7,9 @@ import type { NewDocumentFill } from '@/model/EditorValueTypes';
 /**
  * The four segments with their swatches measure about 357 px at 12 px type. A 420 px surface leaves
  * 306 px beside the 72 px label column and squeezes them, so both dialogs that host the choice are
- * 480 px wide (366 px for the group).
+ * 480 px wide (366 px for the group); in rem, because their paddings grow with the browser's text size.
  */
-export const LAYER_FILL_DIALOG_WIDTH_CLASS = 'w-[min(480px,calc(100vw-24px))]';
+export const LAYER_FILL_DIALOG_WIDTH_CLASS = 'w-[min(30rem,calc(100vw-24px))]';
 
 /** A small grey-and-white check, so "Transparent" reads as transparency even at 12 px. */
 export const TRANSPARENT_SWATCH: CSSProperties = {

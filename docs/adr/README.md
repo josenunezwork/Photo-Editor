@@ -447,3 +447,5 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2125 | [Shadows-Highlights goes by an area that stops at strong edges](2125-shadows-highlights-goes-by-an-area-that-stops-at-strong.md) |
 | 2126 | [A file says when an image model painted a part of the picture](2126-a-file-says-when-an-image-model-painted-a-part-of-the.md) |
 | 2127 | [A new file ends in .gates or .gatesproject, and every file keeps the ending it has](2127-a-new-file-ends-in-gates-or-gatesproject-and-every-file.md) |
+| 2128 | [Draft ADR: a thing told by its edges is no longer found by contrast alone](2128-draft-adr-a-thing-told-by-its-edges-is-no-longer-found-by.md) |
+| 2129 | [With transparent pixels locked, every painting tool changes colors only](2129-with-transparent-pixels-locked-every-painting-tool-changes.md) |

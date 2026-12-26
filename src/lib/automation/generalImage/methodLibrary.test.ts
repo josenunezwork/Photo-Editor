@@ -1,7 +1,8 @@
 import { sha256Text } from '@/lib/automation/core/digest';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearCreativeExampleDataV1, deleteProject, runImageMethodTransaction, saveProject } from '@/lib/library/libraryDb';
+import { runImageMethodTransaction } from '@/lib/library/imageMethodRows';
+import { clearCreativeExampleDataV1, deleteProject, saveProject } from '@/lib/library/libraryDb';
 import { forgetProjectContextV1 } from '@/lib/library/creativeContinuityDb';
 import { digestGeneralImageMethodQualificationScope, issueGeneralImageMethodQualification, isIssuedGeneralImageMethodQualification, type GeneralImageMethodQualification } from './methodQualification';
 import { digestGeneralImageMethodDefinition, parseGeneralImageMethodVersion, parseStoredGeneralImageMethodVersion } from './methodProtocol';
