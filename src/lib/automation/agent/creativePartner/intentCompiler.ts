@@ -395,14 +395,14 @@ export const CREATIVE_ASSIGNMENT_VOCABULARY_V1 = Object.freeze({
   followUps: Object.freeze([
     [/^(?:undo|revert|reverse)(?: (?:that|it|this|the last(?: change| one)?|last change))?$/u, 'undo'],
     [/^(?:(?:go|step) back(?: one(?: step)?)?|(?:no,? )?(?:take|put|change|switch) (?:it|that|this) back)$/u, 'undo'],
-    [/^(?:back|back to how it was|back to before|go back to before|(?:no,? )?not that(?: one)?)$/u, 'undo'],
+    [/^(?:back|back to how it was|back to before|go back to before|(?:no,? )?not that(?: one)?|no|nope|nah|no thanks|drop (?:it|that|this))$/u, 'undo'],
     [/^(?:scrap|forget|cancel|ditch) (?:that|it|this)$|^never ?mind(?: that)?$/u, 'undo'],
     // A named look ("undo the warm look") is read in context: see `readNamedUndoV1`.
     [/^(?:undo|remove|drop|lose|reverse|revert|take off|get rid of) (?:the|that|my|this) (?:look|edit|change)$/u, 'undo'],
     // With an open draft "undo everything" clears it (`clearsDraft`); after a Keep there is that one change to undo.
     [/^undo (?:what (?:i|you|we) did|everything(?: (?:i|you|we) did)?)$/u, 'undo'],
     [/^(?:(?:go |step |take it )?back to (?:the )?first(?: one| draft| edit| look)?|(?:the )?first (?:one|draft))$/u, 'first'],
-    [/^(?:start (?:over|again|from scratch)|reset(?: (?:it|that|this|all|everything))?|(?:go )?back to (?:the )?original(?: photo)?)$/u, 'reset'],
+    [/^(?:start (?:over|again|from scratch)|reset(?: (?:it|that|this|all|everything))?|discard(?: (?:it|that|this|the draft|all|everything))?|(?:go )?back to (?:the )?original(?: photo)?)$/u, 'reset'],
     [/^(?:half (?:as much|(?:of )?(?:that|it|this))|cut (?:that|it|this) in half|halve (?:it|that))$/u, 'half'],
     [/^(?:twice (?:as much|that)|double (?:it|that|this))$/u, 'double'],
     [/^(?:crank|turn) (?:it|that) way up$|^crank (?:it|that) up$/u, 'much-more'],
@@ -1863,12 +1863,16 @@ function parseClause(wording: string, request: ProgramInput, singleClause = true
     if (request.attempt.origin !== 'local') return failure('unsupported');
     const current = valuesOf(findOperation(request.program, color.kind, scope)) ?? NEUTRAL[color.kind];
     const values = { ...current };
-    for (const [field, delta] of Object.entries(color.deltas)) values[field] = clampField('local', color.kind, field, (current[field] ?? 0) + delta);
+    for (const [field, delta] of Object.entries(color.deltas)) {
+      values[field] = clampField('local', color.kind, field, color.keepRange ? delta : (current[field] ?? 0) + delta);
+    }
     const operation = operationOf('local', color.kind, values);
     if (!operation) return failure('unsupported');
     const fractions = (scope.kind === 'region' ? request.regionPhotoStatistics : request.photoStatistics)?.colorRangeFractions;
     const absent = color.kind === 'color-range' && fractions?.length === 6 && Object.values(fractions).every(value => Number.isFinite(value) && value >= 0 && value <= 1)
-      && COLOR_RANGES.some((range, index) => Object.keys(color.deltas).some(field => field.startsWith(range)) && fractions[index]! < 0.005);
+      && (color.keepRange
+        ? fractions[COLOR_RANGES.indexOf(color.keepRange)]! < 0.005
+        : COLOR_RANGES.some((range, index) => Object.keys(color.deltas).some(field => field.startsWith(range)) && fractions[index]! < 0.005));
     return one({ operation, scope, support: absent ? 'unsupported' : supportAt(request, operation, scope) });
   }
   const correctionKind = autoCorrectionKind(wording);
@@ -2237,7 +2241,7 @@ export function splitLocalCreativeAssignmentSubmissionV1(text: string, hasDraftC
 }
 
 export function splitCreativeAssignmentSubmissionV1(text: string, hasDraftContext = false): readonly string[] {
-  if (readProductFramingIntentV1(text) || readContactShadowIntentV1(text)
+  if (readColorTreatment(text) || readProductFramingIntentV1(text) || readContactShadowIntentV1(text)
     || SHADOW_LIFT_WITH_HIGHLIGHTS.test(stripClauseEdges(text))
     || readCropIntentV1(text)
     || readMarkRemovalRequest(text)?.supported) return [text.trim()];
@@ -2248,7 +2252,11 @@ export function splitCreativeAssignmentSubmissionV1(text: string, hasDraftContex
     /\s+(?:with|and)\s+(?:an? )?\d+(?:\.\d+)?\s*% margins?\b|\s+(?:and|with)\s+(?:leave |leaving |add |give it )?(?:[a-z]+ ){0,4}(?:space|room) a?round (?:it|the [a-z]+)\b|\bground (?:it|(?:this|that|the|my) (?:product|subject|item|locker|mailbox)) with\b/giu,
     phrase => phrase.replace(/\s/gu, HELD),
   );
-  const held = productPhrasesHeld.replace(/\b(?:black\s*(?:and|&)\s*white|airy\s+and\s+bright|bright\s+and\s+airy|light\s+and\s+airy|(?:teal\s*(?:and|&)\s*orange|orange\s*(?:and|&)\s*teal|warm highlights and cool shadows|cool highlights and warm shadows))\b|^\s*(?:(?:and|also|then|so|now|ok|okay|please|just)[\s,]+)*(?:the\s+)?same(?:\s+thing)?\s*,?\s+but\s+(?:a\s+(?:bit|little)\s+)?(?:less|more)\b/giu,
+  const selectiveColorHeld = productPhrasesHeld.replace(
+    /\b(?:blac?k\s*(?:and|&)\s*whi?te|b\s*&\s*w|monochrome|gr[ae]yscale)(?:,?\s+(?:but|and|while|except)\s+|\s+)(?:keep(?:ing)?|leave|leaving|preserve|preserving)?(?: only)?\s+(?:the\s+)?(?:reds?|oranges?|yellows?|greens?|cyans?|blues?|magentas?)(?:\s+in\s+colou?r)?\b/giu,
+    phrase => phrase.replace(/\s/gu, HELD).replace(/,/gu, ''),
+  );
+  const held = selectiveColorHeld.replace(/\b(?:blac?k\s*(?:and|&)\s*whi?te|airy\s+and\s+bright|bright\s+and\s+airy|light\s+and\s+airy|(?:teal\s*(?:and|&)\s*orange|orange\s*(?:and|&)\s*teal|warm highlights and cool shadows|cool highlights and warm shadows))\b|^\s*(?:(?:and|also|then|so|now|ok|okay|please|just)[\s,]+)*(?:the\s+)?same(?:\s+thing)?\s*,?\s+but\s+(?:a\s+(?:bit|little)\s+)?(?:less|more)\b/giu,
     phrase => phrase.replace(/\s/gu, HELD).replace(/,/gu, ''));
   // MAGIC1 L2: a piece that is nothing but edge filler ("ok", "thanks", the "please" of "warmer, please")
   // is not a clause; it would otherwise stand as an unmet request of its own.

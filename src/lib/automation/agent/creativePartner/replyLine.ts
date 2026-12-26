@@ -631,6 +631,24 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   if (colours.length > 0 || (split && !(named?.kind === 'recipe' && recipeMade) && !listed.some(item => item.reduction))) {
     const descriptions = listed.map(item => `${capitalise(item.words)}, ${amount(item.change)}`);
     const colourTarget = listed.length === 0 && !split ? target ?? undefined : undefined;
+    const afterColorRange = colours.length > 0
+      && colours.every(change => change.field.endsWith('SaturationPermille')
+        && change.scope.kind === colours[0]!.scope.kind
+        && (change.scope.kind === 'whole-photo' || colours[0]!.scope.kind === 'region' && change.scope.regionId === colours[0]!.scope.regionId))
+      && colours.some(change => change.to <= -900)
+      ? after.operations.find(op => op.kind === 'color-range'
+        && op.scope.kind === colours[0]!.scope.kind
+        && (op.scope.kind === 'whole-photo' || colours[0]!.scope.kind === 'region' && op.scope.regionId === colours[0]!.scope.regionId))
+      : undefined;
+    const desatRanges = afterColorRange?.kind === 'color-range'
+      ? COLOR_RANGES.filter(range => afterColorRange[`${range}SaturationPermille`] <= -900)
+      : [];
+    if (desatRanges.length === COLOR_RANGES.length - 1) {
+      const kept = COLOR_RANGES.find(range => !desatRanges.includes(range))!;
+      descriptions.push(`Black and white, keeping the ${kept}`);
+      if (split) descriptions.push(copy.splitTone(split.to < 0, percentText(Math.abs(split.to) / 1000)));
+      return reply(descriptions.join('; '), colourTarget === undefined);
+    }
     for (const range of COLOR_RANGES) {
       const fields = colours.filter(change => change.field.startsWith(range));
       if (fields.length === 0) continue;
@@ -718,11 +736,11 @@ function nearestCapabilityCopy(wording: string, inArea = false): string | null {
   const nearestOnDevice = describeNearestOnDeviceV1(wording);
   if (nearestOnDevice) return nearestOnDevice;
   // With nothing marked, “it” is the photo or the product in it.
-  if (!inArea && /\b(?:make|making) (?:it|this|(?:the|this|my) (?:photo|image|picture)) (?:a (?:bit|little) |much )?(?:bigger|smaller|larger)\b/iu.test(wording)) return copy.nearestSize;
+  if (!inArea && (/\b(?:make|making) (?:it|this|(?:the|this|my) (?:photo|image|picture)) (?:a (?:bit|little) |much )?(?:bigger|smaller|larger)\b/iu.test(wording) || /^\W*(?:(?:a (?:bit|little)|much) )?(?:bigger|smaller|larger)\W*$/iu.test(wording))) return copy.nearestSize;
   // Moving or resizing part of the photo by words is not built; a lifted layer can be moved by hand.
-  if (/\b(?:move|drag|nudge|reposition)\b|\b(?:make|making) (?:it|this|that|the \w+) (?:a (?:bit|little) )?(?:bigger|smaller|larger)\b/iu.test(wording)) return copy.nearestMoveResize;
+  if (/\b(?:move|drag|nudge|reposition)\b|\b(?:make|making) (?:it|this|that|the \w+) (?:a (?:bit|little) )?(?:bigger|smaller|larger)\b|^\W*(?:(?:a (?:bit|little)|much) )?(?:bigger|smaller|larger)\W*$/iu.test(wording)) return copy.nearestMoveResize;
   if (/\b(?:crop|rotate|straighten|horizon|flip|aspect|square|16:9|4:5)\b/iu.test(wording)) return copy.nearestCrop;
-  if (/\b(?:remove|erase|delete|heal|clone|blemish|spot|acne|wires?|power ?lines?|cables?|distraction|watermark)\b/iu.test(repairAskSpellingV1(wording).text)) return copy.nearestRetouch;
+  if (/\b(?:remove|erase|delete|heal|clone|blemish|spot|acne|wires?|power ?lines?|cables?|distraction|watermark|get rid of)\b|\btake (?:(?:the|that|this|a|my) )?[\p{L}'’-]+(?: [\p{L}'’-]+){0,3} out\b/iu.test(repairAskSpellingV1(wording).text)) return copy.nearestRetouch;
   if (/\b(?:add|put|place|insert)\b.*\blogos?\b/iu.test(wording)) return copy.nearestLogo;
   if (/\b(?:text|caption|title|logo|border|frame)\b/iu.test(wording)) return copy.nearestTextFrame;
   if (/^\W*(?:please )?(?:export|save|download)\b(?!.*\b(?:resize|upscale|downscale|resolution|dpi)\b)/iu.test(wording)) return copy.nearestExport;
@@ -745,7 +763,7 @@ export function describeCreativeAssignmentHintV1(input: Readonly<{
   for (const clause of input.unserved) {
     if (clause.support === 'unsupported' && clause.operation?.kind === 'color-range') {
       const requested = readColorTreatment(clause.wording);
-      const range = COLOR_RANGES.find(name => Object.keys(requested?.deltas ?? {}).some(field => field.startsWith(name)));
+      const range = requested?.keepRange ?? COLOR_RANGES.find(name => Object.keys(requested?.deltas ?? {}).some(field => field.startsWith(name)));
       if (range) return hint('not-understood', copy.absentColor(range === 'yellows' ? 'yellow or orange' : range.slice(0, -1)));
     }
     if (clause.support === 'guided' && clause.operation?.kind === 'vignette') return hint('not-understood', copy.vignetteWholePhoto);
@@ -1148,6 +1166,12 @@ export function describeCreativeAssignmentGraphSummaryV1(
         if (op.amountPermille > 0) record(`recolored ${describeColorFillLabelV1(op.redByte, op.greenByte, op.blueByte, 0).toLowerCase()}`, 900 * (op.amountPermille / 1000));
         break;
       case 'color-range': {
+        const desatRanges = COLOR_RANGES.filter(range => op[`${range}SaturationPermille`] <= -900);
+        if (desatRanges.length === COLOR_RANGES.length - 1) {
+          const kept = COLOR_RANGES.find(range => !desatRanges.includes(range))!;
+          record(`black and white, keeping ${kept}`, 850);
+          break;
+        }
         let bestRange: ColorRange | null = null;
         let bestMag = 0;
         for (const range of COLOR_RANGES) {

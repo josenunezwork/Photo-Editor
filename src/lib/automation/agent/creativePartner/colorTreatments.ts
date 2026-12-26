@@ -15,9 +15,22 @@ const TARGETS: Readonly<Record<string, ColorRange>> = {
   grass: 'greens', leaves: 'greens', tree: 'greens', trees: 'greens', foliage: 'greens', plants: 'greens',
 };
 
+const SELECTIVE_COLOR_RE = /^(?:(?:make|turn) (?:it |this |the photo )?)?(?:black (?:and|&) white|b ?& ?w|monochrome|gr[ae]yscale)(?:,?\s+(?:but|and|while|except)\s+|\s+)(?:keep(?:ing)?|leave|leaving|preserve|preserving)?(?: only)? (?:the )?(reds?|oranges?|yellows?|greens?|cyans?|blues?|magentas?)(?: in colou?r)?$|^(?:only keep|keep only) (?:the )?(reds?|oranges?|yellows?|greens?|cyans?|blues?|magentas?)(?: in colou?r)?$|^selective colou?r (reds?|oranges?|yellows?|greens?|cyans?|blues?|magentas?)$/u;
+
 /** Whole phrases map colours, never object boundaries or a selection. */
-export function readColorTreatment(text: string): Readonly<{ kind: 'color-range' | 'split-tone'; deltas: Readonly<Record<string, number>> }> | null {
+export function readColorTreatment(text: string): Readonly<{ kind: 'color-range' | 'split-tone'; deltas: Readonly<Record<string, number>>; keepRange?: ColorRange }> | null {
   let words = stripConversationalEdgesV1(repairAskSpellingV1(text).text);
+  const selective = SELECTIVE_COLOR_RE.exec(words);
+  if (selective) {
+    const kept = TARGETS[(selective[1] ?? selective[2] ?? selective[3])!];
+    if (kept) {
+      const deltas: Record<string, number> = {};
+      for (const range of COLOR_RANGES) {
+        deltas[`${range}SaturationPermille`] = range === kept ? 0 : -1000;
+      }
+      return { kind: 'color-range', deltas, keepRange: kept };
+    }
+  }
   const small = /\b(?:slightly|a little|a bit)\b/u.test(words);
   words = words.replace(/\b(?:slightly|a little|a bit) /gu, '').replace(/ (?:slightly|a little|a bit)$/u, '');
   const amount = small ? 80 : 250;

@@ -81,6 +81,11 @@ function describeCurve(op: Extract<CreativeAssignmentOperationV1, { kind: 'curve
 }
 
 function describeColorRange(op: Extract<CreativeAssignmentOperationV1, { kind: 'color-range' }>): string | null {
+  const desatRanges = COLOR_RANGES.filter(range => num(op[`${range}SaturationPermille`]) <= -900);
+  if (desatRanges.length === COLOR_RANGES.length - 1) {
+    const kept = COLOR_RANGES.find(range => !desatRanges.includes(range))!;
+    return COPY.selectiveColor(kept);
+  }
   let bestRange: ColorRange | null = null;
   let bestMag = 0;
   for (const range of COLOR_RANGES) {

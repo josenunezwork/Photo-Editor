@@ -65,7 +65,8 @@ const EVERYDAY: readonly Rewrite[] = [
   [/\bget rid of\b/giu, 'remove'],
   // "Remove the yellow" is a cast, not a thing for Heal or Clone; "remove the yellow flowers" keeps its words.
   [/\b(?:remove|take out) (?:the |that )?(yellow|orange|blue|green|magenta|pink)(?: (?:cast|tint|tone))?(?=$|\s*[,.!]|\s+(?:and|but|please|pls|from|in|on)\b)/giu, 'too $1'],
-  [/\b(?:a |an )?(?:old (?:photo|picture|school)|old[- ]timey|retro film|old film|aged) (?:look|feel|vibe|style)\b/giu, 'vintage'],
+  [/\b(?:a |an )?(?:old (?:photo|picture|school)|old[- ]timey|retro film|old film|vintage film|aged) (?:look|feel|vibe|style)\b/giu, 'vintage'],
+  [/\b(blur|soften) (?:what'?s |everything )?behind(?: (?:it|them|him|her|me|us|the (?:subject|person|product|object|model|dog|cat|portrait))\b|(?=$|\s*[,.!?]|\s+(?:and|but|please|pls|a bit|a little|slightly|more|less)\b))/giu, '$1 the background'],
   [/\bmake it look (?:old|aged|vintage|retro)\b/giu, 'vintage'],
   [/\bsunset (?:vibe|look|feel|tones?|glow)\b/giu, 'golden hour look'],
   [/\b(?:a )?warm sepia\b/giu, 'sepia'],

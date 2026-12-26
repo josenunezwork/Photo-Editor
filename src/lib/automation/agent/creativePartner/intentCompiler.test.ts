@@ -8,13 +8,14 @@ import { projectCreativeAssignmentCompletenessV1 } from './assignmentCompletenes
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentRegionFixtureV1 } from './assignmentFixtures';
 import type { CreativeAssignmentStageRequestV1 } from './assignmentPorts';
 import type { CreativeAssignmentBriefV1, CreativeAssignmentClauseV1, CreativeAssignmentGraphV1 } from './assignmentTypes';
-import { CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, applyCreativeAssignmentOperationValuesV1, canDraftCreativeAssignmentInRegionV1, creativeAssignmentSubmittedClauseIdsV1, interpretCreativeAssignmentLocallyV1, interpretCreativeAssignmentForModelV1, readCreativeAssignmentTargetPartV1 } from './intentCompiler';
+import { CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1, applyCreativeAssignmentOperationValuesV1, canDraftCreativeAssignmentInRegionV1, creativeAssignmentFollowUpV1, creativeAssignmentSubmittedClauseIdsV1, interpretCreativeAssignmentLocallyV1, interpretCreativeAssignmentForModelV1, readCreativeAssignmentTargetPartV1 } from './intentCompiler';
 import { CREATIVE_ASSIGNMENT_RELEASE_PROFILES_V1 } from './capabilityRelease';
 import { interpretSubjectBackgroundRequestV1, readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 import { issueSubjectBackgroundCapabilityV1 } from './regions/subjectBackgroundCapability';
 import { readStraightenIntentV1 } from './geometryAndNoise';
 import { readCreativeAssignmentCompoundStepsV1 } from './compoundSteps';
-import { describeCreativeAssignmentFallbackHintV1, describeNearestOnDeviceV1 } from './replyLine';
+import { readEverydayAskWordsV1 } from './askEverydayWords';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentDraftReplyV1, describeCreativeAssignmentFallbackHintV1, describeCreativeAssignmentHintV1, describeNearestOnDeviceV1 } from './replyLine';
 
 function request(text: string): CreativeAssignmentStageRequestV1 & { text: string } {
   return { attempt: creativeAssignmentAttemptFixtureV1(), brief: { ...creativeAssignmentBriefFixtureV1(), originalText: text, clauses: [] },
@@ -577,5 +578,42 @@ describe('everyday wording', () => {
     }
     expect(describeNearestOnDeviceV1('put it on a marble table')).toMatch(/^A new scene/u);
     for (const wording of ['put it in a frame', 'put it on a plain white background', 'put it in the middle']) expect(describeNearestOnDeviceV1(wording)).toBeNull();
+  });
+
+  it('handles everyday phrases, typos, selective color, follow-ups, and refusals', () => {
+    const selective = interpret(request('black and white but keep the red'));
+    const redRange = selective.graph.operations.find(op => op.kind === 'color-range');
+    expect(redRange?.kind === 'color-range' && redRange.redsSaturationPermille === 0 && redRange.bluesSaturationPermille === -1000).toBe(true);
+    // Switching selective color in a follow-up resets the newly kept range to 0 instead of turning everything grayscale.
+    const switched = interpret(steer(selective, 'black and white but keep the blue'));
+    const blueRange = switched.graph.operations.find(op => op.kind === 'color-range');
+    expect(blueRange?.kind === 'color-range' && blueRange.bluesSaturationPermille === 0 && blueRange.redsSaturationPermille === -1000).toBe(true);
+    expect(describeCreativeAssignmentDraftReplyV1({ text: 'black and white but keep the blue', before: selective.graph, after: switched.graph })?.text).toBe('Black and white, keeping the blues');
+    // Bare "keep the <color>" never turns an unrelated request black-and-white, and compound selective color keeps its color.
+    const keepBlue = interpret(request('warmer, keep the blue'));
+    expect(keepBlue.graph.operations.some(op => op.kind === 'color-range')).toBe(false);
+    const compound = interpret(request('warmer and black and white but keep the red'));
+    const compoundRange = compound.graph.operations.find(op => op.kind === 'color-range');
+    expect(compound.graph.operations.some(op => op.kind === 'temperature')).toBe(true);
+    expect(compound.graph.operations.some(op => op.kind === 'vibrance' && op.saturationPermille <= -900)).toBe(false);
+    expect(compoundRange?.kind === 'color-range' && compoundRange.redsSaturationPermille === 0 && compoundRange.bluesSaturationPermille === -1000).toBe(true);
+    const bwTypo = interpret(request('blak and white'));
+    expect(bwTypo.graph.operations.some(op => op.kind === 'vibrance' && op.saturationPermille <= -950)).toBe(true);
+    const vintage = interpret(request('vintage film look'));
+    expect(vintage.graph.operations.length).toBeGreaterThan(0);
+    expect(readStraightenIntentV1('straghten')).toEqual({ kind: 'auto' });
+    expect(readSubjectBackgroundRequest('blur behind', 'local')?.[0]?.operations[0]?.kind).toBe('gaussian-blur');
+    expect(readSubjectBackgroundRequest('blurr behind', 'local')?.[0]?.operations[0]?.kind).toBe('gaussian-blur');
+    expect(readEverydayAskWordsV1('blur behind the car')).toBe('blur behind the car');
+    expect(readSubjectBackgroundRequest('darker background', 'local')?.[0]?.operations[0]?.kind).toBe('exposure');
+    expect(creativeAssignmentFollowUpV1('no')?.kind).toBe('undo');
+    expect(creativeAssignmentFollowUpV1('discard')?.kind).toBe('reset');
+    expect(describeCreativeAssignmentHintV1({ unserved: [{ wording: 'bigger', support: 'unsupported' }], conversation: null })?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestSize);
+    expect(describeCreativeAssignmentHintV1({ unserved: [{ wording: 'make it bigger', support: 'unsupported', scope: { kind: 'region', regionId: 'r1' } }], conversation: null })?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestMoveResize);
+    expect(describeCreativeAssignmentHintV1({ unserved: [{ wording: 'take the person out', support: 'unsupported' }], conversation: null })?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestRetouch);
+    expect(describeNearestOnDeviceV1('change her outfit to a winter coat')).toMatch(/image engine/u);
+    expect(describeNearestOnDeviceV1('change her shirt to blue')).toBeNull();
+    expect(describeNearestOnDeviceV1('change the jacket to dark red')).toBeNull();
+    expect(interpret(request('change her shirt to blue')).brief.clauses[0]?.support).toBe('needs-target');
   });
 });
