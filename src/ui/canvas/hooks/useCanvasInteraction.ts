@@ -130,14 +130,14 @@ import {
   coverageEffectForTool, coverageFlushFingerprint, coverageToTextureBytes, coverageToTextureBytesRegion,
   createCompatibleRegionTileDiffCommandParts, decimatePath, DEFAULT_DECIMATION_TOLERANCE,
   discardUnchangedFullDrawable, documentPixelsOnLayer, extendBrushStroke, forkBrushStroke, fullLayerHistoryBytes,
-  healDocumentRect, healLayerIsPlain, healReadableLayer, healRegion, healSampleOffset, healScratchAgain, HealScratchStroke, healSourcePoint,
+  healDabDonors, healDocumentRect, healLayerIsPlain, healReadableLayer, healSampleOffset, healScratchAgain, HealScratchStroke, healSourcePoint,
   HealStrokeDabs, HealStrokePixels, HealStrokeSpacing, HealStrokeTiles, imagePixelsRegion,
   isSolidWithin, isWithin, joinBrushStroke, liquifySessionMachine, livewireRegion, LivewireWorkerHost, planRegionTileHistoryFromRects,
-  populateCoalescedDocSamples, preloadHealWasm, readPastEdge, rectOnImage, regionContainsPoint, regionExceedsBudget, regionTileRects,
-  selectionClipTexelShift, settleJoinedStroke, smudgeSessionMachine, spotHealAutomaticSearchPlan,
+  populateCoalescedDocSamples, preloadHealWasm, readPastEdge, recordWideWorkerHealPoint, rectOnImage, regionContainsPoint, regionExceedsBudget, regionTileRects,
+  selectionClipTexelShift, settleJoinedStroke, settlePendingHealStroke, smudgeSessionMachine, spotHealAutomaticSearchPlan,
   spotHealLayerIsEligible, spotHealSourceRegionIsOpaque, strokeAxisLocker, strokeCoverageSource, strokeCoverageStore,
   strokeDirtyRect, strokeHasCoverage, strokeSelectionClip, tileRectsNearCoverage, traceLivewirePath,
-  tryScheduleAsyncLayerTileCommit, turnedHealCoverage, uploadHealedRect,
+  tryScheduleAsyncLayerTileCommit, turnedHealCoverage, uploadHealedRect, WIDE_WORKER_HEAL_RADIUS,
 } from '@/ui/canvas/lazyCanvasEditing';
 import { brushStampOptions } from '@/ui/canvas/pixelOps/brushStampOptions';
 import type { HealDab } from '@/ui/canvas/pixelOps/healStroke';
@@ -1916,10 +1916,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         cancelHealStroke();
       } else if ((current.activeTool !== 'heal' && current.activeTool !== previous.activeTool)
         || (current.quickMaskActive && !previous.quickMaskActive)) {
-        // A released gesture already owns a History entry and must settle before the next tool starts.
-        // While the pointer is down a new tool waits for the release, as with paint; Quick Mask ends the stroke.
-        if (session.retirePending) session.dabs.settleSync();
-        else if (current.quickMaskActive) cancelHealStroke();
+        if (session.retirePending) {
+          if (current.quickMaskActive || !session.scratch?.deferredWorker || session.tiles.diff().before.length > 0) session.dabs.settleSync();
+        } else if (current.quickMaskActive) cancelHealStroke();
       }
     });
     return () => { unsubscribe(); cancelHealStroke(); };
@@ -1980,6 +1979,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           },
         });
       }
+      return 'refused';
+    }
+    if (geometry.kind === 'automatic' && !sampleMerged && session.scratch && session.scratch.radius >= WIDE_WORKER_HEAL_RADIUS) {
+      if (recordWideWorkerHealPoint(session, geometry.targetCenter, radius, target)) return 'done';
+      queueHealRefusal(paintStrokeCopy.healBoundedSourceRefusal, sampleAllLayersAction(currentDocument));
       return 'refused';
     }
     const readDocumentPixels = (rect: PixelRegionRect) => readPastEdge(rect, currentDocument, (part) =>
@@ -2076,8 +2080,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
     if (inSteps) yield;
     const rim = calmHealRim(source.data, targetBackdrop.data, holes, targetRect.w, targetRect.h, aim, geometry.kind === 'sampled');
-    const healed = healRegion(source.data, rim, holes, targetRect.w, targetRect.h, { linearLight: true, multigrid: true });
-    if (geometry.kind === 'automatic') keepToSeenTones(healed, source.data, targetBackdrop.data, holes);
+    const extras: ArrayLike<number>[] = geometry.kind === 'automatic' && !pastEdge ? aim.extraSources.flatMap((extra) => {
+      const px = sampleMerged ? readDocument(extra.rect) : sliceCachedSearch(extra.rect) ?? readLayerPixels(extra.rect);
+      const al = px && extra.documentShift ? documentPixelsOnLayer(target.layer, targetRect, extra.documentShift, px, extra.rect) : px;
+      return al && isSolidWithin(al, targetRect, layerRect) ? [al.data] : [];
+    }) : [];
+    const { healed, donor } = healDabDonors(source.data, extras, rim, holes, targetRect.w, targetRect.h);
+    if (geometry.kind === 'automatic') keepToSeenTones(healed, donor, targetBackdrop.data, holes);
     if (inSteps) yield;
     const expectedData = new Uint8Array(original.data);
     let changed = false;
@@ -4797,6 +4806,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // The press lands on the view on screen, so wheel movement not yet drawn is dropped.
     wheelQueueRef.current = [];
     dragViewRef.current?.drop();
+    if (healStrokeRef.current?.scratch?.deferredWorker && healStrokeRef.current.retirePending && event.button === 0 && activeTool !== 'hand' && !spacePressedRef.current) {
+      healStrokeRef.current.revealBusyOverlay?.(); event.preventDefault(); return;
+    }
     const hadPendingAsyncCommit = hasPendingRasterCommit();
     flushPendingRasterCommit();
     const currentDocument = hadPendingAsyncCommit ? (useEditorStore.getState().document ?? document) : document;
@@ -6727,7 +6739,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           } else straightPaintGesture?.settle(event.pointerId, null, healing.endpoint);
         };
         if (healing.dabs.pending || healing.scratch?.doubtful()) {
-          const pending = { settleSync: () => healing.dabs.settleSync(), cancel: cancelHealStroke };
+          const pending = { settleSync: () => settlePendingHealStroke(healing, () => showToast('Healing stopped before it finished. Try again.', 'info')), cancel: cancelHealStroke };
           pendingAsyncCommitRef.current = pending;
           const unregister = registerPendingRasterCommit(pending.settleSync);
           healing.retirePending = () => {
@@ -6735,7 +6747,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             if (pendingAsyncCommitRef.current === pending) pendingAsyncCommitRef.current = null;
           };
         }
-        healing.dabs.release(complete, (signal, waiting) => healScratchAgain(healing, compositorRef.current, signal, waiting, () => { dirtyRef.current = true; })?.catch((error) => {
+        healing.dabs.release(complete, (signal, waiting) => healScratchAgain(healing, compositorRef.current, signal, waiting, () => { dirtyRef.current = true; }, { begin: beginWandBusyOverlay, cancel: cancelHealStroke })?.catch((error) => {
           if (!signal.aborted) showToast(pixelFailureReason('Healing could not be applied here. The layer is as it was before the stroke. Try again.'), 'error');
           throw error;
         }) ?? null);

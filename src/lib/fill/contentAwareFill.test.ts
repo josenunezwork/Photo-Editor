@@ -88,4 +88,71 @@ describe('Content-Aware Fill', () => {
     const plain = fillTexture(image, state)!;
     expect(fillContentAware(image, state)!.every((value, n) => value === plain[n])).toBe(true);
   });
+
+  it('lifts a translucent stain while keeping the underlying weave, and leaves an opaque dark object to texture fill', () => {
+    const W = 220, H = 220, cx = 110, cy = 110, r = 28;
+    const clean = picture(W, H, 4, (x, y) => {
+      const stripe = 16 * Math.sin(x * 0.55) + 12 * Math.cos(y * 0.45);
+      return [175 + stripe, 165 + stripe, 148 + stripe];
+    });
+    const state = new Uint8Array(W * H);
+    const stained = { width: W, height: H, data: clean.data.slice() };
+    const opaque = { width: W, height: H, data: clean.data.slice() };
+    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+      const d = Math.hypot(x - cx, y - cy) / r;
+      if (d <= 1.2) state[y * W + x] = FILL_HOLE;
+      if (d < 1) {
+        const o = (y * W + x) * 4;
+        const a = (d <= 0.65 ? 1 : (1 - d) / 0.35) * 0.65;
+        stained.data[o] = Math.round(clean.data[o]! * (1 - a * 0.35));
+        stained.data[o + 1] = Math.round(clean.data[o + 1]! * (1 - a * 0.55));
+        stained.data[o + 2] = Math.round(clean.data[o + 2]! * (1 - a * 0.72));
+        // Flat dark opaque disc that wipes out the weave underneath.
+        opaque.data[o] = 28; opaque.data[o + 1] = 26; opaque.data[o + 2] = 24;
+      }
+    }
+    const destained = fillContentAware(stained, state)!;
+    const filledOpaque = fillContentAware(opaque, state)!;
+    let stainErr = 0, opaqueLuma = 0, n = 0;
+    for (let y = cy - 18; y <= cy + 18; y += 1) for (let x = cx - 18; x <= cx + 18; x += 1) {
+      const o = (y * W + x) * 4;
+      stainErr += (Math.abs(destained[o]! - clean.data[o]!) + Math.abs(destained[o + 1]! - clean.data[o + 1]!) + Math.abs(destained[o + 2]! - clean.data[o + 2]!)) / 3;
+      opaqueLuma += (filledOpaque[o]! + filledOpaque[o + 1]! + filledOpaque[o + 2]!) / 3;
+      n += 1;
+    }
+    expect(stainErr / n).toBeLessThan(6);
+    // Opaque disc must not stay dark (must have been replaced by surround texture ~163).
+    expect(opaqueLuma / n).toBeGreaterThan(135);
+  });
+
+  it('never leaves transparent hole pixels with dark hidden RGB unfilled as a stain', () => {
+    const W = 200, H = 200, cx = 100, cy = 100, r = 24;
+    const img = picture(W, H, 4, () => [180, 175, 165]);
+    const state = new Uint8Array(W * H);
+    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+      if (Math.hypot(x - cx, y - cy) <= r) {
+        state[y * W + x] = FILL_HOLE;
+        const o = (y * W + x) * 4;
+        // Transparent hole carrying dark hidden RGB that would fool an alpha-blind stain check.
+        img.data[o] = 75; img.data[o + 1] = 45; img.data[o + 2] = 35; img.data[o + 3] = 0;
+      }
+    }
+    const out = fillContentAware(img, state)!;
+    const center = (cy * W + cx) * 4;
+    // Texture fill must replace the dark hidden RGB with the bright surround (~175).
+    expect((out[center]! + out[center + 1]! + out[center + 2]!) / 3).toBeGreaterThan(145);
+  });
+
+  it('erases a thin dark bar crossing the hole when skipBars is set for whole-stroke healing', () => {
+    const W = 220, H = 220, cx = 110, cy = 110, r = 36;
+    const img = picture(W, H, 4, (x) => (Math.abs(x - cx) <= 4 ? [18, 18, 20] : [182, 180, 174]));
+    const state = new Uint8Array(W * H);
+    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+      if (Math.hypot(x - cx, y - cy) <= r) state[y * W + x] = FILL_HOLE;
+    }
+    const healed = fillContentAware(img, state, { skipBars: true })!;
+    const center = (cy * W + cx) * 4;
+    // Pole must be cleared to wall tone (~180), not rebuilt across the hole.
+    expect((healed[center]! + healed[center + 1]! + healed[center + 2]!) / 3).toBeGreaterThan(150);
+  });
 });

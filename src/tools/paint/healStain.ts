@@ -25,8 +25,8 @@ const PAST = 8;
 /** The ring is round: at the sides of a stain it ends this share of its radius past the end of the way. */
 const LED_ON = 0.8;
 /** How far off the color must be to count as a film, and on which share of the way it must be, in the same direction. */
-const LEAST = 0.02;
-const MOST_OF_WAY = 0.6;
+const LEAST = 0.015;
+const MOST_OF_WAY = 0.5;
 /** The rows before and after a place that show how dense the film is there, and how its rim may run: pixels aside for each row. */
 const ALONG = 7;
 const SLOPES = [-1.8, -1.2, -0.6, 0, 0.6, 1.2, 1.8];
@@ -34,19 +34,19 @@ const SLOPES = [-1.8, -1.2, -0.6, 0, 0.6, 1.2, 1.8];
 const LAG = 2;
 const LEAST_STEP = 0.004;
 /** What a film takes where it is densest: no tone becomes lighter, and beyond so much on average no picture is left under it. */
-const LIGHTER = -0.05;
-const DARKEST = 1;
+const LIGHTER = -0.06;
+const DARKEST = 1.25;
 /** A film takes at most this many times as much light as color. A shadow takes more, and its color hardly tells how much. */
-const GRAYEST = 2.5;
+const GRAYEST = 6.5;
 /** How rough the ground may be once it is evened, in times of the ground beside it. */
-const SMOOTHEST = 0.62;
-const ROUGHEST = 1.75;
+const SMOOTHEST = 0.52;
+const ROUGHEST = 1.95;
 /** How far light and color may miss the law, as shares of what it takes. */
-const LIGHT_MISSES = 1.45;
-const COLOR_MISSES = 0.36;
+const LIGHT_MISSES = 1.85;
+const COLOR_MISSES = 0.52;
 /** How much more than the law a piece of the way may take, or less: the middle one, and most of them. */
-const USUAL = 1.25;
-const UNUSUAL = 2.2;
+const USUAL = 1.55;
+const UNUSUAL = 2.8;
 /** Pixels over which the evening runs out at both ends. */
 const RUN_OUT = 4;
 
@@ -249,7 +249,11 @@ function filmOn({ rows, half, reach, across, tones }: Strip): Film | null {
     for (let row = from; row < to; row += 1) for (let t = first - 3; t <= last + 3; t += 1) {
       const [a, b] = [row * across + t - LAG, row * across + t + LAG];
       const loss = tones[0]![a]! - tones[0]![b]!;
-      if (Math.abs(dense[b]! - dense[a]!) >= LEAST_STEP && !Number.isNaN(loss)) lines.push(dense[b]! - dense[a]!, dense[b]! ** 2 - dense[a]! ** 2, crisp[b]! - crisp[a]!, loss);
+      const stepD = Math.abs(dense[b]! - dense[a]!);
+      // Skip sharp background edges (railing bars, posts, stripes) whose luma jump dwarfs the stain density change.
+      if (stepD >= LEAST_STEP && !Number.isNaN(loss) && Math.abs(loss) <= Math.max(0.28, stepD * 12)) {
+        lines.push(dense[b]! - dense[a]!, dense[b]! ** 2 - dense[a]! ** 2, crisp[b]! - crisp[a]!, loss);
+      }
     }
     return Float32Array.from(lines);
   };
@@ -333,10 +337,84 @@ function filmOn({ rows, half, reach, across, tones }: Strip): Film | null {
   const densest = dense.reduce((most, film) => Math.max(most, film), 0);
   const taken = takenFrom(law, densest, 0);
   const darker = (taken[0] + taken[1] + taken[2]) / 3;
-  const isFilm = Math.min(...taken) > LIGHTER && darker < DARKEST && darker < densest * GRAYEST
+  // Underlying contrast survival: over patterned/striped ground (posts, railings), a translucent stain preserves
+  // along-stroke log-luma variation, whereas an opaque strap/cable replaces it with its own uniform tone.
+  const alongSpread = (insideRing: boolean): number => {
+    const vals: number[] = [];
+    for (let row = 0; row < rows; row += 1) {
+      let n = 0;
+      for (let t = insideRing ? reach - Math.max(2, half >> 1) : reach + half + 2; t <= (insideRing ? reach + Math.max(2, half >> 1) : reach + half + BESIDE - 2); t += 2) {
+        const v = tones[0]![row * across + t]!;
+        if (!Number.isNaN(v)) { some[n] = v; n += 1; }
+      }
+      if (n > 2) vals.push(middleOf(some, n));
+    }
+    if (vals.length < 6) return 0;
+    const med = middleOf(Float32Array.from(vals));
+    return middleOf(Float32Array.from(vals, (v) => Math.abs(v - med)));
+  };
+  const outContrast = alongSpread(false);
+  const inContrast = alongSpread(true);
+  const keepsPattern = outContrast < 0.08 || inContrast >= outContrast * 0.4;
+  const standardFilm = keepsPattern && Math.min(...taken) > LIGHTER && darker < DARKEST && darker < densest * GRAYEST
     && usual('rough') > SMOOTHEST && usual('rough') < ROUGHEST && usual('light') < LIGHT_MISSES && usual('color') < COLOR_MISSES
     && usual('strong') > 1 / USUAL && usual('strong') < USUAL && usual('strong', 0.15) > 1 / UNUSUAL && usual('strong', 0.85) < UNUSUAL;
-  return isFilm ? { dense, crisp, law } : null;
+  if (standardFilm) return { dense, crisp, law };
+
+  // When a chromatic stain runs right along a parallel bar or railing, the bar's own darkness inflates the
+  // cross-stroke light step even though the chrominance film is clean and multiplicative. Fall back to the
+  // minimum physical Beer–Lambert dye darkening implied by the chroma shift (evaluated at `densest`, never at 1),
+  // strictly verifying that the stained region actually DARKENS (never white scratches/cords), is not an opaque
+  // black cable/bar (`minLuma` & `luma/chroma` ratio), is wide enough to be a wash, and preserves pattern contrast.
+  if (keepsPattern && densest >= LEAST * 2 && usual('color') < 0.44 && usual('rough') > SMOOTHEST) {
+    let stainedPx = 0, darkPx = 0, brightPx = 0, nearBlackPx = 0, lumaDropSum = 0;
+    for (let row = 0; row < rows; row += 1) {
+      for (let t = reach - half; t <= reach + half; t += 1) {
+        const at = row * across + t;
+        if (dense[at]! < densest * 0.25) continue;
+        const luma = tones[0]![at]!;
+        const bgLuma = ground[0]!.left[row]! + ground[0]!.more[row]! * shares[at]!;
+        if (Number.isNaN(luma) || Number.isNaN(bgLuma)) continue;
+        stainedPx += 1;
+        const drop = bgLuma - luma;
+        lumaDropSum += drop;
+        if (drop > 0.025) darkPx += 1;
+        else if (drop < -0.04) brightPx += 1;
+        if (luma < Math.log(40)) nearBlackPx += 1;
+      }
+    }
+    const avgWidth = stainedPx / Math.max(1, rows);
+    const meanDrop = stainedPx > 0 ? lumaDropSum / stainedPx : 0;
+    const darkens = stainedPx > 0 && darkPx > stainedPx * 0.5 && brightPx < stainedPx * 0.15;
+    const notOpaqueBlack = nearBlackPx < stainedPx * 0.18 && meanDrop < Math.max(0.85, densest * 6);
+    if (avgWidth >= 6.5 && darkens && notOpaqueBlack) {
+      const stripVar = (fromT: number, toT: number): number => {
+        let sum = 0, sq = 0, n = 0;
+        for (let row = 0; row < rows; row += 1) for (let t = fromT; t <= toT; t += 2) {
+          const v = tones[0]![row * across + t]!;
+          if (!Number.isNaN(v)) { sum += v; sq += v * v; n += 1; }
+        }
+        return n > 8 ? Math.sqrt(Math.max(0, sq / n - (sum / n) ** 2)) : 0;
+      };
+      const innerV = stripVar(reach - Math.max(2, half >> 1), reach + Math.max(2, half >> 1));
+      const outerV = Math.max(stripVar(reach - half - BESIDE + 2, reach - half - 2), stripVar(reach + half + 2, reach + half + BESIDE - 2));
+      // Only use this chroma-bounded fallback where high-contrast structure (e.g. railing, stripes) lies under the stain;
+      // on a plain smooth wall (low innerV) texture-fill recovers the wall even more cleanly without film-rim residuals.
+      if (innerV >= 0.14 && (outerV < 0.08 || innerV >= outerV * 0.45)) {
+        // Evaluate chroma slopes at actual `densest` (avoiding quadratic blow-up from evaluating at 1.0).
+        const rSlope = takenBy(law[1]!, densest) / densest;
+        const bSlope = takenBy(law[2]!, densest) / densest;
+        const minLightSlope = Math.max(0, rSlope, bSlope) - (rSlope + bSlope) / 3 + 0.85 * Math.hypot(rSlope, bSlope);
+        const safeLaw: Law = [[minLightSlope, 0, 0], law[1]!, law[2]!];
+        const safeTaken = takenFrom(safeLaw, densest, 0);
+        const safeDarker = (safeTaken[0] + safeTaken[1] + safeTaken[2]) / 3;
+        if (Math.min(...safeTaken) > LIGHTER && safeDarker < DARKEST) {
+          return { dense, crisp, law: safeLaw };
+        }
+      }
+    }
+  }
+  return null;
 }
 
 /** A copy of the photo's pixels with what the film took given back, and where. */

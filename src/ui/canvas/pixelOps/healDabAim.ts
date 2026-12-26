@@ -2,7 +2,8 @@ import type { ReadbackPixels } from '@/engine/Compositor';
 import { prepareSourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import type { Layer } from '@/model/Layer';
 import type { Point } from '@/model/types';
-import { findSpotHealSource, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
+import { findSpotHealSources, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
+import { microAlignSampledSource } from '@/tools/paint/healMultiSource';
 import { findStandingOut, seekSpotUnderBrush, spotUnderBrushWindow, type SpotUnderBrush } from '@/tools/paint/spotUnderBrush';
 import { healGeometryHasSourceRoom, type healDabGeometry } from '@/ui/canvas/hooks/gesturePolicies';
 import { reduceHealSearch, type HealSourcePlace } from './healTurnedLayer';
@@ -16,6 +17,8 @@ export interface HealDabAim {
   /** What the automatic source search read; `null` for a sampled source or when it could not be read. */
   readonly search: { readonly rect: PixelRegionRect; readonly pixels: ReadbackPixels } | null;
   readonly source: HealSourcePlace | null;
+  /** Additional spatially distinct donor places for multi-source composition (automatic mode). */
+  readonly extraSources: readonly HealSourcePlace[];
   /** Repair the spot needs at a pixel of `geometry.targetRect`, beyond what the brush covers. */
   spotAt(x: number, y: number): number;
   /** True where a shape the brush only touches lies on a pixel of `geometry.targetRect`. */
@@ -78,20 +81,47 @@ export function* aimHealDab(input: {
   if (look) spot = firstDab ? yield* seekSpotUnderBrush(...look) : findStandingOut(...look);
   yield;
 
-  const pickSource = (at: HealGeometry, seen: typeof search): HealSourcePlace | null => {
-    if (at.kind === 'sampled') return { rect: at.sourceRect, documentShift: at.documentShift };
-    if (!seen) return null;
+  const pickSources = (at: HealGeometry, seen: typeof search): HealSourcePlace[] => {
+    if (at.kind === 'sampled') {
+      // Micro-align user-sampled source (±3 px) on plain layers so weave, grain, and creases lock in phase.
+      // With "All layers" (`sampleMerged`), `read` uses document coordinates while `at.targetRect` is in layer space.
+      if (!at.documentShift && (!sampleMerged || (Number.isInteger(layer.offset.x) && Number.isInteger(layer.offset.y)))) {
+        const pad = 3;
+        const sr = at.sourceRect;
+        const winRect: PixelRegionRect = { x: sr.x - pad, y: sr.y - pad, w: sr.w + pad * 2, h: sr.h + pad * 2 };
+        const tgtRect: PixelRegionRect = sampleMerged
+          ? { x: layer.offset.x + at.targetRect.x, y: layer.offset.y + at.targetRect.y, w: at.targetRect.w, h: at.targetRect.h }
+          : at.targetRect;
+        const inSpace = (r: PixelRegionRect) => r.x >= 0 && r.y >= 0 && r.x + r.w <= space.width && r.y + r.h <= space.height;
+        const winPx = inSpace(winRect) && inSpace(tgtRect) ? read(winRect) : null;
+        const tgtPx = winPx ? read(tgtRect) : null;
+        if (winPx && tgtPx) {
+          const shift = microAlignSampledSource(tgtPx, winPx, pad, at.brushRadius, pad);
+          if (shift.dx !== 0 || shift.dy !== 0) {
+            return [{ rect: { x: sr.x + shift.dx, y: sr.y + shift.dy, w: sr.w, h: sr.h } }];
+          }
+        }
+      }
+      return [{ rect: at.sourceRect, documentShift: at.documentShift }];
+    }
+    if (!seen) return [];
     const { plan, searchTarget, sourceFrom } = at;
     const image = reduceHealSearch(seen.pixels, at.reduction);
     const options = { radius: plan.radius, maxSearchRadius: plan.maxSearchRadius, refine: true, targetPastEdge: true };
     const clear = spot && from ? spot.withoutTouched(image, {
       x: (seen.rect.x - from.x) / reduction, y: (seen.rect.y - from.y) / reduction, scale: at.reduction / reduction,
     }) : image;
-    const found = findSpotHealSource(clear, searchTarget, options)
-      ?? (clear !== image ? findSpotHealSource(image, searchTarget, options) : null);
-    return found && sourceFrom(found);
+    const maxSources = plan.radius > 12 ? 4 : 1;
+    let found = findSpotHealSources(clear, searchTarget, options, maxSources);
+    if (found.length === 0 && clear !== image) found = findSpotHealSources(image, searchTarget, options, maxSources);
+    const places: HealSourcePlace[] = [];
+    for (const cand of found) {
+      const place = sourceFrom(cand);
+      if (place) places.push(place);
+    }
+    return places;
   };
-  let source: HealSourcePlace | null = null;
+  let sources: HealSourcePlace[] = [];
   const larger = spot && spot.radius > radius / reduction ? sized(spot.radius) : null;
   if (larger?.kind === 'sampled') {
     const wider = read(larger.sourceRect);
@@ -102,12 +132,14 @@ export function* aimHealDab(input: {
   if (larger?.kind === 'automatic') {
     const seen = readSearch(larger.searchRect);
     yield;
-    source = pickSource(larger, seen);
-    if (source) [geometry, search] = [larger, seen];
+    sources = pickSources(larger, seen);
+    if (sources.length > 0) [geometry, search] = [larger, seen];
     // Nothing that large matches, so the dab stays as the brush painted it.
     else spot = null;
   }
-  source ??= pickSource(geometry, search);
+  if (sources.length === 0) sources = pickSources(geometry, search);
+  const source = sources[0] ?? null;
+  const extraSources = sources.slice(1);
 
   const { targetRect } = geometry;
   const toDocument = prepareSourceToDocumentPoint(layer);
@@ -126,6 +158,7 @@ export function* aimHealDab(input: {
     geometry,
     search,
     source,
+    extraSources,
     spotAt: (x, y) => {
       const at = spot && place(x, y);
       return at && spot ? spot.coverageAt(at.x, at.y) : 0;

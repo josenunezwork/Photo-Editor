@@ -1,6 +1,7 @@
 // Re-exports only: the code of `lazyCanvasEditing.ts`, in one file so that it arrives in one request.
 export { allStrokeDabs, beginBrushStroke, clearPendingStrokeBounds, combinedPendingStrokeDirtyRect, combinedStrokeCoveredGridTileRects, combinedStrokeDirtyRect, combinedStrokeTightTileRects, consumePendingStrokeDabs, coverageToTextureBytes, coverageToTextureBytesRegion, extendBrushStroke, forkBrushStroke, joinBrushStroke, selectionClipTexelShift, settleJoinedStroke, strokeCoverageSource, strokeCoverageStore, strokeDirtyRect, strokeHasCoverage, strokePendingDirtyRect, strokeSelectionClip } from '@/tools/paint/brush';
 export { blendHealChannel, blendHealPixelOver, healRegion, preloadHealWasm } from '@/tools/paint/heal';
+export { composeMultiSourceDonor, healComposedDonor, healDabDonors } from '@/tools/paint/healMultiSource';
 export { applyLiquifyPath } from '@/tools/paint/liquify';
 export { composeQuickMaskSelection } from '@/tools/paint/quickMaskStroke';
 export { largestFittingHealDiameter, SPOT_HEAL_AUTOMATIC_MAX_RADIUS, SPOT_HEAL_MAX_REDUCTION, spotHealAutomaticSearchPlan, spotHealDabRect, spotHealEdgeDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceFits, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
@@ -16,7 +17,7 @@ export { computeBucketFillRegion } from '@/ui/canvas/pixelOps/bucketFillRegion';
 export { aimHealDab } from '@/ui/canvas/pixelOps/healDabAim';
 export { clearOutside, isSolidWithin, isWithin, partFitsWhenMoved, readPastEdge, rectOnImage } from '@/ui/canvas/pixelOps/healPastEdge';
 export { HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
-export { healScratchAgain, HealScratchStroke, preloadHealScratchRepair, uploadHealedRect } from '@/ui/canvas/pixelOps/healScratchStroke';
+export { healScratchAgain, HealScratchStroke, preloadHealScratchRepair, recordWideWorkerHealPoint, settlePendingHealStroke, uploadHealedRect, WIDE_WORKER_HEAL_RADIUS } from '@/ui/canvas/pixelOps/healScratchStroke';
 export { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
 export { documentPixelsOnLayer, healDocumentRect, healLayerIsPlain, healReadableLayer, healSampleOffset, healSourcePoint, turnedHealCoverage, turnedHealDabGeometry } from '@/ui/canvas/pixelOps/healTurnedLayer';
 export { createCompatibleRegionTileDiffCommandParts, fullLayerHistoryBytes, imagePixelsRegion, planRegionTileHistory, planRegionTileHistoryFromRects, regionTileRects } from '@/ui/canvas/pixelOps/regionTileHistory';

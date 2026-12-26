@@ -74,7 +74,7 @@ export interface CanvasInteractionPorts {
   readonly circleItRing?: CircleItRingPortV1;
   readonly selectionSourceCacheRef?: MutableRefObject<SelectionSourceCache>;
   readonly resolveWandWorkerHost?: () => Promise<WandSelectWorkerHost | null>;
-  readonly beginWandBusyOverlay?: (onCancel: () => void) => () => void;
+  readonly beginWandBusyOverlay?: (onCancel: () => void, label?: string) => () => void;
   /** `alone` hides the committed outline, for a preview that already includes it. */
   readonly previewSelectionOverlay?: (selection: Selection | null, alone?: boolean) => void;
   readonly presentPaintFrameNow?: () => void;

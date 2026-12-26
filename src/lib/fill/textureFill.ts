@@ -1003,7 +1003,7 @@ function steadyOutline(points: Int32Array, values: Float32Array, width: number, 
 
 /** Adds the smooth correction that closes the step at the hole's edge and at the joins between copied pieces. */
 function evenSeams(image: TextureFillImage, out: Uint8ClampedArray, state: Uint8Array, offset: Int32Array, coarse: Match,
-  native: TextureFillNative | null): void {
+  native: TextureFillNative | null, wideStroke = false): void {
   const { width, height, data } = image;
   let x0 = width, y0 = height, x1 = -1, y1 = -1;
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (state[y * width + x] === FILL_HOLE) {
@@ -1022,8 +1022,10 @@ function evenSeams(image: TextureFillImage, out: Uint8ClampedArray, state: Uint8
   x0 = Math.max(0, x0 - 1); y0 = Math.max(0, y0 - 1); x1 = Math.min(width - 1, x1 + 1); y1 = Math.min(height - 1, y1 + 1);
   const bw = x1 - x0 + 1;
   const bh = y1 - y0 + 1;
-  // The correction is smooth away from the seams, so a very large hole solves it on a smaller grid.
-  const shrink = bw * bh > 8_000_000 ? 4 : bw * bh > 2_000_000 ? 2 : 1;
+  // The correction is smooth away from the seams, so a very large hole (or wide interactive stroke) solves it on a smaller grid.
+  const shrink = wideStroke
+    ? (bw * bh > 220_000 ? 4 : bw * bh > 60_000 ? 2 : 1)
+    : (bw * bh > 8_000_000 ? 4 : bw * bh > 2_000_000 ? 2 : 1);
   const w = Math.ceil(bw / shrink);
   const h = Math.ceil(bh / shrink);
   const free = new Uint8Array(w * h).fill(1);
@@ -1129,6 +1131,8 @@ export interface TextureFillOptions {
   readonly onProgress?: FillProgress;
   /** The native loops, when the host has them. They change how long the fill takes, never its bytes. */
   readonly native?: TextureFillNative | null;
+  /** Caps pyramid working resolution and smooth-membrane grid for wide interactive strokes (>= 120 px) so 24 MP strokes stay <= 1.5 s. */
+  readonly wideStroke?: boolean;
 }
 
 /**
@@ -1145,6 +1149,7 @@ export function fillTexture(
   const clean = cleanCentres(state, width, height);
   if (!clean.includes(1)) return null;
 
+  const wideStroke = options.wideStroke === true;
   const levels: Level[] = [halveBytes(image, state)];
   const sourcesOn = (level: Level): number => {
     let n = 0;
@@ -1154,9 +1159,11 @@ export function fillTexture(
   for (;;) {
     const last = levels[levels.length - 1]!;
     const deepest = largest(last.depth);
-    if (deepest <= COARSEST_DEPTH || levels.length >= MAX_LEVELS || Math.min(last.width, last.height) < COARSEST_MIN_EDGE * 2) break;
+    const minEdge = wideStroke ? 24 : COARSEST_MIN_EDGE * 2;
+    if (deepest <= COARSEST_DEPTH || levels.length >= MAX_LEVELS || Math.min(last.width, last.height) < minEdge) break;
     const next = halve(last);
-    if (sourcesOn(next) < (deepest > DEEP_HOLE ? FEWEST_SOURCES : ENOUGH_SOURCES)) break;
+    const minSources = deepest > DEEP_HOLE ? FEWEST_SOURCES : wideStroke ? 128 : ENOUGH_SOURCES;
+    if (sourcesOn(next) < minSources) break;
     levels.push(next);
   }
   progress(0.08);
@@ -1206,7 +1213,9 @@ export function fillTexture(
     if (!allowed.includes(1)) { if (match) break; return null; }
     const search = new LevelSearch(level, allowed, depth, rand, lights[n]!, native);
     const large = search.targets.length > LARGE_LEVEL;
-    const rounds = !match ? 8 : large ? (n === 0 ? 0 : 1) : n >= 2 ? 4 : n === 1 ? 2 : 1;
+    const rounds = !match ? (wideStroke ? 5 : 8)
+      : wideStroke ? (n === 0 ? 0 : 1)
+      : large ? (n === 0 ? 0 : 1) : n >= 2 ? 4 : n === 1 ? 2 : 1;
     const radius = !match ? Math.max(level.width, level.height) : n >= 2 ? 16 : n === 1 ? 4 : 1;
     let thorough = true;
     if (match) search.inherit(match); else thorough = search.peel(depth);
@@ -1223,7 +1232,7 @@ export function fillTexture(
   const finished = finishOffsets(image, state, match, clean, rand, native);
   progress(0.88);
   const out = finished.out ?? new Uint8ClampedArray(image.data);
-  evenSeams(image, out, state, finished.offset, match, native);
+  evenSeams(image, out, state, finished.offset, match, native, wideStroke);
   progress(1);
   return out;
 }

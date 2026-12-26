@@ -118,4 +118,86 @@ describe('healing a stroke again', () => {
     expect([at(100, 200), at(100, 165), at(80, 225), at(200, 200)]).toEqual([90, 90, 90, 90]);
     expect(at(240, 222)).toBe(20);
   });
+
+  it('defers a wide 300 px stroke straight to the worker without a main-thread draft and heals the full capsule', async () => {
+    run.mockImplementation((_make: unknown, job: { pixels: Uint8ClampedArray }) => Promise.resolve({
+      kind: 'ok', pixels: job.pixels.map((value, i) => i % 4 === 3 ? value : 185),
+    }));
+    const draft = vi.fn();
+    const stroke = new HealScratchStroke(150);
+    stroke.recordWorkerPoint({ x: 350, y: 400 });
+    stroke.recordWorkerPoint({ x: 550, y: 400 });
+    expect(stroke.deferredWorker).toBe(true);
+    const done = await healAlong(stroke, {
+      draft,
+      rest: [{ x: 650, y: 400 }],
+      size: { width: 1200, height: 800 },
+      read: (part) => ({ width: part.w, height: part.h, data: flat(part, 70) }),
+      strengthAt: () => 1,
+      signal: new AbortController().signal,
+    });
+    expect(draft).not.toHaveBeenCalled();
+    expect(run).toHaveBeenCalledOnce();
+    const at = toneIn(done!);
+    expect(at(500, 400)).toBe(185);
+    expect(at(500, 200)).toBe(70);
+  });
+
+  it('keeps clean multi-dab drags without discarding them for whole-stroke replacement', () => {
+    const stroke = new HealScratchStroke(24);
+    stroke.dab({ x: 140, y: 200 }, 120);
+    stroke.dab({ x: 200, y: 200 }, 180);
+    stroke.keep(DAB, flat(DAB, 90));
+    expect(stroke.poorStroke).toBe(false);
+    const res = healAlong(stroke, {
+      rest: [{ x: 220, y: 200 }], size: SIZE, read: (part) => ({ width: part.w, height: part.h, data: flat(part, 90) }),
+      strengthAt: () => 1, signal: new AbortController().signal,
+    });
+    expect(res).toBeNull();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('heals short deferred drags under one dab spacing along the full dragged path, and uses plain Healing busy label', async () => {
+    run.mockImplementation((_make: unknown, job: { pixels: Uint8ClampedArray }) => Promise.resolve({
+      kind: 'ok', pixels: job.pixels.map((value, i) => i % 4 === 3 ? value : 210),
+    }));
+    const stroke = new HealScratchStroke(150);
+    stroke.recordWorkerPoint({ x: 350, y: 400 });
+    // Short 50 px drag (< 60 px dab spacing): rest carries the dragged endpoint.
+    const done = await healAlong(stroke, {
+      rest: [{ x: 400, y: 400 }],
+      size: { width: 1200, height: 800 },
+      read: (part) => ({ width: part.w, height: part.h, data: flat(part, 70) }),
+      strengthAt: () => 1,
+      signal: new AbortController().signal,
+    });
+    const at = toneIn(done!);
+    // x = 515 lies inside the full-coverage core of x=400 (r=150, hard=0.8 -> 120 px) but outside the start circle at x=350 (r=150 -> 500).
+    expect(at(515, 400)).toBe(210);
+    expect(at(200, 200)).toBe(70);
+
+    // Busy overlay label must not carry a trailing ellipsis (busyWorkAnnouncement appends one).
+    vi.useFakeTimers();
+    try {
+      let resolveJob: (value: { kind: 'ok'; pixels: Uint8ClampedArray }) => void = () => undefined;
+      run.mockImplementationOnce(() => new Promise((resolve) => { resolveJob = resolve; }));
+      const begin = vi.fn(() => vi.fn());
+      const session = {
+        scratch: stroke, document: { selection: null }, options: { brushOpacity: 100 },
+        pixels: { read: (part: PixelRegionRect) => ({ width: part.w, height: part.h, data: flat(part, 70) }), keepHidden: (_r: PixelRegionRect, d: Uint8Array) => d, write: vi.fn() },
+        endpoint: { x: 400, y: 400 },
+        target: { layer: createRasterLayer({ name: 'Photo', width: 1200, height: 800 }), width: 1200, height: 800 },
+      } as unknown as HealSession;
+      const ac = new AbortController();
+      const pending = healScratchAgain(session, {} as Compositor, ac.signal, [{ x: 380, y: 400 }], vi.fn(), { begin, cancel: () => ac.abort() });
+      expect(pending).not.toBeNull();
+      vi.advanceTimersByTime(950);
+      expect(begin).toHaveBeenCalledWith(expect.any(Function), 'Healing');
+      ac.abort();
+      resolveJob({ kind: 'ok', pixels: new Uint8ClampedArray(0) });
+      await pending;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
