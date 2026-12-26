@@ -100,15 +100,21 @@ function edgesOf(document: Document, cutOut: Layer, subject: Selection | null, r
 }
 
 /** The same for the selected pixels of a layer on a layer of their own, where the rest of each square is clear. */
-export async function edgeOfCut(layer: Layer, selection: Selection, photo: Pixels | null | undefined): Promise<CutoutEdgeTile[]> {
-  if (!photo || isBox(selection)) return [];
-  const job = { photo, kept: heldBy(selection, layer), alone: true };
+export async function edgeOfCut(layer: Layer, selection: Selection, read: () => Promise<Pixels | null | undefined>): Promise<CutoutEdgeTile[]> {
+  if (isBox(selection)) return [];
+  const jobNow = async (): Promise<CutoutEdgeJob | null> => {
+    const photo = await read();
+    return photo ? { photo, kept: heldBy(selection, layer), alone: true } : null;
+  };
+  const job = await jobNow();
+  if (!job) return [];
   try {
     const { runCutoutEdgeWorker } = await import('./segmentation-lazy/subjectCutoutWorkerClient');
-    return await runCutoutEdgeWorker({ ...job, photo: { ...photo, data: photo.data.slice() } });
+    return await runCutoutEdgeWorker(job);
   } catch {
-    // Where no worker runs, the page does it.
-    return cutoutEdge(job);
+    // Where no worker runs, the page does it, on pixels read again: the worker was given the first ones.
+    const again = await jobNow();
+    return again ? cutoutEdge(again) : [];
   }
 }
 
