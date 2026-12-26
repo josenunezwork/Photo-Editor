@@ -39,6 +39,14 @@ describe('the hand feels for the exact place', () => {
     expect(points.reduce((sum, p) => sum + Math.abs(Math.hypot(p.x - 160, p.y - 100) - 60), 0) / points.length).toBeLessThan(0.7);
     expect(sure).toBeGreaterThan(0.35);
   });
+  it('finds the border of a knitted thing from far inside it, and does not take the threads for one', () => {
+    const photo = picture((x, y) => (x > 60 && x < 260 && y > 40 && y < 160 ? ((x + (Math.floor(y / 8) % 2) * 6) % 12 < 5 || y % 8 < 3 ? [70, 16, 14] : [250, 120, 110]) : null));
+    const rough = [[84, 62], [160, 40], [236, 40], [258, 100], [240, 142], [160, 160], [80, 138], [60, 100]].map(([x, y]) => ({ x: x!, y: y! }));
+    const { points, sure } = snapToEdge(photo, rough, { closed: true, reach: 32 });
+    const off = points.filter((p) => Math.abs(p.x - 160) < 80).map((p) => Math.min(Math.abs(p.y - 40), Math.abs(p.y - 160))).sort((a, b) => a - b);
+    expect(off[Math.floor(off.length * 0.9)]).toBeLessThan(1.5);
+    expect(sure).toBeGreaterThan(0.35);
+  });
   it('follows a thin line and says how wide it is', () => {
     const photo = picture((x, y) => (Math.abs(y - wave(x)) < 2.5 ? [240, 240, 238] : null));
     const { points, widths } = snapToLine(photo, [10, 60, 110, 160, 210, 260, 310].map((x, i) => ({ x, y: wave(x) + (i % 2 ? 4 : -4) })), { reach: 12 });
@@ -105,6 +113,16 @@ describe('the hand plays strokes', () => {
     const mean = (d: ArrayLike<number>, x0: number) => { let s = 0; for (let y = 90; y < 110; y++) for (let x = x0; x < x0 + 20; x++) s += d[(y * W + x) * 4]!; return s / 400; };
     expect(mean(photo.data, 150)).toBeLessThan(100);
     expect(Math.abs(mean(after.data, 150) - 139)).toBeLessThan(7);
+  });
+  it('takes a very soft shadow away without a line where its measuring ends', async () => {
+    const share = (x: number, y: number) => 1 / (1 + Math.exp((Math.hypot(x - 160, y - 100) - 46) / 9));
+    const photo = picture((x, y, under) => { const k = 0.7 ** share(x, y); return [under * k, under * k, under * 0.94 * k]; });
+    const { photo: after } = await playHand(photo, plan([{ tool: 'lighten', area: true, even: true, soft: 40, path: Array.from({ length: 12 }, (_, i) => [160 + Math.cos(i * Math.PI / 6) * 48, 100 + Math.sin(i * Math.PI / 6) * 44]) }]), ports);
+    // Rows of 40 pixels each: neither a shadow is left in any of them, nor does one differ from the next.
+    const row = (y: number) => { let s = 0; for (let x = 140; x < 180; x++) s += after.data[(y * W + x) * 4]! + after.data[((y + 1) * W + x) * 4]!; return s / 80; };
+    const rows = Array.from({ length: H / 2 }, (_, i) => row(i * 2));
+    expect(Math.min(...rows)).toBeGreaterThan(133);
+    expect(Math.max(...rows.slice(1).map((v, i) => Math.abs(v - rows[i]!)))).toBeLessThan(2.4);
   });
 });
 

@@ -100,7 +100,7 @@ export function cheapestWay(cost: Float32Array, n: number, k: number, slope: num
   return way;
 }
 
-const STATION = 2, SIDE = 5;
+const STATION = 2;
 
 export interface Band { readonly stations: HandPoint[]; readonly normals: HandPoint[]; readonly colors: Float32Array; readonly n: number; readonly k: number; readonly middle: number }
 
@@ -122,8 +122,6 @@ export function calmAlong(colors: Float32Array, n: number, k: number, closed: bo
   return out;
 }
 
-const apart = (c: Float32Array, a: number, b: number) => { const l = c[a]! - c[b]!, m = c[a + 1]! - c[b + 1]!, s = c[a + 2]! - c[b + 2]!; return Math.sqrt(l * l + m * m + s * s); };
-
 function placed(band: Band, way: Int16Array, fine: (i: number, o: number) => number): { points: HandPoint[]; moved: number } {
   let moved = 0;
   const points = band.stations.map((p, i) => {
@@ -140,52 +138,60 @@ export const between = (before: number, best: number, after: number): number => 
   return Math.abs(bend) < 1e-9 ? 0 : Math.max(-0.5, Math.min(0.5, 0.5 * (before - after) / bend));
 };
 
-/** The edge of a thing near a roughly drawn outline. */
-export function snapToEdge(photo: HandPhoto, rough: readonly HandPoint[], options: SnapOptions = {}): SnappedPath {
-  const closed = options.closed ?? false, reach = Math.max(2, Math.round(options.reach ?? 12));
-  const half = reach + SIDE + 6, band = bandOf(photo, rough, closed, half), { n, k } = band;
-  if (n < 4) return { points: [...rough], moved: 0, sure: 0 };
-  const colors = calmAlong(band.colors, n, k, closed);
-  // What each side looks like hereabouts: the median-like mean of the samples just past the reach, over a stretch of line.
-  const stretch = 12, near = new Float32Array(n * 3), far = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) {
-    let a = 0, b = 0, count = 0;
-    for (let w = -stretch; w <= stretch; w += 3) {
-      const j = closed ? (i + w + n) % n : Math.min(n - 1, Math.max(0, i + w));
-      for (let d = 0; d < 6; d++) { a += colors[(j * k + d) * 3 + c]!; b += colors[(j * k + k - 1 - d) * 3 + c]!; count++; }
-    }
-    near[i * 3 + c] = a / count; far[i * 3 + c] = b / count;
-  }
-  const places = reach * 2 + 1, start = half - reach, cost = new Float32Array(n * places), strength = new Float32Array(n * places);
-  const mean = new Float32Array(6);
-  let clear = 0;
-  for (let i = 0; i < n; i++) {
-    const sides = Math.hypot(near[i * 3]! - far[i * 3]!, near[i * 3 + 1]! - far[i * 3 + 1]!, near[i * 3 + 2]! - far[i * 3 + 2]!);
-    let best = 0;
-    for (let p = 0; p < places; p++) {
-      const o = start + p;
-      mean.fill(0);
-      for (let d = 1; d <= SIDE; d++) for (let c = 0; c < 3; c++) {
-        const share = d <= 2 ? 0.3 : 0.4 / 3;
-        mean[c] += colors[(i * k + o - d) * 3 + c]! * share; mean[c + 3] += colors[(i * k + o + d) * 3 + c]! * share;
+/**
+ * Two strips are compared at every possible border, one on each side: thin ones, which fit a narrow rim, and deep ones, in
+ * which a pattern shows all of its colors. They reach `ALONG` stations both ways and may lean by so many places from one
+ * station to the next, because a rough line seldom runs quite as its edge does.
+ */
+const THIN = 2, DEEP = 8, ALONG = 4, LEANS = [-1, -0.5, 0, 0.5, 1] as const;
+/** The better of the two kinds of strip counts this much, the other one the rest: a stripe alone is no border yet. */
+const BETTER = 0.7;
+/** What a pixel away from the rough line costs, and a step sideways from one station to the next. */
+const AWAY = 0.006, STEP = 0.15;
+
+/**
+ * 0 to 1 for every place of the band: of all the difference in the two strips beside it, how much lies between them and not
+ * within them. A border between two things counts high even where it is faint. Knit, wood grain and leaves count low however
+ * harsh they are.
+ */
+function borders({ colors, n, k }: Band, closed: boolean): Float32Array {
+  const found = new Float32Array(n * k), sums = new Float64Array((k + 1) * 4);
+  let share = 0;
+  for (let w = -ALONG; w <= ALONG; w++) share += 1 - Math.abs(w) / (ALONG + 1);
+  const split = (o: number, deep: number) => {
+    const a0 = (o - deep) * 4, a1 = o * 4, b0 = a1 + 4, b1 = b0 + deep * 4, one = 1 / (deep * share);
+    let gap = 0, within = (sums[a1 + 3]! - sums[a0 + 3]! + sums[b1 + 3]! - sums[b0 + 3]!) * one;
+    for (let c = 0; c < 3; c++) { const a = (sums[a1 + c]! - sums[a0 + c]!) * one, b = (sums[b1 + c]! - sums[b0 + c]!) * one; gap += (a - b) ** 2; within -= a * a + b * b; }
+    return gap / (gap + 2 * Math.max(0, within) + 0.0004);
+  };
+  for (let i = 0; i < n; i++) for (const lean of LEANS) {
+    sums.fill(0);
+    for (let w = -ALONG; w <= ALONG; w++) {
+      const row = (closed ? ((i + w) % n + n) % n : Math.min(n - 1, Math.max(0, i + w))) * k, shift = Math.round(w * lean), part = 1 - Math.abs(w) / (ALONG + 1);
+      for (let o = 0; o < k; o++) {
+        const at = (row + Math.min(k - 1, Math.max(0, o + shift))) * 3, to = o * 4 + 4, l = colors[at]!, a = colors[at + 1]!, b = colors[at + 2]!;
+        sums[to]! += l * part; sums[to + 1]! += a * part; sums[to + 2]! += b * part; sums[to + 3]! += (l * l + a * a + b * b) * part;
       }
-      const jump = apart(mean, 0, 3);
-      // The edge that has this side's color on this side and that side's on that side beats a stronger one inside a pattern.
-      const fit = sides < 0.02 ? 0 : (Math.hypot(mean[0]! - far[i * 3]!, mean[1]! - far[i * 3 + 1]!, mean[2]! - far[i * 3 + 2]!) - Math.hypot(mean[0]! - near[i * 3]!, mean[1]! - near[i * 3 + 1]!, mean[2]! - near[i * 3 + 2]!)
-        + Math.hypot(mean[3]! - near[i * 3]!, mean[4]! - near[i * 3 + 1]!, mean[5]! - near[i * 3 + 2]!) - Math.hypot(mean[3]! - far[i * 3]!, mean[4]! - far[i * 3 + 1]!, mean[5]! - far[i * 3 + 2]!)) / (2 * sides);
-      strength[i * places + p] = Math.min(1, jump / 0.14);
-      const value = strength[i * places + p]! * (0.55 + 0.45 * Math.max(0, fit));
-      if (value > best) best = value;
-      const away = (p - reach) / reach;
-      cost[i * places + p] = 1 - value + 0.12 * away * away;
     }
-    clear += best;
+    for (let at = 4; at < sums.length; at++) sums[at]! += sums[at - 4]!;
+    for (let o = DEEP; o < k - DEEP; o++) {
+      const thin = split(o, THIN), deep = split(o, DEEP), value = BETTER * Math.max(thin, deep) + (1 - BETTER) * Math.min(thin, deep);
+      if (value > found[i * k + o]!) found[i * k + o] = value;
+    }
   }
-  const way = cheapestWay(cost, n, places, 2, 0.05, closed);
-  const at = (i: number, p: number) => cost[i * places + Math.min(places - 1, Math.max(0, p))]!;
-  const shifted = Int16Array.from(way, p => p + start);
-  const { points, moved } = placed(band, shifted, (i, o) => between(at(i, o - start - 1), at(i, o - start), at(i, o - start + 1)));
-  return { points: calmLine(points, closed, 2), moved, sure: clear / n };
+  return found;
+}
+
+/** The border of a thing near a roughly drawn outline: the nearest place where one side as a whole looks unlike the other. */
+export function snapToEdge(photo: HandPhoto, rough: readonly HandPoint[], options: SnapOptions = {}): SnappedPath {
+  const closed = options.closed ?? false, reach = Math.max(2, Math.round(options.reach ?? 12)), start = DEEP + 1, places = reach * 2 + 1;
+  const band = bandOf(photo, rough, closed, reach + start), { n, k } = band;
+  if (n < 4) return { points: [...rough], moved: 0, sure: 0 };
+  const border = borders(band, closed), cost = new Float32Array(n * places);
+  for (let i = 0; i < n; i++) for (let p = 0; p < places; p++) cost[i * places + p] = 1 - border[i * k + start + p]! + AWAY * Math.abs(p - reach);
+  const way = cheapestWay(cost, n, places, 2, STEP, closed), at = (i: number, p: number) => cost[i * places + Math.min(places - 1, Math.max(0, p))]!;
+  const { points, moved } = placed(band, way.map((p) => p + start), (i, o) => between(at(i, o - start - 1), at(i, o - start), at(i, o - start + 1)));
+  return { points: calmLine(points, closed, 2), moved, sure: way.reduce((sum, p, i) => sum + border[i * k + start + p]!, 0) / n };
 }
 
 /** Takes the one-pixel steps out of a snapped line without rounding its corners by more than about a pixel. */
