@@ -38,6 +38,7 @@ export interface FileMenuContext extends Pick<EditorState,
   openNewDialog: () => void;
   openNewFromDesign: () => void;
   openNewFromPhotos: () => void;
+  openNewCalendar: () => void;
   openPanorama: () => void;
   openPassportPhotoDialog: () => void;
   openPhotoMosaic: () => void;
@@ -65,7 +66,7 @@ export interface FileMenuContext extends Pick<EditorState,
 export function fileMenu(context: FileMenuContext): WorkspaceMenu {
   const {
     actions, activeLayer, detachedProjectName, hasDocument, hasOpenedProjectFile, hubFileCommands, hubOpen,
-    openExportDialog, openLayeredExport, openMovingPictureDialog, openNewDialog, openNewFromDesign, openNewFromPhotos, openPanorama, openPassportPhotoDialog, openPhotoMosaic, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
+    openExportDialog, openLayeredExport, openMovingPictureDialog, openNewCalendar, openNewDialog, openNewFromDesign, openNewFromPhotos, openPanorama, openPassportPhotoDialog, openPhotoMosaic, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
     PROJECT_LINKED_COPY, projectLinked, quickExportLast, recoveryCheckpointsWaiting, revertRefusal, sampleTourItems,
     setBrandKitsMounted, setBrandKitsOpen, setDocumentInfoOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
     setRecentDialogOpen,
@@ -84,6 +85,7 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
       { label: 'New from a Design…', commandId: 'editor.file.new-from-design', humanOnly: true, sideEffect: 'external', opensDialog: true, onSelect: openNewFromDesign },
       { label: MENU_ROW_NAMES.newFromPhotos + '…', commandId: 'editor.file.new-from-photos', humanOnly: true, sideEffect: 'external', opensDialog: true, onSelect: openNewFromPhotos },
       { label: 'New Photo Mosaic…', commandId: 'editor.file.new-photo-mosaic', humanOnly: true, sideEffect: 'external', opensDialog: true, onSelect: openPhotoMosaic },
+      { label: 'New Calendar…', commandId: 'editor.file.new-calendar', humanOnly: true, sideEffect: 'external', opensDialog: true, onSelect: openNewCalendar },
       { label: 'Join into a Panorama…', commandId: 'editor.file.join-panorama', sideEffect: 'external', opensDialog: true, onSelect: openPanorama },
       // Native file pickers never mount a React Dialog using useDialogFocusRestore,
       // so clear the opener captured by withRememberedDialogOpener to avoid hijacking

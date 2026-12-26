@@ -32,8 +32,8 @@ import type { CanvasFillRequest } from '@/lib/document/canvasFrame';
 import { revealAllOperation, turnCanvasOperation } from '@/lib/document/pastEdgesFrame';
 import type { TrimRect } from '@/lib/document/trimScan';
 import { useTransformSelectionOpen } from './transformSelectionState';
+import { FindOverlaysHost, useFindOverlayOpen } from './FindOverlaysHost';
 import { closeChangeWords, useChangeWordsOpen } from './changeWordsState';
-import { closeFindSpecks, useFindSpecksOpen } from './findSpecksState';
 import { announceAreaWhenAskIsReady, announceAskArea, CANVAS_ASK_COMMAND_ID } from './canvasContextMenu';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
 import { refuseWithoutPixelLayer } from './lockRefusal';
@@ -560,7 +560,6 @@ const MaskViewNotice = retryableSurface(async () => ({ default: (await import('.
 const InstantEffectPill = retryableSurface(async () => ({ default: (await import('./overlay/InstantEffectPill')).InstantEffectPill }), 'Last Change', 'corner');
 const GeometryProgressDialog = retryableSurface(async () => ({ default: (await import('./GeometryProgressDialog')).GeometryProgressDialog }), 'Progress', 'corner');
 const TransformSelection = retryableSurface(async () => ({ default: (await import('./transform-selection-lazy/TransformSelection')).TransformSelection }), 'Transform Selection', 'corner');
-const FindSpecks = retryableSurface(async () => ({ default: (await import('./find-specks-lazy/FindSpecks')).FindSpecks }), 'Find Specks', 'corner');
 const ChangeWords = retryableSurface(async () => ({ default: (await import('./change-words-lazy/ChangeWords')).ChangeWords }), 'Change Words in Photo', 'corner');
 const SelectionRefinementMount = retryableSurface(async () => ({ default: (await import('./SelectionRefinementMount')).SelectionRefinementMount }), 'Selection Refinement', 'corner');
 const CutoutMendPanel = retryableSurface(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).CutoutMendPanel }), 'Mend Cut-Out', 'corner');
@@ -792,7 +791,7 @@ export function CanvasView() {
   const consumedReviewedExportsRef = useRef(new Set<string>());
   const selectionRefinement = useSelectionRefinementWorkflow(compositorRef);
   const transformingSelection = useTransformSelectionOpen();
-  const findingSpecks = useFindSpecksOpen();
+  const findingSpecks = useFindOverlayOpen();
   const changingWords = useChangeWordsOpen();
   const [localSegmentationSelection, setLocalSegmentationSelection] = useState<'subject' | 'background' | 'sky-estimate' | null>(null);
   const [samSelectionOpen, setSamSelectionOpen] = useState(false);
@@ -8671,10 +8670,8 @@ export function CanvasView() {
       {document && transformingSelection ? (
         <Suspense fallback={null}><TransformSelection barClassName={selectionBarClass} spacePressedRef={canvasInteractionState.spacePressedRef} /></Suspense>
       ) : null}
-      {document && findingSpecks ? (
-        <Suspense fallback={null}><FindSpecks barClassName={selectionBarClass} commitLayerTileCommand={commitLayerTileCommand} compositorRef={compositorRef} dirtyRef={dirtyRef}
-          editIsActive={sourceDocumentEditIsActive} onLoadClose={closeFindSpecks} showToast={showToast} spacePressedRef={canvasInteractionState.spacePressedRef} /></Suspense>
-      ) : null}
+      <FindOverlaysHost barClassName={selectionBarClass} commitLayerTileCommand={commitLayerTileCommand} compositorRef={compositorRef} dirtyRef={dirtyRef}
+        editIsActive={sourceDocumentEditIsActive} hasDocument={Boolean(document)} showToast={showToast} spacePressedRef={canvasInteractionState.spacePressedRef} />
       {changingWords ? <Suspense fallback={null}><ChangeWords onLoadClose={closeChangeWords} showToast={showToast} /></Suspense> : null}
       {document && ((selectionBounds && !stripHoldsSelection) || selectionIsEmpty) && !transformingSelection && !findingSpecks && !changingWords && !cutoutMending
         // Ask puts its menu away during a drag; without this the bar would flash up in its place.

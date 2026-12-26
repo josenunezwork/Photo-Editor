@@ -4,6 +4,7 @@ import { readWish } from '@/lib/command/searchWishes';
 
 import { detectMainSubjectFocus } from './mainSubjectFocus';
 import {
+  buildGifFrameSchedule,
   computeCropRect,
   computeOutputDimensions,
   estimateMovingPictureBytes,
@@ -140,17 +141,58 @@ describe('moving picture search wishes', () => {
   });
 });
 
+describe('buildGifFrameSchedule', () => {
+  it('preserves exact duration and browser-safe delays while thinning slow holds across all movements', () => {
+    for (const duration of [3, 5, 8]) {
+      const targetCs = Math.round(duration * 100);
+      for (const kind of ['slow-zoom', 'before-after', 'built-up'] as const) {
+        const schedule = buildGifFrameSchedule(kind, duration, 3);
+        expect(schedule.length).toBeGreaterThanOrEqual(8);
+        expect(schedule.length).toBeLessThan(duration * 14);
+        expect(schedule.reduce((sum, slot) => sum + slot.delayCs, 0)).toBe(targetCs);
+        for (const slot of schedule) {
+          expect(slot.delayCs).toBeGreaterThanOrEqual(2);
+          expect(slot.phase).toBeGreaterThanOrEqual(0);
+          expect(slot.phase).toBeLessThan(1);
+        }
+      }
+    }
+  });
+
+  it('merges adjacent hold slots without duplicate hold frames across Built up stage counts', () => {
+    for (const duration of [3, 5, 8]) {
+      for (const stages of [2, 3, 10, 16]) {
+        const schedule = buildGifFrameSchedule('built-up', duration, stages);
+        let prevHoldStage = -1;
+        for (const slot of schedule) {
+          const motion = evaluateMotionPhase('built-up', slot.phase, stages);
+          expect(motion.kind).toBe('built-up');
+          if (motion.kind === 'built-up' && motion.fromIndex === motion.toIndex) {
+            expect(motion.fromIndex).not.toBe(prevHoldStage);
+            prevHoldStage = motion.fromIndex;
+          } else {
+            prevHoldStage = -1;
+          }
+        }
+      }
+    }
+  });
+});
+
 describe('estimateMovingPictureBytes', () => {
-  it('scales small MP4s down proportionally and accounts for full-frame slow-zoom GIF size', () => {
+  it('scales small MP4s down proportionally and estimates compact GIFs under 10 MB at 800×800 5 s', () => {
     const tinyMp4 = estimateMovingPictureBytes({ width: 300, height: 200 }, 3, 'mp4', 'slow-zoom');
     const hdMp4 = estimateMovingPictureBytes({ width: 1920, height: 1280 }, 3, 'mp4', 'slow-zoom');
     expect(tinyMp4).toBeLessThan(400_000);
     expect(hdMp4).toBeGreaterThan(5_000_000);
     expect(hdMp4).toBeLessThan(7_000_000);
 
-    const wipeGif = estimateMovingPictureBytes({ width: 800, height: 533 }, 3, 'gif', 'before-after');
-    const zoomGif = estimateMovingPictureBytes({ width: 800, height: 533 }, 3, 'gif', 'slow-zoom');
-    expect(zoomGif).toBeGreaterThan(wipeGif * 4);
-    expect(zoomGif).toBeGreaterThan(14_000_000);
+    const wipeGif = estimateMovingPictureBytes({ width: 800, height: 800 }, 5, 'gif', 'before-after');
+    const builtGif = estimateMovingPictureBytes({ width: 800, height: 800 }, 5, 'gif', 'built-up', 3);
+    const zoomGif = estimateMovingPictureBytes({ width: 800, height: 800 }, 5, 'gif', 'slow-zoom');
+    expect(zoomGif).toBeGreaterThan(wipeGif * 3);
+    expect(builtGif).toBeGreaterThan(wipeGif);
+    expect(zoomGif).toBeGreaterThan(5_000_000);
+    expect(zoomGif).toBeLessThan(10_000_000);
   });
 });

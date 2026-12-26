@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 
 import { THING_PLANE } from '@/lib/segmentation/photoThings';
+import { nameAskAreaThings } from '@/ui/automation/agentRun/creative/partner/area/askAreaThings';
+import { lookForThings, newPhotoThingsProgress } from './photoThingsLook';
 import type { PromptSegmentationRuntime } from './promptSegmentationRuntime';
 import { findSameThing, isSomebody, printMarkedThing } from './sameThingLook';
 
@@ -33,4 +35,49 @@ it('takes bare skin with nothing beside it for somebody, however alike it is, an
   // The like of a clay cup is skin on grey as the cup is: that alone does not make it a hand.
   expect(await Promise.all(found.map(([people, marked]) => findSameThing(finder, people, marked!, frame, never))))
     .toEqual([null, null, { bits, isSure: true }, null, { bits, isSure: true }]);
+});
+
+it('calls a skin-colored non-person object "This thing" instead of "Person or pet" while keeping true people', async () => {
+  // Terracotta-colored object centered in a light scene: close-up tiles look like skin, wider context does not.
+  const clayFrame = {
+    width: THING_PLANE,
+    height: THING_PLANE,
+    rgba: Uint8Array.from({ length: CELLS * 4 }, (_, at) => {
+      const ch = at & 3;
+      if (ch === 3) return 255;
+      return isThing(at >> 2) ? ([185, 120, 95][ch]!) : 220;
+    }),
+  };
+  const decode = async (
+    points: readonly { readonly x: number; readonly y: number }[],
+    read: (index: number, logits: Float32Array, iou: Float32Array) => void,
+  ) => {
+    const logits = Float32Array.from({ length: CELLS }, (_, cell) => (isThing(cell) ? 4 : -4));
+    points.forEach((_, index) => read(index, logits, Float32Array.of(0.95)));
+  };
+  // Close-up tile or isolated-on-grey crop looks like skin; wider crops with background reveal it is not a person.
+  const clayPeople = async (square: Uint8Array) => {
+    let warm = 0;
+    for (let i = 0; i < CELLS; i += 1) if (square[i * 4]! < 200 && square[i * 4]! > 150) warm += 1;
+    const cls = square[0] === 128 || warm / CELLS > 0.4 ? SKIN : NOTHING;
+    return Float32Array.from({ length: CELLS * 6 }, (_, at) => cls[at % 6]!);
+  };
+  const host = (people: (square: Uint8Array) => Promise<Float32Array>) => ({
+    frame: () => clayFrame,
+    decode,
+    people,
+    beside: async <T,>(_picture: typeof clayFrame, work: (d: typeof decode) => Promise<T>) => work(decode),
+  });
+
+  const mugFound = await lookForThings(host(clayPeople), newPhotoThingsProgress());
+  const mugNamed = nameAskAreaThings(mugFound.things);
+  expect(mugNamed.length).toBeGreaterThan(0);
+  expect(mugNamed[0]!.person).toBe(false);
+  expect(mugNamed[0]!.name).toMatch(/^This thing /);
+
+  const personFound = await lookForThings(host(seeing(SKIN).classScores), newPhotoThingsProgress());
+  const personNamed = nameAskAreaThings(personFound.things);
+  expect(personNamed.length).toBeGreaterThan(0);
+  expect(personNamed[0]!.person).toBe(true);
+  expect(personNamed[0]!.name).toMatch(/^Person or pet /);
 });

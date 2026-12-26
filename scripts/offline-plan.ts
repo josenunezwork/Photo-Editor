@@ -78,7 +78,9 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'canvas-extension-lazy/*': background('Ask edits that reach past the canvas edge'),
   'worker-lazy/refinement.worker.js': background('the selection refinement panel'),
   'worker-lazy/quickSelect.worker.js': background('Quick Selection'),
+  'worker-lazy/steady.worker.js': background('Steady Lasso and Keep to the edge'),
   'worker-lazy/findSpecks.worker.js': background('Find Specks'),
+  'worker-lazy/findCables.worker.js': background('Find Cables and Wires'),
   'worker-lazy/cleanPage.worker.js': background('Clean Up a Page'),
   'worker-lazy/lookFromPhotos.worker.js': background('Make a Look from Photos'),
   'worker-lazy/changeWords.worker.js': background('Change Words in Photo'),
@@ -191,6 +193,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'segmentation-lazy/litert-runtime.js': onlineOnce(SEGMENTATION_MODEL),
   // Image math that Methods, marketplace batches and project families import too; it holds no model.
   'segmentation-lazy/segmentation-worker-math.js': background('project Methods, marketplace batches and project families'),
+  'worker-lazy/lab-color.js': background('project Methods, marketplace batches and project families'),
   'segmentation-lazy/objectSegmentation.worker.js': onlineOnce(SEGMENTATION_MODEL),
   'segmentation-lazy/promptSegmentation.worker.js': onlineOnce(SEGMENTATION_MODEL),
   'segmentation-lazy/projectPhotoPrepObject.worker.js': onlineOnce(SEGMENTATION_MODEL),

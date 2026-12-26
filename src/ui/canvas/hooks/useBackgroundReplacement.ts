@@ -159,15 +159,18 @@ export function useBackgroundReplacement({
     if (!source || !bridge) return false;
     const found: Selection[] = [];
     try {
-      await selectSubject('subject', 'replace', false, { action: BACKGROUND_REPLACEMENT_COPY.cutOut, backdrop: null, accept: (_source, subject) => found.push(subject) > 0 });
+      const outcome = await selectSubject('subject', 'replace', false, { action: BACKGROUND_REPLACEMENT_COPY.cutOut, backdrop: null, accept: (_source, subject) => found.push(subject) > 0 });
       const [subject] = found;
-      if (!subject) return false;
+      if (!subject?.bounds) {
+        if (outcome.status !== 'no-op') showToast(SUBJECT_SELECTION_COPY.noSubject, 'info');
+        return false;
+      }
       const { findPhotoMaskTarget } = await import('@/ui/canvas/photoMask');
       const target = findPhotoMaskTarget(source, subject, compositorRef.current, showToast);
       if (!target) return false;
       await target.readyEdges?.();
       const kept = !editIsActive() && useEditorStore.getState().replaceLayerBackground(source, bridge, subject, null, target, BACKGROUND_REPLACEMENT_COPY.cutOut);
-      if (!kept) showToast(SUBJECT_SELECTION_COPY.stale, 'info');
+      showToast(kept ? 'Background hidden with a layer mask.' : SUBJECT_SELECTION_COPY.stale, 'info');
       return kept;
     } catch {
       showToast(SUBJECT_SELECTION_COPY.unavailable, 'error');

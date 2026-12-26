@@ -124,6 +124,7 @@ src/
       spatial/        # review-gated local region drafts, receipts, and provenance
       studio/         # zero-authority Creative Studio parsers and canonical artifact grammar
     badge/           # drawn badges: designs, their words by region, colors and the calmest corner
+    cables/          # finding, snapping, and removing power lines, cables, and wires for Find Cables and Wires
     clipboard/       # clipboard image and text transport helpers
     codes/           # QR codes and barcodes: making them, drawing them, reading them back
     color/           # color math, contrast, harmony, ranges, samplers, tones, picker controls
