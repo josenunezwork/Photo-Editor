@@ -17,7 +17,7 @@ import { ADJUSTMENT_PART_LABEL, boundReasonText } from '@/ui/dialogs/pasteAdjust
 import { Adjustment } from '@/ui/icons/glyphs/correct';
 import { Checkbox, Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBMIT_REASON_CLASS, DIALOG_WIDTH_LG } from '@/ui/primitives/dialogLayout';
-import { ProgressFill } from '@/ui/primitives/ProgressFill';
+import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { projectEditorSession, projectSessionHasUnsavedEdit } from '@/ui/projects/projectEditorSession';
 import { undoProjectGridChange } from '@/ui/projects/projectGridUndo';
 import { useLibraryThumbnail, useSteadyPicture } from '@/ui/projects/useLibraryThumbnailSource';
@@ -100,7 +100,7 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
     && (photoIds ? photoIds.includes(photo.id) : photo.flag !== 'reject')).map(({ photo }) => photo.id)));
   const [left, setLeft] = useState<ReadonlySet<AdjustmentPart>>(new Set());
   const [added, setAdded] = useState<ReadonlySet<CopiedAdjustment>>(new Set());
-  const [run, setRun] = useState<{ readonly abort: AbortController; readonly all: number; readonly done: number; readonly isStopping: boolean } | null>(null);
+  const [run, setRun] = useState<{ readonly abort: AbortController; readonly all: number; readonly done: number; readonly isStopping: boolean; readonly refused: number } | null>(null);
 
   const parts = ADJUSTMENT_PARTS.flatMap((part) => {
     const labels = copied.items.filter(({ bound, node }) => bound === null && adjustmentPartOf(node.type) === part).map(({ label }) => label);
@@ -119,13 +119,13 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
     const abort = new AbortController();
     const at = Date.now();
     const chosen = rows.filter(({ photo }) => ticked.has(photo.id)).map(({ photo }) => photo.id);
-    setRun({ abort, all: chosen.length, done: 0, isStopping: false });
+    setRun({ abort, all: chosen.length, done: 0, isStopping: false, refused: 0 });
     // On the project page the cards change one by one, and the photos passing through the editor stay out of sight.
     const target = { section: 'projects', projectId: project.id } as const;
     await (actions.leaveEditorForProjectHub?.(target) ?? openProjectHub(target));
     try {
       const result = await giveEditToPhotos({ project, photoIds: chosen, items, actions, signal: abort.signal,
-        onDone: (done) => setRun((current) => current && { ...current, done }) });
+        onDone: (done, refused) => setRun((current) => current && { ...current, done, refused }) });
       tellGiven(project, result, { projectId: project.id, createdAt: project.createdAt, at, fromPhotoId, photoName: copied.photoName, items, toldUpTo: at }, actions);
     } catch {
       actions.showToast(COPY.failed, 'error');
@@ -141,7 +141,7 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
       footer={run ? (
         <>
           <span aria-live="polite" className="mr-auto flex min-w-0 flex-1 items-center gap-3 self-center text-[12px] text-secondary">
-            <span className="h-1 w-40 overflow-hidden rounded-full bg-inset"><ProgressFill percent={(100 * run.done) / run.all} /></span>
+            <PhotoArches className="max-w-60" done={run.done} failed={run.refused} total={run.all} />
             {COPY.running(run.done, run.all)}
           </span>
           <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={run.isStopping} onClick={stop} type="button">{run.isStopping ? COPY.stopping : COPY.stop}</button>

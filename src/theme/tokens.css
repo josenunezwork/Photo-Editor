@@ -22,17 +22,20 @@
   --accent-hover: #e5e5ea;
   --accent-muted: #545458;
   --on-accent: #1c1c1e;
-  --ask: #ff7a50;
-  --ask-hover: #ff9674;
-  --ask-muted: #4d2e23;
-  --ask-action: #ff7a50;
-  --ask-action-hover: #ff9674;
-  --on-ask-action: #2a160e;
+  /* The logo's coral (BRAND_CORAL). */
+  --ask: #ff6a5c;
+  --ask-hover: #ff9084;
+  --ask-muted: #4a2622;
+  --ask-action: #ff6a5c;
+  --ask-action-hover: #ff9084;
+  --on-ask-action: #2a110e;
+  /* The logo's door as a small sign (`DoorMark`). */
+  --door: #ff6a5c;
   /* The Ask composer's focus halo and working state only (docs/adr/0221-ask-glow-and-the-ask-composer-surface.md). */
-  --ask-glow: rgba(255, 122, 80, 0.22);
+  --ask-glow: rgba(255, 106, 92, 0.22);
   /* Energy: light shown only while Ask works (docs/adr/0235-draft-adr-energy-light-only-where-ask-is-working-in-the.md). A photo's own tones replace a and b inline. */
-  --energy-a: #ff9674;
-  --energy-b: #ffc27a;
+  --energy-a: #ff9084;
+  --energy-b: #ffbdb4;
   --energy-key: rgba(255, 255, 255, 0.85);
   --energy-track: rgba(255, 255, 255, 0.24);
   --energy-veil: rgba(0, 0, 0, 0.6);
@@ -226,16 +229,18 @@
   --accent-hover: #48484a;
   --accent-muted: #dcdce0;
   --on-accent: #ffffff;
-  --ask: #a63811;
-  --ask-hover: #8f2e0b;
-  --ask-muted: #fbe6dc;
-  --ask-action: #ff7a50;
-  --ask-action-hover: #ff9674;
-  --on-ask-action: #2a160e;
-  --ask-glow: rgba(255, 122, 80, 0.22);
+  --ask: #bb3a2e;
+  --ask-hover: #9d2a1f;
+  --ask-muted: #fbe4e1;
+  --ask-action: #ff6a5c;
+  --ask-action-hover: #ff9084;
+  --on-ask-action: #2a110e;
+  /* As light as 3:1 on the light surfaces allows. */
+  --door: #e6574a;
+  --ask-glow: rgba(255, 106, 92, 0.22);
   /* Chrome tones darken for light panels; the three below sit on the canvas surround, dark in both appearances. */
-  --energy-a: #a63811;
-  --energy-b: #b45309;
+  --energy-a: #bb3a2e;
+  --energy-b: #cf6a5e;
   --energy-key: rgba(255, 255, 255, 0.85);
   --energy-track: rgba(255, 255, 255, 0.24);
   --energy-veil: rgba(0, 0, 0, 0.6);

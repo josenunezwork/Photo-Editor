@@ -32,7 +32,7 @@ there.
 | **1** Top row | The menus. A small picture of your photo: click it to export, or drag it out to a folder or an email. **Ask**. The **Essentials** and **Pro** switch. **Search commands** |
 | **2** Second row | The settings of the tool in your hand. The ones used less wait behind **More** |
 | **3** Left edge | The tools, and below them the two colors you paint with |
-| **4** Tabs above the photo | One for each open photo, up to 24. A dot means it has changes you have not saved. **Projects**, at their left, goes to your library |
+| **4** Tabs above the photo | One for each open photo, up to 24. A small coral mark means it has changes you have not saved. **Projects**, at their left, goes to your library |
 | **5** Bottom right of the photo | A bell with the last messages, a small map of the photo, zoom, **Fit**, **100%**, before and after, and guides |
 | **6** Right edge | The panels: **Layers**, **Adjust**, **History** and **Color**, and more in Pro. Drag the line beside them to make them wider |
 | **7** Bottom row | Left: whether the photo is saved. Middle: what the tool does next; the **?** beside it shows everything else it can do. Right: the size of the photo and the zoom |

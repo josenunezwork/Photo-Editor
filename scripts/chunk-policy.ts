@@ -921,6 +921,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/ui/primitives/RadioGroup.tsx',
   'src/ui/primitives/askGlyphs.tsx',
   'src/ui/primitives/askStatusGlyphs.tsx',
+  'src/ui/primitives/svgLoops.ts',
   // Check Consistency hands its fix to Ask through this store.
   'src/lib/shell/askSetFixRequest.ts',
 ] as const);
