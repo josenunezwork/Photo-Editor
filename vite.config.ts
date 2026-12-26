@@ -346,6 +346,7 @@ function hostedArtifactPostBuild() {
         automationPanel: emittedFiles(resolve(dist, 'automation-panel-lazy')),
         clearHistory: emittedFiles(resolve(dist, 'clear-history-lazy')),
         projectPhotoConflict: emittedFiles(resolve(dist, 'project-photo-conflict-lazy')),
+        blobAiMark: emittedFiles(resolve(dist, 'blob-ai-mark-lazy')),
         textFormat: emittedFiles(resolve(dist, 'text-format-lazy')),
         colorComparison: emittedFiles(resolve(dist, 'color-comparison-lazy')),
         libraryOrganization: emittedFiles(resolve(dist, 'library-organization-lazy')),
@@ -1013,6 +1014,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ] as const).map(path => ({ chunk: 'history-recipe-recorder' as const, match: 'exact' as const, path })),
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/open.ts' },
+  { chunk: 'file-ai-mark', match: 'exact', path: 'src/lib/export/fileAiMark.ts' },
+  { chunk: 'blob-ai-mark', match: 'exact', path: 'src/lib/export/blobAiMark.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/density.ts' },
   { chunk: 'image-open', match: 'exact', path: 'src/lib/image/srgbSource.ts' },
   { chunk: 'composite-export', match: 'exact', path: 'src/ui/canvas/hooks/compositeExportActions.ts' },
@@ -1150,6 +1153,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshop.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopEmbeddedSourceEnvelope.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopEmbeddedSources.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopAiMark.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopAdjustmentImport.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextImportFidelity.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextExport.ts' },
@@ -1452,6 +1456,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // w-precachetrim: read only by the batch export review; unpinned they shared an install-precached chunk.
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNameTemplate.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/export/folderConflictWriter.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/projectFileAiMark.ts' },
   // Saved-look subject resolution uses the SAM adapter and raster on demand; keeping them in project-method
   // prevents Ask's agent-image-task chunk from statically pulling project-method and brand-mark code.
   { chunk: 'project-method', match: 'exact', path: 'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts' },

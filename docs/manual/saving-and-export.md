@@ -47,7 +47,7 @@ steps you can undo.
 4. Press the large button at the bottom right. It names the format and the size of the file.
 
 When AI painted a part of the picture, the file says so in the entry that Google and shops read, without your name or your words;
-the switch in the window turns that off.
+the same switch in Export, Export Photos and Export Layered File turns that off, and a marked file keeps its entry when opened again.
 
 ### Which format
 

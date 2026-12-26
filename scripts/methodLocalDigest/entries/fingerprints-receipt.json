@@ -1,15 +1,16 @@
 {
-  "base": "a7c9a5df64d851f4bf771789f02388f4d9bc002487ec091b9ffdf03dae0bdf7c",
-  "result": "5439fd44719adaaed97d31528a2169729e1ee4a024d4e7542162c7f0b81483b0",
+  "base": "5439fd44719adaaed97d31528a2169729e1ee4a024d4e7542162c7f0b81483b0",
+  "result": "3ac55f89a9b891ca4f86b2508c3c4f9625208887e0514137ebbf1f9de1caff58",
   "declarations": [
     {
-      "lane": "mb-u5-newname",
+      "lane": "neon6",
       "files": [
-        "scripts/catalogue/methodRun.ts",
-        "src/lib/automation/generalImage/methodOutputs.ts"
+        "src/lib/export/metadata.ts",
+        "src/lib/image/open.ts",
+        "src/lib/library/projectDocuments.ts"
       ],
       "kind": "equivalent",
-      "reason": "Only the file name of the editable result changes, from result.gimpshop to result.gates. encodeLocalMethodOutputs before and after the change was run on five synthetic photos (1x9 to 800x600): the PNG and the editable file have the same bytes and SHA-256 each time. methodRun.ts reads the journal of an earlier run under either ending, so a finished photo of a run from before is kept and not made again (methodContinue.test.ts); no pixel, matte or hold is decided there."
+      "reason": "Reading and carrying IPTC Digital Source Type XMP AI-mark metadata does not alter any saved Look's rendered pixels, mattes, tones, or holds."
     }
   ]
 }

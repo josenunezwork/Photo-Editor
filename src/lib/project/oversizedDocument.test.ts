@@ -2,6 +2,7 @@ import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { aiMadeIn } from '@/lib/layer/aiMade';
 import { createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
@@ -164,6 +165,17 @@ describe('planOversizedDocument for OpenRaster', () => {
     const plan = await planOversizedDocument(file(await ora(), 'shelf.ora'), 'openraster', { ...roomy, totalBytes: 8_000 });
     expect(plan.document.name).toBe('shelf copy');
     expect(outcomes(plan).sort()).toEqual(['full 1', 'reduced 2']);
+  });
+
+  it('preserves the AI mark when opening a marked OpenRaster archive', async () => {
+    const marked = (await createOpenRasterArchive({
+      document: createDocument({ name: 'Shelf', width: SIDE, height: SIDE, layers: [raster('a'), raster('b', { aiMade: 'part' })] }),
+      encodePng: (pixels) => Promise.resolve(encodeRgba8Png(pixels)),
+      readLayerPixels: (layer) => noise(layer.id),
+      readMergedPixels: () => noise('merged'),
+    })).archive;
+    const plan = await planOversizedDocument(file(marked, 'marked.ora'), 'openraster', roomy);
+    expect(aiMadeIn(plan.document)).toBe('part');
   });
 
   it('refuses unsafe paths, as the normal open does', async () => {

@@ -1095,6 +1095,61 @@ describe('useDocumentLifecycle Smart Object commit', () => {
       useEditorStore.setState({ resourceBridge: null });
     }
   });
+
+  it('carries the AI mark between a Smart Object and its contents in both directions and reverts it on Undo', async () => {
+    resetTabAndEditorStores();
+    const target = createRasterLayer({ name: 'Product', width: 8, height: 8 });
+    target.smartObject = { version: 1, name: 'Product' };
+    const parent = { ...createBlankDocument(8, 8, 'Parent'), layers: [target], activeLayerId: target.id };
+    const photoLayer = createRasterLayer({ name: 'Photo', width: 8, height: 8 });
+    const paintedLayer = createRasterLayer({ name: 'AI Patch', width: 8, height: 8, aiMade: 'part' });
+    const child = { ...createBlankDocument(8, 8, 'Contents'), layers: [photoLayer, paintedLayer], activeLayerId: paintedLayer.id };
+    const originalPixels = new Uint8Array(8 * 8 * 4).fill(50);
+    const childPixels = new Uint8Array(8 * 8 * 4).fill(120);
+    const pixels = new Map([[target.id, originalPixels]]);
+    const bridge = {
+      copyLayer: vi.fn((from: string, to: string) => { pixels.set(to, pixels.get(from)!.slice()); }),
+      applyImage: vi.fn((id: string, _kind: string, _w: number, _h: number, rgba: Uint8Array) => { pixels.set(id, rgba.slice()); }),
+      restoreLayer: vi.fn((from: string, to: string) => { pixels.set(to, pixels.get(from)!.slice()); }),
+      readLayerPixels: vi.fn(() => ({ width: 8, height: 8, data: childPixels.slice() })),
+      installLayerPixelsChecked: vi.fn(() => true),
+      disposeLayer: vi.fn(),
+      disposeBackup: vi.fn(),
+    } satisfies Partial<LayerResourceBridge>;
+    const ports = lifecyclePorts(parent, vi.fn());
+    ports.compositorRef.current = {
+      invalidate: vi.fn(),
+      readCompositePixelsSrgb: vi.fn(() => ({ width: 8, height: 8, data: childPixels })),
+      captureLayerHistoryResourceProof: vi.fn(() => () => true),
+    } as never;
+
+    useEditorStore.getState().setDocument(parent);
+    const parentTab = sessionTab('parent', useEditorStore.getState().captureDocumentSession());
+    useEditorStore.getState().setDocument(child, { dirty: true });
+    const childSession = useEditorStore.getState().captureDocumentSession();
+    const link = {
+      parentTabId: parentTab.id, parentDocumentId: parent.id, layerId: target.id, layerName: target.name,
+      parentSourceMatches: () => true,
+    };
+    useDocumentTabsStore.getState().publish([parentTab, { ...sessionTab('child', childSession), smartObjectEdit: link }], 'child');
+    useEditorStore.setState({ resourceBridge: bridge as unknown as LayerResourceBridge });
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    try {
+      await result.current.commitSmartObjectContents();
+      expect(useEditorStore.getState().document?.layers.find(l => l.id === target.id)?.aiMade).toBe('part');
+      // Reopening Edit Contents carries the parent Smart Object's mark back into the contents tab.
+      await result.current.editSmartObjectContents(target.id);
+      expect(useEditorStore.getState().document?.layers[0]?.aiMade).toBe('part');
+      await result.current.switchDocumentTab('parent');
+      // Undo restores both pixels and the absent AI mark in one step.
+      useEditorStore.getState().undo();
+      expect(useEditorStore.getState().document?.layers.find(l => l.id === target.id)?.aiMade).toBeUndefined();
+      expect(pixels.get(target.id)).toEqual(originalPixels);
+    } finally {
+      resetTabAndEditorStores();
+      useEditorStore.setState({ resourceBridge: null });
+    }
+  });
 });
 
 describe('useDocumentLifecycle close ordering', () => {

@@ -289,7 +289,7 @@ async function readRasterSnapshot(
     // The pixels are copied out; a full-size bitmap left open is held until collection, per photo.
     closeDecodedBitmap(opened.bitmap);
   }
-  const layer = createRasterLayer({ name: title, width: opened.width, height: opened.height });
+  const layer = createRasterLayer({ name: title, width: opened.width, height: opened.height, aiMade: opened.aiMade });
   const document = createDocument({ name: title, width: opened.width, height: opened.height, layers: [layer], activeLayerId: layer.id });
 
   return {
