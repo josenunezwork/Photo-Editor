@@ -4,7 +4,7 @@ import { concatenateBytes as concatenate } from '@/lib/bytes';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
 import type { PixelBuffer } from './exportFormats';
-import type { NormalizedExportMetadata } from './metadata';
+import { exportMetadataXmp, type NormalizedExportMetadata } from './metadata';
 import {
   pdfBoxEntryV1,
   pdfCropMarkOperatorsV1,
@@ -314,6 +314,9 @@ export async function encodePdfPages(
   const profileBytes = options.colorProfile && options.colorProfile.byteLength > 0 ? options.colorProfile : null;
   const profileStream = profileBytes ? await encodeLosslessStream(profileBytes, compressor) : null;
   const profileObjectNumber = profileStream ? nextObjectNumber++ : null;
+  // The information dictionary has no field for the AI mark: with one, the same facts also stand in an XMP packet.
+  const xmp = options.metadata?.aiMade ? textEncoder.encode(exportMetadataXmp(options.metadata)) : null;
+  const xmpObjectNumber = xmp ? nextObjectNumber++ : null;
 
   // An ICCBased colour space is a direct array whose only indirect member is the
   // profile stream, so no extra object is needed to name it.
@@ -327,7 +330,7 @@ export async function encodePdfPages(
   const kidsRefs = preparedPages.map((page) => page.pageObjectNumber.toString() + ' 0 R').join(' ');
 
   const objects: Uint8Array[] = [
-    indirectObject(1, [ascii('<< /Type /Catalog /Pages 2 0 R >>')]),
+    indirectObject(1, [ascii('<< /Type /Catalog /Pages 2 0 R' + (xmpObjectNumber ? ' /Metadata ' + xmpObjectNumber.toString() + ' 0 R' : '') + ' >>')]),
     indirectObject(2, [ascii('<< /Type /Pages /Kids [' + kidsRefs + '] /Count ' + preparedPages.length.toString() + ' >>')]),
   ];
 
@@ -396,6 +399,10 @@ export async function encodePdfPages(
 
   if (profileStream && profileObjectNumber) {
     objects.push(streamObject(profileObjectNumber, '/N 3' + profileStream.filterEntry, profileStream.bytes));
+  }
+
+  if (xmp && xmpObjectNumber) {
+    objects.push(streamObject(xmpObjectNumber, '/Type /Metadata /Subtype /XML', xmp));
   }
 
   const infoDictionary = options.metadata ? pdfInfoDictionary(options.metadata) : null;

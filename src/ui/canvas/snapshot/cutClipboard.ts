@@ -61,7 +61,7 @@ export async function copyLayerPixelsForCut({ compositor, document, layer, reque
       const { scale } = checkedClipboardImageTargetDimensions(pixels.width, pixels.height, requestedScale);
       const blob = await encodePixelsToBlob(pixels, { format: 'png', scale }, true);
       if (!stillCurrent()) throw new ImageCopyRefusal(CLIPBOARD_CUT_COPY.changedBefore);
-      return { blob, scale, region: scale === 1 ? copiedRegionOf(document, clipboardRegion) : null };
+      return { blob, scale, region: scale === 1 ? copiedRegionOf(document, clipboardRegion, layer.aiMade) : null };
     };
     const prepared = prepare();
     await writeImageToClipboard(prepared);

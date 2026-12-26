@@ -8,6 +8,7 @@ import {
   type SyncEngineSnapshots,
   type SyncEngineStore,
 } from '@/lib/hosted/syncEngine';
+import { MAX_REMOTE_DOCUMENTS } from '@/lib/hosted/projectSync';
 import type {
   BeginProjectBackupWriteV2,
   DeleteProjectBackupV2,
@@ -25,7 +26,7 @@ import type {
 } from '@/lib/library/projectDocuments';
 import type { SyncArchiveSnapshot } from '@/lib/library/syncArchive';
 import { SyncArchiveTooLargeError } from '@/lib/library/syncArchive';
-import { syncArchiveTooLargeErrorText } from '@/lib/hosted/syncErrorCopy';
+import { syncArchiveTooLargeErrorText, syncTooManyPhotosErrorText } from '@/lib/hosted/syncErrorCopy';
 import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
 import {
   adoptRemoteProjectIfCurrentV1,
@@ -1314,6 +1315,26 @@ describe('createSyncEngine — backupNow', () => {
     expect(calls.begin).toEqual([]);
     expect(calls.upload).toEqual([]);
     expect(last(state.metaUpdates)?.[1]).toMatchObject({ lastError: '“huge.png” is too large to back up.' });
+  });
+
+  it.each([false, true])('says a project has more photos than the service takes and sends nothing (older copy: %s)', async (hasOlderCopy) => {
+    const documents = Array.from({ length: MAX_REMOTE_DOCUMENTS + 1 }, (_, index) => snapshotRef(`d${index}`));
+    const local = makeProject({ id: 'p1', sync: enabledSync({ remoteRev: hasOlderCopy ? 1 : null }), documents });
+    const { engine, state, calls } = createHarness({
+      projects: [local],
+      rows: hasOlderCopy ? [makeRow({ id: 'p1', updatedAtMs: 1_900, documents: [remoteDoc('d0')] })] : [],
+    });
+
+    await engine.backupNow('p1');
+
+    expect(calls.fetch).toEqual(['p1']);
+    expect([calls.begin, calls.upload, calls.upsert]).toEqual([[], [], []]);
+    expect(last(state.metaUpdates)?.[1]).toMatchObject({
+      enabled: true,
+      lastError: syncTooManyPhotosErrorText(documents.length, MAX_REMOTE_DOCUMENTS, hasOlderCopy),
+    });
+    expect(engine.backupRefusal?.(local)).toBe(syncTooManyPhotosErrorText(documents.length, MAX_REMOTE_DOCUMENTS, false));
+    expect(engine.backupRefusal?.({ ...local, documents: documents.slice(1) })).toBeNull();
   });
 
   it('keeps unknown archive encoding failures generic', async () => {

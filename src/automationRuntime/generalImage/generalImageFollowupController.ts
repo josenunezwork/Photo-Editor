@@ -1,3 +1,4 @@
+import { hasAiMadePixels } from '@/lib/automation/generalImage/aiMadePixels';
 import { hasCompositeProductPreview } from '@/lib/automation/generalImage/compositeProductProtection';
 import { canSteerProgramStrength } from '@/lib/automation/generalImage/layerProgramSteering';
 import { carryNotAddressed } from '@/lib/automation/generalImage/goalCoverage';
@@ -656,6 +657,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
           pixels: overlay ?? output,
           form: overlay ? 'overlay' : 'replacement',
           name: request,
+          ...([...chainSteps, step].some(entry => hasAiMadePixels(entry.candidate.pixels)) ? { aiMade: true as const } : {}),
           ...(stepAreaEdit
             ? { areaEdit: true, canonicalRegionKey: step.canonicalRegionKey ?? original.canonicalRegionKey ?? null }
             : directWholePhotoClick !== null

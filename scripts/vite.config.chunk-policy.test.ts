@@ -1137,6 +1137,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/automationRuntime/generalImage/layerBlameAblation.ts': ['agent-image-program', 'agent-image-task'],
   'src/automationRuntime/generalImage/layerProgramFindings.ts': ['agent-image-program', 'agent-image-task'],
   'src/automationRuntime/generalImage/layerProgramFlow.ts': ['agent-image-program', 'agent-image-task'],
+  'src/automationRuntime/generalImage/modelPaintedLayers.ts': ['agent-image-program', 'agent-image-task'],
   'src/automationRuntime/generalImage/paidPatchCache.ts': ['agent-image-program', 'agent-image-task'],
   'src/automationRuntime/generalImage/plannerGenerativeAdmission.ts': ['agent-image-program', 'agent-image-task'],
   'src/automationRuntime/generalImage/removalLeftStanding.ts': ['agent-image-program', 'agent-image-task'],
@@ -2078,6 +2079,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportFlowSettings.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportDialog.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportMetadataSection.tsx' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportAiMark.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportScopeFallback.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportPreviewToolbar.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportPreviewViewport.tsx' },
@@ -3029,6 +3031,7 @@ describe('the chunks Ask imports do not import Ask back', () => {
       ['agent-provider', ['agent-run', 'agent-project']],
       ['agent-project', ['agent-run', 'agent-ask-rules']],
       ['agent-ask-rules', ['agent-run']],
+      ['segmentation-worker-math', ['agent-preparation-shared', 'agent-set-pixels']],
     ] as const) {
       const sources = files.filter(path => chunkOf(path) === chunk && !UNSHIPPED.includes(path));
       expect(sources.length, chunk).toBeGreaterThan(10);

@@ -3,6 +3,7 @@ import { layerDocumentBounds } from '@/lib/layer/layerTransform';
 import type { Document } from '@/model/Document';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
 import type { PromptThing } from '@/ui/canvas/segmentation-lazy/promptSegmentationProtocol';
+import type { AskAreaPhotoRevision } from './askAreaPhotoRead';
 import { askAreaPickSampleKey, askAreaSelectorEnvironment } from './askAreaSegmentation';
 import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
 import { expectAskAreaThings, getAskAreaThings, nameAskAreaThings, setAskAreaThings } from './askAreaThings';
@@ -20,7 +21,7 @@ const REST_MS = { opened: 500, edited: 1_500, pressed: 700 } as const;
  * model is already here (it never downloads and never asks), never while a button is held or the photo is scrolled.
  * An interrupted look goes on where it stopped. `photo` is null while there is nothing to look at.
  */
-export function useAskAreaThingsLook(photo: Pick<Document, 'id' | 'revision' | 'width' | 'height' | 'layers'> | null, read: () => PixelBuffer | null): void {
+export function useAskAreaThingsLook(photo: Pick<Document, 'id' | 'revision' | 'width' | 'height' | 'layers'> | null, read: (photo: AskAreaPhotoRevision) => Promise<PixelBuffer | null>): void {
   const readRef = useRef(read), photoRef = useRef(photo);
   readRef.current = read;
   photoRef.current = photo;
@@ -38,7 +39,7 @@ export function useAskAreaThingsLook(photo: Pick<Document, 'id' | 'revision' | '
       if (!encoded) {
         const { warmAskObjectSelector } = await import('@/ui/canvas/segmentation-lazy/askObjectSelector');
         if (signal.aborted) return false;
-        encoded = await warmAskObjectSelector({ sampleKey, read: () => readRef.current(), signal });
+        encoded = await warmAskObjectSelector({ sampleKey, read: () => readRef.current({ documentId: id, revision }), signal });
         if (!encoded) return true;
       }
       const { promptSegmentationClient } = await import('@/ui/canvas/segmentation-lazy/promptSegmentationClient');

@@ -114,6 +114,28 @@ export function ensureFeatheredAreaMask(
   return clamped;
 }
 
+/** Bilinear enlargement with half-pixel centres (the same sampling the quick pick uses). */
+export function enlargeMask(src: Float32Array, srcW: number, srcH: number, dstW: number, dstH: number): Float32Array {
+  if (srcW === dstW && srcH === dstH) return src;
+  const out = new Float32Array(dstW * dstH);
+  const scaleX = srcW / dstW, scaleY = srcH / dstH;
+  for (let y = 0; y < dstH; y += 1) {
+    const gy = Math.max(0, Math.min(srcH - 1, (y + 0.5) * scaleY - 0.5));
+    const y0 = Math.floor(gy), y1 = Math.min(srcH - 1, y0 + 1), fy = gy - y0;
+    const row0 = y0 * srcW, row1 = y1 * srcW, dstRow = y * dstW;
+    for (let x = 0; x < dstW; x += 1) {
+      const gx = Math.max(0, Math.min(srcW - 1, (x + 0.5) * scaleX - 0.5));
+      const x0 = Math.floor(gx), x1 = Math.min(srcW - 1, x0 + 1);
+      const v00 = src[row0 + x0]!, v01 = src[row0 + x1]!, v10 = src[row1 + x0]!, v11 = src[row1 + x1]!;
+      if (v00 === 0 && v01 === 0 && v10 === 0 && v11 === 0) continue;
+      const fx = gx - x0;
+      const top = v00 + (v01 - v00) * fx, bottom = v10 + (v11 - v10) * fx;
+      out[dstRow + x] = top + (bottom - top) * fy;
+    }
+  }
+  return out;
+}
+
 /**
  * Distance, in mask pixels, from every pixel to the area's half-weight edge (0 on the pixels touching it), by a
  * two-pass chamfer transform. Pixels with no edge in the picture read as a large number. Ask's canvas outline paints

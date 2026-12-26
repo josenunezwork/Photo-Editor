@@ -41,7 +41,7 @@ describe('the outline of a marked object', () => {
     const readAt = vi.fn((maxEdge: number) => ({ width: 3000, height: 2000, data: new Uint8Array(3000 * 2000 * 4), maxEdge }));
     const result = await selectAskObject({
       sampleKey: 'photo:large', read: () => ({ width: 8, height: 4, data: new Uint8Array(128) }), readAt, docWidth: 3000, docHeight: 2000,
-      points: [{ x: 600, y: 600 }], mode: 'click', signal: new AbortController().signal, feather: mask => mask, featherRadiusPx: 12,
+      points: [{ x: 600, y: 600 }], mode: 'click', signal: new AbortController().signal, featherRadiusPx: 12,
       client: boxClient({ x0: 100, y0: 100, x1: 400, y1: 300 }),
     });
     expect(result.ok).toBe(true);

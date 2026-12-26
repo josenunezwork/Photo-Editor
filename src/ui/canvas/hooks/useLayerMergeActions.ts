@@ -17,6 +17,7 @@ import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActi
  */
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 
+import { aiMadeIn } from '@/lib/layer/aiMade';
 import type { LayerPhotographicMergeActions, LayerPhotographicMergeBinding, LayerPhotographicMergeOutcome, LayerPhotographicMergeRequest } from '@/lib/layer/layerPhotographicMergeContract';
 import { layerMergeDownLockReason, mergedNameFor, mergeDownDone, mergeDownMayLookDifferent } from '@/lib/layer/layerMerge';
 import { layerMergeSetDone, layerMergeSetMeta, layersWithStamp, unlockedCopy, layersAfterMergeSet, type LayerMergeSetKind } from '@/lib/layer/layerMergeSet';
@@ -362,6 +363,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           name: 'Background',
           width: currentDocument.width,
           height: currentDocument.height,
+          aiMade: aiMadeIn(currentDocument),
         });
         compositor.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data);
         const after = replaceLayers({ ...currentDocument, selection: null }, [layer], layer.id);
@@ -413,6 +415,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           name: summary.layerName,
           width: currentDocument.width,
           height: currentDocument.height,
+          aiMade: aiMadeIn(currentDocument),
         });
         compositor.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data);
 
@@ -532,6 +535,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           height: currentDocument.height,
           parentId: lower.parentId,
           clipToBelow: lower.clipToBelow,
+          aiMade: aiMadeIn(previewDocument),
           ...(inheritedLayer
             ? {
                 blendMode: inheritedLayer.blendMode === 'pass-through' ? 'normal' : inheritedLayer.blendMode,
@@ -595,7 +599,8 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       compositor,
       plan.readTarget,
       (pixels) => {
-        const layer = createRasterLayer({ ...plan.merged, ...(keep ? { name: plan.merged.name.replace(/ merged$/, '') + ' stamped' } : {}), width: currentDocument.width, height: currentDocument.height });
+        const layer = createRasterLayer({ ...plan.merged, ...(keep ? { name: plan.merged.name.replace(/ merged$/, '') + ' stamped' } : {}), width: currentDocument.width, height: currentDocument.height,
+          aiMade: aiMadeIn(plan.readTarget) });
         compositor.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data);
         const after = replaceLayers(currentDocument, keep ? layersWithStamp(currentDocument, roots, layer) : layersAfterMergeSet(currentDocument, plan, layer), layer.id);
         const looksDifferent = !keep && plan.mayLookDifferent && compositesDiffer(compositor, currentDocument, after);

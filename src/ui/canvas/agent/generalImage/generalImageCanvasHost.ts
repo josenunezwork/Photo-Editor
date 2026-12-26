@@ -82,6 +82,7 @@ import type {
 } from '@/lib/automation/generalImage/types';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
+import { aiMadeIn } from '@/lib/layer/aiMade';
 import { createAdjustmentNode, hasOp } from '@/engine/ops/registry';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
@@ -675,6 +676,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     return issued.sourceKey;
   };
   const layersForPlan = (
+    target: Document,
     plan: GeneralImageCompositionPlan,
     source: GeneralImageAsset,
     region: GeneralImageRegionResource,
@@ -687,7 +689,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     const cutout = (name: string, transform?: Readonly<{ x: number; y: number; scale: number; rotation: number }>): CompositionLayer => {
       const layer = createRasterLayer({
         name: sanitizeFileName(name.trim() || 'Object cutout'), width: source.width, height: source.height,
-        hasMask: true, ...(transform ? {
+        hasMask: true, aiMade: aiMadeIn(target), ...(transform ? {
           offset: { x: transform.x, y: transform.y },
           rotation: transform.rotation,
           sourceSize: { w: source.width, h: source.height },
@@ -1448,7 +1450,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
     },
     deferCanonicalRegion,
     // ── 5. Full-Resolution Candidate Publication ──────────────────────────────
-    publish: async ({ binding, pixels, name, form, upscaleKeep, frameKeep, canonicalRegionKey, areaEdit, wholePhotoScope, localProgramKeep, onUndo, signal }: Parameters<GeneralImageCanvasPort['publish']>[0],
+    publish: async ({ binding, pixels, name, form, aiMade, upscaleKeep, frameKeep, canonicalRegionKey, areaEdit, wholePhotoScope, localProgramKeep, onUndo, signal }: Parameters<GeneralImageCanvasPort['publish']>[0],
       mutation?: Parameters<GeneralImageCanvasPort['publish']>[1]): Promise<GeneralImagePublication> => {
       if (!generalImageSignalIsLive(signal) || !generalImagePixelsAreAdmissible(pixels)) {
         return Object.freeze({ status: signal.aborted ? 'cancelled' as const : 'invalid' as const });
@@ -2057,6 +2059,9 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
           width: layerWidth,
           height: layerHeight,
           offset: layerOffset,
+          // A whole new picture stands for the layers it hides, so it goes on saying what they said.
+          aiMade: (programPublication ? programPublication.baseAiMade : aiMade) ? 'part'
+            : publishedForm === 'replacement' ? aiMadeIn(target) : undefined,
         });
         const maskedToneNode = maskedTone && mapCreativeAssignmentTreatmentV1(
           { kind: 'exposure', exposureMilliEv: maskedTone.exposureMilliEv }, `${rasterLayer.id}-exposure`,
@@ -2180,6 +2185,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
                   width: raster.width, height: raster.height,
                   offset: { x: x + programOffset.x, y: y + programOffset.y },
                   ...(erase ? { blendMode: 'erase' as const } : {}),
+                  ...(item.aiMade ? { aiMade: 'all' as const } : {}),
                 }),
                 pixels: raster.data, mask: null,
               });
@@ -2523,7 +2529,7 @@ export function createGeneralImageCanvasPort(environment: GeneralImageCanvasEnvi
         }
         if (!generalImageSignalIsLive(signal)) return null;
         if (resolvedCanonicalRegionKey === null && resolvedWholePhotoScope === null) return null;
-        const layers = layersForPlan(stagedPlan, stagedSource, region, protectionMask);
+        const layers = layersForPlan(target, stagedPlan, stagedSource, region, protectionMask);
         if (!layers || !generalImageSignalIsLive(signal)) return null;
         if (stagedPlan.kind === 'text-behind-subject' && layers[0]?.pixels) {
           const refusal = textVisibility(layers[0].pixels, suppliedPixels, region, protectionMask);

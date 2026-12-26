@@ -62,6 +62,8 @@ export interface GeneralImageMaskedPatchStep {
   readonly excludeDetailMask?: Uint8Array;
   readonly frameExteriorOnly?: true;
   readonly nativeProtection?: (roi: PixelRect, size: Size) => Uint8Array | null;
+  /** A trained image model painted this patch, so the layer Keep writes it into says so (`Layer.aiMade`). */
+  readonly aiMade?: true;
 }
 
 export interface GeneralImageRetainedMaskedAdjustment {

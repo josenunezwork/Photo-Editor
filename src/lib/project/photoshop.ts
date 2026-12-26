@@ -27,6 +27,8 @@ import {
   checkedRgba8BufferByteLength,
   validateProjectDimension,
 } from '@/lib/dimensions';
+import { exportMetadataXmp, fileMetadata } from '@/lib/export/metadata';
+import { exportAiMark } from '@/lib/layer/aiMark';
 import { errorMessage } from '@/lib/platform/errors';
 import {
   MAX_EMBEDDED_ICC_PROFILE_BYTES,
@@ -1093,6 +1095,7 @@ export function createPhotoshopDocument({
   const activeNumericId = document.activeLayerId && context.exportedLayerIds.has(document.activeLayerId)
     ? numericIdByLayerId.get(document.activeLayerId)
     : undefined;
+  const aiMark = fileMetadata(undefined, exportAiMark(document));
   const psd: Psd = {
     bitsPerChannel: 8,
     channels: 3,
@@ -1124,6 +1127,7 @@ export function createPhotoshopDocument({
         readerName: APP_NAME,
         writerName: APP_NAME,
       },
+      xmpMetadata: aiMark ? exportMetadataXmp(aiMark) : undefined,
     },
     width,
   };

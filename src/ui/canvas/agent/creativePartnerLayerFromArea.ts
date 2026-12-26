@@ -132,7 +132,7 @@ export function commitLayerFromAreaKeepV1(input: Readonly<{
   const { width, height } = document;
   // Pointwise effects (Ask's kept whole-photo look lives on the photo layer) are copied so the new layer renders as
   // the pixels under it did; spatial ones were refused above.
-  const layer: Layer = { ...createRasterLayer({ name: CREATIVE_ASSIGNMENT_NEW_LAYER_NAMES_V1[cut ? 'lift' : 'copy'], width, height }),
+  const layer: Layer = { ...createRasterLayer({ name: CREATIVE_ASSIGNMENT_NEW_LAYER_NAMES_V1[cut ? 'lift' : 'copy'], width, height, aiMade: base.aiMade }),
     effects: structuredClone(base.effects).map(effect => ({ ...effect, id: createId('effect') })) };
   const layers = [document.layers[0]!, layer, ...document.layers.slice(1)];
   const after: Document = { ...document, layers, activeLayerId: layer.id };

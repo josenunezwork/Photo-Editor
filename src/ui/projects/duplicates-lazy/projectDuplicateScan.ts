@@ -51,13 +51,11 @@ async function thumbnailSignature(ref: LibraryDocumentRef, record: StoredDocumen
   });
   try {
     signal.throwIfAborted();
-    const canvas = document.createElement('canvas');
-    canvas.width = SIGNATURE_INPUT_EDGE;
-    canvas.height = SIGNATURE_INPUT_EDGE;
-    const context = canvas.getContext('2d', { willReadFrequently: true });
+    // Never a <canvas> of the page: on a Mac the first one made for reading can stop the window for seconds.
+    const context = new OffscreenCanvas(SIGNATURE_INPUT_EDGE, SIGNATURE_INPUT_EDGE).getContext('2d', { willReadFrequently: true });
     if (!context) return null;
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const signature = duplicateSignature(context.getImageData(0, 0, canvas.width, canvas.height));
+    context.drawImage(bitmap, 0, 0, SIGNATURE_INPUT_EDGE, SIGNATURE_INPUT_EDGE);
+    const signature = duplicateSignature(context.getImageData(0, 0, SIGNATURE_INPUT_EDGE, SIGNATURE_INPUT_EDGE));
     if (!signatures.has(value) && signatures.size >= MAX_CACHED_SIGNATURES) signatures.delete(signatures.keys().next().value!);
     signatures.set(value, signature);
     return signature;
