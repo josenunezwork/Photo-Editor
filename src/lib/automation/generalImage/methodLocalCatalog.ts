@@ -245,6 +245,8 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'src/lib/automation/generalImage/framingRaster.ts',
   'src/lib/automation/generalImage/layerProgramAdjustments.ts',
   'src/lib/automation/generalImage/cpuAdjustmentOps.ts', // which operations the CPU path refuses instead of drawing
+  'src/engine/ops/areaLevels.ts',
+  'src/engine/ops/areaLightness.ts',
   'src/engine/ops/edgeSafeDetail.ts',
   'src/lib/automation/generalImage/nativeMaskReplay.ts',
   'src/lib/automation/generalImage/nativeRoiExecution.ts',

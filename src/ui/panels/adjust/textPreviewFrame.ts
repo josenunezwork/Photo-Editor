@@ -12,14 +12,14 @@ import { shownActiveLayer, withLayer, type StylePresetPreviewFrame } from './sty
  * Text is drawn from stored pixels, so the restyled words need pixels of their own. They go to a stand-in layer with a
  * fresh id: writing them to the real layer would change the photo itself.
  */
-export function textLayerPreviewFrame(change: (layer: Layer, layers: readonly Layer[], growsWithText: boolean) => Layer): StylePresetPreviewFrame | null {
+export function textLayerPreviewFrame(change: (layer: Layer) => Layer): StylePresetPreviewFrame | null {
   const target = shownActiveLayer();
   const bridge = useEditorStore.getState().resourceBridge;
   if (!target?.layer.text || target.layer.locked || !bridge) return null;
   const { layer, source } = target;
-  const changed = layerWithReadableRefit(layer, change(layer, source.layers, true));
+  const changed = layerWithReadableRefit(layer, change(layer));
   if (!changed.text) return null;
-  const plan = planPointTextLayerV1(changed, changed.text, source.layers);
+  const plan = planPointTextLayerV1(changed, changed.text);
   if (plan.kind === 'refused') return null;
   const standIn: Layer = { ...plan.layer, id: createId('text-style-preview') };
   const { w, h } = layerSourceSize(standIn);
@@ -39,7 +39,7 @@ export function textLayerPreviewFrame(change: (layer: Layer, layers: readonly La
 }
 
 export function textStylePresetPreviewFrame(preset: TextStylePreset, photo: PhotoForTextStyle): StylePresetPreviewFrame | null {
-  return textLayerPreviewFrame((layer, layers, growsWithText) => layerInTextStyle(layer, layers, preset, photo, growsWithText));
+  return textLayerPreviewFrame((layer) => layerInTextStyle(layer, preset, photo, true));
 }
 
 /** A font for all of the words, or for the letters in `range`. */

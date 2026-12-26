@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { defaultLevelsMap } from '@/engine/ops/registry';
+import type { CanvasSideAsk } from '@/lib/document/canvasFrame';
 
 import type { RecordedAutomationV1, RecordedStepV1 } from './recordedAutomationTypes';
 import { recordedPixelDigestV1 } from './recordedAnnotatedImage';
@@ -303,6 +304,27 @@ describe('runRecordedProjectBatchV1 with text steps (rec-textrun)', () => {
       expect(same.data.slice(y * 256, (y + 1) * 256)).toEqual(uncut.data.slice(from, from + 256));
     }
     expect(recordedRunRefusalV1(automation([crop]))).toBeNull();
+  });
+
+  it('sets a canvas to the same pixels on the recorded size and to what was asked for on another, equal to Try on; holds a photo it would cut', async () => {
+    const wide = { width: 200, height: 60, data: shot(200, 0).data.slice(0, 200 * 60 * 4) };
+    const run = async (side: CanvasSideAsk, pixels: RecordedRoleSampleV1) => {
+      const auto = automation([{ id: 'c', say: 'Canvas', from: { historyIndex: 2, producer: 'operator-resize-canvas' }, kind: 'canvas', binding: { kind: 'literal' }, status: 'decided',
+        literal: { width: 160, height: 160, of: { width: 128, height: 128 }, anchor: 'center', asked: { width: side, height: side, fill: [255, 0, 0] } } }]);
+      expect(recordedRunRefusalV1(auto)).toBeNull();
+      let out = null as Readonly<{ row: RecordedProjectRunRowV1; raster: RecordedProjectRasterV1 | null }> | null;
+      await runRecordedProjectBatchV1(auto, ['x'], async () => pixels, (row, raster) => { out = { row, raster }; });
+      expect(out!.raster).toEqual((await recordedReplayDraftPhotoV1(auto, { photoId: 'x', name: 'x', pixels })).after);
+      return out!;
+    };
+    const same = (await run({ px: 160 }, textPhotos.a!)).raster!, other = (await run({ share: 1.25 }, wide)).raster!;
+    expect([same.width, same.height, other.width, other.height]).toEqual([160, 160, 250, 75]);
+    expect([Array.from(same.data.slice(0, 4)), Array.from(other.data.slice(0, 4))]).toEqual([[255, 0, 0, 255], [255, 0, 0, 255]]);
+    for (let y = 0; y < 128; y += 1) {
+      const from = ((16 + y) * 160 + 16) * 4;
+      expect(Array.from(same.data.slice(from, from + 512))).toEqual(Array.from(textPhotos.a!.data.slice(y * 512, (y + 1) * 512)));
+    }
+    expect(await run({ px: 160 }, wide)).toEqual({ row: { photoId: 'x', holds: [{ stepId: 'c', reason: 'canvas-cuts' }], output: null }, raster: null });
   });
 
   it('still holds a document kind the renderer refuses as needs-the-app', async () => {

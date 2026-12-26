@@ -21,11 +21,13 @@
 
 import { generalizeLayerProgramToRoleProgram, parseRoleProgram, type GeneralizeLayerProgramInput } from '@/lib/automation/generalImage/roleProgram';
 import { ROLE_PROGRAM_LIMITS, type RoleLayer, type RoleMatteExpr, type RoleReframeSpec } from '@/lib/automation/generalImage/roleProgramTypes';
-import type { AutomationCanvasAnchor, AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
+import type { AutomationCanvasAnchor } from '@/lib/automation/recipe/recipeTypes';
 import { describeRecordedBindingV1, RECORDED_PART_NAMES } from './recordedAutomationCopy';
 import {
+  isRecordedPictureV1,
   RECORDED_AUTOMATION_LIMITS,
   type RecordedBindingV1,
+  type RecordedPlaceV1,
   type RecordedReferenceV1,
   type RecordedRoleNameV1,
   type RecordedStepProducerV1,
@@ -343,9 +345,8 @@ function isByProduct(words: RecordedPixelBoxV1, product: RecordedPixelBoxV1, fra
 }
 
 /** Text: anchored to the product when the person put it on or beside it, else to the frame. The other place is offered, never chosen. */
-export function ruleTextAnchorV1(textBox: RecordedPixelBoxV1, context: RecordedStepContextV1): RecordedRuleResultV1 | null {
+export function ruleTextAnchorV1(textBox: RecordedPixelBoxV1, context: RecordedStepContextV1, words = shownWords(textBox, context)): RecordedRuleResultV1 | null {
   const frame = { x: 0, y: 0, width: context.size.width, height: context.size.height };
-  const words = shownWords(textBox, context);
   const subject = context.roles.find((entry) => entry.role === 'subject');
   const product = subject ? pixelBox(subject.bbox, context.size) : null;
   const inFrame = anchoredAt(anchorInFrame(words, frame), textBox, frame, 'canvas');
@@ -381,10 +382,61 @@ function recordedFrameV1({ anchor, offsetX, offsetY, size }: AnchorNumbersV1, bo
 }
 
 /**
- * Where words kept in the frame lie on a frame of another size or shape: their letters, and their distance from the edge,
- * corner or middle they are anchored to, keep their share of the short edge, and they are made smaller only as far as it
- * takes to stay inside. On the recorded size they lie where the person put them. Null when the frame they were recorded
- * in cannot be read back.
+ * How much larger or smaller words kept in the frame are drawn on a frame of another size or shape: with their distance
+ * from the edge, corner or middle they are anchored to, they keep their share of the short edge (`isByWidth`: of the
+ * width), and are made smaller only as far as it takes to stay inside. `gaps` are what they kept clear of each edge of
+ * the frame `was`.
+ */
+function scaleInFrameV1(anchor: AutomationCanvasAnchor, was: Readonly<{ width: number; height: number | null }>,
+  gaps: Readonly<{ left: number; right: number; top: number; bottom: number }>, frame: Readonly<{ width: number; height: number }>, maxScale: number, isByWidth = false): number {
+  const [ax, ay] = ANCHOR_POINTS[anchor], wasShort = Math.min(was.width, was.height ?? Infinity);
+  /** How far the words may grow before the side `share` of the frame away from their anchor point is `KEPT_CLEAR` off. */
+  const room = (share: number, before: number, after: number, margin: number) =>
+    (share > 0 ? (share * after) / Math.max(1e-6, share * before - Math.max(0, margin - KEPT_CLEAR * wasShort)) : Infinity);
+  const across = Math.min(room(ax, was.width, frame.width, gaps.left), room(1 - ax, was.width, frame.width, gaps.right));
+  const down = was.height === null ? Infinity : Math.min(room(ay, was.height, frame.height, gaps.top), room(1 - ay, was.height, frame.height, gaps.bottom));
+  const whole = Math.min(frame.width / was.width, was.height === null ? Infinity : frame.height / was.height);
+  const share = isByWidth ? frame.width / was.width : was.height === null ? whole : Math.min(frame.width, frame.height) / wasShort;
+  // All of the recorded frame fits at `whole`, so its words do too, however wide they are drawn.
+  return Math.min(maxScale, Math.max(whole, Math.min(share, across, down)));
+}
+
+/**
+ * Where something lies on a frame of another size or shape (`scaleInFrameV1`), by its measured box. On the recorded size
+ * it lies where the person put it. Null when `binding` is not that place: another one was picked for it.
+ */
+export function placeBoxInFrameV1(binding: AnchorNumbersV1, { box, of }: Pick<RecordedPlaceV1, 'box' | 'of'>,
+  frame: Readonly<{ width: number; height: number }>, maxScale: number, isByWidth = false): Readonly<{ x: number; y: number; scale: number }> | null {
+  const was = anchoredAt(binding.anchor, box, { x: 0, y: 0, ...of }, 'canvas');
+  if (!was || was.offsetX !== binding.offsetX || was.offsetY !== binding.offsetY || was.size !== binding.size) return null;
+  const [ax, ay] = ANCHOR_POINTS[binding.anchor];
+  const scale = scaleInFrameV1(binding.anchor, of, { left: box.x, right: of.width - box.x - box.width, top: box.y, bottom: of.height - box.y - box.height }, frame, maxScale, isByWidth);
+  return { x: ax * frame.width + (box.x - ax * of.width) * scale, y: ay * frame.height + (box.y - ay * of.height) * scale, scale };
+}
+
+/**
+ * Where a picture lies: it keeps its share of the photo's width, and its distance from the nearest edges grows with it.
+ * A rule that names another corner ("keep the logo at the bottom right") gives the share of the short edge it stays off.
+ */
+export function placePictureV1(binding: AnchorNumbersV1, placed: Pick<RecordedPlaceV1, 'box' | 'of'>,
+  frame: Readonly<{ width: number; height: number }>): Readonly<{ x: number; y: number; scale: number }> {
+  const inFrame = placeBoxInFrameV1(binding, placed, frame, Infinity, true);
+  if (inFrame) return inFrame;
+  const { box } = placed, [ax, ay] = ANCHOR_POINTS[binding.anchor], off = Math.abs(binding.offsetX) * Math.min(frame.width, frame.height);
+  const room = { width: frame.width - 2 * off, height: frame.height - 2 * off };
+  const scale = Math.min((binding.size * frame.width) / box.width, room.width / box.width, room.height / box.height);
+  return { x: off + ax * (room.width - box.width * scale), y: off + ay * (room.height - box.height * scale), scale };
+}
+
+/** How far something may lie past each edge of a photo: as far as the person let it, in its own measure. */
+export function recordedOverhangV1({ box, of }: Pick<RecordedPlaceV1, 'box' | 'of'>, scale: number): Readonly<{ left: number; top: number; right: number; bottom: number }> {
+  const past = (length: number) => Math.max(0, length) * scale;
+  return { left: past(0 - box.x), top: past(0 - box.y), right: past(box.x + box.width - of.width), bottom: past(box.y + box.height - of.height) };
+}
+
+/**
+ * The same for words whose width is only estimated, as automations saved before `placed` have them. Null when the frame
+ * they were recorded in cannot be read back.
  */
 export function placeInFrameV1(binding: AnchorNumbersV1, text: Parameters<typeof estimateTextBoxV1>[0] & Readonly<{ align?: 'left' | 'center' | 'right' }>,
   frame: Readonly<{ width: number; height: number }>, maxScale: number): Readonly<{ x: number; y: number; scale: number }> | null {
@@ -395,18 +447,9 @@ export function placeInFrameV1(binding: AnchorNumbersV1, text: Parameters<typeof
   const was = recordedFrameV1(binding, box);
   if (!was) return null;
   const [ax, ay] = ANCHOR_POINTS[binding.anchor], lead = recordedTextLeadV1(text.align);
-  const wasShort = Math.min(was.width, was.height ?? Infinity);
-  /** How far the words may grow before the side `share` of the frame away from their anchor point is `KEPT_CLEAR` off. */
-  const room = (share: number, before: number, after: number, margin: number) =>
-    (share > 0 ? (share * after) / Math.max(1e-6, share * before - Math.max(0, margin - KEPT_CLEAR * wasShort)) : Infinity);
   const left = box.x - lead * box.width, wider = RECORDED_DRAWN_WIDER * box.width;
-  const across = Math.min(room(ax, was.width, frame.width, left - lead * wider),
-    room(1 - ax, was.width, frame.width, was.width - left - box.width - (1 - lead) * wider));
-  const down = was.height === null ? Infinity : Math.min(room(ay, was.height, frame.height, box.y), room(1 - ay, was.height, frame.height, was.height - box.y - box.height));
-  const whole = Math.min(frame.width / was.width, was.height === null ? Infinity : frame.height / was.height);
-  const byShortEdge = was.height === null ? whole : Math.min(frame.width, frame.height) / wasShort;
-  // All of the recorded frame fits at `whole`, so its words do too, however wide they are drawn.
-  const scale = Math.min(maxScale, Math.max(whole, Math.min(byShortEdge, across, down)));
+  const scale = scaleInFrameV1(binding.anchor, was, { left: left - lead * wider, right: was.width - left - box.width - (1 - lead) * wider,
+    top: box.y, bottom: (was.height ?? 0) - box.y - box.height }, frame, maxScale);
   return { x: ax * frame.width + (box.x - ax * was.width) * scale, y: ay * frame.height + (box.y - ay * (was.height ?? 0)) * scale, scale };
 }
 
@@ -416,11 +459,12 @@ type TextAlignV1 = 'left' | 'center' | 'right';
 
 /**
  * Where words that stood beside a part lie when the frame ends too soon there: nearer to it and smaller, else the same
- * way on its other side if `maySwitch`. `words.x` holds them as `align` says. Null when there is no room for them.
+ * way on its other side if `maySwitch`. `words.x` holds them as `align` says, and they may be drawn `wider` than they
+ * are said to be. Null when there is no room for them.
  */
 export function placeBesideV1(words: RecordedPixelBoxV1, align: TextAlignV1 | undefined, anchor: AutomationCanvasAnchor, part: RecordedPixelBoxV1,
-  frame: Readonly<{ width: number; height: number }>, maySwitch: boolean): Readonly<{ x: number; y: number; scale: number; align: TextAlignV1 | undefined }> | null {
-  const [ax, ay] = ANCHOR_POINTS[anchor], clear = 0.02 * Math.min(frame.width, frame.height), width = words.width * (1 + RECORDED_DRAWN_WIDER);
+  frame: Readonly<{ width: number; height: number }>, maySwitch: boolean, wider = RECORDED_DRAWN_WIDER): Readonly<{ x: number; y: number; scale: number; align: TextAlignV1 | undefined }> | null {
+  const [ax, ay] = ANCHOR_POINTS[anchor], clear = 0.02 * Math.min(frame.width, frame.height), width = words.width * (1 + wider);
   const across = (x: number) => 2 * part.x + part.width - x, down = (y: number) => 2 * part.y + part.height - y;
   const reach = (from: number, to: number, length: number) => (to < from ? (from - clear) / (from - to) : to > from ? (length - clear - from) / (to - from) : 1);
   const at = { x: part.x + ax * part.width, y: part.y + ay * part.height };
@@ -577,11 +621,16 @@ function generalizeRoleLayer(step: Extract<RecordedStepV1, { kind: 'role-layer' 
 }
 
 function generalizeDocument(step: Extract<RecordedStepV1, { kind: 'document' }>, context: RecordedStepContextV1 | undefined): RecordedStepV1 {
-  const literal: AutomationRecipeStep = step.literal;
+  const { literal, placed } = step;
+  if (isRecordedPictureV1(placed)) {
+    // A logo belongs to the photo, however near the product it stands.
+    const binding = anchoredAt(anchorInFrame(placed.box, placed.of), placed.box, { x: 0, y: 0, ...placed.of }, 'canvas');
+    return binding ? withResult(step, { binding, candidates: [], status: 'decided' }) : step;
+  }
   if (!context) return step;
   if (literal.type === 'add-text-layer') {
     const textBox = estimateTextBoxV1(literal.text);
-    const result = textBox ? ruleTextAnchorV1(textBox, context) : null;
+    const result = placed ? ruleTextAnchorV1(placed.box, context, placed.box) : textBox ? ruleTextAnchorV1(textBox, context) : null;
     return result ? withResult(step, result) : step;
   }
   if (literal.type === 'resize-canvas') {
@@ -604,7 +653,8 @@ export function generalizeRecordedV1(steps: readonly RecordedStepV1[], contexts:
       case 'role-layer': return generalizeRoleLayer(step, context);
       case 'document': return generalizeDocument(step, context);
       case 'reframe':
-      case 'crop': return step;
+      case 'crop':
+      case 'canvas': return step;
     }
   });
 }

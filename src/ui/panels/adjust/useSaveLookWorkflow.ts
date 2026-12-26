@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { OpPreset } from '@/engine/ops/presets';
+import { effectsSeenOn } from '@/lib/effect/lookOnLayer';
 import { captureLookPreset, includedLookNodes, type LookCaptureRow } from '@/lib/effect/lookPresetCapture';
 import { createId, findLayerById } from '@/model/Layer';
 import type { Document } from '@/model/Document';
@@ -92,7 +93,7 @@ export function useSaveLookWorkflow(active: boolean, documentId: string | null, 
     const layer = findLayerById(state.document?.layers, state.activeLayerId);
     if (!state.document || !layer || layer.type === 'group' || state.document.id !== contextRef.current.documentId
       || layer.id !== contextRef.current.layerId) return;
-    const rows = captureLookPreset(layer.effects);
+    const rows = captureLookPreset(effectsSeenOn(state.document, layer.id));
     if (!rows.some(row => row.node)) return;
     beginObservation({ documentId: state.document.id, layerId: layer.id,
       replacementEpoch: state.documentReplacementEpoch, source: new WeakRef(state.document) });
@@ -112,7 +113,7 @@ export function useSaveLookWorkflow(active: boolean, documentId: string | null, 
     const source = current();
     const owner = ownerRef.current;
     if (!source || !owner) { close(); return; }
-    const rows = captureLookPreset(source.layer.effects);
+    const rows = captureLookPreset(effectsSeenOn(source.document, source.layer.id));
     owner.source = new WeakRef(source.document);
     publish({ ...captured, rows, included: new Set(rows.filter(row => row.node).map(row => row.id)), stale: false,
       phase: 'review', candidate: null, result: null, message: SAVE_LOOK_COPY.refreshed });

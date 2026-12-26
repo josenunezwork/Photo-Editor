@@ -927,6 +927,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // One frame around several layers: the store's edit and the geometry it reads, beside the layer and text code they call.
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/layerSetTransform.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/state/layerSetTransform.ts' },
+  { chunk: 'editor-core', match: 'exact', path: 'src/state/sharpLayerScale.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/state/textUniformScale.ts' },
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/vector/rectCorners.ts' },
   // A shape's own box, for the store's edits and the options row; it measures shapes with editor-core's vector code.
@@ -988,6 +989,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/panels/recorded-lazy/RecordedAskModelCard.tsx',
     'src/ui/panels/recorded-lazy/RecordedSteerAskCard.tsx',
     'src/ui/panels/recorded-lazy/recordedContextCapture.ts',
+    'src/ui/panels/recorded-lazy/recordedHandWork.ts',
+    'src/ui/panels/recorded-lazy/recordedPictures.ts',
     'src/ui/panels/recorded-lazy/recordedHeldBox.ts',
     'src/ui/panels/recorded-lazy/endedRecording.ts',
     'src/ui/panels/recorded-lazy/recordedSheetModel.ts',
@@ -1123,15 +1126,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // code, which compresses to about half beside its copies.
   ...([
     'src/ui/canvas/hooks/layerMergeRun.ts',
-    ...['CutOut', 'Memory', 'Run', 'Stage'].map((part) => `src/ui/canvas/hooks/replaceContents${part}.ts` as const),
     'src/ui/canvas/manualGeometryTransaction.ts',
     'src/ui/canvas/pixelOps/reviewedMaskFillRun.ts',
     'src/ui/canvas/pixelOps/selectionRegionFill.ts',
     'src/ui/canvas/pixelOps/spatialContentAwareFillCommit.ts',
     'src/ui/canvas/pixelOps/spatialOpaqueCover.ts',
-    'src/ui/canvas/pixelOps/wholeLayerFilterUploadPlan.ts',
-    'src/ui/canvas/pixelOps/wholeLayerPixelOpRun.ts',
-    'src/ui/canvas/pixelOps/wholeLayerReadbackStaging.ts',
   ] as const).map((path) => ({ chunk: 'canvas-edit-runs' as const, match: 'exact' as const, path })),
   { chunk: 'crop-controls', match: 'exact', path: 'src/ui/canvas/overlay/CropActionStrip.tsx' },
   { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/SelectedTextFormatEditor.tsx' },
@@ -1530,10 +1529,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The list names every module by its exact path rather than using a
   // `src/lib/pixelOps/` sub-prefix, for the reason the Creative Studio comment
   // gives: the directory also holds `exposureFusion`, `focusStack`,
-  // `imagePyramid` (Layer > Merge, reached from CanvasView's own
-  // `await import()` — not through the registry, so NOT first-use-equivalent
-  // and NOT moved), `lutCube` and `pixelProvenance` (pinned to their own roots
-  // above), and `lut3d`. A prefix rule would take those with it.
+  // `imagePyramid`, `lutCube` and `pixelProvenance` (pinned to chunks of their
+  // own above), and `lut3d`. A prefix rule would take those with it.
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/anisotropic.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/bilateral.ts' },
@@ -1558,9 +1555,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/totalVariation.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/xdog.ts' },
   ...['evenLighting', 'lowPolyDetail', 'stippleDots'].map((name) => ({ chunk: 'whole-layer-filters' as const, match: 'exact' as const, path: `src/lib/pixelOps/${name}.ts` as const })),
-  // `whole-layer-pixel-ops` keeps Layer > Merge's float-pyramid modes in
-  // `assets/`, install-precached, so Merge works after a cold offline open.
-  // It has no on-demand route; its prefix follows the exact filter pins above.
+  // What healing, resizing and component searches share stays installed, in `assets/`. The prefix has no on-demand
+  // route and follows the exact pins of the filters above and of Exposure Fusion and Focus Stack
+  // (`menu-rare-photographic-merge` in scripts/chunk-policy.ts).
   { chunk: 'whole-layer-pixel-ops', match: 'prefix', path: 'src/lib/pixelOps/' },
   // These native pixel calculations share the installed first-use pixel-operation chunk.
   { chunk: 'whole-layer-pixel-ops', match: 'exact', path: 'src/lib/medianCut.ts' },
@@ -1866,6 +1863,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // seams; they must never acquire a static dependency on these optional roots.
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerCandidateAdapter.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerMarkRemoval.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerAreaFill.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerReviewedRegionInspection.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerNativeProof.ts' },
   { chunk: 'agent-run', match: 'exact', path: 'src/ui/canvas/agent/creativePartnerSourceOpacity.ts' },
@@ -2556,9 +2554,8 @@ export function emittedChunkFileName(chunkName: string): string {
   // Brand Kits opens from the hub's button through `import()`; it is brand setup for project methods, not editing.
   if (chunkName === 'brand-kits') return 'project-methods-lazy/[name]-[hash].js';
   // The whole-layer CPU filters. `whole-layer-pixel-ops` deliberately has NO
-  // arm here and keeps falling through to `assets/`: it still carries the
-  // Layer > Merge float-pyramid trio, which must stay install-precached so a
-  // cold offline merge works.
+  // arm here and keeps falling through to `assets/`: healing and resizing call
+  // it, so it must stay install-precached.
   const wholeLayerFiltersRoot = wholeLayerFiltersOnDemandChunkRoot(chunkName);
   if (wholeLayerFiltersRoot) return `${wholeLayerFiltersRoot}/[name]-[hash].js`;
   const projectAutomationRoot = projectAutomationOnDemandChunkRoot(chunkName);

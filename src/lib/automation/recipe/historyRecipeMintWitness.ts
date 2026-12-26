@@ -1,5 +1,6 @@
 import type { AutomationRecipeStep, AutomationTextLayerStep } from './recipeTypes';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
+import type { CanvasSizeAsk } from '@/lib/document/canvasFrame';
 import type { Document } from '@/model/Document';
 import type { CanvasAnchor, MarqueeShape } from '@/model/EditorValueTypes';
 import type { SelectionBounds, SelectionCombineMode } from '@/model/Selection';
@@ -26,6 +27,7 @@ export type HistoryRecipeMintProducerV1 =
   | 'operator-resize-canvas'
   | 'operator-crop'
   | 'operator-add-text'
+  | 'operator-place-image'
   | 'operator-paint-trace'
   | 'operator-move-layer'
   | 'engine-layer-program';
@@ -241,11 +243,13 @@ export type RecordedTextStyleV1 = Readonly<Pick<AutomationTextLayerStep, 'bold' 
 
 export type RecordedWitnessPayloadV1 =
   | Readonly<{ kind: 'selection'; selectionKind: RecordedSelectionKindV1; mode: SelectionCombineMode; bbox: RecordedFractionBoxV1 | null; subjectKind: 'subject' | 'background' | null }>
-  /** `of`: the canvas before it. */
-  | Readonly<{ kind: 'resize-canvas'; width: number; height: number; anchor: CanvasAnchor; of: Readonly<{ width: number; height: number }> }>
+  /** `of`: the canvas before it. `asked`: what a person asked Canvas Size for; absent when no person did. */
+  | Readonly<{ kind: 'resize-canvas'; width: number; height: number; anchor: CanvasAnchor; of: Readonly<{ width: number; height: number }>; asked?: CanvasSizeAsk }>
   /** The box the person kept, in the pixels of a photo of size `of` once it was turned by `angle` radians. */
   | Readonly<{ kind: 'crop'; x: number; y: number; width: number; height: number; angle?: number; of: Readonly<{ width: number; height: number }> }>
   | Readonly<{ kind: 'add-text'; content: string; style: RecordedTextStyleV1; position: RecordedFractionPointV1 | null }>
+  /** Files put on the photo as layers of their own, such as a logo. */
+  | Readonly<{ kind: 'place-image'; layerIds: readonly string[] }>
   | Readonly<{ kind: 'paint-trace'; source: 'path'; points: readonly RecordedFractionPointV1[] }>
   | Readonly<{ kind: 'paint-trace'; source: 'dirty-bounds'; bounds: RecordedFractionBoxV1 }>
   | Readonly<{ kind: 'move-layer'; layerId: string; from: RecordedFractionBoxV1; to: RecordedFractionBoxV1 }>
@@ -256,6 +260,7 @@ const RECORDED_PRODUCER: Readonly<Record<RecordedWitnessPayloadV1['kind'], Histo
   'resize-canvas': 'operator-resize-canvas',
   crop: 'operator-crop',
   'add-text': 'operator-add-text',
+  'place-image': 'operator-place-image',
   'paint-trace': 'operator-paint-trace',
   'move-layer': 'operator-move-layer',
   'engine-layer-program': 'engine-layer-program',
@@ -365,7 +370,7 @@ function validRecordedPayload(payload: RecordedWitnessPayloadV1): boolean {
 export function attachHistoryRecordedWitnessV1(
   command: Command,
   payload: RecordedWitnessPayloadV1 | null,
-  before: Document,
+  before: Document | null,
   after: Document,
 ): HistoryRecipeMintWitnessV1 | null {
   if (!payload || before === after || recordedByCommand.has(command) || !validRecordedPayload(payload)) return null;

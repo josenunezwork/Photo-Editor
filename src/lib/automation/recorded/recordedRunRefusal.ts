@@ -53,14 +53,15 @@ function roleTierRefusal(compiled: RecordedCompiledPlanV1): Refused | null {
     ?? compiled.boxLayers.find((entry) => entry.layer.id === layer.id)?.stepId ?? null };
 }
 
-/** A canvas size on a step of its own; a frame step frames the product. */
+/** A canvas size that Ask set, on a step of its own; a frame step frames the product. */
 const setsCanvas = (step: RecordedStepV1): boolean => step.kind === 'document' && step.literal.type === 'resize-canvas';
 
-/** A size step that cannot run in its place: a crop comes after the size, and a frame is made once, last of the sizes. */
+/** A size step of Ask's that cannot run in its place: a crop or a size set by hand comes after it, and a frame is made once, last of the sizes. */
 function sizeRefusal({ steps, constraints }: RecordedAutomationV1): Refused | null {
   const runs = steps.filter((step) => step.status !== 'cannot-repeat'), kinds = runs.map((step) => step.kind);
-  const early = runs.slice(0, Math.max(0, kinds.lastIndexOf('crop'))).find((step) => step.kind === 'reframe' || setsCanvas(step));
-  if (early) return { why: 'size-before-crop', stepId: early.id };
+  const lastCut = Math.max(kinds.lastIndexOf('crop'), kinds.lastIndexOf('canvas'));
+  const early = runs.slice(0, Math.max(0, lastCut)).find((step) => step.kind === 'reframe' || setsCanvas(step));
+  if (early) return { why: kinds[lastCut] === 'crop' ? 'size-before-crop' : 'size-set-again', stepId: early.id };
   const framed = constraints.some((entry) => entry.kind === 'frame') ? runs.length : kinds.indexOf('reframe');
   const again = runs.slice(0, Math.max(0, framed)).find(setsCanvas);
   return again ? { why: 'size-set-again', stepId: again.id } : null;
@@ -69,7 +70,7 @@ function sizeRefusal({ steps, constraints }: RecordedAutomationV1): Refused | nu
 /** Null when a run can make Ready photos; otherwise every photo would be held, so no run is offered. */
 export function recordedRunRefusalV1(automation: RecordedAutomationV1): RecordedRunRefusalV1 | null {
   const compiled = compileRecordedForReplayV1(automation), [unrepeatable] = compiled.unrepeatable;
-  const editorOnly = compiled.documentSteps.find((entry) => !recordedDocumentStepRendersV1(entry.step));
+  const editorOnly = compiled.documentSteps.find((entry) => !recordedDocumentStepRendersV1(entry.step, entry));
   const refused: Refused | null = editorOnly ? { why: 'needs-the-editor', stepId: editorOnly.stepId }
     : sizeRefusal(automation) ?? roleTierRefusal(compiled) ?? (unrepeatable ? { why: 'cannot-repeat', stepId: unrepeatable.stepId } : null);
   if (refused) {
@@ -77,7 +78,7 @@ export function recordedRunRefusalV1(automation: RecordedAutomationV1): Recorded
     return { blocker, sentence: (step ? `“${step.say}” ` : 'One of its steps ') + why,
       ...(step ? { step: { id: step.id, reason: why[0]!.toUpperCase() + why.slice(1) } } : {}) };
   }
-  // Drawable document steps or a crop alone are something to do.
+  // Drawable document steps, a crop or a canvas size alone are something to do.
   if (!compiled.documentSteps.length && !compiled.crops && recordedBatchRouteV1(compiled) === 'recipe-batch') return { blocker: 'nothing-to-do', sentence: 'No step changes a photo.' };
   return null;
 }

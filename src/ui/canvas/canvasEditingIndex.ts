@@ -7,7 +7,6 @@ export { largestFittingHealDiameter, SPOT_HEAL_AUTOMATIC_MAX_RADIUS, SPOT_HEAL_M
 export { calmHealRim, keepToSeenTones } from '@/tools/paint/spotUnderBrush';
 export { DEFAULT_DECIMATION_TOLERANCE, LivewireWorkerHost, buildCostMap, computeLivewireLinkField, decimatePath, livewireRegion, regionContainsPoint, regionExceedsBudget, traceLivewirePath } from '@/tools/select/livewire';
 export { contextReopenAvailable, reopenContextFromSources, restoreContextFromCheckpoint } from '@/ui/canvas/contextRestoreApply';
-export { keepHistoryBrushPixels } from '@/ui/canvas/hooks/historyBrushPixels';
 export { brushOptionsForRasterEffect, cloneSessionMachine, coalescedDocSamples, convolveSessionMachine, discardUnchangedFullDrawable, liquifySessionMachine, populateCoalescedDocSamples, smudgeSessionMachine, strokeAxisLocker, tileRectsNearCoverage, tryScheduleAsyncLayerTileCommit } from '@/ui/canvas/hooks/layerSessionMachines';
 export { rasterizeQuickMaskTint, refreshQuickMaskTintRegion } from '@/ui/canvas/overlay/quickMaskOverlay';
 export { drawLassoDragOverlay, drawMagneticLassoDragOverlay, drawMarqueeDragOverlay, drawSelectionCarryReadout } from '@/ui/canvas/overlay/selectionDragOverlay';
@@ -17,7 +16,7 @@ export { computeBucketFillRegion } from '@/ui/canvas/pixelOps/bucketFillRegion';
 export { aimHealDab } from '@/ui/canvas/pixelOps/healDabAim';
 export { clearOutside, isSolidWithin, isWithin, partFitsWhenMoved, readPastEdge, rectOnImage } from '@/ui/canvas/pixelOps/healPastEdge';
 export { HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/canvas/pixelOps/healStroke';
-export { healScratchAgain, HealScratchStroke, uploadHealedRect } from '@/ui/canvas/pixelOps/healScratchStroke';
+export { healScratchAgain, HealScratchStroke, preloadHealScratchRepair, uploadHealedRect } from '@/ui/canvas/pixelOps/healScratchStroke';
 export { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
 export { documentPixelsOnLayer, healDocumentRect, healLayerIsPlain, healReadableLayer, healSampleOffset, healSourcePoint, turnedHealCoverage, turnedHealDabGeometry } from '@/ui/canvas/pixelOps/healTurnedLayer';
 export { createCompatibleRegionTileDiffCommandParts, fullLayerHistoryBytes, imagePixelsRegion, planRegionTileHistory, planRegionTileHistoryFromRects, regionTileRects } from '@/ui/canvas/pixelOps/regionTileHistory';

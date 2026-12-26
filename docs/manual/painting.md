@@ -68,9 +68,10 @@ that speck alone. **Clean Specks** does them all in one step.
 
 **A thing.** Select it with a little room around it and choose **Edit ▸ Content-Aware Fill**. It fills the hole from the
 photo around it, on your computer and for free. A skirting board, the edge of a table or a horizon behind the thing goes
-straight on if you can see it on both sides of the selection. **Smooth Fill** suits plain sky or a studio wall. For
-something large, or in front of a busy background, take Clone and work piece by piece. In versions with the
-[image engine](general-image-editing.md), Ask can do it for you; that uses an online service and can cost money.
+straight on if you can see it on both sides of the selection. Where the selection reaches the edge of the photo, one
+side is often enough. **Smooth Fill** suits plain sky or a studio wall. For something large, or in front of a busy
+background, take Clone and work piece by piece. In versions with the [image engine](general-image-editing.md), Ask can
+do it for you; that uses an online service and can cost money.
 
 **A place where nothing fits.** Use Clone: ⌥-click where to copy from, then paint. With **Same spot** every stroke starts
 again from that place; with **Aligned** the source walks along with your brush.
@@ -78,7 +79,8 @@ again from that place; with **Aligned** the source walks along with your brush.
 On a new layer, set both tools to **All layers**, or they find nothing to copy.
 
 **You went too far in one place.** Take the History Brush and paint over it. That place comes back as it was when you
-opened the photo, and everything else you did stays, also after a crop, a turn or a new size.
+opened the photo, and everything else you did stays, also after a crop, a turn or a new size. To paint from a later
+moment, click the small brush to the left of its step in [History](history-and-undo.md).
 
 **Red eyes.** Select the eye and choose **Edit ▸ Remove Red-eye**.
 
@@ -86,8 +88,9 @@ opened the photo, and everything else you did stays, also after a crop, a turn o
 
 - **Bucket Fill**: click, and the even area under the pointer takes the front color. An outline shows beforehand what will
   be filled. Raise **Threshold** when too little is taken. **Everywhere** fills that color all over the photo.
-- **Edit ▸ Fill…** (⇧Backspace) fills the selection, or the whole layer, with a color, black, white, gray, or from its
-  surroundings. ⌥Backspace fills with the front color at once, ⌘Backspace with the back color.
+- **Edit ▸ Fill…** (⇧Backspace) fills the selection with a color, black, white, gray, or from its surroundings.
+  ⌥Backspace fills with the front color at once, ⌘Backspace with the back color. With nothing selected, the color goes on
+  a new layer above your photo.
 - **Gradient**: drag from where it starts to where it ends; ⇧ keeps it straight. The front color fades to nothing, so the
   photo stays; **Foreground to background** ends in the back color instead. The line stays, so you can pull its ends,
   change their colors and the shape, until you take another tool. **Custom colors** adds more than two.

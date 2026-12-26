@@ -1,9 +1,11 @@
 import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
-import { hexToRgba } from '@/lib/color/color';
+import { hexToRgba, rgbaToLinearTuple } from '@/lib/color/color';
 import { maskGeometry } from '@/lib/layer/maskProperties';
 import type { Document } from '@/model/Document';
-import { activeLayerOf, createId, layerSourceSize, type Layer } from '@/model/Layer';
+import { activeLayerOf, createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
+import type { RectShape } from '@/model/Selection';
 import { flushPendingRasterCommit, useEditorStore, type LayerResourceBridge as ResourceBridge } from '@/state/editorStore';
+import { insertionIndexAboveActive, insertLayer, parentForNewLayer } from '@/state/layerStateHelpers';
 import { paintAsOnLayer, paintPastTransparencyLock } from '@/state/transparencyLock';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { copyDrawableTarget, drawablePaintColor, redoFromCopy, restoreDrawableTarget } from '@/ui/canvas/hooks/useDrawableTarget';
@@ -11,8 +13,6 @@ import {
   applySelectionEdit, createCompatibleRegionTileDiffCommandParts, fullLayerHistoryBytes, planRegionTileHistoryFromRects, regionTileRects,
 } from '@/ui/canvas/lazyCanvasEditing';
 import { eraseCoverageForTarget, type DrawableTarget, type SelectionEditCoverage } from '@/ui/canvas/pixelOps/coverage';
-
-import { openFilterCanvasPreview } from './filterDialogCanvasPreview';
 
 export type FillWith = 'background' | 'black' | 'color' | 'content-aware' | 'foreground' | 'gray' | 'white';
 export type FillBlend = 'multiply' | 'normal' | 'screen';
@@ -127,29 +127,54 @@ export interface FillPreview {
   readonly dispose: () => void;
 }
 
-/**
- * The fill on the photo itself, at full size: a stand-in with its own copy of the pixels takes the layer's place in a
- * transient document, so nothing reaches the document, History or a file.
- */
-export function openFillPreview(preview: PreviewPort): FillPreview | null {
+interface StandIn {
+  readonly coverage: SelectionEditCoverage;
+  readonly target: DrawableTarget;
+  /** Paints into the copy `id` from the pixels kept under `from`, then shows it; false when the photo cannot show it now. */
+  readonly show: (paint: (bridge: ResourceBridge, id: string, from: string) => boolean) => boolean;
+  readonly dispose: () => void;
+}
+
+/** A transient document in the photo's place on the screen, until it is cleared: nothing of it reaches the document, History or a file. */
+function onScreen(preview: NonNullable<PreviewPort>, source: Document, layer: Layer) {
+  const ownerToken = createId('photo-action-preview');
+  let leaseToken: string | null = null;
+  return {
+    clear: () => { if (leaseToken) preview({ kind: 'clear', leaseToken, ownerToken }); },
+    show: (previewDocument: Document): boolean => {
+      const result = preview({
+        affectedEffectNodeIds: layer.effects.map((effect) => effect.id),
+        kind: 'show',
+        ownerToken,
+        presentation: NO_WORDS,
+        previewDocument,
+        sourceDocument: source,
+      });
+      leaseToken = result.code === 'shown' ? result.leaseToken : null;
+      return leaseToken !== null;
+    },
+  };
+}
+
+/** The fill on the photo itself, at full size: a stand-in with its own copy of the pixels takes the layer's place. */
+function openStandIn(preview: PreviewPort): StandIn | null {
   const { document: source, resourceBridge: bridge } = useEditorStore.getState();
   const layer = activeLayerOf(source);
   const own = fillTarget();
   if (!preview || !source || !layer || !bridge || !own?.coverage) return null;
   const { coverage, target } = own;
-  const ownerToken = createId('photo-action-preview');
+  const screen = onScreen(preview, source, layer);
   const standIn: Layer = { ...layer, id: createId('fill-stand-in') };
   const shown: Document = {
     ...source, activeLayerId: standIn.id, layers: source.layers.map((other) => (other.id === layer.id ? standIn : other)),
   };
   // A layer is painted from its own pixels; a mask has no id of its own, so it is painted from a copy.
   const maskCopy = target.kind === 'mask' ? createId('fill-mask') : null;
-  let leaseToken: string | null = null;
   let ended = false;
   const dispose = () => {
     if (ended) return;
     ended = true;
-    if (leaseToken) preview({ kind: 'clear', leaseToken, ownerToken });
+    screen.clear();
     if (useEditorStore.getState().resourceBridge !== bridge) return;
     bridge.disposeLayer(standIn.id);
     if (maskCopy) bridge.disposeBackup(maskCopy);
@@ -163,25 +188,62 @@ export function openFillPreview(preview: PreviewPort): FillPreview | null {
     throw error;
   }
   return {
+    coverage,
     dispose,
-    show: (fill, alpha) => {
+    target,
+    show: (paint) => {
       if (ended || useEditorStore.getState().resourceBridge !== bridge) return false;
       try {
-        if (!paintAsOnLayer(layer, () => paintFill(bridge, standIn.id, maskCopy ?? layer.id, target, coverage, fill, alpha))) return false;
+        if (!paintAsOnLayer(layer, () => paint(bridge, standIn.id, maskCopy ?? layer.id))) return false;
       } catch (error) {
         if (error instanceof TextureRefusedError) return false;
         throw error;
       }
-      const result = preview({
-        affectedEffectNodeIds: layer.effects.map((effect) => effect.id),
-        kind: 'show',
-        ownerToken,
-        presentation: NO_WORDS,
-        previewDocument: { ...shown },
-        sourceDocument: source,
-      });
-      leaseToken = result.code === 'shown' ? result.leaseToken : null;
-      return leaseToken !== null;
+      return screen.show({ ...shown });
+    },
+  };
+}
+
+export function openFillPreview(preview: PreviewPort): FillPreview | null {
+  const standIn = openStandIn(preview);
+  return standIn && {
+    dispose: standIn.dispose,
+    show: (fill, alpha) => standIn.show((bridge, id, from) => paintFill(bridge, id, from, standIn.target, standIn.coverage, fill, alpha)),
+  };
+}
+
+/** The fill on a layer of its own above the active one, where `addFillLayer` puts it. */
+export function openFillLayerPreview(preview: PreviewPort): FillPreview | null {
+  const { document: source, resourceBridge: bridge } = useEditorStore.getState();
+  const below = activeLayerOf(source);
+  if (!preview || !source || !below || !bridge) return null;
+  const { height, width } = source;
+  const own = createRasterLayer({ height, id: createId('fill-stand-in'), name: '', parentId: parentForNewLayer(source), width });
+  const shown: Document = { ...insertLayer(source, own, insertionIndexAboveActive(source, own.parentId ?? null)), revision: source.revision };
+  const screen = onScreen(preview, source, below);
+  let ended = false;
+  const dispose = () => {
+    if (ended) return;
+    ended = true;
+    screen.clear();
+    if (useEditorStore.getState().resourceBridge === bridge) bridge.disposeLayer(own.id);
+  };
+  try {
+    bridge.createLayer(own);
+  } catch (error) {
+    dispose();
+    if (error instanceof TextureRefusedError) return null;
+    throw error;
+  }
+  return {
+    dispose,
+    show: ({ blend, color, opacity }) => {
+      if (ended || useEditorStore.getState().resourceBridge !== bridge) return false;
+      // Every pixel takes the color whole, so it does not matter which pixels it is painted over.
+      const area = { h: height, w: width, x: 0, y: 0 };
+      if (!bridge.applySelectionCoverage?.(own.id, 'layer', below.id, width, height, area, null, rgbaToLinearTuple(hexToRgba(color)), false)) return false;
+      const look = { blendMode: blend, opacity: opacity / 100 };
+      return screen.show({ ...shown, layers: shown.layers.map((layer) => (layer.id === own.id ? { ...layer, ...look } : layer)) });
     },
   };
 }
@@ -239,9 +301,42 @@ export function commitFill(fill: FillPaint, alpha: Float32Array | null, label: s
   settled();
 }
 
+interface SmallFill { readonly pixels: Uint8ClampedArray; readonly region: RectShape; readonly width: number; readonly height: number }
+
+/** Lays a fill that was worked out on a small copy of the layer over the layer's own pixels: `region` of a copy `width` x `height`. */
+function paintEnlarged(bridge: ResourceBridge, id: string, from: string, target: DrawableTarget, { bytes, rect }: SelectionEditCoverage, small: SmallFill): boolean {
+  const { pixels, region } = small;
+  const place = (at: number, size: number, own: number, start: number, length: number): number => (
+    Math.min(length - 1, Math.max(0, ((at + 0.5) * own) / size - 0.5 - start))
+  );
+  const rows = Math.max(1, Math.floor(BAND_PIXELS / rect.w));
+  for (let top = 0; top < rect.h; top += rows) {
+    const band = { h: Math.min(rows, rect.h - top), w: rect.w, x: rect.x, y: rect.y + top };
+    const patch = new Uint8Array(band.w * band.h * 4);
+    for (let y = 0, p = 0; y < band.h; y += 1) {
+      const v = place(band.y + y, target.height, small.height, region.y, region.h), row = Math.floor(v), down = v - row;
+      const below = row + 1 < region.h ? region.w * 4 : 0;
+      for (let x = 0; x < band.w; x += 1, p += 4) {
+        const strength = bytes ? bytes[(top + y) * rect.w + x]! : 255;
+        if (strength === 0) continue;
+        const u = place(band.x + x, target.width, small.width, region.x, region.w), column = Math.floor(u), right = u - column;
+        const q = (row * region.w + column) * 4, beside = column + 1 < region.w ? 4 : 0;
+        for (let c = 0; c < 4; c += 1) {
+          const above = pixels[q + c]! * (1 - right) + pixels[q + beside + c]! * right;
+          patch[p + c] = Math.round(above * (1 - down) + (pixels[q + below + c]! * (1 - right) + pixels[q + below + beside + c]! * right) * down);
+        }
+        patch[p + 3] = Math.round((patch[p + 3]! * strength) / 255);
+      }
+    }
+    if (!bridge.applyImageRegion?.(id, 'layer', from, target.width, target.height, band, patch, 1, false, 'srgb')) return false;
+  }
+  return true;
+}
+
 /**
- * What Content-Aware puts in the selection, worked out on a copy the size of the screen and shown on the photo. The
- * reason it cannot be done, or null once it shows. `Apply` runs the full-size fill.
+ * What Content-Aware puts in the selection, worked out on a copy the size of the screen and shown on the photo; the rest
+ * of the photo stays as sharp as it is. The reason it cannot be done, or null once it shows. `Apply` runs the full-size
+ * fill.
  */
 export async function previewContentAware(
   actions: Pick<CanvasActions, 'previewTransientDocument' | 'sampleActiveLayerPixels'>, edge: number, signal: AbortSignal,
@@ -249,8 +344,7 @@ export async function previewContentAware(
   const { document } = useEditorStore.getState();
   const layer = activeLayerOf(document);
   if (!layer || !document?.selection) return null;
-  const { applySelectionFill, createSelectionFillWorker, prepareSelectionFill, runSelectionFillWorker } =
-    await import('@/ui/canvas/pixelOps/selectionFillWorkerFactory');
+  const { createSelectionFillWorker, prepareSelectionFill, runSelectionFillWorker } = await import('@/ui/canvas/pixelOps/selectionFillWorkerFactory');
   if (signal.aborted) return null;
   let sampled: ReturnType<NonNullable<CanvasActions['sampleActiveLayerPixels']>> | undefined;
   try {
@@ -265,10 +359,10 @@ export async function previewContentAware(
   if ('skip' in prepared) return { refusal: prepared.skip.message };
   const outcome = await runSelectionFillWorker(createSelectionFillWorker, prepared, { signal });
   if (outcome.kind !== 'ok' || signal.aborted) return outcome.kind === 'failed' ? { refusal: outcome.reason } : null;
-  const { output, rect } = applySelectionFill(prepared, outcome.pixels);
-  const frame = new Uint8Array(data);
-  for (let y = 0; y < rect.h; y += 1) frame.set(output.subarray(y * rect.w * 4, (y + 1) * rect.w * 4), ((rect.y + y) * width + rect.x) * 4);
-  const shown = openFilterCanvasPreview(actions.previewTransientDocument, () => undefined);
-  if (!shown?.show({ data: frame, height, width })) { shown?.dispose(); return null; }
-  return shown;
+  const standIn = openStandIn(actions.previewTransientDocument);
+  if (!standIn) return null;
+  const small = { height, pixels: outcome.pixels, region: prepared.region, width };
+  if (standIn.show((bridge, id, from) => paintEnlarged(bridge, id, from, standIn.target, standIn.coverage, small))) return standIn;
+  standIn.dispose();
+  return null;
 }

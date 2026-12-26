@@ -130,20 +130,26 @@ export interface RasterizedShape {
   readonly refused?: true;
 }
 
-/**
- * A shape as plain pixels. It gets the photo's area on the way: a plain layer is painted on, and its effects end where
- * it ends. Without memory for that it keeps its box, unless it has effects. `maxTextureSize` is 0 for a canvas that
- * cannot widen a layer.
- */
-export function planRasterizedShape(document: Pick<Document, 'width' | 'height'>, layer: Layer, maxTextureSize: number, admitted: (wide: Layer) => boolean): RasterizedShape {
-  const plain: Layer = { ...layer, vector: undefined };
+/** `layer` widened to the photo's area as well; null when it has that, or cannot be given it. */
+export function widenedToPhoto(document: Pick<Document, 'width' | 'height'>, layer: Layer, maxTextureSize: number): ShapeLayerGrowth | null {
   const source = layerSourceSize(layer);
   const canvas = canvasInLayerPixels(layer, document);
-  if (!canvas || (source.w >= document.width && source.h >= document.height)) return { layer: plain, rect: null };
+  if (!canvas || (source.w >= document.width && source.h >= document.height)) return null;
   const rect = unionRect({ x: 0, y: 0, ...source }, canvas);
   const wide = rect.w <= maxTextureSize && rect.h <= maxTextureSize && area(rect) <= 4 * document.width * document.height
-    ? placedOnPixelRect(plain, rect) : null;
+    ? placedOnPixelRect(layer, rect) : null;
+  return wide && { layer: wide, rect };
+}
+
+/**
+ * A shape or words as plain pixels. They get the photo's area on the way: a plain layer is painted on, and its effects
+ * end where it ends. Without memory for that it keeps its box, unless it has effects. `maxTextureSize` is 0 for a canvas
+ * that cannot widen a layer.
+ */
+export function planRasterizedShape(document: Pick<Document, 'width' | 'height'>, layer: Layer, maxTextureSize: number, admitted: (wide: Layer) => boolean): RasterizedShape {
+  const plain: Layer = { ...layer, text: undefined, vector: undefined };
+  const wide = widenedToPhoto(document, plain, maxTextureSize);
   if (!wide) return { layer: plain, rect: null };
-  if (admitted(wide)) return { layer: wide, rect };
-  return layer.effects.some((effect) => effect.enabled) ? { layer: wide, rect, refused: true } : { layer: plain, rect: null };
+  if (admitted(wide.layer)) return wide;
+  return layer.effects.some((effect) => effect.enabled) ? { ...wide, refused: true } : { layer: plain, rect: null };
 }

@@ -10,6 +10,9 @@
 
 import type { RoleLayer, RoleMatteExpr, RoleName, RoleProgram, RoleReframeSpec } from '@/lib/automation/generalImage/roleProgramTypes';
 import type { AutomationCanvasAnchor, AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
+import type { CanvasSizeAsk } from '@/lib/document/canvasFrame';
+import type { LayerStyle, TextContent } from '@/model/Layer';
+import type { BlendMode } from '@/model/types';
 
 export const RECORDED_AUTOMATION_SCHEMA = 'recorded-automation-v1' as const;
 
@@ -32,6 +35,11 @@ export const RECORDED_AUTOMATION_LIMITS = Object.freeze({
   maxNounWords: 3,
   maxAnswerSayChars: 80,
   maxAnswerValueKeys: 8,
+  maxLayerStyles: 16,
+  /** Base64 of every picture put on the photo, together: the rest of the automation has to fit beside them. */
+  maxPictureChars: 150_000,
+  /** The longest side a canvas may have, as in the editor (MAX_PROJECT_DIMENSION). */
+  maxCanvasPx: 16_384,
 });
 
 /** Nouns go only into the existing `RoleQuery.find` grounding. */
@@ -60,6 +68,7 @@ export const RECORDED_STEP_PRODUCERS = Object.freeze([
   'operator-resize-canvas',
   'operator-crop',
   'operator-add-text',
+  'operator-place-image',
   'operator-paint-trace',
   'operator-move-layer',
   'engine-layer-program',
@@ -103,7 +112,7 @@ export type RecordedBindingV1 =
 
 export type RecordedBindingKindV1 = RecordedBindingV1['kind'];
 
-export type RecordedStepKindV1 = 'role-layer' | 'reframe' | 'document' | 'crop';
+export type RecordedStepKindV1 = 'role-layer' | 'reframe' | 'document' | 'crop' | 'canvas';
 
 /** A crop as the person made it, in the recorded photo's own pixels. `recordedCropOnV1` says where it goes on another photo. */
 export interface RecordedCropV1 {
@@ -116,6 +125,53 @@ export interface RecordedCropV1 {
   /** The size of the photo it was made on. */
   readonly of: Readonly<{ width: number; height: number }>;
 }
+
+/** Canvas Size as a person set it by hand. `recordedCanvasOnV1` says what the same asks of another photo. */
+export interface RecordedCanvasV1 {
+  /** The canvas it left, and the size of the photo before it. */
+  readonly width: number;
+  readonly height: number;
+  readonly of: Readonly<{ width: number; height: number }>;
+  readonly anchor: AutomationCanvasAnchor;
+  readonly asked: CanvasSizeAsk;
+}
+
+/** Where a person put something on the photo by hand, and how its layer was set. */
+export interface RecordedPlaceV1 {
+  /** The size of the photo it was put on. */
+  readonly of: Readonly<{ width: number; height: number }>;
+  /** The upright box around what is seen of it, in that photo's pixels. */
+  readonly box: Readonly<{ x: number; y: number; width: number; height: number }>;
+  /** Radians it is turned about the middle of that box; absent when it is upright. */
+  readonly angle?: number;
+  readonly opacity?: number;
+  readonly blendMode?: BlendMode;
+  /** Its shadows, glows and outlines, as they are sized on the recorded photo. */
+  readonly styles?: readonly Readonly<Omit<LayerStyle, 'enabled' | 'id'>>[];
+}
+
+/** What the recipe step of a text cannot say: its font, spacing, box and the letters set apart, at the recorded size. */
+export type RecordedLetteringV1 = Readonly<Omit<TextContent, 'align' | 'bold' | 'color' | 'content' | 'italic' | 'x' | 'y'> & { align?: 'justify' }>;
+
+/** Beside an `add-text-layer`, whose `position` is then the middle of the box. */
+export interface RecordedPlacedTextV1 extends RecordedPlaceV1 {
+  /** The text's own x and y from that middle, before it is turned. */
+  readonly at: Readonly<{ x: number; y: number }>;
+  readonly lettering: RecordedLetteringV1;
+}
+
+/** A picture put on the photo, such as a logo, beside an `operator-note`: no recipe step holds a picture. */
+export interface RecordedPictureV1 extends RecordedPlaceV1 {
+  /** Its pixels as a PNG in base64: the file it came from is not there when the recording repeats. */
+  readonly png: string;
+  /** Its size on the recorded photo before it is turned. */
+  readonly size: Readonly<{ width: number; height: number }>;
+}
+
+/** What a person put on the photo by hand. */
+export type RecordedPutOnV1 = RecordedPlacedTextV1 | RecordedPictureV1;
+
+export const isRecordedPictureV1 = (placed: RecordedPutOnV1 | undefined): placed is RecordedPictureV1 => placed !== undefined && 'png' in placed;
 
 export type RecordedStepStatusV1 = 'decided' | 'needs-decision' | 'cannot-repeat';
 
@@ -133,8 +189,10 @@ interface RecordedStepBaseV1 {
 export type RecordedStepV1 =
   | (RecordedStepBaseV1 & Readonly<{ kind: 'role-layer'; literal: RoleLayer }>)
   | (RecordedStepBaseV1 & Readonly<{ kind: 'reframe'; literal: RoleReframeSpec }>)
-  | (RecordedStepBaseV1 & Readonly<{ kind: 'document'; literal: AutomationRecipeStep }>)
-  | (RecordedStepBaseV1 & Readonly<{ kind: 'crop'; literal: RecordedCropV1 }>);
+  /** Automations saved before `placed` have none: their texts are set in the app's own font. */
+  | (RecordedStepBaseV1 & Readonly<{ kind: 'document'; literal: AutomationRecipeStep; placed?: RecordedPutOnV1 }>)
+  | (RecordedStepBaseV1 & Readonly<{ kind: 'crop'; literal: RecordedCropV1 }>)
+  | (RecordedStepBaseV1 & Readonly<{ kind: 'canvas'; literal: RecordedCanvasV1 }>);
 
 /**
  * Typed steering constraints (decision 14). The person's words map to these;
@@ -168,6 +226,7 @@ export interface RecordedDocumentStepV1 {
   readonly stepId: string;
   readonly step: AutomationRecipeStep;
   readonly binding: RecordedBindingV1;
+  readonly placed?: RecordedPutOnV1;
 }
 
 /** The stored answer of the one compile turn: a choice index per undecided step. */

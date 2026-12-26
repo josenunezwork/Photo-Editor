@@ -108,10 +108,13 @@ export interface LayerStackSlicePorts<State extends LayerStackSliceState> {
   /** Refuses, with the store's one-shot warning, a change that would exceed the document byte budget. */
   admitDocumentGrowthOrWarn: (before: Document, after: Document) => boolean;
   renderTextLayerPixels: (layer: Layer) => void;
+  renderVectorLayerPixels: (layer: Layer) => void;
 }
 
 export function createLayerStackSlice<State extends LayerStackSliceState>(ports: LayerStackSlicePorts<State>): LayerStackSlice {
-  const { get, settlePendingStroke, runDocumentCommand, setGroupsCollapsed, changeLayerVisibility, admitDocumentGrowthOrWarn, renderTextLayerPixels } = ports;
+  const {
+    get, settlePendingStroke, runDocumentCommand, setGroupsCollapsed, changeLayerVisibility, admitDocumentGrowthOrWarn, renderTextLayerPixels, renderVectorLayerPixels,
+  } = ports;
   // The visibility every layer had before the last solo, kept in memory only. It is reused only
   // while the stack still shows exactly what that solo produced; otherwise solo-off shows all.
   let soloRestore = null as {
@@ -278,6 +281,8 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
         width: before.width,
         height: before.height,
         parentId,
+        blendMode: options.blendMode,
+        opacity: options.opacity,
       });
       const index = options.below ? insertionIndexBelowActive(before) : insertionIndexAboveActive(before, layer.parentId);
       const fillColor = layerFillColor(fill, get().foregroundColor, get().backgroundColor);
@@ -290,7 +295,7 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
       if (fill === 'transparent') noteEmptyLayer(before.id, layer.id);
 
       runDocumentCommand(
-        'Add layer',
+        options.step ?? 'Add layer',
         (document) => insertLayer(document, layer, index),
         () => {
           const bridge = get().resourceBridge;
@@ -405,10 +410,11 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
               allocatedIds.push(pair.target.id);
               const copy = findLayerById(after.layers, pair.target.id) ?? pair.target;
               const from = layerSourceSize(pair.target), to = layerSourceSize(copy);
-              // Other words can need more room than the layer they were copied with.
+              // Other words or a larger shape can need more room than the layer they were copied with.
               if (from.w === to.w && from.h === to.h) bridge?.duplicateLayer(pair.sourceId, pair.target);
               else bridge?.createLayer(copy);
               if (copy.text !== pair.target.text) renderTextLayerPixels(copy);
+              if (copy.vector !== pair.target.vector) renderVectorLayerPixels(copy);
             }
           } catch (error) {
             for (const id of allocatedIds) {

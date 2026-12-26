@@ -111,7 +111,7 @@ import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY } from '@/lib/shell/savedColors';
 import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
-import { useHistoryBrushRefusal } from '@/state/historyBrushStore';
+import { useHistoryBrushRefusal, useHistoryBrushStepName } from '@/state/historyBrushStore';
 import type { MarqueeAspectRatioPreset, BlurSharpenMode, BrushPressureMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, PickerSampleSize, PickerTarget, SpongeMode, SymmetryMode, ToolOptionsState } from '@/model/EditorValueTypes';
 import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS, type VectorShape } from '@/model/VectorContent';
 import { MAX_ROW_STROKE_WIDTH, isLineShape, nextShapeColors } from '@/lib/vector/nextShapePaint';
@@ -144,7 +144,7 @@ import { MoveSetSize } from './MoveSetPosition';
 import { GradientStrip, gradientModeStops, gradientPreviewStops } from './GradientStrip';
 import { ToolGeometryControls } from './ToolGeometryControls';
 import { EachLayerSize, MoveAlignControls, MoveAlignMenu, MoveDistributeControls, useAlignReference } from './MoveArrangeControls';
-import { countNoun, roundForDisplay } from '@/lib/shell/copyFormat';
+import { countNoun, numberText, roundForDisplay } from '@/lib/shell/copyFormat';
 import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { BUTTON_ICON_TOGGLE } from '@/ui/primitives/buttonStyles';
 
@@ -277,6 +277,7 @@ export function ToolOptionsBar() {
     selectionMode: options.selectionMode,
     healSampled: options.healAutomatic === false,
     retouchSourceSet,
+    historyStep: useHistoryBrushStepName(document?.id),
     activeLayer: document && activeLayer ? { locked: layerHasLockedAncestry(document, activeLayer), transparencyLocked: activeLayer.transparencyLocked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
     maskState: maskHintState(activeLayer),
@@ -1288,10 +1289,14 @@ export function ToolOptionsBar() {
         <>
           <CropSessionOptions
             choose={(preset) => { selectCropPreset(preset, actions?.startCropPreview); }}
-            restart={() => { actions?.startCropPreview?.('canvas', undefined, true); }}
+            restart={(field) => { actions?.startCropPreview?.('canvas', field, true); }}
           />
           <span className="-mx-1 h-6"><Separator orientation="vertical" /></span>
-          <CropFrameActions hasSelection={Boolean(document?.selection?.bounds)} start={actions?.startCropPreview} />
+          <CropFrameActions
+            hasSelection={Boolean(document?.selection?.bounds)}
+            // Read at the press: this bar draws before the canvas, whose action still holds the photo from before the last step.
+            start={actions?.startCropPreview && ((from, opener) => { actions.startCropPreview?.(from, opener); })}
+          />
           <span className="-mx-1 h-6"><Separator orientation="vertical" /></span>
           <CropOverlaySelect />
         </>
@@ -1327,6 +1332,7 @@ export function ToolOptionsBar() {
               ariaLabel={toolOptionsBarCopy.cornerRadiusLabel}
               unit="px"
               defaultValue={0}
+              eased="length"
               key="framed-radius"
               label="Radius"
               max={Math.max(1, Math.floor(maxCornerRadius(framedRect)))}
@@ -1338,13 +1344,14 @@ export function ToolOptionsBar() {
               )}
               onSettle={layerEdit.end}
               tooltip={toolOptionsBarCopy.framedShape.radiusTooltip}
-              value={Math.round(framedRect.radius)}
+              value={Math.round(framedRect.radius * 10) / 10}
             />
           ) : activeTool === 'shape' && options.shapeKind === 'rect' ? (
             <SliderField
               ariaLabel={toolOptionsBarCopy.cornerRadiusLabel}
               unit="px"
               defaultValue={0}
+              eased="length"
               label="Radius"
               max={VECTOR_SHAPE_MAX_CORNER_RADIUS}
               min={0}
@@ -1438,6 +1445,7 @@ export function ToolOptionsBar() {
               ariaLabel="Vector stroke width"
               unit="px"
               defaultValue={4}
+              eased="length"
               label="Width"
               // The Adjust panel allows a wider stroke than the slider offers; the slider still has to show it.
               max={Math.max(MAX_ROW_STROKE_WIDTH, framedShape?.stroke.width ?? 0)}
@@ -2710,8 +2718,11 @@ function SliderField({
   max?: number;
   step?: number;
   defaultValue?: number;
-  /** For a brush size: a longer track, most of it for small sizes, and Shift-drag for a finer step. */
-  eased?: boolean;
+  /**
+   * For a brush size: a longer track, most of it for small sizes, and Shift-drag for a finer step. `'length'` for a
+   * line's width or a corner's radius, which is read and set to a tenth.
+   */
+  eased?: boolean | 'length';
   /** What the value means, drawn as the track (see `SliderKind`). */
   kind?: SliderKind;
   onChange: (value: number) => void;
@@ -2720,14 +2731,15 @@ function SliderField({
   /** Appended to the readout: "px" (spaced), "%" or "°". Omit for a bare count. */
   unit?: 'px' | '%' | '°';
 }) {
-  const unitText = unit === 'px' ? ' px' : unit ?? '';
+  const isLength = eased === 'length';
+  const format = (next: number) => numberText(next, isLength ? 1 : 0) + (unit === 'px' ? ' px' : unit ?? '');
   return (
     // The slider sends no commit for a drag that ends on the value it began with; the release still ends the step.
     <div className="flex min-w-[140px] items-center gap-2" onLostPointerCapture={onSettle}>
       <Tooltip content={tooltip} side="bottom">
         <div className="flex shrink-0 items-center gap-2">
           <span className={clsx('shrink-0 whitespace-nowrap text-[11px] text-secondary', MORE_OWN_LABEL_CLASS)}>{label}</span>
-          <div className={clsx('shrink-0', eased ? 'w-[140px]' : 'w-16')}><Slider ariaLabel={ariaLabel} defaultValue={defaultValue} eased={eased} fineDrag={eased} kind={kind} label={label} max={max} min={min} onChange={onChange} onCommit={onSettle} step={step} value={value} valueText={Math.round(value).toString() + unitText} /></div>
+          <div className={clsx('shrink-0', isLength ? 'w-[176px]' : eased ? 'w-[140px]' : 'w-16')}><Slider ariaLabel={ariaLabel} defaultValue={defaultValue} eased={eased} fineDrag={Boolean(eased)} kind={kind} label={label} max={max} min={min} onChange={onChange} onCommit={onSettle} step={step} value={value} valueText={format(value)} /></div>
         </div>
       </Tooltip>
       {/*
@@ -2741,7 +2753,8 @@ function SliderField({
         className={clsx('shrink-0 whitespace-nowrap text-left text-[11px]', unit === 'px' ? 'w-[52px]' : 'w-10')}
         commit={onSettle ?? noopTransaction}
         defaultValue={defaultValue}
-        format={(next) => Math.round(next).toString() + unitText}
+        fineStep={isLength ? 0.1 : undefined}
+        format={format}
         label={ariaLabel}
         max={max}
         min={min}

@@ -222,7 +222,8 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
       return 'Select an unlocked pixel layer to use this brush.';
     }
 
-    return 'Drag to bring a place back as it was opened, Shift-click for a line; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes size.';
+    return 'Drag to bring a place back as it was ' + (context.historyStep ? `at “${context.historyStep}”` : 'opened') + ', Shift-click for a line; '
+      + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes size.';
   }
 
   if (activeTool === 'liquify') {

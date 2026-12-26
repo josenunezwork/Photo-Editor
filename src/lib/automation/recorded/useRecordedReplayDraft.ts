@@ -18,7 +18,7 @@ import { planRecordedReplayV1, recordedHoldsOfV1, type RecordedReplayHoldV1, typ
 import { recordedRunRefusalV1 } from './recordedRunRefusal';
 import {
   isRecordedEffectStepV1, recordedRenderHoldKeyV1, renderRecordedDocumentStepsV1,
-  type RecordedEffectPainterV1, type RecordedEffectStepV1, type RecordedRasterV1, type RecordedTextPainterV1,
+  type RecordedEffectPainterV1, type RecordedEffectStepV1, type RecordedFrameOnPhotoV1, type RecordedLayerPainterV1, type RecordedRasterV1, type RecordedTextPainterV1,
 } from './recordedDocumentRender';
 import { recordedRoleAtlasV1 } from './recordedBackdrop';
 import { recordedAdmitSubjectV1, recordedAdmittedAtlasV1, recordedBytesOfV1, recordedWholePhotoAtlasV1, type RecordedRoleSampleV1 } from './recordedRoleAtlas';
@@ -217,6 +217,8 @@ export interface RecordedReplayDraftOptionsV1 {
   readonly textPainter?: RecordedTextPainterV1 | null;
   /** Draws Looks and filters the CPU cannot; omitted: the editor's renderer on a canvas of its own (recordedEffectRender.ts). */
   readonly effectPainter?: RecordedEffectPainterV1;
+  /** Draws a text with a shadow, a turn or a blend mode; omitted: the same renderer. */
+  readonly layerPainter?: RecordedLayerPainterV1;
   readonly signal?: AbortSignal;
   /**
    * The photo's people check. Read only when the automation has "Skip photos with a person": 'detected' holds the
@@ -299,7 +301,7 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
   const compiled = options.compiled ?? compileRecordedForReplayV1(automation);
   const { signal } = options;
   const photo: RecordedFrameV1 = { pixels, judgeOn: options.judgeOn ?? pixels, photoSize: options.photoSize ?? null };
-  const cropped = compiled.crops ? (await import('./recordedCropRender')).recordedCroppedPhotoV1(automation, compiled.crops, photo) : null;
+  const cropped = compiled.crops ? await (await import('./recordedCropRender')).recordedCroppedPhotoV1(automation, compiled.crops, photo) : null;
   const frames = cropped?.frames ?? [photo], last = frames.length - 1;
   const parts = (cropped?.parts ?? [{ compiled, frame: 0, on: 0 }]).map((part): RecordedPartV1 => (options.wholePhoto
     ? { ...part, compiled: recordedOnWholePhotoV1(part.compiled, frames[part.frame]!.photoSize ?? frames[part.frame]!.pixels) } : part));
@@ -326,7 +328,7 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
     const { recipe } = replays[index]!.binding;
     if (!recipe) return { effects: [], inTurn: [], recipe };
     return { effects: [...effectTurnsV1(automation, plan, recipe)], recipe,
-      inTurn: recipe.steps.flatMap((step, place) => (isRecordedEffectStepV1(step) ? [] : [{ step, stepId: plan.documentSteps[place]!.stepId }])) };
+      inTurn: recipe.steps.flatMap((step, place) => (isRecordedEffectStepV1(step) ? [] : [{ ...plan.documentSteps[place]!, step }])) };
   });
   /** The part's Looks and filters recorded before a layer; null for all that are left. `size` is the picture's own when it is drawn smaller. */
   const drawEffects = async (index: number, raster: RecordedRasterV1, before: string | null, size: RecordedFrameV1['photoSize']): Promise<RecordedRasterV1> => {
@@ -341,15 +343,18 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
     }
     return drawn;
   };
-  /** The part's texts and canvas sizes, in turn. */
-  const drawInTurn = async (index: number, raster: RecordedRasterV1, size: RecordedFrameV1['photoSize']): Promise<RecordedRasterV1> => {
-    const { recipe, inTurn } = documents[index]!;
-    if (!recipe || inTurn.length === 0) return raster;
+  /** The part's texts and canvas sizes, or `turns` of them, in turn. `frame` is the one they were bound on when crops came after it. */
+  const drawInTurn = async (index: number, raster: RecordedRasterV1, size: RecordedFrameV1['photoSize'], turns = documents[index]!.inTurn,
+    frame?: RecordedFrameOnPhotoV1): Promise<RecordedRasterV1> => {
+    const { recipe } = documents[index]!;
+    if (!recipe || turns.length === 0) return raster;
     // A later crop was made on the size that this step left, and is bound on the photo's.
-    const stray = parts[index]!.frame < last ? inTurn.find(({ step }) => step.type === 'resize-canvas') : undefined;
+    const stray = parts[index]!.frame < last ? turns.find(({ step }) => step.type === 'resize-canvas') : undefined;
     if (stray) throw new NotDrawn({ stepId: stray.stepId, reason: 'needs-the-app' });
-    const rendered = await renderRecordedDocumentStepsV1(raster, { ...recipe, steps: inTurn.map(({ step }) => step) }, inTurn.map(({ stepId }) => stepId),
-      { ...(options.textPainter !== undefined ? { painter: options.textPainter } : {}), ...(signal ? { signal } : {}), ...(size ? { photoSize: size } : {}) });
+    const rendered = await renderRecordedDocumentStepsV1(raster, { ...recipe, steps: turns.map(({ step }) => step) }, turns.map(({ stepId }) => stepId),
+      { ...(options.textPainter !== undefined ? { painter: options.textPainter } : {}), ...(signal ? { signal } : {}), ...(size ? { photoSize: size } : {}),
+        putOn: turns, ...(frame ? { frame } : {}),
+        layerPainter: options.layerPainter ?? (async (source, layer) => (await import('./recordedEffectRender')).drawRecordedLayerV1(source, layer)) });
     if (rendered.status === 'rendered') return rendered.raster;
     const hold = { stepId: rendered.stepId, reason: recordedRenderHoldKeyV1(rendered.reason) };
     throw new NotDrawn(rendered.font !== undefined ? { ...hold, font: rendered.font } : hold);
@@ -369,9 +374,12 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
     cutTo(last);
     for (const [index, { frame }] of parts.entries()) {
       if (frame === last || documents[index]!.inTurn.length === 0) continue;
-      const { photoSize, pixels: { width, height } } = frames[frame]!;
-      // A text lies over every look, so one that later crops cut is written on a clear frame and cut there.
-      picture = cropped!.lay(await drawInTurn(index, { width, height, data: new Uint8Array(width * height * 4) }, photoSize), frame, picture);
+      const { photoSize, pixels: { width, height } } = frames[frame]!, { inTurn } = documents[index]!;
+      // A text lies over every look. One with its own lettering is laid where its frame lies on the last one; any other
+      // that later crops cut is written on a clear frame and cut there.
+      const estimated = inTurn.filter((turn) => !turn.placed), placed = inTurn.filter((turn) => turn.placed);
+      if (estimated.length > 0) picture = cropped!.lay(await drawInTurn(index, { width, height, data: new Uint8Array(width * height * 4) }, photoSize, estimated), frame, picture);
+      picture = await drawInTurn(index, picture, frames[last]!.photoSize, placed, cropped!.onLast(frame));
     }
     for (const [index, { frame }] of parts.entries()) {
       const { layerProgram, framed } = replays[index]!.binding;

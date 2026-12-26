@@ -3,11 +3,12 @@ import {
   type FrameCorners, type LayerSetMap, type LayerSetTarget,
 } from '@/lib/layer/layerSetTransform';
 import { layerHasLockedAncestry, layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
-import { activeLayerOf } from '@/model/Layer';
+import { activeLayerOf, type Layer } from '@/model/Layer';
 
 import { useEditorStore } from './editorStore';
 import { commitLayerSetMap, liveLayerSetTarget } from './layerSetTransform';
 import { normalizeLayerOperationIds } from './layerStateHelpers';
+import { shapeLayerAtScale } from './sharpLayerScale';
 
 /** A turn and size about the middle of the frame, and how far that middle went. */
 interface Step { readonly a: number; readonly b: number; readonly c: number; readonly d: number; readonly dx: number; readonly dy: number }
@@ -74,7 +75,7 @@ export function transformAgainOnCopy(): string | null {
   if (typeof planned === 'string') return planned;
   const { target, map } = planned;
   if (target.masks.length > 0 && !isTranslation(map)) return 'A group with its own mask can only be transformed again without a copy';
-  const { document, duplicateActiveLayer, selectedLayerIds } = useEditorStore.getState();
+  const { document, duplicateActiveLayer, resourceBridge, selectedLayerIds } = useEditorStore.getState();
   const active = document!.activeLayerId!;
   const chosen = selectedLayerIds.includes(active) ? selectedLayerIds : [active];
   const moves = new Set([...target.members, ...target.masks].map(({ id }) => id));
@@ -84,10 +85,14 @@ export function transformAgainOnCopy(): string | null {
       layerIds: normalizeLayerOperationIds(document!, chosen, 'structural'),
       place: (withCopies, copyIds) => {
         const sources = new Map([...copyIds].map(([source, copy]) => [copy, source]));
+        const mapped = (layer: Layer): Layer | null => {
+          const next = mappedLayer(layer, map);
+          return next && (shapeLayerAtScale(layer, next, map, withCopies, resourceBridge)?.layer ?? next);
+        };
         return { ...withCopies, layers: withCopies.layers.map((layer) => {
           const source = sources.get(layer.id);
           if (source === undefined) return layer;
-          const placed = moves.has(source) ? (layer.type === 'raster' ? mappedLayer(layer, map) : mappedMaskLayer(layer, map)) ?? layer : layer;
+          const placed = moves.has(source) ? (layer.type === 'raster' ? mapped(layer) : mappedMaskLayer(layer, map)) ?? layer : layer;
           return areas.has(source) ? { ...placed, effects: mappedAreaEffects(layer, map, target.canvas) } : placed;
         }) };
       },

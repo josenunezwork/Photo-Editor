@@ -164,10 +164,11 @@ Rollup's caller-owned chunks, including the eager editor graph. `vite.config.ts`
 manual-chunk pins: 21 whole-layer filter modules plus their registry, above the `src/lib/pixelOps/`
 prefix pin; first-match routing makes that order binding. Those pins describe source routing, not
 the CPU kernels' emitted output: the kernels run only in their dedicated Worker and Vite emits that
-separate Rollup graph under `worker-lazy/`. The prefix pin catches the remaining
-`exposureFusion`/`focusStack`/`imagePyramid` modules in the install-precached,
-parse-on-first-use `whole-layer-pixel-ops` chunk. That chunk deliberately has no on-demand route,
-so moving an eager module under the prefix would make the Merge pixel-op chunk boot-reachable.
+separate Rollup graph under `worker-lazy/`. The prefix pin catches the remaining modules, which
+healing, resizing and component searches call, in the install-precached, parse-on-first-use
+`whole-layer-pixel-ops` chunk. That chunk deliberately has no on-demand route, so moving an eager
+module under the prefix would make it boot-reachable. `exposureFusion`/`focusStack`/`imagePyramid`
+have exact pins of their own in `scripts/chunk-policy.ts` and are stored after the install.
 `mathUtils.ts` and `rect.ts` are cross-domain numeric/geometry primitives;
 `guards.ts` is the lint-mandated shared record vocabulary; and `wholeLayerFilterParams.ts` bridges
 eager menu/recipe callers with the first-use filter registry without crossing the prefix pin.

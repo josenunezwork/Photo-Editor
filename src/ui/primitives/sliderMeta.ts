@@ -84,3 +84,31 @@ export function sliderEasedValue(position: number, min: number, max: number): nu
 
   return min + (max - min) * fraction * fraction;
 }
+
+/** Up to ten, a length moves in tenths, each this many track units wide: a pixel of its own on a 176px track. */
+const LENGTH_TENTH = 6;
+const LENGTH_FINE_TO = 10;
+
+/** Where a length's tenths end on its track; the whole track is even where the range is so short that each has its pixel. */
+const lengthFineEnd = (min: number, max: number): number | null => (
+  (max - min) * 10 * LENGTH_TENTH > SLIDER_EASED_TRACK ? (LENGTH_FINE_TO - min) * 10 * LENGTH_TENTH : null);
+
+/** Where a length in pixels sits on its track: tenth by tenth up to ten, from there by equal ratio up to `max`. `min` is below ten. */
+export function sliderLengthPosition(value: number, min: number, max: number): number {
+  const fine = lengthFineEnd(min, max);
+  const position = fine === null ? (sliderFillPercent(value, min, max) / 100) * SLIDER_EASED_TRACK
+    : value <= LENGTH_FINE_TO ? (value - min) * 10 * LENGTH_TENTH
+      : fine + ((SLIDER_EASED_TRACK - fine) * Math.log(value / LENGTH_FINE_TO)) / Math.log(max / LENGTH_FINE_TO);
+
+  return Math.round(Math.min(SLIDER_EASED_TRACK, Math.max(0, position)));
+}
+
+/** The length at a track position, in tenths up to ten and whole above it; the inverse of `sliderLengthPosition`. */
+export function sliderLengthValue(position: number, min: number, max: number): number {
+  const fine = lengthFineEnd(min, max);
+  const value = fine === null ? min + ((max - min) * position) / SLIDER_EASED_TRACK
+    : position <= fine ? min + position / (10 * LENGTH_TENTH)
+      : LENGTH_FINE_TO * (max / LENGTH_FINE_TO) ** ((position - fine) / (SLIDER_EASED_TRACK - fine));
+
+  return Math.min(max, Math.max(min, value < LENGTH_FINE_TO ? Math.round(value * 10) / 10 : Math.round(value)));
+}

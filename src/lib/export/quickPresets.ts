@@ -1,3 +1,4 @@
+import type { ComponentType } from 'react';
 import { isRecord } from '@/lib/guards';
 import { normalizeExportMetadata, type ExportMetadata } from './metadata';
 import type { ExportFormat } from './exportFormats';
@@ -11,14 +12,17 @@ export type QuickExportSize =
   | { kind: 'scale'; value: number };
 /** What a photo printer is given: enough for a print held in the hand. */
 export const PRINT_PPI = 300;
-/** Inches, short side first. */
+/** Centimeters in an inch. */
+export const CM = 2.54;
+/** Short side first, in the paper's own unit, of which `perInch` make an inch. 13 × 18 cm is not quite the shape of 5 × 7 in. */
 export const EXPORT_PAPERS = {
-  'photo-4-6': { name: '4 × 6 in (10 × 15 cm)', sides: [4, 6] },
-  'photo-5-7': { name: '5 × 7 in (13 × 18 cm)', sides: [5, 7] },
-  'photo-8-10': { name: '8 × 10 in (20 × 25 cm)', sides: [8, 10] },
-  letter: { name: 'Letter', sides: [8.5, 11] },
-  a4: { name: 'A4', sides: [210 / 25.4, 297 / 25.4] },
-  a3: { name: 'A3', sides: [297 / 25.4, 420 / 25.4] },
+  'photo-4-6': { name: '4 × 6 in (10 × 15 cm)', sides: [4, 6], perInch: 1 },
+  'photo-5-7': { name: '5 × 7 in', sides: [5, 7], perInch: 1 },
+  'photo-13-18': { name: '13 × 18 cm', sides: [13, 18], perInch: CM },
+  'photo-8-10': { name: '8 × 10 in (20 × 25 cm)', sides: [8, 10], perInch: 1 },
+  letter: { name: 'Letter', sides: [8.5, 11], perInch: 1 },
+  a4: { name: 'A4', sides: [21, 29.7], perInch: CM },
+  a3: { name: 'A3', sides: [29.7, 42], perInch: CM },
 } as const;
 export type ExportPaper = keyof typeof EXPORT_PAPERS;
 /** The size on paper written into a file: a fixed resolution, or the one that fills `paper`. */
@@ -26,8 +30,14 @@ export interface ExportPrint { ppi: number; paper?: ExportPaper }
 
 /** The resolution at which a picture just fits the paper, whichever way round. */
 export function paperPpi(width: number, height: number, paper: ExportPaper): number {
-  const [short, long] = EXPORT_PAPERS[paper].sides;
-  return Math.max(Math.max(width, height) / long, Math.min(width, height) / short);
+  const { perInch, sides: [short, long] } = EXPORT_PAPERS[paper];
+  return perInch * Math.max(Math.max(width, height) / long, Math.min(width, height) / short);
+}
+/** Whether a picture reaches all four edges of the paper, give or take half a millimeter or a rounded pixel. */
+export function fillsPaper(width: number, height: number, paper: ExportPaper): boolean {
+  const { sides: [short, long] } = EXPORT_PAPERS[paper];
+  const across = Math.min(width, height);
+  return Math.abs(Math.max(width, height) * short / (across * long) - 1) <= Math.max(1 / 250, 1 / across);
 }
 /** A photo with more pixels than the paper can show is made smaller; one with fewer keeps them. */
 export const paperScale = (width: number, height: number, paper: ExportPaper): number => Math.min(1, PRINT_PPI / paperPpi(width, height, paper));
@@ -61,6 +71,8 @@ export interface QuickExportPreset extends Partial<ExportPrint> {
   wantedQuality?: number;
   /** Last used only: every file, the first included, when there were several. Records from before have none. */
   files?: readonly QuickExportFile[];
+  /** Last used only: it went out together with the other open sizes of the picture, and Quick Export sends them all again. */
+  withSizes?: true;
 }
 export const QUICK_EXPORT_PRESETS: readonly QuickExportPreset[] = [
   { id: 'web', name: 'Web (JPEG, 2048 px long edge, quality 82)', format: 'jpeg', quality: .82, background: 'white', metadataPolicy: 'strip-location', size: { kind: 'long-edge', pixels: 2048 } },
@@ -88,6 +100,17 @@ interface AuthoredExportMetadata extends ExportMetadataOwner {
 let lastAuthoredMetadata: AuthoredExportMetadata | undefined;
 /** How each photo went out since the app was opened: a square exported in between must not send the print poster out as a square. */
 const lastOfPhoto = new Map<string, { readonly preset: QuickExportPreset; readonly authored: AuthoredExportMetadata | undefined }>();
+/** What the linked sizes of a picture add to Export. The part that knows them loads with them and puts it here. */
+export interface SizeExports {
+  /** How each went out last, which holds after its file was closed. */
+  readonly read: (documentId: string) => unknown;
+  readonly write: (documentId: string, preset: QuickExportPreset) => void;
+  /** Sends them all again. False when no other one is open. */
+  readonly sendAll: () => Promise<boolean>;
+  /** Stands beside Export (`ExportAllSizes.tsx`). */
+  readonly Button: ComponentType<never>;
+}
+export const ofSizes: { exports: SizeExports | null } = { exports: null };
 
 function isStoredScale(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 8;
@@ -143,6 +166,7 @@ function parsePreset(value: unknown): QuickExportPreset | null {
     ...(typeof wantedQuality === 'number' && wantedQuality > quality && wantedQuality <= 1 ? { wantedQuality } : {}), ...(value.fileName ? { fileName: value.fileName as string } : {}),
     ...(value.sourceName ? { sourceName: value.sourceName as string } : {}),
     ...(value.maxBytes !== undefined ? { maxBytes: value.maxBytes as number } : {}),
+    ...(value.withSizes === true ? { withSizes: true as const } : {}),
     ...(value.scope ? { scope: value.scope as QuickExportPreset['scope'] } : {}),
     ...(value.scopedScale !== undefined ? { scopedScale: value.scopedScale as number } : {}),
     ...(value.bitDepth ? { bitDepth: value.bitDepth as 8 | 16 } : {}), id: value.id, name: value.name, format: value.format as ExportFormat, quality,
@@ -174,18 +198,25 @@ export function saveQuickExportPreset(preset: QuickExportPreset): boolean {
   return write(PRESETS_KEY, loadQuickExportPresets().map(value => value.id === parsed.id ? parsed : value));
 }
 
-let requestedPreset: { documentId: string; id: string } | null = null;
-/** Export opens on this preset next time instead of on Last used: `requestExportPreset(document.id, 'shop')`, then open Export. */
-export function requestExportPreset(documentId: string, id: string): void { requestedPreset = { documentId, id }; }
-export function requestedExportPreset(documentId: string): string | null {
-  return requestedPreset?.documentId === documentId ? requestedPreset.id : null;
+let requestedPreset: { documentId: string; preset: string | QuickExportPreset } | null = null;
+/**
+ * Export opens on this next time instead of on Last used: `requestExportPreset(document.id, 'shop')`, or settings that
+ * are no preset, then open Export.
+ */
+export function requestExportPreset(documentId: string, preset: string | QuickExportPreset): void { requestedPreset = { documentId, preset }; }
+export function requestedExportPreset(documentId: string): string | QuickExportPreset | null {
+  return requestedPreset?.documentId === documentId ? requestedPreset.preset : null;
 }
 export function clearRequestedExportPreset(): void { requestedPreset = null; }
 
-/** How this photo went out last, else how the last photo did. */
+/** How this photo itself went out last. */
+export const lastExportOf = (documentId: string): QuickExportPreset | null => parsePreset(lastOfPhoto.get(documentId)?.preset ?? ofSizes.exports?.read(documentId));
+/** How this photo went out last, else how the last photo did, by itself. */
 export function loadLastExportPreset(documentId?: string | null): QuickExportPreset | null {
   const last = parsePreset(read(LAST_KEY));
-  return last && documentId ? parsePreset(lastOfPhoto.get(documentId)?.preset) ?? last : last;
+  if (!last || !documentId) return last;
+  const { withSizes: _withSizes, ...alone } = last;
+  return lastExportOf(documentId) ?? alone;
 }
 export function loadLastExportMetadata(owner: ExportMetadataOwner): ExportMetadata | undefined {
   const authored = lastOfPhoto.get(owner.documentId)?.authored ?? lastAuthoredMetadata;
@@ -203,8 +234,10 @@ export function saveLastExportPreset(preset: QuickExportPreset, authored?: Autho
   catch { return false; }
   if (!write(LAST_KEY, settings)) return false;
   lastAuthoredMetadata = authored && values ? { ...authored, values } : undefined;
-  if (documentId) lastOfPhoto.set(documentId, { preset: settings, authored: lastAuthoredMetadata });
-  else lastOfPhoto.clear();
+  if (documentId) {
+    lastOfPhoto.set(documentId, { preset: settings, authored: lastAuthoredMetadata });
+    ofSizes.exports?.write(documentId, settings);
+  } else lastOfPhoto.clear();
   return true;
 }
 export function quickExportScale(preset: QuickExportPreset, width: number, height: number): number {
