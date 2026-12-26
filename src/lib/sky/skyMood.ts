@@ -30,6 +30,19 @@ export const SKY_MOOD_OPTIONS: ReadonlyArray<{ readonly id: SkyMoodId; readonly 
   { id: 'dramatic', label: 'Dramatic' },
 ];
 
+/** What the group and the step in History are called. */
+const moodName = (mood: SkyMoodId) => `${SKY_MOOD_OPTIONS.find((item) => item.id === mood)!.label} Sky`;
+const moodNamed = (name: string) => SKY_MOOD_OPTIONS.find((item) => moodName(item.id) === name)?.id;
+
+/** What the window is set to, with both sliders from 0 to 1. */
+export interface SkyMoodChoice {
+  readonly mood: SkyMoodId;
+  readonly strength: number;
+  readonly landLight: number;
+}
+
+export const FIRST_SKY_MOOD: SkyMoodChoice = { mood: 'evening', strength: 0.75, landLight: 0.45 };
+
 export interface SkyMoodLayerIds {
   readonly groupId: string;
   readonly skyLayerId: string;
@@ -61,6 +74,55 @@ export function createSkyMoodLayerIds(prefix = 'sky'): SkyMoodLayerIds {
     groupId: createId(`${prefix}-group`),
     skyLayerId: createId(`${prefix}-tone`),
     landLayerId: createId(`${prefix}-land`),
+  };
+}
+
+/** How the id of the area above the horizon begins. A kept mood is known by it: opening a file renews the ids of layers. */
+const HORIZON_ID = 'horizon-';
+/** What the window was set to when it made the mood with this area. */
+const choices = new Map<string, SkyMoodChoice>();
+const LAND_NAME = 'Land';
+/** The adjustments the window makes. Every other one was added by a person. */
+const SKY_TYPES: readonly AdjustmentOpType[] = ['color-temperature', 'levels', 'exposure', 'tritone', 'exposure', 'tritone'];
+const LAND_TYPES: readonly AdjustmentOpType[] = ['exposure', 'color-temperature', 'vibrance'];
+
+function addedByPerson(layer: Layer, own: readonly AdjustmentOpType[]): AdjustmentNode[] {
+  const rest = [...layer.effects];
+  for (const type of own) {
+    const at = rest.findIndex((node) => node.type === type);
+    if (at >= 0) rest.splice(at, 1);
+  }
+  return rest;
+}
+
+export interface KeptSkyMood {
+  readonly groupId: string;
+  readonly skyLayerId: string;
+  /** Null when a person took the Land layer away. The land then stays as it is. */
+  readonly landLayerId: string | null;
+  /** The photo as it is under the mood. */
+  readonly under: Document;
+  readonly choice: SkyMoodChoice;
+}
+
+/**
+ * The mood that was kept before, if it still shows. Another one takes its place: on top of it, the sky would be looked
+ * for in colors that are no longer the photo's own.
+ */
+export function keptSkyMood(document: Document | null): KeptSkyMood | null {
+  if (!document) return null;
+  const { layers } = document;
+  const shown = layers.filter((layer) => layer.visible && layer.hasMask);
+  const horizonOf = (layer: Layer) => layer.effects.find((node) => node.area?.id.startsWith(HORIZON_ID))?.area?.id;
+  const sky = shown.filter(horizonOf).at(-1);
+  const group = layers.find((layer) => layer.id === sky?.parentId);
+  if (!sky || !group?.visible) return null;
+  return {
+    groupId: group.id,
+    skyLayerId: sky.id,
+    landLayerId: shown.find((layer) => layer.parentId === group.id && layer.name === LAND_NAME)?.id ?? null,
+    under: replaceLayers(document, layers.slice(0, layers.indexOf(group)), null),
+    choice: choices.get(horizonOf(sky)!) ?? { ...FIRST_SKY_MOOD, mood: moodNamed(group.name) ?? FIRST_SKY_MOOD.mood },
   };
 }
 
@@ -177,7 +239,7 @@ function horizonArea(sky: SkyMaskResult): AdjustmentArea | undefined {
     for (let y = 0; y < side; y += 1) share[y * side + x] = nearHorizon((y + 0.5) / side, sky.skyTopY, bottom);
   }
   const selection = createSelectionFromNormalizedMask(side, side, share);
-  const record = createSavedSelection({ id: `area-${crypto.randomUUID()}`, name: 'Area', selection });
+  const record = createSavedSelection({ id: `${HORIZON_ID}${crypto.randomUUID()}`, name: 'Area', selection });
   const area = record ? adjustmentAreaFor(rememberAdjustmentArea(record), unitRectMap(0, 0, side, side)) : undefined;
   horizonAreas.set(sky, area);
   return area;
@@ -189,10 +251,13 @@ function makeNode(type: AdjustmentOpType, params: AdjustmentNode['params']): Adj
   return node;
 }
 
-const exposure = (stops: number) => makeNode('exposure', { exposure: clamp(stops, -8, 8) });
+/** Adjust shows these numbers, so they look like ones a person has set: two decimals, and no "-0". */
+const tidy = (value: number) => Math.round(value * 100) / 100 || 0;
+const exposure = (stops: number) => makeNode('exposure', { exposure: tidy(clamp(stops, -8, 8)) });
 const whiteBalance = (temperature: number, tint = 0) =>
-  makeNode('color-temperature', { temperature: clamp(temperature, -1, 1), tint: clamp(tint, -1, 1) });
-const toneColors = ([shadow, midtone, highlight]: Tones, amount: number) => makeNode('tritone', { shadow, midtone, highlight, amount });
+  makeNode('color-temperature', { temperature: tidy(clamp(temperature, -1, 1)), tint: tidy(clamp(tint, -1, 1)) });
+const toneColors = ([shadow, midtone, highlight]: Tones, amount: number) =>
+  makeNode('tritone', { shadow, midtone, highlight, amount: tidy(amount) });
 
 /** The white balance that makes a warm color gray: what the shader of `color-temperature` does, the other way round. */
 function balanceToGray([r, g, b]: readonly [number, number, number]): { temperature: number; tint: number } {
@@ -220,7 +285,8 @@ function buildMoodEffects(mood: SkyMoodId, strength: number, landLight: number, 
   // No sky gets much brighter than it was: that would only show its noise.
   const goal = (from: number, to: number) => (isNight ? from : from + (Math.min(from + 0.06, to) - from) * s);
   const skyGoal = goal(skyLight, look.light.sky);
-  const power = clamp(1 + look.contrast * (Math.log(skyGoal) / Math.log(skyLight) - 1), 0.75, 3);
+  const gamma = tidy(1 / clamp(1 + look.contrast * (Math.log(skyGoal) / Math.log(skyLight) - 1), 0.75, 3));
+  const power = 1 / gamma;
   const stops = Math.log2(srgbToLinear(skyGoal) / srgbToLinear(skyLight ** power));
   // By the time its own adjustments come, the strip above the horizon has changed with the rest of the sky.
   const horizonBefore = Math.min(1, srgbToLinear(horizonLight ** power) * 2 ** stops);
@@ -233,7 +299,7 @@ function buildMoodEffects(mood: SkyMoodId, strength: number, landLight: number, 
     return look.amount * s * (1 - 0.75 * golden);
   };
   const levels = defaultLevelsMap();
-  levels.value.gamma = 1 / power;
+  levels.value.gamma = gamma;
   const area = horizonArea(photo);
   const glow = area ? [exposure(horizonStops), toneColors(look.horizon, amount(horizonMean, 0.15))] : [];
 
@@ -245,29 +311,48 @@ function buildMoodEffects(mood: SkyMoodId, strength: number, landLight: number, 
       toneColors(look.sky, amount(skyMean, 0)),
       ...glow.map((node) => ({ ...node, area })),
     ],
-    land: land > 0.005 ? [
+    land: [
       exposure(look.land.stops * land),
       ...(look.land.temperature ? [whiteBalance(look.land.temperature * land)] : []),
-      ...(look.land.saturation ? [makeNode('vibrance', { saturation: look.land.saturation * land })] : []),
-    ] : [],
+      ...(look.land.saturation ? [makeNode('vibrance', { saturation: tidy(look.land.saturation * land) })] : []),
+    ],
   };
 }
 
-/** The document with the sky's group on top, and the masks its layers need. */
-export function buildSkyMoodPlan(input: Readonly<{
+/**
+ * The document with the sky's group on top, and the masks its layers need. A mood that was `kept` before stays where it
+ * is, with its masks and all a person did to them, and only gets the new values.
+ */
+export function buildSkyMoodPlan(input: SkyMoodChoice & Readonly<{
   document: Document;
-  mood: SkyMoodId;
-  strength: number;
-  landLight: number;
   sky: SkyMaskResult;
   /** What `landMask8` makes of the sky's mask, kept because a slider asks for a new plan with every step. */
   land8: Uint8Array;
   ids: SkyMoodLayerIds;
+  kept?: KeptSkyMood | null;
 }>): SkyMoodPlan {
-  const { document, mood, strength, landLight, sky, land8, ids } = input;
+  const { document, mood, strength, landLight, sky, land8, ids, kept } = input;
   const { width, height } = document;
-  const name = `${SKY_MOOD_OPTIONS.find((item) => item.id === mood)!.label} Sky`;
+  const name = moodName(mood);
   const effects = buildMoodEffects(mood, strength, landLight, sky);
+  const affectedEffectNodeIds = [...effects.land, ...effects.sky].map((node) => node.id);
+  const horizon = horizonArea(sky);
+  if (horizon) choices.set(horizon.id, { mood, strength, landLight });
+
+  if (kept) {
+    return {
+      after: replaceLayers(document, document.layers.map((layer) => {
+        if (layer.id === kept.groupId) return moodNamed(layer.name) ? { ...layer, name } : layer;
+        if (layer.id === kept.skyLayerId) return { ...layer, effects: [...effects.sky, ...addedByPerson(layer, SKY_TYPES)] };
+        return layer.id === kept.landLayerId ? { ...layer, effects: [...effects.land, ...addedByPerson(layer, LAND_TYPES)] } : layer;
+      }), kept.skyLayerId),
+      groupId: kept.groupId,
+      skyLayerId: kept.skyLayerId,
+      affectedEffectNodeIds,
+      masks: [],
+      historyLabel: name,
+    };
+  }
 
   // On top of everything the masks were read from, and open, so that Adjust shows the sky's values at once.
   const group = createGroupLayer({
@@ -280,9 +365,9 @@ export function buildSkyMoodPlan(input: Readonly<{
     collapsed: false,
   });
   const parts = [
-    { layerId: ids.landLayerId, name: 'Land', effects: effects.land, alpha8: land8 },
+    { layerId: ids.landLayerId, name: LAND_NAME, effects: effects.land, alpha8: land8 },
     { layerId: ids.skyLayerId, name: 'Sky', effects: effects.sky, alpha8: sky.alpha8 },
-  ].filter((part) => part.effects.length > 0);
+  ];
   const children = parts.map((part): Layer => ({
     ...createAdjustmentLayer({ id: part.layerId, name: part.name, width, height, effects: part.effects, parentId: group.id }),
     hasMask: true,
@@ -294,7 +379,7 @@ export function buildSkyMoodPlan(input: Readonly<{
     after: replaceLayers(document, [...document.layers, group, ...children], ids.skyLayerId),
     groupId: group.id,
     skyLayerId: ids.skyLayerId,
-    affectedEffectNodeIds: parts.flatMap((part) => part.effects.map((node) => node.id)),
+    affectedEffectNodeIds,
     masks: parts.map(({ layerId, alpha8 }) => ({ layerId, width, height, alpha8 })),
     historyLabel: name,
   };

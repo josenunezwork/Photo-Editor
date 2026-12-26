@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { createNewAdjustmentNode } from '@/engine/ops/registry';
 import { createBlankDocument, type Document } from '@/model/Document';
 import { createRasterLayer, findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -12,6 +13,7 @@ import {
   alpha8ToFloatMask,
   buildSkyMoodPlan,
   createSkyMoodLayerIds,
+  keptSkyMood,
   landMask8,
   type SkyMoodId,
 } from './skyMood';
@@ -680,9 +682,44 @@ describe('Sky moods', () => {
     expect(useEditorStore.getState().document!.layers).toHaveLength(base.layers.length + 3);
     expect(createdMasks.size).toBe(2);
 
-    // A second mood, asked for while a layer of the first is chosen, comes on top of it and not into it.
+    // A mood on top of other groups does not land in the one whose layer is chosen.
     const second = plan75({ ...photo, base: plan.after }, 'golden');
     expect(findLayerById(second.after.layers, second.groupId)?.parentId).toBeNull();
+  });
+
+  it('changes the mood that was kept instead of laying a second one on it, as long as that one shows', () => {
+    const { base, sky, land8 } = photoWithSky(32, 24);
+    const input = { sky, land8, strength: 0.5, landLight: 0, ids: createSkyMoodLayerIds() };
+    const first = buildSkyMoodPlan({ ...input, document: base, mood: 'evening' }).after;
+    // Then a person worked on: another adjustment for the sky, and a layer on top.
+    const own = createNewAdjustmentNode('curves');
+    const text = createRasterLayer({ id: 'text-1', name: 'Text', width: 8, height: 8 });
+    const worked: Document = {
+      ...first,
+      layers: [...first.layers.map((layer) => (layer.id === input.ids.skyLayerId ? { ...layer, effects: [...layer.effects, own] } : layer)), text],
+    };
+
+    const kept = keptSkyMood(worked)!;
+    expect(kept.under.layers).toEqual(base.layers);
+    expect(kept.choice).toEqual({ mood: 'evening', strength: 0.5, landLight: 0 });
+
+    const next = buildSkyMoodPlan({ ...input, document: worked, mood: 'golden', landLight: 1, kept });
+    expect(next.masks).toEqual([]);
+    expect(next.after.layers.map((layer) => layer.id)).toEqual(worked.layers.map((layer) => layer.id));
+    expect(findLayerById(next.after.layers, kept.groupId)!.name).not.toBe(findLayerById(first.layers, kept.groupId)!.name);
+    const types = (document: Document) => findLayerById(document.layers, input.ids.skyLayerId)!.effects.map((node) => node.type);
+    expect(types(next.after)).toEqual(types(worked));
+    expect(keptSkyMood(next.after)!.choice).toEqual({ mood: 'golden', strength: 0.5, landLight: 1 });
+
+    // Opening a file renews the ids of its layers.
+    const renewed = (id: string) => `new-${id}`;
+    const opened = next.after.layers.map((layer) => ({
+      ...layer, id: renewed(layer.id), parentId: layer.parentId && renewed(layer.parentId), effects: [...layer.effects],
+    }));
+    expect(keptSkyMood({ ...next.after, layers: opened })).toMatchObject({ groupId: renewed(kept.groupId), choice: { mood: 'golden' } });
+
+    const hidden = worked.layers.map((layer) => (layer.id === kept.groupId ? { ...layer, visible: false } : layer));
+    expect(keptSkyMood({ ...worked, layers: hidden })).toBeNull();
   });
 
   it('fits on a 24-megapixel photo in the browser, and says so before it takes memory when a photo is too large', () => {

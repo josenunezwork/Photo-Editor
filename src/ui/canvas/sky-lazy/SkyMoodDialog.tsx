@@ -8,13 +8,16 @@ import { closeSkyMood, useSkyMoodDialog } from '@/lib/shell/skyMoodState';
 import { transientLayerIdIsUncommitted } from '@/lib/shell/transientResourcePlane';
 import { SkyMaskCancelledError, type SkyMaskResult } from '@/lib/sky/skyMask';
 import {
+  FIRST_SKY_MOOD,
   SKY_MOOD_OPTIONS,
   admitSkyMoodKeep,
   alpha8ToBottomUpFloatMask,
   alpha8ToFloatMask,
   buildSkyMoodPlan,
   createSkyMoodLayerIds,
+  keptSkyMood,
   landMask8,
+  type KeptSkyMood,
   type SkyMoodId,
   type SkyMoodLayerIds,
   type SkyMoodMaskPayload,
@@ -46,12 +49,15 @@ import {
 import { findSky } from './findSky';
 import { SKY_MOOD_COPY as COPY } from './skyMoodCopy';
 
-const DEFAULT_MOOD: SkyMoodId = 'evening';
-const DEFAULT_STRENGTH = 75;
-const DEFAULT_LAND_LIGHT = 45;
+const percent = (share: number) => Math.round(share * 100);
+const DEFAULT_MOOD = FIRST_SKY_MOOD.mood;
+const DEFAULT_STRENGTH = percent(FIRST_SKY_MOOD.strength);
+const DEFAULT_LAND_LIGHT = percent(FIRST_SKY_MOOD.landLight);
 
 interface PreparedSky {
   readonly source: Document;
+  /** The mood that is there already. The window changes that one, and its masks are in place. */
+  readonly kept: KeptSkyMood | null;
   readonly sky: SkyMaskResult;
   readonly land8: Uint8Array;
 }
@@ -237,9 +243,10 @@ function SkyMoodSheet() {
   const sheetStyle = usePhotoSheetOverPanels(true);
   const actions = useCanvasActions();
   const document = useEditorStore((state) => state.document);
-  const [mood, setMood] = useState<SkyMoodId>(DEFAULT_MOOD);
-  const [strength, setStrength] = useState(DEFAULT_STRENGTH);
-  const [landLight, setLandLight] = useState(DEFAULT_LAND_LIGHT);
+  const [first] = useState(() => keptSkyMood(document)?.choice ?? FIRST_SKY_MOOD);
+  const [mood, setMood] = useState(first.mood);
+  const [strength, setStrength] = useState(percent(first.strength));
+  const [landLight, setLandLight] = useState(percent(first.landLight));
   const [prepared, setPrepared] = useState<PreparedSky | null>(null);
   const [status, setStatus] = useState<string>(COPY.finding);
   const [progress, setProgress] = useState<number | null>(null);
@@ -320,9 +327,11 @@ function SkyMoodSheet() {
           setStatus(COPY.unavailable);
           return;
         }
+        const kept = keptSkyMood(currentDoc);
+        const photo = kept?.under ?? currentDoc;
         const composite = typeof renderer.readCompositePixelsSrgbAsync === 'function'
-          ? await renderer.readCompositePixelsSrgbAsync(currentDoc, abort.signal)
-          : renderer.readCompositePixelsSrgb(currentDoc);
+          ? await renderer.readCompositePixelsSrgbAsync(photo, abort.signal)
+          : renderer.readCompositePixelsSrgb(photo);
         if (abort.signal.aborted) return;
         if (!composite || composite.width !== currentDoc.width || composite.height !== currentDoc.height) {
           setStatus(COPY.unavailable);
@@ -347,19 +356,21 @@ function SkyMoodSheet() {
           return;
         }
         const land8 = landMask8(result.alpha8);
-        const installed = await installPreviewMasksOnce(currentDoc, result.alpha8, land8, previewIds, abort.signal);
-        if (abort.signal.aborted) {
-          if (installed) disposePreviewLayers(installed.bridge, installed.layerIds);
-          return;
+        if (!kept) {
+          const installed = await installPreviewMasksOnce(currentDoc, result.alpha8, land8, previewIds, abort.signal);
+          if (abort.signal.aborted) {
+            if (installed) disposePreviewLayers(installed.bridge, installed.layerIds);
+            return;
+          }
+          if (!installed) {
+            setProgress(null);
+            setStatus(useEditorStore.getState().document !== currentDoc ? COPY.changed : COPY.unavailable);
+            return;
+          }
+          disposePreviewMasks();
+          previewMasksRef.current = installed;
         }
-        if (!installed) {
-          setProgress(null);
-          setStatus(useEditorStore.getState().document !== currentDoc ? COPY.changed : COPY.unavailable);
-          return;
-        }
-        disposePreviewMasks();
-        previewMasksRef.current = installed;
-        setPrepared({ source: currentDoc, sky: result, land8 });
+        setPrepared({ source: currentDoc, kept, sky: result, land8 });
         setProgress(null);
         setStatus('');
       } catch (error) {
@@ -394,19 +405,22 @@ function SkyMoodSheet() {
     sky: found.sky,
     land8: found.land8,
     ids,
+    kept: found.kept,
   });
+  // At 0% there is nothing to add. A mood that is there already can go down to 0%.
+  const canShow = Boolean(prepared && (strength > 0 || prepared.kept));
 
   // Show live non-destructive preview through the transient document while keeping
   // the two preview GPU masks resident (zero WebGL mask re-uploads during slider drags).
   useEffect(() => {
-    if (!prepared || strength <= 0 || !actions || comparingBefore) {
+    if (!prepared || !canShow || !actions || comparingBefore) {
       previewGenRef.current += 1;
       clearPreview();
       return;
     }
 
     const installed = previewMasksRef.current;
-    if (!installed || useEditorStore.getState().resourceBridge !== installed.bridge) {
+    if (!prepared.kept && (!installed || useEditorStore.getState().resourceBridge !== installed.bridge)) {
       previewGenRef.current += 1;
       clearPreview();
       disposePreviewMasks();
@@ -487,7 +501,7 @@ function SkyMoodSheet() {
   };
 
   const handleKeep = () => {
-    if (!prepared || strength <= 0) return;
+    if (!prepared || !canShow) return;
 
     const store = useEditorStore.getState();
     if (store.document !== prepared.source) {
@@ -548,14 +562,13 @@ function SkyMoodSheet() {
   const isDefault = mood === DEFAULT_MOOD && strength === DEFAULT_STRENGTH && landLight === DEFAULT_LAND_LIGHT;
   const isBusy = !prepared && status === COPY.finding;
   const isWarnStatus = Boolean(status) && !isBusy;
-  const canCompare = Boolean(prepared && strength > 0);
-  const canKeep = canCompare && (previewShown || comparingBefore) && !isWarnStatus;
-  const statusDisplay = isBusy && progress !== null ? `${COPY.finding} ${Math.round(progress * 100)}%` : status || (prepared && strength === 0 ? COPY.zeroStrength : '');
+  const canKeep = canShow && (previewShown || comparingBefore) && !isWarnStatus;
+  const statusDisplay = isBusy && progress !== null ? `${COPY.finding} ${Math.round(progress * 100)}%` : status || (prepared && !canShow ? COPY.zeroStrength : '');
   const beforePress = useBeforePress({ showing: comparingBefore, onChange: setComparingBefore });
   const values = [
     { label: COPY.strength, start: DEFAULT_STRENGTH, value: strength, onChange: setStrength },
     { label: COPY.landLight, start: DEFAULT_LAND_LIGHT, value: landLight, onChange: setLandLight },
-  ];
+  ].filter((item) => item.label !== COPY.landLight || !prepared?.kept || prepared.kept.landLayerId);
 
   return (
     <Dialog
@@ -596,14 +609,14 @@ function SkyMoodSheet() {
             <span className="text-[12px] leading-4 text-secondary">{COPY.moodLabel}</span>
             <Tooltip content={comparingBefore ? BEFORE_COPY.backTip : BEFORE_COPY.tip} side="top">
               <button
-                aria-disabled={!canCompare || undefined}
+                aria-disabled={!canShow || undefined}
                 aria-pressed={comparingBefore}
                 className={
                   'focus-ring mo-press inline-flex h-7 shrink-0 select-none items-center gap-1.5 rounded px-2 text-[12px] font-medium aria-disabled:opacity-dim '
                   + (comparingBefore ? 'bg-action text-on-action' : 'text-primary hover:bg-button-fill')
                 }
                 type="button"
-                {...(canCompare ? beforePress : {})}
+                {...(canShow ? beforePress : {})}
               >
                 <Eye aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
                 {BEFORE_COPY.before}
