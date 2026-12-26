@@ -1293,11 +1293,9 @@ describe('History reads short at dock width (P2-14)', () => {
     // At rest, no visible Current step box is painted above the timeline; the readout stays sr-only.
     expect(currentHost?.className).not.toContain('bg-control-fill');
     expect(currentHost?.querySelector('p')?.className).toContain('sr-only');
-    // Undo and Redo are quiet borderless icon buttons (no visible Undo/Redo text chrome).
+    // Undo and Redo stay quiet borderless buttons.
     const undo = screen.getByRole('button', { name: 'Undo First edit' });
     const redo = screen.getByRole('button', { name: /redo/i });
-    expect(undo.textContent).toBe('');
-    expect(redo.textContent).toBe('');
     expect(undo.className).not.toContain('border-border');
     expect(redo.className).not.toContain('border-border');
   });

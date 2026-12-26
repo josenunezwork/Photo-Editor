@@ -630,7 +630,7 @@ export interface CanvasActions extends AutomationCanvasActions {
     signal: AbortSignal,
   ) => Promise<Selection | null>;
   /** Selects the cached subject/background directly; Sky opens local review. */
-  openLocalSegmentationSelection: (kind?: 'subject' | 'background' | 'sky-estimate', mode?: import('@/model/Selection').SelectionCombineMode, reviewDetachedParts?: boolean) => unknown | Promise<unknown>;
+  openLocalSegmentationSelection: (kind?: 'subject' | 'background' | 'sky-estimate', mode?: import('@/model/Selection').SelectionCombineMode, reviewDetachedParts?: boolean, accept?: (source: Document, selection: Selection) => boolean) => unknown | Promise<unknown>;
   /** Keeps the subject of the photo a person sees, whichever layer is selected. */
   openBackgroundReplacement: () => void;
   /** Opens the selection for mending by brush on the photo. */

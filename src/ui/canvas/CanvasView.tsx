@@ -6948,8 +6948,8 @@ export function CanvasView() {
     } catch { showToast(pixelFailureReason(CONTACT_SHADOW_COPY.unavailable), 'error'); }
   }, [guideWorkflowEditIsActive, showToast]);
 
-  const openLocalSegmentationSelection = useCallback(async (initialKind: 'subject' | 'background' | 'sky-estimate' = 'subject', mode?: import('@/model/Selection').SelectionCombineMode, reviewDetachedParts = true) => {
-    if (initialKind !== 'sky-estimate') return selectSubject(initialKind, mode, reviewDetachedParts);
+  const openLocalSegmentationSelection = useCallback(async (initialKind: 'subject' | 'background' | 'sky-estimate' = 'subject', mode?: import('@/model/Selection').SelectionCombineMode, reviewDetachedParts = true, accept?: (source: EditorDocument, selection: Selection) => boolean) => {
+    if (initialKind !== 'sky-estimate') return selectSubject(initialKind, mode, reviewDetachedParts, accept ? { accept, action: 'Cut out subject', backdrop: null } : undefined);
     const currentDocument = useEditorStore.getState().document;
     if (!compositorRef.current || !currentDocument) return;
     if (currentDocument.width * currentDocument.height > 16 * 1024 * 1024) {

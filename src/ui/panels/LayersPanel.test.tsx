@@ -1983,4 +1983,64 @@ describe('LayersPanel calm by default (UX10)', () => {
     await user.click(screen.getByRole('button', { name: 'Move Layer' }));
     expect(await screen.findByRole('dialog', { name: 'Move Layer' })).toBeTruthy();
   });
+
+  it('cuts out a placed raster layer in one History step while keeping focus during segmentation', async () => {
+    const base = createRasterLayer({ id: 'base-photo', name: 'Base Photo', width: 4, height: 4 });
+    const placed = createRasterLayer({ id: 'placed-photo', name: 'Placed Photo', width: 4, height: 4 });
+    installDocument(createDocument({ name: 'Cutout test', layers: [base, placed], activeLayerId: placed.id, width: 4, height: 4 }));
+    const createMask = vi.fn();
+    const uploadMask = vi.fn();
+    const deleteMask = vi.fn();
+    const state = useEditorStore.getState;
+    state().setResourceBridge({ createMask, uploadMask, deleteMask } as unknown as LayerResourceBridge);
+
+    let finishSelection: (() => void) | null = null;
+    const openLocalSegmentationSelection = vi.fn((
+      _kind?: 'subject' | 'background' | 'sky-estimate',
+      _mode?: 'replace' | 'add' | 'subtract' | 'intersect',
+      _review?: boolean,
+      accept?: (source: Document, selection: ReturnType<typeof createSelectionFromMask>) => boolean,
+    ) => new Promise<void>((resolve) => {
+      finishSelection = () => {
+        const doc = state().document;
+        if (doc && accept) {
+          accept(doc, createSelectionFromMask(4, 4, new Float32Array(16).fill(1)));
+        }
+        resolve();
+      };
+    }));
+    const actions = { openLocalSegmentationSelection } as unknown as CanvasActions;
+    const beforeDoc = state().document;
+    const historyBefore = state().history.undoStack.length;
+
+    render(
+      <CanvasActionsProvider>
+        <ActionsRegistrar actions={actions}>
+          <TooltipProvider><LayersPanel /></TooltipProvider>
+        </ActionsRegistrar>
+      </CanvasActionsProvider>,
+    );
+
+    const button = screen.getByRole('button', { name: 'Cut out subject' });
+    button.focus();
+    fireEvent.click(button);
+
+    // Must keep keyboard focus on the button while busy (no native disabled drop to body).
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.getAttribute('aria-busy')).toBe('true');
+
+    await act(async () => { finishSelection?.(); });
+
+    expect(state().history.undoStack).toHaveLength(historyBefore + 1);
+    expect(state().document?.layers.find((layer) => layer.id === placed.id)?.hasMask).toBe(true);
+    expect(state().document?.selection).toBeNull();
+    expect(state().activeEditTarget).toEqual({ kind: 'mask', layerId: placed.id });
+
+    // One Undo removes the mask cleanly and leaves no selection behind.
+    act(() => state().undo());
+    expect(deleteMask).toHaveBeenCalledWith(placed.id);
+    expect(state().document).toBe(beforeDoc);
+    expect(state().document?.selection).toBeNull();
+  });
 });

@@ -212,9 +212,10 @@ const CANVAS_VIEW_BAR_COPY = {
   zoomFigure: 'Drag to zoom, click to type, double-click to fit',
   showNavigator: 'Show the navigator',
   hideNavigator: 'Hide the navigator',
-  peekOpenedLabel: `Show the edited photo again (release ${SHORTCUTS.peekBeforeEffects})`,
+  compare: 'Compare',
+  peekOpenedLabel: `Compare: show the edited photo again (release ${SHORTCUTS.peekBeforeEffects})`,
   peekOpenedTooltip: `Showing the photo as it was opened. Release ${SHORTCUTS.peekBeforeEffects} to see your edits again.`,
-  peekBeforeEffectsLabel: `Show effects again (release ${SHORTCUTS.peekBeforeEffects})`,
+  peekBeforeEffectsLabel: `Compare: show effects again (release ${SHORTCUTS.peekBeforeEffects})`,
   peekBeforeEffectsTooltip: `Showing the photo without effects. Release ${SHORTCUTS.peekBeforeEffects} to see them again.`,
 } as const;
 
@@ -374,16 +375,27 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
       <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
       {/* A photo with no effect has nothing to compare: the dead button waits until one exists. */}
       {hasDocument && comparisonDisabled ? null : (
-        <ViewBarButton
-          active={comparisonActive}
-          className={clsx(COARSE_BUTTON_CLASS, comparisonActive && PRESSED_VIEW_TOGGLE_CLASS)}
-          disabled={comparisonDisabled}
-          icon={Columns2}
-          keyShortcut={hasDocument && !compareEffectsPeek ? ariaKeyShortcut(SHORTCUTS.compareEffects) : undefined}
-          label={compareEffectsPeek ? CANVAS_VIEW_BAR_COPY[peekAsOpened ? 'peekOpenedLabel' : 'peekBeforeEffectsLabel'] : comparisonHudLabel}
-          onClick={buttons.compare}
-          tooltip={compareEffectsPeek ? CANVAS_VIEW_BAR_COPY[peekAsOpened ? 'peekOpenedTooltip' : 'peekBeforeEffectsTooltip'] : comparisonHudTooltip}
-        />
+        <Tooltip content={compareEffectsPeek ? CANVAS_VIEW_BAR_COPY[peekAsOpened ? 'peekOpenedTooltip' : 'peekBeforeEffectsTooltip'] : comparisonHudTooltip} side="top">
+          <button
+            aria-disabled={comparisonDisabled || undefined}
+            aria-keyshortcuts={hasDocument && !compareEffectsPeek ? ariaKeyShortcut(SHORTCUTS.compareEffects) : undefined}
+            aria-label={compareEffectsPeek ? CANVAS_VIEW_BAR_COPY[peekAsOpened ? 'peekOpenedLabel' : 'peekBeforeEffectsLabel'] : `${CANVAS_VIEW_BAR_COPY.compare}: ${comparisonHudLabel}`}
+            aria-pressed={comparisonActive}
+            className={clsx(
+              'btn btn-ghost focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1.5 rounded px-2 text-[12px] font-medium [@media(pointer:coarse)]:h-11 transition-colors duration-150 ease-pro',
+              comparisonDisabled
+                ? 'cursor-default text-[var(--button-disabled-text)] hover:bg-transparent'
+                : comparisonActive
+                  ? PRESSED_VIEW_TOGGLE_CLASS
+                  : 'text-secondary hover:bg-button-fill hover:text-primary',
+            )}
+            onClick={comparisonDisabled ? undefined : buttons.compare}
+            type="button"
+          >
+            <Columns2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <span>{CANVAS_VIEW_BAR_COPY.compare}</span>
+          </button>
+        </Tooltip>
       )}
       <CanvasGuideWorkflowLauncher hasDocument={hasDocument} editIsActive={guideEditIsActive} />
     </div>

@@ -727,6 +727,7 @@ export function ToolOptionsBar() {
             <SubjectSelectActions
               combineHint={document?.selection?.bounds ? SUBJECT_SELECTION_COPY.combineHint(altKeyLabel()) : ''}
               disabled={!document || !actions?.openLocalSegmentationSelection}
+              onReplaceBackground={actions?.openBackgroundReplacement ? () => { setMoreOpenFor(null); actions.openBackgroundReplacement(); } : undefined}
               onSelect={(target, event) => { if (!document) return; setMoreOpenFor(null); void actions?.openLocalSegmentationSelection(target, combineModeWithSelection(resolveModifierCombineMode(event, activeTool === 'quickSelect' ? options.quickSelectMode : options.selectionMode), Boolean(document.selection?.bounds))); }}
             />
           </div>)}
@@ -758,18 +759,19 @@ export function ToolOptionsBar() {
           {hasOwnStrength ? null : opacityControl()}
           {hasOwnStrength || activeTool === 'clone' ? null : flowControl()}
           {activeTool === 'dodgeBurn' ? <SliderField ariaLabel="Dodge and burn exposure" unit="%" defaultValue={50} label="Exposure" max={100} min={0} onChange={(dodgeBurnExposure) => updateToolOptions({ dodgeBurnExposure })} tooltip="How much each stroke lightens or darkens" value={options.dodgeBurnExposure} /> : null}
-          {activeTool === 'sponge' ? <SliderField ariaLabel="Sponge rate" unit="%" defaultValue={50} label="Rate" max={100} min={0} onChange={(spongeRate) => updateToolOptions({ spongeRate })} tooltip="How much each stroke changes the color" value={options.spongeRate} /> : null}
-          {activeTool === 'blurSharpen' ? <SliderField ariaLabel="Blur and sharpen rate" unit="%" defaultValue={50} label="Rate" max={100} min={0} onChange={(blurSharpenRate) => updateToolOptions({ blurSharpenRate })} tooltip={toolOptionsBarCopy.blurSharpenRateTooltip} value={options.blurSharpenRate} /> : null}
-          {activeTool === 'smudge' ? <SliderField ariaLabel="Smudge rate" unit="%" defaultValue={50} label="Rate" max={100} min={0} onChange={(smudgeRate) => updateToolOptions({ smudgeRate })} tooltip={toolOptionsBarCopy.smudgeRateTooltip} value={options.smudgeRate} /> : null}
+          {activeTool === 'sponge' ? <SliderField ariaLabel="Sponge strength" unit="%" defaultValue={50} label="Strength" max={100} min={0} onChange={(spongeRate) => updateToolOptions({ spongeRate })} tooltip="How much each stroke changes the color" value={options.spongeRate} /> : null}
+          {activeTool === 'blurSharpen' ? <SliderField ariaLabel="Blur and sharpen strength" unit="%" defaultValue={50} label="Strength" max={100} min={0} onChange={(blurSharpenRate) => updateToolOptions({ blurSharpenRate })} tooltip={toolOptionsBarCopy.blurSharpenRateTooltip} value={options.blurSharpenRate} /> : null}
+          {activeTool === 'smudge' ? <SliderField ariaLabel="Smudge strength" unit="%" defaultValue={50} label="Strength" max={100} min={0} onChange={(smudgeRate) => updateToolOptions({ smudgeRate })} tooltip={toolOptionsBarCopy.smudgeRateTooltip} value={options.smudgeRate} /> : null}
           {maskControls}
           {activeTool === 'heal' && !quickMaskPausesTool ? (
             <GlyphSegment glyphs={HEAL_GLYPHS}
               items={[
-                { value: 'automatic', label: toolOptionsBarCopy.healAutomaticLabel, tooltip: toolOptionsBarCopy.healAutomaticTooltip },
+                { value: 'automatic', label: toolOptionsBarCopy.healAutomaticShort, ariaLabel: toolOptionsBarCopy.healAutomaticLabel, tooltip: toolOptionsBarCopy.healAutomaticTooltip },
                 { value: 'sampled', label: toolOptionsBarCopy.healSampledLabel, tooltip: toolOptionsBarCopy.healSampledTooltip },
               ]}
               label={toolOptionsBarCopy.healModeLabel}
               onValueChange={(value) => updateToolOptions({ healAutomatic: value === 'automatic', cloneSourceArmed: false })}
+              showLabels
               value={options.healAutomatic !== false ? 'automatic' : 'sampled'}
             />
           ) : null}
@@ -808,7 +810,7 @@ export function ToolOptionsBar() {
             />,
           ) : null}
           {activeTool === 'heal' && !quickMaskPausesTool ? (
-            <GlyphAction detail={toolOptionsBarCopy.findSpecksTooltip} glyph={FindSpecks} label={toolOptionsBarCopy.findSpecksLabel} onPress={openFindSpecks} />
+            <GlyphAction detail={toolOptionsBarCopy.findSpecksTooltip} glyph={FindSpecks} label={toolOptionsBarCopy.findSpecksLabel} onPress={openFindSpecks} showLabel />
           ) : null}
           {(activeTool === 'clone' || activeTool === 'heal') && !quickMaskPausesTool && activeLayer?.name !== toolOptionsBarCopy.retouchLayerName ? group('paint-retouch-layer',
             <GlyphAction detail={toolOptionsBarCopy.retouchLayerTooltip} glyph={NewLayer} label={toolOptionsBarCopy.retouchLayerAction} onPress={startRetouchLayer} />,
@@ -855,6 +857,7 @@ export function ToolOptionsBar() {
               items={toolOptionsBarCopy.blurSharpenModes}
               label="Blur or sharpen mode"
               onValueChange={(value) => updateToolOptions({ blurSharpenMode: value as BlurSharpenMode })}
+              showLabels
               value={options.blurSharpenMode}
             />
           ) : null}

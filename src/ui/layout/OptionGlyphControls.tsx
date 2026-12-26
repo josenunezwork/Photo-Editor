@@ -1,7 +1,7 @@
 import type { ComponentProps, MouseEvent, ReactNode } from 'react';
 
 import { clsx } from 'clsx';
-import type { LucideIcon } from 'lucide-react';
+import { Blend, type LucideIcon } from 'lucide-react';
 
 import type { MoveAutoSelect } from '@/model/EditorValueTypes';
 import { SUBJECT_SELECTION_COPY as SUBJECT } from '@/lib/selection/subjectSelectionCopy';
@@ -16,37 +16,50 @@ import { AUTO_SELECT_GLYPHS } from './optionGlyphs';
 import { GHOST_OPTION_BUTTON_CLASS, MORE_OWN_LABEL_CLASS, toolOptionsBarCopy as COPY } from './toolOptionsBarCopy';
 
 /** A choice as drawings: each says its name and its one line in the tooltip, and keeps its spoken name. */
-export function GlyphSegment({ glyphs, items, ...group }: Omit<ComponentProps<typeof ToggleGroup>, 'items'> & {
-  glyphs: Readonly<Record<string, LucideIcon>>; items: readonly ToggleGroupItem[];
+export function GlyphSegment({ glyphs, items, showLabels = false, ...group }: Omit<ComponentProps<typeof ToggleGroup>, 'items'> & {
+  glyphs: Readonly<Record<string, LucideIcon>>; items: readonly ToggleGroupItem[]; showLabels?: boolean;
 }) {
   return (
     <ToggleGroup
       {...group}
       items={items.map(({ tooltip, ...item }) => {
         const Glyph = glyphs[item.value];
-        return Glyph ? { ...item, detail: tooltip, icon: <Glyph aria-hidden="true" size={16} />, iconOnly: true } : { ...item, tooltip };
+        return Glyph ? { ...item, detail: tooltip, icon: <Glyph aria-hidden="true" size={16} />, iconOnly: !showLabels } : { ...item, tooltip };
       })}
     />
   );
 }
 
 /** One action as a drawing. While `refusal` says why not, it stays reachable and does nothing. */
-export function GlyphAction({ detail, glyph: Glyph, label, onPress, refusal }: {
+export function GlyphAction({ detail, glyph: Glyph, label, onPress, refusal, showLabel = false }: {
   detail: string; glyph: LucideIcon;
   label: string;
-  onPress: (event: MouseEvent<HTMLButtonElement>) => void; refusal?: string | null;
+  onPress: (event: MouseEvent<HTMLButtonElement>) => void; refusal?: string | null; showLabel?: boolean;
 }) {
   return (
     <Tooltip content={label} detail={refusal ?? detail} side="bottom">
-      <IconButton
-        aria-disabled={refusal ? true : undefined}
-        className={clsx('[[data-options-more-content]_&]:-ml-1.5', refusal && 'cursor-not-allowed opacity-dim hover:bg-transparent hover:text-secondary')}
-        label={label}
-        onClick={(event) => { if (!refusal) onPress(event); }}
-        size="sm"
-      >
-        <Glyph aria-hidden="true" size={16} />
-      </IconButton>
+      {showLabel ? (
+        <button
+          aria-disabled={refusal ? true : undefined}
+          aria-label={label}
+          className={clsx(GHOST_OPTION_BUTTON_CLASS, 'inline-flex items-center gap-1.5', refusal && 'cursor-not-allowed opacity-dim hover:bg-transparent hover:text-secondary')}
+          onClick={(event) => { if (!refusal) onPress(event); }}
+          type="button"
+        >
+          <Glyph aria-hidden="true" size={16} />
+          <span>{label}</span>
+        </button>
+      ) : (
+        <IconButton
+          aria-disabled={refusal ? true : undefined}
+          className={clsx('[[data-options-more-content]_&]:-ml-1.5', refusal && 'cursor-not-allowed opacity-dim hover:bg-transparent hover:text-secondary')}
+          label={label}
+          onClick={(event) => { if (!refusal) onPress(event); }}
+          size="sm"
+        >
+          <Glyph aria-hidden="true" size={16} />
+        </IconButton>
+      )}
     </Tooltip>
   );
 }
@@ -79,9 +92,10 @@ export function MoveAutoSelectControl({ onChange, value }: { onChange: (value: M
   );
 }
 
-/** Select Subject keeps a word: it is the one thing in a selection tool's row that works without a drag. */
-export function SubjectSelectActions({ combineHint, disabled, onSelect }: {
-  combineHint: string; disabled: boolean; onSelect: (target: 'subject' | 'background', event: MouseEvent<HTMLButtonElement>) => void;
+/** Select Subject, Background, and Replace Background keep words: they work in one press without a drag. */
+export function SubjectSelectActions({ combineHint, disabled, onReplaceBackground, onSelect }: {
+  combineHint: string; disabled: boolean; onReplaceBackground?: () => void;
+  onSelect: (target: 'subject' | 'background', event: MouseEvent<HTMLButtonElement>) => void;
 }) {
   return (
     <div className="flex items-center gap-1">
@@ -92,10 +106,19 @@ export function SubjectSelectActions({ combineHint, disabled, onSelect }: {
         </button>
       </Tooltip>
       <Tooltip content={SUBJECT.backgroundHint + combineHint} side="bottom">
-        <IconButton aria-disabled={disabled} label={SUBJECT.background} onClick={(event) => onSelect('background', event)} size="sm">
+        <button aria-disabled={disabled} aria-label={SUBJECT.background} className={GHOST_OPTION_BUTTON_CLASS + ' flex items-center gap-1.5'} onClick={(event) => onSelect('background', event)} type="button">
           <SelectBackground aria-hidden="true" size={16} />
-        </IconButton>
+          Background
+        </button>
       </Tooltip>
+      {onReplaceBackground ? (
+        <Tooltip content="Put a white, solid, or custom background behind the subject" side="bottom">
+          <button aria-disabled={disabled} aria-label="Replace Background" className={GHOST_OPTION_BUTTON_CLASS + ' flex items-center gap-1.5'} onClick={() => { if (!disabled) onReplaceBackground(); }} type="button">
+            <Blend aria-hidden="true" className="h-4 w-4" />
+            Replace Background…
+          </button>
+        </Tooltip>
+      ) : null}
     </div>
   );
 }
