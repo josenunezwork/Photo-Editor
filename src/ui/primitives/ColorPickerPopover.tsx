@@ -71,8 +71,8 @@ export function hsvaToHex({ a, h, s, v }: Hsva, alpha = false): string {
   return `#${byte(r + m)}${byte(g + m)}${byte(b + m)}${alpha ? byte(a) : ''}`;
 }
 
-/** One row of the picker's swatches, matching the Color panel's 8-column grids. */
-const ROW_LIMIT = 8;
+/** One row of the picker's swatches. */
+const ROW_LIMIT = 12;
 
 /** The newest shared recent colours (the Color panel's Recent list), as many as fit one row. */
 export function recentPickerColors(): readonly string[] {
@@ -95,7 +95,7 @@ const FORMAT_ITEMS: ReadonlyArray<{ label: string; value: ColorValueFormat }> = 
   { label: 'Lab', value: 'lab' },
 ];
 
-const BASE_SWATCHES: readonly PickerSwatchColor[] = BASE_COLOR_SWATCHES.map((hex) => ({ hex }));
+const BASE_SWATCHES: readonly PickerSwatchColor[] = BASE_COLOR_SWATCHES.slice(0, ROW_LIMIT).map((hex) => ({ hex }));
 
 export const colorPickerCopy = {
   square: 'Saturation and brightness',

@@ -169,7 +169,7 @@ function ColorPanelBody() {
   const hasDocument = useEditorStore((state) => state.document !== null);
   const documentRevision = useEditorStore((state) => state.document && state.document.id + ':' + state.document.revision.toString());
   const layerThumbnails = useEditorStore((state) => state.layerThumbnails);
-  const documentColors = useDocumentColors(8, useMemo(() => [documentRevision, layerThumbnails], [documentRevision, layerThumbnails]));
+  const documentColors = useDocumentColors(16, useMemo(() => [documentRevision, layerThumbnails], [documentRevision, layerThumbnails]));
   const recentColors = useEditorStore((state) => state.recentColors);
   const savedColors = useEditorStore((state) => state.savedColors);
   const savedPaletteUndo = useEditorStore((state) => state.savedPaletteUndo);

@@ -1460,7 +1460,7 @@ export function ToolOptionsBar() {
             <SliderField
               ariaLabel="Vector stroke width"
               unit="px"
-              defaultValue={12}
+              defaultValue={4}
               eased="length"
               label="Width"
               // The Adjust panel allows a wider stroke than the slider offers; the slider still has to show it.
