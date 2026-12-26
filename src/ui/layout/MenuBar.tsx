@@ -207,6 +207,7 @@ import { hasPhotoColors, imageMenu } from './menuBar/imageMenu';
 import { fileMenu } from './menuBar/fileMenu';
 import { helpMenu } from '@/ui/layout/menuBar/helpMenu';
 import { useDesignPickerDialog } from '@/ui/layout/menuBar/useDesignPickerDialog';
+import { openNewCalendarDialog } from '@/lib/shell/calendarState';
 import { usePhotoLayoutDialog } from '@/ui/layout/menuBar/usePhotoLayoutDialog';
 import { usePhotoMosaicDialog } from '@/ui/layout/menuBar/usePhotoMosaicDialog';
 import { useAddFromAnotherPhotoDialog } from '@/ui/layout/menuBar/useAddFromAnotherPhotoDialog';
@@ -1723,7 +1724,7 @@ export function MenuBar() {
     const menus: WorkspaceMenu[] = [
       fileMenu({
         actions, activeLayer, detachedProjectName, hasDocument, hasOpenedProjectFile, hubFileCommands, hubOpen,
-        openExportDialog, openLayeredExport, openMovingPictureDialog, openNewDialog, openNewFromDesign, openNewFromPhotos, openPanorama, openPassportPhotoDialog, openPhotoMosaic, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
+        openExportDialog, openLayeredExport, openMovingPictureDialog, openNewCalendar: openNewCalendarDialog, openNewDialog, openNewFromDesign, openNewFromPhotos, openPanorama, openPassportPhotoDialog, openPhotoMosaic, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
         PROJECT_LINKED_COPY, projectLinked, quickExportLast, recoveryCheckpointsWaiting, revertRefusal, sampleTourItems,
         setBrandKitsMounted, setBrandKitsOpen, setDocumentInfoOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
         setRecentDialogOpen,

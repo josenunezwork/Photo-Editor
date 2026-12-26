@@ -45,6 +45,12 @@ export interface PdfProductionRequestV1 {
   /** Authoring density; fixes the points-per-pixel of every box below. */
   readonly dpi: number;
   readonly cropMarks: boolean;
+  /**
+   * Optional horizontal fold/score line measured in trim pixels from the top of
+   * the trim box (e.g. a foldable desk calendar's horizontal midline). Drawn as
+   * hairline dashed score marks strictly outside `bleedBox` when `cropMarks` is true.
+   */
+  readonly foldLineY?: number;
 }
 
 /** A PDF box as `[x0, y0, x1, y1]` in points, origin bottom-left. */
@@ -74,6 +80,7 @@ export interface PdfProductionGeometryV1 {
   readonly bleedPx: number;
   readonly dpi: number;
   readonly cropMarks: boolean;
+  readonly foldLineY?: number;
 }
 
 function round4(value: number): number {
@@ -132,6 +139,12 @@ export function pdfProductionGeometryV1(request: PdfProductionRequestV1): PdfPro
     round4(originX + artworkWidthPt - bleedPt), round4(originY + artworkHeightPt - bleedPt),
   ];
 
+  const trimHeightPx = mediaHeightPx - bleedPx * 2;
+  if (request.foldLineY !== undefined
+    && (!Number.isFinite(request.foldLineY) || request.foldLineY <= 0 || request.foldLineY >= trimHeightPx)) {
+    throw new Error('PDF production fold line must lie inside the trim area.');
+  }
+
   return Object.freeze({
     mediaBox,
     bleedBox,
@@ -145,6 +158,7 @@ export function pdfProductionGeometryV1(request: PdfProductionRequestV1): PdfPro
     bleedPx,
     dpi,
     cropMarks: request.cropMarks,
+    ...(request.foldLineY !== undefined ? { foldLineY: request.foldLineY } : {}),
   });
 }
 
@@ -215,5 +229,18 @@ export function pdfCropMarkOperatorsV1(geometry: PdfProductionGeometryV1): strin
   ];
   const lines = segments.map(([x0, y0, x1, y1]) =>
     `${pdfReal(x0)} ${pdfReal(y0)} m ${pdfReal(x1)} ${pdfReal(y1)} l S`);
-  return ['q', '0 G', `${pdfReal(PDF_CROP_MARK_WIDTH_PT)} w`, '0 J', ...lines, 'Q'].join('\n');
+  const operators = ['q', '0 G', `${pdfReal(PDF_CROP_MARK_WIDTH_PT)} w`, '0 J', ...lines];
+  if (geometry.foldLineY !== undefined) {
+    const foldPdfY = round4(top - geometry.foldLineY * (PDF_POINTS_PER_INCH / geometry.dpi));
+    if (foldPdfY > bottom && foldPdfY < top) {
+      // Dashed hairline score ticks outside the bleed box distinguish a fold line from corner cut marks.
+      operators.push(
+        '[2 2] 0 d',
+        `${pdfReal(bleedLeft - offset - length)} ${pdfReal(foldPdfY)} m ${pdfReal(bleedLeft - offset)} ${pdfReal(foldPdfY)} l S`,
+        `${pdfReal(bleedRight + offset)} ${pdfReal(foldPdfY)} m ${pdfReal(bleedRight + offset + length)} ${pdfReal(foldPdfY)} l S`,
+      );
+    }
+  }
+  operators.push('Q');
+  return operators.join('\n');
 }

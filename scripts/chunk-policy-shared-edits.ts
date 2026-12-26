@@ -28,4 +28,14 @@ export const SHARED_EDIT_SOURCE_PATHS = {
     'src/ui/projects/similar-shots-lazy/similarShotStore.ts',
     'src/ui/projects/similar-shots-lazy/useSimilarShots.ts',
   ],
+  'menu-rare-calendar': [
+    'src/lib/document/calendar/calendarDates.ts',
+    'src/lib/document/calendar/calendarDocument.ts',
+    'src/lib/document/calendar/calendarLayout.ts',
+    'src/ui/projects/calendar-lazy/CalendarDialog.tsx',
+    'src/ui/projects/calendar-lazy/CalendarExportDialog.tsx',
+    'src/ui/projects/calendar-lazy/CalendarPagePreview.tsx',
+    'src/ui/projects/calendar-lazy/CalendarWorkspaceBar.tsx',
+    'src/ui/projects/calendar-lazy/calendarProject.ts',
+  ],
 } as const;

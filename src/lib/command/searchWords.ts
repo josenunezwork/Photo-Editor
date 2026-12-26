@@ -103,6 +103,9 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'post', 'social post', 'greeting card', 'holiday card', 'seasons greetings', 'party invite']],
   [['File > New from a Design', 'Layer > Words on Photo', 'Tools > Text'], ['poster', 'flyer', 'invitation']],
   [['File > New from a Design', 'File > New Collage from Photos', 'Layer > Change Photo Layout'], ['template', 'templates']],
+  [['File > New Calendar'], [
+    'calendar', 'photo calendar', 'wall calendar', 'desk calendar', 'year calendar', 'year poster', '2027 calendar',
+    'calendar from photos', 'make calendar', 'printable calendar', 'monthly calendar', 'calendar with holidays', 'birthday calendar']],
   [['File > New Collage from Photos', 'Layer > Change Photo Layout', 'File > Place as Layer'], [
     'collage', 'photo grid', 'grid', 'grid of photos', 'layout', 'mood board', 'moodboard',
     'photos in one', 'several photos', 'photos in grid', 'photos in row', 'diptych', 'triptych', 'multiple photos',
