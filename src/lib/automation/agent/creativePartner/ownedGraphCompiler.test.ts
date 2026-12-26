@@ -886,41 +886,4 @@ describe('document-relative on-device nodes', () => {
       attemptOrigin: 'local',
     }).code).toBe('refused');
   });
-
-  it('places S4 regional adjustments below trailing visible text layers and matches on Keep remap', () => {
-    const document = source();
-    const textLayer = createRasterLayer({ id: 'text-1', name: 'SUMMER', width: 9, height: 5 });
-    textLayer.text = { ...createTextContent(9, 5), content: 'SUMMER' };
-    document.layers.push(textLayer);
-    const s4Region: CreativeAssignmentRegionV1 = { ...region(), provenance: 'local-match', source: { ...region().source, sourceTier: 'S4' } };
-    const capability = issueSubjectBackgroundCapabilityV1(
-      { sessionId: 's', assignmentId: 'a', intentRevision: 1, workEpoch: 1, attemptId: 'attempt-s4', source: s4Region.source, parentBranchId: null, origin: 'local' },
-      [s4Region],
-    )!;
-    const blurGraph: CreativeAssignmentGraphV1 = {
-      version: 'creative-assignment-graph-v1',
-      sourceDigest,
-      operations: [{ instanceId: 'area-blur', scope: { kind: 'region', regionId: 'area' }, kind: 'gaussian-blur', stdDevMilliPixels: 12000 }],
-      regions: [s4Region],
-      protection: null,
-    };
-    const makeIds = (prefix: string): CreativeAssignmentNativeIdsV1 => ({
-      strategy: 'masked-adjustment-v1',
-      baseLayerId: 'base',
-      adjustmentLayerId: null,
-      globalEffects: [],
-      regionAdjustments: [{ regionId: 'area', layerId: `${prefix}-area`, effects: [{ instanceId: 'area-blur', effectId: `${prefix}-blur` }] }],
-      protectionLayerId: null,
-    });
-    const from = makeIds('preview'), to = makeIds('kept');
-    const preview = compile({ sourceDocument: document, anchorDocument: document, graph: blurGraph, ownedIds: from, regions: [s4Region], attemptOrigin: 'local', subjectBackgroundCapability: capability });
-    const committed = compile({ sourceDocument: document, anchorDocument: document, graph: blurGraph, ownedIds: to, regions: [s4Region], attemptOrigin: 'local', subjectBackgroundCapability: capability });
-    expect(preview.document.layers.map(layer => layer.id)).toEqual(['base', 'preview-area', 'text-1']);
-    expect(committed.document.layers.map(layer => layer.id)).toEqual(['base', 'kept-area', 'text-1']);
-    expect(creativeAssignmentPreparedGraphsMatchV1(preview, committed, { from, to })).toBe(true);
-    // Tampering with the text layer must still fail the publication remap check.
-    const tampered = structuredClone(committed);
-    tampered.document.layers[2]!.opacity = 0.5;
-    expect(creativeAssignmentPreparedGraphsMatchV1(preview, tampered, { from, to })).toBe(false);
-  });
 });

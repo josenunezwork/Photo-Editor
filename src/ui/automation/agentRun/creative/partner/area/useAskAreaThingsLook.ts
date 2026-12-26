@@ -3,8 +3,8 @@ import { layerDocumentBounds } from '@/lib/layer/layerTransform';
 import type { Document } from '@/model/Document';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
 import type { PromptThing } from '@/ui/canvas/segmentation-lazy/promptSegmentationProtocol';
-import { hasVisibleTextOnPhoto, readAskAreaPhotoWithoutText, type AskAreaPhotoRevision } from './askAreaPhotoRead';
-import { ASK_AREA_PICK_SAMPLE_EDGE, askAreaPickSampleKey, askAreaSelectorEnvironment } from './askAreaSegmentation';
+import type { AskAreaPhotoRevision } from './askAreaPhotoRead';
+import { askAreaPickSampleKey, askAreaSelectorEnvironment } from './askAreaSegmentation';
 import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
 import { expectAskAreaThings, getAskAreaThings, nameAskAreaThings, setAskAreaThings } from './askAreaThings';
 
@@ -32,24 +32,18 @@ export function useAskAreaThingsLook(photo: Pick<Document, 'id' | 'revision' | '
     if (id === null || arriving || !askAreaSelectorEnvironment()) return undefined;
     const before = getAskAreaThings();
     if (before?.documentId === id && before.revision === revision) return undefined;
-    const withoutText = hasVisibleTextOnPhoto(photoRef.current);
-    const sampleKey = withoutText ? `${askAreaPickSampleKey({ documentId: id, revision })}:notext` : askAreaPickSampleKey({ documentId: id, revision });
+    const sampleKey = askAreaPickSampleKey({ documentId: id, revision });
     let timer: number | undefined, running: AbortController | null = null, held = false, done = false, encoded = false;
     /** True once the look needs no other: it has its answer, or this device can give none. */
     const look = async (signal: AbortSignal): Promise<boolean> => {
       if (!encoded) {
         const { warmAskObjectSelector } = await import('@/ui/canvas/segmentation-lazy/askObjectSelector');
         if (signal.aborted) return false;
-        const rev = { documentId: id, revision };
-        const readFrame = () => withoutText
-          ? readAskAreaPhotoWithoutText(rev, ASK_AREA_PICK_SAMPLE_EDGE, () => null).then((p) => p ?? readRef.current(rev))
-          : readRef.current(rev);
-        encoded = await warmAskObjectSelector({ sampleKey, read: readFrame, signal });
+        encoded = await warmAskObjectSelector({ sampleKey, read: () => readRef.current({ documentId: id, revision }), signal });
         if (!encoded) return true;
       }
       const { promptSegmentationClient } = await import('@/ui/canvas/segmentation-lazy/promptSegmentationClient');
-      // When text layers were hidden from the encoded frame, pass no word exclusions so things behind letters stay whole.
-      const found = await promptSegmentationClient().things({ sampleKey, words: withoutText ? [] : photoRef.current ? wordsOn(photoRef.current) : [], signal });
+      const found = await promptSegmentationClient().things({ sampleKey, words: photoRef.current ? wordsOn(photoRef.current) : [], signal });
       if (signal.aborted) return false;
       if (found.ok) setAskAreaThings({ documentId: id, revision, docWidth: width, docHeight: height, width: found.value.width, height: found.value.height,
         list: nameAskAreaThings(found.value.things, found.value.width, found.value.height) });

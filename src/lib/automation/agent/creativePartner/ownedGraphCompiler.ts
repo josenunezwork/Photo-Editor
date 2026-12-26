@@ -275,17 +275,6 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
     document.revision = anchor.revision;
     const resourcePlan: CreativeAssignmentCompiledV1['resourcePlan'][number][] = [];
     const proofStages: CreativeAssignmentCompiledV1['proofStages'][number][] = [];
-    // When top-level text layers lie over the photo, regional photo adjustments (Recolor, Blur) sit right below them
-    // so the edit continues seamlessly behind the letters without coloring or blurring the letters themselves.
-    let trailingText = 0;
-    if (tier === 'S4' && globals.length === 0 && graph.protection === null) {
-      for (let i = document.layers.length - 1; i >= 1; i -= 1) {
-        const layer = document.layers[i]!;
-        if (layer.type === 'raster' && layer.text && layer.visible && layer.parentId === null && !layer.clipToBelow) trailingText += 1;
-        else break;
-      }
-    }
-    const inserted: typeof document.layers = [];
     for (const stage of adjustmentStages) {
       const effects = stage.nodes;
       // Keep a mask around its stack so partial alpha is applied once, as in the native draft.
@@ -294,14 +283,13 @@ export function compileCreativeAssignmentGraphV1(input: CreativeAssignmentCompil
         continue;
       }
       const layer = createAdjustmentLayer({ id: stage.targetId, name: source.name, width: source.width, height: source.height, effects });
-      if (trailingText > 0) inserted.push(layer); else document.layers.push(layer);
+      document.layers.push(layer);
       if (stage.regionId !== null) {
         layer.hasMask = true;
         resourcePlan.push({ kind: 'mask-only', targetLayerId: layer.id, regionId: stage.regionId });
         proofStages.push({ regionId: stage.regionId, adjustmentLayerId: layer.id });
       }
     }
-    if (inserted.length > 0) document.layers.splice(document.layers.length - trailingText, 0, ...inserted);
     if (graph.protection !== null && ids.protectionLayerId !== null) {
       const protection = graph.protection;
       const layer = createRasterLayer({ id: ids.protectionLayerId, name: source.name, width: source.width, height: source.height });
@@ -335,17 +323,8 @@ function nativeBindingsMatch(compiled: CreativeAssignmentCompiledV1, ids: Creati
   const layers = compiled.document.layers;
   const stack = adjustmentIds(ids);
   const usesBase = ids.adjustmentLayerId === null && ids.orderedAdjustments === undefined;
-  const hasGlobals = ids.globalEffects.length > 0 || (ids.orderedAdjustments?.some(adjustment => adjustment.regionId === null) ?? false);
   const protectedCount = ids.protectionLayerId === null ? 0 : 1;
-  let trailingText = 0;
-  if (!hasGlobals && protectedCount === 0 && stack.length > 0 && layers[layers.length - stack.length]?.id !== stack[0]!.layerId) {
-    for (let i = layers.length - 1; i >= 1; i -= 1) {
-      const layer = layers[i]!;
-      if (layer.type === 'raster' && layer.text && layer.visible && layer.parentId === null && !layer.clipToBelow) trailingText += 1;
-      else break;
-    }
-  }
-  const start = layers.length - stack.length - protectedCount - trailingText;
+  const start = layers.length - stack.length - protectedCount;
   // Base effects sit on the only source layer; with none, an area-only stack may follow a layered source.
   if (compiled.code !== 'compiled' || compiled.strategy !== ids.strategy || start < 1
     || (usesBase && ids.globalEffects.length > 0 && start !== 1) || layers[0]?.id !== ids.baseLayerId) return false;

@@ -1,6 +1,3 @@
-import { nextTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
-import { shopReadyPort } from '@/lib/shell/shopReadyState';
-import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
 import { ASK_AREA_PICK_SAMPLE_EDGE, askAreaPickSampleKey } from './askAreaSegmentation';
@@ -9,11 +6,6 @@ import { ASK_AREA_PICK_SAMPLE_EDGE, askAreaPickSampleKey } from './askAreaSegmen
 export type AskAreaPhotoRevision = Readonly<{ documentId: string; revision: number }>;
 /** The canvas's own reader, which holds the window until the pixels are here. */
 type ReadNow = (maxEdge: number) => PixelBuffer | null;
-
-/** True when any visible text layer lies over the photo. */
-export function hasVisibleTextOnPhoto(document: Pick<Document, 'layers'> | null | undefined): boolean {
-  return Boolean(document?.layers.some((layer) => layer.type === 'raster' && layer.text && layer.visible));
-}
 
 /** False once the photo has been edited or another one is open. */
 export function isAskAreaPhotoOpen({ documentId, revision }: AskAreaPhotoRevision): boolean {
@@ -35,30 +27,6 @@ export async function readAskAreaPhoto(photo: AskAreaPhotoRevision, maxEdge: num
   const pixels = await bridge.captureCompositeSampleAsync(maxEdge);
   if (!isAskAreaPhotoOpen(photo)) return null;
   return pixels ?? readNow(maxEdge);
-}
-
-/**
- * The photo without visible text layers, so letters lying over a thing never split its outline in two. Falls back to
- * `readAskAreaPhoto` when there are no visible text layers or no renderer port.
- */
-export async function readAskAreaPhotoWithoutText(photo: AskAreaPhotoRevision, maxEdge: number, readNow: ReadNow): Promise<PixelBuffer | null> {
-  if (!isAskAreaPhotoOpen(photo)) return null;
-  const { document } = useEditorStore.getState();
-  if (!document || !hasVisibleTextOnPhoto(document)) return readAskAreaPhoto(photo, maxEdge, readNow);
-  const canvas = shopReadyPort(), renderer = canvas?.renderer();
-  if (!renderer) return readAskAreaPhoto(photo, maxEdge, readNow);
-  const withoutText: Document = {
-    ...document,
-    selection: null,
-    revision: nextTransientRenderRevision(document.revision),
-    layers: document.layers.map((layer) => (layer.type === 'raster' && layer.text && layer.visible ? { ...layer, visible: false } : layer)),
-  };
-  const pixels = typeof renderer.captureCompositeSampleAsync === 'function'
-    ? await renderer.captureCompositeSampleAsync(withoutText, maxEdge)
-    : renderer.captureCompositeSample(withoutText, maxEdge);
-  canvas?.markDirty();
-  if (!isAskAreaPhotoOpen(photo)) return null;
-  return pixels ? { width: pixels.width, height: pixels.height, data: new Uint8Array(pixels.data.buffer, pixels.data.byteOffset, pixels.data.byteLength).slice() } : readAskAreaPhoto(photo, maxEdge, readNow);
 }
 
 let picture: Readonly<{ key: string; pixels: Promise<PixelBuffer | null> }> | null = null;
