@@ -93,3 +93,12 @@ saved `#0a84ff`, the old default stored by any appearance change, loads as graph
 personal choices. Blue remains only where it is data or a mark on the photograph: `--graph-blue`, channel colours,
 guides, selection handles and the new `--canvas-ink` (transform handles, region boxes, the navigator's view).
 This supersedes "Blue marks focus and selection; a separate darker blue carries white action labels" above.
+
+### Amendment: the logo's coral, and its small door (2026-12-25)
+
+The owner chose a new logo, a moon of small arches with one coral door, and asked for small parts of it in the app. The
+signature takes the logo's coral, so that the app has one: `--ask` is `#ff6a5c` in dark appearance and `#bb3a2e` in light,
+and `--ask-action` is `#ff6a5c` in both. This supersedes `#ff7a50` above. Coral is still the only color accent, but it is
+no longer Ask's alone: the small door (`--door`) says that something is new or not saved yet, and marks the photo at work
+in a run. The new hue lies nearer to danger red, so an error keeps its own shape and its words. Where the parts of the
+logo stand is in the design system, "The logo in small".

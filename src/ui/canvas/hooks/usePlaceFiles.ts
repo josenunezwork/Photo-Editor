@@ -6,9 +6,9 @@ import { type ShowNotification } from '@/lib/platform/notifications';
 
 import { openFailureReason, placeBatchStoppedMessage } from './documentOpenFailure';
 import type { BatchOpenFileOptions, DocumentIOActions } from './documentIoContracts';
-import { OPEN_BATCH_NOTICE_POLICY, openBatchFailureMessage, type OpenBatchFailure } from './openImportCopy';
+import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, openBatchFailureMessage, type OpenBatchFailure } from './openImportCopy';
 import { FileOpenRefusal, MemoryLimitRefusal, OpenEditRefusal } from './fileOpenRefusal';
-import { beginPlacedSet, framePlaced, settlePlacedSet } from './placedSet';
+import { beginPlacedSet, framePlaced, placedSetUndone, settlePlacedSet } from './placedSet';
 
 /** How often, and how many times, a file asks again for a photo somebody is working on: about ten seconds in all. */
 const BUSY_PHOTO_WAIT_MS = 200, BUSY_PHOTO_TRIES = 50;
@@ -36,6 +36,7 @@ export function usePlaceFiles(
     let index = 0;
     let cancelled = false;
     let editOpen = false;
+    let undone = false;
     files: for (; index < openable.length && !cancelled; index += 1) {
       const file = openable[index]!;
       for (let tries = 1; ; tries += 1) {
@@ -43,6 +44,8 @@ export function usePlaceFiles(
         editOpen = false;
         // Before every try: a file that waited must not land in the photo the person went to meanwhile.
         if (useEditorStore.getState().document?.id !== targetId) break files;
+        undone = placedSet !== undefined && placedSetUndone(placedSet);
+        if (undone) break files;
         await openFileByMode(file, 'place', {
           placedSet,
           intoFrame: 'next',
@@ -64,8 +67,10 @@ export function usePlaceFiles(
     const unplaced = cancelled ? [] : openable.slice(index).map((file) => file.name);
     const notice = [
       ...(failures.length > 0 ? [openBatchFailureMessage(failures)] : []),
-      ...(unplaced.length > 0 ? [placeBatchStoppedMessage(unplaced, editOpen)] : []),
+      ...(unplaced.length > 0 ? [placeBatchStoppedMessage(unplaced, editOpen, undone)] : []),
     ].join(' ');
-    if (notice) showToast(notice, 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
+    if (!notice) return;
+    if (undone && failures.length === 0) showToast(notice, 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
+    else showToast(notice, 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
   }, [openFileByMode, showToast]);
 }

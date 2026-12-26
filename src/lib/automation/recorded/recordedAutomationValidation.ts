@@ -54,11 +54,13 @@ import {
   type RecordedPutOnV1,
   type RecordedReferenceV1,
   type RecordedRoleNameV1,
+  type RecordedShapeV1,
   type RecordedSteerV1,
   type RecordedStepKindV1,
   type RecordedStepProducerV1,
   type RecordedStepV1,
 } from './recordedAutomationTypes';
+import { recordedShapeCellsV1 } from './recordedShape';
 
 /** One automation, as `canonicalStableJson` sees it (200 KB, decision 1). */
 export const RECORDED_AUTOMATION_JSON_BUDGET: CanonicalJsonBudget = Object.freeze({
@@ -402,6 +404,16 @@ function parseLookLeft(value: unknown, path: string, step: AutomationRecipeStep)
   return { ...(rec.strength !== undefined ? { strength: finite(rec.strength, path + '.strength', 0, 1) } : {}), ...(parts ? { parts } : {}) };
 }
 
+function parseShape(value: unknown, path: string): RecordedShapeV1 {
+  const rec = exact(value, path, ['columns', 'rows', 'runs'], ['sharp']);
+  if (typeof rec.runs !== 'string' || rec.runs.length > LIMITS.maxShapeChars) refuse(path + '.runs', 'is not a shape.');
+  if (rec.sharp !== undefined && rec.sharp !== true) refuse(path + '.sharp', 'must be true.');
+  const shape = { columns: int(rec.columns, path + '.columns', 1, LIMITS.maxShapeCells), rows: int(rec.rows, path + '.rows', 1, LIMITS.maxShapeCells), runs: rec.runs,
+    ...(rec.sharp === true ? { sharp: true as const } : {}) };
+  if (!recordedShapeCellsV1(shape)) refuse(path + '.runs', 'is not a shape.');
+  return shape;
+}
+
 // ── Bindings ────────────────────────────────────────────────────────────
 
 function parseReference(value: unknown, path: string): RecordedReferenceV1 {
@@ -473,13 +485,14 @@ export function parseRecordedBindingV1(value: unknown, path: string, stepKind: R
 // ── Steps, steering, constraints, compiled ──────────────────────────────
 
 function parseStep(value: unknown, path: string, mode: ParseMode): RecordedStepV1 {
-  const rec = exact(value, path, ['id', 'say', 'from', 'kind', 'literal', 'binding', 'status'], ['candidates', 'placed', 'look']);
+  const rec = exact(value, path, ['id', 'say', 'from', 'kind', 'literal', 'binding', 'status'], ['candidates', 'placed', 'look', 'shape']);
   const from = exact(rec.from, path + '.from', ['historyIndex', 'producer']);
   if (typeof from.producer !== 'string' || !PRODUCER_SET.has(from.producer)) refuse(path + '.from.producer', 'is not a known recorder.');
   const producer = from.producer as RecordedStepProducerV1;
   const kind = oneOf(rec.kind, path + '.kind', ['role-layer', 'reframe', 'document', 'crop', 'canvas'] as const);
   if (rec.placed !== undefined && kind !== 'document') refuse(path + '.placed', 'belongs to a text or a picture.');
   if (rec.look !== undefined && kind !== 'document') refuse(path + '.look', 'belongs to a Look.');
+  if (rec.shape !== undefined && kind !== 'role-layer') refuse(path + '.shape', 'belongs to an adjustment.');
   const base = {
     id: id(rec.id, path + '.id'),
     say: text(rec.say, path + '.say', LIMITS.maxSayChars),
@@ -491,7 +504,7 @@ function parseStep(value: unknown, path: string, mode: ParseMode): RecordedStepV
     status: oneOf(rec.status, path + '.status', ['decided', 'needs-decision', 'cannot-repeat'] as const),
   };
   switch (kind) {
-    case 'role-layer': return { ...base, kind, literal: parseRoleLayerLiteral(rec.literal, path + '.literal') };
+    case 'role-layer': return { ...base, kind, literal: parseRoleLayerLiteral(rec.literal, path + '.literal'), ...(rec.shape !== undefined ? { shape: parseShape(rec.shape, path + '.shape') } : {}) };
     case 'reframe': return { ...base, kind, literal: parseReframeLiteral(rec.literal, path + '.literal') };
     case 'document': {
       const literal = parseDocumentLiteral(rec.literal, path + '.literal', producer, mode);

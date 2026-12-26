@@ -69,7 +69,7 @@ adjustments stay. That is the quick way to use one finished layout for many prod
 
 ## Tabs
 
-- Every open photo has a tab. A colored dot means it has changes that are not saved.
+- Every open photo has a tab. A small coral mark means it has changes that are not saved.
 - Drag tabs to change their order. **Right-click** one to close others, or to make a copy.
 - **File ▸ Close Photo** or the **×** closes one. The app asks first if something is not saved.
 - Up to 24 photos can be open. The list button at the right of the tabs shows them all, and can show only the unsaved ones.

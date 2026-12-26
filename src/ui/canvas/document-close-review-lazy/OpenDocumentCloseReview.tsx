@@ -35,6 +35,7 @@ import {
   type DialogFact,
   type DialogTone,
 } from '@/ui/primitives/dialogParts';
+import { DoorMark } from '@/ui/primitives/DoorMark';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { SearchInput } from '@/ui/primitives/SearchInput';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
@@ -93,7 +94,7 @@ function TabRowContent({ fact }: { fact: CloseTabFact }) {
           ) : null}
         </span>
         <span className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-4 text-secondary">
-          {fact.dirty ? <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" /> : null}
+          {fact.dirty ? <DoorMark className="shrink-0" /> : null}
           <span>{fact.saveText}</span>
           <span aria-hidden="true" className="text-muted">·</span>
           <span className="tabular-nums text-secondary">{byteSizeText(fact.memoryBytes)}</span>

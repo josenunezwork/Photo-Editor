@@ -10,15 +10,21 @@ import { askToKeepProjectsAfterSave } from '@/lib/library/storagePersistence';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
+import { reasonLeftAlone } from '@/lib/project/layersLeftOut';
 import { createId } from '@/model/Layer';
 import { recordedWrite, retireProjectChange } from '@/state/projectUndoStack';
 import type { PhotoToSave } from '@/ui/canvas/hooks/photoAtSave';
+import { unseenLossNotes } from '@/ui/projects/projectDocumentLinkState';
 import { refreshProjectPhotoCache } from '@/ui/projects/saveProjectEdit';
 
 import { CannotRun, createOffscreenShopReady, HeldBack, type FoundPhoto } from './offscreenShopReady';
 import { PROJECT_SHOP_READY_COPY as COPY } from './projectShopReadyCopy';
 
-export interface ShopReadyResult { readonly id: string; readonly title: string; readonly before: string | null; readonly after: string }
+export interface ShopReadyResult {
+  readonly id: string; readonly title: string; readonly before: string | null; readonly after: string;
+  /** What the made photo holds less than its file. */
+  readonly notes: readonly string[];
+}
 export interface ShopReadyHeld { readonly id: string; readonly title: string; readonly before: string | null; readonly reason: string }
 export interface ProjectShopReadyProgress {
   readonly finished: number;
@@ -174,13 +180,14 @@ export async function runProjectShopReady(project: LibraryProject, refs: readonl
   const tell = () => { if (!signal.aborted) show({ finished: made.length + held.length, made: inOrder(made), held: inOrder(held) }); };
   const settle = (ref: LibraryDocumentRef, error: unknown) => {
     if (ends.aborted) return;
+    const own = error instanceof HeldBack ? error.message : reasonLeftAlone(error);
     const full = storageFullErrorFor(error, STORAGE_FULL_OPERATION.savePhoto);
-    if (error instanceof CannotRun || error instanceof ProjectSnapshotCapacityError || full) {
+    if (own === null && (error instanceof CannotRun || error instanceof ProjectSnapshotCapacityError || full)) {
       stopped = (full ?? error as Error).message;
       stop.abort();
       return;
     }
-    held.push({ id: ref.id, title: ref.title, before: ref.thumbnail, reason: error instanceof HeldBack ? error.message : COPY.reasons.failed });
+    held.push({ id: ref.id, title: ref.title, before: ref.thumbnail, reason: own ?? COPY.reasons.failed });
     tell();
   };
   const save = async (ref: LibraryDocumentRef, photo: PhotoToSave, fileDigest: string | null) => {
@@ -190,7 +197,7 @@ export async function runProjectShopReady(project: LibraryProject, refs: readonl
         isProjectPhotoOpenInThisTab(project.id, ref.id) ? 'editor-busy' as const : keep(project, ref, photo, fileDigest, ends)));
       if (typeof result === 'string') throw new HeldBack(COPY.reasons.open);
       kept.push(result);
-      made.push({ id: ref.id, title: ref.title, before: result.before.thumbnail, after: result.thumbnail });
+      made.push({ id: ref.id, title: ref.title, before: result.before.thumbnail, after: result.thumbnail, notes: unseenLossNotes(photo.document) });
       tell();
     } catch (error) { settle(ref, error); }
   };

@@ -3,12 +3,12 @@
  *
  * Missing one is cheap, taking a stitch, a letter or a rivet is not. So a mark is kept only when everything around it is
  * calm, nothing like it repeats beside it, and it does not look made. Bold marks, and marks on busy ground, count only in
- * a photo that is dusty all over, as a scanned print or slide is. Each find carries a `score`; the slider picks how low a
- * score still counts, so moving it never searches again.
+ * a photo that is dusty all over, as a scanned print or slide is; a bold one also counts out on the plain backdrop of a shop
+ * photo. Each find carries a `score`; the slider picks how low a score still counts, so moving it never searches again.
  */
 import { alike, LEVEL, ramp, type Mark } from './mark';
 import { lookAt } from './markLook';
-import { dustAllOver, isStarry, withoutTwins, type LoneMark } from './scanDust';
+import { dustAllOver, isStarry, outOnBackdrop, plainBackdrop, withoutTwins, type Ground, type LoneMark } from './scanDust';
 import { liesOnTop, traceHair } from './traceHair';
 
 export interface SpeckImage {
@@ -480,7 +480,7 @@ function belongsToPattern(mark: Mark, marks: readonly Mark[], cells: ReadonlyMap
 
 /**
  * 1 for a mark that could be dust, less for one that looks made: a clean disc, a lamp's glint, a ruled line. `dusty` is how
- * surely the photo has specks as wide as `widest` all over, and `starry` whether its light marks are stars or far lamps.
+ * surely specks as wide as `widest` are dust here, and `starry` whether the photo's light marks are stars or far lamps.
  */
 function looksAccidental({ mark, background, look }: LoneMark, shrink: number, dusty: number, widest: number, starry: boolean): number {
   let chance = 1;
@@ -501,7 +501,7 @@ function looksAccidental({ mark, background, look }: LoneMark, shrink: number, d
     const square = Math.min(Math.abs(Math.sin(mark.angle)), Math.abs(Math.cos(mark.angle))) < 0.03;
     if (straight && square) chance *= 0.3;
   }
-  // Bold and not tiny: a lock, a screw, a switch, a bit of print. Only a scan has dust so far from what it lies on.
+  // Bold and not tiny: a lock, a screw, a switch, a bit of print. Only a scan and a bare backdrop have dust so far from what it lies on.
   return chance * (1 - 0.75 * (1 - dust) * ramp(mark.contrast, 60, 88) * ramp(across, 2.5, 4.5));
 }
 
@@ -706,8 +706,13 @@ export function findSpecks(image: SpeckImage): SpeckSearch {
   });
   // Scan dust is smaller than the largest thing a person may want cleaned.
   const widest = 0.6 * largest;
-  const { sure: dusty, bold } = dustAllOver(lone, marks, { block, across: bw, down: bh, clear: hot, grain }), starry = isStarry(lone);
-  const judged = lone.map((one) => ({ mark: one.mark, score: one.calm * looksAccidental(one, shrink, dusty, widest, starry) }));
+  const ground: Ground = { block, across: bw, down: bh, clear: hot, grain };
+  const { sure: dusty, bold } = dustAllOver(lone, marks, ground), starry = isStarry(lone);
+  const backdrop = plainBackdrop(ground, (at) => {
+    const p = Math.min(h - 1, (Math.floor(at / bw) + 0.5) * block | 0) * w + Math.min(w - 1, ((at % bw) + 0.5) * block | 0);
+    return luma[p]! < 0 ? -1 : (luma[p]! - diff[p]!) / LEVEL;
+  });
+  const judged = lone.map((one) => ({ mark: one.mark, score: one.calm * looksAccidental(one, shrink, Math.max(dusty, outOnBackdrop(one.mark, backdrop, ground)), widest, starry) }));
   if (dusty > 0) {
     const calm = new Set(lone.map(({ mark }) => mark));
     const others = marks.filter((mark, index) => !calm.has(mark) && mark.peak >= 45 && 2 * mark.halfLength <= 1.5 * largest && !repeats(mark, index))

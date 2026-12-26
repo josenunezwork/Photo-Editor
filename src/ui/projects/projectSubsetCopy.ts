@@ -1,3 +1,4 @@
+import { fittingProjectName } from '@/lib/library/projectNames';
 import { countText, countNoun } from '@/lib/shell/copyFormat';
 
 export const PROJECT_SUBSET_COPY = {
@@ -14,7 +15,7 @@ export const PROJECT_SUBSET_COPY = {
   selectedPhotos: 'Selected photos',
   name: 'Project name',
   namePlaceholder: (sourceName: string | null) =>
-    sourceName ? `${sourceName} — Selection` : 'Untitled selection',
+    sourceName ? fittingProjectName(sourceName, ' — Selection') : 'Untitled selection',
   detailsSummary: 'What is copied',
   factShared: 'Photos share saved versions and originals on this device',
   factNotCopied: 'Notes, briefs and Cloud backup settings are not copied',

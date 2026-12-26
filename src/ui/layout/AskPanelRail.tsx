@@ -8,6 +8,7 @@ import { ESSENTIAL_PANEL_DOCK_PANEL_IDS, essentialPanelDockPanelLabel } from '@/
 import { useEditorStore } from '@/state/editorStore';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { AskMark } from '@/ui/primitives/AskMark';
+import { DoorMark } from '@/ui/primitives/DoorMark';
 import { useEnergyLive } from '@/ui/primitives/energyEdge';
 
 export const ASK_PANEL_RAIL_WIDTH = 48;
@@ -15,7 +16,8 @@ const ICONS = { layers: Layers, properties: SlidersHorizontal, history: History,
 
 /**
  * Ask's own seat at the head of the rail: it brings the cursor back to the Ask box. The spark answers hover and
- * focus, breathes while Ask works, and holds one satellite while a draft waits on the photo.
+ * focus and breathes while Ask works. The rail stands beside the open panel, whose own mark holds the small door
+ * while a draft waits, so here only the words say it.
  */
 function AskLaunch() {
   const [engaged, setEngaged] = useState(false);
@@ -37,7 +39,7 @@ function AskLaunch() {
         if (direction && !direction.closest('[inert], [hidden]') && direction.getClientRects().length > 0) { direction.focus(); return; }
         document.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer="true"]')?.focus();
       }}>
-      <AskMark size={16} live={{ engaged, working, waiting }} />
+      <AskMark size={16} live={{ engaged, working }} />
     </button>
   </Tooltip>;
 }
@@ -47,7 +49,7 @@ const HISTORY_BUTTON = '[data-ask-panel-rail-button="history"]';
 /**
  * True from the moment the Keep light (`playEnergyDrain`) lands on the History button until `clear` runs or the
  * rail unmounts, which is what opening the panels does. The rail only watches for the landing element that
- * function appends to `<body>`; it never starts the light, so a Keep made anywhere else leaves no dot.
+ * function appends to `<body>`; it never starts the light, so a Keep made anywhere else leaves no door.
  */
 function useKeptLanded(): readonly [boolean, () => void] {
   const [landed, setLanded] = useState(false);
@@ -62,10 +64,10 @@ function useKeptLanded(): readonly [boolean, () => void] {
           const seat = document.querySelector(HISTORY_BUTTON)?.getBoundingClientRect();
           if (!seat || Math.abs(parseFloat(node.style.left) - seat.left) > 1 || Math.abs(parseFloat(node.style.top) - seat.top) > 1) continue;
           pending.add(node);
-          // The landing waits for the flight, so the dot appears as the light arrives, not as it leaves the photo.
+          // The landing waits for the flight, so the door appears as the light arrives, not as it leaves the photo.
           node.addEventListener('animationstart', land, { once: true });
         }
-        // Where the animation never starts the element is still removed on a timer: the dot shows then.
+        // Where the animation never starts the element is still removed on a timer: the door shows then.
         for (const node of record.removedNodes) if (pending.delete(node)) land();
       }
     });
@@ -101,8 +103,8 @@ export function AskPanelRail() {
             editor.requestPanelDockFocus(panel);
           }}>
           <Icon aria-hidden="true" className="h-4 w-4" />
-          {panel === 'history' ? <span aria-hidden="true" data-ask-panel-rail-dot="true"
-            className={`pointer-events-none absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-ask transition-opacity duration-150 ease-pro motion-reduce:transition-none ${isNew ? 'opacity-100' : 'opacity-0'}`} /> : null}
+          {panel === 'history' ? <DoorMark data-ask-panel-rail-dot="true"
+            className={`pointer-events-none absolute right-1.5 top-1.5 transition-opacity duration-150 ease-pro motion-reduce:transition-none ${isNew ? 'opacity-100' : 'opacity-0'}`} /> : null}
         </button>
       </Tooltip>;
     })}

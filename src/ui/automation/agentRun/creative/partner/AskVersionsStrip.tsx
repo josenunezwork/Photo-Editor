@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { AskSelectedCheck } from '@/ui/primitives/askStatusGlyphs';
+import { DoorMark } from '@/ui/primitives/DoorMark';
 import { GLIDE_TARGET_ATTRIBUTE, useGlidingMark } from '@/ui/primitives/useGlidingMark';
 import { ASK_VERSIONS_COPY as COPY } from './askVersionsCopy';
 import { ASK_VERSION_ORIGINAL_ID, askVersionsVisibleIds } from './askVersionsSelection';
@@ -69,7 +70,7 @@ function Tile({ id, name, caption, thumbnail, thumbnailUrl, selected, previewed,
       {thumbnail ?? (thumbnailUrl ? <img src={thumbnailUrl} alt="" className={THUMB_IMAGE} /> : null)}
       {selected ? <SelectedCheck /> : null}
       {improving ? <ImprovingClock /> : null}
-      {arrived ? <span aria-hidden="true" data-ask-version-dot="true" className="absolute left-0.5 top-0.5 h-2 w-2 rounded-full border border-[var(--bg-panel)] bg-ask" /> : null}
+      {arrived ? <DoorMark onPhoto width={9} height={10.4} data-ask-version-dot="true" className="absolute left-0.5 top-0.5" /> : null}
     </button>
     <Caption caption={caption} selected={selected} />
   </div>;

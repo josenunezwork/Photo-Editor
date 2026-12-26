@@ -289,9 +289,8 @@
   display: none;
 }
 
-/* The small mark beside Ask's working line: a spark in a ring, drawn as inline SVG by `EnergyMark`. Its motion
-   (breathing spark, orbiting comet) is SMIL inside the SVG and is not drawn at all under reduced motion; here it
-   is only the box. Known progress is a still ring filling clockwise; paused or drained is a still grey ring. */
+/* The waiting sign beside a line of words (`EnergyMark`): the logo's small moon, nine arches and the door. At rest only
+   the door is bright, as on the start screen. The box keeps 14 px, so the words beside it stay where they are. */
 .energy-mark {
   display: inline-block;
   width: 14px;
@@ -302,7 +301,40 @@
 
 .energy-mark > svg {
   display: block;
-  overflow: visible;
+  width: 16px;
+  height: 16px;
+  margin: -1px;
+}
+
+.energy-mark path {
+  fill: var(--border-control);
+}
+
+.energy-mark g path {
+  fill: var(--text-primary);
+}
+
+/* A filled button's words have a color of their own. */
+button .energy-mark g path {
+  fill: currentColor;
+}
+
+.energy-mark path:last-of-type {
+  --mo-dim: 0.5;
+  fill: var(--door);
+}
+
+/* At work each piece goes from dim to full and back; `--moon-at` is its place in the row, 0 to 9. There and back is half
+   the tempo. The pieces overlap, and the delay is negative so that every one is on its way at once. */
+.energy-mark [data-mo-loop] {
+  --moon-way: calc(var(--mo-tempo) / 4);
+  animation: mo-light var(--moon-way) cubic-bezier(1, 0, 0.6, 1) calc((var(--moon-at) * 0.185 - 2.88) * var(--moon-way)) infinite alternate;
+}
+
+/* A measured share: each piece fills in its tenth, the door in the last. */
+.energy-mark[data-energy-progress='known'] g path {
+  opacity: calc(var(--mo-dim, 0.3) + (1 - var(--mo-dim, 0.3)) * clamp(0, var(--energy-arc) * 10 - var(--moon-at), 1));
+  transition: opacity var(--motion-base) var(--ease-ai-settle);
 }
 
 .energy-reveal {
@@ -310,9 +342,10 @@
 }
 
 /* The top-bar Ask button and the composer are lit by explicit state (`askButtonEnergy`, `askComposerEnergy`),
-   never by what happens to be in the DOM. The button is still in both lit states. */
+   never by what happens to be in the DOM. The button is lit, and still, while Ask works; a waiting draft is the small
+   door on its spark and nothing more. */
 /* The repeated class outranks the quiet button's own edge (index.css). */
-:root .btn.btn.btn[data-agent-run-topbar-shortcut]:is([data-ask-button-energy='working'], [data-ask-button-energy='waiting']) {
+:root .btn.btn.btn[data-agent-run-topbar-shortcut][data-ask-button-energy='working'] {
   border-color: var(--ask);
   box-shadow: 0 0 12px var(--ask-glow);
 }
