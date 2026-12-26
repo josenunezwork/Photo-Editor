@@ -405,6 +405,12 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
     },
   ];
 
+  /** Stands where `selectedLayersRows` stands once several layers are chosen: both at once are higher than a small window. */
+  const oneLayerRows: DropdownItem[] = [
+    { label: 'Layer via Cut', commandId: 'editor.layer.layer-via-cut', shortcut: SHORTCUTS.layerViaCut, disabled: !canCutPixels || !hasSelection, disabledReason: canCutPixels ? MASK_COMMAND_COPY.noSelection : 'Select an unlocked pixel layer first', onSelect: () => cutSelectionToLayer(actions?.showToast) },
+    { label: 'Duplicate Layer With Options…', commandId: 'editor.layer.duplicate-layer-with-options', opensDialog: true, disabled: !hasActiveLayer, onSelect: openDuplicateLayerOptionsDialog },
+  ];
+
   const selectedLayersRows: DropdownItem[] = [
     {
       commandId: 'editor.layer.duplicate-selected-layers',
@@ -880,19 +886,20 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
           { label: 'Move Layer to Bottom', shortcut: SHORTCUTS.moveLayerToBottom, disabled: !hasActiveLayer, ...blockedRow(layerBlocks.moveDown), onSelect: () => moveActiveLayerToBoundary(-1) },
         ],
       },
+      // Both sets together are higher than a small window, so with a selection each has a submenu of its own.
+      ...(hasSelection ? [{
+        label: 'Align & Snap to Selection',
+        children: [...selectionAlignCoreRows, { label: '-' }, ...selectionAnchorRows],
+      }] : []),
       {
-        label: 'Align & Snap',
-        children: hasSelection
-          ? [...selectionAlignCoreRows, { label: '-', groupLabel: 'To Canvas' }, ...canvasAlignCoreRows]
-          : [...canvasAlignCoreRows, { label: '-' }, ...canvasAnchorRows],
+        label: hasSelection ? 'Align & Snap to Canvas' : 'Align & Snap',
+        children: [...canvasAlignCoreRows, { label: '-' }, ...canvasAnchorRows],
       },
       {
         label: 'Groups & Merge',
         children: [
-          { label: 'Layer via Cut', commandId: 'editor.layer.layer-via-cut', shortcut: SHORTCUTS.layerViaCut, disabled: !canCutPixels || !hasSelection, disabledReason: canCutPixels ? MASK_COMMAND_COPY.noSelection : 'Select an unlocked pixel layer first', onSelect: () => cutSelectionToLayer(actions?.showToast) },
-          { label: 'Duplicate Layer With Options…', commandId: 'editor.layer.duplicate-layer-with-options', opensDialog: true, disabled: !hasActiveLayer, onSelect: openDuplicateLayerOptionsDialog },
+          ...(multiSelected ? selectedLayersRows : oneLayerRows),
           { label: '-' },
-          ...(multiSelected ? [...selectedLayersRows, { label: '-' }] : []),
           { label: 'New Group…', opensDialog: true, disabled: !hasDocument, onSelect: openNewGroupDialog },
           multiSelected ? groupSelectedItem : groupSingleItem,
           { label: 'Ungroup Layer', opensDialog: true, shortcut: SHORTCUTS.ungroupLayer, disabled: !isGroupLayer || ungroupLockedReason !== undefined,
@@ -930,8 +937,8 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
       ...(isTextLayer ? [...pixelFitRows, ...vectorRows]
         : isVectorLayer ? [...textTransformRows, rasterizeTextItem, ...textCodeRows]
           : [...textTransformRows, rasterizeTextItem, ...vectorRows, ...textCodeRows]),
-      ...(hasSelection ? [...selectionAnchorRows, ...canvasAnchorRows] : [...selectionAlignCoreRows, ...selectionAnchorRows]),
-      ...(multiSelected ? [groupSingleItem] : [...selectedLayersRows, groupSelectedItem]),
+      ...(hasSelection ? [] : [...selectionAlignCoreRows, ...selectionAnchorRows]),
+      ...(multiSelected ? [...oneLayerRows, groupSingleItem] : [...selectedLayersRows, groupSelectedItem]),
       ...(hasAnyGroup ? [] : groupCollapseRows),
       ...hiddenGroupBlendRows,
     ],

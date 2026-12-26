@@ -56,6 +56,8 @@ export const MENU_ICONS: Readonly<Record<string, ReactElement>> = Object.fromEnt
   'Layer/editor.layer.toggle-layer': Eye,
   'Layer/Transform & Arrange': Move3d,
   'Layer/Align & Snap': Layers,
+  'Layer/Align & Snap to Selection': SquareDashed,
+  'Layer/Align & Snap to Canvas': Layers,
   'Layer/Groups & Merge': Folder,
   'Layer/Smart Objects & Text': Type,
   'Layer/Visibility & Label': SlidersHorizontal,

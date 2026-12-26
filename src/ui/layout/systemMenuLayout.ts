@@ -33,7 +33,7 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
     ['layer-via-copy', 'duplicate-layer', 'rename-layer', 'delete-layer'],
     ['Masks', 'create-clipping-mask', 'merge-down'],
     ['toggle-layer', 'toggle-layer-lock'],
-    ['Transform & Arrange', 'Align & Snap', 'Groups & Merge', 'Smart Objects & Text', 'Visibility & Label'],
+    ['Transform & Arrange', 'Align & Snap', 'Align & Snap to Selection', 'Align & Snap to Canvas', 'Groups & Merge', 'Smart Objects & Text', 'Visibility & Label'],
   ],
   Select: [
     ['all', 'none', 'invert', 'reselect'],

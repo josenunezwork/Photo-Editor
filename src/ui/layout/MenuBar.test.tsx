@@ -1913,9 +1913,10 @@ describe('menu information architecture', () => {
       expect(masks.some((item) => item.label === 'Text to Selection')).toBe(true);
       const smartObjects = capturedMenu('Layer').find((item) => item.label === 'Smart Objects & Text')?.children ?? [];
       expect(smartObjects.some((item) => item.commandId === 'editor.layer.commit-contents')).toBe(true);
-      const align = capturedMenu('Layer').find((item) => item.label === 'Align & Snap')?.children ?? [];
-      expect(align.some((item) => item.label === 'Center Layer in Canvas')).toBe(true);
-      expect(align.some((item) => item.label === 'Center Layer in Selection')).toBe(true);
+      const align = capturedMenu('Layer').filter((item) => item.label.startsWith('Align & Snap')).flatMap((item) => item.children ?? []);
+      for (const label of ['Center Layer in Canvas', 'Center Layer in Selection', 'Snap Layer to Canvas Top Left', 'Snap Layer to Selection Top Left']) {
+        expect(align.some((item) => item.label === label), label).toBe(true);
+      }
     } finally {
       useDocumentTabsStore.setState(tabs);
     }
