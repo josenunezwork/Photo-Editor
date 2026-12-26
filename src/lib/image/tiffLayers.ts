@@ -159,28 +159,28 @@ const MAX_BLOCKS_LOOKED_AT = 64;
 /**
  * Whether a TIFF holds Photoshop layers, also ones {@link readTiffPhotoshopLayersFromFile} cannot use. Its first image
  * is the finished picture, so a copy made from that alone loses them. Reads the head of each block, never a layer.
+ * A file that breaks off, or whose blocks make no sense, may have held some and counts as such. Throws when it cannot be read.
  */
 export async function tiffHoldsPhotoshopLayers(file: Blob): Promise<boolean> {
-  try {
-    const source = await findImageSourceData(file);
-    if (!source) return false;
-    let at = source.offset + BLOCK_HEADER.length;
-    if (ascii(new Uint8Array(await file.slice(source.offset, at).arrayBuffer()), 0, BLOCK_HEADER.length) !== BLOCK_HEADER) return false;
-    for (let block = 0; block < MAX_BLOCKS_LOOKED_AT && at + 14 <= source.offset + source.length; block += 1) {
-      const head = new Uint8Array(await file.slice(at, at + 14).arrayBuffer());
-      const signature = ascii(head, 0, 4);
-      const little = signature === 'MIB8';
-      if (!little && signature !== '8BIM') return false;
-      const view = new DataView(head.buffer);
-      const length = view.getUint32(8, little);
-      // A layer block starts with its number of layers, negative when the picture's own transparency is among them.
-      if (length >= 2 && LAYER_BLOCK_KEYS.has(ascii(head, 4, 4)) && view.getInt16(12, little) !== 0) return true;
-      at += 12 + Math.ceil(length / 4) * 4;
-    }
-    return false;
-  } catch {
-    return false;
+  const source = await findImageSourceData(file);
+  // Data shorter than its own heading has no room for a layer.
+  if (!source || source.length < BLOCK_HEADER.length) return false;
+  const end = source.offset + source.length;
+  let at = source.offset + BLOCK_HEADER.length;
+  if (end > file.size || ascii(new Uint8Array(await file.slice(source.offset, at).arrayBuffer()), 0, BLOCK_HEADER.length) !== BLOCK_HEADER) return true;
+  for (let block = 0; at + 14 <= end; block += 1) {
+    const head = new Uint8Array(await file.slice(at, at + 14).arrayBuffer());
+    const signature = ascii(head, 0, 4);
+    const little = signature === 'MIB8';
+    if (block === MAX_BLOCKS_LOOKED_AT || (!little && signature !== '8BIM')) return true;
+    const view = new DataView(head.buffer);
+    const length = view.getUint32(8, little);
+    // A layer block starts with its number of layers, negative when the picture's own transparency is among them.
+    if (length >= 2 && LAYER_BLOCK_KEYS.has(ascii(head, 4, 4)) && view.getInt16(12, little) !== 0) return true;
+    if (at + 12 + length > end) return true;
+    at += 12 + Math.ceil(length / 4) * 4;
   }
+  return false;
 }
 
 /**
