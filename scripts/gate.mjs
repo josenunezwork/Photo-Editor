@@ -1168,22 +1168,23 @@ export async function main(argv = process.argv.slice(2)) {
     const discoveryStart = Date.now();
     try {
       const listRelated = related && Boolean(changed?.length);
-      const [discovered, relatedListing] = await Promise.all([
-        unitGroupsSelected.length ? discoverUnitInventoryAsync(unitGroupsSelected) : Promise.resolve(null),
-        listRelated ? discoverUnitInventoryAsync(['editor-unit'], process.env.GATE_BASE || 'origin/main') : Promise.resolve([]),
-      ]);
+      const listing = unitGroupsSelected.length ? discoverUnitInventoryAsync(unitGroupsSelected) : Promise.resolve(null);
+      const relatedListing = listRelated ? discoverUnitInventoryAsync(['editor-unit'], process.env.GATE_BASE || 'origin/main') : Promise.resolve([]);
+      relatedListing.catch(() => undefined); // reported where it is awaited, after the full listing is kept
+      const discovered = await listing;
       if (discovered) { if (!discovered.length) throw new Error('Empty unit discovery for selected groups.'); inventory = discovered; allUnits = [...new Set(inventory.map(row => row.file))].sort(); }
       selectedUnits = allUnits;
       if (related) {
-        const relatedEditor = [...new Set(relatedListing.map(row => row.file))];
+        const relatedEditor = [...new Set((await relatedListing).map(row => row.file))];
         // Script groups follow their own reference graph instead of running every engine-worker and pipeline test.
         const nonEditor = allUnits.filter(file => classifyUnitTest(file) !== 'editor-unit' && scriptPlan.selected.has(file));
         selectedUnits = selectUnitFiles([...relatedEditor, ...nonEditor], allUnits, changed ?? []);
       }
     } catch (error) {
+      // A listing that worked keeps its project names, so the corpus still splits: in one process it ran out of memory
+      // and took over an hour (2026-12-25, a guard list that named deleted tests).
       related = false;
       selectedUnits = allUnits;
-      inventory = allUnits.map(file => ({ file }));
       discoveryFailures.push({ name: 'unit-discovery', code: 1, reasons: [error instanceof Error ? error.message : String(error)], seconds: (Date.now() - discoveryStart) / 1000 });
       console.error('Unit discovery failed; retaining the full selected corpus and continuing independent checks.');
     }
