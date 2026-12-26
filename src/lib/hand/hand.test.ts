@@ -77,6 +77,16 @@ describe('the hand plays strokes', () => {
     expect(Math.max(...left)).toBeLessThan(7);
   });
 
+  it('gives a copy of the same wall the light of its new place, and leaves a copy of something else as it is', async () => {
+    // The wall is a third darker on the left; a piece of orange cloth hangs on the right.
+    const photo = picture((x, y, under) => (x > 270 ? [230, 120, 40] : [under, under, under * 0.94].map((v) => v * (0.7 + 0.3 * Math.min(1, x / 200)))));
+    const middle = (of: HandPhoto, x: number, y: number, c: number) => { let sum = 0; for (let v = -4; v <= 4; v++) for (let u = -4; u <= 4; u++) sum += of.data[((y + v) * W + x + u) * 4 + c]!; return sum / 81; };
+    const copy = async (from: number[]) => (await playHand(photo, plan([{ tool: 'clone', path: [[60, 100], [80, 100]], from, size: 30, soft: 6 }]), ports)).photo;
+    expect(Math.abs(middle(await copy([200, 60]), 70, 100, 0) - middle(photo, 70, 100, 0))).toBeLessThan(3);
+    const cloth = await copy([290, 60]);
+    expect([0, 1, 2].map((c) => Math.round(middle(cloth, 70, 100, c)))).toEqual([230, 120, 40]);
+  });
+
   it('lightens a shadow until it matches what lies beside it', async () => {
     const inside = (x: number, y: number) => Math.min(1, Math.max(0, (44 - Math.hypot(x - 160, y - 100)) / 12 + 0.5));
     const photo = picture((x, y, under) => { const k = 0.6 ** inside(x, y); return [under * k, under * k, under * 0.94 * k]; });
