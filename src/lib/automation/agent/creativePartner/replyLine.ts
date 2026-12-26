@@ -1,4 +1,5 @@
 import { dimensionText, percentText, signedPercentText } from '@/lib/shell/copyFormat';
+import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { CAST_SMALL_TEMPERATURE, CAST_SMALL_TINT, complainsOfLostFocus, readColourCastRequest, type ColourCast } from './namedProblems';
 import { readWholeFrameLook } from './lightBackgroundProduct';
 import { repairAskSpellingV1, type AskSpellingRepairV1 } from './spellingRepair';
@@ -95,6 +96,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   nearestLogo: 'To add a logo, use Place as Layer, then drag it where you want it.',
   nearestSize: 'To make the photo itself bigger or smaller, use Image Size. To fill the frame, ask “Zoom in on the product”.',
   nearestExport: 'Use Export for Web to choose the size and file type.',
+  nearestLayer: 'For layer changes, use the Layers panel or the Layer menu.',
   nearestPlatform: (platform: string) => `For ${platform}, ask “${platform === 'Instagram' ? 'Crop for Instagram' : 'Make it square'}”, then use Export for Web.`,
   nearestLikeness: 'I can’t copy another photo’s look on this device. Say what you like about it, such as “warmer”.',
   nearestResize: 'To resize, use Image Size or Export.',
@@ -240,7 +242,12 @@ const FIELD_WORDS: Readonly<Record<string, Words>> = Object.freeze({
 });
 /** Imperative Ask phrasing for FIELD_WORDS labels whose past-participle or noun reply wording does not draft directly. */
 const CHOICE_IMPERATIVE: Readonly<Record<string, string>> = Object.freeze({
+  'Lifted blacks': 'Lift shadows',
   'Lifted shadows': 'Lift shadows',
+  'Brighter midtones': 'Brighter',
+  'Darker midtones': 'Darker',
+  'Brighter whites': 'Brighter highlights',
+  'Softened whites': 'Recover highlights',
   'Recovered highlights': 'Recover highlights',
   'Compressed highlights': 'Recover highlights',
   Blurred: 'More blur',
@@ -733,7 +740,7 @@ export function describeAskQuestionV1(wording: string): string | null {
 export function isNearestToolReplyV1(text: string): boolean {
   const copy = CREATIVE_ASSIGNMENT_REPLY_COPY_V1;
   return ([
-    copy.nearestSize, copy.nearestLogo, copy.nearestTextFrame, copy.nearestExport, copy.nearestResize, copy.nearestCrop,
+    copy.nearestSize, copy.nearestLogo, copy.nearestTextFrame, copy.nearestExport, copy.nearestLayer, copy.nearestResize, copy.nearestCrop,
     ...Object.values(NEAREST_ON_DEVICE_COPY),
   ] as readonly string[]).includes(text);
 }
@@ -762,7 +769,10 @@ function nearestCapabilityCopy(wording: string, inArea = false): string | null {
     && (/\b(?:remove|erase|delete|heal|clone|blemish|spot|acne|wires?|power ?lines?|cables?|distraction|watermark|get rid of)\b|\btake (?:(?:the|that|this|a|my) )?[\p{L}'’-]+(?: [\p{L}'’-]+){0,3} (?:out|away)\b/iu.test(repairedWording))) return copy.nearestRetouch;
   if (/\b(?:add|put|place|insert)\b.*\blogos?\b/iu.test(wording)) return copy.nearestLogo;
   if (/\b(?:text|caption|title|logo|border|frame)\b|\b(?:add|put|write|type)\b.*\bwords?\b|\ba words? on (?:it|this|the photo)\b|\bwrite on (?:it|this|the photo)\b/iu.test(wording)) return copy.nearestTextFrame;
-  if (/^\W*(?:please )?(?:export|save|download)\b(?!.*\b(?:resize|upscale|downscale|resolution|dpi)\b)/iu.test(wording)) return copy.nearestExport;
+  const spoken = stripConversationalEdgesV1(wording);
+  if (/^(?:export|save|download)\b(?!.*\b(?:resize|upscale|downscale|resolution|dpi)\b)/iu.test(spoken)) return copy.nearestExport;
+  if (!/\b(?:don'?t|do not|never)\b/iu.test(spoken)
+    && /\b(?:delete|remove|duplicate|copy|hide|show|rename|merge|flatten|add|new|lock|unlock)\b.*\blayers?\b/iu.test(spoken)) return copy.nearestLayer;
   const question = describeAskQuestionV1(wording);
   if (question) return question;
   if (/\b(?:resize|upscale|downscale|resolution|dpi|export|save as|jpeg|png|webp)\b/iu.test(wording)) return copy.nearestResize;

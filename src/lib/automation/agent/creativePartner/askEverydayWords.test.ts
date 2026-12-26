@@ -437,8 +437,17 @@ it('offers direction-accurate plain-word choice buttons and guards spelling, ger
     ]);
   }
   expect(askClarificationOptions('a bit soft', null)?.answers.map(a => a.label)).toEqual(['Sharper', 'Softer']);
+  expect(askClarificationOptions('adjust the brightness', null)?.answers.map(a => a.label)).toEqual(['Brighter', 'Darker', 'Fix the lighting']);
+  expect(askClarificationOptions('Should I make it brighter or warmer?', null)?.answers.map(a => a.label)).toEqual(['Brighter', 'Warmer']);
   expect(askClarificationOptions('make the spatula blue', null)).toBeNull();
   expect(askClarificationOptions('that one', null)).toBeNull();
+  // New-scene wishes are not rewritten as plain-color background fills; polite export and layer commands get plain tool hints.
+  expect(readEverydayAskWordsV1('give it a beach background')).toBe('give it a beach background');
+  expect(answerTo('delete this layer')).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestLayer);
+  expect(isNearestToolReplyV1(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestLayer)).toBe(true);
+  expect(answerTo('Would you mind saving this as a small file?')).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestExport);
+  expect(answerTo('Can I export this as a jpg?')).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestExport);
+  expect(answerTo("don't delete this layer")).not.toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestLayer);
   // Valid English neighbors are never coerced by spelling repair.
   for (const phrase of ['remove the player', 'remove the laser', 'put the layers in order', 'remove the hedges', 'fix the top corner', 'squared']) {
     expect(repairAskSpellingV1(phrase).repairs, phrase).toHaveLength(0);

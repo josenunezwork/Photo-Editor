@@ -9,6 +9,7 @@
 // Every rewrite must leave its own output unchanged: readers repair words the splitter has already rewritten.
 
 import { normalizeMindGerundV1 } from '@/lib/command/requestNormalizer';
+import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 
 const ADJECTIVES = 'dark|bright|light|warm|cold|cool|yellow|blue|orange|green|pink|red|saturated|harsh|flat|noisy|grainy|blurry|soft|dull';
 const DEGREE = '(?:a bit|a little|slightly|kinda|bit)';
@@ -86,7 +87,8 @@ const EVERYDAY: readonly Rewrite[] = [
   // "Plain" says no more than the colour does, and the backdrop reader knows the colour.
   [/\b(?:plain|simple|clean|solid) (white|black|gr[ae]y) (background|backdrop)\b/giu, '$1 $2'],
   [/\b(background|backdrop) (?:to )?(?:plain|clean|solid) (white|black|gr[ae]y)\b/giu, '$1 $2'],
-  [/\bgive (?:it|this|that|(?:the|this|my) (?:photo|image|picture|product|subject)) (?:a )?([a-z -]+?) (background|backdrop)\b/giu, 'on a $1 $2'],
+  [/\bgive (?:it|this|that|(?:the|this|my) (?:photo|image|picture|product|subject)) (?:a )?([a-z -]+?) (background|backdrop)\b/giu,
+    (match, colour: string, noun: string) => resolveBackgroundColourName(colour.trim()) ? `on a ${colour} ${noun}` : match],
   [/\bremove the (?:background|backdrop)(?:,| and|, and) (?:then )?(?:make|turn) it (?:plain |pure |clean )?(white|black|gr[ae]y)\b/giu, 'make the background $1'],
   [/\bcut out (?:the |this |my )?(?:product|item|object|thing|subject)(?:,| on| with)? (?:a )?(white|black|gr[ae]y) (background|backdrop)\b/giu, 'put it on a $1 $2'],
   [/\bcut out (?:the |this |my )?(?:product|item|object|thing|subject)(?:,| and|, and)? (?:then )?(?:put|place|set) (?:it|them) on(?:to)? (?=(?:a |an )?(?:white|black|gr[ae]y)\b)/giu, 'put it on '],

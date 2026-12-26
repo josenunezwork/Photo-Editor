@@ -11,25 +11,21 @@ export type AskClarificationAnswer = Readonly<{ label: string; words: string }>;
 export type AskClarificationOptions = Readonly<{ question: string; answers: readonly AskClarificationAnswer[] }>;
 
 const PLAIN_CHOICE_MATCHERS: ReadonlyArray<readonly [RegExp, AskClarificationAnswer]> = [
-  [/^(?:make it )?(?:a (?:bit|little) )?(?:brighter|lighter|brighten(?: it)?)$/u, { label: 'Brighter', words: 'Make it brighter' }],
-  [/^(?:make it )?(?:a (?:bit|little) )?(?:darker|dimmer|darken(?: it)?)$/u, { label: 'Darker', words: 'Make it darker' }],
-  [/^(?:make it )?(?:a (?:bit|little) )?(?:warmer|warm(?: it)?(?: up)?)$/u, { label: 'Warmer', words: 'Make it warmer' }],
-  [/^(?:make it )?(?:a (?:bit|little) )?(?:cooler|colder|cool(?: it)?(?: down)?)$/u, { label: 'Cooler', words: 'Make it cooler' }],
-  [/^(?:make it )?(?:a (?:bit|little) )?(?:sharper|crisper|sharpen(?: it)?)$/u, { label: 'Sharper', words: 'Sharpen it' }],
-  [/^(?:make it )?(?:a (?:bit|little) )?(?:softer|gentler|soften(?: it)?)$/u, { label: 'Softer', words: 'Softer' }],
-  [/^(?:make it )?(?:more )?contrast(?:y|ier)?$/u, { label: 'More contrast', words: 'More contrast' }],
+  [/^(?:brighter|lighter|brighten(?: it)?)$/u, { label: 'Brighter', words: 'Make it brighter' }],
+  [/^(?:darker|dimmer|darken(?: it)?)$/u, { label: 'Darker', words: 'Make it darker' }],
+  [/^(?:warmer|warm(?: it)?(?: up)?)$/u, { label: 'Warmer', words: 'Make it warmer' }],
+  [/^(?:cooler|colder|cool(?: it)?(?: down)?)$/u, { label: 'Cooler', words: 'Make it cooler' }],
+  [/^(?:sharper|crisper|sharpen(?: it)?)$/u, { label: 'Sharper', words: 'Sharpen it' }],
+  [/^(?:softer|gentler|soften(?: it)?)$/u, { label: 'Softer', words: 'Softer' }],
+  [/^(?:more )?contrast(?:y|ier)?$/u, { label: 'More contrast', words: 'More contrast' }],
   [/^less contrast$/u, { label: 'Less contrast', words: 'Less contrast' }],
-  [/^(?:make it )?(?:more )?(?:colou?rful|vivid|vibrant|saturated)$/u, { label: 'More colorful', words: 'Make it more colorful' }],
+  [/^(?:more )?(?:colou?rful|vivid|vibrant|saturated)$/u, { label: 'More colorful', words: 'Make it more colorful' }],
   [/^(?:less (?:colou?rful|vivid|vibrant|saturated)|muted)$/u, { label: 'Less saturated', words: 'Less saturated' }],
-  [/^(?:make it )?(?:black (?:and|&) white|b ?& ?w|monochrome|gr[ae]yscale)$/u, { label: 'Black and white', words: 'Make it black and white' }],
-  [/^(?:make it )?sepia$/u, { label: 'Sepia', words: 'Sepia' }],
-  [/^(?:make it )?moody$/u, { label: 'Moody', words: 'Moody' }],
-  [/^(?:make it )?(?:vintage|retro)$/u, { label: 'Vintage', words: 'Vintage' }],
-  [/^(?:make it )?cinematic$/u, { label: 'Cinematic', words: 'Cinematic' }],
-  [/^(?:make it )?(?:pop|punchy|punchier)$/u, { label: 'Make it pop', words: 'Make it pop' }],
-  [/^(?:crop (?:to |into )?(?:a )?)?(?:square|1:1)$/u, { label: 'Square crop', words: 'Crop to square' }],
-  [/^(?:crop (?:to |into )?)?(?:4:5|portrait)$/u, { label: '4:5 portrait', words: 'Crop 4:5 portrait' }],
-  [/^(?:crop (?:to |into )?)?(?:16:9|widescreen)$/u, { label: '16:9 widescreen', words: 'Crop 16:9' }],
+  [/^(?:black (?:and|&) white|b ?& ?w|monochrome|gr[ae]yscale)$/u, { label: 'Black and white', words: 'Make it black and white' }],
+  [/^(?:pop|punchy|punchier)$/u, { label: 'Make it pop', words: 'Make it pop' }],
+  [/^(?:to |into |as )?(?:a )?(?:square|1:1)$/u, { label: 'Square crop', words: 'Crop to square' }],
+  [/^(?:to |into |as )?(?:4:5|portrait)$/u, { label: '4:5 portrait', words: 'Crop 4:5 portrait' }],
+  [/^(?:to |into |as )?(?:16:9|widescreen)$/u, { label: '16:9 widescreen', words: 'Crop 16:9' }],
   [/^(?:a )?white background$/u, { label: 'White background', words: 'Make the background white' }],
   [/^blur(?: the)? background$/u, { label: 'Blur background', words: 'Blur the background' }],
   [/^remove(?: the)? background$/u, { label: 'Remove background', words: 'Remove the background' }],
@@ -38,24 +34,15 @@ const PLAIN_CHOICE_MATCHERS: ReadonlyArray<readonly [RegExp, AskClarificationAns
 ];
 
 const AMBIGUOUS_TOPIC_CHOICES: ReadonlyArray<readonly [RegExp, readonly AskClarificationAnswer[]]> = [
-  [/\b(?:background|backdrop)\b/u, [
-    { label: 'White background', words: 'Make the background white' },
-    { label: 'Blur background', words: 'Blur the background' },
-    { label: 'Remove background', words: 'Remove the background' },
-  ]],
-  [/\b(?:corners?|edges?|vignette)\b/u, [
-    { label: 'Darker corners', words: 'Darken the corners' },
-    { label: 'Brighter corners', words: 'Brighten the corners' },
-  ]],
-  [/\b(?:soft|sharp|sharpen|focus|blur)\b/u, [
+  [/\b(?:soft|sharp(?:en|ness)?|focus|blur)\b/u, [
     { label: 'Sharper', words: 'Sharpen it' },
     { label: 'Softer', words: 'Softer' },
   ]],
-  [/\b(?:warm|cool|cold|temperature)\b/u, [
+  [/\b(?:warm(?:th)?|cool|cold|temperature)\b/u, [
     { label: 'Warmer', words: 'Make it warmer' },
     { label: 'Cooler', words: 'Make it cooler' },
   ]],
-  [/\b(?:bright|dark|light|lighting|exposure|dim)\b/u, [
+  [/\b(?:bright(?:ness)?|dark|light|lighting|exposure|dim)\b/u, [
     { label: 'Brighter', words: 'Make it brighter' },
     { label: 'Darker', words: 'Make it darker' },
     { label: 'Fix the lighting', words: 'Fix the lighting' },
@@ -70,16 +57,6 @@ const AMBIGUOUS_TOPIC_CHOICES: ReadonlyArray<readonly [RegExp, readonly AskClari
     { label: 'Less contrast', words: 'Less contrast' },
     { label: 'Make it pop', words: 'Make it pop' },
   ]],
-  [/\b(?:mood|look|style|vibe|tone|filter)\b/u, [
-    { label: 'Warmer', words: 'Make it warmer' },
-    { label: 'Moody', words: 'Moody' },
-    { label: 'Black and white', words: 'Make it black and white' },
-  ]],
-  [/\b(?:crop|framing|frame)\b/u, [
-    { label: 'Square crop', words: 'Crop to square' },
-    { label: '4:5 portrait', words: 'Crop 4:5 portrait' },
-    { label: 'Crop tighter', words: 'Crop tighter' },
-  ]],
 ];
 
 const CLARIFICATION_NEGATED_RE = /^(?:(?:no|nope),?\s+)?(?:don'?t|do not|never|no\b|not\b|i (?:don'?t|do not) want|without\b|avoid\b|stop\b|skip\b)|\b(?:don'?t|do not|never)\s+(?:make|turn|darken|brighten|blur|sharpen|crop|warm|cool|add|remove|delete|put|change|straighten)\b|\bi (?:don'?t|do not) want\b/u;
@@ -88,7 +65,9 @@ const CLARIFICATION_NARRATIVE_RE = /\b(?:yesterday|last (?:week|month|year)|reme
 const CLARIFICATION_DIRECTIONAL_COMPLAINT_RE = /\btoo (?:dark|bright|light|warm|cool|cold|blurry|sharp|soft|saturated|flat|dull|noisy|grainy|yellow|orange|blue|green)\b/u;
 
 function matchPlainChoice(piece: string): AskClarificationAnswer | null {
-  const cleaned = stripConversationalEdgesV1(piece);
+  const cleaned = stripConversationalEdgesV1(piece)
+    .replace(/^(?:make|turn|crop) (?:it|this) /u, '')
+    .replace(/^a (?:bit|little|touch) /u, '');
   if (!cleaned) return null;
   for (const [pattern, answer] of PLAIN_CHOICE_MATCHERS) {
     if (pattern.test(cleaned)) return answer;
@@ -117,7 +96,9 @@ export function askClarificationOptions(
   if (!cleaned || CLARIFICATION_NEGATED_RE.test(cleaned)) return null;
   // Explicit "A or B" choice: turn each recognizable side into a plain-word button.
   if (/\bor\b/u.test(cleaned)) {
-    const body = cleaned.replace(/^(?:make|turn|crop) (?:it|this|(?:the|this|my) (?:photo|image|picture)) /u, '');
+    const body = cleaned
+      .replace(/^(?:should (?:i|we)|would it be better to) /u, '')
+      .replace(/^(?:make|turn|crop) (?:it|this|(?:the|this|my) (?:photo|image|picture)) /u, '');
     const pieces = body.split(/\s*(?:,\s*or\s+|\s+or\s+|,\s*)\s*/u).filter(Boolean);
     if (pieces.length >= 2 && pieces.length <= 3) {
       const matched = pieces.map(matchPlainChoice).filter((item): item is AskClarificationAnswer => item !== null);
@@ -127,7 +108,7 @@ export function askClarificationOptions(
       }
     }
   }
-  // Ambiguous short photo-quality remarks ("a bit soft", "change the lighting", "the corners"): never stories or complaints.
+  // Ambiguous short photo-quality remarks ("a bit soft", "adjust the brightness"): never stories or complaints.
   if (cleaned.split(/\s+/u).length > 6 || CLARIFICATION_NARRATIVE_RE.test(cleaned) || CLARIFICATION_DIRECTIONAL_COMPLAINT_RE.test(cleaned)) {
     return null;
   }
