@@ -48,7 +48,7 @@ import * as documentPaging from './documentTabPaging';
 import { projectSaveTabChangedReason } from './projectSaveCopy';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { createGeneralImageCanvasPort } from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
-import { beginPlacedSet, placedSetStep, settlePlacedSet } from './placedSet';
+import { beginPlacedSet, notePlaced, placedSetStep, settlePlacedSet } from './placedSet';
 import type { BatchOpenFileOptions } from './documentIoContracts';
 import { FileOpenRefusal, OpenEditRefusal } from './fileOpenRefusal';
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
@@ -682,6 +682,24 @@ describe('useDocumentIO', () => {
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast.mock.lastCall?.[0]).toContain('b.png');
     expect(showToast.mock.lastCall?.[0]).toContain('c.png');
+    useEditorStore.getState().setDocument(null);
+  });
+
+  it('leaves out the files still to come once an Undo took back the placed ones, so that Redo still has those', async () => {
+    const files = ['a.png', 'b.png', 'c.png', 'd.png'].map((name) => new File(['x'], name, { type: 'image/png' }));
+    useEditorStore.getState().setDocument(createBlankDocument(300, 200, 'Composite'));
+    const openFile = vi.fn(async (file: File, _mode: 'place', { placedSet }: BatchOpenFileOptions) => {
+      const before = useEditorStore.getState().document!, layer = createRasterLayer({ name: file.name, width: 100, height: 100 }), step = placedSetStep(placedSet);
+      useEditorStore.getState().commitDocumentChange(step.label, before, replaceLayers(before, [...before.layers, layer], layer.id), step.history);
+      notePlaced(placedSet, layer.id);
+      if (file.name === 'b.png') useEditorStore.getState().undo();
+    });
+    const showToast = vi.fn();
+    const { result } = renderHook(() => usePlaceFiles(openFile, showToast));
+    await result.current(files, []);
+    expect(showToast.mock.lastCall?.slice(0, 2)).toEqual(['2 files were not placed because you pressed Undo: c.png, d.png.', 'info']);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document!.layers.slice(-2).map(({ name }) => name)).toEqual(['a.png', 'b.png']);
     useEditorStore.getState().setDocument(null);
   });
 

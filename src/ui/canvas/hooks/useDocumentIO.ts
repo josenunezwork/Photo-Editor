@@ -25,7 +25,7 @@ import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import type { OversizedKind } from '@/lib/project/oversizedDocument';
 import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
 import { commitSmartObjectContentsTab, openSmartObjectContentsTab } from './smartObjectContentsTab';
-import { framePlaced, frameForPlacedImage, notePlaced, placedSetStep, placementInSet } from './placedSet';
+import { framePlaced, frameForPlacedImage, notePlaced, placedSetStep, placedSetUndone, placementInSet } from './placedSet';
 import { maskedToSelection } from './pasteInto';
 import { usePlaceFiles } from './usePlaceFiles';
 import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
@@ -688,7 +688,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (sourceDocumentEditIsActive()) {
         throw new OpenEditRefusal(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : useEditorStore.getState().opacityDraft ? LAYER_OPACITY_DRAFT_COPY.blocked : 'Finish or cancel the active edit before placing an image.');
       }
-      const copiedLayers = options.pasted && !options.into ? lastCopiedLayers() : null;
+      // Undo came while this file waited for its turn; `usePlaceFiles` then ends the round.
+      if (options.placedSet && placedSetUndone(options.placedSet)) throw new FileOpenRefusal('The document changed while the image was being placed. Try again.');
+      const copiedLayers =options.pasted && !options.into ? lastCopiedLayers() : null;
       const pastedLayers = copiedLayers && await (await import('./pasteCopiedLayers')).pasteCopiedLayers({ file, layers: copiedLayers, renderer: compositor,
         mayPaste: () => !options.placing?.signal.aborted && !tabTransitionRef.current && !sourceDocumentEditIsActive() });
       if (pastedLayers) {

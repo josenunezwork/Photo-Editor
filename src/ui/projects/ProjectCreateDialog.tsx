@@ -1,5 +1,6 @@
 import { useId, useRef } from 'react';
 import { FolderPlus } from 'lucide-react';
+import { MAX_PROJECT_NAME_CHARS, projectNameLimitNote } from '@/lib/library/projectNames';
 import { Dialog } from '@/ui/primitives';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { TextField } from '@/ui/primitives/TextField';
@@ -29,6 +30,7 @@ export function ProjectCreateDialog({ workflow, nameId, onImportFolder, onManage
   const outcome = shown.phase === 'unconfirmed' || shown.phase === 'created';
   const name = shown.phase === 'created' ? shown.project.name : shown.name;
   const tone: DialogTone = outcome ? 'warn' : 'tool';
+  const limit = shown.phase === 'draft' ? projectNameLimitNote(name) : undefined;
 
   const footer = (
     <>
@@ -99,11 +101,13 @@ export function ProjectCreateDialog({ workflow, nameId, onImportFolder, onManage
               event.preventDefault();
             }
           }}
+          maxLength={MAX_PROJECT_NAME_CHARS}
+          note={limit}
           placeholder={COPY.placeholder}
           readOnly={shown.phase !== 'draft'}
           value={name}
         />
-        {shown.phase === 'draft' ? (
+        {shown.phase === 'draft' && !limit ? (
           <p className="!mt-1.5 pl-[80px] text-[12px] leading-4 text-secondary">{COPY.startsEmpty}</p>
         ) : null}
         {shown.phase === 'draft' && !failed ? (
