@@ -29,7 +29,10 @@ export function oklchOf(red: number, green: number, blue: number): Oklch {
 
 /** Back to linear sRGB; below 0 or above 1 where the screen cannot show the color. */
 export function linearRgbOf({ c, h, l }: Oklch): readonly [red: number, green: number, blue: number] {
-  const a = c * Math.cos(h * Math.PI / 180), b = c * Math.sin(h * Math.PI / 180);
+  return linearRgbOfLab(l, c * Math.cos(h * Math.PI / 180), c * Math.sin(h * Math.PI / 180));
+}
+
+export function linearRgbOfLab(l: number, a: number, b: number): readonly [red: number, green: number, blue: number] {
   const long = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3;
   const medium = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3;
   const short = (l - 0.0894841775 * a - 1.291485548 * b) ** 3;

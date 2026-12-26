@@ -6,7 +6,7 @@
  * document graph and prove its postconditions before it can flip pixels.
  */
 
-import { MAX_AGENT_DOCUMENT_GRAPH_LAYERS } from './agentDocumentGraph';
+import { MAX_AGENT_DOCUMENT_GRAPH_LAYERS } from './agentDocumentGraphLimits';
 
 const OWN = Object.prototype.hasOwnProperty;
 const HANDLE = /^layer-(?:[1-9]|[1-9][0-9]{1,2})$/;
