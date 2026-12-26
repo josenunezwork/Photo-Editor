@@ -349,7 +349,7 @@ function PrintBody({ cancelPrepareRef, formId, onBusyChange, onStatusMessage, on
 
   return (
     <>
-      {printReady && prepared ? <PrintSheetPortal cellImageUrls={prepared.urls} plan={prepared.plan} /> : null}
+      {printReady && prepared ? <PrintSheetPortal cellImageUrls={prepared.urls} pages={prepared.plan.pages} /> : null}
       <form className="grid grid-cols-[minmax(0,1fr)_316px] gap-5" id={formId} onSubmit={(e) => { e.preventDefault(); void runJob('print'); }}>
         <div className="flex min-w-0 flex-col gap-3">
           <PrintSheetStage

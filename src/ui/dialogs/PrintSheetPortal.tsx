@@ -2,7 +2,12 @@ import { useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 
 import { buildPrintPageCss } from '@/lib/export/printLayout';
-import type { PrintDocumentPlan } from '@/lib/export/printPlan';
+import type { PrintPagePlan, PrintPlacedCell } from '@/lib/export/printPlan';
+
+/** What a page needs to be printed; Print and the passport sheet both hand in these. */
+export interface PrintablePage extends Pick<PrintPagePlan, 'pageIndex' | 'mediaWidthMm' | 'mediaHeightMm' | 'cutMarks' | 'header'> {
+  readonly cells: readonly Pick<PrintPlacedCell, 'cellId' | 'bleedRect' | 'caption'>[];
+}
 
 const mm = (v: number): string => `${v.toFixed(4)}mm`;
 const labelStyle = (x: number, y: number, w: number, fontSizePt: number, color: string): React.CSSProperties => ({
@@ -11,9 +16,11 @@ const labelStyle = (x: number, y: number, w: number, fontSizePt: number, color: 
 });
 
 /** Millimetre-accurate multi-page print surface on `document.body`, sole visible layer under `@media print`. */
-export function PrintSheetPortal({ cellImageUrls, plan }: { readonly plan: PrintDocumentPlan; readonly cellImageUrls: Readonly<Record<string, string>> }) {
-  const w = plan.pages[0]?.mediaWidthMm ?? plan.sheetWidthMm;
-  const h = plan.pages[0]?.mediaHeightMm ?? plan.sheetHeightMm;
+export function PrintSheetPortal({ cellImageUrls, imagePixels, pages }: {
+  readonly pages: readonly PrintablePage[]; readonly cellImageUrls: Readonly<Record<string, string>>;
+  readonly imagePixels?: { readonly width: number; readonly height: number };
+}) {
+  const w = pages[0]?.mediaWidthMm ?? 0, h = pages[0]?.mediaHeightMm ?? 0;
 
   useLayoutEffect(() => {
     const style = document.createElement('style');
@@ -23,11 +30,11 @@ export function PrintSheetPortal({ cellImageUrls, plan }: { readonly plan: Print
     return () => { style.remove(); };
   }, [h, w]);
 
-  if (typeof document === 'undefined' || plan.pages.length === 0) return null;
+  if (typeof document === 'undefined' || pages.length === 0) return null;
 
   return createPortal(
-    <div aria-hidden="true" data-print-pages={plan.pages.length} data-print-ready="full" data-print-sheet="true">
-      {plan.pages.map((page) => (
+    <div aria-hidden="true" data-print-height={imagePixels?.height} data-print-pages={pages.length} data-print-ready="full" data-print-sheet="true" data-print-width={imagePixels?.width}>
+      {pages.map((page) => (
         <div
           data-print-page={page.pageIndex}
           key={page.pageIndex}

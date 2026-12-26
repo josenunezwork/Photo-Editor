@@ -5,6 +5,7 @@ export interface ToolGestureContext {
   readonly lassoMode?: LassoMode;
   readonly transformMode?: TransformMode;
   readonly healSampled?: boolean;
+  readonly readyShapeArmed?: boolean;
 }
 
 /**

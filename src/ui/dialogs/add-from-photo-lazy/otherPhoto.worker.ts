@@ -15,6 +15,8 @@ export interface CutThing extends PhotoPixels {
   readonly mask: Float32Array;
   /** Where the thing lies in these pixels. */
   readonly box: PixelBox;
+  /** Where these pixels lie in the photo. */
+  readonly at: { readonly x: number; readonly y: number };
 }
 
 export type OtherPhotoRequest =
@@ -72,7 +74,7 @@ function settle(mark: Float32Array, first: Float32Array, width: number, height: 
 }
 
 /** All that is seen of a thing, and the strip it keeps. */
-function trimmed({ box, data, height, mask, width }: CutThing): CutThing {
+function trimmed({ at, box, data, height, mask, width }: CutThing): CutThing {
   const seen = boxOf(mask, width, height, 0.02)!, strip = Math.max(LEAST_KEPT, Math.round(Math.max(box.w, box.h) * KEPT));
   const left = Math.max(0, Math.min(seen.x, box.x - strip)), top = Math.max(0, Math.min(seen.y, box.y - strip));
   const w = Math.min(width, Math.max(seen.x + seen.w, box.x + box.w + strip)) - left, h = Math.min(height, Math.max(seen.y + seen.h, box.y + box.h + strip)) - top;
@@ -82,7 +84,7 @@ function trimmed({ box, data, height, mask, width }: CutThing): CutThing {
     part.data.set(data.subarray(from * 4, (from + w) * 4), row * w * 4);
     part.mask.set(mask.subarray(from, from + w), row * w);
   }
-  return { ...part, width: w, height: h, box: { ...box, x: box.x - left, y: box.y - top } };
+  return { ...part, width: w, height: h, box: { ...box, x: box.x - left, y: box.y - top }, at: { x: at.x + left, y: at.y + top } };
 }
 
 /** Reads the outline of the marked thing at the photo's own size, and takes the old background out of its rim. */
@@ -102,7 +104,7 @@ async function cut(mark: Float32Array, width: number, height: number): Promise<C
       pixels.data.set(own.subarray(row * rect.w * 4, (row + 1) * rect.w * 4), ((rect.y + row) * part.w + rect.x) * 4);
     }
   }
-  return trimmed({ ...pixels, mask, box });
+  return trimmed({ ...pixels, mask, box, at: part });
 }
 
 async function answer(request: OtherPhotoRequest): Promise<PhotoPixels | CutThing | Float32Array | null> {

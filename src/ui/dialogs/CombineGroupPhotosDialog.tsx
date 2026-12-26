@@ -1248,6 +1248,8 @@ export function CombineGroupPhotosDialog({ onOpenChange, open }: { readonly onOp
     setWide(nextWide);
     setBusy(nextBusy);
   }, []);
+  // The same function at every render: the body sets the footer anew when it changes, and that renders this window again.
+  const close = useCallback(() => onOpenChange(false), [onOpenChange]);
 
   return (
     <Dialog
@@ -1267,8 +1269,8 @@ export function CombineGroupPhotosDialog({ onOpenChange, open }: { readonly onOp
         chooseRef={chooseRef}
         key={visit}
         onActiveSpotChange={setHasActiveSpot}
-        onCancel={() => onOpenChange(false)}
-        onDone={() => onOpenChange(false)}
+        onCancel={close}
+        onDone={close}
         onPhaseChange={handlePhaseChange}
         onSubtitle={setSubtitle}
         open={open}

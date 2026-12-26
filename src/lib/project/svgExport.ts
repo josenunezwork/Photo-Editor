@@ -11,12 +11,13 @@ import { aiMadeInLayers, aiMarkChoice, exportAiMark } from '@/lib/layer/aiMark';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { paintText } from '@/lib/text/text';
+import { codeLogoRect } from '@/lib/vector/codeLogo';
 import { headedLines } from '@/lib/vector/lineHeads';
 import { svgNumber as number, svgPathData, svgPoint } from '@/lib/vector/svgPathData';
 import { flattenVectorPath, pathEnclosesArea, sampleVectorGradientRamp, vectorPathBounds } from '@/lib/vector/vector';
 import type { Document } from '@/model/Document';
 import { isDefaultBlendIf, layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
-import type { VectorGradient, VectorPath, VectorShape } from '@/model/VectorContent';
+import type { VectorContent, VectorGradient, VectorPath, VectorShape } from '@/model/VectorContent';
 
 import type { SavedSelection } from '@/model/SavedSelection';
 import { svgDocumentLossWarnings } from './interchangeLossWarnings';
@@ -77,6 +78,11 @@ function gradientMarkup(gradient: VectorGradient, path: VectorPath, id: string):
   const half = (Math.abs(box.w * x) + Math.abs(box.h * y)) / 2;
   const middle = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
   return half > 0 ? `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${number(middle.x - x * half)}" y1="${number(middle.y - y * half)}" x2="${number(middle.x + x * half)}" y2="${number(middle.y + y * half)}">${stops}</linearGradient>` : null;
+}
+
+function codeLogoMarkup(content: VectorContent): string {
+  const box = codeLogoRect(content);
+  return box ? `<image x="${number(box.x)}" y="${number(box.y)}" width="${number(box.w)}" height="${number(box.h)}" preserveAspectRatio="none" xlink:href="${content.code!.logo!.dataUrl}"/>` : '';
 }
 
 function shapeMarkup(shape: VectorShape, ids: Ids): string {
@@ -265,7 +271,7 @@ export async function createSvgExport({ document: source, only, drawPixels, save
         continue;
       }
       let body: string, used: readonly string[] = [];
-      if (layer.vector) body = layer.vector.shapes.map((shape) => shapeMarkup(shape, ids)).join('');
+      if (layer.vector) body = layer.vector.shapes.map((shape) => shapeMarkup(shape, ids)).join('') + codeLogoMarkup(layer.vector);
       else {
         const words = textMarkup(layer.text!, ids);
         if (!words) throw new Error('The words could not be measured.');

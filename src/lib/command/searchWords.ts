@@ -25,6 +25,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Shadows-Highlights', 'Tools > Dodge / Burn'], [
     'remove glare', 'less glare',
     'bring out shadows', 'brighten shadows', 'lighten shadows', 'lift shadows', 'dark shadows', 'recover highlights', 'darken highlights', 'blown out', 'backlit', 'recover sky', 'less shine', 'less shiny', 'too shiny', 'too much shine']],
+  [['Image > Hue-Saturation', 'Image > Selective Color', 'Image > Channel Mixer'], ['color mixer', 'hsl mixer']],
   [['Image > Hue-Saturation', 'Image > Vibrance'], [
     'saturate', 'more color', 'more colorful', 'more saturated', 'more saturation', 'less color', 'less colorful', 'less saturated', 'less saturation', 'too colorful', 'duller']],
   [['Image > Vibrance', 'Image > Hue-Saturation', 'Image > Clarity'], ['pop', 'colors pop', 'more vivid', 'more vibrant', 'brighter colors']],
@@ -57,8 +58,9 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Select > Subject', 'Select > Replace Background'], ['cut out person', 'cut out subject', 'cut out object', 'extract person', 'extract subject', 'isolate person', 'isolate subject']],
   [['Select > Replace Background'], ['background white', 'background transparent', 'new background', 'different background', 'clear background', 'no background', 'white backdrop']],
   [['Tools > Healing Brush', 'Edit > Content-Aware Fill', 'Tools > Clone'], [
-    'remove', 'remove something', 'remove thing', 'get rid of something', 'remove spot', 'remove spots', 'remove dust', 'remove scratch', 'remove scratches', 'remove pimple', 'remove acne',
+    'remove', 'remove something', 'remove thing', 'get rid of something', 'remove spot', 'remove scratch', 'remove scratches', 'remove pimple', 'remove acne',
     'remove blemish', 'remove blemishes', 'remove wrinkles', 'remove mole', 'remove wires', 'remove stain', 'remove watermark', 'remove text', 'remove shadow', 'fix skin', 'clean up', 'retouch']],
+  [['Edit > Find Specks', 'Tools > Healing Brush', 'Tools > Clone'], ['remove dust', 'remove specks', 'remove spots', 'dust and scratches', 'dust', 'specks', 'spots', 'lint']],
   [['Layer > Add Text Layer', 'Tools > Text'], ['write', 'write on', 'add words', 'add writing', 'add letters', 'put text on', 'text on', 'type on', 'add name', 'add date', 'meme', 'copyright']],
   [['Layer > Words on Photo', 'Tools > Text'], ['title', 'add title', 'headline', 'add headline', 'subtitle', 'heading', 'quote', 'add quote', 'saying', 'cover', 'magazine', 'poster', 'flyer', 'invitation']],
   [['Edit > Change Words in Photo'], ['change words', 'change text', 'replace words', 'replace text', 'edit text in photo', 'words in photo', 'change sign', 'change label', 'change date', 'change price', 'fix typo', 'wrong word']],
@@ -66,6 +68,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tools > Shape'], ['make circle', 'draw line', 'draw circle', 'draw square', 'draw rectangle', 'draw box', 'add box', 'add rectangle']],
   [['File > Place as Layer'], [
     'combine photos', 'combine images', 'combine pictures', 'combine two photos', 'put two photos together', 'add another', 'add another photo', 'add another image', 'add another picture', 'insert photo', 'insert image', 'insert picture', 'overlay photo', 'overlay image']],
+  [['Edit > Move a Thing'], [
+    'move object', 'move something', 'move person', 'move part of photo', 'put it elsewhere', 'content aware move', 'content-aware move', 'rearrange', 'pick up object']],
   [['Edit > Combine Group Photos'], [
     'group photo', 'group shot', 'blinking', 'blinked', 'closed eyes', 'open eyes', 'eyes closed', 'swap face', 'face swap', 'best take', 'everyone smiling', 'everyone looks good', 'merge group', 'combine group']],
   [['File > Join into a Panorama'], [
@@ -75,6 +79,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'save photo as jpg', 'save photo as jpeg', 'save photo as png', 'save image as jpg', 'save image as png', 'save to computer', 'save to my computer', 'send', 'email', 'post online', 'save for web']],
   [['File > Print'], [
     'print', 'print photo', 'print image', 'print picture', 'print out', 'printer', 'print sheet', 'paper size', 'contact sheet', 'wallet prints', 'cut marks', 'crop marks', 'bleed', 'full bleed', 'print bleed', 'soft proof', 'paper proof', 'print proof', 'print pdf']],
+  [['File > Export Moving Picture'], [
+    'moving picture', 'animate', 'animated', 'animation', 'gif', 'gifs', 'mp4', 'film clip', 'short film', 'loop', 'looping', 'slow zoom', 'before and after video', 'before and after gif', 'export video', 'save as video', 'export mp4', 'export gif', 'save as mp4', 'save as gif', 'boomerang', 'ken burns', 'timelapse', 'time lapse']],
   [['Edit > Copy Adjustments', 'Edit > Paste Adjustments to Other Photos', 'Edit > Give This Edit to Project Photos'], ['copy edits', 'copy settings', 'same edit', 'apply to all', 'sync settings', 'sync edits', 'edit all photos', 'same look on all']],
   [['Edit > Undo'], ['undo last', 'undo that', 'take back', 'oops', 'step back', 'undo mistake']],
   [['File > Revert to Saved', 'Window > Go to History Panel', 'View > Show Before and After'], ['reset photo', 'reset image', 'reset picture', 'undo everything', 'undo all', 'remove all edits', 'back to original', 'go back to original', 'restore photo', 'restore original', 'reset', 'revert']],
@@ -85,8 +91,9 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['File > New Collage from Photos', 'Layer > Change Photo Layout', 'File > Place as Layer'], [
     'collage', 'photo grid', 'grid', 'grid of photos', 'layout', 'template', 'mood board', 'moodboard',
     'photos in one', 'several photos', 'photos in grid', 'photos in row', 'diptych', 'triptych', 'multiple photos',
-    'before and after', 'collage maker', 'picture collage', 'photos side by side', 'two photos side by side', 'pictures side by side', 'photos next to each other', 'two photos next to each other', 'pictures next to each other']],
-  [['File > New Collage from Photos', 'View > Show Before and After'], ['before after', 'before and after photo', 'before and after picture', 'comparison photo']],
+    'collage maker', 'picture collage', 'photos side by side', 'two photos side by side', 'pictures side by side', 'photos next to each other', 'two photos next to each other', 'pictures next to each other']],
+  [['View > Show Before and After'], ['before and after', 'before after']],
+  [['File > New Collage from Photos', 'View > Show Before and After'], ['before and after photo', 'before and after picture', 'comparison photo']],
   [['Layer > New Rectangle Frame', 'Layer > New Rounded Frame', 'Layer > New Circle Frame'], ['frame', 'photo frame', 'picture frame', 'add frame', 'placeholder', 'image frame']],
   [['Layer > New Circle Frame'], ['round photo', 'circle photo', 'photo in circle', 'photo in shape', 'round frame']],
   // Below: what people ask of a photo in words no menu uses.
@@ -97,7 +104,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Filter > Smooth Skin', 'Tools > Healing Brush', 'Image > Surface Blur'], ['smooth skin', 'soften skin', 'smoother skin', 'skin smoothing', 'skin', 'soft skin', 'airbrush skin', 'even skin', 'beautify', 'beauty',
     'skin retouch', 'retouch skin', 'smooth face', 'soften face', 'perfect skin', 'better skin', 'uneven skin', 'blotchy skin', 'blotches', 'red skin', 'red face', 'redness', 'pores', 'complexion']],
   [['Filter > Touch Up Portrait', 'Tools > Healing Brush'], ['pimple', 'pimples', 'acne', 'blemish', 'blemishes', 'zit', 'spots on face', 'spots on skin']],
-  [['Tools > Healing Brush', 'Filter > Smooth Skin'], ['wrinkle', 'spots', 'scar', 'freckles', 'scratches', 'dust', 'stain', 'lint']],
+  [['Tools > Healing Brush', 'Filter > Smooth Skin'], ['wrinkle', 'scar', 'freckles', 'scratches', 'stain']],
   [['Tools > Healing Brush', 'Tools > Clone', 'Edit > Content-Aware Fill'], [
     'erase something', 'erase object', 'erase person', 'erase people', 'delete object', 'delete person', 'remove logo', 'remove cable', 'remove tattoo', 'remove reflection', 'remove glasses', 'photobomb', 'power lines']],
   [['Tools > Liquify', 'Edit > Free Transform'], ['slim', 'slimmer', 'thinner', 'slim face', 'slim body', 'slim waist', 'smaller nose', 'bigger eyes', 'bigger lips', 'reshape', 'body', 'waist', 'nose', 'skinny', 'funny face']],
@@ -143,10 +150,14 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Layer > Add Badge', 'Tool Options > Draw Arrow', 'Layer > Add Text Layer'], [
     'number', 'step', 'step number', 'numbered step', 'add number', 'numbered circle', 'circle with number', 'number in circle',
     'annotate', 'annotation', 'annotations', 'callout', 'label', 'add label']],
+  [['Layer > Add QR Code'], [
+    'qr', 'qr code', 'qrcode', 'add qr', 'make qr', 'qr maker', 'wifi qr', 'wi-fi qr', 'vcard',
+    'barcode', 'bar code', 'add barcode', 'ean', 'ean-13', 'ean13', 'upc', 'upc-a', 'upca', 'code 128', 'code128', 'price tag code']],
   [['Tools > Shape', 'Tool Options > Draw Arrow', 'Layer > Add Badge'], ['highlight', 'highlight area', 'highlight something', 'highlight button', 'point out', 'point at', 'mark', 'mark up', 'markup', 'draw frame', 'frame around']],
   [['Image > Canvas Size'], ['expand image', 'expand photo', 'extend image', 'extend photo', 'uncrop', 'outpaint', 'outpainting', 'zoom out photo', 'border', 'borders', 'polaroid', 'passe partout', 'letterbox', 'square with white', 'fit square', 'no crop square']],
   [['Edit > Content-Aware Fill', 'Window > Ask'], ['generative fill', 'ai fill', 'generative expand', 'inpaint', 'inpainting', 'generate image', 'ai image', 'fill in']],
-  [['Tools > Crop'], ['passport', 'passport photo', 'id photo', 'cut photo', 'cut image', 'crop to circle', 'recrop', 'cut out part', 'composition', 'rule of thirds']],
+  [['File > Passport or ID Photo'], ['passport', 'passport photo', 'id photo', 'visa photo', 'biometric', 'biometric photo']],
+  [['Tools > Crop'], ['cut photo', 'cut image', 'crop to circle', 'recrop', 'cut out part', 'composition', 'rule of thirds']],
   [['Image > Same in Another Size', 'Tool Options > Crop: Square (1:1)', 'File > Prepare Image Sizes'], ['square', 'square for instagram', 'instagram square', 'instagram post', 'instagram photo', 'square format', 'profile picture', 'profile photo', 'avatar', '1:1', 'facebook post']],
   [['Image > Same in Another Size', 'Tool Options > Crop: 9:16', 'File > Prepare Image Sizes'], ['story', 'instagram story', 'story size', 'instagram reel', 'reels', 'stories', 'tiktok', 'phone wallpaper', 'vertical photo']],
   [['Image > Same in Another Size', 'Tool Options > Crop: 16:9', 'File > Prepare Image Sizes'], ['youtube', 'youtube thumbnail', 'thumbnail', 'widescreen', 'banner', 'desktop wallpaper', 'landscape']],
@@ -178,7 +189,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Select > Replace Background', 'Select > Subject'], ['without background', 'transparent', 'transparency', 'png background', 'knock out', 'cutout', 'silhouette', 'green screen', 'black background', 'colored background', 'solid background', 'studio background', 'plain background']],
   [['File > Place as Layer', 'Window > Go to Layers Panel'], ['double exposure', 'overlap photos', 'blend photos', 'blend images', 'blend two photos', 'merge photo', 'merge photos', 'merge image', 'merge images', 'join photos', 'join images', 'two photos', 'combine two pictures', 'superimpose', 'face swap', 'photo on photo', 'picture in picture', 'next to each other', 'signature', 'add signature']],
   [['Window > Go to Layers Panel'], ['multiply', 'screen blend', 'overlay', 'soft light', 'hard light', 'color dodge', 'color burn', 'layer', 'fill opacity', 'where layers', 'where are my layers', 'see through']],
-  [['Looks > Browse Looks', 'Filter > Repeat Last Filter'], ['filter', 'lut', 'luts', 'preset', 'style', 'styles', 'aesthetic', 'mood', 'moody', 'effect', 'color grading', 'color grade']],
+  [['Looks > Browse Looks', 'Filter > Repeat Last Filter'], ['filter', 'lut', 'luts', '3d lut', 'preset', 'style', 'styles', 'aesthetic', 'mood', 'moody', 'effect', 'color grading', 'color grade']],
   [['Look Presets > Apply Matte Fade Look', 'Looks > Browse Looks'], ['fade', 'faded', 'matte']],
   [['File > Open', 'Image > Exposure', 'Image > Color Temperature'], ['camera raw', 'raw', 'develop']],
   [['File > Open'], ['import', 'import photo', 'import image', 'choose photo', 'load image']],
@@ -209,7 +220,10 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tools > Color Picker'], ['pick color', 'pick color from', 'match this color', 'what color', 'get color', 'copy color']],
   [['Window > Go to Color Panel', 'Tools > Color Picker'], ['color wheel', 'color palette', 'choose color', 'palette']],
   [['Select > Subject', 'Select > Replace Background'], ['cut out dog', 'cut out product', 'cut out of', 'cut out from']],
-  [['Help > Keyboard Shortcuts', `Help > About ${APP_NAME}`], ['help', 'shortcuts', 'hotkey', 'tutorial', 'support']],
+  [['Select > Feather', 'Select > Refine Edge'], ['soften edge', 'soften edges', 'soft edge', 'soft edges', 'blur edge', 'blur edges']],
+  [['Help > Keyboard Shortcuts', 'Help > What’s New', `Help > About ${APP_NAME}`], ['help', 'shortcuts', 'hotkey', 'tutorial', 'support', 'manual', 'user guide', 'documentation']],
+  [['Tools > Lasso', 'Select > Subject', 'Tools > Crop', 'Edit > Cut Pixels', 'Layer > Layer via Cut'], ['cut piece out', 'cut out piece', 'cut a piece out', 'cut out a piece', 'cut part out']],
+  [['Image > Channel Mixer', 'Window > Go to Color Panel', 'Image > Color Balance', 'Tools > Gradient'], ['mix colors', 'mix color', 'color mixer', 'blend colors', 'blend color']],
   [['File > Print', 'File > New Collage from Photos'], ['print two on page', 'print two photos on page']],
   [['Window > Project Hub', 'File > Open Recent'], ['where are my files', 'find my photos', 'my photos']],
   [['Window > Project Hub', 'File > Prepare Image Sizes'], ['export all']],
@@ -225,19 +239,15 @@ const absent = (what: string, words: string, ...nearest: string[]) => ({ says: `
  * so a person is never led to a command that only sounds right. `words` match a whole search; `anywhere` also inside one.
  */
 export const NO_COMMAND_FOR: ReadonlyArray<{ readonly says: string; readonly nearest: readonly string[]; readonly words: readonly string[]; readonly anywhere?: true }> = [
-  { says: 'Only still photos here: there is no video editing. Closest:', nearest: ['File > Open', 'File > Export Image'], anywhere: true,
-    words: ['video', 'videos', 'movie', 'film clip', 'mp4', 'slideshow', 'slide show', 'music'] },
-  { says: 'Nothing here can move: a photo is saved as a still picture. Closest:', nearest: ['File > Export Image', 'File > Open'], anywhere: true,
-    words: ['animate', 'animated', 'animation', 'gif', 'gifs'] },
-  { says: 'There is no code maker. A code saved as a picture can be placed:', nearest: ['File > Place as Layer'], anywhere: true,
-    words: ['qr', 'qr code', 'qrcode', 'barcode', 'bar code'] },
-  { says: 'There is no ready shape for this. Build it from simple ones, or draw it with the Pen:', nearest: ['Tools > Shape', 'Tools > Pen'],
-    words: ['speech bubble', 'add speech bubble', 'speech balloon', 'thought bubble', 'heart', 'add heart', 'heart shape'] },
+  { says: 'There is no video editing here; a photo can be exported as a short moving picture. Closest:', nearest: ['File > Export Moving Picture', 'File > Export Image'], anywhere: true,
+    words: ['video', 'videos', 'movie', 'slideshow', 'slide show', 'music'] },
   { says: 'This is not one step here. Its two halves:', nearest: ['Filter > Smooth Skin', 'Filter > High Pass'],
     words: ['frequency separation'] },
   { says: 'Pictures are saved in RGB, not CMYK. Closest:', nearest: ['File > Export Image', 'Image > Selective Color'], words: ['cmyk'], anywhere: true },
   { says: 'Words in a photo cannot be read out or translated. Closest:', nearest: ['Window > Ask', 'Tools > Text'], words: ['ocr', 'extract text', 'translate'], anywhere: true },
   { says: 'Photos are renamed together in their project:', nearest: ['Window > Project Hub'], words: ['batch rename', 'rename photos'], anywhere: true },
+  { says: 'Tool hints are switched on or off under ? in the bottom row. Closest:', nearest: ['Help > Keyboard Shortcuts'], words: ['hints', 'tool hints', 'show hints', 'hide hints', 'turn on hints', 'hints off', 'first tips'], anywhere: true },
+  { says: 'There is no mail merge here. To repeat one edit across photos, open a project:', nearest: ['Window > Project Hub', 'Layer > Add Text Layer'], words: ['mail merge', 'data merge'], anywhere: true },
   absent('Pantone library', 'pantone', 'Window > Go to Color Panel', 'File > Brand Kits'),
   absent('3D', '3d|3d text', 'Filter > Emboss', 'Layer Effects Presets > Apply Embossed FX'),
   absent('measuring tool', 'measure', 'View > Show Rulers', 'File > Document Info'),
@@ -284,9 +294,9 @@ export const SEARCH_ONLY_PHRASES: Readonly<Record<string, string | readonly stri
   'layer style': 'Window > Go to Adjust Panel',
   'layer styles': 'Window > Go to Adjust Panel',
   'layer effects': 'Window > Go to Adjust Panel',
-  'quick selection': 'Tools > Magic Wand',
-  'quick selection tool': 'Tools > Magic Wand',
-  'quick select': 'Tools > Magic Wand',
+  'quick selection': 'Tools > Quick Selection',
+  'quick selection tool': 'Tools > Quick Selection',
+  'quick select': 'Tools > Quick Selection',
   'smart object': 'Layer > Convert to Smart Object',
   'remove object': ['Tools > Healing Brush', 'Edit > Content-Aware Fill'],
   'remove person': ['Tools > Healing Brush', 'Edit > Content-Aware Fill'],

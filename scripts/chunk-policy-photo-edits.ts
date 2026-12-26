@@ -89,8 +89,14 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/change-words-lazy/changeWordsWorkerHost.ts',
     'src/ui/canvas/change-words-lazy/commitChangedWords.ts',
   ],
-  // What stands under a press: Put Behind, Add from Another Photo and Hide Private Details ask it.
-  'menu-rare-pressed-thing': ['src/ui/canvas/put-behind-lazy/thingInPicture.ts'],
+  // What stands under a press: Put Behind, Add from Another Photo, Move a Thing and Hide Private Details ask it.
+  'menu-rare-pressed-thing': ['src/ui/canvas/put-behind-lazy/lookWithFinder.ts', 'src/ui/canvas/put-behind-lazy/thingInPicture.ts'],
+  // Edit ▸ Move a Thing: its press on the photo, and what takes the thing off with its shadow.
+  'menu-rare-move-thing': [
+    'src/ui/canvas/move-thing-lazy/MoveThing.tsx',
+    'src/ui/canvas/move-thing-lazy/liftThing.ts',
+    'src/ui/canvas/move-thing-lazy/thingShadow.ts',
+  ],
   // Layer ▸ Add from Another Photo: its window, the host of its worker, and the fitting to a place, which Match Again runs too.
   'menu-rare-add-from-photo': [
     'src/lib/photoNoise.ts',
@@ -151,6 +157,46 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/CombineGroupPickStage.tsx',
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
+  ],
+  // Layer ▸ Add QR Code…: its window, what draws the codes, and what reads the finished code back.
+  'menu-rare-codes': [
+    'src/lib/codes/barcodes.ts',
+    'src/lib/codes/codeLetters.ts',
+    'src/lib/codes/codeProblem.ts',
+    'src/lib/codes/codeReader.ts',
+    'src/lib/codes/codeVector.ts',
+    'src/lib/codes/qrEncode.ts',
+    'src/ui/dialogs/codes/CodeDialog.tsx',
+    'src/ui/dialogs/codes/CodeOnPhoto.tsx',
+    'src/ui/dialogs/codes/codeCopy.ts',
+    'src/ui/dialogs/codes/codePlace.ts',
+    'src/ui/dialogs/codes/readCodeLogo.ts',
+    'src/ui/dialogs/codes/useCodeCheck.ts',
+  ],
+  // File ▸ Passport or ID Photo…: its window, and what looks at the photo.
+  'menu-rare-passport': [
+    'src/lib/export/passportChecks.ts',
+    'src/lib/export/passportDetect.ts',
+    'src/ui/dialogs/PassportPhotoDialog.tsx',
+    'src/ui/dialogs/PassportPhotoStage.tsx',
+    'src/ui/dialogs/passportCopy.ts',
+  ],
+  // The sizes of prints and what draws the passport file. The export worker reads them, so they stand apart from any window.
+  'menu-rare-print-sizes': [
+    'src/lib/export/passportRender.ts',
+    'src/lib/export/passportRules.ts',
+    'src/lib/export/printLayout.ts',
+  ],
+  // File ▸ Export Moving Picture…: its window, what draws the frames, and the host of its worker, which writes the file.
+  'menu-rare-moving-picture': [
+    'src/lib/movingPicture/frameRenderer.ts',
+    'src/lib/movingPicture/mainSubjectFocus.ts',
+    'src/lib/movingPicture/movingPictureEncode.ts',
+    'src/lib/movingPicture/movingPicturePlan.ts',
+    'src/lib/movingPicture/mp4Support.ts',
+    'src/ui/dialogs/MovingPictureDialog.tsx',
+    'src/ui/dialogs/movingPictureCopy.ts',
+    'src/ui/dialogs/movingPictureSources.ts',
   ],
   // Image ▸ Repair & Detail ▸ Clean Up a Page: its window, and the host of its worker.
   'menu-rare-clean-page': [
@@ -297,8 +343,9 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/panels/navigatorViewMemoryModel.ts',
     'src/ui/panels/useNavigatorViewMemory.ts',
   ],
-  // Compare: the photo as it was opened, and the even pixels every comparison is drawn with.
+  // Compare: the photo as it was opened, and the even pixels every comparison is drawn with. Moving Picture reads it too.
   'menu-rare-opened-photo': [
+    'src/lib/effect/openedPhotoPicture.ts',
     'src/lib/effect/openedPhotoPlacement.ts',
     'src/ui/canvas/overlay/OpenedPhotoBefore.tsx',
     'src/ui/canvas/overlay/evenPhotoPixels.ts',

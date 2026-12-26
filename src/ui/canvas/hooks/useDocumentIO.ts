@@ -4587,7 +4587,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     let failureReason: string = IO_COPY.openLibrary;
     const opened = await runAsNewDocumentTab(title || runtimeDocument.name || 'Library Snapshot', async (transitionToken) => {
       const compositor = compositorRef.current;
-      if (!compositor) throw new Error('The WebGL editor is not ready.');
+      if (!compositor) throw new Error('The editor is still starting. Try again in a moment.');
       const createdResourceIds = new Set<string>();
 
       try {
@@ -4704,7 +4704,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const target = activeLayerOf(currentDocument);
 
     if (!target || target.type !== 'raster') {
-      throw new FileOpenRefusal('Select a raster layer before replacing its contents.');
+      throw new FileOpenRefusal('Select a pixel layer before replacing its contents.');
     }
 
     if (target.locked) {

@@ -73,7 +73,7 @@ move it. Notes are kept in the project file for you and others who open it. They
 The checkered pattern means "nothing here": the photo is see-through at that place. Save as PNG or WebP to keep it, because
 JPEG fills it with a color.
 
-A small hint appears at the top left when you take a tool the first time. **Hints off** ends that; **View ▸ Appearance**
+A small hint appears at the top left when you take a tool the first time. **Hints off** ends that (press **?** in the bottom row and turn **Show hints** on to bring them back); **View ▸ Appearance**
 switches between light and dark.
 
 ## If something does not work

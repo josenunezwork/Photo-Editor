@@ -214,7 +214,7 @@ import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCo
 import { penCloseCue, penDraftToVectorPath, penNextSegment } from '@/lib/shell/penDraft';
 import { flattenVectorPath } from '@/lib/vector/vector';
 import { sameAnchorRef } from '@/lib/vector/vectorPathEdit';
-import { shapePathFromRect } from '@/model/VectorContent';
+import { draftShapePath } from './geometry/rectTransform';
 import { rectCornerGrips, roundedRectOf } from '@/lib/vector/rectCorners';
 import { nextShapeColors } from '@/lib/vector/nextShapePaint';
 import { paintDraftShape } from './overlay/draftShapePainter';
@@ -449,7 +449,7 @@ import { createHandleChromeYield, type HandleClaim } from './overlay/handleChrom
 import { cropFrameCorners, cropHandleZones, pointerPillPlacement, pointerZone, pointZone, sizeLabelPlacement, transformHandleZones } from './overlay/handleClearance';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useMadeFrame } from './useMadeFrame';
-import { hitMadeFrame, madeFrame } from './madeFrame';
+import { hitMadeFrame, madeFrame, useDetachedShapeFrame } from './madeFrame';
 import { createSizedShapesShown } from './sizedShapesShown';
 import { documentForReshape, paintReshapedLayer, reshapedLayerId } from './vectorEditFill';
 import { PHOTO_BAR_SURFACE_CLASS, SELECTION_BAR_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
@@ -1591,6 +1591,7 @@ export function CanvasView() {
   // Quick Mask paints and a mask edit act on something other than the layer the frame would hold.
   const madeFrameOffered = (activeTool === 'shape' || activeTool === 'text') && inlineTextEdit === null && !quickMaskActive && !hubOpen
     && activeEditTarget?.kind !== 'mask' && !transformingSelection;
+  const detachedShape = useDetachedShapeFrame();
   const renderCropAngle = interaction?.type === 'crop' ? (interaction.angle ?? 0) : 0;
   const renderResizingLayerId = interaction?.type === 'transform'
     && interaction.mode !== 'rotate'
@@ -3186,7 +3187,7 @@ export function CanvasView() {
                   compositor.renderComparison(renderDocument, latest.viewport, latest.canvasSize, split);
                 }
               } else if (usesUnsettledHoverViewportPreview(
-                lookPresetPreviewRef.current !== null || effectSoloPreviewRef.current !== null,
+                lookPresetPreviewRef.current !== null || effectSoloPreviewRef.current !== null || (cropInteraction?.type === 'crop' && (cropInteraction.turning === true || cropInteraction.turn !== undefined)),
                 canPreviewCompare && isCompositeChannelView(latest.channelView),
               )) {
                 resetInteractiveEffectPreview();
@@ -3266,7 +3267,7 @@ export function CanvasView() {
                   && isCompositeChannelView(latest.channelView)
                   && compositor.shouldUseViewportPreview(renderDocument, latest.viewport, latest.canvasSize);
                 if (usesUnsettledHoverViewportPreview(
-                  lookPresetPreviewRef.current !== null || effectSoloPreviewRef.current !== null,
+                  lookPresetPreviewRef.current !== null || effectSoloPreviewRef.current !== null || (cropInteraction?.type === 'crop' && (cropInteraction.turning === true || cropInteraction.turn !== undefined)),
                   canPreviewEffect,
                 )) {
                   resetInteractiveEffectPreview();
@@ -3839,8 +3840,8 @@ export function CanvasView() {
         claimHandles({ zones: closingPointZones(interaction.anchors, 2), drag: null });
       } else if (interaction?.type === 'shape') {
         // Preview the primitive the tool will actually commit, not a generic
-        // rubber band: the same `shapePathFromRect` the store calls, flattened.
-        const preview = shapePathFromRect(
+        // rubber band: the same path the store is given, flattened.
+        const preview = draftShapePath(
           toolOptions.shapeKind,
           interaction.rect,
           toolOptions.shapeSides,
@@ -4135,7 +4136,7 @@ export function CanvasView() {
       cloneCursorPreview.cancelPending();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, handleChromeYield, showRulers, activeEditTarget, activeTool, backgroundColor, foregroundColor, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, moveHoverRef, moveRef, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, transformingSelection, madeFrameOffered, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, cutoutMending, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, brushCursorTip, toolOptions.brushTipAngle, toolOptions.eraserTipAngle, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeLineHeads, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, toolOptions.vectorFillColor, toolOptions.vectorFillEnabled, toolOptions.vectorStrokeColor, toolOptions.vectorStrokeEnabled, toolOptions.vectorStrokeWidth, vectorSelection, wandPreviewSelection, overlayPreviewAlone, toolOptions.quickSelectSize]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, handleChromeYield, showRulers, activeEditTarget, activeTool, backgroundColor, foregroundColor, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, detachedShape, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, moveHoverRef, moveRef, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, transformingSelection, madeFrameOffered, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, cutoutMending, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, brushCursorTip, toolOptions.brushTipAngle, toolOptions.eraserTipAngle, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeLineHeads, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, toolOptions.vectorFillColor, toolOptions.vectorFillEnabled, toolOptions.vectorStrokeColor, toolOptions.vectorStrokeEnabled, toolOptions.vectorStrokeWidth, vectorSelection, wandPreviewSelection, overlayPreviewAlone, toolOptions.quickSelectSize]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -6750,7 +6751,7 @@ export function CanvasView() {
     if (!operation) showToast('Nothing is outside the canvas.', 'info');
     else if (Math.max(operation.width, operation.height) > MAX_PROJECT_DIMENSION) {
       showToast(geometryEditCanvasLimitMessage(MAX_PROJECT_DIMENSION), 'error');
-    } else void executeManualDocumentGeometry(operation);
+    } else return executeManualDocumentGeometry(operation);
   }, [executeManualDocumentGeometry, showToast]);
 
   const scaleImage = useCallback(

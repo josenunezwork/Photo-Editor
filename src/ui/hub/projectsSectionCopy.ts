@@ -37,8 +37,6 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
   emptyDescription: 'Drop a folder of photos here to edit them as a set.',
   newProject: 'New Project…',
   createFirst: 'New Project…',
-  createFirstEmpty: 'New Project…',
-  startFromTemplate: 'Start from a Template…',
   findEmpty: (text: string) => `No projects are named “${text.trim()}”.`,
   importFolderPrimary: 'Import Folder…',
   importFolder: 'Import Folder…',

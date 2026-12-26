@@ -1,4 +1,7 @@
 /** Canvas-2D painter for the frame round what is in hand: its outline, its handles and the mark it turns about. */
+import { readyShapeDrawings } from '@/lib/vector/readyShapeDrawings';
+import { sameAnchorRef } from '@/lib/vector/vectorPathEdit';
+import { findLayerById } from '@/model/Layer';
 import {
   quadCentroid,
   transformEdgeMidpoints,
@@ -7,15 +10,23 @@ import {
   type LocalPoint,
   type TransformCorners,
 } from '@/ui/canvas/geometry/rectTransform';
+import type { TransformInteraction } from '@/ui/canvas/hooks/interactionTypes';
 import { TRANSFORM_MARKS, type FrameMarks } from '@/ui/canvas/madeFrame';
 import { crispLine, drawHandle, drawTargetMark, strokeCased, type HandleState } from '@/ui/canvas/overlay/markPainters';
 import type { OverlayPaintFrame } from '@/ui/canvas/overlay/overlayPaintFrame';
+import { paintReshapedLayer } from '@/ui/canvas/vectorEditFill';
+
+type FrameDrag = Pick<TransformInteraction, 'mode' | 'handleIndex'> & Partial<Pick<TransformInteraction, 'before' | 'layerId' | 'shapeGrip'>>;
 
 // Draws the general transform quad: a rotated box and a perspective quad are
 // the same four document-space corners (ADR 0012). Square handles mark the
 // corners (perspective), diamonds the edge midpoints (skew), circles rotate.
 // The handle being dragged fills with the outline's ink; the rotate circles step aside while a side or corner moves.
-export function drawTransformQuad({ context, viewport, canvasInk, toScreen, hovered }: OverlayPaintFrame, quadCorners: TransformCorners, drag: { mode: string; handleIndex?: number } | null = null, marks: FrameMarks = TRANSFORM_MARKS): void {
+export function drawTransformQuad({ context, viewport, canvasInk, toScreen, hovered }: OverlayPaintFrame, quadCorners: TransformCorners, drag: FrameDrag | null = null, marks: FrameMarks = TRANSFORM_MARKS): void {
+  const pulled = drag?.shapeGrip, pulledLayer = pulled && drag.before && drag.layerId ? findLayerById(drag.before.layers, drag.layerId) : null;
+  if (pulled && pulledLayer && drag.before && pulled.previewContent !== pulled.startContent) {
+    paintReshapedLayer(context, toScreen, { content: pulled.previewContent, document: drag.before, layer: pulledLayer, zoom: viewport.zoom });
+  }
   const stateOf = (kind: 'corner' | 'edge' | 'rotate', index: number): HandleState => (
     drag?.mode === kind && drag.handleIndex === index ? 'active'
       : !drag && hovered?.kind === kind && hovered.index === index ? 'hover' : 'rest'
@@ -41,10 +52,21 @@ export function drawTransformQuad({ context, viewport, canvasInk, toScreen, hove
 
   if (drag?.mode === 'rotate') drawTargetMark(context, toScreen(quadCentroid(quadCorners)), canvasInk, 5);
   if (marks.middle && !drag) drawTargetMark(context, toScreen(quadCentroid(quadCorners)), canvasInk, 5);
+  if (pulled && pulledLayer) {
+    for (const grip of readyShapeDrawings()?.readyShapeGrips(pulledLayer, pulled.previewContent, viewport.zoom) ?? []) {
+      drawHandle(context, 'round', toScreen(grip.documentPoint), canvasInk, sameAnchorRef(grip.ref, pulled.ref) ? 'active' : 'rest');
+    }
+    return;
+  }
   if (drag && drag.mode !== 'rotate') return;
   transformRotateHandles(quadCorners, viewport.zoom).map(toScreen).forEach((handle, index) => {
     // At the ends of a line two of them share one spot.
     if (!marks.corners && index % 2 === 1) return;
     drawHandle(context, 'round', handle, canvasInk, stateOf('rotate', index));
   });
+  if (drag) return;
+  for (const grip of marks.shapeGrips ?? []) {
+    const over = hovered?.kind === 'vector' && hovered.part === 'radius' && sameAnchorRef(grip.ref, hovered.ref);
+    drawHandle(context, 'round', toScreen(grip.documentPoint), canvasInk, over ? 'hover' : 'rest');
+  }
 }

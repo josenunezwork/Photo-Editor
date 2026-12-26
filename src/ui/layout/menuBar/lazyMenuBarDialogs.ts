@@ -62,6 +62,7 @@ export const FilterPreviewHost = retryableSurface(async () => ({ default: (await
 export const RecentFilesDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RecentFilesDialog }), 'Recent Files', 'dialog', { widthClass: 'w-[min(560px,calc(100vw-24px))]', rows: 6, title: 'Open Recent' });
 // Search Commands and the Shape options ask for it through `badgePanelStore`.
 export const BadgePanel = retryableSurface(async () => ({ default: (await import('@/ui/badges/BadgePanel')).BadgePanel }), 'Badges', 'dialog', { widthClass: 'w-[min(380px,calc(100vw-24px))]', rows: 6 });
+export const CodeDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/codes/CodeDialog')).CodeDialog }), 'QR Code', 'dialog', { widthClass: 'w-[min(400px,calc(100vw-24px))]', rows: 7 });
 export const WordsOnPhotoDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/wordsOnPhoto/WordsOnPhotoDialog')).WordsOnPhotoDialog }), 'Words on Photo', 'dialog', { widthClass: 'w-[min(348px,calc(100vw-24px))]', rows: 8 });
 export const ColorRangeDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/ColorRangeDialogHost')).ColorRangeDialogHost }), 'Color Range', 'dialog', { rows: 6 });
 export const SavedSelectionDialog = retryableSurface(async () => ({ default: (await importSavedSelectionDialog()).SavedSelectionDialog }), 'Saved Selection', 'dialog', { title: null });
@@ -80,6 +81,8 @@ export const PrintDialog = retryableSurface(async () => ({ default: (await impor
 export const HidePrivateDetailsDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/HidePrivateDetailsDialog')).HidePrivateDetailsDialog }), 'Hide Private Details', 'dialog', { widthClass: DIALOG_WIDTH_XL, rows: 8 });
 export const PanoramaDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PanoramaDialog')).PanoramaDialog }), 'Join into a Panorama', 'dialog', { widthClass: 'w-[min(680px,calc(100vw-32px))]', rows: 8, title: null });
 export const ConvertPhotosDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/convertPhotos/ConvertPhotosDialog')).ConvertPhotosDialog }), 'Convert Photos', 'dialog', { widthClass: 'w-[min(1080px,calc(100vw-24px))]', rows: 8 });
+export const PassportPhotoDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PassportPhotoDialog')).PassportPhotoDialog }), 'Passport or ID Photo', 'dialog', { widthClass: 'w-[min(840px,calc(100vw-24px))]', rows: 8 });
+export const MovingPictureDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/MovingPictureDialog')).MovingPictureDialog }), 'Export Moving Picture', 'dialog', { widthClass: 'w-[min(860px,calc(100vw-24px))]', rows: 8 });
 export const BrandKitsDialog = retryableSurface(async () => ({ default: (await import('@/ui/hub/BrandKitsDialog')).BrandKitsDialog }), 'Brand Kits', 'dialog', { widthClass: DIALOG_WIDTH_MD, rows: 4 });
 export const PasteAdjustmentsDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/PasteAdjustmentsDialog')).PasteAdjustmentsDialog }), 'Paste Adjustments', 'dialog', { widthClass: DIALOG_WIDTH_LG, rows: 8 });
 // First-use (`mask-reuse-lazy/`), not part of the idle-warmed dialog group.

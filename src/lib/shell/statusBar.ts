@@ -30,11 +30,11 @@ export function rounded(value: number, fractionDigits = 0): string {
 }
 
 function pickerTargetShortLabel(target: PickedColorReadout['target']): string {
-  return target === 'foreground' ? 'FG' : 'BG';
+  return target === 'foreground' ? 'Foreground' : 'Background';
 }
 
 function pickerTargetLongLabel(target: PickedColorReadout['target']): string {
-  return target === 'foreground' ? 'foreground swatch' : 'background swatch';
+  return target === 'foreground' ? 'foreground color' : 'background color';
 }
 
 function pickerSourceShortLabel(source: PickedColorReadout['source']): string {
@@ -42,7 +42,7 @@ function pickerSourceShortLabel(source: PickedColorReadout['source']): string {
 }
 
 function pickerSourceLongLabel(source: PickedColorReadout['source']): string {
-  return source === 'merged' ? 'visible merged composite' : 'active layer';
+  return source === 'merged' ? 'all visible layers' : 'this layer';
 }
 
 function pickerSampleSizeShortLabel(size: PickedColorReadout['sampleSize']): string {
@@ -84,14 +84,14 @@ export function statusBarColorPipelineMeta(
         : renderPrecision === 'float16'
           ? 'RGB/Linear F16'
           : 'RGB/Linear',
-      tooltip: summary + ' · an embedded document-source profile is browser-converted to sRGB on import and retained in native project metadata; placed-layer originals are not retained',
+      tooltip: summary + ' · Embedded color profiles are shown in sRGB and kept when you save a project file.',
     };
   }
 
   return {
     ariaLabel: 'Color pipeline: RGB linear-light compositing, sRGB display',
     label: 'RGB/Linear',
-    tooltip: 'RGB pipeline · compositing and filters use linear-light RGB, then convert to sRGB for display',
+    tooltip: 'Edits blend in linear RGB and display in sRGB.',
   };
 }
 

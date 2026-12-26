@@ -117,6 +117,54 @@ export function formatPhysicalSize(widthMm: number, heightMm: number, unit: Prin
   return `${fmt(widthMm)} × ${fmt(heightMm)} ${unit}`;
 }
 
+export interface CutMarkRect {
+  readonly x: number; readonly y: number; readonly w: number; readonly h: number;
+  /** Where the ink ends when it runs past the cut; marks start outside it. */
+  readonly bleedRect?: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
+}
+
+const CUT_EPS_MM = 0.05;
+
+/** Corner cut marks around printed photos, in sheet millimetres: each once, and never over a neighbouring photo. */
+export function buildCornerCutMarks(
+  rects: readonly CutMarkRect[], sheetW: number, sheetH: number,
+  { gapMm = 1.5, lengthMm = 3.5, minLengthMm = 0.8, edgeMarginMm = gapMm }: {
+    readonly gapMm?: number; readonly lengthMm?: number; readonly minLengthMm?: number; readonly edgeMarginMm?: number;
+  } = {},
+): PrintCutMark[] {
+  const marks: PrintCutMark[] = [], seen = new Set<string>();
+  const add = (x1: number, y1: number, x2: number, y2: number) => {
+    const a = Math.max(0, Math.min(sheetW, x1)), b = Math.max(0, Math.min(sheetH, y1));
+    const c = Math.max(0, Math.min(sheetW, x2)), d = Math.max(0, Math.min(sheetH, y2));
+    if (Math.hypot(c - a, d - b) < minLengthMm) return;
+    const m = a < c || (a === c && b <= d) ? { x1: a, y1: b, x2: c, y2: d } : { x1: c, y1: d, x2: a, y2: b };
+    const k = `${m.x1.toFixed(2)},${m.y1.toFixed(2)},${m.x2.toFixed(2)},${m.y2.toFixed(2)}`;
+    if (!seen.has(k)) { seen.add(k); marks.push(m); }
+  };
+  const clipAxis = (trimPos: number, bleedEdge: number, perp: number, dir: -1 | 1, horiz: boolean) => {
+    const start = bleedEdge + dir * gapMm;
+    let end = start + dir * lengthMm;
+    for (const o of rects) {
+      const ob = o.bleedRect ?? o;
+      const [p0, p1, a0, a1] = horiz ? [ob.y, ob.y + ob.h, ob.x, ob.x + ob.w] : [ob.x, ob.x + ob.w, ob.y, ob.y + ob.h];
+      if (perp < p0 - CUT_EPS_MM || perp > p1 + CUT_EPS_MM) continue;
+      if (dir === -1 && a1 <= trimPos + CUT_EPS_MM) end = Math.max(end, a1 + gapMm);
+      else if (dir === 1 && a0 >= trimPos - CUT_EPS_MM) end = Math.min(end, a0 - gapMm);
+    }
+    if ((dir === -1 && start > end) || (dir === 1 && end > start)) {
+      if (horiz) add(start, perp, end, perp); else add(perp, start, perp, end);
+    }
+  };
+  for (const r of rects) {
+    const b = r.bleedRect ?? r, right = r.x + r.w, bottom = r.y + r.h;
+    if (b.x > edgeMarginMm) { clipAxis(r.x, b.x, r.y, -1, true); clipAxis(r.x, b.x, bottom, -1, true); }
+    if (b.x + b.w < sheetW - edgeMarginMm) { clipAxis(right, b.x + b.w, r.y, 1, true); clipAxis(right, b.x + b.w, bottom, 1, true); }
+    if (b.y > edgeMarginMm) { clipAxis(r.y, b.y, r.x, -1, false); clipAxis(r.y, b.y, right, -1, false); }
+    if (b.y + b.h < sheetH - edgeMarginMm) { clipAxis(bottom, b.y + b.h, r.x, 1, false); clipAxis(bottom, b.y + b.h, right, 1, false); }
+  }
+  return marks;
+}
+
 /** Exact `@page` and `@media print` rules so browsers print only the physical sheet(s) at true paper size. */
 export function buildPrintPageCss(sheetWidthMm: number, sheetHeightMm: number): string {
   const w = `${sheetWidthMm.toFixed(2)}mm`;

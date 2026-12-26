@@ -14,8 +14,8 @@ export const LOOK_PANEL_HEIGHT = { shortWindow: 720, short: 208, tallWindow: 900
 export const LOOK_PANEL_PADDING = 16;
 /** The right column: title, summary, the primary at full width, and the two quiet actions. */
 export const LOOK_ACTION_COLUMN_WIDTH = 300;
-/** The least width the sample pairs keep before the action column wraps under them (the list's flex basis). */
-export const LOOK_PAIRS_MIN_WIDTH = 320;
+/** The least width three Before/After pairs keep (~74 px per frame) before the action column wraps cleanly under them. */
+export const LOOK_PAIRS_MIN_WIDTH = 480;
 /** The gap between the pairs and the action column (`gap-x-4`). */
 export const LOOK_STRIP_COLUMN_GAP = 16;
 /**
@@ -60,5 +60,5 @@ export function lookProposalLayout(viewport: { readonly width: number; readonly 
 
 /** The frame edge as CSS, the same clamp as `lookProposalLayout`. */
 export const LOOK_FRAME_EDGE_CSS = `clamp(${LOOK_FRAME_EDGE.min}px, ${numberText(LOOK_FRAME_EDGE.viewportShare * 100)}vh, ${LOOK_FRAME_EDGE.max}px)`;
-/** The strip's inner height limit as CSS: the panel height less its own padding. */
-export const LOOK_STRIP_MAX_HEIGHT_CSS = `calc(clamp(${LOOK_PANEL_HEIGHT.short}px, ${LOOK_PANEL_HEIGHT.short}px + (100vh - ${LOOK_PANEL_HEIGHT.shortWindow}px) * ${PANEL_SLOPE.toFixed(4)}, ${LOOK_PANEL_HEIGHT.tall}px) - ${LOOK_PANEL_PADDING}px)`;
+/** The strip's inner height limit as CSS: the panel height less its own padding, scaled with rem for large browser text. */
+export const LOOK_STRIP_MAX_HEIGHT_CSS = `calc(clamp(${LOOK_PANEL_HEIGHT.short / 16}rem, ${LOOK_PANEL_HEIGHT.short / 16}rem + (100vh - ${LOOK_PANEL_HEIGHT.shortWindow}px) * ${PANEL_SLOPE.toFixed(4)}, ${LOOK_PANEL_HEIGHT.tall / 16}rem) - ${LOOK_PANEL_PADDING / 16}rem)`;

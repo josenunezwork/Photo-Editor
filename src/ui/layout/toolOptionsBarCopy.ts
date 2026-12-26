@@ -16,8 +16,8 @@ import type { ToolOptionsGroupId } from './toolOptionsOverflow';
 export const GHOST_OPTION_BUTTON_CLASS =
   'btn btn-ghost focus-ring mo-press h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary aria-pressed:bg-accent-surface-strong aria-pressed:text-primary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary';
 
-/** Inside More, a control that prints its own name sets it in the row's caption column (w-20 and its gap), under the other captions. */
-export const MORE_OWN_LABEL_CLASS = '[[data-options-more-content]_&]:-ml-[92px] [[data-options-more-content]_&]:w-[84px] [[data-options-more-content]_&]:pl-0 [[data-options-more-content]_&]:text-left';
+/** Inside More, a row whose own control prints its name (`moreRowsWithOwnLabel`) sets it in the row's caption column (w-20 and its gap), under the other captions. */
+export const MORE_OWN_LABEL_CLASS = '[[data-options-more-own-label]_&]:-ml-[92px] [[data-options-more-own-label]_&]:w-[84px] [[data-options-more-own-label]_&]:pl-0 [[data-options-more-own-label]_&]:text-left';
 
 /** The Mac keyboard labels the key Option; elsewhere it reads Alt. */
 function altModifierWord(platform?: string): 'Option' | 'Alt' {
@@ -88,6 +88,7 @@ export const toolOptionsBarCopy = {
       fillOff: 'Disable vector fill',
       fillOn: 'Enable vector fill',
       heads: 'Edit arrowheads',
+      ready: 'Edit shape',
       strokeColor: 'Edit vector stroke color',
       strokeOff: 'Disable vector stroke',
       strokeOn: 'Enable vector stroke',

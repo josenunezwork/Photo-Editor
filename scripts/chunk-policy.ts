@@ -123,9 +123,13 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/shop-ready-lazy/shopReadyCopy.ts',
     'src/ui/canvas/shop-ready-lazy/shopReadyRun.ts',
   ],
+  // The cutout worker looks for the skin with these two, so no page code may join them.
+  'menu-rare-find-skin': [
+    'src/ui/canvas/smooth-skin-lazy/findSkinRuntime.ts',
+    'src/ui/canvas/smooth-skin-lazy/skinArea.ts',
+  ],
   'menu-rare-smooth-skin': [
     'src/ui/canvas/smooth-skin-lazy/findSkin.ts',
-    'src/ui/canvas/smooth-skin-lazy/skinArea.ts',
     'src/ui/canvas/smooth-skin-lazy/smoothSkinCopy.ts',
     'src/ui/canvas/smooth-skin-lazy/smoothSkinRun.ts',
   ],
@@ -234,6 +238,8 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/layout/photoDragOutCopy.ts',
   ],
   'menu-rare-openraster': ['src/lib/project/openRaster.ts'],
+  'menu-rare-shape-outlines': ['src/lib/vector/shapeOutlines.ts'],
+  'menu-rare-ready-shapes': ['src/lib/vector/readyShapes.ts', 'src/ui/layout/myShapes.ts', 'src/ui/layout/ReadyShapesMenu.tsx'],
   'menu-rare-svg': [
     'src/lib/image/svgPage.ts',
     'src/lib/image/svgPicture.ts',
@@ -324,7 +330,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],
   'menu-rare-print': [
-    'src/lib/export/printLayout.ts', 'src/lib/export/printPdf.ts', 'src/lib/export/printPixels.ts',
+    'src/lib/export/printPdf.ts', 'src/lib/export/printPixels.ts',
     'src/lib/export/printPlan.ts', 'src/lib/export/printRenderClient.ts',
     'src/ui/dialogs/PrintDialog.tsx', 'src/ui/dialogs/PrintSheetPortal.tsx', 'src/ui/dialogs/PrintSheetStage.tsx', 'src/ui/dialogs/printCopy.ts', 'src/ui/dialogs/printProjectPhotos.ts',
   ],

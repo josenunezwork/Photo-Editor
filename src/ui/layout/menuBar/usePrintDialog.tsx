@@ -4,6 +4,7 @@ import { anyProjectPhotoSelected, subscribeProjectPhotoSelection } from '@/lib/l
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { SeparateSuspense } from '@/ui/layout/LazySurfaceBoundary';
+import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 
 import { PrintDialog } from './lazyMenuBarDialogs';
 
@@ -17,7 +18,7 @@ export function hasPrintableProjectPhotos(): boolean {
 }
 
 /** Lazy mount host for File ▸ Print… so the print dialog loads only when opened. */
-export function usePrintDialog(applyTypedWords: () => boolean, readOpenProjectLink?: () => PrintOpenProjectLink | undefined) {
+export function usePrintDialog(applyTypedWords: () => boolean) {
   const [dialog, setDialog] = useState<{ readonly mounted: boolean; readonly open: boolean; readonly openProjectLink: PrintOpenProjectLink | null }>({ mounted: false, open: false, openProjectLink: null });
   const hasHubProject = useLibraryStore((s) => Boolean(s.hubProjectId && s.projects.find((p) => p.id === s.hubProjectId)?.documents.some((r) => r.source.kind !== 'placeholder')));
   const hasSelected = useSyncExternalStore(subscribeProjectPhotoSelection, anyProjectPhotoSelected, () => false);
@@ -26,9 +27,9 @@ export function usePrintDialog(applyTypedWords: () => boolean, readOpenProjectLi
     const { document, hubOpen } = useEditorStore.getState();
     if (!hubOpen && !applyTypedWords()) return;
     if (!document && !hasHubProject && !hasSelected && !hasPrintableProjectPhotos()) return;
-    const link = readOpenProjectLink?.();
+    const link = document ? getProjectDocumentLink(document.id) : undefined;
     setDialog({ mounted: true, open: true, openProjectLink: link ? { projectId: link.projectId, refId: link.refId, projectCreatedAt: link.projectCreatedAt } : null });
-  }, [applyTypedWords, hasHubProject, hasSelected, readOpenProjectLink]);
+  }, [applyTypedWords, hasHubProject, hasSelected]);
 
   const printDialog = dialog.mounted ? (
     <SeparateSuspense>

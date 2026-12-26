@@ -133,7 +133,7 @@ export function ProjectPhotoContextMenu({ children, disabled, many = false, canO
         </> : null}
         {onRemove ? <>
           <ContextMenu.Separator className={MENU_SEPARATOR_CLASS} />
-          <ContextMenu.Item disabled={disabled} onSelect={() => onRemove()} className={`${MENU_ROW_DANGER_CLASS} ${MENU_ROW_DIM_ALL_CLASS}`} data-tone="danger">{name(COPY.menu.remove)}</ContextMenu.Item>
+          <ContextMenu.Item disabled={disabled} onSelect={() => onRemove()} className={`${MENU_ROW_DANGER_CLASS} ${MENU_ROW_DIM_ALL_CLASS}`} data-tone="danger">{name(COPY.menu.remove)}<MenuKeys keys="Backspace" /></ContextMenu.Item>
         </> : null}
       </ContextMenu.Content>
     </ContextMenu.Portal>

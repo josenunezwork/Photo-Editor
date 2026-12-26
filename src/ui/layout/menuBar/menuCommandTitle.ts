@@ -36,7 +36,7 @@ function checkedToggleCommandTitle(item: Pick<DropdownItem, 'checked' | 'command
  * disabled reasons, the Hub allowlist and full-photo admission read the same title the palette and catalog use.
  */
 export function menuCommandTitle(item: DropdownItem): string {
-  return checkedToggleCommandTitle(item) ?? item.commandTitle ?? stripMenuCommandTitle((item.menuOnly ? plainRowOriginalLabel(item.label) : undefined) ?? item.label);
+  return checkedToggleCommandTitle(item) ?? item.commandTitle ?? stripMenuCommandTitle((item.menuOnly ? (item.originalLabel ?? plainRowOriginalLabel(item.label)) : undefined) ?? item.label);
 }
 
 /** Canonical palette command ID for a menu leaf, resolving plain-label `menuOnly` rows back to their registered ID. */

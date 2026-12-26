@@ -181,6 +181,7 @@ import type { ContactShadow } from '@/lib/layer/contactShadow';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import type { ShapeWithWords } from '@/model/shapeWithWords';
 import { growShapeLayer, planNewShapeLayer, planRasterizedShape } from '@/lib/vector/shapeSourcePlan';
+import { openCodeLogos } from '@/lib/vector/codeLogo';
 import { decimatePolyline, flattenVectorPath, renderVectorToPixels, vectorPaintBounds } from '@/lib/vector/vector';
 import { reconcileAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { SHAPE_LAYER_NAMES } from '@/lib/vector/vectorLayer';
@@ -1187,6 +1188,8 @@ export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice
    * `replaces` is a text layer whose words it took over, which goes in the same step.
    */
   addShapeWithWords: (made: ShapeWithWords, label: string, selectedLayerId: string, replaces?: string) => Command | null;
+  /** Puts shapes made elsewhere on top as one layer and one History step. False when they are not right, or there was no room. */
+  addVectorLayer: (content: VectorContent, baseName: string, label: string) => boolean;
   /** Puts a group with its live texts on top of everything as one History step, and selects it. False when there was no room. */
   addTextGroup: (group: Layer, textLayers: readonly Layer[], label: string) => boolean;
   addContactShadow: (source: Document, target: Layer, shadow: ContactShadow) => boolean;
@@ -5480,6 +5483,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       settleRasterEditsBeforeDocumentIsReplaced();
       assertDocumentReplacementAllowed(options?.isolationToken, options?.transitionToken);
       const installedDocument = documentWithActiveLayerInvariant(document);
+      if (installedDocument) void openCodeLogos(installedDocument.layers);
       if (!installedDocument && options?.initialSavedSelections?.length) throw new Error(SAVED_SELECTION_METADATA_COPY.hydrationOwnership);
       if (options?.initialSavedSelections !== undefined && (!options.transitionToken
         || options.transitionToken !== activeDocumentTransition?.token || activeDocumentTransition.phase !== 'running')) {
@@ -7107,7 +7111,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const nodes = instantiateOpPresetNodes(
         captured,
         opPresetInstanceKey(before.id, before.revision, layer.id, captured.id),
-        measureLookPhoto(() => get().resourceBridge?.captureCompositeSample(256)),
+        measureLookPhoto(() => get().resourceBridge?.captureCompositeSample(256), { document: before, layerId: layer.id }),
         strength,
       );
       if (nodes.length === 0) return;
@@ -7713,17 +7717,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       insertVectorLayer(content, kind === 'line' && options.stroke.heads ? 'Arrow' : SHAPE_LAYER_NAMES[kind], 'Add shape layer');
     },
-    addPathLayer: (path, style) => {
-      const content = validateVectorContent({
-        shapes: [{ id: createId('shape'), path, fill: style.fill, stroke: style.stroke }],
-      });
-
-      if (!content) {
-        return false;
-      }
-
+    addPathLayer: (path, style) => get().addVectorLayer({ shapes: [{ id: createId('shape'), path, fill: style.fill, stroke: style.stroke }] }, 'Path', 'Add path layer'),
+    addVectorLayer: (made, baseName, label) => {
+      const content = validateVectorContent(made);
+      if (!content) return false;
       try {
-        return insertVectorLayer(content, 'Path', 'Add path layer');
+        return insertVectorLayer(content, baseName, label);
       } catch (error) {
         // The graphics card had no room, and the notice has said so.
         if (error instanceof TextureRefusedError) return false;

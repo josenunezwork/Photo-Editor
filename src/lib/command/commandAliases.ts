@@ -453,7 +453,7 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'rotate layer 90° cw': ['rotate right', 'turn it'],
   'add text layer': ['add text', 'write on it', 'text box', 'add text box', 'insert text', 'write text', 'watermark', 'add watermark'],
   'canvas size': ['add a border', 'frame it', 'white border', 'add white border', 'add frame', 'add padding', 'change canvas size'],
-  'image size': ['make it smaller', 'shrink it', 'resize image', 'resize photo', 'resize picture', 'change size', 'change image size', 'change photo size', 'change dimensions', 'scale image', 'scale photo', 'scale down', 'reduce size', 'make image smaller', 'make photo smaller', 'make bigger', 'make image bigger', 'make photo bigger', 'scale up'],
+  'image size': ['bigger', 'smaller', 'make it bigger', 'make it smaller', 'shrink it', 'resize image', 'resize photo', 'resize picture', 'change size', 'change image size', 'change photo size', 'change dimensions', 'scale image', 'scale photo', 'scale down', 'reduce size', 'make image smaller', 'make photo smaller', 'make bigger', 'make image bigger', 'make photo bigger', 'scale up'],
   'fit on screen': ['fit to screen', 'fit image', 'fit photo'],
   // Enabled actions rank ahead of disabled creation rows when the active layer already has a mask.
   'add mask': ['mask', 'add mask', 'layer mask'],

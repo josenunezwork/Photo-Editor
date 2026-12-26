@@ -1,4 +1,5 @@
 import {
+  buildCornerCutMarks,
   defaultMarginMm,
   defaultPrintOrientation,
   formatPhysicalSize,
@@ -25,7 +26,7 @@ export const PRINT_ARMS_LENGTH_PPI = 150;
 const CROP_MARK_OFFSET_MM = 2, CROP_MARK_LEN_MM = 5;
 export const PRINT_BLEED_SLUG_MM = CROP_MARK_OFFSET_MM + CROP_MARK_LEN_MM + 2;
 
-const EPS = 0.05, CUT_GAP = 1.5, CUT_LEN = 3.5;
+const EPS = 0.05;
 
 export type PrintSheetId = PrintPaperId | 'square-15' | 'square-20' | 'square-8-in' | 'custom';
 export type PrintArrangement = 'single' | 'copies' | 'pack' | 'contact';
@@ -234,38 +235,8 @@ function buildBleedCropMarks(t: RectMm, b: RectMm): PrintCutMark[] {
   ];
 }
 
-function buildSheetCutMarks(cells: readonly PrintPlacedCell[], mediaW: number, mediaH: number): PrintCutMark[] {
-  const marks: PrintCutMark[] = [], seen = new Set<string>();
-  const add = (x1: number, y1: number, x2: number, y2: number) => {
-    const a = Math.max(0, Math.min(mediaW, x1)), b = Math.max(0, Math.min(mediaH, y1));
-    const c = Math.max(0, Math.min(mediaW, x2)), d = Math.max(0, Math.min(mediaH, y2));
-    if (Math.hypot(c - a, d - b) < 0.8) return;
-    const m = a < c || (a === c && b <= d) ? { x1: a, y1: b, x2: c, y2: d } : { x1: c, y1: d, x2: a, y2: b };
-    const k = `${m.x1.toFixed(2)},${m.y1.toFixed(2)},${m.x2.toFixed(2)},${m.y2.toFixed(2)}`;
-    if (!seen.has(k)) { seen.add(k); marks.push(m); }
-  };
-  const clipAxis = (trimPos: number, bleedEdge: number, perp: number, dir: -1 | 1, horiz: boolean) => {
-    const start = bleedEdge + dir * CUT_GAP;
-    let end = start + dir * CUT_LEN;
-    for (const o of cells) {
-      const ob = o.bleedRect;
-      const [p0, p1, a0, a1] = horiz ? [ob.y, ob.y + ob.h, ob.x, ob.x + ob.w] : [ob.x, ob.x + ob.w, ob.y, ob.y + ob.h];
-      if (perp < p0 - EPS || perp > p1 + EPS) continue;
-      if (dir === -1 && a1 <= trimPos + EPS) end = Math.max(end, a1 + CUT_GAP);
-      else if (dir === 1 && a0 >= trimPos - EPS) end = Math.min(end, a0 - CUT_GAP);
-    }
-    if ((dir === -1 && start > end) || (dir === 1 && end > start)) {
-      if (horiz) add(start, perp, end, perp); else add(perp, start, perp, end);
-    }
-  };
-  for (const { trimRect: t, bleedRect: b } of cells) {
-    if (b.x > CUT_GAP) { clipAxis(t.x, b.x, t.y, -1, true); clipAxis(t.x, b.x, t.y + t.h, -1, true); }
-    if (b.x + b.w < mediaW - CUT_GAP) { clipAxis(t.x + t.w, b.x + b.w, t.y, 1, true); clipAxis(t.x + t.w, b.x + b.w, t.y + t.h, 1, true); }
-    if (b.y > CUT_GAP) { clipAxis(t.y, b.y, t.x, -1, false); clipAxis(t.y, b.y, t.x + t.w, -1, false); }
-    if (b.y + b.h < mediaH - CUT_GAP) { clipAxis(t.y + t.h, b.y + b.h, t.x, 1, false); clipAxis(t.y + t.h, b.y + b.h, t.x + t.w, 1, false); }
-  }
-  return marks;
-}
+const buildSheetCutMarks = (cells: readonly PrintPlacedCell[], mediaW: number, mediaH: number): PrintCutMark[] =>
+  buildCornerCutMarks(cells.map((c) => ({ ...c.trimRect, bleedRect: c.bleedRect })), mediaW, mediaH);
 
 interface PackedSlot { readonly rect: RectMm; readonly rotated: boolean; }
 

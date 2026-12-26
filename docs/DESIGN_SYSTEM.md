@@ -112,7 +112,7 @@ On the photo and in graphs
 --canvas-ink:  --canvas-ink-casing:                        white marks on the photo (handles, frames, guides) and the dark edge under them
 --mark-casing:                  under a line in the color of the controls
 --brush-ground-light:  --reference-ground:                 behind a brush picture, behind an attached logo
---checker-tint:                 the squares that mean transparent
+--checker-tint:  --checker-sm-base:  --checker-sm-cell:   the squares that mean transparent
 --tile-edge:                    keeps a picture apart from the panel
 --graph-guide:  --graph-neutral:  --graph-red:  --graph-green:  --graph-blue:            curves and histograms
 
