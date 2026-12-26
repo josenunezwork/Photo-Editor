@@ -5,6 +5,7 @@ import {
   createLocalSegmentationCandidate,
   createLocalSegmentationSelectionCandidate,
   preprocessRgba8ForLocalSegmentation,
+  skyPersonPriorsFromLogits,
   type LocalSegmentationBackend,
   type LocalSegmentationCandidate,
   type LocalSegmentationCandidateKind,
@@ -12,6 +13,8 @@ import {
   type LocalSegmentationSelectionCandidateKind,
   type LocalSegmentationSourceBinding,
 } from '@/lib/automation/spatial/localSegmentation';
+import { SkyMaskCancelledError } from '@/lib/sky/skyMask';
+import { computeSkyMaskAsync } from '@/lib/sky/skyMaskWorkerClient';
 import { deriveFaceConfidenceGridFromLogitsV1, type FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import { loadWasmOnce } from './createLiteRtWorker';
 
@@ -170,16 +173,63 @@ export class LocalSegmentationRuntime {
     }
   }
 
+  private async computeSkyAlpha8(
+    rgba: Uint8Array,
+    width: number,
+    height: number,
+    logits: Float32Array,
+    preprocess: ReturnType<typeof preprocessRgba8ForLocalSegmentation>['preprocess'],
+    threshold: number,
+    signal?: AbortSignal,
+    onProgress?: (progress: number) => void,
+  ): Promise<Uint8Array | null> {
+    const priors = skyPersonPriorsFromLogits(logits);
+    try {
+      const sky = await computeSkyMaskAsync(rgba, width, height, {
+        strictness: threshold,
+        backgroundConfidence: priors.backgroundConfidence,
+        hairConfidence: priors.hairConfidence,
+        solidPersonConfidence: priors.solidPersonConfidence,
+        preprocess,
+        signal,
+        onProgress,
+      });
+      throwIfAborted(signal);
+      return sky.hasSky ? sky.alpha8 : null;
+    } catch (error) {
+      if (error instanceof SkyMaskCancelledError) throw new LocalSegmentationCancelledError();
+      throw error;
+    }
+  }
+
   async segment(input: { readonly binding: LocalSegmentationSourceBinding; readonly rgba: Uint8Array; readonly kind: LocalSegmentationCandidateKind; readonly threshold?: number; readonly signal?: AbortSignal; }): Promise<LocalSegmentationCandidate> {
-    return this.withLogits(input, (logits, preprocess, backend) => createLocalSegmentationCandidate({ binding: input.binding, kind: input.kind, threshold: input.threshold ?? 0.55, backend, preprocess, logits, rgba: input.rgba }));
+    return this.withLogits(input, async (logits, preprocess, backend) => {
+      const threshold = input.threshold ?? 0.55;
+      const precomputedSkyAlpha8 = input.kind === 'sky-estimate'
+        ? await this.computeSkyAlpha8(input.rgba, input.binding.width, input.binding.height, logits, preprocess, threshold, input.signal)
+        : undefined;
+      return createLocalSegmentationCandidate({
+        binding: input.binding, kind: input.kind, threshold, backend, preprocess, logits, rgba: input.rgba,
+        ...(precomputedSkyAlpha8 !== undefined ? { precomputedSkyAlpha8 } : {}),
+      });
+    });
   }
 
   /**
    * Separate human-selection lane. Its result is constructed directly from
    * inference logits and is never registered in the treatment-candidate maps.
    */
-  async segmentSelection(input: { readonly binding: LocalSegmentationSourceBinding; readonly rgba: Uint8Array; readonly kind: 'subject' | 'background' | 'sky-estimate'; readonly threshold?: number; readonly signal?: AbortSignal; }): Promise<LocalSegmentationSelectionCandidate> {
-    return this.withLogits(input, (logits, preprocess, backend) => createLocalSegmentationSelectionCandidate({ binding: input.binding, kind: input.kind, threshold: input.threshold ?? 0.55, backend, preprocess, logits, rgba: input.rgba }));
+  async segmentSelection(input: { readonly binding: LocalSegmentationSourceBinding; readonly rgba: Uint8Array; readonly kind: 'subject' | 'background' | 'sky-estimate'; readonly threshold?: number; readonly signal?: AbortSignal; readonly onProgress?: (progress: number) => void }): Promise<LocalSegmentationSelectionCandidate> {
+    return this.withLogits(input, async (logits, preprocess, backend) => {
+      const threshold = input.threshold ?? 0.55;
+      const precomputedSkyAlpha8 = input.kind === 'sky-estimate'
+        ? await this.computeSkyAlpha8(input.rgba, input.binding.width, input.binding.height, logits, preprocess, threshold, input.signal, input.onProgress)
+        : undefined;
+      return createLocalSegmentationSelectionCandidate({
+        binding: input.binding, kind: input.kind, threshold, backend, preprocess, logits, rgba: input.rgba,
+        ...(precomputedSkyAlpha8 !== undefined ? { precomputedSkyAlpha8 } : {}),
+      });
+    });
   }
 
   /**
@@ -198,11 +248,21 @@ export class LocalSegmentationRuntime {
   async segmentSelectionSet(input: { readonly binding: LocalSegmentationSourceBinding; readonly rgba: Uint8Array; readonly kinds: readonly LocalSegmentationSelectionCandidateKind[]; readonly threshold?: number; readonly signal?: AbortSignal; }): Promise<readonly { readonly kind: LocalSegmentationSelectionCandidateKind; readonly candidate: LocalSegmentationSelectionCandidate }[]> {
     if (input.kinds.length === 0) throw new Error('Local segmentation requires at least one candidate kind.');
     return this.withLogits(input, async (logits, preprocess, backend) => {
+      const threshold = input.threshold ?? 0.55;
       const derived: { readonly kind: LocalSegmentationSelectionCandidateKind; readonly candidate: LocalSegmentationSelectionCandidate }[] = [];
       for (const kind of input.kinds) {
         throwIfAborted(input.signal);
         try {
-          derived.push(resultDto({ kind, candidate: await createLocalSegmentationSelectionCandidate({ binding: input.binding, kind, threshold: input.threshold ?? 0.55, backend, preprocess, logits, rgba: input.rgba }) }));
+          const precomputedSkyAlpha8 = kind === 'sky-estimate'
+            ? await this.computeSkyAlpha8(input.rgba, input.binding.width, input.binding.height, logits, preprocess, threshold, input.signal)
+            : undefined;
+          derived.push(resultDto({
+            kind,
+            candidate: await createLocalSegmentationSelectionCandidate({
+              binding: input.binding, kind, threshold, backend, preprocess, logits, rgba: input.rgba,
+              ...(precomputedSkyAlpha8 !== undefined ? { precomputedSkyAlpha8 } : {}),
+            }),
+          }));
         } catch (error) {
           if (error instanceof LocalSegmentationCancelledError) throw error;
         }

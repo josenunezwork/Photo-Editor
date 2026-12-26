@@ -35,9 +35,10 @@ Here **Subject** finds the shoe, and **Cut Out** in the bar takes the background
 
 ![The Select menu opens, Subject puts an outline around a red shoe, and after Cut Out the shoe stands alone](../screenshots/selections-cut-out.webp)
 
-**Select ▸ Sky…** is a rough guess along the top of the photo, so look at its edge before you use it. Raise **Strictness**
-there when too much is taken. Some versions of the app also have **Select Object…**, which marks a thing you click or draw a
-box around. It needs an extra model that has to be set up first; **Quick Selection** works without.
+**Select ▸ Sky…** finds the sky along trees, roofs, hair, masts and mountains, keeping holes between leaves and leaving out
+water reflections, walls and clothes; if a photo has no sky it says so. Raise **Strictness** when too much is taken. Some
+versions of the app also have **Select Object…**, which marks a thing you click or draw a box around. It needs an extra
+model that has to be set up first; **Quick Selection** works without.
 
 Subject works best on one clear thing against a different background. On glass, thin wires, or hair of the same color as
 what is behind it, finish by hand.

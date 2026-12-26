@@ -136,6 +136,7 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/codec-worker-recovery': 55 * KB,
   // 2026-12-25: raised from 21 kB; telling scan dust from stars, lamps and freckles, and following hairs, adds 3.4 kB.
   'worker-lazy/findSpecks.worker': 25 * KB,
+  'worker-lazy/skyMask.worker': 25 * KB,
   'worker-lazy/livewire.worker': 6 * KB,
   'worker-lazy/maskSelection.worker': 8 * KB,
   'worker-lazy/multiLayerMerge.worker': 9 * KB,

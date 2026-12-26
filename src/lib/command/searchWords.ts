@@ -42,6 +42,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Filter > Gaussian Blur', 'Tools > Blur / Sharpen Brush'], ['make blurry', 'make photo blurry', 'blurrier', 'more blurry', 'softer', 'too sharp']],
   [['Tools > Blur / Sharpen Brush', 'Filter > Pixelize'], ['blur face', 'blur faces', 'hide face', 'blur part']],
   [['Image > Dehaze'], ['remove haze', 'remove fog', 'less hazy', 'less foggy', 'hazy', 'foggy', 'too hazy']],
+  [['Image > Sky'], ['sky mood', 'change sky', 'better sky', 'fix sky', 'evening sky', 'golden sky', 'dramatic sky', 'clear sky', 'soft sky', 'moody sky', 'sunset sky', 'twilight sky']],
   [['Filter > Film Grain'], ['add grain', 'more grain', 'grainier']],
   [['Image > Canvas Size'], [
     'bigger canvas', 'larger canvas', 'smaller canvas', 'wider canvas', 'taller canvas', 'increase canvas', 'increase canvas size', 'extend canvas', 'expand canvas', 'enlarge canvas',

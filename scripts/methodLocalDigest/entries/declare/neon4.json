@@ -1,0 +1,9 @@
+{
+  "lane": "neon4",
+  "files": [
+    "src/lib/automation/spatial/localSegmentation.ts",
+    "src/ui/canvas/segmentation-lazy/localSegmentationRuntime.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Only the human-reviewed 'sky-estimate' branch changed. Saved Looks, catalogue batch runs, and role methods call localSegmentation exclusively with kind 'subject' (never 'sky-estimate'); for 'subject', 'background', and 'skin', upscaleProbability emits strictly 0 or 255, so selectedCount (>=128) and hasAnyCoverage (>0) produce bit-for-bit identical masks, digests, and refusals (verified by localSegmentation.test.ts and localSegmentationRuntime.test.ts)."
+}

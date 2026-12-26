@@ -9,9 +9,10 @@ import {
   DIALOG_SPLIT_FOOTER_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
 } from '@/ui/primitives/dialogLayout';
-import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
 import { DialogChoiceCards, type DialogChoice } from '@/ui/primitives/dialogChoiceParts';
 import {
+  LocalSegmentationNoSkyError,
   consumeLocalSegmentationSelectionAcceptanceToken,
   mintLocalSegmentationSelectionAcceptanceToken,
   readAcceptedLocalSegmentationSelectionAlpha8,
@@ -39,14 +40,14 @@ type SelectionKind = 'subject' | 'background' | 'sky-estimate';
 const CANDIDATES: readonly { readonly value: SelectionKind; readonly label: string }[] = [
   { value: 'subject', label: 'Subject' },
   { value: 'background', label: 'Background' },
-  { value: 'sky-estimate', label: 'Sky (Experimental)' },
+  { value: 'sky-estimate', label: 'Sky' },
 ];
 
 /** What the person picks, as cards: the glyph says it before the word does. */
 const CHOICE_CARDS: readonly DialogChoice<SelectionKind>[] = [
   { value: 'subject', label: 'Subject', hint: 'The main thing in the photo', icon: PersonStanding },
   { value: 'background', label: 'Background', hint: 'Everything but the subject', icon: ImageIcon },
-  { value: 'sky-estimate', label: 'Sky', hint: 'Experimental', icon: Cloud },
+  { value: 'sky-estimate', label: 'Sky', hint: 'Clean edge along trees, hair and roofs', icon: Cloud },
 ];
 
 /** The one visible line that says where this runs and what it makes; it describes the dialog. */
@@ -74,8 +75,8 @@ export function localSegmentationSelectionCoverage(candidate: LocalSegmentationS
   return alpha;
 }
 
-/** Opaque checkerboard review backing plus an independent selection tint. */
-export function localSegmentationPreviewPixel(rgba: Uint8Array, sourceOffset: number, selected: boolean, previewX: number, previewY: number): readonly [number, number, number, number] {
+/** Opaque checkerboard review backing plus a coverage-proportional selection tint. */
+export function localSegmentationPreviewPixel(rgba: Uint8Array, sourceOffset: number, selected: boolean | number, previewX: number, previewY: number): readonly [number, number, number, number] {
   // Checker cells are in preview (destination) pixels, so an 8 px cell stays
   // visually stable when a large source is downscaled for review.
   const checker = (Math.floor(previewX / 8) + Math.floor(previewY / 8)) % 2 === 0 ? 70 : 44;
@@ -83,9 +84,15 @@ export function localSegmentationPreviewPixel(rgba: Uint8Array, sourceOffset: nu
   const red = Math.round((rgba[sourceOffset] ?? 24) * alpha + checker * (1 - alpha));
   const green = Math.round((rgba[sourceOffset + 1] ?? 24) * alpha + checker * (1 - alpha));
   const blue = Math.round((rgba[sourceOffset + 2] ?? 24) * alpha + checker * (1 - alpha));
-  return selected
-    ? [Math.round(red * 0.38 + 59 * 0.62), Math.round(green * 0.38 + 130 * 0.62), Math.round(blue * 0.38 + 246 * 0.62), 255]
-    : [red, green, blue, 255];
+  const coverage = typeof selected === 'number' ? Math.max(0, Math.min(1, selected)) : selected ? 1 : 0;
+  if (coverage <= 0) return [red, green, blue, 255];
+  const mix = coverage * 0.58;
+  return [
+    Math.round(red * (1 - mix) + 235 * mix),
+    Math.round(green * (1 - mix) + 92 * mix),
+    Math.round(blue * (1 - mix) + 64 * mix),
+    255,
+  ];
 }
 
 /**
@@ -160,7 +167,7 @@ export function LocalSegmentationSelectionDialog({
       const sourceIndex = sourceY * binding.width + sourceX;
       const offset = sourceIndex * 4;
       const destination = (y * width + x) * 4;
-      const selected = coverage[sourceIndex] === 255;
+      const selected = (coverage[sourceIndex] ?? 0) / 255;
       const pixel = localSegmentationPreviewPixel(rgba, offset, selected, x, y);
       image.data[destination] = pixel[0];
       image.data[destination + 1] = pixel[1];
@@ -181,16 +188,31 @@ export function LocalSegmentationSelectionDialog({
     setCandidate(null);
     setBusy(true);
     setMessage(`Finding ${targetLabel.toLowerCase()}…`);
+    const startedAt = Date.now();
     try {
       const runtime = suppliedRuntime ?? runtimeRef.current ?? new LocalSegmentationRuntime();
       runtimeRef.current = runtime;
-      const next = await runtime.segmentSelection({ binding, rgba, kind, threshold, signal: controller.signal });
+      const next = await runtime.segmentSelection({
+        binding,
+        rgba,
+        kind,
+        threshold,
+        signal: controller.signal,
+        onProgress: (progress) => {
+          if (controller.signal.aborted || controllerRef.current !== controller) return;
+          if (Date.now() - startedAt >= 900) {
+            setMessage(`Finding ${targetLabel.toLowerCase()}… ${Math.round(progress * 100)}%`);
+          }
+        },
+      });
       if (controller.signal.aborted || controllerRef.current !== controller) return;
       setCandidate(next);
-      setMessage(`${targetLabel} preview ready. Check the blue area before using it.`);
+      setMessage(`${targetLabel} preview ready. Check the highlighted area before using it.`);
     } catch (error) {
       if (controller.signal.aborted || error instanceof LocalSegmentationCancelledError) {
         setMessage('Selection search stopped.');
+      } else if (error instanceof LocalSegmentationNoSkyError) {
+        setMessage('No sky found in this photo.');
       } else {
         setMessage("This device couldn't find that selection. Try another option or use the manual selection tools.");
       }
@@ -273,12 +295,6 @@ export function LocalSegmentationSelectionDialog({
           />
           <p className="text-[11px] text-muted">Higher selects less</p>
         </div>
-        {kind === 'sky-estimate' ? (
-          <DialogChecklist
-            facts={[{ label: 'Sky is an experimental estimate along the top edge. Check its boundary carefully.', tone: 'warn' }]}
-            label="Before you use Sky"
-          />
-        ) : null}
         {candidate
           ? <canvas aria-label="Selection preview overlay" className="max-h-[55vh] w-full rounded-floating bg-inset object-contain" ref={canvasRef} role="img" />
           : (

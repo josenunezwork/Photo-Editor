@@ -1,0 +1,396 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { createBlankDocument } from '@/model/Document';
+import { createRasterLayer, findLayerById } from '@/model/Layer';
+import { useEditorStore } from '@/state/editorStore';
+import type { LayerResourceBridge } from '@/state/layerResourceBridge';
+
+import { computeSkyMask } from './skyMask';
+import {
+  alpha8ToFloatMask,
+  buildSkyMoodMasks8,
+  buildSkyMoodPlan,
+  createSkyMoodLayerIds,
+} from './skyMood';
+
+function setPixel(rgba: Uint8Array, w: number, x: number, y: number, r: number, g: number, b: number): void {
+  const o = (y * w + x) * 4;
+  rgba[o] = Math.max(0, Math.min(255, Math.round(r)));
+  rgba[o + 1] = Math.max(0, Math.min(255, Math.round(g)));
+  rgba[o + 2] = Math.max(0, Math.min(255, Math.round(b)));
+  rgba[o + 3] = 255;
+}
+
+function measureIoU(alpha8: Uint8Array, truth: Uint8Array): { iou: number; fp: number; fn: number } {
+  let inter = 0;
+  let union = 0;
+  let fp = 0;
+  let fn = 0;
+  for (let i = 0; i < truth.length; i += 1) {
+    const pred = alpha8[i]! >= 128;
+    const gt = truth[i]! === 1;
+    if (pred && gt) inter += 1;
+    if (pred || gt) union += 1;
+    if (pred && !gt) fp += 1;
+    if (!pred && gt) fn += 1;
+  }
+  return { iou: union > 0 ? inter / union : 1, fp, fn };
+}
+
+describe('computeSkyMask on drawn scenes with known edges', () => {
+  it('separates sky cleanly from mountains, roof, thin mast, and sky-mirroring water', () => {
+    const w = 180;
+    const h = 120;
+    const rgba = new Uint8Array(w * h * 4);
+    const truth = new Uint8Array(w * h);
+    const horizon = 64;
+
+    const skyColor = (y: number): [number, number, number] => {
+      const t = Math.min(1, y / horizon);
+      return [110 + 95 * t, 155 + 55 * t, 222 + 12 * t];
+    };
+
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        if (y < horizon) {
+          const [r, g, b] = skyColor(y);
+          setPixel(rgba, w, x, y, r, g, b);
+          truth[y * w + x] = 1;
+        } else if (y < horizon + 4) {
+          // Dark shoreline bank separating sky from water.
+          setPixel(rgba, w, x, y, 42, 46, 38);
+        } else {
+          // Water mirroring the exact sky gradient with subtle horizontal ripples.
+          const mirroredY = Math.max(0, horizon - 1 - (y - (horizon + 4)));
+          const [r, g, b] = skyColor(mirroredY);
+          const ripple = ((y % 2 === 0 ? 1 : -1) * 9) + Math.sin(x * 0.4 + y * 1.1) * 5;
+          setPixel(rgba, w, x, y, r * 0.88 + ripple, g * 0.90 + ripple, b * 0.92 + ripple);
+        }
+      }
+    }
+
+    // Sloped dark roof on the left (x = 12..54).
+    for (let x = 12; x <= 54; x += 1) {
+      const roofTop = 36 + Math.abs(x - 33) * 0.7;
+      for (let y = Math.floor(roofTop); y < horizon; y += 1) {
+        setPixel(rgba, w, x, y, 52, 46, 44);
+        truth[y * w + x] = 0;
+      }
+    }
+
+    // Rocky mountain with a bright snow patch on the right (x = 110..172).
+    for (let x = 110; x <= 172; x += 1) {
+      const peak = 22 + Math.abs(x - 142) * 1.15;
+      for (let y = Math.floor(peak); y < horizon; y += 1) {
+        const isSnow = y > peak + 10 && y < peak + 22 && Math.abs(x - 142) < 10;
+        const grain = ((x * 13 + y * 29) % 15) - 7;
+        if (isSnow) setPixel(rgba, w, x, y, 224 + grain, 226 + grain, 232 + grain);
+        else setPixel(rgba, w, x, y, 88 + grain, 84 + grain, 82 + grain);
+        truth[y * w + x] = 0;
+      }
+    }
+
+    // Thin 2-px dark vertical mast jutting up into sky at x = 84..85.
+    for (let y = 14; y < horizon; y += 1) {
+      for (let x = 84; x <= 85; x += 1) {
+        setPixel(rgba, w, x, y, 36, 38, 42);
+        truth[y * w + x] = 0;
+      }
+    }
+
+    const result = computeSkyMask(rgba, w, h);
+    expect(result.hasSky).toBe(true);
+    const { iou } = measureIoU(result.alpha8, truth);
+    expect(iou).toBeGreaterThan(0.95);
+
+    // Water below the shoreline must never be selected.
+    let waterSelected = 0;
+    let waterTotal = 0;
+    for (let y = horizon + 6; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        waterTotal += 1;
+        if (result.alpha8[y * w + x]! >= 64) waterSelected += 1;
+      }
+    }
+    expect(waterSelected / waterTotal).toBeLessThan(0.005);
+
+    // Thin mast stays foreground (excluded from sky).
+    let mastSkySum = 0;
+    let mastCount = 0;
+    for (let y = 18; y < horizon - 4; y += 1) {
+      for (let x = 84; x <= 85; x += 1) {
+        mastSkySum += result.alpha8[y * w + x]!;
+        mastCount += 1;
+      }
+    }
+    expect(mastSkySum / (255 * mastCount)).toBeLessThan(0.25);
+  });
+
+  it('includes sky holes between backlit leaves while keeping dark foliage out', () => {
+    const w = 160;
+    const h = 120;
+    const rgba = new Uint8Array(w * h * 4);
+    const holePixels: number[] = [];
+
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        if (y < 68) {
+          setPixel(rgba, w, x, y, 130 + y * 0.8, 172 + y * 0.5, 226);
+        } else {
+          setPixel(rgba, w, x, y, 56, 70, 44);
+        }
+      }
+    }
+
+    // Dark foliage canopy extending into sky on right half, with enclosed sky holes.
+    for (let y = 26; y < 74; y += 1) {
+      for (let x = 86; x < 152; x += 1) {
+        const dx = (x - 119) / 33;
+        const dy = (y - 54) / 28;
+        if (dx * dx + dy * dy <= 1) {
+          setPixel(rgba, w, x, y, 28, 44, 24);
+        }
+      }
+    }
+    // Two enclosed sky pockets between leaves inside the canopy.
+    for (const [cx, cy] of [[106, 44], [128, 42]] as const) {
+      for (let y = cy - 3; y <= cy + 3; y += 1) {
+        for (let x = cx - 3; x <= cx + 3; x += 1) {
+          if ((x - cx) ** 2 + (y - cy) ** 2 <= 9) {
+            setPixel(rgba, w, x, y, 130 + y * 0.8, 172 + y * 0.5, 226);
+            holePixels.push(y * w + x);
+          }
+        }
+      }
+    }
+
+    const result = computeSkyMask(rgba, w, h);
+    expect(result.hasSky).toBe(true);
+    let recovered = 0;
+    for (const idx of holePixels) {
+      if (result.alpha8[idx]! >= 128) recovered += 1;
+    }
+    expect(recovered / holePixels.length).toBeGreaterThan(0.75);
+  });
+
+  it('produces a soft fringe-free hair edge and excludes a pale shirt', () => {
+    const w = 160;
+    const h = 120;
+    const rgba = new Uint8Array(w * h * 4);
+    const horizon = 72;
+
+    // Pale bright overcast sky with gentle Rayleigh top-to-horizon shift.
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        if (y < horizon) {
+          const t = y / horizon;
+          setPixel(rgba, w, x, y, 212 + 18 * t, 218 + 13 * t, 228 + 3 * t);
+        } else {
+          const wave = ((x + y * 3) % 7) * 3;
+          setPixel(rgba, w, x, y, 128 + wave, 134 + wave, 132 + wave);
+        }
+      }
+    }
+
+    // Person centered at x=80: soft hair circle + pale off-white shirt below shoulders.
+    const solidPerson = new Float32Array(256 * 256);
+    const hair = new Float32Array(256 * 256);
+    const preprocess = { resizedWidth: 256, resizedHeight: 192, padLeft: 0, padTop: 32 };
+    const shirtPixels: number[] = [];
+
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const dHead = Math.hypot(x - 80, y - 42);
+        const mx = Math.min(255, Math.floor((x + 0.5) * 256 / w));
+        const my = Math.min(255, Math.floor(32 + (y + 0.5) * 192 / h));
+        if (dHead < 17) {
+          // Soft 3-px feathered hair boundary.
+          const fg = Math.min(1, Math.max(0, (17 - dHead) / 3));
+          const o = (y * w + x) * 4;
+          const sr = rgba[o]!;
+          const sg = rgba[o + 1]!;
+          const sb = rgba[o + 2]!;
+          setPixel(rgba, w, x, y, sr * (1 - fg) + 52 * fg, sg * (1 - fg) + 38 * fg, sb * (1 - fg) + 30 * fg);
+          if (fg > 0.2 && fg < 0.95) hair[my * 256 + mx] = 0.8;
+          else if (fg >= 0.95) solidPerson[my * 256 + mx] = 0.9;
+        } else if (y >= 56 && Math.abs(x - 80) <= 22) {
+          // Pale white shirt touching the sky around the shoulders!
+          setPixel(rgba, w, x, y, 232, 231, 229);
+          solidPerson[my * 256 + mx] = 0.95;
+          if (y < horizon) shirtPixels.push(y * w + x);
+        }
+      }
+    }
+
+    const result = computeSkyMask(rgba, w, h, {
+      solidPersonConfidence: solidPerson,
+      hairConfidence: hair,
+      preprocess,
+    });
+    expect(result.hasSky).toBe(true);
+
+    // Pale shirt must not be selected as sky.
+    let shirtLeaked = 0;
+    for (const idx of shirtPixels) {
+      if (result.alpha8[idx]! >= 64) shirtLeaked += 1;
+    }
+    expect(shirtLeaked / Math.max(1, shirtPixels.length)).toBeLessThan(0.02);
+
+    // Soft transition pixels exist along the hair boundary (not a jagged binary halo).
+    let softCount = 0;
+    for (let y = 22; y <= 60; y += 1) {
+      for (let x = 60; x <= 100; x += 1) {
+        const a = result.alpha8[y * w + x]!;
+        if (a > 12 && a < 243) softCount += 1;
+      }
+    }
+    expect(softCount).toBeGreaterThan(10);
+  });
+
+  it('reports no sky on a white indoor wall, warm wall, and uniform studio backdrop', () => {
+    const w = 160;
+    const h = 120;
+
+    // 1. White indoor wall with slanted floor baseboard & slight downward shadow falloff.
+    const whiteWall = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const baseboard = 62 + Math.round((x / w) * 14);
+        if (y < baseboard) {
+          const v = 234 - Math.round((y / baseboard) * 10);
+          setPixel(whiteWall, w, x, y, v, v, v);
+        } else {
+          setPixel(whiteWall, w, x, y, 168, 134, 98);
+        }
+      }
+    }
+    const wallRes = computeSkyMask(whiteWall, w, h);
+    expect(wallRes.hasSky).toBe(false);
+    expect(wallRes.alpha8.every((v) => v === 0)).toBe(true);
+
+    // 2. Uniform blue studio backdrop (top and bottom share smooth blue).
+    const studio = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const inObj = Math.hypot(x - 80, y - 64) < 24;
+        if (inObj) setPixel(studio, w, x, y, 220, 140, 60);
+        else setPixel(studio, w, x, y, 66, 110, 138);
+      }
+    }
+    expect(computeSkyMask(studio, w, h).hasSky).toBe(false);
+
+    // 3. Warm terracotta indoor portrait wall.
+    const terracotta = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        setPixel(terracotta, w, x, y, 174, 112, 82);
+      }
+    }
+    expect(computeSkyMask(terracotta, w, h).hasSky).toBe(false);
+  });
+});
+
+describe('Sky mood editable adjustment group and single-step Undo', () => {
+  it('builds a pass-through group with complementary masks and removes everything in one Undo step', () => {
+    const w = 32;
+    const h = 24;
+    const photo = createRasterLayer({ id: 'photo-1', name: 'Photo', width: w, height: h });
+    const base = { ...createBlankDocument(w, h, 'Sky Test'), layers: [photo], activeLayerId: photo.id };
+
+    const alpha8 = new Uint8Array(w * h);
+    for (let y = 0; y < 12; y += 1) alpha8.fill(255, y * w, (y + 1) * w);
+    const sky = {
+      hasSky: true,
+      alpha8,
+      skyMeanRgb: [160, 185, 220] as const,
+      coverage: 0.5,
+      horizonY: 0.5,
+      skyTopY: 0,
+      horizonProfile: new Float32Array(256).fill(0.5),
+    };
+
+    const masks8 = buildSkyMoodMasks8(sky, w, h);
+    for (let i = 0; i < w * h; i += 1) {
+      expect(masks8.sky[i]! + masks8.land[i]!).toBe(255);
+      expect(masks8.horizon[i]!).toBeLessThanOrEqual(masks8.sky[i]!);
+    }
+
+    const plan = buildSkyMoodPlan({
+      document: base,
+      mood: 'evening',
+      strength: 0.75,
+      landLight: 0.45,
+      sky,
+      masks8,
+      ids: createSkyMoodLayerIds('test-sky'),
+    });
+
+    const group = findLayerById(plan.after.layers, plan.groupId);
+    expect(group).toMatchObject({ type: 'group', blendMode: 'pass-through', hasMask: false });
+    const children = plan.after.layers.filter((layer) => layer.parentId === plan.groupId);
+    expect(children.map((layer) => layer.name)).toEqual(['Land Light', 'Evening Sky', 'Horizon Light']);
+    for (const child of children) {
+      expect(child).toMatchObject({ type: 'adjustment', hasMask: true, maskEnabled: true });
+    }
+
+    const createdMasks = new Set<string>();
+    const bridge = {
+      createMask: vi.fn((layer: { id: string }) => { createdMasks.add(layer.id); }),
+      uploadMaskTopDown: vi.fn(),
+      uploadMask: vi.fn(),
+      disposeLayer: vi.fn((id: string) => { createdMasks.delete(id); }),
+    } as unknown as LayerResourceBridge;
+
+    useEditorStore.getState().setDocument(base);
+    useEditorStore.setState({ resourceBridge: bridge });
+
+    const redo = () => {
+      for (const mask of plan.masks) {
+        const layer = findLayerById(plan.after.layers, mask.layerId)!;
+        bridge.createMask(layer, 1);
+        bridge.uploadMaskTopDown!(layer.id, mask.width, mask.height, alpha8ToFloatMask(mask.alpha8));
+      }
+    };
+    const undo = () => {
+      for (const mask of [...plan.masks].reverse()) bridge.disposeLayer(mask.layerId);
+    };
+
+    redo();
+    const witness = useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      plan.historyLabel,
+      base,
+      plan.after,
+      redo,
+      undo,
+      [],
+      plan.masks.reduce((sum, m) => sum + m.alpha8.byteLength, 0),
+    );
+    expect(witness).not.toBeNull();
+    expect(useEditorStore.getState().document!.layers).toHaveLength(base.layers.length + 4);
+    expect(createdMasks.size).toBe(3);
+
+    // One single Undo step removes the group, all adjustment layers, and disposes every mask.
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document!.layers).toHaveLength(base.layers.length);
+    expect(createdMasks.size).toBe(0);
+
+    // Redo brings the group and all masks back cleanly.
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document!.layers).toHaveLength(base.layers.length + 4);
+    expect(createdMasks.size).toBe(3);
+
+    // Running Sky a second time while the collapsed Sky group is active places the new
+    // group cleanly at top level instead of nesting it inside the collapsed group.
+    const secondPlan = buildSkyMoodPlan({
+      document: plan.after,
+      mood: 'golden',
+      strength: 0.6,
+      landLight: 0.4,
+      sky,
+      masks8,
+      ids: createSkyMoodLayerIds('test-sky-2'),
+    });
+    const secondGroup = findLayerById(secondPlan.after.layers, secondPlan.groupId);
+    expect(secondGroup?.parentId).toBeNull();
+  });
+});
