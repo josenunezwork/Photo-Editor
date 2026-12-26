@@ -3,16 +3,15 @@ import { MOTION_EASE, MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primiti
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { useEnergyLive } from '@/ui/primitives/energyEdge';
-import { ASK_MARK_PATH, ASK_MARK_WAITING_PATH } from '@/ui/primitives/AskMark';
+import { ASK_MARK_PATH, ASK_MARK_WAITING_DOOR } from '@/ui/primitives/AskMark';
 import { askPresenceState, type AskPresenceFacts } from './askPresence';
 
 const MO = MOTION_MS;
 const EASE_OUT = MOTION_EASE.out;
 const EASE_AI = MOTION_EASE.ai;
 
-/** `AskMark`'s own spark and waiting satellite, so the header spark is the same spark as the top-bar and rail ones. */
+/** `AskMark`'s own spark and small door, so the header mark is the same as the top-bar and rail ones. */
 const SPARK = ASK_MARK_PATH;
-const SATELLITE = ASK_MARK_WAITING_PATH;
 /**
  * The ring and the comet's orbit. It sits one unit outside the spark's tips (5.75 + its 0.75 stroke): on the tips
  * themselves a comet of the same hue vanishes four times a turn, and the still comet at 12 o'clock would be hidden.
@@ -54,7 +53,7 @@ const about = (cx: number, cy: number, s: number) =>
 
 /**
  * Ask's face in the open panel's header: the spark shows its state with no words. The top-right seat says what waits:
- * a small spark is a draft, a dot is a question for the person, a level bar is a request Ask cannot do.
+ * the small door is a draft, a dot is a question for the person, a level bar is a request Ask cannot do.
  * It takes no props. Thinking and done come from the same stores the rest of the chrome reads; the others are read
  * from the enclosing Ask panel's own DOM (composer focus and words, the paused block, the thread's last line), so the
  * mark cannot claim a state the panel is not showing. Decoration only: the heading beside it carries the name.
@@ -154,7 +153,7 @@ export function AskPresenceMark() {
   const orbit = { cx: 8, cy: 8, r: RING_R, fill: 'none', strokeLinecap: 'round', pathLength: ARC } as const;
 
   return <svg ref={svg} data-ask-mark="true" data-ask-presence-mark="true" data-ask-presence={state} aria-hidden="true" focusable="false"
-    width={16} height={16} viewBox="0 0 16 16" className="shrink-0" fill="none" strokeLinecap="round" strokeLinejoin="round">
+    width={16} height={16} viewBox="0 0 16 16" className="shrink-0 overflow-visible" fill="none" strokeLinecap="round" strokeLinejoin="round">
     {ringed && <circle ref={ring} data-ask-presence-ring="true" {...orbit} strokeWidth={1} style={{ stroke: faint }} />}
     {thinking && <g data-ask-presence-comet={moving ? 'orbiting' : 'still'}>
       {moving && <circle {...orbit} strokeWidth={1.5} strokeDasharray="14 86" strokeDashoffset="12.5" transform="rotate(-90 8 8)" style={{ stroke: hue, opacity: 0.35 }} />}
@@ -177,6 +176,6 @@ export function AskPresenceMark() {
     </g>
     {state === 'needs' && <circle data-ask-presence-needs="true" cx={13} cy={3} r={2} style={{ fill: hue }} />}
     {refused && <path data-ask-presence-refused="true" d="M11 3H14.5" strokeWidth={1.5} style={{ stroke: hue }} />}
-    {state === 'done' && <path data-ask-presence-satellite="true" d={SATELLITE} style={{ fill: hue }} />}
+    {state === 'done' && <path data-ask-presence-door="true" {...ASK_MARK_WAITING_DOOR} style={{ fill: hue }} />}
   </svg>;
 }
