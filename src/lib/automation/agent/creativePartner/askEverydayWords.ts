@@ -68,9 +68,10 @@ const EVERYDAY: readonly Rewrite[] = [
   [/\btoo (yellow|orange|blue|green|warm|cold) (?:inside|indoors|in here|in the room)\b/giu, 'too $1'],
   [/\bfix the (yellow|orange|blue) (?:(?:indoor|room|warm|harsh|fluorescent|tungsten) )?(?:light|lights|lighting|cast|tint)\b/giu, 'too $1'],
   // "Get rid of" and "take ... away/out" are "remove" to every reader: "get rid of the noise" denoises, "take the lamp away" names the removal.
+  // The color is no thing: "remove the color" would read as one, and a paid picture would be offered for it.
   [/\bget rid of\b/giu, 'remove'],
-  [/\btake ((?:the|this|that|my|a|an) [\p{L}'’-]+(?: [\p{L}'’-]+){0,3}) (?:away|out)(?=$|\s*[,.!?]|\s+(?:of|from|and|but|please|pls)\b)/giu, 'remove $1'],
-  [/\btake away ((?:the|this|that|my|a|an) [\p{L}'’-]+(?: [\p{L}'’-]+){0,3})(?=$|\s*[,.!?]|\s+(?:from|and|but|please|pls)\b)/giu, 'remove $1'],
+  [/\btake ((?:the|this|that|my|a|an) (?!(?:[\p{L}'’-]+ ){0,3}colou?rs?\b)[\p{L}'’-]+(?: [\p{L}'’-]+){0,3}) (?:away|out)(?=$|\s*[,.!?]|\s+(?:of|from|and|but|please|pls)\b)/giu, 'remove $1'],
+  [/\btake away ((?:the|this|that|my|a|an) (?!(?:[\p{L}'’-]+ ){0,3}colou?rs?\b)[\p{L}'’-]+(?: [\p{L}'’-]+){0,3})(?=$|\s*[,.!?]|\s+(?:from|and|but|please|pls)\b)/giu, 'remove $1'],
   // "Remove the yellow" is a cast, not a thing for Heal or Clone; "remove the yellow flowers" keeps its words.
   [/\b(?:remove|take out) (?:the |that )?(yellow|orange|blue|green|magenta|pink)(?: (?:cast|tint|tone))?(?=$|\s*[,.!?]|\s+(?:and|but|please|pls|from|in|on)\b)/giu, 'too $1'],
   [/\b(?:a |an )?(?:old (?:photo|picture|school)|old[- ]timey|retro film|old film|aged) (?:look|feel|vibe|style)\b/giu, 'vintage'],

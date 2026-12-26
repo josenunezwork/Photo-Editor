@@ -126,6 +126,12 @@ function mergeVersions(existing: readonly LibraryDocumentVersion[] | undefined, 
   return all.filter((v) => v.pinned || !drop.has(v.id));
 }
 
+/** The pages change; whatever else a person put into the calendar's project stays in it, behind them. */
+function withOtherPhotos(pages: readonly LibraryDocumentRef[], project: LibraryProject, record: CalendarProjectRecord): LibraryDocumentRef[] {
+  const own = new Set([...pages.map((d) => d.id), ...record.pages.map((p) => p.refId)]);
+  return [...pages, ...project.documents.filter((d) => !own.has(d.id))];
+}
+
 async function saveActivePageIfDirty(record: CalendarProjectRecord, actions: CanvasActions | null): Promise<boolean> {
   if (!actions) return true;
   const doc = useEditorStore.getState().document, id = findCalendarPageIdentity(doc);
@@ -133,8 +139,9 @@ async function saveActivePageIfDirty(record: CalendarProjectRecord, actions: Can
   const link = getProjectDocumentLink(doc.id);
   if (link?.revisionAtOpen !== undefined && link.revisionAtOpen === doc.revision) return true;
   const project = await resolveProject(record.projectId);
-  const ref = project?.documents.find((d) => d.id === (link?.refId ?? record.pages.find((p) => p.pageIndex === id.pageIndex)?.refId)) ?? project?.documents[id.pageIndex];
-  if (!project || !ref) { actions.showToast('Could not save this calendar page.', 'error'); return false; }
+  // Never the photo that happens to stand at this place: it would be saved over.
+  const ref = project?.documents.find((d) => d.id === (link?.refId ?? record.pages.find((p) => p.pageIndex === id.pageIndex)?.refId));
+  if (!project || !ref) { actions.showToast('This page is no longer in its project, so it can’t be saved there.', 'error'); return false; }
   if (!link) rememberProjectDocumentLink(doc.id, { ...projectDocumentLink(project.id, ref, doc.revision - 1, project.createdAt), projectName: project.name });
   try { await saveProjectEdit(project.id, ref, doc, actions, 'editable'); return true; }
   catch (e) { actions.showToast(e instanceof Error ? e.message : 'Could not save calendar page.', 'error'); return false; }
@@ -279,7 +286,7 @@ export async function applyCalendarDesignToAllPages(params: {
         const versions = mergeVersions(prior?.versions, adds, new Set(adds.map((v) => v.tileDocumentId)));
         return { ...(prior ?? {}), id: e.refId, title: e.title, width: e.width, height: e.height, layerCount: e.layerCount, thumbnail: e.thumbnail, source: { kind: 'snapshot' as const, tileDocumentId: e.saved.tileDocumentId, fidelity: 'editable' as const }, addedAt: prior?.addedAt ?? (now + e.pageIndex), revisionAtAdd: e.revision, storageBytes: e.saved.estimatedBytes, ...(versions.length ? { versions } : {}) };
       });
-      return { ...fresh, name: nextCalendarProjectName(fresh.name, record.spec, nextSpec), updatedAt: Math.max(Date.now(), fresh.updatedAt + 1), documents: nextDocs };
+      return { ...fresh, name: nextCalendarProjectName(fresh.name, record.spec, nextSpec), updatedAt: Math.max(Date.now(), fresh.updatedAt + 1), documents: withOtherPhotos(nextDocs, fresh, record) };
     }, 'project-replace', now);
     if (result.status !== 'changed') throw new Error('Could not update the calendar project.');
     committed = true;
@@ -322,7 +329,7 @@ export async function undoCalendarDesignChange(record: CalendarProjectRecord, ac
         const cur = byId.get(p.refId), versions = (cur?.versions ?? []).filter((v) => !headTiles.has(v.tileDocumentId));
         return { ...(cur ?? {}), id: p.refId, title: p.title, width: p.width, height: p.height, layerCount: p.layerCount, thumbnail: thumbs.get(p.tileDocumentId) ?? cur?.thumbnail ?? null, source: { kind: 'snapshot' as const, tileDocumentId: p.tileDocumentId, fidelity: 'editable' as const }, addedAt: cur?.addedAt ?? (Date.now() + p.pageIndex), revisionAtAdd: p.revisionAtAdd, storageBytes: p.storageBytes, ...(versions.length ? { versions } : {}) };
       });
-      return { ...fresh, name: nextCalendarProjectName(fresh.name, record.spec, prev.spec), updatedAt: Math.max(Date.now(), fresh.updatedAt + 1), documents: docs };
+      return { ...fresh, name: nextCalendarProjectName(fresh.name, record.spec, prev.spec), updatedAt: Math.max(Date.now(), fresh.updatedAt + 1), documents: withOtherPhotos(docs, fresh, record) };
     }, 'project-replace', Date.now());
     if (result.status !== 'changed') throw new Error('The previous calendar design could not be restored.');
     refreshProjectPhotoCache(result.project);
@@ -344,7 +351,8 @@ export async function openCalendarPage(record: CalendarProjectRecord, pageIndex:
   if (tab) { await actions.switchDocumentTab(tab.id); return true; }
   if (!await saveActivePageIfDirty(record, actions)) return false;
   const project = await resolveProject(record.projectId);
-  const ref = project?.documents.find((d) => d.id === record.pages.find((p) => p.pageIndex === pageIndex)?.refId) ?? project?.documents[pageIndex];
+  const ref = project?.documents.find((d) => d.id === record.pages.find((p) => p.pageIndex === pageIndex)?.refId);
+  if (!ref) actions.showToast('This page is no longer in the calendar’s project.', 'error');
   return Boolean(project && ref && await openAndLink(project, ref, actions, activeId?.calendarId === record.calendarId));
 }
 
@@ -356,7 +364,7 @@ async function collectPages(record: CalendarProjectRecord, actions: CanvasAction
   for (let i = 0; i < record.pages.length; i += 1) {
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
     const link = record.pages[i]!; onProgress?.({ completed: i, total: record.pages.length, label: link.title });
-    const layout = computeCalendarPageLayout(record.spec, link.pageIndex), ref = project.documents.find((d) => d.id === link.refId) ?? project.documents[i];
+    const layout = computeCalendarPageLayout(record.spec, link.pageIndex), ref = project.documents.find((d) => d.id === link.refId);
     if (!ref || ref.source.kind !== 'snapshot') throw new Error(`Page "${link.title}" is missing.`);
     const [header, pixels] = await Promise.all([loadProjectDocumentSnapshotHeader(ref.source.tileDocumentId), loadProjectDocumentComposite(ref.source.tileDocumentId)]);
     if (!pixels) throw new Error(`Page "${link.title}" could not be loaded.`);

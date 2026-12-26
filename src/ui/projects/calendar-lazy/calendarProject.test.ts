@@ -150,6 +150,19 @@ describe('calendarProject', () => {
     expect(state.project?.name).toBe('2027 Year Poster');
   });
 
+  it('keeps a photo that a person added to the calendar\'s project through a design change and its undo', async () => {
+    const spec: CalendarSpec = { ...createDefaultCalendarSpec('en-US'), year: 2027, startMonth: 1, design: 'poster' };
+    const record = makeFixture('2027 Year Poster', spec);
+    const added = { ...state.project!.documents[0]!, id: 'beach', title: 'Beach', source: { kind: 'snapshot' as const, tileDocumentId: 'tile-beach', fidelity: 'editable' as const } };
+    state.project = { ...state.project!, documents: [...state.project!.documents, added] };
+    const applied = await applyCalendarDesignToAllPages({ record, nextSpec: { ...spec, design: 'grid' }, actions: null });
+    expect(applied.pages.length).toBeGreaterThan(1);
+    expect(state.project?.documents).toHaveLength(applied.pages.length + 1);
+    expect(state.project?.documents.at(-1)).toEqual(added);
+    await undoCalendarDesignChange(applied, null);
+    expect(state.project?.documents.map((d) => d.id)).toEqual(['ref-1', 'beach']);
+  });
+
   it('keeps an existing file intact and writes a numbered copy when exporting pictures to a folder', async () => {
     const spec: CalendarSpec = { ...createDefaultCalendarSpec('en-US'), year: 2027, startMonth: 1, design: 'poster' };
     const record = makeFixture("Grandma's calendar", spec, 1);
