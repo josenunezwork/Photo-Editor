@@ -106,6 +106,9 @@ export async function markedInFront(
   return readEdge({ mask: whole, photo: read(Math.max(width, height)), letters: behind ? colorOf(alone) : null, twice: false }, signal);
 }
 
+/** Up to this many pixels hair is read twice; above it the second time costs more seconds than it shows. */
+const TWICE = 12_000_000;
+
 /** What stands under a press, looked for in `picture`, the photo without the layer (`thingInPicture`). Its outline is then read from the photo itself. */
 export async function thingUnderPress(
   document: Document, layerId: string, point: PressPoint, renderer: Compositor, signal: AbortSignal,
@@ -118,5 +121,5 @@ export async function thingUnderPress(
   signal.throwIfAborted();
   if (!photo) throw new Error('photo-unread');
   // The thing may be kept for the next press; the worker takes what it is given.
-  return { inFront: await readEdge({ mask: thing.slice(), photo, letters: colorOf(layerAlone(document, layerId, renderer)), twice: isPerson }, signal), finder };
+  return { inFront: await readEdge({ mask: thing.slice(), photo, letters: colorOf(layerAlone(document, layerId, renderer)), twice: isPerson && thing.length <= TWICE }, signal), finder };
 }
