@@ -21,7 +21,7 @@ import { lastCopiedLayers } from '@/state/copiedLayers';
 import { centredPlacement, copiedAiMade, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
 import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
 import { PhotoLeftAloneError, rememberReducedBits } from '@/lib/project/layersLeftOut';
-import { FileOpenRefusal, MemoryLimitRefusal, OpenEditRefusal } from './fileOpenRefusal';
+import { FileOpenRefusal, MemoryLimitRefusal, OpenEditRefusal, PhotoDisplayRefusal } from './fileOpenRefusal';
 import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import type { OversizedKind } from '@/lib/project/oversizedDocument';
 import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
@@ -1837,12 +1837,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
       if (documentBefore) await hydratePagedDocument(documentBefore);
       if (options.executionGateAlreadyOwned && (error instanceof TextureLimitError || error instanceof PhotoLeftAloneError)) throw error;
-      storageFailure = error instanceof (await import('./documentTabPaging')).DocumentPagingStorageError;
+      // Without the display there may be no connection either, so nothing more is loaded to say so.
+      const noDisplay = error instanceof PhotoDisplayRefusal ? error : null;
+      storageFailure = !noDisplay && error instanceof (await import('./documentTabPaging')).DocumentPagingStorageError;
       if (!storageFailure && opening?.signal.aborted) {
         // The person asked for this ending, so there is nothing to report.
       } else if (!storageFailure && options.onFailure) {
         options.onFailure(error);
-      } else if (!storageFailure && !options.takesFailure?.(error)) {
+      } else if (!storageFailure && !noDisplay?.told && !options.takesFailure?.(error)) {
         const failureAction = options.failureAction?.(error);
         const message = fileOpenFailure(
           error,
@@ -1852,7 +1854,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         if (failureAction) showToast(message, 'error', failureAction);
         else showToast(message, 'error');
       }
-      if (options.failureFeedback) options.failureFeedback.reported = true;
+      if (options.failureFeedback) Object.assign(options.failureFeedback, { reported: true, reason: noDisplay?.message });
       return false;
       } finally {
         releaseResourceVisit?.();
@@ -4283,6 +4285,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     let skipped = 0;
     const smallerCopies: string[] = [];
     let cancelled = false;
+    let noDisplay = false;
 
     for (const { file, handle } of openable) {
       // One Cancel ends the batch; the tabs already open stay.
@@ -4290,7 +4293,12 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       const batchOptions: BatchOpenFileOptions = {
         ...options,
         goToOpenTab: true,
-        onOpenFailure: (error) => { failures.push({ name: file.name, reason: openFailureReason(error, file.name) }); },
+        onOpenFailure: (error) => {
+          if (error instanceof PhotoDisplayRefusal) {
+            noDisplay = true;
+            if (!error.told) showToast(error.message, 'error');
+          } else failures.push({ name: file.name, reason: openFailureReason(error, file.name) });
+        },
         onCancelled: () => { cancelled = true; },
         onOpenedSmallerCopy: (name) => { smallerCopies.push(name); },
       };
@@ -4298,6 +4306,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         await openFileByMode(file, 'open', options, handle ?? undefined);
         continue;
       }
+      // No other photo would open either, and that has been said.
+      if (noDisplay) continue;
       const tabs = documentTabsRef.current;
       const isOpen = await tabShowingFile(file, handle) !== null;
       const activeTab = tabs.find((tab) => tab.id === activeDocumentTabIdRef.current);
