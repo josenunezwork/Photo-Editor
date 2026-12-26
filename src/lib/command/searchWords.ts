@@ -137,6 +137,9 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Make Shop-Ready', 'File > Make Marketplace-Ready Images', 'File > Prepare Image Sizes', 'Select > Replace Background'], [
     'ready for shop', 'ready', 'make it ready', 'white background', 'for shop', 'for my shop', 'shop', 'shop photo', 'shop photos', 'shop ready', 'for store', 'for my store', 'store', 'webshop', 'web shop', 'online shop', 'online store', 'for amazon', 'for etsy', 'for ebay', 'for shopify', 'product size',
     'product photo', 'packshot', 'listing', 'sell', 'to sell']],
+  [['Image > Screenshot'], [
+    'screenshot', 'make it presentable', 'presentable', 'mockup', 'browser frame', 'window frame', 'phone frame', 'laptop frame',
+    'redact', 'hide text', 'hide name', 'hide key', 'blur sensitive', 'magnify', 'loupe', 'step callout', 'screenshot frame']],
   [['Edit > Free Transform'], ['tilted building', 'fix tilted building', 'leaning building', 'keystone', 'walls lean', 'leaning walls', 'lean', 'leaning', 'upright', 'walls upright', 'straight walls', 'straighten walls', 'converging lines','scale', 'scale layer', 'resize layer', 'resize object', 'resize logo', 'stretch', 'warp', 'distort', 'make object smaller', 'transform layer', 'rotate layer', 'resize text']],
   [['Image > Rotate Image by Angle', 'Tool Options > Straighten'], ['rotate little', 'rotate bit', 'rotate slightly']],
   [['Tool Options > Straighten', 'Image > Rotate Image by Angle'], ['horizon', 'uneven']],

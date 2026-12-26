@@ -47,6 +47,21 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/light-lazy/LightValueRow.tsx',
     'src/ui/canvas/light-lazy/addLightCopy.ts',
   ],
+  // Image ▸ Screenshot…: detector, rim/palette/edge analysis, live-layer planner, and canvas overlay.
+  'menu-rare-screenshot': [
+    'src/lib/screenshot/screenshotDetect.ts',
+    'src/lib/screenshot/screenshotLastLook.ts',
+    'src/lib/screenshot/screenshotPatches.ts',
+    'src/lib/screenshot/screenshotPaths.ts',
+    'src/lib/screenshot/screenshotPlan.ts',
+    'src/lib/screenshot/screenshotSnap.ts',
+    'src/lib/screenshot/screenshotTypes.ts',
+    'src/lib/screenshot/screenshotWorkerClient.ts',
+    'src/ui/canvas/screenshot-lazy/ScreenshotCanvasOverlay.tsx',
+    'src/ui/canvas/screenshot-lazy/ScreenshotDialog.tsx',
+    'src/ui/canvas/screenshot-lazy/screenshotCopy.ts',
+    'src/ui/canvas/screenshot-lazy/screenshotResources.ts',
+  ],
   'menu-rare-replace-contents': [
     'src/ui/canvas/hooks/replaceContentsCutOut.ts',
     'src/ui/canvas/hooks/replaceContentsMemory.ts',
