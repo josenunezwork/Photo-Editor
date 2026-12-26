@@ -57,7 +57,7 @@ function SizeTile({ active, detail, height, label, onPick, width }: {
           style={{ height: side(height), width: side(width) }}
         />
       </span>
-      <span className={`numeric whitespace-nowrap font-medium leading-4 text-primary ${label.length > 12 ? 'text-[10px]' : label.length > 9 ? 'text-[11px]' : 'text-[12px]'}`}>{label}</span>
+      <span className={`numeric whitespace-nowrap font-medium leading-4 text-primary ${label.length > 14 ? 'text-[10px]' : label.length > 9 ? 'text-[11px]' : 'text-[12px]'}`}>{label}</span>
       <span className="numeric whitespace-nowrap text-[11px] leading-4 text-secondary">{detail}</span>
     </button>
   );
@@ -195,8 +195,8 @@ export function DocumentSizeDialog({
         {recents.length > 0 ? (
           <div className="space-y-2">
             <div className={DIALOG_SECTION_LABEL_CLASS}>Recent</div>
-            <div className="grid grid-cols-5 gap-2">
-              {recents.map((size) => (
+            <div className="grid grid-cols-4 gap-2">
+              {recents.slice(0, 4).map((size) => (
                 <SizeTile
                   active={presetMatchesSize({ ...size, label: '' }, width, height, includeDpi ? dpi : undefined)}
                   detail={`${String(size.dpi)} ppi`}

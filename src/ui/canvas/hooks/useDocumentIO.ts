@@ -4704,7 +4704,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const target = activeLayerOf(currentDocument);
 
     if (!target || target.type !== 'raster') {
-      throw new FileOpenRefusal('Select a raster layer before replacing its contents.');
+      throw new FileOpenRefusal('Select a pixel layer before replacing its contents.');
     }
 
     if (target.locked) {

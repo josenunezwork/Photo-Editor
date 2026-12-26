@@ -265,7 +265,7 @@ describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
 
     expect(palette?.rows[0]).toEqual({ action: 'Open Search Commands', shortcut: SHORTCUTS.commandPalette });
     // Still found by the words a person types, from its new section.
-    for (const query of ['command palette', 'project hub', 'keyboard shortcuts']) {
+    for (const query of ['command palette', 'project hub', 'eyedropper', 'keyboard shortcuts']) {
       expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, query).length, query).toBeGreaterThan(0);
     }
   });

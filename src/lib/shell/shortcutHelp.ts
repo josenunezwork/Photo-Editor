@@ -484,6 +484,7 @@ const SHORTCUT_SEARCH_ALIASES: Record<string, string> = {
   'export for web': EXPORT_IMAGE_COPY.title.toLowerCase(),
   'command palette': 'search commands',
   'project hub': 'projects',
+  eyedropper: 'color picker',
   'new document': 'new canvas',
   handoff: 'full editor report',
   palette: 'search commands',
