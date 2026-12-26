@@ -133,6 +133,14 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/MultiPhotoPickStage.tsx',
     'src/ui/dialogs/multiPhotoDocument.ts',
   ],
+  // File ▸ Join into a Panorama: its window, and the host of its worker.
+  'menu-rare-panorama': [
+    'src/lib/panorama/panoramaProtocol.ts',
+    'src/lib/panorama/panoramaWorkerClient.ts',
+    'src/ui/dialogs/PanoramaDialog.tsx',
+    'src/ui/dialogs/panoramaCopy.ts',
+    'src/ui/dialogs/panoramaDocument.ts',
+  ],
   // Edit ▸ Combine Group Photos: its window, and the host of its worker.
   'menu-rare-combine-group': [
     'src/lib/combineGroup/combineGroupProtocol.ts',
@@ -143,13 +151,14 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
   ],
-  // File ▸ Join into a Panorama: its window, and the host of its worker.
-  'menu-rare-panorama': [
-    'src/lib/panorama/panoramaProtocol.ts',
-    'src/lib/panorama/panoramaWorkerClient.ts',
-    'src/ui/dialogs/PanoramaDialog.tsx',
-    'src/ui/dialogs/panoramaCopy.ts',
-    'src/ui/dialogs/panoramaDocument.ts',
+  // Layer ▸ Turn into Shapes…: its window, what builds the layers, and the host of its worker, which does the drawing.
+  'menu-rare-turn-into-shapes': [
+    'src/lib/vector/shapesTracer.ts',
+    'src/lib/vector/traceTypes.ts',
+    'src/ui/dialogs/turn-into-shapes-lazy/TurnIntoShapesDialog.tsx',
+    'src/ui/dialogs/turn-into-shapes-lazy/keepShapes.ts',
+    'src/ui/dialogs/turn-into-shapes-lazy/pictureToTrace.ts',
+    'src/ui/dialogs/turn-into-shapes-lazy/turnIntoShapesCopy.ts',
   ],
   // Filter ▸ Touch Up Portrait: its window, what finds spots, shine and shade, and the layers it keeps.
   'menu-rare-touch-up-portrait': [

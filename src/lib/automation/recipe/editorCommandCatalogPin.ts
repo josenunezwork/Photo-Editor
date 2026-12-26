@@ -375,6 +375,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Layer', id: 'editor.layer.toggle-selected-layer-locks', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Lock Selected Layers' },
   { group: 'Layer', id: 'editor.layer.toggle-selected-layers', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Hide Selected Layers' },
   { group: 'Layer', id: 'editor.layer.toggle-transparency-lock', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Lock Transparent Pixels' },
+  { group: 'Layer', id: 'editor.layer.turn-into-shapes', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Turn into Shapes' },
   { group: 'Layer', id: 'editor.layer.ungroup-layer', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Ungroup Layer' },
   { group: 'Layer', id: 'editor.layer.vector-path-to-selection', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Vector Path to Selection' },
   { group: 'Layer', id: 'editor.layer.words-on-photo', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Words on Photo' },
