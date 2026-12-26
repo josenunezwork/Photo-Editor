@@ -190,7 +190,8 @@ describe('agy image call', () => {
     // No record at all: one picture, several, none, a refusal, a time-out.
     for (const body of ['reply(make());', `make('a.jpg'); make('b.jpg'); reply('');`, `reply('done');`, refused('RESOURCE_EXHAUSTED', 429), 'setInterval(() => {}, 1000);']) {
       const agy = await fakeAgy(body, false);
-      await expect(agy.run(undefined, body.startsWith('set') ? { wallMs: 300 } : {})).rejects.toMatchObject(unchecked);
+      // The time-out has to come after the program has started, also on a busy computer.
+      await expect(agy.run(undefined, body.startsWith('set') ? { wallMs: 3_000 } : {})).rejects.toMatchObject(unchecked);
       expect(await agy.calls()).toBe(1);
     }
     // The gate ran, but agy made a picture, or finished an image call, that the gate never let through; or two got through.

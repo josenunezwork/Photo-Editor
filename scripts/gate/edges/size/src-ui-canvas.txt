@@ -1,5 +1,5 @@
 2943 src/ui/canvas/agent/generalImage/generalImageCanvasHost.ts
 3000 src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts
-4939 src/ui/canvas/hooks/useDocumentIO.ts
+4822 src/ui/canvas/hooks/useDocumentIO.ts
 7813 src/ui/canvas/hooks/useCanvasInteraction.ts
 8980 src/ui/canvas/CanvasView.tsx

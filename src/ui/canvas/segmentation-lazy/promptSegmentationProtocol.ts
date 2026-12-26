@@ -5,8 +5,8 @@ import type { ThingPrint } from '@/lib/segmentation/sameThing';
 /** One point the person marked, in the pixel space of the requested output (which covers the whole encoded photo). */
 export interface PromptPoint { readonly x: number; readonly y: number }
 
-/** `click` decodes the one point; `stroke` decodes each sampled stroke point and returns their merged mask. */
-export type PromptMode = 'click' | 'stroke';
+/** `click` decodes the one point for the whole thing it lies on, `part` only for what lies right there; `stroke` decodes each sampled stroke point and returns their merged mask. */
+export type PromptMode = 'click' | 'part' | 'stroke';
 
 export interface PromptFrame { readonly width: number; readonly height: number; readonly rgba: Uint8Array }
 
@@ -43,6 +43,8 @@ export interface PromptThing {
   readonly person: boolean;
   /** 0 or 255 per pixel, at the encoded photo's size. */
   readonly alpha: Uint8Array;
+  /** What it was put together from, outlined like `alpha`: the shade and the foot of a lamp. */
+  readonly parts?: readonly Uint8Array[];
   /** The thing cut out on nothing, square, straight alpha. */
   readonly picture: { readonly size: number; readonly rgba: Uint8ClampedArray };
 }

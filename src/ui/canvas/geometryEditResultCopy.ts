@@ -50,7 +50,8 @@ export function geometryEditFailedMessage(operation: DocumentGeometryOperation):
 }
 /** Only a resample is announced: at Fit it looks unchanged. A crop, flip, rotation or new canvas shows itself, and ⌘Z undoes it. */
 
-export function geometryEditSuccessMessage(operation: DocumentGeometryOperation): string | null {
-  return operation.kind === 'scale-image' ? `${geometryEditHistoryLabel(operation)} applied.` : null;
+export function geometryEditSuccessMessage(operation: DocumentGeometryOperation, withoutDetail = false): string | null {
+  if (operation.kind !== 'scale-image') return null;
+  return `${geometryEditHistoryLabel(operation)} applied${withoutDetail ? ' without Detail, which this device can’t do at this size' : ''}.`;
 }
 export const geometryEditRendererUnavailableMessage = 'The photo display is unavailable right now. Your photo is unchanged. Try again in a moment.';

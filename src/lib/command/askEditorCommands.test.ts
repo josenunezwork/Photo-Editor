@@ -103,7 +103,7 @@ const phrases: ReadonlyArray<readonly [string, string | null]> = [
   ['noir', null], ['cooler', null], ['cinematic', null], ['vintage', null],
   ['moody', null], ['dreamy', null], ['more dramatic', null], ['soft and romantic', null],
   ['fix this', null], ['fix that', null], ['fix the photo', null], ['make this better', null],
-  ['improve it', null], ['make it look good', null],
+  ['improve it', null], ['make it look good', null], ['remove', null], ['delete', null],
   ['clean it up for my shop', null], ['clean this up for the store', null],
   ['clean this up for the listing', null], ['clean this up for the website', null],
 ];

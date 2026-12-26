@@ -38,7 +38,7 @@ export const COMBINE_GROUP_COPY = {
   areaSize: 'Area size',
   takeBack: 'Take back',
   closeSpot: 'Done with this spot',
-  outsideShot: 'Outside frame',
+  outsideShot: 'Not in shot',
   notSameSceneAll: 'These photos do not look like the same scene. Choose shots taken from the same spot.',
   leftOut: (names: readonly string[]) => (
     names.length === 1

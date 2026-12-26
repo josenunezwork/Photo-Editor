@@ -4,14 +4,14 @@ import { readPreparedProjectClassical } from '@/lib/library/projectPhotoPrepClas
 import { readProjectMethodSource } from '@/lib/automation/project/jobs/projectMethodSourceReader';
 import type { LibraryProject } from '@/lib/library/types';
 import { runCatalogueRequest, type CatalogueRequest, type CatalogueResponse } from '@/ui/projects/consistency/catalogueWorkerRequests';
-import { assessProjectSampleSubject, type ProjectSampleSubject } from './projectMethodSampleSubject';
+import { assessProjectSampleForLook, type LookSubjectRules } from './projectMethodLookSubject';
+import type { ProjectSampleSubject } from './projectMethodSampleSubject';
 
-export interface ProjectSampleSubjectRequest {
+export interface ProjectSampleSubjectRequest extends LookSubjectRules {
   readonly id: string;
   readonly projectId: string;
   readonly projectCreatedAt: number;
   readonly documents: LibraryProject['documents'];
-  readonly anchorClipped: boolean;
   readonly markSet?: BrandMarkSet | null;
 }
 
@@ -29,7 +29,7 @@ scope.onmessage = ({ data }) => {
     void runCatalogueRequest(data).then(result => scope.postMessage(result), () => scope.postMessage(null));
     return;
   }
-  const { id, documents, anchorClipped, markSet, projectId, projectCreatedAt } = data;
+  const { id, documents, anchorClipped, markSet, background, projectId, projectCreatedAt } = data;
   // No permission prompt, model port or proof is needed to summarize the original.
   void readProjectMethodSource({ documents }, id, { maxPixels: MAX_SAMPLE_SOURCE_PIXELS })
     .then(async source => {
@@ -37,7 +37,7 @@ scope.onmessage = ({ data }) => {
       const classical = witness ? await readPreparedProjectClassical(
         { id: projectId, createdAt: projectCreatedAt, documents }, id, source, witness, anchorClipped,
       ) : undefined;
-      return assessProjectSampleSubject(source, true, anchorClipped, markSet, classical);
+      return assessProjectSampleForLook(source, { anchorClipped, background }, markSet, classical);
     })
     .then(result => scope.postMessage(result), () => scope.postMessage(null));
 };

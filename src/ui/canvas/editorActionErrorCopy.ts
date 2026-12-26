@@ -1,5 +1,5 @@
 /** One sentence set for a sample that would not open, on the hub and in the editor alike. */
-export const SAMPLE_OPEN_FAILED = 'The sample could not open. Your files are unchanged. Open one of your own photos instead.';
+export const SAMPLE_OPEN_FAILED = 'The sample could not open. It needs a connection the first time. Your files are unchanged.';
 
 export const EDITOR_ACTION_ERROR_COPY = {
   inspectPixel: 'The editor could not inspect this pixel. The photo is unchanged. Try another point or reopen the inspector.',

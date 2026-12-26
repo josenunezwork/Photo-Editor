@@ -197,7 +197,7 @@ function ProjectRunDoneGlyph() {
 const LANDING_MS = 1200;
 
 /**
- * The hand-over from "being made" to the result, for a tile that watched its photo in work. The run moves past a
+ * The hand-over from "being made" to the result, for a tile that saw its photo's turn come. The run moves past a
  * photo a moment before the page has read what it made, so `landing` holds the working light through that gap (at
  * most `LANDING_MS`): the light goes straight into the turn to the After, with no dead beat between. `finished` is
  * then true for `FINISH_MS` once the result is a draft, kept or fixed. A photo the run held is not a success: its
@@ -207,15 +207,17 @@ function useRunLanding(runState: ProjectRunTileState, lookState: ProjectPhotoRes
   const [phase, setPhase] = useState<'idle' | 'landing' | 'finished'>('idle');
   const worked = useRef(false);
   const timer = useRef<number | null>(null);
-  useEffect(() => {
+  // Before the paint: a frame between the two would drop the light and flash the old caption.
+  useLayoutEffect(() => {
     const settle = (next: 'idle' | 'landing' | 'finished', ms: number | null) => {
       if (timer.current !== null) window.clearTimeout(timer.current);
       timer.current = ms === null ? null : window.setTimeout(() => { timer.current = null; worked.current = false; setPhase('idle'); }, ms);
       setPhase(next);
     };
-    if (runState === 'working') { worked.current = true; settle('idle', null); return; }
-    if (runState === 'waiting' || !worked.current) return;
-    // Only while the run is still going: a stopped run must not leave a tile saying Working.
+    // A quick photo can be done before the page ever saw it in work.
+    if (runState === 'working' || runState === 'waiting') { worked.current = true; settle('idle', null); return; }
+    if (!worked.current) return;
+    // Only while the run is still going: a stopped run must not leave a tile lit.
     if (lookState === 'none') { settle(runState === 'settled' ? 'landing' : 'idle', runState === 'settled' ? LANDING_MS : null); return; }
     worked.current = false;
     if (lookState === 'needs-check') settle('idle', null);
@@ -279,7 +281,7 @@ export function ProjectGridLookState({ state, reason, finished = false, word: sh
   </span>;
 }
 
-export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, lookState = 'none', lookStateWord, fixKind, usualChoice = false, holdReason = null, runState = 'none', finished = false, compact = false, tabIndex, onRename, children }: {
+export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, lookState = 'none', lookStateWord, fixKind, usualChoice = false, holdReason = null, runState = 'none', landing = false, finished = false, compact = false, tabIndex, onRename, children }: {
   photo: LibraryDocumentRef;
   lookState?: ProjectPhotoResolvedLookState;
   /** The state word in place of the plain one. */
@@ -291,6 +293,8 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
   holdReason?: ProjectGridHoldReason | null;
   /** Waiting and working while a look run is live, then measuring until the draft's full-size check, replace the look label. */
   runState?: ProjectTileProgressState;
+  /** True while a photo that is made still waits for its state to be read: the line stays empty for that moment. */
+  landing?: boolean;
   /** True briefly after this photo's run result lands: the look glyph is a drawn check meanwhile. */
   finished?: boolean;
   /** The first row's small tile: tighter insets, and the trailing control lies over the name's end and takes its room only while it shows. */
@@ -305,7 +309,7 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
   const cardMeta = projectPhotoCardMetaLine(photo, { hideVersion });
   const identity = projectPhotoCardTooltip(photo);
   const progress = runState !== 'none' && runState !== 'settled' ? runState : null;
-  const stateShown = progress !== null || lookState !== 'none' || lookStateWord !== undefined;
+  const stateShown = progress !== null || landing || lookState !== 'none' || lookStateWord !== undefined;
 
   return <div className={`relative flex min-w-0 items-center ${compact ? COMPACT_FOOTER_CLASS : 'mb-1 mt-2 gap-1.5 px-1.5'} ${showProductSlot ? 'h-10' : 'h-7'}`}
     data-project-doc-footer={photo.id}>
@@ -391,10 +395,11 @@ function ProjectGridTileView({
   // Only the roving tabStop tile (or one with its details panel open) participates in Tab order, so Tab enters the
   // grid directly on tabStop without walking earlier rows' footer controls or scrolling into overscan.
   const liveRunState = useProjectRunTileState(projectId, ref.id);
+  // While its result is still being read the tile stays lit, so the light hands over to the After without a gap. It no longer
+  // says Working: the strip above counts it as done.
   const { landing, finished } = useRunLanding(liveRunState, lookState);
-  // While its result is still being read the tile stays lit, so the light hands over to the After without a gap.
   // The run is over by the time drafts are measured, and the measuring waits while Review is open, so it is neither Working nor lit.
-  const runState: ProjectTileProgressState = landing ? 'working' : measuring && liveRunState === 'none' ? 'measuring' : liveRunState;
+  const runState: ProjectTileProgressState = measuring && liveRunState === 'none' ? 'measuring' : liveRunState;
   // An unsaved editor session is newer than any run result, so its preview wins and no draft is read.
   const draft = useProjectReadyDraft(projectId, ref.id, (lookState === 'ready' || lookState === 'held') && !preview);
   const holdReason = useProjectPhotoHoldReason(projectId, ref.id, lookState === 'needs-check');
@@ -524,13 +529,13 @@ function ProjectGridTileView({
         aria-label={ASK_SET_GRID_COPY.tryAgainOn(ref.title)} data-ask-set-tile-retry={ref.id} tabIndex={accessoryTabIndex}
         onClick={() => call(actions => actions.retryDraft?.(ref))}>{ASK_SET_GRID_COPY.tryAgain}</button> : null}
       {finished ? <ProjectTileFinishFlash square={square} thumbnailHeight={thumbnailHeight} /> : null}
-      {runState === 'working' ? <ProjectTileWorkingEdge photoId={ref.id} square={square} thumbnailHeight={thumbnailHeight} /> : null}
+      {runState === 'working' || landing ? <ProjectTileWorkingEdge photoId={ref.id} square={square} thumbnailHeight={thumbnailHeight} /> : null}
       {/* A fixed two-line box keeps every reasoned row the same height, which the grid's row windowing relies on;
           the full reason stays in the tooltip. A compact tile is outside the windowed grid and its caption is a short
           phrase, so its box is one line and leaves no empty line above the name. */}
       {triageReason !== undefined ? <p id={reasonId} data-project-triage-reason={ref.id} title={triageReason}
         className={(compact ? 'h-6 truncate px-0.5' : 'line-clamp-2 h-10 overflow-hidden px-1.5') + ' py-1 text-[11px] leading-4 text-secondary'}>{triageReason}</p> : null}
-      <ProjectGridTileFooter photo={ref} hideVersion={lookState === 'kept'} showProductSlot={showProductSlot} lookState={lookState} lookStateWord={lookStateWord} fixKind={fixKind} usualChoice={usualChoice} holdReason={holdReason} runState={runState} finished={finished} compact={compact}
+      <ProjectGridTileFooter photo={ref} hideVersion={lookState === 'kept'} showProductSlot={showProductSlot} lookState={lookState} lookStateWord={lookStateWord} fixKind={fixKind} usualChoice={usualChoice} holdReason={holdReason} runState={runState} landing={landing} finished={finished} compact={compact}
         tabIndex={accessoryTabIndex} onRename={working ? undefined : () => call(actions => actions.rename(ref))}>
         <Popover.Root open={detailsOpen} onOpenChange={open => call(actions => actions.detailsChange(ref, open))}>
           <Tooltip content={PROJECT_GRID_COPY.details(ref.title)} open={detailsOpen ? false : undefined} side="top">

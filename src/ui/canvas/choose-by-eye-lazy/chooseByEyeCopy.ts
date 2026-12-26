@@ -1,0 +1,21 @@
+export const CHOOSE_BY_EYE_COPY = {
+  title: 'Choose by Eye',
+  hint: 'Click the version you like better',
+  ways: {
+    darker: 'Darker', lighter: 'Lighter', cooler: 'Cooler', warmer: 'Warmer',
+    lessColor: 'Less Color', moreColor: 'More Color', softer: 'Softer', moreContrast: 'More Contrast',
+  },
+  versions: 'Versions of the photo',
+  noColor: 'This photo has no color',
+  end: 'This is as far as it goes',
+  smallerSteps: 'Smaller steps',
+  stepBack: 'Step Back',
+  reading: 'Reading the photo…',
+  now: (chosen: string) => (chosen ? `The photo now: ${chosen}` : 'The photo as it is'),
+  nothingChosen: 'Choose a version first',
+  apply: 'Apply',
+  cancel: 'Cancel',
+  unread: 'The photo could not be read. Close this window and try again.',
+  busy: 'Finish the current edit first.',
+  changed: 'The photo changed. Open Choose by Eye again.',
+} as const;
