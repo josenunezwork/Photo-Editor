@@ -12,7 +12,8 @@ import { AUTOMATION_RECIPE_SCHEMA, AUTOMATION_VARIABLES_SCHEMA, AUTOMATION_VARIA
 import { automationRecipeStats } from './recipeStats';
 import { loadCustomAutomationRecipes, persistCustomAutomationRecipes, persistCustomAutomationRecipesChecked, persistCustomAutomationRecipesResult } from './recipeStorage';
 import { AUTOMATION_PHOTO_ACTIONS } from './recipeTypes';
-import { automationRecipeWithUniqueId, parseAutomationRecipeJson, validateAutomationRecipe } from './recipeValidation';
+import { parseAutomationRecipeJson, validateAutomationRecipe } from './recipeValidation';
+import { automationRecipeWithUniqueId } from './uniqueRecipeId';
 import { automationRecipeDefaultVariables, bindAutomationRecipeParameters, parseAutomationVariablesJson, parseAutomationVariantQueueJson } from './recipeVariables';
 import type { AutomationRecipe } from './recipeTypes';
 import { AUTOMATION_EVENT_COMMANDS } from './bridge';

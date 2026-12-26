@@ -1,0 +1,6 @@
+{
+  "lane": "mb-u5-neon14a",
+  "files": ["src/lib/automation/recipe/recipeValidation.ts"],
+  "kind": "equivalent",
+  "reason": "Token and id helpers moved out unchanged, to recipeVariables.ts and uniqueRecipeId.ts. No tone, method or program code called them; the method protocol reads only parseAutomationRecipeJson, which did not change."
+}

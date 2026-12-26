@@ -3,19 +3,13 @@ import { validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidati
 import { bindAutomationRecipeParameters } from '@/lib/automation/recipe/recipeVariables';
 import type { LibraryProject } from '@/lib/library/types';
 import { getPreset, type OpPreset } from '@/engine/ops/presets';
-import {
-  assertLookPresetSnapshotCoverage,
-  captureLookPresetSnapshotV1,
-  type LookPresetSnapshotV1,
-} from '@/lib/automation/project/lookPresetSnapshots';
+import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/captureLookPresetSnapshot';
+import { assertLookPresetSnapshotCoverage, type LookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
 import { aiTreatmentReplaySafeRecipeErrors, validateAiTreatmentPortableLookSnapshots } from '@/lib/automation/project/aiTreatmentPlan';
 import { isSourceFileContentWitness, type SourceFileWitness } from '@/lib/automation/core/sourceFileWitness';
 import { assertProjectBatchActionPolicy, projectBatchActionPolicyErrors } from '@/lib/automation/project/projectBatchActionPolicy';
-import {
-  createDetachedProjectMissionScopeV1,
-  validateProjectMissionScopeV1,
-  type ProjectMissionScopeV1,
-} from '@/lib/automation/project/projectMissionScope';
+import { createDetachedProjectMissionScopeV1, type ProjectMissionScopeV1 } from '@/lib/automation/project/projectMissionScope';
+import { validateProjectMissionScopeV1 } from '@/lib/automation/project/validateProjectMissionScope';
 
 import type {
   AutomationJobPlan,
