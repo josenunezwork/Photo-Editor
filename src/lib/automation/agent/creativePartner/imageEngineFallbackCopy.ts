@@ -34,7 +34,7 @@ export const IMAGE_ENGINE_FALLBACK_COPY = Object.freeze({
   backgroundOffers: 'Here I can do a plain white or a blurred background.',
   lightingNeed: 'New light and shadows need the image engine.',
   lightingOffers: (side: ImageEngineFallbackSide | null = null) => `Here I can warm and brighten it${side ? ` from ${sideWords[side]}` : ''}.`,
-  extensionNeed: 'New photo content needs the image engine.',
+  extensionNeed: 'I can’t draw new picture around a photo.',
   extensionOffers: 'Here I can extend the canvas from the photo’s edges.',
   whiteBackground: 'White Background', blurBackground: 'Blur Background',
   whiteBackgroundWords: 'Make the background white', blurBackgroundWords: 'Blur the background',

@@ -44,7 +44,8 @@ Open the project and choose **Project options ▸ Run Automation…**.
 
 If you already made the edit without recording, choose **Save These Steps…** in History, pick the first and the last step,
 and give them a name. In a project, **Project options ▸ Apply Recorded Steps…** then repeats them. This one saves a new
-version of each photo as it runs, so try it on a few photos first. The earlier version of each photo stays.
+version of each photo as it runs, so try it on a few photos first. The earlier version of each photo stays. Recorded steps
+carry a copy of any Look they use, so they still work if that Look is later edited, deleted or moved to another device.
 
 ## Repeat it on a folder, from the command line
 

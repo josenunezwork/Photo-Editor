@@ -27,11 +27,12 @@ import { NEWER_KERNELS } from './wholeLayerFilterWorkerProtocol';
  */
 export const CORE_WHOLE_LAYER_FILTERS = {
   pixelSortImage: {
-    process: (img, p) => pixelSort(img, {
+    process: (img, p, preserveAlpha?: boolean) => pixelSort(img, {
       direction: enumParam(p, 'direction') === 'vertical' ? 'vertical' : 'horizontal',
       low: numberParam(p, 'low'),
       high: numberParam(p, 'high'),
       ascending: booleanParam(p, 'ascending'),
+      preserveAlpha,
     }),
   },
   quantizeColors: {
@@ -133,9 +134,10 @@ export const CORE_WHOLE_LAYER_FILTERS = {
     process: (img, p) => medianFilter(img, { radius: numberParam(p, 'radius') }),
   },
   pixelArtImage: {
-    process: (img, p) => pixelArt(img, {
+    process: (img, p, preserveAlpha?: boolean) => pixelArt(img, {
       targetSize: numberParam(p, 'targetSize'),
       colors: numberParam(p, 'colors'),
+      preserveAlpha,
     }),
   },
   equalizeImage: {
