@@ -33,7 +33,7 @@ import {
   type RoleReframeSpec,
   type NamedRoleQuery,
 } from '@/lib/automation/generalImage/roleProgramTypes';
-import type { LayerProgram, NormRect, PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
+import type { LayerProgram, MatteExpr, NormRect, PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { AutomationRecipe, AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
 import { AUTOMATION_MINTED_RECIPE_TAG, isAutomationMintedStepType, MAX_AUTOMATION_TEXT_FONT_SIZE, validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
 import type { RecordedHoldReasonKeyV1 } from './recordedAutomationCopy';
@@ -470,8 +470,20 @@ export interface RecordedBoxPlacementV1 {
   readonly box: RecordedPixelBoxV1;
 }
 
+/** The output that a size rule or a frame step gives a photo, and where the photo lies on it. */
+export interface RecordedFramedPhotoV1 {
+  readonly width: number;
+  readonly height: number;
+  /** The photo's top-left on the output, and its scale. */
+  readonly photo: Readonly<{ x: number; y: number; scale: number }>;
+  /** What shows past the photo's edges. */
+  readonly padding: FrameSpec['padding'];
+}
+
 export interface RecordedPhotoBindingV1 {
   readonly layerProgram: LayerProgram | null;
+  /** Absent without a frame, or when the photo's place on it is not known. */
+  readonly framed?: RecordedFramedPhotoV1;
   /** The bound document steps whose preconditions passed; null when there are none. */
   readonly recipe: AutomationRecipe | null;
   readonly placements: readonly RecordedBoxPlacementV1[];
@@ -575,24 +587,43 @@ function documentReferenceV1(of: RecordedReferenceV1, context: RecordedStepConte
   return { x: x + box.x * scale, y: y + box.y * scale, width: box.width * scale, height: box.height * scale };
 }
 
+/** A part's box on a photo of this size, to the pixel of the frame it was found on; the context's is read on a coarse grid. */
+function partBoxV1(expr: MatteExpr | undefined, atlas: PartAtlas, size: RecordedStepContextV1['size']): RecordedPixelBoxV1 | null {
+  const mask = expr && 'part' in expr ? atlas.getMask(expr, 'working') : null;
+  if (!mask) return null;
+  const { width, height } = atlas.workingSize;
+  let left = width, top = height, right = 0, bottom = 0;
+  for (let y = 0, at = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 1) {
+    if (mask[at]! < 128) continue;
+    left = Math.min(left, x);
+    right = Math.max(right, x + 1);
+    top = Math.min(top, y);
+    bottom = y + 1;
+  }
+  if (right <= left) return null;
+  const across = size.width / width, down = size.height / height;
+  return { x: left * across, y: top * down, width: (right - left) * across, height: (bottom - top) * down };
+}
+
 /**
  * Where a frame puts the source photo on its output, as the layer runner frames (`planLayerSubjectFrame`): the
- * subject's box scaled to fit inside the margin (a fraction of the short edge, or pixels; 7.5% when unset; at most 49%)
- * and centred, a scale within 1e-4 of 1 snapped to 1 with a whole-pixel shift. Null when the subject is not one part
- * that this photo has, so a part placement holds rather than guess.
+ * subject's box scaled to fit inside the margin (a fraction of the short edge, or pixels; 7.5% when unset; at most 49%),
+ * though never past `largest`, and centred, a scale within 1e-4 of 1 snapped to 1 with a whole-pixel shift. `compiled` is
+ * the same frame bound to the photo. Null when the subject is not one part that this photo has, so a part placement holds
+ * rather than guess.
  */
-function framedPhotoV1(frame: FrameSpec, context: RecordedStepContextV1): RecordedDocumentCanvasV1['photo'] {
+function framedPhotoV1(frame: FrameSpec, largest: number, compiled: LayerProgram['reframe'], { atlas, context }: RecordedPhotoFactsV1): RecordedDocumentCanvasV1['photo'] {
   // No subject frames the product, as `compileRoleProgramToLayerProgram` compiles it; the whole photo is always there.
   const expr = frame.subject ?? { role: 'subject' as const };
   const role = 'role' in expr && expr.role !== 'capability-mask' ? expr.role : null;
   const subject = role === 'full-frame' ? { x: 0, y: 0, width: context.size.width, height: context.size.height }
-    : role ? referenceBoxV1({ role }, context) : null;
+    : role ? partBoxV1(compiled?.kind === 'frame' ? compiled.subject : undefined, atlas, context.size) ?? referenceBoxV1({ role }, context) : null;
   if (!subject || !(subject.width > 0) || !(subject.height > 0)) return null;
   const shortEdge = Math.min(frame.width, frame.height);
   const margin = frame.marginPixels !== null && !(frame.marginPixels === 0 && frame.margin !== null) ? frame.marginPixels
     : frame.margin !== null ? frame.margin * shortEdge : 0.075 * shortEdge;
   const inset = Math.min(margin, 0.49 * shortEdge);
-  let scale = Math.min(Math.max(1, frame.width - 2 * inset) / subject.width, Math.max(1, frame.height - 2 * inset) / subject.height);
+  let scale = Math.min(largest, Math.max(1, frame.width - 2 * inset) / subject.width, Math.max(1, frame.height - 2 * inset) / subject.height);
   if (Math.abs(scale - 1) < 1e-4) scale = 1;
   let x = frame.width / 2 - (subject.x + subject.width / 2) * scale;
   let y = frame.height / 2 - (subject.y + subject.height / 2) * scale;
@@ -677,7 +708,9 @@ function bindDocumentStep(
   }
   if (step.type === 'resize-canvas' && binding.kind === 'relative-box') {
     const box = boxOn(binding, reference);
-    const width = Math.round(box.width), height = Math.round(box.height);
+    // Each stored edge is rounded to a thousandth: within that, it is the size as it was recorded.
+    const sized = (size: number, recorded: number, of: number) => (Math.abs(size - recorded) <= of / 1000 + 0.5 ? recorded : Math.round(size));
+    const width = sized(box.width, step.width, reference.width), height = sized(box.height, step.height, reference.height);
     if (width < 1 || height < 1 || width > ROLE_PROGRAM_LIMITS.maxDimension || height > ROLE_PROGRAM_LIMITS.maxDimension) return { reason: 'box-outside' };
     return { step: { ...step, width, height } };
   }
@@ -689,16 +722,6 @@ function documentCanvasAfterV1(canvas: RecordedDocumentCanvasV1, step: Automatio
   if (step.type !== 'resize-canvas') return canvas;
   const offset = recordedResizeOffsetV1(step, canvas);
   return { width: step.width, height: step.height, photo: canvas.photo ? { ...canvas.photo, x: canvas.photo.x + offset.x, y: canvas.photo.y + offset.y } : null };
-}
-
-function frameEnlarges(frame: FrameSpec, context: RecordedStepContextV1): boolean {
-  // `keep-size` keeps a too-small subject at its size instead of enlarging it: nothing to hold.
-  if (frame.maxEnlargement === undefined || frame.whenTooSmall === 'keep-size') return false;
-  const subject = referenceBoxV1({ role: 'subject' }, context);
-  if (!subject || subject.width <= 0 || subject.height <= 0) return false;
-  const marginPx = frame.marginPixels ?? (frame.margin ?? 0) * Math.min(frame.width, frame.height);
-  const scale = Math.min((frame.width - 2 * marginPx) / subject.width, (frame.height - 2 * marginPx) / subject.height);
-  return scale > frame.maxEnlargement + 1e-9;
 }
 
 /** Binds a compiled plan to one photo. Never calls a model; a failed precondition holds the photo. */
@@ -723,6 +746,7 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
   }
 
   let layerProgram = null as LayerProgram | null;
+  let framed = null as RecordedFramedPhotoV1 | null;
   let compiledBoxHolds = [] as readonly string[];
   if (plan.roleProgram) {
     const compileContext: RoleProgramCompileContext = { sourceSha256: photo.sourceSha256, atlas: photo.atlas, tier: photo.tier ?? 'browser-only' };
@@ -750,14 +774,20 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
       else if (isAmbiguous) fail(entry.stepId, 'part-ambiguous');
       else pass(entry.stepId);
     }
-    if (plan.reframeStepId && plan.roleProgram.reframe) {
-      const reframe = plan.roleProgram.reframe;
-      const subjectRoles = reframe.kind === 'frame' && reframe.subject ? rolesIn(reframe.subject).roles : new Set<RoleName>();
-      const missingSubject = [...subjectRoles].filter((role) => missing.has(role) || !rolePresent(context, role));
-      if (missingSubject.length > 0) fail(plan.reframeStepId, 'part-missing', named(missingSubject));
-      else if (reframe.kind === 'frame' && frameEnlarges(reframe, context)) fail(plan.reframeStepId, 'frame-enlarges');
-      else pass(plan.reframeStepId);
-    }
+    const { reframe, policies } = plan.roleProgram;
+    // A typed size has no step of its own: what stands in its way holds the photo.
+    const frameId = plan.reframeStepId ?? '*';
+    if (reframe?.kind === 'frame') {
+      // The project's own method reads the same limits: the frame's, the program's, then the most there is.
+      const maxEnlargement = reframe.maxEnlargement ?? policies.maxEnlargement ?? ROLE_PROGRAM_LIMITS.maxEnlargement;
+      const missingSubject = [...rolesIn(reframe.subject ?? { role: 'subject' }).roles].filter((role) => missing.has(role) || !rolePresent(context, role));
+      const placed = missingSubject.length > 0 ? null
+        : framedPhotoV1(reframe, (reframe.whenTooSmall ?? policies.whenTooSmall) === 'keep-size' ? maxEnlargement : Infinity, layerProgram.reframe, photo);
+      if (placed) framed = { width: reframe.width, height: reframe.height, photo: placed, padding: reframe.padding };
+      if (missingSubject.length > 0) fail(frameId, 'part-missing', named(missingSubject));
+      else if (placed && placed.scale > maxEnlargement + 1e-9) fail(frameId, 'frame-enlarges');
+      else if (plan.reframeStepId) pass(plan.reframeStepId);
+    } else if (reframe && plan.reframeStepId) pass(plan.reframeStepId);
   }
 
   // The compiled rect is the single judge of a box step: the hold check and the reported placement read the rect
@@ -832,7 +862,7 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
   // output after a frame, the new size after a resize-canvas), not on the source photo's size.
   const frame = layerProgram?.reframe && plan.roleProgram?.reframe?.kind === 'frame' ? plan.roleProgram.reframe : null;
   let canvas: RecordedDocumentCanvasV1 = frame
-    ? { width: frame.width, height: frame.height, photo: framedPhotoV1(frame, context) }
+    ? { width: frame.width, height: frame.height, photo: framed?.photo ?? null }
     : { width: context.size.width, height: context.size.height, photo: { x: 0, y: 0, scale: 1 } };
   const bound: AutomationRecipeStep[] = [];
   const isOneTextOnPart = plan.documentSteps.filter(isTextOnPartV1).length === 1;
@@ -862,5 +892,5 @@ export function bindRecordedToPhotoV1(plan: RecordedCompiledPlanV1, photo: Recor
     else for (const entry of plan.documentSteps) fail(entry.stepId, 'box-outside');
   }
 
-  return { layerProgram, recipe, placements, preconditions, held: preconditions.some((entry) => !entry.ok) };
+  return { layerProgram, ...(framed ? { framed } : {}), recipe, placements, preconditions, held: preconditions.some((entry) => !entry.ok) };
 }

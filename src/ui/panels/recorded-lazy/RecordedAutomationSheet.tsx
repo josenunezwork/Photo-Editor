@@ -427,25 +427,33 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, no
   // in the app (a file save leaves nothing in the picker's list).
   // The project modules load only once the draft is saved, so they stay off the sheet's own load path.
   const [linkedProjectId, setLinkedProjectId] = useState<string | null>(null);
-  /** Why this draft can't run on the project: then the button is not offered and the line under Saved names the step. */
-  const [runRefused, setRunRefused] = useState<string | null>(null);
   const appSaved = appSavedDraft !== null && appSavedDraft === draft;
   useEffect(() => {
-    if (!appSaved || !appSavedDraft) return;
+    if (!appSaved) return;
     let live = true;
-    void Promise.all([import('@/ui/projects/projectDocumentLinkage'), import('@/state/libraryStore'),
-      import('@/lib/automation/recorded/recordedRunRefusal')]).then(([linkage, library, run]) => {
+    void Promise.all([import('@/ui/projects/projectDocumentLinkage'), import('@/state/libraryStore')]).then(([linkage, library]) => {
       const link = linkage.getProjectDocumentLink(documentId);
       const found = link && library.useLibraryStore.getState().projects.some((entry) => entry.id === link.projectId && entry.deletedAt === undefined);
-      if (!live) return;
-      const refusal = found ? run.recordedRunRefusalV1(appSavedDraft) : null;
-      setRunRefused(refusal && RECORDED_SHEET_COPY.cannotRunOnProject + refusal.sentence);
-      setLinkedProjectId(found && link && !refusal ? link.projectId : null);
+      if (live) setLinkedProjectId(found && link ? link.projectId : null);
     }).catch(() => { if (live) setLinkedProjectId(null); });
     return () => { live = false; };
-  }, [appSaved, appSavedDraft, documentId]);
+  }, [appSaved, documentId]);
+  // Why no project could run this draft, said beside Save while the step in the way can still be changed. In Try on's
+  // chunk, which the sheet loads anyway.
+  const [runCheck, setRunCheck] = useState<Readonly<{ refusalOf: typeof import('@/lib/automation/recorded/recordedRunRefusal').recordedRunRefusalV1 }> | null>(null);
+  useEffect(() => {
+    let live = true;
+    void import('@/lib/automation/recorded/recordedRunRefusal').then((run) => { if (live) setRunCheck({ refusalOf: run.recordedRunRefusalV1 }); }).catch(() => undefined);
+    return () => { live = false; };
+  }, []);
+  const runRefused = useMemo(() => {
+    const refusal = steps.length > 0 ? runCheck?.refusalOf(draft) : null;
+    return refusal ? RECORDED_SHEET_COPY.cannotRunOnProject + refusal.sentence
+      + (refusal.blocker !== 'resizes-canvas' && refusal.step && steps.length > 1 ? RECORDED_SHEET_COPY.deleteToRun : '') : null;
+  }, [draft, runCheck, steps.length]);
+  const canRun = linkedProjectId !== null && appSaved && runCheck !== null && runRefused === null;
   const runFromSave = () => {
-    if (linkedProjectId === null || !appSaved) return;
+    if (linkedProjectId === null || !canRun) return;
     const automationId = (draft as { id: string }).id;
     onClose();
     void import('@/lib/shell/projectHub').then((hub) => {
@@ -477,15 +485,15 @@ export function RecordedAutomationSheet({ contexts, documentId, initialSteps, no
           <p className="sr-only" data-testid="recorded-save-reason">{blockedReason}</p>
         </div>
       ) : null}
-      {!blockedReason && message ? <p className="mr-auto self-center text-[11px] text-secondary" role="status">
-        <span className="block text-primary">{message}</span>
+      {!blockedReason && (message || runRefused) ? <p className="mr-auto self-center text-[11px] text-secondary" role="status">
+        {message ? <span className="block text-primary">{message}</span> : null}
         {/* Where to run it later; beside "Run on this project" that would only repeat the button. */}
-        {runRefused !== null && appSaved ? <span className="block" data-recorded-run-refused="">{runRefused}</span>
-          : savedLine?.where && !(linkedProjectId !== null && appSaved) ? <span className="block">{savedLine.where}</span> : null}
+        {runRefused !== null ? <span className="block" data-recorded-run-refused="">{runRefused}</span>
+          : savedLine?.where && !canRun ? <span className="block">{savedLine.where}</span> : null}
       </p> : null}
       <button className={DIALOG_CANCEL_BUTTON_CLASS + ' whitespace-nowrap'} disabled={steps.length === 0 || held.size > 0} onClick={saveToFile} title={blockedTitle} type="button">{RECORDED_SHEET_COPY.saveToFile}</button>
       {/* One primary: Save until this draft is saved, then running it. Editing the draft brings Save back. */}
-      {linkedProjectId !== null && appSaved ? (
+      {canRun ? (
         <button className={DIALOG_SUBMIT_BUTTON_CLASS + ' whitespace-nowrap'} data-recorded-run-on-project="" onClick={runFromSave} title={RECORDED_RUN_FROM_SAVE_COPY.hint} type="button">{RECORDED_RUN_FROM_SAVE_COPY.action}</button>
       ) : (
         <button className={DIALOG_SUBMIT_BUTTON_CLASS + ' whitespace-nowrap'} disabled={steps.length === 0 || held.size > 0} onClick={save} title={blockedTitle} type="button">{RECORDED_SHEET_COPY.save}</button>

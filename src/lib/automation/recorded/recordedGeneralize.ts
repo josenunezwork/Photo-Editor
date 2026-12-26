@@ -463,15 +463,18 @@ export function ruleCanvasFrameV1(
   resize: Readonly<{ width: number; height: number; anchor?: AutomationCanvasAnchor }>,
   context: RecordedStepContextV1,
 ): Readonly<{ kind: 'frame'; frame: Extract<RoleReframeSpec, { kind: 'frame' }> }> | Readonly<{ kind: 'box'; result: RecordedRuleResultV1 }> | null {
-  const { width: oldWidth, height: oldHeight } = context.size;
+  const { width: oldWidth, height: oldHeight } = context.sizeBefore ?? context.size;
   if (oldWidth <= 0 || oldHeight <= 0 || resize.width <= 0 || resize.height <= 0) return null;
   const [hx, hy] = ANCHOR_SHIFT[resize.anchor ?? 'center'];
   const dx = (resize.width - oldWidth) * hx, dy = (resize.height - oldHeight) * hy;
   const subject = context.roles.find((entry) => entry.role === 'subject');
   if (subject && subject.instances === 1) {
+    const product = pixelBox(subject.bbox, context.size);
+    // A recording often sees the product on the new canvas, where it has already moved.
+    const isMoved = context.size.width === resize.width && context.size.height === resize.height;
     const short = Math.min(resize.width, resize.height);
-    const left = subject.bbox.x0 * oldWidth + dx, right = resize.width - (subject.bbox.x1 * oldWidth + dx);
-    const top = subject.bbox.y0 * oldHeight + dy, bottom = resize.height - (subject.bbox.y1 * oldHeight + dy);
+    const left = product.x + (isMoved ? 0 : dx), right = resize.width - left - product.width;
+    const top = product.y + (isMoved ? 0 : dy), bottom = resize.height - top - product.height;
     const tolerance = RECORDED_GENERALIZE_THRESHOLDS.marginTolerance * short;
     const margin = round3(Math.min(left, right, top, bottom) / short);
     if (left >= 0 && top >= 0 && right >= 0 && bottom >= 0

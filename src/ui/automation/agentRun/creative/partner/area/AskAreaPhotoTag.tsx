@@ -9,6 +9,7 @@ import { AskAreaCrossGlyph } from './AskAreaChip';
 import { askAreaMarkCoverage } from './askAreaClickedPart';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import { useAskAreaShownMask } from './askAreaHideCover';
+import { cutOutMarked, layerOnPhoto, putBehindMarked } from './askAreaLayerJobs';
 import { setAskAreaLinked, useAskAreaLinked, useAskAreaLinkSection } from './askAreaLink';
 import {
   ASK_AREA_CONTEXT_EVENT,
@@ -30,7 +31,7 @@ import { MOTION_MS } from '@/ui/primitives/motion';
 /** Local copy of the motion tokens this file uses, until the shared module lands. */
 const MO = { swap: MOTION_MS.swap, markLanded: 120, rise: 4 } as const;
 /** The pill's width before it has been measured (the words are fixed, so the first guess is close). */
-const PILL_WIDTH_GUESS = 240;
+const PILL_WIDTH_GUESS = 340;
 
 function focusAskComposer(): void {
   document.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer="true"]')?.focus({ preventScroll: true });
@@ -74,7 +75,7 @@ export interface AskAreaPhotoTagProps {
 
 /**
  * The mark's small menu on the photo: a pill seated on the mark's top edge that says what can be done there (Remove
- * object, More), then the brush that adds to or takes away from the mark, then Clear. While that brush is
+ * object, Recolor, Blur, Cut Out, More), then the brush that adds to or takes away from the mark, then Clear. While that brush is
  * on, the pill shows its one-line hint instead of the jobs. It is a child of `#canvas-workspace` beside the overlay's
  * section and exists only while that section draws the mark. Hovering or focusing it lights the composer chip, and
  * the chip lights it and the outline (`askAreaLink`). While mounted it also answers a right-click on the photo
@@ -96,6 +97,8 @@ export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid }:
   const pillRef = useRef<HTMLDivElement | null>(null);
   const [pillWidth, setPillWidth] = useState(PILL_WIDTH_GUESS);
   const [entered, setEntered] = useState(false);
+  /** The job on the layers that is under way: it reads the outline up close first. */
+  const [busy, setBusy] = useState<'cut-out' | 'put-behind' | null>(null);
 
   const width = openDocument?.width ?? 0;
   const height = openDocument?.height ?? 0;
@@ -118,7 +121,7 @@ export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid }:
     const measured = pillRef.current?.offsetWidth ?? 0;
     if (shown && measured > 0 && measured !== pillWidth) setPillWidth(measured);
     // Everything that changes what the pill holds, and so how wide it is.
-  }, [pillWidth, shown, brushing, mask, context, provided, onJob, onMore, removePaid]);
+  }, [pillWidth, shown, brushing, mask, context, openDocument, provided, onJob, onMore, removePaid]);
 
   // A chip or tag that goes away under the pointer never sends its leave: the link is dropped with the area.
   const hasArea = area.hasArea;
@@ -161,10 +164,20 @@ export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid }:
   const chooseJob = onJob ?? provided?.onJob;
   const chooseMore = onMore ?? provided?.onMore;
   const pickLayers = context !== null && context.mask === liveMask ? context.request : null;
-  const rows = brushing ? [] : askAreaMenuRows({ coverage: askAreaMarkCoverage(mask), layersUnderPointer: pickLayers?.layerIds.length ?? 0 })
+  const onPhoto = brushing || !liveMask ? null : layerOnPhoto(openDocument, liveMask);
+  const rows = brushing ? [] : askAreaMenuRows({ coverage: askAreaMarkCoverage(mask), layersUnderPointer: pickLayers?.layerIds.length ?? 0, somethingOnPhoto: onPhoto !== null })
     // A job or More with nobody to hand it to is not offered.
     .filter(row => row.kind === 'job' ? chooseJob !== undefined : row.kind === 'more' ? chooseMore !== undefined : true);
-  const act = (run: () => void) => () => { if (!disabled) run(); };
+  // While one job is under way the others are grey, so the pressed one stands out as the one at work.
+  const off = disabled || busy !== null || undefined;
+  const act = (run: () => void) => () => { if (!off) run(); };
+  const onLayers = (job: 'cut-out' | 'put-behind') => act(() => {
+    const marked = area.source === 'selection' ? openDocument.selection : area.featheredMask;
+    const doing = job === 'cut-out' ? marked && cutOutMarked(marked) : onPhoto && liveMask && putBehindMarked(onPhoto, liveMask);
+    if (!doing) return;
+    setBusy(job);
+    void doing.then((done) => { setBusy(null); if (done) focusAskComposer(); });
+  });
   const armBrush = (sign: AskAreaBrushSign) => act(() => {
     if (brushing && brushSign === sign) {
       setAskAreaToolMode('idle');
@@ -180,7 +193,7 @@ export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid }:
       aria-label={sign === 'add' ? ASK_AREA_COPY.menuBrushAdd : ASK_AREA_COPY.menuBrushTakeAway}
       title={sign === 'add' ? ASK_AREA_COPY.menuBrushAdd : ASK_AREA_COPY.menuBrushTakeAway}
       aria-pressed={brushing && brushSign === sign}
-      aria-disabled={disabled || undefined}
+      aria-disabled={off}
       className={ICON}
       onClick={armBrush(sign)}
     >
@@ -238,21 +251,35 @@ export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid }:
           {rows.map((row) => {
             if (row.kind === 'mark-less') {
               return (
-                <button key="mark-less" type="button" data-ask-area-tag-row="mark-less" title={ASK_AREA_COPY.menuMarkLessTooltip} aria-disabled={disabled || undefined} className={ITEM} onClick={armBrush('take-away')}>
+                <button key="mark-less" type="button" data-ask-area-tag-row="mark-less" title={ASK_AREA_COPY.menuMarkLessTooltip} aria-disabled={off} className={ITEM} onClick={armBrush('take-away')}>
                   {ASK_AREA_COPY.menuMarkLess}
                 </button>
               );
             }
             if (row.kind === 'more') {
               return (
-                <button key="more" type="button" data-ask-area-tag-row="more" aria-label={ASK_AREA_COPY.menuMoreLabel} aria-disabled={disabled || undefined} className={ITEM} onClick={act(() => chooseMore?.())}>
+                <button key="more" type="button" data-ask-area-tag-row="more" aria-label={ASK_AREA_COPY.menuMoreLabel} aria-disabled={off} className={ITEM} onClick={act(() => chooseMore?.())}>
                   {ASK_AREA_COPY.menuMore}<span aria-hidden="true" className="ml-0.5 text-secondary">›</span>
+                </button>
+              );
+            }
+            if (row.kind === 'cut-out') {
+              return (
+                <button key="cut-out" type="button" data-ask-area-tag-row="cut-out" title={ASK_AREA_COPY.menuCutOutTooltip} aria-busy={busy === 'cut-out' || undefined} aria-disabled={off} className={ITEM} onClick={onLayers('cut-out')}>
+                  {ASK_AREA_COPY.menuCutOut}
+                </button>
+              );
+            }
+            if (row.kind === 'put-behind') {
+              return (
+                <button key="put-behind" type="button" data-ask-area-tag-row="put-behind" title={onPhoto ? ASK_AREA_COPY.menuPutBehindTooltip(onPhoto.name) : undefined} aria-busy={busy === 'put-behind' || undefined} aria-disabled={off} className={ITEM} onClick={onLayers('put-behind')}>
+                  {ASK_AREA_COPY.menuPutBehind}
                 </button>
               );
             }
             if (row.kind === 'pick-layer') {
               return (
-                <button key="pick-layer" type="button" data-ask-area-tag-row="pick-layer" aria-disabled={disabled || undefined} className={`${ITEM} text-secondary`}
+                <button key="pick-layer" type="button" data-ask-area-tag-row="pick-layer" aria-disabled={off} className={`${ITEM} text-secondary`}
                   onClick={act(() => { setAskAreaMenuContext(null); pickLayers?.pickLayer(); })}>
                   {ASK_AREA_COPY.menuPickLayer}
                 </button>
@@ -260,7 +287,7 @@ export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid }:
             }
             const paid = row.job.paid === true && (removePaid ?? provided?.removePaid === true);
             return (
-              <button key={row.job.id} type="button" data-ask-area-tag-row={row.job.id} title={paid ? ASK_AREA_COPY.menuPaidTooltip : undefined} aria-disabled={disabled || undefined} className={ITEM}
+              <button key={row.job.id} type="button" data-ask-area-tag-row={row.job.id} title={paid ? ASK_AREA_COPY.menuPaidTooltip : undefined} aria-disabled={off} className={ITEM}
                 onClick={act(() => chooseJob?.(row.job))}>
                 {row.job.label}
                 {paid ? <span aria-hidden="true" data-ask-area-tag-paid="true" className="ml-1 rounded-full border border-border px-1.5 text-[11px] leading-3 text-secondary">{ASK_AREA_COPY.menuPaid}</span> : null}
@@ -275,7 +302,7 @@ export function AskAreaPhotoTag({ disabled = false, onJob, onMore, removePaid }:
             data-ask-area-tag-remove="true"
             aria-label={ASK_AREA_COPY.removeArea}
             title={ASK_AREA_COPY.removeAreaTooltip}
-            aria-disabled={disabled || undefined}
+            aria-disabled={off}
             className={ICON}
             onClick={act(() => { clearAskMarkedArea(openDocument); focusAskComposer(); })}
           >

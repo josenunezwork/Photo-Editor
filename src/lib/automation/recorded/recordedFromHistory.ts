@@ -33,7 +33,7 @@ import { RECORDED_HOLD_REASON_COPY } from './recordedAutomationCopy';
 import { RECORDED_AUTOMATION_LIMITS, type RecordedStepProducerV1, type RecordedStepV1 } from './recordedAutomationTypes';
 import { recordedNeedsEditorRendererV1 } from './recordedCompile';
 import { sayRecordedCropV1 } from './recordedCrop';
-import { generalizeKeptLayerProgramStepsV1, generalizeRecordedV1, sayRoleLayerV1, type RecordedStepContextsV1 } from './recordedGeneralize';
+import { generalizeKeptLayerProgramStepsV1, generalizeRecordedV1, recordedResizeOffsetV1, sayRoleLayerV1, type RecordedStepContextsV1 } from './recordedGeneralize';
 
 export interface RecordedFromHistoryOptionsV1 {
   /** The photo as it is when recording stops; without it a look is judged as its last tuning left it. */
@@ -52,6 +52,8 @@ export interface RecordedFromHistoryResultV1 {
   /** True when the range held more steps than an automation may carry; the rest were left out. */
   readonly truncated: boolean;
 }
+
+type Size = Readonly<{ width: number; height: number }>;
 
 const CANNOT_REPEAT = RECORDED_HOLD_REASON_COPY['cannot-repeat'];
 
@@ -191,6 +193,18 @@ export function recordedFromHistoryV1(
   const restyled = new Map<string, readonly string[]>();
   let counter = 0;
   const nextId = (): string => 's' + (++counter).toString();
+  /** A canvas set on a photo of size `was`. One that only cuts into the photo is a crop, and repeats as one. */
+  const canvasStep = (step: Extract<AutomationRecipeStep, { type: 'resize-canvas' }>, was: Size, from: RecordedStepV1['from']): RecordedStepV1 => {
+    const id = nextId(), of = { width: was.width, height: was.height };
+    if (step.width <= of.width && step.height <= of.height) {
+      const { x, y } = recordedResizeOffsetV1(step, of), literal = { x: 0 - x, y: 0 - y, width: step.width, height: step.height, of };
+      return { id, say: sayRecordedCropV1(literal), from, kind: 'crop', literal, binding: { kind: 'literal' }, status: 'decided' };
+    }
+    const own = contexts.get(from.historyIndex);
+    if (own) stepContexts.set(from.historyIndex, { ...own, sizeBefore: of });
+    return documentStepOk(step) ? { id, say: historyStepSay(step), from, kind: 'document', literal: step, binding: { kind: 'literal' }, status: 'decided' }
+      : cannotRepeat(id, from.historyIndex, from.producer);
+  };
 
   commands.forEach((command, offset) => {
     const minted = readHistoryRecipeMintWitnessV1(command.recipeMintWitness, command);
@@ -236,6 +250,11 @@ export function recordedFromHistoryV1(
         steps.splice(cropped < 0 ? steps.length : cropped, 0, made);
         return;
       }
+      const was = step.type === 'resize-canvas' && readHistoryRecipeMintTransitionV1(command.recipeMintWitness, command)?.before;
+      if (was) {
+        steps.push(canvasStep(step, was, { historyIndex, producer }));
+        return;
+      }
       const id = nextId();
       if (step.type === 'minted-layer-property') restyled.set(id, restyledLayerIdsV1(command));
       steps.push(documentStepOk(step)
@@ -255,11 +274,8 @@ export function recordedFromHistoryV1(
         // Folded into the next adjustment through its before-document's selection.
         return;
       case 'resize-canvas': {
-        const step: AutomationRecipeStep = { type: 'resize-canvas', width: payload.width, height: payload.height, anchor: payload.anchor };
-        const id = nextId();
-        steps.push(documentStepOk(step)
-          ? { id, say: 'Resize the canvas', from: { historyIndex, producer }, kind: 'document', literal: step, binding: { kind: 'literal' }, status: 'decided' }
-          : cannotRepeat(id, historyIndex, producer));
+        const { of, width, height, anchor } = payload;
+        steps.push(canvasStep({ type: 'resize-canvas', width, height, anchor }, of, { historyIndex, producer }));
         return;
       }
       case 'crop': {

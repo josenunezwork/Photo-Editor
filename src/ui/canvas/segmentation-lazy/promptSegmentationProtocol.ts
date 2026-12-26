@@ -76,8 +76,8 @@ export type PromptSegmentationRequest =
   | { readonly kind: 'decode'; readonly id: number; readonly sampleKey: string; readonly points: readonly PromptPoint[]; readonly mode: PromptMode; readonly output: { readonly width: number; readonly height: number }; readonly source?: boolean }
   /** Reads the outline of `mask` (0/255, the whole encoded photo at its own size) again up close; `points` are in its pixels. */
   | { readonly kind: 'refine'; readonly id: number; readonly sampleKey: string; readonly mask: { readonly width: number; readonly height: number; readonly alpha: Uint8Array }; readonly points: readonly PromptPoint[]; readonly source?: boolean }
-  /** Looks for the things the encoded photo shows. A cancelled look goes on where it stopped when asked again. */
-  | { readonly kind: 'things'; readonly id: number; readonly wasmUrl: string; readonly sampleKey: string }
+  /** Looks for the things the encoded photo shows, `words` being where words stand on it. A cancelled look goes on where it stopped when asked again. */
+  | { readonly kind: 'things'; readonly id: number; readonly wasmUrl: string; readonly sampleKey: string; readonly words: readonly PromptThing['box'][] }
   /** The answer to a `source-request` of decode or refine `id`: the photo at most `maxEdge` on its long edge, or null. */
   | { readonly kind: 'source'; readonly id: number; readonly frame: PromptFrame | null }
   /** Aborts request `id` only; the worker, its compiled models and the resident photo stay. */
