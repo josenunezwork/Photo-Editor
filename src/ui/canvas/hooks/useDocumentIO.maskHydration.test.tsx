@@ -156,6 +156,27 @@ describe('persisted mask hydration entry points', () => {
     expect(f.uploadMaskData).not.toHaveBeenCalled();
   });
 
+  it('opens a project whose group mask kept the size its canvas had before Make Shop-Ready cut it', async () => {
+    const f = fixture();
+    const photo = { ...createRasterLayer({ id: 'photo', name: 'Photo', width: 5, height: 4 }), offset: { x: -1, y: -1 } };
+    const group = createGroupLayer({ id: 'group', name: 'Look', width, height, hasMask: true });
+    mocks.parseNative.mockResolvedValueOnce({
+      document: createDocument({ id: 'document', name: 'Cut', width, height, layers: [photo, group], activeLayerId: photo.id }),
+      manifest: { layers: [{ id: 'photo', rasterAsset: 'image' }, { id: 'group', maskAsset: 'mask' }], document: { selection: null } },
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+    });
+    // Each pixel holds its own number, so the cut shows which ones were kept.
+    mocks.decodeMask.mockResolvedValueOnce({ width: 5, height: 4, data: Uint8ClampedArray.from({ length: 80 }, (_, index) => Math.floor(index / 4)) });
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 5, height: 4, close: vi.fn() }));
+    const ports = lifecyclePorts(f);
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    await result.current.openProject(inputFile('cut.gimpshop'), { announce: false, rememberRecent: false });
+
+    expect(f.uploadMaskDataTopDown).toHaveBeenCalledExactlyOnceWith('group', width, height, Float32Array.from([6, 7, 8, 11, 12, 13], (value) => value / 255));
+    expect(vi.mocked(ports.showToast).mock.calls.map(([text]) => text)).toEqual(['The mask on “Look” didn’t fit the canvas. It was put back in place, so check it.']);
+  });
+
   it('passes the Library snapshot mask through the canonical upload', async () => {
     const f = fixture();
     mocks.loadProjectDocuments.mockResolvedValue({
