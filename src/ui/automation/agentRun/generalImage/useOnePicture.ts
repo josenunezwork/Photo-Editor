@@ -23,7 +23,7 @@ export interface OnePicture {
   /** Why the only way is closed: another photo goes along, or this engine cannot ask Google for a picture now. */
   readonly closed: 'other-photo' | 'no-picture' | null;
   /** Why nothing can go. The card says it in place of the price and the button, and nothing starts. */
-  readonly none: 'small' | 'long' | 'long-scene' | 'long-mark' | 'see-through' | 'see-through-mark' | null;
+  readonly none: 'small' | 'long' | 'long-scene' | 'long-mark' | 'see-through' | 'see-through-mark' | 'unmarked' | null;
   /** For one of these two reasons there is no Send, so the next words from Ask's box put the card away. Never the one over a picture that waits. */
   readonly withoutSend: boolean;
   /** No picture size takes a photo this long, so the part around the mark goes and there is nothing to choose. */
@@ -95,13 +95,16 @@ export function useOnePicture({ goal, document, area, shown, worker, imageServic
   // In a part of the photo another background comes where the mark is, like any new thing.
   const markSays = meant === 'background' && share === 'marked-part' ? 'put-here' : meant;
   const closed = !onlyWay || offered ? null : otherWork ? 'other-photo' : 'no-picture', another = offered && openOver !== null && openOver === waiting;
+  const byMark = removesWhatIsMarked(goal);
   const none = misfit === 'small' ? 'small'
     : misfit === 'long' && !partOnly ? meant === 'new-scene' ? 'long-scene' : 'long'
       : misfit === 'long' && tooLarge ? 'long-mark'
-        : white ? area.hasArea ? 'see-through-mark' : 'see-through' : null;
+        : white ? area.hasArea ? 'see-through-mark' : 'see-through'
+          // Asked for "remove this" with nothing marked, a picture would be paid for a guess.
+          : byMark && !area.hasArea ? 'unmarked' : null;
   return {
     offered,
-    instead: onlyWay ? null : area.hasArea && removesWhatIsMarked(goal) ? 'fill' : 'plan',
+    instead: onlyWay ? null : area.hasArea && byMark ? 'fill' : 'plan',
     closed,
     none,
     withoutSend: closed !== null || (offered && none !== null && !another),

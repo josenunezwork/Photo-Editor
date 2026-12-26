@@ -14,6 +14,8 @@ import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { createTestHost, makeRichPhoto } from '@/test/canonicalRegionKeepCase';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
+import { getAskAreaRawState, setAskAreaToolMode } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { ASK_THREAD_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { ONE_PICTURE_COPY } from './onePictureCopy';
 import { onePictureCapture, onePictureCaptured, onePictureLaunch, onePictureMoved } from './onePictureLaunch';
@@ -177,6 +179,21 @@ it('offers no picture for a cut-out where white would stand beside what goes or 
   }
   // A thin see-through rim makes no cut-out.
   expect(await offeredFor(WORDS['take-out'], openPhoto(WIDTH, HEIGHT, 0.01).document)).toMatchObject({ offered: true, none: null });
+});
+
+// "Remove" is what Ask's own idea "Remove something…" leaves in the box.
+it('asks for a mark where only a mark says what goes, and offers the picture once it is there', async () => {
+  const { document } = openPhoto(WIDTH, HEIGHT);
+  for (const words of ['Remove', 'remove something', 'remove this', 'take it out', 'get rid of these things']) {
+    expectNothingToSend(await offeredFor(words, document), document, 'unmarked');
+    expect(await offeredFor(words, document, mark(document, 0.1, 0.5, 0.5)), words).toMatchObject({ offered: true, none: null, markSays: 'take-out', instead: 'fill' });
+  }
+  expect(await offeredFor('remove this lamp', document)).toMatchObject({ offered: true, none: null });
+  showCard(await offeredFor('Remove', document));
+  setAskAreaToolMode('idle');
+  fireEvent.click(screen.getByRole('button', { name: ASK_THREAD_COPY.point }));
+  expect(getAskAreaRawState().toolMode).toBe('point');
+  setAskAreaToolMode('idle');
 });
 
 it('adds room to a mark only once', () => {

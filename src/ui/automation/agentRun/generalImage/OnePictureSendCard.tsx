@@ -4,7 +4,8 @@ import { DIRECT_PICTURE_WHOLE_PHOTO, directPicturePressCovers, type DirectPictur
 import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY as PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
-import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { setAskAreaToolMode } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS, ASK_THREAD_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { generalImageMoney } from './generalImageMoney';
 import { GENERAL_IMAGE_SEND_CARD_COPY as CARD_COPY } from './generalImageSendCardCopy';
@@ -103,7 +104,9 @@ export function OnePictureSendCard({ picture, worker, photoUrl, areaOverlayUrl, 
     <div data-ask-pill-avoid="true" className="grid gap-1">
       {offers ? <SendCardButton label={press === 'send' ? COPY.send[picture.share] : COPY.sendWhole} disabled={tooLow || blockedReason !== null}
         waitFor={sending ? CARD_COPY.sending : connecting ? CARD_COPY.connecting : picture.finding ? COPY.finding : null}
-        onPress={() => { holdFocus(); onSend(directPicturePressed(press)); }} /> : null}
+        onPress={() => { holdFocus(); onSend(directPicturePressed(press)); }} />
+        // The one step that is missing; with something marked the same card offers its picture.
+        : picture.none === 'unmarked' ? <button type="button" data-one-picture-mark="true" className={`${ASK_PRIMARY_CLASS} w-full`} onClick={() => setAskAreaToolMode('point')}>{ASK_THREAD_COPY.point}</button> : null}
       {quiet === null ? null : <button type="button" data-one-picture-instead={quiet} disabled={sending}
         onClick={quiet === 'back' ? () => { holdFocus(); onBack(); } : quiet === 'fill' ? onFillHere : picture.planInstead}
         className="btn btn-ghost focus-ring ask-focus-ring mo-press justify-self-center rounded px-2 py-1 text-[12px] font-medium leading-4 text-secondary hover:bg-button-fill hover:text-primary">{quiet === 'back' ? COPY.back : COPY.instead[quiet]}</button>}

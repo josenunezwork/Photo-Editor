@@ -94,8 +94,11 @@ const TAKES_OUT = [
   /^(?:wipe|brush|sweep|wash|peel|scrape|rub|scrub|pull|pick)\s+\S.*\s(?:off|away|out|from|up)\b/u,
   new RegExp(`^without ${THE} \\S+`, 'u'),
 ];
-/** "Remove this": nothing but a mark says what is meant, and it may be anything, a person as well as a crumb. */
-const THIS_ONE = /^(?:remove|erase|delete|get rid of|wipe out|take (?:out|away|off)|clear) (?:this|that|it|these|those|them)(?: one| ones| thing| things)?(?: (?:out|away|off))?$|^(?:take|get) (?:this|that|it|these|those|them) (?:out|away|off)$/u;
+/**
+ * "Remove this": nothing but a mark says what is meant, and it may be anything, a person as well as a crumb. So it is with
+ * the verb alone, which is all that Ask's idea "Remove something…" leaves in the box.
+ */
+const THIS_ONE = /^(?:remove|erase|delete|clear)$|^(?:remove|erase|delete|get rid of|wipe out|take (?:out|away|off)|clear) (?:(?:this|that|it|these|those|them)(?: one| ones| thing| things)?|something)(?: (?:out|away|off|here))?$|^(?:take|get) (?:this|that|it|these|those|them|something) (?:out|away|off)$/u;
 const takesOut = (asked: string) => isRemovalRequest(asked) || THIS_ONE.test(asked) || TAKES_OUT.some(pattern => pattern.test(asked));
 
 /** Whether the words leave it to the person's mark to say what goes. */

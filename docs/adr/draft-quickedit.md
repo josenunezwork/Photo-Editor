@@ -48,7 +48,8 @@ photo and the person's own words, to `gemini-nano-banana-3`, with no planner bef
   made all of the picture lighter or darker along with it, that is taken back out. "Make this blue": the picture changes only
   where it is marked. A change may pass such a mark by 3.5% of the photo's long side if it then stays whole; otherwise it is
   cut at the mark, and Ask says so. A new scene takes no mark. Nor does "make the background a beach" when the whole photo
-  goes: it means all of the background, the card says so, and the marked place is not sent.
+  goes: it means all of the background, the card says so, and the marked place is not sent. "Remove this" with nothing marked
+  would pay for a guess, so the card has no Send then and asks for a click on the photo.
 - **A marked thing may be small, and it may move.** Whatever changed at the mark counts, a crumb as well. For "move this lamp
   to the left" the new place is shown with the old one. For "put this mug by a lake" the mark only says which thing is meant,
   and where a good part of the photo became that place, all that changed is shown. Where a change of about the same size lies

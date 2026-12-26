@@ -102,7 +102,7 @@ describe('words over a picture that waits for Keep', () => {
   it.each([
     ['discard', ['get rid of it', 'throw it away', "don't keep it", 'delete this picture', 'remove this picture', 'no', 'go back', 'never mind']],
     ['neither', ['I hate it', "I don't like it", 'you removed the wrong lamp', 'stop', 'wait', 'how much was that?', 'what did you change?', "it's too dark", 'too dark', 'the lamp is still there', 'nothing changed', 'that looks fake', 'put the lamp back',
-      'remove this', 'remove the picture', 'fix it', 'make it better', 'like it was before', 'show me the original', 'delete this layer', 'thanks', 'hmm',
+      'remove this', 'Remove', 'remove something', 'remove the picture', 'fix it', 'make it better', 'like it was before', 'show me the original', 'delete this layer', 'thanks', 'hmm',
       'again but brighter', 'not like that', 'no, the lamp instead', 'try it again with a vase']],
   ] as const)('never keeps a picture for words that turn it down, ask about it or are no edit: %s', (read, sentences) => {
     expect(sentences.filter(words => readAskPictureWords(words) !== read)).toEqual([]);

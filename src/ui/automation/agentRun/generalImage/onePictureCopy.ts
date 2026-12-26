@@ -23,6 +23,7 @@ export const ONE_PICTURE_COPY = Object.freeze({
     'long-mark': 'This photo is too long and narrow to go to Google whole, and so is the part around your mark. Mark a smaller part.',
     'see-through': 'Parts of this photo are see-through, and a picture from Google never is, so white could show there. Mark the place to change: well inside the thing itself it works.',
     'see-through-mark': 'Your mark is at a see-through part of this photo. A picture from Google is never see-through, so white would show there.',
+    unmarked: 'Google can’t tell which part you mean yet. Click it on the photo, or brush over it.',
   } satisfies Record<NonNullable<OnePicture['none']>, string>,
   finding: 'Finding what you marked…',
   /** The press was for the photo as it was then. */
