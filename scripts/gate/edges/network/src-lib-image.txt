@@ -1,3 +1,4 @@
 src/lib/image/iccTransformWasm.ts | fetch | own-files | Loads this app's colour converter.
 src/lib/image/libheifWasm.ts | fetch | own-files | Loads this app's HEIC decoder.
 src/lib/image/rawImageDecode.ts | fetch | own-files | Loads this app's camera RAW decoder.
+src/lib/image/sampleFile.ts | fetch | own-files | Loads this app's own sample photos.
