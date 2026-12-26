@@ -1,5 +1,7 @@
 import { layerContentCorners, textLayerFrameCorners } from '@/lib/layer/layerContentBounds';
 import { layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
+import { readyShapesRuntime, type ReadyShapeGrip } from '@/lib/vector/readyShapeRuntime';
+import { hitCornerGrip } from '@/lib/vector/rectCorners';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { ToolId } from '@/model/toolRegistry';
@@ -25,6 +27,9 @@ export interface FrameMarks {
   readonly sides: readonly number[];
   /** The mark in the middle that moves the shape. */
   readonly middle: boolean;
+  /** Editable handles of a ready shape in hand, projected to document space. */
+  readonly shapeGrips?: readonly ReadyShapeGrip[];
+  readonly layerId?: string;
 }
 
 const ALL_SIDES = [0, 1, 2, 3] as const;
@@ -53,10 +58,15 @@ export function madeFrame(document: EditorDocument | null, activeTool: ToolId, s
   const corners = layerContentCorners(layer);
   const across = sideLength(corners, 0) * zoom, down = sideLength(corners, 1) * zoom;
   const thin = Math.min(across, down) < THIN_PX && Math.max(across, down) >= THIN_PX * 2;
+  const shapeGrips = layer.vector?.shapes.length === 1 && layer.vector.shapes[0]!.ready
+    ? readyShapesRuntime()?.grips(layer, layer.vector, zoom) ?? [] : [];
   return {
     corners, layer,
-    marks: thin ? { corners: false, sides: across < down ? [0, 2] : [1, 3], middle: false }
-      : { corners: true, sides: ALL_SIDES, middle: Math.min(across, down) >= SMALL_PX },
+    marks: {
+      ...(thin ? { corners: false, sides: across < down ? [0, 2] : [1, 3], middle: false }
+        : { corners: true, sides: ALL_SIDES, middle: Math.min(across, down) >= SMALL_PX }),
+      ...(shapeGrips.length > 0 ? { shapeGrips, layerId: layer.id } : {}),
+    },
   };
 }
 
@@ -68,6 +78,8 @@ export function framedLayer({ activeEditTarget, activeTool, document, quickMaskA
 
 /** What a press here takes hold of; null leaves the press to the tool, which draws or types. */
 export function hitMadeFrame({ corners, layer, marks }: MadeFrame, point: LocalPoint, zoom: number, altKey: boolean): TransformHandle | null {
+  // Ready-shape handles win over the frame so hoveredHandle lights them up and useMadeFrame grabs them first.
+  if (marks.shapeGrips && hitCornerGrip(marks.shapeGrips, point, 7 / zoom)) return null;
   const hit = hitTransformHandle(corners, point, zoom);
   if (hit.kind === 'rotate') {
     const turns = transformRotateHandles(corners, zoom);

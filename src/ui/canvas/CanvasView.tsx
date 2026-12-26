@@ -213,7 +213,7 @@ import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCo
 import { penCloseCue, penDraftToVectorPath, penNextSegment } from '@/lib/shell/penDraft';
 import { flattenVectorPath } from '@/lib/vector/vector';
 import { sameAnchorRef } from '@/lib/vector/vectorPathEdit';
-import { shapePathFromRect } from '@/model/VectorContent';
+import { draftShapePath as shapePathFromRect } from './geometry/rectTransform';
 import { rectCornerGrips, roundedRectOf } from '@/lib/vector/rectCorners';
 import { nextShapeColors } from '@/lib/vector/nextShapePaint';
 import { paintDraftShape } from './overlay/draftShapePainter';

@@ -1,5 +1,6 @@
 import { layerContentCorners } from '@/lib/layer/layerContentBounds';
 import { layerSetFrame, layerSetTarget } from '@/lib/layer/layerSetTransform';
+import { readyShapesRuntime } from '@/lib/vector/readyShapeRuntime';
 import { hitTestProjectedVectorAnchors, projectVectorAnchors } from '@/lib/vector/vectorPathProjection';
 import { hitCornerGrip, rectCornerGrips } from '@/lib/vector/rectCorners';
 import type { VectorAnchorRef, VectorHandleKind } from '@/lib/vector/vectorPathEdit';
@@ -50,6 +51,14 @@ export function hoveredHandle({ activeTool, document, interaction, point, select
     return grip && grip !== 'move' ? { kind: 'crop', grip } : null;
   }
   if (interaction) return null;
+  if (activeTool === 'shape') {
+    if ((selectedLayerIds?.length ?? 0) > 1) return null;
+    const layer = activeUnlockedRasterLayer(document);
+    if (!layer?.vector || !layer.vector.shapes.some((shape) => shape.ready)) return null;
+    const grips = readyShapesRuntime()?.grips(layer, layer.vector, zoom) ?? [];
+    const grip = hitCornerGrip(grips, point, VECTOR_GRAB_RADIUS_SCREEN_PX / zoom);
+    return grip && { kind: 'vector', ref: grip.ref, part: 'radius' };
+  }
   if (activeTool === 'directSelect') {
     const layer = activeLayerOf(document);
     const reach = VECTOR_GRAB_RADIUS_SCREEN_PX / zoom;

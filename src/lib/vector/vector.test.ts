@@ -1342,3 +1342,130 @@ describe('renderVectorToPixels stroke properties', () => {
     expect(stub.strokes[0]).toMatchObject({ width: 4, dash: [], clipped: true });
   });
 });
+
+describe('ready shapes', () => {
+  it('every named shape has a drawing that reads: a broken one would silently drop out of the menu', async () => {
+    const { READY_SHAPE_KEYS } = await import('@/lib/vector/readyShapeNames');
+    const { readyShapes } = await import('@/lib/vector/readyShapes');
+    const shapes = readyShapes();
+    expect(shapes.map((shape) => shape.key)).toEqual(READY_SHAPE_KEYS);
+    const open = shapes.filter((shape) => !shape.outline.every((subpath) => subpath.closed && subpath.anchors.length >= 2)).map((shape) => shape.key);
+    expect(open).toEqual([]);
+  });
+
+  it('a plain drag keeps the shape in proportion, Shift frees it, and the path fills the box', async () => {
+    const { readyShapeDragBox } = await import('@/ui/layout/readyShapeArm');
+    const { readyShapePath, readyShapes } = await import('@/lib/vector/readyShapes');
+    const kept = readyShapeDragBox(2, { x: 10, y: 10 }, { x: 30, y: 100 }, false, false);
+    expect(kept.w / kept.h).toBeCloseTo(2);
+    expect(readyShapeDragBox(2, { x: 10, y: 10 }, { x: 30, y: 100 }, true, false)).toEqual({ x: 10, y: 10, w: 20, h: 90 });
+    const heart = readyShapes().find((shape) => shape.key === 'heart');
+    if (!heart) throw new Error('The heart is missing.');
+    const points = flattenVectorPath(readyShapePath(heart, { x: 0, y: 0, w: 216, h: 200 })).flatMap((line) => line.points);
+    expect(Math.min(...points.map((p) => p.x))).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...points.map((p) => p.x))).toBeLessThanOrEqual(216);
+    expect(Math.max(...points.map((p) => p.y))).toBeGreaterThan(190);
+  });
+  it('every shape stays inside its own box across every knob extreme', async () => {
+    const { readyShapePath, readyShapes } = await import('@/lib/vector/readyShapes');
+    const overflows: string[] = [];
+    for (const shape of readyShapes()) {
+      const width = shape.aspect * 100;
+      const choices = shape.knobs.map((knob) => [...new Set([knob.min, knob.start, knob.max])]);
+      const combos: number[][] = choices.reduce<number[][]>(
+        (acc, list) => acc.flatMap((prev) => list.map((value) => [...prev, value])),
+        [[]],
+      );
+      for (const values of combos) {
+        const bounds = vectorPathBounds(readyShapePath(shape, { x: 0, y: 0, w: width, h: 100 }, values));
+        if (!bounds || bounds.x < -0.5 || bounds.y < -0.5 || bounds.x + bounds.w > width + 0.5 || bounds.y + bounds.h > 100.5) {
+          overflows.push(`${shape.key}(${values.join(',')}): ${JSON.stringify(bounds)}`);
+        }
+      }
+    }
+    expect(overflows).toEqual([]);
+  });
+
+  it('persists ready-shape parameters, retunes by knob or on-canvas handle, and yields once hand-edited', async () => {
+    const { dragReadyShapeGrip, knobsOfReadyShape, readyShapeByKey, readyShapePath, retunedReadyShape } = await import('@/lib/vector/readyShapes');
+    const { cloneVectorContent, validateVectorContent } = await import('@/model/VectorContent');
+    const { vectorContentShifted } = await import('@/lib/vector/shapeSourcePlan');
+    const speech = readyShapeByKey('speech')!;
+    const box = { x: 40, y: 20, w: 240, h: 200 };
+    const startValues = speech.knobs.map((k) => k.start);
+    const created = validateVectorContent({
+      shapes: [{
+        id: 's1',
+        path: readyShapePath(speech, box, startValues),
+        fill: { enabled: true, color: '#ffffff', alpha: 1 },
+        stroke: { enabled: false, color: '#000000', alpha: 1, width: 2 },
+        ready: { key: 'speech', values: startValues, box },
+      }],
+    });
+    expect(created?.shapes[0]?.ready).toEqual({ key: 'speech', values: startValues, box });
+    const shifted = vectorContentShifted(cloneVectorContent(created!), { x: -20, y: -10 });
+    expect(shifted.shapes[0]!.ready!.box).toEqual({ x: 20, y: 10, w: 240, h: 200 });
+    expect(knobsOfReadyShape(shifted.shapes[0]!)?.values).toEqual(startValues);
+
+    // Dragging the tail handle to the right moves the tail smoothly right.
+    const dragged = dragReadyShapeGrip(shifted, 0, 0, { x: 240, y: 210 });
+    expect(dragged?.values[0]).toBeGreaterThan(80);
+    expect(dragged?.readout).toMatch(/^Tail \d+%$/);
+
+    // Retuning updates values and path; moving an anchor by hand stops ready-shape retuning.
+    const retuned = retunedReadyShape(dragged!.content.shapes[0]!, [50, 24]);
+    expect(retuned?.ready?.values).toEqual([50, 24]);
+    const handEdited = {
+      ...retuned!,
+      path: {
+        subpaths: retuned!.path.subpaths.map((subpath, si) => (si === 0 ? {
+          ...subpath,
+          anchors: subpath.anchors.map((a, ai) => (ai === 0 ? { ...a, x: a.x + 25 } : a)),
+        } : subpath)),
+      },
+    };
+    expect(knobsOfReadyShape(handEdited)).toBeNull();
+    expect(retunedReadyShape(handEdited, [10, 4])).toBeNull();
+
+    // Malformed ready metadata is dropped without rejecting the valid vector path.
+    const dropped = validateVectorContent({
+      shapes: [{ ...created!.shapes[0]!, ready: { key: '', values: [NaN], box: { x: 0, y: 0, w: -5, h: 10 } } as never }],
+    });
+    expect(dropped?.shapes[0]?.ready).toBeUndefined();
+  });
+});
+
+describe('My shapes', () => {
+  it('keeps a closed path in a box 100 high, reads it back, and keeps a row it cannot read', async () => {
+    const { vi } = await import('vitest');
+    const stored = new Map<string, string>([['gimpshop:myShapes', JSON.stringify([{ id: 'later', future: true }])]]);
+    vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value); } });
+    try {
+      const { myShapeFromPath, readMyShapes, removeMyShape, saveMyShape, saveMyShapeFromPath } = await import('@/ui/layout/myShapes');
+      const square = { subpaths: [{ closed: true, anchors: [{ x: 10, y: 10 }, { x: 50, y: 10 }, { x: 50, y: 30 }, { x: 10, y: 30 }] }] };
+      const shape = myShapeFromPath(square, 'Box', 'a');
+      expect(shape).toMatchObject({ aspect: 2, d: 'M0 0L200 0L200 100L0 100Z' });
+      expect(myShapeFromPath({ subpaths: [{ closed: false, anchors: [{ x: 0, y: 0 }, { x: 9, y: 9 }] }] }, 'Line', 'b')).toBeNull();
+      expect(saveMyShape(shape)).toBe('saved');
+      expect(readMyShapes().map((each) => each.name)).toEqual(['Box']);
+      expect(removeMyShape('a')).toBe(true);
+      expect(JSON.parse(stored.get('gimpshop:myShapes') ?? '[]')).toEqual([{ id: 'later', future: true }]);
+
+      // A 2,500-anchor curved closed path must not stack-overflow and must report too-complex, not nothing-closed.
+      const dense = {
+        subpaths: [{
+          closed: true,
+          anchors: Array.from({ length: 2500 }, (_, i) => {
+            const a = (i / 2500) * Math.PI * 2;
+            const x = 3000 + Math.cos(a) * 2000;
+            const y = 2000 + Math.sin(a) * 1500;
+            return { x, y, hIn: { x: x - 4, y }, hOut: { x: x + 4, y } };
+          }),
+        }],
+      };
+      expect(saveMyShapeFromPath(dense, 'Complex', 'c')).toBe('too-complex');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

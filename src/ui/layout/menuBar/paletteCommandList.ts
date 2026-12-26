@@ -1,4 +1,6 @@
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
+import { READY_SHAPE_KEYS, READY_SHAPE_NAMES } from '@/lib/vector/readyShapeNames';
+import { armReadyShape } from '@/ui/layout/readyShapeArm';
 import { OP_PRESETS } from '@/engine/ops/presets';
 import { editorCommandAutomationMeta } from '@/lib/automation/recipe/editorCommands';
 import { commandPaletteToolTitle, joinCommandKeywords, type PaletteCommand } from '@/lib/command/commandPaletteCore';
@@ -207,6 +209,7 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
     ...(hasDocument ? {} : { disabledReason: menuCommandsCopy.openOrCreateDocument }),
     run: () => {
       setActiveTool('shape');
+      armReadyShape(null);
       // A chosen rectangle shows its own radius whatever this says; otherwise it is the next one drawn that gets it.
       updateToolOptions({ shapeKind: 'rect' });
       focusToolOption(CORNER_RADIUS_LABEL);
@@ -222,9 +225,28 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
     ...(hasDocument ? {} : { disabledReason: menuCommandsCopy.openOrCreateDocument }),
     run: () => {
       setActiveTool('shape');
+      armReadyShape(null);
       updateToolOptions({ shapeKind: 'line', shapeLineHeads: 'end' });
     },
   });
+
+  // Each ready shape by its everyday name; the drawings load only when one is chosen.
+  for (const key of READY_SHAPE_KEYS) {
+    const [name, , words] = READY_SHAPE_NAMES[key];
+    paletteCommands.push({
+      id: `human:tool-options:ready-shape:${key}`,
+      title: `Draw ${name}`,
+      group: 'Tool Options',
+      keywords: `${words} ready shape`,
+      humanOnly: true,
+      enabled: hasDocument,
+      ...(hasDocument ? {} : { disabledReason: menuCommandsCopy.openOrCreateDocument }),
+      run: () => {
+        setActiveTool('shape');
+        void import('@/ui/layout/ReadyShapesMenu').then(({ pickReadyShapeByKey }) => pickReadyShapeByKey(key));
+      },
+    });
+  }
 
   paletteCommands.push(...arrangePaletteCommands(actions), ...darkenPaletteCommands(actions));
 

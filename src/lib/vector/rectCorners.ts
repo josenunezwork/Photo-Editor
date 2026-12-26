@@ -5,6 +5,7 @@ import type { RectShape } from '@/model/Selection';
 import type { Point } from '@/model/types';
 import { shapePathFromRect, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, type VectorContent, type VectorPath } from '@/model/VectorContent';
 
+import { readyShapesRuntime } from './readyShapeRuntime';
 import { vectorPathMapped } from './shapeSourcePlan';
 import { vectorPathBounds } from './vector';
 
@@ -131,9 +132,12 @@ const GRIP_INSET_SCREEN_PX = 18;
 /** A side shorter than this on screen has no room for two grips and its anchors. */
 const MIN_SIDE_SCREEN_PX = 56;
 
-/** The four round grips inside each rectangle's corners, at the centre of the corner's arc. */
+/** The four round grips inside each rectangle's corners, and the editable handles of any ready shape. */
 export function rectCornerGrips(layer: Layer, content: VectorContent, zoom: number): CornerGrip[] {
-  return content.shapes.flatMap((shape, shapeIndex) => {
+  const readyGrips: CornerGrip[] = content.shapes.some((shape) => shape.ready)
+    ? [...(readyShapesRuntime()?.grips(layer, content, zoom) ?? [])]
+    : [];
+  const cornerGrips = content.shapes.flatMap((shape, shapeIndex) => {
     const rect = roundedRectOf(shape.path);
     if (!rect) return [];
     const corners: readonly Point[] = [
@@ -154,10 +158,11 @@ export function rectCornerGrips(layer: Layer, content: VectorContent, zoom: numb
       return documentPoint ? [{ ref: { shapeIndex, subpathIndex: 0, anchorIndex }, documentPoint }] : [];
     });
   });
+  return [...readyGrips, ...cornerGrips];
 }
 
-export function hitCornerGrip(grips: readonly CornerGrip[], point: Point, tolerance: number): CornerGrip | null {
-  let best: { grip: CornerGrip; distance: number } | null = null;
+export function hitCornerGrip<T extends CornerGrip>(grips: readonly T[], point: Point, tolerance: number): T | null {
+  let best: { grip: T; distance: number } | null = null;
   for (const grip of grips) {
     const distance = Math.hypot(grip.documentPoint.x - point.x, grip.documentPoint.y - point.y);
     if (distance <= tolerance && (!best || distance < best.distance)) best = { grip, distance };
@@ -169,4 +174,13 @@ export function hitCornerGrip(grips: readonly CornerGrip[], point: Point, tolera
 export function draggedCornerRadius(rect: RoundedRect, corner: number, start: Point, current: Point): number {
   const inward = ((current.x - start.x) * (corner === 0 || corner === 3 ? 1 : -1) + (current.y - start.y) * (corner < 2 ? 1 : -1)) / 2;
   return Math.max(0, Math.min(maxCornerRadius(rect), Math.round(rect.radius + inward)));
+}
+
+/** Updates `content` for either a ready-shape handle (`subpathIndex === -1`) or a rectangle corner grip. */
+export function draggedCornerOrReadyGrip(content: VectorContent, ref: VectorAnchorRef, sourcePoint: Point, delta: Point): VectorContent {
+  if (ref.subpathIndex === -1) {
+    return readyShapesRuntime()?.dragGrip(content, ref.shapeIndex, ref.anchorIndex, sourcePoint)?.content ?? content;
+  }
+  const rect = roundedRectOf(content.shapes[ref.shapeIndex]!.path);
+  return rect ? withCornerRadius(content, ref.shapeIndex, draggedCornerRadius(rect, ref.anchorIndex, { x: 0, y: 0 }, delta)) : content;
 }

@@ -139,6 +139,9 @@ import { GHOST_OPTION_BUTTON_CLASS, MORE_OWN_LABEL_CLASS, toolOptionsBarCopy } f
 import { movableOptionGroups, nextOverflow, type ToolOptionsGroupId } from './toolOptionsOverflow';
 import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
 import { Badge } from '@/ui/icons/glyphs/badge';
+import { ReadyShapeKnobs, ReadyShapesButton } from './ReadyShapesButton';
+import { armReadyShape, rememberReadyShapeValues, useReadyShapeArm } from './readyShapeArm';
+import { ensureReadyShapesLoaded, useReadyShapeRuntime } from '@/lib/vector/readyShapeRuntime';
 import { LineHeadsSegment, pathDirection, pathTakesHeads } from './LineHeadsSegment';
 import { MoveSetSize } from './MoveSetPosition';
 import { GradientStrip, gradientModeStops, gradientPreviewStops } from './GradientStrip';
@@ -262,7 +265,16 @@ export function ToolOptionsBar() {
   const shapeColors = nextShapeColors(options, { backgroundColor, foregroundColor });
   const vectorPaint = framedShape ? { fill: framedShape.fill.enabled, stroke: framedShape.stroke.enabled }
     : newVectorPaint(activeTool === 'pen' ? 'pen' : 'shape', options);
-  const drawsLine = framedShape ? isLineShape(framedShape) && framedShape.stroke.enabled : activeTool === 'shape' && options.shapeKind === 'line';
+  const armedReady = useReadyShapeArm((state) => state.armed);
+  const readyShapeArmed = armedReady !== null;
+  const readyRuntime = useReadyShapeRuntime((state) => state.runtime);
+  useEffect(() => {
+    if (framedShape?.ready && !readyRuntime) ensureReadyShapesLoaded();
+  }, [framedShape?.ready, readyRuntime]);
+  const framedReady = framedShape?.ready && readyRuntime ? readyRuntime.knobsOf(framedShape) : null;
+  const editsFramedReady = Boolean(framedReady && (!armedReady || armedReady.key === framedReady.key));
+  const showsArmedReadyKnobs = Boolean(!editsFramedReady && armedReady && armedReady.knobs.length > 0);
+  const drawsLine = framedShape ? isLineShape(framedShape) && framedShape.stroke.enabled : activeTool === 'shape' && options.shapeKind === 'line' && !readyShapeArmed;
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
   const ActiveToolIcon = toolIcons[activeTool];
   const [alignReference, setAlignChoice] = useAlignReference();
@@ -1311,26 +1323,32 @@ export function ToolOptionsBar() {
             <GlyphSegment glyphs={SHAPE_ICONS}
               items={shapeKindToggleItems()}
               label="Shape kind"
-              onValueChange={(value) => updateToolOptions(shapeListOptions(value))}
-              value={shapeListChoice(options)}
+              onValueChange={(value) => { armReadyShape(null); if (value) updateToolOptions(shapeListOptions(value)); }}
+              value={readyShapeArmed ? '' : shapeListChoice(options)}
             />
           ) : null}
+          {activeTool === 'shape' ? <ReadyShapesButton /> : null}
           {activeTool === 'shape' && document ? (
             <GlyphAction detail={toolOptionsBarCopy.badges.detail} glyph={Badge} label={toolOptionsBarCopy.badges.label} onPress={() => useBadgePanelStore.getState().setOpen(true)} />
           ) : null}
-          {activeTool === 'shape' && shapeKindUsesSides(options.shapeKind) ? (
-            <SliderField
-              ariaLabel={options.shapeKind === 'star' ? 'Star points' : 'Polygon sides'}
-              defaultValue={VECTOR_POLYGON_DEFAULT_SIDES}
-              label={options.shapeKind === 'star' ? 'Points' : 'Sides'}
-              max={VECTOR_POLYGON_MAX_SIDES}
-              min={VECTOR_POLYGON_MIN_SIDES}
-              onChange={(shapeSides) => updateToolOptions({ shapeSides })}
-              tooltip={options.shapeKind === 'star' ? 'How many points the star gets.' : 'How many sides the regular polygon gets.'}
-              value={options.shapeSides}
-            />
-          ) : null}
-          {framedRect ? (
+          {editsFramedReady && framedReady && readyRuntime ? (
+            <ReadyShapeKnobs framed={{
+              key: framedReady.key,
+              knobs: framedReady.knobs,
+              values: framedReady.values,
+              onChange: (index, value) => {
+                const next = framedReady.values.map((each, at) => (at === index ? value : each));
+                changeFramedShape(
+                  'Adjust shape',
+                  (shape) => readyRuntime.retune(shape, next) ?? shape,
+                  () => rememberReadyShapeValues(framedReady.key, next),
+                );
+              },
+              onSettle: layerEdit.end,
+            }} />
+          ) : showsArmedReadyKnobs ? (
+            <ReadyShapeKnobs />
+          ) : framedRect ? (
             <SliderField
               ariaLabel={toolOptionsBarCopy.cornerRadiusLabel}
               unit="px"
@@ -1349,7 +1367,18 @@ export function ToolOptionsBar() {
               tooltip={toolOptionsBarCopy.framedShape.radiusTooltip}
               value={Math.round(framedRect.radius * 10) / 10}
             />
-          ) : activeTool === 'shape' && options.shapeKind === 'rect' ? (
+          ) : activeTool === 'shape' && !readyShapeArmed && shapeKindUsesSides(options.shapeKind) ? (
+            <SliderField
+              ariaLabel={options.shapeKind === 'star' ? 'Star points' : 'Polygon sides'}
+              defaultValue={VECTOR_POLYGON_DEFAULT_SIDES}
+              label={options.shapeKind === 'star' ? 'Points' : 'Sides'}
+              max={VECTOR_POLYGON_MAX_SIDES}
+              min={VECTOR_POLYGON_MIN_SIDES}
+              onChange={(shapeSides) => updateToolOptions({ shapeSides })}
+              tooltip={options.shapeKind === 'star' ? 'How many points the star gets.' : 'How many sides the regular polygon gets.'}
+              value={options.shapeSides}
+            />
+          ) : activeTool === 'shape' && !readyShapeArmed && options.shapeKind === 'rect' ? (
             <SliderField
               ariaLabel={toolOptionsBarCopy.cornerRadiusLabel}
               unit="px"
@@ -1375,7 +1404,7 @@ export function ToolOptionsBar() {
               }}
               value={framedShape.stroke.heads ?? 'none'}
             />
-          ) : activeTool === 'shape' && options.shapeKind === 'line' && (
+          ) : activeTool === 'shape' && options.shapeKind === 'line' && !readyShapeArmed && (
             <LineHeadsSegment onChange={(shapeLineHeads) => updateToolOptions({ shapeLineHeads })} value={options.shapeLineHeads} />
           )}
           {/* Each paint is one thing: its switch, then its color. A line is always a stroke, so it has no switches. */}

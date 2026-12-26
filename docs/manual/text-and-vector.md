@@ -70,6 +70,10 @@ Press `U` and choose rectangle, ellipse, line, arrow, polygon or star. Drag on t
 ⌥ draws from the middle, and the space bar moves it while you draw. A rectangle has round corners if you raise its
 radius; a polygon and a star have 3 to 12 sides or points.
 
+**Ready shapes**, the heart and star button beside them, has hearts, speech bubbles, arrows, badges, signs and frames. Pick
+one and drag: it keeps its proportions, and ⇧ lets you change them. Small round handles on the photo let you move a bubble's
+tail, change a star's points or depth, shape an arrow's head or bend, or round corners.
+
 **Fill** and **Stroke** switch the inside and the outline on and off. After drawing, everything is in the **Adjust** panel: colors, a
 **Gradient**, how wide the outline is, whether it lies inside or outside, how corners and ends look, and dashes.
 

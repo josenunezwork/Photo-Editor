@@ -189,6 +189,7 @@ import {
   type VectorContent,
   type VectorFill,
   type VectorPath,
+  type VectorReadyShape,
   type VectorShapeKind,
   type VectorStroke,
 } from '@/model/VectorContent';
@@ -1177,8 +1178,11 @@ export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTi
     rect: { x: number; y: number; w: number; h: number },
     options: { sides?: number; cornerRadius?: number; fill: VectorFill; stroke: VectorStroke },
   ) => void;
-  /** False when the path was not added: the person has been told why, and the caller still holds the path. */
-  addPathLayer: (path: VectorPath, style: { fill: VectorFill; stroke: VectorStroke }) => boolean;
+  /**
+   * False when the path was not added: the person has been told why, and the caller still holds the path.
+   * `name` is a ready shape's, which its layer takes; `ready` keeps its editable parameters beside its normal path.
+   */
+  addPathLayer: (path: VectorPath, style: { fill: VectorFill; stroke: VectorStroke }, name?: string, ready?: VectorReadyShape) => boolean;
   /**
    * Puts a group with its live shape and text on top of everything as one History step, and selects `selectedLayerId`.
    * Null when there was no room. `cancelTextLayerCreation` takes the step back while nothing came after it.
@@ -7722,9 +7726,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       insertVectorLayer(content, kind === 'line' && options.stroke.heads ? 'Arrow' : SHAPE_LAYER_NAMES[kind], 'Add shape layer');
     },
-    addPathLayer: (path, style) => {
+    addPathLayer: (path, style, name, ready) => {
       const content = validateVectorContent({
-        shapes: [{ id: createId('shape'), path, fill: style.fill, stroke: style.stroke }],
+        shapes: [{ id: createId('shape'), path, fill: style.fill, stroke: style.stroke, ...(ready ? { ready } : {}) }],
       });
 
       if (!content) {
@@ -7732,7 +7736,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
 
       try {
-        return insertVectorLayer(content, 'Path', 'Add path layer');
+        return insertVectorLayer(content, name ?? 'Path', name ? 'Add shape layer' : 'Add path layer');
       } catch (error) {
         // The graphics card had no room, and the notice has said so.
         if (error instanceof TextureRefusedError) return false;
