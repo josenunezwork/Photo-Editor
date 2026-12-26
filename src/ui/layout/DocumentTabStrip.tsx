@@ -56,6 +56,13 @@ function scrollBehavior(): ScrollBehavior {
   return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
 }
 
+// Scroll the whole tab wrapper synchronously so a tab switch's focus/mask/canvas update cannot abort a smooth scroll
+// mid-flight and strand the active tab or its Close button behind the overflow arrow.
+function scrollTabIntoView(button: HTMLElement | undefined): void {
+  (button?.closest<HTMLElement>('[data-document-tab]') ?? button)
+    ?.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'nearest' });
+}
+
 type TabDocumentLog = {
   documents: Map<string, string>;
   last: Readonly<{ tabId: string; documentId: string }> | null;
@@ -209,9 +216,7 @@ export function DocumentTabStrip() {
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
       if (viewport.clientWidth !== lastClientWidth) {
         lastClientWidth = viewport.clientWidth;
-        const activeButton = tabRefs.current.get(activeTabIdRef.current);
-        (activeButton?.closest<HTMLElement>('[data-document-tab]') ?? activeButton)
-          ?.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'nearest' });
+        scrollTabIntoView(tabRefs.current.get(activeTabIdRef.current));
       }
       refreshOverflow();
     });
@@ -231,9 +236,7 @@ export function DocumentTabStrip() {
   // that external change must not take keyboard focus away from its initiator.
   // Scroll the whole tab wrapper so its Close button clears the overflow arrow too.
   useLayoutEffect(() => {
-    const button = tabRefs.current.get(activeTabId);
-    (button?.closest<HTMLElement>('[data-document-tab]') ?? button)
-      ?.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest', inline: 'nearest' });
+    scrollTabIntoView(tabRefs.current.get(activeTabId));
   }, [activeTabId]);
 
   // Strip commands can be refused (for example, a dirty-close cancel). Focus
@@ -264,9 +267,9 @@ export function DocumentTabStrip() {
     const recoveryStillOwnsFocus = focusOrigin?.isConnected && focusedElement === focusOrigin
       && Boolean(focusOrigin.closest('[data-document-tab-recovery]'));
     if (mayRestoreFocus && target && !recoveryStillOwnsFocus) {
-      target.focus();
-      (target.closest<HTMLElement>('[data-document-tab]') ?? target)
-        .scrollIntoView({ behavior: scrollBehavior(), block: 'nearest', inline: 'nearest' });
+      // Prevent focus() from scrolling only the inner tab button and leaving its Close button inside the right edge fade.
+      target.focus({ preventScroll: true });
+      scrollTabIntoView(target);
     }
     focusAfterOperationRef.current = false;
     keyboardOperationRef.current = false;
@@ -355,8 +358,7 @@ export function DocumentTabStrip() {
         const beforeId = step === 1 ? tabIds[from + 2] ?? null : tabIds[from - 1];
         if (step !== 0 && beforeId !== undefined && useDocumentTabsStore.getState().moveBefore(anchorId, beforeId)) {
           setMovedNotice(DOCUMENT_TAB_STRIP_COPY.moved(from + step + 1, tabIds.length));
-          const moved = tabRefs.current.get(anchorId);
-          (moved?.closest<HTMLElement>('[data-document-tab]') ?? moved)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          scrollTabIntoView(tabRefs.current.get(anchorId));
         }
         return;
       }

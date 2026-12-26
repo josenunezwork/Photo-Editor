@@ -200,6 +200,37 @@ describe('DocumentTabStrip', () => {
     expect(scrollIntoView.mock.instances).toContain(wrapper);
   });
 
+  it('focuses the next tab with preventScroll on keyboard switch so its close button stays clear of the right fade', async () => {
+    let activeId = 'tab-a';
+    let finishSwitch!: () => void;
+    const switchDocumentTab = vi.fn((tabId: string) => {
+      activeId = tabId;
+      return new Promise<void>((resolve) => { finishSwitch = resolve; });
+    });
+    const actions = () => makeActions({ activeDocumentTabId: activeId, switchDocumentTab });
+    const view = renderStrip(actions());
+    const firstTab = screen.getByRole('tab', { name: /First draft/ });
+    const secondTab = screen.getByRole('tab', { name: /Second draft/ });
+    const focusSpy = vi.spyOn(secondTab, 'focus');
+    const scrollIntoView = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+
+    firstTab.focus();
+    scrollIntoView.mockClear();
+    fireEvent.keyDown(firstTab, { key: 'ArrowRight' });
+    await waitFor(() => expect(switchDocumentTab).toHaveBeenCalledTimes(1));
+    expect(switchDocumentTab.mock.calls[0]?.[0]).toBe('tab-b');
+    view.rerender(
+      <TooltipProvider><CanvasActionsProvider>
+        <ActionsBridge actions={actions()} />
+      </CanvasActionsProvider></TooltipProvider>,
+    );
+    await act(async () => { finishSwitch(); });
+
+    await waitFor(() => expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true }));
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'auto', block: 'nearest', inline: 'nearest' });
+    expect(scrollIntoView.mock.instances).toContain(secondTab.closest('[data-document-tab]'));
+  });
+
   it('does not yank the scrolled strip back to the active tab when an inactive tab closes', () => {
     const scrollIntoView = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
     const three: DocumentTabSummary[] = [
