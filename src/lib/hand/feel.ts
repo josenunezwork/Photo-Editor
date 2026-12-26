@@ -18,7 +18,7 @@ export interface FeltLine {
 }
 
 /** A smaller copy of a part of the photo: the size the program saw when it placed its points. */
-function shrunk(photo: HandPhoto, rect: HandRect, k: number): HandPhoto {
+export function shrunk(photo: HandPhoto, rect: HandRect, k: number): HandPhoto {
   const w = Math.max(1, Math.round(rect.w / k)), h = Math.max(1, Math.round(rect.h / k)), data = new Uint8ClampedArray(w * h * 4);
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
     const x0 = rect.x + Math.floor(x * rect.w / w), x1 = Math.max(x0 + 1, rect.x + Math.floor((x + 1) * rect.w / w));

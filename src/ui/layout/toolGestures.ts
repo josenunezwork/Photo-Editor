@@ -3,6 +3,7 @@ import type { LassoMode, TransformMode } from '@/model/EditorValueTypes';
 export interface ToolGestureContext {
   readonly hasSelection: boolean;
   readonly lassoMode?: LassoMode;
+  readonly steady?: boolean;
   readonly transformMode?: TransformMode;
   readonly healSampled?: boolean;
 }

@@ -54,6 +54,7 @@ import { toggleSelectionEdges, useSelectionEdgesHidden } from '@/lib/shell/selec
 import { useTransformRotating } from '@/ui/canvas/transformRotating';
 import { useTransformSelectionOpen } from '@/ui/canvas/transformSelectionState';
 import { useFindSpecksOpen } from '@/ui/canvas/findSpecksState';
+import { isSteadyEnabled } from '@/ui/canvas/hand/steadyOptions';
 import type { ToolId } from '@/model/EditorValueTypes';
 
 const loadPopovers = () => import('./StatusPopovers');
@@ -358,6 +359,8 @@ export function StatusBar() {
     transformingSelection: useTransformSelectionOpen(),
     findingSpecks: useFindSpecksOpen(),
     lassoMode: toolOptions.lassoMode,
+    steady: isSteadyEnabled(activeTool, toolOptions),
+    paintBlendMode: toolOptions.paintBlendMode,
     marqueeStyle: toolOptions.marqueeStyle,
     selectionMode: toolOptions.selectionMode,
     healSampled: toolOptions.healAutomatic === false,
@@ -419,7 +422,7 @@ export function StatusBar() {
           {askAreaArmed ? null : <>
             <span className={statusBarFieldClass('hint') + ' min-w-0 items-center'}><StatusValue className="truncate text-secondary" meta={hint} /></span>
             <ToolGesturesButton tool={activeTool} context={{
-              hasSelection, lassoMode: toolOptions.lassoMode, transformMode, healSampled: toolOptions.healAutomatic === false,
+              hasSelection, lassoMode: toolOptions.lassoMode, steady: isSteadyEnabled(activeTool, toolOptions), transformMode, healSampled: toolOptions.healAutomatic === false,
             }} />
           </>}
         </div>

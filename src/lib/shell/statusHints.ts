@@ -1,5 +1,6 @@
 import type { LassoMode, MarqueeStyle, ToolId, TransformMode } from '@/model/EditorValueTypes';
 import type { SelectionCombineMode } from '@/model/Selection';
+import type { BlendMode } from '@/model/types';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 
@@ -55,6 +56,10 @@ export interface StatusHintContext {
    * generic selection hint.
    */
   lassoMode?: LassoMode;
+  /** True when Steady is on for the active tool. */
+  steady?: boolean;
+  /** Brush blend mode; Color mode tints within an edge when Steady is on. */
+  paintBlendMode?: BlendMode;
   /** Marquee's style (Fixed size places instead of drawing); optional like `lassoMode`. */
   marqueeStyle?: MarqueeStyle;
   /** The options bar's stored combine mode; only New lets a drag inside move the outline. */

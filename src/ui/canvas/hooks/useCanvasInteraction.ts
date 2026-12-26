@@ -1,4 +1,6 @@
 import { announceAskArea } from '@/ui/canvas/canvasContextMenu';
+import { isSteadyEnabled, steadyEdgeKeepActive } from '@/ui/canvas/hand/steadyOptions';
+import { SteadyStrokeHost, preloadSteadyIfNeeded, scheduleSteadyLassoSnap } from '@/ui/canvas/hand/steadyStrokeHost';
 import { canvasThingAt } from '@/ui/canvas/canvasThing';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { selectionLoadFailure } from '@/ui/canvas/busyOverlayCopy';
@@ -522,6 +524,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     touchPointersRef,
   } = state;
   const brushAdjust = useBrushAdjustGesture(brushRingStateRef);
+  const steadyHostRef = useRef<SteadyStrokeHost | null>(null);
+  const steadyHost = useCallback(() => (steadyHostRef.current ??= new SteadyStrokeHost()), []);
+  useEffect(() => { preloadSteadyIfNeeded(Boolean(document), activeTool, toolOptions); }, [activeTool, document, toolOptions]);
+  useEffect(() => () => steadyHostRef.current?.disposeAll(), []);
   const wandPreviewLastPointRef = useRef<LocalPoint | null>(null);
   const wheelQueueRef = useRef<readonly WheelStep[]>([]);
   const dragViewRef = useRef<OncePerFrame | null>(null);
@@ -1096,7 +1102,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const joint = segmentStart && lastStrokeJointRef.current?.paint === jointPaint ? lastStrokeJointRef.current.coverage : null;
       const joined = joint && 'last' in joint ? strokeCoverageStore(joint) : joint;
       const gpuStrokeKey = (
-        !paintOptions.tip
+        !(segmentStart === undefined && steadyEdgeKeepActive(activeTool, toolOptions, target.kind === 'mask', false))
+        && !paintOptions.tip
         && !joined
         && (!document?.selection || selectionClipTexelShift({ ...target.layer, offset: target.offset }, target.width, target.height) !== null)
         && !target.layer.quad
@@ -1157,6 +1164,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         pendingFrameFlush: false,
         invertMode,
       };
+      steadyHost().beginPaintStroke({
+        tool: activeTool, options: toolOptions, compositor: compositorRef.current, document, target, session: strokeRef.current, startDocPoint: docPoint, clientPoint: { x: event.clientX, y: event.clientY }, initialSample, zoom: viewport.zoom,
+        callbacks: { getSession: () => strokeRef.current, getTarget: getDrawableTarget, getDocument: () => useEditorStore.getState().document, getZoom: () => useEditorStore.getState().viewport.zoom, getPaintOptions: (deferCpuRaster) => ({ ...paintOptions, deferCpuRaster }), restoreBackup: restoreTarget, flushStroke: (liveTarget, liveSession, clearFlush) => { if (clearFlush) brushFlushStateRef.current.set(liveSession.stroke, { fingerprint: '', document: null, bridge: null }); applyStrokeCoverage(liveTarget, liveSession.backupId, [liveSession.stroke, ...liveSession.mirrorStrokes], activeTool === 'eraser', activeTool === 'eraser' ? 'normal' : toolOptions.paintBlendMode, true, coverageEffectForTool(activeTool, toolOptions, liveSession.invertMode), liveSession.gpuStrokeKey); } },
+      });
       applyStrokeCoverage(
         target,
         backupId,
@@ -1169,7 +1180,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       );
       return true;
     },
-    [activeTool, applyStrokeCoverage, copyTarget, document, getDrawableTarget, jointPaint, straightPaintGesture, strokeRef, toolOptions],
+    [activeTool, applyStrokeCoverage, brushFlushStateRef, compositorRef, copyTarget, document, getDrawableTarget, jointPaint, restoreTarget, steadyHost, straightPaintGesture, strokeRef, toolOptions, viewport.zoom],
   );
 
   const continuePaint = useCallback(
@@ -1182,6 +1193,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (session.straightSegment && !admitSegment) return true;
+      if (steadyHost().movePaintStroke({ pointerId: event.pointerId, clientPoint: { x: event.clientX, y: event.clientY }, docPoint, layerPoint: documentToSourcePoint(target.layer, docPoint), pressure: pointerPressure(event), shiftKey: event.shiftKey })) return true;
 
       const paintOptions: BrushOptions = {
         size: toolOptions.brushSize,
@@ -1257,6 +1269,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             }
             active.pendingFrameFlush = false;
             if (drawableBecameHidden(document, active.layerId)) return;
+            steadyHost().ensurePaintEdgeKeepCovered(active);
             applyStrokeCoverage(
               currentTarget,
               active.backupId,
@@ -1272,6 +1285,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return true;
       }
 
+      steadyHost().ensurePaintEdgeKeepCovered(session);
       applyStrokeCoverage(
         target,
         session.backupId,
@@ -1284,7 +1298,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       );
       return true;
     },
-    [activeTool, applyStrokeCoverage, document, getDrawableTarget, strokeRef, toolOptions],
+    [activeTool, applyStrokeCoverage, document, getDrawableTarget, steadyHost, strokeRef, toolOptions],
   );
 
   const finishPaint = useCallback(
@@ -1293,7 +1307,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const target = getDrawableTarget();
 
       if (!session || session.pointerId !== pointerId) return;
-      if (!target || session.layerId !== target.layer.id || session.targetKind !== target.kind) {
+      try { if (!target || session.layerId !== target.layer.id || session.targetKind !== target.kind) {
         const bridge = useEditorStore.getState().resourceBridge;
         if (session.targetKind === 'mask') bridge?.restoreMask(session.backupId, session.layerId);
         else bridge?.restoreLayer(session.backupId, session.layerId);
@@ -1308,7 +1322,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // Flush the trailing gap: the stabilizer cursor lags behind the release
       // point, so stamp one last segment out to the final raw sample before the
       // stroke commits (otherwise smoothed strokes end short).
-      const flushSample = session.straightSegment ? null : flushSmoother(session.smoother, session.lastRaw);
+      const flushSample = session.straightSegment || steadyHost().isPaintShapeLocked(pointerId) ? null : flushSmoother(session.smoother, session.lastRaw);
 
       if (flushSample) {
         const paintOptions: BrushOptions = {
@@ -1366,6 +1380,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           session.gpuStrokeKey,
         );
       }
+      steadyHost().preparePaintFinish(session, target);
       paintFrameFlushPortRef.current.presentPaintFrameNow?.();
 
       if (toolOptions.brushOpacity <= 0 || !strokeHasCoverage(session.stroke)) {
@@ -1525,8 +1540,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       );
       strokeRef.current = null;
       straightPaintGesture?.settle(pointerId, witness, endpoint);
+      } finally { steadyHost().disposePaint(); }
     },
-    [activeTool, applyStrokeCoverage, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, dirtyRef, document, getDrawableTarget, jointPaint, planTileHistory, restoreTarget, showToast, straightPaintGesture, strokeRef, toolOptions],
+    [activeTool, applyStrokeCoverage, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, dirtyRef, document, getDrawableTarget, jointPaint, planTileHistory, restoreTarget, showToast, steadyHost, straightPaintGesture, strokeRef, toolOptions],
   );
 
   // GPU dab evaluation is fetched when a tool that uses it is first chosen, so it
@@ -1662,18 +1678,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         opacity: toolOptions.brushOpacity,
         revision: 1,
       };
+      steadyHost().beginQuickMaskStroke({ tool: activeTool, options: toolOptions, compositor: compositorRef.current, document, session: quickMaskStrokeRef.current, startDocPoint: docPoint, clientPoint: { x: event.clientX, y: event.clientY }, initialSample, zoom: viewport.zoom, callbacks: { getSession: () => quickMaskStrokeRef.current, setSession: (next) => { quickMaskStrokeRef.current = next; }, getDocument: () => useEditorStore.getState().document, getZoom: () => useEditorStore.getState().viewport.zoom, getPaintOptions: quickMaskPaintOptions } });
       return true;
     },
-    [activeTool, document, foregroundColor, quickMaskPaintOptions, quickMaskStrokeRef, toolOptions],
+    [activeTool, compositorRef, document, foregroundColor, quickMaskPaintOptions, quickMaskStrokeRef, steadyHost, toolOptions, viewport.zoom],
   );
 
   const continueQuickMaskPaint = useCallback(
     (event: PointerEvent<HTMLElement>, docPoint: LocalPoint) => {
       const session = quickMaskStrokeRef.current;
 
-      if (!session || session.pointerId !== event.pointerId) {
-        return false;
-      }
+      if (!session || session.pointerId !== event.pointerId) return false;
+      if (steadyHost().moveQuickMaskStroke({ pointerId: event.pointerId, clientPoint: { x: event.clientX, y: event.clientY }, docPoint, pressure: pointerPressure(event), shiftKey: event.shiftKey })) return true;
 
       const paintOptions = quickMaskPaintOptions(session.kind);
       const lockedPoint = strokeAxisLocker(session, event.shiftKey, () => ({ x: session.lastRaw.x, y: session.lastRaw.y }));
@@ -1694,10 +1710,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const rawSample: BrushSample = { ...lockedPoint(docPoint), pressure: pointerPressure(event) };
         extendSmoothed(rawSample);
       }
+      steadyHost().ensureQuickMaskEdgeKeepCovered(session);
       session.revision += 1;
       return true;
     },
-    [quickMaskPaintOptions, quickMaskStrokeRef, toolOptions],
+    [quickMaskPaintOptions, quickMaskStrokeRef, steadyHost, toolOptions],
   );
 
   /**
@@ -1719,28 +1736,20 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // Clearing the ref is what flips the overlay loop back to (or rebuilds)
       // the committed-selection tint.
       quickMaskStrokeRef.current = null;
-
-      if (cancelled) {
-        return true;
-      }
-
+      const shapeLocked = steadyHost().isQuickMaskShapeLocked(pointerId);
+      try {
+      if (cancelled) return true;
       const currentDocument = useEditorStore.getState().document;
-
-      if (
-        !currentDocument
-        || currentDocument.width !== session.stroke.width
-        || currentDocument.height !== session.stroke.height
-      ) {
-        return true;
-      }
+      if (!currentDocument || currentDocument.width !== session.stroke.width || currentDocument.height !== session.stroke.height) return true;
 
       // Flush the stabilizer's trailing gap out to the release point, exactly
       // as the layer paint path does.
-      const flushSample = flushSmoother(session.smoother, session.lastRaw);
+      const flushSample = shapeLocked ? null : flushSmoother(session.smoother, session.lastRaw);
 
       if (flushSample) {
         extendBrushStroke(session.stroke, flushSample, quickMaskPaintOptions(session.kind), null);
       }
+      steadyHost().prepareQuickMaskFinish(session, cancelled);
 
       if (session.opacity <= 0 || !strokeHasCoverage(session.stroke)) {
         return true;
@@ -1768,8 +1777,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         : session.baseSelection;
       useEditorStore.getState().setSelectionDirect(nextSelection, 'Quick mask paint');
       return true;
+      } finally { steadyHost().disposeQuickMask(); }
     },
-    [quickMaskPaintOptions, quickMaskStrokeRef],
+    [quickMaskPaintOptions, quickMaskStrokeRef, steadyHost],
   );
 
   const healEdgeReadoutRef = useRef<HTMLDivElement | null>(null);
@@ -4497,6 +4507,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const bridge = useEditorStore.getState().resourceBridge;
     const stroke = strokeRef.current;
     if (stroke?.pointerId === pointerId) {
+      steadyHostRef.current?.disposePaint();
       if (stroke.targetKind === 'mask') bridge?.restoreMask(stroke.backupId, stroke.layerId);
       else bridge?.restoreLayer(stroke.backupId, stroke.layerId);
       bridge?.disposeBackup(stroke.backupId);
@@ -6652,6 +6663,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const liquify = liquifyRef.current;
 
       if (stroke?.pointerId === event.pointerId) {
+        steadyHostRef.current?.disposePaint();
         if (stroke.targetKind === 'mask') {
           bridge?.restoreMask(stroke.backupId, stroke.layerId);
         } else {
@@ -6884,13 +6896,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         // A plain click lets go of the selection; a combining click changes nothing.
         if (!cancelled && combineMode === 'replace' && document.selection) useEditorStore.getState().selectNone();
       } else if (interaction.points.length >= 3) {
+        const drawnPoints = interaction.points.map((point) => ({ x: point.x, y: point.y }));
         const selection = rasterizePolygon(interaction.points, { width: document.width, height: document.height, antialias: true });
         if (selection.bounds) {
-          applySelection(
-            applyFeatherRadius(selection, toolOptions.featherRadius, true),
-            combineMode,
-            'Lasso select',
-          );
+          applySelection(applyFeatherRadius(selection, toolOptions.featherRadius, true), combineMode, 'Lasso select');
+          const afterDrawn = useEditorStore.getState().document;
+          if (!cancelled && isSteadyEnabled('lasso', toolOptions) && compositorRef.current && afterDrawn && afterDrawn !== document) scheduleSteadyLassoSnap({ compositor: compositorRef.current, documentBeforeCommit: document, documentAfterDrawn: afterDrawn, drawnPoints, zoom: viewport.zoom, featherRadius: toolOptions.featherRadius, combineMode, applySelection });
         } else if (!cancelled && combineMode === 'replace' && document.selection) {
           useEditorStore.getState().selectNone();
         }
