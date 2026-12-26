@@ -474,6 +474,77 @@ describe('hover warmup and progressive document open', () => {
     expect(full?.bitmap).toBe(fullBitmap);
     expect(createBitmap).toHaveBeenCalledTimes(2);
   });
+
+  /** The real decode worker, run in this thread under the browser's rule: once it has ended, the bitmaps it drew are empty. */
+  async function decodeWorkerHere(): Promise<{ running: boolean; replies: number }> {
+    const state = { running: false, replies: 0 };
+    const drawn: { readable: boolean }[] = [];
+    class FakeBitmap {
+      readable = true;
+      constructor(readonly width: number, readonly height: number) {}
+      close() { this.readable = false; }
+    }
+    const end = () => {
+      state.running = false;
+      for (const bitmap of drawn) bitmap.readable = false;
+    };
+    vi.stubGlobal('ImageBitmap', FakeBitmap);
+    vi.stubGlobal('createImageBitmap', async () => new FakeBitmap(1, 1));
+    vi.stubGlobal('OffscreenCanvas', class {
+      constructor(readonly width: number, readonly height: number) {}
+      getContext() { return { drawImage: () => undefined }; }
+      transferToImageBitmap() {
+        const bitmap = new FakeBitmap(this.width, this.height);
+        drawn.push(bitmap);
+        return bitmap;
+      }
+    });
+    vi.stubGlobal('close', end);
+    await import('./decode.worker');
+    const inWorker = globalThis as unknown as { onmessage(event: { data: unknown }): void };
+    vi.stubGlobal('Worker', class {
+      onmessage: ((event: { data: unknown }) => void) | null = null;
+      constructor() {
+        state.running = true;
+        vi.stubGlobal('postMessage', (data: unknown) => { state.replies += 1; this.onmessage?.({ data }); });
+      }
+      postMessage(data: unknown) { inWorker.onmessage({ data }); }
+      terminate() { end(); }
+    });
+    return state;
+  }
+
+  it('keeps the full-size photo readable until it is on the canvas, and no worker after that', async () => {
+    const worker = await decodeWorkerHere();
+    const file = new File([uint8ArrayToArrayBuffer(jpegWithDimensions(8000, 6000))], 'mountain.jpg', { type: 'image/jpeg' });
+    const { fullResolutionReady } = await decodeToDocument(file, resourcesStub(), vi.fn(), {
+      progressive: true,
+      uploadPreviewToLayer: (_, preview) => { expect(preview).toMatchObject({ width: 2048, readable: true }); },
+    });
+
+    const full = await fullResolutionReady;
+    expect(full?.bitmap).toMatchObject({ width: 8000, height: 6000, readable: true });
+    full!.close();
+    expect(worker.running).toBe(false);
+  });
+
+  it('opens a photo that was decoded long before the click', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const worker = await decodeWorkerHere();
+      const file = new File([uint8ArrayToArrayBuffer(jpegWithDimensions(640, 400))], 'sample.jpg', { type: 'image/jpeg' });
+      warmImageOpen(file);
+      await vi.waitFor(() => expect(worker.replies).toBe(1));
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+      const upload = vi.fn((_: string, photo: TexImageSource) => { expect(photo).toMatchObject({ readable: true }); });
+      await decodeToDocument(file, resourcesStub(), upload, { maxTextureSize: 16_384 });
+      expect(upload).toHaveBeenCalledOnce();
+      expect(worker.running).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 /** A little-endian TIFF header: one IFD per page, each `[tag, type, count, value]` (SHORT=3, LONG=4), values inline. */

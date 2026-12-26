@@ -3,7 +3,9 @@ import { photoshopSourceRegistry } from './photoshopEmbeddedSources';
 import { importPhotoshopLevels, photoshopAdjustmentImportCopy } from './photoshopAdjustmentImport';
 import { beginPsdInflate } from './psdCompressionAdapter';
 import { photoshopExportCopy } from './photoshopCopy';
+import { photoshopDocumentLossWarnings, photoshopLayerExtraLossWarnings } from './interchangeLossWarnings';
 import { photoshopTextImportLosses } from './photoshopTextImportFidelity';
+import type { SavedSelection } from '@/model/SavedSelection';
 import type { ReadingLoss } from './layersLeftOut';
 import { effectsLoss, maskLoss, maskSettingsLoss } from './photoshopReadingLoss';
 import { drawShownPhotoshopLayer, hasNonDefaultMaskProperties, photoshopLayerFrame, type DrawPhotoshopLayer } from './photoshopShownLayers';
@@ -188,6 +190,8 @@ export interface PhotoshopExportOptions {
   readLayerPixels: (layer: Layer) => ReadbackPixels | null;
   readMaskPixels?: (layer: Layer) => ReadbackPixels | null;
   readMergedPixels?: () => ReadbackPixels | null;
+  /** Document's saved selections, used only to report when PSD cannot carry them. */
+  savedSelections?: readonly SavedSelection[];
 }
 
 export interface PhotoshopExportResult {
@@ -1038,6 +1042,7 @@ export function createPhotoshopDocument({
   readLayerPixels,
   readMaskPixels,
   readMergedPixels,
+  savedSelections,
 }: PhotoshopExportOptions): PhotoshopExportResult {
   const width = validateProjectDimension(document.width, 'PSD export document width');
   const height = validateProjectDimension(document.height, 'PSD export document height');
@@ -1090,6 +1095,10 @@ export function createPhotoshopDocument({
 
   if (document.embeddedColorProfile || document.colorSettings.sourceProfile.source === 'embedded') {
     addWarning(warnings, 'icc-profile-not-exported', 'The source ICC profile cannot be written in PSD exports and was omitted.', 'lossy');
+  }
+
+  for (const extra of photoshopDocumentLossWarnings(document, savedSelections)) {
+    addWarning(warnings, extra.code, extra.message, extra.severity);
   }
 
   const activeNumericId = document.activeLayerId && context.exportedLayerIds.has(document.activeLayerId)
@@ -2361,11 +2370,15 @@ function importLayerEffects(
     }
   };
 
+  const nonStraightContour = (contour: { curve?: readonly { x: number; y: number }[] } | undefined): boolean => (
+    Boolean(contour && (!contour.curve || contour.curve.some(({ x, y }) => x !== y)))
+  );
+
   // --- below the layer, in paint order ------------------------------------------------------
   for (const shadow of effects.dropShadow ?? []) {
     if (!psdEffectIsPresent(shadow)) continue;
     noteBlendMode(shadow.blendMode, 'multiply');
-    noteUnsupported(shadow.contour && 'contour', shadow.choke && 'spread', shadow.layerConceals && 'knockout');
+    noteUnsupported(nonStraightContour(shadow.contour) && 'contour', shadow.choke && 'spread', shadow.layerConceals && 'knockout');
     push('drop-shadow', shadow.enabled !== false, {
       color: color(shadow.color, '#000000'),
       opacity: opacityOf(shadow.opacity),
@@ -2378,7 +2391,7 @@ function importLayerEffects(
   if (psdEffectIsPresent(effects.outerGlow)) {
     const glow = effects.outerGlow!;
     noteBlendMode(glow.blendMode, 'screen');
-    noteUnsupported(glow.contour && 'contour', glow.noise && 'noise', glow.jitter && 'jitter', glow.choke && 'spread', glow.range !== undefined && 'range');
+    noteUnsupported(nonStraightContour(glow.contour) && 'contour', glow.noise && 'noise', glow.jitter && 'jitter', glow.choke && 'spread', glow.range !== undefined && 'range');
     push('outer-glow', glow.enabled !== false, {
       color: color(glow.color, '#ffd24d'),
       opacity: opacityOf(glow.opacity),
@@ -2420,7 +2433,7 @@ function importLayerEffects(
   if (psdEffectIsPresent(effects.innerGlow)) {
     const glow = effects.innerGlow!;
     noteBlendMode(glow.blendMode, 'screen');
-    noteUnsupported(glow.contour && 'contour', glow.noise && 'noise', glow.technique && 'technique', glow.source && 'glow source');
+    noteUnsupported(nonStraightContour(glow.contour) && 'contour', glow.noise && 'noise', glow.technique && 'technique', glow.source && 'glow source');
     push('inner-glow', glow.enabled !== false, {
       color: color(glow.color, '#ffe7a0'),
       opacity: opacityOf(glow.opacity),
@@ -2431,7 +2444,7 @@ function importLayerEffects(
   for (const shadow of effects.innerShadow ?? []) {
     if (!psdEffectIsPresent(shadow)) continue;
     noteBlendMode(shadow.blendMode, 'multiply');
-    noteUnsupported(shadow.contour && 'contour', shadow.choke && 'choke');
+    noteUnsupported(nonStraightContour(shadow.contour) && 'contour', shadow.choke && 'choke');
     push('inner-shadow', shadow.enabled !== false, {
       color: color(shadow.color, '#000000'),
       opacity: opacityOf(shadow.opacity),
@@ -2458,7 +2471,7 @@ function importLayerEffects(
     noteBlendMode(bevel.highlightBlendMode, 'screen');
     noteBlendMode(bevel.shadowBlendMode, 'multiply');
     noteUnsupported(
-      bevel.contour && 'contour',
+      nonStraightContour(bevel.contour) && 'contour',
       bevel.soften && 'soften',
       bevel.altitude !== undefined && 'altitude',
       bevel.technique && 'technique',
@@ -3070,6 +3083,10 @@ function exportSiblings(parentId: string | null, context: ExportContext): PsdLay
 
     if (written.quad) {
       addWarning(context.warnings, 'perspective-not-exported', 'A non-destructive perspective transform has no raster-layer PSD representation; the flattened composite stays correct but the warp is no longer editable.', 'lossy', layer);
+    }
+
+    for (const extra of photoshopLayerExtraLossWarnings(layer)) {
+      addWarning(context.warnings, extra.code, extra.message, extra.severity, layer);
     }
 
     output.push(exported);

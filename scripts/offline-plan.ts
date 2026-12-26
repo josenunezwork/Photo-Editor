@@ -36,6 +36,7 @@ const onlineOnce = (loses: string): OfflineDecision => ({ tier: 'online-once', l
 const unused = (loses: string): OfflineDecision => ({ tier: 'unused', loses });
 
 const SEGMENTATION_MODEL = 'Select Subject, Point and on-device cut-outs (a model of about 15 MB, and a 2.8 MB runtime)';
+const SAMPLE_PROJECT = 'making the sample project (one already made stays)';
 
 /** Keyed by the emitted path without its content hash (`offlineStem`). */
 export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
@@ -78,7 +79,16 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'worker-lazy/refinement.worker.js': background('the selection refinement panel'),
   'worker-lazy/quickSelect.worker.js': background('Quick Selection'),
   'worker-lazy/findSpecks.worker.js': background('Find Specks'),
+  'worker-lazy/lookFromPhotos.worker.js': background('Make a Look from Photos'),
+  'worker-lazy/changeWords.worker.js': background('Change Words in Photo'),
+  'worker-lazy/lightField.worker.js': background('Add Light'),
+  'worker-lazy/restoreOldPhoto.worker.js': background('Restore Old Photo'),
+  'worker-lazy/skyMask.worker.js': background('Select Sky and Sky'),
+  'worker-lazy/traceShapes.worker.js': background('Turn into Shapes'),
   'worker-lazy/combineGroupPhotos.worker.js': background('Combine Group Photos'),
+  'worker-lazy/hidePrivateDetails.worker.js': background('Hide Private Details'),
+  'worker-lazy/panorama.worker.js': background('Join into a Panorama'),
+  'worker-lazy/otherPhoto.worker.js': background('Add from Another Photo'),
   'heic-lazy/*': background('opening HEIC photos'),
   'photoshop-lazy/*': background('opening Photoshop files'),
   'photoshop-vendor-lazy/*': background('opening Photoshop files'),
@@ -110,16 +120,18 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   // Its two methods' code is `menu-rare-photographic-merge`. Merge Down, Merge Layers, Stamp and Flatten need none of this.
   'layer-photographic-merge-lazy/*': background('Exposure Fusion and Focus Stack'),
   'worker-lazy/multiLayerMerge.worker.js': background('Exposure Fusion and Focus Stack'),
+  'worker-lazy/detailUpscale.worker.js': background('Image Size Detail'),
   'clear-history-lazy/*': background('clearing History'),
   'history-return-lazy/*': background('returning to an earlier History state'),
   'history-recorder-lazy/*': background('recorded edits'),
-  'menu-rare-lazy/*': background('Search Commands, the automation API for scripts, opening TIFF photos and OpenRaster files, opening part of a document that is too large, badges and the words in them, the pictures of type styles, Layered Export, saved selections, Color Range, Match Color, replacing a background, Exposure Fusion and Focus Stack, All Filters, running a filter that rewrites a layer’s pixels, Replace Contents, Duplicate, the Scopes panel, the Canvas Size, New Guide, Rotate Image, Trim, Text Layer and Duplicate Layer dialogs, the sample project’s pictures, approved masks in Ask, mending the line and the shade under a whole healing stroke, framing a scanned print, cropping to the shape of a paper, the keyboard shortcuts list, tool hints, the status bar’s gestures and photo facts, the list of fonts, the example pictures of adjustments, About, Preferences, the editor handoff, annotations, Two Up, icons only background screens draw, preparing shaders before their first use, and the photo measurements, export reads and messages that several Look and Ask screens share'),
+  'menu-rare-lazy/*': background('Search Commands, running a project’s jobs, the automation API for scripts, opening TIFF photos and OpenRaster files, opening part of a document that is too large, badges and the words in them, comparing with the photo as it was opened, the small pictures of Looks and adjusted layers, the marks of a suggested step, contact shadows, the pictures of type styles, Layered Export, saved selections, Color Range, Match Color, replacing a background, Exposure Fusion and Focus Stack, All Filters, running a filter that rewrites a layer’s pixels, Replace Contents, Duplicate, the Scopes, Channels and Navigator panels, the settings of shapes and paths, the Canvas Size, New Guide, Rotate Image, Trim, Text Layer and Duplicate Layer dialogs, the sample project’s pictures, approved masks in Ask, mending the line and the shade under a whole healing stroke, framing a scanned print, cropping to the shape of a paper, the keyboard shortcuts list, tool hints, the status bar’s gestures and photo facts, the list of fonts, the example pictures of adjustments, About, Preferences, the editor handoff, annotations, Two Up, icons only background screens draw, preparing shaders before their first use, and the photo measurements, export reads and messages that several Look and Ask screens share'),
   'guide-workflow-lazy/*': background('guides'),
   'export-comparison-lazy/*': background('comparing export encodings'),
   'export-size-set-lazy/*': background('export size sets'),
   'export-delivery-review-lazy/*': background('the export delivery review'),
   'image-size-pack-lazy/*': background('image size packs'),
   'worker-lazy/codec-worker-pack.js': background('image size packs'),
+  'worker-lazy/convertPhotos.worker.js': background('Convert Photos'),
   'batch-export-review-lazy/*': background('the batch export review'),
   'library-organization-lazy/*': background('organizing the library'),
   'library-version-review-lazy/*': background('reviewing saved versions'),
@@ -184,6 +196,16 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   // Nor these: 134 kB that only a browser whose canvas cannot write WebP needs. Every other browser never asks for them.
   'heic-lazy/export-webp.js': onlineOnce('saving WebP below 100% quality in Safari'),
   'heic-lazy/webp_enc_simd.wasm': onlineOnce('saving WebP below 100% quality in Safari'),
+  // The samples: 95 to 580 kB a picture, and most people open them once or never.
+  'menu-rare-lazy/sample-photo-dog.jpg': onlineOnce('the sample photo'),
+  'menu-rare-lazy/sample-product-backpack.jpg': onlineOnce(SAMPLE_PROJECT),
+  'menu-rare-lazy/sample-product-bowl.jpg': onlineOnce(SAMPLE_PROJECT),
+  'menu-rare-lazy/sample-product-lamp.jpg': onlineOnce(SAMPLE_PROJECT),
+  'menu-rare-lazy/sample-product-mug.jpg': onlineOnce(SAMPLE_PROJECT),
+  'menu-rare-lazy/sample-product-shoe.jpg': onlineOnce(SAMPLE_PROJECT),
+  'menu-rare-lazy/sample-product-vase.jpg': onlineOnce(SAMPLE_PROJECT),
+  'menu-rare-lazy/sample-lake.jpg': onlineOnce('the sample document, and the second photo in What’s New'),
+  'menu-rare-lazy/sample-lake-land.png': onlineOnce('the sample document'),
   'performance-lazy/*': onlineOnce('the performance diagnostics panel'),
   // The desktop shell loads from its own package and registers no service worker.
   'desktop-host-lazy/*': onlineOnce('nothing: only the desktop app uses it'),

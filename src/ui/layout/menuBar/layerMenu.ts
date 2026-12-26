@@ -13,6 +13,7 @@ import type { GroupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { openNewAdjustmentLayer } from '@/lib/shell/toneAdjustmentEntry';
+import { openTurnIntoShapes } from '@/lib/shell/turnIntoShapesState';
 import type { StampVisibleActionMeta } from '@/lib/stampVisible';
 import type { TextLayerClipboardFormat } from '@/lib/text/textCss';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
@@ -22,6 +23,7 @@ import type { EditorState, LayerAlignKind, LayerAlignTarget, LayerAnchor } from 
 import { flipLayerOrSet, rotateLayerOrSet } from '@/state/layerSetTransform';
 import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
 import { useCodeDialogStore } from '@/ui/dialogs/codeDialogStore';
+import { useWordsOnPhotoStore } from '@/ui/dialogs/wordsOnPhoto/wordsOnPhotoStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { smartObjectPreviewCopy } from '@/ui/canvas/hooks/smartObjectPreviewCopy';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
@@ -135,6 +137,7 @@ export interface LayerMenuContext extends Pick<EditorState,
   mergeKeyMergesSelection: boolean;
   mergeLayersMeta: LayerMergeSetMeta;
   mergeVisibleMeta: LayerMergeSetMeta;
+  openAddFromAnotherPhoto: () => void;
   openApplyLayerMaskDialog: () => void;
   openDeleteLayerMaskDialog: () => void;
   openDuplicateLayerDialog: () => void;
@@ -171,7 +174,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
     fitTextLayerToWidth, focusStackMeta, groupActiveLayer, hasActiveLayer, hasDocument, hasPhotoLayout, hasSelection,
     isolateLayerVisibility, layerBlocks, layerBoundsToSelection, maskClipboard, mergeDownMeta, mergeDownOrSelection,
     mergeKeyMergesSelection, mergeLayersMeta, mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary,
-    openApplyLayerMaskDialog, openDeleteLayerMaskDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog,
+    openAddFromAnotherPhoto, openApplyLayerMaskDialog, openDeleteLayerMaskDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog,
     openLayerViaCopy, openNewGroupDialog, openNewLayerDialog, openPhotoLayout, openRenameLayerDialog,
     openSelectionAdjustDialog, openSmartObjectCommitReview, openTextLayerDialog, paletteDisabledReason,
     rasterizeSmartObject, rasterizeTextLayer, rasterizeVectorLayer, resetLayerTransform, selectedLayerIds,
@@ -328,9 +331,20 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
           addAdjustmentLayerItem('New White Balance Adjustment Layer', 'color-temperature'),
         ],
       },
+      { label: 'Add from Another Photo…', commandId: 'editor.layer.add-from-another-photo', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: openAddFromAnotherPhoto },
       { label: 'Add Text Layer…', opensDialog: true, disabled: !hasDocument, onSelect: openTextLayerDialog },
+      { label: 'Words on Photo…', opensDialog: true, disabled: !hasDocument, onSelect: () => useWordsOnPhotoStore.getState().setOpen(true) },
       { label: 'Add Badge…', opensDialog: true, disabled: !hasDocument, onSelect: () => useBadgePanelStore.getState().setOpen(true) },
       { label: 'Add QR Code…', opensDialog: true, disabled: !hasDocument, onSelect: () => useCodeDialogStore.getState().openNew() },
+      {
+        commandId: 'editor.layer.turn-into-shapes',
+        label: 'Turn into Shapes…',
+        opensDialog: true,
+        sideEffect: 'reversible-edit',
+        disabled: !hasDocument,
+        disabledReason: !hasDocument ? noDocumentReason : undefined,
+        onSelect: () => openTurnIntoShapes(),
+      },
       ...photoFrameRows({ hasDocument, hasPhotoLayout, noDocumentReason, openPhotoLayout }),
       { label: '-' },
       { label: 'Rename Layer…', opensDialog: true, disabled: !hasActiveLayer, onSelect: openRenameLayerDialog },

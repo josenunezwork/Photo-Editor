@@ -36,7 +36,7 @@ from any of them moves them all, and a click on one chooses that one alone.
 
 | Kind | How to get one |
 | --- | --- |
-| Pixels | **New layer**, or drop a photo on the open one |
+| Pixels | **New layer**, or drop a photo on the open one. **Layer ▸ Add from Another Photo…** takes only what you click in it and fits its light to your photo |
 | Adjustment | **New adjustment layer** at the foot of the panel, or **Layer ▸ New Adjustment Layer** |
 | Text | The Text tool, or **Layer ▸ Add Text Layer…** ([Text and shapes](text-and-vector.md)) |
 | Shape or path | The Shape and Pen tools |
@@ -167,7 +167,8 @@ tripod; the photos are not lined up for you.
 ## Lock and label
 
 The two padlocks under **Layer tools** lock the whole layer, or only its empty parts (`/`), so that paint stays inside
-what is there. **Labels** in the right-click menu colors the row.
+what is there. **Labels** in the right-click menu colors the row. With the empty parts locked, Gradient, Healing,
+Clone, Blur, Sharpen, Smudge and Liquify change only colors; the soft edges stay as they were.
 
 ## Find a layer
 

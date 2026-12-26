@@ -3,7 +3,8 @@
  * across all four error correction levels (L, M, Q, H). Pure TypeScript, no
  * external library.
  */
-import type { QrEcLevel } from '@/model/VectorContent';
+/** How many spare dots a code carries, from few (L) to many (H). */
+export type QrEcLevel = 'L' | 'M' | 'Q' | 'H';
 
 export const QR_MIN_VERSION = 1;
 export const QR_MAX_VERSION = 20;

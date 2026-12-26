@@ -10,6 +10,7 @@
  */
 import { isRecord } from '@/lib/guards';
 import { clamp01 } from '@/lib/mathUtils';
+import { cloneVectorCode, parseVectorCode, type VectorCodeSpec } from '@/model/VectorCode';
 
 /** A single path anchor. An absent (or null) handle means a corner point on that side. */
 export interface VectorAnchor {
@@ -126,43 +127,10 @@ export interface VectorShape {
   stroke: VectorStroke;
 }
 
-export type VectorCodeKind = 'qr' | 'ean13' | 'upca' | 'code128';
-export type QrContentType = 'url' | 'text' | 'wifi' | 'contact' | 'email' | 'phone';
-export type QrEcLevel = 'L' | 'M' | 'Q' | 'H';
-export type QrDotStyle = 'square' | 'round';
-export type QrEyeStyle = 'square' | 'rounded' | 'circle';
-
-export interface VectorCodeLogo {
-  /** Local image data URL (`data:image/...`), capped to keep project files compact. */
-  dataUrl: string;
-  /** Natural width / height ratio (`0.1..10`). */
-  ratio: number;
-  /** Fraction of the QR matrix side (`0.08..0.28`). */
-  scale: number;
-}
-
-/**
- * Editable QR code or barcode specification stored alongside its vector shapes
- * so double-clicking re-opens the dialog with the original payload and style.
- */
-export interface VectorCodeSpec {
-  kind: VectorCodeKind;
-  qrType?: QrContentType;
-  fields: Record<string, string>;
-  foreground: string;
-  background: string;
-  backgroundEnabled: boolean;
-  ecLevel?: QrEcLevel;
-  dotStyle?: QrDotStyle;
-  eyeStyle?: QrEyeStyle;
-  quietZone?: number;
-  logo?: VectorCodeLogo;
-}
-
 /** Shapes paint in array order: index 0 is drawn first, so later entries sit on top. */
 export interface VectorContent {
   shapes: VectorShape[];
-  /** Additive optional metadata for generated QR codes and barcodes. */
+  /** The shapes are this QR code or barcode. A build from before this field opens the file with the shapes alone. */
   code?: VectorCodeSpec;
 }
 
@@ -268,14 +236,6 @@ function cloneGradient(gradient: VectorGradient): VectorGradient {
     };
 }
 
-function cloneCodeSpec(code: VectorCodeSpec): VectorCodeSpec {
-  return {
-    ...code,
-    fields: { ...code.fields },
-    ...(code.logo ? { logo: { ...code.logo } } : {}),
-  };
-}
-
 /**
  * Deep copy. Null handles collapse to absent so a clone and a validated parse
  * of the same content are structurally identical (both mean "corner point").
@@ -305,7 +265,7 @@ export function cloneVectorContent(content: VectorContent): VectorContent {
           : {}),
       },
     })),
-    ...(content.code ? { code: cloneCodeSpec(content.code) } : {}),
+    ...(content.code ? { code: cloneVectorCode(content.code) } : {}),
   };
 }
 
@@ -647,77 +607,6 @@ function parseShape(value: unknown): VectorShape | null {
  * malformed refuses the whole content, absent means the pre-DT6b default, which
  * is byte-identical rendering for every archive written before them.
  */
-const CODE_KINDS: ReadonlySet<string> = new Set(['qr', 'ean13', 'upca', 'code128']);
-const QR_TYPES: ReadonlySet<string> = new Set(['url', 'text', 'wifi', 'contact', 'email', 'phone']);
-const QR_EC_SET: ReadonlySet<string> = new Set(['L', 'M', 'Q', 'H']);
-const QR_DOT_SET: ReadonlySet<string> = new Set(['square', 'round']);
-const QR_EYE_SET: ReadonlySet<string> = new Set(['square', 'rounded', 'circle']);
-const MAX_CODE_FIELDS = 12;
-const MAX_CODE_FIELD_LEN = 2048;
-export const MAX_CODE_LOGO_DATA_URL_LEN = 260_000;
-
-function parseCodeLogo(value: unknown): VectorCodeLogo | null {
-  if (!isRecord(value) || typeof value.dataUrl !== 'string') return null;
-  if (!/^data:image\/(?:png|jpeg|webp|svg\+xml);/i.test(value.dataUrl) || value.dataUrl.length > MAX_CODE_LOGO_DATA_URL_LEN) {
-    return null;
-  }
-  const ratio = finiteNumber(value.ratio);
-  const scale = finiteNumber(value.scale);
-  if (ratio === null || scale === null || ratio < 0.1 || ratio > 10 || scale < 0.08 || scale > 0.28) return null;
-  return { dataUrl: value.dataUrl, ratio, scale };
-}
-
-function parseCodeSpec(value: unknown): VectorCodeSpec | null {
-  if (!isRecord(value) || typeof value.kind !== 'string' || !CODE_KINDS.has(value.kind)) return null;
-  if (typeof value.backgroundEnabled !== 'boolean' || !isRecord(value.fields)) return null;
-  const foreground = normalizedHexColor(value.foreground);
-  const background = normalizedHexColor(value.background);
-  if (!foreground || !background) return null;
-
-  const entries = Object.entries(value.fields);
-  if (entries.length > MAX_CODE_FIELDS) return null;
-  const fields: Record<string, string> = {};
-  for (const [k, v] of entries) {
-    if (typeof v !== 'string' || k.length === 0 || k.length > 32 || v.length > MAX_CODE_FIELD_LEN) return null;
-    fields[k] = v;
-  }
-
-  const spec: VectorCodeSpec = {
-    kind: value.kind as VectorCodeKind,
-    fields,
-    foreground,
-    background,
-    backgroundEnabled: value.backgroundEnabled,
-  };
-  if (value.qrType !== undefined && value.qrType !== null) {
-    if (typeof value.qrType !== 'string' || !QR_TYPES.has(value.qrType)) return null;
-    spec.qrType = value.qrType as QrContentType;
-  }
-  if (value.ecLevel !== undefined && value.ecLevel !== null) {
-    if (typeof value.ecLevel !== 'string' || !QR_EC_SET.has(value.ecLevel)) return null;
-    spec.ecLevel = value.ecLevel as QrEcLevel;
-  }
-  if (value.dotStyle !== undefined && value.dotStyle !== null) {
-    if (typeof value.dotStyle !== 'string' || !QR_DOT_SET.has(value.dotStyle)) return null;
-    spec.dotStyle = value.dotStyle as QrDotStyle;
-  }
-  if (value.eyeStyle !== undefined && value.eyeStyle !== null) {
-    if (typeof value.eyeStyle !== 'string' || !QR_EYE_SET.has(value.eyeStyle)) return null;
-    spec.eyeStyle = value.eyeStyle as QrEyeStyle;
-  }
-  if (value.quietZone !== undefined && value.quietZone !== null) {
-    const qz = finiteNumber(value.quietZone);
-    if (qz === null || qz < 0 || qz > 20) return null;
-    spec.quietZone = qz;
-  }
-  if (value.logo !== undefined && value.logo !== null) {
-    const logo = parseCodeLogo(value.logo);
-    if (!logo) return null;
-    spec.logo = logo;
-  }
-  return spec;
-}
-
 export function validateVectorContent(value: unknown): VectorContent | null {
   if (!isRecord(value) || !Array.isArray(value.shapes)) {
     return null;
@@ -735,13 +624,9 @@ export function validateVectorContent(value: unknown): VectorContent | null {
     shapes.push(shape);
   }
 
-  if (value.code !== undefined && value.code !== null) {
-    const code = parseCodeSpec(value.code);
-    if (!code) return null;
-    return { shapes, code };
-  }
-
-  return { shapes };
+  if (value.code === undefined || value.code === null) return { shapes };
+  const code = parseVectorCode(value.code);
+  return code ? { shapes, code } : null;
 }
 
 function normalizedRect(rect: { x: number; y: number; w: number; h: number }): { x: number; y: number; w: number; h: number } | null {

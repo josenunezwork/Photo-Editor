@@ -1,8 +1,7 @@
-/**
- * 1D retail/shop barcode encoders (EAN-13, UPC-A, Code 128) and structured QR
- * payload builders (link, text, Wi-Fi, contact, email, phone).
- */
-import type { QrContentType, VectorCodeSpec } from '@/model/VectorContent';
+/** The bars of shop barcodes (EAN-13, UPC-A, Code 128), and the words a QR code holds for a link, a network or a contact. */
+import type { QrContentType, VectorCodeKind } from '@/model/VectorCode';
+
+export type BarcodeKind = Exclude<VectorCodeKind, 'qr'>;
 
 // EAN-13 / UPC-A digit encodings (ISO/IEC 15420): 7 modules per digit.
 export const EAN_L: readonly string[] = [
@@ -42,7 +41,7 @@ export const CODE128_PATTERNS: readonly string[] = [
 ];
 
 export interface EncodedBarcode {
-  readonly kind: 'ean13' | 'upca' | 'code128';
+  readonly kind: BarcodeKind;
   /** Module bits ('0' light, '1' dark), excluding quiet zones. */
   readonly bars: string;
   /** Standard quiet zone in modules on left and right. */
@@ -232,7 +231,7 @@ export function encodeCode128(text: string): EncodedBarcode | null {
   };
 }
 
-export function encodeBarcode(kind: 'ean13' | 'upca' | 'code128', value: string): EncodedBarcode | null {
+export function encodeBarcode(kind: BarcodeKind, value: string): EncodedBarcode | null {
   if (kind === 'ean13') return encodeEan13(value);
   if (kind === 'upca') return encodeUpca(value);
   return encodeCode128(value);
@@ -246,27 +245,24 @@ function escapeVcard(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/;/g, '\\;').replace(/,/g, '\\,');
 }
 
-/** Build the standard QR string for any of the six structured QR content kinds. */
+/** A link as typed, with `https://` where it was left out: `shop.com:8080` has a port, not a scheme. */
+function fullLink(typed: string): string {
+  return /^[a-z][a-z0-9+-]*:/i.test(typed) ? typed : `https://${typed}`;
+}
+
+/** What the QR code holds, as phones understand it; empty while the one field it needs is. */
 export function formatQrPayload(type: QrContentType, fields: Readonly<Record<string, string>>): string {
   const f = (key: string) => (fields[key] ?? '').trim();
   switch (type) {
-    case 'url': {
-      const raw = f('url');
-      if (!raw) return '';
-      return /^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`;
-    }
+    case 'url':
+      return f('url') && fullLink(f('url'));
     case 'text':
       return (fields.text ?? '').trim();
     case 'wifi': {
-      const ssid = f('ssid');
-      if (!ssid) return '';
-      const sec = f('security') || 'WPA';
-      const pass = fields.password ?? '';
-      const hidden = f('hidden') === 'true';
-      const parts = [`WIFI:T:${sec}`, `S:${escapeWifi(ssid)}`];
-      if (sec !== 'nopass' && pass.length > 0) parts.push(`P:${escapeWifi(pass)}`);
-      if (hidden) parts.push('H:true');
-      return `${parts.join(';')};;`;
+      const network = f('ssid'), password = fields.password ?? '';
+      if (!network) return '';
+      const secret = password ? `WPA;P:${escapeWifi(password)}` : 'nopass';
+      return `WIFI:S:${escapeWifi(network)};T:${secret};;`;
     }
     case 'contact': {
       const name = f('name');
@@ -286,7 +282,7 @@ export function formatQrPayload(type: QrContentType, fields: Readonly<Record<str
       if (org) lines.push(`ORG:${escapeVcard(org)}`);
       if (phone) lines.push(`TEL:${phone}`);
       if (email) lines.push(`EMAIL:${email}`);
-      if (url) lines.push(`URL:${/^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`}`);
+      if (url) lines.push(`URL:${fullLink(url)}`);
       lines.push('END:VCARD');
       return lines.join('\n');
     }
@@ -305,10 +301,4 @@ export function formatQrPayload(type: QrContentType, fields: Readonly<Record<str
       return phone ? `tel:${phone}` : '';
     }
   }
-}
-
-/** Human-readable default base layer name for a code layer (numbered cleanly by `layerName`). */
-export function defaultCodeLayerName(spec: VectorCodeSpec): string {
-  if (spec.kind === 'qr') return 'QR Code';
-  return spec.kind === 'ean13' ? 'EAN-13' : spec.kind === 'upca' ? 'UPC-A' : 'Code 128';
 }

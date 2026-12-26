@@ -2,18 +2,18 @@ import { create } from 'zustand';
 
 interface CodeDialogState {
   readonly open: boolean;
-  /** Layer being edited when opened by double-clicking an existing QR or barcode layer; null for a new code. */
-  readonly editLayerId: string | null;
+  /** The layer of the code to change; null for a new code. */
+  readonly layerId: string | null;
   readonly openNew: () => void;
   readonly openEdit: (layerId: string) => void;
-  readonly setOpen: (open: boolean) => void;
+  readonly close: () => void;
 }
 
-/** Coordinates opening the QR/barcode sheet from Layer menu, Search Commands, Layers panel, or canvas double-click. */
+/** The window for QR codes and barcodes opens from the Layer menu, the Layers panel and the photo. */
 export const useCodeDialogStore = create<CodeDialogState>((set) => ({
   open: false,
-  editLayerId: null,
-  openNew: () => set({ open: true, editLayerId: null }),
-  openEdit: (editLayerId) => set({ open: true, editLayerId }),
-  setOpen: (open) => set((state) => (open ? { open: true } : { open: false, editLayerId: state.open ? null : state.editLayerId })),
+  layerId: null,
+  openNew: () => set({ open: true, layerId: null }),
+  openEdit: (layerId) => set({ open: true, layerId }),
+  close: () => set({ open: false, layerId: null }),
 }));

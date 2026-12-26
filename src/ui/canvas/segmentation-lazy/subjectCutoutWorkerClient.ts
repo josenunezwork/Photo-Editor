@@ -1,11 +1,12 @@
 import workerUrl from './subjectCutout.worker?worker&url';
 import { createLiteRtWorker } from './createLiteRtWorker';
 import { isModelStartFailure } from '@/lib/segmentation/modelStart';
+import type { DetectedFaceCandidate } from '@/lib/pixelOps/hidePrivate/findPrivateFaces';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
+import type { SubjectBackgroundCutoutResult } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
 import type { BusySubjectSceneEvidence } from '@/lib/marketplace/busySceneCutout';
 import type { CutoutEdgeJob, CutoutEdgeTile } from '@/lib/selection/cutoutEdgeColor';
-import type { FoundSubject, SubjectFinishPorts } from '@/lib/selection/subjectFinish';
-import type { ThingCutOut } from '@/lib/selection/thingUnderClick';
+import type { FoundSubject, SubjectFinishPorts, ThingCutOut } from '@/lib/selection/subjectFinish';
 import {
   type SubjectCutoutRefusalReason,
   type SubjectCutoutSource,
@@ -20,6 +21,7 @@ export type SubjectCutoutWorkerRequest = { id: number; wasmUrl: string } & (
   | { kind: 'point-object'; job: PointObjectJobInput }
   | { kind: 'point-object-prepare'; job: Pick<PointObjectJobInput, 'sampleKey' | 'sample' | 'documentId'> }
   | { kind: 'people-check'; frame: { width: number; height: number; rgba: Uint8Array } }
+  | { kind: 'find-faces'; frame: { width: number; height: number; rgba: Uint8Array }; docWidth: number; docHeight: number }
   | { kind: 'finish'; width: number; height: number; preview: PointObjectSample; found: FoundSubject | null }
   | { kind: 'thing'; width: number; height: number; preview: PointObjectSample; x: number; y: number; withLarger: boolean }
   | { kind: 'edge'; job: CutoutEdgeJob }
@@ -29,6 +31,8 @@ export type SubjectCutoutWorkerResponse = { id: number } & (
   | { ok: true; kind: 'point-object'; pick: PointObjectJobResult | 'sample-missing' }
   | { ok: true; kind: 'point-object-prepare'; prepared: boolean }
   | { ok: true; kind: 'people-check'; verdict: 'detected' | 'clear' }
+  | { ok: true; kind: 'find-faces'; faces: readonly DetectedFaceCandidate[] }
+  | { ok: true; kind: 'find-faces-progress'; fraction: number }
   | { ok: true; kind: 'finish'; found: FoundSubject | null }
   | { ok: true; kind: 'thing'; thing: ThingCutOut | null }
   | { ok: true; kind: 'edge'; tiles: CutoutEdgeTile[] }
@@ -65,6 +69,7 @@ interface WorkerLane {
     settle: (data: SubjectCutoutWorkerResponse) => void;
     /** Answers a question the worker has on the way. */
     asked?: ((ask: SubjectFinishAsk) => void) | undefined;
+    onProgress?: ((fraction: number) => void) | undefined;
     reject: (error: Error) => void;
     cleanup: () => void;
   }>;
@@ -151,6 +156,7 @@ function liveWorker(lane: WorkerLane): Worker {
     const request = lane.pending.get(data.id);
     if (!request) return;
     if (data.ok && 'kind' in data && data.kind === 'finish-ask') { request.asked?.(data); return; }
+    if (data.ok && 'kind' in data && data.kind === 'find-faces-progress') { request.onProgress?.(data.fraction); return; }
     lane.pending.delete(data.id); request.cleanup();
     request.settle(data);
     if (lane.worker === created && lane.pending.size === 0) scheduleLaneIdleTimer(lane);
@@ -173,6 +179,7 @@ function post<T>(
   signal: AbortSignal,
   settle: (data: SubjectCutoutWorkerResponse, resolve: (value: T) => void, reject: (error: Error) => void) => void,
   answer?: (ask: SubjectFinishAsk) => Promise<{ answer: SubjectFinishAnswer; transfer: Transferable[] }>,
+  onProgress?: (fraction: number) => void,
 ): Promise<T> {
   signal.throwIfAborted();
   clearLaneIdleTimer(lane);
@@ -186,7 +193,7 @@ function post<T>(
       else target.postMessage({ kind: 'cancel', id });
     };
     const asked = answer && ((ask: SubjectFinishAsk) => { void answer(ask).then(made => { if (pending.has(id)) target.postMessage(made.answer, made.transfer); }); });
-    pending.set(id, { settle: data => settle(data, resolve, reject), asked, reject, cleanup: () => signal.removeEventListener('abort', abort) });
+    pending.set(id, { settle: data => settle(data, resolve, reject), asked, onProgress, reject, cleanup: () => signal.removeEventListener('abort', abort) });
     signal.addEventListener('abort', abort, { once: true });
     const { request, transfer } = build(id, new URL('litert-wasm/', document.baseURI).toString());
     try { if (transfer?.length) target.postMessage(request, transfer); else target.postMessage(request); }
@@ -280,6 +287,18 @@ export async function finishSubject(found: FoundSubject | null, width: number, h
   }
   const { finishFoundSubject } = await import('@/lib/selection/subjectFinish');
   return finishFoundSubject(found, width, height, ports);
+}
+
+/**
+ * What the finder found in the open photo by contrast alone, as the whole thing where the last look tells one by its edges.
+ * Contrast lets go of a dog's face for the sand at its feet, and Ask would blur the face with the background.
+ */
+export async function surelyWhole(found: SubjectCutoutResult, { height, width }: { readonly width: number; readonly height: number }, rgba: Uint8Array, signal: AbortSignal): Promise<SubjectBackgroundCutoutResult | null> {
+  if (found?.method !== 'contrast' || found.faceGrid || found.guidedByRegion) return found;
+  const photo = async () => ({ width, height, data: rgba.slice() });
+  const whole = await finishSubject({ alpha: found.alpha, unsure: true, byContrast: true }, width, height, { preview: photo, full: photo, refine: async () => null }, signal).catch(() => null);
+  // Told in a second way, it is no longer by contrast alone.
+  return whole?.byEdges && !whole.unsure ? { ...found, alpha: whole.alpha, seedAlpha: whole.alpha, method: 'plain-background', byEdges: true } : found;
 }
 
 /**
@@ -402,4 +421,33 @@ export function runPeopleCheckWorker(
     else if (!('kind' in data) || data.kind !== 'people-check') reject(new Error('subject-cutout-unavailable'));
     else resolve(data.verdict);
   });
+}
+
+/**
+ * Runs overlapping-tile face detection for Edit ▸ Hide Private Details… inside the LiteRT subject-cutout worker,
+ * keeping all inference off the main UI thread with immediate cancel and automatic idle worker retirement.
+ */
+export function runFindPrivateFacesWorker(
+  frame: Readonly<{ width: number; height: number; rgba: Uint8Array }>,
+  docWidth: number,
+  docHeight: number,
+  signal: AbortSignal,
+  onProgress?: (fraction: number) => void,
+): Promise<readonly DetectedFaceCandidate[]> {
+  const bytes = new Uint8Array(frame.rgba);
+  return post<readonly DetectedFaceCandidate[]>(cutoutLane, (id, wasmUrl) => ({
+    request: {
+      id,
+      wasmUrl,
+      kind: 'find-faces',
+      frame: { width: frame.width, height: frame.height, rgba: bytes },
+      docWidth,
+      docHeight,
+    },
+    transfer: [bytes.buffer],
+  }), signal, (data, resolve, reject) => {
+    if (!data.ok) reject(new Error(data.error));
+    else if (!('kind' in data) || data.kind !== 'find-faces') reject(new Error('face-finder-unavailable'));
+    else resolve(data.faces);
+  }, undefined, onProgress);
 }

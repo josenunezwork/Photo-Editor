@@ -34,6 +34,7 @@ export function NarrowPanelDockOpenButton({
           ? `pointer-events-none invisible ${STAGE_FLOATING_BUTTON_CLASS}`
           : STAGE_FLOATING_BUTTON_CLASS
       }
+      data-open-panels="drawer"
     >
       <Tooltip content="Open the Adjust panel as a temporary drawer" side="left">
         <button
@@ -59,7 +60,7 @@ export function PanelDockRestoreButton({ onClick }: { onClick: () => void }) {
   const experienceMode = useEditorStore((state) => state.experienceMode);
 
   return (
-    <div className={STAGE_FLOATING_BUTTON_CLASS}>
+    <div className={STAGE_FLOATING_BUTTON_CLASS} data-open-panels="dock">
       <Tooltip content={panelDockRestoreTooltip(experienceMode)} side="left">
         <IconButton
           className="border-border bg-panel shadow-xl shadow-black/20 backdrop-blur-sm"

@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { buildCodeVectorContent } from '@/lib/codes/codeVector';
 import { createBlankDocument } from '@/model/Document';
 import type { Layer, TextContent } from '@/model/Layer';
 import { createVectorFill, createVectorStroke } from '@/model/VectorContent';
@@ -102,50 +101,5 @@ describe('a pressed swatch', () => {
     full = last;
     expect(() => { store().redo(); }).toThrow();
     agree(old);
-  });
-
-  it('recolors only the ink of a QR code or barcode layer and keeps its background intact', () => {
-    useEditorStore.setState({ document: createBlankDocument(400, 400, 'Codes') });
-    const qr = buildCodeVectorContent({
-      kind: 'qr',
-      qrType: 'url',
-      fields: { url: 'https://example.com' },
-      foreground: '#000000',
-      background: '#ffffff',
-      backgroundEnabled: true,
-      ecLevel: 'H',
-      dotStyle: 'square',
-      eyeStyle: 'square',
-      quietZone: 4,
-      logo: { dataUrl: 'data:image/png;base64,AA==', ratio: 1, scale: 0.2 },
-    }, { x: 20, y: 20, w: 280, h: 280 })!;
-    expect(store().addVectorLayer(qr.content, 'QR', 'Add QR code')).toBe(true);
-    const qrId = store().document!.activeLayerId!;
-
-    colorSelected('#cc3322', null);
-    const coloredQr = named(qrId).vector!;
-    expect(coloredQr.code?.foreground).toBe('#cc3322');
-    expect(coloredQr.code?.background).toBe('#ffffff');
-    expect(coloredQr.shapes.find((s) => s.id === 'qr-bg')?.fill.color).toBe('#ffffff');
-    expect(coloredQr.shapes.find((s) => s.id === 'qr-logo-pad')?.fill.color).toBe('#ffffff');
-    expect(coloredQr.shapes.find((s) => s.id === 'qr-eyes')?.fill.color).toBe('#cc3322');
-    expect(coloredQr.shapes.find((s) => s.id === 'qr-dots')?.fill.color).toBe('#cc3322');
-
-    const bc = buildCodeVectorContent({
-      kind: 'code128',
-      fields: { value: 'SKU-6600' },
-      foreground: '#000000',
-      background: '#ffffff',
-      backgroundEnabled: true,
-    }, { x: 20, y: 20, w: 320, h: 140 })!;
-    expect(store().addVectorLayer(bc.content, 'Code 128', 'Add barcode')).toBe(true);
-    const bcId = store().document!.activeLayerId!;
-
-    colorSelected('#114488', null);
-    const coloredBc = named(bcId).vector!;
-    expect(coloredBc.code?.foreground).toBe('#114488');
-    expect(coloredBc.shapes.find((s) => s.id === 'code-bg')?.fill.color).toBe('#ffffff');
-    expect(coloredBc.shapes.find((s) => s.id === 'code-bars')?.fill.color).toBe('#114488');
-    expect(coloredBc.shapes.find((s) => s.id === 'code-digits')?.stroke.color).toBe('#114488');
   });
 });

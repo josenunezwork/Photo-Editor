@@ -17,6 +17,11 @@ apply to just those. ⇧⌘> and ⇧⌘< make marked letters larger and smaller;
 
 **Move the words while typing** by holding ⌘ and dragging them. They snap as with the Move tool; with ⌥ held they go anywhere.
 
+To change words that are part of a photograph, choose **Edit ▸ Change Words in Photo…**, drag a box over them and type the new ones.
+
+For a title that looks designed, choose **Layer ▸ Words on Photo…**, type it and pick one of eight arrangements. The words find a
+calm part of the photo and a color that can be read there; drag them to move them. Once added they are ordinary text layers in one group.
+
 ### Read them on any photo
 
 **Readable**, in the tool's settings and in the **Adjust** panel, puts a soft shade around the letters, dark or light, only as
@@ -79,6 +84,8 @@ radius; a polygon and a star have 3 to 12 sides or points.
 
 **Fill** and **Stroke** switch the inside and the outline on and off. After drawing, everything is in the **Adjust** panel: colors, a
 **Gradient**, how wide the outline is, whether it lies inside or outside, how corners and ends look, and dashes.
+
+**Layer ▸ Turn into Shapes…** turns a logo, a drawing, a signature or a photo into shape layers, one for each color, which stay sharp at any size and can be exported as SVG.
 
 ## Draw a path with the Pen
 

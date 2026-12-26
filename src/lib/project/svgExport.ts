@@ -11,13 +11,16 @@ import { aiMadeInLayers, aiMarkChoice, exportAiMark } from '@/lib/layer/aiMark';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { paintText } from '@/lib/text/text';
+import { codeLogoRect } from '@/lib/vector/codeLogo';
 import { headedLines } from '@/lib/vector/lineHeads';
 import { svgNumber as number, svgPathData, svgPoint } from '@/lib/vector/svgPathData';
-import { flattenVectorPath, pathEnclosesArea, sampleVectorGradientRamp, vectorCodeLogoRect, vectorPathBounds } from '@/lib/vector/vector';
+import { flattenVectorPath, pathEnclosesArea, sampleVectorGradientRamp, vectorPathBounds } from '@/lib/vector/vector';
 import type { Document } from '@/model/Document';
 import { isDefaultBlendIf, layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
-import type { VectorGradient, VectorPath, VectorShape } from '@/model/VectorContent';
+import type { VectorContent, VectorGradient, VectorPath, VectorShape } from '@/model/VectorContent';
 
+import type { SavedSelection } from '@/model/SavedSelection';
+import { svgDocumentLossWarnings } from './interchangeLossWarnings';
 import type { LayeredExportWarning } from './layeredExportWorkflow';
 
 export const SVG_MIME_TYPE = 'image/svg+xml';
@@ -75,6 +78,11 @@ function gradientMarkup(gradient: VectorGradient, path: VectorPath, id: string):
   const half = (Math.abs(box.w * x) + Math.abs(box.h * y)) / 2;
   const middle = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
   return half > 0 ? `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${number(middle.x - x * half)}" y1="${number(middle.y - y * half)}" x2="${number(middle.x + x * half)}" y2="${number(middle.y + y * half)}">${stops}</linearGradient>` : null;
+}
+
+function codeLogoMarkup(content: VectorContent): string {
+  const box = codeLogoRect(content);
+  return box ? `<image x="${number(box.x)}" y="${number(box.y)}" width="${number(box.w)}" height="${number(box.h)}" preserveAspectRatio="none" xlink:href="${content.code!.logo!.dataUrl}"/>` : '';
 }
 
 function shapeMarkup(shape: VectorShape, ids: Ids): string {
@@ -184,9 +192,10 @@ export interface SvgExportRequest {
   readonly only?: ReadonlySet<string>;
   /** Draws a document made of some of these layers. Absent where only shapes and words are wanted. */
   readonly drawPixels?: (document: Document) => ReadbackPixels | null;
+  readonly savedSelections?: readonly SavedSelection[];
 }
 
-export async function createSvgExport({ document: source, only, drawPixels }: SvgExportRequest): Promise<SvgExport> {
+export async function createSvgExport({ document: source, only, drawPixels, savedSelections }: SvgExportRequest): Promise<SvgExport> {
   const warnings: LayeredExportWarning[] = [];
   const warn = (code: string, message: string, severity: LayeredExportWarning['severity'], layer?: Layer) => {
     warnings.push({ code, message, severity, ...(layer ? { layerName: layer.name } : {}) });
@@ -257,13 +266,8 @@ export async function createSvgExport({ document: source, only, drawPixels }: Sv
         continue;
       }
       let body: string, used: readonly string[] = [];
-      if (layer.vector) {
-        const logo = layer.vector.code?.logo;
-        const logoRect = logo ? vectorCodeLogoRect(layer.vector) : null;
-        const logoHref = logo && logoRect ? escaped(logo.dataUrl) : '';
-        const logoMarkup = logoRect ? `<image x="${number(logoRect.x)}" y="${number(logoRect.y)}" width="${number(logoRect.w)}" height="${number(logoRect.h)}" preserveAspectRatio="xMidYMid meet" href="${logoHref}" xlink:href="${logoHref}"/>` : '';
-        body = layer.vector.shapes.map((shape) => shapeMarkup(shape, ids)).join('') + logoMarkup;
-      } else {
+      if (layer.vector) body = layer.vector.shapes.map((shape) => shapeMarkup(shape, ids)).join('') + codeLogoMarkup(layer.vector);
+      else {
         const words = textMarkup(layer.text!, ids);
         if (!words) throw new Error('The words could not be measured.');
         ({ markup: body, fonts: used } = words);
@@ -307,6 +311,9 @@ export async function createSvgExport({ document: source, only, drawPixels }: Sv
   for (const [font, layers] of fonts) warn('font-by-name', `${quoted(layers)} ${layers.length === 1 ? 'uses' : 'use'} the font ${font}. A computer without it shows another font.`, 'compatibility');
   if (seeThrough.length > 0) warn('see-through-mix', `${quoted([...new Set(seeThrough)])} ${new Set(seeThrough).size === 1 ? 'is' : 'are'} see-through. Other programs mix see-through colors differently, so their tone shifts.`, 'compatibility');
   if (hidden.length > 0) warn('hidden-left-out', `${quoted(hidden)} ${hidden.length === 1 ? 'is hidden and is' : 'are hidden and are'} left out.`, 'lossy');
+  for (const extra of svgDocumentLossWarnings(source, savedSelections, only)) {
+    warnings.push(extra);
+  }
 
   let page = { x: 0, y: 0, w: source.width, h: source.height };
   if (only) {

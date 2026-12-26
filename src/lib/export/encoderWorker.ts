@@ -10,6 +10,8 @@ export type EncoderRequest = {
   previewMaxEdge?: number;
   sample?: import('./previewEstimate').ExportPreviewSample;
   deep?: { pixels: PixelBuffer16; options: DeepEncodeOptions };
+  /** Passport / ID crop and optional print sheet tiled inside the export worker so large photos stay responsive. */
+  passport?: import('./passportRender').PassportRenderJob;
   /** Preview only: resample with `exportResamplePlan` and send the resampled pixels back with the file. */
   keepResampled?: boolean;
 };
@@ -259,6 +261,17 @@ export function encodePreviewInWorker(
 /** A pooled worker runs one job at a time, so Stop terminates only this export's encode. */
 export function encodeCancelableInWorker(pixels: PixelBuffer, options: EncodeOptions, signal: AbortSignal, transfer = false): Promise<Blob> {
   return encodeCancelableRequest({ pixels, options }, signal, transfer ? [pixels.data.buffer as ArrayBuffer] : []);
+}
+
+/** Runs linear-light passport crop, optional print sheet composition, and real-PPI encoding off the main thread. */
+export function encodePassportInWorker(
+  pixels: PixelBuffer,
+  passport: import('./passportRender').PassportRenderJob,
+  options: EncodeOptions,
+  signal: AbortSignal,
+  transfer = false,
+): Promise<Blob> {
+  return encodeCancelableRequest({ pixels, passport, options }, signal, transfer ? [pixels.data.buffer as ArrayBuffer] : []);
 }
 
 function encodeCancelableRequest(request: Omit<EncoderRequest, 'id'>, signal: AbortSignal, transfer: Transferable[] = []): Promise<Blob> {

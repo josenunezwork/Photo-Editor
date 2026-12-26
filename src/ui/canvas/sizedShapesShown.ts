@@ -1,7 +1,7 @@
 import { mapBetweenFrames, type FrameCorners } from '@/lib/layer/layerSetTransform';
 import { layerDocumentCorners } from '@/lib/layer/layerTransform';
 import { strokeGrown, vectorPathMapped } from '@/lib/vector/shapeSourcePlan';
-import { hasVectorCodeLogo, primeVectorCodeLogoAsync, renderVectorToPixels } from '@/lib/vector/vector';
+import { renderVectorToPixels } from '@/lib/vector/vector';
 import type { Document as EditorDocument } from '@/model/Document';
 import { createId, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import type { VectorContent } from '@/model/VectorContent';
@@ -47,11 +47,6 @@ export function createSizedShapesShown() {
     const map = inSet ? mapBetweenFrames(cornersOf(before), cornersOf(after)) : null;
     const next = map || !inSet ? shapeLayerAtScale(before, after, map, document, bridge)?.layer : null;
     if (!next?.vector) return null;
-    const logoUrl = next.vector.code?.logo?.dataUrl;
-    if (logoUrl && !hasVectorCodeLogo(logoUrl)) {
-      void primeVectorCodeLogoAsync(logoUrl);
-      return null;
-    }
     const { w, h } = layerSourceSize(next);
     // Effects count in the layer's own pixels, so a shape that has some gets all of them.
     const share = next.effects.length + next.styles.length > 0 ? 1

@@ -229,7 +229,6 @@ import {
   layersAtDocumentPoint,
   moveDragStarted,
   moveOutlines,
-  lockedCodeLayerAtDocumentPoint,
   lockedTextLayerAtDocumentPoint,
   lassoStartVertexClose,
   magneticSegmentEndsClose,
@@ -2088,7 +2087,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const weight = coverage[i] ?? 0;
       if (weight <= 0) continue;
       const offset = i * 4;
-      if (sampleMerged) {
+      if (sampleMerged && !target.layer.transparencyLocked) {
         const dstR = original.data[offset] ?? 0;
         const dstG = original.data[offset + 1] ?? 0;
         const dstB = original.data[offset + 2] ?? 0;
@@ -4732,12 +4731,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
-    // Double-clicking a generated QR code or barcode re-opens it to edit its contents.
-    const codeLayer = codeLayerAtDocumentPoint(document, docPoint);
-    if (codeLayer) {
+    const code = codeLayerAtDocumentPoint(document, docPoint);
+    if (code) {
       moveRef.current = null;
-      useEditorStore.getState().setActiveLayer(codeLayer.id);
-      useCodeDialogStore.getState().openEdit(codeLayer.id);
+      if (!refuseLocked(code)) {
+        useEditorStore.getState().setActiveLayer(code.id);
+        useCodeDialogStore.getState().openEdit(code.id);
+      }
       event.preventDefault();
       return;
     }
@@ -4745,7 +4745,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // Double-clicking text is how the editor is opened, so a double-click that
     // opens nothing because the layer is locked must say so rather than read as
     // a dead canvas.
-    const lockedTextLayer = lockedTextLayerAtDocumentPoint(document, docPoint) ?? lockedCodeLayerAtDocumentPoint(document, docPoint);
+    const lockedTextLayer = lockedTextLayerAtDocumentPoint(document, docPoint);
 
     if (lockedTextLayer) {
       refuseLocked(lockedTextLayer);
@@ -5154,7 +5154,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       const lock = settingSource || (activeTool === 'heal' && ports.askSpotPointActive?.() === true) ? null
-        : paintLockRefusal(document, activeTool, activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === document.activeLayerId);
+        : paintLockRefusal(document);
       if (lock) {
         straightPaintGesture?.retire();
         showToast(lock.message, 'refused', lock.action);

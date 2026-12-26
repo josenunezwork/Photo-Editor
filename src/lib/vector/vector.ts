@@ -11,6 +11,7 @@ import {
   type VectorStroke,
 } from '@/model/VectorContent';
 
+import { paintCodeLogo } from './codeLogo';
 import { headedLines, LINE_HEAD_REACH } from './lineHeads';
 
 /** One flattened subpath: a polyline approximation of its bezier geometry. */
@@ -921,106 +922,6 @@ function paintShape(ctx: CanvasRenderingContext2D, shape: VectorShape, scratchFo
  * `origin` draws only the `width` × `height` region that starts at that whole source pixel, so an
  * edit to a small shape on a large photo needs canvases the size of the shape.
  */
-const CODE_LOGO_CACHE = new Map<string, CanvasImageSource>();
-const CODE_LOGO_LOADING = new Map<string, Promise<boolean>>();
-const CODE_LOGO_CACHE_MAX = 32;
-
-/** Whether a QR center logo's decoded bitmap is already resident for synchronous rasterization. */
-export function hasVectorCodeLogo(dataUrl: string): boolean {
-  return CODE_LOGO_CACHE.has(dataUrl);
-}
-
-/** Register a decoded image/canvas for synchronous vector rasterization of a QR center logo. */
-export function primeVectorCodeLogo(dataUrl: string, source: CanvasImageSource): void {
-  if (CODE_LOGO_CACHE.size >= CODE_LOGO_CACHE_MAX && !CODE_LOGO_CACHE.has(dataUrl)) {
-    const oldest = CODE_LOGO_CACHE.keys().next().value;
-    if (oldest !== undefined) CODE_LOGO_CACHE.delete(oldest);
-  }
-  CODE_LOGO_CACHE.set(dataUrl, source);
-}
-
-/** Decode and cache a QR center logo data URL asynchronously (deduplicated; no-op without DOM). */
-export function primeVectorCodeLogoAsync(dataUrl: string): Promise<boolean> {
-  if (CODE_LOGO_CACHE.has(dataUrl)) return Promise.resolve(true);
-  if (typeof Image === 'undefined') return Promise.resolve(false);
-  const existing = CODE_LOGO_LOADING.get(dataUrl);
-  if (existing) return existing;
-  const pending = new Promise<boolean>((resolve) => {
-    const img = new Image();
-    let settled = false;
-    const finish = (ok: boolean) => {
-      if (settled) return;
-      settled = true;
-      CODE_LOGO_LOADING.delete(dataUrl);
-      if (ok && img.naturalWidth > 0 && img.naturalHeight > 0) {
-        primeVectorCodeLogo(dataUrl, img);
-        resolve(true);
-      } else {
-        resolve(false);
-      }
-    };
-    img.onload = () => finish(true);
-    img.onerror = () => finish(false);
-    img.src = dataUrl;
-    if (typeof img.decode === 'function') {
-      img.decode().then(() => finish(true), () => finish(false));
-    }
-  });
-  CODE_LOGO_LOADING.set(dataUrl, pending);
-  return pending;
-}
-
-/** Prime every QR center logo found on `layers` so scaling, editing, or context restore never loses it. */
-export async function primeDocumentCodeLogos(layers: readonly { readonly vector?: VectorContent }[]): Promise<void> {
-  const urls = new Set<string>();
-  for (const layer of layers) {
-    const url = layer.vector?.code?.logo?.dataUrl;
-    if (url && !CODE_LOGO_CACHE.has(url)) urls.add(url);
-  }
-  if (urls.size === 0) return;
-  await Promise.all([...urls].map((url) => primeVectorCodeLogoAsync(url)));
-}
-
-/** Source-space bounding rectangle of a QR layer's center logo, shared by rasterizer, live preview, and SVG export. */
-export function vectorCodeLogoRect(content: VectorContent): { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null {
-  const logo = content.code?.logo;
-  if (!logo) return null;
-  const refShape = content.shapes.find((s) => s.id === 'qr-eyes') ?? content.shapes[0];
-  if (!refShape) return null;
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const sub of refShape.path.subpaths) {
-    for (const a of sub.anchors) {
-      if (a.x < minX) minX = a.x;
-      if (a.y < minY) minY = a.y;
-      if (a.x > maxX) maxX = a.x;
-      if (a.y > maxY) maxY = a.y;
-    }
-  }
-  if (!(maxX > minX && maxY > minY)) return null;
-  const side = Math.min(maxX - minX, maxY - minY) * logo.scale;
-  const w = logo.ratio >= 1 ? side : side * logo.ratio;
-  const h = logo.ratio >= 1 ? side / logo.ratio : side;
-  return { x: (minX + maxX) / 2 - w / 2, y: (minY + maxY) / 2 - h / 2, w, h };
-}
-
-function paintCodeLogo(ctx: CanvasRenderingContext2D, content: VectorContent): void {
-  const logo = content.code?.logo;
-  if (!logo) return;
-  const source = CODE_LOGO_CACHE.get(logo.dataUrl);
-  if (!source) {
-    void primeVectorCodeLogoAsync(logo.dataUrl);
-    return;
-  }
-  const rect = vectorCodeLogoRect(content);
-  if (!rect) return;
-  ctx.save();
-  ctx.globalAlpha = 1;
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(source, rect.x, rect.y, rect.w, rect.h);
-  ctx.restore();
-}
-
 export function renderVectorToPixels(
   content: VectorContent,
   width: number,

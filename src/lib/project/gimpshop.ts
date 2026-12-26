@@ -23,6 +23,7 @@ import type { SizeLink } from '@/model/SizeLink';
 import { parseSizeLink } from '@/lib/document/sizeLinkFile';
 import type { Guide } from '@/model/Guide';
 import type { Annotation } from '@/model/Annotation';
+import { parseAddedLight } from '@/model/AddedLight';
 import { adoptLegacySelectionAreas, adoptStoredAdjustmentAreas, documentHasAdjustmentAreas, hasWholeLayerNodesUnderSelection, parseAdjustmentArea, readStoredAdjustmentArea, switchOffLegacySelectionNodes } from '@/model/AdjustmentArea';
 import { documentAdjustmentAreaRecords } from '@/model/adjustmentAreaRecords';
 import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNode';
@@ -30,7 +31,6 @@ import { DOCUMENT_LUT_MAX_ASSETS, DOCUMENT_LUT_MAX_BYTES, DOCUMENT_LUT_MAX_SIZE,
 import { ADJUSTMENT_SCOPES, LAYER_COLOR_LABELS, createId, isDefaultBlendIf, normalizeBlendIf, normalizeSmartObject, normalizeTextParagraphs, normalizeTextRuns, parseTextAlign, parseTextTypographyDefaults, sanitizeCssColor, sanitizeCssFontFamily, textCarriesParagraphTypography, textCarriesRunDecoration, type AdjustmentScope, type BlendIf, type Layer, type LayerColorLabel, type LayerStyle, type LayerStyleType, type TextContent } from '@/model/Layer';
 import { normalizeLayerClipping } from '@/model/LayerClipping';
 import { validateVectorContent } from '@/model/VectorContent';
-import { primeDocumentCodeLogos } from '@/lib/vector/vector';
 import type { Selection, SelectionBounds } from '@/model/Selection';
 import {
   isSavedSelectionEncoding,
@@ -613,7 +613,6 @@ export async function assembleGimpshopProject(
   }));
   layers = adoptStoredAdjustmentAreas({ layers }, (manifest.document.adjustmentAreas ?? [])
     .map((entry) => readStoredAdjustmentArea({ ...entry, data: files[entry.asset] }))).layers;
-  await primeDocumentCodeLogos(layers);
   const document = createDocument({
     id: manifest.document.id,
     name: manifest.document.name,
@@ -965,6 +964,7 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
   }
   const blendIf = parseBlendIf(record.blendIf);
   const smartObject = normalizeSmartObject(record.smartObject);
+  const addedLight = parseAddedLight(record.addedLight);
   // A raster's `size` is its displayed geometry and is deliberately exact: scaling a layer to 50 %
   // of an odd width, or past the canvas limit, is an ordinary edit. Only `sourceSize` names an
   // allocation, so only it must be whole pixels within the limit. Demanding that of `size` too
@@ -1015,6 +1015,9 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
     // marker renders the document identically — it only loses the guard that refuses destructive
     // paint. Unlike `blendIf`, nothing about the appearance depends on it.
     ...(smartObject ? { smartObject } : {}),
+    // Additive with NO version bump: an older reader drops the lamp parameters and still composites the
+    // exact same lit photo from the child adjustment layers and masks.
+    ...(addedLight ? { addedLight } : {}),
     parentId: nullableString(record.parentId),
     clipToBelow: booleanValue(record.clipToBelow, false),
     // Additive optional field with a conditional version bump (the `runs`/`paragraphs`

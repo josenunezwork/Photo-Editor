@@ -1,10 +1,9 @@
 import type { Dispatch, SetStateAction } from 'react';
 
-import { Select } from '@/ui/primitives';
 import { BusyMark } from '@/ui/primitives/BusyMark';
-import { FIELD_CLASS, FIELD_FIGURE_CLASS } from '@/ui/primitives/textFieldClass';
 import { EXPORT_BYTE_LIMIT_COPY as COPY, exportFittedQuality, exportFormatFits, exportFormatOver } from './exportByteLimitCopy';
-import { EXPORT_BYTE_LIMIT_DRAFT_LENGTH, type ExportByteLimitDraft } from './exportByteLimitModel';
+import { ExportByteLimitField } from './ExportByteLimitField';
+import type { ExportByteLimitDraft } from './exportByteLimitModel';
 import { QUIET_LINK_CLASS } from './exportPreviewStatus';
 import type { ExportSizeFit } from './exportSizeFit';
 
@@ -36,31 +35,7 @@ export function ExportByteLimitPanel({ draft, onDraftChange, maxBytes, error, by
           : fit ? exportFittedQuality(percent)
             : over ? COPY.over : bytes === null ? null : COPY.fits;
   return <div className="flex min-h-8 items-center gap-2" data-export-largest-file="true">
-    <label className="flex shrink-0 items-center gap-2">
-      <span className="w-[4.5rem] text-[12px] text-secondary">{COPY.value}</span>
-      <input type="text" inputMode="decimal" maxLength={EXPORT_BYTE_LIMIT_DRAFT_LENGTH} placeholder={COPY.none}
-        value={draft.value} disabled={disabled} title={COPY.hint} aria-invalid={error !== null && !draft.composing}
-        aria-describedby="export-largest-file-status" className={FIELD_CLASS.dialog + FIELD_FIGURE_CLASS + ' w-20'}
-        onChange={(event) => {
-          const { value } = event.currentTarget;
-          onDraftChange((current) => ({ ...current, value }));
-        }}
-        onFocus={(event) => event.currentTarget.select()}
-        onCompositionStart={() => onDraftChange((current) => ({ ...current, composing: true }))}
-        onCompositionEnd={(event) => {
-          const { value } = event.currentTarget;
-          onDraftChange((current) => ({ ...current, value, composing: false }));
-        }}
-        onKeyDown={(event) => {
-          // Enter takes the number; it must not export before the quality for it is known.
-          if (event.key === 'Enter') event.preventDefault();
-        }} />
-    </label>
-    <Select className="w-[4.25rem] shrink-0" disabled={disabled} label={COPY.unit} value={draft.unit}
-      options={[{ value: 'kB', label: COPY.kilobytes }, { value: 'MB', label: COPY.megabytes }]}
-      onChange={(unit) => {
-        if (unit === 'kB' || unit === 'MB') onDraftChange((current) => ({ ...current, unit }));
-      }} />
+    <ExportByteLimitField describedBy="export-largest-file-status" disabled={disabled} draft={draft} hint={COPY.hint} invalid={error !== null} onDraftChange={onDraftChange} />
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 text-[11px] leading-4 text-secondary">
       <span id="export-largest-file-status" role="status">{busy
         ? <span className="inline-flex items-center gap-1.5"><BusyMark size={12} />{COPY.finding}</span> : status}</span>

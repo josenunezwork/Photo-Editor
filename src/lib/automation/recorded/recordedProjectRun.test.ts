@@ -269,6 +269,8 @@ describe('runRecordedProjectBatchV1 with text steps (rec-textrun)', () => {
     expect(under.raster!.data).not.toEqual(over.raster!.data);
     expect(withText.raster!.data).toEqual((await run([brighten, look, caption], invert)).raster!.data);
     expect(await run([brighten, look], async () => null)).toEqual({ row: { photoId: 'a', holds: [{ stepId: 'l', reason: 'needs-the-app' }], output: null }, raster: null });
+    const deleted = { ...look, literal: { type: 'apply-look-preset', presetId: 'preset-deleted' } } as RecordedStepV1;
+    expect((await run([brighten, deleted], async () => null)).row.holds).toEqual([{ stepId: 'l', reason: 'look-missing' }]);
     expect(recordedRunRefusalV1(automation([brighten, look, caption]))).toBeNull();
     const resize = { ...look, id: 'r', say: 'Resize the canvas', from: { historyIndex: 2, producer: 'operator-resize-canvas' }, literal: { type: 'resize-canvas', width: 10, height: 10, anchor: 'center' } } as RecordedStepV1;
     const crop = { ...look, id: 'c', say: 'Crop', kind: 'crop', literal: { x: 0, y: 0, width: 64, height: 64, of: { width: 128, height: 128 } } } as RecordedStepV1;

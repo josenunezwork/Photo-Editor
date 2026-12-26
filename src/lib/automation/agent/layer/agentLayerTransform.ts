@@ -14,13 +14,11 @@ import {
 import { layerMovedToOffset } from '@/lib/layer/layerQuad';
 
 import {
-  AGENT_DOCUMENT_GRAPH_MAX_EDGE,
-  AGENT_DOCUMENT_GRAPH_MAX_OFFSET,
-  AGENT_DOCUMENT_GRAPH_MAX_ROTATION_DEGREES,
   resolveAgentLayerHandleV1,
   type AgentLayerBindingV1,
   type AgentLayerHandleResolutionV1,
 } from '@/lib/automation/agent/agentDocumentGraph';
+import { AGENT_DOCUMENT_GRAPH_MAX_EDGE, AGENT_DOCUMENT_GRAPH_MAX_OFFSET, AGENT_DOCUMENT_GRAPH_MAX_ROTATION_DEGREES } from '@/lib/automation/agent/agentDocumentGraphLimits';
 
 const OWN = Object.prototype.hasOwnProperty;
 const HANDLE = /^layer-[1-9][0-9]{0,3}$/;
