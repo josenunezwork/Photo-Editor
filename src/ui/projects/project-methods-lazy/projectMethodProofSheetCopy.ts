@@ -62,7 +62,7 @@ export const PROJECT_METHOD_PROOF_SHEET_COPY = Object.freeze({
   close: 'Close',
   cancel: 'Cancel',
   cancelled: 'Canceled. No file was saved.',
-  saved: (fileName: string) => `Download requested for “${fileName}”.`,
+  saved: (fileName: string) => `Sent “${fileName}” to your browser’s downloads.`,
   saveFailed: 'The proof sheet couldn’t be prepared on this device. Try again.',
   fileStem: (projectName: string, lookName: string) => `${projectName} - ${lookName} - proof sheet`,
 });

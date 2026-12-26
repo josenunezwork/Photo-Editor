@@ -3088,3 +3088,136 @@ describe('Export Image privacy words', () => {
     expect(screen.queryByRole('button', { name: 'Clear metadata', hidden: true })).toBeNull();
   });
 });
+
+describe('Export Image opening format, stale size, PDF sample and clean Stop regressions', () => {
+  const stubSampleWorker = () => {
+    class SampleWorker {
+      onmessage: ((event: { data: { id: number; blob: Blob; estimate?: number } }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      terminate = vi.fn();
+      postMessage(request: { id: number; sample?: unknown }) {
+        queueMicrotask(() => this.onmessage?.({ data: { id: request.id, blob: new Blob(['x']), ...(request.sample ? { estimate: 800_000 } : {}) } }));
+      }
+    }
+    vi.stubGlobal('Worker', SampleWorker);
+  };
+  afterEach(() => { vi.unstubAllGlobals(); localStorage.removeItem('gimpshop:export-last-used:v1'); });
+
+  it('keeps fresh transparent PNG, new canvas, and TIFF out of a global JPEG last-used preset', () => {
+    // New transparent canvas (no sourceProvenance, no prior export) opens in PNG, not JPEG.
+    const blank = renderExportDialog({ firstExport: true, activeLayerExportable: true, documentId: 'fresh-canvas' });
+    expect(chosenFormat()).toBe('png');
+    blank.unmount();
+
+    // Global JPEG last-used preset must not flatten a freshly opened PNG or TIFF.
+    saveLastExportPreset({ id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'jpeg', quality: 0.82,
+      background: 'white', metadataPolicy: 'strip-location', size: { kind: 'full' } });
+    const provenance = (name: string, type: string) => ({
+      version: 1 as const, importMode: 'open' as const,
+      original: { name, type, byteSize: 100, lastModified: null, fingerprint: null },
+      capabilities: { pixelStorage: 'embedded' as const, originalFileBytes: 'not-retained' as const, linkedFile: 'not-linked' as const, refresh: 'reimport-required' as const },
+    });
+    const pngDoc = createBlankDocument(400, 300, 'Logo', 300);
+    pngDoc.id = 'fresh-png';
+    pngDoc.layers[0]!.sourceProvenance = provenance('logo.png', 'image/png');
+    useEditorStore.getState().setDocument(pngDoc);
+    const onPngFormat = vi.fn();
+    const first = render(<CanvasActionsProvider><ActionsRegistrar actions={createCanvasActions()}><TooltipProvider>
+      <ExportDialog exportBackground="transparent" exportFileName="Logo.png" exportFormat="png" exportQuality={1}
+        onBackgroundChange={vi.fn()} onFileNameChange={vi.fn()} onFormatChange={onPngFormat} onOpenChange={vi.fn()} onQualityChange={vi.fn()} onSubmit={vi.fn()}
+        open visit={{ active: true }} />
+    </TooltipProvider></ActionsRegistrar></CanvasActionsProvider>);
+    expect(onPngFormat).toHaveBeenCalledWith('png');
+    expect(chosenFormat()).toBe('png');
+    first.unmount();
+
+    const tiffDoc = createBlankDocument(400, 300, 'Scan', 300);
+    tiffDoc.id = 'fresh-tiff';
+    tiffDoc.layers[0]!.sourceProvenance = provenance('scan.tif', 'image/tiff');
+    useEditorStore.getState().setDocument(tiffDoc);
+    const onFormatChange = vi.fn();
+    const second = render(<CanvasActionsProvider><ActionsRegistrar actions={createCanvasActions()}><TooltipProvider>
+      <ExportDialog exportBackground="transparent" exportFileName="Scan.tif" exportFormat="tiff" exportQuality={1}
+        onBackgroundChange={vi.fn()} onFileNameChange={vi.fn()} onFormatChange={onFormatChange} onOpenChange={vi.fn()} onQualityChange={vi.fn()} onSubmit={vi.fn()}
+        open visit={{ active: true }} />
+    </TooltipProvider></ActionsRegistrar></CanvasActionsProvider>);
+    expect(onFormatChange).toHaveBeenCalledWith('tiff');
+    expect(chosenFormat()).toBe('tiff');
+    second.unmount();
+
+    // A document with its own JPEG history still opens in JPEG.
+    saveLastExportPreset({ id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'jpeg', quality: 0.82,
+      background: 'white', metadataPolicy: 'strip-location', size: { kind: 'full' } }, undefined, 'own-jpeg-doc');
+    renderExportDialog({ firstExport: true, activeLayerExportable: true, documentId: 'own-jpeg-doc' });
+    expect(chosenFormat()).toBe('jpeg');
+  });
+
+  it('clears the shown file size immediately when switching format or TIFF bit depth', async () => {
+    stubSampleWorker();
+    const user = userEvent.setup({ delay: null });
+    saveLastExportPreset({ id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'tiff', quality: 1,
+      background: 'white', metadataPolicy: 'strip-location', size: { kind: 'full' } });
+    encodeMocks.decodeBlobToImageData.mockResolvedValue({ width: 256, height: 256, data: new Uint8ClampedArray(256 * 256 * 4) });
+    const actions = createCanvasActions(true);
+    let releaseSecond!: () => void;
+    let calls = 0;
+    const origSnap = actions.snapshotComposite;
+    actions.snapshotComposite = vi.fn<CanvasActions['snapshotComposite']>((request) => {
+      calls += 1;
+      return calls <= 2 ? origSnap(request) : new Promise((resolve) => { releaseSecond = () => resolve(null); });
+    });
+    renderExportDialog({ actions, documentWidth: 6000, documentHeight: 4000 });
+    await waitFor(() => expect(document.querySelector('[data-export-encoded-bytes]')!.getAttribute('data-export-estimated-bytes')).toBe('800000'));
+    // Switching to 16-bit clears the 8-bit TIFF size immediately.
+    await user.click(screen.getByRole('radio', { name: '16-bit' }));
+    expect(document.querySelector('[data-export-encoded-bytes] .numeric')!.textContent).toBe('—');
+    releaseSecond?.();
+  });
+
+  it('estimates a large PDF from 4x4 stratified tiles without reading sample.visible', async () => {
+    stubSampleWorker();
+    saveLastExportPreset({ id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'pdf', quality: 1,
+      background: 'white', metadataPolicy: 'strip-location', size: { kind: 'full' } });
+    const actions = createCanvasActions();
+    const readSpy = vi.fn<NonNullable<CanvasActions['readExportPreviewPixels']>>(async (req): Promise<PixelBuffer> => {
+      if (req.rects) return { width: 512, height: 512, data: new Uint8Array(512 * 512 * 4) };
+      return { width: 256, height: 256, data: new Uint8Array(256 * 256 * 4) };
+    });
+    actions.readExportPreviewPixels = readSpy;
+    renderExportDialog({ actions, documentWidth: 6000, documentHeight: 4000 });
+    await waitFor(() => expect(document.querySelector('[data-export-encoded-bytes]')!.getAttribute('data-export-estimated-bytes')).not.toBe('unavailable'));
+    const calls = readSpy.mock.calls.map(([req]) => req);
+    expect(calls.some((req) => Array.isArray(req.rects) && req.rects.length === 16)).toBe(true);
+    expect(calls.some((req) => req.rect !== undefined)).toBe(false);
+  });
+
+  it('returns cleanly when stopping a multi-file export at 0 completed, but keeps the warning if the source changed', async () => {
+    const user = userEvent.setup({ delay: null });
+    let release!: () => void;
+    const onSubmit = vi.fn(async (request: ExportSubmission, controls: ExportBatchControls) => {
+      controls.onProgress(0, request.targets.length, 0);
+      await new Promise<void>((resolve) => { release = resolve; });
+    });
+    const first = renderExportDialog({ onSubmit });
+    await fillExportQueue(user, 2);
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(2) }));
+    await user.click(await screen.findByRole('button', { name: EXPORT_BATCH_STOP_LABEL }));
+    await act(async () => { release(); });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Export Remaining' })).toBeNull());
+    expect(screen.queryByRole('alert')).toBeNull();
+    first.unmount();
+
+    // If the source changed simultaneously with Stop at 0 completed, keep the source-changed warning.
+    let releaseChanged!: () => void;
+    const onChangedSubmit = vi.fn(async (request: ExportSubmission, controls: ExportBatchControls) => {
+      controls.onProgress(0, request.targets.length, 0);
+      await new Promise<void>((resolve) => { releaseChanged = resolve; });
+      controls.onDelivery(0, { status: 'not-requested', fileName: request.targets[0]!.fileName, sourceChanged: true, reason: EXPORT_SOURCE_REVIEW_COPY.stopped });
+    });
+    renderExportDialog({ onSubmit: onChangedSubmit });
+    await clickWhenEnabled(user, screen.getByRole('button', { name: EXPORT_ONE }));
+    await user.click(await screen.findByRole('button', { name: EXPORT_BATCH_STOP_LABEL }));
+    await act(async () => { releaseChanged(); });
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(EXPORT_SOURCE_REVIEW_COPY.stopped));
+  });
+});

@@ -738,3 +738,32 @@ describe('encodePixelsToBlob square export and codec truth', () => {
     }
   });
 });
+
+describe('offeredExportFormat and atlas-only sample estimate', () => {
+  it('offers PNG for masked JPEG cutouts and preserves TIFF/BMP or new canvases', async () => {
+    const { offeredExportFormat } = await import('./exportFormats');
+    const { createRasterLayer } = await import('@/model/Layer');
+    const jpegLayer = createRasterLayer({
+      name: 'Photo', width: 10, height: 10,
+      sourceProvenance: {
+        version: 1, importMode: 'open',
+        original: { name: 'a.jpg', type: 'image/jpeg', byteSize: 100, lastModified: null, fingerprint: null },
+        capabilities: { pixelStorage: 'embedded', originalFileBytes: 'not-retained', linkedFile: 'not-linked', refresh: 'reimport-required' },
+      },
+    });
+    expect(offeredExportFormat({ layers: [jpegLayer] })).toBe('jpeg');
+    expect(offeredExportFormat({ layers: [{ ...jpegLayer, hasMask: true, maskEnabled: true }] })).toBe('png');
+    expect(offeredExportFormat({ layers: [createRasterLayer({ name: 'Fill', width: 10, height: 10 }), { ...jpegLayer, hasMask: true, maskEnabled: true }] })).toBe('jpeg');
+    expect(offeredExportFormat({ layers: [createRasterLayer({ name: 'Blank', width: 10, height: 10 })] })).toBe('png');
+  });
+
+  it('skips encoding sample.visible when omitted for non-displayable formats', async () => {
+    const { encodeExportSample } = await import('./previewEstimate');
+    const encode = vi.fn(async (pixels: { width: number; height: number }) => new Blob([new Uint8Array(pixels.width * pixels.height)]));
+    const atlas = { width: 16, height: 16, data: new Uint8Array(16 * 16 * 4) };
+    const result = await encodeExportSample({ atlas, width: 64, height: 64 }, { format: 'pdf' }, encode);
+    expect(encode).toHaveBeenCalledTimes(2);
+    expect(result.blob.size).toBe(0);
+    expect(result.estimate).toBeGreaterThan(0);
+  });
+});

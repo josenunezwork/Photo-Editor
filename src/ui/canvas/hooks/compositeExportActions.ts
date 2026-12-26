@@ -17,7 +17,7 @@ import { copiedRegionOf } from '@/lib/clipboard/pastePlacement';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { ImageCopyRefusal, type PreparedImageCopy } from '@/lib/clipboard/clipboardImageWrite';
 import { aiMadeInExport, exportAiMark } from '@/lib/layer/aiMark';
-import { blobMatchesExportFormat, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, exportExtension, stripExportExtension, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/exportFormats';
+import { blobMatchesExportFormat, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, exportExtension, isBrowserDisplayableExportFormat, stripExportExtension, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/exportFormats';
 import { exportedNames, exportSizeTag, freeExportName, rememberExportedName } from '@/lib/export/exportedNames';
 import { exportOperation, exportReplaceKey } from '@/lib/export/exportOperation';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
@@ -313,7 +313,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
             : imageExportedCopy(fileName);
         const revealAction = revealSavedFileAction(fileName);
         if (revealAction) finishNotice(finished, revealAction);
-        else if (typeof URL.createObjectURL === 'function') {
+        else if (!outcomeShown && (isBrowserDisplayableExportFormat(format) || format === 'pdf') && typeof URL.createObjectURL === 'function') {
           const previewUrl = URL.createObjectURL(blob);
           window.setTimeout(() => URL.revokeObjectURL(previewUrl), 60_000);
           finishNotice(finished, { label: 'Show', run: () => { window.open(previewUrl, '_blank', 'noopener'); } });
