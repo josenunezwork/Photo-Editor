@@ -1126,8 +1126,11 @@ export function renderTextToPixels(text: TextContent, width: number, height: num
   ctx.clearRect(0, 0, width, height);
   paintText(ctx, text);
 
-  const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-  return new Uint8Array(data.buffer.slice(0));
+  const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  // Its memory goes back now, not when the browser next clears up: a large text's canvas is as large as its pixels.
+  canvas.width = 0;
+  canvas.height = 0;
+  return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
 }
 
 /** Shares the exact paint calls with measurement, including tracking and run decorations. */

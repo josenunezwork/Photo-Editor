@@ -81,6 +81,22 @@ function shared(a: Uint32Array, b: Uint32Array): number {
   return n / CELLS;
 }
 
+/** A box in shares of the photo. */
+export interface PhotoBox { readonly left: number; readonly top: number; readonly width: number; readonly height: number }
+
+/** Without what lies in the boxes, where words stand on the photo: a letter is none of its things. */
+export function besideWords<T extends Pick<ThingAnswer, 'bits' | 'area'>>(things: readonly T[], words: readonly PhotoBox[]): readonly T[] {
+  if (words.length === 0) return things;
+  const covered = new Uint32Array(WORDS);
+  for (const { left, top, width, height } of words) {
+    const from = thingCell(left, top), to = thingCell(left + width, top + height);
+    for (let y = Math.floor(from / THING_PLANE); y <= Math.floor(to / THING_PLANE); y++) {
+      for (let cell = y * THING_PLANE + (from % THING_PLANE); cell <= y * THING_PLANE + (to % THING_PLANE); cell++) covered[cell >>> 5]! |= 1 << (cell & 31);
+    }
+  }
+  return things.filter((thing) => shared(thing.bits, covered) < 0.8 * thing.area);
+}
+
 /** Reads one of the finder's outlines; null when it misses its own point or is a speck. */
 export function readThingAnswer(logits: Float32Array, candidate: number, iou: number, point: number, cell: number): ThingAnswer | null {
   const from = candidate * CELLS;
