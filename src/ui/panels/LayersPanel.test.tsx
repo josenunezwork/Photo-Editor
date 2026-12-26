@@ -1,5 +1,6 @@
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 import { LAYER_MASK_APPLY_LOCKED_REASON, LAYER_MASK_TARGET_COPY } from '@/lib/layer/layerMaskActions';
+import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { layerPanelFooterActionMeta, primaryKeyName } from '@/lib/layer/layerPanelMeta';
 import { altKeyName } from '@/lib/shell/shortcutLabels';
@@ -11,7 +12,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createDocument, type Document } from '@/model/Document';
-import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent, type Layer, type RasterSourceProvenance } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
 import type { ShowNotification } from '@/lib/platform/notifications';
@@ -1982,5 +1983,34 @@ describe('LayersPanel calm by default (UX10)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Move Layer' }));
     expect(await screen.findByRole('dialog', { name: 'Move Layer' })).toBeTruthy();
+  });
+
+  it('offers a cut-out under a placed photo, not under an empty layer, and keeps the keyboard on the button while it runs', async () => {
+    const layer = (id: string, sourceProvenance?: RasterSourceProvenance) => createRasterLayer({ id, name: id, width: 4, height: 4, sourceProvenance });
+    installDocument(createDocument({
+      name: 'Cut-out', width: 4, height: 4, activeLayerId: 'empty',
+      layers: [layer('photo'), layer('empty'), layer('placed', { importMode: 'place' } as RasterSourceProvenance)],
+    }));
+    let finish = (_cut: boolean) => {};
+    const cutOutSubject = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; }));
+    render(
+      <CanvasActionsProvider>
+        <ActionsRegistrar actions={{ cutOutSubject } as unknown as CanvasActions}>
+          <TooltipProvider><LayersPanel /></TooltipProvider>
+        </ActionsRegistrar>
+      </CanvasActionsProvider>,
+    );
+    expect(screen.queryByRole('button', { name: BACKGROUND_REPLACEMENT_COPY.cutOut })).toBeNull();
+
+    act(() => useEditorStore.getState().setActiveLayer('placed'));
+    const button = screen.getByRole('button', { name: BACKGROUND_REPLACEMENT_COPY.cutOut });
+    button.focus();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(cutOutSubject).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(button);
+
+    await act(async () => finish(true));
+    await waitFor(() => expect(document.activeElement?.getAttribute('data-layer-id')).toBe('placed'));
   });
 });

@@ -107,16 +107,18 @@ const ViewBarButton = memo(function ViewBarButton({
 });
 
 /**
- * The two zooms worth a press of their own, as words: an icon for Fit read as full screen, and `100%` needs no guess.
- * The one the photo is at now carries the strong ink.
+ * What is worth a press of its own, as a word: an icon for Fit read as full screen, and `100%` needs no guess.
+ * The zoom the photo is at now carries the strong ink, and a view that is on (Compare) the tinted surface.
  */
-const ViewBarZoomButton = memo(function ViewBarZoomButton({ children, current, disabled, keyShortcut, label, onClick, tooltip }: {
+const ViewBarWordButton = memo(function ViewBarWordButton({ children, current = false, disabled, icon: Icon, keyShortcut, label, onClick, pressed, tooltip }: {
   children: string;
-  current: boolean;
+  current?: boolean;
   disabled: boolean;
+  icon?: LucideIcon;
   keyShortcut?: string;
   label: string;
   onClick: () => void;
+  pressed?: boolean;
   tooltip: ReactNode;
 }) {
   // A disabled native button opens no tooltip (no pointer events, no focus), so the unavailable
@@ -127,15 +129,18 @@ const ViewBarZoomButton = memo(function ViewBarZoomButton({ children, current, d
         aria-disabled={disabled || undefined}
         aria-keyshortcuts={keyShortcut}
         aria-label={label}
+        aria-pressed={pressed}
         className={clsx(
-          'btn btn-ghost focus-ring mo-press numeric h-7 shrink-0 rounded px-2 text-[12px] font-medium [@media(pointer:coarse)]:h-11 transition-colors duration-150 ease-pro',
+          'btn btn-ghost focus-ring mo-press numeric inline-flex h-7 shrink-0 items-center gap-1.5 rounded px-2 text-[12px] font-medium [@media(pointer:coarse)]:h-11 transition-colors duration-150 ease-pro',
           disabled ? 'cursor-default text-[var(--button-disabled-text)] hover:bg-transparent hover:text-[var(--button-disabled-text)]'
             : 'hover:bg-button-fill hover:text-primary',
           !disabled && (current ? 'text-primary' : 'text-secondary'),
+          pressed && PRESSED_VIEW_TOGGLE_CLASS,
         )}
         onClick={disabled ? undefined : onClick}
         type="button"
       >
+        {Icon ? <Icon aria-hidden="true" className="h-3.5 w-3.5" /> : null}
         {children}
       </button>
     </Tooltip>
@@ -212,6 +217,8 @@ const CANVAS_VIEW_BAR_COPY = {
   zoomFigure: 'Drag to zoom, click to type, double-click to fit',
   showNavigator: 'Show the navigator',
   hideNavigator: 'Hide the navigator',
+  /** What the button shows; its spoken name begins with it. */
+  compare: 'Compare',
   peekOpenedLabel: `Show the edited photo again (release ${SHORTCUTS.peekBeforeEffects})`,
   peekOpenedTooltip: `Showing the photo as it was opened. Release ${SHORTCUTS.peekBeforeEffects} to see your edits again.`,
   peekBeforeEffectsLabel: `Show effects again (release ${SHORTCUTS.peekBeforeEffects})`,
@@ -369,21 +376,20 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
       {hasDocument ? <Dropdown align="end" items={presets} side="top" trigger={ZOOM_PRESETS_TRIGGER} triggerTooltip={ZOOM_PRESETS_LABEL} triggerTooltipSide="top" /> : null}
       <ViewBarButton className={COARSE_BUTTON_CLASS} disabled={!hasDocument || atLargestZoom} icon={ZoomIn} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.zoomIn) : undefined} label={zoomInMeta.label} onClick={buttons.zoomIn} tooltip={zoomInMeta.tooltip} />
       <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
-      <ViewBarZoomButton current={mark === 'Fit'} disabled={!hasDocument} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.fit) : undefined} label={fitMeta.label} onClick={buttons.fit} tooltip={fitMeta.tooltip}>Fit</ViewBarZoomButton>
-      <ViewBarZoomButton current={mark === '100%'} disabled={!hasDocument} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.actualSize) : undefined} label={actualSizeMeta.label} onClick={buttons.actualSize} tooltip={actualSizeMeta.tooltip}>100%</ViewBarZoomButton>
+      <ViewBarWordButton current={mark === 'Fit'} disabled={!hasDocument} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.fit) : undefined} label={fitMeta.label} onClick={buttons.fit} tooltip={fitMeta.tooltip}>Fit</ViewBarWordButton>
+      <ViewBarWordButton current={mark === '100%'} disabled={!hasDocument} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.actualSize) : undefined} label={actualSizeMeta.label} onClick={buttons.actualSize} tooltip={actualSizeMeta.tooltip}>100%</ViewBarWordButton>
       <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
       {/* A photo with no effect has nothing to compare: the dead button waits until one exists. */}
       {hasDocument && comparisonDisabled ? null : (
-        <ViewBarButton
-          active={comparisonActive}
-          className={clsx(COARSE_BUTTON_CLASS, comparisonActive && PRESSED_VIEW_TOGGLE_CLASS)}
+        <ViewBarWordButton
           disabled={comparisonDisabled}
           icon={Columns2}
           keyShortcut={hasDocument && !compareEffectsPeek ? ariaKeyShortcut(SHORTCUTS.compareEffects) : undefined}
-          label={compareEffectsPeek ? CANVAS_VIEW_BAR_COPY[peekAsOpened ? 'peekOpenedLabel' : 'peekBeforeEffectsLabel'] : comparisonHudLabel}
+          label={CANVAS_VIEW_BAR_COPY.compare + ': ' + (compareEffectsPeek ? CANVAS_VIEW_BAR_COPY[peekAsOpened ? 'peekOpenedLabel' : 'peekBeforeEffectsLabel'] : comparisonHudLabel)}
           onClick={buttons.compare}
+          pressed={comparisonActive}
           tooltip={compareEffectsPeek ? CANVAS_VIEW_BAR_COPY[peekAsOpened ? 'peekOpenedTooltip' : 'peekBeforeEffectsTooltip'] : comparisonHudTooltip}
-        />
+        >{CANVAS_VIEW_BAR_COPY.compare}</ViewBarWordButton>
       )}
       <CanvasGuideWorkflowLauncher hasDocument={hasDocument} editIsActive={guideEditIsActive} />
     </div>
