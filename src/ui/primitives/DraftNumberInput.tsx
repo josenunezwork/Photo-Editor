@@ -97,41 +97,30 @@ export function DraftNumberInput({ math = true, mixed = false, onClamp, onCommit
   const submitGuardRef = useRef<(() => void) | null>(null);
   const fieldRef = useRef<HTMLInputElement | null>(null);
 
-  useEffect(() => () => { submitGuardRef.current?.(); submitGuardRef.current = null; }, []);
+  useEffect(() => () => { submitGuardRef.current?.(); }, []);
 
-  // Clicking a modal's primary button blurs this field first; if that blur clamped or reverted a bad entry, stop that
-  // one click from submitting a size the person has not seen yet (matching Enter's guard below).
-  const guardModalSubmitAfterBlur = (field: HTMLInputElement) => {
+  // Pressing a dialog's main button takes the focus from this field first. If that moved or dropped what was typed, that
+  // one press stops here, so nothing is made at a size the person has not seen yet (Enter does the same below).
+  const holdPressThatLeftField = (field: HTMLInputElement, focused: EventTarget | null) => {
     submitGuardRef.current?.();
-    submitGuardRef.current = null;
     const dialogSubmit = findDialogPrimaryActionCandidate(field, { includePlainFormSubmit: true });
-    const form = field.form;
-    if (!dialogSubmit && !form) return;
+    if (!dialogSubmit || !(focused instanceof Node) || !dialogSubmit.contains(focused)) return;
     const doc = field.ownerDocument;
     const cleanup = () => {
       doc.removeEventListener('click', onClick, true);
-      doc.removeEventListener('submit', onSubmit, true);
       doc.removeEventListener('pointerdown', cleanup, true);
       doc.removeEventListener('keydown', cleanup, true);
-      if (submitGuardRef.current === cleanup) submitGuardRef.current = null;
+      submitGuardRef.current = null;
     };
     const onClick = (clickEvent: MouseEvent) => {
-      if (dialogSubmit && clickEvent.target instanceof Node && dialogSubmit.contains(clickEvent.target)) {
+      if (clickEvent.target instanceof Node && dialogSubmit.contains(clickEvent.target)) {
         clickEvent.preventDefault();
         clickEvent.stopImmediatePropagation();
       }
       cleanup();
     };
-    const onSubmit = (submitEvent: SubmitEvent) => {
-      if (form && submitEvent.target === form) {
-        submitEvent.preventDefault();
-        submitEvent.stopImmediatePropagation();
-      }
-      cleanup();
-    };
     submitGuardRef.current = cleanup;
     doc.addEventListener('click', onClick, true);
-    doc.addEventListener('submit', onSubmit, true);
     doc.addEventListener('pointerdown', cleanup, true);
     doc.addEventListener('keydown', cleanup, true);
   };
@@ -225,7 +214,7 @@ export function DraftNumberInput({ math = true, mixed = false, onClamp, onCommit
       const invalid = !Number.isFinite(entered);
       const clamped = !invalid && Boolean(onClamp && clampToFieldBounds(entered, rest.min, rest.max) !== entered);
       commitDraft();
-      if (invalid || clamped) guardModalSubmitAfterBlur(field);
+      if (invalid || clamped) holdPressThatLeftField(field, event.relatedTarget);
       return;
     }
 
