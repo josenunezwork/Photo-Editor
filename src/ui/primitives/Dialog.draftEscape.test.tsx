@@ -155,7 +155,7 @@ describe('Dialog Enter submits from controls except multiline text', () => {
           }
           onOpenChange={() => undefined}
           open
-          title="Danger check"
+          title="Danger Check"
         >
           <Checkbox checked label="Select item" onChange={() => undefined} />
           <button aria-checked="false" onClick={onToggle} role="switch" type="button">
@@ -189,7 +189,7 @@ describe('Dialog Enter submits from controls except multiline text', () => {
           }
           onOpenChange={() => undefined}
           open
-          title="Disabled footer action"
+          title="Disabled Footer Action"
         >
           <form id="f-disabled" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
             <button aria-hidden="true" className="hidden" data-dialog-form-submit="" tabIndex={-1} type="submit" />
@@ -207,7 +207,7 @@ describe('Dialog Enter submits from controls except multiline text', () => {
     const onNumberCommit = vi.fn();
     rerender(
       <TooltipProvider>
-        <Dialog onOpenChange={() => undefined} open title="Form with type=button submit">
+        <Dialog onOpenChange={() => undefined} open title="Form with a Plain Button">
           <form onSubmit={(e) => e.preventDefault()}>
             <DraftNumberInput label="Radius" max={100} min={0} onCommit={onNumberCommit} value={10} />
             <button data-dialog-form-submit="" onClick={onButtonSubmit} type="button">
