@@ -26,6 +26,9 @@ export function askForModel(next: ModelQuestion | null): void {
   for (const listener of [...listeners]) listener();
 }
 
-export function useModelQuestion(): ModelQuestion | null {
-  return useSyncExternalStore((listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; }, () => question);
-}
+const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+
+export const useModelQuestion = (): ModelQuestion | null => useSyncExternalStore(subscribe, () => question);
+
+/** Whether one is up, for what makes room for it. */
+export const useAsksForModel = (): boolean => useSyncExternalStore(subscribe, () => question !== null);

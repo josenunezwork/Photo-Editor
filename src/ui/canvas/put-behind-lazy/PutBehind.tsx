@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { askForModel, useModelQuestion, type ModelQuestion } from '@/lib/shell/modelQuestion';
+import { askForModel, useAsksForModel, type ModelQuestion } from '@/lib/shell/modelQuestion';
 import { putBehindRefusal, requestPutBehind, type PutBehindRequest } from '@/lib/shell/putBehindRequest';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { findLayerById } from '@/model/Layer';
@@ -30,7 +30,7 @@ const COPY = {
 export function PutBehind({ request }: { request: PutBehindRequest }) {
   const actions = useCanvasActions();
   const [hint, setHint] = useState<string>(COPY.press);
-  const asking = useModelQuestion() !== null;
+  const asking = useAsksForModel();
   const finding = useRef<AbortController | null>(null);
   const possible = useEditorStore((state) => !state.hubOpen && state.document?.id === request.documentId
     && !putBehindRefusal(state.document, findLayerById(state.document.layers, request.layerId) ?? null));

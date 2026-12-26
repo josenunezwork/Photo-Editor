@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEve
 import { ArrowLeft, ImagePlus } from 'lucide-react';
 
 import type { DocumentTabSession } from '@/lib/document/documentTabs';
-import { askForModel, useModelQuestion, type ModelQuestion } from '@/lib/shell/modelQuestion';
+import { askForModel, useAsksForModel, type ModelQuestion } from '@/lib/shell/modelQuestion';
 import { altKeyName } from '@/lib/shell/shortcutLabels';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -71,7 +71,7 @@ export function AddFromPhotoDialog(props: AddFromPhotoDialogProps) {
 }
 
 function AddFromPhotoWindow({ onOpenChange, open }: AddFromPhotoDialogProps) {
-  const actions = useCanvasActions(), asking = useModelQuestion() !== null;
+  const actions = useCanvasActions(), asking = useAsksForModel();
   const [photo, setPhoto] = useState<Pick<OtherPhoto, 'height' | 'name' | 'width'> | null>(null);
   const [busy, setBusy] = useState<'opening' | 'adding' | null>(null);
   const [looking, setLooking] = useState<PressPoint | null>(null);

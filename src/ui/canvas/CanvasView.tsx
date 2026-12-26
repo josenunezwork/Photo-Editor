@@ -257,6 +257,7 @@ import { historyThumbnailKey } from '@/lib/history/historyVisuals';
 import { activeTabSavepointMatches, useDocumentTabsStore } from '@/state/documentTabsStore';
 import { subscribeLibraryProjectRefresh, useLibraryStore } from '@/state/libraryStore';
 import { isCompositeChannelView, type MaskFill } from '@/model/EditorValueTypes';
+import { useAsksForModel } from '@/lib/shell/modelQuestion';
 import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
 import { documentIsBeingWritten, documentShowsUnsaved, documentTabHasUnsavedWork, noteStoredVersion, recordDocumentWriting, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { canSaveCurrentDocumentInHub, saveCurrentDocument, saveLinkedProjectDocument, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
@@ -1346,6 +1347,7 @@ export function CanvasView() {
   // The Hub shows its own opening photo.
   const openingWaitShown = useOpeningWait() !== null;
   const busyLabel = workBusyLabel ?? (hubOpen || openingWaitShown ? null : openingLabel) ?? (selectionOutlineLoading ? selectionOutlineBusyLabel : null);
+  const asksForModel = useAsksForModel();
   const [lookPresetPreviewState, setLookPresetPreviewState] = useState<LookPresetPreviewSummary | null>(null);
   const [transientDocumentPreviewState, setTransientDocumentPreviewState] = useState<{
     leaseToken: string;
@@ -8247,7 +8249,8 @@ export function CanvasView() {
           {dropOverlayMeta.hint ? <span className="font-normal text-secondary">{dropOverlayMeta.hint}</span> : null}
         </div>
       ) : null}
-      {busyLabel ? (
+      {/* A fill that asks for its model waits for the person; the question and its download say so themselves. */}
+      {busyLabel && !asksForModel ? (
         <div className={EDITOR_NOTICE_CLASS + ' wait-quiet border-border bg-panel font-medium'}>
           <span aria-hidden="true" className="inline-flex shrink-0"><BusyMark size={14} /></span>
           <span className={EDITOR_NOTICE_MESSAGE_CLASS}>{busyWorkAnnouncement(busyLabel)}</span>
