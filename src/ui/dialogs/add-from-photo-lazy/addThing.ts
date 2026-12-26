@@ -102,10 +102,14 @@ function firstPlace({ box }: CutThing, view: Rect) {
 
 /** Carries a thing's colors past its edge, so that a blur brings no old ground in. */
 function spreadColors({ data, height, mask, width }: CutThing, steps: number): void {
-  const known = Uint8Array.from(mask, (share) => Number(share > 0)), beside = [-width - 1, -width, -width + 1, -1, 1, width - 1, width, width + 1];
+  const known = new Uint8Array(mask.length), beside = [-width - 1, -width, -width + 1, -1, 1, width - 1, width, width + 1];
   const inside = (at: number) => at >= width && at < width * (height - 1) && at % width > 0 && at % width < width - 1;
   let ring: number[] = [];
-  for (let at = 0; at < known.length; at += 1) if (!known[at] && inside(at) && beside.some((step) => known[at + step])) ring.push(at);
+  for (let at = 0; at < known.length; at += 1) known[at] = mask[at]! > 0 ? 1 : 0;
+  // Written out, because a large thing has millions of pixels.
+  for (let y = 1; y < height - 1; y += 1) for (let at = y * width + 1; at < (y + 1) * width - 1; at += 1) {
+    if (known[at] === 0 && known[at - width - 1]! + known[at - width]! + known[at - width + 1]! + known[at - 1]! + known[at + 1]! + known[at + width - 1]! + known[at + width]! + known[at + width + 1]! > 0) ring.push(at);
+  }
   for (let step = 0; step < steps && ring.length > 0; step += 1) {
     for (const at of ring) {
       const sum = [0, 0, 0];

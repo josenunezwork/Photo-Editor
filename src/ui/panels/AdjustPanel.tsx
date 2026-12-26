@@ -891,7 +891,8 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     };
   }, [stopLookPresetPreview]);
 
-  useInspectorEffectSelection(document, activeLayer, selectedEffectId, listed[0] ?? null);
+  // A thing from another photo opens on its light, which holds Match Again.
+  useInspectorEffectSelection(document, activeLayer, selectedEffectId, listed.find(madeByPlacedLight) ?? listed[0] ?? null);
 
   useAddPickerFocus(addPopoverOpen, visibleOps, activeOpType, setActiveOpType, adjustmentSearchInputRef, activeOpButtonRef);
 

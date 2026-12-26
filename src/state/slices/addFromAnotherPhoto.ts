@@ -158,9 +158,13 @@ export function createAddFromAnotherPhotoSlice({ admitDocumentGrowthOrWarn, get,
       settlePendingStroke();
       const before = get().document, thing = findLayerById(before?.layers, layerId);
       if (!before || before !== source || !thing || layerHasLockedAncestry(before, thing)) return false;
-      const fit = withItsLight(before, given), old = shadowOfThing(before, thing), { shadow } = fit;
+      const fit = withItsLight(before, given), old = shadowOfThing(before, thing);
+      // Hung on a wall a thing has an empty one, so that it is there again as soon as the thing stands.
+      const shadow = old && (fit.shadow ?? {
+        at: { ...old.offset, ...old.size }, data: new Uint8Array(old.sourceSize.w * old.sourceSize.h * 4), height: old.sourceSize.h, width: old.sourceSize.w,
+      });
       let after = updateLayer(before, thing.id, (layer) => ({ ...layer, effects: fitted(layer.effects, fit), maskProperties: softened(layer, fit.blur) }));
-      if (old) after = updateLayer(after, old.id, (layer) => (shadow ? { ...layer, ...lyingAt(shadow.at) } : { ...layer, visible: false }));
+      if (old && shadow) after = updateLayer(after, old.id, (layer) => ({ ...layer, ...lyingAt(shadow.at) }));
       after = pruneUnreferencedLutAssets(withLutAsset(after, fit.light));
 
       const light = lutAssetByteLength(fit.light), kept = createId('shadow-before');

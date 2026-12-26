@@ -20,7 +20,8 @@ export interface CutThing extends PhotoPixels {
 export type OtherPhotoRequest =
   | { readonly id: number; readonly kind: 'open'; readonly photo: ImageBitmap | PhotoPixels }
   | { readonly id: number; readonly kind: 'read'; readonly width: number; readonly height: number }
-  | { readonly id: number; readonly kind: 'settle' | 'cut'; readonly mark: Float32Array; readonly width: number; readonly height: number };
+  | { readonly id: number; readonly kind: 'settle'; readonly mark: Float32Array; readonly first: Float32Array; readonly width: number; readonly height: number }
+  | { readonly id: number; readonly kind: 'cut'; readonly mark: Float32Array; readonly width: number; readonly height: number };
 export type OtherPhotoAnswer = { readonly id: number } & ({ readonly error: string } | { readonly value: PhotoPixels | CutThing | Float32Array | null });
 
 /** The strip round the thing in which its edge is looked for, as a share of its longer side; and the one it keeps, narrow so that the handles of its layer lie close round it. */
@@ -50,18 +51,22 @@ function partRound(mark: Float32Array, width: number, height: number): { readonl
   if (!marked) return null;
   const room = Math.ceil(Math.max(marked.w, marked.h) * ROOM), across = photo!.width / width, down = photo!.height / height;
   const left = Math.max(0, marked.x - room), top = Math.max(0, marked.y - room);
-  const w = Math.min(width, marked.x + marked.w + room) - left, h = Math.min(height, marked.y + marked.h + room) - top;
-  const near = new Float32Array(w * h);
-  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) near[y * w + x] = Math.max(0, mark[(y + top) * width + left + x]!);
+  const w = Math.min(width, marked.x + marked.w + room) - left, h = Math.min(height, marked.y + marked.h + room) - top, box = { x: left, y: top, w, h };
   const x = Math.round(left * across), y = Math.round(top * down);
-  return { box: { x: left, y: top, w, h }, near, part: { x, y, w: Math.min(photo!.width - x, Math.round(w * across)), h: Math.min(photo!.height - y, Math.round(h * down)) } };
+  return { box, near: partOf(mark, width, box), part: { x, y, w: Math.min(photo!.width - x, Math.round(w * across)), h: Math.min(photo!.height - y, Math.round(h * down)) } };
 }
 
-/** The mark without the ground it holds and with the small pieces it leaves out. */
-function settle(mark: Float32Array, width: number, height: number): Float32Array {
+function partOf(mark: Float32Array, width: number, { h, w, x: left, y: top }: PixelBox): Float32Array {
+  const part = new Float32Array(w * h);
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) part[y * w + x] = Math.max(0, mark[(y + top) * width + left + x]!);
+  return part;
+}
+
+/** The mark without the ground it holds and with the pieces it leaves out. `first` is the mark before the closer look. */
+function settle(mark: Float32Array, first: Float32Array, width: number, height: number): Float32Array {
   const round = partRound(mark, width, height);
   if (!round) return mark;
-  const { box: { h, w, x, y }, near, part } = round, settled = settleMark(near, draw(part, w, h));
+  const { box, near, part } = round, { h, w, x, y } = box, settled = settleMark(near, draw(part, w, h), partOf(first, width, box));
   for (let row = 0; row < h; row += 1) mark.set(settled.subarray(row * w, (row + 1) * w), (row + y) * width + x);
   return mark;
 }
@@ -110,7 +115,8 @@ async function answer(request: OtherPhotoRequest): Promise<PhotoPixels | CutThin
   }
   if (!photo) throw new Error('There is no photo.');
   if (request.kind === 'read') return draw({ x: 0, y: 0, w: photo.width, h: photo.height }, request.width, request.height);
-  return (request.kind === 'settle' ? settle : cut)(request.mark, request.width, request.height);
+  const { height, mark, width } = request;
+  return request.kind === 'settle' ? settle(mark, request.first, width, height) : cut(mark, width, height);
 }
 
 self.onmessage = async ({ data }: MessageEvent<OtherPhotoRequest>) => {

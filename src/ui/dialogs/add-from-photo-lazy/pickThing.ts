@@ -82,17 +82,17 @@ export function createThingPick(photo: OtherPhoto, show: (chosen: Float32Array |
 
   const lookCloser = async (entry: (typeof open)[number], byFinder: boolean) => {
     const { away, point } = entry.click;
-    let { mark } = entry.click;
+    let { mark: first } = entry.click, closer: Float32Array | null = null;
     try {
       if (byFinder) {
         const { thing: part } = away ? { thing: null } : await thingInPicture(photo, point, closed, { part: true });
-        if (part && shareInside(part, mark) >= OF_THE_WHOLE) mark = mark.map((share, at) => Math.max(share, part[at]!));
-        mark = await (await import('@/ui/canvas/segmentation-lazy/askObjectSelector')).refineAskObject({
-          sampleKey, mask: mark, points: [point], readAt: photo.read, docWidth: width, docHeight: height, signal: closed,
-        }) ?? mark;
+        if (part && shareInside(part, first) >= OF_THE_WHOLE) first = first.map((share, at) => Math.max(share, part[at]!));
+        closer = await (await import('@/ui/canvas/segmentation-lazy/askObjectSelector')).refineAskObject({
+          sampleKey, mask: first, points: [point], readAt: photo.read, docWidth: width, docHeight: height, signal: closed,
+        });
       }
       // Ground in what is taken away goes with it.
-      entry.click = { ...entry.click, mark: away ? mark : await photo.settle(mark.slice()) };
+      entry.click = { ...entry.click, mark: away ? closer ?? first : await photo.settle((closer ?? first).slice(), first) };
     } catch { /* The first outline stays. */ }
     entry.final = true;
     publish();

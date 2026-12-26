@@ -18,8 +18,8 @@ export interface OtherPhoto extends PressedPicture {
   readonly origin: Pick<Layer, 'aiMade' | 'sourceProvenance'>;
   /** The small copy. */
   readonly look: PhotoPixels;
-  /** Marks here are as large as the small copy, 0 to 1. This one takes the ground out of a found thing's mark and adds the small pieces it lacks; `mark` is given away. */
-  readonly settle: (mark: Float32Array) => Promise<Float32Array>;
+  /** Marks here are as large as the small copy, 0 to 1. This one takes the ground out of a found thing's mark and adds the pieces it lacks; `mark` is given away, `first` is what it was before the closer look. */
+  readonly settle: (mark: Float32Array, first: Float32Array) => Promise<Float32Array>;
   /** Cuts out what `mark` covers. Null when it covers nothing. */
   readonly cut: (mark: Float32Array) => Promise<CutThing | null>;
   readonly close: () => void;
@@ -72,7 +72,7 @@ async function hold(given: ImageBitmap | PhotoPixels, facts: Pick<OtherPhoto, 'n
         const { refineFullSubjectCutout } = await import('@/lib/automation/agent/creativePartner/regions/subjectCutoutFull');
         return refineFullSubjectCutout(width, height, look.data.slice(), seed, grid, until);
       },
-      settle: (mark) => ask<Float32Array>({ kind: 'settle', mark, width, height }, [mark.buffer as ArrayBuffer]),
+      settle: (mark, first) => ask<Float32Array>({ kind: 'settle', mark, first, width, height }, [mark.buffer as ArrayBuffer]),
       cut: (mark) => ask<CutThing | null>({ kind: 'cut', mark, width, height }),
     };
   } catch (error) {

@@ -1,7 +1,9 @@
+import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { findSubjectOpenings } from '@/lib/selection/subjectOpenings';
 
 // The finder draws a thing's outline on a coarse grid: it runs over the wall seen between two leaves, and leaves out the
-// wax round a candle's wick. Where the ground is calm, the photo itself says which is which.
+// wax round a candle's wick; its closer look may drop the piped edge of a cushion that the first one had. Where the
+// ground is calm, the photo itself says which is which.
 
 interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
 
@@ -23,16 +25,18 @@ const PIECE_REACH = 0.08, GREATEST_PIECE = 0.05, PIECE_EDGED = 0.5;
 const ENCLOSED = 7;
 /** The mark ends a little inside the thing or outside it, by so many pixels; what lies nearer is no piece. */
 const RIM = 3;
-/** Most of the ground round the thing that may look unlike itself: sand and gravel do, and would be taken for pieces. */
+/** Most of the ground round the thing that may look unlike itself, as sand and gravel do, or lie at an edge, as in woven cloth: it would be taken for pieces. */
 const RESTLESS = 0.1;
+/** A dropped piece: least depth in pixels, less is only the difference of two outlines; share of it that must be unlike the ground. */
+const PIECE_DEPTH = 6, PIECE_UNLIKE = 0.9;
 
 /** A pocket of ground in the mark: share of its rim that must be an edge, most of the thing that it may take, and by how many levels it may be rougher or smoother than the ground outside. */
 const POCKET_EDGED = 0.7, GREATEST_POCKET = 0.3, AS_ROUGH = 4;
 /** Pockets with no way out are opened too once the open ones are this share of the thing; how large they may be, and how evenly lit. */
 const LETS_THROUGH = 0.02, GREATEST_CLOSED = 0.05, EVEN = 0.05;
 
-/** `mark` (0 to 1, as large as the photo) with the small pieces of the thing that it leaves out, and `OPEN_GROUND` where it holds the ground. */
-export function settleMark(mark: Float32Array, photo: Photo): Float32Array {
+/** `mark` (0 to 1, as large as the photo) with the small pieces of the thing that it leaves out, and `OPEN_GROUND` where it holds the ground. `first` is the mark before the closer look. */
+export function settleMark(mark: Float32Array, photo: Photo, first = mark): Float32Array {
   const { height: h, width: w } = photo, solid = Uint8Array.from(mark, (share) => Number(share >= 0.5)), out = mark.slice();
   let area = 0, left = w, right = 0, top = h, foot = 0;
   for (let i = 0; i < solid.length; i += 1) if (solid[i]) {
@@ -42,7 +46,7 @@ export function settleMark(mark: Float32Array, photo: Photo): Float32Array {
   if (!area) return mark;
   const reach = Math.max(RIM * 2, Math.min(250, Math.round((Math.max(right - left, foot - top) + 1) * PIECE_REACH)));
   const off = stepsFrom(solid, w, h, reach + 1), against = againstGround(off, reach, photo);
-  for (const i of addPieces(solid, off, reach, area, against, photo)) out[i] = 1;
+  for (const i of addPieces(solid, first, off, reach, area, against, photo)) out[i] = 1;
   for (const i of heldGround(solid, area, against, photo)) { solid[i] = 0; out[i] = OPEN_GROUND; }
   // The hole of a handle, the triangle under a bracket.
   for (const { cells, doubtful } of findSubjectOpenings(Uint8Array.from(solid, (on) => on * 255), photo)) if (!doubtful) for (const i of cells) out[i] = OPEN_GROUND;
@@ -61,17 +65,28 @@ interface AgainstGround {
   readonly brightest: number;
 }
 
-/** Adds to `solid` the pieces of the thing outside it: unlike a calm ground, sharp, and ending by themselves close by. Returns them. */
-function addPieces(solid: Uint8Array, off: Uint8Array, reach: number, area: number, { apart, hueOff, level }: AgainstGround, photo: Photo): number[] {
+/** Adds to `solid` the pieces of the thing outside it: what `first` had of them, and what is unlike a calm ground, sharp, and ends by itself close by. Returns them. */
+function addPieces(solid: Uint8Array, first: Float32Array, off: Uint8Array, reach: number, area: number, { apart, hueOff, level }: AgainstGround, photo: Photo): number[] {
   const { height: h, width: w } = photo, n = w * h, beside = [-1, 1, -w, w], step = stepIn(photo);
   // What is much darker than the ground is the thing's shadow.
   const unlike = (i: number) => level[i]! >= DARKEST && (hueOff[i]! > HUE_APART || level[i]! > BRIGHTEST);
-  let round = 0, restless = 0;
-  for (let i = 0; i < n; i += 1) if (off[i]! <= reach && off[i]! > reach / 2) { round += 1; if (unlike(i)) restless += 1; }
+  const atEdge = (i: number, d: number) => [1, 2, 3, 4].some((far) => step(i, i + d * far) >= EDGE);
+  let round = 0, restless = 0, rough = 0;
+  // Every fifth pixel tells enough.
+  for (let i = w * 4; i < n - w * 4; i += 5) if (off[i]! <= reach && off[i]! > reach / 2 && i % w >= 4 && i % w < w - 4) {
+    round += 1;
+    if (unlike(i)) restless += 1;
+    if (beside.some((d) => atEdge(i, d))) rough += 1;
+  }
   if (restless > round * RESTLESS) return [];
 
+  const added = droppedPieces(solid, first, unlike, w, h);
+  for (const i of added) solid[i] = 1;
+  if (rough > round * RESTLESS) return added;
+  if (added.length) off = stepsFrom(solid, w, h, reach + 1);
+
   // Holes and gulfs in the mark that have the thing's own colour.
-  const added: number[] = [], ways = [-1, 1, -w, w, -w - 1, -w + 1, w - 1, w + 1];
+  const ways = [-1, 1, -w, w, -w - 1, -w + 1, w - 1, w + 1];
   for (let i = 0; i < n; i += 1) {
     if (!off[i] || off[i]! > reach || !unlike(i)) continue;
     let met = 0, nearest = Infinity;
@@ -99,7 +114,7 @@ function addPieces(solid: Uint8Array, off: Uint8Array, reach: number, area: numb
         if (off[j]! < RIM) { if (unlike(j) && beside.some((e) => off[j + e] === off[j]! - 1 && (solid[j + e] || unlike(j + e)))) joined += 1; continue; }
         if (unlike(j)) { if (!seen[j]) { seen[j] = 1; cells.push(j); } continue; }
         rim += 1;
-        if ([1, 2, 3, 4].some((far) => step(i, i + d * far) >= EDGE)) edged += 1;
+        if (atEdge(i, d)) edged += 1;
       }
     }
     if (ends && joined >= RIM && cells.length >= LEAST && cells.length <= area * GREATEST_PIECE && edged >= rim * PIECE_EDGED) for (const i of cells) { solid[i] = 1; added.push(i); }
@@ -110,6 +125,19 @@ function addPieces(solid: Uint8Array, off: Uint8Array, reach: number, area: numb
     if (j >= 0 && j < n && !solid[j] && off[j]! < RIM && unlike(j)) { solid[j] = 1; added.push(j); }
   }
   return added;
+}
+
+/** What `first` holds and `solid` no longer does, where it is more than a strip and nothing like the ground. */
+function droppedPieces(solid: Uint8Array, first: Float32Array, unlike: (i: number) => boolean, w: number, h: number): number[] {
+  const gone = Uint8Array.from(solid, (on, i) => Number(!on && first[i]! >= 0.5));
+  const depth = stepsFrom(gone.map((on) => Number(!on)), w, h, PIECE_DEPTH), { components, labels } = labelComponents(gone, w, h);
+  const deep = new Uint8Array(components.length + 1), strange = new Uint32Array(components.length + 1), pieces: number[] = [];
+  for (let i = 0; i < labels.length; i += 1) if (labels[i]) {
+    if (depth[i] === PIECE_DEPTH) deep[labels[i]!] = 1;
+    if (unlike(i)) strange[labels[i]!]! += 1;
+  }
+  for (let i = 0; i < labels.length; i += 1) if (deep[labels[i]!] && strange[labels[i]!]! >= components[labels[i]! - 1]!.pixels * PIECE_UNLIKE) pieces.push(i);
+  return pieces;
 }
 
 /** The ground inside `solid`: what runs in under the outline without an edge between the two, and, in a thing of leaves or spokes, what lies behind crossing ones. */

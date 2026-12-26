@@ -77,6 +77,10 @@ describe('a thing from another photo', () => {
     expect(layers()[1]!.offset.x).toBe(110);
     expect(held.get(shadowId)).toBe(2);
 
+    // Hung on the wall it casts none, but the layer stays for when it stands again.
+    editor().matchPlaceAgain(editor().document!, dog.id, { ...await place(0.5, 30, 3), shadow: null });
+    expect([held.get(shadowId), layers()[1]!.visible]).toEqual([0, true]);
+
     editor().setLayerVisibility(shadowId, false, false);
     editor().matchPlaceAgain(editor().document!, dog.id, await place(0.5, 30, 3));
     expect(layers()[1]!.visible).toBe(false);
