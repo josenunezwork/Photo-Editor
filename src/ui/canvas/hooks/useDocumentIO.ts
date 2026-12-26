@@ -829,7 +829,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           { ...replaceLayers(currentDocument, layers, layer.id), ...(placedLayer.hasMask ? { selection: null } : {}) },
           { consumesFreshCanvas: true, ...step.history },
         );
-        notePlaced(options.placedSet, layer.id, frame);
+        notePlaced(options.placedSet, layer.id, frame, options.pasted);
       } catch (error) {
         compositor.disposeLayerResource(layer.id);
         throw error;
@@ -2583,7 +2583,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       try { await awaitPendingFullResolutionUpgrade(document.id); }
       catch { showToast(FULL_RESOLUTION_COPY.failed, 'error'); return; }
     }
-    const { captureDocumentCopy, duplicateDocumentName } = await import('./duplicateDocument');
+    const loaded = await import('./duplicateDocument').catch(() => null);
+    if (!loaded) { showToast(DOCUMENT_TAB_MENU_COPY.duplicateNotLoaded, 'error'); return; }
+    const { captureDocumentCopy, duplicateDocumentName } = loaded;
     const name = duplicateDocumentName(tab.title, documentTabsRef.current.map((candidate) => candidate.title));
     let copy: File | null = null;
     let reducedLayers = 0;
@@ -4147,7 +4149,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       // Not for a batch, which would say it once per file.
       const noteIfAlsoInProject = (opened: boolean): void => {
         if (!opened || !handle || !projectPhotoOpenersRef.current || !options.goToOpenTab || mode !== 'open' || options.onOpenFailure) return;
-        void import('../alsoInProjectNotice').then((notice) => notice.noteAlsoInProject(handle, () => ({
+        void import('@/ui/canvas/alsoInProjectNotice').then((notice) => notice.noteAlsoInProject(handle, () => ({
           ...projectPhotoOpenersRef.current!, canAddDocumentTab: hasDocumentTabCapacity(documentTabsRef.current),
         }))).catch(() => undefined);
       };
@@ -4837,7 +4839,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       }
     };
     assertOwner();
-    const [{ openImageFile, probePlacedImageSourceSize }, { executeReplaceContents }] = await Promise.all([import('@/lib/image/open'), import('./replaceContentsRun')]);
+    const [{ openImageFile, probePlacedImageSourceSize }, { executeReplaceContents }] = await Promise.all([import('@/lib/image/open'), import('./replaceContentsRun')])
+      .catch(() => { throw new FileOpenRefusal(REPLACE_CONTENTS_COPY.notLoaded); });
     await refuseCameraRaw(file);
     const nextSource = await decodeOrExplain(file, () => probePlacedImageSourceSize(file, compositor.caps.maxTextureSize, { keepPixels: true }));
     try {

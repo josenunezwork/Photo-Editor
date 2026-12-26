@@ -2,12 +2,14 @@ import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
 import type { CanvasSize, Viewport } from '@/model/EditorValueTypes';
 import { layerSourceSize } from '@/model/Layer';
+import { layerMaskInEffect, type MaskProperties } from '@/lib/layer/maskProperties';
 import { remapAdjustmentAreas, unitRectMap } from '@/model/AdjustmentArea';
 import type { Selection } from '@/model/Selection';
 
+import { areaReach } from './ops/areaLightness';
 import { effectStackSpatialPadPx } from './ops/opSpatialClass';
 import { getOpDefinition } from './ops/registry';
-import { shadowsHighlightsRadius } from './ops/shadowsHighlights';
+import { shadowsHighlightsGrid, shadowsHighlightsRadius } from './ops/shadowsHighlights';
 
 const PIXEL_PARAMS: Partial<Record<AdjustmentNode['type'], readonly string[]>> = {
   'gaussian-blur': ['stdDevX', 'stdDevY'],
@@ -191,6 +193,8 @@ function previewEffectPadPx(
       return maxS <= 1e-6 ? 0 : Math.ceil(3.25 * maxS) + 4;
     }
     case 'shadows-highlights': {
+      const grid = shadowsHighlightsGrid(effect, fullSize.w, fullSize.h);
+      if (grid) return areaReach(grid);
       const radius = shadowsHighlightsRadius(effect, fullSize.w, fullSize.h);
       return radius <= 1e-6 ? 0 : Math.ceil(3.25 * radius) + 4;
     }
@@ -212,6 +216,12 @@ function previewEffectPadPx(
   }
 }
 
+/** How far past the window a cropped mask is read: the reach of its feather, and the way it was moved on its own. */
+function maskWindowPadPx({ feather = 0, offset }: MaskProperties, scale: number): number {
+  return (feather > 0 ? Math.ceil(3.25 * feather * scale) + 4 : 0)
+    + (offset ? Math.ceil(Math.max(Math.abs(offset.x), Math.abs(offset.y)) * scale) : 0);
+}
+
 function documentWindowSpatialPadPx(
   document: Document,
   scale: number,
@@ -219,6 +229,8 @@ function documentWindowSpatialPadPx(
   fullHeight: number,
 ): number | null {
   let totalPad = 0;
+  // Filters feed one another, so their reaches add up; masks do not, so the widest one covers them all.
+  let maskPad = 0;
   const fullSize = { w: fullWidth, h: fullHeight };
   for (const layer of document.layers) {
     if (!layer.visible) continue;
@@ -247,6 +259,7 @@ function documentWindowSpatialPadPx(
         if (pad === null) return null;
         totalPad += pad;
       }
+      if (layer.maskProperties && layerMaskInEffect(layer)) maskPad = Math.max(maskPad, maskWindowPadPx(layer.maskProperties, scale));
     }
     for (const style of layer.styles) {
       if (!style.enabled) continue;
@@ -256,7 +269,7 @@ function documentWindowSpatialPadPx(
       totalPad += Math.ceil(size + distance + width) + 2;
     }
   }
-  return totalPad;
+  return totalPad + maskPad;
 }
 
 /**
@@ -397,6 +410,16 @@ function draftLayerTextureScale(sourceAxis: number, displayAxis: number, draftAx
   return displayAxis > sourceAxis && sourceAxis > 0 ? draftAxis / sourceAxis : scale;
 }
 
+/** The feather is measured in the mask's own texture (`maskScale` draft texels per texel), the shift in photo pixels. */
+function scaleMaskProperties(properties: MaskProperties, scale: number, maskScale: number): MaskProperties {
+  const { feather, offset } = properties;
+  return {
+    ...properties,
+    ...(feather ? { feather: feather * maskScale } : {}),
+    ...(offset ? { offset: { x: offset.x * scale, y: offset.y * scale } } : {}),
+  };
+}
+
 /** An unturned layer exactly the photo's size and place, which the on-screen draft draws one texel per pixel. */
 export function draftLayerCoversDocument(layer: Document['layers'][number], document: Pick<Document, 'width' | 'height'>): boolean {
   return !layer.quad && (layer.rotation ?? 0) === 0 && layer.offset.x === 0 && layer.offset.y === 0
@@ -462,20 +485,25 @@ export function windowAskDraftDocument(
             h: scaledDraftSourceAxis(layerSourceSize(layer).h, layer.size.h, scale),
           };
       const rawSource = layerSourceSize(layer);
-      const effectScale = !wholePixelLayers || layerCropped || layer.type !== 'raster'
-        ? scale
+      const textureScale = !wholePixelLayers || layerCropped
+        ? { x: scale, y: scale }
         : {
             x: draftLayerTextureScale(rawSource.w, layer.size.w, sourceSize.w, scale),
             y: draftLayerTextureScale(rawSource.h, layer.size.h, sourceSize.h, scale),
           };
-      const size = layerCropped || coversDocument(layer)
+      const effectScale = layer.type === 'raster' ? textureScale : scale;
+      // A layer with fewer pixels than the photo it covers keeps all of them, so it spans the whole photo, not the window.
+      const size = layerCropped
         ? { w: width, h: height }
-        : { w: layer.size.w * scale, h: layer.size.h * scale };
+        : coversDocument(layer) ? { w: fullWidth, h: fullHeight } : { w: layer.size.w * scale, h: layer.size.h * scale };
       return {
         ...layer,
         offset,
         sourceSize,
         size,
+        ...(layer.maskProperties
+          ? { maskProperties: scaleMaskProperties(layer.maskProperties, scale, Math.sqrt(textureScale.x * textureScale.y)) }
+          : {}),
         ...(layer.quad ? { quad: { corners: layer.quad.corners.map(point => ({ x: point.x * scale, y: point.y * scale })) as unknown as typeof layer.quad.corners } } : {}),
         effects: scaleAdjustmentEffectsForPreview(windowedAreas(layer, layerCropped), effectScale, layerCropped || layer.type !== 'raster' ? croppedFullSize : null),
         styles: layer.styles.map(style => {

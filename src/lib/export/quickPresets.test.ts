@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets, QUICK_EXPORT_PRESETS, quickExportScale,
-  saveLastExportPreset, saveQuickExportPreset,
+  fillsPaper, loadLastExportMetadata, loadLastExportPreset, loadQuickExportPresets, ofSizes, paperScale, QUICK_EXPORT_PRESETS,
+  quickExportScale, saveLastExportPreset, saveQuickExportPreset,
 } from './quickPresets';
+import { sizeExports } from './sizeExports';
 
 afterEach(() => { vi.unstubAllGlobals(); localStorage.clear(); vi.restoreAllMocks(); });
 describe('quick export presets', () => {
@@ -17,6 +18,13 @@ describe('quick export presets', () => {
     expect(quickExportScale(QUICK_EXPORT_PRESETS[0]!, 525, 639)).toBe(1);
     expect(quickExportScale(QUICK_EXPORT_PRESETS[0]!, 2048, 1024)).toBe(1);
     expect(quickExportScale(QUICK_EXPORT_PRESETS[1]!, 525, 639)).toBe(2000 / 639);
+  });
+  it('tells 13 × 18 cm from 5 × 7 inches, and which paper a photo fills to its edges', () => {
+    expect(3508 * paperScale(3508, 2533, 'photo-13-18')).toBeCloseTo(18 / 2.54 * 300);
+    expect(fillsPaper(3508, 2533, 'photo-13-18')).toBe(true);
+    expect(fillsPaper(2533, 3508, 'photo-13-18')).toBe(true);
+    expect(fillsPaper(3508, 2533, 'photo-5-7')).toBe(false);
+    expect(fillsPaper(3500, 2500, 'photo-13-18')).toBe(false);
   });
   it('keeps edits and last successful export separately in local storage', () => {
     const edited = { ...QUICK_EXPORT_PRESETS[0]!, quality: .73, size: { kind: 'long-edge', pixels: 1600 } as const };
@@ -64,6 +72,12 @@ describe('quick export presets', () => {
     expect(loadLastExportPreset('poster')).toEqual(print);
     expect(loadLastExportPreset('square')).toEqual(web);
     expect(loadLastExportPreset('new photo')).toEqual(web);
+    // A size of a picture is known by the id in its file, also when that is opened again as another document.
+    ofSizes.exports = { ...sizeExports((id) => (id.startsWith('story') ? 'size-story' : undefined)), sendAll: () => Promise.resolve(false), Button: () => null };
+    saveLastExportPreset({ ...print, withSizes: true }, undefined, 'story');
+    saveLastExportPreset(web, undefined, 'square');
+    expect(loadLastExportPreset('story, opened again')).toEqual({ ...print, withSizes: true });
+    ofSizes.exports = null;
   });
   it('keeps legacy named preset settings without reading or resaving authored values', () => {
     const settings = { ...QUICK_EXPORT_PRESETS[0]!, quality: .73 };

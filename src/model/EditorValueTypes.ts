@@ -64,7 +64,7 @@ export type LassoMode = 'freehand' | 'polygon' | 'ring-assist';
 export type AspectRatioPreset = 'free' | '1:1' | '4:3' | '3:2' | '16:9';
 /** The Marquee has no Flip, so each photo ratio is listed both ways round. */
 export type MarqueeAspectRatioPreset = AspectRatioPreset | '3:4' | '2:3' | '4:5' | '9:16';
-export type CropAspectRatioPreset = AspectRatioPreset | 'original' | '4:5' | '9:16';
+export type CropAspectRatioPreset = AspectRatioPreset | 'original' | '4:5' | '9:16' | '18:13';
 export type PickerTarget = 'foreground' | 'background';
 export type MoveAutoSelect = 'off' | 'layer' | 'group';
 export type PickerSampleSource = 'merged' | 'layer';
@@ -84,9 +84,14 @@ export type PaintCoverageEffect =
 
 export interface NewLayerOptions {
   name?: string;
-  fill?: LayerFill;
+  fill?: LayerFill | `#${string}`;
+  blendMode?: BlendMode;
+  /** 0 to 1. */
+  opacity?: number;
   /** Just below the current layer instead of above it. */
   below?: boolean;
+  /** The step's name in History, for a layer that is made by something else than New Layer. */
+  step?: string;
 }
 
 export interface NewGroupOptions {

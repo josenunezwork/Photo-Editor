@@ -772,12 +772,12 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(emittedChunkFileName('agent-provider')).toBe('agent-provider-lazy/[name]-[hash].js');
   });
 
-  it('routes the whole-layer filters out of assets/ while Merge stays in it', () => {
+  it('routes the whole-layer filters out of assets/ while the shared pixel code stays in it', () => {
     // The one reserved root that carries live bytes on the day it is added, so
     // both halves of the split are asserted together. `whole-layer-pixel-ops`
-    // has no arm on purpose: it keeps the Layer > Merge float-pyramid trio and
-    // must remain install-precached for a cold offline merge. If a later edit
-    // gives it a root, this assertion is the one that says so.
+    // has no arm on purpose: healing and resizing call it, so it must remain
+    // install-precached. If a later edit gives it a root, this assertion is
+    // the one that says so.
     expect(emittedChunkFileName('whole-layer-filters')).toBe('whole-layer-filters-lazy/[name]-[hash].js');
     expect(emittedChunkFileName('whole-layer-pixel-ops')).toBe('assets/[name]-[hash].js');
   });
@@ -927,9 +927,10 @@ const WHOLE_LAYER_FILTER_SOURCES: readonly string[] = [
   'src/lib/pixelOps/xdog.ts',
 ];
 
-/** Layer > Merge's float-pyramid trio, which must stay install-precached. */
+/** Exposure Fusion and Focus Stack, stored in the background like the window that offers them. */
 const MERGE_PYRAMID_SOURCES: readonly string[] = [
   'src/lib/pixelOps/exposureFusion.ts',
+  'src/lib/pixelOps/filters2Wasm.ts',
   'src/lib/pixelOps/focusStack.ts',
   'src/lib/pixelOps/imagePyramid.ts',
 ];
@@ -952,13 +953,11 @@ describe('the whole-layer pin split resolves in the right order', () => {
     }
   });
 
-  it('leaves the Merge float-pyramid trio in the install-precached chunk', () => {
-    // The other half of the contract. If these ever resolved to
-    // `whole-layer-filters` a cold offline Layer > Merge would stop working,
-    // which no byte fence measures either.
+  it('keeps the two photographic merges out of the installed chunk and out of the filters', () => {
+    // The prefix pin would put them back in every install; `whole-layer-filters` would make a merge fetch every filter.
     for (const path of MERGE_PYRAMID_SOURCES) {
       expect(`${path} -> ${manualChunkForPinnedSource(`/${path}`)}`)
-        .toBe(`${path} -> whole-layer-pixel-ops`);
+        .toBe(`${path} -> menu-rare-photographic-merge`);
     }
   });
 
@@ -1598,6 +1597,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/image/srgbSource.ts': ['image-file-headers', 'image-open'],
   'src/lib/layer/layerQuad.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/layer/layerTransform.ts': ['worker-codec-core', 'editor-core'],
+  'src/lib/marketplace/backdropSampler.ts': ['agent-image-kernels', 'marketplace-batch'],
   'src/lib/marketplace/brandMarks.ts': ['project-method-engine', 'marketplace-batch'],
   'src/lib/marketplace/busySceneCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
   'src/lib/marketplace/color.ts': ['codec-worker-pack', 'marketplace-batch'],
@@ -1632,8 +1632,12 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/pixelOps/dehaze.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/equalize.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/evenLighting.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/exposureFusion.ts': ['menu-rare-photographic-merge', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/filters2Wasm.ts': ['menu-rare-photographic-merge', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/floydSteinberg.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/focusStack.ts': ['menu-rare-photographic-merge', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/halftoneCmyk.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/imagePyramid.ts': ['menu-rare-photographic-merge', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/kuwahara.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/lowPoly.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/lowPolyDetail.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
@@ -2036,6 +2040,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'channel-mixer-review', match: 'exact', path: 'src/ui/panels/adjust/channelMixerEditorCopy.ts' },
   { chunk: 'mask-reuse', match: 'exact', path: 'src/ui/dialogs/useMaskPropertyPreview.ts' },
   { chunk: 'desktop-host', match: 'exact', path: 'src/ui/layout/systemFileRows.ts' },
+  { chunk: 'desktop-host', match: 'exact', path: 'src/lib/platform/keepUnsavedEdits.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/summary.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportSizePresets.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportDeliveryPreset.ts' },
@@ -2085,6 +2090,7 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/useExportChoiceSizes.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/exportSizeFit.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/lastExportFiles.ts' },
+  { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportAllSizes.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/useWhiteEdge.ts' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportPaperRow.tsx' },
   { chunk: 'export-dialog', match: 'exact', path: 'src/ui/dialogs/ExportSizeTabs.tsx' },
@@ -2223,6 +2229,7 @@ const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineFromPhoto.ts' },
   { chunk: 'project-method-engine', match: 'exact', path: 'src/lib/marketplace/outlineSpecks.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/marketplace/pointProductBackdrop.ts' },
+  { chunk: 'agent-image-kernels', match: 'exact', path: 'src/lib/marketplace/backdropSampler.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/smoothBackdropCutout.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneMatch.ts' },

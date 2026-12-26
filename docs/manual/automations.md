@@ -13,13 +13,16 @@ See it: [a short film of recording an edit and running it on a project](../readm
 2. Make the edit. The panel counts the steps.
 3. Press **Stop**. A window lists the steps and says where each one will go on other photos, for example "On every photo:
    the product" or "Same spot every time: bottom right of the photo". Click such a line to change it.
-4. If you want, add a rule in words, such as "skip photos with people".
+4. If you want, add a rule in words, such as "skip photos with people" or "square, 1600 px, never make photos bigger".
+   With a size, the photo's own plain background is carried on into the new room, and a photo that was left small says so.
 5. Try it on a few photos, give it a name, and press **Save as Automation**.
 
 What can be repeated: looks, effects and adjustments, also when you made them inside a selection; a layer's opacity and
-blend mode; and text you add. Other changes cannot be repeated yet, for example brush strokes, moving a layer by hand, a
-new canvas size and the **Auto** commands. The app names each of them; it never leaves one out silently.
-A crop repeats too, the same shape in the same place of every photo, but only in the app.
+blend mode; and text you add and pictures you place, such as a logo, as you leave them. A logo keeps its distance to the
+nearest edges and its share of the photo's width. Other changes cannot be repeated yet, for example brush strokes, moving
+the photo itself and the **Auto** commands. The app names each of them; it never leaves one out silently.
+A crop repeats too, the same shape in the same place of every photo, and so does **Canvas Size**, as you asked for it (a
+size, a share, a margin or a shape), but only in the app.
 
 You can keep 50 automations. **Save to File…** writes one to a file, for another computer or the command line.
 

@@ -15,12 +15,6 @@ export const DOCUMENT_TAB_STRIP_COPY = {
   /** A size of the open picture that a change made in another one has not reached. */
   behind: (from: string) => `Not up to date with ${from}`,
   behindAfter: (from: string) => `, not up to date with ${from}`,
-  sizes: (titles: readonly string[]) => (titles.length > 3 ? `${titles.length.toString()} sizes` : titles.join(', ').replace(/, (?!.*, )/u, ' and ')),
-  updateSizes: 'Update Sizes',
-  updateFrom: (from: string) => `Update from ${from}`,
-  updatesTo: (sizes: string) => `Brings what changed here to ${sizes}`,
-  updatesFrom: (from: string, sizes: string) => `Brings what changed in ${from} to ${sizes}`,
-  updating: 'Updating…',
   projects: 'Projects',
   backToProjects: 'Back to Projects',
   backToProject: (projectName: string) => `Back to “${projectName}”`,
@@ -61,4 +55,5 @@ export const DOCUMENT_TAB_MENU_COPY = {
   noneRight: 'No photos to the right',
   noneSaved: 'Every open photo has unsaved changes',
   duplicateFailed: (title: string) => `Could not duplicate “${title}”. The original is unchanged.`,
+  duplicateNotLoaded: 'Duplicate could not load. Your photo is unchanged. Check your connection and try again.',
 } as const;

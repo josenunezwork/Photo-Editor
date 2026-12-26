@@ -54,6 +54,8 @@ export const CODE_PARTS = {
   role: [
     'scripts/catalogue/projectRoleMethodFilesPeople.ts',
     'scripts/catalogue/roleProgramCatalogue.ts',
+    'src/engine/ops/areaLevels.ts',
+    'src/engine/ops/areaLightness.ts',
     'src/engine/ops/curveMath.ts',
     'src/engine/ops/edgeSafeDetail.ts',
     'src/engine/ops/gaussianPyramid.ts',

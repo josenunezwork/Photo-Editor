@@ -183,6 +183,8 @@ export interface SizeRequest {
   width: number;
   height: number;
   anchor?: CanvasAnchor;
+  /** What a person asked Canvas Size for; a recording repeats that on photos of other sizes. */
+  asked?: import('@/lib/document/canvasFrame').CanvasSizeAsk;
 }
 
 export interface CanvasActionOutcome {

@@ -83,7 +83,7 @@ export function heldBoxStepIdsV1(steps: readonly RecordedStepV1[], constraints: 
   try {
     held = holdsAtReplayV1(steps, constraints);
   } catch {
-    held = new Map(open.filter((step) => step.kind !== 'document' && step.kind !== 'crop').map((step) => [step.id, 'invalid']));
+    held = new Map(open.filter((step) => step.kind === 'role-layer' || step.kind === 'reframe').map((step) => [step.id, 'invalid']));
   }
   const out = open.filter((step) => held.has(step.id));
   for (const step of out) rememberHeldWhyV1(step, held.get(step.id)!, otherPlaceClearsV1(steps, step, constraints));

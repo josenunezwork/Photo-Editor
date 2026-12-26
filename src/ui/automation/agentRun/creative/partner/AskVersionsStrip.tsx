@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { AskSelectedCheck } from '@/ui/primitives/askStatusGlyphs';
 import { GLIDE_TARGET_ATTRIBUTE, useGlidingMark } from '@/ui/primitives/useGlidingMark';
@@ -102,6 +102,33 @@ export function AskVersionsStrip(props: AskVersionsStripProps) {
   return <StripBody {...props} />;
 }
 
+/** The strip's own padding, kept beside the chosen tile so its ring is whole as well. */
+const TILE_AIR_PX = 6;
+
+/**
+ * Beside a wide bar the strip can be narrower than its tiles, and then scrolls: the chosen tile is brought into view
+ * whole, when it is chosen, when tiles arrive and when the strip gets narrower. Only the strip itself moves.
+ */
+function useChosenInView(strip: RefObject<HTMLElement | null>, selectedId: string | null, tiles: string) {
+  useLayoutEffect(() => {
+    const host = strip.current;
+    const tile = Array.from(host?.querySelectorAll<HTMLElement>('[data-ask-version]') ?? []).find(node => node.dataset.askVersion === selectedId);
+    if (!host || !tile) return undefined;
+    const bringIn = () => {
+      const start = tile.offsetLeft - TILE_AIR_PX;
+      const end = tile.offsetLeft + tile.offsetWidth + TILE_AIR_PX;
+      if (start < host.scrollLeft) host.scrollLeft = start;
+      else if (end > host.scrollLeft + host.clientWidth) host.scrollLeft = end - host.clientWidth;
+    };
+    bringIn();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(bringIn);
+    observer.observe(host);
+    observer.observe(tile);
+    return () => observer.disconnect();
+  }, [strip, selectedId, tiles]);
+}
+
 function StripBody({ original, versions, selectedId, newIds = [], previewId = null, busy = false, onPreview, onSelect, className = '' }: AskVersionsStripProps) {
   const strip = useRef<HTMLDivElement>(null);
   const ring = useRef<HTMLSpanElement>(null);
@@ -111,7 +138,9 @@ function StripBody({ original, versions, selectedId, newIds = [], previewId = nu
   const shownIds = expanded ? ids : askVersionsVisibleIds(ids, [selectedId, previewId]);
   const hidden = ids.length - shownIds.length;
   const previewed = hovered ?? previewId;
-  useGlidingMark(strip, ring, selectedId, `${shownIds.join('|')}:${String(hidden)}`);
+  const tiles = `${shownIds.join('|')}:${String(hidden)}`;
+  useGlidingMark(strip, ring, selectedId, tiles);
+  useChosenInView(strip, selectedId, tiles);
 
   const preview = (id: string | null) => { setHovered(id); onPreview(id); };
   return <div ref={strip} role="group" aria-label={COPY.group} data-ask-versions-strip="true" data-ask-versions-count={String(ids.length)}

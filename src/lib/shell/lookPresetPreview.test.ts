@@ -9,9 +9,10 @@ import {
   validOpPresetNodeCount,
   type OpPreset,
 } from '@/engine/ops/presets';
+import { lookNodes, rememberLook, replaceLook } from '@/lib/effect/lookOnLayer';
 import { nextTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
-import { createDocument } from '@/model/Document';
-import { createGroupLayer, createRasterLayer } from '@/model/Layer';
+import { createDocument, type Document } from '@/model/Document';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer } from '@/model/Layer';
 
 import {
   createLookPresetPreview,
@@ -227,5 +228,34 @@ describe('look preset preview documents', () => {
       presetId: 'warm-sunset',
       presetLabel: 'Warm Sunset',
     });
+  });
+});
+
+describe('a look on a photo under adjustment layers', () => {
+  const size = { width: 320, height: 180 };
+  const photo = createRasterLayer({ id: 'photo', name: 'Photo', ...size });
+  const correction = (id: string) => createAdjustmentLayer({ id, name: 'Photo', ...size, effects: [] });
+  const wear = (document: Document, preset: OpPreset | null): Document => {
+    const placed = replaceLook(document, 'photo', preset ? lookNodes(document, 'photo', preset, null, 1) : [], preset?.label ?? '');
+    if (!placed.ok) throw new Error(placed.message);
+    if (preset) rememberLook({ preset, strength: 1, photo: null, nodes: placed.nodes });
+    return placed.document;
+  };
+  const stack = ({ layers }: Document) => layers.map(({ effects, id, name }) => (effects.length > 0 ? name + ' ' + effects.length : id));
+
+  it('lies over every one of them, also over one made after the look before it', () => {
+    const corrected = createDocument({ id: 'corrected', name: 'Photo', ...size, layers: [photo, correction('cooler')], activeLayerId: 'photo' });
+    const sepia = wear(corrected, getPreset('sepia')!);
+    expect(stack(sepia)).toEqual(['photo', 'cooler', 'Sepia 2']);
+    expect(sepia.activeLayerId).toBe('photo');
+    const vivid = wear({ ...sepia, layers: [...sepia.layers, correction('lighter')] }, getPreset('vivid')!);
+    expect(stack(vivid)).toEqual(['photo', 'cooler', 'lighter', 'Vivid 2']);
+    expect(stack(wear(vivid, null))).toEqual(['photo', 'cooler', 'lighter']);
+  });
+
+  it('stays on the photo where one over them would reach the layers under it too', () => {
+    const under = createRasterLayer({ id: 'under', name: 'Under', ...size });
+    const document = createDocument({ id: 'two', name: 'Two', ...size, layers: [under, photo, correction('cooler')], activeLayerId: 'photo' });
+    expect(stack(wear(document, getPreset('sepia')!))).toEqual(['under', 'Photo 2', 'cooler']);
   });
 });

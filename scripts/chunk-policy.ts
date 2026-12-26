@@ -24,6 +24,7 @@
 // Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { LATER_EDIT_SOURCE_PATHS } from './chunk-policy-photo-edits';
 import { SHARED_EDIT_SOURCE_PATHS } from './chunk-policy-shared-edits';
 
 // ── 1. Module Lookup Types ───────────────────────────────────────────────────
@@ -120,6 +121,7 @@ export const WORK_RECOVERY_SOURCE_PATHS = Object.freeze([
  * `import()`. The search words have their own chunk because Ask reads them and must not load the palette for them.
  */
 export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
+  ...LATER_EDIT_SOURCE_PATHS,
   ...SHARED_EDIT_SOURCE_PATHS,
   'menu-rare-badges': [
     'src/lib/badge/badgeColors.ts',
@@ -136,6 +138,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-shop-ready': [
     'src/lib/layer/shopReadyPlan.ts',
     'src/ui/canvas/shop-ready-lazy/ShopReadyCard.tsx',
+    'src/ui/canvas/shop-ready-lazy/canvasMasks.ts',
     'src/ui/canvas/shop-ready-lazy/cutoutOnGround.ts',
     'src/ui/canvas/shop-ready-lazy/measureShopReady.ts',
     'src/ui/canvas/shop-ready-lazy/secondLook.ts',
@@ -286,17 +289,23 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-shortcuts': ['src/ui/dialogs/ShortcutsDialog.copy.ts', 'src/ui/dialogs/ShortcutsDialog.tsx'],
   'menu-rare-canvas-dialogs': [
     'src/lib/document/trimScan.ts',
+    'src/ui/dialogs/CanvasEdgesOnPhoto.tsx',
+    'src/ui/dialogs/CanvasSizeDialog.tsx',
     'src/ui/dialogs/DuplicateLayerDialog.tsx',
     'src/ui/dialogs/FillDialog.tsx',
+    'src/ui/dialogs/FrameMiniature.tsx',
     'src/ui/dialogs/NewGuideDialog.tsx',
+    'src/ui/dialogs/PhotoFramePreview.tsx',
     'src/ui/dialogs/RotateImageDialog.tsx',
     'src/ui/dialogs/TextLayerDialog.copy.ts',
     'src/ui/dialogs/TextLayerDialog.tsx',
     'src/ui/dialogs/TrimDialog.tsx',
+    'src/ui/dialogs/canvasEdgeDrag.ts',
     'src/ui/dialogs/fillPaint.ts',
     'src/ui/dialogs/layerDuplicateReviewCopy.ts',
     'src/ui/dialogs/layerDuplicateReviewModel.ts',
     'src/ui/dialogs/rareMenuBarDialogs.ts',
+    'src/ui/dialogs/useRoomAroundPhoto.ts',
   ],
   'menu-rare-scopes': [
     'src/lib/shell/scopes.ts',
@@ -334,12 +343,12 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],
   'menu-rare-another-size': [
-    'src/lib/document/arrangeInSize.ts', 'src/lib/document/edgeBands.ts',
+    'src/lib/document/arrangeInSize.ts', 'src/lib/document/edgeBands.ts', 'src/lib/export/sizeExports.ts',
     'src/lib/document/groundRoom.ts', 'src/ui/canvas/another-size-lazy/SizeQuestionsDialog.tsx', 'src/ui/canvas/another-size-lazy/sizeQuestions.ts',
     'src/lib/document/sameInAnotherSize.ts', 'src/lib/document/sizeNews.ts',
     'src/ui/canvas/another-size-lazy/AnotherSizeDialog.tsx', 'src/ui/canvas/another-size-lazy/pixelPrints.ts',
     'src/ui/canvas/another-size-lazy/anotherSize.ts', 'src/ui/canvas/another-size-lazy/sizeWatch.ts',
-    'src/ui/canvas/another-size-lazy/copy.ts', 'src/ui/canvas/another-size-lazy/sizeWithNews.ts', 'src/ui/canvas/another-size-lazy/updateSizes.ts',
+    'src/ui/canvas/another-size-lazy/copy.ts', 'src/ui/canvas/another-size-lazy/exportSizes.ts', 'src/ui/canvas/another-size-lazy/ExportAllSizesButton.tsx', 'src/ui/canvas/another-size-lazy/projectOfSizes.ts', 'src/ui/canvas/another-size-lazy/sizeWithNews.ts', 'src/ui/canvas/another-size-lazy/updateSizes.ts', 'src/ui/canvas/another-size-lazy/UpdateSizesButton.tsx',
   ],
   'menu-rare-whats-new': [
     'src/ui/whatsNew/WhatsNewDialog.tsx',
@@ -360,8 +369,26 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/find-specks-lazy/speckRings.ts',
     'src/ui/canvas/find-specks-lazy/speckWorkerHost.ts',
   ],
+  // Picking the History Brush fetches it, and so does Show as Before in History: both have old pixels to read then anyway.
+  'menu-rare-history-brush': [
+    'src/ui/canvas/hooks/historyBrushPixels.ts', 'src/lib/document/layerPixelStory.ts', 'src/state/visitHistoryStep.ts',
+  ],
+  // Apart from it: the mark needs the panels, and the brush must not wait for them.
+  'menu-rare-history-brush-mark': ['src/ui/panels/HistoryBrushMark.tsx'],
   'menu-rare-background-replacement': ['src/ui/canvas/overlay/BackgroundReplacementDialog.tsx'],
   'menu-rare-whole-thing': ['src/lib/segmentation/wholeThing.ts', 'src/ui/automation/agentRun/creative/partner/area/askAreaWholeThing.ts'],
+  // Runs once a healing stroke has ended. Until it is stored a stroke keeps what its dabs made of it.
+  'menu-rare-heal-scratch': [
+    'src/lib/fill/smoothFill.ts',
+    'src/tools/paint/healScratch.ts',
+    'src/tools/paint/healShade.ts',
+    'src/tools/paint/healStain.ts',
+    'src/ui/canvas/pixelOps/healScratchRepair.ts',
+  ],
+  'menu-rare-print-on-bed': ['src/tools/printOnBed.ts'],
+  'menu-rare-paper-crop': ['src/ui/dialogs/cropToPaper.ts'],
+  // Mend Cut-Out, Make Shop-Ready and Replace Background say the same line about a doubtful edge.
+  'menu-rare-cutout-doubt': ['src/ui/canvas/overlay/cutoutDoubtLine.ts'],
 } as const);
 
 /** Small files that start-up reads, and the bridge or the coloring of layers reads some of: unpinned, Rollup splits them into more start-up chunks. */
@@ -391,6 +418,16 @@ const STRAY_SOURCE_HOMES = [
   ['menu-rare-dialogs', 'src/lib/shell/askPhotoOpenCopy.ts'],
   ['project-record', 'src/lib/automation/project/decide/standingChoices.ts'],
   ['project-automation', 'src/ui/automation/applyRecordedSteps/projectAutomationSelection.ts'],
+  ['agent-image-kernels', 'src/engine/ops/areaLevels.ts'],
+  ['agent-leaf', 'src/lib/automation/core/modelOperationRanges.ts'],
+  ['agent-leaf', 'src/lib/platform/host/appPageOrigin.ts'],
+  ['catalogue-check', 'src/lib/hosted/localPrivacy.ts'],
+  ['desktop-host', 'src/lib/platform/keepUnsavedEdits.ts'],
+  ['menu-rare-automation-host', 'src/ui/automation/jobs/automationJobsHealth.ts'],
+  ['menu-rare-model-offer', 'src/ui/projects/away/objectModelAskCopy.ts'],
+  // Ask's workers, Content-Aware Scale and the filters' preview read it; that file imports no page code either.
+  ['menu-rare-photo-measurements', 'src/lib/bilinearResample.ts'],
+  ['project-methods', 'src/lib/automation/project/decide/index.ts'],
 ] as const;
 
 /** The automation host's pins and the background features', ready for `MANUAL_CHUNK_SOURCE_PINS` in vite.config.ts. */
@@ -427,6 +464,7 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/gl/context.ts',
   'src/engine/gl/fboPool.ts',
   'src/engine/gl/framebuffer.ts',
+  'src/engine/gl/keptGlState.ts',
   'src/engine/gl/program.ts',
   'src/engine/gl/quad.ts',
   'src/engine/gl/texture.ts',
@@ -466,7 +504,9 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/rimPainter.ts',
   'src/engine/shapeEffectRoom.ts',
   'src/engine/stylePartOnPhoto.ts',
+  'src/engine/ops/areaLightnessPasses.ts',
   'src/engine/ops/guidedPasses.ts',
+  'src/engine/shaders/ops/areaLightness.ts',
   'src/engine/shaders/ops/edgeSafeDetail.ts',
   'src/lib/layer/placedCopySize.ts',
 ] as const);
@@ -484,13 +524,13 @@ export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/gl/rawTextureTileSnapshot.ts',
   'src/engine/gl/waitGpuFence.ts',
   'src/engine/histogram.ts',
+  'src/engine/ops/areaLightness.ts',
   'src/engine/ops/curveMath.ts',
   'src/engine/ops/gaussianPyramid.ts',
   'src/engine/ops/opSpatialClass.ts',
   'src/engine/ops/shadowsHighlights.ts',
   'src/lib/automation/agent/agentRasterTransform.ts',
   'src/lib/automation/agent/selection/agentColorRangeSelectionContract.ts',
-  'src/lib/bilinearResample.ts',
   'src/lib/effect/effectSoloPreviewCopy.ts',
   'src/lib/layer/layerWorkflowFilters.ts',
   'src/lib/platform/perfStats.ts',
@@ -1221,7 +1261,7 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/exportPreviewState.ts',
   'src/ui/dialogs/useExportChoiceSizes.ts',
   'src/ui/dialogs/exportSizeFit.ts',
-  'src/ui/dialogs/lastExportFiles.ts',
+  'src/ui/dialogs/lastExportFiles.ts', 'src/ui/dialogs/ExportAllSizes.tsx',
   'src/ui/dialogs/useWhiteEdge.ts',
   'src/ui/dialogs/ExportPaperRow.tsx',
   'src/ui/dialogs/ExportSizeTabs.tsx',
@@ -1395,32 +1435,11 @@ export const CATALOGUE_CHECK_ON_DEMAND_CHUNK_NAMES = Object.freeze(['catalogue-c
 export const PROJECT_METHODS_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-methods'] as const);
 
 /**
- * The 22 whole-layer CPU filters (CLAHE, non-local means, SLIC, low-poly,
- * anisotropic Kuwahara, …) and the 21 pixel-op modules only they import.
- *
- * This root is unlike every other one above: it reserves a name for code that
- * ALREADY SHIPS. CS3a-1 put the filter registry behind a first-use
- * `await import()` (`src/ui/canvas/pixelOps/wholeLayerFilterActions.ts`, the
- * single dynamic door), which moved WHEN the bytes are parsed but not WHERE
- * they live: with no on-demand route the chunk still emitted into `assets/`,
- * so every visitor installs ~12 kB gzip of pixel math whether or not they ever
- * open Image > Filters. Reserving the root converts that install cost into
- * first-use fetch cost, runtime-cached by the service worker on the gesture
- * that already loads the module.
- *
- * It is charged to the NON-AGENT on-demand aggregate
- * (`NON_AGENT_ON_DEMAND_JS_ROOTS`), because the fetcher is a person picking a
- * filter from the editor's own menu — no Agent Run workspace is involved. The
- * root question is always "who fetches this?", never "which program asked for
- * it".
- *
- * The honest cost, stated because it is not a size win: a first Filters use
- * goes from parse-only to fetch-then-parse, and a COLD first open with no
- * network degrades where it previously worked offline. `whole-layer-pixel-ops`
- * keeps the Layer > Merge float-pyramid trio (`exposureFusion`, `focusStack`,
- * `imagePyramid`) and stays install-precached: those reach their own
- * `await import()` at CanvasView's merge call site, not through the registry,
- * so they are not "modules only the registry imports" and do not move.
+ * The filters that rewrite a layer's pixels (CLAHE, non-local means, SLIC, low-poly, anisotropic Kuwahara, …) and the
+ * pixel-op modules only they import. They run in `wholeLayerFilter.worker`, which Vite builds on its own, so this root
+ * emits nothing today; a page module that imports the registry one day lands here and not in the install. Charged to
+ * the NON-AGENT on-demand aggregate (`NON_AGENT_ON_DEMAND_JS_ROOTS`): a person picks a filter from the menu.
+ * `whole-layer-pixel-ops` keeps what healing, resizing and component searches call and is installed.
  */
 export const WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES = Object.freeze(['whole-layer-filters'] as const);
 
@@ -1638,7 +1657,7 @@ export function isWholeLayerFiltersOnDemandChunkName(name: string): boolean {
  * deliberately near-neighbours in name and deliberately NOT related by any
  * prefix rule: an unlisted name gets no root and falls through to `assets/`,
  * where the precache and boot guards see it. Matching `whole-layer-pixel-ops`
- * here would silently un-precache the Merge pyramid trio.
+ * here would silently un-precache what healing and resizing call.
  */
 export function wholeLayerFiltersOnDemandChunkRoot(name: string): string | null {
   return isWholeLayerFiltersOnDemandChunkName(name) ? `${name}-lazy` : null;

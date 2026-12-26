@@ -9,7 +9,7 @@ import {
 } from '@/state/editorStore';
 import { useCanvasPointer } from '@/state/canvasPointerStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
-import { useHistoryBrushRefusal } from '@/state/historyBrushStore';
+import { useHistoryBrushRefusal, useHistoryBrushStepName } from '@/state/historyBrushStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { documentSaveStatusMeta } from '@/lib/document/documentStatusCopy';
 import { useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
@@ -358,6 +358,7 @@ export function StatusBar() {
     selectionMode: toolOptions.selectionMode,
     healSampled: toolOptions.healAutomatic === false,
     retouchSourceSet,
+    historyStep: useHistoryBrushStepName(document?.id),
     activeLayer: document && activeLayer ? { locked: layerHasLockedAncestry(document, activeLayer), transparencyLocked: activeLayer.transparencyLocked, type: activeLayer.type, vector: Boolean(activeLayer.vector), text: Boolean(activeLayer.text) } : null,
     editingMask,
     maskState: maskHintState(activeLayer),

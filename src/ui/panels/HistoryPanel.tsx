@@ -205,6 +205,7 @@ import { HistoryHoverCard, type HistoryHoverStep } from './HistoryHoverCard';
 import { HistoryRow, historyRowPropsAreEqual, HistoryRunToggle, iconComponentForHistoryIcon, type HistoryRowAnnotationV1 } from './HistoryRow';
 import { groupHistoryRuns, historyRunText, historyTimelineRows, type HistoryRun } from './historyRuns';
 import { historyStepLine, historyStepText } from './historyStepText';
+import { useHistoryBrushMark } from './useHistoryBrushMark';
 import { useHistoryScrub } from './useHistoryScrub';
 import { historyBookmarkSearch } from './historyBookmarkSearch';
 import { useRovingRows, type RovingStopProps } from './useRovingRows';
@@ -537,6 +538,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     [currentIndex, openRunsTick, runs],
   );
   const bookmarkedIndexes = useMemo(() => new Set(resolvedBookmarks.map((bookmark) => bookmark.entryIndex)), [resolvedBookmarks]);
+  const BrushMark = useHistoryBrushMark();
   const rowEntries = useMemo(() => rows.map((row) => row.entry), [rows]);
   const focusedHistoryEntry = documentId !== null && focusedHistoryTarget?.documentId === documentId
     ? rowEntries.find((entry) => (
@@ -1630,7 +1632,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
               const shown = rowStepText(entry, text?.name);
               // A folded row keeps its element while History moves inside it: named by the run, not by the step it shows.
               const rowKey = text && documentId !== null ? 'run:' + historyThumbnailKey(documentId, run!.entries[0]!.command, run!.entries[0]!.index) : thumbnailKey;
-              return <div className="relative" key={rowKey} role="presentation"><HistoryRow
+              return <div className="group/brush relative" key={rowKey} role="presentation"><HistoryRow
                 annotation={withRecordingMerge(historyRowAnnotation(entry.command), recordingFolds?.merged.get(entry.index))}
                 bookmarked={folded && run ? run.entries.some(({ index }) => bookmarkedIndexes.has(index)) : bookmarkedIndexes.has(entry.index)}
                 command={entry.command}
@@ -1652,7 +1654,8 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                 thumbnailKey={thumbnailKey}
                 thumbnailStatus={documentId !== null ? thumbnailCache.status(thumbnailKey) : 'placeholder'}
                 timeLabel={historyStepTimeLabel(entry.command)}
-              />{run ? <HistoryRunToggle folded={folded} onToggle={toggleRun} run={run} /> : null}</div>;
+              />{BrushMark ? <BrushMark currentIndex={currentIndex} steps={folded && run ? run.entries : [entry]} /> : null}
+                {run ? <HistoryRunToggle folded={folded} onToggle={toggleRun} run={run} /> : null}</div>;
             })}
           </>
         )}

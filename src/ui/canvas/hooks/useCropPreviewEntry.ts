@@ -38,6 +38,7 @@ interface Entry {
   epoch: number;
   revision: number;
   tabId: string | null;
+  reset: boolean;
   pendingFocus: boolean;
   retired: boolean;
 }
@@ -185,8 +186,8 @@ export function useCropPreviewEntry(ports: Ports) {
     }
     const focusGeometry = ports.completionRef.current?.focusGeometry;
     if (!focusGeometry) return false;
-    if (active.closest('[data-crop-ratio]')) {
-      // Trying shapes one after another: arrow keys stay in the row, and after a click Enter and the arrows are the frame's.
+    if (entry.reset || active.closest('[data-crop-ratio]')) {
+      // Reset, or trying shapes one after another: arrow keys stay in the row, and after a click Enter and the arrows are the frame's.
       entry.pendingFocus = false;
       entry.opener = null;
       if (!active.matches(':focus-visible')) workspace?.focus({ preventScroll: true });
@@ -252,7 +253,8 @@ export function useCropPreviewEntry(ports: Ports) {
   /**
    * Opens a crop box, or replaces the open one, from the whole photo or the selection. `refit` (a ratio was chosen)
    * keeps an open box where it is and only gives it the new shape. A button that starts over from the whole photo is
-   * Reset: the photo stands straight again and the focus stays on the button.
+   * Reset: the photo stands straight again. A figure that is being left passes itself as the opener, and then the
+   * focus goes on to where the person sent it.
    */
   const start = (source: 'canvas' | 'selection', opener?: HTMLElement, refit = false, drawHorizon = false): boolean => {
     const live = useEditorStore.getState();
@@ -288,7 +290,7 @@ export function useCropPreviewEntry(ports: Ports) {
       opener: opener ? new WeakRef(opener) : globalThis.document.activeElement instanceof HTMLElement
         ? new WeakRef(globalThis.document.activeElement) : null,
       epoch: live.documentReplacementEpoch, revision: live.document.revision,
-      tabId: useDocumentTabsStore.getState().activeTabId, pendingFocus: !reset,
+      tabId: useDocumentTabsStore.getState().activeTabId, reset, pendingFocus: true,
       retired: false,
     };
     entryRef.current = entry;

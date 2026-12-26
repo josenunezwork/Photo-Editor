@@ -40,6 +40,7 @@ export const RECORDED_STEP_KIND_COPY: Readonly<Record<RecordedStepKindV1, string
   reframe: 'Crop or resize',
   document: 'Add to the photo',
   crop: 'Crop the photo',
+  canvas: 'Change the canvas size',
 });
 
 export const RECORDED_STEP_STATUS_COPY: Readonly<Record<RecordedStepStatusV1, string>> = Object.freeze({
@@ -57,7 +58,7 @@ export const RECORDED_BINDING_KIND_COPY: Readonly<Record<RecordedBindingV1['kind
   literal: 'Exactly as recorded',
 });
 
-const ANCHOR_COPY: Readonly<Record<AutomationCanvasAnchor, string>> = Object.freeze({
+export const RECORDED_ANCHOR_COPY: Readonly<Record<AutomationCanvasAnchor, string>> = Object.freeze({
   'top-left': 'top left',
   top: 'top center',
   'top-right': 'top right',
@@ -77,6 +78,9 @@ export const RECORDED_HOLD_REASON_COPY = Object.freeze({
   'box-too-thin': 'The box is too thin to change anything on this photo',
   'text-does-not-fit': 'Text would not fit under the product',
   'frame-enlarges': 'The photo would have to be made bigger',
+  'canvas-cuts': 'The canvas size would cut into the photo',
+  'canvas-larger': 'The photo is smaller than the canvas size',
+  'canvas-too-large': 'The canvas would be too large',
   'has-person': 'Has a person',
   'people-unchecked': "Couldn't check for people on this device",
   'more-than-one-product': 'Has more than one product',
@@ -106,6 +110,11 @@ export function recordedHoldSentenceV1(hold: Readonly<{ reason: RecordedHoldReas
 export function recordedTextHoldSentenceV1(binding: RecordedBindingV1 | null | undefined): string {
   const underProduct = binding?.kind === 'anchor' && binding.of !== 'canvas' && binding.of.role === 'subject' && binding.anchor.startsWith('bottom') && binding.offsetY >= 0;
   return underProduct ? RECORDED_HOLD_REASON_COPY['text-does-not-fit'] : 'Text would not fit on the photo';
+}
+
+/** What a result says of a photo that its size would have made bigger than the automation may. */
+export function recordedKeptSizeCopyV1(scale: number): string {
+  return scale > 1 ? 'Kept at ' + Number(scale.toFixed(2)).toString() + '× its own size' : 'Kept at its own size';
 }
 
 /** The families of a CSS font-family list, in order, unquoted: quoted names keep their commas; backslash escapes are honoured. */
@@ -199,8 +208,8 @@ export function describeRecordedBindingV1(binding: RecordedBindingV1): string {
       return binding.of === 'canvas' ? 'Same spot on every photo' : 'Same spot on ' + partName(binding.of);
     case 'anchor':
       return binding.of === 'canvas'
-        ? 'Same spot every time: ' + ANCHOR_COPY[binding.anchor] + ' of the photo'
-        : 'Kept at the ' + ANCHOR_COPY[binding.anchor] + ' of ' + partName(binding.of);
+        ? 'Same spot every time: ' + RECORDED_ANCHOR_COPY[binding.anchor] + ' of the photo'
+        : 'Kept at the ' + RECORDED_ANCHOR_COPY[binding.anchor] + ' of ' + partName(binding.of);
     case 'frame':
       return 'The same size frame around the product';
     case 'literal':
@@ -218,9 +227,9 @@ export function describeRecordedSteerChipV1(constraint: RecordedConstraintV1, st
   if (!step || constraint.kind !== 'pin' || !('binding' in constraint) || constraint.binding.kind !== 'anchor') return describeRecordedConstraintV1(constraint);
   const { binding } = constraint;
   const where = binding.of === 'canvas'
-    ? 'at the ' + ANCHOR_COPY[binding.anchor]
+    ? 'at the ' + RECORDED_ANCHOR_COPY[binding.anchor]
     : binding.anchor.startsWith('bottom') && binding.offsetY > 0 ? 'under ' + partName(binding.of)
-      : 'at the ' + ANCHOR_COPY[binding.anchor] + ' of ' + partName(binding.of);
+      : 'at the ' + RECORDED_ANCHOR_COPY[binding.anchor] + ' of ' + partName(binding.of);
   return 'Always: “' + step.say + '” ' + where;
 }
 

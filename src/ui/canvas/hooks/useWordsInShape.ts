@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, type MutableRefObject } from 'react';
 
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
-import { planPointTextLayerV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1 } from '@/lib/text/pointTextSourcePlan';
+import { planPointTextLayerV1, pointTextGrowthEligibleV1 } from '@/lib/text/pointTextSourcePlan';
 import { readableTextOf, sameReadableText } from '@/lib/text/readableText';
 import { edgesForTextLayer } from '@/lib/text/textBoxGrowth';
 import type { TextDraftLayout, TextDraftSession } from '@/lib/text/textDraft';
@@ -47,7 +47,7 @@ export function useWordsInShape({ editRef, sessionRef, setEdit }: Ports) {
   const open = useCallback((document: Document, layer: Layer) => {
     heldRef.current = null;
     const pair = shapeWithWords(document, layer);
-    if (!pair && sessionRef.current && pointTextGrowthEligibleV1(layer, pointTextHasClippedDependentsV1(layer, document.layers))) {
+    if (!pair && sessionRef.current && pointTextGrowthEligibleV1(layer)) {
       // Nothing holds these words but the photo.
       sessionRef.current = { ...sessionRef.current, edges: edgesForTextLayer(layer, document, TEXT_EDGE_SHARE) ?? undefined };
     }
@@ -112,7 +112,7 @@ const finishedWords = (edit: InlineTextEditState, layer: Layer, next: Layer): La
 function commitPlacedWords(edit: InlineTextEditState, pair: ShapeWithWords, text: TextContent, label: FittedLabel | null): boolean {
   const state = useEditorStore.getState();
   if (!edit.placedBy || !state.document) return false;
-  const plan = planPointTextLayerV1(pair.text, text, state.document.layers);
+  const plan = planPointTextLayerV1(pair.text, text);
   if (plan.kind === 'refused' || !state.cancelTextLayerCreation(pair.text.id, edit.placedBy)) return false;
   const words = finishedWords(edit, pair.text, label?.text ?? plan.layer);
   if (state.addShapeWithWords({ ...pair, shape: label?.shape ?? pair.shape, text: words }, 'Add badge', pair.group.id)) return true;

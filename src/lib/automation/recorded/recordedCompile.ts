@@ -37,17 +37,20 @@ import type { LayerProgram, MatteExpr, NormRect, PartAtlas } from '@/lib/automat
 import type { AutomationRecipe, AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
 import { AUTOMATION_MINTED_RECIPE_TAG, isAutomationMintedStepType, MAX_AUTOMATION_TEXT_FONT_SIZE, validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
 import type { RecordedHoldReasonKeyV1 } from './recordedAutomationCopy';
-import type {
-  RecordedAutomationV1,
-  RecordedBindingV1,
-  RecordedCompiledV1,
-  RecordedConstraintV1,
-  RecordedCropV1,
-  RecordedDocumentStepV1,
-  RecordedReferenceV1,
-  RecordedRoleNameV1,
+import {
+  isRecordedPictureV1,
+  type RecordedAutomationV1,
+  type RecordedBindingV1,
+  type RecordedCanvasV1,
+  type RecordedCompiledV1,
+  type RecordedConstraintV1,
+  type RecordedCropV1,
+  type RecordedDocumentStepV1,
+  type RecordedPlacedTextV1,
+  type RecordedReferenceV1,
+  type RecordedRoleNameV1,
 } from './recordedAutomationTypes';
-import { placeAnchoredV1, placeBesideV1, placeInFrameV1, recordedAnchorSizeV1, recordedResizeOffsetV1, recordedTextLeadV1, referenceBoxV1, type RecordedPixelBoxV1 } from './recordedGeneralize';
+import { placeAnchoredV1, placeBesideV1, placeBoxInFrameV1, placeInFrameV1, recordedAnchorSizeV1, recordedOverhangV1, recordedResizeOffsetV1, recordedTextLeadV1, referenceBoxV1, type RecordedPixelBoxV1 } from './recordedGeneralize';
 import type { RecordedStepContextV1 } from './recordedStepContext';
 
 type FrameSpec = Extract<RoleReframeSpec, { kind: 'frame' }>;
@@ -80,11 +83,14 @@ export interface RecordedCompiledPlanV1 extends RecordedCompiledV1 {
    */
   readonly pinnedTextStepIds?: readonly string[];
   /**
-   * The crops, in order. The rest of the plan says nothing of them: a renderer binds each step on the frame it was
-   * recorded on (`recordedCroppedPhotoV1`). Absent: none.
+   * The crops and the canvas sizes set by hand, in order. The rest of the plan says nothing of them: a renderer binds each
+   * step on the frame it was recorded on (`recordedCroppedPhotoV1`). Absent: none.
    */
-  readonly crops?: readonly Readonly<{ stepId: string; crop: RecordedCropV1 }>[];
+  readonly crops?: readonly RecordedFrameStepV1[];
 }
+
+/** A step that leaves another frame of the same photo. */
+export type RecordedFrameStepV1 = Readonly<{ stepId: string; crop: RecordedCropV1 } | { stepId: string; canvas: RecordedCanvasV1 }>;
 
 /** Why a step is held on every photo, so the sheet can name the real cause. */
 export type RecordedUnrepeatableWhyV1 =
@@ -162,7 +168,7 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
   const boxLayers: RecordedBoxLayerV1[] = [];
   const layerSteps: { stepId: string; layerId: string }[] = [];
   const documentSteps: RecordedDocumentStepV1[] = [];
-  const crops: { stepId: string; crop: RecordedCropV1 }[] = [];
+  const crops: RecordedFrameStepV1[] = [];
   const unrepeatable: RecordedUnrepeatableV1[] = [];
   const hold = (stepId: string, why: RecordedUnrepeatableWhyV1, reason: RecordedHoldReasonKeyV1 = 'cannot-repeat') => {
     unrepeatable.push({ stepId, reason, why });
@@ -250,10 +256,13 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
         continue;
       }
       case 'document':
-        documentSteps.push({ stepId: step.id, step: copy(step.literal), binding: copy(step.binding) });
+        documentSteps.push({ stepId: step.id, step: copy(step.literal), binding: copy(step.binding), ...(step.placed ? { placed: copy(step.placed) } : {}) });
         continue;
       case 'crop':
         crops.push({ stepId: step.id, crop: copy(step.literal) });
+        continue;
+      case 'canvas':
+        crops.push({ stepId: step.id, canvas: copy(step.literal) });
         continue;
     }
   }
@@ -474,8 +483,8 @@ export interface RecordedBoxPlacementV1 {
 export interface RecordedFramedPhotoV1 {
   readonly width: number;
   readonly height: number;
-  /** The photo's top-left on the output, and its scale. */
-  readonly photo: Readonly<{ x: number; y: number; scale: number }>;
+  /** The photo's top-left on the output, and its scale. `isKeptSmall`: that is all it may be made bigger, and the size asks for more. */
+  readonly photo: Readonly<{ x: number; y: number; scale: number; isKeptSmall?: true }>;
   /** What shows past the photo's edges. */
   readonly padding: FrameSpec['padding'];
 }
@@ -612,7 +621,7 @@ function partBoxV1(expr: MatteExpr | undefined, atlas: PartAtlas, size: Recorded
  * the same frame bound to the photo. Null when the subject is not one part that this photo has, so a part placement holds
  * rather than guess.
  */
-function framedPhotoV1(frame: FrameSpec, largest: number, compiled: LayerProgram['reframe'], { atlas, context }: RecordedPhotoFactsV1): RecordedDocumentCanvasV1['photo'] {
+function framedPhotoV1(frame: FrameSpec, largest: number, compiled: LayerProgram['reframe'], { atlas, context }: RecordedPhotoFactsV1): RecordedFramedPhotoV1['photo'] | null {
   // No subject frames the product, as `compileRoleProgramToLayerProgram` compiles it; the whole photo is always there.
   const expr = frame.subject ?? { role: 'subject' as const };
   const role = 'role' in expr && expr.role !== 'capability-mask' ? expr.role : null;
@@ -623,12 +632,13 @@ function framedPhotoV1(frame: FrameSpec, largest: number, compiled: LayerProgram
   const margin = frame.marginPixels !== null && !(frame.marginPixels === 0 && frame.margin !== null) ? frame.marginPixels
     : frame.margin !== null ? frame.margin * shortEdge : 0.075 * shortEdge;
   const inset = Math.min(margin, 0.49 * shortEdge);
-  let scale = Math.min(largest, Math.max(1, frame.width - 2 * inset) / subject.width, Math.max(1, frame.height - 2 * inset) / subject.height);
+  const asked = Math.min(Math.max(1, frame.width - 2 * inset) / subject.width, Math.max(1, frame.height - 2 * inset) / subject.height);
+  let scale = Math.min(largest, asked);
   if (Math.abs(scale - 1) < 1e-4) scale = 1;
   let x = frame.width / 2 - (subject.x + subject.width / 2) * scale;
   let y = frame.height / 2 - (subject.y + subject.height / 2) * scale;
   if (scale === 1) { x = Math.round(x); y = Math.round(y); }
-  return { x, y, scale };
+  return { x, y, scale, ...(asked > largest + 1e-4 ? { isKeptSmall: true as const } : {}) };
 }
 
 /**
@@ -648,6 +658,36 @@ export function isTextOnPartV1({ binding, step }: RecordedDocumentStepV1): boole
   return step.type === 'add-text-layer' && (binding.kind === 'anchor' || binding.kind === 'relative-box') && binding.of !== 'canvas';
 }
 
+/** The size and the middle of a text on this photo, by its measured words: nothing about it is estimated. */
+function bindPlacedText(placed: RecordedPlacedTextV1, binding: Extract<RecordedBindingV1, { of: RecordedReferenceV1 }>, reference: RecordedPixelBoxV1,
+  size: Readonly<{ width: number; height: number }>, keepFont: boolean, isAlone: boolean): Readonly<{ fontSize: number; position: { x: number; y: number } } | { reason: RecordedHoldReasonKeyV1 }> {
+  const { box, lettering: { fontSize: recorded } } = placed, largest = RECORDED_MAX_TEXT_PX / recorded, isAnchor = binding.kind === 'anchor';
+  let at = isAnchor && binding.of === 'canvas' && !keepFont ? placeBoxInFrameV1(binding, placed, size, largest) : null;
+  if (!at) {
+    const isAsRecorded = keepFont || !isAnchor || recordedAnchorSizeV1(box.width, reference.width) === binding.size;
+    let scale = isAsRecorded ? 1 : Math.min(largest, (binding.size * reference.width) / box.width);
+    let { x, y } = isAnchor ? placeAnchoredV1({ ...binding, size: (box.width * scale) / reference.width }, reference) : boxOn(binding, reference);
+    const words = () => ({ x, y, width: box.width * scale, height: box.height * scale });
+    const isInside = () => {
+      const { left, top, right, bottom } = recordedOverhangV1(placed, scale);
+      return insideCanvas({ x: x + left, y: y + top, width: box.width * scale - left - right, height: box.height * scale - top - bottom }, size);
+    };
+    const beside = isAnchor && binding.of !== 'canvas' && !keepFont && !isInside()
+      ? placeBesideV1(words(), 'left', binding.anchor, reference, size, isAlone, 0) : null;
+    if (beside) {
+      scale *= beside.scale;
+      x = beside.x - recordedTextLeadV1(beside.align) * box.width * scale;
+      y = beside.y;
+    }
+    if (!isInside()) return { reason: insideCanvas({ x, y, width: 1, height: 1 }, size) ? 'text-does-not-fit' : 'box-outside' };
+    at = { x, y, scale };
+  }
+  const fontSize = at.scale === 1 ? recorded : Math.floor(recorded * at.scale * 100) / 100;
+  if (fontSize < Math.min(RECORDED_MIN_TEXT_PX, recorded)) return { reason: 'text-does-not-fit' };
+  // A middle on half a pixel must round here as it did when it was recorded.
+  return { fontSize, position: { x: Math.round(at.x + (box.width * at.scale) / 2 + 1e-6), y: Math.round(at.y + (box.height * at.scale) / 2 + 1e-6) } };
+}
+
 function bindDocumentStep(
   entry: RecordedDocumentStepV1,
   context: RecordedStepContextV1,
@@ -662,6 +702,10 @@ function bindDocumentStep(
   if (binding.kind === 'literal' || binding.kind === 'frame' || binding.kind === 'role') return { step };
   const reference = documentReferenceV1(binding.of, context, canvas);
   if (!reference) return binding.of === 'canvas' ? { reason: 'part-missing' } : { reason: 'part-missing', part: binding.of.role };
+  if (step.type === 'add-text-layer' && entry.placed && !isRecordedPictureV1(entry.placed)) {
+    const text = bindPlacedText(entry.placed, binding, reference, size, keepFont, isAlone);
+    return 'reason' in text ? text : { step: { ...step, text: { ...step.text, ...text } } };
+  }
   if (step.type === 'add-text-layer') {
     const lines = step.text.content.split('\n');
     const longest = Math.max(1, ...lines.map((line) => line.length));

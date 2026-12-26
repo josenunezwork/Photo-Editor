@@ -5,7 +5,7 @@ import { hexToRgba } from '@/lib/color/color';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import {
   CANVAS_ANCHOR_FACTORS, edgeBand, edgeColor, extendToAspect, FRAME_SIDES, frameSideChanges, frameSideLines, layersReachInto, openSides, sizeWithMargins,
-  type FrameSide, type FrameSize, type Rgb,
+  type CanvasSideAsk, type CanvasSizeAsk, type FrameSide, type FrameSize, type Rgb,
 } from '@/lib/document/canvasFrame';
 import { fitPhotoInto } from '@/lib/shell/anotherSizeState';
 import { dimensionText } from '@/lib/shell/copyFormat';
@@ -19,10 +19,11 @@ import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
 import { CanvasEdgesOnPhoto } from './CanvasEdgesOnPhoto';
 import { FrameDialogFooter } from './FrameDialogFooter';
-import { FRAME_SHEET_WIDTH_CLASS, FrameMiniature, usePhotoThumbnail } from './FrameMiniature';
+import { FrameMiniature } from './FrameMiniature';
 import { FillSwatch, TRANSPARENT_SWATCH } from './LayerFillChoice';
 import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from './photoSheet';
 import { SizeFacts } from './SizeFacts';
+import { FRAME_SHEET_WIDTH_CLASS, usePhotoThumbnail } from './SizeMiniature';
 import {
   anchorAfterKey, displayInUnit, pixelsPerUnit, readSizeEntry, SIZE_UNIT_ITEMS, SIZE_UNIT_NAMES, type SizeSource, type SizeUnit,
 } from './sizeDialogModel';
@@ -72,13 +73,18 @@ interface Draft {
   mode: Mode;
   shape: Shape;
   typed: FrameSize;
+  /** How each side of `typed` was asked for, and the margin: as a figure, as a share of the photo, or by the other side. Absent: not yet. */
+  typedAs: { height?: AskedAs; margin?: AskedAs; width?: AskedAs };
   unit: SizeUnit;
 }
+
+/** A pulled edge is a share: it was set by eye on this photo. */
+type AskedAs = 'figure' | 'follows' | 'share';
 
 function startingDraft(photo: FrameSize): Draft {
   return {
     anchor: 'center', fill: 'transparent', linked: { margin: true, size: false }, margin: { across: 0, down: 0 }, mode: 'size',
-    shape: 'free', typed: { height: photo.height, width: photo.width }, unit: 'px',
+    shape: 'free', typed: { height: photo.height, width: photo.width }, typedAs: {}, unit: 'px',
   };
 }
 
@@ -92,6 +98,25 @@ function draftTarget(photo: FrameSize, draft: Draft): FrameSize {
   if (draft.shape === 'free') return size;
   // From the larger of the two, so a shape never cuts the photo even after a smaller size was typed.
   return extendToAspect({ height: Math.max(size.height, photo.height), width: Math.max(size.width, photo.width) }, ...SHAPES[draft.shape]);
+}
+
+/** What the draft asks for in words that hold for a photo of any size. A side that was left alone is asked for as the other one was. */
+function draftAsks(photo: FrameSize, { margin, mode, shape, typed, typedAs }: Draft): CanvasSizeAsk {
+  // The percent as it was typed, wherever that is the same whole pixels here.
+  const shareOf = (px: number, own: number): number => {
+    const round = Math.round((px / own) * 1000) / 1000;
+    return Math.round(own * round) === px ? round : px / own;
+  };
+  const side = (axis: keyof FrameSize, other: keyof FrameSize): CanvasSideAsk => {
+    if (mode === 'margin') {
+      const px = axis === 'width' ? margin.across : margin.down;
+      return typedAs.margin === 'share' ? { addShare: shareOf(px, Math.max(photo.width, photo.height)) } : { add: px };
+    }
+    if (typedAs[axis] === 'follows') return { follows: true };
+    const as = typedAs[axis] ?? (typedAs[other] === 'follows' ? 'share' : typedAs[other]);
+    return as === 'figure' ? { px: typed[axis] } : { share: shareOf(typed[axis], photo[axis]) };
+  };
+  return { height: side('height', 'width'), width: side('width', 'height'), ...(shape === 'free' ? {} : { shape: SHAPES[shape] }) };
 }
 
 /** What each open side gains; the inverse of `sizeWithMargins`. */
@@ -186,9 +211,12 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
   const margins = marginsOf(document, target, draft.anchor);
 
   const dragTo = ({ anchor, size }: { anchor: CanvasAnchor; size: FrameSize }) => {
-    if (draft.mode === 'size') { change({ anchor, shape: 'free', typed: size }); return; }
+    if (draft.mode === 'size') { change({ anchor, shape: 'free', typed: size, typedAs: { ...draft.typedAs, height: 'share', width: 'share' } }); return; }
     const margin = marginsOf(document, size, anchor);
-    change({ anchor, linked: { ...draft.linked, margin: draft.linked.margin && margin.across === margin.down }, margin, shape: 'free' });
+    change({
+      anchor, linked: { ...draft.linked, margin: draft.linked.margin && margin.across === margin.down }, margin, shape: 'free',
+      typedAs: { ...draft.typedAs, margin: 'share' },
+    });
   };
   const drop = (kept: boolean) => {
     setGrabbed(false);
@@ -200,7 +228,8 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
   const submit = () => {
     if (disabledReason) return;
     markApplied(frame);
-    const request = { anchor: draft.anchor, height: target.height, width: target.width };
+    const asked = { ...draftAsks(document, draft), ...(fills && color ? { fill: draft.fill === 'edge' ? 'edge' as const : color } : {}) };
+    const request = { anchor: draft.anchor, asked, height: target.height, width: target.width };
     if (fills && color) actions?.resizeCanvasWithFill?.({ ...request, color });
     else void actions?.resizeCanvas(request);
     onOpenChange(false);
@@ -232,7 +261,7 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
       footer={(
         <FrameDialogFooter
           actionLabel={disabledReason ? 'Resize Canvas' : `Resize to ${dimensionText(target.width, target.height, '')}`}
-          atStart={JSON.stringify(draft) === JSON.stringify(startingDraft(document))}
+          atStart={JSON.stringify({ ...draft, typedAs: {} }) === JSON.stringify(startingDraft(document))}
           disabledReason={disabledReason}
           formId={formId}
           onCancel={() => onOpenChange(false)}
@@ -256,7 +285,13 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
             <ToggleGroup
               items={MODE_ITEMS}
               label="Set by"
-              onValueChange={(mode) => change(mode === 'margin' ? { mode } : { mode: 'size', typed: draftBase(document, draft) })}
+              onValueChange={(mode) => {
+                if (mode === 'margin') { change({ mode }); return; }
+                // From a margin the canvas is so many pixels, or percent, as the fields now show it.
+                const typed = draftBase(document, draft), as = draft.unit === '%' ? 'share' : 'figure';
+                change({ mode: 'size', typed, ...(draft.mode === 'margin' && (typed.width !== document.width || typed.height !== document.height)
+                  ? { typedAs: { ...draft.typedAs, height: as, width: as } } : {}) });
+              }}
               value={draft.mode}
             />
             <ToggleGroup items={[...SIZE_UNIT_ITEMS]} label="Unit" onValueChange={(unit) => change({ unit: unit as SizeUnit })} value={draft.unit} />
@@ -428,12 +463,22 @@ function CanvasFields({ change, draft, firstField, maxPx, onTyping, photo, shown
     : (linked ? Math.max(1, Math.floor(photo[axis] * linkedScale)) : maxPx);
   const least = margin ? 0 : 1;
 
+  /** Whether the entry last read names a share of the photo: "120%" in any field, or a bare figure in a percent one. */
+  const readsShare = useRef(false);
   const changeFor = (axis: keyof FrameSize, value: number): Partial<Draft> => {
     const px = Math.min(limit(axis), Math.max(least, Math.round(value * perUnit(axis))));
-    if (margin) return { margin: linked ? { across: px, down: px } : { ...draft.margin, [axis === 'width' ? 'across' : 'down']: px } };
+    const as = readsShare.current ? 'share' : 'figure';
+    if (margin) {
+      return { margin: linked ? { across: px, down: px } : { ...draft.margin, [axis === 'width' ? 'across' : 'down']: px }, typedAs: { ...draft.typedAs, margin: as } };
+    }
     const other = axis === 'width' ? 'height' : 'width';
     const otherPx = linked ? Math.min(maxPx, Math.max(1, Math.round(px * photo[other] / photo[axis]))) : target[other];
-    return { shape: 'free', typed: axis === 'width' ? { height: otherPx, width: px } : { height: px, width: otherPx } };
+    // Unlinked again, a side that followed keeps the figure it has.
+    const otherAs = linked ? 'follows' as const : draft.typedAs[other] === 'follows' ? as : draft.typedAs[other];
+    return {
+      shape: 'free', typed: axis === 'width' ? { height: otherPx, width: px } : { height: px, width: otherPx },
+      typedAs: { ...draft.typedAs, [axis]: as, [other]: otherAs },
+    };
   };
   const type = (axis: keyof FrameSize, value: number | null) => {
     setNotice(null);
@@ -468,7 +513,10 @@ function CanvasFields({ change, draft, firstField, maxPx, onTyping, photo, shown
       onClamp={(typed, kept) => setNotice(clampNoticeText(label, typed, kept, 'px', typed > kept ? limit(axis) : least))}
       onCommit={(next) => commit(axis, next)}
       onDraftValue={(next) => type(axis, next)}
-      readEntry={(text, current) => readSizeEntry(text, current, unit, (of) => perUnit(axis, of))}
+      readEntry={(text, current) => {
+        readsShare.current = /%\s*$/u.test(text) || (unit === '%' && !/(?:px|in|cm)\s*$/iu.test(text));
+        return readSizeEntry(text, current, unit, (of) => perUnit(axis, of));
+      }}
       unit={unit}
       value={displayInUnit(figure(axis), unit, perUnit(axis))}
     />

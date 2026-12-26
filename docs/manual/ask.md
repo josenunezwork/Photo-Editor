@@ -52,8 +52,8 @@ You can put several into one sentence. A mood changes light and color; it does n
 **Brush** beside the box is for things Ask does not find: paint over the part. The first time, Ask wants to download the
 part that finds objects (97 MB, once). It runs on your computer. With **Not Now** you can still use the brush.
 
-**Remove object** takes something away on your computer where its surroundings are simple. Where they are not, Ask says
-so and offers the Healing Brush, Clone or the image engine.
+**Remove object** takes the marked thing away on your computer. If Ask cannot tell it from what is around it, Ask fills
+the whole marked area from its surroundings and says so. Mark the thing with its shadow, and leave a little room.
 
 ## Add a picture
 

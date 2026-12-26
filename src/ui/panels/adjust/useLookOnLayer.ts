@@ -2,26 +2,35 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import type { OpPreset } from '@/engine/ops/presets';
 import { findLookAgain } from '@/lib/effect/findLookAgain';
-import { lookOnLayer } from '@/lib/effect/lookOnLayer';
+import { lookHolder, lookLayers, lookOnLayer } from '@/lib/effect/lookOnLayer';
 import { lookStepWitness } from '@/lib/automation/recipe/lookStep';
 import { putLookOn } from '@/lib/effect/putLookOn';
 import type { SmallPhotoSource } from '@/lib/shell/smallPhotoPictures';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import type { useInspectorEffectUndo } from './useInspectorEffectUndo';
 
 const NO_EFFECTS: readonly AdjustmentNode[] = [];
 
-/** The Look on the layer, and which adjustments the panel lists: a Look's own effects only once a person asks for them. */
-export function useLookOnLayer(layer: Layer | null, selectedId: string | null, readSource: (() => SmallPhotoSource | null) | undefined) {
+/** The Look seen on the layer, and which adjustments the panel lists: a Look's own effects only once a person asks for them. */
+export function useLookOnLayer(document: Document | null, layer: Layer | null, selectedId: string | null, readSource: (() => SmallPhotoSource | null) | undefined) {
   const effects = layer?.effects ?? NO_EFFECTS;
   const [found, setFound] = useState(0);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- `found` counts the looks found again in a reopened project
-  const look = useMemo(() => lookOnLayer(effects), [effects, found]);
   const layerId = layer?.id;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `found` counts the looks found again in a reopened project
+  const holder = useMemo(() => (document && layerId ? lookHolder(document, layerId) : null), [document, found, layerId]);
+  const worn = holder?.effects ?? NO_EFFECTS;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- as above
+  const look = useMemo(() => lookOnLayer(worn), [found, worn]);
+  /** Where a look could be found again, as text: the same after a change to anything else. A look has at least two effects. */
+  const places = useMemo(() => {
+    const layers = document && layerId ? lookLayers(document, layerId) : [];
+    return layers.some((one) => one.effects.length > 1) ? JSON.stringify(layers.map((one) => one.effects)) : '';
+  }, [document, layerId]);
   useEffect(() => {
-    if (look || !layerId || effects.length < 2) return undefined;
+    if (look || !layerId || !places) return undefined;
     let tries = 0;
     let timer = 0;
     // A photo just opened is still on its way to the GPU, and so is the code that measures it.
@@ -31,15 +40,17 @@ export function useLookOnLayer(layer: Layer | null, selectedId: string | null, r
     };
     timer = window.setTimeout(search);
     return () => window.clearTimeout(timer);
-  }, [effects, layerId, look, readSource]);
+  }, [layerId, look, places, readSource]);
   // The panel opened on the first adjustment by itself, and that one turned out to be the look's.
   useEffect(() => {
     if (found > 0 && look?.nodes[0]?.id === selectedId) useEditorStore.getState().selectEffect(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when a look was just found, never when its effects are opened
   }, [found]);
   const [openedId, setOpenedId] = useState<string | null>(null);
+  /** The photo whose look has a layer of its own, while that layer is chosen to show the look's effects. */
+  const openedFrom = useRef<string | null>(null);
   const firstId = look?.nodes[0]?.id ?? null;
-  const open = look !== null && (openedId === firstId || look.nodes.some(({ id }) => id === selectedId));
+  const open = look !== null && holder?.id === layerId && (openedId === firstId || look.nodes.some(({ id }) => id === selectedId));
   const listed = useMemo(
     () => (look && !open ? effects.filter((node) => !look.nodes.some(({ id }) => id === node.id)) : effects),
     [effects, look, open],
@@ -62,11 +73,20 @@ export function useLookOnLayer(layer: Layer | null, selectedId: string | null, r
     },
     look, open, listed,
     selected: effects.find(({ id }) => id === selectedId) ?? listed[0] ?? null,
-    /** Shows the Look's effects and returns the first one, or folds them away. */
+    /** Shows the Look's effects and returns the first one to choose, or folds them away. */
     toggle: (): string | null => {
+      const { selectEffect, setActiveLayer } = useEditorStore.getState();
       setOpenedId(open ? null : firstId);
-      if (!open) return firstId;
-      useEditorStore.getState().selectEffect(null);
+      if (open) {
+        selectEffect(null);
+        if (document?.layers.some(({ id }) => id === openedFrom.current)) setActiveLayer(openedFrom.current!);
+        openedFrom.current = null;
+        return null;
+      }
+      if (!holder || holder.id === layerId) return firstId;
+      openedFrom.current = layerId ?? null;
+      setActiveLayer(holder.id);
+      selectEffect(firstId);
       return null;
     },
   };

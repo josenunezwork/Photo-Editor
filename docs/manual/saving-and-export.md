@@ -63,7 +63,7 @@ the switch in the window turns that off.
 - **Largest file** is for sites that accept, say, no more than 500 KB: type the limit, and the quality goes just as low as it must.
 - **Add a Second Size** writes a big and a small picture in one go.
 - **Compare Formats…** shows two formats side by side with their file sizes. Click the better one.
-- **Print** lets you choose a paper size and says if the photo has enough pixels for it.
+- **Print** lets you choose a paper size and says if the photo has enough pixels for it. **Crop to Fill the Paper** cuts the photo to the shape of the paper.
 
 ### More options
 
@@ -106,7 +106,9 @@ A list of what will change appears before the file is made.
 ## Many pictures
 
 - **The same photo in several shapes,** such as a square, a story and a banner: **Image ▸ Same in Another Size…**, see
-  [The same picture in other sizes](transform-and-crop.md#the-same-picture-in-other-sizes).
+  [The same picture in other sizes](transform-and-crop.md#the-same-picture-in-other-sizes). While they are open, **Export
+  All Sizes** in Export Image sends them in one press, each in the format and with the name it last had. After that,
+  **File ▸ Quick Export** sends them all again.
 - **Many photo files in exact sizes:** **File ▸ Prepare Image Sizes…** takes JPEG and PNG files and puts white around them where
   the shape differs, without cutting anything off. It makes copies.
 - **All photos of a project:** **Export Photos…** in the project, see [Projects](project-hub.md#export).

@@ -2,6 +2,7 @@ import { ArrowRight, Check, CircleHelp, EyeOff, ImagePlus, Images, X } from 'luc
 import { useEffect, useId, useMemo, useState } from 'react';
 
 import { countNoun } from '@/lib/shell/copyFormat';
+import { recordedKeptSizeCopyV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
 import type { RecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import {
   RECORDED_REPLAY_DRAFT_COPY,
@@ -202,6 +203,7 @@ export function RecordedTryOnPhotos({ automation, decode = decodeRecordedTryPhot
                     </li>
                   ))}
                 </ol>
+                {photo.keptAt !== undefined ? <p className="pl-4 text-[11px] leading-4 text-secondary">{recordedKeptSizeCopyV1(photo.keptAt)}</p> : null}
               </div>
             </li>
           ))}

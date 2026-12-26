@@ -15,28 +15,42 @@ function sizeOf(target: ExportFileDescriptor, scope: ExportRunRecord['scope'], a
   return quickExportSizeForTarget({ ...target, scale, repeatLongEdge });
 }
 
-/** Remembers a run as Last used with all its files, whichever of them were sent first or again; files left out are not repeated. */
-export function rememberExportRun(run: ExportRunRecord, documentName: string | undefined, replacementEpoch: number,
-  { askedScale, wantedQuality, print, repeated }: {
-    askedScale?: number; wantedQuality?: number; print?: ExportPrint | null;
-    /** The files Last used holds, when this run repeated them: a small photo makes fewer, the next one makes them all again. */
-    repeated?: readonly QuickExportFile[];
-  }): void {
-  const targets = run.targets.filter((_, index) => run.files[index]?.decision !== 'omit');
+type AskedRun = Pick<ExportRunRecord, 'files' | 'quality' | 'scope' | 'targets'>;
+interface RunAsSet {
+  askedScale?: number; wantedQuality?: number; print?: ExportPrint | null;
+  /** Written down before the run: it goes out with the other sizes, this one as set here. */
+  withSizes?: true;
+  /** The files Last used holds, when this run repeated them: a small photo makes fewer, the next one makes them all again. */
+  repeated?: readonly QuickExportFile[];
+}
+
+const keptTargets = (run: AskedRun) => run.targets.filter((_, index) => run.files[index]?.decision !== 'omit');
+
+/** What a run is set to, for another like it: all its files, whichever of them were sent first or again, but none left out. */
+export function exportRunSettings(run: AskedRun, documentName: string | undefined,
+  { askedScale, wantedQuality, print, repeated, withSizes }: RunAsSet): QuickExportPreset | null {
+  const targets = keptTargets(run);
   const first = targets[0];
-  if (!first || run.completed === 0) return;
+  if (!first) return null;
   const scoped = run.scope !== 'document';
   const files = targets.map((target): QuickExportFile => ({
     format: target.format, quality: target.quality ?? run.quality, background: target.background, suffix: target.suffix,
     size: sizeOf(target, run.scope, askedScale), ...(scoped ? { scopedScale: askedScale ?? target.scale } : {}),
   }));
   const { suffix: _suffix, ...main } = files[0]!;
-  const metadata = targets.find((target) => target.metadata)?.metadata;
-  saveLastExportPreset({
+  return {
     ...main, id: 'last-used', name: 'Last used', metadataPolicy: first.metadataPolicy ?? 'strip-location',
-    fileName: first.askedFileName ?? first.fileName, sourceName: documentName, maxBytes: first.maxBytes, wantedQuality, ...print,
+    fileName: first.askedFileName ?? first.fileName, sourceName: documentName, maxBytes: first.maxBytes, wantedQuality, ...print, ...(withSizes ? { withSizes } : {}),
     scope: run.scope, bitDepth: first.bitDepth, ...(repeated && repeated.length > files.length ? { files: [...repeated] } : files.length > 1 ? { files } : {}),
-  }, run.documentId !== null && metadata ? { documentId: run.documentId, replacementEpoch, values: metadata } : undefined, run.documentId);
+  };
+}
+
+/** Remembers a run as Last used. */
+export function rememberExportRun(run: AskedRun & Pick<ExportRunRecord, 'completed' | 'documentId'>, documentName: string | undefined, replacementEpoch: number, asSet: RunAsSet): void {
+  const settings = run.completed === 0 && !asSet.withSizes ? null : exportRunSettings(run, documentName, asSet);
+  if (!settings) return;
+  const metadata = keptTargets(run).find((target) => target.metadata)?.metadata;
+  saveLastExportPreset(settings, run.documentId !== null && metadata ? { documentId: run.documentId, replacementEpoch, values: metadata } : undefined, run.documentId);
 }
 
 export interface RepeatedFile extends QuickExportFile { readonly scale: number }

@@ -3,7 +3,7 @@ import { exportedNames, freeExportName } from '@/lib/export/exportedNames';
 import { canonicalExportFileName, offeredExportFormat } from '@/lib/export/exportFormats';
 import { exportOperation, exportReplaceKey } from '@/lib/export/exportOperation';
 import { exportOutputDimensions } from '@/lib/export/exportOptions';
-import { loadLastExportMetadata, loadLastExportPreset, quickExportPpi, quickExportScale } from '@/lib/export/quickPresets';
+import { loadLastExportMetadata, loadLastExportPreset, ofSizes, quickExportPpi, quickExportScale } from '@/lib/export/quickPresets';
 import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { OPEN_PROJECTS_FOR_STORAGE } from '@/lib/platform/storageFullCopy';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
@@ -12,20 +12,24 @@ import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { everyLayerHidden, QUICK_EXPORT_COPY } from './quickExportCopy';
 
+type Ports = Pick<CanvasActions, 'exportCompositeWithMetadata' | 'showToast'>;
+
 let active = false;
 /** The shortcut reuses local settings; every invocation still starts with the person's own gesture. `format`: this once, one file in another format. */
-export async function runQuickExport(actions: CanvasActions, openSettings: () => void, format?: 'png' | 'jpeg'): Promise<void> {
+export async function runQuickExport(actions: Ports, openSettings: () => void, format?: 'png' | 'jpeg'): Promise<void> {
   if (active) return;
   active = true;
   try { await repeatLastExport(actions, openSettings, format); } finally { active = false; }
 }
 
-async function repeatLastExport(actions: CanvasActions, openSettings: () => void, format?: 'png' | 'jpeg'): Promise<void> {
+/** `alone`: only this photo, also where it last went out with its other sizes. */
+export async function repeatLastExport(actions: Ports, openSettings: () => void, format?: 'png' | 'jpeg', alone = false): Promise<void> {
   const { document, documentReplacementEpoch } = useEditorStore.getState();
   const last = loadLastExportPreset(document?.id);
   if (!last) { openSettings(); return; }
   const preset = format ? { ...last, format, files: undefined } : last;
   if (!document) return;
+  if (last.withSizes && !alone && !format && await ofSizes.exports?.sendAll()) return;
   // Export says it and shows the empty picture; a white file nobody asked for would only be found later.
   if ((preset.scope ?? 'document') === 'document' && everyLayerHidden(document)) { openSettings(); return; }
   if (preset.scope === 'selection' && !document.selection?.bounds) { openSettings(); return; }

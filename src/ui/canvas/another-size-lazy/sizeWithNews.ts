@@ -9,7 +9,7 @@ import { documentInAnotherSize, type AnotherSizePlan } from '@/lib/document/same
 import { frameScale, shapeFrame, type SizeInHand, type SizeNews } from '@/lib/document/sizeNews';
 import { layerContentBounds, unionBox, type ContentBox } from '@/lib/layer/layerContentBounds';
 import type { LayerSetMap } from '@/lib/layer/layerSetTransform';
-import { planNewPointTextLayerV1, planPointTextLayerV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1 } from '@/lib/text/pointTextSourcePlan';
+import { planNewPointTextLayerV1, planPointTextLayerV1, pointTextGrowthEligibleV1, pointTextPlacementEligibleV1 } from '@/lib/text/pointTextSourcePlan';
 import { textBoxGrownToWords, wordsHeightInBox } from '@/lib/text/textBoxGrowth';
 import { measureTextEditingLayout, textFrameBox } from '@/lib/text/textFrame';
 import { textLayerNameAfterEdit } from '@/lib/text/textLayerName';
@@ -68,15 +68,15 @@ function saidHere(from: TextContent, to: TextContent, parts: ReadonlySet<LinkedP
 }
 
 /** The layer with these words in it, no larger than they need, standing where the old ones stood. */
-function holding(layer: Layer, text: TextContent, layers: readonly Layer[]): Layer {
-  if (text.boxHeight === undefined && pointTextPlacementEligibleV1(layer, pointTextHasClippedDependentsV1(layer, layers))) return planNewPointTextLayerV1({ ...layer, text });
-  const plan = planPointTextLayerV1(layer, text, layers);
+function holding(layer: Layer, text: TextContent): Layer {
+  if (pointTextPlacementEligibleV1(layer)) return planNewPointTextLayerV1({ ...layer, text });
+  const plan = planPointTextLayerV1(layer, text);
   return plan.kind === 'refused' ? { ...layer, text } : plan.layer;
 }
 
 /** Longer words are first given the room there is, up to the margin and to what stands beside them, and only then set smaller. */
 function fitted(layer: Layer, said: TextContent, layers: readonly Layer[], canvas: FrameSize): Layer {
-  const old = layer.text!, first = holding(layer, said, layers);
+  const old = layer.text!, first = holding(layer, said);
   if (layer.quad || layer.rotation !== 0) return first;
   const was = layerContentBounds(layer), now = layerContentBounds(first);
   const across = layer.size.w / layerSourceSize(layer).w, down = layer.size.h / layerSourceSize(layer).h;
@@ -95,7 +95,7 @@ function fitted(layer: Layer, said: TextContent, layers: readonly Layer[], canva
   };
   if (plate) within(plate, air);
   // Words that cannot have a larger layer are cut off at its edge.
-  if (!pointTextGrowthEligibleV1(layer, pointTextHasClippedDependentsV1(layer, layers))) within({ ...layer.offset, ...layer.size }, 0);
+  if (!pointTextGrowthEligibleV1(layer)) within({ ...layer.offset, ...layer.size }, 0);
   for (const other of layers) {
     if (other.id === layer.id || !stands(other)) continue;
     const box = layerContentBounds(other);
@@ -117,7 +117,7 @@ function fitted(layer: Layer, said: TextContent, layers: readonly Layer[], canva
     const sized = scale === 1 ? said : scaleTextContentUniformly(said, scale);
     if (!sized) break;
     const text: TextContent = textBoxGrownToWords(old, { ...sized, x: said.x, y: said.y, boxHeight: said.boxHeight, boxWidth: said.boxWidth }, (foot - layer.offset.y) / down);
-    let placed = holding(layer, text, layers), box = layerContentBounds(placed);
+    let placed = holding(layer, text), box = layerContentBounds(placed);
     // Smaller letters begin a little further out than large ones, so the edge they line up on is held, not their origin.
     const dx = text.boxWidth !== undefined ? 0 : centered ? middleX(plate) - middleX(box)
       : text.align === 'right' ? right(now) - right(box) : text.align === 'center' ? middleX(now) - middleX(box) : now.x - box.x;
@@ -126,7 +126,7 @@ function fitted(layer: Layer, said: TextContent, layers: readonly Layer[], canva
     let dy = text.boxHeight !== undefined ? 0 : tall !== null && high !== null ? (high - tall) * down / 2 : now.y - box.y;
     dy += Math.max(Math.min(0, foot - bottom(box) - dy), Math.min(0, top - box.y - dy));
     if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
-      placed = holding(layer, { ...text, x: text.x + dx / across, y: text.y + dy / down }, layers);
+      placed = holding(layer, { ...text, x: text.x + dx / across, y: text.y + dy / down });
       box = layerContentBounds(placed);
     }
     // Another first letter or a tail below the line is no reason for smaller type.
@@ -204,7 +204,7 @@ export function sizeWithNews(giver: SizeInHand, receiver: SizeInHand, news: read
   };
   const madeAt = (from: Layer, map: LayerSetMap): { layer: Layer; drawn: boolean } => {
     const plain = documentInAnotherSize({ ...his, layers: [from] }, mine, { ...laid!.plan, maps: new Map([[from.id, map]]) }).layers[0]!;
-    const again = redrawn(from, plain, his.layers, map, maxTextureSize);
+    const again = redrawn(from, plain, map, maxTextureSize);
     return again ? { layer: again.layer, drawn: true } : { layer: plain, drawn: false };
   };
   const mapOf = ({ id }: Layer) => laid?.plan.maps.get(id);

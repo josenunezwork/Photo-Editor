@@ -39,19 +39,6 @@ it('packs process files longest recorded duration first across eight controllers
   expect(Math.max(...loads)).toBe(333);
 });
 
-it('gives the real-catalogue parts one source shard of their own and keeps the exact union', () => {
-  const parts = ['src/cat-1.test.ts', 'src/cat-2.test.ts', 'src/cat-3.test.ts', 'src/cat-4.test.ts'];
-  const inventory = [...parts, 'src/a.test.ts', 'src/b.test.ts', 'src/c.test.ts'].map(file => ({ file, projectName: 'isolated-source' }));
-  inventory.push({ file: 'scripts/p.test.ts', projectName: 'process-boundaries:scripts/p.test.ts' });
-  const selected = inventory.map(row => row.file);
-  const plan = planUnitShards(inventory, selected, { source: 2, process: 8, parallel: true }, () => '', { 'src/a.test.ts': 500 }, parts);
-  expect(plan.find(shard => shard.id === 'source-catalogue')).toEqual({ id: 'source-catalogue', files: parts, browser: false });
-  expect(plan.filter(shard => shard.id.startsWith('source-') && shard.id !== 'source-catalogue').flatMap(shard => shard.files).sort()).toEqual(['src/a.test.ts', 'src/b.test.ts', 'src/c.test.ts']);
-  expect(plan.flatMap(shard => shard.files).sort()).toEqual([...selected].sort());
-  // Unselected parts make no empty shard.
-  expect(planUnitShards(inventory, ['src/a.test.ts'], { source: 2, process: 8, parallel: true }, () => '', {}, parts).map(shard => shard.id)).toEqual(['source-1']);
-});
-
 it('balances without omitting or duplicating a selected file', () => {
   expect(balanceFiles(['a', 'b', 'c', 'd'], 2, { a: 9, b: 7, c: 3, d: 1 })).toEqual([['a', 'd'], ['b', 'c']]);
   expect(balanceFiles([], 4)).toEqual([]);
@@ -100,7 +87,7 @@ it('rejects an empty selected corpus', () => {
   expect(() => planUnitShards([], [], { source: 1, process: 1, parallel: false }, () => '')).toThrow('Empty');
 });
 
-// A landing on a loaded host, shaped like the 2026-12-06 logs: two source pools and the catalogue end at 380-500 s,
+// A landing on a loaded host, shaped like the 2026-12-06 logs: two source pools end at 380-420 s,
 // while three process controllers carried ~3450 s of single-file work and ended at 1050-1180 s.
 const landing = () => {
   const durations: Record<string, number> = {};
@@ -113,11 +100,9 @@ const landing = () => {
   const sources = [
     { id: 'source-1', files: Array.from({ length: 24 }, (_, index) => `src/s1-${index}.test.ts`) },
     { id: 'source-2', files: Array.from({ length: 24 }, (_, index) => `src/s2-${index}.test.ts`) },
-    { id: 'source-catalogue', files: ['src/cat-1.test.ts', 'src/cat-2.test.ts'] },
   ];
   for (const file of sources[0].files) durations[file] = 95_000;
   for (const file of sources[1].files) durations[file] = 105_000;
-  durations['src/cat-1.test.ts'] = 500_000; durations['src/cat-2.test.ts'] = 450_000;
   return { durations, processes, sources };
 };
 const load = (files: string[], durations: Record<string, number>) => files.reduce((sum, file) => sum + durations[file], 0);
@@ -136,10 +121,10 @@ it('starts the controllers beyond the load-aware count only after a source shard
   const plan = planProcessShards(processes, { process: 3, configuredProcess: 8, sourceWorkers: 6 }, sources, durations);
   expect(plan.map(shard => shard.id)).toEqual(['process-1', 'process-2', 'process-3', 'process-4', 'process-5', 'process-6', 'process-7', 'process-8']);
   expect(plan.slice(0, 3).every(shard => shard.after === undefined)).toBe(true);
-  // Earliest-ending source shard first, round robin: source-1 (380 s), source-2 (420 s), catalogue (500 s).
-  expect(plan.slice(3).map(shard => shard.after)).toEqual([['source-1'], ['source-2'], ['source-catalogue'], ['source-1'], ['source-2']]);
+  // Earliest-ending source shard first, round robin: source-1 (380 s), source-2 (420 s).
+  expect(plan.slice(3).map(shard => shard.after)).toEqual([['source-1'], ['source-2'], ['source-1'], ['source-2'], ['source-1']]);
   expect(plan.flatMap(shard => shard.files).sort()).toEqual([...processes].sort());
-  const starts: Record<string, number> = { 'source-1': 380_000, 'source-2': 420_000, 'source-catalogue': 500_000 };
+  const starts: Record<string, number> = { 'source-1': 380_000, 'source-2': 420_000 };
   const ends = plan.map(shard => (shard.after ? starts[shard.after[0]] : 0) + load(shard.files, durations));
   const todayEnd = Math.max(...today.map(shard => load(shard.files, durations)));
   console.log(`PLAN_PROCESS_SHARDS today=${(todayEnd / 1000).toFixed(0)}s two-phase=${(Math.max(...ends) / 1000).toFixed(0)}s spread=${((Math.max(...ends) - Math.min(...ends)) / 1000).toFixed(0)}s`);
@@ -200,7 +185,7 @@ it('plans late controllers after the source shards they wait for, which the gate
     ...processes.map(file => ({ file, projectName: `process-boundaries:${file}` })),
   ];
   const selected = inventory.map(row => row.file);
-  const plan = planUnitShards(inventory, selected, { source: 2, process: 3, parallel: true, configuredProcess: 8, sourceWorkers: 6 }, () => '', durations, sources[2].files);
+  const plan = planUnitShards(inventory, selected, { source: 2, process: 3, parallel: true, configuredProcess: 8, sourceWorkers: 6 }, () => '', durations);
   expect(plan.flatMap(shard => shard.files).sort()).toEqual([...selected].sort());
   const ids = plan.map(shard => shard.id);
   for (const [index, shard] of plan.entries()) for (const dependency of shard.after ?? []) expect(ids.indexOf(dependency)).toBeLessThan(index);
@@ -218,5 +203,5 @@ it('plans late controllers after the source shards they wait for, which the gate
   for (const shard of plan) for (const dependency of shard.after ?? []) {
     expect(events.indexOf(`start:unit:${shard.id}`)).toBeGreaterThan(events.indexOf(`end:unit:${dependency}`));
   }
-  expect(events.slice(0, 6)).toEqual(['start:unit:source-1', 'start:unit:source-2', 'start:unit:source-catalogue', 'start:unit:process-1', 'start:unit:process-2', 'start:unit:process-3']);
+  expect(events.slice(0, 5)).toEqual(['start:unit:source-1', 'start:unit:source-2', 'start:unit:process-1', 'start:unit:process-2', 'start:unit:process-3']);
 });

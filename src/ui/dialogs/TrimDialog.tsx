@@ -13,10 +13,11 @@ import { Checkbox, Dialog, DraftNumberInput, Slider, ToggleGroup, type ToggleGro
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 
 import { FrameDialogFooter } from './FrameDialogFooter';
-import { FRAME_SHEET_WIDTH_CLASS, FrameMiniature, usePhotoThumbnail } from './FrameMiniature';
+import { FrameMiniature } from './FrameMiniature';
 import { FillSwatch, TRANSPARENT_SWATCH } from './LayerFillChoice';
 import { FrameOnPhoto } from './PhotoFramePreview';
 import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetStyle } from './photoSheet';
+import { FRAME_SHEET_WIDTH_CLASS, usePhotoThumbnail } from './SizeMiniature';
 import { useDialogVisit } from './useDialogVisit';
 
 /** Each corner shows the color it was read as, so the choice is made by eye. */
