@@ -29,6 +29,11 @@ key (ADR 0046), under an agreement with fixed limits.
 - **The answer is data.** It is read against one closed form (`handAnswer.ts`): strokes that the hand accepts, places to
   see closer, a verdict, or that strokes cannot do this. The only free words in it are the short lines on the card. They
   are cut to plain text of at most 48 letters, and they also name the draft, its layers and the step in History.
+- **The app counts, the form does not.** How many strokes and points an answer may have is checked when it is read. A form
+  that counts far itself was refused by the service. The model may name a part of the photo that it was not shown as
+  such, as long as that part lies on the photo and is not distorted. A point may lie outside the picture by half its size,
+  so that a line can run out of it.
+- **The model thinks briefly.** With little thought it placed its points as well as with much, in a third of the time.
 - **Ask has a list of its own of the hand's tools** and of what a stroke may say. What the hand learns later is a new power
   for a model: it reaches Ask only when it is given in that list, and the type check asks for the decision.
 - **The strokes are a draft.** Each line has a switch and a slider for its strength. Nothing is written before Keep, and
@@ -53,4 +58,7 @@ key (ADR 0046), under an agreement with fixed limits.
 
 - An answer has at most 4096 tokens, as everywhere in Ask. That is tight for long handwriting.
 - The model mends once, not twice, because an agreement of Ask allows one automatic change.
+- In a trial with the real model, 18 wishes took 10 to 42 seconds and about 5 to 8 cents each. Cables, ropes, shadows,
+  specks, new colors and handwriting came out clean at full size. Larger crumbs left faint smudges, a patch of light that
+  runs off the photo left a rest, and a part of another color inside an outline (a zipper) takes the new color too.
 - The strokes are painted by the app's own brushes, so a file does not say that an image model painted it (ADR 2126).
