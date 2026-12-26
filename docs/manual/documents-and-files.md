@@ -63,7 +63,8 @@ To play without a photo of your own, open the **Sample photo** on the start page
 
 ## Put one photo into another
 
-**File ▸ Place as Layer…** adds a picture as a layer with handles for size and place. Press Enter when it fits.
+**File ▸ Place as Layer…** adds a picture as a layer with handles for size and place. Press Enter when it fits. **Cut out
+subject** in the **Layers** panel hides the background it came with.
 
 **File ▸ Replace Contents…** puts another photo into a layer that is already in place. Position, turn, mask, styles and
 adjustments stay. That is the quick way to use one finished layout for many products.

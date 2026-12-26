@@ -11,7 +11,7 @@ import { graphicsCaughtUp } from './graphicsCaughtUp';
 
 /** Reuse the bounded paging preview at idle; a retired document never publishes into the next tab. */
 export function useDocumentTabPreview(rendererRef: RefObject<Compositor | null>, document: Document | null,
-  tabId: string, busy: boolean, refreshNonce: number, editIsActive: () => boolean) {
+  tabId: string, busy: boolean, editIsActive: () => boolean) {
   useEffect(() => {
     if (!document || busy || isTransientRenderRevision(document.revision)) return;
     let cancelled = false;
@@ -57,5 +57,5 @@ export function useDocumentTabPreview(rendererRef: RefObject<Compositor | null>,
       window.clearTimeout(timer);
       if (idle !== undefined) window.cancelIdleCallback(idle);
     };
-  }, [busy, document, editIsActive, refreshNonce, rendererRef, tabId]);
+  }, [busy, document, editIsActive, rendererRef, tabId]);
 }

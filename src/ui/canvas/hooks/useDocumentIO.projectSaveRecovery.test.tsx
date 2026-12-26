@@ -18,7 +18,7 @@ import { recoveryCopyNewerThanSave, resolveRecoveryCopiesNewerThanSave } from '@
 import {
   clearProjectDocumentLinks, getProjectDocumentLink, projectDocumentLink, recordProjectDocumentCommit, rememberProjectDocumentLink,
 } from '@/ui/projects/projectDocumentLinkage';
-import { noteSaveLeftMaskOut } from '@/ui/projects/projectCollectionSaveState';
+import { noteStoredVersion } from '@/ui/projects/projectCollectionSaveState';
 import { saveCurrentDocument } from '@/ui/projects/saveLinkedProjectDocument';
 import { photoWhileOpen } from '@/ui/projects/savePhotoWhileOpen';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
@@ -299,7 +299,7 @@ describe('a Library change that does not save what the tab shows keeps the copy'
     expect((await storedCopy('tab-restored'))?.document.name).toBe('Restored edits');
   });
 
-  it('while the tab has named selections, which a project version does not store', async () => {
+  it('while the tab has named selections the version is not known to hold', async () => {
     const { edited } = await openEditedPhoto('tab-names', 'one');
     useEditorStore.setState({ savedSelections: { [edited.id]: [{ id: 'named', name: 'Handle' }] as never } });
     commitAt(edited, 'saved');
@@ -309,13 +309,29 @@ describe('a Library change that does not save what the tab shows keeps the copy'
     await expect(storedCopy('tab-names')).resolves.not.toBeNull();
   });
 
+  it('while a 16-bit photo has only a version of 8 bits', async () => {
+    const { edited } = await openEditedPhoto('tab-deep', 'one');
+    const deep = { ...edited, revision: edited.revision + 1, bitDepth: 16 as const };
+    useDocumentTabsStore.getState().publish([documentTab('tab-deep', deep)], 'tab-deep');
+    commitAt(deep, 'in-8-bits');
+    showRow(headAt('in-8-bits'));
+    await settle();
+    await expect(storedCopy('tab-deep')).resolves.not.toBeNull();
+
+    noteStoredVersion(deep, { leftMaskOut: false, storedDepth: 16 });
+    commitAt(deep, 'in-16-bits');
+    showRow(headAt('in-16-bits'));
+    await expect(writeCopy('tab-deep', deep)).resolves.toMatchObject({ status: 'unchanged' });
+    await expect(storedCopy('tab-deep')).resolves.toBeNull();
+  });
+
   it('when the saved version lacks a mask and a later whole capture was never saved', async () => {
     const { edited } = await openEditedPhoto('tab-mask', 'one');
-    noteSaveLeftMaskOut(edited, true);
+    noteStoredVersion(edited, { leftMaskOut: true });
     commitAt(edited, 'without-mask');
     showRow(headAt('without-mask'));
     // Save Version read the mask this time, but its row was refused: the project still holds the version without it.
-    noteSaveLeftMaskOut(edited, false);
+    noteStoredVersion(edited, { leftMaskOut: false });
     showRow(row => ({ ...row, rating: 4 }));
     await settle();
 
