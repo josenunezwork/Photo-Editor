@@ -218,6 +218,7 @@ import {
   cancelledCropDragRect,
   isZoomClick,
   clickedOneOfSeveral,
+  codeLayerAtDocumentPoint,
   lassoPressIsClick,
   pressMovesSelection,
   selectionMoveDelta,
@@ -252,6 +253,7 @@ import { clipboardPasteErrorMessage, useCanvasKeyboardInteraction } from './useC
 import { isCanvasToolTarget } from './useCanvasPointerBoundary';
 import { cropCoversPhoto, cropFrameAtRest, cropTargetAt } from './useCropPreviewEntry';
 import { useCropPutAway } from './useCropPutAway';
+import { useCodeDialogStore } from '@/ui/dialogs/codeDialogStore';
 import { PEN_HOVER_CURSOR, penPathTarget, pressPenOnPath, writeContinuedPath } from './penPathTarget';
 import { showsPenPath, usePenPutAway } from './usePenPutAway';
 import { strokeHasStrength, useSelectionLimitNotice } from './useSelectionLimitNotice';
@@ -4729,6 +4731,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
+    const code = codeLayerAtDocumentPoint(document, docPoint);
+    if (code) {
+      moveRef.current = null;
+      if (!refuseLocked(code)) {
+        useEditorStore.getState().setActiveLayer(code.id);
+        useCodeDialogStore.getState().openEdit(code.id);
+      }
+      event.preventDefault();
+      return;
+    }
+
     // Double-clicking text is how the editor is opened, so a double-click that
     // opens nothing because the layer is locked must say so rather than read as
     // a dead canvas.
@@ -7304,13 +7317,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && interaction?.type === 'crop') {
-        if (cropFrameAtRest(interaction)) {
-          interactionRef.current = null;
-          setInteraction(null);
-          useEditorStore.getState().setActiveTool('move');
-        } else {
-          cancelCropStep(interaction);
-        }
+        // An untouched frame has nothing to give back: Esc leaves Crop, as Cancel does. `useCropPutAway` clears the frame.
+        if (cropFrameAtRest(interaction)) useEditorStore.getState().setActiveTool('move');
+        else cancelCropStep(interaction);
         event.preventDefault();
         return;
       }

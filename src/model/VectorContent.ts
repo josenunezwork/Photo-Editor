@@ -10,6 +10,7 @@
  */
 import { isRecord } from '@/lib/guards';
 import { clamp01 } from '@/lib/mathUtils';
+import { cloneVectorCode, parseVectorCode, type VectorCodeSpec } from '@/model/VectorCode';
 
 /** A single path anchor. An absent (or null) handle means a corner point on that side. */
 export interface VectorAnchor {
@@ -129,6 +130,8 @@ export interface VectorShape {
 /** Shapes paint in array order: index 0 is drawn first, so later entries sit on top. */
 export interface VectorContent {
   shapes: VectorShape[];
+  /** The shapes are this QR code or barcode. A build from before this field opens the file with the shapes alone. */
+  code?: VectorCodeSpec;
 }
 
 export type VectorShapeKind = 'rect' | 'ellipse' | 'line' | 'polygon' | 'star';
@@ -262,6 +265,7 @@ export function cloneVectorContent(content: VectorContent): VectorContent {
           : {}),
       },
     })),
+    ...(content.code ? { code: cloneVectorCode(content.code) } : {}),
   };
 }
 
@@ -620,7 +624,9 @@ export function validateVectorContent(value: unknown): VectorContent | null {
     shapes.push(shape);
   }
 
-  return { shapes };
+  if (value.code === undefined || value.code === null) return { shapes };
+  const code = parseVectorCode(value.code);
+  return code ? { shapes, code } : null;
 }
 
 function normalizedRect(rect: { x: number; y: number; w: number; h: number }): { x: number; y: number; w: number; h: number } | null {

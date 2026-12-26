@@ -22,6 +22,7 @@ import type { Layer, LayerColorLabel } from '@/model/Layer';
 import type { EditorState, LayerAlignKind, LayerAlignTarget, LayerAnchor } from '@/state/editorStore';
 import { flipLayerOrSet, rotateLayerOrSet } from '@/state/layerSetTransform';
 import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
+import { useCodeDialogStore } from '@/ui/dialogs/codeDialogStore';
 import { useWordsOnPhotoStore } from '@/ui/dialogs/wordsOnPhoto/wordsOnPhotoStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { smartObjectPreviewCopy } from '@/ui/canvas/hooks/smartObjectPreviewCopy';
@@ -334,6 +335,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
       { label: 'Add Text Layer…', opensDialog: true, disabled: !hasDocument, onSelect: openTextLayerDialog },
       { label: 'Words on Photo…', opensDialog: true, disabled: !hasDocument, onSelect: () => useWordsOnPhotoStore.getState().setOpen(true) },
       { label: 'Add Badge…', opensDialog: true, disabled: !hasDocument, onSelect: () => useBadgePanelStore.getState().setOpen(true) },
+      { label: 'Add QR Code…', opensDialog: true, disabled: !hasDocument, onSelect: () => useCodeDialogStore.getState().openNew() },
       {
         commandId: 'editor.layer.turn-into-shapes',
         label: 'Turn into Shapes…',
