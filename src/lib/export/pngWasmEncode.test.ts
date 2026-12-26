@@ -52,6 +52,13 @@ describe('PNG export through the png-encoder WASM module', () => {
     expect(Buffer.from(decodedWasm.data).equals(Buffer.from(decodedJs.data))).toBe(true);
   });
 
+  it('writes the quick PNG of a copy with the same pixels', async () => {
+    const image = synthetic(173, 91);
+    const quick = await bytesOf(await encodePixelsToBlob(image, { format: 'png', quickPng: true }));
+    expect(same(quick, await bytesOf(await encodePixelsToBlob(image, { format: 'png' })))).toBe(false);
+    expect(same((await decodePngPixels(quick)).data as Uint8Array, image.data)).toBe(true);
+  });
+
   it('falls back to the JS writer (same bytes as before) and latches when the digest does not match', async () => {
     const image = synthetic(40, 30);
     setPngWasmSourceForTests(realSource, '0'.repeat(64));

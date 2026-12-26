@@ -5,7 +5,8 @@ export const RECENT_WORK_COPY = {
   emptyDescription: 'What you work on appears here, newest first. Drop a photo anywhere to begin.',
   startAction: 'Choose Photos…',
   projectsAction: 'Go to Projects',
-  activityHeading: 'Last worked on',
+  /** Recents' own headings: how long ago the pieces under each were worked on. */
+  headings: { today: 'Today', yesterday: 'Yesterday', week: 'Last 7 days', earlier: 'Earlier' },
   /** Start's short row of the newest files, and its way to the whole list. */
   startHeading: 'Recent',
   showAll: 'Show All',
