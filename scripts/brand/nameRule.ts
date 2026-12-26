@@ -18,8 +18,6 @@ export const NAME_KEPT: Readonly<Record<string, number>> = {
   'src/ui/automation/agentRun/generalImage/desktopEngineStart.ts': 1,
   // Written by `npm run brand`: this file imports nothing.
   'src/lib/platform/host/desktopBridgeContract.ts': 1,
-  // The one place that tells a person the old name.
-  'src/ui/whatsNew/whatsNewTable.tsx': 1,
 };
 
 /** The same for `desktop/src`: the keychain item and the data folders. */
