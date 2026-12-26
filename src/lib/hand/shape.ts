@@ -17,6 +17,15 @@ export function rectAround(points: readonly HandPoint[], margin: number, { width
 
 export const cornersOf = ({ x, y, w, h }: HandRect): HandPoint[] => [{ x, y }, { x: x + w, y: y + h }];
 
+/** The part of a cover that lies within `to`, or null. */
+export function cropped({ rect, data }: HandCover, to: HandRect): HandCover | null {
+  const x = Math.max(rect.x, to.x), y = Math.max(rect.y, to.y), w = Math.min(rect.x + rect.w, to.x + to.w) - x, h = Math.min(rect.y + rect.h, to.y + to.h) - y;
+  if (!(w > 0 && h > 0)) return null;
+  const part = new Float32Array(w * h);
+  for (let v = 0, from = (y - rect.y) * rect.w + x - rect.x; v < h; v += 1, from += rect.w) part.set(data.subarray(from, from + w), v * w);
+  return { rect: { x, y, w, h }, data: part };
+}
+
 /** The place on the line from `a` to `b` that is nearest to `p`, and how much of the way there it is. */
 export function nearestOn(p: HandPoint, a: HandPoint, b: HandPoint): HandPoint & { readonly share: number } {
   const dx = b.x - a.x, dy = b.y - a.y, share = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));

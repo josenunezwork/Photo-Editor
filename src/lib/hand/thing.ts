@@ -1,6 +1,11 @@
+import type { HandStroke, HandTool } from './contract';
+import { withHair } from './hair';
+import { LINEAR, type HandPatch } from './patch';
 import { rimOf, type HandRim } from './rim';
-import { cornersOf, fadeOver, rectAround, type HandCover, type HandRect } from './shape';
+import { cornersOf, cropped, fadeOver, rectAround, type HandCover, type HandRect } from './shape';
 import { evenPoints, type HandPhoto, type HandPoint } from './snapPath';
+
+type Rgb = readonly [number, number, number];
 
 /** An outline shorter than this many pixels, at the size the program saw, is a speck: it keeps the rim it came with. */
 const LEAST_OUTLINE = 40;
@@ -71,14 +76,15 @@ function joined(thing: HandThing, margin: number, scale: number, photo: HandPhot
 
 /**
  * A thing as the app's object finder outlined it, ready to work on: along all its outlines, holes too, every pixel gets
- * its exact share, or the whole fades out over `soft` pixels.
+ * its exact share, or the whole fades out over `soft` pixels. With `hair` its rim is read strand by strand that far.
  */
-export function coverOfThing(photo: HandPhoto, thing: HandThing, soft: number, scale: number): { readonly line: readonly HandPoint[]; readonly cover: HandCover | null; readonly mix: HandRim['mix'] } {
+export function coverOfThing(photo: HandPhoto, thing: HandThing, soft: number, scale: number, hair = 0): { readonly line: readonly HandPoint[]; readonly cover: HandCover | null; readonly mix: HandRim['mix'] } {
   const cover = joined(thing, Math.ceil(Math.max(8 * Math.max(1, scale), soft + 2)), scale, photo), none = () => null;
   if (!cover) return { line: [], cover, mix: none };
   const long = (line: readonly HandPoint[]) => line.reduce((sum, p, i) => { const q = line[(i || line.length) - 1]!; return sum + Math.hypot(p.x - q.x, p.y - q.y); }, 0);
   const outlines = outlinesOf(cover, photo).map((line) => ({ line: calmed(line, scale), long: long(line) })).filter((one) => one.long >= LEAST_OUTLINE * scale).sort((a, b) => b.long - a.long), line = outlines[0]?.line ?? [];
   if (soft > 3 * Math.max(1, scale)) return { line, cover: { rect: cover.rect, data: fadeOver(cover.data, cover.rect.w, cover.rect.h, soft) }, mix: none };
+  if (hair && outlines.length) return { line, cover: withHair(photo, cover, outlines.map((one) => one.line), hair), mix: none };
   return outlines.length ? { line, ...rimOf(photo, outlines.map((one) => one.line), cover, scale) } : { line, cover, mix: none };
 }
 
@@ -86,4 +92,36 @@ export function coverOfThing(photo: HandPhoto, thing: HandThing, soft: number, s
 export function widened({ rect, data }: HandCover, scale: number): HandCover {
   const fine = Math.max(1, scale);
   return { rect, data: fadeOver(around(data.map((v) => (v > 0.1 ? 1 : 0)), rect, 4 * fine), rect.w, rect.h, 2 * fine) };
+}
+
+/** Around the pixels a stroke changes, things are looked at this much further, so that their edges are measured there. */
+const SEEN_AROUND = 64;
+
+/** What a stroke made of a pixel, made again of the color that is left once the ground behind a rim is taken out of it. */
+function anew(tool: HandTool, was: Rgb, became: Rgb): ((own: Rgb) => Rgb) | null {
+  const light = (c: Rgb) => c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
+  if (tool === 'paint' || tool === 'clone') return () => became;
+  if (tool === 'tint') return (own) => { const k = light(own) / Math.max(1e-3, light(was)); return [became[0] * k, became[1] * k, became[2] * k]; };
+  return tool === 'lighten' || tool === 'darken' ? (own) => own.map((v, c) => v * became[c]! / Math.max(1e-3, was[c]!)) as unknown as Rgb : null;
+}
+
+/** What a stroke changed, kept on the things it names, or, where it names none, on all that lies beside those that stay as they are. */
+export function confined(photo: HandPhoto, { rect, data }: HandPatch, { on, off }: HandThing, { tool, hair, scale }: HandStroke): HandPatch | null {
+  const near = rectAround(cornersOf(rect), Math.max(SEEN_AROUND, hair * 4), photo)!, here = (covers: readonly HandCover[]) => covers.flatMap((cover) => cropped(cover, near) ?? []), beside = !on.length;
+  const { cover, mix } = coverOfThing(photo, beside ? { on: here(off), off: [] } : { on: here(on), off: here(off) }, 0, scale, hair), kept = data.slice(), colors = LINEAR;
+  let any = false;
+  for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) {
+    const i = (y * rect.w + x) * 4, u = x + rect.x - (cover?.rect.x ?? 0), v = y + rect.y - (cover?.rect.y ?? 0);
+    if (!data[i + 3]) continue;
+    const at = cover && u >= 0 && v >= 0 && u < cover.rect.w && v < cover.rect.h ? v * cover.rect.w + u : -1, there = at < 0 ? 0 : cover!.data[at]!, part = beside ? 1 - there : there;
+    let shared: Rgb | null = null;
+    if (part > 0.004 && part < 0.996) {
+      const p = ((y + rect.y) * photo.width + x + rect.x) * 4, linear = (of: ArrayLike<number>, k: number): Rgb => [colors[of[k]!]!, colors[of[k + 1]!]!, colors[of[k + 2]!]!], change = anew(tool, linear(photo.data, p), linear(data, i));
+      shared = change && mix(at, change, data[i + 3]! / 255, beside);
+    }
+    if (shared) kept.set(shared, i);
+    kept[i + 3] = shared ? 255 : Math.round(data[i + 3]! * part);
+    any ||= kept[i + 3]! > 0;
+  }
+  return any ? { rect, data: kept } : null;
 }

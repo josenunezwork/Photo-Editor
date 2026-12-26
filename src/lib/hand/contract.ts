@@ -9,7 +9,7 @@ import { HANDWRITINGS, missingLetters, writtenPath } from './write';
  * happen there. The app does the fine work: it feels for the exact edge or line, moves the real brush at full size and
  * measures what came of it. The list is closed: whatever is not named here is refused, in words the program can act on.
  */
-export const HAND_TOOLS = ['paint', 'tint', 'lighten', 'darken', 'heal', 'clone', 'push', 'blur', 'sharpen', 'smudge'] as const;
+export const HAND_TOOLS = ['paint', 'tint', 'lighten', 'darken', 'heal', 'clone', 'push', 'blur', 'sharpen', 'smudge', 'select'] as const;
 export type HandTool = (typeof HAND_TOOLS)[number];
 
 /** What a stroke is drawn with; `fine` is even and clean. */
@@ -31,15 +31,18 @@ export interface HandStroke {
   readonly drawn: 'write' | 'sign' | null;
   /** The path is an outline, and the work is done inside it. */
   readonly area: boolean;
-  /** The points of the path touch a thing: the app finds all of it, without what `not` touches. The work is done inside it. */
-  readonly thing: boolean;
+  /** Touches on a thing that the app finds. With a path the stroke stays on it; without one, the path is empty and the work is done on all of it. */
+  readonly thing: readonly HandPoint[];
+  /** Touches on what stays as it is. */
   readonly not: readonly HandPoint[];
   /** Move the path onto the nearest edge, or onto the nearest thin line, before starting. */
   readonly hold: 'edge' | 'line' | 'none';
-  /** Width of the brush. For a push: how far around the path the photo moves along. For a thing: about how long it is, 0 when not said. */
+  /** Width of the brush. For a push: how far around the path the photo moves along. For all of a thing: about how long it is, 0 when not said. */
   readonly size: number;
   /** Over how many pixels the work fades out at its rim. */
   readonly soft: number;
+  /** So far single hairs, fur or blades of grass stand out of the outline: there it is read strand by strand. 0 for a plain rim. */
+  readonly hair: number;
   /** Lighten and darken: stops, or with `even` the part of what was measured, 1 being all of it. Everything else: 0 to 1. */
   readonly amount: number;
   readonly color: readonly [number, number, number];
@@ -63,12 +66,12 @@ export interface HandPlan { readonly strokes: readonly HandStroke[] }
 
 interface Size { readonly width: number; readonly height: number }
 
-const FIELDS = ['seen', 'thing', 'not', 'area', 'hold', 'size', 'soft', 'amount', 'color', 'even', 'from', 'to', 'grow', 'taper', 'corners', 'pen', 'write', 'hand', 'sign'] as const;
-const NEEDS_SIZE: ReadonlySet<HandTool> = new Set(['paint', 'tint', 'clone', 'smudge']);
+const FIELDS = ['path', 'seen', 'thing', 'not', 'area', 'hold', 'size', 'soft', 'hair', 'amount', 'color', 'even', 'from', 'to', 'grow', 'taper', 'corners', 'pen', 'write', 'hand', 'sign'] as const;
+const NEEDS_SIZE: ReadonlySet<HandTool> = new Set(['paint', 'tint', 'clone', 'smudge', 'select']);
 /** What can lay on a word, a sign or the mark of a pen. */
 const DRAWS: ReadonlySet<HandTool> = new Set(['paint', 'tint', 'lighten', 'darken']);
-/** What can work on a whole thing that the app finds. */
-const FINDS: ReadonlySet<HandTool> = new Set(['heal', 'tint', 'paint', 'lighten', 'darken', 'blur', 'sharpen']);
+/** What can work on all of a thing. */
+const WHOLE: ReadonlySet<HandTool> = new Set(['heal', 'tint', 'paint', 'lighten', 'darken', 'blur', 'sharpen', 'select']);
 const MOST_TOUCHES = 8;
 const LIGHT: ReadonlySet<HandTool> = new Set(['lighten', 'darken']);
 const isNumber = (value: unknown, least: number, most: number): value is number => typeof value === 'number' && Number.isFinite(value) && value >= least && value <= most;
@@ -112,21 +115,23 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
   let points = 0;
   for (const [index, raw] of list.entries()) {
     const wrong = (what: string) => ({ wrong: `Stroke ${index + 1}: ${what}` });
-    const s = readExactDataRecord(raw, { required: ['tool', 'path'], optional: FIELDS });
-    if (!s) return wrong(`needs "tool" and "path"; it may have ${FIELDS.join(', ')} and nothing else.`);
+    const s = readExactDataRecord(raw, { required: ['tool'], optional: FIELDS });
+    if (!s) return wrong(`needs "tool"; it may have ${FIELDS.join(', ')} and nothing else.`);
     const seen = s.seen === undefined ? given : readSeen(s.seen);
     if (!seen) return wrong(SEEN);
     const { box, size: shown } = seen, scale = box[2] / shown[0], place = (raw: unknown) => placed(raw, seen);
     const tool = HAND_TOOLS.find((name) => name === s.tool);
     if (!tool) return wrong(`"tool" is one of ${HAND_TOOLS.join(', ')}.`);
-    const path = readDenseDataArray(s.path, HAND_LIMITS.points)?.map(place);
-    if (!path?.length) return wrong(`"path" is a list of 1 to ${HAND_LIMITS.points} points [x, y].`);
+    const touches = (raw: unknown) => (raw === undefined ? [] : readDenseDataArray(raw, MOST_TOUCHES)?.map(place) ?? [null]), thing = touches(s.thing), not = touches(s.not);
+    if (thing.includes(null) || not.includes(null)) return wrong(`"thing" and "not" are lists of up to ${MOST_TOUCHES} points [x, y]: on the thing, and on what stays as it is.`);
+    const path = s.path === undefined ? [] : readDenseDataArray(s.path, HAND_LIMITS.points)?.map(place), whole = path?.length === 0 && thing.length > 0;
+    if (!path || (!path.length && !whole)) return wrong(`needs "path", a list of 1 to ${HAND_LIMITS.points} points [x, y], or "thing" for all of a thing.`);
     if (path.includes(null)) return wrong(`point ${path.indexOf(null) + 1} is not [x, y] in the picture (${shown[0]} by ${shown[1]}). A third number, 0 to 1, thins the brush there.`);
     points += path.length;
     if (points > HAND_LIMITS.allPoints) return { wrong: `All strokes together may have ${HAND_LIMITS.allPoints} points.` };
-    for (const name of ['thing', 'area', 'even', 'corners'] as const) if (s[name] !== undefined && typeof s[name] !== 'boolean') return wrong(`"${name}" is true or false.`);
+    for (const name of ['area', 'even', 'corners'] as const) if (s[name] !== undefined && typeof s[name] !== 'boolean') return wrong(`"${name}" is true or false.`);
     if (s.hold !== undefined && s.hold !== 'edge' && s.hold !== 'line' && s.hold !== 'none') return wrong('"hold" is "edge", "line" or "none".');
-    const drawn = s.write !== undefined ? 'write' as const : s.sign !== undefined ? 'sign' as const : null, thing = s.thing === true, area = (thing || s.area === true) && !drawn, light = LIGHT.has(tool);
+    const drawn = s.write !== undefined ? 'write' as const : s.sign !== undefined ? 'sign' as const : null, area = (whole || s.area === true) && !drawn, light = LIGHT.has(tool);
     if ((drawn || s.pen !== undefined) && !DRAWS.has(tool)) return wrong(`"pen", "write" and "sign" are for ${[...DRAWS].join(', ')}.`);
     const pen = s.pen === undefined ? 'fine' : HAND_PENS.find((name) => name === s.pen), hand = s.hand === undefined ? 'friendly' : HANDWRITINGS.find((name) => name === s.hand);
     if (!pen) return wrong(`"pen" is one of ${HAND_PENS.join(', ')}.`);
@@ -140,10 +145,10 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
     const sign = drawn === 'sign' ? HAND_SIGNS.find((name) => name === s.sign) : undefined;
     if (drawn === 'sign' && !sign) return wrong(`"sign" is one of ${HAND_SIGNS.join(', ')}.`);
     if (sign && path.length < 2) return wrong('"sign" needs two points: where an arrow or an underline begins and ends, or two opposite corners of the box around everything else.');
-    if (thing && (drawn || s.even === true || !FINDS.has(tool))) return wrong(`"thing" is for ${[...FINDS].join(', ')}, without "even", words or signs.`);
-    const not = s.not === undefined ? [] : readDenseDataArray(s.not, MOST_TOUCHES)?.map(place) ?? [null];
-    if (thing ? path.length > MOST_TOUCHES || not.includes(null) : s.not !== undefined) return wrong(`with "thing": true "path" and "not" each hold up to ${MOST_TOUCHES} points: on the thing, and on what does not belong to it.`);
-    if (area && !thing && path.length < 3) return wrong('an area needs at least 3 points.');
+    if (whole && (drawn || s.even === true || !WHOLE.has(tool))) return wrong(`needs "path". All of a thing, without one, is for ${[...WHOLE].join(', ')}, and not with "even".`);
+    if (tool === 'push' && thing.length + not.length) return wrong('push goes without "thing" and "not".');
+    if (s.hair !== undefined && (!isNumber(s.hair, 1, 400) || drawn || !(area || thing.length + not.length))) return wrong('"hair" is how far single hairs stand out, 1 to 400 pixels of the picture, of an outline or of what "thing" and "not" touch.');
+    if (area && !whole && path.length < 3) return wrong('an area needs at least 3 points.');
     const to = s.to === undefined ? [] : readDenseDataArray(s.to, HAND_LIMITS.points)?.map(place) ?? [null], grow = s.grow === undefined ? null : readDenseDataArray(s.grow, 2);
     if (tool === 'push') {
       if (path.length < 2) return wrong('"path" is the edge as it lies now, at least 2 points.');
@@ -165,15 +170,17 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
     const own = drawn === 'write' ? writtenPath((s.write as string).trim(), hand, rough, asked) : sign ? signPath(sign, rough, asked) : null;
     const goal = grow ? grown(rough, grow as [number, number]) : to as HandPoint[], size = own ? own.pen * (sign && asked ? 1 : WIDER[pen]) : tool === 'push' ? reachOf(rough, goal, asked, scale) : asked;
     strokes.push({
-      tool, area, thing, not: not as HandPoint[], pen, drawn, path: own ? own.path.map((p) => ({ ...p, press: p.press ?? 1 })) : rough,
-      hold: own || thing ? 'none' : s.hold ?? (tool === 'push' ? 'edge' : tool === 'heal' && !area && path.length > 1 ? 'line' : 'none'), size, to: goal, grow: grow as [number, number] | null,
+      tool, area, thing: thing as HandPoint[], not: not as HandPoint[], pen, drawn, path: own ? own.path.map((p) => ({ ...p, press: p.press ?? 1 })) : rough,
+      hold: own || whole ? 'none' : s.hold ?? (tool === 'push' ? 'edge' : tool === 'heal' && !area && path.length > 1 ? 'line' : 'none'), size, to: goal, grow: grow as [number, number] | null,
       // What is drawn has a clean rim; light and blur fade out.
-      soft: s.soft !== undefined ? (s.soft as number) * scale : tool === 'paint' || own || thing ? 0 : light || tool === 'blur' ? size * 0.4 : Math.min(size * 0.15, 3 * scale),
+      soft: s.soft !== undefined ? (s.soft as number) * scale : tool === 'paint' || own || whole ? 0 : light || tool === 'blur' ? size * 0.4 : Math.min(size * 0.15, 3 * scale),
+      hair: s.hair === undefined ? 0 : s.hair as number * scale,
       amount: s.amount === undefined ? 1 : s.amount as number,
       color: color ? [parseInt(color[1]!, 16), parseInt(color[2]!, 16), parseInt(color[3]!, 16)] : [0, 0, 0],
       even: s.even === true && !own, from, taper: own ? [0, 0] : [taper[0] as number, taper[1] as number], corners: own !== null || s.corners === true, scale,
     });
   }
+  if (strokes.some((s) => s.tool === 'select') && !strokes.every((s) => s.tool === 'select')) return { wrong: '"select" strokes make a plan of their own.' };
   return { plan: { strokes } };
 }
 

@@ -197,13 +197,24 @@ describe('what a program may ask', () => {
     const found = (inside: (x: number, y: number) => boolean) => ({ rect: { x: 0, y: 0, w: W, h: H }, data: Float32Array.from({ length: W * H }, (_, i) => (inside(i % W + 0.5, Math.floor(i / W) + 0.5) ? 1 : 0)) });
     const foot = (x: number, y: number, more: number) => x > 130 - more && x < 190 + more && y > 90 && y < 175 + more && cup(x, y) >= 61;
     const things = [{ on: [found((x, y) => (cup(x, y) < 61 && cup(x, y) > 19) || foot(x, y, 0))], off: [found((x, y) => foot(x, y, -2))] }];
-    const { works, photo: after } = await playHand(photo, plan([{ tool: 'tint', color: '#3060b0', thing: true, path: [[120, 90]], not: [[160, 165]] }]), ports, { things });
+    const { works, photo: after } = await playHand(photo, plan([{ tool: 'tint', color: '#3060b0', thing: [[120, 90]], not: [[160, 165]] }]), ports, { things });
     const bluer = (x: number, y: number) => after.data[(y * W + x) * 4 + 2]! - after.data[(y * W + x) * 4]!;
     expect(works[0]!.report.done).toBe(true);
     for (const [x, y] of [[104, 90], [160, 34], [138, 90], [215, 90]]) expect(bluer(x!, y!)).toBeGreaterThan(60);
     for (const [x, y] of [[160, 90], [177, 90], [160, 165], [131, 165], [160, 173], [160, 26]]) expect(Math.abs(bluer(x!, y!))).toBeLessThan(16);
-    const { works: lost } = await playHand(photo, plan([{ tool: 'tint', color: '#3060b0', thing: true, path: [[120, 90]] }]), ports);
-    expect(lost[0]!.report).toMatchObject({ done: false, say: expect.stringContaining('Draw its outline instead') });
+    const { works: lost } = await playHand(photo, plan([{ tool: 'tint', color: '#3060b0', thing: [[120, 90]] }]), ports);
+    expect(lost[0]!.report).toMatchObject({ done: false, say: expect.stringContaining('draw the outline') });
+    // A line right across it stays on the cup, or goes on behind it.
+    const line = { tool: 'paint', color: '#1010ff', size: 14, path: [[60, 60], [260, 60]] }, blue = (data: ArrayLike<number>, x: number, y: number) => data[(y * W + x) * 4 + 2]! > 240;
+    const { photo: on } = await playHand(photo, plan([{ ...line, thing: [[120, 90]] }]), ports, { things }), { photo: behind } = await playHand(photo, plan([{ ...line, not: [[120, 90]] }]), ports, { things: [{ on: [], off: things[0]!.on }] });
+    for (const [x, cupThere] of [[80, false], [98, false], [112, true], [150, true], [208, true], [222, false], [240, false]] as const) expect([x, blue(on.data, x, 60), blue(behind.data, x, 60)]).toEqual([x, cupThere, !cupThere]);
+  });
+  it('selects a place by shares and leaves the photo as it is', async () => {
+    const photo = picture((x) => (x < 160 ? [200, 90, 60] : null)), box = [[161, 40], [161, 140], [60, 140], [60, 40]];
+    const { works, photo: after } = await playHand(photo, plan([{ tool: 'select', area: true, hold: 'edge', corners: true, path: box }]), ports), { rect, data } = works[0]!.patch!;
+    const share = (x: number, y: number) => (x < rect.x + rect.w ? data[((y - rect.y) * rect.w + x - rect.x) * 4 + 3]! / 255 : 0);
+    expect(after.data).toEqual(photo.data);
+    expect([share(155, 90), share(165, 90)]).toEqual([1, 0]);
   });
   it('takes strokes from different close-ups in one plan', () => {
     const read = readHandPlan({ strokes: [{ tool: 'heal', path: [[10, 10]] }, { tool: 'heal', path: [[10, 10]], seen: { box: [200, 100, 50, 50], size: [500, 500] } }] }, { width: W, height: H });

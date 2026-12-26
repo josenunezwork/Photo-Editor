@@ -13,8 +13,8 @@ type Rgb = readonly [number, number, number];
  */
 export interface HandRim {
   readonly cover: HandCover;
-  /** The bytes of a pixel the thing shares, once `change` has been made to the thing's own color (linear light); null for all others. */
-  readonly mix: (index: number, change: (own: Rgb) => Rgb, amount: number) => Rgb | null;
+  /** The bytes of a pixel the thing shares, once `change` has been made to the thing's own color (linear light), or, `beside` it, to the color of what lies behind it; null for all others. */
+  readonly mix: (index: number, change: (own: Rgb) => Rgb, amount: number, beside?: boolean) => Rgb | null;
 }
 
 /** A side of the edge: its middle brightness, its middle color without the brightness, and how much both vary. */
@@ -114,10 +114,10 @@ export function rimOf(photo: HandPhoto, lines: readonly (readonly HandPoint[])[]
   }
   return {
     cover: { rect: wide, data: share },
-    mix: (i, change, amount) => {
-      const part = parts.get(i);
-      if (!part) return null;
-      const s = near[i]!, a = inner[s]!, b = outer[s]!, now = [byte(i, 0), byte(i, 1), byte(i, 2)], light = lightOf(now[0]!, now[1]!, now[2]!);
+    mix: (i, change, amount, beside = false) => {
+      const shares = parts.get(i);
+      if (!shares) return null;
+      const s = near[i]!, [a, b] = beside ? [outer[s]!, inner[s]!] : [inner[s]!, outer[s]!], part = beside ? shares.map((v) => 1 - v) as [number, number] : shares, now = [byte(i, 0), byte(i, 1), byte(i, 2)], light = lightOf(now[0]!, now[1]!, now[2]!);
       // The thing's own light and color there: what is left once the background's part is taken out, the steadier the smaller the part.
       const own = (here: number, thing: number, behind: number, share: number) => thing + (behind + (here - behind) / Math.max(0.3, share) - thing) * share;
       const ownLight = clamp(own(light, a.light, b.light, part[0])), ownTone = now.map((v, c) => own(v - light, a.tone[c]!, b.tone[c]!, part[1]));

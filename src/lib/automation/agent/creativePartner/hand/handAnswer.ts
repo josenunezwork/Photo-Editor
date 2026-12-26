@@ -47,9 +47,11 @@ const SEEN = { type: 'object', additionalProperties: false, required: ['box', 's
  * What a model may use of the hand: each tool, and what a stroke may say, with its form. The hand can learn more than
  * that. A new tool or field of its is a new power for a model, so it is decided here: given, or `null` (`draft-hand-ask`).
  */
-const TOOLS: Readonly<Record<HandTool, true | null>> = { paint: true, tint: true, lighten: true, darken: true, heal: true, clone: true, push: true, blur: true, sharpen: true, smudge: true };
+const TOOLS: Readonly<Record<HandTool, true | null>> = { paint: true, tint: true, lighten: true, darken: true, heal: true, clone: true, push: true, blur: true, sharpen: true, smudge: true, select: null };
 const FIELDS: Readonly<Record<HandField, object | null>> = {
-  seen: SEEN, thing: { type: 'boolean' }, not: { type: 'array', items: numbers(2) }, area: { type: 'boolean' }, hold: { type: 'string', enum: ['edge', 'line', 'none'] }, size: { type: 'number' }, soft: { type: 'number' },
+  // No longest length here nor for the strokes or the words to write: Google refuses a form that counts far, and `readHandAnswer` counts anyway.
+  path: { type: 'array', items: { type: 'array', minItems: 2, maxItems: 3, items: { type: 'number' } } },
+  seen: SEEN, thing: { type: 'array', items: numbers(2) }, not: { type: 'array', items: numbers(2) }, hair: { type: 'number' }, area: { type: 'boolean' }, hold: { type: 'string', enum: ['edge', 'line', 'none'] }, size: { type: 'number' }, soft: { type: 'number' },
   amount: { type: 'number' }, color: { type: 'string' }, even: { type: 'boolean' }, from: numbers(2), taper: numbers(2), corners: { type: 'boolean' },
   to: { type: 'array', items: numbers(2) }, grow: numbers(2),
   pen: { type: 'string', enum: HAND_PENS }, write: { type: 'string' }, hand: { type: 'string', enum: HANDWRITINGS }, sign: { type: 'string', enum: HAND_SIGNS },
@@ -57,13 +59,8 @@ const FIELDS: Readonly<Record<HandField, object | null>> = {
 const given = <T>(list: Readonly<Record<string, T | null>>) => Object.entries(list).filter((one): one is [string, T] => one[1] !== null);
 const GIVEN_TOOLS: readonly unknown[] = given(TOOLS).map(([tool]) => tool);
 const STROKE = {
-  type: 'object', additionalProperties: false, required: ['tool', 'path'],
-  properties: {
-    tool: { type: 'string', enum: GIVEN_TOOLS },
-    // No longest length here nor for the strokes or the words to write: Google refuses a form that counts far, and `readHandAnswer` counts anyway.
-    path: { type: 'array', minItems: 1, items: { type: 'array', minItems: 2, maxItems: 3, items: { type: 'number' } } },
-    ...Object.fromEntries(given(FIELDS)),
-  },
+  type: 'object', additionalProperties: false, required: ['tool'],
+  properties: { tool: { type: 'string', enum: GIVEN_TOOLS }, ...Object.fromEntries(given(FIELDS)) },
 };
 
 /** The same in words: a model hears it before it answers, and again when an answer goes beyond it. */

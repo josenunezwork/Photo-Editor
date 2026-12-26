@@ -9,15 +9,17 @@ import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdm
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import type { Compositor } from '@/engine/Compositor';
 import type { TransientDocumentPreviewActionResult, TransientDocumentPreviewPresentation, TransientDocumentPreviewRequest } from '@/lib/shell/transientDocumentPreview';
-import { replaceLayers, type Document } from '@/model/Document';
+import { replaceLayers, setDocumentSelection, type Document } from '@/model/Document';
 import { isCompositeChannelView } from '@/model/EditorValueTypes';
+import { createSelectionFromNormalizedMask } from '@/model/Selection';
 import { createGroupLayer, createId, createRasterLayer, type Layer } from '@/model/Layer';
 import { commandPublishedForWitness, useEditorStore } from '@/state/editorStore';
 import type { HandCanvasPorts } from './handCanvasPorts';
 
 /**
  * A program's strokes on the open photo. They arrive as a draft over the photo: every stroke is a small layer of its own,
- * in one group. Nothing is written before the person keeps it, and then it is one step in History.
+ * in one group. Nothing is written before the person keeps it, and then it is one step in History. A plan that selects
+ * shows what it selects under a red veil, and becomes the photo's selection.
  */
 export interface HandCanvasCopy {
   /** Name of the group and of the step in History. */
@@ -40,13 +42,15 @@ export interface HandCanvasDraft { readonly plan: HandPlan; readonly works: read
 
 /** What a stroke needs around it: the surroundings that a repair is made from and light is compared with. */
 const AROUND_LEAST = 220;
+/** How strong the mark of a selected place is over the photo. */
+const VEIL = 0.5;
 
 /** One stroke as a layer. All of them stay with the renderer while the draft is there: a new strength needs no new pixels. */
 interface StrokeLayer { readonly layer: Layer; readonly patch: HandPatch; readonly index: number }
 
 /** The part of the photo that all strokes of a plan may read. */
 function placeOf(plan: HandPlan, things: readonly (HandThing | null)[], photo: { readonly width: number; readonly height: number }): HandRect {
-  const points = [...plan.strokes.flatMap((s) => [...s.path, ...s.to, ...(s.from ? [s.from] : [])]), ...things.flatMap((thing) => thing?.on.flatMap(({ rect }) => cornersOf(rect)) ?? [])], widest = Math.max(...plan.strokes.map((s) => s.size + s.soft)), own = rectAround(points, 1, photo);
+  const points = [...plan.strokes.flatMap((s) => [...s.path, ...s.to, ...(s.from ? [s.from] : [])]), ...things.flatMap((thing, i) => (plan.strokes[i]!.path.length ? [] : thing?.on.flatMap(({ rect }) => cornersOf(rect)) ?? []))], widest = Math.max(...plan.strokes.map((s) => s.size + s.soft + s.hair * 2)), own = rectAround(points, 1, photo);
   return rectAround(points, Math.max(AROUND_LEAST, widest * 1.5, own ? Math.min(own.w, own.h) * 0.75 : 0), photo) ?? { x: 0, y: 0, w: 1, h: 1 };
 }
 
@@ -54,7 +58,7 @@ const moved = <T extends HandPoint>(p: T, dx: number, dy: number): T => ({ ...p,
 
 /** The same plan for a picture that begins `dx`, `dy` further left and up. */
 function shifted(plan: HandPlan, dx: number, dy: number): HandPlan {
-  return { ...plan, strokes: plan.strokes.map((s) => ({ ...s, path: s.path.map((p) => moved(p, dx, dy)), to: s.to.map((p) => moved(p, dx, dy)), from: s.from && moved(s.from, dx, dy) })) };
+  return { ...plan, strokes: plan.strokes.map((s) => ({ ...s, path: s.path.map((p) => moved(p, dx, dy)), thing: s.thing.map((p) => moved(p, dx, dy)), to: s.to.map((p) => moved(p, dx, dy)), from: s.from && moved(s.from, dx, dy) })) };
 }
 const movedCover = ({ rect, data }: HandCover, dx: number, dy: number): HandCover => ({ rect: { ...rect, x: rect.x + dx, y: rect.y + dy }, data });
 
@@ -102,11 +106,12 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
   };
   const dispose = (entries: readonly StrokeLayer[]): void => { for (const { layer } of entries) useEditorStore.getState().resourceBridge?.disposeLayer(layer.id); };
   const bytesOf = (entries: readonly StrokeLayer[]) => entries.reduce((sum, { patch }) => sum + patch.data.byteLength, 0);
+  const selects = () => plan?.strokes[0]?.tool === 'select';
   /** Strokes that are switched off are left out. */
   const inUse = () => held.filter(({ index }) => strengths[index]! > 0);
   /** The photo with its strokes over it, each as strong as the person left it. */
   const withStrokes = (visible = true): Document => ({
-    ...replaceLayers(document, [...document.layers, { ...group, name: copy.name, visible }, ...inUse().map(({ layer, index }) => ({ ...layer, opacity: strengths[index]! }))], document.activeLayerId), revision: document.revision,
+    ...replaceLayers(document, [...document.layers, { ...group, name: copy.name, visible }, ...inUse().map(({ layer, index }) => ({ ...layer, opacity: strengths[index]! * (selects() ? VEIL : 1) }))], document.activeLayerId), revision: document.revision,
   });
 
   const clear = (): void => {
@@ -158,7 +163,7 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
     async play(input: unknown, signal = new AbortController().signal, onStroke?: (index: number) => void): Promise<HandAnswerOnCanvas> {
       const asked = readHandPlan(input, document);
       if ('wrong' in asked) return asked;
-      const things = asked.plan.strokes.some((stroke) => stroke.thing) ? await ports.find(asked.plan, document, port.renderer, signal) : [];
+      const things = asked.plan.strokes.some(({ thing, not }) => thing.length + not.length) ? await ports.find(asked.plan, document, port.renderer, signal) : [];
       const place = placeOf(asked.plan, things, document), photo = await read(document, place, signal), here = (cover: HandCover) => movedCover(cover, -place.x, -place.y);
       if (!photo) return { wrong: 'The photo changed or cannot be read now. Look at it again.' };
       const done = await ports.play(photo, shifted(asked.plan, -place.x, -place.y), things.map((thing) => thing && { on: thing.on.map(here), off: thing.off.map(here) }), signal, onStroke);
@@ -188,6 +193,15 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
     keep() {
       const entries = inUse();
       if (!entries.length || !displayed || !current()) return null;
+      if (selects()) {
+        const { width, height } = document, marks = new Float32Array(width * height);
+        for (const { patch: { rect, data }, index } of entries) for (let y = 0; y < rect.h; y += 1) for (let x = 0; x < rect.w; x += 1) {
+          const at = (y + rect.y) * width + x + rect.x;
+          marks[at] = Math.max(marks[at]!, data[(y * rect.w + x) * 4 + 3]! / 255 * strengths[index]!);
+        }
+        clear();
+        return current() ? commandPublishedForWitness(useEditorStore.getState().commitDocumentChange(copy.name, document, setDocumentSelection(document, createSelectionFromNormalizedMask(width, height, marks)))) : null;
+      }
       const after = withStrokes(), put = (): void => install(entries), drop = (): void => dispose(entries);
       clear();
       try {

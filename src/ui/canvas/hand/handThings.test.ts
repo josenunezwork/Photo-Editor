@@ -15,7 +15,7 @@ vi.mock('@/ui/canvas/segmentation-lazy/askObjectSelector', () => ({ ASK_OBJECT_S
 /** A cup that is open at its top, and a spoon beside it. */
 const cup = (x: number, y: number) => x >= 10 && x < 30 && y >= 10 && y < 30 && !(x >= 14 && x < 26 && y < 26), spoon = (x: number, y: number) => x >= 34 && x < 40 && y >= 10 && y < 30;
 const find = async (stroke: object) => {
-  const read = readHandPlan({ strokes: [{ tool: 'heal', thing: true, path: [[12, 12]], ...stroke }] }, { width: W, height: H });
+  const read = readHandPlan({ strokes: [{ tool: 'heal', thing: [[12, 12]], ...stroke }] }, { width: W, height: H });
   if ('wrong' in read) throw new Error(read.wrong);
   return (await findHandThings(read.plan, createDocument({ name: 'Photo', width: W, height: H, layers: [] }), { captureCompositeSampleAsync: () => Promise.resolve(null) } as never, new AbortController().signal))[0]!;
 };

@@ -1,4 +1,5 @@
-import type { HandStroke } from '@/lib/hand/contract';
+import type { HandPlan } from '@/lib/hand/contract';
+import type { HandReport } from '@/lib/hand/play';
 import { rectAround, type HandRect } from '@/lib/hand/shape';
 
 interface Size { readonly width: number; readonly height: number }
@@ -23,8 +24,9 @@ export function placeWithin(place: HandRect, photo: Size): HandRect {
   return { x, y, w, h };
 }
 
-/** Up to three places that hold all of these strokes, each small enough to be seen at full size where that can be done. */
-export function placesOf(strokes: readonly HandStroke[], photo: Size): readonly HandRect[] {
+/** Up to three places that hold all these strokes, where they were played if they were, each small enough to be seen at full size where that can be done. */
+export function placesOf(plans: readonly { readonly plan: HandPlan; readonly reports?: readonly HandReport[] }[], photo: Size): readonly HandRect[] {
+  const strokes = plans.flatMap(({ plan, reports }) => plan.strokes.map((stroke, n) => ({ ...stroke, path: [reports?.[n]?.path, stroke.path, stroke.thing].find((points) => points?.length) ?? [] })));
   const places = strokes.flatMap((stroke) => rectAround(stroke.path, Math.max(48, stroke.size + stroke.soft), photo) ?? []);
   while (places.length > 1) {
     let near: { readonly a: number; readonly b: number; readonly joined: HandRect; readonly same: boolean } | null = null;
