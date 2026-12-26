@@ -36,3 +36,16 @@ export function changedPatch(photo: HandPhoto, rect: HandRect, pixels: ArrayLike
   }
   return any ? { rect, data } : null;
 }
+
+/** A part of the photo made `k` times smaller: the size at which a program saw it. */
+export function shrunk(photo: HandPhoto, rect: HandRect, k: number): HandPhoto {
+  const width = Math.max(1, Math.round(rect.w / k)), height = Math.max(1, Math.round(rect.h / k)), data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const x0 = rect.x + Math.floor(x * rect.w / width), x1 = Math.max(x0 + 1, rect.x + Math.floor((x + 1) * rect.w / width));
+    const y0 = rect.y + Math.floor(y * rect.h / height), y1 = Math.max(y0 + 1, rect.y + Math.floor((y + 1) * rect.h / height)), n = (x1 - x0) * (y1 - y0);
+    let r = 0, g = 0, b = 0;
+    for (let v = y0; v < y1; v += 1) for (let u = x0; u < x1; u += 1) { const p = (v * photo.width + u) * 4; r += photo.data[p]!; g += photo.data[p + 1]!; b += photo.data[p + 2]!; }
+    data.set([r / n, g / n, b / n, 255], (y * width + x) * 4);
+  }
+  return { width, height, data };
+}

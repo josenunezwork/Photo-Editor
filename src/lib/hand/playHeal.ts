@@ -1,6 +1,8 @@
 import { healLineAlong } from '@/tools/paint/healAlong';
+import { findStain } from '@/tools/paint/healStain';
+import { coverOfCable } from './cableCover';
 import { feelFor, LEAST_SURE, REACH } from './feel';
-import { cutOut, type HandPatch } from './patch';
+import { cutOut, shrunk, type HandPatch } from './patch';
 import { rounded, type HandAnswer, type HandTask } from './play';
 import { coverAlong, coverInside, curveThrough, rectAround, type HandCover } from './shape';
 import { snapToSpot, type HandPhoto, type HandPoint } from './snapPath';
@@ -30,11 +32,20 @@ async function fillUnder({ photo, ports, signal }: HandTask, cover: HandCover): 
   return { rect, data };
 }
 
-/** The scratch, cable, stain or fold under a rough line, healed by the healing brush; null when none lies there. */
-async function healLine({ photo, ports, signal }: HandTask, way: readonly HandPoint[], radius: number): Promise<HandPatch | null> {
+/** Whether the photo still shows through a line on a large photo, as through the ring of a cup. Seen at full size, where everything is soft, a cable passes for one too. */
+function isStain(photo: HandPhoto, way: readonly HandPoint[], radius: number, scale: number): boolean {
+  const rect = rectAround(way, radius + SURROUND * scale, photo);
+  if (!rect) return false;
+  const { width, height, data } = shrunk(photo, rect, scale), [kx, ky] = [rect.w / width, rect.h / height];
+  return !!findStain({ width, height, data: new Uint8Array(data.buffer) }, way.map((p) => ({ x: (p.x - rect.x) / kx, y: (p.y - rect.y) / ky })), radius / scale);
+}
+
+/** The scratch, cable, stain or fold under a rough line, healed by the healing brush; null when none lies there. `wide` is what the line was felt to be, 0 where it was not. */
+async function healLine({ photo, scale, ports, signal }: HandTask, way: readonly HandPoint[], radius: number, wide: number): Promise<HandPatch | null> {
   const result = await healLineAlong({ radius, kept: [], start: null }, way, {
-    size: photo, strengthAt: () => 1, signal,
+    size: photo, strengthAt: () => 1, signal, solid: wide > 0 && scale > 1.6 && !isStain(photo, way, radius, scale),
     read: (rect) => ({ width: rect.w, height: rect.h, data: new Uint8Array(cutOut(photo, rect).buffer) }),
+    cover: ({ width, height, data }, line) => { const found = wide > 0 ? coverOfCable({ width, height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.length) }, line, wide, scale) : null; return found && { rect: found.rect, cover: found.data }; },
     fill: (rect, pixels, state) => ports.fill(pixels, state, rect.w, rect.h, signal),
   });
   if (!result) return null;
@@ -105,7 +116,7 @@ export async function playHeal(task: HandTask): Promise<HandAnswer> {
   // The points of a program lie beside the line as often as on it: the line itself is found first, then healed closely.
   const felt = feelFor(photo, { hold: 'line', area: false, path, corners: stroke.corners }, scale), found = felt.sure >= LEAST_SURE, fine = Math.max(1, scale);
   const way = found ? felt.line : stroke.corners ? path : curveThrough(path, false, 4);
-  const patch = await healLine(task, way, found ? felt.wide / 2 + 4 * fine : Math.max(4, size > 0 ? size / 2 : RING * scale));
+  const patch = await healLine(task, way, found ? felt.wide / 2 + 4 * fine : Math.max(4, size > 0 ? size / 2 : RING * scale), found ? felt.wide : 0);
   if (patch) return { say: 'Healed the line under the path and left what lies beside it.', patch, path: way, numbers: { width: rounded(felt.wide / scale, 1), moved: rounded(felt.moved / scale, 1), sure: rounded(felt.sure) } };
   if (!(size > 0)) return { say: 'No thin line lies along that path. Move the points onto it, or give "size" to heal the whole strip.', patch: null, path: way };
   const cover = coverAlong(way, size, 3, photo), strip = cover && await fillUnder(task, cover);

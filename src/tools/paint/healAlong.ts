@@ -77,11 +77,13 @@ function piecesAlong({ rect, cover }: ScratchCover, way: readonly ScratchPoint[]
     return length;
   });
   const count = Math.max(1, Math.round(length / long));
+  // A point here and there is enough to tell the pieces apart.
+  const every = Math.max(1, Math.floor(way.length / count / 16));
   for (let i = 0; i < cover.length; i += 1) {
     if (!(cover[i]! > 0)) continue;
     if (count === 1) { pieces[i] = 0; continue; }
     let nearest = Infinity;
-    for (let k = 0; k < way.length; k += 1) {
+    for (let k = 0; k < way.length; k += every) {
       const away = (way[k]!.x - i % rect.w) ** 2 + (way[k]!.y - Math.floor(i / rect.w)) ** 2;
       if (away < nearest) { nearest = away; pieces[i] = Math.min(count - 1, Math.floor(ofPoint[k]! / length * count)); }
     }
@@ -89,16 +91,16 @@ function piecesAlong({ rect, cover }: ScratchCover, way: readonly ScratchPoint[]
   return pieces;
 }
 
-/** The rectangle around one piece and `margin` beside it, in the pixels `line` is placed in. */
-function boundsOf(pieces: Int16Array, line: HealRect, piece: number, margin: number): HealRect {
-  let [left, top, right, bottom] = [Infinity, Infinity, -1, -1];
-  for (let i = 0; i < pieces.length; i += 1) if (pieces[i] === piece) {
-    left = Math.min(left, i % line.w);
-    right = Math.max(right, i % line.w);
-    top = Math.min(top, Math.floor(i / line.w));
-    bottom = Math.floor(i / line.w);
+/** The rectangle around each piece, in the pixels `line` is placed in. */
+function boundsOf(pieces: Int16Array, line: HealRect): Map<number, HealRect> {
+  const bounds = new Map<number, { x: number; y: number; w: number; h: number }>();
+  for (let i = 0; i < pieces.length; i += 1) if (pieces[i]! >= 0) {
+    const [x, y] = [line.x + i % line.w, line.y + Math.floor(i / line.w)], box = bounds.get(pieces[i]!);
+    if (!box) { bounds.set(pieces[i]!, { x, y, w: 1, h: 1 }); continue; }
+    if (x < box.x) { box.w += box.x - x; box.x = x; } else if (x >= box.x + box.w) box.w = x - box.x + 1;
+    box.h = y - box.y + 1;
   }
-  return { x: line.x + left - margin, y: line.y + top - margin, w: right - left + 1 + margin * 2, h: bottom - top + 1 + margin * 2 };
+  return bounds;
 }
 
 /** `healed` is the photo from before the stroke. The spot the stroke began on, wider than its path, stays healed there. */
@@ -158,6 +160,10 @@ interface Asked {
   /** Brush opacity and selection at a layer pixel. */
   readonly strengthAt: (x: number, y: number) => number;
   readonly signal: AbortSignal;
+  /** What covers the line on this photo, from a program that has measured it; without an answer the brush looks for a scratch itself. */
+  readonly cover?: (photo: HealPixels, way: readonly ScratchPoint[]) => ScratchCover | null;
+  /** The line is known to hide the photo under it: no stain and no fold is looked for. */
+  readonly solid?: boolean;
   /** Fills the pixels of `rect` marked as a hole from the others; several run side by side. */
   readonly fill: (rect: HealRect, pixels: Uint8ClampedArray<ArrayBuffer>, state: Uint8Array<ArrayBuffer>, kind: FillKind) => Promise<Uint8ClampedArray | null>;
 }
@@ -249,12 +255,12 @@ interface ToFill {
 
 async function fillUnder({ rect, now, blend }: Under, { cover: { rect: line, cover }, pieceOf, ground, evened, kind, surround }: ToFill, { signal, fill }: Asked, draft?: Asked['draft']): Promise<Repair | null> {
   const filled = ground.slice();
-  const pieces = [...new Set(pieceOf)].filter((piece) => piece >= 0).sort((a, b) => a - b);
+  const bounds = boundsOf(pieceOf, line), pieces = [...bounds.keys()].sort((a, b) => a - b);
   /** The photo with `filled` where the scratch was. */
   const blended = (): Uint8Array => blend(evened.slice(), filled, line, cover);
   /** One piece with its surroundings; the pieces `left` out are neither filled nor copied from. */
   const pieceAt = (piece: number, around: number, left: (other: number) => boolean) => {
-    const own = rectOnImage(boundsOf(pieceOf, line, piece, around), { width: rect.w, height: rect.h })!;
+    const { x, y, w, h } = bounds.get(piece)!, own = rectOnImage({ x: x - around, y: y - around, w: w + around * 2, h: h + around * 2 }, { width: rect.w, height: rect.h })!;
     const state = new Uint8Array(own.w * own.h);
     const pixels = new Uint8ClampedArray(cut(filled, { ...rect, x: 0, y: 0 }, own));
     for (let i = 0; i < state.length; i += 1) {
@@ -265,10 +271,9 @@ async function fillUnder({ rect, now, blend }: Under, { cover: { rect: line, cov
       else if (pixels[i * 4 + 3] !== 255 || (other >= 0 && left(other))) state[i] = FILL_IGNORED;
     }
     const put = (from: Uint8ClampedArray) => {
-      for (let i = 0; i < pieceOf.length; i += 1) if (pieceOf[i] === piece) {
-        const px = line.x + i % line.w;
-        const py = line.y + Math.floor(i / line.w);
-        for (let c = 0; c < 3; c += 1) filled[(py * rect.w + px) * 4 + c] = from[((py - own.y) * own.w + px - own.x) * 4 + c]!;
+      for (let i = 0; i < state.length; i += 1) if (state[i] === FILL_HOLE) {
+        const to = ((own.y + Math.floor(i / own.w)) * rect.w + own.x + i % own.w) * 4;
+        for (let c = 0; c < 3; c += 1) filled[to + c] = from[i * 4 + c]!;
       }
     };
     return { own, state, pixels, put };
@@ -309,15 +314,16 @@ async function fillUnder({ rect, now, blend }: Under, { cover: { rect: line, cov
 
 /** Takes the stain off that a stroke was drawn along, or fills its scratch or fold. Null at once when there is none. */
 export function healLineAlong(stroke: HealedDabs, way: readonly ScratchPoint[], asked: Asked): Promise<Repair | null> | null {
-  const { radius } = stroke, under = layerUnder(stroke, way, SURROUND, 0, LARGEST_STROKE, asked);
+  // Nobody holds a brush and waits for it while a program heals a line.
+  const { radius } = stroke, under = layerUnder(stroke, way, SURROUND, 0, asked.cover ? Infinity : LARGEST_STROKE, asked);
   if (!under) return null;
   const { rect, now, before, blend } = under, photo = { width: rect.w, height: rect.h, data: before };
   // First: the dark rim of a stain is a line too, and filled by itself it would leave the rest of the stain.
-  const stain = findStain(photo, under.way, radius);
+  const stain = asked.solid ? null : findStain(photo, under.way, radius);
   if (stain) return Promise.resolve({ rect, now, healed: blend(before.slice(), stain.data, stain.rect) });
-  const fold = findFold(photo, under.way, radius);
-  if (!fold) return null;
-  const { line, evened } = fold, ground = evened?.data ?? before;
+  const fold = asked.solid ? null : findFold(photo, under.way, radius), evened = fold?.evened, ground = evened?.data ?? before;
+  const line = asked.cover?.({ ...photo, data: ground }, under.way) ?? fold?.line;
+  if (!line) return null;
   return fillUnder(under, {
     cover: line, pieceOf: piecesAlong(line, under.way.map((point) => ({ x: point.x - line.rect.x, y: point.y - line.rect.y })), PIECE),
     ground, evened: evened ? blend(before.slice(), ground, evened.rect) : before, kind: 'texture', surround: SURROUND,

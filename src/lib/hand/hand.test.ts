@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { coverOfCable } from './cableCover';
 import { readHandPlan } from './contract';
 import { lookAt } from './look';
 import { playHand, type HandPorts } from './play';
@@ -86,6 +87,11 @@ describe('the hand plays strokes', () => {
     expect(left).toBe(0);
     expect(after.data.slice(0, W * 40 * 4)).toEqual(before.slice(0, W * 40 * 4));
     expect(photo.data).toEqual(before);
+  });
+  it('covers a cable and the thin shade it throws, but not the pole that runs along it', () => {
+    const photo = picture((x, y, under) => (Math.abs(y - 100) < 3 ? [240, 240, 238] : y > 100 && y < 107 ? [under * 0.8, under * 0.8, under * 0.75] : x > 110 && x < 230 && y > 84 && y < 97 ? [20, 20, 22] : null));
+    const { rect, data } = coverOfCable(photo, Array.from({ length: 151 }, (_, i) => ({ x: 10 + i * 2, y: 100 })), 6, 1)!, share = (x: number, y: number) => data[(y - rect.y) * rect.w + x - rect.x] ?? 0;
+    for (const x of [60, 170, 280]) { expect(share(x, 100)).toBe(1); expect(share(x, 105)).toBeGreaterThan(0.9); expect(share(x, 112)).toBe(0); expect(share(x, 93)).toBe(0); }
   });
   it('heals a soft spot with its whole rim, also where the photo is four times the close-up', async () => {
     const photo = picture((x, y, under) => { const v = under - 70 * Math.exp(-((x - 160) ** 2 + (y - 100) ** 2) / 128); return [v, v, v * 0.94]; });
