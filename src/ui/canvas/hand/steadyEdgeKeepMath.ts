@@ -3,7 +3,7 @@
  * from one or more seed points, and refines full-size boundary tiles without multi-pass boundary blur.
  * Runs cleanly on both the main thread and inside `steady.worker.ts`.
  */
-import { eyePlane, type HandPhoto } from '@/lib/hand/snapPath';
+import { eyeColor, eyePlane, type HandPhoto } from '@/lib/hand/snapPath';
 
 export interface SeedStats {
   readonly c0: number;
@@ -17,6 +17,8 @@ export interface EdgeKeepMaskOptions {
   readonly blurRadius?: number;
   readonly blurPasses?: number;
   readonly allowedMask?: Uint8Array | null;
+  /** Optional precomputed eye-color plane (avoids re-converting pixels outside `allowedMask`). */
+  readonly precomputedPlane?: Float32Array | null;
 }
 
 export interface RefineEdgeKeepTileJob {
@@ -179,7 +181,7 @@ function measureSeed(plane: Float32Array, width: number, height: number, sx: num
       varSum += w * ((plane[i]! - c0) ** 2 + (plane[i + 1]! - c1) ** 2 + (plane[i + 2]! - c2) ** 2);
     }
   }
-  const spread = clamp(Math.sqrt(wSum > 0 ? varSum / wSum : 0), 0.02, 0.09);
+  const spread = clamp(Math.sqrt(wSum > 0 ? varSum / wSum : 0), 0.02, 0.062);
   return { c0, c1, c2, spread };
 }
 
@@ -195,9 +197,9 @@ export function computeEdgeKeepMask(
 ): { readonly alpha: Float32Array; readonly stats: SeedStats } {
   const { width, height } = photo;
   const n = width * height;
-  const rawPlane = eyePlane(photo);
   const blurRadius = options.blurRadius ?? (Math.min(width, height) >= 64 ? 1 : 0);
   const blurPasses = options.blurPasses ?? 1;
+  const rawPlane = options.precomputedPlane ?? eyePlane(photo);
   const plane = blurRadius > 0 ? smoothEyePlane(rawPlane, width, height, blurRadius, blurPasses) : rawPlane;
 
   let stats: SeedStats;
@@ -212,8 +214,9 @@ export function computeEdgeKeepMask(
     seedIndices = [sy * width + sx];
   }
 
-  const low = Math.max(0.11, stats.spread * 1.85 + 0.075);
-  const high = low + 0.11;
+  const spread = clamp(stats.spread, 0.02, 0.062);
+  const low = Math.max(0.10, spread * 1.45 + 0.062);
+  const high = low + 0.09;
   const stopCost = high + 0.02;
 
   const dist = new Float32Array(n).fill(Infinity);
@@ -232,10 +235,10 @@ export function computeEdgeKeepMask(
     [-1, -1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [1, 1, 1.414],
   ] as const;
 
-  const { c0, c1, c2, spread } = stats;
+  const { c0, c1, c2 } = stats;
   const stepTol = spread * 0.72;
   const backTol = spread * 0.95;
-  const seedTol = spread * 1.9;
+  const seedTol = Math.min(0.135, spread * 1.65 + 0.032);
 
   while (heap.size > 0) {
     const idx = heap.pop();
@@ -258,15 +261,16 @@ export function computeEdgeKeepMask(
       const qi = nIdx * 3;
       const q0 = plane[qi]!, q1 = plane[qi + 1]!, q2 = plane[qi + 2]!;
       const stepDiff = Math.hypot(q0 - p0, q1 - p1, q2 - p2);
-      // Backward 2-pixel step catches defocused/soft boundaries once `q` enters the ramp, without peeking ahead across sharp edges.
-      const bx = clamp(x - ox, 0, width - 1);
-      const by = clamp(y - oy, 0, height - 1);
-      const bi = (by * width + bx) * 3;
-      const backDiff = Math.hypot(q0 - plane[bi]!, q1 - plane[bi + 1]!, q2 - plane[bi + 2]!) * 0.65;
+      // Backward 2- and 3-pixel steps catch defocused lens ramps once `q` enters them, without peeking ahead across sharp edges.
+      const b1i = (clamp(y - oy, 0, height - 1) * width + clamp(x - ox, 0, width - 1)) * 3;
+      const b2i = (clamp(y - 2 * oy, 0, height - 1) * width + clamp(x - 2 * ox, 0, width - 1)) * 3;
+      const backDiff1 = Math.hypot(q0 - plane[b1i]!, q1 - plane[b1i + 1]!, q2 - plane[b1i + 2]!) * 0.68;
+      const backDiff2 = Math.hypot(q0 - plane[b2i]!, q1 - plane[b2i + 1]!, q2 - plane[b2i + 2]!) * 0.56;
+      const backDiff = Math.max(backDiff1, backDiff2);
       const fromSeed = Math.hypot(q0 - c0, q1 - c1, q2 - c2);
       const barrier = Math.max(0, stepDiff - stepTol) * 1.75
-        + Math.max(0, backDiff - backTol) * 1.05
-        + Math.max(0, fromSeed - seedTol) * 0.72;
+        + Math.max(0, backDiff - backTol) * 1.15
+        + Math.max(0, fromSeed - seedTol) * 1.65;
       const cand = Math.max(cur, barrier) + 0.00006 * diag;
       if (cand < dist[nIdx]! && cand <= stopCost) {
         dist[nIdx] = cand;
@@ -364,8 +368,29 @@ export function refineEdgeKeepTile(job: RefineEdgeKeepTileJob): Float32Array | n
   }
   if (seeds.length === 0) return null;
 
-  // Calibrate unblurred interior texture spread from seed pixels so knit/grain flows cleanly while sharp edges stay crisp.
-  const rawPlane = eyePlane(photo);
+  // Compute perceptual eye-color ONLY on the narrow `allowed` band (+2 px ring for backward 3-px steps) so
+  // 512x512 full-size refinement skips >80% of the tile and avoids a second full-tile conversion.
+  const rawPlane = new Float32Array(n * 3);
+  const computed = new Uint8Array(n);
+  for (let y = 0; y < h; y += 1) {
+    const row = y * w;
+    for (let x = 0; x < w; x += 1) {
+      if (allowed[row + x] !== 1) continue;
+      for (let dy = -2; dy <= 2; dy += 1) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= h) continue;
+        const r2 = yy * w;
+        for (let dx = -2; dx <= 2; dx += 1) {
+          const xx = x + dx;
+          if (xx < 0 || xx >= w) continue;
+          const idx = r2 + xx;
+          if (computed[idx] === 1) continue;
+          computed[idx] = 1;
+          eyeColor(photo, xx + 0.5, yy + 0.5, rawPlane, idx * 3);
+        }
+      }
+    }
+  }
   let varSum = 0;
   let sampleCount = 0;
   const stride = Math.max(1, Math.floor(seeds.length / 256));
@@ -382,13 +407,13 @@ export function refineEdgeKeepTile(job: RefineEdgeKeepTileJob): Float32Array | n
   const tileSpread = sampleCount >= 4 ? Math.sqrt(varSum / sampleCount) : 0;
   const adaptedStats: SeedStats = {
     ...seedStats,
-    spread: clamp(Math.max(seedStats.spread, tileSpread * 0.9), 0.02, 0.095),
+    spread: clamp(Math.max(seedStats.spread, tileSpread * 0.8), 0.02, 0.062),
   };
 
   const refined = computeEdgeKeepMask(
     photo,
     { indices: seeds, stats: adaptedStats },
-    { allowedMask: allowed, blurRadius: 0 },
+    { allowedMask: allowed, blurRadius: 0, precomputedPlane: rawPlane },
   );
   const merged = new Float32Array(n);
   for (let i = 0; i < n; i += 1) {

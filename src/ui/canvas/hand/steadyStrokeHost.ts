@@ -1,8 +1,8 @@
 /**
  * Coordinates Steady hand sessions for `useCanvasInteraction`:
- * - Lasso edge snap scheduling (lazy-loaded on first use)
+ * - Lasso edge snap scheduling + AbortSignal cancellation (lazy-loaded on first use)
  * - Brush/Eraser/mask hold-still (500 ms) smooth shape lock + live turn/stretch before release
- * - Dodge/Burn/Sponge/Tint/mask "Keep to the edge" mask lifecycle + 24 MP full-size refinement
+ * - Dodge/Burn/Sponge/Tint/mask "Keep to the edge" mask lifecycle + symmetry + full-size refinement
  *
  * Start-up safe: imports only `steadyLoad`, `steadyOptions`, `steadyOverlay`, and types.
  */
@@ -10,9 +10,9 @@ import type { Compositor } from '@/engine/Compositor';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import type { PointShape, Selection, SelectionCombineMode } from '@/model/Selection';
-import type { BrushOptions, BrushSample, StrokeDirtyRect } from '@/tools/paint/brush';
+import type { BrushOptions, BrushSample } from '@/tools/paint/brush';
 import type { QuickMaskStrokeSession } from '@/tools/paint/quickMaskStroke';
-import { documentToSourcePoint, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { mirrorBrushOptions, mirrorSourceSamples } from '@/tools/paint/symmetry';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
@@ -28,7 +28,7 @@ import {
 } from '@/ui/canvas/lazyCanvasEditing';
 import { loadSteadyRuntime, steadyRuntimeIfLoaded, type SteadyRuntime } from './steadyLoad';
 import { isSteadyEnabled, steadyEdgeKeepActive, steadyHoldShapeActive } from './steadyOptions';
-import { clearSteadyShapeGuide, setSteadyShapeGuide } from './steadyOverlay';
+import { clearSteadyLassoMorph, clearSteadyShapeGuide, setSteadyShapeGuide } from './steadyOverlay';
 import type { SteadyEdgeKeepSession } from './steadyEdgeKeep';
 import type { SteadyFittedShape, SteadyRawPoint } from './steadyShape';
 
@@ -44,11 +44,7 @@ export interface SteadyLassoScheduleParams {
   readonly featherRadius: number;
   readonly combineMode: SelectionCombineMode;
   readonly applySelection: (selection: Selection, mode: SelectionCombineMode, label: string) => void;
-}
-
-/** Schedules lazy-loaded Steady Lasso snapping right after the drawn outline commits as Undo step 1. */
-export function scheduleSteadyLassoSnap(params: SteadyLassoScheduleParams): void {
-  void loadSteadyRuntime().then((runtime) => runtime.runSteadyLassoSnap(params)).catch(() => undefined);
+  readonly beginBusyOverlay?: (onCancel: () => void, label: string) => () => void;
 }
 
 /** Preloads Steady runtime when a photo is open and the active tool has Steady enabled. */
@@ -77,6 +73,8 @@ interface QuickMaskShapeCallbacks {
 }
 
 export class SteadyStrokeHost {
+  private lassoAbort: AbortController | null = null;
+
   private paintEdgeKeep: SteadyEdgeKeepSession | null = null;
   private paintPointerId: number | null = null;
   private paintHoldTimer: ReturnType<typeof setTimeout> | null = null;
@@ -107,6 +105,38 @@ export class SteadyStrokeHost {
     }
   }
 
+  /** Schedules lazy-loaded Steady Lasso snapping right after the drawn outline commits as Undo step 1. */
+  scheduleLassoSnap(params: SteadyLassoScheduleParams): void {
+    this.cancelLassoSnap();
+    const controller = new AbortController();
+    this.lassoAbort = controller;
+    const cancel = () => {
+      if (this.lassoAbort === controller) this.lassoAbort = null;
+      controller.abort();
+      clearSteadyLassoMorph();
+    };
+    void loadSteadyRuntime()
+      .then((runtime) => (controller.signal.aborted ? false : runtime.runSteadyLassoSnap({
+        ...params,
+        signal: controller.signal,
+        cancel,
+      })))
+      .catch(() => undefined)
+      .finally(() => {
+        if (this.lassoAbort === controller) this.lassoAbort = null;
+      });
+  }
+
+  /** Cancels any in-flight Steady Lasso snap; returns true when one was actually running. */
+  cancelLassoSnap(): boolean {
+    const active = this.lassoAbort;
+    if (!active) return false;
+    this.lassoAbort = null;
+    active.abort();
+    clearSteadyLassoMorph();
+    return true;
+  }
+
   disposePaint(): void {
     this.clearPaintTimer();
     this.paintEdgeKeep?.dispose();
@@ -132,6 +162,7 @@ export class SteadyStrokeHost {
   }
 
   disposeAll(): void {
+    this.cancelLassoSnap();
     this.disposePaint();
     this.disposeQuickMask();
   }
@@ -159,6 +190,7 @@ export class SteadyStrokeHost {
     readonly zoom: number;
     readonly callbacks: PaintShapeCallbacks;
   }): void {
+    this.cancelLassoSnap();
     this.disposePaint();
     const { tool, options, compositor, document, target, session, startDocPoint, clientPoint, initialSample, zoom, callbacks } = params;
     if (session.straightSegment || !isSteadyEnabled(tool, options)) return;
@@ -167,14 +199,18 @@ export class SteadyStrokeHost {
     this.paintCallbacks = callbacks;
 
     if (steadyEdgeKeepActive(tool, options, target.kind === 'mask', false) && compositor && document) {
+      // Seed each symmetry mirror independently so mirrored strokes on separate objects keep their own edges.
+      const startDocPoints: LocalPoint[] = [
+        startDocPoint,
+        ...session.mirrorStrokes.map((ms) => sourceToDocumentPoint(target.layer, ms.last)),
+      ];
       const attachEdgeKeep = (runtime: SteadyRuntime) => {
         if (this.paintPointerId !== session.pointerId || callbacks.getSession() !== session) return;
         const edgeKeep = runtime.createSteadyEdgeKeepSession({
           compositor,
           document,
           target,
-          backupId: session.backupId,
-          startDocPoint,
+          startDocPoints,
           brushSize: options.brushSize,
           zoom,
         });
@@ -239,23 +275,25 @@ export class SteadyStrokeHost {
     return false;
   }
 
-  ensurePaintEdgeKeepCovered(session: StrokeSession): void {
+  ensurePaintEdgeKeepCovered(session: StrokeSession, fullStroke = false): void {
     if (!this.paintEdgeKeep || this.paintPointerId !== session.pointerId) return;
-    this.paintEdgeKeep.ensureCovered(combinedPendingStrokeDirtyRect([session.stroke, ...session.mirrorStrokes]));
+    const strokes = [session.stroke, ...session.mirrorStrokes];
+    this.paintEdgeKeep.ensureCovered(fullStroke ? combinedStrokeDirtyRect(strokes) : combinedPendingStrokeDirtyRect(strokes));
   }
 
   /**
-   * Refines full-size boundary pixels before History captures tiles, re-flushing the stroke if refined.
+   * Refines full-size boundary pixels before History captures tiles, restoring the pre-stroke backup first
+   * so direct raster layers read untouched photo edges, then re-flushing the stroke.
    */
   preparePaintFinish(session: StrokeSession, target: DrawableTarget): void {
     this.clearPaintTimer();
     clearSteadyShapeGuide();
-    if (!this.paintEdgeKeep || this.paintPointerId !== session.pointerId) return;
+    if (!this.paintEdgeKeep || this.paintPointerId !== session.pointerId || !this.paintCallbacks) return;
     const dirtyRect = combinedStrokeDirtyRect([session.stroke, ...session.mirrorStrokes]);
-    if (this.paintEdgeKeep.refineFullSize(dirtyRect) && this.paintCallbacks) {
-      this.paintCallbacks.restoreBackup(target, session.backupId);
-      this.paintCallbacks.flushStroke(target, session, true);
-    }
+    if (!this.paintEdgeKeep.needsFullSizeRefine(dirtyRect)) return;
+    this.paintCallbacks.restoreBackup(target, session.backupId);
+    this.paintEdgeKeep.refineFullSize(dirtyRect);
+    this.paintCallbacks.flushStroke(target, session, true);
   }
 
   private armPaintHoldTimer(pointerId: number): void {
@@ -321,9 +359,12 @@ export class SteadyStrokeHost {
     ).map((sample, idx) => forkBrushStroke(nextStroke, sample, mirrorOpts[idx] ?? paintOptions, selection));
 
     const moveMirrorOpts = mirrorBrushOptions(paintOptions, session.symmetryMode, session.radialSymmetry);
-    for (let i = 1; i < evaluated.samples.length; i += 1) {
+    const lastIdx = evaluated.samples.length - 1;
+    for (let i = 1; i <= lastIdx; i += 1) {
       const sample = evaluated.samples[i]!;
-      extendBrushStroke(nextStroke, sample, paintOptions, selection, true);
+      // Only stamp the terminal point on open shapes so brush spacing and Flow match a normal stroke.
+      const stampEnd = !evaluated.closed && i === lastIdx;
+      extendBrushStroke(nextStroke, sample, paintOptions, selection, stampEnd);
       const mirrors = mirrorSourceSamples(
         target.layer,
         document.width,
@@ -335,7 +376,7 @@ export class SteadyStrokeHost {
       for (let m = 0; m < nextMirrors.length; m += 1) {
         const ms = nextMirrors[m];
         const mSample = mirrors[m];
-        if (ms && mSample) extendBrushStroke(ms, mSample, moveMirrorOpts[m] ?? paintOptions, selection, true);
+        if (ms && mSample) extendBrushStroke(ms, mSample, moveMirrorOpts[m] ?? paintOptions, selection, stampEnd);
       }
     }
 
@@ -346,7 +387,7 @@ export class SteadyStrokeHost {
 
     session.stroke = nextStroke;
     session.mirrorStrokes = nextMirrors;
-    session.lastRaw = evaluated.samples[evaluated.samples.length - 1] ?? first;
+    session.lastRaw = evaluated.samples[lastIdx] ?? first;
     session.pendingFrameFlush = false;
 
     cb.flushStroke(target, session, true);
@@ -375,6 +416,7 @@ export class SteadyStrokeHost {
     readonly zoom: number;
     readonly callbacks: QuickMaskShapeCallbacks;
   }): void {
+    this.cancelLassoSnap();
     this.disposeQuickMask();
     const { tool, options, compositor, document, session, startDocPoint, clientPoint, initialSample, zoom, callbacks } = params;
     if (!isSteadyEnabled(tool, options)) return;
@@ -391,8 +433,7 @@ export class SteadyStrokeHost {
           compositor,
           document,
           target: null,
-          backupId: null,
-          startDocPoint,
+          startDocPoints: [startDocPoint],
           brushSize: options.brushSize,
           zoom,
         });
@@ -451,16 +492,19 @@ export class SteadyStrokeHost {
     return false;
   }
 
-  ensureQuickMaskEdgeKeepCovered(session: QuickMaskStrokeSession): void {
+  ensureQuickMaskEdgeKeepCovered(session: QuickMaskStrokeSession, fullStroke = false): void {
     if (!this.qmEdgeKeep || this.qmPointerId !== session.pointerId) return;
-    this.qmEdgeKeep.ensureCovered(strokePendingDirtyRect(session.stroke));
+    this.qmEdgeKeep.ensureCovered(fullStroke ? strokeDirtyRect(session.stroke) : strokePendingDirtyRect(session.stroke));
   }
 
   prepareQuickMaskFinish(session: QuickMaskStrokeSession, cancelled: boolean): void {
     this.clearQmTimer();
     clearSteadyShapeGuide();
     if (cancelled || !this.qmEdgeKeep || this.qmPointerId !== session.pointerId) return;
-    this.qmEdgeKeep.refineFullSize(strokeDirtyRect(session.stroke));
+    const dirtyRect = strokeDirtyRect(session.stroke);
+    if (this.qmEdgeKeep.needsFullSizeRefine(dirtyRect)) {
+      this.qmEdgeKeep.refineFullSize(dirtyRect);
+    }
   }
 
   private armQmHoldTimer(pointerId: number): void {
@@ -509,8 +553,9 @@ export class SteadyStrokeHost {
       null,
       0,
     );
-    for (let i = 1; i < evaluated.samples.length; i += 1) {
-      extendBrushStroke(nextStroke, evaluated.samples[i]!, paintOptions, null, true);
+    const lastIdx = evaluated.samples.length - 1;
+    for (let i = 1; i <= lastIdx; i += 1) {
+      extendBrushStroke(nextStroke, evaluated.samples[i]!, paintOptions, null, !evaluated.closed && i === lastIdx);
     }
     if (this.qmEdgeKeep) {
       runtime.setStrokeCoverageMask(nextStroke, this.qmEdgeKeep.alphaAt);
@@ -521,7 +566,7 @@ export class SteadyStrokeHost {
     cb.setSession({
       ...session,
       stroke: nextStroke,
-      lastRaw: evaluated.samples[evaluated.samples.length - 1] ?? first,
+      lastRaw: evaluated.samples[lastIdx] ?? first,
       revision: session.revision + 1,
     });
 
@@ -534,18 +579,4 @@ export class SteadyStrokeHost {
       closed: evaluated.closed,
     });
   }
-}
-
-export function paintLayerPoint(target: DrawableTarget, docPoint: LocalPoint): LocalPoint {
-  return documentToSourcePoint(target.layer, docPoint);
-}
-
-export function strokeDirtyUnion(a: StrokeDirtyRect | null, b: StrokeDirtyRect | null): StrokeDirtyRect | null {
-  if (!a) return b;
-  if (!b) return a;
-  const x0 = Math.min(a.x, b.x);
-  const y0 = Math.min(a.y, b.y);
-  const x1 = Math.max(a.x + a.w, b.x + b.w);
-  const y1 = Math.max(a.y + a.h, b.y + b.h);
-  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }

@@ -1,10 +1,9 @@
 /**
  * Main-thread client for `steady.worker.ts`: transfers pixel buffers off the main thread so 24 MP Steady Lasso
- * snapping and Edge-Keep full-size tile refinement never stall the UI, terminates immediately on AbortSignal
- * cancellation, and falls back synchronously when `Worker` is absent (unit tests).
+ * snapping never stalls the UI, terminates immediately on AbortSignal cancellation, and falls back
+ * synchronously when `Worker` is absent (unit tests).
  */
 import type { HandPhoto, HandPoint } from '@/lib/hand/snapPath';
-import { refineEdgeKeepTile, type RefineEdgeKeepTileJob } from './steadyEdgeKeepMath';
 import { snapClosedLasso, type SnapClosedLassoOptions, type SteadyLassoResult } from './steadyLassoMath';
 import type { SteadyWorkerJob, SteadyWorkerReply } from './steady.worker';
 
@@ -75,7 +74,7 @@ function ensureWorker(): SteadyWorkerLike | null {
   return worker;
 }
 
-function ownedBuffer(view: Uint8Array | Uint8ClampedArray | Float32Array): Transferable[] {
+function ownedBuffer(view: Uint8Array | Uint8ClampedArray): Transferable[] {
   return view.byteOffset === 0 && view.byteLength === view.buffer.byteLength
     ? [view.buffer as ArrayBuffer]
     : [];
@@ -128,27 +127,10 @@ export async function snapClosedLassoOffMain(
 ): Promise<SteadyLassoResult | null | undefined> {
   if (signal?.aborted) return undefined;
   const transfer = ownedBuffer(photo.data);
-  const reply = await runJob({ kind: 'lasso', photo, rough, options }, transfer, signal);
+  const reply = await runJob({ photo, rough, options }, transfer, signal);
   if (signal?.aborted) return undefined;
-  if (reply?.done && reply.kind === 'lasso') return reply.result;
+  if (reply?.done) return reply.result;
   // Only fall back synchronously when no worker can run (e.g. jsdom tests), never when aborted or buffer detached.
   if (photo.data.byteLength === 0) return null;
   return snapClosedLasso(photo, rough, options);
-}
-
-/**
- * Runs `refineEdgeKeepTile` inside `steady.worker.ts`, or synchronously when `Worker` is unavailable.
- * Returns `undefined` when aborted.
- */
-export async function refineEdgeKeepTileOffMain(
-  job: RefineEdgeKeepTileJob,
-  signal?: AbortSignal,
-): Promise<Float32Array | null | undefined> {
-  if (signal?.aborted) return undefined;
-  const transfer = [...ownedBuffer(job.photo.data), ...ownedBuffer(job.coarseVals)];
-  const reply = await runJob({ kind: 'edge-keep-tile', job }, transfer, signal);
-  if (signal?.aborted) return undefined;
-  if (reply?.done && reply.kind === 'edge-keep-tile') return reply.result;
-  if (job.photo.data.byteLength === 0 || job.coarseVals.byteLength === 0) return null;
-  return refineEdgeKeepTile(job);
 }

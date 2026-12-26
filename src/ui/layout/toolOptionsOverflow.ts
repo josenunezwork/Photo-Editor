@@ -29,8 +29,8 @@ export const TOOL_OPTIONS_OVERFLOW_ORDER = {
     'paint-flow',
     'paint-sample-source',
     'paint-source-alignment',
-    'paint-steady',
     'paint-opacity',
+    'paint-steady',
     'paint-hardness',
   ],
   text: [

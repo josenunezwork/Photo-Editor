@@ -764,6 +764,7 @@ export function ToolOptionsBar() {
           ) : group('paint-hardness',
             <div className={HARDNESS_SLOT_CLASS}><SliderField {...toolSliderMeta('brush-hardness')} kind="hardness" unit="%" value={activeTool === 'heal' ? healEffectiveHardness(options.healHardness) : options.brushHardness} {...(activeTool === 'heal' ? { max: HEAL_HARDNESS_MAX, min: 0 } : {})} onChange={(hardness) => updateToolOptions(activeTool === 'heal' ? { healHardness: hardness } : { brushHardness: hardness })} /></div>,
           )}
+          {steadySwitch && !quickMaskPausesTool ? group('paint-steady', steadySwitch) : null}
           {hasOwnStrength ? null : opacityControl()}
           {hasOwnStrength || activeTool === 'clone' ? null : flowControl()}
           {activeTool === 'dodgeBurn' ? <SliderField ariaLabel="Dodge and burn exposure" unit="%" defaultValue={50} label="Exposure" max={100} min={0} onChange={(dodgeBurnExposure) => updateToolOptions({ dodgeBurnExposure })} tooltip="How much each stroke lightens or darkens" value={options.dodgeBurnExposure} /> : null}
@@ -867,7 +868,6 @@ export function ToolOptionsBar() {
               value={options.blurSharpenMode}
             />
           ) : null}
-          {steadySwitch && !quickMaskPausesTool ? group('paint-steady', steadySwitch) : null}
           {hasOwnStrength ? opacityControl() : null}
           {hasOwnStrength || activeTool === 'clone' ? flowControl() : null}
           {showsPaintBlendMode ? group('paint-blend-mode',

@@ -77,6 +77,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'canvas-extension-lazy/*': background('Ask edits that reach past the canvas edge'),
   'worker-lazy/refinement.worker.js': background('the selection refinement panel'),
   'worker-lazy/quickSelect.worker.js': background('Quick Selection'),
+  'worker-lazy/steady.worker.js': background('Steady Lasso and Keep to the edge'),
   'worker-lazy/findSpecks.worker.js': background('Find Specks'),
   'worker-lazy/combineGroupPhotos.worker.js': background('Combine Group Photos'),
   'heic-lazy/*': background('opening HEIC photos'),

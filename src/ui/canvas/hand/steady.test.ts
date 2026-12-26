@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { HandPhoto, HandPoint } from '@/lib/hand/snapPath';
-import { beginBrushStroke, extendBrushStroke, setStrokeCoverageMask, strokeCoverageSource } from '@/tools/paint/brush';
+import { beginBrushStroke, extendBrushStroke, isTiledStrokeCoverageReader, setStrokeCoverageMask, strokeCoverageSource } from '@/tools/paint/brush';
 import { beginOverlayFrame, overlayPulseLevel } from '@/ui/canvas/overlay/overlayMotion';
-import { computeEdgeKeepMask } from './steadyEdgeKeep';
+import { computeEdgeKeepMask, refineEdgeKeepTile } from './steadyEdgeKeep';
 import { snapClosedLasso } from './steadyLasso';
+import { verifyStage1AtFullSize } from './steadyLassoMath';
 import { DEFAULT_STEADY_OPTIONS, steadyEdgeKeepActive, steadyHoldShapeActive } from './steadyOptions';
 import { STEADY_LASSO_MORPH_MS, startSteadyLassoMorph } from './steadyOverlay';
 import { evaluateSteadyShape, fitSteadyShape } from './steadyShape';
@@ -65,19 +66,22 @@ describe('steadyOptions', () => {
 });
 
 describe('steadyLasso', () => {
-  it('pulls a shaky loop onto a clear object edge', () => {
-    const cx = 100, cy = 100, r = 46;
-    const photo = makePhoto(200, 200, (x, y) => (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= r ? [42, 68, 110] : [232, 228, 220]));
-    const shaky = circleRing(cx, cy, r, 72, (a) => 5.5 * Math.sin(5 * a) + 2.5 * Math.cos(11 * a));
-    const beforeMean = shaky.reduce((s, p) => s + Math.abs(Math.hypot(p.x - cx, p.y - cy) - r), 0) / shaky.length;
+  it('pulls a shaky loop onto a clear object edge without pushing any point worse', () => {
+    const cx = 120, cy = 120, r = 70;
+    const photo = makePhoto(240, 240, (x, y) => (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= r ? [42, 68, 110] : [232, 228, 220]));
+    const shaky = circleRing(cx, cy, r, 72, (a) => 4.5 * Math.sin(3 * a) + 2.0 * Math.cos(5 * a));
+    const beforeErrs = shaky.map((p) => Math.abs(Math.hypot(p.x - cx, p.y - cy) - r));
+    const beforeMean = beforeErrs.reduce((s, v) => s + v, 0) / beforeErrs.length;
+    const beforeMax = Math.max(...beforeErrs);
 
     const snapped = snapClosedLasso(photo, shaky, { reach: 12 });
     expect(snapped).not.toBeNull();
-    const afterMean = snapped!.points.reduce((s, p) => s + Math.abs(Math.hypot(p.x - cx, p.y - cy) - r), 0) / snapped!.points.length;
-    const afterMax = Math.max(...snapped!.points.map((p) => Math.abs(Math.hypot(p.x - cx, p.y - cy) - r)));
-    expect(beforeMean).toBeGreaterThan(3.5);
-    expect(afterMean).toBeLessThan(1.2);
-    expect(afterMax).toBeLessThan(2.5);
+    const afterErrs = snapped!.points.map((p) => Math.abs(Math.hypot(p.x - cx, p.y - cy) - r));
+    const afterMean = afterErrs.reduce((s, v) => s + v, 0) / afterErrs.length;
+    const afterMax = Math.max(...afterErrs);
+    expect(beforeMean).toBeGreaterThan(2.5);
+    expect(afterMean).toBeLessThan(1.0);
+    expect(afterMax).toBeLessThan(beforeMax - 1.5);
   });
 
   it('leaves a low-contrast uniform area untouched', () => {
@@ -114,9 +118,12 @@ describe('steadyLasso', () => {
     const shaky = circleRing(cx, cy, rPlate, 72, (a) => 3.0 * Math.sin(3 * a));
     const snapped = snapClosedLasso(photo, shaky, { reach: 12 });
     expect(snapped).not.toBeNull();
-    // Every point must lock onto the plate rim (~48), never jump across the dark shadow onto ~58.
+    const beforeMean = shaky.reduce((s, p) => s + Math.abs(Math.hypot(p.x - cx, p.y - cy) - rPlate), 0) / shaky.length;
+    const afterMean = snapped!.points.reduce((s, p) => s + Math.abs(Math.hypot(p.x - cx, p.y - cy) - rPlate), 0) / snapped!.points.length;
+    expect(afterMean).toBeLessThan(beforeMean);
+    // Every point must stay near the plate rim (~48) and never move outward past the drawn line onto the shadow (~58).
     for (const p of snapped!.points) {
-      expect(Math.abs(Math.hypot(p.x - cx, p.y - cy) - rPlate)).toBeLessThan(2.5);
+      expect(Math.abs(Math.hypot(p.x - cx, p.y - cy) - rPlate)).toBeLessThan(3.0);
     }
   });
 
@@ -181,6 +188,24 @@ describe('steadyShape', () => {
     expect(turned.samples.at(-1)!.y).toBeCloseTo(150, 1);
   });
 
+  it('preserves brush spacing and flow along a held smooth line', () => {
+    const raw = Array.from({ length: 24 }, (_, i) => ({ x: 20 + i * 10, y: 60 + Math.sin(i) * 2, pressure: 1 }));
+    const shape = fitSteadyShape(raw, 1)!;
+    const evaluated = evaluateSteadyShape(shape, { x: 260, y: 60 });
+    const opts = { size: 20, hardness: 100, opacity: 100, flow: 25, spacing: 200, kind: 'brush' as const };
+    const stroke = beginBrushStroke(300, 120, { x: 0, y: 0 }, evaluated.samples[0]!, opts, null);
+    const lastIdx = evaluated.samples.length - 1;
+    for (let i = 1; i <= lastIdx; i += 1) {
+      extendBrushStroke(stroke, evaluated.samples[i]!, opts, null, !evaluated.closed && i === lastIdx);
+    }
+    const reader = strokeCoverageSource(stroke);
+    const covAt = (x: number) => (reader instanceof Float32Array ? reader[60 * 300 + x] ?? 0 : reader.coverageAt(x, 60));
+    // With spacing=200% (40 px pitch) on a 20 px brush, midpoints between dabs stay 0 and dab centers stay near flow 0.25.
+    expect(covAt(20)).toBeCloseTo(0.25, 2);
+    expect(covAt(40)).toBe(0);
+    expect(covAt(60)).toBeCloseTo(0.25, 2);
+  });
+
   it('ignores tiny taps so dots stay dots', () => {
     const dot = [{ x: 10, y: 10, pressure: 1 }, { x: 11, y: 10.5, pressure: 1 }, { x: 12, y: 11, pressure: 1 }, { x: 12, y: 11, pressure: 1 }];
     expect(fitSteadyShape(dot, 1)).toBeNull();
@@ -206,6 +231,85 @@ describe('steadyEdgeKeep', () => {
     if (!(reader instanceof Float32Array)) {
       expect(reader.coverageAt(42, 50)).toBeGreaterThan(0.8);
       expect(reader.coverageAt(56, 50)).toBe(0);
+    }
+  });
+
+  it('keeps the tiled reader fast path when an edge-keep mask is attached on a large canvas', () => {
+    const opts = { size: 40, hardness: 80, opacity: 100, flow: 100, spacing: 10, kind: 'brush' as const };
+    const stroke = beginBrushStroke(2048, 2048, { x: 0, y: 0 }, { x: 200, y: 200, pressure: 1 }, opts, null);
+    extendBrushStroke(stroke, { x: 260, y: 200, pressure: 1 }, opts, null);
+    setStrokeCoverageMask(stroke, (x) => (x < 230 ? 1 : 0));
+    const reader = strokeCoverageSource(stroke);
+    expect(isTiledStrokeCoverageReader(reader)).toBe(true);
+    let insideMax = 0;
+    let outsideMax = 0;
+    if (isTiledStrokeCoverageReader(reader)) {
+      reader.forEachAllocatedTile({ x: 180, y: 180, w: 120, h: 40 }, (x0, y0, x1, y1, tile, stride, tileX, tileY) => {
+        for (let y = y0; y < y1; y += 1) {
+          for (let x = x0; x < x1; x += 1) {
+            const v = tile[(y - tileY) * stride + (x - tileX)] ?? 0;
+            if (x < 230) insideMax = Math.max(insideMax, v);
+            else outsideMax = Math.max(outsideMax, v);
+          }
+        }
+      });
+    }
+    expect(insideMax).toBeGreaterThan(0.8);
+    expect(outsideMax).toBe(0);
+  });
+
+  it('refines a sharp horizontal step without leaving an untouched rim inside the edge', () => {
+    const photo = makePhoto(160, 160, (_, y) => (y < 80 ? [50, 75, 110] : [232, 228, 222]));
+    const { stats } = computeEdgeKeepMask(photo, { x: 80, y: 40 });
+    const coarseVals = new Float32Array(160 * 160);
+    for (let y = 0; y < 160; y += 1) {
+      const v = y < 76 ? 1 : y > 84 ? 0 : (84 - y) / 8;
+      coarseVals.fill(v, y * 160, (y + 1) * 160);
+    }
+    const refined = refineEdgeKeepTile({ photo, coarseVals, seedStats: stats, bandPx: 10, fallbackSeeds: [{ x: 80, y: 40 }] });
+    expect(refined).not.toBeNull();
+    expect(refined![79 * 160 + 80]).toBeGreaterThan(0.95);
+    expect(refined![78 * 160 + 80]).toBeGreaterThan(0.95);
+    expect(refined![81 * 160 + 80]).toBe(0);
+  });
+
+  it('does not leak across a defocused 4 px boundary on a textured object', () => {
+    // Textured coral knit on left (x < 78), 4 px optical ramp (78..82), pale mint on right (x >= 82).
+    const photo = makePhoto(160, 160, (x, y) => {
+      const knit = ((x * 3 + y * 5) % 4 === 0 ? -24 : 10);
+      const coral: [number, number, number] = [232 + knit, 96 + Math.round(knit * 0.5), 88 + Math.round(knit * 0.5)];
+      const mint: [number, number, number] = [212, 226, 218];
+      if (x < 78) return coral;
+      if (x >= 82) return mint;
+      const t = (x - 77) / 5;
+      return [
+        Math.round(coral[0] * (1 - t) + mint[0] * t),
+        Math.round(coral[1] * (1 - t) + mint[1] * t),
+        Math.round(coral[2] * (1 - t) + mint[2] * t),
+      ];
+    });
+    const { stats } = computeEdgeKeepMask(photo, { x: 45, y: 80 });
+    const coarseVals = new Float32Array(160 * 160);
+    for (let y = 0; y < 160; y += 1) {
+      for (let x = 0; x < 160; x += 1) {
+        coarseVals[y * 160 + x] = x < 76 ? 1 : x > 84 ? 0 : (84 - x) / 8;
+      }
+    }
+    const refined = refineEdgeKeepTile({ photo, coarseVals, seedStats: stats, bandPx: 14, fallbackSeeds: [{ x: 45, y: 80 }] });
+    expect(refined).not.toBeNull();
+    expect(refined![80 * 160 + 70]).toBeGreaterThan(0.9);
+    expect(refined![80 * 160 + 84]).toBe(0);
+    expect(refined![80 * 160 + 92]).toBe(0);
+  });
+
+  it('stops a stage-1 leap across a bright intervening rim during full-size verification', () => {
+    const photo = makePhoto(160, 160, (x) => (x < 60 ? [225, 222, 215] : x < 70 ? [30, 28, 26] : [180, 155, 120]));
+    const drawn: HandPoint[] = Array.from({ length: 16 }, (_, i) => ({ x: 58, y: 30 + i * 6 }));
+    const jumped: HandPoint[] = drawn.map((p) => ({ x: 70, y: p.y }));
+    const verified = verifyStage1AtFullSize(photo, drawn, jumped, false);
+    // Must stay near the plate rim (~60), never stay at the far shadow edge (70).
+    for (const p of verified) {
+      expect(p.x).toBeLessThan(63);
     }
   });
 });

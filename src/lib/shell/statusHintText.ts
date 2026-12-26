@@ -114,7 +114,9 @@ function selectionStatusHint(tool: SelectionToolId, context: StatusHintContext, 
   if (context.hasSelection) {
     // Only New carries the outline; the other modes draw from any press.
     const carries = (context.selectionMode ?? 'replace') === 'replace';
-    if (tool === 'lasso' && context.steady) return 'Drag near an edge to snap to it; ' + combine;
+    if (tool === 'lasso' && context.steady) {
+      return (carries ? 'Drag near an edge to snap, or drag inside to move; ' : 'Drag near an edge to snap; ') + combine;
+    }
     return (carries ? 'Drag to select, or drag inside to move; ' : 'Drag to select; ') + combine;
   }
 
@@ -184,7 +186,9 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
         return 'This mask is off: strokes change it, but show only once you enable it.';
       }
       if (context.steady && (activeTool === 'brush' || activeTool === 'eraser')) {
-        return 'Drag to paint the mask inside the edge, hold still to smooth; ' + sizes;
+        return activeTool === 'eraser'
+          ? 'Drag to hide inside the edge, hold still to smooth; ' + sizes
+          : 'Black hides, white reveals, ' + SHORTCUTS.swapColors + ' swaps; stays inside the edge, hold still to smooth; ' + sizes;
       }
       const result = activeTool === 'eraser'
         ? 'Drag to hide'

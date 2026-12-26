@@ -1,3 +1,4 @@
+import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 
 /** Every tool that offers the Steady switch in its options bar. */
@@ -75,4 +76,61 @@ export function steadySwitchMeta(
         ? 'Keep the stroke from spilling over the edge you began on'
         : 'Hold still at the end of a stroke to turn it into a smooth line, arc or circle';
   return { label: 'Steady', ariaLabel: 'Steady', tooltip };
+}
+
+/**
+ * Search Commands entries for Steady hand tools (human-only, start-up safe).
+ * Lets a person find Lasso edge snapping, held smooth shapes, and Keep to the edge from Search Commands.
+ */
+export function steadyPaletteCommands(ports: {
+  readonly activeTool: ToolId;
+  readonly toolOptions: ToolOptionsState;
+  readonly setActiveTool: (tool: ToolId) => void;
+  readonly updateToolOptions: (partial: Partial<ToolOptionsState>) => void;
+}): PaletteCommand[] {
+  const { activeTool, toolOptions, setActiveTool, updateToolOptions } = ports;
+  const activeKey = steadyOptionKey(activeTool, toolOptions);
+  return [
+    {
+      id: 'human:tool-options:steady-lasso',
+      title: 'Steady: Snap Lasso to Edges',
+      group: 'Tool Options',
+      keywords: 'steady hand lasso snap outline edge rough freehand select',
+      humanOnly: true,
+      enabled: true,
+      run: () => {
+        setActiveTool('lasso');
+        updateToolOptions({ lassoMode: 'freehand', lassoSteady: true });
+      },
+    },
+    {
+      id: 'human:tool-options:steady-smooth',
+      title: 'Steady: Smooth Brush Curves',
+      group: 'Tool Options',
+      keywords: 'steady hand brush eraser smooth curve line arc circle hold still',
+      humanOnly: true,
+      enabled: true,
+      run: () => {
+        const nextTool = activeTool === 'eraser' ? 'eraser' : 'brush';
+        setActiveTool(nextTool);
+        updateToolOptions(nextTool === 'eraser' ? { eraserSteady: true } : { brushSteady: true });
+      },
+    },
+    {
+      id: 'human:tool-options:steady-edge-keep',
+      title: 'Steady: Keep Strokes Inside Edges',
+      group: 'Tool Options',
+      keywords: 'steady hand keep to the edge stay inside spill dodge burn sponge tint mask',
+      humanOnly: true,
+      enabled: true,
+      run: () => {
+        if (activeKey && activeTool !== 'lasso') {
+          updateToolOptions({ [activeKey]: true });
+          return;
+        }
+        setActiveTool('dodgeBurn');
+        updateToolOptions({ dodgeBurnSteady: true });
+      },
+    },
+  ];
 }

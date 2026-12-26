@@ -1,6 +1,6 @@
 import { announceAskArea } from '@/ui/canvas/canvasContextMenu';
 import { isSteadyEnabled, steadyEdgeKeepActive } from '@/ui/canvas/hand/steadyOptions';
-import { SteadyStrokeHost, preloadSteadyIfNeeded, scheduleSteadyLassoSnap } from '@/ui/canvas/hand/steadyStrokeHost';
+import { SteadyStrokeHost, preloadSteadyIfNeeded } from '@/ui/canvas/hand/steadyStrokeHost';
 import { canvasThingAt } from '@/ui/canvas/canvasThing';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { selectionLoadFailure } from '@/ui/canvas/busyOverlayCopy';
@@ -527,6 +527,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const steadyHostRef = useRef<SteadyStrokeHost | null>(null);
   const steadyHost = useCallback(() => (steadyHostRef.current ??= new SteadyStrokeHost()), []);
   useEffect(() => { preloadSteadyIfNeeded(Boolean(document), activeTool, toolOptions); }, [activeTool, document, toolOptions]);
+  useEffect(() => { steadyHostRef.current?.cancelLassoSnap(); }, [activeTool, document?.id]);
   useEffect(() => () => steadyHostRef.current?.disposeAll(), []);
   const wandPreviewLastPointRef = useRef<LocalPoint | null>(null);
   const wheelQueueRef = useRef<readonly WheelStep[]>([]);
@@ -1357,6 +1358,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         }
 
         session.pendingFrameFlush = false;
+        steadyHost().ensurePaintEdgeKeepCovered(session, true);
         applyStrokeCoverage(
           target,
           session.backupId,
@@ -1369,6 +1371,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         );
       } else if (session.pendingFrameFlush) {
         session.pendingFrameFlush = false;
+        steadyHost().ensurePaintEdgeKeepCovered(session, true);
         applyStrokeCoverage(
           target,
           session.backupId,
@@ -1748,6 +1751,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (flushSample) {
         extendBrushStroke(session.stroke, flushSample, quickMaskPaintOptions(session.kind), null);
+        steadyHost().ensureQuickMaskEdgeKeepCovered(session, true);
       }
       steadyHost().prepareQuickMaskFinish(session, cancelled);
 
@@ -4475,6 +4479,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const stroke = strokeRef.current;
     if (!stroke?.straightPaintPointer || (pointerId !== undefined && stroke.pointerId !== pointerId)) return false;
     straightPaintGesture?.retire();
+    steadyHostRef.current?.disposePaint();
     const bridge = useEditorStore.getState().resourceBridge;
     if (stroke.targetKind === 'mask') bridge?.restoreMask(stroke.backupId, stroke.layerId);
     else bridge?.restoreLayer(stroke.backupId, stroke.layerId);
@@ -5685,6 +5690,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         circleItRingRef.current.onRingCleared();
         setInteraction({ type: 'lasso', mode: 'ring-assist', points: [docPoint] });
       } else {
+        steadyHostRef.current?.cancelLassoSnap();
         lassoPointerRef.current = docPoint;
         setInteraction({ type: 'lasso', mode: 'freehand', points: [docPoint] });
         lassoGestureRef.current = beginLassoSelectionGesture(
@@ -6901,7 +6907,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         if (selection.bounds) {
           applySelection(applyFeatherRadius(selection, toolOptions.featherRadius, true), combineMode, 'Lasso select');
           const afterDrawn = useEditorStore.getState().document;
-          if (!cancelled && isSteadyEnabled('lasso', toolOptions) && compositorRef.current && afterDrawn && afterDrawn !== document) scheduleSteadyLassoSnap({ compositor: compositorRef.current, documentBeforeCommit: document, documentAfterDrawn: afterDrawn, drawnPoints, zoom: viewport.zoom, featherRadius: toolOptions.featherRadius, combineMode, applySelection });
+          if (!cancelled && isSteadyEnabled('lasso', toolOptions) && compositorRef.current && afterDrawn && afterDrawn !== document) steadyHost().scheduleLassoSnap({ compositor: compositorRef.current, documentBeforeCommit: document, documentAfterDrawn: afterDrawn, drawnPoints, zoom: viewport.zoom, featherRadius: toolOptions.featherRadius, combineMode, applySelection, beginBusyOverlay: beginWandBusyOverlay });
         } else if (!cancelled && combineMode === 'replace' && document.selection) {
           useEditorStore.getState().selectNone();
         }
@@ -7340,7 +7346,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229) {
-        if (brushAdjust.cancel() || cancelPaintGesture() || cancelLiveStroke() || quickSelect.cancel() || straightPaintGesture?.retire()) {
+        if (brushAdjust.cancel() || cancelPaintGesture() || cancelLiveStroke() || quickSelect.cancel() || straightPaintGesture?.retire() || steadyHostRef.current?.cancelLassoSnap()) {
           event.preventDefault();
           return;
         }

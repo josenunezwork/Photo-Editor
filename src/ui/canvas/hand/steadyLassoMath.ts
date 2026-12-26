@@ -283,7 +283,8 @@ export function snapClosedLasso(
     const dir = target > 0 ? 1 : -1;
     const c0 = meanAt(i, 0);
     const cFar = meanAt(i, target + dir);
-    const cBefore = meanAt(i, target - dir);
+    const beforeIdx = (i * k + clamp(half + target - dir, 0, k - 1)) * 3;
+    const cBefore: readonly [number, number, number] = [band[beforeIdx]!, band[beforeIdx + 1]!, band[beforeIdx + 2]!];
     const c0p = meanAt(i, 1);
     const c0m = meanAt(i, -1);
     // Use the quieter side (min, capped) so drawing directly on a real edge never inflates local texture tolerances.
