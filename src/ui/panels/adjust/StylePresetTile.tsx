@@ -14,7 +14,7 @@ interface TilePreviewProps {
   onPointerLeave: () => void;
 }
 
-/** A preset as letters wearing it. Its name rises under them when the tile is pointed at or reached by key. */
+/** A preset as letters wearing it, with its name underneath so every finish is scannable at a glance. */
 export function StylePresetTile({ ariaLabel, label, lockedReason, onApply, onDelete, previewProps, sample, sampleClassName, wellClassName }: {
   ariaLabel: string;
   label: string;
@@ -33,20 +33,20 @@ export function StylePresetTile({ ariaLabel, label, lockedReason, onApply, onDel
     <button
       aria-disabled={locked || undefined}
       aria-label={ariaLabel}
-      className={clsx('focus-ring group/tile mo-press relative block h-[52px] w-full min-w-0 overflow-hidden rounded text-primary', wellClassName, locked && 'cursor-not-allowed opacity-dim')}
+      className={clsx('focus-ring group/tile mo-press block w-full min-w-0 rounded text-left', locked && 'cursor-not-allowed opacity-dim')}
       onClick={() => { if (!locked) onApply(); }}
       type="button"
       {...previewProps}
     >
       <span
         aria-hidden="true"
-        className="absolute inset-0 grid place-items-center transition-transform duration-150 ease-pro group-focus-visible/tile:-translate-y-2 group-hover/preset:-translate-y-2 [@media(pointer:coarse)]:-translate-y-2"
+        className={clsx('grid h-[44px] w-full place-items-center overflow-hidden rounded text-[var(--canvas-ink)] transition-colors duration-150 ease-pro', wellClassName)}
       >
-        <span className={clsx('px-1 text-[24px] leading-none', sampleClassName)} style={sample}>Aa</span>
+        <span className={clsx('px-1 text-[22px] leading-none', sampleClassName)} style={sample}>Aa</span>
       </span>
       <span
         aria-hidden="true"
-        className="absolute inset-x-1 bottom-0.5 truncate text-center text-[11px] leading-4 opacity-0 transition-opacity duration-150 ease-pro group-focus-visible/tile:opacity-100 group-hover/preset:opacity-100 [@media(pointer:coarse)]:opacity-100"
+        className="block truncate pt-1 text-center text-[10.5px] leading-4 tracking-[-0.01em] text-secondary transition-colors duration-150 ease-pro group-focus-visible/tile:text-primary group-hover/preset:text-primary"
       >
         {label}
       </span>

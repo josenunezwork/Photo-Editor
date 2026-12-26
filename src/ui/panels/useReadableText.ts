@@ -26,6 +26,8 @@ async function madeReadable(actions: Pick<CanvasActions, 'smallPhotoSource'> | n
 }
 
 const inkOf = ({ color, runs, y }: TextContent): Inked => ({ color, runs, y });
+/** Layers where the person manually turned Readable strength down to 0%, so auto-0% copy stays hidden. */
+const manualZeroLayers = new Set<string>();
 
 /** The words as they are now in the ink they had. Their place is worked out again: applying the ink moved the layer, not the text. */
 async function inEarlierInk(text: TextContent, { color, runs }: TextContent): Promise<TextContent> {
@@ -63,12 +65,14 @@ export function useReadableText({ actions, draft, layerId, readable, runEdit, te
     }
     runEdit(() => useEditorStore.getState().setReadableText(layerId, next, gesture.current ? { coalesceKey: gesture.current } : undefined));
   };
+  const key = layerId ?? '';
   return {
+    notNeeded: readable !== null && readable.strength === 0 && !manualZeroLayers.has(key),
     toggle: () => {
       gesture.current = null;
+      manualZeroLayers.delete(key);
       const asked = ++request.current;
       if (!text) { if (readable) change(null); return; }
-      const key = layerId ?? '';
       const earlier = inkBefore.get(key);
       const isInked = earlier !== undefined && sameInk(text, earlier.chosen);
       if (readable && !isInked) { change(null); return; }
@@ -83,8 +87,15 @@ export function useReadableText({ actions, draft, layerId, readable, runEdit, te
     },
     setStrength: (strength: number) => {
       if (!readable) return;
+      const rounded = Math.round(strength);
+      if (rounded === 0 && readable.strength > 0) {
+        if (manualZeroLayers.size >= 64) manualZeroLayers.clear();
+        manualZeroLayers.add(key);
+      } else if (rounded > 0) {
+        manualZeroLayers.delete(key);
+      }
       gesture.current ??= createId('readable-strength');
-      change({ ...readable, strength: Math.round(strength) });
+      change({ ...readable, strength: rounded });
     },
     end: () => { gesture.current = null; },
   };

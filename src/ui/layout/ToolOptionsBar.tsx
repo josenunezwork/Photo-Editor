@@ -1187,13 +1187,14 @@ export function ToolOptionsBar() {
           onBoldChange: (textBold) => {
             actions?.updateInlineTextStyle?.({ bold: textBold, fontWeight: textBold ? 700 : 400 });
             applyToSelectedTextLayer({ bold: textBold });
-            updateToolOptions({ textBold });
+            if (!(inlineTextStyle && inlineTextScope?.range)) updateToolOptions({ textBold });
             actions?.focusInlineText?.();
           },
           onColorChange: (color) => {
             actions?.updateInlineTextStyle?.({ color });
             // Every tick of a drag; the picker adds the settled color to Recent when it closes.
-            setForegroundColor(color, false);
+            // Styling only selected letters leaves the default color for future text alone.
+            if (!(inlineTextStyle && inlineTextScope?.range)) setForegroundColor(color, false);
           },
           onLayerColorPick: (color) => {
             if (selectedTextLayer) inlineTextDraftAdmission(actions).runEdit(() => layerEdit.text(selectedTextLayer.id, 'color', { color }, () => setForegroundColor(color, false)));
@@ -1202,25 +1203,25 @@ export function ToolOptionsBar() {
           onFontFamilyChange: (textFontFamily) => {
             actions?.updateInlineTextStyle?.({ fontFamily: textFontFamily });
             applyToSelectedTextLayer({ fontFamily: textFontFamily });
-            updateToolOptions({ textFontFamily });
+            if (!(inlineTextStyle && inlineTextScope?.range)) updateToolOptions({ textFontFamily });
             actions?.focusInlineText?.();
           },
           onFontSizeChange: (textFontSize) => {
             actions?.updateInlineTextStyle?.({ fontSize: textFontSize });
             applyToSelectedTextLayer({ fontSize: textFontSize });
-            updateToolOptions({ textFontSize });
+            if (!(inlineTextStyle && inlineTextScope?.range)) updateToolOptions({ textFontSize });
           },
           onFontSizeScrub: (textFontSize) => scrubSelectedText('fontSize', textFontSize, () => updateToolOptions({ textFontSize })),
           onItalicChange: (textItalic) => {
             actions?.updateInlineTextStyle?.({ italic: textItalic });
             applyToSelectedTextLayer({ italic: textItalic });
-            updateToolOptions({ textItalic });
+            if (!(inlineTextStyle && inlineTextScope?.range)) updateToolOptions({ textItalic });
             actions?.focusInlineText?.();
           },
           onLetterSpacingChange: (textLetterSpacing) => {
             actions?.updateInlineTextStyle?.({ letterSpacing: textLetterSpacing });
             applyToSelectedTextLayer({ letterSpacing: textLetterSpacing });
-            updateToolOptions({ textLetterSpacing });
+            if (!(inlineTextStyle && inlineTextScope?.range)) updateToolOptions({ textLetterSpacing });
           },
           onLetterSpacingScrub: (textLetterSpacing) => scrubSelectedText('letterSpacing', textLetterSpacing, () => updateToolOptions({ textLetterSpacing })),
           onLineHeightChange: (textLineHeight) => {
@@ -1229,7 +1230,7 @@ export function ToolOptionsBar() {
             updateToolOptions({ textLineHeight });
           },
           onLineHeightScrub: (textLineHeight) => scrubSelectedText('lineHeight', textLineHeight, () => updateToolOptions({ textLineHeight })),
-          onReturnFocus: () => actions?.focusInlineText?.(),
+          onReturnFocus: inlineTextStyle ? () => actions?.focusInlineText?.() : undefined,
           // New text keeps only Bold as its default, so a weight is for the text at hand.
           onWeightChange: (fontWeight) => {
             actions?.updateInlineTextStyle?.({ fontWeight });
@@ -1239,6 +1240,7 @@ export function ToolOptionsBar() {
           readableControl: inlineTextStyle || selectedTextLayer
             ? <ReadableTextOption draft={inlineTextStyle !== null} layerId={inlineTextScope?.layerId ?? selectedTextLayer?.id} readable={readable} text={inlineTextStyle ?? selectedTextLayer?.text} /> : null,
           styleMenu: <TextStyleMenu active={textStyleWorn} custom={customTextStylePresets} document={document} layer={selectedTextLayer}
+            onClose={inlineTextStyle ? () => actions?.focusInlineText?.() : undefined}
             onPick={applyTextToolStylePreset} words={options.textContent} />,
         }) : null}
 
@@ -2070,7 +2072,7 @@ function textToolControls({
   onLineHeightChange: (lineHeight: number) => void;
   onLineHeightScrub: (lineHeight: number) => void;
   /** A bar text field (size, font search) hands focus back to an open draft on Enter or Escape. */
-  onReturnFocus: () => void;
+  onReturnFocus?: () => void;
   onWeightChange: (weight: number) => void;
   /** Null while there are no words for it to act on. */
   readableControl: ReactNode;
@@ -2091,7 +2093,7 @@ function textToolControls({
     <div className="flex items-center gap-2" onKeyDown={(event) => {
       // The color picker's fields bubble here through its portal; taking focus would close it before it can cancel.
       if ((event.key === 'Enter' || event.key === 'Escape') && event.target instanceof HTMLInputElement
-        && !event.target.closest('[data-color-picker]')) onReturnFocus();
+        && !event.target.closest('[data-color-picker]')) onReturnFocus?.();
     }}>
       {group('text-style-preset', styleMenu)}
       {group('text-font',
@@ -2102,6 +2104,7 @@ function textToolControls({
               align="start"
               mixed={mixed.fontFamily}
               onChange={onFontFamilyChange}
+              onClose={onReturnFocus}
               previewOnText={WHOLE_TEXT}
               triggerClassName="w-full"
               value={fontFamily}
@@ -2781,7 +2784,7 @@ function compactClampNotice(field: string, typed: number, committed: number, uni
 
 function ReadableTextOption({ draft, layerId, readable, text }: { draft: boolean; layerId: string | undefined; readable: ReadableTextState | null; text: TextContent | null | undefined }) {
   const actions = useCanvasActions();
-  const { end, setStrength, toggle } = useReadableText({ actions, draft, layerId, readable, runEdit: (edit) => inlineTextDraftAdmission(actions).runEdit(edit), text });
+  const { end, notNeeded, setStrength, toggle } = useReadableText({ actions, draft, layerId, readable, runEdit: (edit) => inlineTextDraftAdmission(actions).runEdit(edit), text });
   return (
     <div className="flex items-center gap-2">
       <Tooltip content={READABLE_TEXT_COPY.hint}>
@@ -2798,7 +2801,7 @@ function ReadableTextOption({ draft, layerId, readable, text }: { draft: boolean
         max={100}
         min={0}
         onValue={(value) => { setStrength(value); end(); }}
-        tooltip={readable.strength === 0 ? READABLE_TEXT_COPY.notNeeded : READABLE_TEXT_COPY.strengthLabel}
+        tooltip={notNeeded ? READABLE_TEXT_COPY.notNeeded : READABLE_TEXT_COPY.strengthLabel}
         value={readable.strength}
       /> : null}
     </div>
