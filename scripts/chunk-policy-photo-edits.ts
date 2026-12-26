@@ -92,6 +92,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-pressed-thing': ['src/ui/canvas/put-behind-lazy/thingInPicture.ts'],
   // Layer ▸ Add from Another Photo: its window, the host of its worker, and the fitting to a place, which Match Again runs too.
   'menu-rare-add-from-photo': [
+    'src/lib/photoNoise.ts',
     'src/ui/dialogs/add-from-photo-lazy/AddFromPhotoDialog.tsx',
     'src/ui/dialogs/add-from-photo-lazy/addThing.ts',
     'src/ui/dialogs/add-from-photo-lazy/drawPick.ts',
