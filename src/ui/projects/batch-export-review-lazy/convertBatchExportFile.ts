@@ -1,9 +1,12 @@
 import { decodeBlobToImageData, encodePixelsToBlob, exportMimeType, type EncodeOptions, type PixelBuffer } from '@/lib/export/exportFormats';
 import { MAX_IMAGE_DATA_DIMENSION } from '@/lib/dimensions';
 import { exportResizeDimensions } from '@/lib/export/exportOptions';
+import { readBlobAiMark } from '@/lib/export/blobAiMark';
+import { readFileAiMark } from '@/lib/export/fileAiMark';
 import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
 import { jpegFileWithXmpOrientation } from '@/lib/image/jpegXmpOrientation';
 import { inspectPlainPngBytes } from '@/lib/image/plainPng';
+import { aiMarkChoice } from '@/lib/layer/aiMark';
 import type { ProjectExportFence } from '@/lib/library/batchExport';
 import { BatchExportRefusal } from '@/lib/library/batchExportCopy';
 import { StorageFullError } from '@/lib/platform/storageFullCopy';
@@ -28,27 +31,29 @@ import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 
 async function decodeProjectPhoto(
   file: File, signature: Uint8Array, png: boolean, allowPngCopy: boolean,
-): Promise<{ pixels: PixelBuffer; copyOriginal?: true }> {
+): Promise<{ pixels: PixelBuffer; copyOriginal?: true; aiMade?: EncodeOptions['aiMade'] }> {
   let sourceBytes = null as Uint8Array | null;
   if (png) {
     const { canDecodePngWithoutColorConversion, decodePngPixels } = await import('@/lib/image/pngDecoder');
     sourceBytes = new Uint8Array(await file.arrayBuffer());
+    const aiMade = readFileAiMark(sourceBytes);
     if (canDecodePngWithoutColorConversion(sourceBytes)) {
       const pixels = await decodePngPixels(sourceBytes);
       // Only the structurally plain PNG allowlist rules out source text,
       // profiles, and unknown ancillary chunks in the copied file.
       if (allowPngCopy && inspectPlainPngBytes(sourceBytes, { maxBytes: file.size, maxDimension: MAX_IMAGE_DATA_DIMENSION })) {
-        return { pixels, copyOriginal: true };
+        return { pixels, copyOriginal: true, ...(aiMade ? { aiMade } : {}) };
       }
-      return { pixels };
+      return { pixels, ...(aiMade ? { aiMade } : {}) };
     }
   }
   if (signature[0] === 0xff && signature[1] === 0xd8 && signature[2] === 0xff) {
     // JPEG is opaque, so an sRGB canvas can normalize its profile without losing straight alpha.
     // Browsers apply only Exif orientation; an XMP-only one is carried over as Exif first.
+    const aiMade = await readBlobAiMark(file);
     const oriented = await jpegFileWithXmpOrientation(file);
     const { width, height, data } = await decodeBlobToImageData(oriented, { colorSpaceConversion: 'default' });
-    return { pixels: { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) } };
+    return { pixels: { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }, ...(aiMade ? { aiMade } : {}) };
   }
   // The browser handles profiles, higher sample depths and EXIF. Sources without a wide-gamut
   // profile keep the WebGL2 readback so RGB beneath alpha 0 stays intact; a non-sRGB profile
@@ -61,23 +66,29 @@ async function decodeProjectPhoto(
       premultiplyAlpha: 'none',
     });
   } catch (error) {
-    const { readLinkedLayeredFileComposite } = await import('@/lib/library/bulkIngest');
+    const [{ readLinkedLayeredFileComposite }, { readProjectFileAiMark }] = await Promise.all([
+      import('@/lib/library/bulkIngest'),
+      import('@/lib/library/projectFileAiMark'),
+    ]);
     const pixels = await readLinkedLayeredFileComposite(file);
     if (pixels === undefined) throw error;
     if (pixels === null) throw new BatchExportRefusal(COPY.linkedCompositeMissing);
-    return { pixels };
+    const aiMade = await readProjectFileAiMark(file);
+    return { pixels, ...(aiMade ? { aiMade } : {}) };
   }
   try {
     const { extractColorProfileFromBytes } = await import('@/lib/image/colorProfile');
-    const { summary } = extractColorProfileFromBytes(sourceBytes ?? new Uint8Array(await file.arrayBuffer()));
+    const bytes = sourceBytes ?? new Uint8Array(await file.arrayBuffer());
+    const aiMade = readFileAiMark(bytes);
+    const { summary } = extractColorProfileFromBytes(bytes);
     // Only an embedded non-sRGB profile (Display P3, Adobe RGB, ...) needs the sRGB surface. Every other
     // source, including the sRGB-tagged PNGs the editor exports, keeps the exact straight-alpha readback.
     if (summary.source !== 'embedded' || /\bsRGB\b/i.test(summary.name)) {
       const { readExportBitmapPixels } = await import('@/engine/readExportBitmapPixels');
-      return { pixels: readExportBitmapPixels(bitmap) };
+      return { pixels: readExportBitmapPixels(bitmap), ...(aiMade ? { aiMade } : {}) };
     }
     const { readSrgbExportBitmapPixels } = await import('@/lib/image/readSrgbExportBitmapPixels');
-    return { pixels: readSrgbExportBitmapPixels(bitmap) };
+    return { pixels: readSrgbExportBitmapPixels(bitmap), ...(aiMade ? { aiMade } : {}) };
   } finally {
     bitmap.close();
   }
@@ -201,6 +212,7 @@ export async function exportConfiguredProjectPhotoDetailed(
       };
     }
     pixels = decoded.pixels;
+    if (aiMarkChoice.getState().on && decoded.aiMade) aiMade = decoded.aiMade;
   }
 
   if (!pixels || !await current()) return null;

@@ -32,7 +32,7 @@ import { methodWorkerCount, prepareMethodSetPhoto, shareMethodSegmenters, SHARED
 import { shareObjectModels } from './sharedObjectModel';
 import { runOrderedMethodBatch } from './methodBatch';
 import { learnRecurringCatalogueCaptions } from './methodRecurringCaptions';
-import { readRegularMethodFile as readOriginal } from './methodFileIO';
+import { editableBeside, readRegularMethodFile as readOriginal } from './methodFileIO';
 import { assertNewBrandMarkSavePath, readBrandMarkFile, savableBrandMarkSetIssue, writeBrandMarkFile } from './methodBrandMarkFile';
 import { legacyMethodExceptionReport, methodExceptionReport } from './report';
 import type { RunRoleProgramFilesResult } from './roleProgramCatalogue';
@@ -355,7 +355,7 @@ async function readMethodJournal(
     const number = entries.get(source)!;
     const accepted = photoOutputBase(source, number, false);
     const review = photoOutputBase(source, number, true);
-    const expected = (base: string) => [base + '-result.png', base + '-result.gimpshop'];
+    const expected = (base: string) => { const png = base + '-result.png'; return [png, editableBeside(png, row.outputs)?.path ?? png]; };
     const allowed = row.status === 'written' ? expected(accepted) : [...expected(review), ...expected(accepted)];
     if ((row.status === 'written' && (row.outputs.length !== 2 || row.originalUnchanged !== true || !original))
       || (!original && row.outputs.length > 0)) throw resumeMismatch('Invalid journal output', source);

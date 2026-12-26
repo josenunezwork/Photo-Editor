@@ -39,17 +39,31 @@ describe('Match Color', () => {
     expect(furthest(matched(photo, photo), photo)).toBeLessThanOrEqual(4);
   });
 
-  it('gives a flat color the color of the reference', () => {
-    const reference = makeImage(16, 16, () => [200, 120, 60, 255]);
-    const seen = matched(makeImage(16, 16, () => [100, 100, 100, 255]), reference);
-    for (const channel of [0, 1, 2]) expect(Math.abs(mean(seen, channel) - mean(reference, channel))).toBeLessThanOrEqual(6);
+  it('shifts a neutral scene gently toward a warm reference mood without extreme clipping', () => {
+    const target = makeImage(24, 24, (x, y) => {
+      const v = 90 + ((x + y) % 60);
+      return [v, v, v, 255];
+    });
+    const warm = makeImage(24, 24, (x, y) => [170 + (x % 40), 120 + (y % 30), 70 + (x % 20), 255]);
+    const seen = matched(target, warm);
+    // Warm shift: red rises above blue, while staying bounded (no channel clipping).
+    expect(mean(seen, 0) - mean(seen, 2)).toBeGreaterThan(8);
+    expect(mean(seen, 0) - mean(seen, 2)).toBeLessThan(60);
   });
 
-  it('takes the contrast of the reference', () => {
-    const flat = makeImage(32, 32, (x) => { const v = 110 + (x % 4); return [v, v, v, 255]; });
-    const strong = makeImage(32, 32, (x) => { const v = (x * 8) % 256; return [v, v, v, 255]; });
-    const seen = matched(flat, strong);
-    expect(seen.data[12]! - seen.data[0]!).toBeGreaterThan((flat.data[12]! - flat.data[0]!) * 4);
+  it('keeps a white studio ground white and skin warm even against a dark or cool reference', () => {
+    // Upper half is pure white ground; lower half has warm skin pixels.
+    const target = makeImage(32, 32, (x, y) => (y < 16 ? [255, 255, 255, 255] : [204 + (x % 9), 152 + (y % 7), 126 + (x % 5), 255]));
+    const darkCool = makeImage(32, 32, (x, y) => [18 + (x % 20), 28 + (y % 25), 58 + (x % 35), 255]);
+    const seen = matched(target, darkCool);
+    // White ground pixel at (4, 4) stays white.
+    expect(seen.data[(4 * 32 + 4) * 4]).toBeGreaterThanOrEqual(252);
+    expect(seen.data[(4 * 32 + 4) * 4 + 1]).toBeGreaterThanOrEqual(252);
+    expect(seen.data[(4 * 32 + 4) * 4 + 2]).toBeGreaterThanOrEqual(252);
+    // Skin pixel at (16, 24) stays warm (R > G > B), never turning blue-grey.
+    const s = (24 * 32 + 16) * 4;
+    expect(seen.data[s]!).toBeGreaterThan(seen.data[s + 1]! + 25);
+    expect(seen.data[s + 1]!).toBeGreaterThan(seen.data[s + 2]! + 10);
   });
 
   it('does not count what is see-through', () => {

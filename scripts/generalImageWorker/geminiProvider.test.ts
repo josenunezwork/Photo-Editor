@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_LIMITS, GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
@@ -486,11 +487,11 @@ describe('Gemini planner routing', () => {
   });
   it.each([
     ['gemini-4-carbon', '2027-03-10T00:00:00Z', true, null],
-    ['gemini-4-carbon', '2027-03-31T12:00:00Z', true, 'gemini-4-carbon prices need a check before 2027-04-01 (1 day left). From that date the engine does not call it. Update GIMPshop Web, or choose another Gemini model.'],
-    ['gemini-4-carbon', '2027-04-02T12:00:00Z', false, 'gemini-4-carbon has no checked price for today, so the engine does not call it. Update GIMPshop Web, or choose another Gemini model.'],
+    ['gemini-4-carbon', '2027-03-31T12:00:00Z', true, `gemini-4-carbon prices need a check before 2027-04-01 (1 day left). From that date the engine does not call it. Update ${APP_SHORT_NAME}, or choose another Gemini model.`],
+    ['gemini-4-carbon', '2027-04-02T12:00:00Z', false, `gemini-4-carbon has no checked price for today, so the engine does not call it. Update ${APP_SHORT_NAME}, or choose another Gemini model.`],
     ['gemini-3.8-flash', '2027-03-10T00:00:00Z', true, null],
-    ['gemini-3.8-flash', '2027-03-31T12:00:00Z', true, 'gemini-3.8-flash prices need a check before 2027-04-01 (1 day left). From that date the engine does not call it. Update GIMPshop Web, or choose another Gemini model.'],
-    ['gemini-3.8-flash', '2027-04-02T12:00:00Z', false, 'gemini-3.8-flash has no checked price for today, so the engine does not call it. Update GIMPshop Web, or choose another Gemini model.'],
+    ['gemini-3.8-flash', '2027-03-31T12:00:00Z', true, `gemini-3.8-flash prices need a check before 2027-04-01 (1 day left). From that date the engine does not call it. Update ${APP_SHORT_NAME}, or choose another Gemini model.`],
+    ['gemini-3.8-flash', '2027-04-02T12:00:00Z', false, `gemini-3.8-flash has no checked price for today, so the engine does not call it. Update ${APP_SHORT_NAME}, or choose another Gemini model.`],
   ])('holds %s to its review date at %s', (model, date, ready, notice) => {
     const every = { model, repairModel: model, criticModel: model, expertCriticModel: model }, now = Date.parse(date);
     expect(geminiPlannerPricingReady(every, now)).toBe(ready);

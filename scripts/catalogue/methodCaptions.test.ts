@@ -168,7 +168,7 @@ describe('methodLogoRelease', () => {
     const result = await executeMethodWork({ ...input, ...{ catalogueRelease: true } });
     expect(result.status).toBe('checks-passed');
     expect(result.outputs.find(o => o.name === 'result.png')?.bytes).toEqual(control.outputs.find(o => o.name === 'result.png')?.bytes);
-    const project = unzipSync(result.outputs.find(o => o.name === 'result.gimpshop')!.bytes);
+    const project = unzipSync(result.outputs.find(o => o.name === 'result.gates')!.bytes);
     expect(JSON.parse(new TextDecoder().decode(project['method.json']!)).artifact.logos.policy).toBe('keep');
     expect(result.receipt).toMatchObject({ catalogueLogo: { status: 'kept-no-mark', refusal: 'logo-uncertain' } });
   });
@@ -303,7 +303,7 @@ describe('methodLogoRelease', () => {
     for (const [call] of prepare.mock.calls) expect(call.bytes).toBe(input.bytes);
     expect(result.status).toBe('checks-passed');
     expect(result.receipt).toMatchObject({ catalogueLogo: { status: 'kept-no-mark', refusal: 'logo-uncertain' } });
-    const project = unzipSync(result.outputs.find(o => o.name === 'result.gimpshop')!.bytes);
+    const project = unzipSync(result.outputs.find(o => o.name === 'result.gates')!.bytes);
     const effective = JSON.parse(new TextDecoder().decode(project['method.json']!));
     expect(effective.name).toBe(captionMethod.name);
     expect(effective.artifact.logos.policy).toBe('keep');
