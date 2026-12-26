@@ -8,7 +8,7 @@ import { ScreenshotFrame } from '@/ui/icons/glyphs/place';
 
 import { NEXT_STEPS_STRIP_PLACEMENT_CLASS, PHOTO_BAR_SURFACE_CLASS } from './canvasCornerSeats';
 
-export const SCREENSHOT_OFFER_LABEL = 'Make it Presentable';
+export const SCREENSHOT_OFFER_LABEL = 'Make It Presentable';
 export const SCREENSHOT_OFFER_RATIONALE = 'Adds a calm background, round corners and a soft shadow.';
 
 /** True while a freshly opened or pasted single-layer raster document clearly looks like a screenshot. */

@@ -51,7 +51,7 @@ It needs a photo with one visible layer. For all photos of a project at once, se
 
 ## Make a screenshot presentable
 
-Paste or open a screenshot and press **Make it Presentable** (or **Image ▸ Screenshot…**) to trim empty borders, add a calm background, rounded corners, shadow, and a neutral frame, then press **Copy as Picture** — the look stays ready for the next screenshot. Add numbered steps with **Layer ▸ Add Badge…** and arrows with the **Shape** tool (`U`).
+Paste or open a screenshot and press **Make It Presentable** (or **Image ▸ Screenshot…**) to trim empty borders, add a calm background, rounded corners, shadow, and a neutral frame, then press **Copy as Picture** — the look stays ready for the next screenshot. Add numbered steps with **Layer ▸ Add Badge…** and arrows with the **Shape** tool (`U`).
 
 ## Put a price or a headline on a photo
 
