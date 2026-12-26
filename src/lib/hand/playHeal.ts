@@ -1,9 +1,9 @@
 import { healAlong } from '@/tools/paint/healAlong';
-import { REACH } from './feel';
+import { feelFor, LEAST_SURE, REACH } from './feel';
 import { cutOut, type HandPatch } from './patch';
 import { rounded, type HandAnswer, type HandTask } from './play';
 import { coverAlong, coverInside, curveThrough, rectAround, type HandCover } from './shape';
-import { snapToLine, snapToSpot, type HandPhoto, type HandPoint } from './snapPath';
+import { snapToSpot, type HandPhoto, type HandPoint } from './snapPath';
 import { OUTSIDE, strokeCover } from './strokeCover';
 
 /** The least of the surroundings the fill looks for its texture in. */
@@ -101,11 +101,11 @@ export async function playHeal(task: HandTask): Promise<HandAnswer> {
     const fine = Math.max(1, scale), center = found ?? at, cover = found ? coverOfSpot(photo, found, fine) : coverAlong([center], size, 2 * fine, photo), patch = cover && await fillUnder(task, cover);
     return { say: patch ? 'Healed the spot.' : NOTHING, patch, path: [center], numbers: { moved: rounded(Math.hypot(center.x - at.x, center.y - at.y) / scale, 1), width: rounded((cover?.rect.w ?? 0) / scale, 1) } };
   }
-  const way = stroke.corners ? path : curveThrough(path, false, 4), patch = await healLine(task, way, Math.max(4, size > 0 ? size / 2 : RING * scale));
-  if (patch) {
-    const line = snapToLine(photo, way, { reach: Math.round(REACH * scale) }), width = [...line.widths].sort((a, b) => a - b)[line.widths.length >> 1] ?? 0;
-    return { say: 'Healed the line under the path and left what lies beside it.', patch, path: line.points, numbers: { width: rounded(width / scale, 1) } };
-  }
+  // The points of a program lie beside the line as often as on it: the line itself is found first, then healed closely.
+  const felt = feelFor(photo, { hold: 'line', area: false, path, corners: stroke.corners }, scale), found = felt.sure >= LEAST_SURE, fine = Math.max(1, scale);
+  const way = found ? felt.line : stroke.corners ? path : curveThrough(path, false, 4);
+  const patch = await healLine(task, way, found ? felt.wide / 2 + 4 * fine : Math.max(4, size > 0 ? size / 2 : RING * scale));
+  if (patch) return { say: 'Healed the line under the path and left what lies beside it.', patch, path: way, numbers: { width: rounded(felt.wide / scale, 1), moved: rounded(felt.moved / scale, 1), sure: rounded(felt.sure) } };
   if (!(size > 0)) return { say: 'No thin line lies along that path. Move the points onto it, or give "size" to heal the whole strip.', patch: null, path: way };
   const cover = coverAlong(way, size, 3, photo), strip = cover && await fillUnder(task, cover);
   return { say: strip ? 'No thin line was found, so the whole strip was filled from its surroundings.' : NOTHING, patch: strip, path: way };
