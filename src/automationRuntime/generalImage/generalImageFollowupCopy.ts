@@ -19,4 +19,7 @@ export const GENERAL_IMAGE_FOLLOWUP_COPY = {
   closed: 'The photo changed; open a new request to continue.',
   frameAreaMoved: 'Start a new request with an area marked on the reframed photo.',
   kept: 'Kept. You can keep refining this photo.',
+  stopped: 'Stopped.',
+  /** `why`: what the run that gave no picture says of itself. */
+  noNewPicture: (why: string) => `${why} Your earlier picture is still here.`,
 } as const;

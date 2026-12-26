@@ -3456,8 +3456,6 @@ describe('measured paid removal before review', () => {
       const centerOffset = (30 * size.width + 30) * 4;
       const current = (raster: Raster) => raster.data[centerOffset];
       const paidPatchCache = createPaidPatchCache();
-      const renderCache = createLayerRenderCache();
-      const cacheWrites = vi.fn(renderCache.set);
       const epoch = new AbortController();
       let peopleChecked = false;
       const preSpend = vi.fn(() => mode !== 'needs clean source');
@@ -3470,7 +3468,7 @@ describe('measured paid removal before review', () => {
         ] }, atlas, pace: 'until-complete',
         sharePreviews: true, imageServicesAllowed: mode !== 'paid disabled', steerEpoch: 0,
         writePermissionMask: { alpha: permission, size },
-        signal: epoch.signal, isSteerEpochCurrent: () => true, groundQuery: okGroundQuery, paidPatchCache, cache: { get: renderCache.get, set: cacheWrites },
+        signal: epoch.signal, isSteerEpochCurrent: () => true, groundQuery: okGroundQuery, paidPatchCache, cache: createLayerRenderCache(),
         checkPaidPatchPeople: async () => {
           peopleChecked = true;
           return mode !== 'no person proof';
@@ -3547,10 +3545,11 @@ describe('measured paid removal before review', () => {
         },
       };
       const outcome = await runLayerProgramFlow(flowInput);
-      // Selection is at $0 (no visual rank): a paid draft that redraws a nameplate is rejected on its landmark, and the
-      // review-split rank disagreement no longer exists, so the cleaner paid draft wins there.
+      // Selection is at $0 (no visual rank): a paid draft that redraws a nameplate loses on its landmark and is shown
+      // with that doubt, and the review-split rank disagreement no longer exists, so the cleaner paid draft wins there.
       const wins = mode === 'rescue' || mode === 'review split' || mode === 'query fence' || mode === 'paint out' || mode === 'hide' || mode === 'competed rescue';
-      const triesPaid = wins || mode === 'redrawn plaque' || mode === 'invented detail';
+      const doubted = mode === 'redrawn plaque' || mode === 'invented detail';
+      const triesPaid = wins || doubted;
       expect(events.filter(event => event === 'paid candidate'), JSON.stringify({
         events, status: outcome.status, reason: 'reason' in outcome ? outcome.reason : null,
         attempts: outcome.program?.attempts,
@@ -3587,7 +3586,12 @@ describe('measured paid removal before review', () => {
         expect(drafts[0]!.data[(26 * 64 + 26) * 4]).toBe(original.data[(26 * 64 + 26) * 4]);
       }
       if (!('execution' in outcome) || !outcome.execution) throw new Error('Expected a keepable draft.');
-      expect(current(outcome.execution.raster)).toBe(wins || mode === 'clean local' || mode === 'clean runner-up' ? 135 : 65);
+      expect(current(outcome.execution.raster)).toBe(mode === 'invented detail' ? 12 : wins || doubted || mode === 'clean local' || mode === 'clean runner-up' ? 135 : 65);
+      if (doubted) {
+        // The free draft came first and stays a draft of its own; the paid one is told with what the comparison held against it.
+        expect(current(drafts[0]!)).toBe(65);
+        expect('verdict' in outcome && outcome.verdict?.doubts[0]?.note).toMatch(mode === 'invented detail' ? /^Something new .+ Look closely\.$/u : /^Small details .+ Look closely\.$/u);
+      }
       if (wins) expect(computeRasterMeanAbsError(outcome.execution.raster, clean)).toBeLessThan(computeRasterMeanAbsError(drafts[0]!, clean));
       if (mode === 'rescue') {
         // The local draft's step, then the same draft shown once while the paid call runs (paidWaitDraft); the paid
@@ -3662,12 +3666,6 @@ describe('measured paid removal before review', () => {
           expect(writes).toBeGreaterThan(0);
           expect(outside).toBe(0);
         }
-      }
-      if (mode === 'redrawn plaque') expect(outcome.execution.raster.data[(36 * 64 + 44) * 4]).toBe(32);
-      if (mode === 'invented detail') {
-        expect(drafts.every(draft => current(draft) === 65)).toBe(true);
-        expect(cacheWrites.mock.calls.some(([, hash]) => hash.includes('generative'))).toBe(false);
-        expect(outcome.execution).toBe(firstExecution);
       }
     },
   );

@@ -1,11 +1,12 @@
 import { dilateSquare } from '@/lib/automation/generalImage/criticCoverageKernel';
-import { assertSourceFrame } from './paidCarrierFrameCheck';
+import { assertSourceFrame, isBlankReply } from './paidCarrierFrameCheck';
 import { measureGenerativeHallucination } from '@/lib/automation/generalImage/generativeHallucination';
 import { auditHardwareInventory } from '@/lib/automation/generalImage/throughInkHardware';
 import type { Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 import { computePhotoPhysicsProfile, type PhotoPhysicsProfile } from '@/lib/automation/generalImage/photoPhysicsProfile';
 import { alignCandidateToSourceOutsideMask, compositeWithInwardMaskLock, detectBoundarySpillDiscontinuity, inwardFeatherWeights, REGISTRATION_MAX_TEXTURED_RESIDUAL, verifyCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
+import { PAID_RESULT_DOUBT_MEASUREMENT, paidResultDoubtBit, type PaidResultDoubtKind } from '@/lib/automation/generalImage/paidResultDoubt';
 import { screenedPoissonBlend, type SeamRefinement } from '@/lib/automation/generalImage/screenedPoissonBlend';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import type { GeneralImageInspectionRect } from '@/lib/automation/generalImage/types';
@@ -46,12 +47,12 @@ function taskRegionsFit(regions: GeminiTaskRegions, width: number, height: numbe
 
 const MAX_MEASUREMENTS = 32;
 /**
- * Measurements a capped record always keeps when present: the oracle-region provenance and the gate's verdict and strong
- * tier. Base, frame-mapping, drift and detail keys alone reach about 30 on real calls, so an end slice dropped every
- * collateral_* metric. The smear lens's collateral_s_smear and collateral_g_edge_shift are reserved too, so a new key is
- * never silently cut.
+ * Measurements a capped record always keeps when present: what the checks doubt, the oracle-region provenance and the
+ * gate's verdict and strong tier. Base, frame-mapping, drift and detail keys alone reach about 30 on real calls, so an
+ * end slice dropped every collateral_* metric. The smear lens's collateral_s_smear and collateral_g_edge_shift are
+ * reserved too, so a new key is never silently cut.
  */
-const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze(['hardMaskTight', 'taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'collateral_s_smear', 'collateral_g_edge_shift', 'pasteZoneTooComplex', 'followedShadowPixels', 'followedShadowStop', 'followedShadowDropped', 'followedShadowOff', 'registrationShiftX', 'registrationShiftY', 'registrationScale', 'registrationScaleX', 'registrationScaleY', 'carrierRegistrationChecked', 'boundarySpillChecked', 'outsideFeatherMaxDelta', 'providerImageBytes', 'providerPayloadBytes', 'cropWidth', 'cropHeight', 'carrierSourceX', 'carrierSourceY', 'hallucinationChecksRun', 'isolatedEdgeComponents', 'seamBlendDrivenSamples', 'seamBlendContourApplied', 'grainAppliedSigma']);
+const RESERVED_MEASUREMENTS: readonly string[] = Object.freeze([PAID_RESULT_DOUBT_MEASUREMENT, 'hardMaskTight', 'taskRegionsOracle', 'taskRegionsMismatch', 'collateralFlagged', 'collateralGateSkipped', 'collateralAllowedRegionsOnly', 'collateral_d_meanshift_max', 'collateral_a_task_comparea', 'collateral_c_halo_dL_max', 'collateral_s_smear', 'collateral_g_edge_shift', 'pasteZoneTooComplex', 'followedShadowPixels', 'followedShadowStop', 'followedShadowDropped', 'followedShadowOff', 'registrationShiftX', 'registrationShiftY', 'registrationScale', 'registrationScaleX', 'registrationScaleY', 'carrierRegistrationChecked', 'boundarySpillChecked', 'outsideFeatherMaxDelta', 'providerImageBytes', 'providerPayloadBytes', 'cropWidth', 'cropHeight', 'carrierSourceX', 'carrierSourceY', 'hallucinationChecksRun', 'isolatedEdgeComponents', 'seamBlendDrivenSamples', 'seamBlendContourApplied', 'grainAppliedSigma']);
 
 /** At most `max` measurements in their original order: the reserved keys present, then the others first come first kept. */
 export function capPaidCarrierMeasurements(measurements: Readonly<Record<string, number>>, max = MAX_MEASUREMENTS): Record<string, number> {
@@ -107,6 +108,12 @@ export interface PaidCarrierComposition {
   readonly follow?: Uint8Array | null;
   /** Follows lifted shadows although `FOLLOW_LIFTED_SHADOWS` is off; only the tests of following pass it. */
   readonly followShadows?: boolean;
+  /**
+   * The caller shows a doubted picture beside what the check found (`paidResultDoubt.ts`): a check that finds the picture
+   * out of place, off in tone, or changed where it should not be, reports it in the measurements and composes on. An empty
+   * or broken reply is refused all the same. Off, every one of these checks refuses the picture, charged or not.
+   */
+  readonly showDoubts?: boolean;
   /**
    * Development diagnostics only: filled with every regional check's measurement and, on a refusal, the refused check's
    * name, so a rejection can be read without the error text. Never read back by the composition.
@@ -730,12 +737,13 @@ export function composePaidCarrierResult(input: PaidCarrierComposition): PaidCar
   // an extra, so it never costs the person a result. Composing wipes the reply, so the second try needs its own copy.
   const frame = input.frame.slice(), shadow = { followed: false };
   try {
-    return composeOnce(input, shadow);
+    // A followed shadow is dropped before any check becomes a doubt.
+    return composeOnce({ ...input, showDoubts: false }, shadow);
   } catch (error) {
-    if (!shadow.followed || !(error instanceof ImageServiceFailure)) throw error;
+    if (!(shadow.followed || input.showDoubts) || !(error instanceof ImageServiceFailure)) throw error;
     if (input.checkTrace) delete input.checkTrace.rejectedCheck;
     const plain = composeOnce({ ...input, frame, follow: null });
-    return { ...plain, measurements: { ...plain.measurements, followedShadowDropped: 1, followedShadowStop: FOLLOW_STOP.refusedLater } };
+    return shadow.followed ? { ...plain, measurements: { ...plain.measurements, followedShadowDropped: 1, followedShadowStop: FOLLOW_STOP.refusedLater } } : plain;
   } finally {
     frame.fill(0);
   }
@@ -763,6 +771,14 @@ function composeOnce(input: PaidCarrierComposition, followState?: { followed: bo
   let guarded: ReturnType<typeof guardGenerativeDetail>;
   let output: Uint8Array;
   const lockMeasurements: Record<string, number> = {};
+  let doubts = 0;
+  // A blank reply is no picture to show: the checks refuse it as they do for a caller that shows no doubts.
+  const showDoubts = input.showDoubts === true && !isBlankReply(frame, target.source, target.mask, target.width * target.height);
+  /** What a check found wrong with a whole, readable picture: told beside it when the caller shows doubts, else a refusal. */
+  const doubt = (kind: PaidResultDoubtKind, failure: ImageServiceFailure): void => {
+    if (!showDoubts) throw failure;
+    doubts |= paidResultDoubtBit(kind);
+  };
   try {
     const registrationRef = input.registrationReference ?? target.source;
     // Register pure global translation/scale before drift calibration and the strict alignment check (ADR 0163: never warps).
@@ -831,9 +847,12 @@ function composeOnce(input: PaidCarrierComposition, followState?: { followed: bo
     if (input.regionalPatch && (drift.measurements.driftSkipCode === DRIFT_SKIP_CODE.uniformBoundaryRefused
       || drift.measurements.driftDeltaEOutsideAfter > 6)) {
       if (trace) trace.rejectedCheck = 'drift';
-      throw misaligned('drift', {
+      doubt('tone', misaligned('drift', {
         driftSkipCode: drift.measurements.driftSkipCode, driftDeltaEOutsideAfter: drift.measurements.driftDeltaEOutsideAfter, limit: 6,
-      }, 'The result could not match the surrounding tone.');
+      }, 'The result could not match the surrounding tone.'));
+    } else if (showDoubts && drift.measurements.driftSkipCode === DRIFT_SKIP_CODE.uniformBoundaryRefused) {
+      // Elsewhere the worker's answer refuses this one (service.ts), unless it comes with its doubt.
+      doubts |= paidResultDoubtBit('tone');
     }
     // After a spatially witnessed regional correction, the boundary check may refuse but cannot apply another shift.
     const registration = target.mask !== null
@@ -843,9 +862,9 @@ function composeOnce(input: PaidCarrierComposition, followState?: { followed: bo
     if (trace) Object.assign(trace, { alignOk: Number(registration.ok), alignShiftX: registration.shiftX, alignShiftY: registration.shiftY, alignFlatBand: Number(registration.flatBand), alignBandMeanResidual: registration.bandMeanResidual, alignTexturedMeanResidual: registration.texturedMeanResidual });
     if (!registration.ok) {
       if (trace) trace.rejectedCheck = 'alignment-outside-mask';
-      throw misaligned('alignment-outside-mask', {
+      doubt('out-of-place', misaligned('alignment-outside-mask', {
         bandMeanResidual: registration.bandMeanResidual, texturedMeanResidual: registration.texturedMeanResidual, flatBand: Number(registration.flatBand),
-      }, registration.message ?? PIXEL_LOCK_COPY.misalignedCandidate);
+      }, registration.message ?? PIXEL_LOCK_COPY.misalignedCandidate));
     }
     // Also reject when the full clean exterior (d >= 3 across the active frame/window) still exceeds the
     // textured residual tolerance after bounded global registration (catches rotation/zoom near window edges).
@@ -857,9 +876,9 @@ function composeOnce(input: PaidCarrierComposition, followState?: { followed: bo
       && appliedGlobal.lossAfter > REGISTRATION_MAX_TEXTURED_RESIDUAL
     ) {
       if (trace) trace.rejectedCheck = 'textured-residual';
-      throw misaligned('textured-residual', {
+      doubt('out-of-place', misaligned('textured-residual', {
         lossAfter: appliedGlobal.lossAfter, anchorCount: appliedGlobal.anchorCount, limit: REGISTRATION_MAX_TEXTURED_RESIDUAL,
-      });
+      }));
     }
     alignedPixels = registration.reRegistered ? registration.pixels : null;
     if (input.regionalPatch && target.mask !== null) {
@@ -867,7 +886,7 @@ function composeOnce(input: PaidCarrierComposition, followState?: { followed: bo
       lockMeasurements.registrationExteriorResidual = residual;
       if (trace) trace.exteriorResidual = residual;
       if (residual > 10 && trace) trace.rejectedCheck = 'exterior-residual';
-      if (residual > 10) throw misaligned('exterior-residual', { residual, limit: 10 });
+      if (residual > 10) doubt('out-of-place', misaligned('exterior-residual', { residual, limit: 10 }));
     }
 
     if (appliedGlobal?.reRegistered || registration.reRegistered) {
@@ -1003,7 +1022,7 @@ function composeOnce(input: PaidCarrierComposition, followState?: { followed: bo
       lockMeasurements.boundarySpillChecked = 1;
       if (spill.rejected) {
         if (trace) trace.rejectedCheck = 'boundary-spill';
-        throw new ImageServiceFailure('invalid', 'sent', spill.message ?? 'Candidate spilled across the locked region boundary.', undefined, 'boundary-spill-rejected');
+        doubt('edge', new ImageServiceFailure('invalid', 'sent', spill.message ?? 'Candidate spilled across the locked region boundary.', undefined, 'boundary-spill-rejected'));
       }
       // Run exterior-ring spectral grain after the single inward feather with `inwardFeatherPx: 0` so feathering
       // neither re-blends erased pigment nor variance-damps boundary grain along thin masks.
@@ -1033,14 +1052,15 @@ function composeOnce(input: PaidCarrierComposition, followState?: { followed: bo
         if (trace) trace.isolatedEdgeComponents = report.isolatedEdgeComponents;
         if (report.hallucinationFlagged) {
           if (trace) trace.rejectedCheck = 'hallucination';
-          throw new ImageServiceFailure('invalid', 'sent', 'The result adds unsupported detail in the marked area.', undefined, 'protected-product-check-failed');
+          doubt('something-new', new ImageServiceFailure('invalid', 'sent', 'The result adds unsupported detail in the marked area.', undefined, 'protected-product-check-failed'));
         }
         try {
           Object.assign(lockMeasurements, refuseChangedHardware(target.source, locked.pixels, lockMask, width, height,
             { frame: source, frameWidth: input.width, frameHeight: input.height, focus, core: softZone?.core ?? null }));
         } catch (error) {
           if (trace) trace.rejectedCheck = 'hardware-inventory';
-          throw error;
+          if (!(error instanceof ImageServiceFailure)) throw error;
+          doubt(/\binvented=/u.test(error.message) ? 'something-new' : 'details', error);
         }
         // A neighbouring object inside the zone (a bowl beside the watch) must survive the removal: its own colour, where
         // the zone cuts it, must not be repainted as the surround. Runs only where the zone holds such a region;
@@ -1052,7 +1072,7 @@ function composeOnce(input: PaidCarrierComposition, followState?: { followed: bo
           if (objects.erased > 0) {
             const worst = objects.regions.find(region => region.erased)!;
             if (trace) trace.rejectedCheck = COLLATERAL_OBJECT_ERASED;
-            throw new ImageServiceFailure('invalid', 'sent', `The result erased a neighbouring object in the marked area. [check ${COLLATERAL_OBJECT_ERASED}: erased=${objects.erased}, kind=${worst.kind}, lostPixels=${worst.lostPixels}, lostShare=${Math.round(worst.lostShare * 100) / 100}]`, undefined, 'overlay-structure-changed');
+            doubt('neighbour-gone', new ImageServiceFailure('invalid', 'sent', `The result erased a neighbouring object in the marked area. [check ${COLLATERAL_OBJECT_ERASED}: erased=${objects.erased}, kind=${worst.kind}, lostPixels=${worst.lostPixels}, lostShare=${Math.round(worst.lostShare * 100) / 100}]`, undefined, 'overlay-structure-changed'));
           }
         }
       }
@@ -1085,8 +1105,8 @@ function composeOnce(input: PaidCarrierComposition, followState?: { followed: bo
   }
   if (input.regionalPatch && gate?.flagged) {
     if (input.checkTrace) input.checkTrace.rejectedCheck = 'collateral-gate';
-    throw new ImageServiceFailure('invalid', 'sent', 'The result changed details outside the target.', undefined, 'protected-product-check-failed');
+    doubt('surround', new ImageServiceFailure('invalid', 'sent', 'The result changed details outside the target.', undefined, 'protected-product-check-failed'));
   }
   const facts = [guarded.fact, gate ? collateralGateFact(gate) : ''].filter(Boolean).join(' ');
-  return { pixels: output, measurements: { ...drift.measurements, ...lockMeasurements, ...restored.measurements, ...guarded.measurements, ...regionMeasurement, ...gateMeasurement }, facts, gate };
+  return { pixels: output, measurements: { ...drift.measurements, ...lockMeasurements, ...restored.measurements, ...guarded.measurements, ...regionMeasurement, ...gateMeasurement, ...(doubts ? { [PAID_RESULT_DOUBT_MEASUREMENT]: doubts } : {}) }, facts, gate };
 }
