@@ -450,13 +450,12 @@ button .energy-mark g path {
     display: none;
   }
 
+  /* No flight; keep the 1 ms landing animation so AskPanelRail receives animationstart/end immediately without moving. */
   .energy-landing {
     --energy-landing-scale: 1;
-    animation: none;
-    opacity: 0;
+    animation-delay: 0ms;
   }
 
-  /* No flight; reduced motion keeps the History button still. */
   .energy-drain {
     display: none;
   }

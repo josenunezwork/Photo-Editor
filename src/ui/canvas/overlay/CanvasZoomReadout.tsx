@@ -11,35 +11,29 @@ export const CanvasZoomReadout = memo(function CanvasZoomReadout({
 }: {
   controllerRef: { current: ((zoom: number) => void) | null };
 }) {
-  const [zoomReadout, setZoomReadout] = useState<number | null>(null);
+  const [visible, setVisible] = useState(false);
   const timeoutRef = useRef<number | null>(null);
-  const lastZoomRef = useRef<number>(1);
-  if (zoomReadout !== null) lastZoomRef.current = zoomReadout;
 
-  const { mounted, leaving } = usePresence(zoomReadout !== null, MOTION_MS.exit);
+  const { mounted, leaving } = usePresence(visible, MOTION_MS.exit);
   const [entered, setEntered] = useState(false);
   useEffect(() => {
-    if (!mounted) {
+    if (!mounted || motionStill()) {
       setEntered(false);
-      return undefined;
-    }
-    if (motionStill()) {
-      setEntered(true);
       return undefined;
     }
     const frame = window.requestAnimationFrame(() => setEntered(true));
     return () => window.cancelAnimationFrame(frame);
   }, [mounted]);
   // Follow live viewport.zoom while shown so this pill agrees with the bottom zoom bar and status bar during a glide.
-  const liveZoom = useEditorStore((state) => (mounted ? state.viewport.zoom : null));
+  const liveZoom = useEditorStore((state) => (mounted ? state.viewport.zoom : 1));
 
   useLayoutEffect(() => {
-    controllerRef.current = (zoom: number) => {
-      setZoomReadout(zoom);
+    controllerRef.current = () => {
+      setVisible(true);
       if (timeoutRef.current !== null) {
         window.clearTimeout(timeoutRef.current);
       }
-      timeoutRef.current = window.setTimeout(() => setZoomReadout(null), 700);
+      timeoutRef.current = window.setTimeout(() => setVisible(false), 700);
     };
 
     return () => {
@@ -61,7 +55,7 @@ export const CanvasZoomReadout = memo(function CanvasZoomReadout({
   return (
     <PhotoPlate
       className={`absolute left-1/2 top-9 z-[12] -translate-x-1/2 transition-opacity duration-[var(--mo-exit)] motion-reduce:transition-none ${shown ? 'opacity-100 ease-out' : 'opacity-0 ease-in'}`}
-      text={formatZoomPercent(liveZoom ?? lastZoomRef.current) + '%'}
+      text={formatZoomPercent(liveZoom) + '%'}
     />
   );
 });
