@@ -383,7 +383,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
         <Popover.Content
           align="end"
           aria-label={cropActionStripCopy.more}
-          className="z-dialog flex w-[212px] flex-col gap-2 rounded-floating border border-hairline bg-elevated p-2.5 text-[12px] text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
+          className="z-dialog flex max-h-[var(--radix-popover-content-available-height)] w-[212px] max-w-[calc(100vw-16px)] flex-col gap-2 overflow-y-auto overscroll-contain rounded-floating border border-hairline bg-elevated p-2.5 text-[12px] text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
           collisionPadding={8}
           sideOffset={8}
         >

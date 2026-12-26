@@ -340,12 +340,9 @@ export function ColorRangeDialog({
 
   const canvasW = previewSelection?.width ?? documentWidth;
   const canvasH = previewSelection?.height ?? documentHeight;
-  const sizeLabel = documentWidth !== null && documentHeight !== null
-    ? dimensionText(documentWidth, documentHeight, '')
-    : null;
   const subtitle = noDocument
     ? 'Across all visible layers'
-    : [documentName?.trim() || null, sizeLabel, 'all visible layers'].filter(Boolean).join(' · ');
+    : ['All visible layers', documentName?.trim()].filter(Boolean).join(' · ');
 
   const isFullCanvas = Boolean(
     effectiveBounds
@@ -422,7 +419,7 @@ export function ColorRangeDialog({
       overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
       subtitle={subtitle}
       surfaceStyle={sheetStyle}
-      surfaceWidthClass="w-[min(340px,calc(100vw-24px))]"
+      surfaceWidthClass="w-[min(21.25rem,calc(100vw-24px))]"
       title={COPY.title}
       tone="tool"
     >
