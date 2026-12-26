@@ -944,6 +944,7 @@ const MERGE_PYRAMID_SOURCES: readonly string[] = [
   'src/lib/pixelOps/filters2Wasm.ts',
   'src/lib/pixelOps/focusStack.ts',
   'src/lib/pixelOps/imagePyramid.ts',
+  'src/lib/pixelOps/multiShotStacks.ts',
 ];
 
 describe('the whole-layer pin split resolves in the right order', () => {
@@ -1702,6 +1703,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/pixelOps/pageGeometry.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/photoDehaze.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/photoDenoise.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/multiShotStacks.ts': ['menu-rare-photographic-merge', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pixelArt.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pixelProvenance.ts': ['pixel-provenance', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pixelSort.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],

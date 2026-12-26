@@ -11,7 +11,7 @@
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 
-export type MultiLayerMergeKind = 'exposure-fusion' | 'focus-stack';
+export type MultiLayerMergeKind = 'exposure-fusion' | 'focus-stack' | 'take-people-away' | 'less-noise';
 
 /**
  * Input bounds. The lower bound is what makes the operation a *merge*; the upper bound is a
@@ -39,14 +39,24 @@ export const MULTI_LAYER_MERGE_MAX_WORKING_SET_BYTES = 1536 * 1024 * 1024;
 /**
  * Estimated peak bytes for a merge, per pixel of the document:
  *
- * - `4N` — one RGBA8 readback per input, all resident at once
- * - `4N` — one float32 weight map per input
- * - `16` — three float32 accumulator pyramids (3 x 4 bytes x 4/3 for the pyramid tail)
- * - `11` — the one input pyramid + weight pyramid alive during a single image's pass
- * - `4`  — the RGBA8 output
+ * - For Take People Away / Less Noise: `4N` RGBA8 inputs + `8` (output + small coarse workmaps).
+ * - For Exposure Fusion / Focus Stack (streaming weight provider):
+ *   - `4N` — one RGBA8 readback per input, all resident at once
+ *   - `8`  — `weightTotal` + active frame's normalized float32 weight map (streamed 1 at a time)
+ *   - `16` — three float32 accumulator pyramids (`3 x 4 x 4/3`)
+ *   - `15` — alpha plane (`4`), active channel + single shared expand/reduce scratch (`11`)
  */
-export function estimateMultiLayerMergeBytes(inputCount: number, width: number, height: number): number {
-  return width * height * (8 * inputCount + 31);
+export function estimateMultiLayerMergeBytes(
+  inputCount: number,
+  width: number,
+  height: number,
+  kind?: MultiLayerMergeKind,
+): number {
+  if (kind === 'take-people-away' || kind === 'less-noise') {
+    // Consensus and temporal denoise stream over RGBA8 inputs without building float pyramids.
+    return width * height * (4 * inputCount + 8);
+  }
+  return width * height * (4 * inputCount + 39);
 }
 
 interface MergeKindDefinition {
@@ -54,6 +64,7 @@ interface MergeKindDefinition {
   readonly baseLayerName: string;
   readonly historyLabel: string;
   readonly busyLabel: string;
+  readonly minInputs: number;
 }
 
 const MERGE_KINDS: Record<MultiLayerMergeKind, MergeKindDefinition> = {
@@ -62,14 +73,34 @@ const MERGE_KINDS: Record<MultiLayerMergeKind, MergeKindDefinition> = {
     baseLayerName: 'HDR Merge',
     historyLabel: 'Exposure fusion merge',
     busyLabel: 'Exposure fusion',
+    minInputs: 2,
   },
   'focus-stack': {
     label: 'Focus Stack Selected Layers',
     baseLayerName: 'Focus Stack',
     historyLabel: 'Focus stack merge',
     busyLabel: 'Focus stack',
+    minInputs: 2,
+  },
+  'take-people-away': {
+    label: 'Take People Away',
+    baseLayerName: 'People Removed',
+    historyLabel: 'Take people away',
+    busyLabel: 'Taking people away',
+    minInputs: 3,
+  },
+  'less-noise': {
+    label: 'Less Noise',
+    baseLayerName: 'Less Noise',
+    historyLabel: 'Less noise stack',
+    busyLabel: 'Reducing noise',
+    minInputs: 4,
   },
 };
+
+export function multiLayerMergeMinInputs(kind: MultiLayerMergeKind): number {
+  return MERGE_KINDS[kind].minInputs;
+}
 
 export function multiLayerMergeLabel(kind: MultiLayerMergeKind): string {
   return MERGE_KINDS[kind].label;
@@ -136,9 +167,10 @@ export function multiLayerMergeActionMeta(
   }
 
   const inputs = multiLayerMergeInputs(document, layerIds);
-  const bounds = MULTI_LAYER_MERGE_MIN_INPUTS.toString() + ' to ' + MULTI_LAYER_MERGE_MAX_INPUTS.toString();
+  const minInputs = MERGE_KINDS[kind].minInputs;
+  const bounds = minInputs.toString() + ' to ' + MULTI_LAYER_MERGE_MAX_INPUTS.toString();
 
-  if (inputs.length < MULTI_LAYER_MERGE_MIN_INPUTS) {
+  if (inputs.length < minInputs) {
     return {
       disabled: true,
       disabledReason: 'Select ' + bounds + ' visible raster layers to merge ('

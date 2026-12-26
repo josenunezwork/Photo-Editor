@@ -73,6 +73,12 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'move object', 'move something', 'move person', 'move part of photo', 'put it elsewhere', 'content aware move', 'content-aware move', 'rearrange', 'pick up object']],
   [['Edit > Combine Group Photos'], [
     'group photo', 'group shot', 'blinking', 'blinked', 'closed eyes', 'open eyes', 'eyes closed', 'swap face', 'face swap', 'best take', 'everyone smiling', 'everyone looks good', 'merge group', 'combine group']],
+  [['Layer > Line Up Photos'], [
+    'line up', 'line up photos', 'align photos', 'align layers', 'auto align', 'register photos', 'match two photos', 'same place', 'before and after same place', 'old photo and new photo']],
+  [['Layer > Take People Away'], [
+    'take people away', 'remove people from street', 'remove tourists', 'remove crowd', 'empty street', 'remove moving objects', 'remove cars', 'pedestrians']],
+  [['Layer > Less Noise'], [
+    'stack denoise', 'average shots', 'combine shots less noise', 'multi shot noise reduction', 'low light stack']],
   [['File > Join into a Panorama'], [
     'panorama', 'panoramic', 'panorama maker', 'stitch', 'stitch photos', 'stitch pictures', 'stitch images', 'photo stitch',
     'join panorama', 'wide photo', 'wide picture', 'wide view', 'photomerge', 'merge panorama']],

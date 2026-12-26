@@ -35,7 +35,7 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
     ['rename-layer', 'Duplicate', 'delete-layer'],
     ['Masks', 'create-clipping-mask', 'add-contact-shadow', 'turn-into-shapes'],
     ['Transform', 'Align & Snap', 'Arrange'],
-    ['Groups', 'Selected Layers', 'Merge', 'Visibility, Lock & Label'],
+    ['Groups', 'line-up-photos', 'Selected Layers', 'Merge', 'Visibility, Lock & Label'],
     ['Selection', 'Specialist Tools'],
   ],
   Select: [
