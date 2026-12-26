@@ -56,7 +56,7 @@ import {
   type CircleItCandidateScoreV1,
 } from './circleItCandidateModel';
 import { LocalSegmentationCancelledError, LocalSegmentationRuntime } from './localSegmentationRuntime';
-import type { LocalSegmentationSourceCapture } from './LocalSegmentationSelectionHost';
+import type { CaptureLocalSegmentationSource, LocalSegmentationSourceNow } from './LocalSegmentationSelectionHost';
 import { EnergyMark } from '@/ui/primitives/energyMark';
 import { energyView } from '@/ui/primitives/energy';
 
@@ -110,7 +110,9 @@ export interface CircleItCandidateHostProps {
   readonly featherRadius?: number;
   /** True when the ring came from a pointer path rather than a live selection. */
   readonly fromRing?: boolean;
-  readonly captureSource: () => LocalSegmentationSourceCapture | null;
+  readonly captureSource: CaptureLocalSegmentationSource;
+  /** The photo in front at this moment. A press asks this: reading all its pixels would hold the window still. */
+  readonly sourceNow: () => LocalSegmentationSourceNow | null;
   /**
    * The one publish door. It receives an ordinary selection and the candidate's
    * visible label; the caller turns that into one live selection. Returning
@@ -263,6 +265,7 @@ export function CircleItCandidateHost({
   featherRadius = 0,
   fromRing = true,
   captureSource,
+  sourceNow,
   onAccept,
   onCancel,
   onDrawAgain,
@@ -295,11 +298,13 @@ export function CircleItCandidateHost({
   const announceRef = useRef(announce);
   const acceptRef = useRef(onAccept);
   const captureRef = useRef(captureSource);
+  const sourceNowRef = useRef(sourceNow);
   const digestRef = useRef(digestSource);
   const acceptanceEpochRef = useRef(0);
   announceRef.current = announce;
   acceptRef.current = onAccept;
   captureRef.current = captureSource;
+  sourceNowRef.current = sourceNow;
   digestRef.current = digestSource;
 
   useEffect(() => () => {
@@ -337,7 +342,8 @@ export function CircleItCandidateHost({
     const finish = () => { if (controllerRef.current === controller) controllerRef.current = null; };
     void (async () => {
       await runtime.initialize(controller.signal);
-      const source = captureRef.current();
+      const source = await captureRef.current();
+      if (controller.signal.aborted) return;
       if (!source) throw new Error('The local selection source is unavailable.');
       const sourceDigest = await digestRef.current(source.rgba);
       const bound: LocalSegmentationSourceBinding = Object.freeze({
@@ -403,7 +409,7 @@ export function CircleItCandidateHost({
    */
   const bindingStillCurrent = useCallback((bound: LocalSegmentationSourceBinding): boolean => {
     // CR7_RING_GUARD_BINDING_CURRENT
-    const live = captureRef.current();
+    const live = sourceNowRef.current();
     return live !== null
       && live.document === bound.document
       && live.documentId === bound.documentId
@@ -422,7 +428,7 @@ export function CircleItCandidateHost({
     if (!chosenCandidate) {
       // `Keep Ring Selection`: the geometry is the person's own, so it needs no
       // model acceptance token — only a document to publish against.
-      const source = captureRef.current();
+      const source = sourceNowRef.current();
       if (!source || source.width * source.height !== ringAlpha8.length) { setStatus('stale'); return; }
       const preview = circleItPreviewSelectionV1({ ring: ringAlpha8, candidate: null, width: source.width, height: source.height, featherPx });
       if (!preview) { setStatus('stale'); return; }

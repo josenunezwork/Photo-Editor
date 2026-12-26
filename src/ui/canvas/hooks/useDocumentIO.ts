@@ -171,6 +171,8 @@ import { useSavedProjectPhotoMark } from './useSavedProjectPhotoMark';
 import { useUnfinishedEditUnloadGuard } from './useUnfinishedEditUnloadGuard';
 import { findTabShowingFile, rememberOpenedFileHandle } from './openFileTab';
 import { loadPhotoAskedForLast, photoOwner, publishedPhotoOutcome, showPhotosOnTheirWay } from './photoAskedForLast';
+import { pixelBoundsAreKept } from '@/ui/canvas/keptPixelBounds';
+import { graphicsCaughtUp } from './graphicsCaughtUp';
 import { useLoadTabAhead } from './useLoadTabAhead';
 import { returningTabView } from './returningTabView';
 import { countAsWork, saveIsWaiting } from './saveAfterWork';
@@ -1489,6 +1491,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     if (!renderer) return;
     try {
       const unloaded = await (await import('./documentTabPaging')).hydrateDocumentResources(renderer, document);
+      // The options bar asks for this layer's box as soon as the photo is in front.
+      const active = document.layers.find(({ id }) => id === document.activeLayerId);
+      if (active?.type === 'raster' && !pixelBoundsAreKept(renderer, active.id)) await graphicsCaughtUp(renderer);
       const notice = unloaded?.length ? (await import('./documentHistoryCopies')).historyCopiesNotice(renderer, unloaded) : null;
       // Bound to this photo: it is not the open one yet, and a notice for the outgoing tab would close with it.
       if (notice) showToast(notice, 'error', undefined, undefined, { subject: { kind: 'document', documentId: document.id }, ending: { kind: 'dismissed' } });
@@ -1502,6 +1507,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     if (!renderer || !session?.document) return;
     const source = session.document;
     await awaitPendingFullResolutionUpgrade(source.id);
+    await graphicsCaughtUp(renderer);
     const { pageTransitionDocument, captureDocumentTabPreview, keepLeftDocumentLoaded } = await import('./documentTabPaging');
     let preview = tab.preview;
     let previewRevision = tab.previewRevision;
