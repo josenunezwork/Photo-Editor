@@ -1,9 +1,6 @@
 import type { RefObject } from 'react';
-import { openCreativeStudio, useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
-import {
-  AGENT_WORKSPACE_SHORT_MAX_HEIGHT, agentWorkspaceLeavesDockShown, agentWorkspaceSharedRowMaxWidth,
-  TOOL_RAIL_WIDTH, useAgentWorkspaceStore,
-} from '@/lib/shell/agentWorkspaceLayout';
+import { openCreativeStudio } from '@/lib/automation/studio/creativeStudioLayout';
+import { revealEditorDockFromAsk } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
@@ -25,13 +22,12 @@ import type { usePanelNavigation } from '@/ui/layout/usePanelNavigation';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
 
 export interface WindowMenuContext extends Pick<EditorState,
-  'activeEssentialPanel' | 'collapsedPanels' | 'experienceMode' | 'hiddenPanels' | 'hidePanel' | 'setAllPanelsCollapsed' | 'showPanels'
+  'activeEssentialPanel' | 'experienceMode' | 'hiddenPanels' | 'hidePanel' | 'setAllPanelsCollapsed' | 'showPanels'
 > {
   actions: CanvasActions | null;
   allPanelsCollapsed: boolean;
   allPanelsExpanded: boolean;
   allPanelsItem: DropdownItem;
-  askLeavesDockShown: boolean;
   automationPanelFocused: boolean;
   canResetWorkspace: boolean;
   copyWorkspaceSummary: () => void;
@@ -53,29 +49,12 @@ export interface WindowMenuContext extends Pick<EditorState,
  */
 export function windowMenu(context: WindowMenuContext): WorkspaceMenu {
   const {
-    actions, activeEssentialPanel, allPanelsCollapsed, allPanelsExpanded, allPanelsItem, askLeavesDockShown,
-    automationPanelFocused, canResetWorkspace, collapsedPanels, copyWorkspaceSummary, essentialsFocusDock, experienceMode,
+    actions, activeEssentialPanel, allPanelsCollapsed, allPanelsExpanded, allPanelsItem,
+    automationPanelFocused, canResetWorkspace, copyWorkspaceSummary, essentialsFocusDock, experienceMode,
     goToPanel, hasDocument, hiddenPanels, hidePanel, legacyRunActive, openAgentRunWorkspace, openAutomationPanel,
     openResetWorkspaceDialog, setAllPanelsCollapsed, showOpenDocuments, showPanels, windowMenuTriggerRef,
   } = context;
   const noDocumentReason = menuCommandsCopy.openOrCreateDocument;
-  const dockVisible = showPanels && (!__AGENT_RUNS__ || askLeavesDockShown);
-
-  const revealDockBesideAsk = (turnedPanelsOn = false): void => {
-    const { hubOpen, zenMode } = useEditorStore.getState();
-    if (!__AGENT_RUNS__ || hubOpen || zenMode) return;
-    const ask = useAgentWorkspaceStore.getState();
-    if (agentWorkspaceLeavesDockShown(ask)) return;
-    // When Tab hid panels, AppShell published sharedRowAvailable: false until its next layout pass;
-    // check whether the shared row fits now (48 px = ASK_PANEL_RAIL_WIDTH) so F6/F7 unfolds the dock beside Ask instead of hiding Ask.
-    if (turnedPanelsOn && ask.open && ask.surface === 'ask' && !ask.sharedRowAvailable
-      && typeof window !== 'undefined' && window.innerHeight > AGENT_WORKSPACE_SHORT_MAX_HEIGHT
-      && agentWorkspaceSharedRowMaxWidth({ viewportWidth: window.innerWidth, toolbarWidth: TOOL_RAIL_WIDTH, dockWidth: 48 }) !== null) {
-      useAgentWorkspaceStore.setState({ sharedRowAvailable: true, askDockExpanded: true });
-      return;
-    }
-    ask.showEditorPanels();
-  };
 
   const openProPanel = (panel: PanelId, focus: boolean): void => {
     const state = useEditorStore.getState();
@@ -85,22 +64,17 @@ export function windowMenu(context: WindowMenuContext): WorkspaceMenu {
       actions?.showToast('Pro workspace on, for the ' + PANEL_DOCK_PANEL_LABELS[panel] + ' panel', 'success');
     }
 
-    const turnedPanelsOn = !state.showPanels;
-    if (turnedPanelsOn) {
+    if (!state.showPanels) {
       state.togglePanels();
     }
 
-    revealDockBesideAsk(turnedPanelsOn);
-
-    if (state.hiddenPanels.includes(panel)) {
-      state.showPanel(panel);
-    }
+    revealEditorDockFromAsk(state);
 
     if (focus) {
       dispatchAutomationPanelCommand('hide');
       state.focusPanel(panel);
       state.requestPanelDockFocus(panel);
-    } else if (useEditorStore.getState().collapsedPanels[panel]) {
+    } else if (state.collapsedPanels[panel]) {
       state.togglePanel(panel);
     }
   };
@@ -108,16 +82,11 @@ export function windowMenu(context: WindowMenuContext): WorkspaceMenu {
   const focusDockPanel = (panel: PanelId, moveDomFocus = false): void => {
     const state = useEditorStore.getState();
 
-    const turnedPanelsOn = !state.showPanels;
-    if (turnedPanelsOn) {
+    if (!state.showPanels) {
       state.togglePanels();
     }
 
-    revealDockBesideAsk(turnedPanelsOn);
-
-    if (state.hiddenPanels.includes(panel)) {
-      state.showPanel(panel);
-    }
+    revealEditorDockFromAsk(state);
 
     if (state.experienceMode === 'pro') {
       dispatchAutomationPanelCommand('hide');
@@ -140,7 +109,7 @@ export function windowMenu(context: WindowMenuContext): WorkspaceMenu {
       };
     }
 
-    const shown = dockVisible && !hiddenPanels.includes('automation');
+    const shown = showPanels && !hiddenPanels.includes('automation');
     return {
       commandAliasTitle: 'Toggle Automation Panel',
       commandId: 'editor.window.toggle-automation-panel',
@@ -237,7 +206,7 @@ export function windowMenu(context: WindowMenuContext): WorkspaceMenu {
         commandAliasTitle: 'Toggle ' + PANEL_DOCK_PANEL_LABELS[panel] + ' Panel',
         commandId: 'editor.window.toggle-' + panel + '-panel',
         // One dock, one panel: a tick marks the one showing, and choosing it again just goes to it.
-        checked: dockVisible && activeEssentialPanel === panel,
+        checked: showPanels && activeEssentialPanel === panel,
         commandTitle: 'Open ' + label + ' Panel',
         actionKey: 'panel:' + panel,
         label,
@@ -245,22 +214,18 @@ export function windowMenu(context: WindowMenuContext): WorkspaceMenu {
       };
     }
 
-    // The tick matches onSelect: a panel is checked only while the dock is visible and the panel itself is open.
-    const isOpen = dockVisible && !hiddenPanels.includes(panel) && !collapsedPanels[panel];
+    // The tick says the panel is in the dock, open or folded into the strip; Go to Panel opens a folded one.
+    const shown = showPanels && !hiddenPanels.includes(panel);
     return {
       commandAliasTitle: 'Toggle ' + PANEL_DOCK_PANEL_LABELS[panel] + ' Panel',
       commandId: 'editor.window.toggle-' + panel + '-panel',
-      // Showing a hidden or collapsed panel and going to it are one act; hiding an open one is another.
-      ...(isOpen ? {} : { actionKey: 'panel:' + panel }),
+      // Showing a hidden panel and going to it are one act; hiding it is another.
+      ...(shown ? {} : { actionKey: 'panel:' + panel }),
       label: PANEL_DOCK_PANEL_LABELS[panel],
-      checked: isOpen,
+      checked: shown,
       standaloneToggle: true,
       onSelect: () => {
-        const editor = useEditorStore.getState();
-        const visible = editor.showPanels
-          && (!__AGENT_RUNS__ || agentWorkspaceLeavesDockShown(useAgentWorkspaceStore.getState()));
-        const openNow = visible && !editor.hiddenPanels.includes(panel) && !editor.collapsedPanels[panel];
-        if (openNow) hidePanel(panel);
+        if (shown) hidePanel(panel);
         else openProPanel(panel, false);
       },
     };
@@ -269,16 +234,6 @@ export function windowMenu(context: WindowMenuContext): WorkspaceMenu {
   const setAllProPanelsCollapsed = (collapsed: boolean): void => {
     setAllPanelsCollapsed(collapsed);
     if (collapsed || !hiddenPanels.includes('automation')) dispatchAutomationPanelCommand(collapsed ? 'hide' : 'show');
-  };
-
-  const navigateToPanel = (panel: PanelId): void => {
-    const state = useEditorStore.getState();
-    if (!state.hubOpen && !state.zenMode && !useCreativeStudioLayoutStore.getState().open) {
-      const turnedPanelsOn = !state.showPanels;
-      if (turnedPanelsOn) state.togglePanels();
-      revealDockBesideAsk(turnedPanelsOn);
-    }
-    goToPanel(panel);
   };
 
   // Palette-only: the title (and command id) of the retired Focus Panel row,
@@ -296,7 +251,7 @@ export function windowMenu(context: WindowMenuContext): WorkspaceMenu {
       commandId: 'editor.window.focus-' + panel + '-panel',
       label: 'Focus ' + label,
       managesFocusOnClose: true,
-      onSelect: () => navigateToPanel(panel),
+      onSelect: () => goToPanel(panel),
     };
   };
 
@@ -306,7 +261,7 @@ export function windowMenu(context: WindowMenuContext): WorkspaceMenu {
     label: panelNavigationLabel(panel, experienceMode),
     sideEffect: 'view',
     managesFocusOnClose: true,
-    onSelect: () => navigateToPanel(panel),
+    onSelect: () => goToPanel(panel),
   });
 
   return {

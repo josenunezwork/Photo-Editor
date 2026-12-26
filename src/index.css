@@ -252,19 +252,19 @@
     inset-inline: var(--editor-left-gutter, var(--toolbar-w)) var(--editor-right-gutter, 0px);
     justify-content: flex-start;
     margin-inline: auto;
-    max-height: 13rem;
+    max-height: 17rem;
     overflow-x: hidden;
-    padding: 0.25rem 0;
+    padding: 0.5rem 1.75rem 2rem;
     pointer-events: none;
     position: absolute;
     scrollbar-gutter: auto;
-    top: calc(var(--topbar-h) + var(--optionsbar-h) + 2rem + 0.75rem + var(--notice-clear, 0px));
-    width: min(40rem, calc(100% - var(--editor-left-gutter, var(--toolbar-w)) - var(--editor-right-gutter, 0px) - 1.5rem));
+    top: calc(var(--topbar-h) + var(--optionsbar-h) + 2rem + 0.5rem + var(--notice-clear, 0px));
+    width: min(43.5rem, calc(100% - var(--editor-left-gutter, var(--toolbar-w)) - var(--editor-right-gutter, 0px)));
     z-index: var(--z-notice);
   }
 
   .app-chrome[data-hub-open='false'][data-zen='true'] > .editor-notice-seat {
-    top: calc(0.75rem + var(--notice-clear, 0px));
+    top: calc(0.5rem + var(--notice-clear, 0px));
   }
 
   .app-chrome[data-hub-open='false'] > .editor-notice-seat:not(:has(> :not(.sr-only))) {
@@ -320,25 +320,25 @@
 
   .app-chrome[data-hub-open='true'] > .editor-notice-seat {
     align-content: flex-start;
-    bottom: calc(0.5rem + var(--hub-notice-lift, 0px));
+    bottom: var(--hub-notice-lift, 0px);
     flex-direction: column;
     flex-wrap: nowrap;
     inset-inline: var(--hub-notice-start, 168px) var(--editor-right-gutter, 0px);
     justify-content: flex-start;
     margin-inline: auto;
-    max-height: 14rem;
+    max-height: 18.5rem;
     overflow-x: hidden;
-    padding: 0.5rem;
+    padding: 0.75rem 1.75rem 1.75rem;
     pointer-events: none;
     position: absolute;
     scrollbar-gutter: auto;
-    width: min(40rem, calc(100% - var(--hub-notice-start, 168px) - var(--editor-right-gutter, 0px)));
+    width: min(43.5rem, calc(100% - var(--hub-notice-start, 168px) - var(--editor-right-gutter, 0px)));
     z-index: var(--z-notice);
   }
 
   /* The archive and delete bar stands at the foot of the page column too, so notices stack above it. */
   .app-chrome[data-hub-open='true']:has([data-project-lifecycle-float]) > .editor-notice-seat {
-    bottom: calc(4.25rem + var(--hub-notice-lift, 0px));
+    bottom: calc(3rem + var(--hub-notice-lift, 0px));
   }
 
   /* Cull covers the page and has no rail: centre over it, above its filmstrip. */
