@@ -13,10 +13,12 @@ import { createOneStepLayerEdit } from '@/ui/layout/oneStepLayerEdit';
 
 import { HANDLE_ACTIVE_FILL, HANDLE_EDGE, HANDLE_FILL } from './canvasInk';
 
-/** How far a pull goes from straight to the most bend. This and the next two are pixels of the screen. */
+/** How far a pull goes from straight to the most bend. This and the next three are pixels of the screen. */
 const WHOLE_PULL = 160;
 /** How far above the words the grip stands. */
 const GAP = 22;
+/** How far from a path, on the side without letters. */
+const BELOW = 12;
 /** How near the grip may come to the canvas's edge when the words stand at the top. */
 const INSET = 14;
 
@@ -70,10 +72,20 @@ export function TextBendHandle({ layerId, runEdit }: {
     x: canvasBox.left - workspaceBox.left + viewport.panX + x * viewport.zoom,
     y: canvasBox.top - workspaceBox.top + viewport.panY + y * viewport.zoom,
   });
-  const placed = path ? textPathStartHandle(path, text) : null, begin = placed && trySourceToDocumentPoint(layer, placed);
-  if (path && !begin) return null;
-  const box = layerContentBounds(layer), top = onScreen({ x: box.x + box.w / 2, y: box.y });
-  const at = begin ? onScreen(begin) : { x: top.x, y: Math.max(INSET, top.y - GAP) - (pull?.up ?? 0) };
+  const spot = (): Point | null => {
+    if (!path) {
+      const box = layerContentBounds(layer), top = onScreen({ x: box.x + box.w / 2, y: box.y });
+      return { x: top.x, y: Math.max(INSET, top.y - GAP) - (pull?.up ?? 0) };
+    }
+    const place = textPathStartHandle(path, text);
+    const on = place && trySourceToDocumentPoint(layer, place);
+    const under = place && trySourceToDocumentPoint(layer, { x: place.x - Math.sin(place.angle), y: place.y + Math.cos(place.angle) });
+    if (!on || !under) return null;
+    const from = onScreen(on), to = onScreen(under), far = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+    return { x: from.x + (to.x - from.x) / far * BELOW, y: from.y + (to.y - from.y) / far * BELOW };
+  };
+  const at = spot();
+  if (!at) return null;
   const line = path ? flattenVectorPath(path.path, 0.5).map(({ closed, points }) => {
     const seen = points.flatMap(({ x, y }) => trySourceToDocumentPoint(layer, { x: text.x + x, y: text.y + y }) ?? []).map(onScreen);
     return seen.length > 1 ? `M${seen.map(({ x, y }) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L')}${closed ? 'Z' : ''}` : '';
