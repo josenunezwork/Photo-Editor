@@ -91,6 +91,7 @@ Fields and small controls
 Ask, and Ask at work
 --ask:  --ask-hover:  --ask-muted:                         frames and marks, focus, quiet tint
 --ask-action:  --ask-action-hover:  --on-ask-action:       Send and Keep
+--door:                         the logo's small door: new, not saved yet, the photo at work
 --ask-glow:                     the halo of the box while it has the focus
 --energy-a:  --energy-b:        the colors of the light; the photo's own may replace them
 --energy-key:  --energy-track:  --energy-veil:             the line, the empty part and the shade under the light
