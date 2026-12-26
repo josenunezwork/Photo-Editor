@@ -1,0 +1,74 @@
+/**
+ * A flat frame that a model drew around its picture by itself. Nobody asked for it, and a white strip along the photo's
+ * border would be laid in as a change like any other.
+ */
+import type { LaidInRect } from './laidInReply';
+
+const FRAME = Object.freeze({
+  /** A side of a frame takes at most this share of the picture. */
+  most: 0.12,
+  /** The levels by which a frame's own pixels are apart after JPEG, and those past which a pixel is something else. */
+  flat: 8,
+  other: 14,
+  /** This share of a line lies in the frame, and this share of the first line past it is something else: a plain backdrop ends first at the thing before it. */
+  within: 0.98,
+  past: 0.8,
+  /** Where the frame meets the picture a few lines are both, on a photo whose long side is 800 px. */
+  mixed: 1,
+});
+
+interface Side { readonly depth: number; readonly ends: boolean; readonly tone: readonly number[] }
+
+/** How many lines from one side of a picture are of one tone all along, and whether the picture begins right after them. */
+function sideOf(rgba: Uint8Array, lines: number, length: number, mixed: number, at: (line: number, along: number) => number): Side {
+  const stride = Math.max(1, Math.floor(length / 600));
+  const tone = [0, 1, 2].map(channel => {
+    const levels: number[] = [];
+    for (let along = 0; along < length; along += stride) levels.push(rgba[at(0, along) + channel]!);
+    return levels.sort((a, b) => a - b)[levels.length >> 1]!;
+  });
+  const shareApart = (line: number, by: number) => {
+    let apart = 0, looked = 0;
+    for (let along = 0; along < length; along += stride, looked += 1) {
+      const from = at(line, along);
+      if (tone.some((level, channel) => Math.abs(rgba[from + channel]! - level) > by)) apart += 1;
+    }
+    return apart / looked;
+  };
+  const most = Math.floor(lines * FRAME.most);
+  let depth = 0;
+  while (depth <= most && shareApart(depth, FRAME.flat) <= 1 - FRAME.within) depth += 1;
+  return { depth, tone, ends: depth > 0 && depth <= most && shareApart(depth + mixed, FRAME.other) >= FRAME.past };
+}
+
+/** What a frame leaves of the picture; null without one. It has at least two sides, or it is a stripe of the picture itself. */
+function insideFrame(rgba: Uint8Array, width: number, height: number): LaidInRect | null {
+  const mixed = Math.max(1, Math.round(FRAME.mixed * Math.max(width, height) / 800));
+  const top = sideOf(rgba, height, width, mixed, (line, along) => (line * width + along) * 4), bottom = sideOf(rgba, height, width, mixed, (line, along) => ((height - 1 - line) * width + along) * 4);
+  const left = sideOf(rgba, width, height, mixed, (line, along) => (along * width + line) * 4), right = sideOf(rgba, width, height, mixed, (line, along) => (along * width + width - 1 - line) * 4);
+  const ending = [top, bottom, left, right].filter(side => side.ends), [first] = ending;
+  if (!first || ending.length < 2 || ending.some(({ tone }) => tone.some((level, channel) => Math.abs(level - first.tone[channel]!) > FRAME.other))) return null;
+  // Where a part of the picture has the tone of the frame, the frame ends there as far in as on its other sides.
+  const deep = Math.max(...ending.map(({ depth }) => depth)), reach = ({ depth, ends }: Side) => (ends ? depth : depth >= deep ? deep : 0);
+  const past = (side: Side) => (reach(side) > 0 ? reach(side) + mixed : 0);
+  return { left: past(left), top: past(top), right: width - past(right), bottom: height - past(bottom) };
+}
+
+/** Words that may want one: "make it look like a polaroid", "a wooden frame around it". */
+const NAMES_A_FRAME = /\b(?:fram(?:e[sd]?|ing)|border(?:s|ed)?|margins?|polaroids?|instax|postcards?|cards?|posters?|prints?|stamps?|covers?|passe-?partouts?|matt?e[ds]?|letterbox(?:ed)?|bars?)\b/iu;
+
+/**
+ * The reply with its picture run on, mirrored, over a frame nobody asked for, and the rectangle that is the picture itself.
+ * Null when it has no frame, when the `words` name one, or when the photo has one too. Both are RGBA of the same size.
+ */
+export function withoutFrame(reply: Uint8Array, photo: Uint8Array, width: number, height: number, words: string): Readonly<{ reply: Uint8Array; inside: LaidInRect }> | null {
+  const inside = NAMES_A_FRAME.test(words) ? null : insideFrame(reply, width, height);
+  if (!inside || insideFrame(photo, width, height)) return null;
+  const { left, top, right, bottom } = inside, picture = new Uint8Array(reply);
+  const mirrored = (at: number, first: number, end: number) => (at < first ? Math.min(end - 1, 2 * first - 1 - at) : at >= end ? Math.max(first, 2 * end - 1 - at) : at);
+  for (let y = 0, to = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, to += 4) {
+    const from = (mirrored(y, top, bottom) * width + mirrored(x, left, right)) * 4;
+    if (from !== to) for (let channel = 0; channel < 3; channel += 1) picture[to + channel] = reply[from + channel]!;
+  }
+  return { reply: picture, inside };
+}

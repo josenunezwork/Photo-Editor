@@ -5,18 +5,21 @@
 import { Buffer } from 'node:buffer';
 import { setImmediate } from 'node:timers/promises';
 import { DIRECT_PICTURE_SERVICE, directPictureWords } from '@/lib/automation/generalImage/directPicture';
+import { directPictureFrame } from '@/lib/automation/generalImage/directPictureFrame';
 import type { DirectPictureRequest } from '@/lib/automation/generalImage/directPictureProtocol';
-import { prepareLayIn } from '@/lib/automation/generalImage/laidInReply';
-import { canvasTable, type Canvas } from '@/lib/automation/generalImage/paidImagePlan';
+import { prepareLayIn, type LaidInRect } from '@/lib/automation/generalImage/laidInReply';
+import { asksForNewSurroundings, movesAThing } from '@/lib/automation/generalImage/newPictureRequest';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { withoutFrame } from '@/lib/automation/generalImage/replyFrame';
 import { coveredByReply, placeReply } from '@/lib/automation/generalImage/replyPlacement';
+import { isCutOut } from '@/lib/automation/generalImage/seeThroughPhoto';
 import type { GeneralImageImageReceipt, GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
 import { isRecord } from '@/lib/guards';
 import { isAnsweredAsModel, type AnsweredModelGuard } from './answeredModel';
 import { runWorkerRaster } from './computePool';
 import { laidInMark, readDirectPictureMark } from './directPictureMark';
 import { geminiRegionalSourceJpeg } from './geminiEditInput';
-import { createGeminiFrameMapping, mapGeminiFullFrame, mapGeminiMovedFrame, prepareGeminiFullFrame, type GeminiFrameMapping } from './geminiFrameMapping';
+import { mapGeminiFullFrame, mapGeminiMovedFrame, prepareGeminiFullFrame } from './geminiFrameMapping';
 import {
   boundedErrorBodyAllowNonOk, boundedJson, GEMINI_GENERATION_BLOCK_CODES, geminiPayloadContainsImage, imageBytes, MAX_CATALOG_BYTES, MAX_RESPONSE_BYTES,
   responseFailure, summarizeGeminiResponseEnvelope, type GeminiInteractions,
@@ -26,6 +29,7 @@ import { reportImageDispatchSize, reportImageUploadStarting } from './imageDispa
 import { IMAGE_ESCALATION_RECIPIENTS, recordImageEscalation } from './imageEscalationReceipt';
 import { geminiDirectPictureCostBound, geminiImageActualCost, geminiImagePublishedPrice, geminiNoImageActualCost, geminiTotalsOnlyCost } from './imagePrices';
 import { ImageServiceFailure, imageFailureForStatus, markImageQuotaRefusal } from './imageServiceFailure';
+import { isBlankReply } from './paidCarrierFrameCheck';
 import { attachAdapterSettlementEvidence, type AdapterSettlementEvidence } from './paidImageCall';
 import { archivePaidProviderInputs, archivePaidProviderResponse } from './paidResponseArchive';
 import { admitImageRequest } from './postedImageRequests';
@@ -44,16 +48,6 @@ export interface GeminiDirectPictureOptions {
   readonly replyTimeoutMs?: number;
 }
 export type DirectPictureCall = (request: DirectPictureRequest, signal: AbortSignal) => Promise<GeneralImageServiceResult>;
-
-function closestCanvas(width: number, height: number): { canvas: Canvas; mapping: GeminiFrameMapping } | null {
-  const target = Math.log(width / height);
-  const away = (canvas: Canvas) => Math.abs(Math.log(canvas.width / canvas.height) - target);
-  for (const canvas of [...canvasTable(MODEL).twoK].sort((a, b) => away(a) - away(b))) {
-    const mapping = createGeminiFrameMapping(width, height, canvas.width, canvas.height);
-    if (mapping) return { canvas, mapping };
-  }
-  return null;
-}
 
 /** JPEG has no transparency: what is see-through is sent, and compared, as white. Fresh bytes; alpha is 255. */
 function onWhite(rgba: Uint8Array): Uint8Array {
@@ -78,6 +72,10 @@ function layInto(photo: Uint8Array, original: Uint8Array, width: number, height:
     return ready;
   };
 }
+
+const both = (one: LaidInRect | null, other: LaidInRect | null): LaidInRect | null => (one && other ? {
+  left: Math.max(one.left, other.left), top: Math.max(one.top, other.top), right: Math.min(one.right, other.right), bottom: Math.min(one.bottom, other.bottom),
+} : one ?? other);
 
 /** What a reply cost, and what the ledger is told about it. */
 interface Settled { readonly receipt: GeneralImageImageReceipt; readonly evidence: AdapterSettlementEvidence }
@@ -137,7 +135,7 @@ export function createGeminiDirectPicture(options: GeminiDirectPictureOptions): 
     const { imageService, source, maxCostMicros: reservedMicros } = request;
     if (imageService.provider !== DIRECT_PICTURE_SERVICE.provider || imageService.model !== MODEL || answered.replaced(MODEL)) throw replaced('notSent');
     const { width, height } = source;
-    const plan = closestCanvas(width, height);
+    const plan = directPictureFrame(width, height);
     if (!plan) throw new ImageServiceFailure('input', 'notSent', 'No picture size of the service fits this photo.');
     const { canvas, mapping } = plan;
 
@@ -147,13 +145,13 @@ export function createGeminiDirectPicture(options: GeminiDirectPictureOptions): 
       const photo = onWhite(pixels);
       const read = marked ? readDirectPictureMark(marked, width, height) : null;
       if (marked && !read) throw new ImageServiceFailure('input', 'notSent', 'The mark is empty.');
-      const mark = read && laidInMark(read, request);
+      const mark = read && { ...laidInMark(read, request), moves: movesAThing(request.words) };
       const words = directPictureWords(request.words, read && read.place, request.share);
       const picture = geminiRegionalSourceJpeg(prepareGeminiFullFrame(photo, mapping), canvas.width, canvas.height);
       if (!picture) throw new ImageServiceFailure('input', 'notSent', 'The photo could not be prepared.');
       return { pixels, photo, mark, words, picture };
     });
-    const { words } = prepared;
+    const { words } = prepared, behind = asksForNewSurroundings(request.words, isCutOut({ width, height, data: prepared.pixels }));
     const boundMicros = geminiDirectPictureCostBound(MODEL, canvas.width, canvas.height, Buffer.byteLength(words, 'utf8'));
     if (boundMicros === null || boundMicros > reservedMicros) throw new ImageServiceFailure('billing', 'notSent', 'The picture could cost more than was set aside for it.');
     const body = JSON.stringify({
@@ -221,15 +219,18 @@ export function createGeminiDirectPicture(options: GeminiDirectPictureOptions): 
       return await runWorkerRaster(signal, async () => {
         const returned = imageBytes(payload, MODEL, canvas, receipt, null, MODEL);
         const reply = await decodeGeminiJpeg(returned.bytes, returned.width, returned.height, signal, '2K');
-        const mapped = mapGeminiFullFrame(reply, mapping), moved = placeReply(prepared.photo, mapped, width, height);
-        const { rect, ...laid } = layIn()(moved ? mapGeminiMovedFrame(reply, mapping, moved) : mapped, prepared.mark, moved && coveredByReply(moved, width, height));
+        const mapped = mapGeminiFullFrame(reply, mapping);
+        if (isBlankReply(mapped, prepared.photo, null, width * height)) throw new ImageServiceFailure('invalid', 'sent', 'The picture came back empty.', undefined, undefined, receipt);
+        const moved = placeReply(prepared.photo, mapped, width, height), placed = moved ? mapGeminiMovedFrame(reply, mapping, moved) : mapped;
+        const bare = withoutFrame(placed, prepared.photo, width, height, request.words);
+        const { rect, ...laid } = layIn()(bare?.reply ?? placed, prepared.mark, both(bare && bare.inside, moved && coveredByReply(moved, width, height)), behind);
         const pixels = encodeGeneralImagePixels(rect.right - rect.left, rect.bottom - rect.top, laid.pixels);
         if (!pixels) throw new ImageServiceFailure('invalid', 'sent', 'The picture could not be laid into the photo.', undefined, undefined, receipt);
         return attachAdapterSettlementEvidence({
           pixels, summary: 'The picture was laid into the photo.', ...receipt,
           measurements: {
             sourceWidth: width, sourceHeight: height, carrierWidth: canvas.width, carrierHeight: canvas.height, providerPayloadBytes: requestBytes,
-            laidInLeft: rect.left, laidInTop: rect.top, laidInWhole: Number(laid.extent === 'whole'), laidInCut: Number(laid.cut), laidInShare: laid.changedShare, laidInRest: laid.restDelta,
+            laidInLeft: rect.left, laidInTop: rect.top, laidInWhole: Number(laid.extent === 'whole'), laidInCut: Number(laid.cut), laidInBehind: Number(behind), laidInShare: laid.changedShare, laidInRest: laid.restDelta,
             laidInShiftX: moved?.dx ?? 0, laidInShiftY: moved?.dy ?? 0, laidInScaleX: moved?.scaleX ?? 1, laidInScaleY: moved?.scaleY ?? 1,
           },
         } satisfies GeneralImageServiceResult, evidence);

@@ -13,6 +13,17 @@ export const ONE_PICTURE_COPY = Object.freeze({
   shares: { 'whole-photo': 'Whole photo', 'marked-part': 'Only this part' } satisfies Record<DirectPictureShare, string>,
   /** The person chose "Only this part", and it would not be a part any more; the button then names the whole photo. */
   tooLarge: 'Your mark is too large for “Only this part”: with the room around it, that is nearly the whole photo.',
+  /** Beside a part that goes because the whole photo cannot. */
+  partAlone: 'This photo is too long and narrow to go whole.',
+  /** Nothing can go, and what helps. */
+  none: {
+    small: 'This photo is too small for a picture from Google.',
+    long: 'This photo is too long and narrow to go to Google whole. Mark the part to change, and only that part goes.',
+    'long-scene': 'A new scene needs the whole photo, and this one is too long and narrow to go to Google. Crop it, then ask again.',
+    'long-mark': 'This photo is too long and narrow to go to Google whole, and so is the part around your mark. Mark a smaller part.',
+    'see-through': 'Parts of this photo are see-through, and a picture from Google never is, so white could show there. Mark the place to change: well inside the thing itself it works.',
+    'see-through-mark': 'Your mark is at a see-through part of this photo. A picture from Google is never see-through, so white would show there.',
+  } satisfies Record<NonNullable<OnePicture['none']>, string>,
   finding: 'Finding what you marked…',
   /** The press was for the photo as it was then. */
   photoChanged: 'Your photo changed right after you pressed Send, so nothing was sent. Look at it, then send again.',

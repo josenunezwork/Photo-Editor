@@ -6,6 +6,7 @@ import { readNamedObjectRequestV1 } from '@/lib/automation/agent/creativePartner
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { SUBJECT_PHRASE_V1 } from '@/lib/automation/agent/creativePartner/regions/subjectPhrase';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { tunesColorOrLight } from '@/lib/automation/generalImage/newPictureRequest';
 import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { canDraftCreativeAssignmentInRegionV1, interpretCreativeAssignmentLocallyV1, type CreativeAssignmentEarlierKeepV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
@@ -83,10 +84,12 @@ export function createAskOnDeviceGraphCacheV1() {
 
 /**
  * True when Ask should read the request before offering an engine handoff. `questionServes` false: something else answers
- * these words, so a question back is no answer to them.
+ * these words, so a question back is no answer to them, unless they are about the colour or the light, which this device
+ * changes for nothing once it knows how.
  */
 export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null = null, earlierKeep?: CreativeAssignmentEarlierKeepV1 | null, questionServes = true): boolean {
   if (readNamedObjectRequestV1(text) !== null) return true;
+  const asksBack = questionServes || tunesColorOrLight(text);
   const source = sourceOf(photo);
   const compound = readCreativeAssignmentCompoundStepsV1(text, source);
   // The part left out is a question for Ask, never a reason to send the photo: only the edits are read here.
@@ -98,12 +101,16 @@ export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, pho
     || (clause.support === 'needs-target' && canDraftCreativeAssignmentInRegionV1(clause.wording, source));
   if (compound.steps.length <= 1 && !compound.unboundProtection) {
     return clauses.length > 0
-      && clauses.every(clause => canDraft(clause) || clause.support === 'already-satisfied' || questionServes && clause.support === 'needs-clarification');
+      && clauses.every(clause => canDraft(clause) || clause.support === 'already-satisfied' || asksBack && clause.support === 'needs-clarification');
   }
   return clauses.some(clause => isAskEditStep(clause.wording) && canDraft(clause)) || compound.steps.some(step =>
     isAskEditStep(step) && (readSubjectBackgroundRequest(step, 'local', source) !== null
     || generalImageUpscaleRequestForSource(step, source) !== null || autoCorrectionKind(step) !== null || readStraightenIntentV1(step) !== null));
 }
+
+/** Words this device has a way of its own for, whatever the photo shows: "white background", "straighten it", "auto". */
+export const askOnDeviceHasOwnWayV1 = (text: string): boolean => autoCorrectionKind(text) !== null || readStraightenIntentV1(text) !== null
+  || readSubjectBackgroundRequest(text, 'local') !== null || readSubjectCorrectionV1(text) !== null;
 
 /** Words about the subject or its background: when they need an area, one click on the object gives it. */
 export const askNeedsObjectClickV1 = (words: string): boolean => readSubjectCorrectionV1(words) !== null || readNamedObjectRequestV1(words) !== null

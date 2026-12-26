@@ -38,10 +38,10 @@ export function useAskEngineTurnBox({ open, text, canSubmit: askTakesWords, disa
       : askTakesWords ? engineDiscard.refusal(text) : disabledReason ?? ASK_REFUSAL_COPY.busy;
   const pictureWords = enginePicture ? readAskPictureWords(text) : null;
   const canSubmit = words.length > 0 && (engineDiscard ? discardRefusal === null : engineNothingToStart ? askTakesWords
-    : enginePicture ? enginePicture !== 'coming' && pictureWords !== 'turns-down' : onEngineFollowUp !== undefined);
+    : enginePicture ? enginePicture !== 'coming' && pictureWords !== 'neither' : onEngineFollowUp !== undefined);
   const reason = engineDiscard ? discardRefusal
     : engineNothingToStart ? words && !askTakesWords ? disabledReason ?? ASK_REFUSAL_COPY.busy : null
-    : enginePicture ? !words ? null : enginePicture === 'coming' ? ASK_COPY.pictureComing : pictureWords === 'turns-down' ? ASK_COPY.pictureFirst : null
+    : enginePicture ? !words ? null : enginePicture === 'coming' ? ASK_COPY.pictureComing : pictureWords === 'neither' ? ASK_COPY.pictureFirst : null
       : onEngineFollowUp !== undefined ? null : engineStartShown ? ASK_COPY.engineIdleComposer : words ? ASK_COPY.engineOpenComposer : null;
 
   // The send of the newest render, which reads the closed engine turn; the press's own closure still sees it open.

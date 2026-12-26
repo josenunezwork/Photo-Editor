@@ -88,11 +88,9 @@ import type { AskSetSubset } from '@/lib/automation/agent/creativePartner/setPla
 import { askTurnPictureKept, askTurnToEngine, nextAskMessageId, retainAskReply, settleAskMessages } from '@/ui/automation/agentRun/creative/partner/askSessionMessages';
 import { askTurnKey } from '@/ui/automation/agentRun/creative/partner/askTurnFate';
 import { askTurnWords, formatAskDraftName } from '@/ui/automation/agentRun/creative/partner/askTurnSummary';
-import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
-import { readStraightenIntentV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { ASK_REFUSAL_CAUSE_COPY, SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
-import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
+import { asksForNoChange, ordersTheAppItself, reportsWhatWasDone } from '@/lib/automation/generalImage/noChangeRequest';
 import { useAskCommandCatalog } from './useAskCommandCatalog';
 import { useAskStarterThumbnails } from './useAskStarterThumbnails';
 import { useProjectContextHandoffStore, claimProjectContextHandoffV1, setProjectContextAssignmentOccupiedV1, type ProjectContextHandoffV1 } from '@/lib/shell/projectContextHandoff';
@@ -139,7 +137,7 @@ import { ASK_CONTROL_CLASS, ASK_MENU_ROW_NOTE_CLASS, ASK_COPY, ASK_IMAGE_ROUTE_B
 import { askCompoundHandoffs, isExplicitImageEngineRequest, isGlassRealismEdit, isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { AskOptionAction } from '@/ui/automation/agentRun/creative/partner/askOptionsClose';
 import type { AskBodyView, AskDraft, AskDraftFocusHandoff, AskInputMeta, AskMessage, AskPhotoPorts, AskPresentation, AskProgressiveDisplay, AskRequestDraftRefusal, AskRequestDraftResult } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
-import { askOnDeviceGraphV1, askOnDeviceServesV1, createDeferredAskOnDeviceGraphCacheV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
+import { askOnDeviceGraphV1, askOnDeviceHasOwnWayV1, askOnDeviceServesV1, createDeferredAskOnDeviceGraphCacheV1, type AskOnDevicePhotoV1 } from '@/ui/automation/agentRun/creative/partner/askOnDevice';
 import { useGeneralImageKeptUndo } from '@/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo';
 import type { CreativePartnerCanvasSessionWithProgressiveV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasHost';
 import { projectSavedSeriesReviews, type SavedSeriesReviewView } from '@/ui/automation/agentRun/creative/partner/activity/activityProjection';
@@ -699,7 +697,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   // The words Ask's engine reply carries into the engine's ordinary (non-express) panel; a new id opens it again.
   const [engineOpenRequest, setEngineOpenRequest] = useState<EngineOpenRequest | null>(null);
   const [engineContinueRequest, setEngineContinueRequest] = useState<Readonly<{ id: number; goal: string; send?: false }> | null>(null);
-  const [engineKeepState, setEngineKeepState] = useState<Readonly<{ continuable: boolean }> | null>(null);
+  const [engineKeepState, setEngineKeepState] = useState<Readonly<{ continuable: boolean; planned: boolean }> | null>(null);
   // The newest Keep's words on its photo, for the repeat offer under a kept project photo (askConversationNote).
   const [keptRepeat, setKeptRepeat] = useState<Readonly<{ documentId: string; request: AskProjectKeptRequest }> | null>(null);
   const localFrameAttempt = useRef<AbortController | null>(null);
@@ -2191,8 +2189,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const activeArea = resolveActiveAskArea(document);
     return document !== null && (generalImageTasksAvailable && (generalImageUpscaleRequestForSource(text, document) !== null
       || askPerspectiveServedOnDevice(text, activeArea.hasArea))
-      || autoCorrectionKind(text) !== null || readStraightenIntentV1(text) !== null || readSubjectBackgroundRequest(text, 'local') !== null
-      || readSubjectCorrectionV1(text) !== null
+      || askOnDeviceHasOwnWayV1(text)
       || readMarkRemovalRequest(text, { markedArea: isAskMarkedArea(activeArea) })?.supported === true && !onePicture.takesOutMarked(text)
       || (activeArea.hasArea && canDraftCreativeAssignmentInRegionV1(text, view?.source ?? undefined))
       || creativeAssignmentFollowUpV1(text)?.kind === 'undo'
@@ -2870,6 +2867,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     // Words that need a new picture get one whatever was asked for on this photo before.
     && (view?.brief === null || (liveEngineKeep || onePicture.makes(text)) && (draftKept || !draftWaits)) && (engineTurnCloses || !generalImageOpen)
     && (liveEngineKeep || generalImageSessionSetup.get() !== null || generalImageSessionSetup.getOffer() !== null)
+    // No engine opens for a question, a report or an order to the app. Only a planned result takes a report: "you missed a spot".
+    && (!asksForNoChange(text) || liveEngineKeep && engineKeepState.planned && reportsWhatWasDone(text))
     // The engine keeps the photo's size, so an extension would be paid for and then refused; Ask answers it on the device.
     && !onDeviceServes(text) && imageEngineFallbackKind(text) !== 'extension'
     // Retouch starts on the device. The optional engine gets its own explicit send review.
@@ -2949,7 +2948,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (parsePhotoTriageRequest(text) !== null) return projectForTriage() ? null : PHOTO_TRIAGE_COPY.noProject;
     if (isHoldWhy(text)) return ASK_COPY.discardedWait;
     if (projectWorkspace && askProjectExportRequest(text) !== null) return null;
-    if (isNonPhotoRequest(text)) return ASK_COPY.photoEditsOnly;
+    if (isNonPhotoRequest(text) || asksForNoChange(text) && !ordersTheAppItself(text) && !onDeviceServes(text)) return ASK_COPY.photoEditsOnly;
     const projectWords = projectSetWords(text);
     if (projectWords) return projectWords.request ? null : ASK_SET_REVIEW_COPY.nothingToRepeat;
     const reuse = askPhotoReuseRequest(text);
@@ -3412,7 +3411,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={input => onInput(input)} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <details data-general-image-engine="absent" className="group mb-2 text-[11px] leading-4 text-muted"><summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-1 rounded [&::-webkit-details-marker]:hidden"><svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.25 * 16 / 12} strokeLinecap="round" strokeLinejoin="round" className="shrink-0 transition-transform duration-[var(--mo-exit)] ease-pro group-open:rotate-90 motion-reduce:transition-none"><path d="M6 3.75L10.25 8L6 12.25" /></svg>{ASK_THREAD_COPY.engineAbsentSummary}</summary><p className="mt-1">{COPY.engineAbsent}</p></details> : null}{generalImageTasksAvailable ? <GeneralImageThreadContext.Provider value={engineThreadSeat}><GeneralImageTaskEntry onExportKept={exportEngineKept} exportKeptEnabled={engineExportCommandEnabled && !askOwnKeptRow} onOpenEngineDoor={engineStatusShown ? () => setEngineDoorOpenRequest(value => value + 1) : undefined} onKept={result => {
             const admitted = keptUndo.admit(result.before, result.layerId);
             if (!result.again) taskPicture.kept(consumedProjectId);
-            setEngineKeepState(admitted ? { continuable: !result.upscale } : null);
+            setEngineKeepState(admitted ? { continuable: !result.upscale, planned: !result.onePicture } : null);
             setKeptRepeat(admitted && result.request && currentDocumentId ? { documentId: currentDocumentId, request: { ...result.request, madeBy: 'engine' } } : null);
             setUndone(false);
             // Words in the box over one picture are the next request; its own left the box when it was sent.

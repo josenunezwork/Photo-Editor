@@ -18,6 +18,11 @@ export interface LaidInMark {
    */
   readonly points: boolean;
   /**
+   * The words move a thing: it goes from one place and comes to another, and only one of them is at the mark. Where they name a
+   * place for it ("by a lake"), all around it may be new too.
+   */
+  readonly moves?: 'in-photo' | 'to-a-place' | null;
+  /**
    * For a mark that points at a thing in a part of a larger photo, non-zero where the change may run: short of that part's
    * border, which is not the photo's own. A larger change is cut there, as at a mark that bounds.
    */
@@ -30,11 +35,14 @@ export interface LaidInRect { readonly left: number; readonly top: number; reado
 export interface LaidInReply {
   /** The rectangle of the photo that holds everything taken from the reply. */
   readonly rect: LaidInRect;
-  /** RGBA of that rectangle: the reply's colour, and in alpha how much of it shows over the photo. */
+  /**
+   * RGBA of that rectangle: the reply's colour, and in alpha how much of it shows over the photo. Where a see-through photo
+   * keeps its own alpha, the colour is the one that looks like the reply under that alpha.
+   */
   readonly pixels: Uint8Array;
   /** `whole`: nearly all of the photo changed (a style, the light), so the reply is shown whole. `nothing`: no change to show. */
   readonly extent: 'part' | 'whole' | 'nothing';
-  /** The mark cut through the change, so some of it is not shown; with `nothing`, all of it lies outside the mark. */
+  /** The mark left out some of the change, by cutting through it or for being far from it; with `nothing`, all of it. */
   readonly cut: boolean;
   /** Share of the photo with any of the reply in it, 0 to 1. */
   readonly changedShare: number;
@@ -100,6 +108,12 @@ const LAY = Object.freeze({
   /** How far a limiting mark's soft edge reaches past it, and how far a change may run past it to stay whole: less than a brush is wide. */
   markEdge: 8,
   markRoom: 90,
+  /** A change far from the mark that weighs about as much as the one at it is likely the same thing in another place, so the person hears of it. */
+  asMuch: 0.7,
+  /** Where the words move a thing, this much is it: it may stand out less where it is now. */
+  movedTo: 0.2,
+  /** Alpha from which the photo is solid: whoever cuts a thing out leaves its inside a little under 255. */
+  solid: 250,
   detail: 1.3,
   maxSharpen: 0.8,
   /** Lost detail is measured this far around the change. */
@@ -139,10 +153,36 @@ const luma = (planes: Planes, at: number) => 0.299 * planes[0][at]! + 0.587 * pl
 const blur = (data: Float32Array, grid: Grid, referencePixels: number): Float32Array =>
   gaussianBlurPlane({ width: grid.width, height: grid.height, data }, Math.max(0.3, referencePixels * grid.unit)).data;
 
+/** What a see-through photo lets through, on the grid. */
+interface SeeThrough {
+  /** Cells where the photo shows nothing at all. */
+  readonly empty: Uint8Array;
+  /** Cells with a pixel in them, or right beside them, that is not solid. */
+  readonly open: Uint8Array;
+}
+
+/** Null for a photo that is solid all over. */
+function seeThroughOf(photo: Uint8Array, width: number, height: number, grid: Grid): SeeThrough | null {
+  const least = new Uint8Array(grid.width * grid.height).fill(255), most = new Uint8Array(least.length);
+  for (let y = 0, at = 3; y < height; y += 1) for (let x = 0, row = Math.floor(y / grid.step) * grid.width; x < width; x += 1, at += 4) {
+    const i = row + Math.floor(x / grid.step), alpha = photo[at]!;
+    if (alpha < least[i]!) least[i] = alpha;
+    if (alpha > most[i]!) most[i] = alpha;
+  }
+  const open = least.map(alpha => (alpha < LAY.solid ? 1 : 0));
+  return open.includes(1) ? { empty: most.map(alpha => (alpha <= 255 - LAY.solid ? 1 : 0)), open: dilate(open, grid.width, grid.height, 1.5) } : null;
+}
+
+const byte = (level: number): number => (level < 0 ? 0 : level > 255 ? 255 : Math.round(level));
+
+const either = (one: Uint8Array | null, other: Uint8Array | null): Uint8Array | null => (one && other ? one.map((is, i) => is || other[i]!) : one ?? other);
+
 /** A reply and its mark, on the grid. */
-interface ReplyOnGrid extends Pick<LaidInMark, 'points'> {
+interface ReplyOnGrid extends Required<Pick<LaidInMark, 'points' | 'moves'>> {
   readonly reply: Uint8Array;
-  readonly covered: LaidInRect | null;
+  /** `coveredCells`: a strip the reply does not reach is judged by the nearest place it does reach, so it is no change of its own. */
+  readonly nearest: Int32Array | null;
+  readonly behind: boolean;
   readonly planes: Planes;
   readonly smooth: Planes;
   readonly marked: Uint8Array | null;
@@ -272,14 +312,28 @@ function piecesAt(change: Uint8Array, marked: Uint8Array, grid: Grid, room: numb
   return piecesTouching(change, near(piecesTouching(change, near(marked), grid)), grid);
 }
 
-/** A strip the moved reply does not reach is judged by the nearest place it does reach, so it is no change of its own. */
-function judgeUncovered(raw: Float32Array, grid: Grid, { left, top, right, bottom }: LaidInRect): void {
-  const x0 = Math.ceil(left / grid.step), y0 = Math.ceil(top / grid.step), x1 = Math.floor(right / grid.step) - 1, y1 = Math.floor(bottom / grid.step) - 1;
-  if (x1 < x0 || y1 < y0) return;
-  for (let y = 0; y < grid.height; y += 1) for (let x = 0; x < grid.width; x += 1) {
-    const cx = Math.max(x0, Math.min(x1, x)), cy = Math.max(y0, Math.min(y1, y));
-    if (cx !== x || cy !== y) raw[y * grid.width + x] = raw[cy * grid.width + cx]!;
-  }
+/**
+ * The piece of `rest` that is most likely the other end of a move from `here`: strong, and about as large. Null when its share of
+ * the weight at `here` lies outside this range.
+ */
+function otherEnd(rest: Uint8Array, here: Uint8Array, difference: Float32Array, grid: Grid, least: number, most: number): Uint8Array | null {
+  const { labels, components, strength } = spotsOf(rest, difference, grid);
+  const size = here.reduce((cells, is) => cells + is, 0), weight = here.reduce((sum, is, i) => (is ? sum + difference[i]! : sum), 0);
+  let id = 0, likest = 0, its = 0;
+  components.forEach(({ pixels }, at) => {
+    const own = pixels * strength[at]!, alike = own * Math.min(size / pixels, pixels / size) ** 2;
+    if (alike > likest) { id = at + 1; likest = alike; its = own; }
+  });
+  return id > 0 && its >= weight * least && its <= weight * most ? Uint8Array.from(labels, label => (label === id ? 1 : 0)) : null;
+}
+
+/** For each cell the reply does not cover whole, the nearest one that it does; for every other cell itself. */
+function coveredCells(grid: Grid, { left, top, right, bottom }: LaidInRect): Int32Array {
+  const x0 = Math.ceil(left / grid.step), y0 = Math.ceil(top / grid.step), x1 = Math.floor(right / grid.step) - 1, y1 = Math.floor(bottom / grid.step) - 1, none = x1 < x0 || y1 < y0;
+  return Int32Array.from({ length: grid.width * grid.height }, (_, i) => {
+    const x = i % grid.width, y = (i - x) / grid.width;
+    return none ? i : Math.max(y0, Math.min(y1, y)) * grid.width + Math.max(x0, Math.min(x1, x));
+  });
 }
 
 interface Spots {
@@ -342,7 +396,7 @@ function addSpotsAlike(photo: Planes, mask: Uint8Array, { labels, components }: 
 }
 
 /** Where the reply, read in this light, really differs from the photo, on the grid; null when nothing does. */
-function changedArea(photo: Planes, { gaps, soft: softness }: Light, grid: Grid): { mask: Uint8Array; difference: Float32Array } | null {
+function changedArea(photo: Planes, { gaps, soft: softness }: Light, grid: Grid, marked: Uint8Array | null): { mask: Uint8Array; difference: Float32Array } | null {
   const count = grid.width * grid.height, difference = blur(apart(gaps), grid, 6);
   let mask: Uint8Array = new Uint8Array(count);
   const sure = spotsOf(above(difference, LAY.sureLevel), difference, grid), weights = sure.components.map(({ pixels }, at) => pixels * sure.strength[at]!);
@@ -352,6 +406,11 @@ function changedArea(photo: Planes, { gaps, soft: softness }: Light, grid: Grid)
   const soft = spotsOf(above(softness, LAY.softLevel), softness, grid);
   const softFrom = soft.components.map(({ pixels }, at) => (pixels < count * LAY.softShare || soft.strength[at]! * LAY.softBeside < strongest ? Infinity : soft.strength[at]! / 3));
   for (let i = 0; i < count; i += 1) if (soft.labels[i]! > 0 && Math.min(softness[i]!, difference[i]!) > softFrom[soft.labels[i]! - 1]!) mask[i] = 1;
+  if (marked) {
+    // Whoever marks a crumb means the crumb: where nothing larger changed at the mark, whatever did counts.
+    const atMark = dilate(marked, grid.width, grid.height, LAY.grow * grid.unit);
+    if (!mask.some((is, i) => is && atMark[i])) piecesTouching(above(apart(gaps), LAY.sureLevel), atMark, grid).forEach((is, i) => { if (is) mask[i] = 1; });
+  }
   if (!mask.includes(1)) return null;
 
   mask = closed(mask, grid, LAY.close * grid.unit);
@@ -455,9 +514,13 @@ function rectOf(field: ArrayLike<number>, grid: Grid, width: number, height: num
 /**
  * Readies a photo for the reply that is on its way: whatever does not need the reply is worked out here, while waiting.
  * The returned call takes the reply as RGBA on the photo's grid, already moved onto the photo; `covered` says which part
- * of the photo it reaches when it had to be moved.
+ * of the photo it reaches when it had to be moved or came back in a frame.
+ *
+ * A photo that is see-through comes with the colours it has on white, which is how the model saw it. `behind`: the words ask
+ * for something new behind what it shows, so the reply shows in full wherever the photo is not solid. Without that the photo
+ * stays exactly as see-through as it is, whatever the model drew there.
  */
-export function prepareLayIn(photo: Uint8Array, width: number, height: number): (reply: Uint8Array, mark?: LaidInMark | null, covered?: LaidInRect | null) => LaidInReply {
+export function prepareLayIn(photo: Uint8Array, width: number, height: number): (reply: Uint8Array, mark?: LaidInMark | null, covered?: LaidInRect | null, behind?: boolean) => LaidInReply {
   const count = width * height, sizes = 'The reply and the photo have different sizes.';
   if (photo.length !== count * 4) throw new Error(sizes);
   const longSide = Math.max(width, height);
@@ -469,15 +532,18 @@ export function prepareLayIn(photo: Uint8Array, width: number, height: number): 
   const smoothed = (planes: Planes) => planes.map(plane => blur(plane, grid, 3)) as unknown as Planes;
   const photoGrid = gridPlanes(photo, width, height, grid), smoothPhoto = smoothed(photoGrid);
   const detailSigma = Math.max(0.6, LAY.detail * longSide / LAY.referenceLongSide), photoDetail = detailOf(photo, width, full, detailSigma);
+  const seeThrough = seeThroughOf(photo, width, height, grid), empty = seeThrough?.empty ?? null, filled = gridCount - (empty?.reduce((cells, is) => cells + is, 0) ?? 0);
 
-  return (reply, mark = null, covered = null) => {
+  return (reply, mark = null, covered = null, behind = false) => {
     if (reply.length !== count * 4 || (mark && (mark.area.length !== count || (mark.within ?? mark.area).length !== count))) throw new Error(sizes);
     const planes = gridPlanes(reply, width, height, grid), came: ReplyOnGrid = {
-      reply, covered, planes, smooth: smoothed(planes), points: mark?.points ?? false,
+      reply, behind, planes, smooth: smoothed(planes), moves: mark?.moves ?? null, nearest: covered && coveredCells(grid, covered),
+      // What moves away is not held back where it was.
+      points: mark !== null && (mark.points || Boolean(mark.moves)),
       marked: mark && gridMark(mark.area, width, grid), within: mark?.within ? gridMark(mark.within, width, grid) : null,
     };
     const light = lightOf(came), moved = light.fits.reduce((sum, { gain, offset }, channel) =>
-      sum + photoGrid[channel]!.reduce((total, level) => total + Math.abs(level * gain + offset - level), 0), 0) / 3 / gridCount;
+      sum + photoGrid[channel]!.reduce((total, level, i) => (empty?.[i] ? total : total + Math.abs(level * gain + offset - level)), 0), 0) / 3 / filled;
     // A small shift of all the light is the model's; a large one is what was asked for, and stays. Where a mark points at one
     // thing, a large one is the model's as well. A shift that is the only change is always the one that was asked for.
     const inOldLight = moved <= LAY.wholeToneLevels || came.points ? lay(came, light, false) : null;
@@ -485,9 +551,9 @@ export function prepareLayIn(photo: Uint8Array, width: number, height: number): 
       : lay(came, readIn(AS_IT_CAME, came), true);
   };
 
-  function readIn(fits: readonly ToneFit[], { smooth, covered }: ReplyOnGrid): Light {
-    const gaps = gapsBetween(smoothPhoto, smooth, fits);
-    if (covered) for (const gap of gaps) judgeUncovered(gap, grid, covered);
+  function readIn(fits: readonly ToneFit[], { smooth, nearest, behind }: ReplyOnGrid): Light {
+    const stays = behind ? null : empty, between = gapsBetween(smoothPhoto, smooth, fits);
+    const gaps = nearest || stays ? between.map(gap => gap.map((own, i) => (stays?.[i] ? 0 : nearest ? gap[nearest[i]!]! : own))) as unknown as Planes : between;
     return { fits, gaps, soft: apart(gaps.map(gap => blur(gap, grid, LAY.softReach)) as unknown as Planes) };
   }
 
@@ -498,14 +564,14 @@ export function prepareLayIn(photo: Uint8Array, width: number, height: number): 
    * that moved less. A line of cells does not vote: at the edge of a new colour the levels pass the old ones on their way.
    */
   function lightOf(came: ReplyOnGrid): Light {
-    const skip = came.within ?? came.marked, line = (LAY.close * grid.unit) ** 2;
+    const skip = either(came.within ?? came.marked, empty), line = (LAY.close * grid.unit) ** 2;
     const read = (kind: typeof LIGHTS[number]) => {
       const light = readIn(toneFits(smoothPhoto, came.smooth, skip, kind), came);
       const same = Uint8Array.from(light.soft, (left, i) => (!skip?.[i] && left < LAY.sameLight ? 1 : 0)), deep = squaredDistanceTo(same, grid, 0);
       return { light, explains: same.map((is, i) => (is && deep[i]! > line ? 1 : 0)) };
     };
     const least = read(LIGHTS[0]);
-    if (least.explains.reduce((cells, is) => cells + is, 0) * 2 >= gridCount) return least.light; // Half of the photo cannot be outvoted.
+    if (least.explains.reduce((cells, is) => cells + is, 0) * 2 >= filled) return least.light; // Half of the photo cannot be outvoted.
     const readings = [least, read(LIGHTS[1]), read(LIGHTS[2])];
     return readings.find((less, at) => readings.slice(at + 1).every(more => {
       let votes = 0;
@@ -541,36 +607,46 @@ export function prepareLayIn(photo: Uint8Array, width: number, height: number): 
   }
 
   /** Lays the reply in with its levels taken to the photo's `light`. `newLight`: all of its light is new, and that is the change. */
-  function lay({ reply, planes, marked, points: atOneThing, within }: ReplyOnGrid, light: Light, newLight: boolean): LaidInReply {
-    const { fits } = light, changed = changedArea(smoothPhoto, light, grid), all = changed?.mask ?? new Uint8Array(gridCount);
+  function lay({ reply, planes, marked, points: atOneThing, moves, within, behind, nearest }: ReplyOnGrid, light: Light, newLight: boolean): LaidInReply {
+    const { fits } = light, changed = changedArea(smoothPhoto, light, grid, marked), open = behind ? seeThrough?.open : undefined;
+    const all = either(changed?.mask ?? new Uint8Array(gridCount), open ? dilate(open, grid.width, grid.height, LAY.grow * grid.unit) : null)!;
     const sum = (plane: Uint8Array) => plane.reduce((total, value) => total + value, 0);
     let restSum = 0, restCount = 0;
     if (changed) for (let i = 0; i < gridCount; i += 1) if (!all[i]) { restSum += changed.difference[i]!; restCount += 1; }
     const restDelta = restCount > 0 ? restSum / restCount : 0;
+    const laidIn = (laid: LaidInReply, inLight: readonly ToneFit[]) => Object.freeze(behind || !empty ? laid : asCutOut(laid, planes, inLight, empty));
     const whole = (): LaidInReply => {
       const pixels = new Uint8Array(reply);
-      for (let i = 3; i < pixels.length; i += 4) pixels[i] = photo[i]!;
-      return Object.freeze({ rect: full, pixels, extent: 'whole', cut: false, changedShare: 1, restDelta });
+      for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
+      return laidIn({ rect: full, pixels, extent: 'whole', cut: false, changedShare: 1, restDelta }, AS_IT_CAME);
     };
 
     const beside = squaredDistanceTo(all, grid, 1), edgeEnd = (LAY.edgeEnd * grid.unit) ** 2;
     let throughout = newLight || (within
       ? sum(all.map((value, i) => (within[i] ? 0 : value))) / (gridCount - sum(within)) > LAY.wholeRimShare
       : sum(all) / gridCount > LAY.wholeShare || otherLight(light.soft, beside));
-    if (!marked && throughout) return whole();
+    // Where something new comes behind the whole photo, or the marked thing went somewhere else altogether, a mark says which thing is meant.
+    const unbounded = () => !marked || (!within && (Boolean(open) || (moves !== null && (throughout || (moves === 'to-a-place' && sum(all) / gridCount > LAY.surfaceShare)))));
+    if (throughout && unbounded()) return whole();
     // The change with its surroundings. Where nothing changed they tell whether the reply still is the photo, and how much fine detail it lost.
     const around = wider(rectOf(all, grid, width, height) ?? full, Math.ceil(LAY.detailAround * longSide / LAY.referenceLongSide), width, height), aroundWidth = around.right - around.left;
-    const replyDetail = detailOf(reply, width, around, detailSigma), { found, places } = detailFound(around, replyDetail, cell => beside[cell]! > edgeEnd);
+    const replyDetail = detailOf(reply, width, around, detailSigma), { found, places } = detailFound(around, replyDetail, cell => beside[cell]! > edgeEnd && (!nearest || nearest[cell] === cell));
     throughout ||= !within && places >= 100 && found < LAY.restDetail;
-    if (!marked && throughout) return whole();
+    if (throughout && unbounded()) return whole();
     const sharpen = places < 2000 ? 0 : Math.max(0, Math.min(LAY.maxSharpen, found - 1));
 
-    let taken = all;
+    let taken = all, leftOut = false;
     let limit: Float32Array | null = null;
-    if (marked) {
+    if (marked && !unbounded()) {
       const room = LAY.markRoom * grid.unit, points = atOneThing && !throughout;
       const bounds = points ? within : marked, past = bounds && squaredDistanceTo(bounds, grid, 1);
-      const at = points ? piecesAt(taken, marked, grid, room) : piecesTouching(taken, marked, grid);
+      let at = points ? piecesAt(taken, marked, grid, room) : piecesTouching(taken, marked, grid);
+      if (changed && at.includes(1)) {
+        const here = at, elsewhere = (least: number, most: number) => otherEnd(all.map((is, i) => (is && !at[i] ? 1 : 0)), here, changed.difference, grid, least, most);
+        const there = moves !== null && points ? elsewhere(LAY.movedTo, Infinity) : null;
+        if (there) at = either(here, piecesAt(all, there, grid, room))!;
+        leftOut = elsewhere(LAY.asMuch, 1 / LAY.asMuch) !== null;
+      }
       if (!past || at.every((value, i) => value === 0 || past[i]! <= room * room)) taken = at;
       else {
         const reach = Math.max(1, LAY.markEdge * grid.unit);
@@ -578,15 +654,17 @@ export function prepareLayIn(photo: Uint8Array, width: number, height: number): 
         taken = (points ? at : taken).map((value, i) => (limit![i]! > 0 ? value : 0));
       }
     }
-    const nothing = (): LaidInReply => Object.freeze({ rect: { left: 0, top: 0, right: 1, bottom: 1 }, pixels: new Uint8Array(4), extent: 'nothing', cut: changed !== null, changedShare: 0, restDelta });
-    if (!changed || sum(taken) === 0) return nothing();
+    const nothing = (): LaidInReply => Object.freeze({ rect: { left: 0, top: 0, right: 1, bottom: 1 }, pixels: new Uint8Array(4), extent: 'nothing', cut: all.includes(1), changedShare: 0, restDelta });
+    if (!taken.includes(1)) return nothing();
 
     const away = taken === all ? beside : squaredDistanceTo(taken, grid, 1);
     const soft = blur(Float32Array.from(taken), grid, limit ? LAY.edge / 3 : LAY.edge);
-    for (let i = 0; i < gridCount; i += 1) soft[i] = away[i]! > edgeEnd ? 0 : soft[i]! * (limit?.[i] ?? 1);
+    // Nothing of a see-through place may shine through the new one behind it.
+    for (let i = 0; i < gridCount; i += 1) soft[i] = away[i]! > edgeEnd ? 0 : (open?.[i] && taken[i] ? 1 : soft[i]!) * (limit?.[i] ?? 1);
     const rect = rectOf(soft, grid, width, height);
     if (!rect) return nothing();
-    const colour = seamColour(photoGrid, levelled(planes, fits), taken, away, all, grid);
+    const beyond = nearest && Uint8Array.from(nearest, (cell, i) => (cell === i ? 0 : 1));
+    const colour = seamColour(photoGrid, levelled(planes, fits), taken, away, either(all, either(empty, beyond))!, grid);
 
     const rectWidth = rect.right - rect.left, pixels = new Uint8Array(rectWidth * (rect.bottom - rect.top) * 4);
     const read = rowReader(grid, rect.left, rectWidth), shares = new Float32Array(rectWidth), seams = colour.map(() => new Float32Array(rectWidth));
@@ -595,18 +673,41 @@ export function prepareLayIn(photo: Uint8Array, width: number, height: number): 
       read(soft, y, shares);
       colour.forEach((plane, channel) => read(plane, y, seams[channel]!));
       for (let i = 0; i < rectWidth; i += 1, to += 4) {
-        const at = (y * width + rect.left + i) * 4, alpha = Math.max(0, Math.min(255, Math.round(shares[i]! * photo[at + 3]!)));
-        if (alpha === 0) continue;
+        const at = (y * width + rect.left + i) * 4, share = byte(shares[i]! * 255);
+        if (share === 0) continue;
         shown += 1;
         const detail = sharpen * replyDetail[(y - around.top) * aroundWidth + rect.left - around.left + i]!;
         for (let channel = 0; channel < 3; channel += 1) {
           const { gain, offset } = fits[channel]!;
-          const value = reply[at + channel]! * gain + offset + detail + seams[channel]![i]!;
-          pixels[to + channel] = value < 0 ? 0 : value > 255 ? 255 : Math.round(value);
+          pixels[to + channel] = byte(reply[at + channel]! * gain + offset + detail + seams[channel]![i]!);
         }
-        pixels[to + 3] = alpha;
+        pixels[to + 3] = share;
       }
     }
-    return shown === 0 ? nothing() : Object.freeze({ rect, pixels, extent: 'part', cut: limit !== null, changedShare: shown / count, restDelta });
+    return shown === 0 ? nothing() : laidIn({ rect, pixels, extent: 'part', cut: limit !== null || leftOut, changedShare: shown / count, restDelta }, fits);
+  }
+
+  /**
+   * Lets a cut-out keep its own alpha: nothing shows where it shows nothing, and its soft rim, which the reply has mixed with
+   * whatever the model drew around the thing, gets the colour of the thing alone.
+   */
+  function asCutOut(laid: LaidInReply, planes: Planes, fits: readonly ToneFit[], around: Uint8Array): LaidInReply {
+    const { rect, pixels } = laid, wide = rect.right - rect.left, near = blur(Float32Array.from(around), grid, LAY.ring);
+    const drawn = planes.map((plane, channel) => {
+      const { gain, offset } = fits[channel]!, sum = blur(plane.map((level, i) => (around[i] ? level * gain + offset : 0)), grid, LAY.ring);
+      return sum.map((level, i) => (near[i]! < 1e-3 ? 255 : level / near[i]!));
+    });
+    const read = rowReader(grid, rect.left, wide), rows = drawn.map(() => new Float32Array(wide));
+    let shown = 0;
+    for (let y = rect.top, to = 0; y < rect.bottom; y += 1) {
+      drawn.forEach((plane, channel) => read(plane, y, rows[channel]!));
+      for (let i = 0; i < wide; i += 1, to += 4) {
+        const own = photo[(y * width + rect.left + i) * 4 + 3]!;
+        if (own === 0) pixels[to + 3] = 0;
+        else if (own < 255) rows.forEach((row, channel) => { pixels[to + channel] = byte((pixels[to + channel]! * 255 - row[i]! * (255 - own)) / own); });
+        if (pixels[to + 3]! > 0) shown += 1;
+      }
+    }
+    return { ...laid, changedShare: shown / count, extent: shown === 0 ? 'nothing' : laid.extent };
   }
 }

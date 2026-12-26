@@ -1,12 +1,15 @@
 import { useMemo, useState } from 'react';
 import { DIRECT_PICTURE_WHOLE_PHOTO, directPictureHoldMicros, type DirectPictureShare, type DirectPictureWholePhoto } from '@/lib/automation/generalImage/directPicture';
+import { wholePhotoMisfit } from '@/lib/automation/generalImage/directPictureFrame';
 import type { MarkedPart } from '@/lib/automation/generalImage/directPicturePart';
-import { markMeaning, removesWhatIsMarked, type MarkMeaning } from '@/lib/automation/generalImage/newPictureRequest';
+import { markMeaning, movesOutlines, removesWhatIsMarked, type MarkMeaning } from '@/lib/automation/generalImage/newPictureRequest';
 import { readSceneStagingRequest } from '@/lib/automation/generalImage/sceneStagingRequest';
+import { meetsSeeThrough } from '@/lib/automation/generalImage/seeThroughPhoto';
 import type { GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import type { Document } from '@/model/Document';
 import type { ActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { engineMakesOnePicture, onePictureWords } from '@/ui/automation/agentRun/creative/partner/host/onePictureOffer';
+import { useCutOut } from './useCutOut';
 import { useOnePictureMark } from './useOnePictureMark';
 
 export interface OnePicture {
@@ -19,6 +22,12 @@ export interface OnePicture {
   readonly instead: 'fill' | 'plan' | null;
   /** Why the only way is closed: another photo goes along, or this engine cannot ask Google for a picture now. */
   readonly closed: 'other-photo' | 'no-picture' | null;
+  /** Why nothing can go. The card says it in place of the price and the button, and nothing starts. */
+  readonly none: 'small' | 'long' | 'long-scene' | 'long-mark' | 'see-through' | 'see-through-mark' | null;
+  /** For one of these two reasons there is no Send, so the next words from Ask's box put the card away. Never the one over a picture that waits. */
+  readonly withoutSend: boolean;
+  /** No picture size takes a photo this long, so the part around the mark goes and there is nothing to choose. */
+  readonly partAlone: boolean;
   /** Exactly what Google reads. */
   readonly words: string;
   /** What the press sends. */
@@ -77,15 +86,26 @@ export function useOnePicture({ goal, document, area, shown, worker, imageServic
   const words = useMemo(() => onePictureWords(goal, document), [goal, document]);
   const offered = !planned && !otherWork && words !== null && (worker === null || imageServicesOn && engineMakesOnePicture(worker, words));
   const onlyWay = readSceneStagingRequest(goal), meant = markMeaning(words ?? goal);
-  const partOnly = area.hasArea && meant !== 'new-scene' && (chosen ?? (rule === 'with-send' ? 'whole-photo' : 'marked-part')) === 'marked-part';
-  const mark = useOnePictureMark({ photo: document, area, says: meant, partOnly, shown: shown && offered });
+  const misfit = document === null ? null : wholePhotoMisfit(document.width, document.height);
+  const partOnly = area.hasArea && meant !== 'new-scene' && (misfit !== null || (chosen ?? (rule === 'with-send' ? 'whole-photo' : 'marked-part')) === 'marked-part');
+  const cutOut = useCutOut(document, shown && offered && movesOutlines(words));
+  const mark = useOnePictureMark({ photo: document, area, says: meant, partOnly, cutOut: cutOut !== null, shown: shown && offered });
+  const white = useMemo(() => cutOut !== null && document !== null && !mark.finding && (mark.around === null || meetsSeeThrough(cutOut, mark.around, document)), [cutOut, document, mark]);
   const tooLarge = partOnly && !mark.finding && mark.part === null, share = partOnly && !tooLarge ? 'marked-part' : 'whole-photo';
   // In a part of the photo another background comes where the mark is, like any new thing.
   const markSays = meant === 'background' && share === 'marked-part' ? 'put-here' : meant;
+  const closed = !onlyWay || offered ? null : otherWork ? 'other-photo' : 'no-picture', another = offered && openOver !== null && openOver === waiting;
+  const none = misfit === 'small' ? 'small'
+    : misfit === 'long' && !partOnly ? meant === 'new-scene' ? 'long-scene' : 'long'
+      : misfit === 'long' && tooLarge ? 'long-mark'
+        : white ? area.hasArea ? 'see-through-mark' : 'see-through' : null;
   return {
     offered,
     instead: onlyWay ? null : area.hasArea && removesWhatIsMarked(goal) ? 'fill' : 'plan',
-    closed: !onlyWay || offered ? null : otherWork ? 'other-photo' : 'no-picture',
+    closed,
+    none,
+    withoutSend: closed !== null || (offered && none !== null && !another),
+    partAlone: misfit === 'long',
     words: words ?? goal.trim(),
     share,
     setShare,
@@ -97,7 +117,7 @@ export function useOnePicture({ goal, document, area, shown, worker, imageServic
     marked: area.hasArea,
     holdMicros: directPictureHoldMicros(words ?? goal),
     planInstead: () => setPlanned(true),
-    another: offered && openOver !== null && openOver === waiting,
+    another,
     askAnother: () => { if (offered) setOpenOver(waiting); return offered; },
     back: () => setOpenOver(null),
   };

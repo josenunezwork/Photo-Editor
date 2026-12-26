@@ -2413,7 +2413,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const draftLineSpend = view && presentedSelected ? generalImageResultLineSpend(draftSettledMicros, view.imageReceipts?.length ?? 0) : null;
   // A paused run shows in Ask's Activity as Needs You, with the same paused sentence this panel's status reads and the
   // spend its result shows (the line over the photo once it is on the photo, the panel's pill otherwise), copied as is.
-  useGeneralImageThreadNotices(settingUp, view?.taskId && view.phase === 'held' ? { goal: view.goal, status: COPY.held, spend: resultOnPhoto ? draftLineSpend : draftSettledSpendLabel } : null, (sendCardShown && onePicture.closed) || onePictureOver ? requestClose : null, onePictureOver ? askAgain : null);
+  useGeneralImageThreadNotices(settingUp, view?.taskId && view.phase === 'held' ? { goal: view.goal, status: COPY.held, spend: resultOnPhoto ? draftLineSpend : draftSettledSpendLabel } : null, (sendCardShown && onePicture.withoutSend) || onePictureOver ? requestClose : null, onePictureOver ? askAgain : null);
   const engineResultName = presentedSelected && !presentedSelected.localFallback
     ? generalImagePlainNote(generalImageResultHeadline('', presentedSelected.summary)) : null;
   // Every draft of this task is a tile above the bar. Captions only where they tell two apart: the on-device and paid

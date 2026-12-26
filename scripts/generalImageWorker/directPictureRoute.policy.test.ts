@@ -38,8 +38,8 @@ const digestPhoto = (value: GeneralImageAsset) => sha256(decodeGeneralImagePixel
 /** What the measured call of 25 December reported, 5.45 cents. */
 const usage = { total_input_tokens: 1126, total_output_tokens: 1680, total_thought_tokens: 321, total_tokens: 3127,
   input_tokens_by_modality: [{ modality: 'image', tokens: 1120 }, { modality: 'text', tokens: 6 }], output_tokens_by_modality: [{ modality: 'image', tokens: 1680 }] };
-const picture = () => {
-  const drawn = prepareGeminiFullFrame(paint(room), createGeminiFrameMapping(size.width, size.height, canvas.width, canvas.height)!);
+const picture = (shows: (x: number, y: number) => readonly number[] = room) => {
+  const drawn = prepareGeminiFullFrame(paint(shows), createGeminiFrameMapping(size.width, size.height, canvas.width, canvas.height)!);
   const data = jpeg.encode({ ...canvas, data: drawn }, 95).data.toString('base64');
   return Response.json({ status: 'completed', model: MODEL, usage, steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data }] }] });
 };
@@ -63,6 +63,13 @@ function engine(reply: () => Response | Promise<Response> = broken, wholePhoto?:
   });
   const call = (extra: Partial<DirectPictureRequest> = {}) => routes.call(request(extra), new AbortController().signal, () => undefined);
   return { agree, call, fetcher, freeSlot, heldWhenSent, ledger, request, routes };
+}
+
+/** How much of the picture shows at a place of the photo, 0 to 255. */
+function shownIn(reply: Awaited<ReturnType<ReturnType<typeof engine>['call']>>, source = photo): (x: number, y: number) => number {
+  if (!('result' in reply)) throw new Error(JSON.stringify(reply));
+  const { width, height } = reply.result.pixels, { left, top } = directPicturePlace(reply.result, source)!, laid = decodeGeneralImagePixels(reply.result.pixels)!;
+  return (x, y) => (x >= left && y >= top && x < left + width && y < top + height ? laid[((y - top) * width + x - left) * 4 + 3]! : 0);
 }
 
 describe('a direct picture leaves only on the person’s yes', () => {
@@ -100,21 +107,59 @@ describe('a direct picture leaves only on the person’s yes', () => {
   });
 });
 
+describe('what becomes of the reply', () => {
+  const RED = [230, 40, 30, 255], WHITE = [255, 255, 255, 255];
+  /** One press for these words on this photo, answered with a picture that shows this. */
+  const asked = async (said: string, shows: (x: number, y: number) => readonly number[], source = photo, mark: GeneralImageAsset | null = null) => {
+    const { agree, call } = engine(() => picture(shows));
+    agree({ photoSha256: digestPhoto(source), wordsSha256: sha256(said) });
+    return call({ words: said, source, mark, markPoints: mark !== null, maxCostMicros: directPictureHoldMicros(said) });
+  };
+
+  it.each([['black', 0], ['gray', 128]])('has nothing to show for a picture that came back %s all over, and books it', async (_, level) => {
+    const { agree, call, ledger } = engine(() => picture(() => [level, level, level, 255]));
+    agree();
+    expect(await call()).toMatchObject({ status: 422, body: { kind: 'invalid', dispatch: 'sent', receipt: { chargedMicros: 54_497 } } });
+    expect(ledger.assignmentSnapshot('ask')).toMatchObject({ settledMicros: 54_497, heldMicros: 0 });
+  });
+
+  it('leaves out a frame nobody asked for', async () => {
+    const shows = shownIn(await asked(words, (x, y) => (x < 9 || y < 9 || x >= size.width - 9 || y >= size.height - 9 ? WHITE : room(x, y))));
+    expect([shows(150, 110), shows(2, 110), shows(150, 2), shows(size.width - 3, 200)]).toEqual([255, 0, 0, 0]);
+  });
+
+  it('shows a marked thing at its new place when the words move it', async () => {
+    const mark = { ...asset('mark', paint((x, y) => [0, 0, 0, inBall(x, y) ? 255 : 0])), role: 'mask' as const }, moved = (x: number, y: number) => (inBall(x + 90, y) ? RED : room(x, y));
+    const shows = shownIn(await asked('move this ball to the left', moved, photo, mark));
+    expect([shows(150, 110), shows(60, 110), shows(230, 30)]).toEqual([255, 255, 0]);
+  });
+
+  it('puts a new place behind a cut-out, and leaves a cut-out in a new colour cut out', async () => {
+    const cutOut = asset('source', paint((x, y) => (inBall(x, y) ? RED : [0, 0, 0, 0])));
+    const byALake = await asked('put the ball by a mountain lake', (x, y) => (inBall(x, y) ? RED : room(x, y)), cutOut), shows = shownIn(byALake, cutOut);
+    expect([shows(150, 110), shows(60, 110), shows(2, 2)]).toEqual([0, 255, 255]);
+    expect(byALake).toMatchObject({ result: { measurements: { laidInBehind: 1 } } });
+    const inBlue = await asked('make the ball blue', (x, y) => (inBall(x, y) ? [30, 60, 220, 255] : room(x, y)), cutOut), blue = shownIn(inBlue, cutOut);
+    expect([blue(150, 110), blue(60, 110), blue(2, 2)]).toEqual([255, 0, 0]);
+    expect(inBlue).toMatchObject({ result: { measurements: { laidInBehind: 0 } } });
+    // A photo with rounded corners is no cut-out: the window may be in it already, and the corners stay as they are.
+    const rounded = asset('source', paint((x, y) => (x + y < 14 ? [0, 0, 0, 0] : inBall(x, y) ? RED : room(x, y))));
+    const byAWindow = await asked('put the ball by a window', (x, y) => (inBall(x + 90, y) ? RED : room(x, y)), rounded), moved = shownIn(byAWindow, rounded);
+    expect([moved(150, 110), moved(60, 110), moved(2, 2)]).toEqual([255, 255, 0]);
+    expect(byAWindow).toMatchObject({ result: { measurements: { laidInBehind: 0 } } });
+  });
+});
+
 describe('what a direct picture may cost', () => {
   it('holds the most it may cost before the call, books what Google reports, and changes nothing but the ball', async () => {
     const { agree, call, heldWhenSent, ledger } = engine(picture);
     agree();
-    const reply = await call();
-    if (!('result' in reply)) throw new Error(JSON.stringify(reply));
+    const shows = shownIn(await call());
     expect(heldWhenSent).toEqual([directPictureHoldMicros(words)]);
     expect(ledger.assignmentSnapshot('ask')).toMatchObject({ settledMicros: 54_497, heldMicros: 0 });
-    const { width, height } = reply.result.pixels, place = directPicturePlace(reply.result, photo)!;
-    const laid = decodeGeneralImagePixels(reply.result.pixels)!;
     for (let y = 0; y < size.height; y += 1) for (let x = 0; x < size.width; x += 1) {
-      const column = x - place.left, row = y - place.top;
-      const shows = column >= 0 && row >= 0 && column < width && row < height ? laid[(row * width + column) * 4 + 3]! : 0;
-      if (inBall(x, y)) expect(shows).toBe(255);
-      else if ((x - 150) ** 2 + (y - 110) ** 2 > 60 ** 2) expect(shows).toBe(0);
+      if (inBall(x, y)) expect(shows(x, y)).toBe(255);
+      else if ((x - 150) ** 2 + (y - 110) ** 2 > 60 ** 2) expect(shows(x, y)).toBe(0);
     }
   });
 

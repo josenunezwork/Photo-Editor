@@ -94,7 +94,7 @@ import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { askStarterGlyph } from './askStarterGlyphs';
 import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_LAYER_FROM_AREA_REFUSAL_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, ASK_THREAD_COPY, askIsStopped, askPointRequest, askPreviousDraftLine, askRefusalLine, askRemovalTarget, askStageCopy, askUnavailableFollowUpHint } from './askCopy';
-import { askCompoundHandoffs, decideAskEnginePrompt, isGenerationOnlyRequest, isNonPhotoRequest } from './askEnginePrompt';
+import { answerWithoutAnEdit, askCompoundHandoffs, decideAskEnginePrompt, isGenerationOnlyRequest, isNonPhotoRequest } from './askEnginePrompt';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
 import { creativeAssignmentDraftCropFrameV1, orderedCreativeAssignmentFrameV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
@@ -469,7 +469,8 @@ export function AskExperience(props: AskExperienceProps) {
   const nativeSpotRequest = !engineRouted && !taskWorkspaceActive && !setReviewOpen && !view.currentDraft && !!props.getEditorCommands && isSpotHealRequest(latestWords)
     && !activeAskArea.hasArea
     && (props.editorCommands ?? []).some(command => (command.id === 'tool:heal' || command.id === 'tool.heal') && command.enabled);
-  const offTopic = !engineRouted && isNonPhotoRequest(latestWords) && props.projectRequest?.matches(latestWords) !== true;
+  const withoutAnEdit = engineRouted || view.refusal !== 'unsupported' ? null : answerWithoutAnEdit(latestWords, view.reply?.kind === 'hint' ? view.reply.text : null, props.editorCommands ?? []);
+  const offTopic = !engineRouted && (withoutAnEdit === 'nothing' || isNonPhotoRequest(latestWords)) && props.projectRequest?.matches(latestWords) !== true;
   const explicitQuestion = view.decision?.kind === 'clarification' || view.decision?.kind === 'constraint';
   const questionClauses = view.brief?.clauses.filter(clause => view.decision?.clauseIds.includes(clause.clauseId)) ?? [];
   const followUpHint = engineRouted ? null : askUnavailableFollowUpHint(view);
@@ -517,7 +518,7 @@ export function AskExperience(props: AskExperienceProps) {
   const retouchTarget = retouchFinished ? null : readRetouchRemoveTarget(latestWords)
     ?? (markRemovalRequest ? { target: markRemovalRequest.target, toolsOnly: markRemovalRequest.cornerOnly } : null);
   const retouchRequest = retouchTarget !== null;
-  const removalTarget = retouchTarget?.target ?? askRemovalTarget(latestWords);
+  const removalTarget = withoutAnEdit !== null ? null : retouchTarget?.target ?? askRemovalTarget(latestWords);
   const pointRequest = !activeAskArea.hasArea && askPointRequest(latestWords), engineAvailable = onOpenEngine !== undefined || onConnectEngine !== undefined;
   // Ask's own sentence for a request the on-device edits cannot serve: first person, naming the tool that can.
   const sayFailure = (text: string | null, engine = engineAvailable): string | null => text !== ASK_REFUSAL_COPY.unsupported ? text : causeLine ? causeLine : activeAskArea.hasArea ? text
@@ -599,7 +600,7 @@ export function AskExperience(props: AskExperienceProps) {
   const liveDraftActive = view.currentDraft !== null && view.publication !== 'committed' && view.publication !== 'uncertain';
   const skippedParts = view.reply?.kind === 'draft' ? (view.reply.skipped ?? []) : [];
   const projectReply = latestMessage && props.projectRequest?.matches(latestMessage.text) ? latestMessage.reply ?? null : null;
-  const canOfferEngine = !engineRouted && !offTopic && !needsAnswer && !setReviewOpen && projectReply === null && !nativeSpotRequest && subjectBackgroundFailure === null && !taskWorkspaceActive
+  const canOfferEngine = !engineRouted && !offTopic && withoutAnEdit === null && !needsAnswer && !setReviewOpen && projectReply === null && !nativeSpotRequest && subjectBackgroundFailure === null && !taskWorkspaceActive
     && !(retouchTarget?.toolsOnly && hasRetouchTools && !markRemovalRequest);
   const canReviewRemainder = view.execution === 'idle' || view.execution === 'awaiting-choice' && view.decision?.kind === 'partial';
   const compoundHandoff = (props.onReviewCompoundEngine || props.onOpenCompoundUpscale) && canOfferEngine && view.sourceStatus === 'current' && canReviewRemainder
@@ -630,7 +631,7 @@ export function AskExperience(props: AskExperienceProps) {
   if (replySettledForPrompt && enginePrompt.kind === 'full' && latestMessage && firstEnginePromptRef.current.messageId === null) {
     firstEnginePromptRef.current.messageId = latestMessage.id;
   }
-  const engineReply = !engineRouted && compoundHandoff === null && !offTopic && !needsAnswer && !setReviewOpen && projectReply === null && !nativeSpotRequest && !taskWorkspaceActive && !noStraightenLineHint && onOpenEngine !== undefined && !currentRequestDrafted && (!liveDraftActive || isGenerationOnlyRequest(engineWords)) && (onDeviceCannot || hasTools) && engineWords.trim().length > 0
+  const engineReply = !engineRouted && compoundHandoff === null && !offTopic && withoutAnEdit === null && !needsAnswer && !setReviewOpen && projectReply === null && !nativeSpotRequest && !taskWorkspaceActive && !noStraightenLineHint && onOpenEngine !== undefined && !currentRequestDrafted && (!liveDraftActive || isGenerationOnlyRequest(engineWords)) && (onDeviceCannot || hasTools) && engineWords.trim().length > 0
     && !markRemovalWorking && !(retouchTarget?.toolsOnly && hasRetouchTools && !markRemovalRequest)
     && creativeAssignmentFollowUpV1(engineWords)?.kind !== 'undo'
     // The engine keeps the photo's size, so an extension is answered on the device only.
@@ -638,7 +639,7 @@ export function AskExperience(props: AskExperienceProps) {
   // An engine-only request answered while no engine was offered gets one whole answer with offers under it
   // (AskEngineNeededReply). It stays that request's answer when the engine turns on later: its primary then sends the
   // person's words, and nothing opens or sends by itself (ADR 0154 decision 1 overturned: Ask offers, the person picks).
-  const fallbackPlan = latestMessage && !engineRouted && !offTopic && !needsAnswer ? describeImageEngineFallbackPlan(latestMessage.text) : null;
+  const fallbackPlan = latestMessage && !engineRouted && !offTopic && withoutAnEdit === null && !needsAnswer ? describeImageEngineFallbackPlan(latestMessage.text) : null;
   const engineNeededFor = useRef<string | null>(null);
   const engineNeededPlan = fallbackPlan && fallbackPlan.kind !== 'extension' && latestMessage && replySettledForPrompt
     && !setReviewOpen && !taskWorkspaceActive && projectReply === null && !currentRequestDrafted && view.reply?.kind === 'hint'
@@ -1101,7 +1102,7 @@ export function AskExperience(props: AskExperienceProps) {
     ? (view.retainedDraftAfterRefusal || subjectBackgroundFailure ? askPreviousDraftLine(view.refusal, subjectBackgroundFailure ?? causeLine)
       : unservedReason ? ASK_COPY.requestNotApplied(areaWords(unservedReason) ?? unservedReason) : null)
     : null;
-  const engineFallbackReply = !engineRouted && !currentRequestDrafted && view.reply?.kind === 'hint' ? describeImageEngineFallback(latestWords) : null;
+  const engineFallbackReply = !engineRouted && withoutAnEdit === null && !currentRequestDrafted && view.reply?.kind === 'hint' ? describeImageEngineFallback(latestWords) : null;
   // The one thing that does the job, said by name, beats a general “can’t” beside its button.
   const nearestReply = !engineRouted && currentFailure === ASK_REFUSAL_COPY.unsupported && view.reply?.kind === 'hint' && isNearestToolReplyV1(view.reply.text) ? view.reply.text : null;
   const toolOnlyReply = !nearestReply && !engineFallbackReply && !view.currentDraft && hasTools && !engineReply && !needsAreaHint && !noStraightenLineHint;
@@ -1127,7 +1128,7 @@ export function AskExperience(props: AskExperienceProps) {
   const draftOffer = askDraftOffer({ requestText: latestMessage?.text, words: latestWords, areaMarked: markedMask !== null, engineLabel: engineOpenLabel(latestWords), onePicture: Boolean(props.onePictureInstead?.(latestWords)), onOpenEngine, onConnectEngine,
     draft: !setReviewOpen && !taskWorkspaceActive && replySettled && currentRequestDrafted && !kept && !undone && view.reply?.kind === 'draft' ? view.currentDraft : null });
   // A removal (or "this") the quick edits did not understand is answered in Ask's own words, naming the tool that can.
-  const removalHint = (removalTarget !== null || pointRequest) && !activeAskArea.hasArea && !currentRequestDrafted && view.reply?.kind === 'hint' && view.reply.reason === 'not-understood';
+  const removalHint = withoutAnEdit === null && (removalTarget !== null || pointRequest) && !activeAskArea.hasArea && !currentRequestDrafted && view.reply?.kind === 'hint' && view.reply.reason === 'not-understood';
   const askedReplyLine = setReviewOpen ? setReplyLine : heldReply !== null ? null : engineRouted && !undone ? latestMessage?.reply ?? null : nativeSpotRequest ? null : offTopic ? ASK_COPY.photoEditsOnly : needsAnswer ? null : questionSetAside ? ASK_COPY.requestSetAside
     : extendedLine ?? props.projectReplyOverride ?? projectReply ?? (view.brief === null && subjectBackgroundFailure === null ? latestMessage?.reply : null) ?? (subjectBackgroundFailure !== null && !unservedReply ? null : undone ? ASK_COPY.replyUndone : kept ? ASK_COPY.keptReceipt
     : !replySettled ? null : retouchReply ?? fallbackLine ?? unservedReply ?? (view.retainedDraftAfterRefusal ? currentFailure : null)

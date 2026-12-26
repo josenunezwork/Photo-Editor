@@ -268,28 +268,6 @@ function expandCenteredSpan(start: number, span: number, targetSpan: number, lim
   return { start: clampedStart, span: clampedSpan };
 }
 
-/** `bounds` with `pad` on every side, as far as the photo goes. */
-export function padAreaRect({ x, y, width, height }: AreaEditRect, pad: number, documentWidth: number, documentHeight: number): AreaEditRect {
-  const x0 = Math.max(0, x - pad), y0 = Math.max(0, y - pad);
-  return { x: x0, y: y0, width: Math.min(documentWidth, x + width + pad) - x0, height: Math.min(documentHeight, y + height + pad) - y0 };
-}
-
-/** The crop around `bounds`: `pad` on every side, and a strip widened as below. */
-export function areaCropRect(bounds: AreaEditRect, pad: number, documentWidth: number, documentHeight: number): AreaEditRect {
-  let { x: x0, y: y0, width: cropW, height: cropH } = padAreaRect(bounds, pad, documentWidth, documentHeight);
-  // Keep crop aspect within [1/3, 3] when the photo's own dimensions allow it so extreme strip selections never trip provider ratio guards.
-  if (cropW / cropH < 1 / 3 && documentWidth > cropW) {
-    const expanded = expandCenteredSpan(x0, cropW, Math.ceil(cropH / 3), documentWidth);
-    x0 = expanded.start;
-    cropW = expanded.span;
-  } else if (cropW / cropH > 3 && documentHeight > cropH) {
-    const expanded = expandCenteredSpan(y0, cropH, Math.ceil(cropW / 3), documentHeight);
-    y0 = expanded.start;
-    cropH = expanded.span;
-  }
-  return { x: x0, y: y0, width: cropW, height: cropH };
-}
-
 const holdsRect = (outer: AreaEditRect, inner: AreaEditRect): boolean => inner.x >= outer.x && inner.y >= outer.y
   && inner.x + inner.width <= outer.x + outer.width && inner.y + inner.height <= outer.y + outer.height;
 
@@ -307,11 +285,30 @@ export function planAreaEditCrop(
   if (!support || support.coversWholeDocument) return null;
 
   const { bounds, activePixels } = support;
+  const pad = Math.max(MIN_CONTEXT_PADDING_PX, Math.round(Math.max(bounds.width, bounds.height) * CONTEXT_PADDING_FRACTION));
+  let x0 = Math.max(0, bounds.x - pad);
+  let y0 = Math.max(0, bounds.y - pad);
+  const x1 = Math.min(documentWidth, bounds.x + bounds.width + pad);
+  const y1 = Math.min(documentHeight, bounds.y + bounds.height + pad);
+  let cropW = x1 - x0;
+  let cropH = y1 - y0;
+
   const part = target?.part;
-  if (part && !(holdsRect(part, bounds) && holdsRect({ x: 0, y: 0, width: documentWidth, height: documentHeight }, part))) return null;
-  const cropRect = part ?? areaCropRect(bounds,
-    Math.max(MIN_CONTEXT_PADDING_PX, Math.round(Math.max(bounds.width, bounds.height) * CONTEXT_PADDING_FRACTION)), documentWidth, documentHeight);
-  const { width: cropW, height: cropH } = cropRect;
+  if (part) {
+    if (!holdsRect(part, bounds) || !holdsRect({ x: 0, y: 0, width: documentWidth, height: documentHeight }, part)) return null;
+    ({ x: x0, y: y0, width: cropW, height: cropH } = part);
+  // Keep crop aspect within [1/3, 3] when the photo's own dimensions allow it so extreme strip selections never trip provider ratio guards.
+  } else if (cropW / cropH < 1 / 3 && documentWidth > cropW) {
+    const expanded = expandCenteredSpan(x0, cropW, Math.ceil(cropH / 3), documentWidth);
+    x0 = expanded.start;
+    cropW = expanded.span;
+  } else if (cropW / cropH > 3 && documentHeight > cropH) {
+    const expanded = expandCenteredSpan(y0, cropH, Math.ceil(cropW / 3), documentHeight);
+    y0 = expanded.start;
+    cropH = expanded.span;
+  }
+
+  const cropRect: AreaEditRect = { x: x0, y: y0, width: cropW, height: cropH };
   const requestSize = chooseAreaProviderSize(cropW, cropH, target);
   const scaleX = requestSize.width / cropW;
   const scaleY = requestSize.height / cropH;

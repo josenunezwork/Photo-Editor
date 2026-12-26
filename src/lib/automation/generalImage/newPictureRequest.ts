@@ -1,8 +1,6 @@
+import { asksForNoChange, bareRequest, namesTheAppsOwn } from './noChangeRequest';
 import { isRemovalRequest } from './removalRequest';
 import { readSceneStagingRequest } from './sceneStagingRequest';
-
-const POLITE = /^(?:(?:please|pls|plz|now|then|and|also|ok(?:ay)?|hey|hi|just)\b[\s,]*|(?:can|could|would|will) (?:you|u)\s+(?:please\s+)?|i(?:'d| would) like (?:you )?to\s+|i want (?:you )?to\s+|let(?:'s| us)\s+|help me\s+)+/u;
-const POLITE_END = /(?:[\s,.!?]|\b(?:please|pls|plz|thanks|thank you)\b)+$/u;
 
 const COLOR = '(?:red|orange|yellow|green|blue|navy|teal|turquoise|cyan|purple|violet|lilac|pink|magenta|burgundy|maroon|brown|beige|cream|ivory|white|black|gr[ae]y|silver|gold(?:en)?|olive|khaki|mint|coral|peach|lavender)';
 
@@ -19,26 +17,52 @@ const NAMED = `(?!(?:her|${THE}) (?:\\S+ ){0,2}${OF_THE_PICTURE}\\b)(?:${SOMEONE
 /** A wish, read as the command it stands for: "the sofa should be blue", "have her smile", "I want a cat on the sofa". */
 const WISHES: ReadonlyArray<readonly [RegExp, string]> = [
   [new RegExp(`^(?:i (?:want|need|wish)|i(?:'d| would) (?:like|love)|have|get|let) (?!me\\b|us\\b)(?=(?:${SOMEONE}|${THE} \\S+) \\S)`, 'u'), 'make '],
-  [new RegExp(`^(?:can|could|should) (${THE} .+?) be(?:come)? `, 'u'), 'make $1 '],
+  [new RegExp(`^(?:can|could) (${THE} .+?) be(?:come)? `, 'u'), 'make $1 '],
   [new RegExp(`^(${THE}(?: \\S+){1,4}?) (?:should|must|could|needs? to|has to|have to) (?!not\\b)(?:be(?:come)? )?`, 'u'), 'make $1 '],
   [new RegExp(`^(make (?:${SOMEONE}|${THE}(?: \\S+){1,4}?)) to (?:be(?:come)? )?`, 'u'), '$1 '],
   [new RegExp(`^(${NAMED}(?: \\S+){0,3}?|he|she|they) (?:should not|shouldn'?t) be (?:there|here|in .+)$`, 'u'), 'remove $1'],
   [new RegExp(`^i (?:do not|don'?t) (?:want|need) (${NAMED}(?: (?!to\\b)\\S+){0,3}?)(?: (?:there|here|(?:in|on|at) .+))?$`, 'u'), 'remove $1'],
   // Only with its place: "I want a warmer look" asks for no new thing.
   [new RegExp(`^(?:i (?:want|need)|i(?:'d| would) (?:like|love)|(?:can|could) (?:we|i|you) (?:have|get|see)|have|get|there (?:should|could|must) be|throw in|with) (?=(?:${SOME}|(?!(?:this|his|its|less)\\b)\\w+s) .*\\b(?:on|in|at|by|next to|beside|behind|under|over|above|below|near|around|here|there|background|backdrop)\\b)`, 'u'), 'add '],
-  [/^throw in /u, 'add '],
+  [/^throw (?:in )?(?=(?:an?|some|another|one|two|three|more)\b)/u, 'add '],
+  // A thing without a verb: "another lamp on the table", "a different wall colour", "some flowers in the vase".
+  [new RegExp(`^(?!.* (?:is|are|was|were|has|have|than)\\b)(?=(?:another|one more|an? (?:new|different)) (?!${OF_THE_PICTURE}(?=$|[ ,.!?])|(?:thing|idea|option|question|request|try|time|turn|way|word|project|folder|tab|window|chat)\\b)\\S+(?: \\S+){0,6}$|(?:some|more|two|three|four|five) \\S+(?: \\S+){0,3} (?:on|in|at|by|next to|beside|behind|under|over|above|below|near|around) \\S)`, 'u'), 'add '],
   // How the old background looks says nothing about the new one: "change the plain white background to a beach".
   [new RegExp(`\\b(${THE}) (?:\\S+ ){1,2}?(${BACKGROUND} (?:to|into|with|for|by)\\b)`, 'u'), '$1 $2'],
 ];
 
-/** The words without what is only polite. */
-const bare = (words: string) => words.normalize('NFKC').replace(/[\u2018\u2019]/gu, "'").toLowerCase().replace(/\s+/gu, ' ').trim().replace(POLITE, '').replace(POLITE_END, '');
-const plain = (words: string) => WISHES.reduce((asked, [wish, command]) => asked.replace(wish, command), bare(words));
+const plain = (words: string) => WISHES.reduce((asked, [wish, command]) => asked.replace(wish, command), bareRequest(words));
 
 /** More or less of what is there already, a look or a set to match: work for the device or the planner. */
 const MORE_OR_LESS = new RegExp(`\\b(?:(?:bright|dark|warm|cool|cold|sharp|soft|smooth|crisp|clear|vivid|punch|mood|haz|blurr)(?:er|est|y|ier|ed)?|light(?:er|est)?(?! (?:up|${COLOR})\\b)|(?:strong|weak|subtl|nic|bett)er?|blur|vibrant|colou?rful|saturated|contrasty?|faded|visible|pop|glow|focus(?:ed)?|dramatic|cinematic|amazing|professional|premium|upright|straight|square|match(?:ing)?|consistent|ready)\\b`, 'u');
 
-/** Work the device or the planner does better and for nothing: size, crop, light and tone, a plain background, lettering, a brand graphic, the app itself. */
+const A_BIT = '(?:a (?:bit|little|touch|hint|tad)|slightly|somewhat|much|far|way|even|more|less|too)';
+/** The colour or the light as the thing meant: "the color", "some warmth", "all the yellow". */
+const OF_LIGHT = `(?:(?:the|its|all|some|any|more|less|a|an|(?:a (?:bit|little|touch|hint|lot)|lots|most|all) (?:more )?of) )*(?:(?:overall|general|natural|ambient|dark|bright|deep|warm|cool|cold|strong|harsh|soft) )?(?:colou?rs?|colou?ring|light(?:ing)?|brightness|exposure|contrast|saturation|vibrance|shadows?|highlights?|midtones?|darks|whites|blacks|tones?|hues?|mood|warmth|temperature|atmosphere|vibe)`;
+const OF_A_SHADE = `(?:(?:the|its|all|some|any|more|less|(?:a (?:bit|little|touch|hint|lot)|lots|most|all) (?:more )?of) )+${COLOR}s?(?: (?:tones?|hues?|shades?))?`;
+const COMPARED = '(?:bright|dark|light|warm|cool|cold|soft|hard|deep|strong|weak|rich|pal|mut|dull|dimm|clear|clean|high|low|bett|nic|blu|redd|green|yellow|pink|whit|black|brown|gr[ae]y)er';
+/** What follows it then; "the red car", "the blue locker" and "the light fixture" are things. */
+const MEANT_ITSELF = `(?=$|[,.!?;]| (?:out|away|off|up|down|back|in|on|at|from|to|${A_BIT}|pop|stand|${COMPARED}|${COLOR}(?=$|[,.!?;]))\\b)`;
+const WHOLE = '(?:it|this|that|them|everything|(?:the |this |my )?(?:whole |entire )?(?:photo|image|picture|scene|room|thing)(?! of\\b))';
+const TUNES = [
+  // "Take the color out", "make the red darker", "set the brightness in the room", "add some blue to the shadows". A lamp may be on or off.
+  new RegExp(`^(?!(?:turn|switch) (?:o(?:n|ff) |.* o(?:n|ff)$))\\S+(?: (?:in|out|up|down|back|with|on))? (?:${OF_LIGHT}|${OF_A_SHADE})${MEANT_ITSELF}(?!.* (?:on|in) .+ to (?:\\S+ )?${COLOR}$)`, 'u'),
+  // "Give it some color", "give the wall a blue tone", "give this a warm vintage look".
+  new RegExp(`^give (?:${WHOLE}|all of these|${SOMEONE}|${THE} \\S+(?: \\S+)?) (?:${OF_LIGHT}|${OF_A_SHADE}|(?:an?|some|more|the same) (?:\\S+ ){0,3}(?:tone|look|feel|vibe|mood|atmosphere|style))\\b`, 'u'),
+  // "Make the wall less yellow", "make everything a bit blue", "turn it all blue".
+  new RegExp(`\\b${A_BIT} ${COLOR}\\b|^(?:make|turn|paint|tint|colou?r) (?:everything|it all|all of it) `, 'u'),
+  /\b(?:shadows|highlights|midtones)\b/u,
+];
+const TUNED = /^(?:make|turn|paint|set|show|keep)\b/u;
+const NAMES_A_COLOR = new RegExp(`\\b${COLOR}\\b`, 'u');
+
+/** Words about the colour or the light itself, not about a thing that should have another one: "make the wall blue" gives it one. */
+export function tunesColorOrLight(words: string): boolean {
+  const asked = plain(words);
+  return TUNES.some(pattern => pattern.test(asked)) || TUNED.test(asked) && MORE_OR_LESS.test(asked) && !NAMES_A_COLOR.test(asked);
+}
+
+/** Work the device or the planner does better and for nothing: size, crop, light and tone, a plain background, lettering, a brand graphic. */
 const NOT_A_NEW_PICTURE = [
   /\b(?:upscale|upsize|enlarge the (?:photo|image|picture)|resize|crop|uncrop|straighten(?! (?:his|her|their|my)\b)|level|deskew|flip|mirror|pixels? wide|megapixels?|dpi)\b/u,
   /^(?:rotate|turn|flip) (?:the |this |my )?(?:whole )?(?:photo|image|picture|it)\b(?! into)/u,
@@ -57,9 +81,6 @@ const NOT_A_NEW_PICTURE = [
   /^add (?:\S+ ){0,4}(?:warmth|glow|depth|drama|definition|details?|punch|blur|bokeh|look|feel|mood|tone)\b/u,
   /^(?:add|put|place|draw|give|set|insert)\b(?: \S+){0,5} (?:borders?|frames?|margins?|rounded corners)(?: around\b.*)?$/u,
   new RegExp(`^fill (?:it|this|that|the (?:area|selection|photo|image|canvas|layer)) (?:with|in) (?:\\S+ )?${COLOR}$`, 'u'),
-  /^(?:show|hide|open|close|move|add|put|place|set|draw|make|change|fill|turn|toggle|switch|lock|unlock|merge|duplicate|select|rename|group)\b(?: \S+){0,10} (?:layers?(?! of\b)|selection|snapping|image engine|planner)\b/u,
-  /^(?:show|hide|open|close|toggle|turn|switch|add)\b(?: \S+){0,3} (?:rulers?|grids?|guides?|panels?|masks?|histogram|toolbars?|sidebar|document|project|original)\b/u,
-  /^(?:open|close|reopen|show(?: me)?) (?:(?:the|this|that|my|a|new|last|next|other) )*(?:photo|image|picture|file|before|after)\b/u,
   // Another photo has to go along, and one picture is made from this one alone.
   /^(?:replace|swap|exchange|substitute|switch)\b.* (?:with|for|by|to) (?:this|that|these|those)(?: (?:photo|image|picture|one)s?)?$|\blike (?:this|that|the one in the) (?:photo|image|picture)$|\b(?:like|as|from|with|for|to|match(?:ing|es)?) (?:in )?the (?:other|attached|reference|previous) (?:photo|image|picture|one)s?$/u,
 ];
@@ -79,7 +100,7 @@ const takesOut = (asked: string) => isRemovalRequest(asked) || THIS_ONE.test(ask
 
 /** Whether the words leave it to the person's mark to say what goes. */
 export function removesWhatIsMarked(words: string): boolean {
-  return THIS_ONE.test(bare(words));
+  return THIS_ONE.test(bareRequest(words));
 }
 
 /** "Cover the table with a white cloth": something comes there, named after "with" or "in". */
@@ -98,7 +119,7 @@ const NEW_PICTURE = [
   /^(?:make|let)\s+(?:him|her|them|it|the|his|its|their|this|that|my|our)\b.+\b(?:smile|laugh|look|stand|sit|face|hold|wear|snow(?:y|ing)?|rain(?:y|ing)?|fog(?:gy)?|sunny|cloudy|stormy|night|day|dusk|dawn|sunset|sunrise|winter|summer|autumn|fall|spring|empty|full|open|closed|old|new|clean|dirty|broken|whole$)\b/u,
   /^(?:make|turn) (?:it|this|that) an? (?:\S+ ){0,2}(?:painting|drawing|sketch|cartoon|comic|watercolou?r|illustration|mosaic|scene)\b/u,
   new RegExp(`^(?:open|close|shut|fill|empty|fold|unfold|light|move|shift|tilt|lift|raise|lower|rotate|spin|blow out|fix|repair|mend|restore|straighten|tidy(?: up)?|declutter|decorate|furnish|iron|comb|shave|polish|melt|freeze|unwrap|tie|untie|button(?: up)?|zip(?: up)?|make(?= \\S+ bed$)) (?!\\S+ (?:background|sky|whole)\\b)${NAMED}`, 'u'),
-  new RegExp(`^(?:turn|switch) (?:(?:on|off) ${THE} \\S+|${NAMED}(?: \\S+)* (?:on|off|around|over|upside down|sideways|away)\\b)`, 'u'),
+  new RegExp(`^(?:turn|switch) (?:(?:on|off) ${THE} \\S+|the light (?:on|off)$|${NAMED}(?: \\S+)* (?:on|off|around|over|upside down|sideways|away)\\b)`, 'u'),
   new RegExp(`^(?:see|imagine) ${NAMED}.* (?:with|without|at|in|as)\\b`, 'u'),
   /^colou?ri[sz]e\b|^(?:restore|repair|fix)\b.*\b(?:torn|ripped|missing|(?:old|faded|damaged)\b.*\b(?:photo|image|picture|portrait))\b/u,
 ];
@@ -118,12 +139,15 @@ const A_BACKGROUND = [
 /** And nothing else: with "here", or a second sentence such as "the floor too", a mark is about more than the background. */
 const onlyAnotherBackground = (asked: string) => !/\bhere\b|[.!?] \S/u.test(asked) && (THE_BACKGROUND.test(asked) || A_BACKGROUND.some(pattern => pattern.test(asked)));
 
-/** "Now the can too": the words name another thing and leave out what to do with it, which only the sentence before says. */
-const NEXT_THING = /^(?:the|that|this|those|these|his|her|its|their|my|our|a|an)\b[^.!?]{1,60}\b(?:too|as well|also)$/u;
+/** "Now the can too", "and the lamp": the words name another thing and leave out what to do with it, which only the sentence before says. */
+const NEXT_THING = [
+  /^(?:the|that|this|those|these|his|her|its|their|my|our|a|an)\b[^.!?]{1,60}\b(?:too|as well|also)$/u,
+  /^(?:and|now|then|also|next)(?:[\s,]+(?:and|now|then|also))?[\s,]+(?:the|that|those|these|his|her|its|their|my|our)(?: (?!(?:is|are|was|were|has|have|had|should|must|could|can|will|needs?|looks?|seems?|feels?|too)\b)[^\s.!?]+){1,6}[.!?]?$/u,
+];
 
 /** The words read on their own, or as the rest of the sentence before them. */
 export function continuesRequest(words: string): boolean {
-  return NEXT_THING.test(bare(words));
+  return (NEXT_THING[0]!.test(bareRequest(words)) || NEXT_THING[1]!.test(words.trim().toLowerCase())) && !asksForNoChange(words);
 }
 
 /** Something comes in, or takes another thing's place. It has a size of its own, which a mark made beforehand cannot know. */
@@ -142,22 +166,96 @@ const NAMED_THING = new RegExp('^(?:make|let|turn|change|convert|transform|redo|
   + ` (?:(?:him|her|them|me|us|his|its|their|my|our|the)\\b(?! ${ALL_OF_IT})|(?<!^(?:make|let|turn) )(?:this|that|these|those) (?!${NO_THING}|${ALL_OF_IT})\\S|(?:this|that|these|those) (?!${NO_THING}|${ALL_OF_IT})\\S+ \\S)`, 'u');
 const NAMES_AN_AREA = /\b(?:areas?|parts?|regions?|sections?|selections?|patch(?:es)?|marked|brushed|selected|highlighted)\b/u;
 
-const ADDS_TO_THE_PHOTO = /^\S+ (?:an?|some|another|more|one|two|three|four|five)\b/u;
+/** "Put flowers on the counter", "put a vase in the kitchen": a new thing for the scene there is, named without "the" or "it". */
+const ADDS_TO_THE_PHOTO = new RegExp(`^\\S+ (?:an?|some|another|more|one|two|three|four|five)\\b|^(?:add|put|place|set|insert|drop|draw|show|display|position|hang|stand|sit|lay|plant) (?!(?:${SOMEONE}|${THE}|it|everything|(?:product|item|subject|object|photo|image|picture)s?)\\b)\\S`, 'u');
+/** "Remove the tv set in the living room": a room tells where the thing is, and "set" or "display" may be the thing. */
+const CHANGES_THE_PHOTO = /^(?!.*\b(?:lifestyle|scenes?|scenery|staging|look like)\b)(?:remove|erase|delete|get rid|take|clear|clean|lose|hide|wipe|replace|swap|exchange|substitute|switch|make|turn|change|convert|recolou?r|re-?paint|paint|dye|colou?r|fix|repair|restore|open|close|light|cover|fill|move(?! (?:it|this|them|these|the (?:product|item|subject|object))\b))\b/u;
+/** The photo's own thing goes somewhere else altogether, so all around it is new. */
+const isNewScene = (words: string, asked: string) => readSceneStagingRequest(bareRequest(words)) && !ADDS_TO_THE_PHOTO.test(asked) && !CHANGES_THE_PHOTO.test(asked);
 
 /**
  * What a mark says beside the words: what to take out, where a new thing comes, which thing changes, or how far the change
- * may reach. It says nothing where the photo's thing goes into a new scene, which is all new, or where all of the background
- * becomes another one; "put a vase on the counter" only adds to the scene there is.
+ * may reach. It says nothing where the photo's thing goes into a new scene, or where all of the background becomes another one.
  */
 export type MarkMeaning = 'take-out' | 'put-here' | 'this-one' | 'limit' | 'new-scene' | 'background';
 
 export function markMeaning(words: string): MarkMeaning {
   const asked = plain(words);
   if (NAMES_AN_AREA.test(asked)) return 'limit';
-  if (readSceneStagingRequest(bare(words)) && !ADDS_TO_THE_PHOTO.test(asked)) return 'new-scene';
+  if (isNewScene(words, asked)) return 'new-scene';
   if (takesOut(asked)) return 'take-out';
   if (onlyAnotherBackground(asked)) return 'background';
+  // "Put the mug by a lake" says where, so the mark says what.
+  if (!/\bhere\b/u.test(asked) && GOES_SOMEWHERE.some(pattern => pattern.test(asked))) return 'this-one';
   return NEW_THING.some(pattern => pattern.test(asked)) ? 'put-here' : NAMED_THING.test(asked) ? 'this-one' : 'limit';
+}
+
+const STUFF = '(?:wood(?:en)?|oak|walnut|bamboo|marble|stone|granite|concrete|brick|tiled?|metal(?:lic)?|steel|chrome|copper|brass|bronze|glass|ceramic|plastic|leather|velvet|silk|linen|denim|fabric|matte?|glossy|shiny|rusty|striped|checkered|plaid|floral|patterned|blonde?)';
+const KEEPS_ITS_SHAPE = [
+  new RegExp(`^(?:make|turn|change|switch|paint|re-?paint|recolou?r|dye|colou?r)\\b.+\\b(?:${COLOR}|${STUFF})(?: (?:colou?r|instead|too|now|again))?$`, 'u'),
+  /^(?:make|turn|change|convert|transform|redo|restyle)\b.+\b(?:painting|drawing|sketch|cartoon|comic|watercolou?r|illustration|mosaic|poster)$|^colou?ri[sz]e\b/u,
+  new RegExp(`^(?:make|let) ${NAMED}(?: \\S+)? (?:smile|laugh|grin|frown)\\b|^(?:open|close) (?:his|her|their) eyes\\b`, 'u'),
+];
+
+const IT = '(?:it|this|that|these|those|them|him|her|me|us|everything)';
+const BESIDE = '(?:in front of|on top of|in the middle of|at the (?:foot|edge|end|side) of|next to|on(?:to)?|in(?:to|side)?|at|to|by|near|beside|against|under(?:neath)?|beneath|below|above|over|among(?:st)?|between|behind|outside|along|across)';
+const FEW_WORDS = `(?:(?!${BESIDE}\\b)\\S+ ){0,3}?`;
+/** How a thing lies, where in the picture, or what somebody wears: "in a row", "to a corner", "in a red dress". */
+const NO_PLACE = `(?:(?!(?:${BESIDE}|and|with|of|that|which)\\b)\\S+ ){0,3}?`
+  + '(?:bit|little|touch|few|angle|tilt|side|corner|edge|half|row|line|pile|position|place|spot|pose|way|colou?rs?|shades?|tone|styles?|size|shape|circle|square|rectangle|oval|triangle|heart|frame|grid|collage|finish|material|pattern|look|mood|light|version'
+  + '|level|quality|scale|price|minute|second|moment|friend|client|email|message|post|story|document|presentation|link|zip|tab|page|website|list|screen|(?:new|other|second|separate) window'
+  + '|dress|suit|shirt|t-?shirt|blouse|sweater|hoodie|jacket|coat|uniform|costume|outfit|skirt|jeans|pants|shorts|hat|cap|helmet|scarf|tie|tuxedo|gown|robe|vest|apron|mask|wig|shoes|boots|sneakers|gloves|glasses|sunglasses|bikini|swimsuit)'
+  + `(?=$|[,.!?;]| (?:${BESIDE}|and|with|that|which|so|but)\\b)`;
+const KNOWN_PLACE = '(?:beach|sea(?:side|shore|bed)?|ocean|shore|coast|lake|river|waterfall|pool|mountains?|hills?|cliffs?|valley|desert|dunes?|forest|jungle|woods|wilderness|nature|meadow|fields?|countryside|farm|park|garden|(?:back|front|court)?yard|lawn'
+  + '|grass|sand|snow|ice|rain|water|sky|clouds?|space|moon|mars|stars|sunset|sunshine|city|town|village|streets?|road|sidewalk|bridge|roof(?:top)?|balcony|terrace|patio|porch|kitchen|bathroom|bed ?room|(?:living|dining)[ -]?room|hallway|garage'
+  + '|office|studio|gym|caf[eé]|restaurant|bar|store|supermarket|library|museum|church|hotel|airport|station|stadium|stage|market|table|desk|counter(?:top)?|shelf|floor|ground|wall|bench|sofa|couch|bed|chair|fireplace|(?<!(?:new|other|second|separate) )window|car|boat|ship|plane|train'
+  + '|marble|wood|stone|concrete|asphalt|pavement|tiles|bricks?|gravel|pebbles|moss|hay|velvet|silk|linen|leaves|rocks?|flowers)';
+const A_PLACE = `(?:in front of (?!${IT}\\b)|${BESIDE} (?:(?:an?|some|another|two|three) (?!${NO_PLACE})\\S|(?:${THE} )?${FEW_WORDS}${KNOWN_PLACE}\\b)|out(?:side|doors)$)`;
+const OWN_THING = `(?!${THE} (?:hair|arms?|hands?|legs?|feet|head)\\b)(?:${IT}|${THE}(?: \\S+){1,5}?)`;
+/** "Put the mug by a mountain lake", "make it float in the clouds", "I want it on a wooden table": a place for what is there already. */
+const GOES_SOMEWHERE = [
+  new RegExp(`^(?:put|place|set|stand|hang|lay|sit|lean|rest|park|bring|carry|move|take|send|show|display|photograph|render|picture|position|situate|stage|drop|float|imagine|see) ${OWN_THING} (?:\\S+ ){0,3}?${A_PLACE}`, 'u'),
+  new RegExp(`^(?:make|have|let|i (?:want|need)|i(?:'d| would) (?:like|love)) (?!(?:\\S+ ){1,4}?(?:look(?! (?:like|as if)\\b)|smile|laugh|wave|point|stare|hold|wear)\\b)${OWN_THING} (?:look (?:like|as if) (?:\\S+ ){1,4}?)?`
+    + `(?:(?:stand|sit|lie|lay|lean|rest|float|fly|hang|swim|walk|run|dance|jump|sleep|be|appear)\\S* (?:down |up |out )?)?(?!(?:in)?to\\b)${A_PLACE}`, 'u'),
+];
+/** On a cut-out there is nothing but the thing, so any place the words name for it is a new one, and so is all that comes behind it. */
+const PLACES_A_CUT_OUT = [
+  ...GOES_SOMEWHERE,
+  new RegExp(`^(?:put|place|set|stand|hang|lay|sit|move|bring|take|show) ${IT} (?:\\S+ ){0,2}?${BESIDE} ${THE} (?!${NO_PLACE}|${FEW_WORDS}(?:left|right|top|bottom|middle|cent(?:er|re)|front|back|(?:fore|back)ground|upper|lower|other|same)\\b)\\S`, 'u'),
+  // "Put a beach behind it", "add the sea behind her", "trees in the background"; a shadow or a glow belongs to the thing.
+  new RegExp(`^(?!.*\\b(?:shadow|glow|halo|outline|border|stroke)s?\\b)(?:add|put|place|draw|paint|show|set|insert|hang|have|see|give) (?!${IT}\\b)(?:(?!${THE}\\b).+ behind (?:${IT}|${THE} )|.+ behind ${IT}(?=$|[ ,.!?;])|(?!${THE}\\b).+ in the background\\b)`, 'u'),
+  // "Surround it with flowers", "fill the empty part with a beach", "change what's behind it to a forest".
+  new RegExp(`^(?:surround|(?:fill|cover|replace) (?:in )?${THE} (?:(?:transparent|see-through|empty|clear|blank|white) \\S+|${BACKGROUND})|(?:change|replace|swap|turn|make) (?:what(?:'s| is)|everything|all) (?:behind|around))\\b`, 'u'),
+];
+
+/**
+ * Whether something new comes behind all that the photo shows: another background, or another place for its thing. `cutOut`: a
+ * good part of the photo is see-through (`isCutOut`).
+ */
+export function asksForNewSurroundings(words: string, cutOut: boolean): boolean {
+  const asked = plain(words);
+  if (isNewScene(words, asked) || onlyAnotherBackground(asked)) return true;
+  return cutOut && [asked, ...asked.split(/[.!?;]\s+|,\s+|\s+(?:and|then|but)\s+/u)].map(plain)
+    .some(part => onlyAnotherBackground(part) || PLACES_A_CUT_OUT.some(pattern => pattern.test(part)));
+}
+
+/**
+ * Whether something may come, go or take another shape in a cut-out as it is. Another colour, stuff, style or face leaves
+ * the outlines where they are, and behind a thing in another place there is a new background everywhere.
+ */
+export function movesOutlines(words: string): boolean {
+  if (asksForNewSurroundings(words, true)) return false;
+  // "Make the mug red. That is done. Now the can too." is how the words after a kept picture go along.
+  return !plain(words).split(/[.!?;]\s+/u).every(said => said === 'that is done' || continuesRequest(said) || KEEPS_ITS_SHAPE.some(pattern => pattern.test(said)));
+}
+
+/** "Put a cat here" adds one, "put the cat here" takes the one that is there. */
+const MOVES_A_THING = /^(?:(?:move|shift|slide|push|pull|drag|relocate|reposition)\b|(?:put|place|set|stand|hang|lay|sit|bring|carry) (?:it|this|that|these|those|them|him|her|the|his|its|their|my|our)\b)/u;
+
+/** What the photo shows goes to another side of it ("move this lamp to the left"), or to a place the words name ("I want it on a beach"). */
+export function movesAThing(words: string): 'in-photo' | 'to-a-place' | null {
+  const said = plain(words).split(/[.!?;]\s+/u);
+  return said.some(part => GOES_SOMEWHERE.some(pattern => pattern.test(part))) ? 'to-a-place' : said.some(part => MOVES_A_THING.test(part)) ? 'in-photo' : null;
 }
 
 /**
@@ -165,10 +263,11 @@ export function markMeaning(words: string): MarkMeaning {
  * something else. Only then does the send card offer one direct picture before the planned way.
  */
 export function asksForNewPicture(words: string): boolean {
+  if (asksForNoChange(words) || namesTheAppsOwn(words)) return false;
   const asked = plain(words);
   // The planner turns every new scene down, whatever else the words hold, so those come first.
-  if (readSceneStagingRequest(bare(words))) return true;
+  if (readSceneStagingRequest(bareRequest(words)) && !tunesColorOrLight(words)) return true;
   if (asked === '' || NOT_A_NEW_PICTURE.some(pattern => pattern.test(asked))) return false;
-  return takesOut(asked) || [...NEW_PICTURE, ...A_BACKGROUND].some(pattern => pattern.test(asked))
+  return takesOut(asked) || [...NEW_PICTURE, ...A_BACKGROUND, ...GOES_SOMEWHERE].some(pattern => pattern.test(asked))
     || (SHOULD_BE.test(asked) || THE_BACKGROUND.test(asked)) && !MORE_OR_LESS.test(asked);
 }

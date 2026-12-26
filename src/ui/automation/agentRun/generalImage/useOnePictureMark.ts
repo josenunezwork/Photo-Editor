@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { markedPartOfPhoto, type MarkedPart } from '@/lib/automation/generalImage/directPicturePart';
+import type { AreaEditRect } from '@/lib/automation/generalImage/areaEdit';
+import { markedPartOfPhoto, roomAroundMark, type MarkedPart } from '@/lib/automation/generalImage/directPicturePart';
 import type { MarkMeaning } from '@/lib/automation/generalImage/newPictureRequest';
 import type { Document } from '@/model/Document';
 import { askPointedObjectOutlineV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaPointer';
@@ -15,18 +16,22 @@ export interface OnePictureMark {
   readonly mask: Float32Array | null;
   /** What "Only this part" sends. Null: with its room the mark is nearly the whole photo. */
   readonly part: MarkedPart | null;
+  /** On a cut-out, the place where the change comes. */
+  readonly around: AreaEditRect | null;
 }
-const NO_MARK: OnePictureMark = Object.freeze({ finding: false, mask: null, part: null });
+const NO_MARK: OnePictureMark = Object.freeze({ finding: false, mask: null, part: null, around: null });
 
 /** What the person's mark means for one picture, all of it known before the press, so that the card can show it. */
-export function useOnePictureMark({ photo, area, says, partOnly, shown }: Readonly<{
+export function useOnePictureMark({ photo, area, says, partOnly, cutOut, shown }: Readonly<{
   photo: Document | null; area: ActiveAskArea; says: MarkMeaning; partOnly: boolean;
+  /** What is taken out must not reach the see-through part, so the whole of it has to be known. */
+  cutOut: boolean;
   /** Nothing is worked out for a card nobody sees. */
   shown: boolean;
 }>): OnePictureMark {
   const mark = shown && photo && says !== 'new-scene' && area.hasArea ? area.featheredMask : null;
   // "Make him smile": the change comes somewhere on the marked thing, not always under the stroke, so its outline counts.
-  const wantsThing = says === 'this-one' || says === 'take-out' && partOnly;
+  const wantsThing = says === 'this-one' || says === 'take-out' && (partOnly || cutOut);
   // One answer for each mark: an outline that comes after the wait would change the part under the person's hand.
   const [found, setFound] = useState<Readonly<{ mark: Float32Array; thing: Float32Array | null }> | null>(null);
   const known = found !== null && found.mark === mark;
@@ -42,5 +47,7 @@ export function useOnePictureMark({ photo, area, says, partOnly, shown }: Readon
   const width = photo?.width ?? 0, height = photo?.height ?? 0;
   const part = useMemo(() => mask && partOnly && !finding && says !== 'new-scene' ? markedPartOfPhoto(mask, { width, height }, says) : null,
     [mask, partOnly, finding, says, width, height]);
-  return useMemo(() => mask ? { finding, mask, part } : NO_MARK, [finding, mask, part]);
+  const around = useMemo(() => mask && cutOut && !finding && says !== 'new-scene' ? roomAroundMark(mask, { width, height }, says) : null,
+    [mask, cutOut, finding, says, width, height]);
+  return useMemo(() => mask ? { finding, mask, part, around } : NO_MARK, [finding, mask, part, around]);
 }

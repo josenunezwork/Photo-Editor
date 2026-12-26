@@ -35,6 +35,8 @@ const mocks = vi.hoisted(() => ({
   tasks: [] as { controller: GeneralImageTaskController; finish: () => void }[],
   goals: [] as string[],
   engineLost: false,
+  /** What the host knows of the engine before its panel opens. */
+  worker: null as GeneralImageWorkerStatus | null,
   dispatch: vi.fn(() => ({ code: 'accepted' as const })),
   /** Changes what Ask's session says about the photo. */
   changeView: (() => undefined) as (change: object) => void,
@@ -50,7 +52,9 @@ vi.mock('./host/afterNextPaint', () => ({ afterNextPaint: (work: () => void) => 
 vi.mock('@/ui/automation/agentRun/generalImage/generalImageConnection', async importOriginal => {
   const actual = await importOriginal<typeof import('@/ui/automation/agentRun/generalImage/generalImageConnection')>();
   const connected = { phase: 'connected', worker: null, needsReconnect: false }, lost = { ...connected, phase: 'interrupted' };
-  return { ...actual, probeEngineOnAskOpen: async () => {}, generalImageConnection: { ...actual.generalImageConnection, discover: async () => {}, get: () => (mocks.engineLost ? lost : connected) } };
+  let known = { ...connected, worker: null as GeneralImageWorkerStatus | null };
+  const withWorker = (worker: GeneralImageWorkerStatus) => (known.worker === worker ? known : (known = { ...connected, worker }));
+  return { ...actual, probeEngineOnAskOpen: async () => {}, generalImageConnection: { ...actual.generalImageConnection, discover: async () => {}, get: () => (mocks.engineLost ? lost : mocks.worker ? withWorker(mocks.worker) : connected) } };
 });
 vi.mock('@/ui/canvas/CanvasActionsContext', () => {
   const actions = { createCreativePartnerSession: mocks.createSession, sampleMergedPixels: () => null, generalImage: { capture: async () => null } };
@@ -165,6 +169,7 @@ afterEach(() => {
   mocks.tasks.length = 0;
   mocks.goals.length = 0;
   mocks.engineLost = false;
+  mocks.worker = null;
   mocks.dispatch.mockClear();
   generalImageSessionSetup.clear();
   resetAskAreaState();
@@ -363,6 +368,33 @@ describe('a request this engine cannot make', () => {
     enter();
     await waitFor(() => expect(mocks.goals).toEqual([WORDS]));
     expect(box().value).toBe('');
+  });
+});
+
+describe('a paid picture on offer', () => {
+  const card = () => document.querySelector('[data-general-image-task]');
+  const ask = async (words: string) => {
+    mocks.worker = { ...status(true), directPicture: true, imageService: { provider: 'gemini', model: 'gemini-nano-banana-3', maxCostMicrosPerCall: 1_500_000, executionRevision: 'gemini-image-jpeg-v4' } };
+    await openAsk(true);
+    type(words);
+    enter();
+    await settle();
+  };
+
+  it('opens its card for what only a new picture can show', async () => {
+    await ask('remove the lamp');
+    expect(card()).not.toBeNull();
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ...['take the color out', 'make the red darker', 'put it in a folder'].map(words => [words, ASK_COPY.clarification(words)] as const),
+    ...['do you delete my photos?', 'you removed the wrong lamp', 'delete this layer'].map(words => [words, ASK_COPY.photoEditsOnly] as const),
+  ])('stays closed for "%s", which Ask answers for nothing', async (words, answer) => {
+    await ask(words);
+    expect(screen.getAllByText(answer)).not.toHaveLength(0);
+    expect(card()).toBeNull();
+    expect(mocks.goals).toEqual([]);
   });
 });
 

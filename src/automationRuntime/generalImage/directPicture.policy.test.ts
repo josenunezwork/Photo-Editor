@@ -33,7 +33,7 @@ const controllers: { dispose(): void }[] = [];
 afterEach(() => { for (const controller of controllers.splice(0)) controller.dispose(); });
 
 /** `inAsk`: with Ask's own chain around it, in which one more picture is asked for. */
-function task(answer: NonNullable<GeneralImageWorkerPort['directPicture']>, maxImageCostMicros = 2_000_000, inAsk = false) {
+function task(answer: NonNullable<GeneralImageWorkerPort['directPicture']>, maxImageCostMicros = 2_000_000, inAsk = false, asset = source) {
   const status: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'engine', runtime: 'ready', provider: 'openai', model: 'fixture', providerReady: true,
     modelRouting: GENERAL_IMAGE_TEST_POLICY, layerProgram: true, directPicture: true,
     imageService: { provider: 'gemini', model: 'gemini-nano-banana-3', executionRevision: 'fixture', maxCostMicrosPerCall: 1_500_000 } };
@@ -43,13 +43,13 @@ function task(answer: NonNullable<GeneralImageWorkerPort['directPicture']>, maxI
   const worker: GeneralImageWorkerPort = { status: vi.fn().mockResolvedValue(status), propose, experiment: vi.fn(), imageEdit, cancel: vi.fn().mockResolvedValue(undefined), agreeToDirectPicture: agree, directPicture };
   const binding = { documentId: 'doc', revision: 1, generation: 1 };
   const publish = vi.fn<GeneralImageCanvasPort['publish']>(async ({ form }) => ({ status: 'published', historyEntryId: 'h', layerId: 'l', form, binding: { ...binding, revision: 2 }, sourceKey: 'kept' }));
-  const canvas: GeneralImageCanvasPort = { capture: vi.fn(async () => ({ asset: source, binding, sourceKey: 'k' })), publish };
+  const canvas: GeneralImageCanvasPort = { capture: vi.fn(async () => ({ asset, binding, sourceKey: 'k' })), publish };
   let id = 0;
   const create = () => createGeneralImageTaskController(worker, canvas, { createTaskId: () => `task-${++id}`,
     createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }) });
   const controller = inAsk ? createGeneralImageFollowupController(create, canvas) : create();
   controllers.push(controller);
-  const start = (pressed: DirectPicturePressed, sends: Pick<DirectPictureTurn, 'share' | 'part'> = { share: 'whole-photo', part: null }) => controller.start({ goal: words, assets: [source], binding, sourceKey: 'k', candidateCount: 1, sharePreviews: false, maxImageCostMicros,
+  const start = (pressed: DirectPicturePressed, sends: Pick<DirectPictureTurn, 'share' | 'part'> = { share: 'whole-photo', part: null }) => controller.start({ goal: words, assets: [asset], binding, sourceKey: 'k', candidateCount: 1, sharePreviews: false, maxImageCostMicros,
     maxModelCostMicros: 1_500_000, directPicture: { pressed, ...sends, words, mark: null, markPoints: false } });
   return { controller, start, agree, directPicture, imageEdit, propose, publish };
 }
@@ -198,6 +198,36 @@ describe('one more of the same', () => {
     expect(stopped.controller.getSnapshot()).toMatchObject({ phase: 'ready', candidates: [{ paidPicture: true }] });
     expect(stopped.controller.getSnapshot().summary).toMatch(/^Stopped\. /u);
     expect(await stopped.controller.keep('human')).toMatchObject({ status: 'published' });
+  });
+});
+
+describe('a photo with see-through parts', () => {
+  /** Its left is there, its right is not, and one column between them is soft. */
+  const cutOut = (scale: number) => ({ width: SIZE * scale, height: SIZE * scale, data: new Uint8Array((SIZE * scale) ** 2 * 4).map((_, i) => {
+    const column = Math.floor(((i >> 2) % (SIZE * scale)) / scale), alpha = column < 14 ? 255 : column === 14 ? 128 : 0;
+    return i % 4 === 3 ? alpha : alpha && 60;
+  }) });
+  const all = { width: 8, height: 8, data: new Uint8Array(8 * 8 * 4).map((_, i) => (i % 4 === 3 ? 255 : 200)) };
+
+  it.each([1, 2])('is filled only where something new comes behind it, on a photo %i times as large', times => {
+    const before = cutOut(times);
+    for (const behind of [true, false]) {
+      const kept = applyRetainedMaskedPatch(before, directPictureStep(cutOut(1), all, place, behind)!).data;
+      for (let i = 0; i < before.width * before.height; i += 1) {
+        const x = i % before.width / times - place.left, y = Math.floor(i / before.width) / times - place.top, own = before.data[i * 4 + 3]!;
+        if (x < 0 || y < 0 || x >= all.width || y >= all.height) { expect([...kept.subarray(i * 4, i * 4 + 4)]).toEqual([...before.data.subarray(i * 4, i * 4 + 4)]); continue; }
+        expect(kept[i * 4 + 3]).toBe(behind ? 255 : own);
+        if (behind || own > 0) expect(kept[i * 4]).toBe(200);
+      }
+    }
+  });
+
+  it.each([[1, 255], [0, 0]])('shows what the engine says about it (%i)', async (laidInBehind, alpha) => {
+    const { controller, start } = task(async () => ({ pixels: encodeGeneralImagePixels(all.width, all.height, all.data)!, summary: 'Laid in.', measurements: { laidInLeft: place.left, laidInTop: place.top, laidInWhole: 0, laidInBehind }, ...PAID }),
+      2_000_000, false, { ...source, ...encodeGeneralImagePixels(SIZE, SIZE, cutOut(1).data)! });
+    await start(directPicturePressed('send'));
+    const [candidate] = controller.getSnapshot().candidates;
+    expect(decodeGeneralImagePixels(candidate!.pixels)![((place.top + 4) * SIZE + place.left + 6) * 4 + 3]).toBe(alpha);
   });
 });
 

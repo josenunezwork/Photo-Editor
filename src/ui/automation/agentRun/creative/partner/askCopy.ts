@@ -157,7 +157,7 @@ export const ASK_COPY = Object.freeze({
   engineIdleComposer: 'Start this request in the card above.',
   /** The same box holding words with no such card and no live run: the engine's result keeps the thread until it is left. */
   engineOpenComposer: 'Choose Back to Ask to send this.',
-  /** While one picture is made, and for words that turn the finished one down without saying to throw it away. */
+  /** While one picture is made, and for words over the finished one that neither go on from it nor say what to do with it. */
   pictureComing: 'You can send this when the picture is here.',
   pictureFirst: 'Discard this picture to ask again, or Keep it to go on from it.',
   /** The box's reasons while a discarded result still offers Undo, for words that would start nothing. */

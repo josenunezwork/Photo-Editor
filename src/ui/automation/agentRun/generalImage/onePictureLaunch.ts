@@ -24,7 +24,7 @@ export interface OnePictureLaunch extends Omit<DirectPictureTurn, 'mark' | 'part
 }
 
 export function onePictureLaunch(pressed: DirectPicturePressed, picture: OnePicture, photo: Photo | null): OnePictureLaunch | null {
-  if (!photo || picture.finding) return null;
+  if (!photo || picture.finding || picture.none !== null) return null;
   const { part, marked, markMask } = picture;
   return {
     pressed, share: picture.share, words: picture.words, markPoints: picture.markSays !== 'limit',

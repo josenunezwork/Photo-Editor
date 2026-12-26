@@ -48,8 +48,11 @@ interface DirectPictureRunPorts<RequestToken> {
 /** Nobody judges what the person asked to change; the rest of the photo is the photo itself, so there is nothing to compare. */
 const NOT_JUDGED: GeneralImageDeliveryGateResult = Object.freeze({ pass: true, failures: Object.freeze([]), measured: Object.freeze([]) });
 
-/** The laid-in part as one step that Keep repeats on the full-size photo: only where the picture changed. */
-export function directPictureStep(photo: RgbaImage, part: RgbaImage, { left, top }: Readonly<{ left: number; top: number }>): GeneralImageMaskedPatchStep | null {
+/**
+ * The laid-in part as one step that Keep repeats on the full-size photo: only where the picture changed. `behind`: something
+ * new lies behind the photo, so a see-through place becomes solid there. Otherwise every pixel keeps the alpha it has.
+ */
+export function directPictureStep(photo: RgbaImage, part: RgbaImage, { left, top }: Readonly<{ left: number; top: number }>, behind = false): GeneralImageMaskedPatchStep | null {
   const { width, height } = part;
   const data = new Uint8Array(part.data), before = new Uint8Array(data.length), mask = new Uint8Array(width * height);
   for (let row = 0; row < height; row += 1) {
@@ -59,7 +62,7 @@ export function directPictureStep(photo: RgbaImage, part: RgbaImage, { left, top
   let changed = false;
   for (let i = 0, at = 0; i < mask.length; i += 1, at += 4) {
     const share = data[at + 3]!;
-    data[at + 3] = 255;
+    data[at + 3] = share > 0 && behind ? 255 : before[at + 3]!;
     if (share > 0) { mask[i] = share; changed = true; continue; }
     // Keep scales the part up for a larger photo: what lies next to its edge has to be the photo, or black bleeds in.
     data[at] = before[at]!; data[at + 1] = before[at + 1]!; data[at + 2] = before[at + 2]!;
@@ -69,7 +72,7 @@ export function directPictureStep(photo: RgbaImage, part: RgbaImage, { left, top
     sourceSize: Object.freeze({ width: photo.width, height: photo.height }), roi: Object.freeze({ x: left, y: top, width, height }),
     patch: { width, height, data }, workingSource: { width, height, data: before }, mask, featherPx: 0, detail: 'none',
     // The laid-in edge is already where photo and picture meet; softening it would bring back what was taken out.
-    preserveCoverage: true, aiMade: true,
+    preserveCoverage: true, aiMade: true, ...(behind ? {} : { preserveAlpha: true }),
   });
 }
 
@@ -100,7 +103,7 @@ export function createDirectPictureRun<RequestToken>(ports: DirectPictureRunPort
   const deliver = (service: GeneralImageServiceResult, source: GeneralImageAsset, photo: RgbaImage, sent: number): Made => {
     const { measurements } = service;
     const place = directPicturePlace(service, source), part = place && decodeGeneralImagePixels(service.pixels);
-    const step = part && directPictureStep(photo, { width: service.pixels.width, height: service.pixels.height, data: part }, place);
+    const step = part && directPictureStep(photo, { width: service.pixels.width, height: service.pixels.height, data: part }, place, measurements?.laidInBehind === 1);
     const cost = costOf(service);
     if (!step) return { unchanged: `${measurements?.laidInCut === 1 ? COPY.elsewhere : COPY.unchanged}${cost}` };
     const raster = applyRetainedMaskedPatch(photo, step);

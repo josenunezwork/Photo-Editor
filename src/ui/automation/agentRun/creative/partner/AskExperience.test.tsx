@@ -1000,8 +1000,8 @@ it('keeps protection options in More Options for a subject draft and preserves o
   expect(screen.getByTestId('source-actions').closest('details')).toBeNull();
 });
 
-it.each(['Export my shop customer list as a spreadsheet', 'Draft an email to my supplier', 'Add a column to the spreadsheet'])(
-  'answers a non-photo request without an engine offer: %s', text => {
+it.each(['Export my shop customer list as a spreadsheet', 'Draft an email to my supplier', 'Add a column to the spreadsheet', 'do you delete my photos?', 'you removed the wrong lamp', 'delete this chat'])(
+  'answers words that ask for no edit of the photo without an engine offer: %s', text => {
     const onConnectEngine = vi.fn(), onOpenEngine = vi.fn(), onCheckEngine = vi.fn();
     render(<AskExperience {...props({
       view: creativeAssignmentViewFixtureV1({ refusal: 'unsupported', reply: { kind: 'hint', reason: 'not-understood', text: 'Old fallback' } }),
@@ -1014,6 +1014,19 @@ it.each(['Export my shop customer list as a spreadsheet', 'Draft an email to my 
     expect(onOpenEngine).not.toHaveBeenCalled();
   },
 );
+
+it('answers an order to the app with the app’s own tool and no engine', () => {
+  const command = { id: 'editor.layer.delete', title: 'Delete Layer…', group: 'Layer', keywords: '', enabled: true, run: vi.fn() } as PaletteCommand;
+  const onConnectEngine = vi.fn(), onOpenEngine = vi.fn(), onCheckEngine = vi.fn();
+  render(<AskExperience {...props({
+    view: creativeAssignmentViewFixtureV1({ refusal: 'unsupported', reply: { kind: 'hint', reason: 'not-understood', text: 'Old fallback' } }),
+    messages: [{ id: 'one', role: 'user', text: 'delete the layer' }], editorCommands: [command], getEditorCommands: () => [command], onConnectEngine, onOpenEngine, onCheckEngine,
+  })} />);
+  expect(screen.getByRole('button', { name: command.title })).toBeTruthy();
+  expect(screen.queryByText(ASK_COPY.photoEditsOnly)).toBeNull();
+  expect(screen.queryByRole('button', { name: ASK_COPY.connectEngine })).toBeNull();
+  expect(onCheckEngine).not.toHaveBeenCalled();
+});
 
 it('keeps all of a preservation clause in the engine fallback', () => {
   const text = 'Recolor the blue locker forest green, keeping the long brushed steel handles silver';

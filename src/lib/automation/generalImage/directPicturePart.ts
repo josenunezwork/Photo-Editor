@@ -1,5 +1,6 @@
-import { areaCropRect, padAreaRect, type AreaEditRect } from './areaEdit';
+import type { AreaEditRect } from './areaEdit';
 import type { DirectPicturePart } from './directPicture';
+import { growToDirectPictureFrame } from './directPictureFrame';
 import { isWholePhotoEngineRegionCoverage } from './editScope';
 import type { MarkMeaning } from './newPictureRequest';
 
@@ -36,26 +37,43 @@ function boundsOf(mask: Float32Array, { width, height }: DirectPicturePart['phot
   return right < 0 ? null : { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
 }
 
+/** `bounds` with `room` on every side, as far as the photo goes. */
+function withRoom({ x, y, width, height }: AreaEditRect, room: number, photo: DirectPicturePart['photo']): AreaEditRect {
+  const left = Math.max(0, x - room), top = Math.max(0, y - room);
+  return { x: left, y: top, width: Math.min(photo.width, x + width + room) - left, height: Math.min(photo.height, y + height + room) - top };
+}
+
 /** Whether this box is a part of the photo at all. Nine tenths of it count as the whole, as they do for the planner. */
 export function isPartOfPhoto(part: DirectPicturePart | null): part is DirectPicturePart {
   return part !== null && part.box.width > 0 && part.box.height > 0
     && !isWholePhotoEngineRegionCoverage(part.box.width * part.box.height / (part.photo.width * part.photo.height));
 }
 
+/** What is marked, and its room. Null: nothing is. */
+function markOn(mask: Float32Array, photo: DirectPicturePart['photo'], says: Mark): Readonly<{ bounds: AreaEditRect; room: number }> | null {
+  if (mask.length !== photo.width * photo.height) return null;
+  // A mark that bounds the change counts down to its softest edge. Around a thing, faint specks far from it do not.
+  const bounds = (says === 'limit' ? null : boundsOf(mask, photo, 0.5)) ?? boundsOf(mask, photo, 0), { share, least } = ROOM[says];
+  return bounds && { bounds, room: Math.max(LEAST_PIXELS, Math.round(least * Math.max(photo.width, photo.height)), Math.round(share * Math.max(bounds.width, bounds.height))) };
+}
+
+/** The place around a mark where a change at it comes. Null: nothing is marked. */
+export function roomAroundMark(mask: Float32Array, photo: DirectPicturePart['photo'], says: Mark): AreaEditRect | null {
+  const mark = markOn(mask, photo, says);
+  return mark && withRoom(mark.bounds, mark.room, photo);
+}
+
 /**
  * The part of the photo around a mark. The card draws it, the press sends exactly it, and so nothing else may work it out.
- * Null: nothing is marked, or with its room the mark is nearly the whole photo.
+ * One of the service's picture sizes always takes it. Null: nothing is marked, or with its room the mark is nearly the
+ * whole photo.
  */
 export function markedPartOfPhoto(mask: Float32Array, photo: DirectPicturePart['photo'], says: Mark): MarkedPart | null {
-  const { width, height } = photo;
-  if (mask.length !== width * height) return null;
-  // A mark that bounds the change counts down to its softest edge. Around a thing, faint specks far from it do not.
-  const bounds = (says === 'limit' ? null : boundsOf(mask, photo, 0.5)) ?? boundsOf(mask, photo, 0);
-  if (bounds === null) return null;
-  const { share, least } = ROOM[says];
-  const room = Math.max(LEAST_PIXELS, Math.round(least * Math.max(width, height)), Math.round(share * Math.max(bounds.width, bounds.height)));
-  const part = { photo: { width, height }, box: areaCropRect(bounds, room, width, height) };
-  return isPartOfPhoto(part) ? { ...part, reach: says === 'limit' ? null : padAreaRect(bounds, Math.round(room * REACH), width, height) } : null;
+  const mark = markOn(mask, photo, says);
+  if (mark === null) return null;
+  const { bounds, room } = mark, { width, height } = photo;
+  const box = growToDirectPictureFrame(withRoom(bounds, room, photo), photo), part = box && { photo: { width, height }, box };
+  return isPartOfPhoto(part) ? { ...part, reach: says === 'limit' ? null : withRoom(bounds, Math.round(room * REACH), photo) } : null;
 }
 
 /** The part itself, on the photo's own grid. */
