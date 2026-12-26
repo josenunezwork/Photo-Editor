@@ -14,7 +14,7 @@ import type { CanvasAnchor } from '@/model/EditorValueTypes';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog, DraftNumberInput, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
-import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
+import { ClampNotice, clampNoticeText, draftProblemText } from '@/ui/primitives/clampNotice';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
 import { CanvasEdgesOnPhoto } from './CanvasEdgesOnPhoto';
@@ -175,7 +175,8 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
   const [committed, setDraft] = useState(() => startingDraft(document));
   /** What the figure being typed would change, so everything below shows it before it is committed. */
   const [typing, setTyping] = useState<Partial<Draft> | null>(null);
-  const draft = typing ? { ...committed, ...typing } : committed;
+  const [draftProblem, setDraftProblem] = useState<string | null>(null);
+  const draft = typing && !draftProblem ? { ...committed, ...typing } : committed;
   const [resets, setResets] = useState(0);
   const change = (next: Partial<Draft>) => setDraft((current) => ({ ...current, ...next }));
 
@@ -194,9 +195,10 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
       : draft.fill === 'edge' ? edge : null;
   const fills = growing.length > 0 && draft.fill !== 'transparent';
 
-  const disabledReason = lines.length === 0 ? CANVAS_SIZE_COPY.unchanged
-    : tooLarge ? `This device allows up to ${maxPx.toLocaleString('en-US')} px a side.`
-      : fills && !color ? (bands ? CANVAS_SIZE_COPY.edgeSeeThrough : CANVAS_SIZE_COPY.edgeReading) : null;
+  const tooLargeMessage = tooLarge ? `This device allows up to ${maxPx.toLocaleString('en-US')} px a side.` : null;
+  const disabledReason = draftProblem ?? (lines.length === 0 ? CANVAS_SIZE_COPY.unchanged
+    : tooLargeMessage
+      ?? (fills && !color ? (bands ? CANVAS_SIZE_COPY.edgeSeeThrough : CANVAS_SIZE_COPY.edgeReading) : null));
   const notes = growing.length === 0 ? [] : [
     ...(fills ? [CANVAS_SIZE_COPY.fillLayer] : []),
     ...(fills && document.layers.some((layer) => layer.type === 'adjustment' && layer.visible) ? [CANVAS_SIZE_COPY.adjustments] : []),
@@ -261,11 +263,11 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
       footer={(
         <FrameDialogFooter
           actionLabel={disabledReason ? 'Resize Canvas' : `Resize to ${dimensionText(target.width, target.height, '')}`}
-          atStart={JSON.stringify({ ...draft, typedAs: {} }) === JSON.stringify(startingDraft(document))}
+          atStart={!draftProblem && JSON.stringify({ ...draft, typedAs: {} }) === JSON.stringify(startingDraft(document))}
           disabledReason={disabledReason}
           formId={formId}
           onCancel={() => onOpenChange(false)}
-          onReset={() => { setTyping(null); setDraft(startingDraft(document)); setResets((count) => count + 1); }}
+          onReset={() => { setTyping(null); setDraftProblem(null); setDraft(startingDraft(document)); setResets((count) => count + 1); }}
         />
       )}
       icon={Crop}
@@ -297,7 +299,7 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
             <ToggleGroup items={[...SIZE_UNIT_ITEMS]} label="Unit" onValueChange={(unit) => change({ unit: unit as SizeUnit })} value={draft.unit} />
           </div>
           <CanvasFields
-            change={change} draft={committed} firstField={firstField} key={`${draft.mode}:${resets}`} maxPx={maxPx} onTyping={setTyping} photo={document}
+            change={change} draft={committed} draftProblem={draftProblem} firstField={firstField} key={`${draft.mode}:${resets}`} maxPx={maxPx} onDraftProblem={setDraftProblem} onTyping={setTyping} photo={document}
             shown={{ margin: draft.margin, size: target }} target={draftTarget(document, committed)}
           />
         </div>
@@ -314,14 +316,14 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
               {lines.length === 0 ? <div className="mt-1">{CANVAS_SIZE_COPY.pull}</div> : null}
               {lines.map((line) => (
                 <div className="mt-1 flex items-start gap-1" key={line.text}>
-                  {line.cuts ? <TriangleAlert aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0 text-warn" /> : null}
+                  {line.cuts ? <TriangleAlert aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0 text-ai-error-raised" /> : null}
                   <span className="min-w-0">{line.text}</span>
                 </div>
               ))}
               {cuts && !tooLarge ? (
                 <button className="focus-ring mt-1 rounded font-medium text-accent hover:underline" onClick={() => { onOpenChange(false); fitPhotoInto(target); }} type="button">{CANVAS_SIZE_COPY.fitIn}</button>
               ) : null}
-              {tooLarge ? <div className="mt-1 text-warn">{disabledReason}</div> : null}
+              {tooLargeMessage ? <div className="mt-1 text-ai-error-raised">{tooLargeMessage}</div> : null}
             </div>
             {sheetStyle ? null : (
               <FrameMiniature cuts={cuts} fill={fillCss} frame={frame} height={88} photo={document} thumbnail={thumbnail} width={96} />
@@ -430,11 +432,13 @@ function AnchorPad({ anchor, changes, onChange }: {
 }
 
 /** Width and height of the canvas, or the margin on each open side, in pixels, percent or inches. */
-function CanvasFields({ change, draft, firstField, maxPx, onTyping, photo, shown, target }: {
+function CanvasFields({ change, draft, draftProblem, firstField, maxPx, onDraftProblem, onTyping, photo, shown, target }: {
   change: (next: Partial<Draft>) => void;
   draft: Draft;
+  draftProblem: string | null;
   firstField: Ref<HTMLInputElement>;
   maxPx: number;
+  onDraftProblem: (problem: string | null) => void;
   /** What the figure in a field would change so far; null once it is committed or dropped. */
   onTyping: (next: Partial<Draft> | null) => void;
   photo: SizeSource;
@@ -512,6 +516,10 @@ function CanvasFields({ change, draft, firstField, maxPx, onTyping, photo, shown
       min={least / perUnit(axis)}
       onClamp={(typed, kept) => setNotice(clampNoticeText(label, typed, kept, 'px', typed > kept ? limit(axis) : least))}
       onCommit={(next) => commit(axis, next)}
+      onDraftProblem={(problem) => {
+        setNotice(null);
+        onDraftProblem(problem ? draftProblemText(label, problem, 'px', problem.kind === 'below-min' ? least : limit(axis)) : null);
+      }}
       onDraftValue={(next) => type(axis, next)}
       readEntry={(text, current) => {
         readsShare.current = /%\s*$/u.test(text) || (unit === '%' && !/(?:px|in|cm)\s*$/iu.test(text));
@@ -530,7 +538,7 @@ function CanvasFields({ change, draft, firstField, maxPx, onTyping, photo, shown
         </TooltipIconButton>
         {margin ? field('height', 'Top and bottom') : field('height', 'Height')}
       </div>
-      <ClampNotice text={notice} />
+      <ClampNotice text={draftProblem ?? notice} tone={draftProblem ? 'error' : 'info'} />
     </>
   );
 }

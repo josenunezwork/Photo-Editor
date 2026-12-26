@@ -123,6 +123,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'File', id: 'editor.file.try-sample-editable-type', requiresConfirmation: true, requiresInput: false, sideEffect: 'external', title: 'Try Sample: Editable Type' },
   { group: 'File', id: 'editor.file.try-sample-handoff', requiresConfirmation: true, requiresInput: false, sideEffect: 'external', title: 'Try Sample: Handoff' },
   { group: 'File', id: 'editor.file.try-sample-live-stack', requiresConfirmation: true, requiresInput: false, sideEffect: 'external', title: 'Try Sample: Live Stack' },
+  { group: 'Filter', id: 'editor.filter.background-blur', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Background Blur' },
   { group: 'Filter', id: 'editor.filter.box-blur', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Box Blur' },
   { group: 'Filter', id: 'editor.filter.chromatic-aberration', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Chromatic Aberration' },
   { group: 'Filter', id: 'editor.filter.clouds', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Clouds' },

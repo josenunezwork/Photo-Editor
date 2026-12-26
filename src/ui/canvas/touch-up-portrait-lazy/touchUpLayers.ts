@@ -1,17 +1,11 @@
-/**
- * The touch-ups as layers in a group of their own. The canvas shows them over the photo before the document knows of them,
- * and Keep publishes the very same layers, so what was seen is what is kept.
- */
+/** The touch-ups as layers in a group of their own, right over the photo. */
 import { planSpeckPatches } from '@/lib/specks/speckPatches';
-import { shopReadyPort } from '@/lib/shell/shopReadyState';
-import { replaceLayers, type Document } from '@/model/Document';
-import { createGroupLayer, createId, createRasterLayer } from '@/model/Layer';
-import { insertionIndexAboveClippingRun } from '@/model/LayerClipping';
-import { useEditorStore } from '@/state/editorStore';
+import { createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { fillSpecks } from '@/ui/canvas/find-specks-lazy/speckWorkerHost';
-import { commitWithPixels, dropPixels, freeLayerName, installPixels, noRoomFor, type KeptPixels } from '@/ui/canvas/restore-old-photo-lazy/keptPixels';
+import { freeLayerName, installPixels, type KeptPixels } from '@/ui/canvas/restore-old-photo-lazy/keptPixels';
+import { createLayersOverPhoto } from '@/ui/canvas/restore-old-photo-lazy/layersOverPhoto';
 import type { SeenPhoto } from '@/ui/canvas/restore-old-photo-lazy/photoAsSeen';
 import { cutPart } from '@/ui/canvas/smooth-skin-lazy/skinArea';
 
@@ -62,28 +56,17 @@ export async function healSpots(photo: PhotoPixels, spots: readonly Spot[], sign
 
 export type TouchUpLayers = ReturnType<typeof createTouchUpLayers>;
 
-export function createTouchUpLayers(actions: CanvasActions, { document, top }: SeenPhoto, bridge: LayerResourceBridge, onTrouble: (reason: string) => void) {
-  const ownerToken = createId('touch-up-portrait'), laid = new Map<TouchUpId, KeptPixels>();
+export function createTouchUpLayers(actions: CanvasActions, photo: SeenPhoto, bridge: LayerResourceBridge, onTrouble: (reason: string) => void) {
+  const { document } = photo, over = createLayersOverPhoto(actions, photo, bridge, COPY, onTrouble), laid = new Map<TouchUpId, KeptPixels>();
   const group = createGroupLayer({ name: freeLayerName(document, COPY.title), width: document.width, height: document.height });
   /** Layers another one took the place of: the canvas may still show them. */
-  let leaving: KeptPixels[] = [], lease: string | null = null, turn = 0;
+  let leaving: KeptPixels[] = [];
 
-  const drop = (pixels: readonly KeptPixels[]) => { if (useEditorStore.getState().resourceBridge === bridge) dropPixels(pixels, bridge); };
   const inUse = (amounts: Amounts): KeptPixels[] => TOUCH_UPS.flatMap((id) => {
     const one = laid.get(id);
     return one && amounts[id] > 0 ? [{ ...one, layer: { ...one.layer, opacity: amounts[id] / 100 } }] : [];
   });
-  const documentWith = (pixels: readonly KeptPixels[]): Document => {
-    const layers = [...document.layers];
-    layers.splice(insertionIndexAboveClippingRun(layers, top.id, null), 0, group, ...pixels.map(({ layer }) => layer));
-    return replaceLayers(document, layers, group.id);
-  };
-  const clear = () => {
-    const leaseToken = lease;
-    turn += 1;
-    lease = null;
-    if (leaseToken) actions.previewTransientDocument({ kind: 'clear', ownerToken, leaseToken });
-  };
+  const grouped = (pixels: readonly KeptPixels[]): Layer[] => [group, ...pixels.map(({ layer }) => layer)];
 
   return {
     /** Puts a picture in place of the one before; null takes it away. The next `show` shows it. False when it was stopped. */
@@ -94,7 +77,7 @@ export function createTouchUpLayers(actions: CanvasActions, { document, top }: S
         next = { bytes, columns, lay, layer: createRasterLayer({ name: COPY.names[id], blendMode: BLEND[id], sourceSize: { w: columns, h: rows }, width, height, offset: { x, y }, parentId: group.id }), rows };
         const isDone = await installPixels(next, bridge, signal);
         if (!isDone || signal.aborted) {
-          if (isDone) drop([next]);
+          if (isDone) over.drop([next]);
           if (!signal.aborted) onTrouble(COPY.failed);
           return false;
         }
@@ -109,41 +92,22 @@ export function createTouchUpLayers(actions: CanvasActions, { document, top }: S
     /** Shows the photo with the touch-ups, or as it was with null. */
     show(amounts: Amounts | null): void {
       const pixels = amounts ? inUse(amounts) : [];
-      if (!pixels.length) clear();
-      else {
-        turn += 1;
-        const mine = turn, answer = actions.previewTransientDocument({
-          kind: 'show', ownerToken, sourceDocument: document, previewDocument: { ...documentWith(pixels), revision: document.revision }, affectedEffectNodeIds: [],
-          presentation: { previewAtViewport: true, visualLabel: '', announceShown: COPY.shown, announceCleared: '' },
-          onCleared: (reason) => {
-            if (mine !== turn) return;
-            lease = null;
-            if (reason === 'source-changed') onTrouble(COPY.changed);
-          },
-        });
-        lease = answer.code === 'shown' ? answer.leaseToken : null;
-        if (answer.code !== 'shown') onTrouble(answer.code === 'occupied' ? COPY.occupied : answer.code === 'stale' ? COPY.changed : COPY.failed);
-      }
-      drop(leaving);
+      if (pixels.length) over.show(grouped(pixels)); else over.clear();
+      over.drop(leaving);
       leaving = [];
     },
     /** One step of History. Returns why there is none. */
     keep(amounts: Amounts): string | null {
-      const pixels = inUse(amounts), after = documentWith(pixels);
-      if (useEditorStore.getState().document !== document) return COPY.changed;
-      const refusal = noRoomFor(document, after, pixels);
+      const pixels = inUse(amounts), refusal = over.keep(grouped(pixels), pixels);
       if (refusal) return refusal;
-      clear();
-      if (!commitWithPixels(COPY.title, document, after, pixels, { selectedLayerIdsAfter: [group.id] })) return COPY.changed;
       // These belong to the document now.
       for (const id of TOUCH_UPS) if (amounts[id] > 0) laid.delete(id);
-      shopReadyPort()?.markDirty();
       return null;
     },
     /** Takes everything back that was not kept. */
     letGo(): void {
-      clear();
-      drop([...laid.values(), ...leaving]);
+      over.clear();
+      over.drop([...laid.values(), ...leaving]);
       laid.clear();
       leaving = [];
     },

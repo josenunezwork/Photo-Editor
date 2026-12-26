@@ -5,7 +5,7 @@ import { isRecord } from '@/lib/guards';
 import type { AddedLightContent } from './AddedLight';
 import type { AdjustmentNode } from './AdjustmentNode';
 import type { BlendMode, LayerType, Point, Size } from './types';
-import type { VectorContent } from './VectorContent';
+import type { VectorAnchor, VectorContent, VectorPath, VectorSubpath } from './VectorContent';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Text Contracts and CSS Sanitizers      — Text types, run/paragraph bounds, and CSS color and font-family sanitizers.
@@ -189,6 +189,75 @@ export interface TextContent {
    * serialize an empty array, omit the key.
    */
   paragraphs?: readonly TextParagraph[];
+
+  /** Text on a curve. Absent is straight; an older reader ignores the key and shows straight text. */
+  bend?: TextBend;
+}
+
+export const TEXT_BEND_STYLES = ['arc', 'circle', 'wave'] as const;
+export type TextBendStyle = typeof TEXT_BEND_STYLES[number];
+
+export interface TextCurveBend {
+  readonly style: TextBendStyle;
+  /** -100 to 100: 0 is straight, 100 bends the longest line into a full circle, below 0 bends the other way. */
+  readonly amount: number;
+}
+
+export interface TextPathBend {
+  readonly style: 'path';
+  /** Curve in text-origin coordinates (`text.x`, `text.y`), so moving, scaling or resizing the layer carries the path along. */
+  readonly path: VectorPath;
+  /** 0..1 share along the path where the words hang: their beginning, middle or end stands there, by the text's alignment. */
+  readonly start: number;
+  /** True puts the words on the other side of the path. */
+  readonly flip?: boolean;
+}
+
+export type TextBend = TextCurveBend | TextPathBend;
+
+/** More points than any drawn line has; a longer one is a damaged file. */
+const MAX_BEND_ANCHORS = 4096;
+
+const storedPoint = (value: unknown): Point | null => (
+  isRecord(value) && Number.isFinite(value.x) && Number.isFinite(value.y) ? { x: value.x as number, y: value.y as number } : null
+);
+
+/** A line as a file holds it. A point or handle that cannot be read is left out, and the words follow the rest. */
+function storedBendPath(value: unknown): VectorPath | null {
+  const lines: unknown[] = isRecord(value) && Array.isArray(value.subpaths) ? value.subpaths : [];
+  const subpaths = lines.flatMap((line): VectorSubpath[] => {
+    if (!isRecord(line) || !Array.isArray(line.anchors)) return [];
+    const anchors = line.anchors.flatMap((raw: unknown): VectorAnchor[] => {
+      const at = storedPoint(raw);
+      if (!at || !isRecord(raw)) return [];
+      const hIn = storedPoint(raw.hIn), hOut = storedPoint(raw.hOut);
+      return [{ ...at, ...(hIn && { hIn }), ...(hOut && { hOut }) }];
+    });
+    return anchors.length > 1 ? [{ closed: line.closed === true, anchors }] : [];
+  });
+  const count = subpaths.reduce((sum, { anchors }) => sum + anchors.length, 0);
+  return count > 0 && count <= MAX_BEND_ANCHORS ? { subpaths } : null;
+}
+
+/** Whether a bend actually curves or follows a path (0 amount on a curve is straight). */
+export function isTextBendActive(bend: TextBend | undefined): bend is TextBend {
+  return Boolean(bend && (bend.style === 'path' || bend.amount !== 0));
+}
+
+/** Compared by content, so setting the bend a text has already is no change and no step in History. */
+export function sameTextBend(a: TextBend | undefined, b: TextBend | undefined): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** Admits a stored bend; anything else is no bend, never an error, so a damaged file still opens. */
+export function parseTextBend(value: unknown): TextBend | undefined {
+  if (!isRecord(value)) return undefined;
+  if (value.style === 'path') {
+    const path = storedBendPath(value.path), start = value.start ?? 0;
+    return path && Number.isFinite(start) ? { style: 'path', path, start: Math.max(0, Math.min(1, start as number)), ...(value.flip === true && { flip: true }) } : undefined;
+  }
+  const style = TEXT_BEND_STYLES.find((name) => name === value.style);
+  return style && Number.isFinite(value.amount) ? { style, amount: Math.max(-100, Math.min(100, value.amount as number)) } : undefined;
 }
 
 /**
@@ -1641,10 +1710,13 @@ export function normalizeLayerTextStyles(layers: readonly Layer[]): Layer[] {
     const color = sanitizeCssColor(text.color) ?? DEFAULT_TEXT_COLOR;
     const fontFamily = sanitizeCssFontFamily(text.fontFamily) ?? DEFAULT_TEXT_FONT_FAMILY;
     const defaultsUnchanged = TEXT_TYPOGRAPHY_DEFAULT_FIELDS.every((field) => text[field] === defaults[field]);
+    // A bend read back from the browser's store is checked like one from a file; a bad one opens straight.
+    const bend = parseTextBend(text.bend);
 
     if (
       runs === text.runs
       && paragraphs === text.paragraphs
+      && sameTextBend(bend, text.bend)
       && defaultsUnchanged
       && color === text.color
       && fontFamily === text.fontFamily
@@ -1655,7 +1727,7 @@ export function normalizeLayerTextStyles(layers: readonly Layer[]): Layer[] {
     const {
       runs: _runs, paragraphs: _paragraphs,
       baselineShift: _baselineShift, underline: _underline, strikethrough: _strikethrough, caps: _caps,
-      spaceBefore: _spaceBefore, spaceAfter: _spaceAfter, firstLineIndent: _firstLineIndent,
+      spaceBefore: _spaceBefore, spaceAfter: _spaceAfter, firstLineIndent: _firstLineIndent, bend: _bend,
       ...rest
     } = text;
     return {
@@ -1667,6 +1739,7 @@ export function normalizeLayerTextStyles(layers: readonly Layer[]): Layer[] {
         ...defaults,
         ...(runs ? { runs } : {}),
         ...(paragraphs ? { paragraphs } : {}),
+        ...(bend ? { bend } : {}),
       },
     };
   });

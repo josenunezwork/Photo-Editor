@@ -128,6 +128,11 @@ function textMarkup(text: TextContent, ids: Ids): { readonly markup: string; rea
   if (!context) return null;
   const parts: string[] = [], fonts = new Set<string>();
   let clip: string | null = null, area = '';
+  // Bent letters are painted turned one by one: each keeps its turn, so the words stay words on the curve.
+  const turned = () => {
+    const m = typeof context.getTransform === 'function' ? context.getTransform() : null;
+    return m && !m.isIdentity ? ` transform="matrix(${[m.a, m.b, m.c, m.d].map((value) => Number(value.toFixed(6)).toString()).join(' ')} ${number(m.e)} ${number(m.f)})"` : '';
+  };
   context.fillText = (value, x, y) => {
     if (!value.trim()) return;
     const rise = context.measureText(value).actualBoundingBoxAscent, baseline = context.textBaseline;
@@ -140,11 +145,11 @@ function textMarkup(text: TextContent, ids: Ids): { readonly markup: string; rea
     fonts.add(fontFamily.split(',')[0]!.replace(/["']/g, '').trim());
     const spacing = (context as { letterSpacing?: string }).letterSpacing ?? '0px';
     const anchor = context.textAlign === 'center' ? ' text-anchor="middle"' : context.textAlign === 'right' ? ' text-anchor="end"' : '';
-    parts.push(`<text x="${number(x)}" y="${number(y + below)}" fill="${escaped(String(context.fillStyle))}" font-family="${escaped(fontFamily)}" font-size="${number(parseFloat(fontSize))}" font-weight="${escaped(fontWeight || '400')}"`
+    parts.push(`<text${turned()} x="${number(x)}" y="${number(y + below)}" fill="${escaped(String(context.fillStyle))}" font-family="${escaped(fontFamily)}" font-size="${number(parseFloat(fontSize))}" font-weight="${escaped(fontWeight || '400')}"`
       + (fontStyle === 'italic' ? ' font-style="italic"' : '') + (fontVariantCaps === 'small-caps' ? ' font-variant="small-caps"' : '')
       + (parseFloat(spacing) ? ` letter-spacing="${number(parseFloat(spacing))}"` : '') + `${anchor} xml:space="preserve">${escaped(value)}</text>`);
   };
-  context.fillRect = (x, y, w, h) => { parts.push(`<rect x="${number(x)}" y="${number(y)}" width="${number(w)}" height="${number(h)}" fill="${escaped(String(context.fillStyle))}"/>`); };
+  context.fillRect = (x, y, w, h) => { parts.push(`<rect${turned()} x="${number(x)}" y="${number(y)}" width="${number(w)}" height="${number(h)}" fill="${escaped(String(context.fillStyle))}"/>`); };
   context.rect = (x, y, w, h) => { area = `<rect x="${number(x)}" y="${number(y)}" width="${number(w)}" height="${number(h)}"/>`; };
   context.clip = () => { clip = ids('textbox'); };
   paintText(context, text);
