@@ -4,7 +4,7 @@ import { blendIfRangeReference } from '@/engine/blendReference';
 import { evaluateNormalizedCurve, normalizedPoints } from '@/engine/ops/curveMath';
 import { linearToSrgb, srgbToLinear } from '@/lib/color/color';
 import { planDocumentGeometry } from '@/lib/document/documentGeometry';
-import { buildAddLightPlan, createInitialLamp } from '@/lib/light/addLightPlan';
+import { buildAddLightPlan, createInitialLamp, lightsInGroup } from '@/lib/light/addLightPlan';
 import { analyzePhotoForLight, computeLampMasks, computeLampMasksAsync, LightFieldCancelledError } from '@/lib/light/lightField';
 import { LIT_TONES, lightEffects } from '@/lib/light/lightTones';
 import { limitedUnzipSync } from '@/lib/platform/archiveLimits';
@@ -96,18 +96,23 @@ describe('Add Light', () => {
     expect(parseAddedLight({ version: 99, lamps: [lamp()] })).toBeUndefined();
   });
 
-  it("changes only the lights when it is opened again, and leaves a person's own layers in the group", () => {
+  it('changes only the lights when it is opened again, and keeps what a person did in the group', () => {
     const first = lit(createBlankDocument(W, H, 'Lights'), [lamp(), lamp({ id: 'second' })]);
+    const [kept, deleted] = first.masks.map(({ layerId }) => layerId);
     const box = { width: W, height: H, parentId: first.groupId };
-    const curves = createAdjustmentLayer({ ...box, id: 'my-curves', name: 'Curves', effects: lightEffects(lamp()).slice(1) });
+    const mine = createAdjustmentLayer({ ...box, id: 'my-look', name: 'Curves', effects: lightEffects(lamp()) });
     const notes = createRasterLayer({ ...box, id: 'my-notes', name: 'Notes' });
-    const opened = change({ ...first.after, layers: [...first.after.layers, curves, notes] }, first.groupId, { visible: false });
-    const again = lit(opened, [lamp({ x: 0.6 })], first.groupId);
-    expect(again.groupId).toBe(first.groupId);
-    expect(again.after.activeLayerId).toBe(opened.activeLayerId);
-    const inside = again.after.layers.filter(({ parentId }) => parentId === first.groupId).map(({ id }) => id);
-    expect(inside).toEqual([again.masks[0]!.layerId, 'my-curves', 'my-notes']);
-    expect(again.after.layers.find(({ id }) => id === first.groupId)).toMatchObject({ visible: true, addedLight: { lamps: [lamp({ x: 0.6 })] } });
+    const hidden = change({ ...first.after, layers: [...first.after.layers.filter(({ id }) => id !== deleted), mine, notes] }, first.groupId, { visible: false });
+    const faded = change(hidden, kept!, { opacity: 0.4, effects: [...hidden.layers.find(({ id }) => id === kept)!.effects, ...mine.effects.slice(1)] });
+
+    const lamps = lightsInGroup(faded, faded.layers.find(({ id }) => id === first.groupId)!);
+    expect(lamps).toEqual([lamp()]);
+    const { after, groupId, masks } = lit(faded, [{ ...lamps[0]!, x: 0.6 }], first.groupId);
+    expect(after.activeLayerId).toBe(faded.activeLayerId);
+    const inside = after.layers.filter(({ parentId }) => parentId === groupId);
+    expect(inside.map(({ id }) => id)).toEqual([masks[0]!.layerId, 'my-look', 'my-notes']);
+    expect(inside[0]).toMatchObject({ opacity: 0.4, name: 'Light', effects: [{ type: 'vibrance' }, { type: 'curves' }, { type: 'curves' }] });
+    expect(after.layers.find(({ id }) => id === first.groupId)).toMatchObject({ visible: true, addedLight: { lamps: [lamp({ x: 0.6 })] } });
   });
 
   it('opens the light right over the photo again, unless it cannot be changed', () => {
@@ -131,7 +136,9 @@ describe('Add Light', () => {
     const lightAfter = (operation: Parameters<typeof planDocumentGeometry>[1]) => {
       const plan = planDocumentGeometry(after, operation);
       if (plan.kind !== 'planned') throw new Error('Expected a plan.');
-      return plan.after.layers.find(({ id }) => id === groupId)!.addedLight!.lamps[0]!;
+      const [group, own] = plan.after.layers.filter(({ addedLight }) => addedLight);
+      expect([group!.id, own!.addedLight]).toEqual([groupId, group!.addedLight]);
+      return group!.addedLight!.lamps[0]!;
     };
     expect(lightAfter({ kind: 'rotate-90-cw' })).toMatchObject({ x: 0.5, y: 0.5, size: 45 });
     const cut = lightAfter({ kind: 'crop', x: 100, y: 50, width: 200, height: 100 });

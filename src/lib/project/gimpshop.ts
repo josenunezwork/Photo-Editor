@@ -964,7 +964,7 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
   }
   const blendIf = parseBlendIf(record.blendIf);
   const smartObject = normalizeSmartObject(record.smartObject);
-  const addedLight = type === 'group' ? parseAddedLight(record.addedLight) : undefined;
+  const addedLight = parseAddedLight(record.addedLight);
   // A raster's `size` is its displayed geometry and is deliberately exact: scaling a layer to 50 %
   // of an odd width, or past the canvas limit, is an ordinary edit. Only `sourceSize` names an
   // allocation, so only it must be whole pixels within the limit. Demanding that of `size` too

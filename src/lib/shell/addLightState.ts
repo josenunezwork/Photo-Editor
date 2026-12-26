@@ -41,10 +41,9 @@ export function findAddedLightGroup(
   return null;
 }
 
-/** True for a light's own layer, known by its two adjustments and its mask. Any other layer in the group is the person's. */
-export function isReplacedAddedLightChild(layer: Pick<Layer, 'effects' | 'hasMask' | 'parentId' | 'type'>, groupId: string): boolean {
-  return layer.parentId === groupId && layer.type === 'adjustment' && layer.hasMask
-    && layer.effects[0]?.type === 'vibrance' && layer.effects[1]?.type === 'curves';
+/** True for the layer that makes one of the group's lights. Any other layer in the group is the person's. */
+export function isLightLayer(layer: Pick<Layer, 'addedLight' | 'parentId' | 'type'>, groupId: string): boolean {
+  return layer.parentId === groupId && layer.type === 'adjustment' && layer.addedLight !== undefined;
 }
 
 /**
@@ -70,7 +69,7 @@ export function addedLightEditLocks(document: Pick<Document, 'layers'>, group: L
     }
   }
   for (const candidate of document.layers) {
-    if (candidate.locked && isReplacedAddedLightChild(candidate, group.id) && !seen.has(candidate.id)) {
+    if (candidate.locked && isLightLayer(candidate, group.id) && !seen.has(candidate.id)) {
       seen.add(candidate.id);
       locks.push(candidate);
     }

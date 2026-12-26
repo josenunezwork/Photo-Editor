@@ -38,7 +38,7 @@ export interface AddedLightLamp {
 }
 
 /**
- * Editable Add Light settings stored on the pass-through group that holds the lamp layers.
+ * The lights of Add Light: all of them on their pass-through group, and each one on its own layer in it.
  * Additive with no project version bump: an older reader drops this metadata and still
  * composites the exact same lit photo from the child adjustment layers and masks.
  */
@@ -98,13 +98,6 @@ export function createAddedLightContent(lamps: readonly AddedLightLamp[]): Added
   return {
     version: 1,
     lamps: lamps.slice(0, MAX_ADDED_LAMPS).map(normalizeAddedLamp),
-  };
-}
-
-export function cloneAddedLightContent(content: AddedLightContent): AddedLightContent {
-  return {
-    version: 1,
-    lamps: content.lamps.map((lamp) => ({ ...lamp })),
   };
 }
 

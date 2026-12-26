@@ -9,6 +9,7 @@ import {
   buildAddLightPlan,
   createAddLightLayerIds,
   createInitialLamp,
+  lightsInGroup,
   type LightMaskPayload,
 } from '@/lib/light/addLightPlan';
 import {
@@ -23,13 +24,13 @@ import { createLightFieldSession, type LightFieldSession } from '@/lib/light/lig
 import {
   addedLightEditRefusalReason,
   closeAddLight,
-  isReplacedAddedLightChild,
+  isLightLayer,
   lightToEdit,
   useAddLightDialog,
 } from '@/lib/shell/addLightState';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { transientLayerIdIsUncommitted } from '@/lib/shell/transientResourcePlane';
-import { MAX_ADDED_LAMPS, cloneAddedLightContent, normalizeAddedLamp, type AddedLightLamp } from '@/model/AddedLight';
+import { MAX_ADDED_LAMPS, normalizeAddedLamp, type AddedLightLamp } from '@/model/AddedLight';
 import type { Document } from '@/model/Document';
 import { createId, findLayerById } from '@/model/Layer';
 import {
@@ -174,7 +175,7 @@ async function captureExistingLampMasksAsync(
   const captured: CapturedOldMask[] = [];
 
   for (const layer of document.layers) {
-    if (!isReplacedAddedLightChild(layer, existingGroupId) || !layer.hasMask) continue;
+    if (!isLightLayer(layer, existingGroupId) || !layer.hasMask) continue;
     if (signal.aborted) return null;
     const pixels = renderer && typeof renderer.readMaskPixelsSrgbAsync === 'function'
       ? await renderer.readMaskPixelsSrgbAsync(layer, signal)
@@ -250,7 +251,7 @@ function installCommittedLightMasks(
 
 /** The photo without its lights. The group stays, for whatever a person put into it. */
 function buildUnlitDocument(source: Document, existingGroupId: string): Document {
-  return { ...source, layers: source.layers.filter((layer) => !isReplacedAddedLightChild(layer, existingGroupId)) };
+  return { ...source, layers: source.layers.filter((layer) => !isLightLayer(layer, existingGroupId)) };
 }
 
 /** True when zoomed past Fit so `Compositor.prepareAskDraft` may crop to a viewport window. */
@@ -428,21 +429,11 @@ function AddLightSheet() {
         }
 
         // What faces which way is read from the photo without its light, and without whatever lies over the light.
-        let readDoc = currentDoc;
-        if (editingGroup) {
-          const groupIndex = currentDoc.layers.findIndex((layer) => layer.id === editingGroup.id);
-          if (groupIndex >= 0) {
-            const dropIds = new Set<string>([editingGroup.id]);
-            for (const candidate of currentDoc.layers) {
-              if (isReplacedAddedLightChild(candidate, editingGroup.id)) dropIds.add(candidate.id);
-            }
-            readDoc = {
-              ...currentDoc,
-              layers: currentDoc.layers.slice(0, groupIndex).filter((layer) => !dropIds.has(layer.id)),
-              revision: nextTransientRenderRevision(0),
-            };
-          }
-        }
+        const readDoc = !editingGroup ? currentDoc : {
+          ...currentDoc,
+          layers: currentDoc.layers.slice(0, currentDoc.layers.findIndex(({ id }) => id === editingGroup.id)),
+          revision: nextTransientRenderRevision(0),
+        };
 
         const composite = typeof renderer.readCompositePixelsSrgbAsync === 'function'
           ? await renderer.readCompositePixelsSrgbAsync(readDoc, abort.signal)
@@ -468,9 +459,7 @@ function AddLightSheet() {
           return;
         }
 
-        const initialLamps: readonly AddedLightLamp[] = editingGroup?.addedLight
-          ? cloneAddedLightContent(editingGroup.addedLight).lamps
-          : [createInitialLamp(analysis.initialLamp)];
+        const initialLamps = editingGroup ? lightsInGroup(currentDoc, editingGroup) : [createInitialLamp(analysis.initialLamp)];
 
         setPrepared({
           source: currentDoc,
@@ -857,6 +846,10 @@ function AddLightSheet() {
     const storeAtStart = useEditorStore.getState();
     if (storeAtStart.document !== prepared.source) {
       setStatus(COPY.changed);
+      return;
+    }
+    if (isDefault && findLayerById(prepared.source.layers, prepared.existingGroupId)?.visible) {
+      handleClose();
       return;
     }
 

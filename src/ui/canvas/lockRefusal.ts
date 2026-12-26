@@ -55,7 +55,7 @@ export function lockRefusal(document: Document, layer: Layer): LockRefusal | nul
   return refusalFor(document, layer, locksOn(document, layer));
 }
 
-/** An added light holds the bright and dark places of the photo under it, and would carry them along as a ghost. Its window moves it. */
+/** An added light ends at the edge of the photo, and dragged alone it would show that edge inside the photo. Its window moves it. */
 function lightAloneRefusal(document: Document, moved: readonly Layer[]): LockRefusal | null {
   const lights = moved.map((layer) => (layer.type === 'raster' ? null : findAddedLightGroup(document, layer.id)));
   const [light] = lights;

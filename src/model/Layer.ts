@@ -1271,7 +1271,7 @@ export interface Layer {
    * ("rasterize") detaches the geometry and keeps the pixels.
    */
   vector?: VectorContent;
-  /** Editable Add Light lamp settings carried on the pass-through group so it can be reopened later. */
+  /** The lights of Add Light, so they can be changed later: all of them on their group, and each one on its own layer. */
   addedLight?: AddedLightContent;
   parentId: string | null;
   /** Clips this layer to the alpha of the nearest unclipped sibling below it. */
