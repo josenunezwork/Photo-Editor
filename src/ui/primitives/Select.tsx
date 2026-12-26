@@ -385,7 +385,7 @@ export function Select({
               }
               onClosed?.();
             }}
-            className={'z-dialog flex max-h-[var(--radix-select-content-available-height)] min-w-[max(8rem,var(--radix-select-trigger-width))] max-w-[min(320px,calc(100vw-24px))] flex-col overflow-hidden rounded-floating border border-hairline bg-panel-raised text-[12px] text-primary shadow-floating ' + MENU_MOTION_CLASS + (contentClassName ? ' ' + contentClassName : '')}
+            className={'z-dialog flex max-h-[var(--radix-select-content-available-height)] min-w-[max(8rem,var(--radix-select-trigger-width))] max-w-[min(20rem,calc(100vw-24px))] flex-col overflow-hidden rounded-floating border border-hairline bg-panel-raised text-[12px] text-primary shadow-floating ' + MENU_MOTION_CLASS + (contentClassName ? ' ' + contentClassName : '')}
             data-gimpshop-focus-layer="true"
             onKeyDownCapture={
               previewEnabled ? recordKeyboardModality : undefined

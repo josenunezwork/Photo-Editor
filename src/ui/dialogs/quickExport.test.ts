@@ -5,9 +5,9 @@ import { createAdjustmentLayer } from '@/model/Layer';
 import { createFullSelection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { EXPORT_DELIVERY_COPY } from '@/lib/export/exportDeliveryCopy';
-import { QUICK_EXPORT_PRESETS, saveLastExportPreset } from '@/lib/export/quickPresets';
+import { QUICK_EXPORT_PRESETS, ofSizes, saveLastExportPreset } from '@/lib/export/quickPresets';
 import type { CanvasActions, InteractiveExportRequest } from '@/ui/canvas/CanvasActionsContext';
-import { runQuickExport } from './quickExport';
+import { repeatLastExport, runQuickExport } from './quickExport';
 import { QUICK_EXPORT_COPY } from './quickExportCopy';
 
 const original = useEditorStore.getState();
@@ -40,6 +40,46 @@ describe('Quick Export', () => {
     await runQuickExport(actions, open);
     expect(open).toHaveBeenCalledOnce();
     expect(actions.exportCompositeWithMetadata).not.toHaveBeenCalled();
+  });
+  it('shows the preparing toast once if Quick Export is pressed again before 500 ms, and cleans up after direct calls', async () => {
+    vi.useFakeTimers();
+    useEditorStore.getState().setDocument(createBlankDocument(2, 2, 'Photo'));
+    saveLastExportPreset(QUICK_EXPORT_PRESETS[0]!);
+    const directActions = actionsFor();
+    await repeatLastExport(directActions, vi.fn(), undefined, true);
+    let release!: () => void;
+    const actions = actionsFor(vi.fn(() => new Promise((resolve) => {
+      release = () => resolve({ status: 'download-requested', fileName: 'Photo.jpg' });
+    })));
+    const first = runQuickExport(actions, vi.fn());
+    await runQuickExport(actions, vi.fn());
+    expect(actions.showToast).toHaveBeenCalledTimes(1);
+    expect(actions.showToast).toHaveBeenCalledWith(QUICK_EXPORT_COPY.preparing, 'info', expect.objectContaining({ label: QUICK_EXPORT_COPY.cancel }), undefined, expect.anything());
+    await vi.advanceTimersByTimeAsync(600);
+    expect(actions.showToast).toHaveBeenCalledTimes(1);
+    expect(directActions.showToast).not.toHaveBeenCalled();
+    release();
+    await first;
+  });
+  it('notifies immediately when Quick Export is pressed again while linked sizes are still preparing', async () => {
+    const doc = createBlankDocument(2, 2, 'Photo');
+    useEditorStore.getState().setDocument(doc);
+    saveLastExportPreset({ ...QUICK_EXPORT_PRESETS[0]!, withSizes: true }, undefined, doc.id);
+    let releaseSizes!: () => void;
+    const prev = ofSizes.exports;
+    ofSizes.exports = {
+      read: () => null, write: () => undefined,
+      sendAll: () => new Promise<boolean>((resolve) => { releaseSizes = () => resolve(true); }),
+      Button: () => null,
+    };
+    try {
+      const actions = actionsFor();
+      const first = runQuickExport(actions, vi.fn());
+      await runQuickExport(actions, vi.fn());
+      expect(actions.showToast).toHaveBeenCalledWith(QUICK_EXPORT_COPY.preparing, 'info', undefined, undefined, expect.anything());
+      releaseSizes();
+      await first;
+    } finally { ofSizes.exports = prev; }
   });
   it('repeats the saved format, size, name and privacy choice with no document edit', async () => {
     const document = createBlankDocument(6000, 4000, 'Photo');

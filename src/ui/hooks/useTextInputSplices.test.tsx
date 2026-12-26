@@ -269,4 +269,23 @@ describe('useTextInputSplices', () => {
     nativeInput(input, 'insertCompositionText', 'y', true, 'Hello y', 7);
     expect(onRejected).toHaveBeenCalledTimes(2);
   });
+
+  it('ignores trailing duplicate input events from a multi-line insertText', () => {
+    const onMutation = vi.fn();
+    const onRejected = vi.fn();
+    const { getByRole } = render(<Harness onMutation={onMutation} onRejected={onRejected} value="" />);
+    const input = getByRole('textbox') as HTMLTextAreaElement;
+    input.setSelectionRange(0, 0);
+    const before = new Event('beforeinput', { bubbles: true, cancelable: true }) as InputEvent;
+    Object.defineProperties(before, { data: { value: 'Café 🥞\nمرحبا' }, inputType: { value: 'insertText' }, isComposing: { value: false } });
+    input.dispatchEvent(before);
+    input.value = 'Café 🥞\nمرحبا';
+    input.setSelectionRange(input.value.length, input.value.length);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(onRejected).not.toHaveBeenCalled();
+    expect(onMutation).toHaveBeenCalledTimes(1);
+    expect(input.value).toBe('Café 🥞\nمرحبا');
+  });
 });

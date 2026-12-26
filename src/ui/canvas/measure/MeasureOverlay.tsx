@@ -37,14 +37,30 @@ export function MeasureOverlay({ viewport }: { readonly viewport: Viewport }) {
   const scale = document ? scales[document.id] ?? null : null, locale = globalThis.navigator?.language;
   const visibleLines = useMemo(() => (document ? findSizeLines(document, { visibleOnly: true }) : []), [document]);
   const interactiveLines = useMemo(() => (document ? visibleLines.filter((l) => !isSizeLineLocked(document, l.pair)) : []), [document, visibleLines]);
-  const docId = document?.id ?? null;
+  const docId = document?.id ?? null, docRev = document?.revision ?? 0;
   useEffect(() => {
     if (!document) return undefined;
     const c = new AbortController();
     void warmMeasureEdgeMap(document, actions?.smallPhotoSource?.(), c.signal);
     return () => { c.abort(); };
   }, [actions, document]);
-  useEffect(() => () => { clearMeasureEdgeCache(); }, [docId]);
+  useEffect(() => {
+    dragRef.current = null;
+    setLiveDraft(null);
+    const s = useMeasureStore.getState();
+    if (s.line && s.line.documentId !== docId) s.setLine(null);
+    if (s.refusal && s.refusalDocumentId !== docId) s.setRefusal(null);
+    return () => {
+      dragRef.current = null;
+      clearMeasureEdgeCache();
+    };
+  }, [docId]);
+  useEffect(() => {
+    if (dragRef.current?.live) {
+      dragRef.current = null;
+      setLiveDraft(null);
+    }
+  }, [docRev]);
   const ctxRef = useRef({ viewport, actions, visibleLines, interactiveLines });
   ctxRef.current = { viewport, actions, visibleLines, interactiveLines };
 
@@ -184,8 +200,8 @@ export function MeasureOverlay({ viewport }: { readonly viewport: Viewport }) {
   const labelOf = (a: Point, b: Point) => { const { pixels } = lineLengthAndAngle(a, b); return scale ? formatRealLength({ value: pixels * scale.unitsPerPixel, unit: scale.unit }, locale) : formatPixelLength(pixels, locale); };
   const n = liveDraft ? lineNormal(liveDraft.start, liveDraft.end) : null;
   const preview = liveDraft && n
-    ? { a: toS({ x: liveDraft.start.x + n.x * liveDraft.standoff, y: liveDraft.start.y + n.y * liveDraft.standoff }), b: toS({ x: liveDraft.end.x + n.x * liveDraft.standoff, y: liveDraft.end.y + n.y * liveDraft.standoff }), s: toS(liveDraft.start), e: toS(liveDraft.end), standoff: liveDraft.standoff, label: labelOf(liveDraft.start, liveDraft.end), coral: true }
-    : ownLine ? { a: toS(ownLine.start), b: toS(ownLine.end), s: null, e: null, standoff: 0, label: labelOf(ownLine.start, ownLine.end), coral: Boolean(ownLine.edgeGuided) } : null;
+    ? { a: toS({ x: liveDraft.start.x + n.x * liveDraft.standoff, y: liveDraft.start.y + n.y * liveDraft.standoff }), b: toS({ x: liveDraft.end.x + n.x * liveDraft.standoff, y: liveDraft.end.y + n.y * liveDraft.standoff }), s: toS(liveDraft.start), e: toS(liveDraft.end), standoff: liveDraft.standoff, label: labelOf(liveDraft.start, liveDraft.end) }
+    : ownLine ? { a: toS(ownLine.start), b: toS(ownLine.end), s: null, e: null, standoff: 0, label: labelOf(ownLine.start, ownLine.end) } : null;
 
   return (
     <div className="pointer-events-none absolute inset-0 z-[6]" data-measure-overlay="" ref={rootRef}>
@@ -201,9 +217,9 @@ export function MeasureOverlay({ viewport }: { readonly viewport: Viewport }) {
               <><line stroke="rgba(14,14,16,0.45)" strokeDasharray="3 3" strokeWidth={2} x1={preview.s.x} x2={preview.a.x} y1={preview.s.y} y2={preview.a.y} /><line stroke="rgba(14,14,16,0.45)" strokeDasharray="3 3" strokeWidth={2} x1={preview.e.x} x2={preview.b.x} y1={preview.e.y} y2={preview.b.y} /></>
             ) : null}
             <line stroke="rgba(14,14,16,0.6)" strokeLinecap="round" strokeWidth={3.5} x1={preview.a.x} x2={preview.b.x} y1={preview.a.y} y2={preview.b.y} />
-            <line stroke={preview.coral ? 'var(--door)' : '#ffffff'} strokeLinecap="round" strokeWidth={1.5} x1={preview.a.x} x2={preview.b.x} y1={preview.a.y} y2={preview.b.y} />
-            <circle cx={preview.a.x} cy={preview.a.y} fill={liveDraft ? 'var(--door)' : '#ffffff'} r={4} stroke={liveDraft ? '#ffffff' : 'rgba(14,14,16,0.75)'} strokeWidth={1.5} />
-            <circle cx={preview.b.x} cy={preview.b.y} fill={liveDraft ? 'var(--door)' : '#ffffff'} r={4} stroke={liveDraft ? '#ffffff' : 'rgba(14,14,16,0.75)'} strokeWidth={1.5} />
+            <line stroke="#ffffff" strokeLinecap="round" strokeWidth={1.5} x1={preview.a.x} x2={preview.b.x} y1={preview.a.y} y2={preview.b.y} />
+            <circle cx={preview.a.x} cy={preview.a.y} fill="#ffffff" r={4} stroke="rgba(14,14,16,0.75)" strokeWidth={1.5} />
+            <circle cx={preview.b.x} cy={preview.b.y} fill="#ffffff" r={4} stroke="rgba(14,14,16,0.75)" strokeWidth={1.5} />
           </g>
         ) : null}
       </svg>

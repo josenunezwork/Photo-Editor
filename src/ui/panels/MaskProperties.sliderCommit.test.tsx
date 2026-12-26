@@ -407,4 +407,18 @@ describe('MaskProperties slider gestures (round 2 findings)', () => {
     fireEvent.click(screen.getByRole('button', { name: new RegExp('^' + COPY.properties) }));
     expect(screen.getByRole('slider', { name: COPY.feather }).getAttribute('aria-valuenow')).toBe('0');
   });
+
+  it('Escape discards an inline FillBar edit without closing Mask Properties', () => {
+    setupConnected();
+    const slider = screen.getByRole('slider', { name: COPY.density });
+    slider.focus();
+    fireEvent.keyDown(slider, { key: 'Enter' });
+    const inline = screen.getByRole('textbox', { name: COPY.density + ' value' }) as HTMLInputElement;
+    fireEvent.keyDown(inline, { key: 'ArrowDown', shiftKey: true });
+    expect(inline.value).toBe('90');
+    fireEvent.keyDown(inline, { key: 'Escape' });
+    expect(screen.getByRole('slider', { name: COPY.density })).toBe(document.activeElement);
+    expect(screen.getByRole('slider', { name: COPY.density }).getAttribute('aria-valuenow')).toBe('100');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
 });

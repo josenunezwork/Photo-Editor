@@ -85,4 +85,22 @@ describe('a thing from another photo', () => {
     editor().matchPlaceAgain(editor().document!, dog.id, await place(0.5, 30, 3));
     expect(layers()[1]!.visible).toBe(false);
   });
+
+  it('lets a thing be taken off the photo in one step, which Undo gives back with the selection', () => {
+    editor().selectAll();
+    const before = editor().document!, drawn = ['Filled Place', 'Moved Thing'].map((name, at) => ({ layer: createRasterLayer({ name, width: 4, height: 4 }), data: new Uint8Array(64).fill(7 + at) }));
+    expect(editor().addDrawnLayers(before, 'Take a thing off the photo', drawn, 1)).toBe(true);
+    const names = ['Room', 'Filled Place', 'Moved Thing', 'Contact Shadow 1', 'Dog'], pixels = () => drawn.map(({ layer }) => held.get(layer.id));
+    expect(layers().map(({ name }) => name)).toEqual(names);
+    expect([editor().document!.activeLayerId, editor().document!.selection]).toEqual([drawn[1]!.layer.id, null]);
+
+    editor().undo();
+    expect(editor().document).toMatchObject({ layers: before.layers, selection: before.selection });
+    expect(pixels()).toEqual([undefined, undefined]);
+    editor().redo();
+    expect(layers().map(({ name }) => name)).toEqual(names);
+    expect(pixels()).toEqual([7, 8]);
+    // A photo that has changed since is left alone.
+    expect(editor().addDrawnLayers(before, 'Take a thing off the photo', drawn, 1)).toBe(false);
+  });
 });

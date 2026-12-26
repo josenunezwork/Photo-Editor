@@ -49,7 +49,7 @@ import {
   type RecoveryCheckpointWitness,
 } from '@/lib/platform/lazySessionRecovery';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
-import { openFileAgain } from '@/lib/platform/openedFilesAgain';
+import { canOpenFileAgain, openFileAgain } from '@/lib/platform/openedFilesAgain';
 import { flushRecoveryCheckpoint } from '@/lib/platform/recoveryCheckpointPort';
 import { holdRecoveryCopy, recoveryCopyIsHeld, releaseRecoveryCopy, type RecoveryHoldReason } from '@/lib/platform/recoveryHold';
 import { beginOpening, OpeningCancelled } from '@/lib/platform/openingWait';
@@ -4317,7 +4317,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const source = handle ? { kind: 'handle' as const, handle } : recentLibraryLink(entry, projects);
     if (!source) {
       // The Mac app reads a file Finder gave it again by itself.
-      if (!await openFileAgain(entry.name)) await openFilePicker();
+      if (!(canOpenFileAgain(entry.name) && await openFileAgain(entry.name))) await openFilePicker();
       return;
     }
     try {
@@ -4587,7 +4587,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     let failureReason: string = IO_COPY.openLibrary;
     const opened = await runAsNewDocumentTab(title || runtimeDocument.name || 'Library Snapshot', async (transitionToken) => {
       const compositor = compositorRef.current;
-      if (!compositor) throw new Error('The WebGL editor is not ready.');
+      if (!compositor) throw new Error('The editor is still starting. Try again in a moment.');
       const createdResourceIds = new Set<string>();
 
       try {
@@ -4704,7 +4704,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const target = activeLayerOf(currentDocument);
 
     if (!target || target.type !== 'raster') {
-      throw new FileOpenRefusal('Select a raster layer before replacing its contents.');
+      throw new FileOpenRefusal('Select a pixel layer before replacing its contents.');
     }
 
     if (target.locked) {

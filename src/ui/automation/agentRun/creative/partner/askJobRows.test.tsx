@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
+import { readAskPhotoFacts } from '@/ui/canvas/agent/partner/askPhotoFacts';
+import { askRemovalTarget } from './askCopy';
 import { AskJobList } from './AskJobList';
 import { askJobList, type AskJobListInput } from './askJobRows';
 import { fitAskStarters, type AskStarterFit } from './askStarterFit';
@@ -38,4 +40,23 @@ it('keeps the order of a photo it has read through edits and reopening, and show
   expect(shown()).toEqual(['clean-up', 'white-background', 'remove', 'contrast', 'shadow', 'looks']);
   rerender(list(true, { ...fit('light'), photoId: 'another' }));
   expect(shown()[0]).toBe('white-background');
+});
+
+it('hides photo edits only on truly blank canvases, not translucent or sparse layers', () => {
+  const blank = new Uint8Array(20 * 20 * 4);
+  expect(readAskPhotoFacts({ width: 20, height: 20, data: blank }).empty).toBe(true);
+  const blankFit = fitAskStarters({ photoId: 'blank', facts: readAskPhotoFacts({ width: 20, height: 20, data: blank }),
+    subjectStatus: 'ready', rules: { protectLabelColours: false, protectWhiteBackground: false }, wants: { background: null, shadow: null } });
+  expect(askJobList({ text: '', engine: 'off', fit: blankFit })).toBeNull();
+
+  const translucent = new Uint8Array(20 * 20 * 4);
+  for (let i = 3; i < translucent.length; i += 4) translucent[i] = 80;
+  expect(readAskPhotoFacts({ width: 20, height: 20, data: translucent }).empty).toBeUndefined();
+
+  const sparse = new Uint8Array(20 * 20 * 4);
+  sparse[3] = 255;
+  expect(readAskPhotoFacts({ width: 20, height: 20, data: sparse }).empty).toBeUndefined();
+
+  expect(askRemovalTarget('take the person out')).toBe('person');
+  expect(askRemovalTarget('take the yellow cast out')).toBeNull();
 });

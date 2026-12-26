@@ -20,7 +20,7 @@ const KEEP_RESULT = new RegExp(`^keep ${RESULT}$`, 'u');
  * "Never mind", "scrap that": they take back a change in an open draft, but here they may mean leaving the result
  * discarded, so like keeping it they only say how to bring it back.
  */
-const LEAVES_DISCARDED = /^(?:(?:scrap|forget|cancel|ditch) (?:that|it|this)|never ?mind(?: that)?)$/u;
+const LEAVES_DISCARDED = /^(?:(?:scrap|forget|cancel|ditch|discard|drop) (?:that|it|this)|discard|never ?mind(?: that)?|no|nope|nah|no thanks)$/u;
 
 /**
  * What words typed while a discarded result still offers Undo say about that result:

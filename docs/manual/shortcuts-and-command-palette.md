@@ -124,6 +124,7 @@ modes.
 | ⌘/ | Ask |
 | ⇧⌘P | Projects |
 | F8 | The last messages |
+| F10 | The menu bar |
 
 [Going through many photos](project-hub.md#cull) and [Ask](ask.md) have their own keys; the list in the app shows them too.
 
@@ -140,6 +141,6 @@ The Mac app has no browser tabs, so all three keys work there.
 ## If a key does nothing
 
 - **The cursor is in a text field, a menu or a window.** Click the photo and try again. ⌘S, ⇧⌘E, ⌘K and the zoom keys work while you type, too.
-- **You are on the projects page.** Only a few keys work there: ⌘K, ⌘N, ⌘O and `?`. Esc goes back to the photo.
+- **You are on the start or projects screen.** Editing keys do not run there; press `?` to see the keys for that screen (such as ⌘K, ⌘N, ⌘O, ⌘/, ⇧⌘P, `/`, F8 and ⌘,). Esc clears a selection or goes back to the photo.
 - **You are typing on the photo.** Letters are text then. Finish with ⌘Enter.
 - **Esc closes one thing at a time:** first a preview, then the comparison, then a mask view, then the view with only the photo.

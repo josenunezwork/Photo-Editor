@@ -61,6 +61,11 @@ function ensureMap(doc: Document, source: MeasurePhotoSource | null | undefined)
   if (!info) return null;
   const hit = hitMap(info.key, info.layers);
   if (hit) return hit;
+  // Never stall the page on a 24 MP photo with a synchronous GPU readback when async PBO readback exists.
+  if (source!.renderer.captureCompositeSampleAsync) {
+    if (inflight !== info.key) void warmMeasureEdgeMap(doc, source, new AbortController().signal);
+    return null;
+  }
   try { return storeMap(info.key, doc, info.layers, source!.renderer.captureCompositeSample?.(info.bare, MAX_EDGE, true)); } catch { return null; }
 }
 

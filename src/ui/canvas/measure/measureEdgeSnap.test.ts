@@ -73,4 +73,24 @@ describe('an end of a measured line feels for the edge', () => {
     snapMeasuredEndpoint(withLine, { x: 1200, y: 2000 }, { x: 4200, y: 2010 }, 30, [], source);
     expect(captureCompositeSample).toHaveBeenCalledTimes(1);
   });
+
+  it('never calls synchronous captureCompositeSample on a cold cache when async PBO readback is available', async () => {
+    const doc = createBlankDocument(6000, 4000);
+    const syncRead = vi.fn(() => ({ width: 1280, height: 853, data: new Uint8Array(1280 * 853 * 4) }));
+    const asyncRead = vi.fn(() => new Promise<null>(() => undefined));
+    const source: MeasurePhotoSource = {
+      renderer: {
+        getSourceRevision: () => 1,
+        resources: { getTexture: () => undefined, getMaskGeneration: () => 0 },
+        captureCompositeSample: syncRead,
+        captureCompositeSampleAsync: asyncRead,
+        createDraftThumbnailSampler: () => null,
+      },
+    };
+    const snapped = snapMeasuredEndpoint(doc, { x: 1200, y: 2000 }, { x: 3000, y: 2010 }, 30, [], source);
+    expect(snapped.point).toEqual({ x: 3000, y: 2010 });
+    expect(syncRead).not.toHaveBeenCalled();
+    await Promise.resolve();
+    expect(asyncRead).toHaveBeenCalledTimes(1);
+  });
 });

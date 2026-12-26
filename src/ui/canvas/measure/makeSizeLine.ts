@@ -32,19 +32,20 @@ export function readableAngle(a: Point, b: Point): number { const r = Math.atan2
 
 export function readSizeLine(pair: ShapeWithWords): LiveSizeLine | null {
   const shapes = pair.shape.vector?.shapes, shaft = shapes?.find((s) => s.id.startsWith(SIZE_SHAFT_PREFIX));
-  const pt = (s: VectorShape | undefined, i: number) => { const a = s?.path.subpaths[0]?.anchors[i]; return a ? trySourceToDocumentPoint(pair.shape, a) : null; };
-  const dimStart = pt(shaft, 0), dimEnd = pt(shaft, 1);
+  const marks = shapes?.find((s) => s.id.startsWith(MARKS)), plate = shapes?.find((s) => s.id.startsWith(PLATE));
+  const pt = (s: VectorShape | undefined, i: number, sp = 0) => { const a = s?.path.subpaths[sp]?.anchors[i]; return a ? trySourceToDocumentPoint(pair.shape, a) : null; };
+  const isArrows = Boolean(marks?.fill.enabled);
+  const dimStart = (isArrows ? pt(marks, 0, 0) : null) ?? pt(shaft, 0), dimEnd = (isArrows ? pt(marks, 0, 1) : null) ?? pt(shaft, 1);
   if (!shaft || !dimStart || !dimEnd) return null;
   const n = lineNormal(dimStart, dimEnd), extStart = pt(shapes!.find((s) => s.id.startsWith(EXT)), 0);
   const dx = extStart ? dimStart.x - extStart.x : 0, dy = extStart ? dimStart.y - extStart.y : 0, d = Math.hypot(dx, dy);
   const standoff = d >= 0.5 ? (dx * n.x + dy * n.y >= 0 ? 1 : -1) * (d <= shaft.stroke.width * 6.5 ? d / 0.65 : d + shaft.stroke.width * 3.5) : 0;
-  const marks = shapes!.find((s) => s.id.startsWith(MARKS)), plate = shapes!.find((s) => s.id.startsWith(PLATE));
   const pA = pt(plate, 0), pB = pt(plate, 1), mid = { x: (dimStart.x + dimEnd.x) / 2, y: (dimStart.y + dimEnd.y) / 2 };
   return {
     pair, dimStart, dimEnd, standoff, label: pair.text.text?.content ?? '',
     measureStart: { x: dimStart.x - n.x * standoff, y: dimStart.y - n.y * standoff },
     measureEnd: { x: dimEnd.x - n.x * standoff, y: dimEnd.y - n.y * standoff },
-    style: { ends: marks?.fill.enabled ? 'arrows' : marks && marks.stroke.width > shaft.stroke.width * 2 ? 'dots' : 'bars', ink: shaft.stroke.color.toLowerCase() === '#ffffff' ? 'light' : 'dark' },
+    style: { ends: isArrows ? 'arrows' : marks && marks.stroke.width > shaft.stroke.width * 2 ? 'dots' : 'bars', ink: shaft.stroke.color.toLowerCase() === '#ffffff' ? 'light' : 'dark' },
     labelPill: plate && pA && pB ? { a: pA, b: pB, radius: Math.max(8, plate.stroke.width / 2) } : { a: mid, b: mid, radius: 18 },
   };
 }
@@ -136,12 +137,13 @@ function buildParts(doc: Document, start: Point, end: Point, standoff: number, l
     : style.ends === 'dots' ? [ds, de].map((at) => sub(false, at, { x: at.x + ux * w * 0.05, y: at.y + uy * w * 0.05 })) : [tri(ds, ux, uy, 0), tri(de, -ux, -uy, 0)];
   const arrowPad = Math.max(1.2, w * 0.65);
   const plate = sub(false, { x: lc.x - ax, y: lc.y - ay }, { x: lc.x + ax + (pHalf === 0 ? 0.01 : 0), y: lc.y + ay });
+  const shaftSpan = sub(false, { x: ds.x + ux * inset, y: ds.y + uy * inset }, { x: de.x - ux * inset, y: de.y - uy * inset });
   shapes.push(
-    { id: createId('size-halo-shaft'), path: { subpaths: [sub(false, { x: ds.x + ux * inset, y: ds.y + uy * inset }, { x: de.x - ux * inset, y: de.y - uy * inset })] }, fill: noFill, stroke: str(ground, 0.78, w * 2.5) },
+    { id: createId('size-halo-shaft'), path: { subpaths: [shaftSpan] }, fill: noFill, stroke: str(ground, 0.78, w * 2.5) },
     style.ends === 'arrows'
       ? { id: createId('size-halo-marks'), path: { subpaths: [tri(ds, ux, uy, arrowPad), tri(de, -ux, -uy, arrowPad)] }, fill: { color: ground, alpha: 0.78, enabled: true }, stroke: noStroke }
       : { id: createId('size-halo-marks'), path: { subpaths: marks }, fill: noFill, stroke: str(ground, 0.78, style.ends === 'dots' ? w * 5.2 : w * 2.5) },
-    { id: createId(SIZE_SHAFT_PREFIX.slice(0, -1)), path: { subpaths: [sub(false, ds, de)] }, fill: noFill, stroke: str(ink, 1, w) },
+    { id: createId(SIZE_SHAFT_PREFIX.slice(0, -1)), path: { subpaths: [shaftSpan] }, fill: noFill, stroke: str(ink, 1, w) },
     style.ends === 'arrows'
       ? { id: createId(MARKS.slice(0, -1)), path: { subpaths: marks }, fill: { color: ink, alpha: 1, enabled: true }, stroke: noStroke }
       : { id: createId(MARKS.slice(0, -1)), path: { subpaths: marks }, fill: noFill, stroke: str(ink, 1, style.ends === 'dots' ? w * 3.6 : w) },

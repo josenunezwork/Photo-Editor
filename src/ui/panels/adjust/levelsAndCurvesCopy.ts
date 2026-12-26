@@ -85,6 +85,7 @@ export const LEVELS_INLINE_COPY = {
   auto: 'Auto',
   autoHelp: 'Set input black and white from this photo',
   autoUnavailable: 'Works on a color channel once the photo has loaded',
+  rgbChannelsEdited: 'Red, Green, and Blue channels adjusted',
 } as const;
 
 /** The tone under the pointer and the share of the layer that has it. */

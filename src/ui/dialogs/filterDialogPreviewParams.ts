@@ -127,7 +127,7 @@ const LEAST_MARK_PX: Readonly<Record<string, Readonly<Record<string, number>>>> 
   crosshatchImage: { lineWidth: 1.6, spacing: 6 },
   halftoneImage: { cellSize: 4 },
   inkSketch: { sigma: 0.6 },
-  stippleImage: { dotRadius: 0.7 },
+  stippleImage: { dotRadius: 1.8 },
 };
 
 /** Filters whose result hangs on every pixel (where a run of tones breaks, where a corner falls), and the edge they need. */

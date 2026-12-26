@@ -203,6 +203,7 @@ export function useGradientEdit(ports: GradientEditPorts) {
     const preview = previewRef.current;
     if (!preview || (pointerId !== undefined && preview.pointerId !== pointerId)) return false;
     previewRef.current = null;
+    previewPaintedRef.current = null;
     window.cancelAnimationFrame(frameRef.current);
     portsRef.current.restoreTarget(preview.target, preview.cancelId);
     useEditorStore.getState().resourceBridge?.disposeBackup(preview.backupId);
@@ -221,6 +222,7 @@ export function useGradientEdit(ports: GradientEditPorts) {
   }, []);
 
   const previewLineRef = useRef<GradientLine | null>(null);
+  const previewPaintedRef = useRef<{ readonly line: GradientLine; readonly paintKey: string } | null>(null);
   /** Shows the gradient on the layer. The first call paints at once; later ones paint once per frame. */
   const previewLine = useCallback((next: GradientLine, pointerId: number) => {
     previewLineRef.current = next;
@@ -228,10 +230,19 @@ export function useGradientEdit(ports: GradientEditPorts) {
     if (!dragRef.current) endSession();
     const repaint = () => {
       const preview = previewRef.current;
-      if (!preview || !previewLineRef.current) return;
+      const drawn = previewLineRef.current;
+      if (!preview || !drawn) return;
       portsRef.current.restoreTarget(preview.target, preview.backupId);
       portsRef.current.dirtyRef.current = true;
-      if (paint(preview.target, previewLineRef.current, true, () => {}) === null) cancelPreview();
+      const result = paint(preview.target, drawn, true, () => {});
+      if (result === null) {
+        previewPaintedRef.current = null;
+        cancelPreview();
+      } else {
+        previewPaintedRef.current = result === 'painted'
+          ? { line: drawn, paintKey: gradientPaintKey(portsRef.current) }
+          : null;
+      }
     };
     if (previewRef.current) {
       window.cancelAnimationFrame(frameRef.current);
@@ -251,7 +262,14 @@ export function useGradientEdit(ports: GradientEditPorts) {
     });
     if (!staged) return;
     previewRef.current = { pointerId, target, backupId, cancelId: session?.finalId ?? backupId };
-    if (outcome === null) cancelPreview();
+    if (outcome === null) {
+      previewPaintedRef.current = null;
+      cancelPreview();
+    } else {
+      previewPaintedRef.current = outcome === 'painted'
+        ? { line: next, paintKey: gradientPaintKey(portsRef.current) }
+        : null;
+    }
   }, [cancelPreview, copyUnder, endSession, liveSession, paint]);
 
   /**
@@ -261,16 +279,30 @@ export function useGradientEdit(ports: GradientEditPorts) {
   const write = useCallback((target: DrawableTarget, next: GradientLine, session: GradientSession | null) => {
     const { commitCompletedResourceCommand, copyTarget, discardUnchanged, restoreTarget } = portsRef.current;
     const preview = previewRef.current;
+    const paintedPreview = previewPaintedRef.current;
     previewRef.current = null;
+    previewPaintedRef.current = null;
     window.cancelAnimationFrame(frameRef.current);
     const backupId = preview?.backupId ?? createId('gradient-backup');
-    let staged = false;
+    const currentPaintKey = gradientPaintKey(portsRef.current);
+    const previewAlreadyMatches = Boolean(
+      preview
+      && paintedPreview
+      && preview.target.layer.id === target.layer.id
+      && preview.target.kind === target.kind
+      && paintedPreview.paintKey === currentPaintKey
+      && paintedPreview.line.start.x === next.start.x
+      && paintedPreview.line.start.y === next.start.y
+      && paintedPreview.line.end.x === next.end.x
+      && paintedPreview.line.end.y === next.end.y,
+    );
+    let staged = previewAlreadyMatches;
     const stage = () => {
       if (preview) restoreTarget(target, backupId);
       else copyUnder(target, session, backupId);
       staged = true;
     };
-    const outcome = paint(target, next, false, stage);
+    const outcome = previewAlreadyMatches ? 'painted' : paint(target, next, false, stage);
     if (outcome !== 'painted') {
       if (!session) {
         if (preview) {

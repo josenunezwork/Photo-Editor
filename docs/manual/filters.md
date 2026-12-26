@@ -18,7 +18,7 @@ at the top, press the one you like, and set it on the full photo.
 | Where | **Filter** menu | **Image ▸ Repair & Detail** and **Image ▸ Artistic** |
 | What they do | They sit on the layer as an [adjustment](adjustments.md). Change, hide or delete them whenever you like | They change the pixels of the layer when you press **Apply Filter** |
 | How to go back | Any time, in the **Adjust** panel | Undo, or an earlier step in **History** |
-| Work on | Any layer but a group | A photo layer that is not locked |
+| Work on | Any layer but a group (**Smooth Skin** needs a photo layer) | A photo layer that is not locked |
 
 Before a photo filter, copy the layer with **Layer ▸ Duplicate ▸ Duplicate Layer**. Then the first photo stays, and you can
 fade the copy.
@@ -35,11 +35,13 @@ photo filters always work on the whole layer, and their window says so.
 | --- | --- |
 | Less grain in a dark photo | **Repair & Detail ▸ Denoise…**; start with **Light** |
 | Skin that looks rested, with its pores | **Filter ▸ Blur ▸ Smooth Skin** |
+| A portrait without spots, shine and tired eyes | **Filter ▸ Touch Up Portrait…** |
 | Dust and small scratches | **Edit ▸ Find Specks…** ([how](painting.md#take-something-away)) |
 | Light on a dark corner or a face in the shade | **Repair & Detail ▸ Add Light…**; drag on the photo to move the light. Choose it again later to change that light |
 | Less haze in the distance | **Dehaze…**; slide left to add soft haze |
 | Another light in the sky, with its own clouds | **Repair & Detail ▸ Sky…**. It stays a group of adjustments you can change; choose it again later for another mood |
 | A photo that is bright on one side and dark on the other | **Even Out Lighting…** |
+| A photographed letter, receipt, drawing or whiteboard | **Clean Up a Page…**; drag corners, pick a look, keep as a layer or save as PDF |
 | More detail in flat, gray places | **Local Contrast…** |
 | Smooth surfaces with sharp edges | **Surface Blur…** or **Edge-Preserving Smooth…** |
 | Single wrong pixels | **Remove Specks…** |
@@ -47,7 +49,11 @@ photo filters always work on the whole layer, and their window says so.
 | A photo in the colors of another one | **Match Color to Reference…**, with the other photo open |
 
 **Smooth Skin** finds the skin by itself and leaves eyes, brows, lips and hair alone. Set **Smoothing** and **Spot size**; if it finds
-no skin, select the place and choose it again. Take away single spots with the Healing Brush instead.
+no skin, select the place and choose it again. Take away single spots with **Touch Up Portrait** instead.
+
+**Touch Up Portrait** removes red spots by itself and shows a ring round each: click a ring to undo it. Moles and freckles stay
+unless you click them. Draw a line under each eye to lighten the shade there. The shape of the face stays as it is, and each
+touch-up is a layer you can fade or delete later.
 
 ### Sharpen
 
@@ -66,7 +72,11 @@ Sharpen last, at 100% zoom, after you have made the photo its final size. Halos 
 | Everything soft | **Gaussian Blur** |
 | Movement | **Motion Blur** for a direction, **Radial Blur** for turning or rushing towards you |
 | A street like a toy town | **Tilt-Shift** |
-| A soft background behind a person | Select the **Background**, then **Gaussian Blur** |
+| A soft background behind a person or a thing | **Filter ▸ Background Blur…** |
+
+**Background Blur** finds what stays sharp by itself, or takes what is selected. The line on the photo is where it touches the
+ground: drag it if it lies wrong, or set **Ground Line** to 0 when there is no ground. The blur is a layer of its own; erase on it
+and the photo is sharp there again.
 
 ### Give it a look
 
@@ -82,7 +92,7 @@ Sharpen last, at 100% zoom, after you have made the photo its final size. Halos 
 ### Bend it
 
 Twirl, Ripple, Waves, Pinch / Bulge and Polar Coordinates bend the whole layer. **Lens Correction** takes out what a real lens
-does: curved walls (**Main**, **Edge**), dark corners (**Brighten**) and color rims. Set it by eye along a straight line in the
+does: curved walls (**Curvature**, **Edge curvature**), dark corners (**Brighten**) and color rims. Set it by eye along a straight line in the
 photo. **Lens Distortion** adds or removes the curve only.
 To push one place around by hand, use [Liquify](painting.md#push-and-pull-liquify).
 

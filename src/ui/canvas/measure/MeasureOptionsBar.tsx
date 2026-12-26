@@ -20,7 +20,17 @@ export function MeasureOptionsBar() {
   const inputRef = useRef<HTMLInputElement>(null);
   const docId = document?.id ?? null, ownLine = line && document && line.documentId === document.id ? line : null;
 
-  useEffect(() => { setTyped(''); const s = useMeasureStore.getState(); if (s.refusal && s.refusalDocumentId !== docId) s.setRefusal(null); }, [docId]);
+  useEffect(() => {
+    setTyped('');
+    const s = useMeasureStore.getState();
+    if (s.line && s.line.documentId !== docId) s.setLine(null);
+    if (s.refusal && s.refusalDocumentId !== docId) s.setRefusal(null);
+  }, [docId]);
+  useEffect(() => () => {
+    const s = useMeasureStore.getState();
+    if (s.line) s.setLine(null);
+    if (s.refusal) s.setRefusal(null);
+  }, []);
   useEffect(() => { if (!ownLine) setTyped(''); }, [ownLine]);
   useEffect(() => {
     if (!document || !historyTop) return;

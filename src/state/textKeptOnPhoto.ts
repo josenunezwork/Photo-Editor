@@ -16,7 +16,8 @@ const within = (at: number, size: number, whole: number, was: number, wasSize: n
 export function offsetKeepingWordsOnPhoto(layer: Layer, next: TextContent, photo: { readonly width: number; readonly height: number }): Point {
   const { offset, text } = layer, source = layerSourceSize(layer);
   if (!text || layer.parentId !== null || layer.rotation !== 0 || layer.quad || layer.size.w !== source.w || layer.size.h !== source.h
-    || text.boxWidth !== undefined || next.boxWidth !== undefined) return offset;
+    || text.boxWidth !== undefined || next.boxWidth !== undefined
+    || text.bend?.style === 'path' || next.bend?.style === 'path') return offset;
   try {
     const before = textFrameBox(text, measureTextEditingLayout(text)), after = textFrameBox(next, measureTextEditingLayout(next));
     const left = offset.x + next.x + after.x, top = offset.y + next.y + after.y;

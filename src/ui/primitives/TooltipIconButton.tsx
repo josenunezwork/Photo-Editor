@@ -11,6 +11,8 @@ interface TooltipIconButtonProps extends IconButtonProps {
   shortcut?: string;
   /** See Tooltip: the text may end in a one-letter key. */
   letterKeys?: boolean;
+  /** See Tooltip: pressing toggles the tip open alongside hover and focus. */
+  openOnPress?: boolean;
   tooltip: ReactNode;
 }
 
@@ -24,6 +26,7 @@ export function TooltipIconButton({
   disabled = false,
   label,
   letterKeys,
+  openOnPress,
   shortcut,
   side = 'right',
   size = 'md',
@@ -39,7 +42,7 @@ export function TooltipIconButton({
   const buttonProps = disabled ? { 'aria-disabled': 'true' as const } : props;
 
   return (
-    <Tooltip content={tooltip} letterKeys={letterKeys} shortcut={shortcut} side={side}>
+    <Tooltip content={tooltip} letterKeys={letterKeys} openOnPress={openOnPress} shortcut={shortcut} side={side}>
       <IconButton
         active={active}
         className={clsx(

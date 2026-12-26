@@ -78,3 +78,33 @@ describe('16-bit TIFF size refusal', () => {
     }
   });
 });
+
+describe('browser toast preview action', () => {
+  it('omits Show for TIFF so clicking the toast cannot trigger a second browser download', async () => {
+    const base = createBlankDocument(4, 3, 'Photo');
+    useEditorStore.getState().setDocument(base);
+    const showToast = vi.fn();
+    const compositor = { readCompositePixelsSrgb: () => ({ width: 4, height: 3, data: new Uint8Array(48) }) } as unknown as Compositor;
+    const actions = createCompositeExportActions({
+      compositeSnapshotIdentityMatches: () => true,
+      compositorRef: { current: compositor },
+      consumedReviewedExportsRef: { current: new Set<string>() },
+      hasInlineTextDraft: () => false,
+      rememberRecentFile: vi.fn(),
+      reviewedExportSourceFitsBound: () => true,
+      reviewedExportsRef: { current: new Map<string, ReviewedExportRecord>() },
+      showToast,
+    });
+    const encode = vi.spyOn(exportEncode, 'encodePixelsToBlob').mockResolvedValue(new Blob(['x'], { type: 'image/tiff' }));
+    const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:preview');
+    try {
+      await actions.exportCompositeWithMetadata({ format: 'tiff', fileName: 'Photo.tif', quality: 1 });
+      expect(showToast.mock.lastCall?.[2]).toBeUndefined();
+      expect(createUrl).not.toHaveBeenCalled();
+    } finally {
+      encode.mockRestore();
+      createUrl.mockRestore();
+      useEditorStore.setState({ document: null });
+    }
+  });
+});

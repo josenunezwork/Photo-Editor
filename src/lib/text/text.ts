@@ -10,6 +10,7 @@ import {
   type TextCaps,
   type TextContent,
 } from '@/model/Layer';
+import { activeTextBend, paintTextOnBend } from './textBend';
 
 /**
  * Canvas 2D has no `justify`. Justification is performed by this module — the
@@ -1156,14 +1157,22 @@ export function paintText(ctx: TextCanvas, text: TextContent): void {
 
   };
 
-  if ((text.overflow === 'clip' || text.overflow === 'auto-fit') && text.boxWidth && text.boxHeight) {
+  const bend = activeTextBend(text);
+  // A bent text leaves its straight box, so the box does not cut it: the letters follow the curve wherever it goes.
+  const boxClips = !bend && (text.overflow === 'clip' || text.overflow === 'auto-fit') && text.boxWidth && text.boxHeight;
+  if (boxClips) {
     ctx.save();
     ctx.beginPath();
-    ctx.rect(text.x, text.y, text.boxWidth, text.boxHeight);
+    ctx.rect(text.x, text.y, text.boxWidth!, text.boxHeight!);
     ctx.clip();
   }
 
   const layout = resolveTextEditingLayout(text, ctx, applyStyle);
+
+  if (bend) {
+    paintTextOnBend(ctx, bend, layout, text, applyStyle, (style, x, y, width) => drawDecorations(ctx, style, x, y, width));
+    return;
+  }
 
   for (const line of layout.editingLines.slice(0, layout.maxLines)) {
     if (layout.legacy) {
@@ -1202,7 +1211,7 @@ export function paintText(ctx: TextCanvas, text: TextContent): void {
     }
   }
 
-  if ((text.overflow === 'clip' || text.overflow === 'auto-fit') && text.boxWidth && text.boxHeight) ctx.restore();
+  if (boxClips) ctx.restore();
 
 }
 
@@ -1220,8 +1229,12 @@ export function measureTextInkBounds(text: TextContent, fringe = 1): { left: num
     let bottom = -Infinity;
     const include = (x1: number, y1: number, x2: number, y2: number) => {
       if (![x1, y1, x2, y2].every(Number.isFinite)) throw new Error('Text ink metrics are unavailable.');
-      left = Math.min(left, x1); top = Math.min(top, y1);
-      right = Math.max(right, x2); bottom = Math.max(bottom, y2);
+      // Bent letters are painted turned: their corners count where the turn puts them.
+      const turn = typeof context.getTransform === 'function' ? context.getTransform() : null;
+      for (const corner of !turn || turn.isIdentity ? [{ x: x1, y: y1 }, { x: x2, y: y2 }] : [{ x: x1, y: y1 }, { x: x2, y: y1 }, { x: x2, y: y2 }, { x: x1, y: y2 }].map((point) => turn.transformPoint(point))) {
+        left = Math.min(left, corner.x); top = Math.min(top, corner.y);
+        right = Math.max(right, corner.x); bottom = Math.max(bottom, corner.y);
+      }
     };
     context.fillText = (value, x, y) => {
       const metrics = context.measureText(value);

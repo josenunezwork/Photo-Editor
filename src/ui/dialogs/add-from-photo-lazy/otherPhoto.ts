@@ -29,7 +29,8 @@ type OtherPhotoWork = OtherPhotoRequest extends infer R ? R extends { id: number
 
 let photos = 0;
 
-async function hold(given: ImageBitmap | PhotoPixels, facts: Pick<OtherPhoto, 'name' | 'origin'>, signal: AbortSignal): Promise<OtherPhoto> {
+/** Holds a photo until `signal` ends; its pixels are given away. */
+export async function holdPhoto(given: ImageBitmap | PhotoPixels, facts: Pick<OtherPhoto, 'name' | 'origin'>, signal: AbortSignal): Promise<OtherPhoto> {
   const worker = new OtherPhotoWorker(), waiting = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
   let asked = 0;
   const close = () => {
@@ -95,7 +96,7 @@ export async function openPhotoFile(file: File, maxTextureSize: number, signal: 
   const { aiMade, bitmap, name, pixels, sourceProvenance } = await openImageFile(file, { maxTextureSize }, 'place');
   const given = pixels && pixels.data.byteLength === pixels.data.buffer.byteLength ? pixels
     : bitmap instanceof ImageBitmap ? bitmap : await createImageBitmap(bitmap as ImageBitmapSource, { colorSpaceConversion: 'none' });
-  return hold(given, { name, origin: { ...(aiMade ? { aiMade } : {}), sourceProvenance } }, signal);
+  return holdPhoto(given, { name, origin: { ...(aiMade ? { aiMade } : {}), sourceProvenance } }, signal);
 }
 
 /** A photo that is open in another tab, as it looks now. Null when the canvas has no time for it. */
@@ -107,5 +108,5 @@ export async function openPhotoTab({ displayTitle, session, title }: DocumentTab
   signal.throwIfAborted();
   if (!part) return null;
   const { data, height, width } = part.picture, aiMade = aiMadeIn(document);
-  return hold({ width, height, data: Uint8Array.from(data) }, { name: displayTitle ?? title, origin: aiMade ? { aiMade } : {} }, signal);
+  return holdPhoto({ width, height, data: Uint8Array.from(data) }, { name: displayTitle ?? title, origin: aiMade ? { aiMade } : {} }, signal);
 }

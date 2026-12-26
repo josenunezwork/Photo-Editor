@@ -87,10 +87,10 @@ const SAMPLE_TOUR_ITEMS: EmptyCanvasSampleTourItem[] = [
 export function emptyCanvasActionMeta(action: EmptyCanvasActionId): EmptyCanvasActionMeta {
   if (action === 'new') {
     return {
-      ariaLabel: 'Open New Canvas setup to choose canvas size, DPI, and fill',
+      ariaLabel: 'Open New Canvas setup to choose canvas size, resolution, and fill',
       label: 'New Canvas…',
-      subtitle: 'Choose size, DPI, and fill',
-      tooltip: 'Choose the size, DPI and fill',
+      subtitle: 'Choose size, resolution, and fill',
+      tooltip: 'Choose the size, resolution, and fill',
     };
   }
 

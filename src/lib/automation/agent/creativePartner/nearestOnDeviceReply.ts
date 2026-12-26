@@ -1,4 +1,5 @@
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
+import { resolveBackgroundColourName } from '@/lib/selection/subjectBackgroundColours';
 
 /**
  * What Ask says to a request the device cannot do, naming the nearest thing that can. Each line is one plain
@@ -9,11 +10,22 @@ export const NEAREST_ON_DEVICE_COPY = Object.freeze({
   reshape: 'To reshape a face or body by hand, use Liquify in the toolbar.',
   face: 'Changing a face needs the image engine; Liquify in the toolbar can reshape it by hand.',
   snow: 'Snow needs the image engine; here I can make it look like winter.',
-  newContent: 'New things in the photo need the image engine; here I can change its light and colour.',
+  newContent: 'New things in the photo need the image engine; here I can change its light and color.',
   newScene: 'A new scene needs the image engine; here I can do a plain white or a blurred background.',
 });
 
 const PERSON = '(?:me|him|her|them|us|my|his|their|our|the (?:person|man|woman|girl|boy|guy|kid|child|model|people))';
+const OUTFIT_CHANGE_RE = /\b(?:change|turn|swap|switch|replace) (?:(?:her|his|their|my|the) )?(?:outfit|clothes|clothing|shirt|dress|jacket|coat|sweater|pants|jeans|skirt|hat)(?:\s+(?:to|into|for|with)\s+(.+))?$/iu;
+const EXTRA_GARMENT_COLORS = /^(?:burgundy|maroon|mustard|terracotta|sage(?: green)?|forest green|olive green|crimson|emerald|indigo|plum|khaki)$/u;
+
+function isColorDestination(raw: string): boolean {
+  const dest = raw.trim().toLowerCase()
+    .replace(/^(?:an? )?(?:(?:darker|lighter|brighter|deeper|richer|softer|paler|muted|vibrant|warm|cool) )+/u, '')
+    .trim();
+  if (!dest || /^(?:transparent|clear|alpha|png|plain|studio|clean studio)$/u.test(dest)) return false;
+  return /^#(?:[\da-f]{3}|[\da-f]{6})$/u.test(dest) || EXTRA_GARMENT_COLORS.test(dest) || resolveBackgroundColourName(dest) !== null;
+}
+
 const NEAREST: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bred[- ]?eyes?\b/iu, NEAREST_ON_DEVICE_COPY.redEye],
   [new RegExp(`\\b(?:make|making) ${PERSON} (?:look )?(?:a (?:bit|little) )?(?:thinner|slimmer|skinnier|taller|shorter|fatter|bigger|smaller)\\b|\\b(?:slim|thin) ${PERSON}(?: down)?\\b`, 'iu'), NEAREST_ON_DEVICE_COPY.reshape],
@@ -26,5 +38,9 @@ const NEAREST: ReadonlyArray<readonly [RegExp, string]> = [
 /** The nearest on-device answer for a request the device cannot do, or null when none of these is about it. */
 export function describeNearestOnDeviceV1(wording: string): string | null {
   const text = stripConversationalEdgesV1(wording);
-  return NEAREST.find(([pattern]) => pattern.test(text))?.[1] ?? null;
+  const direct = NEAREST.find(([pattern]) => pattern.test(text))?.[1];
+  if (direct) return direct;
+  const outfit = OUTFIT_CHANGE_RE.exec(text);
+  if (outfit && (!outfit[1] || !isColorDestination(outfit[1]))) return NEAREST_ON_DEVICE_COPY.newContent;
+  return null;
 }

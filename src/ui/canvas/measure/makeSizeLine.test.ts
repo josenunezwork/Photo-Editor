@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createBlankDocument, type Document } from '@/model/Document';
 import { loadSizeLineStyle } from '@/model/sizeLineIdentity';
+import { anyBadge } from '@/state/copiedBadges';
 import { useEditorStore } from '@/state/editorStore';
 import { canColor, layersASwatchColors } from '@/state/swatchLayers';
 import { colorBadge } from '@/ui/panels/color/colorSelectedLayers';
@@ -144,6 +145,16 @@ describe('live size lines keep distance, respect locks/visibility, preserve edit
     expect(added).toHaveLength(1);
     expect(added[0]?.label).toBe('24 1/2 in');
     expect(useEditorStore.getState().activeLayerId).toBe(added[0]?.pair.group.id);
+    expect(anyBadge(useEditorStore.getState().document!, [added[0]!.pair.group.id])).toBe(false);
+
+    // Arrow size lines inset their shaft cleanly behind the tips while recovering exact measure endpoints.
+    for (const ends of ['bars', 'arrows', 'dots'] as const) {
+      const styled = makeSizeLine(docA, { x: 200, y: 600 }, { x: 800, y: 600 }, '60 cm', { ends, ink: 'dark' }, 4096)!;
+      const read = readSizeLine(styled)!;
+      expect(read.style.ends).toBe(ends);
+      expect(Math.hypot(read.measureStart.x - 200, read.measureStart.y - 600)).toBeLessThan(0.5);
+      expect(Math.hypot(read.measureEnd.x - 800, read.measureEnd.y - 600)).toBeLessThan(0.5);
+    }
 
     // Straighten restores Measure if Crop preview is refused, and clears the active line once Crop opens.
     useMeasureStore.getState().setLine({ documentId: docA.id, start: { x: 200, y: 600 }, end: { x: 800, y: 500 } });

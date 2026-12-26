@@ -60,7 +60,7 @@ export function FrameOnPhoto({ cuts, fill, frame, photo }: {
           <Surround inner={frame} outer={whole} place={place} style={{ background: LEAVING }} />
           <div
             className="absolute"
-            style={{ ...place(frame), boxShadow: `0 0 0 1.5px ${cuts ? 'var(--warn)' : 'var(--canvas-ink)'}, 0 0 0 2.5px var(--canvas-ink-casing)` }}
+            style={{ ...place(frame), boxShadow: `0 0 0 1.5px ${cuts ? 'var(--door)' : 'var(--canvas-ink)'}, 0 0 0 2.5px var(--canvas-ink-casing)` }}
           />
         </>
       )}
