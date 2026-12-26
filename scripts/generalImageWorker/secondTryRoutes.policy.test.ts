@@ -273,7 +273,7 @@ describe('per-run repeat memory across retries, graphics, Try Again, new turns a
       };
       const removal: Extract<Layer, { kind: 'patch' }> = { id: 'remove-target', kind: 'patch', where: { part: 'target' }, detail: 'none', source: { inpaint: 'donor' } };
       const stickerLayer: Extract<Layer, { kind: 'patch' }> = { id: 'sticker', kind: 'patch', where: { part: 'sticker' }, detail: 'none', source: { generative: { prompt: STICKER_PROMPT, refs: [] } } };
-      vi.spyOn(paidPatchCompetition, 'paidPatchWins').mockResolvedValue({ winner: 'local', rankCalls: 0, reason: 'paid-worse-residual' });
+      vi.spyOn(paidPatchCompetition, 'paidPatchWins').mockResolvedValue({ winner: 'local', rankCalls: 0, reason: 'identical-to-local' });
       let stickerRan = false;
       let removalSeen = 0;
 

@@ -1,0 +1,26 @@
+{
+ "model": "gemini-nano-banana-3",
+ "input": [
+  {
+   "type": "text",
+   "text": "take the charging cable off the desk"
+  },
+  {
+   "type": "image",
+   "mime_type": "image/jpeg",
+   "data": "<jpeg 2336x1752>"
+  }
+ ],
+ "store": false,
+ "tools": [],
+ "generation_config": {
+  "thinking_level": "minimal",
+  "tool_choice": "none"
+ },
+ "response_format": {
+  "type": "image",
+  "mime_type": "image/jpeg",
+  "aspect_ratio": "4:3",
+  "image_size": "2K"
+ }
+}

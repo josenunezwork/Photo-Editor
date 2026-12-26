@@ -191,7 +191,8 @@ async function writePlane(directory: string, file: string, pixels: GeneralImageP
   rgba.fill(0);
   return file;
 }
-async function archiveReplayRequest(directory: string, request: GeneralImageServiceRequest): Promise<void> {
+type ReplayRequest = Pick<GeneralImageServiceRequest, 'taskId' | 'source' | 'mask' | 'prompt' | 'softZone' | 'pasteZone' | 'patchKind' | 'cropOnly' | 'targetRects'>;
+async function archiveReplayRequest(directory: string, request: ReplayRequest): Promise<void> {
   try {
     const record = {
       schema: 1,
@@ -221,7 +222,7 @@ async function archiveReplayResults(directory: string, results: readonly General
 export function withPaidResponseArchive(service: GeneralImageImageService, root: string | undefined, provider: string): GeneralImageImageService {
   if (!root) return service;
   developmentPath(root);
-  const run = async <T>(request: GeneralImageServiceRequest, dispatch: () => Promise<T>): Promise<T> => {
+  const run = async <T>(request: ReplayRequest, dispatch: () => Promise<T>): Promise<T> => {
     await mkdir(root, { recursive: true, mode: 0o700 });
     const directory = await mkdtemp(join(developmentPath(await realpath(root)), 'call-'));
     const archive: Archive = { directory, provider, taskSha256: sha256(request.taskId), images: [], inputs: [], responses: 0, invalidImages: 0 };
@@ -244,6 +245,7 @@ export function withPaidResponseArchive(service: GeneralImageImageService, root:
   return {
     ...service,
     imageEdit: (request, signal, onPartial) => run(request, () => service.imageEdit(request, signal, onPartial)),
+    ...(service.directPicture ? { directPicture: (request, signal) => run({ taskId: request.taskId, source: request.source, mask: request.mark, prompt: request.words }, () => service.directPicture!(request, signal)) } satisfies Pick<GeneralImageImageService, 'directPicture'> : {}),
     ...(service.imageEditMany ? { imageEditMany: (request, count, signal, onPartial) => run(request, () => service.imageEditMany!(request, count, signal, onPartial)) } satisfies Pick<GeneralImageImageService, 'imageEditMany'> : {}),
     ...(service.imageEditWithOriginalReference ? { imageEditWithOriginalReference: (request, signal, reference) => run(request, () => service.imageEditWithOriginalReference!(request, signal, reference)) } satisfies Pick<GeneralImageImageService, 'imageEditWithOriginalReference'> : {}),
   };
