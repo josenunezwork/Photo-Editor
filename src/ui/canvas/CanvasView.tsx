@@ -12,7 +12,7 @@ import { copyShownPhoto } from './copyShownPhoto';
 import { layerCarryTakes, useLayerCarryActions } from './layerCarry';
 import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
 import { edgesWithShape, selectShapeWithWords, undoPlacedWords, useWordsInShape } from './hooks/useWordsInShape';
-import { commitInlineTextPlacement, draftCommitRequest, useInlineTextBox, useInlineTextFocus, useInlineTextHistoryPublication, useInlineTextStylePublication, useSettledInlineText } from './hooks/useInlineTextBox';
+import { commitInlineTextPlacement, draftCommitRequest, roomBelowText, useInlineTextBox, useInlineTextFocus, useInlineTextHistoryPublication, useInlineTextStylePublication, useSettledInlineText } from './hooks/useInlineTextBox';
 import { useInlineTextExit } from './hooks/useInlineTextExit';
 import { ArrivingPhoto } from './overlay/ArrivingPhoto';
 import { beginOverlayFrame, overlayMotionStep } from './overlay/overlayMotion';
@@ -4673,7 +4673,7 @@ export function CanvasView() {
     if (!current || !session) {
       return { ok: false as const, reason: 'unrepresentable-input' as const, restoreValue: '' };
     }
-    const applied = applyTextDraftMutation(session, mutation, (current.newLayer ?? findLayerById(current.expectedDocument.layers, current.layerId))?.sourceSize.h);
+    const applied = applyTextDraftMutation(session, mutation, roomBelowText(current));
     if (!applied.ok) {
       return { ok: false as const, reason: 'unrepresentable-input' as const, restoreSelection: session.current.selection, restoreValue: session.current.currentText.content };
     }

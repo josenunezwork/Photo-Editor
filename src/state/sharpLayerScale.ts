@@ -119,15 +119,15 @@ export function sizeLayer(layerId: string, size: Size): void {
     if (isPlainPhotoFrame(layer) && store.resizePhotoFrame(layerId, layerContentBounds(next), 'Resize layer')) return;
     const text = next === layer ? null : detectUniformTextCornerScale(layer, layerDocumentCorners(layer) as Corners, layerDocumentCorners(next) as Corners);
     if (text && Math.abs(text.scale - 1) > 1e-6 && store.scaleTextLayerUniformly(layerId, text.scale,
-      keepingTextPlace(layer, store.document.layers, text, Boolean(store.resourceBridge)))) return;
+      keepingTextPlace(layer, text, Boolean(store.resourceBridge)))) return;
     if (redrawScaledShape(layer, next, 'Resize layer')) return;
   }
   store.setLayerSize(layerId, size);
 }
 
 /** Words set again are measured in whole pixels, which can move their edge by one: X and Y stay as the fields show them. */
-function keepingTextPlace(layer: Layer, layers: readonly Layer[], { nextOffset, scale }: { nextOffset: Point; scale: number }, rendered: boolean): Point {
-  const plan = planUniformTextScale(layer, layers, scale, nextOffset, rendered);
+function keepingTextPlace(layer: Layer, { nextOffset, scale }: { nextOffset: Point; scale: number }, rendered: boolean): Point {
+  const plan = planUniformTextScale(layer, scale, nextOffset, rendered);
   if (!plan) return nextOffset;
   const from = layerContentPosition(layer), to = layerContentPosition({ ...layer, ...plan });
   return { x: nextOffset.x + from.x - to.x, y: nextOffset.y + from.y - to.y };
