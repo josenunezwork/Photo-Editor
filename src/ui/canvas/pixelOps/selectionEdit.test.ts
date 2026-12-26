@@ -364,7 +364,10 @@ describe('Fill on a layer with locked transparent pixels', () => {
       document: { ...blank, layers: blank.layers.map((layer) => ({ ...layer, transparencyLocked: true })) },
       resourceBridge: {
         ...bridge, duplicateLayer: vi.fn(),
-        ...paintWithinTransparencyLock({ applyCoverage: draw, applyCoverageRegion: draw, applyGpuBrushDabs: draw, applyGpuCloneDabs: draw, applySelectionCoverage: draw }, keep),
+        ...paintWithinTransparencyLock({
+          applyCoverage: draw, applyCoverageRegion: draw, applyDisplacementWarp: draw, applyGpuBrushDabs: draw, applyGpuCloneDabs: draw,
+          applyGradient: draw, applyImage: draw, applyImageRegion: draw, applySelectionCoverage: draw,
+        }, keep),
       } as LayerResourceBridge,
     });
     const fill = { blend: 'multiply', color: '#808080', opacity: 100, preserveTransparency: false } as const;

@@ -7,7 +7,7 @@ export interface SmudgeOptions {
   hardness: number;
   spacing: number;
   rate: number;
-  /** Lock Transparent Pixels: empty texels are skipped and never dilute the pickup; covered texels keep their alpha. */
+  /** The layer's transparent pixels are locked: colors are dragged, transparency stays. */
   readonly transparencyLocked?: boolean;
 }
 
@@ -213,7 +213,6 @@ export function applySmudgeDab(stroke: SmudgeStroke, sample: BrushSample, option
   const gridCenter = (accSize - 1) * 0.5;
   const rate = Math.min(1, Math.max(0, options.rate / 100));
   const oneMinusRate = 1 - rate;
-  const keepAlpha = options.transparencyLocked === true;
   const selection = stroke.selection;
   const hasSelection = selection !== null;
   // The same source-to-document map the brush and gradient clip with, so quad layers clip where their pixels land.
@@ -308,21 +307,7 @@ export function applySmudgeDab(stroke: SmudgeStroke, sample: BrushSample, option
       const c1 = buffer[target + 1]!;
       const c2 = buffer[target + 2]!;
       const c3 = buffer[target + 3]!;
-      if (keepAlpha) {
-        // Lock Transparent Pixels: skip empty pixels so nothing spills out or pulls empty zero into the pickup,
-        // and smear covered pixels' straight colour without changing alpha.
-        if (c3 === 0) continue;
-        const p0 = wasSet ? rate * accumulator[accumulatorOffset]! + oneMinusRate * c0 : c0;
-        const p1 = wasSet ? rate * accumulator[accumulatorOffset + 1]! + oneMinusRate * c1 : c1;
-        const p2 = wasSet ? rate * accumulator[accumulatorOffset + 2]! + oneMinusRate * c2 : c2;
-        accumulator[accumulatorOffset] = p0;
-        accumulator[accumulatorOffset + 1] = p1;
-        accumulator[accumulatorOffset + 2] = p2;
-        accumulator[accumulatorOffset + 3] = 255;
-        buffer[target] = Math.round(c0 + (p0 - c0) * coverage);
-        buffer[target + 1] = Math.round(c1 + (p1 - c1) * coverage);
-        buffer[target + 2] = Math.round(c2 + (p2 - c2) * coverage);
-      } else if (c3 === 255 && (!wasSet || accumulator[accumulatorOffset + 3]! > SMUDGE_OPAQUE_ALPHA)) {
+      if (c3 === 255 && (!wasSet || accumulator[accumulatorOffset + 3]! > SMUDGE_OPAQUE_ALPHA)) {
         // Opaque paint over opaque pickup: premultiplied and straight colour are the same numbers.
         const p0 = wasSet ? rate * accumulator[accumulatorOffset]! + oneMinusRate * c0 : c0;
         const p1 = wasSet ? rate * accumulator[accumulatorOffset + 1]! + oneMinusRate * c1 : c1;
@@ -357,15 +342,26 @@ export function applySmudgeDab(stroke: SmudgeStroke, sample: BrushSample, option
           accumulator[accumulatorOffset + 1] = p1;
           accumulator[accumulatorOffset + 2] = p2;
           accumulator[accumulatorOffset + 3] = p3;
-          const alpha = c3 + (p3 - c3) * coverage;
-          const alphaByte = Math.round(alpha);
-          buffer[target + 3] = alphaByte;
-          // A texel that ends fully transparent keeps its stored colour.
-          if (alphaByte > 0) {
-            const unpremultiply = 255 / alpha;
-            buffer[target] = Math.min(255, Math.round((m0 + (p0 - m0) * coverage) * unpremultiply));
-            buffer[target + 1] = Math.min(255, Math.round((m1 + (p1 - m1) * coverage) * unpremultiply));
-            buffer[target + 2] = Math.min(255, Math.round((m2 + (p2 - m2) * coverage) * unpremultiply));
+          if (options.transparencyLocked) {
+            // The texel keeps its alpha, so the pickup colours it as far as it covers it and the texel's own colour does the rest.
+            if (c3 > 0 && p3 > 0) {
+              const share = coverage * Math.min(1, p3 / c3);
+              const unpremultiply = 255 / p3;
+              buffer[target] = Math.min(255, Math.round(c0 + (p0 * unpremultiply - c0) * share));
+              buffer[target + 1] = Math.min(255, Math.round(c1 + (p1 * unpremultiply - c1) * share));
+              buffer[target + 2] = Math.min(255, Math.round(c2 + (p2 * unpremultiply - c2) * share));
+            }
+          } else {
+            const alpha = c3 + (p3 - c3) * coverage;
+            const alphaByte = Math.round(alpha);
+            buffer[target + 3] = alphaByte;
+            // A texel that ends fully transparent keeps its stored colour.
+            if (alphaByte > 0) {
+              const unpremultiply = 255 / alpha;
+              buffer[target] = Math.min(255, Math.round((m0 + (p0 - m0) * coverage) * unpremultiply));
+              buffer[target + 1] = Math.min(255, Math.round((m1 + (p1 - m1) * coverage) * unpremultiply));
+              buffer[target + 2] = Math.min(255, Math.round((m2 + (p2 - m2) * coverage) * unpremultiply));
+            }
           }
         }
       }

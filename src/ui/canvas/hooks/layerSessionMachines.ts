@@ -50,6 +50,7 @@ import { createCloneSourceTileCache } from '@/ui/canvas/pixelOps/cloneSourceTile
 import { hasVisibleAlpha, type DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 import { transparentPixelsRefusal } from '@/ui/canvas/lockRefusal';
 import { fadedStrokePixels } from '@/ui/canvas/pixelOps/fadedStrokePixels';
+import { rectOnImage } from '@/ui/canvas/pixelOps/healPastEdge';
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
 import {
   fullLayerHistoryBytes,
@@ -868,38 +869,18 @@ export function discardUnchangedFullDrawable(
   within?: { readonly x: number; readonly y: number; readonly w: number; readonly h: number } | null,
 ): boolean {
   const bridge = useEditorStore.getState().resourceBridge;
-  if (!bridge) return false;
-  if (bridge.beginSelectionEditDifference) {
-    const x0 = within ? Math.max(0, Math.floor(within.x)) : 0;
-    const y0 = within ? Math.max(0, Math.floor(within.y)) : 0;
-    const x1 = within ? Math.min(target.width, Math.ceil(within.x + within.w)) : target.width;
-    const y1 = within ? Math.min(target.height, Math.ceil(within.y + within.h)) : target.height;
-    if (Number.isFinite(x0) && Number.isFinite(y0) && Number.isFinite(x1) && Number.isFinite(y1)) {
-      if (x1 <= x0 || y1 <= y0) {
-        bridge.disposeBackup(backupId);
-        return true;
-      }
-      // Compare in 8x8 blocks on the GPU so a locked cut-out with empty borders never stalls on hundreds of tile readbacks.
-      const difference = bridge.beginSelectionEditDifference(
-        target.layer.id, target.kind, backupId, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 },
-      );
-      if (difference) {
-        const differed = difference.finishSync();
-        if (differed !== null) {
-          if (!differed) bridge.disposeBackup(backupId);
-          return !differed;
-        }
-      }
-    }
-  }
-  if (!bridge.captureDrawableTiles) return false;
+  if (!bridge?.captureDrawableTiles) return false;
   const options = target.kind === 'layer' ? { preferHalfFloat: true } : undefined;
-  const unchanged = drawableMatchesBackup({
+  // A locked cut-out may stay clear for a hundred tiles before its first change, too many to read back one by one:
+  // the graphics card compares them all at once.
+  const area = target.layer.transparencyLocked && rectOnImage(within ?? { x: 0, y: 0, w: target.width, h: target.height }, target);
+  const differs = area ? bridge.beginSelectionEditDifference?.(target.layer.id, target.kind, backupId, area)?.finishSync() ?? null : null;
+  const unchanged = differs === null ? drawableMatchesBackup({
     captureTiles: (sourceId, rects) => bridge.captureDrawableTiles!(target.layer.id, target.kind, sourceId, rects, options),
     captureTilePair: bridge.captureDrawableTilePair
       ? (beforeId, afterId, rects) => bridge.captureDrawableTilePair!(target.layer.id, target.kind, beforeId, afterId, rects, options)
       : undefined,
-  }, backupId, target.layer.id, target.width, target.height, within);
+  }, backupId, target.layer.id, target.width, target.height, within) : !differs;
   if (unchanged) bridge.disposeBackup(backupId);
   return unchanged;
 }

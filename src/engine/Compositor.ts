@@ -5352,7 +5352,7 @@ export class Compositor {
   }
 
   private paintKeepsAlpha(kind: DrawableKind): boolean {
-    return kind === 'layer' && this.channelTarget?.keepAlpha === true;
+    return kind === 'layer' && this.channelTarget.keepAlpha === true;
   }
 
   private setPaintCoverageUniforms(
@@ -5590,39 +5590,13 @@ export class Compositor {
     const before = this.resources.getTexture(backupId);
     const after = this.drawableTexture(layerId, kind);
     if (!before || !after || this.isContextLost()) return null;
+    this.ensureLazyBackupForRead(backupId, [{ x: rect.x, y: rect.y, width: rect.w, height: rect.h }]);
     try {
       return this.withGlState(() =>
         beginDrawableDifference(this.gl, this.quad, this.drawableDifferenceProgram, before, after, rect));
     } catch {
       return null;
     }
-  }
-
-  private drawPaintImage(
-    source: Texture,
-    paint: Texture,
-    originX: number,
-    originY: number,
-    sourceOffsetX: number,
-    sourceOffsetY: number,
-    opacity: number,
-    mode: number,
-    keepAlpha: boolean,
-  ): void {
-    const program = this.paintImageProgram;
-    program.use();
-    source.bind(0);
-    paint.bind(1);
-    program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-    program.setUniform('uPaint', { kind: 'sampler2D', value: 1 });
-    program.setUniform('uPaintOriginX', { kind: 'int', value: originX });
-    program.setUniform('uPaintOriginY', { kind: 'int', value: originY });
-    program.setUniform('uSourceOffsetX', { kind: 'int', value: sourceOffsetX });
-    program.setUniform('uSourceOffsetY', { kind: 'int', value: sourceOffsetY });
-    program.setUniform('uOpacity', opacity);
-    program.setUniform('uMode', { kind: 'int', value: mode });
-    program.setUniform('uKeepAlpha', { kind: 'int', value: keepAlpha ? 1 : 0 });
-    this.quad.drawFullscreen(program);
   }
 
   applyImageToDrawable(
@@ -5635,6 +5609,10 @@ export class Compositor {
     replace = false,
     paintEncoding: PaintImageEncoding = 'linear',
   ): void {
+    if (replace && this.paintKeepsAlpha(kind)) {
+      this.applyImageRegionToDrawable(layerId, kind, layerId, width, height, { x: 0, y: 0, w: width, h: height }, pixels, opacity, true);
+      return;
+    }
     this.materializeLazyBackupsForSource(layerId, kind);
     const destination = this.drawableTexture(layerId, kind);
 
@@ -5644,22 +5622,30 @@ export class Compositor {
 
     const paintTexture = this.createRgba8Texture(width, height);
     paintTexture.uploadPixels(pixels, this.gl.RGBA, this.gl.UNSIGNED_BYTE);
-    const keepAlpha = this.paintKeepsAlpha(kind);
 
     const temp = this.pool.acquire(width, height);
     temp.bind();
-    if (replace && !keepAlpha) {
-      this.replaceImageProgram.use();
+    const program = replace ? this.replaceImageProgram : this.paintImageProgram;
+    program.use();
+    if (replace) {
       paintTexture.bind(0);
-      this.replaceImageProgram.setUniform('uPaint', { kind: 'sampler2D', value: 0 });
-      this.replaceImageProgram.setUniform('uPaintOriginX', { kind: 'int', value: 0 });
-      this.replaceImageProgram.setUniform('uPaintOriginY', { kind: 'int', value: 0 });
-      this.replaceImageProgram.setUniform('uTargetHeight', { kind: 'int', value: height });
-      this.quad.drawFullscreen(this.replaceImageProgram);
+      program.setUniform('uPaint', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uPaintOriginX', { kind: 'int', value: 0 });
+      program.setUniform('uPaintOriginY', { kind: 'int', value: 0 });
+      program.setUniform('uTargetHeight', { kind: 'int', value: height });
+      program.setUniform('uKeepAlpha', { kind: 'int', value: 0 });
     } else {
-      const mode = replace ? 3 : kind === 'mask' ? 2 : paintEncoding === 'srgb' ? 1 : 0;
-      this.drawPaintImage(destination, paintTexture, 0, 0, 0, 0, opacity, mode, keepAlpha);
+      destination.bind(0);
+      paintTexture.bind(1);
+      program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+      program.setUniform('uPaint', { kind: 'sampler2D', value: 1 });
+      program.setUniform('uPaintOriginX', { kind: 'int', value: 0 });
+      program.setUniform('uPaintOriginY', { kind: 'int', value: 0 });
+      program.setUniform('uOpacity', opacity);
+      program.setUniform('uMode', { kind: 'int', value: kind === 'mask' ? 2 : paintEncoding === 'srgb' ? 1 : 0 });
+      program.setUniform('uKeepAlpha', { kind: 'int', value: this.paintKeepsAlpha(kind) ? 1 : 0 });
     }
+    this.quad.drawFullscreen(program);
     this.copyTexture(temp.texture, destination);
     this.pool.release(temp);
     paintTexture.destroy();
@@ -5735,9 +5721,8 @@ export class Compositor {
     if (kind === 'layer') {
       this.materializeLayerPreviewTexture(layerId);
     }
-    const keepAlpha = this.paintKeepsAlpha(kind);
     const destination = this.drawableTexture(layerId, kind);
-    const source = replace && !keepAlpha ? null : this.resources.getTexture(sourceId);
+    const source = replace ? null : this.resources.getTexture(sourceId);
 
     if (!destination || destination.width !== width || destination.height !== height
       || (!replace && (!source || source.width !== width || source.height !== height))) {
@@ -5783,50 +5768,38 @@ export class Compositor {
     // Top-left row `ry` lands at framebuffer rows measured from the top, so the
     // bottom-left scissor origin flips Y.
     const scissorY = height - (ry + rh);
+    const keepsAlpha = this.paintKeepsAlpha(kind);
 
     this.withGlState(() => {
       const target = new Framebuffer(this.gl, destination, false);
       try {
-        // When replace must keep alpha against the live layer itself (no separate backup, e.g. Healing),
-        // shade the dab into a rect-sized scratch target to avoid a WebGL read/write feedback loop.
-        const selfKeepReplace = replace && keepAlpha
-          && (!source || source === destination || source.width !== width || source.height !== height);
-        if (selfKeepReplace) {
-          const scratch = this.pool.acquire(rw, rh);
-          try {
-            scratch.bind();
-            this.gl.disable(this.gl.SCISSOR_TEST);
-            this.drawPaintImage(destination, paintTexture, rx, ry, rx, scissorY, opacity, 3, true);
-            scratch.texture.setFilter(this.gl.NEAREST);
-            target.bind();
-            this.gl.viewport(rx, scissorY, rw, rh);
-            this.gl.enable(this.gl.SCISSOR_TEST);
-            this.gl.scissor(rx, scissorY, rw, rh);
-            this.copyProgram.use();
-            scratch.texture.bind(0);
-            this.copyProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
-            this.quad.drawFullscreen(this.copyProgram);
-          } finally {
-            this.pool.release(scratch);
-          }
+        target.bind();
+        this.gl.enable(this.gl.SCISSOR_TEST);
+        this.gl.scissor(rx, scissorY, rw, rh);
+        const program = replace ? this.replaceImageProgram : this.paintImageProgram;
+        program.use();
+        program.setUniform('uKeepAlpha', { kind: 'int', value: keepsAlpha ? 1 : 0 });
+        // Replacing reads nothing of the layer it draws on, so the old alpha is kept by not writing any.
+        if (replace && keepsAlpha) this.gl.colorMask(true, true, true, false);
+        if (replace) {
+          paintTexture.bind(0);
+          program.setUniform('uPaint', { kind: 'sampler2D', value: 0 });
+          program.setUniform('uPaintOriginX', { kind: 'int', value: rx });
+          program.setUniform('uPaintOriginY', { kind: 'int', value: ry });
+          program.setUniform('uTargetHeight', { kind: 'int', value: height });
         } else {
-          target.bind();
-          this.gl.enable(this.gl.SCISSOR_TEST);
-          this.gl.scissor(rx, scissorY, rw, rh);
-          if (replace && !keepAlpha) {
-            this.replaceImageProgram.use();
-            paintTexture.bind(0);
-            this.replaceImageProgram.setUniform('uPaint', { kind: 'sampler2D', value: 0 });
-            this.replaceImageProgram.setUniform('uPaintOriginX', { kind: 'int', value: rx });
-            this.replaceImageProgram.setUniform('uPaintOriginY', { kind: 'int', value: ry });
-            this.replaceImageProgram.setUniform('uTargetHeight', { kind: 'int', value: height });
-            this.quad.drawFullscreen(this.replaceImageProgram);
-          } else {
-            const mode = replace ? 3 : kind === 'mask' ? 2 : paintEncoding === 'srgb' ? 1 : 0;
-            this.drawPaintImage(source!, paintTexture, rx, ry, 0, 0, opacity, mode, keepAlpha);
-          }
+          source!.bind(0);
+          paintTexture.bind(1);
+          program.setUniform('uSource', { kind: 'sampler2D', value: 0 });
+          program.setUniform('uPaint', { kind: 'sampler2D', value: 1 });
+          program.setUniform('uPaintOriginX', { kind: 'int', value: rx });
+          program.setUniform('uPaintOriginY', { kind: 'int', value: ry });
+          program.setUniform('uOpacity', opacity);
+          program.setUniform('uMode', { kind: 'int', value: kind === 'mask' ? 2 : paintEncoding === 'srgb' ? 1 : 0 });
         }
+        this.quad.drawFullscreen(program);
       } finally {
+        if (replace && keepsAlpha) this.gl.colorMask(true, true, true, true);
         target.destroy();
       }
     });

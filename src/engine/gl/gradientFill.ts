@@ -1,3 +1,4 @@
+import { paintedInsideGLSL } from '@/engine/shaders/blend';
 import { colorManagementGLSL } from '@/engine/shaders/common';
 
 import { Program } from './program';
@@ -71,7 +72,7 @@ export const gradientFillFragmentShader = (clipped: boolean): string => [
   `uniform float uStopOffsets[${GRADIENT_FILL_MAX_STOPS.toString()}];`,
   'uniform float uOpacity;',
   'uniform int uMode;',
-  'uniform int uKeepAlpha;',
+  paintedInsideGLSL,
   'out vec4 outColor;',
   colorManagementGLSL,
   'vec4 srcOver(vec4 dst, vec4 src, float alpha) {',
@@ -153,12 +154,10 @@ export const gradientFillFragmentShader = (clipped: boolean): string => [
   '    if (uMode == 3) coverage = 1.0 - coverage;',
   '    float value = mix(dst.r, coverage, paint.a * opacity);',
   '    outColor = vec4(vec3(value), 1.0);',
+  '  } else if (uKeepAlpha == 1) {',
+  '    outColor = paintedInside(dst, paint, opacity);',
   '  } else {',
-  '    if (uKeepAlpha == 1) {',
-  '      outColor = dst.a > 0.0 ? vec4(mix(dst.rgb, paint.rgb, clamp(paint.a * opacity, 0.0, 1.0)), dst.a) : dst;',
-  '    } else {',
-  '      outColor = srcOver(dst, paint, opacity);',
-  '    }',
+  '    outColor = srcOver(dst, paint, opacity);',
   '  }',
   '}',
 ].join('\n');
@@ -173,7 +172,7 @@ export class GradientFillPrograms {
   /**
    * Draws `destination` with the gradient composed over it into the bound
    * framebuffer. The caller binds a framebuffer of the destination's size
-   * that is not the destination itself.
+   * that is not the destination itself. `keepAlpha`: the layer's transparent pixels are locked.
    */
   draw(
     quad: FullscreenQuad,
@@ -182,7 +181,7 @@ export class GradientFillPrograms {
     opacity: number,
     mask: boolean,
     selection: GradientFillSelection | null,
-    keepAlpha = false,
+    keepAlpha: boolean,
   ): void {
     const program = selection
       ? (this.clipped ??= new Program(this.gl, this.vertexShader, gradientFillFragmentShader(true)))
@@ -209,7 +208,7 @@ export class GradientFillPrograms {
     program.setUniform('uStopOffsets', { kind: 'floatArray', value: spec.stopOffsets });
     program.setUniform('uOpacity', opacity);
     program.setUniform('uMode', { kind: 'int', value: mask ? spec.maskInverted ? 3 : 2 : 0 });
-    program.setUniform('uKeepAlpha', { kind: 'int', value: keepAlpha && !mask ? 1 : 0 });
+    program.setUniform('uKeepAlpha', { kind: 'int', value: keepAlpha ? 1 : 0 });
     quad.drawFullscreen(program);
   }
 

@@ -403,7 +403,6 @@ const paintCloneCoverageFragmentShader = [
   '  vec4 cloneSample = texelFetch(uCloneSource, ivec2(sx, srcH - 1 - sy), 0);',
   '  float cloneAlpha = clamp(cloneSample.a * cov, 0.0, 1.0);',
   '  if (cloneAlpha * opacity <= 0.0) { outColor = dst; return; }',
-  '  if (uKeepAlpha == 1 && dst.a <= 0.0) { outColor = dst; return; }',
   '  outColor = srcOver(paintedUnder(dst), vec4(cloneSample.rgb, cloneAlpha), opacity);',
   '  outColor = vec4(',
   '    uChannelWrite.r > 0.5 ? outColor.r : dst.r,',

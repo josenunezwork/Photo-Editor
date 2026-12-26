@@ -1,34 +1,22 @@
-# Draft: Shader-level Lock Transparent Pixels for every pixel tool
+# With transparent pixels locked, every painting tool changes colors only
 
-Decided by the owner's reading of neon5, 2026-12-25.
+Status: proposed, 26 December 2026, decided by the lane that built it, on the order that no painting tool may refuse a
+layer whose transparent pixels are locked.
 
-## Decision
+The brush and Clone already painted inside a locked layer. Gradient, Healing, Blur, Sharpen, Smudge and Liquify refused
+it, because they write whole pixels.
 
-With Lock Transparent Pixels on, Gradient, Healing Brush (Sampled and Spot), Clone, Blur, Sharpen, Smudge and Liquify
-work directly on the layer from the first pixel on, with no post-stroke CPU readback or jump on release.
+- **One rule.** `paintWithinTransparencyLock` in `src/state/transparencyLock.ts` wraps every way a tool writes to a layer
+  and tells the graphics card to keep alpha. A tool written later gets the lock by writing through the same functions.
+- **On the card.** Each pixel keeps its alpha to the bit. A tool's color goes over the pixel's own by the tool's strength
+  alone (`paintedInsideGLSL`), so a half-clear edge gets no dark or light rim. A clear pixel stays whole. Liquify and Smudge
+  count what they bring only as far as it covers the pixel, so nothing creeps in from the empty surroundings.
+- **Without the lock** each program takes its old way. The new rule is a branch of its own, because the brush's words, put
+  in front of the old formula, changed the last bit of some unlocked pixels.
+- **What is not held.** A mask. A layer that has become text, a shape or a Smart Object: it keeps the mark, and its new
+  contents bring their own outline. A filter over the whole layer, as before.
+- **What still refuses.** The History Brush on a layer that had nothing at that step, since it could only clear. It says so
+  and offers Unlock.
 
-One integer uniform, `uKeepAlpha` (default `0`, leaving every unlocked stroke bit-for-bit identical), holds the lock in
-the shaders:
-- `src/engine/gl/gradientFill.ts` (`gradientFillFragmentShader`): when `uKeepAlpha == 1`, empty pixels (`dst.a <= 0`)
-  stay whole and covered pixels blend straight color `mix(dst.rgb, paint.rgb, clamp(paint.a * opacity, 0.0, 1.0))` with
-  `dst.a` kept verbatim, avoiding dark or light rims at soft edges.
-- `src/engine/Compositor.shaders.ts` (`paintImageFragmentShader`): the same straight-color rule on `uMode` 0 and 1
-  (CPU Gradient fallback and CPU Clone) and exact `dst.a` preservation on `uMode == 3` (Smudge, CPU Blur/Sharpen, and
-  Spot/Sampled Healing, shaded into a rect-sized scratch target when replacing against the live layer to avoid feedback).
-- `src/engine/Compositor.shaders.ts` (`warpFragmentShader`): Liquify leaves empty pixels whole, resamples via
-  premultiplied `sampleBilinear`, keeps `dst.a`, and keeps `dst` whole where nothing arrives (`moved.a <= 0`).
-- `src/engine/gpuPaint.ts` (`paintCloneCoverageFragmentShader`): empty pixels (`dst.a <= 0`) stay whole under
-  `uKeepAlpha == 1`.
-
-`paintWithinTransparencyLock` (`src/state/transparencyLock.ts`, wired in `CanvasView.tsx`) wraps `applyGradient`,
-`applyImage`, `applyImageRegion`, and `applyDisplacementWarp` with `channelTarget.keepAlpha = true` for locked layers
-(never masks, and bypassed via `paintPastTransparencyLock` for whole-layer filters). Two small CPU guards match the
-shaders: `SmudgeStroke` skips empty pixels (`c3 === 0`) so empty surroundings never dilute the pickup, and Sample All
-Layers Healing blends straight color without `blendHealPixelOver`. `discardUnchangedFullDrawable` compares on the GPU via
-`beginSelectionEditDifference` so a 24 MP locked cut-out does not stall scanning empty tiles on release.
-
-## What may now happen and what still may not
-
-All eight tools recolor a locked layer while keeping RGBA16F/RGBA8 coverage bit-identical mid-drag, on release, and
-across Undo/Redo, selections, and layer masks. Eraser still paints the background color. Full layer locks, locked groups,
-and History Brush on a blank-origin locked layer still refuse in one sentence with a one-press Unlock button.
+At the end of a stroke the card tells whether a locked layer changed at all. Reading it back tile by tile took over
+200 ms on a small cut-out in a 24-megapixel photo; now letting go of a gradient takes as long as without the lock.
