@@ -123,10 +123,13 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/shop-ready-lazy/shopReadyCopy.ts',
     'src/ui/canvas/shop-ready-lazy/shopReadyRun.ts',
   ],
-  'menu-rare-smooth-skin': [
-    'src/ui/canvas/smooth-skin-lazy/findSkin.ts',
+  // The cutout worker looks for the skin with these two, so no page code may join them.
+  'menu-rare-find-skin': [
     'src/ui/canvas/smooth-skin-lazy/findSkinRuntime.ts',
     'src/ui/canvas/smooth-skin-lazy/skinArea.ts',
+  ],
+  'menu-rare-smooth-skin': [
+    'src/ui/canvas/smooth-skin-lazy/findSkin.ts',
     'src/ui/canvas/smooth-skin-lazy/smoothSkinCopy.ts',
     'src/ui/canvas/smooth-skin-lazy/smoothSkinRun.ts',
   ],
