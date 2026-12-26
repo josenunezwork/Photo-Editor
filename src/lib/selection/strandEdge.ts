@@ -202,8 +202,10 @@ export function settleStrands(mask: Uint8Array, photo: Photo): Uint8Array {
       });
     }
     if (at.length < sure || plain < rim * FEW || (step >= 6 && Math.hypot(stepR, stepG, stepB) / step > 5)) continue;
-    for (const i of at) like[i] = 2;
-    pieces.push({ at, open: open >= rim * 0.15, crisp: crisp >= rim * CRISP });
+    // Only what opens outwards says that there are strands here; a patch shut in on all sides never vouches for itself.
+    const outwards = open >= rim * 0.15;
+    if (outwards) for (const i of at) like[i] = 2;
+    pieces.push({ at, open: outwards, crisp: crisp >= rim * CRISP });
   }
 
   // Round about each place: how long the thing's own edge is, how much of it is a plain step, how long the drawn line is,

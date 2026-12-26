@@ -192,7 +192,12 @@ function unmixSoft(
   const cg = Math.min(1, Math.max(0, (a * (ig - (1 - a) * bestBg) + SOFT_LAMBDA * bestFg) / denom));
   const cb = Math.min(1, Math.max(0, (a * (ib - (1 - a) * bestBb) + SOFT_LAMBDA * bestFb) / denom));
   if (Math.abs(cr - ir) + Math.abs(cg - ig) + Math.abs(cb - ib) < 0.002) return false;
-  outRgb[0] = cr; outRgb[1] = cg; outRgb[2] = cb;
+  // As at a hard rim: the less of the pixel is the thing's, the more its hue is the thing's, and only the lightness its own.
+  const trust = Math.min(1, Math.max(0, (a - 0.6) / 0.4)), light = 0.2126 * cr + 0.7152 * cg + 0.0722 * cb, thingLight = 0.2126 * bestFr + 0.7152 * bestFg + 0.0722 * bestFb;
+  const scale = Math.min(MOST_SHADING, Math.max(1 / MOST_SHADING, light / Math.max(1e-4, thingLight)));
+  outRgb[0] = Math.min(1, bestFr * scale + trust * (cr - bestFr * scale));
+  outRgb[1] = Math.min(1, bestFg * scale + trust * (cg - bestFg * scale));
+  outRgb[2] = Math.min(1, bestFb * scale + trust * (cb - bestFb * scale));
   return true;
 }
 
