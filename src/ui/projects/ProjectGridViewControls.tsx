@@ -30,11 +30,7 @@ export function ProjectGridViewControls({
   onGroupByProductChange?: (groupByProduct: boolean) => void;
   onGroupSimilarShotsChange?: (groupSimilarShots: boolean) => void;
 }) {
-  const triggerLabel = groupSimilarShots
-    ? COPY.viewSimilarShots
-    : groupByProduct
-      ? COPY.viewGrouped
-      : COPY.view;
+  const triggerLabel = groupSimilarShots ? COPY.viewSimilarShots : groupByProduct ? COPY.viewGrouped : COPY.view;
   return <Popover.Root>
     <Popover.Trigger asChild>
       <button className={PROJECT_TOOLBAR_GHOST} data-project-view-trigger="true" type="button">
@@ -55,16 +51,8 @@ export function ProjectGridViewControls({
               title={COPY.groupByProduct} type="button">{COPY.byProduct}</button>
           </div>
         </div> : null}
-        {onGroupSimilarShotsChange ? (
-          <Switch
-            checked={groupSimilarShots}
-            className="w-full"
-            data-project-similar-shots-toggle="true"
-            label={COPY.groupSimilarShots}
-            rowClassName="min-h-7 flex-row-reverse justify-between"
-            onChange={event => onGroupSimilarShotsChange(event.currentTarget.checked)}
-          />
-        ) : null}
+        {onGroupSimilarShotsChange ? <Switch checked={groupSimilarShots} className="w-full" data-project-similar-shots-toggle="true" label={COPY.groupSimilarShots}
+          rowClassName="min-h-7 flex-row-reverse justify-between" onChange={event => onGroupSimilarShotsChange(event.currentTarget.checked)} /> : null}
         <div className={ROW}>{COPY.size}
           <div className={`${SEGMENT_TRACK} ml-auto`} role="group" aria-label={COPY.size}>
             {COPY.sizes.map((word, index) => <button aria-label={COPY.sizeNames[index]} aria-pressed={size === index} className={BUTTON_SEGMENT} key={word}

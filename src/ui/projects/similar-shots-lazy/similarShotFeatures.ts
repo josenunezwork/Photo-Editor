@@ -1,772 +1,247 @@
-/**
- * Pure on-device feature extraction and image-quality measurement for grouping
- * similar shots and picking the sharpest, best-framed keeper.
- *
- * Operates solely on decoded RGBA pixel buffers (no ML models, no face/eye
- * heuristics, no network calls, no DOM). Runs identically in a Web Worker or
- * Node test runner.
- */
-
-export const SIMILAR_SHOT_FEATURE_VERSION = 3;
+export const SIMILAR_SHOT_FEATURE_VERSION = 5;
 export const SIMILAR_GRID_SIDE = 24;
 export const SIMILAR_GRID_LEN = SIMILAR_GRID_SIDE * SIMILAR_GRID_SIDE;
-export const SIMILAR_HOG_LEN = 64; // 4x4 spatial cells x 4 unsigned orientation bins
-export const SIMILAR_COLOR_SUMMARY_LEN = 12;
 
-export interface ShotPixels {
-  readonly width: number;
-  readonly height: number;
-  readonly data: Uint8Array | Uint8ClampedArray;
-}
+export interface ShotPixels { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
 
 export interface SimilarShotFeature {
   readonly version: number;
   readonly aspectRatio: number;
-  /** 24x24 zero-mean unit-variance luminance grid quantized to [-127, 127] (scale 32). */
   readonly lumaGrid: readonly number[];
-  /** 24x24 lighting-invariant opponent chromaticity a = (R - G)/(Y + 0.18), scaled by 100. */
   readonly chromaA: readonly number[];
-  /** 24x24 lighting-invariant opponent chromaticity b = (0.5*(R+G) - B)/(Y + 0.18), scaled by 100. */
   readonly chromaB: readonly number[];
-  /** 24x24 local edge-magnitude grid (0..255) for structural correlation under alignment. */
   readonly edgeGrid: readonly number[];
-  /** 24x24 foreground/texture importance weight (32..255) so plain studio backdrops do not dominate. */
   readonly fgWeight: readonly number[];
-  /** 64-dim L2-normalized 4x4x4 unsigned gradient orientation descriptor for fast prefiltering. */
-  readonly hog: readonly number[];
-  /** Compact color/tone summary [meanA, meanB, stdA, stdB, meanY, stdY, 6-bin opponent angle hist]. */
-  readonly colorSummary: readonly number[];
-  /** Weighted subject centroid in normalized coordinates [0, 1], used as the default 100% zoom focus. */
+  readonly meanA: number;
+  readonly meanB: number;
   readonly subjectX: number;
   readonly subjectY: number;
-  /** Fraction of frame area covered by the salient subject region. */
-  readonly subjectArea: number;
-  /** Noise-resistant, contrast-normalized sharpness measured over the subject region. */
   readonly subjectSharpness: number;
-  /** Noise-resistant, contrast-normalized sharpness measured over the full frame. */
-  readonly globalSharpness: number;
-  /** Immerkaer robust sensor noise estimate on a 0..255 luminance scale. */
   readonly noise: number;
-  /** Clipped highlight fraction (>= 250/255) overall and weighted over the subject. */
   readonly highlightsClipped: number;
   readonly subjectHighlightsClipped: number;
-  /** Crushed shadow fraction (<= 5/255) overall and weighted over the subject. */
   readonly shadowsClipped: number;
   readonly subjectShadowsClipped: number;
-  /** Mean luminance in [0, 1] inside the subject and overall. */
   readonly subjectLumaMean: number;
-  readonly lumaMean: number;
-  /** Robust luminance spread (P90 - P10) in [0, 1]. */
   readonly lumaContrast: number;
-  /** Weighted border cut-off score (0 = intact inside frame, higher = subject clipped at frame border). */
   readonly borderCutScore: number;
-  /** Per-edge border cut-off [top, right, bottom, left] in [0, 1]. */
-  readonly borderEdges: readonly [number, number, number, number];
-  /** Confident horizon/vertical tilt in degrees [-20, 20], or 0 when lines are not strongly structured. */
   readonly tiltDegrees: number;
-  /** Confidence [0, 1] that the scene has rectilinear lines to judge tilt from. */
   readonly tiltConfidence: number;
 }
 
-function clamp(value: number, min: number, max: number): number {
-  return value < min ? min : value > max ? max : value;
-}
+const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+const quant = (v: number, s: number) => clamp(Math.round(v * s), -127, 127);
+const median = (vals: readonly number[]) => (vals.length ? [...vals].sort((a, b) => a - b)[vals.length >> 1]! : 0);
 
-function quantizeSigned(value: number, scale: number): number {
-  return clamp(Math.round(value * scale), -127, 127);
-}
-
-/** Separable 3x3 binomial filter [1, 2, 1]/4 for noise suppression without destroying real edges. */
-function binomialSmooth(src: Float32Array, width: number, height: number): Float32Array {
-  const tmp = new Float32Array(width * height);
-  const out = new Float32Array(width * height);
-  for (let y = 0; y < height; y++) {
-    const row = y * width;
-    for (let x = 0; x < width; x++) {
-      const xm = x > 0 ? x - 1 : 0;
-      const xp = x + 1 < width ? x + 1 : width - 1;
-      tmp[row + x] = 0.25 * src[row + xm] + 0.5 * src[row + x] + 0.25 * src[row + xp];
-    }
+function smooth(src: Float32Array, w: number, h: number, passes = 1): Float32Array {
+  let cur = src;
+  for (let p = 0; p < passes; p++) {
+    const tmp = new Float32Array(w * h), out = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0, r = y * w; x < w; x++) tmp[r + x] = 0.25 * cur[r + Math.max(0, x - 1)]! + 0.5 * cur[r + x]! + 0.25 * cur[r + Math.min(w - 1, x + 1)]!;
+    for (let y = 0; y < h; y++) for (let x = 0, rm = Math.max(0, y - 1) * w, rc = y * w, rp = Math.min(h - 1, y + 1) * w; x < w; x++) out[rc + x] = 0.25 * tmp[rm + x]! + 0.5 * tmp[rc + x]! + 0.25 * tmp[rp + x]!;
+    cur = out;
   }
-  for (let y = 0; y < height; y++) {
-    const ym = (y > 0 ? y - 1 : 0) * width;
-    const yc = y * width;
-    const yp = (y + 1 < height ? y + 1 : height - 1) * width;
-    for (let x = 0; x < width; x++) {
-      out[yc + x] = 0.25 * tmp[ym + x] + 0.5 * tmp[yc + x] + 0.25 * tmp[yp + x];
-    }
-  }
-  return out;
+  return cur;
 }
 
-function quantileFromHistogram(hist: Uint32Array, total: number, fraction: number): number {
+function sobel(img: Float32Array, w: number, h: number): [Float32Array, Float32Array] {
+  const gx = new Float32Array(w * h), gy = new Float32Array(w * h);
+  for (let y = 1; y < h - 1; y++) for (let x = 1, rm = (y - 1) * w, rc = y * w, rp = (y + 1) * w; x < w - 1; x++) {
+    gx[rc + x] = (-img[rm + x - 1]! + img[rm + x + 1]! - 2 * img[rc + x - 1]! + 2 * img[rc + x + 1]! - img[rp + x - 1]! + img[rp + x + 1]!) * 0.25;
+    gy[rc + x] = (-img[rm + x - 1]! - 2 * img[rm + x]! - img[rm + x + 1]! + img[rp + x - 1]! + 2 * img[rp + x]! + img[rp + x + 1]!) * 0.25;
+  }
+  return [gx, gy];
+}
+
+function quantile(hist: Uint32Array, total: number, frac: number): number {
   if (total <= 0) return 0;
-  const target = total * fraction;
-  let acc = 0;
-  for (let i = 0; i < hist.length; i++) {
-    acc += hist[i];
-    if (acc >= target) return i;
-  }
+  for (let i = 0, acc = 0, target = total * frac; i < hist.length; i++) if ((acc += hist[i]!) >= target) return i;
   return hist.length - 1;
 }
 
-function medianOf(values: readonly number[]): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[sorted.length >> 1]!;
-}
-
-/**
- * Extracts a compact, lighting- and small-transform-tolerant visual fingerprint
- * together with subject-focused sharpness, clipping, framing, and tilt metrics.
- */
+/** Extracts a shift/zoom/light-tolerant visual fingerprint plus subject sharpness, clipping, framing, and tilt. */
 export function extractSimilarShotFeature(pixels: ShotPixels): SimilarShotFeature {
-  const { width, height, data } = pixels;
-  const count = width * height;
-  if (width < 8 || height < 8 || data.length < count * 4) {
-    throw new Error('Similar-shot feature extraction requires an RGBA frame at least 8 × 8.');
-  }
-
-  const luma = new Float32Array(count);
-  const lumaHist = new Uint32Array(256);
-
-  const cellCount = new Float32Array(SIMILAR_GRID_LEN);
-  const cellY = new Float32Array(SIMILAR_GRID_LEN);
-  const cellA = new Float32Array(SIMILAR_GRID_LEN);
-  const cellB = new Float32Array(SIMILAR_GRID_LEN);
-  const cellHigh = new Float32Array(SIMILAR_GRID_LEN);
-  const cellLow = new Float32Array(SIMILAR_GRID_LEN);
-  const hueBins = new Float64Array(6);
-
-  let visible = 0;
-  let sumY = 0;
-  let sumA = 0;
-  let sumB = 0;
-  let highCount = 0;
-  let lowCount = 0;
-  let chromaWeightSum = 0;
+  const { width, height, data } = pixels, count = width * height;
+  if (width < 8 || height < 8 || data.length < count * 4) throw new Error('Similar-shot feature extraction requires an RGBA frame at least 8 × 8.');
+  const S = SIMILAR_GRID_SIDE, L = SIMILAR_GRID_LEN;
+  const luma = new Float32Array(count), lumaHist = new Uint32Array(256);
+  const cN = new Float32Array(L), cY = new Float32Array(L), cA = new Float32Array(L), cB = new Float32Array(L), cHi = new Float32Array(L), cLo = new Float32Array(L);
+  let visible = 0, sumY = 0, sumA = 0, sumB = 0, highN = 0, lowN = 0;
 
   for (let y = 0; y < height; y++) {
-    const gy = Math.min(SIMILAR_GRID_SIDE - 1, Math.floor((y * SIMILAR_GRID_SIDE) / height));
-    const row = y * width;
+    const gy = Math.min(S - 1, Math.floor((y * S) / height)), row = y * width;
     for (let x = 0; x < width; x++) {
-      const idx = row + x;
-      const off = idx * 4;
-      const r = data[off]! / 255;
-      const g = data[off + 1]! / 255;
-      const b = data[off + 2]! / 255;
-      const alpha = data[off + 3]!;
-      const yVal = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-      luma[idx] = yVal * 255;
-
-      const denom = yVal + 0.18;
-      const a = (r - g) / denom;
-      const bv = (0.5 * (r + g) - b) / denom;
-
-      if (alpha < 128) continue;
-      visible += 1;
-      const bin = clamp(Math.round(yVal * 255), 0, 255);
-      lumaHist[bin] += 1;
-      sumY += yVal;
-      sumA += a;
-      sumB += bv;
-
-      const isHigh = yVal >= 246 / 255 || (r >= 253 / 255 && g >= 253 / 255 && b >= 253 / 255);
-      const isLow = yVal <= 5 / 255;
-      if (isHigh) highCount += 1;
-      if (isLow) lowCount += 1;
-
-      const chromaMag = Math.hypot(a, bv);
-      if (chromaMag > 0.08 && yVal > 0.06 && yVal < 0.96) {
-        const angle = Math.atan2(bv, a) + Math.PI;
-        const hBin = Math.min(5, Math.floor((angle / (2 * Math.PI)) * 6));
-        hueBins[hBin] += chromaMag;
-        chromaWeightSum += chromaMag;
-      }
-
-      const gx = Math.min(SIMILAR_GRID_SIDE - 1, Math.floor((x * SIMILAR_GRID_SIDE) / width));
-      const cell = gy * SIMILAR_GRID_SIDE + gx;
-      cellCount[cell] += 1;
-      cellY[cell] += yVal;
-      cellA[cell] += a;
-      cellB[cell] += bv;
-      if (isHigh) cellHigh[cell] += 1;
-      if (isLow) cellLow[cell] += 1;
+      const idx = row + x, off = idx * 4, r = data[off]! / 255, g = data[off + 1]! / 255, b = data[off + 2]! / 255;
+      const yv = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      luma[idx] = yv * 255;
+      if (data[off + 3]! < 128) continue;
+      const denom = yv + 0.18, a = (r - g) / denom, bv = (0.5 * (r + g) - b) / denom;
+      const hi = yv >= 246 / 255 || (r >= 253 / 255 && g >= 253 / 255 && b >= 253 / 255), lo = yv <= 5 / 255;
+      visible++; lumaHist[clamp(Math.round(yv * 255), 0, 255)]! += 1; sumY += yv; sumA += a; sumB += bv;
+      if (hi) highN++;
+      if (lo) lowN++;
+      const cell = gy * S + Math.min(S - 1, Math.floor((x * S) / width));
+      cN[cell]! += 1; cY[cell]! += yv; cA[cell]! += a; cB[cell]! += bv;
+      if (hi) cHi[cell]! += 1;
+      if (lo) cLo[cell]! += 1;
     }
   }
 
-  const safeVisible = Math.max(1, visible);
-  const lumaMean = sumY / safeVisible;
-  const meanA = sumA / safeVisible;
-  const meanB = sumB / safeVisible;
-  const p10 = quantileFromHistogram(lumaHist, visible, 0.1);
-  const p90 = quantileFromHistogram(lumaHist, visible, 0.9);
-  const lumaContrast = Math.max(0.05, (p90 - p10) / 255);
-
+  const safeVis = Math.max(1, visible), lumaMean = sumY / safeVis, meanA = sumA / safeVis, meanB = sumB / safeVis;
+  const lumaContrast = Math.max(0.05, (quantile(lumaHist, visible, 0.9) - quantile(lumaHist, visible, 0.1)) / 255);
   let varY = 0;
-  let varA = 0;
-  let varB = 0;
-  for (let i = 0; i < SIMILAR_GRID_LEN; i++) {
-    const n = cellCount[i];
-    if (n > 0) {
-      cellY[i] /= n;
-      cellA[i] /= n;
-      cellB[i] /= n;
-      cellHigh[i] /= n;
-      cellLow[i] /= n;
-    } else {
-      cellY[i] = lumaMean;
-      cellA[i] = meanA;
-      cellB[i] = meanB;
-    }
-    const dy = cellY[i] - lumaMean;
-    const da = cellA[i] - meanA;
-    const db = cellB[i] - meanB;
-    varY += dy * dy;
-    varA += da * da;
-    varB += db * db;
+  for (let i = 0; i < L; i++) {
+    const n = cN[i]!;
+    if (n > 0) { cY[i]! /= n; cA[i]! /= n; cB[i]! /= n; cHi[i]! /= n; cLo[i]! /= n; } else { cY[i] = lumaMean; cA[i] = meanA; cB[i] = meanB; }
+    varY += (cY[i]! - lumaMean) ** 2;
   }
-  const stdY = Math.sqrt(varY / SIMILAR_GRID_LEN);
-  const stdA = Math.sqrt(varA / SIMILAR_GRID_LEN);
-  const stdB = Math.sqrt(varB / SIMILAR_GRID_LEN);
+  const stdY = Math.sqrt(varY / L);
 
-  // 1. Robust pixel noise estimate (Immerkaer 3x3 high-pass on smooth pixels).
+  // Immerkaer noise estimate on smooth pixels.
   const noiseHist = new Uint32Array(256);
-  let noiseSamples = 0;
-  for (let y = 1; y < height - 1; y++) {
-    const row = y * width;
-    for (let x = 1; x < width - 1; x++) {
-      const i = row + x;
-      const grad = Math.abs(luma[i + 1] - luma[i - 1]) + Math.abs(luma[i + width] - luma[i - width]);
-      if (grad >= 18) continue;
-      const k = Math.abs(
-        luma[i - width - 1] - 2 * luma[i - width] + luma[i - width + 1]
-        - 2 * luma[i - 1] + 4 * luma[i] - 2 * luma[i + 1]
-        + luma[i + width - 1] - 2 * luma[i + width] + luma[i + width + 1],
-      );
-      noiseHist[Math.min(255, Math.round(k / 6))] += 1;
-      noiseSamples += 1;
-    }
+  let noiseN = 0;
+  for (let y = 1; y < height - 1; y++) for (let x = 1, r = y * width; x < width - 1; x++) {
+    const i = r + x;
+    if (Math.abs(luma[i + 1]! - luma[i - 1]!) + Math.abs(luma[i + width]! - luma[i - width]!) >= 18) continue;
+    noiseHist[Math.min(255, Math.round(Math.abs(luma[i - width - 1]! - 2 * luma[i - width]! + luma[i - width + 1]! - 2 * luma[i - 1]! + 4 * luma[i]! - 2 * luma[i + 1]! + luma[i + width - 1]! - 2 * luma[i + width]! + luma[i + width + 1]!) / 6))]! += 1;
+    noiseN++;
   }
-  const noise = noiseSamples >= 32
-    ? quantileFromHistogram(noiseHist, noiseSamples, 0.5) / 0.6745
-    : 0;
+  const noise = noiseN >= 32 ? quantile(noiseHist, noiseN, 0.5) / 0.6745 : 0;
 
-  // 2. Multi-scale luminance for coherence-gated sharpness, HOG, and tilt.
-  // Raw luma preserves sub-pixel high-frequency sharpness (catching mild defocus on 256px thumbnails);
-  // smooth1 (sigma ~0.7px) supplies robust directional coherence & HOG; smooth4 (sigma ~1.4px) is the coarse reference.
-  const smooth1 = binomialSmooth(luma, width, height);
-  const smooth2 = binomialSmooth(smooth1, width, height);
-  const smooth3 = binomialSmooth(smooth2, width, height);
-  const smooth4 = binomialSmooth(smooth3, width, height);
-
-  const gx0 = new Float32Array(count);
-  const gy0 = new Float32Array(count);
-  const gx1 = new Float32Array(count);
-  const gy1 = new Float32Array(count);
-  const gx2 = new Float32Array(count);
-  const gy2 = new Float32Array(count);
-
-  for (let y = 1; y < height - 1; y++) {
-    const rm = (y - 1) * width;
-    const rc = y * width;
-    const rp = (y + 1) * width;
-    for (let x = 1; x < width - 1; x++) {
-      const i = rc + x;
-      // Unsmoothed centered differences retain fine 1-2px detail lost by pre-smoothing.
-      gx0[i] = (luma[rc + x + 1]! - luma[rc + x - 1]!) * 0.5;
-      gy0[i] = (luma[rp + x]! - luma[rm + x]!) * 0.5;
-      gx1[i] = (
-        -smooth1[rm + x - 1]! + smooth1[rm + x + 1]!
-        - 2 * smooth1[rc + x - 1]! + 2 * smooth1[rc + x + 1]!
-        - smooth1[rp + x - 1]! + smooth1[rp + x + 1]!
-      ) * 0.25;
-      gy1[i] = (
-        -smooth1[rm + x - 1]! - 2 * smooth1[rm + x]! - smooth1[rm + x + 1]!
-        + smooth1[rp + x - 1]! + 2 * smooth1[rp + x]! + smooth1[rp + x + 1]!
-      ) * 0.25;
-      gx2[i] = (
-        -smooth4[rm + x - 1]! + smooth4[rm + x + 1]!
-        - 2 * smooth4[rc + x - 1]! + 2 * smooth4[rc + x + 1]!
-        - smooth4[rp + x - 1]! + smooth4[rp + x + 1]!
-      ) * 0.25;
-      gy2[i] = (
-        -smooth4[rm + x - 1]! - 2 * smooth4[rm + x]! - smooth4[rm + x + 1]!
-        + smooth4[rp + x - 1]! + 2 * smooth4[rp + x]! + smooth4[rp + x + 1]!
-      ) * 0.25;
-    }
-  }
-
-  const cellFineEnergy = new Float64Array(SIMILAR_GRID_LEN);
-  const cellCoarseEnergy = new Float64Array(SIMILAR_GRID_LEN);
-  const cellEdgeMag = new Float64Array(SIMILAR_GRID_LEN);
-  const cellGradSamples = new Float64Array(SIMILAR_GRID_LEN);
-  const hog = new Float64Array(SIMILAR_HOG_LEN);
-  const tiltHist = new Float64Array(90);
-  let totalTiltWeight = 0;
-
-  const noiseFloorSq = (1.15 * noise) * (1.15 * noise);
+  // Coherent multi-scale sharpness, edge magnitude, and tilt histogram.
+  const smooth1 = smooth(luma, width, height, 1);
+  const [gx1, gy1] = sobel(smooth1, width, height), [gx2, gy2] = sobel(smooth(smooth1, width, height, 3), width, height);
+  const cFine = new Float64Array(L), cCoarse = new Float64Array(L), cEdge = new Float64Array(L), cGradN = new Float64Array(L), tiltHist = new Float64Array(90);
+  const noiseFloorSq = (1.15 * noise) ** 2;
+  let tiltW = 0;
 
   for (let y = 2; y < height - 2; y++) {
-    const gyCell = Math.min(SIMILAR_GRID_SIDE - 1, Math.floor((y * SIMILAR_GRID_SIDE) / height));
-    const hogY = Math.min(3, Math.floor((y * 4) / height));
-    const rm = (y - 1) * width;
-    const rc = y * width;
-    const rp = (y + 1) * width;
+    const gyCell = Math.min(S - 1, Math.floor((y * S) / height)), rm = (y - 1) * width, rc = y * width, rp = (y + 1) * width;
     for (let x = 2; x < width - 2; x++) {
       const i = rc + x;
-      const gxc = gx1[i]!;
-      const gyc = gy1[i]!;
-      const smFineSq = gxc * gxc + gyc * gyc;
-
-      // Directional coherence across 3x3 on smooth1: ~1 on true sharp edges, ~0.11 on random sensor noise.
-      const mgx = (
-        gx1[rm + x - 1]! + gx1[rm + x]! + gx1[rm + x + 1]!
-        + gx1[rc + x - 1]! + gxc + gx1[rc + x + 1]!
-        + gx1[rp + x - 1]! + gx1[rp + x]! + gx1[rp + x + 1]!
-      ) / 9;
-      const mgy = (
-        gy1[rm + x - 1]! + gy1[rm + x]! + gy1[rm + x + 1]!
-        + gy1[rc + x - 1]! + gyc + gy1[rc + x + 1]!
-        + gy1[rp + x - 1]! + gy1[rp + x]! + gy1[rp + x + 1]!
-      ) / 9;
-      const meanVecSq = mgx * mgx + mgy * mgy;
-      const localEnergySq = (
-        gx1[rm + x - 1]! ** 2 + gy1[rm + x - 1]! ** 2 + gx1[rm + x]! ** 2 + gy1[rm + x]! ** 2 + gx1[rm + x + 1]! ** 2 + gy1[rm + x + 1]! ** 2
-        + gx1[rc + x - 1]! ** 2 + gy1[rc + x - 1]! ** 2 + smFineSq + gx1[rc + x + 1]! ** 2 + gy1[rc + x + 1]! ** 2
-        + gx1[rp + x - 1]! ** 2 + gy1[rp + x - 1]! ** 2 + gx1[rp + x]! ** 2 + gy1[rp + x]! ** 2 + gx1[rp + x + 1]! ** 2 + gy1[rp + x + 1]! ** 2
-      ) / 9;
-      const coherence = localEnergySq > 1e-4 ? meanVecSq / localEnergySq : 0;
-
-      // Project the unsmoothed gradient onto the coherent local edge normal so genuine 1-pixel
-      // sharp edges retain full high-frequency slope while isotropic sensor noise cancels out.
-      // Exclude near-clipped pixels (>= 248 or <= 5) so burnt highlight knees never mimic sharpness,
-      // and gate fine & coarse equally by the noise floor so brightness scaling cancels identically.
-      const dirMag = Math.sqrt(meanVecSq);
-      const rawProj = dirMag > 1e-3 ? (gx0[i]! * mgx + gy0[i]! * mgy) / dirMag : 0;
-      const rawAlignedSq = rawProj > 0 ? rawProj * rawProj : 0;
-      const coherentFineSq = rawAlignedSq * coherence * coherence;
-      const cgx = gx2[i]!;
-      const cgy = gy2[i]!;
-      const coarseSq = (cgx * cgx + cgy * cgy) * coherence * coherence;
-      const unclipped = luma[i]! > 5 && luma[i]! < 248
-        && luma[rc + x - 1]! < 248 && luma[rc + x + 1]! < 248
-        && luma[rm + x]! < 248 && luma[rp + x]! < 248;
-      const aboveNoise = coherentFineSq > noiseFloorSq && coherence >= 0.42;
-      const mag = Math.sqrt(meanVecSq > noiseFloorSq ? meanVecSq - noiseFloorSq : 0);
-
-      const gxCell = Math.min(SIMILAR_GRID_SIDE - 1, Math.floor((x * SIMILAR_GRID_SIDE) / width));
-      const cell = gyCell * SIMILAR_GRID_SIDE + gxCell;
-      if (unclipped && aboveNoise) {
-        cellFineEnergy[cell] += coherentFineSq;
-        cellCoarseEnergy[cell] += coarseSq;
+      let sx = 0, sy = 0, eSq = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1, rr = (y + dy) * width; dx <= 1; dx++) {
+        const ux = gx1[rr + x + dx]!, uy = gy1[rr + x + dx]!; sx += ux; sy += uy; eSq += ux * ux + uy * uy;
       }
-      cellEdgeMag[cell] += mag;
-      cellGradSamples[cell] += 1;
-
-      if (mag > 1.5) {
-        let angle = Math.atan2(mgy, mgx);
-        if (angle < 0) angle += Math.PI;
-        const hogX = Math.min(3, Math.floor((x * 4) / width));
-        const oBin = Math.min(3, Math.floor((angle / Math.PI) * 4));
-        hog[(hogY * 4 + hogX) * 4 + oBin] += mag;
-
-        // Fold strong, directionally coherent edge orientation mod 90 deg into [-45, +45) for horizon/vertical tilt.
-        // High coherence (>= 0.80) rejects foliage, rocks, ripples and reflections so real horizons & buildings stand out.
-        if (mag > 4.0 && coherence >= 0.80) {
-          let deg = (angle * 180) / Math.PI;
-          deg = ((deg + 45) % 90) - 45;
-          const tBin = clamp(Math.floor(deg + 45), 0, 89);
-          const wTilt = mag * mag * (coherence - 0.74);
-          tiltHist[tBin] += wTilt;
-          totalTiltWeight += wTilt;
-        }
+      const mgx = sx / 9, mgy = sy / 9, mvSq = mgx * mgx + mgy * mgy, coh = eSq > 9e-4 ? mvSq / (eSq / 9) : 0, dirMag = Math.sqrt(mvSq);
+      const rawProj = dirMag > 1e-3 ? (((luma[rc + x + 1]! - luma[rc + x - 1]!) * 0.5) * mgx + ((luma[rp + x]! - luma[rm + x]!) * 0.5) * mgy) / dirMag : 0;
+      const fineSq = (rawProj > 0 ? rawProj * rawProj : 0) * coh * coh;
+      const unclipped = luma[i]! > 5 && luma[i]! < 248 && luma[rc + x - 1]! < 248 && luma[rc + x + 1]! < 248 && luma[rm + x]! < 248 && luma[rp + x]! < 248;
+      const mag = Math.sqrt(mvSq > noiseFloorSq ? mvSq - noiseFloorSq : 0);
+      const cell = gyCell * S + Math.min(S - 1, Math.floor((x * S) / width));
+      if (unclipped && fineSq > noiseFloorSq && coh >= 0.42) { cFine[cell]! += fineSq; cCoarse[cell]! += (gx2[i]! * gx2[i]! + gy2[i]! * gy2[i]!) * coh * coh; }
+      cEdge[cell]! += mag; cGradN[cell]! += 1;
+      if (mag > 4 && coh >= 0.8) {
+        let ang = Math.atan2(mgy, mgx); if (ang < 0) ang += Math.PI;
+        const wt = mag * mag * (coh - 0.74);
+        tiltHist[clamp(Math.floor(((((ang * 180) / Math.PI + 45) % 90) - 45) + 45), 0, 89)]! += wt;
+        tiltW += wt;
       }
     }
   }
 
-  let maxCellEdge = 1e-6;
-  for (let i = 0; i < SIMILAR_GRID_LEN; i++) {
-    if (cellGradSamples[i] > 0) {
-      cellFineEnergy[i] /= cellGradSamples[i];
-      cellCoarseEnergy[i] /= cellGradSamples[i];
-      cellEdgeMag[i] /= cellGradSamples[i];
-      if (cellEdgeMag[i] > maxCellEdge) maxCellEdge = cellEdgeMag[i];
-    }
-  }
+  let maxEdge = 1e-6;
+  for (let i = 0; i < L; i++) if (cGradN[i]! > 0) { cFine[i]! /= cGradN[i]!; cCoarse[i]! /= cGradN[i]!; cEdge[i]! /= cGradN[i]!; maxEdge = Math.max(maxEdge, cEdge[i]!); }
 
-  // 3. Border-prototype + local-structure subject saliency on 24x24 (no face model).
-  const borderEdgePrototypes: Array<[number, number, number]> = [];
-  const edgeLists: number[][] = [[], [], [], []]; // top, right, bottom, left
-  for (let i = 0; i < SIMILAR_GRID_SIDE; i++) {
-    edgeLists[0]!.push(i);
-    edgeLists[1]!.push(i * SIMILAR_GRID_SIDE + (SIMILAR_GRID_SIDE - 1));
-    edgeLists[2]!.push((SIMILAR_GRID_SIDE - 1) * SIMILAR_GRID_SIDE + i);
-    edgeLists[3]!.push(i * SIMILAR_GRID_SIDE);
-  }
-  for (const indices of edgeLists) {
-    borderEdgePrototypes.push([
-      medianOf(indices.map(i => cellY[i]!)),
-      medianOf(indices.map(i => cellA[i]!)),
-      medianOf(indices.map(i => cellB[i]!)),
-    ]);
-  }
-
-  const borderDist = new Float32Array(SIMILAR_GRID_LEN);
-  let maxBorderDist = 1e-6;
-  for (let i = 0; i < SIMILAR_GRID_LEN; i++) {
+  // Subject saliency & scale-invariant subject sharpness.
+  const sides = [Array.from({ length: S }, (_, i) => i), Array.from({ length: S }, (_, i) => i * S + S - 1), Array.from({ length: S }, (_, i) => (S - 1) * S + i), Array.from({ length: S }, (_, i) => i * S)];
+  const protos = sides.map(s => [median(s.map(i => cY[i]!)), median(s.map(i => cA[i]!)), median(s.map(i => cB[i]!))] as const);
+  const bDist = new Float32Array(L);
+  let maxBDist = 1e-6;
+  for (let i = 0; i < L; i++) {
     let best = Infinity;
-    for (const [py, pa, pb] of borderEdgePrototypes) {
-      const d = Math.hypot((cellY[i] - py) * 1.1, (cellA[i] - pa) * 1.6, (cellB[i] - pb) * 1.6);
-      if (d < best) best = d;
-    }
-    borderDist[i] = best;
-    if (best > maxBorderDist) maxBorderDist = best;
+    for (const [py, pa, pb] of protos) best = Math.min(best, Math.hypot((cY[i]! - py) * 1.1, (cA[i]! - pa) * 1.6, (cB[i]! - pb) * 1.6));
+    bDist[i] = best; maxBDist = Math.max(maxBDist, best);
   }
-
-  const rawSal = new Float32Array(SIMILAR_GRID_LEN);
-  for (let gy = 0; gy < SIMILAR_GRID_SIDE; gy++) {
-    const dy = (gy + 0.5) / SIMILAR_GRID_SIDE - 0.5;
-    for (let gx = 0; gx < SIMILAR_GRID_SIDE; gx++) {
-      const dx = (gx + 0.5) / SIMILAR_GRID_SIDE - 0.5;
-      const i = gy * SIMILAR_GRID_SIDE + gx;
-      const normDist = borderDist[i] / maxBorderDist;
-      const normEdge = Math.min(1, cellEdgeMag[i] / Math.max(4, maxCellEdge * 0.85));
-      const centerBias = 0.28 + 0.72 * Math.exp(-3.2 * (dx * dx + dy * dy));
-      rawSal[i] = (0.52 * normDist + 0.48 * normEdge) * centerBias;
-    }
+  const rawSal = new Float32Array(L);
+  for (let gy = 0; gy < S; gy++) for (let gx = 0, dy = (gy + 0.5) / S - 0.5; gx < S; gx++) {
+    const i = gy * S + gx, dx = (gx + 0.5) / S - 0.5;
+    rawSal[i] = (0.52 * (bDist[i]! / maxBDist) + 0.48 * Math.min(1, cEdge[i]! / Math.max(4, maxEdge * 0.85))) * (0.28 + 0.72 * Math.exp(-3.2 * (dx * dx + dy * dy)));
   }
-
-  const smoothSal = binomialSmooth(rawSal, SIMILAR_GRID_SIDE, SIMILAR_GRID_SIDE);
-  const sortedSal = [...smoothSal].sort((a, b) => a - b);
-  const salP60 = sortedSal[Math.floor(sortedSal.length * 0.6)] ?? 0.2;
-  const salMax = sortedSal[sortedSal.length - 1] ?? 1;
-  const salFloor = Math.max(0.14, salP60 * 0.85);
-  const salSpan = Math.max(0.08, salMax - salFloor);
-
-  const subjectMask = new Float32Array(SIMILAR_GRID_LEN);
-  let subjWeightSum = 0;
-  let subjXSum = 0;
-  let subjYSum = 0;
-  let subjHighSum = 0;
-  let subjLowSum = 0;
-  let subjLumaSum = 0;
-
-  for (let gy = 0; gy < SIMILAR_GRID_SIDE; gy++) {
-    for (let gx = 0; gx < SIMILAR_GRID_SIDE; gx++) {
-      const i = gy * SIMILAR_GRID_SIDE + gx;
-      const w = clamp((smoothSal[i] - salFloor) / salSpan, 0, 1);
-      subjectMask[i] = w;
-      if (w > 0.05) {
-        subjWeightSum += w;
-        subjXSum += w * ((gx + 0.5) / SIMILAR_GRID_SIDE);
-        subjYSum += w * ((gy + 0.5) / SIMILAR_GRID_SIDE);
-        subjHighSum += w * cellHigh[i];
-        subjLowSum += w * cellLow[i];
-        subjLumaSum += w * cellY[i];
-      }
+  const smoothSal = smooth(rawSal, S, S, 1), sortedSal = [...smoothSal].sort((a, b) => a - b);
+  const salFloor = Math.max(0.14, (sortedSal[Math.floor(L * 0.6)] ?? 0.2) * 0.85), salSpan = Math.max(0.08, (sortedSal[L - 1] ?? 1) - salFloor);
+  const mask = new Float32Array(L);
+  let sW = 0, sX = 0, sY = 0, sHi = 0, sLo = 0, sLuma = 0;
+  const fillMask = (fallback: boolean) => {
+    sW = sX = sY = sHi = sLo = sLuma = 0;
+    for (let gy = 0; gy < S; gy++) for (let gx = 0; gx < S; gx++) {
+      const i = gy * S + gx, dx = (gx + 0.5) / S - 0.5, dy = (gy + 0.5) / S - 0.5;
+      const w = fallback ? Math.exp(-6 * (dx * dx + dy * dy)) : clamp((smoothSal[i]! - salFloor) / salSpan, 0, 1);
+      mask[i] = w;
+      if (fallback || w > 0.05) { sW += w; sX += w * ((gx + 0.5) / S); sY += w * ((gy + 0.5) / S); sHi += w * cHi[i]!; sLo += w * cLo[i]!; sLuma += w * cY[i]!; }
     }
-  }
-
-  if (subjWeightSum < 4) {
-    subjWeightSum = 0;
-    subjXSum = 0;
-    subjYSum = 0;
-    subjHighSum = 0;
-    subjLowSum = 0;
-    subjLumaSum = 0;
-    for (let gy = 0; gy < SIMILAR_GRID_SIDE; gy++) {
-      const dy = (gy + 0.5) / SIMILAR_GRID_SIDE - 0.5;
-      for (let gx = 0; gx < SIMILAR_GRID_SIDE; gx++) {
-        const dx = (gx + 0.5) / SIMILAR_GRID_SIDE - 0.5;
-        const i = gy * SIMILAR_GRID_SIDE + gx;
-        const w = Math.exp(-6 * (dx * dx + dy * dy));
-        subjectMask[i] = w;
-        subjWeightSum += w;
-        subjXSum += w * ((gx + 0.5) / SIMILAR_GRID_SIDE);
-        subjYSum += w * ((gy + 0.5) / SIMILAR_GRID_SIDE);
-        subjHighSum += w * cellHigh[i];
-        subjLowSum += w * cellLow[i];
-        subjLumaSum += w * cellY[i];
-      }
-    }
-  }
-
-  const subjectX = clamp(subjXSum / subjWeightSum, 0.05, 0.95);
-  const subjectY = clamp(subjYSum / subjWeightSum, 0.05, 0.95);
-  const subjectArea = clamp(subjWeightSum / SIMILAR_GRID_LEN, 0, 1);
-  const subjectHighlightsClipped = subjHighSum / subjWeightSum;
-  const subjectShadowsClipped = subjLowSum / subjWeightSum;
-  const subjectLumaMean = subjLumaSum / subjWeightSum;
-
-  // 4. Subject-weighted sharpness: scale-ratio coherent edge steepness.
-  // Comparing fine coherent gradients against coarse blurred gradients over the exact
-  // same subject pixels cancels brightness/exposure scaling identically, while noise-floor
-  // subtraction and 3x3 vector coherence prevent sensor noise from imitating sharpness.
-  let subjFine = 0;
-  let subjCoarse = 0;
-  let subjSharpWeight = 0;
-  let globFine = 0;
-  let globCoarse = 0;
-  let globWeight = 0;
-
-  for (let gy = 1; gy < SIMILAR_GRID_SIDE - 1; gy++) {
-    for (let gx = 1; gx < SIMILAR_GRID_SIDE - 1; gx++) {
-      const i = gy * SIMILAR_GRID_SIDE + gx;
-      const fine = cellFineEnergy[i];
-      const coarse = cellCoarseEnergy[i];
-      const sw = subjectMask[i];
-      if (sw > 0.05) {
-        const detailBoost = 0.35 + 0.65 * Math.min(1, cellEdgeMag[i] / Math.max(3, maxCellEdge * 0.65));
-        const w = sw * detailBoost;
-        subjFine += w * fine;
-        subjCoarse += w * coarse;
-        subjSharpWeight += w;
-      }
-      globFine += fine;
-      globCoarse += coarse;
-      globWeight += 1;
-    }
-  }
-
-  const computeSharpnessScore = (fineSum: number, coarseSum: number, wSum: number): number => {
-    if (wSum <= 0) return 0;
-    // Pure scale-invariant ratio of unsmoothed coherent edge slope to smoothed coarse edge slope:
-    // brightness/exposure scaling cancels identically while even mild defocus blur lowers the ratio.
-    return Math.sqrt((fineSum / wSum) / (coarseSum / wSum + 0.02));
   };
+  fillMask(false); if (sW < 4) fillMask(true);
 
-  const subjectSharpness = computeSharpnessScore(subjFine, subjCoarse, subjSharpWeight);
-  const globalSharpness = computeSharpnessScore(globFine, globCoarse, globWeight);
-
-  // 5. Border cut-off measurement.
-  // Detects when a salient, in-focus subject (hair, fur, contour) or a smooth subject on a clean
-  // surround (studio/portrait backdrop) crosses a frame edge, while staying quiet on full-bleed
-  // scenery and outdoor horizons.
-  const allBorderIndices: number[] = [];
-  for (let x = 0; x < SIMILAR_GRID_SIDE; x++) {
-    allBorderIndices.push(x, (SIMILAR_GRID_SIDE - 1) * SIMILAR_GRID_SIDE + x);
+  let sf = 0, sc = 0, swSum = 0;
+  for (let gy = 1; gy < S - 1; gy++) for (let gx = 1; gx < S - 1; gx++) {
+    const i = gy * S + gx, sw = mask[i]!;
+    if (sw > 0.05) { const w = sw * (0.35 + 0.65 * Math.min(1, cEdge[i]! / Math.max(3, maxEdge * 0.65))); sf += w * cFine[i]!; sc += w * cCoarse[i]!; swSum += w; }
   }
-  for (let y = 1; y < SIMILAR_GRID_SIDE - 1; y++) {
-    allBorderIndices.push(y * SIMILAR_GRID_SIDE, y * SIMILAR_GRID_SIDE + (SIMILAR_GRID_SIDE - 1));
-  }
-  const interiorEdges: number[] = [];
-  const interiorFine: number[] = [];
-  for (let gy = 2; gy < SIMILAR_GRID_SIDE - 2; gy++) {
-    for (let gx = 2; gx < SIMILAR_GRID_SIDE - 2; gx++) {
-      const i = gy * SIMILAR_GRID_SIDE + gx;
-      interiorEdges.push(cellEdgeMag[i]!);
-      interiorFine.push(cellFineEnergy[i]!);
-    }
-  }
-  interiorEdges.sort((a, b) => a - b);
-  interiorFine.sort((a, b) => a - b);
-  const subjectEdgeRef = Math.max(4, interiorEdges[Math.floor(interiorEdges.length * 0.90)] ?? maxCellEdge * 0.6);
-  const subjectFineRef = Math.max(10, interiorFine[Math.floor(interiorFine.length * 0.90)] ?? 14);
+  const subjectSharpness = swSum > 0 ? Math.sqrt((sf / swSum) / (sc / swSum + 0.02)) : 0;
 
-  const quietBorder = [...allBorderIndices]
-    .sort((a, b) => cellEdgeMag[a]! - cellEdgeMag[b]!)
-    .slice(0, Math.max(12, Math.floor(allBorderIndices.length * 0.35)));
-  const bgY = medianOf(quietBorder.map(i => cellY[i]!));
-  const bgA = medianOf(quietBorder.map(i => cellA[i]!));
-  const bgB = medianOf(quietBorder.map(i => cellB[i]!));
-  const quietBorderEdge = medianOf(quietBorder.map(i => cellEdgeMag[i]!)) / subjectEdgeRef;
-  const invContrast = 1 / Math.max(0.18, lumaContrast);
-  const colorDist = (y1: number, a1: number, b1: number, y2: number, a2: number, b2: number) =>
-    Math.hypot((y1 - y2) * invContrast * 0.55, (a1 - a2) * 1.6, (b1 - b2) * 1.6);
-  const quietDists = quietBorder.map(i => colorDist(cellY[i]!, cellA[i]!, cellB[i]!, bgY, bgA, bgB));
-  const quietColorSpread = medianOf(quietDists);
-  // Plain surround (studio backdrop / clean wall) lets smooth, low-texture subjects (e.g. a matte mug)
-  // register when sliced at the edge without causing sky-vs-ocean horizons to false-fire.
-  const plainSurround = quietBorderEdge < 0.14 && quietColorSpread < 0.18;
-  const surroundFactor = clamp(1 - (quietBorderEdge - 0.18) / 0.35, 0, 1);
+  // Border cut-off & horizon tilt.
+  const allBorder = [...sides[0]!, ...sides[2]!, ...sides[3]!.slice(1, -1), ...sides[1]!.slice(1, -1)];
+  const intEdge: number[] = [], intFine: number[] = [];
+  for (let gy = 2; gy < S - 2; gy++) for (let gx = 2; gx < S - 2; gx++) { intEdge.push(cEdge[gy * S + gx]!); intFine.push(cFine[gy * S + gx]!); }
+  intEdge.sort((a, b) => a - b); intFine.sort((a, b) => a - b);
+  const edgeRef = Math.max(4, intEdge[Math.floor(intEdge.length * 0.9)] ?? maxEdge * 0.6), fineRef = Math.max(10, intFine[Math.floor(intFine.length * 0.9)] ?? 14);
+  const quiet = [...allBorder].sort((a, b) => cEdge[a]! - cEdge[b]!).slice(0, Math.max(12, Math.floor(allBorder.length * 0.35)));
+  const bgY = median(quiet.map(i => cY[i]!)), bgA = median(quiet.map(i => cA[i]!)), bgB = median(quiet.map(i => cB[i]!));
+  const quietEdge = median(quiet.map(i => cEdge[i]!)) / edgeRef, invC = 1 / Math.max(0.18, lumaContrast);
+  const cDist = (y1: number, a1: number, b1: number, y2: number, a2: number, b2: number) => Math.hypot((y1 - y2) * invC * 0.55, (a1 - a2) * 1.6, (b1 - b2) * 1.6);
+  const plainSurround = quietEdge < 0.14 && median(quiet.map(i => cDist(cY[i]!, cA[i]!, cB[i]!, bgY, bgA, bgB))) < 0.18;
+  const surroundFactor = clamp(1 - (quietEdge - 0.18) / 0.35, 0, 1);
 
-  const measureBorderEdge = (
-    edgeCells: readonly number[],
-    innerCells: readonly number[],
-    inner2Cells: readonly number[],
-  ): number => {
+  const sideInward = [S, -1, -S, 1] as const;
+  const cuts = sides.map((edge, sIdx) => {
     if (surroundFactor <= 0.05) return 0;
-    const n = edgeCells.length;
-    let contact = 0;
-    let runLen = 0;
-    let maxRun = 0;
-    for (let k = 1; k < n - 1; k++) {
-      const eIdx = edgeCells[k]!;
-      const inIdx = innerCells[k]!;
-      const in2Idx = inner2Cells[k]!;
-
-      const eEdge = cellEdgeMag[eIdx]! / subjectEdgeRef;
-      const inEdge = cellEdgeMag[inIdx]! / subjectEdgeRef;
-      const eFine = Math.sqrt(cellFineEnergy[eIdx]! / subjectFineRef);
-      const inFine = Math.sqrt(cellFineEnergy[inIdx]! / subjectFineRef);
-      const edgeStrength = Math.min(1, 0.65 * eEdge + 0.35 * inEdge);
-      const fineStrength = Math.min(1, 0.65 * eFine + 0.35 * inFine);
-
-      const dBg = colorDist(cellY[eIdx]!, cellA[eIdx]!, cellB[eIdx]!, bgY, bgA, bgB);
-      const dInner = colorDist(cellY[eIdx]!, cellA[eIdx]!, cellB[eIdx]!, cellY[inIdx]!, cellA[inIdx]!, cellB[inIdx]!);
-      const innerSal = Math.max(subjectMask[inIdx]!, subjectMask[in2Idx]! * 0.85);
-
-      // Signal A: In-focus detailed subject texture (hair, fur, clothing, face) slicing right across the border.
-      const sharpCrossing = eEdge > 0.52 && fineStrength > 0.64 && (innerSal > 0.24 || (plainSurround && dBg > 0.26));
-      // Signal B: Smooth solid subject on a genuinely uniform backdrop intruding across the border.
-      const toneCrossing = plainSurround && dBg > 0.30 && dInner < 0.24 && (innerSal > 0.22 || edgeStrength > 0.30);
-
-      if (sharpCrossing || toneCrossing) {
-        runLen += 1;
-        if (runLen > maxRun) maxRun = runLen;
-        contact += sharpCrossing
-          ? Math.max(0.65, edgeStrength, fineStrength)
-          : Math.max(0.55, Math.min(1, dBg * 0.85), innerSal);
-      } else {
-        runLen = 0;
-      }
+    const step = sideInward[sIdx]!;
+    let contact = 0, run = 0, maxRun = 0;
+    for (let k = 1; k < S - 1; k++) {
+      const e = edge[k]!, in1 = e + step, in2 = in1 + step, eEdge = cEdge[e]! / edgeRef;
+      const edgeStr = Math.min(1, 0.65 * eEdge + 0.35 * (cEdge[in1]! / edgeRef)), fineStr = Math.min(1, 0.65 * Math.sqrt(cFine[e]! / fineRef) + 0.35 * Math.sqrt(cFine[in1]! / fineRef));
+      const dBg = cDist(cY[e]!, cA[e]!, cB[e]!, bgY, bgA, bgB), dIn = cDist(cY[e]!, cA[e]!, cB[e]!, cY[in1]!, cA[in1]!, cB[in1]!);
+      const inSal = Math.max(mask[in1]!, mask[in2]! * 0.85);
+      const sharpHit = eEdge > 0.52 && fineStr > 0.64 && (inSal > 0.24 || (plainSurround && dBg > 0.26));
+      const toneHit = plainSurround && dBg > 0.3 && dIn < 0.24 && (inSal > 0.22 || edgeStr > 0.3);
+      if (sharpHit || toneHit) { maxRun = Math.max(maxRun, ++run); contact += sharpHit ? Math.max(0.65, edgeStr, fineStr) : Math.max(0.55, Math.min(1, dBg * 0.85), inSal); } else run = 0;
     }
-    if (maxRun < 2) return 0;
-    return clamp((contact / Math.max(1, (n - 2) * 0.32)) * surroundFactor, 0, 1);
-  };
+    return maxRun < 2 ? 0 : clamp((contact / Math.max(1, (S - 2) * 0.32)) * surroundFactor, 0, 1);
+  });
+  const openSurround = clamp(1 - ([cuts[0]!, cuts[1]!, cuts[3]!].sort((a, b) => a - b)[0]! - 0.14) / 0.28, 0, 1);
+  const wEdges = [1.2 * cuts[0]!, 1.1 * cuts[1]!, 1.1 * cuts[3]!, 0.2 * cuts[2]!].sort((a, b) => b - a);
+  const borderCutScore = clamp((0.78 * wEdges[0]! + 0.22 * wEdges[1]!) * openSurround, 0, 1);
 
-  const topEdge = Array.from({ length: SIMILAR_GRID_SIDE }, (_, x) => x);
-  const topInner = Array.from({ length: SIMILAR_GRID_SIDE }, (_, x) => SIMILAR_GRID_SIDE + x);
-  const topInner2 = Array.from({ length: SIMILAR_GRID_SIDE }, (_, x) => 2 * SIMILAR_GRID_SIDE + x);
-
-  const bottomEdge = Array.from({ length: SIMILAR_GRID_SIDE }, (_, x) => (SIMILAR_GRID_SIDE - 1) * SIMILAR_GRID_SIDE + x);
-  const bottomInner = Array.from({ length: SIMILAR_GRID_SIDE }, (_, x) => (SIMILAR_GRID_SIDE - 2) * SIMILAR_GRID_SIDE + x);
-  const bottomInner2 = Array.from({ length: SIMILAR_GRID_SIDE }, (_, x) => (SIMILAR_GRID_SIDE - 3) * SIMILAR_GRID_SIDE + x);
-
-  const leftEdge = Array.from({ length: SIMILAR_GRID_SIDE }, (_, y) => y * SIMILAR_GRID_SIDE);
-  const leftInner = Array.from({ length: SIMILAR_GRID_SIDE }, (_, y) => y * SIMILAR_GRID_SIDE + 1);
-  const leftInner2 = Array.from({ length: SIMILAR_GRID_SIDE }, (_, y) => y * SIMILAR_GRID_SIDE + 2);
-
-  const rightEdge = Array.from({ length: SIMILAR_GRID_SIDE }, (_, y) => y * SIMILAR_GRID_SIDE + (SIMILAR_GRID_SIDE - 1));
-  const rightInner = Array.from({ length: SIMILAR_GRID_SIDE }, (_, y) => y * SIMILAR_GRID_SIDE + (SIMILAR_GRID_SIDE - 2));
-  const rightInner2 = Array.from({ length: SIMILAR_GRID_SIDE }, (_, y) => y * SIMILAR_GRID_SIDE + (SIMILAR_GRID_SIDE - 3));
-
-  const cutTop = measureBorderEdge(topEdge, topInner, topInner2);
-  const cutRight = measureBorderEdge(rightEdge, rightInner, rightInner2);
-  const cutBottom = measureBorderEdge(bottomEdge, bottomInner, bottomInner2);
-  const cutLeft = measureBorderEdge(leftEdge, leftInner, leftInner2);
-
-  // Full-bleed scenery touches all three upper/side borders; a genuine subject cut-off leaves
-  // at least one quiet border among top/left/right (bottom is weighted lightly because portraits
-  // and standing subjects naturally meet the bottom frame edge).
-  const upperSidesAsc = [cutTop, cutRight, cutLeft].sort((a, b) => a - b);
-  const openSurroundFactor = clamp(1 - (upperSidesAsc[0]! - 0.14) / 0.28, 0, 1);
-  const weightedEdges = [1.20 * cutTop, 1.10 * cutRight, 1.10 * cutLeft, 0.20 * cutBottom].sort((a, b) => b - a);
-  const borderCutScore = clamp((0.78 * weightedEdges[0]! + 0.22 * weightedEdges[1]!) * openSurroundFactor, 0, 1);
-
-  // 6. Confident horizon / vertical tilt estimation.
-  // Smooth the high-coherence mod-90 orientation histogram with a 5-tap binomial kernel to merge
-  // +-1.5 deg Sobel quantization, then measure the peak's prominence against off-peak angles.
-  let tiltDegrees = 0;
-  let tiltConfidence = 0;
-  if (totalTiltWeight > 120) {
-    const smoothTilt = new Float64Array(90);
-    for (let i = 0; i < 90; i++) {
-      smoothTilt[i] = (
-        tiltHist[(i + 88) % 90]!
-        + 4 * tiltHist[(i + 89) % 90]!
-        + 6 * tiltHist[i]!
-        + 4 * tiltHist[(i + 1) % 90]!
-        + tiltHist[(i + 2) % 90]!
-      ) / 16;
-    }
-    let bestBin = 45;
-    let bestVal = 0;
-    for (let i = 25; i <= 65; i++) {
-      if (smoothTilt[i]! > bestVal) {
-        bestVal = smoothTilt[i]!;
-        bestBin = i;
-      }
-    }
-    const offPeakBins: number[] = [];
-    let peakBandMass = 0;
-    for (let i = 0; i < 90; i++) {
-      const dist = Math.min(Math.abs(i - bestBin), 90 - Math.abs(i - bestBin));
-      if (dist <= 4) peakBandMass += tiltHist[i]!;
-      else if (dist >= 10) offPeakBins.push(smoothTilt[i]!);
-    }
-    const offPeakMedian = medianOf(offPeakBins);
-    const offPeakMean = offPeakBins.length > 0
-      ? offPeakBins.reduce((s, v) => s + v, 0) / offPeakBins.length
-      : totalTiltWeight / 90;
-    const baseline = Math.max(1e-6, 0.5 * offPeakMedian + 0.5 * offPeakMean);
-    const peakFraction = peakBandMass / Math.max(1e-6, totalTiltWeight);
-    const ratio = bestVal / baseline;
-    const ratioConf = clamp((ratio - 2.4) / 5.0, 0, 1);
-    const massConf = clamp((peakFraction - 0.11) / 0.22, 0, 1);
-    tiltConfidence = Math.min(ratioConf, massConf);
-    if (tiltConfidence >= 0.30) {
-      const leftVal = smoothTilt[(bestBin + 89) % 90]!;
-      const rightVal = smoothTilt[(bestBin + 1) % 90]!;
-      const denom = leftVal - 2 * bestVal + rightVal;
-      const offset = Math.abs(denom) > 1e-6 ? clamp(0.5 * (leftVal - rightVal) / denom, -0.5, 0.5) : 0;
-      tiltDegrees = clamp(bestBin + offset + 0.5 - 45, -20, 20);
+  let tiltDegrees = 0, tiltConfidence = 0;
+  if (tiltW > 120) {
+    const sm = Array.from({ length: 90 }, (_, i) => (tiltHist[(i + 88) % 90]! + 4 * tiltHist[(i + 89) % 90]! + 6 * tiltHist[i]! + 4 * tiltHist[(i + 1) % 90]! + tiltHist[(i + 2) % 90]!) / 16);
+    let bestBin = 45, bestVal = 0;
+    for (let i = 25; i <= 65; i++) if (sm[i]! > bestVal) { bestVal = sm[i]!; bestBin = i; }
+    const offBins: number[] = [];
+    let peakMass = 0;
+    for (let i = 0; i < 90; i++) { const d = Math.min(Math.abs(i - bestBin), 90 - Math.abs(i - bestBin)); if (d <= 4) peakMass += tiltHist[i]!; else if (d >= 10) offBins.push(sm[i]!); }
+    const base = Math.max(1e-6, 0.5 * median(offBins) + 0.5 * (offBins.length ? offBins.reduce((s, v) => s + v, 0) / offBins.length : tiltW / 90));
+    tiltConfidence = Math.min(clamp((bestVal / base - 2.4) / 5, 0, 1), clamp((peakMass / Math.max(1e-6, tiltW) - 0.11) / 0.22, 0, 1));
+    if (tiltConfidence >= 0.3) {
+      const lv = sm[(bestBin + 89) % 90]!, rv = sm[(bestBin + 1) % 90]!, den = lv - 2 * bestVal + rv;
+      tiltDegrees = clamp(bestBin + (Math.abs(den) > 1e-6 ? clamp(0.5 * (lv - rv) / den, -0.5, 0.5) : 0) + 0.5 - 45, -20, 20);
     }
   }
 
-  // 7. Pack compact quantized fingerprint arrays.
-  const lumaGrid = new Array<number>(SIMILAR_GRID_LEN);
-  const chromaA = new Array<number>(SIMILAR_GRID_LEN);
-  const chromaB = new Array<number>(SIMILAR_GRID_LEN);
-  const edgeGrid = new Array<number>(SIMILAR_GRID_LEN);
-  const fgWeight = new Array<number>(SIMILAR_GRID_LEN);
-  const invStdY = stdY > 0.02 ? 1 / stdY : 0;
-
-  for (let i = 0; i < SIMILAR_GRID_LEN; i++) {
-    lumaGrid[i] = quantizeSigned((cellY[i] - lumaMean) * invStdY, 32);
-    chromaA[i] = quantizeSigned(cellA[i], 100);
-    chromaB[i] = quantizeSigned(cellB[i], 100);
-    edgeGrid[i] = clamp(Math.round((cellEdgeMag[i] / Math.max(4, maxCellEdge)) * 255), 0, 255);
-    const active = Math.max(borderDist[i] / maxBorderDist, Math.min(1, cellEdgeMag[i] / Math.max(4, maxCellEdge * 0.8)));
-    fgWeight[i] = clamp(Math.round(32 + 223 * active), 32, 255);
+  const invStdY = stdY > 0.02 ? 1 / stdY : 0, r3 = (v: number) => Math.round(v * 1000) / 1000;
+  const lumaGrid = new Array<number>(L), chromaA = new Array<number>(L), chromaB = new Array<number>(L), edgeGrid = new Array<number>(L), fgWeight = new Array<number>(L);
+  for (let i = 0; i < L; i++) {
+    lumaGrid[i] = quant((cY[i]! - lumaMean) * invStdY, 32);
+    chromaA[i] = quant(cA[i]!, 100);
+    chromaB[i] = quant(cB[i]!, 100);
+    edgeGrid[i] = clamp(Math.round((cEdge[i]! / Math.max(4, maxEdge)) * 255), 0, 255);
+    fgWeight[i] = clamp(Math.round(32 + 223 * Math.max(bDist[i]! / maxBDist, Math.min(1, cEdge[i]! / Math.max(4, maxEdge * 0.8)))), 32, 255);
   }
-
-  let hogNorm = 0;
-  for (let i = 0; i < SIMILAR_HOG_LEN; i++) hogNorm += hog[i] * hog[i];
-  hogNorm = Math.sqrt(hogNorm) || 1;
-  const hogOut = new Array<number>(SIMILAR_HOG_LEN);
-  for (let i = 0; i < SIMILAR_HOG_LEN; i++) {
-    hogOut[i] = Math.round((hog[i] / hogNorm) * 1000) / 1000;
-  }
-
-  const safeHue = Math.max(1e-6, chromaWeightSum);
-  const colorSummary: number[] = [
-    Math.round(meanA * 1000) / 1000,
-    Math.round(meanB * 1000) / 1000,
-    Math.round(stdA * 1000) / 1000,
-    Math.round(stdB * 1000) / 1000,
-    Math.round(lumaMean * 1000) / 1000,
-    Math.round(stdY * 1000) / 1000,
-    ...Array.from(hueBins, v => Math.round((v / safeHue) * 1000) / 1000),
-  ];
-
   return {
-    version: SIMILAR_SHOT_FEATURE_VERSION,
-    aspectRatio: width / height,
-    lumaGrid,
-    chromaA,
-    chromaB,
-    edgeGrid,
-    fgWeight,
-    hog: hogOut,
-    colorSummary,
-    subjectX,
-    subjectY,
-    subjectArea,
-    subjectSharpness,
-    globalSharpness,
-    noise,
-    highlightsClipped: highCount / safeVisible,
-    subjectHighlightsClipped,
-    shadowsClipped: lowCount / safeVisible,
-    subjectShadowsClipped,
-    subjectLumaMean,
-    lumaMean,
-    lumaContrast,
-    borderCutScore,
-    borderEdges: [cutTop, cutRight, cutBottom, cutLeft],
-    tiltDegrees,
-    tiltConfidence,
+    version: SIMILAR_SHOT_FEATURE_VERSION, aspectRatio: width / height, lumaGrid, chromaA, chromaB, edgeGrid, fgWeight,
+    meanA: r3(meanA), meanB: r3(meanB), subjectX: clamp(sX / sW, 0.05, 0.95), subjectY: clamp(sY / sW, 0.05, 0.95),
+    subjectSharpness, noise, highlightsClipped: highN / safeVis, subjectHighlightsClipped: sHi / sW, shadowsClipped: lowN / safeVis,
+    subjectShadowsClipped: sLo / sW, subjectLumaMean: sLuma / sW, lumaContrast, borderCutScore, tiltDegrees, tiltConfidence,
   };
 }

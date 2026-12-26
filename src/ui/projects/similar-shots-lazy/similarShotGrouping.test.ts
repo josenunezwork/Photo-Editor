@@ -199,7 +199,6 @@ describe('similarShotGrouping', () => {
         id: 'stack:1',
         bestId: 'a1',
         bestReason: 'sharpest' as const,
-        cohesion: 0.94,
         shots: [
           { id: 'a1', score: 0.95, isBest: true, bestReason: 'sharpest' as const, runnerUpNote: null, shiftX: 0, shiftY: 0, subjectX: 0.5, subjectY: 0.5 },
           { id: 'a2', score: 0.72, isBest: false, bestReason: null, runnerUpNote: 'softer' as const, shiftX: 0, shiftY: 0, subjectX: 0.5, subjectY: 0.5 },
@@ -209,7 +208,6 @@ describe('similarShotGrouping', () => {
         id: 'stack:2',
         bestId: 'b1',
         bestReason: 'best-light' as const,
-        cohesion: 0.91,
         shots: [
           { id: 'b1', score: 0.92, isBest: true, bestReason: 'best-light' as const, runnerUpNote: null, shiftX: 0, shiftY: 0, subjectX: 0.5, subjectY: 0.5 },
           { id: 'b2', score: 0.80, isBest: false, bestReason: null, runnerUpNote: null, shiftX: 0, shiftY: 0, subjectX: 0.5, subjectY: 0.5 },
@@ -220,7 +218,6 @@ describe('similarShotGrouping', () => {
         id: 'stack:3',
         bestId: 'c1',
         bestReason: 'sharpest' as const,
-        cohesion: 0.93,
         shots: [
           { id: 'c1', score: 0.96, isBest: true, bestReason: 'sharpest' as const, runnerUpNote: null, shiftX: 0, shiftY: 0, subjectX: 0.5, subjectY: 0.5 },
           { id: 'c2', score: 0.70, isBest: false, bestReason: null, runnerUpNote: 'softer' as const, shiftX: 0, shiftY: 0, subjectX: 0.5, subjectY: 0.5 },
@@ -284,8 +281,8 @@ describe('similarShotGrouping', () => {
 
   it('keeps a real modest sharpness lead over sub-degree tilt jitter on narrow frames', () => {
     const base = extractSimilarShotFeature(makeScene({ bg: [180, 180, 180], fg: [60, 70, 90], accent: [230, 190, 90], shape: 'circle-bars' }));
-    const sharper = { ...base, subjectSharpness: 0.922, globalSharpness: 0.920, tiltDegrees: -1.66, tiltConfidence: 0.55 };
-    const softer = { ...base, subjectSharpness: 0.912, globalSharpness: 0.889, tiltDegrees: -1.37, tiltConfidence: 0.48 };
+    const sharper = { ...base, subjectSharpness: 0.922, tiltDegrees: -1.66, tiltConfidence: 0.55 };
+    const softer = { ...base, subjectSharpness: 0.912, tiltDegrees: -1.37, tiltConfidence: 0.48 };
     const ranked = rankStackShots([
       { id: 'soft', width: 450, height: 1800, feature: softer },
       { id: 'sharp', width: 450, height: 1800, feature: sharper },

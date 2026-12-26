@@ -22,7 +22,6 @@ export const SHARED_EDIT_SOURCE_PATHS = {
   'menu-rare-similar-shots': [
     'src/ui/projects/similar-shots-lazy/ProjectSimilarShotsGrid.tsx',
     'src/ui/projects/similar-shots-lazy/SimilarStackReview.tsx',
-    'src/ui/projects/similar-shots-lazy/similarShotCopy.ts',
     'src/ui/projects/similar-shots-lazy/similarShotFeatures.ts',
     'src/ui/projects/similar-shots-lazy/similarShotFlags.ts',
     'src/ui/projects/similar-shots-lazy/similarShotGrouping.ts',
