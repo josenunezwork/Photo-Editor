@@ -8,13 +8,13 @@ export const PASSPORT_COPY = {
   singleTab: 'Single photo',
   sheetTab: 'Print sheet',
   documentSection: 'Document',
-  framingSection: 'Framing and level',
+  framingSection: 'Framing',
   sheetSection: 'Print sheet',
   formatSection: 'File format',
   checksSection: 'Checks',
   widthMm: 'Width',
   heightMm: 'Height',
-  headMm: 'Head height',
+  headMm: 'Head',
   straighten: 'Straighten',
   zoom: 'Zoom',
   turn90: 'Turn 90°',
@@ -24,18 +24,22 @@ export const PASSPORT_COPY = {
   previewLabel: 'Passport photo preview',
   sheetPreviewLabel: 'Passport print sheet preview',
   preparingPreview: 'Preparing preview…',
-  detectingHead: 'Finding head outline on this device…',
-  dragLinesHint: 'Drag the two lines to check — placement is only a starting point.',
-  noSubjectHint: 'Could not find a head automatically — drag the lines into place.',
-  checkBeforePrint: 'Check the official rules before you print.',
+  detectingHead: 'Finding head outline…',
+  dragLinesHint: 'Drag lines or photo to adjust',
+  noSubjectHint: 'Drag the lines into place',
+  sheetPrintHint: 'In the print window, choose no margins and actual size.',
+  checkBeforePrint: 'Check before you print.',
+  customCheckBeforePrint: 'Check the size rules before you print.',
   prepareFailed: 'Could not prepare the passport photo. Try again.',
   sheetTooLarge: (paperName: string) => `Too large for ${paperName} — choose A4 or Letter, or pick a smaller size.`,
   savedSingle: (name: string) => `Saved ${name}`,
   savedSheet: (name: string) => `Saved print sheet ${name}`,
-  headReadout: (mm: number, min: number, max: number) => `Head ${mm.toFixed(1)} mm (allowed ${min.toString()}–${max.toString()} mm)`,
-  sheetSummary: (count: number, paperName: string, wMm: number, hMm: number, ppi: number) => {
+  headReadout: (mm: number, min: number, max: number) => `Head ${mm.toFixed(1)} mm (${min.toString()}–${max.toString()} mm)`,
+  sheetCountCaption: (count: number, wMm: number, hMm: number) => {
     const fmt = (v: number) => (Number.isInteger(v) ? v.toString() : v.toFixed(1));
-    return `${count.toString()} ${count === 1 ? 'photo' : 'photos'} on ${paperName} · ${fmt(wMm)} × ${fmt(hMm)} mm each · ${ppi.toString()} ppi`;
+    return `${count.toString()} ${count === 1 ? 'photo' : 'photos'}, ${fmt(wMm)} × ${fmt(hMm)} mm each`;
   },
+  sheetSummary: (count: number, paperName: string, ppi: number) =>
+    `${count.toString()} ${count === 1 ? 'photo' : 'photos'} · ${paperName} · ${ppi.toString()} ppi`,
   singleSummary: (wPx: number, hPx: number, ppi: number) => `${wPx.toString()} × ${hPx.toString()} px · ${ppi.toString()} ppi`,
 } as const;

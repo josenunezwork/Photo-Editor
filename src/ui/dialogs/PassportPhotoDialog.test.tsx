@@ -164,4 +164,22 @@ describe('PassportPhotoDialog', () => {
     expect((screen.getByRole('button', { name: 'Save Print Sheet' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Print…' }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it('resets Turn 90° along with framing adjustments when Reset is clicked', async () => {
+    const { user } = openPassportDialog();
+    const resetBtn = screen.getByRole('button', { name: 'Reset' }) as HTMLButtonElement;
+    expect(resetBtn.disabled).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: 'Turn 90°' }));
+    expect(resetBtn.disabled).toBe(false);
+
+    await user.click(resetBtn);
+    expect(resetBtn.disabled).toBe(true);
+
+    // Export job after Reset must report quarterTurns === 0.
+    await user.click(screen.getByRole('button', { name: 'Save Photo' }));
+    await waitFor(() => expect(encodePassportMock).toHaveBeenCalledTimes(1));
+    const job = (encodePassportMock.mock.calls[0] as unknown[])[1] as { quarterTurns: number };
+    expect(job.quarterTurns).toBe(0);
+  });
 });

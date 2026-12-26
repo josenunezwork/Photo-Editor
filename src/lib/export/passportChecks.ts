@@ -177,10 +177,13 @@ export function evaluatePassportChecks(input: PassportCheckInput): readonly Pass
       text: 'Chin sits too close to the bottom edge',
     });
   } else if (Math.abs(framing.headCenterFrac - 0.5) > 0.12) {
+    const canPanSideways = framing.panLimits.maxX - framing.panLimits.minX > 4;
     checks.push({
       id: 'head-size',
       status: 'warn',
-      text: 'Head sits off center — drag the photo sideways to center it',
+      text: canPanSideways
+        ? 'Head sits off center — drag the photo sideways to center it'
+        : 'Head sits off center',
     });
   } else {
     checks.push({
@@ -232,8 +235,9 @@ export function evaluatePassportChecks(input: PassportCheckInput): readonly Pass
     const bgStdL = Math.sqrt(Math.max(0, bgSumL2 / bgCount - bgMeanL * bgMeanL));
     const bgMeanChroma = bgSumChroma / bgCount;
     const bgMeanGrad = bgGradCount > 0 ? bgGradSum / bgGradCount : 0;
+    const unevenBackground = bgStdL > 16 || bgMeanGrad > 7.5;
 
-    if (bgStdL > 16 || bgMeanGrad > 7.5) {
+    if (unevenBackground) {
       checks.push({
         id: 'background',
         status: 'warn',
@@ -277,7 +281,9 @@ export function evaluatePassportChecks(input: PassportCheckInput): readonly Pass
       });
     }
 
-    // 4. Shadow behind head check: compare a halo band just outside the head outline to the outer corners.
+    // 4. Shadow behind head check: compare each side's halo directly outside the head against the open wall
+    // further out on that same side, and skip when the outer background itself is patterned/uneven (e.g. foliage or scenery)
+    // so neither smooth wall falloff nor busy backgrounds trigger a false head-shadow warning.
     const haloDistMax = Math.max(4, Math.round(gridW * 0.11));
     const headStartY = Math.max(1, Math.floor(framing.topLineFrac * gridH));
     const headEndY = Math.min(bgLimitY - 1, Math.ceil(framing.chinLineFrac * gridH));
@@ -285,8 +291,14 @@ export function evaluatePassportChecks(input: PassportCheckInput): readonly Pass
     let haloLeftCount = 0;
     let haloRightSum = 0;
     let haloRightCount = 0;
-    let outerSum = 0;
-    let outerCount = 0;
+    let outerLeftSum = 0;
+    let outerLeftCount = 0;
+    let outerRightSum = 0;
+    let outerRightCount = 0;
+    let topLeftSum = 0;
+    let topLeftCount = 0;
+    let topRightSum = 0;
+    let topRightCount = 0;
 
     for (let y = headStartY; y <= headEndY; y += 1) {
       const row = y * gridW;
@@ -303,52 +315,70 @@ export function evaluatePassportChecks(input: PassportCheckInput): readonly Pass
       for (let x = 1; x < gridW - 1; x += 1) {
         const idx = row + x;
         if (gridAlpha[idx]! >= 32) continue;
+        const l = gridL[idx]!;
         const distLeft = subjLeft - x;
         const distRight = x - subjRight;
         if (distLeft >= 2 && distLeft <= haloDistMax) {
-          haloLeftSum += gridL[idx]!;
+          haloLeftSum += l;
           haloLeftCount += 1;
         } else if (distRight >= 2 && distRight <= haloDistMax) {
-          haloRightSum += gridL[idx]!;
+          haloRightSum += l;
           haloRightCount += 1;
-        } else if (distLeft > haloDistMax + 2 || distRight > haloDistMax + 2) {
-          outerSum += gridL[idx]!;
-          outerCount += 1;
+        } else if (distLeft > haloDistMax + 2) {
+          outerLeftSum += l;
+          outerLeftCount += 1;
+        } else if (distRight > haloDistMax + 2) {
+          outerRightSum += l;
+          outerRightCount += 1;
         }
       }
     }
 
-    // Also include top background corners in outer reference when sides are tight.
+    const headMidGridX = Math.round(framing.headCenterFrac * gridW);
     const topCornerEnd = Math.max(2, Math.floor(framing.topLineFrac * gridH) - 1);
     for (let y = 1; y < topCornerEnd; y += 1) {
       const row = y * gridW;
       for (let x = 1; x < gridW - 1; x += 1) {
         if (gridAlpha[row + x]! < 32) {
-          outerSum += gridL[row + x]!;
-          outerCount += 1;
+          const l = gridL[row + x]!;
+          if (x < headMidGridX) {
+            topLeftSum += l;
+            topLeftCount += 1;
+          } else {
+            topRightSum += l;
+            topRightCount += 1;
+          }
         }
       }
     }
 
-    const haloLeft = haloLeftCount >= 12 ? haloLeftSum / haloLeftCount : null;
-    const haloRight = haloRightCount >= 12 ? haloRightSum / haloRightCount : null;
-    const outerMean = outerCount >= 16 ? outerSum / outerCount : bgMeanL;
-    const darkDropLeft = haloLeft !== null ? outerMean - haloLeft : 0;
-    const darkDropRight = haloRight !== null ? outerMean - haloRight : 0;
-    const sideSplit = haloLeft !== null && haloRight !== null ? Math.abs(haloLeft - haloRight) : 0;
+    // Skip the shadow-behind-head check when the background is already strongly patterned or multi-toned
+    // (foliage, window frames, outdoor scenery) so only cast shadows on plain walls are flagged.
+    const busyBackground = bgMeanGrad > 7.5 || bgStdL > 22;
 
-    if (Math.max(darkDropLeft, darkDropRight) > 18 || sideSplit > 26) {
-      checks.push({
-        id: 'shadow',
-        status: 'warn',
-        text: 'A shadow falls behind the head',
-      });
-    } else {
-      checks.push({
-        id: 'shadow',
-        status: 'pass',
-        text: 'No strong shadow behind the head',
-      });
+    if (!busyBackground) {
+      const haloLeft = haloLeftCount >= 12 ? haloLeftSum / haloLeftCount : null;
+      const haloRight = haloRightCount >= 12 ? haloRightSum / haloRightCount : null;
+      const topLeft = topLeftCount >= 8 ? topLeftSum / topLeftCount : bgMeanL;
+      const topRight = topRightCount >= 8 ? topRightSum / topRightCount : bgMeanL;
+      const refLeft = outerLeftCount >= 12 ? Math.max(outerLeftSum / outerLeftCount, topLeft) : topLeft;
+      const refRight = outerRightCount >= 12 ? Math.max(outerRightSum / outerRightCount, topRight) : topRight;
+      const darkDropLeft = haloLeft !== null ? refLeft - haloLeft : 0;
+      const darkDropRight = haloRight !== null ? refRight - haloRight : 0;
+
+      if (Math.max(darkDropLeft, darkDropRight) > 22) {
+        checks.push({
+          id: 'shadow',
+          status: 'warn',
+          text: 'A shadow falls behind the head',
+        });
+      } else {
+        checks.push({
+          id: 'shadow',
+          status: 'pass',
+          text: 'No strong shadow behind the head',
+        });
+      }
     }
   }
 

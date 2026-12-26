@@ -27,10 +27,10 @@ interface PassportPhotoStageProps {
   readonly onNudgeLine: (line: 'top' | 'chin', deltaCropFrac: number) => void;
 }
 
-const STAGE_HEIGHT = 388;
+const STAGE_HEIGHT = 384;
 const FRAME_MAX_H = 316;
-const FRAME_MAX_W = 276;
-const SHEET_STAGE_W = 460;
+const FRAME_MAX_W = 248;
+const SHEET_STAGE_W = 448;
 const SHEET_STAGE_H = 340;
 const SHEET_PAD = 24;
 
@@ -282,117 +282,114 @@ export function PassportPhotoStage({
     frameW,
   );
 
-  // Keep both right-side drag pills separated cleanly even if the head sits very tight.
+  // Keep both right-side drag pills separated cleanly even on very tight or wide custom crops.
   const minPillGapPx = 28;
   let topPillY = clampedTopPx;
   let chinPillY = clampedChinPx;
   if (chinPillY - topPillY < minPillGapPx) {
     const mid = (topPillY + chinPillY) / 2;
-    topPillY = Math.max(12, mid - minPillGapPx / 2);
-    chinPillY = Math.min(frameH - 12, mid + minPillGapPx / 2);
+    topPillY = mid - minPillGapPx / 2;
+    chinPillY = mid + minPillGapPx / 2;
   }
 
-  const renderLine = (line: 'top' | 'chin', lineY: number, pillY: number, label: string, frac: number) => {
+  const renderFrameLine = (line: 'top' | 'chin', lineY: number) => {
     const active = draggingLine?.line === line || hoveredLine === line;
     const strokeColor = active ? 'var(--door)' : 'var(--canvas-ink)';
     return (
       <div
-        className="pointer-events-none absolute inset-x-0"
+        aria-hidden="true"
+        className="pointer-events-auto absolute inset-x-0 flex cursor-ns-resize items-center"
         data-passport-guide={line}
-        style={{ top: 0, height: frameH }}
+        onPointerCancel={(event) => endLineDrag(line, event)}
+        onPointerDown={(event) => startLineDrag(line, event)}
+        onPointerEnter={() => setHoveredLine(line)}
+        onPointerLeave={() => setHoveredLine((prev) => (prev === line ? null : prev))}
+        onPointerMove={(event) => moveLineDrag(line, event)}
+        onPointerUp={(event) => endLineDrag(line, event)}
+        style={{ top: lineY - 9, height: 18 }}
       >
-        {/* Full-width draggable soft guide line across the photo */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-auto absolute inset-x-0 flex cursor-ns-resize items-center"
-          onPointerCancel={(event) => endLineDrag(line, event)}
-          onPointerDown={(event) => startLineDrag(line, event)}
-          onPointerEnter={() => setHoveredLine(line)}
-          onPointerLeave={() => setHoveredLine((prev) => (prev === line ? null : prev))}
-          onPointerMove={(event) => moveLineDrag(line, event)}
-          onPointerUp={(event) => endLineDrag(line, event)}
-          style={{ top: lineY - 9, height: 18 }}
-        >
-          <span
-            className="block w-full transition-colors duration-[var(--motion-fast)]"
-            style={{
-              height: active ? 2 : 1.5,
-              backgroundColor: strokeColor,
-              boxShadow: '0 0 0 1px var(--canvas-ink-casing)',
-              opacity: active ? 1 : 0.92,
-            }}
-          />
-        </div>
-
-        {/* Connector stem + keyboard-focusable handle pill to the right of the photo so the face stays clear */}
-        <button
-          aria-label={`${label} guide line`}
-          aria-valuemax={98}
-          aria-valuemin={2}
-          aria-valuenow={Math.round(frac * 100)}
-          aria-valuetext={`${Math.round(frac * 100)}% from top`}
-          className="pointer-events-auto absolute flex cursor-ns-resize items-center gap-1 whitespace-nowrap rounded-mark border px-2 py-0.5 text-[11px] leading-4 transition-colors duration-[var(--motion-fast)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-ask"
-          data-passport-handle={line}
-          onKeyDown={(event) => handleLineKeyDown(line, event)}
-          onPointerCancel={(event) => endLineDrag(line, event)}
-          onPointerDown={(event) => startLineDrag(line, event)}
-          onPointerEnter={() => setHoveredLine(line)}
-          onPointerLeave={() => setHoveredLine((prev) => (prev === line ? null : prev))}
-          onPointerMove={(event) => moveLineDrag(line, event)}
-          onPointerUp={(event) => endLineDrag(line, event)}
-          role="slider"
+        <span
+          className="block w-full transition-colors duration-[var(--motion-fast)] motion-reduce:transition-none"
           style={{
-            left: frameW + 8,
-            top: pillY - 12,
-            backgroundColor: 'var(--bg-elevated)',
-            borderColor: active ? 'var(--door)' : 'var(--hairline-fine)',
-            color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
+            height: active ? 2 : 1.5,
+            backgroundColor: strokeColor,
+            boxShadow: '0 0 0 1px var(--canvas-ink-casing)',
+            opacity: active ? 1 : 0.92,
           }}
-          type="button"
-        >
-          <GripHorizontal aria-hidden size={11} style={{ color: active ? 'var(--door)' : 'var(--text-muted)' }} />
-          <span>{label}</span>
-        </button>
+        />
       </div>
+    );
+  };
+
+  const renderPill = (line: 'top' | 'chin', pillY: number, label: string, frac: number) => {
+    const active = draggingLine?.line === line || hoveredLine === line;
+    return (
+      <button
+        aria-label={`${label} guide line`}
+        aria-valuemax={98}
+        aria-valuemin={2}
+        aria-valuenow={Math.round(frac * 100)}
+        aria-valuetext={`${Math.round(frac * 100)}% from top`}
+        className="pointer-events-auto absolute left-0 flex cursor-ns-resize items-center gap-1 whitespace-nowrap rounded-mark border px-2 py-0.5 text-[11px] leading-4 transition-colors duration-[var(--motion-fast)] motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-ask"
+        data-passport-handle={line}
+        onKeyDown={(event) => handleLineKeyDown(line, event)}
+        onPointerCancel={(event) => endLineDrag(line, event)}
+        onPointerDown={(event) => startLineDrag(line, event)}
+        onPointerEnter={() => setHoveredLine(line)}
+        onPointerLeave={() => setHoveredLine((prev) => (prev === line ? null : prev))}
+        onPointerMove={(event) => moveLineDrag(line, event)}
+        onPointerUp={(event) => endLineDrag(line, event)}
+        role="slider"
+        style={{
+          top: pillY - 12,
+          backgroundColor: 'var(--bg-elevated)',
+          borderColor: active ? 'var(--door)' : 'var(--hairline-fine)',
+          color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
+        }}
+        type="button"
+      >
+        <GripHorizontal aria-hidden size={11} style={{ color: active ? 'var(--door)' : 'var(--text-muted)' }} />
+        <span>{label}</span>
+      </button>
     );
   };
 
   return (
     <div
       aria-label={COPY.previewLabel}
-      className="relative flex w-full items-center justify-start overflow-hidden rounded-floating bg-canvas pl-11 pr-4"
+      className="relative flex w-full items-center justify-center overflow-hidden rounded-floating bg-canvas px-3"
       data-passport-preview=""
       role="group"
       style={{ height: STAGE_HEIGHT }}
     >
-      <div className="relative shrink-0" style={{ width: frameW, height: frameH }}>
-        {/* Left-edge millimetre head-height bracket */}
+      {/* Left-edge millimetre head-height bracket */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none relative mr-1.5 w-8 shrink-0"
+        style={{ height: frameH }}
+      >
         <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -left-8 top-0 flex flex-col items-end"
-          style={{ height: frameH, width: 28 }}
+          className="absolute right-0 w-2 border-y border-l"
+          style={{
+            top: clampedTopPx,
+            height: Math.max(4, clampedChinPx - clampedTopPx),
+            borderColor: headInRange ? 'rgba(255,255,255,0.5)' : 'var(--door)',
+          }}
+        />
+        <span
+          className="numeric absolute right-3 -translate-y-1/2 whitespace-nowrap text-[10px] font-medium"
+          data-passport-head-mm={shownHeadMm.toFixed(1)}
+          style={{
+            top: (clampedTopPx + clampedChinPx) / 2,
+            color: headInRange ? 'var(--text-on-canvas)' : 'var(--door)',
+          }}
         >
-          <div
-            className="absolute right-0 w-2 border-y border-l"
-            style={{
-              top: clampedTopPx,
-              height: Math.max(4, clampedChinPx - clampedTopPx),
-              borderColor: headInRange ? 'rgba(255,255,255,0.5)' : 'var(--door)',
-            }}
-          />
-          <span
-            className="numeric absolute right-3 -translate-y-1/2 whitespace-nowrap text-[10px] font-medium"
-            data-passport-head-mm={shownHeadMm.toFixed(1)}
-            style={{
-              top: (clampedTopPx + clampedChinPx) / 2,
-              color: headInRange ? 'var(--text-on-canvas)' : 'var(--door)',
-            }}
-          >
-            {shownHeadMm.toFixed(1)}
-          </span>
-        </div>
+          {shownHeadMm.toFixed(1)}
+        </span>
+      </div>
 
-        {/* Clipped passport photo frame — white matte matches what export writes for transparent portraits */}
+      {/* Clipped passport photo frame — white matte matches what export writes for transparent portraits */}
+      <div className="relative shrink-0" style={{ width: frameW, height: frameH }}>
         <div
           className={`relative overflow-hidden bg-white shadow-floating ${panning ? 'cursor-grabbing' : 'cursor-grab'}`}
           data-passport-frame=""
@@ -429,9 +426,26 @@ export function PassportPhotoStage({
           />
         </div>
 
-        {/* Draggable top-of-head / hairline and chin guides */}
-        {renderLine('top', clampedTopPx, topPillY, rule.topLineLabel, shownTopFrac)}
-        {renderLine('chin', clampedChinPx, chinPillY, rule.chinLineLabel, shownChinFrac)}
+        {/* Full-width draggable soft guide lines across the photo */}
+        {renderFrameLine('top', clampedTopPx)}
+        {renderFrameLine('chin', clampedChinPx)}
+      </div>
+
+      {/* Right-side keyboard-focusable guide pills, sized to the active labels so the stage stays visually centered */}
+      <div className="relative ml-2 shrink-0" style={{ height: frameH }}>
+        <div aria-hidden="true" className="invisible pointer-events-none flex select-none flex-col gap-1">
+          {[rule.topLineLabel, rule.chinLineLabel].map((label) => (
+            <span
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-mark border px-2 py-0.5 text-[11px] leading-4"
+              key={label}
+            >
+              <GripHorizontal size={11} />
+              <span>{label}</span>
+            </span>
+          ))}
+        </div>
+        {renderPill('top', topPillY, rule.topLineLabel, shownTopFrac)}
+        {renderPill('chin', chinPillY, rule.chinLineLabel, shownChinFrac)}
       </div>
     </div>
   );

@@ -93,7 +93,7 @@ export const PASSPORT_RULES: Readonly<Record<Exclude<PassportCountryId, 'custom'
     backgroundRule: 'white-or-off-white',
     backgroundSummary: 'Plain white or off-white background',
     forbidsChanges: true,
-    noChangesNotice: 'United States rules forbid changing the photo with software, filters or AI. Only crop, straighten and size are offered here.',
+    noChangesNotice: 'US rules forbid altering the photo with software, filters or AI — only crop, level and size are offered.',
     sourceName: 'U.S. Department of State',
   },
   uk: {
@@ -113,7 +113,7 @@ export const PASSPORT_RULES: Readonly<Record<Exclude<PassportCountryId, 'custom'
     backgroundRule: 'plain-light',
     backgroundSummary: 'Plain light gray or cream background',
     forbidsChanges: true,
-    noChangesNotice: 'United Kingdom rules forbid retouching or replacing the background. Only crop, straighten and size are offered here.',
+    noChangesNotice: 'UK rules forbid retouching or replacing the background — only crop, level and size are offered.',
     sourceName: 'HM Passport Office',
   },
   ca: {
@@ -133,7 +133,7 @@ export const PASSPORT_RULES: Readonly<Record<Exclude<PassportCountryId, 'custom'
     backgroundRule: 'white-or-light',
     backgroundSummary: 'Plain white or light-colored background',
     forbidsChanges: true,
-    noChangesNotice: 'Canadian rules forbid altering the photo. Only crop, straighten and size are offered here.',
+    noChangesNotice: 'Canadian rules forbid altering the photo — only crop, level and size are offered.',
     sourceName: 'Government of Canada (IRCC)',
   },
   fr: {
@@ -153,7 +153,7 @@ export const PASSPORT_RULES: Readonly<Record<Exclude<PassportCountryId, 'custom'
     backgroundRule: 'no-white',
     backgroundSummary: 'Plain light gray or light blue — white is not allowed',
     forbidsChanges: true,
-    noChangesNotice: 'French rules forbid retouching or replacing the background. Only crop, straighten and size are offered here.',
+    noChangesNotice: 'French rules forbid retouching or replacing the background — only crop, level and size are offered.',
     sourceName: 'Service-Public.fr / ANTS',
   },
   'de-schengen': {
@@ -173,7 +173,7 @@ export const PASSPORT_RULES: Readonly<Record<Exclude<PassportCountryId, 'custom'
     backgroundRule: 'light-gray',
     backgroundSummary: 'Plain light gray background',
     forbidsChanges: true,
-    noChangesNotice: 'Biometric rules forbid retouching or replacing the background. Only crop, straighten and size are offered here.',
+    noChangesNotice: 'Biometric rules forbid retouching or replacing the background — only crop, level and size are offered.',
     sourceName: 'Bundesdruckerei / Schengen rules',
   },
 };
@@ -305,6 +305,8 @@ export interface PassportPanLimits {
 
 export interface PassportFramingResult {
   readonly crop: PassportCropRect;
+  /** Unpanned base top-left position for the current crop size, used to clamp live pan drags with zero dead zone. */
+  readonly baseCropOrigin: { readonly x: number; readonly y: number };
   /** Normalized top-of-head line inside the crop frame (0..1). */
   readonly topLineFrac: number;
   /** Normalized chin line inside the crop frame (0..1). */
@@ -319,55 +321,79 @@ export interface PassportFramingResult {
   readonly topMarginMm: number;
   /** Distance from chin line to bottom edge of photo, in mm. */
   readonly bottomMarginMm: number;
-  /** Largest axis-aligned crop box that fits strictly inside the rotated source photo. */
-  readonly safeBounds: PassportCropRect;
+  /** Usable zoom slider bounds around the auto-fit scale so every slider movement changes the crop. */
+  readonly minZoom: number;
+  readonly maxZoom: number;
   /** Valid pan offset range in upright pixels so dragging past edges never builds a dead zone. */
   readonly panLimits: PassportPanLimits;
 }
 
 /**
- * Largest axis-aligned bounding box centered inside a `photoWidth × photoHeight` rectangle rotated by `straightenDeg`
- * so the crop never exposes empty corners.
+ * Exact maximum crop height of aspect `aspect` (`width / height`) that fits inside a `photoWidth × photoHeight`
+ * photo rotated by `straightenDeg` without exposing empty corners. Uses the passport aspect rather than the source
+ * photo's aspect so tall or wide photos are never over-shrunk when straightened.
  */
-export function inscribedRotatedBounds(photoWidth: number, photoHeight: number, straightenDeg: number): PassportCropRect {
+export function maxRotatedCropHeight(
+  photoWidth: number,
+  photoHeight: number,
+  aspect: number,
+  straightenDeg: number,
+): number {
   const safeW = Math.max(1, photoWidth);
   const safeH = Math.max(1, photoHeight);
-  const rad = Math.abs((straightenDeg * Math.PI) / 180);
-  if (rad < 1e-6) {
-    return { x: 0, y: 0, width: safeW, height: safeH };
-  }
-  const sin = Math.sin(rad);
+  const rad = (straightenDeg * Math.PI) / 180;
   const cos = Math.cos(rad);
-  // Solve for scale factor `s` of an aspect-preserving inscribed rectangle inside the rotated image.
-  const longSide = Math.max(safeW, safeH);
-  const shortSide = Math.min(safeW, safeH);
-  let width: number;
-  let height: number;
-  if (shortSide <= 2 * sin * cos * longSide) {
-    const x = 0.5 * shortSide;
-    if (safeW >= safeH) {
-      width = x / sin;
-      height = x / cos;
-    } else {
-      width = x / cos;
-      height = x / sin;
-    }
-  } else {
-    const cos2 = cos * cos - sin * sin;
-    width = (safeW * cos - safeH * sin) / cos2;
-    height = (safeH * cos - safeW * sin) / cos2;
-  }
-  const clampedW = Math.max(1, Math.min(safeW, width));
-  const clampedH = Math.max(1, Math.min(safeH, height));
+  const absSin = Math.abs(Math.sin(rad));
+  return Math.max(1, Math.min(
+    safeW / (aspect * cos + absSin),
+    safeH / (aspect * absSin + cos),
+  ));
+}
+
+/**
+ * Clamps an axis-aligned `cropW × cropH` rectangle's top-left `(x, y)` so all four of its corners stay strictly
+ * inside the `photoWidth × photoHeight` source photo rotated by `straightenDeg`.
+ */
+export function clampCropOriginInsideRotatedPhoto(
+  x: number,
+  y: number,
+  cropW: number,
+  cropH: number,
+  photoWidth: number,
+  photoHeight: number,
+  straightenDeg: number,
+): { readonly x: number; readonly y: number; readonly slackU: number; readonly slackV: number } {
+  const safeW = Math.max(1, photoWidth);
+  const safeH = Math.max(1, photoHeight);
+  const rad = (straightenDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const absSin = Math.abs(sin);
+
+  // Project crop center offset into the unrotated source frame where the valid region is an exact rectangle.
+  const slackU = Math.max(0, safeW * 0.5 - (cropW * cos + cropH * absSin) * 0.5);
+  const slackV = Math.max(0, safeH * 0.5 - (cropW * absSin + cropH * cos) * 0.5);
+
+  const dx = x + cropW * 0.5 - safeW * 0.5;
+  const dy = y + cropH * 0.5 - safeH * 0.5;
+
+  const u = dx * cos + dy * sin;
+  const v = -dx * sin + dy * cos;
+  const cu = Math.max(-slackU, Math.min(slackU, u));
+  const cv = Math.max(-slackV, Math.min(slackV, v));
+
+  const clampedDx = cu * cos - cv * sin;
+  const clampedDy = cu * sin + cv * cos;
+
   return {
-    x: (safeW - clampedW) / 2,
-    y: (safeH - clampedH) / 2,
-    width: clampedW,
-    height: clampedH,
+    x: safeW * 0.5 + clampedDx - cropW * 0.5,
+    y: safeH * 0.5 + clampedDy - cropH * 0.5,
+    slackU,
+    slackV,
   };
 }
 
-/** Rotates a normalized point (0..1) around the photo center by `angleDeg` clockwise. */
+/** Rotates a pixel point around `(cx, cy)` by `angleDeg` clockwise. */
 export function rotatePointAroundCenter(
   px: number,
   py: number,
@@ -387,25 +413,6 @@ export function rotatePointAroundCenter(
   };
 }
 
-/** Maps a crop rectangle cleanly inside `safeBounds`, keeping the exact passport aspect ratio. */
-export function clampPassportCrop(crop: PassportCropRect, safeBounds: PassportCropRect, aspect: number): PassportCropRect {
-  const maxW = Math.min(safeBounds.width, safeBounds.height * aspect);
-  const maxH = maxW / aspect;
-  const minH = Math.min(maxH, Math.max(24, safeBounds.height * 0.12));
-  const height = Math.max(minH, Math.min(maxH, crop.height));
-  const width = height * aspect;
-  const minX = safeBounds.x;
-  const minY = safeBounds.y;
-  const maxX = Math.max(minX, safeBounds.x + safeBounds.width - width);
-  const maxY = Math.max(minY, safeBounds.y + safeBounds.height - height);
-  return {
-    x: Math.max(minX, Math.min(maxX, crop.x)),
-    y: Math.max(minY, Math.min(maxY, crop.y)),
-    width,
-    height,
-  };
-}
-
 /**
  * Computes the passport crop box and exact measured millimetres from head landmarks, country rule, and optional
  * straighten/zoom/pan adjustments.
@@ -415,7 +422,6 @@ export function computePassportFraming(input: PassportFramingInput): PassportFra
   const safeH = Math.max(1, input.photoHeight);
   const aspect = input.rule.widthMm / input.rule.heightMm;
   const straightenDeg = Number.isFinite(input.straightenDeg) ? Math.max(-10, Math.min(10, input.straightenDeg!)) : 0;
-  const safeBounds = inscribedRotatedBounds(safeW, safeH, straightenDeg);
 
   // Place landmarks in the straightened upright photo coordinate space.
   const topNorm = Math.max(0.01, Math.min(0.95, input.landmarks.topY));
@@ -451,13 +457,17 @@ export function computePassportFraming(input: PassportFramingInput): PassportFra
   }
 
   const targetFraction = Math.max(0.2, Math.min(0.92, targetMm / input.rule.heightMm));
-  const zoom = Number.isFinite(input.zoom) ? Math.max(0.5, Math.min(2.5, input.zoom!)) : 1;
-  const idealCropH = (headHeightPx / targetFraction) / zoom;
+  const maxH = maxRotatedCropHeight(safeW, safeH, aspect, straightenDeg);
+  const minH = Math.min(maxH, Math.max(24, Math.min(safeW / aspect, safeH) * 0.12));
 
-  const maxW = Math.min(safeBounds.width, safeBounds.height * aspect);
-  const maxH = maxW / aspect;
-  const minH = Math.min(maxH, Math.max(24, safeBounds.height * 0.12));
-  const cropH = Math.max(minH, Math.min(maxH, idealCropH));
+  // Clamp the auto-fit height first, then scale relative to it so zoom=1 is always the fitted view and the
+  // zoom slider never has a dead zone on close portraits that already fill the photo width.
+  const fitCropH = Math.max(minH, Math.min(maxH, headHeightPx / targetFraction));
+  const minZoom = Math.min(1, Math.max(0.65, Math.ceil((fitCropH / maxH) * 100) / 100));
+  const maxZoom = Math.max(1, Math.min(1.8, Math.floor((fitCropH / minH) * 100) / 100));
+  const rawZoom = Number.isFinite(input.zoom) ? input.zoom! : 1;
+  const zoom = Math.max(minZoom, Math.min(maxZoom, rawZoom));
+  const cropH = Math.max(minH, Math.min(maxH, fitCropH / zoom));
   const cropW = cropH * aspect;
 
   const baseX = headCenterPx - cropW / 2;
@@ -468,17 +478,31 @@ export function computePassportFraming(input: PassportFramingInput): PassportFra
     baseY = Math.min(baseY, Math.max(crownSafeY, chinSafeY));
   }
 
-  const crop = clampPassportCrop({ x: baseX + (input.panX ?? 0), y: baseY + (input.panY ?? 0), width: cropW, height: cropH }, safeBounds, aspect);
+  const clampedBase = clampCropOriginInsideRotatedPhoto(baseX, baseY, cropW, cropH, safeW, safeH, straightenDeg);
+  const clamped = clampCropOriginInsideRotatedPhoto(
+    clampedBase.x + (input.panX ?? 0),
+    clampedBase.y + (input.panY ?? 0),
+    cropW,
+    cropH,
+    safeW,
+    safeH,
+    straightenDeg,
+  );
+  const crop: PassportCropRect = { x: clamped.x, y: clamped.y, width: cropW, height: cropH };
 
-  const minCropX = safeBounds.x;
-  const maxCropX = Math.max(minCropX, safeBounds.x + safeBounds.width - crop.width);
-  const minCropY = safeBounds.y;
-  const maxCropY = Math.max(minCropY, safeBounds.y + safeBounds.height - crop.height);
+  // Report horizontal/vertical pan reach around the base position (exact at 0°, bounding envelope under tilt).
+  const rad = (straightenDeg * Math.PI) / 180;
+  const absCos = Math.abs(Math.cos(rad));
+  const absSin = Math.abs(Math.sin(rad));
+  const reachX = clamped.slackU * absCos + clamped.slackV * absSin;
+  const reachY = clamped.slackU * absSin + clamped.slackV * absCos;
+  const centerX = safeW * 0.5 - cropW * 0.5;
+  const centerY = safeH * 0.5 - cropH * 0.5;
   const panLimits: PassportPanLimits = {
-    minX: minCropX - baseX,
-    maxX: maxCropX - baseX,
-    minY: minCropY - baseY,
-    maxY: maxCropY - baseY,
+    minX: (centerX - reachX) - clampedBase.x,
+    maxX: (centerX + reachX) - clampedBase.x,
+    minY: (centerY - reachY) - clampedBase.y,
+    maxY: (centerY + reachY) - clampedBase.y,
   };
 
   const topLineFrac = (headTopPx - crop.y) / crop.height;
@@ -491,6 +515,7 @@ export function computePassportFraming(input: PassportFramingInput): PassportFra
 
   return {
     crop,
+    baseCropOrigin: { x: clampedBase.x, y: clampedBase.y },
     topLineFrac,
     chinLineFrac,
     headCenterFrac,
@@ -498,7 +523,8 @@ export function computePassportFraming(input: PassportFramingInput): PassportFra
     headMm,
     topMarginMm,
     bottomMarginMm,
-    safeBounds,
+    minZoom,
+    maxZoom,
     panLimits,
   };
 }

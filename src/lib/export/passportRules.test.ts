@@ -8,12 +8,14 @@ import {
 } from './passportDetect';
 import { rotateBufferQuarterTurns } from './passportRender';
 import {
+  clampCropOriginInsideRotatedPhoto,
   computePassportFraming,
   computePassportSheetLayout,
   PASSPORT_PPI,
   PASSPORT_RULES,
   passportOutputPixels,
   resolvePassportRule,
+  rotatePointAroundCenter,
   unrotatedCenterXFromCrop,
   uprightNormalizedYFromCropFrac,
 } from './passportRules';
@@ -176,6 +178,64 @@ describe('passportRules', () => {
       straightenDeg: 8,
     });
     expect(refitted.crop.x + refitted.crop.width / 2).toBeCloseTo(panned.crop.x + panned.crop.width / 2, 1);
+  });
+
+  it('keeps tall portraits intact under Straighten and exposes a dead-zone-free zoom floor on close crops', () => {
+    // Tall 700x2400 photo straightened +8° must size to the passport aspect (5:7), not shrink to the photo's 7:24 ratio.
+    const tall = computePassportFraming({
+      photoWidth: 700,
+      photoHeight: 2400,
+      rule: PASSPORT_RULES.ca,
+      landmarks: { topY: 0.17, chinY: 0.37, centerX: 0.56 },
+      straightenDeg: 8,
+    });
+    expect(tall.crop.width).toBeGreaterThan(550);
+    expect(tall.headMm).toBeLessThan(44);
+    // Every corner of the tilted crop maps strictly inside [0, 700] x [0, 2400].
+    for (const [cx, cy] of [
+      [tall.crop.x, tall.crop.y],
+      [tall.crop.x + tall.crop.width, tall.crop.y],
+      [tall.crop.x, tall.crop.y + tall.crop.height],
+      [tall.crop.x + tall.crop.width, tall.crop.y + tall.crop.height],
+    ] as const) {
+      const src = rotatePointAroundCenter(cx, cy, 350, 1200, -8);
+      expect(src.x).toBeGreaterThanOrEqual(-0.01);
+      expect(src.x).toBeLessThanOrEqual(700.01);
+      expect(src.y).toBeGreaterThanOrEqual(-0.01);
+      expect(src.y).toBeLessThanOrEqual(2400.01);
+    }
+
+    // Panning a tilted crop past the boundary clamps cleanly inside the rotated frame.
+    const clampedPan = clampCropOriginInsideRotatedPhoto(
+      tall.baseCropOrigin.x + 900,
+      tall.baseCropOrigin.y - 900,
+      tall.crop.width,
+      tall.crop.height,
+      700,
+      2400,
+      8,
+    );
+    const tl = rotatePointAroundCenter(clampedPan.x, clampedPan.y, 350, 1200, -8);
+    expect(tl.x).toBeGreaterThanOrEqual(-0.01);
+    expect(tl.y).toBeGreaterThanOrEqual(-0.01);
+
+    // Close portrait hitting full square width starts at minZoom = 1 so zooming in responds immediately with no dead zone.
+    const closeAt1 = computePassportFraming({
+      photoWidth: 1752,
+      photoHeight: 2336,
+      rule: PASSPORT_RULES.us,
+      landmarks: { topY: 0.08, chinY: 0.67, centerX: 0.5 },
+      zoom: 1,
+    });
+    expect(closeAt1.minZoom).toBe(1);
+    const closeAt105 = computePassportFraming({
+      photoWidth: 1752,
+      photoHeight: 2336,
+      rule: PASSPORT_RULES.us,
+      landmarks: { topY: 0.08, chinY: 0.67, centerX: 0.5 },
+      zoom: 1.05,
+    });
+    expect(closeAt105.crop.width).toBeLessThan(closeAt1.crop.width - 50);
   });
 
   it('tiles maximum exact-millimetre photos with cutting lines across 10x15 cm, 4x6 in, A4 and Letter', () => {
@@ -345,6 +405,31 @@ describe('passportRules', () => {
       sample: makePortraitSample({ bgRgb: [210, 210, 210], noisyBackground: true }),
     });
     expect(unevenChecks.find((c) => c.id === 'background')?.text).toBe('The background is not even');
+    // Patterned/uneven backgrounds do not also pile on a bogus "shadow behind the head" warning.
+    expect(unevenChecks.find((c) => c.id === 'shadow')).toBeUndefined();
+
+    // A gentle left-to-right light gradient across a plain wall is not flagged as a cast shadow behind the head.
+    const gradientSample = makePortraitSample({ bgRgb: [220, 220, 220] });
+    for (let y = 0; y < gradientSample.height; y += 1) {
+      for (let x = 0; x < gradientSample.width; x += 1) {
+        const idx = y * gradientSample.width + x;
+        if (gradientSample.subjectAlpha[idx] === 0) {
+          const val = Math.round(234 - (x / gradientSample.width) * 28);
+          gradientSample.rgba[idx * 4] = val;
+          gradientSample.rgba[idx * 4 + 1] = val;
+          gradientSample.rgba[idx * 4 + 2] = val;
+        }
+      }
+    }
+    const gradientChecks = evaluatePassportChecks({
+      rule: PASSPORT_RULES.uk,
+      framing: frFraming,
+      fullPhotoWidth: 1200,
+      fullPhotoHeight: 1500,
+      straightenDeg: 0,
+      sample: gradientSample,
+    });
+    expect(gradientChecks.find((c) => c.id === 'shadow')?.status).toBe('pass');
 
     // Clipping the top of the detected subject warns instead of claiming "Head size fits".
     const clippedFraming = computePassportFraming({

@@ -19,6 +19,7 @@ import {
   type PassportRenderJob,
 } from '@/lib/export/passportRender';
 import {
+  clampCropOriginInsideRotatedPhoto,
   clampCustomPassportSpec,
   computePassportFraming,
   computePassportSheetLayout,
@@ -57,7 +58,7 @@ import { PassportPhotoStage, type PassportStageMode } from './PassportPhotoStage
 import { PrintSheetPortal } from './PrintSheetPortal';
 import { useDialogVisit } from './useDialogVisit';
 
-const WIDTH_CLASS = 'w-[min(880px,calc(100vw-24px))]';
+const WIDTH_CLASS = 'w-[min(840px,calc(100vw-24px))]';
 const PREVIEW_MAX_EDGE = 1200;
 const DETECT_MAX_EDGE = 512;
 const PROGRESS_DELAY_MS = 1000;
@@ -344,19 +345,26 @@ function PassportPhotoBody({
     }
   }, [cancelExportRef, printSheetRef]);
 
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
+  const docId = doc?.id ?? null;
+  const docRevision = doc?.revision ?? 0;
+  const hasActions = actions !== null;
+
   // Load bounded preview + run on-device Select Subject outline detection in its worker.
   useEffect(() => {
-    if (!actions || !doc) return undefined;
+    const currentActions = actionsRef.current;
+    if (!hasActions || !currentActions || !docId) return undefined;
     const controller = new AbortController();
     let active = true;
     setDetecting(true);
 
     void (async () => {
       try {
-        const snapshot = await actions.snapshotComposite({ maxEdge: PREVIEW_MAX_EDGE, scope: 'document' });
+        const snapshot = await currentActions.snapshotComposite({ maxEdge: PREVIEW_MAX_EDGE, scope: 'document' });
         if (!active || controller.signal.aborted || !snapshot) {
           if (snapshot?.objectUrl) URL.revokeObjectURL(snapshot.objectUrl);
-          setDetecting(false);
+          if (active && !controller.signal.aborted) setDetecting(false);
           return;
         }
         if (previewObjectUrlRef.current) {
@@ -367,7 +375,6 @@ function PassportPhotoBody({
         const url = snapshot.objectUrl ?? snapshot.dataUrl;
         if (url) setPreviewUrl(url);
 
-        // Read a bounded working sample from the local preview image for on-device outline detection and checks.
         const working = url ? await readWorkingPixelsFromUrl(url, DETECT_MAX_EDGE) : null;
         if (!active || controller.signal.aborted || !working) {
           if (active && !controller.signal.aborted) setDetecting(false);
@@ -375,7 +382,6 @@ function PassportPhotoBody({
         }
         setRawSample({ pixels: working, alpha: null, faceGrid: null });
 
-        // Run the editor's bundled on-device Select Subject worker (no download, no external model).
         try {
           const { runSubjectCutoutWorker } = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
           if (!active || controller.signal.aborted) return;
@@ -386,7 +392,7 @@ function PassportPhotoBody({
               width: working.width,
               height: working.height,
               rgba: working.data,
-              documentId: doc.id,
+              documentId: docId,
             },
             controller.signal,
             (face) => { faceGrid = face; },
@@ -414,7 +420,7 @@ function PassportPhotoBody({
       active = false;
       controller.abort();
     };
-  }, [actions, doc]);
+  }, [docId, docRevision, hasActions]);
 
   const handleCountryChange = (next: string) => {
     if (!PASSPORT_RULE_ORDER.includes(next as PassportCountryId)) return;
@@ -423,7 +429,6 @@ function PassportPhotoBody({
     setErrorText(null);
     setZoom(1);
     setPan({ x: 0, y: 0 });
-    // Re-sync the top line to the new country's hair / hairline rule when the person has not manually overridden it.
     if (!manualTouchedRef.current) {
       setManualLandmarks(null);
     }
@@ -455,7 +460,6 @@ function PassportPhotoBody({
       ? { topY: Math.min(currentChin - 0.05, nextY), chinY: currentChin, centerX: nextCenterX }
       : { topY: currentTop, chinY: Math.max(currentTop + 0.05, nextY), centerX: nextCenterX };
     setManualLandmarks(updated);
-    // Refit cleanly around the newly marked head so it hits the document's target head height and margin.
     setZoom(1);
     setPan({ x: 0, y: 0 });
   }, [
@@ -478,14 +482,30 @@ function PassportPhotoBody({
   }, [framing.chinLineFrac, framing.topLineFrac, handleCommitLine]);
 
   const handlePanDelta = useCallback((dx: number, dy: number) => {
-    const { maxX, maxY, minX, minY } = framing.panLimits;
-    const clampX = (value: number) => Math.max(minX, Math.min(maxX, value));
-    const clampY = (value: number) => Math.max(minY, Math.min(maxY, value));
-    setPan((prev) => ({
-      x: clampX(clampX(prev.x) + dx),
-      y: clampY(clampY(prev.y) + dy),
-    }));
-  }, [framing.panLimits]);
+    setPan((prev) => {
+      const clamped = clampCropOriginInsideRotatedPhoto(
+        framing.baseCropOrigin.x + prev.x + dx,
+        framing.baseCropOrigin.y + prev.y + dy,
+        framing.crop.width,
+        framing.crop.height,
+        uprightDims.width,
+        uprightDims.height,
+        straightenDeg,
+      );
+      return {
+        x: clamped.x - framing.baseCropOrigin.x,
+        y: clamped.y - framing.baseCropOrigin.y,
+      };
+    });
+  }, [
+    framing.baseCropOrigin.x,
+    framing.baseCropOrigin.y,
+    framing.crop.height,
+    framing.crop.width,
+    straightenDeg,
+    uprightDims.height,
+    uprightDims.width,
+  ]);
 
   const handleTurn90 = () => {
     setQuarterTurns((prev) => (prev + 1) % 4);
@@ -495,7 +515,17 @@ function PassportPhotoBody({
     setManualLandmarks(null);
   };
 
+  const effectiveZoom = Math.max(framing.minZoom, Math.min(framing.maxZoom, zoom));
+  const canZoom = framing.maxZoom > framing.minZoom + 0.01;
+  const isFramingChanged = quarterTurns !== 0
+    || Math.abs(straightenDeg) > 1e-4
+    || Math.abs(effectiveZoom - 1) > 1e-4
+    || Math.abs(pan.x) > 0.5
+    || Math.abs(pan.y) > 0.5
+    || manualLandmarks !== null;
+
   const handleResetFraming = () => {
+    setQuarterTurns(0);
     setStraightenDeg(0);
     setZoom(1);
     setPan({ x: 0, y: 0 });
@@ -526,7 +556,6 @@ function PassportPhotoBody({
     }
 
     if (!sourcePixels) {
-      // Fallback when region readback is unavailable (e.g. headless mocks): read the full composite blob once.
       let captured: { readonly blob: Blob } | null = null;
       await actions.exportCompositeWithMetadata({
         format: 'png',
@@ -672,7 +701,7 @@ function PassportPhotoBody({
   }, [handleBrowserPrint, mode, printSheetRef, sheetLayout.count]);
 
   const stageSummary = mode === 'sheet'
-    ? COPY.sheetSummary(sheetLayout.count, sheetLayout.paperName, rule.widthMm, rule.heightMm, PASSPORT_PPI)
+    ? COPY.sheetSummary(sheetLayout.count, sheetLayout.paperName, PASSPORT_PPI)
     : COPY.singleSummary(singleOutputPx.width, singleOutputPx.height, PASSPORT_PPI);
 
   const stageHint = detecting
@@ -680,6 +709,10 @@ function PassportPhotoBody({
     : detectedOriented.foundSubject || manualTouchedRef.current
       ? COPY.dragLinesHint
       : COPY.noSubjectHint;
+
+  const sourceLine = rule.id === 'custom'
+    ? COPY.customCheckBeforePrint
+    : `${rule.sourceName} · ${COPY.checkBeforePrint}`;
 
   const activeBrowserPrint = browserPrint !== null
     && browserPrint.signature === printSignature
@@ -698,11 +731,11 @@ function PassportPhotoBody({
         />
       ) : null}
       <form
-        className="grid grid-cols-[minmax(0,1fr)_316px] gap-5"
+        className="grid grid-cols-[minmax(0,1fr)_292px] gap-5"
         id={formId}
         onSubmit={(event) => { event.preventDefault(); void handleSave(); }}
       >
-        {/* Left column: interactive stage + physical dimensions + official source reminder */}
+        {/* Left column: mode toggle, centered interactive stage, and two quiet status lines */}
         <div className="flex min-w-0 flex-col gap-2.5">
           <div className="flex items-center justify-between gap-3">
             <ToggleGroup
@@ -741,17 +774,37 @@ function PassportPhotoBody({
           />
 
           <div className="space-y-1 px-0.5">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-[12px]">
-              <span className="numeric font-medium text-primary" data-passport-head-summary="">
-                {COPY.headReadout(framing.headMm, rule.headMinMm, rule.headMaxMm)}
-              </span>
-              <span className="text-[11px] text-secondary" data-passport-stage-hint="">
-                {stageHint}
-              </span>
-            </div>
-            <p className="text-[11px] leading-4 text-muted" data-passport-source="">
-              {rule.sourceName} · {COPY.checkBeforePrint}
-            </p>
+            {mode === 'single' ? (
+              <>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-[12px]">
+                  <span className="numeric font-medium text-primary" data-passport-head-summary="">
+                    {COPY.headReadout(framing.headMm, rule.headMinMm, rule.headMaxMm)}
+                  </span>
+                  <span className="text-[11px] text-secondary" data-passport-stage-hint="">
+                    {stageHint}
+                  </span>
+                </div>
+                <p className="text-[11px] leading-4 text-muted" data-passport-source="">
+                  {sourceLine}
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-[12px]">
+                  <span className="numeric font-medium text-primary" data-passport-head-summary="">
+                    {sheetLayout.count > 0
+                      ? COPY.sheetCountCaption(sheetLayout.count, rule.widthMm, rule.heightMm)
+                      : `Does not fit on ${sheetLayout.paperName}`}
+                  </span>
+                  <span className="text-[11px] text-secondary" data-passport-stage-hint="">
+                    {COPY.sheetPrintHint}
+                  </span>
+                </div>
+                <p className="text-[11px] leading-4 text-muted" data-passport-source="">
+                  {sourceLine}
+                </p>
+              </>
+            )}
             {statusNotice ? (
               <p className="text-[12px] leading-4 text-primary" data-passport-saved="" role="status">
                 {statusNotice}
@@ -765,22 +818,20 @@ function PassportPhotoBody({
           </div>
         </div>
 
-        {/* Right column: country rule, geometry-only controls, sheet options, plain checks */}
-        <div className="flex min-w-0 flex-col gap-3.5">
+        {/* Right column: country rule, geometry-only controls, format, and plain checks */}
+        <div className="flex min-w-0 flex-col gap-4">
           <div className="space-y-2">
             <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.documentSection}</div>
             <Select
+              className="w-full"
               label={COPY.documentSection}
               onChange={handleCountryChange}
               options={countryOptions}
               value={countryId}
             />
-            <p className="text-[11px] leading-4 text-secondary">
-              {rule.backgroundSummary}
-            </p>
 
             {countryId === 'custom' ? (
-              <div className="space-y-1.5 pt-0.5">
+              <div className="space-y-2 pt-0.5">
                 <div className="grid grid-cols-2 gap-2">
                   <DraftNumberInput
                     label={COPY.widthMm}
@@ -811,38 +862,40 @@ function PassportPhotoBody({
                     value={customSpec.heightMm}
                   />
                 </div>
-                <DraftNumberInput
-                  label={COPY.headMm}
-                  max={Math.max(5, customSpec.heightMm - 2)}
-                  min={5}
-                  onClamp={(typed, committed) => setCustomClampNotice(clampNoticeText(COPY.headMm, typed, committed, 'mm'))}
-                  onCommit={(headHeightMm) => {
-                    setCustomClampNotice(null);
-                    setStatusNotice(null);
-                    setCustomSpec((prev) => clampCustomPassportSpec({ ...prev, headHeightMm }));
-                  }}
-                  step={1}
-                  unit="mm"
-                  value={customSpec.headHeightMm}
-                />
+                <div className="grid grid-cols-2 gap-2">
+                  <DraftNumberInput
+                    label={COPY.headMm}
+                    max={Math.max(5, customSpec.heightMm - 2)}
+                    min={5}
+                    onClamp={(typed, committed) => setCustomClampNotice(clampNoticeText(COPY.headMm, typed, committed, 'mm'))}
+                    onCommit={(headHeightMm) => {
+                      setCustomClampNotice(null);
+                      setStatusNotice(null);
+                      setCustomSpec((prev) => clampCustomPassportSpec({ ...prev, headHeightMm }));
+                    }}
+                    step={1}
+                    unit="mm"
+                    value={customSpec.headHeightMm}
+                  />
+                </div>
                 <ClampNotice text={customClampNotice} />
               </div>
             ) : null}
 
-            {rule.forbidsChanges && rule.noChangesNotice ? (
-              <p
-                className="rounded border-l-2 border-ask bg-control-fill px-2.5 py-1.5 text-[11px] leading-4 text-secondary"
-                data-passport-no-alter=""
-              >
-                {rule.noChangesNotice}
-              </p>
-            ) : null}
+            <div className="space-y-1 text-[11px] leading-4">
+              <p className="text-secondary">{rule.backgroundSummary}</p>
+              {rule.forbidsChanges && rule.noChangesNotice ? (
+                <p className="text-muted" data-passport-no-alter="">
+                  {rule.noChangesNotice}
+                </p>
+              ) : null}
+            </div>
           </div>
 
           {mode === 'single' ? (
             <div className="space-y-2">
               <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.framingSection}</div>
-              <div className="grid grid-cols-[68px_minmax(0,1fr)_44px] items-center gap-2">
+              <div className="grid grid-cols-[64px_minmax(0,1fr)_40px] items-center gap-2">
                 <span className="text-[12px] text-secondary">{COPY.straighten}</span>
                 <Slider
                   defaultValue={0}
@@ -858,25 +911,26 @@ function PassportPhotoBody({
                   {straightenDeg.toFixed(1)}°
                 </span>
               </div>
-              <div className="grid grid-cols-[68px_minmax(0,1fr)_44px] items-center gap-2">
+              <div className="grid grid-cols-[64px_minmax(0,1fr)_40px] items-center gap-2">
                 <span className="text-[12px] text-secondary">{COPY.zoom}</span>
                 <Slider
                   defaultValue={1}
+                  disabled={!canZoom}
                   label={COPY.zoom}
-                  max={1.8}
-                  min={0.65}
+                  max={framing.maxZoom}
+                  min={framing.minZoom}
                   onChange={(value) => setZoom(Math.round(value * 100) / 100)}
                   step={0.01}
-                  value={zoom}
-                  valueText={`${Math.round(zoom * 100)}%`}
+                  value={effectiveZoom}
+                  valueText={`${Math.round(effectiveZoom * 100)}%`}
                 />
                 <span aria-hidden="true" className="numeric text-right text-[12px] text-primary">
-                  {Math.round(zoom * 100)}%
+                  {Math.round(effectiveZoom * 100)}%
                 </span>
               </div>
               <div className="flex items-center gap-2 pt-0.5">
                 <button
-                  className="mo-press inline-flex h-7 flex-1 items-center justify-center gap-1.5 rounded-inner bg-control-fill px-2.5 text-[12px] text-primary hover:bg-control-fill-hover"
+                  className="mo-press inline-flex h-7 items-center gap-1.5 rounded-inner bg-control-fill px-2.5 text-[12px] text-primary hover:bg-control-fill-hover"
                   onClick={handleTurn90}
                   type="button"
                 >
@@ -884,7 +938,8 @@ function PassportPhotoBody({
                   <span>{COPY.turn90}</span>
                 </button>
                 <button
-                  className="mo-press inline-flex h-7 items-center justify-center rounded-inner bg-control-fill px-3 text-[12px] text-secondary hover:bg-control-fill-hover hover:text-primary"
+                  className="mo-press inline-flex h-7 items-center rounded-inner bg-control-fill px-2.5 text-[12px] text-secondary hover:bg-control-fill-hover hover:text-primary disabled:pointer-events-none disabled:opacity-45"
+                  disabled={!isFramingChanged}
                   onClick={handleResetFraming}
                   type="button"
                 >
@@ -893,9 +948,10 @@ function PassportPhotoBody({
               </div>
             </div>
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.sheetSection}</div>
               <Select
+                className="w-full"
                 label={COPY.paper}
                 onChange={(next) => {
                   if (next === 'photo-10-15' || next === 'photo-4-6' || next === 'a4' || next === 'letter') {
@@ -905,24 +961,13 @@ function PassportPhotoBody({
                 options={paperOptions}
                 value={paper}
               />
-              {sheetUnavailableReason ? (
-                <p
-                  className="rounded border-l-2 border-ask bg-control-fill px-2.5 py-1.5 text-[11px] leading-4 text-primary"
-                  data-passport-sheet-unavailable=""
-                  role="status"
-                >
-                  {sheetUnavailableReason}
-                </p>
-              ) : null}
-              <div className="pt-0.5">
-                <Switch
-                  checked={cutLines}
-                  disabled={sheetLayout.count === 0}
-                  disabledReason={sheetUnavailableReason ?? undefined}
-                  label={COPY.cutLines}
-                  onChange={(event) => setCutLines(event.target.checked)}
-                />
-              </div>
+              <Switch
+                checked={cutLines}
+                disabled={sheetLayout.count === 0}
+                disabledReason={sheetUnavailableReason ?? undefined}
+                label={COPY.cutLines}
+                onChange={(event) => setCutLines(event.target.checked)}
+              />
             </div>
           )}
 
@@ -941,32 +986,22 @@ function PassportPhotoBody({
             />
           </div>
 
-          {/* Plain-language checks: ticks and coral hints only, never modifies pixels */}
+          {/* Plain-language checks: quiet ticks and coral hints, never modifies pixels */}
           <div className="space-y-1.5">
             <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.checksSection}</div>
             <ul className="space-y-1.5" data-passport-checks="">
               {checks.map((item) => (
-                item.status === 'warn' ? (
-                  <li
-                    className="flex items-start gap-2 rounded border-l-2 border-ask bg-control-fill px-2 py-1.5 text-[12px] leading-4 text-primary"
-                    data-passport-check={item.id}
-                    data-passport-check-status="warn"
-                    key={item.id}
-                  >
-                    <AlertCircle aria-hidden className="mt-0.5 shrink-0 text-ask" size={13} />
-                    <span>{item.text}</span>
-                  </li>
-                ) : (
-                  <li
-                    className="flex items-start gap-2 px-1 py-0.5 text-[12px] leading-4 text-secondary"
-                    data-passport-check={item.id}
-                    data-passport-check-status="pass"
-                    key={item.id}
-                  >
-                    <Check aria-hidden className="mt-0.5 shrink-0 text-secondary" size={13} />
-                    <span>{item.text}</span>
-                  </li>
-                )
+                <li
+                  className={`flex items-start gap-2 text-[12px] leading-4 ${item.status === 'warn' ? 'text-primary' : 'text-secondary'}`}
+                  data-passport-check={item.id}
+                  data-passport-check-status={item.status}
+                  key={item.id}
+                >
+                  {item.status === 'warn'
+                    ? <AlertCircle aria-hidden className="mt-0.5 shrink-0 text-ask" size={13} />
+                    : <Check aria-hidden className="mt-0.5 shrink-0 text-muted" size={13} />}
+                  <span>{item.text}</span>
+                </li>
               ))}
             </ul>
           </div>
