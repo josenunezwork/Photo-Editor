@@ -1,3 +1,4 @@
+import { stepNumericValue } from '@/lib/shell/scrub';
 import type { Document } from '@/model/Document';
 import {
   applyFeatherRadius, clamp01, rasterizeEllipse, rasterizeRectangle,
@@ -22,6 +23,9 @@ export interface ShapeSelectionGeometry {
   readonly feather: number;
 }
 
+export const SHAPE_FEATHER_MAX = 256;
+export type ShapeNumericField = 'x' | 'y' | 'w' | 'h' | 'feather';
+
 export function parseShapeNumber(raw: string): number | null {
   if (raw.length > 32 || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw.trim())) return null;
   const value = Number(raw);
@@ -36,10 +40,35 @@ export function parseShapeDraft(draft: ShapeSelectionDraft, width: number, heigh
   const feather = parseShapeNumber(draft.feather);
   if (x === null || y === null || w === null || h === null || feather === null
     || !Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1
-    || x < 0 || y < 0 || w < 1 || h < 1 || x + w > width || y + h > height || feather < 0 || feather > 256
+    || x < 0 || y < 0 || w < 1 || h < 1 || x + w > width || y + h > height || feather < 0 || feather > SHAPE_FEATHER_MAX
     || draft.shape !== 'rectangle' && draft.shape !== 'ellipse'
     || !(['replace', 'add', 'subtract', 'intersect'] as const).includes(draft.mode)) return null;
   return { shape: draft.shape, mode: draft.mode, rect: { x, y, w, h }, feather };
+}
+
+/** Steps one shape-selection number field within the exact limits `parseShapeDraft` accepts. */
+export function stepShapeSelectionField(
+  draft: ShapeSelectionDraft,
+  fallbackDraft: ShapeSelectionDraft,
+  field: ShapeNumericField,
+  delta: number,
+  width: number,
+  height: number,
+): ShapeSelectionDraft {
+  const current = parseShapeNumber(draft[field]);
+  const fallback = parseShapeNumber(fallbackDraft[field]) ?? 0;
+  const x = parseShapeNumber(draft.x);
+  const y = parseShapeNumber(draft.y);
+  const w = parseShapeNumber(draft.w);
+  const h = parseShapeNumber(draft.h);
+  const min = field === 'w' || field === 'h' ? 1 : 0;
+  const max = field === 'feather' ? SHAPE_FEATHER_MAX
+    : field === 'x' ? Math.max(0, width - (w !== null && w >= 1 ? w : 1))
+      : field === 'y' ? Math.max(0, height - (h !== null && h >= 1 ? h : 1))
+        : field === 'w' ? Math.max(1, width - (x !== null && x >= 0 ? x : 0))
+          : Math.max(1, height - (y !== null && y >= 0 ? y : 0));
+  const next = stepNumericValue(current ?? fallback, delta, { min, max });
+  return { ...draft, [field]: String(next) };
 }
 
 /** Only the consumed Apply calls native rasterization; geometry review never creates a mask. */

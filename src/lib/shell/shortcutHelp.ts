@@ -89,6 +89,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       // the invariant that every published chord is a real record value.
       { action: 'Keyboard shortcuts (alternate)', shortcut: 'F1' },
       { action: 'Go to notifications, and back', shortcut: 'F8' },
+      { action: 'Go to the menu bar', shortcut: 'F10' },
     ],
   },
   {

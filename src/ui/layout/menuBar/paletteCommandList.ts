@@ -97,15 +97,36 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
       if (item.label === '-') return;
       const place = menu.label + path;
       places.set(menuCommandTitle(item), place);
-      const original = item.menuOnly ? plainRowOriginalLabel(item.label) : undefined;
+      const original = item.menuOnly ? (item.originalLabel ?? plainRowOriginalLabel(item.label)) : undefined;
       if (original) places.set(menuCommandTitle({ ...item, label: original }), place);
     });
-    forEachDropdownLeaf([...menu.items, ...(menu.paletteOnly ?? [])], (item) => {
-      const onSelect = item.onSelect;
-
-      if (item.label === '-' || !onSelect || item.menuOnly) {
+    const paletteOnlyByLabel = new Map<string, DropdownItem[]>();
+    forEachDropdownLeaf(menu.paletteOnly ?? [], (item) => {
+      if (item.label === '-' || !item.onSelect) return;
+      const list = paletteOnlyByLabel.get(item.label) ?? [];
+      list.push(item);
+      paletteOnlyByLabel.set(item.label, list);
+    });
+    const emittedInPlace = new Set<DropdownItem>();
+    const orderedLeaves: DropdownItem[] = [];
+    forEachDropdownLeaf(menu.items, (item) => {
+      if (item.label === '-') return;
+      if (item.menuOnly) {
+        const original = item.originalLabel ?? plainRowOriginalLabel(item.label);
+        const match = original ? paletteOnlyByLabel.get(original)?.shift() : undefined;
+        if (match) {
+          emittedInPlace.add(match);
+          orderedLeaves.push(match);
+        }
         return;
       }
+      if (item.onSelect) orderedLeaves.push(item);
+    });
+    forEachDropdownLeaf(menu.paletteOnly ?? [], (item) => {
+      if (item.label !== '-' && item.onSelect && !item.menuOnly && !emittedInPlace.has(item)) orderedLeaves.push(item);
+    });
+    for (const item of orderedLeaves) {
+      const onSelect = item.onSelect!;
 
       const title = menuCommandTitle(item);
 
@@ -143,7 +164,7 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
         ...(item.alreadySatisfied ? { alreadySatisfied: true } : {}),
         run: onSelect,
       });
-    });
+    }
   }
 
   paletteCommands.push({
