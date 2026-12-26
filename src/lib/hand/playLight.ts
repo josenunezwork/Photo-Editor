@@ -18,8 +18,8 @@ export function lighterThanAround(photo: HandPhoto, { rect, data }: HandCover): 
   return inside.length && around.length ? middle(inside) - middle(around) : 0;
 }
 
-export async function playLight(task: HandTask): Promise<HandAnswer> {
-  const { photo, stroke } = task, { tool, area, soft, amount } = stroke, up = tool === 'lighten', { line, cover, mix, note, numbers } = await strokeCover(task);
+export function playLight(task: HandTask): HandAnswer {
+  const { photo, stroke } = task, { tool, area, soft, amount } = stroke, up = tool === 'lighten', { line, cover, mix, note, numbers } = strokeCover(task);
   if (!cover) return { say: OUTSIDE, patch: null, path: line };
   const { rect } = cover;
   numbers.lighterBefore = rounded(lighterThanAround(photo, cover));

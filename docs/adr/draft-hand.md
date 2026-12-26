@@ -28,7 +28,8 @@ pixels wide they place points 1 to 4 pixels off, which is near, but not on the e
   and straight lines beside it stay straight where there is room. Where the photo would tear, the edge goes only a part
   of the way, and the report says so. Its line on a card is on or off: at half strength the edge would stand there twice.
 - **It works beside the page.** Strokes and close-ups are made in a worker, and the photo is read without waiting for the
-  graphics card, so that a 24-megapixel photo does not stop the app while the hand works.
+  graphics card, so that a 24-megapixel photo does not stop the app while the hand works. The app builds that worker as
+  one file; it is loaded with the first close-up or stroke, and its size limit covers all the tools of the hand.
 - **Every stroke answers.** The report says what happened, where the stroke really ran, and what is left. A close-up of
   any place can be asked for; it carries the numbers that belong to the next points.
 - **Strokes arrive as a draft** over the photo, each one a small layer in one group. One can be weakened or left out.

@@ -6,8 +6,8 @@ import { rectAround } from './shape';
 import { OUTSIDE, strokeCover } from './strokeCover';
 
 /** Blur, sharpen and smudge, with the code of the brushes of that name. */
-export async function playFocus(task: HandTask): Promise<HandAnswer> {
-  const { photo, stroke } = task, { tool, soft, amount, size } = stroke, { line, cover, note, numbers } = await strokeCover(task);
+export function playFocus(task: HandTask): HandAnswer {
+  const { photo, stroke } = task, { tool, soft, amount, size } = stroke, { line, cover, note, numbers } = strokeCover(task);
   if (!cover) return { say: OUTSIDE, patch: null, path: line };
   if (tool === 'smudge') {
     const own = rectAround(line, size, photo)!, moved = line.map((p) => ({ x: p.x - own.x, y: p.y - own.y, pressure: p.press }));
