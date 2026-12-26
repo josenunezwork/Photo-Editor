@@ -372,6 +372,7 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
       signal?.throwIfAborted();
     }
     cutTo(last);
+    const bare = picture;
     for (const [index, { frame }] of parts.entries()) {
       if (frame === last || documents[index]!.inTurn.length === 0) continue;
       const { photoSize, pixels: { width, height } } = frames[frame]!, { inTurn } = documents[index]!;
@@ -387,7 +388,8 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
       if (layerProgram?.reframe) {
         if (!framed || frame !== last) throw new NotDrawn(null);
         const { previewAtlas } = facts.get(frame)!;
-        const { raster, carry } = await (await import('./recordedCropRender')).recordedFramedPictureV1(picture, framed, size);
+        const { raster, carry } = await (await import('./recordedCropRender')).recordedFramedPictureV1(picture, framed, size, bare,
+          previewAtlas.getMask({ part: 'subject' }, 'working'));
         size = size && { width: framed.width, height: framed.height };
         const masks: RecordedMasksV1 = { workingSize: { width: raster.width, height: raster.height }, listParts: () => previewAtlas.listParts(),
           getMask: (part, resolution) => { const mask = previewAtlas.getMask(part, resolution); return mask && carry(mask); } };
