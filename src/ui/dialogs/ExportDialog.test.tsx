@@ -329,6 +329,24 @@ it('switches the shown white matte to PNG only on explicit request', async () =>
   expect(onSubmit).not.toHaveBeenCalled();
 });
 
+it('says that a JPEG fills transparent areas and keeps them with PNG', async () => {
+  const user = userEvent.setup({ delay: null });
+  const onBackgroundChange = vi.fn();
+  const bridge = useEditorStore.getState().resourceBridge;
+  const small = { width: 4, height: 4, data: new Uint8Array(4 * 4 * 4) };
+  useEditorStore.setState({ resourceBridge: { ...bridge, captureCompositeSampleAsync: async () => small } as unknown as typeof bridge });
+  try {
+    renderExportDialog({ initialFormat: 'jpeg', onBackgroundChange });
+    expect(await screen.findByText(EXPORT_CODEC_COPY.transparentFilled('white'))).toBeTruthy();
+    expect(screen.queryByText(EXPORT_CODEC_COPY.lossyWhite)).toBeNull();
+    await user.click(screen.getByRole('button', { name: EXPORT_CODEC_COPY.useTransparentPng }));
+    expect(chosenFormat()).toBe('png');
+    expect(onBackgroundChange).toHaveBeenLastCalledWith('transparent');
+  } finally {
+    useEditorStore.setState({ resourceBridge: bridge });
+  }
+});
+
 it('switches lossy WebP to full quality without starting an export', async () => {
   const user = userEvent.setup({ delay: null });
   const onQualityChange = vi.fn();
