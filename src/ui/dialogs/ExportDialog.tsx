@@ -251,7 +251,7 @@ export function ExportDialog({
   const sampleCacheRef = useRef<HeldSample | null>(null);
   // PNG is estimated from other tiles than the lossy formats; the set the preview is not using waits here.
   const otherSampleRef = useRef<HeldSample | null>(null);
-  const [regionEstimate, setRegionEstimate] = useState<number | null>(null);
+  const [regionEstimate, setRegionEstimate] = useState<{ group: string; bytes: number } | null>(null);
   const [previewBackdrop, setPreviewBackdrop] = useState<ExportPreviewBackdrop>('transparent');
   // Bit depth belongs to the successful last export; fresh presets start at 8-bit.
   const [bitDepth, setBitDepth] = useState<8 | 16>(8);
@@ -358,7 +358,6 @@ export function ExportDialog({
     setActualPixelsAsset({ blob: actualPixelsBlob, url });
     return () => URL.revokeObjectURL(url);
   }, [actualPixelsBlob]);
-  const displayedRegionEstimate = sourceCurrent ? regionEstimate : null;
   const sourceReason = sourceCurrent ? null : review ? EXPORT_SOURCE_REVIEW_COPY.changed : EXPORT_SOURCE_REVIEW_COPY.unavailable;
   // Closing ends the visit, and with it the source, while the dialog still shows: that is no news about the photo.
   const isClosing = !open || !visit.active;
@@ -737,7 +736,8 @@ export function ExportDialog({
   const presetPickerValue = selectedPreset && (selectedPresetIsModified || !presetInventory.selectedAvailable)
     ? EXPORT_PRESET_MODIFIED : presetInventory.selected?.id ?? EXPORT_PRESET_NONE;
   // The settings a measured size may still stand for while Quality alone moves.
-  const sizeGroup = JSON.stringify([comparisonBinding, exportFormat]);
+  const sizeGroup = JSON.stringify([comparisonBinding, exportFormat, deepColor]);
+  const displayedRegionEstimate = sourceCurrent && regionEstimate?.group === sizeGroup ? regionEstimate.bytes : null;
   // The size of these settings only: one measured for the last ones would stand here, and on Export, until the preview starts again.
   const settledSize: MeasuredSize | null = displayedPreview.status !== 'ready' || displayedPreview.measuredEncodingKey !== comparisonEncodingKey ? null
     : displayedPreview.byteSize !== null ? { bytes: displayedPreview.byteSize, estimated: false }
@@ -818,7 +818,7 @@ export function ExportDialog({
   const sizeKnown = settledSize !== null || sizeFit.fit?.size.estimated === false || updatingSize !== null;
   // The whole file was encoded to make it fit: that figure, not the estimate from its parts.
   const fittedSize = sizeFit.fit && fitScale === activeTarget.scale && !sizeFit.fit.size.estimated ? sizeFit.fit.size : null;
-  const shownSize = fittedSize ?? settledSize ?? updatingSize ?? (displayedPreview.status === 'loading' ? lastSizeRef.current?.size ?? null : null);
+  const shownSize = fittedSize ?? settledSize ?? updatingSize ?? (displayedPreview.status === 'loading' && lastSizeRef.current?.group === sizeGroup ? lastSizeRef.current.size : null);
   const showNativeRegion = previewAt100 && samplePreview !== null && sourceCurrent;
   // Mirrors the preview's capture: above 2048 px a 16-bit TIFF is pictured at 960 px, so only deepRegion is actual pixels.
   const deepPictureBounded = deepColor && Math.max(documentWidth ?? 0, documentHeight ?? 0) > EXPORT_PREVIEW_DETAIL_THRESHOLD;
@@ -1172,51 +1172,47 @@ export function ExportDialog({
           let directEncoded: Blob | null = null;
           let needsThumbnail = false;
           let overview = 'pending' as 'pending' | 'shown' | 'failed';
-          if (readsPixels && (canEncodePixels || !sampledDocument)) {
+          const sampledPixelPreview = canEncodePixels || (readsPixels && exportFormat === 'pdf');
+          if (readsPixels && (sampledPixelPreview || !sampledDocument)) {
             const expectedDocument = review.expectation.document.deref();
-            if (!expectedDocument) return;
             const read = readExportPreviewPixels;
-            if (!read) return;
-            const request = { document: expectedDocument, revision: documentRevision ?? expectedDocument.revision,
-              signal: previewController.signal, scope: exportScope };
+            if (!expectedDocument || !read) return;
+            const request = { document: expectedDocument, revision: documentRevision ?? expectedDocument.revision, signal: previewController.signal, scope: exportScope };
+            const paintStandIn = (standIn: CompositeSnapshot | null) => {
+              if (!canceled && standIn && requestId === previewRequestRef.current && sourceIsCurrent(review)) setPreview((current) => current.status === 'loading' && current.dataUrl === null ? { ...current, dataUrl: standIn.dataUrl } : current);
+            };
             // Reading and encoding a large photo takes a while; a small picture of it stands in the frame at once.
             if (settledPreviewSourceRef.current === null && !sampledDocument && maxSourceEdge > EXPORT_PREVIEW_DETAIL_THRESHOLD) {
-              void snapshotComposite({ background: backgroundForFormat, documentId: documentId ?? undefined, expectedDocument,
-                expectedRevision: documentRevision ?? undefined, maxEdge: EXPORT_PREVIEW_MAX_EDGE, scope: exportScope }).then((standIn) => {
-                if (canceled || !standIn || requestId !== previewRequestRef.current || !sourceIsCurrent(review)) return;
-                setPreview((current) => current.status === 'loading' && current.dataUrl === null ? { ...current, dataUrl: standIn.dataUrl } : current);
-              }, () => undefined);
+              void snapshotComposite({ background: backgroundForFormat, documentId: documentId ?? undefined, expectedDocument, expectedRevision: documentRevision ?? undefined, maxEdge: EXPORT_PREVIEW_MAX_EDGE, scope: exportScope }).then(paintStandIn, () => undefined);
             }
+            const wholeImagePromise = sampledPixelPreview && sampledDocument ? captureSnapshot() : null;
+            if (wholeImagePromise && settledPreviewSourceRef.current === null) void wholeImagePromise.then(paintStandIn, () => undefined);
             const { encodePreviewInWorker } = await import('@/lib/export/encoderWorker');
-            if (canEncodePixels && sampledDocument) {
-              const sampleKey = pixelsKey + (exportFormat === 'png' ? ':png' : ':lossy');
+            if (sampledPixelPreview && sampledDocument) {
+              const sampleKey = pixelsKey + (exportFormat === 'png' ? ':png' : exportFormat === 'pdf' ? ':pdf' : ':lossy');
               if (otherSampleRef.current?.key === sampleKey) [sampleCacheRef.current, otherSampleRef.current] = [otherSampleRef.current, sampleCacheRef.current];
               let sample = sampleCacheRef.current?.key === sampleKey ? sampleCacheRef.current.sample : null;
               if (!sample) {
                 const { exportSampleRects } = await import('@/lib/export/previewEstimate');
+                const cachedAtlas = !canEncodePixels ? [sampleCacheRef.current, otherSampleRef.current].find((entry) => entry?.key === pixelsKey + ':png')?.sample.atlas : undefined;
                 const [visible, atlas] = await Promise.all([
-                  read({ ...request, rect: exportSampleRegion(expectedDocument.width, expectedDocument.height) }),
-                  read({ ...request, rects: exportSampleRects(expectedDocument.width, expectedDocument.height, exportFormat) }),
+                  canEncodePixels ? read({ ...request, rect: exportSampleRegion(expectedDocument.width, expectedDocument.height) }) : Promise.resolve(undefined),
+                  cachedAtlas ? Promise.resolve(cachedAtlas) : read({ ...request, rects: exportSampleRects(expectedDocument.width, expectedDocument.height, exportFormat) }),
                 ]);
                 if (canceled || !sourceIsCurrent(review)) return;
-                if (!visible || !atlas) throw new Error('The compositor did not return an export preview.');
-                sample = { visible, atlas, width: expectedDocument.width, height: expectedDocument.height };
+                if ((canEncodePixels && !visible) || !atlas) throw new Error('The compositor did not return an export preview.');
+                sample = { ...(visible ? { visible } : {}), atlas, width: expectedDocument.width, height: expectedDocument.height };
                 sampleCacheRef.current = { key: sampleKey, sample };
               }
-              const [result, wholeImage] = await Promise.all([
-                encodePreviewInWorker(sample, previewOptions, previewController.signal),
-                captureSnapshot(),
-              ]);
+              const [result, wholeImage] = await Promise.all([encodePreviewInWorker(sample, previewOptions, previewController.signal), wholeImagePromise!]);
               if (canceled || requestId !== previewRequestRef.current || !sourceIsCurrent(review)) return;
               if (!wholeImage) throw new Error('The compositor did not return an export preview.');
               replacePreviewObjectUrl(null);
               clearSamplePreview();
-              setRegionEstimate(result.estimate ?? null);
-              const sampleUrl = URL.createObjectURL(result.blob);
-              sampleObjectUrlRef.current = sampleUrl;
-              setSamplePreview(sampleUrl);
+              setRegionEstimate(result.estimate !== undefined ? { group: sizeGroup, bytes: result.estimate } : null);
+              if (canEncodePixels) { sampleObjectUrlRef.current = URL.createObjectURL(result.blob); setSamplePreview(sampleObjectUrlRef.current); }
               settledPreviewSourceRef.current = previewSource;
-              setPreview({ ...INITIAL_EXPORT_PREVIEW_STATE, status: 'ready', dataUrl: wholeImage.dataUrl,
+              setPreview({ ...INITIAL_EXPORT_PREVIEW_STATE, status: 'ready', dataUrl: wholeImage.dataUrl, fallbackReason: canEncodePixels ? null : 'unsupported',
                 // The estimate was measured for these settings; byteSize stays null because it is not the file.
                 measuredEncodingKey: comparisonEncodingKey,
                 documentId, documentRevision, sourceGeneration: review.generation, scope: exportScope,
@@ -1286,7 +1282,7 @@ export function ExportDialog({
               if (canceled || requestId !== previewRequestRef.current || !sourceIsCurrent(review)) return;
               nextRegionEstimate = encodedRegion.estimate ?? null;
               // Shown while the whole file is still being measured, as before.
-              setRegionEstimate(nextRegionEstimate);
+              setRegionEstimate(nextRegionEstimate !== null ? { group: sizeGroup, bytes: nextRegionEstimate } : null);
             }
           }
           snapshot ??= await captureSnapshot();
@@ -1384,7 +1380,7 @@ export function ExportDialog({
             });
             clearSamplePreview();
             setDeepRegion(deepRegionUrl);
-            setRegionEstimate(nextRegionEstimate);
+            setRegionEstimate(nextRegionEstimate !== null ? { group: sizeGroup, bytes: nextRegionEstimate } : null);
             settledPreviewSourceRef.current = previewSource;
           }
         } catch (error) {
@@ -1411,7 +1407,7 @@ export function ExportDialog({
   }, [
     readExportPreviewPixels,
     snapshotComposite,
-    previewOptions,
+    previewOptions, sizeGroup,
     avifExportBlocked,
     backgroundForFormat,
     comparisonEncodingKey,
@@ -1678,6 +1674,10 @@ export function ExportDialog({
       const outstanding = exportRemainingIndices(admitted).length > 0;
       const warning = admitted.files.some((file) => file.reason || file.hadUnconfirmedRequest || file.decision === 'omit');
       if (outstanding || warning) {
+        // Stopping before any download was requested leaves nothing behind.
+        if (controller.signal.aborted && !sourceChanged && admitted.completed === 0 && !admitted.files.some((file) => file.hadUnconfirmedRequest)) {
+          setRunRecord(null); setExportError(null); setExportErrorStorageFull(false); return;
+        }
         const reason = sourceChanged ? EXPORT_SOURCE_REVIEW_COPY.stopped
           : storageFullFile?.reason ? storageFullFile.reason
             : exportNeedsDecision(admitted) ? EXPORT_WORKSPACE_COPY.chooseRecovery
@@ -2129,7 +2129,7 @@ export function ExportDialog({
             </section>}
             {successfulCompletion ? <div className="flex shrink-0 items-center justify-between gap-3 px-4 py-3">
               <Spot name="exported" size={64} />
-              <p className="min-w-0 flex-1 break-words text-[12px] text-primary" role="status">{exportCompletionSummary(partialBatch!)}</p>
+              <p className="min-w-0 flex-1 break-words text-balance text-[12px] text-primary" role="status">{exportCompletionSummary(partialBatch!)}</p>
               <button aria-expanded={completionDetailsOpen} aria-controls="export-completion-details"
                 className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
                 onClick={() => setCompletionDetailsOpen((current) => !current)} type="button">{EXPORT_COMPLETION_COPY.details}

@@ -248,10 +248,10 @@ export function encodePreviewInWorker(
     active.onerror = () => fail('The preview could not be prepared.');
     const longEdge = extras.sourceLongEdge ?? Math.max(input.width, input.height);
     try {
-      active.postMessage({ id, options, ...('visible' in input ? { sample: input } : {
+      active.postMessage({ id, options, ...('data' in input ? {
         pixels: input, ...(extras.keepResampled ? { keepResampled: true } : {}),
         ...(onThumbnail ? { previewMaxEdge: longEdge <= 2048 ? longEdge : 960 } : {}),
-      }) } satisfies EncoderRequest);
+      } : { sample: input }) } satisfies EncoderRequest);
     } catch (error) { stop(); reject(error); }
   });
 }
