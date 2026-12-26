@@ -4,7 +4,7 @@
  * never below a 1000 px shorter edge, with the quality search run again at each size. A cap that cannot be met
  * returns the smallest file tried, so a photo is never skipped.
  */
-import { FILE_SIZE_QUALITY_FLOOR } from '@/lib/export/exportOptions';
+import { FILE_SIZE_QUALITY_FLOOR } from '@/lib/export/exportByteText';
 
 /** 1 KB = 1000 bytes: a file under the cap is also under it when a site counts 1024-byte KB. */
 export const BATCH_EXPORT_FILE_KB_BYTES = 1000;

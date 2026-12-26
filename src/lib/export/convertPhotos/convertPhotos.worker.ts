@@ -1,5 +1,5 @@
 import type { AiMade } from '@/lib/aiMadeType';
-import { encodePixelsToBlob } from '@/lib/export/exportEncoders';
+import { encodePixelsToBlob, setWebpEncoder } from '@/lib/export/exportEncoders';
 import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { readFileAiMark } from '@/lib/export/fileAiMark';
 import { preloadExportResizeWasm, resizeExportPixels } from '@/lib/export/resize';
@@ -119,8 +119,9 @@ async function reply({ file, plan }: ConvertRequest) {
   }
 }
 
-export function installConvertPhotosWorker(): void {
-  self.onmessage = ({ data }: MessageEvent<ConvertRequest>) => {
-    void reply(data).then((answer) => { self.postMessage({ id: data.id, ...answer } satisfies ConvertReply); });
-  };
-}
+// Safari's canvas writes no WebP.
+setWebpEncoder(async (...pixels) => (await import('@/lib/export/webpEncode')).encodeWebp(...pixels));
+
+self.onmessage = ({ data }: MessageEvent<ConvertRequest>) => {
+  void reply(data).then((answer) => { self.postMessage({ id: data.id, ...answer } satisfies ConvertReply); });
+};

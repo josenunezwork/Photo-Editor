@@ -1,4 +1,4 @@
-import { FILE_SIZE_QUALITY_FLOOR } from '@/lib/export/exportOptions';
+import { FILE_SIZE_QUALITY_FLOOR } from '@/lib/export/exportByteText';
 
 export type ConvertFormat = 'jpeg' | 'png' | 'webp' | 'avif' | 'pdf';
 

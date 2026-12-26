@@ -6,9 +6,6 @@ export type ExportResize =
   | { mode: 'pixels'; width: number; height: number };
 export type ExportPreset = 'web' | 'full-quality';
 
-/** To fit a file under a size limit, quality is lowered no further than this (or the chosen quality, when lower); then the picture gets smaller. */
-export const FILE_SIZE_QUALITY_FLOOR = 60;
-
 const INVALID_SIZE = 'Choose a positive export size in pixels.';
 
 /** Output size for an explicit resize, else for the plain scale factor; a scale that is not a positive finite number is refused, never clamped to 1x1. */

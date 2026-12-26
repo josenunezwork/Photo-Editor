@@ -13,13 +13,16 @@ export interface PhotoToConvert {
 
 export interface ConvertWorker {
   onmessage: ((event: MessageEvent<ConvertReply>) => void) | null;
-  onerror: ((event: ErrorEvent) => void) | null;
+  onerror: ((event: Event) => void) | null;
   postMessage: (request: ConvertRequest) => void;
   terminate: () => void;
 }
 
 const createConvertWorker = (): ConvertWorker =>
-  new Worker(new URL('../exportEncode.worker.ts', import.meta.url), { type: 'module', name: 'convert' }) as unknown as ConvertWorker;
+  new Worker(new URL('./convertPhotos.worker.ts', import.meta.url), { type: 'module' }) as unknown as ConvertWorker;
+
+/** A worker that stopped says why; one whose file never arrived does not, and is worded as a browser words such a file. */
+const stoppedWorker = (event: Event): Error => new Error('message' in event ? 'The photo could not be read.' : 'Failed to load module script');
 
 /** A photo of 24 megapixels takes about 300 MB while it is worked on: four at once at most, and fewer on a small computer. */
 function photosAtOnce(): number {
@@ -72,13 +75,14 @@ export function createConvertSession(createWorker = createConvertWorker, atOnce 
 
   const start = ({ id, file }: PhotoToConvert, current: ConvertPlan) => {
     const worker = idle.pop() ?? createWorker();
-    const broke = (message: string, name: string) => settle(id, { made: null, failure: Object.assign(new Error(message), { name, fileName: file.name }) }, false);
-    busy.set(id, { worker, stuck: setTimeout(() => broke('The photo took too long to read.', 'ImageDecodeStalledError'), STUCK_MS) });
+    const broke = (failure: Error) => settle(id, { made: null, failure: Object.assign(failure, { fileName: file.name }) }, false);
+    const stalled = () => Object.assign(new Error('The photo took too long to read.'), { name: 'ImageDecodeStalledError' });
+    busy.set(id, { worker, stuck: setTimeout(() => broke(stalled()), STUCK_MS) });
     worker.onmessage = ({ data }) => {
       if ('photo' in data) settle(data.id, { made: data.photo, failure: null }, true);
       else if ('error' in data) settle(data.id, { made: null, failure: failureOf(data) }, true);
     };
-    worker.onerror = () => broke('The photo could not be read.', 'Error');
+    worker.onerror = (event) => broke(stoppedWorker(event));
     worker.postMessage({ id, file, plan: current });
   };
 
@@ -149,7 +153,7 @@ export function readOriginal(file: File, signal: AbortSignal, createWorker = cre
       if ('original' in data) resolve(data.original);
       else if ('error' in data) reject(failureOf(data));
     };
-    worker.onerror = () => reject(new Error('The photo could not be read.'));
+    worker.onerror = (event) => reject(stoppedWorker(event));
     worker.postMessage({ id: 0, file });
   }).finally(() => worker.terminate());
 }
