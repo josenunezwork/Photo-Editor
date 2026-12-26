@@ -155,6 +155,63 @@ export function isEvenBackdrop({ left, right, top, bottom }: BackdropEdges, colo
     || edge.tracks.every(({ colour }) => CHANNELS.every(c => Math.abs(colour[c] - color[c]) <= EVEN)));
 }
 
+/** How far the light goes on falling past the edge, in bands of it. */
+const FALLS_ON = 1.5;
+/** How many pixels of the edge a place looks at to each side for every pixel it lies away from it. */
+const SPREADS = 1.5;
+
+/** An edge averaged over ever longer stretches of itself, 0, 1, 2, 4 … tracks to each side. A track is its color and how much of the light it gains per pixel outward. */
+function averagedEdge({ tracks }: Edge): readonly Float64Array[] {
+  const own = new Float64Array(tracks.length * 4);
+  tracks.forEach(({ colour, slope }, index) => {
+    own.set(colour, index * 4);
+    own[index * 4 + 3] = (slope[0] + slope[1] + slope[2]) / Math.max(1, colour[0] + colour[1] + colour[2]);
+  });
+  const levels = [own];
+  for (let radius = 1; radius < tracks.length; radius *= 2) {
+    const level = new Float64Array(own.length);
+    for (let index = 0; index < tracks.length; index++) {
+      let weights = 0;
+      for (let i = Math.max(0, index - radius); i <= Math.min(tracks.length - 1, index + radius); i++) {
+        const weight = radius + 1 - Math.abs(index - i);
+        for (let c = 0; c < 4; c++) level[index * 4 + c] = level[index * 4 + c]! + weight * own[i * 4 + c]!;
+        weights += weight;
+      }
+      for (let c = 0; c < 4; c++) level[index * 4 + c] = level[index * 4 + c]! / weights;
+    }
+    levels.push(level);
+  }
+  return levels;
+}
+
+/**
+ * The background in room as wide as the photo. `createBackdropSampler` carries every few pixels of an edge straight on,
+ * which is right for a rim and draws stripes across more; here what lies along an edge, such as a shadow, spreads and
+ * fades the farther it is from it.
+ */
+export function createWideBackdropSampler(source: Size, edges: BackdropEdges, fallback: Rgb): BackdropSampler {
+  const averaged = new Map([edges.left, edges.right, edges.top, edges.bottom].flatMap(edge => (edge ? [[edge, averagedEdge(edge)] as const] : [])));
+  const side = new Float64Array(4), end = new Float64Array(4);
+  const read = (edge: Edge | null, along: number, distance: number, out: Float64Array) => {
+    if (!edge) { out.set(fallback); out[3] = 0; return; }
+    const levels = averaged.get(edge)!, level = Math.min(levels.length - 1, Math.log2(1 + SPREADS * distance / edge.step));
+    const near = levels[Math.floor(level)]!, far = levels[Math.ceil(level)]!, wide = level % 1;
+    const at = Math.max(0, Math.min(edge.tracks.length - 1, (along - 0.5) / edge.step)), before = Math.floor(at) * 4, after = Math.ceil(at) * 4, mix = at % 1;
+    for (let c = 0; c < 4; c++) out[c] = (near[before + c]! * (1 - mix) + near[after + c]! * mix) * (1 - wide) + (far[before + c]! * (1 - mix) + far[after + c]! * mix) * wide;
+  };
+  return (x, y, rgb) => {
+    const vertical = x < 0 ? edges.left : x >= source.width ? edges.right : null, horizontal = y < 0 ? edges.top : y >= source.height ? edges.bottom : null;
+    const dx = vertical ? x < 0 ? 0.5 - x : x - source.width + 0.5 : 0, dy = horizontal ? y < 0 ? 0.5 - y : y - source.height + 0.5 : 0;
+    const distance = Math.hypot(dx, dy), share = dx + dy > 0 ? dx / (dx + dy) : 0;
+    read(vertical, y, distance, side);
+    read(horizontal, x, distance, end);
+    const light = 1 + side[3]! * extrapolationDepth(dx, (vertical?.reach ?? 0) * FALLS_ON / 4) + end[3]! * extrapolationDepth(dy, (horizontal?.reach ?? 0) * FALLS_ON / 4);
+    const { noise } = (dx >= dy ? vertical : horizontal) ?? { noise: [] }, hash = noise.length ? coordinateHash(x, y) : 0;
+    const grain = noise.length ? noise[(hash >>> 1) % noise.length]! : ZERO, sign = (hash & 1) ? 1 : -1;
+    for (const c of CHANNELS) rgb[c] = Math.max(0, Math.min(255, Math.round((side[c]! * share + end[c]! * (1 - share)) * light + grain[c] * sign)));
+  };
+}
+
 /** Extend the local edge gradient and stationary grain entirely outside the captured image. */
 export function createBackdropSampler(source: Size, { left, right, top, bottom }: BackdropEdges, fallback: Rgb): BackdropSampler {
   return (x, y, rgb) => {

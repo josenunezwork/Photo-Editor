@@ -179,11 +179,11 @@ function boxOf(mask: Uint8Array, { width, height }: Size): PhotoBox {
  */
 async function onItsBackdrop(picture: RecordedRasterV1, bare: RecordedRasterV1, layout: LayoutTransform, color: Rgb, product: Uint8Array): Promise<Uint8Array> {
   const { scale, translateX, translateY, canvas } = layout;
-  const { createBackdropSampler, fitBackdropEdges, isEvenBackdrop } = await import('@/lib/marketplace/backdropSampler');
+  const { createWideBackdropSampler, fitBackdropEdges, isEvenBackdrop } = await import('@/lib/marketplace/backdropSampler');
   const edges = fitBackdropEdges(bare, [boxOf(product, bare)], color, { left: -translateX / scale, top: -translateY / scale,
     right: (canvas.width - translateX) / scale, bottom: (canvas.height - translateY) / scale });
   if (isEvenBackdrop(edges, color)) return resampleFramingRgba(picture, layout, color);
-  const data = resampleFramingRgba(picture, layout), backdrop = createBackdropSampler(picture, edges, color), rgb = new Float64Array(3);
+  const data = resampleFramingRgba(picture, layout), backdrop = createWideBackdropSampler(picture, edges, color), rgb = new Float64Array(3);
   for (let y = 0, at = 0; y < canvas.height; y += 1) for (let x = 0; x < canvas.width; x += 1, at += 4) {
     const cover = data[at + 3]! / 255;
     if (cover === 1) continue;
