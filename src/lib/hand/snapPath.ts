@@ -22,11 +22,6 @@ export interface SnappedPath {
   readonly sure: number;
 }
 
-export interface SnappedLine extends SnappedPath {
-  /** Width of the thin line at each point, in photo pixels. */
-  readonly widths: number[];
-}
-
 const LINEAR = Float32Array.from({ length: 256 }, (_, v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
 
 /** Cube-root light and two opponent colors, about evenly spaced for the eye. */
@@ -75,7 +70,7 @@ function normalsOf(stations: readonly HandPoint[], closed: boolean, over: number
 }
 
 /** The cheapest way through a band of `n` stations with `k` places each, one place per station, at most `slope` places apart. */
-function cheapestWay(cost: Float32Array, n: number, k: number, slope: number, bend: number, closed: boolean): Int16Array {
+export function cheapestWay(cost: Float32Array, n: number, k: number, slope: number, bend: number, closed: boolean): Int16Array {
   // A closed line is walked one and a half times; its middle part no longer knows where the walk began.
   const lead = closed ? n >> 2 : 0, total = closed ? n + 2 * lead : n, from = new Int8Array(total * k);
   let now = new Float64Array(k), next = new Float64Array(k);
@@ -107,18 +102,18 @@ function cheapestWay(cost: Float32Array, n: number, k: number, slope: number, be
 
 const STATION = 2, SIDE = 5;
 
-interface Band { readonly stations: HandPoint[]; readonly normals: HandPoint[]; readonly colors: Float32Array; readonly n: number; readonly k: number; readonly middle: number }
+export interface Band { readonly stations: HandPoint[]; readonly normals: HandPoint[]; readonly colors: Float32Array; readonly n: number; readonly k: number; readonly middle: number }
 
 /** Colors across the rough line: `k` samples one pixel apart along each station's normal. */
-function bandOf(photo: HandPhoto, line: readonly HandPoint[], closed: boolean, half: number): Band {
-  const stations = evenPoints(line, STATION, closed), normals = normalsOf(stations, closed, 6), n = stations.length, k = half * 2 + 1;
+export function bandOf(photo: HandPhoto, line: readonly HandPoint[], closed: boolean, half: number, every = STATION): Band {
+  const stations = evenPoints(line, every, closed), normals = normalsOf(stations, closed, 6), n = stations.length, k = half * 2 + 1;
   const colors = new Float32Array(n * k * 3);
   for (let i = 0; i < n; i++) for (let o = 0; o < k; o++) eyeColor(photo, stations[i]!.x + normals[i]!.x * (o - half), stations[i]!.y + normals[i]!.y * (o - half), colors, (i * k + o) * 3);
   return { stations, normals, colors, n, k, middle: half };
 }
 
 /** Running mean along the line, so one speck or thread does not count as an edge. */
-function calmAlong(colors: Float32Array, n: number, k: number, closed: boolean): Float32Array {
+export function calmAlong(colors: Float32Array, n: number, k: number, closed: boolean): Float32Array {
   const out = new Float32Array(colors.length), weights = [0.25, 0.5, 0.25];
   for (let i = 0; i < n; i++) for (let w = -1; w <= 1; w++) {
     const j = closed ? (i + w + n) % n : Math.min(n - 1, Math.max(0, i + w)), share = weights[w + 1]!;
@@ -140,7 +135,7 @@ function placed(band: Band, way: Int16Array, fine: (i: number, o: number) => num
 }
 
 /** Halfway between two samples when the neighbours of the best one say so. */
-const between = (before: number, best: number, after: number): number => {
+export const between = (before: number, best: number, after: number): number => {
   const bend = before - 2 * best + after;
   return Math.abs(bend) < 1e-9 ? 0 : Math.max(-0.5, Math.min(0.5, 0.5 * (before - after) / bend));
 };
@@ -193,61 +188,8 @@ export function snapToEdge(photo: HandPhoto, rough: readonly HandPoint[], option
   return { points: calmLine(points, closed, 2), moved, sure: clear / n };
 }
 
-/** The middle of a thin line (cable, wire, crack, hair) near a roughly drawn one, and how wide it is there. */
-export function snapToLine(photo: HandPhoto, rough: readonly HandPoint[], options: SnapOptions & { readonly widest?: number } = {}): SnappedLine {
-  const closed = options.closed ?? false, reach = Math.max(2, Math.round(options.reach ?? 12)), widest = Math.max(2, Math.round(options.widest ?? 24));
-  const half = reach + widest + 4, band = bandOf(photo, rough, closed, half), { n, k } = band;
-  if (n < 4) return { points: [...rough], widths: rough.map(() => 1), moved: 0, sure: 0 };
-  const colors = calmAlong(band.colors, n, k, closed), sums = new Float64Array((k + 1) * 3);
-  const widths: number[] = [];
-  for (let w = 2; w <= widest; w = Math.max(w + 1, Math.round(w * 1.3))) widths.push(w);
-  const places = reach * 2 + 1, start = half - reach, cost = new Float32Array(n * places), wide = new Float32Array(n * places), tops = new Float32Array(places);
-  let clear = 0;
-  for (let i = 0; i < n; i++) {
-    for (let o = 0; o < k; o++) for (let c = 0; c < 3; c++) sums[(o + 1) * 3 + c] = sums[o * 3 + c]! + colors[(i * k + o) * 3 + c]!;
-    const mean = (a: number, b: number, c: number) => (sums[b * 3 + c]! - sums[a * 3 + c]!) / (b - a);
-    let best = 0;
-    for (let p = 0; p < places; p++) {
-      const o = start + p;
-      let top = 0, chosen = 2;
-      for (const w of widths) {
-        const a = Math.max(0, Math.round(o + 0.5 - w / 2)), b = Math.min(k, a + w), side = Math.max(2, Math.min(6, Math.round(w * 0.7)));
-        if (a - side - 1 < 0 || b + side + 1 > k) continue;
-        // Unlike on both sides, and unlike in the same way: an edge differs on one side only.
-        let toLeft = 0, toRight = 0, same = 0;
-        for (let c = 0; c < 3; c++) {
-          const m = mean(a, b, c), l = m - mean(a - side - 1, a - 1, c), r = m - mean(b + 1, b + 1 + side, c);
-          toLeft += l * l; toRight += r * r; same += l * r;
-        }
-        const both = Math.min(Math.sqrt(toLeft), Math.sqrt(toRight));
-        const value = same <= 0 ? 0 : both * Math.min(1, 0.8 + 0.02 * w);
-        if (value > top) { top = value; chosen = w; }
-      }
-      tops[p] = top; wide[i * places + p] = chosen;
-    }
-    // Clear enough is as good as very clear, so that a bright thing crossing the line does not pull it away. But beside
-    // the middle of a line the same line still shows, only weaker: compared with its own middle, that is worth less.
-    for (let p = 0; p < places; p++) {
-      let near = 0;
-      for (let q = Math.max(0, p - 5); q <= Math.min(places - 1, p + 5); q++) near = Math.max(near, tops[q]!);
-      const value = near ? Math.min(1, tops[p]! / 0.12) * tops[p]! / near : 0, away = (p - reach) / reach;
-      cost[i * places + p] = 1 - value + 0.08 * away * away;
-      if (value > best) best = value;
-    }
-    clear += best;
-  }
-  const way = cheapestWay(cost, n, places, 2, 0.04, closed);
-  const at = (i: number, p: number) => cost[i * places + Math.min(places - 1, Math.max(0, p))]!;
-  const shifted = Int16Array.from(way, p => p + start);
-  const { points, moved } = placed(band, shifted, (i, o) => between(at(i, o - start - 1), at(i, o - start), at(i, o - start + 1)));
-  const raw = Array.from(way, (p, i) => wide[i * places + p]!);
-  // A crossing or a glint changes the width at one place only: the middle one of the neighbourhood is the line's own.
-  const own = raw.map((_, i) => { const around = []; for (let w = -8; w <= 8; w++) around.push(raw[closed ? (i + w + n) % n : Math.min(n - 1, Math.max(0, i + w))]!); return around.sort((a, b) => a - b)[8]!; });
-  return { points: calmLine(points, closed, 3), widths: own, moved, sure: clear / n };
-}
-
 /** Takes the one-pixel steps out of a snapped line without rounding its corners by more than about a pixel. */
-export function calmLine(points: readonly HandPoint[], closed: boolean, rounds: number): HandPoint[] {
+function calmLine(points: readonly HandPoint[], closed: boolean, rounds: number): HandPoint[] {
   let line = [...points];
   for (let r = 0; r < rounds; r++) line = line.map((p, i) => {
     const a = line[i - 1] ?? (closed ? line.at(-1)! : null), b = line[i + 1] ?? (closed ? line[0]! : null);

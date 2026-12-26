@@ -106,7 +106,7 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
   const inUse = () => held.filter(({ index }) => strengths[index]! > 0);
   /** The photo with its strokes over it, each as strong as the person left it. */
   const withStrokes = (visible = true): Document => ({
-    ...replaceLayers(document, [...document.layers, { ...group, visible }, ...inUse().map(({ layer, index }) => ({ ...layer, opacity: strengths[index]! }))], document.activeLayerId), revision: document.revision,
+    ...replaceLayers(document, [...document.layers, { ...group, name: copy.name, visible }, ...inUse().map(({ layer, index }) => ({ ...layer, opacity: strengths[index]! }))], document.activeLayerId), revision: document.revision,
   });
 
   const clear = (): void => {

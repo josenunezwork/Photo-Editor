@@ -1,11 +1,12 @@
 import type { HandStroke } from './contract';
-import { snapToEdge, snapToLine, type HandPhoto, type HandPoint } from './snapPath';
+import { snapToLine } from './snapLine';
+import { snapToEdge, type HandPhoto, type HandPoint } from './snapPath';
 import { curveThrough, rectAround, type HandRect } from './shape';
 
 /** Below this the photo does not show the place clearly, and the rough line is the better guess. */
 export const LEAST_SURE = 0.35;
-/** How far off a program's points may be, in pixels of the picture it saw. */
-export const REACH = 10;
+/** How far off a program's points may be, in pixels of the picture it saw. A thin line may lie further away: it is known by its color, an edge is not. */
+export const REACH = 10, REACH_FOR_LINE = 28;
 
 export interface FeltLine {
   readonly line: readonly (HandPoint & { readonly press: number })[];
@@ -37,19 +38,21 @@ function shrunk(photo: HandPhoto, rect: HandRect, k: number): HandPhoto {
 export function feelFor(photo: HandPhoto, { hold, area, path, corners }: Pick<HandStroke, 'hold' | 'area' | 'path' | 'corners'>, scale: number): FeltLine {
   const rough = corners || path.length < 3 ? [...path] : curveThrough(path, area, Math.max(2, 2 * scale));
   if (hold === 'none' || rough.length < 2) return { line: rough, moved: 0, sure: 1, wide: 0 };
-  const snap = (from: HandPhoto, line: readonly HandPoint[], reach: number, widest: number) => (hold === 'edge'
+  const snap = (from: HandPhoto, line: readonly HandPoint[], reach: number, widest: number, every?: number) => (hold === 'edge'
     ? { ...snapToEdge(from, line, { closed: area, reach }), widths: [0] }
-    : snapToLine(from, line, { closed: area, reach, widest }));
-  let line: readonly HandPoint[] = rough;
+    : snapToLine(from, line, { closed: area, reach, widest, every, close: from === photo && scale > 1.6 }));
+  const far = hold === 'line' ? REACH_FOR_LINE : REACH;
+  let line: readonly HandPoint[] = rough, widest = 24;
   if (scale > 1.6) {
-    const rect = rectAround(rough, REACH * scale * 5, photo);
+    const rect = rectAround(rough, (far + 40) * scale, photo);
     if (!rect) return { line: rough, moved: 0, sure: 0, wide: 0 };
     const small = shrunk(photo, rect, scale), kx = rect.w / small.width, ky = rect.h / small.height;
-    const first = snap(small, line.map((p) => ({ x: (p.x - rect.x) / kx, y: (p.y - rect.y) / ky })), REACH, 24);
+    const first = snap(small, line.map((p) => ({ x: (p.x - rect.x) / kx, y: (p.y - rect.y) / ky })), far, 24);
     if (first.sure < LEAST_SURE) return { line: rough, moved: 0, sure: first.sure, wide: 0 };
     line = first.points.map((p) => ({ x: rect.x + p.x * kx, y: rect.y + p.y * ky }));
+    widest = Math.min(24, 1.5 * Math.max(...first.widths) + 2);
   }
-  const last = snap(photo, line, scale > 1.6 ? Math.ceil(scale * 1.5) + 2 : REACH, Math.ceil(24 * scale));
+  const last = snap(photo, line, scale > 1.6 ? Math.ceil(scale * 1.5) + 2 : far, Math.ceil(widest * scale), Math.max(2, Math.round(scale)));
   if (last.sure < LEAST_SURE) return { line: scale > 1.6 ? line.map((p) => ({ ...p, press: 1 })) : rough, moved: 0, sure: last.sure, wide: 0 };
   const away = (p: HandPoint) => Math.sqrt(rough.reduce((best, q) => Math.min(best, (p.x - q.x) ** 2 + (p.y - q.y) ** 2), Infinity));
   const some = last.points.filter((_, i) => i % 8 === 0);

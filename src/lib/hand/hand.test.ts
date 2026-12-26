@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { readHandPlan } from './contract';
 import { lookAt } from './look';
 import { playHand, type HandPorts } from './play';
-import { snapToEdge, snapToLine, snapToSpot, type HandPhoto } from './snapPath';
+import { snapToLine } from './snapLine';
+import { snapToEdge, snapToSpot, type HandPhoto } from './snapPath';
 
 const W = 320, H = 200;
 /** A gray slope with some grain; `paint` puts something on it. */
@@ -43,6 +44,16 @@ describe('the hand feels for the exact place', () => {
     const { points, widths } = snapToLine(photo, [10, 60, 110, 160, 210, 260, 310].map((x, i) => ({ x, y: wave(x) + (i % 2 ? 4 : -4) })), { reach: 12 });
     expect(Math.max(...points.map((p) => Math.abs(p.y - wave(p.x))))).toBeLessThan(1);
     expect(Math.abs(widths.reduce((a, b) => a + b, 0) / widths.length - 5)).toBeLessThan(1);
+  });
+  it('holds a line that a program aimed well beside, and stays on the faint one next to a strong one', () => {
+    const off = [10, 60, 110, 160, 210, 260, 310].map((x, i) => ({ x, y: wave(x) + [17, 12, -3, 9, 16, 5, 14][i]! }));
+    const farthest = (points: readonly { x: number; y: number }[]) => Math.max(...points.slice(4, -4).map((p) => Math.abs(p.y - wave(p.x))));
+    expect(farthest(snapToLine(picture((x, y) => (Math.abs(y - wave(x)) < 2.5 ? [240, 240, 238] : null)), off, { reach: 28 }).points)).toBeLessThan(1.5);
+    const two = picture((x, y, under) => (Math.abs(y - wave(x) - 18) < 3 ? [30, 30, 32] : Math.abs(y - wave(x)) < 2 ? [under + 34, under + 34, under + 30] : null));
+    expect(farthest(snapToLine(two, [10, 60, 110, 160, 210, 260, 310].map((x, i) => ({ x, y: wave(x) + (i % 2 ? 4 : -3) })), { reach: 28 }).points)).toBeLessThan(1.5);
+  });
+  it('says so where no line lies', () => {
+    expect(snapToLine(picture(() => null), [10, 110, 210, 310].map((x) => ({ x, y: wave(x) })), { reach: 28 }).sure).toBeLessThan(0.35);
   });
   it('finds the speck beside the point', () => {
     const found = snapToSpot(picture((x, y) => (Math.hypot(x - 90, y - 70) < 4 ? [60, 55, 50] : null)), { x: 96, y: 65 });
