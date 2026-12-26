@@ -5,8 +5,9 @@ import { Contrast, Type } from 'lucide-react';
 import { colorName } from '@/lib/shell/colorName';
 import { WORDS_ARRANGEMENTS, type WordsArrangement, type WordsPart, type WordsWeight } from '@/lib/text/wordsOnPhoto/arrangements';
 import { makeWordsOnPhotoGroup } from '@/lib/text/wordsOnPhoto/makeWordsOnPhotoGroup';
-import { findWordsPlace, setWords, type WordsOnPhoto, type WordsPlace } from '@/lib/text/wordsOnPhoto/setWords';
+import { findWordsPlace, reanchorPlace, setWords, type WordsOnPhoto, type WordsPlace } from '@/lib/text/wordsOnPhoto/setWords';
 import { findTypefaces } from '@/lib/text/wordsOnPhoto/typefaces';
+import type { CutoutGround } from '@/lib/text/wordsOnPhoto/wordsInk';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from '@/ui/dialogs/photoSheet';
@@ -32,6 +33,9 @@ const COPY = {
   color: 'Color',
   auto: 'Auto',
   autoDetail: 'Light or dark, whatever can be read there',
+  standOn: 'Stands on',
+  onLight: 'Light',
+  onDark: 'Dark',
   move: 'Move the words with the arrow keys',
   reset: 'Reset',
   cancel: 'Cancel',
@@ -49,13 +53,15 @@ interface Draft {
   readonly weight: WordsWeight;
   /** Null leaves the color to the photo. */
   readonly color: string | null;
+  /** What a cut-out's see-through ground will stand on. */
+  readonly standOn: CutoutGround;
   /** In percent of the arrangement's own size. */
   readonly size: number;
   /** Where the words were put by hand; null where they found their place themselves. */
   readonly moved: WordsPlace | null;
 }
 
-const AS_ARRANGED = { weight: 'light', color: null, size: 100, moved: null } as const;
+const AS_ARRANGED = { weight: 'light', color: null, standOn: 'dark', size: 100, moved: null } as const;
 const EMPTY: Draft = { copy: { title: '', second: '', small: '' }, arrangement: WORDS_ARRANGEMENTS[0]!, ...AS_ARRANGED };
 
 /** The words of the last visit, as long as the photo does not carry them: a window closed by mistake loses nothing, and after an Undo it goes on from there. */
@@ -113,6 +119,7 @@ function WordsSheet({ document, onOpenChange, open }: { readonly document: Docum
   const sheetStyle = usePhotoSheetOverPanels(open);
   const [draft, setDraft] = useState(() => draftFor(document));
   const [isKeyed, setIsKeyed] = useState(false);
+  const addedRef = useRef(false);
   const titleRef = useRef<HTMLInputElement>(null), moveRef = useRef<HTMLButtonElement>(null);
   const typefaces = useMemo(() => findTypefaces(), []);
   const change = (part: Partial<Draft>) => setDraft((now) => ({ ...now, ...part }));
@@ -125,14 +132,15 @@ function WordsSheet({ document, onOpenChange, open }: { readonly document: Docum
   const places = useMemo(() => ground && new Map(WORDS_ARRANGEMENTS.map((arrangement) => [arrangement.id, findWordsPlace(arrangement, { ...ground, copy: paused })])), [ground, paused]);
   const words = useMemo((): WordsOnPhoto | null => ground && { ...ground, copy }, [copy, ground]);
 
-  const { arrangement, color, moved, size } = draft;
+  const { arrangement, color, moved, size, standOn } = draft;
   const set = useMemo(() => {
     const place = moved ?? places?.get(arrangement.id);
-    return words && place ? setWords(arrangement, words, place, size / 100, color) : null;
-  }, [arrangement, color, moved, places, size, words]);
+    return words && place ? setWords(arrangement, words, place, size / 100, color, standOn, moved === null) : null;
+  }, [arrangement, color, moved, places, size, standOn, words]);
+  const isSeeThrough = Boolean(set?.isSeeThrough || reading?.calm?.isCutout);
   // The pictures follow when there is time: typing and dragging come first.
-  const pictured = useDeferredValue(useMemo(() => ({ color, moved: { id: arrangement.id, place: moved }, places, size, words }), [arrangement, color, moved, places, size, words]));
-  const picture = useMemo(() => pictureSize(document, Number(sheetStyle?.maxHeight ?? window.innerHeight - 24) - OTHER_HEIGHT), [document, sheetStyle?.maxHeight]);
+  const pictured = useDeferredValue(useMemo(() => ({ color, moved: { id: arrangement.id, place: moved }, places, size, standOn, words }), [arrangement, color, moved, places, size, standOn, words]));
+  const picture = useMemo(() => pictureSize(document, Number(sheetStyle?.maxHeight ?? window.innerHeight - 24) - OTHER_HEIGHT - (isSeeThrough ? 36 : 0)), [document, isSeeThrough, sheetStyle?.maxHeight]);
   const tilePhoto = useMemo(() => sample && photoForTiles(sample, picture), [picture, sample]);
   const choose = useCallback((next: WordsArrangement) => setDraft((now) => ({ ...now, arrangement: next, moved: null })), []);
 
@@ -147,6 +155,7 @@ function WordsSheet({ document, onOpenChange, open }: { readonly document: Docum
     // A refusal has said why, and the window stays for another try.
     if (!state.addTextGroup(group, textLayers, 'Add words on photo')) return;
     state.setActiveTool('move');
+    addedRef.current = true;
     close(group.id);
   };
   const moveByKey = (event: KeyboardEvent) => {
@@ -156,8 +165,11 @@ function WordsSheet({ document, onOpenChange, open }: { readonly document: Docum
     if (!way || !set || event.altKey || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
     const step = Math.min(width, height) * (event.shiftKey ? LONG_STEP : STEP);
+    const dx = way[0] * step, dy = way[1] * step;
+    const nextPlace: WordsPlace = { ...set.place, x: set.place.x + dx / width, y: set.place.y + dy / height };
+    const nextBox = { ...set.box, x: Math.max(0, Math.min(width - set.box.w, set.box.x + dx)), y: Math.max(0, Math.min(height - set.box.h, set.box.y + dy)) };
     setIsKeyed(true);
-    change({ moved: { ...set.place, x: set.place.x + way[0] * step / width, y: set.place.y + way[1] * step / height } });
+    change({ moved: reanchorPlace(nextPlace, nextBox, document, arrangement.align) });
   };
   const isAsArranged = Object.entries(AS_ARRANGED).every(([name, value]) => draft[name as keyof typeof AS_ARRANGED] === value);
   const field = (part: WordsPart) => ({
@@ -165,10 +177,17 @@ function WordsSheet({ document, onOpenChange, open }: { readonly document: Docum
     onChange: (event: { readonly currentTarget: { readonly value: string } }) => change({ copy: { ...draft.copy, [part]: event.currentTarget.value } }),
   });
 
+  const moveTo = useCallback((next: WordsPlace) => change({ moved: next }), []);
+  const commitMove = useCallback(() => {
+    if (!set) return;
+    // Re-anchor once after drag so resizing grows from the edge or middle where the words now sit.
+    change({ moved: reanchorPlace(set.place, set.box, document, arrangement.align) });
+  }, [arrangement.align, document, set]);
+
   return (
     <>
       {open && set ? (
-        <WordsOnCanvas isKeyed={isKeyed} isSample={!isTyped} onMove={(place) => change({ moved: place })} onPress={() => moveRef.current?.focus()} photo={document} words={set} />
+        <WordsOnCanvas isKeyed={isKeyed} isSample={!isTyped} onDragEnd={commitMove} onMove={moveTo} onPress={() => moveRef.current?.focus()} photo={document} words={set} />
       ) : null}
       <Dialog
         dismissable={false}
@@ -185,6 +204,7 @@ function WordsSheet({ document, onOpenChange, open }: { readonly document: Docum
         onOpenChange={(next) => { if (!next) close(); }}
         open={open}
         overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
+        returnFocusTarget={() => (addedRef.current ? window.document.getElementById('canvas-workspace') : null)}
         subtitle={COPY.hint}
         surfaceStyle={sheetStyle}
         surfaceWidthClass={SHEET_CLASS}
@@ -193,16 +213,18 @@ function WordsSheet({ document, onOpenChange, open }: { readonly document: Docum
       >
         <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-1.5">
-            <TextField {...field('title')} inputRef={titleRef} placeholder={SAMPLE_COPY.title} />
-            <TextField {...field('second')} placeholder={COPY.optional} />
-            <TextField {...field('small')} placeholder={COPY.optional} />
+            <TextField {...field('title')} dir="auto" inputRef={titleRef} placeholder={SAMPLE_COPY.title} />
+            <TextField {...field('second')} dir="auto" placeholder={COPY.optional} />
+            <TextField {...field('small')} dir="auto" placeholder={COPY.optional} />
           </div>
           <div aria-label={COPY.arrangements} className="grid gap-2" role="group" style={{ gridTemplateColumns: `repeat(${picture.columns.toString()}, minmax(0, 1fr))` }}>
             {WORDS_ARRANGEMENTS.map((each) => (
               <WordsTile
                 arrangement={each}
                 color={pictured.color}
+                cutoutGround={pictured.standOn}
                 isChosen={each === arrangement}
+                keepClearOfFaces={!(each.id === pictured.moved.id && pictured.moved.place !== null)}
                 key={each.id}
                 onChoose={choose}
                 photo={tilePhoto}
@@ -248,6 +270,16 @@ function WordsSheet({ document, onOpenChange, open }: { readonly document: Docum
                 value={color ?? AUTO}
               />
             </Row>
+            {isSeeThrough ? (
+              <Row label={COPY.standOn}>
+                <ToggleGroup
+                  items={[{ label: COPY.onLight, value: 'light' }, { label: COPY.onDark, value: 'dark' }]}
+                  label={COPY.standOn}
+                  onValueChange={(next) => change({ standOn: next as CutoutGround })}
+                  value={standOn}
+                />
+              </Row>
+            ) : null}
           </div>
         </div>
       </Dialog>

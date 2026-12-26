@@ -15,6 +15,7 @@ import { measureGeneralImageUpscale, type GeneralImageUpscaler } from '@/lib/aut
 import { generalImageDeliveryGateError } from './generalImageBestEffortDelivery';
 import { checkedGeneralImageDeliveryGateResult, generalImageDeliveryGateVetoCopy, GENERAL_IMAGE_PEOPLE_UNCHECKED_COPY } from './generalImageWorkerDeliveryGate';
 import { renderLocalUpscaleProgram, type LocalGeometryPlan } from './generalImageLocalGeometry';
+import type { GeneralImageGateDisposition } from './generalImageTaskDelivery';
 import type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
 import type { GeneralImageTaskLifecycle } from './generalImageTaskKeep';
 
@@ -44,7 +45,7 @@ interface LocalGeometryDeliveryPorts<RequestToken> {
   readonly candidateRequirements: (ids: readonly string[], candidateId: string) => readonly GeneralImageRequirement[];
   readonly deliveryOf: (candidate: GeneralImageCandidate, basis: GeneralImageDelivery['basis'], reason: string | null, pick: { gate: GeneralImageDeliveryGateResult; rank: readonly number[] }) => GeneralImageDelivery;
   readonly settledGate: (candidate: GeneralImageCandidate) => GeneralImageDeliveryGateResult;
-  readonly deliveryGateDisposition: (candidate: GeneralImageCandidate, gate: GeneralImageDeliveryGateResult) => 'pass' | 'fail' | 'hold-people-unchecked';
+  readonly deliveryGateDisposition: (candidate: GeneralImageCandidate, gate: GeneralImageDeliveryGateResult) => GeneralImageGateDisposition;
   readonly recordTask: (phase: GeneralImageTaskPhase) => void;
 }
 

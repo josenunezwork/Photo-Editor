@@ -139,7 +139,6 @@ export function LayerMaskReviewDialogHost() {
                 {facts.styles > 0 ? <li>{COPY.styles(facts.styles)}</li> : null}
                 {facts.effects > 0 ? <li>{COPY.effectsApply}</li> : null}
                 {facts.kind === 'group' ? <li>{COPY.group}</li> : null}
-                {facts.passThrough && facts.enabled ? <li>{COPY.passThrough}</li> : null}
                 {facts.base ? <li>{COPY.base(facts.base)}</li> : null}
                 {facts.dependents > 0 ? <li>{COPY.dependents(facts.dependents)}</li> : null}
               </ul>

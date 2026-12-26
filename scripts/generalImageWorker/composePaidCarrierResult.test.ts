@@ -1,5 +1,6 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import { compositeWithInwardMaskLock, detectBoundarySpillDiscontinuity, GeneralImagePixelLockViolationError, inwardFeatherWeights, verifyCandidatePixelLock } from '@/lib/automation/generalImage/pixelLock';
+import { PAID_RESULT_DOUBT_MEASUREMENT, paidResultDoubtBit } from '@/lib/automation/generalImage/paidResultDoubt';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { srgbLuma709 } from '@/lib/marketplace/color';
 import {
@@ -27,9 +28,9 @@ function raster(pixel: (x: number, y: number) => readonly number[]): Uint8Array 
   return data;
 }
 
-function compose(source: Uint8Array, frame: Uint8Array) {
+function compose(source: Uint8Array, frame: Uint8Array, showDoubts = false) {
   return composePaidCarrierResult({ source, frame, mask, width, height, target: { source, mask, width, height },
-    focus: null, fullFrame: true, gateMode: 'off', targetRects: null, regionalPatch: true, prompt: 'Remove the mark.' });
+    focus: null, fullFrame: true, gateMode: 'off', targetRects: null, regionalPatch: true, prompt: 'Remove the mark.', showDoubts });
 }
 
 it('rejects a dark spill wider than the inward blend', () => {
@@ -364,6 +365,16 @@ describe('paid removals never invent or delete product hardware', () => {
     const full = { frame: invented, frameWidth: width, frameHeight: height, focus: null, core: null };
     expect(() => refuseChangedHardware(source, invented, mask, width, height, full)).toThrow(/check hardware-inventory: .*invented=/);
     expect(refuseChangedHardware(source, truth, mask, width, height, { ...full, frame: truth }).hardwareInventoryChecked).toBe(1);
+  });
+
+  it('hands that return to a page that shows doubts, named and locked to the area, and still refuses a blank one', () => {
+    const invented = truth.slice();
+    lock(invented, 128, 112);
+    const { pixels, measurements } = compose(source, invented, true);
+    expect(measurements[PAID_RESULT_DOUBT_MEASUREMENT]! & paidResultDoubtBit('something-new')).not.toBe(0);
+    expect(source.every((value, at) => mask[at - at % 4 + 3] !== 0 || pixels[at] === value)).toBe(true);
+    expect(compose(source, truth.slice(), true).measurements).not.toHaveProperty(PAID_RESULT_DOUBT_MEASUREMENT);
+    expect(() => compose(source, raster(() => [255, 255, 255, 255]), true)).toThrow();
   });
 });
 

@@ -22,6 +22,7 @@ import { rasterizeRectangle } from '@/model/Selection';
 import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
 import { strokeCoverageSource, strokeDirtyRect, type BrushStroke } from '@/tools/paint/brush';
 import { convolveKernel, convolveStroke, type ConvolveMode } from '@/tools/paint/convolve';
+import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
 import { toolOptionsBarCopy } from '@/ui/layout/toolOptionsBarCopy';
 import {
   useCanvasInteraction,
@@ -156,7 +157,12 @@ function pointer(type: 'pointerdown' | 'pointerup' | 'pointermove', x: number, y
   } as unknown as PointerEvent<HTMLElement>;
 }
 
-function useHarness(compositor: Compositor, schedulePaintFrameFlush?: (flush: () => void) => void, showToast: CanvasInteractionPorts['showToast'] = vi.fn()) {
+function useHarness(
+  compositor: Compositor,
+  schedulePaintFrameFlush?: (flush: () => void) => void,
+  showToast: CanvasInteractionPorts['showToast'] = vi.fn(),
+  activeTool: CanvasInteractionPorts['activeTool'] = 'blurSharpen',
+) {
   const state = useCanvasInteractionState();
   const editor = useEditorStore();
   const container = document.createElement('div');
@@ -173,7 +179,7 @@ function useHarness(compositor: Compositor, schedulePaintFrameFlush?: (flush: ()
     tabOperationBusyRef,
     document: editor.document,
     viewport: editor.viewport,
-    activeTool: 'blurSharpen',
+    activeTool,
     activeEditTarget: editor.activeEditTarget,
     toolOptions: editor.toolOptions,
     foregroundColor: editor.foregroundColor,
@@ -548,5 +554,45 @@ describe('Blur/Sharpen frames on a large photo', () => {
     expect(Buffer.from(zeroBackend.drawables.get(LAYER_ID)!).equals(Buffer.from(original))).toBe(true);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     expect(showToast).toHaveBeenCalledWith(toolOptionsBarCopy.zeroOpacityNoPaint, 'info');
+  });
+
+  it.each(['smudge', 'blurSharpen'] as const)('refuses %s cleanly while the WebGL context is lost, at press or mid-stroke, with one notice and no History step', (tool) => {
+    const original = photoPixels();
+    let lost = true;
+    const backend = createPixelBackend(original, true);
+    const compositor = Object.assign(Object.create(backend.compositor), {
+      ...backend.compositor,
+      isContextLost: () => lost,
+      createRasterStrokeSource: (...args: Parameters<Compositor['createRasterStrokeSource']>) => {
+        if (lost) throw new Error('Clone source is unavailable.');
+        return backend.compositor.createRasterStrokeSource(...args);
+      },
+    }) as Compositor;
+    openPhoto(backend, 'blur');
+    const showToast = vi.fn();
+
+    // Case 1: context already lost before pointerdown.
+    const { result, unmount } = renderHook(() => useHarness(compositor, undefined, showToast, tool));
+    act(() => result.current.api.onPointerDown(pointer('pointerdown', START.x, START.y)));
+    expect(showToast).toHaveBeenCalledWith(paintStrokeCopy.displayUnavailable, 'info');
+    expect(backend.uploads).toHaveLength(0);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    unmount();
+
+    // Case 2: context lost mid-stroke between pointerdown and pointermove/pointerup.
+    lost = false;
+    showToast.mockClear();
+    const { result: result2, unmount: unmount2 } = renderHook(() => useHarness(compositor, undefined, showToast, tool));
+    act(() => result2.current.api.onPointerDown(pointer('pointerdown', START.x, START.y)));
+    lost = true;
+    const uploadsBeforeLoss = backend.uploads.length;
+    expect(() => {
+      act(() => result2.current.api.onPointerMove(pointer('pointermove', START.x + 24, START.y + 24)));
+      act(() => result2.current.api.endPointer(pointer('pointerup', START.x + 24, START.y + 24)));
+    }).not.toThrow();
+    expect(backend.uploads.length).toBe(uploadsBeforeLoss);
+    expect(showToast).toHaveBeenCalledWith(paintStrokeCopy.displayUnavailable, 'info');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    unmount2();
   });
 });

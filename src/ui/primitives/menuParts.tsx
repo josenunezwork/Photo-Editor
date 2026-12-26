@@ -38,6 +38,7 @@ export function MenuPicture({ children }: { children?: ReactNode }) {
 }
 
 export function MenuKeys({ keys }: { keys: string }) {
+  if (!keys.trim()) return null;
   return <span aria-hidden="true" className={MENU_KEYS_CLASS} data-menu-keys="true">{shortcutGlyphLabel(keys)}</span>;
 }
 

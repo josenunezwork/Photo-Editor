@@ -64,7 +64,7 @@ Current Selection** and **Cover Whole Layer**.
 | Full control over light | **Curves** |
 | Dark parts lighter, bright sky calmer | **Shadows-Highlights** |
 | More texture, without halos | **Clarity** |
-| Stronger colors that leave skin alone | **Vibrance** |
+| Stronger muted colors, sparing those already strong | **Vibrance** |
 | One color stronger, or another hue | **Hue-Saturation** |
 | Warmer or cooler light | **White Balance** |
 | A tint in the shadows, middle or highlights | **Color Balance**, **Split Toning** |

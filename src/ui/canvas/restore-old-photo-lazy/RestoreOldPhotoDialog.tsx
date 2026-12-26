@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { History } from 'lucide-react';
 
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { transferableRgbaBuffer } from '@/lib/pixelOps/rgbaImage';
 import { RESTORE_NAMES, isRepaired, usualSettings, type OldPhoto, type RestoreFault, type RestoreFaultId, type RestoreImage, type RestoreSettings } from '@/lib/restoreOldPhoto/restoreTypes';
 import { closeRestoreOldPhoto, useRestoreOldPhotoDialog } from '@/lib/shell/restoreOldPhotoState';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
@@ -56,7 +57,8 @@ function useReading(open: boolean, onFirstLook: (photo: RestoreImage) => void): 
           const pixels = small && await readWhole(compositor, photo, signal);
           if (signal.aborted) return null;
           if (pixels) {
-            const old = await readOldPhotoInWorker({ width: pixels.width, height: pixels.height, pixels: pixels.data.slice().buffer, mayStraighten: cropMovesOnlyLayers(photo.document) }, signal,
+            const buffer = transferableRgbaBuffer(pixels.data);
+            const old = await readOldPhotoInWorker({ width: pixels.width, height: pixels.height, pixels: buffer, mayStraighten: cropMovesOnlyLayers(photo.document) }, signal,
               (share) => setReading({ kind: 'reading', share }));
             return old && { kind: 'read', photo, old };
           }
@@ -147,6 +149,10 @@ function RestoreWindow({ open }: Readonly<{ open: boolean }>) {
   };
 
   const scale = shape ? Math.min(STAGE.width / shape.width, STAGE.height / shape.height) : 0, size = shape && { width: Math.round(shape.width * scale), height: Math.round(shape.height * scale) };
+  const sureFaults = faults.filter(({ isSure }) => isSure);
+  const optionalFaults = faults.filter(({ isSure }) => !isSure);
+  const readPercent = reading.kind === 'reading' && reading.share > 0 ? Math.min(99, Math.round(reading.share * 100)) : null;
+  const renderRow = (fault: RestoreFault) => <FaultRow fault={fault} isBusy={keeping !== null} key={fault.id} onChange={(next) => { setProblem(null); setChanged(next); }} onPoint={setPointed} settings={settings} />;
   const shown = old && size ? faults.find(({ id }) => id === pointed) : undefined;
   const share = keeping ? keeping.share : reading.kind === 'reading' ? reading.share : null;
   return <Dialog
@@ -167,17 +173,21 @@ function RestoreWindow({ open }: Readonly<{ open: boolean }>) {
         </div>
       </div>
       <div className="min-w-0 flex-1">
-        {share !== null ? <span className={`mx-3 mb-3 block h-1 overflow-hidden rounded-full bg-control-track ${keeping ? '' : 'wait-quiet'}`}><ProgressFill percent={share * 100} /></span> : null}
-        {reading.kind === 'reading' ? <div className="wait-quiet space-y-3 px-3" role="status">
-          <p className="text-[13px] leading-5 text-secondary">{COPY.looking}</p>
+        {share !== null ? <span className={`mx-3 mb-3 block h-1 overflow-hidden rounded-full bg-control-track ${keeping || share > 0 ? '' : 'wait-quiet'}`}><ProgressFill percent={share * 100} /></span> : null}
+        {reading.kind === 'reading' ? <div className="space-y-3 px-3">
+          <p className="numeric text-[13px] leading-5 text-secondary">
+            <span role="status">{COPY.looking}</span>
+            {readPercent !== null ? <span aria-hidden="true">{` ${String(readPercent)}%`}</span> : null}
+          </p>
           {[0, 1, 2].map((index) => <WaitBlock className="h-12" index={index} key={index} />)}
         </div> : null}
         {reading.kind === 'refused' ? <p className="px-3 text-[13px] leading-5 text-primary" role="alert">{reading.reason}</p> : null}
         {isClean ? <p className="px-3 text-[13px] font-medium leading-5 text-primary" role="status">{COPY.noneNeeded}</p> : null}
-        {isClean && faults.length ? <p className="mb-2 mt-3 px-3 text-[12px] leading-4 text-secondary">{COPY.tryAnyway}</p> : null}
-        <ul className="space-y-1">
-          {faults.map((fault) => <FaultRow fault={fault} isBusy={keeping !== null} key={fault.id} onChange={(next) => { setProblem(null); setChanged(next); }} onPoint={setPointed} settings={settings} />)}
-        </ul>
+        {sureFaults.length ? <ul className="space-y-1">{sureFaults.map(renderRow)}</ul> : null}
+        {optionalFaults.length ? <>
+          <p className="mb-2 mt-3 px-3 text-[12px] leading-4 text-secondary">{COPY.tryAnyway}</p>
+          <ul className="space-y-1">{optionalFaults.map(renderRow)}</ul>
+        </> : null}
       </div>
     </div>
   </Dialog>;

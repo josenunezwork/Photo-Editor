@@ -7,6 +7,7 @@ import { Suspense, useEffect, useRef, type ComponentProps } from 'react';
 
 import { registerEditorEntryWarmup } from '@/lib/shell/hubOpenTransition';
 import { useAddLightDialog } from '@/lib/shell/addLightState';
+import { useLineUpPhotosDialog } from '@/lib/shell/lineUpPhotosState';
 import { useAnotherSizeDialog, useSizeQuestions } from '@/lib/shell/anotherSizeState';
 import { useBackgroundBlurRequests } from '@/lib/shell/backgroundBlurState';
 import { useChooseByEyeDialog } from '@/lib/shell/chooseByEyeState';
@@ -14,6 +15,7 @@ import { useCleanPageDialog } from '@/lib/shell/cleanPageState';
 import { useMoveThing } from '@/lib/shell/moveThingState';
 import { usePutBehindRequest } from '@/lib/shell/putBehindRequest';
 import { useQuietThingDialog } from '@/lib/shell/quietThingState';
+import { useScreenshotStudio } from '@/lib/shell/screenshotState';
 import { useRestoreOldPhotoDialog } from '@/lib/shell/restoreOldPhotoState';
 import { shopReadyPort, useShopReadyRequests } from '@/lib/shell/shopReadyState';
 import { useSkyMoodDialog } from '@/lib/shell/skyMoodState';
@@ -38,6 +40,8 @@ const MoveThing = retryableSurface(async () => ({ default: (await import('@/ui/c
 const AnotherSize = retryableSurface(async () => ({ default: (await import('@/ui/canvas/another-size-lazy/AnotherSizeDialog')).AnotherSizeDialog }), 'Same in Another Size', 'dialog', { rows: 4 });
 const CleanPage = retryableSurface(async () => ({ default: (await import('@/ui/canvas/clean-page-lazy/CleanPageDialog')).CleanPageDialog }), 'Clean Up a Page', 'dialog', { widthClass: 'w-[min(1040px,calc(100vw-24px))]', rows: 6 });
 const AddLight = retryableSurface(async () => ({ default: (await import('@/ui/canvas/light-lazy/AddLightDialog')).AddLightDialog }), 'Add Light', 'dialog', { rows: 4 });
+const Screenshot = retryableSurface(async () => ({ default: (await import('@/ui/canvas/screenshot-lazy/ScreenshotDialog')).ScreenshotDialog }), 'Screenshot', 'dialog', { rows: 5 });
+const LineUpPhotos = retryableSurface(async () => ({ default: (await import('@/ui/canvas/line-up-lazy/LineUpPhotosDialog')).LineUpPhotosDialog }), 'Line Up Photos', 'dialog', { rows: 4 });
 const RestoreOldPhoto = retryableSurface(async () => ({ default: (await import('@/ui/canvas/restore-old-photo-lazy/RestoreOldPhotoDialog')).RestoreOldPhotoDialog }), 'Restore Old Photo', 'dialog', { rows: 5 });
 const SkyMood = retryableSurface(async () => ({ default: (await import('@/ui/canvas/sky-lazy/SkyMoodDialog')).SkyMoodDialog }), 'Sky', 'dialog', { rows: 4 });
 const QuietThing = retryableSurface(async () => ({ default: (await import('@/ui/canvas/quiet-thing-lazy/QuietThingDialog')).QuietThingDialog }), 'Quiet a Thing', 'dialog', { rows: 4 });
@@ -93,6 +97,8 @@ export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
   const anotherSize = useAnotherSizeDialog((state) => state.asked);
   const cleanPage = useCleanPageDialog((state) => state.asked);
   const addLight = useAddLightDialog((state) => state.asked);
+  const screenshot = useScreenshotStudio((state) => state.asked);
+  const lineUpPhotos = useLineUpPhotosDialog((state) => state.asked);
   const restoreOldPhoto = useRestoreOldPhotoDialog((state) => state.asked);
   const skyMood = useSkyMoodDialog((state) => state.asked);
   const quietThing = useQuietThingDialog((state) => state.asked);
@@ -113,6 +119,8 @@ export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
       {anotherSize ? <Suspense fallback={null}><AnotherSize /></Suspense> : null}
       {cleanPage ? <Suspense fallback={null}><CleanPage /></Suspense> : null}
       {addLight ? <Suspense fallback={null}><AddLight /></Suspense> : null}
+      {screenshot ? <Suspense fallback={null}><Screenshot /></Suspense> : null}
+      {lineUpPhotos ? <Suspense fallback={null}><LineUpPhotos /></Suspense> : null}
       {restoreOldPhoto ? <Suspense fallback={null}><RestoreOldPhoto /></Suspense> : null}
       {skyMood ? <Suspense fallback={null}><SkyMood /></Suspense> : null}
       {quietThing ? <Suspense fallback={null}><QuietThing /></Suspense> : null}
