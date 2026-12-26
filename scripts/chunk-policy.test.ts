@@ -453,11 +453,10 @@ describe('the whole-layer CPU filter root', () => {
   });
 
   it('never captures the install-precached whole-layer-pixel-ops chunk', () => {
-    // The load-bearing case for this whole registry. `whole-layer-pixel-ops`
-    // still holds the Layer > Merge float-pyramid trio and MUST stay
-    // install-precached; a `startsWith('whole-layer')` rule here would strip
-    // three modules out of the offline install set with every list still
-    // reporting them as precached. Exact names only.
+    // The load-bearing case for this whole registry. Healing and resizing call
+    // `whole-layer-pixel-ops`, so it MUST stay install-precached; a
+    // `startsWith('whole-layer')` rule here would strip it out of the offline
+    // install set with every list still reporting it as precached. Exact names only.
     expect(isWholeLayerFiltersOnDemandChunkName('whole-layer-pixel-ops')).toBe(false);
     expect(wholeLayerFiltersOnDemandChunkRoot('whole-layer-pixel-ops')).toBeNull();
   });
