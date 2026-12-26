@@ -1146,6 +1146,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshop.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopEmbeddedSourceEnvelope.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopEmbeddedSources.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopAiMark.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopAdjustmentImport.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextImportFidelity.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextExport.ts' },
@@ -1448,6 +1449,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // w-precachetrim: read only by the batch export review; unpinned they shared an install-precached chunk.
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportNameTemplate.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/export/folderConflictWriter.ts' },
+  { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/projectFileAiMark.ts' },
   // Saved-look subject resolution uses the SAM adapter and raster on demand; keeping them in project-method
   // prevents Ask's agent-image-task chunk from statically pulling project-method and brand-mark code.
   { chunk: 'project-method', match: 'exact', path: 'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts' },

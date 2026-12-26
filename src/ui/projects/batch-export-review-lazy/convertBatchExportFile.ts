@@ -67,7 +67,7 @@ async function decodeProjectPhoto(
   } catch (error) {
     const [{ readLinkedLayeredFileComposite }, { readProjectFileAiMark }] = await Promise.all([
       import('@/lib/library/bulkIngest'),
-      import('@/lib/library/bulkIngestRead'),
+      import('@/lib/library/projectFileAiMark'),
     ]);
     const pixels = await readLinkedLayeredFileComposite(file);
     if (pixels === undefined) throw error;

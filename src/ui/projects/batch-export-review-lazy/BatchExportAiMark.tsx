@@ -24,7 +24,7 @@ async function readLinkedAiMark(file: File): Promise<AiMade | undefined> {
   if (flat) return flat;
   const sig = new Uint8Array(await file.slice(0, 4).arrayBuffer());
   if (sig[0] !== 0x50 || sig[1] !== 0x4b || sig[2] !== 0x03 || sig[3] !== 0x04) return undefined;
-  const { readProjectFileAiMark } = await import('@/lib/library/bulkIngestRead');
+  const { readProjectFileAiMark } = await import('@/lib/library/projectFileAiMark');
   return readProjectFileAiMark(file);
 }
 

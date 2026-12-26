@@ -532,7 +532,7 @@ describe('the AI mark', () => {
     }
 
     // Streamed ZIP mark reads for `.ora` and `.gimpshop` respect layer visibility without full decompression.
-    const { readProjectFileAiMark } = await import('@/lib/library/bulkIngestRead');
+    const { readProjectFileAiMark } = await import('@/lib/library/projectFileAiMark');
     const { createGimpshopArchive } = await import('@/lib/project/gimpshop');
     const visibleGimpshop = await createGimpshopArchive({
       document: doc,

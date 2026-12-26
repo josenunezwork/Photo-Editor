@@ -644,7 +644,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
         if (flat) return flat;
         const sig = new Uint8Array(await read.file.slice(0, 4).arrayBuffer());
         if (sig[0] === 0x50 && sig[1] === 0x4b && sig[2] === 0x03 && sig[3] === 0x04) {
-          const { readProjectFileAiMark } = await import('@/lib/library/bulkIngestRead');
+          const { readProjectFileAiMark } = await import('@/lib/library/projectFileAiMark');
           return readProjectFileAiMark(read.file);
         }
       }

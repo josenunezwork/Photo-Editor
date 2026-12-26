@@ -5,11 +5,9 @@
  */
 
 import { createDocument, type Document } from '@/model/Document';
-import { createRasterLayer, type AiMade, type Layer } from '@/model/Layer';
+import { createRasterLayer, type Layer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import type { PixelBuffer } from '@/lib/export/exportFormats';
-import { readBlobAiMark } from '@/lib/export/metadata';
-import { aiMadeIn } from '@/lib/layer/aiMade';
 import type { ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { hasForeignImageExtension } from '@/lib/image/foreignImageFormat';
@@ -19,8 +17,7 @@ import type { TiffLayeredImage } from '@/lib/image/tiffLayers';
 import { MAX_ARCHIVE_COMPRESSED_BYTES, assertArchiveCompressedSize } from '@/lib/platform/archiveLimits';
 import type { ParsedPhotoshopDocument } from '@/lib/project/photoshop';
 import { loadPhotoshop } from '@/lib/project/photoshopLoader';
-import { ADJUSTMENT_AREA_PROJECT_VERSION, documentWithProjectSelection, parseGimpshopProject, readGimpshopManifest } from '@/lib/project/gimpshop';
-import { ARCHIVE_LABEL, MANIFEST_PATH, MAX_PROJECT_MANIFEST_BYTES } from '@/lib/project/projectArchiveLayout';
+import { ADJUSTMENT_AREA_PROJECT_VERSION, documentWithProjectSelection, parseGimpshopProject } from '@/lib/project/gimpshop';
 
 import { readCaptureMetadata } from './captureMetadata';
 import { decodeInterchangePngToPixels, decodePngToPixels } from './syncArchive';
@@ -61,56 +58,6 @@ const OPEN_RASTER_MERGED_IMAGE_PATH = 'mergedimage.png';
  */
 export async function readCaptureForKind(file: File, kind: IngestKind): Promise<LibraryCaptureMetadata | null> {
   return kind === 'raster' ? readCaptureMetadata(file) : null;
-}
-
-/** Reads the AI mark from any openable project file, including ZIP-based `.ora` and `.gimpshop` archives without decompressing layer pixels. */
-export async function readProjectFileAiMark(file: File): Promise<AiMade | undefined> {
-  const flat = await readBlobAiMark(file);
-  if (flat) return flat;
-  const sig = new Uint8Array(await file.slice(0, 4).arrayBuffer());
-  if (sig[0] !== 0x50 || sig[1] !== 0x4b || sig[2] !== 0x03 || sig[3] !== 0x04) return undefined;
-  const lower = file.name.toLowerCase();
-  if (lower.endsWith('.ora')) {
-    try {
-      const [{ openOversizedArchive }, { OPEN_RASTER_ARCHIVE_LABEL, OPEN_RASTER_MIMETYPE_PATH, OPEN_RASTER_STACK_PATH, readOpenRasterStructure }] = await Promise.all([
-        import('@/lib/project/oversizedArchive'),
-        import('@/lib/project/openRaster'),
-      ]);
-      const archive = await openOversizedArchive(file, OPEN_RASTER_ARCHIVE_LABEL);
-      const mimetype = await archive.read(OPEN_RASTER_MIMETYPE_PATH, 64);
-      const stack = await archive.read(OPEN_RASTER_STACK_PATH, 16 * 1024 * 1024);
-      if (!mimetype || !stack) return undefined;
-      const files = Object.create(null) as Record<string, Uint8Array>;
-      files[OPEN_RASTER_MIMETYPE_PATH] = mimetype;
-      files[OPEN_RASTER_STACK_PATH] = stack;
-      for (const name of archive.entries.keys()) {
-        if (name === OPEN_RASTER_MIMETYPE_PATH || name === OPEN_RASTER_STACK_PATH) continue;
-        if (name === OPEN_RASTER_MERGED_IMAGE_PATH || name.toLowerCase().endsWith('.png')) {
-          files[name] = await archive.readHead(name, name === 'Thumbnails/thumbnail.png' ? 64 : 65_536);
-        }
-      }
-      const head = new Uint8Array(await file.slice(0, 30 + 2 * 0xffff).arrayBuffer());
-      return aiMadeIn(readOpenRasterStructure(head, files).document);
-    } catch {
-      return undefined;
-    }
-  }
-  if (lower.endsWith('.gimpshop')) {
-    try {
-      const { openOversizedArchive } = await import('@/lib/project/oversizedArchive');
-      const archive = await openOversizedArchive(file, ARCHIVE_LABEL);
-      const manifest = readGimpshopManifest(await archive.read(MANIFEST_PATH, MAX_PROJECT_MANIFEST_BYTES));
-      return aiMadeIn(createDocument({
-        name: manifest.document.name,
-        width: manifest.document.width,
-        height: manifest.document.height,
-        layers: manifest.layers,
-      }));
-    } catch {
-      return undefined;
-    }
-  }
-  return undefined;
 }
 
 /** Cheap metadata + optional preview pixels for the handle path (no per-layer decode). */
