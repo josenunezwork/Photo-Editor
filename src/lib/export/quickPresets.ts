@@ -14,15 +14,17 @@ export type QuickExportSize =
 export const PRINT_PPI = 300;
 /** Centimeters in an inch. */
 export const CM = 2.54;
-/** Short side first, in the paper's own unit, of which `perInch` make an inch. 13 × 18 cm is not quite the shape of 5 × 7 in. */
+/** Short side first, in the paper's own unit, of which `perInch` make an inch. 10 × 15 cm and 13 × 18 cm differ slightly from 4 × 6 in and 5 × 7 in. */
 export const EXPORT_PAPERS = {
-  'photo-4-6': { name: '4 × 6 in (10 × 15 cm)', sides: [4, 6], perInch: 1 },
-  'photo-5-7': { name: '5 × 7 in', sides: [5, 7], perInch: 1 },
+  'photo-10-15': { name: '10 × 15 cm', sides: [10, 15], perInch: CM },
   'photo-13-18': { name: '13 × 18 cm', sides: [13, 18], perInch: CM },
-  'photo-8-10': { name: '8 × 10 in (20 × 25 cm)', sides: [8, 10], perInch: 1 },
-  letter: { name: 'Letter', sides: [8.5, 11], perInch: 1 },
+  a5: { name: 'A5', sides: [14.8, 21], perInch: CM },
   a4: { name: 'A4', sides: [21, 29.7], perInch: CM },
   a3: { name: 'A3', sides: [29.7, 42], perInch: CM },
+  letter: { name: 'Letter', sides: [8.5, 11], perInch: 1 },
+  'photo-4-6': { name: '4 × 6 in', sides: [4, 6], perInch: 1 },
+  'photo-5-7': { name: '5 × 7 in', sides: [5, 7], perInch: 1 },
+  'photo-8-10': { name: '8 × 10 in', sides: [8, 10], perInch: 1 },
 } as const;
 export type ExportPaper = keyof typeof EXPORT_PAPERS;
 /** The size on paper written into a file: a fixed resolution, or the one that fills `paper`. */
