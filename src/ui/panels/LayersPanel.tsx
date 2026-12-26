@@ -1,4 +1,5 @@
 import { openMaskCommand } from '@/ui/dialogs/maskCommandStore';
+import { useCodeDialogStore } from '@/ui/dialogs/codeDialogStore';
 import { createPortal } from 'react-dom';
 import { MaskProperties } from './MaskProperties';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
@@ -1773,6 +1774,7 @@ export function LayersPanel() {
     onThumbnailDoubleClick: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => {
       if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
       if (layer.text) editTextLayer(layer.id);
+      else if (layer.vector?.code && !layer.locked) useCodeDialogStore.getState().openEdit(layer.id);
       else if (layer.type === 'group' && layer.addedLight) editLightGroup(layer.id);
       else if (layer.type === 'raster' && layer.smartObject) actions?.editSmartObjectContents();
       else if (layer.type === 'raster') revealLayerStyles(layer.id);
