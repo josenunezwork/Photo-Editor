@@ -1,21 +1,16 @@
 import {
-  forwardRef,
-  memo,
   useCallback,
   useEffect,
-  useId,
-  useImperativeHandle,
   useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { Film, Pause, Play, RotateCcw } from 'lucide-react';
+import { Film, RotateCcw } from 'lucide-react';
 import { useStore } from 'zustand';
 
 import { effectComparisonSummary } from '@/lib/effect/effectComparison';
 import { formatExportBytes } from '@/lib/export/exportByteText';
-import { downloadBlob } from '@/lib/export/exportFormats';
 import { AI_MARK_COPY, aiMadeInExport, aiMarkChoice, chooseAiMark } from '@/lib/layer/aiMark';
 import { createMovingPictureRenderer, type MovingPictureFrameRenderer } from '@/lib/movingPicture/frameRenderer';
 import { encodeMovingPicture } from '@/lib/movingPicture/movingPictureEncode';
@@ -38,137 +33,49 @@ import {
   type MovingPictureKind,
   type MovingPictureSize,
 } from '@/lib/movingPicture/movingPicturePlan';
-import { pickAvcConfig } from '@/lib/movingPicture/mp4Support';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { Dialog, Slider, Switch, ToggleGroup } from '@/ui/primitives';
+import { Slider, Switch, ToggleGroup } from '@/ui/primitives';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { choiceCard } from '@/ui/primitives/choiceCard';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
-import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
+import {
+  MotionExportDialogFrame,
+  type MotionExportBodyBridge,
+} from './MotionExportDialogFrame';
+import {
+  MotionPlaybackBar,
+  type MotionPlaybackBarHandle,
+} from './MotionPlaybackBar';
 import { MOVING_PICTURE_COPY as COPY } from './movingPictureCopy';
 import {
   buildLayerStageDocuments,
   captureMovingPictureSources,
   type CapturedMovingPictureSources,
 } from './movingPictureSources';
-import { useDialogVisit } from './useDialogVisit';
+import {
+  computePreviewStageDisplay,
+  hasFocusMoved,
+  prefersReducedMotion,
+  useMotionExportJob,
+  useMotionPlaybackLoop,
+  useMp4Support,
+} from './useMotionExportJob';
 
 const WIDTH_CLASS = 'w-[min(860px,calc(100vw-24px))]';
 const STAGE_W = 516;
 const STAGE_H = 384;
 const STAGE_PAD = 16;
 const PREVIEW_MAX_SOURCE_EDGE = 960;
-const PREVIEW_STAGE_MAX_EDGE = 760;
-const MEASURE_DEBOUNCE_MS = 500;
-const PROGRESS_DELAY_MS = 1000;
-const PLAYBACK_UI_STEP_MS = 80;
 const FOCUS_FLASH_MS = 900;
 /** Skip automatic background GIF measurement above ~40M frame-pixels so heavy GIFs stay on "About …" until Save. */
 const AUTO_MEASURE_GIF_PIXEL_LIMIT = 40_000_000;
 const LOAD_RETRIES = 20;
 const LOAD_RETRY_MS = 180;
 
-function prefersReducedMotion(): boolean {
-  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
-function focusChanged(a: FocalPoint, b: FocalPoint): boolean {
-  return Math.hypot(a.x - b.x, a.y - b.y) > 0.015;
-}
-
-function formatClock(seconds: number): string {
-  return `${seconds.toFixed(1)} s`;
-}
-
-interface PlaybackBarHandle {
-  setPhase(next: number): void;
-}
-
-interface PlaybackBarProps {
-  readonly initialPhase: number;
-  readonly durationSec: number;
-  readonly playing: boolean;
-  readonly disabled: boolean;
-  readonly onTogglePlay: () => void;
-  readonly onScrub: (nextPhase: number) => void;
-}
-
-/** Isolated playback scrubber + clock updated at ~12 Hz so live playback never re-renders the dialog form. */
-const PlaybackBar = memo(forwardRef<PlaybackBarHandle, PlaybackBarProps>(function PlaybackBar(
-  { disabled, durationSec, initialPhase, onScrub, onTogglePlay, playing },
-  ref,
-) {
-  const [phase, setPhase] = useState(initialPhase);
-
-  useImperativeHandle(ref, () => ({ setPhase }), []);
-
-  return (
-    <div className="flex items-center gap-2.5 px-0.5">
-      <button
-        aria-label={playing ? COPY.pause : COPY.play}
-        className="focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded bg-control-fill text-primary transition-colors duration-[var(--motion-fast)] hover:bg-control-fill-hover disabled:opacity-dim"
-        data-moving-picture-play=""
-        disabled={disabled}
-        onClick={onTogglePlay}
-        type="button"
-      >
-        {playing ? <Pause size={13} /> : <Play size={13} />}
-      </button>
-      <div className="min-w-0 flex-1">
-        <Slider
-          disabled={disabled}
-          label={COPY.scrubLabel}
-          max={1}
-          min={0}
-          onChange={(next) => {
-            const clamped = Math.min(0.999, Math.max(0, next));
-            setPhase(clamped);
-            onScrub(clamped);
-          }}
-          step={0.005}
-          value={phase}
-          valueText={formatClock(phase * durationSec)}
-        />
-      </div>
-      <span className="numeric min-w-[68px] shrink-0 text-right text-[11px] text-secondary">
-        {formatClock(phase * durationSec)} / {COPY.seconds(durationSec)}
-      </span>
-    </div>
-  );
-}));
-
-interface SaveJobState {
-  readonly format: MovingPictureFormat;
-  readonly showProgress: boolean;
-  readonly percent: number | null;
-}
-
-interface FooterState {
-  readonly busy: boolean;
-  readonly showProgress: boolean;
-  readonly progressPercent: number | null;
-  readonly canSave: boolean;
-  readonly saveLabel: string;
-  readonly sizeState: 'estimate' | 'measured';
-  readonly workingFormat: MovingPictureFormat;
-}
-
-type CancelWorkFn = (options?: { readonly close?: boolean }) => void;
-
-interface MovingPictureBodyProps {
-  readonly formId: string;
-  readonly onSubtitle: (text: string) => void;
-  readonly onFooterState: (state: FooterState) => void;
-  readonly cancelWorkRef: { current: CancelWorkFn | null };
-  readonly onClose: () => void;
-}
-
-function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSubtitle }: MovingPictureBodyProps) {
+function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSubtitle }: MotionExportBodyBridge<MovingPictureFormat>) {
   const actions = useCanvasActions();
   const doc = useEditorStore((state) => state.document);
   const undoStack = useEditorStore((state) => state.history.undoStack);
@@ -177,10 +84,8 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
 
   const initialPhase = useMemo(() => (prefersReducedMotion() ? 0.35 : 0), []);
 
-  const [mp4Supported, setMp4Supported] = useState<boolean | null>(null);
   const [sources, setSources] = useState<CapturedMovingPictureSources | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [encodeError, setEncodeError] = useState<string | null>(null);
 
   const [kind, setKind] = useState<MovingPictureKind>('slow-zoom');
   const kindInitializedRef = useRef(false);
@@ -193,29 +98,14 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
   const [hoveringPreview, setHoveringPreview] = useState(false);
   const [focusFlash, setFocusFlash] = useState(false);
 
-  const [measured, setMeasured] = useState<{ readonly key: string; readonly file: Blob } | null>(null);
-  const [suppressedMeasureKey, setSuppressedMeasureKey] = useState<string | null>(null);
-  const [saveJob, setSaveJob] = useState<SaveJobState | null>(null);
-  const saving = saveJob !== null;
-
   const previewCanvasRef = useRef<HTMLCanvasElement>(null);
   const reticleRef = useRef<HTMLSpanElement>(null);
-  const playbackBarRef = useRef<PlaybackBarHandle>(null);
+  const playbackBarRef = useRef<MotionPlaybackBarHandle>(null);
   const rendererRef = useRef<MovingPictureFrameRenderer | null>(null);
   const phaseRef = useRef(initialPhase);
   const focusRef = useRef(focus);
   const focusFlashTimerRef = useRef<number | null>(null);
-  const showProgressRef = useRef(false);
   const highResCacheRef = useRef<CapturedMovingPictureSources | null>(null);
-  const inFlightRef = useRef<{
-    readonly key: string;
-    readonly controller: AbortController;
-    readonly promise: Promise<Blob>;
-    readonly progressListeners: Set<(fraction: number) => void>;
-    lastFraction: number;
-  } | null>(null);
-  const savingRef = useRef(false);
-  const savingControllerRef = useRef<AbortController | null>(null);
   const pointerDragRef = useRef<{
     readonly mode: 'point' | 'pan';
     readonly startCrop: CropRect;
@@ -225,7 +115,6 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
   } | null>(null);
 
   focusRef.current = focus;
-  showProgressRef.current = saveJob?.showProgress ?? false;
 
   const pulseFocusReticle = useCallback(() => {
     setFocusFlash(true);
@@ -236,6 +125,10 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     }, FOCUS_FLASH_MS);
   }, []);
 
+  useEffect(() => () => {
+    if (focusFlashTimerRef.current !== null) window.clearTimeout(focusFlashTimerRef.current);
+  }, []);
+
   const sourceW = doc?.width ?? sources?.after.width ?? 1;
   const sourceH = doc?.height ?? sources?.after.height ?? 1;
   const mp4TargetDims = useMemo(
@@ -243,16 +136,7 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     [size, sourceH, sourceW],
   );
 
-  // Probe MP4 (WebCodecs VideoEncoder H.264) availability at the actual target dimensions.
-  useEffect(() => {
-    let active = true;
-    void pickAvcConfig(mp4TargetDims.width, mp4TargetDims.height).then((config) => {
-      if (!active) return;
-      setMp4Supported(config !== null);
-      if (!config) setFormat('gif');
-    });
-    return () => { active = false; };
-  }, [mp4TargetDims.height, mp4TargetDims.width]);
+  const mp4Supported = useMp4Support(mp4TargetDims, () => setFormat('gif'));
 
   // Capture ONLY the initial preview sources on open (`after`, plus `before` only if eligible — never `stages` upfront).
   useEffect(() => {
@@ -327,19 +211,10 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     [effectiveFormat, size, sourceH, sourceW],
   );
 
-  // Preview display rectangle fitted cleanly inside the stage.
-  const stageDisplay = useMemo(() => {
-    const availW = STAGE_W - STAGE_PAD * 2;
-    const availH = STAGE_H - STAGE_PAD * 2;
-    const scale = Math.min(availW / outputDims.width, availH / outputDims.height);
-    const cssW = Math.max(48, Math.round(outputDims.width * scale));
-    const cssH = Math.max(48, Math.round(outputDims.height * scale));
-    const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
-    const renderScale = Math.min(1, PREVIEW_STAGE_MAX_EDGE / Math.max(cssW * dpr, cssH * dpr));
-    const pixelW = Math.max(2, Math.round(cssW * dpr * renderScale));
-    const pixelH = Math.max(2, Math.round(cssH * dpr * renderScale));
-    return { cssW, cssH, pixelW, pixelH };
-  }, [outputDims.height, outputDims.width]);
+  const stageDisplay = useMemo(
+    () => computePreviewStageDisplay(outputDims, STAGE_W, STAGE_H, STAGE_PAD),
+    [outputDims],
+  );
 
   const aiMadeInFile = effectiveFormat === 'mp4' && aiMarkOn ? aiMade : undefined;
 
@@ -363,7 +238,92 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     [durationSec, effectiveFormat, kind, outputDims],
   );
 
-  const activeMeasured = measured && measured.key === settingsKey ? measured.file : null;
+  // Obtain sources sharp enough for the target export resolution, reusing cached frames incrementally.
+  const ensureExportSources = useCallback(async (signal: AbortSignal): Promise<CapturedMovingPictureSources> => {
+    if (!sources || !doc) throw new Error(COPY.loadFailed);
+    const needed = computeNeededSourceLongEdge(sourceW, sourceH, outputDims, kind);
+    const needBefore = kind === 'before-after';
+    const needStages = kind === 'built-up';
+
+    const satisfies = (candidate: CapturedMovingPictureSources | null): boolean => (
+      candidate !== null
+      && candidate.sourceLongEdge >= needed - 2
+      && (!needBefore || candidate.before !== null)
+      && (!needStages || candidate.stages.length >= 2)
+    );
+
+    if (satisfies(sources)) return sources;
+    if (highResCacheRef.current && satisfies(highResCacheRef.current)) return highResCacheRef.current;
+
+    const compositor = shopReadyPort()?.renderer();
+    if (!compositor) return sources;
+
+    const reusableExisting = highResCacheRef.current && highResCacheRef.current.sourceLongEdge >= needed - 2
+      ? highResCacheRef.current
+      : sources.sourceLongEdge >= needed - 2
+        ? sources
+        : null;
+
+    const fresh = await captureMovingPictureSources({
+      compositor,
+      document: doc,
+      undoStack,
+      maxEdge: needed,
+      includeBefore: needBefore,
+      includeStages: needStages,
+      existing: reusableExisting,
+      signal,
+    });
+    if (!fresh) {
+      if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+      return sources;
+    }
+    highResCacheRef.current = fresh;
+    return fresh;
+  }, [doc, kind, outputDims, sourceH, sourceW, sources, undoStack]);
+
+  const encodeCurrent = useCallback(async (onProgress: (fraction: number) => void, signal: AbortSignal) => {
+    const exportSources = await ensureExportSources(signal);
+    if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+    return encodeMovingPicture(
+      {
+        format: effectiveFormat,
+        kind,
+        width: outputDims.width,
+        height: outputDims.height,
+        durationSec,
+        focus,
+        sources: exportSources,
+        ...(aiMadeInFile ? { aiMade: aiMadeInFile } : {}),
+      },
+      onProgress,
+      signal,
+    );
+  }, [aiMadeInFile, durationSec, effectiveFormat, ensureExportSources, focus, kind, outputDims.height, outputDims.width]);
+
+  const shouldAutoMeasure = useMemo(() => {
+    if (effectiveFormat !== 'gif') return true;
+    return frameCountFor(durationSec, 'gif') * outputDims.width * outputDims.height <= AUTO_MEASURE_GIF_PIXEL_LIMIT;
+  }, [durationSec, effectiveFormat, outputDims.height, outputDims.width]);
+
+  const { activeMeasured, encodeError, handleSave, saveJob, saving } = useMotionExportJob<MovingPictureFormat>({
+    settingsKey,
+    effectiveFormat,
+    canSave: Boolean(doc && previewReady),
+    autoMeasureReady: previewReady && mp4Supported !== null && !draggingFocus && shouldAutoMeasure,
+    encode: encodeCurrent,
+    fileName: () => movingPictureFileName(doc?.name ?? 'photo', effectiveFormat),
+    encodeFailedMessage: COPY.encodeFailed,
+    savedNotice: COPY.savedNotice,
+    showToast: actions?.showToast,
+    onBeforeSave: () => {
+      pointerDragRef.current = null;
+      setDraggingFocus(false);
+    },
+    onClose,
+    cancelWorkRef,
+  });
+
   const sizeReadout = activeMeasured
     ? formatExportBytes(activeMeasured.size)
     : COPY.aboutSize(formatExportBytes(estimatedBytes));
@@ -414,7 +374,6 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
   }, [syncReticle]);
 
   // Build the shared live preview renderer whenever sources, kind, or display size changes (never on focus drag).
-  // Keeps the canvas mounted smoothly while lazy stages load for Built up instead of flashing blank.
   useEffect(() => {
     if (!sources || !previewReady) return undefined;
     rendererRef.current?.dispose();
@@ -444,7 +403,6 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     };
   }, [kind, previewReady, sources, stageDisplay.pixelH, stageDisplay.pixelW, syncReticle]);
 
-  // Update focus in place on the existing renderer without reallocating backing surfaces.
   useEffect(() => {
     const renderer = rendererRef.current;
     if (!renderer) return;
@@ -452,32 +410,14 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     drawPreviewAt(phaseRef.current);
   }, [drawPreviewAt, focus]);
 
-  // Drive live preview playback imperatively at display refresh rate; throttle PlaybackBar UI updates to ~12 Hz.
-  useEffect(() => {
-    if (!previewReady) return undefined;
-    if (!playing) {
-      drawPreviewAt(phaseRef.current);
-      return undefined;
-    }
-
-    let rafId = 0;
-    let lastTime = performance.now();
-    let lastBarSync = lastTime;
-    const tick = (now: number) => {
-      const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
-      lastTime = now;
-      const nextPhase = (phaseRef.current + dt / durationSec) % 1;
-      phaseRef.current = nextPhase;
-      drawPreviewAt(nextPhase);
-      if (now - lastBarSync >= PLAYBACK_UI_STEP_MS) {
-        lastBarSync = now;
-        playbackBarRef.current?.setPhase(nextPhase);
-      }
-      rafId = window.requestAnimationFrame(tick);
-    };
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [drawPreviewAt, durationSec, playing, previewReady]);
+  useMotionPlaybackLoop({
+    enabled: previewReady,
+    playing,
+    durationSec,
+    phaseRef,
+    playbackBarRef,
+    drawPreviewAt,
+  });
 
   const handleTogglePlay = useCallback(() => {
     setPlaying((prev) => {
@@ -491,235 +431,6 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     phaseRef.current = nextPhase;
     drawPreviewAt(nextPhase);
   }, [drawPreviewAt]);
-
-  // Obtain sources sharp enough for the target export resolution, reusing cached frames incrementally.
-  const ensureExportSources = useCallback(async (signal: AbortSignal): Promise<CapturedMovingPictureSources> => {
-    if (!sources || !doc) throw new Error(COPY.loadFailed);
-    const needed = computeNeededSourceLongEdge(sourceW, sourceH, outputDims, kind);
-    const needBefore = kind === 'before-after';
-    const needStages = kind === 'built-up';
-
-    const satisfies = (candidate: CapturedMovingPictureSources | null): boolean => (
-      candidate !== null
-      && candidate.sourceLongEdge >= needed - 2
-      && (!needBefore || candidate.before !== null)
-      && (!needStages || candidate.stages.length >= 2)
-    );
-
-    if (satisfies(sources)) return sources;
-    if (highResCacheRef.current && satisfies(highResCacheRef.current)) return highResCacheRef.current;
-
-    const compositor = shopReadyPort()?.renderer();
-    if (!compositor) return sources;
-
-    const reusableExisting = highResCacheRef.current && highResCacheRef.current.sourceLongEdge >= needed - 2
-      ? highResCacheRef.current
-      : sources.sourceLongEdge >= needed - 2
-        ? sources
-        : null;
-
-    const fresh = await captureMovingPictureSources({
-      compositor,
-      document: doc,
-      undoStack,
-      maxEdge: needed,
-      includeBefore: needBefore,
-      includeStages: needStages,
-      existing: reusableExisting,
-      signal,
-    });
-    if (!fresh) {
-      if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-      return sources;
-    }
-    highResCacheRef.current = fresh;
-    return fresh;
-  }, [doc, kind, outputDims, sourceH, sourceW, sources, undoStack]);
-
-  // Starts (or joins) the real file build for the current settings.
-  const runEncodeForCurrentSettings = useCallback((
-    key: string,
-    onProgress?: (fraction: number) => void,
-    externalSignal?: AbortSignal,
-  ): Promise<Blob> => {
-    const existing = inFlightRef.current;
-    if (existing && existing.key === key && !existing.controller.signal.aborted) {
-      if (onProgress) {
-        existing.progressListeners.add(onProgress);
-        if (existing.lastFraction > 0) onProgress(existing.lastFraction);
-      }
-      const onExternalAbort = () => existing.controller.abort();
-      externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
-      return existing.promise.finally(() => {
-        if (onProgress) existing.progressListeners.delete(onProgress);
-        externalSignal?.removeEventListener('abort', onExternalAbort);
-      });
-    }
-    if (existing) {
-      existing.controller.abort();
-      inFlightRef.current = null;
-    }
-
-    const controller = new AbortController();
-    const progressListeners = new Set<(fraction: number) => void>();
-    if (onProgress) progressListeners.add(onProgress);
-    const onExternalAbort = () => controller.abort();
-    externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
-
-    const entry = {
-      key,
-      controller,
-      progressListeners,
-      lastFraction: 0,
-      promise: null as unknown as Promise<Blob>,
-    };
-
-    const promise = (async () => {
-      const exportSources = await ensureExportSources(controller.signal);
-      if (controller.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-      const file = await encodeMovingPicture(
-        {
-          format: effectiveFormat,
-          kind,
-          width: outputDims.width,
-          height: outputDims.height,
-          durationSec,
-          focus,
-          sources: exportSources,
-          ...(aiMadeInFile ? { aiMade: aiMadeInFile } : {}),
-        },
-        (fraction) => {
-          entry.lastFraction = fraction;
-          for (const listener of entry.progressListeners) listener(fraction);
-        },
-        controller.signal,
-      );
-      setMeasured({ key, file });
-      return file;
-    })().finally(() => {
-      externalSignal?.removeEventListener('abort', onExternalAbort);
-      if (inFlightRef.current?.controller === controller) {
-        inFlightRef.current = null;
-      }
-    });
-
-    entry.promise = promise;
-    inFlightRef.current = entry;
-    return promise;
-  }, [aiMadeInFile, durationSec, effectiveFormat, ensureExportSources, focus, kind, outputDims.height, outputDims.width]);
-
-  const shouldAutoMeasure = useMemo(() => {
-    if (effectiveFormat !== 'gif') return true;
-    return frameCountFor(durationSec, 'gif') * outputDims.width * outputDims.height <= AUTO_MEASURE_GIF_PIXEL_LIMIT;
-  }, [durationSec, effectiveFormat, outputDims.height, outputDims.width]);
-
-  // Debounced background measurement: keeps "About …" honest until real encoding finishes,
-  // skips heavy/slow GIFs and cancelled settings, and makes Save instant when measured.
-  useEffect(() => {
-    if (!previewReady || mp4Supported === null || draggingFocus || saving || !shouldAutoMeasure) return undefined;
-    if (measured?.key === settingsKey || suppressedMeasureKey === settingsKey) return undefined;
-    let active = true;
-    const timer = window.setTimeout(() => {
-      if (!active || savingRef.current) return;
-      void runEncodeForCurrentSettings(settingsKey).catch(() => undefined);
-    }, MEASURE_DEBOUNCE_MS);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-      if (inFlightRef.current && !savingRef.current) {
-        inFlightRef.current.controller.abort();
-        inFlightRef.current = null;
-      }
-    };
-  }, [draggingFocus, measured?.key, mp4Supported, previewReady, runEncodeForCurrentSettings, saving, settingsKey, shouldAutoMeasure, suppressedMeasureKey]);
-
-  // Clean up timers and any in-flight worker on unmount.
-  useEffect(() => () => {
-    if (focusFlashTimerRef.current !== null) window.clearTimeout(focusFlashTimerRef.current);
-    inFlightRef.current?.controller.abort();
-    inFlightRef.current = null;
-    savingControllerRef.current?.abort();
-    savingControllerRef.current = null;
-    cancelWorkRef.current = null;
-  }, [cancelWorkRef]);
-
-  const handleSave = useCallback(async () => {
-    if (!doc || !previewReady || savingRef.current) return;
-    setEncodeError(null);
-    pointerDragRef.current = null;
-    setDraggingFocus(false);
-
-    const jobFormat = effectiveFormat;
-    const jobKey = settingsKey;
-
-    if (activeMeasured) {
-      const fileName = movingPictureFileName(doc.name, jobFormat);
-      downloadBlob(activeMeasured, fileName);
-      actions?.showToast(COPY.savedNotice(fileName), 'success');
-      onClose();
-      return;
-    }
-
-    const controller = new AbortController();
-    savingRef.current = true;
-    savingControllerRef.current = controller;
-    setSaveJob({ format: jobFormat, showProgress: false, percent: null });
-
-    let progressTimer: number | null = window.setTimeout(() => {
-      if (!controller.signal.aborted) {
-        setSaveJob((current) => (current ? { ...current, showProgress: true } : current));
-      }
-    }, PROGRESS_DELAY_MS);
-
-    const stopSaving = () => {
-      if (progressTimer !== null) {
-        window.clearTimeout(progressTimer);
-        progressTimer = null;
-      }
-      savingRef.current = false;
-      savingControllerRef.current = null;
-      cancelWorkRef.current = null;
-      setSaveJob(null);
-    };
-
-    cancelWorkRef.current = (options) => {
-      const hadVisibleProgress = showProgressRef.current;
-      controller.abort();
-      inFlightRef.current?.controller.abort();
-      inFlightRef.current = null;
-      setSuppressedMeasureKey(jobKey);
-      stopSaving();
-      if (options?.close || !hadVisibleProgress) {
-        onClose();
-      }
-    };
-
-    try {
-      const file = await runEncodeForCurrentSettings(
-        jobKey,
-        (fraction) => {
-          if (!controller.signal.aborted) {
-            const pct = Math.round(fraction * 100);
-            setSaveJob((current) => (current ? { ...current, percent: pct } : current));
-          }
-        },
-        controller.signal,
-      );
-      if (controller.signal.aborted) return;
-      const fileName = movingPictureFileName(doc.name, jobFormat);
-      downloadBlob(file, fileName);
-      actions?.showToast(COPY.savedNotice(fileName), 'success');
-      stopSaving();
-      onClose();
-    } catch (error) {
-      if (controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
-        stopSaving();
-        return;
-      }
-      setEncodeError(COPY.encodeFailed);
-      stopSaving();
-    }
-  }, [actions, activeMeasured, cancelWorkRef, doc, effectiveFormat, onClose, previewReady, runEncodeForCurrentSettings, settingsKey]);
 
   const canPlaceFocus = previewReady && !saving && (kind === 'slow-zoom' || size !== 'photo');
 
@@ -760,7 +471,7 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
     'built-up': sources !== null && !sources.hasBuiltUp,
   };
 
-  const isFocusMoved = sources !== null && focusChanged(focus, sources.autoFocus);
+  const isFocusMoved = sources !== null && hasFocusMoved(focus, sources.autoFocus);
   const showReticle = kind === 'slow-zoom' && !saving && (hoveringPreview || draggingFocus || focusFlash);
 
   return (
@@ -873,14 +584,19 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
           )}
         </div>
 
-        <PlaybackBar
+        <MotionPlaybackBar
+          dataNamespace="moving-picture"
           disabled={!previewReady || saving}
           durationSec={durationSec}
+          durationText={COPY.seconds(durationSec)}
           initialPhase={initialPhase}
           onScrub={handleScrub}
           onTogglePlay={handleTogglePlay}
+          pauseLabel={COPY.pause}
+          playLabel={COPY.play}
           playing={playing}
           ref={playbackBarRef}
+          scrubLabel={COPY.scrubLabel}
         />
 
         {/* Fixed-height quiet line for focus/framing hint so switching movements never shifts dialog height. */}
@@ -1031,82 +747,19 @@ function MovingPictureBody({ cancelWorkRef, formId, onClose, onFooterState, onSu
 
 /** File ▸ Export Moving Picture…: loops the open photo as MP4 or GIF on this computer. */
 export function MovingPictureDialog({ onOpenChange, open }: { readonly onOpenChange: (open: boolean) => void; readonly open: boolean }) {
-  const formId = useId();
-  const visit = useDialogVisit(open);
-  const submitRef = useRef<HTMLButtonElement>(null);
-  const cancelWorkRef = useRef<CancelWorkFn | null>(null);
-  const [subtitle, setSubtitle] = useState('');
-  const [footerState, setFooterState] = useState<FooterState>({
-    busy: false,
-    showProgress: false,
-    progressPercent: null,
-    canSave: false,
-    saveLabel: 'Save MP4',
-    sizeState: 'estimate',
-    workingFormat: 'mp4',
-  });
-
-  const handleClose = useCallback(() => {
-    onOpenChange(false);
-  }, [onOpenChange]);
-
-  const handleCancel = useCallback(() => {
-    if (cancelWorkRef.current) {
-      cancelWorkRef.current({ close: false });
-      return;
-    }
-    onOpenChange(false);
-  }, [onOpenChange]);
-
   return (
-    <Dialog
-      footer={(
-        <>
-          <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={handleCancel} type="button">
-            {COPY.cancel}
-          </button>
-          <button
-            className={`${DIALOG_SUBMIT_BUTTON_CLASS} numeric`}
-            data-moving-picture-size-state={footerState.sizeState}
-            disabled={!footerState.canSave}
-            form={formId}
-            ref={submitRef}
-            type="submit"
-            {...busyRefusal(footerState.busy)}
-          >
-            <SteadyLabel
-              busy={footerState.showProgress}
-              rest={footerState.saveLabel}
-              working={COPY.workingLabel(footerState.workingFormat, footerState.progressPercent)}
-            />
-          </button>
-        </>
-      )}
+    <MotionExportDialogFrame<MovingPictureFormat>
+      Body={MovingPictureBody}
+      cancelLabel={COPY.cancel}
+      dataNamespace="moving-picture"
       icon={Film}
-      initialFocusRef={submitRef}
-      onOpenChange={(next) => {
-        if (!next && cancelWorkRef.current) {
-          cancelWorkRef.current({ close: true });
-          return;
-        }
-        onOpenChange(next);
-      }}
+      initialFormat="mp4"
+      initialSaveLabel="Save MP4"
+      onOpenChange={onOpenChange}
       open={open}
-      subtitle={subtitle}
-      surfaceWidthClass={WIDTH_CLASS}
       title={COPY.title}
-      tone="tool"
-    >
-      {open ? (
-        <MovingPictureBody
-          cancelWorkRef={cancelWorkRef}
-          formId={formId}
-          key={visit}
-          onClose={handleClose}
-          onFooterState={setFooterState}
-          onSubtitle={setSubtitle}
-        />
-      ) : null}
-    </Dialog>
+      widthClass={WIDTH_CLASS}
+      workingLabel={COPY.workingLabel}
+    />
   );
 }

@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
+import { publishPointMove, tiePointMove } from '@/lib/document/canvasPointMoves';
 import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
+import type { Command } from '@/state/history';
 
+import {
+  beforeAfterSourcesSatisfy,
+  isFrameAlreadyAligned,
+  type CapturedBeforeAfterSources,
+} from './beforeAfterSources';
 import { buildLayerStageDocuments } from './movingPictureSources';
 
 describe('buildLayerStageDocuments', () => {
@@ -48,5 +55,62 @@ describe('buildLayerStageDocuments', () => {
       layers: [outer, visibleChild, hiddenInner, childInHidden, zeroOpacityInner, childInZero],
     });
     expect(buildLayerStageDocuments(doc)).toHaveLength(0);
+  });
+});
+
+describe('beforeAfterSources guards', () => {
+  it('rejects a step-less high-res Still cache when switching back to Film', () => {
+    const frame = { width: 2560, height: 1440, data: new Uint8ClampedArray(4) };
+    const stillCache: CapturedBeforeAfterSources = {
+      before: frame,
+      after: frame,
+      steps: [frame, frame],
+      stepDeltas: [0.2],
+      hasBeforeAfter: true,
+      hasSteps: false,
+      stepSource: 'none',
+      noStepsReason: null,
+      stepCount: 1,
+      joinedStepCount: 0,
+      stepPlan: { source: 'history', commandIndices: [0, 1], deltas: [0.1, 0.2, 0.1], joinedCount: 0 },
+      autoFocus: { x: 0.5, y: 0.5 },
+      sourceLongEdge: 2560,
+    };
+
+    expect(beforeAfterSourcesSatisfy(stillCache, 1920, false)).toBe(true);
+    expect(beforeAfterSourcesSatisfy(stillCache, 1920, true)).toBe(false);
+
+    const filmCache: CapturedBeforeAfterSources = {
+      ...stillCache,
+      hasSteps: true,
+      stepSource: 'history',
+    };
+    expect(beforeAfterSourcesSatisfy(filmCache, 1920, true)).toBe(true);
+  });
+
+  it('does not bypass alignment when a later History step flips or turns a same-size document', () => {
+    const doc = createDocument({
+      name: 'flip-test',
+      width: 1000,
+      height: 800,
+      layers: [createRasterLayer({ name: 'Photo', width: 1000, height: 800 })],
+    });
+    const plainCmd: Command = { label: 'Adjust', do: () => undefined, undo: () => undefined };
+    const flipCmd: Command = { label: 'Flip Horizontal', do: () => undefined, undo: () => undefined };
+
+    publishPointMove(
+      {
+        expectedDocument: doc,
+        outputSize: { w: 1000, h: 800 },
+        mapPoint: ({ x, y }) => ({ x: 1000 - x, y }),
+        operation: { kind: 'flip-horizontal' },
+        resourceEntries: [],
+      },
+      () => { tiePointMove(flipCmd); },
+    );
+
+    const size = { w: 1000, h: 800 };
+    expect(isFrameAlreadyAligned({ width: 500, height: 400 }, size, size, [plainCmd], 500, 400)).toBe(true);
+    expect(isFrameAlreadyAligned({ width: 500, height: 400 }, size, size, [plainCmd, flipCmd], 500, 400)).toBe(false);
   });
 });

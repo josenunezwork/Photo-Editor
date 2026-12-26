@@ -125,14 +125,14 @@ export function effectsBypassedDocument(document: Document): Document {
   };
 }
 
-function sampleToRgbaFrame(sample: ReadbackPixels): RgbaFrame {
+export function sampleToRgbaFrame(sample: ReadbackPixels): RgbaFrame {
   const data = sample.data instanceof Uint8ClampedArray
     ? sample.data
     : new Uint8ClampedArray(sample.data.buffer, sample.data.byteOffset, sample.data.byteLength);
   return { width: sample.width, height: sample.height, data };
 }
 
-async function readSample(
+export async function readSample(
   compositor: Compositor,
   document: Document,
   maxEdge: number,
@@ -150,7 +150,7 @@ async function readSample(
  * the same crop/turn/resize mapping and progressive halving as `OpenedPhotoBefore.tsx`,
  * leaving the canvas transparent so linear-light flattening runs inside `frameRenderer.ts`.
  */
-async function renderPlacedPicture(
+export async function renderPlacedPicture(
   picture: OpenedPhotoPicture,
   pictureW: number,
   pictureH: number,
@@ -245,7 +245,7 @@ async function renderPlacedPicture(
   }
 }
 
-async function captureBeforeFrame(
+export async function captureBeforeFrame(
   compositor: Compositor,
   doc: Document,
   undoStack: readonly Command[],

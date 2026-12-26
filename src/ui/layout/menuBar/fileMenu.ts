@@ -13,6 +13,7 @@ import { REVERT_COPY } from '@/ui/canvas/hooks/savedRevertSource';
 import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 import { CONVERT_PHOTOS_COMMAND, openConvertPhotos } from '@/ui/dialogs/convertPhotosState';
 import { START_SECTION_COPY } from '@/ui/hub/startSectionCopy';
+import { openBeforeAfterDialog } from '@/ui/layout/menuBar/beforeAfterDialogState';
 import { MENU_ROW_NAMES } from '@/ui/layout/menuBar/photoFrameCopy';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import { closeAllPhotos } from '@/ui/layout/stepPhoto';
@@ -153,6 +154,15 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
         opensDialog: true,
         disabled: !hasDocument,
         onSelect: openMovingPictureDialog,
+      },
+      {
+        commandId: 'editor.file.export-before-and-after',
+        humanOnly: true,
+        label: 'Export Before and After…',
+        sideEffect: 'external',
+        opensDialog: true,
+        disabled: !hasDocument,
+        onSelect: openBeforeAfterDialog,
       },
       {
         commandId: 'editor.file.print',
