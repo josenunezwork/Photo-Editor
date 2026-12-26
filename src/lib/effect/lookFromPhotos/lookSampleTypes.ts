@@ -51,27 +51,21 @@ export interface MeasuredLookSample {
   readonly profile: LookSampleProfile;
 }
 
-export type SampleOutlierStatus = 'included' | 'reduced' | 'left-out';
-
 export interface SampleWeightReport {
   readonly id: string;
   readonly name: string;
-  /** Effective robust weight 0..1 (0 for manually excluded or severe outliers). */
+  /** 0..1: how much it counts. 0 when the person took it out, or when it lies too far from the others. */
   readonly weight: number;
-  readonly status: SampleOutlierStatus;
-  /** Plain-English reason when status is 'reduced' or 'left-out'; empty otherwise. */
+  /** Why it counts less or not at all, as in "because it is …". Empty when it counts in full or the person took it out. */
   readonly reason: string;
 }
 
 export interface BuiltLookFromSamples {
-  /** Ordinary editable adjustments (at most 5: curves, hue-saturation, color-balance, vignette, film-grain). */
+  /** At most five ordinary adjustments: curves, hue-saturation, color-balance, vignette, film-grain. */
   readonly nodes: readonly OpPresetNode[];
-  /** Per-sample contribution and plain-English outlier explanation. */
   readonly sampleReports: readonly SampleWeightReport[];
-  /** True when the active samples disagree strongly with one another. */
+  /** True when the samples that count disagree strongly with one another, which makes the Look gentle. */
   readonly mixedSamples: boolean;
-  /** Plain-English summary note when samples disagree strongly, else empty. */
-  readonly mixedNotice: string;
 }
 
 export function buildLookPresetCandidate(

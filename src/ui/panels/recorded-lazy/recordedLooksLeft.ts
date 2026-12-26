@@ -111,7 +111,7 @@ function looksTouchedBy({ after, before }: RecordedChangeV1): Touched | null {
   };
 }
 
-/** The Look that comes with the app and that a command just put on as these `nodes`. */
+/** The Look, one of the app's or a saved one, that a command just put on as these `nodes`. */
 function wornOf(nodes: readonly AdjustmentNode[], { after, before }: RecordedChangeV1): Worn | null {
   if (nodes.some(({ area, id }) => area || !id.startsWith('node-preset-'))) return null;
   const presets = [...OP_PRESETS, ...loadCustomPresets()].filter((preset) => preset.nodes.length === nodes.length);

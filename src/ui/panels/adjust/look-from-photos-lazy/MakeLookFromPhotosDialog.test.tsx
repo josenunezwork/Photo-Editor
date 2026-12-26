@@ -6,26 +6,15 @@ import { measureLookSample } from '@/lib/effect/lookFromPhotos/lookSampleMeasure
 import type { LookSampleProfile } from '@/lib/effect/lookFromPhotos/lookSampleTypes';
 import type { LookPresetPreviewRequest } from '@/lib/shell/lookPresetPreview';
 
-import { LooksMenuLauncher } from '@/ui/panels/adjust/LooksMenuLauncher';
+import { LooksMenuLauncher, MAKE_LOOK_FROM_PHOTOS_MENU_LABEL } from '@/ui/panels/adjust/LooksMenuLauncher';
 import { LOOK_FROM_PHOTOS_COPY } from './lookFromPhotosCopy';
-import type { SampleMeasureOutcome } from './lookFromPhotosWorkerHost';
-import type { MeasureSampleWorkerItem } from './lookFromPhotos.worker';
+import type { measureSampleFilesInWorker } from './lookFromPhotosWorkerHost';
 import { MakeLookFromPhotosDialog } from './MakeLookFromPhotosDialog';
 
-const measureMock = vi.fn<
-  (
-    items: readonly MeasureSampleWorkerItem[],
-    signal: AbortSignal,
-    onProgress?: (completed: number, total: number) => void,
-  ) => Promise<readonly SampleMeasureOutcome[] | null>
->();
+const measureMock = vi.fn<typeof measureSampleFilesInWorker>();
 
 vi.mock('./lookFromPhotosWorkerHost', () => ({
-  measureSampleFilesInWorker: (
-    items: readonly MeasureSampleWorkerItem[],
-    signal: AbortSignal,
-    onProgress?: (completed: number, total: number) => void,
-  ) => measureMock(items, signal, onProgress),
+  measureSampleFilesInWorker: (...call: Parameters<typeof measureSampleFilesInWorker>) => measureMock(...call),
 }));
 
 function warmTestProfile(offset = 0): LookSampleProfile {
@@ -171,10 +160,7 @@ describe('MakeLookFromPhotosDialog lifecycle and contracts', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('queues a second drop behind an in-flight batch, uses worker thumbnails, and starts progress at 1 of N', async () => {
-    expect(LOOK_FROM_PHOTOS_COPY.measuring(0, 3)).toBe('Measuring photo 1 of 3…');
-    expect(LOOK_FROM_PHOTOS_COPY.measuring(2, 3)).toBe('Measuring photo 3 of 3…');
-
+  it('queues a second drop behind an in-flight batch and uses worker thumbnails', async () => {
     const resolvers: Array<() => void> = [];
     const abortedSignals: boolean[] = [];
     measureMock.mockImplementation((items, signal) => new Promise((resolve) => {
@@ -252,7 +238,7 @@ describe('MakeLookFromPhotosDialog lifecycle and contracts', () => {
 
     const trigger = document.querySelector<HTMLButtonElement>('[data-looks-menu="true"]')!;
     fireEvent.keyDown(trigger, { key: 'Enter' });
-    const item = await screen.findByRole('menuitem', { name: LOOK_FROM_PHOTOS_COPY.menuLabel });
+    const item = await screen.findByRole('menuitem', { name: MAKE_LOOK_FROM_PHOTOS_MENU_LABEL });
     fireEvent.click(item);
     await waitFor(() => {
       expect(document.querySelector('[data-look-from-photos-dialog="true"]')).not.toBeNull();

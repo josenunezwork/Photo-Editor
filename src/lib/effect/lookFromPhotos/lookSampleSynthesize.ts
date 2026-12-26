@@ -5,7 +5,6 @@ import type {
   BuiltLookFromSamples,
   LookSampleProfile,
   MeasuredLookSample,
-  SampleOutlierStatus,
   SampleWeightReport,
 } from './lookSampleTypes';
 
@@ -270,11 +269,10 @@ function filmGrainNode(samples: readonly WeighedSample[]): OpPresetNode | null {
 
 interface LineVerdict {
   readonly weight: number;
-  readonly status: SampleOutlierStatus;
   readonly reason: string;
 }
 
-const IN_LINE: LineVerdict = { weight: 1, status: 'included', reason: '' };
+const IN_LINE: LineVerdict = { weight: 1, reason: '' };
 
 function countPrints(profiles: readonly LookSampleProfile[]): { prints: number; colored: number } {
   const kinds = profiles.map(isPrint);
@@ -288,7 +286,7 @@ function judgeLine(profiles: readonly LookSampleProfile[]): LineVerdict[] {
   if (prints > 0 && colored > 0 && prints !== colored) {
     const arePrintsOdd = prints < colored;
     const reason = arePrintsOdd ? 'black and white while the others are in color' : 'in color while the others are black and white';
-    return profiles.map((p) => (isPrint(p) === arePrintsOdd ? { weight: 0, status: 'left-out', reason } : IN_LINE));
+    return profiles.map((p) => (isPrint(p) === arePrintsOdd ? { weight: 0, reason } : IN_LINE));
   }
 
   const lineOf = (measure: (p: LookSampleProfile) => Say, spread: number, less: string, more: string) => {
@@ -307,8 +305,8 @@ function judgeLine(profiles: readonly LookSampleProfile[]): LineVerdict[] {
   ];
   const verdicts = profiles.map((p): LineVerdict => {
     const { steps, reason } = lines.map((line) => line(p)).reduce((a, b) => (b.steps > a.steps ? b : a));
-    if (steps > 3.4) return { weight: 0, status: 'left-out', reason };
-    return steps > 2.6 ? { weight: 0.4, status: 'reduced', reason } : IN_LINE;
+    if (steps > 3.4) return { weight: 0, reason };
+    return steps > 2.6 ? { weight: 0.4, reason } : IN_LINE;
   });
   // Where half of them would be odd there is no line to be out of: the samples are simply mixed.
   const odd = verdicts.filter((verdict) => verdict !== IN_LINE).length;
@@ -322,10 +320,14 @@ function inFixedOrder(samples: readonly MeasuredLookSample[]): MeasuredLookSampl
   ));
 }
 
-/** Synthesizes an editable Look (at most 5 ordinary adjustments) from 1..10 measured samples. */
+/**
+ * Builds an editable Look (at most five ordinary adjustments) from 1 to 10 measured samples. What the person took out has
+ * no say, and what the person asked for counts in full, however far it lies from the others.
+ */
 export function buildLookFromSamples(
   samples: readonly MeasuredLookSample[],
   excludedIds: ReadonlySet<string> = new Set(),
+  wantedIds: ReadonlySet<string> = new Set(),
 ): BuiltLookFromSamples {
   const verdicts = new Map<string, LineVerdict>();
   let kept = inFixedOrder(samples.filter((sample) => !excludedIds.has(sample.id)));
@@ -334,15 +336,15 @@ export function buildLookFromSamples(
   for (let last = 0; kept.length !== last;) {
     last = kept.length;
     const round = judgeLine(kept.map((sample) => sample.profile));
-    kept.forEach((sample, i) => verdicts.set(sample.id, round[i]!));
-    kept = kept.filter((_, i) => round[i]!.weight > 0);
+    kept.forEach((sample, i) => verdicts.set(sample.id, wantedIds.has(sample.id) ? IN_LINE : round[i]!));
+    kept = kept.filter((sample) => verdicts.get(sample.id)!.weight > 0);
   }
 
   const sampleReports = samples.map(({ id, name }): SampleWeightReport => {
     const verdict = verdicts.get(id);
-    return verdict ? { id, name, ...verdict } : { id, name, weight: 0, status: 'left-out', reason: '' };
+    return verdict ? { id, name, ...verdict } : { id, name, weight: 0, reason: '' };
   });
-  if (kept.length === 0) return { nodes: [], sampleReports, mixedSamples: false, mixedNotice: '' };
+  if (kept.length === 0) return { nodes: [], sampleReports, mixedSamples: false };
 
   const weighed = kept.map(({ id, profile }): WeighedSample => ({ profile, weight: verdicts.get(id)!.weight }));
   const { prints, colored } = countPrints(kept.map((sample) => sample.profile));
@@ -361,10 +363,5 @@ export function buildLookFromSamples(
     filmGrainNode(weighed),
   ].filter((node): node is OpPresetNode => node !== null);
 
-  return {
-    nodes,
-    sampleReports,
-    mixedSamples,
-    mixedNotice: mixedSamples ? 'These photos look quite different from one another, so the Look stays gentle.' : '',
-  };
+  return { nodes, sampleReports, mixedSamples };
 }

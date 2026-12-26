@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { Eye, EyeOff, Images, Upload, X } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -6,11 +6,8 @@ import { clsx } from 'clsx';
 import type { OpPreset } from '@/engine/ops/presets';
 import { opDisplayLabel } from '@/engine/ops/registry';
 import { buildLookFromSamples } from '@/lib/effect/lookFromPhotos/lookSampleSynthesize';
-import {
-  buildLookPresetCandidate,
-  type LookSampleProfile,
-  type MeasuredLookSample,
-} from '@/lib/effect/lookFromPhotos/lookSampleTypes';
+import { buildLookPresetCandidate, type MeasuredLookSample } from '@/lib/effect/lookFromPhotos/lookSampleTypes';
+import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
 import type { LookPresetPreviewRequest } from '@/lib/shell/lookPresetPreview';
 import { createId } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -29,13 +26,10 @@ import { measureSampleFilesInWorker } from './lookFromPhotosWorkerHost';
 const MAX_SAMPLES = 10;
 const PROGRESS_DELAY_MS = 850;
 const PREVIEW_PRESET_ID = 'look-from-photos-preview';
+const PHOTO_ACCEPT = 'image/*,.avif,.heic,.heif,.hif,.dng,.nef,.arw';
 
-interface SampleEntry {
-  readonly id: string;
-  readonly name: string;
-  readonly thumbUrl: string | null;
-  readonly profile: LookSampleProfile | null;
-  readonly error?: string;
+interface SampleEntry extends MeasuredLookSample {
+  readonly thumbUrl: string;
 }
 
 export interface MakeLookFromPhotosDialogProps {
@@ -45,11 +39,6 @@ export interface MakeLookFromPhotosDialogProps {
   readonly previewLookPreset: ((request: LookPresetPreviewRequest) => boolean) | undefined;
   readonly onSavedLook: (preset: OpPreset) => void;
   readonly onClose: () => void;
-}
-
-function isImageFile(file: File): boolean {
-  if (file.type.startsWith('image/')) return true;
-  return /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif|tiff?)$/i.test(file.name);
 }
 
 export function MakeLookFromPhotosDialog({
@@ -63,7 +52,7 @@ export function MakeLookFromPhotosDialog({
   usePhotoSheetPreviewHold();
   const fieldId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const nameInputRef = useRef<HTMLInputElement>(null);
+  const chooseButtonRef = useRef<HTMLButtonElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const progressTimerRef = useRef<number | null>(null);
   const urlsRef = useRef<Set<string>>(new Set());
@@ -78,8 +67,9 @@ export function MakeLookFromPhotosDialog({
   const sessionDoneRef = useRef(0);
   const sessionTotalRef = useRef(0);
 
-  const [samples, setSamples] = useState<SampleEntry[]>([]);
-  const [excludedIds, setExcludedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [samples, setSamples] = useState<readonly SampleEntry[]>([]);
+  /** What the person said about a sample; the others are judged by how well they fit together. */
+  const [choices, setChoices] = useState<ReadonlyMap<string, 'in' | 'out'>>(() => new Map());
   const [strength, setStrength] = useState(100);
   const [clampNotice, setClampNotice] = useState<HeldClampNotice | null>(null);
   const [name, setName] = useState<string>(COPY.defaultName);
@@ -120,22 +110,15 @@ export function MakeLookFromPhotosDialog({
     };
   }, [hideOwnPreview]);
 
-  const measuredSamples = useMemo<MeasuredLookSample[]>(
-    () => samples.flatMap((entry) => (entry.profile ? [{ id: entry.id, name: entry.name, profile: entry.profile }] : [])),
-    [samples],
-  );
+  const built = useMemo(() => {
+    const idsOf = (choice: 'in' | 'out') => new Set([...choices].flatMap(([id, said]) => (said === choice ? [id] : [])));
+    return buildLookFromSamples(samples, idsOf('out'), idsOf('in'));
+  }, [choices, samples]);
 
-  const built = useMemo(
-    () => buildLookFromSamples(measuredSamples, excludedIds),
-    [measuredSamples, excludedIds],
-  );
-
-  const reportById = useMemo(
-    () => new Map(built.sampleReports.map((report) => [report.id, report])),
+  const usedIds = useMemo(
+    () => new Set(built.sampleReports.flatMap((report) => (report.weight > 0 ? [report.id] : []))),
     [built.sampleReports],
   );
-
-  const activeCount = measuredSamples.filter((s) => !excludedIds.has(s.id)).length;
 
   const previewPreset = useMemo<OpPreset | null>(() => {
     if (built.nodes.length === 0) return null;
@@ -227,15 +210,11 @@ export function MakeLookFromPhotosDialog({
       }
     }, PROGRESS_DELAY_MS);
 
-    let hadUnreadable = false;
+    const unreadable: string[] = [];
     try {
       while (pendingQueueRef.current.length > 0 && !controller.signal.aborted && !unmountedRef.current) {
         const batchFiles = pendingQueueRef.current.splice(0, pendingQueueRef.current.length);
-        const batchItems = batchFiles.map((file) => ({
-          id: createId('look-sample'),
-          name: file.name || 'Photo',
-          file,
-        }));
+        const batchItems = batchFiles.map((file) => ({ id: createId('look-sample'), name: file.name, file }));
         inFlightCountRef.current = batchItems.length;
         const batchOffset = sessionDoneRef.current;
 
@@ -256,32 +235,18 @@ export function MakeLookFromPhotosDialog({
         if (!outcomes) break;
 
         sessionDoneRef.current = batchOffset + batchItems.length;
-        const validEntries: SampleEntry[] = [];
+        const read: SampleEntry[] = [];
         for (const outcome of outcomes) {
-          if (outcome.profile) {
-            const thumbUrl = outcome.thumbBlob ? URL.createObjectURL(outcome.thumbBlob) : null;
-            if (thumbUrl) urlsRef.current.add(thumbUrl);
-            validEntries.push({ id: outcome.id, name: outcome.name, thumbUrl, profile: outcome.profile });
+          if (outcome.profile && outcome.thumbBlob) {
+            const thumbUrl = URL.createObjectURL(outcome.thumbBlob);
+            urlsRef.current.add(thumbUrl);
+            read.push({ id: outcome.id, name: outcome.name, thumbUrl, profile: outcome.profile });
           } else {
-            hadUnreadable = true;
+            unreadable.push(outcome.name);
           }
         }
-
-        if (validEntries.length > 0) {
-          setSamples((prev) => {
-            const allowed = Math.max(0, MAX_SAMPLES - prev.length);
-            const toAdd = validEntries.slice(0, allowed);
-            for (const overflow of validEntries.slice(allowed)) {
-              if (overflow.thumbUrl) {
-                URL.revokeObjectURL(overflow.thumbUrl);
-                urlsRef.current.delete(overflow.thumbUrl);
-              }
-            }
-            const next = [...prev, ...toAdd];
-            samplesCountRef.current = next.length;
-            return next;
-          });
-        }
+        samplesCountRef.current += read.length;
+        setSamples((prev) => [...prev, ...read]);
       }
     } finally {
       if (abortRef.current === controller) {
@@ -295,105 +260,90 @@ export function MakeLookFromPhotosDialog({
         if (!unmountedRef.current) {
           setMeasuring(null);
           setShowProgress(false);
-          if (hadUnreadable && !controller.signal.aborted) {
-            setNotice(COPY.unreadableSkipped);
-          }
+          if (unreadable.length > 0) setNotice(COPY.unreadable(unreadable));
         }
       }
     }
   };
 
-  const ingestFiles = (fileList: FileList | File[]) => {
-    const incoming = Array.from(fileList).filter(isImageFile);
-    if (incoming.length === 0) {
-      setNotice(COPY.unreadableSkipped);
-      return;
-    }
-
-    const reserved = samplesCountRef.current + inFlightCountRef.current + pendingQueueRef.current.length;
-    const remaining = MAX_SAMPLES - reserved;
-    if (remaining <= 0) {
-      setNotice(COPY.maxReached);
-      return;
-    }
-
-    const accepted = incoming.slice(0, remaining);
-    setNotice(incoming.length > remaining ? COPY.maxReached : '');
+  const addFiles = (files: readonly File[]) => {
+    const photos = files.filter(isSupportedImageFile);
+    const others = files.filter((file) => !photos.includes(file)).map((file) => file.name);
+    const room = MAX_SAMPLES - samplesCountRef.current - inFlightCountRef.current - pendingQueueRef.current.length;
+    const accepted = photos.slice(0, Math.max(0, room));
     setSaveError('');
+    setNotice(photos.length > accepted.length ? COPY.maxReached : others.length > 0 ? COPY.unreadable(others) : '');
+    if (accepted.length === 0) return;
 
     pendingQueueRef.current.push(...accepted);
-
     if (isMeasuringRef.current) {
       sessionTotalRef.current += accepted.length;
       setMeasuring({ done: sessionDoneRef.current, total: sessionTotalRef.current });
       return;
     }
-
     void drainMeasureQueue();
   };
 
-  const toggleExclude = (id: string) => {
-    setSaveError('');
-    setExcludedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  // Nothing else can be reached while the dialog is open, so photos dropped anywhere are samples. The page would open them.
+  const addFilesRef = useRef(addFiles);
+  addFilesRef.current = addFiles;
+  useEffect(() => {
+    if (!open) return;
+    const over = (event: DragEvent) => {
+      if (!event.dataTransfer?.types.includes('Files')) return;
+      event.preventDefault();
+      setIsDragging(true);
+    };
+    const leave = (event: DragEvent) => {
+      if (event.relatedTarget === null) setIsDragging(false);
+    };
+    const drop = (event: DragEvent) => {
+      setIsDragging(false);
+      const files = Array.from(event.dataTransfer?.files ?? []);
+      if (files.length === 0) return;
+      event.preventDefault();
+      addFilesRef.current(files);
+    };
+    window.addEventListener('dragenter', over, true);
+    window.addEventListener('dragover', over, true);
+    window.addEventListener('dragleave', leave, true);
+    window.addEventListener('drop', drop, true);
+    return () => {
+      window.removeEventListener('dragenter', over, true);
+      window.removeEventListener('dragover', over, true);
+      window.removeEventListener('dragleave', leave, true);
+      window.removeEventListener('drop', drop, true);
+    };
+  }, [open]);
+
+  const releaseThumbs = (entries: readonly SampleEntry[]) => {
+    for (const { thumbUrl } of entries) {
+      URL.revokeObjectURL(thumbUrl);
+      urlsRef.current.delete(thumbUrl);
+    }
   };
 
-  const removeSample = (id: string) => {
+  const removeSample = (entry: SampleEntry) => {
+    releaseThumbs([entry]);
     setSaveError('');
-    setSamples((prev) => {
-      const target = prev.find((entry) => entry.id === id);
-      if (target?.thumbUrl) {
-        URL.revokeObjectURL(target.thumbUrl);
-        urlsRef.current.delete(target.thumbUrl);
-      }
-      const next = prev.filter((entry) => entry.id !== id);
-      samplesCountRef.current = next.length;
-      return next;
-    });
-    setExcludedIds((prev) => {
-      if (!prev.has(id)) return prev;
-      const next = new Set(prev);
-      next.delete(id);
-      return next;
-    });
+    setSamples((prev) => prev.filter(({ id }) => id !== entry.id));
   };
 
   const clearSamples = () => {
     cancelMeasuring();
     hideOwnPreview();
-    for (const entry of samples) {
-      if (entry.thumbUrl) {
-        URL.revokeObjectURL(entry.thumbUrl);
-        urlsRef.current.delete(entry.thumbUrl);
-      }
-    }
-    samplesCountRef.current = 0;
+    releaseThumbs(samples);
     setSamples([]);
-    setExcludedIds(new Set());
+    setChoices(new Map());
     setClampNotice(null);
     setNotice('');
     setSaveError('');
   };
 
-  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setIsDragging(false);
-    if (event.dataTransfer?.files?.length) {
-      ingestFiles(event.dataTransfer.files);
-    }
-  };
-
   const trimmedName = name.trim();
-  const canSave = Boolean(!measuring && activeCount > 0 && built.nodes.length > 0 && trimmedName.length > 0);
-  const outlierNotes = built.sampleReports.filter(
-    (report) => !excludedIds.has(report.id) && report.reason.length > 0,
-  );
-  const adjustmentLabels = built.nodes.map((node) => opDisplayLabel(node.type));
+  const canSave = !measuring && built.nodes.length > 0 && trimmedName.length > 0;
+  const outOfLine = built.sampleReports.filter((report) => report.reason !== '');
+  const adjustmentNames = built.nodes.map((node) => opDisplayLabel(node.type)).join(' · ');
 
   const handleSave = () => {
     if (!canSave) return;
@@ -408,10 +358,6 @@ export function MakeLookFromPhotosDialog({
     onSavedLook(result.preset);
   };
 
-  const subtitle = samples.length === 0
-    ? COPY.emptySubtitle
-    : COPY.subtitle(activeCount, samples.length);
-
   return (
     <Dialog
       open={open}
@@ -419,8 +365,8 @@ export function MakeLookFromPhotosDialog({
       icon={Images}
       tone="tool"
       title={COPY.title}
-      subtitle={subtitle}
-      initialFocusRef={samples.length > 0 ? nameInputRef : undefined}
+      subtitle={samples.length === 0 ? COPY.emptySubtitle : COPY.subtitle(usedIds.size, samples.length)}
+      initialFocusRef={chooseButtonRef}
       overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
       surfaceWidthClass="w-[min(448px,calc(100vw-24px))]"
       surfaceStyle={{ left: 'max(50%, calc(100% - 240px))' }}
@@ -440,26 +386,15 @@ export function MakeLookFromPhotosDialog({
         </>
       }
     >
-      <div
-        className="space-y-4 text-[12px] text-primary"
-        data-look-from-photos-dialog="true"
-        onDragEnter={(event) => { event.preventDefault(); setIsDragging(true); }}
-        onDragOver={(event) => { event.preventDefault(); setIsDragging(true); }}
-        onDragLeave={(event) => {
-          if (event.currentTarget === event.target) setIsDragging(false);
-        }}
-        onDrop={handleDrop}
-      >
+      <div className="space-y-4 text-[12px] text-primary" data-look-from-photos-dialog="true">
         <input
-          accept="image/*"
+          accept={PHOTO_ACCEPT}
           aria-hidden="true"
           className="sr-only"
           data-look-from-photos-input="true"
           multiple
           onChange={(event) => {
-            if (event.currentTarget.files?.length) {
-              ingestFiles(event.currentTarget.files);
-            }
+            addFiles(Array.from(event.currentTarget.files ?? []));
             event.currentTarget.value = '';
           }}
           ref={fileInputRef}
@@ -470,19 +405,17 @@ export function MakeLookFromPhotosDialog({
         {samples.length === 0 ? (
           <div
             className={clsx(
-              'flex flex-col items-center gap-2.5 rounded-floating border border-dashed px-4 py-6 text-center transition-colors duration-150 ease-pro',
+              'flex flex-col items-center gap-3 rounded-floating border border-dashed px-4 py-6 text-center transition-colors duration-150 ease-pro',
               isDragging ? 'border-primary bg-control-fill-hover' : 'border-border bg-control-fill',
             )}
             data-look-from-photos-dropzone="true"
           >
             <Upload aria-hidden="true" className="h-5 w-5 text-secondary" />
-            <div className="space-y-1">
-              <p className="text-[12px] font-medium text-primary">{COPY.dropPrompt}</p>
-              <p className="text-[11px] leading-4 text-secondary">{COPY.dropHint}</p>
-            </div>
+            <p className="text-[12px] font-medium text-primary">{COPY.dropPrompt}</p>
             <button
               className="btn btn-quiet focus-ring mo-press h-7 rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
               onClick={() => fileInputRef.current?.click()}
+              ref={chooseButtonRef}
               type="button"
             >
               {COPY.choosePhotos}
@@ -491,7 +424,7 @@ export function MakeLookFromPhotosDialog({
         ) : (
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className={DIALOG_SECTION_LABEL_CLASS}>Samples</span>
+              <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.samples}</span>
               <div className="flex items-center gap-1.5">
                 <button
                   className="btn btn-quiet focus-ring mo-press h-6 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover disabled:opacity-dim"
@@ -513,88 +446,50 @@ export function MakeLookFromPhotosDialog({
 
             <div
               className={clsx(
-                'grid grid-cols-2 gap-2 rounded-floating p-1 transition-colors duration-150 ease-pro',
+                '-mx-1 grid grid-cols-2 gap-2 rounded-floating p-1 transition-colors duration-150 ease-pro',
                 isDragging && 'bg-control-fill-hover',
               )}
               data-look-from-photos-samples="true"
             >
               {samples.map((entry) => {
-                const excluded = excludedIds.has(entry.id);
-                const report = reportById.get(entry.id);
-                const badge = excluded
-                  ? COPY.excludedBadge
-                  : report?.status === 'left-out'
-                    ? COPY.leftOutBadge
-                    : report?.status === 'reduced'
-                      ? COPY.reducedBadge
-                      : '';
+                const isUsed = usedIds.has(entry.id);
+                const Icon = isUsed ? EyeOff : Eye;
                 return (
                   <div
-                    className={clsx(
-                      'flex items-center gap-2 rounded-floating border border-hairline bg-control-fill p-1.5 transition-opacity duration-150 ease-pro',
-                      excluded && 'opacity-60',
-                    )}
+                    className="flex items-center gap-2 rounded-floating border border-hairline bg-control-fill p-1.5"
                     data-look-sample-id={entry.id}
-                    data-look-sample-status={excluded ? 'excluded' : (report?.status ?? 'included')}
                     key={entry.id}
                   >
-                    {entry.thumbUrl ? (
-                      <img
-                        alt={entry.name}
-                        className={clsx(
-                          'h-10 w-10 shrink-0 rounded object-cover transition-opacity duration-150 ease-pro',
-                          !excluded && report?.status === 'left-out' && 'opacity-50',
-                        )}
-                        decoding="async"
-                        height={40}
-                        src={entry.thumbUrl}
-                        width={40}
-                      />
-                    ) : (
-                      <div
-                        aria-hidden="true"
-                        className={clsx(
-                          'grid h-10 w-10 shrink-0 place-items-center rounded bg-inset text-muted transition-opacity duration-150 ease-pro',
-                          !excluded && report?.status === 'left-out' && 'opacity-50',
-                        )}
-                      >
-                        <Images className="h-4 w-4" />
-                      </div>
-                    )}
+                    <img
+                      alt=""
+                      className={clsx('h-10 w-10 shrink-0 rounded object-cover transition-opacity duration-150 ease-pro', !isUsed && 'opacity-40')}
+                      decoding="async"
+                      height={40}
+                      src={entry.thumbUrl}
+                      width={40}
+                    />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-[11px] font-medium leading-4 text-primary" title={entry.name}>
+                      <p className={clsx('truncate text-[11px] font-medium leading-4', isUsed ? 'text-primary' : 'text-muted')} title={entry.name}>
                         {entry.name}
                       </p>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                        <button
-                          aria-label={excluded ? COPY.includeAria(entry.name) : COPY.leaveOutAria(entry.name)}
-                          aria-pressed={excluded}
-                          className="focus-ring inline-flex items-center gap-1 rounded px-1 py-0.5 text-[10px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
-                          data-look-sample-toggle="true"
-                          onClick={() => toggleExclude(entry.id)}
-                          type="button"
-                        >
-                          {excluded ? (
-                            <Eye aria-hidden="true" className="h-3 w-3 shrink-0" />
-                          ) : (
-                            <EyeOff aria-hidden="true" className="h-3 w-3 shrink-0" />
-                          )}
-                          <span>{excluded ? COPY.include : COPY.leaveOut}</span>
-                        </button>
-                        {badge ? (
-                          <span
-                            className="rounded bg-inset px-1 py-0.5 text-[10px] leading-3 text-secondary"
-                            title={report?.reason || undefined}
-                          >
-                            {badge}
-                          </span>
-                        ) : null}
-                      </div>
+                      <button
+                        aria-label={isUsed ? COPY.leaveOutAria(entry.name) : COPY.includeAria(entry.name)}
+                        className="focus-ring -ml-1 mt-0.5 inline-flex items-center gap-1 rounded px-1 text-[11px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+                        data-look-sample-toggle="true"
+                        onClick={() => {
+                          setSaveError('');
+                          setChoices((prev) => new Map(prev).set(entry.id, isUsed ? 'out' : 'in'));
+                        }}
+                        type="button"
+                      >
+                        <Icon aria-hidden="true" className="h-3 w-3 shrink-0" />
+                        {isUsed ? COPY.leaveOut : COPY.include}
+                      </button>
                     </div>
                     <button
                       aria-label={COPY.removeAria(entry.name)}
                       className="focus-ring grid h-5 w-5 shrink-0 place-items-center self-start rounded text-muted transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
-                      onClick={() => removeSample(entry.id)}
+                      onClick={() => removeSample(entry)}
                       type="button"
                     >
                       <X aria-hidden="true" className="h-3 w-3" />
@@ -622,18 +517,16 @@ export function MakeLookFromPhotosDialog({
           </div>
         ) : null}
 
-        {(outlierNotes.length > 0 || built.mixedNotice) ? (
+        {outOfLine.length > 0 || built.mixedSamples ? (
           <div
             className="space-y-1 rounded-floating bg-control-fill px-3 py-2 text-[11px] leading-4 text-secondary"
             data-look-from-photos-outliers="true"
             role="status"
           >
-            {outlierNotes.map((report) => (
-              <p key={report.id}>
-                <span className="font-medium text-primary">{report.name}</span> — {report.reason}
-              </p>
+            {outOfLine.map(({ id, name: file, reason, weight }) => (
+              <p key={id}>{weight > 0 ? COPY.countsLess(file, reason) : COPY.leftOut(file, reason)}</p>
             ))}
-            {built.mixedNotice ? <p>{built.mixedNotice}</p> : null}
+            {built.mixedSamples ? <p>{COPY.mixed}</p> : null}
           </div>
         ) : null}
 
@@ -681,12 +574,10 @@ export function MakeLookFromPhotosDialog({
               <ClampNotice text={heldClampText(clampNotice, { [COPY.strength]: strength })} />
             </div>
 
-            {adjustmentLabels.length > 0 ? (
+            {adjustmentNames ? (
               <div className="flex items-baseline justify-between gap-2 text-[11px] leading-4 text-secondary" data-look-from-photos-adjustments="true">
                 <span className="shrink-0">{COPY.builtFrom}</span>
-                <span className="truncate text-right text-primary" title={adjustmentLabels.join(' · ')}>
-                  {adjustmentLabels.join(' · ')}
-                </span>
+                <span className="truncate text-right text-primary" title={adjustmentNames}>{adjustmentNames}</span>
               </div>
             ) : null}
 
@@ -700,7 +591,6 @@ export function MakeLookFromPhotosDialog({
                   setName(event.currentTarget.value);
                   setSaveError('');
                 }}
-                ref={nameInputRef}
                 value={name}
               />
             </label>
@@ -711,12 +601,10 @@ export function MakeLookFromPhotosDialog({
           <p className="text-[11px] leading-4 text-secondary">{COPY.groupPreviewNotice}</p>
         ) : null}
 
-        {samples.length > 0 && activeCount === 0 ? (
-          <p className="text-[11px] leading-4 text-secondary" role="status">{COPY.allExcludedNotice}</p>
-        ) : null}
-
-        {samples.length > 0 && activeCount > 0 && built.nodes.length === 0 && !measuring ? (
-          <p className="text-[11px] leading-4 text-secondary" role="status">{COPY.neutralNotice}</p>
+        {samples.length > 0 && built.nodes.length === 0 && !measuring ? (
+          <p className="text-[11px] leading-4 text-secondary" role="status">
+            {usedIds.size === 0 ? COPY.allExcludedNotice : COPY.neutralNotice}
+          </p>
         ) : null}
 
         {notice ? (

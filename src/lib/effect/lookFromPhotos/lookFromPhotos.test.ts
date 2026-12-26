@@ -249,9 +249,10 @@ describe('Look from Photos measurement and synthesis', () => {
     const built = buildLookFromSamples([...warmSamples, bwOutlier]);
     const outlierReport = built.sampleReports.find((r) => r.id === 'bw-outlier');
     expect(outlierReport).toBeDefined();
-    expect(outlierReport!.status).toBe('left-out');
     expect(outlierReport!.weight).toBe(0);
     expect(outlierReport!.reason.toLowerCase()).toContain('black and white');
+    const asked = buildLookFromSamples([...warmSamples, bwOutlier], new Set(), new Set(['bw-outlier']));
+    expect(asked.sampleReports.every((report) => report.weight === 1)).toBe(true);
 
     // An automatically left-out (weight = 0) outlier must produce the exact same Look
     // as manually excluding it, and must not trigger the mixed-samples warning on a coherent set.
@@ -279,7 +280,7 @@ describe('Look from Photos measurement and synthesis', () => {
     const halfAndHalf = [...warm, tinted(2, -0.08), tinted(3, -0.08)];
 
     const built = buildLookFromSamples(halfAndHalf);
-    expect(built.sampleReports.every((report) => report.status === 'included')).toBe(true);
+    expect(built.sampleReports.every((report) => report.weight === 1)).toBe(true);
     expect(built.mixedSamples).toBe(true);
     expect(Math.min(...warmthOf(warm))).toBeGreaterThan(0.03);
     expect(Math.max(...warmthOf(halfAndHalf).map(Math.abs))).toBeLessThan(0.02);

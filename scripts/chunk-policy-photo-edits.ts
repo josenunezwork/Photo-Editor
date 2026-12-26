@@ -66,4 +66,13 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
   ],
+  // Adjust ▸ Looks ▸ Make a Look from Photos: its window, the reading of a Look, and the host of its worker.
+  'menu-rare-look-from-photos': [
+    'src/lib/effect/lookFromPhotos/lookSampleMeasure.ts',
+    'src/lib/effect/lookFromPhotos/lookSampleSynthesize.ts',
+    'src/lib/effect/lookFromPhotos/lookSampleTypes.ts',
+    'src/ui/panels/adjust/look-from-photos-lazy/MakeLookFromPhotosDialog.tsx',
+    'src/ui/panels/adjust/look-from-photos-lazy/lookFromPhotosCopy.ts',
+    'src/ui/panels/adjust/look-from-photos-lazy/lookFromPhotosWorkerHost.ts',
+  ],
 } as const;

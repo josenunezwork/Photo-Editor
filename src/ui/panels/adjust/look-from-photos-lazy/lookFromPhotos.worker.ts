@@ -1,137 +1,65 @@
 import { measureLookSample } from '@/lib/effect/lookFromPhotos/lookSampleMeasure';
 import type { LookSampleProfile, LookSampleRaster } from '@/lib/effect/lookFromPhotos/lookSampleTypes';
 
-const ANALYSIS_MAX_DIM = 256;
+/** The longer side of the small picture that light and color are read from. */
+const READ_SIZE = 256;
 const THUMB_SIZE = 80;
-const GRAIN_PATCH_SIZE = 64;
-const GRAIN_GRID = 3;
+/** A photo made small has lost its grain, so grain is read from pieces at full size, three rows of three. */
+const PIECE_SIZE = 64;
+const PIECES_ACROSS = 3;
+/** A photo no longer than this is hardly made smaller, so the small picture serves for the grain too. */
+const SMALL_PHOTO = 320;
 
-export interface MeasureSampleWorkerItem {
-  readonly id: string;
-  readonly name: string;
-  readonly file: Blob;
+export interface LookSampleReading {
+  readonly profile: LookSampleProfile;
+  readonly thumb: Blob;
 }
 
-export interface MeasureSamplesWorkerRequest {
-  readonly kind: 'measure-samples';
-  readonly items: readonly MeasureSampleWorkerItem[];
+/** A part of the source on a canvas of its own, in the size given. */
+function drawPart(source: ImageBitmap | OffscreenCanvas, x: number, y: number, w: number, h: number, width = w, height = h) {
+  const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
+  if (!context) throw new Error('No canvas to read a sample photo on.');
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(source, x, y, w, h, 0, 0, width, height);
+  return context;
 }
 
-export type MeasureSamplesWorkerResponse =
-  | { readonly kind: 'progress'; readonly completed: number; readonly total: number }
-  | {
-      readonly kind: 'done';
-      readonly results: readonly {
-        readonly id: string;
-        readonly name: string;
-        readonly profile: LookSampleProfile | null;
-        readonly thumbBlob: Blob | null;
-        readonly error?: string;
-      }[];
+function rasterOf(context: OffscreenCanvasRenderingContext2D): LookSampleRaster {
+  return context.getImageData(0, 0, context.canvas.width, context.canvas.height);
+}
+
+function readPieces(photo: ImageBitmap): LookSampleRaster[] {
+  const width = Math.min(PIECE_SIZE, photo.width);
+  const height = Math.min(PIECE_SIZE, photo.height);
+  const startOf = (place: number, room: number) => Math.floor(((place + 0.5) / PIECES_ACROSS) * room);
+  return Array.from({ length: PIECES_ACROSS ** 2 }, (_, i) => rasterOf(drawPart(
+    photo,
+    startOf(i % PIECES_ACROSS, photo.width - width),
+    startOf(Math.floor(i / PIECES_ACROSS), photo.height - height),
+    width,
+    height,
+  )));
+}
+
+async function readSample(file: Blob): Promise<LookSampleReading> {
+  const photo = await createImageBitmap(file);
+  try {
+    const longer = Math.max(photo.width, photo.height);
+    const scale = Math.min(1, READ_SIZE / longer);
+    const small = drawPart(photo, 0, 0, photo.width, photo.height, Math.max(1, Math.round(photo.width * scale)), Math.max(1, Math.round(photo.height * scale)));
+    const raster = rasterOf(small);
+    const side = Math.min(raster.width, raster.height);
+    const thumb = drawPart(small.canvas, Math.floor((raster.width - side) / 2), Math.floor((raster.height - side) / 2), side, side, THUMB_SIZE, THUMB_SIZE);
+    return {
+      profile: measureLookSample(raster, longer <= SMALL_PHOTO ? [raster] : readPieces(photo)),
+      thumb: await thumb.canvas.convertToBlob(),
     };
-
-async function encodeThumbnailBlob(source: OffscreenCanvas, srcW: number, srcH: number): Promise<Blob | null> {
-  if (typeof source.convertToBlob !== 'function') return null;
-  try {
-    const thumb = new OffscreenCanvas(THUMB_SIZE, THUMB_SIZE);
-    const tctx = thumb.getContext('2d');
-    if (!tctx) return null;
-    tctx.imageSmoothingEnabled = true;
-    tctx.imageSmoothingQuality = 'high';
-    const side = Math.max(1, Math.min(srcW, srcH));
-    const sx = Math.floor((srcW - side) * 0.5);
-    const sy = Math.floor((srcH - side) * 0.5);
-    tctx.drawImage(source, sx, sy, side, side, 0, 0, THUMB_SIZE, THUMB_SIZE);
-    try {
-      return await thumb.convertToBlob({ type: 'image/jpeg', quality: 0.82 });
-    } catch {
-      return await thumb.convertToBlob({ type: 'image/png' });
-    }
-  } catch {
-    return null;
-  }
-}
-
-async function decodeAndMeasureBlob(blob: Blob): Promise<{ profile: LookSampleProfile; thumbBlob: Blob | null }> {
-  if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas !== 'function') {
-    throw new Error('Off-thread image decoding is unavailable.');
-  }
-  const bitmap = await createImageBitmap(blob);
-  try {
-    const srcW = bitmap.width;
-    const srcH = bitmap.height;
-    if (srcW < 1 || srcH < 1) throw new Error('Empty image.');
-
-    const scale = Math.min(1, ANALYSIS_MAX_DIM / Math.max(srcW, srcH));
-    const outW = Math.max(1, Math.round(srcW * scale));
-    const outH = Math.max(1, Math.round(srcH * scale));
-
-    const canvas = new OffscreenCanvas(outW, outH);
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) throw new Error('No 2D canvas context in worker.');
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(bitmap, 0, 0, outW, outH);
-    const analysisData = ctx.getImageData(0, 0, outW, outH).data;
-    const raster: LookSampleRaster = { width: outW, height: outH, data: analysisData };
-
-    // Extract small deterministic native-resolution crops for accurate film-grain measurement
-    // without allocating a full 24 MP RGBA buffer.
-    const grainPatches: LookSampleRaster[] = [];
-    if (Math.max(srcW, srcH) <= 320) {
-      grainPatches.push(raster);
-    } else {
-      const pw = Math.min(GRAIN_PATCH_SIZE, srcW);
-      const ph = Math.min(GRAIN_PATCH_SIZE, srcH);
-      const patchCanvas = new OffscreenCanvas(pw, ph);
-      const patchCtx = patchCanvas.getContext('2d', { willReadFrequently: true });
-      if (patchCtx) {
-        patchCtx.imageSmoothingEnabled = false;
-        for (let gy = 0; gy < GRAIN_GRID; gy += 1) {
-          const cy = Math.floor(((gy + 0.5) / GRAIN_GRID) * (srcH - ph));
-          for (let gx = 0; gx < GRAIN_GRID; gx += 1) {
-            const cx = Math.floor(((gx + 0.5) / GRAIN_GRID) * (srcW - pw));
-            patchCtx.clearRect(0, 0, pw, ph);
-            patchCtx.drawImage(bitmap, cx, cy, pw, ph, 0, 0, pw, ph);
-            const pData = patchCtx.getImageData(0, 0, pw, ph).data;
-            grainPatches.push({ width: pw, height: ph, data: new Uint8Array(pData.buffer.slice(0)) });
-          }
-        }
-      }
-    }
-
-    const [profile, thumbBlob] = await Promise.all([
-      Promise.resolve(measureLookSample(raster, grainPatches)),
-      encodeThumbnailBlob(canvas, outW, outH),
-    ]);
-    return { profile, thumbBlob };
   } finally {
-    bitmap.close();
+    photo.close();
   }
 }
 
-self.onmessage = async (event: MessageEvent<MeasureSamplesWorkerRequest>) => {
-  const request = event.data;
-  if (request.kind !== 'measure-samples') return;
-  const total = request.items.length;
-  const results: Extract<MeasureSamplesWorkerResponse, { kind: 'done' }>['results'][number][] = [];
-  for (let i = 0; i < total; i += 1) {
-    const item = request.items[i]!;
-    try {
-      const { profile, thumbBlob } = await decodeAndMeasureBlob(item.file);
-      results.push({ id: item.id, name: item.name, profile, thumbBlob });
-    } catch (error) {
-      results.push({
-        id: item.id,
-        name: item.name,
-        profile: null,
-        thumbBlob: null,
-        error: error instanceof Error ? error.message : 'Could not read this photo.',
-      });
-    }
-    const progress: MeasureSamplesWorkerResponse = { kind: 'progress', completed: i + 1, total };
-    self.postMessage(progress);
-  }
-  const done: MeasureSamplesWorkerResponse = { kind: 'done', results };
-  self.postMessage(done);
+/** Answers each photo with its reading, or null when it cannot be read. */
+self.onmessage = async ({ data }: MessageEvent<Blob>) => {
+  self.postMessage(await readSample(data).catch(() => null));
 };

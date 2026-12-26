@@ -379,10 +379,6 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/find-specks-lazy/speckRings.ts',
     'src/ui/canvas/find-specks-lazy/speckWorkerHost.ts',
   ],
-  'menu-rare-look-from-photos': [
-    'src/lib/effect/lookFromPhotos/lookSampleTypes.ts', 'src/lib/effect/lookFromPhotos/lookSampleMeasure.ts', 'src/lib/effect/lookFromPhotos/lookSampleSynthesize.ts',
-    'src/ui/panels/adjust/look-from-photos-lazy/MakeLookFromPhotosDialog.tsx', 'src/ui/panels/adjust/look-from-photos-lazy/lookFromPhotosCopy.ts', 'src/ui/panels/adjust/look-from-photos-lazy/lookFromPhotosWorkerHost.ts',
-  ],
   // Picking the History Brush fetches it, and so does Show as Before in History: both have old pixels to read then anyway.
   'menu-rare-history-brush': [
     'src/ui/canvas/hooks/historyBrushPixels.ts', 'src/lib/document/layerPixelStory.ts', 'src/state/visitHistoryStep.ts',
