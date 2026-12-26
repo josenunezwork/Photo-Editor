@@ -1,6 +1,5 @@
 import { enlargeMask, ensureFeatheredAreaMask } from './areaMaskFeather';
 import { fitObjectEdgeToPhoto, type ObjectEdgePhoto } from './objectEdgeFit';
-import { refineTappedThingOnFullPhoto } from './tappedThingEdge';
 
 /**
  * The object finder's small answer as a mark the size of the photo. On a photo of 24 megapixels this is more than half a
@@ -11,8 +10,6 @@ import { refineTappedThingOnFullPhoto } from './tappedThingEdge';
 const DIRECT_FEATHER_MAX_PIXELS = 4_000_000;
 /** Below this overlap with the mark on the photo the outline read up close is another thing, and the mark stays. */
 const SAME_MARK = 0.85;
-/** When full-photo refinement opens holes or follows thin parts, accept as long as core overlap stays above this. */
-const SAME_CORE_REFINED = 0.68;
 
 /** The finder's answer on its own grid, 0 to 255 per pixel. */
 export interface ObjectOutline { readonly alpha: Uint8Array; readonly width: number; readonly height: number }
@@ -34,12 +31,6 @@ export interface CloserMarkJob {
   readonly docHeight: number;
   /** The mark on the photo now: document-sized, 0..1. */
   readonly mark: Float32Array;
-  /** The full-resolution photo, to open holes, follow thin parts and solve soft hair/blur edges. */
-  readonly photo?: ObjectEdgePhoto | null;
-  /** Where the person tapped, in document pixels, when known. */
-  readonly point?: Readonly<{ readonly x: number; readonly y: number }>;
-  /** True when the thing is a person or pet. */
-  readonly isPerson?: boolean;
 }
 
 /**
@@ -61,8 +52,8 @@ export function objectMark({ docHeight, docWidth, featherRadiusPx, outline, phot
   }
 }
 
-/** The outline read up close as the mark, refined on the full photo when supplied, or null when it is not the thing that is marked. */
-export function closerMark({ docHeight, docWidth, mark, outline, photo, point, isPerson }: CloserMarkJob): Float32Array | null {
+/** The outline read up close as the mark, or null when it is not the thing that is marked. */
+export function closerMark({ docHeight, docWidth, mark, outline }: CloserMarkJob): Float32Array | null {
   const closer = enlargeMask(Float32Array.from(outline.alpha, (value) => value / 255), outline.width, outline.height, docWidth, docHeight);
   let both = 0, either = 0;
   for (let i = 0; i < mark.length; i += 1) {
@@ -70,24 +61,5 @@ export function closerMark({ docHeight, docWidth, mark, outline, photo, point, i
     if (a && b) both += 1;
     if (a || b) either += 1;
   }
-  const accepted = either > 0 && both / either >= SAME_MARK ? closer : null;
-  const base = accepted ?? (photo ? mark : null);
-  if (!base) return null;
-  if (!photo || photo.width !== docWidth || photo.height !== docHeight) return accepted;
-  try {
-    const refined = refineTappedThingOnFullPhoto(base, photo, {
-      ...(point ? { point } : {}),
-      ...(isPerson !== undefined ? { isPerson } : {}),
-    });
-    let rBoth = 0, rEither = 0;
-    for (let i = 0; i < mark.length; i += 1) {
-      const a = mark[i]! >= 0.5, b = refined[i]! >= 0.5;
-      if (a && b) rBoth += 1;
-      if (a || b) rEither += 1;
-    }
-    if (rEither > 0 && rBoth / rEither >= SAME_CORE_REFINED) return refined;
-    return accepted;
-  } catch {
-    return accepted;
-  }
+  return either > 0 && both / either >= SAME_MARK ? closer : null;
 }

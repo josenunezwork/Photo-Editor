@@ -27,7 +27,7 @@ export const REFINE_TILE_AGREES = 0.85;
 /** The band an edge may move in, each way, as a share of the object's long side. */
 export const REFINE_BAND_SHARE = 0.02;
 /** More tiles than this would take longer than a person waits; the tiles grow instead. */
-export const REFINE_MAX_TILES = 6;
+export const REFINE_MAX_TILES = 16;
 
 export interface RefineRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 export interface RefineTile { readonly rect: RefineRect; readonly point: PromptPoint }
@@ -376,7 +376,7 @@ export function snapMaskEdge(mask: Uint8Array, rgba: ArrayLike<number>, width: n
       if (reach[s]! > pad * 3) continue;
       const i = (y - y0) * w + x - x0;
       const q = mA[0]![i]! * I[0]![i]! + mA[1]![i]! * I[1]![i]! + mA[2]![i]! * I[2]![i]! + mB[i]!;
-      out[s] = Math.round(255 * Math.max(0, Math.min(1, (q - 0.5) * 1.4 + 0.5)));
+      out[s] = Math.round(255 * Math.max(0, Math.min(1, (q - 0.5) * 3 + 0.5)));
     }
   }
   return out;

@@ -6,7 +6,6 @@
  */
 import type { AreaMaskWorkerJob } from './areaMask.worker';
 import type { CloserMarkJob, ObjectMarkJob } from './objectMark';
-import type { FullEdgePhoto, TappedThingEdgeOptions } from './tappedThingEdge';
 
 /** The part of `Worker` this client uses, so tests can stand in a fake. */
 export interface AreaMaskWorkerLike {
@@ -64,29 +63,15 @@ export function areaMaskWorkerStarts(): boolean {
   return true;
 }
 
-/** The worker's answer, or null when there is no worker, it failed, or `signal` aborted: the caller handles fallback/abort. */
-export async function runInAreaMaskWorker<T>(work: AreaMaskWorkerJob, transfer: Transferable[], signal?: AbortSignal): Promise<{ readonly result: T } | null> {
-  if (signal?.aborted || !areaMaskWorkerStarts()) return null;
+/** The worker's answer, or null when there is no worker or it failed: the caller then does the work itself. */
+export async function runInAreaMaskWorker<T>(work: AreaMaskWorkerJob, transfer: Transferable[]): Promise<{ readonly result: T } | null> {
+  if (!areaMaskWorkerStarts()) return null;
   if (idleTimer !== null) { clearTimeout(idleTimer); idleTimer = null; }
   const id = ++sequence;
   const reply = await new Promise<Reply | null>((resolve) => {
-    const finish = (value: Reply | null) => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve(value);
-    };
-    const onAbort = () => {
-      if (!pending.delete(id)) return;
-      // Stop CPU/memory immediately when this cancelled job was the only work in flight; the next job restarts cleanly.
-      if (pending.size === 0 && worker) {
-        worker.terminate();
-        worker = null;
-      }
-      finish(null);
-    };
-    signal?.addEventListener('abort', onAbort, { once: true });
-    pending.set(id, finish);
+    pending.set(id, resolve);
     try { worker!.postMessage({ id, work }, transfer); }
-    catch { pending.delete(id); finish(null); }
+    catch { pending.delete(id); resolve(null); }
   });
   return reply?.done ? { result: reply.result as T } : null;
 }
@@ -100,7 +85,7 @@ export async function objectMarkOffMain(build: () => Promise<ObjectMarkJob>, sig
     const job = await build();
     if (signal.aborted) return null;
     const pixels = job.photo?.data;
-    const answer = await runInAreaMaskWorker<Float32Array>({ kind: 'mark', job }, pixels && pixels.byteLength === pixels.buffer.byteLength ? [pixels.buffer] : [], signal);
+    const answer = await runInAreaMaskWorker<Float32Array>({ kind: 'mark', job }, pixels && pixels.byteLength === pixels.buffer.byteLength ? [pixels.buffer] : []);
     if (signal.aborted) return null;
     if (answer) return answer.result;
   }
@@ -108,45 +93,10 @@ export async function objectMarkOffMain(build: () => Promise<ObjectMarkJob>, sig
   return signal.aborted ? null : objectMark(job);
 }
 
-/**
- * The same thing's outline read again up close as the mark; null when it is not the thing that is marked.
- * `build` supplies a fresh photo buffer on fallback if transferring pixels to the worker failed.
- */
-export async function closerMarkOffMain(build: () => CloserMarkJob | Promise<CloserMarkJob>, signal?: AbortSignal): Promise<Float32Array | null> {
-  if (signal?.aborted) return null;
-  if (areaMaskWorkerStarts()) {
-    const job = await build();
-    if (signal?.aborted) return null;
-    const pixels = job.photo?.data;
-    const transfer = pixels && pixels.byteLength === pixels.buffer.byteLength ? [pixels.buffer] : [];
-    const answer = await runInAreaMaskWorker<Float32Array | null>({ kind: 'closer', job }, transfer, signal);
-    if (signal?.aborted) return null;
-    if (answer) return answer.result;
-  }
-  const [{ closerMark }, job] = await Promise.all([import('./objectMark'), build()]);
-  return signal?.aborted ? null : closerMark(job);
-}
-
-/**
- * Runs full-photo tapped-thing edge refinement off the main thread in `areaMask.worker.ts` (transferring only the
- * padded bounding crop so the caller's buffers stay intact), with a cooperative yielding fallback when no worker runs.
- */
-export async function edgeRefineOffMain(
-  mask: Float32Array,
-  photo: FullEdgePhoto,
-  options: TappedThingEdgeOptions,
-  signal: AbortSignal,
-): Promise<Float32Array> {
-  signal.throwIfAborted();
-  if (areaMaskWorkerStarts()) {
-    const { applyTappedThingCrop, cropTappedThingEdge } = await import('./tappedThingEdge');
-    signal.throwIfAborted();
-    const crop = cropTappedThingEdge(mask, photo, options);
-    if (!crop) return mask;
-    const answer = await runInAreaMaskWorker<Float32Array>({ kind: 'edge', job: crop }, [crop.solid.buffer, crop.rgb.buffer], signal);
-    signal.throwIfAborted();
-    if (answer) return applyTappedThingCrop(crop, answer.result);
-  }
-  const { refineTappedThingOnFullPhotoAsync } = await import('./tappedThingEdge');
-  return refineTappedThingOnFullPhotoAsync(mask, photo, options, signal);
+/** The same thing's outline read again up close as the mark; null when it is not the thing that is marked. */
+export async function closerMarkOffMain(job: CloserMarkJob): Promise<Float32Array | null> {
+  const answer = await runInAreaMaskWorker<Float32Array | null>({ kind: 'closer', job }, []);
+  if (answer) return answer.result;
+  const { closerMark } = await import('./objectMark');
+  return closerMark(job);
 }

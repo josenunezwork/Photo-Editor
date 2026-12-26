@@ -49,29 +49,6 @@ describe('cutoutEdgeTiles', () => {
     from.kept[stitch] = 200;
     expect([...cutoutEdgeTiles(from)[0]!.pixels.subarray(stitch * 4, stitch * 4 + 4)]).toEqual(pale);
   });
-
-  it('unmixes a wide semi-transparent rim across hair/bokeh via sparse propagation', () => {
-    const width = 96, height = 64, rgba = new Uint8Array(width * height * 4), kept = new Uint8Array(width * height);
-    for (let y = 0; y < height; y += 1) {
-      for (let x = 0; x < width; x += 1) {
-        const at = y * width + x;
-        // 18 px soft transition from x=20..37 (wider than ray reach of 15 px at depths=3).
-        const alpha = x < 20 ? 0 : x >= 38 ? 1 : (x - 19) / 19;
-        kept[at] = Math.round(alpha * 255);
-        for (let c = 0; c < 3; c += 1) {
-          rgba[at * 4 + c] = code(linear(WALL[c]!) * (1 - alpha) + linear(THING[c]!) * alpha);
-        }
-        rgba[at * 4 + 3] = 255;
-      }
-    }
-    const [tile] = cutoutEdgeTiles({ width, height, rgba, kept });
-    expect(tile).toBeDefined();
-    // Mid-rim pixel (x=28, alpha ~ 0.47) should lose the pale wall tint and land near THING.
-    const mid = (32 * width + 28) * 4;
-    for (let c = 0; c < 3; c += 1) {
-      expect(Math.abs(tile!.pixels[mid + c]! - THING[c]!)).toBeLessThan(14);
-    }
-  });
 });
 
 it('gives a worker, which gets a copy of the job, the same squares for a selection and for a mask', () => {

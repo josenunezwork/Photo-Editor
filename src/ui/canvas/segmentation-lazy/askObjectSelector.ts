@@ -144,16 +144,13 @@ async function photoAtItsOwnSize({ docHeight, docWidth, read, readAt }: Pick<Ask
 export interface AskObjectRefineOptions extends Pick<AskObjectSelectionOptions, 'sampleKey' | 'readAt' | 'docWidth' | 'docHeight' | 'points' | 'signal'> {
   /** The mark on the photo now: document-sized, 0..1. */
   readonly mask: Float32Array;
-  /** True when the marked thing is a person or pet. */
-  readonly isPerson?: boolean;
   /** For tests. */
   readonly client?: Pick<PromptSegmentationClient, 'refine'>;
 }
 
 /**
- * The same mark with its outline read again up close (promptSegmentationRuntime.ts refine) and refined on the full
- * photo (tappedThingEdge.ts), document-sized and soft at the edge, or null to keep the mark as it is. Runs after the
- * mark is on the photo; never downloads anything.
+ * The same mark with its outline read again up close (promptSegmentationRuntime.ts refine), document-sized and soft at
+ * the edge, or null to keep the mark as it is. Runs after the mark is on the photo; never downloads anything.
  */
 export async function refineAskObject(options: AskObjectRefineOptions): Promise<Float32Array | null> {
   const { mask, docWidth, docHeight, signal, readAt } = options;
@@ -182,15 +179,7 @@ export async function refineAskObject(options: AskObjectRefineOptions): Promise<
   if (!result.ok || signal.aborted) return null;
   const { value } = result;
   if (value.alpha.length !== value.width * value.height) return null;
-  return closerMarkOffMain(async () => {
-    const fullPhoto = readAt ? await Promise.resolve(readAt(Math.max(docWidth, docHeight))).catch(() => null) : null;
-    const photo = fullPhoto && fullPhoto.width === docWidth && fullPhoto.height === docHeight && fullPhoto.data.length >= docWidth * docHeight * 4 ? fullPhoto : null;
-    return {
-      docHeight, docWidth, mark: mask, outline: value, photo,
-      ...(options.points[0] ? { point: options.points[0] } : {}),
-      ...(options.isPerson !== undefined ? { isPerson: options.isPerson } : {}),
-    };
-  }, signal);
+  return closerMarkOffMain({ docHeight, docWidth, mark: mask, outline: value });
 }
 
 /**
