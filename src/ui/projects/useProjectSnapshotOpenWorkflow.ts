@@ -1,6 +1,7 @@
 import { sameSnapshotOpenTabDocuments } from '@/ui/projects/snapshot-open-lazy/snapshotOpenTabIdentity';
-import { projectSelectionCanOpen } from './projectSelectedOpenModel';
+import { MOST_PHOTOS_AT_ONCE, photosToOpenNow, projectPhotoCanOpen } from './projectSelectedOpenModel';
 import { useLayoutEffect, useRef, useState } from 'react';
+import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { useEditorStore } from '@/state/editorStore';
@@ -91,26 +92,27 @@ export function useProjectSnapshotOpenWorkflow(projectId: string, bindings: Port
       if (mounted.current) setView(null);
     }
   };
-  const begin = (ids: readonly string[], hidden: number, opener: HTMLButtonElement) => {
+  /** Opens each of these photos in a tab of its own, in the order given. Asks first only when they do not all fit. */
+  const begin = (ids: readonly string[], opener: HTMLButtonElement) => {
     if (!mounted.current || owner.current || !shown(projectId)) return;
     const project = useLibraryStore.getState().projects.find(candidate => candidate.id === projectId);
     if (!project) return;
     const reservation = ports.current.reserve();
     if (!reservation) return;
-    const bounded = ids.length > 0 && ids.length <= 24 && new Set(ids).size === ids.length;
-    const targets: SnapshotOpenTarget[] = bounded ? ids.map(id => {
-      const refs = project.documents.filter(ref => ref.id === id);
-      const ref = refs.length === 1 ? refs[0] : undefined;
-      return ref ? { id, title: ref.title, identity: identity(ref), kind: ref.source.kind === 'folder' ? 'handle' : ref.source.kind, revisionAtAdd: ref.revisionAtAdd,
-        tileDocumentId: ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : null,
-        ...(ref.source.kind === 'snapshot' ? { fidelity: ref.source.fidelity } : {}) }
-        : { id, title: id, identity: '', kind: 'missing', tileDocumentId: null };
-    }) : [];
-    const admissible = bounded && projectSelectionCanOpen(targets);
+    const targets = ids.flatMap((id): SnapshotOpenTarget[] => {
+      const ref = project.documents.find(candidate => candidate.id === id);
+      return ref ? [{ id, title: ref.title, identity: identity(ref), kind: ref.source.kind === 'folder' ? 'handle' : ref.source.kind, revisionAtAdd: ref.revisionAtAdd,
+        tileDocumentId: ref.source.kind === 'snapshot' ? ref.source.tileDocumentId : null }] : [];
+    });
+    const here = targets.filter(projectPhotoCanOpen);
+    const { now, left } = photosToOpenNow(here, target => ports.current.openTab(target) !== null);
+    const refusal = here.length === 0 ? COPY.notHere : now.length === 0 ? documentTabLimitMessage() : null;
+    const asks = refusal === null && left > 0;
     const visit: Visit = { active: true, pending: false, stopped: false, sourcesValid: true, createdAt: project.createdAt,
       reservation, observer: null, resetBaseline: () => {}, dispose: () => {}, run: null,
-      view: { projectName: project.name, count: ids.length, hidden, rows: targets.map(target => ({ target, status: 'not-started' })),
-        phase: 'loading', message: COPY.preparing, stopped: false, Body: null } };
+      view: { count: now.length + (asks ? left : targets.length - here.length), rows: now.map(target => ({ target, status: 'not-started' })),
+        phase: refusal !== null ? 'settled' : asks ? 'question' : 'running', stopped: false, Body: null,
+        message: refusal ?? (!asks ? COPY.opening : now.length === MOST_PHOTOS_AT_ONCE ? COPY.most(now.length, left) : COPY.room(left)) } };
     owner.current = visit;
     const initialDocument = useEditorStore.getState().document;
     let editorDocument = initialDocument ? new WeakRef(initialDocument) : null;
@@ -147,13 +149,10 @@ export function useProjectSnapshotOpenWorkflow(projectId: string, bindings: Port
     });
     const offStudio = useCreativeStudioLayoutStore.subscribe((next, previous) => { if (next.open || previous.open) retire(visit); });
     const leavePage = () => retire(visit);
-    const visibility = () => { if (document.visibilityState !== 'visible') retire(visit); };
     window.addEventListener('pagehide', leavePage);
-    document.addEventListener('visibilitychange', visibility);
     visit.dispose = () => {
       offLibrary(); offEditor(); offTabs(); offStudio();
       window.removeEventListener('pagehide', leavePage);
-      document.removeEventListener('visibilitychange', visibility);
       visit.observer = null;
     };
     rememberDialogOpener(opener);
@@ -164,23 +163,29 @@ export function useProjectSnapshotOpenWorkflow(projectId: string, bindings: Port
     ]).then(([body, coordinator]) => {
       if (!current(visit)) return;
       visit.run = coordinator.runSnapshotOpenQueue;
-      publish(visit, { ...visit.view, Body: body.ProjectSnapshotOpenDialog,
-        phase: admissible ? 'review' : 'settled', message: admissible ? '' : bounded ? COPY.mixed : COPY.limit });
+      publish(visit, { ...visit.view, Body: body.ProjectSnapshotOpenDialog });
+      if (visit.view.phase === 'running') void run(visit);
     }).catch(() => {
-      if (current(visit)) publish(visit, { ...visit.view, phase: 'settled', message: COPY.unavailable });
+      if (current(visit)) publish(visit, { ...visit.view, phase: 'settled', rows: [], message: COPY.unavailable });
     });
   };
-  const start = async (displayed: SnapshotOpenView) => {
+  /** The yes to the question. The photos it left out are no longer part of what is reported. */
+  const start = () => {
     const visit = owner.current;
-    if (!visit || visit.view !== displayed || !current(visit) || visit.pending || !visit.run || displayed.phase !== 'review') return;
+    if (!visit || !current(visit) || visit.pending || visit.view.phase !== 'question') return;
+    publish(visit, { ...visit.view, phase: 'running', count: visit.view.rows.length, message: COPY.opening });
+    void run(visit);
+  };
+  const run = async (visit: Visit) => {
+    if (!visit.run || visit.pending) return;
     if (!sourcesCurrent(projectId, visit)) { retire(visit); return; }
     const openTab = ports.current.openTab;
     const open = ports.current.open;
     const linked = ports.current.linked;
     visit.pending = true;
-    publish(visit, { ...visit.view, phase: 'running' });
+    let allOpened = false;
     try {
-      const rows = await visit.run(displayed.rows, {
+      const rows = await visit.run(visit.view.rows, {
         current: () => current(visit), sourcesCurrent: () => sourcesCurrent(projectId, visit), stopped: () => visit.stopped,
         observe: observer => { visit.observer = observer; if (!observer) visit.resetBaseline(); },
         publish: rows => {
@@ -190,7 +195,10 @@ export function useProjectSnapshotOpenWorkflow(projectId: string, bindings: Port
         },
         openTab, open, linked,
       });
-      publish(visit, { ...visit.view, rows, phase: 'settled', message: visit.stopped ? COPY.stopped : COPY.complete });
+      const opened = rows.filter(row => row.status === 'opened').length;
+      const { count } = visit.view;
+      allOpened = !visit.stopped && opened === count;
+      if (!allOpened) publish(visit, { ...visit.view, rows, phase: 'settled', message: COPY.result(opened, count, count - rows.length, visit.stopped) });
     } catch {
       publish(visit, { ...visit.view, phase: 'settled', message: COPY.unconfirmed,
         rows: visit.view.rows.map(row => row.status === 'opening' ? { ...row, status: 'unconfirmed', reason: COPY.unconfirmed } : row) });
@@ -202,20 +210,23 @@ export function useProjectSnapshotOpenWorkflow(projectId: string, bindings: Port
         if (owner.current === visit) owner.current = null;
       }
     }
+    if (allOpened && current(visit)) toEditor(visit);
   };
-  const stop = (displayed: SnapshotOpenView) => {
+  const stop = () => {
     const visit = owner.current;
-    if (!visit || visit.view !== displayed || !current(visit) || !visit.pending || visit.stopped) return;
+    if (!visit || !current(visit) || !visit.pending || visit.stopped) return;
     visit.stopped = true;
     publish(visit, { ...visit.view, stopped: true, message: COPY.stopping });
   };
   const close = () => { if (owner.current) retire(owner.current); };
-  const continueEditing = (displayed: SnapshotOpenView) => {
-    const visit = owner.current;
-    if (!visit || visit.view !== displayed || !current(visit) || visit.pending || displayed.phase !== 'settled'
-      || !displayed.rows.some(row => row.status === 'opened' || row.status === 'unconfirmed')) return;
+  const toEditor = (visit: Visit) => {
     retire(visit);
     useEditorStore.getState().setHubOpen(false);
+  };
+  const continueEditing = () => {
+    const visit = owner.current;
+    if (visit && current(visit) && !visit.pending && visit.view.phase === 'settled'
+      && visit.view.rows.some(row => row.status === 'opened' || row.status === 'unconfirmed')) toEditor(visit);
   };
   return { view, begin, start, stop, close, continueEditing };
 }

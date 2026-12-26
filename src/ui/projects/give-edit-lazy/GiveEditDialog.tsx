@@ -13,12 +13,11 @@ import { closeGiveEdit, useGiveEditStore, type GiveEditRequest } from '@/state/g
 import { useLibraryStore } from '@/state/libraryStore';
 import { inProjectTurn, projectChangeUndone, recordedWrite } from '@/state/projectUndoStack';
 import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { isLayeredFormat } from '@/ui/canvas/canvasFileRouting';
 import { ADJUSTMENT_PART_LABEL, boundReasonText } from '@/ui/dialogs/pasteAdjustmentsCopy';
 import { Adjustment } from '@/ui/icons/glyphs/correct';
 import { Checkbox, Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBMIT_REASON_CLASS, DIALOG_WIDTH_LG } from '@/ui/primitives/dialogLayout';
-import { ProgressFill } from '@/ui/primitives/ProgressFill';
+import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { projectEditorSession, projectSessionHasUnsavedEdit } from '@/ui/projects/projectEditorSession';
 import { undoProjectGridChange } from '@/ui/projects/projectGridUndo';
 import { useLibraryThumbnail, useSteadyPicture } from '@/ui/projects/useLibraryThumbnailSource';
@@ -35,26 +34,21 @@ function toggled<T>(set: ReadonlySet<T>, value: T): ReadonlySet<T> {
   return next;
 }
 
-/** Linked to a file with layers, as far as its record tells. The run looks into the file itself. */
-const linksToLayers = ({ layerCount, source }: LibraryDocumentRef): boolean => (source.kind === 'handle' || source.kind === 'folder')
-  && (layerCount > 1 || isLayeredFormat({ name: source.kind === 'handle' ? source.handle.name : source.path, type: '' }));
-
 /** Why a photo cannot get the edit now, or null. */
 function refusalOf(project: LibraryProject, ref: LibraryDocumentRef): string | null {
   if (ref.source.kind === 'placeholder') return COPY.placeholder;
   const { activeTabId, tabs } = useDocumentTabsStore.getState();
   const open = projectEditorSession(project.id, ref.id, tabs, activeTabId, useEditorStore.getState().document);
-  if (!open && linksToLayers(ref)) return COPY.layered;
   return projectSessionHasUnsavedEdit(ref, open) ? COPY.unsaved : null;
 }
 
-/** One notice for the whole run, and one step in the project's Undo. */
+/** One notice for the whole run and one for each thing its copies hold less than the files, and one step in the project's Undo. */
 function tellGiven(project: Pick<LibraryProject, 'id' | 'createdAt'>, { given, notes, refused, steps }: GiveEditResult, edit: GivenEdit, actions: CanvasActions): void {
   const { showToast } = actions;
-  const details = [...refused.map(({ reason, title }) => (title ? `${title}: ${reason}` : reason)), ...notes].map((message) => ({ message }));
+  const details = refused.map(({ reason, title }) => ({ message: title ? `${title}: ${reason}` : reason }));
   const policy = { ...shownEverywhere(operationNotificationPolicy(null, 'success'), NOTICE_KEY), ending: { kind: 'timed', delayMs: UNDO_MS }, replaceKey: NOTICE_KEY } as const;
   if (given.length === 0) {
-    if (refused.length > 0) showToast(COPY.givenNone, 'refused', undefined, details, policy);
+    if (refused.length > 0) showToast(COPY.told(COPY.givenNone, refused), 'refused', undefined, details, policy);
     return;
   }
   rememberGivenEdit(edit);
@@ -67,7 +61,9 @@ function tellGiven(project: Pick<LibraryProject, 'id' | 'createdAt'>, { given, n
   } } };
   // Recorded after the run: a project's turn is too short to hold it.
   void recordedWrite(project.id, () => Promise.resolve(), () => change);
-  showToast(COPY.given(given.length, refused.length), 'success', { label: COPY.undo, run: () => {
+  // In a notice of its own each, because one shows three lines.
+  for (const note of notes) showToast(note, 'info', undefined, undefined, { ...policy, replaceKey: note });
+  showToast(COPY.told(COPY.given(given.length), refused), 'success', { label: COPY.undo, run: () => {
     void inProjectTurn(project.id, async () => {
       showToast(projectChangeUndone(change) ? COPY.alreadyUndone : await undoProjectGridChange(change), 'info');
     }).catch(() => showToast(COPY.undoFailed, 'error'));
@@ -104,7 +100,7 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
     && (photoIds ? photoIds.includes(photo.id) : photo.flag !== 'reject')).map(({ photo }) => photo.id)));
   const [left, setLeft] = useState<ReadonlySet<AdjustmentPart>>(new Set());
   const [added, setAdded] = useState<ReadonlySet<CopiedAdjustment>>(new Set());
-  const [run, setRun] = useState<{ readonly abort: AbortController; readonly all: number; readonly done: number; readonly isStopping: boolean } | null>(null);
+  const [run, setRun] = useState<{ readonly abort: AbortController; readonly all: number; readonly done: number; readonly isStopping: boolean; readonly refused: number } | null>(null);
 
   const parts = ADJUSTMENT_PARTS.flatMap((part) => {
     const labels = copied.items.filter(({ bound, node }) => bound === null && adjustmentPartOf(node.type) === part).map(({ label }) => label);
@@ -123,13 +119,13 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
     const abort = new AbortController();
     const at = Date.now();
     const chosen = rows.filter(({ photo }) => ticked.has(photo.id)).map(({ photo }) => photo.id);
-    setRun({ abort, all: chosen.length, done: 0, isStopping: false });
+    setRun({ abort, all: chosen.length, done: 0, isStopping: false, refused: 0 });
     // On the project page the cards change one by one, and the photos passing through the editor stay out of sight.
     const target = { section: 'projects', projectId: project.id } as const;
     await (actions.leaveEditorForProjectHub?.(target) ?? openProjectHub(target));
     try {
       const result = await giveEditToPhotos({ project, photoIds: chosen, items, actions, signal: abort.signal,
-        onDone: (done) => setRun((current) => current && { ...current, done }) });
+        onDone: (done, refused) => setRun((current) => current && { ...current, done, refused }) });
       tellGiven(project, result, { projectId: project.id, createdAt: project.createdAt, at, fromPhotoId, photoName: copied.photoName, items, toldUpTo: at }, actions);
     } catch {
       actions.showToast(COPY.failed, 'error');
@@ -145,7 +141,7 @@ function GiveEditBody({ onClose, open, project, request }: { onClose: () => void
       footer={run ? (
         <>
           <span aria-live="polite" className="mr-auto flex min-w-0 flex-1 items-center gap-3 self-center text-[12px] text-secondary">
-            <span className="h-1 w-40 overflow-hidden rounded-full bg-inset"><ProgressFill percent={(100 * run.done) / run.all} /></span>
+            <PhotoArches className="max-w-60" done={run.done} failed={run.refused} total={run.all} />
             {COPY.running(run.done, run.all)}
           </span>
           <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={run.isStopping} onClick={stop} type="button">{run.isStopping ? COPY.stopping : COPY.stop}</button>

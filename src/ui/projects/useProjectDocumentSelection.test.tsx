@@ -330,7 +330,6 @@ it('clears product details on selected photos through Selection Actions and rest
       onExport={() => {}}
       onFlag={() => {}}
       onInspect={() => {}}
-      onOpenSelected={() => {}}
       onRating={() => {}}
       onRemove={() => {}}
       onBackToOriginal={() => {}} onRename={() => {}}
@@ -441,7 +440,6 @@ it('offers Invert Selection, Select Sample, and Select from List with unmatched 
           onFlag={() => {}}
           onInspect={selection.toggleInspection}
           onInvertSelection={() => selection.invertShown(documents)}
-          onOpenSelected={() => {}}
           onRating={() => {}}
           onRemove={() => {}}
           onBackToOriginal={() => {}} onRename={() => {}}

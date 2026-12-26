@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
+import { MAX_PROJECT_NAME_CHARS } from '@/lib/library/projectNames';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 
@@ -223,6 +224,8 @@ export function useProjectRenameWorkflow(destination: Destination, projectId?: s
       publish(request, { ...request.view, phase: 'draft', name: canonicalName, edited: false, requestedName: null, storedName: null });
       return;
     }
+    // Only an older, longer name can still be over it, and the field says so.
+    if (name.length > MAX_PROJECT_NAME_CHARS) return;
     reservation.current = true;
     setBusy(true);
     publish(request, { ...request.view, phase: 'pending', name, requestedName: name, storedName: null });
@@ -297,7 +300,7 @@ export function useProjectRenameWorkflow(destination: Destination, projectId?: s
   };
 
   const readOnly = busy || (view !== null && view.phase !== 'draft' && view.phase !== 'saved');
-  const canSubmit = !readOnly && view !== null && view.edited && view.name.trim().length > 0
+  const canSubmit = !readOnly && view !== null && view.edited && view.name.trim().length > 0 && view.name.trim().length <= MAX_PROJECT_NAME_CHARS
     && view.name.trim() !== owner.current?.canonicalName;
   return { view: view && (projectId === undefined || view.projectId === projectId) ? view : null,
     busy, readOnly, canSubmit, begin, changeName, submit, cancelDraft, checkStoredName, renameAgain, useStoredName, close };
