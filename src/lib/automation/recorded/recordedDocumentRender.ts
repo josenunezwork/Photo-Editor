@@ -7,11 +7,14 @@
  */
 
 import { createTextContent, resolveRunStyle, type TextContent } from '@/model/Layer';
+import type { BlendMode, Point } from '@/model/types';
 import { normalizeHexColor } from '@/lib/color/color';
+import { rotatePointAround } from '@/lib/layer/layerTransform';
 import { isGenericFontFamily, pageFontIsReady } from '@/lib/text/fontPresence';
 import type { AutomationRecipe, AutomationRecipeStep, AutomationTextLayerStep } from '@/lib/automation/recipe/recipeTypes';
 import { recordedFontFamiliesV1, recordedQuoteFontFamilyV1, type RecordedHoldReasonKeyV1 } from './recordedAutomationCopy';
-import { recordedResizeOffsetV1 } from './recordedGeneralize';
+import { isRecordedPictureV1, type RecordedDocumentStepV1, type RecordedPictureV1, type RecordedPlacedTextV1, type RecordedPlaceV1 } from './recordedAutomationTypes';
+import { placePictureV1, recordedOverhangV1, recordedResizeOffsetV1 } from './recordedGeneralize';
 
 /** A Look, or a filter the CPU path has no kernel for: drawn on the photo by the editor's renderer (`recordedEffectRender.ts`). */
 export type RecordedEffectStepV1 = Extract<AutomationRecipeStep, { type: 'apply-look-preset' | 'minted-effect-add' | 'minted-adjustment-add' }>;
@@ -24,14 +27,17 @@ export function isRecordedEffectStepV1(step: AutomationRecipeStep): step is Reco
     || (step.type === 'apply-look-preset' && step.snapshot === undefined);
 }
 
+/** What a person put on the photo by hand, and where. */
+export type RecordedPutOnStepV1 = Pick<RecordedDocumentStepV1, 'binding' | 'placed'>;
+
 /** Drawn in turn on what the looks and adjustments leave. */
-function isDrawnInTurn(step: AutomationRecipeStep): boolean {
-  return step.type === 'add-text-layer' || step.type === 'resize-canvas';
+function isDrawnInTurn(step: AutomationRecipeStep, putOn?: RecordedPutOnStepV1): boolean {
+  return step.type === 'add-text-layer' || step.type === 'resize-canvas' || isRecordedPictureV1(putOn?.placed);
 }
 
 /** Whether a run draws this step without the editor; any other step stays "needs the app". */
-export function recordedDocumentStepRendersV1(step: AutomationRecipeStep): boolean {
-  return isDrawnInTurn(step) || isRecordedEffectStepV1(step);
+export function recordedDocumentStepRendersV1(step: AutomationRecipeStep, putOn?: RecordedPutOnStepV1): boolean {
+  return isDrawnInTurn(step, putOn) || isRecordedEffectStepV1(step);
 }
 
 export type RecordedDocumentRenderReasonV1 = 'text-does-not-fit' | 'font-missing' | 'step-failed' | 'needs-the-app';
@@ -66,9 +72,41 @@ export type RecordedDocumentRenderResultV1 =
   | Readonly<{ status: 'rendered'; raster: RecordedRasterV1 }>
   | Readonly<{ status: 'held'; stepId: string; reason: RecordedDocumentRenderReasonV1; /** Only for 'font-missing': the step's family. */ font?: string }>;
 
+/** A small picture that lies on the photo as a layer of its own. */
+export interface RecordedLayerV1 {
+  readonly pixels: RecordedRasterV1;
+  /** The size it is drawn at before it is turned; omitted: that of its pixels. */
+  readonly size?: Readonly<{ width: number; height: number }>;
+  /** Where its middle lies on the photo; it is turned about it. */
+  readonly middle: Point;
+  readonly angle: number;
+  readonly opacity: number;
+  readonly blendMode: BlendMode;
+  readonly styles: NonNullable<RecordedPlaceV1['styles']>;
+  /** What the pixel sizes of its styles are multiplied by. */
+  readonly styleScale: number;
+}
+/** Null when it cannot draw this photo; the step then holds it. */
+export type RecordedLayerPainterV1 = (source: RecordedRasterV1, layer: RecordedLayerV1) => Promise<RecordedRasterV1 | null>;
+
+/** An earlier frame that crops came after, as it lies on the photo that is drawn on. */
+export interface RecordedFrameOnPhotoV1 {
+  readonly width: number;
+  readonly height: number;
+  /** Radians it is turned there. */
+  readonly turn: number;
+  readonly onPhoto: (point: Point) => Point;
+}
+
 export interface RecordedDocumentRenderOptionsV1 {
   /** Omitted: the page painter; null: none (holds). */
   readonly painter?: RecordedTextPainterV1 | null;
+  /** Draws a picture, and a text that is turned, see-through, blended or has a shadow. Omitted: such a step holds the photo. */
+  readonly layerPainter?: RecordedLayerPainterV1;
+  /** What the recipe step of the same index cannot say about a text or a picture a person put on the photo. */
+  readonly putOn?: readonly RecordedPutOnStepV1[];
+  /** The frame those were bound on; omitted: the photo. */
+  readonly frame?: RecordedFrameOnPhotoV1;
   readonly signal?: AbortSignal;
   /**
    * The photo the recipe was bound on, when `source` is a smaller copy of it (Try on's thumbnail): each text layer
@@ -217,6 +255,97 @@ function paintedNothingIn(layer: Uint8Array, width: number, ink: InkBoxV1): bool
   return true;
 }
 
+/** The words as the editor laid them out, at the size and place they were bound to: `position` is their middle. */
+async function placedTextContentOf(step: AutomationTextLayerStep, { at, lettering }: RecordedPlacedTextV1): Promise<Readonly<{ text: TextContent; middle: Point; scale: number }> | null> {
+  const { position: middle } = step;
+  if (!middle) return null;
+  const scale = (step.fontSize ?? lettering.fontSize) / lettering.fontSize;
+  const own: TextContent = { ...lettering, align: lettering.align ?? step.align ?? 'left', bold: step.bold === true, color: step.color ?? '#000000',
+    content: step.content, italic: step.italic === true, x: 0, y: 0 };
+  if (scale === 1) return { middle, scale, text: { ...own, x: middle.x + at.x, y: middle.y + at.y } };
+  const { scaleTextContentUniformly } = await import('@/state/textStateHelpers');
+  const sized = scaleTextContentUniformly(own, scale);
+  return sized && { middle, scale, text: { ...sized, x: Math.round(middle.x + at.x * scale), y: Math.round(middle.y + at.y * scale) } };
+}
+
+/** Each style of the letters as a text of its own, for a painter that is asked about one font at a time. */
+const lettersOf = (text: TextContent): TextContent[] => [{ ...text, runs: undefined },
+  ...(text.runs ?? []).map(({ start, end, style }): TextContent => ({ ...text, ...resolveRunStyle(text, style), content: text.content.slice(start, end), runs: undefined }))];
+
+/** How far to move words that measure a little wider here than they were bound, so that they stay inside; null when they are too long. */
+function backInside(before: number, after: number): number | null {
+  if (before + after < -1) return null;
+  return before < -0.5 ? Math.ceil(-before) : after < -0.5 ? Math.floor(after) : 0;
+}
+
+/** One text a person put on the photo by hand, drawn on `raster` (upright, plain letters in place) or on a copy. */
+async function drawPlacedText(raster: RecordedRasterV1, photo: Readonly<{ width: number; height: number }>, step: AutomationTextLayerStep, placed: RecordedPlacedTextV1,
+  painter: RecordedTextPainterV1, { frame, layerPainter }: RecordedDocumentRenderOptionsV1): Promise<RecordedRasterV1 | Readonly<{ reason: RecordedDocumentRenderReasonV1; font?: string }>> {
+  const made = await placedTextContentOf(step, placed);
+  if (!made) return { reason: 'text-does-not-fit' };
+  const missing = lettersOf(made.text).find((letters) => !painter.fontReady(letters));
+  if (missing) return { reason: 'font-missing', font: missingFamily(painter, missing) };
+  const inkOnFrame = painter.inkBounds(made.text);
+  if (!inkOnFrame) return { reason: 'step-failed' };
+  const { width: frameWidth, height: frameHeight } = frame ?? photo, angle = placed.angle ?? 0, over = recordedOverhangV1(placed, made.scale);
+  const corners = [[inkOnFrame.left, inkOnFrame.top], [inkOnFrame.right, inkOnFrame.top], [inkOnFrame.right, inkOnFrame.bottom], [inkOnFrame.left, inkOnFrame.bottom]]
+    .map(([x, y]) => rotatePointAround({ x: x!, y: y! }, made.middle, angle));
+  const xs = corners.map(({ x }) => x), ys = corners.map(({ y }) => y);
+  // The ink is measured with a pixel of fringe on each side.
+  const across = backInside(Math.min(...xs) + 1 + over.left, frameWidth - Math.max(...xs) + 1 + over.right);
+  const down = backInside(Math.min(...ys) + 1 + over.top, frameHeight - Math.max(...ys) + 1 + over.bottom);
+  if (across === null || down === null) return { reason: 'text-does-not-fit' };
+  const middle = { x: made.middle.x + across, y: made.middle.y + down }, onPhoto = frame ? frame.onPhoto(middle) : middle;
+  // Laid out where it lies on the photo, still upright.
+  const move = { x: onPhoto.x - made.middle.x, y: onPhoto.y - made.middle.y };
+  const text = { ...made.text, x: made.text.x + move.x, y: made.text.y + move.y };
+  const { width, height, data: flat } = raster, small = { x: width / photo.width, y: height / photo.height };
+  const scale = small.x === 1 && small.y === 1 ? undefined : small, blur = scale ? 1 : 0;
+  const ink: InkBoxV1 = { left: (inkOnFrame.left + move.x) * small.x - blur, top: (inkOnFrame.top + move.y) * small.y - blur,
+    right: (inkOnFrame.right + move.x) * small.x + blur, bottom: (inkOnFrame.bottom + move.y) * small.y + blur };
+  const paintOn = (region: RecordedPaintRegionV1) => (painter.paintRegion ? painter.paintRegion(text, region, scale)
+    : painter.paint({ ...text, x: text.x - region.x / small.x, y: text.y - region.y / small.y }, region.width, region.height, scale));
+  const { opacity = 1, blendMode = 'normal', styles = [] } = placed, turned = angle + (frame?.turn ?? 0);
+  if (Math.abs(turned) < 1e-9 && opacity === 1 && blendMode === 'normal' && styles.length === 0) {
+    const region = regionOfInk(ink, width, height);
+    // A later crop cut it away.
+    if (!region) return raster;
+    const layer = paintOn(region);
+    const isWhole = ink.left >= 0 && ink.top >= 0 && ink.right <= width && ink.bottom <= height;
+    if (layer.length !== region.width * region.height * 4 || (isWhole && paintsNothing(layer))) return { reason: 'step-failed' };
+    flattenRegionOnto(flat, width, layer, region);
+    return raster;
+  }
+  if (!layerPainter) return { reason: 'needs-the-app' };
+  const region = { x: Math.floor(ink.left) - REGION_MARGIN, y: Math.floor(ink.top) - REGION_MARGIN, width: 0, height: 0 };
+  region.width = Math.ceil(ink.right) + REGION_MARGIN - region.x;
+  region.height = Math.ceil(ink.bottom) + REGION_MARGIN - region.y;
+  const pixels = { width: region.width, height: region.height, data: paintOn(region) };
+  if (paintsNothing(pixels.data)) return { reason: 'step-failed' };
+  const turnsAbout = { x: onPhoto.x * small.x, y: onPhoto.y * small.y };
+  return await layerPainter(raster, { pixels, angle: turned, opacity, blendMode, styles, styleScale: made.scale * small.x,
+    middle: rotatePointAround({ x: region.x + region.width / 2, y: region.y + region.height / 2 }, turnsAbout, turned) }) ?? { reason: 'needs-the-app' };
+}
+
+/** A picture a person put on the photo by hand, drawn on a copy of `raster`. */
+async function drawPicture(raster: RecordedRasterV1, photo: Readonly<{ width: number; height: number }>, binding: RecordedPutOnStepV1['binding'],
+  placed: RecordedPictureV1, { frame, layerPainter }: RecordedDocumentRenderOptionsV1): Promise<RecordedRasterV1 | Readonly<{ reason: RecordedDocumentRenderReasonV1 }>> {
+  if (!layerPainter || binding.kind !== 'anchor') return { reason: 'needs-the-app' };
+  const { angle = 0, blendMode = 'normal', box, opacity = 1, png, size, styles = [] } = placed, at = placePictureV1(binding, placed, frame ?? photo);
+  const middle = { x: at.x + (box.width * at.scale) / 2, y: at.y + (box.height * at.scale) / 2 }, onPhoto = frame ? frame.onPhoto(middle) : middle;
+  const small = { x: raster.width / photo.width, y: raster.height / photo.height };
+  const { decodePngPixels } = await import('@/lib/image/pngDecoder');
+  return await layerPainter(raster, { pixels: await decodePngPixels(Uint8Array.from(atob(png), (byte) => byte.charCodeAt(0))),
+    size: { width: size.width * at.scale * small.x, height: size.height * at.scale * small.y }, middle: { x: onPhoto.x * small.x, y: onPhoto.y * small.y },
+    angle: angle + (frame?.turn ?? 0), opacity, blendMode, styles, styleScale: at.scale * small.x }) ?? { reason: 'needs-the-app' };
+}
+
+/** A context that exists but paints nothing (lost or unallocated backing store) must not drop the text silently. */
+function paintsNothing(layer: Uint8Array): boolean {
+  for (let at = 3; at < layer.length; at += 4) if (layer[at]! > 0) return false;
+  return true;
+}
+
 /** The picture on a canvas of another size, as Canvas Size leaves it: clear where the picture does not reach. */
 function onCanvas({ width, height, data }: RecordedRasterV1, size: Readonly<{ width: number; height: number }>, x: number, y: number): RecordedRasterV1 {
   const out = new Uint8Array(size.width * size.height * 4);
@@ -238,7 +367,7 @@ export async function renderRecordedDocumentStepsV1(source: RecordedRasterV1, re
   const { signal } = options;
   signal?.throwIfAborted();
   const idOf = (index: number) => stepIds[index] ?? '*';
-  const refused = recipe.steps.findIndex((step) => !isDrawnInTurn(step));
+  const refused = recipe.steps.findIndex((step, index) => !isDrawnInTurn(step, options.putOn?.[index]));
   if (refused >= 0) return { status: 'held', stepId: idOf(refused), reason: 'needs-the-app' };
   const firstText = recipe.steps.findIndex((step) => step.type === 'add-text-layer');
   const painter = firstText < 0 ? null : options.painter === undefined ? await pagePainter() : options.painter;
@@ -254,6 +383,15 @@ export async function renderRecordedDocumentStepsV1(source: RecordedRasterV1, re
       raster = onCanvas(raster, { width: Math.max(1, Math.round(step.width * across)), height: Math.max(1, Math.round(step.height * down)) },
         Math.round(x * across), Math.round(y * down));
       photo = step;
+      continue;
+    }
+    const { binding, placed } = options.putOn?.[index] ?? {};
+    const drawing = isRecordedPictureV1(placed) ? drawPicture(raster, photo, binding!, placed, options)
+      : placed && painter && step.type === 'add-text-layer' ? drawPlacedText(raster, photo, step.text, placed, painter, options) : null;
+    if (drawing) {
+      const drawn = await drawing.catch(() => ({ reason: 'step-failed' as const }));
+      if ('reason' in drawn) return { status: 'held', stepId: idOf(index), ...drawn };
+      raster = drawn;
       continue;
     }
     if (step.type !== 'add-text-layer' || !painter) return { status: 'held', stepId: idOf(index), reason: 'needs-the-app' };

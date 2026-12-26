@@ -11,7 +11,7 @@ import { resampleFramingRgba } from '@/lib/marketplace/resample';
 import type { RecordedAutomationV1, RecordedStepV1 } from './recordedAutomationTypes';
 import type { RecordedCompiledPlanV1, RecordedFramedPhotoV1, RecordedPhotoBindingV1 } from './recordedCompile';
 import { recordedCanvasOnV1, recordedCropOnV1, type RecordedCropPlaceV1 } from './recordedCrop';
-import { flattenOnto, isRecordedEffectStepV1, type RecordedRasterV1 } from './recordedDocumentRender';
+import { flattenOnto, isRecordedEffectStepV1, type RecordedFrameOnPhotoV1, type RecordedRasterV1 } from './recordedDocumentRender';
 import { recordedHoldsOfV1, type RecordedReplayPlanV1 } from './recordedReplay';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
 import { recordedBytesOfV1, type RecordedRoleSampleV1 } from './recordedRoleAtlas';
@@ -46,6 +46,8 @@ export interface RecordedCroppedPhotoV1 {
   readonly cut: (picture: RecordedRasterV1, from: number, to: number) => RecordedRasterV1;
   /** A mask made on one frame as it lies on another. */
   readonly carry: (mask: Uint8Array, from: number, to: number) => Uint8Array;
+  /** Where an earlier frame lies on the last one. */
+  readonly onLast: (from: number) => RecordedFrameOnPhotoV1;
   /** Lays what was drawn on a clear copy of an earlier frame over the finished picture. */
   readonly lay: (layer: RecordedRasterV1, from: number, over: RecordedRasterV1) => RecordedRasterV1;
 }
@@ -259,6 +261,11 @@ export async function recordedCroppedPhotoV1(automation: RecordedAutomationV1, c
         left = maskOnto(left, after, before, cuts[at - 1]!.toLeft(before, after));
       }
       return left;
+    },
+    onLast: (from) => {
+      const sizes = [photo.photoSize ?? photo.pixels, ...cuts.map(({ size }) => size)], { width, height } = sizes[from]!;
+      const { a, b, c, d, e, f } = cuts.slice(from).reduce((map, { toLeft }, at) => mapAfter(map, toLeft(sizes[from + at]!, sizes[from + at + 1]!)), SAME_PLACE);
+      return { width, height, turn: Math.atan2(c, a), onPhoto: ({ x, y }) => ({ x: a * x + b * y + e, y: c * x + d * y + f }) };
     },
     lay: (layer, from, over) => {
       const { width, height } = over, data = over.data.slice();

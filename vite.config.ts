@@ -986,6 +986,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/panels/recorded-lazy/RecordedAskModelCard.tsx',
     'src/ui/panels/recorded-lazy/RecordedSteerAskCard.tsx',
     'src/ui/panels/recorded-lazy/recordedContextCapture.ts',
+    'src/ui/panels/recorded-lazy/recordedHandWork.ts',
+    'src/ui/panels/recorded-lazy/recordedPictures.ts',
     'src/ui/panels/recorded-lazy/recordedHeldBox.ts',
     'src/ui/panels/recorded-lazy/endedRecording.ts',
     'src/ui/panels/recorded-lazy/recordedSheetModel.ts',

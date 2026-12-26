@@ -37,18 +37,20 @@ import type { LayerProgram, MatteExpr, NormRect, PartAtlas } from '@/lib/automat
 import type { AutomationRecipe, AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
 import { AUTOMATION_MINTED_RECIPE_TAG, isAutomationMintedStepType, MAX_AUTOMATION_TEXT_FONT_SIZE, validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
 import type { RecordedHoldReasonKeyV1 } from './recordedAutomationCopy';
-import type {
-  RecordedAutomationV1,
-  RecordedBindingV1,
-  RecordedCanvasV1,
-  RecordedCompiledV1,
-  RecordedConstraintV1,
-  RecordedCropV1,
-  RecordedDocumentStepV1,
-  RecordedReferenceV1,
-  RecordedRoleNameV1,
+import {
+  isRecordedPictureV1,
+  type RecordedAutomationV1,
+  type RecordedBindingV1,
+  type RecordedCanvasV1,
+  type RecordedCompiledV1,
+  type RecordedConstraintV1,
+  type RecordedCropV1,
+  type RecordedDocumentStepV1,
+  type RecordedPlacedTextV1,
+  type RecordedReferenceV1,
+  type RecordedRoleNameV1,
 } from './recordedAutomationTypes';
-import { placeAnchoredV1, placeBesideV1, placeInFrameV1, recordedAnchorSizeV1, recordedResizeOffsetV1, recordedTextLeadV1, referenceBoxV1, type RecordedPixelBoxV1 } from './recordedGeneralize';
+import { placeAnchoredV1, placeBesideV1, placeBoxInFrameV1, placeInFrameV1, recordedAnchorSizeV1, recordedOverhangV1, recordedResizeOffsetV1, recordedTextLeadV1, referenceBoxV1, type RecordedPixelBoxV1 } from './recordedGeneralize';
 import type { RecordedStepContextV1 } from './recordedStepContext';
 
 type FrameSpec = Extract<RoleReframeSpec, { kind: 'frame' }>;
@@ -254,7 +256,7 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
         continue;
       }
       case 'document':
-        documentSteps.push({ stepId: step.id, step: copy(step.literal), binding: copy(step.binding) });
+        documentSteps.push({ stepId: step.id, step: copy(step.literal), binding: copy(step.binding), ...(step.placed ? { placed: copy(step.placed) } : {}) });
         continue;
       case 'crop':
         crops.push({ stepId: step.id, crop: copy(step.literal) });
@@ -655,6 +657,36 @@ export function isTextOnPartV1({ binding, step }: RecordedDocumentStepV1): boole
   return step.type === 'add-text-layer' && (binding.kind === 'anchor' || binding.kind === 'relative-box') && binding.of !== 'canvas';
 }
 
+/** The size and the middle of a text on this photo, by its measured words: nothing about it is estimated. */
+function bindPlacedText(placed: RecordedPlacedTextV1, binding: Extract<RecordedBindingV1, { of: RecordedReferenceV1 }>, reference: RecordedPixelBoxV1,
+  size: Readonly<{ width: number; height: number }>, keepFont: boolean, isAlone: boolean): Readonly<{ fontSize: number; position: { x: number; y: number } } | { reason: RecordedHoldReasonKeyV1 }> {
+  const { box, lettering: { fontSize: recorded } } = placed, largest = RECORDED_MAX_TEXT_PX / recorded, isAnchor = binding.kind === 'anchor';
+  let at = isAnchor && binding.of === 'canvas' && !keepFont ? placeBoxInFrameV1(binding, placed, size, largest) : null;
+  if (!at) {
+    const isAsRecorded = keepFont || !isAnchor || recordedAnchorSizeV1(box.width, reference.width) === binding.size;
+    let scale = isAsRecorded ? 1 : Math.min(largest, (binding.size * reference.width) / box.width);
+    let { x, y } = isAnchor ? placeAnchoredV1({ ...binding, size: (box.width * scale) / reference.width }, reference) : boxOn(binding, reference);
+    const words = () => ({ x, y, width: box.width * scale, height: box.height * scale });
+    const isInside = () => {
+      const { left, top, right, bottom } = recordedOverhangV1(placed, scale);
+      return insideCanvas({ x: x + left, y: y + top, width: box.width * scale - left - right, height: box.height * scale - top - bottom }, size);
+    };
+    const beside = isAnchor && binding.of !== 'canvas' && !keepFont && !isInside()
+      ? placeBesideV1(words(), 'left', binding.anchor, reference, size, isAlone, 0) : null;
+    if (beside) {
+      scale *= beside.scale;
+      x = beside.x - recordedTextLeadV1(beside.align) * box.width * scale;
+      y = beside.y;
+    }
+    if (!isInside()) return { reason: insideCanvas({ x, y, width: 1, height: 1 }, size) ? 'text-does-not-fit' : 'box-outside' };
+    at = { x, y, scale };
+  }
+  const fontSize = at.scale === 1 ? recorded : Math.floor(recorded * at.scale * 100) / 100;
+  if (fontSize < Math.min(RECORDED_MIN_TEXT_PX, recorded)) return { reason: 'text-does-not-fit' };
+  // A middle on half a pixel must round here as it did when it was recorded.
+  return { fontSize, position: { x: Math.round(at.x + (box.width * at.scale) / 2 + 1e-6), y: Math.round(at.y + (box.height * at.scale) / 2 + 1e-6) } };
+}
+
 function bindDocumentStep(
   entry: RecordedDocumentStepV1,
   context: RecordedStepContextV1,
@@ -669,6 +701,10 @@ function bindDocumentStep(
   if (binding.kind === 'literal' || binding.kind === 'frame' || binding.kind === 'role') return { step };
   const reference = documentReferenceV1(binding.of, context, canvas);
   if (!reference) return binding.of === 'canvas' ? { reason: 'part-missing' } : { reason: 'part-missing', part: binding.of.role };
+  if (step.type === 'add-text-layer' && entry.placed && !isRecordedPictureV1(entry.placed)) {
+    const text = bindPlacedText(entry.placed, binding, reference, size, keepFont, isAlone);
+    return 'reason' in text ? text : { step: { ...step, text: { ...step.text, ...text } } };
+  }
   if (step.type === 'add-text-layer') {
     const lines = step.text.content.split('\n');
     const longest = Math.max(1, ...lines.map((line) => line.length));

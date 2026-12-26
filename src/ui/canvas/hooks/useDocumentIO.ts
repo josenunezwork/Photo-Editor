@@ -828,7 +828,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           { ...replaceLayers(currentDocument, layers, layer.id), ...(placedLayer.hasMask ? { selection: null } : {}) },
           { consumesFreshCanvas: true, ...step.history },
         );
-        notePlaced(options.placedSet, layer.id, frame);
+        notePlaced(options.placedSet, layer.id, frame, options.pasted);
       } catch (error) {
         compositor.disposeLayerResource(layer.id);
         throw error;
