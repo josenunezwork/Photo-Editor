@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import type { SetWords, WordsPlace } from '@/lib/text/wordsOnPhoto/setWords';
+import type { CutoutGround } from '@/lib/text/wordsOnPhoto/wordsInk';
 import { useEditorStore } from '@/state/editorStore';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import { isOverCanvas, isPhotoSheetBackdrop, photoPointAt } from '@/ui/dialogs/photoSheet';
@@ -14,12 +15,14 @@ const FRAME_ROOM = 12;
 interface WordsOnCanvasProps {
   readonly words: SetWords;
   readonly photo: { readonly width: number; readonly height: number };
+  readonly cutoutGround: CutoutGround;
   /** Nobody typed them: they show where words will stand. */
   readonly isSample: boolean;
   /** The arrow keys are moving them. */
   readonly isKeyed: boolean;
   readonly onPress: () => void;
   readonly onMove: (place: WordsPlace) => void;
+  readonly onDragEnd: () => void;
 }
 
 /**
@@ -27,7 +30,7 @@ interface WordsOnCanvasProps {
  * while they move. The clear layer behind the window covers the photo, so the presses are taken from that.
  */
 export function WordsOnCanvas(props: WordsOnCanvasProps) {
-  const { isKeyed, isSample, words: { box, parts } } = props;
+  const { cutoutGround, isKeyed, isSample, words: { box, isSeeThrough, parts } } = props;
   const { panX, panY, zoom } = useEditorStore((state) => state.viewport);
   const [isTouched, setIsTouched] = useState(false);
   const live = useRef(props);
@@ -48,9 +51,11 @@ export function WordsOnCanvas(props: WordsOnCanvasProps) {
       drag.backdrop.style.cursor = 'grabbing';
       live.current.onPress();
     };
-    const letGo = () => {
+    const letGo = (commit: boolean) => {
       if (drag) drag.backdrop.style.cursor = 'grab';
+      const wasDragging = drag !== null;
       drag = null;
+      if (wasDragging && commit) live.current.onDragEnd();
     };
     const move = (event: PointerEvent) => {
       if (drag && event.pointerId === drag.pointerId && event.buttons !== 0) {
@@ -58,19 +63,19 @@ export function WordsOnCanvas(props: WordsOnCanvasProps) {
         onMove({ ...drag.from, x: drag.from.x + (event.clientX - drag.x) / scale / photo.width, y: drag.from.y + (event.clientY - drag.y) / scale / photo.height });
         return;
       }
-      if (drag) letGo();
+      if (drag) letGo(true);
       const isOn = isOnWords(event);
       setIsTouched(isOn);
       if (isPhotoSheetBackdrop(event.target)) event.target.style.cursor = isOn ? 'grab' : '';
     };
-    const release = (event: PointerEvent) => { if (event.pointerId === drag?.pointerId) letGo(); };
+    const release = (event: PointerEvent) => { if (event.pointerId === drag?.pointerId) letGo(true); };
     // Ahead of the window, which Escape would close: the words go back to where they were.
     const escape = (event: KeyboardEvent) => {
       if (!drag || event.key !== 'Escape') return;
       event.preventDefault();
       event.stopImmediatePropagation();
       live.current.onMove(drag.from);
-      letGo();
+      letGo(false);
     };
     const keepFocus = (event: MouseEvent) => { if (isOnWords(event)) event.preventDefault(); };
     const zoomPhoto = (event: WheelEvent) => {
@@ -101,6 +106,15 @@ export function WordsOnCanvas(props: WordsOnCanvasProps) {
   if (!workspace) return null;
   return createPortal(
     <div aria-hidden="true" className="pointer-events-none absolute left-0 top-0 z-10" data-words-on-photo="" style={{ transform: `translate(${panX}px, ${panY}px)` }}>
+      {isSeeThrough && cutoutGround === 'light' ? (
+        <div
+          className="absolute rounded-mark"
+          style={{
+            background: 'color-mix(in srgb, var(--brush-ground-light) 88%, transparent)',
+            height: box.h * zoom + 16, left: box.x * zoom - 10, top: box.y * zoom - 8, width: box.w * zoom + 20,
+          }}
+        />
+      ) : null}
       <div style={{ opacity: isSample ? 0.65 : 1 }}><WordsDrawing parts={parts} scale={zoom} /></div>
       {isTouched || isKeyed ? (
         <div
