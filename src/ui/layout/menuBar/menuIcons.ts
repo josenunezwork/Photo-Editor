@@ -2,7 +2,7 @@ import { createElement, type ReactElement } from 'react';
 
 import {
   Blend, CircleDashed, ClipboardPaste, Clock3, CloudSun, Contrast, Copy, CopyPlus, Crop, Download, Droplet, Eye, FilePlus2, Folder,
-  FolderOpen, Frame, Grid3x3, Grip, Image, ImagePlus, Layers, type LucideIcon, Merge, Move3d, Palette, PencilLine, Pipette, Redo2, Repeat2,
+  FolderOpen, Frame, Grid3x3, Grip, Image, ImagePlus, Layers, type LucideIcon, Merge, Move3d, Palette, PencilLine, Pipette, Printer, Redo2, Repeat2,
   RotateCw, Save, Scaling, Scissors, Search, Settings, Shapes, SquareDashed, SquareDashedMousePointer, SquarePlus, Sun, Triangle, Type,
   Undo2, UserRound, WandSparkles, Waves,
 } from 'lucide-react';
@@ -22,6 +22,7 @@ export const MENU_ICONS: Readonly<Record<string, ReactElement>> = Object.fromEnt
   'File/Place as Layer…': ImagePlus,
   'File/editor.file.save-project': Save,
   'File/editor.file.export-as': Download,
+  'File/editor.file.print': Printer,
   'Edit/editor.edit.undo': Undo2,
   'Edit/editor.edit.redo': Redo2,
   'Edit/editor.edit.cut-pixels': Scissors,
