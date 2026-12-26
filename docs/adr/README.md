@@ -449,3 +449,5 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2127 | [A new file ends in .gates or .gatesproject, and every file keeps the ending it has](2127-a-new-file-ends-in-gates-or-gatesproject-and-every-file.md) |
 | 2128 | [Draft ADR: a thing told by its edges is no longer found by contrast alone](2128-draft-adr-a-thing-told-by-its-edges-is-no-longer-found-by.md) |
 | 2129 | [With transparent pixels locked, every painting tool changes colors only](2129-with-transparent-pixels-locked-every-painting-tool-changes.md) |
+| 2130 | [Draft ADR: Ask works by hand on a photo that the person sends](2130-draft-adr-ask-works-by-hand-on-a-photo-that-the-person-sends.md) |
+| 2131 | [Draft ADR: a program works by hand through strokes the app plays](2131-draft-adr-a-program-works-by-hand-through-strokes-the-app.md) |
