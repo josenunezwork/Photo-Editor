@@ -90,7 +90,7 @@ import { askTurnKey } from '@/ui/automation/agentRun/creative/partner/askTurnFat
 import { askTurnWords, formatAskDraftName } from '@/ui/automation/agentRun/creative/partner/askTurnSummary';
 import { ASK_REFUSAL_CAUSE_COPY, SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
-import { asksForNoChange, ordersTheAppItself, reportsWhatWasDone } from '@/lib/automation/generalImage/noChangeRequest';
+import { asksForNoChange, reportsWhatWasDone } from '@/lib/automation/generalImage/noChangeRequest';
 import { useAskCommandCatalog } from './useAskCommandCatalog';
 import { useAskStarterThumbnails } from './useAskStarterThumbnails';
 import { useProjectContextHandoffStore, claimProjectContextHandoffV1, setProjectContextAssignmentOccupiedV1, type ProjectContextHandoffV1 } from '@/lib/shell/projectContextHandoff';
@@ -2948,7 +2948,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (parsePhotoTriageRequest(text) !== null) return projectForTriage() ? null : PHOTO_TRIAGE_COPY.noProject;
     if (isHoldWhy(text)) return ASK_COPY.discardedWait;
     if (projectWorkspace && askProjectExportRequest(text) !== null) return null;
-    if (isNonPhotoRequest(text) || asksForNoChange(text) && !ordersTheAppItself(text) && !onDeviceServes(text)) return ASK_COPY.photoEditsOnly;
+    if (isNonPhotoRequest(text) || asksForNoChange(text)) return ASK_COPY.photoEditsOnly;
     const projectWords = projectSetWords(text);
     if (projectWords) return projectWords.request ? null : ASK_SET_REVIEW_COPY.nothingToRepeat;
     const reuse = askPhotoReuseRequest(text);

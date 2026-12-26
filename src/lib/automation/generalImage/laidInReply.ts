@@ -536,10 +536,10 @@ export function prepareLayIn(photo: Uint8Array, width: number, height: number): 
 
   return (reply, mark = null, covered = null, behind = false) => {
     if (reply.length !== count * 4 || (mark && (mark.area.length !== count || (mark.within ?? mark.area).length !== count))) throw new Error(sizes);
+    const points = mark !== null && mark.points;
     const planes = gridPlanes(reply, width, height, grid), came: ReplyOnGrid = {
-      reply, behind, planes, smooth: smoothed(planes), moves: mark?.moves ?? null, nearest: covered && coveredCells(grid, covered),
-      // What moves away is not held back where it was.
-      points: mark !== null && (mark.points || Boolean(mark.moves)),
+      reply, behind, planes, smooth: smoothed(planes), moves: points ? mark.moves ?? null : null, nearest: covered && coveredCells(grid, covered),
+      points,
       marked: mark && gridMark(mark.area, width, grid), within: mark?.within ? gridMark(mark.within, width, grid) : null,
     };
     const light = lightOf(came), moved = light.fits.reduce((sum, { gain, offset }, channel) =>

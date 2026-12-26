@@ -216,10 +216,15 @@ describe('a small change, a far one, and one nobody asked for', () => {
   it('shows a marked thing where the words moved it, and says so when it only went from the mark', () => {
     const there = near(600, 110, 40), photoIn = prepareLayIn(photo, width, height);
     const elsewhere = draw((x, y) => (there(x, y) || spoon(x, y) ? 235 : wood(x, y) + grain(x, y)));
-    const followed = photoIn(elsewhere, { area: markOn(14), points: false, moves: 'in-photo' });
+    const followed = photoIn(elsewhere, { area: markOn(14), points: true, moves: 'in-photo' });
     expect(Math.min(shownIn(followed, cup).least, shownIn(followed, there).least)).toBeGreaterThan(SOLID);
     expect(shownIn(followed, spoon).most).toBe(0);
     expect(followed.cut).toBe(false);
+    // A limiting mark holds the change inside it even when the words match a move verb.
+    const bounded = photoIn(elsewhere, { area: markOn(14), points: false, moves: 'in-photo' });
+    expect(shownIn(bounded, not(near(200, 200, 23))).most).toBe(0);
+    expect(shownIn(bounded, there).most).toBe(0);
+    expect(bounded.cut).toBe(true);
     const gone = photoIn(elsewhere, { area: markOn(14), points: true });
     expect(shownIn(gone, there).most).toBe(0);
     expect(gone.cut).toBe(true);
@@ -247,6 +252,16 @@ describe('a small change, a far one, and one nobody asked for', () => {
     const own = framed(wood);
     expect(withoutFrame(own, own, width, height, 'take the cup off the table')).toBeNull();
     expect(withoutFrame(own, photo, width, height, 'make it look like a polaroid')).toBeNull();
+    for (const words of ['add a white outline around the photo', 'put a white edge around the picture', 'add a white strip around it', 'draw a white line around the photo']) {
+      expect(withoutFrame(own, photo, width, height, words), words).toBeNull();
+    }
+    // A box filling most of the photo already has edges on those lines, so turning its cluttered backdrop white stays.
+    const product = box(36, 24, wide - 36, high - 24);
+    const boxedPhoto = draw((x, y) => (product(x, y) ? 60 : wood(x, y)));
+    const whiteWall = draw((x, y) => (product(x, y) ? 60 : 254));
+    for (const words of ['make the background a plain white wall', 'paint the wall white', 'remove the clutter behind it']) {
+      expect(withoutFrame(whiteWall, boxedPhoto, width, height, words), words).toBeNull();
+    }
     // A backdrop ends first at the thing before it, and one stripe is no frame.
     expect(withoutFrame(draw((x, y) => (box(200, 30, 500, high)(x, y) ? 90 : 254)), photo, width, height, 'white wall')).toBeNull();
     expect(withoutFrame(draw((x, y) => (y < 20 ? 254 : wood(x, y))), photo, width, height, 'a white shelf above it')).toBeNull();

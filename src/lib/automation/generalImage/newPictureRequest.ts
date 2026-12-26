@@ -188,8 +188,8 @@ export function markMeaning(words: string): MarkMeaning {
   if (isNewScene(words, asked)) return 'new-scene';
   if (takesOut(asked)) return 'take-out';
   if (onlyAnotherBackground(asked)) return 'background';
-  // "Put the mug by a lake" says where, so the mark says what.
-  if (!/\bhere\b/u.test(asked) && GOES_SOMEWHERE.some(pattern => pattern.test(asked))) return 'this-one';
+  // "Put the mug by a lake" or "move this to the left" says where, so the mark says what.
+  if (!/\bhere\b/u.test(asked) && (GOES_SOMEWHERE.some(pattern => pattern.test(asked)) || MOVES_A_THING.test(asked))) return 'this-one';
   return NEW_THING.some(pattern => pattern.test(asked)) ? 'put-here' : NAMED_THING.test(asked) ? 'this-one' : 'limit';
 }
 
@@ -252,8 +252,14 @@ export function movesOutlines(words: string): boolean {
   return !plain(words).split(/[.!?;]\s+/u).every(said => said === 'that is done' || continuesRequest(said) || KEEPS_ITS_SHAPE.some(pattern => pattern.test(said)));
 }
 
-/** "Put a cat here" adds one, "put the cat here" takes the one that is there. */
-const MOVES_A_THING = /^(?:(?:move|shift|slide|push|pull|drag|relocate|reposition)\b|(?:put|place|set|stand|hang|lay|sit|bring|carry) (?:it|this|that|these|those|them|him|her|the|his|its|their|my|our)\b)/u;
+const NOT_A_LOCATION = `(?:(?!(?:${BESIDE}|and|with|of|that|which)\\b)\\S+ ){0,3}?`
+  + `(?:${COLOR}|shadows?|darkness|light(?:ing)?|focus|blur|monochrome|black[- ]and[- ]white|grayscale|greyscale|sepia|colou?rs?|shades?|tone|styles?|look|mood|finish|material|pattern|angle|tilt|pose|way|size|shape|quality|scale|price|minute|second|moment`
+  + '|bun|ponytail|braids?|updo|curls?|waves?|pigtails?'
+  + '|dress|suit|shirt|t-?shirt|blouse|sweater|hoodie|jacket|coat|uniform|costume|outfit|skirt|jeans|pants|shorts|hat|cap|helmet|scarf|tie|tuxedo|gown|robe|vest|apron|mask|wig|shoes|boots|sneakers|gloves|glasses|sunglasses|bikini|swimsuit)'
+  + `(?=$|[,.!?;]| (?:${BESIDE}|and|with|that|which|so|but)\\b)`;
+const TO_SOMEWHERE = `(?:(?:over |right |just )?(?:here|there|away|back|down|up|inside|outside|aside|closer|further|farther|higher|lower)(?=$|[,.!?;]| (?:to|from|by|near|on|in|at|and|but|so)\\b)|(?:${BESIDE}|closer to|further from) (?:(?:an?|${THE}) )?(?!${NOT_A_LOCATION})\\S)`;
+/** "Put a cat here" adds one, "put the cat here" takes the one that is there; "put her hair in a bun" and "put the lights on" move nothing. */
+const MOVES_A_THING = new RegExp(`^(?:(?:move|shift|slide|push|pull|drag|relocate|reposition)\\b|(?:put|place|set|stand|hang|lay|sit|bring|carry) (?!${THE} (?:areas?|parts?|regions?|sections?|selections?|lights?|lighting|brightness|exposure|contrast|mood|tone|colou?r|shadows?|highlights?)\\b)${OWN_THING}(?: \\S+){0,3}? ${TO_SOMEWHERE})`, 'u');
 
 /** What the photo shows goes to another side of it ("move this lamp to the left"), or to a place the words name ("I want it on a beach"). */
 export function movesAThing(words: string): 'in-photo' | 'to-a-place' | null {

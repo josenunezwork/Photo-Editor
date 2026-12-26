@@ -2,6 +2,7 @@
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { asksForNewPicture, asksForNewSurroundings, markMeaning, movesAThing } from '@/lib/automation/generalImage/newPictureRequest';
+import { asksForNoChange } from '@/lib/automation/generalImage/noChangeRequest';
 import { ASK_COPY } from './askCopy';
 import { isNonPhotoRequest } from './askEnginePrompt';
 import { askOnDeviceHasOwnWayV1, askOnDeviceServesV1 } from './askOnDevice';
@@ -11,7 +12,7 @@ import { useAskEngineTurnBox } from './useAskEngineTurnBox';
 // The card, the part that is sent and the engine all follow this. A thing read as a limit comes back cut at the stroke, and paid for.
 it.each([
   ['this-one', ['paint this wall light blue', 'make that chair red', 'make the whole wall blue', 'make her dress blue', 'close this door', 'Make the background a beach. That is done. The floor too.',
-    'make the display in the shop window red', 'move the lamp in the living room to the left', 'paint the drop ceiling in the kitchen white', 'put the mug by a mountain lake', 'show it in a cafe', 'I want it on a wooden table']],
+    'make the display in the shop window red', 'move this to the left', 'move the lamp in the living room to the left', 'paint the drop ceiling in the kitchen white', 'put the mug by a mountain lake', 'show it in a cafe', 'I want it on a wooden table']],
   ['limit', ['make this blue', 'make this light blue', 'make this corner green', 'make this area look old', 'make the whole photo look like winter']],
   ['take-out', ['remove this man', 'take this lamp away', 'make that sign disappear', 'remove the tv set in the living room', 'take the vase off the counter']],
   ['background', ['make the background a beach', 'I want a beach background', 'change the plain white background to a beach', 'use a forest as the background']],
@@ -26,7 +27,7 @@ it.each([
 it('reads which words move a thing', () => {
   const moves = ['move this lamp to the left', 'put this lamp on the table', 'Shift the chair a little to the right', 'bring him to the front', 'can you move it closer to the window?', 'could you place the vase on the shelf?', 'make it darker. move it up',
     'I want it on a beach', 'make it float in the clouds'];
-  expect([...moves, 'put a cat here', 'bring a chair', 'remove this lamp', 'make this blue', 'add flowers on the table', 'replace the lamp with a vase'].filter(movesAThing)).toEqual(moves);
+  expect([...moves, 'put a cat here', 'bring a chair', 'remove this lamp', 'make this blue', 'add flowers on the table', 'replace the lamp with a vase', 'put her hair in a bun', 'put the lights on', 'Put this area in shadow'].filter(movesAThing)).toEqual(moves);
 });
 
 // A cut-out is sent on white. Read as a new place, all of the reply is shown; as anything else, none of what lies around the thing.
@@ -65,7 +66,7 @@ it.each([
     'make him smile', 'open the door', 'close the curtains', 'turn the light on', 'turn off the lights in the kitchen', 'move the lamp to the left', 'change the sofa to leather', 'turn it into a painting', 'make it look like a rainy day', 'make the background a beach',
     'put it on a beach', 'place it on a marble countertop', 'put the mug in a kitchen scene', 'move it to a beach', 'I want it on a wooden table', 'make it float in the clouds']],
   ['a thing in the photo shares its name with one of the app\'s', true, ['take the mask off his face', 'put a face mask on her', 'remove the folder from the desk', 'put a file cabinet in the corner', 'add a layer of snow', 'remove the lamp, I need it for my project',
-    'remove the picture on the wall', 'you removed the wrong lamp, remove the other one']],
+    'remove the picture on the wall', 'you removed the wrong lamp, remove the other one', 'remove the steps', 'hide the solar panels', 'take off the mask', 'fill the selection with grass']],
   ['colour and light', false, ['take the color out', 'take out the color', 'take some color out', 'take the yellow out', 'make the red darker', 'make the blue brighter', 'set the brightness in the room', 'set the light warmer', 'change the mood to something darker',
     'make the shadows blue', 'make the highlights orange', 'make everything a bit blue', 'put more color in it', 'put some warmth in it', 'give it some color', 'add some blue to the shadows', 'fill in the shadows', 'make the wall less yellow', 'paint it darker',
     'lose the yellow', 'swap the colors', 'Give this a warm vintage look', 'Put a curve on the shadows', 'Show the house on the lawn a bit brighter']],
@@ -79,6 +80,18 @@ it.each([
   ['a thing goes nowhere', false, ['I want it in a square', 'I want it in a different color', 'make it at a higher quality', 'I need it in a minute', "I'd like it at a lower price"]],
 ] as const)('offers a paid picture where %s: %s', (_what, opens, sentences) => {
   expect(sentences.filter(words => opensTheCard(words) !== opens)).toEqual([]);
+});
+
+it('treats polite wishes, story-then-wish and photo nouns as wishes, and plain statements or app orders as no change', () => {
+  const wishes = [
+    'is it possible to remove the man from the photo?', 'could it have a blue sky?', 'can the model wear sunglasses?', 'what if the background was a beach?',
+    'I took this at night but I want it to look like day', 'I forgot to iron my shirt, smooth out the wrinkles',
+    'I took this indoors so it should look brighter', 'I left my scarf on the floor, hide it', 'I missed the sunset, I need the sky warmer', 'I kept the blinds closed, show sunlight on the wall',
+    'remove the steps', 'hide the solar panels', 'take off the mask', 'replace the picture with a mirror', 'fill the selection with grass',
+  ];
+  const noChange = ['I took this at night', 'would a cooler tone work better?', 'hide the layers panel', 'clear all my edit steps', 'show me the original'];
+  expect(wishes.filter(asksForNoChange)).toEqual([]);
+  expect(noChange.filter(words => !asksForNoChange(words))).toEqual([]);
 });
 
 // Read as the next request, words keep the picture that waits, so a person who turned it down got it anyway.
@@ -102,6 +115,7 @@ describe('words over a picture that waits for Keep', () => {
   it.each([
     ['discard', ['get rid of it', 'throw it away', "don't keep it", 'delete this picture', 'remove this picture', 'no', 'go back', 'never mind']],
     ['neither', ['I hate it', "I don't like it", 'you removed the wrong lamp', 'stop', 'wait', 'how much was that?', 'what did you change?', "it's too dark", 'too dark', 'the lamp is still there', 'nothing changed', 'that looks fake', 'put the lamp back',
+      'keep the original', 'restore the original', 'change it back to the original', 'put the lamp back where it was', 'remove what you added', 'try something else', 'delete the lamp you added',
       'remove this', 'Remove', 'remove something', 'remove the picture', 'fix it', 'make it better', 'like it was before', 'show me the original', 'delete this layer', 'thanks', 'hmm',
       'again but brighter', 'not like that', 'no, the lamp instead', 'try it again with a vase']],
   ] as const)('never keeps a picture for words that turn it down, ask about it or are no edit: %s', (read, sentences) => {

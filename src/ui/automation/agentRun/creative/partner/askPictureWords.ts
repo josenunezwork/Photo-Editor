@@ -3,7 +3,6 @@ import { asksForNewPicture, continuesRequest, removesWhatIsMarked } from '@/lib/
 import { asksForNoChange } from '@/lib/automation/generalImage/noChangeRequest';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { ASK_KEEP_WORDS } from './askDiscardWords';
-import { isAskEditStep } from './askEditStep';
 import { askOnDeviceHasOwnWayV1, askOnDeviceServesV1 } from './askOnDevice';
 
 const PICTURE = '(?:it|this|that|(?:this|that) one|(?:the|this|that) (?:picture|photo|version|result|change)|the last one)';
@@ -24,18 +23,25 @@ const TURNS_DOWN = [
   /^(?:(?:do|make) )?(?:(?:it|that|this) )?again\b/u,
   /^(?:i )?(?:don't|do not|didn't|did not|hate|dislike|never|preferred|liked|can't|cannot)\b/u,
   /^(?:you|it|he|she|they|there|something|everything|(?:this|that|these|those|the|his|her|its|their|my)(?: \S+){0,4}?)(?:'s|'re| (?:is|are|was|were|isn't|aren't|wasn't|weren't|has|have|had|looks?|looked|feels?|seems?|still|did|didn't|does|doesn't|do|don't|got|went|disappeared|vanished|changed|stayed|became))\b(?! to\b)/u,
-  /(?<!\b(?:the|his|her|its|their|my|your) )\bback$|^(?:bring|put|give|get) (?:me )?back\b/u,
+  /(?<!\b(?:the|a|his|her|its|their|my|your) )\bback\b|^(?:bring|put|give|get) (?:me )?back\b|^(?:undo|revert|reset)\b/u,
+  /\b(?:the |my |to )?original\b|\b(?:the|my) (?:old|previous|earlier|first|before) (?:one|version|photo|picture|image)\b|\b(?:as|like|how|where) (?:it|they|he|she|that) (?:was|were|started|used to be)\b|\b(?:like|to) before\b/u,
+  /\bwhat you\b|\byou (?:just |already )?(?:added|put|did|made|changed|drew|created|messed|ruined|broke|removed|erased|deleted|left|missed|generated)\b/u,
+  /\bsomething (?:else|(?:completely |totally |entirely |a bit |very |really )?(?:different|new|better|nicer|other))\b|^(?:(?:do|make|try|give(?: me)?|show(?: me)?) )?(?:anything else|another way|a different (?:way|approach|direction|idea|thing))\b|^give up$/u,
 ];
 /** "Fix it", "make it better", "remove the picture": they do not say what to do, or not to what. */
 const SAYS_NOT_WHAT = new RegExp(`^(?:remove|erase|clear|hide|close|show|fix|change|improve|correct|repair|edit|replace|adjust|enhance|retouch|cut|leave|give|move|make|do|set|turn|get|put|take|clean) (?:${PICTURE}|them|these|those)(?: (?:up|out|look|more|better|right|properly|nicer|nice|good|real|realistic|natural|believable|differently|different|normal|work|like (?:it was|before|that|this)|as (?:it was|before)))*$`, 'u');
+/** Direct photo edits that neither need a new picture nor run through the on-device draft graph. */
+const CLEAR_PHOTO_EDIT = /^(?:(?:make|turn) (?:it|this|that|(?:the )?(?:photo|image|picture)) (?:look )?(?:a (?:bit|little|touch) |much |slightly )?(?:smaller|bigger|larger|wider|taller|square)|(?:resize|scale|upscale|enlarge|crop|uncrop|rotate|flip|mirror|straighten|level|deskew|extend|expand|widen|outpaint|inpaint|brighten|darken|lighten|warm|cool|sharpen|blur|smooth|soften|denoise|desaturate|saturate|whiten|recolou?r|colou?ri[sz]e|retouch|heal)\b|(?:add|put|give) (?:it |this |the (?:photo|image|picture) )?(?:an? )?(?:\S+ )?(?:border|frame|margin|vignette|grain|glow)\b)/u;
 
 /** Only whether the words name an edit counts here, so any photo will do. */
 const ANY_PHOTO = { documentId: 'any', width: 3000, height: 2000 };
 function goesOn(words: string): boolean {
   const said = stripConversationalEdgesV1(words);
   if (TURNS_DOWN.some(pattern => pattern.test(said)) || SAYS_NOT_WHAT.test(said) || removesWhatIsMarked(words) || asksForNoChange(words)) return false;
-  return asksForNewPicture(words) || continuesRequest(words) || isAskEditStep(words) || askOnDeviceHasOwnWayV1(words) || askOnDeviceServesV1(words, ANY_PHOTO, null, null, false);
+  return asksForNewPicture(words) || continuesRequest(words) || CLEAR_PHOTO_EDIT.test(said) || askOnDeviceHasOwnWayV1(words) || askOnDeviceServesV1(words, ANY_PHOTO, null, null, false);
 }
+
+const isKeep = (said: string) => KEEPS.test(said) || ASK_KEEP_WORDS.test(said) || isAskKeepConfirmation(said);
 
 /**
  * What words sent over a picture that waits for Keep say about that picture:
@@ -49,8 +55,11 @@ export type AskPictureWords = 'keep' | 'discard' | 'again' | 'neither';
 export function readAskPictureWords(text: string): AskPictureWords | null {
   if (text.trim() === '') return null;
   const said = stripConversationalEdgesV1(text), rest = stripConversationalEdgesV1(said.replace(NO, ''));
-  if (KEEPS.test(said) || ASK_KEEP_WORDS.test(said) || isAskKeepConfirmation(said)) return 'keep';
+  if (isKeep(said)) return 'keep';
   if (AGAIN.test(rest)) return 'again';
   if (DISCARDS.test(said) || DISCARDS.test(rest)) return 'discard';
-  return rest === said && goesOn(text.trim().replace(APPROVES, '')) ? null : 'neither';
+  if (rest !== said) return 'neither';
+  const next = text.trim().replace(APPROVES, '');
+  if (next !== text.trim() && isKeep(stripConversationalEdgesV1(next))) return 'keep';
+  return goesOn(next) ? null : 'neither';
 }

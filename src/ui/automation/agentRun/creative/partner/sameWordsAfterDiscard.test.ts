@@ -254,6 +254,8 @@ describe('the same words after Discard', () => {
 
   it.each([
     ['a question that is not about the photo', 'What is the weather today?', () => ASK_COPY.photoEditsOnly],
+    ['an order to show the original', 'show me the original', () => ASK_COPY.photoEditsOnly],
+    ['an order to the app itself', 'delete this layer', () => ASK_COPY.photoEditsOnly],
     ['a repeat with no edit to repeat', 'do the same to the others', () => ASK_DOCUMENT_COPY.noEditToRepeat],
     ['an undo with a new request behind it', 'undo that and make it warmer', () => ASK_COPY.discardedResult],
     ['an undo with a change behind "but"', 'undo that but warmer', () => ASK_COPY.discardedResult],
