@@ -9,7 +9,7 @@
 :root .mo-press{transition:transform var(--mo-press),background-color var(--mo-hover),color var(--mo-hover),border-color var(--mo-hover);transition-timing-function:var(--ease-out)}
 :root .mo-press:active:not(:disabled,[aria-disabled=true]){transform:scale(var(--mo-press-scale))}
 .mo-reveal{animation:mo-reveal var(--mo-arrive) var(--ease-ai) calc(min(var(--mo-i,0),5)*var(--mo-stagger)) backwards}
-.mo-tick{stroke-dasharray:1;animation:mo-tick 220ms var(--ease-out)}
+@media (prefers-reduced-motion:no-preference){.mo-tick{stroke-dasharray:1;animation:mo-tick 220ms var(--ease-out)}}
 .mo-light{animation:mo-light var(--mo-enter) var(--ease-out) calc(var(--mo-i,0)*var(--mo-stagger)/2) backwards}
 @media (prefers-reduced-motion:no-preference){.mo-door{transform-box:fill-box;transform-origin:center;animation:mo-door var(--mo-enter) var(--ease-out) forwards}}
 :where(.mo-glow){position:relative}

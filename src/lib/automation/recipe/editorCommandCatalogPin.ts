@@ -242,6 +242,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Layer', id: 'editor.layer.add-layer-bounds-to-selection', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Add Layer Bounds to Selection' },
   { group: 'Layer', id: 'editor.layer.add-mask-from-selection', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Reveal Selection' },
   { group: 'Layer', id: 'editor.layer.add-mask-hide-selection', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Hide Selection' },
+  { group: 'Layer', id: 'editor.layer.add-qr-code', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Add QR Code' },
   { group: 'Layer', id: 'editor.layer.add-text-layer', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Add Text Layer' },
   { group: 'Layer', id: 'editor.layer.add-text-to-selection', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Add Text to Selection' },
   { group: 'Layer', id: 'editor.layer.add-white-layer-mask', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Add Mask' },

@@ -17,6 +17,7 @@ import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { DIALOG_HEADER_RICH_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBTITLE_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { DraftNumberInput } from '@/ui/primitives/DraftNumberInput';
+import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Select } from '@/ui/primitives/Select';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
@@ -290,6 +291,7 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
     </Popover.Trigger>
     <Popover.Portal>
       <Popover.Content {...STEP_KEY_RUN_HANDLERS} ref={contentRef} tabIndex={-1} aria-label={COPY.properties} side="left" align="start" sideOffset={8} collisionPadding={12}
+        onEscapeKeyDown={event => { if (escapeBelongsToActiveDraft(event.target)) event.preventDefault(); }}
         className="z-dialog flex max-h-[var(--radix-popover-content-available-height)] w-[312px] flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)]">
         <div className={DIALOG_HEADER_RICH_CLASS}>
           <div className="flex min-w-0 items-center gap-3">

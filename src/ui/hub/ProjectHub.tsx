@@ -738,8 +738,9 @@ export function ProjectHub(props: ProjectHubProps) {
     // Read the section the hub opened on directly (not via a dep) so this stays a
     // mount-only effect — refocusing on later section changes would steal focus
     // from a pane the user is working in.
+    const { hubSection: section, hubProjectId: projectId } = useLibraryStore.getState();
     const refs = window.innerWidth >= 640 ? desktopRailRefs : mobileRailRefs;
-    const rail = refs.current.get(useLibraryStore.getState().hubSection);
+    const rail = refs.current.get(section);
     if (!rail?.isConnected || rail.closest('[inert]')) return;
     const document = rail.ownerDocument;
     const active = document.activeElement;
@@ -749,7 +750,53 @@ export function ProjectHub(props: ProjectHubProps) {
       && chrome !== null
       && active.closest('.app-chrome') === chrome
       && !active.closest('#project-hub, [role="dialog"], [role="alertdialog"]');
-    if (focusIsUnclaimed || sameChromeOpener) rail.focus();
+    if (!focusIsUnclaimed && !sameChromeOpener) return;
+    if (section === 'projects' && projectId !== null) {
+      const liveDocId = useEditorStore.getState().document?.id ?? null;
+      const link = liveDocId ? getProjectDocumentLink(liveDocId) : null;
+      const refId = link?.projectId === projectId ? link.refId : null;
+      const escapedRefId = refId
+        ? (typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(refId) : refId.replace(/["\\]/g, '\\$&'))
+        : null;
+      const tryFocusTile = (): boolean => {
+        const root = hubRootRef.current;
+        if (!root) return false;
+        const pane = root.querySelector<HTMLElement>('[data-project-detail]');
+        if (!pane || pane.dataset.projectScrollPending === 'true') return false;
+        const tile = (escapedRefId ? root.querySelector<HTMLElement>(`[data-project-photo-target="${escapedRefId}"]`) : null)
+          ?? root.querySelector<HTMLElement>('[data-project-photo-target][tabindex="0"]');
+        if (!tile?.isConnected || tile.closest('[inert]')) return false;
+        tile.focus({ preventScroll: true });
+        return true;
+      };
+      if (tryFocusTile()) return;
+      const root = hubRootRef.current;
+      if (!root) { rail.focus(); return; }
+      let done = false;
+      const finish = (fallback: boolean) => {
+        if (done) return;
+        done = true;
+        observer.disconnect();
+        window.clearTimeout(timer);
+        if (fallback && rail.isConnected && !rail.closest('[inert]')) {
+          const cur = document.activeElement;
+          if (!cur || cur === document.body || cur === document.documentElement || cur === active) rail.focus();
+        }
+      };
+      const check = () => {
+        const cur = document.activeElement;
+        if (cur && cur !== document.body && cur !== document.documentElement && cur !== rail && cur !== active) {
+          finish(false);
+          return;
+        }
+        if (tryFocusTile()) finish(false);
+      };
+      const observer = new MutationObserver(check);
+      observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-project-scroll-pending', 'tabindex'] });
+      const timer = window.setTimeout(() => finish(!tryFocusTile()), 600);
+      return () => { done = true; observer.disconnect(); window.clearTimeout(timer); };
+    }
+    rail.focus();
   }, []);
 
   // Focus left on another rail item follows the page, so its ring never marks a page that is not shown:

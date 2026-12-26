@@ -137,8 +137,10 @@ export function CropActionStripSeat({
         }}
         onCancel={() => {
           if (interactionRef.current?.type !== 'crop') return false;
+          const resting = cropFrameAtRest(interactionRef.current);
           interactionRef.current = null;
           setInteraction(null);
+          if (resting) useEditorStore.getState().setActiveTool('move');
           return true;
         }}
         onRectChange={(rect, edge) => {
