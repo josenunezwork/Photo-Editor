@@ -1,6 +1,6 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import type { OpenAiAutomationFunctionTool } from '@/lib/automation/provider/responsesProtocol';
-import { HAND_LIMITS, HAND_TOOLS, readHandPlan, type HandPlan } from '@/lib/hand/contract';
+import { HAND_LIMITS, readHandPlan, type HandField, type HandPlan, type HandTool } from '@/lib/hand/contract';
 import type { HandLook } from '@/lib/hand/look';
 import type { HandRect } from '@/lib/hand/shape';
 import { HAND_PLACES, placeWithin } from './handPlaces';
@@ -41,16 +41,29 @@ interface Size { readonly width: number; readonly height: number }
 
 const numbers = (count: number) => ({ type: 'array', minItems: count, maxItems: count, items: { type: 'number' } });
 const SEEN = { type: 'object', additionalProperties: false, required: ['box', 'size'], properties: { box: numbers(4), size: numbers(2) } };
+/**
+ * What a model may use of the hand: each tool, and what a stroke may say, with its form. The hand can learn more than
+ * that. A new tool or field of its is a new power for a model, so it is decided here: given, or `null` (`draft-hand-ask`).
+ */
+const TOOLS: Readonly<Record<HandTool, true | null>> = { paint: true, tint: true, lighten: true, darken: true, heal: true, clone: true, blur: true, sharpen: true, smudge: true };
+const FIELDS: Readonly<Record<HandField, object | null>> = {
+  seen: SEEN, area: { type: 'boolean' }, hold: { type: 'string', enum: ['edge', 'line', 'none'] }, size: { type: 'number' }, soft: { type: 'number' },
+  amount: { type: 'number' }, color: { type: 'string' }, even: { type: 'boolean' }, like: { type: 'array', maxItems: 12, items: numbers(2) },
+  from: numbers(2), taper: numbers(2), corners: { type: 'boolean' },
+};
+const given = <T>(list: Readonly<Record<string, T | null>>) => Object.entries(list).filter((one): one is [string, T] => one[1] !== null);
+const GIVEN_TOOLS: readonly unknown[] = given(TOOLS).map(([tool]) => tool);
 const STROKE = {
   type: 'object', additionalProperties: false, required: ['tool', 'path'],
   properties: {
-    tool: { type: 'string', enum: [...HAND_TOOLS] },
+    tool: { type: 'string', enum: GIVEN_TOOLS },
     path: { type: 'array', minItems: 1, maxItems: MOST_POINTS, items: { type: 'array', minItems: 2, maxItems: 3, items: { type: 'number' } } },
-    seen: SEEN, area: { type: 'boolean' }, hold: { type: 'string', enum: ['edge', 'line', 'none'] }, size: { type: 'number' }, soft: { type: 'number' },
-    amount: { type: 'number' }, color: { type: 'string' }, even: { type: 'boolean' }, like: { type: 'array', maxItems: 12, items: numbers(2) },
-    from: numbers(2), taper: numbers(2), corners: { type: 'boolean' },
+    ...Object.fromEntries(given(FIELDS)),
   },
 };
+
+/** The same in words: a model hears it before it answers, and again when an answer goes beyond it. */
+export const HAND_GIVEN = `"tool" is one of ${GIVEN_TOOLS.join(', ')}. A stroke may have ${Object.keys(STROKE.properties).join(', ')}, and nothing else, with at most ${MOST_POINTS} points in its path.`;
 
 export const HAND_ANSWER_TOOL = 'answer_by_hand';
 
@@ -141,6 +154,7 @@ export function readHandAnswer(raw: unknown, step: HandStep, { photo, shown, kno
   const pictures = [...known, { box: [0, 0, photo.width, photo.height], size: [photo.width, photo.height] } as const];
   for (const [index, one] of list.entries()) {
     const own = one !== null && typeof one === 'object' ? one as Record<string, unknown> : {}, seen = seenOf(own.seen ?? outer.seen, shown, pictures);
+    if (!GIVEN_TOOLS.includes(own.tool) || !Object.keys(own).every((name) => Object.hasOwn(STROKE.properties, name))) return { wrong: `Stroke ${index + 1} goes beyond what you may use. ${HAND_GIVEN}` };
     if (!seen) return { wrong: `Stroke ${index + 1}: "seen" is not one of the pictures you were shown. Copy it from the picture that you read its points from.` };
     strokes.push({ ...own, seen });
   }

@@ -29,6 +29,8 @@ key (ADR 0046), under an agreement with fixed limits.
 - **The answer is data.** It is read against one closed form (`handAnswer.ts`): strokes that the hand accepts, places to
   see closer, a verdict, or that strokes cannot do this. The only free words in it are the short lines on the card. They
   are cut to plain text of at most 48 letters, and they also name the draft, its layers and the step in History.
+- **Ask has a list of its own of the hand's tools** and of what a stroke may say. What the hand learns later is a new power
+  for a model: it reaches Ask only when it is given in that list, and the type check asks for the decision.
 - **The strokes are a draft.** Each line has a switch and a slider for its strength. Nothing is written before Keep, and
   Keep is one step in History. The strokes stay in memory: they wait while another photo is in front, and come back when
   a change made under them is undone. A new try always starts from the untouched photo.

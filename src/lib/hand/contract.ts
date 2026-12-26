@@ -122,3 +122,6 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
   }
   return { plan: { strokes } };
 }
+
+/** What a stroke may say besides its tool and its path. */
+export type HandField = (typeof FIELDS)[number];
