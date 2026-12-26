@@ -100,6 +100,12 @@ export interface CanvasSplitCompareSurfaceProps {
   readonly onDrawError?: () => void;
   /** Optional extra overlay content rendered inside `#canvas-workspace` at `z-[8]` (e.g. shared-area crop veil). */
   readonly renderOverlay?: (photo: SplitComparePhotoRect) => ReactNode;
+  /**
+   * Read pointer hover/drag off `.photo-sheet-backdrop` when hosted underneath a photo-sheet dialog
+   * (same mechanism as `CanvasEdgesOnPhoto` and `LightCanvasOverlay`), keeping the overlay strictly
+   * below `z-dialog` while keeping the sliding compare line directly draggable on the photo.
+   */
+  readonly captureBackdrop?: boolean;
   /** Attribute mode so ResultSplitCompare keeps its existing data-* hooks. */
   readonly mode: 'result' | 'line-up';
 }
@@ -132,6 +138,7 @@ export function CanvasSplitCompareSurface({
   onPeek,
   onDrawError,
   renderOverlay,
+  captureBackdrop = false,
   mode,
 }: CanvasSplitCompareSurfaceProps) {
   const area = useCanvasArea();
@@ -156,6 +163,14 @@ export function CanvasSplitCompareSurface({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const evenRef = useRef<HTMLCanvasElement | null>(null);
   const drag = useRef<{ pointerId: number; startX: number; moved: boolean } | null>(null);
+  const backdropCursorRef = useRef<HTMLElement | null>(null);
+  const liveBackdropRef = useRef<{
+    host: HTMLElement | null;
+    span: ReturnType<typeof splitCompareVisibleSpan> | null;
+    fraction: number;
+    x: number;
+    still: boolean;
+  }>({ host: null, span: null, fraction: initialFraction, x: 0, still: false });
 
   const photo = useMemo(() => {
     const [panX, panY] = crispPan(viewport, dpr);
@@ -231,8 +246,129 @@ export function CanvasSplitCompareSurface({
     if (!compareShowing) {
       drag.current = null;
       setDragging(false);
+      setHovering(false);
+      if (backdropCursorRef.current) {
+        backdropCursorRef.current.style.cursor = '';
+        backdropCursorRef.current = null;
+      }
     }
   }, [compareShowing]);
+
+  liveBackdropRef.current = {
+    host: area.host,
+    span,
+    fraction,
+    x: span ? splitCompareX(span, fraction) : 0,
+    still: reducedMotion(),
+  };
+
+  useEffect(() => {
+    if (!captureBackdrop || !compareShowing) return undefined;
+
+    const isBackdrop = (target: EventTarget | null): target is HTMLElement =>
+      target instanceof HTMLElement && target.classList.contains('photo-sheet-backdrop');
+
+    const clearCursor = () => {
+      if (backdropCursorRef.current) {
+        backdropCursorRef.current.style.cursor = '';
+        backdropCursorRef.current = null;
+      }
+    };
+
+    const setCursor = (el: HTMLElement, cursor: string) => {
+      if (backdropCursorRef.current && backdropCursorRef.current !== el) {
+        backdropCursorRef.current.style.cursor = '';
+      }
+      el.style.cursor = cursor;
+      backdropCursorRef.current = el;
+    };
+
+    const localInSpan = (clientX: number, clientY: number) => {
+      const { host, span: curSpan } = liveBackdropRef.current;
+      if (!host || !curSpan) return null;
+      const rect = host.getBoundingClientRect();
+      if (clientX < rect.left || clientX >= rect.right || clientY < rect.top || clientY >= rect.bottom) return null;
+      const lx = clientX - rect.left;
+      const ly = clientY - rect.top;
+      if (lx < curSpan.left - 22 || lx > curSpan.left + curSpan.width + 22 || ly < curSpan.top || ly > curSpan.top + curSpan.height) {
+        return null;
+      }
+      return { lx, ly, span: curSpan };
+    };
+
+    const onPointerDown = (event: globalThis.PointerEvent) => {
+      if (event.button !== 0 || !event.isPrimary || drag.current) return;
+      if (!isBackdrop(event.target)) return;
+      const hit = localInSpan(event.clientX, event.clientY);
+      if (!hit) return;
+      stopPeek.current?.();
+      event.preventDefault();
+      event.stopPropagation();
+      const nearLine = Math.abs(hit.lx - liveBackdropRef.current.x) <= 24;
+      drag.current = { pointerId: event.pointerId, startX: event.clientX, moved: !nearLine };
+      setSettling(false);
+      setDragging(true);
+      setCursor(event.target, 'ew-resize');
+      if (!nearLine) {
+        setFraction(splitCompareFractionAt(hit.span, hit.lx));
+      }
+    };
+
+    const onPointerMove = (event: globalThis.PointerEvent) => {
+      const current = drag.current;
+      const { host, span: curSpan, x: curX } = liveBackdropRef.current;
+      if (current) {
+        if (current.pointerId !== event.pointerId || !host || !curSpan) return;
+        if (!current.moved && Math.abs(event.clientX - current.startX) < SPLIT_COMPARE_DRAG_SLOP_PX) return;
+        current.moved = true;
+        setFraction(splitCompareFractionAt(curSpan, event.clientX - host.getBoundingClientRect().left));
+        return;
+      }
+      if (!isBackdrop(event.target)) {
+        setHovering(false);
+        clearCursor();
+        return;
+      }
+      const hit = localInSpan(event.clientX, event.clientY);
+      const nearLine = hit !== null && Math.abs(hit.lx - curX) <= 24;
+      setHovering(nearLine);
+      if (nearLine) setCursor(event.target, 'ew-resize');
+      else clearCursor();
+    };
+
+    const finishDrag = (event: globalThis.PointerEvent, commit: boolean) => {
+      const current = drag.current;
+      if (!current || current.pointerId !== event.pointerId) return;
+      drag.current = null;
+      setDragging(false);
+      const { host, span: curSpan, fraction: curFrac, still } = liveBackdropRef.current;
+      if (commit && host && curSpan) {
+        if (current.moved) {
+          setFraction(splitCompareRelease(curSpan, splitCompareFractionAt(curSpan, event.clientX - host.getBoundingClientRect().left)));
+        } else {
+          setGlideMs(SETTLE_MS);
+          setSettling(!still);
+          setFraction(splitCompareToggle(curFrac));
+        }
+      }
+      if (!isBackdrop(event.target)) clearCursor();
+    };
+
+    const onPointerUp = (event: globalThis.PointerEvent) => finishDrag(event, true);
+    const onPointerCancel = (event: globalThis.PointerEvent) => finishDrag(event, false);
+
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('pointermove', onPointerMove, true);
+    window.addEventListener('pointerup', onPointerUp, true);
+    window.addEventListener('pointercancel', onPointerCancel, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('pointermove', onPointerMove, true);
+      window.removeEventListener('pointerup', onPointerUp, true);
+      window.removeEventListener('pointercancel', onPointerCancel, true);
+      clearCursor();
+    };
+  }, [captureBackdrop, compareShowing]);
 
   if (!area.host || !photo || !span || !document) return null;
   if (!compareShowing && !renderOverlay) return null;

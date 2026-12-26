@@ -141,8 +141,8 @@ export function computeSharedCropRect(
     if (p.y < minY) minY = p.y;
     if (p.y > maxY) maxY = p.y;
   }
-  const yStart = Math.max(0, Math.ceil(minY + 1e-4));
-  const yEnd = Math.min(canvasH, Math.floor(maxY - 1e-4));
+  const yStart = Math.max(0, Math.ceil(minY - 1e-6));
+  const yEnd = Math.min(canvasH, Math.floor(maxY + 1e-6));
   if (yEnd - yStart < 2) return null;
 
   // Candidate y lines: polygon vertices + up to 240 evenly spaced integer rows.
@@ -166,8 +166,8 @@ export function computeSharedCropRect(
       lefts[i] = canvasW;
       rights[i] = 0;
     } else {
-      lefts[i] = Math.max(0, Math.ceil(span[0] + 1e-4));
-      rights[i] = Math.min(canvasW, Math.floor(span[1] - 1e-4));
+      lefts[i] = Math.max(0, Math.ceil(span[0] - 1e-6));
+      rights[i] = Math.min(canvasW, Math.floor(span[1] + 1e-6));
     }
   }
 
@@ -204,13 +204,13 @@ export function computeSharedCropRect(
   for (let y0 = fineY0Min; y0 <= fineY0Max; y0 += 1) {
     const s0 = horizontalSpanAtY(poly, y0);
     if (!s0) continue;
-    const l0 = Math.max(0, Math.ceil(s0[0] + 1e-4));
-    const r0 = Math.min(canvasW, Math.floor(s0[1] - 1e-4));
+    const l0 = Math.max(0, Math.ceil(s0[0] - 1e-6));
+    const r0 = Math.min(canvasW, Math.floor(s0[1] + 1e-6));
     for (let y1 = Math.max(y0 + 2, fineY1Min); y1 <= fineY1Max; y1 += 1) {
       const s1 = horizontalSpanAtY(poly, y1);
       if (!s1) continue;
-      const x0 = Math.max(l0, Math.ceil(s1[0] + 1e-4));
-      const x1 = Math.min(r0, Math.floor(s1[1] - 1e-4));
+      const x0 = Math.max(l0, Math.ceil(s1[0] - 1e-6));
+      const x1 = Math.min(r0, Math.floor(s1[1] + 1e-6));
       const w = x1 - x0;
       const h = y1 - y0;
       if (w > 0 && h > 0 && w * h > bestArea) {

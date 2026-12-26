@@ -4,7 +4,7 @@ import { Crosshair, Layers } from 'lucide-react';
 import type { AlignedLayerOutcome } from '@/lib/align/alignPhotosProtocol';
 import { AlignPhotosCancelledError, AlignPhotosWorkerClient } from '@/lib/align/alignPhotosWorkerClient';
 import { fitManualAlignment, type ManualPointPair } from '@/lib/align/manualAlignment';
-import { IDENTITY_HOMOGRAPHY } from '@/lib/align/subpixelHomography';
+import { IDENTITY_HOMOGRAPHY, maxCornerDisplacement } from '@/lib/align/subpixelHomography';
 import { warpRgbaHomography } from '@/lib/align/warpRgba';
 import { MAX_RGBA8_BUFFER_BYTES } from '@/lib/dimensions';
 import { MATCH_COLOR_LUT_ID, matchColorLutTitle } from '@/lib/effect/effectName';
@@ -32,7 +32,10 @@ import {
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from '@/ui/dialogs/photoSheet';
-import { Dialog, Select } from '@/ui/primitives';
+import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold';
+import { Checkbox, Dialog, Select } from '@/ui/primitives';
+import { BusyMark } from '@/ui/primitives/BusyMark';
+import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import {
   DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
@@ -201,13 +204,26 @@ async function buildOverlapMatchColorLut(
   return createLutAsset(createId(MATCH_COLOR_LUT_ID), cube);
 }
 
+function nextPaintFrame(): Promise<void> {
+  return new Promise<void>((resolve) => {
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => resolve());
+    } else {
+      window.setTimeout(resolve, 0);
+    }
+  });
+}
+
 function LineUpPhotosSheet() {
+  usePhotoSheetPreviewHold();
   const actions = useCanvasActions();
+  const liveDocumentId = useEditorStore((state) => state.document?.id ?? null);
   const [ownerToken] = useState(() => `line-up-photos:${createId('preview')}`);
   const [session, setSession] = useState<SessionData | null>(null);
   const [baseLayerId, setBaseLayerId] = useState<string>('');
   const [baseBitmap, setBaseBitmap] = useState<ImageBitmap | null>(null);
   const [homographies, setHomographies] = useState<ReadonlyMap<string, Homography>>(() => new Map());
+  const [identityIds, setIdentityIds] = useState<ReadonlySet<string>>(() => new Set());
   const [unalignedIds, setUnalignedIds] = useState<readonly string[]>([]);
   const [progress, setProgress] = useState<{ fraction: number; step: string } | null>(null);
   const [showProgress, setShowProgress] = useState(false);
@@ -262,24 +278,37 @@ function LineUpPhotosSheet() {
     closeLineUpPhotos();
   }, [cleanupResources]);
 
+  // Close cleanly if the user switches to another document tab while this sheet is open.
+  useEffect(() => {
+    if (session && liveDocumentId !== session.source.id) {
+      handleClose();
+    }
+  }, [handleClose, liveDocumentId, session]);
+
   const applyAlignmentResult = useCallback((
     captured: readonly CapturedLayer[],
     refId: string,
     outcomes: readonly AlignedLayerOutcome[],
+    docWidth: number,
+    docHeight: number,
   ) => {
     const nextMap = new Map<string, Homography>();
+    const nextIdentity = new Set<string>();
     const failed: string[] = [];
     for (const item of outcomes) {
       const layer = captured[item.layerIndex];
       if (!layer || layer.id === refId || layer.locked) continue;
       if (item.aligned) {
-        nextMap.set(layer.id, item.forwardH);
+        const isId = item.isIdentity || maxCornerDisplacement(item.forwardH, docWidth, docHeight) < 0.35;
+        nextMap.set(layer.id, isId ? IDENTITY_HOMOGRAPHY : item.forwardH);
+        if (isId) nextIdentity.add(layer.id);
       } else {
         failed.push(layer.id);
       }
     }
 
     setHomographies(nextMap);
+    setIdentityIds(nextIdentity);
     setUnalignedIds(failed);
     setMatchColorLuts(new Map());
     setBusy(false);
@@ -318,7 +347,7 @@ function LineUpPhotosSheet() {
       }
       if (yieldBetween) {
         onReadStep(0.02 + (0.20 * i) / eligible.length, COPY.readingPhoto(i + 1, eligible.length));
-        await new Promise<void>((resolve) => { window.setTimeout(resolve, 0); });
+        await nextPaintFrame();
         if (abort.aborted) {
           refBitmap?.close();
           return null;
@@ -379,13 +408,15 @@ function LineUpPhotosSheet() {
       }
 
       const defaultBaseId = chooseDefaultLineUpBaseId(doc, eligible);
-      setProgress({ fraction: 0.02, step: COPY.preparing });
-      setShowProgress(false);
+      const isLarge = doc.width * doc.height >= 4_000_000;
+      setProgress({ fraction: 0.04, step: COPY.preparing });
+      setShowProgress(isLarge);
 
-      // Start the progress timer BEFORE GPU readbacks so 5 x 24 MP shows live progress right away.
-      const progressTimer = window.setTimeout(() => {
-        if (!abort.signal.aborted && !disposed) setShowProgress(true);
-      }, 900);
+      const progressTimer = isLarge
+        ? null
+        : window.setTimeout(() => {
+          if (!abort.signal.aborted && !disposed) setShowProgress(true);
+        }, 450);
 
       try {
         const readResult = await readAllForWorker(
@@ -447,7 +478,7 @@ function LineUpPhotosSheet() {
           },
         });
         if (abort.signal.aborted || disposed) return;
-        applyAlignmentResult(captured, defaultBaseId, result.alignments);
+        applyAlignmentResult(captured, defaultBaseId, result.alignments, doc.width, doc.height);
       } catch (error) {
         if (error instanceof AlignPhotosCancelledError || abort.signal.aborted || disposed) return;
         setBusy(false);
@@ -455,7 +486,7 @@ function LineUpPhotosSheet() {
         setShowProgress(false);
         setStatusError('Alignment could not finish. Try again or set points by hand.');
       } finally {
-        window.clearTimeout(progressTimer);
+        if (progressTimer !== null) window.clearTimeout(progressTimer);
       }
     };
 
@@ -592,23 +623,9 @@ function LineUpPhotosSheet() {
       .map((c, idx) => (c.id !== nextBaseId && c.locked ? idx : -1))
       .filter((idx) => idx >= 0);
 
-    // Build a single display-sized bitmap on demand for the newly chosen base layer.
-    const targetDocLayer = session.source.layers.find((l) => l.id === nextBaseId);
-    if (targetDocLayer) {
-      const basePixels = await readIsolatedLayerPixels(session.source, targetDocLayer, 2000101, abort.signal);
-      if (abort.signal.aborted) return;
-      if (basePixels) {
-        const nextBmp = await rgbaToDisplayBitmap(basePixels);
-        if (abort.signal.aborted) {
-          nextBmp?.close();
-          return;
-        }
-        replaceBaseBitmap(nextBmp);
-      }
-    }
-
     if (skipIndices.length >= session.layers.length - 1) {
       setHomographies(new Map());
+      setIdentityIds(new Set());
       setUnalignedIds([]);
       setBusy(false);
       setProgress(null);
@@ -616,14 +633,34 @@ function LineUpPhotosSheet() {
       return;
     }
 
+    const isLarge = session.source.width * session.source.height >= 4_000_000;
     setBusy(true);
-    setProgress({ fraction: 0.08, step: COPY.aligning });
-    setShowProgress(false);
-    const progressTimer = window.setTimeout(() => {
-      if (!abort.signal.aborted) setShowProgress(true);
-    }, 900);
+    setProgress({ fraction: 0.06, step: COPY.aligning });
+    setShowProgress(isLarge);
+    const progressTimer = isLarge
+      ? null
+      : window.setTimeout(() => {
+        if (!abort.signal.aborted) setShowProgress(true);
+      }, 450);
 
     try {
+      // Build a single display-sized bitmap on demand for the newly chosen base layer.
+      const targetDocLayer = session.source.layers.find((l) => l.id === nextBaseId);
+      if (targetDocLayer) {
+        if (isLarge) await nextPaintFrame();
+        if (abort.signal.aborted) return;
+        const basePixels = await readIsolatedLayerPixels(session.source, targetDocLayer, 2000101, abort.signal);
+        if (abort.signal.aborted) return;
+        if (basePixels) {
+          const nextBmp = await rgbaToDisplayBitmap(basePixels);
+          if (abort.signal.aborted) {
+            nextBmp?.close();
+            return;
+          }
+          replaceBaseBitmap(nextBmp);
+        }
+      }
+
       const refIdx = Math.max(0, session.layers.findIndex((c) => c.id === nextBaseId));
       const client = clientRef.current ?? new AlignPhotosWorkerClient();
       clientRef.current = client;
@@ -671,7 +708,7 @@ function LineUpPhotosSheet() {
       }
 
       if (result && !abort.signal.aborted) {
-        applyAlignmentResult(session.layers, nextBaseId, result.alignments);
+        applyAlignmentResult(session.layers, nextBaseId, result.alignments, session.source.width, session.source.height);
       }
     } catch (error) {
       if (error instanceof AlignPhotosCancelledError || abort.signal.aborted) return;
@@ -680,7 +717,7 @@ function LineUpPhotosSheet() {
       setShowProgress(false);
       setStatusError('Alignment could not finish. Try again or set points by hand.');
     } finally {
-      window.clearTimeout(progressTimer);
+      if (progressTimer !== null) window.clearTimeout(progressTimer);
     }
   }, [applyAlignmentResult, baseLayerId, readAllForWorker, replaceBaseBitmap, session]);
 
@@ -702,6 +739,12 @@ function LineUpPhotosSheet() {
     setHomographies((prev) => {
       const next = new Map(prev);
       next.set(manualLayerId, fit.forwardH);
+      return next;
+    });
+    setIdentityIds((prev) => {
+      if (!prev.has(manualLayerId)) return prev;
+      const next = new Set(prev);
+      next.delete(manualLayerId);
       return next;
     });
     setUnalignedIds((prev) => prev.filter((id) => id !== manualLayerId));
@@ -752,17 +795,21 @@ function LineUpPhotosSheet() {
   const allUnaligned = !busy && session !== null && !allOthersLocked && homographies.size === 0 && unalignedIds.length > 0;
   const someUnaligned = !busy && unalignedIds.length > 0 && homographies.size > 0;
   const unalignedNames = unalignedIds.map((id) => session?.layers.find((l) => l.id === id)?.name ?? id);
-  const canKeep = Boolean(
-    session && plan && !busy && !keeping && !matchingColor && plan.movedLayerCount > 0,
-  );
+  const isAlreadyAligned = !busy && homographies.size > 0 && [...homographies.keys()].every((id) => identityIds.has(id));
   const canCrop = Boolean(
     plan?.sharedCrop
     && session
     && (plan.sharedCrop.x !== 0 || plan.sharedCrop.y !== 0
       || plan.sharedCrop.width !== session.source.width || plan.sharedCrop.height !== session.source.height),
   );
+  const hasActionableChange = !isAlreadyAligned
+    || (cropToShared && canCrop)
+    || (matchColor && matchColorLuts.size > 0);
+  const canKeep = Boolean(
+    session && plan && !busy && !keeping && !matchingColor && plan.movedLayerCount > 0 && hasActionableChange,
+  );
 
-  const summaryText = busy
+  const noticeText = busy
     ? (progress?.step ?? COPY.aligning)
     : statusError
       ? statusError
@@ -772,16 +819,22 @@ function LineUpPhotosSheet() {
           ? COPY.tooLittleInCommon
           : someUnaligned
             ? COPY.partialUnaligned(unalignedNames)
-            : homographies.size > 0 && [...homographies.values()].every((h) => h === IDENTITY_HOMOGRAPHY)
+            : isAlreadyAligned
               ? COPY.alreadyAligned
-              : COPY.alignedSummary(plan?.movedLayerCount ?? homographies.size);
+              : null;
+  const isWarningNotice = !busy && Boolean(statusError || allOthersLocked || allUnaligned || someUnaligned);
+
+  const subtitle = manualMode
+    ? COPY.manualTitle
+    : session
+      ? COPY.subtitleMeta(session.layers.length, session.source.width, session.source.height)
+      : COPY.preparing;
 
   const pct = Math.max(4, Math.min(100, Math.round((progress?.fraction ?? 0.1) * 100)));
 
   return (
     <>
       <Dialog
-        description={manualMode ? COPY.manualTitle : COPY.subtitle}
         dismissable={false}
         escapeDismissable
         footer={
@@ -827,24 +880,27 @@ function LineUpPhotosSheet() {
         onOpenChange={(open) => { if (!open) handleClose(); }}
         open
         overlayClassName={manualMode ? undefined : PHOTO_SHEET_OVERLAY_CLASS}
+        subtitle={subtitle}
         surfaceStyle={manualMode ? undefined : sheetPosition}
         surfaceWidthClass={manualMode ? MANUAL_WIDTH_CLASS : SHEET_WIDTH_CLASS}
         title={COPY.title}
+        tone="tool"
       >
         <div className="space-y-4" data-line-up-photos-dialog="true">
           {manualMode && session && baseLayer && manualTargetLayer ? (
             <>
               {movingLayers.length > 1 ? (
                 <div className="flex items-center justify-between gap-3">
-                  <label className="text-[12px] text-secondary" htmlFor="line-up-manual-layer">
-                    {COPY.manualLayerLabel}
-                  </label>
-                  <Select
-                    label={COPY.manualLayerLabel}
-                    onChange={(id) => { setManualLayerId(id); setManualError(null); }}
-                    options={movingLayers.map((l) => ({ value: l.id, label: l.name }))}
-                    value={manualTargetLayer.id}
-                  />
+                  <span className="text-[12px] leading-4 text-secondary">{COPY.manualLayerLabel}</span>
+                  <div className="min-w-0 flex-1 max-w-[240px]">
+                    <Select
+                      className="h-8 w-full text-[13px]"
+                      label={COPY.manualLayerLabel}
+                      onChange={(id) => { setManualLayerId(id); setManualError(null); }}
+                      options={movingLayers.map((l) => ({ value: l.id, label: l.name }))}
+                      value={manualTargetLayer.id}
+                    />
+                  </div>
                 </div>
               ) : null}
               <ManualPointsStage
@@ -864,96 +920,76 @@ function LineUpPhotosSheet() {
             </>
           ) : (
             <>
-              <div
-                className={
-                  'rounded-floating px-3 py-2.5 text-[12px] leading-5 text-primary '
-                  + (allUnaligned || allOthersLocked || statusError ? 'border border-[var(--door)]/45 bg-control-fill' : 'bg-control-fill')
-                }
-                data-line-up-status="true"
-                role="status"
-              >
-                <p>{summaryText}</p>
-                {busy && showProgress ? (
-                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-button-fill" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-                    <div
-                      className="h-full rounded-full transition-[width] duration-[var(--mo-swap)] ease-pro motion-reduce:transition-none"
-                      style={{ width: `${pct}%`, background: 'var(--door)' }}
-                    />
+              {noticeText ? (
+                <div
+                  className={
+                    'space-y-2 rounded-floating px-3 py-2 text-[12px] leading-5 text-primary '
+                    + (isWarningNotice ? 'bg-warn-surface' : 'bg-control-fill')
+                  }
+                  data-line-up-status="true"
+                  role="status"
+                >
+                  <div className="flex items-start gap-2">
+                    {busy ? <span className="flex h-5 shrink-0 items-center"><BusyMark size={14} /></span> : null}
+                    <p className="min-w-0 flex-1">{noticeText}</p>
                   </div>
-                ) : null}
-              </div>
-
-              {session && session.layers.length >= 2 && !busy ? (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-[12px] text-secondary">{COPY.baseLabel}</span>
-                    <div className="min-w-0 flex-1 max-w-[200px]">
-                      <Select
-                        label={COPY.baseLabel}
-                        onChange={(id) => { void handleChangeBase(id); }}
-                        options={session.layers.map((l) => ({ value: l.id, label: l.name }))}
-                        value={baseLayerId}
+                  {busy && showProgress ? (
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-button-fill" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+                      <div
+                        className="h-full rounded-full transition-[width] duration-[var(--mo-swap)] ease-pro motion-reduce:transition-none"
+                        style={{ width: `${pct}%`, background: 'var(--door)' }}
                       />
                     </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {session && session.layers.length >= 2 && !busy ? (
+                <div className="space-y-4">
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-[12px] leading-4 text-secondary">{COPY.baseLabel}</span>
+                    <Select
+                      className="h-8 w-full text-[13px]"
+                      label={COPY.baseLabel}
+                      onChange={(id) => { void handleChangeBase(id); }}
+                      options={session.layers.map((l) => ({ value: l.id, label: l.name }))}
+                      value={baseLayerId}
+                    />
                   </div>
 
                   {plan && plan.movedLayerCount > 0 ? (
-                    <div className="space-y-2.5 border-t border-hairline pt-3">
-                      <label className="flex cursor-pointer items-start gap-2.5 text-[13px] text-primary">
-                        <input
-                          checked={showCompare}
-                          className="mt-0.5 size-4 accent-[var(--door)]"
-                          data-line-up-toggle="compare"
-                          onChange={(e) => setShowCompare(e.target.checked)}
-                          type="checkbox"
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="block leading-5">{COPY.compareToggle}</span>
-                          <span className="block text-[11px] leading-4 text-muted">{COPY.compareHint}</span>
-                        </span>
-                      </label>
+                    <div className="flex flex-col gap-1 border-t border-hairline pt-3">
+                      <Checkbox
+                        checked={showCompare}
+                        data-line-up-toggle="compare"
+                        label={COPY.compareToggle}
+                        onChange={(e) => setShowCompare(e.target.checked)}
+                      />
 
-                      <label className={'flex items-start gap-2.5 text-[13px] ' + (canCrop ? 'cursor-pointer text-primary' : 'cursor-default text-muted')}>
-                        <input
-                          checked={cropToShared && canCrop}
-                          className="mt-0.5 size-4 accent-[var(--door)]"
-                          data-line-up-toggle="crop"
-                          disabled={!canCrop}
-                          onChange={(e) => setCropToShared(e.target.checked)}
-                          type="checkbox"
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="block leading-5">{COPY.cropToggle}</span>
-                          <span className="block numeric text-[11px] leading-4 text-muted">
-                            {canCrop && plan.sharedCrop
-                              ? COPY.cropSize(plan.sharedCrop.width, plan.sharedCrop.height)
-                              : COPY.cropUnavailable}
-                          </span>
-                        </span>
-                      </label>
+                      <Checkbox
+                        checked={cropToShared && canCrop}
+                        data-line-up-toggle="crop"
+                        description={canCrop && plan.sharedCrop ? COPY.cropSize(plan.sharedCrop.width, plan.sharedCrop.height) : undefined}
+                        disabled={!canCrop}
+                        disabledReason={COPY.cropUnavailable}
+                        label={COPY.cropToggle}
+                        onChange={(e) => setCropToShared(e.target.checked)}
+                      />
 
-                      <label className="flex cursor-pointer items-start gap-2.5 text-[13px] text-primary">
-                        <input
-                          checked={matchColor}
-                          className="mt-0.5 size-4 accent-[var(--door)]"
-                          data-line-up-toggle="match-color"
-                          onChange={(e) => setMatchColor(e.target.checked)}
-                          type="checkbox"
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="block leading-5">{COPY.matchColorToggle}</span>
-                          <span className="block text-[11px] leading-4 text-muted">
-                            {matchingColor ? COPY.matchingColor : COPY.matchColorHint}
-                          </span>
-                        </span>
-                      </label>
+                      <Checkbox
+                        checked={matchColor}
+                        data-line-up-toggle="match-color"
+                        description={matchingColor ? COPY.matchingColor : COPY.matchColorHint}
+                        label={COPY.matchColorToggle}
+                        onChange={(e) => setMatchColor(e.target.checked)}
+                      />
                     </div>
                   ) : null}
 
                   {movingLayers.length > 0 ? (
                     <div className="border-t border-hairline pt-3">
                       <button
-                        className="btn btn-secondary flex w-full items-center justify-center gap-2 text-[12px]"
+                        className={`${BUTTON_SECONDARY} w-full`}
                         data-line-up-open-manual="true"
                         onClick={() => {
                           if (!manualLayerId && movingLayers[0]) setManualLayerId(movingLayers[0].id);

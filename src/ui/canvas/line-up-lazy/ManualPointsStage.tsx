@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 
 
 import type { ManualPointPair } from '@/lib/align/manualAlignment';
 import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
+import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 
 import { LINE_UP_PHOTOS_COPY as COPY } from './lineUpPhotosCopy';
 
@@ -243,13 +244,13 @@ export function ManualPointsStage({
         {renderPane('src', movingName, srcCanvas, Boolean(pendingRef))}
       </div>
       {error ? (
-        <p className="rounded-floating border border-[var(--door)]/45 bg-control-fill px-3 py-2 text-[12px] text-primary" role="status">
+        <p className="rounded-floating bg-warn-surface px-3 py-2 text-[12px] leading-5 text-primary" role="status">
           {error}
         </p>
       ) : null}
       <div className="flex items-center gap-2">
         <button
-          className="btn btn-ghost min-h-8 rounded px-2.5 text-[12px] text-secondary hover:bg-button-fill hover:text-primary disabled:opacity-40"
+          className={BUTTON_GHOST}
           disabled={pairs.length === 0 && !pendingRef}
           onClick={() => {
             if (pendingRef) setPendingRef(null);
@@ -260,7 +261,7 @@ export function ManualPointsStage({
           {COPY.manualUndoPoint}
         </button>
         <button
-          className="btn btn-ghost min-h-8 rounded px-2.5 text-[12px] text-secondary hover:bg-button-fill hover:text-primary disabled:opacity-40"
+          className={BUTTON_GHOST}
           disabled={pairs.length === 0 && !pendingRef}
           onClick={() => { setPendingRef(null); onChangePairs([]); }}
           type="button"

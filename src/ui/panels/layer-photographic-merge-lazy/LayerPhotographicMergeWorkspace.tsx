@@ -11,7 +11,7 @@ import type { LayerReviewPhase } from '@/ui/panels/useLayerReview';
 import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY as WORKFLOW } from '@/ui/panels/layerPhotographicMergeWorkflowCopy';
 import { pressDialogActionFromChoice } from '@/ui/primitives/dialogChoiceEnter';
 import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS,
-  DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS, dialogSurfaceClass, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
+  DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS, DIALOG_WIDTH_LG, dialogSurfaceClass, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, DialogIconTile, type DialogFact } from '@/ui/primitives/dialogParts';
@@ -111,7 +111,7 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
   return <DialogPrimitive.Root open onOpenChange={(open) => { if (!open && !composingRef.current) onClose(); }}>
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
-      <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(640px,calc(100vw-24px))]' })}
+      <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: DIALOG_WIDTH_LG })}
         data-gimpshop-focus-layer="true" data-layer-photographic-merge-dialog="true"
         onKeyDown={pressDialogActionFromChoice}
         onKeyDownCapture={closeTooltip.wake}

@@ -70,6 +70,7 @@ export function LineUpCanvasOverlay({
       beforeImage={showCompare ? baseBitmap : null}
       beforeLabel={baseLabel}
       beforeWidth={baseBitmap?.width ?? 0}
+      captureBackdrop
       gripVariant="solid"
       handleLabel={COPY.compareHandle}
       handleTitle={COPY.compareHandleTitle}

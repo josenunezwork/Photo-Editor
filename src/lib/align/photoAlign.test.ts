@@ -172,6 +172,15 @@ describe('src/lib/align photo alignment', () => {
     const crop = computeSharedCropRect(W, H, [alignedTop.quad!.corners])!;
     expect(crop.width).toBeGreaterThan(200);
     expect(crop.height).toBeGreaterThan(150);
+
+    // Already-aligned photos covering the full canvas keep exact dimensions (zero 2 px shrink).
+    const fullQuad = [
+      { x: 0, y: 0 },
+      { x: W, y: 0 },
+      { x: W, y: H },
+      { x: 0, y: H },
+    ] as const;
+    expect(computeSharedCropRect(W, H, [fullQuad, fullQuad])).toEqual({ x: 0, y: 0, width: W, height: H });
   });
 
   it('aligns contrast-inverted old-vs-new pairs via unsigned mod-pi outline fallback', () => {
