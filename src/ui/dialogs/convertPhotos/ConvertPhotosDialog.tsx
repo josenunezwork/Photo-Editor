@@ -33,6 +33,10 @@ const sum = (sizes: readonly number[]) => sizes.reduce((total, size) => total + 
 /** A change of the settings is followed once the hand rests. */
 const FOLLOW_MS = 400;
 
+/** Last settings chosen in this session, so reopening starts where the person left off. */
+let lastConvertSettings: ConvertSettings = CONVERT_DEFAULTS;
+let lastConvertLimit = INITIAL_EXPORT_BYTE_LIMIT_DRAFT;
+
 interface Saving { readonly stop: AbortController; readonly saved: number; readonly total: number }
 
 /**
@@ -42,8 +46,8 @@ interface Saving { readonly stop: AbortController; readonly saved: number; reado
 export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: DroppedPhotos; readonly onClose: () => void }) {
   const [session] = useState(() => createConvertSession());
   const photos = useSyncExternalStore(session.subscribe, session.photos);
-  const [settings, setSettings] = useState(CONVERT_DEFAULTS);
-  const [limit, setLimit] = useState(INITIAL_EXPORT_BYTE_LIMIT_DRAFT);
+  const [settings, setSettings] = useState(() => lastConvertSettings);
+  const [limit, setLimit] = useState(() => lastConvertLimit);
   const [reading, setReading] = useState(dropped !== undefined);
   const [note, setNote] = useState('');
   const [dragging, setDragging] = useState(false);
@@ -123,7 +127,14 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
   const nameOf = new Map(onePdf ? [] : readable.map((photo, index) => [photo.id, names[index]!]));
   const bytesOf = ({ made }: PhotoToConvert) => made && (format === 'pdf' && !onePdf ? pdfBytes(made.file.size, 1) : made.file.size);
 
-  const change = (next: Partial<ConvertSettings>) => { setSettings((now) => ({ ...now, ...next })); setReceipt(''); };
+  const change = (next: Partial<ConvertSettings>) => {
+    setSettings((now) => {
+      const updated = { ...now, ...next };
+      lastConvertSettings = updated;
+      return updated;
+    });
+    setReceipt('');
+  };
   const look = useCallback((id: number | null) => { session.lookAt(id); setLookedAt(id); }, [session]);
   const rowButton = (id: number | undefined) => list.current?.querySelector<HTMLElement>(`[data-convert-look="${String(id)}"]`);
   const back = () => {
@@ -189,7 +200,7 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
   const shown = readable[shownAt];
   const step = (to: PhotoToConvert | undefined) => to ? () => look(to.id) : null;
   const choose = () => picker.current?.click();
-  const single = onePdf || photos.length === 1;
+  const single = onePdf || (settled ? made.length === 1 : readable.length === 1);
   const nothing = settled && made.length === 0;
   const toFolder = supportsDirectoryPicker() && !single;
 
@@ -231,7 +242,14 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
         rail?.toggleAttribute('inert', locked);
         if (dropped) start.current = rail?.querySelector<HTMLElement>('[aria-checked="true"]') ?? null;
       }}>
-        <ConvertSettingsRail limit={limit} limitInvalid={limitError !== null} onChange={change} onLimitChange={(next) => { setLimit(next); setReceipt(''); }} settings={settings} />
+        <ConvertSettingsRail limit={limit} limitInvalid={limitError !== null} onChange={change} onLimitChange={(next) => {
+          setLimit((now) => {
+            const updated = typeof next === 'function' ? next(now) : next;
+            lastConvertLimit = updated;
+            return updated;
+          });
+          setReceipt('');
+        }} settings={settings} />
       </section>
       <div className="relative isolate flex min-h-0 min-w-0 flex-1">
         {dragging ? <div aria-hidden="true" className="absolute -inset-2 -z-10 animate-fade-in rounded-floating border-2 border-accent bg-accent-surface" /> : null}

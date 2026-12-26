@@ -69,6 +69,9 @@ interface FindSummary {
 
 /** The person wants no object finder: clicks go by what is round them until the app is opened again. */
 let finderDeclined = false;
+/** Remembered choices for this session so hiding details on the next photo starts the same way. */
+let lastHideStyle: HidePrivateStyle = 'blocks';
+let lastKeepBelow = false;
 
 function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError';
@@ -156,8 +159,8 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
 
   const [preview, setPreview] = useState<RgbaImageBuffer | null>(null);
   const [regions, setRegions] = useState<readonly HidePrivateRegion[]>([]);
-  const [style, setStyle] = useState<HidePrivateStyle>('blocks');
-  const [keepBelow, setKeepBelow] = useState(false);
+  const [style, setStyle] = useState<HidePrivateStyle>(() => lastHideStyle);
+  const [keepBelow, setKeepBelow] = useState(() => lastKeepBelow);
   const [zoomMode, setZoomMode] = useState<ZoomMode>('fit');
   const [busy, setBusy] = useState<BusyProgress | null>(null);
   const [pickingPoint, setPickingPoint] = useState<{ readonly x: number; readonly y: number } | null>(null);
@@ -408,6 +411,7 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
   }, [busy, doc, docH, docW, getWorker, preview, startBusy, stopBusy, stopLooking]);
 
   const handleHideAll = useCallback(() => {
+    setErrorText(null);
     setRegions((prev) => prev.map((item) => (
       item.status === 'suggested'
         ? { ...item, status: 'hidden', seed: freshRedactionSeed() }
@@ -417,6 +421,7 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
 
   const handleClear = useCallback(() => {
     stopLooking();
+    setErrorText(null);
     setRegions([]);
     setFindSummary(null);
   }, [stopLooking]);
@@ -511,7 +516,7 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
     }).catch(() => ({ finder: 'cannot-run', region: null } as const)).then(({ finder, region }) => {
       if (signal.aborted) return;
       stopLooking();
-      if (region) { setRegions((now) => [...now, region]); return; }
+      if (region) { setErrorText(null); setRegions((now) => [...now, region]); return; }
       setNothingThere(true);
       if (finder !== 'used' && finder !== 'cannot-run' && !finderDeclined) ask({ stage: finder === 'not-here' ? 'ask' : finder });
     });
@@ -572,6 +577,7 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
         const w = Math.abs(pt.x - drag.startDocX);
         const h = Math.abs(pt.y - drag.startDocY);
         if (w >= 4 && h >= 4) {
+          setErrorText(null);
           setRegions((prev) => [
             ...prev,
             { id: createId('hide-box'), kind: 'box', status: 'hidden', rect: { x, y, w, h }, seed: freshRedactionSeed() },
@@ -593,6 +599,7 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
     // 2. Clicking a suggested thing hides it.
     const hitSuggested = hitTestRegions(regions, 'suggested', pt.x, pt.y);
     if (hitSuggested) {
+      setErrorText(null);
       setRegions((prev) => prev.map((item) => (
         item.id === hitSuggested.id
           ? { ...item, status: 'hidden', seed: freshRedactionSeed() }
@@ -628,7 +635,13 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
       <div className="flex min-w-0 flex-col gap-2">
         <div className="flex min-h-7 items-center justify-between gap-2" data-hide-private-stage-bar="">
           <span className="truncate text-[12px] text-secondary">
-            {nothingThere && !asking ? COPY.nothingThere : hiddenCount > 0 ? COPY.stageHintHidden : COPY.stageHintIdle}
+            {nothingThere && !asking
+              ? COPY.nothingThere
+              : hiddenCount > 0
+                ? COPY.stageHintHidden
+                : suggestedCount > 0
+                  ? COPY.stageHintSuggested
+                  : COPY.stageHintIdle}
           </span>
           {canZoom ? (
             <ToggleGroup
@@ -757,7 +770,10 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
             items={STYLE_ITEMS}
             label={COPY.styleSection}
             onValueChange={(value) => {
-              if (value === 'blocks' || value === 'blur' || value === 'solid') setStyle(value);
+              if (value === 'blocks' || value === 'blur' || value === 'solid') {
+                lastHideStyle = value;
+                setStyle(value);
+              }
             }}
             value={style}
           />
@@ -769,7 +785,10 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
             data-hide-private-keep-below=""
             disabled={busy !== null}
             label={COPY.keepBelowLabel}
-            onChange={(event) => setKeepBelow(event.target.checked)}
+            onChange={(event) => {
+              lastKeepBelow = event.target.checked;
+              setKeepBelow(event.target.checked);
+            }}
           />
           <p className="text-[12px] leading-4 text-secondary">{keepBelow ? COPY.keptBelowNote : COPY.goneNote}</p>
         </div>
@@ -814,10 +833,16 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
         <button
           aria-disabled={needsSelection ? 'true' : undefined}
           className={needsSelection ? `${DIALOG_SUBMIT_BUTTON_CLASS} ${DIALOG_SUBMIT_REASON_CLASS}` : DIALOG_SUBMIT_BUTTON_CLASS}
+          data-dialog-form-submit={needsSelection ? undefined : ''}
           data-hide-private-keep=""
           disabled={busy !== null || !preview}
-          onClick={needsSelection ? (event) => event.preventDefault() : () => void handleKeep()}
-          title={needsSelection ? COPY.keepDisabledReason : undefined}
+          onClick={needsSelection
+            ? (event) => {
+                event.preventDefault();
+                setErrorText(suggestedCount > 0 ? COPY.keepSuggestedReason : COPY.keepDisabledReason);
+              }
+            : () => void handleKeep()}
+          title={needsSelection ? (suggestedCount > 0 ? COPY.keepSuggestedReason : COPY.keepDisabledReason) : undefined}
           type="button"
         >
           {COPY.keep}

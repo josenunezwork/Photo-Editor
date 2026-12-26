@@ -123,4 +123,17 @@ describe('QR codes and barcodes', () => {
       expect(said[0]).toMatch(new RegExp(words));
     }
   });
+
+  it('skips rasterizing a lazy code image when an early photo or size check already catches the fault', () => {
+    let drawnCalls = 0;
+    const spec = qr({ backgroundEnabled: false });
+    const built = buildCode(spec, { x: 0, y: 0, w: 360 })!;
+    const beneath = paper(360, 360, '#2a3530');
+    const problem = codeProblem({
+      spec, built, width: 360, room: 900, dpi: 72, cutOff: false, beneath,
+      drawn: () => { drawnCalls += 1; return drawn(built.content, 360, 360); },
+    });
+    expect(problem?.message).toMatch(/photo shows/);
+    expect(drawnCalls).toBe(0);
+  });
 });

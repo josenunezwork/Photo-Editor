@@ -576,8 +576,8 @@ function groupGlyphsIntoLines(
       }
 
       const extendedGlyphs = [...attached].sort((a, b) => a.cx - b.cx);
-      const padX = Math.max(3, Math.round(meanH * 0.28));
-      const padY = Math.max(2, Math.round(meanH * 0.22));
+      const padX = Math.max(4, Math.round(meanH * 0.34));
+      const padY = Math.max(3, Math.round(meanH * 0.32));
       const rx = Math.max(0, extMinX - padX);
       const ry = Math.max(0, extMinY - padY);
       const rw = Math.min(width - rx, (extMaxX - extMinX) + padX * 2);
@@ -677,7 +677,30 @@ function checkPlateAroundLine(
     0.65,
     isPlateBg,
   );
-  return plaque && plaque.w >= 28 ? plaque : null;
+  if (!plaque || plaque.w < 28) return null;
+  // EU plates carry a narrow blue country band on the left edge outside the white/yellow plate field; absorb it so the full plate is hidden.
+  const maxBand = Math.max(4, Math.round(plaque.w * 0.18));
+  const y0 = Math.max(0, Math.floor(plaque.y + plaque.h * 0.15));
+  const y1 = Math.min(height - 1, Math.ceil(plaque.y + plaque.h * 0.85));
+  let leftX = plaque.x;
+  for (let step = 0; step < maxBand && leftX > 0; step += 1) {
+    const x = leftX - 1;
+    let blueCount = 0;
+    let total = 0;
+    for (let y = y0; y <= y1; y += 2) {
+      const off = (y * width + x) * 4;
+      const r = rgba[off]!;
+      const g = rgba[off + 1]!;
+      const b = rgba[off + 2]!;
+      total += 1;
+      if (b >= 90 && b - r >= 24 && b - g >= 10) blueCount += 1;
+    }
+    if (total > 0 && blueCount / total >= 0.45) leftX = x;
+    else break;
+  }
+  return leftX < plaque.x
+    ? { x: leftX, y: plaque.y, w: plaque.w + (plaque.x - leftX), h: plaque.h }
+    : plaque;
 }
 
 /**

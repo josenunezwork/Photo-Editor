@@ -53,7 +53,7 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/pri
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
-import { PASSPORT_COPY as COPY } from './passportCopy';
+import { PASSPORT_COPY as COPY, passportSessionMemory } from './passportCopy';
 import { PassportPhotoStage, type PassportStageMode } from './PassportPhotoStage';
 import { PrintSheetPortal } from './PrintSheetPortal';
 import { useDialogVisit } from './useDialogVisit';
@@ -165,12 +165,16 @@ function PassportPhotoBody({
   const sourceW = doc?.width ?? 1;
   const sourceH = doc?.height ?? 1;
 
-  const [countryId, setCountryId] = useState<PassportCountryId>(() => defaultPassportCountry());
-  const [customSpec, setCustomSpec] = useState<CustomPassportSpec>(DEFAULT_CUSTOM_PASSPORT);
-  const [mode, setMode] = useState<PassportStageMode>('single');
-  const [paper, setPaper] = useState<PassportSheetPaperId>(() => defaultPassportSheetPaper());
-  const [cutLines, setCutLines] = useState(true);
-  const [format, setFormat] = useState<PassportExportFormat>('jpeg');
+  const [countryId, setCountryId] = useState<PassportCountryId>(() => passportSessionMemory.countryId ?? defaultPassportCountry());
+  const [customSpec, setCustomSpec] = useState<CustomPassportSpec>(() => passportSessionMemory.customSpec ?? DEFAULT_CUSTOM_PASSPORT);
+  const [mode, setMode] = useState<PassportStageMode>(() => passportSessionMemory.mode ?? 'single');
+  const [paper, setPaper] = useState<PassportSheetPaperId>(() => passportSessionMemory.paper ?? defaultPassportSheetPaper());
+  const [cutLines, setCutLines] = useState(() => passportSessionMemory.cutLines ?? true);
+  const [format, setFormat] = useState<PassportExportFormat>(() => passportSessionMemory.format ?? 'jpeg');
+
+  useEffect(() => {
+    Object.assign(passportSessionMemory, { countryId, customSpec, mode, paper, cutLines, format });
+  }, [countryId, customSpec, cutLines, format, mode, paper]);
   const [quarterTurns, setQuarterTurns] = useState(0);
   const [straightenDeg, setStraightenDeg] = useState(0);
   const [zoom, setZoom] = useState(1);
@@ -751,6 +755,7 @@ function PassportPhotoBody({
           </div>
 
           <PassportPhotoStage
+            detecting={detecting && !headKnown}
             framing={framing}
             mode={mode}
             onCommitLine={handleCommitLine}

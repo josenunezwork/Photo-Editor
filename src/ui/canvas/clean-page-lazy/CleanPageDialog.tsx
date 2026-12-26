@@ -30,6 +30,7 @@ const PROGRESS_DELAY_MS = 1000;
 
 /** The paper most printers hold where this browser's language is spoken. */
 const usualSheet = (): PdfSheet => /-(US|CA|MX|PH|CL|CO)$/i.test(navigator.language) ? 'letter' : 'a4';
+let chosenPdfPaper: PdfSheet | null = null;
 
 interface PageSessionEntry {
   readonly id: string;
@@ -96,7 +97,11 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
   const activePageIdRef = useRef<string>('');
   activePageIdRef.current = activePageId;
 
-  const [paper, setPaper] = useState<PdfSheet>(usualSheet);
+  const [paper, setPaper] = useState<PdfSheet>(() => chosenPdfPaper ?? usualSheet());
+  const handlePaperChange = useCallback((next: PdfSheet) => {
+    chosenPdfPaper = next;
+    setPaper(next);
+  }, []);
   const [renderingPreview, setRenderingPreview] = useState(false);
   const [isDraggingCorner, setIsDraggingCorner] = useState(false);
   const [actualViewport, setActualViewport] = useState<ActualCropViewport | null>(null);
@@ -200,7 +205,7 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
         };
         setPages([entry]);
         setActivePageId(entry.id);
-        if (loaded.shape.matched === 'letter' || loaded.shape.matched === 'a4') setPaper(loaded.shape.matched);
+        if (!chosenPdfPaper && (loaded.shape.matched === 'letter' || loaded.shape.matched === 'a4')) setPaper(loaded.shape.matched);
         if (!loaded.found) setInfoText(COPY.noCornersFound);
         stopBusy();
       } catch (error) {
@@ -367,9 +372,11 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
         });
       }
       if (added.length > 0 && mountedRef.current) {
+        const last = added[added.length - 1]!;
         setPages((prev) => [...prev, ...added]);
-        setActivePageId(added[added.length - 1]!.id);
+        setActivePageId(last.id);
         setActualCrop(null);
+        if (!last.found) setInfoText(COPY.noCornersFound);
       }
     } catch (error) {
       if (controller.signal.aborted || !mountedRef.current) return;
@@ -522,12 +529,12 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
       isDragging: isDraggingCorner,
       keepLabel,
       paper,
-      onPaperChange: setPaper,
+      onPaperChange: handlePaperChange,
       onAddPage: handleTriggerAddPage,
       onSavePdf: () => { void handleSavePdf(); },
       onCancel: handleCancel,
     });
-  }, [busy, handleCancel, handleSavePdf, handleTriggerAddPage, isDraggingCorner, keepLabel, onStateChange, pages.length, paper, subtitle]);
+  }, [busy, handleCancel, handlePaperChange, handleSavePdf, handleTriggerAddPage, isDraggingCorner, keepLabel, onStateChange, pages.length, paper, subtitle]);
 
   const stripItems: readonly CleanPageStripItem[] = useMemo(() => pages.map((p) => ({
     id: p.id,
@@ -612,7 +619,8 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
           onRemove={handleRemove}
           onReorder={handleReorder}
           onSelect={(id) => {
-            setInfoText(null);
+            const picked = pages.find((entry) => entry.id === id);
+            setInfoText(picked && !picked.found ? COPY.noCornersFound : null);
             setErrorText(null);
             setActivePageId(id);
             setActualCrop(null);
@@ -636,7 +644,7 @@ export function CleanPageDialog() {
     subtitle: '',
     isDragging: false,
     keepLabel: COPY.keep,
-    paper: usualSheet(),
+    paper: chosenPdfPaper ?? usualSheet(),
     onPaperChange: () => undefined,
     onAddPage: () => undefined,
     onSavePdf: () => undefined,

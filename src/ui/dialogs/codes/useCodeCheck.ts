@@ -61,13 +61,25 @@ export function useLayerOffPhoto(document: Document, layer: Layer | null): void 
 /** The part of the photo under the code, at the size the code is read at. */
 function photoBeneath(photo: RgbaImage, document: Document, corners: ReturnType<typeof codeCorners>, width: number, height: number): RgbaImage {
   const [start, right, , down] = corners, data = new Uint8ClampedArray(width * height * 4);
-  const limit = (value: number, size: number) => Math.min(size - 1, Math.max(0, Math.floor(value)));
+  const src = photo.data, pw = photo.width, ph = photo.height, maxX = pw - 1, maxY = ph - 1;
+  const rx = right.x - start.x, ry = right.y - start.y, dx = down.x - start.x, dy = down.y - start.y;
+  const sx = pw / document.width, sy = ph / document.height;
   for (let row = 0; row < height; row += 1) {
+    const along = (row + 0.5) / height;
+    const baseX = start.x + dx * along, baseY = start.y + dy * along;
+    const dstRow = row * width * 4;
     for (let column = 0; column < width; column += 1) {
-      const across = (column + 0.5) / width, along = (row + 0.5) / height;
-      const x = start.x + (right.x - start.x) * across + (down.x - start.x) * along, y = start.y + (right.y - start.y) * across + (down.y - start.y) * along;
-      const from = (limit((y * photo.height) / document.height, photo.height) * photo.width + limit((x * photo.width) / document.width, photo.width)) * 4;
-      data.set(photo.data.subarray(from, from + 4), (row * width + column) * 4);
+      const across = (column + 0.5) / width;
+      const px = Math.floor((baseX + rx * across) * sx);
+      const py = Math.floor((baseY + ry * across) * sy);
+      const cx = px < 0 ? 0 : px > maxX ? maxX : px;
+      const cy = py < 0 ? 0 : py > maxY ? maxY : py;
+      const from = (cy * pw + cx) * 4;
+      const to = dstRow + column * 4;
+      data[to] = src[from]!;
+      data[to + 1] = src[from + 1]!;
+      data[to + 2] = src[from + 2]!;
+      data[to + 3] = src[from + 3]!;
     }
   }
   return { width, height, data };
@@ -85,11 +97,14 @@ export function useCodeProblem(made: BuiltCode | null, spec: VectorCodeSpec, pla
       const { tall } = made, corners = codeCorners(place, tall, layer), width = codeWidth(corners);
       // As many pixels as it has on the photo, but no more than reading it takes.
       const across = Math.round(Math.min(width, Math.max(360, made.dots * 4), 1600));
-      const drawn = buildCode(spec, { x: 0, y: 0, w: across })!, down = Math.round(across * tall);
+      const down = Math.round(across * tall);
       setFound(codeProblem({
         spec, built: made, width, dpi: document.dpi, cutOff: isCutOff(corners, document),
         room: Math.min(document.width, document.height / tall),
-        drawn: { width: across, height: down, data: renderVectorToPixels(drawn.content, across, down) },
+        drawn: () => {
+          const drawn = buildCode(spec, { x: 0, y: 0, w: across })!;
+          return { width: across, height: down, data: renderVectorToPixels(drawn.content, across, down) };
+        },
         beneath: photo && !spec.backgroundEnabled ? photoBeneath(photo, document, corners, across, down) : null,
       }));
     }, REST_MS);
