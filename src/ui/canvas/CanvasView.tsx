@@ -303,6 +303,7 @@ import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import { createWholeLayerFilterActions } from './pixelOps/wholeLayerFilterActions';
 import { filterHistoryLabel } from '@/lib/wholeLayerFilterParams';
 import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
+import { layerAlone } from '@/lib/layer/layerAlone';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import type { WholeLayerFilterCatalogEntry, WholeLayerFilterMethod } from './pixelOps/wholeLayerFilterCatalog';
 import { type WholeLayerFilterSelectionScope } from './pixelOps/wholeLayerFilterSelection';
@@ -2717,6 +2718,10 @@ export function CanvasView() {
         readLayerPixelBounds: keepPixelBounds(compositor, () => tabOperationBusyRef.current),
         readLayerAlphaNear: (layer, point, reach, maskOnly) => compositor.readLayerAlphaNear(layer, point, reach, maskOnly),
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
+        readLayerPixelsAsync: async (layer) => {
+          await compositor.whenGpuIdle();
+          return compositor.readLayerPixelsSrgbAsync(layer);
+        },
         readLayerSelectionPixelsAsync: (layer, alpha, signal) =>
           compositor.readLayerSelectionPixelsAsync(layer, alpha, signal, () => !sourceDocumentEditIsActive()),
         applyMask: (layerId) => compositor.applyMaskToLayer(layerId, useEditorStore.getState().document?.layers.find(layer => layer.id === layerId)),
@@ -6853,6 +6858,16 @@ export function CanvasView() {
     return compositor.readLayerSampleSrgb(layer, maxEdge);
   }, []);
 
+  const sampleActiveLayerPixelsAsync = useCallback((maxEdge: number, signal: AbortSignal) => {
+    const compositor = compositorRef.current;
+    const layer = activeRasterLayer(useEditorStore.getState().document);
+    if (!compositor?.deepColorReadbackSupported() || !layer || bakedFilterSourceRefusal(layer)) return null;
+    const { h: sourceHeight, w: sourceWidth } = layerSourceSize(layer);
+    return compositor.whenGpuIdle(signal)
+      .then(() => compositor.captureCompositeSampleAsync(layerAlone(layer), maxEdge, signal, undefined, true))
+      .then((pixels) => pixels && { pixels, sourceHeight, sourceWidth });
+  }, []);
+
   const readActiveLayerPixels = useCallback(async (rect: { x: number; y: number; w: number; h: number } | null) => {
     const compositor = compositorRef.current;
     const layer = activeRasterLayer(useEditorStore.getState().document);
@@ -7798,6 +7813,7 @@ export function CanvasView() {
       inspectDisplayedTransientFrame,
       sampleMergedPixels,
       sampleActiveLayerPixels,
+      sampleActiveLayerPixelsAsync,
       readActiveLayerPixels,
       computeColorRangeSelectionAsync,
       openLocalSegmentationSelection,
