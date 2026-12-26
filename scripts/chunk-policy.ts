@@ -158,6 +158,26 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   // The Add adjustment list shows plain names until they are stored.
   'menu-rare-adjustment-pictures': ['src/ui/panels/adjust/adjustmentExamples.ts'],
   'menu-rare-filter-gallery': ['src/ui/dialogs/FilterGallery.tsx', 'src/ui/dialogs/filterGalleryPictures.ts'],
+  // The filters of the Filter menu that rewrite a layer's pixels: their window with its live preview, and the run on the
+  // layer with the worker's host, which Ask's denoise starts too. `offline-plan.ts` stores the worker with them.
+  'photo-action-preview': [
+    'src/ui/canvas/pixelOps/wholeLayerFilterMerge.ts',
+    'src/ui/dialogs/filterDialogCanvasPreview.ts',
+    'src/ui/dialogs/filterDialogPresets.ts',
+    'src/ui/dialogs/filterDialogSharedState.ts',
+    'src/ui/dialogs/filterDialogVeil.ts',
+  ],
+  'menu-rare-filter-run': [
+    'src/ui/canvas/pixelOps/wholeLayerFilterResolvedParams.ts',
+    'src/ui/canvas/pixelOps/wholeLayerFilterSelection.ts',
+    'src/ui/canvas/pixelOps/wholeLayerFilterUploadPlan.ts',
+    'src/ui/canvas/pixelOps/wholeLayerFilterWorkerFactory.ts',
+    'src/ui/canvas/pixelOps/wholeLayerFilterWorkerHost.ts',
+    'src/ui/canvas/pixelOps/wholeLayerFilterWorkerProtocol.ts',
+    'src/ui/canvas/pixelOps/wholeLayerPixelOpRun.ts',
+    'src/ui/canvas/pixelOps/wholeLayerPixelOpTransaction.ts',
+    'src/ui/canvas/pixelOps/wholeLayerReadbackStaging.ts',
+  ],
   // The font button shows its font without them.
   'menu-rare-fonts': ['src/lib/shell/fontCatalogList.ts', 'src/lib/shell/fontShelf.ts', 'src/ui/panels/FontList.tsx', 'src/ui/panels/adjust/textPreviewFrame.ts'],
   'menu-rare-type-styles': ['src/ui/panels/adjust/TextStylePictures.tsx'],
@@ -424,6 +444,8 @@ const STRAY_SOURCE_HOMES = [
   ['desktop-host', 'src/lib/platform/keepUnsavedEdits.ts'],
   ['menu-rare-automation-host', 'src/ui/automation/jobs/automationJobsHealth.ts'],
   ['menu-rare-model-offer', 'src/ui/projects/away/objectModelAskCopy.ts'],
+  // Ask's workers, Content-Aware Scale and the filters' preview read it; that file imports no page code either.
+  ['menu-rare-photo-measurements', 'src/lib/bilinearResample.ts'],
   ['project-methods', 'src/lib/automation/project/decide/index.ts'],
 ] as const;
 
@@ -528,7 +550,6 @@ export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/ops/shadowsHighlights.ts',
   'src/lib/automation/agent/agentRasterTransform.ts',
   'src/lib/automation/agent/selection/agentColorRangeSelectionContract.ts',
-  'src/lib/bilinearResample.ts',
   'src/lib/effect/effectSoloPreviewCopy.ts',
   'src/lib/layer/layerWorkflowFilters.ts',
   'src/lib/platform/perfStats.ts',
@@ -1432,30 +1453,11 @@ export const CATALOGUE_CHECK_ON_DEMAND_CHUNK_NAMES = Object.freeze(['catalogue-c
 export const PROJECT_METHODS_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-methods'] as const);
 
 /**
- * The 22 whole-layer CPU filters (CLAHE, non-local means, SLIC, low-poly,
- * anisotropic Kuwahara, …) and the 21 pixel-op modules only they import.
- *
- * This root is unlike every other one above: it reserves a name for code that
- * ALREADY SHIPS. CS3a-1 put the filter registry behind a first-use
- * `await import()` (`src/ui/canvas/pixelOps/wholeLayerFilterActions.ts`, the
- * single dynamic door), which moved WHEN the bytes are parsed but not WHERE
- * they live: with no on-demand route the chunk still emitted into `assets/`,
- * so every visitor installs ~12 kB gzip of pixel math whether or not they ever
- * open Image > Filters. Reserving the root converts that install cost into
- * first-use fetch cost, runtime-cached by the service worker on the gesture
- * that already loads the module.
- *
- * It is charged to the NON-AGENT on-demand aggregate
- * (`NON_AGENT_ON_DEMAND_JS_ROOTS`), because the fetcher is a person picking a
- * filter from the editor's own menu — no Agent Run workspace is involved. The
- * root question is always "who fetches this?", never "which program asked for
- * it".
- *
- * The honest cost, stated because it is not a size win: a first Filters use
- * goes from parse-only to fetch-then-parse, and a COLD first open with no
- * network degrades where it previously worked offline. `whole-layer-pixel-ops`
- * keeps what healing, resizing and component searches call and stays
- * install-precached: the registry is not their only importer.
+ * The filters that rewrite a layer's pixels (CLAHE, non-local means, SLIC, low-poly, anisotropic Kuwahara, …) and the
+ * pixel-op modules only they import. They run in `wholeLayerFilter.worker`, which Vite builds on its own, so this root
+ * emits nothing today; a page module that imports the registry one day lands here and not in the install. Charged to
+ * the NON-AGENT on-demand aggregate (`NON_AGENT_ON_DEMAND_JS_ROOTS`): a person picks a filter from the menu.
+ * `whole-layer-pixel-ops` keeps what healing, resizing and component searches call and is installed.
  */
 export const WHOLE_LAYER_FILTERS_ON_DEMAND_CHUNK_NAMES = Object.freeze(['whole-layer-filters'] as const);
 
