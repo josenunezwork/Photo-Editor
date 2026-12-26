@@ -6,9 +6,10 @@
  * `role="alert"` and a Reload button. Two of them are not failures at all —
  * a lost context and a restoring context are waits, and dressing a wait as a
  * verdict tells the user the session is over when it is about to resume. The
- * fifth, an absent WebGL2, IS terminal (GIMPshop Web has no software
+ * fifth, an absent WebGL2, IS terminal (the app has no software
  * fallback), and it was the only one that said nothing about what would fix it.
  */
+import { APP_NAME } from '@/lib/brand';
 
 export type EngineErrorKind =
   /** The browser has no WebGL2 at all. Terminal, and worth a remedy. */
@@ -34,8 +35,8 @@ export interface EngineErrorPresentation {
   tone: 'error' | 'wait';
 }
 
-/** This identifies the missing graphics support error from createGL. */
-export const WEBGL2_REQUIRED_SENTENCE = 'WebGL2 is required for GIMPshop Web.';
+/** The sentence createGL throws, word for word. Written here again because the engine loads later than this file. */
+export const WEBGL2_REQUIRED_SENTENCE = `WebGL2 is required for ${APP_NAME}.`;
 
 export const WEBGL2_REMEDY_SENTENCE =
   'Turn on hardware acceleration in your browser settings, then reload. You can also try another browser that supports WebGL2.';

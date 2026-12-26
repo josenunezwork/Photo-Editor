@@ -4,9 +4,14 @@ import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { ChevronRight, CircleCheck, CirclePause, Download, ExternalLink, FolderDown, GalleryThumbnails, Info, Play, Scan, ScanSearch, TriangleAlert, Type, User, X, type LucideIcon, type LucideProps } from 'lucide-react';
 import { askGlyphStrokeWidth } from '@/ui/primitives/askSpark';
 import { downloadBlob, saveTextFile, uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
+import { readBlobAiMark } from '@/lib/export/blobAiMark';
+import { embedPngExportMetadata, fileMetadata } from '@/lib/export/metadata';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { registerUnloadGuard } from '@/lib/platform/unloadGuard';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { aiMarkChoice } from '@/lib/layer/aiMark';
+import { readLinkedFile } from '@/lib/library/linkedSource';
+import { projectDocumentAiMark } from '@/lib/library/projectDocuments';
 import { projectRoleReviewQueue, readMethodReviewQueue, type MethodReviewQueue } from '@/lib/automation/generalImage/methodEscalation';
 import type * as RoleMethodLibrary from '@/lib/automation/generalImage/projectRoleMethodLibrary';
 import type * as RoleMethodMemory from '@/lib/automation/generalImage/projectRoleMethodMemory';
@@ -627,6 +632,32 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
   const { previewRoleSample, reproduceApprovedRoleOutput, runProjectRoleBatch } = runtime.batch;
   const { MAX_ROLE_METHOD_PHOTOS, synthesizeProjectRoleMethod } = runtime.synthesis;
 
+  /** The AI mark of a project photo for exported copies, respecting the shared export switch. */
+  const aiMarkForPhoto = async (photoId: string) => {
+    if (!aiMarkChoice.getState().on) return undefined;
+    const ref = projectRef.current.documents.find(doc => doc.id === photoId);
+    if (!ref) return undefined;
+    if (ref.source.kind === 'snapshot') return projectDocumentAiMark(ref.source.tileDocumentId);
+    if (ref.source.kind === 'handle' || ref.source.kind === 'folder') {
+      const read = await readLinkedFile(ref.source, { prompt: false }).catch(() => null);
+      if (read?.ok) {
+        const flat = await readBlobAiMark(read.file);
+        if (flat) return flat;
+        const sig = new Uint8Array(await read.file.slice(0, 4).arrayBuffer());
+        if (sig[0] === 0x50 && sig[1] === 0x4b && sig[2] === 0x03 && sig[3] === 0x04) {
+          const { readProjectFileAiMark } = await import('@/lib/library/projectFileAiMark');
+          return readProjectFileAiMark(read.file);
+        }
+      }
+    }
+    return undefined;
+  };
+  const encodeCopyPng = async (raster: Raster, photoId: string) => {
+    const png = encodeRgba8Png(raster);
+    const aiMade = await aiMarkForPhoto(photoId);
+    return aiMade ? embedPngExportMetadata(png, fileMetadata(undefined, aiMade)) : png;
+  };
+
   /** Exports every ready row, one at a time: a changed photo is skipped and counted, names never collide or replace. */
   const exportReady = <Row extends { readonly photoId: string; readonly output: unknown }>(runRows: readonly Row[],
     reproduce: (row: Row) => Promise<Raster | null>, folderName?: string) => { const before = message; return perform(async signal => {
@@ -638,7 +669,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     if (!picker) setMessage(EXPORT_ALL_COPY.progress(0, count));
     try {
       const result = await exportAllRecordedReady(runRows, {
-        reproduce, encode: encodeRgba8Png, title, download: downloadBlob,
+        reproduce, encode: (raster, row) => encodeCopyPng(raster, row.photoId), title, download: downloadBlob,
         // Cancel (or closing the panel) while the picker is open must not leave an empty folder behind.
         pickDirectory: picker && (async () => {
           setMessage(COPY.choosingFolder);
@@ -665,9 +696,12 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     const raster = await reproduce();
     signal.throwIfAborted();
     if (!raster) throw new Error();
-    const { recordedExportFileName } = await import('./projectRecordedExportAll');
+    const [{ recordedExportFileName }, png] = await Promise.all([
+      import('./projectRecordedExportAll'),
+      encodeCopyPng(raster, photoId),
+    ]);
     signal.throwIfAborted();
-    downloadBlob(new Blob([uint8ArrayToArrayBuffer(encodeRgba8Png(raster))], { type: 'image/png' }), recordedExportFileName(title(photoId)));
+    downloadBlob(new Blob([uint8ArrayToArrayBuffer(png)], { type: 'image/png' }), recordedExportFileName(title(photoId)));
   }, COPY.exportFailed);
 
   /** Ready photos are judged by eye before an export, so theirs are the larger pair; held rows keep the small one. */

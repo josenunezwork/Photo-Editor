@@ -9,6 +9,7 @@ import { mapPoint, mappedMaskLayer, type LayerSetMap } from '@/lib/layer/layerSe
 import { documentToSourcePoint, layerDocumentCorners } from '@/lib/layer/layerTransform';
 import { maskGeometry } from '@/lib/layer/maskProperties';
 import { createGimpshopArchive } from '@/lib/project/gimpshop';
+import { PROJECT_FILE_EXTENSION } from '@/lib/project/projectFileKinds';
 import { renderTextToPixels } from '@/lib/text/text';
 import { renderVectorToPixels } from '@/lib/vector/vector';
 import type { Document } from '@/model/Document';
@@ -274,5 +275,5 @@ export async function fileInSize(compositor: Compositor, tabId: string, picture:
     ...(readLayerDeepPixels ? { ...deep, readLayerDeepPixels: (layer: Layer) => (own(layer) ? null : readLayerDeepPixels(layer)) } : {}),
   });
   if (!isCurrent()) throw new Error('The picture changed while it was being copied.');
-  return new File([uint8ArrayToArrayBuffer(archive)], name + '.gimpshop', { type: 'application/x-gimpshop' });
+  return new File([uint8ArrayToArrayBuffer(archive)], name + PROJECT_FILE_EXTENSION, { type: 'application/x-gimpshop' });
 }

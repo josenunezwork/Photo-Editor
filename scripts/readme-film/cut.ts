@@ -10,6 +10,26 @@ export interface TakeFrames {
   readonly full?: boolean;
 }
 
+/** Where the pointer was at a moment, in seconds. */
+export interface Step { readonly t: number; readonly x: number; readonly y: number }
+
+/**
+ * A busy machine loses pictures. Where the pointer went on meanwhile it jumps on film, and the take is filmed again.
+ * A page that was held shows the leap one picture after the wait.
+ */
+export function pointerJumps({ frames, marks }: TakeFrames, way: readonly Step[]): string[] {
+  const times = frames.map(({ t }) => t).sort((a, b) => a - b);
+  return times.slice(1).flatMap((t, index) => {
+    const before = times[index]!;
+    const mark = marks.filter((entry) => entry.t <= before).at(-1);
+    const gone = way.filter((step) => step.t > before && step.t <= (times[index + 2] ?? t));
+    if (!mark || t - before < 0.09 || gone.length === 0) return [];
+    const from = way.filter((step) => step.t <= before).at(-1) ?? gone[0]!;
+    const pixels = Math.hypot(gone.at(-1)!.x - from.x, gone.at(-1)!.y - from.y);
+    return pixels > 30 ? [`${Math.round(pixels)} px at ${mark.label}+${(before - mark.t).toFixed(1)}`] : [];
+  });
+}
+
 /** A part of the page in CSS pixels; its height follows from the picture's shape. */
 export interface View { readonly x: number; readonly y: number; readonly width: number }
 

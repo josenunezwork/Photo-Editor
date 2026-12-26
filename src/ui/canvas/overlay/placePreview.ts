@@ -8,7 +8,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 
 import { CHECKER_CELL, CHECKER_DARK, CHECKER_LIGHT } from './canvasChecker';
-import { inkAlpha, inkCasing, readCanvasInk } from './canvasInk';
+import { inkCasing, inkVeil, readCanvasInk } from './canvasInk';
 
 interface Box { x: number; y: number; w: number; h: number }
 
@@ -86,7 +86,7 @@ function centerMark(document: Document, viewport: Viewport): HTMLElement | null 
     return element;
   };
   const frame = place(globalThis.document.createElement('div'), { x: (photo.w - w) / 2, y: (photo.h - h) / 2, w, h });
-  Object.assign(frame.style, { background: inkAlpha(ink.ink, 0.28), border: `1.5px solid ${ink.ink}`, boxShadow: `0 0 0 1px ${inkCasing(ink, 0.45)}`, boxSizing: 'border-box' });
+  Object.assign(frame.style, { background: inkVeil(0.24), border: `1.5px solid ${ink.ink}`, boxShadow: `0 0 0 1px ${inkCasing(ink, 0.55)}`, boxSizing: 'border-box' });
   mark.append(line({ x: photo.w / 2 - 0.5, y: 0, w: 1, h: photo.h }), line({ x: 0, y: photo.h / 2 - 0.5, w: photo.w, h: 1 }), frame);
   return mark;
 }

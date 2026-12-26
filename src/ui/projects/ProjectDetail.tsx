@@ -325,6 +325,7 @@ import { useProjectNewPhotos, type ProjectShowPhotosRequest } from './useProject
 import { PROJECT_IMPORT_RESULT_COPY } from './projectImportResultCopy';
 import { FOREIGN_IMAGE_EXTENSIONS } from '@/lib/image/foreignImageFormat';
 import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
+import { PROJECT_FILE_EXTENSIONS } from '@/lib/project/projectFileKinds';
 import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
@@ -340,7 +341,7 @@ const QUICK_EXPORT_SCOPE_NAMES = {
   finished: PROJECT_STATUS_BAND_COPY.exportFinishedScope,
 } as const;
 /** The "Add files…" picker: the shared single-image list, HEIC/HEIF, plus the layered formats project import reads. */
-export const PROJECT_FILE_INPUT_ACCEPT = [...RASTER_IMAGE_EXTENSIONS, ...FOREIGN_IMAGE_EXTENSIONS, '.psd', '.psb', '.ora', '.gimpshop'].join(',');
+export const PROJECT_FILE_INPUT_ACCEPT = [...RASTER_IMAGE_EXTENSIONS, ...FOREIGN_IMAGE_EXTENSIONS, '.psd', '.psb', '.ora', ...PROJECT_FILE_EXTENSIONS].join(',');
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy Brief and Disabled Controls — Brief loading failure and disabled-action wrappers guard optional project actions.

@@ -16,7 +16,7 @@ import {
 import type { Selection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { canvasCursor } from '@/ui/canvas/cursors/canvasCursors';
-import { HANDLE_FILL } from '@/ui/canvas/overlay/canvasInk';
+import { HANDLE_ACTIVE_FILL, HANDLE_EDGE, HANDLE_FILL } from '@/ui/canvas/overlay/canvasInk';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { noteCanvasDraft, registerCanvasDraftUndo } from '@/lib/shell/canvasDraftUndo';
 import { closeTransformSelection, isTransformSelectionOpen, openTransformSelection, transformSelectionStart } from '@/ui/canvas/transformSelectionState';
@@ -63,6 +63,7 @@ function TransformSelectionBox({ barClassName, spacePressedRef, source }: Transf
   const viewport = useEditorStore((state) => state.viewport);
   const [box, setBox] = useState(() => transformSelectionStart() ?? selectionTransformBox(bounds));
   const [hover, setHover] = useState<Grip>({ kind: 'move' });
+  const [activeGrip, setActiveGrip] = useState<Grip | null>(null);
   const [outside, setOutside] = useState(false);
   const [clamp, setClamp] = useState<HeldClampNotice | null>(null);
   const drag = useRef<Drag | null>(null);
@@ -95,6 +96,7 @@ function TransformSelectionBox({ barClassName, spacePressedRef, source }: Transf
     if (!drag.current) return false;
     change(drag.current.box);
     drag.current = null;
+    setActiveGrip(null);
     return true;
   };
   const close = () => { live.current = null; closeTransformSelection(); };
@@ -166,8 +168,10 @@ function TransformSelectionBox({ barClassName, spacePressedRef, source }: Transf
     event.currentTarget.focus({ preventScroll: true });
     event.currentTarget.setPointerCapture(event.pointerId);
     const from = toDocument(event);
-    drag.current = { grip: gripAt(from), box, from };
-    setHover(drag.current.grip);
+    const grip = gripAt(from);
+    drag.current = { grip, box, from };
+    setActiveGrip(grip);
+    setHover(grip);
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const point = toDocument(event);
@@ -194,6 +198,7 @@ function TransformSelectionBox({ barClassName, spacePressedRef, source }: Transf
     event.stopPropagation();
     if (event.type === 'pointercancel') { dropDrag(); return; }
     drag.current = null;
+    setActiveGrip(null);
   };
   const onBarKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const field = event.target instanceof HTMLInputElement ? event.target : null;
@@ -245,7 +250,7 @@ function TransformSelectionBox({ barClassName, spacePressedRef, source }: Transf
         data-transform-selection="box"
         onKeyDown={onKeyDown}
         onDoubleClick={(event) => { event.stopPropagation(); if (hover.kind === 'move') apply(); }}
-        onLostPointerCapture={() => { drag.current = null; }}
+        onLostPointerCapture={() => { drag.current = null; setActiveGrip(null); }}
         onPointerCancel={endDrag}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -262,9 +267,18 @@ function TransformSelectionBox({ barClassName, spacePressedRef, source }: Transf
           <polygon points={corners.map(({ x, y }) => `${x},${y}`).join(' ')} stroke="var(--canvas-ink)" strokeDasharray="4 3" strokeWidth={1} />
           {handles.map(({ hx, hy }) => {
             const at = toScreen(selectionTransformPoint(box, hx, hy));
+            const held = activeGrip?.kind === 'handle' && activeGrip.handle.hx === hx && activeGrip.handle.hy === hy;
+            const over = !activeGrip && hover.kind === 'handle' && hover.handle.hx === hx && hover.handle.hy === hy;
+            const size = held || over ? 12 : 8;
+            const half = size / 2;
+            const rotate = `rotate(${degrees} ${at.x} ${at.y})`;
             return (
-              <rect fill={HANDLE_FILL} height={8} key={`${hx},${hy}`} stroke="var(--canvas-ink)" strokeWidth={1.25}
-                transform={`rotate(${degrees} ${at.x} ${at.y})`} width={8} x={at.x - 4} y={at.y - 4} />
+              <g key={`${hx},${hy}`}>
+                {held ? <rect fill="none" height={size} stroke="var(--canvas-ink-casing)" strokeWidth={3.5} transform={rotate} width={size} x={at.x - half} y={at.y - half} /> : null}
+                <rect fill={held ? HANDLE_ACTIVE_FILL : HANDLE_FILL} height={size}
+                  stroke={held ? HANDLE_FILL : over ? HANDLE_ACTIVE_FILL : HANDLE_EDGE}
+                  strokeWidth={held || over ? 1.5 : 1} transform={rotate} width={size} x={at.x - half} y={at.y - half} />
+              </g>
             );
           })}
         </svg>

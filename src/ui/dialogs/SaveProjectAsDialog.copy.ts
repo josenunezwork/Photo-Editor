@@ -1,3 +1,4 @@
+import { PROJECT_FILE_EXTENSION } from '@/lib/project/projectFileKinds';
 import type { ProjectSaveOutcome } from '@/lib/project/projectSaveOutcome';
 import { supportsSaveFilePicker } from '@/lib/platform/fsAccess';
 import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
@@ -10,13 +11,13 @@ export const SAVE_PROJECT_AS_DIALOG_COPY = {
   projectCopyTitle: 'Save a Copy as File',
   get detachedCopyNote(): string {
     return savesFileItself()
-      ? 'Save the open photo as an editable .gimpshop file.'
-      : 'Download the open photo as an editable .gimpshop file.';
+      ? `Save the open photo as an editable ${PROJECT_FILE_EXTENSION} file.`
+      : `Download the open photo as an editable ${PROJECT_FILE_EXTENSION} file.`;
   },
   get projectCopyNote(): string {
     return savesFileItself()
-      ? 'Save an editable copy as a .gimpshop file. The photo in your project keeps its current version.'
-      : 'Download an editable .gimpshop file. The photo in your project keeps its current version.';
+      ? `Save an editable copy as a ${PROJECT_FILE_EXTENSION} file. The photo in your project keeps its current version.`
+      : `Download an editable ${PROJECT_FILE_EXTENSION} file. The photo in your project keeps its current version.`;
   },
   get newProjectCopyVisit(): string {
     return savesFileItself()

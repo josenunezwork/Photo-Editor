@@ -14,6 +14,7 @@ import {
   MAX_AGENT_VISUAL_OBSERVATIONS,
 } from './agentRunProtocol';
 import { validateAutomationBriefText, validateAutomationCommandText, validateAutomationJobSheetText } from '@/lib/automation/recipe/validation';
+import { APP_SHORT_NAME } from '@/lib/brand';
 
 function kitFile(path: string): string {
   const file = automationAgentKit('2026-01-01T00:00:00.000Z').files.find((candidate) => candidate.path === path);
@@ -59,8 +60,8 @@ describe('automation agent kit', () => {
     expect(manifest.localAgentKit.files).toContain('validation/openai-smoke-report.example.json');
     expect(manifest.localValidation.modes).toContain('--brief path/to/creative-brief.json');
     expect(manifest.localValidation.modes).toContain('--job-sheet path/to/automation-job-sheet.json');
-    expect(manifest.localCreativeBriefs.schema.title).toBe('GIMPshop Automation Creative Brief');
-    expect(manifest.localJobSheets.schema.title).toBe('GIMPshop Automation Job Sheet');
+    expect(manifest.localCreativeBriefs.schema.title).toBe(`${APP_SHORT_NAME} Automation Creative Brief`);
+    expect(manifest.localJobSheets.schema.title).toBe(`${APP_SHORT_NAME} Automation Job Sheet`);
     expect(manifest.localToolCalls.command).toBe('npm run automation:tool-call --');
     expect(manifest.localToolCalls.supportedTools).toContain('gimpshop.plan_creative_brief');
     expect(manifest.localToolCalls.apiSafeToolNames).toContain('gimpshop_plan_creative_brief');

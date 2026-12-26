@@ -66,7 +66,8 @@ vi.mock('@/lib/library/syncArchive', () => ({
   syncArchiveToSnapshot: controllerMocks.syncArchiveToSnapshot,
 }));
 
-vi.mock('@/state/libraryStore', () => ({
+vi.mock('@/state/libraryStore', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/state/libraryStore')>()),
   registerProjectSyncBackend: controllerMocks.registerProjectSyncBackend,
   registerProjectSyncBootstrap: controllerMocks.registerProjectSyncBootstrap,
   useLibraryStore: {
@@ -74,6 +75,8 @@ vi.mock('@/state/libraryStore', () => ({
     subscribe: controllerMocks.subscribe,
   },
 }));
+
+import { SYNC_UNAVAILABLE_MESSAGE } from '@/lib/library/cloudBackupFailure';
 
 import type { ProjectSyncApi, RemoteProjectDescriptor, RemoteProjectRow } from '@/lib/hosted/projectSync';
 import type { ProjectSyncFenceV1 } from '@/lib/library/libraryDb';
@@ -243,6 +246,9 @@ function createStoreState(projects: LibraryProject[] = []) {
     projects: [...projects],
     remoteProjects: [] as RemoteProjectSummary[],
     syncBusy: {} as Record<string, string | undefined>,
+    syncAuthorityAccountId: null as string | null,
+    syncAuthorityByProjectId: {} as Record<string, boolean | undefined>,
+    syncAuthorityReady: false,
     applyRemoteProjectMetadata: vi.fn<(next: LibraryProject) => Promise<void>>(),
     materializeRemotePendingDocument: vi.fn(async () => ({ status: 'missing' as const })),
     updateProjectSyncMeta: vi.fn<(
@@ -259,6 +265,44 @@ function createStoreState(projects: LibraryProject[] = []) {
     applySyncProjectPostimage: vi.fn(),
     deleteProject: vi.fn(),
   };
+  state.beginSyncAuthorityProjection.mockImplementation((accountId: string) => {
+    state.syncAuthorityAccountId = accountId;
+    state.syncAuthorityByProjectId = {};
+    state.syncAuthorityReady = false;
+  });
+  state.failSyncAuthorityProjection.mockImplementation((accountId: string) => {
+    state.syncAuthorityAccountId = accountId;
+    state.syncAuthorityByProjectId = {};
+    state.syncAuthorityReady = false;
+  });
+  state.setSyncAuthorityProjection.mockImplementation((
+    accountId: string,
+    enabledProjectIds: readonly string[],
+    disabledProjectIds: readonly string[] = [],
+  ) => {
+    const next: Record<string, boolean | undefined> = {};
+    for (const id of disabledProjectIds) next[id] = false;
+    for (const id of enabledProjectIds) next[id] = true;
+    state.syncAuthorityAccountId = accountId;
+    state.syncAuthorityByProjectId = next;
+    state.syncAuthorityReady = true;
+  });
+  state.setProjectSyncAuthority.mockImplementation((
+    accountId: string,
+    projectId: string,
+    enabled: boolean | undefined,
+  ) => {
+    if (state.syncAuthorityAccountId !== accountId) return;
+    const next = { ...state.syncAuthorityByProjectId };
+    if (enabled === undefined) delete next[projectId];
+    else next[projectId] = enabled;
+    state.syncAuthorityByProjectId = next;
+  });
+  state.clearSyncAuthorityProjection.mockImplementation(() => {
+    state.syncAuthorityAccountId = null;
+    state.syncAuthorityByProjectId = {};
+    state.syncAuthorityReady = false;
+  });
   state.applyRemoteProjectMetadata.mockImplementation(async (next) => {
     state.projects = [...state.projects.filter((candidate) => candidate.id !== next.id), next];
   });
@@ -503,6 +547,7 @@ describe('ProjectSyncController lifecycle', () => {
     controllerMocks.asSyncClient.mockImplementation(() => {
       throw new Error('unusable client');
     });
+    const addListener = vi.spyOn(window, 'addEventListener');
     const getSyncClient = vi.fn(() => ({ incomplete: true }));
 
     render(<ProjectSyncController {...CONTROLLER_PROPS} getSyncClient={getSyncClient} userId={USER_ID} />);
@@ -511,6 +556,7 @@ describe('ProjectSyncController lifecycle', () => {
     expect(controllerMocks.createProjectSyncApi).not.toHaveBeenCalled();
     expect(controllerMocks.registerProjectSyncBackend).not.toHaveBeenCalled();
     expect(controllerMocks.subscribe).not.toHaveBeenCalled();
+    expect(addListener.mock.calls.filter(([event]) => event === 'online')).toHaveLength(0);
     expect(apiHarness.listRemote).not.toHaveBeenCalled();
   });
 
@@ -602,6 +648,42 @@ describe('ProjectSyncController lifecycle', () => {
 
     await waitFor(() => expect(apiHarness.upsertRemote).toHaveBeenCalledTimes(1));
     expect(apiHarness.upsertRemote.mock.calls[0]?.[0].name).toBe('Edited during setup');
+  });
+
+  it('retries a connection-stopped backup when the browser comes back online and stops listening on unmount', async () => {
+    const stopped = project({
+      id: 'p1',
+      sync: syncMeta({ remoteRev: null, syncedAt: null, lastError: SYNC_UNAVAILABLE_MESSAGE }),
+    });
+    installHarness([stopped]);
+    apiHarness.listRemote.mockRejectedValue(new Error(SYNC_UNAVAILABLE_MESSAGE));
+    apiHarness.fetchRemote.mockRejectedValueOnce(new Error(SYNC_UNAVAILABLE_MESSAGE));
+    controllerMocks.loadProjectSyncAuthoritiesForAccountV1.mockResolvedValue([{
+      status: 'enabled',
+      project: stopped,
+      fence: {
+        projectId: 'p1',
+        projectIncarnation: INCARNATION,
+        boundUserId: USER_ID,
+        consentEpoch: CONSENT_EPOCH,
+        projectUpdatedAt: stopped.updatedAt,
+        expectedSync: stopped.sync,
+      },
+    }]);
+
+    const view = render(<ProjectSyncController {...CONTROLLER_PROPS} getSyncClient={() => ({})} userId={USER_ID} />);
+    await registeredBackend();
+    await waitFor(() => expect(apiHarness.fetchRemote).toHaveBeenCalledTimes(1));
+    expect(apiHarness.upsertRemote).not.toHaveBeenCalled();
+
+    window.dispatchEvent(new Event('online'));
+    await waitFor(() => expect(apiHarness.upsertRemote).toHaveBeenCalledTimes(1));
+
+    const fetchCallsBeforeUnmount = apiHarness.fetchRemote.mock.calls.length;
+    view.unmount();
+    window.dispatchEvent(new Event('online'));
+    await Promise.resolve();
+    expect(apiHarness.fetchRemote).toHaveBeenCalledTimes(fetchCallsBeforeUnmount);
   });
 });
 

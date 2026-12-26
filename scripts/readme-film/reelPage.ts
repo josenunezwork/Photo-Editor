@@ -113,10 +113,10 @@ export async function drawPictures(score: Score): Promise<void> {
     return bitmap;
   };
   /** The scene that is on, and the one it comes in over. */
-  const playing = (t: number): { readonly scene: Part; readonly index: number; readonly before: Part | null } => {
+  const playing = (t: number): { readonly scene: Part; readonly before: Part | null } => {
     const index = Math.max(0, lastAt(scenes, (scene) => scene.from, t));
     const scene = scenes[index]!;
-    return { scene, index, before: index > 0 && t < scene.from + score.enterSeconds[scene.enter] ? scenes[index - 1]! : null };
+    return { scene, before: index > 0 && t < scene.from + score.enterSeconds[scene.enter] ? scenes[index - 1]! : null };
   };
   /** The picture to show and, just after a skip, the one that melts away under it. */
   const shownAt = (scene: Part, t: number): { readonly file: number; readonly over: number | null; readonly melt: number } => {
@@ -161,15 +161,11 @@ export async function drawPictures(score: Score): Promise<void> {
       for(int y=first.y;y<=last.y;y++){float down=lobe((float(y)+.5-at.y)/wide);
         for(int x=first.x;x<=last.x;x++){float w=down*lobe((float(x)+.5-at.x)/wide);sum+=w*texelFetch(picture,clamp(ivec2(x,y),ivec2(0),ivec2(whole)-1),0).rgb;all+=w;}}
       color=vec4(clamp(sum/all,0.,1.),1.)*alpha;}`);
-  // Graphite with a warm and a cool glow: the app's own colors. They wander as the camera travels; the grain keeps them free of steps.
-  const desk = program(`uniform float along;
-    float glow(vec2 p,vec2 at,vec2 r){float v=clamp(1.-length((p-at)/r)/.66,0.,1.);return v*v*(3.-2.*v);}
-    void main(){
-      vec2 p=vec2(gl_FragCoord.x,size.y-gl_FragCoord.y)/size;float way=.5-.5*cos(along*.42);
-      vec3 c=vec3(19,20,24)/255.;
-      c=mix(c,vec3(255,112,74)/255.,.46*glow(p,vec2(.06+.5*way,-.02),vec2(.95,.85)));
-      c=mix(c,vec3(91,124,255)/255.,.36*glow(p,vec2(1.-.55*way,1.02),vec2(.9,.95)));
-      c=mix(c,vec3(196,91,255)/255.,.22*glow(p,vec2(.94-.3*way,0.),vec2(.7,.75)));
+  // The near-black of the opening (LOOK in intro/make.mjs) with one soft gray light from above, so that the dark window has
+  // an edge; the grain keeps the light free of steps. It stands still while the windows travel over it.
+  const desk = program(`void main(){
+      vec2 p=vec2(gl_FragCoord.x,size.y-gl_FragCoord.y)/size;float far=clamp(1.-length((p-vec2(.5,-.1))/vec2(1.05,.95)),0.,1.);
+      vec3 c=(vec3(11,11,12)+vec3(15,15,16)*far*far*(3.-2.*far))/255.;
       c+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/170.;
       color=vec4(c,1.);}`);
   gl.bindVertexArray(gl.createVertexArray());
@@ -188,10 +184,9 @@ export async function drawPictures(score: Score): Promise<void> {
     return own;
   };
   const wipe = (): void => { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); };
-  const drawDesk = (into: Context, along: number, alpha = 1): void => {
+  const drawDesk = (into: Context, alpha = 1): void => {
     wipe();
     desk.use();
-    gl.uniform1f(desk.at('along'), along);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     into.globalAlpha = alpha;
     into.drawImage(glass, 0, 0);
@@ -222,7 +217,7 @@ export async function drawPictures(score: Score): Promise<void> {
       into.shadowColor = 'rgba(0,0,0,.62)';
       into.shadowBlur = 64 * size;
       into.shadowOffsetY = 22 * size;
-      into.fillStyle = '#1c1d1f';
+      into.fillStyle = '#1c1c1e';
       outline(into, seen);
       into.fill();
       into.restore();
@@ -243,11 +238,11 @@ export async function drawPictures(score: Score): Promise<void> {
 
   /** Everything but the caption. `t` says where the camera is; the pictures are those of `now`. */
   const drawAll = (into: Context, t: number, now: number, own: ReadonlyMap<number, WebGLTexture>): void => {
-    const { scene, index, before } = playing(now);
+    const { scene, before } = playing(now);
     const u = before ? (t - scene.from) / score.enterSeconds[scene.enter] : 1;
     const camera = cameraAt(scene, t);
     if (!before) {
-      if (score.backdrop) drawDesk(into, index); else into.clearRect(0, 0, W, H);
+      if (score.backdrop) drawDesk(into); else into.clearRect(0, 0, W, H);
       drawScene(into, scene, shownAt(scene, now), own, placeOf(scene, camera));
       return;
     }
@@ -256,7 +251,7 @@ export async function drawPictures(score: Score): Promise<void> {
       const e = ease(u);
       const from = placeOf(before, left).seen;
       drawScene(into, before, shownAt(before, now), own, placeOf(before, left));
-      drawDesk(into, lerp(index - 1, index, e), clamp(u * 1.7));
+      drawDesk(into, clamp(u * 1.7));
       // The lake lies in the app where it lay in the opening, then both come to rest.
       const scale = (from.width * UNFOLD.photo.width) / PHOTO.width;
       const start: Camera = { width: W / scale, x: PHOTO.x + (W / 2 - from.x - from.width * UNFOLD.photo.x) / scale, y: PHOTO.y + (H / 2 - from.y - from.height * UNFOLD.photo.y) / scale };
@@ -270,7 +265,7 @@ export async function drawPictures(score: Score): Promise<void> {
     const e = ease(u);
     const way = blend(left, { ...camera, x: camera.x + DESK }, e);
     const high = { ...way, width: way.width * (1 + 0.13 * Math.sin(Math.PI * e) ** 2) };
-    drawDesk(into, lerp(index - 1, index, e));
+    drawDesk(into);
     drawScene(into, before, shownAt(before, now), own, placeOf(before, high));
     drawScene(into, scene, shownAt(scene, now), own, placeOf(scene, { ...high, x: high.x - DESK }));
   };
@@ -288,7 +283,7 @@ export async function drawPictures(score: Score): Promise<void> {
   const icons = new Map<string, HTMLImageElement>();
   for (const [name, markup] of Object.entries(score.icons)) {
     const image = new Image();
-    image.src = `data:image/svg+xml,${encodeURIComponent(markup.replaceAll('currentColor', '#ff9468').replace(/width="\d+" height="\d+"/, `width="${Math.round(27 * k).toString()}" height="${Math.round(27 * k).toString()}"`))}`;
+    image.src = `data:image/svg+xml,${encodeURIComponent(markup.replaceAll('currentColor', '#ff6a5c').replace(/width="\d+" height="\d+"/, `width="${Math.round(27 * k).toString()}" height="${Math.round(27 * k).toString()}"`))}`;
     await image.decode();
     icons.set(name, image);
   }
@@ -298,7 +293,7 @@ export async function drawPictures(score: Score): Promise<void> {
     if (icon) { into.drawImage(icon, x, middle - 13.5 * k, 27 * k, 27 * k); x += 38 * k; }
     into.fillStyle = '#fff';
     into.fillText(caption.text, x, middle + 1 * k);
-    if (caption.speed !== '') { x += into.measureText(caption.text).width + 12 * k; into.fillStyle = '#a9a9b0'; into.fillText(caption.speed, x, middle + 1 * k); }
+    if (caption.speed !== '') { x += into.measureText(caption.text).width + 12 * k; into.fillStyle = '#a1a1a6'; into.fillText(caption.speed, x, middle + 1 * k); }
   };
   const drawCaption = (into: Context, t: number): void => {
     const index = lastAt(captions, (caption) => caption.from, t);
@@ -324,7 +319,7 @@ export async function drawPictures(score: Score): Promise<void> {
     into.shadowColor = 'rgba(0,0,0,.5)';
     into.shadowBlur = 26 * k;
     into.shadowOffsetY = 8 * k;
-    into.fillStyle = 'rgba(16,17,20,.94)';
+    into.fillStyle = 'rgba(17,17,19,.94)';
     outline(into, pill);
     into.fill();
     into.restore();

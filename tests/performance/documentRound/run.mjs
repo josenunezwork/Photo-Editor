@@ -477,9 +477,9 @@ async function runCase(context, browserPid, fixture, kind) {
     const exportActions = [];
     for (let index = 0; index < repeats; index += 1) {
       await page.evaluate(() => window.__perf3Begin());
-      const savePath = resolve(evidence, `${tag}-${kind}-save-${index + 1}.gimpshop`);
+      const savePath = resolve(evidence, `${tag}-${kind}-save-${index + 1}.gates`);
       const saveStart = performance.now();
-      const saveResult = await runDownloadAction(page, 'Save Project', /(?:Saved to|Sent) .*\.gimpshop/u, savePath);
+      const saveResult = await runDownloadAction(page, 'Save Project', /(?:Saved to|Sent) .*\.(?:gates|gimpshop)/u, savePath);
       const saveDone = performance.now();
       const saveTelemetry = await page.evaluate(() => window.__perf3Data);
       await page.evaluate(() => window.__perf3End());
