@@ -1,3 +1,4 @@
+import { shrunk } from './patch';
 import type { HandRect } from './shape';
 import type { HandPhoto } from './snapPath';
 
@@ -19,21 +20,23 @@ const MOST_ENLARGED = 4;
 export function lookAt(photo: HandPhoto, box?: HandRect): HandLook {
   const x = Math.min(photo.width - 1, Math.max(0, Math.round(box?.x ?? 0))), y = Math.min(photo.height - 1, Math.max(0, Math.round(box?.y ?? 0)));
   const w = Math.max(1, Math.min(photo.width - x, Math.round(box?.w ?? photo.width))), h = Math.max(1, Math.min(photo.height - y, Math.round(box?.h ?? photo.height)));
-  const k = Math.min(MOST_ENLARGED, LOOK_EDGE / Math.max(w, h)), width = Math.max(1, Math.round(w * k)), height = Math.max(1, Math.round(h * k)), pixels = new Uint8ClampedArray(width * height * 4);
-  const kx = w / width, ky = h / height;
-  for (let v = 0; v < height; v += 1) for (let u = 0; u < width; u += 1) {
-    const to = (v * width + u) * 4;
-    if (k >= 1) {
-      const px = Math.min(w - 1, Math.max(0, (u + 0.5) * kx - 0.5)), py = Math.min(h - 1, Math.max(0, (v + 0.5) * ky - 0.5)), x0 = px | 0, y0 = py | 0, tx = px - x0, ty = py - y0;
-      const a = ((y + y0) * photo.width + x + x0) * 4, right = x0 < w - 1 ? 4 : 0, down = y0 < h - 1 ? photo.width * 4 : 0;
-      for (let c = 0; c < 3; c += 1) pixels[to + c] = (photo.data[a + c]! * (1 - tx) + photo.data[a + right + c]! * tx) * (1 - ty) + (photo.data[a + down + c]! * (1 - tx) + photo.data[a + down + right + c]! * tx) * ty;
-    } else {
-      const x0 = Math.floor(u * kx), x1 = Math.max(x0 + 1, Math.floor((u + 1) * kx)), y0 = Math.floor(v * ky), y1 = Math.max(y0 + 1, Math.floor((v + 1) * ky)), n = (x1 - x0) * (y1 - y0);
-      let r = 0, g = 0, b = 0;
-      for (let py = y0; py < y1; py += 1) for (let px = x0; px < x1; px += 1) { const p = ((y + py) * photo.width + x + px) * 4; r += photo.data[p]!; g += photo.data[p + 1]!; b += photo.data[p + 2]!; }
-      pixels[to] = r / n; pixels[to + 1] = g / n; pixels[to + 2] = b / n;
+  const k = Math.min(MOST_ENLARGED, LOOK_EDGE / Math.max(w, h));
+  if (k < 1) {
+    const small = shrunk(photo, { x, y, w, h }, 1 / k);
+    return { seen: { box: [x, y, w, h], size: [small.width, small.height] }, pixels: small.data as Uint8ClampedArray };
+  }
+  const width = Math.max(1, Math.round(w * k)), height = Math.max(1, Math.round(h * k)), pixels = new Uint8ClampedArray(width * height * 4);
+  const kx = w / width, ky = h / height, src = photo.data, pw = photo.width;
+  for (let v = 0; v < height; v += 1) {
+    const py = Math.min(h - 1, Math.max(0, (v + 0.5) * ky - 0.5)), y0 = py | 0, ty = py - y0, down = y0 < h - 1 ? pw * 4 : 0;
+    for (let u = 0; u < width; u += 1) {
+      const to = (v * width + u) * 4, px = Math.min(w - 1, Math.max(0, (u + 0.5) * kx - 0.5)), x0 = px | 0, tx = px - x0;
+      const a = ((y + y0) * pw + x + x0) * 4, right = x0 < w - 1 ? 4 : 0, w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
+      pixels[to] = src[a]! * w00 + src[a + right]! * w10 + src[a + down]! * w01 + src[a + down + right]! * w11;
+      pixels[to + 1] = src[a + 1]! * w00 + src[a + right + 1]! * w10 + src[a + down + 1]! * w01 + src[a + down + right + 1]! * w11;
+      pixels[to + 2] = src[a + 2]! * w00 + src[a + right + 2]! * w10 + src[a + down + 2]! * w01 + src[a + down + right + 2]! * w11;
+      pixels[to + 3] = 255;
     }
-    pixels[to + 3] = 255;
   }
   return { seen: { box: [x, y, w, h], size: [width, height] }, pixels };
 }

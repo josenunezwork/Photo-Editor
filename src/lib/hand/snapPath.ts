@@ -1,3 +1,5 @@
+import { LINEAR } from './patch';
+
 /**
  * Feels for the exact place of a line that was only drawn roughly, by an AI or by a person: along the edge of a thing,
  * or along a thin line such as a cable. Everything happens inside a narrow band around the rough line, so the result
@@ -22,20 +24,27 @@ export interface SnappedPath {
   readonly sure: number;
 }
 
-const LINEAR = Float32Array.from({ length: 256 }, (_, v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+const CBRT_N = 4096;
+const CBRT = Float32Array.from({ length: CBRT_N + 2 }, (_, i) => Math.cbrt(Math.min(1, i / CBRT_N)));
+const cbrtFast = (v: number): number => {
+  if (!(v > 0)) return 0;
+  if (v >= 1) return 1;
+  const f = v * CBRT_N, i = f | 0;
+  return CBRT[i]! + (CBRT[i + 1]! - CBRT[i]!) * (f - i);
+};
 
 /** Cube-root light and two opponent colors, about evenly spaced for the eye. */
 function eyeColor(photo: HandPhoto, x: number, y: number, out: Float32Array, at: number): void {
   const { width, height, data } = photo;
   const fx = Math.min(width - 1, Math.max(0, x - 0.5)), fy = Math.min(height - 1, Math.max(0, y - 0.5));
-  const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(width - 1, x0 + 1), y1 = Math.min(height - 1, y0 + 1);
+  const x0 = fx | 0, y0 = fy | 0, x1 = x0 + 1 < width ? x0 + 1 : x0, y1 = y0 + 1 < height ? y0 + 1 : y0;
   const tx = fx - x0, ty = fy - y0;
   const a = (y0 * width + x0) * 4, b = (y0 * width + x1) * 4, c = (y1 * width + x0) * 4, d = (y1 * width + x1) * 4;
   const wa = (1 - tx) * (1 - ty), wb = tx * (1 - ty), wc = (1 - tx) * ty, wd = tx * ty;
   const r = LINEAR[data[a]!]! * wa + LINEAR[data[b]!]! * wb + LINEAR[data[c]!]! * wc + LINEAR[data[d]!]! * wd;
   const g = LINEAR[data[a + 1]!]! * wa + LINEAR[data[b + 1]!]! * wb + LINEAR[data[c + 1]!]! * wc + LINEAR[data[d + 1]!]! * wd;
   const l = LINEAR[data[a + 2]!]! * wa + LINEAR[data[b + 2]!]! * wb + LINEAR[data[c + 2]!]! * wc + LINEAR[data[d + 2]!]! * wd;
-  const L = Math.cbrt(0.4122 * r + 0.5363 * g + 0.0515 * l), M = Math.cbrt(0.2119 * r + 0.6807 * g + 0.1074 * l), S = Math.cbrt(0.0883 * r + 0.2817 * g + 0.63 * l);
+  const L = cbrtFast(0.4122 * r + 0.5363 * g + 0.0515 * l), M = cbrtFast(0.2119 * r + 0.6807 * g + 0.1074 * l), S = cbrtFast(0.0883 * r + 0.2817 * g + 0.63 * l);
   out[at] = 0.2105 * L + 0.7936 * M - 0.0041 * S;
   out[at + 1] = 2 * (1.978 * L - 2.4286 * M + 0.4506 * S);
   out[at + 2] = 2 * (0.0259 * L + 0.7828 * M - 0.8087 * S);

@@ -1,11 +1,12 @@
 import { loadTextureFillWasm } from '@/lib/fill/textureFillWasm';
 import { readOldPhoto } from '@/lib/restoreOldPhoto/readOldPhoto';
 import type { OldPhoto } from '@/lib/restoreOldPhoto/restoreTypes';
+import { findFold } from '@/tools/paint/healShade';
 
-import type { RestoreWorkerRequest, RestoreWorkerResponse } from './restoreWorkerProtocol';
+import type { RestoreWorkerMessage, RestoreWorkerResponse } from './restoreWorkerProtocol';
 
 const scope = self as unknown as {
-  onmessage: ((event: MessageEvent<RestoreWorkerRequest>) => void) | null;
+  onmessage: ((event: MessageEvent<RestoreWorkerMessage>) => void) | null;
   postMessage: (message: RestoreWorkerResponse, transfer?: Transferable[]) => void;
 };
 
@@ -14,8 +15,17 @@ const buffersOf = ({ straight, dust, lines, stains, small }: OldPhoto): Transfer
   straight, ...[...dust, ...lines].map(({ data }) => data), ...stains.map(({ cover }) => cover), ...[small.photo, small.angle, small.dust, small.lines].map((picture) => picture?.data),
 ].flatMap((bytes) => (bytes ? [bytes.buffer as ArrayBuffer] : [])))];
 
-scope.onmessage = async ({ data: { width, height, pixels, mayStraighten } }) => {
+scope.onmessage = async ({ data }) => {
   try {
+    if ('kind' in data && data.kind === 'fold') {
+      const fold = findFold({ width: data.width, height: data.height, data: new Uint8Array(data.pixels) }, data.way, data.radius);
+      const transfer: Transferable[] = [];
+      if (fold?.evened) transfer.push(fold.evened.data.buffer as ArrayBuffer);
+      if (fold?.line) transfer.push(fold.line.cover.buffer as ArrayBuffer);
+      scope.postMessage({ kind: 'folded', fold }, transfer);
+      return;
+    }
+    const { width, height, pixels, mayStraighten } = data;
     const native = await loadTextureFillWasm();
     const old = readOldPhoto({ width, height, data: new Uint8Array(pixels) }, { native, mayStraighten, onProgress: (share) => scope.postMessage({ kind: 'progress', share }) });
     scope.postMessage({ kind: 'read', old }, buffersOf(old));

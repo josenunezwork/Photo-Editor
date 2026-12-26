@@ -65,7 +65,6 @@ export function curveThrough(points: readonly PressedPoint[], closed: boolean, s
   const line = points.map((p) => ({ x: p.x, y: p.y, press: p.press ?? 1 })).filter((p, i, all) => i === 0 || Math.hypot(p.x - all[i - 1]!.x, p.y - all[i - 1]!.y) > 0.01);
   if (line.length < 3) return line;
   const n = line.length, at = (i: number) => (closed ? line[((i % n) + n) % n]! : line[i] ?? mirror(i)), out: (HandPoint & { readonly press: number })[] = [];
-  // Past an open end the curve goes on as it came.
   const mirror = (i: number) => { const end = i < 0 ? line[0]! : line[n - 1]!, before = i < 0 ? line[1]! : line[n - 2]!; return { x: 2 * end.x - before.x, y: 2 * end.y - before.y, press: end.press }; };
   for (let i = 0; i < (closed ? n : n - 1); i += 1) {
     const [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
@@ -99,20 +98,36 @@ export function thinEnds<T extends HandPoint & { readonly press: number }>(path:
 export function coverAlong(path: readonly PressedPoint[], size: number, soft: number, photo: Size): HandCover | null {
   const fade = Math.max(1, soft), widest = path.reduce((most, p) => Math.max(most, p.press ?? 1), 0), rect = rectAround(path, (size * widest + fade) / 2 + 1, photo);
   if (!rect) return null;
-  const data = new Float32Array(rect.w * rect.h);
+  const rw = rect.w, rx = rect.x, ry = rect.y, rRight = rx + rw, rBottom = ry + rect.h;
+  const data = new Float32Array(rw * rect.h), fadeHalf = fade * 0.5, invFade = 1 / fade, softFade = fade > 1.5;
   for (const line of linesOf(path)) {
-    const spaced = evenPoints(line, Math.max(1.5, size / 14), false);
-    for (let i = 0; i < Math.max(1, spaced.length - 1); i += 1) {
-      const a = spaced[i]!, b = spaced[i + 1] ?? a, half = size / 2 * a.press, more = size / 2 * b.press - half, far = half + Math.max(0, more) + fade / 2;
-      const dx = b.x - a.x, dy = b.y - a.y, long = dx * dx + dy * dy;
-      const x0 = Math.max(rect.x, Math.floor(Math.min(a.x, b.x) - far)), x1 = Math.min(rect.x + rect.w, Math.ceil(Math.max(a.x, b.x) + far) + 1);
-      const y0 = Math.max(rect.y, Math.floor(Math.min(a.y, b.y) - far)), y1 = Math.min(rect.y + rect.h, Math.ceil(Math.max(a.y, b.y) + far) + 1);
-      for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) {
-        const px = x + 0.5 - a.x, py = y + 0.5 - a.y, t = long > 0 ? Math.min(1, Math.max(0, (px * dx + py * dy) / long)) : 0, own = half + more * t;
-        const u = Math.min(1, Math.max(0, (own + fade / 2 - Math.hypot(px - dx * t, py - dy * t)) / fade)), at = (y - rect.y) * rect.w + x - rect.x;
-        // A hard rim is the share of the pixel that is covered, and a line thinner than a pixel never fills one.
-        const v = Math.min(1, 2 * own) * (fade > 1.5 ? u * u * (3 - 2 * u) : u);
-        if (v > data[at]!) data[at] = v;
+    const spaced = evenPoints(line, Math.max(1.5, size / 10), false);
+    const segs = Math.max(1, spaced.length - 1);
+    for (let i = 0; i < segs; i += 1) {
+      const a = spaced[i]!, b = spaced[i + 1] ?? a, half = size * 0.5 * a.press, more = size * 0.5 * b.press - half;
+      const maxOwn = half + (more > 0 ? more : 0), far = maxOwn + fadeHalf, far2 = far * far;
+      const ax = a.x, ay = a.y, dx = b.x - ax, dy = b.y - ay, long = dx * dx + dy * dy, invLong = long > 0 ? 1 / long : 0;
+      const x0 = Math.max(rx, Math.floor((ax < b.x ? ax : b.x) - far)), x1 = Math.min(rRight, Math.ceil((ax > b.x ? ax : b.x) + far) + 1);
+      const y0 = Math.max(ry, Math.floor((ay < b.y ? ay : b.y) - far)), y1 = Math.min(rBottom, Math.ceil((ay > b.y ? ay : b.y) + far) + 1);
+      const constOwn = Math.abs(more) < 1e-6, thinScale = constOwn ? Math.min(1, 2 * half) : 0;
+      for (let y = y0; y < y1; y += 1) {
+        const py = y + 0.5 - ay, rowOff = (y - ry) * rw - rx;
+        for (let x = x0; x < x1; x += 1) {
+          const at = rowOff + x;
+          if (data[at]! >= 1) continue;
+          const px = x + 0.5 - ax;
+          let t = invLong > 0 ? (px * dx + py * dy) * invLong : 0;
+          if (t < 0) t = 0; else if (t > 1) t = 1;
+          const ex = px - dx * t, ey = py - dy * t, d2 = ex * ex + ey * ey;
+          if (d2 >= far2) continue;
+          const own = constOwn ? half : half + more * t;
+          const raw = (own + fadeHalf - Math.sqrt(d2)) * invFade;
+          if (!(raw > 0)) continue;
+          const u = raw >= 1 ? 1 : raw;
+          const scale = constOwn ? thinScale : own >= 0.5 ? 1 : 2 * own;
+          const v = scale * (softFade ? u * u * (3 - 2 * u) : u);
+          if (v > data[at]!) data[at] = v;
+        }
       }
     }
   }
@@ -123,21 +138,102 @@ export function coverAlong(path: readonly PressedPoint[], size: number, soft: nu
 export function coverInside(outline: readonly HandPoint[], soft: number, photo: Size): HandCover | null {
   const rect = rectAround(outline, Math.max(1, soft) + 1, photo);
   if (!rect) return null;
-  const { w, h } = rect, rows = 4, hard = new Float32Array(w * h), n = outline.length;
+  const { w, h, x: rx, y: ry } = rect, rows = 4, invRows = 1 / rows, hard = new Float32Array(w * h), n = outline.length;
+  // Build active-edge table sorted by top y so complex 24 MP outlines test only the few edges crossing each scanline.
+  interface Edge { readonly y0: number; readonly y1: number; readonly x0: number; readonly slope: number }
+  const edges: Edge[] = [];
+  for (let i = 0; i < n; i += 1) {
+    const a = outline[i]!, b = outline[(i + 1) % n]!;
+    if (a.y === b.y) continue;
+    const up = a.y < b.y, p = up ? a : b, q = up ? b : a;
+    if (q.y <= ry || p.y >= ry + h) continue;
+    edges.push({ y0: p.y, y1: q.y, x0: p.x - rx, slope: (q.x - p.x) / (q.y - p.y) });
+  }
+  edges.sort((a, b) => a.y0 - b.y0);
+  const active: Edge[] = [], crossings: number[] = [];
+  let nextEdge = 0;
   for (let line = 0; line < h * rows; line += 1) {
-    const y = rect.y + (line + 0.5) / rows, crossings: number[] = [];
-    for (let i = 0; i < n; i += 1) {
-      const a = outline[i]!, b = outline[(i + 1) % n]!;
-      if ((a.y <= y) !== (b.y <= y)) crossings.push(a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y) - rect.x);
+    const y = ry + (line + 0.5) * invRows;
+    while (nextEdge < edges.length && edges[nextEdge]!.y0 <= y) {
+      const e = edges[nextEdge]!;
+      if (e.y1 > y) active.push(e);
+      nextEdge += 1;
     }
-    crossings.sort((p, q) => p - q);
-    const row = Math.floor(line / rows) * w;
+    crossings.length = 0;
+    for (let i = active.length - 1; i >= 0; i -= 1) {
+      const e = active[i]!;
+      if (e.y1 <= y) { active[i] = active[active.length - 1]!; active.pop(); continue; }
+      crossings.push(e.x0 + (y - e.y0) * e.slope);
+    }
+    if (crossings.length < 2) continue;
+    if (crossings.length === 2) {
+      if (crossings[0]! > crossings[1]!) { const tmp = crossings[0]!; crossings[0] = crossings[1]!; crossings[1] = tmp; }
+    } else crossings.sort((p, q) => p - q);
+    const row = (line >> 2) * w;
     for (let k = 0; k + 1 < crossings.length; k += 2) {
-      const from = Math.max(0, crossings[k]!), to = Math.min(w, crossings[k + 1]!);
-      for (let x = Math.floor(from); x < to; x += 1) hard[row + x] += (Math.min(to, x + 1) - Math.max(from, x)) / rows;
+      const from = crossings[k]! < 0 ? 0 : crossings[k]!, to = crossings[k + 1]! > w ? w : crossings[k + 1]!;
+      if (!(to > from)) continue;
+      const xStart = Math.floor(from), xEnd = Math.ceil(to) - 1;
+      if (xStart === xEnd) {
+        hard[row + xStart]! += (to - from) * invRows;
+      } else {
+        hard[row + xStart]! += (xStart + 1 - from) * invRows;
+        for (let x = xStart + 1; x < xEnd; x += 1) hard[row + x]! += invRows;
+        hard[row + xEnd]! += (to - xEnd) * invRows;
+      }
     }
   }
   return { rect, data: soft > 1 ? fadeOver(hard, w, h, soft, true) : hard };
+}
+
+/**
+ * Separable box blur of radius `radius` over `rounds` passes, clamping beyond the edges.
+ * Uses a row-major vertical pass with a small ring buffer so large 24 MP planes stay cache-friendly.
+ */
+export function boxBlurPlane(shape: Float32Array, w: number, h: number, radius: number, rounds = 3, inPlace = false): Float32Array {
+  const out = inPlace ? shape : shape.slice();
+  if (w <= 0 || h <= 0 || radius <= 0) return out;
+  let uniform = true;
+  for (let i = 1, first = out[0]!; i < out.length; i += 1) if (out[i] !== first) { uniform = false; break; }
+  if (uniform) return out;
+  const inv = 1 / (2 * radius + 1), rowBuf = new Float32Array(w), colSum = new Float32Array(w);
+  const ringRows = Math.min(h, radius + 1), ring = new Float32Array(w * ringRows), lastRow = new Float32Array(w);
+  for (let round = 0; round < rounds; round += 1) {
+    for (let y = 0; y < h; y += 1) {
+      const base = y * w, first = out[base]!;
+      let same = true;
+      for (let x = 1; x < w; x += 1) if (out[base + x] !== first) { same = false; break; }
+      if (same) continue;
+      rowBuf.set(out.subarray(base, base + w));
+      const last = rowBuf[w - 1]!;
+      let sum = first * radius;
+      for (let i = 0; i < radius; i += 1) sum += rowBuf[i < w ? i : w - 1]!;
+      for (let x = 0; x < w; x += 1) {
+        sum += x + radius < w ? rowBuf[x + radius]! : last;
+        out[base + x] = sum * inv;
+        sum -= x >= radius ? rowBuf[x - radius]! : first;
+      }
+    }
+    for (let x = 0; x < w; x += 1) colSum[x] = out[x]! * radius;
+    for (let i = 0; i < radius; i += 1) {
+      const srcOff = (i < h ? i : h - 1) * w;
+      for (let x = 0; x < w; x += 1) colSum[x]! += out[srcOff + x]!;
+    }
+    rowBuf.set(out.subarray(0, w));
+    lastRow.set(out.subarray((h - 1) * w, h * w));
+    for (let y = 0; y < h; y += 1) {
+      const curOff = y * w, slot = (y % ringRows) * w;
+      ring.set(out.subarray(curOff, curOff + w), slot);
+      const addOff = (y + radius) * w, addLast = y + radius >= h;
+      const subSlot = ((y - radius) % ringRows) * w, subFirst = y < radius;
+      for (let x = 0; x < w; x += 1) {
+        const s = colSum[x]! + (addLast ? lastRow[x]! : out[addOff + x]!);
+        out[curOff + x] = s * inv;
+        colSum[x] = s - (subFirst ? rowBuf[x]! : ring[subSlot + x]!);
+      }
+    }
+  }
+  return out;
 }
 
 /**
@@ -145,34 +241,8 @@ export function coverInside(outline: readonly HandPoint[], soft: number, photo: 
  * Where the shape is cut off by the photo's border it goes on beyond it and does not fade.
  */
 export function fadeOver(shape: Float32Array, w: number, h: number, soft: number, inPlace = false): Float32Array {
-  const radius = Math.max(1, Math.round(soft / 5.4)), inv = 1 / (2 * radius + 1);
-  const out = inPlace ? shape : shape.slice(), line = new Float32Array(Math.max(w, h));
-  for (let round = 0; round < 3; round += 1) {
-    for (let y = 0; y < h; y += 1) {
-      const base = y * w;
-      for (let x = 0; x < w; x += 1) line[x] = out[base + x]!;
-      const first = line[0]!, last = line[w - 1]!;
-      let sum = first * radius;
-      for (let i = 0; i < radius; i += 1) sum += line[i < w ? i : w - 1]!;
-      for (let x = 0; x < w; x += 1) {
-        sum += x + radius < w ? line[x + radius]! : last;
-        out[base + x] = sum * inv;
-        sum -= x >= radius ? line[x - radius]! : first;
-      }
-    }
-    for (let x = 0; x < w; x += 1) {
-      for (let y = 0; y < h; y += 1) line[y] = out[y * w + x]!;
-      const first = line[0]!, last = line[h - 1]!;
-      let sum = first * radius;
-      for (let i = 0; i < radius; i += 1) sum += line[i < h ? i : h - 1]!;
-      for (let y = 0; y < h; y += 1) {
-        sum += y + radius < h ? line[y + radius]! : last;
-        out[y * w + x] = sum * inv;
-        sum -= y >= radius ? line[y - radius]! : first;
-      }
-    }
-  }
+  const out = boxBlurPlane(shape, w, h, Math.max(1, Math.round(soft / 5.4)), 3, inPlace);
   // The last traces of a rim change nothing that is seen, and a fill would take each such pixel for unknown.
-  for (let i = 0; i < out.length; i += 1) { const v = out[i]!; out[i] = v < 0.002 ? 0 : v > 1 ? 1 : v; }
+  for (let i = 0; i < out.length; i += 1) { const v = out[i]!; if (v < 0.002) out[i] = 0; else if (v > 1) out[i] = 1; }
   return out;
 }

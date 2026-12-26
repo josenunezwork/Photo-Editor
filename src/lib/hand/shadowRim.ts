@@ -1,3 +1,4 @@
+import { boxBlurPlane } from './shape';
 import { cheapestWay } from './snapPath';
 
 /**
@@ -216,24 +217,63 @@ export function shadowRim(light: LightGrid, mask: Uint8Array, reach: number, roo
   let found = known ?? told([0.2, 0.5, 0.9, 1.4], () => ({ rim: half, soft: Math.max(1, reach / 2) }));
   if (!found) return null;
 
-  const offs = 2 * reach + 1, states = offs * SOFT.length;
-  for (let turn = 0; turn < (known ? 1 : TURNS); turn++) {
-    const { step, fit }: Told = found, bells = SOFT.map((soft) => [0, 1, 2].map((c) => Float64Array.from({ length: 4 * half + 1 }, (_, d) => missing(blurred((d - 2 * half) / soft), Math.max(0.02, step[c]!)))));
+  const offs = 2 * reach + 1, nSoft = SOFT.length, states = offs * nSoft, bellLen = 4 * half + 1;
+  const bare = [new Float64Array(k), new Float64Array(k), new Float64Array(k)];
+  const pBare = [new Float64Array(k + 1), new Float64Array(k + 1), new Float64Array(k + 1)];
+  const sumB2 = new Float64Array(3), cuts = Int32Array.from(SOFT, (s) => Math.ceil(s * 5.2));
+  for (let turn = 0; turn < (known ? 1 : TURNS); turn += 1) {
+    const { step, fit }: Told = found, top = [0, 1, 2].map((c) => missing(1, Math.max(0.02, step[c]!)));
+    const bells = SOFT.map((soft) => [0, 1, 2].map((c) => {
+      const s = Math.max(0.02, step[c]!), g = new Float64Array(bellLen), p = new Float64Array(bellLen + 1), q = new Float64Array(bellLen + 1);
+      for (let d = 0; d < bellLen; d += 1) { const v = missing(blurred((d - 2 * half) / soft), s); g[d] = v; p[d + 1] = p[d]! + v; q[d + 1] = q[d]! + v * v; }
+      return { g, p, q };
+    }));
     for (const row of rows) {
-      const { n, data, use, stations } = row, cost = new Float32Array(n * states), bare = new Float64Array(k * 3);
-      for (let i = 0; i < n; i++) {
-        let from = half, to = half; while (from > 0 && use[i * k + from - 1]) from--; while (to < k - 1 && use[i * k + to + 1]) to++;
+      const { n, data, use, stations } = row, cost = new Float32Array(n * states);
+      for (let i = 0; i < n; i += 1) {
+        const baseUse = i * k;
+        let from = half, to = half;
+        while (from > 0 && use[baseUse + from - 1]) from -= 1;
+        while (to < k - 1 && use[baseUse + to + 1]) to += 1;
         const count = to - from + 1, s = stations[i]!;
         if (count < 8) { cost.fill(0, i * states, (i + 1) * states); continue; }
-        for (let o = from; o <= to; o++) { const x = (s.x + s.nx * (o - half)) / w * 2 - 1, y = (s.y + s.ny * (o - half)) / h * 2 - 1; for (let c = 0; c < 3; c++) { const f = fit[c]!; bare[o * 3 + c] = data[(i * k + o) * 3 + c]! - (f[0]! * x + f[1]! * y + f[2]! * x * x + f[3]! * x * y + f[4]! * y * y); } }
-        for (let off = 0; off < offs; off++) for (let q = 0; q < SOFT.length; q++) {
-          const rim = half - reach + off; let left = 0;
-          for (let c = 0; c < 3; c++) {
-            const bell = bells[q]![c]!; let sum = 0, squares = 0;
-            for (let o = from; o <= to; o++) { const v = bare[o * 3 + c]! + bell[o - rim + 2 * half]!; sum += v; squares += v * v; }
-            left += Math.max(0, squares - sum * sum / count) / count * EYE[c]!;
+        const invCount = 1 / count;
+        for (let c = 0; c < 3; c += 1) {
+          const f = fit[c]!, b = bare[c]!, pb = pBare[c]!;
+          let mean = 0;
+          for (let o = from; o <= to; o += 1) {
+            const x = (s.x + s.nx * (o - half)) / w * 2 - 1, y = (s.y + s.ny * (o - half)) / h * 2 - 1;
+            const v = data[(baseUse + o) * 3 + c]! - (f[0]! * x + f[1]! * y + f[2]! * x * x + f[3]! * x * y + f[4]! * y * y);
+            b[o] = v; mean += v;
           }
-          cost[(i * offs + off) * SOFT.length + q] = Math.log(left + GRAIN);
+          mean *= invCount;
+          let b2 = 0; pb[from] = 0;
+          for (let o = from; o <= to; o += 1) { const v = b[o]! - mean; b[o] = v; b2 += v * v; pb[o + 1] = pb[o]! + v; }
+          sumB2[c] = b2;
+        }
+        const [b0, b1, b2] = bare as [Float64Array, Float64Array, Float64Array];
+        for (let off = 0; off < offs; off += 1) {
+          const rim = half - reach + off, shift = 2 * half - rim, gFrom = from + shift, gTo1 = to + shift + 1, outOff = (i * offs + off) * nSoft;
+          for (let q = 0; q < nSoft; q += 1) {
+            const ch = bells[q]!, g0 = ch[0]!.g, g1 = ch[1]!.g, g2 = ch[2]!.g, cut = cuts[q]!;
+            const lo = Math.max(from, rim - cut), hi = Math.min(to, rim + cut);
+            let c0 = 0, c1 = 0, c2 = 0;
+            for (let o = lo; o <= hi; o += 1) { const d = o + shift; c0 += b0[o]! * g0[d]!; c1 += b1[o]! * g1[d]!; c2 += b2[o]! * g2[d]!; }
+            if (hi < to) {
+              const tFrom = Math.max(from, hi + 1);
+              c0 += (pBare[0]![to + 1]! - pBare[0]![tFrom]!) * top[0]!;
+              c1 += (pBare[1]![to + 1]! - pBare[1]![tFrom]!) * top[1]!;
+              c2 += (pBare[2]![to + 1]! - pBare[2]![tFrom]!) * top[2]!;
+            }
+            const cross = [c0, c1, c2];
+            let left = 0;
+            for (let c = 0; c < 3; c += 1) {
+              const { p, q: sq } = ch[c]!, sg = p[gTo1]! - p[gFrom]!;
+              const v = sumB2[c]! + (sq[gTo1]! - sq[gFrom]!) + 2 * cross[c]! - sg * sg * invCount;
+              left += (v > 0 ? v : 0) * invCount * EYE[c]!;
+            }
+            cost[outOff + q] = Math.log(left + GRAIN);
+          }
         }
       }
       walk(cost, row, offs, half - reach);
@@ -330,43 +370,56 @@ function rendered(boundaries: readonly Boundary[], rows: readonly { stations: re
   });
   const ox = room.left + ext, oy = room.top + ext;
   const FINE = 3, w = gridW + room.left + room.right, h = gridH + room.top + room.bottom, pw = w + 2 * ext, ph = h + 2 * ext;
-  const hard = new Float32Array(pw * ph), soft = new Float32Array(w * h), near = new Float32Array(w * h).fill(Infinity);
+  const hard = new Float32Array(pw * ph), soft = new Float32Array(w * h);
   // Even-odd over all outlines, three lines a cell.
-  for (let line = 0; line < ph * FINE; line++) {
+  for (let line = 0; line < ph * FINE; line += 1) {
     const y = (line + 0.5) / FINE, cuts: number[] = [];
-    for (const loop of loops) loop.forEach((a, i) => {
-      const b = loop[(i + 1) % loop.length]!, ay = a.y + oy, by = b.y + oy;
+    for (const loop of loops) for (let i = 0; i < loop.length; i += 1) {
+      const a = loop[i]!, b = loop[(i + 1) % loop.length]!, ay = a.y + oy, by = b.y + oy;
       if ((ay <= y) !== (by <= y)) cuts.push(a.x + ox + (b.x - a.x) * (y - ay) / (by - ay));
-    });
-    cuts.sort((a, b) => a - b);
-    for (let c = 0; c + 1 < cuts.length; c += 2) for (let x = Math.max(0, Math.floor(cuts[c]!)); x < Math.min(pw, cuts[c + 1]!); x++) hard[(line / FINE | 0) * pw + x] += Math.max(0, Math.min(x + 1, cuts[c + 1]!) - Math.max(x, cuts[c]!)) / FINE;
-  }
-  // The softness of the nearest station, for every cell a blur can reach.
-  for (const loop of moved) for (const p of loop) {
-    const px = p.x + room.left, py = p.y + room.top, far = Math.ceil(p.soft * 3.2 + 2);
-    for (let y = Math.max(0, Math.floor(py - far)); y < Math.min(h, py + far); y++) for (let x = Math.max(0, Math.floor(px - far)); x < Math.min(w, px + far); x++) {
-      const d = (x + 0.5 - px) ** 2 + (y + 0.5 - py) ** 2;
-      if (d < near[y * w + x]!) { near[y * w + x] = d; soft[y * w + x] = p.soft; }
     }
+    cuts.sort((a, b) => a - b);
+    for (let c = 0; c + 1 < cuts.length; c += 2) for (let x = Math.max(0, Math.floor(cuts[c]!)); x < Math.min(pw, cuts[c + 1]!); x += 1) hard[(line / FINE | 0) * pw + x] += Math.max(0, Math.min(x + 1, cuts[c + 1]!) - Math.max(x, cuts[c]!)) / FINE;
   }
+  // 2-pass Danielsson nearest-station propagation (O(w*h) with exact subpixel station distances).
+  const stX: number[] = [], stY: number[] = [], stSoft: number[] = [], stFar2: number[] = [];
+  const owner = new Int32Array(w * h).fill(-1), near = new Float32Array(w * h).fill(Infinity);
+  const setOwn = (i: number, x: number, y: number, s: number) => {
+    if (s < 0) return;
+    const d = (x + 0.5 - stX[s]!) ** 2 + (y + 0.5 - stY[s]!) ** 2;
+    if (d < near[i]!) { near[i] = d; owner[i] = s; }
+  };
+  for (const loop of moved) for (const p of loop) {
+    const px = p.x + room.left, py = p.y + room.top, id = stSoft.length;
+    stX.push(px); stY.push(py); stSoft.push(p.soft); stFar2.push(Math.ceil(p.soft * 3.2 + 2) ** 2);
+    const cx = Math.min(w - 1, Math.max(0, px | 0)), cy = Math.min(h - 1, Math.max(0, py | 0));
+    setOwn(cy * w + cx, cx, cy, id);
+  }
+  for (const d of [1, -1]) for (let y = d > 0 ? 0 : h - 1; y >= 0 && y < h; y += d) for (let x = d > 0 ? 0 : w - 1; x >= 0 && x < w; x += d) {
+    const i = y * w + x;
+    if (x - d >= 0 && x - d < w) setOwn(i, x, y, owner[i - d]!);
+    if (y - d >= 0 && y - d < h) for (let dx = -1; dx <= 1; dx += 1) if (x + dx >= 0 && x + dx < w) setOwn(i, x, y, owner[i - d * w + dx]!);
+  }
+  for (let i = 0; i < w * h; i += 1) { const s = owner[i]!; if (s >= 0 && near[i]! <= stFar2[s]!) soft[i] = stSoft[s]!; }
   const stack: Float32Array[] = [], blur = (a: number) => stack[a] ??= gauss(hard, pw, ph, SOFT[a]!);
   const shape = new Float32Array(w * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
     const i = y * w + x, pi = (y + ext) * pw + (x + ext), s = soft[i]!;
     if (!s) { shape[i] = hard[pi]!; continue; }
-    let a = 0; while (a < SOFT.length - 2 && SOFT[a + 1]! < s) a++;
+    let a = 0; while (a < SOFT.length - 2 && SOFT[a + 1]! < s) a += 1;
     const t = Math.min(1, Math.max(0, Math.log2(s / SOFT[a]!) / Math.log2(SOFT[a + 1]! / SOFT[a]!)));
     shape[i] = blur(a)[pi]! * (1 - t) + (t > 0 ? blur(a + 1)[pi]! * t : 0);
   }
   return { shape, room };
 }
 
-/** A true Gauss blur; beyond the photo's edge the light goes on as it is there. */
+/** A true Gauss blur; beyond the photo's edge the light goes on as it is there. Large sigmas use 3-pass box blur in O(w*h). */
 export function gauss(source: Float32Array, w: number, h: number, sigma: number): Float32Array {
+  if (sigma >= 4) return boxBlurPlane(source, w, h, Math.max(1, Math.round(Math.sqrt(sigma * sigma + 0.25) - 0.5)), 3);
   const r = Math.max(1, Math.ceil(sigma * 3)), bell = Float32Array.from({ length: 2 * r + 1 }, (_, i) => Math.exp(-((i - r) ** 2) / (2 * sigma * sigma))), sum = bell.reduce((a, b) => a + b, 0);
   const turn = (from: Float32Array, length: number, lines: number, step: number, line: number) => {
     const to = new Float32Array(from.length);
-    for (let l = 0; l < lines; l++) for (let i = 0; i < length; i++) { let v = 0; for (let d = -r; d <= r; d++) v += from[l * line + Math.min(length - 1, Math.max(0, i + d)) * step]! * bell[d + r]!; to[l * line + i * step] = v / sum; }
+    for (let l = 0; l < lines; l += 1) for (let i = 0; i < length; i += 1) { let v = 0; for (let d = -r; d <= r; d += 1) v += from[l * line + Math.min(length - 1, Math.max(0, i + d)) * step]! * bell[d + r]!; to[l * line + i * step] = v / sum; }
     return to;
   };
   return turn(turn(source, w, h, 1, w), h, w, w, 1);

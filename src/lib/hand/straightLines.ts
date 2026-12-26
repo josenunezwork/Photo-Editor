@@ -10,12 +10,13 @@ const TURNS = 120, MOST = 16;
 
 /** Lightness of a part of the photo in `w` by `h` cells, a little calmed. */
 function lightness(photo: HandPhoto, rect: HandRect, w: number, h: number): Float32Array {
-  const raw = new Float32Array(w * h), calm = (from: Float32Array, step: number, inside: (i: number) => boolean) => from.map((v, i) => (inside(i) ? (from[i - step]! + 2 * v + from[i + step]!) / 4 : v));
+  const raw = new Float32Array(w * h), src = photo.data, pw = photo.width, step = Math.max(1, Math.floor(Math.min(rect.w / w, rect.h / h) / 3));
+  const calm = (from: Float32Array, d: number, inside: (i: number) => boolean) => from.map((v, i) => (inside(i) ? (from[i - d]! + 2 * v + from[i + d]!) / 4 : v));
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
     const x0 = rect.x + Math.floor(x * rect.w / w), x1 = Math.max(x0 + 1, rect.x + Math.floor((x + 1) * rect.w / w)), y0 = rect.y + Math.floor(y * rect.h / h), y1 = Math.max(y0 + 1, rect.y + Math.floor((y + 1) * rect.h / h));
-    let sum = 0;
-    for (let v = y0; v < y1; v += 1) for (let u = x0; u < x1; u += 1) { const p = (v * photo.width + u) * 4; sum += photo.data[p]! * 0.3 + photo.data[p + 1]! * 0.6 + photo.data[p + 2]! * 0.1; }
-    raw[y * w + x] = sum / ((x1 - x0) * (y1 - y0));
+    let sum = 0, cnt = 0;
+    for (let v = y0; v < y1; v += step) for (let u = x0; u < x1; u += step) { const p = (v * pw + u) * 4; sum += src[p]! * 0.3 + src[p + 1]! * 0.6 + src[p + 2]! * 0.1; cnt += 1; }
+    raw[y * w + x] = sum / cnt;
   }
   return calm(calm(raw, 1, (i) => i % w > 0 && i % w < w - 1), w, (i) => i >= w && i < w * (h - 1));
 }

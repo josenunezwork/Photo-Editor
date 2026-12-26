@@ -32,7 +32,7 @@ function brushed(raw: Line, size: number): PressedPoint[] {
   // The hairs leave the full brush one after another, the outer ones first.
   const dice = diceFor('hairs', line[0]!), hairs = Math.round(Math.min(15, 5 + size / 3)), full = wide[Math.max(0, Math.round(last * 0.8) - 1)]!, out: PressedPoint[] = [];
   for (let k = 0; k < hairs; k += 1) {
-    const across = (k + 0.5) / hairs * 2 - 1 + (dice() - 0.5) * 0.6 / hairs, from = Math.round(n * (0.5 + 0.1 * dice())), to = Math.round(n * (0.8 + 0.2 * dice() * (1 - across * across) + 0.02 * dice()));
+    const across = (k + 0.5) / hairs * 2 - 1 + (dice() - 0.5) * 0.6 / hairs, from = Math.round(n * (0.5 + 0.1 * dice())), to = Math.min(n, Math.round(n * (0.8 + 0.2 * dice() * (1 - across * across) + 0.02 * dice())));
     const hair: PressedPoint[] = [];
     for (let i = from; i < to; i += 1) {
       const a = at(i - 2), b = at(i + 2), l = Math.hypot(b.x - a.x, b.y - a.y) || 1, t = (i - from) / Math.max(1, to - from), off = across * size / 2 * full * (1 - 0.35 * t);
