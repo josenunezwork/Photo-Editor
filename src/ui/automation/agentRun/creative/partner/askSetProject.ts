@@ -18,6 +18,7 @@ import {
   toneAdjustmentToShaderControls,
   type ProductToneSample,
 } from '@/lib/marketplace/toneMatch';
+import { unseenLosses, type UnseenLoss } from '@/lib/project/layersLeftOut';
 import type { Document } from '@/model/Document';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorStore } from '@/state/editorStore';
@@ -98,8 +99,12 @@ async function decodeFileSample(
   }
 }
 
-/** Opens for preview only; the look and Library publication wait for the sheet's Keep. */
-export async function openAskSetProjectPhoto(project: LibraryProject, refId: string, actions: CanvasActions) {
+/**
+ * Opens for preview only; the look and Library publication wait for the sheet's Keep. That Keep saves photos nobody has seen
+ * in their tabs, so a file whose layers cannot all be read is refused. `shown`: the person stays in the tab, where saving it
+ * without them is their choice.
+ */
+export async function openAskSetProjectPhoto(project: LibraryProject, refId: string, actions: CanvasActions, { shown = false }: { readonly shown?: boolean } = {}) {
   const ref = project.documents.find(item => item.id === refId);
   if (!ref || ref.source.kind === 'placeholder') throw new Error(COPY.loadFailed);
   const tabs = useDocumentTabsStore.getState();
@@ -112,16 +117,22 @@ export async function openAskSetProjectPhoto(project: LibraryProject, refId: str
   }
   const before = useEditorStore.getState().document;
   let opened: boolean;
+  let loss: UnseenLoss | null = null;
   if (ref.source.kind === 'snapshot') opened = (await actions.openLibrarySnapshotInTab(ref.source.tileDocumentId, ref.title, { preserveHubOnOpen: true })).opened;
   else {
     const read = await readLinkedFile(ref.source, { prompt: true });
     if (!read.ok) throw 'error' in read ? read.error : new Error(COPY.loadFailed);
+    if (!shown) {
+      const { readUnseenLoss } = await import('@/ui/canvas/hooks/layeredFile');
+      loss = await readUnseenLoss(read.file, useEditorStore.getState().resourceBridge?.maxTextureSize ?? 0);
+    }
     opened = (await actions.openFileByMode(read.file, 'open', { preserveHubOnOpen: true }, linkedFileHandle(ref.source))).opened;
   }
   const document = useEditorStore.getState().document;
   const tabId = useDocumentTabsStore.getState().activeTabId;
   if (!opened || !document || document === before || !tabId || useDocumentTabsStore.getState().tabs.find(tab => tab.id === tabId)?.session?.document !== document) throw new Error(COPY.capacity);
   rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, ref, document.revision, project.createdAt));
+  if (loss) unseenLosses.set(document.id, loss);
   return { id: tabId, name: ref.title, document, projectRefId: ref.id };
 }
 
@@ -146,7 +157,7 @@ export async function openNextAskPhoto(actions: CanvasActions): Promise<OpenNext
         const nextRef = validDocs[currentIndex + 1];
         if (!nextRef) return { status: 'last', projectName: project.name };
         try {
-          const opened = await openAskSetProjectPhoto(project, nextRef.id, actions);
+          const opened = await openAskSetProjectPhoto(project, nextRef.id, actions, { shown: true });
           return { status: 'opened', title: opened.name, documentId: opened.document.id };
         } catch {
           return { status: 'failed' };

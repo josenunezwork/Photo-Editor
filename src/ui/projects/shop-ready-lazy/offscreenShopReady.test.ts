@@ -1,11 +1,14 @@
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
 import { createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer, type Layer } from '@/model/Layer';
+import { createSelectionFromNormalizedMask } from '@/model/Selection';
 import { thingUnderPress } from '@/ui/canvas/put-behind-lazy/thingUnderPress';
 import { findThingInLayer } from '@/ui/canvas/segmentation-lazy/layerSubject';
-import { findIn } from './offscreenShopReady';
+import { createOffscreenShopReady, findIn } from './offscreenShopReady';
 
+const offscreen = vi.hoisted(() => ({ renderer: {} }));
+vi.mock('@/engine/Compositor', () => ({ Compositor: vi.fn(function Compositor() { return offscreen.renderer; }) }));
 const finder = vi.hoisted(() => vi.fn(async (_photo: { width: number; height: number; rgba: Uint8Array; hint?: unknown }) => null));
 vi.mock('@/ui/projects/marketplace-batch-lazy/subjectCutout', () => ({ computeSubjectCutout: finder }));
 vi.mock('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient', () => ({ runSubjectCutoutWorker: finder, runPointObjectWorker: async () => null }));
@@ -35,4 +38,30 @@ it.each([
     expect(photo.rgba.length).toBe(photo.width * photo.height * 4);
   }
   if (name === 'Put Behind') expect(finder.mock.calls.at(-1)![0].hint).toEqual({ point: { x: 0.5, y: 0.25 } });
+});
+
+it('makes a photo that also holds a hidden group with a mask, and cuts that mask with the photo', () => {
+  const size = { width: 60, height: 40 }, pixels = size.width * size.height;
+  const photo = createRasterLayer({ name: 'Photo', ...size }), hidden = createGroupLayer({ name: 'Hidden', ...size, hasMask: true, visible: false });
+  const inProduct = (at: number) => at % size.width >= 20 && at % size.width < 36 && at >= 12 * size.width && at < 28 * size.width;
+  const picture = { ...size, data: Uint8ClampedArray.from({ length: pixels * 4 }, (_, at) => (inProduct(at >> 2) && at % 4 !== 3 ? 90 : 255)) };
+  const masks = new Map([[hidden.id, { ...size, data: new Uint8Array(pixels * 4).fill(255) }]]);
+  offscreen.renderer = {
+    caps: { maxTextureSize: 4096 }, captureCompositeSample: () => picture, readLayerSampleSrgb: () => ({ pixels: picture }), effectReach: () => 0,
+    createLayerTexture: vi.fn(), disposeLayerResource: vi.fn(), replaceLayerPixelsChecked: () => true, maskIsGone: () => false,
+    createMask: ({ id, sourceSize: { h, w } }: Layer) => { masks.set(id, { width: w, height: h, data: new Uint8Array(w * h * 4) }); },
+    uploadMaskDataTopDown: (id: string, width: number, height: number, data: Float32Array) => {
+      masks.set(id, { width, height, data: Uint8Array.from({ length: data.length * 4 }, (_, at) => data[at >> 2]! * 255) });
+    },
+    readMaskPixelsSrgb: ({ id }: Layer) => masks.get(id) ?? null,
+  };
+  vi.stubGlobal('document', { createElement: () => ({ getContext: () => null }) });
+  onTestFinished(() => { vi.unstubAllGlobals(); });
+  const { document } = createOffscreenShopReady().make({
+    document: createDocument({ name: 'Photo', ...size, layers: [photo, hidden] }), fileDigest: null, release: vi.fn(),
+    cutout: { selection: createSelectionFromNormalizedMask(size.width, size.height, Float32Array.from({ length: pixels }, (_, at) => Number(inProduct(at)))), doubt: null },
+  });
+  expect(document.width).toBe(document.height);
+  // A project whose mask has another size than its photo does not open.
+  expect(masks.get(hidden.id)).toMatchObject({ width: document.width, height: document.height });
 });

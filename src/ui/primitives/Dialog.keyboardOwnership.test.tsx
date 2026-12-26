@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import * as Popover from '@radix-ui/react-popover';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { isEditableTarget, shouldIgnoreGlobalEditorKeymapEvent, useGlobalKeymap } from '@/lib/shell/keymap';
@@ -45,6 +46,25 @@ function Editor({ dialogOpen = false, dialogs, popoverOpen = false }: {
       </Popover.Root>
       <Dialog onOpenChange={() => undefined} open={dialogOpen} title="Canvas Size">
         <button type="button">Inside the dialog</button>
+      </Dialog>
+    </TooltipProvider>
+  );
+}
+
+/** A list with a question over it; a waiting line in the list goes in the moment the question does. */
+function ListWithQuestion() {
+  const [asking, setAsking] = useState(false);
+
+  return (
+    <TooltipProvider>
+      <Dialog onOpenChange={() => undefined} open title="Looks">
+        {asking ? <p>Loading</p> : null}
+        <button onClick={() => setAsking(true)} type="button">Delete…</button>
+        {asking ? (
+          <Dialog onOpenChange={() => undefined} open returnFocusTarget={() => null} role="alertdialog" title="Delete This Version?">
+            <button onClick={() => setAsking(false)} type="button">Cancel</button>
+          </Dialog>
+        ) : null}
       </Dialog>
     </TooltipProvider>
   );
@@ -100,5 +120,17 @@ describe('keyboard ownership while a modal dialog is open', () => {
       altKey: false, code: 'Backslash', ctrlKey: false, defaultPrevented: false, isComposing: false, key: '|', keyCode: 220,
       metaKey: false, shiftKey: true, target: document.body,
     })).toBe(true);
+  });
+
+  it('gives the pressed button the focus back even when the dialog behind loses a line as the question closes', async () => {
+    render(<ListWithQuestion />);
+    const pressed = screen.getByRole('button', { name: 'Delete…' });
+    pressed.focus();
+    fireEvent.click(pressed);
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    cancel.focus();
+    fireEvent.click(cancel);
+
+    await waitFor(() => expect(document.activeElement).toBe(pressed));
   });
 });

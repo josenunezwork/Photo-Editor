@@ -3,6 +3,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react';
 import { CheckCircle2, FolderPlus, TriangleAlert } from 'lucide-react';
 
 import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import { MAX_PROJECT_NAME_CHARS, projectNameLimitNote } from '@/lib/library/projectNames';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Dialog } from '@/ui/primitives';
@@ -65,6 +66,7 @@ function SelectedPhotosStrip({
 
 export function ProjectSubsetDialog({ workflow }: ProjectSubsetDialogProps) {
   const nameId = useId();
+  const limitId = useId();
   const formId = useId();
   const input = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
@@ -116,6 +118,7 @@ export function ProjectSubsetDialog({ workflow }: ProjectSubsetDialogProps) {
 
   if (!shown) return null;
 
+  const limit = shown.phase === 'draft' ? projectNameLimitNote(shown.name) : undefined;
   const pending = shown.phase === 'pending';
   const createdOutcome = shown.outcome?.status === 'created' ? shown.outcome : null;
   const created = createdOutcome !== null;
@@ -192,7 +195,7 @@ export function ProjectSubsetDialog({ workflow }: ProjectSubsetDialogProps) {
           <input
             className={TEXT_FIELD_CLASS.dialog}
             id={nameId}
-            maxLength={256}
+            maxLength={MAX_PROJECT_NAME_CHARS}
             onChange={(event) => workflow.changeName(shown, event.currentTarget.value)}
             onFocus={(event) => event.currentTarget.select()}
             onCompositionEnd={() => {
@@ -213,7 +216,9 @@ export function ProjectSubsetDialog({ workflow }: ProjectSubsetDialogProps) {
             readOnly={shown.phase !== 'draft'}
             ref={input}
             value={shown.name}
+            aria-describedby={limit ? limitId : undefined}
           />
+          {limit ? <p className="text-[11px] leading-4 text-muted" id={limitId}>{limit}</p> : null}
         </div>
 
         <div

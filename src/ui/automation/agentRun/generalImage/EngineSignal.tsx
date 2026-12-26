@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { askGlyphStrokeWidth } from '@/ui/primitives/askSpark';
-import { MOTION_EASE, MOTION_LOOP_DUR, MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
+import { MOTION_LOOP_DUR, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/svgLoops';
 
 /** The status dot's three looks: the engine is ready, it needs the person to act, or it is being checked. */
 export type EngineConnectionTone = 'ready' | 'action' | 'checking';

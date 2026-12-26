@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import { decodeTiff } from './tiffDecoder';
 import { photoshopImageSourceData, psdLayerInfo, writeTiff } from '@/../scripts/bench/compat/writers';
-import { findTiffPhotoshopLayerBlock, MAX_LAYERED_TIFF_FILE_BYTES, readTiffPhotoshopLayers, readTiffPhotoshopLayersFromFile, tiffHasPhotoshopLayerTag, wrapLayerInfoAsPsd, layersMatchComposite } from './tiffLayers';
+import { findTiffPhotoshopLayerBlock, MAX_LAYERED_TIFF_FILE_BYTES, readTiffPhotoshopLayers, readTiffPhotoshopLayersFromFile, tiffHasPhotoshopLayerTag, tiffHoldsPhotoshopLayers, wrapLayerInfoAsPsd, layersMatchComposite } from './tiffLayers';
 
 // The compatibility corpus is procedural (scripts/bench/compat/makeCorpus.ts), not photo data.
 // Node has no ImageData; the browser's own createImageData plays this part in the app.
@@ -68,6 +68,8 @@ describe('Photoshop layers in a TIFF (tag 37724)', () => {
     // A read that fails mid-way is a doubt, not a throw.
     const failing = { size: layered.length, slice: () => { throw new Error('gone'); } } as unknown as Blob;
     expect(await readTiffPhotoshopLayersFromFile(failing, 'gone')).toBeNull();
+    // A run saves what it reads, so for it the file must not pass for one picture.
+    await expect(tiffHoldsPhotoshopLayers(failing)).rejects.toThrow('gone');
   });
 
   it('a block length past the tag falls back', async () => {

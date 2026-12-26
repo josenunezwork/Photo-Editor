@@ -121,6 +121,8 @@ function openerFor(active: Element | null): HTMLElement | null {
   return trigger instanceof HTMLElement ? trigger : active;
 }
 
+const isDialogFrame = (element: Element) => element.matches('[role="dialog"], [role="alertdialog"]');
+
 /**
  * Return focus to whatever opened a dialog, once that dialog closes.
  *
@@ -176,15 +178,21 @@ export function useDialogFocusRestore(
       && active !== globalThis.document.body
       && active !== globalThis.document.documentElement
       && active.closest('[data-gimpshop-focus-layer="true"][data-state="closed"]') === null;
-    if (claimed) return;
+    /*
+     * The frame of the dialog behind is no claimant either. When that dialog loses a line while nobody holds the focus,
+     * Radix focuses its frame, and a confirmation closed over it left the person there instead of on the pressed button.
+     */
+    const behind = claimed && isDialogFrame(active) ? active : null;
+    if (claimed && !behind) return;
 
     const fallback = fallbackRef.current?.();
     for (const candidate of [preferred, target, fallback]) {
       if (!candidate?.isConnected || candidate.matches(':disabled') || candidate.closest('[hidden], [inert]')) continue;
+      if (behind && !behind.contains(candidate)) continue;
       candidate.focus({ preventScroll: candidate === target });
       if (globalThis.document.activeElement === candidate) return;
     }
-    globalThis.document.getElementById('canvas-workspace')?.focus({ preventScroll: true });
+    if (!behind) globalThis.document.getElementById('canvas-workspace')?.focus({ preventScroll: true });
   }, []);
 
   useLayoutEffect(() => {
@@ -243,16 +251,15 @@ export function useDialogFocusRestore(
    */
   useEffect(() => {
     if (!open) return undefined;
-    const isFrame = (element: Element) => element.matches('[role="dialog"], [role="alertdialog"]');
     let next: HTMLElement | null = null;
     const leave = ({ relatedTarget }: FocusEvent) => {
-      if (!(relatedTarget instanceof HTMLElement) || isFrame(relatedTarget)) return;
+      if (!(relatedTarget instanceof HTMLElement) || isDialogFrame(relatedTarget)) return;
       next = relatedTarget;
       // Radix does it before this task ends; whoever focuses the frame later means it.
       setTimeout(() => { if (next === relatedTarget) next = null; });
     };
     const arrive = ({ target }: FocusEvent) => {
-      if (next && target instanceof Element && isFrame(target) && target.contains(next)) next.focus();
+      if (next && target instanceof Element && isDialogFrame(target) && target.contains(next)) next.focus();
     };
     globalThis.document.addEventListener('focusout', leave, true);
     globalThis.document.addEventListener('focusin', arrive, true);
