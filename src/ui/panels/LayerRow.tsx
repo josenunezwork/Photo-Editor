@@ -25,6 +25,7 @@ import { LayerContextMenuLabel, layerMenuGlyphsFor, useLayerMenuGlyphs, type Lay
 import { altKeyName } from '@/lib/shell/shortcutLabels';
 import { ownsLayerMaskReviewMenuClose } from '@/ui/dialogs/layerMaskReviewStore';
 import { LAYER_HIDE_UNDO_PX } from './LayerHideUndoButton';
+import { revealLayerStyles } from './layerStyleReveal';
 import { LayerRowPicture } from './LayerRowPicture';
 import { BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 import { LAYER_MASK_MENU_LABEL, REORDER_UNDER_FILTER_REFUSAL, type LayerContextMenuItem, layerColorByValue, layerContextMenuItems } from './layerContextMenuItems';
@@ -298,7 +299,8 @@ export const LayerRow = memo(function LayerRow({
   const VisibilityIcon = shownVisible ? Eye : EyeOff;
   // The width the name gives up for a lock or solo that is on; the rest of the actions only show on hover.
   const lock = rowLock(lockPreview === null ? layer : { ...layer, locked: lockPreview }, lockedGroupName);
-  const pinnedActionsPx = (soloed ? 2 * ROW_ACTION_PX : lock ? ROW_ACTION_PX : 0) + (hideUndoCount > 0 ? LAYER_HIDE_UNDO_PX : 0);
+  const hoverableActionsPx = soloed ? 2 * ROW_ACTION_PX : lock ? ROW_ACTION_PX : 0;
+  const pinnedActionsPx = hoverableActionsPx + (layer.styles.length > 0 ? ROW_ACTION_PX : 0) + (hideUndoCount > 0 ? LAYER_HIDE_UNDO_PX : 0);
   const deleteLabel = batchVisibilityCount > 1 ? 'Delete ' + batchVisibilityCount.toString() + ' selected layers' : 'Delete ' + layer.name;
   const groupHasChildren = (groupChildCount ?? 0) > 0;
   const groupVisuallyExpanded = groupHasChildren && (forceExpanded || springOpen || !layer.collapsed);
@@ -518,7 +520,7 @@ export const LayerRow = memo(function LayerRow({
               // The actions lie over the name's end; the name fades out under them instead of moving.
               !renaming && !dragging && hideUndoCount === 0 && '[@media(pointer:fine)]:group-hover:[mask-image:linear-gradient(to_left,transparent_var(--row-fade),black_calc(var(--row-fade)+16px))]')}
             role="gridcell"
-            style={{ '--row-fade': `${String(hideUndoCount > 0 ? 0 : ROW_ACTION_PX * 2 - pinnedActionsPx)}px` } as CSSProperties}
+            style={{ '--row-fade': `${String(hideUndoCount > 0 ? 0 : ROW_ACTION_PX * 2 - hoverableActionsPx)}px` } as CSSProperties}
           >
             {renaming ? (
               <LayerRenameField handlers={handlers} layer={layer} />
@@ -569,6 +571,7 @@ export const LayerRow = memo(function LayerRow({
                     ref={nameRef}
                     aria-label={layer.name}
                     aria-current={active ? 'true' : undefined}
+                    data-layer-name-button=""
                     className={clsx(
                       'focus-ring min-h-5 min-w-0 flex-1 rounded px-1 text-left text-[12px] font-medium leading-5 [@media(pointer:coarse)]:min-h-6 [@media(pointer:coarse)]:leading-6',
                       matchedSearch ? 'text-accent-hover' : 'text-primary',
@@ -628,7 +631,22 @@ export const LayerRow = memo(function LayerRow({
           <span className="block" role="gridcell" style={{ width: pinnedActionsPx }}>
             {/* Laid over the row's end, never in it: a lock or solo that is on stays in the place it is pressed. */}
             {renaming ? null : (
-              <LayerRowActions deleteLabel={deleteLabel} dragging={dragging} handlers={handlers} hideUndoCount={hideUndoCount} layer={layer} lockedGroupName={lockedGroupName} lockPreview={lockPreview} showsLock={lock !== null} soloed={soloed} />
+              <LayerRowActions
+                deleteLabel={deleteLabel}
+                dragging={dragging}
+                handlers={handlers}
+                hideUndoCount={hideUndoCount}
+                layer={layer}
+                lockedGroupName={lockedGroupName}
+                lockPreview={lockPreview}
+                onEditStyles={() => {
+                  const state = useEditorStore.getState();
+                  if (state.activeLayerId !== layer.id) state.setActiveLayer(layer.id);
+                  revealLayerStyles(layer.id);
+                }}
+                showsLock={lock !== null}
+                soloed={soloed}
+              />
             )}
           </span>
         </div>
@@ -639,7 +657,7 @@ export const LayerRow = memo(function LayerRow({
           className={'min-w-[220px] ' + MENU_SURFACE_CLASS}
           data-gimpshop-focus-layer="true"
           onCloseAutoFocus={(event) => {
-            if (ownsLayerMaskReviewMenuClose(event.target)) event.preventDefault();
+            if (ownsLayerMaskReviewMenuClose(event.target) || handlers.onContextMenuCloseAutoFocus()) event.preventDefault();
           }}
         >
           <LayerContextMenuBody layer={layer} maskOnly={maskMenu && layer.hasMask} />

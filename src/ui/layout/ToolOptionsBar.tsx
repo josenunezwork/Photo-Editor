@@ -41,7 +41,7 @@ import { readableTextOf, type ReadableText as ReadableTextState } from '@/lib/te
 import { alignmentInPlace, textStylePatchForPhoto, type PhotoForTextStyle } from '@/lib/text/textStyleOnPhoto';
 import { textStyleInUse, textStylePatchToToolOptions } from '@/lib/text/textToolStyle';
 import { QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/statusHints';
-import { QUICK_MASK_REFUSED_TOOL_IDS, QUICK_MASK_PAINT_HINT, maskHintState, toolTooltipMeta } from '@/lib/shell/statusHintText';
+import { QUICK_MASK_OTHER_TOOL_HINT, QUICK_MASK_PAINT_HINT, QUICK_MASK_REFUSED_TOOL_IDS, maskHintState, toolTooltipMeta } from '@/lib/shell/statusHintText';
 import { finishAskAreaMarking, useAskAreaHint } from './askAreaHint';
 import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
@@ -51,7 +51,7 @@ import { toolHasFamily } from '@/model/toolRegistry';
 import { PhotoOnItsWay } from './PhotoOnItsWay';
 import { ShapeSelectionHost } from './ShapeSelectionHost';
 import { SHAPE_SELECTION_COPY } from './shapeSelectionCopy';
-import { DirectSelectOptions } from './DirectSelectOptions';
+import { DirectSelectOptions, preloadVectorControls } from './vectorControls';
 import { ViewOptions } from './ViewOptions';
 import { GradientShapeGlyph, LayerColorSwatch, VectorPaintSwatch } from './OptionPieces';
 import { createOneStepLayerEdit, type OneStepLayerEdit } from './oneStepLayerEdit';
@@ -235,6 +235,8 @@ export function ToolOptionsBar() {
   const activeLayer = activeLayerOf(document);
   const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
   const hasDocument = document !== null;
+  const needsVectorControls = activeTool === 'shape' || activeTool === 'pen' || (document?.layers.some((layer) => layer.vector) ?? false);
+  useEffect(() => { if (needsVectorControls) preloadVectorControls(); }, [needsVectorControls]);
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
   const cloneCanPaint = activeTool === 'clone' && clonePaintLayerIsEligible(activeLayer, editingMask);
   // A lock stops edits, not reading: the pick works on a locked layer.
@@ -461,9 +463,9 @@ export function ToolOptionsBar() {
   // Which mask a stroke edits. A sized tool shows it after its sliders, so Size stays where the hand expects it.
   const maskControls = (
     <>
-      {quickMaskReroutesTool || quickMaskPausesTool ? (
+      {quickMaskActive ? (
         <>
-          <QuickMaskStatePill paused={quickMaskPausesTool} />
+          <QuickMaskStatePill mode={quickMaskPausesTool ? 'paused' : quickMaskReroutesTool ? 'paint' : 'on'} />
           {quickMaskReroutesTool && activeTool !== 'eraser' ? <QuickMaskPaintToggle color={foregroundColor} /> : null}
         </>
       ) : null}
@@ -1466,7 +1468,7 @@ export function ToolOptionsBar() {
         </>
       ) : null}
 
-      {activeTool === 'directSelect' ? <DirectSelectOptions document={document} editIsActive={actions?.isCanvasEditActive} layer={activeLayer} /> : null}
+      {activeTool === 'directSelect' ? <Suspense fallback={<div className="h-7" />}><DirectSelectOptions document={document} editIsActive={actions?.isCanvasEditActive} layer={activeLayer} /></Suspense> : null}
 
       {activeTool === 'hand' || activeTool === 'zoom' ? <ViewOptions steps={activeTool === 'zoom'} /> : null}
     </>
@@ -2675,13 +2677,12 @@ function MaskPaintToggle({ color }: { color: string }) {
  * begin. The canvas uses the same registry family and hint constants, so the
  * options bar cannot advertise a pixel stroke while the canvas edits a mask.
  */
-function QuickMaskStatePill({ paused }: { paused: boolean }) {
+function QuickMaskStatePill({ mode }: { mode: 'paint' | 'paused' | 'on' }) {
+  const content = mode === 'paused' ? QUICK_MASK_REFUSAL_HINT : mode === 'paint' ? QUICK_MASK_PAINT_HINT : QUICK_MASK_OTHER_TOOL_HINT;
+  const text = mode === 'paused' ? toolOptionsBarCopy.quickMaskPausedState : mode === 'paint' ? toolOptionsBarCopy.quickMaskPaintState : 'Quick Mask · On';
   return (
     <div className="flex shrink-0 items-center gap-1">
-      <ToolGuidePill
-        content={paused ? QUICK_MASK_REFUSAL_HINT : QUICK_MASK_PAINT_HINT}
-        text={paused ? toolOptionsBarCopy.quickMaskPausedState : toolOptionsBarCopy.quickMaskPaintState}
-      />
+      <ToolGuidePill content={content} text={text} />
       <button
         aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.quickMask)}
         className={GHOST_OPTION_BUTTON_CLASS}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { clsx } from 'clsx';
 
 import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
+import { publishSelectionOverlayActive } from '@/lib/shell/canvasDraftPresence';
 import { brushInHand } from '@/lib/shell/brushCursorRing';
 import { noteCanvasDraft, registerCanvasDraftUndo, takeBackCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { brushKeyAdjustment, brushKeyPatch, SHORTCUTS } from '@/lib/shell/keymap';
@@ -65,7 +66,7 @@ const FIRST_BRUSH_PX = 36;
 /** A press that moves further than this is not a click. */
 const CLICK_SLOP_PX = 5;
 /** The panel's own room at the canvas's top right corner. */
-const PANEL_ROOM = { width: 304, height: 240 } as const;
+const PANEL_ROOM = { width: 340, height: 240 } as const;
 const UNDO_OWNER = 'cutout-mend';
 /** What the editor may still do beside an open cut-out: zoom, save and search. Anything else would act on the photo under it. */
 const PASSING_COMMAND = /^[-+=_01ks]$/iu;
@@ -157,6 +158,10 @@ export function CutoutMendPanel({ review, keep, cancel, markDirty, spacePressedR
   }, [markDirty, mend]);
   const draft = useCallback(() => (mend.canUndo ? { kind: UNDO_OWNER, label: COPY.step, mark: mend.mark } : null), [mend]);
   useLayoutEffect(() => { noteCanvasDraft(draft(), UNDO_OWNER); }, [draft, version]);
+  useEffect(() => {
+    publishSelectionOverlayActive('cutout-mend', true);
+    return () => publishSelectionOverlayActive('cutout-mend', false);
+  }, []);
   useEffect(() => {
     const release = registerCanvasDraftUndo({ read: draft, stepBack }, UNDO_OWNER);
     return () => { release(); noteCanvasDraft(null, UNDO_OWNER); };
@@ -430,7 +435,7 @@ export function CutoutMendPanel({ review, keep, cancel, markDirty, spacePressedR
       </div>
       <section
         aria-labelledby="cutout-mend-title"
-        className={seat + ' absolute top-14 z-page w-[280px] max-w-[calc(100%-24px)] animate-pop-in rounded-floating border border-hairline bg-elevated p-3 text-[12px] text-primary shadow-floating motion-reduce:animate-none'}
+        className={seat + ' absolute top-14 z-page w-[328px] max-w-[calc(100%-24px)] animate-pop-in rounded-floating border border-hairline bg-elevated p-3 text-[12px] text-primary shadow-floating motion-reduce:animate-none'}
         data-cutout-mend="panel"
         onDoubleClick={(event) => event.stopPropagation()}
         onDrop={(event) => { event.preventDefault(); event.stopPropagation(); }}
@@ -439,25 +444,27 @@ export function CutoutMendPanel({ review, keep, cancel, markDirty, spacePressedR
         onPointerUp={(event) => event.stopPropagation()}
         ref={panel}
       >
-        <h2 className="text-[13px] font-semibold" id="cutout-mend-title">{COPY.title}</h2>
-        <p className={clsx('mt-1 leading-4', doubted ? 'text-primary' : 'text-secondary')} role="status">
-          {looking ? <span className="sr-only">{COPY.looking}</span> : line}
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-[13px] font-semibold" id="cutout-mend-title">{COPY.title}</h2>
+          <div className="flex items-center gap-0.5">
+            <TooltipIconButton disabled={!mend.canUndo} label={COPY.undo} onClick={undo} shortcut={SHORTCUTS.undo} side="bottom" size="sm" tooltip={COPY.undo}><Undo size={GLYPH} /></TooltipIconButton>
+            <TooltipIconButton disabled={!mend.canRedo} label={COPY.redo} onClick={redo} shortcut={SHORTCUTS.redo} side="bottom" size="sm" tooltip={COPY.redo}><Redo size={GLYPH} /></TooltipIconButton>
+          </div>
+        </div>
+        <p className={clsx('mt-1 min-h-4 leading-4', doubted ? 'text-primary' : 'text-secondary')} role="status">
+          {looking ? COPY.looking : line}
         </p>
-        <div className="mt-3 flex items-center justify-between gap-2">
+        <div className="mt-3 [&>.control-segmented]:w-full [&>.control-segmented]:auto-cols-auto">
           <ToggleGroup
             items={[
-              { value: 'click', label: COPY.click, tooltip: COPY.clickTooltip, detail: COPY.clickDetail, icon: <MendPick size={GLYPH} />, iconOnly: true },
-              { value: 'add', label: COPY.add, tooltip: COPY.addTooltip, detail: COPY.addDetail, icon: <MendAdd size={GLYPH} />, iconOnly: true },
-              { value: 'take-away', label: COPY.takeAway, tooltip: COPY.takeAwayTooltip, detail: COPY.takeAwayDetail, icon: <MendTakeAway size={GLYPH} />, iconOnly: true },
+              { value: 'click', label: COPY.click, tooltip: COPY.clickTooltip, detail: COPY.clickDetail, icon: <MendPick size={GLYPH} /> },
+              { value: 'add', label: COPY.add, tooltip: COPY.addTooltip, detail: COPY.addDetail, icon: <MendAdd size={GLYPH} /> },
+              { value: 'take-away', label: COPY.takeAway, tooltip: COPY.takeAwayTooltip, detail: COPY.takeAwayDetail, icon: <MendTakeAway size={GLYPH} /> },
             ]}
             label={COPY.ways}
             onValueChange={(next) => choose(next as Way)}
             value={reversed ? (way === 'add' ? 'take-away' : 'add') : way}
           />
-          <div className="flex items-center gap-0.5">
-            <TooltipIconButton disabled={!mend.canUndo} label={COPY.undo} onClick={undo} shortcut={SHORTCUTS.undo} side="bottom" size="sm" tooltip={COPY.undo}><Undo size={GLYPH} /></TooltipIconButton>
-            <TooltipIconButton disabled={!mend.canRedo} label={COPY.redo} onClick={redo} shortcut={SHORTCUTS.redo} side="bottom" size="sm" tooltip={COPY.redo}><Redo size={GLYPH} /></TooltipIconButton>
-          </div>
         </div>
         {/* One row in every way of mending, so nothing below it moves. */}
         <div className="mt-3 flex h-7 items-center gap-2">

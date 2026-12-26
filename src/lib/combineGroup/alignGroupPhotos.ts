@@ -3,6 +3,8 @@
  * Pure math with no DOM or React dependencies so both the worker and unit tests call the exact same code.
  */
 
+import { solveLinearSystem } from '@/lib/linearSystem';
+
 /**
  * Backward similarity transform mapping a reference pixel `(x, y)` (centered at `refW/2, refH/2`) to a source pixel
  * `(u, v)` (centered at `srcW/2, srcH/2`):
@@ -410,46 +412,6 @@ function sampleBilinearFast(data: Float32Array, w: number, h: number, u: number,
   const top = data[idx]! + (data[idx + 1]! - data[idx]!) * fx;
   const bot = data[idx + w]! + (data[idx + w + 1]! - data[idx + w]!) * fx;
   return top + (bot - top) * fy;
-}
-
-/** Solves `A * x = b` for a small symmetric positive-definite `n x n` matrix via Gaussian elimination with partial pivoting. */
-function solveLinearSystem(A: Float64Array, b: Float64Array, n: number): Float64Array | null {
-  const M = new Float64Array(n * (n + 1));
-  for (let r = 0; r < n; r += 1) {
-    for (let c = 0; c < n; c += 1) M[r * (n + 1) + c] = A[r * n + c]!;
-    M[r * (n + 1) + n] = b[r]!;
-  }
-  for (let col = 0; col < n; col += 1) {
-    let pivotRow = col;
-    let maxAbs = Math.abs(M[col * (n + 1) + col]!);
-    for (let r = col + 1; r < n; r += 1) {
-      const abs = Math.abs(M[r * (n + 1) + col]!);
-      if (abs > maxAbs) { maxAbs = abs; pivotRow = r; }
-    }
-    if (maxAbs < 1e-12) return null;
-    if (pivotRow !== col) {
-      for (let c = col; c <= n; c += 1) {
-        const tmp = M[col * (n + 1) + c]!;
-        M[col * (n + 1) + c] = M[pivotRow * (n + 1) + c]!;
-        M[pivotRow * (n + 1) + c] = tmp;
-      }
-    }
-    const pivot = M[col * (n + 1) + col]!;
-    for (let r = col + 1; r < n; r += 1) {
-      const factor = M[r * (n + 1) + col]! / pivot;
-      if (factor === 0) continue;
-      for (let c = col + 1; c <= n; c += 1) {
-        M[r * (n + 1) + c] = M[r * (n + 1) + c]! - factor * M[col * (n + 1) + c]!;
-      }
-    }
-  }
-  const x = new Float64Array(n);
-  for (let r = n - 1; r >= 0; r -= 1) {
-    let sum = M[r * (n + 1) + n]!;
-    for (let c = r + 1; c < n; c += 1) sum -= M[r * (n + 1) + c]! * x[c]!;
-    x[r] = sum / M[r * (n + 1) + r]!;
-  }
-  return x;
 }
 
 function quickZncc(ref: GrayImage, src: GrayImage, transform: SimilarityTransform, stride: number): number {

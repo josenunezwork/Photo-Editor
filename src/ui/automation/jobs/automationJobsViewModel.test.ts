@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
 import { buildProjectBatchSubmission } from '@/lib/automation/project/jobs/projectBatchPlan';
-import { createProjectMissionScopeV1 } from '@/lib/automation/project/projectMissionScope';
+import { createProjectMissionScopeV1 } from '@/lib/automation/project/validateProjectMissionScope';
 import type { ProjectTargetPredicateV1 } from '@/lib/automation/project/projectTargetCriteria';
 import type { LibraryProject } from '@/lib/library/types';
 

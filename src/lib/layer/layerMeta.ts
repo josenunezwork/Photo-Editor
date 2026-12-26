@@ -275,7 +275,7 @@ export function layerRowMetaText(
   }
 
   const styleSummary = stylesText(layer);
-  if (styleSummary) {
+  if (styleSummary && !(omitIconWords && styleSummary !== 'styles off')) {
     parts.push(styleSummary);
   }
 
@@ -329,7 +329,7 @@ export function layerTypeLabel(layer: Pick<LayerTypeMeta, 'smartObject' | 'text'
     return 'Smart Object layer';
   }
 
-  return 'Raster layer';
+  return 'Pixel layer';
 }
 
 export function activeLayerStatusCopyText(layer: LayerStatusMeta | null, groupChildCount?: number): string {

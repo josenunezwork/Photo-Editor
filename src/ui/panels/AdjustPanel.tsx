@@ -152,7 +152,6 @@ import { mapEffectGesture, useEffectDraftGesture, type EffectGestureFactory } fr
 import { useInspectorDocument, useLiveEffectNode, useLiveEffectOpacity } from './adjust/useInspectorDocument';
 import { HistogramStrip } from './adjust/LevelsAndCurves';
 import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, resetEffectParameter } from './adjust/ParameterSliderControls';
-import { VectorSection } from './adjust/VectorSection';
 import { useEffectStackBrowser } from './adjust/useEffectStackBrowser';
 import { useInspectorEffectSelection } from './adjust/useInspectorEffectSelection';
 import { GradientRampReviewLauncher } from './adjust/GradientRampReviewLauncher';
@@ -165,7 +164,7 @@ import { LevelsReviewLauncher } from './adjust/LevelsReviewLauncher';
 import { MatchAgain } from './adjust/MatchAgain';
 import { ChannelMixerReviewLauncher } from './adjust/ChannelMixerReviewLauncher';
 import { EffectSettingsReuseLauncher } from './adjust/EffectSettingsReuseLauncher';
-import { supportsSettingsReuse } from './adjust/effectSettingsReuseOwner';
+import { supportsSettingsReuse } from './adjust/supportsSettingsReuse';
 import { EffectColorReviewLauncher, type OpenEffectColorReview } from './adjust/EffectColorReviewLauncher';
 import { effectRowDropPosition, useEffectStackDragWorkflow } from './adjust/useEffectStackDragWorkflow';
 import { useLookOnLayer, wearLook } from './adjust/useLookOnLayer';
@@ -216,6 +215,7 @@ import { CenterOnCanvas, FitToCanvas, FitWidth } from '@/ui/icons/glyphs/place';
 import { ToSelection } from '@/ui/icons/glyphs/selection';
 import { CopyAsCode, EditText } from '@/ui/icons/glyphs/text';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { VectorSection } from '@/ui/layout/vectorControls';
 import { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { AdjustmentPickerGrid, adjustmentGridStep } from './adjust/AdjustmentPickerGrid';
 import { LayerStylePresetTiles } from './adjust/LayerStylePresetTiles';
@@ -1297,7 +1297,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
         />
       ) : null}
 
-      {activeLayer.vector ? <div className="p-3 pt-2"><VectorSection key={JSON.stringify([document?.id, activeLayer.id])} layer={activeLayer} /></div> : null}
+      {activeLayer.vector ? <div className="p-3 pt-2"><Suspense fallback={null}><VectorSection key={JSON.stringify([document?.id, activeLayer.id])} layer={activeLayer} /></Suspense></div> : null}
 
       {designLayer ? layerStyles : activeLayer.type === 'group' ? <LayerStyleGroupNote group={activeLayer} /> : null}
 
@@ -1487,13 +1487,14 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
             /> : null}
             {selectedNode.type === 'gradient-map' ? <GradientRampReviewLauncher
               active={active}
-              browser={effectBrowser}
+              admit={effectBrowser.admit}
               documentId={document?.id ?? null}
               key={JSON.stringify(['ramp', document?.id, activeLayer.id, selectedNode.id])}
               layerId={activeLayer.id}
               nodeId={selectedNode.id}
               previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
               sectionRef={effectSectionRef}
+              stack={effectBrowser.reviewStack}
             /> : null}
             {selectedNode.type === 'levels' ? <LevelsReviewLauncher active={active} sectionRef={effectSectionRef} /> : null}
             {selectedNode.type === 'channel-mixer' ? <ChannelMixerReviewLauncher
@@ -1549,7 +1550,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
                   {unavailableAdjustmentHelp(selectedNode)}
                 </div>
               ) : <EffectColorReviewLauncher
-                active={active} admit={effectBrowser.admit} dispatch={effectBrowser.applyReviewedColor}
+                active={active} admit={effectBrowser.admit} stack={effectBrowser.reviewStack}
                 documentId={document?.id ?? null} layerId={activeLayer.id} nodeId={selectedNode.id}
                 key={JSON.stringify(['effect', document?.id, activeLayer.id, selectedNode.id])}
                 previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
