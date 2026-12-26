@@ -27,16 +27,66 @@ export type OtherPhotoRequest =
 export type OtherPhotoAnswer = { readonly id: number } & ({ readonly error: string } | { readonly value: PhotoPixels | CutThing | Float32Array | null });
 
 /** The strip round the thing in which its edge is looked for, as a share of its longer side; and the one it keeps, narrow so that the handles of its layer lie close round it. */
-const ROOM = 0.25, KEPT = 0.04, LEAST_KEPT = 16;
+const ROOM = 0.25, KEPT = 0.04, LEAST_KEPT = 16, READ_BAND = 512;
 
-let photo: ImageBitmap | null = null;
+export interface OtherPhotoState {
+  photo: PhotoPixels | null;
+}
+
+const workerState: OtherPhotoState = { photo: null };
+
+/** Copies a decoded ImageBitmap into RAM pixels in strips and closes it, so worker/GPU eviction can never blank it. */
+function readBitmapPixels(bitmap: ImageBitmap): PhotoPixels {
+  const { width, height } = bitmap;
+  const data = new Uint8Array(width * height * 4);
+  const band = Math.min(READ_BAND, height);
+  const canvas = new OffscreenCanvas(width, band);
+  const context = canvas.getContext('2d', { willReadFrequently: true })!;
+  try {
+    for (let y = 0; y < height; y += band) {
+      const rows = Math.min(band, height - y);
+      context.clearRect(0, 0, width, rows);
+      context.drawImage(bitmap, 0, y, width, rows, 0, 0, width, rows);
+      const slice = context.getImageData(0, 0, width, rows).data;
+      data.set(new Uint8Array(slice.buffer, slice.byteOffset, slice.byteLength), y * width * 4);
+    }
+    return { width, height, data };
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+    bitmap.close();
+  }
+}
+
+function cropPixels(source: PhotoPixels, { h, w, x, y }: PixelBox): Uint8Array {
+  if (x === 0 && y === 0 && w === source.width && h === source.height) return source.data.slice();
+  const out = new Uint8Array(w * h * 4);
+  const rowBytes = w * 4;
+  for (let row = 0; row < h; row += 1) {
+    const start = ((y + row) * source.width + x) * 4;
+    out.set(source.data.subarray(start, start + rowBytes), row * rowBytes);
+  }
+  return out;
+}
 
 /** The part of the photo inside `from`, `width` x `height` large. */
-function draw(from: PixelBox, width: number, height: number): PhotoPixels {
-  const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true })!;
-  context.imageSmoothingQuality = 'high';
-  context.drawImage(photo!, from.x, from.y, from.w, from.h, 0, 0, width, height);
-  return { width, height, data: new Uint8Array(context.getImageData(0, 0, width, height).data.buffer) };
+function draw(source: PhotoPixels, from: PixelBox, width: number, height: number): PhotoPixels {
+  const raw = cropPixels(source, from);
+  if (width === from.w && height === from.h) return { width, height, data: raw };
+  const srcCanvas = new OffscreenCanvas(from.w, from.h);
+  const dstCanvas = new OffscreenCanvas(width, height);
+  try {
+    srcCanvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(raw.buffer as ArrayBuffer, raw.byteOffset, raw.byteLength), from.w, from.h), 0, 0);
+    const context = dstCanvas.getContext('2d', { willReadFrequently: true })!;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(srcCanvas, 0, 0, from.w, from.h, 0, 0, width, height);
+    return { width, height, data: new Uint8Array(context.getImageData(0, 0, width, height).data.buffer) };
+  } finally {
+    srcCanvas.width = 0;
+    srcCanvas.height = 0;
+    dstCanvas.width = 0;
+    dstCanvas.height = 0;
+  }
 }
 
 function boxOf(mask: Float32Array, width: number, height: number, from: number): PixelBox | null {
@@ -48,14 +98,14 @@ function boxOf(mask: Float32Array, width: number, height: number, from: number):
 }
 
 /** The marked thing with some room round it: its box in the mark, that part of the mark, and the same box in the photo. */
-function partRound(mark: Float32Array, width: number, height: number): { readonly box: PixelBox; readonly near: Float32Array; readonly part: PixelBox } | null {
+function partRound(source: PhotoPixels, mark: Float32Array, width: number, height: number): { readonly box: PixelBox; readonly near: Float32Array; readonly part: PixelBox } | null {
   const marked = boxOf(mark, width, height, 0.5);
   if (!marked) return null;
-  const room = Math.ceil(Math.max(marked.w, marked.h) * ROOM), across = photo!.width / width, down = photo!.height / height;
+  const room = Math.ceil(Math.max(marked.w, marked.h) * ROOM), across = source.width / width, down = source.height / height;
   const left = Math.max(0, marked.x - room), top = Math.max(0, marked.y - room);
   const w = Math.min(width, marked.x + marked.w + room) - left, h = Math.min(height, marked.y + marked.h + room) - top, box = { x: left, y: top, w, h };
   const x = Math.round(left * across), y = Math.round(top * down);
-  return { box, near: partOf(mark, width, box), part: { x, y, w: Math.min(photo!.width - x, Math.round(w * across)), h: Math.min(photo!.height - y, Math.round(h * down)) } };
+  return { box, near: partOf(mark, width, box), part: { x, y, w: Math.min(source.width - x, Math.round(w * across)), h: Math.min(source.height - y, Math.round(h * down)) } };
 }
 
 function partOf(mark: Float32Array, width: number, { h, w, x: left, y: top }: PixelBox): Float32Array {
@@ -65,10 +115,10 @@ function partOf(mark: Float32Array, width: number, { h, w, x: left, y: top }: Pi
 }
 
 /** The mark without the ground it holds and with the pieces it leaves out. `first` is the mark before the closer look. */
-function settle(mark: Float32Array, first: Float32Array, width: number, height: number): Float32Array {
-  const round = partRound(mark, width, height);
+function settle(source: PhotoPixels, mark: Float32Array, first: Float32Array, width: number, height: number): Float32Array {
+  const round = partRound(source, mark, width, height);
   if (!round) return mark;
-  const { box, near, part } = round, { h, w, x, y } = box, settled = settleMark(near, draw(part, w, h), partOf(first, width, box));
+  const { box, near, part } = round, { h, w, x, y } = box, settled = settleMark(near, draw(source, part, w, h), partOf(first, width, box));
   for (let row = 0; row < h; row += 1) mark.set(settled.subarray(row * w, (row + 1) * w), (row + y) * width + x);
   return mark;
 }
@@ -87,11 +137,21 @@ function trimmed({ at, box, data, height, mask, width }: CutThing): CutThing {
   return { ...part, width: w, height: h, box: { ...box, x: box.x - left, y: box.y - top }, at: { x: at.x + left, y: at.y + top } };
 }
 
+function hasVisibleCut({ data, mask }: Pick<CutThing, 'data' | 'mask'>): boolean {
+  for (let at = 0; at < mask.length; at += 1) {
+    if (mask[at]! > 0 && (data[at * 4 + 3] ?? 0) > 0) return true;
+  }
+  return false;
+}
+
 /** Reads the outline of the marked thing at the photo's own size, and takes the old background out of its rim. */
-async function cut(mark: Float32Array, width: number, height: number): Promise<CutThing | null> {
-  const round = partRound(mark, width, height);
+async function cut(source: PhotoPixels, mark: Float32Array, width: number, height: number): Promise<CutThing | null> {
+  const round = partRound(source, mark, width, height);
   if (!round) return null;
-  const { box: { h, w }, near, part } = round, pixels = draw(part, part.w, part.h);
+  const { box: { h, w }, near, part } = round, pixels = draw(source, part, part.w, part.h);
+  let hasAlpha = false;
+  for (let alpha = 3; alpha < pixels.data.length; alpha += 4) if (pixels.data[alpha]! > 0) { hasAlpha = true; break; }
+  if (!hasAlpha) return null;
   const rough = enlargeMask(near, w, h, part.w, part.h);
   // The finder's soft rim is no part of the thing: where the photo cannot tell the two apart it would stay as a haze.
   for (let at = 0; at < rough.length; at += 1) rough[at] = Math.max(0, Math.min(1, (rough[at]! - 0.5) * 4 + 0.5));
@@ -104,30 +164,34 @@ async function cut(mark: Float32Array, width: number, height: number): Promise<C
       pixels.data.set(own.subarray(row * rect.w * 4, (row + 1) * rect.w * 4), ((rect.y + row) * part.w + rect.x) * 4);
     }
   }
-  return trimmed({ ...pixels, mask, box, at: part });
+  const result = trimmed({ ...pixels, mask, box, at: part });
+  return hasVisibleCut(result) ? result : null;
 }
 
-async function answer(request: OtherPhotoRequest): Promise<PhotoPixels | CutThing | Float32Array | null> {
+export async function handleOtherPhotoRequest(
+  request: OtherPhotoRequest,
+  state: OtherPhotoState = workerState,
+): Promise<PhotoPixels | CutThing | Float32Array | null> {
   if (request.kind === 'open') {
     const { photo: given } = request;
-    photo = given instanceof ImageBitmap ? given : await createImageBitmap(
-      new ImageData(new Uint8ClampedArray(given.data.buffer as ArrayBuffer), given.width, given.height), { colorSpaceConversion: 'none' },
-    );
+    state.photo = typeof ImageBitmap !== 'undefined' && given instanceof ImageBitmap ? readBitmapPixels(given) : given as PhotoPixels;
     return null;
   }
-  if (!photo) throw new Error('There is no photo.');
-  if (request.kind === 'read') return draw({ x: 0, y: 0, w: photo.width, h: photo.height }, request.width, request.height);
+  if (!state.photo) throw new Error('There is no photo.');
+  if (request.kind === 'read') return draw(state.photo, { x: 0, y: 0, w: state.photo.width, h: state.photo.height }, request.width, request.height);
   const { height, mark, width } = request;
-  return request.kind === 'settle' ? settle(mark, request.first, width, height) : cut(mark, width, height);
+  return request.kind === 'settle' ? settle(state.photo, mark, request.first, width, height) : cut(state.photo, mark, width, height);
 }
 
-self.onmessage = async ({ data }: MessageEvent<OtherPhotoRequest>) => {
-  const { id } = data;
-  try {
-    const value = await answer(data);
-    const buffers = !value ? [] : value instanceof Float32Array ? [value.buffer] : [value.data.buffer, ...('mask' in value ? [value.mask.buffer] : [])];
-    self.postMessage({ id, value } satisfies OtherPhotoAnswer, { transfer: buffers as ArrayBuffer[] });
-  } catch (error) {
-    self.postMessage({ id, error: error instanceof Error ? error.message : String(error) } satisfies OtherPhotoAnswer);
-  }
-};
+if (typeof self !== 'undefined' && typeof self.postMessage === 'function') {
+  self.onmessage = async ({ data }: MessageEvent<OtherPhotoRequest>) => {
+    const { id } = data;
+    try {
+      const value = await handleOtherPhotoRequest(data);
+      const buffers = !value ? [] : value instanceof Float32Array ? [value.buffer] : [value.data.buffer, ...('mask' in value ? [value.mask.buffer] : [])];
+      self.postMessage({ id, value } satisfies OtherPhotoAnswer, { transfer: buffers as ArrayBuffer[] });
+    } catch (error) {
+      self.postMessage({ id, error: error instanceof Error ? error.message : String(error) } satisfies OtherPhotoAnswer);
+    }
+  };
+}
