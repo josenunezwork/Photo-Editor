@@ -48,6 +48,8 @@ import {
   type RecordedDocumentStepV1,
   type RecordedFindQueryV1,
   type RecordedLetteringV1,
+  type RecordedLookLeftV1,
+  type RecordedLookPartV1,
   type RecordedPlaceV1,
   type RecordedPutOnV1,
   type RecordedReferenceV1,
@@ -388,6 +390,18 @@ function parsePutOn(value: unknown, path: string, step: AutomationRecipeStep): R
   };
 }
 
+function parseLookLeft(value: unknown, path: string, step: AutomationRecipeStep): RecordedLookLeftV1 {
+  if (step.type !== 'apply-look-preset' || step.snapshot !== undefined) refuse(path, 'belongs to a Look.');
+  const rec = exact(value, path, [], ['strength', 'parts']);
+  const parts = rec.parts === undefined ? null : list(rec.parts, path + '.parts', LIMITS.maxLookParts).map((entry, index): RecordedLookPartV1 => {
+    const here = path + '.parts[' + index.toString() + ']', part = exact(entry, here, ['at', 'node']), at = int(part.at, here + '.at', 0, LIMITS.maxLookParts - 1);
+    if (part.node === null) return { at, node: null };
+    const layer = parseRoleLayerLiteral({ id: 'part', kind: 'adjust', intent: 'Part of a Look', where: { role: 'full-frame' }, node: part.node }, here + '.node');
+    return { at, node: layer.kind === 'adjust' ? layer.node : null };
+  });
+  return { ...(rec.strength !== undefined ? { strength: finite(rec.strength, path + '.strength', 0, 1) } : {}), ...(parts ? { parts } : {}) };
+}
+
 // ── Bindings ────────────────────────────────────────────────────────────
 
 function parseReference(value: unknown, path: string): RecordedReferenceV1 {
@@ -459,12 +473,13 @@ export function parseRecordedBindingV1(value: unknown, path: string, stepKind: R
 // ── Steps, steering, constraints, compiled ──────────────────────────────
 
 function parseStep(value: unknown, path: string, mode: ParseMode): RecordedStepV1 {
-  const rec = exact(value, path, ['id', 'say', 'from', 'kind', 'literal', 'binding', 'status'], ['candidates', 'placed']);
+  const rec = exact(value, path, ['id', 'say', 'from', 'kind', 'literal', 'binding', 'status'], ['candidates', 'placed', 'look']);
   const from = exact(rec.from, path + '.from', ['historyIndex', 'producer']);
   if (typeof from.producer !== 'string' || !PRODUCER_SET.has(from.producer)) refuse(path + '.from.producer', 'is not a known recorder.');
   const producer = from.producer as RecordedStepProducerV1;
   const kind = oneOf(rec.kind, path + '.kind', ['role-layer', 'reframe', 'document', 'crop', 'canvas'] as const);
   if (rec.placed !== undefined && kind !== 'document') refuse(path + '.placed', 'belongs to a text or a picture.');
+  if (rec.look !== undefined && kind !== 'document') refuse(path + '.look', 'belongs to a Look.');
   const base = {
     id: id(rec.id, path + '.id'),
     say: text(rec.say, path + '.say', LIMITS.maxSayChars),
@@ -480,7 +495,8 @@ function parseStep(value: unknown, path: string, mode: ParseMode): RecordedStepV
     case 'reframe': return { ...base, kind, literal: parseReframeLiteral(rec.literal, path + '.literal') };
     case 'document': {
       const literal = parseDocumentLiteral(rec.literal, path + '.literal', producer, mode);
-      return { ...base, kind, literal, ...(rec.placed !== undefined ? { placed: parsePutOn(rec.placed, path + '.placed', literal) } : {}) };
+      return { ...base, kind, literal, ...(rec.placed !== undefined ? { placed: parsePutOn(rec.placed, path + '.placed', literal) } : {}),
+        ...(rec.look !== undefined ? { look: parseLookLeft(rec.look, path + '.look', literal) } : {}) };
     }
     case 'crop': return { ...base, kind, literal: parseCropLiteral(rec.literal, path + '.literal') };
     case 'canvas': return { ...base, kind, literal: parseCanvasLiteral(rec.literal, path + '.literal') };
@@ -618,13 +634,14 @@ function parseCompiled(value: unknown, path: string, steps: readonly RecordedSte
   }
   const documentSteps = list(rec.documentSteps, path + '.documentSteps', LIMITS.maxSteps).map((entry, index): RecordedDocumentStepV1 => {
     const at = path + '.documentSteps[' + index.toString() + ']';
-    const item = exact(entry, at, ['stepId', 'step', 'binding'], ['placed']);
+    const item = exact(entry, at, ['stepId', 'step', 'binding'], ['placed', 'look']);
     const step = stepOfKind(steps, item.stepId, at + '.stepId', ['document']), literal = parseDocumentLiteral(item.step, at + '.step', step.from.producer, mode);
     return {
       stepId: step.id,
       step: literal,
       binding: parseRecordedBindingV1(item.binding, at + '.binding', 'document'),
       ...(item.placed !== undefined ? { placed: parsePutOn(item.placed, at + '.placed', literal) } : {}),
+      ...(item.look !== undefined ? { look: parseLookLeft(item.look, at + '.look', literal) } : {}),
     };
   });
   if (rec.cacheKey !== undefined && (typeof rec.cacheKey !== 'string' || !SHA256_HEX.test(rec.cacheKey))) refuse(path + '.cacheKey', 'must be a sha256 digest.');
