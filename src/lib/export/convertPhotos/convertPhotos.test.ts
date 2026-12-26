@@ -16,6 +16,7 @@ import {
   isConvertiblePhotoFile,
   isNamingOnlySettingsPatch,
   planConvertedFileNames,
+  samePixelConvertSettings,
 } from './convertPhotosModel';
 import {
   buildCombinedPdf,
@@ -25,7 +26,7 @@ import {
   type ConvertItemOutcome,
   type ConvertWorkerLike,
 } from './convertPhotosPool';
-import { decodeTiffToSrgbPixels } from './convertPhotos.worker';
+import { compositeRgbaOnWhite, decodeTiffToSrgbPixels } from './convertPhotos.worker';
 import {
   embedExifInBlob,
   extractNormalizedExif,
@@ -217,6 +218,18 @@ describe('convertPhotosModel', () => {
     expect(isNamingOnlySettingsPatch({ quality: 80 })).toBe(false);
     expect(combinedPdfPageBudgetBytes(200_000, 5)).toBeLessThan(40_000);
     expect(combinedPdfPageBudgetBytes(200_000, 5)).toBeGreaterThan(35_000);
+
+    // Reverting a pixel-affecting option back to the converted settings restores up-to-date state;
+    // naming changes and inactive sub-fields never mark results stale.
+    expect(samePixelConvertSettings(DEFAULT_CONVERT_SETTINGS, { ...DEFAULT_CONVERT_SETTINGS, namingMode: 'suffix', nameSuffix: '-web' })).toBe(true);
+    expect(samePixelConvertSettings(DEFAULT_CONVERT_SETTINGS, { ...DEFAULT_CONVERT_SETTINGS, longestSidePx: 800 })).toBe(true);
+    expect(samePixelConvertSettings(DEFAULT_CONVERT_SETTINGS, { ...DEFAULT_CONVERT_SETTINGS, format: 'webp' })).toBe(false);
+    expect(samePixelConvertSettings(DEFAULT_CONVERT_SETTINGS, { ...DEFAULT_CONVERT_SETTINGS, quality: 70 })).toBe(false);
+    expect(samePixelConvertSettings({ ...DEFAULT_CONVERT_SETTINGS, format: 'png', quality: 85 }, { ...DEFAULT_CONVERT_SETTINGS, format: 'png', quality: 50 })).toBe(true);
+
+    // White matte compositing for flattened JPEG/PDF thumbnails turns transparent pixels white and blends semi-alpha cleanly.
+    const composited = compositeRgbaOnWhite(new Uint8Array([0, 0, 0, 0, 0, 0, 100, 128, 20, 40, 60, 255]));
+    expect(Array.from(composited)).toEqual([255, 255, 255, 255, 127, 127, 177, 255, 20, 40, 60, 255]);
   });
 });
 

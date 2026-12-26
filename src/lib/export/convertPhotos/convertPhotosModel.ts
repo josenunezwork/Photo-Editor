@@ -468,6 +468,23 @@ export function isNamingOnlySettingsPatch(patch: Partial<ConvertSettings>): bool
 }
 
 /**
+ * True when two setting snapshots produce identical encoded output pixels (ignoring file-naming
+ * choices and inactive sub-fields such as `longestSidePx` while `sizeMode === 'original'`).
+ */
+export function samePixelConvertSettings(a: ConvertSettings, b: ConvertSettings): boolean {
+  if (a.format !== b.format) return false;
+  if (a.format === 'pdf' && a.pdfMode !== b.pdfMode) return false;
+  if (a.sizeMode !== b.sizeMode) return false;
+  if (a.sizeMode === 'longest-side' && a.longestSidePx !== b.longestSidePx) return false;
+  if (a.sizeMode === 'percent' && a.percent !== b.percent) return false;
+  if (a.qualityMode !== b.qualityMode) return false;
+  if (a.qualityMode === 'quality' && a.format !== 'png' && a.quality !== b.quality) return false;
+  if (a.qualityMode === 'max-kb' && a.maxKb !== b.maxKb) return false;
+  if (a.metadata !== b.metadata) return false;
+  return true;
+}
+
+/**
  * Estimates the maximum per-page image stream budget so a multi-page combined PDF fits inside
  * `totalCapBytes` after PDF header, embedded sRGB profile, page dictionaries, and xref overhead.
  */

@@ -213,11 +213,29 @@ async function decodeAnyPhotoToSrgb(
   }
 }
 
+/** Composites RGBA8 pixels over opaque white so flattened-output thumbnails match the saved JPEG/PDF. */
+export function compositeRgbaOnWhite(data: Uint8Array): Uint8ClampedArray<ArrayBuffer> {
+  const out = new Uint8ClampedArray(new ArrayBuffer(data.length));
+  for (let i = 0; i < data.length; i += 4) {
+    const a = data[i + 3]! / 255;
+    const inv = 255 * (1 - a);
+    out[i] = Math.round(data[i]! * a + inv);
+    out[i + 1] = Math.round(data[i + 1]! * a + inv);
+    out[i + 2] = Math.round(data[i + 2]! * a + inv);
+    out[i + 3] = 255;
+  }
+  return out;
+}
+
 /**
  * Generates a small <=96 px thumbnail by resizing straight from `PixelBuffer` via `resizeExportPixels`,
  * avoiding a full-resolution OffscreenCanvas allocation (96 MB per 24 MP image).
  */
-async function makeThumbBlob(pixels: PixelBuffer, transparent: boolean): Promise<Blob | null> {
+async function makeThumbBlob(
+  pixels: PixelBuffer,
+  transparent: boolean,
+  flattenOnWhite: boolean,
+): Promise<Blob | null> {
   if (typeof OffscreenCanvas === 'undefined') return null;
   const longEdge = Math.max(pixels.width, pixels.height);
   const scale = Math.min(1, THUMB_MAX_EDGE / Math.max(1, longEdge));
@@ -228,15 +246,18 @@ async function makeThumbBlob(pixels: PixelBuffer, transparent: boolean): Promise
     await preloadExportResizeWasm();
     thumbPixels = resizeExportPixels(pixels, w, h);
   }
+  const keepAlpha = transparent && !flattenOnWhite;
   const thumb = new OffscreenCanvas(w, h);
   try {
-    const tCtx = thumb.getContext('2d', { alpha: transparent });
+    const tCtx = thumb.getContext('2d', { alpha: keepAlpha });
     if (!tCtx) return null;
-    const clamped = thumbPixels.data.buffer instanceof ArrayBuffer
-      ? new Uint8ClampedArray(thumbPixels.data.buffer, thumbPixels.data.byteOffset, thumbPixels.data.byteLength)
-      : new Uint8ClampedArray(thumbPixels.data);
+    const clamped = flattenOnWhite
+      ? compositeRgbaOnWhite(thumbPixels.data)
+      : thumbPixels.data.buffer instanceof ArrayBuffer
+        ? new Uint8ClampedArray(thumbPixels.data.buffer, thumbPixels.data.byteOffset, thumbPixels.data.byteLength)
+        : new Uint8ClampedArray(thumbPixels.data);
     tCtx.putImageData(new ImageData(clamped, w, h), 0, 0);
-    return await thumb.convertToBlob({ type: transparent ? 'image/png' : 'image/jpeg', quality: 0.78 });
+    return await thumb.convertToBlob({ type: keepAlpha ? 'image/png' : 'image/jpeg', quality: 0.78 });
   } catch {
     return null;
   } finally {
@@ -386,7 +407,6 @@ async function handleConvert(request: Extract<ConvertWorkerRequest, { task: 'con
     workPixels = resizeExportPixels(decoded.pixels, planned.width, planned.height);
   }
   const thumbSource = Math.max(workPixels.width, workPixels.height) >= THUMB_MAX_EDGE ? workPixels : decoded.pixels;
-  const thumbBlob = await makeThumbBlob(thumbSource, hasTransparency);
 
   const lossy = settings.format !== 'png';
   if (settings.qualityMode === 'max-kb') {
@@ -412,6 +432,7 @@ async function handleConvert(request: Extract<ConvertWorkerRequest, { task: 'con
         return { bytes: encoded.blob.size, result: encoded };
       },
     });
+    const thumbBlob = await makeThumbBlob(thumbSource, hasTransparency, fit.result.flattenedTransparency);
     return {
       id,
       task: 'convert',
@@ -445,6 +466,7 @@ async function handleConvert(request: Extract<ConvertWorkerRequest, { task: 'con
     decoded.dpi,
     decoded.exif,
   );
+  const thumbBlob = await makeThumbBlob(thumbSource, hasTransparency, encoded.flattenedTransparency);
   return {
     id,
     task: 'convert',

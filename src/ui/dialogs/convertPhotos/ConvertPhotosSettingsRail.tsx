@@ -1,5 +1,3 @@
-import { Images, X } from 'lucide-react';
-
 import {
   CONVERT_MAX_KB,
   CONVERT_MAX_LONGEST_SIDE,
@@ -17,12 +15,11 @@ import {
   type ConvertSettings,
   type ConvertSizeMode,
 } from '@/lib/export/convertPhotos/convertPhotosModel';
-import { BUTTON_CHIP, BUTTON_ICON_SMALL, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
+import { BUTTON_CHIP, BUTTON_GHOST, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { Slider } from '@/ui/primitives/Slider';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
-import { Tooltip } from '@/ui/primitives/Tooltip';
 
 import { CONVERT_PHOTOS_COPY as COPY } from './convertPhotosCopy';
 
@@ -43,6 +40,7 @@ const FORMAT_OPTIONS: readonly { readonly value: ConvertOutputFormat; readonly l
 
 const QUICK_KB_CAPS = [200, 500, 1000] as const;
 const QUICK_PERCENTS = [25, 50, 75] as const;
+const SEGMENT_FULL = '[&_.control-segmented]:grid [&_.control-segmented]:w-full';
 
 export interface ConvertPhotosSettingsRailProps {
   readonly locked: boolean;
@@ -54,6 +52,7 @@ export interface ConvertPhotosSettingsRailProps {
   readonly avifSupported: boolean;
   readonly isOnePdf: boolean;
   readonly isLossless: boolean;
+  readonly staleResults: boolean;
   readonly willFlattenTransparency: boolean;
   readonly maybeTransparentInput: boolean;
   readonly flattenedCount: number;
@@ -77,6 +76,7 @@ export function ConvertPhotosSettingsRail({
   avifSupported,
   isOnePdf,
   isLossless,
+  staleResults,
   willFlattenTransparency,
   maybeTransparentInput,
   flattenedCount,
@@ -90,35 +90,31 @@ export function ConvertPhotosSettingsRail({
   onCommitStartNumberBlur,
 }: ConvertPhotosSettingsRailProps) {
   const fieldClass = `${TEXT_FIELD_CLASS.dialog} mt-1`;
+  const showFlattenedDone = !staleResults && flattenedCount > 0;
+  const showTransparencyNote = showFlattenedDone || (willFlattenTransparency && maybeTransparentInput);
+  const showUnpreservedMeta = !staleResults && settings.metadata === 'keep' && unpreservedMetadataCount > 0;
 
   return (
     <section
       aria-label="Conversion settings"
-      className="min-w-0 space-y-3 pb-3 md:-mr-2 md:overflow-y-auto md:pr-2"
+      className="min-w-0 space-y-3.5 pb-2 md:-mr-2 md:overflow-y-auto md:pr-2"
     >
-      <fieldset disabled={locked} className="min-w-0 space-y-3">
-        {/* Files summary pill */}
-        <div className={`flex items-center gap-2.5 rounded-floating border border-dashed p-2.5 transition-colors duration-150 ease-pro ${dragging ? 'border-accent bg-accent-surface' : 'border-hairline bg-control-fill'}`}>
-          <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-accent-surface text-accent">
-            <Images className="h-4 w-4" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-[13px] font-medium tabular-nums text-primary">
-              {COPY.filesCount(entryCount, totalInputBytes)}
-            </p>
-          </div>
+      <fieldset disabled={locked} className="min-w-0 space-y-3.5">
+        {/* Files summary bar */}
+        <div className={`flex items-center gap-1.5 rounded-floating border border-dashed px-3 py-2 transition-colors duration-150 ease-pro ${dragging ? 'border-accent bg-accent-surface' : 'border-hairline bg-control-fill'}`}>
+          <p className="mr-auto min-w-0 truncate text-[13px] font-medium tabular-nums text-primary">
+            {COPY.filesCount(entryCount, totalInputBytes)}
+          </p>
           <button type="button" className={BUTTON_SECONDARY} onClick={onAddMore}>
             {COPY.addMore}
           </button>
-          <Tooltip content={COPY.clearAll} side="bottom">
-            <button type="button" className={BUTTON_ICON_SMALL} aria-label={COPY.clearAll} onClick={onClearAll}>
-              <X aria-hidden="true" className="h-3.5 w-3.5" />
-            </button>
-          </Tooltip>
+          <button type="button" className={BUTTON_GHOST} onClick={onClearAll}>
+            {COPY.clearAll}
+          </button>
         </div>
 
         {/* Format */}
-        <div className="space-y-2">
+        <div className={`space-y-1.5 ${SEGMENT_FULL}`}>
           <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.sectionFormat}</h3>
           <ToggleGroup
             label={COPY.sectionFormat}
@@ -132,7 +128,7 @@ export function ConvertPhotosSettingsRail({
             onValueChange={(next) => onUpdateSettings({ format: next as ConvertOutputFormat })}
           />
           {settings.format === 'pdf' ? (
-            <div className="space-y-2 rounded-floating bg-control-fill p-2.5">
+            <div className="space-y-2 pt-1">
               <ToggleGroup
                 label={COPY.pdfModeLabel}
                 value={settings.pdfMode}
@@ -155,9 +151,9 @@ export function ConvertPhotosSettingsRail({
               ) : null}
             </div>
           ) : null}
-          {(willFlattenTransparency && maybeTransparentInput) || flattenedCount > 0 ? (
-            <p data-convert-transparency-note="" className="rounded-floating bg-control-fill px-2.5 py-2 text-[11px] leading-4 text-secondary">
-              {flattenedCount > 0
+          {showTransparencyNote ? (
+            <p data-convert-transparency-note="" className="text-[11px] leading-4 text-secondary">
+              {showFlattenedDone
                 ? COPY.jpegTransparencyDone(flattenedCount)
                 : settings.format === 'pdf'
                   ? COPY.pdfTransparencyNotice
@@ -167,7 +163,7 @@ export function ConvertPhotosSettingsRail({
         </div>
 
         {/* Size */}
-        <div className="space-y-2">
+        <div className={`space-y-1.5 ${SEGMENT_FULL}`}>
           <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.sectionSize}</h3>
           <ToggleGroup
             label={COPY.sectionSize}
@@ -180,7 +176,7 @@ export function ConvertPhotosSettingsRail({
             onValueChange={(next) => onUpdateSettings({ sizeMode: next as ConvertSizeMode })}
           />
           {settings.sizeMode === 'longest-side' ? (
-            <div className="space-y-1.5 rounded-floating bg-control-fill p-2.5">
+            <div className="space-y-1 pt-0.5">
               <label className="block text-[11px] text-muted">
                 {COPY.longestSideLabel}
                 <input
@@ -197,7 +193,7 @@ export function ConvertPhotosSettingsRail({
             </div>
           ) : null}
           {settings.sizeMode === 'percent' ? (
-            <div className="space-y-2 rounded-floating bg-control-fill p-2.5">
+            <div className="space-y-1.5 pt-0.5">
               <label className="block text-[11px] text-muted">
                 {COPY.percentLabel}
                 <input
@@ -227,7 +223,7 @@ export function ConvertPhotosSettingsRail({
         </div>
 
         {/* Quality / Max KB */}
-        <div className="space-y-2">
+        <div className={`space-y-1.5 ${SEGMENT_FULL}`}>
           <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.sectionQuality}</h3>
           <ToggleGroup
             label={COPY.sectionQuality}
@@ -242,7 +238,7 @@ export function ConvertPhotosSettingsRail({
             isLossless ? (
               <p className="text-[11px] leading-4 text-muted">{COPY.pngLosslessNote}</p>
             ) : (
-              <div className="space-y-1 rounded-floating bg-control-fill px-3 py-2.5">
+              <div className="space-y-1 pt-1">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-muted">{COPY.qualityLabel}</span>
                   <span className="font-medium tabular-nums text-primary">{settings.quality}%</span>
@@ -260,7 +256,7 @@ export function ConvertPhotosSettingsRail({
               </div>
             )
           ) : (
-            <div className="space-y-2 rounded-floating bg-control-fill p-2.5">
+            <div className="space-y-1.5 pt-0.5">
               <label className="block text-[11px] text-muted">
                 {isOnePdf ? COPY.maxKbPdfLabel : COPY.maxKbLabel}
                 <input
@@ -291,7 +287,7 @@ export function ConvertPhotosSettingsRail({
         </div>
 
         {/* Place and camera data */}
-        <div className="space-y-1.5">
+        <div className={`space-y-1.5 ${SEGMENT_FULL}`}>
           <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.sectionMetadata}</h3>
           <ToggleGroup
             label={COPY.sectionMetadata}
@@ -302,15 +298,15 @@ export function ConvertPhotosSettingsRail({
             ]}
             onValueChange={(next) => onUpdateSettings({ metadata: next as ConvertMetadataMode })}
           />
-          <p className="text-[11px] leading-4 text-muted">
-            {settings.metadata === 'remove'
-              ? COPY.metadataRemoveHint
-              : settings.format === 'avif' || settings.format === 'pdf'
+          {settings.metadata === 'keep' ? (
+            <p className="text-[11px] leading-4 text-muted">
+              {settings.format === 'avif' || settings.format === 'pdf'
                 ? COPY.metadataKeepUnsupported
                 : COPY.metadataKeepHint}
-          </p>
-          {settings.metadata === 'keep' && unpreservedMetadataCount > 0 ? (
-            <p data-convert-metadata-note="" className="rounded-floating bg-control-fill px-2.5 py-2 text-[11px] leading-4 text-secondary">
+            </p>
+          ) : null}
+          {showUnpreservedMeta ? (
+            <p data-convert-metadata-note="" className="text-[11px] leading-4 text-secondary">
               {COPY.metadataUnpreservedDone(unpreservedMetadataCount)}
             </p>
           ) : null}
@@ -318,7 +314,7 @@ export function ConvertPhotosSettingsRail({
 
         {/* File names */}
         {!isOnePdf ? (
-          <div className="space-y-2">
+          <div className={`space-y-1.5 ${SEGMENT_FULL}`}>
             <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.sectionNames}</h3>
             <ToggleGroup
               label={COPY.sectionNames}
@@ -331,20 +327,18 @@ export function ConvertPhotosSettingsRail({
               onValueChange={(next) => onUpdateSettings({ namingMode: next as ConvertNamingMode })}
             />
             {settings.namingMode === 'suffix' ? (
-              <div className="rounded-floating bg-control-fill p-2.5">
-                <label className="block text-[11px] text-muted">
-                  {COPY.suffixLabel}
-                  <input
-                    type="text"
-                    className={fieldClass}
-                    value={settings.nameSuffix}
-                    onChange={(e) => onUpdateSettings({ nameSuffix: e.target.value })}
-                  />
-                </label>
-              </div>
+              <label className="block pt-0.5 text-[11px] text-muted">
+                {COPY.suffixLabel}
+                <input
+                  type="text"
+                  className={fieldClass}
+                  value={settings.nameSuffix}
+                  onChange={(e) => onUpdateSettings({ nameSuffix: e.target.value })}
+                />
+              </label>
             ) : null}
             {settings.namingMode === 'number' ? (
-              <div className="grid grid-cols-[minmax(0,1fr)_88px] gap-2 rounded-floating bg-control-fill p-2.5">
+              <div className="grid grid-cols-[minmax(0,1fr)_84px] gap-2 pt-0.5">
                 <label className="block text-[11px] text-muted">
                   {COPY.prefixLabel}
                   <input
@@ -369,7 +363,7 @@ export function ConvertPhotosSettingsRail({
                 </label>
               </div>
             ) : null}
-            {firstInputName && firstPreviewName ? (
+            {firstInputName && firstPreviewName && firstPreviewName !== firstInputName ? (
               <p className="truncate text-[11px] text-muted" title={COPY.namePreview(firstInputName, firstPreviewName)}>
                 {COPY.namePreview(firstInputName, firstPreviewName)}
               </p>

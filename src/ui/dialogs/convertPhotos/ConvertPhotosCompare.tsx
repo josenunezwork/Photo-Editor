@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react';
 
 import { formatExportBytes } from '@/lib/export/exportByteText';
@@ -34,11 +34,12 @@ export interface ConvertPhotosCompareProps {
   readonly position: number;
   readonly total: number;
   readonly maxKb?: number;
+  readonly stale?: boolean;
   readonly onBack: () => void;
   readonly onStep: (delta: -1 | 1) => void;
 }
 
-const CHECKER_STYLE = {
+export const CHECKER_STYLE = {
   backgroundImage:
     'linear-gradient(45deg, var(--checker-tint) 25%, transparent 25%), '
     + 'linear-gradient(-45deg, var(--checker-tint) 25%, transparent 25%), '
@@ -54,11 +55,20 @@ function isInteractiveArrowTarget(target: EventTarget | null): boolean {
   return Boolean(target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="slider"], [role="radiogroup"]'));
 }
 
+function centerPaneScroll(pane: HTMLDivElement | null): void {
+  if (!pane) return;
+  const maxX = Math.max(0, pane.scrollWidth - pane.clientWidth);
+  const maxY = Math.max(0, pane.scrollHeight - pane.clientHeight);
+  pane.scrollLeft = Math.round(maxX / 2);
+  pane.scrollTop = Math.round(maxY / 2);
+}
+
 export function ConvertPhotosCompare({
   item,
   position,
   total,
   maxKb,
+  stale = false,
   onBack,
   onStep,
 }: ConvertPhotosCompareProps) {
@@ -70,6 +80,7 @@ export function ConvertPhotosCompare({
   const leftPaneRef = useRef<HTMLDivElement>(null);
   const rightPaneRef = useRef<HTMLDivElement>(null);
   const syncingRef = useRef(false);
+  const userPannedRef = useRef(false);
   const dragRef = useRef<{ pane: HTMLDivElement; startX: number; startY: number; scrollLeft: number; scrollTop: number } | null>(null);
 
   useEffect(() => {
@@ -105,6 +116,31 @@ export function ConvertPhotosCompare({
     };
   }, [item.file]);
 
+  const alignPanes = useCallback((source: HTMLDivElement, target: HTMLDivElement | null) => {
+    if (!target || syncingRef.current) return;
+    syncingRef.current = true;
+    const maxSrcX = Math.max(1, source.scrollWidth - source.clientWidth);
+    const maxSrcY = Math.max(1, source.scrollHeight - source.clientHeight);
+    const maxDstX = Math.max(0, target.scrollWidth - target.clientWidth);
+    const maxDstY = Math.max(0, target.scrollHeight - target.clientHeight);
+    target.scrollLeft = Math.round((source.scrollLeft / maxSrcX) * maxDstX);
+    target.scrollTop = Math.round((source.scrollTop / maxSrcY) * maxDstY);
+    window.requestAnimationFrame(() => { syncingRef.current = false; });
+  }, []);
+
+  // Land in the center of the photo whenever switching to 100% or stepping to another photo at 100%.
+  useEffect(() => {
+    userPannedRef.current = false;
+    if (zoom !== 'actual') return undefined;
+    const frame = window.requestAnimationFrame(() => {
+      syncingRef.current = true;
+      centerPaneScroll(leftPaneRef.current);
+      centerPaneScroll(rightPaneRef.current);
+      window.requestAnimationFrame(() => { syncingRef.current = false; });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [item.file, zoom]);
+
   // Capture Escape so it leaves side-by-side comparison without closing the dialog.
   // Never hijack ArrowLeft / ArrowRight when typing in left-rail inputs, sliders, or toggle groups.
   useEffect(() => {
@@ -125,15 +161,22 @@ export function ConvertPhotosCompare({
   }, [onBack, onStep, total]);
 
   const syncScroll = (source: HTMLDivElement, target: HTMLDivElement | null) => {
-    if (!target || syncingRef.current || zoom !== 'actual') return;
-    syncingRef.current = true;
-    const maxSrcX = Math.max(1, source.scrollWidth - source.clientWidth);
-    const maxSrcY = Math.max(1, source.scrollHeight - source.clientHeight);
-    const maxDstX = Math.max(0, target.scrollWidth - target.clientWidth);
-    const maxDstY = Math.max(0, target.scrollHeight - target.clientHeight);
-    target.scrollLeft = Math.round((source.scrollLeft / maxSrcX) * maxDstX);
-    target.scrollTop = Math.round((source.scrollTop / maxSrcY) * maxDstY);
-    window.requestAnimationFrame(() => { syncingRef.current = false; });
+    if (zoom !== 'actual' || syncingRef.current) return;
+    userPannedRef.current = true;
+    alignPanes(source, target);
+  };
+
+  const handleBeforeLoad = () => {
+    if (zoom !== 'actual') return;
+    window.requestAnimationFrame(() => {
+      if (userPannedRef.current && rightPaneRef.current) {
+        alignPanes(rightPaneRef.current, leftPaneRef.current);
+      } else {
+        syncingRef.current = true;
+        centerPaneScroll(leftPaneRef.current);
+        window.requestAnimationFrame(() => { syncingRef.current = false; });
+      }
+    });
   };
 
   const startDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -152,6 +195,7 @@ export function ConvertPhotosCompare({
   const moveDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     if (!drag || drag.pane !== event.currentTarget) return;
+    userPannedRef.current = true;
     drag.pane.scrollLeft = drag.scrollLeft - (event.clientX - drag.startX);
     drag.pane.scrollTop = drag.scrollTop - (event.clientY - drag.startY);
   };
@@ -169,6 +213,10 @@ export function ConvertPhotosCompare({
   if (item.hadExif && !item.exifPreserved) notes.push(COPY.rowMetadataNotKept);
   if (item.resizedForCap && maxKb !== undefined) notes.push(COPY.rowResizedForCap(maxKb));
   if (item.overCap && maxKb !== undefined) notes.push(COPY.rowOverCap(maxKb));
+
+  const paneClass = zoom === 'fit'
+    ? 'min-h-0 flex-1 overflow-auto bg-canvas flex items-center justify-center p-2'
+    : 'min-h-0 flex-1 overflow-auto bg-canvas flex cursor-grab active:cursor-grabbing';
 
   return (
     <div data-convert-compare="" className="flex min-h-0 flex-1 flex-col gap-3">
@@ -207,6 +255,12 @@ export function ConvertPhotosCompare({
         </div>
       </div>
 
+      {stale ? (
+        <p role="status" data-convert-stale-note="" className="rounded-floating bg-control-fill px-3 py-1.5 text-[11px] text-secondary">
+          {COPY.settingsChangedNote}
+        </p>
+      ) : null}
+
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 md:grid-cols-2">
         <div className="flex min-h-0 flex-col overflow-hidden rounded-floating border border-hairline bg-control-fill">
           <div className="flex items-baseline justify-between gap-2 border-b border-hairline px-3 py-2 text-[12px]">
@@ -226,7 +280,7 @@ export function ConvertPhotosCompare({
             onPointerUp={endDrag}
             onPointerCancel={endDrag}
             style={item.hasTransparency ? CHECKER_STYLE : undefined}
-            className={`min-h-0 flex-1 overflow-auto bg-canvas ${zoom === 'fit' ? 'flex items-center justify-center p-2' : 'cursor-grab active:cursor-grabbing'}`}
+            className={paneClass}
           >
             {beforeUrl ? (
               <img
@@ -235,11 +289,12 @@ export function ConvertPhotosCompare({
                 draggable={false}
                 width={item.sourceWidth}
                 height={item.sourceHeight}
-                className={zoom === 'fit' ? 'max-h-full max-w-full object-contain' : 'max-w-none'}
+                onLoad={handleBeforeLoad}
+                className={zoom === 'fit' ? 'max-h-full max-w-full object-contain' : 'm-auto max-w-none shrink-0'}
                 style={zoom === 'actual' ? { width: item.sourceWidth, height: item.sourceHeight } : { width: 'auto', height: 'auto' }}
               />
             ) : (
-              <p className="p-4 text-[12px] text-secondary">
+              <p className="m-auto p-4 text-[12px] text-secondary">
                 {beforeError ? COPY.compareFailed : COPY.compareLoading}
               </p>
             )}
@@ -265,7 +320,7 @@ export function ConvertPhotosCompare({
             onPointerUp={endDrag}
             onPointerCancel={endDrag}
             style={item.hasTransparency && !item.flattenedTransparency ? CHECKER_STYLE : undefined}
-            className={`min-h-0 flex-1 overflow-auto bg-canvas ${zoom === 'fit' ? 'flex items-center justify-center p-2' : 'cursor-grab active:cursor-grabbing'}`}
+            className={paneClass}
           >
             {afterUrl ? (
               <img
@@ -274,7 +329,7 @@ export function ConvertPhotosCompare({
                 draggable={false}
                 width={item.outputWidth}
                 height={item.outputHeight}
-                className={zoom === 'fit' ? 'max-h-full max-w-full object-contain' : 'max-w-none'}
+                className={zoom === 'fit' ? 'max-h-full max-w-full object-contain' : 'm-auto max-w-none shrink-0'}
                 style={zoom === 'actual' ? { width: item.outputWidth, height: item.outputHeight } : { width: 'auto', height: 'auto' }}
               />
             ) : null}

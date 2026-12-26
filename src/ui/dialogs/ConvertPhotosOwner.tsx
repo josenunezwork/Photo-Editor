@@ -50,7 +50,7 @@ export function ConvertPhotosOwner({
       subtitle={COPY.subtitle}
       icon={ArrowRightLeft}
       tone="tool"
-      surfaceWidthClass="w-[min(520px,calc(100vw-24px))] [&:has([data-convert-photos-expanded])]:w-[min(1260px,calc(100vw-24px))]"
+      surfaceWidthClass="w-[min(480px,calc(100vw-24px))] [&:has([data-convert-photos-expanded])]:w-[min(1240px,calc(100vw-24px))]"
       surfaceClassName="[&:has([data-convert-photos-expanded])]:h-[min(860px,92dvh)] [&>div:last-child]:flex [&>div:last-child]:flex-1 [&>div:last-child]:flex-col [&>div:last-child]:overflow-hidden"
     >
       <div ref={initialFocus} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none">

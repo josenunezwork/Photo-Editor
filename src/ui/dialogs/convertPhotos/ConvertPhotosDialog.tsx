@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { Check, Eye, FolderOpen, Images, LoaderCircle, TriangleAlert, X } from 'lucide-react';
+import { Check, FolderOpen, Images, LoaderCircle, TriangleAlert, X } from 'lucide-react';
 
 import { formatExportBytes } from '@/lib/export/exportByteText';
 import { isAvifExportSupported } from '@/lib/export/exportEncoders';
@@ -14,6 +14,7 @@ import {
   isConvertiblePhotoFile,
   isNamingOnlySettingsPatch,
   planConvertedFileNames,
+  samePixelConvertSettings,
   validateConvertSettings,
   type ConvertSettings,
 } from '@/lib/export/convertPhotos/convertPhotosModel';
@@ -31,20 +32,18 @@ import {
   supportsDirectoryPicker,
 } from '@/lib/platform/fsAccess';
 import {
-  BUTTON_GHOST,
   BUTTON_ICON_SMALL,
-  BUTTON_PRIMARY_LARGE,
   BUTTON_SECONDARY,
   BUTTON_SECONDARY_LARGE,
 } from '@/ui/primitives/buttonStyles';
-import { Checkbox } from '@/ui/primitives/Checkbox';
+import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
 import type { ConvertPhotosSurfaceProps } from '@/ui/dialogs/ConvertPhotosOwner';
 import { CONVERT_PHOTOS_COPY as COPY } from './convertPhotosCopy';
-import { ConvertPhotosCompare } from './ConvertPhotosCompare';
+import { CHECKER_STYLE, ConvertPhotosCompare } from './ConvertPhotosCompare';
 import { ConvertPhotosSettingsRail, type ConvertNumericDrafts } from './ConvertPhotosSettingsRail';
 
 interface ConvertFileEntry {
@@ -68,7 +67,6 @@ interface ConvertFileEntry {
   readonly hadExif?: boolean;
   readonly exifPreserved?: boolean;
   readonly error?: string;
-  readonly selected: boolean;
 }
 
 interface SaveReceipt {
@@ -76,9 +74,14 @@ interface SaveReceipt {
   readonly message: string;
 }
 
+interface LastConvertedRun {
+  readonly settings: ConvertSettings;
+  readonly pdfPageCount: number;
+}
+
 interface CombinedPdfCache {
   readonly blob: Blob;
-  readonly selectionKey: string;
+  readonly keysSignature: string;
 }
 
 interface WebkitEntryLike {
@@ -89,6 +92,12 @@ interface WebkitEntryLike {
     readEntries: (success: (entries: WebkitEntryLike[]) => void, error?: () => void) => void;
   };
 }
+
+const THUMB_CHECKER_STYLE = {
+  ...CHECKER_STYLE,
+  backgroundSize: '8px 8px',
+  backgroundPosition: '0 0, 0 4px, 4px -4px, -4px 0px',
+} as const;
 
 async function readWebkitEntryFiles(entry: WebkitEntryLike, depth = 0, limit = 500): Promise<File[]> {
   if (depth > 6 || limit <= 0) return [];
@@ -120,12 +129,7 @@ async function readWebkitEntryFiles(entry: WebkitEntryLike, depth = 0, limit = 5
 let entryIdCounter = 0;
 function makeEntry(file: File): ConvertFileEntry {
   entryIdCounter += 1;
-  return {
-    key: `conv-${entryIdCounter}`,
-    file,
-    status: 'idle',
-    selected: true,
-  };
+  return { key: `conv-${entryIdCounter}`, file, status: 'idle' };
 }
 
 function revokeSoon(urls: readonly string[]): void {
@@ -153,12 +157,11 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
   const [avifSupported, setAvifSupported] = useState<boolean>(true);
   const [running, setRunning] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
-  const [staleResults, setStaleResults] = useState(false);
+  const [lastConverted, setLastConverted] = useState<LastConvertedRun | null>(null);
   const [notice, setNotice] = useState<string>('');
   const [receipt, setReceipt] = useState<SaveReceipt | null>(null);
   const [dragging, setDragging] = useState(false);
   const [compareKey, setCompareKey] = useState<string | null>(null);
-  const [runMaxKb, setRunMaxKb] = useState<number | undefined>(undefined);
   const [combinedPdfCache, setCombinedPdfCache] = useState<CombinedPdfCache | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -215,8 +218,7 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
   const updateSettings = useCallback((patch: Partial<ConvertSettings>) => {
     setSettings((prev) => ({ ...prev, ...patch }));
     setReceipt(null);
-    if (!isNamingOnlySettingsPatch(patch) && entriesRef.current.some((entry) => entry.status === 'done')) {
-      setStaleResults(true);
+    if (!isNamingOnlySettingsPatch(patch)) {
       setCombinedPdfCache(null);
     }
   }, []);
@@ -259,17 +261,8 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
     if (usable.length === 0) return;
     setReceipt(null);
     setCombinedPdfCache(null);
-    // In combined PDF max-KB mode, adding photos changes every page's size budget.
-    if (
-      settings.format === 'pdf'
-      && settings.pdfMode === 'one-file'
-      && settings.qualityMode === 'max-kb'
-      && entriesRef.current.some((entry) => entry.status === 'done')
-    ) {
-      setStaleResults(true);
-    }
     setEntries((prev) => [...prev, ...usable.map(makeEntry)]);
-  }, [settings.format, settings.pdfMode, settings.qualityMode]);
+  }, []);
 
   const pickFolder = useCallback(async () => {
     if (!supportsDirectoryPicker()) return;
@@ -302,8 +295,7 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
     const collected: File[] = [];
     let skipped = 0;
 
-    const hasDir = handles.some((h) => h?.kind === 'directory');
-    if (hasDir) {
+    if (handles.some((h) => h?.kind === 'directory')) {
       for (const handle of handles) {
         if (!handle) continue;
         if (handle.kind === 'directory') {
@@ -348,7 +340,7 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
     setCompareKey(null);
     setReceipt(null);
     setNotice('');
-    setStaleResults(false);
+    setLastConverted(null);
     setCombinedPdfCache(null);
     const stale = [...thumbUrlsRef.current];
     thumbUrlsRef.current.clear();
@@ -358,6 +350,12 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
 
   const removeEntry = useCallback((key: string) => {
     setCombinedPdfCache(null);
+    const remaining = entriesRef.current.filter((e) => e.key !== key);
+    if (remaining.length === 0) {
+      setLastConverted(null);
+      setReceipt(null);
+      setNotice('');
+    }
     setEntries((prev) => {
       const target = prev.find((e) => e.key === key);
       if (target?.thumbUrl) {
@@ -377,31 +375,42 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
 
   const doneEntries = useMemo(() => entries.filter((e) => e.status === 'done' && e.outputBlob), [entries]);
   const idleEntries = useMemo(() => entries.filter((e) => e.status === 'idle'), [entries]);
-  const selectedDone = useMemo(() => doneEntries.filter((e) => e.selected), [doneEntries]);
   const failedCount = useMemo(() => entries.filter((e) => e.status === 'error').length, [entries]);
   const finishedCount = doneEntries.length + failedCount;
   const hasDone = doneEntries.length > 0;
-  const hasWaiting = hasDone && !staleResults && idleEntries.length > 0;
 
-  const selectedSavePairs = useMemo(() => {
+  // Derived from the last converted settings snapshot so reverting an option restores up-to-date state cleanly.
+  const staleResults = useMemo(() => {
+    if (!hasDone || !lastConverted) return false;
+    if (!samePixelConvertSettings(settings, lastConverted.settings)) return true;
+    const wasOnePdfMaxKb = lastConverted.settings.format === 'pdf'
+      && lastConverted.settings.pdfMode === 'one-file'
+      && lastConverted.settings.qualityMode === 'max-kb';
+    return wasOnePdfMaxKb && entries.length !== lastConverted.pdfPageCount;
+  }, [entries.length, hasDone, lastConverted, settings]);
+
+  const hasWaiting = hasDone && !staleResults && idleEntries.length > 0;
+  const runMaxKb = lastConverted?.settings.qualityMode === 'max-kb' ? lastConverted.settings.maxKb : undefined;
+
+  const readySavePairs = useMemo(() => {
     const pairs: Array<{ readonly entry: ConvertFileEntry; readonly name: string }> = [];
     entries.forEach((entry, idx) => {
-      if (entry.status === 'done' && entry.selected && entry.outputBlob) {
+      if (entry.status === 'done' && entry.outputBlob) {
         pairs.push({ entry, name: plannedNames[idx]! });
       }
     });
     return pairs;
   }, [entries, plannedNames]);
 
-  const selectedSelectionKey = useMemo(
-    () => selectedSavePairs.map(({ entry }) => entry.key).join(','),
-    [selectedSavePairs],
+  const readyKeysSignature = useMemo(
+    () => readySavePairs.map(({ entry }) => entry.key).join(','),
+    [readySavePairs],
   );
-  const matchingCombinedPdf = isOnePdf && combinedPdfCache && combinedPdfCache.selectionKey === selectedSelectionKey
+  const matchingCombinedPdf = isOnePdf && !staleResults && combinedPdfCache?.keysSignature === readyKeysSignature
     ? combinedPdfCache.blob
     : null;
 
-  const assembleCombinedPdfForCurrentSelection = useCallback(async (
+  const assembleCombinedPdfForPages = useCallback(async (
     pagesSource: readonly ConvertFileEntry[],
   ): Promise<Blob | null> => {
     if (pagesSource.length === 0) return null;
@@ -429,8 +438,8 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
         },
       );
       if (!mountedRef.current || !saveLiveRef.current || controller.signal.aborted) return null;
-      const selectionKey = pagesSource.map((entry) => entry.key).join(',');
-      setCombinedPdfCache({ blob: pdfBlob, selectionKey });
+      const keysSignature = pagesSource.map((entry) => entry.key).join(',');
+      setCombinedPdfCache({ blob: pdfBlob, keysSignature });
       return pdfBlob;
     } catch (error) {
       if (isAbortError(error)) return null;
@@ -454,12 +463,10 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
     saveAbortRef.current = null;
     setReceipt(null);
     setNotice('');
-    setStaleResults(false);
     setCombinedPdfCache(null);
     setCompareKey(null);
     setRunning(true);
-    const activeMaxKb = settings.qualityMode === 'max-kb' ? settings.maxKb : undefined;
-    setRunMaxKb(activeMaxKb);
+    setLastConverted({ settings, pdfPageCount: entries.length });
 
     const snapshotKeys = targets.map((entry) => entry.key);
     const snapshotFiles = targets.map((entry) => entry.file);
@@ -484,7 +491,6 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
           hadExif: undefined,
           exifPreserved: undefined,
           error: undefined,
-          selected: true,
         })),
       );
     }
@@ -508,7 +514,7 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
             revokeSoon([entry.thumbUrl]);
           }
           if (!outcome.ok) {
-            return { ...entry, status: 'error', error: outcome.error, selected: false };
+            return { ...entry, status: 'error', error: outcome.error };
           }
           return {
             ...entry,
@@ -530,7 +536,6 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
             hadExif: outcome.hadExif,
             exifPreserved: outcome.exifPreserved,
             error: undefined,
-            selected: true,
           };
         }),
       );
@@ -563,7 +568,6 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
       if (!mountedRef.current) return;
       if (batchRef.current === wrapped) batchRef.current = null;
       setRunning(false);
-      // Clear any in-flight rows back to idle if the run stopped early.
       setEntries((prev) =>
         prev.some((entry) => targetKeySet.has(entry.key) && entry.status === 'converting')
           ? prev.map((entry) => (targetKeySet.has(entry.key) && entry.status === 'converting' ? { ...entry, status: 'idle' } : entry))
@@ -586,31 +590,28 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
               sourceHeight: fresh.sourceHeight,
               outputWidth: fresh.outputWidth,
               outputHeight: fresh.outputHeight,
-              selected: true,
             });
-          } else if (onlyIdle && entry.status === 'done' && entry.selected && entry.outputBlob) {
+          } else if (onlyIdle && entry.status === 'done' && entry.outputBlob) {
             readyPages.push(entry);
           }
         }
         if (readyPages.length > 0) {
           try {
-            await assembleCombinedPdfForCurrentSelection(readyPages);
+            await assembleCombinedPdfForPages(readyPages);
           } catch {
             // Save PDF will retry and report if assembly fails.
           }
         }
       }
     });
-  }, [assembleCombinedPdfForCurrentSelection, avifSupported, entries, locked, settings, settingsError]);
+  }, [assembleCombinedPdfForPages, avifSupported, entries, locked, settings, settingsError]);
 
   const totalInputBytes = useMemo(() => entries.reduce((sum, e) => sum + e.file.size, 0), [entries]);
   const convertedInputBytes = useMemo(() => doneEntries.reduce((sum, e) => sum + e.file.size, 0), [doneEntries]);
-  const selectedInputBytes = useMemo(() => selectedDone.reduce((sum, e) => sum + e.file.size, 0), [selectedDone]);
   const convertedOutputBytes = useMemo(
     () => (matchingCombinedPdf ? matchingCombinedPdf.size : doneEntries.reduce((sum, e) => sum + (e.outputBlob?.size ?? 0), 0)),
     [doneEntries, matchingCombinedPdf],
   );
-  const totalSummaryBeforeBytes = matchingCombinedPdf ? selectedInputBytes : convertedInputBytes;
   const flattenedCount = useMemo(
     () => doneEntries.filter((e) => e.flattenedTransparency).length,
     [doneEntries],
@@ -632,7 +633,7 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
   );
 
   const saveAsZip = useCallback(async () => {
-    if (locked || selectedSavePairs.length === 0) return;
+    if (locked || readySavePairs.length === 0) return;
     const controller = new AbortController();
     saveAbortRef.current?.abort();
     saveAbortRef.current = controller;
@@ -641,7 +642,7 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
     setSaving(COPY.buildingZip);
     try {
       const zipBlob = await buildConvertedZip(
-        selectedSavePairs.map(({ entry, name }) => ({ name, blob: entry.outputBlob! })),
+        readySavePairs.map(({ entry, name }) => ({ name, blob: entry.outputBlob! })),
         {
           signal: controller.signal,
           onProgress: (done, total) => {
@@ -652,9 +653,9 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
         },
       );
       if (!mountedRef.current || !saveLiveRef.current || controller.signal.aborted) return;
-      const zipName = `converted-photos-${selectedSavePairs.length}.zip`;
+      const zipName = `converted-photos-${readySavePairs.length}.zip`;
       downloadBlob(zipBlob, zipName);
-      setReceipt({ kind: 'done', message: COPY.savedZipReceipt(selectedSavePairs.length, zipName, zipBlob.size) });
+      setReceipt({ kind: 'done', message: COPY.savedZipReceipt(readySavePairs.length, zipName, zipBlob.size) });
     } catch (error) {
       if (!isAbortError(error) && mountedRef.current) {
         setReceipt({ kind: 'error', message: COPY.saveError });
@@ -664,10 +665,10 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
       saveLiveRef.current = false;
       if (mountedRef.current) setSaving(null);
     }
-  }, [locked, selectedSavePairs]);
+  }, [locked, readySavePairs]);
 
   const saveCombinedPdf = useCallback(async (toFolder: boolean) => {
-    if (locked || selectedSavePairs.length === 0) return;
+    if (locked || readySavePairs.length === 0) return;
     let directory: FileSystemDirectoryHandle | null = null;
     if (toFolder) {
       if (!supportsDirectoryPicker()) return;
@@ -682,7 +683,7 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
     setReceipt(null);
     try {
       const pdfBlob = matchingCombinedPdf
-        ?? await assembleCombinedPdfForCurrentSelection(selectedSavePairs.map(({ entry }) => entry));
+        ?? await assembleCombinedPdfForPages(readySavePairs.map(({ entry }) => entry));
       if (!pdfBlob || !mountedRef.current) return;
       const pdfName = combinedPdfFileName(settings.combinedPdfName);
       if (directory) {
@@ -703,17 +704,17 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
         }
       } else {
         downloadBlob(pdfBlob, pdfName);
-        setReceipt({ kind: 'done', message: COPY.savedPdfReceipt(selectedSavePairs.length, pdfName, pdfBlob.size) });
+        setReceipt({ kind: 'done', message: COPY.savedPdfReceipt(readySavePairs.length, pdfName, pdfBlob.size) });
       }
     } catch (error) {
       if (!isAbortError(error) && mountedRef.current) {
         setReceipt({ kind: 'error', message: COPY.saveError });
       }
     }
-  }, [assembleCombinedPdfForCurrentSelection, locked, matchingCombinedPdf, selectedSavePairs, settings.combinedPdfName]);
+  }, [assembleCombinedPdfForPages, locked, matchingCombinedPdf, readySavePairs, settings.combinedPdfName]);
 
   const saveToFolder = useCallback(async () => {
-    if (locked || selectedSavePairs.length === 0 || !supportsDirectoryPicker()) return;
+    if (locked || readySavePairs.length === 0 || !supportsDirectoryPicker()) return;
     if (isOnePdf) {
       await saveCombinedPdf(true);
       return;
@@ -729,11 +730,11 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
     }
     saveLiveRef.current = true;
     setReceipt(null);
-    setSaving(COPY.savingProgress(0, selectedSavePairs.length));
+    setSaving(COPY.savingProgress(0, readySavePairs.length));
     try {
       const result = await saveConvertedToFolder(
         directory,
-        selectedSavePairs.map(({ entry, name }) => ({ name, blob: entry.outputBlob! })),
+        readySavePairs.map(({ entry, name }) => ({ name, blob: entry.outputBlob! })),
         () => mountedRef.current && saveLiveRef.current,
         ({ saved, total }) => {
           if (mountedRef.current && saveLiveRef.current) setSaving(COPY.savingProgress(saved, total));
@@ -748,11 +749,24 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
       saveLiveRef.current = false;
       if (mountedRef.current) setSaving(null);
     }
-  }, [isOnePdf, locked, saveCombinedPdf, selectedSavePairs]);
+  }, [isOnePdf, locked, readySavePairs, saveCombinedPdf]);
+
+  // Keep Compare's output label honest to the format that actually produced the previewed blob.
+  const compareNames = useMemo(() => {
+    if (!staleResults || !lastConverted) return plannedNames;
+    return planConvertedFileNames(entries.map((e) => e.file), {
+      ...settings,
+      format: lastConverted.settings.format,
+    });
+  }, [entries, lastConverted, plannedNames, settings, staleResults]);
+
+  const compareIsOnePdf = lastConverted
+    ? lastConverted.settings.format === 'pdf' && lastConverted.settings.pdfMode === 'one-file'
+    : isOnePdf;
 
   const comparableEntries = useMemo(
-    () => entries.map((entry, idx) => ({ entry, name: plannedNames[idx]! })).filter(({ entry }) => entry.status === 'done' && entry.outputBlob),
-    [entries, plannedNames],
+    () => entries.map((entry, idx) => ({ entry, name: compareNames[idx]! })).filter(({ entry }) => entry.status === 'done' && entry.outputBlob),
+    [compareNames, entries],
   );
   const comparePosition = compareKey ? comparableEntries.findIndex(({ entry }) => entry.key === compareKey) : -1;
   const activeCompare = comparePosition >= 0 ? comparableEntries[comparePosition]! : null;
@@ -765,8 +779,9 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
 
   const expanded = entries.length > 0;
   const directorySupported = supportsDirectoryPicker();
-  const totalSavings = hasDone ? formatByteSavingsPercent(totalSummaryBeforeBytes, convertedOutputBytes) : null;
+  const totalSavings = hasDone ? formatByteSavingsPercent(convertedInputBytes, convertedOutputBytes) : null;
   const firstPreviewName = entries.length > 0 ? plannedNames[0]! : null;
+  const showConvertButton = !hasDone || staleResults || hasWaiting;
 
   return (
     <div
@@ -797,10 +812,10 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
       />
 
       {!expanded ? (
-        <div className="p-4">
+        <div className="px-4 pb-4 pt-1">
           <div
             data-convert-drop-zone=""
-            className={`rounded-floating border border-dashed p-6 text-center transition-colors duration-150 ease-pro ${dragging ? 'border-accent bg-accent-surface' : 'border-hairline bg-control-fill'}`}
+            className={`rounded-floating border border-dashed p-5 text-center transition-colors duration-150 ease-pro ${dragging ? 'border-accent bg-accent-surface' : 'border-hairline bg-control-fill'}`}
           >
             <DialogEmptyState
               spot="photoDrop"
@@ -810,7 +825,7 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <button
                     type="button"
-                    className={BUTTON_PRIMARY_LARGE}
+                    className={DIALOG_SUBMIT_BUTTON_CLASS}
                     onClick={() => fileInputRef.current?.click()}
                   >
                     {COPY.choosePhotos}
@@ -832,69 +847,84 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
           {notice ? <p role="status" className="mt-3 text-[12px] text-secondary">{notice}</p> : null}
         </div>
       ) : (
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto px-4 pb-3 pt-1 md:grid-cols-[312px_minmax(0,1fr)] md:overflow-hidden">
-          <ConvertPhotosSettingsRail
-            locked={locked}
-            dragging={dragging}
-            entryCount={entries.length}
-            totalInputBytes={totalInputBytes}
-            settings={settings}
-            numericDrafts={numericDrafts}
-            avifSupported={avifSupported}
-            isOnePdf={isOnePdf}
-            isLossless={isLossless}
-            willFlattenTransparency={willFlattenTransparency}
-            maybeTransparentInput={maybeTransparentInput}
-            flattenedCount={flattenedCount}
-            unpreservedMetadataCount={unpreservedMetadataCount}
-            firstInputName={entries[0]?.file.name ?? null}
-            firstPreviewName={firstPreviewName}
-            onAddMore={() => fileInputRef.current?.click()}
-            onClearAll={clearEntries}
-            onUpdateSettings={updateSettings}
-            onUpdateNumericDraft={updateNumericDraft}
-            onCommitStartNumberBlur={commitStartNumberBlur}
-          />
+        <>
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto px-4 pb-3 pt-1 md:grid-cols-[300px_minmax(0,1fr)] md:overflow-hidden">
+            <ConvertPhotosSettingsRail
+              locked={locked}
+              dragging={dragging}
+              entryCount={entries.length}
+              totalInputBytes={totalInputBytes}
+              settings={settings}
+              numericDrafts={numericDrafts}
+              avifSupported={avifSupported}
+              isOnePdf={isOnePdf}
+              isLossless={isLossless}
+              staleResults={staleResults}
+              willFlattenTransparency={willFlattenTransparency}
+              maybeTransparentInput={maybeTransparentInput}
+              flattenedCount={flattenedCount}
+              unpreservedMetadataCount={unpreservedMetadataCount}
+              firstInputName={entries[0]?.file.name ?? null}
+              firstPreviewName={firstPreviewName}
+              onAddMore={() => fileInputRef.current?.click()}
+              onClearAll={clearEntries}
+              onUpdateSettings={updateSettings}
+              onUpdateNumericDraft={updateNumericDraft}
+              onCommitStartNumberBlur={commitStartNumberBlur}
+            />
 
-          {/* Right column: file list or large side-by-side comparison */}
-          <section
-            aria-label="Files and results"
-            className="flex min-h-0 min-w-0 flex-col gap-3 md:overflow-hidden"
-          >
-            {activeCompare ? (
-              <ConvertPhotosCompare
-                item={{
-                  file: activeCompare.entry.file,
-                  outputName: activeCompare.name,
-                  outputBlob: activeCompare.entry.outputBlob!,
-                  previewBlob: activeCompare.entry.previewBlob,
-                  isPdfPage: isOnePdf,
-                  sourceWidth: activeCompare.entry.sourceWidth ?? 1,
-                  sourceHeight: activeCompare.entry.sourceHeight ?? 1,
-                  outputWidth: activeCompare.entry.outputWidth ?? activeCompare.entry.sourceWidth ?? 1,
-                  outputHeight: activeCompare.entry.outputHeight ?? activeCompare.entry.sourceHeight ?? 1,
-                  hasTransparency: activeCompare.entry.hasTransparency ?? false,
-                  flattenedTransparency: activeCompare.entry.flattenedTransparency ?? false,
-                  fittedQuality: activeCompare.entry.fittedQuality ?? null,
-                  resizedForCap: activeCompare.entry.resizedForCap ?? false,
-                  overCap: activeCompare.entry.overCap ?? false,
-                  hadExif: activeCompare.entry.hadExif,
-                  exifPreserved: activeCompare.entry.exifPreserved,
-                }}
-                position={comparePosition}
-                total={comparableEntries.length}
-                maxKb={isOnePdf ? undefined : runMaxKb}
-                onBack={() => setCompareKey(null)}
-                onStep={stepCompare}
-              />
-            ) : (
-              <>
-                <div className="flex min-h-8 flex-wrap items-center gap-2">
-                  <div className="mr-auto flex min-w-0 flex-wrap items-baseline gap-2.5">
+            {/* Right column: file list or large side-by-side comparison */}
+            <section
+              aria-label="Files and results"
+              className="flex min-h-0 min-w-0 flex-col gap-3 md:overflow-hidden"
+            >
+              {receipt ? (
+                <div
+                  role="status"
+                  data-convert-receipt={receipt.kind}
+                  className={`flex shrink-0 items-center gap-2 rounded-floating px-3 py-2 text-[12px] ${receipt.kind === 'error' ? 'bg-warn-surface text-primary' : 'bg-success-surface text-primary'}`}
+                >
+                  {receipt.kind === 'error'
+                    ? <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" />
+                    : <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-success" />}
+                  <span>{receipt.message}</span>
+                </div>
+              ) : null}
+
+              {activeCompare ? (
+                <ConvertPhotosCompare
+                  item={{
+                    file: activeCompare.entry.file,
+                    outputName: activeCompare.name,
+                    outputBlob: activeCompare.entry.outputBlob!,
+                    previewBlob: activeCompare.entry.previewBlob,
+                    isPdfPage: compareIsOnePdf,
+                    sourceWidth: activeCompare.entry.sourceWidth ?? 1,
+                    sourceHeight: activeCompare.entry.sourceHeight ?? 1,
+                    outputWidth: activeCompare.entry.outputWidth ?? activeCompare.entry.sourceWidth ?? 1,
+                    outputHeight: activeCompare.entry.outputHeight ?? activeCompare.entry.sourceHeight ?? 1,
+                    hasTransparency: activeCompare.entry.hasTransparency ?? false,
+                    flattenedTransparency: activeCompare.entry.flattenedTransparency ?? false,
+                    fittedQuality: activeCompare.entry.fittedQuality ?? null,
+                    resizedForCap: activeCompare.entry.resizedForCap ?? false,
+                    overCap: activeCompare.entry.overCap ?? false,
+                    hadExif: activeCompare.entry.hadExif,
+                    exifPreserved: activeCompare.entry.exifPreserved,
+                  }}
+                  position={comparePosition}
+                  total={comparableEntries.length}
+                  maxKb={compareIsOnePdf ? undefined : runMaxKb}
+                  stale={staleResults}
+                  onBack={() => setCompareKey(null)}
+                  onStep={stepCompare}
+                />
+              ) : (
+                <>
+                  <div className="flex min-h-7 flex-wrap items-baseline gap-2.5">
                     {hasDone ? (
                       <>
                         <span data-convert-total="" className="text-[14px] font-semibold tabular-nums text-primary">
-                          {formatByteTransition(totalSummaryBeforeBytes, convertedOutputBytes)}
+                          {formatByteTransition(convertedInputBytes, convertedOutputBytes)}
                         </span>
                         {totalSavings ? (
                           <span className="rounded-full bg-control-fill px-2 py-0.5 text-[11px] font-medium tabular-nums text-secondary">
@@ -907,306 +937,259 @@ export function ConvertPhotosDialog({ initialFiles, onClose, registerClose }: Co
                       </>
                     ) : (
                       <p className="text-[12px] text-secondary">
-                        {running
-                          ? COPY.convertingProgress(finishedCount, entries.length)
-                          : COPY.readyPrompt(entries.length)}
+                        {running ? COPY.convertingProgress(finishedCount, entries.length) : COPY.readyPrompt}
                       </p>
                     )}
                   </div>
-                  {hasDone && !running && doneEntries.length > 1 ? (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        className={BUTTON_GHOST}
-                        disabled={locked || selectedDone.length === 0}
-                        onClick={() => setEntries((prev) => prev.map((e) => (e.status === 'done' ? { ...e, selected: false } : e)))}
-                      >
-                        {COPY.clearSelection}
-                      </button>
-                      <button
-                        type="button"
-                        className={BUTTON_SECONDARY}
-                        disabled={locked || selectedDone.length === doneEntries.length}
-                        onClick={() => setEntries((prev) => prev.map((e) => (e.status === 'done' ? { ...e, selected: true } : e)))}
-                      >
-                        {COPY.selectAll(doneEntries.length)}
-                      </button>
-                    </div>
+
+                  {staleResults && !running ? (
+                    <p role="status" data-convert-stale-note="" className="rounded-floating bg-control-fill px-3 py-1.5 text-[11px] text-secondary">
+                      {COPY.settingsChangedNote}
+                    </p>
                   ) : null}
-                </div>
 
-                {receipt ? (
-                  <div
-                    role="status"
-                    data-convert-receipt={receipt.kind}
-                    className={`flex items-center gap-2 rounded-floating px-3 py-2 text-[12px] ${receipt.kind === 'error' ? 'bg-warn-surface text-primary' : 'bg-success-surface text-primary'}`}
+                  {hasWaiting && !running ? (
+                    <p role="status" data-convert-waiting-note="" className="rounded-floating bg-control-fill px-3 py-1.5 text-[11px] text-secondary">
+                      {COPY.unconvertedNote(idleEntries.length, doneEntries.length)}
+                    </p>
+                  ) : null}
+
+                  {combinedPdfOverCap && runMaxKb !== undefined && !running ? (
+                    <p role="status" className="rounded-floating bg-control-fill px-3 py-1.5 text-[11px] text-secondary">
+                      {COPY.combinedPdfOverCap(runMaxKb)}
+                    </p>
+                  ) : null}
+
+                  {notice ? (
+                    <p role="status" className="text-[12px] text-secondary">{notice}</p>
+                  ) : null}
+
+                  <ul
+                    data-convert-list=""
+                    aria-label="Photos to convert"
+                    className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1"
                   >
-                    {receipt.kind === 'error'
-                      ? <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" />
-                      : <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-success" />}
-                    <span>{receipt.message}</span>
-                  </div>
-                ) : null}
+                    {entries.map((entry, index) => {
+                      const outName = isOnePdf ? entry.file.name : plannedNames[index]!;
+                      const sizeBefore = formatExportBytes(entry.file.size);
+                      const sizeAfter = entry.outputBlob ? formatExportBytes(entry.outputBlob.size) : null;
+                      const rowSavings = !compareIsOnePdf && entry.outputBlob ? formatByteSavingsPercent(entry.file.size, entry.outputBlob.size) : null;
+                      const dimsChanged = entry.sourceWidth && entry.outputWidth
+                        && (entry.sourceWidth !== entry.outputWidth || entry.sourceHeight !== entry.outputHeight);
+                      const notes: string[] = [];
+                      if (entry.flattenedTransparency) notes.push(COPY.rowTransparencyNote);
+                      if (entry.hadExif && !entry.exifPreserved) notes.push(COPY.rowMetadataNotKept);
+                      if (!compareIsOnePdf && entry.resizedForCap && runMaxKb !== undefined) notes.push(COPY.rowResizedForCap(runMaxKb));
+                      if (!compareIsOnePdf && entry.overCap && runMaxKb !== undefined) notes.push(COPY.rowOverCap(runMaxKb));
+                      const showThumbChecker = Boolean(entry.thumbUrl && entry.hasTransparency && !entry.flattenedTransparency);
 
-                {staleResults && !running ? (
-                  <p role="status" data-convert-stale-note="" className="rounded-floating bg-control-fill px-3 py-1.5 text-[11px] text-secondary">
-                    {COPY.settingsChangedNote}
-                  </p>
-                ) : null}
-
-                {hasWaiting && !running ? (
-                  <p role="status" data-convert-waiting-note="" className="rounded-floating bg-control-fill px-3 py-1.5 text-[11px] text-secondary">
-                    {COPY.unconvertedNote(idleEntries.length, doneEntries.length)}
-                  </p>
-                ) : null}
-
-                {combinedPdfOverCap && runMaxKb !== undefined && !running ? (
-                  <p role="status" className="rounded-floating bg-control-fill px-3 py-1.5 text-[11px] text-secondary">
-                    {COPY.combinedPdfOverCap(runMaxKb)}
-                  </p>
-                ) : null}
-
-                {notice ? (
-                  <p role="status" className="text-[12px] text-secondary">{notice}</p>
-                ) : null}
-
-                <ul
-                  data-convert-list=""
-                  aria-label="Photos to convert"
-                  className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1"
-                >
-                  {entries.map((entry, index) => {
-                    const outName = isOnePdf ? entry.file.name : plannedNames[index]!;
-                    const sizeBefore = formatExportBytes(entry.file.size);
-                    const sizeAfter = entry.outputBlob ? formatExportBytes(entry.outputBlob.size) : null;
-                    const rowSavings = !isOnePdf && entry.outputBlob ? formatByteSavingsPercent(entry.file.size, entry.outputBlob.size) : null;
-                    const dimsChanged = entry.sourceWidth && entry.outputWidth
-                      && (entry.sourceWidth !== entry.outputWidth || entry.sourceHeight !== entry.outputHeight);
-                    const notes: string[] = [];
-                    if (entry.flattenedTransparency) notes.push(COPY.rowTransparencyNote);
-                    if (entry.hadExif && !entry.exifPreserved) notes.push(COPY.rowMetadataNotKept);
-                    if (!isOnePdf && entry.resizedForCap && runMaxKb !== undefined) notes.push(COPY.rowResizedForCap(runMaxKb));
-                    if (!isOnePdf && entry.overCap && runMaxKb !== undefined) notes.push(COPY.rowOverCap(runMaxKb));
-
-                    return (
-                      <li
-                        key={entry.key}
-                        data-convert-row={entry.status}
-                        className="flex min-h-14 items-center gap-3 rounded-floating bg-control-fill px-3 py-2"
-                      >
-                        {entry.status === 'done' ? (
-                          <Checkbox
-                            aria-label={COPY.rowSelect(entry.file.name)}
-                            label={<span className="sr-only">{COPY.rowSelect(entry.file.name)}</span>}
-                            checked={entry.selected}
-                            disabled={locked}
-                            onChange={(event) => {
-                              const checked = event.target.checked;
-                              setEntries((prev) => prev.map((e) => (e.key === entry.key ? { ...e, selected: checked } : e)));
-                            }}
-                          />
-                        ) : (
-                          <span aria-hidden="true" className="flex h-4 w-4 shrink-0 items-center justify-center">
-                            {entry.status === 'converting' ? (
-                              <LoaderCircle className="h-3.5 w-3.5 animate-spin text-secondary" />
-                            ) : entry.status === 'error' ? (
-                              <TriangleAlert className="h-3.5 w-3.5 text-warn" />
-                            ) : null}
-                          </span>
-                        )}
-
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded bg-panel">
-                          {entry.thumbUrl ? (
-                            <img src={entry.thumbUrl} alt="" className="h-full w-full object-cover" />
-                          ) : (
-                            <Images aria-hidden="true" className="h-4 w-4 text-muted" />
-                          )}
-                        </div>
-
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            {entry.status === 'done' ? (
-                              <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-success" />
-                            ) : null}
-                            <p className="truncate text-[12px] font-medium text-primary" title={entry.file.name}>
-                              {entry.file.name}
-                            </p>
-                            {!isOnePdf && outName !== entry.file.name ? (
-                              <span className="truncate text-[11px] text-muted" title={outName}>
-                                → {outName}
-                              </span>
-                            ) : null}
-                          </div>
-
-                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] tabular-nums text-secondary">
-                            {entry.status === 'done' && sizeAfter ? (
-                              <>
-                                <span>{sizeBefore} → {sizeAfter}</span>
-                                {rowSavings ? <span className="text-muted">({rowSavings})</span> : null}
-                                {entry.sourceWidth && entry.sourceHeight && entry.outputWidth && entry.outputHeight ? (
-                                  <span className="text-muted">
-                                    {dimsChanged
-                                      ? `${COPY.dimensions(entry.sourceWidth, entry.sourceHeight)} → ${COPY.dimensions(entry.outputWidth, entry.outputHeight)}`
-                                      : COPY.dimensions(entry.outputWidth, entry.outputHeight)}
-                                  </span>
-                                ) : null}
-                              </>
-                            ) : entry.status === 'error' ? (
-                              <span className="text-ai-error-raised">{entry.error}</span>
+                      return (
+                        <li
+                          key={entry.key}
+                          data-convert-row={entry.status}
+                          className="flex min-h-14 items-center gap-3 rounded-floating bg-control-fill px-3 py-2"
+                        >
+                          <div
+                            style={showThumbChecker ? THUMB_CHECKER_STYLE : undefined}
+                            className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded bg-panel"
+                          >
+                            {entry.thumbUrl ? (
+                              <img src={entry.thumbUrl} alt="" className="h-full w-full object-cover" />
                             ) : entry.status === 'converting' ? (
-                              <span>{sizeBefore} · {COPY.rowConverting}</span>
+                              <LoaderCircle aria-hidden="true" className="h-4 w-4 animate-spin text-secondary" />
+                            ) : entry.status === 'error' ? (
+                              <TriangleAlert aria-hidden="true" className="h-4 w-4 text-warn" />
                             ) : (
-                              <span>{sizeBefore} · {COPY.rowWaiting}</span>
+                              <Images aria-hidden="true" className="h-4 w-4 text-muted" />
                             )}
                           </div>
 
-                          {notes.length > 0 ? (
-                            <p className="mt-0.5 text-[11px] text-muted">{notes.join(' · ')}</p>
-                          ) : null}
-                        </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              {entry.status === 'done' ? (
+                                <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-success" />
+                              ) : null}
+                              <p className="truncate text-[12px] font-medium text-primary" title={entry.file.name}>
+                                {entry.file.name}
+                              </p>
+                              {!isOnePdf && outName !== entry.file.name ? (
+                                <span className="truncate text-[11px] text-muted" title={outName}>
+                                  → {outName}
+                                </span>
+                              ) : null}
+                            </div>
 
-                        <div className="flex shrink-0 items-center gap-1">
-                          {entry.status === 'done' && entry.outputBlob ? (
-                            <button
-                              type="button"
-                              data-convert-compare-btn=""
-                              className={BUTTON_SECONDARY}
-                              disabled={locked}
-                              onClick={() => setCompareKey(entry.key)}
-                            >
-                              <Eye aria-hidden="true" className="h-3.5 w-3.5" />
-                              {COPY.rowCompare}
-                            </button>
-                          ) : null}
-                          {!locked ? (
-                            <Tooltip content={COPY.rowRemove(entry.file.name)} side="left">
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] tabular-nums text-secondary">
+                              {entry.status === 'done' && sizeAfter ? (
+                                <>
+                                  <span>{sizeBefore} → {sizeAfter}</span>
+                                  {rowSavings ? <span className="text-muted">({rowSavings})</span> : null}
+                                  {entry.sourceWidth && entry.sourceHeight && entry.outputWidth && entry.outputHeight ? (
+                                    <span className="text-muted">
+                                      {dimsChanged
+                                        ? `${COPY.dimensions(entry.sourceWidth, entry.sourceHeight)} → ${COPY.dimensions(entry.outputWidth, entry.outputHeight)}`
+                                        : COPY.dimensions(entry.outputWidth, entry.outputHeight)}
+                                    </span>
+                                  ) : null}
+                                </>
+                              ) : entry.status === 'error' ? (
+                                <span className="text-ai-error-raised">{entry.error}</span>
+                              ) : entry.status === 'converting' ? (
+                                <span>{sizeBefore} · {COPY.rowConverting}</span>
+                              ) : (
+                                <span>{sizeBefore} · {COPY.rowWaiting}</span>
+                              )}
+                            </div>
+
+                            {notes.length > 0 ? (
+                              <p className="mt-0.5 text-[11px] text-muted">{notes.join(' · ')}</p>
+                            ) : null}
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-1">
+                            {entry.status === 'done' && entry.outputBlob ? (
                               <button
                                 type="button"
-                                className={BUTTON_ICON_SMALL}
-                                aria-label={COPY.rowRemove(entry.file.name)}
-                                onClick={() => removeEntry(entry.key)}
+                                data-convert-compare-btn=""
+                                className={BUTTON_SECONDARY}
+                                disabled={locked}
+                                onClick={() => setCompareKey(entry.key)}
                               >
-                                <X aria-hidden="true" className="h-3.5 w-3.5" />
+                                {COPY.rowCompare}
                               </button>
-                            </Tooltip>
-                          ) : null}
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </>
-            )}
-          </section>
-        </div>
-      )}
-
-      <footer
-        role="group"
-        aria-label="Convert and save"
-        className="flex shrink-0 flex-wrap items-center gap-3 border-t border-hairline bg-dialog-footer px-4 py-3 text-[12px]"
-      >
-        {locked ? (
-          <button type="button" data-convert-stop="" className={BUTTON_SECONDARY_LARGE} onClick={stopWork}>
-            {COPY.stopAction}
-          </button>
-        ) : null}
-
-        <div className="min-w-0 flex-1 basis-52 space-y-1">
-          <div role="status" aria-live="polite">
-            {running ? (
-              <p className="tabular-nums text-primary">{COPY.convertingProgress(finishedCount, entries.length)}</p>
-            ) : saving ? (
-              <p className="tabular-nums text-primary">{saving}</p>
-            ) : settingsError ? (
-              <p className="text-ai-error-raised">{settingsError}</p>
-            ) : hasDone ? (
-              <p className="tabular-nums text-secondary">
-                {formatByteTransition(totalSummaryBeforeBytes, convertedOutputBytes)}
-                {totalSavings ? ` (${totalSavings})` : ''}
-              </p>
-            ) : null}
+                            ) : null}
+                            {!locked ? (
+                              <Tooltip content={COPY.rowRemove(entry.file.name)} side="left">
+                                <button
+                                  type="button"
+                                  className={BUTTON_ICON_SMALL}
+                                  aria-label={COPY.rowRemove(entry.file.name)}
+                                  onClick={() => removeEntry(entry.key)}
+                                >
+                                  <X aria-hidden="true" className="h-3.5 w-3.5" />
+                                </button>
+                              </Tooltip>
+                            ) : null}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </>
+              )}
+            </section>
           </div>
-          {running ? (
-            <div
-              role="progressbar"
-              aria-label="Converting photos"
-              aria-valuemin={0}
-              aria-valuemax={entries.length}
-              aria-valuenow={finishedCount}
-              className="w-full max-w-80"
-            >
-              <PhotoArches done={finishedCount} failed={failedCount} total={entries.length} />
-            </div>
-          ) : null}
-        </div>
 
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          {!locked && expanded ? (
-            <>
-              <button
-                type="button"
-                data-convert-run=""
-                className={hasDone && !staleResults && !hasWaiting ? BUTTON_SECONDARY_LARGE : BUTTON_PRIMARY_LARGE}
-                disabled={Boolean(settingsError) || (settings.format === 'avif' && !avifSupported)}
-                onClick={() => startConvert(hasWaiting)}
-              >
-                {hasWaiting
-                  ? COPY.convertRemainingAction(idleEntries.length)
-                  : hasDone
-                    ? COPY.convertAgainAction
-                    : COPY.convertAction}
+          <footer
+            role="group"
+            aria-label="Convert and save"
+            className="flex shrink-0 flex-wrap items-center gap-3 border-t border-hairline bg-dialog-footer px-4 py-3 text-[12px]"
+          >
+            {locked ? (
+              <button type="button" data-convert-stop="" className={BUTTON_SECONDARY_LARGE} onClick={stopWork}>
+                {COPY.stopAction}
               </button>
+            ) : null}
 
-              {selectedSavePairs.length > 0 && !staleResults ? (
-                isOnePdf ? (
-                  <>
-                    <button
-                      type="button"
-                      data-convert-save-pdf=""
-                      className={hasWaiting ? BUTTON_SECONDARY_LARGE : BUTTON_PRIMARY_LARGE}
-                      onClick={() => { void saveCombinedPdf(false); }}
-                    >
-                      {hasWaiting ? COPY.savePdfPartialAction(selectedSavePairs.length) : COPY.savePdfAction}
-                    </button>
-                    {directorySupported ? (
-                      <button
-                        type="button"
-                        data-convert-save-folder=""
-                        className={BUTTON_SECONDARY_LARGE}
-                        onClick={() => { void saveToFolder(); }}
-                      >
-                        {hasWaiting ? COPY.saveFolderPartialAction(selectedSavePairs.length) : COPY.saveFolderAction}
-                      </button>
-                    ) : null}
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      data-convert-save-zip=""
-                      className={hasWaiting || directorySupported ? BUTTON_SECONDARY_LARGE : BUTTON_PRIMARY_LARGE}
-                      onClick={() => { void saveAsZip(); }}
-                    >
-                      {hasWaiting ? COPY.saveZipPartialAction(selectedSavePairs.length) : COPY.saveZipAction}
-                    </button>
-                    {directorySupported ? (
-                      <button
-                        type="button"
-                        data-convert-save-folder=""
-                        className={hasWaiting ? BUTTON_SECONDARY_LARGE : BUTTON_PRIMARY_LARGE}
-                        onClick={() => { void saveToFolder(); }}
-                      >
-                        {hasWaiting ? COPY.saveFolderPartialAction(selectedSavePairs.length) : COPY.saveFolderAction}
-                      </button>
-                    ) : null}
-                  </>
-                )
+            <div className="min-w-0 flex-1 basis-52 space-y-1">
+              <div role="status" aria-live="polite">
+                {running ? (
+                  <p className="tabular-nums text-primary">{COPY.convertingProgress(finishedCount, entries.length)}</p>
+                ) : saving ? (
+                  <p className="tabular-nums text-primary">{saving}</p>
+                ) : settingsError ? (
+                  <p className="text-ai-error-raised">{settingsError}</p>
+                ) : activeCompare && hasDone && !staleResults ? (
+                  <p className="tabular-nums text-secondary">
+                    {formatByteTransition(convertedInputBytes, convertedOutputBytes)}
+                    {totalSavings ? ` (${totalSavings})` : ''}
+                  </p>
+                ) : null}
+              </div>
+              {running ? (
+                <div
+                  role="progressbar"
+                  aria-label="Converting photos"
+                  aria-valuemin={0}
+                  aria-valuemax={entries.length}
+                  aria-valuenow={finishedCount}
+                  className="w-full max-w-80"
+                >
+                  <PhotoArches done={finishedCount} failed={failedCount} total={entries.length} />
+                </div>
               ) : null}
-            </>
-          ) : null}
-        </div>
-      </footer>
+            </div>
+
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+              {!locked ? (
+                <>
+                  {readySavePairs.length > 0 && !staleResults ? (
+                    isOnePdf ? (
+                      <>
+                        {directorySupported ? (
+                          <button
+                            type="button"
+                            data-convert-save-folder=""
+                            className={BUTTON_SECONDARY_LARGE}
+                            onClick={() => { void saveToFolder(); }}
+                          >
+                            {hasWaiting ? COPY.saveFolderPartialAction(readySavePairs.length) : COPY.saveFolderAction}
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          data-convert-save-pdf=""
+                          className={hasWaiting ? BUTTON_SECONDARY_LARGE : DIALOG_SUBMIT_BUTTON_CLASS}
+                          onClick={() => { void saveCombinedPdf(false); }}
+                        >
+                          {hasWaiting ? COPY.savePdfPartialAction(readySavePairs.length) : COPY.savePdfAction}
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          data-convert-save-zip=""
+                          className={hasWaiting || directorySupported ? BUTTON_SECONDARY_LARGE : DIALOG_SUBMIT_BUTTON_CLASS}
+                          onClick={() => { void saveAsZip(); }}
+                        >
+                          {hasWaiting ? COPY.saveZipPartialAction(readySavePairs.length) : COPY.saveZipAction}
+                        </button>
+                        {directorySupported ? (
+                          <button
+                            type="button"
+                            data-convert-save-folder=""
+                            className={hasWaiting ? BUTTON_SECONDARY_LARGE : DIALOG_SUBMIT_BUTTON_CLASS}
+                            onClick={() => { void saveToFolder(); }}
+                          >
+                            {hasWaiting ? COPY.saveFolderPartialAction(readySavePairs.length) : COPY.saveFolderAction}
+                          </button>
+                        ) : null}
+                      </>
+                    )
+                  ) : null}
+
+                  {showConvertButton ? (
+                    <button
+                      type="button"
+                      data-convert-run=""
+                      className={DIALOG_SUBMIT_BUTTON_CLASS}
+                      disabled={Boolean(settingsError) || (settings.format === 'avif' && !avifSupported)}
+                      onClick={() => startConvert(hasWaiting)}
+                    >
+                      {hasWaiting
+                        ? COPY.convertRemainingAction(idleEntries.length)
+                        : hasDone
+                          ? COPY.convertAgainAction
+                          : COPY.convertAction}
+                    </button>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
+          </footer>
+        </>
+      )}
     </div>
   );
 }

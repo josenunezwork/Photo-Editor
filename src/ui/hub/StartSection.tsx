@@ -196,7 +196,7 @@ export function StartSection({
           </div>
         ) : null}
 
-        <HubPhotoEntry onImportFolderAsProject={canImportFolder ? onImportFolderAsProject : undefined} onNewProject={onOpenProjects} onSampleProject={onSampleProject} onOpenFilePicker={onOpenFilePicker} onOpenNewDocumentSetup={onOpenNewDocumentSetup} onPasteImage={onPasteImage}
+        <HubPhotoEntry prominent={!pendingDrop} onImportFolderAsProject={canImportFolder ? onImportFolderAsProject : undefined} onNewProject={onOpenProjects} onSampleProject={onSampleProject} onOpenFilePicker={onOpenFilePicker} onOpenNewDocumentSetup={onOpenNewDocumentSetup} onPasteImage={onPasteImage}
           onCreateSample={onCreateSample} recent={recent} moreItems={{
             blank: [
               { icon: <ImportFolder className="h-4 w-4" />, label: folderMeta.actionLabel, opensDialog: true, onSelect: onImportFolder },

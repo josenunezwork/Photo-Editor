@@ -6,7 +6,7 @@ export const CONVERT_PHOTOS_ENTRY = Object.freeze({
   loading: 'Loading converter…',
   failed: 'Could not open Convert Photos. Reload the page to try again.',
   retry: 'Reload',
-  startDropHint: 'Open them as a project, or convert them right here without making one.',
+  startDropHint: 'Open as a project, or convert without making one.',
   startDropOpen: 'Open',
   startDropConvert: 'Convert',
   startDropDismiss: 'Dismiss',
