@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { mulberry32 } from '@/lib/patchMatch';
 
+import { setBarsAside } from './bareBars';
 import { fillContentAware } from './contentAwareFill';
 import { FILL_HOLE, fillTexture, type TextureFillImage } from './textureFill';
 
@@ -87,5 +88,19 @@ describe('Content-Aware Fill', () => {
     const state = hole(260, 260, 80, 85, 180, 185);
     const plain = fillTexture(image, state)!;
     expect(fillContentAware(image, state)!.every((value, n) => value === plain[n])).toBe(true);
+  });
+
+  it('takes a bare pole away under a healing ring, but not one with a crumb on it, nor a board between wall and floor', () => {
+    const W = 220, H = 220, state = new Uint8Array(W * H);
+    for (let i = 0; i < state.length; i += 1) if (Math.hypot(i % W - 110, Math.floor(i / W) - 110) < 40) state[i] = FILL_HOLE;
+    /** How bright the middle of the ring is afterwards: the wall is 180, the pole 20. */
+    const middle = (crumb: number, floor: number): number => {
+      const image = picture(W, H, 5, (x, y) => (Math.hypot(x - 110, y - 110) < crumb ? [170, 40, 36] : Math.abs(x - 110) <= 5 ? [20, 20, 22] : x > 110 ? [floor, floor, floor] : [182, 180, 174]));
+      const out = fillContentAware(image, setBarsAside(image, state))!;
+      return [-3, 0, 3].reduce((sum, x) => sum + out[(110 * W + 110 + x) * 4 + 1]!, 0) / 3;
+    };
+    expect(middle(0, 180)).toBeGreaterThan(150);
+    expect(middle(22, 180)).toBeLessThan(60);
+    expect(middle(0, 100)).toBeLessThan(60);
   });
 });

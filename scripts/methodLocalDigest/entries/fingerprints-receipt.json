@@ -1,16 +1,15 @@
 {
-  "base": "3bf792cf4b16fffdd14d56fed4cd10ede3ddcbf1abd5882298653351eacad3e6",
-  "result": "c259d6757c5298ef9cd903e64e62ec43c057386245e72eea59eb56d03e08e2bf",
+  "base": "59cd975cf34ca953ad512bba212dc148725e59e69e44e82079b592d8a8353fe4",
+  "result": "6280b46a0695ec774ab45c76b59b56f9feec747cc5a924147c6dfad420600afc",
   "declarations": [
     {
-      "lane": "mb-u5-samplecheck",
+      "lane": "mb-u5-neon12",
       "files": [
-        "src/lib/automation/generalImage/methodLocalSam.ts",
-        "src/lib/marketplace/outlineFromPhoto.ts",
-        "src/ui/projects/project-methods-lazy/projectMethodSampleSubject.worker.ts"
+        "src/lib/library/projectDocuments.ts",
+        "src/ui/projects/project-methods-lazy/projectMethodKeep.worker.ts"
       ],
       "kind": "equivalent",
-      "reason": "The question a run asks of a quick outline moved, whole, from a closure in methodLocalSam.ts to quickOutlineAnswer in outlineFromPhoto.ts: the same conditions, the same mendOutline call, the same answer kept beside the outline. mendOutline is unchanged. The sample checking worker asks it too, only when a request names a background; the picker's requests name none and get the recorded bytes of projectMethodSampleSubject.worker.test.ts. methodLocalSam.freeStanding, methodLocalSam.person, methodLocalRunner.heldPicture, methodLocalRunner.leftOutBackdrop and localMethodSubject pass unchanged, so no saved Look can come out or be held differently."
+      "reason": "A Look reads one thing of a stored photo, its 8-bit composite, through loadProjectDocumentSnapshotResource, which is unchanged, as is what is written there. The new 16-bit copies and saved selections are separate resources and fields that no Look reads. estimateProjectSnapshotBytes and its limit, which choose the size of a shadow, are unchanged and leave the 16-bit copies out. The Keep worker only hands photos that hold 16 bits or saved selections to the editor's route, which builds the result with the same buildProjectMethodResources from the same candidate. Seen in the browser, this build beside the live one: the suggested Look on a cut-out 16-bit photo with a saved selection and on two 8-bit photos made three ready drafts in both, and the three kept pictures are byte for byte equal."
     }
   ]
 }

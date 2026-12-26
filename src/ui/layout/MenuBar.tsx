@@ -2,6 +2,7 @@ import { DialogWait } from '@/ui/primitives/Waiting';
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
 import { appHeaderName, displayMenuItems, isDesktopAccountsHost, useOpenSettingsEvent } from '@/ui/dialogs/accounts/settingsEntry';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import { openChangeWords } from '@/ui/canvas/changeWordsState';
 import { openFindSpecks } from '@/ui/canvas/findSpecksState';
 import { closeMaskCommand, useMaskCommandStore } from '@/ui/dialogs/maskCommandStore';
 import { ImageSizePackOwner } from '@/ui/projects/ImageSizePackOwner';
@@ -133,6 +134,7 @@ import { createOpenFileResult, useCanvasActions } from '@/ui/canvas/CanvasAction
 import { NextStepsStripMount } from '@/ui/canvas/overlay/lazyPhotoControls';
 import { useSizeNews } from '@/lib/shell/anotherSizeState';
 import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
+import { useWordsOnPhotoStore } from '@/ui/dialogs/wordsOnPhoto/wordsOnPhotoStore';
 import {
   openColorRangeDialog as requestColorRangeDialogOpen,
   useColorRangeDialogStore,
@@ -188,7 +190,7 @@ import {
   LayerMaskReviewDialogHost, LayeredExportDialog, MarketplaceBatchDialog, MaskCommandDialog,
   NewGroupDialog, NewGuideDialog, NewLayerDialog, OpenDocumentsHost, PasteAdjustmentsDialog, PreferencesDialog, RecentFilesDialog,
   RenameLayerDialog, RotateImageDialog, SaveProjectAsDialog, SavedSelectionDialog, ShortcutsDialog, SizeOnlyDialog,
-  TextLayerDialog, TrimDialog, prefetchMenuBarDialogs,
+  TextLayerDialog, TrimDialog, WordsOnPhotoDialog, prefetchMenuBarDialogs,
 } from './menuBar/lazyMenuBarDialogs';
 import { MenuBarMenu } from './menuBar/MenuBarMenu';
 import { menuCommandTitle, menuLeafPaletteId } from './menuBar/menuCommandTitle';
@@ -435,6 +437,7 @@ export function MenuBar() {
   // group's mount gate must see it open even though no MenuBar callback runs.
   const savedSelectionDialogMode = useEditorStore((state) => state.savedSelectionDialog);
   const badgePanelOpen = useBadgePanelStore((state) => state.open);
+  const wordsOnPhotoOpen = useWordsOnPhotoStore((state) => state.open);
   const colorRangeDialogOpen = useColorRangeDialogStore((state) => state.open);
   const ungroupAsked = useLayerUngroupQuestion((state) => state.asked);
   const layerMaskReviewVisit = useLayerMaskReviewStore((state) => state.review?.visit ?? null);
@@ -467,6 +470,7 @@ export function MenuBar() {
   const [menuDialogsMounted, setMenuDialogsMounted] = useState(false);
   const [rareDialogsMounted, setRareDialogsMounted] = useState(false);
   const [badgePanelMounted, setBadgePanelMounted] = useState(false);
+  const [wordsOnPhotoMounted, setWordsOnPhotoMounted] = useState(false);
   const [colorRangeDialogMounted, setColorRangeDialogMounted] = useState(false);
   const [canvasDialogOpen, setCanvasDialogOpen] = useState(false);
   const [trimDialogOpen, setTrimDialogOpen] = useState(false);
@@ -606,7 +610,8 @@ export function MenuBar() {
 
   useEffect(() => {
     if (badgePanelOpen) setBadgePanelMounted(true);
-  }, [badgePanelOpen]);
+    if (wordsOnPhotoOpen) setWordsOnPhotoMounted(true);
+  }, [badgePanelOpen, wordsOnPhotoOpen]);
 
   useEffect(() => {
     if (colorRangeDialogOpen) setColorRangeDialogMounted(true);
@@ -1902,6 +1907,7 @@ export function MenuBar() {
           { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') }, ...transformAgainRows(actions),
           { commandId: 'editor.edit.combine-group-photos', label: 'Combine Group Photos…', opensDialog: true, onSelect: openCombineGroupPhotos },
           { label: 'Find Specks…', opensDialog: true, disabled: !canCutPixels, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked raster layer first' : undefined, onSelect: openFindSpecks },
+          { label: 'Change Words in Photo…', opensDialog: true, disabled: !hasDocument, disabledReason: !hasDocument ? noDocumentReason : undefined, onSelect: openChangeWords },
           { commandId: 'editor.edit.fill', label: 'Fill…', opensDialog: true, shortcut: SHORTCUTS.fill, disabled: !hasActiveLayer, disabledReason: hasDocument ? 'Select a layer first' : noDocumentReason, onSelect: () => openFillDialog(actions?.showToast) },
           ...menuFamily('Fill & Retouch', [
             { label: 'Content-Aware Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.contentAwareFill() },
@@ -2814,6 +2820,7 @@ export function MenuBar() {
         </SeparateSuspense>
       ) : null}
       {badgePanelOpen || badgePanelMounted ? <BadgePanel onOpenChange={useBadgePanelStore.getState().setOpen} open={badgePanelOpen && hasDocument} /> : null}
+      {wordsOnPhotoOpen || wordsOnPhotoMounted ? <WordsOnPhotoDialog onOpenChange={useWordsOnPhotoStore.getState().setOpen} open={wordsOnPhotoOpen && hasDocument} /> : null}
       {rareDialogsVisible ? (
         <SeparateSuspense>
           <EditorHandoffFallbackDialog

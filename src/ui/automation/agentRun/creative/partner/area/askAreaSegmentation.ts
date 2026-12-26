@@ -418,7 +418,10 @@ export async function refinePickedObject(options: RefinePickedObjectOptions): Pr
     });
     if (!refined || signal.aborted) return null;
     const click = mode === 'click' ? points[0] : undefined;
-    return noteAskAreaModelObject(click ? keepClickedAskAreaPart(refined, docWidth, docHeight, click).mask : refined);
+    const part = click && keepClickedAskAreaPart(refined, docWidth, docHeight, click);
+    // A thing that was marked in parts (a sofa under a throw, a bicycle behind its rider) keeps them all.
+    const inParts = part && part.dropped > 0 && keepClickedAskAreaPart(mask, docWidth, docHeight, click).dropped > 0;
+    return noteAskAreaModelObject(part && !inParts ? part.mask : refined);
   } catch {
     return null;
   }

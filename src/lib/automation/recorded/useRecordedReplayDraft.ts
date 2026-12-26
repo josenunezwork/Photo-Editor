@@ -349,7 +349,7 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
       const { look, stepId, step } = effects.shift()!;
       signal?.throwIfAborted();
       const next = await (options.effectPainter ?? (await import('./recordedEffectRender')).drawRecordedEffectV1)(drawn, step, size ?? undefined, look);
-      if (!next) throw new NotDrawn({ stepId, reason: 'needs-the-app' });
+      if (!next) throw new NotDrawn({ stepId, reason: (await import('./recordedEffectRender')).isRecordedLookMissing(step) ? 'look-missing' : 'needs-the-app' });
       drawn = next;
     }
     return drawn;
