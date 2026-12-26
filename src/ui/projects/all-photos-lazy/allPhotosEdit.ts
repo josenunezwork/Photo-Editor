@@ -21,8 +21,8 @@ import { PhotoRefused, type PhotosEdit } from '@/ui/projects/give-edit-lazy/give
 import { GIVE_EDIT_COPY } from '@/ui/projects/give-edit-lazy/giveEditCopy';
 import { ALL_PHOTOS_COPY as COPY, type AllPhotosWork } from './allPhotosCopy';
 
-/** The thing in one photo: a person's mark, 0 to 1 per pixel, or the finder's outline of cells. */
-export type ThingInPhoto = Float32Array | Uint32Array;
+/** The thing in one photo: a person's mark, 0 to 1 per pixel, or the finder's outline of cells in a photo of that size. */
+export type ThingInPhoto = Float32Array | { readonly bits: Uint32Array; readonly height: number; readonly width: number };
 
 const FINDER_EDGE = 1024;
 
@@ -51,13 +51,13 @@ function toShares(bytes: Uint8Array): Float32Array {
 /** The thing as a mark of the photo's own size. An outline is read again up close, as Ask does with a mark after a click. */
 async function markOf(document: Document, renderer: Compositor, thing: ThingInPhoto, signal: AbortSignal): Promise<Float32Array> {
   const { height, width } = document;
-  if (thing instanceof Float32Array) {
-    if (thing.length !== width * height) throw new PhotoRefused(COPY.changed);
-    return thing;
-  }
+  // Cropped or turned in another tab meanwhile, the photo holds the thing somewhere else.
+  if (thing instanceof Float32Array ? thing.length !== width * height : thing.width !== width || thing.height !== height) throw new PhotoRefused(COPY.changed);
+  if (thing instanceof Float32Array) return thing;
   const readAt = readPhoto(document, renderer, signal), read = () => renderer.captureCompositeSample({ ...document, selection: null }, FINDER_EDGE);
-  const size = { docWidth: width, docHeight: height }, sampleKey = `all-photos:${document.id}`;
-  const cells = Float32Array.from({ length: THING_PLANE * THING_PLANE }, (_, cell) => (hasCell(thing, cell) ? 1 : 0));
+  // A new key every time: the finder keeps the photo it read last, and this one may have been edited since.
+  const size = { docWidth: width, docHeight: height }, sampleKey = `all-photos:${crypto.randomUUID()}`;
+  const cells = Float32Array.from({ length: THING_PLANE * THING_PLANE }, (_, cell) => (hasCell(thing.bits, cell) ? 1 : 0));
   const enlarged = (to: { width: number; height: number }) => enlargeMask(cells, THING_PLANE, THING_PLANE, to.width, to.height);
   const close = await warmAskObjectSelector({ sampleKey, read, signal }) ? await refineAskObject({ ...size, sampleKey, mask: enlarged(document), points: [], readAt, signal }) : null;
   signal.throwIfAborted();

@@ -125,7 +125,10 @@ function AllPhotosBody({ onClose, open, project, request }: { onClose: () => voi
   const start = async () => {
     if (refusal || !actions || run) return;
     const abort = new AbortController();
-    const things = new Map(chosen.map(({ photo: { id } }) => [id, id === photoId ? mark.mask : answers.get(id)!.thing!.bits] as const));
+    const things = new Map(chosen.map(({ photo: { id } }) => {
+      const { size, thing } = answers.get(id) as FoundThing;
+      return [id, id === photoId ? mark.mask : { ...size, bits: thing.bits }] as const;
+    }));
     looking.current?.abort();
     search.current?.dispose();
     setRun({ abort, all: chosen.length, done: 0, isStopping: false });
