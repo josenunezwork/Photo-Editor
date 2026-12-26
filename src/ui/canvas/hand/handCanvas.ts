@@ -1,7 +1,7 @@
 import { readHandPlan, type HandPlan, type HandStroke } from '@/lib/hand/contract';
-import { lookAt, type HandLook } from '@/lib/hand/look';
+import { LOOK_EDGE, type HandLook } from '@/lib/hand/look';
 import type { HandPatch } from '@/lib/hand/patch';
-import { playHand, type HandPorts, type HandReport, type HandWork } from '@/lib/hand/play';
+import type { HandReport, HandWork } from '@/lib/hand/play';
 import type { HandRect } from '@/lib/hand/shape';
 import type { HandPhoto, HandPoint } from '@/lib/hand/snapPath';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
@@ -10,8 +10,9 @@ import type { Compositor } from '@/engine/Compositor';
 import type { TransientDocumentPreviewActionResult, TransientDocumentPreviewPresentation, TransientDocumentPreviewRequest } from '@/lib/shell/transientDocumentPreview';
 import { replaceLayers, type Document } from '@/model/Document';
 import { isCompositeChannelView } from '@/model/EditorValueTypes';
-import { createGroupLayer, createId, createRasterLayer } from '@/model/Layer';
+import { createGroupLayer, createId, createRasterLayer, type Layer } from '@/model/Layer';
 import { commandPublishedForWitness, useEditorStore } from '@/state/editorStore';
+import type { HandCanvasPorts } from './handCanvasPorts';
 
 /**
  * A program's strokes on the open photo. They arrive as a draft over the photo: every stroke is a small layer of its own,
@@ -26,17 +27,21 @@ export interface HandCanvasCopy {
 
 /** What the canvas lends: the photo's pixels, and a draft drawn over it. */
 export interface HandCanvasPort {
-  readonly renderer: Pick<Compositor, 'readCompositeRegionPixelsSrgb' | 'isContextLost'>;
+  readonly renderer: Pick<Compositor, 'readCompositeRegionPixelsSrgbAsync' | 'captureCompositeSampleAsync' | 'isContextLost'>;
   readonly preview: (request: TransientDocumentPreviewRequest) => TransientDocumentPreviewActionResult;
   readonly awaitDisplayed: (ownerToken: string, leaseToken: string) => Promise<boolean>;
 }
 
 export type HandAnswerOnCanvas = { readonly wrong: string } | { readonly reports: readonly HandReport[]; readonly shown: boolean };
 
+/** A draft put aside, so that an earlier and better one can come back without playing it again. */
+export interface HandCanvasDraft { readonly plan: HandPlan; readonly works: readonly HandWork[]; readonly strengths: readonly number[] }
+
 /** What a stroke needs around it: the surroundings that a repair is made from and light is compared with. */
 const AROUND_LEAST = 220;
 
-interface Shown { readonly after: Document; readonly install: () => void; readonly dispose: () => void; readonly bytes: number }
+/** One stroke as a layer. All of them stay with the renderer while the draft is there: a new strength needs no new pixels. */
+interface StrokeLayer { readonly layer: Layer; readonly patch: HandPatch; readonly index: number }
 
 /** The part of the photo that all strokes of a plan may read. */
 function placeOf(plan: HandPlan, { width, height }: { readonly width: number; readonly height: number }): HandRect {
@@ -53,11 +58,14 @@ function shifted(plan: HandPlan, dx: number, dy: number): HandPlan {
   return { ...plan, strokes: plan.strokes.map((s) => ({ ...s, path: s.path.map((p) => moved(p, dx, dy)), like: s.like.map((p) => moved(p, dx, dy)), from: s.from && moved(s.from, dx, dy) })) };
 }
 
-export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports: HandPorts, onLost: () => void) {
+export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports: HandCanvasPorts, onLost: () => void) {
   const initial = useEditorStore.getState(), { document, resourceBridge: bridge, history } = initial;
   if (!document || !bridge?.installLayerPixelsChecked) return null;
   const ownerToken = createId('hand');
-  let lease: string | null = null, staged: Shown | null = null, displayed = false, plan: HandPlan | null = null, works: readonly HandWork[] = [], strengths: number[] = [];
+  const group = createGroupLayer({ name: copy.name, width: document.width, height: document.height, collapsed: true });
+  let plan: HandPlan | null = null, works: readonly HandWork[] = [], strengths: readonly number[] = [];
+  /** The layers the renderer holds now; which showing of them is the last; and whether it is on the canvas. */
+  let held: readonly StrokeLayer[] = [], showing: object | null = null, lease: string | null = null, displayed = false;
 
   const current = () => {
     const live = useEditorStore.getState();
@@ -65,103 +73,131 @@ export function openHandCanvas(port: HandCanvasPort, copy: HandCanvasCopy, ports
       && !live.automationDocumentIsolationActive && !live.automationIsolationQuarantine && !live.studioPublicationTransitionQuarantine
       && isCompositeChannelView(live.channelView) && !port.renderer.isContextLost();
   };
-  const read = (rect: HandRect): HandPhoto | null => {
+  const read = async (of: Document, rect: HandRect, signal: AbortSignal): Promise<HandPhoto | null> => {
     try {
-      const data = port.renderer.readCompositeRegionPixelsSrgb(document, rect)?.data;
-      return data ? { width: rect.w, height: rect.h, data } : null;
+      const data = current() ? (await port.renderer.readCompositeRegionPixelsSrgbAsync(of, rect, signal))?.data : null;
+      return data && current() ? { width: rect.w, height: rect.h, data } : null;
     } catch { return null; }
   };
-
-  /** The photo with one layer for each stroke that is not switched off. */
-  function prepare(): Shown | null {
-    const group = createGroupLayer({ name: copy.name, width: document!.width, height: document!.height, collapsed: true });
-    const entries = works.flatMap(({ patch }, i) => (patch && strengths[i]! > 0 ? [{
-      patch, layer: { ...createRasterLayer({ name: copy.strokeName(plan!.strokes[i]!, i), width: patch.rect.w, height: patch.rect.h, offset: { x: patch.rect.x, y: patch.rect.y }, parentId: group.id }), opacity: strengths[i]! },
-    }] : []));
-    if (!entries.length) return null;
-    const after = { ...replaceLayers(document!, [...document!.layers, group, ...entries.map((entry) => entry.layer)], document!.activeLayerId), revision: document!.revision };
-    const dispose = (): void => { for (const { layer } of entries) useEditorStore.getState().resourceBridge?.disposeLayer(layer.id); };
-    const install = (): void => {
-      const target = useEditorStore.getState().resourceBridge, done: string[] = [];
-      try {
-        for (const { layer, patch } of entries) {
-          if (!target?.installLayerPixelsChecked?.(layer, patch.rect.w, patch.rect.h, new Uint8Array(patch.data.buffer))) throw new Error('hand-layer-refused');
-          done.push(layer.id);
-        }
-      } catch (error) { for (const id of done) target?.disposeLayer(id); throw error; }
-    };
-    return { after, install, dispose, bytes: entries.reduce((sum, { patch }) => sum + patch.data.byteLength, 0) };
+  /** A close-up of the photo, or of the draft over it. The whole of a large photo comes from the graphics card already small. */
+  async function picture(of: Document, box: HandRect | undefined, signal: AbortSignal): Promise<HandLook | null> {
+    const { width, height } = document!, x = Math.round(Math.min(width - 1, Math.max(0, box?.x ?? 0))), y = Math.round(Math.min(height - 1, Math.max(0, box?.y ?? 0)));
+    const rect = { x, y, w: Math.max(1, Math.round(Math.min(width - x, box?.w ?? width))), h: Math.max(1, Math.round(Math.min(height - y, box?.h ?? height))) };
+    if (rect.w === width && rect.h === height && Math.max(width, height) > LOOK_EDGE) {
+      const small = current() ? await port.renderer.captureCompositeSampleAsync(of, LOOK_EDGE, signal, undefined, true).catch(() => null) : null;
+      return small && current() ? { seen: { box: [0, 0, width, height], size: [small.width, small.height] }, pixels: new Uint8ClampedArray(small.data) } : null;
+    }
+    const photo = await read(of, rect, signal), look = photo && await ports.look(photo, signal);
+    return look && { ...look, seen: { ...look.seen, box: [rect.x, rect.y, rect.w, rect.h] } };
   }
 
+  const install = (entries: readonly StrokeLayer[]): void => {
+    const target = useEditorStore.getState().resourceBridge, done: string[] = [];
+    try {
+      for (const { layer, patch } of entries) {
+        if (!target?.installLayerPixelsChecked?.(layer, patch.rect.w, patch.rect.h, new Uint8Array(patch.data.buffer, patch.data.byteOffset, patch.data.byteLength))) throw new Error('hand-layer-refused');
+        done.push(layer.id);
+      }
+    } catch (error) { for (const id of done) target?.disposeLayer(id); throw error; }
+  };
+  const dispose = (entries: readonly StrokeLayer[]): void => { for (const { layer } of entries) useEditorStore.getState().resourceBridge?.disposeLayer(layer.id); };
+  const bytesOf = (entries: readonly StrokeLayer[]) => entries.reduce((sum, { patch }) => sum + patch.data.byteLength, 0);
+  /** Strokes that are switched off are left out. */
+  const inUse = () => held.filter(({ index }) => strengths[index]! > 0);
+  /** The photo with its strokes over it, each as strong as the person left it. */
+  const withStrokes = (visible = true): Document => ({
+    ...replaceLayers(document, [...document.layers, { ...group, visible }, ...inUse().map(({ layer, index }) => ({ ...layer, opacity: strengths[index]! }))], document.activeLayerId), revision: document.revision,
+  });
+
   const clear = (): void => {
-    const before = lease;
-    lease = null; staged = null; displayed = false;
+    const before = lease, gone = held;
+    showing = null; lease = null; displayed = false; held = [];
     if (before) port.preview({ kind: 'clear', ownerToken, leaseToken: before });
+    dispose(gone);
   };
 
-  async function show(): Promise<boolean> {
-    clear();
-    const next = current() ? prepare() : null;
-    if (!next || !admitPredictedDocumentByteGrowth({
-      beforeDocument: document!, predictedAfterRetainedBytes: estimateDocumentRetainedBytes(next.after), historyBytes: history.estimatedMemoryBytes, additionalCommandHistoryBytes: next.bytes,
-    }).admitted) return false;
-    try { next.install(); } catch { return false; }
+  /** Puts the strokes on the canvas, in place of how they were shown before. */
+  async function draw(visible = true): Promise<boolean> {
+    if (!held.length || !current()) return false;
+    const me = {}, before = showing;
+    showing = me;
     const shown = port.preview({
-      kind: 'show', ownerToken, sourceDocument: document!, previewDocument: next.after, affectedEffectNodeIds: [], presentation: copy.presentation,
-      onCleared: () => { next.dispose(); if (staged === next) { lease = null; staged = null; displayed = false; onLost(); } },
+      kind: 'show', ownerToken, sourceDocument: document!, previewDocument: withStrokes(visible), affectedEffectNodeIds: [], presentation: copy.presentation,
+      onCleared: () => { if (showing === me) { lease = null; clear(); onLost(); } },
     });
-    if (shown.code !== 'shown') { next.dispose(); return false; }
-    staged = next; lease = shown.leaseToken;
+    if (shown.code !== 'shown') { showing = before; return false; }
+    lease = shown.leaseToken; displayed = false;
     const seen = await port.awaitDisplayed(ownerToken, shown.leaseToken);
-    if (staged !== next) return false;
+    if (showing !== me) return false;
     if (!seen || !current()) { clear(); return false; }
     displayed = true;
     return true;
   }
 
+  async function show(): Promise<boolean> {
+    clear();
+    const next = works.flatMap(({ patch }, index): StrokeLayer[] => (patch ? [{ patch, index, layer: createRasterLayer({
+      name: copy.strokeName(plan!.strokes[index]!, index), width: patch.rect.w, height: patch.rect.h, offset: { x: patch.rect.x, y: patch.rect.y }, parentId: group.id,
+    }) }] : []));
+    if (!next.length || !current()) return false;
+    held = next;
+    const bytes = bytesOf(next);
+    if (!admitPredictedDocumentByteGrowth({
+      beforeDocument: document!, predictedAfterRetainedBytes: estimateDocumentRetainedBytes(withStrokes()), historyBytes: history.estimatedMemoryBytes, additionalCommandHistoryBytes: bytes,
+    }).admitted) { held = []; return false; }
+    try { install(next); } catch { held = []; return false; }
+    if (await draw()) return true;
+    clear();
+    return false;
+  }
+
   return {
-    /** A close-up of the photo, without the draft. */
-    look(box?: HandRect): HandLook | null {
-      const whole = { x: 0, y: 0, w: document.width, h: document.height }, x = Math.round(Math.min(whole.w - 1, Math.max(0, box?.x ?? 0))), y = Math.round(Math.min(whole.h - 1, Math.max(0, box?.y ?? 0)));
-      const rect = box ? { x, y, w: Math.max(1, Math.round(Math.min(whole.w - x, box.w))), h: Math.max(1, Math.round(Math.min(whole.h - y, box.h))) } : whole, photo = current() ? read(rect) : null;
-      if (!photo) return null;
-      const { seen, pixels } = lookAt(photo);
-      return { seen: { ...seen, box: [rect.x, rect.y, rect.w, rect.h] }, pixels };
-    },
+    /** A close-up of the photo; with `strokes` the draft is on it. */
+    look: (box?: HandRect, signal = new AbortController().signal, strokes = false) => picture(strokes && held.length ? withStrokes() : document, box, signal),
     /** Plays a plan and shows it as a draft in place of the one before. */
-    async play(input: unknown, signal?: AbortSignal): Promise<HandAnswerOnCanvas> {
+    async play(input: unknown, signal = new AbortController().signal, onStroke?: (index: number) => void): Promise<HandAnswerOnCanvas> {
       const asked = readHandPlan(input, document);
       if ('wrong' in asked) return asked;
-      const place = placeOf(asked.plan, document), photo = current() ? read(place) : null;
+      const place = placeOf(asked.plan, document), photo = await read(document, place, signal);
       if (!photo) return { wrong: 'The photo changed or cannot be read now. Look at it again.' };
-      const done = await playHand(photo, shifted(asked.plan, -place.x, -place.y), ports, { signal });
-      if (signal?.aborted || !current()) return { wrong: 'The photo changed meanwhile. Look at it again.' };
+      const done = await ports.play(photo, shifted(asked.plan, -place.x, -place.y), signal, onStroke);
+      if (signal.aborted || !current()) return { wrong: 'The photo changed meanwhile. Look at it again.' };
+      if (!done) return { wrong: 'The strokes could not be played. Send them again, or fewer at once.' };
       const back = (patch: HandPatch): HandPatch => ({ ...patch, rect: { ...patch.rect, x: patch.rect.x + place.x, y: patch.rect.y + place.y } });
       plan = asked.plan;
-      works = done.works.map(({ patch, report }) => ({ patch: patch && back(patch), report: { ...report, path: report.path.map((p) => moved(p, place.x, place.y)) } }));
+      works = done.map(({ patch, report }) => ({ patch: patch && back(patch), report: { ...report, path: report.path.map((p) => moved(p, place.x, place.y)) } }));
       strengths = works.map(() => 1);
       return { reports: works.map((work) => work.report), shown: await show() };
     },
-    /** 0 leaves a stroke out, 1 shows it in full. */
-    async strength(index: number, share: number): Promise<boolean> {
-      if (!(index in strengths)) return false;
-      strengths[index] = Math.min(1, Math.max(0, share));
+    /** Where each stroke of the draft changed the photo; null for one that did nothing. */
+    places: (): readonly (HandRect | null)[] => works.map(({ patch }) => patch?.rect ?? null),
+    capture: (): HandCanvasDraft | null => plan && { plan, works, strengths: [...strengths] },
+    async restore(draft: HandCanvasDraft): Promise<boolean> {
+      plan = draft.plan; works = draft.works; strengths = [...draft.strengths];
       return show();
     },
-    /** Writes what is shown as one step in History. */
+    /** How strong each stroke is, in the order of the plan: 0 leaves it out, 1 shows it in full. */
+    async strengths(shares: readonly number[]): Promise<boolean> {
+      strengths = works.map((_, i) => Math.min(1, Math.max(0, shares[i] ?? 1)));
+      return draw();
+    },
+    /** The photo without its strokes, for a moment; the draft stays. */
+    before: (on: boolean) => draw(!on),
+    /** Writes the strokes as one step in History, whether they are shown just now or not. */
     keep() {
-      if (!staged || !displayed || !current()) return null;
-      const step = staged;
+      const entries = inUse();
+      if (!entries.length || !displayed || !current()) return null;
+      const after = withStrokes(), put = (): void => install(entries), drop = (): void => dispose(entries);
       clear();
       try {
-        step.install();
-        const witness = current() ? useEditorStore.getState().commitCompletedDocumentResourceCommand(copy.name, document, step.after, step.install, step.dispose, undefined, step.bytes) : null;
+        put();
+        const witness = current() ? useEditorStore.getState().commitCompletedDocumentResourceCommand(copy.name, document, after, put, drop, undefined, bytesOf(entries)) : null;
         const command = witness && commandPublishedForWitness(witness);
         if (command) return command;
       } catch { /* What History holds now decides below. */ }
-      if (useEditorStore.getState().document === document) step.dispose();
+      if (useEditorStore.getState().document === document) drop();
       return null;
     },
-    release(): void { clear(); works = []; },
+    release(): void { clear(); works = []; plan = null; },
   };
 }

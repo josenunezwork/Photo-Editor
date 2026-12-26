@@ -48,6 +48,13 @@ describe('the hand feels for the exact place', () => {
     const found = snapToSpot(picture((x, y) => (Math.hypot(x - 90, y - 70) < 4 ? [60, 55, 50] : null)), { x: 96, y: 65 });
     expect(Math.hypot((found?.x ?? 0) - 90, (found?.y ?? 0) - 70)).toBeLessThan(1.5);
   });
+
+  it('finds a faint speck beside a strong edge, and takes the edge alone for none', () => {
+    const beside = (speck: number) => picture((x, y, under) => (x > 180 ? [230, 120, 40] : [under - speck * Math.exp(-((x - 162) ** 2 + (y - 100) ** 2) / 18), under, under * 0.94]));
+    expect(snapToSpot(beside(0), { x: 168, y: 100 })).toBeNull();
+    const found = snapToSpot(beside(45), { x: 168, y: 100 })!;
+    expect(Math.hypot(found.x - 162, found.y - 100)).toBeLessThan(2.5);
+  });
 });
 
 describe('the hand plays strokes', () => {
@@ -60,6 +67,16 @@ describe('the hand plays strokes', () => {
     expect(after.data.slice(0, W * 40 * 4)).toEqual(before.slice(0, W * 40 * 4));
     expect(photo.data).toEqual(before);
   });
+  it('heals a soft spot with its whole rim, also where the photo is four times the close-up', async () => {
+    const photo = picture((x, y, under) => { const v = under - 70 * Math.exp(-((x - 160) ** 2 + (y - 100) ** 2) / 128); return [v, v, v * 0.94]; });
+    const read = readHandPlan({ seen: { box: [0, 0, W, H], size: [W / 4, H / 4] }, strokes: [{ tool: 'heal', path: [[41, 24]] }] }, photo);
+    if ('wrong' in read) throw new Error(read.wrong);
+    const { photo: now } = await playHand(photo, read.plan, ports);
+    const left = Array.from({ length: 80 }, (_, i) => { let sum = 0; for (let y = 97; y < 104; y++) sum += now.data[(y * W + 120 + i) * 4]!; return Math.abs(sum / 7 - 120 - (120.5 + i) * 0.12); });
+    // The slope under it alone makes 4.
+    expect(Math.max(...left)).toBeLessThan(7);
+  });
+
   it('lightens a shadow until it matches what lies beside it', async () => {
     const inside = (x: number, y: number) => Math.min(1, Math.max(0, (44 - Math.hypot(x - 160, y - 100)) / 12 + 0.5));
     const photo = picture((x, y, under) => { const k = 0.6 ** inside(x, y); return [under * k, under * k, under * 0.94 * k]; });

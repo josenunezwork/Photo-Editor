@@ -14,6 +14,8 @@ pixels wide they place points 1 to 4 pixels off, which is near, but not on the e
   (`src/lib/hand/contract.ts`). Anything else is refused with a sentence that says what to change.
 - **The app does the fine work.** It moves the points onto the real edge or thin line beside them, plays the stroke at
   full size with the same code as the brushes, stops by itself where a place matches what lies beside it, and measures.
+- **It works beside the page.** Strokes and close-ups are made in a worker, and the photo is read without waiting for the
+  graphics card, so that a 24-megapixel photo does not stop the app while the hand works.
 - **Every stroke answers.** The report says what happened, where the stroke really ran, and what is left. A close-up of
   any place can be asked for; it carries the numbers that belong to the next points.
 - **Strokes arrive as a draft** over the photo, each one a small layer in one group. One can be weakened or left out.
