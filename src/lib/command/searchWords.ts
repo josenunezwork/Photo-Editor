@@ -67,7 +67,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['File > Export for Web'], [
     'save photo as jpg', 'save photo as jpeg', 'save photo as png', 'save image as jpg', 'save image as png', 'save to computer', 'save to my computer', 'send', 'email', 'post online', 'save for web']],
   [['File > Print'], [
-    'print', 'print photo', 'print image', 'print picture', 'print out', 'printer', 'print sheet', 'paper size', 'contact sheet', 'wallet prints', 'cut marks', 'crop marks']],
+    'print', 'print photo', 'print image', 'print picture', 'print out', 'printer', 'print sheet', 'paper size', 'contact sheet', 'wallet prints', 'cut marks', 'crop marks', 'bleed', 'full bleed', 'print bleed', 'soft proof', 'paper proof', 'print proof', 'print pdf']],
   [['Edit > Copy Adjustments', 'Edit > Paste Adjustments to Other Photos', 'Edit > Give This Edit to Project Photos'], ['copy edits', 'copy settings', 'same edit', 'apply to all', 'sync settings', 'sync edits', 'edit all photos', 'same look on all']],
   [['Edit > Undo'], ['undo last', 'undo that', 'take back', 'oops', 'step back', 'undo mistake']],
   [['File > Revert to Saved', 'Window > Go to History Panel', 'View > Show Before and After'], ['reset photo', 'reset image', 'reset picture', 'undo everything', 'undo all', 'remove all edits', 'back to original', 'go back to original', 'restore photo', 'restore original', 'reset', 'revert']],
@@ -210,8 +210,6 @@ export const NO_COMMAND_FOR: ReadonlyArray<{ readonly says: string; readonly nea
   { says: 'Photos are renamed together in their project:', nearest: ['Window > Project Hub'], words: ['batch rename', 'rename photos'], anywhere: true },
   absent('panorama maker', 'panorama', 'File > New Collage from Photos', 'File > Place as Layer'),
   absent('Pantone library', 'pantone', 'Window > Go to Color Panel', 'File > Brand Kits'),
-  absent('soft proof', 'soft proof', 'File > Print', 'File > Document Info'),
-  absent('bleed', 'bleed', 'Image > Canvas Size', 'File > Print'),
   absent('3D', '3d|3d text', 'Filter > Emboss', 'Layer Effects Presets > Apply Embossed FX'),
   absent('measuring tool', 'measure', 'View > Show Rulers', 'File > Document Info'),
   absent('sparkle effect', 'sparkle', 'Filter > Glow', 'Filter > Lens Flare'),

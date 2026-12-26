@@ -856,7 +856,11 @@ export function MenuBar() {
   }, []);
   // Words still being typed on the photo go into the file, as they do with Save.
   const applyTypedWords = useCallback((): boolean => actions?.finishInlineText?.() !== false, [actions]);
-  const { openPrintDialog, printDialog } = usePrintDialog(applyTypedWords);
+  const readOpenPrintProjectLink = useCallback(() => {
+    const currentDocument = useEditorStore.getState().document;
+    return currentDocument ? getProjectDocumentLink(currentDocument.id) : undefined;
+  }, []);
+  const { openPrintDialog, printDialog } = usePrintDialog(applyTypedWords, readOpenPrintProjectLink);
   const openExportDialog = useCallback(() => {
     if (!applyTypedWords()) return;
     const currentDocument = useEditorStore.getState().document;

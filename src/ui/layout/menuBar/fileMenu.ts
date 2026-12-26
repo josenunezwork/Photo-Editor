@@ -15,6 +15,7 @@ import { START_SECTION_COPY } from '@/ui/hub/startSectionCopy';
 import { MENU_ROW_NAMES } from '@/ui/layout/menuBar/photoFrameCopy';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import { closeAllPhotos } from '@/ui/layout/stepPhoto';
+import { hasPrintableProjectPhotos } from '@/ui/layout/menuBar/usePrintDialog';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { IMAGE_SIZE_PACK_ENTRY } from '@/ui/projects/imageSizePackCopy';
@@ -146,7 +147,7 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
         sideEffect: 'external',
         opensDialog: true,
         shortcut: SHORTCUTS.print,
-        disabled: !hasDocument,
+        disabled: !hasDocument && !(hubOpen && hasPrintableProjectPhotos()),
         onSelect: openPrintDialog,
       },
       { label: '-' },

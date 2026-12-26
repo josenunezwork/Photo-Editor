@@ -8,7 +8,7 @@ website, a shop, a print or a friend. You usually do both.
 | To go on working later | Save, ⌘S |
 | A finished picture | **File ▸ Export Image…** (⇧⌘E), or click the small photo at the top right |
 | The same export again, without the window | **File ▸ Quick Export** (⇧⌘') |
-| Paper from your own printer | **File ▸ Print…** (⌘P) — pick the paper size, fill, fit or exact centimetres or inches, copies on one sheet, and cut marks |
+| Paper from your own printer or a print shop | **File ▸ Print…** (⌘P) — pick exact photo, paper, square or frame sizes, move the crop on the sheet, pack copies or chosen project photos onto the fewest sheets, print contact sheets with names, preview glossy, matt or plain paper with optional print-only shadow lift, or save a PDF with 3 mm mirrored bleed and crop marks |
 | The picture in another program right now | ⌘C, or drag that small photo out of the window |
 | Layers for Photoshop, GIMP or a drawing program | **File ▸ Export Layered File** |
 
