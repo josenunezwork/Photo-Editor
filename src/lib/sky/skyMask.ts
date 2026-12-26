@@ -18,10 +18,12 @@ import {
   ramp,
   rgbToOklab,
 } from './skyGuidedFilter';
+import { skyBehind } from './skyBehind';
 import { readSkyEdge, shareOfSky } from './skyEdge';
 import { addSkyGaps } from './skyGaps';
 import { placeHorizon } from './skyHorizon';
 import { findHorizon, joinClouds } from './skyline';
+import { followPersonBorder } from './skyPerson';
 
 export interface SkyPreprocessGrid {
   readonly resizedWidth: number;
@@ -53,6 +55,8 @@ export interface SkyMaskResult {
   readonly alpha8: Uint8Array;
   /** Mean sRGB color (0..255) of the detected sky. */
   readonly skyMeanRgb: readonly [number, number, number];
+  /** The same for the strip above the horizon, where the sky is brightest by day. */
+  readonly horizonMeanRgb: readonly [number, number, number];
   /** Fraction of total pixels covered by the sky (0..1). */
   readonly coverage: number;
   /** Normalized median horizon row (0..1, 0 = top, 1 = bottom). */
@@ -105,12 +109,22 @@ function noSkyResult(width: number, height: number, reason: string): SkyMaskResu
     hasSky: false,
     alpha8: new Uint8Array(width * height),
     skyMeanRgb: [0, 0, 0],
+    horizonMeanRgb: [0, 0, 0],
     coverage: 0,
     horizonY: 0,
     skyTopY: 0,
     horizonProfile: new Float32Array(PROFILE_SAMPLES),
     reason,
   };
+}
+
+function toRgb255(r: number, g: number, b: number): readonly [number, number, number] {
+  return [Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)];
+}
+
+/** How much a height belongs to the strip above the horizon: nothing in the upper sky, all of it at the horizon. */
+export function nearHorizon(y: number, top: number, bottom: number): number {
+  return ramp(0.42, 1, (y - top) / Math.max(0.08, bottom - top));
 }
 
 /** How the light runs inside the sky, away from its border: brighter or bluer from top to bottom, and in what direction it changes most. */
@@ -292,7 +306,7 @@ export function computeSkyMask(
     if (L >= 0.75 && g >= r * 0.72 && b >= r * 0.45 && chroma <= 0.14) {
       return 'warm';
     }
-    // Smooth low-gradient golden-hour / sunset sky (including photos already graded with Sky — Golden).
+    // Smooth low-gradient golden-hour / sunset sky (including photos that already have the Golden sky).
     if (L >= 0.58 && r > g && g > b && chroma <= 0.18 && localTex[idx]! <= 0.016 && grad[idx]! <= 0.042) {
       return 'warm';
     }
@@ -870,6 +884,20 @@ export function computeSkyMask(
       horizonProfile[i] = acc / (x1 - x0 + 1);
     }
   }
+  let nearR = 0;
+  let nearG = 0;
+  let nearB = 0;
+  let nearSum = 0;
+  for (let i = 0; i < n; i += 1) {
+    if (!skyWork[i]) continue;
+    const x = i % w;
+    const y = (i - x) / w;
+    const share = nearHorizon(y / h, skyMinY / h, horizonProfile[Math.floor((x * PROFILE_SAMPLES) / w)]!);
+    nearR += wr[i]! * share;
+    nearG += wg[i]! * share;
+    nearB += wb[i]! * share;
+    nearSum += share;
+  }
 
   // ── 8. Full-RGB Fast Guided Filter Alpha Matting at High Resolution ────────
   const initAlphaWork = new Float32Array(n);
@@ -909,6 +937,16 @@ export function computeSkyMask(
     }
   }
 
+  // Near a person the border follows the photo's own edge, and the model only says which side is which.
+  const solidPerson = solidPersonConf ? bilinearUpsample(solidPersonConf, w, h, gw, gh) : null;
+  const person = solidPerson && options.preprocess
+    ? followPersonBorder({
+      r: gr, g: gg, b: gb, inside: snapped, lowestRow, w: gw, h: gh,
+      solid: solidPerson, hair: hairConf ? bilinearUpsample(hairConf, w, h, gw, gh) : new Float32Array(gn),
+      step: gw / options.preprocess.resizedWidth,
+    })
+    : null;
+
   const snapScale = Math.max(0.45, 1 - strictDelta * 0.42);
   const snapSteps = isNightSky
     ? (strictness >= 0.70 ? 0 : 1)
@@ -931,7 +969,6 @@ export function computeSkyMask(
       }
     }
   }
-  const snapSolidPerson = solidPersonConf ? bilinearUpsample(solidPersonConf, w, h, gw, gh) : null;
   for (let iter = 0; iter < snapSteps && frontier.length > 0; iter += 1) {
     const nextFrontier: number[] = [];
     for (let fi = 0; fi < frontier.length; fi += 1) {
@@ -953,7 +990,7 @@ export function computeSkyMask(
       ];
       for (const nb of neighbors) {
         if (nb < 0 || snapped[nb]) continue;
-        if (snapSolidPerson && snapSolidPerson[nb]! >= 0.50) continue;
+        if (person?.near[nb]) continue;
         const nr = gr[nb]!;
         const ng = gg[nb]!;
         const nbVal = gb[nb]!;
@@ -970,10 +1007,12 @@ export function computeSkyMask(
     }
     frontier = nextFrontier;
   }
-  if (!isNightSky) {
+  const behind = isNightSky ? null : skyBehind({ r: gr, g: gg, b: gb, inside: snapped, w: gw, h: gh });
+  if (behind) {
     addSkyGaps({
-      r: gr, g: gg, b: gb, inside: snapped, lowestRow, w: gw, h: gh, strictDelta,
-      isPerson: (i) => snapSolidPerson !== null && snapSolidPerson[i]! >= 0.50,
+      r: gr, g: gg, b: gb, inside: snapped, behind, lowestRow, w: gw, h: gh, strictDelta,
+      // Between curls the sky may show, in a face or a shirt it does not.
+      isPerson: (i) => person?.inside[i] === 1 && solidPerson![i]! >= 0.5,
     });
   }
 
@@ -989,6 +1028,8 @@ export function computeSkyMask(
   const gDistIn = distanceFromMask(invSnapped, gw, gh, guideBand);
   const edgeWeightGuide = new Float32Array(gn);
   for (let i = 0; i < gn; i += 1) {
+    // Skin and clothes end where their border is, hair does not.
+    if (person?.near[i] && !person.nearHair[i]) continue;
     const d = snapped[i] ? gDistIn[i]! : gDistOut[i]!;
     if (d <= guideBand) {
       const t = d / guideBand;
@@ -1027,7 +1068,7 @@ export function computeSkyMask(
     const ew = edgeWeightGuide[i]!;
     const base = initGuide[i]!;
     if (ew <= 0.001) {
-      alphaGuide[i] = base >= 0.5 ? 1 : 0;
+      alphaGuide[i] = base;
     } else {
       let guided = c2.aR[i]! * gr[i]! + c2.aG[i]! * gg[i]! + c2.aB[i]! * gb[i]! + c2.b[i]! + strictBias;
       if (guided < 0) guided = 0;
@@ -1042,7 +1083,7 @@ export function computeSkyMask(
     alphaGuide,
     smoothLab: guideSmoothed.smoothLab,
     gradPer1Pct: guideSmoothed.gradPer1Pct,
-    measured: horizon ? horizon.free : null,
+    isKnown: (i) => Boolean(person?.near[i]) || Boolean(horizon && horizon.free[i]! > 0.5),
     w: gw,
     h: gh,
   });
@@ -1056,7 +1097,12 @@ export function computeSkyMask(
         h: gh,
       })
     : null;
-  const edge = isNightSky ? null : readSkyEdge({ r: gr, g: gg, b: gb, inside: snapped, lowestRow, w: gw, h: gh, strictDelta });
+  const inPerson = person
+    ? Float32Array.from(distanceFromMask(person.inside.map((v, i) => (v && !snapped[i] ? 0 : 1)), gw, gh, 5))
+    : null;
+  const edge = behind
+    ? readSkyEdge({ r: gr, g: gg, b: gb, inside: snapped, behind, person, inPerson, lowestRow, w: gw, h: gh, strictDelta })
+    : null;
 
   checkAbort(options.signal);
   report(0.88);
@@ -1064,7 +1110,7 @@ export function computeSkyMask(
   // Evaluate final linear model (aR*R + aG*G + aB*B + b) directly on FULL-RESOLUTION pixels!
   const alpha8 = new Uint8Array(width * height);
 
-  // Precompute bilinear lookup tables from full-res -> guide grid & working grid.
+  // Precompute bilinear lookup tables from full-res -> guide grid.
   const gx0 = new Int32Array(width);
   const gx1 = new Int32Array(width);
   const gwx = new Float32Array(width);
@@ -1074,17 +1120,6 @@ export function computeSkyMask(
     gx0[x] = ix;
     gx1[x] = Math.min(gw - 1, ix + 1);
     gwx[x] = fx - ix;
-  }
-
-  const wx0 = new Int32Array(width);
-  const wx1 = new Int32Array(width);
-  const wwx = new Float32Array(width);
-  for (let x = 0; x < width; x += 1) {
-    const fx = Math.max(0, Math.min(w - 1, ((x + 0.5) * w) / width - 0.5));
-    const ix = Math.floor(fx);
-    wx0[x] = ix;
-    wx1[x] = Math.min(w - 1, ix + 1);
-    wwx[x] = fx - ix;
   }
 
   const sampleBilinear = (arr: Float32Array, r0: number, r1Row: number, xA: number, xB: number, tx: number, ty: number): number => {
@@ -1103,13 +1138,6 @@ export function computeSkyMask(
     const gr0 = igy0 * gw;
     const gr1 = igy1 * gw;
 
-    const fwy = Math.max(0, Math.min(h - 1, ((y + 0.5) * h) / height - 0.5));
-    const iwy0 = Math.floor(fwy);
-    const iwy1 = Math.min(h - 1, iwy0 + 1);
-    const wty = fwy - iwy0;
-    const wr0 = iwy0 * w;
-    const wr1 = iwy1 * w;
-
     const dstRow = y * width;
     for (let x = 0; x < width; x += 1) {
       const ixA = gx0[x]!;
@@ -1120,7 +1148,7 @@ export function computeSkyMask(
 
       let alpha: number;
       if (ew <= 0.001) {
-        alpha = base >= 0.5 ? 1 : 0;
+        alpha = base;
       } else {
         const idx = dstRow + x;
         const px = idx * 4;
@@ -1155,6 +1183,9 @@ export function computeSkyMask(
         }
       }
 
+      // A shirt can be as white as the sky: there the border of the person decides.
+      if (inPerson) alpha *= Math.max(0, 1 - sampleBilinear(inPerson, gr0, gr1, ixA, ixB, gtx, gty));
+
       // Where the sky and what stands in front of it differ enough, the color of the pixel itself decides.
       const trust = edge ? sampleBilinear(edge.trust, gr0, gr1, ixA, ixB, gtx, gty) : 0;
       if (edge && trust > 0.001) {
@@ -1165,7 +1196,7 @@ export function computeSkyMask(
           rgba[px]! / 255, rgba[px + 1]! / 255, rgba[px + 2]! / 255,
           at(edge.sky[0]), at(edge.sky[1]), at(edge.sky[2]),
           at(edge.front[0]), at(edge.front[1]), at(edge.front[2]),
-          at(edge.spread), at(edge.side), strictDelta,
+          at(edge.spread), at(edge.side), at(edge.tree), strictDelta,
         ));
         alpha = alpha * (1 - trust) + share * trust;
       }
@@ -1183,12 +1214,6 @@ export function computeSkyMask(
         alpha *= sampleBilinear(lampFadeGuide, gr0, gr1, ixA, ixB, gtx, gty);
       }
 
-      // Hard protection against solid person body/shirt pixels leaking into the edge band.
-      if (solidPersonConf && alpha > 0) {
-        const sp = sampleBilinear(solidPersonConf, wr0, wr1, wx0[x]!, wx1[x]!, wwx[x]!, wty);
-        if (sp >= 0.65) alpha *= Math.max(0, 1 - (sp - 0.65) / 0.2);
-      }
-
       const v = Math.round(alpha * 255);
       alpha8[dstRow + x] = v;
       finalSum += v;
@@ -1204,66 +1229,11 @@ export function computeSkyMask(
   return {
     hasSky: true,
     alpha8,
-    skyMeanRgb: [Math.round(meanR * 255), Math.round(meanG * 255), Math.round(meanB * 255)],
+    skyMeanRgb: toRgb255(meanR, meanG, meanB),
+    horizonMeanRgb: nearSum > 0 ? toRgb255(nearR / nearSum, nearG / nearSum, nearB / nearSum) : toRgb255(meanR, meanG, meanB),
     coverage: finalCoverage,
     horizonY: medianBotY / h,
     skyTopY: skyMinY / h,
     horizonProfile,
   };
-}
-
-export interface SkyMoodMasks8 {
-  readonly sky: Uint8Array;
-  readonly horizon: Uint8Array;
-  readonly land: Uint8Array;
-}
-
-/**
- * Pure, worker-safe builder for the three companion 8-bit masks from a detected sky mask:
- *  - sky: the clean, fringe-free sky alpha matte
- *  - horizon: sky matte modulated by a smooth skyline-hugging vertical gradient
- *  - land: exact complement (255 - sky) so sky + land sum to 1 with zero seam
- */
-export function buildSkyMoodMasks8(
-  sky: SkyMaskResult,
-  width: number,
-  height: number,
-): SkyMoodMasks8 {
-  const n = width * height;
-  const sky8 = sky.alpha8;
-  const horizon8 = new Uint8Array(n);
-  const land8 = new Uint8Array(n);
-
-  const profile = sky.horizonProfile;
-  const profLen = profile.length;
-  const topY = sky.skyTopY;
-
-  const colSpan = new Float32Array(width);
-  for (let x = 0; x < width; x += 1) {
-    const pIdx = Math.min(profLen - 1, Math.floor(((x + 0.5) * profLen) / width));
-    const hY = profLen > 0 ? Math.max(topY + 0.08, profile[pIdx]!) : Math.max(topY + 0.08, sky.horizonY);
-    colSpan[x] = Math.max(0.08, hY - topY);
-  }
-
-  for (let y = 0; y < height; y += 1) {
-    const yn = (y + 0.5) / height;
-    const row = y * width;
-    for (let x = 0; x < width; x += 1) {
-      const idx = row + x;
-      const sa = sky8[idx]!;
-      land8[idx] = 255 - sa;
-      if (sa === 0) continue;
-      // u = 0 near zenith, 1 at the column's true horizon envelope.
-      const rawU = (yn - topY) / colSpan[x]!;
-      const u = rawU < 0 ? 0 : rawU > 1 ? 1 : rawU;
-      // Concentrated in the lower 58% of the sky so zenith stays deep twilight and
-      // horizon glow hugs the real skyline softly without washing the upper sky.
-      const rawT = (u - 0.42) / 0.58;
-      const t = rawT < 0 ? 0 : rawT > 1 ? 1 : rawT;
-      const w = t * t * (3 - 2 * t);
-      horizon8[idx] = Math.round(sa * w);
-    }
-  }
-
-  return { sky: sky8, horizon: horizon8, land: land8 };
 }

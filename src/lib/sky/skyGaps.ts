@@ -11,6 +11,8 @@ interface GapInput {
   readonly b: Float32Array;
   /** 1 where the sky was found. The gaps are added here. */
   readonly inside: Uint8Array;
+  /** 1 where the sky goes on behind what stands in front (`skyBehind`). */
+  readonly behind: Uint8Array;
   /** The last row of each column that can be sky. */
   readonly lowestRow: Int32Array;
   readonly w: number;
@@ -20,7 +22,7 @@ interface GapInput {
   readonly isPerson: (i: number) => boolean;
 }
 
-export function addSkyGaps({ r, g, b, inside, lowestRow, w, h, strictDelta, isPerson }: GapInput): void {
+export function addSkyGaps({ r, g, b, inside, behind, lowestRow, w, h, strictDelta, isPerson }: GapInput): void {
   const n = w * h;
   const light = (i: number): number => 0.3 * r[i]! + 0.59 * g[i]! + 0.11 * b[i]!;
   const most = 0.2 * (1 - 0.4 * strictDelta);
@@ -59,9 +61,9 @@ export function addSkyGaps({ r, g, b, inside, lowestRow, w, h, strictDelta, isPe
           continue;
         }
         // The pixel right at the gap is mixed, the one behind it is a leaf.
-        const behind = beside(next, side);
-        if (behind < 0 || isLikeSky(behind, sky)) continue;
-        ringSum += light(behind);
+        const leaf = beside(next, side);
+        if (leaf < 0 || isLikeSky(leaf, sky)) continue;
+        ringSum += light(leaf);
         ring += 1;
       }
       if (gap.length > n * 0.012) return null;
@@ -85,7 +87,7 @@ export function addSkyGaps({ r, g, b, inside, lowestRow, w, h, strictDelta, isPe
     const i = search[k]!, rest = further[i]! - 1, sky = nearest[i]!;
     for (let side = 0; side < 4; side += 1) {
       const next = beside(i, side);
-      if (next < 0 || further[next]! >= rest || next >= (lowestRow[next % w]! + 1) * w) continue;
+      if (next < 0 || further[next]! >= rest || !behind[next] || next >= (lowestRow[next % w]! + 1) * w) continue;
       const gap = !inside[next] && !seen[next] && isLikeSky(next, sky) ? gapAround(next, sky) : null;
       if (gap) for (const pixel of gap) { inside[pixel] = 1; add(pixel, reach, sky); }
       else if (light(next) < Math.max(0.46, light(sky) - 0.18)) add(next, rest, sky);

@@ -1,11 +1,11 @@
-import { SkyMaskCancelledError } from '@/lib/sky/skyMask';
-import { computeSkyMaskAsync, type SkyMaskAsyncOptions, type SkyMaskAsyncResult } from '@/lib/sky/skyMaskWorkerClient';
+import { SkyMaskCancelledError, type SkyMaskOptions, type SkyMaskResult } from '@/lib/sky/skyMask';
+import { computeSkyMaskAsync } from '@/lib/sky/skyMaskWorkerClient';
 import type { LocalSegmentationRuntime } from '@/ui/canvas/segmentation-lazy/localSegmentationRuntime';
 
 /** The sky of a photo, with the people in front of it left out. */
 export async function findSky(
-  pixels: Uint8Array | Uint8ClampedArray, width: number, height: number, options: SkyMaskAsyncOptions,
-): Promise<SkyMaskAsyncResult> {
+  pixels: Uint8Array | Uint8ClampedArray, width: number, height: number, options: SkyMaskOptions,
+): Promise<SkyMaskResult> {
   let people: LocalSegmentationRuntime | null = null;
   try {
     const module = await import('@/ui/canvas/segmentation-lazy/localSegmentationRuntime');

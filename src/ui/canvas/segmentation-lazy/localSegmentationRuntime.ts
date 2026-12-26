@@ -13,8 +13,8 @@ import {
   type LocalSegmentationSelectionCandidateKind,
   type LocalSegmentationSourceBinding,
 } from '@/lib/automation/spatial/localSegmentation';
-import { SkyMaskCancelledError } from '@/lib/sky/skyMask';
-import { computeSkyMaskAsync, type SkyMaskAsyncOptions, type SkyMaskAsyncResult } from '@/lib/sky/skyMaskWorkerClient';
+import { SkyMaskCancelledError, type SkyMaskOptions, type SkyMaskResult } from '@/lib/sky/skyMask';
+import { computeSkyMaskAsync } from '@/lib/sky/skyMaskWorkerClient';
 import { deriveFaceConfidenceGridFromLogitsV1, type FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import { loadWasmOnce } from './createLiteRtWorker';
 
@@ -174,7 +174,7 @@ export class LocalSegmentationRuntime {
   }
 
   /** The sky of a photo. The model says where people are, so that a pale shirt is not taken for sky. */
-  async findSky(rgba: Uint8Array, width: number, height: number, options: SkyMaskAsyncOptions): Promise<SkyMaskAsyncResult> {
+  async findSky(rgba: Uint8Array, width: number, height: number, options: SkyMaskOptions): Promise<SkyMaskResult> {
     return this.withLogits({ binding: { width, height }, rgba, signal: options.signal }, (logits, preprocess) => (
       computeSkyMaskAsync(rgba, width, height, { ...options, ...skyPersonPriorsFromLogits(logits), preprocess })
     ));

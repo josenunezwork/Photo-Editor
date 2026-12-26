@@ -1,45 +1,38 @@
 /**
- * Photographic sky mood and ambient land-light layer stacks.
- *
- * Builds non-destructive, editable adjustment layers with real sky / horizon /
- * land masks inside a single pass-through group — preserving real clouds and
- * adapting naturally to the photo's existing sky brightness and warmth.
+ * The moods of a sky: one adjustment layer for the sky and one for the land, each with its mask, in one group.
+ * The photo's own clouds stay, and every value can be changed later.
  */
-import { createNewAdjustmentNode, defaultCurveMap } from '@/engine/ops/registry';
+import { createNewAdjustmentNode, defaultLevelsMap } from '@/engine/ops/registry';
+import { srgbLuma709, srgbToLinear } from '@/lib/color/color';
 import {
   admitPredictedDocumentByteGrowth,
   type AdmissionHistoryStacks,
   type DocumentByteAdmissionVerdict,
 } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
-import type { AdjustmentNode, CurveControlPoint } from '@/model/AdjustmentNode';
+import { unitRectMap } from '@/model/AdjustmentArea';
+import type { AdjustmentNode, AdjustmentOpType } from '@/model/AdjustmentNode';
+import { adjustmentAreaFor, rememberAdjustmentArea, type AdjustmentArea } from '@/model/adjustmentAreaRecords';
 import { replaceLayers, type Document } from '@/model/Document';
 import { createAdjustmentLayer, createGroupLayer, createId, type Layer } from '@/model/Layer';
+import { createSavedSelection } from '@/model/SavedSelection';
+import { createSelectionFromNormalizedMask } from '@/model/Selection';
 
-import { buildSkyMoodMasks8, type SkyMaskResult, type SkyMoodMasks8 } from './skyMask';
-
-export { buildSkyMoodMasks8, type SkyMoodMasks8 };
+import { nearHorizon, type SkyMaskResult } from './skyMask';
 
 export type SkyMoodId = 'clear' | 'soft' | 'golden' | 'evening' | 'dramatic';
 
-export interface SkyMoodOption {
-  readonly id: SkyMoodId;
-  readonly label: string;
-  readonly hint: string;
-}
-
-export const SKY_MOOD_OPTIONS: readonly SkyMoodOption[] = [
-  { id: 'clear', label: 'Clear', hint: 'Crisp blue, bright clouds' },
-  { id: 'soft', label: 'Soft', hint: 'Gentle light, calm contrast' },
-  { id: 'golden', label: 'Golden', hint: 'Warm late-afternoon sun' },
-  { id: 'evening', label: 'Evening', hint: 'Cool twilight, warm horizon' },
-  { id: 'dramatic', label: 'Dramatic', hint: 'Deep clouds, moody tone' },
+export const SKY_MOOD_OPTIONS: ReadonlyArray<{ readonly id: SkyMoodId; readonly label: string }> = [
+  { id: 'clear', label: 'Clear' },
+  { id: 'soft', label: 'Soft' },
+  { id: 'golden', label: 'Golden' },
+  { id: 'evening', label: 'Evening' },
+  { id: 'dramatic', label: 'Dramatic' },
 ];
 
 export interface SkyMoodLayerIds {
   readonly groupId: string;
-  readonly skyToneLayerId: string;
-  readonly horizonLayerId: string;
+  readonly skyLayerId: string;
   readonly landLayerId: string;
 }
 
@@ -53,8 +46,7 @@ export interface SkyMoodMaskPayload {
 export interface SkyMoodPlan {
   readonly after: Document;
   readonly groupId: string;
-  readonly skyToneLayerId: string;
-  readonly layerIds: readonly string[];
+  readonly skyLayerId: string;
   readonly affectedEffectNodeIds: readonly string[];
   readonly masks: readonly SkyMoodMaskPayload[];
   readonly historyLabel: string;
@@ -67,10 +59,14 @@ function clamp(v: number, min: number, max: number): number {
 export function createSkyMoodLayerIds(prefix = 'sky'): SkyMoodLayerIds {
   return {
     groupId: createId(`${prefix}-group`),
-    skyToneLayerId: createId(`${prefix}-tone`),
-    horizonLayerId: createId(`${prefix}-horizon`),
+    skyLayerId: createId(`${prefix}-tone`),
     landLayerId: createId(`${prefix}-land`),
   };
+}
+
+/** Everything that is not sky, so that sky and land together cover each pixel exactly once. */
+export function landMask8(sky: Uint8Array): Uint8Array {
+  return sky.map((v) => 255 - v);
 }
 
 /** Converts an 8-bit top-down mask (0..255) to normalized Float32Array (0..1) for `uploadMaskTopDown`. */
@@ -96,430 +92,211 @@ export function alpha8ToBottomUpFloatMask(alpha8: Uint8Array, width: number, hei
   return out;
 }
 
-function makeExposure(exposure: number, blackLevel = 0): AdjustmentNode {
-  const node = createNewAdjustmentNode('exposure');
-  node.params.exposure = clamp(exposure, -8, 8);
-  node.params.blackLevel = clamp(blackLevel, -0.25, 0.95);
+/** The colors of the dark, the middle and the bright tones. */
+type Tones = readonly [dark: string, middle: string, bright: string];
+
+interface SkyLook {
+  /** How bright the sky and the strip above the horizon are on average, 0 to 1. */
+  readonly light: Readonly<{ sky: number; horizon: number }>;
+  /** How much of the way there is contrast, which makes the clouds stand out. The rest is exposure. */
+  readonly contrast: number;
+  readonly sky: Tones;
+  readonly horizon: Tones;
+  /** How much of these colors the sky takes on at full strength. The rest is its own. */
+  readonly amount: number;
+  /** How much of a warm cast goes first. At 0 a sky that is golden already keeps its gold. */
+  readonly coolFirst: number;
+  readonly land: Readonly<{ stops: number; temperature: number; saturation: number }>;
+}
+
+/**
+ * A sky's color goes with its light: the open blue is darker than a cloud. So each look names the colors of the dark,
+ * the middle and the bright tones, and the photo's own clouds decide where they go.
+ */
+const LOOKS: Readonly<Record<SkyMoodId, SkyLook>> = {
+  clear: {
+    light: { sky: 0.7, horizon: 0.86 },
+    contrast: 0.5,
+    sky: ['#061634', '#4e86c4', '#fdfeff'],
+    horizon: ['#142842', '#749cc2', '#fdfefc'],
+    amount: 0.8,
+    coolFirst: 1,
+    land: { stops: 0.15, temperature: -0.05, saturation: 0.1 },
+  },
+  soft: {
+    light: { sky: 0.84, horizon: 0.9 },
+    contrast: 0.3,
+    sky: ['#282e38', '#808e9e', '#fcfaf6'],
+    horizon: ['#3c3430', '#96908a', '#fefaf3'],
+    amount: 0.6,
+    coolFirst: 0.7,
+    land: { stops: 0.1, temperature: 0, saturation: -0.12 },
+  },
+  golden: {
+    light: { sky: 0.72, horizon: 0.78 },
+    contrast: 0.5,
+    sky: ['#18202e', '#768a9e', '#ffeccc'],
+    horizon: ['#42200c', '#d0863c', '#ffe8b4'],
+    amount: 0.8,
+    coolFirst: 0,
+    land: { stops: -0.25, temperature: 0.4, saturation: 0 },
+  },
+  evening: {
+    light: { sky: 0.5, horizon: 0.64 },
+    contrast: 0.5,
+    sky: ['#081022', '#627ea2', '#d8d0cc'],
+    horizon: ['#281812', '#b48264', '#ffe2bc'],
+    amount: 0.8,
+    coolFirst: 0.8,
+    land: { stops: -1.6, temperature: -0.15, saturation: -0.1 },
+  },
+  dramatic: {
+    light: { sky: 0.46, horizon: 0.64 },
+    contrast: 0.8,
+    sky: ['#080a0e', '#6e7984', '#e8ebec'],
+    horizon: ['#181c20', '#80878c', '#fafaf6'],
+    amount: 0.85,
+    coolFirst: 1,
+    land: { stops: -0.9, temperature: -0.12, saturation: -0.3 },
+  },
+};
+
+/** Fine enough that its steps stay below one tone, small enough to cost nothing. */
+const HORIZON_AREA_SIDE = 512;
+const horizonAreas = new WeakMap<SkyMaskResult, AdjustmentArea | undefined>();
+
+/** The strip above the horizon, for the adjustments of the Sky layer that light only that. Its mask does the rest. */
+function horizonArea(sky: SkyMaskResult): AdjustmentArea | undefined {
+  if (horizonAreas.has(sky)) return horizonAreas.get(sky);
+  const side = HORIZON_AREA_SIDE;
+  const share = new Float32Array(side * side);
+  for (let x = 0; x < side; x += 1) {
+    const at = Math.max(0, Math.min(sky.horizonProfile.length - 1, ((x + 0.5) / side) * sky.horizonProfile.length - 0.5));
+    const left = sky.horizonProfile[Math.floor(at)]!;
+    const bottom = left + (sky.horizonProfile[Math.ceil(at)]! - left) * (at % 1);
+    for (let y = 0; y < side; y += 1) share[y * side + x] = nearHorizon((y + 0.5) / side, sky.skyTopY, bottom);
+  }
+  const selection = createSelectionFromNormalizedMask(side, side, share);
+  const record = createSavedSelection({ id: `area-${crypto.randomUUID()}`, name: 'Area', selection });
+  const area = record ? adjustmentAreaFor(rememberAdjustmentArea(record), unitRectMap(0, 0, side, side)) : undefined;
+  horizonAreas.set(sky, area);
+  return area;
+}
+
+function makeNode(type: AdjustmentOpType, params: AdjustmentNode['params']): AdjustmentNode {
+  const node = createNewAdjustmentNode(type);
+  Object.assign(node.params, params);
   return node;
 }
 
-function makeColorBalance(
-  cyanRed: readonly [number, number, number],
-  magentaGreen: readonly [number, number, number],
-  yellowBlue: readonly [number, number, number],
-  preserveLuminosity = true,
-): AdjustmentNode {
-  const node = createNewAdjustmentNode('color-balance');
-  node.params.cyanRed = cyanRed.map((v) => clamp(v, -1, 1));
-  node.params.magentaGreen = magentaGreen.map((v) => clamp(v, -1, 1));
-  node.params.yellowBlue = yellowBlue.map((v) => clamp(v, -1, 1));
-  node.params.preserveLuminosity = preserveLuminosity;
-  return node;
-}
+const exposure = (stops: number) => makeNode('exposure', { exposure: clamp(stops, -8, 8) });
+const whiteBalance = (temperature: number, tint = 0) =>
+  makeNode('color-temperature', { temperature: clamp(temperature, -1, 1), tint: clamp(tint, -1, 1) });
+const toneColors = ([shadow, midtone, highlight]: Tones, amount: number) => makeNode('tritone', { shadow, midtone, highlight, amount });
 
-function makeColorTemperature(temperature: number, tint = 0): AdjustmentNode {
-  const node = createNewAdjustmentNode('color-temperature');
-  node.params.temperature = clamp(temperature, -1, 1);
-  node.params.tint = clamp(tint, -1, 1);
-  return node;
-}
-
-function makeSplitToning(shadowColor: string, highlightColor: string, balance: number, amount: number): AdjustmentNode {
-  const node = createNewAdjustmentNode('split-toning');
-  node.params.shadowColor = shadowColor;
-  node.params.highlightColor = highlightColor;
-  node.params.balance = clamp(balance, -1, 1);
-  node.params.amount = clamp(amount, 0, 1);
-  return node;
-}
-
-function makeClarity(amount: number, radius = 48): AdjustmentNode {
-  const node = createNewAdjustmentNode('clarity');
-  node.params.amount = clamp(amount, -1, 1);
-  node.params.radius = clamp(radius, 1, 100);
-  return node;
-}
-
-function makeVibrance(vibrance: number, saturation = 0): AdjustmentNode {
-  const node = createNewAdjustmentNode('vibrance');
-  node.params.vibrance = clamp(vibrance, -1, 1);
-  node.params.saturation = clamp(saturation, -1, 1);
-  return node;
-}
-
-function makeValueCurve(points: readonly CurveControlPoint[]): AdjustmentNode {
-  const node = createNewAdjustmentNode('curves');
-  const map = defaultCurveMap();
-  map.value = points.map((p) => ({ x: clamp(p.x, 0, 1), y: clamp(p.y, 0, 1) }));
-  node.params.curves = map;
-  return node;
-}
-
-function makeShadowsHighlights(shadows: number, highlights: number): AdjustmentNode {
-  const node = createNewAdjustmentNode('shadows-highlights');
-  node.params.shadows = clamp(shadows, -1, 1);
-  node.params.highlights = clamp(highlights, -1, 1);
-  return node;
+/** The white balance that makes a warm color gray: what the shader of `color-temperature` does, the other way round. */
+function balanceToGray([r, g, b]: readonly [number, number, number]): { temperature: number; tint: number } {
+  if (r <= b) return { temperature: 0, tint: 0 };
+  const gray = (2 * r * b) / (r + b);
+  return { temperature: (b - r) / (0.3 * (r + b)), tint: (g - gray) / (0.12 * g + 0.06 * gray) };
 }
 
 interface MoodEffects {
-  readonly skyTone: AdjustmentNode[];
-  readonly horizon: AdjustmentNode[];
+  readonly sky: AdjustmentNode[];
   readonly land: AdjustmentNode[];
 }
 
-function buildMoodEffects(
-  mood: SkyMoodId,
-  strength: number,
-  landLight: number,
-  skyMeanRgb: readonly [number, number, number],
-): MoodEffects {
-  const s = clamp(strength, 0, 1);
-  // Land light is quieter and scales naturally with sky strength so zero sky strength leaves land clean.
-  const k = clamp(landLight, 0, 1) * (0.25 + 0.75 * s);
+function buildMoodEffects(mood: SkyMoodId, strength: number, landLight: number, photo: SkyMaskResult): MoodEffects {
+  const look = LOOKS[mood];
+  const skyMean = photo.skyMeanRgb.map((v) => v / 255) as [number, number, number];
+  const horizonMean = photo.horizonMeanRgb.map((v) => v / 255) as [number, number, number];
+  const skyLight = clamp(srgbLuma709(...skyMean), 0.02, 0.98);
+  const horizonLight = clamp(srgbLuma709(...horizonMean), 0.02, 0.98);
+  // A night sky stays as dark as it is and takes on only a little color.
+  const isNight = skyLight < 0.36;
+  const s = clamp(strength, 0, 1) * (isNight ? 0.4 : 1);
+  const land = clamp(landLight, 0, 1) * (0.25 + 0.75 * clamp(strength, 0, 1)) * (isNight ? 0.3 : 1);
 
-  const [sr, sg, sb] = skyMeanRgb;
-  const skyL = (0.2126 * sr + 0.7152 * sg + 0.0722 * sb) / 255;
-  const skyWarmth = (sr - sb) / 255; // >0 warm golden/peach, <0 cool blue
-  const isDarkSky = skyL < 0.36;
-  const isBrightSky = skyL > 0.76;
+  // No sky gets much brighter than it was: that would only show its noise.
+  const goal = (from: number, to: number) => (isNight ? from : from + (Math.min(from + 0.06, to) - from) * s);
+  const skyGoal = goal(skyLight, look.light.sky);
+  const power = clamp(1 + look.contrast * (Math.log(skyGoal) / Math.log(skyLight) - 1), 0.75, 3);
+  const stops = Math.log2(srgbToLinear(skyGoal) / srgbToLinear(skyLight ** power));
+  // By the time its own adjustments come, the strip above the horizon has changed with the rest of the sky.
+  const horizonBefore = Math.min(1, srgbToLinear(horizonLight ** power) * 2 ** stops);
+  const horizonStops = Math.log2(srgbToLinear(goal(horizonLight, look.light.horizon)) / horizonBefore);
 
-  // Dampen extra cooling if the sky is already strongly blue, or extra warming if already golden.
-  const coolRoom = clamp(1 + skyWarmth * 1.4, 0.52, 1.32);
-  const warmRoom = clamp(1 - skyWarmth * 1.3, 0.50, 1.30);
-
-  if (mood === 'clear') {
-    const ev = isDarkSky ? 0.35 * s : isBrightSky ? -0.45 * s : -0.18 * s;
-    const c = coolRoom * s;
-    return {
-      skyTone: [
-        makeExposure(ev),
-        makeColorBalance(
-          [-0.08 * c, -0.16 * c, -0.10 * c],
-          [-0.02 * c, -0.02 * c, 0],
-          [0.14 * c, 0.26 * c, 0.20 * c],
-          true,
-        ),
-        makeVibrance(0.24 * s, 0.04 * s),
-        makeClarity(0.14 * s, 44),
-      ],
-      horizon: [
-        makeExposure(0.22 * s),
-        makeColorBalance([-0.03 * s, -0.04 * s, 0], [0, 0, 0], [0.04 * s, 0.06 * s, 0.03 * s], true),
-      ],
-      land: k > 0.005 ? [
-        makeExposure(0.08 * k),
-        makeColorTemperature(-0.04 * k, 0),
-        makeVibrance(0.12 * k, 0),
-      ] : [],
-    };
-  }
-
-  if (mood === 'soft') {
-    const ev = isDarkSky ? 0.40 * s : isBrightSky ? -0.12 * s : 0.16 * s;
-    return {
-      skyTone: [
-        makeExposure(ev),
-        makeValueCurve([
-          { x: 0, y: 0.04 * s },
-          { x: 0.32, y: 0.32 + 0.04 * s },
-          { x: 0.72, y: 0.72 - 0.03 * s },
-          { x: 1, y: 1 - 0.03 * s },
-        ]),
-        makeVibrance(-0.18 * s, -0.14 * s),
-        makeColorBalance(
-          [0.02 * s, 0.02 * s, 0.04 * s],
-          [0, 0.01 * s, 0.02 * s],
-          [0.04 * s, 0.03 * s, -0.02 * s],
-          true,
-        ),
-        makeClarity(-0.18 * s, 56),
-      ],
-      horizon: [
-        makeExposure(0.16 * s),
-        makeColorTemperature(0.08 * warmRoom * s, 0.02 * s),
-      ],
-      land: k > 0.005 ? [
-        makeShadowsHighlights(0.18 * k, -0.08 * k),
-        makeVibrance(-0.08 * k, -0.05 * k),
-        makeClarity(-0.08 * k, 50),
-      ] : [],
-    };
-  }
-
-  if (mood === 'golden') {
-    const ev = isDarkSky ? 0.34 * s : isBrightSky ? -0.46 * s : -0.18 * s;
-    const w = warmRoom * s;
-    const c = coolRoom * s;
-    return {
-      // Late sun stays clean blue above (zero green-yellow tint in the upper sky)
-      // while sunlit highlights catch only a gentle peach-amber warmth.
-      skyTone: [
-        makeExposure(ev),
-        makeShadowsHighlights(0.05 * s, -0.22 * s),
-        makeColorBalance(
-          [-0.02 * c, 0.02 * w, 0.08 * w],
-          [0, -0.01 * s, -0.015 * s],
-          [0.08 * c, 0.05 * c, -0.04 * w],
-          true,
-        ),
-        makeSplitToning('#38567a', '#f0ad76', -0.18, 0.18 * s),
-        makeClarity(0.12 * s, 52),
-      ],
-      // Rich late-afternoon amber-gold warmth concentrated low down along the horizon.
-      horizon: [
-        makeExposure(isDarkSky ? 0.34 * s : 0.26 * s),
-        makeColorTemperature(0.46 * w, -0.02 * s),
-        makeColorBalance(
-          [0.12 * w, 0.28 * w, 0.34 * w],
-          [-0.01 * w, -0.02 * w, -0.02 * w],
-          [-0.10 * w, -0.26 * w, -0.34 * w],
-          true,
-        ),
-        makeSplitToning('#485870', '#f4b572', 0.18, 0.26 * s),
-      ],
-      land: k > 0.005 ? [
-        makeColorTemperature(0.24 * k, 0.01 * k),
-        makeSplitToning('#3c4a60', '#edc28c', 0.15, 0.24 * k),
-        makeExposure(isDarkSky ? 0.04 * k : -0.08 * k),
-      ] : [],
-    };
-  }
-
-  if (mood === 'dramatic') {
-    const ev = isDarkSky ? -0.08 * s : isBrightSky ? -1.15 * s : -0.78 * s;
-    const c = coolRoom * s;
-    return {
-      skyTone: [
-        makeExposure(ev),
-        makeValueCurve([
-          { x: 0, y: 0 },
-          { x: 0.25, y: 0.25 - 0.06 * s },
-          { x: 0.65, y: 0.65 - 0.03 * s },
-          { x: 0.90, y: 0.90 + 0.02 * s },
-          { x: 1, y: 1 },
-        ]),
-        makeShadowsHighlights(-0.10 * s, -0.35 * s),
-        makeClarity(0.42 * s, 44),
-        makeColorBalance(
-          [-0.08 * c, -0.10 * c, -0.03 * s],
-          [-0.02 * s, -0.03 * s, 0],
-          [0.14 * c, 0.16 * c, 0.08 * c],
-          true,
-        ),
-        makeVibrance(0.06 * s, -0.12 * s),
-      ],
-      horizon: [
-        makeExposure(0.24 * s),
-        makeSplitToning('#2b394d', '#d8cfc4', 0.05, 0.22 * s),
-      ],
-      land: k > 0.005 ? [
-        makeExposure(isDarkSky ? -0.06 * k : -0.24 * k),
-        makeClarity(0.16 * k, 48),
-        makeColorTemperature(-0.10 * k, 0),
-        makeVibrance(0, -0.08 * k),
-      ] : [],
-    };
-  }
-
-  // ── Evening (photographic dusk / blue-hour twilight — zero purple/magenta) ─
-  // Real evening skies pair a calm, muted deep slate-blue zenith (B > G > R,
-  // neutral-to-slightly-positive green, never magenta/violet) with a subtle warm
-  // amber-gold afterglow right above the horizon, and matching quieter land light.
-  if (isDarkSky) {
-    // Night / rainy street sky (e.g. city-rain): keep moody low-key midnight slate,
-    // never brightening into violet or neon indigo.
-    return {
-      skyTone: [
-        makeExposure(0.06 * s),
-        makeColorBalance(
-          [-0.06 * s, -0.08 * s, -0.04 * s],
-          [0.01 * s, 0.01 * s, 0.01 * s],
-          [0.08 * s, 0.11 * s, 0.07 * s],
-          true,
-        ),
-        makeSplitToning('#1d3048', '#8d9eb5', -0.1, 0.22 * s),
-        makeVibrance(0, -0.10 * s),
-        makeClarity(0.10 * s, 52),
-      ],
-      horizon: [
-        makeExposure(0.14 * s),
-        makeColorTemperature(0.16 * s, 0),
-        makeColorBalance(
-          [0.02 * s, 0.06 * s, 0.08 * s],
-          [0.01 * s, 0.03 * s, 0.03 * s],
-          [-0.03 * s, -0.08 * s, -0.10 * s],
-          true,
-        ),
-      ],
-      land: k > 0.005 ? [
-        makeExposure(-0.04 * k),
-        makeSplitToning('#22334a', '#d8ba96', 0.10, 0.18 * k),
-        makeColorTemperature(0.05 * k, 0),
-      ] : [],
-    };
-  }
-
-  // Daylight / bright / golden skies transitioning into believable evening dusk:
-  // Pull overly bright daytime skies cleanly down to natural dusk luminance.
-  const eveningEv = -clamp(0.45 + (skyL - 0.42) * 1.85, 0.45, 1.38) * s;
-  // Coolness adapts to whether the sky is already blue (alpine-lake) or warm/pale (beach-dog / seaside).
-  const c = clamp(1 + skyWarmth * 1.15, 0.48, 1.15) * s;
-  const w = clamp(1 - skyWarmth * 1.45, 0.38, 1.18) * s;
+  const cast = balanceToGray(skyMean);
+  const cooled = Math.min(1, look.coolFirst * s * 1.2);
+  const amount = (mean: readonly [number, number, number], from: number) => {
+    const golden = look.coolFirst > 0 ? 0 : clamp((mean[0] - mean[2] - from) * 5, 0, 1);
+    return look.amount * s * (1 - 0.75 * golden);
+  };
+  const levels = defaultLevelsMap();
+  levels.value.gamma = 1 / power;
+  const area = horizonArea(photo);
+  const glow = area ? [exposure(horizonStops), toneColors(look.horizon, amount(horizonMean, 0.15))] : [];
 
   return {
-    skyTone: [
-      makeExposure(eveningEv),
-      // Gentle filmic curve: preserves wispy clouds while deepening the open dusk zenith.
-      makeValueCurve([
-        { x: 0, y: 0.01 * s },
-        { x: 0.30, y: 0.30 - 0.035 * s },
-        { x: 0.72, y: 0.72 - 0.045 * s },
-        { x: 1, y: 1 - 0.05 * s },
-      ]),
-      // Muted slate-blue twilight: calm blue-steel zenith with neutral green so stacking
-      // warm horizon light on top never creates an olive/khaki mid-sky band.
-      makeColorBalance(
-        [-0.10 * c, -0.13 * c, -0.07 * c],
-        [0, 0, 0],
-        [0.14 * c, 0.19 * c, 0.13 * c],
-        true,
-      ),
-      // Steel-navy cloud bellies + soft warm champagne-cream cloud highlights (zero violet or olive).
-      makeSplitToning('#263c58', '#e2c5a2', -0.08, 0.23 * s),
-      // Restrain saturation so the sky reads as natural dusk atmosphere, never a color filter.
-      makeVibrance(-0.04 * s, -0.14 * s),
-      makeClarity(0.18 * s, 52),
+    sky: [
+      ...(cast.temperature * cooled < 0 ? [whiteBalance(cast.temperature * cooled, cast.tint * cooled)] : []),
+      makeNode('levels', { levels }),
+      exposure(stops),
+      toneColors(look.sky, amount(skyMean, 0)),
+      ...glow.map((node) => ({ ...node, area })),
     ],
-    horizon: [
-      // Soft golden-apricot evening afterglow hugging the real skyline (balanced warm gold:
-      // neutral green so it sits squarely between olive and salmon-pink).
-      makeExposure(0.22 * s),
-      makeColorTemperature(0.22 * w, 0.01 * w),
-      makeColorBalance(
-        [0.05 * w, 0.14 * w, 0.18 * w],
-        [0, -0.005 * w, 0],
-        [-0.06 * w, -0.14 * w, -0.19 * w],
-        true,
-      ),
-      makeSplitToning('#3f4c60', '#e6be94', 0.12, 0.18 * s),
-    ],
-    land: k > 0.005 ? [
-      // Quiet evening ambient coupling on the ground & water reflections so sky and land belong together.
-      makeExposure(-0.38 * k),
-      makeSplitToning('#2d435c', '#e0c09a', 0.06, 0.24 * k),
-      makeColorTemperature(0.06 * k, 0),
-      makeVibrance(-0.04 * k, -0.05 * k),
+    land: land > 0.005 ? [
+      exposure(look.land.stops * land),
+      ...(look.land.temperature ? [whiteBalance(look.land.temperature * land)] : []),
+      ...(look.land.saturation ? [makeNode('vibrance', { saturation: look.land.saturation * land })] : []),
     ] : [],
   };
 }
 
-/**
- * Constructs the updated document (with a new pass-through group containing
- * masked adjustment layers) and the matching mask payloads.
- */
+/** The document with the sky's group on top, and the masks its layers need. */
 export function buildSkyMoodPlan(input: Readonly<{
   document: Document;
   mood: SkyMoodId;
   strength: number;
   landLight: number;
   sky: SkyMaskResult;
-  masks8?: { readonly sky: Uint8Array; readonly horizon: Uint8Array; readonly land: Uint8Array };
-  ids?: SkyMoodLayerIds;
+  /** What `landMask8` makes of the sky's mask, kept because a slider asks for a new plan with every step. */
+  land8: Uint8Array;
+  ids: SkyMoodLayerIds;
 }>): SkyMoodPlan {
-  const { document, mood, strength, landLight, sky } = input;
-  const ids = input.ids ?? createSkyMoodLayerIds('sky');
-  const masks8 = input.masks8 ?? buildSkyMoodMasks8(sky, document.width, document.height);
-  const label = SKY_MOOD_OPTIONS.find((item) => item.id === mood)?.label ?? 'Sky';
-  const effects = buildMoodEffects(mood, strength, landLight, sky.skyMeanRgb);
+  const { document, mood, strength, landLight, sky, land8, ids } = input;
+  const { width, height } = document;
+  const name = `${SKY_MOOD_OPTIONS.find((item) => item.id === mood)!.label} Sky`;
+  const effects = buildMoodEffects(mood, strength, landLight, sky);
 
-  // Place the Sky group expanded at the top level above the full composite the mask
-  // was computed from, so Adjust opens immediately on the sky tone layer and lowering
-  // its Opacity scales the sky adjustment smoothly without isolating the pass-through group.
+  // On top of everything the masks were read from, and open, so that Adjust shows the sky's values at once.
   const group = createGroupLayer({
     id: ids.groupId,
-    name: `Sky — ${label}`,
-    width: document.width,
-    height: document.height,
+    name,
+    width,
+    height,
     parentId: null,
     blendMode: 'pass-through',
     collapsed: false,
   });
-
-  const children: Layer[] = [];
-  const masks: SkyMoodMaskPayload[] = [];
-  const affectedEffectNodeIds: string[] = [];
-
-  if (effects.land.length > 0) {
-    const landLayer: Layer = {
-      ...createAdjustmentLayer({
-        id: ids.landLayerId,
-        name: 'Land Light',
-        width: document.width,
-        height: document.height,
-        effects: effects.land,
-        parentId: group.id,
-      }),
-      hasMask: true,
-      maskEnabled: true,
-    };
-    children.push(landLayer);
-    masks.push({ layerId: landLayer.id, width: document.width, height: document.height, alpha8: masks8.land });
-    for (const node of effects.land) affectedEffectNodeIds.push(node.id);
-  }
-
-  if (effects.skyTone.length > 0) {
-    const skyToneLayer: Layer = {
-      ...createAdjustmentLayer({
-        id: ids.skyToneLayerId,
-        name: `${label} Sky`,
-        width: document.width,
-        height: document.height,
-        effects: effects.skyTone,
-        parentId: group.id,
-      }),
-      hasMask: true,
-      maskEnabled: true,
-    };
-    children.push(skyToneLayer);
-    masks.push({ layerId: skyToneLayer.id, width: document.width, height: document.height, alpha8: masks8.sky });
-    for (const node of effects.skyTone) affectedEffectNodeIds.push(node.id);
-  }
-
-  if (effects.horizon.length > 0) {
-    const horizonLayer: Layer = {
-      ...createAdjustmentLayer({
-        id: ids.horizonLayerId,
-        name: 'Horizon Light',
-        width: document.width,
-        height: document.height,
-        effects: effects.horizon,
-        parentId: group.id,
-      }),
-      hasMask: true,
-      maskEnabled: true,
-    };
-    children.push(horizonLayer);
-    masks.push({ layerId: horizonLayer.id, width: document.width, height: document.height, alpha8: masks8.horizon });
-    for (const node of effects.horizon) affectedEffectNodeIds.push(node.id);
-  }
-
-  // Group comes directly before its children (mirroring `projectLayerGrouping`), normalized by `replaceLayers`.
-  const nextLayers = [...document.layers, group, ...children];
-  const skyToneLayerId = children.some((layer) => layer.id === ids.skyToneLayerId)
-    ? ids.skyToneLayerId
-    : group.id;
-
-  const after = replaceLayers(document, nextLayers, skyToneLayerId);
+  const parts = [
+    { layerId: ids.landLayerId, name: 'Land', effects: effects.land, alpha8: land8 },
+    { layerId: ids.skyLayerId, name: 'Sky', effects: effects.sky, alpha8: sky.alpha8 },
+  ].filter((part) => part.effects.length > 0);
+  const children = parts.map((part): Layer => ({
+    ...createAdjustmentLayer({ id: part.layerId, name: part.name, width, height, effects: part.effects, parentId: group.id }),
+    hasMask: true,
+    maskEnabled: true,
+  }));
 
   return {
-    after,
+    // The group comes directly before its children, as `projectLayerGrouping` puts it.
+    after: replaceLayers(document, [...document.layers, group, ...children], ids.skyLayerId),
     groupId: group.id,
-    skyToneLayerId,
-    layerIds: [group.id, ...children.map((layer) => layer.id)],
-    affectedEffectNodeIds,
-    masks,
-    historyLabel: `Sky — ${label}`,
+    skyLayerId: ids.skyLayerId,
+    affectedEffectNodeIds: parts.flatMap((part) => part.effects.map((node) => node.id)),
+    masks: parts.map(({ layerId, alpha8 }) => ({ layerId, width, height, alpha8 })),
+    historyLabel: name,
   };
 }
 

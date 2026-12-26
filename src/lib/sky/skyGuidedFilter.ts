@@ -452,12 +452,12 @@ export function computeEdgeAwareBorderSoftening(input: Readonly<{
   alphaGuide: Float32Array;
   smoothLab: Float32Array;
   gradPer1Pct: Float32Array;
-  /** Close to 1 where the border was measured, like a horizon: it stays sharp however faint it is. */
-  measured: Float32Array | null;
+  /** Where the border is known, like a horizon or a person: it stays sharp however faint it is. */
+  isKnown: (i: number) => boolean;
   w: number;
   h: number;
 }>): { alphaWide: Float32Array; softZone: Float32Array } | null {
-  const { snapped, alphaGuide, smoothLab, gradPer1Pct, measured, w, h } = input;
+  const { snapped, alphaGuide, smoothLab, gradPer1Pct, isKnown, w, h } = input;
   const n = w * h;
   const longSide = Math.max(w, h);
   const rSearch = Math.max(2, Math.round(longSide * 0.005));
@@ -477,7 +477,7 @@ export function computeEdgeAwareBorderSoftening(input: Readonly<{
         (x + 1 < w && snapped[idx + 1]! !== cur) ||
         (y > 0 && snapped[idx - w]! !== cur) ||
         (y + 1 < h && snapped[idx + w]! !== cur);
-      if (!isBorder || (measured && measured[idx]! > 0.5)) continue;
+      if (!isBorder || isKnown(idx)) continue;
 
       let maxEdge = 0;
       const y0 = y - rSearch < 0 ? 0 : y - rSearch;

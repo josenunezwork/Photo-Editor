@@ -3,14 +3,13 @@
  * Keeps 24 MP photos responsive, reports progress, and supports cancellation
  * via worker termination.
  */
-import { buildSkyMoodMasks8, computeSkyMask, type SkyPreprocessGrid } from './skyMask';
+import { computeSkyMask, type SkyPreprocessGrid } from './skyMask';
 
 export interface SkyMaskWorkerRequest {
   readonly width: number;
   readonly height: number;
   readonly rgba: ArrayBuffer;
   readonly strictness?: number;
-  readonly includeMoodMasks?: boolean;
   readonly backgroundConfidence?: ArrayBuffer;
   readonly hairConfidence?: ArrayBuffer;
   readonly solidPersonConfidence?: ArrayBuffer;
@@ -23,9 +22,8 @@ export type SkyMaskWorkerResponse =
       kind: 'done';
       hasSky: boolean;
       alpha8: ArrayBuffer;
-      horizon8?: ArrayBuffer;
-      land8?: ArrayBuffer;
       skyMeanRgb: readonly [number, number, number];
+      horizonMeanRgb: readonly [number, number, number];
       coverage: number;
       horizonY: number;
       skyTopY: number;
@@ -55,30 +53,20 @@ self.onmessage = (event: MessageEvent<SkyMaskWorkerRequest>) => {
     });
     const alphaBuf = result.alpha8.buffer as ArrayBuffer;
     const profBuf = result.horizonProfile.buffer as ArrayBuffer;
-    const transfer: Transferable[] = [alphaBuf, profBuf];
-    let horizonBuf: ArrayBuffer | undefined;
-    let landBuf: ArrayBuffer | undefined;
-    if (req.includeMoodMasks && result.hasSky) {
-      const moodMasks = buildSkyMoodMasks8(result, req.width, req.height);
-      horizonBuf = moodMasks.horizon.buffer as ArrayBuffer;
-      landBuf = moodMasks.land.buffer as ArrayBuffer;
-      transfer.push(horizonBuf, landBuf);
-    }
     scope.postMessage(
       {
         kind: 'done',
         hasSky: result.hasSky,
         alpha8: alphaBuf,
-        ...(horizonBuf ? { horizon8: horizonBuf } : {}),
-        ...(landBuf ? { land8: landBuf } : {}),
         skyMeanRgb: result.skyMeanRgb,
+        horizonMeanRgb: result.horizonMeanRgb,
         coverage: result.coverage,
         horizonY: result.horizonY,
         skyTopY: result.skyTopY,
         horizonProfile: profBuf,
         ...(result.reason ? { reason: result.reason } : {}),
       } satisfies SkyMaskWorkerResponse,
-      transfer,
+      [alphaBuf, profBuf],
     );
   } catch (error) {
     scope.postMessage({

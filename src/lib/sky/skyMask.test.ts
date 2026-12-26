@@ -1,17 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createBlankDocument } from '@/model/Document';
+import { createBlankDocument, type Document } from '@/model/Document';
 import { createRasterLayer, findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 
-import { computeSkyMask } from './skyMask';
+import { computeSkyMask, type SkyMaskResult } from './skyMask';
 import {
+  SKY_MOOD_OPTIONS,
   admitSkyMoodKeep,
   alpha8ToFloatMask,
-  buildSkyMoodMasks8,
   buildSkyMoodPlan,
   createSkyMoodLayerIds,
+  landMask8,
+  type SkyMoodId,
 } from './skyMood';
 
 function setPixel(rgba: Uint8Array, w: number, x: number, y: number, r: number, g: number, b: number): void {
@@ -598,46 +600,38 @@ describe('computeSkyMask on drawn scenes with known edges', () => {
   });
 });
 
-describe('Sky mood editable adjustment group and single-step Undo', () => {
-  it('builds a pass-through group with complementary masks and removes everything in one Undo step', () => {
-    const w = 32;
-    const h = 24;
+describe('Sky moods', () => {
+  /** A photo with sky in its upper half. */
+  const photoWithSky = (w: number, h: number) => {
     const photo = createRasterLayer({ id: 'photo-1', name: 'Photo', width: w, height: h });
-    const base = { ...createBlankDocument(w, h, 'Sky Test'), layers: [photo], activeLayerId: photo.id };
-
-    const alpha8 = new Uint8Array(w * h);
-    for (let y = 0; y < 12; y += 1) alpha8.fill(255, y * w, (y + 1) * w);
-    const sky = {
+    const alpha8 = new Uint8Array(w * h).fill(255, 0, w * (h >> 1));
+    const sky: SkyMaskResult = {
       hasSky: true,
       alpha8,
-      skyMeanRgb: [160, 185, 220] as const,
+      skyMeanRgb: [160, 185, 220],
+      horizonMeanRgb: [205, 210, 220],
       coverage: 0.5,
       horizonY: 0.5,
       skyTopY: 0,
       horizonProfile: new Float32Array(256).fill(0.5),
     };
+    const base: Document = { ...createBlankDocument(w, h, 'Sky Test'), layers: [photo], activeLayerId: photo.id };
+    return { base, sky, land8: landMask8(alpha8) };
+  };
+  const plan75 = ({ base, sky, land8 }: ReturnType<typeof photoWithSky>, mood: SkyMoodId = 'evening') =>
+    buildSkyMoodPlan({ document: base, mood, strength: 0.75, landLight: 0.45, sky, land8, ids: createSkyMoodLayerIds('test-sky') });
 
-    const masks8 = buildSkyMoodMasks8(sky, w, h);
-    for (let i = 0; i < w * h; i += 1) {
-      expect(masks8.sky[i]! + masks8.land[i]!).toBe(255);
-      expect(masks8.horizon[i]!).toBeLessThanOrEqual(masks8.sky[i]!);
-    }
+  it('puts a sky and a land layer in one group, and one Undo takes everything back', () => {
+    const photo = photoWithSky(32, 24);
+    const { base, sky, land8 } = photo;
+    expect(sky.alpha8.every((v, i) => v + land8[i]! === 255)).toBe(true);
 
-    const plan = buildSkyMoodPlan({
-      document: base,
-      mood: 'evening',
-      strength: 0.75,
-      landLight: 0.45,
-      sky,
-      masks8,
-      ids: createSkyMoodLayerIds('test-sky'),
-    });
-
+    const plan = plan75(photo);
     const group = findLayerById(plan.after.layers, plan.groupId);
     expect(group).toMatchObject({ type: 'group', blendMode: 'pass-through', hasMask: false, collapsed: false });
-    expect(plan.after.activeLayerId).toBe(plan.skyToneLayerId);
+    expect(plan.after.activeLayerId).toBe(plan.skyLayerId);
     const children = plan.after.layers.filter((layer) => layer.parentId === plan.groupId);
-    expect(children.map((layer) => layer.name)).toEqual(['Land Light', 'Evening Sky', 'Horizon Light']);
+    expect(children).toHaveLength(2);
     for (const child of children) {
       expect(child).toMatchObject({ type: 'adjustment', hasMask: true, maskEnabled: true });
     }
@@ -675,52 +669,40 @@ describe('Sky mood editable adjustment group and single-step Undo', () => {
       plan.masks.reduce((sum, m) => sum + m.alpha8.byteLength, 0),
     );
     expect(witness).not.toBeNull();
-    expect(useEditorStore.getState().document!.layers).toHaveLength(base.layers.length + 4);
-    expect(createdMasks.size).toBe(3);
+    expect(useEditorStore.getState().document!.layers).toHaveLength(base.layers.length + 3);
+    expect(createdMasks.size).toBe(2);
 
-    // One single Undo step removes the group, all adjustment layers, and disposes every mask.
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document!.layers).toHaveLength(base.layers.length);
     expect(createdMasks.size).toBe(0);
 
-    // Redo brings the group and all masks back cleanly.
     useEditorStore.getState().redo();
-    expect(useEditorStore.getState().document!.layers).toHaveLength(base.layers.length + 4);
-    expect(createdMasks.size).toBe(3);
+    expect(useEditorStore.getState().document!.layers).toHaveLength(base.layers.length + 3);
+    expect(createdMasks.size).toBe(2);
 
-    // Running Sky a second time while the sky tone child is active places the new
-    // group cleanly at top level instead of nesting it inside the previous group.
-    const secondPlan = buildSkyMoodPlan({
-      document: plan.after,
-      mood: 'golden',
-      strength: 0.6,
-      landLight: 0.4,
-      sky,
-      masks8,
-      ids: createSkyMoodLayerIds('test-sky-2'),
-    });
-    const secondGroup = findLayerById(secondPlan.after.layers, secondPlan.groupId);
-    expect(secondGroup?.parentId).toBeNull();
+    // A second mood, asked for while a layer of the first is chosen, comes on top of it and not into it.
+    const second = plan75({ ...photo, base: plan.after }, 'golden');
+    expect(findLayerById(second.after.layers, second.groupId)?.parentId).toBeNull();
+  });
 
-    // Byte admission refuses oversized growth cleanly before GPU allocation (e.g. 24 MP + 3 masks > 1 GiB web ceiling).
-    const bigW = 6000;
-    const bigH = 4000;
-    const bigPhoto = createRasterLayer({ id: 'big-photo', name: 'Big', width: bigW, height: bigH });
-    const bigDoc = { ...createBlankDocument(bigW, bigH, '24MP'), layers: [bigPhoto], activeLayerId: bigPhoto.id };
-    const stubMasks = { sky: new Uint8Array(bigW * bigH), horizon: new Uint8Array(bigW * bigH), land: new Uint8Array(bigW * bigH) };
-    const bigPlan = buildSkyMoodPlan({
-      document: bigDoc,
-      mood: 'evening',
-      strength: 0.75,
-      landLight: 0.45,
-      sky: { ...sky, alpha8: stubMasks.sky },
-      masks8: stubMasks,
-      ids: createSkyMoodLayerIds('big-sky'),
-    });
-    const refused = admitSkyMoodKeep({ beforeDocument: bigDoc, plan: bigPlan, historyBytes: 0 });
-    expect(refused.admitted).toBe(false);
-    // Normal-sized photo passes admission cleanly.
-    const admitted = admitSkyMoodKeep({ beforeDocument: base, plan, historyBytes: 0 });
-    expect(admitted.admitted).toBe(true);
+  it('fits on a 24-megapixel photo in the browser, and says so before it takes memory when a photo is too large', () => {
+    const admits = (w: number, h: number) => {
+      const photo = photoWithSky(w, h);
+      return admitSkyMoodKeep({ beforeDocument: photo.base, plan: plan75(photo), historyBytes: 0 }).admitted;
+    };
+    expect(admits(6000, 4000)).toBe(true);
+    expect(admits(9000, 6000)).toBe(false);
+  });
+
+  it.each([[0, 0, 0], [255, 255, 255], [255, 120, 0]] as const)('gives numbers the adjustments can use for a sky of %i, %i, %i', (...color) => {
+    const photo = photoWithSky(32, 24);
+    for (const { id } of SKY_MOOD_OPTIONS) {
+      const plan = plan75({ ...photo, sky: { ...photo.sky, skyMeanRgb: color, horizonMeanRgb: color } }, id);
+      for (const node of plan.after.layers.flatMap((layer) => layer.effects)) {
+        for (const [name, value] of Object.entries(node.params)) {
+          if (typeof value === 'number') expect(value, `${id} ${node.type} ${name}`).toSatisfy(Number.isFinite);
+        }
+      }
+    }
   });
 });
