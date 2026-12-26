@@ -16,6 +16,7 @@ import { useEditorStore, type EditorState } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { geometryEditNotReadyMessage, geometryEditRotate180Label } from '@/ui/canvas/geometryEditCopy';
 import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
+import { hasPhotoColors } from '@/ui/layout/menuBar/hasPhotoColors';
 import { menuFamily } from '@/ui/layout/menuBar/menuFamilies';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import { menuFilterCommand } from '@/ui/layout/menuFilterCommand';
@@ -42,11 +43,6 @@ function runDocumentGeometryEdit(apply: () => void, actions: CanvasActions | nul
   }
 
   actions?.showToast(geometryEditNotReadyMessage, 'refused');
-}
-
-/** Words and drawn shapes, a contact shadow among them, have no photo colors to match. */
-export function hasPhotoColors(layer: Layer): boolean {
-  return layer.type === 'raster' && !layer.text && !layer.vector;
 }
 
 export interface ImageMenuContext extends Pick<EditorState,
