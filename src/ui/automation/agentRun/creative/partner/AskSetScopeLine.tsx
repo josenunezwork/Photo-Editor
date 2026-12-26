@@ -191,12 +191,12 @@ export function AskSetScopeLine({ request, looks = null, changesDrafts, replaces
       <Popover.Portal>
         <Popover.Content align="start" side="top" sideOffset={6} collisionPadding={12} aria-label={COPY.title}
           data-automation-workspace-host="true" data-ask-set-scope-popover="true"
-          className="z-dialog grid w-72 max-w-[calc(100vw-24px)] gap-3 rounded-floating border border-hairline bg-elevated p-3 text-[12px] text-primary shadow-floating data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out">
-          {fromWords ? <p className="leading-4 text-secondary">{COPY.fromWords}</p>
-            : scope !== 'tabs' && offered.length > 1 ? <div className="max-h-44 overflow-y-auto overscroll-contain">
+          className="z-dialog flex max-h-[var(--radix-popover-content-available-height)] w-72 max-w-[calc(100vw-24px)] flex-col gap-3 overflow-hidden rounded-floating border border-hairline bg-elevated p-3 text-[12px] text-primary shadow-floating data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out">
+          {fromWords ? <p className="shrink-0 leading-4 text-secondary">{COPY.fromWords}</p>
+            : scope !== 'tabs' && offered.length > 1 ? <div className="max-h-[min(11rem,calc(var(--radix-popover-content-available-height,440px)*0.45))] shrink-0 overflow-y-auto overscroll-contain">
               <RadioGroup label={COPY.choices} value={chosen} options={offered} onValueChange={choose} />
             </div> : null}
-          <ul aria-label={label} data-ask-set-scope-photos="true" className="grid max-h-52 grid-cols-4 gap-1.5 overflow-y-auto overscroll-contain" tabIndex={0}>
+          <ul aria-label={label} data-ask-set-scope-photos="true" className="grid min-h-0 flex-1 max-h-52 content-start grid-cols-4 gap-1.5 overflow-y-auto overscroll-contain" tabIndex={0}>
             {photos.map((photo, index) => <li key={photo.id} title={photo.name} className="min-w-0">
               {scope === 'tabs' ? null : <Thumbnail photo={photo} className="aspect-square w-full" />}
               {/* Names cut to the same few letters, or shared by two photos, are told apart by the number Ask calls each by. */}

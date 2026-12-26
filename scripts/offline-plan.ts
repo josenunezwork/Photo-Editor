@@ -36,6 +36,7 @@ const onlineOnce = (loses: string): OfflineDecision => ({ tier: 'online-once', l
 const unused = (loses: string): OfflineDecision => ({ tier: 'unused', loses });
 
 const SEGMENTATION_MODEL = 'Select Subject, Point and on-device cut-outs (a model of about 15 MB, and a 2.8 MB runtime)';
+const SAMPLE_PROJECT = 'making the sample project (one already made stays)';
 
 /** Keyed by the emitted path without its content hash (`offlineStem`). */
 export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
@@ -78,13 +79,17 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'worker-lazy/refinement.worker.js': background('the selection refinement panel'),
   'worker-lazy/quickSelect.worker.js': background('Quick Selection'),
   'worker-lazy/findSpecks.worker.js': background('Find Specks'),
+  'worker-lazy/lightField.worker.js': background('Add Light'),
+  'worker-lazy/combineGroupPhotos.worker.js': background('Combine Group Photos'),
   'heic-lazy/*': background('opening HEIC photos'),
   'photoshop-lazy/*': background('opening Photoshop files'),
   'photoshop-vendor-lazy/*': background('opening Photoshop files'),
+  'blob-ai-mark-lazy/*': background('reading the AI note of a whole file'),
   'lut-lazy/*': background('loading a .cube colour lookup'),
   // The filters that rewrite a layer's pixels. Adjustments, blurs and everything else drawn by the graphics card is installed.
   'photo-action-preview-lazy/*': background('the filters’ windows and their live preview'),
   'worker-lazy/wholeLayerFilter.worker.js': background('the filters'),
+  'worker-lazy/photoLayerFilter.worker.js': background('the light and noise filters'),
   'whole-layer-filters-lazy/*': background('the filters'),
   'content-aware-scale-lazy/*': background('Content-Aware Scale'),
   'selection-refinement-lazy/*': background('the selection refinement panel, Quick Selection and Transform Selection'),
@@ -107,6 +112,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   // Its two methods' code is `menu-rare-photographic-merge`. Merge Down, Merge Layers, Stamp and Flatten need none of this.
   'layer-photographic-merge-lazy/*': background('Exposure Fusion and Focus Stack'),
   'worker-lazy/multiLayerMerge.worker.js': background('Exposure Fusion and Focus Stack'),
+  'worker-lazy/detailUpscale.worker.js': background('Image Size Detail'),
   'clear-history-lazy/*': background('clearing History'),
   'history-return-lazy/*': background('returning to an earlier History state'),
   'history-recorder-lazy/*': background('recorded edits'),
@@ -181,6 +187,16 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   // Nor these: 134 kB that only a browser whose canvas cannot write WebP needs. Every other browser never asks for them.
   'heic-lazy/export-webp.js': onlineOnce('saving WebP below 100% quality in Safari'),
   'heic-lazy/webp_enc_simd.wasm': onlineOnce('saving WebP below 100% quality in Safari'),
+  // The samples: 95 to 580 kB a picture, and most people open them once or never.
+  'menu-rare-lazy/sample-photo-dog.jpg': onlineOnce('the sample photo'),
+  'menu-rare-lazy/sample-product-backpack.jpg': onlineOnce(SAMPLE_PROJECT),
+  'menu-rare-lazy/sample-product-bowl.jpg': onlineOnce(SAMPLE_PROJECT),
+  'menu-rare-lazy/sample-product-lamp.jpg': onlineOnce(SAMPLE_PROJECT),
+  'menu-rare-lazy/sample-product-mug.jpg': onlineOnce(SAMPLE_PROJECT),
+  'menu-rare-lazy/sample-product-shoe.jpg': onlineOnce(SAMPLE_PROJECT),
+  'menu-rare-lazy/sample-product-vase.jpg': onlineOnce(SAMPLE_PROJECT),
+  'menu-rare-lazy/sample-lake.jpg': onlineOnce('the sample document, and the second photo in What’s New'),
+  'menu-rare-lazy/sample-lake-land.png': onlineOnce('the sample document'),
   'performance-lazy/*': onlineOnce('the performance diagnostics panel'),
   // The desktop shell loads from its own package and registers no service worker.
   'desktop-host-lazy/*': onlineOnce('nothing: only the desktop app uses it'),

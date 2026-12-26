@@ -1,13 +1,14 @@
 import { commandAliasTitle, commandPhraseTitles } from './commandAliases';
-import { NO_COMMAND_FOR, PHOTO_REGIONS, SEARCH_ONLY_PHRASES } from './searchWords';
+import { NO_COMMAND_FOR, PHOTO_REGIONS, SEARCH_ONLY_PHRASES, SPANISH_WORDS } from './searchWords';
 
 /** "crop image" is Crop: the last word only says what the command works on. */
-export const SUBJECT = / (?:photo|image|picture)$/u;
+export const SUBJECT = / (?:photo|image|picture)s?$/u;
 
 /** A `SEARCH_ONLY_PHRASES` target as the index spells it: the menu, then the title in the alias table's spelling. */
 export function searchPhraseKey(group: string, title: string): string {
   // Two Up is titled Single while it is on, and Show Guides Hide Guides; the words that open it also find the way out.
-  const shown = group === 'View' ? title.replace(/^Single$/u, 'Two Up').replace(/^Hide /u, 'Show ') : title;
+  const shown = group === 'View'
+    ? title.replace(/^Single$/u, 'Two Up').replace(/^Hide /u, 'Show ').replace(/^Disable /u, 'Enable ').replace(/^Exit Zen/u, 'Zen') : title;
   return group + ' > ' + commandAliasTitle(shown);
 }
 
@@ -29,12 +30,17 @@ const SEARCH_PHRASE_KEYS: ReadonlyMap<string, readonly string[]> = new Map(Objec
 export function plainWordKeys(phrase: string): readonly string[] {
   const exact = SEARCH_PHRASE_KEYS.get(phrase);
   if (exact || commandPhraseTitles(phrase).length > 0) return exact ?? [];
-  const bare = phrase.replace(/^(?:make|turn|get|look) /u, '');
+  const bare = phrase.replace(/^(?:make|turn|get|look|draw) /u, '');
   return [bare, bare.replace(SUBJECT, ''), bare.replace(/^(?:photo|image|picture) /u, '')]
     .map((words) => SEARCH_PHRASE_KEYS.get(words)).find((keys) => keys !== undefined) ?? [];
 }
 
-const PHRASES_SHORTEST_FIRST = [...SEARCH_PHRASE_KEYS.keys()].sort((a, b) => a.length - b.length);
+const NO_COMMAND_WORDS: ReadonlyMap<string, { readonly says: string; readonly anywhere: boolean }> = new Map(
+  NO_COMMAND_FOR.flatMap(({ says, words, anywhere }) => words.map((phrase) => [phrase, { says, anywhere: anywhere === true }] as const)));
+
+/** What the app does comes before what it cannot do: "extract" is on its way to "extract person". */
+const PHRASES_SHORTEST_FIRST = [...SEARCH_PHRASE_KEYS.keys()]
+  .sort((a, b) => Number(NO_COMMAND_WORDS.has(a)) - Number(NO_COMMAND_WORDS.has(b)) || a.length - b.length);
 /** Fewer letters begin too many phrases to guess one. */
 const SHORTEST_BEGUN_PHRASE = 4;
 
@@ -44,6 +50,21 @@ export function begunPhraseKeys(phrase: string): readonly string[] {
   if (bare.length < SHORTEST_BEGUN_PHRASE) return [];
   const begun = PHRASES_SHORTEST_FIRST.find((known) => known.startsWith(bare));
   return begun === undefined ? [] : SEARCH_PHRASE_KEYS.get(begun) ?? [];
+}
+
+const ENGLISH_OF: ReadonlyMap<string, string> = new Map(SPANISH_WORDS.split(' ').map((pair) => pair.split(':') as [string, string]));
+/** Also English, or the start of an English word: they do not make a search Spanish. */
+const NOT_SURELY_SPANISH = /^(?:mas|como|mascara)$/u;
+
+/** A Spanish search in English ("¿quitar el fondo?" is "remove background"); null when no word of it is surely Spanish. */
+export function spanishInEnglish(query: string): string | null {
+  let spanish = false;
+  const words = (query.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}°:]+/gu) ?? []).map((word) => {
+    const english = [word, word.replace(/s$/u, ''), word.replace(/as?$/u, 'o')].map((form) => ENGLISH_OF.get(form)).find((known) => known !== undefined);
+    spanish ||= !!english && english !== 'and' && !NOT_SURELY_SPANISH.test(word);
+    return english ?? word;
+  });
+  return spanish ? words.filter(Boolean).join(' ') : null;
 }
 
 /** The menu part of a key for a phrase whose table names a title only. */
@@ -64,7 +85,7 @@ const FILLER = new Set([
   'photo', 'image', 'picture', 'pic', 'photos', 'images', 'pictures', 'nice', 'new', 'all', 'none', 'only',
 ]);
 /** Phrases that mean the whole photo; about one thing in it they would lead astray ("make her smile bigger" is no Image Size). */
-const WHOLE_PHOTO_ONLY = /^(?:bigger|smaller|larger|better|enlarge|reduce|too big|too small|fix|auto|style|quality|scale|system|hand|grow|smooth|spread|open|close|reset|back|original)$/u;
+const WHOLE_PHOTO_ONLY = /^(?:bigger|smaller|larger|better|enlarge|reduce|too big|too small|fix|auto|style|quality|scale|system|hand|grow|smooth|spread|open|close|reset|back|original|sign)$/u;
 
 /** The key of the command with this whole label, if there is one. */
 export type LabelKey = (label: string) => string | null;
@@ -102,12 +123,9 @@ function longestPhrase(words: readonly string[], labelKey: LabelKey, shortest = 
   return [];
 }
 
-const NO_COMMAND_WORDS: ReadonlyMap<string, { readonly says: string; readonly anywhere: boolean }> = new Map(
-  NO_COMMAND_FOR.flatMap(({ says, words, anywhere }) => words.map((phrase) => [phrase, { says, anywhere: anywhere === true }] as const)));
-
 /** What to say when the words name something the app has no command for; null when it has one, or may have. */
 function noCommandLine(phrase: string): string | null {
-  const bare = phrase.replace(/^(?:make|add|create|do) /u, '');
+  const bare = phrase.replace(/^(?:make|add|create|do|draw) /u, '');
   return (NO_COMMAND_WORDS.get(phrase) ?? NO_COMMAND_WORDS.get(bare))?.says ?? null;
 }
 
@@ -131,7 +149,7 @@ export function openingPhraseKeys(phrase: string): readonly string[] {
 
 /** The words of a wish that name something, for a last look at the commands' own words. */
 export function wishContent(phrase: string): readonly string[] {
-  return phrase.split(' ').slice(0, MOST_WORDS).filter((word) => word !== '' && !FILLER.has(word) && !/^(?:up|down|out|off|back|add|two|one)$/u.test(word));
+  return phrase.split(' ').slice(0, MOST_WORDS).filter((word) => word !== '' && !FILLER.has(word) && !/^(?:up|down|out|off|back|add|two|one|\d.*)$/u.test(word));
 }
 
 const REGION_WORDS = new Set(PHOTO_REGIONS.flatMap(({ words }) => words));
@@ -159,6 +177,8 @@ export function readWish(phrase: string, labelKey: LabelKey): Wish | null {
 
   const removed = REMOVE.exec(phrase)?.[1]?.split(' ').filter((word) => !FILLER.has(word)) ?? [];
   if (removed.length > 0) {
+    // The background itself, plain or "white"; "the stain from the background" is about the stain.
+    if (removed.length < 3 && removed.at(-1) === 'background' && !/ (?:from|in|on|of|off) /u.test(phrase)) return { keys: plainWordKeys('no background'), note: CLOSEST };
     // "Remove the yellow tint" takes away a colour, not a thing.
     const known = removed.map((word) => ['remove ' + word, 'less ' + word].map(phraseKeys).find((keys) => keys.length > 0)).find(Boolean);
     return { keys: known ?? plainWordKeys('remove something'), note: CLOSEST };

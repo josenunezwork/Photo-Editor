@@ -368,7 +368,12 @@ async function qualifyBrushCommitParity(page: Page) {
 
 const PAINT_MODES = ['normal', 'multiply', 'screen', 'overlay', 'soft-light', 'color', 'luminosity'] as const;
 
-/** What strokes at 30, 60 and 100 % gave over alpha 255, 128, 13 and 0 before locked alpha had a rule of its own. */
+/**
+ * What strokes at 30, 60 and 100 % gave over alpha 255, 128, 13 and 0 before locked alpha had a rule of its own, on an
+ * Apple GPU. That cuts a value off at the half float below when a layer stores it; the software renderer GitHub runs
+ * takes the nearest. The two lie up to an eighth of a byte step apart, so a value beside the border of two bytes can
+ * land one step away there, never two.
+ */
 const UNLOCKED_BANDS: Record<(typeof PAINT_MODES)[number] | 'clone', readonly string[]> = {
   'normal': ['887591ff 9a6d82a6 c0524256 c84a1e4c', 'a76572ff b45c5dcc c64d2d9e c84a1e99', 'c84a1eff c84a1eff c84a1eff c84a1eff'],
   'multiply': ['547091ff 7c6881a6 bc514256 c84a1e4c', '4e5871ff 8c535ccc c14b2c9e c84a1e99', '452110ff 993a18ff c4491dff c84a1eff'],
@@ -380,10 +385,17 @@ const UNLOCKED_BANDS: Record<(typeof PAINT_MODES)[number] | 'clone', readonly st
   'clone': ['797292ff 866983a6 a4484656 aa3c284c', '916074ff 9b5560cc a840339e aa3c2899', 'aa3c28ff aa3c28ff aa3c28ff aa3c28ff'],
 };
 
+/** The farthest any color or alpha of `bands` lies from the same one in `others`, in steps of one byte. */
+function stepsApart(bands: readonly string[], others: readonly string[]): number {
+  const bytes = (hex: readonly string[]) => hex.join('').match(/../g)!.map((byte) => parseInt(byte, 16));
+  const other = bytes(others);
+  return Math.max(...bytes(bands).map((value, at) => Math.abs(value - other[at]!)));
+}
+
 /**
  * One solid stroke over bands of a single colour at alpha 255, 128, 13 and 0, for every paint mode at
  * 30, 60 and 100 %, by dabs on the GPU, by uploaded coverage and by a fill; Clone from the layer's opaque lower half as well.
- * `bands` is each band's straight colour and alpha as hex.
+ * `bands` is each band's straight colour and alpha as hex. `storesNearest`: see `UNLOCKED_BANDS`.
  */
 async function paintOverSeeThroughPixels(page: Page, modes: readonly (typeof PAINT_MODES)[number][]) {
   return page.evaluate(async (paintModes) => {
@@ -408,6 +420,9 @@ async function paintOverSeeThroughPixels(page: Page, modes: readonly (typeof PAI
     const layer = layers.createRasterLayer({ id: 'edge', name: 'Edge', width, height });
     const placed = { offset: { x: 0, y: 0 }, rotation: 0, size: { w: width, h: height } };
     const results: Record<string, { bands: string[] }> = {};
+    // The green of 130 lies two thirds of the way from the half float 0x3324 to the next one.
+    renderer.uploadPixelsToLayer('edge', width, height, base);
+    const storesNearest = renderer.readLayerHalfPixels(layer)!.data[1] === 0x3325;
     const run = (name: string, target: Parameters<typeof renderer.setChannelTarget>[0], stroke: (dabs: ReturnType<typeof brushMod.consumePendingStrokeDabs>) => unknown) => {
       renderer.uploadPixelsToLayer('edge', width, height, base);
       if (!renderer.copyLayerTexture('edge', 'edge-backup')) throw new Error('backup failed');
@@ -431,7 +446,7 @@ async function paintOverSeeThroughPixels(page: Page, modes: readonly (typeof PAI
       }
     }
     renderer.dispose();
-    return results;
+    return { strokes: results, storesNearest };
   }, modes);
 }
 
@@ -498,18 +513,22 @@ describe('GPU brush and clone commit parity', () => {
     try {
       const page = await browser.newPage();
       await page.goto(url);
-      const result = await paintOverSeeThroughPixels(page, PAINT_MODES);
-      expect(Object.keys(result)).toHaveLength(3 * 3 * (PAINT_MODES.length * 2 + 2));
+      const { strokes, storesNearest } = await paintOverSeeThroughPixels(page, PAINT_MODES);
+      expect(Object.keys(strokes)).toHaveLength(3 * 3 * (PAINT_MODES.length * 2 + 2));
       [30, 60, 100].forEach((strength, index) => {
         for (const stroke of [...PAINT_MODES.flatMap((mode) => [`${mode} ${strength} dabs`, `${mode} ${strength} coverage`]), `fill ${strength}`, `clone ${strength}`]) {
           const kind = stroke.split(' ')[0]!;
-          const before = UNLOCKED_BANDS[(kind === 'fill' ? 'normal' : kind) as keyof typeof UNLOCKED_BANDS][index]!;
-          expect(result[`free ${stroke}`]!.bands.join(' '), stroke).toBe(before);
+          const mode = kind === 'fill' ? 'normal' : kind;
+          const before = UNLOCKED_BANDS[mode as keyof typeof UNLOCKED_BANDS][index]!;
+          const free = strokes[`free ${stroke}`]!.bands;
+          expect(stepsApart(free, before.split(' ')), `${stroke}: ${free.join(' ')}, recorded ${before}`).toBeLessThanOrEqual(storesNearest ? 1 : 0);
+          // Only the recording is from another renderer. What this one drew itself has to agree to the byte everywhere.
+          if (kind !== 'clone') expect(free, `${stroke} and the dabs`).toEqual(strokes[`free ${mode} ${strength} dabs`]!.bands);
           // A single channel keeps alpha too, without the lock: its red stays the weighed one.
-          const red = before.split(' ').map((band, at) => `${band.slice(0, 2)}82aa${['ff', '80', '0d', '00'][at]!}`);
-          expect(result[`red only ${stroke}`]!.bands, `red only ${stroke}`).toEqual(red);
-          const [opaque, half, faint, clear] = result[`locked ${stroke}`]!.bands;
-          const color = before.slice(0, 6);
+          const red = free.map((band, at) => `${band.slice(0, 2)}82aa${['ff', '80', '0d', '00'][at]!}`);
+          expect(strokes[`red only ${stroke}`]!.bands, `red only ${stroke}`).toEqual(red);
+          const [opaque, half, faint, clear] = strokes[`locked ${stroke}`]!.bands;
+          const color = free[0]!.slice(0, 6);
           expect([opaque, half, faint, clear!.slice(6)], `locked ${stroke}`).toEqual([`${color}ff`, `${color}80`, `${color}0d`, '00']);
         }
       });

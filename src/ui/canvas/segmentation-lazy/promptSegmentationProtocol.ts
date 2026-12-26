@@ -1,3 +1,5 @@
+import type { ThingPrint } from '@/lib/segmentation/sameThing';
+
 // Messages between the page and the prompt-segmentation worker. Types only: nothing here is emitted into a chunk.
 
 /** One point the person marked, in the pixel space of the requested output (which covers the whole encoded photo). */
@@ -41,8 +43,17 @@ export interface PromptThing {
   readonly person: boolean;
   /** 0 or 255 per pixel, at the encoded photo's size. */
   readonly alpha: Uint8Array;
+  /** What it was put together from, outlined like `alpha`: the shade and the foot of a lamp. */
+  readonly parts?: readonly Uint8Array[];
   /** The thing cut out on nothing, square, straight alpha. */
   readonly picture: { readonly size: number; readonly rgba: Uint8ClampedArray };
+}
+
+/** Where a photo shows what looks the same as a marked thing (sameThingLook.ts); the outline is one bit per cell of `THING_PLANE`. */
+export interface SameThingFound {
+  readonly bits: Uint32Array;
+  /** Nobody has to look: it is the same beyond doubt, and nothing else in the photo comes near. */
+  readonly isSure: boolean;
 }
 
 /** The photo's things, the likeliest first, and the encoded photo's size. */
@@ -78,6 +89,12 @@ export type PromptSegmentationRequest =
   | { readonly kind: 'refine'; readonly id: number; readonly sampleKey: string; readonly mask: { readonly width: number; readonly height: number; readonly alpha: Uint8Array }; readonly points: readonly PromptPoint[]; readonly source?: boolean }
   /** Looks for the things the encoded photo shows, `words` being where words stand on it. A cancelled look goes on where it stopped when asked again. */
   | { readonly kind: 'things'; readonly id: number; readonly wasmUrl: string; readonly sampleKey: string; readonly words: readonly PromptThing['box'][] }
+  /** Whether the outline (one bit per cell of `THING_PLANE`) is mostly a person: such a mark is not looked for in other photos. */
+  | { readonly kind: 'somebody'; readonly id: number; readonly wasmUrl: string; readonly frame: PromptFrame; readonly outline: Uint32Array }
+  /** What to remember of the outlined thing, to look for it in other photos. The resident photo stays. */
+  | { readonly kind: 'print'; readonly id: number; readonly wasmUrl: string; readonly frame: PromptFrame; readonly outline: Uint32Array }
+  /** Looks for the remembered thing in another photo; with `at` (shares of the photo) somebody pointed it out. */
+  | { readonly kind: 'same-thing'; readonly id: number; readonly wasmUrl: string; readonly frame: PromptFrame; readonly print: ThingPrint; readonly at?: PromptPoint }
   /** The answer to a `source-request` of decode or refine `id`: the photo at most `maxEdge` on its long edge, or null. */
   | { readonly kind: 'source'; readonly id: number; readonly frame: PromptFrame | null }
   /** Aborts request `id` only; the worker, its compiled models and the resident photo stay. */
@@ -95,4 +112,7 @@ export type PromptSegmentationReply =
   | { readonly id: number; readonly kind: 'mask'; readonly mask: PromptMask }
   | { readonly id: number; readonly kind: 'refined'; readonly mask: PromptRefinedMask }
   | { readonly id: number; readonly kind: 'things'; readonly found: PromptThings }
+  | { readonly id: number; readonly kind: 'somebody'; readonly isSomebody: boolean }
+  | { readonly id: number; readonly kind: 'print'; readonly print: ThingPrint | null }
+  | { readonly id: number; readonly kind: 'same-thing'; readonly found: SameThingFound | null }
   | { readonly id: number; readonly kind: 'unavailable'; readonly reason: PromptUnavailableReason; readonly detail?: string };

@@ -273,6 +273,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   ],
   'menu-rare-openraster': ['src/lib/project/openRaster.ts'],
   'menu-rare-svg': [
+    'src/lib/image/svgPage.ts',
     'src/lib/image/svgPicture.ts',
     'src/lib/vector/svgPathData.ts',
     'src/lib/vector/svgShapes.ts',
@@ -350,7 +351,15 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-photo-layout': [
     'src/lib/layer/photoLayouts.ts',
     'src/ui/dialogs/PhotoLayoutDialog.tsx',
+    'src/ui/dialogs/collagePhotoFit.ts',
+    'src/ui/dialogs/collageShapes.ts',
     'src/ui/dialogs/photoLayoutCopy.ts',
+  ],
+  'menu-rare-print': [
+    'src/lib/export/printLayout.ts',
+    'src/ui/dialogs/PrintDialog.tsx',
+    'src/ui/dialogs/PrintSheetPortal.tsx',
+    'src/ui/dialogs/printCopy.ts',
   ],
   'menu-rare-another-size': [
     'src/lib/document/arrangeInSize.ts', 'src/lib/document/edgeBands.ts', 'src/lib/export/sizeExports.ts',
@@ -439,6 +448,7 @@ const STRAY_SOURCE_HOMES = [
   // Ask's workers, Content-Aware Scale and the filters' preview read it; that file imports no page code either.
   ['menu-rare-photo-measurements', 'src/lib/bilinearResample.ts'],
   ['project-methods', 'src/lib/automation/project/decide/index.ts'],
+  ['promptSegmentation.worker', 'src/lib/segmentation/photoWholes.ts'],
 ] as const;
 
 /** The automation host's pins and the background features', ready for `MANUAL_CHUNK_SOURCE_PINS` in vite.config.ts. */
@@ -602,6 +612,7 @@ export const IMAGE_FILE_HEADER_SOURCE_PATHS = Object.freeze([
  */
 export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/programWarmupRequest.ts',
+  'src/lib/shell/addLightState.ts',
   'src/lib/shell/smoothSkinRequest.ts',
   'src/engine/blendModes.ts',
   'src/engine/gl/rasterTileRects.ts',
@@ -750,6 +761,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/model/SavedSelection.ts',
   'src/model/Selection.ts',
   'src/model/VectorContent.ts',
+  'src/model/AddedLight.ts',
   'src/model/projectColorTags.ts',
   'src/model/toolRegistry.ts',
   'src/state/documentTabsStore.ts',
@@ -877,11 +889,13 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/agentPolicyFeedback.ts',
   'src/lib/automation/agent/agentRunProtocol.ts',
   'src/lib/automation/agent/agentToolSurface.ts',
+  'src/lib/automation/agent/creativePartner/askEverydayWords.ts',
   'src/lib/automation/agent/creativePartner/assignmentValidation.ts',
   'src/lib/automation/agent/creativePartner/colorTreatments.ts',
   'src/lib/automation/agent/creativePartner/imageEngineFallbackCopy.ts',
   'src/lib/automation/agent/creativePartner/markRemovalRequest.ts',
   'src/lib/automation/agent/creativePartner/measuredPhotoCorrection.ts',
+  'src/lib/automation/agent/creativePartner/nearestOnDeviceReply.ts',
   'src/lib/automation/agent/creativePartner/productFramingIntent.ts',
   'src/lib/automation/agent/creativePartner/projectBriefRules.ts',
   'src/lib/automation/agent/creativePartner/providerTypes.ts',
@@ -1288,7 +1302,7 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
 ] as const);
 
 /** Independent first-use chunks share accounting, never a static implementation bundle. */
-export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-aware-scale', 'image-codecs', 'native-selection', 'photo-action-preview', 'canvas-extension', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint', 'automation-panel', 'clear-history', 'project-photo-conflict', 'desktop-host', 'automation-jobs-dialog'] as const);
+export const EDITOR_FEATURE_ON_DEMAND_CHUNK_NAMES = Object.freeze(['content-aware-scale', 'image-codecs', 'native-selection', 'photo-action-preview', 'canvas-extension', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint', 'automation-panel', 'clear-history', 'project-photo-conflict', 'desktop-host', 'automation-jobs-dialog', 'blob-ai-mark'] as const);
 
 /**
  * The automation Jobs dialog and the modules only it uses. `AutomationWorkspaceHost` loads it through

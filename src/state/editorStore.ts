@@ -91,6 +91,7 @@ import {
   LAYER_BOUNDS_SELECTION_LABELS,
   insertLayer,
   insertionIndexAboveActive,
+  layerCountHistoryLabel,
   normalizeSelectedLayerIds,
   operationLayerIdsForRequestedLayer,
   parentForNewLayer,
@@ -1322,6 +1323,7 @@ interface CompletedDocumentCommandWitness {
 }
 
 const completedDocumentCommandWitnesses = new WeakMap<Command, CompletedDocumentCommandWitness>();
+const coalescedResourceHooks = new WeakMap<Command, { readonly redo: () => void; readonly undo: () => void; readonly freshStartContext: DocumentStartContext }>();
 const verifiedUndoPublications = new WeakMap<HistoryState, { readonly command: Command; readonly preimage: Document }>();
 
 /** What Select ▸ Reselect would bring back now: nothing while a selection is active, or for another document or size. */
@@ -3212,6 +3214,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (nativeWitness) completedDocumentCommandWitnesses.set(contextualCommand, nativeWitness);
     const gestureUndoDocument = gestureUndoDocuments.get(command);
     if (gestureUndoDocument) gestureUndoDocuments.set(contextualCommand, gestureUndoDocument);
+    const resourceHooks = coalescedResourceHooks.get(command);
+    if (resourceHooks) coalescedResourceHooks.set(contextualCommand, resourceHooks);
     inheritSelectionCommandEndpoints(command, contextualCommand);
     const source = get();
     const publicationAttempt: CommandDocumentPublicationAttempt = {
@@ -3328,6 +3332,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (completedDocumentWitness) completedDocumentCommandWitnesses.set(contextual.command, completedDocumentWitness);
     const gestureUndoDocument = gestureUndoDocuments.get(command);
     if (gestureUndoDocument) gestureUndoDocuments.set(contextual.command, gestureUndoDocument);
+    const resourceHooks = coalescedResourceHooks.get(command);
+    if (resourceHooks) coalescedResourceHooks.set(contextual.command, resourceHooks);
     const completedResourceWitness = completedResourceCommandWitnesses.get(command);
     if (completedResourceWitness) completedResourceCommandWitnesses.set(contextual.command, completedResourceWitness);
     // `bumpRevision` below only replaces the wrapper object, so the selection
@@ -3933,6 +3939,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     };
     if (nativeReplayWitness) completedDocumentCommandWitnesses.set(command, nativeReplayWitness);
     if (options?.coalesceKey) gestureUndoDocuments.set(command, undoDocument);
+    if (options?.coalesceKey && (resourceDo || resourceUndo)) {
+      const startContext = get().documentStartContext;
+      coalescedResourceHooks.set(command, {
+        redo: () => resourceDo?.(before, after),
+        undo: () => resourceUndo?.(undoDocument, after),
+        freshStartContext: options.consumesFreshCanvas === true && startContext === 'blank-canvas' ? startContext : null,
+      });
+    }
     executeCommand(command, options);
   };
 
@@ -5553,6 +5567,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // Only a caller that names its run's start gets one; other keyed commits stay unrecorded.
       const resolved = options?.undoDocument ? resolveGestureUndoOptions(options) : options;
       const undoDocument = resolved?.undoDocument ?? before;
+      const top = get().history.undoStack.at(-1);
+      const inheritedResources = resolved?.coalesceKey && top?.coalesceKey === resolved.coalesceKey
+        ? coalescedResourceHooks.get(top)
+        : undefined;
       const beforeSelectedLayerIds = normalizeSelectedLayerIds(before, get().selectedLayerIds);
       const undoSelectedLayerIds = undoDocument === before ? beforeSelectedLayerIds : normalizeSelectedLayerIds(undoDocument, beforeSelectedLayerIds);
       const afterSelectedLayerIds = normalizeSelectedLayerIds(
@@ -5564,8 +5582,16 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       );
       const command: Command = {
         label,
-        do: () => setDocumentFromCommand(committedAfter, options?.isolationToken, afterSelectedLayerIds),
-        undo: () => setDocumentFromCommand(undoDocument, options?.isolationToken, undoSelectedLayerIds),
+        do: () => {
+          inheritedResources?.redo();
+          setDocumentFromCommand(committedAfter, options?.isolationToken, afterSelectedLayerIds);
+          if (inheritedResources?.freshStartContext) set({ documentStartContext: null });
+        },
+        undo: () => {
+          inheritedResources?.undo();
+          setDocumentFromCommand(undoDocument, options?.isolationToken, undoSelectedLayerIds);
+          if (inheritedResources?.freshStartContext) set({ documentStartContext: inheritedResources.freshStartContext });
+        },
         ...(options?.recipeMintWitness ? { recipeMintWitness: undefined } : {}),
       };
       if (options?.recipeMintWitness) command.recipeMintWitness = consumeHistoryRecipeMintWitnessV1(options.recipeMintWitness, before, committedAfter, command) ?? undefined;
@@ -5576,6 +5602,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         resourceReplayPublication: null,
       });
       if (options?.undoDocument && resolved?.coalesceKey) gestureUndoDocuments.set(command, undoDocument);
+      if (inheritedResources) coalescedResourceHooks.set(command, inheritedResources);
       return pushCompletedCommand(command, resolved, after, before, afterSelectedLayerIds);
     },
     commitCompletedDocumentResourceCommand: (label, before, after, redo, undo, backupIds, memoryBytes, options) => {
@@ -8337,7 +8364,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         height: before.height,
         parentId: plan.parentId,
       });
-      runDocumentCommand('Group layer', (document) => projectLayerGrouping(document, plan, group),
+      runDocumentCommand(layerCountHistoryLabel('Group', plan.rootIds.length), (document) => projectLayerGrouping(document, plan, group),
         undefined, undefined, undefined, undefined, undefined, () => [group.id]);
     },
     ungroupLayer: (layerId) => {

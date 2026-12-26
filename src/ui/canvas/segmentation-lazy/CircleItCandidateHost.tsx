@@ -11,6 +11,7 @@ import {
   type LocalSegmentationSelectionCandidateKind,
   type LocalSegmentationSourceBinding,
 } from '@/lib/automation/spatial/localSegmentation';
+import { SPATIAL_MASK_MAX_PIXELS } from '@/lib/automation/spatial/spatialMaskLimits';
 import { choiceCardLabel } from '@/ui/primitives/choiceCard';
 import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import {
@@ -52,6 +53,7 @@ import {
   circleItRingAlpha8V1,
   rankCircleItCandidatesV1,
   scoreCircleItCandidateV1,
+  selectionPlaneAtSize,
   type CircleItCandidateKindV1,
   type CircleItCandidateScoreV1,
 } from './circleItCandidateModel';
@@ -348,16 +350,17 @@ export function CircleItCandidateHost({
     const finish = () => { if (controllerRef.current === controller) controllerRef.current = null; };
     void (async () => {
       await runtime.initialize(controller.signal);
-      const source = await captureRef.current();
+      const source = await captureRef.current(SPATIAL_MASK_MAX_PIXELS);
       if (controller.signal.aborted) return;
       if (!source) throw new Error('The local selection source is unavailable.');
       const sourceDigest = await digestRef.current(source.rgba);
       const bound: LocalSegmentationSourceBinding = Object.freeze({
         source: Object.freeze({}), document: source.document, documentId: source.documentId,
         revision: source.revision, generation: source.generation, sourceDigest,
-        width: source.width, height: source.height,
+        width: source.rgbaWidth, height: source.rgbaHeight,
       });
-      if (source.width * source.height !== ringAlpha8.length) throw new Error('The ring does not match this document.');
+      if (source.width !== width || source.height !== height) throw new Error('The ring does not match this document.');
+      const ring = selectionPlaneAtSize(ringAlpha8, width, height, bound.width, bound.height);
       const kinds = skyRequested ? [...BASE_KINDS, 'sky-estimate' as const] : BASE_KINDS;
       const results = await runtime.segmentSelectionSet({ binding: bound, rgba: source.rgba, kinds, signal: controller.signal });
       // CR7 § 3.4 — a completion that outlived its request draws nothing and is
@@ -368,12 +371,12 @@ export function CircleItCandidateHost({
         await nextTask();
         if (controller.signal.aborted || controllerRef.current !== controller) return;
         const alpha8 = readLocalSegmentationSelectionCandidateAlpha8(result.candidate);
-        if (!alpha8 || alpha8.length !== ringAlpha8.length) continue;
+        if (!alpha8 || alpha8.length !== ring.length) continue;
         scored.push({
           kind: result.kind,
           candidate: result.candidate,
-          score: scoreCircleItCandidateV1(result.kind, ringAlpha8, alpha8),
-          maskThumb: buildCandidateMaskThumb(alpha8, ringAlpha8, bound.width, bound.height),
+          score: scoreCircleItCandidateV1(result.kind, ring, alpha8),
+          maskThumb: buildCandidateMaskThumb(alpha8, ring, bound.width, bound.height),
         });
       }
       const ranking = rankCircleItCandidatesV1(scored.map((entry) => entry.score));
@@ -399,7 +402,7 @@ export function CircleItCandidateHost({
       if (controller.signal.aborted || error instanceof LocalSegmentationCancelledError) return;
       setStatus('failed');
     });
-  }, [createRuntime, ringAlpha8, skyRequested]);
+  }, [createRuntime, height, ringAlpha8, skyRequested, width]);
 
   const chosenCandidate = useMemo(
     () => derived.find((entry) => entry.kind === chosen) ?? null,
@@ -413,7 +416,8 @@ export function CircleItCandidateHost({
    * binding exists to refuse. The source digest is deliberately not re-hashed
    * here: re-reading and hashing the full composite on every press would put a
    * multi-megabyte readback inside the consent path, and any change that moved
-   * pixels also moved the revision.
+   * pixels also moved the revision. The dimensions are the photo's own: the
+   * binding's are those of the smaller copy a large photo is looked at on.
    */
   const bindingStillCurrent = useCallback((bound: LocalSegmentationSourceBinding): boolean => {
     // CR7_RING_GUARD_BINDING_CURRENT
@@ -423,16 +427,14 @@ export function CircleItCandidateHost({
       && live.documentId === bound.documentId
       && live.revision === bound.revision
       && live.generation === bound.generation
-      && live.width === bound.width
-      && live.height === bound.height;
-  }, []);
+      && live.width === width
+      && live.height === height;
+  }, [height, width]);
 
   const accept = useCallback(() => {
     const featherPx = circleItFeatherPx(featherRadius);
     const acceptanceEpoch = acceptanceEpochRef.current + 1;
     acceptanceEpochRef.current = acceptanceEpoch;
-    const width = binding?.width ?? 0;
-    const height = binding?.height ?? 0;
     if (!chosenCandidate) {
       // `Keep Ring Selection`: the geometry is the person's own, so it needs no
       // model acceptance token — only a document to publish against.
@@ -454,7 +456,8 @@ export function CircleItCandidateHost({
         if (!accepted) { setStatus('stale'); return; }
         const alpha8 = readAcceptedLocalSegmentationSelectionAlpha8(accepted);
         if (!alpha8) { setStatus('stale'); return; }
-        const preview = circleItPreviewSelectionV1({ ring: ringAlpha8, candidate: alpha8, width, height, featherPx });
+        const candidate = selectionPlaneAtSize(alpha8, binding.width, binding.height, width, height);
+        const preview = circleItPreviewSelectionV1({ ring: ringAlpha8, candidate, width, height, featherPx });
         if (!preview) { setStatus('stale'); return; }
         await nextTask();
         if (superseded()) return;
@@ -463,7 +466,7 @@ export function CircleItCandidateHost({
       .catch(() => {
         if (acceptanceEpochRef.current === acceptanceEpoch && bindingStillCurrent(binding)) setStatus('stale');
       });
-  }, [binding, bindingStillCurrent, chosenCandidate, consumeAcceptanceToken, featherRadius, ringAlpha8]);
+  }, [binding, bindingStillCurrent, chosenCandidate, consumeAcceptanceToken, featherRadius, height, ringAlpha8, width]);
 
   const drawAgain = useCallback(() => {
     acceptanceEpochRef.current += 1;

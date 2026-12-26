@@ -59,7 +59,7 @@ import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { LayerBlendModeControl } from './LayerBlendModeControl';
 import { focusFirstLayerRowCell, moveFromLayerRowCell, openRowMenu } from './layerRowKeys';
 import { LayerBlendModeExplanation } from './LayerBlendModeExplanation';
-import { FirstLayerInvite, NewAdjustmentLayerButton } from './LayerAdjustmentMenu';
+import { CutOutPhotoButton, FirstLayerInvite, NewAdjustmentLayerButton } from './LayerAdjustmentMenu';
 import { loadLayerMenuGlyphs } from './LayerContextMenuLabel';
 import { LayerInfoMark } from './LayerInfoMark';
 import { LayerReviewFallback, LayerWorkflowFallback, PanelButton } from './LayerPanelParts';
@@ -70,6 +70,7 @@ import { LayerOpacityRecovery } from './LayerOpacityRecovery';
 import { layerDropLineRowId, layerRowBlockingAncestorName, layerRowChildCount, layerRowDepth, layerRowLockingAncestorName, layerTreeRowIndex } from './layerTreeIndex';
 import { rowLockPress } from './LayerRowLock';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { openAddedLightFromLayers } from './openAddedLightFromLayers';
 import { requestPutBehind } from '@/lib/shell/putBehindRequest';
 import { SHORTCUTS, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR, hasOpenModalLayer } from '@/lib/shell/focusLayer';
@@ -750,8 +751,12 @@ export function LayersPanel() {
   );
   const canCreateMask = maskCreateOptions.some((option) => !option.disabled);
   // Offered only when it would work: a lock on the layer or its group refuses the mask.
-  const showSelectionMaskAction = activeLayer && filteredLayerIdSet.has(activeLayer.id)
-    && hasSelection && canCreateLayerMask(activeLayer) && !layerMaskEditLockedReason(document, activeLayer);
+  const canMaskActiveLayer = activeLayer && filteredLayerIdSet.has(activeLayer.id)
+    && canCreateLayerMask(activeLayer) && !layerMaskEditLockedReason(document, activeLayer);
+  const showSelectionMaskAction = canMaskActiveLayer && hasSelection;
+  // Only under a photo placed from a file and in sight: an empty or painted layer has no subject of its own to find.
+  const showCutOutAction = canMaskActiveLayer && !hasSelection && activeLayer.sourceProvenance?.importMode === 'place'
+    && document && document.layers.length > 1 && layerHasVisibleAncestry(document, activeLayer);
   // Said while the mask is being painted, the moment it answers a question; a masked layer at rest needs no standing note.
   const paintingActiveMask = activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === activeLayer?.id;
   const showMaskBackdropHint = useMemo(
@@ -1342,7 +1347,7 @@ export function LayersPanel() {
   // double-click window starts rename on that layer instead and swallows the
   // rest of the gesture. Rows that do not reflow still get `onDoubleClick`.
   // A live text layer's T thumbnail does the same, and opens the text instead.
-  const namePressRef = useRef<{ at: number; layerId: string; opens: 'rename' | 'text'; x: number; y: number } | null>(null);
+  const namePressRef = useRef<{ at: number; layerId: string; opens: 'rename' | 'text' | 'light'; x: number; y: number } | null>(null);
   const editTextLayer = (layerId: string) => {
     const state = useEditorStore.getState();
     if (!findLayerById(state.document?.layers, layerId)?.text || !admitEdit()) return;
@@ -1359,6 +1364,9 @@ export function LayersPanel() {
   };
   const editTextLayerRef = useRef(editTextLayer);
   editTextLayerRef.current = editTextLayer;
+  const editLightGroup = (layerId: string) => openAddedLightFromLayers(layerId, admitEdit, retireLayerRowActionFocus, actions?.showToast);
+  const editLightGroupRef = useRef(editLightGroup);
+  editLightGroupRef.current = editLightGroup;
   // A click on a row leaves the keys to the photo, so the row menu's F2 is heard from there too.
   useEffect(() => addCanvasKeyListener(window, 'keydown', (event) => {
     const { activeLayerId: layerId } = useEditorStore.getState();
@@ -1385,6 +1393,7 @@ export function LayersPanel() {
       event.stopPropagation();
       swallowUntil = performance.now() + NAME_DOUBLE_PRESS_MS;
       if (press.opens === 'text') editTextLayerRef.current(press.layerId);
+      else if (press.opens === 'light') editLightGroupRef.current(press.layerId);
       else startRenameByIdRef.current(press.layerId);
     };
     const swallow = (event: Event) => {
@@ -1578,6 +1587,7 @@ export function LayersPanel() {
       announceVisibilityResult('All layers shown.');
     }
     if (action === 'put-behind' && document) requestPutBehind({ documentId: document.id, layerId: layer.id });
+    if (action === 'edit-light' && document) editLightGroup(layer.id);
     if (action === 'clipping-toggle') setLayerClipToBelow(layer.id, !layer.clipToBelow);
     if (action === 'adjustment-scope-backdrop') setAdjustmentScope(layer.id, 'backdrop');
     if (action === 'adjustment-scope-group') setAdjustmentScope(layer.id, 'group');
@@ -1752,13 +1762,15 @@ export function LayersPanel() {
         : { at: performance.now(), layerId: layer.id, opens: 'rename', x: event.clientX || 0, y: event.clientY || 0 };
     },
     onThumbnailPointerDown: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => {
-      // Cmd/Ctrl presses load the layer as a selection; they never open the text.
-      namePressRef.current = !layer.text || event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey ? null
-        : { at: performance.now(), layerId: layer.id, opens: 'text', x: event.clientX || 0, y: event.clientY || 0 };
+      // Cmd/Ctrl presses load the layer as a selection; they never open the text or light sheet.
+      const opens = layer.text ? 'text' : (layer.type === 'group' && layer.addedLight ? 'light' : null);
+      namePressRef.current = !opens || event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey ? null
+        : { at: performance.now(), layerId: layer.id, opens, x: event.clientX || 0, y: event.clientY || 0 };
     },
     onThumbnailDoubleClick: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => {
       if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
       if (layer.text) editTextLayer(layer.id);
+      else if (layer.type === 'group' && layer.addedLight) editLightGroup(layer.id);
       else if (layer.type === 'raster' && layer.smartObject) actions?.editSmartObjectContents();
       else if (layer.type === 'raster') revealLayerStyles(layer.id);
     },
@@ -2055,14 +2067,17 @@ export function LayersPanel() {
         </ScrollArea.Scrollbar>
       </ScrollArea.Root>
 
-      {/* One layer is where every photo starts: the space under it offers the two usual next steps. */}
+      {/* One layer is where every photo starts: the space under it offers the usual next steps. */}
       {document?.layers.length === 1 && !layerFilterActive ? (
-        <FirstLayerInvite onAddAdjustment={addAdjustmentLayer} onAddLayer={() => addFromEmptyStack(() => addLayer())} />
+        <FirstLayerInvite onAddAdjustment={addAdjustmentLayer} onAddLayer={() => addFromEmptyStack(() => addLayer())} onAddPhoto={actions?.placeFilePicker} />
       ) : null}
 
       {/* Below the list, so making a selection or a mask never moves the rows. Its button and Mask Properties are one height. */}
-      {showSelectionMaskAction || (activeLayer?.hasMask && document) ? (
+      {showSelectionMaskAction || showCutOutAction || (activeLayer?.hasMask && document) ? (
         <div className="flex shrink-0 flex-col items-start gap-1.5" data-layer-mask-slot="">
+          {showCutOutAction && actions?.cutOutSubject ? (
+            <CutOutPhotoButton onPress={() => actions.cutOutSubject().then((done) => { if (done) focusLayerRow(activeLayer.id); })} />
+          ) : null}
           {showSelectionMaskAction ? (
             <button
               className="btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 inline-flex items-center gap-1.5 self-start rounded px-2.5 text-[12px] font-medium bg-button-fill text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"

@@ -14,6 +14,7 @@ import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { SAVED_SELECTION_DIALOG_COPY, savedSelectionSlotAddressLine } from '@/ui/dialogs/savedSelectionDialogCopy';
 import { SAVED_SELECTION_RETURN_COPY } from '@/ui/dialogs/savedSelectionReturn';
+import { selectionPreviewInk } from '@/ui/dialogs/selectionPreviewInk';
 import { SAVED_SELECTION_LOAD_REVIEW_COPY as COPY } from './savedSelectionLoadReviewCopy';
 import type { LoadRow } from './savedSelectionLoadReviewModel';
 import { useSavedSelectionLoadWorkflow } from './useSavedSelectionLoadWorkflow';
@@ -90,6 +91,7 @@ function buildSelectionPreviewDataUrl(entry: SavedSelection | undefined, invert:
   const data = image.data;
   const { x: bx, y: by, w: bw, h: bh } = entry.bounds;
   const alphaGrid = new Uint8Array(rect.w * rect.h);
+  const [red, green, blue] = selectionPreviewInk();
 
   for (let py = 0; py < rect.h; py += 1) {
     const sy = Math.min(entry.height - 1, Math.floor(((py + 0.5) * entry.height) / rect.h));
@@ -103,10 +105,9 @@ function buildSelectionPreviewDataUrl(entry: SavedSelection | undefined, invert:
       alphaGrid[py * rect.w + px] = cov >= 0.5 ? 1 : 0;
       if (cov <= 0.01) continue;
       const offset = ((rect.y + py) * PREVIEW_W + (rect.x + px)) * 4;
-      // Vibrant accent-blue selection veil readable on both light and dark checkerboards.
-      data[offset] = 59;
-      data[offset + 1] = 130;
-      data[offset + 2] = 246;
+      data[offset] = red;
+      data[offset + 1] = green;
+      data[offset + 2] = blue;
       data[offset + 3] = Math.round(cov * 145);
     }
   }
@@ -127,9 +128,9 @@ function buildSelectionPreviewDataUrl(entry: SavedSelection | undefined, invert:
         alphaGrid[idx + rect.w] === 0;
       if (!onEdge) continue;
       const offset = ((rect.y + py) * PREVIEW_W + (rect.x + px)) * 4;
-      data[offset] = 37;
-      data[offset + 1] = 99;
-      data[offset + 2] = 235;
+      data[offset] = red;
+      data[offset + 1] = green;
+      data[offset + 2] = blue;
       data[offset + 3] = 235;
     }
   }

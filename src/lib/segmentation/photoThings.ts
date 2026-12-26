@@ -68,6 +68,16 @@ export function thingCell(x: number, y: number): number {
 
 export const hasCell = (bits: Uint32Array, cell: number): boolean => ((bits[cell >>> 5]! >>> (cell & 31)) & 1) === 1;
 
+/** A mark on a photo of `width` by `height` pixels (0 to 1 for each) as an outline of cells. */
+export function outlineOfMask(mask: Float32Array, width: number, height: number): Uint32Array {
+  const bits = new Uint32Array(WORDS);
+  for (let cell = 0; cell < CELLS; cell++) {
+    const x = Math.floor(((cell % THING_PLANE) + 0.5) * width / THING_PLANE), y = Math.floor((Math.floor(cell / THING_PLANE) + 0.5) * height / THING_PLANE);
+    if (mask[y * width + x]! >= 0.5) bits[cell >>> 5]! |= 1 << (cell & 31);
+  }
+  return bits;
+}
+
 function bitCount(value: number): number {
   let v = value - ((value >>> 1) & 0x55555555);
   v = (v & 0x33333333) + ((v >>> 2) & 0x33333333);
@@ -79,6 +89,11 @@ function shared(a: Uint32Array, b: Uint32Array): number {
   let n = 0;
   for (let i = 0; i < WORDS; i++) n += bitCount(a[i]! & b[i]!);
   return n / CELLS;
+}
+
+/** How much of the smaller of two outlines lies in the other. */
+export function sharedOutline(a: Uint32Array, b: Uint32Array): number {
+  return shared(a, b) / Math.max(1 / CELLS, Math.min(shared(a, a), shared(b, b)));
 }
 
 /** A box in shares of the photo. */
@@ -202,6 +217,42 @@ export function surroundOf(bits: Uint32Array, colours: PlaneColours): { colour: 
   }
   const mean = (sum: number[], n: number): Colour => [sum[0]! / (n || 1), sum[1]! / (n || 1), sum[2]! / (n || 1)];
   return { colour: mean(within, cells), around: ring.length ? mean(around, ring.length) : mean(within, cells), ring };
+}
+
+const BINS = 52;
+/** The number of a color of this light and these two tints; differences of it are steps to the colors beside it. */
+export const colorStep = (light: number, green: number, blue: number) => (light * BINS + green) * BINS + blue;
+
+/** A cell's color as one number. Hue is a difference over the brightness, so a thing keeps it from its lit side to its shaded one. */
+export function colorNumber(pixels: ArrayLike<number>, i: number, bytes: 3 | 4): number {
+  const r = pixels[i * bytes]!, g = pixels[i * bytes + 1]!, b = pixels[i * bytes + 2]!, sum = r + g + b + 60;
+  return colorStep(Math.floor((r + g + b) / 62), 25 + Math.round(((r - g) / sum) * 50), 25 + Math.round(((r + g - 2 * b) / (2 * sum)) * 50));
+}
+
+/** The share of colors two outlines on the plane (1 inside) have in common, of the one that shares less. Inner cells only. */
+export function sharedColors(a: Uint8Array, b: Uint8Array, colours: PlaneColours): number {
+  const read = (cells: Uint8Array) => {
+    const count = new Map<number, number>();
+    let area = 0;
+    for (let i = THING_PLANE; i < CELLS - THING_PLANE; i++) {
+      if (!cells[i] || !cells[i - 1] || !cells[i + 1] || !cells[i - THING_PLANE] || !cells[i + THING_PLANE]) continue;
+      const key = colorNumber(colours, i, 3);
+      count.set(key, (count.get(key) ?? 0) + 1);
+      area++;
+    }
+    return { count, area };
+  };
+  const one = read(a), other = read(b);
+  const taken = (from: typeof one, by: typeof one) => {
+    let sum = 0;
+    for (const [key, value] of from.count) {
+      let near = 0;
+      for (let l = -1; l <= 1; l++) for (let g = -1; g <= 1; g++) for (let u = -1; u <= 1; u++) near += by.count.get(key + colorStep(l, g, u)) ?? 0;
+      sum += Math.min(value / from.area, near / by.area);
+    }
+    return sum;
+  };
+  return one.area && other.area ? Math.min(taken(one, other), taken(other, one)) : 0;
 }
 
 const isGround = (thing: PhotoThing) => thing.person < 0.4 && (thing.sides > 2 || thing.area > LARGEST || thing.frame > GROUND_FRAME);

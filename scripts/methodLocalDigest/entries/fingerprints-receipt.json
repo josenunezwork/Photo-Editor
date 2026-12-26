@@ -1,16 +1,16 @@
 {
-  "base": "fd922a86f21de89a8573c1c71b7dde6566de006eef51c7f01e2990df0de78238",
-  "result": "a7c9a5df64d851f4bf771789f02388f4d9bc002487ec091b9ffdf03dae0bdf7c",
+  "base": "3bf792cf4b16fffdd14d56fed4cd10ede3ddcbf1abd5882298653351eacad3e6",
+  "result": "c259d6757c5298ef9cd903e64e62ec43c057386245e72eea59eb56d03e08e2bf",
   "declarations": [
     {
-      "lane": "mb-u5-freeze2",
+      "lane": "mb-u5-samplecheck",
       "files": [
-        "src/lib/automation/core/digest.ts",
-        "src/lib/automation/spatial/localSegmentation.ts",
-        "src/lib/selection/areaMaskFeather.ts"
+        "src/lib/automation/generalImage/methodLocalSam.ts",
+        "src/lib/marketplace/outlineFromPhoto.ts",
+        "src/ui/projects/project-methods-lazy/projectMethodSampleSubject.worker.ts"
       ],
       "kind": "equivalent",
-      "reason": "Speed only. digest.ts and localSegmentation.ts were run side by side with their versions at 3b212f0e4a: the same mask bytes and the same digest in 410 cases, the same refusal in 82 (13 sizes from 1 x 1 to 5016 x 3344, subject, background, skin and sky, several thresholds), and localSegmentation.test.ts holds the match against a plain rewrite of the rule. areaMaskFeather.ts only gained enlargeMask, moved as it was from askObjectSelector.ts; none of its other functions changed."
+      "reason": "The question a run asks of a quick outline moved, whole, from a closure in methodLocalSam.ts to quickOutlineAnswer in outlineFromPhoto.ts: the same conditions, the same mendOutline call, the same answer kept beside the outline. mendOutline is unchanged. The sample checking worker asks it too, only when a request names a background; the picker's requests name none and get the recorded bytes of projectMethodSampleSubject.worker.test.ts. methodLocalSam.freeStanding, methodLocalSam.person, methodLocalRunner.heldPicture, methodLocalRunner.leftOutBackdrop and localMethodSubject pass unchanged, so no saved Look can come out or be held differently."
     }
   ]
 }

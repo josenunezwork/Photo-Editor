@@ -633,6 +633,10 @@ const SYSTEM_KEYS = new Set([
 ]);
 /** The words of the rows macOS and main draw. A row or submenu of the page may not pass for one. */
 const SYSTEM_WORDS = /^(?:about|new from clipboard|quit|hide|services|settings|preferences|hide others|show all|close|close photo|close window|close all|undo|redo|cut|copy|paste|paste and match style|delete|select all|minimi[sz]e|zoom|bring all to front|(?:toggle|enter|exit) full screen)$/u;
+/** The app's names as `npm run brand` writes them: this file imports nothing. */
+const OWN_NAMES = ['Creative Gates'];
+/** "Quit <the app>" is the system's row too, whichever of its names it has. */
+const OWN_NAME_WORDS = new RegExp(` (?:${[...OWN_NAMES, 'gimpshop web', 'gimpshop'].map(name => name.toLowerCase().replace(/[.]/gu, '\\.')).join('|')})(?![\\p{L}\\p{N}])`, 'gu');
 
 /** As in Photoshop for the Mac: Cmd+M is Curves, and main's own Minimize takes Control+Cmd+M. */
 const CURVES = { id: 'editor.image.curves', key: 'Cmd+M' };
@@ -650,7 +654,7 @@ export function isMenuShortcut(id: string, value: unknown): value is string {
 export function isMenuLabel(value: unknown): value is string {
   return typeof value === 'string' && value.trim() !== '' && value.length <= DESKTOP_MAX_MENU_LABEL_LENGTH
     && !CONTROL_OR_FORMAT.test(value) && !/[^ ][\\/]|[\\/][^ ]/u.test(value)
-    && !SYSTEM_WORDS.test(value.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').replace(/ (?:gimpshop|web)\b/gu, '').replace(/[ .]+$/u, '').trimStart());
+    && !SYSTEM_WORDS.test(value.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').replace(OWN_NAME_WORDS, '').replace(/[ .]+$/u, '').trimStart());
 }
 
 function isMenuFolder(value: unknown): value is string {

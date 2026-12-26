@@ -20,7 +20,7 @@ const MAX_RETAINED_CELL_CHARS = 4_096;
 const MAX_QUOTED_FIELD_RUN = 65_536;
 const MATCH_SLICE_SIZE = 200;
 
-const IMAGE_EXTENSION_PATTERN = /\.(?:jpe?g|png|webp|gif|bmp|tiff?|avif|psd|psb|ora|gimpshop)$/iu;
+const IMAGE_EXTENSION_PATTERN = /\.(?:jpe?g|png|webp|gif|bmp|tiff?|avif|psd|psb|ora|gates|gimpshop)$/iu;
 
 const SKU_HEADERS = new Set([
   'variant sku',

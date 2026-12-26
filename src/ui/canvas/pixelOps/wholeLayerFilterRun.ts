@@ -2,7 +2,7 @@ import { resampleBilinearUncached, type CarveImage } from '@/lib/bilinearResampl
 
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 
-import type { WholeLayerFilterSpec } from './wholeLayerFilterRegistry';
+import type { WholeLayerFilterSpec } from './wholeLayerFilterSpec';
 
 /** Smallest working edge worth running a spatial filter at. */
 const MIN_WORKING_EDGE = 16;

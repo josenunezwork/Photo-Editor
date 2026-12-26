@@ -7,6 +7,7 @@ import type { Locator, Page } from '@playwright/test';
 import type { ColorLabelId } from '@/driver/driverApi';
 import { driverAnchorSelector, type DriverAnchorId } from '@/driver/driverAnchors';
 import { easedPath, emptyRunEvents, launchDriveBrowser, Pointer, readSample, sliderTrackBox, type Box, type DriveBrowser, type DriveMouse, type RunEvents } from '../drive/lib';
+import type { Step } from './cut';
 import { seedLocalModels } from './models';
 import { readPhoto } from './photos';
 
@@ -30,17 +31,25 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 
 /** A filmed hand keeps its time: on a busy machine it leaves out the points it is late for, or its drags would grow longer. */
 class Hand extends Pointer {
+  /** Where it has been: `pointerJumps` in cut.ts holds it against the pictures. */
+  readonly way: Step[] = [];
+
   constructor(private readonly own: DriveMouse, start: { readonly x: number; readonly y: number }) {
     super(own, undefined, start);
   }
 
   override async to(x: number, y: number, ms = 600): Promise<void> {
-    if (ms <= 0) { await super.to(x, y, 0); return; }
+    if (ms <= 0) {
+      await super.to(x, y, 0);
+      this.way.push({ t: Date.now() / 1000, x, y });
+      return;
+    }
     const path = easedPath({ x: this.x, y: this.y }, { x, y }, ms);
     const start = Date.now();
     for (let index = 0; index < path.length; index += 1) {
       index = Math.min(path.length - 1, Math.max(index, Math.floor(((Date.now() - start) * path.length) / ms)));
       await this.own.move(path[index]!.x, path[index]!.y);
+      this.way.push({ t: Date.now() / 1000, ...path[index]! });
       await sleep(Math.max(0, start + (ms * (index + 1)) / path.length - Date.now()));
     }
     this.x = x;
@@ -49,7 +58,7 @@ class Hand extends Pointer {
 }
 
 export class Stage {
-  readonly pointer: Pointer;
+  readonly pointer: Hand;
   readonly page: Page;
   private readonly marks: { label: string; t: number; at?: Box }[] = [];
   private projectId = null as string | null;
@@ -85,33 +94,6 @@ export class Stage {
   async sampleProject(): Promise<void> {
     this.projectId = (await this.page.evaluate(() => window.__gimpshopDriver!.seed!.sampleProject())).projectId;
     await this.goto('project');
-  }
-
-  /** Projects that reuse the built-in sample photos ("scene" is samples/scene.png), in the order given. */
-  async sampleHub(projects: readonly { readonly name: string; readonly colorLabel: ColorLabelId; readonly photos: readonly string[] }[]): Promise<void> {
-    await this.sampleProject();
-    await this.role('button', 'Honey jar').waitFor();
-    await this.idle();
-    const scene = await readSample('samples/scene.png');
-    await this.page.evaluate(async (arg) => {
-      const files = new Map([['scene', { ...arg.scene, name: 'Hills at dusk.png' }]]);
-      for (const image of document.querySelectorAll<HTMLImageElement>('[role="gridcell"] img')) {
-        const name = image.closest('[role="gridcell"]')!.querySelector('button[aria-label^="Rename "]')?.getAttribute('aria-label')?.slice(7);
-        if (!name) continue;
-        await image.decode();
-        const canvas = new OffscreenCanvas(image.naturalWidth, image.naturalHeight);
-        canvas.getContext('2d')!.drawImage(image, 0, 0);
-        const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
-        files.set(name, { name: `${name}.png`, type: 'image/png', bytes: btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join('')) });
-      }
-      for (const project of arg.projects) {
-        await window.__gimpshopDriver!.seed!.project({ name: project.name, colorLabel: project.colorLabel, files: project.photos.map((photo) => {
-          const file = files.get(photo);
-          if (!file) throw new Error(`No sample photo "${photo}".`);
-          return file;
-        }) });
-      }
-    }, { projects, scene });
   }
 
   /** A project of demo photos, opened. The photos keep the order given; `[photo, title]` gives one its own title. */
