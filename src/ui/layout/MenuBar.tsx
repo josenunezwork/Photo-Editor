@@ -858,7 +858,7 @@ export function MenuBar() {
   }, []);
   // Words still being typed on the photo go into the file, as they do with Save.
   const applyTypedWords = useCallback((): boolean => actions?.finishInlineText?.() !== false, [actions]);
-  const { openPrintDialog, printDialog } = usePrintDialog(applyTypedWords);
+  const { openPrintDialog, printDialog } = usePrintDialog(applyTypedWords, getProjectDocumentLink);
   const { openPassportPhotoDialog, passportPhotoDialog } = usePassportPhotoDialog(applyTypedWords);
   const { openMovingPictureDialog, movingPictureDialog } = useMovingPictureDialog(applyTypedWords);
   const openExportDialog = useCallback(() => {
