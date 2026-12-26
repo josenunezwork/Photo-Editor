@@ -38,6 +38,15 @@ export class PromptSegmentationClient {
   private readonly calls = new Map<number, Call>();
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private lifecycleAttached = false;
+  private lastThings: { readonly sampleKey: string; readonly wordsKey: string; readonly found: PromptThings } | null = null;
+  private inFlightThings: {
+    readonly sampleKey: string;
+    readonly wordsKey: string;
+    readonly controller: AbortController;
+    waiters: number;
+    readonly promise: Promise<PromptOutcome<PromptThings>>;
+  } | null = null;
+  private readonly thingsListeners = new Set<(sampleKey: string, found: PromptThings) => void>();
   private readonly onVisibilityChange = () => {
     if (this.worker && this.calls.size === 0) this.scheduleIdleDispose();
   };
@@ -197,13 +206,78 @@ export class PromptSegmentationClient {
     return reply.kind === 'refined' ? { ok: true, value: reply.mask } : failure(reply);
   }
 
+  /** Returns pre-found things already computed for `sampleKey`, without touching the worker. */
+  cachedThings(sampleKey: string): PromptThings | null {
+    return this.lastThings?.sampleKey === sampleKey ? this.lastThings.found : null;
+  }
+
+  /** Subscribes to newly found photo things (shared across Ask and Edit ▸ Move a Thing). */
+  subscribeThings(listener: (sampleKey: string, found: PromptThings) => void): () => void {
+    this.thingsListeners.add(listener);
+    return () => { this.thingsListeners.delete(listener); };
+  }
+
   /**
    * The things the resident photo shows, the likeliest first (about a second, in turns so short that a click never
-   * waits for it). A look that was aborted goes on where it stopped when asked again. Never downloads, never encodes.
+   * waits for it). Reuses a cached or in-flight look for the same `sampleKey` and text boxes so Ask and Move a Thing
+   * never run duplicate scans. A look that was aborted goes on where it stopped when asked again. Never downloads, never encodes.
    */
   async things(options: { sampleKey: string; words: readonly PromptThing['box'][]; signal?: AbortSignal }): Promise<PromptOutcome<PromptThings>> {
-    const reply = await this.request(id => ({ kind: 'things', id, wasmUrl: this.wasmUrl(), sampleKey: options.sampleKey, words: options.words }), options);
-    return reply.kind === 'things' ? { ok: true, value: reply.found } : failure(reply);
+    if (options.signal?.aborted) return { ok: false, reason: 'cancelled' };
+    const wordsKey = options.words.map(w => `${w.left.toFixed(3)},${w.top.toFixed(3)},${w.width.toFixed(3)},${w.height.toFixed(3)}`).join(';');
+    if (this.lastThings?.sampleKey === options.sampleKey && this.lastThings.wordsKey === wordsKey) {
+      return { ok: true, value: this.lastThings.found };
+    }
+    let flight = this.inFlightThings;
+    if (!flight || flight.controller.signal.aborted || flight.sampleKey !== options.sampleKey || flight.wordsKey !== wordsKey) {
+      const controller = new AbortController();
+      const created = {
+        sampleKey: options.sampleKey,
+        wordsKey,
+        controller,
+        waiters: 0,
+        promise: this.request(
+          id => ({ kind: 'things', id, wasmUrl: this.wasmUrl(), sampleKey: options.sampleKey, words: options.words }),
+          { signal: controller.signal },
+        ).then((reply): PromptOutcome<PromptThings> => {
+          if (this.inFlightThings === created) this.inFlightThings = null;
+          if (reply.kind !== 'things') return failure(reply);
+          this.lastThings = { sampleKey: options.sampleKey, wordsKey, found: reply.found };
+          for (const listener of [...this.thingsListeners]) listener(options.sampleKey, reply.found);
+          return { ok: true, value: reply.found };
+        }),
+      };
+      this.inFlightThings = created;
+      flight = created;
+    }
+    flight.waiters += 1;
+    const active = flight;
+    if (!options.signal) {
+      try { return await active.promise; }
+      finally { active.waiters = Math.max(0, active.waiters - 1); }
+    }
+    return new Promise<PromptOutcome<PromptThings>>((resolve) => {
+      let settled = false;
+      const done = (outcome: PromptOutcome<PromptThings>) => {
+        if (settled) return;
+        settled = true;
+        options.signal?.removeEventListener('abort', onAbort);
+        resolve(outcome);
+      };
+      const onAbort = () => {
+        active.waiters = Math.max(0, active.waiters - 1);
+        if (active.waiters === 0) {
+          if (this.inFlightThings === active) this.inFlightThings = null;
+          active.controller.abort();
+        }
+        done({ ok: false, reason: 'cancelled' });
+      };
+      options.signal!.addEventListener('abort', onAbort, { once: true });
+      void active.promise.then((outcome) => {
+        if (!settled) active.waiters = Math.max(0, active.waiters - 1);
+        done(outcome);
+      });
+    });
   }
 
   /** Whether an outline in a photo (one bit per cell of `THING_PLANE`) is mostly a person. */
@@ -248,12 +322,18 @@ export class PromptSegmentationClient {
 
   /** Frees the resident photo's embeddings (the person closed or replaced the photo). */
   async release(): Promise<void> {
+    this.lastThings = null;
+    this.inFlightThings?.controller.abort();
+    this.inFlightThings = null;
     if (!this.worker) return;
     await this.request(id => ({ kind: 'release', id }));
   }
 
   /** Stops the worker and its models. For page teardown and tests; a cancelled click must not call this. */
   dispose(): void {
+    this.lastThings = null;
+    this.inFlightThings?.controller.abort();
+    this.inFlightThings = null;
     this.clearIdleTimer();
     this.detachLifecycle();
     const worker = this.worker; this.worker = null;

@@ -79,6 +79,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'worker-lazy/quickSelect.worker.js': background('Quick Selection'),
   'worker-lazy/findSpecks.worker.js': background('Find Specks'),
   'worker-lazy/combineGroupPhotos.worker.js': background('Combine Group Photos'),
+  'worker-lazy/moveThing.worker.js': background('Move a Thing'),
   'heic-lazy/*': background('opening HEIC photos'),
   'photoshop-lazy/*': background('opening Photoshop files'),
   'photoshop-vendor-lazy/*': background('opening Photoshop files'),

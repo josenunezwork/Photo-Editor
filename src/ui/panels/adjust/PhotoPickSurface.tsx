@@ -24,14 +24,16 @@ export function photoPointAt(workspace: Element, event: { clientX: number; clien
  * Space to pan and the editor's shortcuts go on working. Another tool, or Escape from anywhere, ends it, so a press meant
  * for the brush never lands here.
  */
-export function PhotoPickSurface({ label, description, hint, busy, onEscape, onClose, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onPointerLeave, ...marks }: {
+export function PhotoPickSurface({ label, description, hint, children, cursor, busy, onEscape, onClose, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onPointerLeave, ...marks }: {
   label: string;
   description: string;
   hint: ReactNode;
+  children?: ReactNode;
+  cursor?: string;
   /** True while a drag is held: keys then wait for its end. */
   busy?: () => boolean;
-  /** Undoes a held drag before the surface closes. */
-  onEscape?: () => void;
+  /** Undoes a held drag before the surface closes; return `true` to keep the surface open. */
+  onEscape?: () => boolean | void;
   onClose: () => void;
   onPointerDown: (event: PhotoPickEvent, workspace: HTMLElement) => void;
   onPointerMove?: (event: PhotoPickEvent, workspace: HTMLElement) => void;
@@ -40,6 +42,7 @@ export function PhotoPickSurface({ label, description, hint, busy, onEscape, onC
   onPointerLeave?: () => void;
   'data-curve-photo-picker'?: 'true';
   'data-white-balance-photo-picker'?: 'true';
+  'data-move-thing'?: 'surface';
 }) {
   const surface = useRef<HTMLDivElement | null>(null);
   const [panning, setPanning] = useState(false);
@@ -48,16 +51,25 @@ export function PhotoPickSurface({ label, description, hint, busy, onEscape, onC
   owner.current = handlers;
   useEffect(() => {
     const node = surface.current;
-    node?.focus();
+    node?.focus({ preventScroll: true });
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.isComposing) return;
       if (event.target instanceof Element && event.target !== node && event.target.closest(OWN_ESCAPE)) return;
       event.preventDefault();
       event.stopPropagation();
-      owner.current.onEscape?.();
+      if (owner.current.onEscape?.() === true) return;
       owner.current.onClose();
     };
-    const space = (event: KeyboardEvent) => { if (event.code === 'Space') setPanning(event.type === 'keydown'); };
+    const space = (event: KeyboardEvent) => {
+      if (event.code !== 'Space') return;
+      if (event.type === 'keydown') {
+        if (event.isComposing) return;
+        if (event.target instanceof Element && event.target !== node && event.target.closest(OWN_ESCAPE)) return;
+        setPanning(true);
+      } else {
+        setPanning(false);
+      }
+    };
     const leaveWindow = () => setPanning(false);
     // The canvas zooms only for ticks aimed at itself. An event object holds every field its own constructor reads.
     const wheel = (event: WheelEvent) => {
@@ -105,13 +117,13 @@ export function PhotoPickSurface({ label, description, hint, busy, onEscape, onC
   return createPortal(<div
     {...marks}
     aria-description={description} aria-label={label}
-    className={'absolute inset-0 z-[16] cursor-crosshair touch-none outline-none' + (panning ? ' pointer-events-none' : '')}
-    ref={surface} role="group" tabIndex={-1}
+    className={`absolute inset-0 z-[16] touch-none overflow-hidden outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--accent-hover)]${cursor ? '' : ' cursor-crosshair'}${panning ? ' pointer-events-none' : ''}`}
+    ref={surface} role="group" style={cursor ? { cursor } : undefined} tabIndex={-1}
     onPointerLeave={onPointerLeave}
     onKeyDown={event => {
       if (busy?.() || (PHOTO_KEYS.has(event.key) && !event.metaKey && !event.ctrlKey)) { event.preventDefault(); event.stopPropagation(); }
     }}
-  >{hint ? <p
+  >{children}{hint ? <p
       aria-live="polite" role="status"
       className="pointer-events-none absolute left-1/2 top-8 max-w-sm -translate-x-1/2 rounded border border-border bg-panel px-3 py-2 text-[12px] leading-4 text-primary shadow-lg"
     >{hint}</p> : null}</div>, workspace);

@@ -76,6 +76,9 @@ side is often enough. **Smooth Fill** suits plain sky or a studio wall. For some
 background, take Clone and work piece by piece. In versions with the [image engine](general-image-editing.md), Ask can
 do it for you; that uses an online service and can cost money.
 
+**Move a thing elsewhere.** Choose **Edit ▸ Move a Thing…**, click the thing and drag it to its new place (hold ⌥ while
+dragging to place a copy); the hole behind fills automatically and the photo stays untouched on the bottom layer.
+
 **A place where nothing fits.** Use Clone: ⌥-click where to copy from, then paint. With **Same spot** every stroke starts
 again from that place; with **Aligned** the source walks along with your brush.
 

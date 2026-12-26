@@ -48,4 +48,15 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
   ],
+  // Edit ▸ Move a Thing: click a thing, drag its pixels elsewhere, fill behind it on-device.
+  'menu-rare-move-thing': [
+    'src/ui/canvas/move-thing-lazy/MoveThing.tsx',
+    'src/ui/canvas/move-thing-lazy/moveThingCommit.ts',
+    'src/ui/canvas/move-thing-lazy/moveThingCopy.ts',
+    'src/ui/canvas/move-thing-lazy/moveThingDepth.ts',
+    'src/ui/canvas/move-thing-lazy/moveThingExtraction.ts',
+    'src/ui/canvas/move-thing-lazy/moveThingPipeline.ts',
+    'src/ui/canvas/move-thing-lazy/moveThingWorkerClient.ts',
+    'src/ui/canvas/move-thing-lazy/moveThingWorkerProtocol.ts',
+  ],
 } as const;
