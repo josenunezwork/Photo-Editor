@@ -136,6 +136,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-shop-ready': [
     'src/lib/layer/shopReadyPlan.ts',
     'src/ui/canvas/shop-ready-lazy/ShopReadyCard.tsx',
+    'src/ui/canvas/shop-ready-lazy/canvasMasks.ts',
     'src/ui/canvas/shop-ready-lazy/cutoutOnGround.ts',
     'src/ui/canvas/shop-ready-lazy/measureShopReady.ts',
     'src/ui/canvas/shop-ready-lazy/secondLook.ts',
@@ -429,6 +430,7 @@ export const RENDERER_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/engine/gl/context.ts',
   'src/engine/gl/fboPool.ts',
   'src/engine/gl/framebuffer.ts',
+  'src/engine/gl/keptGlState.ts',
   'src/engine/gl/program.ts',
   'src/engine/gl/quad.ts',
   'src/engine/gl/texture.ts',
