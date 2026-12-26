@@ -23,6 +23,7 @@ import { askPreparationWorkerClient } from '@/ui/canvas/agent/partner/askPrepara
 import { noteAskAreaFill } from '@/ui/automation/agentRun/creative/partner/area/askAreaFill';
 import type { MarkRemovalPatch } from '@/lib/automation/agent/creativePartner/markRemovalPatch';
 import type { MarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
+import { fillMarkedAreaV1 } from './creativePartnerAreaFill';
 import { addMarkRemovalLayer, markRemovalLayer } from './creativePartnerMarkRemoval';
 import { creativePartnerRawSourceIsOpaqueV1 } from './creativePartnerSourceOpacity';
 import { createCreativePartnerKeptLookCompilerV1, createCreativePartnerKeptLookMemoryV1, idsInPlaceV1, keptLookFitsV1, keptLookModelV1, keptLooksAfterV1, type CreativePartnerKeptLookV1 } from './partner/creativePartnerKeptLooks';
@@ -1140,7 +1141,7 @@ export async function createCreativePartnerCandidateAdapterV1(ports: CreativePar
       const fills = patch === null && areaToFill !== null;
       if (fills) {
         const photo = await renderer.readCompositePixelsSrgbAsync(expectedDocument, signal);
-        patch = photo && !signal.aborted ? await (await import('./creativePartnerAreaFill')).fillMarkedAreaV1(photo, areaToFill, signal) : null;
+        patch = photo && !signal.aborted ? await fillMarkedAreaV1(photo, areaToFill, signal) : null;
         if (signal.aborted || !anchorCurrent() || source !== expectedSource) return 'unavailable';
       }
       if (patch === null) return 'not-isolated';
