@@ -135,6 +135,54 @@ describe('the hand plays strokes', () => {
     expect(Math.min(...rows)).toBeGreaterThan(133);
     expect(Math.max(...rows.slice(1).map((v, i) => Math.abs(v - rows[i]!)))).toBeLessThan(2.4);
   });
+
+  it('grows a rough outline over a clipped rim and cast shadow while leaving a nearby button and a staying shadow alone', async () => {
+    const groundAt = (x: number) => 120 + x * 0.12;
+    const photo = picture((x, y, under) => {
+      if (Math.hypot(x - 196, y - 92) < 10) return [45, 95, 215];
+      if (Math.hypot(x - 122, y - 92) < 13) return [185, 65, 55];
+      const cast = Math.exp(-((x - 138) ** 2 + (y - 98) ** 2) / 140), stay = 1 / (1 + Math.exp((144 - y) / 4));
+      const dark = (1 - 0.45 * cast) * (1 - 0.38 * stay);
+      return [under * dark, under * dark, under * 0.94 * dark];
+    }), before = photo.data.slice();
+    const rough = Array.from({ length: 10 }, (_, i) => { const a = (i / 10) * Math.PI * 2; return [121 + Math.cos(a) * 11, 92 + Math.sin(a) * 11]; });
+    const stayMark = Array.from({ length: 10 }, (_, i) => { const a = (i / 10) * Math.PI * 2; return [60 + Math.cos(a) * 12, 132 + Math.sin(a) * 12]; });
+    const { photo: after } = await playHand(photo, plan([{ tool: 'heal', area: true, path: rough }, { tool: 'heal', area: true, path: stayMark }]), ports);
+    let shadowGap = 0, shadowN = 0, rimRed = 0, buttonDiff = 0, stayDiff = 0;
+    for (let y = 92; y <= 104; y += 1) for (let x = 135; x <= 148; x += 1) { shadowGap += groundAt(x) - after.data[(y * W + x) * 4]!; shadowN += 1; }
+    for (let y = 86; y <= 98; y += 1) for (let x = 109; x <= 112; x += 1) rimRed = Math.max(rimRed, after.data[(y * W + x) * 4]! - after.data[(y * W + x) * 4 + 2]!);
+    for (let y = 82; y <= 102; y += 1) for (let x = 186; x <= 206; x += 1) { const p = (y * W + x) * 4; if (Math.hypot(x - 196, y - 92) < 9 && after.data[p] !== before[p]) buttonDiff += 1; }
+    for (let y = 152; y < H; y += 1) for (let x = 35; x <= 85; x += 1) { const p = (y * W + x) * 4; if (after.data[p] !== before[p]) stayDiff += 1; }
+    expect(shadowGap / shadowN).toBeLessThan(8);
+    expect(rimRed).toBeLessThan(20);
+    expect(buttonDiff).toBe(0);
+    expect(stayDiff).toBe(0);
+  });
+
+  it('finds a small spot up to twenty pixels away while refusing a repeating pattern and a hollow letter', async () => {
+    const far = picture((x, y) => (Math.hypot(x - 140, y - 100) < 5 ? [40, 35, 30] : null));
+    const healed = await playHand(far, plan([{ tool: 'heal', path: [[158, 100]] }]), ports);
+    expect(healed.works[0]!.report.done).toBe(true);
+    expect(healed.photo.data[(100 * W + 140) * 4]!).toBeGreaterThan(115);
+    const grid = picture((x, y) => (Math.hypot(((x % 16) + 16) % 16 - 8, ((y % 16) + 16) % 16 - 8) < 3 ? [45, 42, 40] : null));
+    expect((await playHand(grid, plan([{ tool: 'heal', path: [[152, 104]] }]), ports)).works[0]!.report.done).toBe(false);
+    const letter = picture((x, y) => {
+      const inBox = x >= 146 && x <= 174 && y >= 84 && y <= 116, hole = x >= 152 && x <= 168 && y >= 90 && y <= 110;
+      return inBox && !hole ? [30, 30, 32] : null;
+    });
+    expect((await playHand(letter, plan([{ tool: 'heal', path: [[160, 100]] }]), ports)).works[0]!.report.done).toBe(false);
+  });
+
+  it('heals only the scattered crumbs inside a large outline and keeps the clean ground between them', async () => {
+    const crumbs: readonly [number, number][] = [[105, 78], [200, 82], [152, 134]];
+    const photo = picture((x, y) => (crumbs.some(([cx, cy]) => Math.hypot(x - cx, y - cy) < 5) ? [38, 30, 24] : null)), before = photo.data.slice();
+    const box = [[78, 52], [228, 52], [228, 158], [78, 158]];
+    const { photo: after } = await playHand(photo, plan([{ tool: 'heal', area: true, corners: true, path: box }]), ports);
+    for (const [cx, cy] of crumbs) expect(after.data[(cy * W + cx) * 4]!).toBeGreaterThan(110);
+    let midChanged = 0;
+    for (let y = 84; y <= 114; y += 1) for (let x = 132; x <= 172; x += 1) { const p = (y * W + x) * 4; if (after.data[p] !== before[p]) midChanged += 1; }
+    expect(midChanged).toBe(0);
+  });
 });
 
 describe('what a program may ask', () => {
