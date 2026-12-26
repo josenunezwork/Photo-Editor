@@ -1,4 +1,4 @@
-import { missing, shadowRim } from './shadowRim';
+import { missing, shadowRim, type Room } from './shadowRim';
 import type { HandPhoto, HandPoint } from './snapPath';
 
 /**
@@ -23,8 +23,11 @@ export interface MatchLightOptions {
 }
 
 export interface MatchedLight {
-  /** Where the grid lies in the photo. */
+  /** The part of the photo that changes, in whole pixels. */
   readonly rect: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
+  /** Where the grid begins in the photo, and the size of its cells in pixels. */
+  readonly from: HandPoint;
+  readonly cell: HandPoint;
   readonly gridWidth: number;
   readonly gridHeight: number;
   /** Stops that each cell lacks in red, green and blue; for a bright place, has too much. */
@@ -39,6 +42,8 @@ const LINEAR = Float32Array.from({ length: 256 }, (_, v) => { const c = v / 255;
 const FARTHEST = 14;
 /** How much of the photo beside the strokes is read, as a share of their longer side. */
 const BESIDE = 0.08;
+/** How far a very soft rim may run out beyond the part that is read, in cells of the coarse grid. */
+const FARTHEST_OUT = 60;
 
 /** Mean over a square, any radius at the same cost. */
 function boxBlur(source: Float32Array, w: number, h: number, radius: number, rounds = 3): Float32Array {
@@ -141,24 +146,33 @@ export function matchLight(photo: HandPhoto, strokes: readonly RoughStroke[], op
   for (let thin: Uint8Array = mask; deep < 60 && thin.some(v => v); deep++) thin = grow(thin, w, h, 1, true);
   // Twice: far and wide on a coarse grid, then close by on the fine one.
   const cw = Math.ceil(w / 2), ch = Math.ceil(h / 2), half = (from: ArrayLike<number>) => { const to = new Float32Array(cw * ch), n = new Float32Array(cw * ch); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y >> 1) * cw + (x >> 1); to[i]! += from[y * w + x]!; n[i]! += 1; } return to.map((v, i) => v / n[i]!); };
-  const wide = shadowRim({ w: cw, h: ch, planes: logs.map(half) }, Uint8Array.from(half(mask), v => (v >= 0.5 ? 1 : 0)), Math.max(2, Math.min(Math.round(deep * 0.35), FARTHEST)));
+  const beyond = (px: number, one: number) => Math.min(FARTHEST_OUT, Math.ceil(px / one / 2)), out = { left: beyond(rect.x, kx), top: beyond(rect.y, ky), right: beyond(photo.width - x1, kx), bottom: beyond(photo.height - y1, ky) };
+  const wide = shadowRim({ w: cw, h: ch, planes: logs.map(half) }, Uint8Array.from(half(mask), v => (v >= 0.5 ? 1 : 0)), Math.max(2, Math.min(Math.round(deep * 0.35), FARTHEST)), out);
   if (!wide) return null;
   // What the coarse grid said, between its cells; a sharp rim is looked at once more on the fine grid.
-  const at = (i: number) => { const x = ((i % w) + 0.5) / 2 - 0.5, y = ((i / w | 0) + 0.5) / 2 - 0.5, x0 = Math.max(0, Math.floor(x)), y0 = Math.max(0, Math.floor(y)), x1 = Math.min(cw - 1, x0 + 1), y1 = Math.min(ch - 1, y0 + 1), tx = Math.max(0, x - x0), ty = Math.max(0, y - y0), g = wide.shape; return (g[y0 * cw + x0]! * (1 - tx) + g[y0 * cw + x1]! * tx) * (1 - ty) + (g[y1 * cw + x0]! * (1 - tx) + g[y1 * cw + x1]! * tx) * ty; };
-  const coarse = Float32Array.from(mask, (_, i) => at(i)), close = wide.soft > 5 ? null : shadowRim({ w, h, planes: logs }, Uint8Array.from(coarse, v => (v >= 0.5 ? 1 : 0)), Math.max(2, Math.min(6, Math.round(deep * 0.35))), wide.told);
-  const rim = { step: wide.step, shape: close?.shape ?? coarse };
-  const gain = rim.step.map(s => rim.shape.map(v => (v < 0.003 ? 0 : missing(v, s)))) as unknown as [Float32Array, Float32Array, Float32Array];
-  return { rect, gridWidth: w, gridHeight: h, gain, step: [rim.step[0] * sign, rim.step[1] * sign, rim.step[2] * sign], sign };
+  const { room } = wide, wideW = cw + room.left + room.right, wideH = ch + room.top + room.bottom, twice = { left: room.left * 2, top: room.top * 2, right: room.right * 2, bottom: room.bottom * 2 };
+  const between = (cx: number, cy: number) => {
+    const x = Math.max(0, (cx + 0.5) / 2 - 0.5 + room.left), y = Math.max(0, (cy + 0.5) / 2 - 0.5 + room.top), x0 = Math.min(wideW - 1, x | 0), y0 = Math.min(wideH - 1, y | 0), x1 = Math.min(wideW - 1, x0 + 1), y1 = Math.min(wideH - 1, y0 + 1), tx = x - x0, ty = y - y0, g = wide.shape;
+    return (g[y0 * wideW + x0]! * (1 - tx) + g[y0 * wideW + x1]! * tx) * (1 - ty) + (g[y1 * wideW + x0]! * (1 - tx) + g[y1 * wideW + x1]! * tx) * ty;
+  };
+  const drawn = (around: Room) => { const across = w + around.left + around.right; return Float32Array.from({ length: across * (h + around.top + around.bottom) }, (_, i) => between(i % across - around.left, (i / across | 0) - around.top)); };
+  const close = wide.soft > 5 ? null : shadowRim({ w, h, planes: logs }, Uint8Array.from(drawn({ left: 0, top: 0, right: 0, bottom: 0 }), v => (v >= 0.5 ? 1 : 0)), Math.max(2, Math.min(6, Math.round(deep * 0.35))), twice, wide.told);
+  const around = close?.room ?? twice, shape = close?.shape ?? drawn(twice), from = { x: rect.x - around.left * kx, y: rect.y - around.top * ky }, gridWidth = w + around.left + around.right, gridHeight = h + around.top + around.bottom;
+  const left = Math.max(0, Math.floor(from.x)), top = Math.max(0, Math.floor(from.y));
+  return {
+    rect: { x: left, y: top, w: Math.min(photo.width, Math.ceil(from.x + gridWidth * kx)) - left, h: Math.min(photo.height, Math.ceil(from.y + gridHeight * ky)) - top }, from, cell: { x: kx, y: ky }, gridWidth, gridHeight, sign,
+    gain: wide.step.map(s => shape.map(v => (v < 0.003 ? 0 : missing(v, s)))) as unknown as [Float32Array, Float32Array, Float32Array], step: [wide.step[0] * sign, wide.step[1] * sign, wide.step[2] * sign],
+  };
 }
 
 /** Gives the light back, in place, on straight-alpha sRGB bytes. `amount` 1 is all of it. */
 export function applyLight(photo: { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }, light: MatchedLight, amount = 1): void {
-  const { rect, gridWidth: w, gridHeight: h, gain, sign } = light, kx = w / rect.w, ky = h / rect.h, times = Float32Array.from({ length: 4097 }, (_, v) => 2 ** ((v - 2048) / 512));
+  const { rect, from, cell, gridWidth: w, gridHeight: h, gain, sign } = light, times = Float32Array.from({ length: 4097 }, (_, v) => 2 ** ((v - 2048) / 512));
   const encode = (v: number) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055) * 255;
   for (let y = 0; y < rect.h; y++) {
-    const fy = Math.min(h - 1, Math.max(0, (y + 0.5) * ky - 0.5)), y0 = fy | 0, y1 = Math.min(h - 1, y0 + 1), ty = fy - y0;
+    const fy = Math.min(h - 1, Math.max(0, (y + rect.y + 0.5 - from.y) / cell.y - 0.5)), y0 = fy | 0, y1 = Math.min(h - 1, y0 + 1), ty = fy - y0;
     for (let x = 0; x < rect.w; x++) {
-      const fx = Math.min(w - 1, Math.max(0, (x + 0.5) * kx - 0.5)), x0 = fx | 0, x1 = Math.min(w - 1, x0 + 1), tx = fx - x0, p = ((y + rect.y) * photo.width + x + rect.x) * 4;
+      const fx = Math.min(w - 1, Math.max(0, (x + rect.x + 0.5 - from.x) / cell.x - 0.5)), x0 = fx | 0, x1 = Math.min(w - 1, x0 + 1), tx = fx - x0, p = ((y + rect.y) * photo.width + x + rect.x) * 4;
       for (let c = 0; c < 3; c++) {
         const plane = gain[c]!, a = (plane[y0 * w + x0]! * (1 - tx) + plane[y0 * w + x1]! * tx) * (1 - ty) + (plane[y1 * w + x0]! * (1 - tx) + plane[y1 * w + x1]! * tx) * ty;
         if (Math.abs(a) < 0.004) continue;

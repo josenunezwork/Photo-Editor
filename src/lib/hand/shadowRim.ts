@@ -10,9 +10,13 @@ import { cheapestWay } from './snapPath';
 export interface LightGrid { readonly w: number; readonly h: number; readonly planes: readonly Float32Array[] }
 export type LightStep = readonly [number, number, number];
 
+/** Cells beyond the four sides of a grid. */
+export interface Room { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
+
 export interface ShadowRim {
-  /** How much of the light is kept away from each cell: 0 beside the shadow, 1 in its core. */
+  /** How much of the light is kept away from each cell: 0 beside the shadow, 1 in its core. It covers the grid and `room` around it. */
   readonly shape: Float32Array;
+  readonly room: Room;
   /** Stops that its core lacks in red, green and blue. */
   readonly step: LightStep;
   /** Blur of the rim in cells, the middle of all places. */
@@ -73,10 +77,11 @@ const TURNS = 5;
 const WEAK = 0.35, CLEAR = 0.35;
 
 /**
- * Finds rim, softness and step near the rough `mask`. `reach`: how many cells the true rim may lie off the rough one.
+ * Finds rim, softness and step near the rough `mask`. `reach`: how many cells the true rim may lie off the rough one;
+ * `room`: how far beyond the grid a very soft rim may run out, so that it does not end in a straight line.
  * Null where nothing along the outline gets darker inwards by about the same step.
  */
-export function shadowRim(light: LightGrid, mask: Uint8Array, reach: number, known?: Told): ShadowRim | null {
+export function shadowRim(light: LightGrid, mask: Uint8Array, reach: number, room: Room, known?: Told): ShadowRim | null {
   const { w, h, planes } = light, lines = outlinesOf(mask, w, h).map(stationsOf);
   if (lines.length === 0) return null;
   const half = reach + BESIDE, k = 2 * half + 1;
@@ -180,7 +185,7 @@ export function shadowRim(light: LightGrid, mask: Uint8Array, reach: number, kno
   }
   // A weak step that explains the light hardly better than none is a pattern, not a shadow.
   if (!known && tall(found.step) < WEAK) { const none = told([0], (row, i) => ({ rim: row.rim[i]!, soft: row.soft[i]! }), undefined, true); if (none && none.misfit - found.misfit < CLEAR) return null; }
-  return { shape: rendered(rows, half, w, h), step: found.step, soft: middleOf(rows.flatMap((r) => [...r.soft])), told: found };
+  return { ...rendered(rows, half, w, h, room), step: found.step, soft: middleOf(rows.flatMap((r) => [...r.soft])), told: found };
 }
 
 /** Solves `n` equations for three right sides at once; null where they do not say enough. */
@@ -209,12 +214,15 @@ function walk(cost: Float32Array, row: { n: number; rim: Float32Array; soft: Flo
 }
 
 /** The shadow drawn again: its hard outline, blurred at every place as softly as it was found there. */
-function rendered(rows: readonly { stations: readonly Spot[]; n: number; rim: Float32Array; soft: Float32Array }[], half: number, w: number, h: number): Float32Array {
-  const FINE = 3, hard = new Float32Array(w * h), soft = new Float32Array(w * h), near = new Float32Array(w * h).fill(Infinity);
+function rendered(rows: readonly { stations: readonly Spot[]; n: number; rim: Float32Array; soft: Float32Array }[], half: number, gridW: number, gridH: number, most: Room): { readonly shape: Float32Array; readonly room: Room } {
   const loops = rows.map(({ stations, n, rim, soft: wide }) => stations.map((s, i) => {
     let o = 0, v = 0; for (let d = -2; d <= 2; d++) { o += rim[(i + d + n) % n]! - half; v += Math.log2(wide[(i + d + n) % n]!); }
     return { x: s.x + s.nx * o / 5, y: s.y + s.ny * o / 5, soft: 2 ** (v / 5) };
   }));
+  const over = (side: keyof Room, past: (p: { x: number; y: number }) => number) => Math.min(most[side], loops.reduce((far, loop) => loop.reduce((f, p) => Math.max(f, Math.ceil(past(p) + p.soft * 3.2)), far), 0));
+  const room = { left: over('left', (p) => -p.x), top: over('top', (p) => -p.y), right: over('right', (p) => p.x - gridW), bottom: over('bottom', (p) => p.y - gridH) };
+  for (const loop of loops) for (const p of loop) { p.x += room.left; p.y += room.top; }
+  const FINE = 3, w = gridW + room.left + room.right, h = gridH + room.top + room.bottom, hard = new Float32Array(w * h), soft = new Float32Array(w * h), near = new Float32Array(w * h).fill(Infinity);
   // Even-odd over all outlines, three lines a cell.
   for (let line = 0; line < h * FINE; line++) {
     const y = (line + 0.5) / FINE, cuts: number[] = [];
@@ -227,8 +235,9 @@ function rendered(rows: readonly { stations: readonly Spot[]; n: number; rim: Fl
     const far = Math.ceil(p.soft * 3.2 + 2);
     for (let y = Math.max(0, Math.floor(p.y - far)); y < Math.min(h, p.y + far); y++) for (let x = Math.max(0, Math.floor(p.x - far)); x < Math.min(w, p.x + far); x++) { const d = (x + 0.5 - p.x) ** 2 + (y + 0.5 - p.y) ** 2; if (d < near[y * w + x]!) { near[y * w + x] = d; soft[y * w + x] = p.soft; } }
   }
-  const stack = SOFT.map((s) => gauss(hard, w, h, s));
-  return hard.map((v, i) => { const s = soft[i]!; if (!s) return v; let a = 0; while (a < SOFT.length - 2 && SOFT[a + 1]! < s) a++; const t = Math.min(1, Math.max(0, Math.log2(s / SOFT[a]!) / Math.log2(SOFT[a + 1]! / SOFT[a]!))); return stack[a]![i]! * (1 - t) + stack[a + 1]![i]! * t; });
+  const stack: Float32Array[] = [], blur = (a: number) => stack[a] ??= gauss(hard, w, h, SOFT[a]!);
+  const shape = hard.map((v, i) => { const s = soft[i]!; if (!s) return v; let a = 0; while (a < SOFT.length - 2 && SOFT[a + 1]! < s) a++; const t = Math.min(1, Math.max(0, Math.log2(s / SOFT[a]!) / Math.log2(SOFT[a + 1]! / SOFT[a]!))); return blur(a)[i]! * (1 - t) + (t > 0 ? blur(a + 1)[i]! * t : 0); });
+  return { shape, room };
 }
 
 /** A true Gauss blur; beyond the photo's edge the light goes on as it is there. */
