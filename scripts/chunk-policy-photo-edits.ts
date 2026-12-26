@@ -115,6 +115,20 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/change-words-lazy/changeWordsWorkerHost.ts',
     'src/ui/canvas/change-words-lazy/commitChangedWords.ts',
   ],
+  // What stands under a press: Put Behind and Add from Another Photo ask it.
+  'menu-rare-pressed-thing': ['src/ui/canvas/put-behind-lazy/thingInPicture.ts'],
+  // Layer ▸ Add from Another Photo: its window, the host of its worker, and the fitting to a place, which Match Again runs too.
+  'menu-rare-add-from-photo': [
+    'src/lib/photoNoise.ts',
+    'src/ui/dialogs/add-from-photo-lazy/AddFromPhotoDialog.tsx',
+    'src/ui/dialogs/add-from-photo-lazy/addThing.ts',
+    'src/ui/dialogs/add-from-photo-lazy/drawPick.ts',
+    'src/ui/dialogs/add-from-photo-lazy/fitToPlace.ts',
+    'src/ui/dialogs/add-from-photo-lazy/otherPhoto.ts',
+    'src/ui/dialogs/add-from-photo-lazy/pickThing.ts',
+    'src/ui/dialogs/add-from-photo-lazy/settleMark.ts',
+    'src/ui/dialogs/add-from-photo-lazy/standingShadow.ts',
+  ],
   // Layer ▸ Words on Photo…: its window, the eight arrangements, and what finds their place and color.
   'menu-rare-words-on-photo': [
     'src/lib/color/oklab.ts',

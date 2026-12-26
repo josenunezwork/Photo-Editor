@@ -24,6 +24,8 @@ export function usePutBehindRequest(): PutBehindRequest | null {
 export interface PutBehindFinderAsk {
   readonly stage: 'ask' | 'download-failed' | 'offline' | 'downloading';
   readonly progress?: { readonly loaded: number; readonly total: number };
+  /** A window that shows a picture of its own: the question lies over that one, not over the open photo. */
+  readonly over?: HTMLElement;
   /** The yes is on record: look again at the same spot. */
   readonly onDownload: () => void;
   /** Not Now, or Cancel on the download. */

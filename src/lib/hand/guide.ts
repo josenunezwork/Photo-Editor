@@ -13,7 +13,7 @@ A plan
 {"seen": {"box": [x, y, width, height], "size": [width, height]}, "strokes": [ ... ]}, at most ${HAND_LIMITS.strokes} strokes and ${HAND_LIMITS.points} points in one.
 
 A stroke has "tool" and "path", and what else it needs:
-"area": true  the path is an outline, and the work is done inside it.
+"area": true  the path is an outline, and the work is done inside it. Where the work should reach the photo's border, let the outline run beyond it.
 "hold": "edge"  the path moves onto the edge of the thing next to it. Use it for every outline of a thing. "line": onto a thin line.
 "size"  width of the brush. "soft"  over how many pixels the work fades out at its rim. Both in pixels of the picture you were shown.
 "amount"  for lighten and darken in stops (0.2 is hardly seen, 0.5 clear, 1 strong); for the others 0 to 1.
@@ -23,7 +23,7 @@ A stroke has "tool" and "path", and what else it needs:
 "sign"  the app draws it by hand: "arrow" and "underline" run along the path; "circle", "box", "check", "cross", "star", "heart" and "sparkle" fill the box between two opposite corners.
 
 The tools
-heal     Takes things off. One point on a speck or spot: it finds the spot's size itself. A path along a cable, hair, crease or scratch: only that line goes. "area": true for anything larger.
+heal     Takes things off. One point on a speck, crumb or spot: it finds the size itself. Several of them: one point on each, each a stroke of its own, never one outline around them all. A path along a cable, hair, crease or scratch: only that line goes. "area": true for anything larger.
 lighten  Light. For a shadow, draw its outline along the middle of its soft rim and set "even": true: the app finds the true rim near your line, measures across it how much light is missing, color cast included, and gives that back. "amount" is then how much of it: 1 is all, 1.2 a fifth more. Without "even", "amount" is in stops and you decide.
 darken   The same for a glare or a place that is too bright, and to give depth.
 tint     Gives a thing a color, folds and shine stay: cloth, a shoe, a wall. "color": "#rrggbb" is what its middle tone becomes, so a deep blue makes it deep. With "write" or "sign" it looks printed on the thing.

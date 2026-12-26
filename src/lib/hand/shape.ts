@@ -127,19 +127,19 @@ export function coverInside(outline: readonly HandPoint[], soft: number, photo: 
   return { rect, data: soft > 1 ? fadeOver(hard, w, h, soft) : hard };
 }
 
-/** Softens a shape so that its rim fades out over about `soft` pixels: three running means are nearly a bell curve. */
+/**
+ * Softens a shape so that its rim fades out over about `soft` pixels: three running means are nearly a bell curve.
+ * Where the shape is cut off by the photo's border it goes on beyond it and does not fade.
+ */
 export function fadeOver(shape: Float32Array, w: number, h: number, soft: number): Float32Array {
   const radius = Math.max(1, Math.round(soft / 5.4));
   let from: Float32Array = shape, to: Float32Array = new Float32Array(shape.length);
   const run = (length: number, lines: number, at: (line: number, i: number) => number) => {
     for (let line = 0; line < lines; line += 1) {
+      const value = (i: number) => from[at(line, Math.min(length - 1, Math.max(0, i)))]!;
       let sum = 0;
-      for (let i = 0; i < Math.min(radius, length); i += 1) sum += from[at(line, i)]!;
-      for (let i = 0; i < length; i += 1) {
-        sum += i + radius < length ? from[at(line, i + radius)]! : 0;
-        to[at(line, i)] = sum / (2 * radius + 1);
-        sum -= i - radius >= 0 ? from[at(line, i - radius)]! : 0;
-      }
+      for (let i = -radius; i < radius; i += 1) sum += value(i);
+      for (let i = 0; i < length; i += 1) { sum += value(i + radius); to[at(line, i)] = sum / (2 * radius + 1); sum -= value(i - radius); }
     }
     [from, to] = [to, from === shape ? new Float32Array(shape.length) : from];
   };
