@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import { requireDriveUrl, startDevServer } from '../drive/lib';
-import { planCut, type TakeFrames } from './cut';
+import { planCut, pointerJumps, type Step, type TakeFrames } from './cut';
 import { filmIntro, makeIntro, stillIntro } from './intro';
 import { drawReel, type Reel } from './reel';
 import { Stage } from './stage';
@@ -59,18 +59,21 @@ async function recordTake(name: string, take: Take, url: string, { out }: Folder
   const dir = join(out, rehearse ? 'rehearsals' : 'filming', name);
   await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
+  let way: readonly Step[] = [];
   const problems = await onStage({ url, outDir: dir, scheme: take.scheme, ...PAGE, models: take.models, rehearse }, 'failed', async (stage) => {
     await take.prepare(stage);
     await stage.record();
     await take.play(stage);
     await stage.stop();
+    way = stage.pointer.way;
   });
   if (problems.length > 0) throw new Error(`${problems.join('\n  ')}\n  See ${dir}.`);
   if (rehearse) return `played; look at ${dir}`;
   await rm(join(out, name), { recursive: true, force: true });
   await rename(dir, join(out, name));
-  const { marks } = await readTake(out, name);
-  return `filmed, ${(marks.at(-1)!.t - marks[0]!.t).toFixed(1)} s`;
+  const filmed = await readTake(out, name);
+  const jumps = pointerJumps(filmed, way);
+  return `filmed, ${(filmed.marks.at(-1)!.t - filmed.marks[0]!.t).toFixed(1)} s; ${jumps.length === 0 ? 'the pointer never jumps' : `the pointer jumps ${jumps.join(', ')}`}`;
 }
 
 async function takeStill(name: string, still: Still, url: string, { out, media }: Folders): Promise<string> {
