@@ -35,7 +35,7 @@ export function mendLines(photo: RestoreImage, lines: readonly FoundLine[], nati
     // The brush takes in what lies beside the line as well: right for the dark rim of a scratch, wrong for a thing in the photo.
     const fold = found && (found.evened ?? hasRim(before, points, own, areaOf(found.line) / lengthOf(points) / 2)) ? found : null;
     const ground = fold?.evened ? { ...before, data: flatAtEnds(before, fold.evened.data, points, radius, ({ x: u, y: v }) => Math.min(x + u, y + v, photo.width - x - u, photo.height - y - v) > radius) } : before;
-    const mended = fillAlong(ground, fold ? withEdge(fold.line, rect) : coverAlong(points, own, rect.width, rect.height), points, native);
+    const mended = fillAlong(ground, fold ? withEdge(fold.line, Math.max(1, Math.round(radius / LEAST_RING / 2)), rect) : coverAlong(points, own, rect.width, rect.height), points, native);
     const after = [points, points.slice().reverse()].map((way) => faintEnd(before, way, radius)).filter((end) => end.length)
       .reduce((picture, end) => fillAlong(picture, coverAlong(end, own, rect.width, rect.height), end, native), mended);
     const patches = patchesWhereChanged(before, after, x, y);
@@ -91,14 +91,14 @@ function flatAtEnds({ width, height, data }: RestoreImage, evened: Uint8Array, p
   return out;
 }
 
-/** The cover and one pixel more around it, where the soft edge of the line would stay as a row of dots. */
-function withEdge({ rect, cover }: ScratchCover, { width, height }: { readonly width: number; readonly height: number }): ScratchCover {
-  const x = Math.max(0, rect.x - 1), y = Math.max(0, rect.y - 1), w = Math.min(width, rect.x + rect.w + 1) - x, h = Math.min(height, rect.y + rect.h + 1) - y;
+/** The cover and `edge` pixels more around it, where the soft edge of the line would stay as a row of dots. */
+function withEdge({ rect, cover }: ScratchCover, edge: number, { width, height }: { readonly width: number; readonly height: number }): ScratchCover {
+  const x = Math.max(0, rect.x - edge), y = Math.max(0, rect.y - edge), w = Math.min(width, rect.x + rect.w + edge) - x, h = Math.min(height, rect.y + rect.h + edge) - y;
   const out = new Float32Array(w * h);
   cover.forEach((share, i) => {
     if (!share) return;
     const u = (i % rect.w) + rect.x - x, v = Math.floor(i / rect.w) + rect.y - y;
-    for (let b = Math.max(0, v - 1); b <= Math.min(h - 1, v + 1); b += 1) for (let a = Math.max(0, u - 1); a <= Math.min(w - 1, u + 1); a += 1) out[b * w + a] = Math.max(out[b * w + a]!, share);
+    for (let b = Math.max(0, v - edge); b <= Math.min(h - 1, v + edge); b += 1) for (let a = Math.max(0, u - edge); a <= Math.min(w - 1, u + edge); a += 1) out[b * w + a] = Math.max(out[b * w + a]!, share);
   });
   return { rect: { x, y, w, h }, cover: out };
 }
