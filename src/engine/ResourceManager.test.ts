@@ -8,6 +8,7 @@ import {
 } from './ResourceManager';
 import { Compositor } from './Compositor';
 import type { GLTextureFormats } from './gl/context';
+import { Framebuffer } from './gl/framebuffer';
 import { Texture } from './gl/texture';
 import { TextureRefusedError } from './gl/textureRefusedError';
 import { checkedRawTextureSnapshotByteLength, HALF_BITS_OF_BYTE, MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from './gl/rawTextureSnapshot';
@@ -940,6 +941,33 @@ describe('native resource allocation accounting', () => {
     expect(stats).toEqual({ textures: 4, sourceBytes: 192, maskBytes: 48, selectionBytes: 8, estimatedTextureBytes: 248, unclassifiedTextures: 0 });
     expect(h.readPixels).not.toHaveBeenCalled(); manager.disposeAll(); expect(manager.allocationStats().estimatedTextureBytes).toBe(0);
   });
+
+  it('asks the card whether it can draw on a texture once for each storage, and refuses one it had no room for', () => {
+    const { gl } = fakeGlHarness();
+    const asked = vi.mocked(gl.checkFramebufferStatus);
+    const texture = new Texture(gl, { width: 2, height: 2, internalFormat: gl.RGBA8 });
+    const draw = () => { new Framebuffer(gl, texture).destroy(); return asked.mock.calls.length; };
+    expect([draw(), draw()]).toEqual([1, 1]);
+    texture.uploadSubPixels(0, 0, 1, 1, new Uint8Array(4));
+    expect(draw()).toBe(1);
+
+    const newStorage = [
+      () => texture.uploadPixels(new Uint8Array(16)),
+      () => { vi.mocked(gl.texImage2D).mockImplementationOnce(() => undefined); texture.uploadImage({ width: 2, height: 2 } as ImageBitmap); },
+      () => texture.resize(3, 3),
+    ];
+    for (const give of newStorage) {
+      give();
+      asked.mockReturnValueOnce(0x8cd6);
+      expect(draw).toThrow(TextureRefusedError);
+      const before = asked.mock.calls.length;
+      expect([draw(), draw()]).toEqual([before + 1, before + 1]);
+    }
+
+    vi.mocked(gl.isContextLost).mockReturnValue(true);
+    asked.mockReturnValueOnce(0x8cdd);
+    expect(draw).toThrow(TextureRefusedError);
+  });
 });
 
 describe('lossless local photo paging', () => {
@@ -1057,6 +1085,49 @@ describe('lossless local photo paging', () => {
 
       await resources.hydrateLayerResource('photo');
       expect(resources.captureLayerResourceSnapshot('photo', 1024)).toEqual(original);
+    } finally {
+      resources.disposeAll();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('writes nothing more once the layer is gone, and lets go of the strip still being read', async () => {
+    const { createTexture, gl } = fakeGlHarness();
+    const resources = new ResourceManager(gl, floatFormats(gl));
+    let stored = new Blob();
+    const reads: Array<{ end: () => void; fail: () => void }> = [];
+    const file = {
+      createWritable: async () => {
+        const written: Uint8Array<ArrayBuffer>[] = [];
+        return { write: async (data: Uint8Array) => { written.push(new Uint8Array(data)); }, close: async () => { stored = new Blob(written); } };
+      },
+      getFile: async () => ({
+        slice: (from: number, to: number) => ({
+          arrayBuffer: () => new Promise((resolve, reject) => {
+            reads.push({ end: () => { resolve(stored.slice(from, to).arrayBuffer()); }, fail: () => { reject(new DOMException('gone', 'NotFoundError')); } });
+          }),
+        }),
+      }),
+    };
+    const directory = { getFileHandle: async () => file, removeEntry: async () => {} };
+    vi.stubGlobal('window', { addEventListener: vi.fn() });
+    vi.stubGlobal('navigator', { storage: { getDirectory: async () => ({ getDirectoryHandle: async () => directory }) } });
+    try {
+      resources.createLayerTexture('photo', 3, 2);
+      resources.createMaskTexture('photo', 3, 2);
+      await resources.pageLayerResource('photo');
+      const writes = vi.mocked(gl.texSubImage2D).mock.calls.length;
+
+      const refused = expect(resources.hydrateLayerResource('photo')).rejects.toThrow('The photo changed');
+      await vi.waitFor(() => { expect(reads).toHaveLength(1); });
+      reads[0]!.end();
+      resources.dispose('photo');
+      // The mask's strip is being read by now. An unhandled rejection of it would fail this run.
+      await vi.waitFor(() => { expect(reads).toHaveLength(2); });
+      reads[1]!.fail();
+      await refused;
+      expect(vi.mocked(gl.texSubImage2D).mock.calls.length).toBe(writes);
+      expect(createTexture.mock.calls.length).toBe(vi.mocked(gl.deleteTexture).mock.calls.length);
     } finally {
       resources.disposeAll();
       vi.unstubAllGlobals();

@@ -2,12 +2,13 @@ import { LocalSegmentationRuntime } from './localSegmentationRuntime';
 import { lookForPhotoThings } from './photoThingsLook';
 import { PromptSegmentationRuntime, promptUnavailableReason } from './promptSegmentationRuntime';
 import type { PromptFrame, PromptSegmentationReply, PromptSegmentationRequest } from './promptSegmentationProtocol';
+import { findSameThing, isSomebody, printMarkedThing, thingUnderPoint } from './sameThingLook';
 
 // Ask's object selector worker. It is never terminated for a cancelled click: cancel aborts one request by id, so the
 // compiled models (97 MB of weights) and the resident photo's embeddings survive rapid clicks.
 
 let runtime: PromptSegmentationRuntime | null = null;
-/** The bundled people model, started only by the first look for the photo's things. */
+/** The bundled people model, started only by the first look for the photo's things or for people in a mark. */
 let people: LocalSegmentationRuntime | null = null;
 const running = new Map<number, AbortController>();
 /** Decodes waiting on the page's `source` answer, by request id. */
@@ -18,6 +19,8 @@ function runtimeFor(wasmUrl: string): PromptSegmentationRuntime {
   if (new URL(wasmUrl).origin !== self.location.origin) throw new Error('Local model assets must be on this device.');
   return runtime ??= new PromptSegmentationRuntime({ wasmUrl });
 }
+
+const peopleFor = (wasmUrl: string) => people ??= new LocalSegmentationRuntime({ wasmUrl });
 
 /** Asks the page for the photo at most `maxEdge` long; an abort answers null so the decode can stop. */
 function readSource(id: number, signal: AbortSignal, maxEdge: number): Promise<PromptFrame | null> {
@@ -61,8 +64,20 @@ async function handle(request: Exclude<PromptSegmentationRequest, { kind: 'cance
     }
     case 'things': {
       if (!runtime) { post({ id, kind: 'unavailable', reason: 'not-encoded' }); return; }
-      const found = await lookForPhotoThings(runtime, people ??= new LocalSegmentationRuntime({ wasmUrl: request.wasmUrl }), request.sampleKey, request.words, signal);
+      const found = await lookForPhotoThings(runtime, peopleFor(request.wasmUrl), request.sampleKey, request.words, signal);
       post({ id, kind: 'things', found }, found.things.flatMap(thing => [thing.alpha.buffer as ArrayBuffer, thing.picture.rgba.buffer as ArrayBuffer]));
+      return;
+    }
+    case 'somebody':
+      post({ id, kind: 'somebody', isSomebody: await isSomebody(peopleFor(request.wasmUrl), request.frame, request.outline, signal) });
+      return;
+    case 'print':
+      post({ id, kind: 'print', print: await printMarkedThing(runtimeFor(request.wasmUrl), peopleFor(request.wasmUrl), request.frame, request.outline, signal) });
+      return;
+    case 'same-thing': {
+      const { at, frame, print, wasmUrl } = request, finder = runtimeFor(wasmUrl);
+      const found = at ? await thingUnderPoint(finder, peopleFor(wasmUrl), print, frame, at, signal) : await findSameThing(finder, peopleFor(wasmUrl), print, frame, signal);
+      post({ id, kind: 'same-thing', found });
       return;
     }
     case 'release':

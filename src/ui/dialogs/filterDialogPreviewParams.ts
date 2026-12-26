@@ -21,12 +21,6 @@ interface FilterPreviewScaleSpec {
  * shrinking has already averaged most of it away, and the full window on that matches a reduced full-size result best.
  */
 const PREVIEW_SCALE_SPECS: Readonly<Record<string, FilterPreviewScaleSpec>> = Object.freeze({
-  dehazeImage: {
-    params: [
-      { name: 'patchRadius', integer: true, min: 1, max: 11 },
-      { name: 'smoothRadius', integer: true, min: 1, max: 40 },
-    ],
-  },
   surfaceBlur: {
     workingEdge: 1600,
     params: [{ name: 'radius', integer: true, min: 1, max: 6 }],

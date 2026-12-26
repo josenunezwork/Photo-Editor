@@ -258,6 +258,7 @@ function SliderFieldRow({
           onChange={(next) => { setNotice(null); onChange(next); }}
           step={1}
           value={value}
+          valueText={unit ? `${String(value)} ${unit}` : `${String(value)} of ${String(max)}`}
         />
       </div>
       <ClampNotice text={notice} />

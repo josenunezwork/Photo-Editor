@@ -23,7 +23,7 @@ async function waitForAutomationElement(selector, timeoutMs) {
     });
     const timer = window.setTimeout(() => {
       observer.disconnect();
-      reject(new Error('Timed out after ' + budgetMs + 'ms waiting for ' + selector + '. Open the Automation panel in GIMPshop Web and try again.'));
+      reject(new Error('Timed out after ' + budgetMs + 'ms waiting for ' + selector + '. Open the Automation panel in Creative Gates and try again.'));
     }, budgetMs);
 
     observer.observe(document.body, { childList: true, subtree: true });

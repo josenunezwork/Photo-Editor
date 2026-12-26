@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef } from 'react';
 
-import { svgFileFromText } from '@/lib/image/imageFileSupport';
+import { isSupportedImageFile, isSvgFile, svgFileFromText } from '@/lib/image/imageFileSupport';
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { imageCopyInProgress } from '@/lib/clipboard/clipboardImageWrite';
@@ -250,9 +250,15 @@ export function useCanvasKeyboardInteraction(ports: CanvasKeyboardInteractionPor
       const fileType = preferredClipboardImageType(files.map((candidate) => candidate.type));
       const items = Array.from(clipboard.items).filter((item) => item.kind === 'file');
       const itemType = preferredClipboardImageType(items.map((item) => item.type));
-      const file = files.find((candidate) => fileType !== undefined && candidate.type === fileType)
+      const preferredFile = files.find((candidate) => fileType !== undefined && candidate.type === fileType)
         ?? (itemType === undefined ? undefined : items.find((item) => item.type === itemType)?.getAsFile() ?? undefined);
-      const pastedFile = file ? new File([file], PASTED_IMAGE_NAME + (file.name.match(/\.[a-z0-9]+$/i)?.[0] ?? '.png'), { type: file.type, lastModified: file.lastModified })
+      const file = preferredFile
+        ?? files.find((candidate) => isSupportedImageFile(candidate) || isSvgFile(candidate))
+        ?? items
+          .map((item) => item.getAsFile())
+          .find((candidate): candidate is File => candidate !== null && (isSupportedImageFile(candidate) || isSvgFile(candidate)));
+      const fallbackExtension = file?.type.toLowerCase() === 'image/svg+xml' ? '.svg' : '.png';
+      const pastedFile = file ? new File([file], PASTED_IMAGE_NAME + (file.name.match(/\.[a-z0-9]+$/i)?.[0] ?? fallbackExtension), { type: file.type, lastModified: file.lastModified })
         : svgFileFromText(clipboard.getData('text/plain'), PASTED_IMAGE_NAME);
       const view = ports.getViewState();
       const intent = imageImportIntent(view);

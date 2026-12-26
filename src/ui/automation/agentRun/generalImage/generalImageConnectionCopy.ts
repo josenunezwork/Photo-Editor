@@ -1,5 +1,6 @@
 import type { GeneralImageEnginePinSide, GeneralImageEngineRestart } from '@/lib/automation/generalImage/engineProblem';
 import { PROJECT_METHOD_AUTHORING_RECIPIENT_NAMES, PROJECT_METHOD_AUTHORING_RECIPIENTS } from '@/lib/automation/generalImage/methodAuthoringLimits';
+import { APP_SLUG } from '@/lib/brand';
 import { isAppPageOrigin } from '@/lib/platform/host/appPageOrigin';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/security/imageWorkerOrigin';
 import type { EngineConnection } from './generalImageConnection';
@@ -8,9 +9,10 @@ import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/typ
 import { clockTimeText } from '@/lib/shell/timeFormat';
 
 const repositoryFolder = typeof __DEV_ENGINE_REPOSITORY_FOLDER__ === 'undefined' ? null : __DEV_ENGINE_REPOSITORY_FOLDER__;
+const FOLDER_TO_REPLACE = `/path/to/${APP_SLUG}`;
 
 export function engineSetupCommand(folder: string | null, script: 'engine' | 'engine:doctor', origin: string | null = typeof window === 'undefined' ? null : window.location.origin, flags = ''): string {
-  const quotedFolder = (folder ?? '/path/to/gimpshop-web').replace(/'/g, "'\\''");
+  const quotedFolder = (folder ?? FOLDER_TO_REPLACE).replace(/'/g, "'\\''");
   if (origin !== null && !isAppPageOrigin(origin)) {
     const page = new URL(origin);
     if (!['http:', 'https:'].includes(page.protocol) || page.origin !== origin) throw Error('Invalid editor origin.');
@@ -69,7 +71,7 @@ export const ENGINE_CONNECTION_COPY = Object.freeze({
   hideSetup: 'Hide Setup',
   setup: 'Start the image engine on this computer',
   prerequisites: 'Requires Docker or a compatible runtime, plus a provider sign-in. Run in Terminal.',
-  repositoryLocation: repositoryFolder === null ? 'Replace /path/to/gimpshop-web with your repository folder’s location.' : null,
+  repositoryLocation: repositoryFolder === null ? `Replace ${FOLDER_TO_REPLACE} with your repository folder’s location.` : null,
   // The worker origin may live in a cyclic chunk; read it when setup is shown, after modules initialize.
   get command() { return engineSetupCommand(repositoryFolder, 'engine'); },
   /** Starts the engine again with the saved settings and the typed ones it can repeat; null when that would be another engine (engineProblem.ts). */

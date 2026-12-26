@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "GIMPshop Automation Recipe",
+  "title": "Creative Gates Automation Recipe",
   "type": "object",
   "required": [
     "id",

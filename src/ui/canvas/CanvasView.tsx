@@ -124,6 +124,7 @@ import { busyWorkAnnouncement, cancelBusyWorkLabel, featureLoadDocumentChanged, 
 import { geometryEditCanvasLimitMessage, geometryEditDocumentChangedMessage, geometryEditNotReadyMessage, geometryEditResourceLimitMessage, geometryEditUnrepresentableMessage } from './geometryEditCopy';
 import {
   createSelectionFromMask,
+  createSelectionFromNormalizedMask,
   type PointShape,
   type RectShape,
   type Selection,
@@ -132,6 +133,7 @@ import { PIXEL_EDIT_FAILURE_COPY, selectionApplyFailureMessage } from './pixelEd
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import {
   rendererFirstUseFailure,
+  rendererLoadFailure,
   engineContextLostState,
   engineContextValidatingState,
   engineDegradedState,
@@ -145,6 +147,7 @@ import type { ContextReopenOutcome, ContextReopenRequest } from './contextRestor
 import { noteContextLost, noteContextPagesMoved, settleContextRestore, type ContextRestoreRefs } from './contextRestoreSettle';
 import { contextReopenSourceFor, forgetContextReopenSources, installPreparedReopen, prepareContextReopen, pruneContextReopenSources, releasePreparedContextReopen } from './hooks/contextReopenSources';
 import type { PreparedContextReopen } from './hooks/contextRestoreSource';
+import { PhotoDisplayRefusal } from './hooks/fileOpenRefusal';
 import { pruneSavedRevertFiles, REVERT_COPY } from './hooks/savedRevertSource';
 import { contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextCheckpointDeferMs, contextCheckpointDelayMs, contextRestoreStoreBusy, viewportChangeIsUserActivity, type ContextCheckpointCaptureBasis, type ContextViewportSample } from './contextRestorePlan';
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
@@ -489,6 +492,7 @@ import { runPlaceDocumentCompositeCopy } from './runPlaceDocumentCompositeCopy';
 import { useCanvasBackdropTheme } from './useCanvasBackdropTheme';
 import { useEscapeCancelsPlacement } from './useEscapeCancelsPlacement';
 export { digestPlacedDocumentCompositePixels, placeDocumentCompositeCopyFitsReadbackBound, placeDocumentCompositeCopyIsCurrent, retainPlacedDocumentCompositeResource } from './placeDocumentCompositeCopy';
+import { PROJECT_FILE_EXTENSION } from '@/lib/project/projectFileKinds';
 import { isOpenableFile, isOpenableFileName, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, normalizeProjectFileName } from './canvasFileRouting';
 import { createCanvasIdleRenderController, installObservedDirtyRef, installObservedPresenceRef } from './canvasIdleRenderController';
 import { ANTS_COMMITTED_STEP_MS, ANTS_PREVIEW_STEP_MS, antsDashStep, overlayRepaintIsRedundant, overlayUsesLiveCursor, type OverlayLiveSignature } from './overlay/overlayLiveSignature';
@@ -853,7 +857,7 @@ export function CanvasView() {
   const recentCapturePredecessorsRef = useRef<WeakMap<object, object | undefined>>(new WeakMap());
   const recentCaptureStatesRef = useRef<Map<object, 'pending' | 'consumed'>>(new Map());
   // A writable backing file is bound to a specific live tab, never to a
-  // document archive or recovery payload. Only `.gimpshop` documents opened
+  // document archive or recovery payload. Only project files opened
   // through File System Access populate this map.
   const documentFileHandlesRef = useRef<Map<string, FileSystemFileHandle>>(new Map());
   const documentFileHandleDocumentsRef = useRef<Map<string, EditorDocument>>(new Map());
@@ -865,10 +869,11 @@ export function CanvasView() {
   const initializeRendererRef = useRef<((module: typeof import('@/engine/Compositor')) => void) | null>(null);
   const rendererFirstUseRef = useRef<ReturnType<typeof rendererFirstUse<typeof import('@/engine/Compositor')>> | null>(null);
   rendererFirstUseRef.current ??= rendererFirstUse(
-    async () => (await Promise.all([import('@/engine/Compositor'), loadCanvasEditing()]))[0],
+    async () => (await Promise.all([import('@/engine/Compositor'), loadCanvasEditing()]).catch(() => { throw new PhotoDisplayRefusal(rendererLoadFailure, false); }))[0],
     module => {
+      const told = initializeRendererRef.current !== null;
       initializeRendererRef.current?.(module);
-      if (!compositorRef.current || !useEditorStore.getState().resourceBridge || renderHaltedRef.current) throw new Error(rendererFirstUseFailure);
+      if (!compositorRef.current || !useEditorStore.getState().resourceBridge || renderHaltedRef.current) throw new PhotoDisplayRefusal(rendererFirstUseFailure(told), told);
     },
     () => compositorRef.current !== null && !compositorRef.current.isContextLost() && useEditorStore.getState().resourceBridge !== null && !renderHaltedRef.current,
   );
@@ -2838,7 +2843,7 @@ export function CanvasView() {
       revokeAllDisplayedTransientFrames();
       clearActiveTransientDocumentPreview('renderer-unavailable');
       setRenderPrecision(null);
-      setEngineError(engineInitFailureState(error instanceof Error ? error.message : ''));
+      setEngineError((shown) => engineInitFailureState(error instanceof Error ? error.message : '', shown));
     }
 
     };
@@ -4878,7 +4883,7 @@ export function CanvasView() {
   });
   photoOpenerRef.current = { closeDocumentTab, switchDocumentTab };
   autosaveSaveProjectActionRef.current = (tabId?: string) => {
-    // Write straight to the opened `.gimpshop` file handle or download a `.gimpshop` file,
+    // Write straight to the opened project file's handle or download a project file,
     // bypassing IndexedDB Library storage when browser storage itself is unavailable or failing.
     if (tabId && tabId !== activeDocumentTabIdRef.current && documentTabsRef.current.some((tab) => tab.id === tabId)) {
       void (async () => {
@@ -5106,7 +5111,7 @@ export function CanvasView() {
         if (isTiledRecoverySession(session)) {
           ({ keepCheckpoint } = await restoreTiledSession(session, transitionToken));
         } else {
-          const fileName = (session.name.trim() || 'Recovered session') + '.gimpshop';
+          const fileName = (session.name.trim() || 'Recovered session') + PROJECT_FILE_EXTENSION;
           const file = new File([uint8ArrayToArrayBuffer(session.archive)], fileName, { type: 'application/x-gimpshop' });
           await openProject(file, {
             announce: false,
@@ -6950,14 +6955,8 @@ export function CanvasView() {
 
   const openLocalSegmentationSelection = useCallback(async (initialKind: 'subject' | 'background' | 'sky-estimate' = 'subject', mode?: import('@/model/Selection').SelectionCombineMode, reviewDetachedParts = true) => {
     if (initialKind !== 'sky-estimate') return selectSubject(initialKind, mode, reviewDetachedParts);
-    const currentDocument = useEditorStore.getState().document;
-    if (!compositorRef.current || !currentDocument) return;
-    if (currentDocument.width * currentDocument.height > 16 * 1024 * 1024) {
-      showToast('This document is too large for the local selection model. Use manual selection tools instead.', 'info');
-      return;
-    }
-    setLocalSegmentationSelection(initialKind);
-  }, [selectSubject, showToast]);
+    if (compositorRef.current && useEditorStore.getState().document) setLocalSegmentationSelection(initialKind);
+  }, [selectSubject]);
 
   const openSamSelection = useCallback(() => {
     if (!__AGENTIC_PROVIDERS__) return;
@@ -6973,7 +6972,7 @@ export function CanvasView() {
     setSamSelectionOpen(true);
   }, [showToast]);
 
-  const captureLocalSegmentationSource = useCallback(() => readOpenPhotoPixels(compositorRef.current, () => canvasGenerationRef.current), []);
+  const captureLocalSegmentationSource = useCallback((maxPixels?: number) => readOpenPhotoPixels(compositorRef.current, () => canvasGenerationRef.current, maxPixels), []);
 
   /* ── CR7 Cut 2: Circle It ring assist ──────────────────────────────────────
    *
@@ -7283,7 +7282,7 @@ export function CanvasView() {
     showToast,
   });
 
-  // Route a `.gimpshoproj` portable project into the Library as a fresh Local
+  // Route a portable project into the Library as a fresh Local
   // project — NEVER a document tab and NEVER the compositor. Parsing +
   // materialization live in the dynamic `projectArchive` chunk (design brief: the
   // archive codec is dynamic-import-only). The archive-bomb + manifest guards in
@@ -8283,9 +8282,10 @@ export function CanvasView() {
       */}
       {engineError && enginePanel ? (
         <div
+          key={engineError.attempt}
           role={enginePanel.tone === 'wait' ? 'status' : 'alert'}
           aria-live={enginePanel.tone === 'wait' ? 'polite' : undefined}
-          className={EDITOR_NOTICE_CLASS + ' bg-panel ' + (enginePanel.tone === 'wait' ? 'border-border' : 'border-danger')}
+          className={EDITOR_NOTICE_CLASS + ' mo-reveal [--mo-arrive:var(--mo-enter)] [--mo-rise:0px] bg-panel ' + (enginePanel.tone === 'wait' ? 'border-border' : 'border-danger')}
         >
           {enginePanel.tone === 'wait' ? (
             <span aria-hidden="true" className="inline-flex shrink-0"><BusyMark size={14} /></span>
@@ -8830,7 +8830,7 @@ export function CanvasView() {
                 // transition settles.
                 state.assertDocumentTransitionIdle();
                 state.setSelectionDirect(
-                  createSelectionFromMask(expected.width, expected.height, coverage),
+                  createSelectionFromNormalizedMask(expected.width, expected.height, coverage),
                   label,
                 );
               } catch (error) {
