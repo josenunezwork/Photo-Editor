@@ -600,7 +600,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const extraNotes = await openedNotes;
 
         const { document: nextDocument, warning, resized, fullResolutionReady } = decoded;
-        if (options.executionGateAlreadyOwned) rememberReducedBits(nextDocument, warning);
+        if (options.executionGateAlreadyOwned) rememberReducedBits(nextDocument, warning, extraNotes);
         let settlePublication!: (published: boolean) => void;
         const publication = new Promise<boolean>((resolve) => { settlePublication = resolve; });
         if (fullResolutionReady) {

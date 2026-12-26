@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { uint8ArrayToArrayBuffer, type PixelBuffer } from '@/lib/export/exportFormats';
+import { float32BitsToHalfBits } from '@/engine/gl/rawTextureSnapshot';
 import { PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCopy';
 import { IMPORT_RESULTS_REVIEW_LABEL } from './bulkIngestSummary';
 
@@ -41,6 +42,7 @@ import {
   ingestStoppedSummary,
   ingestSummaryToast,
   isIngestableFileName,
+  saveIngestFileSnapshot,
   type IngestDeps,
   type IngestSource,
   type IngestSummary,
@@ -2154,5 +2156,53 @@ describe('pooled snapshot reads', () => {
     for (const session of spy.sessions) expect(session.dispose).toHaveBeenCalledTimes(1);
     // Every snapshot saved beyond the six consumed was reclaimed.
     expect(saveSnapshotMock.mock.calls.length - discardSnapshotMock.mock.calls.length).toBe(5);
+  });
+
+  it('keeps 16-bit depth and exact binary16 rounding when saving a linked file snapshot (Back to Original)', async () => {
+    // Include boundary sRGB/alpha codes (48188, 32767, 8191) where mantissa rounding carries into the exponent.
+    const raw = [48_188, 32_767, 65_535, 8_191, 25_464, 48_189, 0, 65_535];
+    const deepData = new Uint16Array(raw);
+    const backing = deepData.buffer;
+    openImageFileMock.mockResolvedValueOnce({
+      bitmap: { width: 2, height: 1, close: vi.fn() } as unknown as ImageBitmap,
+      pixels: pixels(2, 1, 128),
+      deepPixels: { format: 'rgba16-srgb', width: 2, height: 1, data: deepData },
+      width: 2,
+      height: 1,
+      originalWidth: 2,
+      originalHeight: 1,
+      name: 'deep.png',
+      resized: false,
+      colorProfile: { status: 'srgb' } as never,
+      embeddedColorProfile: null,
+      dpi: null,
+      sourceProvenance: {} as never,
+    });
+    saveSnapshotMock.mockResolvedValueOnce({
+      tileDocumentId: 'doc-16bit',
+      fidelity: 'editable',
+      estimatedBytes: 128,
+      storedDepth: 16,
+    } as never);
+
+    await saveIngestFileSnapshot(makeFile('deep.png'));
+
+    expect(openImageFileMock).toHaveBeenCalledWith(expect.any(File), expect.objectContaining({ deepSource: true }));
+    const savedInput = saveSnapshotMock.mock.calls[0]![0];
+    expect(savedInput.document.bitDepth).toBe(16);
+    const layer = savedInput.document.layers[0]!;
+    const packed = savedInput.readLayerDeepPixels?.(layer);
+    expect(packed).toMatchObject({ width: 4, height: 1 });
+    expect(packed?.data.byteLength).toBe(16);
+    // In-place conversion reuses the decoded ArrayBuffer without doubling memory.
+    expect(packed?.data.buffer).toBe(backing);
+    const f32 = new Float32Array(1);
+    const u32 = new Uint32Array(f32.buffer);
+    const expected = raw.map((code, index) => {
+      const unit = code / 65_535;
+      f32[0] = (index & 3) === 3 ? unit : unit <= 0.04045 ? unit / 12.92 : Math.pow((unit + 0.055) / 1.055, 2.4);
+      return float32BitsToHalfBits(u32[0]!);
+    });
+    expect(Array.from(new Uint16Array(packed!.data.buffer, packed!.data.byteOffset, 8))).toEqual(expected);
   });
 });

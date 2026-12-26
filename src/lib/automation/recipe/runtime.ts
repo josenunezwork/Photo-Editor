@@ -862,7 +862,6 @@ async function runAutomationBatchUnlocked(
 
   for (const [index, file] of files.entries()) {
     guard?.assertActive();
-    let downloaded = false;
     const result = await withTransientImageDocument(file, async (lease): Promise<AutomationRunResult> => {
       const mutationAuthority = lease.mutationAuthority;
       if (!mutationAuthority) {
@@ -880,7 +879,6 @@ async function runAutomationBatchUnlocked(
       recipeGuard?.assertActive();
       const witnessBefore = runtime.editor.getDocumentWitness?.();
       const recipeResult = await runAutomationRecipeUnlocked(recipe, runtime, variables, recipeGuard, async (step) => {
-        if (step.artifact) downloaded = true;
         await stepObserver?.({ file, index, step });
       }, capturedLookPresets, projectTarget !== undefined, mutationAuthority);
       await projectTarget?.transientLeaseObserver?.onBeforeClose?.(lease);
@@ -895,14 +893,26 @@ async function runAutomationBatchUnlocked(
         && typeof step.outcome.documentRevisionBefore === 'number'
         && typeof step.outcome.documentRevisionAfter === 'number'
         && step.outcome.documentRevisionBefore !== step.outcome.documentRevisionAfter);
-      if (!recipeResult.needsCheck && changed) await projectTarget?.retainResult?.(lease);
+      if (!recipeResult.needsCheck && changed && projectTarget?.retainResult) {
+        try {
+          await projectTarget.retainResult(lease);
+        } catch (error) {
+          guard?.assertActive();
+          lease.assertActive();
+          if (error instanceof DOMException && error.name === 'AbortError') throw error;
+          const ownReason = error instanceof TextureLimitError ? error.message : reasonLeftAlone(error);
+          if (ownReason === null) throw error;
+          return { ...recipeResult, needsCheck: ownReason, notes: [...recipeResult.notes, ownReason] };
+        }
+      }
       if (savesOnly && !recipeResult.needsCheck && !changed) return { ...recipeResult, needsCheck: STEP_DOES_NOT_FIT_COPY.unchanged, leftAlone: true };
       return recipeResult;
     }, openOptions).catch((error: unknown): AutomationRunResult => {
-      // Skippable only while the photo's edited copy is the run's one output; a file may already have been downloaded otherwise.
+      // A per-photo refusal skips only this photo (even if an export step already downloaded a file) so
+      // the remaining photos still run and the end summary names which photo is missing and why.
       const leftAlone = error instanceof StepDoesNotFitPhotoError && savesOnly;
       const skipReason = leftAlone ? error.skipReason
-        : downloaded ? null : error instanceof TextureLimitError ? error.message : reasonLeftAlone(error);
+        : error instanceof TextureLimitError ? error.message : reasonLeftAlone(error);
       if (skipReason === null) throw error;
       guard?.assertActive();
       return { needsCheck: skipReason, ...(leftAlone ? { leftAlone } : {}), documentName: file.name, exportFiles: [], notes: [skipReason],

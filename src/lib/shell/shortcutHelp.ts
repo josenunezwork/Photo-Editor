@@ -426,12 +426,7 @@ function sectionsForContext(context: ShortcutContext): ShortcutHelpSection[] {
     .sort((a, b) => EDITOR_SECTION_ORDER.indexOf(a.title) - EDITOR_SECTION_ORDER.indexOf(b.title));
   switch (context) {
     case 'editor':
-      // A bare `/` opens Ask here too. In the Hub it goes to the search field, so only the editor's row carries it.
-      return editorSections.map((section) => (
-        section.title === 'General'
-          ? { ...section, rows: section.rows.map((row) => (row.shortcut === SHORTCUTS.ask ? { ...row, shortcut: `${row.shortcut} / /` } : row)) }
-          : section
-      ));
+      return editorSections;
     case 'ask':
       // `Ask` already lists `Open Ask` at the top of its section, so drop the duplicate row from `General`.
       return [

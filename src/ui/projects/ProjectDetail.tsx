@@ -4914,6 +4914,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             {footerSummary.edited ? <> · <Tooltip content={footerSummary.editedAt}>
               <span className="focus-ring rounded-sm" tabIndex={0}>{footerSummary.edited}</span>
             </Tooltip></> : null}
+            {!hosted.enabled || !hosted.grant ? <> · <span data-project-local-only="true">{isDesktopHost ? PROJECT_FOOTER_COPY.onlyOnThisMac : PROJECT_FOOTER_COPY.onlyOnThisDevice}</span></> : null}
           </p>
           <button
             aria-controls={projectDetailsId}

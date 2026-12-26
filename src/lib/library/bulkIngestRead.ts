@@ -17,10 +17,11 @@ import type { TiffLayeredImage } from '@/lib/image/tiffLayers';
 import { MAX_ARCHIVE_COMPRESSED_BYTES, assertArchiveCompressedSize } from '@/lib/platform/archiveLimits';
 import type { ParsedPhotoshopDocument } from '@/lib/project/photoshop';
 import { loadPhotoshop } from '@/lib/project/photoshopLoader';
-import { ADJUSTMENT_AREA_PROJECT_VERSION, documentWithProjectSelection, parseGimpshopProject } from '@/lib/project/gimpshop';
+import { ADJUSTMENT_AREA_PROJECT_VERSION, documentWithProjectSelection, parseGimpshopProject, readProjectDeepRasterAsset } from '@/lib/project/gimpshop';
 import { hasProjectFileExtension } from '@/lib/project/projectFileKinds';
 
 import { readCaptureMetadata } from './captureMetadata';
+import { packDeepDecodedPixelsAsRgba8Async } from './deepHalfPixelPack';
 import { decodeInterchangePngToPixels, decodePngToPixels } from './syncArchive';
 import { LIBRARY_THUMBNAIL_MAX_EDGE } from './thumbnailSizing';
 import type { LibraryCaptureMetadata } from './types';
@@ -229,6 +230,7 @@ export interface SnapshotDecode {
   /** Full-resolution flattened composite; `null` when no preview is recoverable. */
   composite: PixelBuffer | null;
   readLayerPixels: (layer: Layer) => PixelBuffer | null;
+  readLayerDeepPixels?: (layer: Layer) => PixelBuffer | null;
   readMaskPixels: (layer: Layer) => PixelBuffer | null;
 }
 
@@ -279,6 +281,7 @@ async function readRasterSnapshot(
   const layered = await readLayeredTiff(file, title);
   if (layered) return photoshopSnapshot(layered.parsed, title);
   const opened = await (await import('@/lib/image/open')).openImageFile(file, {
+    deepSource: true,
     ...(decodeWorker ? { decodeWorker } : {}),
     ...(sourceSha256 ? { sourceSha256 } : {}),
   });
@@ -289,8 +292,18 @@ async function readRasterSnapshot(
     // The pixels are copied out; a full-size bitmap left open is held until collection, per photo.
     closeDecodedBitmap(opened.bitmap);
   }
+  const deep = opened.deepPixels && opened.deepPixels.width === opened.width && opened.deepPixels.height === opened.height
+    ? await packDeepDecodedPixelsAsRgba8Async(opened.deepPixels, { inPlace: true })
+    : null;
   const layer = createRasterLayer({ name: title, width: opened.width, height: opened.height, aiMade: opened.aiMade });
-  const document = createDocument({ name: title, width: opened.width, height: opened.height, layers: [layer], activeLayerId: layer.id });
+  const document = createDocument({
+    name: title,
+    width: opened.width,
+    height: opened.height,
+    ...(deep ? { bitDepth: 16 as const } : {}),
+    layers: [layer],
+    activeLayerId: layer.id,
+  });
 
   return {
     title,
@@ -298,6 +311,7 @@ async function readRasterSnapshot(
     composite,
     // The single flattened layer IS the composite.
     readLayerPixels: (candidate) => (candidate.id === layer.id ? composite : null),
+    ...(deep ? { readLayerDeepPixels: (candidate: Layer) => (candidate.id === layer.id ? deep : null) } : {}),
     readMaskPixels: () => null,
   };
 }
@@ -332,6 +346,7 @@ async function readGimpshopSnapshot(file: File): Promise<SnapshotDecode> {
   const parsed = await parseGimpshopProject(file);
   // `readLayerPixels` is synchronous, so pre-decode every layer/mask PNG here.
   const layerPixels = new Map<string, PixelBuffer>();
+  const layerDeepPixels = new Map<string, PixelBuffer>();
   const maskPixels = new Map<string, PixelBuffer>();
 
   for (const layer of parsed.manifest.layers) {
@@ -339,6 +354,11 @@ async function readGimpshopSnapshot(file: File): Promise<SnapshotDecode> {
 
     if (rasterBytes) {
       layerPixels.set(layer.id, await decodePngToPixels(rasterBytes));
+    }
+
+    if (layer.deepRasterAsset) {
+      const deep = readProjectDeepRasterAsset(parsed, layer.deepRasterAsset);
+      layerDeepPixels.set(layer.id, await packDeepDecodedPixelsAsRgba8Async(deep, { inPlace: true }));
     }
 
     const maskBytes = layer.maskAsset ? parsed.files[layer.maskAsset] : undefined;
@@ -362,6 +382,7 @@ async function readGimpshopSnapshot(file: File): Promise<SnapshotDecode> {
     document: { ...documentWithProjectSelection(parsed.document, parsed.manifest, selection, stored !== null && !selection), selection: null },
     composite: compositeBytes ? await decodePngToPixels(compositeBytes) : null,
     readLayerPixels: (layer) => layerPixels.get(layer.id) ?? null,
+    ...(layerDeepPixels.size > 0 ? { readLayerDeepPixels: (layer: Layer) => layerDeepPixels.get(layer.id) ?? null } : {}),
     readMaskPixels: (layer) => maskPixels.get(layer.id) ?? null,
   };
 }
