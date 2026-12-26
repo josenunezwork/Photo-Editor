@@ -6,6 +6,7 @@ import { playHand, type HandPorts } from './play';
 import { coverInside, rectAround } from './shape';
 import { snapToLine } from './snapLine';
 import { snapToEdge, snapToSpot, type HandPhoto } from './snapPath';
+import { piecesOf } from './strokePieces';
 
 const W = 320, H = 200;
 /** A gray slope with some grain; `paint` puts something on it. */
@@ -221,6 +222,13 @@ describe('what a program may ask', () => {
     const share = (x: number, y: number) => (x < rect.x + rect.w ? data[((y - rect.y) * rect.w + x - rect.x) * 4 + 3]! / 255 : 0);
     expect(after.data).toEqual(photo.data);
     expect([share(155, 90), share(165, 90)]).toEqual([1, 0]);
+  });
+  it('cuts a line into pieces that are the whole line, from its first point to its last', () => {
+    const w = 120, h = 40, data = Uint8ClampedArray.from({ length: w * h * 4 }, (_, i) => (Math.abs(Math.floor(i / 4 / w) - 20) < 8 ? 1 + i % 120 : 0));
+    const pieces = [...piecesOf({ rect: { x: 10, y: 10, w, h }, data }, [{ x: 130, y: 30 }, { x: 10, y: 30 }], 5)], sum = new Uint8ClampedArray(data.length);
+    for (const piece of pieces) piece!.data.forEach((v, i) => { const p = i >> 2, { rect } = piece!; sum[(((p - p % rect.w) / rect.w + rect.y - 10) * w + p % rect.w + rect.x - 10) * 4 + i % 4]! += v; });
+    expect(sum).toEqual(data);
+    expect(pieces.map((piece) => piece!.rect.x)).toEqual([106, 82, 58, 34, 10]);
   });
   it('takes strokes from different close-ups in one plan', () => {
     const read = readHandPlan({ strokes: [{ tool: 'heal', path: [[10, 10]] }, { tool: 'heal', path: [[10, 10]], seen: { box: [200, 100, 50, 50], size: [500, 500] } }] }, { width: W, height: H });

@@ -33,7 +33,9 @@ pixels wide they place points 1 to 4 pixels off, which is near, but not on the e
 - **Every stroke answers.** The report says what happened, where the stroke really ran, and what is left. A close-up of
   any place can be asked for; it carries the numbers that belong to the next points.
 - **Strokes arrive as a draft** over the photo, each one a small layer in one group. One can be weakened or left out.
-  Nothing is written before Keep, and Keep is one step in History.
+  Nothing is written before Keep, and Keep is one step in History. New strokes go onto the photo one after the other,
+  a line from its first point to its last, in under two seconds for all. Nobody waits for that: a look, Keep or a new
+  strength meanwhile takes all of them, and with reduced motion they are there at once.
 
 ## What Ask gets of it
 
