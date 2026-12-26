@@ -106,6 +106,7 @@ import { EXPORT_DELIVERY_RECEIPT_OWNER_COPY } from './exportDeliveryReceiptOwner
 import { EXPORT_COMPLETION_COPY, exportCompletedSuccessfully, exportCompletionSummary } from './exportCompletionCopy';
 import { EXPORT_MORE_OPTIONS_LABEL, exportHiddenSettings, loadExportMoreOptions, saveExportMoreOptions } from './exportMoreOptions';
 import { encodeExportChoice, EXPORT_PREVIEW_DETAIL_THRESHOLD, exportChoiceOptions, exportPresetOptions, quickPresetWorkspaceScale, type HeldPixels, type HeldSample } from './exportChoiceFile';
+import { ExportAllSizes } from './ExportAllSizes';
 import { rememberExportRun, repeatedExportFiles, repeatedExportSizes } from './lastExportFiles';
 import { AddSizeButton, ExportSizeTabs } from './ExportSizeTabs';
 import { ExportWebpRefusal } from './ExportWebpRefusal';
@@ -2583,6 +2584,9 @@ export function ExportDialog({
                     {partialBatch ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.done : exportFooterAction.label}
                   </button>
                 </Tooltip>}
+                {settledComplete || partialBatch || exporting || exportScope !== 'document' ? null : <ExportAllSizes
+                  disabledReason={primaryDisabledReason} guard={sizeGuard} quality={exportQuality} targets={selectedDownloadTargets} onClose={() => onOpenChange(false)}
+                  asSetHere={{ askedScale: limitAskedScale, wantedQuality, print }} source={() => (sourceIsCurrent(review) ? review : null)} />}
                 {revealExport ? <button
                   className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover`}
                   onClick={revealExport.run} type="button">{revealExport.label}</button> : null}
