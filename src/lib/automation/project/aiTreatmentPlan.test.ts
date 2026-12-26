@@ -19,7 +19,8 @@ import type { AiTreatmentPlanArtifact, AiTreatmentPlanArtifactV2 } from './aiTre
 import { type AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import { parseAutomationRecipeJson } from '@/lib/automation/recipe/recipeValidation';
 import { OP_PRESETS } from '@/engine/ops/presets';
-import { assertValidLookPresetSnapshots, captureLookPresetSnapshotV1, type LookPresetSnapshotV1 } from './lookPresetSnapshots';
+import { captureLookPresetSnapshotV1 } from './captureLookPresetSnapshot';
+import { assertValidLookPresetSnapshots, type LookPresetSnapshotV1 } from './lookPresetSnapshots';
 
 const recipe: AutomationRecipe = {
   id: 'treatment-denoise', name: 'Treatment Denoise', description: 'Reduce sensor noise.', loop: 'product-cleanup', tags: ['ai'],

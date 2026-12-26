@@ -6,7 +6,7 @@ export type TracePreset = 'logo' | 'line-art' | 'print';
 /** Settings chosen by the app or tuned by the person in Turn into Shapes…. */
 export interface TraceOptions {
   readonly preset: TracePreset;
-  /** Number of flat foreground colors (1 for line drawing, 2–24 for logo/print). */
+  /** Number of flat foreground colors (1 for a line drawing, 1–24 for a logo, 6–24 for a print). */
   readonly colors: number;
   /** 0..100: higher keeps smaller features and tighter curve tolerances. */
   readonly detail: number;

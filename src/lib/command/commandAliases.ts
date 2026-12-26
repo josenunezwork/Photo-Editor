@@ -83,6 +83,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
 
   // Image — geometry
   'image size': 'resize scale resample dimensions resolution dpi shrink enlarge',
+  'convert photos': 'heic to jpg heic to jpeg heif convert batch convert compress make smaller reduce file size shrink photos zip pdf avif webp png jpeg metadata exif strip gps',
   'prepare image sizes': 'social instagram facebook pinterest web email platform sizes size pack batch',
   'make marketplace-ready images': 'marketplace amazon etsy ebay walmart shopify product listing catalog packshot white background batch',
   'canvas size': 'resize extend border dimensions padding',
@@ -239,6 +240,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'box blur': 'soften smooth blur fast',
   'motion blur': 'directional speed streak blur',
   'smooth skin': 'skin face portrait retouch soften blotches redness shine pores blemish beauty',
+  'touch up portrait': 'retouch face skin spots blemish pimple acne shine shiny oily tired under eyes dark circles bags',
   'tilt-shift': 'miniature depth of field bokeh blur',
   'unsharp mask': 'sharpen clarity crisp detail usm',
   sharpen: 'crisp clarity detail',

@@ -12,7 +12,7 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
     ['place-as-layer', 'replace-contents'],
     ['save-project', 'save-all', 'save-project-file', 'save-project-as', 'revert-to-saved'],
     ['export-as', 'quick-export', 'quick-export-png', 'Export Layered File', 'print', 'share'],
-    ['prepare-image-sizes', 'make-marketplace-ready-images', 'brand-kits'],
+    ['convert-photos', 'prepare-image-sizes', 'make-marketplace-ready-images', 'brand-kits'],
     ['document-info', 'show-in-finder', 'duplicate-document', 'review-recovery-checkpoints', 'close-document', 'close-all'],
   ],
   Edit: [
@@ -23,7 +23,7 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
     ['command-palette'],
   ],
   Image: [
-    ['make-shop-ready'],
+    ['make-shop-ready', 'choose-by-eye'],
     ['Auto Corrections', 'auto-levels', 'auto-color', 'auto-contrast', 'auto-white-balance'],
     ['Tone', 'Color', 'Repair & Detail', 'Artistic'],
     ['image-size', 'canvas-size', 'same-in-another-size', 'update-sizes', 'content-aware-scale', 'Rotate & Flip'],
