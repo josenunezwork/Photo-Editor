@@ -110,6 +110,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'File', id: 'editor.file.open', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Open' },
   { group: 'File', id: 'editor.file.open-folder', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Open Folder in Tabs' },
   { group: 'File', id: 'editor.file.open-recent', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Open Recent' },
+  { group: 'File', id: 'editor.file.passport-photo', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Passport or ID Photo' },
   { group: 'File', id: 'editor.file.place-as-layer', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Place as Layer' },
   { group: 'File', id: 'editor.file.prepare-image-sizes', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Prepare Image Sizes' },
   { group: 'File', id: 'editor.file.print', requiresConfirmation: true, requiresInput: true, sideEffect: 'external', title: 'Print' },

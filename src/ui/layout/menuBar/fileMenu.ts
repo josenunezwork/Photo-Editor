@@ -37,6 +37,7 @@ export interface FileMenuContext extends Pick<EditorState,
   openNewDialog: () => void;
   openNewFromPhotos: () => void;
   openPanorama: () => void;
+  openPassportPhotoDialog: () => void;
   openPrintDialog: () => void;
   openSampleTourCommand: (item: EmptyCanvasSampleTourItem) => Promise<void>;
   openSaveAsDialog: () => void;
@@ -61,7 +62,7 @@ export interface FileMenuContext extends Pick<EditorState,
 export function fileMenu(context: FileMenuContext): WorkspaceMenu {
   const {
     actions, activeLayer, detachedProjectName, hasDocument, hasOpenedProjectFile, hubFileCommands, hubOpen,
-    openExportDialog, openLayeredExport, openMovingPictureDialog, openNewDialog, openNewFromPhotos, openPanorama, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
+    openExportDialog, openLayeredExport, openMovingPictureDialog, openNewDialog, openNewFromPhotos, openPanorama, openPassportPhotoDialog, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
     PROJECT_LINKED_COPY, projectLinked, quickExportLast, recoveryCheckpointsWaiting, revertRefusal, sampleTourItems,
     setBrandKitsMounted, setBrandKitsOpen, setDocumentInfoOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
     setRecentDialogOpen,
@@ -161,6 +162,14 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
         shortcut: SHORTCUTS.print,
         disabled: !hasDocument,
         onSelect: openPrintDialog,
+      },
+      {
+        commandId: 'editor.file.passport-photo',
+        label: 'Passport or ID Photo…',
+        sideEffect: 'external',
+        opensDialog: true,
+        disabled: !hasDocument,
+        onSelect: openPassportPhotoDialog,
       },
       { label: '-' },
       { label: CONVERT_PHOTOS_COMMAND, commandId: 'editor.file.convert-photos', sideEffect: 'external', opensDialog: true, managesFocusOnClose: true, onSelect: () => openConvertPhotos() },

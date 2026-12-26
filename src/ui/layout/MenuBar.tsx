@@ -89,7 +89,7 @@ import { activeLayerOf, DEFAULT_TEXT_CONTENT, findLayerById, textLayerNameDraft,
 // state-only module outside `src/ui/automation`: MenuBar is on the eager boot
 // path, so a static edge into the agent graph would undo ADR 0024's on-demand
 // segment for every cold boot.
-import { agentWorkspaceLeavesDockShown, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
+import { revealEditorDockFromAsk, useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { rememberAskTriageProject } from '@/lib/library/askProjectTriageContext';
 import { openAskEntry, openHubProjectAskEntry } from '@/lib/shell/askEntryRouting';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -212,6 +212,7 @@ import { useCombineGroupPhotosDialog } from '@/ui/layout/menuBar/useCombineGroup
 import { useHidePrivateDetailsDialog } from '@/ui/layout/menuBar/useHidePrivateDetailsDialog';
 import { usePanoramaDialog } from '@/ui/layout/menuBar/usePanoramaDialog';
 import { usePrintDialog } from '@/ui/layout/menuBar/usePrintDialog';
+import { usePassportPhotoDialog } from '@/ui/layout/menuBar/usePassportPhotoDialog';
 import { useMovingPictureDialog } from '@/ui/layout/menuBar/useMovingPictureDialog';
 import { ConvertPhotosMount } from './menuBar/ConvertPhotosMount';
 import { personCommands } from './menuBar/personCommands';
@@ -577,23 +578,15 @@ export function MenuBar() {
     actions?.documentTabs ?? NO_DOCUMENT_TABS);
   const goToPanel = usePanelNavigation(actions?.showToast, windowMenuTriggerRef);
   const openHistogram = useCallback(() => {
-    const { document, hubOpen, zenMode } = useEditorStore.getState();
+    const { document } = useEditorStore.getState();
     const layer = activeLayerOf(document);
     if (!document || !layer) return;
-    if (__AGENT_RUNS__ && !hubOpen && !zenMode) {
-      const ask = useAgentWorkspaceStore.getState();
-      if (!agentWorkspaceLeavesDockShown(ask)) ask.showEditorPanels();
-    }
     goToPanel('properties', { kind: 'disclosure', id: 'histogram', documentId: document.id, layerId: layer.id });
   }, [goToPanel]);
   const openLooks = useCallback(() => {
-    const { document, hubOpen, zenMode } = useEditorStore.getState();
+    const { document } = useEditorStore.getState();
     const layer = activeLayerOf(document);
     if (!document || !layer) return;
-    if (__AGENT_RUNS__ && !hubOpen && !zenMode) {
-      const ask = useAgentWorkspaceStore.getState();
-      if (!agentWorkspaceLeavesDockShown(ask)) ask.showEditorPanels();
-    }
     goToPanel('properties', { kind: 'disclosure', id: 'looks', documentId: document.id, layerId: layer.id });
   }, [goToPanel]);
   const menuRowViewportRef = useRef<HTMLElement>(null);
@@ -870,6 +863,7 @@ export function MenuBar() {
   // Words still being typed on the photo go into the file, as they do with Save.
   const applyTypedWords = useCallback((): boolean => actions?.finishInlineText?.() !== false, [actions]);
   const { openPrintDialog, printDialog } = usePrintDialog(applyTypedWords);
+  const { openPassportPhotoDialog, passportPhotoDialog } = usePassportPhotoDialog(applyTypedWords);
   const { openMovingPictureDialog, movingPictureDialog } = useMovingPictureDialog(applyTypedWords);
   const openExportDialog = useCallback(() => {
     if (!applyTypedWords()) return;
@@ -1736,6 +1730,8 @@ export function MenuBar() {
       state.togglePanels();
     }
 
+    revealEditorDockFromAsk(state);
+
     dispatchAutomationPanelCommand(focus ? 'focus' : 'show');
   }, [actions]);
 
@@ -1821,7 +1817,7 @@ export function MenuBar() {
     const menus: WorkspaceMenu[] = [
       fileMenu({
         actions, activeLayer, detachedProjectName, hasDocument, hasOpenedProjectFile, hubFileCommands, hubOpen,
-        openExportDialog, openLayeredExport, openMovingPictureDialog, openNewDialog, openNewFromPhotos, openPanorama, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
+        openExportDialog, openLayeredExport, openMovingPictureDialog, openNewDialog, openNewFromPhotos, openPanorama, openPassportPhotoDialog, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
         PROJECT_LINKED_COPY, projectLinked, quickExportLast, recoveryCheckpointsWaiting, revertRefusal, sampleTourItems,
         setBrandKitsMounted, setBrandKitsOpen, setDocumentInfoOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
         setRecentDialogOpen,
@@ -2155,7 +2151,7 @@ export function MenuBar() {
     layerBlocks, layerBoundsToSelection, mergeDownMeta, mergeKeyMergesSelection, mergeLayersMeta, mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAddFromAnotherPhoto, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, cropToSelection,
     deleteLayer, openDeleteLayerMaskDialog, deleteSelectedLayers, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog, openLayerViaCopy,
-    openExportDialog, quickExportLast, openLayeredExport, openMovingPictureDialog, flattenImage, mergeDownOrSelection, openNewDialog, openNewFromPhotos, openPanorama, openPhotoLayout, hasPhotoLayout, openPrintDialog, openCombineGroupPhotos, openHidePrivateDetails, openNewGroupDialog, openFilterDialog, setFilterGalleryOpen,
+    openExportDialog, quickExportLast, openLayeredExport, openMovingPictureDialog, flattenImage, mergeDownOrSelection, openNewDialog, openNewFromPhotos, openPanorama, openPhotoLayout, hasPhotoLayout, openPassportPhotoDialog, openPrintDialog, openCombineGroupPhotos, openHidePrivateDetails, openNewGroupDialog, openFilterDialog, setFilterGalleryOpen,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog, openSmartObjectCommitReview,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette, detachedProjectName, projectLinked, hasOpenedProjectFile,
     showOpenDocuments,
@@ -2866,6 +2862,7 @@ export function MenuBar() {
       {hidePrivateDetailsDialog}
       {panoramaDialog}
       {printDialog}
+      {passportPhotoDialog}
       {movingPictureDialog}
       {brandKitsMounted ? (
         <Suspense fallback={null}>
