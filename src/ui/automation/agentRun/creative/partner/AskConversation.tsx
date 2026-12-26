@@ -608,7 +608,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   const unmet = showDraftDetails && draftPresented && (latestMessage?.replyDrafted !== false || view.decision?.kind === 'partial' && view.reply?.kind === 'draft') && view.reply?.kind !== 'hint' && view.currentDraft !== null && view.publication !== 'committed' ? askUnmetClauses(view, messages) : [];
   const context = view.inputContext;
   const withdrawable = onWithdrawClause !== undefined && context !== null;
-  const listed: readonly AskTurnMessage[] = acknowledged ? [...messages, { id: acknowledged.id, role: 'user', text: acknowledged.text }] : messages;
+  const listed: readonly AskTurnMessage[] = acknowledged && !messages.some(message => message.id === acknowledged.id) ? [...messages, { id: acknowledged.id, role: 'user', text: acknowledged.text }] : messages;
   let latestRequestAt = -1;
   listed.forEach((message, index) => { if (message.role === 'user') latestRequestAt = index; });
   const latestRequestWords = latestRequestAt >= 0 ? listed[latestRequestAt]!.text : null;
