@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import { projectsInView, type ProjectLifecycleView } from '@/lib/library/projectLifecycle';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { foldSearchText } from '@/lib/library/searchFold';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { exactTimeTitle } from '@/lib/shell/timeFormat';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -116,15 +117,27 @@ function LifecycleUndoBar({ floating, kind, project }: { floating: boolean; kind
 const FIND_FROM_ROWS = 8;
 
 /** The scope switch: one segmented control, the current view marked with `aria-current`. */
-export function ProjectLifecycleNavigation({ view, onChange }: { view: ProjectLifecycleView; onChange: (view: ProjectLifecycleView) => void }) {
+export function ProjectLifecycleNavigation({ view, onChange, counts }: {
+  view: ProjectLifecycleView;
+  onChange: (view: ProjectLifecycleView) => void;
+  counts: Record<Exclude<ProjectLifecycleView, 'active'>, number>;
+}) {
   return <nav aria-label={COPY.views} className={SEGMENT_TRACK} data-project-scope>
-    {(['active', 'archived', 'deleted'] as const).map(value => <button aria-current={value === view ? 'page' : undefined}
-      className={BUTTON_SEGMENT} key={value}
-      onClick={() => onChange(value)} type="button">{COPY[value]}</button>)}
+    {(['active', 'archived', 'deleted'] as const).map(value => {
+      const count = value === 'active' ? 0 : counts[value];
+      return <button aria-current={value === view ? 'page' : undefined} aria-description={count > 0 ? countNoun(count, 'project') : undefined}
+        className={BUTTON_SEGMENT} key={value} onClick={() => onChange(value)} type="button">
+        {COPY[value]}{count > 0 ? <span aria-hidden="true" className="numeric ml-1 text-[11px] text-muted">{countText(count)}</span> : null}
+      </button>;
+    })}
   </nav>;
 }
 
-export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<ProjectLifecycleView, 'active'>; searchHitId?: string }) {
+export function ProjectLifecycleList({ view, searchHitId, onNavigateView }: {
+  view: Exclude<ProjectLifecycleView, 'active'>;
+  searchHitId?: string;
+  onNavigateView?: (view: ProjectLifecycleView) => void;
+}) {
   const projects = useLibraryStore(state => state.projects);
   const [target, setTarget] = useState<LibraryProject | null>(null);
   // Restores run one after another; pressing another row's Restore meanwhile waits its turn instead of doing nothing.
@@ -229,8 +242,13 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
       ?? document.querySelector<HTMLElement>('[data-project-scope] button');
   };
   return <section className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2" aria-busy={pendingIds.size > 0} aria-label={COPY[view]} data-activity-clearance="true" ref={section}>
-    {restored ? <p className="mb-2 mt-1 text-[12px] font-medium text-primary outline-none" data-project-lifecycle-restored ref={notice} role="status" tabIndex={-1}>
-      {restored.toArchived ? COPY.restoredArchivedNotice(restored.name) : restored.view === 'deleted' ? COPY.restoredNotice(restored.name) : COPY.unarchivedNotice(restored.name)}</p> : null}
+    {restored ? <div className="mb-2 mt-1 flex flex-wrap items-center gap-2">
+      <p className="text-[12px] font-medium text-primary outline-none" data-project-lifecycle-restored ref={notice} role="status" tabIndex={-1}>
+        {restored.toArchived ? COPY.restoredArchivedNotice(restored.name) : restored.view === 'deleted' ? COPY.restoredNotice(restored.name) : COPY.unarchivedNotice(restored.name)}</p>
+      {onNavigateView ? <button className={SECONDARY} onClick={() => onNavigateView(restored.toArchived ? 'archived' : 'active')} type="button">
+        {restored.toArchived ? COPY.goToArchived : COPY.goToActive}
+      </button> : null}
+    </div> : null}
     {inView.length > 0 ? <p className="max-w-3xl text-[12px] text-secondary">{view === 'deleted' ? COPY.retained : COPY.archivedDescription}</p> : null}
     {error ? <p role="alert" className="mt-3 text-[12px] text-primary">{COPY.failure}</p> : null}
     {findOffered ? <div className="mt-4 flex items-center gap-3">

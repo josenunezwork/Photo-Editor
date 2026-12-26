@@ -21,13 +21,14 @@ export interface ProjectMethodSampleMaskInspector {
   readonly loadMask: () => Promise<CapabilityMaskPreviewResult | null>;
 }
 
-export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepted, rejected, busy, onAccept, onReject, onReplace, replaceLabel = COPY.replace, fix, substitute, previousSettings, maskInspector }: {
+export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepted, rejected, busy, onAccept, onReject, onReplace, replaceLabel = COPY.replace, fix, substitute, previousSettings, maskInspector, waitingForDownload = false }: {
   readonly trial: ProjectSampleTrial; readonly photo: LibraryDocumentRef | undefined; readonly accepted: boolean; readonly rejected: boolean; readonly busy: boolean;
   readonly targetSize?: Size;
   readonly fix?: { readonly label: string; readonly retry: () => void; readonly reason?: string; readonly help?: string };
   readonly substitute?: { readonly label: string; readonly retry?: () => void };
   readonly previousSettings?: boolean;
   readonly maskInspector?: ProjectMethodSampleMaskInspector;
+  readonly waitingForDownload?: boolean;
   readonly onAccept: (button: HTMLButtonElement) => void; readonly onReject: () => void;
   readonly onReplace?: () => void; readonly replaceLabel?: string;
 }) {
@@ -46,8 +47,9 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
   const checks = view?.checks ?? [];
   const issues = checks.filter(check => check.status === 'fail' || (candidate && check.status === 'unavailable'));
   const checkedAll = checks.length > 0 && checks.every(check => check.status === 'pass');
-  const reason = fix?.reason ?? trial.reason ?? COPY.noSampleResult;
   const passed = result?.status === 'checks-passed';
+  const noResult = waitingForDownload && !passed ? COPY.waitingForDownload : COPY.noSampleResult;
+  const reason = fix?.reason ?? trial.reason ?? noResult;
   const markNotFound = result?.status === 'needs-check' && Boolean(result.receipt?.failures?.includes('mark-not-found'));
   const markNotCheckedReason = result?.receipt?.markNotCheckedReason ?? null;
   const cardMarks = passed
@@ -128,7 +130,7 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
         ) : null}
       </figure>
     ) : (
-      <ProjectMethodComparison afterFallback={COPY.noSampleResult} comparison={comparison} onInspect={openInspector} thumbnail={ref?.thumbnail} title={title} />
+      <ProjectMethodComparison afterFallback={noResult} comparison={comparison} onInspect={openInspector} thumbnail={ref?.thumbnail} title={title} />
     )}
     {inspecting && inspecting === inspectable ? <ProjectMethodSampleInspector candidate={inspecting} onClose={() => setInspecting(null)}
       returnFocus={() => inspectOpener.current?.isConnected ? inspectOpener.current : null} title={title} /> : null}

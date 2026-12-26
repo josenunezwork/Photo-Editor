@@ -1,5 +1,6 @@
 import workerUrl from './promptSegmentation.worker?worker&url';
 import { createLiteRtWorker } from './createLiteRtWorker';
+import { fillModelYes } from '@/lib/segmentation/fillModelChoice';
 import { needsConnection } from '@/lib/segmentation/modelStart';
 import { promptObjectModelAllowed } from '@/lib/segmentation/promptObjectModelChoice';
 import type { ThingPrint } from '@/lib/segmentation/sameThing';
@@ -228,6 +229,16 @@ export class PromptSegmentationClient {
     const { at, frame, print } = options;
     const reply = await this.request(id => ({ kind: 'same-thing', id, wasmUrl: this.wasmUrl(), frame, print, ...(at ? { at } : {}) }), options);
     return reply.kind === 'same-thing' ? { ok: true, value: reply.found } : failure(reply);
+  }
+
+  /**
+   * What may stand behind a hole in a photo (behindHole.ts), for a fill to start from; null where somebody stands at the
+   * hole. This model has a yes of its own, and with it on record is still only downloaded where the caller says so.
+   */
+  async behindHole(options: { view: Uint8Array; mayDownload: boolean; signal?: AbortSignal; onProgress?: (progress: PromptDownloadProgress) => void }): Promise<PromptOutcome<Uint8ClampedArray<ArrayBuffer> | null>> {
+    const { view } = options, download = options.mayDownload && fillModelYes.allowed() ? { download: true as const } : {};
+    const reply = await this.request(id => ({ kind: 'behind-hole', id, wasmUrl: this.wasmUrl(), view, ...download }), options);
+    return reply.kind === 'behind-hole' ? { ok: true, value: reply.picture } : failure(reply);
   }
 
   /**

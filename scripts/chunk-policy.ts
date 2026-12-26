@@ -25,6 +25,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { LATER_EDIT_SOURCE_PATHS } from './chunk-policy-photo-edits';
+import { PROJECT_WORK_SOURCE_PATHS } from './chunk-policy-project-work';
 import { SHARED_EDIT_SOURCE_PATHS } from './chunk-policy-shared-edits';
 
 // ── 1. Module Lookup Types ───────────────────────────────────────────────────
@@ -44,35 +45,21 @@ export type GetChunkPolicyModuleInfo = (id: string) => ChunkPolicyModuleInfo | n
 // ── 2. Shared and Boot Source Lists ──────────────────────────────────────────
 
 /**
- * The automation host loads these shared modules at startup. Keeping its
- * contracts here prevents Rollup from grouping them with an optional runner
- * whose dependencies would then have to initialize before the editor opens.
+ * The automation host loads these shared modules at startup: the job records, the recipes and the project's documents,
+ * which the project screens read too. Keeping its contracts here prevents Rollup from grouping them with an optional
+ * runner whose dependencies would then have to initialize before the editor opens. What runs the jobs is `menu-rare-job-runner`.
  */
 export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
-  'src/automationRuntime/AutomationJobCoordinatorProvider.tsx',
   'src/automationRuntime/AutomationRoot.tsx',
-  'src/automationRuntime/agentProjectLookRolloutController.ts',
-  'src/automationRuntime/automationJobNotifications.ts',
-  'src/automationRuntime/useAutomationRuntime.ts',
-  'src/lib/automation/agent/agentAdjustment.ts',
-  'src/lib/automation/agent/agentEffect.ts',
-  'src/lib/automation/agent/project/agentProjectLookGrant.ts',
   'src/lib/automation/core/budgets.ts',
   'src/lib/automation/core/fnv1a64.ts',
   'src/lib/automation/core/planningGoalSafety.ts',
   'src/lib/automation/core/sourceFileWitness.ts',
   'src/lib/automation/guards.ts',
-  'src/lib/automation/project/aiTreatmentCanary.ts',
-  'src/lib/automation/project/aiTreatmentPlan.ts',
-  'src/lib/automation/project/jobs/adaptiveCanary.ts',
   'src/lib/automation/project/jobs/adaptiveResolver.ts',
   'src/lib/automation/project/jobs/batchResultPreviews.ts',
-  'src/lib/automation/project/jobs/coordinator.ts',
-  'src/lib/automation/project/jobs/creativeSeriesRuntimeCopy.ts',
   'src/lib/automation/project/jobs/database.ts',
   'src/lib/automation/project/jobs/goalEnvelope.ts',
-  'src/lib/automation/project/jobs/projectBatchExecutor.ts',
-  'src/lib/automation/project/jobs/projectBatchPlan.ts',
   'src/lib/automation/project/jobs/projectBatchReport.ts',
   'src/lib/automation/project/jobs/projectBatchRetention.ts',
   'src/lib/automation/project/jobs/projectMethodTypes.ts',
@@ -81,31 +68,19 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/project/projectBatchActionPolicy.ts',
   'src/lib/automation/project/projectMissionScope.ts',
   'src/lib/automation/project/projectTargetCriteria.ts',
-  'src/lib/automation/provider/providerDefaults.ts',
-  'src/lib/automation/recipe/bridge.ts',
-  'src/lib/automation/recipe/builtInRecipeFit.ts',
   'src/lib/automation/recipe/builtInRecipes.ts',
-  'src/lib/automation/recipe/commandManifest.ts',
-  'src/lib/automation/recipe/historyRecipeDigest.ts',
-  'src/lib/automation/recipe/mintedSteps.ts',
-  'src/lib/automation/recipe/projectRecipeOutputCopy.ts',
-  'src/lib/automation/recipe/recipeMarkdown.ts',
-  'src/lib/automation/recipe/recipeStats.ts',
   'src/lib/automation/recipe/recipeStorage.ts',
   'src/lib/automation/recipe/recipeTypes.ts',
   'src/lib/automation/recipe/recipeValidation.ts',
-  'src/lib/automation/recipe/recipeVariables.ts',
-  'src/lib/automation/recipe/runtime.ts',
   'src/lib/library/creativeCompanionActions.ts',
   'src/lib/library/libraryVersionActions.ts',
   'src/lib/library/projectDocuments.ts',
   'src/lib/library/projectPhotoOpenLock.ts',
+  'src/lib/library/projectSnapshotExtras.ts',
   'src/lib/library/projectStats.ts',
   'src/lib/library/storageUsage.ts',
   'src/lib/library/thumbnailSizing.ts',
   'src/state/automationJobsStore.ts',
-  'src/ui/automation/applyRecordedSteps/projectAutomationModel.ts',
-  'src/ui/automation/shared/recordedStepLabel.ts',
   'src/ui/projects/projectAskPhotoHistory.ts',
   'src/ui/projects/projectDocumentLinkage.ts',
 ] as const);
@@ -122,6 +97,7 @@ export const WORK_RECOVERY_SOURCE_PATHS = Object.freeze([
  */
 export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   ...LATER_EDIT_SOURCE_PATHS,
+  ...PROJECT_WORK_SOURCE_PATHS,
   ...SHARED_EDIT_SOURCE_PATHS,
   'menu-rare-badges': [
     'src/lib/badge/badgeColors.ts',
@@ -134,7 +110,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   ],
   'menu-rare-back-to-original': ['src/ui/projects/photosBackToOriginal.ts'],
   'menu-rare-save-all': ['src/ui/projects/saveAllPhotos.ts'],
-  'menu-rare-put-behind': ['src/ui/canvas/put-behind-lazy/PutBehind.tsx', 'src/ui/canvas/put-behind-lazy/thingUnderPress.ts', 'src/ui/canvas/put-behind-lazy/inFrontEdge.ts', 'src/ui/PutBehindFinderAsk.tsx'],
+  'menu-rare-put-behind': ['src/ui/canvas/put-behind-lazy/PutBehind.tsx', 'src/ui/canvas/put-behind-lazy/thingUnderPress.ts', 'src/ui/canvas/put-behind-lazy/inFrontEdge.ts', 'src/ui/ModelQuestionCard.tsx'],
   'menu-rare-shop-ready': [
     'src/lib/layer/shopReadyPlan.ts',
     'src/ui/canvas/shop-ready-lazy/ShopReadyCard.tsx',
@@ -248,13 +224,6 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/lib/shell/statusBarFacts.ts',
     'src/ui/layout/StatusPopovers.tsx',
     'src/ui/layout/toolGestureRows.ts',
-  ],
-  'menu-rare-layered-export': [
-    'src/ui/dialogs/LayeredExportDialog.tsx',
-    'src/ui/dialogs/LayeredExportReportComparison.tsx',
-    'src/ui/dialogs/layeredExportCopy.ts',
-    'src/ui/dialogs/layeredExportReportReference.ts',
-    'src/ui/dialogs/useLayeredExportWorkflow.ts',
   ],
   // The top bar holds the seat; the picture in it arrives after the photo.
   'menu-rare-drag-out': [
@@ -372,12 +341,10 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   ],
   'menu-rare-find-specks': [
     'src/lib/specks/speckAmount.ts',
-    'src/lib/specks/speckPatches.ts',
     'src/ui/canvas/find-specks-lazy/FindSpecks.tsx',
     'src/ui/canvas/find-specks-lazy/commitCleanedSpecks.ts',
     'src/ui/canvas/find-specks-lazy/findSpecksCopy.ts',
     'src/ui/canvas/find-specks-lazy/speckRings.ts',
-    'src/ui/canvas/find-specks-lazy/speckWorkerHost.ts',
   ],
   // Picking the History Brush fetches it, and so does Show as Before in History: both have old pixels to read then anyway.
   'menu-rare-history-brush': [
@@ -439,6 +406,9 @@ const STRAY_SOURCE_HOMES = [
   // Ask's workers, Content-Aware Scale and the filters' preview read it; that file imports no page code either.
   ['menu-rare-photo-measurements', 'src/lib/bilinearResample.ts'],
   ['project-methods', 'src/lib/automation/project/decide/index.ts'],
+  ...(['lib/segmentation/photoWholes', 'lib/segmentation/fillModel', 'lib/fill/holeView', 'ui/canvas/segmentation-lazy/behindHole'] as const).map((name) => ['promptSegmentation.worker', `src/${name}.ts`] as const),
+  // Not on demand: a photo is opened and saved with it, by the page and by the projects' code.
+  ['worker-codec-core', 'src/lib/library/deepHalfPixelPack.ts'],
 ] as const;
 
 /** The automation host's pins and the background features', ready for `MANUAL_CHUNK_SOURCE_PINS` in vite.config.ts. */
@@ -554,7 +524,7 @@ export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/model/Histogram.ts',
   'src/tools/paint/brush.ts',
   'src/tools/paint/quickMaskStroke.ts',
-  'src/tools/paint/spotHeal.ts', 'src/ui/canvas/overlay/evenPhotoPixels.ts',
+  'src/tools/paint/spotHeal.ts',
   'src/ui/projects/projectImportResultCopy.ts',
 ] as const);
 
@@ -602,6 +572,8 @@ export const IMAGE_FILE_HEADER_SOURCE_PATHS = Object.freeze([
  */
 export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/programWarmupRequest.ts',
+  'src/lib/shell/addLightState.ts',
+  'src/lib/shell/skyMoodState.ts',
   'src/lib/shell/smoothSkinRequest.ts',
   'src/engine/blendModes.ts',
   'src/engine/gl/rasterTileRects.ts',
@@ -612,7 +584,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/engine/ops/presets.ts',
   'src/engine/ops/registry.ts',
   'src/lib/autoEnhance.ts',
-  'src/lib/automation/agent/agentDocumentGraph.ts',
+  'src/lib/automation/agent/agentDocumentGraphLimits.ts',
   'src/lib/automation/agent/agentObservationContractV2.ts',
   'src/lib/automation/agent/recipe/agentRecipeDocumentBuilders.ts',
   'src/lib/automation/agent/trust/agentAuthorityProfile.ts',
@@ -752,6 +724,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/model/SavedSelection.ts',
   'src/model/Selection.ts',
   'src/model/VectorContent.ts',
+  'src/model/AddedLight.ts',
   'src/model/projectColorTags.ts',
   'src/model/toolRegistry.ts',
   'src/state/documentTabsStore.ts',
@@ -770,7 +743,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/parkedTabCommands.ts',
   'src/state/savedSelectionHistory.ts',
   'src/state/selectionMemoryBilling.ts',
-  'src/state/slices/annotationSlice.ts',
+  'src/state/slices/addFromAnotherPhoto.ts', 'src/state/slices/annotationSlice.ts',
   'src/state/slices/brushTipSlice.ts',
   'src/state/slices/channelsSlice.ts',
   'src/state/slices/colorSamplerSlice.ts',
@@ -1247,6 +1220,7 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/exportRemainingRevisionCopy.ts',
   'src/ui/dialogs/ExportRunManifest.tsx',
   'src/ui/dialogs/exportByteLimitModel.ts',
+  'src/ui/dialogs/ExportByteLimitField.tsx',
   'src/ui/dialogs/ExportByteLimitPanel.tsx',
   'src/ui/dialogs/exportFormatSetModel.ts',
   'src/ui/dialogs/ExportFormatSetPanel.tsx',
@@ -1266,6 +1240,8 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/ExportDialog.tsx',
   'src/ui/dialogs/ExportMetadataSection.tsx',
   'src/ui/dialogs/ExportAiMark.tsx',
+  'src/lib/project/tiffExportLoss.ts',
+  'src/ui/dialogs/TiffExportLossNotice.tsx',
   'src/ui/dialogs/exportScopeFallback.ts',
   'src/ui/dialogs/ExportPreviewToolbar.tsx',
   'src/ui/dialogs/ExportPreviewViewport.tsx',

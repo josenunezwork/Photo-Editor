@@ -1985,6 +1985,22 @@ describe('LayersPanel calm by default (UX10)', () => {
     expect(await screen.findByRole('dialog', { name: 'Move Layer' })).toBeTruthy();
   });
 
+  it('closes Group Selection and offers Undo after grouping two layers', async () => {
+    const { base, hero } = installStandardDocument();
+    act(() => useEditorStore.getState().setLayerSelection([base.id, hero.id], hero.id));
+    const showToast = vi.fn();
+    const user = userEvent.setup();
+    renderPanel({ showToast });
+
+    await user.click(screen.getByRole('button', { name: GROUP_COPY.launcher }));
+    await user.click(screen.getByRole('menuitem', { name: GROUP_COPY.selection }));
+    const dialog = await screen.findByRole('dialog', { name: 'Group Selection' });
+    await user.click(within(dialog).getByRole('button', { name: 'Create Group' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Group Selection' })).toBeNull());
+    expect(showToast.mock.lastCall?.slice(1, 3)).toEqual(['success', expect.objectContaining({ label: 'Undo' })]);
+  });
+
   it('offers a cut-out under a placed photo, not under an empty layer, and keeps the keyboard on the button while it runs', async () => {
     const layer = (id: string, sourceProvenance?: RasterSourceProvenance) => createRasterLayer({ id, name: id, width: 4, height: 4, sourceProvenance });
     installDocument(createDocument({

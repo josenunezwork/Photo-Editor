@@ -16,9 +16,8 @@ import { LAYER_PROGRAM_ADJUST_PARAM_RULES, type LayerProgramAdjustOp } from '@/l
 import { isCpuAdjustmentOp } from '@/lib/automation/generalImage/cpuAdjustmentOps';
 import { applyAdjustmentNodeToRaster } from '@/lib/automation/generalImage/layerProgramAdjustments';
 import type { AdjustmentNodeValue, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
-import {
-  captureLookPresetSnapshotV1, validateLookPresetSnapshotV1,
-} from '@/lib/automation/project/lookPresetSnapshots';
+import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/captureLookPresetSnapshot';
+import { validateLookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
 import { mintHistoryRecipeV1 } from '@/lib/automation/recipe/historyRecipeRecorder';
 import { validateAutomationRecipe } from '@/lib/automation/recipe/recipeValidation';
 import { runAutomationRecipe } from '@/lib/automation/recipe/runtime';

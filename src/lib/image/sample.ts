@@ -4,416 +4,102 @@ import {
   createGroupLayer,
   createLayerStyle,
   createRasterLayer,
-  layerSourceSize,
   type Layer,
-  type LayerStyle,
-  type LayerStyleType,
+  type TextContent,
 } from '@/model/Layer';
-import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
+import type { AdjustmentOpType, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { createAdjustmentNode } from '@/engine/ops/registry';
+import { decodeBlobToImageData, imageDataToMask } from '@/lib/export/exportFormats';
 import { renderTextToContext } from '@/lib/text/text';
+import lakeUrl from './sample-lake.jpg';
+import landUrl from './sample-lake-land.png';
+import { readSampleFile } from './sampleFile';
 
-import type { ResourceManager } from '@/engine/ResourceManager';
-import type { LayerUploader } from './open';
+export const SAMPLE_WIDTH = 1920;
+export const SAMPLE_HEIGHT = 1280;
+const SIZE = { width: SAMPLE_WIDTH, height: SAMPLE_HEIGHT } as const;
+const SERIF = 'Georgia, "Times New Roman", serif';
 
-export const SAMPLE_WIDTH = 1600;
-export const SAMPLE_HEIGHT = 1000;
-
-export type SampleRasterRole = 'background' | 'blooms' | 'hero-card' | 'headline-text' | 'markers';
-export type SampleMaskRole = 'bloom-spotlight';
-
-export interface SampleRasterLayer {
-  layer: Layer;
-  role: SampleRasterRole;
+/** One layer of the sample with what it shows, in the document's own layer order. */
+export interface SampleLayer {
+  readonly model: Layer;
+  readonly pixels:
+    | { readonly kind: 'bitmap'; readonly bitmap: ImageBitmap }
+    | { readonly kind: 'rgba'; readonly width: number; readonly height: number; readonly data: Uint8Array }
+    | null;
+  readonly mask: { readonly width: number; readonly height: number; readonly data: Float32Array } | null;
 }
 
-export interface SampleMaskLayer {
-  layer: Layer;
-  role: SampleMaskRole;
+export interface SampleDocument {
+  readonly document: Document;
+  readonly layers: SampleLayer[];
 }
 
-export interface SampleDocumentModel {
-  document: Document;
-  maskLayers: SampleMaskLayer[];
-  rasterLayers: SampleRasterLayer[];
+let files: Promise<readonly [Blob, Blob]> | null = null;
+
+/** The lake and what stands in front of its sky. Kept once fetched, so a graphics reset needs no connection. */
+function sampleFiles(): Promise<readonly [Blob, Blob]> {
+  if (files) return files;
+  const pending = Promise.all([readSampleFile(lakeUrl), readSampleFile(landUrl)]);
+  files = pending;
+  pending.catch(() => { files = null; });
+  return pending;
 }
 
-export function uploadSampleLayer(
-  resources: ResourceManager,
-  uploadToLayer: LayerUploader,
-  raster: SampleRasterLayer,
-): void {
-  resources.createLayerSourceTexture(raster.layer);
-  uploadToLayer(raster.layer.id, createSampleBitmap(raster.role, raster.layer));
-}
+/**
+ * The layered sample: a photo with a deeper sky, words that stand behind its mountain, and warmer light over all of it. The
+ * mountain is the same photo once more, with a mask over the sky. Rejects when its files cannot be read; nothing has changed by then.
+ */
+export async function readSampleDocument(): Promise<SampleDocument> {
+  const [lake, land] = await sampleFiles();
+  const mask = await decodeBlobToImageData(land);
+  const bitmap = await createImageBitmap(lake, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+  const picture = { kind: 'bitmap', bitmap } as const;
 
-export function uploadSampleMask(
-  resources: ResourceManager,
-  mask: SampleMaskLayer,
-): void {
-  const sourceSize = layerSourceSize(mask.layer);
-  resources.uploadMaskData(
-    mask.layer.id,
-    sourceSize.w,
-    sourceSize.h,
-    createSampleMask(mask.role, sourceSize.w, sourceSize.h),
-  );
-}
+  const photo = createRasterLayer({ name: 'Photo', ...SIZE, aiMade: 'all' });
+  const sky = adjustment('Deeper sky', 'exposure', { exposure: -0.55 });
+  const words = createGroupLayer({ name: 'Words', ...SIZE });
+  // Where they stand, the peak covers the whole tail of the g; a little further right, its end would show beside the rock like a scrap.
+  const caption = textLayer('Caption', words, { content: 'A slow morning at the lake', fontSize: 46, letterSpacing: 0, x: 236, y: 62 });
+  const headline = textLayer('Headline', words, { content: 'First light', fontSize: 330, letterSpacing: -6, x: 218, y: 136 });
+  const shadow = createLayerStyle('drop-shadow');
+  headline.styles = [{ ...shadow, params: { ...shadow.params, color: '#1d2430', opacity: 0.22, distance: 6, angle: 90, size: 32 } }];
+  const mountain = createRasterLayer({ name: 'Mountain in front', ...SIZE, hasMask: true, aiMade: 'all' });
+  const warmth = adjustment('Warmer light', 'color-temperature', { temperature: 0.06 });
 
-export function createSampleDocumentModel(): SampleDocumentModel {
-  const background = createRasterLayer({
-    name: 'Base gradient plate',
-    width: SAMPLE_WIDTH,
-    height: SAMPLE_HEIGHT,
-    colorLabel: 'blue',
-  });
-  background.effects = [
-    sampleNode('brightness-contrast', { brightness: 0.03, contrast: 0.12 }),
-    sampleNode('vignette', { amount: -0.28, midpoint: 0.56, roundness: 0.48, feather: 0.62 }, 0.82),
+  const layers: SampleLayer[] = [
+    { model: photo, pixels: picture, mask: null },
+    { model: sky, pixels: null, mask: null },
+    { model: words, pixels: null, mask: null },
+    { model: caption, pixels: drawnText(caption.text), mask: null },
+    { model: headline, pixels: drawnText(headline.text), mask: null },
+    { model: mountain, pixels: picture, mask: { width: mask.width, height: mask.height, data: imageDataToMask(mask) } },
+    { model: warmth, pixels: null, mask: null },
   ];
-
-  const group = createGroupLayer({
-    name: 'Live design stack',
-    width: SAMPLE_WIDTH,
-    height: SAMPLE_HEIGHT,
-    colorLabel: 'purple',
-  });
-  group.effects = [
-    sampleNode('clarity', { amount: 0.24, radius: 34 }, 0.7),
-  ];
-
-  const blooms = createRasterLayer({
-    name: 'Screen light blooms',
-    width: SAMPLE_WIDTH,
-    height: SAMPLE_HEIGHT,
-    blendMode: 'screen',
-    hasMask: true,
-    maskEnabled: true,
-    maskLinked: true,
-    opacity: 0.72,
-    parentId: group.id,
-    colorLabel: 'orange',
-  });
-  blooms.effects = [
-    sampleNode('gaussian-blur', { radius: 5 }, 0.65),
-  ];
-
-  const heroCard = createRasterLayer({
-    name: 'Hero glass card',
-    width: 640,
-    height: 360,
-    offset: { x: 170, y: 150 },
-    parentId: group.id,
-    colorLabel: 'green',
-  });
-  heroCard.styles = [
-    sampleStyle('drop-shadow', { color: '#06111f', opacity: 0.55, distance: 22, angle: 135, size: 28 }),
-    sampleStyle('stroke', { color: '#ffffff', opacity: 0.65, width: 2, placement: 'inside' }),
-    sampleStyle('inner-glow', { color: '#dbeafe', opacity: 0.38, size: 24 }),
-  ];
-
-  const headlineText = createRasterLayer({
-    name: 'Editable headline text',
-    width: SAMPLE_WIDTH,
-    height: SAMPLE_HEIGHT,
-    parentId: group.id,
-    colorLabel: 'gray',
-  });
-  headlineText.text = {
-    content: 'Your text here\nEditable text layer',
-    fontFamily: 'Inter, system-ui, sans-serif',
-    fontSize: 54,
-    color: '#ffffff',
-    align: 'left',
-    bold: true,
-    italic: false,
-    letterSpacing: -0.5,
-    lineHeight: 1.12,
-    x: 226,
-    y: 220,
-  };
-  headlineText.styles = [
-    sampleStyle('drop-shadow', { color: '#020617', opacity: 0.5, distance: 5, angle: 135, size: 10 }),
-    sampleStyle('outer-glow', { color: '#60a5fa', opacity: 0.42, size: 18 }),
-  ];
-
-  const markers = createRasterLayer({
-    name: 'Annotation dots',
-    width: SAMPLE_WIDTH,
-    height: SAMPLE_HEIGHT,
-    blendMode: 'soft-light',
-    opacity: 0.86,
-    parentId: group.id,
-    colorLabel: 'yellow',
-  });
-
-  const grade = createAdjustmentLayer({
-    name: 'Cinematic grade',
-    width: SAMPLE_WIDTH,
-    height: SAMPLE_HEIGHT,
-    opacity: 0.84,
-    colorLabel: 'red',
-    effects: [
-      sampleNode('vibrance', { vibrance: 0.34, saturation: 0.08 }),
-      sampleNode('split-toning', { shadowColor: '#10233f', highlightColor: '#f7b267', balance: -0.08, amount: 0.42 }, 0.78),
-      sampleNode('film-grain', { intensity: 0.08, size: 1.4, monochrome: true, seed: 4172 }, 0.55),
-    ],
-  });
-
-  const rasterLayers = [
-    { layer: background, role: 'background' },
-    { layer: blooms, role: 'blooms' },
-    { layer: heroCard, role: 'hero-card' },
-    { layer: headlineText, role: 'headline-text' },
-    { layer: markers, role: 'markers' },
-  ] satisfies SampleRasterLayer[];
-
   return {
-    document: createDocument({
-      name: 'Sample document',
-      width: SAMPLE_WIDTH,
-      height: SAMPLE_HEIGHT,
-      layers: [background, group, blooms, heroCard, headlineText, markers, grade],
-      activeLayerId: headlineText.id,
-    }),
-    maskLayers: [{ layer: blooms, role: 'bloom-spotlight' }],
-    rasterLayers,
+    document: createDocument({ name: 'Sample document', ...SIZE, layers: layers.map(({ model }) => model), activeLayerId: headline.id }),
+    layers,
   };
 }
 
-export function createSampleMask(role: SampleMaskRole, width: number, height: number): Float32Array {
-  const safeWidth = Math.max(0, Math.floor(width));
-  const safeHeight = Math.max(0, Math.floor(height));
-  const mask = new Float32Array(safeWidth * safeHeight);
-
-  if (role !== 'bloom-spotlight' || safeWidth === 0 || safeHeight === 0) {
-    return mask;
-  }
-
-  for (let y = 0; y < safeHeight; y += 1) {
-    const ny = safeHeight <= 1 ? 0 : y / (safeHeight - 1);
-    const verticalFade = smoothStep(0.02, 0.18, ny) * (1 - smoothStep(0.82, 0.98, ny));
-    if (verticalFade === 0) continue;
-
-    const rowOffset = y * safeWidth;
-    for (let x = 0; x < safeWidth; x += 1) {
-      const nx = safeWidth <= 1 ? 0 : x / (safeWidth - 1);
-      const leftBloom = radialFalloff(nx, ny, 0.24, 0.29, 0.32, 0.16);
-      const topBloom = radialFalloff(nx, ny, 0.71, 0.26, 0.25, 0.18);
-      const lowerBloom = radialFalloff(nx, ny, 0.57, 0.72, 0.34, 0.2);
-      const coverage = Math.max(leftBloom, topBloom, lowerBloom) * verticalFade;
-      mask[rowOffset + x] = Math.min(1, Math.max(0, coverage));
-    }
-  }
-
-  return mask;
+function textLayer(name: string, group: Layer, text: Pick<TextContent, 'content' | 'fontSize' | 'letterSpacing' | 'x' | 'y'>): Layer {
+  const layer = createRasterLayer({ name, ...SIZE, parentId: group.id });
+  layer.text = { fontFamily: SERIF, color: '#ffffff', align: 'left', bold: false, italic: false, lineHeight: 1.1, ...text };
+  return layer;
 }
 
-function sampleNode(
-  type: AdjustmentOpType,
-  params: Record<string, AdjustmentParamValue> = {},
-  opacity = 1,
-): AdjustmentNode {
+function adjustment(name: string, type: AdjustmentOpType, params: Record<string, AdjustmentParamValue>): Layer {
   const node = createAdjustmentNode(type);
-  return { ...node, opacity, params: { ...node.params, ...params } };
+  return createAdjustmentLayer({ name, ...SIZE, effects: [{ ...node, params: { ...node.params, ...params } }] });
 }
 
-function sampleStyle(type: LayerStyleType, params: Record<string, number | string | boolean>): LayerStyle {
-  const style = createLayerStyle(type);
-  return { ...style, params: { ...style.params, ...params } };
-}
-
-function radialFalloff(x: number, y: number, centerX: number, centerY: number, radiusX: number, radiusY: number): number {
-  const dx = (x - centerX) / radiusX;
-  const dy = (y - centerY) / radiusY;
-  const distSq = dx * dx + dy * dy;
-  if (distSq >= 1) return 0;
-  if (distSq <= 0.2025) return 1;
-  return 1 - smoothStep(0.45, 1, Math.sqrt(distSq));
-}
-
-function smoothStep(edge0: number, edge1: number, value: number): number {
-  const t = Math.min(1, Math.max(0, (value - edge0) / (edge1 - edge0)));
-  return t * t * (3 - 2 * t);
-}
-
-function createSampleBitmap(role: SampleRasterRole, layer: Layer): HTMLCanvasElement {
-  if (role === 'background') {
-    return createBackgroundBitmap();
-  }
-
-  if (role === 'blooms') {
-    return createBloomsBitmap();
-  }
-
-  if (role === 'hero-card') {
-    return createHeroCardBitmap();
-  }
-
-  if (role === 'headline-text') {
-    return createTextBitmap(layer);
-  }
-
-  return createMarkersBitmap();
-}
-
-function sampleCanvas(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+function drawnText(text: TextContent | undefined): SampleLayer['pixels'] {
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext('2d', { alpha: true });
-
-  if (!context) {
-    throw new Error('Canvas 2D is unavailable for procedural sample generation.');
-  }
-
-  return [canvas, context];
-}
-
-function createBackgroundBitmap(): HTMLCanvasElement {
-  const [canvas, context] = sampleCanvas(SAMPLE_WIDTH, SAMPLE_HEIGHT);
-
-  const baseGradient = context.createLinearGradient(0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT);
-  baseGradient.addColorStop(0, '#1d4ed8');
-  baseGradient.addColorStop(0.24, '#22d3ee');
-  baseGradient.addColorStop(0.48, '#a3e635');
-  baseGradient.addColorStop(0.72, '#f97316');
-  baseGradient.addColorStop(1, '#db2777');
-  context.fillStyle = baseGradient;
-  context.fillRect(0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT);
-
-  const verticalGradient = context.createLinearGradient(0, 0, 0, SAMPLE_HEIGHT);
-  verticalGradient.addColorStop(0, 'rgba(255,255,255,0.36)');
-  verticalGradient.addColorStop(0.42, 'rgba(255,255,255,0.04)');
-  verticalGradient.addColorStop(1, 'rgba(0,0,0,0.24)');
-  context.fillStyle = verticalGradient;
-  context.fillRect(0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT);
-
-  context.globalCompositeOperation = 'multiply';
-  drawSoftShape(context, 250, 790, 310, 'rgba(30,41,59,0.38)');
-  drawSoftShape(context, 1370, 780, 280, 'rgba(88,28,135,0.32)');
-
-  context.globalCompositeOperation = 'source-over';
-  const vignette = context.createRadialGradient(
-    SAMPLE_WIDTH / 2,
-    SAMPLE_HEIGHT / 2,
-    180,
-    SAMPLE_WIDTH / 2,
-    SAMPLE_HEIGHT / 2,
-    900,
-  );
-  vignette.addColorStop(0, 'rgba(0,0,0,0)');
-  vignette.addColorStop(1, 'rgba(0,0,0,0.42)');
-  context.fillStyle = vignette;
-  context.fillRect(0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT);
-
-  return canvas;
-}
-
-function createBloomsBitmap(): HTMLCanvasElement {
-  const [canvas, context] = sampleCanvas(SAMPLE_WIDTH, SAMPLE_HEIGHT);
-
-  context.globalCompositeOperation = 'screen';
-  drawSoftShape(context, 380, 290, 260, 'rgba(255,255,255,0.46)');
-  drawSoftShape(context, 1140, 260, 190, 'rgba(125,211,252,0.46)');
-  drawSoftShape(context, 910, 720, 250, 'rgba(244,114,182,0.4)');
-  drawSoftShape(context, 1280, 490, 150, 'rgba(252,211,77,0.34)');
-
-  return canvas;
-}
-
-function createHeroCardBitmap(): HTMLCanvasElement {
-  const [canvas, context] = sampleCanvas(640, 360);
-
-  const cardGradient = context.createLinearGradient(0, 0, 640, 360);
-  cardGradient.addColorStop(0, 'rgba(255,255,255,0.34)');
-  cardGradient.addColorStop(1, 'rgba(15,23,42,0.42)');
-  context.fillStyle = cardGradient;
-  roundedRect(context, 0, 0, 640, 360, 34);
-  context.fill();
-
-  context.strokeStyle = 'rgba(255,255,255,0.42)';
-  context.lineWidth = 2;
-  context.stroke();
-
-  context.fillStyle = 'rgba(59,130,246,0.94)';
-  roundedRect(context, 58, 252, 184, 48, 12);
-  context.fill();
-  context.fillStyle = 'rgba(255,255,255,0.94)';
-  context.font = '700 17px Inter, system-ui, sans-serif';
-  context.fillText('Layered sample', 78, 283);
-
-  return canvas;
-}
-
-function createTextBitmap(layer: Layer | undefined): HTMLCanvasElement {
-  const [canvas, context] = sampleCanvas(SAMPLE_WIDTH, SAMPLE_HEIGHT);
-
-  if (!layer?.text) {
-    return canvas;
-  }
-
-  renderTextToContext(context, layer.text);
-  return canvas;
-}
-
-function createMarkersBitmap(): HTMLCanvasElement {
-  const [canvas, context] = sampleCanvas(SAMPLE_WIDTH, SAMPLE_HEIGHT);
-
-  context.fillStyle = 'rgba(255,255,255,0.34)';
-  for (let index = 0; index < 18; index += 1) {
-    const x = 220 + index * 66;
-    const y = 850 + Math.sin(index * 0.8) * 36;
-    context.beginPath();
-    context.arc(x, y, 9 + (index % 4) * 4, 0, Math.PI * 2);
-    context.fill();
-  }
-
-  context.strokeStyle = 'rgba(255,255,255,0.22)';
-  context.lineWidth = 4;
-  context.beginPath();
-  context.moveTo(930, 170);
-  context.bezierCurveTo(1160, 120, 1260, 340, 1190, 520);
-  context.bezierCurveTo(1130, 680, 940, 675, 835, 560);
-  context.stroke();
-
-  return canvas;
-}
-
-function drawSoftShape(
-  context: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  radius: number,
-  color: string,
-): void {
-  const gradient = context.createRadialGradient(x, y, 0, x, y, radius);
-  gradient.addColorStop(0, color);
-  gradient.addColorStop(1, 'rgba(255,255,255,0)');
-  context.fillStyle = gradient;
-  context.beginPath();
-  context.arc(x, y, radius, 0, Math.PI * 2);
-  context.fill();
-}
-
-function roundedRect(
-  context: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  radius: number,
-): void {
-  const right = x + width;
-  const bottom = y + height;
-  context.beginPath();
-  context.moveTo(x + radius, y);
-  context.lineTo(right - radius, y);
-  context.quadraticCurveTo(right, y, right, y + radius);
-  context.lineTo(right, bottom - radius);
-  context.quadraticCurveTo(right, bottom, right - radius, bottom);
-  context.lineTo(x + radius, bottom);
-  context.quadraticCurveTo(x, bottom, x, bottom - radius);
-  context.lineTo(x, y + radius);
-  context.quadraticCurveTo(x, y, x + radius, y);
+  canvas.width = SAMPLE_WIDTH;
+  canvas.height = SAMPLE_HEIGHT;
+  const context = canvas.getContext('2d');
+  if (!context || !text) throw new Error('The sample’s words could not be drawn.');
+  renderTextToContext(context, text);
+  const { data } = context.getImageData(0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT);
+  return { kind: 'rgba', ...SIZE, data: new Uint8Array(data.buffer) };
 }

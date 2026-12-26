@@ -90,11 +90,15 @@ export function refitReadableText(styles: LayerStyle[], before: Lettering, after
   });
 }
 
+/** Photos are mixed in linear light and a page is not: there a black shadow comes out twice as dense, and a white one thinner. */
+const ON_A_PAGE: Readonly<Record<string, number>> = { '#000000': 0.5, '#ffffff': 1.2 };
+
 /** The same look as a CSS filter, for letters shown outside the renderer: while they are typed, and in small pictures. */
 export function readableTextFilter(text: Lettering, readable: ReadableText | null, scale = 1): string | undefined {
   if (!readable) return undefined;
   return readableSpecs(text, readable, scale).map(({ params }) => {
-    const ink = `color-mix(in srgb, ${String(params.color)} ${Math.round(Number(params.opacity) * 100).toString()}%, transparent)`;
+    const shade = String(params.color);
+    const ink = `color-mix(in srgb, ${shade} ${Math.min(100, Math.round(Number(params.opacity) * 100 * ON_A_PAGE[shade]!)).toString()}%, transparent)`;
     return `drop-shadow(0 ${Number(params.distance ?? 0).toFixed(2)}px ${(Number(params.size) / 2).toFixed(2)}px ${ink})`;
   }).join(' ');
 }
