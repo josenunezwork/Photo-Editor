@@ -108,8 +108,9 @@ export interface LayeredTab {
 }
 
 /**
- * Opens a photo in the tab that an automation run or Ask borrows for a moment, with its layers as in any other tab. One that
- * came without all of them is noted (`layersLeftOut.ts`): good enough to look at or export, but never saved over the photo.
+ * Opens a photo in the tab that an automation run or Ask borrows for a moment, with every layer the file holds, or refuses:
+ * without some it would look different too, and nobody is there to be told. Only a TIFF whose layers cannot be read opens
+ * all the same, as its finished picture. That is right to look at or export, and noted, so it is never saved over the photo.
  */
 export async function openWithLayers(file: File, { compositorRef, openPicture, setLoadedDocument, transitionToken }: LayeredTab): Promise<void> {
   const renderer = compositorRef.current;
@@ -133,9 +134,9 @@ export async function openWithLayers(file: File, { compositorRef, openPicture, s
   const { close, document, leftOut, savedSelections, upload } = read;
   const owned: string[] = [];
   try {
+    if (leftOut) throw new LayersLeftOutError();
     upload(renderer, (layerId) => { owned.push(layerId); });
     setLoadedDocument(document, { dirty: false, savedProjectName: null, transitionToken, initialSavedSelections: savedSelections, reopenSource: layered });
-    if (leftOut) noteLayersLeftOut(document.id);
   } catch (error) {
     for (const layerId of owned) renderer.disposeLayerResource(layerId);
     throw error;

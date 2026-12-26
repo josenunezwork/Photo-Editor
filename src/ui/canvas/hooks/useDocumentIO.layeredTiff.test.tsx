@@ -216,5 +216,11 @@ const ways: [string, string, (file: File) => Promise<EditorDocument>][] = [
 it.each(ways)('%s keeps the layers of a linked file, or saves no copy of it', async (_way, refusal, read) => {
   standIn.renderer = createRenderer();
   expect((await read(tiff(layeredBytes, 'poster.tif'))).layers.map((layer) => layer.name)).toEqual(['Chart', 'Hidden red']);
-  await expect(read(tiff(damagedBytes, 'poster.tif')).then((document) => saveProjectEdit('project', linkedPhoto, document, {} as never))).rejects.toThrow(refusal);
+  const imageData = { width: 2, height: 2, data: new Uint8ClampedArray(16).fill(255), colorSpace: 'srgb' } as ImageData;
+  // The editor has no such adjustment layer, so the reader leaves it out.
+  const lossyPsd = writePsd({ width: 2, height: 2, imageData, children: [{ name: 'Photo', top: 0, left: 0, imageData },
+    { name: 'Warmer', adjustment: { type: 'hue/saturation', master: { a: 0, b: 0, c: 0, d: 0, hue: 8, saturation: 20, lightness: 0 } } }] }, { generateThumbnail: false });
+  for (const file of [tiff(damagedBytes, 'poster.tif'), new NodeFile([lossyPsd], 'poster.psd') as unknown as File]) {
+    await expect(read(file).then((document) => saveProjectEdit('project', linkedPhoto, document, {} as never))).rejects.toThrow(refusal);
+  }
 });

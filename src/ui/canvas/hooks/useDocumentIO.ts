@@ -20,6 +20,7 @@ import { CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
 import { lastCopiedLayers } from '@/state/copiedLayers';
 import { centredPlacement, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
 import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
+import { LayersLeftOutError } from '@/lib/project/layersLeftOut';
 import { FileOpenRefusal, MemoryLimitRefusal, OpenEditRefusal } from './fileOpenRefusal';
 import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import type { OversizedKind } from '@/lib/project/oversizedDocument';
@@ -1828,7 +1829,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
 
       if (documentBefore) await hydratePagedDocument(documentBefore);
-      if (options.executionGateAlreadyOwned && error instanceof TextureLimitError) throw error;
+      if (options.executionGateAlreadyOwned && (error instanceof TextureLimitError || error instanceof LayersLeftOutError)) throw error;
       storageFailure = error instanceof (await import('./documentTabPaging')).DocumentPagingStorageError;
       if (!storageFailure && opening?.signal.aborted) {
         // The person asked for this ending, so there is nothing to report.
