@@ -191,6 +191,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'segmentation-lazy/litert-runtime.js': onlineOnce(SEGMENTATION_MODEL),
   // Image math that Methods, marketplace batches and project families import too; it holds no model.
   'segmentation-lazy/segmentation-worker-math.js': background('project Methods, marketplace batches and project families'),
+  'worker-lazy/lab-color.js': background('project Methods, marketplace batches and project families'),
   'segmentation-lazy/objectSegmentation.worker.js': onlineOnce(SEGMENTATION_MODEL),
   'segmentation-lazy/promptSegmentation.worker.js': onlineOnce(SEGMENTATION_MODEL),
   'segmentation-lazy/projectPhotoPrepObject.worker.js': onlineOnce(SEGMENTATION_MODEL),

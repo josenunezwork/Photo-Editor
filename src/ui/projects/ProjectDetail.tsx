@@ -262,6 +262,7 @@ import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInspectorCopy';
 import { useProjectDocumentSelection, type ProjectSelectionExport } from './useProjectDocumentSelection';
 import { ProjectShownActionsBar } from './ProjectShownActionsBar';
+import { ProjectFooterLine } from './ProjectFooterLine';
 import { ProjectDocumentSelectionToggle, ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
 import { ProjectOptionsMenu, type ProjectOptionsAction } from './ProjectOptionsMenu';
 import { useProjectTitleRow } from './useProjectTitleRow';
@@ -4909,14 +4910,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       <section aria-label={PROJECT_FOOTER_COPY.region} className="mt-5" data-project-analytics="true" ref={detailsFoldRef}>
         <FoldMotion of={detailsFoldRef} open={projectDetailsOpen} />
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <p className="text-[12px] text-muted">
-            {footerSummary.count}
-            {footerSummary.size ? <> · {footerSummary.size}</> : null}
-            {footerSummary.edited ? <> · <Tooltip content={footerSummary.editedAt}>
-              <span className="focus-ring rounded-sm" tabIndex={0}>{footerSummary.edited}</span>
-            </Tooltip></> : null}
-            {!hosted.enabled || !hosted.grant ? <> · <span data-project-local-only="true">{isDesktopHost ? PROJECT_FOOTER_COPY.onlyOnThisMac : PROJECT_FOOTER_COPY.onlyOnThisDevice}</span></> : null}
-          </p>
+          <ProjectFooterLine summary={footerSummary}
+            onlyHere={hosted.enabled && hosted.grant ? null : isDesktopHost ? PROJECT_FOOTER_COPY.onlyOnThisMac : PROJECT_FOOTER_COPY.onlyOnThisDevice} />
           <button
             aria-controls={projectDetailsId}
             aria-expanded={projectDetailsOpen}
