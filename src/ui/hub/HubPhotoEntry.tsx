@@ -59,6 +59,9 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
   const column = recent ? 'max-w-none' : 'max-w-[600px]';
   // Which sample tile was pressed; it stays so until the editor or Projects takes over, or the open fails.
   const [busyTile, setBusyTile] = useState<'photo' | 'project' | null>(null);
+  // Which sample tile's files could not be read, until a tile is pressed again.
+  const [unreadTile, setUnreadTile] = useState<'photo' | 'project' | null>(null);
+  const press = (tile: 'photo' | 'project') => { setUnreadTile(null); setBusyTile(tile); };
   const opening = useRef(false);
   const openedSample = useRef(false);
   const unmounted = useRef(false);
@@ -97,9 +100,11 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
   const openSamplePhoto = async (button?: HTMLButtonElement) => {
     if (!actions || opening.current || busyTile) return;
     opening.current = true;
-    setBusyTile('photo');
+    press('photo');
+    let read = false;
     try {
       const file = await prepareSamplePhoto();
+      read = true;
       openedSample.current = true;
       setHubOpenTransitionFrame({ src: SAMPLE_PHOTO.url, width: SAMPLE_PHOTO.width, height: SAMPLE_PHOTO.height });
       const result = await actions.openFileByMode(file, 'open');
@@ -110,7 +115,8 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
     } catch {
       openedSample.current = false;
       clearHubOpenTransitionFrame();
-      actions.showToast(START_SECTION_COPY.sampleFailure, 'error');
+      // The tile has a line of its own to say it in; a row in More has none.
+      if (button && !read) setUnreadTile('photo'); else actions.showToast(START_SECTION_COPY.sampleFailure, 'error');
     } finally {
       opening.current = false;
       setBusyTile(null);
@@ -138,15 +144,15 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
   const sampleTiles = (
     <div className="grid grid-cols-2 gap-5">
       <HubSampleTile blocked={!actions || busyTile === 'project'} busy={busyTile === 'photo'} busyLabel={FIRST_RUN_COPY.samplePhotoOpening}
-        hint={FIRST_RUN_COPY.samplePhotoHint} kind="photo" label={FIRST_RUN_COPY.samplePhoto}
+        hint={FIRST_RUN_COPY.samplePhotoHint} kind="photo" label={FIRST_RUN_COPY.samplePhoto} unread={unreadTile === 'photo'}
         button={{
           onClick: (event) => void openSamplePhoto(event.currentTarget),
           onFocus: () => void prepareSamplePhoto(), onPointerDown: () => void prepareSamplePhoto(), onPointerEnter: () => void prepareSamplePhoto(),
         }}
         picture={<img alt="" className="h-full w-full object-cover" draggable={false} height={SAMPLE_PHOTO.height} src={SAMPLE_PHOTO.url} width={SAMPLE_PHOTO.width} />} />
       {onSampleProject ? (
-        <HubSampleProject beforeRequest={onSampleProject} blocked={busyTile === 'photo'} variant="tile"
-          onBusyChange={(busy) => setBusyTile(busy ? 'project' : null)} />
+        <HubSampleProject beforeRequest={onSampleProject} blocked={busyTile === 'photo'} unread={unreadTile === 'project'} variant="tile"
+          onBusyChange={(busy) => { if (busy) press('project'); else setBusyTile(null); }} onUnread={() => setUnreadTile('project')} />
       ) : null}
     </div>
   );
@@ -220,7 +226,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
           {sampleTiles}
         </section>
       )}
-      <p aria-label={FIRST_RUN_COPY.sampleRow} aria-live="polite" className="sr-only" role="status">{busyTile === 'photo' ? START_SECTION_COPY.sampleLoading : busyTile === 'project' ? FIRST_RUN_COPY.trySamplesBusy : ''}</p>
+      <p aria-label={FIRST_RUN_COPY.sampleRow} aria-live="polite" className="sr-only" role="status">{busyTile === 'photo' ? START_SECTION_COPY.sampleLoading : busyTile === 'project' ? FIRST_RUN_COPY.trySamplesBusy : unreadTile ? FIRST_RUN_COPY.sampleNeedsConnection : ''}</p>
     </div>
   );
 }

@@ -36,6 +36,7 @@ const onlineOnce = (loses: string): OfflineDecision => ({ tier: 'online-once', l
 const unused = (loses: string): OfflineDecision => ({ tier: 'unused', loses });
 
 const SEGMENTATION_MODEL = 'Select Subject, Point and on-device cut-outs (a model of about 15 MB, and a 2.8 MB runtime)';
+const SAMPLE_PROJECT = 'making the sample project (one already made stays)';
 
 /** Keyed by the emitted path without its content hash (`offlineStem`). */
 export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
@@ -184,6 +185,16 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   // Nor these: 134 kB that only a browser whose canvas cannot write WebP needs. Every other browser never asks for them.
   'heic-lazy/export-webp.js': onlineOnce('saving WebP below 100% quality in Safari'),
   'heic-lazy/webp_enc_simd.wasm': onlineOnce('saving WebP below 100% quality in Safari'),
+  // The samples: 95 to 580 kB a picture, and most people open them once or never.
+  'menu-rare-lazy/sample-photo-dog.jpg': onlineOnce('the sample photo'),
+  'menu-rare-lazy/sample-product-backpack.jpg': onlineOnce(SAMPLE_PROJECT),
+  'menu-rare-lazy/sample-product-bowl.jpg': onlineOnce(SAMPLE_PROJECT),
+  'menu-rare-lazy/sample-product-lamp.jpg': onlineOnce(SAMPLE_PROJECT),
+  'menu-rare-lazy/sample-product-mug.jpg': onlineOnce(SAMPLE_PROJECT),
+  'menu-rare-lazy/sample-product-shoe.jpg': onlineOnce(SAMPLE_PROJECT),
+  'menu-rare-lazy/sample-product-vase.jpg': onlineOnce(SAMPLE_PROJECT),
+  'menu-rare-lazy/sample-lake.jpg': onlineOnce('the sample document, and the second photo in What’s New'),
+  'menu-rare-lazy/sample-lake-land.png': onlineOnce('the sample document'),
   'performance-lazy/*': onlineOnce('the performance diagnostics panel'),
   // The desktop shell loads from its own package and registers no service worker.
   'desktop-host-lazy/*': onlineOnce('nothing: only the desktop app uses it'),
