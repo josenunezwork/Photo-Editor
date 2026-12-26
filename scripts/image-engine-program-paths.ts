@@ -2,6 +2,8 @@
 export const IMAGE_ENGINE_PROGRAM_SOURCE_PATHS = Object.freeze([
   'src/automationRuntime/generalImage/catalogueFramePlacement.ts',
   'src/automationRuntime/generalImage/criticClaimCheck.ts',
+  'src/automationRuntime/generalImage/directPictureCopy.ts',
+  'src/automationRuntime/generalImage/directPictureRun.ts',
   'src/automationRuntime/generalImage/generalImagePaidJournalCopy.ts',
   'src/automationRuntime/generalImage/generalImageProgramTask.ts',
   'src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts',
@@ -11,10 +13,12 @@ export const IMAGE_ENGINE_PROGRAM_SOURCE_PATHS = Object.freeze([
   'src/automationRuntime/generalImage/layerProgramFindings.ts',
   'src/automationRuntime/generalImage/layerProgramFlow.ts',
   'src/automationRuntime/generalImage/modelPaintedLayers.ts',
+  'src/automationRuntime/generalImage/paidDetailRetention.ts',
   'src/automationRuntime/generalImage/paidPatchCache.ts',
   'src/automationRuntime/generalImage/plannerGenerativeAdmission.ts',
   'src/automationRuntime/generalImage/removalLeftStanding.ts',
   'src/automationRuntime/generalImage/removalRemnantOfTarget.ts',
+  'src/automationRuntime/generalImage/sceneRoleMetrics.ts',
   'src/automationRuntime/generalImage/secondDraftRepeat.ts',
   'src/lib/automation/generalImage/assetPlacement.ts',
   'src/lib/automation/generalImage/catalogueLayerRunner.ts',
@@ -42,6 +46,7 @@ export const IMAGE_ENGINE_PROGRAM_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/generalImage/overlayStrokeMatte.ts',
   'src/lib/automation/generalImage/paidRemovalBrief.ts',
   'src/lib/automation/generalImage/paidRescueApplicability.ts',
+  'src/lib/automation/generalImage/paidResultDoubt.ts',
   'src/lib/automation/generalImage/productReviewRegion.ts',
   'src/lib/automation/generalImage/projectMethodSynthesis.ts',
   'src/lib/automation/generalImage/projectRoleBatch.ts',
@@ -64,4 +69,22 @@ export const IMAGE_ENGINE_PROGRAM_SOURCE_PATHS = Object.freeze([
   'src/ui/canvas/agent/generalImage/generalImageNativeStageResources.ts',
   // On the page only the engine's patch fills call it; Smooth Fill reads its random numbers inside a worker.
   'src/lib/patchMatch.ts',
+] as const);
+
+/**
+ * What Ask's own words and copy read of the engine while none of it is loaded: which words ask for one picture by Google
+ * and what it costs, a frame or a spot the device does itself, why the engine is not there. A part of
+ * `AGENT_LEAF_SOURCE_PATHS` in `chunk-policy.ts`; in the engine's core they would close an import cycle.
+ */
+export const IMAGE_ENGINE_ASK_SOURCE_PATHS = Object.freeze([
+  'src/lib/automation/generalImage/directPicture.ts',
+  'src/lib/automation/generalImage/discovery.ts',
+  'src/lib/automation/generalImage/engineProblem.ts',
+  'src/lib/automation/generalImage/localFrameRequest.ts',
+  'src/lib/automation/generalImage/markedSpotHeal.ts',
+  'src/lib/automation/generalImage/money.ts',
+  'src/lib/automation/generalImage/newPictureRequest.ts',
+  'src/lib/automation/generalImage/noChangeRequest.ts',
+  'src/lib/automation/generalImage/removalRequest.ts',
+  'src/lib/automation/generalImage/sceneStagingRequest.ts',
 ] as const);

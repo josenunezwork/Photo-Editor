@@ -2,8 +2,6 @@ import { WaitLine } from '@/ui/primitives/Waiting';
 import { HUB_KEEP_WAIT, hubKeepLetsThrough, hubKeepRunning } from '@/lib/shell/agentWorkspaceLayout';
 import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 import { CullWait } from '@/ui/projects/CullWait';
-import { svgFileFromText } from '@/lib/image/imageFileSupport';
-import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { readPointedLayerRow } from '@/lib/layer/pointedLayerRow';
 import { layerContentCorners } from '@/lib/layer/layerContentBounds';
 import { layerContentFrame } from '@/lib/layer/layerContentGeometry';
@@ -79,6 +77,7 @@ import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { RegionNavigationGestureV1 } from '@/ui/automation/agentRun/creative/partner/regions/RegionMaskOverlay';
 import { askSpotPointActive, markAskSpot } from './agent/askSpotPointPort';
+import { useHandCanvasPort } from './hand/handCanvasPort';
 import { useCanvasFitInsets } from './hooks/useCanvasFitInsets';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type SetStateAction } from 'react';
 
@@ -327,7 +326,6 @@ import { cropFrameAtRest, useCropPreviewEntry } from './hooks/useCropPreviewEntr
 import { draftWaitsForItsPhoto } from './hooks/draftWaitsForItsPhoto';
 import { useFinishEditsOnLeaving } from './hooks/useFinishEditsOnLeaving';
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
-import { preferredClipboardImageType } from '@/ui/canvas/hooks/useCanvasKeyboardInteraction';
 import { drawPixelGridLines } from '@/ui/canvas/overlay/pixelGridPainter';
 import { drawSourceMark, drawSourceRing } from './overlay/cloneSourceMark';
 import { ZoomRegionOverlay } from '@/ui/canvas/overlay/ZoomRegionOverlay';
@@ -408,7 +406,6 @@ import { parseAgentDocumentPixelRectV2 } from '@/lib/automation/agent/agentObser
 // import in `resolveAgentCheckpointDiffStores` — the same install-precache
 // eviction their CIEDE2000 sampler already uses (ADR 0031).
 import type { AgentCheckpointDeltaESamplerV1, AgentCheckpointDiffBaselineStoreV1, AgentCheckpointDiffCapabilityV1 } from '@/lib/automation/agent/agentCheckpointDiff';
-import type { GeneralImageCanvasPort } from '@/lib/automation/generalImage/types';
 // `./agent/agentImageInspectionSample` is deliberately NOT statically imported: its
 // bounded-readback and selection-masking loops are agent-run traffic only, so
 // the module is resolved lazily (see `resolveAgentInspectionSampleModule`) and
@@ -463,7 +460,8 @@ import { eraseCoverageForTarget } from './pixelOps/coverage';
 import type { PixelRegionRect, RegionTileDiff, RegionTileHistoryPlan } from './pixelOps/regionTileHistory';
 import { createTransientGpuTrimController, type TransientGpuTrimController } from './transientGpuTrim';
 import { copyLayerPixelsForCut } from './snapshot/cutClipboard';
-import { imageCopyInProgress } from '@/lib/clipboard/clipboardImageWrite';
+import { documentForInlineTextEdit, readImageFileFromClipboard, type InlineTextVisibilityTarget } from './canvasProjectionAndClipboard';
+import { createLazyGeneralImageCanvasPort } from './lazyGeneralImageCanvasPort';
 import {
   assertSnapshotResourcePixels,
   CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES,
@@ -593,83 +591,8 @@ const QUICK_CANVAS_REQUEST: NewDocumentRequest = {
 
 type FilePickerMode = 'open' | 'place';
 
-/** The lazy facade forwards the same task grant and refuses captures superseded during import. */
-export function createLazyGeneralImageCanvasPort(
-  load: () => Promise<GeneralImageCanvasPort>,
-  captureWitness: () => () => boolean,
-): Required<GeneralImageCanvasPort> {
-  let port: Promise<GeneralImageCanvasPort> | null = null;
-  const resolvePort = () => port ??= load();
-  return Object.freeze({
-    capture: async (signal, options) => {
-      if (signal.aborted) return null;
-      const isCurrent = captureWitness();
-      const resolved = await resolvePort();
-      if (signal.aborted || !isCurrent()) return null;
-      return resolved.capture(signal, options);
-    },
-    publish: async (input, mutation) => (await resolvePort()).publish(input, mutation),
-    readOperationCrop: async (binding, crop, signal) => signal.aborted ? null : (await resolvePort()).readOperationCrop?.(binding, crop, signal) ?? null,
-    readAreaWriteScope: async (binding, signal) => signal.aborted ? null : (await resolvePort()).readAreaWriteScope?.(binding, signal) ?? null,
-    isMarkedNow: async (region) => await (await resolvePort()).isMarkedNow?.(region) ?? false,
-    registerCanonicalRegion: async (input) => (await resolvePort()).registerCanonicalRegion?.(input) ?? null,
-    deferCanonicalRegion: async (binding, key) => (await resolvePort()).deferCanonicalRegion?.(binding, key) ?? null,
-    stageNativeAdjustmentStep: async (input) => input.signal.aborted ? null : (await resolvePort()).stageNativeAdjustmentStep?.(input) ?? null,
-    stageComposition: async (input) => (await resolvePort()).stageComposition?.(input) ?? null,
-    deferComposition: async (stagedId, signal) => signal.aborted ? null : (await resolvePort()).deferComposition?.(stagedId, signal) ?? null,
-    publishComposition: async (input, mutation) => (await resolvePort()).publishComposition?.(input, mutation) ?? { status: 'unavailable' as const },
-    releaseComposition: async (stagedId) => { if (port) await (await port).releaseComposition?.(stagedId); },
-  });
-}
-
-interface InlineTextVisibilityTarget {
-  readonly documentId: string;
-  readonly layerId: string;
-}
-
-const inlineTextDocumentProjectionCache = new WeakMap<
-  EditorDocument,
-  Map<string, EditorDocument>
->();
-
-/**
- * Hides the committed text raster only for the compositor frame underneath its
- * live inline editor. The canonical document stays untouched, so abandoning the
- * editor through an unmount or render failure cannot strand a layer as hidden.
- */
-export function documentForInlineTextEdit(
-  document: EditorDocument,
-  target: InlineTextVisibilityTarget | null,
-): EditorDocument {
-  if (!target || target.documentId !== document.id) {
-    return document;
-  }
-
-  const cachedProjection = inlineTextDocumentProjectionCache.get(document)?.get(target.layerId);
-  if (cachedProjection) {
-    return cachedProjection;
-  }
-
-  const targetIndex = document.layers.findIndex((layer) => layer.id === target.layerId);
-  const layer = document.layers[targetIndex];
-
-  if (!layer?.text || !layer.visible) {
-    return document;
-  }
-
-  const layers = [...document.layers];
-  layers[targetIndex] = { ...layer, visible: false };
-  const projection = { ...document, layers };
-  const cachedTargets = inlineTextDocumentProjectionCache.get(document);
-
-  if (cachedTargets) {
-    cachedTargets.set(target.layerId, projection);
-  } else {
-    inlineTextDocumentProjectionCache.set(document, new Map([[target.layerId, projection]]));
-  }
-
-  return projection;
-}
+export { documentForInlineTextEdit } from './canvasProjectionAndClipboard';
+export { createLazyGeneralImageCanvasPort } from './lazyGeneralImageCanvasPort';
 
 // ── 2. Discard and project-load records ──────────────────────────────────────
 
@@ -690,33 +613,6 @@ interface LoadedProjectLayer {
 }
 
 // ── 3. Clipboard and project utilities ───────────────────────────────────────
-
-async function readImageFileFromClipboard(): Promise<File | null> {
-  const copying = imageCopyInProgress();
-  const copied = copying && await copying;
-  if (copied) return new File([copied], `${PASTED_IMAGE_NAME}.png`, { type: copied.type });
-  if (!navigator.clipboard || typeof navigator.clipboard.read !== 'function') {
-    throw new Error('Reading images from the clipboard is not supported in this browser.');
-  }
-
-  const items = await navigator.clipboard.read();
-
-  for (const item of items) {
-    const type = preferredClipboardImageType(item.types);
-
-    if (type) {
-      const blob = await item.getType(type);
-      const extension = type.split('/')[1]?.replace('jpeg', 'jpg').replace('+xml', '') ?? 'png';
-      return new File([blob], `${PASTED_IMAGE_NAME}.${extension}`, { type });
-    }
-  }
-  for (const item of items) {
-    const drawing = item.types.includes('text/plain') ? svgFileFromText(await (await item.getType('text/plain')).text(), PASTED_IMAGE_NAME) : null;
-    if (drawing) return drawing;
-  }
-
-  return null;
-}
 
 function closeLoadedProjectLayers(layers: LoadedProjectLayer[]): void {
   for (const layer of layers) {
@@ -5578,6 +5474,7 @@ export function CanvasView() {
       },
     });
   }, [resolveAgentInspectionSampleModule]);
+  useHandCanvasPort(compositorRef, previewTransientDocument, awaitDisplayedTransientFrame);
 
   useEffect(() => {
     if (!import.meta.env.DEV) return undefined;

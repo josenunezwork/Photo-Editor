@@ -41,6 +41,7 @@ import type { DesktopPicturesReport } from '@/lib/platform/host/desktopBridgeCon
 import { RESTART_HOLD_PATH, createRestartHold } from './restartHold';
 import { localWorkerComputePool, WorkerComputeCleanupUncertainError, runWorkerRaster, withWorkerComputePool, WORKER_COMPUTE_STATUS, type WorkerComputePool } from './computePool';
 import { imageProviderDispatchRefusal } from './imageProviderFallback';
+import { createDirectPictureRoutes, DIRECT_PICTURE_HEADER, type DirectPictureBackend } from './directPictureRoute';
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { PROJECT_CAPABILITY_AUTHORING } from '@/lib/automation/generalImage/capabilityAuthoringProtocol';
 import type { MethodAuthorTransport } from './methodAuthoring';
@@ -64,7 +65,7 @@ import { createInMemoryImageReservationLedger, isSpendRecordDiskError, openImage
 import { createPaidImageCallRunner } from './paidImageCall';
 import { withImageEscalationAudit } from './imageEscalationReceipt';
 import { withImageDispatchSize, type ImageDispatchSize } from './imageDispatchSize';
-import { parseImageRepeatAccept, withPostedImageRequests, type PostedImageRequests } from './postedImageRequests';
+import { comesWithDoubt, parseImageRepeatAccept, withPostedImageRequests, type PostedImageRequests } from './postedImageRequests';
 import { DEFAULT_IMAGE_FAILURE_MESSAGE, ImageServiceFailure } from './imageServiceFailure';
 import { modelAllowanceRefusal } from './modelAllowanceRefusal';
 import { UnsentModelTurnError } from './unsentModelTurnError';
@@ -174,7 +175,7 @@ import { SAM31_CHECKPOINT_SHA256, SAM31_MODEL_ID, SAM31_VERSION, SAM31_MAX_WIRE_
 
 // ── 1. Contracts and request helpers ───────────────────────────────────────
 
-export interface GeneralImageWorkerBackend extends Partial<GeneralImageCollectionSampleBackend>, Partial<GeneralImageCollectionRepairBackend> {
+export interface GeneralImageWorkerBackend extends Partial<GeneralImageCollectionSampleBackend>, Partial<GeneralImageCollectionRepairBackend>, DirectPictureBackend {
   readonly orderedImageProviders?: true;
   status(signal: AbortSignal, approvedService?: GeneralImageWorkerStatus['imageService']): Promise<GeneralImageWorkerStatus>;
   /** What it makes pictures with now, for the Mac app's Power screen; absent where nobody can tell. */
@@ -250,7 +251,7 @@ function send(response: ServerResponse, status: number, value: unknown, origin?:
   if (response.destroyed || response.writableEnded) return;
   if (response.headersSent) { response.end(); return; }
   const exposed = [IMAGE_PACKET_HEADER, IMAGE_PACKET_RASTERS_HEADER, ...[
-    GENERAL_IMAGE_GLASS_RELIGHT_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PASTE_ZONE_HEADER, GENERAL_IMAGE_MARKED_PHOTO_HEADER,
+    GENERAL_IMAGE_GLASS_RELIGHT_HEADER, GENERAL_IMAGE_PRESERVATION_REVIEW_HEADER, GENERAL_IMAGE_PASTE_ZONE_HEADER, GENERAL_IMAGE_MARKED_PHOTO_HEADER, DIRECT_PICTURE_HEADER,
     GENERAL_IMAGE_LAYER_PROGRAM_HEADER,
     GENERAL_IMAGE_LAYER_RANK_HEADER,
     GENERAL_IMAGE_REPAIR_FINDINGS_HEADER,
@@ -870,6 +871,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
     if (ids.size >= MAX_TASK_TOMBSTONES && !ids.has(id)) for (const old of ids) if (!grants.has(old)) { ids.delete(old); break; }
     ids.add(id);
   };
+  const directPictures = createDirectPictureRoutes({ ledger: () => reservationLedger, calls: paidCallRunner, status: signal => options.backend.status(signal), directPicture: options.backend.directPicture, slot: signal => scheduler.acquireImage(signal), digestPhoto: sourceDigest, yesLastsMs: taskTimeoutMs, taken: id => revokedUnknown.has(id) || ordinaryTaskIds.has(id) || grants.has(id) || collection?.hasTask(id) === true });
   const operations = new Set<Operation>();
   let statusControls = 0; let cancelControls = 0; let spendControls = 0; let pending = 0; let closing = false; let fixedPolicy: string | null = null;
   const capacity=new GeneralImageChildCapacity();
@@ -926,7 +928,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
   const sceneSamSources = options.sceneSamSources ?? new SceneSamSourceStore();
   const retireGrant = (grant: TaskGrant): void => { grant.revoked = true;clearWholePhotoGrantForGrant(grant);grant.regions = null; grant.preparations.revoke(); grant.working?.revoke(); grant.working=null; grant.workingContext=null; };
   /** The fixed-size grant map is swept even while its task is idle, so expired pixel pins cannot linger. */
-  const sweepExpired = (): void => { const now = Date.now(); imageCache.prune(now); for (const [id, entry] of wholePhotoGrants) if (entry.expiresAt <= now || entry.taskGrant.revoked) wholePhotoGrants.delete(id); for (const [id, grant] of grants) if (!grant.revoked && grant.expires <= now) { retireGrant(grant); const child = finiteChild(id); if (child) child.finish(); for (const operation of operations) if (operation.taskId === id) operation.controller.abort(); idleRetirements.add(id);trackRetirement(id); } };
+  const sweepExpired = (): void => { const now = Date.now(); imageCache.prune(now); directPictures.sweep(now); for (const [id, entry] of wholePhotoGrants) if (entry.expiresAt <= now || entry.taskGrant.revoked) wholePhotoGrants.delete(id); for (const [id, grant] of grants) if (!grant.revoked && grant.expires <= now) { retireGrant(grant); const child = finiteChild(id); if (child) child.finish(); for (const operation of operations) if (operation.taskId === id) operation.controller.abort(); idleRetirements.add(id);trackRetirement(id); } };
   const expirySweep = setInterval(sweepExpired, Math.min(30_000, taskTimeoutMs));
   expirySweep.unref();
   const cleanup = (operation: Operation): Promise<void> => {
@@ -940,7 +942,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
     if (cleaned?.status === 'rejected') throw cleaned.reason;
   };
   const cancel = async (id: string): Promise<void> => {
-    const grant=grants.get(id);
+    const grant=grants.get(id); directPictures.forget(id);
     let uncertain: unknown;
     const drain=(async()=>{
       const child = finiteChild(id); if (child) child.finish();
@@ -1700,7 +1702,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       const isSpendControl = ownerSettingsRoute || (request.method === 'GET' && path === '/v1/spend/ledger')
         || (request.method === 'POST' && (path === '/v1/spend/clear-unconfirmed' || path === '/v1/spend/allowance' || path === '/v1/spend/reset-unreadable'));
       const isControl = isSpendControl || authorStatus || authorReceiptId !== null || capabilityAuthorStatus || capabilityAuthorReceiptId !== null || (request.method === 'GET' && ['/v1/status', '/v1/sam/status', '/v1/delivery-gate/status'].includes(path)) || (request.method === 'POST' && (path === '/v1/cancel'||path==='/v1/collection/stop'));
-      const isOperation = authorRun || capabilityAuthorRun || request.method === 'POST' && ['/v1/edit-scope/whole-photo', '/v1/cache-asset', '/v1/sam/prewarm', '/v1/sam/subject', '/v1/sam/glass-pane-count', '/v1/sam/scene-query', '/v1/layer-source', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
+      const isOperation = authorRun || capabilityAuthorRun || request.method === 'POST' && ['/v1/direct-picture/agree', '/v1/direct-picture', '/v1/edit-scope/whole-photo', '/v1/cache-asset', '/v1/sam/prewarm', '/v1/sam/subject', '/v1/sam/glass-pane-count', '/v1/sam/scene-query', '/v1/layer-source', '/v1/turn', '/v1/experiment', '/v1/image-edit', '/v1/method/region-prepare', '/v1/sam/segment', '/v1/collection/admit','/v1/collection/resume','/v1/collection/item','/v1/collection/continue','/v1/collection/stop','/v1/collection/result','/v1/collection/retire','/v1/collection/execute-item','/v1/collection/register-reference','/v1/collection/select-trial','/v1/collection/repair/propose','/v1/collection/repair/execute', '/v1/delivery-gate/prepare', '/v1/delivery-gate/evaluate'].includes(path);
       if (request.method === 'POST' && requestUrl.pathname + requestUrl.search === RESTART_HOLD_PATH) { const held = restartHold.take(); send(response, held ? 200 : 409, { held }, origin); return; }
       if (isOperation) { if (restartHold.held()) { send(response, 503, { code: 'worker-closing' }, origin); return; } restartHold.used(); }
       if (!isControl && !isOperation) { send(response, 404, { code: 'not-found' }, origin); return; }
@@ -1778,7 +1780,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
           if (engineProblem) setEngineProblem(response, engineProblem);
           const newerModels = parseGeneralImageNewerModelsHeader(backendNewerModels?.join(',') ?? null);
           if (newerModels) response.setHeader(GENERAL_IMAGE_NEWER_MODELS_HEADER, newerModels.join(','));
-          for (const [header, feature] of IMAGE_REQUEST_FEATURE_HEADERS) response.setHeader(header, feature);
+          for (const [header, feature] of [...IMAGE_REQUEST_FEATURE_HEADERS, ...directPictures.features]) response.setHeader(header, feature);
           response.setHeader(GENERAL_IMAGE_LAYER_PROGRAM_HEADER, GENERAL_IMAGE_LAYER_PROGRAM_FEATURE);
           response.setHeader(GENERAL_IMAGE_LAYER_RANK_HEADER, GENERAL_IMAGE_LAYER_RANK_FEATURE);
           response.setHeader(GENERAL_IMAGE_REPAIR_FINDINGS_HEADER, GENERAL_IMAGE_REPAIR_FINDINGS_FEATURE);
@@ -1918,6 +1920,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if (beforeDeadline()) send(response, 200, result, origin);
         return;
       }
+      if (await directPictures.serve(path, value, { operation, signal: controller.signal, live: beforeDeadline, setDeadline: armRequestDeadline, send: (status, body) => send(response, status, body, origin), sendPicture: result => { cacheOutput(result.pixels, response); return sendPacketOrJson(request, response, 200, result, origin); } })) return;
       if (path === '/v1/layer-source') {
         const parsed = parseGeneralImageLayerSourceRequest(value);
         if (!parsed) { send(response, 400, { code: 'invalid-request' }, origin); return; }
@@ -3114,7 +3117,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
       else controller.signal.addEventListener('abort', releaseOnEditAbort, { once: true });
       let callOutcome: import('./paidImageCall').PaidImageCallOutcome;
       // The page asks for `repeats=refused` on a removal's automatic second try only, and names the person's run (`run=<id>`).
-      const { refuseRepeat, run: repeatRun } = parseImageRepeatAccept(typeof request.headers.accept === 'string' ? request.headers.accept : undefined);
+      const { refuseRepeat, run: repeatRun, showDoubts } = parseImageRepeatAccept(typeof request.headers.accept === 'string' ? request.headers.accept : undefined);
       const assignmentWatch = sharedImageCallId ? reservationLedger.watchAssignmentDispatch(grant.assignmentId, controller.signal) : null;
       try {
         callOutcome = await paidCallRunner.dispatchReserved({
@@ -3145,7 +3148,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
               ? options.backend.imageEditWithOriginalReference!(outbound, dispatchSignal, referenceCall)
               : emitPartial
                 ? options.backend.imageEdit(outbound, dispatchSignal, emitPartial)
-                : options.backend.imageEdit(outbound, dispatchSignal)))), repeatRun);
+                : options.backend.imageEdit(outbound, dispatchSignal)))), repeatRun, showDoubts === true);
           },
           callbacks: {
             onOverCap: () => { grant.imageBlocked = true; },
@@ -3239,8 +3242,8 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
         if (reservation && !observedReceipt) await reservation.settle(ceiling);
         if (!beforeDeadline(grant) || liveGrant(parsed.taskId) !== grant) { if(child) child.finish(); if (ndjsonStarted && !response.writableEnded) response.end(); return; }
         if (!result || result.method || result.workingOutput || result.chargedMicros > ceiling && result.costStatus !== 'actual' || currentPixels&&!verifyWorkingImagePreservation(parsed.source,currentPixels,result.pixels,parsed.mask,effectiveMask)) { if(child) child.finish(); if(parsed.repairInput){grant.imageBlocked=true;grant.working?.revoke();} sendImageOutcome(502, { code: 'invalid-provider-result' }); return; }
-        if (result.measurements.driftSkipCode === DRIFT_SKIP_CODE.uniformBoundaryRefused) {
-          // Never deliver an uncorrected rectangle onto a uniform background when boundary drift exceeded reconciliation bounds.
+        if (result.measurements.driftSkipCode === DRIFT_SKIP_CODE.uniformBoundaryRefused && !comesWithDoubt(result)) {
+          // An uncorrected rectangle on a uniform background, past what boundary drift can reconcile, is delivered only with its doubt.
           if (child) child.finish();
           if (parsed.repairInput) { grant.imageBlocked = true; grant.working?.revoke(); }
           sendImageOutcome(422, { code: 'image-service-failed', kind: 'invalid', dispatch: 'sent', reason: 'boundary-spill-rejected', ...(observedReceipt ? { receipt: observedReceipt } : {}) });
@@ -3421,7 +3424,7 @@ export function createGeneralImageWorkerService(rawOptions: GeneralImageWorkerSe
     },
     async close() {
       imageCache.clear();
-      wholePhotoGrants.clear();
+      wholePhotoGrants.clear(); directPictures.clear();
       closing = true;
       paidCallRunner.beginShutdown();
       prewarmShutdown.abort();

@@ -23,7 +23,7 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
     ['command-palette'],
   ],
   Image: [
-    ['make-shop-ready', 'choose-by-eye'],
+    ['make-shop-ready', 'screenshot', 'choose-by-eye'],
     ['Auto Corrections', 'auto-levels', 'auto-color', 'auto-contrast', 'auto-white-balance'],
     ['Tone', 'Color', 'Repair & Detail', 'Artistic'],
     ['image-size', 'canvas-size', 'same-in-another-size', 'update-sizes', 'content-aware-scale', 'Rotate & Flip'],

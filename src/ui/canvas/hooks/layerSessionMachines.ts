@@ -33,6 +33,7 @@ import {
 import { cloneSampleOffset } from '@/tools/paint/clone';
 import { convolveKernel } from '@/tools/paint/convolve';
 import { cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
+import { rectOnImage } from '@/tools/paint/healRect';
 import { createLiquifyField, liquifyFieldPixelBounds, liquifyGridSize, type LiquifyDirtyRegion } from '@/tools/paint/liquify';
 import { createSmoother, flushSmoother, smoothPath, type StrokeSmoother } from '@/tools/paint/strokeSmoothing';
 import {
@@ -50,7 +51,6 @@ import { createCloneSourceTileCache } from '@/ui/canvas/pixelOps/cloneSourceTile
 import { hasVisibleAlpha, type DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 import { transparentPixelsRefusal } from '@/ui/canvas/lockRefusal';
 import { fadedStrokePixels } from '@/ui/canvas/pixelOps/fadedStrokePixels';
-import { rectOnImage } from '@/ui/canvas/pixelOps/healPastEdge';
 import { paintStrokeCopy } from '@/ui/layout/paintStrokeCopy';
 import {
   fullLayerHistoryBytes,
