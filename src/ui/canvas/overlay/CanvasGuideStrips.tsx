@@ -111,7 +111,7 @@ export function CanvasGuideStrips({ canvasSize, document, draft, grabbable, sele
         const vertical = guide.orientation === 'vertical';
         const start = onScreen(guide) - REACH;
         // Whole pixels, over the painted line: the strip itself starts between two.
-        const line = Math.round(onScreen(guide)) - 1 - start;
+        const line = Math.round(onScreen(guide)) - 2 - start;
         return (
           <button
             aria-describedby="canvas-guide-instructions"
@@ -143,8 +143,13 @@ export function CanvasGuideStrips({ canvasSize, document, draft, grabbable, sele
             {draft ? null : <span
               aria-hidden="true"
               // Transparent to the press: the canvas asks whether its target is the strip itself.
-              className={'pointer-events-none absolute hidden bg-canvas-ink shadow-[0_0_0_1px_var(--canvas-ink-casing)] group-hover:block ' + (vertical ? 'inset-y-0 w-[3px]' : 'inset-x-0 h-[3px]')}
-              style={vertical ? { left: line } : { top: line }}
+              className={'pointer-events-none absolute hidden group-hover:block ' + (vertical ? 'inset-y-0 w-[5px]' : 'inset-x-0 h-[5px]')}
+              style={{
+                ...(vertical ? { left: line } : { top: line }),
+                background: vertical
+                  ? 'repeating-linear-gradient(180deg, var(--canvas-ink) 0 8px, transparent 8px 12px) center / 3px 100% no-repeat, repeating-linear-gradient(180deg, var(--canvas-ink-casing) 0 8px, transparent 8px 12px) center / 5px 100% no-repeat'
+                  : 'repeating-linear-gradient(90deg, var(--canvas-ink) 0 8px, transparent 8px 12px) center / 100% 3px no-repeat, repeating-linear-gradient(90deg, var(--canvas-ink-casing) 0 8px, transparent 8px 12px) center / 100% 5px no-repeat',
+              }}
             />}
           </button>
         );

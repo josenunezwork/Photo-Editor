@@ -1,7 +1,7 @@
 import type { Viewport } from '@/model/EditorValueTypes';
 import type { StraightPaintPreview as Preview } from '@/ui/canvas/hooks/useStraightPaintGesture';
 
-import { HANDLE_FILL } from './canvasInk';
+import { HANDLE_EDGE, HANDLE_FILL } from './canvasInk';
 import { straightPaintCopy as COPY } from './straightPaintCopy';
 
 export function StraightPaintPreview({ band, preview, viewport, instructionsVisible }: {
@@ -28,8 +28,7 @@ export function StraightPaintPreview({ band, preview, viewport, instructionsVisi
         stroke={band.color ?? HANDLE_FILL} strokeLinecap="round" strokeOpacity={band.color ? 0.4 : 0.2} strokeWidth={band.radius * 2} /> : null}
       <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke="var(--canvas-ink-casing)" strokeWidth={3} />
       <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke="var(--canvas-ink)" strokeWidth={1} strokeDasharray="4 4" />
-      <circle cx={start.x} cy={start.y} r={4} fill="none" stroke="var(--canvas-ink-casing)" strokeWidth={3} />
-      <circle cx={start.x} cy={start.y} r={4} fill={HANDLE_FILL} stroke="var(--canvas-ink)" />
+      <circle cx={start.x} cy={start.y} r={4} fill={HANDLE_FILL} stroke={HANDLE_EDGE} strokeWidth={1.25} />
     </svg> : null}
   </>;
 }

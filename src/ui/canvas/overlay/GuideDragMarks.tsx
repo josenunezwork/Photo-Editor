@@ -64,10 +64,12 @@ function LeavingGuide({ canvasSize, document, draft, showRulers, span, viewport 
       : `translate(${span.left.toString()}px, ${(Math.round(at) - 1).toString()}px)`;
     style.width = `${(vertical ? 3 : span.right - span.left).toString()}px`;
     style.height = `${(vertical ? span.bottom - span.top : 3).toString()}px`;
+    style.background = `repeating-linear-gradient(${vertical ? '180deg' : '90deg'}, var(--canvas-ink) 0 8px, transparent 8px 12px)`;
+    style.filter = 'drop-shadow(0 0 1px var(--canvas-ink-casing))';
   });
   return <span
     aria-hidden="true"
-    className="pointer-events-none absolute left-0 top-0 z-[8] bg-canvas-ink opacity-0 shadow-[0_0_0_1px_var(--canvas-ink-casing)]"
+    className="pointer-events-none absolute left-0 top-0 z-[8] opacity-0"
     data-guide-leaving=""
     ref={line}
   />;
@@ -97,11 +99,13 @@ function GuideMeasure({ canvasSize, document, draft, showRulers, viewport }: {
     const shift = direction < 0 ? '-100%' : '0';
     return <span data-guide-gap={direction < 0 ? 'before' : 'after'} key={direction}>
       <span
-        // Dashed, so a measure never reads as one more guide.
-        className={'absolute left-0 top-0 ' + (vertical ? 'h-px' : 'w-px')}
+        // Dashed in a crisp 3px dark casing, so a measure reads on white paper and never looks like a solid layer edge.
+        className={'absolute left-0 top-0 ' + (vertical ? 'h-[3px]' : 'w-[3px]')}
         style={{
-          background: `repeating-linear-gradient(${vertical ? '90deg' : '180deg'}, var(--canvas-ink) 0 4px, var(--canvas-ink-casing) 4px 7px)`,
-          transform: place(from, cross), [vertical ? 'width' : 'height']: length,
+          background: vertical
+            ? 'repeating-linear-gradient(90deg, var(--canvas-ink) 0 3px, transparent 3px 6px) center / 100% 1px no-repeat, repeating-linear-gradient(90deg, var(--canvas-ink-casing) 0 4px, transparent 4px 6px) center / 100% 3px no-repeat'
+            : 'repeating-linear-gradient(180deg, var(--canvas-ink) 0 3px, transparent 3px 6px) center / 1px 100% no-repeat, repeating-linear-gradient(180deg, var(--canvas-ink-casing) 0 4px, transparent 4px 6px) center / 3px 100% no-repeat',
+          transform: place(from, cross - 1), [vertical ? 'width' : 'height']: length,
         }}
       />
       <span
@@ -134,7 +138,8 @@ function GuidePartSign({ orientation, part }: { orientation: GuideOrientation; p
     data-guide-part={part}
     height="20" viewBox="0 0 20 20" width="20"
   >
-    <circle cx="10" cy="10" fill={READOUT.fill} r="9" stroke="var(--canvas-ink)" strokeWidth="1.5" />
+    <circle cx="10" cy="10" fill="none" r="8.5" stroke="var(--canvas-ink-casing)" strokeWidth="3" />
+    <circle cx="10" cy="10" fill={READOUT.fill} r="8.5" stroke="var(--canvas-ink)" strokeWidth="1.25" />
     <g transform={orientation === 'horizontal' ? 'rotate(90 10 10)' : undefined}>
       <rect fill="none" height="5" rx="1" stroke={READOUT.text} width="11" x="4.5" y="7.5" />
       <rect fill={READOUT.text} height="6" rx="1" width={PART_FILL[part]} x="4" y="7" />

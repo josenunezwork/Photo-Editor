@@ -100,15 +100,23 @@ function GuidesOnPhoto({ documentHeight, documentWidth, lines }: { documentHeigh
         className="absolute overflow-hidden"
         style={{ height: documentHeight * viewport.zoom, left: viewport.panX - left, top: viewport.panY - top, width: documentWidth * viewport.zoom }}
       >
-        {lines.map(({ orientation, position }) => (
-          <div
-            className="absolute bg-[var(--canvas-ink)] shadow-[0_0_0_1px_var(--canvas-ink-casing)]"
-            key={orientation + position.toString()}
-            style={orientation === 'vertical'
-              ? { height: '100%', left: Math.round(position * viewport.zoom) - 0.5, top: 0, width: 2 }
-              : { height: 2, left: 0, top: Math.round(position * viewport.zoom) - 0.5, width: '100%' }}
-          />
-        ))}
+        {lines.map(({ orientation, position }) => {
+          const vertical = orientation === 'vertical';
+          return (
+            <div
+              className="absolute"
+              key={orientation + position.toString()}
+              style={{
+                background: vertical
+                  ? 'repeating-linear-gradient(180deg, var(--canvas-ink) 0 8px, transparent 8px 12px) center / 1px 100% no-repeat, repeating-linear-gradient(180deg, var(--canvas-ink-casing) 0 9px, transparent 9px 12px) center / 3px 100% no-repeat'
+                  : 'repeating-linear-gradient(90deg, var(--canvas-ink) 0 8px, transparent 8px 12px) center / 100% 1px no-repeat, repeating-linear-gradient(90deg, var(--canvas-ink-casing) 0 9px, transparent 9px 12px) center / 100% 3px no-repeat',
+                ...(vertical
+                  ? { height: '100%', left: Math.round(position * viewport.zoom) - 1, top: 0, width: 3 }
+                  : { height: 3, left: 0, top: Math.round(position * viewport.zoom) - 1, width: '100%' }),
+              }}
+            />
+          );
+        })}
       </div>
     </div>,
     workspace,

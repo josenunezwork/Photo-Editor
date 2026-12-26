@@ -59,16 +59,19 @@ export function drawSnapLines(context: CanvasRenderingContext2D, toScreen: ToScr
     context.moveTo(vertical ? across : from.x - SNAP_LINE_OVERHANG, vertical ? from.y - SNAP_LINE_OVERHANG : across);
     context.lineTo(vertical ? across : to.x + SNAP_LINE_OVERHANG, vertical ? to.y + SNAP_LINE_OVERHANG : across);
     if (light > 0) {
+      context.setLineDash([5, 3]);
       context.lineWidth = width + SNAP_LIGHT_WIDTH + 2;
-      context.strokeStyle = inkCasing(canvasInk, 0.6 * light);
+      context.strokeStyle = inkCasing(canvasInk, 0.55 * light);
       context.stroke();
     }
-    strokeCased(context, canvasInk);
+    strokeCased(context, canvasInk, { dash: [5, 3] });
     if (light > 0) {
       // Over the line's own casing, or the lit line would show as three thin ones.
+      context.setLineDash([5, 3]);
       context.lineWidth = width + SNAP_LIGHT_WIDTH;
       context.strokeStyle = inkAlpha(canvasInk.ink, light);
       context.stroke();
+      context.setLineDash([]);
     }
     for (const end of [from, to]) {
       context.beginPath();
@@ -77,8 +80,8 @@ export function drawSnapLines(context: CanvasRenderingContext2D, toScreen: ToScr
       context.fill();
       // Under what is already drawn: a ring across the held Transform handle would read as another mark.
       context.globalCompositeOperation = 'destination-over';
-      context.lineWidth = 2;
-      context.strokeStyle = inkCasing(canvasInk, 0.6);
+      context.lineWidth = 2.5;
+      context.strokeStyle = inkCasing(canvasInk, 0.65);
       context.stroke();
       context.globalCompositeOperation = 'source-over';
     }
@@ -104,6 +107,8 @@ export function drawSnapGaps(context: CanvasRenderingContext2D, toScreen: ToScre
     };
     context.beginPath();
     line(start, middle, end, middle);
+    strokeCased(context, canvasInk, { dash: [3, 3] });
+    context.beginPath();
     line(start, middle - GAP_TICK, start, middle + GAP_TICK);
     line(end, middle - GAP_TICK, end, middle + GAP_TICK);
     strokeCased(context, canvasInk);

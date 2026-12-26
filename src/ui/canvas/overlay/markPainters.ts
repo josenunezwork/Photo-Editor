@@ -4,13 +4,13 @@
  */
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { readoutParts } from '@/ui/canvas/photoReadoutText';
-import { HANDLE_FILL, inkAlpha, inkCasing, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
+import { HANDLE_ACTIVE_FILL, HANDLE_EDGE, HANDLE_FILL, inkAlpha, inkCasing, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
 
-const CASING_ALPHA = 0.6;
+const CASING_ALPHA = 0.55;
 
-/** The light theme's ink is dark, so it needs the second pixel to hold its edge between pixel rows. */
-export function markWidth({ light }: CanvasInk): number {
-  return light ? 2 : 1;
+/** One pixel in both appearances: white in a dark casing holds its edge on any photo. */
+export function markWidth(_ink: CanvasInk): number {
+  return 1;
 }
 
 interface CasedStyle {
@@ -39,8 +39,6 @@ export type HandleShape = 'corner' | 'side' | 'anchor' | 'round';
 
 const HANDLE_SIZE: Readonly<Record<HandleShape, number>> = { corner: 8, side: 6, anchor: 6, round: 8 };
 const HANDLE_GROWTH = 4;
-/** How much ink lies over a handle's white under the pointer: seen at a glance, and well short of a held one. */
-const HANDLE_HOVER_TINT = 0.4;
 
 export function handleSize(shape: HandleShape, state: HandleState): number {
   return HANDLE_SIZE[shape] + (state === 'rest' ? 0 : HANDLE_GROWTH);
@@ -57,8 +55,8 @@ export function crispLine(value: number, ink: CanvasInk): number {
 }
 
 /**
- * One handle: white in an ink outline, tinted with ink under the pointer, or ink in a white outline once held or
- * selected. `angle` turns it with a rotated box; an upright one snaps to whole pixels.
+ * One handle: white with a thin dark edge at rest, larger with a bolder dark edge under the pointer, and dark with a
+ * white edge once held or selected. `angle` turns it with a rotated box; an upright one snaps to whole pixels.
  */
 export function drawHandle(
   context: CanvasRenderingContext2D,
@@ -71,25 +69,22 @@ export function drawHandle(
   const size = handleSize(shape, state);
   const turn = angle + (shape === 'side' ? Math.PI / 4 : 0);
   const active = state === 'active';
-  // The tint goes on opaque white, so a hovered handle is the same colour on any photo.
-  const fill = (paint: () => void) => {
-    context.fillStyle = active ? ink.ink : HANDLE_FILL;
-    paint();
-    if (state !== 'hover') return;
-    context.fillStyle = inkAlpha(ink.ink, HANDLE_HOVER_TINT);
-    paint();
-  };
+  const hover = state === 'hover';
   context.setLineDash([]);
   if (shape === 'round') {
     context.beginPath();
     context.arc(at.x, at.y, size / 2, 0, Math.PI * 2);
-    context.lineWidth = 3;
-    context.strokeStyle = inkCasing(ink, CASING_ALPHA);
+    if (active) {
+      context.lineWidth = 3.5;
+      context.strokeStyle = inkCasing(ink, CASING_ALPHA);
+      context.stroke();
+    }
+    context.fillStyle = active ? HANDLE_ACTIVE_FILL : HANDLE_FILL;
+    context.fill();
+    context.lineWidth = active || hover ? 1.5 : 1.25;
+    context.strokeStyle = active ? HANDLE_FILL : hover ? HANDLE_ACTIVE_FILL : HANDLE_EDGE;
     context.stroke();
-    fill(() => { context.fill(); });
     context.lineWidth = 1;
-    context.strokeStyle = active ? HANDLE_FILL : ink.ink;
-    context.stroke();
     return;
   }
   let left = crisp(at.x) - size / 2;
@@ -100,13 +95,17 @@ export function drawHandle(
     context.rotate(turn);
     left = top = -size / 2;
   }
-  context.lineWidth = 3;
-  context.strokeStyle = inkCasing(ink, CASING_ALPHA);
+  if (active) {
+    context.lineWidth = 3.5;
+    context.strokeStyle = inkCasing(ink, CASING_ALPHA);
+    context.strokeRect(left, top, size, size);
+  }
+  context.fillStyle = active ? HANDLE_ACTIVE_FILL : HANDLE_FILL;
+  context.fillRect(left, top, size, size);
+  context.lineWidth = active || hover ? 1.5 : 1;
+  context.strokeStyle = active ? HANDLE_FILL : hover ? HANDLE_ACTIVE_FILL : HANDLE_EDGE;
   context.strokeRect(left, top, size, size);
-  fill(() => { context.fillRect(left, top, size, size); });
   context.lineWidth = 1;
-  context.strokeStyle = active ? HANDLE_FILL : ink.ink;
-  context.strokeRect(left, top, size, size);
   if (turn !== 0) context.restore();
 }
 

@@ -246,14 +246,21 @@ export interface GuideStroke {
   strokeStyle: string;
   /** Drawn first, 2 px wider. Faint: a guide crosses the whole photo and must not split it. */
   casingStyle: string;
+  /** Long calm dash so a guide is told apart from a layer's solid edge without introducing a colour. */
+  dash: readonly number[];
 }
 
 /**
  * How a guide is painted. `active` means the guide is focused, being dragged, or is the ruler draft under the pointer:
- * a heavier line in the same ink. Both widths are odd, so they cover whole pixels round the line.
+ * a heavier dashed line in the same ink. Both widths are odd, so they cover whole pixels round the line.
  */
 export function guideStrokeStyle(active: boolean, canvasInk: CanvasInk): GuideStroke {
-  return { lineWidth: active ? 3 : 1, strokeStyle: canvasInk.ink, casingStyle: inkCasing(canvasInk, active ? 0.6 : 0.35) };
+  return {
+    lineWidth: active ? 3 : 1,
+    strokeStyle: active ? canvasInk.ink : inkAlpha(canvasInk.ink, 0.9),
+    casingStyle: inkCasing(canvasInk, active ? 0.55 : 0.45),
+    dash: [8, 4],
+  };
 }
 
 const SNAP_MARK_MIN_PX = 16;

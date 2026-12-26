@@ -40,6 +40,7 @@ export function drawGuides({ context, document, canvasSize, viewport, canvasInk,
     ) + 0.5;
 
     const stroke = guideStrokeStyle(active, canvasInk);
+    context.setLineDash([...stroke.dash]);
     context.beginPath();
 
     if (guide.orientation === 'vertical') {
@@ -58,8 +59,9 @@ export function drawGuides({ context, document, canvasSize, viewport, canvasInk,
     context.stroke();
   }
 
-  // A focused guide widened the shared stroke; the layout frames below draw
-  // their own dashes and colours but never their own width.
+  // A focused guide widened and dashed the shared stroke; the layout frames below draw
+  // their own dashes and widths.
+  context.setLineDash([]);
   context.lineWidth = 1;
 
   for (const frame of document.layoutFrames) {
