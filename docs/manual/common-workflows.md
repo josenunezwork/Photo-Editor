@@ -85,6 +85,10 @@ More: [The same on other photos](adjustments.md#the-same-on-other-photos).
 
 More: [Take something away](painting.md#take-something-away), [Filters](filters.md).
 
+## Combine group photos
+
+**Edit ▸ Combine Group Photos…** lines up two to five shots of the same scene, lets you click anyone to take their best shot, and opens a layered photo where every taken part has its own mask.
+
 ## Prepare a print
 
 1. Press ⇧⌘E, choose the preset **Print** and the paper. A line says whether the photo has enough pixels.

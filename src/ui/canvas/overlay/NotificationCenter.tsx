@@ -3,6 +3,7 @@ import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useR
 import { Bell, CheckCircle2, CircleAlert, ClipboardCopy, Info, X } from 'lucide-react';
 import { Trash2 } from '@/ui/icons/startupIcons';
 
+import { APP_SLUG } from '@/lib/brand';
 import { serializeDiagnostics } from '@/lib/platform/errorLog';
 import { isStandingNotification, NOTICE_KINDS, notificationsInTurn, type EditorNotification, type NoticeKind } from '@/lib/platform/notifications';
 import { notificationsForDocument, notificationAutoDismissDelay, notificationAgeLabel } from '@/lib/platform/notificationTiming';
@@ -68,7 +69,7 @@ async function exportDiagnostics(): Promise<DiagnosticExportOutcome> {
       href = URL.createObjectURL(blob);
       anchor = document.createElement('a');
       anchor.href = href;
-      anchor.download = 'gimpshop-diagnostics.json';
+      anchor.download = `${APP_SLUG}-diagnostics.json`;
       document.body.appendChild(anchor);
       anchor.click();
       return 'downloaded';

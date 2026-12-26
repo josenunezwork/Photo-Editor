@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { APP_SLUG } from '@/lib/brand';
 import type { AutomationJobRecord } from './types';
 import {
   AUTOMATION_PLANNING_RECEIPT_FILENAME,
@@ -497,7 +498,7 @@ describe('planning receipt export', () => {
       AUTOMATION_PLANNING_RECEIPT_FILENAME,
     );
     expect(AUTOMATION_PLANNING_RECEIPT_FILENAME).toBe(
-      'gimpshop-planning-receipt.json',
+      `${APP_SLUG}-planning-receipt.json`,
     );
   });
 });
