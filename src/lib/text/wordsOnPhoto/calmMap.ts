@@ -15,14 +15,6 @@ export interface PhotoBox {
   readonly h: number;
 }
 
-/** Where the photo shows somebody: square planes stretched over the whole photo, 0 to 255. */
-export interface PeoplePlanes {
-  readonly side: number;
-  readonly person: ArrayLike<number>;
-  /** Skin, hair and faces, without clothes. */
-  readonly living: ArrayLike<number>;
-}
-
 /** Subject alpha, face masks and face boxes found by the app's own worker finders. */
 export interface PhotoFindings {
   readonly subject?: { readonly width: number; readonly height: number; readonly alpha: ArrayLike<number> } | null;
@@ -47,7 +39,6 @@ export interface CalmMap {
   readonly taken: Float64Array | null;
   /** Null until the app has looked for people or faces. */
   readonly people: Float64Array | null;
-  readonly living: Float64Array | null;
   readonly faces: Float64Array | null;
   /** True when the photo has a see-through ground (a cut-out). */
   readonly isCutout: boolean;
@@ -169,7 +160,7 @@ function opacityOf(picture: PhotoPixels, columns: number, rows: number): { reado
 
 /**
  * Reads a small picture of the photo. `taken` are words and shapes already on it, which count as things to keep clear of.
- * Who and what is on the photo comes next, from {@link withFindings} or {@link withPeople}.
+ * Who and what is on the photo comes next, from {@link withFindings}.
  */
 export function readCalmMap(picture: PhotoPixels, { height, width }: { readonly width: number; readonly height: number }, taken: readonly PhotoBox[] = []): CalmMap {
   const scale = GRID / Math.max(picture.width, picture.height);
@@ -200,7 +191,7 @@ export function readCalmMap(picture: PhotoPixels, { height, width }: { readonly 
   return {
     width, height, picture, columns, rows, isCutout,
     closed: sumsOf(closed, columns, rows), things: sumsOf(things, columns, rows), busy: sumsOf(edges, columns, rows),
-    taken: takenCells ? sumsOf(takenCells, columns, rows) : null, people: null, living: null, faces: null,
+    taken: takenCells ? sumsOf(takenCells, columns, rows) : null, people: null, faces: null,
   };
 }
 
@@ -246,19 +237,6 @@ export function withFindings(map: CalmMap, { faceMask, faces, person, subject }:
   return { ...map, things: thingsSums, faces: faceSums, people: peopleSums };
 }
 
-/** The same map once the app has looked for people. */
-export function withPeople(map: CalmMap, { living, person, side }: PeoplePlanes): CalmMap {
-  const onGrid = (plane: ArrayLike<number>) => {
-    const cells = new Float32Array(map.columns * map.rows);
-    for (let y = 0; y < map.rows; y += 1) for (let x = 0; x < map.columns; x += 1) {
-      const sure = plane[Math.floor((y + 0.5) * side / map.rows) * side + Math.floor((x + 0.5) * side / map.columns)]!;
-      cells[y * map.columns + x] = sure >= SOMEBODY ? 1 : 0;
-    }
-    return sumsOf(cells, map.columns, map.rows);
-  };
-  return { ...map, people: onGrid(person), living: onGrid(living) };
-}
-
 function cellsUnder(map: Pick<CalmMap, 'columns' | 'height' | 'rows' | 'width'>, box: PhotoBox, air: number) {
   const across = map.columns / map.width, down = map.rows / map.height;
   const left = Math.max(0, Math.min(map.columns - 1, Math.floor((box.x - air) * across)));
@@ -276,23 +254,17 @@ export interface Letters { readonly lines: readonly PhotoBox[]; readonly isSmall
 /** Room round the letters that counts as theirs, as a share of the photo's short side; more of it where somebody is near. */
 const AIR = 0.014, AIR_TO_PEOPLE = 0.045, AIR_TO_FACES = 0.055;
 
-/** How much these letters touch a face or somebody's skin/hair, 0 when clear. */
+/** How much these letters touch a face, 0 when clear. */
 export function faceOverlap(map: CalmMap, letters: readonly Letters[]): number {
-  if (!map.faces && !map.living) return 0;
+  if (!map.faces) return 0;
   const short = Math.min(map.width, map.height);
   let worst = 0;
   for (const { lines } of letters) for (const line of lines) {
     const stretches = Math.max(1, Math.min(20, Math.round(line.w / Math.max(line.h, short * 0.08))));
     for (let index = 0; index < stretches; index += 1) {
       const stretch = { ...line, x: line.x + line.w * index / stretches, w: line.w / stretches };
-      if (map.faces) {
-        const { bottom, left, right, top } = cellsUnder(map, stretch, short * AIR_TO_FACES);
-        worst = Math.max(worst, meanOver(map.faces, map.columns, left, top, right, bottom));
-      }
-      if (map.living) {
-        const { bottom, left, right, top } = cellsUnder(map, stretch, short * AIR_TO_PEOPLE);
-        worst = Math.max(worst, meanOver(map.living, map.columns, left, top, right, bottom));
-      }
+      const { bottom, left, right, top } = cellsUnder(map, stretch, short * AIR_TO_FACES);
+      worst = Math.max(worst, meanOver(map.faces, map.columns, left, top, right, bottom));
     }
   }
   return worst;
@@ -342,7 +314,6 @@ export function groundCost(map: CalmMap, letters: readonly Letters[]): number {
         Math.sqrt(here(map.things)) * 2.1
           + Math.sqrt(here(map.taken)) * 3.2
           + Math.sqrt(near(map.people)) * 1.4
-          + Math.sqrt(near(map.living)) * 2.8
           + Math.sqrt(nearFace(map.faces)) * 4.5,
       );
     }

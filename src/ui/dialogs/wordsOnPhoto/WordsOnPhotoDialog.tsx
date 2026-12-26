@@ -61,7 +61,7 @@ interface Draft {
   readonly moved: WordsPlace | null;
 }
 
-const AS_ARRANGED = { weight: 'light', color: null, standOn: 'light', size: 100, moved: null } as const;
+const AS_ARRANGED = { weight: 'light', color: null, standOn: 'dark', size: 100, moved: null } as const;
 const EMPTY: Draft = { copy: { title: '', second: '', small: '' }, arrangement: WORDS_ARRANGEMENTS[0]!, ...AS_ARRANGED };
 
 /** The words of the last visit, as long as the photo does not carry them: a window closed by mistake loses nothing, and after an Undo it goes on from there. */
@@ -187,7 +187,7 @@ function WordsSheet({ document, onOpenChange, open }: { readonly document: Docum
   return (
     <>
       {open && set ? (
-        <WordsOnCanvas cutoutGround={standOn} isKeyed={isKeyed} isSample={!isTyped} onDragEnd={commitMove} onMove={moveTo} onPress={() => moveRef.current?.focus()} photo={document} words={set} />
+        <WordsOnCanvas isKeyed={isKeyed} isSample={!isTyped} onDragEnd={commitMove} onMove={moveTo} onPress={() => moveRef.current?.focus()} photo={document} words={set} />
       ) : null}
       <Dialog
         dismissable={false}

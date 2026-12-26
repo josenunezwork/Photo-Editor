@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import type { SetWords, WordsPlace } from '@/lib/text/wordsOnPhoto/setWords';
-import type { CutoutGround } from '@/lib/text/wordsOnPhoto/wordsInk';
 import { useEditorStore } from '@/state/editorStore';
 import { addCanvasKeyListener } from '@/ui/canvas/canvasKeyListener';
 import { isOverCanvas, isPhotoSheetBackdrop, photoPointAt } from '@/ui/dialogs/photoSheet';
@@ -15,7 +14,6 @@ const FRAME_ROOM = 12;
 interface WordsOnCanvasProps {
   readonly words: SetWords;
   readonly photo: { readonly width: number; readonly height: number };
-  readonly cutoutGround: CutoutGround;
   /** Nobody typed them: they show where words will stand. */
   readonly isSample: boolean;
   /** The arrow keys are moving them. */
@@ -30,7 +28,7 @@ interface WordsOnCanvasProps {
  * while they move. The clear layer behind the window covers the photo, so the presses are taken from that.
  */
 export function WordsOnCanvas(props: WordsOnCanvasProps) {
-  const { cutoutGround, isKeyed, isSample, words: { box, isSeeThrough, parts } } = props;
+  const { isKeyed, isSample, words: { box, parts } } = props;
   const { panX, panY, zoom } = useEditorStore((state) => state.viewport);
   const [isTouched, setIsTouched] = useState(false);
   const live = useRef(props);
@@ -106,15 +104,6 @@ export function WordsOnCanvas(props: WordsOnCanvasProps) {
   if (!workspace) return null;
   return createPortal(
     <div aria-hidden="true" className="pointer-events-none absolute left-0 top-0 z-10" data-words-on-photo="" style={{ transform: `translate(${panX}px, ${panY}px)` }}>
-      {isSeeThrough && cutoutGround === 'light' ? (
-        <div
-          className="absolute rounded-mark"
-          style={{
-            background: 'color-mix(in srgb, var(--brush-ground-light) 88%, transparent)',
-            height: box.h * zoom + 16, left: box.x * zoom - 10, top: box.y * zoom - 8, width: box.w * zoom + 20,
-          }}
-        />
-      ) : null}
       <div style={{ opacity: isSample ? 0.65 : 1 }}><WordsDrawing parts={parts} scale={zoom} /></div>
       {isTouched || isKeyed ? (
         <div

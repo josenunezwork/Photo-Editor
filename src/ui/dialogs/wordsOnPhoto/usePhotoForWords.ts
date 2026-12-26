@@ -19,8 +19,6 @@ import { pictureMainColors } from '@/ui/canvas/hooks/documentColors';
 
 /** Large enough to see where a photo is calm, and small enough to be read at once. */
 const SAMPLE_EDGE = 768;
-/** The words wait this long for the look for people. When it takes longer they come without it, and move if somebody is under them. */
-const PATIENCE_MS = 2500;
 /** Minimum selfie body-matte coverage before running the tiled face-finder fallback for small/distant people. */
 const DISTANT_PERSON_MATTE_MIN = 0.03;
 
@@ -79,7 +77,6 @@ export function usePhotoForWords(document: Document, open: boolean): { readonly 
     if (!open) return undefined;
     const controller = new AbortController();
     const { signal } = controller;
-    let patience = 0;
     const read = async () => {
       const photo = await useEditorStore.getState().resourceBridge?.captureCompositeSampleAsync?.(SAMPLE_EDGE, signal).catch(() => null) ?? null;
       if (signal.aborted) return;
@@ -90,20 +87,15 @@ export function usePhotoForWords(document: Document, open: boolean): { readonly 
       const taken = document.layers.filter((layer) => (layer.text || layer.vector) && layerHasVisibleAncestry(document, layer)).map(layerContentBounds);
       const calm = readCalmMap(photo, document, taken);
       const show = (findings: PhotoFindings | null) => { if (!signal.aborted) setReading({ calm: findings ? withFindings(calm, findings) : calm, inks }); };
-      if (calm.isCutout) {
-        // Cut-outs already know their opaque pixels; show immediately and only refine if a face or person is found.
-        show(null);
-        const findings = await findSubjectAndFaces(photo, document, signal).catch(() => null);
-        if (findings && (findings.faceMask || (findings.faces && findings.faces.length > 0) || findings.person)) show(findings);
-        return;
-      }
-      patience = window.setTimeout(() => show(null), PATIENCE_MS);
+      // Show words immediately from the calm map so there is no blank wait, then refine once when subject/face findings arrive.
+      show(null);
       const findings = await findSubjectAndFaces(photo, document, signal).catch(() => null);
-      window.clearTimeout(patience);
-      show(findings);
+      if (findings && (findings.faceMask || (findings.faces && findings.faces.length > 0) || findings.person || (!calm.isCutout && findings.subject))) {
+        show(findings);
+      }
     };
     void read();
-    return () => { controller.abort(); window.clearTimeout(patience); };
+    return () => { controller.abort(); };
   }, [document, open]);
   return { reading, sample };
 }

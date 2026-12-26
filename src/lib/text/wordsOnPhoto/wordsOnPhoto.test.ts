@@ -6,7 +6,7 @@ import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 
 import { WORDS_ARRANGEMENTS, type WordsArrangement } from './arrangements';
-import { faceOverlap, readCalmMap, withFindings, withPeople } from './calmMap';
+import { faceOverlap, readCalmMap, withFindings } from './calmMap';
 import { makeWordsOnPhotoGroup } from './makeWordsOnPhotoGroup';
 import { findWordsPlace, reanchorPlace, setWords, type WordsOnPhoto } from './setWords';
 import { inkForWords } from './wordsInk';
@@ -59,7 +59,10 @@ describe('words on a photo', () => {
   it('stays off somebody in the middle of the photo', () => {
     const side = 100;
     const somebody = Uint8Array.from({ length: side * side }, (_, at) => (at % side >= 38 && at % side < 62 && at >= side * 30 ? 255 : 0));
-    const words = onPhoto('Morning Light', withPeople(plain(90), { side, person: somebody, living: somebody }));
+    const words = onPhoto('Morning Light', withFindings(plain(90), {
+      person: { width: side, height: side, alpha: somebody },
+      faceMask: { width: side, height: side, alpha: somebody },
+    }));
     for (const arrangement of WORDS_ARRANGEMENTS) for (const { box } of setAt(arrangement, words).parts) {
       const isOver = box.x < PHOTO.width * 0.62 && box.x + box.w > PHOTO.width * 0.38 && box.y + box.h > PHOTO.height * 0.3;
       expect(isOver, arrangement.id).toBe(false);
