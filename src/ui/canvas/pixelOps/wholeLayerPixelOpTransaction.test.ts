@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
+import { wholeLayerPixelOpReadbackMatches } from './wholeLayerPixelOpReadback';
 import {
   commitWholeLayerPixelOpTransaction,
   WholeLayerPixelOpIntegrityError,
   wholeLayerPixelOpPublicationIsExact,
-  wholeLayerPixelOpReadbackMatches,
 } from './wholeLayerPixelOpTransaction';
 
 const original = { width: 1, height: 1, data: Uint8Array.from([19, 23, 29, 31]) };

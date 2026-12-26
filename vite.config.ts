@@ -1127,9 +1127,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/canvas/pixelOps/selectionRegionFill.ts',
     'src/ui/canvas/pixelOps/spatialContentAwareFillCommit.ts',
     'src/ui/canvas/pixelOps/spatialOpaqueCover.ts',
-    'src/ui/canvas/pixelOps/wholeLayerFilterUploadPlan.ts',
-    'src/ui/canvas/pixelOps/wholeLayerPixelOpRun.ts',
-    'src/ui/canvas/pixelOps/wholeLayerReadbackStaging.ts',
   ] as const).map((path) => ({ chunk: 'canvas-edit-runs' as const, match: 'exact' as const, path })),
   { chunk: 'crop-controls', match: 'exact', path: 'src/ui/canvas/overlay/CropActionStrip.tsx' },
   { chunk: 'text-format', match: 'exact', path: 'src/ui/panels/text-format-lazy/SelectedTextFormatEditor.tsx' },
@@ -1528,10 +1525,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The list names every module by its exact path rather than using a
   // `src/lib/pixelOps/` sub-prefix, for the reason the Creative Studio comment
   // gives: the directory also holds `exposureFusion`, `focusStack`,
-  // `imagePyramid` (Layer > Merge, reached from CanvasView's own
-  // `await import()` — not through the registry, so NOT first-use-equivalent
-  // and NOT moved), `lutCube` and `pixelProvenance` (pinned to their own roots
-  // above), and `lut3d`. A prefix rule would take those with it.
+  // `imagePyramid`, `lutCube` and `pixelProvenance` (pinned to chunks of their
+  // own above), and `lut3d`. A prefix rule would take those with it.
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/anisotropic.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/bilateral.ts' },

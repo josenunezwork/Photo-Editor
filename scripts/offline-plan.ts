@@ -50,8 +50,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'worker-lazy/wandSelect.worker.js': install('the Magic Wand'),
   'worker-lazy/maskSelection.worker.js': install('the selection outline'),
   'worker-lazy/livewire.worker.js': install('Intelligent Scissors'),
-  'worker-lazy/wholeLayerFilter.worker.js': install('the filters'),
-  'worker-lazy/filters.wasm': install('the filters'),
+  'worker-lazy/filters.wasm': install('resizing a photo for export'),
   'export-dialog-lazy/*': install('the Export dialog'),
   'image-codecs-lazy/*': install('opening and exporting PNG, JPEG and WebP'),
   'project-photo-conflict-lazy/*': install('saving a project photo that changed elsewhere'),
@@ -62,7 +61,6 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'native-selection-lazy/*': install('the selection tools'),
   'gpu-paint-lazy/*': install('the brush'),
   'text-format-lazy/*': install('the Text tool'),
-  'photo-action-preview-lazy/*': install('previews in the photo-action dialogs'),
 
   // Larger everyday tools, fetched once the app is idle.
   'agent-lazy/*': background('Ask'),
@@ -84,7 +82,10 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'photoshop-lazy/*': background('opening Photoshop files'),
   'photoshop-vendor-lazy/*': background('opening Photoshop files'),
   'lut-lazy/*': background('loading a .cube colour lookup'),
-  'whole-layer-filters-lazy/*': background('the CPU filters'),
+  // The filters that rewrite a layer's pixels. Adjustments, blurs and everything else drawn by the graphics card is installed.
+  'photo-action-preview-lazy/*': background('the filters’ windows and their live preview'),
+  'worker-lazy/wholeLayerFilter.worker.js': background('the filters'),
+  'whole-layer-filters-lazy/*': background('the filters'),
   'content-aware-scale-lazy/*': background('Content-Aware Scale'),
   'selection-refinement-lazy/*': background('the selection refinement panel, Quick Selection and Transform Selection'),
   'shape-selection-lazy/*': background('shape selection'),
@@ -109,7 +110,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'clear-history-lazy/*': background('clearing History'),
   'history-return-lazy/*': background('returning to an earlier History state'),
   'history-recorder-lazy/*': background('recorded edits'),
-  'menu-rare-lazy/*': background('Search Commands, the automation API for scripts, opening TIFF photos and OpenRaster files, opening part of a document that is too large, badges and the words in them, the pictures of type styles, Layered Export, saved selections, Color Range, Match Color, replacing a background, Exposure Fusion and Focus Stack, the Scopes panel, the New Guide, Rotate Image, Trim, Text Layer and Duplicate Layer dialogs, the sample project’s pictures, approved masks in Ask, the keyboard shortcuts list, tool hints, the status bar’s gestures and photo facts, the list of fonts, the example pictures of adjustments, About, Preferences, the editor handoff, annotations, Two Up, icons only background screens draw, preparing shaders before their first use, and the photo measurements, export reads and messages that several Look and Ask screens share'),
+  'menu-rare-lazy/*': background('Search Commands, the automation API for scripts, opening TIFF photos and OpenRaster files, opening part of a document that is too large, badges and the words in them, the pictures of type styles, Layered Export, saved selections, Color Range, Match Color, replacing a background, Exposure Fusion and Focus Stack, All Filters, running a filter that rewrites a layer’s pixels, the Scopes panel, the New Guide, Rotate Image, Trim, Text Layer and Duplicate Layer dialogs, the sample project’s pictures, approved masks in Ask, the keyboard shortcuts list, tool hints, the status bar’s gestures and photo facts, the list of fonts, the example pictures of adjustments, About, Preferences, the editor handoff, annotations, Two Up, icons only background screens draw, preparing shaders before their first use, and the photo measurements, export reads and messages that several Look and Ask screens share'),
   'guide-workflow-lazy/*': background('guides'),
   'export-comparison-lazy/*': background('comparing export encodings'),
   'export-size-set-lazy/*': background('export size sets'),

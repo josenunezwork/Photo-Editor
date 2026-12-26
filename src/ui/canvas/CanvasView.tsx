@@ -6405,7 +6405,7 @@ export function CanvasView() {
           runModule = loadedRun;
           host ??= createWholeLayerFilterWorkerHost();
         } catch {
-          const reason = PIXEL_EDIT_FAILURE_COPY.couldNotStart;
+          const reason = PIXEL_EDIT_FAILURE_COPY.filterNotLoaded;
           showToast(reason, 'error');
           return canvasActionNoOp(reason, revisionBefore);
         }
