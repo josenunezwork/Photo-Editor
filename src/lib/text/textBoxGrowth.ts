@@ -20,6 +20,26 @@ export function textBoxGrownToWords(before: TextContent, after: TextContent, roo
   return needed > boxHeight ? { ...after, boxHeight: needed } : after;
 }
 
+/** Whether a box leaves lines out at its foot, or cuts through the letters of its last one. */
+function boxHidesWords(text: TextContent, boxHeight: number): boolean {
+  try {
+    const { editingLines, lines, maxLines } = measureTextEditingLayout(text);
+    return lines.length > maxLines || (editingLines[lines.length - 1]?.baseline ?? 0) > boxHeight;
+  } catch { return false; }
+}
+
+/**
+ * The same for finished words whose size, spacing, letters or box width changed: a box that showed all of them goes on
+ * doing so. It keeps its height when that is what changed, and when it hid some already and the letters got no larger.
+ */
+export function textBoxShowingWords(before: TextContent, after: TextContent, roomBelow: number): TextContent {
+  const { boxHeight, boxWidth, fontSize, overflow } = after;
+  if (overflow !== 'clip' || !boxWidth || !boxHeight || boxHeight !== before.boxHeight) return after;
+  if (fontSize <= before.fontSize && (!boxHidesWords(after, boxHeight) || boxHidesWords(before, boxHeight))) return after;
+  const height = Math.min(wordsHeightInBox(after) ?? 0, Math.floor(roomBelow - after.y));
+  return height > boxHeight ? { ...after, boxHeight: height } : after;
+}
+
 /** A paragraph narrower than this breaks its words. */
 const LEAST_EMS = 8;
 /** With this much of the photo beside them, large words that each fit there stay where they were begun. */

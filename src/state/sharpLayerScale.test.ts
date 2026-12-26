@@ -41,7 +41,7 @@ it('scales the path, its curves, its stroke and its dashes together', () => {
   });
 });
 
-it('leaves a shape to be stretched when it would be cut off, has a mask, or has an outline and is stretched one way', () => {
+it('leaves a shape to be stretched when it would be cut off or has a mask, and gives one pulled one way a line as wide all round', () => {
   expect(shapeAtScale(shape(), scaledFrom(shape(), 6))).toBeNull();
   expect(shapeAtScale(shape({ hasMask: true }), scaledFrom(shape({ hasMask: true }), 2))).toBeNull();
   const wide = mapBetweenFrames(
@@ -55,12 +55,23 @@ it('leaves a shape to be stretched when it would be cut off, has a mask, or has 
     const xs = path.subpaths[0]!.anchors.map(({ x }) => x);
     return [Math.min(...xs), Math.max(...xs)];
   };
-  expect(widened(bent(), true)).toBeUndefined();
+  // A drawing takes its line along by the middle of the two ways, and the line still ends where the wider box does.
+  const drawing = widened(bent(), true)!, [left, right] = reachOf(drawing);
+  expect(drawing.stroke.width).toBeCloseTo(4 * Math.SQRT2);
+  expect([left! - drawing.stroke.width / 2, right! + drawing.stroke.width / 2]).toEqual([expect.closeTo(76, 1), expect.closeTo(170, 1)]);
   // Without an outline to distort, the wider shape is drawn again rather than stretched.
   expect(reachOf(widened(bent(), false)!)).toEqual([80, 166]);
   // An ellipse is a frame: its line keeps its 4 pixels and ends where the wider box does.
   const frame = widened(shape(), true)!;
   expect([frame.stroke.width, ...reachOf(frame)]).toEqual([4, 78, 162]);
+  // So is a star, and a level line made longer is no thicker.
+  for (const [kind, box] of [['star', { x: 60, y: 50, w: 40, h: 30 }], ['line', { x: 60, y: 65, w: 40, h: 0 }]] as const) {
+    const layer = shape(), path = shapePathFromRect(kind, box, 5);
+    layer.vector!.shapes[0]!.path = path;
+    const before = reachOf(layer.vector!.shapes[0]!), next = widened(layer, true)!;
+    expect(next.stroke.width).toBe(4);
+    expect(reachOf(next)).toEqual([expect.closeTo(-40 + 2 * (before[0]! - 2) + 2, 5), expect.closeTo(-40 + 2 * (before[1]! + 2) - 2, 5)]);
+  }
 });
 
 it('draws a shape again when its size is typed, in one Undo step', () => {
