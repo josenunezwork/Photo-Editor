@@ -4,6 +4,7 @@ import { revealSavedFileAction } from '@/ui/canvas/hooks/projectSaveCopy';
 import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
+import { pressDialogActionFromChoice } from '@/ui/primitives/dialogChoiceEnter';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { AlertCircle, ChevronDown, Download, X } from 'lucide-react';
@@ -2050,6 +2051,7 @@ export function ExportDialog({
           data-export-form={simple ? 'simple' : 'full'}
           data-export-workspace="true"
           data-gimpshop-focus-layer="true"
+          onKeyDown={pressDialogActionFromChoice}
           onKeyDownCapture={closeTooltip.wake}
           onPointerMove={closeTooltip.wake}
           onCloseAutoFocus={(event) => {

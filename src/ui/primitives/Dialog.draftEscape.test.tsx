@@ -18,8 +18,10 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { Checkbox } from './Checkbox';
 import { Dialog } from './Dialog';
 import { DraftNumberInput } from './DraftNumberInput';
+import { Slider } from './Slider';
 import { TooltipProvider } from './Tooltip';
 
 // Radix's focus scope measures its surface; jsdom ships no ResizeObserver.
@@ -87,5 +89,140 @@ describe('Dialog escape and an active numeric draft', () => {
     await user.keyboard('{Escape}');
 
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+});
+
+describe('Dialog Enter submits from controls except multiline text', () => {
+  it('presses the main button from a slider, checkbox, and non-form number input, but not from a textarea', async () => {
+    const user = userEvent.setup();
+    const onApply = vi.fn();
+    const onCommit = vi.fn();
+    render(
+      <TooltipProvider>
+        <Dialog
+          footer={
+            <button data-dialog-form-submit="" onClick={onApply} type="button">
+              Apply
+            </button>
+          }
+          onOpenChange={() => undefined}
+          open
+          title="Settings"
+        >
+          <Slider label="Strength" max={100} min={0} value={50} valueText="50%" />
+          <Checkbox checked label="Keep edges" onChange={() => undefined} />
+          <DraftNumberInput label="Amount" max={100} min={0} onCommit={onCommit} value={20} />
+          <textarea aria-label="Notes" defaultValue="hello" />
+        </Dialog>
+      </TooltipProvider>,
+    );
+
+    const slider = screen.getByRole('slider', { name: 'Strength' });
+    slider.focus();
+    await user.keyboard('{Enter}');
+    expect(onApply).toHaveBeenCalledTimes(1);
+
+    const checkbox = screen.getByRole('checkbox', { name: 'Keep edges' });
+    checkbox.focus();
+    await user.keyboard('{Enter}');
+    expect(onApply).toHaveBeenCalledTimes(2);
+
+    const amount = screen.getByRole('spinbutton', { name: 'Amount' });
+    await user.click(amount);
+    fireEvent.change(amount, { target: { value: '42' } });
+    await user.keyboard('{Enter}');
+    expect(onCommit).toHaveBeenCalledWith(42);
+    expect(onApply).toHaveBeenCalledTimes(3);
+
+    const notes = screen.getByRole('textbox', { name: 'Notes' });
+    await user.click(notes);
+    await user.keyboard('{Enter}');
+    expect(onApply).toHaveBeenCalledTimes(3);
+  });
+
+  it('never triggers a destructive button, preserves button switches and search fields, and respects disabled visible submit buttons', async () => {
+    const user = userEvent.setup();
+    const onDelete = vi.fn();
+    const onToggle = vi.fn();
+    const onSubmit = vi.fn();
+    const { rerender } = render(
+      <TooltipProvider>
+        <Dialog
+          footer={
+            <button className="btn btn-solid btn-danger" onClick={onDelete} type="button">
+              Delete
+            </button>
+          }
+          onOpenChange={() => undefined}
+          open
+          title="Danger check"
+        >
+          <Checkbox checked label="Select item" onChange={() => undefined} />
+          <button aria-checked="false" onClick={onToggle} role="switch" type="button">
+            Cloud backup
+          </button>
+          <input aria-label="Filter items" type="search" />
+        </Dialog>
+      </TooltipProvider>,
+    );
+
+    screen.getByRole('checkbox', { name: 'Select item' }).focus();
+    await user.keyboard('{Enter}');
+    expect(onDelete).not.toHaveBeenCalled();
+
+    screen.getByRole('switch', { name: 'Cloud backup' }).focus();
+    await user.keyboard('{Enter}');
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(onDelete).not.toHaveBeenCalled();
+
+    screen.getByRole('searchbox', { name: 'Filter items' }).focus();
+    await user.keyboard('{Enter}');
+    expect(onDelete).not.toHaveBeenCalled();
+
+    rerender(
+      <TooltipProvider>
+        <Dialog
+          footer={
+            <button aria-disabled="true" data-dialog-form-submit="" form="f-disabled" onClick={(e) => e.preventDefault()} type="submit">
+              Apply
+            </button>
+          }
+          onOpenChange={() => undefined}
+          open
+          title="Disabled footer action"
+        >
+          <form id="f-disabled" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
+            <button aria-hidden="true" className="hidden" data-dialog-form-submit="" tabIndex={-1} type="submit" />
+            <Slider label="Threshold" max={100} min={0} value={25} valueText="25%" />
+          </form>
+        </Dialog>
+      </TooltipProvider>,
+    );
+
+    screen.getByRole('slider', { name: 'Threshold' }).focus();
+    await user.keyboard('{Enter}');
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    const onButtonSubmit = vi.fn();
+    const onNumberCommit = vi.fn();
+    rerender(
+      <TooltipProvider>
+        <Dialog onOpenChange={() => undefined} open title="Form with type=button submit">
+          <form onSubmit={(e) => e.preventDefault()}>
+            <DraftNumberInput label="Radius" max={100} min={0} onCommit={onNumberCommit} value={10} />
+            <button data-dialog-form-submit="" onClick={onButtonSubmit} type="button">
+              Apply
+            </button>
+          </form>
+        </Dialog>
+      </TooltipProvider>,
+    );
+
+    const radius = screen.getByRole('spinbutton', { name: 'Radius' });
+    await user.click(radius);
+    fireEvent.change(radius, { target: { value: '24' } });
+    await user.keyboard('{Enter}');
+    expect(onNumberCommit).toHaveBeenCalledWith(24);
+    expect(onButtonSubmit).toHaveBeenCalledTimes(1);
   });
 });

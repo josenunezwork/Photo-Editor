@@ -215,14 +215,28 @@ export function DraftNumberInput({ math = true, mixed = false, onClamp, onCommit
     const inModal = isInsideOpenModalLayer(field);
     if (event.key === 'Enter') {
       const entered = math ? (readEntry(field.value, value) ?? Number.NaN) : field.valueAsNumber;
-      if (!onEnterCommit && inModal && field.form?.querySelector('[data-dialog-form-submit]')) {
-        // Render the typed value before native submission reads the form.
+      const dialogSubmit = !onEnterCommit && inModal
+        ? (field.form?.querySelector<HTMLButtonElement>('[data-dialog-form-submit]')
+          ?? field.closest('[role="dialog"]')?.querySelector<HTMLButtonElement>('button[data-dialog-form-submit]'))
+        : null;
+      if (dialogSubmit) {
+        // Render the typed value before submission reads the dialog state.
         // An unfinished draft restores the field without applying the dialog.
-        if (!Number.isFinite(entered)) event.preventDefault();
+        const invalid = !Number.isFinite(entered);
         // A caller that explains clamping gets to show the size before it is
         // used: "20000 Enter" must not create a canvas at a size never on screen.
-        else if (onClamp && clampToFieldBounds(entered, rest.min, rest.max) !== entered) event.preventDefault();
+        const clamped = Boolean(onClamp && clampToFieldBounds(entered, rest.min, rest.max) !== entered);
+        if (invalid || clamped) event.preventDefault();
         flushSync(commitDraft);
+        // When the dialog's main button is outside this field's <form>, there is no <form>, or it is type="button",
+        // native form submission will not fire — press the main button directly unless held or disabled.
+        const nativeSubmit = Boolean(field.form && dialogSubmit.form === field.form && dialogSubmit.type === 'submit');
+        if (!nativeSubmit) {
+          event.preventDefault();
+          if (!invalid && !clamped && !dialogSubmit.disabled && dialogSubmit.getAttribute('aria-disabled') !== 'true') {
+            dialogSubmit.click();
+          }
+        }
         return;
       }
 

@@ -80,8 +80,8 @@ export function ProjectShopReadyDialog({ notify, onClose, project, refIds }: Pro
     setCancelling(true); run.current?.abort();
   };
 
-  return <Dialog open icon={ShopReady} title={COPY.title} subtitle={COPY.subtitle(start.project.name.trim(), total)} dismissable={outcome !== null} showCloseButton={outcome !== null}
-    onOpenChange={(open) => { if (!open && outcome) onClose(); }} surfaceWidthClass="w-[min(920px,calc(100vw-2rem))]"
+  return <Dialog open icon={ShopReady} title={COPY.title} subtitle={COPY.subtitle(start.project.name.trim(), total)} dismissable={outcome !== null} escapeDismissable showCloseButton={outcome !== null}
+    onOpenChange={(open) => { if (!open) { if (outcome) onClose(); else cancel(); } }} surfaceWidthClass="w-[min(920px,calc(100vw-2rem))]"
     footer={<div className="flex w-full items-center justify-between gap-4">
       {made.length ? <button type="button" className={GHOST_TOGGLE} aria-pressed={before} data-project-shop-ready-before="true"
         onClick={() => setBefore(!before)}>{COPY.before}</button> : <span />}

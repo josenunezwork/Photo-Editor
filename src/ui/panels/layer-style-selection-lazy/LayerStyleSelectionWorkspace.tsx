@@ -12,6 +12,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS, dialogSurfaceClass, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 import { CHOICE_CARD_LABEL } from '@/ui/primitives/choiceCard';
+import { pressDialogActionFromChoice } from '@/ui/primitives/dialogChoiceEnter';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, DialogIconTile, type DialogFact } from '@/ui/primitives/dialogParts';
 import { DialogPreviewStrip } from '@/ui/primitives/dialogChoiceParts';
@@ -139,6 +140,7 @@ export function LayerStyleSelectionWorkspace({ review, documentName, phase, mess
       <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
       <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(680px,calc(100vw-24px))]' })}
         data-gimpshop-focus-layer="true" data-layer-style-selection-dialog="true"
+        onKeyDown={pressDialogActionFromChoice}
         onKeyDownCapture={closeTooltip.wake}
         onPointerMove={closeTooltip.wake}
         ref={bindContent}
