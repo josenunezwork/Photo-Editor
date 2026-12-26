@@ -59,14 +59,58 @@ export const PHOTO_LAYOUTS: readonly PhotoLayout[] = [
   layout('nine-band', 'One across', 9, rows(4, 1, 4)),
   layout('nine-large', 'One and eight', 9, large('across', 2, rows(2, 2, 2, 2))),
   layout('nine-top', 'One over eight', 9, large('down', 1, rows(4, 4))),
+  layout('ten', 'Grid', 10, rows(5, 5)),
+  layout('ten-tall', 'Tall grid', 10, rows(2, 2, 2, 2, 2)),
+  layout('ten-mix', 'Mosaic', 10, rows(3, 4, 3)),
+  layout('ten-large', 'One large', 10, large('across', 2, rows(3, 3, 3))),
+  layout('eleven', 'Rows', 11, rows(4, 3, 4)),
+  layout('eleven-mix', 'Mosaic', 11, rows(3, 4, 4)),
+  layout('eleven-cols', 'Columns', 11, cols(3, 5, 3)),
+  layout('eleven-large', 'One large', 11, large('down', 2, rows(5, 5))),
+  layout('twelve', 'Grid', 12, rows(4, 4, 4)),
+  layout('twelve-tall', 'Tall grid', 12, rows(3, 3, 3, 3)),
+  layout('twelve-mix', 'Mosaic', 12, rows(3, 6, 3)),
+  layout('twelve-large', 'One large', 12, large('across', 2, rows(3, 4, 4))),
+  layout('thirteen', 'Rows', 13, rows(4, 5, 4)),
+  layout('thirteen-tall', 'Tall grid', 13, rows(3, 4, 3, 3)),
+  layout('thirteen-cols', 'Columns', 13, cols(4, 5, 4)),
+  layout('thirteen-large', 'One large', 13, large('down', 2, rows(4, 4, 4))),
+  layout('fourteen', 'Rows', 14, rows(5, 4, 5)),
+  layout('fourteen-tall', 'Tall grid', 14, rows(4, 3, 3, 4)),
+  layout('fourteen-mix', 'Mosaic', 14, rows(4, 5, 5)),
+  layout('fourteen-large', 'One large', 14, large('across', 2, rows(4, 5, 4))),
+  layout('fifteen', 'Grid', 15, rows(5, 5, 5)),
+  layout('fifteen-tall', 'Tall grid', 15, rows(3, 3, 3, 3, 3)),
+  layout('fifteen-mix', 'Mosaic', 15, rows(4, 7, 4)),
+  layout('fifteen-large', 'One large', 15, large('down', 2, rows(4, 5, 5))),
+  layout('sixteen', 'Grid', 16, rows(4, 4, 4, 4)),
+  layout('sixteen-mix', 'Mosaic', 16, rows(5, 6, 5)),
+  layout('sixteen-band', 'Rows', 16, rows(3, 5, 5, 3)),
+  layout('sixteen-large', 'One large', 16, large('across', 2, rows(5, 5, 5))),
+  layout('seventeen', 'Rows', 17, rows(4, 5, 4, 4)),
+  layout('seventeen-mix', 'Mosaic', 17, rows(5, 7, 5)),
+  layout('seventeen-cols', 'Columns', 17, cols(4, 5, 4, 4)),
+  layout('seventeen-large', 'One large', 17, large('down', 2, rows(4, 4, 4, 4))),
+  layout('eighteen', 'Grid', 18, rows(6, 6, 6)),
+  layout('eighteen-tall', 'Tall grid', 18, rows(3, 3, 3, 3, 3, 3)),
+  layout('eighteen-mix', 'Mosaic', 18, rows(4, 5, 5, 4)),
+  layout('eighteen-large', 'One large', 18, large('across', 2, rows(4, 5, 4, 4))),
+  layout('nineteen', 'Rows', 19, rows(5, 4, 5, 5)),
+  layout('nineteen-mix', 'Mosaic', 19, rows(4, 5, 5, 5)),
+  layout('nineteen-cols', 'Columns', 19, cols(5, 4, 5, 5)),
+  layout('nineteen-large', 'One large', 19, large('down', 2, rows(6, 6, 6))),
+  layout('twenty', 'Grid', 20, rows(5, 5, 5, 5)),
+  layout('twenty-tall', 'Tall grid', 20, rows(4, 4, 4, 4, 4)),
+  layout('twenty-mix', 'Mosaic', 20, rows(4, 6, 6, 4)),
+  layout('twenty-large', 'One large', 20, large('across', 2, rows(5, 5, 5, 4))),
 ];
 /** The fewest and the most photos a layout holds. */
 export const LAYOUT_LEAST = 2;
-export const LAYOUT_MOST = 9;
+export const LAYOUT_MOST = 20;
 
 export const photoLayout = (id: PhotoLayoutId): PhotoLayout => PHOTO_LAYOUTS.find((entry) => entry.id === id) ?? PHOTO_LAYOUTS[0]!;
 export const layoutPhotoCount = (id: PhotoLayoutId): number => photoLayout(id).count;
-/** How many frames a layout for these many photos has: one or none ask for two, more than nine leave the rest out. */
+/** How many frames a layout for these many photos has: one or none ask for two, more than twenty leave the rest out. */
 export const layoutFrameCount = (photos: number): number => Math.min(LAYOUT_MOST, Math.max(LAYOUT_LEAST, photos));
 /** The layouts that hold exactly this many photos. */
 export const layoutsForCount = (count: number): readonly PhotoLayout[] => PHOTO_LAYOUTS.filter((entry) => entry.count === count);

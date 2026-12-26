@@ -7478,7 +7478,7 @@ export function CanvasView() {
   }, [compositorRef, deferHeavyWork, projectSaveReady, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
   const otherPhotoPorts = { isChangingTab: () => tabTransitionRef.current, readRenderer: () => compositorRef.current, refreshTabBytes: refreshPagedTabBytes };
   const { fileDrag, frameDropEvents, framesUnderDrag, openFrameAt, photoLayouts } = usePhotoFrames({
-    compositorRef, containerRef, createNewDocument: createNewDocumentInTab, handleCanvasDrop, otherPhotoPorts, placeFilePicker, placeFiles,
+    compositorRef, containerRef, createNewDocument: createNewDocumentInTab, dirtyRef, handleCanvasDrop, otherPhotoPorts, placeFilePicker, placeFiles,
   });
   useLaunchedFiles(openFileByMode, openFileList, showToast);
   const documentTabSummaries = documentTabs.map(toDocumentTabSummary);

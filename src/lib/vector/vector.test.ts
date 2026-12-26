@@ -619,6 +619,21 @@ describe('renderVectorToPixels without a DOM', () => {
     expect(renderVectorToPixels({ shapes: [] }, 0, -5)).toHaveLength(4);
     expect(renderVectorToPixels({ shapes: [] }, Number.NaN, 3)).toHaveLength(3 * 4);
   });
+
+  it('uses the solid-rect fast path only for a true covering rectangle, not a bowtie or duplicate corners', () => {
+    const solidRect = renderVectorToPixels(shapeContent(shapePathFromRect('rect', { x: 0, y: 0, w: 4, h: 4 })), 4, 4);
+    expect(solidRect[3]).toBe(255);
+
+    const bowtie = shapeContent({
+      subpaths: [{ closed: true, anchors: [{ x: 0, y: 0 }, { x: 4, y: 4 }, { x: 4, y: 0 }, { x: 0, y: 4 }] }],
+    });
+    expect(renderVectorToPixels(bowtie, 4, 4).every((value) => value === 0)).toBe(true);
+
+    const duplicate = shapeContent({
+      subpaths: [{ closed: true, anchors: [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 4, y: 4 }, { x: 4, y: 4 }] }],
+    });
+    expect(renderVectorToPixels(duplicate, 4, 4).every((value) => value === 0)).toBe(true);
+  });
 });
 
 describe('renderVectorToPixels coverage bounds', () => {

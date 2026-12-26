@@ -323,9 +323,11 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-model-offer': ['src/ui/projects/away/ObjectModelAskLine.tsx'],
   'menu-rare-approved-mask': ['src/ui/canvas/pixelOps/spatialRegionalGaussianBlur.ts'],
   'menu-rare-photo-layout': [
+    'src/lib/image/collagePhotoSize.ts',
     'src/lib/layer/photoLayouts.ts',
+    'src/ui/canvas/collageLoad.ts',
+    'src/ui/canvas/collagePhotoUpgrade.ts',
     'src/ui/dialogs/PhotoLayoutDialog.tsx',
-    'src/ui/dialogs/collagePhotoFit.ts',
     'src/ui/dialogs/collageShapes.ts',
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],
