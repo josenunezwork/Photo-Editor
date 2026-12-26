@@ -5,6 +5,7 @@ import type { Point } from '@/model/types';
 import type { ScratchCover } from '@/tools/paint/healScratch';
 import { findFold } from '@/tools/paint/healShade';
 
+import { faintEnd } from './faintEnd';
 import { lengthOf, type FoundLine } from './findLines';
 import { cutOut, layPatches, patchesWhereChanged, type Patch } from './patches';
 import type { RestoreImage } from './restoreTypes';
@@ -34,7 +35,9 @@ export function mendLines(photo: RestoreImage, lines: readonly FoundLine[], nati
     // The brush takes in what lies beside the line as well: right for the dark rim of a scratch, wrong for a thing in the photo.
     const fold = found && (found.evened ?? hasRim(before, points, own, areaOf(found.line) / lengthOf(points) / 2)) ? found : null;
     const ground = fold?.evened ? { ...before, data: flatAtEnds(before, fold.evened.data, points, radius, ({ x: u, y: v }) => Math.min(x + u, y + v, photo.width - x - u, photo.height - y - v) > radius) } : before;
-    const after = fillAlong(ground, fold ? withEdge(fold.line, rect) : coverAlong(points, own, rect.width, rect.height), points, native);
+    const mended = fillAlong(ground, fold ? withEdge(fold.line, rect) : coverAlong(points, own, rect.width, rect.height), points, native);
+    const after = [points, points.slice().reverse()].map((way) => faintEnd(before, way, radius)).filter((end) => end.length)
+      .reduce((picture, end) => fillAlong(picture, coverAlong(end, own, rect.width, rect.height), end, native), mended);
     const patches = patchesWhereChanged(before, after, x, y);
     layPatches(photo, patches);
     onProgress?.((index + 1) / lines.length);
