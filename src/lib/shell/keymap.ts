@@ -129,6 +129,15 @@ interface KeymapDialogs {
   pasteAdjustments?: () => void;
 }
 
+/** Enters or leaves Quick Mask, switching to the Brush when entering from a non-paint tool. */
+export function toggleQuickMaskWithBrush(
+  state: Pick<ReturnType<typeof useEditorStore.getState>, 'activeTool' | 'setActiveTool' | 'toggleQuickMask'>,
+): void {
+  if (state.toggleQuickMask() === 'entered' && !toolHasFamily(state.activeTool, 'basic-paint')) {
+    state.setActiveTool('brush');
+  }
+}
+
 export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: KeymapDialogs): void {
   // On its own: the listeners below are replaced when their callbacks change, which may be in the middle of a drag.
   useEffect(listenForHeldCommandMove, []);
@@ -856,7 +865,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (hasDocument && admitEdit()) {
-          store.toggleQuickMask();
+          toggleQuickMaskWithBrush(store);
         }
 
         event.preventDefault();

@@ -1,18 +1,17 @@
 import type { Document } from '@/model/Document';
 import { EMPTY_SAVED_SELECTIONS, MAX_SAVED_SELECTIONS_PER_DOCUMENT, normalizeSavedSelectionName,
-  savedSelectionSummary, type SavedSelection } from '@/model/SavedSelection';
+  type SavedSelection } from '@/model/SavedSelection';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
-import { savedSelectionCommandLabel } from '@/lib/selection/savedSelectionCopy';
+import { savedSelectionCommandLabel, savedSelectionSizeLine } from '@/lib/selection/savedSelectionCopy';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { HistoryState } from '@/state/history';
 import { savedSelectionRequestIsCurrent, type SavedSelectionDialogRequest } from '@/state/slices/selectionSlices';
 import type { SavedSelectionHold } from '@/ui/dialogs/savedSelectionReturn';
-import { managementRowLabel } from './savedSelectionManagementCopy';
 
 export type ManagementState = ReturnType<typeof useEditorStore.getState>;
-export interface ManagementRow { id: string; name: string; slot: number; label: string }
+export interface ManagementRow { id: string; name: string; summary: string }
 export interface ManagementView {
   decision: object;
   rows: ManagementRow[];
@@ -88,8 +87,8 @@ export function exactManagementClaim(claim: ManagementClaim, state: ManagementSt
     && state.history === claim.history.deref() && state.history.undoStack.length === claim.undoCount && state.history.redoStack.length === claim.redoCount;
 }
 export function managementRows(request: SavedSelectionDialogRequest): ManagementRow[] {
-  return (request.entries.deref() ?? EMPTY_SAVED_SELECTIONS).slice(0, MAX_SAVED_SELECTIONS_PER_DOCUMENT).map((entry, index) => ({
-    id: entry.id, name: entry.name, slot: index + 1, label: managementRowLabel(index + 1, entry.name, savedSelectionSummary(entry)),
+  return (request.entries.deref() ?? EMPTY_SAVED_SELECTIONS).slice(0, MAX_SAVED_SELECTIONS_PER_DOCUMENT).map((entry) => ({
+    id: entry.id, name: entry.name, summary: savedSelectionSizeLine(entry.bounds, entry.feather),
   }));
 }
 export function managementNameProblem(name: string, rows: readonly ManagementRow[], selectedId: string): 'empty-name' | 'name-collision' | null {
