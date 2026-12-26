@@ -512,8 +512,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   turnCanvas?: (degrees: number) => void;
   /** Grows the canvas to hold all of every visible layer. */
   revealAll?: () => void;
-  /** `dpi` sets the print resolution too, and alone when the size is the photo's own. */
-  scaleImage: (request: SizeRequest & { dpi?: number; sampling?: 'nearest' }) => void;
+  /** `dpi` sets the print resolution too, and alone when the size is the photo's own. `detail` is Image Size's Detail, 0 (natural) to 1 (crisp). */
+  scaleImage: (request: SizeRequest & { dpi?: number; sampling?: 'nearest'; detail?: number }) => void;
   contentAwareScale: (request: SizeRequest) => void;
   contentAwareFill: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;
   smoothFill: (options?: CanvasMutationOptions) => Promise<CanvasActionOutcome>;

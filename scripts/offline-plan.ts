@@ -111,6 +111,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   // Its two methods' code is `menu-rare-photographic-merge`. Merge Down, Merge Layers, Stamp and Flatten need none of this.
   'layer-photographic-merge-lazy/*': background('Exposure Fusion and Focus Stack'),
   'worker-lazy/multiLayerMerge.worker.js': background('Exposure Fusion and Focus Stack'),
+  'worker-lazy/detailUpscale.worker.js': background('Image Size Detail'),
   'clear-history-lazy/*': background('clearing History'),
   'history-return-lazy/*': background('returning to an earlier History state'),
   'history-recorder-lazy/*': background('recorded edits'),
