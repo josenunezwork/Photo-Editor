@@ -39,6 +39,7 @@ import { commandPublishedForWitness, hasLiveRasterGesture, normalizeLayerOperati
 import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
+import { uploadMergedPixels } from '@/ui/canvas/keptPixelBounds';
 import type { MultiLayerMergeWorkerHost } from '@/ui/canvas/pixelOps/multiLayerMergeWorkerHost';
 import { countAsWork } from './saveAfterWork';
 
@@ -365,14 +366,14 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           height: currentDocument.height,
           aiMade: aiMadeIn(currentDocument),
         });
-        compositor.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data);
+        uploadMergedPixels(compositor, layer.id, pixels);
         const after = replaceLayers({ ...currentDocument, selection: null }, [layer], layer.id);
 
         const witness = commitCompletedDocumentResourceCommand(
           'Flatten image',
           currentDocument,
           after,
-          () => compositorRef.current?.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
+          () => { if (compositorRef.current) uploadMergedPixels(compositorRef.current, layer.id, pixels); },
           () => undoUploadedLayerResource(compositorRef.current, layer.id),
           undefined,
           pixels.data.byteLength,
@@ -417,7 +418,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           height: currentDocument.height,
           aiMade: aiMadeIn(currentDocument),
         });
-        compositor.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data);
+        uploadMergedPixels(compositor, layer.id, pixels);
 
         const afterLayers = [...currentDocument.layers];
         afterLayers.splice(summary.insertIndex, 0, layer);
@@ -427,7 +428,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           'Stamp visible',
           currentDocument,
           after,
-          () => compositorRef.current?.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
+          () => { if (compositorRef.current) uploadMergedPixels(compositorRef.current, layer.id, pixels); },
           () => undoUploadedLayerResource(compositorRef.current, layer.id),
           undefined,
           pixels.data.byteLength,
@@ -544,7 +545,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
               }
             : {}),
         });
-        compositor.uploadPixelsToLayer(mergedLayer.id, pixels.width, pixels.height, pixels.data);
+        uploadMergedPixels(compositor, mergedLayer.id, pixels);
 
         const afterLayers = currentDocument.layers.filter((_, index) => index !== lowerIndex && index !== activeIndex);
         afterLayers.splice(lowerIndex, 0, mergedLayer);
@@ -560,7 +561,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
           'Merge down',
           currentDocument,
           after,
-          () => compositorRef.current?.uploadPixelsToLayer(mergedLayer.id, pixels.width, pixels.height, pixels.data),
+          () => { if (compositorRef.current) uploadMergedPixels(compositorRef.current, mergedLayer.id, pixels); },
           () => undoUploadedLayerResource(compositorRef.current, mergedLayer.id),
           undefined,
           pixels.data.byteLength,
@@ -601,14 +602,14 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       (pixels) => {
         const layer = createRasterLayer({ ...plan.merged, ...(keep ? { name: plan.merged.name.replace(/ merged$/, '') + ' stamped' } : {}), width: currentDocument.width, height: currentDocument.height,
           aiMade: aiMadeIn(plan.readTarget) });
-        compositor.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data);
+        uploadMergedPixels(compositor, layer.id, pixels);
         const after = replaceLayers(currentDocument, keep ? layersWithStamp(currentDocument, roots, layer) : layersAfterMergeSet(currentDocument, plan, layer), layer.id);
         const looksDifferent = !keep && plan.mayLookDifferent && compositesDiffer(compositor, currentDocument, after);
         const witness = commitCompletedDocumentResourceCommand(
           label,
           currentDocument,
           after,
-          () => compositorRef.current?.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data),
+          () => { if (compositorRef.current) uploadMergedPixels(compositorRef.current, layer.id, pixels); },
           () => undoUploadedLayerResource(compositorRef.current, layer.id),
           undefined,
           pixels.data.byteLength,

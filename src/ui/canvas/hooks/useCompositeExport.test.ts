@@ -91,7 +91,7 @@ describe('useCompositeExport', () => {
         width: 2,
         height: 1,
         data: new Uint8Array([10, 20, 30, 100, 40, 50, 60, 128]),
-      }, { format: 'png', scale: 1 }, true);
+      }, { format: 'png', quickPng: true, scale: 1 }, true);
       expect(write).toHaveBeenCalledOnce();
       expect(held).toEqual([blob]);
       expect(useEditorStore.getState().document).toBe(document);
@@ -99,7 +99,7 @@ describe('useCompositeExport', () => {
 
       encode.mockClear();
       await result.current.copyCompositeToClipboard(0.5);
-      expect(encode.mock.calls[0]).toEqual([{ width: 2, height: 1, data: new Uint8Array([10, 20, 30, 100, 40, 50, 60, 128]) }, { format: 'png', scale: 0.5 }, true]);
+      expect(encode.mock.calls[0]).toEqual([{ width: 2, height: 1, data: new Uint8Array([10, 20, 30, 100, 40, 50, 60, 128]) }, { format: 'png', quickPng: true, scale: 0.5 }, true]);
       expect(lastCopiedRegion()).toBeNull();
 
       encode.mockClear();
@@ -110,7 +110,7 @@ describe('useCompositeExport', () => {
       encode.mockClear();
       useEditorStore.setState({ document: { ...document, selection: null } });
       await result.current.copyCompositeToClipboard();
-      expect(encode).toHaveBeenCalledExactlyOnceWith({ width: 3, height: 2, data: source }, { format: 'png', scale: 1 }, true);
+      expect(encode).toHaveBeenCalledExactlyOnceWith({ width: 3, height: 2, data: source }, { format: 'png', quickPng: true, scale: 1 }, true);
       expect(lastCopiedRegion()).toMatchObject({ x: 0, y: 0, w: 3, h: 2 });
     } finally {
       encode.mockRestore();

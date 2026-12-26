@@ -19,6 +19,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { fitViewport } from '@/state/slices/viewportSlice';
 
 import { captureDocumentCopy } from './duplicateDocument';
+import { PhotoDisplayRefusal } from './fileOpenRefusal';
 import { findTabShowingFile, rememberOpenedFileHandle } from './openFileTab';
 import { recordSavedRevertFile } from './savedRevertSource';
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
@@ -45,7 +46,7 @@ const handleOn = (disk: Disk, name = 'poster.gimpshop') => ({
   isSameEntry: async (other: { disk?: Disk }) => other.disk === disk,
 }) as unknown as FileSystemFileHandle;
 
-function editor() {
+function editor(ensureRendererReady?: DocumentLifecyclePorts['ensureRendererReady']) {
   const compositor = {
     caps: { maxTextureSize: 4096 }, clearLayer: vi.fn(), uploadImageToLayer: vi.fn(), disposeLayerResource: vi.fn(), invalidate: vi.fn(),
     getSourceRevision: () => 0, maskIsGone: () => false, readMaskPixelsSrgb: () => null,
@@ -59,7 +60,7 @@ function editor() {
   } as unknown as Compositor;
   const showToast = vi.fn();
   const ports = {
-    document: null,
+    document: null, ensureRendererReady,
     documentTabsRef: { get current() { return useDocumentTabsStore.getState().tabs; }, set current(next: DocumentTabSession[]) { useDocumentTabsStore.getState().publish(next); } },
     activeDocumentTabIdRef: {
       get current() { return useDocumentTabsStore.getState().activeTabId ?? 'source'; },
@@ -152,6 +153,17 @@ describe('the view of a project file opened from the Start screen', () => {
     useEditorStore.getState().setCanvasSize({ ...EDITOR_BOX, width: EDITOR_BOX.width - 200 });
     expect(useEditorStore.getState().viewport).toEqual({ ...chosen, panX: chosen.panX - 100 });
   });
+});
+
+it.each([true, false])('blames no file when the photo display does not start, and asks it once for several files (the canvas said why: %s)', async (told) => {
+  const start = vi.fn().mockRejectedValue(new PhotoDisplayRefusal('why', told));
+  const { result, showToast } = editor(start);
+  const disk = { bytes: await archive({ zoom: 1, panX: 0, panY: 0 }), lastModified: 1 };
+  await result.current.openFileByMode(read(disk, 'a.gimpshop'), 'open');
+  await result.current.openFileList([read(disk, 'a.gimpshop'), read(disk, 'b.gimpshop'), read(disk, 'c.gimpshop')]);
+  expect(start).toHaveBeenCalledTimes(2);
+  expect(showToast.mock.calls).toEqual(told ? [] : [['why', 'error'], ['why', 'error']]);
+  expect(tabs().map((tab) => tab.kind)).toEqual(['empty']);
 });
 
 describe('the view a project file is saved with', () => {

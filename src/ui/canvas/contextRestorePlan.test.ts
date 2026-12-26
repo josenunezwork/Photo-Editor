@@ -261,8 +261,10 @@ describe('first checkpoint timing after a document lands', () => {
   });
 });
 
-it('recognises the refusal of a browser without WebGL2, the one failed start a person can mend', () => {
+it('recognises the refusal of a browser without WebGL2, the one failed start a person can mend, and answers a second try', () => {
   let refusal = '';
   try { createGL({ getContext: () => null } as unknown as HTMLCanvasElement); } catch (error) { refusal = errorMessage(error, ''); }
-  expect(engineInitFailureState(refusal).kind).toBe('unsupported');
+  const first = engineInitFailureState(refusal);
+  expect(first.kind).toBe('unsupported');
+  expect(engineInitFailureState(refusal, first).attempt).not.toBe(first.attempt);
 });

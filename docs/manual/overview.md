@@ -85,7 +85,7 @@ Save Project File** saves the photo with all its layers as a file of your own.
 
 | What you see | What to do |
 | --- | --- |
-| The photo area says it cannot start | Turn on hardware acceleration in the browser's settings, or use another browser that has WebGL2 |
+| A message says photos can't be opened in this browser | Your photos are fine. Turn on graphics acceleration in the browser's settings (some call it hardware acceleration) and restart the browser, or use another browser that has WebGL2 |
 | The app stopped or the computer went off | Open the app again. A note on the start page offers the **recovery copies** it kept. They bring back layers and masks, but not the undo steps |
 | One panel broke | Press **Try Again** in it. The rest keeps working |
 | A new version is ready | Save, then press **Reload**. Reloading clears the undo steps |

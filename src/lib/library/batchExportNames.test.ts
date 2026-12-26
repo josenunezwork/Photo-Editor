@@ -15,7 +15,7 @@ import {
   planConfiguredBatchExportNames,
 } from '@/lib/library/batchExportNamePlanner';
 import { DEFAULT_BATCH_EXPORT_SETTINGS } from '@/lib/library/batchExportSettings';
-import { fitExportFileName } from './batchExportNames';
+import { fitExportFileName } from '@/lib/export/fitExportFileName';
 import type { BatchExportSettings } from './batchExportSettings';
 import { lastWrittenNamesOf } from './exportRecord/exportChanged';
 
