@@ -1,0 +1,273 @@
+import { describe, expect, it } from 'vitest';
+
+import { isCableRemovalRequest } from '@/lib/command/cableRemovalRequest';
+import { useEditorStore } from '@/state/editorStore';
+import { closeFindCables, openFindCables } from '@/ui/canvas/findCablesState';
+import { closeFindSpecks, getActiveFindOverlay, openFindSpecks } from '@/ui/canvas/findSpecksState';
+import { leastCableScore, USUAL_CABLE_CERTAINTY } from './cableCertainty';
+import { findCables } from './findCables';
+import { removeCables, type CableHealPatch } from './removeCables';
+import { snapManualCable, snapManualCableChunks } from './snapManualCable';
+import type { CableImage, CablePoint } from './types';
+
+function makeImage(width: number, height: number, fill: (x: number, y: number) => [number, number, number]): CableImage {
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const [r, g, b] = fill(x, y);
+      const q = (y * width + x) * 4;
+      data[q] = r; data[q + 1] = g; data[q + 2] = b; data[q + 3] = 255;
+    }
+  }
+  return { width, height, data };
+}
+
+function drawLine(img: CableImage, curveY: (x: number) => number, halfWidth: number, color: [number, number, number], xFrom = 0, xTo = img.width - 1, gapX?: [number, number]): void {
+  for (let x = Math.max(0, Math.floor(xFrom)); x <= Math.min(img.width - 1, Math.ceil(xTo)); x += 1) {
+    if (gapX && x >= gapX[0] && x <= gapX[1]) continue;
+    const cy = curveY(x);
+    for (let y = Math.max(0, Math.floor(cy - halfWidth - 2)); y <= Math.min(img.height - 1, Math.ceil(cy + halfWidth + 2)); y += 1) {
+      const d = Math.abs(y - cy);
+      const alpha = d <= halfWidth ? 1 : Math.max(0, 1 - (d - halfWidth));
+      if (alpha <= 0) continue;
+      const q = (y * img.width + x) * 4;
+      img.data[q] = Math.round(img.data[q]! * (1 - alpha) + color[0] * alpha);
+      img.data[q + 1] = Math.round(img.data[q + 1]! * (1 - alpha) + color[1] * alpha);
+      img.data[q + 2] = Math.round(img.data[q + 2]! * (1 - alpha) + color[2] * alpha);
+    }
+  }
+}
+
+function applyPatches(base: Uint8Array | Uint8ClampedArray, width: number, patches: readonly CableHealPatch[]): Uint8Array {
+  const after = new Uint8Array(base);
+  for (const patch of patches) {
+    for (let y = 0; y < patch.rect.h; y += 1) for (let x = 0; x < patch.rect.w; x += 1) {
+      if (!patch.mask[y * patch.rect.w + x]) continue;
+      const dst = ((patch.rect.y + y) * width + (patch.rect.x + x)) * 4;
+      const src = (y * patch.rect.w + x) * 4;
+      after[dst] = patch.after[src]!;
+      after[dst + 1] = patch.after[src + 1]!;
+      after[dst + 2] = patch.after[src + 2]!;
+    }
+  }
+  return after;
+}
+
+function minDistanceToPolyline(pt: CablePoint, poly: readonly CablePoint[]): number {
+  let best = Infinity;
+  for (let i = 1; i < poly.length; i += 1) {
+    const a = poly[i - 1]!, b = poly[i]!;
+    const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+    const t = l2 > 0 ? Math.max(0, Math.min(1, ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / l2)) : 0;
+    const d = Math.hypot(pt.x - (a.x + dx * t), pt.y - (a.y + dy * t));
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+describe('Find Cables and Wires', () => {
+  const threshold = leastCableScore(USUAL_CABLE_CERTAINTY);
+
+  it('finds a sagging dark cable across sky, leaves a crossing pole undetected and untouched, and heals cleanly via healAlong', async () => {
+    const W = 480, H = 320;
+    const truth = makeImage(W, H, (_x, y) => [175 + Math.round((y / H) * 35), 198 + Math.round((y / H) * 28), 228]);
+    const photo: CableImage = { width: W, height: H, data: new Uint8Array(truth.data) };
+    const sagY = (x: number) => 85 + 26 * Math.sin((x / W) * Math.PI);
+    drawLine(photo, sagY, 2.2, [28, 30, 34], 0, W - 1, [225, 250]);
+    // Vertical brown pole stopping 50px short of the top edge: must NOT be extended to y=0 or altered during removal.
+    for (let y = 50; y < H; y += 1) {
+      for (let x = 228; x <= 247; x += 1) {
+        const q = (y * W + x) * 4;
+        photo.data[q] = 110; photo.data[q + 1] = 85; photo.data[q + 2] = 68;
+        truth.data[q] = 110; truth.data[q + 1] = 85; truth.data[q + 2] = 68;
+      }
+    }
+
+    const found = findCables(photo).finds.filter((f) => f.score >= threshold);
+    expect(found).toHaveLength(1);
+    const cable = found[0]!;
+    expect(cable.length).toBeGreaterThan(W * 0.7);
+    expect(cable.gaps?.length ?? 0).toBeGreaterThanOrEqual(1);
+
+    let hits = 0;
+    const total = 40;
+    for (let i = 0; i < total; i += 1) {
+      const x = (i + 0.5) * (W / total);
+      if (minDistanceToPolyline({ x, y: sagY(x) }, cable.points) <= 6) hits += 1;
+    }
+    expect(hits / total).toBeGreaterThanOrEqual(0.9);
+
+    const beforeCopy = new Uint8Array(photo.data);
+    const patches = await removeCables(photo, found, { signal: new AbortController().signal, inPlace: true });
+    expect(patches).not.toBeNull();
+    expect(patches!.length).toBeGreaterThan(0);
+
+    // Every patch carries exact pre-heal bytes for commit verification without a full-photo clone.
+    for (const patch of patches!) {
+      for (let y = 0; y < patch.rect.h; y += 1) for (let x = 0; x < patch.rect.w; x += 1) {
+        const orig = ((patch.rect.y + y) * W + (patch.rect.x + x)) * 4;
+        const loc = (y * patch.rect.w + x) * 4;
+        expect(patch.before[loc]).toBe(beforeCopy[orig]);
+      }
+    }
+
+    const after = applyPatches(beforeCopy, W, patches!);
+    let errBefore = 0, errAfter = 0, count = 0;
+    for (let x = 20; x < 210; x += 3) {
+      const y = Math.round(sagY(x));
+      const q = (y * W + x) * 4;
+      errBefore += Math.abs(beforeCopy[q]! - truth.data[q]!);
+      errAfter += Math.abs(after[q]! - truth.data[q]!);
+      count += 1;
+    }
+    expect(errBefore / count).toBeGreaterThan(80);
+    expect(errAfter / count).toBeLessThan(12);
+
+    // Zero pole pixels may be modified across the bridged gap.
+    let poleAltered = 0;
+    for (let y = 70; y <= 145; y += 1) {
+      for (let x = 230; x <= 245; x += 1) {
+        const q = (y * W + x) * 4;
+        if (after[q] !== truth.data[q] || after[q + 1] !== truth.data[q + 1] || after[q + 2] !== truth.data[q + 2]) {
+          poleAltered += 1;
+        }
+      }
+    }
+    expect(poleAltered).toBe(0);
+  });
+
+  it('finds closely-spaced parallel overhead power lines (3 wires 20px apart) without accepting dense gratings', () => {
+    const W = 600, H = 360;
+    const sky = makeImage(W, H, (_x, y) => [176 + Math.round((y / H) * 32), 200 + Math.round((y / H) * 24), 232]);
+    const offsets = [95, 115, 135];
+    for (const y0 of offsets) {
+      drawLine(sky, (x) => y0 + 22 * Math.sin((x / W) * Math.PI), 1.6, [26, 28, 32]);
+    }
+    const found = findCables(sky).finds.filter((f) => f.score >= threshold);
+    expect(found).toHaveLength(3);
+  });
+
+  it('skips an occluding brick chimney with a bright window when healing a wide 18px bridged cable', async () => {
+    const W = 480, H = 280;
+    const truth = makeImage(W, H, (_x, y) => [180 + Math.round((y / H) * 28), 202 + Math.round((y / H) * 20), 232]);
+    const photo: CableImage = { width: W, height: H, data: new Uint8Array(truth.data) };
+    const sagY = (x: number) => 108 + 18 * Math.sin((x / W) * Math.PI);
+    drawLine(photo, sagY, 9.0, [26, 28, 32], 0, W - 1, [210, 270]);
+    // 60px brick chimney with a bright window right where the cable passes behind it
+    for (let y = 30; y < H; y += 1) {
+      for (let x = 210; x <= 270; x += 1) {
+        const q = (y * W + x) * 4;
+        const isWindow = x >= 226 && x <= 254 && y >= 100 && y <= 152;
+        const col: [number, number, number] = isWindow ? [238, 240, 244] : ((y >> 3) % 2 === 0 ? [152, 74, 58] : [138, 66, 52]);
+        photo.data[q] = col[0]; photo.data[q + 1] = col[1]; photo.data[q + 2] = col[2];
+        truth.data[q] = col[0]; truth.data[q + 1] = col[1]; truth.data[q + 2] = col[2];
+      }
+    }
+
+    const found = findCables(photo).finds.filter((f) => f.score >= threshold);
+    expect(found).toHaveLength(1);
+    const patches = await removeCables(photo, found, { signal: new AbortController().signal });
+    expect(patches).not.toBeNull();
+    const after = applyPatches(photo.data, W, patches!);
+
+    let windowAltered = 0;
+    for (let y = 100; y <= 152; y += 1) {
+      for (let x = 226; x <= 254; x += 1) {
+        const q = (y * W + x) * 4;
+        if (after[q] !== truth.data[q] || after[q + 1] !== truth.data[q + 1] || after[q + 2] !== truth.data[q + 2]) {
+          windowAltered += 1;
+        }
+      }
+    }
+    expect(windowAltered).toBe(0);
+
+    // Cable outside the chimney is still healed cleanly
+    let errAfter = 0, count = 0;
+    for (let x = 30; x < 185; x += 4) {
+      const q = (Math.round(sagY(x)) * W + x) * 4;
+      errAfter += Math.abs(after[q]! - truth.data[q]!);
+      count += 1;
+    }
+    expect(errAfter / count).toBeLessThan(15);
+  });
+
+  it('rejects a sharp horizon step edge and a dense ribbed grating', () => {
+    const W = 420, H = 280;
+    const horizon = makeImage(W, H, (_x, y) => (y < 140 ? [210, 224, 240] : [55, 72, 48]));
+    expect(findCables(horizon).finds.filter((f) => f.score >= threshold)).toHaveLength(0);
+
+    const ribs = makeImage(W, H, (_x, y) => {
+      const bar = y % 12 < 3;
+      return bar ? [75, 75, 75] : [195, 195, 195];
+    });
+    expect(findCables(ribs).finds.filter((f) => f.score >= threshold)).toHaveLength(0);
+  });
+
+  it('rejects an interior bar that begins and ends in same-colored blocks (lamp pole / handle)', () => {
+    const W = 440, H = 300;
+    const lamp = makeImage(W, H, () => [208, 202, 192]);
+    for (let y = 210; y < 270; y += 1) for (let x = 160; x < 280; x += 1) {
+      const q = (y * W + x) * 4;
+      lamp.data[q] = 40; lamp.data[q + 1] = 38; lamp.data[q + 2] = 36;
+    }
+    for (let y = 40; y < 105; y += 1) for (let x = 175; x < 265; x += 1) {
+      const q = (y * W + x) * 4;
+      lamp.data[q] = 40; lamp.data[q + 1] = 38; lamp.data[q + 2] = 36;
+    }
+    for (let y = 100; y < 215; y += 1) for (let x = 216; x <= 224; x += 1) {
+      const q = (y * W + x) * 4;
+      lamp.data[q] = 40; lamp.data[q + 1] = 38; lamp.data[q + 2] = 36;
+    }
+    expect(findCables(lamp).finds.filter((f) => f.score >= threshold)).toHaveLength(0);
+  });
+
+  it('snaps rough manual strokes both directly and across worker chunks', () => {
+    const W = 320, H = 200;
+    const photo = makeImage(W, H, () => [200, 206, 214]);
+    drawLine(photo, () => 100, 2, [35, 35, 38], 30, 290);
+    const rough = [{ x: 40, y: 106 }, { x: 160, y: 94 }, { x: 280, y: 105 }];
+    const snapped = snapManualCable(photo, rough, 'manual-1');
+    expect(snapped).not.toBeNull();
+    expect(snapped!.manual).toBe(true);
+    expect(Math.abs(snapped!.points[snapped!.points.length >> 1]!.y - 100)).toBeLessThan(2.5);
+
+    const chunked = snapManualCableChunks(
+      [{ rect: { x: 0, y: 0, w: W, h: H }, data: new Uint8Array(photo.data), points: rough, trimStartPx: 0, trimEndPx: 0 }],
+      { width: W, height: H },
+      rough,
+      'manual-2',
+    );
+    expect(chunked).not.toBeNull();
+    expect(Math.abs(chunked!.points[chunked!.points.length >> 1]!.y - 100)).toBeLessThan(2.5);
+  });
+
+  it('keeps Find Specks and Find Cables mutually exclusive without resurrecting Find Cables on close', () => {
+    useEditorStore.getState().newDocument(64, 64, 'white');
+    try {
+      openFindCables();
+      expect(getActiveFindOverlay()).toBe('cables');
+      openFindSpecks();
+      expect(getActiveFindOverlay()).toBe('specks');
+      closeFindSpecks();
+      expect(getActiveFindOverlay()).toBe('none');
+      openFindSpecks();
+      openFindCables();
+      expect(getActiveFindOverlay()).toBe('cables');
+      closeFindCables();
+      expect(getActiveFindOverlay()).toBe('none');
+    } finally {
+      closeFindCables();
+      closeFindSpecks();
+      useEditorStore.getState().setDocument(null);
+    }
+  });
+
+  it('recognizes Ask cable and power line removal requests without stealing compound edits', () => {
+    expect(isCableRemovalRequest('remove the cables')).toBe(true);
+    expect(isCableRemovalRequest('take the power lines out')).toBe(true);
+    expect(isCableRemovalRequest('please erase the overhead wires from the sky')).toBe(true);
+    expect(isCableRemovalRequest('remove the cables and wires')).toBe(true);
+    expect(isCableRemovalRequest('remove the cables and brighten the photo')).toBe(false);
+    expect(isCableRemovalRequest('remove the car')).toBe(false);
+  });
+});

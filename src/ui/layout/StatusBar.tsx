@@ -54,6 +54,7 @@ import { toggleSelectionEdges, useSelectionEdgesHidden } from '@/lib/shell/selec
 import { useTransformRotating } from '@/ui/canvas/transformRotating';
 import { useTransformSelectionOpen } from '@/ui/canvas/transformSelectionState';
 import { useFindSpecksOpen } from '@/ui/canvas/findSpecksState';
+import { useFindCablesOpen } from '@/ui/canvas/findCablesState';
 import type { ToolId } from '@/model/EditorValueTypes';
 
 const loadPopovers = () => import('./StatusPopovers');
@@ -357,6 +358,7 @@ export function StatusBar() {
     transformRotating,
     transformingSelection: useTransformSelectionOpen(),
     findingSpecks: useFindSpecksOpen(),
+    findingCables: useFindCablesOpen(),
     lassoMode: toolOptions.lassoMode,
     marqueeStyle: toolOptions.marqueeStyle,
     selectionMode: toolOptions.selectionMode,

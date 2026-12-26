@@ -3,6 +3,7 @@ import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { REPEAT_LAST_FILTER_COPY, repeatLastFilter, repeatLastFilterLabel, type LastAppliedFilterV1, type useRecentFilters } from '@/lib/shell/repeatLastFilter';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { openFindCables } from '@/ui/canvas/findCablesState';
 import { NO_MENU_ICON } from '@/ui/layout/menuBar/useMenuIcons';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
@@ -59,6 +60,17 @@ export function filterMenu(context: FilterMenuContext): WorkspaceMenu {
         ...repeatFilterAvailability(filter),
         onSelect: () => { repeatLastFilter(actions, filter); },
       })),
+      { label: '-' },
+      {
+        commandId: 'editor.filter.find-cables-and-wires',
+        label: 'Find Cables and Wires…',
+        opensDialog: true,
+        sideEffect: 'reversible-edit',
+        disabled: !hasDocument || bakedFilterAvailability.disabled,
+        disabledReason: !hasDocument ? noDocumentReason
+          : bakedFilterAvailability.disabledReason ?? (bakedFilterAvailability.disabled ? 'Select an unlocked raster layer first' : undefined),
+        onSelect: () => openFindCables(),
+      },
       { label: '-' },
       ...opItemsForCategories(['Blur', 'Sharpen', 'Noise', 'Pixel', 'Stylize', 'Distort']),
     ],

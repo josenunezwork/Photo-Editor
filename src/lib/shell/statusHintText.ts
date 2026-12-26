@@ -150,6 +150,10 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
     return 'Find Specks is open, Esc closes it.';
   }
 
+  if (context.findingCables) {
+    return 'Find Cables and Wires is open, Esc closes it.';
+  }
+
   // Quick mask changes what a stroke means, so it outranks every per-tool
   // branch below — including the unlocked-raster-layer guards, because a
   // rerouted stroke writes the selection mask and needs no layer at all.

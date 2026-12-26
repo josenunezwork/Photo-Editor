@@ -1,22 +1,25 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 
 import type { Compositor } from '@/engine/Compositor';
-import { layerHasVisibleAncestry, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import type { ShowNotification } from '@/lib/platform/notifications';
-import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import type { SpeckFind } from '@/lib/specks/findSpecks';
 import { leastSpeckScore, USUAL_SPECK_AMOUNT } from '@/lib/specks/speckAmount';
 import { planSpeckPatches } from '@/lib/specks/speckPatches';
-import type { Document as EditorDocument } from '@/model/Document';
-import { findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
+import { layerSourceSize, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
-import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { closeFindSpecks } from '@/ui/canvas/findSpecksState';
-import { healLayerRefusal } from '@/ui/canvas/hooks/gesturePolicies';
 import { hidePointerReadout, placeBesidePointer } from '@/ui/canvas/hooks/pointerReadout';
+import {
+  chooseFindOverlayTarget,
+  layerPixelsAreEmpty,
+  readLayerPixelsSrgb,
+  shouldPassFindOverlayKey,
+  useFindOverlayFocus,
+  type FindOverlayTarget,
+} from '@/ui/canvas/pixelOps/findOverlayLayer';
 import { healReadableLayer } from '@/ui/canvas/pixelOps/healTurnedLayer';
-import { spotHealLayerIsEligible } from '@/ui/canvas/pixelOps/strokeSamples';
 import type { WholeLayerPixelOpRun } from '@/ui/canvas/pixelOps/wholeLayerPixelOpRun';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { Slider } from '@/ui/primitives/Slider';
@@ -27,8 +30,6 @@ import { fillSpecks, searchForSpecks } from './speckWorkerHost';
 
 const BUTTON_CLASS = 'btn focus-ring mo-press inline-flex h-7 items-center rounded border border-transparent px-2.5 text-[12px] font-medium ';
 const LOUPE_PX = 132;
-/** Rows read from the photo at a time, so no single wait for the graphics card holds the page. */
-const READ_ROWS = 512;
 
 export interface FindSpecksProps {
   /** Seats the bar where the selection's own readout stands. */
@@ -42,36 +43,14 @@ export interface FindSpecksProps {
   readonly spacePressedRef: RefObject<boolean>;
 }
 
-interface Target { readonly document: EditorDocument; readonly layer: Layer; readonly bridge: LayerResourceBridge }
 type Phase =
   | { readonly kind: 'looking' }
   | { readonly kind: 'found' }
   | { readonly kind: 'cleaning'; readonly fraction: number }
   | { readonly kind: 'stopped'; readonly reason: string };
 
-function chooseTarget(editIsActive: () => boolean): Target | string {
-  const { document, resourceBridge: bridge } = useEditorStore.getState();
-  if (!document || !bridge) return COPY.unreadable;
-  const layer = findLayerById(document.layers, document.activeLayerId ?? '') ?? null;
-  if (!layer || !spotHealLayerIsEligible(layer) || layer.text || layer.vector || layer.smartObject) return healLayerRefusal(document, layer);
-  if (!layerHasVisibleAncestry(document, layer)) return COPY.hidden;
-  return editIsActive() ? COPY.busy : { document, layer, bridge };
-}
-
 /** Lets the page paint and take input between two pieces of work. */
 const breathe = () => new Promise<void>((next) => { window.setTimeout(next, 0); });
-
-/** The layer's own pixels, or null when they cannot be read or the search was stopped. */
-async function readLayer(compositor: Compositor, layer: Layer, signal: AbortSignal): Promise<Uint8Array<ArrayBuffer> | null> {
-  const { w, h } = layerSourceSize(layer);
-  const pixels = new Uint8Array(w * h * 4);
-  for (let y = 0; y < h; y += READ_ROWS) {
-    const rows = await compositor.readLayerRegionPixelsSrgbAsync(layer, { x: 0, y, w, h: Math.min(READ_ROWS, h - y) });
-    if (!rows || signal.aborted) return null;
-    pixels.set(rows.data, y * w * 4);
-  }
-  return pixels;
-}
 
 /** Specks a layer mask hides are nobody's concern. */
 function hideMasked(finds: readonly SpeckFind[], compositor: Compositor, layer: Layer): readonly SpeckFind[] {
@@ -86,7 +65,7 @@ function hideMasked(finds: readonly SpeckFind[], compositor: Compositor, layer: 
 
 /** Healing ▸ Find Specks: rings every speck of dust on the photo and cleans them in one step. */
 export function FindSpecks(props: FindSpecksProps) {
-  const [target] = useState(() => chooseTarget(props.editIsActive));
+  const [target] = useState(() => chooseFindOverlayTarget(props.editIsActive, COPY));
   const [openedWith] = useState(() => useEditorStore.getState().activeTool);
   const document = useEditorStore((state) => state.document);
   const activeTool = useEditorStore((state) => state.activeTool);
@@ -98,7 +77,7 @@ export function FindSpecks(props: FindSpecksProps) {
 
 function FindSpecksOverlay({
   barClassName, commitLayerTileCommand, compositorRef, dirtyRef, editIsActive, showToast, spacePressedRef, target,
-}: FindSpecksProps & { readonly target: Target | string }) {
+}: FindSpecksProps & { readonly target: FindOverlayTarget | string }) {
   const viewport = useEditorStore((state) => state.viewport);
   const [phase, setPhase] = useState<Phase>(() => (typeof target === 'string' ? { kind: 'stopped', reason: target } : { kind: 'looking' }));
   const [finds, setFinds] = useState<readonly SpeckFind[]>([]);
@@ -111,23 +90,7 @@ function FindSpecksOverlay({
   const loupeCanvasRef = useRef<HTMLCanvasElement>(null);
   const work = useRef<AbortController | null>(null);
 
-  useLayoutEffect(() => {
-    overlayRef.current?.focus({ preventScroll: true });
-    // Hand focus to the canvas as this leaves, so the editor's keys go on working.
-    return () => {
-      const active = globalThis.document.activeElement;
-      if (!active || active === globalThis.document.body || active.closest('[data-find-specks]')) {
-        globalThis.document.getElementById('canvas-workspace')?.focus({ preventScroll: true });
-      }
-    };
-  }, []);
-  // The menu that opened this hands focus back to its own button a moment later; take it again once.
-  useEffect(() => {
-    const frame = window.requestAnimationFrame(() => {
-      if (!globalThis.document.activeElement?.closest('[data-find-specks]')) overlayRef.current?.focus({ preventScroll: true });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, []);
+  useFindOverlayFocus(overlayRef, 'data-find-specks');
 
   useEffect(() => {
     if (typeof target === 'string') return undefined;
@@ -136,13 +99,11 @@ function FindSpecksOverlay({
     work.current = controller;
     const look = async () => {
       const compositor = compositorRef.current;
-      const pixels = compositor && await readLayer(compositor, layer, controller.signal);
+      const pixels = compositor && await readLayerPixelsSrgb(compositor, layer, controller.signal);
       if (controller.signal.aborted) return;
       if (!compositor || !pixels) { setPhase({ kind: 'stopped', reason: COPY.unreadable }); return; }
       // "No specks found" on an empty work layer would pass for an answer about the photo under it.
-      let clear = true;
-      for (let k = 3; clear && k < pixels.length; k += 4) clear = pixels[k] === 0;
-      if (clear) { setPhase({ kind: 'stopped', reason: COPY.empty }); return; }
+      if (layerPixelsAreEmpty(pixels)) { setPhase({ kind: 'stopped', reason: COPY.empty }); return; }
       const { w: width, h: height } = layerSourceSize(layer);
       const search = await searchForSpecks(width, height, pixels.buffer, controller.signal);
       if (!search) return;
@@ -300,9 +261,7 @@ function FindSpecksOverlay({
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const command = event.metaKey || event.ctrlKey;
     // Space pans and Cmd with + − 0 1 zooms as ever; every other key would act on the photo under the rings.
-    if (event.key === ' ' || event.key === 'Tab' || (command && /^[-+=_01]$/u.test(event.key))) return;
-    if (documentHistoryShortcut(event) || (command && event.key.toLowerCase() === 'k' && !event.shiftKey)) return;
-    if (event.nativeEvent.isComposing || event.key === 'Shift' || event.key === 'Alt') return;
+    if (shouldPassFindOverlayKey(event)) return;
     event.stopPropagation();
     if (event.key === 'Escape') { event.preventDefault(); stop(); return; }
     // The bar's own controls keep their keys: arrows move the slider, Enter presses a button.
