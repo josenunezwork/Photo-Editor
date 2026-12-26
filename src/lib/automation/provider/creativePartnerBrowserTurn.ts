@@ -1,12 +1,12 @@
-import { getProviderKey } from '@/lib/library/providerKeyStore';
+import { getProviderKey, listStoredProviders } from '@/lib/library/providerKeyStore';
 import type { CreativePartnerCoverageV1 } from '@/lib/automation/agent/creativePartner/providerCoverage';
 import { consumeCreativePartnerPreparedRequestV1, type CreativePartnerPreparedRequestV1 } from '@/lib/automation/agent/creativePartner/providerRequest';
-import { CREATIVE_PARTNER_PROVIDER_LIMITS_V1 as LIMITS, type CreativePartnerContextDispatchV1, type CreativePartnerProviderFailureV1, type CreativePartnerProviderRefusedV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
+import { CREATIVE_PARTNER_PROVIDER_LIMITS_V1 as LIMITS, type CreativePartnerContextDispatchV1, type CreativePartnerProviderFailureV1, type CreativePartnerProviderRefusedV1, type CreativePartnerProviderV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import { CREATIVE_PARTNER_PROPOSAL_TOOL_V1, CREATIVE_PARTNER_REVIEW_TOOL_V1, createCreativePartnerProviderWireV1 } from '@/lib/automation/agent/creativePartner/providerPrompt';
 import { parseCreativePartnerProviderProposalV1 } from '@/lib/automation/agent/creativePartner/providerResponse';
 import { agentBrowserProviderTurnAvailable, AGENT_BROWSER_PROVIDER_MODELS_V1, createAgentBrowserProviderResponderV1 } from './agentBrowserProviderTurn';
 import { readBoundedJsonResponseText } from './boundedJsonResponse';
-import { parseOpenAiAutomationResponse } from './responsesProtocol';
+import { parseOpenAiAutomationResponse, type OpenAiResponsesRequest } from './responsesProtocol';
 
 export type CreativePartnerBrowserTurnResultV1 = Readonly<{ code: 'response'; request: CreativePartnerPreparedRequestV1['request']; payloadDigest: string; reply: unknown }> | CreativePartnerProviderRefusedV1;
 /** CP-only admitted runner; legacy one-turn grants and callers are untouched. */
@@ -116,3 +116,44 @@ export async function runCreativePartnerBrowserTurnV1(input: {
     if (!input.activeStage) input.coverage.endActiveStage(activeStage);
   }
 }
+
+/** Why a request of a wish done by hand brought no answer. */
+export type CreativePartnerHandRefusalV1 = CreativePartnerProviderFailureV1 | 'offline' | 'key-refused' | 'busy';
+
+/**
+ * One request of a wish that Ask does by hand (`draft-hand-ask`): the photo and the words that the person pressed Send for,
+ * to the service named on that card. `leave` is asked in the moment the request goes out; it takes the request from what
+ * that press allows, or says why it may not go.
+ */
+export async function runCreativePartnerHandTurnV1({ provider, request, tool, leave, signal, fetcher }: {
+  readonly provider: CreativePartnerProviderV1;
+  readonly request: OpenAiResponsesRequest;
+  readonly tool: string;
+  readonly leave: () => CreativePartnerHandRefusalV1 | null;
+  readonly signal: AbortSignal;
+  /** Answers in place of the service, in a test or on a development page. No key is read then. */
+  readonly fetcher?: typeof fetch;
+}): Promise<Readonly<{ answer: unknown }> | Readonly<{ refused: CreativePartnerHandRefusalV1 }>> {
+  if (!agentBrowserProviderTurnAvailable() || request.model !== AGENT_BROWSER_PROVIDER_MODELS_V1[provider]) return { refused: 'provider-unavailable' };
+  let refused: CreativePartnerHandRefusalV1 = 'provider-request-failed', handle: ReturnType<typeof createAgentBrowserProviderResponderV1> | null = null;
+  const send: typeof fetch = async (url, init) => {
+    const held = signal.aborted ? 'cancelled' : leave();
+    if (held) { refused = held; throw new Error('closed'); }
+    let response: Response, text: string;
+    try { response = await (fetcher ?? fetch)(url, { ...init, signal }); } catch (error) { if (navigator.onLine === false) refused = 'offline'; throw error; }
+    if (!response.ok) refused = response.status === 401 || response.status === 403 ? 'key-refused' : response.status === 429 ? 'busy' : 'provider-request-failed';
+    try { text = await readBoundedJsonResponseText(response, { maxBytes: LIMITS.responseBytes, signal }); } catch { if (response.ok) refused = 'invalid-response'; throw new Error('closed'); }
+    return new Response(text, { status: response.status, statusText: response.statusText, headers: response.headers });
+  };
+  try {
+    const apiKey = fetcher ? 'stand-in' : await getProviderKey(provider);
+    if (!apiKey) return { refused: 'provider-unavailable' };
+    if (signal.aborted) return { refused: 'cancelled' };
+    handle = createAgentBrowserProviderResponderV1({ apiKey, provider, signal, fetcher: send });
+    const reply = parseOpenAiAutomationResponse(await handle.respond(request)), call = reply.functionCalls[0];
+    return !reply.errors.length && reply.functionCalls.length === 1 && call?.name === tool ? { answer: call.arguments } : { refused: 'invalid-response' };
+  } catch { return { refused }; } finally { handle?.dispose(); }
+}
+
+/** The services that the person has a key of their own for. Never a key itself. */
+export const creativePartnerKeyedProvidersV1 = (): Promise<readonly CreativePartnerProviderV1[]> => listStoredProviders();
