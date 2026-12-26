@@ -400,6 +400,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.edit.download-automation-recipe-pack': { tier: 'manual-only', rationale: 'Browser download; a one-use human gesture.' },
   'editor.edit.find-specks': { tier: 'reviewed-local', rationale: 'Opens rings round the specks found; a person leaves out what is not dust and cleans the rest.' },
   'editor.edit.free-transform': { tier: 'reviewed-local', rationale: 'Interactive drag transform; a person sets the handles.' },
+  'editor.edit.move-a-thing': { tier: 'manual-only', rationale: 'Waits for a press on the photo that names what to move.' },
   'editor.edit.paste-into': { tier: 'manual-only', rationale: 'Reads external clipboard content; human gesture required.' },
   'editor.edit.transform-again': { tier: 'manual-only', rationale: 'Repeats the person\'s own last Free Transform; there is nothing to repeat without one.' },
   'editor.edit.transform-again-on-copy': { tier: 'manual-only', rationale: 'Repeats the person\'s own last Free Transform; there is nothing to repeat without one.' },

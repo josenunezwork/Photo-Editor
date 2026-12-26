@@ -9,6 +9,7 @@ import { registerEditorEntryWarmup } from '@/lib/shell/hubOpenTransition';
 import { useAddLightDialog } from '@/lib/shell/addLightState';
 import { useAnotherSizeDialog, useSizeQuestions } from '@/lib/shell/anotherSizeState';
 import { useChooseByEyeDialog } from '@/lib/shell/chooseByEyeState';
+import { useMoveThing } from '@/lib/shell/moveThingState';
 import { usePutBehindRequest } from '@/lib/shell/putBehindRequest';
 import { useRestoreOldPhotoDialog } from '@/lib/shell/restoreOldPhotoState';
 import { shopReadyPort, useShopReadyRequests } from '@/lib/shell/shopReadyState';
@@ -28,6 +29,7 @@ const Selection = retryableSurface(async () => ({ default: (await importEditorCh
 const NextSteps = retryableSurface(async () => ({ default: (await importEditorChrome()).NextStepsStripMount }), 'Next Steps', 'corner', false, { group: editingTools });
 const ShopReady = retryableSurface(async () => ({ default: (await import('@/ui/canvas/shop-ready-lazy/ShopReadyCard')).ShopReadyCard }), 'Make Shop-Ready', 'corner', false);
 const PutBehind = retryableSurface(async () => ({ default: (await import('@/ui/canvas/put-behind-lazy/PutBehind')).PutBehind }), 'Put Behind', 'corner', false);
+const MoveThing = retryableSurface(async () => ({ default: (await import('@/ui/canvas/move-thing-lazy/MoveThing')).MoveThing }), 'Move a Thing', 'corner', false);
 const AnotherSize = retryableSurface(async () => ({ default: (await import('@/ui/canvas/another-size-lazy/AnotherSizeDialog')).AnotherSizeDialog }), 'Same in Another Size', 'dialog', { rows: 4 });
 const AddLight = retryableSurface(async () => ({ default: (await import('@/ui/canvas/light-lazy/AddLightDialog')).AddLightDialog }), 'Add Light', 'dialog', { rows: 4 });
 const RestoreOldPhoto = retryableSurface(async () => ({ default: (await import('@/ui/canvas/restore-old-photo-lazy/RestoreOldPhotoDialog')).RestoreOldPhotoDialog }), 'Restore Old Photo', 'dialog', { rows: 5 });
@@ -78,7 +80,7 @@ function useSizeWatch(): void {
 export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
   const strip = useOnceNeeded(props.visible);
   const shopReady = useShopReadyRequests() > 0;
-  const behind = usePutBehindRequest();
+  const behind = usePutBehindRequest(), moves = useMoveThing((state) => state.documentId);
   const anotherSize = useAnotherSizeDialog((state) => state.asked);
   const addLight = useAddLightDialog((state) => state.asked);
   const restoreOldPhoto = useRestoreOldPhotoDialog((state) => state.asked);
@@ -94,6 +96,7 @@ export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
       {strip ? <Suspense fallback={null}><NextSteps {...props} /></Suspense> : null}
       {shopReady ? <Suspense fallback={null}><ShopReady /></Suspense> : null}
       {behind ? <Suspense fallback={null}><PutBehind key={behind.layerId} request={behind} /></Suspense> : null}
+      {moves ? <Suspense fallback={null}><MoveThing documentId={moves} key={moves} /></Suspense> : null}
       {anotherSize ? <Suspense fallback={null}><AnotherSize /></Suspense> : null}
       {addLight ? <Suspense fallback={null}><AddLight /></Suspense> : null}
       {restoreOldPhoto ? <Suspense fallback={null}><RestoreOldPhoto /></Suspense> : null}
