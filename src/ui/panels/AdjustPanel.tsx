@@ -205,7 +205,7 @@ import { TextStylePresetWorkspace } from './adjust/TextStylePresetWorkspace';
 import { STYLE_PRESET_COPY, deleteStylePresetText } from './adjust/stylePresetCopy';
 import { LAYER_STYLE_EDITOR_COPY } from './adjust/layerStyleEditorCopy';
 import { useLayerStyleCards } from './adjust/useLayerStyleCards';
-import { QuickAdjustments } from './adjust/QuickAdjustments';
+import { QuickAdjustments, QuickLightButtons } from './adjust/QuickAdjustments';
 import { SAVE_LOOK_COPY, LOOK_WRITE_REASON_COPY, deleteLookText, lookChangedText, savedLookText } from './adjust/saveLookCopy';
 import { Hidden, SaveLook, ShowOnlyThis, Shown } from '@/ui/icons/glyphs/correct';
 import { QUICK_STYLE_GLYPHS } from '@/ui/icons/glyphs/extra-slim-adjust';
@@ -993,6 +993,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     );
   }
 
+  const quickAdd = (type: AdjustmentOpType) => addAndOpen(() => { if (canAddToLayer) addEffectToActiveLayer(type); else addAdjustmentLayer(type); });
   const submitOp = (op: OpDefinition, asAdjustmentLayer: boolean) => {
     actions?.previewLookPreset({ kind: 'clear' });
     addAndOpen(() => {
@@ -1415,7 +1416,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
             <AdjustmentsMenu canCopy={hasAdjustmentsToCopy(document)} showToast={actions?.showToast} />
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-0.5">
-            <QuickAdjustments inTitleRow={!designLayer} onAdd={(type) => addAndOpen(() => { if (canAddToLayer) addEffectToActiveLayer(type); else addAdjustmentLayer(type); })} />
+            {listedCount > 0 || designLayer ? <QuickAdjustments inTitleRow={!designLayer} onAdd={quickAdd} /> : null}
             <AddPopover
               contentClassName="z-dialog w-[404px] max-w-[calc(100vw-16px)] rounded-floating border border-hairline bg-panel-raised p-2 text-[12px] text-primary shadow-floating"
               iconClassName={designLayer ? 'h-4 w-4' : 'h-3.5 w-3.5'}
@@ -1670,6 +1671,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
             ))}
           </div>
         )}
+        {listedCount === 0 && !designLayer ? <QuickLightButtons onAdd={quickAdd} /> : null}
         <InspectorInlineDisclosure
           id="looks"
           onOpenChange={(open) => {

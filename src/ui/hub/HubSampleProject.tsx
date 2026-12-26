@@ -8,7 +8,8 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { requestDropProject } from './hubDropProject';
 import { existingSampleProject } from './hubSampleExisting';
-import { SAMPLE_PRODUCT_FOLDER_NAME, SAMPLE_PRODUCT_SPECS, sampleProductAspect, type SampleProductKind } from './hubSampleProductSpecs';
+import { SAMPLE_PRODUCTS } from './hubSampleProductNames';
+import sampleProjectTileUrl from './samples/sample-tile-project.webp';
 
 export interface HubSampleProjectProps {
   /** Runs just before the request, to show Projects where the drop queue makes the project. */
@@ -19,6 +20,8 @@ export interface HubSampleProjectProps {
   blocked?: boolean;
   /** Told on the click itself, and again when the request has been handed over or has failed. */
   onBusyChange?: (busy: boolean) => void;
+  /** Told when the photos could not be read, by whoever says so in place; without it a message appears. */
+  onUnread?: () => void;
 }
 
 export interface HubSampleTileProps {
@@ -29,6 +32,8 @@ export interface HubSampleTileProps {
   busy: boolean;
   /** Focusable, but a click does nothing: the other sample is opening, or the editor is not ready. */
   blocked?: boolean;
+  /** The last press could not read the sample's files: the tile's line says what they need, and the next press tries again. */
+  unread?: boolean;
   hint?: string;
   picture: ReactNode;
   button?: ButtonHTMLAttributes<HTMLButtonElement> & Record<`data-${string}`, string | undefined>;
@@ -39,29 +44,24 @@ export interface HubSampleTileProps {
  * marked and the label changes at once, and the picture grows slowly while the next screen loads.
  * With reduced motion only the instant change shows.
  */
-export function HubSampleTile({ kind, label, busyLabel, busy, blocked = false, hint, picture, button }: HubSampleTileProps) {
+export function HubSampleTile({ kind, label, busyLabel, busy, blocked = false, unread = false, hint, picture, button }: HubSampleTileProps) {
   const tile = (
     <button aria-busy={busy || undefined} aria-disabled={busy || blocked} aria-label={label}
       className="group focus-ring min-w-0 rounded-floating text-left focus-visible:!outline-offset-2 aria-disabled:opacity-dim data-[busy=true]:opacity-100"
       data-busy={busy ? 'true' : undefined} data-hub-card="" data-sample-tile={kind} tabIndex={0} type="button" {...button}>
       <span aria-hidden="true" className="block aspect-[8/5] w-full origin-center overflow-hidden rounded-floating transition-transform duration-[var(--mo-hover)] ease-pro group-hover:shadow-floating motion-safe:group-hover:-translate-y-1 motion-safe:group-active:translate-y-0 group-data-[busy=true]:duration-[var(--motion-slow)] group-data-[busy=true]:!translate-y-0 group-data-[busy=true]:scale-[1.06] group-data-[busy=true]:shadow-[0_0_0_2px_var(--accent)] motion-reduce:transform-none motion-reduce:transition-none">{picture}</span>
-      <span className="mt-2.5 block px-1 text-[12px] text-secondary group-hover:text-primary group-data-[busy=true]:text-primary">{busy ? busyLabel : label}</span>
+      <span className="mt-2.5 block px-1 text-[12px] text-secondary group-hover:text-primary group-data-[busy=true]:text-primary">{busy ? busyLabel : unread ? FIRST_RUN_COPY.sampleNeedsConnection : label}</span>
     </button>
   );
   return hint ? <Tooltip content={hint} side="bottom">{tile}</Tooltip> : tile;
 }
 
-/** Where each product's lid, label or ribbon sits, as top and bottom percentages of its height. */
-const ACCENT_BAND: Readonly<Record<SampleProductKind, readonly [number, number]>> = {
-  mug: [0, 8], bottle: [0, 14], box: [42, 54], jar: [0, 18], tube: [86, 100], can: [30, 70],
-};
-
 /**
- * The sample project: draws a few product photos on this device and hands them to the same
- * queue a dropped folder uses, so the sample project is an ordinary project in every way. A device
- * that already has it opens that one, so pressing the sample again never makes "Sample products (2)".
+ * The sample project: fetches six product photos and hands them to the same queue a dropped folder
+ * uses, so the sample project is an ordinary project in every way. A device that already has it
+ * opens that one, so pressing the sample again never makes "Sample project (2)".
  */
-export function useSampleProject({ beforeRequest, blocked = false, onBusyChange }: Omit<HubSampleProjectProps, 'variant'>) {
+export function useSampleProject({ beforeRequest, blocked = false, onBusyChange, onUnread }: Omit<HubSampleProjectProps, 'variant'>) {
   const actions = useOptionalCanvasActions();
   const busyRef = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -80,11 +80,11 @@ export function useSampleProject({ beforeRequest, blocked = false, onBusyChange 
       requestDropProject({
         files,
         handles: files.map(() => null),
-        folderName: SAMPLE_PRODUCT_FOLDER_NAME,
+        folderName: SAMPLE_PRODUCTS.name,
         openInTabs: () => { void actions?.openFileList(files, {}); },
       });
     } catch {
-      actions?.showToast(FIRST_RUN_COPY.trySamplesFailed, 'error');
+      if (onUnread) onUnread(); else actions?.showToast(FIRST_RUN_COPY.trySamplesFailed, 'error');
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -95,25 +95,15 @@ export function useSampleProject({ beforeRequest, blocked = false, onBusyChange 
 }
 
 /** The sample project as a picture tile or a small button. */
-export function HubSampleProject({ variant = 'button', ...request }: HubSampleProjectProps) {
+export function HubSampleProject({ variant = 'button', unread, ...request }: HubSampleProjectProps & Pick<HubSampleTileProps, 'unread'>) {
   const { busy, hint, start } = useSampleProject(request);
   if (variant === 'tile') {
     return (
-      <HubSampleTile blocked={request.blocked} busy={busy} busyLabel={FIRST_RUN_COPY.trySamplesBusy} hint={hint}
+      <HubSampleTile blocked={request.blocked} busy={busy} busyLabel={FIRST_RUN_COPY.trySamplesBusy} hint={hint} unread={unread}
         kind="project" label={FIRST_RUN_COPY.sampleProject}
         button={{ 'data-start-try-samples': 'true', onClick: () => void start() }}
         picture={(
-          <span className="grid h-full w-full grid-cols-3 grid-rows-2 gap-0.5 bg-panel-raised">
-            {SAMPLE_PRODUCT_SPECS.map(spec => (
-              <span className="relative overflow-hidden" key={spec.file} style={{ background: spec.background }}>
-                {/* The same place, size and shape as the photo it stands for, so the set looks as uneven as it is. */}
-                <span className="absolute -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-sm" data-sample-product={spec.kind}
-                  style={{ aspectRatio: sampleProductAspect(spec.kind), background: spec.color, height: `${spec.scale * 100}%`, left: `${spec.x * 100}%`, top: `${spec.y * 100}%` }}>
-                  <span className="absolute inset-x-0" style={{ background: spec.accent, top: `${ACCENT_BAND[spec.kind][0]}%`, bottom: `${100 - ACCENT_BAND[spec.kind][1]}%` }} />
-                </span>
-              </span>
-            ))}
-          </span>
+          <img alt="" className="h-full w-full object-cover" draggable={false} height={400} src={sampleProjectTileUrl} width={640} />
         )} />
     );
   }

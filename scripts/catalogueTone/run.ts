@@ -7,6 +7,7 @@ import { cutout } from '../catalogue/consistency';
 import { approvalReason, effectiveComparableView, readComparableViews, recheckComparableView, refuseComparableViewPath, verifyComparableView, type ComparableViewApproval } from '../catalogue/comparableViews';
 import { batchInput } from '../catalogue/batchJournal';
 import { createGimpshopArchive } from '@/lib/project/gimpshop';
+import { PROJECT_FILE_EXTENSION } from '@/lib/project/projectFileKinds';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { distinctToneCaptures, toneReferenceCounts } from '@/lib/marketplace/toneMatch';
 import { planToneCorrection, proposeCatalogueTone, type TonePolicy } from '@/lib/automation/agent/creativePartner/tonePolicy';
@@ -277,7 +278,7 @@ export async function runCatalogueTone(options: Options, renderer: ToneRenderer)
       manifest.savedAt = '1980-01-01T00:00:00.000Z';
       files['manifest.json'] = new TextEncoder().encode(JSON.stringify(manifest));
       const deterministic = zipSync(files, { level: 6, mtime: new Date(1980, 0, 1) });
-      const pngName = `${entry.id}.png`, projectName = `${entry.id}.gimpshop`;
+      const pngName = `${entry.id}.png`, projectName = `${entry.id}${PROJECT_FILE_EXTENSION}`;
       await writeFile(join(destination, pngName), png, { flag: 'wx' }); await writeFile(join(destination, projectName), deterministic, { flag: 'wx' });
       const held = isComparable ? Boolean(subjectPlan?.held || paperPlan?.held) : planned.held;
       result = { ...result, status: held ? 'held' : 'ok', held, png: pngName, pngSha256: hash(png), project: projectName, projectSha256: hash(deterministic), before: entry.before, after: rendered.statistics, backdropBefore: planned.backdropBefore, backdropAfter: rendered.backdropStatistics, operations, skipped: planned.skipped, uncertain: planned.uncertain, outlier: reference?.outlier ?? false };

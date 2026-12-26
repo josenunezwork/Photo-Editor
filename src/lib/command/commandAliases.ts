@@ -13,6 +13,7 @@
  * titles do not collide.
  */
 
+import { APP_NAME } from '@/lib/brand';
 import { stripConversationalEdgesV1 } from './requestNormalizer';
 
 function normalizeTitle(title: string): string {
@@ -38,8 +39,8 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'open folder in tabs': 'directory batch photos catalogue catalog browse folder',
   'duplicate document': 'duplicate copy clone photo image tab second version',
   'close photo': 'quit exit leave tab file document image',
-  'save project': 'store gimpshop archive',
-  'save project as': 'save project store gimpshop archive rename',
+  'save project': 'store gates gimpshop archive',
+  'save project as': 'save project store gates gimpshop archive rename',
   'revert to saved': 'revert go back last saved version restore original discard changes start over',
   'quick export': 'fast download last format image render publish',
   'quick export png': 'save download image png render export for web publish share social fast',
@@ -353,7 +354,8 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'copy workspace summary': 'workspace summary layout panels dock width collapsed expanded focused single panel reset drift defaults rulers pixel grid handoff copy clipboard',
   'reset workspace': 'default layout panels docks restore panel defaults scopes navigator collapse reset performance hud overlay',
   'keyboard shortcuts': 'keybindings hotkeys keys cheatsheet help',
-  'about gimpshop web': 'version info credits license licence',
+  // The old name still finds it: a person who knew the app by it looks for it here.
+  [`about ${APP_NAME.toLowerCase()}`]: 'version info credits license licence gimpshop web',
 
   // Tools
   move: 'arrange position select',

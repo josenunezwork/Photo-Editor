@@ -10,6 +10,7 @@ import { isTiffSignature, readFtypBrands } from './openableImageFile';
 const HEAD_BYTES = 512 * 1024;
 /** A GIF's second frame can sit anywhere after its first: read no further than this to look for it. */
 const GIF_SCAN_BYTES = 16 * 1024 * 1024;
+const GAIN_MAP_TAIL_BYTES = 4 * 1024 * 1024;
 /** The largest area Chromium will draw. Only consulted once a decode has failed. */
 const BROWSER_MAX_PIXELS = 268_435_456;
 
@@ -81,6 +82,18 @@ function jpegIsUntaggedCmyk(bytes: Uint8Array): boolean {
   return false;
 }
 
+/** What marks the second, brighter picture of an HDR photo: Ultra HDR, ISO 21496-1, Apple's own, and the `tmap` item of a HEIC or AVIF. */
+const GAIN_MAP = /hdrgm:Version|urn:iso:std:iso:ts:21496:-1|HDRGainMap|aux:hdrgainmap|infe[^]{8,10}tmap/u;
+
+async function holdsGainMap(file: File, head: Uint8Array): Promise<boolean> {
+  const latin1 = new TextDecoder('latin1');
+  const start = latin1.decode(head);
+  if (GAIN_MAP.test(start)) return true;
+  // An iPhone JPEG only says that more pictures follow (MPF). The mark is on the brighter one, near the end of the file.
+  if (!isJpeg(head) || !start.includes('MPF\0')) return false;
+  return GAIN_MAP.test(latin1.decode(await file.slice(Math.max(0, file.size - GAIN_MAP_TAIL_BYTES)).arrayBuffer()));
+}
+
 /** One sentence each for what an image lost on opening. Never throws; unsure reads as nothing. */
 export async function openedImageNotes(file: File): Promise<string[]> {
   try {
@@ -94,7 +107,8 @@ export async function openedImageNotes(file: File): Promise<string[]> {
     if (animated) return [imageImportNoteCopy.firstFrameOnly(file.name)];
     // A TIFF whose layers can be read opens as layers and never comes here.
     if (isTiffSignature(head)) return await (await import('./tiffLayers')).tiffHoldsPhotoshopLayers(file) ? [imageImportNoteCopy.withoutLayers(file.name)] : [];
-    return isJpeg(head) && jpegIsUntaggedCmyk(head) ? [imageImportNoteCopy.cmykApproximated] : [];
+    const notes = isJpeg(head) && jpegIsUntaggedCmyk(head) ? [imageImportNoteCopy.cmykApproximated] : [];
+    return await holdsGainMap(file, head) ? [...notes, imageImportNoteCopy.hdrLeftOut] : notes;
   } catch {
     return [];
   }

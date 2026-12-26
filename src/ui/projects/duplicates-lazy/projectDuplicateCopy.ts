@@ -21,7 +21,7 @@ export const PROJECT_DUPLICATE_COPY = {
   exclude: (title: string) => `Mark “${title}” as not a duplicate`,
   select: (title: string) => `Select “${title}” for removal`,
   remove: (count: number) => `Remove ${countNoun(count, 'Duplicate')}`,
-  review: 'Pick the photo to keep in each row.',
+  review: (groups: number) => `${countNoun(groups, 'duplicate group')} · Pick the photo to keep in each row.`,
   group: (index: number) => `Matching photos ${index}`,
   dimensions: dimensionText,
   fileSize: formatBytes,

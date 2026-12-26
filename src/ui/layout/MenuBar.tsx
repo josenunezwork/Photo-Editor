@@ -10,6 +10,7 @@ import { getProjectUndoMenu, subscribeProjectUndoMenu } from '@/ui/projects/proj
 import { projectChangeName } from '@/lib/library/projectChangeNames';
 import { useProjectSteps } from '@/state/projectUndoStack';
 import type { LayeredExportMode } from '@/lib/project/layeredExportWorkflow';
+import { projectSaveAsName } from '@/lib/project/projectFileKinds';
 import type { LayeredExportDialogRequest } from '@/ui/dialogs/useLayeredExportWorkflow';
 import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteSearchSnapshot';
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
@@ -22,6 +23,7 @@ import { ArrowLeft, ArrowRight } from 'lucide-react';
 
 import { editorCommandAutomationMeta, isEditorCommandParameters, type EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
+import { APP_SLUG } from '@/lib/brand';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboard/clipboardImage';
 import { editorHandoffDownloadFilename, editorHandoffPayload } from '@/lib/shell/editorHandoff';
@@ -203,6 +205,7 @@ import { hasPhotoColors, imageMenu } from './menuBar/imageMenu';
 import { fileMenu } from './menuBar/fileMenu';
 import { helpMenu } from '@/ui/layout/menuBar/helpMenu';
 import { usePhotoLayoutDialog } from '@/ui/layout/menuBar/usePhotoLayoutDialog';
+import { useCombineGroupPhotosDialog } from '@/ui/layout/menuBar/useCombineGroupPhotosDialog';
 import { usePrintDialog } from '@/ui/layout/menuBar/usePrintDialog';
 import { personCommands } from './menuBar/personCommands';
 import { layerMenu } from './menuBar/layerMenu';
@@ -280,11 +283,6 @@ function mapDropdownItems(
       : item;
     return transform(withChildren);
   });
-}
-
-function projectFileNameDraft(documentName: string): string {
-  const trimmed = documentName.trim() || 'Untitled';
-  return /\.gimpshop$/i.test(trimmed) ? trimmed : trimmed + '.gimpshop';
 }
 
 // ── 3. Command and rendering closure ─────────────────────────────────────────
@@ -495,6 +493,7 @@ export function MenuBar() {
   const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
   const [documentInfoOpen, setDocumentInfoOpen] = useState(false);
   const { hasPhotoLayout, openNewFromPhotos, openPhotoLayout, photoLayoutDialog } = usePhotoLayoutDialog();
+  const { openCombineGroupPhotos, combineGroupPhotosDialog } = useCombineGroupPhotosDialog();
   const [brandKitsOpen, setBrandKitsOpen] = useState(false);
   const [brandKitsMounted, setBrandKitsMounted] = useState(false);
   const [recentDialogOpen, setRecentDialogOpen] = useState(false);
@@ -553,7 +552,7 @@ export function MenuBar() {
   const [textLayerLetterSpacing, setTextLayerLetterSpacing] = useState(0);
   const [textLayerLineHeight, setTextLayerLineHeight] = useState(1.25);
   const [textLayerColor, setTextLayerColor] = useState('#f2f2f4');
-  const [saveAsName, setSaveAsName] = useState('Untitled.gimpshop');
+  const [saveAsName, setSaveAsName] = useState(() => projectSaveAsName(null, ''));
   const commandPaletteLauncherRef = useRef<HTMLButtonElement>(null);
   const windowMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const menuTriggerElementsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -1062,7 +1061,7 @@ export function MenuBar() {
     }
 
     saveAsSource.current = actions?.readProjectSaveDestination?.() ?? null;
-    setSaveAsName(savedProjectName ?? projectFileNameDraft(currentDocument.name));
+    setSaveAsName(projectSaveAsName(savedProjectName, currentDocument.name));
     saveAsVisitRef.current += 1;
     setSaveAsVisit(saveAsVisitRef.current);
     setSaveAsDialogOpen(true);
@@ -1444,7 +1443,7 @@ export function MenuBar() {
   const downloadAutomationRecipePack = useCallback(() => {
     void importRecipePackText()
       .then(({ recipePackText }) => {
-        saveTextFile('gimpshop-automation-recipes.json', recipePackText());
+        saveTextFile(`${APP_SLUG}-automation-recipes.json`, recipePackText());
         actions?.showToast('Downloaded recipes', 'success');
       })
       .catch(() => {
@@ -1897,6 +1896,7 @@ export function MenuBar() {
             onSelect: () => giveEditOnScreen(actions?.showToast) },
           { label: '-' },
           { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') }, ...transformAgainRows(actions),
+          { commandId: 'editor.edit.combine-group-photos', label: 'Combine Group Photos…', opensDialog: true, onSelect: openCombineGroupPhotos },
           { label: 'Find Specks…', opensDialog: true, disabled: !canCutPixels, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked raster layer first' : undefined, onSelect: openFindSpecks },
           { commandId: 'editor.edit.fill', label: 'Fill…', opensDialog: true, shortcut: SHORTCUTS.fill, disabled: !hasActiveLayer, disabledReason: hasDocument ? 'Select a layer first' : noDocumentReason, onSelect: () => openFillDialog(actions?.showToast) },
           ...menuFamily('Fill & Retouch', [
@@ -2139,7 +2139,7 @@ export function MenuBar() {
     layerBlocks, layerBoundsToSelection, mergeDownMeta, mergeKeyMergesSelection, mergeLayersMeta, mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, cropToSelection,
     deleteLayer, openDeleteLayerMaskDialog, deleteSelectedLayers, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog, openLayerViaCopy,
-    openExportDialog, quickExportLast, openLayeredExport, flattenImage, mergeDownOrSelection, openNewDialog, openNewFromPhotos, openPhotoLayout, hasPhotoLayout, openPrintDialog, openNewGroupDialog, openFilterDialog, setFilterGalleryOpen,
+    openExportDialog, quickExportLast, openLayeredExport, flattenImage, mergeDownOrSelection, openNewDialog, openNewFromPhotos, openPhotoLayout, hasPhotoLayout, openPrintDialog, openCombineGroupPhotos, openNewGroupDialog, openFilterDialog, setFilterGalleryOpen,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog, openSmartObjectCommitReview,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette, detachedProjectName, projectLinked, hasOpenedProjectFile,
     showOpenDocuments,
@@ -2543,7 +2543,7 @@ export function MenuBar() {
           <>
             {hasDocument && !hubOpen ? (
               // It keeps its place while it loads, so nothing beside it moves. On a phone it would push Search off the row.
-              <span className="flex min-w-10 shrink-0 max-[425px]:hidden"><Suspense fallback={null}><PhotoDragOut onExport={openExportDialog} /></Suspense></span>
+              <span className="flex min-w-10 shrink-0 max-[425px]:hidden lg:min-w-[92px]"><Suspense fallback={null}><PhotoDragOut onExport={openExportDialog} /></Suspense></span>
             ) : null}
             {AskTopBarButton && !hubOpen ? (
               <Suspense fallback={null}>
@@ -2843,6 +2843,7 @@ export function MenuBar() {
         </SeparateSuspense>
       ) : null}
       {photoLayoutDialog}
+      {combineGroupPhotosDialog}
       {printDialog}
       {brandKitsMounted ? (
         <Suspense fallback={null}>

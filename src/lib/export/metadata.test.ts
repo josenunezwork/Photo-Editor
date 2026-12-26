@@ -4,15 +4,9 @@ import { chooseAiMark, exportAiMark } from '@/lib/layer/aiMark';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 
-import {
-  embedJpegExportMetadata,
-  embedJpegPixelDensity,
-  embedPngExportMetadata,
-  embedPngPixelDensity,
-  exportMetadataXmp,
-  formatCarriesExportMetadata,
-  normalizeExportMetadata,
-} from './metadata';
+import { readBlobAiMark } from './blobAiMark';
+import { readFileAiMark } from './fileAiMark';
+import { embedJpegExportMetadata, embedJpegPixelDensity, embedPngExportMetadata, embedPngPixelDensity, exportMetadataXmp, fileMetadata, formatCarriesExportMetadata, normalizeExportMetadata } from './metadata';
 import { encodePixelsToBlob, type EncodeOptions, type ExportFormat } from './exportFormats';
 
 const encoder = new TextEncoder();
@@ -443,5 +437,144 @@ describe('the AI mark', () => {
     expect(exportAiMark({ ...picture(photo, made), activeLayerId: 'made' }, 'active-layer')).toBe('all');
     chooseAiMark(false);
     try { expect(exportAiMark(picture(photo, painted))).toBeUndefined(); } finally { chooseAiMark(true); }
+  });
+
+  it('reads back the AI mark from PNG, JPEG, WebP, TIFF, PDF, PSD, OpenRaster, and SVG, and keeps it on reopen', async () => {
+    for (const format of ['png', 'jpeg', 'webp', 'tiff', 'pdf'] as const) {
+      expect(readFileAiMark(await file({ format, aiMade: 'part' })), `${format}:part`).toBe('part');
+      expect(readFileAiMark(await file({ format, aiMade: 'all' })), `${format}:all`).toBe('all');
+      expect(readFileAiMark(await file({ format })), `${format}:none`).toBeUndefined();
+    }
+    const { createOpenRasterArchive, createFlattenedOpenRasterArchive, parseOpenRasterArchive } = await import('@/lib/project/openRaster');
+    const { createSvgExport } = await import('@/lib/project/svgExport');
+    const { createPhotoshopDocument } = await import('@/lib/project/photoshop');
+    const { loadPhotoshop } = await import('@/lib/project/photoshopLoader');
+    const photoLayer = createRasterLayer({ id: 'photo', name: 'Photo', width: 2, height: 1 });
+    const aiLayer = createRasterLayer({ id: 'ai', name: 'AI', width: 2, height: 1, aiMade: 'part' });
+    const doc = createDocument({ name: 'Shelf', width: 2, height: 1, layers: [photoLayer, aiLayer], activeLayerId: 'ai' });
+
+    const ora = await createOpenRasterArchive({ document: doc, readLayerPixels: () => photo, readMergedPixels: () => photo });
+    const reopenedOra = parseOpenRasterArchive(ora.archive);
+    expect(exportAiMark(reopenedOra.document)).toBe('part');
+    expect(readFileAiMark(reopenedOra.files['mergedimage.png']!)).toBe('part');
+
+    const flatOra = await createFlattenedOpenRasterArchive({ document: doc, mergedPixels: photo });
+    const reopenedFlatOra = parseOpenRasterArchive(flatOra.archive);
+    expect(exportAiMark(reopenedFlatOra.document)).toBe('part');
+
+    const svg = await createSvgExport({ document: doc, drawPixels: () => photo });
+    expect(readFileAiMark(new Uint8Array(await svg.blob.arrayBuffer()))).toBe('part');
+
+    const { initializeCanvas } = await import('ag-psd');
+    initializeCanvas(
+      () => { throw new Error('Unexpected canvas request'); },
+      (width, height) => ({ colorSpace: 'srgb', data: new Uint8ClampedArray(width * height * 4), height, width } as ImageData),
+    );
+    const psd = createPhotoshopDocument({ document: doc, readLayerPixels: () => photo, readMergedPixels: () => photo });
+    expect(readFileAiMark(psd.data)).toBe('part');
+    const reopenedPsd = (await loadPhotoshop()).parsePhotoshopBuffer(psd.data);
+    expect(exportAiMark(reopenedPsd.document)).toBe('part');
+
+    // Off stays off across OpenRaster and SVG.
+    chooseAiMark(false);
+    try {
+      const oraOff = await createOpenRasterArchive({ document: doc, readLayerPixels: () => photo, readMergedPixels: () => photo });
+      expect(readFileAiMark(parseOpenRasterArchive(oraOff.archive).files['mergedimage.png']!)).toBeUndefined();
+      const svgOff = await createSvgExport({ document: doc, drawPixels: () => photo });
+      expect(readFileAiMark(new Uint8Array(await svgOff.blob.arrayBuffer()))).toBeUndefined();
+    } finally {
+      chooseAiMark(true);
+    }
+    const rawPng = await file({ format: 'png' });
+    expect(readFileAiMark(embedPngExportMetadata(rawPng, fileMetadata(undefined, 'all')))).toBe('all');
+
+    // Bounded blob reader finds marks past 512 KB (e.g. large JPEG EXIF/ICC padding before APP1 XMP, or head-XMP PDF).
+    const markedJpeg = await file({ format: 'jpeg', aiMade: 'part' });
+    const appPadding = new Uint8Array(64_000);
+    appPadding[0] = 0xff; appPadding[1] = 0xe2;
+    const appLen = appPadding.byteLength - 2;
+    appPadding[2] = (appLen >> 8) & 0xff; appPadding[3] = appLen & 0xff;
+    const paddedJpegParts: BlobPart[] = [markedJpeg.subarray(0, 2)];
+    for (let i = 0; i < 9; i += 1) paddedJpegParts.push(appPadding);
+    paddedJpegParts.push(markedJpeg.subarray(2));
+    expect(await readBlobAiMark(new Blob(paddedJpegParts, { type: 'image/jpeg' }))).toBe('part');
+
+    const headPdf = new Blob([
+      `%PDF-1.7\n${exportMetadataXmp({ aiMade: 'all' })}\n`,
+      new Uint8Array(600_000),
+      '%%EOF\n',
+    ], { type: 'application/pdf' });
+    expect(await readBlobAiMark(headPdf)).toBe('all');
+    expect(readFileAiMark(new Uint8Array(await headPdf.arrayBuffer()))).toBe('all');
+
+    // Hidden AI layer in OpenRaster leaves both mergedimage.png and every data/*.png unmarked.
+    const hiddenAiDoc = createDocument({
+      name: 'HiddenAI',
+      width: 2,
+      height: 1,
+      layers: [photoLayer, { ...aiLayer, visible: false }],
+      activeLayerId: 'photo',
+    });
+    const hiddenOra = await createOpenRasterArchive({ document: hiddenAiDoc, readLayerPixels: () => photo, readMergedPixels: () => photo });
+    const parsedHiddenOra = parseOpenRasterArchive(hiddenOra.archive);
+    expect(readFileAiMark(parsedHiddenOra.files['mergedimage.png']!)).toBeUndefined();
+    for (const [entryName, entryBytes] of Object.entries(parsedHiddenOra.files)) {
+      if (entryName.startsWith('data/')) expect(readFileAiMark(entryBytes), entryName).toBeUndefined();
+    }
+
+    // Streamed ZIP mark reads for `.ora` and our own files, new ending or old, respect layer visibility without full decompression.
+    const { readProjectFileAiMark } = await import('@/lib/library/projectFileAiMark');
+    const { createGimpshopArchive } = await import('@/lib/project/gimpshop');
+    const visibleGimpshop = await createGimpshopArchive({
+      document: doc,
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      readLayerPixels: () => photo,
+      readMaskPixels: () => null,
+    });
+    const hiddenGimpshop = await createGimpshopArchive({
+      document: hiddenAiDoc,
+      viewport: { zoom: 1, panX: 0, panY: 0 },
+      readLayerPixels: () => photo,
+      readMaskPixels: () => null,
+    });
+    expect(await readProjectFileAiMark(new File([ora.archive as BlobPart], 'shelf.ora'))).toBe('part');
+    expect(await readProjectFileAiMark(new File([hiddenOra.archive as BlobPart], 'hidden.ora'))).toBeUndefined();
+    for (const name of ['shelf.gates', 'shelf.gimpshop']) {
+      expect(await readProjectFileAiMark(new File([visibleGimpshop as BlobPart], name)), name).toBe('part');
+    }
+    expect(await readProjectFileAiMark(new File([hiddenGimpshop as BlobPart], 'hidden.gimpshop'))).toBeUndefined();
+
+    // PNG chunk scanner handles >256 IDAT chunks before trailing XMP and >256 KB pre-IDAT ancillary chunks in Blobs.
+    const buildPngChunk = (type: string, data: Uint8Array): Uint8Array => {
+      const out = new Uint8Array(12 + data.byteLength);
+      new DataView(out.buffer).setUint32(0, data.byteLength, false);
+      out.set(encoder.encode(type), 4);
+      out.set(data, 8);
+      new DataView(out.buffer).setUint32(8 + data.byteLength, independentCrc32(out.subarray(4, 8 + data.byteLength)), false);
+      return out;
+    };
+    const markedSmallPng = embedPngExportMetadata(fakePng(), fileMetadata(undefined, 'part'));
+    const xmpChunk = markedSmallPng.subarray(33, markedSmallPng.byteLength - 12);
+    const dummyIdat = buildPngChunk('IDAT', new Uint8Array(4));
+    const manyIdatsParts: Uint8Array[] = [fakePng().subarray(0, 33)];
+    for (let i = 0; i < 300; i += 1) manyIdatsParts.push(dummyIdat);
+    manyIdatsParts.push(xmpChunk, fakePng().subarray(fakePng().byteLength - 12));
+    const manyIdatsPng = new Uint8Array(manyIdatsParts.reduce((sum, p) => sum + p.byteLength, 0));
+    let pos = 0;
+    for (const part of manyIdatsParts) { manyIdatsPng.set(part, pos); pos += part.byteLength; }
+    expect(readFileAiMark(manyIdatsPng)).toBe('part');
+
+    const markedAllPng = embedPngExportMetadata(fakePng(), fileMetadata(undefined, 'all'));
+    const xmpAllChunk = markedAllPng.subarray(33, markedAllPng.byteLength - 12);
+    const hugeIccp = buildPngChunk('iCCP', new Uint8Array(300_000));
+    const bigIdat = buildPngChunk('IDAT', new Uint8Array(300_000));
+    const hugeIccpBlob = new Blob([
+      fakePng().subarray(0, 33) as BlobPart,
+      hugeIccp as BlobPart,
+      xmpAllChunk as BlobPart,
+      bigIdat as BlobPart,
+      fakePng().subarray(fakePng().byteLength - 12) as BlobPart,
+    ], { type: 'image/png' });
+    expect(await readBlobAiMark(hugeIccpBlob)).toBe('all');
   });
 });

@@ -1,6 +1,5 @@
 type src/lib/image/open.ts -> src/engine/ResourceManager.ts
 type src/lib/image/open.ts -> src/model/types.ts
-type src/lib/image/sample.ts -> src/engine/ResourceManager.ts
 type src/lib/image/sample.ts -> src/model/AdjustmentNode.ts
 type src/lib/image/sourceProvenance.ts -> src/model/Layer.ts
 type src/lib/image/tiffLayers.ts -> src/lib/project/photoshop.ts

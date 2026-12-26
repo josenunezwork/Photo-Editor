@@ -17,10 +17,37 @@ import type { Document } from '@/model/Document';
  */
 
 export const OPEN_RASTER_MIME_TYPE = 'image/openraster';
-export const PROJECT_ARCHIVE_EXTENSION = '.gimpshoproj';
+/** The type a whole project claims. Kept from the app's first name: it is stored and exchanged, and nobody reads it. */
+export const PROJECT_ARCHIVE_MIME = 'application/x-gimpshop-project';
+
+/**
+ * The endings of our own files; a new file gets the first. An ending never leaves these lists: a file opens under any
+ * of them and is saved back under the one it has. Not from `brand.ts`, because files outlive a name.
+ */
+export const PROJECT_FILE_EXTENSIONS = ['.gates', '.gimpshop'] as const;
+export const PROJECT_ARCHIVE_EXTENSIONS = ['.gatesproject', '.gimpshoproj'] as const;
+export const PROJECT_FILE_EXTENSION = PROJECT_FILE_EXTENSIONS[0];
+export const PROJECT_ARCHIVE_EXTENSION = PROJECT_ARCHIVE_EXTENSIONS[0];
+
+const endsInOneOf = (name: string, extensions: readonly string[]): boolean => {
+  const lower = name.toLowerCase();
+  return extensions.some((extension) => lower.endsWith(extension));
+};
+
+export const hasProjectFileExtension = (name: string): boolean => endsInOneOf(name, PROJECT_FILE_EXTENSIONS);
+export const hasProjectArchiveExtension = (name: string): boolean => endsInOneOf(name, PROJECT_ARCHIVE_EXTENSIONS);
+
+/** The name without our ending, however often it was added. */
+export function withoutProjectFileExtension(name: string): string {
+  return name.trim().replace(/(?:\.(?:gates|gimpshop))+$/iu, '');
+}
 
 export function isGimpshopProjectFile(file: Pick<File, 'name' | 'type'>): boolean {
-  return file.name.toLowerCase().endsWith('.gimpshop') || file.type === 'application/x-gimpshop';
+  return hasProjectFileExtension(file.name) || file.type === 'application/x-gimpshop';
+}
+
+export function isProjectArchiveFile(file: Pick<File, 'name' | 'type'>): boolean {
+  return hasProjectArchiveExtension(file.name) || file.type === PROJECT_ARCHIVE_MIME;
 }
 
 export function isOpenRasterFile(file: Pick<File, 'name' | 'type'>): boolean {
@@ -28,7 +55,7 @@ export function isOpenRasterFile(file: Pick<File, 'name' | 'type'>): boolean {
 }
 
 /** Characters a file system cannot hold in a file name (POSIX/Windows reserved and control characters). */
-const UNSAFE_FILENAME_CHAR = /[\u0000-\u001f\u007f\\/:*?"<>|]/g;
+const UNSAFE_FILENAME_CHAR = /[\u0000-\u001f\u007f-\u009f\\/:*?"<>|]/g;
 
 /** Replaces only what a file system cannot hold; Unicode letters, digits and ordinary punctuation are kept. */
 export function sanitizeFileName(name: string): string {
@@ -36,8 +63,21 @@ export function sanitizeFileName(name: string): string {
   return cleaned.length > 0 ? cleaned : 'Untitled';
 }
 
-export function projectDownloadName(document: Document): string {
-  return projectFileNamePreview(document.name).downloadName;
+/** What this document's first file is called. */
+export function projectDownloadName(document: Pick<Document, 'name'>): string {
+  return sanitizeFileName(withoutProjectFileExtension(document.name)) + PROJECT_FILE_EXTENSION;
+}
+
+/** What Save Project As proposes. It makes a new file, so work opened from an older one gets the ending of today. */
+export function projectSaveAsName(savedName: string | null, documentName: string): string {
+  return (withoutProjectFileExtension(savedName ?? documentName) || 'Untitled') + PROJECT_FILE_EXTENSION;
+}
+
+/** A name somebody typed or a command sent: one of our endings is kept, and any other name gets the first. */
+export function normalizeProjectFileName(name: string): string {
+  const typed = name.trim().toLowerCase();
+  const extension = PROJECT_FILE_EXTENSIONS.find((ending) => typed.endsWith(ending)) ?? PROJECT_FILE_EXTENSION;
+  return sanitizeFileName(withoutProjectFileExtension(name)) + extension;
 }
 
 export function openRasterDownloadName(document: Pick<Document, 'name'>): string {
@@ -50,12 +90,10 @@ export interface ProjectFileNamePreview {
 }
 
 export function projectFileNamePreview(fileName: string): ProjectFileNamePreview {
-  const trimmed = fileName.trim();
-  const withoutExtension = trimmed.replace(/(?:\.gimpshop)+$/i, '');
-  const downloadName = sanitizeFileName(withoutExtension) + '.gimpshop';
+  const downloadName = normalizeProjectFileName(fileName);
 
   return {
     downloadName,
-    note: trimmed.length > 0 ? 'Downloads as ' + downloadName : 'Blank names download as ' + downloadName,
+    note: fileName.trim().length > 0 ? 'Downloads as ' + downloadName : 'Blank names download as ' + downloadName,
   };
 }

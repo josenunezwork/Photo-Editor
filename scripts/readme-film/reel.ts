@@ -30,7 +30,7 @@ export interface Reel {
   readonly only?: 'sheet' | readonly [from: number, to: number];
 }
 
-/** Copies of drawings in src/ui/icons, which scripts may not import: one that is drawn anew there is copied again. */
+/** Copies of the drawings in src/ui/icons and of Ask's mark (src/ui/primitives/AskMark.tsx), which scripts may not import: one that is drawn anew there is copied again. */
 function iconMarkup(name: string): string {
   const markup = (ICONS as Readonly<Record<string, string>>)[name];
   if (markup === undefined) throw new Error(`No icon "${name}" in scripts/readme-film/icons.json.`);

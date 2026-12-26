@@ -1,26 +1,25 @@
-import samplePhotoUrl from './sample-citrus.svg';
+import lakeUrl from '@/lib/image/sample-lake.jpg';
+import { readSampleFile } from '@/lib/image/sampleFile';
 
-/** The one built-in sample photo, opened by Start's sample tile and by Ask's "Try a Sample". Start does not count it as one of the person's own recent files. */
-export const SAMPLE_PHOTO = Object.freeze({ url: samplePhotoUrl, fileName: 'Citrus still life.jpg', width: 1920, height: 1200 });
+import samplePhotoFileUrl from './samples/sample-photo-dog.jpg';
+import samplePhotoTileUrl from './samples/sample-tile-photo.webp';
 
-/** The drawing as the photo it stands for. Drawn here, it opens at a photo's size and stays sharp. */
-async function drawSamplePhoto(): Promise<File> {
-  const picture = new Image(SAMPLE_PHOTO.width, SAMPLE_PHOTO.height);
-  picture.src = SAMPLE_PHOTO.url;
-  await picture.decode();
-  const canvas = document.createElement('canvas');
-  canvas.width = SAMPLE_PHOTO.width;
-  canvas.height = SAMPLE_PHOTO.height;
-  canvas.getContext('2d')?.drawImage(picture, 0, 0, canvas.width, canvas.height);
-  const blob = await new Promise<Blob | null>((resolve) => { canvas.toBlob(resolve, 'image/jpeg', 0.95); });
-  if (!blob) throw new Error('Sample unavailable');
-  return new File([blob], SAMPLE_PHOTO.fileName, { type: 'image/jpeg' });
-}
+/**
+ * The one built-in sample photo, opened by Start's sample tile and by Ask's "Try a Sample". `url` is the small picture on
+ * the tile; the photo itself, the same crop at full size, is fetched when wanted.
+ */
+export const SAMPLE_PHOTO = Object.freeze({ url: samplePhotoTileUrl, fileUrl: samplePhotoFileUrl, fileName: 'Dog on the beach.jpg', width: 2496, height: 1560 });
 
-/** A shipped sample as an ordinary one-layer photo file, the still life when none is named; rejects when it cannot be read. */
-export async function readSamplePhotoFile(sample?: { readonly url: string; readonly fileName: string }): Promise<File> {
-  if (!sample) return drawSamplePhoto();
-  const response = await fetch(sample.url);
-  if (!response.ok) throw new Error('Sample unavailable');
-  return new File([await response.blob()], sample.fileName, { type: 'image/jpeg' });
+/** A second photo for what needs two at once: the lake of the sample document. */
+export const SECOND_SAMPLE_PHOTO = Object.freeze({ url: lakeUrl, fileName: 'Mountain lake.jpg' });
+
+const DRAWN_SAMPLE_PHOTO_NAME = 'Citrus still life.jpg';
+
+/** Whether a file name, with or without its ending, is a sample photo's: Start does not count it as the person's own recent work. */
+export const isSamplePhotoName = (name: string): boolean => [SAMPLE_PHOTO.fileName, SECOND_SAMPLE_PHOTO.fileName, DRAWN_SAMPLE_PHOTO_NAME]
+  .some(own => own === name || own.startsWith(`${name}.`));
+
+/** A shipped sample as an ordinary one-layer photo file, the dog when none is named. Rejects when it cannot be read, as without a connection. */
+export async function readSamplePhotoFile(sample: { readonly url: string; readonly fileName: string } = { url: SAMPLE_PHOTO.fileUrl, fileName: SAMPLE_PHOTO.fileName }): Promise<File> {
+  return new File([await readSampleFile(sample.url)], sample.fileName, { type: 'image/jpeg' });
 }

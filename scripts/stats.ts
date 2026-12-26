@@ -15,6 +15,7 @@ import { BLEND_MODES, type BlendModeDefinition } from '@/engine/blendModes';
 import { OP_DEFINITIONS, opDefinitionsByCategory } from '@/engine/ops/registry';
 import { OP_PRESETS } from '@/engine/ops/presets';
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
+import { APP_NAME } from '@/lib/brand';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 
 const categories = opDefinitionsByCategory().map((group) => ({
@@ -50,7 +51,7 @@ if (process.argv.includes('--json')) {
     ['Layer-style presets', stats.layerStylePresets],
   ];
   const label = (s: string) => s.padEnd(30);
-  process.stdout.write('\nGIMPshop Web — feature counts\n');
+  process.stdout.write(`\n${APP_NAME} — feature counts\n`);
   process.stdout.write('─'.repeat(46) + '\n');
   for (const [name, value] of rows) {
     process.stdout.write(`${label(name)} ${value}\n`);

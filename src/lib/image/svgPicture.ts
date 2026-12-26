@@ -37,9 +37,20 @@ function drawnElements(document: Document): number {
   return count(document.documentElement);
 }
 
+const UNITS: Readonly<Record<string, number>> = { '': 1, px: 1, pt: 4 / 3, pc: 16, mm: 96 / 25.4, cm: 96 / 2.54, in: 96 };
+
+/** In user units; null when the unit depends on something a drawing alone does not say. */
+export function readSvgLength(value: string | null | undefined, whole?: number): number | null {
+  const match = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*([a-z%]*)\s*$/i.exec(value ?? '');
+  if (!match) return null;
+  const unit = match[2]!.toLowerCase();
+  const scale = unit === '%' ? (whole === undefined ? undefined : whole / 100) : UNITS[unit];
+  return scale === undefined ? null : Number(match[1]) * scale;
+}
+
 /**
- * The SVG with its size written out at `longestEdge`, or null when it says no size at all or would
- * expand past what a logo needs. An image
+ * The SVG with its size written out at `longestEdge`, or null when it says no size at all (`svgPage.ts` finds one) or
+ * would expand past what a logo needs. An image
  * element runs no script and loads nothing an SVG links to, so the drawing cannot reach the network.
  */
 export function sizedSvgText(text: string, longestEdge: number): string | null {
@@ -47,14 +58,10 @@ export function sizedSvgText(text: string, longestEdge: number): string | null {
   if (!parsed) return null;
   const root = parsed.documentElement;
   if (drawnElements(parsed) > MAX_SVG_ELEMENTS) return null;
-  const pixels = (name: string) => {
-    const match = /^\s*(\d*\.?\d+)(px)?\s*$/.exec(root.getAttribute(name) ?? '');
-    return match ? Number(match[1]) : 0;
-  };
   const box = (root.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number);
   const hasBox = box.length === 4 && box.every(Number.isFinite) && box[2]! > 0 && box[3]! > 0;
-  const width = hasBox ? box[2]! : pixels('width');
-  const height = hasBox ? box[3]! : pixels('height');
+  const width = hasBox ? box[2]! : readSvgLength(root.getAttribute('width')) ?? 0;
+  const height = hasBox ? box[3]! : readSvgLength(root.getAttribute('height')) ?? 0;
   if (!(width > 0 && height > 0)) return null;
   if (!hasBox) root.setAttribute('viewBox', `0 0 ${width} ${height}`);
   const scale = longestEdge / Math.max(width, height);

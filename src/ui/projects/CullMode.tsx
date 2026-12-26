@@ -1718,7 +1718,7 @@ export function CullMode() {
                   aria-disabled={headerControlsBlocked}
                   aria-label={`Rate ${star === 1 ? '1 star' : `${star.toString()} stars`}`}
                   aria-pressed={filled}
-                  className="btn btn-ghost focus-ring mo-press inline-flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-warn [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+                  className="btn btn-ghost focus-ring mo-press inline-flex h-7 w-7 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
                   data-cull-persistence-disabled={headerControlsBlocked ? 'true' : undefined}
                   data-cull-rating-star={star.toString()}
                   // Clicking the current rating clears it (matches the tile control);
@@ -1727,7 +1727,7 @@ export function CullMode() {
                   onClick={() => { if (!headerControlsBlocked) applyRating(rating === star ? null : star, false); }}
                   type="button"
                 >
-                  <Star aria-hidden="true" className={'h-3.5 w-3.5 ' + (filled ? 'fill-warn text-warn' : '')} />
+                  <Star aria-hidden="true" className={'h-3.5 w-3.5 ' + (filled ? 'fill-primary text-primary' : '')} />
                 </button>
               </Tooltip>
             );
@@ -1972,6 +1972,8 @@ export function CullMode() {
             <ChevronLeft aria-hidden="true" className="h-4 w-4" />
           </IconButton>
         </Tooltip>
+        {reference ? renderPane('reference', reference) : null}
+        {challenger ? renderPane('challenger', challenger) : null}
         <Tooltip content={`${comparison ? CULL_COMPARE_NEXT : CULL_NEXT_PHOTO} (→)`} side="bottom">
           <IconButton
             aria-disabled={nextBlocked}
@@ -1985,8 +1987,6 @@ export function CullMode() {
             <ChevronRight aria-hidden="true" className="h-4 w-4" />
           </IconButton>
         </Tooltip>
-        {reference ? renderPane('reference', reference) : null}
-        {challenger ? renderPane('challenger', challenger) : null}
       </div>
 
       {isComplete ? (
