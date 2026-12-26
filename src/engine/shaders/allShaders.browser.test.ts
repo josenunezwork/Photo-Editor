@@ -12,6 +12,8 @@ import * as blendIfParityHarness from './blendIfParityHarness';
 import * as blendParityHarness from './blendParityHarness';
 import * as common from './common';
 import * as maskProperties from './maskProperties';
+import * as areaCoverage from './ops/areaCoverage';
+import * as areaLightness from './ops/areaLightness';
 import * as blur from './ops/blur';
 import * as color from './ops/color';
 import * as composite from './ops/composite';
@@ -24,6 +26,7 @@ import * as pixel from './ops/pixel';
 import * as regionalGaussianBlur from './ops/regionalGaussianBlur';
 import * as shadowsHighlights from './ops/shadowsHighlights';
 import * as shared from './ops/shared';
+import * as smoothSkin from './ops/smoothSkin';
 import * as stylize from './ops/stylize';
 import * as tone from './ops/tone';
 
@@ -47,6 +50,8 @@ const MODULES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   'blendParityHarness.ts': blendParityHarness,
   'common.ts': common,
   'maskProperties.ts': maskProperties,
+  'ops/areaCoverage.ts': areaCoverage,
+  'ops/areaLightness.ts': areaLightness,
   'ops/blur.ts': blur,
   'ops/color.ts': color,
   'ops/composite.ts': composite,
@@ -59,6 +64,7 @@ const MODULES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   'ops/regionalGaussianBlur.ts': regionalGaussianBlur,
   'ops/shadowsHighlights.ts': shadowsHighlights,
   'ops/shared.ts': shared,
+  'ops/smoothSkin.ts': smoothSkin,
   'ops/stylize.ts': stylize,
   'ops/tone.ts': tone,
 };
@@ -98,9 +104,11 @@ function collect(): { programs: Program[]; snippets: Program[] } {
   for (const snippet of snippets) {
     if (programs.some((program) => program.source.includes(snippet.source))) continue;
     const prelude = snippet.source === common.colorManagementGLSL ? '' : common.colorManagementGLSL;
+    // The brush programs give these two to the blend code they splice in.
+    const given = snippet.source === blend.paintBlendGLSL ? 'const float EPSILON = 1e-6;\nuniform int uBlendMode;\n' : '';
     programs.push({
       name: `${snippet.name} (wrapped)`,
-      source: `${VERSION}\nprecision highp float;\n${prelude}\n${snippet.source}\nout vec4 fragColor;\nvoid main() { fragColor = vec4(0.0); }\n`,
+      source: `${VERSION}\nprecision highp float;\n${prelude}\n${given}${snippet.source}\nout vec4 fragColor;\nvoid main() { fragColor = vec4(0.0); }\n`,
     });
   }
   return { programs, snippets };

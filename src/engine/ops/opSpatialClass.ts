@@ -1,9 +1,10 @@
 import type { AdjustmentNode, AdjustmentOpType } from '@/model/AdjustmentNode';
 import type { Size } from '@/model/types';
 
+import { areaReach } from './areaLightness';
 import { gaussianHalf, numberParam } from './curveMath';
 import { gaussianPyramidPlan } from './gaussianPyramid';
-import { shadowsHighlightsRadius } from './shadowsHighlights';
+import { shadowsHighlightsGrid, shadowsHighlightsRadius } from './shadowsHighlights';
 import { clarityGuideSigma } from './edgeSafeDetail';
 import { OIL_PAINT_MAX_RADIUS, usesBrightnessSteps, usesEdgeSafeDetail } from './registry';
 import { smoothSkinFineSigma, smoothSkinSpotSigma, smoothSkinToneSigma } from './smoothSkin';
@@ -196,7 +197,8 @@ export const OP_SPATIAL_CLASS: Record<AdjustmentOpType, OpSpatialClass> = {
   'sketch': around(() => 2), // 3x3 Sobel
   'shadows-highlights': spatial((node, layerSize) => {
     const radius = shadowsHighlightsRadius(node, layerSize.w, layerSize.h);
-    return gaussianPad(radius, radius, layerSize);
+    const grid = shadowsHighlightsGrid(node, layerSize.w, layerSize.h);
+    return Math.max(gaussianPad(radius, radius, layerSize), grid ? areaReach(grid) : 0);
   }),
   'clarity': around((node, layerSize) => {
     const radius = Math.max(1, numberParam(node, 'radius', 40));

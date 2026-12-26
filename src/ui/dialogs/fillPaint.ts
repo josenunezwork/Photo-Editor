@@ -1,10 +1,11 @@
 import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
-import { hexToRgba } from '@/lib/color/color';
+import { hexToRgba, rgbaToLinearTuple } from '@/lib/color/color';
 import { maskGeometry } from '@/lib/layer/maskProperties';
 import type { Document } from '@/model/Document';
-import { activeLayerOf, createId, layerSourceSize, type Layer } from '@/model/Layer';
+import { activeLayerOf, createId, createRasterLayer, layerSourceSize, type Layer } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
 import { flushPendingRasterCommit, useEditorStore, type LayerResourceBridge as ResourceBridge } from '@/state/editorStore';
+import { insertionIndexAboveActive, insertLayer, parentForNewLayer } from '@/state/layerStateHelpers';
 import { paintAsOnLayer, paintPastTransparencyLock } from '@/state/transparencyLock';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { copyDrawableTarget, drawablePaintColor, redoFromCopy, restoreDrawableTarget } from '@/ui/canvas/hooks/useDrawableTarget';
@@ -134,29 +135,46 @@ interface StandIn {
   readonly dispose: () => void;
 }
 
-/**
- * The fill on the photo itself, at full size: a stand-in with its own copy of the pixels takes the layer's place in a
- * transient document, so nothing reaches the document, History or a file.
- */
+/** A transient document in the photo's place on the screen, until it is cleared: nothing of it reaches the document, History or a file. */
+function onScreen(preview: NonNullable<PreviewPort>, source: Document, layer: Layer) {
+  const ownerToken = createId('photo-action-preview');
+  let leaseToken: string | null = null;
+  return {
+    clear: () => { if (leaseToken) preview({ kind: 'clear', leaseToken, ownerToken }); },
+    show: (previewDocument: Document): boolean => {
+      const result = preview({
+        affectedEffectNodeIds: layer.effects.map((effect) => effect.id),
+        kind: 'show',
+        ownerToken,
+        presentation: NO_WORDS,
+        previewDocument,
+        sourceDocument: source,
+      });
+      leaseToken = result.code === 'shown' ? result.leaseToken : null;
+      return leaseToken !== null;
+    },
+  };
+}
+
+/** The fill on the photo itself, at full size: a stand-in with its own copy of the pixels takes the layer's place. */
 function openStandIn(preview: PreviewPort): StandIn | null {
   const { document: source, resourceBridge: bridge } = useEditorStore.getState();
   const layer = activeLayerOf(source);
   const own = fillTarget();
   if (!preview || !source || !layer || !bridge || !own?.coverage) return null;
   const { coverage, target } = own;
-  const ownerToken = createId('photo-action-preview');
+  const screen = onScreen(preview, source, layer);
   const standIn: Layer = { ...layer, id: createId('fill-stand-in') };
   const shown: Document = {
     ...source, activeLayerId: standIn.id, layers: source.layers.map((other) => (other.id === layer.id ? standIn : other)),
   };
   // A layer is painted from its own pixels; a mask has no id of its own, so it is painted from a copy.
   const maskCopy = target.kind === 'mask' ? createId('fill-mask') : null;
-  let leaseToken: string | null = null;
   let ended = false;
   const dispose = () => {
     if (ended) return;
     ended = true;
-    if (leaseToken) preview({ kind: 'clear', leaseToken, ownerToken });
+    screen.clear();
     if (useEditorStore.getState().resourceBridge !== bridge) return;
     bridge.disposeLayer(standIn.id);
     if (maskCopy) bridge.disposeBackup(maskCopy);
@@ -181,16 +199,7 @@ function openStandIn(preview: PreviewPort): StandIn | null {
         if (error instanceof TextureRefusedError) return false;
         throw error;
       }
-      const result = preview({
-        affectedEffectNodeIds: layer.effects.map((effect) => effect.id),
-        kind: 'show',
-        ownerToken,
-        presentation: NO_WORDS,
-        previewDocument: { ...shown },
-        sourceDocument: source,
-      });
-      leaseToken = result.code === 'shown' ? result.leaseToken : null;
-      return leaseToken !== null;
+      return screen.show({ ...shown });
     },
   };
 }
@@ -200,6 +209,42 @@ export function openFillPreview(preview: PreviewPort): FillPreview | null {
   return standIn && {
     dispose: standIn.dispose,
     show: (fill, alpha) => standIn.show((bridge, id, from) => paintFill(bridge, id, from, standIn.target, standIn.coverage, fill, alpha)),
+  };
+}
+
+/** The fill on a layer of its own above the active one, where `addFillLayer` puts it. */
+export function openFillLayerPreview(preview: PreviewPort): FillPreview | null {
+  const { document: source, resourceBridge: bridge } = useEditorStore.getState();
+  const below = activeLayerOf(source);
+  if (!preview || !source || !below || !bridge) return null;
+  const { height, width } = source;
+  const own = createRasterLayer({ height, id: createId('fill-stand-in'), name: '', parentId: parentForNewLayer(source), width });
+  const shown: Document = { ...insertLayer(source, own, insertionIndexAboveActive(source, own.parentId ?? null)), revision: source.revision };
+  const screen = onScreen(preview, source, below);
+  let ended = false;
+  const dispose = () => {
+    if (ended) return;
+    ended = true;
+    screen.clear();
+    if (useEditorStore.getState().resourceBridge === bridge) bridge.disposeLayer(own.id);
+  };
+  try {
+    bridge.createLayer(own);
+  } catch (error) {
+    dispose();
+    if (error instanceof TextureRefusedError) return null;
+    throw error;
+  }
+  return {
+    dispose,
+    show: ({ blend, color, opacity }) => {
+      if (ended || useEditorStore.getState().resourceBridge !== bridge) return false;
+      // Every pixel takes the color whole, so it does not matter which pixels it is painted over.
+      const area = { h: height, w: width, x: 0, y: 0 };
+      if (!bridge.applySelectionCoverage?.(own.id, 'layer', below.id, width, height, area, null, rgbaToLinearTuple(hexToRgba(color)), false)) return false;
+      const look = { blendMode: blend, opacity: opacity / 100 };
+      return screen.show({ ...shown, layers: shown.layers.map((layer) => (layer.id === own.id ? { ...layer, ...look } : layer)) });
+    },
   };
 }
 

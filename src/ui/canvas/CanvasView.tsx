@@ -220,6 +220,7 @@ import { OpeningWaitCard, reachesOpeningWaitCard } from './OpeningWaitCard';
 import { useOpeningDocumentLabel } from './hooks/useOpeningDocumentLabel';
 import { useLaunchedFiles } from './hooks/useLaunchedFiles';
 import { photoFrameTarget } from './photoFrameTarget';
+import { textMoveMarks } from './textMoveMarks';
 import { drawPhotoFrames } from './overlay/photoFramePainter';
 import { usePhotoFrames } from './hooks/usePhotoFrames';
 import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
@@ -3687,7 +3688,7 @@ export function CanvasView() {
         snapMarks,
         snapFadeStep: snapMarks ? guideSnapFadeStep(Math.max(...snapMarks.map(({ since }) => since)), frameNow, prefersReducedMotionRef.current) : -1,
         motionStep: overlayMotionStep(),
-        moveMarks: moveRef.current?.marks ?? null,
+        moveMarks: moveRef.current?.marks ?? textMoveMarks(),
         frameTarget: photoFrameTarget(),
         moveHover: readPointedLayerRow() ?? (activeTool === 'move' ? moveHoverRef.current : null),
         moveSelection: activeTool === 'move' || activeTool === 'transform' || madeFrameOffered ? useEditorStore.getState().selectedLayerIds : null,
@@ -3993,6 +3994,12 @@ export function CanvasView() {
         }
       } else if (framed && liveSignature.moveHover) {
         drawMoveOutlines(context, toScreen, moveOutlines(framed, [liveSignature.moveHover]), canvasInk, { hover: true });
+      }
+
+      const typedMarks = textMoveMarks();
+      if (typedMarks) {
+        drawSnapLines(context, toScreen, typedMarks.lines, canvasInk);
+        drawSnapGaps(context, toScreen, typedMarks.gaps, canvasInk);
       }
 
       drawLastPickMark(paintFrame);
@@ -6406,7 +6413,7 @@ export function CanvasView() {
           runModule = loadedRun;
           host ??= createWholeLayerFilterWorkerHost();
         } catch {
-          const reason = PIXEL_EDIT_FAILURE_COPY.couldNotStart;
+          const reason = PIXEL_EDIT_FAILURE_COPY.filterNotLoaded;
           showToast(reason, 'error');
           return canvasActionNoOp(reason, revisionBefore);
         }

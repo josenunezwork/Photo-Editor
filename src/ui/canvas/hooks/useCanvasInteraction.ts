@@ -45,7 +45,7 @@ import {
 } from '@/engine/gl/rasterTileRects';
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import { liveContentRefusal, maskSelectedRefusal, showLayerAction } from './paintRefusal';
-import { colorsWordsOrShapes } from './fillKeyColors';
+import { colorsWordsOrShapes, fillKeyAddsLayer } from './fillKeyColors';
 import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import {
@@ -7463,7 +7463,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             event.preventDefault();
             return;
           }
-          if (!isClear && colorsWordsOrShapes(isBackgroundFill ? backgroundColor : foregroundColor, showToast)) {
+          if (!isClear && (colorsWordsOrShapes(isBackgroundFill ? backgroundColor : foregroundColor, showToast)
+            || fillKeyAddsLayer(isBackgroundFill ? 'background' : 'foreground', showToast))) {
             event.preventDefault();
             return;
           }

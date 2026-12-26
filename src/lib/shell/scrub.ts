@@ -10,6 +10,8 @@ export type { ScrubModifiers } from './scrubGesture';
 export interface ScrubConfig {
   /** Smallest increment the value can take (the snap grid). */
   step: number;
+  /** The snap grid while Alt is held, for a whole-stepped value that takes tenths too (a line's width). Default `step`. */
+  fineStep?: number;
   min: number;
   max: number;
   /** Pointer travel (px) that maps to one `step` of change at 1x. Lower = more sensitive. */
@@ -35,7 +37,8 @@ export function scrubValue(
   const pixelsPerStep = config.pixelsPerStep && config.pixelsPerStep > 0 ? config.pixelsPerStep : DEFAULT_PIXELS_PER_STEP;
   const rawDelta = (deltaX / pixelsPerStep) * safeStep * scrubMultiplier(modifiers);
   const next = startValue + rawDelta;
-  const snapped = config.min + Math.round((next - config.min) / safeStep) * safeStep;
+  const grid = modifiers.alt && !modifiers.shift && config.fineStep ? config.fineStep : safeStep;
+  const snapped = config.min + Math.round((next - config.min) / grid) * grid;
   const clamped = Math.min(config.max, Math.max(config.min, snapped));
 
   // Guard against -0 and binary-float fuzz from the step arithmetic (e.g. 0.1 * 3).

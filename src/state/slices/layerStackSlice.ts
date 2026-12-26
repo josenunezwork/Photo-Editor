@@ -281,6 +281,8 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
         width: before.width,
         height: before.height,
         parentId,
+        blendMode: options.blendMode,
+        opacity: options.opacity,
       });
       const index = options.below ? insertionIndexBelowActive(before) : insertionIndexAboveActive(before, layer.parentId);
       const fillColor = layerFillColor(fill, get().foregroundColor, get().backgroundColor);
@@ -293,7 +295,7 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
       if (fill === 'transparent') noteEmptyLayer(before.id, layer.id);
 
       runDocumentCommand(
-        'Add layer',
+        options.step ?? 'Add layer',
         (document) => insertLayer(document, layer, index),
         () => {
           const bridge = get().resourceBridge;

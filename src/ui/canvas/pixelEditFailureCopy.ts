@@ -7,6 +7,7 @@ export const PIXEL_EDIT_FAILURE_COPY = {
   changedBeforeStart: 'The photo changed before this edit could start, so it was not applied. Try again.',
   changedBeforeApply: 'The photo changed before this edit could finish, so it was not applied. Try again.',
   couldNotStart: 'This edit could not start. Your photo is unchanged. Try again.',
+  filterNotLoaded: 'The filter could not load. Your photo is unchanged. Check your connection and try again.',
   busy: 'Another edit is still running. Wait for it to finish, then try again.',
   unreadable: 'This layer could not be read. Your photo is unchanged. Try again.',
   failed: 'This edit could not be applied. Your photo is unchanged. Try again.',

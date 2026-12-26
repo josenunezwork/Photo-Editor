@@ -639,7 +639,9 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
       style={{ '--look-strip-max': LOOK_STRIP_MAX_HEIGHT_CSS, '--look-frame-edge': LOOK_FRAME_EDGE_CSS } as CSSProperties}>
     {nothingToShow ? null : <ul aria-label={COPY.pairsLabel} className="flex min-w-0 flex-[1_1_320px] gap-3">
       {sampleSlots.map(({ id, motion }) => {
-        const trial = trialFor(id);
+        const made = trialFor(id);
+        // While the question about the download stands, a sample without a picture is one to come, not one without a result.
+        const trial = waitsForModel && !sampleCandidate(made) ? undefined : made;
         const previous = previousFor(id);
         return <SamplePair key={id} lookKey={lookKey} photo={documentById.get(id)} refId={id} sheen={Boolean(modelDownload)} trial={trial ?? previous} motion={motion} onEnlarge={() => setLargeId(id)}
           state={trial ? 'done' : id === nextId || step.kind === 'sizing-fix' ? 'trying' : 'waiting'}
