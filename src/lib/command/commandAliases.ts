@@ -83,6 +83,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
 
   // Image — geometry
   'image size': 'resize scale resample dimensions resolution dpi shrink enlarge',
+  'convert photos': 'heic to jpg heic to jpeg heif convert batch convert compress make smaller reduce file size shrink photos zip pdf avif webp png jpeg metadata exif strip gps',
   'prepare image sizes': 'social instagram facebook pinterest web email platform sizes size pack batch',
   'make marketplace-ready images': 'marketplace amazon etsy ebay walmart shopify product listing catalog packshot white background batch',
   'canvas size': 'resize extend border dimensions padding',
