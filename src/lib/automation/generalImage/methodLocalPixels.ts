@@ -22,9 +22,13 @@ export function isSourceAlphaMatte(rgba: Uint8Array, mask: Uint8Array): boolean 
   return true;
 }
 
-/** `LOCAL_METHOD_PIXEL_OPTIONS` for one photo and its matte. Every render of a Look's photo, and its Keep, uses these. */
-export function localMethodPixelOptions(rgba: Uint8Array, mask: Uint8Array) {
-  return isSourceAlphaMatte(rgba, mask) ? { ...LOCAL_METHOD_PIXEL_OPTIONS, sourceAlphaCutout: true, sweep: null } as const : LOCAL_METHOD_PIXEL_OPTIONS;
+/**
+ * `LOCAL_METHOD_PIXEL_OPTIONS` for one photo and its matte. Every render of a Look's photo, and its Keep, uses these.
+ * `outlineFound`: the object model drew the matte (see `SubjectBackgroundFillOptions`).
+ */
+export function localMethodPixelOptions(rgba: Uint8Array, mask: Uint8Array, outlineFound: boolean) {
+  return isSourceAlphaMatte(rgba, mask) ? { ...LOCAL_METHOD_PIXEL_OPTIONS, sourceAlphaCutout: true, sweep: null } as const
+    : outlineFound ? { ...LOCAL_METHOD_PIXEL_OPTIONS, outlineFound } : LOCAL_METHOD_PIXEL_OPTIONS;
 }
 
 /**

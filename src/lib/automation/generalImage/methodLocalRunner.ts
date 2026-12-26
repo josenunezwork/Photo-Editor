@@ -7,7 +7,7 @@ import { brandMarkAnchorBox, brandMarkInkCorners, brandMarkInkLayer, brandMarkSt
   prepareBrandMark, retainedBrandMarkBox, type BrandMarkPlacementKind } from './logoPlacement';
 import { checkSourceCornerZonesEmpty, detectEdgeTextOrMarks, findRenderedDetachedIslands, matchReplacementMarkOnSource, type ReplacementMarkMatchInput } from '@/lib/marketplace/brandMarks';
 import { cutoutBorderStatistics } from '@/lib/marketplace/cutoutDetails';
-import { mendOutline } from '@/lib/marketplace/outlineFromPhoto';
+import { outlineAnswer, type OutlineAnswer } from '@/lib/marketplace/outlineFromPhoto';
 import { dropOutlineSpecks } from '@/lib/marketplace/outlineSpecks';
 import { alphaBoundingBox, type LayoutTransform } from '@/lib/marketplace/layout';
 import type { Rect, Size } from '@/lib/marketplace/types';
@@ -55,6 +55,7 @@ import {
   deriveLocalSubjectEvidence,
   estimateStudioSweepField,
   judgeGivenBackPlates,
+  LOCAL_OBJECT_ROUTE,
   localMethodWorkingSource,
   methodRequiresSubject,
   resampleAlphaArea,
@@ -134,6 +135,8 @@ export interface LocalMethodSource {
     readonly platesGivenBack?: true;
     /** Specks of compression noise cleared from the matte, for the receipt. */
     readonly noiseCleared?: number;
+    /** The outline check of this matte on the Look's background, when it was made to choose the matte. */
+    readonly outline?: OutlineAnswer;
     /** Structured attribution when a capability step refused during `resolveMethodSubject`. */
     readonly failedCapability?: LocalMethodFailedCapability;
   };
@@ -677,6 +680,7 @@ async function renderLocalMethodProgram(input: {
   readonly sweep: ReturnType<typeof estimateStudioSweepField>;
   readonly toneLuts: ReturnType<typeof localMethodToneLuts>;
   readonly refractiveTrimap: boolean;
+  readonly outlineFound: boolean;
   readonly framed: boolean;
   readonly anchored: boolean;
   readonly borderContact: number;
@@ -729,15 +733,15 @@ async function renderLocalMethodProgram(input: {
         || reframe.padding.some((channel, index) => channel !== candidate.background[index])) {
         throw new Error('Method frame does not match its admitted binding.');
       }
-      const currentSource = { ...cleanSource, rgba: current.data };
+      const currentSource = { ...cleanSource, rgba: current.data }, pixelOptions = localMethodPixelOptions(currentSource.rgba, candidate.mask, input.outlineFound);
       raster = measureLocalMethodRaster('prepare.render-candidate', () => input.anchored || candidate.shadow === 'add' && input.framed
-        ? renderLocalMethodFrame(candidate, currentSource, input.sweep, input.toneLuts, input.refractiveTrimap) : null)
+        ? renderLocalMethodFrame(candidate, currentSource, input.sweep, input.toneLuts, input.refractiveTrimap, pixelOptions) : null)
         ?? await renderLocalBackground({ ...currentSource, subjectAlpha: candidate.mask, refractiveTrimap: input.refractiveTrimap,
           fill: { rgb: candidate.background, hex: input.backgroundHex, label: 'Local method', transparent: false, frameSubject: true,
             margin: input.margin, shadow: candidate.shadow === 'add' ? 'none' : candidate.shadow },
           hasFace: false, sourceBorderContact: input.borderContact, matteConfidence: 'high', sweep: input.sweep, toneLuts: input.toneLuts,
           targetSize: { width: candidate.width, height: candidate.height }, transform: candidate.transform,
-          filterStudioShadowStrokes: true, ...localMethodPixelOptions(currentSource.rgba, candidate.mask), includeResampledSource: false });
+          filterStudioShadowStrokes: true, ...pixelOptions, includeResampledSource: false });
       inspection = inspectLocalMethodRaster(raster, input.rasterPlan, candidate, currentSource, input.sweep);
       compositeLocalContactShadow(raster, candidate.background);
       return { raster: { width: raster.width, height: raster.height, data: raster.rgba }, frame: null };
@@ -986,7 +990,7 @@ export function compositeLocalContactShadow({ rgba, alpha, addedShadowAlpha }: R
 
 function renderLocalMethodFrame(candidate: LocalMethodRasterCandidate, cleanSource: LocalMethodSource,
   sweep: ReturnType<typeof estimateStudioSweepField>, toneLuts: ReturnType<typeof localMethodToneLuts>, refractiveTrimap: boolean,
-  pixelOptions = localMethodPixelOptions(cleanSource.rgba, candidate.mask)): Raster {
+  pixelOptions: ReturnType<typeof localMethodPixelOptions>): Raster {
   const { mask, width, height, transform, background, shadow } = candidate;
   const rendered = frameSubjectOnBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap, background,
     shadow: shadow === 'add' ? 'none' : shadow, sweep,
@@ -1034,12 +1038,13 @@ function localMethodReviewFrame(candidate: LocalMethodRasterCandidate, cleanSour
 
 function renderLocalMethodReview(frame: LocalMethodRasterCandidate, cleanSource: LocalMethodSource,
   working: ReturnType<typeof localMethodWorkingSource>, sweep: ReturnType<typeof estimateStudioSweepField>,
-  toneLuts: ReturnType<typeof localMethodToneLuts>, refractiveTrimap: boolean, newReplacement: boolean, mask: Uint8Array):
+  toneLuts: ReturnType<typeof localMethodToneLuts>, refractiveTrimap: boolean, newReplacement: boolean, mask: Uint8Array,
+  pixelOptions: ReturnType<typeof localMethodPixelOptions>):
   Raster & { readonly replacementLogoVisibility?: ReplacementLogoVisibilityAdvisory } {
   // Asked of the full-size matte: the reduced one rounds away from the reduced alpha.
   const draftSource = working.data !== cleanSource.rgba && isSourceAlphaMatte(cleanSource.rgba, mask) ? cutoutDraftPixels(cleanSource, mask, working) : working.data;
   const rendered = renderLocalMethodFrame(frame, { ...cleanSource, width: working.width, height: working.height, rgba: draftSource },
-    sweep, toneLuts, refractiveTrimap, localMethodPixelOptions(cleanSource.rgba, mask));
+    sweep, toneLuts, refractiveTrimap, pixelOptions);
   compositeLocalContactShadow(rendered, frame.background);
   if (!frame.logo) return rendered;
   const rgba = compositeLogoOverPreview(rendered.rgba, rendered.width, frame.logo);
@@ -1123,7 +1128,8 @@ export async function finishLocalMethodReview(candidate: LocalMethodCandidate, r
   const sweep = isSourceAlphaMatte(cleanSource.rgba, full.mask) ? null : estimateStudioSweepField(localMethodWorkingSource(cleanSource));
   const refractiveTrimap = receipt.subject?.route === STUDIO_GLASS_SUBJECT_ROUTE;
   const toneLuts = localMethodToneLuts(receipt.derived.operations);
-  const rendered = renderLocalMethodFrame(full, cleanSource, sweep, toneLuts, refractiveTrimap);
+  const rendered = renderLocalMethodFrame(full, cleanSource, sweep, toneLuts, refractiveTrimap,
+    localMethodPixelOptions(cleanSource.rgba, full.mask, receipt.subject?.route === LOCAL_OBJECT_ROUTE));
   const { outputPixelDigest: _reviewDigest, replacementLogoVisibility: _reviewVisibility, ...baseReceipt } = receipt;
   const cornerResidual = deferredRaster.removedMarkCorner
     ? measureLocalMethodCornerResidual(rendered, background, deferredRaster.removedMarkCorner) : undefined;
@@ -1711,9 +1717,11 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
         receipt = { ...receipt, specksDropped: specks.dropped };
       }
     }
-    // Clear glass shows the backdrop through itself, and a cut-out photo's outline is the vendor's own.
+    // Clear glass shows the backdrop through itself, and a cut-out photo's outline is the vendor's own. The object model's
+    // outline is a second witness beside the photo's colours. An answer kept with the matte is about the photo as it came.
     const outline = requiresSubject && subject && subject.route !== STUDIO_GLASS_SUBJECT_ROUTE && subject.route !== 'source-alpha' && !subject.trimmedCutout
-      && artifact.helpers.some(h => h.op === 'background-fill') ? mendOutline(cleanSource, mask, parseHexBackgroundColor(target.background)) : null;
+      && artifact.helpers.some(h => h.op === 'background-fill')
+      ? outlineAnswer(cleanSource, mask, parseHexBackgroundColor(target.background), subject.route === LOCAL_OBJECT_ROUTE, cleanedPixels ? undefined : input.evidence?.outline) : null;
     if (outline && outline.mask !== mask) mask.set(outline.mask);
     if (requiresSubject && detectEdgeTextOrMarks(cleanSource, mask, maxMainPieces)) return refuse('edge-text-or-marks');
     const margin = frame ? numeric(frame.margin) : 0;
@@ -1829,7 +1837,8 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     if (logo && !newReplacement && !logoVisibleOnBackground(logo, background)) return refuse('mark-not-visible');
 
     const toneLuts = localMethodToneLuts(operations);
-    const refractiveTrimap = subject?.route === STUDIO_GLASS_SUBJECT_ROUTE;
+    const refractiveTrimap = subject?.route === STUDIO_GLASS_SUBJECT_ROUTE, outlineFound = subject?.route === LOCAL_OBJECT_ROUTE;
+    const pixelOptions = localMethodPixelOptions(cleanSource.rgba, mask, outlineFound);
     let preflight: LocalMethodRasterCandidate = { source, width: target.width, height: target.height, mask, transform, background, shadow,
       effects, ...(logo ? { logo } : {}) };
     const deferred = output === 'review' && framed && Math.max(target.width, target.height) > LOCAL_METHOD_REVIEW_EDGE;
@@ -1881,19 +1890,19 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
     };
     const programResult = options?.roleProgram && !deferred
       ? await renderLocalMethodProgram({ template: options.roleProgram, source, cleanSource, candidate: preflight, rasterPlan,
-          sweep, toneLuts, refractiveTrimap, framed, anchored, borderContact: edgeContact,
+          sweep, toneLuts, refractiveTrimap, outlineFound, framed, anchored, borderContact: edgeContact,
           margin, backgroundHex: target.background, pixelDigest })
       : null;
     if (programResult) options?.onProgramRendered?.(programResult.program, programResult.placement);
     const rendered: (Raster & { readonly replacementLogoVisibility?: ReplacementLogoVisibilityAdvisory }) | null =
       programResult ? null : measureLocalMethodRaster('prepare.render-candidate', () => deferred
         ? renderLocalMethodReview(reviewFrame ?? localMethodReviewFrame(preflight, cleanSource, working, reviewArtwork),
-            cleanSource, working, sweep, toneLuts, refractiveTrimap, newReplacement, mask)
-        : anchored || shadow === 'add' && framed ? renderLocalMethodFrame(preflight, cleanSource, sweep, toneLuts, refractiveTrimap) : null);
+            cleanSource, working, sweep, toneLuts, refractiveTrimap, newReplacement, mask, pixelOptions)
+        : anchored || shadow === 'add' && framed ? renderLocalMethodFrame(preflight, cleanSource, sweep, toneLuts, refractiveTrimap, pixelOptions) : null);
     const raster: Raster = programResult?.raster ?? rendered ?? await renderLocalBackground({ ...cleanSource, subjectAlpha: mask, refractiveTrimap,
       fill: { rgb: background, hex: target.background, label: 'Local method', transparent: false, frameSubject: true, margin, shadow: shadow === 'add' ? 'none' : shadow },
       hasFace: false, sourceBorderContact: edgeContact, matteConfidence: 'high', sweep, toneLuts,
-      targetSize: target, transform: preflight.transform, filterStudioShadowStrokes: true, ...localMethodPixelOptions(cleanSource.rgba, mask), includeResampledSource: false });
+      targetSize: target, transform: preflight.transform, filterStudioShadowStrokes: true, ...pixelOptions, includeResampledSource: false });
     if (rasterPlan.removedMarkCorner) {
       const cornerResidual = measureLocalMethodCornerResidual(raster, background, rasterPlan.removedMarkCorner);
       receipt = { ...receipt, logoRemoval: { cornerResidual } };
@@ -1904,7 +1913,7 @@ export async function runLocalMethod(raw: unknown, input: LocalMethodSource, par
 
     const values = inspection?.values ?? new Map<GeneralImageMethodRecipeCheck['metric'], number | null>();
     // Leftover backdrop is measured on the pixels Keep will use, whatever the reduced draft shows: thin leftovers blend away in it.
-    const leftover = deferred && !rasterHold ? measureBackdropAtEdge({ ...cleanSource, subjectAlpha: mask, background, sweep, toneLuts, refractiveTrimap, ...localMethodPixelOptions(cleanSource.rgba, mask) }) : 0;
+    const leftover = deferred && !rasterHold ? measureBackdropAtEdge({ ...cleanSource, subjectAlpha: mask, background, sweep, toneLuts, refractiveTrimap, ...pixelOptions }) : 0;
     if (leftover) values.set('background-residual', leftover);
     let newlyClipped = 0, subjectChannels = 0;
     if (artifact.checks.some(check => check.metric === 'tone-clipping')) {

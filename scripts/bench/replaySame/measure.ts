@@ -25,7 +25,7 @@ import {
   type LocalMethodSource,
 } from '@/lib/automation/generalImage/methodLocalRunner';
 import { resolveMethodSubject } from '@/lib/automation/generalImage/methodLocalSam';
-import { STUDIO_GLASS_SUBJECT_ROUTE } from '@/lib/automation/generalImage/methodLocalSubject';
+import { LOCAL_OBJECT_ROUTE, STUDIO_GLASS_SUBJECT_ROUTE } from '@/lib/automation/generalImage/methodLocalSubject';
 import { prepareProjectMethodNativePixels } from '@/lib/automation/project/jobs/projectMethodNativePixels';
 import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { BACKDROPS, drawScene, LIN, SCENE_NAMES, toSrgb } from '../../laneCheck/photoScenes.mjs';
@@ -69,8 +69,8 @@ export interface ReplaySameComparison {
 }
 
 /** Composites the full-size Keep picture from `prepareProjectMethodNativePixels`, matching `keptPicture` in `photoWorker.mjs`. */
-function hashKeepNative(candidate: LocalMethodCandidate, glass: boolean): { nativePixelsDigest: string; keptCompositeDigest: string } {
-  const native = prepareProjectMethodNativePixels(candidate, glass);
+function hashKeepNative(candidate: LocalMethodCandidate, route: string | undefined): { nativePixelsDigest: string; keptCompositeDigest: string } {
+  const native = prepareProjectMethodNativePixels(candidate, route === STUDIO_GLASS_SUBJECT_ROUTE, route === LOCAL_OBJECT_ROUTE);
   const nativeHash = createHash('sha256');
   nativeHash.update(native.foreground);
   nativeHash.update(new Uint8Array(native.alpha.buffer, native.alpha.byteOffset, native.alpha.byteLength));
@@ -150,7 +150,7 @@ export async function runReplayWorker(options: {
           let nativePixelsDigest: string | null = null;
           let keptCompositeDigest: string | null = null;
           if (final.status === 'checks-passed') {
-            const hashes = hashKeepNative(final.candidate, receipt.subject?.route === STUDIO_GLASS_SUBJECT_ROUTE);
+            const hashes = hashKeepNative(final.candidate, receipt.subject?.route);
             nativePixelsDigest = hashes.nativePixelsDigest;
             keptCompositeDigest = hashes.keptCompositeDigest;
           }
