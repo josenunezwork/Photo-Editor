@@ -109,6 +109,7 @@ import {
 } from '@/lib/shell/experienceMode';
 import { hubMenuRows, hubPaletteCommandAvailability } from '@/lib/shell/menuCommands';
 import { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
+import { openMoveThing } from '@/lib/shell/moveThingState';
 import { openToneAdjustmentOfType, untouchedTopEffectId } from '@/lib/shell/toneAdjustmentEntry';
 import { useRecentFilters } from '@/lib/shell/repeatLastFilter';
 import { isPhotoLayer, SELECT_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
@@ -1909,6 +1910,7 @@ export function MenuBar() {
             onSelect: () => giveEditOnScreen(actions?.showToast) },
           { label: '-' },
           { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') }, ...transformAgainRows(actions),
+          { commandId: 'editor.edit.move-a-thing', label: 'Move a Thing…', managesFocusOnClose: true, disabled: !hasDocument, disabledReason: !hasDocument ? noDocumentReason : undefined, onSelect: () => document && openMoveThing(document.id) },
           { commandId: 'editor.edit.combine-group-photos', label: 'Combine Group Photos…', opensDialog: true, onSelect: openCombineGroupPhotos },
           { commandId: 'editor.edit.hide-private-details', label: 'Hide Private Details…', sideEffect: 'reversible-edit', opensDialog: true, disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: openHidePrivateDetails },
           { label: 'Find Specks…', opensDialog: true, disabled: !canCutPixels, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked pixel layer first' : undefined, onSelect: openFindSpecks },

@@ -89,8 +89,14 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/change-words-lazy/changeWordsWorkerHost.ts',
     'src/ui/canvas/change-words-lazy/commitChangedWords.ts',
   ],
-  // What stands under a press: Put Behind, Add from Another Photo and Hide Private Details ask it.
-  'menu-rare-pressed-thing': ['src/ui/canvas/put-behind-lazy/thingInPicture.ts'],
+  // What stands under a press: Put Behind, Add from Another Photo, Move a Thing and Hide Private Details ask it.
+  'menu-rare-pressed-thing': ['src/ui/canvas/put-behind-lazy/lookWithFinder.ts', 'src/ui/canvas/put-behind-lazy/thingInPicture.ts'],
+  // Edit ▸ Move a Thing: its press on the photo, and what takes the thing off with its shadow.
+  'menu-rare-move-thing': [
+    'src/ui/canvas/move-thing-lazy/MoveThing.tsx',
+    'src/ui/canvas/move-thing-lazy/liftThing.ts',
+    'src/ui/canvas/move-thing-lazy/thingShadow.ts',
+  ],
   // Layer ▸ Add from Another Photo: its window, the host of its worker, and the fitting to a place, which Match Again runs too.
   'menu-rare-add-from-photo': [
     'src/lib/photoNoise.ts',

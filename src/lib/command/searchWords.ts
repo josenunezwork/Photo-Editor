@@ -67,6 +67,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tools > Shape'], ['make circle', 'draw line', 'draw circle', 'draw square', 'draw rectangle', 'draw box', 'add box', 'add rectangle']],
   [['File > Place as Layer'], [
     'combine photos', 'combine images', 'combine pictures', 'combine two photos', 'put two photos together', 'add another', 'add another photo', 'add another image', 'add another picture', 'insert photo', 'insert image', 'insert picture', 'overlay photo', 'overlay image']],
+  [['Edit > Move a Thing'], [
+    'move object', 'move something', 'move person', 'move part of photo', 'put it elsewhere', 'content aware move', 'content-aware move', 'rearrange', 'pick up object']],
   [['Edit > Combine Group Photos'], [
     'group photo', 'group shot', 'blinking', 'blinked', 'closed eyes', 'open eyes', 'eyes closed', 'swap face', 'face swap', 'best take', 'everyone smiling', 'everyone looks good', 'merge group', 'combine group']],
   [['File > Join into a Panorama'], [

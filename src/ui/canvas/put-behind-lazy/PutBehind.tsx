@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { askForModel, useAsksForModel, type ModelQuestion } from '@/lib/shell/modelQuestion';
+import { askForModel, useAsksForModel } from '@/lib/shell/modelQuestion';
 import { putBehindRefusal, requestPutBehind, type PutBehindRequest } from '@/lib/shell/putBehindRequest';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { findLayerById } from '@/model/Layer';
@@ -9,10 +9,8 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { PhotoPickSurface, photoPointAt } from '@/ui/panels/adjust/PhotoPickSurface';
 
+import { lookWithFinder } from './lookWithFinder';
 import { thingUnderPress } from './thingUnderPress';
-
-/** After Not Now the question stays away until the page is loaded again; a press then takes what the photo's colours suggest. */
-let finderDeclined = false;
 
 const COPY = {
   label: 'Put layer behind',
@@ -50,33 +48,21 @@ export function PutBehind({ request }: { request: PutBehindRequest }) {
     const { signal } = finding.current = new AbortController();
     const canvas = shopReadyPort(), renderer = canvas?.renderer();
     if (!renderer) { setHint(COPY.unreadable); return; }
-    const ask = (now: Pick<ModelQuestion, 'stage' | 'progress'>) => askForModel({ ...now, model: 'finder', onDownload: () => { void press(point); }, onStop: stopAsking });
-    askForModel(null);
     setHint(COPY.finding);
-    // A finder that is on this device already reports every byte as loaded at once: nothing is downloaded then.
-    let downloads = false;
-    const found = await thingUnderPress(document, request.layerId, point, renderer, signal, {
-      guess: finderDeclined,
-      onDownload: (progress) => {
-        downloads ||= progress.loaded < progress.total;
-        if (downloads && !signal.aborted) ask({ stage: 'downloading', progress });
-      },
-    }).catch(() => 'failed' as const);
-    if (signal.aborted) return;
+    const look = lookWithFinder(async (options) => {
+      const { finder, inFront } = await thingUnderPress(document, request.layerId, point, renderer, signal, options);
+      return { finder, found: inFront !== null, inFront };
+    }, () => { void press(point); }, signal);
+    const answer = await look.catch(() => 'failed' as const);
+    if (!answer || signal.aborted) return;
     canvas?.markDirty();
-    askForModel(null);
-    if (found === 'failed') { setHint(COPY.unreadable); return; }
-    if (!found.inFront) {
-      setHint(COPY.nothing);
-      if (found.finder !== 'used' && found.finder !== 'cannot-run' && !finderDeclined) ask({ stage: found.finder === 'not-here' ? 'ask' : found.finder });
-      return;
-    }
+    if (answer === 'failed') { setHint(COPY.unreadable); return; }
+    if (!answer.inFront) { setHint(COPY.nothing); return; }
     if (useEditorStore.getState().document !== document) { setHint(COPY.changed); return; }
-    if (!before.putLayerBehind(request.layerId, { width: document.width, height: document.height, data: found.inFront })) { setHint(COPY.unreadable); return; }
+    if (!before.putLayerBehind(request.layerId, { width: document.width, height: document.height, data: answer.inFront })) { setHint(COPY.unreadable); return; }
     close();
     showDocumentEditSuccess(actions?.showToast, COPY.done, before);
   };
-  const stopAsking = () => { finding.current?.abort(); finderDeclined = true; askForModel(null); setHint(COPY.nothing); };
   return possible ? (
     <PhotoPickSurface
       description={COPY.description} hint={asking ? null : hint} label={COPY.label} onClose={close}
