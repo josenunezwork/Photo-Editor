@@ -3,22 +3,26 @@ import { describe, expect, it, vi } from 'vitest';
 import { encodeTiff } from '@/lib/export/tiff';
 import { isPhotoFrame } from '@/lib/layer/photoFrame';
 import { findCalendarPageIdentity } from '@/lib/shell/calendarState';
-import { createRasterLayer } from '@/model/Layer';
 
-import { addBleedToPixelBuffer } from './calendarComposite';
 import {
+  addBleedToPixelBuffer,
+  assignPhotosToCalendarSlots,
   buildCalendarPageDocument,
+  buildCalendarPrintPdfBytes,
   CALENDAR_PHOTO_MIN_LONG_EDGE,
   calendarPhotoTargetDimensions,
   decodeFittedCalendarPhoto,
-  detectCalendarPageCustomEdits,
+  detectPhotoFocalPointFromRgba,
   extractCalendarPhotoFocus,
 } from './calendarDocument';
-import { computeCalendarPageLayout } from './calendarLayout';
-import { CALENDAR_PAPERS, type CalendarOrientation } from './calendarPaper';
-import { buildCalendarPrintPdfBytes } from './calendarPdf';
-import { CALENDAR_DESIGNS, calendarPaletteColors, createDefaultCalendarSpec } from './calendarTypes';
-import { assignPhotosToCalendarSlots, detectPhotoFocalPointFromRgba } from './photoFocalPoint';
+import {
+  CALENDAR_DESIGNS,
+  CALENDAR_PAPERS,
+  calendarPaletteColors,
+  computeCalendarPageLayout,
+  createDefaultCalendarSpec,
+  type CalendarOrientation,
+} from './calendarLayout';
 
 describe('calendar photo ordering and smart focal point', () => {
   it('places photos into their EXIF capture months and fills remaining slots in order', () => {
@@ -242,25 +246,12 @@ describe('calendar live-layer documents and print-shop PDF export', () => {
     expect(foldChildren.some((l) => l.name === 'Fold Line')).toBe(true);
     expect(foldChildren.some((l) => l.text?.content === 'FOLD')).toBe(true);
 
-    // Compact Desk holiday names avoid 3-line microscopic wrapping.
-    expect(built.document.layers.some((l) => l.text?.content === 'MLK Day')).toBe(true);
+    // Compact Desk holiday names truncate cleanly instead of wrapping 3 lines.
+    expect(built.document.layers.some((l) => l.text?.content.startsWith('Martin Luther'))).toBe(true);
 
     // Live focus extraction recovers the photo's in-canvas placement.
     const extracted = extractCalendarPhotoFocus(built.document);
     expect(extracted.x).toBeCloseTo(0.25, 1);
-
-    // Untouched generated page reports no custom edits; editing text or adding a layer is detected.
-    expect(detectCalendarPageCustomEdits(built.document, deskSpec, 1)).toBe(false);
-    const withEditedText = {
-      ...built.document,
-      layers: built.document.layers.map((l) => (l.text?.content === 'January' ? { ...l, text: { ...l.text, content: 'Jan Custom' } } : l)),
-    };
-    expect(detectCalendarPageCustomEdits(withEditedText, deskSpec, 1)).toBe(true);
-    const withExtraLayer = {
-      ...built.document,
-      layers: [...built.document.layers, createRasterLayer({ name: 'Paint', width: built.document.width, height: built.document.height })],
-    };
-    expect(detectCalendarPageCustomEdits(withExtraLayer, deskSpec, 1)).toBe(true);
   });
 
   it('keeps full-paper resolution floor on compact layouts, labels poster holidays, preserves >10 own days, and decodes TIFF fallback', async () => {
@@ -283,9 +274,9 @@ describe('calendar live-layer documents and print-shop PDF export', () => {
       { ...base, design: 'poster', year: 2027, holidayCountry: 'US', ownDays },
       0,
     );
-    const posterFooter = posterLayout.texts.find((t) => t.id === 'poster-own-footer');
+    const posterFooter = posterLayout.texts.find((t) => t.id === 'poster-foot');
     expect(posterFooter?.content).toContain('Day12');
-    expect(posterFooter?.content).toContain('MLK Day');
+    expect(posterFooter?.content).toContain('Martin Luther');
 
     // TIFF fallback decode works even when createImageBitmap is unavailable or rejects.
     const rawTiffPixels = new Uint8Array(16 * 12 * 4);

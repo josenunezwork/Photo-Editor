@@ -1,50 +1,18 @@
-/**
- * Calendar project persistence, cross-page design updates (with real WebGL2
- * compositing for adjusted/blended/masked photos, preserved Library versions,
- * parked month retention across Year Poster toggles, and one-click Undo),
- * safe page switching, print-shop PDF export, and pictures export.
- */
+/** Calendar project persistence, WebGL2 Compositor rendering, cross-page design apply + Undo, and PDF/pictures export. */
 
 import { zipSync } from 'fflate';
 
-import { downloadBlob, encodePixelsToBlob, type PixelBuffer } from '@/lib/export/exportFormats';
+import { formatCalendarYearSpan } from '@/lib/document/calendar/calendarDates';
 import {
-  buildCalendarPageDocument,
-  CALENDAR_PHOTO_MIN_LONG_EDGE,
-  decodeFittedCalendarPhoto,
-  detectCalendarPageCustomEdits,
-  extractCalendarPhotoFocus,
-  findCalendarPhotoLayer,
-  type CalendarCompositeRenderer,
-  type CalendarPagePhotoSource,
+  buildCalendarPageDocument, buildCalendarPrintPdfBytes, CALENDAR_PHOTO_MIN_LONG_EDGE, decodeFittedCalendarPhoto,
+  extractCalendarPhotoFocus, findCalendarPhotoLayer, type CalendarCompositeRenderer, type CalendarPagePhotoSource,
 } from '@/lib/document/calendar/calendarDocument';
-import { computeCalendarPageLayout } from '@/lib/document/calendar/calendarLayout';
-import { formatCalendarYearSpan } from '@/lib/document/calendar/calendarLocale';
-import { calendarPagePixels } from '@/lib/document/calendar/calendarPaper';
+import { calendarPageCount, calendarPagePixels, computeCalendarPageLayout, type CalendarProjectRecord, type CalendarSpec } from '@/lib/document/calendar/calendarLayout';
+import { downloadBlob, encodePixelsToBlob, type PixelBuffer } from '@/lib/export/exportFormats';
+import { loadProjectStrict, MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences } from '@/lib/library/libraryDb';
 import {
-  buildCalendarPrintPdfBytes,
-  type CalendarPdfExportOptions,
-} from '@/lib/document/calendar/calendarPdf';
-import {
-  calendarPageCount,
-  type CalendarPageLink,
-  type CalendarParkedPage,
-  type CalendarPreviousDesignSnapshot,
-  type CalendarProjectRecord,
-  type CalendarSpec,
-} from '@/lib/document/calendar/calendarTypes';
-import {
-  loadProjectStrict,
-  MAX_DOCUMENT_VERSIONS,
-  mutateProjectTileReferences,
-} from '@/lib/library/libraryDb';
-import {
-  discardFreshProjectDocumentSnapshotV1,
-  loadProjectDocumentComposite,
-  loadProjectDocumentSnapshotHeader,
-  loadProjectDocumentSnapshotHeaders,
-  loadProjectDocumentSnapshotResource,
-  saveProjectDocumentSnapshotDetailed,
+  discardFreshProjectDocumentSnapshotV1, loadProjectDocumentComposite, loadProjectDocumentSnapshotHeader,
+  loadProjectDocumentSnapshotHeaders, loadProjectDocumentSnapshotResource, saveProjectDocumentSnapshotDetailed,
   type SavedProjectDocumentSnapshot,
 } from '@/lib/library/projectDocuments';
 import { pixelsToLibraryThumbnail } from '@/lib/library/thumbnailSizing';
@@ -57,1359 +25,373 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import {
-  forgetProjectDocumentLink,
-  getProjectDocumentLink,
-  projectDocumentLink,
-  rememberProjectDocumentLink,
-} from '@/ui/projects/projectDocumentLinkage';
+import { forgetProjectDocumentLink, getProjectDocumentLink, projectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { refreshProjectPhotoCache, saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 
-export type { CalendarPdfExportOptions } from '@/lib/document/calendar/calendarPdf';
-
-/** `gimpshop:` prefix so Erase Local Data clears it alongside other device-local records. */
 export const CALENDAR_PROJECTS_STORAGE_KEY = 'gimpshop:calendars:v1';
+export interface CalendarBuildProgress { readonly completed: number; readonly total: number; readonly label: string }
+export interface CalendarPhotoSlotInput { readonly name: string; readonly file?: File; readonly tabId?: string; readonly pixels?: PixelBuffer; readonly existingPageIndex?: number; readonly focus: Point }
 
-export interface CalendarBuildProgress {
-  readonly completed: number;
-  readonly total: number;
-  readonly label: string;
-}
-
-export interface CalendarPhotoSlotInput {
-  readonly name: string;
-  readonly file?: File;
-  readonly tabId?: string;
-  readonly pixels?: PixelBuffer;
-  /** Original page index when reordering existing pages during a design change. */
-  readonly existingPageIndex?: number;
-  readonly focus: Point;
-}
-
-function readCalendarStore(): CalendarProjectRecord[] {
+function readStore(): CalendarProjectRecord[] {
   try {
-    const raw = localStorage.getItem(CALENDAR_PROJECTS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is CalendarProjectRecord =>
-      typeof item === 'object' && item !== null
-      && typeof (item as CalendarProjectRecord).calendarId === 'string'
-      && typeof (item as CalendarProjectRecord).projectId === 'string'
-      && typeof (item as CalendarProjectRecord).spec === 'object'
-      && Array.isArray((item as CalendarProjectRecord).pages));
-  } catch {
-    return [];
-  }
+    const parsed: unknown = JSON.parse(localStorage.getItem(CALENDAR_PROJECTS_STORAGE_KEY) ?? '[]');
+    return Array.isArray(parsed) ? parsed.filter((r): r is CalendarProjectRecord => typeof r === 'object' && r !== null && typeof r.calendarId === 'string' && Array.isArray(r.pages)) : [];
+  } catch { return []; }
 }
-
-function writeCalendarStore(records: readonly CalendarProjectRecord[]): void {
-  try {
-    localStorage.setItem(CALENDAR_PROJECTS_STORAGE_KEY, JSON.stringify(records.slice(0, 48)));
-  } catch {
-    // Ignore storage quota / private-mode write refusal; the Library project itself still persists.
-  }
-}
-
-export function loadCalendarRecord(calendarId: string): CalendarProjectRecord | null {
-  return readCalendarStore().find((record) => record.calendarId === calendarId) ?? null;
-}
-
+export const loadCalendarRecord = (calendarId: string): CalendarProjectRecord | null => readStore().find((r) => r.calendarId === calendarId) ?? null;
 export function saveCalendarRecord(record: CalendarProjectRecord): void {
-  const existing = readCalendarStore().filter((item) => item.calendarId !== record.calendarId);
-  writeCalendarStore([record, ...existing]);
+  try { localStorage.setItem(CALENDAR_PROJECTS_STORAGE_KEY, JSON.stringify([record, ...readStore().filter((r) => r.calendarId !== record.calendarId)].slice(0, 48))); } catch { /* Library persists. */ }
   bumpCalendarUiRevision();
 }
 
-export function calendarProjectName(spec: CalendarSpec): string {
-  const span = formatCalendarYearSpan(spec.year, spec.startMonth);
-  return spec.design === 'poster' ? `${span} Year Poster` : `${span} Calendar`;
-}
+const projectTitle = (s: CalendarSpec) => `${formatCalendarYearSpan(s.year, s.startMonth)} ${s.design === 'poster' ? 'Year Poster' : 'Calendar'}`;
+const decodeFloor = (s: CalendarSpec) => Math.max(CALENDAR_PHOTO_MIN_LONG_EDGE, Math.round(Math.max(calendarPagePixels(s.paper, s.orientation).width, calendarPagePixels(s.paper, s.orientation).height) * 0.92));
 
-/**
- * Lazy offscreen WebGL2 Compositor session used only when a calendar page carries
- * photo adjustments, blend modes, layer styles, or masks that the plain CPU
- * compositor does not evaluate. Disposed in `finally` at the end of the batch.
- */
-function createCalendarGpuCompositeSession(): {
-  readonly render: CalendarCompositeRenderer;
-  readonly dispose: () => void;
-} {
-  let compositor: import('@/engine/Compositor').Compositor | null = null;
-  let unavailable = false;
-
+function createGpuCompositorSession(): { readonly render: CalendarCompositeRenderer; readonly dispose: () => void } {
+  let comp: import('@/engine/Compositor').Compositor | null = null, broken = false;
   return {
     render: async ({ document: doc, layerPixels, maskPixels, signal }) => {
-      if (unavailable || typeof document === 'undefined' || signal?.aborted) return null;
-      if (!compositor) {
-        try {
-          const { Compositor } = await import('@/engine/Compositor');
-          if (signal?.aborted) return null;
-          compositor = new Compositor(document.createElement('canvas'));
-        } catch {
-          unavailable = true;
-          return null;
-        }
+      if (broken || typeof document === 'undefined' || signal?.aborted) return null;
+      if (!comp) {
+        try { const { Compositor } = await import('@/engine/Compositor'); if (signal?.aborted) return null; comp = new Compositor(document.createElement('canvas')); }
+        catch { broken = true; return null; }
       }
-      if (compositor.isContextLost()) {
-        unavailable = true;
-        return null;
-      }
-
-      const uploadedIds: string[] = [];
+      if (comp.isContextLost()) { broken = true; return null; }
+      const uploaded: string[] = [];
       try {
-        for (const layer of doc.layers) {
+        for (const l of doc.layers) {
           if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-          if (layer.type !== 'raster') continue;
-          const pixels = layerPixels.get(layer.id);
-          if (!pixels) continue;
-          const ok = await compositor.installLayerPixelsCheckedAsync(
-            layer,
-            pixels.width,
-            pixels.height,
-            pixels.data,
-            { signal },
-          );
-          if (!ok) return null;
-          uploadedIds.push(layer.id);
-
-          if (layer.hasMask) {
-            const maskBuf = maskPixels.get(layer.id);
-            if (maskBuf) {
-              // Snapshot mask resources store coverage in the red channel (see `snapshotRgbaToMask`).
-              const alpha8 = new Uint8Array(maskBuf.width * maskBuf.height);
-              for (let i = 0; i < alpha8.length; i += 1) {
-                alpha8[i] = maskBuf.data[i * 4] ?? 255;
-              }
-              const maskOk = await compositor.installLayerMaskCheckedAsync(
-                layer,
-                maskBuf.width,
-                maskBuf.height,
-                alpha8,
-                { signal },
-              );
-              if (!maskOk) return null;
-            }
+          const px = l.type === 'raster' ? layerPixels.get(l.id) : undefined;
+          if (!px) continue;
+          comp.uploadPixelsToLayer(l.id, px.width, px.height, px.data);
+          uploaded.push(l.id);
+          const mBuf = l.hasMask ? maskPixels.get(l.id) : undefined;
+          if (mBuf) {
+            const f32 = new Float32Array(mBuf.width * mBuf.height);
+            for (let i = 0; i < f32.length; i += 1) f32[i] = (mBuf.data[i * 4] ?? 255) / 255;
+            comp.uploadMaskDataTopDown(l.id, mBuf.width, mBuf.height, f32);
           }
         }
-
-        const rendered = await compositor.readCompositePixelsSrgbAsync(doc, signal);
-        if (!rendered) return null;
-        return {
-          width: rendered.width,
-          height: rendered.height,
-          data: new Uint8Array(rendered.data.buffer, rendered.data.byteOffset, rendered.data.byteLength),
-        };
-      } finally {
-        for (const layerId of uploadedIds) {
-          try { compositor.disposeLayerResource(layerId); } catch { /* Best-effort GPU cleanup. */ }
-        }
-      }
+        const out = await comp.readCompositePixelsSrgbAsync(doc, signal);
+        return out ? { width: out.width, height: out.height, data: new Uint8Array(out.data.buffer, out.data.byteOffset, out.data.byteLength) } : null;
+      } finally { for (const id of uploaded) try { comp.disposeLayerResource(id); } catch { /* Cleanup. */ } }
     },
-    dispose: () => {
-      try { compositor?.dispose(); } catch { /* Already disposed. */ }
-      compositor = null;
-    },
+    dispose: () => { try { comp?.dispose(); } catch { /* Disposed. */ } comp = null; },
   };
 }
 
-/** Ensures the Library project is loaded from IndexedDB and present in `useLibraryStore`. */
-async function resolveHydratedCalendarProject(projectId: string): Promise<LibraryProject | null> {
-  if (!useLibraryStore.getState().hydrated) {
-    await useLibraryStore.getState().hydrateLibrary().catch(() => undefined);
-  }
+async function resolveProject(projectId: string): Promise<LibraryProject | null> {
+  if (!useLibraryStore.getState().hydrated) await useLibraryStore.getState().hydrateLibrary().catch(() => undefined);
   const fresh = await loadProjectStrict(projectId);
   if (fresh) {
-    const cached = useLibraryStore.getState().projects.some((item) => item.id === fresh.id);
-    if (cached) {
-      refreshProjectPhotoCache(fresh);
-    } else {
-      useLibraryStore.setState((state) => ({
-        projects: [fresh, ...state.projects.filter((item) => item.id !== fresh.id)],
-      }));
-    }
+    if (useLibraryStore.getState().projects.some((p) => p.id === fresh.id)) refreshProjectPhotoCache(fresh);
+    else useLibraryStore.setState((s) => ({ projects: [fresh, ...s.projects.filter((p) => p.id !== fresh.id)] }));
     return fresh;
   }
-  return useLibraryStore.getState().projects.find((item) => item.id === projectId) ?? null;
+  return useLibraryStore.getState().projects.find((p) => p.id === projectId) ?? null;
 }
 
-function calendarDecodeFloor(spec: CalendarSpec): number {
-  const px = calendarPagePixels(spec.paper, spec.orientation);
-  return Math.max(CALENDAR_PHOTO_MIN_LONG_EDGE, Math.round(Math.max(px.width, px.height) * 0.92));
-}
-
-async function resolveSlotPhotoPixels(
-  slot: CalendarPhotoSlotInput | null,
-  frame: { readonly w: number; readonly h: number },
-  minLongEdge: number,
-  actions: CanvasActions | null,
-  signal?: AbortSignal,
-): Promise<CalendarPagePhotoSource | null> {
-  if (!slot) return null;
-  if (slot.pixels) {
-    return { name: slot.name, pixels: slot.pixels, focus: slot.focus };
-  }
-  let file: Blob | undefined = slot.file;
-  if (!file && slot.tabId && actions?.photoLayouts) {
-    const read = await actions.photoLayouts.readPhotos([slot.tabId]);
-    file = read.files[0];
-  }
-  if (!file) return null;
-  const pixels = await decodeFittedCalendarPhoto(file, frame, signal, minLongEdge);
-  if (!pixels) return null;
-  return { name: slot.name, pixels, focus: slot.focus };
-}
-
-/**
- * Replaces the currently active calendar tab with `targetRef` by closing the old
- * tab *before* opening the updated snapshot so `assignDocumentTabLabels` never
- * appends a stale `(2)` suffix. Detaches the superseded tab's project link and
- * dirty flag first (its edits were already committed to the project) so closing
- * never triggers a false conflict banner or close-confirmation modal.
- */
-async function replaceActiveCalendarTab(
-  project: LibraryProject,
-  targetRef: LibraryDocumentRef,
-  actions: CanvasActions,
-): Promise<boolean> {
-  if (targetRef.source.kind !== 'snapshot') return false;
-  const oldDoc = useEditorStore.getState().document;
-  if (oldDoc) {
-    forgetProjectDocumentLink(oldDoc.id);
-    if (useEditorStore.getState().dirty) {
-      useEditorStore.getState().markDocumentSaved(null);
-    }
-  }
-  const oldTabId = useDocumentTabsStore.getState().activeTabId;
-  if (oldTabId) {
-    await actions.closeDocumentTab(oldTabId);
+async function openAndLink(project: LibraryProject, ref: LibraryDocumentRef, actions: CanvasActions, replace: boolean): Promise<boolean> {
+  if (ref.source.kind !== 'snapshot') return false;
+  if (replace) {
+    const oldDoc = useEditorStore.getState().document;
+    if (oldDoc) { forgetProjectDocumentLink(oldDoc.id); if (useEditorStore.getState().dirty) useEditorStore.getState().markDocumentSaved(null); }
+    const oldTab = useDocumentTabsStore.getState().activeTabId;
+    if (oldTab) await actions.closeDocumentTab(oldTab);
   }
   useEditorStore.getState().setHubOpen(false);
-  const opened = await actions.openLibrarySnapshotInTab(targetRef.source.tileDocumentId, targetRef.title);
-  if (!opened.opened) return false;
-  const freshDoc = useEditorStore.getState().document;
-  if (freshDoc) {
-    rememberProjectDocumentLink(
-      freshDoc.id,
-      { ...projectDocumentLink(project.id, targetRef, freshDoc.revision, project.createdAt), projectName: project.name },
-    );
-  }
+  if (!(await actions.openLibrarySnapshotInTab(ref.source.tileDocumentId, ref.title)).opened) return false;
+  const doc = useEditorStore.getState().document;
+  if (doc) rememberProjectDocumentLink(doc.id, { ...projectDocumentLink(project.id, ref, doc.revision, project.createdAt), projectName: project.name });
   return true;
 }
 
-/**
- * Appends `additions` to `existing` Library document versions while honoring
- * `MAX_DOCUMENT_VERSIONS` (evicting only the oldest unpinned, non-protected versions).
- */
-function mergeRetainedVersions(
-  existing: readonly LibraryDocumentVersion[] | undefined,
-  additions: readonly LibraryDocumentVersion[],
-  protectedTileIds: ReadonlySet<string>,
-): LibraryDocumentVersion[] {
+const archiveVersion = (ref: LibraryDocumentRef, savedAt: number): LibraryDocumentVersion | null =>
+  ref.source.kind === 'snapshot' ? { id: createId('library-doc-version'), tileDocumentId: ref.source.tileDocumentId, savedAt, estimatedBytes: ref.storageBytes ?? 0, revisionAtSave: ref.revisionAtAdd ?? 0, fidelity: ref.source.fidelity, title: ref.title, width: ref.width, height: ref.height, layerCount: ref.layerCount, ...(ref.sourceByteHash !== undefined ? { sourceByteHash: ref.sourceByteHash } : {}) } : null;
+
+function mergeVersions(existing: readonly LibraryDocumentVersion[] | undefined, adds: readonly LibraryDocumentVersion[], keep: ReadonlySet<string>): LibraryDocumentVersion[] {
   const byTile = new Map<string, LibraryDocumentVersion>();
-  for (const version of [...(existing ?? []), ...additions]) {
-    if (!byTile.has(version.tileDocumentId)) {
-      byTile.set(version.tileDocumentId, version);
-    }
-  }
-  const combined = [...byTile.values()].sort(
-    (a, b) => (a.savedAt - b.savedAt) || a.id.localeCompare(b.id),
-  );
-  const unpinned = combined.filter((v) => !v.pinned);
-  const overflow = unpinned.length - MAX_DOCUMENT_VERSIONS;
-  if (overflow <= 0) return combined;
-
-  const dropIds = new Set<string>();
-  for (const candidate of unpinned) {
-    if (dropIds.size >= overflow) break;
-    if (!protectedTileIds.has(candidate.tileDocumentId)) {
-      dropIds.add(candidate.id);
-    }
-  }
-  // If protected entries alone exceed the cap (impossible for 13 pages since cap is 20), drop oldest remaining.
-  for (const candidate of unpinned) {
-    if (dropIds.size >= overflow) break;
-    dropIds.add(candidate.id);
-  }
-  return combined.filter((v) => v.pinned || !dropIds.has(v.id));
+  for (const v of [...(existing ?? []), ...adds]) if (!byTile.has(v.tileDocumentId)) byTile.set(v.tileDocumentId, v);
+  const all = [...byTile.values()].sort((a, b) => (a.savedAt - b.savedAt) || a.id.localeCompare(b.id));
+  const unpinned = all.filter((v) => !v.pinned), drop = new Set<string>();
+  for (const v of unpinned) { if (unpinned.length - drop.size <= MAX_DOCUMENT_VERSIONS) break; if (!keep.has(v.tileDocumentId)) drop.add(v.id); }
+  for (const v of unpinned) { if (unpinned.length - drop.size <= MAX_DOCUMENT_VERSIONS) break; drop.add(v.id); }
+  return all.filter((v) => v.pinned || !drop.has(v.id));
 }
 
-function archiveRefAsVersion(ref: LibraryDocumentRef, savedAt: number, versionId = createId('library-doc-version')): LibraryDocumentVersion | null {
-  if (ref.source.kind !== 'snapshot') return null;
-  return {
-    id: versionId,
-    tileDocumentId: ref.source.tileDocumentId,
-    savedAt,
-    estimatedBytes: ref.storageBytes ?? 0,
-    revisionAtSave: ref.revisionAtAdd ?? 0,
-    fidelity: ref.source.fidelity,
-    title: ref.title,
-    width: ref.width,
-    height: ref.height,
-    layerCount: ref.layerCount,
-    ...(ref.sourceByteHash !== undefined ? { sourceByteHash: ref.sourceByteHash } : {}),
-  };
+async function saveActivePageIfDirty(record: CalendarProjectRecord, actions: CanvasActions | null): Promise<boolean> {
+  if (!actions) return true;
+  const doc = useEditorStore.getState().document, id = findCalendarPageIdentity(doc);
+  if (!doc || id?.calendarId !== record.calendarId) return true;
+  const link = getProjectDocumentLink(doc.id);
+  if (link?.revisionAtOpen !== undefined && link.revisionAtOpen === doc.revision) return true;
+  const project = await resolveProject(record.projectId);
+  const ref = project?.documents.find((d) => d.id === (link?.refId ?? record.pages.find((p) => p.pageIndex === id.pageIndex)?.refId)) ?? project?.documents[id.pageIndex];
+  if (!project || !ref) { actions.showToast('Could not save this calendar page.', 'error'); return false; }
+  if (!link) rememberProjectDocumentLink(doc.id, { ...projectDocumentLink(project.id, ref, doc.revision - 1, project.createdAt), projectName: project.name });
+  try { await saveProjectEdit(project.id, ref, doc, actions, 'editable'); return true; }
+  catch (e) { actions.showToast(e instanceof Error ? e.message : 'Could not save calendar page.', 'error'); return false; }
 }
 
-/**
- * Creates a new 13-page (or 1-page Poster) Calendar Project in the local Library
- * with every page built from native live layers, then opens `openPageIndex` in the editor.
- */
+interface BuiltSavedPage { readonly pageIndex: number; readonly refId: string; readonly title: string; readonly width: number; readonly height: number; readonly layerCount: number; readonly thumbnail: string | null; readonly saved: SavedProjectDocumentSnapshot; readonly revision: number; readonly focus: Point }
+
+async function buildAndSavePages(params: {
+  readonly calendarId: string; readonly spec: CalendarSpec;
+  readonly resolvePhoto: (pageIndex: number, frame: { w: number; h: number }) => Promise<CalendarPagePhotoSource | null>;
+  readonly refIdFor: (pageIndex: number) => string;
+  readonly onProgress?: (p: CalendarBuildProgress) => void; readonly signal?: AbortSignal;
+}): Promise<{ readonly pages: BuiltSavedPage[]; readonly snaps: SavedProjectDocumentSnapshot[] }> {
+  const { calendarId, spec, resolvePhoto, refIdFor, onProgress, signal } = params;
+  const total = calendarPageCount(spec.design), snaps: SavedProjectDocumentSnapshot[] = [], pages: BuiltSavedPage[] = [];
+  const gpu = createGpuCompositorSession();
+  try {
+    for (let i = 0; i < total; i += 1) {
+      if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+      const preview = computeCalendarPageLayout(spec, i);
+      onProgress?.({ completed: i, total, label: preview.title });
+      const photo = await resolvePhoto(i, preview.photoFrame);
+      const built = await buildCalendarPageDocument({ calendarId, spec, pageIndex: i, photo, signal, renderComposite: gpu.render });
+      const saved = await saveProjectDocumentSnapshotDetailed({ document: built.document, fidelity: 'editable', composite: built.composite, readLayerPixels: (l) => built.layerPixels.get(l.id) ?? null, readMaskPixels: (l) => built.maskPixels.get(l.id) ?? null });
+      snaps.push(saved);
+      pages.push({ pageIndex: i, refId: refIdFor(i), title: built.layout.title, width: built.document.width, height: built.document.height, layerCount: built.document.layers.length, thumbnail: pixelsToLibraryThumbnail(built.composite), saved, revision: built.document.revision, focus: photo?.focus ?? { x: 0.5, y: 0.5 } });
+      onProgress?.({ completed: i + 1, total, label: built.layout.title });
+    }
+    return { pages, snaps };
+  } catch (e) {
+    await Promise.allSettled(snaps.map((s) => discardFreshProjectDocumentSnapshotV1({ ...s, fidelity: s.fidelity ?? 'editable' })));
+    throw e;
+  } finally { gpu.dispose(); }
+}
+
+async function decodeSlot(slot: CalendarPhotoSlotInput | null, frame: { w: number; h: number }, floor: number, actions: CanvasActions | null, cache: Map<string, PixelBuffer>, signal?: AbortSignal): Promise<CalendarPagePhotoSource | null> {
+  if (!slot) return null;
+  if (slot.pixels) return { name: slot.name, pixels: slot.pixels, focus: slot.focus };
+  const key = `${slot.name}:${slot.file?.size ?? 0}:${slot.tabId ?? ''}:${floor}`, hit = cache.get(key);
+  if (hit) return { name: slot.name, pixels: hit, focus: slot.focus };
+  const blob: Blob | undefined = slot.file ?? (slot.tabId && actions?.photoLayouts ? (await actions.photoLayouts.readPhotos([slot.tabId])).files[0] : undefined);
+  const pixels = blob ? await decodeFittedCalendarPhoto(blob, frame, signal, floor) : null;
+  if (pixels) cache.set(key, pixels);
+  return pixels ? { name: slot.name, pixels, focus: slot.focus } : null;
+}
+
 export async function createCalendarProject(params: {
-  readonly spec: CalendarSpec;
-  readonly slots: readonly (CalendarPhotoSlotInput | null)[];
-  readonly openPageIndex: number;
-  readonly actions: CanvasActions | null;
-  readonly onProgress?: (progress: CalendarBuildProgress) => void;
-  readonly signal?: AbortSignal;
+  readonly spec: CalendarSpec; readonly slots: readonly (CalendarPhotoSlotInput | null)[]; readonly openPageIndex: number;
+  readonly actions: CanvasActions | null; readonly onProgress?: (p: CalendarBuildProgress) => void; readonly signal?: AbortSignal;
 }): Promise<CalendarProjectRecord> {
   const { spec, slots, actions, onProgress, signal } = params;
-  const calendarId = createId('cal').replace(/[^a-z0-9_-]/giu, '');
-  const totalPages = calendarPageCount(spec.design);
-  const minLongEdge = calendarDecodeFloor(spec);
-  const now = Date.now();
-
-  const savedSnapshots: SavedProjectDocumentSnapshot[] = [];
-  const docRefs: LibraryDocumentRef[] = [];
-  const pageLinks: CalendarPageLink[] = [];
-  let committedProject = false;
-
-  // Deduplicate decoding when the Cover reuses Month 1's photo (12-photo calendar).
-  const decodedCache = new Map<string, PixelBuffer>();
-
+  const calendarId = createId('cal').replace(/[^a-z0-9_-]/giu, ''), floor = decodeFloor(spec), now = Date.now(), cache = new Map<string, PixelBuffer>();
+  const { pages, snaps } = await buildAndSavePages({ calendarId, spec, resolvePhoto: (i, f) => decodeSlot(slots[i] ?? null, f, floor, actions, cache, signal), refIdFor: () => createId('library-doc-ref'), onProgress, signal });
+  let committed = false;
   try {
-    for (let pageIndex = 0; pageIndex < totalPages; pageIndex += 1) {
-      if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-      const previewLayout = computeCalendarPageLayout(spec, pageIndex);
-      onProgress?.({ completed: pageIndex, total: totalPages, label: previewLayout.title });
-
-      const slot = slots[pageIndex] ?? null;
-      let photoSource: CalendarPagePhotoSource | null = null;
-      if (slot) {
-        const cacheKey = `${slot.name}:${(slot.file?.size ?? 0).toString()}:${slot.tabId ?? ''}:${minLongEdge.toString()}`;
-        const cached = decodedCache.get(cacheKey);
-        if (cached) {
-          photoSource = { name: slot.name, pixels: cached, focus: slot.focus };
-        } else {
-          photoSource = await resolveSlotPhotoPixels(slot, previewLayout.photoFrame, minLongEdge, actions, signal);
-          if (photoSource) decodedCache.set(cacheKey, photoSource.pixels);
-        }
-      }
-
-      const built = await buildCalendarPageDocument({
-        calendarId,
-        spec,
-        pageIndex,
-        photo: photoSource,
-        signal,
-        onLayerProgress: totalPages === 1
-          ? (done, total) => onProgress?.({ completed: done, total, label: previewLayout.title })
-          : undefined,
-      });
-
-      const saved = await saveProjectDocumentSnapshotDetailed({
-        document: built.document,
-        fidelity: 'editable',
-        composite: built.composite,
-        readLayerPixels: (layer) => built.layerPixels.get(layer.id) ?? null,
-        readMaskPixels: (layer) => built.maskPixels.get(layer.id) ?? null,
-      });
-      savedSnapshots.push(saved);
-
-      const refId = createId('library-doc-ref');
-      const thumbnail = pixelsToLibraryThumbnail(built.composite);
-
-      docRefs.push({
-        id: refId,
-        title: built.layout.title,
-        width: built.document.width,
-        height: built.document.height,
-        layerCount: built.document.layers.length,
-        thumbnail,
-        source: {
-          kind: 'snapshot',
-          tileDocumentId: saved.tileDocumentId,
-          fidelity: 'editable',
-        },
-        addedAt: now + pageIndex,
-        revisionAtAdd: built.document.revision,
-        storageBytes: saved.estimatedBytes,
-      });
-
-      pageLinks.push({
-        pageIndex,
-        refId,
-        title: built.layout.title,
-        focus: slot?.focus ?? { x: 0.5, y: 0.5 },
-      });
-
-      onProgress?.({ completed: pageIndex + 1, total: totalPages, label: built.layout.title });
-    }
-
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-
-    const project = await useLibraryStore.getState().createProject(calendarProjectName(spec), docRefs);
-    committedProject = true;
-
-    const record: CalendarProjectRecord = {
-      calendarId,
-      projectId: project.id,
-      spec,
-      pages: pageLinks,
-      updatedAt: Date.now(),
-    };
+    const docRefs: LibraryDocumentRef[] = pages.map((p) => ({ id: p.refId, title: p.title, width: p.width, height: p.height, layerCount: p.layerCount, thumbnail: p.thumbnail, source: { kind: 'snapshot', tileDocumentId: p.saved.tileDocumentId, fidelity: 'editable' }, addedAt: now + p.pageIndex, revisionAtAdd: p.revision, storageBytes: p.saved.estimatedBytes }));
+    const project = await useLibraryStore.getState().createProject(projectTitle(spec), docRefs);
+    committed = true;
+    const record: CalendarProjectRecord = { calendarId, projectId: project.id, spec, pages: pages.map(({ pageIndex, refId, title, focus }) => ({ pageIndex, refId, title, focus })), updatedAt: Date.now() };
     saveCalendarRecord(record);
-
-    // Open the chosen page (Cover or previewed month) in the editor and link it to the project.
-    const targetIdx = Math.max(0, Math.min(totalPages - 1, params.openPageIndex));
-    const targetRef = project.documents[targetIdx] ?? project.documents[0];
-    if (actions && targetRef && targetRef.source.kind === 'snapshot') {
-      useEditorStore.getState().setHubOpen(false);
-      const result = await actions.openLibrarySnapshotInTab(targetRef.source.tileDocumentId, targetRef.title);
-      if (result.opened) {
-        const openedDoc = useEditorStore.getState().document;
-        if (openedDoc) {
-          rememberProjectDocumentLink(
-            openedDoc.id,
-            { ...projectDocumentLink(project.id, targetRef, openedDoc.revision, project.createdAt), projectName: project.name },
-          );
-        }
-      }
-    }
-
+    const targetRef = project.documents[Math.max(0, Math.min(pages.length - 1, params.openPageIndex))] ?? project.documents[0];
+    if (actions && targetRef) await openAndLink(project, targetRef, actions, false);
     return record;
   } finally {
-    if (!committedProject) {
-      await Promise.allSettled(
-        savedSnapshots.map((snapshot) =>
-          discardFreshProjectDocumentSnapshotV1({ ...snapshot, fidelity: snapshot.fidelity ?? 'editable' }),
-        ),
-      );
-    }
+    if (!committed) await Promise.allSettled(snaps.map((s) => discardFreshProjectDocumentSnapshotV1({ ...s, fidelity: s.fidelity ?? 'editable' })));
   }
 }
 
-/**
- * Re-applies an updated calendar design across EVERY page of the calendar project:
- * - Preserves each page's photo pixels, live in-canvas crop focus, adjustments, blend modes, styles, and masks
- * - Renders adjusted/blended/masked pages through the real WebGL2 Compositor so thumbnails & exports match
- * - Streams existing snapshots one page at a time to avoid holding 13 full-res documents in RAM simultaneously
- * - Archives prior heads into `LibraryDocumentRef.versions`, retains parked pages 1..12 across Year Poster toggles,
- *   and saves a one-click reversible `previousDesign` snapshot for Undo
- * - Replaces the active tab cleanly without leaving a `(2)` title suffix
- */
 export async function applyCalendarDesignToAllPages(params: {
-  readonly record: CalendarProjectRecord;
-  readonly nextSpec: CalendarSpec;
-  readonly slotOverrides?: readonly (CalendarPhotoSlotInput | null)[];
-  readonly actions: CanvasActions | null;
-  readonly onProgress?: (progress: CalendarBuildProgress) => void;
-  readonly signal?: AbortSignal;
+  readonly record: CalendarProjectRecord; readonly nextSpec: CalendarSpec; readonly slotOverrides?: readonly (CalendarPhotoSlotInput | null)[];
+  readonly actions: CanvasActions | null; readonly onProgress?: (p: CalendarBuildProgress) => void; readonly signal?: AbortSignal;
 }): Promise<CalendarProjectRecord> {
   const { record, nextSpec, slotOverrides, actions, onProgress, signal } = params;
-
-  // Save any unsaved edits on the currently open calendar page first; abort if saving fails.
-  const savedActive = await saveActiveCalendarPageIfDirty(record, actions);
-  if (!savedActive) {
-    throw new Error('Could not save the current page before updating the calendar design.');
-  }
-
-  const project = await resolveHydratedCalendarProject(record.projectId);
+  if (!await saveActivePageIfDirty(record, actions)) throw new Error('Could not save the current page before updating the calendar.');
+  const project = await resolveProject(record.projectId);
   if (!project) throw new Error('The calendar project could not be found.');
+  const floor = decodeFloor(nextSpec), now = Date.now(), cache = new Map<string, PixelBuffer>();
+  const srcByIdx = new Map(record.pages.flatMap((p) => { const r = project.documents.find((d) => d.id === p.refId); return r?.source.kind === 'snapshot' ? [[p.pageIndex, { tileId: r.source.tileDocumentId, focus: p.focus }] as const] : []; }));
 
-  const totalPages = calendarPageCount(nextSpec.design);
-  const minLongEdge = calendarDecodeFloor(nextSpec);
-
-  // Build lightweight index of available source tile ids (active pages + parked month pages from Year Poster).
-  const sourceTileByPageIndex = new Map<number, { readonly tileDocumentId: string; readonly fallbackFocus: Point; readonly refId: string }>();
-  for (const parked of record.parkedPages ?? []) {
-    sourceTileByPageIndex.set(parked.pageIndex, {
-      tileDocumentId: parked.tileDocumentId,
-      fallbackFocus: parked.focus,
-      refId: parked.refId,
-    });
-  }
-  for (const page of record.pages) {
-    const ref = project.documents.find((doc) => doc.id === page.refId);
-    if (ref?.source.kind === 'snapshot') {
-      sourceTileByPageIndex.set(page.pageIndex, {
-        tileDocumentId: ref.source.tileDocumentId,
-        fallbackFocus: page.focus,
-        refId: page.refId,
-      });
-    }
-  }
-
-  // Count how many output pages read each source page so we evict each loaded snapshot as soon as its last consumer finishes.
-  const plannedSourceIndex = new Map<number, number>();
-  const sourceConsumerCount = new Map<number, number>();
-  for (let pageIndex = 0; pageIndex < totalPages; pageIndex += 1) {
-    const override = slotOverrides?.[pageIndex] ?? null;
-    if (override && (override.file || override.tabId || override.pixels)) continue;
-    const candidate = override?.existingPageIndex ?? pageIndex;
-    const resolved = sourceTileByPageIndex.has(candidate)
-      ? candidate
-      : sourceTileByPageIndex.has(pageIndex)
-        ? pageIndex
-        : sourceTileByPageIndex.has(0)
-          ? 0
-          : -1;
-    if (resolved >= 0) {
-      plannedSourceIndex.set(pageIndex, resolved);
-      sourceConsumerCount.set(resolved, (sourceConsumerCount.get(resolved) ?? 0) + 1);
-    }
-  }
-
-  const loadedPhotoCache = new Map<number, CalendarPagePhotoSource | null>();
-  const readPreservedPhoto = async (sourceIdx: number): Promise<CalendarPagePhotoSource | null> => {
-    if (loadedPhotoCache.has(sourceIdx)) {
-      return loadedPhotoCache.get(sourceIdx) ?? null;
-    }
-    const meta = sourceTileByPageIndex.get(sourceIdx);
+  const readPreserved = async (idx: number): Promise<CalendarPagePhotoSource | null> => {
+    const meta = srcByIdx.get(idx) ?? srcByIdx.get(0);
     if (!meta) return null;
-    // Read only the metadata header + the single photo (and optional mask) resource, skipping ~40 text/vector layers per page.
-    const header = await loadProjectDocumentSnapshotHeader(meta.tileDocumentId);
-    let extracted: CalendarPagePhotoSource | null = null;
-    if (header) {
-      const photoLayer = findCalendarPhotoLayer(header.document);
-      if (photoLayer) {
-        const srcResId = header.layerSourceResourceIds.get(photoLayer.id);
-        const pixels = srcResId ? await loadProjectDocumentSnapshotResource(meta.tileDocumentId, srcResId) : null;
-        if (pixels) {
-          const liveFocus = extractCalendarPhotoFocus(header.document, meta.fallbackFocus);
-          const maskResId = photoLayer.hasMask ? header.layerMaskResourceIds.get(photoLayer.id) : undefined;
-          const maskPixels = maskResId
-            ? (await loadProjectDocumentSnapshotResource(meta.tileDocumentId, maskResId)) ?? undefined
-            : undefined;
-          extracted = {
-            name: photoLayer.name,
-            pixels,
-            focus: liveFocus,
-            preservedStyle: {
-              effects: photoLayer.effects,
-              opacity: photoLayer.opacity,
-              blendMode: photoLayer.blendMode,
-              ...(photoLayer.styles && photoLayer.styles.length > 0 ? { styles: photoLayer.styles } : {}),
-              ...(photoLayer.blendIf ? { blendIf: photoLayer.blendIf } : {}),
-              ...(photoLayer.hasMask && maskPixels
-                ? {
-                    hasMask: true,
-                    maskEnabled: photoLayer.maskEnabled,
-                    maskLinked: photoLayer.maskLinked,
-                    ...(photoLayer.maskProperties ? { maskProperties: { ...photoLayer.maskProperties } } : {}),
-                    maskPixels,
-                  }
-                : {}),
-            },
-          };
-        }
-      }
-    }
-    loadedPhotoCache.set(sourceIdx, extracted);
-    return extracted;
-  };
-
-  const gpuComposite = createCalendarGpuCompositeSession();
-  const savedSnapshots: SavedProjectDocumentSnapshot[] = [];
-  const builtPageRefs: {
-    readonly pageIndex: number;
-    readonly refId: string;
-    readonly title: string;
-    readonly width: number;
-    readonly height: number;
-    readonly layerCount: number;
-    readonly thumbnail: string | null;
-    readonly saved: SavedProjectDocumentSnapshot;
-    readonly revision: number;
-    readonly focus: Point;
-  }[] = [];
-  const now = Date.now();
-  let committed = false;
-
-  try {
-    for (let pageIndex = 0; pageIndex < totalPages; pageIndex += 1) {
-      if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-      const previewLayout = computeCalendarPageLayout(nextSpec, pageIndex);
-      onProgress?.({ completed: pageIndex, total: totalPages, label: previewLayout.title });
-
-      const override = slotOverrides?.[pageIndex] ?? null;
-      let photoSource: CalendarPagePhotoSource | null = null;
-      if (override && (override.file || override.tabId || override.pixels)) {
-        photoSource = await resolveSlotPhotoPixels(override, previewLayout.photoFrame, minLongEdge, actions, signal);
-      } else {
-        const srcIdx = plannedSourceIndex.get(pageIndex);
-        if (srcIdx !== undefined) {
-          const preserved = await readPreservedPhoto(srcIdx);
-          if (preserved) {
-            photoSource = {
-              ...preserved,
-              focus: override?.focus ?? preserved.focus,
-            };
-          }
-          const remaining = (sourceConsumerCount.get(srcIdx) ?? 1) - 1;
-          sourceConsumerCount.set(srcIdx, remaining);
-          if (remaining <= 0) loadedPhotoCache.delete(srcIdx);
-        }
-      }
-
-      const built = await buildCalendarPageDocument({
-        calendarId: record.calendarId,
-        spec: nextSpec,
-        pageIndex,
-        photo: photoSource,
-        signal,
-        onLayerProgress: totalPages === 1
-          ? (done, total) => onProgress?.({ completed: done, total, label: previewLayout.title })
-          : undefined,
-        renderComposite: gpuComposite.render,
-      });
-
-      const saved = await saveProjectDocumentSnapshotDetailed({
-        document: built.document,
-        fidelity: 'editable',
-        composite: built.composite,
-        readLayerPixels: (layer) => built.layerPixels.get(layer.id) ?? null,
-        readMaskPixels: (layer) => built.maskPixels.get(layer.id) ?? null,
-      });
-      savedSnapshots.push(saved);
-
-      const priorLink = record.pages.find((page) => page.pageIndex === pageIndex);
-      const parkedLink = record.parkedPages?.find((page) => page.pageIndex === pageIndex);
-      const refId = priorLink?.refId ?? parkedLink?.refId ?? createId('library-doc-ref');
-
-      builtPageRefs.push({
-        pageIndex,
-        refId,
-        title: built.layout.title,
-        width: built.document.width,
-        height: built.document.height,
-        layerCount: built.document.layers.length,
-        thumbnail: pixelsToLibraryThumbnail(built.composite),
-        saved,
-        revision: built.document.revision,
-        focus: photoSource?.focus ?? { x: 0.5, y: 0.5 },
-      });
-
-      onProgress?.({ completed: pageIndex + 1, total: totalPages, label: built.layout.title });
-    }
-
-    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-
-    // Detach the superseded active tab's project link BEFORE `mutateProjectTileReferences` commits
-    // so `publishLibraryChangeOnCommit` never flashes a spurious "photo changed in project" conflict banner.
-    const activeDoc = useEditorStore.getState().document;
-    const activeIdentity = findCalendarPageIdentity(activeDoc);
-    const shouldReplaceActive = Boolean(actions && activeDoc && activeIdentity?.calendarId === record.calendarId);
-    const priorActiveLink = shouldReplaceActive && activeDoc ? getProjectDocumentLink(activeDoc.id) : undefined;
-    if (shouldReplaceActive && activeDoc) {
-      forgetProjectDocumentLink(activeDoc.id);
-    }
-
-    let nextParkedPages: CalendarParkedPage[] | undefined;
-    let previousDesign: CalendarPreviousDesignSnapshot | undefined;
-
-    let result: Awaited<ReturnType<typeof mutateProjectTileReferences>>;
-    try {
-      result = await mutateProjectTileReferences(
-      project.id,
-      (fresh) => {
-        const freshById = new Map(fresh.documents.map((doc) => [doc.id, doc]));
-
-        // Capture complete pre-change state for one-click Undo.
-        const prevPageRefs = record.pages
-          .map((link) => {
-            const ref = freshById.get(link.refId);
-            if (!ref || ref.source.kind !== 'snapshot') return null;
-            return {
-              pageIndex: link.pageIndex,
-              refId: ref.id,
-              tileDocumentId: ref.source.tileDocumentId,
-              title: ref.title,
-              width: ref.width,
-              height: ref.height,
-              layerCount: ref.layerCount,
-              storageBytes: ref.storageBytes,
-              revisionAtAdd: ref.revisionAtAdd,
-            };
-          })
-          .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
-
-        previousDesign = prevPageRefs.length > 0
-          ? {
-              spec: record.spec,
-              pages: record.pages,
-              ...(record.parkedPages && record.parkedPages.length > 0 ? { parkedPages: record.parkedPages } : {}),
-              pageRefs: prevPageRefs,
-              savedAt: now,
-            }
-          : undefined;
-
-        // When toggling from 13 pages -> 1-page Year Poster, park pages 1..12 in `documents[0].versions`
-        // so tile-integrity keeps their pixels alive and switching back restores every month's photo.
-        const parkedAdditions: LibraryDocumentVersion[] = [];
-        const protectedTilesForPage0 = new Set<string>();
-
-        if (totalPages === 1) {
-          if (record.pages.length > 1) {
-            const newlyParked: CalendarParkedPage[] = [];
-            for (const link of record.pages) {
-              if (link.pageIndex === 0) continue;
-              const priorRef = freshById.get(link.refId);
-              if (!priorRef || priorRef.source.kind !== 'snapshot') continue;
-              const versionId = createId('library-doc-version');
-              const archived = archiveRefAsVersion(priorRef, now + link.pageIndex, versionId);
-              if (archived) {
-                parkedAdditions.push(archived);
-                protectedTilesForPage0.add(archived.tileDocumentId);
-                newlyParked.push({
-                  pageIndex: link.pageIndex,
-                  refId: priorRef.id,
-                  tileDocumentId: priorRef.source.tileDocumentId,
-                  versionId,
-                  title: priorRef.title,
-                  focus: link.focus,
-                });
-              }
-            }
-            nextParkedPages = newlyParked.length > 0 ? newlyParked : undefined;
-          } else if (record.parkedPages && record.parkedPages.length > 0) {
-            // Stay in Year Poster: preserve existing parked months inside `documents[0].versions`.
-            nextParkedPages = [...record.parkedPages];
-            for (const parked of record.parkedPages) {
-              protectedTilesForPage0.add(parked.tileDocumentId);
-            }
-          }
-        } else {
-          nextParkedPages = undefined;
-        }
-
-        const parkedByPageIndex = new Map((record.parkedPages ?? []).map((p) => [p.pageIndex, p]));
-        const parkedTileIds = new Set((record.parkedPages ?? []).map((p) => p.tileDocumentId));
-        const page0VersionsByTile = new Map(
-          (fresh.documents[0]?.versions ?? []).map((v) => [v.tileDocumentId, v]),
-        );
-
-        const nextDocRefs: LibraryDocumentRef[] = builtPageRefs.map((entry) => {
-          const priorRef = freshById.get(entry.refId);
-          const additions: LibraryDocumentVersion[] = [];
-          const protectedTiles = new Set<string>();
-
-          const archivedHead = priorRef ? archiveRefAsVersion(priorRef, now, createId('library-doc-version')) : null;
-          if (archivedHead) {
-            additions.push(archivedHead);
-            protectedTiles.add(archivedHead.tileDocumentId);
-          }
-          if (entry.pageIndex === 0) {
-            additions.push(...parkedAdditions);
-            for (const tileId of protectedTilesForPage0) protectedTiles.add(tileId);
-          } else if (totalPages > 1) {
-            // Re-attach this month's parked version from page 0 onto its own month ref so Cover stays clean.
-            const parked = parkedByPageIndex.get(entry.pageIndex);
-            const parkedVersion = parked ? page0VersionsByTile.get(parked.tileDocumentId) : undefined;
-            if (parkedVersion) {
-              additions.push(parkedVersion);
-              protectedTiles.add(parkedVersion.tileDocumentId);
-            }
-          }
-
-          // When restoring from 1-page Poster back to 13 pages, strip moved parked month versions from Cover.
-          const baseVersions = entry.pageIndex === 0 && totalPages > 1 && parkedTileIds.size > 0
-            ? (priorRef?.versions ?? []).filter((v) => !parkedTileIds.has(v.tileDocumentId))
-            : priorRef?.versions;
-
-          const versions = mergeRetainedVersions(baseVersions, additions, protectedTiles);
-          return {
-            ...(priorRef ?? {}),
-            id: entry.refId,
-            title: entry.title,
-            width: entry.width,
-            height: entry.height,
-            layerCount: entry.layerCount,
-            thumbnail: entry.thumbnail,
-            source: {
-              kind: 'snapshot' as const,
-              tileDocumentId: entry.saved.tileDocumentId,
-              fidelity: 'editable' as const,
-            },
-            addedAt: priorRef?.addedAt ?? (now + entry.pageIndex),
-            revisionAtAdd: entry.revision,
-            storageBytes: entry.saved.estimatedBytes,
-            ...(versions.length > 0 ? { versions } : {}),
-          };
-        });
-
-        return {
-          ...fresh,
-          name: calendarProjectName(nextSpec),
-          updatedAt: Math.max(Date.now(), fresh.updatedAt + 1),
-          documents: nextDocRefs,
-        };
-      },
-      'project-replace',
-      now,
-    );
-    } catch (error) {
-      if (activeDoc && priorActiveLink) rememberProjectDocumentLink(activeDoc.id, priorActiveLink, false);
-      throw error;
-    }
-
-    if (result.status !== 'changed') {
-      if (activeDoc && priorActiveLink) rememberProjectDocumentLink(activeDoc.id, priorActiveLink, false);
-      throw new Error('Could not update the calendar project.');
-    }
-
-    committed = true;
-    if (shouldReplaceActive && useEditorStore.getState().dirty) {
-      useEditorStore.getState().markDocumentSaved(null);
-    }
-
-    refreshProjectPhotoCache(result.project);
-
-    const nextPageLinks: CalendarPageLink[] = builtPageRefs.map((entry) => ({
-      pageIndex: entry.pageIndex,
-      refId: entry.refId,
-      title: entry.title,
-      focus: entry.focus,
-    }));
-
-    const updatedRecord: CalendarProjectRecord = {
-      calendarId: record.calendarId,
-      projectId: result.project.id,
-      spec: nextSpec,
-      pages: nextPageLinks,
-      ...(nextParkedPages ? { parkedPages: nextParkedPages } : {}),
-      ...(previousDesign ? { previousDesign } : {}),
-      updatedAt: Date.now(),
+    const header = await loadProjectDocumentSnapshotHeader(meta.tileId);
+    const photo = header ? findCalendarPhotoLayer(header.document) : null;
+    const resId = photo ? header!.layerSourceResourceIds.get(photo.id) : undefined;
+    const pixels = resId ? await loadProjectDocumentSnapshotResource(meta.tileId, resId) : null;
+    if (!header || !photo || !pixels) return null;
+    const mRes = photo.hasMask ? header.layerMaskResourceIds.get(photo.id) : undefined;
+    const maskPixels = mRes ? (await loadProjectDocumentSnapshotResource(meta.tileId, mRes)) ?? undefined : undefined;
+    return {
+      name: photo.name, pixels, focus: extractCalendarPhotoFocus(header.document, meta.focus),
+      preservedStyle: { effects: photo.effects, opacity: photo.opacity, blendMode: photo.blendMode, ...(photo.styles?.length ? { styles: photo.styles } : {}), ...(photo.blendIf ? { blendIf: photo.blendIf } : {}), ...(photo.hasMask && maskPixels ? { hasMask: true, maskEnabled: photo.maskEnabled, maskLinked: photo.maskLinked, ...(photo.maskProperties ? { maskProperties: { ...photo.maskProperties } } : {}), maskPixels } : {}) },
     };
-    saveCalendarRecord(updatedRecord);
-
-    // Reopen the active page cleanly (closing the old tab first so there is no `(2)` suffix).
-    if (shouldReplaceActive && actions && activeIdentity) {
-      const targetPageIndex = Math.min(activeIdentity.pageIndex, totalPages - 1);
-      const targetRef = result.project.documents[targetPageIndex] ?? result.project.documents[0];
-      if (targetRef) {
-        await replaceActiveCalendarTab(result.project, targetRef, actions);
-      }
-    }
-
-    return updatedRecord;
-  } finally {
-    gpuComposite.dispose();
-    if (!committed) {
-      await Promise.allSettled(
-        savedSnapshots.map((snapshot) =>
-          discardFreshProjectDocumentSnapshotV1({ ...snapshot, fidelity: snapshot.fidelity ?? 'editable' }),
-        ),
-      );
-    }
-  }
-}
-
-/**
- * Restores the exact project state captured right before the last
- * "Apply to all pages" (all prior page snapshots, edited text, extra layers,
- * masks, paint, and pages 1..12 if the person switched to Year Poster).
- */
-export async function undoCalendarDesignChange(
-  record: CalendarProjectRecord,
-  actions: CanvasActions | null,
-): Promise<CalendarProjectRecord | null> {
-  const prev = record.previousDesign;
-  if (!prev || prev.pageRefs.length === 0) return null;
-
-  const project = await resolveHydratedCalendarProject(record.projectId);
-  if (!project) throw new Error('The calendar project could not be found.');
-
-  // Pre-build thumbnails from the archived composite tiles before entering the DB transaction.
-  const thumbsByTileId = new Map<string, string | null>();
-  for (const pageRef of prev.pageRefs) {
-    const composite = await loadProjectDocumentComposite(pageRef.tileDocumentId);
-    thumbsByTileId.set(pageRef.tileDocumentId, composite ? pixelsToLibraryThumbnail(composite) : null);
-  }
-
-  const activeDoc = useEditorStore.getState().document;
-  const activeIdentity = findCalendarPageIdentity(activeDoc);
-  const shouldReplaceActive = Boolean(actions && activeDoc && activeIdentity?.calendarId === record.calendarId);
-  const priorActiveLink = shouldReplaceActive && activeDoc ? getProjectDocumentLink(activeDoc.id) : undefined;
-  if (shouldReplaceActive && activeDoc) {
-    forgetProjectDocumentLink(activeDoc.id);
-  }
-
-  const now = Date.now();
-  let result: Awaited<ReturnType<typeof mutateProjectTileReferences>>;
-  try {
-    result = await mutateProjectTileReferences(
-    project.id,
-    (fresh) => {
-      // Ensure every archived tile we are restoring is still owned by this project.
-      const ownedTiles = new Set<string>();
-      for (const doc of fresh.documents) {
-        if (doc.source.kind === 'snapshot') ownedTiles.add(doc.source.tileDocumentId);
-        for (const v of doc.versions ?? []) ownedTiles.add(v.tileDocumentId);
-      }
-      if (!prev.pageRefs.every((p) => ownedTiles.has(p.tileDocumentId))) {
-        return null;
-      }
-
-      const freshById = new Map(fresh.documents.map((doc) => [doc.id, doc]));
-      const restoredHeadTiles = new Set(prev.pageRefs.map((p) => p.tileDocumentId));
-      const allVersionsByTile = new Map<string, LibraryDocumentVersion>();
-      for (const doc of fresh.documents) {
-        for (const v of doc.versions ?? []) {
-          if (!allVersionsByTile.has(v.tileDocumentId)) allVersionsByTile.set(v.tileDocumentId, v);
-        }
-      }
-      const restoredDocs: LibraryDocumentRef[] = prev.pageRefs.map((pageRef) => {
-        const current = freshById.get(pageRef.refId);
-        // Strip every restored page's live head tile from version lists so Cover does not duplicate months 1..12.
-        const retainedVersions = (current?.versions ?? []).filter((v) => !restoredHeadTiles.has(v.tileDocumentId));
-        // When restoring back into Year Poster, collect any parked month versions back onto page 0.
-        const extraParked = pageRef.pageIndex === 0 && prev.parkedPages?.length
-          ? prev.parkedPages
-              .map((p) => allVersionsByTile.get(p.tileDocumentId))
-              .filter((v): v is LibraryDocumentVersion => v !== undefined)
-          : [];
-        const protectedTiles = new Set(extraParked.map((v) => v.tileDocumentId));
-        const mergedVersions = mergeRetainedVersions(retainedVersions, extraParked, protectedTiles);
-
-        return {
-          ...(current ?? {}),
-          id: pageRef.refId,
-          title: pageRef.title,
-          width: pageRef.width,
-          height: pageRef.height,
-          layerCount: pageRef.layerCount,
-          thumbnail: thumbsByTileId.get(pageRef.tileDocumentId) ?? current?.thumbnail ?? null,
-          source: {
-            kind: 'snapshot' as const,
-            tileDocumentId: pageRef.tileDocumentId,
-            fidelity: 'editable' as const,
-          },
-          addedAt: current?.addedAt ?? (now + pageRef.pageIndex),
-          revisionAtAdd: pageRef.revisionAtAdd,
-          storageBytes: pageRef.storageBytes,
-          ...(mergedVersions.length > 0 ? { versions: mergedVersions } : {}),
-        };
-      });
-
-      return {
-        ...fresh,
-        name: calendarProjectName(prev.spec),
-        updatedAt: Math.max(Date.now(), fresh.updatedAt + 1),
-        documents: restoredDocs,
-      };
-    },
-    'project-replace',
-    now,
-  );
-  } catch (error) {
-    if (activeDoc && priorActiveLink) rememberProjectDocumentLink(activeDoc.id, priorActiveLink, false);
-    throw error;
-  }
-
-  if (result.status !== 'changed') {
-    if (activeDoc && priorActiveLink) rememberProjectDocumentLink(activeDoc.id, priorActiveLink, false);
-    throw new Error('The previous calendar design could not be restored.');
-  }
-
-  if (shouldReplaceActive && useEditorStore.getState().dirty) {
-    useEditorStore.getState().markDocumentSaved(null);
-  }
-
-  refreshProjectPhotoCache(result.project);
-  const restoredRecord: CalendarProjectRecord = {
-    calendarId: record.calendarId,
-    projectId: result.project.id,
-    spec: prev.spec,
-    pages: prev.pages,
-    ...(prev.parkedPages && prev.parkedPages.length > 0 ? { parkedPages: prev.parkedPages } : {}),
-    updatedAt: Date.now(),
   };
-  saveCalendarRecord(restoredRecord);
 
-  if (shouldReplaceActive && actions && activeIdentity) {
-    const targetPageIndex = Math.min(activeIdentity.pageIndex, restoredRecord.pages.length - 1);
-    const targetRef = result.project.documents[targetPageIndex] ?? result.project.documents[0];
-    if (targetRef) {
-      await replaceActiveCalendarTab(result.project, targetRef, actions);
-    }
-  }
+  const { pages, snaps } = await buildAndSavePages({
+    calendarId: record.calendarId, spec: nextSpec, onProgress, signal,
+    refIdFor: (i) => record.pages.find((p) => p.pageIndex === i)?.refId ?? createId('library-doc-ref'),
+    resolvePhoto: async (i, f) => {
+      const ov = slotOverrides?.[i] ?? null;
+      if (ov && (ov.file || ov.tabId || ov.pixels)) return decodeSlot(ov, f, floor, actions, cache, signal);
+      const p = await readPreserved(ov?.existingPageIndex ?? i);
+      return p ? { ...p, focus: ov?.focus ?? p.focus } : null;
+    },
+  });
 
-  return restoredRecord;
-}
-
-/**
- * Saves unsaved edits on the currently active calendar page back to the Library
- * project. Returns `true` if clean or saved, `false` if saving failed (and
- * surfaces the error so callers abort tab close / page switch instead of losing work).
- */
-async function saveActiveCalendarPageIfDirty(
-  record: CalendarProjectRecord,
-  actions: CanvasActions | null,
-): Promise<boolean> {
-  if (!actions) return true;
-  const activeDoc = useEditorStore.getState().document;
-  const identity = findCalendarPageIdentity(activeDoc);
-  if (!activeDoc || identity?.calendarId !== record.calendarId) return true;
-
-  const existingLink = getProjectDocumentLink(activeDoc.id);
-  if (existingLink?.revisionAtOpen !== undefined && existingLink.revisionAtOpen === activeDoc.revision) {
-    return true;
-  }
-
-  const project = await resolveHydratedCalendarProject(record.projectId);
-  if (!project) {
-    actions.showToast('Could not save this page because the calendar project could not be loaded.', 'error');
-    return false;
-  }
-
-  const pageLink = record.pages.find((page) => page.pageIndex === identity.pageIndex);
-  const targetRefId = existingLink?.refId ?? pageLink?.refId;
-  const ref = project.documents.find((item) => item.id === targetRefId)
-    ?? project.documents[identity.pageIndex];
-  if (!ref) {
-    actions.showToast('Could not save this page because its saved entry is missing.', 'error');
-    return false;
-  }
-
-  if (!existingLink) {
-    rememberProjectDocumentLink(
-      activeDoc.id,
-      { ...projectDocumentLink(project.id, ref, activeDoc.revision - 1, project.createdAt), projectName: project.name },
-    );
-  }
+  const activeDoc = useEditorStore.getState().document, activeId = findCalendarPageIdentity(activeDoc);
+  const replaceActive = Boolean(actions && activeDoc && activeId?.calendarId === record.calendarId);
+  const priorLink = replaceActive && activeDoc ? getProjectDocumentLink(activeDoc.id) : undefined;
+  if (replaceActive && activeDoc) forgetProjectDocumentLink(activeDoc.id);
+  let committed = false, prevDesign: CalendarProjectRecord['previousDesign'];
 
   try {
-    await saveProjectEdit(project.id, ref, activeDoc, actions, 'editable');
-    return true;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Could not save changes to this calendar page.';
-    actions.showToast(message, 'error');
-    return false;
-  }
-}
-
-/** Switches cleanly to any page of an active Calendar project, saving unsaved edits first. */
-export async function openCalendarPage(
-  record: CalendarProjectRecord,
-  pageIndex: number,
-  actions: CanvasActions | null,
-): Promise<boolean> {
-  if (!actions) return false;
-  const activeDoc = useEditorStore.getState().document;
-  const currentIdentity = findCalendarPageIdentity(activeDoc);
-  if (currentIdentity?.calendarId === record.calendarId && currentIdentity.pageIndex === pageIndex) {
-    return true;
-  }
-
-  // If that exact calendar page is already open in another tab, jump straight to it.
-  const tabs = useDocumentTabsStore.getState().tabs;
-  for (const tab of tabs) {
-    const id = findCalendarPageIdentity(tab.session?.document);
-    if (id?.calendarId === record.calendarId && id.pageIndex === pageIndex) {
-      await actions.switchDocumentTab(tab.id);
-      return true;
+    const result = await mutateProjectTileReferences(project.id, (fresh) => {
+      const byId = new Map(fresh.documents.map((d) => [d.id, d]));
+      const prevRefs = record.pages.map((l) => { const r = byId.get(l.refId); return r?.source.kind === 'snapshot' ? { pageIndex: l.pageIndex, refId: r.id, tileDocumentId: r.source.tileDocumentId, title: r.title, width: r.width, height: r.height, layerCount: r.layerCount, storageBytes: r.storageBytes, revisionAtAdd: r.revisionAtAdd } : null; }).filter((e): e is NonNullable<typeof e> => e !== null);
+      prevDesign = prevRefs.length ? { spec: record.spec, pages: record.pages, pageRefs: prevRefs } : undefined;
+      // Archive any dropped pages (13 -> 1 Poster) onto page 0's versions so one-click Undo restores all 13 pages intact.
+      const extraArchived = pages.length === 1 ? record.pages.slice(1).map((l) => byId.get(l.refId)).map((r, i) => (r ? archiveVersion(r, now + i + 1) : null)).filter((v): v is LibraryDocumentVersion => Boolean(v)) : [];
+      const nextDocs: LibraryDocumentRef[] = pages.map((e) => {
+        const prior = byId.get(e.refId), headV = prior ? archiveVersion(prior, now) : null;
+        const adds = [...(headV ? [headV] : []), ...(e.pageIndex === 0 ? extraArchived : [])];
+        const versions = mergeVersions(prior?.versions, adds, new Set(adds.map((v) => v.tileDocumentId)));
+        return { ...(prior ?? {}), id: e.refId, title: e.title, width: e.width, height: e.height, layerCount: e.layerCount, thumbnail: e.thumbnail, source: { kind: 'snapshot' as const, tileDocumentId: e.saved.tileDocumentId, fidelity: 'editable' as const }, addedAt: prior?.addedAt ?? (now + e.pageIndex), revisionAtAdd: e.revision, storageBytes: e.saved.estimatedBytes, ...(versions.length ? { versions } : {}) };
+      });
+      return { ...fresh, name: projectTitle(nextSpec), updatedAt: Math.max(Date.now(), fresh.updatedAt + 1), documents: nextDocs };
+    }, 'project-replace', now);
+    if (result.status !== 'changed') throw new Error('Could not update the calendar project.');
+    committed = true;
+    refreshProjectPhotoCache(result.project);
+    const updated: CalendarProjectRecord = { calendarId: record.calendarId, projectId: result.project.id, spec: nextSpec, pages: pages.map(({ pageIndex, refId, title, focus }) => ({ pageIndex, refId, title, focus })), ...(prevDesign ? { previousDesign: prevDesign } : {}), updatedAt: Date.now() };
+    saveCalendarRecord(updated);
+    if (replaceActive && actions && activeId) {
+      const target = result.project.documents[Math.min(activeId.pageIndex, pages.length - 1)] ?? result.project.documents[0];
+      if (target) await openAndLink(result.project, target, actions, true);
     }
+    return updated;
+  } catch (e) {
+    if (activeDoc && priorLink) rememberProjectDocumentLink(activeDoc.id, priorLink, false);
+    throw e;
+  } finally {
+    if (!committed) await Promise.allSettled(snaps.map((s) => discardFreshProjectDocumentSnapshotV1({ ...s, fidelity: s.fidelity ?? 'editable' })));
   }
-
-  // Never discard unsaved edits if saving fails.
-  const saved = await saveActiveCalendarPageIfDirty(record, actions);
-  if (!saved) return false;
-
-  const project = await resolveHydratedCalendarProject(record.projectId);
-  const pageLink = record.pages.find((page) => page.pageIndex === pageIndex);
-  const ref = project?.documents.find((doc) => doc.id === pageLink?.refId) ?? project?.documents[pageIndex];
-  if (!project || !ref || ref.source.kind !== 'snapshot') return false;
-
-  const previousTabId = useDocumentTabsStore.getState().activeTabId;
-  const previousWasSameCalendar = currentIdentity?.calendarId === record.calendarId;
-
-  const result = await actions.openLibrarySnapshotInTab(ref.source.tileDocumentId, ref.title);
-  if (!result.opened) return false;
-
-  const openedDoc = useEditorStore.getState().document;
-  if (openedDoc) {
-    rememberProjectDocumentLink(
-      openedDoc.id,
-      { ...projectDocumentLink(project.id, ref, openedDoc.revision, project.createdAt), projectName: project.name },
-    );
-  }
-  // Keep tabs tidy when paging through a 13-page calendar: close the previous saved calendar page tab.
-  if (previousWasSameCalendar && previousTabId && previousTabId !== useDocumentTabsStore.getState().activeTabId) {
-    await actions.closeDocumentTab(previousTabId);
-  }
-  return true;
 }
 
-/** Collects fresh full-resolution composite buffers for all pages in the calendar project. */
-async function collectCalendarPageComposites(
-  record: CalendarProjectRecord,
-  actions: CanvasActions | null,
-  onProgress?: (progress: CalendarBuildProgress) => void,
-  signal?: AbortSignal,
-): Promise<readonly { readonly pageIndex: number; readonly title: string; readonly dpi: number; readonly pixels: PixelBuffer; readonly foldLineY?: number }[]> {
-  const saved = await saveActiveCalendarPageIfDirty(record, actions);
-  if (!saved) {
-    throw new Error('Could not save the current page before exporting.');
-  }
-
-  const project = await resolveHydratedCalendarProject(record.projectId);
+export async function undoCalendarDesignChange(record: CalendarProjectRecord, actions: CanvasActions | null): Promise<CalendarProjectRecord | null> {
+  const prev = record.previousDesign;
+  if (!prev?.pageRefs.length) return null;
+  const project = await resolveProject(record.projectId);
   if (!project) throw new Error('The calendar project could not be found.');
-
-  const results: { pageIndex: number; title: string; dpi: number; pixels: PixelBuffer; foldLineY?: number }[] = [];
-  const total = record.pages.length;
-
-  for (let i = 0; i < total; i += 1) {
-    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-    const link = record.pages[i]!;
-    onProgress?.({ completed: i, total, label: link.title });
-
-    const layout = computeCalendarPageLayout(record.spec, link.pageIndex);
-    const ref = project.documents.find((doc) => doc.id === link.refId) ?? project.documents[i];
-    if (!ref || ref.source.kind !== 'snapshot') {
-      throw new Error(`Page "${link.title}" is missing its saved artwork.`);
+  const thumbs = new Map(await Promise.all(prev.pageRefs.map(async (r) => [r.tileDocumentId, (await loadProjectDocumentComposite(r.tileDocumentId)) ? pixelsToLibraryThumbnail((await loadProjectDocumentComposite(r.tileDocumentId))!) : null] as const)));
+  const activeDoc = useEditorStore.getState().document, activeId = findCalendarPageIdentity(activeDoc);
+  const replaceActive = Boolean(actions && activeDoc && activeId?.calendarId === record.calendarId);
+  const priorLink = replaceActive && activeDoc ? getProjectDocumentLink(activeDoc.id) : undefined;
+  if (replaceActive && activeDoc) forgetProjectDocumentLink(activeDoc.id);
+  try {
+    const result = await mutateProjectTileReferences(project.id, (fresh) => {
+      const owned = new Set<string>();
+      for (const d of fresh.documents) { if (d.source.kind === 'snapshot') owned.add(d.source.tileDocumentId); for (const v of d.versions ?? []) owned.add(v.tileDocumentId); }
+      if (!prev.pageRefs.every((p) => owned.has(p.tileDocumentId))) return null;
+      const byId = new Map(fresh.documents.map((d) => [d.id, d])), headTiles = new Set(prev.pageRefs.map((p) => p.tileDocumentId));
+      const docs: LibraryDocumentRef[] = prev.pageRefs.map((p) => {
+        const cur = byId.get(p.refId), versions = (cur?.versions ?? []).filter((v) => !headTiles.has(v.tileDocumentId));
+        return { ...(cur ?? {}), id: p.refId, title: p.title, width: p.width, height: p.height, layerCount: p.layerCount, thumbnail: thumbs.get(p.tileDocumentId) ?? cur?.thumbnail ?? null, source: { kind: 'snapshot' as const, tileDocumentId: p.tileDocumentId, fidelity: 'editable' as const }, addedAt: cur?.addedAt ?? (Date.now() + p.pageIndex), revisionAtAdd: p.revisionAtAdd, storageBytes: p.storageBytes, ...(versions.length ? { versions } : {}) };
+      });
+      return { ...fresh, name: projectTitle(prev.spec), updatedAt: Math.max(Date.now(), fresh.updatedAt + 1), documents: docs };
+    }, 'project-replace', Date.now());
+    if (result.status !== 'changed') throw new Error('The previous calendar design could not be restored.');
+    refreshProjectPhotoCache(result.project);
+    const restored: CalendarProjectRecord = { calendarId: record.calendarId, projectId: result.project.id, spec: prev.spec, pages: prev.pages, updatedAt: Date.now() };
+    saveCalendarRecord(restored);
+    if (replaceActive && actions && activeId) {
+      const target = result.project.documents[Math.min(activeId.pageIndex, restored.pages.length - 1)] ?? result.project.documents[0];
+      if (target) await openAndLink(result.project, target, actions, true);
     }
-    const [header, composite] = await Promise.all([
-      loadProjectDocumentSnapshotHeader(ref.source.tileDocumentId),
-      loadProjectDocumentComposite(ref.source.tileDocumentId),
-    ]);
-    if (!composite) throw new Error(`Page "${link.title}" could not be loaded.`);
+    return restored;
+  } catch (e) { if (activeDoc && priorLink) rememberProjectDocumentLink(activeDoc.id, priorLink, false); throw e; }
+}
 
-    results.push({
-      pageIndex: link.pageIndex,
-      title: link.title,
-      dpi: header?.document.dpi || layout.dpi,
-      pixels: composite,
-      ...(layout.foldLineY !== undefined ? { foldLineY: layout.foldLineY } : {}),
-    });
+export async function openCalendarPage(record: CalendarProjectRecord, pageIndex: number, actions: CanvasActions | null): Promise<boolean> {
+  if (!actions) return false;
+  const activeId = findCalendarPageIdentity(useEditorStore.getState().document);
+  if (activeId?.calendarId === record.calendarId && activeId.pageIndex === pageIndex) return true;
+  const tab = useDocumentTabsStore.getState().tabs.find((t) => { const id = findCalendarPageIdentity(t.session?.document); return id?.calendarId === record.calendarId && id.pageIndex === pageIndex; });
+  if (tab) { await actions.switchDocumentTab(tab.id); return true; }
+  if (!await saveActivePageIfDirty(record, actions)) return false;
+  const project = await resolveProject(record.projectId);
+  const ref = project?.documents.find((d) => d.id === record.pages.find((p) => p.pageIndex === pageIndex)?.refId) ?? project?.documents[pageIndex];
+  return Boolean(project && ref && await openAndLink(project, ref, actions, activeId?.calendarId === record.calendarId));
+}
+
+async function collectPages(record: CalendarProjectRecord, actions: CanvasActions | null, onProgress?: (p: CalendarBuildProgress) => void, signal?: AbortSignal) {
+  if (!await saveActivePageIfDirty(record, actions)) throw new Error('Could not save the current page before exporting.');
+  const project = await resolveProject(record.projectId);
+  if (!project) throw new Error('The calendar project could not be found.');
+  const out: { pageIndex: number; title: string; dpi: number; pixels: PixelBuffer; foldLineY?: number }[] = [];
+  for (let i = 0; i < record.pages.length; i += 1) {
+    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+    const link = record.pages[i]!; onProgress?.({ completed: i, total: record.pages.length, label: link.title });
+    const layout = computeCalendarPageLayout(record.spec, link.pageIndex), ref = project.documents.find((d) => d.id === link.refId) ?? project.documents[i];
+    if (!ref || ref.source.kind !== 'snapshot') throw new Error(`Page "${link.title}" is missing.`);
+    const [header, pixels] = await Promise.all([loadProjectDocumentSnapshotHeader(ref.source.tileDocumentId), loadProjectDocumentComposite(ref.source.tileDocumentId)]);
+    if (!pixels) throw new Error(`Page "${link.title}" could not be loaded.`);
+    out.push({ pageIndex: link.pageIndex, title: link.title, dpi: header?.document.dpi || layout.dpi, pixels, ...(layout.foldLineY !== undefined ? { foldLineY: layout.foldLineY } : {}) });
   }
-  return results;
+  return out;
 }
 
-export async function exportCalendarPdf(params: {
-  readonly record: CalendarProjectRecord;
-  readonly options: CalendarPdfExportOptions;
-  readonly actions: CanvasActions | null;
-  readonly onProgress?: (progress: CalendarBuildProgress) => void;
-  readonly signal?: AbortSignal;
-}): Promise<{ readonly fileName: string; readonly bytes: number; readonly pageCount: number }> {
+export async function exportCalendarPdf(params: { readonly record: CalendarProjectRecord; readonly options: { readonly bleedMm: number; readonly cropMarks: boolean }; readonly actions: CanvasActions | null; readonly onProgress?: (p: CalendarBuildProgress) => void; readonly signal?: AbortSignal }) {
   const { record, options, actions, onProgress, signal } = params;
-  const pages = await collectCalendarPageComposites(record, actions, onProgress, signal);
-  const firstLayout = computeCalendarPageLayout(record.spec, record.pages[0]?.pageIndex ?? 0);
-  const pdfBytes = await buildCalendarPrintPdfBytes({
-    pages,
-    options: {
-      ...options,
-      targetWidth: firstLayout.width,
-      targetHeight: firstLayout.height,
-      paperColor: record.spec.colors.paper,
-    },
-    onProgress,
-    signal,
-  });
-  const span = formatCalendarYearSpan(record.spec.year, record.spec.startMonth);
-  const fileName = `${span}-calendar-print.pdf`;
-  downloadBlob(new Blob([pdfBytes.slice()], { type: 'application/pdf' }), fileName);
-  return { fileName, bytes: pdfBytes.byteLength, pageCount: pages.length };
+  const pages = await collectPages(record, actions, onProgress, signal), first = computeCalendarPageLayout(record.spec, record.pages[0]?.pageIndex ?? 0);
+  const bytes = await buildCalendarPrintPdfBytes({ pages, options: { ...options, targetWidth: first.width, targetHeight: first.height, paperColor: record.spec.colors.paper }, onProgress, signal });
+  const fileName = `${formatCalendarYearSpan(record.spec.year, record.spec.startMonth)}-calendar-print.pdf`;
+  downloadBlob(new Blob([bytes.slice()], { type: 'application/pdf' }), fileName);
+  return { fileName, pageCount: pages.length };
 }
 
-function safePageFileSlug(pageIndex: number, title: string, ext: string): string {
-  const prefix = pageIndex.toString().padStart(2, '0');
-  const slug = title.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '') || 'page';
-  return `${prefix}-${slug}.${ext}`;
-}
-
-export interface CalendarPicturesExportOptions {
-  readonly format: 'png' | 'jpeg';
-  readonly quality?: number;
-  readonly destination: 'zip' | 'folder';
-}
-
-export async function exportCalendarPictures(params: {
-  readonly record: CalendarProjectRecord;
-  readonly options: CalendarPicturesExportOptions;
-  readonly actions: CanvasActions | null;
-  readonly onProgress?: (progress: CalendarBuildProgress) => void;
-  readonly signal?: AbortSignal;
-}): Promise<{ readonly count: number; readonly fileName: string }> {
-  const { record, options, actions, onProgress, signal } = params;
-  const ext = options.format === 'jpeg' ? 'jpg' : 'png';
-  const span = formatCalendarYearSpan(record.spec.year, record.spec.startMonth);
-
-  let directoryHandle: FileSystemDirectoryHandle | null = null;
-  if (options.destination === 'folder' && supportsDirectoryPicker()) {
-    directoryHandle = await pickDirectory();
-    if (!directoryHandle) throw new DOMException('Cancelled', 'AbortError');
-  }
-
-  const pages = await collectCalendarPageComposites(record, actions, onProgress, signal);
-  const files: Record<string, Uint8Array> = {};
-
+export async function exportCalendarPictures(params: { readonly record: CalendarProjectRecord; readonly options: { readonly format: 'png' | 'jpeg'; readonly destination: 'zip' | 'folder' }; readonly actions: CanvasActions | null; readonly onProgress?: (p: CalendarBuildProgress) => void; readonly signal?: AbortSignal }) {
+  const { record, options, actions, onProgress, signal } = params, ext = options.format === 'jpeg' ? 'jpg' : 'png', span = formatCalendarYearSpan(record.spec.year, record.spec.startMonth);
+  const dir = options.destination === 'folder' && supportsDirectoryPicker() ? await pickDirectory() : null;
+  if (options.destination === 'folder' && supportsDirectoryPicker() && !dir) throw new DOMException('Cancelled', 'AbortError');
+  const pages = await collectPages(record, actions, onProgress, signal), files: Record<string, Uint8Array> = {};
   for (let i = 0; i < pages.length; i += 1) {
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-    const page = pages[i]!;
-    onProgress?.({ completed: i, total: pages.length, label: `Saving ${page.title}` });
-    const blob = await encodePixelsToBlob(page.pixels, {
-      format: options.format,
-      quality: options.quality ?? 0.92,
-      resolution: page.dpi,
-    }, false, signal);
-    const name = safePageFileSlug(page.pageIndex, page.title, ext);
-
-    if (directoryHandle) {
-      const fileHandle = await directoryHandle.getFileHandle(name, { create: true });
-      if (!fileHandle.createWritable) throw new Error('This browser cannot write directly to folders.');
-      const writable = await fileHandle.createWritable();
-      try {
-        await writable.write(blob);
-      } finally {
-        await writable.close();
-      }
-    } else if (pages.length === 1) {
-      const singleName = `${span}-calendar.${ext}`;
-      downloadBlob(blob, singleName);
-      onProgress?.({ completed: 1, total: 1, label: singleName });
-      return { count: 1, fileName: singleName };
-    } else {
-      files[name] = new Uint8Array(await blob.arrayBuffer());
-    }
+    const p = pages[i]!; onProgress?.({ completed: i, total: pages.length, label: `Saving ${p.title}` });
+    const blob = await encodePixelsToBlob(p.pixels, { format: options.format, quality: 0.92, resolution: p.dpi }, false, signal);
+    const name = `${p.pageIndex.toString().padStart(2, '0')}-${p.title.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '') || 'page'}.${ext}`;
+    if (dir) { const fh = await dir.getFileHandle(name, { create: true }); if (!fh.createWritable) throw new Error('Cannot write directly to folders.'); const w = await fh.createWritable(); try { await w.write(blob); } finally { await w.close(); } }
+    else if (pages.length === 1) { const single = `${span}-calendar.${ext}`; downloadBlob(blob, single); return { count: 1, fileName: single }; }
+    else files[name] = new Uint8Array(await blob.arrayBuffer());
   }
-
-  if (directoryHandle) {
-    onProgress?.({ completed: pages.length, total: pages.length, label: 'Saved to folder' });
-    return { count: pages.length, fileName: directoryHandle.name };
-  }
-
-  const archiveBytes = zipSync(files, { level: 0 });
+  if (dir) return { count: pages.length, fileName: dir.name };
   const zipName = `${span}-calendar-pictures.zip`;
-  downloadBlob(new Blob([archiveBytes.slice()], { type: 'application/zip' }), zipName);
-  onProgress?.({ completed: pages.length, total: pages.length, label: zipName });
+  downloadBlob(new Blob([zipSync(files, { level: 0 }).slice()], { type: 'application/zip' }), zipName);
   return { count: pages.length, fileName: zipName };
 }
 
-export interface LoadedCalendarEditState {
-  readonly slots: readonly {
-    readonly pageIndex: number;
-    readonly name: string;
-    readonly url: string | null;
-    readonly focus: Point;
-  }[];
-  /** Page indices whose saved document carries edited text, added layers, paint, or non-photo masks. */
-  readonly customEditedPageCount: number;
-}
-
-/**
- * Loads existing page metadata, live in-canvas focal points, parked month pages,
- * and custom-edit indicators from a saved Calendar project in one fast IndexedDB
- * header batch (~5 ms), then streams downsampled photo thumbnails via
- * `onThumbnail` (active page first, bounded concurrency, abortable on close).
- */
-export async function loadCalendarProjectPreviewSlots(
-  record: CalendarProjectRecord,
-  options?: {
-    readonly priorityPageIndex?: number;
-    readonly signal?: AbortSignal;
-    readonly onThumbnail?: (pageIndex: number, url: string) => void;
-  },
-): Promise<LoadedCalendarEditState> {
-  const project = await resolveHydratedCalendarProject(record.projectId);
-  if (!project || options?.signal?.aborted) return { slots: [], customEditedPageCount: 0 };
-
-  const tileIds: string[] = [];
-  for (const link of record.pages) {
-    const ref = project.documents.find((doc) => doc.id === link.refId);
-    if (ref?.source.kind === 'snapshot') tileIds.push(ref.source.tileDocumentId);
-  }
-  for (const parked of record.parkedPages ?? []) {
-    tileIds.push(parked.tileDocumentId);
-  }
-  const headersByTile = await loadProjectDocumentSnapshotHeaders(tileIds);
-  if (options?.signal?.aborted) return { slots: [], customEditedPageCount: 0 };
-
-  const slots: { pageIndex: number; name: string; url: string | null; focus: Point }[] = [];
-  const thumbJobs: { readonly pageIndex: number; readonly tileDocumentId: string; readonly resourceId: string }[] = [];
-  let customEditedPageCount = 0;
-
-  const inspectHeader = (
-    pageIndex: number,
-    tileDocumentId: string,
-    fallbackTitle: string,
-    fallbackFocus: Point,
-    checkCustomEdits: boolean,
-  ) => {
-    let name = fallbackTitle;
-    let focus = fallbackFocus;
-    const header = headersByTile.get(tileDocumentId) ?? null;
-    if (header) {
-      if (checkCustomEdits && detectCalendarPageCustomEdits(header.document, record.spec, pageIndex)) {
-        customEditedPageCount += 1;
+export async function loadCalendarProjectPreviewSlots(record: CalendarProjectRecord, options?: { readonly priorityPageIndex?: number; readonly signal?: AbortSignal; readonly onThumbnail?: (pageIndex: number, url: string) => void }) {
+  const project = await resolveProject(record.projectId);
+  if (!project || options?.signal?.aborted) return [];
+  const entries = record.pages.map((l) => ({ pageIndex: l.pageIndex, title: l.title, focus: l.focus, tileId: project.documents.find((d) => d.id === l.refId)?.source }));
+  const headers = await loadProjectDocumentSnapshotHeaders(entries.map((e) => (e.tileId?.kind === 'snapshot' ? e.tileId.tileDocumentId : '')).filter(Boolean));
+  if (options?.signal?.aborted) return [];
+  const activeDoc = useEditorStore.getState().document, activeId = findCalendarPageIdentity(activeDoc);
+  const jobs: { pageIndex: number; tileId: string; resId: string }[] = [];
+  const slots = entries.map((e) => {
+    const tid = e.tileId?.kind === 'snapshot' ? e.tileId.tileDocumentId : null, h = tid ? headers.get(tid) : null, photo = h ? findCalendarPhotoLayer(h.document) : null;
+    const live = activeDoc && activeId?.calendarId === record.calendarId && activeId.pageIndex === e.pageIndex;
+    const focus = live ? extractCalendarPhotoFocus(activeDoc, e.focus) : h ? extractCalendarPhotoFocus(h.document, e.focus) : e.focus;
+    const resId = photo && tid ? h!.layerSourceResourceIds.get(photo.id) : undefined;
+    if (tid && resId) jobs.push({ pageIndex: e.pageIndex, tileId: tid, resId });
+    return { pageIndex: e.pageIndex, name: photo?.name ?? e.title, url: null as string | null, focus };
+  });
+  if (options?.onThumbnail && jobs.length) {
+    const p = options.priorityPageIndex, ordered = p !== undefined ? [...jobs.filter((j) => j.pageIndex === p), ...jobs.filter((j) => j.pageIndex !== p)] : jobs;
+    void (async () => {
+      for (const j of ordered) {
+        if (options.signal?.aborted) break;
+        const px = await loadProjectDocumentSnapshotResource(j.tileId, j.resId).catch(() => null);
+        const url = px && !options.signal?.aborted ? pixelsToLibraryThumbnail(px) : null;
+        if (url) options.onThumbnail!(j.pageIndex, url);
       }
-      const photoLayer = findCalendarPhotoLayer(header.document);
-      if (photoLayer) {
-        name = photoLayer.name;
-        focus = extractCalendarPhotoFocus(header.document, fallbackFocus);
-        const srcResId = header.layerSourceResourceIds.get(photoLayer.id);
-        if (srcResId) {
-          thumbJobs.push({ pageIndex, tileDocumentId, resourceId: srcResId });
-        }
-      }
-    }
-    slots.push({ pageIndex, name, url: null, focus });
-  };
-
-  const activeDoc = useEditorStore.getState().document;
-  const activeIdentity = findCalendarPageIdentity(activeDoc);
-
-  for (const link of record.pages) {
-    const ref = project.documents.find((doc) => doc.id === link.refId);
-    const isLiveActivePage = Boolean(
-      activeDoc && activeIdentity?.calendarId === record.calendarId && activeIdentity.pageIndex === link.pageIndex,
-    );
-    if (ref?.source.kind === 'snapshot') {
-      inspectHeader(link.pageIndex, ref.source.tileDocumentId, link.title, link.focus, !isLiveActivePage);
-    } else {
-      slots.push({ pageIndex: link.pageIndex, name: link.title, url: null, focus: link.focus });
-    }
-    if (isLiveActivePage && activeDoc) {
-      if (detectCalendarPageCustomEdits(activeDoc, record.spec, link.pageIndex)) {
-        customEditedPageCount += 1;
-      }
-      const lastSlot = slots[slots.length - 1];
-      if (lastSlot && lastSlot.pageIndex === link.pageIndex) {
-        lastSlot.focus = extractCalendarPhotoFocus(activeDoc, lastSlot.focus);
-      }
-    }
+    })();
   }
-
-  for (const parked of record.parkedPages ?? []) {
-    if (slots.some((entry) => entry.pageIndex === parked.pageIndex)) continue;
-    inspectHeader(parked.pageIndex, parked.tileDocumentId, parked.title, parked.focus, false);
-  }
-
-  // Stream photo thumbnails asynchronously (active page first, concurrency 2) so Design… opens immediately.
-  if (options?.onThumbnail && thumbJobs.length > 0) {
-    const priority = options.priorityPageIndex;
-    const ordered = priority !== undefined
-      ? [
-          ...thumbJobs.filter((j) => j.pageIndex === priority),
-          ...thumbJobs.filter((j) => j.pageIndex !== priority),
-        ]
-      : thumbJobs;
-    const signal = options.signal;
-    const onThumbnail = options.onThumbnail;
-    let cursor = 0;
-    const runWorker = async () => {
-      while (cursor < ordered.length && !signal?.aborted) {
-        const job = ordered[cursor]!;
-        cursor += 1;
-        const pixels = await loadProjectDocumentSnapshotResource(job.tileDocumentId, job.resourceId).catch(() => null);
-        if (signal?.aborted || !pixels) continue;
-        const url = pixelsToLibraryThumbnail(pixels);
-        if (url && !signal?.aborted) onThumbnail(job.pageIndex, url);
-      }
-    };
-    void Promise.all([runWorker(), runWorker()]);
-  }
-
-  return { slots, customEditedPageCount };
+  return slots;
 }

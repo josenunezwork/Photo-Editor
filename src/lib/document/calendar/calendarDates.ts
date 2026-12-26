@@ -1,236 +1,147 @@
-/**
- * Pure Gregorian calendar mathematics: leap years, weekday computation,
- * Sunday/Monday week grids, ISO-8601 and Sunday-start week numbers, and
- * 12-month calendar ranges starting from any month of any year.
- */
+/** Gregorian calendar math (UTC Date), algorithmic holidays (6 countries, off by default), and Intl names. */
 
 export type CalendarWeekStart = 'sunday' | 'monday';
+export type CalendarHolidayCountry = 'US' | 'GB' | 'CA' | 'DE' | 'FR' | 'ES';
+export interface CalendarMonthRef { readonly year: number; readonly month: number }
+export interface CalendarDayCell { readonly day: number | null; readonly weekday: number; readonly isWeekend: boolean }
+export interface CalendarWeekRow { readonly weekNumber: number; readonly cells: readonly CalendarDayCell[] }
+export interface CalendarMonthGrid { readonly year: number; readonly month: number; readonly daysInMonth: number; readonly weekdayOrder: readonly number[]; readonly weeks: readonly CalendarWeekRow[] }
+export interface CalendarHoliday { readonly year: number; readonly month: number; readonly day: number; readonly name: string }
 
-export interface CalendarMonthRef {
-  readonly year: number;
-  /** 1 = January .. 12 = December. */
-  readonly month: number;
+const SUNDAY_FIRST = new Set('US CA MX BR JP KR TW HK MO IL PH SG CO PE VE DO GT HN NI PA PR SV ZA ZW AU NZ IN ID TH MY SA AE EG KE NG PK'.split(' '));
+export const CALENDAR_HOLIDAY_COUNTRIES: readonly { readonly code: CalendarHolidayCountry; readonly name: string }[] = [
+  { code: 'US', name: 'United States' }, { code: 'GB', name: 'United Kingdom' }, { code: 'CA', name: 'Canada' },
+  { code: 'DE', name: 'Germany' }, { code: 'FR', name: 'France' }, { code: 'ES', name: 'Spain' },
+];
+export const CALENDAR_LOCALE_OPTIONS: readonly { readonly code: string; readonly label: string }[] = [
+  { code: '', label: 'System language' }, { code: 'en-US', label: 'English (US)' }, { code: 'en-GB', label: 'English (UK)' },
+  { code: 'es-ES', label: 'Español' }, { code: 'fr-FR', label: 'Français' }, { code: 'de-DE', label: 'Deutsch' },
+  { code: 'it-IT', label: 'Italiano' }, { code: 'pt-PT', label: 'Português' }, { code: 'nl-NL', label: 'Nederlands' },
+  { code: 'sv-SE', label: 'Svenska' }, { code: 'pl-PL', label: 'Polski' }, { code: 'ja-JP', label: '日本語' },
+  { code: 'ko-KR', label: '한국어' }, { code: 'zh-CN', label: '中文' },
+];
+
+export const isLeapYear = (y: number) => new Date(Date.UTC(y, 1, 29)).getUTCMonth() === 1;
+export function daysInMonth(y: number, m: number): number {
+  if (!Number.isInteger(m) || m < 1 || m > 12) throw new RangeError(`Calendar month must be 1..12, got ${String(m)}.`);
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+export const dayOfWeek = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+const dayOfYear = (y: number, m: number, d: number) => Math.round((Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 1)) / 86_400_000) + 1;
+
+export function isoWeekNumber(y: number, m: number, d: number): number {
+  const thu = new Date(Date.UTC(y, m - 1, d + 4 - (dayOfWeek(y, m, d) || 7)));
+  return Math.floor((thu.getTime() - Date.UTC(thu.getUTCFullYear(), 0, 1)) / 604_800_000) + 1;
 }
 
-export interface CalendarDayCell {
-  /** 1..31 when the cell belongs to the month, or `null` for leading/trailing blank cells. */
-  readonly day: number | null;
-  readonly year: number;
-  readonly month: number;
-  /** 0 = Sunday .. 6 = Saturday. */
-  readonly weekday: number;
-  readonly isWeekend: boolean;
+export function sundayWeekNumber(y: number, m: number, d: number): number {
+  const ord = dayOfYear(y, m, d);
+  return ord + (6 - dayOfWeek(y, m, d)) > (isLeapYear(y) ? 366 : 365) ? 1 : Math.floor((ord - 1 + dayOfWeek(y, 1, 1)) / 7) + 1;
 }
 
-export interface CalendarWeekRow {
-  /** ISO-8601 week number (when weekStart is Monday) or Sunday-first week number (when Sunday). */
-  readonly weekNumber: number;
-  readonly cells: readonly CalendarDayCell[];
-}
-
-export interface CalendarMonthGrid {
-  readonly year: number;
-  /** 1 = January .. 12 = December. */
-  readonly month: number;
-  readonly weekStart: CalendarWeekStart;
-  readonly daysInMonth: number;
-  /** Ordered weekday indices (0 = Sunday .. 6 = Saturday) for the 7 columns. */
-  readonly weekdayOrder: readonly number[];
-  readonly weeks: readonly CalendarWeekRow[];
-}
-
-const MONTH_LENGTHS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
-
-/** Regions whose calendar week traditionally starts on Sunday (CLDR supplemental weekData). */
-const SUNDAY_FIRST_REGIONS = new Set([
-  'US', 'CA', 'MX', 'BR', 'JP', 'KR', 'TW', 'HK', 'MO', 'IL', 'PH', 'SG',
-  'CO', 'PE', 'VE', 'DO', 'GT', 'HN', 'NI', 'PA', 'PR', 'SV', 'ZA', 'ZW',
-  'AU', 'NZ', 'IN', 'ID', 'TH', 'MY', 'SA', 'AE', 'EG', 'KE', 'NG', 'PK',
-]);
-
-export function isLeapYear(year: number): boolean {
-  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-}
-
-/** Days in Gregorian `month` (1..12) of `year`. */
-export function daysInMonth(year: number, month: number): number {
-  if (!Number.isInteger(month) || month < 1 || month > 12) {
-    throw new RangeError(`Calendar month must be 1..12, got ${String(month)}.`);
-  }
-  if (month === 2) return isLeapYear(year) ? 29 : 28;
-  return MONTH_LENGTHS[month - 1]!;
-}
-
-/**
- * Gregorian day of week: 0 = Sunday, 1 = Monday, …, 6 = Saturday.
- * Uses Sakamoto's pure integer congruence (valid for all proleptic Gregorian years >= 1).
- */
-export function dayOfWeek(year: number, month: number, day: number): number {
-  const offsets = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4] as const;
-  const adjustedYear = month < 3 ? year - 1 : year;
-  const value = adjustedYear
-    + Math.floor(adjustedYear / 4)
-    - Math.floor(adjustedYear / 100)
-    + Math.floor(adjustedYear / 400)
-    + offsets[month - 1]!
-    + day;
-  return ((value % 7) + 7) % 7;
-}
-
-/** 1-based ordinal day of year (1..366). */
-export function dayOfYear(year: number, month: number, day: number): number {
-  let total = day;
-  for (let m = 1; m < month; m += 1) total += daysInMonth(year, m);
-  return total;
-}
-
-/**
- * ISO-8601 week number (1..53) for a Gregorian date.
- * Weeks start on Monday; week 1 is the week containing January 4 (the first Thursday).
- */
-export function isoWeekNumber(year: number, month: number, day: number): number {
-  // Convert Sunday=0..Saturday=6 into ISO Monday=1..Sunday=7.
-  const dow = dayOfWeek(year, month, day);
-  const isoDow = dow === 0 ? 7 : dow;
-  // Shift to the Thursday of the same ISO week.
-  const ordinal = dayOfYear(year, month, day);
-  let thuOrdinal = ordinal + (4 - isoDow);
-  let thuYear = year;
-
-  if (thuOrdinal < 1) {
-    thuYear = year - 1;
-    thuOrdinal += isLeapYear(thuYear) ? 366 : 365;
-  } else {
-    const yearDays = isLeapYear(year) ? 366 : 365;
-    if (thuOrdinal > yearDays) {
-      thuYear = year + 1;
-      thuOrdinal -= yearDays;
-    }
-  }
-
-  return Math.floor((thuOrdinal - 1) / 7) + 1;
-}
-
-/**
- * Sunday-start week number (1..53, CLDR/US convention): week 1 of a year is the
- * Sunday–Saturday week containing January 1, so a trailing partial week in late
- * December that includes January 1 of the next year carries week 1 cleanly.
- */
-export function sundayWeekNumber(year: number, month: number, day: number): number {
-  const yearDays = isLeapYear(year) ? 366 : 365;
-  const ordinal = dayOfYear(year, month, day);
-  const dow = dayOfWeek(year, month, day);
-  if (ordinal + (6 - dow) > yearDays) return 1;
-  const jan1Dow = dayOfWeek(year, 1, 1);
-  return Math.floor((ordinal - 1 + jan1Dow) / 7) + 1;
-}
-
-/** Ordered weekday indices for column headers, starting from `weekStart`. */
-export function weekdayOrderFor(weekStart: CalendarWeekStart): readonly number[] {
-  return weekStart === 'sunday' ? [0, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6, 0];
-}
-
-/**
- * Builds the 4–6 week rows for one Gregorian month.
- * Leading and trailing cells outside the month have `day: null`.
- */
-export function buildMonthGrid(
-  year: number,
-  month: number,
-  weekStart: CalendarWeekStart,
-): CalendarMonthGrid {
-  const count = daysInMonth(year, month);
-  const firstDow = dayOfWeek(year, month, 1);
-  const startDow = weekStart === 'sunday' ? 0 : 1;
-  const leadingBlanks = (firstDow - startDow + 7) % 7;
-  const totalSlots = Math.ceil((leadingBlanks + count) / 7) * 7;
-  const weekdayOrder = weekdayOrderFor(weekStart);
+export function buildMonthGrid(year: number, month: number, weekStart: CalendarWeekStart): CalendarMonthGrid {
+  const count = daysInMonth(year, month), leading = (dayOfWeek(year, month, 1) - (weekStart === 'sunday' ? 0 : 1) + 7) % 7;
+  const slots = Math.ceil((leading + count) / 7) * 7;
+  const weekdayOrder = weekStart === 'sunday' ? [0, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6, 0];
   const weeks: CalendarWeekRow[] = [];
-
-  for (let rowStart = 0; rowStart < totalSlots; rowStart += 7) {
-    const cells: CalendarDayCell[] = [];
-    let anchorDay = 1;
-    let foundAnchor = false;
-
-    for (let col = 0; col < 7; col += 1) {
-      const slot = rowStart + col;
-      const dayNumber = slot - leadingBlanks + 1;
-      const weekday = weekdayOrder[col]!;
-      const valid = dayNumber >= 1 && dayNumber <= count;
-      if (valid && !foundAnchor) {
-        anchorDay = dayNumber;
-        foundAnchor = true;
-      }
-      cells.push({
-        day: valid ? dayNumber : null,
-        year,
-        month,
-        weekday,
-        isWeekend: weekday === 0 || weekday === 6,
-      });
-    }
-
-    // For a Monday-start week, every day in the row shares the exact same ISO week number.
-    // For a Sunday-start week, every day in the row shares the same Sunday week number.
-    const weekNumber = weekStart === 'monday'
-      ? isoWeekNumber(year, month, anchorDay)
-      : sundayWeekNumber(year, month, anchorDay);
-
-    weeks.push({ weekNumber, cells });
+  for (let row = 0; row < slots; row += 7) {
+    let anchor = 1, found = false;
+    const cells = weekdayOrder.map((weekday, col) => {
+      const d = row + col - leading + 1, valid = d >= 1 && d <= count;
+      if (valid && !found) { anchor = d; found = true; }
+      return { day: valid ? d : null, weekday, isWeekend: weekday === 0 || weekday === 6 };
+    });
+    weeks.push({ weekNumber: weekStart === 'monday' ? isoWeekNumber(year, month, anchor) : sundayWeekNumber(year, month, anchor), cells });
   }
-
-  return {
-    year,
-    month,
-    weekStart,
-    daysInMonth: count,
-    weekdayOrder,
-    weeks,
-  };
+  return { year, month, daysInMonth: count, weekdayOrder, weeks };
 }
 
-/** Twelve consecutive months starting at `(startYear, startMonth)`. */
-export function calendarMonthsForRange(startYear: number, startMonth: number): readonly CalendarMonthRef[] {
-  const months: CalendarMonthRef[] = [];
-  for (let offset = 0; offset < 12; offset += 1) {
-    const zeroBased = (startMonth - 1) + offset;
-    const year = startYear + Math.floor(zeroBased / 12);
-    const month = (zeroBased % 12) + 1;
-    months.push({ year, month });
-  }
-  return months;
-}
+export const calendarMonthsForRange = (y: number, m: number): readonly CalendarMonthRef[] =>
+  Array.from({ length: 12 }, (_, i) => ({ year: y + Math.floor((m - 1 + i) / 12), month: ((m - 1 + i) % 12) + 1 }));
+export const defaultCalendarYear = (now = new Date()) => (now.getMonth() >= 9 ? now.getFullYear() + 1 : now.getFullYear());
 
-/** Default calendar year: next year during the last quarter (Oct–Dec), else the current year. */
-export function defaultCalendarYear(now: Date = new Date()): number {
-  return now.getMonth() >= 9 ? now.getFullYear() + 1 : now.getFullYear();
-}
-
-/**
- * Resolves the system's week start (Sunday or Monday) from the browser/runtime locale.
- * Uses `Intl.Locale.prototype.getWeekInfo()` / `weekInfo` when available, with a
- * deterministic regional table fallback so every runtime produces the right default.
- */
-export function defaultWeekStart(
-  locale: string | undefined = typeof navigator !== 'undefined' ? navigator.language : undefined,
-): CalendarWeekStart {
-  if (!locale) return 'monday';
-  const normalized = locale.trim().replace(/_/g, '-');
-  if (!normalized) return 'monday';
-
+export function defaultWeekStart(locale: string | undefined = typeof navigator !== 'undefined' ? navigator.language : undefined): CalendarWeekStart {
+  const norm = locale?.trim().replace(/_/g, '-');
+  if (!norm) return 'monday';
   try {
-    const parsed = new Intl.Locale(normalized) as Intl.Locale & {
-      getWeekInfo?: () => { firstDay?: number };
-      weekInfo?: { firstDay?: number };
-    };
-    const info = typeof parsed.getWeekInfo === 'function' ? parsed.getWeekInfo() : parsed.weekInfo;
-    if (info?.firstDay === 7) return 'sunday';
-    if (info?.firstDay === 1) return 'monday';
-    const region = parsed.maximize().region?.toUpperCase();
-    if (region) return SUNDAY_FIRST_REGIONS.has(region) ? 'sunday' : 'monday';
+    const p = new Intl.Locale(norm) as Intl.Locale & { getWeekInfo?: () => { firstDay?: number }; weekInfo?: { firstDay?: number } };
+    const fd = (typeof p.getWeekInfo === 'function' ? p.getWeekInfo() : p.weekInfo)?.firstDay;
+    if (fd === 7 || fd === 1) return fd === 7 ? 'sunday' : 'monday';
+    const r = p.maximize().region?.toUpperCase();
+    if (r) return SUNDAY_FIRST.has(r) ? 'sunday' : 'monday';
   } catch {
-    const match = /-([A-Za-z]{2})(?:$|[-])/u.exec(normalized);
-    if (match?.[1]) return SUNDAY_FIRST_REGIONS.has(match[1].toUpperCase()) ? 'sunday' : 'monday';
+    const m = /-([A-Za-z]{2})(?:$|[-])/u.exec(norm);
+    if (m?.[1]) return SUNDAY_FIRST.has(m[1].toUpperCase()) ? 'sunday' : 'monday';
   }
   return 'monday';
 }
+
+/** Anonymous Gregorian Easter (Meeus/Jones/Butcher). */
+export function easterSunday(year: number) {
+  const a = year % 19, b = Math.floor(year / 100), c = year % 100, d = Math.floor(b / 4), e = b % 4;
+  const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  return { year, month: Math.floor((h + l - 7 * m + 114) / 31), day: ((h + l - 7 * m + 114) % 31) + 1 };
+}
+
+const nthDow = (y: number, m: number, dow: number, nth: number) => 1 + ((dow - dayOfWeek(y, m, 1) + 7) % 7) + (nth - 1) * 7;
+const lastDow = (y: number, m: number, dow: number) => daysInMonth(y, m) - ((dayOfWeek(y, m, daysInMonth(y, m)) - dow + 7) % 7);
+
+const FIXED_HOLIDAYS: Readonly<Record<CalendarHolidayCountry, readonly (readonly [number, number, string])[]>> = {
+  US: [[1, 1, 'New Year’s Day'], [6, 19, 'Juneteenth'], [7, 4, 'Independence Day'], [11, 11, 'Veterans Day'], [12, 25, 'Christmas Day']],
+  GB: [[1, 1, 'New Year’s Day'], [12, 25, 'Christmas Day'], [12, 26, 'Boxing Day']],
+  CA: [[1, 1, 'New Year’s Day'], [9, 30, 'Truth & Reconciliation'], [11, 11, 'Remembrance Day'], [12, 25, 'Christmas Day'], [12, 26, 'Boxing Day']],
+  DE: [[1, 1, 'Neujahr'], [5, 1, 'Tag der Arbeit'], [10, 3, 'Tag der Deutschen Einheit'], [12, 25, '1. Weihnachtstag'], [12, 26, '2. Weihnachtstag']],
+  FR: [[1, 1, 'Jour de l’an'], [5, 1, 'Fête du Travail'], [5, 8, 'Victoire 1945'], [7, 14, 'Fête nationale'], [8, 15, 'Assomption'], [11, 1, 'Toussaint'], [11, 11, 'Armistice'], [12, 25, 'Noël']],
+  ES: [[1, 1, 'Año Nuevo'], [1, 6, 'Reyes'], [5, 1, 'Día del Trabajo'], [8, 15, 'Asunción'], [10, 12, 'Fiesta Nacional'], [11, 1, 'Todos los Santos'], [12, 6, 'Constitución'], [12, 8, 'Inmaculada'], [12, 25, 'Navidad']],
+};
+const EASTER_HOLIDAYS: Readonly<Record<CalendarHolidayCountry, readonly (readonly [number, string])[]>> = {
+  US: [], GB: [[-2, 'Good Friday'], [1, 'Easter Monday']], CA: [[-2, 'Good Friday']],
+  DE: [[-2, 'Karfreitag'], [1, 'Ostermontag'], [39, 'Christi Himmelfahrt'], [50, 'Pfingstmontag']],
+  FR: [[1, 'Lundi de Pâques'], [39, 'Ascension'], [50, 'Lundi de Pentecôte']], ES: [[-2, 'Viernes Santo']],
+};
+
+export function holidaysForYear(country: CalendarHolidayCountry, year: number): readonly CalendarHoliday[] {
+  const e = easterSunday(year), out: CalendarHoliday[] = FIXED_HOLIDAYS[country].map(([month, day, name]) => ({ year, month, day, name }));
+  for (const [off, name] of EASTER_HOLIDAYS[country]) {
+    const dt = new Date(Date.UTC(e.year, e.month - 1, e.day + off));
+    out.push({ year: dt.getUTCFullYear(), month: dt.getUTCMonth() + 1, day: dt.getUTCDate(), name });
+  }
+  const add = (month: number, day: number, name: string) => out.push({ year, month, day, name });
+  if (country === 'US') {
+    add(1, nthDow(year, 1, 1, 3), 'Martin Luther King Jr. Day'); add(2, nthDow(year, 2, 1, 3), 'Presidents’ Day');
+    add(5, lastDow(year, 5, 1), 'Memorial Day'); add(9, nthDow(year, 9, 1, 1), 'Labor Day');
+    add(10, nthDow(year, 10, 1, 2), 'Indigenous Peoples’ Day'); add(11, nthDow(year, 11, 4, 4), 'Thanksgiving');
+  } else if (country === 'GB') {
+    const j1 = dayOfWeek(year, 1, 1), d25 = dayOfWeek(year, 12, 25);
+    if (j1 === 6 || j1 === 0) add(1, j1 === 6 ? 3 : 2, 'New Year (sub.)');
+    add(5, nthDow(year, 5, 1, 1), 'Early May Bank Holiday'); add(5, lastDow(year, 5, 1), 'Spring Bank Holiday'); add(8, lastDow(year, 8, 1), 'Summer Bank Holiday');
+    if (d25 === 5) add(12, 28, 'Boxing Day (sub.)');
+    else if (d25 === 6) { add(12, 27, 'Christmas (sub.)'); add(12, 28, 'Boxing Day (sub.)'); }
+    else if (d25 === 0) add(12, 27, 'Christmas (sub.)');
+  } else if (country === 'CA') {
+    add(5, 24 - ((dayOfWeek(year, 5, 24) - 1 + 7) % 7), 'Victoria Day');
+    add(7, dayOfWeek(year, 7, 1) === 0 ? 2 : 1, 'Canada Day');
+    add(9, nthDow(year, 9, 1, 1), 'Labour Day'); add(10, nthDow(year, 10, 1, 2), 'Thanksgiving');
+  }
+  return out;
+}
+
+export function holidaysForMonth(country: CalendarHolidayCountry | null, year: number, month: number): ReadonlyMap<number, readonly CalendarHoliday[]> {
+  const map = new Map<number, CalendarHoliday[]>();
+  if (!country) return map;
+  for (const h of holidaysForYear(country, year)) if (h.year === year && h.month === month) (map.get(h.day) ?? (map.set(h.day, []), map.get(h.day)!)).push(h);
+  return map;
+}
+
+const locOf = (locale: string) => locale.trim() || (typeof navigator !== 'undefined' && navigator.language) || 'en-US';
+const cap = (v: string, loc: string) => { const f = Array.from(v)[0]; return f ? f.toLocaleUpperCase(loc) + v.slice(f.length) : v; };
+export const formatMonthName = (m: number, locale: string, style: 'long' | 'short' = 'long') =>
+  cap(new Intl.DateTimeFormat(locOf(locale), { month: style, timeZone: 'UTC' }).format(new Date(Date.UTC(2027, m - 1, 15, 12))), locOf(locale));
+export function formatWeekdayNames(locale: string, style: 'short' | 'narrow' = 'short'): readonly string[] {
+  const loc = locOf(locale), fmt = new Intl.DateTimeFormat(loc, { weekday: style, timeZone: 'UTC' });
+  return Array.from({ length: 7 }, (_, d) => cap(fmt.format(new Date(Date.UTC(2027, 0, 3 + d, 12))).replace(/\.$/u, ''), loc));
+}
+export const formatCalendarYearSpan = (y: number, m: number) => (m === 1 ? y.toString() : `${y}–${y + 1}`);
+export const formatCalendarRangeSubtitle = (y: number, m: number, loc: string) =>
+  m === 1 ? `${formatMonthName(1, loc)} — ${formatMonthName(12, loc)}` : `${formatMonthName(m, loc)} ${y} — ${formatMonthName(((m + 10) % 12) + 1, loc)} ${y + 1}`;

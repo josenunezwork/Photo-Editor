@@ -7,17 +7,17 @@ import {
   daysInMonth,
   defaultCalendarYear,
   defaultWeekStart,
+  easterSunday,
+  formatCalendarYearSpan,
+  formatMonthName,
+  formatWeekdayNames,
+  holidaysForMonth,
+  holidaysForYear,
   isLeapYear,
   isoWeekNumber,
   sundayWeekNumber,
-} from './calendarDates';
-import {
-  easterSunday,
-  holidaysForMonth,
-  holidaysForYear,
   type CalendarHolidayCountry,
-} from './calendarHolidays';
-import { formatCalendarYearSpan, formatMonthName, formatWeekdayNames } from './calendarLocale';
+} from './calendarDates';
 
 /** Published astronomical/Gregorian Easter Sunday dates for 2024–2032. */
 const PUBLISHED_EASTER: Readonly<Record<number, readonly [month: number, day: number]>> = {
