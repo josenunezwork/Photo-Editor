@@ -123,6 +123,7 @@ src/
       studio/         # zero-authority Creative Studio parsers and canonical artifact grammar
     badge/           # drawn badges: designs, their words by region, colors and the calmest corner
     clipboard/       # clipboard image and text transport helpers
+    codes/           # QR codes and barcodes: making them, drawing them, reading them back
     color/           # color math, contrast, harmony, ranges, samplers, tones, picker controls
     combineGroup/    # group-photo alignment, seam blending, and worker client for Combine Group Photos
     command/         # command palette ranking/core and command aliases
@@ -139,10 +140,13 @@ src/
       organization-lazy/ # subset, collection append, product-list CSV matching, and import-replacement planners
     light/           # lights added to a photo: where they fall, their tones, and the layers they make
     marketplace/     # marketplace main-image batch core: profiles, layout, composite, checker, report schema
+    movingPicture/   # frames, MP4 and GIF files, and the worker that writes them for Export Moving Picture
+    panorama/        # feature matching, bundle adjustment, seam finding, multiband blending, and worker client for Join into a Panorama
     pixelOps/        # lazy whole-image and whole-layer pixel algorithms
     platform/        # browser APIs, preferences, diagnostics, storage, and recovery plumbing
     project/         # native and interchange project codecs
     recent/          # recent files, colors, and commands
+    restoreOldPhoto/ # finding and mending what age did to a photo, for Restore Old Photo
     run/             # what happened in one run, photo by photo, for the app, the command line, and other programs
       contract/      # the versioned run-v1 format: types, reason codes, checks, reader, and writer
         samples/     # one small finished run in that format
@@ -150,6 +154,7 @@ src/
     segmentation/    # bounded data protocol for optional paired native SAM inference
     selection/       # selection adjust and HUD helpers
     shell/           # editor-shell metadata, navigation, commands, and presentation state
+    sky/             # finding the sky of a photo down to twigs and hair, and the moods for it
     specks/          # finding and cleaning dust, lint, and small scratches for Find Specks
     text/            # text layout/raster, CSS, editing, options, selection, style presets
     vector/          # vector rendering, vector layers, and path editing

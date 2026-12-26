@@ -32,7 +32,7 @@ const COMPILER_REPAIR_TARGETS_RAW = [
   'increase', 'decrease', 'reduce', 'lower', 'raise', 'boost', 'higher', 'stronger', 'weaker', 'extra',
   'further', 'revert', 'reverse', 'scratch', 'original', 'double', 'halve', 'twice',
   'enhance', 'improve', 'better', 'professional', 'balance', 'correct', 'lighting',
-  'background', 'foreground', 'subject', 'white', 'whiter', 'black', 'blacks', 'whites', 'stand',
+  'background', 'foreground', 'subject', 'white', 'whiter', 'black', 'blacks', 'whites', 'stand', 'straighten',
 ] as const;
 
 const COMPILER_REPAIR_TARGETS = Object.freeze([...new Set(COMPILER_REPAIR_TARGETS_RAW)]);
@@ -79,7 +79,7 @@ const VALID_NON_TARGET_VOCABULARY = [
   'dramatic', 'painterly', 'painting', 'paint', 'painted', 'sketch', 'cartoon', 'anime', 'cyberpunk',
   'kodak', 'portra', 'ektar', 'velvia', 'polaroid', 'cinema', 'halide', 'silver', 'chrome',
   'smooth', 'smoother', 'whiten', 'teeth', 'blemish', 'blemishes', 'watermark', 'powerline',
-  'wires', 'signs', 'distraction', 'distractions', 'horizon', 'straighten', 'rotate', 'rotated', 'resize', 'resized',
+  'wires', 'signs', 'distraction', 'distractions', 'horizon', 'rotate', 'rotated', 'resize', 'resized',
   'upscale', 'downscale', 'resolution', 'export', 'border', 'borders', 'frame', 'framed', 'caption',
   'title', 'remove', 'removed', 'erase', 'erased', 'delete', 'deleted', 'replace', 'replaced',
   'protect', 'protected', 'preserve', 'preserved', 'unchanged', 'untouched', 'person', 'people',
@@ -172,7 +172,7 @@ function matchCase(original: string, repaired: string): string {
 /** Chat shorthand and run-together words, read as what they stand for. Never reported as a spelling repair. */
 const SHORTHAND: Readonly<Record<string, string>> = Object.freeze({
   u: 'you', ur: 'your', pls: 'please', plz: 'please', bg: 'background', alot: 'a lot', abit: 'a bit', alittle: 'a little',
-  moer: 'more', mroe: 'more', sharpr: 'sharper',
+  moer: 'more', mroe: 'more', sharpr: 'sharper', blak: 'black', wite: 'white', whit: 'white', blurr: 'blur',
   sorta: 'sort of', wanna: 'want to', thats: "that's", dont: "don't", doesnt: "doesn't", isnt: "isn't",
 });
 const SHORTHAND_RE = new RegExp(`(?<![\\p{L}\\p{N}'’.-])(?:${Object.keys(SHORTHAND).join('|')})(?![\\p{L}\\p{N}'’-])`, 'giu');

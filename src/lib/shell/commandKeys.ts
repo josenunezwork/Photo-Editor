@@ -87,6 +87,8 @@ const WINDOW_AND_VIEW_KEYS = [
  * character together with Ctrl on many keyboards.
  */
 export function keyWhileTyping(event: KeyPress): 'photo' | 'other' | null {
+  if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey
+    && (event.key === 'F6' || event.key === 'F7' || event.key === 'F10')) return 'other';
   if (shortcutPlatform() === 'mac' ? !event.metaKey || event.ctrlKey : !event.ctrlKey || event.metaKey || event.altKey) return null;
   if (PHOTO_KEYS.some(keys => isPressOf(event, keys))) return 'photo';
   return WINDOW_AND_VIEW_KEYS.some(keys => isPressOf(event, keys)) || (event.key === '+' && !event.altKey) ? 'other' : null;

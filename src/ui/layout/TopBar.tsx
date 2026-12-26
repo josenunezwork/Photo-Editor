@@ -16,7 +16,7 @@ function TopBarBrand({ name, hubOpen, onOpenHub }: { name: string; hubOpen: bool
     <button
       aria-current={hubOpen ? 'page' : undefined}
       aria-disabled={hubOpen}
-      aria-label={hubOpen ? `${APP_NAME}, Project Hub` : `${APP_NAME}, open the Project Hub`}
+      aria-label={hubOpen ? `${APP_NAME}, Projects` : `${APP_NAME}, open Projects`}
       className="focus-ring mo-press ml-1.5 flex h-7 w-8 shrink-0 items-center justify-center gap-2 rounded text-secondary hover:bg-hover hover:text-primary aria-disabled:pointer-events-none aria-disabled:cursor-default xl:mr-2 xl:w-auto xl:px-1.5"
       onClick={() => { if (!hubOpen) onOpenHub(); }}
       type="button"
@@ -90,7 +90,7 @@ const TopBarLaunchers = memo(function TopBarLaunchers({
       <Tooltip content={palette.tooltip} onOpenChange={(next) => setTooltipOpen(next && mayExplain())} open={tooltipOpen && !paletteOpen} side="bottom">
         <button
           aria-label={palette.ariaLabel}
-          className="focus-ring mo-press mr-2 flex h-7 w-7 shrink-0 items-center justify-center gap-2 rounded bg-control-fill text-[12px] text-secondary hover:bg-control-fill-hover hover:text-primary lg:w-[220px] lg:justify-start lg:px-2"
+          className="focus-ring mo-press mr-2 flex h-7 w-7 shrink-0 items-center justify-center gap-2 rounded bg-control-fill text-[12px] text-secondary hover:bg-control-fill-hover hover:text-primary lg:w-[min(13.75rem,20vw)] lg:justify-start lg:px-2"
           onBlur={wakeTooltip}
           onClick={launch.openCommandPalette}
           onPointerMove={wakeTooltip}

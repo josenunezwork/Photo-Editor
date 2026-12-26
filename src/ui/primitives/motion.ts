@@ -150,6 +150,7 @@ export function usePresence(shown: boolean, ms: number): { mounted: boolean; lea
 let visibilityWatchers = 0;
 let stopVisibilityWatch: (() => void) | null = null;
 const loopAnimations = new Set<Animation>();
+const loopSvgs = new Map<SVGSVGElement, number>();
 
 const tabHidden = (): boolean => document.visibilityState === 'hidden';
 
@@ -158,10 +159,15 @@ function holdLoop(animation: Animation, hidden: boolean): void {
   else if (animation.playState === 'paused') animation.play?.();
 }
 
+function holdSvg(svg: SVGSVGElement, hidden: boolean): void {
+  if (hidden) svg.pauseAnimations();
+  else svg.unpauseAnimations();
+}
+
 /**
- * Pauses loops while the tab is hidden: CSS `[data-mo-loop]` animations (through `data-mo-paused` on `<html>`) and
- * `playLoop` animations. Loops inside an SVG have `svgLoops.ts`. Ref-counted: one listener however many callers; the last
- * release removes it and the attribute. Returns the release, which is safe to call twice.
+ * Pauses loops while the tab is hidden: CSS `[data-mo-loop]` animations (through `data-mo-paused` on `<html>`),
+ * `playLoop` animations, and SVGs held via `pauseSvgWhenHidden`. Ref-counted: one listener however many callers;
+ * the last release removes it and the attribute. Returns the release, which is safe to call twice.
  */
 export function watchMotionVisibility(): () => void {
   if (typeof document === 'undefined') return () => undefined;
@@ -172,6 +178,7 @@ export function watchMotionVisibility(): () => void {
       const hidden = tabHidden();
       root.toggleAttribute('data-mo-paused', hidden);
       for (const animation of loopAnimations) holdLoop(animation, hidden);
+      for (const svg of loopSvgs.keys()) holdSvg(svg, hidden);
     };
     sync();
     document.addEventListener('visibilitychange', sync);
@@ -183,6 +190,29 @@ export function watchMotionVisibility(): () => void {
     released = true;
     visibilityWatchers -= 1;
     if (visibilityWatchers === 0) { stopVisibilityWatch?.(); stopVisibilityWatch = null; }
+  };
+}
+
+/**
+ * Pauses SMIL loops inside `svg` while the tab is hidden, sharing `watchMotionVisibility`'s single listener.
+ * Returns the release, which unpauses the SVG once its last holder lets go and is safe to call twice.
+ */
+export function pauseSvgWhenHidden(svg: SVGSVGElement): () => void {
+  if (typeof document === 'undefined' || typeof svg.pauseAnimations !== 'function') return () => undefined;
+  const releaseWatch = watchMotionVisibility();
+  loopSvgs.set(svg, (loopSvgs.get(svg) ?? 0) + 1);
+  holdSvg(svg, tabHidden());
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const holders = (loopSvgs.get(svg) ?? 1) - 1;
+    if (holders > 0) loopSvgs.set(svg, holders);
+    else {
+      loopSvgs.delete(svg);
+      svg.unpauseAnimations();
+    }
+    releaseWatch();
   };
 }
 

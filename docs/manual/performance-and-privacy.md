@@ -60,9 +60,10 @@ A few large parts are not included, because many people never need them. Each is
 | --- | --- | --- |
 | Finding the product | White backgrounds, cut-outs and looks that cut out the product | 176 MB |
 | Finding what you click | Clicking or brushing an object for Ask | 97 MB |
+| Filling larger areas | Removing a large thing in front of a busy background | 16 MB |
 | Selecting a subject, enlarging, camera RAW | **Select Subject**, enlarging a photo, opening a RAW file | smaller |
 
-The app asks before the first two. These parts then run on your computer; your photo is not sent. Use each once while you
+The app asks before the first three. These parts then run on your computer; your photo is not sent. Use each once while you
 are online if you want to work offline later.
 
 When a new version is ready, a note offers **Reload**. Nothing reloads by itself, and unsaved work is copied first; the
@@ -85,7 +86,7 @@ These are the exceptions, and each starts only with you:
 Exported photos do not say where and with which camera a photo was taken; the app leaves that out. Your name and copyright are
 in the file only if you type them into the Export window.
 
-If something goes wrong, the bell above the zoom bar has **Copy diagnostics**: a short list of errors without photos, names
+If something goes wrong, press **F8** (or the bell at the bottom right once messages have arrived) for **Copy diagnostics**: a short list of errors without photos, names
 or folders. It is copied for you to paste into a report; the app does not send it.
 
 ## Remove your data
@@ -106,7 +107,7 @@ Editing uses the graphics chip of your computer. These things help, in this orde
 3. Hide or merge layers with strong blurs, shadows and glows; those cost the most.
 4. Work on a smaller copy.
 
-**View ▸ Performance HUD** (Pro; or search for "performance") shows how long a picture takes to draw and how much memory the
+**View ▸ Diagnostics ▸ Performance HUD** (Pro; or search for "performance") shows how long a picture takes to draw and how much memory the
 photo uses. **Run benchmark (60×)** measures the slowest case and freezes the window for a moment.
 
 | Message | What it means |

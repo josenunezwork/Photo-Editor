@@ -38,7 +38,7 @@ Settings belong to this browser on this computer. Another browser or computer ha
 ## The strip of next steps
 
 In Essentials a small strip below the photo offers what usually comes next: a quick correction for a fresh photo, or a mask
-when something is selected. Rest on a step to see it on the photo; click to do it. **More** has the rest. **Hide** folds the strip
+when something is selected. Rest on a step to see it on the photo; click to do it. **More** has the rest. **×** folds the strip
 into a round button, and it stays that way until you press it.
 
 ## Messages
@@ -47,7 +47,7 @@ A message at the top of the photo tells you what you cannot see, such as a finis
 refused. Many have a button that solves it.
 
 - It stays longer while the pointer is on it. Errors stay until you close them.
-- **Missed one?** Press F8, or the bell at the bottom right. All messages since you opened the app are there.
+- **Missed one?** Press F8, or the bell at the bottom right once messages have arrived. All messages since you opened the app are there.
 - **Copy diagnostics** in that list copies a short technical report for a bug report. It has no photos, names or file paths in it, and
   is sent nowhere by itself.
 

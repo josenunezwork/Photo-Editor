@@ -83,7 +83,7 @@ export function panelDockBadgeMeta(panel: Exclude<PanelDockPanelId, 'project'>, 
         ? 'Adjustment'
         : input.activeLayerKind === 'group'
           ? 'Group'
-          : 'Raster';
+          : 'Pixel';
     const targetDescription = targetLabel + ' layer ' + input.activeLayerName;
     const label = countNoun(input.effectCount, 'adjustment');
     const styleLabel = countNoun(input.styleCount, 'layer style');

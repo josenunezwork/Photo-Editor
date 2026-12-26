@@ -3,7 +3,7 @@ import { keepTextLinesInPlace } from './textLinePlace';
 import type { TextInputMutation, TextInputSelection } from './textInputSplice';
 import { applyTextSplice, type TextSplice } from './textSplice';
 
-import type { ResolvedRunStyle, TextContent } from '@/model/Layer';
+import { isTextBendActive, parseTextBend, sameTextBend, type ResolvedRunStyle, type TextContent } from '@/model/Layer';
 
 import type { ReadableText } from './readableText';
 import { textAboveFoot, textBoxGrownToWords, textWithinEdges, textWrappedAtEdge, type TextEdges, type TextMovedByEdges } from './textBoxGrowth';
@@ -174,7 +174,7 @@ export function redoTextDraft(session: TextDraftSession): TextDraftSession {
 
 export type TextDraftLayout = Partial<Pick<
   TextContent,
-  'caps' | 'x' | 'y' | 'boxWidth' | 'boxHeight' | 'overflow' | 'fontSize' | 'fontFamily' | 'bold' | 'fontWeight' | 'italic' | 'align' | 'lineHeight' | 'letterSpacing' | 'color'
+  'bend' | 'caps' | 'x' | 'y' | 'boxWidth' | 'boxHeight' | 'overflow' | 'fontSize' | 'fontFamily' | 'bold' | 'fontWeight' | 'italic' | 'align' | 'lineHeight' | 'letterSpacing' | 'color'
 >>;
 
 /** The same words in another size and place, letters with a size of their own included. `coalesce` as in `updateTextDraftLayout`. */
@@ -236,13 +236,18 @@ export function updateTextDraftLayout(
     ...(patch.fontWeight !== undefined && patch.bold === undefined ? { bold: patch.fontWeight >= 600 } : {}),
   };
   const currentText = session.current.currentText;
+  if (Object.prototype.hasOwnProperty.call(patch, 'bend')) {
+    const parsed = parseTextBend(patch.bend);
+    resolvedPatch.bend = !isTextBendActive(parsed) ? undefined
+      : sameTextBend(parsed, currentText.bend) ? currentText.bend : parsed;
+  }
   const styled = styledDraftText(currentText, resolvedPatch, options?.range ?? null, options?.each);
   if (!styled.ok) { options?.onRefused?.(styled.reason); return session; }
   const { style } = session.current;
   const range = options?.range ?? null;
   const dressed = !range && style ? withQuietLines(styled.text, style) : styled.text;
-  // Placed, boxed or aligned by hand, words no longer go back to where they were begun.
-  const placed = (['align', 'boxHeight', 'boxWidth', 'overflow', 'x', 'y'] as const).some((key) => key in patch);
+  // Placed, boxed, bent or aligned by hand, words no longer go back to where they were begun.
+  const placed = (['align', 'bend', 'boxHeight', 'boxWidth', 'overflow', 'x', 'y'] as const).some((key) => key in patch);
   const within = placed ? null : textWithinEdges(dressed, session.edges, session.current.moved);
   const aligned = within?.text ?? (patch.x === undefined ? textWrappedAtEdge(textKeptInPlace(currentText, dressed), 'boxWidth' in patch ? undefined : session.edges) : dressed);
   const nextText = patch.boxHeight === undefined && patch.boxWidth === undefined

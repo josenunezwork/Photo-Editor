@@ -7,10 +7,10 @@ import type { LookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSn
 import type { AutomationJobSubmission, AutomationJobSubmitResult } from '@/lib/automation/project/jobs/index';
 import { AutomationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { projectAutomationPlanFingerprint, type ProjectAutomationSubmission } from '@/ui/automation/applyRecordedSteps/projectAutomationModel';
-import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
+import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/captureLookPresetSnapshot';
 import { OP_PRESETS } from '@/engine/ops/presets';
 import { captureSourceFileContentWitness } from '@/lib/automation/core/sourceFileWitness';
-import { createProjectMissionScopeV1 } from '@/lib/automation/project/projectMissionScope';
+import { createProjectMissionScopeV1 } from '@/lib/automation/project/validateProjectMissionScope';
 
 import {
   createCoordinatorHeartbeatTimer,

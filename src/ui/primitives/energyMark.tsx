@@ -9,8 +9,10 @@ import { MOTION_MS, motionStill, useMotionStill, usePresence, watchMotionVisibil
 /** The logo at its smallest: nine arches from the upper tip round to the lower one, then the door. */
 const PIECES = [...brandArches('small'), brandDoor('small')];
 
-/** `energy.css` lights each piece by its place in the row. */
-const moon = (loop?: true) => PIECES.map((d, at) => <path key={at} d={d} data-mo-loop={loop} style={{ '--moon-at': at } as CSSProperties} />);
+/** `energy.css` lights each piece by its place in the row; `paused` freezes mid-wave opacity while fading out. */
+const moon = (loop?: true, paused?: boolean) => PIECES.map((d, at) => (
+  <path key={at} d={d} data-mo-loop={loop} style={{ '--moon-at': at, ...(paused ? { animationPlayState: 'paused' } : null) } as CSSProperties} />
+));
 
 /**
  * The waiting sign beside a line of words: the logo's small moon. While work runs its arches light up one after another
@@ -36,7 +38,7 @@ export function EnergyMark({ view, ask = true }: Readonly<{ view: EnergyView; as
     data-energy-progress={known ? 'known' : undefined} style={known ? { '--energy-arc': String(shown.progress) } as CSSProperties : undefined}>
     <svg viewBox="8.5 8.5 83 83" focusable="false">
       {!lit && moon()}
-      {drawn && <g data-energy-mark-lit="true" style={fading ? { opacity: 0, transition: `opacity ${String(MOTION_MS.swap)}ms var(--ease-out)` } : undefined}>{moon(moving || undefined)}</g>}
+      {drawn && <g data-energy-mark-lit="true" style={fading ? { opacity: 0, transition: 'opacity var(--mo-swap) var(--ease-out)' } : undefined}>{moon(moving || undefined, fading)}</g>}
     </svg>
   </span>;
 }

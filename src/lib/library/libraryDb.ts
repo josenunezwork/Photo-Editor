@@ -50,7 +50,6 @@ import {
 } from './documentThumbnailStore';
 import {
   PROJECT_FILE_HANDLES_REVISION_INDEX, PROJECT_FILE_HANDLES_STORE, ProjectFileHandlesCorruptError, deleteProjectFileHandles,
-  hasProjectFileHandleBundle,
   projectWithoutReadableLinks, restoreProjectFileHandles, splitProjectFileHandles,
 } from './projectFileHandles';
 import type { RecentFileKind } from '@/lib/recent/recentFiles';
@@ -69,7 +68,6 @@ import {
   readPartialProject,
   sanitizeLoadedProject,
   utf8ByteLength,
-  withoutProjectStorageRevision,
 } from './libraryRecordGuards';
 import type { ProjectNameReservation } from './projectNames';
 
@@ -576,7 +574,7 @@ function deleteProjectCompanionRows(
   });
 }
 
-type ProjectStorageIdentity = { readonly revision: string; readonly fileHandlesRevision?: string };
+export type ProjectStorageIdentity = { readonly revision: string; readonly fileHandlesRevision?: string };
 const projectWriteRevisions = new WeakMap<IDBRequest<IDBValidKey>, ProjectStorageIdentity>();
 const committedProjectRevisions = new WeakMap<LibraryProject, ProjectStorageIdentity>();
 
@@ -813,7 +811,7 @@ export async function runCreativeExampleTransactionV1<T>(
   );
 }
 
-type ImageMethodRowFamily = 'recipe' | 'role' | 'deleted';
+export type ImageMethodRowFamily = 'recipe' | 'role' | 'deleted';
 
 function imageMethodKeyOwner(key: IDBValidKey): { projectId: string; family: ImageMethodRowFamily } | null {
   if (typeof key !== 'string') return null;
@@ -925,37 +923,13 @@ export async function readProjectLookLabels(projectIds: readonly string[]): Prom
   });
 }
 
-/** Project identity, forget fence and method writes share a transaction with project deletion. */
-export async function runImageMethodTransaction<T>(projectId: string, mode: IDBTransactionMode,
-  work: (incarnation: string | null, rows: readonly unknown[], store: IDBObjectStore, project: Readonly<LibraryProject> | null) => T,
-  ...families: readonly ImageMethodRowFamily[]): Promise<T> {
-  requireIdb('access project image methods');
-  const wanted = families.length ? families : ['recipe'];
-  return libraryDb.transact([PROJECTS_STORE, PROJECT_FILE_HANDLES_STORE, IMAGE_METHODS_STORE], mode, async tx => {
-    const store = tx.objectStore(IMAGE_METHODS_STORE);
-    const projects = tx.objectStore(PROJECTS_STORE);
-    const [project, identity, keys] = await Promise.all([
-      idbRequestResult(projects.get(projectId), 'Failed to read the image method project.'),
-      idbRequestResult(projects.get(projectIncarnationKey(projectId)), 'Failed to read the image method project identity.'),
-      idbRequestResult(store.getAllKeys(), 'Failed to read project image method keys.'),
-    ]);
-    // Saved looks are rows of their own, so a project with unreadable photos keeps the use of them.
-    const readable = readableProject(project);
-    // Ownership comes from the key parser so even a malformed method belonging to this project is checked.
-    const [durableProject, rows] = await Promise.all([
-      readable ? restoreProjectFileHandles(tx, withoutProjectStorageRevision(readable)) : null,
-      Promise.all(keys.filter(key => {
-        const owner = imageMethodKeyOwner(key);
-        return owner?.projectId === projectId && wanted.includes(owner.family);
-      }).map(key => idbRequestResult<unknown>(store.get(key), 'Failed to read a project image method.'))),
-    ]);
-    const incarnation = durableProject && isRecord(identity) && typeof identity.incarnation === 'string' && UUID_V1.test(identity.incarnation) ? identity.incarnation : null;
-    return work(incarnation, rows.filter(isRecord), store, durableProject);
-  });
-}
-
-/** What `imageCollectionAccess.ts` needs of this database; set code only. Kept there so an install does not carry it. */
-export const imageCollectionLibrary = { db: libraryDb, incarnationKey: (id: string) => projectIncarnationKey(id), isProject: (value: unknown) => readableProject(value) !== null, requireIdb };
+/** What `imageCollectionAccess.ts`, `currentProjectReader.ts` and `imageMethodRows.ts` need of this database. Kept there so an install does not carry them. */
+export const onDemandLibrary = {
+  db: libraryDb, requireIdb, writesSettled: () => libraryMutationQueue, readableProject, loadedProjectRow, imageMethodKeyOwner,
+  incarnationKey: (id: string) => projectIncarnationKey(id),
+  committedProjectRevisions, isStorageRevision: (value: string) => UUID_V1.test(value),
+  stores: { imageMethods: IMAGE_METHODS_STORE, projectRevisionIndex: PROJECT_STORAGE_REVISION_INDEX, projectRows: PROJECT_ROW_STORES, projects: PROJECTS_STORE },
+};
 
 /** Primary keys remain the ownership authority even if a secondary index is corrupt. */
 export function creativeCompanionProjectIdV1(key: IDBValidKey): string | null {
@@ -1961,47 +1935,6 @@ async function loadProjectFromStorage(id: string): Promise<LibraryProject | null
     const value: unknown = await idbRequestResult(tx.objectStore(PROJECTS_STORE).get(id), 'Library store operation failed.');
     const row = readableProject(value);
     return row ? loadedProjectRow(tx, row) : null;
-  });
-}
-
-/**
- * Reads the project's current durable state for a single operation. The index
- * check and fallback row read share a snapshot, so deletion or a write from
- * another connection cannot leave a cached project looking current.
- */
-export function createCurrentProjectReader(projectId: string) {
-  let previous: { identity: ProjectStorageIdentity; project: LibraryProject } | undefined;
-  const read = async () => {
-    requireIdb('read the Library project');
-    await libraryMutationQueue;
-    return libraryDb.transact(PROJECT_ROW_STORES, 'readonly', async tx => {
-      const store = tx.objectStore(PROJECTS_STORE);
-      const cached = previous;
-      if (cached) {
-        const { revision, fileHandlesRevision } = cached.identity;
-        const [key, handlesMatch] = await Promise.all([
-          idbRequestResult(store.index(PROJECT_STORAGE_REVISION_INDEX).getKey([projectId, revision]), 'Failed to check the Library project revision.'),
-          fileHandlesRevision === undefined || hasProjectFileHandleBundle(tx, projectId, fileHandlesRevision),
-        ]);
-        if (key === projectId && handlesMatch) return cached.project;
-      }
-
-      const value: unknown = await idbRequestResult(store.get(projectId), 'Library store operation failed.');
-      const row = readableProject(value);
-      const project = row ? await loadedProjectRow(tx, row) : null;
-      const revision = isRecord(value) ? value.storageRevision : undefined;
-      const fileHandlesRevision = isRecord(value) && typeof value.fileHandlesRevision === 'string' ? value.fileHandlesRevision : undefined;
-      previous = project && typeof revision === 'string' && UUID_V1.test(revision) ? { identity: { revision, fileHandlesRevision }, project } : undefined;
-      return project;
-    });
-  };
-  return Object.assign(read, {
-    acceptCommitted(project: LibraryProject): void {
-      const identity = committedProjectRevisions.get(project);
-      // The writer hands back its exact postimage only after commit. A peer can
-      // still overtake it, so even this value must pass the index check.
-      if (project.id === projectId && identity) previous = { identity, project };
-    },
   });
 }
 

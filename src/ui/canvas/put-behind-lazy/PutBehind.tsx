@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { askForPutBehindFinder, putBehindRefusal, requestPutBehind, usePutBehindFinderAsk, type PutBehindFinderAsk, type PutBehindRequest } from '@/lib/shell/putBehindRequest';
+import { askForModel, useAsksForModel } from '@/lib/shell/modelQuestion';
+import { putBehindRefusal, requestPutBehind, type PutBehindRequest } from '@/lib/shell/putBehindRequest';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { findLayerById } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -8,10 +9,8 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { PhotoPickSurface, photoPointAt } from '@/ui/panels/adjust/PhotoPickSurface';
 
+import { lookWithFinder } from './lookWithFinder';
 import { thingUnderPress } from './thingUnderPress';
-
-/** After Not Now the question stays away until the page is loaded again; a press then takes what the photo's colours suggest. */
-let finderDeclined = false;
 
 const COPY = {
   label: 'Put layer behind',
@@ -29,12 +28,12 @@ const COPY = {
 export function PutBehind({ request }: { request: PutBehindRequest }) {
   const actions = useCanvasActions();
   const [hint, setHint] = useState<string>(COPY.press);
-  const asking = usePutBehindFinderAsk() !== null;
+  const asking = useAsksForModel();
   const finding = useRef<AbortController | null>(null);
   const possible = useEditorStore((state) => !state.hubOpen && state.document?.id === request.documentId
     && !putBehindRefusal(state.document, findLayerById(state.document.layers, request.layerId) ?? null));
   useEffect(() => { if (!possible) requestPutBehind(null); }, [possible]);
-  useEffect(() => () => { finding.current?.abort(); askForPutBehindFinder(null); }, []);
+  useEffect(() => () => { finding.current?.abort(); askForModel(null); }, []);
 
   const close = () => {
     requestPutBehind(null);
@@ -49,33 +48,21 @@ export function PutBehind({ request }: { request: PutBehindRequest }) {
     const { signal } = finding.current = new AbortController();
     const canvas = shopReadyPort(), renderer = canvas?.renderer();
     if (!renderer) { setHint(COPY.unreadable); return; }
-    const ask = (now: Pick<PutBehindFinderAsk, 'stage' | 'progress'>) => askForPutBehindFinder({ ...now, onDownload: () => { void press(point); }, onStop: stopAsking });
-    askForPutBehindFinder(null);
     setHint(COPY.finding);
-    // A finder that is on this device already reports every byte as loaded at once: nothing is downloaded then.
-    let downloads = false;
-    const found = await thingUnderPress(document, request.layerId, point, renderer, signal, {
-      guess: finderDeclined,
-      onDownload: (progress) => {
-        downloads ||= progress.loaded < progress.total;
-        if (downloads && !signal.aborted) ask({ stage: 'downloading', progress });
-      },
-    }).catch(() => 'failed' as const);
-    if (signal.aborted) return;
+    const look = lookWithFinder(async (options) => {
+      const { finder, inFront } = await thingUnderPress(document, request.layerId, point, renderer, signal, options);
+      return { finder, found: inFront !== null, inFront };
+    }, () => { void press(point); }, signal);
+    const answer = await look.catch(() => 'failed' as const);
+    if (!answer || signal.aborted) return;
     canvas?.markDirty();
-    askForPutBehindFinder(null);
-    if (found === 'failed') { setHint(COPY.unreadable); return; }
-    if (!found.inFront) {
-      setHint(COPY.nothing);
-      if (found.finder !== 'used' && found.finder !== 'cannot-run' && !finderDeclined) ask({ stage: found.finder === 'not-here' ? 'ask' : found.finder });
-      return;
-    }
+    if (answer === 'failed') { setHint(COPY.unreadable); return; }
+    if (!answer.inFront) { setHint(COPY.nothing); return; }
     if (useEditorStore.getState().document !== document) { setHint(COPY.changed); return; }
-    if (!before.putLayerBehind(request.layerId, { width: document.width, height: document.height, data: found.inFront })) { setHint(COPY.unreadable); return; }
+    if (!before.putLayerBehind(request.layerId, { width: document.width, height: document.height, data: answer.inFront })) { setHint(COPY.unreadable); return; }
     close();
     showDocumentEditSuccess(actions?.showToast, COPY.done, before);
   };
-  const stopAsking = () => { finding.current?.abort(); finderDeclined = true; askForPutBehindFinder(null); setHint(COPY.nothing); };
   return possible ? (
     <PhotoPickSurface
       description={COPY.description} hint={asking ? null : hint} label={COPY.label} onClose={close}

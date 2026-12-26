@@ -6,6 +6,7 @@ import {
 } from '@/model/SavedSelection';
 
 import { SAVED_SELECTION_METADATA_COPY } from '@/lib/selection/savedSelectionCopy';
+import { dimensionText, numberText } from '@/lib/shell/copyFormat';
 
 /** Copy and slot projections for the exact saved-selection review. */
 export const SAVED_SELECTION_DIALOG_COPY = {
@@ -24,6 +25,16 @@ export const SAVED_SELECTION_DIALOG_COPY = {
     { ariaLabel: 'Intersect the stored selection with the selection', label: 'Intersect', value: 'intersect' },
   ],
 };
+
+export const SAVED_SELECTION_MANAGEMENT_HOST_COPY = Object.freeze({
+  title: 'Manage Saved Selections',
+  subtitle: 'Rename or delete, one at a time',
+  description: 'Rename or delete stored selections one at a time. Each change has one Undo entry; the active selection stays unchanged.',
+  loading: 'Loading saved-selection management…',
+  failed: 'Manage Saved Selections could not load. Check your connection, then close this and try again.',
+  done: 'Done',
+  close: 'Close',
+});
 
 export const SAVE_MESSAGES: Record<string, string> = {
   full: `Only ${MAX_SAVED_SELECTIONS_PER_DOCUMENT.toString()} selections can be stored per document. Delete one before saving another.`,
@@ -66,6 +77,12 @@ export const SAVED_SELECTION_STORED_LABEL = 'Stored selection';
 export function savedSelectionSlotAddressLine(slot: number): string {
   return 'Automation steps address this as slot ' + slot.toString()
     + '. Deleting an earlier stored selection renumbers the ones after it.';
+}
+
+/** How large a stored selection is, and how soft its edge. */
+export function savedSelectionSizeLine(bounds: { readonly w: number; readonly h: number }, feather: number): string {
+  return dimensionText(bounds.w, bounds.h)
+    + (feather > 0 ? ` · Feather ${numberText(feather, 1)} px` : '');
 }
 
 /** The name a save that takes a new slot would store, as the readout shows it. */

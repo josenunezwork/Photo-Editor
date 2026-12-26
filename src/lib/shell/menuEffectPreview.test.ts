@@ -244,3 +244,38 @@ it('still prepares preview data without a scheduler, and rejects unavailable pre
     expect(enqueue).not.toHaveBeenCalled();
   } finally { release(); }
 });
+
+it('skips Auto White Balance preview when the photo is already neutral', () => {
+  const neutralHistogram = { ...histogram, neutral: [1, 1, 1] as const };
+  expect(menuEffectPreviewPreset({ auto: 'white-balance' }, 'Auto White Balance', () => neutralHistogram)).toBeNull();
+});
+
+it('uses captureHistogramAsync without blocking on sync captureHistogram for auto previews', async () => {
+  const syncCapture = vi.fn(() => histogram);
+  let resolveAsync!: (value: typeof histogram | null) => void;
+  const asyncCapture = vi.fn(() => new Promise<typeof histogram | null>((resolve) => { resolveAsync = resolve; }));
+  useEditorStore.setState({
+    resourceBridge: { captureHistogram: syncCapture, captureHistogramAsync: asyncCapture } as unknown as NonNullable<ReturnType<typeof useEditorStore.getState>['resourceBridge']>,
+  });
+  const render = vi.fn(() => true);
+  const fallback = vi.fn();
+  const item = menuEffectPreviewBinding({ auto: 'levels' }, 'Auto Levels', render, fallback);
+
+  // Preparing and clicking before async finishes never invokes sync capture and falls back to async command.
+  expect(item.preview.prepare()).toBe(false);
+  expect(syncCapture).not.toHaveBeenCalled();
+  expect(asyncCapture).toHaveBeenCalledOnce();
+  item.onSelect();
+  expect(fallback).toHaveBeenCalledOnce();
+
+  // Hovering while pending shows the preview once async resolves, and clicking commits without sync capture.
+  expect(item.preview.show()).toBe(false);
+  resolveAsync(histogram);
+  await Promise.resolve();
+  expect(render).toHaveBeenCalledWith(expect.objectContaining({ kind: 'show' }));
+  expect(syncCapture).not.toHaveBeenCalled();
+  item.onSelect();
+  expect(fallback).toHaveBeenCalledOnce();
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  expect(measurementOf(useEditorStore.getState().document!.layers[0]!.effects[0]!)?.command).toBe('Auto Levels');
+});

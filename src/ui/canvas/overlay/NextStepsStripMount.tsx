@@ -236,7 +236,10 @@ export function NextStepsStripMount({
       onPreview={previewSuggestion}
       onRun={(suggestion) => {
         if ([BADGE_WORDS_ID, COPY_SELECTED_ID, MEND_SELECTION_ID, SCREENSHOT_ID, SHOP_READY_ID].includes(suggestion.command.id)) void suggestion.command.run();
-        else onRun(suggestion);
+        else if (suggestion.edits === 'text') {
+          const { activeLayerId, document } = useEditorStore.getState();
+          if (!document || !activeLayerId || !canvasActionsRef.current?.editActiveTextOnCanvas?.(document.id, activeLayerId)) onRun(suggestion);
+        } else onRun(suggestion);
       }}
       quiet={brushInHand && !hasSelection}
       suggestions={steps}

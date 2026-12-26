@@ -103,7 +103,7 @@ const phrases: ReadonlyArray<readonly [string, string | null]> = [
   ['noir', null], ['cooler', null], ['cinematic', null], ['vintage', null],
   ['moody', null], ['dreamy', null], ['more dramatic', null], ['soft and romantic', null],
   ['fix this', null], ['fix that', null], ['fix the photo', null], ['make this better', null],
-  ['improve it', null], ['make it look good', null],
+  ['improve it', null], ['make it look good', null], ['remove', null], ['delete', null],
   ['clean it up for my shop', null], ['clean this up for the store', null],
   ['clean this up for the listing', null], ['clean this up for the website', null],
 ];
@@ -229,7 +229,7 @@ it('offers Straighten ahead of Free Transform when the Straighten tool command i
     enabled: true,
     run: () => {},
   };
-  for (const phrase of ['straighten', 'straighten it', 'level the horizon', 'fix the horizon']) {
+  for (const phrase of ['straighten', 'straghten', 'straighten it', 'level the horizon', 'fix the horizon']) {
     expect(askEditorCommands([...commands, straighten], phrase)[0]?.id).toBe('tool-options:crop:straighten');
   }
 });

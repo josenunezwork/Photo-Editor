@@ -17,5 +17,5 @@ export function findLookAgain(layerId: string, readSource: (() => SmallPhotoSour
   if (layers.some(({ effects }) => lookOnLayer(effects))) return true;
   const source = readSource?.();
   return Boolean(source && !source.isBusy() && layers.some(({ effects, id }) => effects.length > 1 && recogniseLook(document, id,
-    [...OP_PRESETS, ...customPresets], (before) => measureLookPhoto(() => source.renderer.captureCompositeSample?.(before, 256)))));
+    [...OP_PRESETS, ...customPresets], (before) => measureLookPhoto(() => source.renderer.captureCompositeSample?.(before, 256), { document: before, layerId: id }))));
 }

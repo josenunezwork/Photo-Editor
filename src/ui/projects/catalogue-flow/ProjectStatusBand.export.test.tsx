@@ -146,7 +146,7 @@ describe('ProjectStatusBand: export where the work ends', () => {
   });
 });
 
-it.each([['export-problem', 'bg-warn'], ['delivered', 'bg-success']] as const)('marks the export row of Details for the %s stage', (stage, tone) => {
+it.each([['export-problem', 'bg-ask'], ['delivered', 'bg-primary']] as const)('marks the export row of Details for the %s stage', (stage, tone) => {
   render(<ProjectStatusBand model={{ ...catalogueStage(base), stage, headline: 'Export', details: ['export-run'] }}
     details={{ 'export-run': <p>Results</p> }} handlers={handlers()} />);
   fireEvent.click(screen.getByRole('button', { name: 'Project status details' }));

@@ -57,7 +57,7 @@ export const RECOVERY_RAIL_LABEL = 'Recovery Copies…';
 export const RECOVERY_STORAGE_FULL_ACTION = 'Review Copies…';
 export const RECOVERY_REVIEW_EMPTY = 'No recovery copies are waiting.';
 /** Why File → Review Recovery Copies… is unavailable: nothing waits outside the open tabs. */
-export const RECOVERY_NONE_WAITING = 'No unsaved work from an earlier session is waiting';
+export const RECOVERY_NONE_WAITING = 'No recovery copies waiting';
 export const RECOVERY_REVIEW_NONE_AVAILABLE = 'The recovery copies found belong to open tabs or were already restored in this session.';
 export const RECOVERY_REVIEW_LOADING = 'Reading recovery copies…';
 export const RECOVERY_REVIEW_RESTORING = 'Restoring recovery copies…';

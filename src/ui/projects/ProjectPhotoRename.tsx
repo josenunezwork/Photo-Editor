@@ -15,7 +15,8 @@ import { ProjectUndoButton } from './ProjectUndoButton';
 type PhotoNameTarget = Pick<LibraryDocumentRef, 'id' | 'title' | 'product'>;
 
 const RENAME_FILES_HELP = 'Only display names change; files on disk keep their names.';
-const RENAME_PATTERN_HELP = `Tokens: {n} (1, 2…), {nnnn} (0001, 0002…), {title}, {sku}, {handle}. ${RENAME_FILES_HELP}`;
+const RENAME_PATTERN_HELP = `Tokens: {n} (1, 2…), {nnnn} (0001, 0002…), {title}. ${RENAME_FILES_HELP}`;
+const RENAME_PRODUCT_PATTERN_HELP = `Tokens: {n} (1, 2…), {nnnn} (0001, 0002…), {title}, {sku}, {handle}. ${RENAME_FILES_HELP}`;
 const RENAME_EMPTY_RESULT_HINT =
   'At least one photo would have an empty name or share a name with another. Add {n} or {nnnn} to tell them apart.';
 
@@ -78,6 +79,7 @@ function PhotoRenameDialog({ targets, busy, message, onClose, onSave }: {
   const [pattern, setPattern] = useState(targets.length === 1 ? targets[0].title : 'Photo {n}');
   const formId = useId();
   const one = targets.length === 1;
+  const hasProduct = targets.some(target => Boolean(target.product));
   const changes = photoNameChanges(targets, pattern);
   // Tokens work in a single name too, but there the result is worth a line only when it differs from what is typed.
   const preview = one ? changes.filter(change => change.after !== pattern.trim()) : changes;
@@ -93,7 +95,7 @@ function PhotoRenameDialog({ targets, busy, message, onClose, onSave }: {
         <input autoFocus className={TEXT_FIELD_CLASS.dialog + ' mt-1'} maxLength={256}
           onFocus={event => event.currentTarget.select()} value={pattern} onChange={event => setPattern(event.currentTarget.value)} />
       </label>
-      <p>{one ? RENAME_FILES_HELP : RENAME_PATTERN_HELP}</p>
+      <p>{one ? RENAME_FILES_HELP : hasProduct ? RENAME_PRODUCT_PATTERN_HELP : RENAME_PATTERN_HELP}</p>
       {pattern.trim().length > 0 && changes.length === 0 ? (
         <p data-photo-rename-empty-hint="true" role="status">{RENAME_EMPTY_RESULT_HINT}</p>
       ) : null}

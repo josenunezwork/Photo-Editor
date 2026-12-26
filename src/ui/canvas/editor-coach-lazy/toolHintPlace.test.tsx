@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { pickTool } from '@/test/pickTool';
@@ -10,6 +10,15 @@ import { useToolHintMemory } from './toolHintMemory';
 import { toolHintPlace } from './toolHintPlace';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); useToolHintMemory.setState({ off: false, learned: [] }); });
+
+it('clears the Hints off card at once when Show hints is switched back on elsewhere', () => {
+  pickTool('brush');
+  render(<TooltipProvider><section aria-label="Canvas" id="canvas-workspace"><ToolHint /></section></TooltipProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'Hints off' }));
+  expect(screen.getByRole('note', { name: 'Hints' }).getAttribute('data-tool-hint')).toBe('off');
+  act(() => { useToolHintMemory.getState().setOff(false); });
+  expect(screen.getByRole('note', { name: 'Brush hint' }).getAttribute('data-tool-hint')).toBe('brush');
+});
 
 it('counts a loop that ends where it began as drawn, and a press that never moved as nothing', () => {
   vi.stubGlobal('PointerEvent', class extends MouseEvent { readonly pointerId = 1; });

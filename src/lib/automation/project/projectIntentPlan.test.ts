@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { captureLookPresetSnapshotV1 } from './lookPresetSnapshots';
+import { captureLookPresetSnapshotV1 } from './captureLookPresetSnapshot';
 import {
   PROJECT_INTENT_CANONICAL_TOOL_CLASSIFICATIONS,
   PROJECT_INTENT_PLAN_V1_MAX_BYTES,
