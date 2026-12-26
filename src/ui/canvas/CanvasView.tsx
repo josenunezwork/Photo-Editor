@@ -1326,7 +1326,7 @@ export function CanvasView() {
   const [renderPrecision, setRenderPrecision] = useState<'float16' | 'uint8' | null>(null);
   // The store routes menu actions through this Canvas-owned transaction without
   // making the renderer or its checked resource API part of store authority.
-  const manualDocumentGeometryRef = useRef<((operation: DocumentGeometryOperation) => void) | null>(null);
+  const manualDocumentGeometryRef = useRef<((operation: DocumentGeometryOperation, afterTransform?: (after: EditorDocument) => EditorDocument, historyLabel?: string) => unknown) | null>(null);
   const [canvasGeneration, setCanvasGeneration] = useState(0);
   const canvasGenerationRef = useRef(canvasGeneration);
   useEffect(() => {
@@ -2674,7 +2674,7 @@ export function CanvasView() {
         try { return paint(); } finally { compositor.setChannelTarget(target); }
       });
       setResourceBridge({
-        executeManualDocumentGeometry: (operation) => manualDocumentGeometryRef.current?.(operation),
+        executeManualDocumentGeometry: (operation, afterTransform, historyLabel) => manualDocumentGeometryRef.current?.(operation, afterTransform, historyLabel),
         createLayer: (layer, fill) => compositor.createLayerTexture(layer, fill),
         installLayerPixelsChecked: (layer, width, height, pixels) => compositor.installLayerPixelsChecked(layer, width, height, pixels),
         installLayerPixelsCheckedAsync: (layer, width, height, pixels, options) =>
@@ -6696,8 +6696,8 @@ export function CanvasView() {
       });
     })());
   }, [activeDocumentTabIdRef, renderPrecision, showToast, sourceDocumentEditIsActive]);
-  manualDocumentGeometryRef.current = (operation) => executeManualDocumentGeometry(
-    operation, undefined, operation.kind.startsWith('rotate-') || operation.kind.startsWith('flip-'),
+  manualDocumentGeometryRef.current = (operation, afterTransform, historyLabel) => executeManualDocumentGeometry(
+    operation, afterTransform, operation.kind.startsWith('rotate-') || operation.kind.startsWith('flip-'), historyLabel,
   );
 
   const resizeCanvasAction = useCallback(

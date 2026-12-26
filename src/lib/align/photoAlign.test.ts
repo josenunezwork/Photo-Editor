@@ -13,10 +13,7 @@ import { createSelectionFromMask } from '@/model/Selection';
 import { manualStageDisplaySize } from '@/ui/canvas/line-up-lazy/ManualPointsStage';
 import { buildLayerPhotographicMergeReview } from '@/ui/panels/layer-photographic-merge-lazy/layerPhotographicMergeReviewModel';
 
-import { fitManualAlignment } from './manualAlignment';
-import { computeSharedCropRect } from './sharedCrop';
-import { alignPhotoPair } from './subpixelHomography';
-import { warpRgbaHomography } from './warpRgba';
+import { alignPhotoPair, computeSharedCropRect, fitManualAlignment, warpRgbaHomography } from './photoAlign';
 
 /** Generates a rich textured synthetic scene with sharp multi-scale corners across the whole frame. */
 function makeTexturedScene(width: number, height: number, seed = 7): RgbaImage {
@@ -81,7 +78,7 @@ describe('src/lib/align photo alignment', () => {
   it('aligns rotated, scaled, tilted, and occluded pairs to under 0.1 px', () => {
     const ref = makeTexturedScene(320, 240, 11);
     const trueH = buildH(320, 240, 5, 0.85, 14, -9, 0.08);
-    const warped = warpRgbaHomography(ref, ref.width, ref.height, trueH, 'bicubic');
+    const warped = warpRgbaHomography(ref, ref.width, ref.height, trueH);
 
     // Add a large foreign object + tone shift to simulate a changed scene.
     const movingData = new Uint8ClampedArray(warped.data);
@@ -186,7 +183,7 @@ describe('src/lib/align photo alignment', () => {
   it('aligns contrast-inverted old-vs-new pairs via unsigned mod-pi outline fallback', () => {
     const ref = makeTexturedScene(320, 240, 23);
     const trueH = buildH(320, 240, 4, 0.92, 10, -7, 0.04);
-    const warped = warpRgbaHomography(ref, ref.width, ref.height, trueH, 'bicubic');
+    const warped = warpRgbaHomography(ref, ref.width, ref.height, trueH);
 
     // Flip light polarity (I -> 1 - I) across the moving photo.
     const invertedData = new Uint8ClampedArray(warped.data.length);

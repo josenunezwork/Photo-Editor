@@ -929,7 +929,6 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/ui/canvas/agent/layerFromAreaRefusal.ts',
   'src/ui/canvas/agent/partner/askPreparationWorkerClient.ts',
   'src/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy.ts',
-  'src/ui/canvas/overlay/CanvasSplitCompareSurface.tsx',
   'src/ui/canvas/overlay/ResultSplitCompare.tsx',
   'src/ui/canvas/overlay/resultSplitCompareCopy.ts',
   'src/ui/canvas/overlay/resultSplitGeometry.ts',

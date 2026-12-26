@@ -106,16 +106,15 @@ async function resolveMergeWorkerHost(
 }
 
 async function loadMergeFallbackKernel(kind: MultiLayerMergeKind): Promise<MergeKernel> {
-  const { alignPhotoStack, pickMiddleExposureIndex } = await import('@/lib/align/warpRgba');
+  const { alignPhotoStack, pickMiddleExposureIndex } = await import('@/lib/align/photoAlign');
   const alignFirst = (
     inputs: readonly { readonly width: number; readonly height: number; readonly data: Uint8ClampedArray }[],
   ) => {
     const refIdx = kind === 'exposure-fusion' ? pickMiddleExposureIndex(inputs) : 0;
-    const aligned = alignPhotoStack(inputs, { referenceIndex: refIdx, quality: 'bilinear' });
-    const notice = aligned.unalignedIndices.length > 0
-      ? (aligned.unalignedIndices.length === 1
-        ? 'One photo had too little in common to line up and was kept as placed.'
-        : `${aligned.unalignedIndices.length} photos had too little in common to line up and were kept as placed.`)
+    const aligned = alignPhotoStack(inputs, { referenceIndex: refIdx });
+    const n = aligned.unalignedIndices.length;
+    const notice = n > 0
+      ? `${n === 1 ? 'One photo' : countNoun(n, 'photo')} had too little in common to line up and ${n === 1 ? 'was' : 'were'} kept as placed.`
       : undefined;
     return { images: aligned.images, notice };
   };
@@ -137,7 +136,7 @@ async function loadMergeFallbackKernel(kind: MultiLayerMergeKind): Promise<Merge
     };
   }
   if (kind === 'take-people-away') {
-    const { removeMovingObjects } = await import('@/lib/pixelOps/removeMoving');
+    const { removeMovingObjects } = await import('@/lib/pixelOps/multiShotStacks');
     return (inputs) => {
       const { images, notice: alignNotice } = alignFirst(inputs);
       const rm = removeMovingObjects(images);
@@ -145,7 +144,7 @@ async function loadMergeFallbackKernel(kind: MultiLayerMergeKind): Promise<Merge
       return notices.length > 0 ? { ...rm.image, notice: notices.join(' ') } : rm.image;
     };
   }
-  const { stackDenoise } = await import('@/lib/pixelOps/stackDenoise');
+  const { stackDenoise } = await import('@/lib/pixelOps/multiShotStacks');
   return (inputs) => {
     const { images, notice } = alignFirst(inputs);
     const out = stackDenoise(images);

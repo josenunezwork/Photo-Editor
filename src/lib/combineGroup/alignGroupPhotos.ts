@@ -3,7 +3,7 @@
  * Pure math with no DOM or React dependencies so both the worker and unit tests call the exact same code.
  */
 
-import { solveLinearSystem } from '@/lib/align/linearSystem';
+import { solveLinearSystem } from '@/lib/linearSystem';
 
 /**
  * Backward similarity transform mapping a reference pixel `(x, y)` (centered at `refW/2, refH/2`) to a source pixel

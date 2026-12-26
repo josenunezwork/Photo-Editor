@@ -23,31 +23,20 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // Exposure Fusion, Focus Stack, Take People Away, and Less Noise, with shared alignment and worker host.
   'menu-rare-photographic-merge': [
     'src/lib/align/featureMatch.ts',
-    'src/lib/align/linearSystem.ts',
-    'src/lib/align/manualAlignment.ts',
-    'src/lib/align/sharedCrop.ts',
-    'src/lib/align/subpixelHomography.ts',
-    'src/lib/align/warpRgba.ts',
+    'src/lib/align/photoAlign.ts',
+    'src/lib/linearSystem.ts',
     'src/lib/pixelOps/exposureFusion.ts',
     'src/lib/pixelOps/filters2Wasm.ts',
     'src/lib/pixelOps/focusStack.ts',
     'src/lib/pixelOps/imagePyramid.ts',
-    'src/lib/pixelOps/removeMoving.ts',
-    'src/lib/pixelOps/stackDenoise.ts',
+    'src/lib/pixelOps/multiShotStacks.ts',
     'src/ui/canvas/pixelOps/multiLayerMergeWorkerFactory.ts',
     'src/ui/canvas/pixelOps/multiLayerMergeWorkerHost.ts',
   ],
-  // Layer ▸ Line Up Photos: its floating sheet, sliding canvas overlay, manual point picker, and worker client.
   'menu-rare-line-up-photos': [
-    'src/lib/align/alignPhotosProtocol.ts',
-    'src/lib/align/alignPhotosWorkerClient.ts',
-    'src/lib/align/alignPhotosWorkerFactory.ts',
     'src/lib/layer/lineUpDocumentPlan.ts',
-    'src/ui/canvas/line-up-lazy/LineUpCanvasOverlay.tsx',
     'src/ui/canvas/line-up-lazy/LineUpPhotosDialog.tsx',
     'src/ui/canvas/line-up-lazy/ManualPointsStage.tsx',
-    'src/ui/canvas/line-up-lazy/lineUpCommit.ts',
-    'src/ui/canvas/line-up-lazy/lineUpPhotosCopy.ts',
   ],
   // Image Size's Detail: its picture code, and the client that runs it in workers.
   'menu-rare-detail-upscale': [

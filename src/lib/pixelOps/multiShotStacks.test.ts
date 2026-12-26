@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { alignPhotoStack, warpRgbaHomography } from '@/lib/align/warpRgba';
+import { alignPhotoStack, warpRgbaHomography } from '@/lib/align/photoAlign';
 
 import { exposureFusionWeights, fuseExposures } from './exposureFusion';
 import { focusStack, focusStackWeights } from './focusStack';
 import { blendImagesByWeightMaps } from './imagePyramid';
-import { removeMovingObjects } from './removeMoving';
+import { removeMovingObjects, stackDenoise } from './multiShotStacks';
 import type { RgbaImage } from './rgbaImage';
-import { stackDenoise } from './stackDenoise';
 
 function makeStaticBase(w: number, h: number): RgbaImage {
   const data = new Uint8ClampedArray(w * h * 4);
@@ -150,9 +149,9 @@ describe('Take People Away and Less Noise kernels', () => {
       const s = Math.sin(rad);
       const cx = w * 0.5;
       const cy = h * 0.5;
-      return warpRgbaHomography(base, w, h, [c, -s, dx - c * cx + s * cy + cx, s, c, dy - s * cx - c * cy + cy, 0, 0, 1], 'bilinear');
+      return warpRgbaHomography(base, w, h, [c, -s, dx - c * cx + s * cy + cx, s, c, dy - s * cx - c * cy + cy, 0, 0, 1]);
     };
-    const aligned = alignPhotoStack([base, mkShift(1.6, 8, -5), mkShift(-1.4, -7, 6)], { referenceIndex: 0, quality: 'bilinear' });
+    const aligned = alignPhotoStack([base, mkShift(1.6, 8, -5), mkShift(-1.4, -7, 6)], { referenceIndex: 0 });
     expect(aligned.alignedCount).toBe(2);
     const res = removeMovingObjects(aligned.images);
     expect(res.contestedRegions).toEqual([]);

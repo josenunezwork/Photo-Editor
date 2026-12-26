@@ -111,8 +111,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'layer-naming-lazy/*': background('naming layers'),
   // Its two methods' code is `menu-rare-photographic-merge`. Merge Down, Merge Layers, Stamp and Flatten need none of this.
   'layer-photographic-merge-lazy/*': background('Exposure Fusion and Focus Stack'),
-  'worker-lazy/multiLayerMerge.worker.js': background('Exposure Fusion, Focus Stack, Take People Away, and Less Noise'),
-  'worker-lazy/alignPhotos.worker.js': background('Line Up Photos'),
+  'worker-lazy/multiLayerMerge.worker.js': background('Exposure Fusion, Focus Stack, Take People Away, Less Noise, and Line Up Photos'),
   'worker-lazy/detailUpscale.worker.js': background('Image Size Detail'),
   'clear-history-lazy/*': background('clearing History'),
   'history-return-lazy/*': background('returning to an earlier History state'),

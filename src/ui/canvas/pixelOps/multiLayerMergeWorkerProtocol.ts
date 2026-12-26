@@ -1,3 +1,4 @@
+import type { Homography } from '@/lib/homography';
 import type { MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 
 /**
@@ -33,13 +34,21 @@ export interface MultiLayerMergeJobIdentity {
   readonly revision: number;
 }
 
+export interface AlignedLayerOutcome {
+  readonly layerIndex: number;
+  readonly aligned: boolean;
+  readonly forwardH: Homography;
+  readonly isIdentity: boolean;
+}
+
 export interface MultiLayerMergeWorkerRequest {
-  readonly kind: MultiLayerMergeKind;
+  readonly kind: MultiLayerMergeKind | 'align' | 'realign';
   readonly identity: MultiLayerMergeJobIdentity;
   readonly width: number;
   readonly height: number;
-  /** When true, line up shots onto the reference frame before merging. */
   readonly align?: boolean;
+  readonly referenceIndex?: number;
+  readonly skipIndices?: readonly number[];
   /** `N` fresh isolated-layer RGBA readback buffers (`width * height * 4` bytes each), transferred. */
   readonly inputs: readonly ArrayBuffer[];
 }
@@ -49,6 +58,12 @@ export interface MultiLayerMergeWorkerProgress {
   readonly identity: MultiLayerMergeJobIdentity;
   readonly fraction: number;
   readonly step: string;
+}
+
+export interface MultiLayerMergeWorkerAlignSuccess {
+  readonly kind: 'aligned';
+  readonly identity: MultiLayerMergeJobIdentity;
+  readonly alignments: readonly AlignedLayerOutcome[];
 }
 
 export interface MultiLayerMergeWorkerSuccess {
@@ -77,5 +92,6 @@ export interface MultiLayerMergeWorkerFailure {
 
 export type MultiLayerMergeWorkerResponse =
   | MultiLayerMergeWorkerProgress
+  | MultiLayerMergeWorkerAlignSuccess
   | MultiLayerMergeWorkerSuccess
   | MultiLayerMergeWorkerFailure;

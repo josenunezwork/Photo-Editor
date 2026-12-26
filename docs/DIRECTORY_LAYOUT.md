@@ -83,6 +83,7 @@ src/
       products-lazy/ # products table, product list import, shot list, and renaming from product data
       project-methods-lazy/ # sample checks, saved looks and retries, result review, and Keep
   lib/               # shared domain helpers, file IO, math primitives, and persistence
+    align/           # multi-scale photo alignment, sub-pixel homography, shared crop, and manual point fit
     automation/      # UI-neutral automation contracts and execution boundaries
       agent/          # bounded agent contracts, path-held wire modules, and canvas port
         brief/        # agent brief records, drafting, compilation, inbox, and handoff
