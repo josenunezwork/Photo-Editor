@@ -141,7 +141,7 @@ describe('TOOL_SHORTCUTS', () => {
       ['w', false, 'wand'], ['w', true, 'magneticLasso'], ['c', false, 'crop'], ['b', false, 'brush'], ['n', false, 'pencil'],
       ['e', false, 'eraser'], ['g', false, 'gradient'], ['g', true, 'bucket'], ['s', false, 'clone'],
       ['j', false, 'heal'], ['j', true, 'heal'], ['o', false, 'dodgeBurn'], ['o', true, 'sponge'], ['u', true, 'blurSharpen'],
-      ['r', false, 'smudge'], ['i', false, 'picker'], ['z', false, 'zoom'], ['h', false, 'hand'],
+      ['r', false, 'smudge'], ['i', false, 'picker'], ['i', true, 'measure'], ['z', false, 'zoom'], ['h', false, 'hand'],
       ['t', false, 'text'], ['p', false, 'pen'], ['u', false, 'shape'],
     ] as const;
     for (const [key, shift, tool] of expected) {
