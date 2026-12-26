@@ -18,7 +18,7 @@ import { createSelectionFillWorker, runSelectionFillWorker } from '@/ui/canvas/p
 import { holdPhoto, type OtherPhoto } from '@/ui/dialogs/add-from-photo-lazy/otherPhoto';
 import type { CutThing, PixelBox } from '@/ui/dialogs/add-from-photo-lazy/otherPhoto.worker';
 
-import { darkBeside, shadowIn } from './thingShadow';
+import { darkBeside, FAINT, shadePlace, shadowIn, type Cells } from './thingShadow';
 
 const COPY = { behind: 'Filled Place', step: 'Take a thing off the photo', thing: 'Moved Thing' } as const;
 
@@ -30,6 +30,9 @@ const FADE = 0.15;
 const SEEN = 0.02;
 
 const LINEAR = Float32Array.from({ length: 256 }, (_, code) => srgbToLinear(code / 255));
+
+/** On a large photo each step of the work takes a while; between two of them the page gets its turn. */
+const pageGoesOn = () => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
 
 /** The open photo, held so that things can be found in it and cut out of it. */
 export interface PhotoHere {
@@ -110,7 +113,10 @@ function thingWithShadow({ h, w, x: left, y: top }: PixelBox, whole: Document, c
     const inside = Math.min(cutOff.left ? x : Infinity, cutOff.right ? w - 1 - x : Infinity, cutOff.top ? y : Infinity, cutOff.foot ? h - 1 - y : Infinity);
     const alpha = over + (shadow?.[i] ?? 0) * Math.min(1, inside / fade) * (1 - over);
     if (alpha <= 0) continue;
-    for (let c = 0; over > 0 && c < 3; c += 1) out[i * 4 + c] = Math.round(255 * linearToSrgb((LINEAR[cut.data[own[i]! * 4 + c]!]! * over) / alpha));
+    for (let c = 0; over > 0 && c < 3; c += 1) {
+      const color = cut.data[own[i]! * 4 + c]!;
+      out[i * 4 + c] = alpha === over ? color : Math.round(255 * linearToSrgb((LINEAR[color]! * over) / alpha));
+    }
     out[i * 4 + 3] = Math.round(alpha * 255);
   }
   return out;
@@ -123,45 +129,53 @@ function thingWithShadow({ h, w, x: left, y: top }: PixelBox, whole: Document, c
 export async function liftThing({ at, below, document, parentId, photo, renderer }: PhotoHere, mark: Float32Array, signal: AbortSignal): Promise<boolean> {
   const cut = await photo.cut(mark);
   if (!cut || signal.aborted) return false;
+  await pageGoesOn();
   const { height, width } = document, beside = darkBeside(photo, cut, width), rim = Math.max(2, Math.round(Math.max(width, height) * RIM));
   const zoom = beside?.zoom ?? 1, found = beside && boxOf(beside.width, beside.height, (i) => beside.mask[i]! > 0);
   const left = Math.min(cut.at.x, found ? Math.floor(found.x * zoom) : Infinity), top = Math.min(cut.at.y, found ? Math.floor(found.y * zoom) : Infinity);
   const right = Math.max(cut.at.x + cut.width, found ? Math.ceil((found.x + found.w) * zoom) : 0), foot = Math.max(cut.at.y + cut.height, found ? Math.ceil((found.y + found.h) * zoom) : 0);
-  const place = widened({ x: left, y: top, w: right - left, h: foot - top }, Math.max(rim * 3, beside?.faint ?? 0), document), { h, w } = place;
+  const place = widened({ x: left, y: top, w: right - left, h: foot - top }, Math.max(rim * 3, Math.ceil(FAINT * zoom)), document), { h, w } = place;
 
-  const thing = new Uint8Array(w * h), dark = beside && new Uint8Array(w * h);
-  for (let y = 0; y < cut.height; y += 1) for (let x = 0; x < cut.width; x += 1) {
-    if (cut.mask[y * cut.width + x]! > SEEN) thing[(y + cut.at.y - place.y) * w + x + cut.at.x - place.x] = 1;
+  const cells: Cells = { columns: Math.max(1, Math.round(w / zoom)), rows: Math.max(1, Math.round(h / zoom)), w, h }, { columns, rows } = cells;
+  const thing = new Uint8Array(w * h), covered = new Uint8Array(columns * rows);
+  for (let y = 0; y < cut.height; y += 1) for (let x = 0; x < cut.width; x += 1) if (cut.mask[y * cut.width + x]! > SEEN) {
+    const px = x + cut.at.x - place.x, py = y + cut.at.y - place.y;
+    thing[py * w + px] = 1;
+    covered[Math.floor((py * rows) / h) * columns + Math.floor((px * columns) / w)] = 1;
   }
-  if (beside && dark) for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
-    const small = Math.min(beside.height - 1, Math.floor((y + place.y) / zoom)) * beside.width + Math.min(beside.width - 1, Math.floor((x + place.x) / zoom));
-    dark[y * w + x] = beside.mask[small]!;
-  }
+  const dark = beside && covered.map((_, i) => {
+    const column = i % columns, x = Math.floor((place.x + ((column + 0.5) * w) / columns) / zoom), y = Math.floor((place.y + (((i - column) / columns + 0.5) * h) / rows) / zoom);
+    return beside.mask[Math.min(beside.height - 1, y) * beside.width + Math.min(beside.width - 1, x)]!;
+  });
   const round = widened(place, selectionFillMargin('texture', w, h), document), here = { ...place, x: place.x - round.x, y: place.y - round.y };
   const pixels = await renderer.readCompositeRegionPixelsSrgbAsync(below, round, signal);
   shopReadyPort()?.markDirty();
   if (!pixels) return false;
+  await pageGoesOn();
+  const own = ensureFeatheredAreaMask(Float32Array.from(dilate(thing, w, h, rim * 2)), w, h, { featherRadiusPx: rim });
   /** The ground without the thing and without `shade`, clear where nothing was drawn. */
   const groundWithout = async (shade: Uint8Array | null) => {
-    const softly = (mask: Uint8Array, featherRadiusPx: number) => ensureFeatheredAreaMask(Float32Array.from(mask), w, h, { featherRadiusPx });
-    const soft = softly(dilate(thing, w, h, rim * 2), rim), hole = new Float32Array(round.w * round.h);
-    if (shade) softly(shade, beside?.faint ?? 0).forEach((share, i) => { soft[i] = Math.max(soft[i]!, share); });
-    for (let y = 0; y < h; y += 1) hole.set(soft.subarray(y * w, (y + 1) * w), (y + here.y) * round.w + here.x);
+    const around = shade && shadePlace(shade, cells), taken = around ? own.map((share, i) => Math.max(share, around[i]!)) : own, hole = new Float32Array(round.w * round.h);
+    for (let y = 0; y < h; y += 1) hole.set(taken.subarray(y * w, (y + 1) * w), (y + here.y) * round.w + here.x);
+    await pageGoesOn();
     const drawn = await groundBehind(pixels, hole, here, signal);
-    if (drawn) for (let i = 0; i < soft.length; i += 1) if (!soft[i]) drawn[i * 4 + 3] = 0;
+    await pageGoesOn();
+    if (drawn) for (let i = 0; i < taken.length; i += 1) if (!taken[i]) drawn[i * 4 + 3] = 0;
     return drawn;
   };
   // The ground is drawn twice: without all that is dark there, which tells what of it is shadow, and then without only that.
-  const bare = dark && await groundWithout(dark), shadow = bare && dark && beside && shadowIn(dark, thing, partOf(pixels, here), bare, w, h, rim * 2, beside.faint);
+  const bare = dark && await groundWithout(dark), shadow = bare && dark && shadowIn(dark, covered, partOf(pixels, here), bare, cells);
   const ground = shadow?.all ? bare : await groundWithout(shadow && shadow.mask);
-  if (!ground || signal.aborted || useEditorStore.getState().document !== document) return false;
+  if (!ground) return false;
+  await pageGoesOn();
+  const moved = thingWithShadow(place, document, cut, shadow?.strength);
+  await pageGoesOn();
+  if (signal.aborted || useEditorStore.getState().document !== document) return false;
 
   /** The handles of a layer lie close round what is seen of it. */
   const layer = (name: string, data: Uint8Array): DrawnLayer => {
     const seen = boxOf(w, h, (i) => data[i * 4 + 3]! > 255 * SEEN) ?? { x: 0, y: 0, w, h };
     return { layer: createRasterLayer({ ...photo.origin, name, parentId, width: seen.w, height: seen.h, offset: { x: place.x + seen.x, y: place.y + seen.y } }), data: partOf({ data, width: w }, seen) };
   };
-  return useEditorStore.getState().addDrawnLayers(document, COPY.step, [
-    layer(COPY.behind, ground), layer(COPY.thing, thingWithShadow(place, document, cut, shadow?.strength)),
-  ], at);
+  return useEditorStore.getState().addDrawnLayers(document, COPY.step, [layer(COPY.behind, ground), layer(COPY.thing, moved)], at);
 }
