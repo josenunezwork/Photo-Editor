@@ -135,10 +135,10 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/codec-worker-export': 104 * KB,
   'worker-lazy/codec-worker-recovery': 55 * KB,
   'worker-lazy/combineGroupPhotos.worker': 19 * KB,
+  'worker-lazy/detailUpscale.worker': 8 * KB,
   // 2026-12-25: raised from 21 kB; telling scan dust from stars, lamps and freckles, and following hairs, adds 3.4 kB.
   'worker-lazy/findSpecks.worker': 25 * KB,
   'worker-lazy/livewire.worker': 6 * KB,
-  'worker-lazy/detailUpscale.worker': 16 * KB,
   'worker-lazy/maskSelection.worker': 8 * KB,
   'worker-lazy/multiLayerMerge.worker': 9 * KB,
   // 2026-12-25: dedicated worker for light-repair, local-contrast, noise and surface-blur filters (~17.57 kB esbuild gzip-9).
