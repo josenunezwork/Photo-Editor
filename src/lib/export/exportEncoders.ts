@@ -4,6 +4,7 @@ import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { EXPORT_DELIVERY_COPY } from './exportDeliveryCopy';
 import type { NormalizedExportMetadata } from './metadata';
 import { exportOutputDimensions, resolveExportOptions } from './exportOptions';
+import type { EncodePdfOptions } from './pdf';
 import { MAX_WEBP_DIMENSION, normalizeImageDpi } from './resolution';
 import {
   blobMatchesExportFormat,
@@ -118,6 +119,12 @@ async function encodeTiffExport(
     },
     resolution,
   });
+}
+
+/** What a PDF says of itself. Its information dictionary has no field for the AI mark: with one, the same facts also stand in an XMP packet. */
+async function pdfExportOptions(metadata: NormalizedExportMetadata | null, resolution: number | undefined): Promise<EncodePdfOptions> {
+  const xmp = metadata?.aiMade ? new TextEncoder().encode((await import('./metadata')).exportMetadataXmp(metadata)) : null;
+  return { colorProfile: await exportColorProfile(), metadata, resolution, xmp };
 }
 
 /**
@@ -259,7 +266,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
       height: pixels.height,
       kind: 'jpeg',
       width: pixels.width,
-    }, { colorProfile: await exportColorProfile(), metadata, resolution: options.resolution });
+    }, await pdfExportOptions(metadata, options.resolution));
     return new Blob([bytes as BlobPart], { type: mimeType });
   }
 
@@ -284,7 +291,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
         height: pixels.height,
         width: pixels.width,
       },
-    }, { colorProfile: await exportColorProfile(), metadata, resolution: options.resolution });
+    }, await pdfExportOptions(metadata, options.resolution));
     return new Blob([bytes as BlobPart], { type: mimeType });
   }
 

@@ -6,7 +6,7 @@
  * Voronoi cells, as the older kernel does, would take seconds for this many. Pure, seeded, alpha kept.
  */
 
-import { boxBlurSeparable } from './dehaze';
+import { boxBlurSeparable } from './scalarFieldFilter';
 import { mulberry32 } from './lowPoly';
 import { REC709, type RgbaImage } from './rgbaImage';
 

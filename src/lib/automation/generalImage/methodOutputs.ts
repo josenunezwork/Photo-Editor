@@ -2,6 +2,7 @@ import { unzipSync, zipSync, zlibSync } from 'fflate';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { createGimpshopArchive } from '@/lib/project/gimpshop';
+import { PROJECT_FILE_EXTENSION } from '@/lib/project/projectFileKinds';
 import { encodeRgba8Png, type Rgba8Pixels } from '@/lib/export/pngWriter';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { LocalMethodCandidate, LocalMethodReceipt } from './methodLocalRunner';
@@ -103,6 +104,6 @@ export async function encodeLocalMethodOutputs(candidate: LocalMethodCandidate, 
   const entries: Record<string, Uint8Array | [Uint8Array, { level: 0 }]> = {};
   for (const [name, bytes] of Object.entries(files)) entries[name] = name.endsWith('.png') ? [bytes, { level: 0 }] : bytes;
   const project = zipSync(entries, { level: 6, mtime: new Date(1980, 0, 1) });
-  return Promise.all([{ name: 'result.png', bytes: png }, { name: 'result.gimpshop', bytes: project }]
+  return Promise.all([{ name: 'result.png', bytes: png }, { name: `result${PROJECT_FILE_EXTENSION}`, bytes: project }]
     .map(async output => ({ ...output, sha256: await sha256Bytes(output.bytes) })));
 }

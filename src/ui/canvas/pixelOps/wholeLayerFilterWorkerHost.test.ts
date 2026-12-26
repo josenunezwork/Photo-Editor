@@ -4,6 +4,7 @@ import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 import { WHOLE_LAYER_WORKER_IDLE_MS, WholeLayerFilterWorkerHost } from './wholeLayerFilterWorkerHost';
 import type {
   WholeLayerFilterJobIdentity,
+  WholeLayerFilterWorkerKind,
   WholeLayerFilterWorkerResponse,
 } from './wholeLayerFilterWorkerProtocol';
 
@@ -583,17 +584,45 @@ describe('WholeLayerFilterWorkerHost.measureNoise', () => {
     return { answer, host, identity, worker: created()[0]! };
   };
 
-  it('returns the worker\'s measurement and is ready for the next job', async () => {
-    const { answer, host, identity, worker } = start();
-    expect(worker.posted[0]!.message).toMatchObject({ kind: 'measure-noise', width: 2, height: 2 });
-    expect(worker.posted[0]!.transfer).toHaveLength(1);
+  it('returns the worker\'s measurement, reuses it for a photo filter, and switches cleanly to the other worker', async () => {
+    FakeWorker.instances = [];
+    const kinds: (WholeLayerFilterWorkerKind | undefined)[] = [];
+    const host = new WholeLayerFilterWorkerHost((kind) => {
+      kinds.push(kind);
+      return new FakeWorker() as unknown as Worker;
+    });
+    const identity = host.nextIdentity('d', 'l', 1);
+    const answer = host.measureNoise({ height: 2, identity, pixels: new Uint8ClampedArray(16), width: 2 });
+    const photoWorker = FakeWorker.instances[0]!;
+    expect(kinds).toEqual(['photo']);
+    expect(photoWorker.posted[0]!.message).toMatchObject({ kind: 'measure-noise', width: 2, height: 2 });
+    expect(photoWorker.posted[0]!.transfer).toHaveLength(1);
     expect(host.busy).toBe(true);
-    worker.deliver({ kind: 'noise-ok', identity, noise: '1,2', pixels: new ArrayBuffer(16) });
+    photoWorker.deliver({ kind: 'noise-ok', identity, noise: '1,2', pixels: new ArrayBuffer(16) });
     await expect(answer).resolves.toBe('1,2');
     expect(host.busy).toBe(false);
-    expect(worker.listenerCount()).toBe(0);
-    void host.run(makeInput(host.nextIdentity('d', 'l', 1)));
-    expect(worker.posted).toHaveLength(2);
+    expect(photoWorker.listenerCount()).toBe(0);
+
+    // Same worker kind (`photo`) reuses the warm worker without respawning.
+    const photoId = host.nextIdentity('d', 'l', 2);
+    const photoJob = host.run({
+      ...makeInput(photoId),
+      method: 'dehazeImage',
+      params: { patchRadius: 7, omega: 0.5, smoothRadius: 24 },
+    });
+    expect(photoWorker.posted).toHaveLength(2);
+    expect(FakeWorker.instances).toHaveLength(1);
+    photoWorker.deliver(okReply(photoId));
+    await expect(photoJob).resolves.toMatchObject({ kind: 'ok' });
+
+    // Switching to a stylize method (`whole`) retires the idle photo worker and starts the whole worker.
+    const wholeId = host.nextIdentity('d', 'l', 3);
+    const wholeJob = host.run(makeInput(wholeId));
+    expect(photoWorker.terminated).toBe(1);
+    expect(kinds).toEqual(['photo', 'whole']);
+    expect(FakeWorker.instances).toHaveLength(2);
+    FakeWorker.instances[1]!.deliver(okReply(wholeId));
+    await expect(wholeJob).resolves.toMatchObject({ kind: 'ok' });
     host.dispose();
   });
 

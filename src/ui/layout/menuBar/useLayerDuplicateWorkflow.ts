@@ -265,8 +265,9 @@ export function useLayerDuplicateWorkflow() {
       const active = globalThis.document.activeElement;
       const claimed = active instanceof HTMLElement && active.isConnected
         && active !== globalThis.document.body && active !== globalThis.document.documentElement;
-      const opener = owner.view.outcome?.kind === 'published'
-        ? globalThis.document.getElementById('canvas-workspace') : owner.opener?.deref();
+      const remembered = owner.opener?.deref();
+      const opener = owner.view.outcome?.kind === 'published' || !remembered?.isConnected
+        ? globalThis.document.getElementById('canvas-workspace') : remembered;
       if (claimed || !opener?.isConnected || opener.getClientRects().length === 0 || opener.matches(':disabled')
         || opener.closest('[hidden], [inert], [aria-hidden="true"]')) return;
       opener.focus({ preventScroll: true });

@@ -11,7 +11,7 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
     ['new', 'new-from-photos', 'open', 'open-recent', 'Open Recent', 'open-folder', 'Samples'],
     ['place-as-layer', 'replace-contents'],
     ['save-project', 'save-all', 'save-project-file', 'save-project-as', 'revert-to-saved'],
-    ['export-as', 'quick-export', 'quick-export-png', 'Export Layered File', 'share'],
+    ['export-as', 'quick-export', 'quick-export-png', 'Export Layered File', 'print', 'share'],
     ['prepare-image-sizes', 'make-marketplace-ready-images', 'brand-kits'],
     ['document-info', 'show-in-finder', 'duplicate-document', 'review-recovery-checkpoints', 'close-document', 'close-all'],
   ],
@@ -64,7 +64,7 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
   Help: [['whats-new', 'keyboard-shortcuts']],
 };
 
-/** Rows macOS keeps in the app's own menu, as Settings… and About GIMPshop. */
+/** Rows macOS keeps in the app's own menu, as Settings… and About. */
 export const SYSTEM_MENU_OMITS: ReadonlySet<string> = new Set(['editor.edit.preferences', 'editor.help.about-gimpshop-web']);
 
 /** Commands only a person has carry no word of whether they ask something first; these do, so their row ends in "…". */
