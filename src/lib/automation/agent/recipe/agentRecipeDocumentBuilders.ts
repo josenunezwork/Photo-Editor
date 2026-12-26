@@ -7,7 +7,7 @@ import { addAdjustments, rebaseAdjustmentAreas, remapAdjustmentAreas, unitRectMa
 import { bumpRevision, replaceLayers, type Document } from '@/model/Document';
 import { createRasterLayer, createTextContent, findLayerById, type Layer, type TextContent } from '@/model/Layer';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
-import { AGENT_DOCUMENT_GRAPH_MAX_EDGE, AGENT_DOCUMENT_GRAPH_MAX_OFFSET, AGENT_DOCUMENT_GRAPH_MAX_ROTATION_DEGREES } from '@/lib/automation/agent/agentDocumentGraph';
+import { AGENT_DOCUMENT_GRAPH_MAX_EDGE, AGENT_DOCUMENT_GRAPH_MAX_OFFSET, AGENT_DOCUMENT_GRAPH_MAX_ROTATION_DEGREES } from '@/lib/automation/agent/agentDocumentGraphLimits';
 import { reorientLayerMask } from '@/lib/document/documentReorientation';
 import { translateLayerQuad } from '@/lib/layer/layerQuad';
 
