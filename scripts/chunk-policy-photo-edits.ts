@@ -130,15 +130,14 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
   ],
-  // Layer ▸ Turn into Shapes…: its window, the tracer, what builds the layers, and the host of its worker.
+  // Layer ▸ Turn into Shapes…: its window, what builds the layers, and the host of its worker, which does the drawing.
   'menu-rare-turn-into-shapes': [
-    'src/lib/vector/traceColor.ts',
-    'src/lib/vector/traceGeometry.ts',
-    'src/lib/vector/traceLayerPlan.ts',
-    'src/lib/vector/tracePicture.ts',
+    'src/lib/vector/shapesTracer.ts',
     'src/lib/vector/traceTypes.ts',
-    'src/lib/vector/traceWorkerClient.ts',
-    'src/ui/dialogs/TurnIntoShapesDialog.tsx',
+    'src/ui/dialogs/turn-into-shapes-lazy/TurnIntoShapesDialog.tsx',
+    'src/ui/dialogs/turn-into-shapes-lazy/keepShapes.ts',
+    'src/ui/dialogs/turn-into-shapes-lazy/pictureToTrace.ts',
+    'src/ui/dialogs/turn-into-shapes-lazy/turnIntoShapesCopy.ts',
   ],
   // Adjust ▸ Looks ▸ Make a Look from Photos: its window, the reading of a Look, and the host of its worker.
   'menu-rare-look-from-photos': [

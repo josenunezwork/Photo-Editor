@@ -6,6 +6,18 @@ import {
 } from '@/lib/color/color';
 
 import {
+  areDrawn,
+  flatColors,
+  linearRgbToOklab,
+  logoPalette,
+  nearestPrintColor,
+  oklabToLinearRgb,
+  printPalette,
+  type LinearRgbColor,
+  type PaletteColor,
+  type PaletteSamples,
+} from './tracePalette';
+import {
   TRACE_MAX_COLORS,
   TRACE_MIN_COLORS,
   TraceCancelledError,
@@ -35,44 +47,7 @@ export function linearToSrgbByte(linear: number): number {
   return Math.round(linearToSrgbChannel(linear) * 255);
 }
 
-export interface OklabColor {
-  readonly L: number;
-  readonly a: number;
-  readonly b: number;
-}
-
-export interface LinearRgbColor {
-  readonly r: number;
-  readonly g: number;
-  readonly b: number;
-}
-
-// Ottosson's OKLab matrices stay inline so `traceShapes.worker` does not pull `codec-worker-pack`
-// via `src/lib/marketplace/color.ts`.
-export function linearRgbToOklab(r: number, g: number, b: number): OklabColor {
-  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
-  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
-  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-  return {
-    L: 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
-    a: 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
-    b: 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
-  };
-}
-
-export function oklabToLinearRgb(L: number, a: number, b: number): LinearRgbColor {
-  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
-  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
-  const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
-  const l = l_ * l_ * l_;
-  const m = m_ * m_ * m_;
-  const s = s_ * s_ * s_;
-  return {
-    r: +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
-    g: -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
-    b: -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
-  };
-}
+export type OklabColor = Readonly<PaletteColor>;
 
 export function oklabToHex(L: number, a: number, b: number): string {
   const rgb = oklabToLinearRgb(L, a, b);
@@ -436,6 +411,11 @@ function collectOpaqueRimIndices(alpha: Float32Array, width: number, height: num
   return { rim, opaqueCount };
 }
 
+/** Whether the opaque part is one solid block, as a sheet or a card is, and not lettering: that has far more edge for its area. */
+function isSheet({ opaqueCount, rim }: ReturnType<typeof collectOpaqueRimIndices>): boolean {
+  return rim.length > 0 && rim.length ** 2 < 60 * opaqueCount;
+}
+
 /**
  * Estimates a smooth local paper illumination surface and extracts a continuous soft ink density
  * field, so a signature photographed on slanted, unevenly lit paper traces just as cleanly as a
@@ -462,10 +442,9 @@ export function computeLocalInkField(
   let opaqueSheetOnTransparency = false;
   let rimIndices: number[] | null = null;
   if (hasTransparency) {
-    const { rim, opaqueCount: opaqueTotal } = collectOpaqueRimIndices(alpha, width, height);
+    const block = collectOpaqueRimIndices(alpha, width, height), { rim } = block;
     rimIndices = rim;
-    const interiorFrac = opaqueTotal > 0 ? (opaqueTotal - rim.length) / opaqueTotal : 0;
-    if (rim.length > 0 && interiorFrac >= 0.40) {
+    if (isSheet(block)) {
       const rL = rim.map((idx) => L[idx]!).sort((u, v) => u - v);
       const rA = rim.map((idx) => a[idx]!).sort((u, v) => u - v);
       const rB = rim.map((idx) => b[idx]!).sort((u, v) => u - v);
@@ -642,6 +621,38 @@ export function computeLocalInkField(
   return { density, inkHex, paperHex, lightOnDark };
 }
 
+interface OklabPlanes { readonly L: Float32Array; readonly a: Float32Array; readonly b: Float32Array }
+
+/** How flat the place of each pixel is, 0 to 1. The soft edge between two colors is not. */
+function flatPlaces({ L, a, b }: OklabPlanes, width: number, height: number, signal?: TraceCancelSignal): Float32Array {
+  const flat = new Float32Array(width * height).fill(1);
+  for (let y = 1; y < height - 1; y += 1) {
+    if ((y & 63) === 0 && signal?.aborted) throw new TraceCancelledError();
+    for (let x = 1; x < width - 1; x += 1) {
+      const i = y * width + x;
+      const across = oklabDistSq(L[i + 1]!, a[i + 1]!, b[i + 1]!, L[i - 1]!, a[i - 1]!, b[i - 1]!);
+      const down = oklabDistSq(L[i + width]!, a[i + width]!, b[i + width]!, L[i - width]!, a[i - width]!, b[i - width]!);
+      flat[i] = 1 / (1 + (across + down) / 0.0025);
+    }
+  }
+  return flat;
+}
+
+function opaqueSamples({ L, a, b }: OklabPlanes, alpha: Float32Array, flat: Float32Array): PaletteSamples {
+  const at = Array.from(alpha.keys()).filter((i) => alpha[i]! >= 0.5);
+  return { L: at.map((i) => L[i]!), a: at.map((i) => a[i]!), b: at.map((i) => b[i]!), weight: at.map((i) => flat[i]!) };
+}
+
+/** Whether there is only ink and paper: the ink of one color, and nothing half as dark besides its edges. */
+function isInkOnPaper(density: Float32Array, { a, b }: OklabPlanes, alpha: Float32Array, width: number, height: number): boolean {
+  const none = new Float32Array(density.length), even = { L: density.map((ink) => 1 - 0.6 * ink), a: none, b: none };
+  const [paper, ...inks] = flatColors(opaqueSamples(even, alpha, flatPlaces(even, width, height)));
+  if (!paper || inks.length !== 1 || !areDrawn([paper, ...inks])) return false;
+  const ink = Array.from(density.keys()).filter((i) => density[i]! >= 0.7);
+  const middle = (of: Float32Array) => ink.reduce((sum, i) => sum + of[i]!, 0) / ink.length, meanA = middle(a), meanB = middle(b);
+  return ink.reduce((sum, i) => sum + Math.hypot(a[i]! - meanA, b[i]! - meanB), 0) / ink.length < 0.05;
+}
+
 /**
  * Inspects a picture (on a fast small copy) to pick the best starting point (Logo, Line drawing
  * or signature, or Photo as a print), initial color count, and whether the background is one color.
@@ -683,7 +694,8 @@ export function analyzePicture(
 
   let uniformBackground = false;
   let backgroundColor: string | null = null;
-  let isPaperLighting = false;
+  /** The color of what may be a sheet of paper in uneven light. */
+  let unevenPaper: string | null = null;
   let bgL = 1;
   let bgA = 0;
   let bgB = 0;
@@ -694,8 +706,8 @@ export function analyzePicture(
     // Inspect the opaque perimeter: if a solid neutral card (like a white sheet with transparent
     // margins) surrounds the artwork, recognize it as a removable one-color background; otherwise
     // transparent pixels are already left out without eating a colored logo's outer shape.
-    const { rim, opaqueCount: opaqueTotal } = collectOpaqueRimIndices(img.alpha, w, h);
-    if (rim.length > 0 && opaqueTotal > 0 && (opaqueTotal - rim.length) / opaqueTotal >= 0.35) {
+    const block = collectOpaqueRimIndices(img.alpha, w, h), { rim } = block;
+    if (isSheet(block)) {
       const bins = new Map<string, { count: number; sL: number; sA: number; sB: number }>();
       for (const idx of rim) {
         const key = `${Math.round(den.L[idx]! * 20)},${Math.round(den.a[idx]! * 24)},${Math.round(den.b[idx]! * 24)}`;
@@ -780,18 +792,13 @@ export function analyzePicture(
     // and wooden tables aren't misread as flat one-color backgrounds), and measure border smoothness
     // along the perimeter to recognize slanted paper sheets for line drawings.
     let closeSolid = 0;
-    let closePaper = 0;
     let lowChromaBorder = 0;
     for (const idx of opaqueBorder) {
       const d = Math.sqrt(oklabDistSq(den.L[idx]!, den.a[idx]!, den.b[idx]!, bgL, bgA, bgB));
       if (d <= 0.055) closeSolid += 1;
-      const dMedL = Math.abs(den.L[idx]! - medL);
-      const dMedChroma = Math.hypot(den.a[idx]! - medA, den.b[idx]! - medB);
-      if (dMedL <= 0.28 && dMedChroma <= 0.06) closePaper += 1;
       if (Math.hypot(den.a[idx]!, den.b[idx]!) <= 0.08 && den.L[idx]! >= 0.42) lowChromaBorder += 1;
     }
     const solidFrac = closeSolid / opaqueBorder.length;
-    const paperFrac = closePaper / opaqueBorder.length;
 
     // Check smooth pixel-to-pixel gradient along the border (a photo of a paper page has tiny step changes).
     let smoothSteps = 0;
@@ -818,190 +825,59 @@ export function analyzePicture(
     if (solidFrac >= 0.78) {
       uniformBackground = true;
       backgroundColor = oklabToHex(bgL, bgA, bgB);
-    } else if (
-      paperFrac >= 0.80
-      && lowChromaBorder / opaqueBorder.length >= 0.85
-      && borderSmoothness >= 0.88
-    ) {
-      uniformBackground = true;
-      isPaperLighting = true;
-      backgroundColor = oklabToHex(medL, medA, medB);
+    } else if (lowChromaBorder / opaqueBorder.length >= 0.85 && borderSmoothness >= 0.88) {
+      unevenPaper = oklabToHex(medL, medA, medB);
     }
   }
 
-  // 2. Inspect gradient distribution and color compactness across ALL opaque pixels (not just
-  // low-gradient pixels, so a photo with a big smooth sky or white studio backdrop never looks
-  // like a flat graphic!). Real logos have bimodal gradients (flat interiors + sharp jumps) and
-  // few tight modes; photographs have abundant smooth 3D shading gradients (`midGrad`).
-  const interiorPixels: number[] = [];
-  let opaqueTotal = 0;
-  let midGradCount = 0;
-  let sharpGradCount = 0;
-  for (let y = 1; y < h - 1; y += 1) {
-    const row = y * w;
-    for (let x = 1; x < w - 1; x += 1) {
-      const idx = row + x;
-      if (img.alpha[idx]! < 0.5) continue;
-      opaqueTotal += 1;
-      const gx = oklabDistSq(den.L[idx + 1]!, den.a[idx + 1]!, den.b[idx + 1]!, den.L[idx - 1]!, den.a[idx - 1]!, den.b[idx - 1]!);
-      const gy = oklabDistSq(den.L[idx + w]!, den.a[idx + w]!, den.b[idx + w]!, den.L[idx - w]!, den.a[idx - w]!, den.b[idx - w]!);
-      const g = gx + gy;
-      if (g < 0.0032) {
-        interiorPixels.push(idx);
-      }
-      if (g >= 0.00025 && g < 0.015) {
-        midGradCount += 1;
-      } else if (g >= 0.015) {
-        sharpGradCount += 1;
-      }
-    }
-  }
+  // 2. Drawn with a few flat colors, or a photo?
+  const smooth = denoiseOklab(img.L, img.a, img.b, img.alpha, w, h, 0.045, 2);
+  const flat = flatColors(opaqueSamples(smooth, img.alpha, flatPlaces(smooth, w, h)));
+  const drawn = areDrawn(flat);
+  const fromGround = flat.map((color) => Math.sqrt(oklabDistSq(color.L, color.a, color.b, bgL, bgA, bgB)));
+  const ground = backgroundColor ? fromGround.findIndex((away) => away < 0.1 && away === Math.min(...fromGround)) : -1;
+  const front = flat.filter((_, i) => i !== ground);
 
-  interface Mode { L: number; a: number; b: number; count: number }
-  const collectModes = (indices: readonly number[], radius: number, cap: number): { modes: Mode[]; total: number } => {
-    const out: Mode[] = [];
-    const rSq = radius * radius;
-    const stride = Math.max(1, Math.floor(indices.length / 6000));
-    let sampled = 0;
-    for (let k = 0; k < indices.length; k += stride) {
-      const idx = indices[k]!;
-      const pL = den.L[idx]!;
-      const pA = den.a[idx]!;
-      const pB = den.b[idx]!;
-      sampled += 1;
-      let matched = false;
-      for (const mode of out) {
-        if (oklabDistSq(pL, pA, pB, mode.L, mode.a, mode.b) <= rSq) {
-          const next = mode.count + 1;
-          mode.L += (pL - mode.L) / next;
-          mode.a += (pA - mode.a) / next;
-          mode.b += (pB - mode.b) / next;
-          mode.count = next;
-          matched = true;
-          break;
-        }
-      }
-      if (!matched && out.length < cap) {
-        out.push({ L: pL, a: pA, b: pB, count: 1 });
-      }
-    }
-    out.sort((u, v) => v.count - u.count);
-    return { modes: out, total: Math.max(1, sampled) };
-  };
-
-  // Sample all opaque pixels (not filtered by gradient) for photo vs flat-graphic discrimination.
-  const allOpaque: number[] = [];
-  for (let i = 0; i < n; i += 1) {
-    if (img.alpha[i]! >= 0.5) allOpaque.push(i);
-  }
-  const interiorBroad = collectModes(interiorPixels, 0.068, 64);
-  const allTight = collectModes(allOpaque, 0.032, 120);
-
-  const significantModes = interiorBroad.modes.filter((m) => m.count >= Math.max(4, interiorBroad.total * 0.0035));
-  const top8AllTightCoverage = allTight.modes.slice(0, 8).reduce((sum, m) => sum + m.count, 0) / allTight.total;
-  const significantAllTightCount = allTight.modes.filter((m) => m.count >= Math.max(4, allTight.total * 0.005)).length;
-  const midGradFrac = midGradCount / Math.max(1, opaqueTotal);
-  const edgeSharpness = sharpGradCount / Math.max(1, midGradCount + sharpGradCount);
-
-  // 3. Check if the picture is a line drawing / signature (single ink color + thin strokes or paper).
+  // 3. One ink in thin strokes is a line drawing, also on paper in uneven light.
   let isLineArt = false;
-  if ((uniformBackground || borderIsTransparent) && midGradFrac < 0.22) {
-    const inkField = computeLocalInkField(img, 65, 30);
-    let inkPixels = 0;
-    let boundaryInk = 0;
-    let interiorInk = 0;
-    const inkHues: OklabColor[] = [];
+  if (unevenPaper || (drawn ? front.length === 1 : uniformBackground)) {
+    const { density } = computeLocalInkField(img, 65, 30);
+    let ink = 0;
+    let inside = 0;
     for (let y = 1; y < h - 1; y += 1) {
-      const row = y * w;
       for (let x = 1; x < w - 1; x += 1) {
-        const idx = row + x;
-        if (inkField.density[idx]! >= 0.45) {
-          inkPixels += 1;
-          const allNeighborsInk =
-            inkField.density[idx - 1]! >= 0.45
-            && inkField.density[idx + 1]! >= 0.45
-            && inkField.density[idx - w]! >= 0.45
-            && inkField.density[idx + w]! >= 0.45;
-          if (allNeighborsInk) interiorInk += 1;
-          else boundaryInk += 1;
-          if (inkField.density[idx]! >= 0.7 && inkHues.length < 1500 && (idx % 3 === 0)) {
-            inkHues.push({ L: den.L[idx]!, a: den.a[idx]!, b: den.b[idx]! });
-          }
-        }
+        const idx = y * w + x;
+        if (density[idx]! < 0.45) continue;
+        ink += 1;
+        if (density[idx - 1]! >= 0.45 && density[idx + 1]! >= 0.45 && density[idx - w]! >= 0.45 && density[idx + w]! >= 0.45) inside += 1;
       }
     }
-    const inkFraction = inkPixels / n;
-    // Measure chromatic & lightness spread of the ink pixels: a signature/line drawing uses one ink color.
-    let inkSpread = 0;
-    if (inkHues.length > 4) {
-      let mL = 0;
-      let mA = 0;
-      let mB = 0;
-      for (const c of inkHues) { mL += c.L; mA += c.a; mB += c.b; }
-      mL /= inkHues.length;
-      mA /= inkHues.length;
-      mB /= inkHues.length;
-      let sumD = 0;
-      for (const c of inkHues) {
-        sumD += Math.sqrt(oklabDistSq(c.L, c.a, c.b, mL, mA, mB));
-      }
-      inkSpread = sumD / inkHues.length;
-    }
-    const edgeToInkRatio = inkPixels > 0 ? boundaryInk / inkPixels : 0;
-    const thinStrokeLike = edgeToInkRatio >= 0.42 || (interiorInk / Math.max(1, inkPixels) <= 0.58);
-
-    if (isPaperLighting && inkFraction >= 0.002 && inkFraction <= 0.35 && inkSpread < 0.14 && thinStrokeLike) {
-      isLineArt = true;
-    } else if (
-      inkFraction >= 0.002
-      && inkFraction <= 0.35
-      && inkSpread < 0.085
-      && thinStrokeLike
-      && significantModes.length <= 3
-      && edgeSharpness >= 0.35
-    ) {
-      isLineArt = true;
+    isLineArt = ink >= 0.002 * n && ink <= 0.35 * n && inside <= 0.58 * ink && ((drawn && !unevenPaper) || isInkOnPaper(density, den, img.alpha, w, h));
+    if (isLineArt && unevenPaper) {
+      uniformBackground = true;
+      backgroundColor = unevenPaper;
     }
   }
 
   let preset: TracePreset;
   let colors: number;
-  // Flat graphics (logos, signs, icons) have compact tight color modes and crisp step edges rather
-  // than smooth 3D photographic shading (`edgeSharpness` is high and `midGradFrac` is low).
-  const isFlatGraphic = top8AllTightCoverage >= 0.82
-    && significantAllTightCount <= 12
-    && significantModes.length <= 10
-    && midGradFrac <= 0.17
-    && (edgeSharpness >= 0.27 || significantAllTightCount <= 4);
-
   if (isLineArt) {
     preset = 'line-art';
     colors = 1;
-  } else if (isFlatGraphic) {
+  } else if (drawn) {
     preset = 'logo';
-    const nonBgModes = backgroundColor
-      ? significantModes.filter((m) => Math.sqrt(oklabDistSq(m.L, m.a, m.b, bgL, bgA, bgB)) > 0.085)
-      : significantModes;
-    if (backgroundColor && nonBgModes.length === 0) {
+    if (backgroundColor && front.length === 0) {
       // A single solid-color layer has no foreground separate from its border: keep it intact.
       uniformBackground = false;
       backgroundColor = null;
       colors = 1;
     } else {
-      colors = Math.max(1, Math.min(12, nonBgModes.length));
+      colors = Math.max(1, Math.min(12, front.length));
       if (colors < 2 && !uniformBackground && !borderIsTransparent) colors = 2;
     }
   } else {
     preset = 'print';
     colors = 12;
-  }
-
-  // Slanted-paper lighting detection only describes a uniform background on line drawings, never
-  // on ordinary photographs (such as a pale overcast sky or light studio gradient).
-  if (isPaperLighting && preset !== 'line-art') {
-    uniformBackground = false;
-    backgroundColor = null;
-    isPaperLighting = false;
   }
 
   const leaveBackgroundOut = preset === 'line-art' ? true : preset === 'logo' ? uniformBackground : false;
@@ -1018,7 +894,6 @@ export function analyzePicture(
     uniformBackground,
     backgroundColor,
     hasTransparency,
-    isPaperLighting,
   };
 }
 
@@ -1043,15 +918,15 @@ export interface QuantizedRegions {
   readonly inkPaperLabel: number;
 }
 
-/** Deterministic PRNG (Mulberry32) so tracing is 100% repeatable for the same picture & sliders. */
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+interface Cluster extends PaletteColor { isBg: boolean }
+
+function nearestLogoColor(palette: readonly PaletteColor[], L: number, a: number, b: number): number {
+  let near = 0, least = Infinity;
+  for (let k = 0; k < palette.length; k += 1) {
+    const color = palette[k]!, d = oklabDistSq(L, a, b, color.L, color.a, color.b);
+    if (d < least) { least = d; near = k; }
+  }
+  return near;
 }
 
 /**
@@ -1149,22 +1024,13 @@ export function quantizeWorkingImage(
     }
   }
 
-  // Compute local OKLab gradient so clustering prioritizes pure flat interiors (avoiding AA halo colors).
-  const gradSq = new Float32Array(n);
-  for (let y = 1; y < height - 1; y += 1) {
-    if ((y & 63) === 0 && signal?.aborted) throw new TraceCancelledError();
-    const row = y * width;
-    for (let x = 1; x < width - 1; x += 1) {
-      const idx = row + x;
-      const gx = oklabDistSq(den.L[idx + 1]!, den.a[idx + 1]!, den.b[idx + 1]!, den.L[idx - 1]!, den.a[idx - 1]!, den.b[idx - 1]!);
-      const gy = oklabDistSq(den.L[idx + width]!, den.a[idx + width]!, den.b[idx + width]!, den.L[idx - width]!, den.a[idx - width]!, den.b[idx - width]!);
-      gradSq[idx] = gx + gy;
-    }
-  }
+  const isPrint = options.preset === 'print', flat = flatPlaces(den, width, height, signal);
+  const weightOf = (i: number) => Math.max(isPrint ? 0.12 : 0.02, flat[i]!);
 
-  // Total clusters to fit: requested foreground colors + 1 background slot when solid background will be omitted.
+  // The colors asked for are those of the thing itself: what a logo stands on comes on top of them, kept or not.
   const wantForeground = Math.max(TRACE_MIN_COLORS, Math.min(TRACE_MAX_COLORS, Math.round(options.colors)));
-  const totalK = bgOklab ? Math.min(TRACE_MAX_COLORS + 1, wantForeground + 1) : wantForeground;
+  const keptGround = !isPrint && !bgOklab && analysis.backgroundColor ? hexToLinearRgb(analysis.backgroundColor) : null;
+  const ground = keptGround ? linearRgbToOklab(keptGround.r, keptGround.g, keptGround.b) : bgOklab;
 
   // Build resolution-invariant weighted stratified 2D grid sample of opaque pixels so preview and
   // full working resolution sample the same spatial locations and converge to the same palette.
@@ -1180,8 +1046,7 @@ export function quantizeWorkingImage(
       sampleL.push(den.L[i]!);
       sampleA.push(den.a[i]!);
       sampleB.push(den.b[i]!);
-      const g = gradSq[i]!;
-      sampleW.push(Math.max(0.12, 1 / (1 + g / 0.0025)));
+      sampleW.push(weightOf(i));
     }
   } else {
     const gridScale = Math.sqrt(maxSamples / n);
@@ -1197,8 +1062,7 @@ export function quantizeWorkingImage(
         sampleL.push(den.L[idx]!);
         sampleA.push(den.a[idx]!);
         sampleB.push(den.b[idx]!);
-        const g = gradSq[idx]!;
-        sampleW.push(Math.max(0.12, 1 / (1 + g / 0.0025)));
+        sampleW.push(weightOf(idx));
       }
     }
   }
@@ -1220,193 +1084,18 @@ export function quantizeWorkingImage(
 
   if (signal?.aborted) throw new TraceCancelledError();
 
-  // Weighted K-means++ initialization in OKLab — seed depends ONLY on `totalK` (never working
-  // dimensions) so preview and full-resolution traces pick the exact same palette clusters.
-  const rand = mulberry32(0x9e3779b9 ^ Math.imul(totalK, 0x85ebca6b));
-  const cL = new Float64Array(totalK);
-  const cA = new Float64Array(totalK);
-  const cB = new Float64Array(totalK);
-  let kCount = 0;
+  const samples = { L: sampleL, a: sampleA, b: sampleB, weight: sampleW };
+  let clusters: Cluster[] = isPrint
+    ? printPalette(samples, wantForeground + (ground ? 1 : 0)).map((color) => ({ ...color, isBg: false }))
+    : logoPalette(samples, wantForeground, ground).map((color, i) => ({ ...color, isBg: i === 0 && ground !== null }));
 
-  if (bgOklab) {
-    cL[0] = bgOklab.L;
-    cA[0] = bgOklab.a;
-    cB[0] = bgOklab.b;
-    kCount = 1;
-  } else {
-    // Pick highest-weight pixel near median as deterministic first center.
-    const first = Math.floor(sampleL.length / 2);
-    cL[0] = sampleL[first]!;
-    cA[0] = sampleA[first]!;
-    cB[0] = sampleB[first]!;
-    kCount = 1;
-  }
-
-  const minDistSq = new Float64Array(sampleL.length);
-  minDistSq.fill(Infinity);
-  // In Print mode weight OKLab chroma slightly higher during seeding so distinct focal hues
-  // (blueberries, teal water, warm sky, red coats) earn their own swatches instead of being
-  // crowded out by near-duplicate shadow grays.
-  const seedChromaScale = options.preset === 'print' ? 1.45 : 1.15;
-  const seedDistSq = (L1: number, a1: number, b1: number, L2: number, a2: number, b2: number): number => {
-    const dL = L1 - L2;
-    const da = (a1 - a2) * seedChromaScale;
-    const db = (b1 - b2) * seedChromaScale;
-    return dL * dL + da * da + db * db;
-  };
-  const updateMinDist = (centerIdx: number) => {
-    const mL = cL[centerIdx]!;
-    const mA = cA[centerIdx]!;
-    const mB = cB[centerIdx]!;
-    for (let i = 0; i < sampleL.length; i += 1) {
-      const d = seedDistSq(sampleL[i]!, sampleA[i]!, sampleB[i]!, mL, mA, mB);
-      if (d < minDistSq[i]!) minDistSq[i] = d;
-    }
-  };
-  updateMinDist(0);
-
-  while (kCount < totalK) {
-    let totalProb = 0;
-    for (let i = 0; i < sampleL.length; i += 1) {
-      totalProb += minDistSq[i]! * sampleW[i]!;
-    }
-    if (totalProb <= 1e-12) break;
-    // Hybrid farthest-weighted choice: in Logo mode pick deterministically among the top tail
-    // so small distinct accent colors are never missed; in Print mode use weighted K-means++,
-    // reserving the last three seeds for chromatic contrast so focal hues survive cleanly.
-    let chosen = 0;
-    if (options.preset === 'logo') {
-      let bestScore = -1;
-      for (let i = 0; i < sampleL.length; i += 1) {
-        const score = minDistSq[i]! * sampleW[i]!;
-        if (score > bestScore) {
-          bestScore = score;
-          chosen = i;
-        }
-      }
-    } else if (kCount >= totalK - 3 && totalK >= 6) {
-      let bestScore = -1;
-      for (let i = 0; i < sampleL.length; i += 1) {
-        const chroma = Math.hypot(sampleA[i]!, sampleB[i]!);
-        const score = minDistSq[i]! * sampleW[i]! * (1 + chroma * 3.5);
-        if (score > bestScore) {
-          bestScore = score;
-          chosen = i;
-        }
-      }
-    } else {
-      let target = rand() * totalProb;
-      for (let i = 0; i < sampleL.length; i += 1) {
-        target -= minDistSq[i]! * sampleW[i]!;
-        if (target <= 0) {
-          chosen = i;
-          break;
-        }
-      }
-    }
-    cL[kCount] = sampleL[chosen]!;
-    cA[kCount] = sampleA[chosen]!;
-    cB[kCount] = sampleB[chosen]!;
-    updateMinDist(kCount);
-    kCount += 1;
-  }
-
-  // Lloyd refinement (weighted by low-gradient interior weight).
-  const assign = new Int32Array(sampleL.length);
-  const sumL = new Float64Array(kCount);
-  const sumA = new Float64Array(kCount);
-  const sumB = new Float64Array(kCount);
-  const sumW = new Float64Array(kCount);
-
-  const iters = options.preset === 'logo' ? 14 : 12;
-  for (let iter = 0; iter < iters; iter += 1) {
-    if (signal?.aborted) throw new TraceCancelledError();
-    sumL.fill(0);
-    sumA.fill(0);
-    sumB.fill(0);
-    sumW.fill(0);
-    let changed = 0;
-
-    for (let i = 0; i < sampleL.length; i += 1) {
-      const pL = sampleL[i]!;
-      const pA = sampleA[i]!;
-      const pB = sampleB[i]!;
-      let bestK = 0;
-      let bestD = Infinity;
-      for (let k = 0; k < kCount; k += 1) {
-        const d = oklabDistSq(pL, pA, pB, cL[k]!, cA[k]!, cB[k]!);
-        if (d < bestD) {
-          bestD = d;
-          bestK = k;
-        }
-      }
-      if (assign[i] !== bestK) {
-        assign[i] = bestK;
-        changed += 1;
-      }
-      const w = sampleW[i]!;
-      sumL[bestK] = sumL[bestK]! + pL * w;
-      sumA[bestK] = sumA[bestK]! + pA * w;
-      sumB[bestK] = sumB[bestK]! + pB * w;
-      sumW[bestK] = sumW[bestK]! + w;
-    }
-
-    for (let k = 0; k < kCount; k += 1) {
-      if (sumW[k]! > 1e-6) {
-        cL[k] = sumL[k]! / sumW[k]!;
-        cA[k] = sumA[k]! / sumW[k]!;
-        cB[k] = sumB[k]! / sumW[k]!;
-      }
-    }
-    if (changed === 0 && iter > 2) break;
-  }
-
-  // Merge near-duplicate clusters in Logo mode so flat logos don't split one color across JPEG blocks.
-  interface Cluster { L: number; a: number; b: number; isBg: boolean }
-  let clusters: Cluster[] = [];
-  const bgClusterStart = bgOklab ? 0 : -1;
-  for (let k = 0; k < kCount; k += 1) {
-    if (sumW[k]! <= 1e-6 && k !== bgClusterStart) continue;
-    clusters.push({ L: cL[k]!, a: cA[k]!, b: cB[k]!, isBg: k === bgClusterStart });
-  }
-
-  if (options.preset === 'logo') {
-    const mergeDist = 0.042;
-    const merged: Cluster[] = [];
-    for (const c of clusters) {
-      const existing = merged.find((m) => Math.sqrt(oklabDistSq(m.L, m.a, m.b, c.L, c.a, c.b)) < mergeDist);
-      if (existing) {
-        if (c.isBg) existing.isBg = true;
-      } else {
-        merged.push({ ...c });
-      }
-    }
-    clusters = merged;
-  }
-
-  // Assign every pixel of the full working image to its nearest cluster in OKLab.
+  // Assign every pixel of the full working image to its nearest cluster.
   const rawLabels = new Int32Array(n);
+  const nearest = isPrint ? nearestPrintColor : nearestLogoColor;
   const assignAll = (palette: readonly Cluster[]) => {
     for (let i = 0; i < n; i += 1) {
       if ((i & 32767) === 0 && signal?.aborted) throw new TraceCancelledError();
-      if (alpha[i]! < 0.5) {
-        rawLabels[i] = -1;
-        continue;
-      }
-      const pL = den.L[i]!;
-      const pA = den.a[i]!;
-      const pB = den.b[i]!;
-      let bestK = 0;
-      let bestD = Infinity;
-      for (let k = 0; k < palette.length; k += 1) {
-        const c = palette[k]!;
-        const d = oklabDistSq(pL, pA, pB, c.L, c.a, c.b);
-        if (d < bestD) {
-          bestD = d;
-          bestK = k;
-        }
-      }
-      rawLabels[i] = bestK;
+      rawLabels[i] = alpha[i]! < 0.5 ? -1 : nearest(palette, den.L[i]!, den.a[i]!, den.b[i]!);
     }
   };
   assignAll(clusters);
@@ -1572,10 +1261,10 @@ export function quantizeWorkingImage(
     }
   }
 
-  // Never emit more color layers than the user asked for: if an extra background slot was reserved
-  // (`totalK > wantForeground`) and no uniform border cluster was omitted, merge the closest pair
-  // in OKLab down to `wantForeground`.
-  if (omittedBgIndex < 0 && kFinal > wantForeground) {
+  // Never emit more color layers than the user asked for: if an extra background slot was reserved and no uniform border
+  // cluster was omitted, merge the closest pairs in OKLab.
+  const most = wantForeground + (keptGround ? 1 : 0);
+  if (omittedBgIndex < 0 && kFinal > most) {
     const active = new Set<number>();
     for (let k = 0; k < kFinal; k += 1) {
       if (allCount[k]! > 0) active.add(k);
@@ -1584,7 +1273,7 @@ export function quantizeWorkingImage(
     const mergeMap = new Int32Array(kFinal);
     for (let k = 0; k < kFinal; k += 1) mergeMap[k] = k;
 
-    while (active.size > wantForeground) {
+    while (active.size > most) {
       const ids = Array.from(active);
       let bestU = ids[0]!;
       let bestV = ids[1]!;
@@ -1752,6 +1441,18 @@ function isBlendOfOtherClusters(
   return false;
 }
 
+/** The most frequent third color at most three pixels away, or -1. */
+function colorNearby(labels: Int32Array, width: number, height: number, x: number, y: number, one: number, two: number): number {
+  const counts = new Map<number, number>();
+  for (let py = Math.max(0, y - 3); py <= Math.min(height - 1, y + 3); py += 1) {
+    for (let px = Math.max(0, x - 3); px <= Math.min(width - 1, x + 3); px += 1) {
+      const label = labels[py * width + px]!;
+      if (label >= 0 && label !== one && label !== two) counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+  }
+  return [...counts].reduce((most, entry) => (entry[1] > most[1] ? entry : most), [-1, 0] as [number, number])[0];
+}
+
 /**
  * Eliminates 1-pixel anti-aliasing phantom slivers where a boundary pixel between colors A and B
  * accidentally falls closer to an unrelated palette color C.
@@ -1787,8 +1488,12 @@ function cleanupAntiAliasSlivers(
       } else if (t >= 0 && b >= 0 && t !== cur && b !== cur && t !== b) {
         pairA = t;
         pairB = b;
+      } else if (l === r ? l !== cur && l >= 0 : t === b && t !== cur && t >= 0) {
+        // The far end of a narrow gap, as in an M: the color behind it is only near.
+        pairA = l === r ? l : t;
+        pairB = colorNearby(copy, width, height, x, y, cur, pairA);
       }
-      if (pairA < 0) continue;
+      if (pairA < 0 || pairB < 0) continue;
 
       // Test if pixel color lies near the linear-RGB mix segment between pairA and pairB.
       const aC = cLin[pairA]!;

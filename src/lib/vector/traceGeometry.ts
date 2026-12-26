@@ -5,7 +5,8 @@ import type {
   VectorSubpath,
 } from '@/model/VectorContent';
 
-import type { LinearRgbColor, QuantizedRegions, WorkingImage } from './traceColor';
+import type { QuantizedRegions, WorkingImage } from './traceColor';
+import type { LinearRgbColor } from './tracePalette';
 import {
   TraceCancelledError,
   type TraceCancelSignal,
@@ -1387,134 +1388,94 @@ function reverseSegments(segs: readonly FittedSegment[]): FittedSegment[] {
   return out;
 }
 
-/** Measures how thick `targetLabel` is along the direction `(nx, ny)` starting from `(x, y)` (up to 4 px). */
-function localThickness(
-  labels: Int32Array,
-  width: number,
-  height: number,
-  x: number,
-  y: number,
-  nx: number,
-  ny: number,
-  targetLabel: number,
-): number {
-  let depth = 0;
-  for (let step = 0.5; step <= 3.5; step += 1.0) {
-    const px = Math.floor(x + nx * step);
-    const py = Math.floor(y + ny * step);
-    if (px < 0 || px >= width || py < 0 || py >= height) break;
-    if (labels[py * width + px] !== targetLabel) break;
-    depth += 1;
+/**
+ * How far a color reaches under the one above it, in pixels. Where two soft edges only touch, what lies below both shines
+ * through, and between two dark neighbors that is a light line.
+ */
+const UNDER = 1;
+/** An end further than this from where its edge would go gets a step of its own; a shorter edge than `BENT` is bent as a whole. */
+const SLACK = 0.5, BENT = 4;
+
+/** What layer `c` needs to know of the picture around it. */
+interface LayerBelow {
+  readonly c: number;
+  readonly labels: Int32Array;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** A point moved under the colors above, at most half-way to where a color below begins: there layer `c` would show. */
+function pointUnder({ c, height, labels, width }: LayerBelow, from: Pt, way: Pt, far = UNDER): Pt {
+  const isFree = (depth: number) => {
+    const x = from.x + way.x * depth, y = from.y + way.y * depth;
+    if (x < 0 || x > width || y < 0 || y > height) return false;
+    return labels[Math.min(height - 1, Math.floor(y)) * width + Math.min(width - 1, Math.floor(x))]! >= c;
+  };
+  for (const depth of [far, far / 2, far / 4]) {
+    if (isFree(depth) && isFree(depth * 2)) return { x: from.x + way.x * depth, y: from.y + way.y * depth };
   }
-  return depth;
+  return from;
+}
+
+/** Where a corner of layer `c` goes when only colors above it meet it there. Null when a color below does: then it stays. */
+function cornerUnder(below: LayerBelow, vertex: number, strideV: number, at: Pt): Pt | null {
+  const { c, height, labels, width } = below, x = vertex % strideV, y = (vertex - x) / strideV;
+  let dx = 0, dy = 0;
+  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+    const px = sx < 0 ? x - 1 : x, py = sy < 0 ? y - 1 : y;
+    if (px < 0 || px >= width || py < 0 || py >= height) continue;
+    const label = labels[py * width + px]!;
+    if (label < c) return null;
+    if (label > c) { dx += sx; dy += sy; }
+  }
+  // Along the border of the picture, never off it.
+  if (x === 0 || x === width) dx = 0;
+  if (y === 0 || y === height) dy = 0;
+  return dx || dy ? pointUnder(below, at, normalizeVec(dx, dy)) : null;
+}
+
+const lineBetween = (p0: Pt, p3: Pt): FittedSegment => ({ p0, c1: null, c2: null, p3 });
+
+/** The curve that is at `a`, `b`, `c` and `d` after none, a third, two thirds and all of its way. */
+function curveThrough(a: Pt, b: Pt, c: Pt, d: Pt): FittedSegment {
+  const handle = (near: number, by: number, away: number, far: number) => (18 * by - 5 * near - 9 * away + 2 * far) / 6;
+  return { p0: a, c1: { x: handle(a.x, b.x, c.x, d.x), y: handle(a.y, b.y, c.y, d.y) }, c2: { x: handle(d.x, c.x, b.x, a.x), y: handle(d.y, c.y, b.y, a.y) }, p3: d };
 }
 
 /**
- * Tucks a lower layer's copy of a shared edge slightly underneath the higher layer (`otherLabel > c`),
- * preventing anti-aliasing hairlines while never poking past background junctions or thin stripes.
+ * Layer `c`'s copy of an edge it shares with a color above it, moved under that color, which lies to the left of the edge's
+ * direction. `start` and `end` are the corners of an open edge; null keeps one where it is.
  */
-function tuckSharedSegments(
-  segs: readonly FittedSegment[],
-  closed: boolean,
-  startShift: Pt,
-  endShift: Pt,
-  labels: Int32Array,
-  width: number,
-  height: number,
-  otherLabel: number,
-): FittedSegment[] {
-  if (segs.length === 0) return [];
-  const baseTuck = 0.58;
-
-  // Compute safe outward normal (left of directed segment, pointing from lower layer on right into higher layer on left).
-  const outwardNormal = (a: Pt, b: Pt): Pt => {
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const len = Math.hypot(dx, dy);
-    if (len < 1e-6) return { x: 0, y: 0 };
-    // In y-down screen coords, layer `c` is on the RIGHT of `(dx, dy)`, so `otherLabel` is on the LEFT = `(dy, -dx)`.
-    return { x: dy / len, y: -dx / len };
+function edgeUnder(below: LayerBelow, segs: readonly FittedSegment[], closed: boolean, start: Pt | null, end: Pt | null): FittedSegment[] {
+  const last = segs.length - 1;
+  const wayAt = ({ c1, c2, p0, p3 }: FittedSegment, t: number): Pt => {
+    const along = c1 && c2 ? evalCubicDeriv(p0, c1, c2, p3, t) : null;
+    return along && Math.hypot(along.x, along.y) > 1e-3 ? normalizeVec(along.y, -along.x) : normalizeVec(p3.y - p0.y, p0.x - p3.x);
   };
-
-  // Single straight line between two background-pinned endpoints: insert a subtle tucked interior
-  // step so the seam between side-by-side neighbors has zero hairline without poking into background.
-  if (
-    !closed
-    && segs.length === 1
-    && segs[0]!.c1 === null
-    && segs[0]!.c2 === null
-    && startShift.x === 0 && startShift.y === 0
-    && endShift.x === 0 && endShift.y === 0
-  ) {
-    const s = segs[0]!;
-    const len = Math.hypot(s.p3.x - s.p0.x, s.p3.y - s.p0.y);
-    if (len < 2.5) return [s];
-    const n = outwardNormal(s.p0, s.p3);
-    const midX = (s.p0.x + s.p3.x) * 0.5;
-    const midY = (s.p0.y + s.p3.y) * 0.5;
-    const thick = localThickness(labels, width, height, midX, midY, n.x, n.y, otherLabel);
-    const d = Math.min(baseTuck, thick * 0.32);
-    if (d < 0.08) return [s];
-    const inset = Math.min(0.65, len * 0.25);
-    const tx = (s.p3.x - s.p0.x) / len;
-    const ty = (s.p3.y - s.p0.y) / len;
-    const pA = { x: s.p0.x + tx * inset + n.x * d, y: s.p0.y + ty * inset + n.y * d };
-    const pB = { x: s.p3.x - tx * inset + n.x * d, y: s.p3.y - ty * inset + n.y * d };
+  const under = (s: FittedSegment, t: number): Pt => {
+    const { c1, c2, p0, p3 } = s;
+    return pointUnder(below, c1 && c2 ? evalCubic(p0, c1, c2, p3, t) : { x: p0.x + (p3.x - p0.x) * t, y: p0.y + (p3.y - p0.y) * t }, wayAt(s, t));
+  };
+  const isOff = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y) > SLACK;
+  const joints = segs.map((s, i) => {
+    const before = wayAt(segs[i ? i - 1 : last]!, 1), after = wayAt(s, 0), way = normalizeVec(before.x + after.x, before.y + after.y);
+    // A sharp corner goes further, or its two edges would lag behind.
+    return pointUnder(below, s.p0, way, 1 / Math.max(0.5, way.x * after.x + way.y * after.y));
+  });
+  return segs.flatMap((s, i) => {
+    const isFirst = !closed && i === 0, isLast = !closed && i === last;
+    const p0 = isFirst ? start ?? s.p0 : joints[i]!, p3 = isLast ? end ?? s.p3 : joints[i < last ? i + 1 : 0]!;
+    const length = [s.p0, s.c1 ?? s.p0, s.c2 ?? s.p3].reduce((sum, a, k, points) => { const b = points[k + 1] ?? s.p3; return sum + Math.hypot(b.x - a.x, b.y - a.y); }, 0);
+    // A corner that does not go where its edge goes gets a step right behind it, so that nearly the whole edge is covered.
+    const step = length < BENT ? 0 : (1.25 * UNDER) / length;
+    const from = step && isFirst && isOff(p0, under(s, 0)) ? step : 0, to = step && isLast && isOff(p3, under(s, 1)) ? 1 - step : 1;
+    const a = from ? under(s, from) : p0, b = to < 1 ? under(s, to) : p3;
+    const isStraight = (!s.c1 || !s.c2) && !isOff(a, under(s, from)) && !isOff(b, under(s, to));
     return [
-      { p0: s.p0, c1: null, c2: null, p3: pA },
-      { p0: pA, c1: null, c2: null, p3: pB },
-      { p0: pB, c1: null, c2: null, p3: s.p3 },
+      ...(from ? [lineBetween(p0, a)] : []),
+      isStraight ? lineBetween(a, b) : curveThrough(a, under(s, from + (to - from) / 3), under(s, to - (to - from) / 3), b),
+      ...(to < 1 ? [lineBetween(b, p3)] : []),
     ];
-  }
-
-  // General case: compute per-vertex offset vector along bisector outward normal, respecting pinned endpoints.
-  const vertexCount = closed ? segs.length : segs.length + 1;
-  const shifts: Pt[] = new Array(vertexCount);
-  for (let i = 0; i < vertexCount; i += 1) {
-    if (!closed && i === 0) {
-      shifts[i] = startShift;
-      continue;
-    }
-    if (!closed && i === vertexCount - 1) {
-      shifts[i] = endShift;
-      continue;
-    }
-    const prevSeg = segs[(i - 1 + segs.length) % segs.length]!;
-    const nextSeg = segs[i % segs.length]!;
-    const pt = nextSeg.p0;
-    const n1 = outwardNormal(prevSeg.c2 ?? prevSeg.p0, prevSeg.p3);
-    const n2 = outwardNormal(nextSeg.p0, nextSeg.c1 ?? nextSeg.p3);
-    const nx = n1.x + n2.x;
-    const ny = n1.y + n2.y;
-    const nl = Math.hypot(nx, ny);
-    const dir = nl > 1e-5 ? { x: nx / nl, y: ny / nl } : n2;
-    const thick = localThickness(labels, width, height, pt.x, pt.y, dir.x, dir.y, otherLabel);
-    const d = Math.min(baseTuck, thick * 0.32);
-    shifts[i] = { x: dir.x * d, y: dir.y * d };
-  }
-
-  return segs.map((s, i) => {
-    const s0 = shifts[i]!;
-    const s1 = shifts[(i + 1) % vertexCount]!;
-    // For curved segments whose both ends are pinned at 0, gently nudge handles into the higher layer.
-    const n = outwardNormal(s.p0, s.p3);
-    const midX = (s.p0.x + s.p3.x) * 0.5;
-    const midY = (s.p0.y + s.p3.y) * 0.5;
-    const midShift = (s.c1 || s.c2) && s0.x === 0 && s0.y === 0 && s1.x === 0 && s1.y === 0
-      ? Math.min(baseTuck, localThickness(labels, width, height, midX, midY, n.x, n.y, otherLabel) * 0.32)
-      : 0;
-    const c1 = s.c1
-      ? { x: s.c1.x + s0.x + n.x * midShift, y: s.c1.y + s0.y + n.y * midShift }
-      : null;
-    const c2 = s.c2
-      ? { x: s.c2.x + s1.x + n.x * midShift, y: s.c2.y + s1.y + n.y * midShift }
-      : null;
-    return {
-      p0: { x: s.p0.x + s0.x, y: s.p0.y + s0.y },
-      c1,
-      c2,
-      p3: { x: s.p3.x + s1.x, y: s.p3.y + s1.y },
-    };
   });
 }
 
@@ -1645,53 +1606,6 @@ function buildEffectiveMask(
 }
 
 /**
- * Computes a consistent per-junction tuck offset for layer `c` so two chains of `c` meeting at an
- * interior junction (surrounded only by `c` and higher layers `> c`) shift together without tearing.
- */
-function junctionShiftForLayer(
-  v: number,
-  layerIndex: number,
-  strideV: number,
-  width: number,
-  height: number,
-  labels: Int32Array,
-): Pt {
-  const vx = v % strideV;
-  const vy = (v - vx) / strideV;
-  // Never shift junctions on the canvas border.
-  if (vx === 0 || vx === width || vy === 0 || vy === height) return { x: 0, y: 0 };
-
-  const tl = labels[(vy - 1) * width + (vx - 1)]!;
-  const tr = labels[(vy - 1) * width + vx]!;
-  const bl = labels[vy * width + (vx - 1)]!;
-  const br = labels[vy * width + vx]!;
-  const corners = [
-    { lbl: tl, dx: -1, dy: -1 },
-    { lbl: tr, dx: 1, dy: -1 },
-    { lbl: bl, dx: -1, dy: 1 },
-    { lbl: br, dx: 1, dy: 1 },
-  ];
-
-  // If ANY neighboring pixel is background (-1) or a lower layer (< layerIndex), keep junction exact!
-  let sx = 0;
-  let sy = 0;
-  let higherCount = 0;
-  for (const item of corners) {
-    if (item.lbl < layerIndex) return { x: 0, y: 0 };
-    if (item.lbl > layerIndex) {
-      sx += item.dx;
-      sy += item.dy;
-      higherCount += 1;
-    }
-  }
-  if (higherCount === 0) return { x: 0, y: 0 };
-  const len = Math.hypot(sx, sy);
-  if (len < 1e-5) return { x: 0, y: 0 };
-  const d = 0.42;
-  return { x: (sx / len) * d, y: (sy / len) * d };
-}
-
-/**
  * Extracts clean, shared-edge, hairline-free vector layers (ordered biggest at bottom) from a
  * quantized working image.
  */
@@ -1740,7 +1654,7 @@ export function buildTracedVectorLayers(
     if (signal?.aborted) throw new TraceCancelledError();
     onProgress?.(0.80 + (c / Math.max(1, numColors)) * 0.18);
 
-    const hex = paletteHex[c]!;
+    const hex = paletteHex[c]!, below: LayerBelow = { c, height, labels, width };
     let subpaths: VectorSubpath[] = [];
 
     // Fast exact path: bottom-most layer with no omitted/transparent background covers the whole canvas cleanly!
@@ -1800,9 +1714,7 @@ export function buildTracedVectorLayers(
 
         if (chain.closed) {
           let segs = forward ? chain.segments : reverseSegments(chain.segments);
-          if (otherLabel > c) {
-            segs = tuckSharedSegments(segs, true, { x: 0, y: 0 }, { x: 0, y: 0 }, labels, width, height, otherLabel);
-          }
+          if (otherLabel > c) segs = edgeUnder(below, segs, true, null, null);
           const sp = segmentsToSubpath(segs, scaleX, scaleY);
           if (sp) subpaths.push(sp);
           continue;
@@ -1881,31 +1793,11 @@ export function buildTracedVectorLayers(
         if (cycleUses.length === 0) continue;
         const allSegs: FittedSegment[] = [];
         for (const use of cycleUses) {
-          let segs = use.forward ? use.chain.segments : reverseSegments(use.chain.segments);
-          const sShift = junctionShiftForLayer(use.startVert, c, graph.strideV, width, height, labels);
-          const eShift = junctionShiftForLayer(use.endVert, c, graph.strideV, width, height, labels);
-          if (use.otherLabel > c) {
-            segs = tuckSharedSegments(segs, false, sShift, eShift, labels, width, height, use.otherLabel);
-          } else if (sShift.x !== 0 || sShift.y !== 0 || eShift.x !== 0 || eShift.y !== 0) {
-            // Keep continuity at an interior junction that shifted for an adjacent higher-layer edge.
-            const adjusted = segs.map((s) => ({ ...s }));
-            const first = adjusted[0]!;
-            adjusted[0] = {
-              p0: { x: first.p0.x + sShift.x, y: first.p0.y + sShift.y },
-              c1: first.c1 ? { x: first.c1.x + sShift.x, y: first.c1.y + sShift.y } : null,
-              c2: first.c2,
-              p3: first.p3,
-            };
-            const last = adjusted[adjusted.length - 1]!;
-            adjusted[adjusted.length - 1] = {
-              p0: last.p0,
-              c1: last.c1,
-              c2: last.c2 ? { x: last.c2.x + eShift.x, y: last.c2.y + eShift.y } : null,
-              p3: { x: last.p3.x + eShift.x, y: last.p3.y + eShift.y },
-            };
-            segs = adjusted;
-          }
-          allSegs.push(...segs);
+          const segs = use.forward ? use.chain.segments : reverseSegments(use.chain.segments), last = segs.length - 1;
+          const start = cornerUnder(below, use.startVert, graph.strideV, segs[0]!.p0), end = cornerUnder(below, use.endVert, graph.strideV, segs[last]!.p3);
+          // An edge that belongs to `c` itself only follows its corners.
+          allSegs.push(...(use.otherLabel > c ? edgeUnder(below, segs, false, start, end)
+            : segs.map((s, i) => ({ ...s, ...(i === 0 && start ? { p0: start } : {}), ...(i === last && end ? { p3: end } : {}) }))));
         }
         const sp = segmentsToSubpath(allSegs, scaleX, scaleY);
         if (sp) subpaths.push(sp);

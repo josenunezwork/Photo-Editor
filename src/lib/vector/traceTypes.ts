@@ -23,7 +23,6 @@ export interface TracePictureAnalysis {
   /** `#rrggbb` of the detected solid/paper background, or null when transparent or varied. */
   readonly backgroundColor: string | null;
   readonly hasTransparency: boolean;
-  readonly isPaperLighting: boolean;
 }
 
 /** One traced color layer, ready to become a vector layer in the group. */
@@ -78,8 +77,8 @@ export const TRACE_PRINT_MIN_COLORS = 6;
 
 /** Working pixel cap for final quality trace (~2 MP keeps 2 MP native and scales 24 MP down cleanly). */
 export const TRACE_MAX_WORKING_PIXELS = 2_000_000;
-/** Working pixel cap for snappy interactive preview updates while moving sliders. */
-export const TRACE_PREVIEW_MAX_PIXELS = 420_000;
+/** The same for the first quick drawing, which follows a dragged slider. */
+export const TRACE_QUICK_PIXELS = 420_000;
 
 export function defaultOptionsForPreset(
   preset: TracePreset,
@@ -104,12 +103,10 @@ export function defaultOptionsForPreset(
       leaveBackgroundOut: false,
     };
   }
-  const logoColors = analysis && analysis.recommended.preset === 'logo'
-    ? analysis.recommended.colors
-    : 5;
+  const logoColors = analysis && analysis.recommended.preset !== 'print' ? analysis.recommended.colors : 5;
   return {
     preset: 'logo',
-    colors: Math.max(2, Math.min(12, logoColors)),
+    colors: logoColors,
     detail: 62,
     smoothness: 34,
     leaveBackgroundOut: leaveBg,
