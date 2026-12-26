@@ -106,10 +106,10 @@ function effectsText(layer: Pick<LayerMeta, 'effects'>): string | null {
   const enabledCount = layer.effects.filter((effect) => effect.enabled).length;
 
   if (enabledCount === 0) {
-    return 'fx off';
+    return 'adjustments off';
   }
 
-  return enabledCount === 1 ? '1 fx' : enabledCount.toString() + ' fx';
+  return enabledCount === 1 ? '1 adjustment' : enabledCount.toString() + ' adjustments';
 }
 
 /**

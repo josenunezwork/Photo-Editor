@@ -89,7 +89,7 @@ export function viewMenu(context: ViewMenuContext): WorkspaceMenu {
         standaloneToggle: true,
         shortcut: SHORTCUTS.twoUp,
         disabled: !twoUpPossible,
-        disabledReason: 'Open another document to see two at once',
+        disabledReason: 'Open another photo to see two at once',
         onSelect: toggleTwoUp,
       },
       { commandId: 'editor.view.toggle-zen-mode', label: 'Zen Mode', checked: zenMode, standaloneToggle: true, shortcut: SHORTCUTS.zenMode, onSelect: () => useEditorStore.getState().toggleZenMode() },

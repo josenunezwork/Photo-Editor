@@ -38,6 +38,8 @@ export const PLAIN_MENU_LABEL_WORDS: Readonly<Record<string, string>> = {
   'Try Sample: Handoff': 'Try Sample: Text as Code',
   // The bar button reads "Search Commands"; the checked row is a noun like the rest of the checked rows.
   'Command Palette…': 'Search Commands…',
+  // The tab bar, Start screen and manual all call this screen Projects.
+  'Project Hub': 'Projects',
   'Toggle Quick Mask': 'Quick Mask',
   // It opens Select ▸ Feather…, from the Masks submenu.
   'Select and Mask…': 'Feather Selection…',

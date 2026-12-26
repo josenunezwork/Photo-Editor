@@ -16,7 +16,7 @@ function TopBarBrand({ name, hubOpen, onOpenHub }: { name: string; hubOpen: bool
     <button
       aria-current={hubOpen ? 'page' : undefined}
       aria-disabled={hubOpen}
-      aria-label={hubOpen ? `${APP_NAME}, Project Hub` : `${APP_NAME}, open the Project Hub`}
+      aria-label={hubOpen ? `${APP_NAME}, Projects` : `${APP_NAME}, open Projects`}
       className="focus-ring mo-press ml-1.5 flex h-7 w-8 shrink-0 items-center justify-center gap-2 rounded text-secondary hover:bg-hover hover:text-primary aria-disabled:pointer-events-none aria-disabled:cursor-default xl:mr-2 xl:w-auto xl:px-1.5"
       onClick={() => { if (!hubOpen) onOpenHub(); }}
       type="button"
