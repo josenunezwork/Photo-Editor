@@ -1,6 +1,5 @@
 import { layerContentCorners } from '@/lib/layer/layerContentBounds';
 import { layerSetFrame, layerSetTarget } from '@/lib/layer/layerSetTransform';
-import { readyShapesRuntime } from '@/lib/vector/readyShapeRuntime';
 import { hitTestProjectedVectorAnchors, projectVectorAnchors } from '@/lib/vector/vectorPathProjection';
 import { hitCornerGrip, rectCornerGrips } from '@/lib/vector/rectCorners';
 import type { VectorAnchorRef, VectorHandleKind } from '@/lib/vector/vectorPathEdit';
@@ -10,6 +9,7 @@ import type { ToolId } from '@/model/toolRegistry';
 import { cropOutputRect } from '@/tools/cropGeometry';
 import type { CanvasInteraction } from '@/ui/canvas/hooks/interactionTypes';
 import { activeUnlockedRasterLayer } from '@/ui/canvas/hooks/toolPressBlock';
+import { hitShapeGrip, madeFrame } from '@/ui/canvas/madeFrame';
 import {
   hitCropTarget,
   hitTransformHandle,
@@ -52,11 +52,7 @@ export function hoveredHandle({ activeTool, document, interaction, point, select
   }
   if (interaction) return null;
   if (activeTool === 'shape') {
-    if ((selectedLayerIds?.length ?? 0) > 1) return null;
-    const layer = activeUnlockedRasterLayer(document);
-    if (!layer?.vector || !layer.vector.shapes.some((shape) => shape.ready)) return null;
-    const grips = readyShapesRuntime()?.grips(layer, layer.vector, zoom) ?? [];
-    const grip = hitCornerGrip(grips, point, VECTOR_GRAB_RADIUS_SCREEN_PX / zoom);
+    const made = madeFrame(document, activeTool, selectedLayerIds ?? [], zoom), grip = made && hitShapeGrip(made, point, zoom);
     return grip && { kind: 'vector', ref: grip.ref, part: 'radius' };
   }
   if (activeTool === 'directSelect') {

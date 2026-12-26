@@ -4,20 +4,12 @@ import { createId, findLayerById } from '@/model/Layer';
 import type { VectorSubpath } from '@/model/VectorContent';
 import { readMyShapes, removeMyShape, saveMyShapeFromPath, type MyShape, type MyShapeSaveResult } from '@/ui/layout/myShapes';
 import { READY_SHAPE_GROUPS, type ReadyShapeKey } from '@/lib/vector/readyShapeNames';
-import { installReadyShapesRuntime } from '@/lib/vector/readyShapeRuntime';
-import { dragReadyShapeGrip, knobsOfReadyShape, readyShapeGrips, readyShapePath, readyShapes, retunedReadyShape, type ReadyShape } from '@/lib/vector/readyShapes';
+import { readyShapeDrawings } from '@/lib/vector/readyShapeDrawings';
+import { readyShapePath, readyShapes, type ReadyShape } from '@/lib/vector/readyShapes';
 import { parseSvgPathData, svgPathData } from '@/lib/vector/svgPathData';
 import { useEditorStore } from '@/state/editorStore';
 import { Tooltip } from '@/ui/primitives';
 import { armReadyShape, useReadyShapeArm } from './readyShapeArm';
-
-// Register synchronously the moment this lazy chunk loads so handles and live sliders are ready with zero delay.
-installReadyShapesRuntime({
-  knobsOf: knobsOfReadyShape,
-  retune: retunedReadyShape,
-  grips: readyShapeGrips,
-  dragGrip: dragReadyShapeGrip,
-});
 
 type Drawable = Pick<ReadyShape, 'aspect' | 'outline' | 'outlineFor' | 'knobs'> & { readonly key: string; readonly readyKey?: string; readonly name: string };
 
@@ -30,6 +22,8 @@ function thumbnailPath(shape: Drawable, side: number): string {
 
 /** Picking a shape arms it for the next drag; picking it again puts the plain kind back. */
 function pickShape(shape: Drawable): void {
+  // The canvas and the options row need them as soon as the shape is drawn.
+  readyShapeDrawings();
   const armed = useReadyShapeArm.getState().armed;
   // A line has no inside to fill; a ready shape is drawn with the closed kinds' Fill and Stroke.
   const store = useEditorStore.getState();

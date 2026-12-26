@@ -474,13 +474,11 @@ export interface TransformInteraction {
   marks?: { readonly lines: readonly SnapLine[]; readonly gaps: readonly SnapGap[]; readonly text: string };
   /** A group or several selected layers: `startCorners` is their shared frame, and every member follows it. */
   set?: { readonly target: LayerSetTarget; readonly memberIds: readonly string[] };
-  /** A ready-shape handle drag in the Shape tool: previews on the overlay at 60 fps and commits once on release. */
+  /** With the mode `shape-grip`: a pull on a ready shape's own handle. Until it ends only the overlay shows it. */
   shapeGrip?: {
     readonly ref: VectorAnchorRef;
     readonly startContent: VectorContent;
     readonly previewContent: VectorContent;
-    readonly key?: string;
-    readonly values?: readonly number[];
   };
 }
 

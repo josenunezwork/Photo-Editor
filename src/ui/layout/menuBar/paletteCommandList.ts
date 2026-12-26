@@ -233,9 +233,10 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
   // Each ready shape by its everyday name; the drawings load only when one is chosen.
   for (const key of READY_SHAPE_KEYS) {
     const [name, , words] = READY_SHAPE_NAMES[key];
+    const title = `Draw ${name.replace(/\b[a-z]/g, (letter) => letter.toUpperCase())}`;
     paletteCommands.push({
       id: `human:tool-options:ready-shape:${key}`,
-      title: `Draw ${name}`,
+      title,
       group: 'Tool Options',
       keywords: `${words} ready shape`,
       humanOnly: true,
@@ -243,7 +244,8 @@ export function paletteCommandList(context: PaletteCommandListContext): PaletteC
       ...(hasDocument ? {} : { disabledReason: menuCommandsCopy.openOrCreateDocument }),
       run: () => {
         setActiveTool('shape');
-        void import('@/ui/layout/ReadyShapesMenu').then(({ pickReadyShapeByKey }) => pickReadyShapeByKey(key));
+        void import('@/ui/layout/ReadyShapesMenu').then(({ pickReadyShapeByKey }) => pickReadyShapeByKey(key),
+          () => actions?.showToast(`${title} did not load. Check your connection, then try again.`, 'error'));
       },
     });
   }

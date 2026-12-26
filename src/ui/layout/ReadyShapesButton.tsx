@@ -1,18 +1,18 @@
 import * as Popover from '@radix-ui/react-popover';
-import { lazy, Suspense, useState } from 'react';
-import type { ReadyShapeKnobMeta } from '@/lib/vector/readyShapeRuntime';
+import { Suspense, useState } from 'react';
 import { createIcon, SOLID } from '@/ui/icons/createIcon';
-import { IconButton, ScrubValue, Slider, Tooltip } from '@/ui/primitives';
-import { setReadyShapeKnob, useReadyShapeArm } from './readyShapeArm';
+import { IconButton, Tooltip } from '@/ui/primitives';
+import { retryableSurface } from './LazySurfaceBoundary';
+import { useReadyShapeArm } from './readyShapeArm';
 
 // The menu and its drawings load the first time it opens; the options row only carries this button.
-const ReadyShapesMenu = lazy(() => import('./ReadyShapesMenu'));
+const ReadyShapesMenu = retryableSurface(() => import('./ReadyShapesMenu'), 'Ready Shapes', 'inline');
 
-const noopTransaction = () => {};
-
+/** A heart and a bubble. No spark: that one is Ask's. */
 const ReadyShapesGlyph = createIcon('ready-shapes', [
-  ['path', { d: 'M5.5 13.5C3 11.6 1.5 10 1.5 7.9 1.5 6.4 2.6 5.3 3.9 5.3 4.7 5.3 5.2 5.8 5.5 6.4 5.8 5.8 6.3 5.3 7.1 5.3 8.4 5.3 9.5 6.4 9.5 7.9 9.5 10 8 11.6 5.5 13.5Z', ...SOLID }],
-  ['path', { d: 'M11.5 1.5 12.4 3.6 14.5 4.5 12.4 5.4 11.5 7.5 10.6 5.4 8.5 4.5 10.6 3.6Z' }],
+  ['path', { d: 'M5.5 14.5C3 12.6 1.25 11 1.25 8.9 1.25 7.4 2.35 6.3 3.7 6.3 4.5 6.3 5.15 6.75 5.5 7.4 5.85 6.75 6.5 6.3 7.3 6.3 8.65 6.3 9.75 7.4 9.75 8.9 9.75 11 8 12.6 5.5 14.5Z', ...SOLID }],
+  ['path', { d: 'M9.5 1.75h3.75a1.25 1.25 0 0 1 1.25 1.25v2.25a1.25 1.25 0 0 1-1.25 1.25h-.5v1.75L11 6.5' }],
+  ['path', { d: 'M9.5 1.75A1.25 1.25 0 0 0 8.25 3v.75' }],
 ]);
 
 /** Hearts, bubbles, arrows, badges, signs and frames for the Shape tool, behind one button in its options row. */
@@ -49,63 +49,4 @@ export function ReadyShapesButton() {
       </Popover.Portal>
     </Popover.Root>
   );
-}
-
-export interface FramedReadyKnobs {
-  readonly key: string;
-  readonly knobs: readonly ReadyShapeKnobMeta[];
-  readonly values: readonly number[];
-  readonly onChange: (index: number, value: number) => void;
-  readonly onSettle: () => void;
-}
-
-/** A ready shape's own numbers: live-edits the selected shape when `framed` is passed, or tunes the next one drawn. */
-export function ReadyShapeKnobs({ framed }: { readonly framed?: FramedReadyKnobs | null }) {
-  const armedKnobs = useReadyShapeArm((state) => state.armed?.knobs);
-  const armedValues = useReadyShapeArm((state) => state.values);
-  const knobs = framed ? framed.knobs : armedKnobs;
-  const values = framed ? framed.values : armedValues;
-  if (!knobs || knobs.length === 0) return null;
-  return knobs.map((knob, index) => {
-    const value = values[index] ?? knob.start;
-    const format = (next: number) => `${Math.round(next)}${knob.unit ?? ''}`;
-    const change = (next: number) => (framed ? framed.onChange(index, next) : setReadyShapeKnob(index, next));
-    return (
-      <div className="flex shrink-0 items-center gap-2" key={`${framed ? `live-${framed.key}` : 'next'}-${knob.label}`} onLostPointerCapture={framed?.onSettle}>
-        <Tooltip content={knob.tooltip} side="bottom">
-          <div className="flex shrink-0 items-center gap-2">
-            <span className="shrink-0 whitespace-nowrap text-[11px] text-secondary">{knob.label}</span>
-            <div className="w-16 shrink-0">
-              <Slider
-                ariaLabel={knob.label}
-                defaultValue={knob.start}
-                label={knob.label}
-                max={knob.max}
-                min={knob.min}
-                onChange={change}
-                onCommit={framed?.onSettle}
-                step={1}
-                value={value}
-                valueText={format(value)}
-              />
-            </div>
-          </div>
-        </Tooltip>
-        <ScrubValue
-          begin={noopTransaction}
-          className="w-8 shrink-0 whitespace-nowrap text-left text-[11px]"
-          commit={framed?.onSettle ?? noopTransaction}
-          defaultValue={knob.start}
-          format={format}
-          label={knob.label}
-          max={knob.max}
-          min={knob.min}
-          pointerOnly
-          preview={change}
-          step={1}
-          value={value}
-        />
-      </div>
-    );
-  });
 }

@@ -5,7 +5,7 @@ import type { RectShape } from '@/model/Selection';
 import type { Point } from '@/model/types';
 import { shapePathFromRect, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, type VectorContent, type VectorPath } from '@/model/VectorContent';
 
-import { readyShapesRuntime } from './readyShapeRuntime';
+import { readyShapeDrawings } from './readyShapeDrawings';
 import { vectorPathMapped } from './shapeSourcePlan';
 import { vectorPathBounds } from './vector';
 
@@ -134,9 +134,7 @@ const MIN_SIDE_SCREEN_PX = 56;
 
 /** The four round grips inside each rectangle's corners, and the editable handles of any ready shape. */
 export function rectCornerGrips(layer: Layer, content: VectorContent, zoom: number): CornerGrip[] {
-  const readyGrips: CornerGrip[] = content.shapes.some((shape) => shape.ready)
-    ? [...(readyShapesRuntime()?.grips(layer, content, zoom) ?? [])]
-    : [];
+  const readyGrips: CornerGrip[] = content.shapes.some((shape) => shape.ready) ? readyShapeDrawings()?.readyShapeGrips(layer, content, zoom) ?? [] : [];
   const cornerGrips = content.shapes.flatMap((shape, shapeIndex) => {
     const rect = roundedRectOf(shape.path);
     if (!rect) return [];
@@ -179,7 +177,7 @@ export function draggedCornerRadius(rect: RoundedRect, corner: number, start: Po
 /** Updates `content` for either a ready-shape handle (`subpathIndex === -1`) or a rectangle corner grip. */
 export function draggedCornerOrReadyGrip(content: VectorContent, ref: VectorAnchorRef, sourcePoint: Point, delta: Point): VectorContent {
   if (ref.subpathIndex === -1) {
-    return readyShapesRuntime()?.dragGrip(content, ref.shapeIndex, ref.anchorIndex, sourcePoint)?.content ?? content;
+    return readyShapeDrawings()?.dragReadyShapeGrip(content, ref.shapeIndex, ref.anchorIndex, sourcePoint)?.content ?? content;
   }
   const rect = roundedRectOf(content.shapes[ref.shapeIndex]!.path);
   return rect ? withCornerRadius(content, ref.shapeIndex, draggedCornerRadius(rect, ref.anchorIndex, { x: 0, y: 0 }, delta)) : content;

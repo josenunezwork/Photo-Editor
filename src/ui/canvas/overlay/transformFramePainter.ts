@@ -1,5 +1,5 @@
 /** Canvas-2D painter for the frame round what is in hand: its outline, its handles and the mark it turns about. */
-import { readyShapesRuntime } from '@/lib/vector/readyShapeRuntime';
+import { readyShapeDrawings } from '@/lib/vector/readyShapeDrawings';
 import { sameAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { findLayerById } from '@/model/Layer';
 import {
@@ -23,10 +23,9 @@ type FrameDrag = Pick<TransformInteraction, 'mode' | 'handleIndex'> & Partial<Pi
 // corners (perspective), diamonds the edge midpoints (skew), circles rotate.
 // The handle being dragged fills with the outline's ink; the rotate circles step aside while a side or corner moves.
 export function drawTransformQuad({ context, viewport, canvasInk, toScreen, hovered }: OverlayPaintFrame, quadCorners: TransformCorners, drag: FrameDrag | null = null, marks: FrameMarks = TRANSFORM_MARKS): void {
-  const gripDrag = drag?.mode === 'shape-grip' && drag.shapeGrip && drag.before && drag.layerId ? drag : null;
-  const gripLayer = gripDrag ? findLayerById(gripDrag.before!.layers, gripDrag.layerId!) : null;
-  if (gripDrag?.shapeGrip && gripLayer && gripDrag.shapeGrip.previewContent !== gripDrag.shapeGrip.startContent) {
-    paintReshapedLayer(context, toScreen, { content: gripDrag.shapeGrip.previewContent, document: gripDrag.before!, layer: gripLayer, zoom: viewport.zoom });
+  const pulled = drag?.shapeGrip, pulledLayer = pulled && drag.before && drag.layerId ? findLayerById(drag.before.layers, drag.layerId) : null;
+  if (pulled && pulledLayer && drag.before && pulled.previewContent !== pulled.startContent) {
+    paintReshapedLayer(context, toScreen, { content: pulled.previewContent, document: drag.before, layer: pulledLayer, zoom: viewport.zoom });
   }
   const stateOf = (kind: 'corner' | 'edge' | 'rotate', index: number): HandleState => (
     drag?.mode === kind && drag.handleIndex === index ? 'active'
@@ -53,10 +52,9 @@ export function drawTransformQuad({ context, viewport, canvasInk, toScreen, hove
 
   if (drag?.mode === 'rotate') drawTargetMark(context, toScreen(quadCentroid(quadCorners)), canvasInk, 5);
   if (marks.middle && !drag) drawTargetMark(context, toScreen(quadCentroid(quadCorners)), canvasInk, 5);
-  if (gripDrag?.shapeGrip && gripLayer) {
-    const liveGrips = readyShapesRuntime()?.grips(gripLayer, gripDrag.shapeGrip.previewContent, viewport.zoom) ?? marks.shapeGrips ?? [];
-    for (const grip of liveGrips) {
-      drawHandle(context, 'round', toScreen(grip.documentPoint), canvasInk, sameAnchorRef(grip.ref, gripDrag.shapeGrip.ref) ? 'active' : 'rest');
+  if (pulled && pulledLayer) {
+    for (const grip of readyShapeDrawings()?.readyShapeGrips(pulledLayer, pulled.previewContent, viewport.zoom) ?? []) {
+      drawHandle(context, 'round', toScreen(grip.documentPoint), canvasInk, sameAnchorRef(grip.ref, pulled.ref) ? 'active' : 'rest');
     }
     return;
   }
@@ -66,10 +64,9 @@ export function drawTransformQuad({ context, viewport, canvasInk, toScreen, hove
     if (!marks.corners && index % 2 === 1) return;
     drawHandle(context, 'round', handle, canvasInk, stateOf('rotate', index));
   });
-  if (!drag && marks.shapeGrips && marks.shapeGrips.length > 0) {
-    for (const grip of marks.shapeGrips) {
-      const over = hovered?.kind === 'vector' && hovered.part === 'radius' && sameAnchorRef(grip.ref, hovered.ref);
-      drawHandle(context, 'round', toScreen(grip.documentPoint), canvasInk, over ? 'hover' : 'rest');
-    }
+  if (drag) return;
+  for (const grip of marks.shapeGrips ?? []) {
+    const over = hovered?.kind === 'vector' && hovered.part === 'radius' && sameAnchorRef(grip.ref, hovered.ref);
+    drawHandle(context, 'round', toScreen(grip.documentPoint), canvasInk, over ? 'hover' : 'rest');
   }
 }

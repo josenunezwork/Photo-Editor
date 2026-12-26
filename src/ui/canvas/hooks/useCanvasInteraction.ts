@@ -6924,16 +6924,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           // The single commit door: it validates all-or-nothing, refuses locked
           // layers, and re-rasterizes on both the do and the undo hook, so one
           // drag is exactly one named History entry.
+          const ready = interaction.ref.subpathIndex === -1 ? interaction.previewContent.shapes[interaction.ref.shapeIndex]?.ready : undefined;
           store.updateVectorContent(
             interaction.layerId,
             interaction.previewContent,
-            interaction.kind === 'radius'
-              ? (interaction.ref.subpathIndex === -1 ? 'Adjust shape' : 'Edit corner radius')
-              : interaction.kind === 'anchor' ? 'Move anchor' : 'Move handle',
+            ready ? 'Edit shape' : interaction.kind === 'radius' ? 'Edit corner radius' : interaction.kind === 'anchor' ? 'Move anchor' : 'Move handle',
           );
-          const ready = interaction.kind === 'radius' && interaction.ref.subpathIndex === -1
-            ? interaction.previewContent.shapes[interaction.ref.shapeIndex]?.ready
-            : undefined;
           if (ready) rememberReadyShapeValues(ready.key, ready.values);
         }
 

@@ -139,9 +139,9 @@ import { GHOST_OPTION_BUTTON_CLASS, MORE_OWN_LABEL_CLASS, toolOptionsBarCopy } f
 import { movableOptionGroups, nextOverflow, type ToolOptionsGroupId } from './toolOptionsOverflow';
 import { useBadgePanelStore } from '@/ui/badges/badgePanelStore';
 import { Badge } from '@/ui/icons/glyphs/badge';
-import { ReadyShapeKnobs, ReadyShapesButton } from './ReadyShapesButton';
-import { armReadyShape, clearArmedOverLayer, rememberReadyShapeValues, useReadyShapeArm } from './readyShapeArm';
-import { ensureReadyShapesLoaded, useReadyShapeRuntime } from '@/lib/vector/readyShapeRuntime';
+import { ReadyShapesButton } from './ReadyShapesButton';
+import { armReadyShape, useReadyShapeArm } from './readyShapeArm';
+import { useReadyShapeNumbers } from './useReadyShapeNumbers';
 import { LineHeadsSegment, pathDirection, pathTakesHeads } from './LineHeadsSegment';
 import { MoveSetSize } from './MoveSetPosition';
 import { GradientStrip, gradientModeStops, gradientPreviewStops } from './GradientStrip';
@@ -267,21 +267,11 @@ export function ToolOptionsBar() {
   const shapeColors = nextShapeColors(options, { backgroundColor, foregroundColor });
   const vectorPaint = framedShape ? { fill: framedShape.fill.enabled, stroke: framedShape.stroke.enabled }
     : newVectorPaint(activeTool === 'pen' ? 'pen' : 'shape', options);
-  const armedReady = useReadyShapeArm((state) => state.armed);
-  const armedOverLayerId = useReadyShapeArm((state) => state.armedOverLayerId);
-  const readyShapeArmed = armedReady !== null;
-  const readyRuntime = useReadyShapeRuntime((state) => state.runtime);
-  useEffect(() => {
-    if (framedShape?.ready && !readyRuntime) ensureReadyShapesLoaded();
-  }, [framedShape?.ready, readyRuntime]);
-  useEffect(() => {
-    if (armedOverLayerId !== null && activeLayer?.id !== armedOverLayerId) clearArmedOverLayer();
-  }, [activeLayer?.id, armedOverLayerId]);
-  const framedReady = framedShape?.ready && readyRuntime ? readyRuntime.knobsOf(framedShape) : null;
-  // Arming a different shape over the current layer shows the next shape's knobs; selecting another layer edits it live.
-  const editsFramedReady = Boolean(framedReady && (!armedReady || armedReady.key === framedReady.key || layerInFrame?.id !== armedOverLayerId));
-  const showsArmedReadyKnobs = Boolean(!editsFramedReady && armedReady && armedReady.knobs.length > 0);
-  const drawsLine = framedShape ? isLineShape(framedShape) && framedShape.stroke.enabled : activeTool === 'shape' && options.shapeKind === 'line' && !readyShapeArmed;
+  const drawsLine = framedShape ? isLineShape(framedShape) && framedShape.stroke.enabled : activeTool === 'shape' && options.shapeKind === 'line';
+  const readyShapeArmed = useReadyShapeArm((state) => state.armed !== null);
+  const readyShapeNumbers = useReadyShapeNumbers({
+    activeLayerId: activeLayer?.id, shape: framedShape, change: (change, keep) => changeFramedShape(toolOptionsBarCopy.framedShape.steps.ready, change, keep),
+  });
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
   const ActiveToolIcon = toolIcons[activeTool];
   const [alignReference, setAlignChoice] = useAlignReference();
@@ -1338,24 +1328,21 @@ export function ToolOptionsBar() {
           {activeTool === 'shape' && document ? (
             <GlyphAction detail={toolOptionsBarCopy.badges.detail} glyph={Badge} label={toolOptionsBarCopy.badges.label} onPress={() => useBadgePanelStore.getState().setOpen(true)} />
           ) : null}
-          {editsFramedReady && framedReady && readyRuntime ? (
-            <ReadyShapeKnobs framed={{
-              key: framedReady.key,
-              knobs: framedReady.knobs,
-              values: framedReady.values,
-              onChange: (index, value) => {
-                const next = framedReady.values.map((each, at) => (at === index ? value : each));
-                changeFramedShape(
-                  'Adjust shape',
-                  (shape) => readyRuntime.retune(shape, next) ?? shape,
-                  () => rememberReadyShapeValues(framedReady.key, next),
-                );
-              },
-              onSettle: layerEdit.end,
-            }} />
-          ) : showsArmedReadyKnobs ? (
-            <ReadyShapeKnobs />
-          ) : framedRect ? (
+          {activeTool === 'shape' && readyShapeNumbers ? readyShapeNumbers.knobs.map(({ label, max, min, start, tooltip, unit }, index) => (
+            <SliderField
+              ariaLabel={label}
+              defaultValue={start}
+              key={`${readyShapeNumbers.of}-${label}`}
+              label={label}
+              max={max}
+              min={min}
+              onChange={(value) => readyShapeNumbers.set(index, value)}
+              onSettle={layerEdit.end}
+              tooltip={tooltip}
+              unit={unit}
+              value={readyShapeNumbers.values[index] ?? start}
+            />
+          )) : framedRect ? (
             <SliderField
               ariaLabel={toolOptionsBarCopy.cornerRadiusLabel}
               unit="px"
@@ -1411,7 +1398,7 @@ export function ToolOptionsBar() {
               }}
               value={framedShape.stroke.heads ?? 'none'}
             />
-          ) : activeTool === 'shape' && options.shapeKind === 'line' && !readyShapeArmed && (
+          ) : activeTool === 'shape' && options.shapeKind === 'line' && (
             <LineHeadsSegment onChange={(shapeLineHeads) => updateToolOptions({ shapeLineHeads })} value={options.shapeLineHeads} />
           )}
           {/* Each paint is one thing: its switch, then its color. A line is always a stroke, so it has no switches. */}

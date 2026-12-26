@@ -12,7 +12,7 @@ export interface ReadyShapeKnob {
   readonly min: number;
   readonly max: number;
   readonly start: number;
-  readonly unit?: string;
+  readonly unit?: '%';
 }
 
 /** One small handle on the photo for a knob, expressed in the shape's own box (`width` by 100). */
@@ -37,7 +37,8 @@ export interface ReadyShape {
   readonly handles: readonly HandleSpec[];
 }
 
-export interface ReadyShapeCanvasGrip {
+/** One of a drawn shape's own handles, where it stands on the photo. */
+export interface ReadyShapeGrip {
   readonly ref: { readonly shapeIndex: number; readonly subpathIndex: -1; readonly anchorIndex: number };
   readonly documentPoint: Point;
   readonly label: string;
@@ -45,15 +46,16 @@ export interface ReadyShapeCanvasGrip {
 
 type Box = { x: number; y: number; w: number; h: number };
 
-const knob = (label: string, tooltip: string, min: number, max: number, start: number, unit?: string): ReadyShapeKnob => (
+const knob = (label: string, tooltip: string, min: number, max: number, start: number, unit?: '%'): ReadyShapeKnob => (
   unit ? { label, tooltip, min, max, start, unit } : { label, tooltip, min, max, start }
 );
 const POINTS = (start: number, min: number, max: number, of: string) => knob('Points', `How many points the ${of} has.`, min, max, start);
 const DEPTH = (start: number, of: string, max = 80) => knob('Depth', `How deep the cuts between the ${of}'s points go.`, 10, max, start, '%');
 const CORNERS = (start: number, max = 12) => knob('Corners', 'How round the corners are.', 0, max, start);
-const HEAD = (start: number, min: number, max: number, unit?: string) => knob('Head', 'How long the head is.', min, max, start, unit);
-const WIDTH = (start: number, min: number, max: number, unit?: string) => knob('Width', 'How thick the arrow is.', min, max, start, unit);
-const BEND = (start: number, min: number, max: number, unit?: string) => knob('Bend', 'How sharply the arrow bends.', min, max, start, unit);
+const HEAD = (start: number, min: number, max: number, unit?: '%') => knob('Head', 'How long the head is.', min, max, start, unit);
+/** Not "Width": the outline's width stands in the same row. */
+const SHAFT = (start: number, min: number, max: number, unit?: '%') => knob('Shaft', 'How thick the arrow is behind its head.', min, max, start, unit);
+const BEND = (start: number, min: number, max: number, unit?: '%') => knob('Bend', 'How round the turn is.', min, max, start, unit);
 const TAIL = (start: number) => knob('Tail', 'Where the tail points, from left to right.', 0, 100, start, '%');
 
 const TAU = Math.PI * 2;
@@ -282,19 +284,19 @@ const DRAWN: Readonly<Record<ReadyShapeKey, readonly [width: number, outline: Dr
   shout: [120, ([points = 12, depth = 26]) => [closedPolygon(starFitted(points, depth, 120, 1.2).points)],
     [POINTS(12, 6, 24, 'bubble'), DEPTH(26, 'bubble', 60)],
     starHandles(120, { pointsIndex: 0, depthIndex: 1, xStretch: 1.2 })],
-  arrow: [140, blockArrow, [HEAD(38, 15, 70, '%'), WIDTH(32, 10, 70, '%'), CORNERS(2)], [
+  arrow: [140, blockArrow, [HEAD(38, 15, 70, '%'), SHAFT(32, 10, 70, '%'), CORNERS(2)], [
     { knobIndex: 0, at: ([head = 38]) => ({ x: 140 - (head / 100) * 140, y: 10 }), valueAt: (p) => Math.round(((140 - p.x) / 140) * 100) },
     { knobIndex: 1, at: ([head = 38, shaft = 32]) => ({ x: Math.max(14, (140 - (head / 100) * 140) / 2), y: 50 - shaft / 2 }), valueAt: (p) => Math.round(2 * (50 - p.y)) },
     { knobIndex: 2, at: ([, shaft = 32, round = 2]) => { const d = Math.max(6, round * 1.2); return { x: 2 + d, y: 50 + shaft / 2 - d }; },
       valueAt: (p, [, shaft = 32]) => Math.round(((p.x - 2) + (50 + shaft / 2 - p.y)) / 2.4) },
   ]],
-  'arrow-bent': [100, bentArrow, [HEAD(34, 20, 50), WIDTH(24, 10, 36), BEND(30, 4, 36)], [
+  'arrow-bent': [100, bentArrow, [HEAD(34, 20, 50), SHAFT(24, 10, 36), BEND(30, 4, 36)], [
     { knobIndex: 0, at: (v) => ({ x: bentMetrics(v).neck, y: 10 }), valueAt: (p) => Math.round(96 - p.x) },
     { knobIndex: 1, at: (v) => ({ x: 8 + bentMetrics(v).width, y: 86 }), valueAt: (p) => Math.round(p.x - 8) },
     { knobIndex: 2, at: (v) => { const m = bentMetrics(v); return { x: 8 + m.outer * 0.55, y: m.top + m.outer * 0.55 }; },
       valueAt: (p, v) => Math.round(((p.x - 8) + (p.y - bentMetrics(v).top)) / 1.1) },
   ]],
-  'arrow-curved': [120, curvedArrow, [HEAD(36, 20, 50), WIDTH(26, 10, 36), BEND(40, 15, 85, '%')], [
+  'arrow-curved': [120, curvedArrow, [HEAD(36, 20, 50), SHAFT(26, 10, 36), BEND(40, 15, 85, '%')], [
     { knobIndex: 0, at: (v) => ({ x: curvedMetrics(v).neck, y: 10 }), valueAt: (p) => Math.round(118 - p.x) },
     { knobIndex: 1, at: (v) => ({ x: 4 + curvedMetrics(v).width, y: 86 }), valueAt: (p) => Math.round(p.x - 4) },
     {
@@ -310,7 +312,7 @@ const DRAWN: Readonly<Record<ReadyShapeKey, readonly [width: number, outline: Dr
       },
     },
   ]],
-  'arrow-both': [150, twoWayArrow, [HEAD(44, 15, 60), WIDTH(32, 10, 70, '%'), CORNERS(2)], [
+  'arrow-both': [150, twoWayArrow, [HEAD(44, 15, 60), SHAFT(32, 10, 70, '%'), CORNERS(2)], [
     { knobIndex: 0, at: ([head = 44]) => ({ x: 148 - head, y: 10 }), valueAt: (p) => Math.round(148 - p.x) },
     { knobIndex: 1, at: ([, shaft = 32]) => ({ x: 75, y: 50 - shaft / 2 }), valueAt: (p) => Math.round(2 * (50 - p.y)) },
     cornerHandle(2, 148, 50, -1, 0, 1.6),
@@ -449,11 +451,11 @@ export function retunedReadyShape(shape: VectorShape, values: readonly number[])
   return { ...shape, path: readyShapePath(kind, at, next), ready: { key: kind.key, values: next, box: at } };
 }
 
-/** The editable knobs of a selected drawn ready shape, or null when it has none or was edited by hand. */
-export function knobsOfReadyShape(shape: VectorShape): { readonly key: ReadyShapeKey; readonly name: string; readonly knobs: readonly ReadyShapeKnob[]; readonly values: readonly number[] } | null {
+/** The numbers of a drawn ready shape, or null when it has none or was edited by hand. */
+export function knobsOfReadyShape(shape: VectorShape): { readonly key: ReadyShapeKey; readonly knobs: readonly ReadyShapeKnob[]; readonly values: readonly number[] } | null {
   const ready = shape.ready, kind = ready ? readyShapeByKey(ready.key) : null;
   if (!ready || !kind || kind.knobs.length === 0 || !readyShapeBoxNow(shape)) return null;
-  return { key: kind.key, name: kind.name, knobs: kind.knobs, values: normalizedValues(kind, ready.values) };
+  return { key: kind.key, knobs: kind.knobs, values: normalizedValues(kind, ready.values) };
 }
 
 /** Under this size on screen a shape's inner handles would pile onto its corners. */
@@ -462,7 +464,7 @@ const MIN_SIDE_SCREEN_PX = 48;
 const MIN_HANDLE_GAP_PX = 14;
 
 /** The on-canvas handles of every unedited ready shape in `content`, projected to document space. */
-export function readyShapeGrips(layer: Layer, content: VectorContent, zoom: number): ReadyShapeCanvasGrip[] {
+export function readyShapeGrips(layer: Layer, content: VectorContent, zoom: number): ReadyShapeGrip[] {
   return content.shapes.flatMap((shape, shapeIndex) => {
     const ready = shape.ready, kind = ready ? readyShapeByKey(ready.key) : null;
     const at = ready && kind && kind.handles.length > 0 ? readyShapeBoxNow(shape) : null;
@@ -474,7 +476,7 @@ export function readyShapeGrips(layer: Layer, content: VectorContent, zoom: numb
     if (Math.min(Math.hypot(b.x - a.x, b.y - a.y), Math.hypot(d.x - a.x, d.y - a.y)) * zoom < MIN_SIDE_SCREEN_PX) return [];
     const values = normalizedValues(kind, ready.values);
     const sx = at.w / (kind.aspect * 100), sy = at.h / 100;
-    const placed: ReadyShapeCanvasGrip[] = [];
+    const placed: ReadyShapeGrip[] = [];
     kind.handles.forEach((handle, anchorIndex) => {
       const local = handle.at(values);
       const documentPoint = trySourceToDocumentPoint(layer, { x: at.x + local.x * sx, y: at.y + local.y * sy });
@@ -486,10 +488,10 @@ export function readyShapeGrips(layer: Layer, content: VectorContent, zoom: numb
   });
 }
 
-/** Updates `content` by dragging handle `gripIndex` of `content.shapes[shapeIndex]` to `sourcePoint` (layer pixels). */
+/** `content` with one handle of a shape pulled to `sourcePoint` (layer pixels), and the number that changed, in words. */
 export function dragReadyShapeGrip(
   content: VectorContent, shapeIndex: number, gripIndex: number, sourcePoint: Point,
-): { readonly content: VectorContent; readonly key: ReadyShapeKey; readonly values: readonly number[]; readonly readout: string } | null {
+): { readonly content: VectorContent; readonly readout: string } | null {
   const shape = content.shapes[shapeIndex];
   const ready = shape?.ready, kind = ready ? readyShapeByKey(ready.key) : null;
   const handle = kind?.handles[gripIndex], at = shape && handle ? readyShapeBoxNow(shape) : null;
@@ -503,8 +505,6 @@ export function dragReadyShapeGrip(
   if (!nextShape) return null;
   return {
     content: { ...content, shapes: content.shapes.map((each, index) => (index === shapeIndex ? nextShape : each)) },
-    key: kind.key,
-    values: nextValues,
     readout: `${targetKnob.label} ${nextValue}${targetKnob.unit ?? ''}`,
   };
 }

@@ -214,7 +214,7 @@ import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCo
 import { penCloseCue, penDraftToVectorPath, penNextSegment } from '@/lib/shell/penDraft';
 import { flattenVectorPath } from '@/lib/vector/vector';
 import { sameAnchorRef } from '@/lib/vector/vectorPathEdit';
-import { draftShapePath as shapePathFromRect } from './geometry/rectTransform';
+import { draftShapePath } from './geometry/rectTransform';
 import { rectCornerGrips, roundedRectOf } from '@/lib/vector/rectCorners';
 import { nextShapeColors } from '@/lib/vector/nextShapePaint';
 import { paintDraftShape } from './overlay/draftShapePainter';
@@ -3839,8 +3839,8 @@ export function CanvasView() {
         claimHandles({ zones: closingPointZones(interaction.anchors, 2), drag: null });
       } else if (interaction?.type === 'shape') {
         // Preview the primitive the tool will actually commit, not a generic
-        // rubber band: the same `shapePathFromRect` the store calls, flattened.
-        const preview = shapePathFromRect(
+        // rubber band: the same path the store is given, flattened.
+        const preview = draftShapePath(
           toolOptions.shapeKind,
           interaction.rect,
           toolOptions.shapeSides,

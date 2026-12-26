@@ -4,11 +4,11 @@ import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { tryDocumentToSourcePoint } from '@/lib/layer/layerTransform';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { layersDeletedText } from '@/lib/shell/layersDeletedText';
-import { readyShapesRuntime, useReadyShapeRuntime } from '@/lib/vector/readyShapeRuntime';
-import { hitCornerGrip } from '@/lib/vector/rectCorners';
+import { readyShapeDrawings, useReadyShapeDrawings } from '@/lib/vector/readyShapeDrawings';
 import type { Document as EditorDocument } from '@/model/Document';
 import { findLayerById, type Layer } from '@/model/Layer';
 import type { ToolId } from '@/model/toolRegistry';
+import type { VectorContent } from '@/model/VectorContent';
 import { flushPendingRasterCommit, useEditorStore, type EditorState } from '@/state/editorStore';
 import { rememberReadyShapeValues } from '@/ui/layout/readyShapeArm';
 
@@ -16,8 +16,7 @@ import { showDocumentEditSuccess } from './documentEditNotifications';
 import { cursorClassForTransformHandle, type LocalPoint } from './geometry/rectTransform';
 import type { CanvasInteraction, TransformInteraction } from './hooks/interactionTypes';
 import { CANVAS_PRESS_FOCUS } from './hooks/useStraightPaintGesture';
-import { hitMadeFrame, madeFrame } from './madeFrame';
-import { VECTOR_GRAB_RADIUS_SCREEN_PX } from './overlay/hoveredHandle';
+import { hitMadeFrame, hitShapeGrip, madeFrame } from './madeFrame';
 import { RULER_LEFT_WIDTH, RULER_TOP_HEIGHT } from './overlay/overlayPainters';
 
 interface MadeFrameInput {
@@ -34,30 +33,31 @@ interface MadeFrameInput {
   readonly viewport: EditorState['viewport'];
 }
 
-/** Steps a ready-shape handle drag on the overlay without re-rasterizing the layer until release. */
+/** One move of a ready shape's handle. Only the overlay draws it; the layer is made again when the pull ends. */
 export function stepShapeGripTransform(interaction: TransformInteraction, docPoint: LocalPoint): TransformInteraction | null {
   const grip = interaction.shapeGrip;
   if (!grip) return null;
   const layer = findLayerById(interaction.before.layers, interaction.layerId);
   const sourcePoint = layer && tryDocumentToSourcePoint(layer, docPoint);
   const dragged = sourcePoint && Number.isFinite(sourcePoint.x) && Number.isFinite(sourcePoint.y)
-    ? readyShapesRuntime()?.dragGrip(grip.startContent, grip.ref.shapeIndex, grip.ref.anchorIndex, sourcePoint)
+    ? readyShapeDrawings()?.dragReadyShapeGrip(grip.startContent, grip.ref.shapeIndex, grip.ref.anchorIndex, sourcePoint)
     : null;
   if (!dragged) return null;
   return {
     ...interaction,
     current: docPoint,
     marks: { lines: [], gaps: [], text: dragged.readout },
-    shapeGrip: { ...grip, previewContent: dragged.content, key: dragged.key, values: dragged.values },
+    shapeGrip: { ...grip, previewContent: dragged.content },
   };
 }
 
-/** Commits a ready-shape handle drag in one History step and remembers its numbers for the next draw. */
-export function commitShapeGripTransform(draft: TransformInteraction): void {
-  const grip = draft.shapeGrip;
-  if (!grip || grip.previewContent === grip.startContent) return;
-  useEditorStore.getState().updateVectorContent(draft.layerId, grip.previewContent, 'Adjust shape');
-  if (grip.key && grip.values) rememberReadyShapeValues(grip.key, grip.values);
+/** The pull as one step of History; one that ends where it began is none. The next shape of this kind starts with its numbers. */
+export function commitShapeGripTransform({ layerId, shapeGrip }: TransformInteraction): void {
+  const readyIn = (content: VectorContent | undefined) => (shapeGrip ? content?.shapes[shapeGrip.ref.shapeIndex]?.ready : undefined);
+  const start = readyIn(shapeGrip?.startContent), next = readyIn(shapeGrip?.previewContent);
+  if (!shapeGrip || !next || next.values.every((value, index) => value === start?.values[index])) return;
+  useEditorStore.getState().updateVectorContent(layerId, shapeGrip.previewContent, 'Edit shape');
+  rememberReadyShapeValues(next.key, next.values);
 }
 
 /** Asks nothing: the notice offers Undo, as a delete in the Layers panel does. */
@@ -78,8 +78,8 @@ export function useMadeFrame(input: MadeFrameInput) {
   const inputRef = useRef(input);
   inputRef.current = input;
   const [cursor, setCursor] = useState<string | null>(null);
-  // Subscribe once so a cold-opened saved ready shape repaints its handles as soon as the lazy chunk arrives.
-  useReadyShapeRuntime((state) => state.runtime);
+  // A saved ready shape gets its handles as soon as what draws them is here.
+  useReadyShapeDrawings();
 
   /** The pointer in document space when this frame can answer, or null. */
   const frameAt = useCallback((event: PointerEvent<HTMLElement>, live: EditorDocument | null) => {
@@ -98,9 +98,7 @@ export function useMadeFrame(input: MadeFrameInput) {
     const at = frameAt(event, live);
     if (!at) return null;
     const { viewport } = inputRef.current;
-    const grip = at.made.marks.shapeGrips
-      ? hitCornerGrip(at.made.marks.shapeGrips, at.point, VECTOR_GRAB_RADIUS_SCREEN_PX / viewport.zoom)
-      : null;
+    const grip = hitShapeGrip(at.made, at.point, viewport.zoom);
     if (grip) return { kind: 'shape-grip' as const, grip, made: at.made, point: at.point };
     const handle = hitMadeFrame(at.made, at.point, viewport.zoom, event.altKey);
     return handle && { kind: 'transform' as const, handle, made: at.made, point: at.point };

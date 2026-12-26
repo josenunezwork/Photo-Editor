@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { ReadyShapeKnobMeta } from '@/lib/vector/readyShapeRuntime';
+import type { ReadyShapeKnob } from '@/lib/vector/readyShapes';
 import type { VectorPath, VectorReadyShape } from '@/model/VectorContent';
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -13,7 +13,7 @@ export interface ArmedReadyShape {
   /** Width over height: a plain drag keeps it, Shift frees it. */
   readonly aspect: number;
   /** The shape's own numbers, set in the options row before drawing: a star's points, a bubble's tail. */
-  readonly knobs: readonly ReadyShapeKnobMeta[];
+  readonly knobs: readonly ReadyShapeKnob[];
   readonly pathIn: (rect: Box, values: readonly number[]) => VectorPath;
 }
 
@@ -24,9 +24,9 @@ export interface ArmedReadyShape {
 export const useReadyShapeArm = create<{
   readonly armed: ArmedReadyShape | null;
   readonly values: readonly number[];
-  /** Layer selected when `armed` was chosen: staying on it shows the next shape's knobs; picking another layer edits that layer. */
-  readonly armedOverLayerId: string | null;
-}>(() => ({ armed: null, values: [], armedOverLayerId: null }));
+  /** The layer that was in hand when the shape was picked, until another one is; see `useReadyShapeNumbers`. */
+  readonly pickedOver: string | null;
+}>(() => ({ armed: null, values: [], pickedOver: null }));
 
 /** Each shape's numbers as last set, for this visit: a star set to seven points stays at seven when picked again. */
 const lastValues = new Map<string, readonly number[]>();
@@ -37,16 +37,12 @@ export function rememberReadyShapeValues(key: string, values: readonly number[])
   if (useReadyShapeArm.getState().armed?.key === key) useReadyShapeArm.setState({ values: copy });
 }
 
-export function armReadyShape(shape: ArmedReadyShape | null, overLayerId: string | null = null): void {
+export function armReadyShape(shape: ArmedReadyShape | null, pickedOver: string | null = null): void {
   useReadyShapeArm.setState({
     armed: shape,
     values: shape ? lastValues.get(shape.key) ?? shape.knobs.map((knob) => knob.start) : [],
-    armedOverLayerId: shape ? overLayerId : null,
+    pickedOver: shape ? pickedOver : null,
   });
-}
-
-export function clearArmedOverLayer(): void {
-  if (useReadyShapeArm.getState().armedOverLayerId !== null) useReadyShapeArm.setState({ armedOverLayerId: null });
 }
 
 export function setReadyShapeKnob(index: number, value: number): void {
