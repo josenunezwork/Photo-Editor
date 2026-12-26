@@ -9,6 +9,7 @@ import type { Layer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
 import type { Point } from '@/model/types';
 import { cloneSampleOffset } from '@/tools/paint/clone';
+import { rectOnImage } from '@/tools/paint/healRect';
 import {
   SPOT_HEAL_AUTOMATIC_MAX_RADIUS,
   SPOT_HEAL_MAX_REGION_PIXELS,
@@ -20,7 +21,7 @@ import {
   type SpotHealSource,
 } from '@/tools/paint/spotHeal';
 import { selectionValue, type DrawableTarget } from './coverage';
-import { partFitsWhenMoved, rectOnImage } from './healPastEdge';
+import { partFitsWhenMoved } from './healPastEdge';
 import type { PixelRegionRect } from './regionTileHistory';
 
 /**
