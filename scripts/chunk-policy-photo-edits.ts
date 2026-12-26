@@ -54,7 +54,16 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/hooks/replaceContentsStage.ts',
   ],
   'menu-rare-duplicate-photo': ['src/ui/canvas/hooks/duplicateDocument.ts'],
-  // What a PSD, OpenRaster or SVG file will not keep of the photo it is made from: all three writers read it.
+  // File ▸ Export Layered File: its window. What a PSD, OpenRaster or SVG file will not keep of the photo it is made
+  // from stands apart, since all three writers read it.
+  'menu-rare-layered-export': [
+    'src/ui/dialogs/LayeredExportDialog.tsx',
+    'src/ui/dialogs/LayeredExportReportComparison.tsx',
+    'src/ui/dialogs/layeredExportCopy.ts',
+    'src/ui/dialogs/layeredExportLosses.ts',
+    'src/ui/dialogs/layeredExportReportReference.ts',
+    'src/ui/dialogs/useLayeredExportWorkflow.ts',
+  ],
   'menu-rare-interchange-loss': ['src/lib/project/interchangeLossWarnings.ts'],
   // The Canvas Size window (`menu-rare-canvas-dialogs`), Another Size and a recorded crop read it.
   'menu-rare-canvas-frame': ['src/lib/document/canvasFrame.ts'],

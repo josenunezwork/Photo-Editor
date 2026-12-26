@@ -247,8 +247,8 @@ export async function createSvgExport({ document: source, only, drawPixels, save
       const reason = clipped.length > 0 ? 'other layers are clipped to it' : pictureReason(layer);
       const plain = layer.type === 'raster' && !layer.text && !layer.vector;
       if (reason || plain) {
-        if (reason) warn('layer-as-picture', `“${layer.name}” becomes a picture, because ${reason}.`, 'lossy', layer);
         if (plain) pixelNames.push(layer.name);
+        else warn('layer-as-picture', `“${layer.name}” becomes a picture, because ${reason!}.`, 'lossy', layer);
         addPixels(unit);
         continue;
       }

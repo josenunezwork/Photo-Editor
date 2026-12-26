@@ -250,13 +250,6 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/layout/StatusPopovers.tsx',
     'src/ui/layout/toolGestureRows.ts',
   ],
-  'menu-rare-layered-export': [
-    'src/ui/dialogs/LayeredExportDialog.tsx',
-    'src/ui/dialogs/LayeredExportReportComparison.tsx',
-    'src/ui/dialogs/layeredExportCopy.ts',
-    'src/ui/dialogs/layeredExportReportReference.ts',
-    'src/ui/dialogs/useLayeredExportWorkflow.ts',
-  ],
   // The top bar holds the seat; the picture in it arrives after the photo.
   'menu-rare-drag-out': [
     'src/ui/canvas/hooks/dragOutFile.ts',

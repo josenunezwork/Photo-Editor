@@ -483,6 +483,7 @@ export function ExportDialog({
 
   const shownDocument = review?.expectation.document.deref();
   const aiMark = useExportAiMark(shownDocument, exportScope);
+  const to8Bits = shownDocument?.bitDepth === 16 && !deepColor;
   const fileChoices: ExportFileChoices = {
     aiMade: aiMark.inFile, background: exportBackground, bitDepth: deepColor ? 16 : 8, metadataPolicy, scope: exportScope, quality: exportQuality,
     squareSize: deepColor ? undefined : squareSize, metadata: metadataPolicy === 'strip-all' ? EMPTY_EXPORT_METADATA : exportMetadata,
@@ -2295,7 +2296,7 @@ export function ExportDialog({
                           value={bitDepth === 16 ? '16' : '8'}
                         />
                       </div>
-                    ) : <p className="min-w-0 flex-1 self-center text-[12px] leading-4 text-secondary">{EXPORT_FLOW_COPY.lossless(effectiveSizeTargets.some((target) => target.scale !== 1))}</p>}
+                    ) : <p className="min-w-0 flex-1 self-center text-[12px] leading-4 text-secondary">{to8Bits ? exportFormat === 'tiff' ? null : EXPORT_FLOW_COPY.to8BitsHere : EXPORT_FLOW_COPY.lossless(effectiveSizeTargets.some((target) => target.scale !== 1))}</p>}
                     <div
                       className="w-[88px] shrink-0 text-right"
                       aria-busy={displayedPreview.status === 'loading' || undefined}
@@ -2314,7 +2315,7 @@ export function ExportDialog({
                   {/* Two lines are kept for whichever note a format brings, under the line about AI where there is one. */}
                   <div className={aiMark.aiMade ? 'min-h-16' : 'min-h-8'}>
                   {aiMark.aiMade ? <ExportAiMark aiMade={aiMark.aiMade} disabled={exporting} format={exportFormat} /> : null}
-                  {exportFormat === 'tiff' ? <TiffExportLossNotice activeLayerId={shownDocument?.activeLayerId ?? null} bitDepth={bitDepth} canChoose16Bit={!simple && deepColorAvailable} document={shownDocument ?? null} exportScope={exportScope} format={exportFormat} openMoreOptionsFor16Bit={simple && deepColorAvailable} /> : null}
+                  {exportFormat === 'tiff' && shownDocument ? <TiffExportLossNotice document={shownDocument} onKeep16Bits={deepColorAvailable ? () => setBitDepth(16) : undefined} scope={exportScope} to8Bits={to8Bits} /> : null}
                   {sizeNote ? <p className="text-[11px] leading-4 text-muted">{sizeNote}</p> : null}
                   {deliveryFormats.length > 1 && deliveryQualitySupported && !simple ? <p className="text-[11px] leading-4 text-muted">{EXPORT_FORMAT_SET_COPY.quality}</p> : null}
                   {offerExactWhite && !sizeNote ? <div className={QUIET_NOTE_CLASS}>

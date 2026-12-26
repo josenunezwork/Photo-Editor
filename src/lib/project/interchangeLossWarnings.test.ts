@@ -27,7 +27,7 @@ describe('interchange and TIFF pre-save loss warnings', () => {
     expect(photoshopLayerExtraLossWarnings(doc.layers[0]!)).toEqual([]);
     expect(openRasterDocumentLossWarnings(doc, [])).toEqual([]);
     expect(svgDocumentLossWarnings(doc, [], undefined)).toEqual([]);
-    expect(tiffExportLossNotes(doc, [], 8)).toEqual([]);
+    expect(tiffExportLossNotes(doc, [])).toEqual([]);
   });
 
   it('reports saved selections, 16-bit depth, ICC profile, guides, photo frames, and style order only when present', () => {
@@ -82,25 +82,11 @@ describe('interchange and TIFF pre-save loss warnings', () => {
       'icc-profile-not-exported',
       'photo-frame-rasterized',
     ]);
-    const tiff8 = tiffExportLossNotes(doc, [saved], 8);
-    expect(tiff8.some((line) => line.includes('16-bit color is reduced'))).toBe(true);
-    expect(tiff8.some((line) => line.includes('Display P3'))).toBe(true);
-    expect(tiff8.some((line) => line.includes('saved selection'))).toBe(true);
-    expect(tiff8.some((line) => line.includes('Photo frames'))).toBe(true);
-    const tiff16 = tiffExportLossNotes(doc, [saved], 16);
-    expect(tiff16.some((line) => line.includes('16-bit color is reduced'))).toBe(false);
-
-    // Respects unavailable / hidden 16-bit toggle and export scopes (selection / active-layer).
-    const tiffUnavailable = tiffExportLossNotes(doc, [saved], 8, { canChoose16Bit: false });
-    expect(tiffUnavailable).toContain('16-bit color is reduced to 8 bits per channel.');
-    expect(tiffUnavailable.some((line) => line.includes('Choose 16-bit'))).toBe(false);
-    const tiffMoreOptions = tiffExportLossNotes(doc, [saved], 8, { canChoose16Bit: false, openMoreOptionsFor16Bit: true });
-    expect(tiffMoreOptions).toContain('16-bit color is reduced to 8 bits per channel. Open More options to export 16-bit.');
-
-    const tiffSelection = tiffExportLossNotes(doc, [saved], 16, { exportScope: 'selection' });
-    expect(tiffSelection.some((line) => line.includes('active selection'))).toBe(false);
-
-    const tiffPlainActiveLayer = tiffExportLossNotes(doc, [saved], 16, { exportScope: 'active-layer', activeLayerId: 'bg' });
-    expect(tiffPlainActiveLayer).toEqual(['Color profile (Display P3) is converted to sRGB.']);
+    expect(tiffExportLossNotes(doc, [saved])).toEqual([
+      'TIFF saves one flat picture, so layers, masks, photo frames, and layer effects can’t be edited in it.',
+      'Not in the file: saved selections and guides.',
+    ]);
+    // One plain layer is what its file holds.
+    expect(tiffExportLossNotes(doc, [saved], 'active-layer', 'bg')).toEqual([]);
   });
 });

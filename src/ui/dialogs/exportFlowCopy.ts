@@ -22,6 +22,10 @@ export const EXPORT_FLOW_COPY = {
   originalNeedsActual: 'Choose 100% to compare with the original',
   /** Beside a format without a quality setting. */
   lossless: (resized: boolean) => resized ? 'Only the size changes; nothing is lost to compression.' : 'Keeps every pixel exactly as it is.',
+  /** For a 16-bit photo: said instead of "keeps every pixel", which would not be true. */
+  to8Bits: 'Colors go from 16 to 8 bits.',
+  to8BitsHere: 'Colors go from 16 to 8 bits. TIFF can keep 16.',
+  keep16Bits: 'Keep 16 Bits',
   wholeSourcePreview: 'Your whole photo',
   samplePreview: 'Part of the photo as the file will show it',
   regionEstimate: 'Estimated from parts of the photo; the final size may differ.',
