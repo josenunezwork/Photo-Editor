@@ -44,7 +44,7 @@ import {
   smudgeStrokeTouchedTileRects,
   type SmudgeOptions,
 } from '@/tools/paint/smudge';
-import { useHistoryBrushStore } from '@/state/historyBrushStore';
+import { historyBrushPixelsFor, useHistoryBrushStore } from '@/state/historyBrushStore';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { createCloneSourceTileCache } from '@/ui/canvas/pixelOps/cloneSourceTileCache';
 import { hasVisibleAlpha, type DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
@@ -71,7 +71,6 @@ import {
   healPixelsFromStroke,
 } from '@/ui/canvas/pixelOps/strokeSamples';
 import { strokeAxisPoint, type StrokeAxisLock } from './gestureGeometry';
-import { historyBrushPixelsFor } from './historyBrushPixels';
 import { holdLiquify, isLiquifyHoldStep } from './liquifyHold';
 import { copyDrawableTarget, redoFromCopy, restoreDrawableTarget } from './useDrawableTarget';
 import type { CloneSession, ConvolveSession, LiquifySession, RasterFrameFlush, SmudgeSession } from './interactionTypes';
