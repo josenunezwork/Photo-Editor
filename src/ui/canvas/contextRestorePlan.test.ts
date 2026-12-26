@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { createGL } from '@/engine/gl/context';
+import { errorMessage } from '@/lib/platform/errors';
 import { createHistoryState, pushCommand, type Command, type HistoryState } from '@/state/history';
 
 import { restoreContextFromCheckpoint } from './contextRestoreApply';
@@ -15,6 +17,7 @@ import {
   planContextRestore,
   viewportChangeIsUserActivity,
 } from './contextRestorePlan';
+import { engineInitFailureState } from './engineErrorCopy';
 
 interface FakeSession { document: { id: string } | null; history: HistoryState; label: string }
 interface FakeTab { id: string; session: FakeSession | null }
@@ -256,4 +259,10 @@ describe('first checkpoint timing after a document lands', () => {
       defer = contextCheckpointDeferMs({ now: at, lastViewportActivityAt: lastActivity, gestureActive: false })) at += defer;
     expect(at - 16).toBeLessThanOrEqual(CONTEXT_CHECKPOINT_FIRST_DELAY_MS + 100);
   });
+});
+
+it('recognises the refusal of a browser without WebGL2, the one failed start a person can mend', () => {
+  let refusal = '';
+  try { createGL({ getContext: () => null } as unknown as HTMLCanvasElement); } catch (error) { refusal = errorMessage(error, ''); }
+  expect(engineInitFailureState(refusal).kind).toBe('unsupported');
 });
