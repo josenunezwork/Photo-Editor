@@ -72,11 +72,11 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['View > Show Before and After', 'File > Revert to Saved'], ['original', 'original photo', 'original image', 'see original', 'view original', 'what changed']],
   [['Looks > Browse Looks'], ['look old', 'old', 'nostalgic', 'look like old photo', 'old photo look', 'old look', 'old fashioned', 'film look', 'instagram filter']],
   [['View > Fit on Screen'], ['see whole', 'see whole photo', 'see everything', 'show whole photo', 'whole photo', 'zoom all way out']],
-  [['File > New from Photos', 'Layer > Change Photo Layout', 'File > Place as Layer'], [
+  [['File > New Collage from Photos', 'Layer > Change Photo Layout', 'File > Place as Layer'], [
     'collage', 'make collage', 'photo collage', 'photo grid', 'grid', 'grid of photos', 'layout', 'photo layout', 'layouts', 'template', 'templates', 'mood board', 'moodboard',
     'photos in one', 'several photos', 'photos in grid', 'photos in row', 'diptych', 'triptych', 'multiple photos',
-    'photos side by side', 'two photos side by side', 'pictures side by side', 'photos next to each other', 'two photos next to each other', 'pictures next to each other']],
-  [['File > New from Photos', 'View > Show Before and After'], ['before after', 'before after photo', 'before and after photo', 'before after picture', 'before and after picture', 'comparison photo']],
+    'before and after', 'collage maker', 'picture collage', 'photos side by side', 'two photos side by side', 'pictures side by side', 'photos next to each other', 'two photos next to each other', 'pictures next to each other']],
+  [['File > New Collage from Photos', 'View > Show Before and After'], ['before after', 'before after photo', 'before and after photo', 'before after picture', 'before and after picture', 'comparison photo']],
   [['Layer > New Rectangle Frame', 'Layer > New Rounded Frame', 'Layer > New Circle Frame'], ['frame', 'frames', 'photo frame', 'picture frame', 'add frame', 'placeholder', 'image frame']],
   [['Layer > New Circle Frame'], ['round photo', 'circle photo', 'photo in circle', 'photo in shape', 'round frame']],
   // Below: what people ask of a photo in words no menu uses.

@@ -22,7 +22,7 @@ keys, `data-` attributes and chunk names keep their older words, because changin
 | Selection bar | The bar on the photo with the size of a selection and its actions (`SelectionBar`) | `src/ui/canvas/`, `src/lib/selection/` | selection HUD |
 | Crop frame | The box the Crop tool draws, with shade, grid and grips (`cropFramePainters.ts`) | `src/ui/canvas/overlay/` | geometry frame |
 | Brush ring | The circle at the pointer that shows size and softness. `brushCursorRing.ts` measures it, `brushRingPainter.ts` draws it | `src/lib/shell/`, `src/ui/canvas/overlay/` | brush HUD, brush ring metrics |
-| Photo frame | A shape a photo is seen through; several in a pattern are a photo layout | `src/lib/layer/`, `src/state/slices/photoFrameSlice.ts` | layout frame (that is guide data), collage |
+| Photo frame | A shape a photo is seen through; several in a pattern are a collage, and the pattern is its layout | `src/lib/layer/`, `src/state/slices/photoFrameSlice.ts` | layout frame (that is guide data), New from Photos (now New Collage from Photos) |
 | Sizes of a picture | The picture and what **Same in Another Size** made from it. They share a size link (`src/model/SizeLink.ts`); the size that has a change is the giver, one that lacks it is behind | `src/ui/canvas/another-size-lazy/`, `src/lib/document/` | variants, linked copies |
 | Badge | A price or a few words on a drawn shape: a group with one live shape and one live text | `src/ui/badges/`, `src/lib/badge/`, `src/model/shapeWithWords.ts` | a count or mark on a control |
 | Adjust panel | The panel with the selected layer's settings and its adjustments (`AdjustPanel.tsx`) | `src/ui/panels/`, `src/ui/panels/adjust/` | Properties panel, inspector |
