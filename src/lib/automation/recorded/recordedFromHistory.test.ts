@@ -147,12 +147,14 @@ describe('recordedFromHistoryV1', () => {
     expect(parseStoredRecordedAutomationV1(automationOf(result.steps)).ok).toBe(true);
   });
 
-  it('records a crop as a step of its own, saved as it was made', () => {
+  it('records a crop and a canvas size set by hand as steps of their own, saved as they were made', () => {
     const crop = { x: 32, y: 16, width: 64, height: 80, angle: 0.1, of: { width: 128, height: 128 } };
-    const stack = [brighten(0.4), recorded('Crop', { kind: 'crop', ...crop })];
-    const result = recordedFromHistoryV1(stack, all(stack), new Map([[0, nothingSelected], [1, nothingSelected]]));
+    const canvas = { width: 80, height: 80, of: { width: 64, height: 80 }, anchor: 'left', asked: { width: { share: 1 }, height: { share: 1 }, shape: [1, 1], fill: 'edge' } } as const;
+    const stack = [brighten(0.4), recorded('Crop', { kind: 'crop', ...crop }), recorded('Canvas size', { kind: 'resize-canvas', ...canvas })];
+    const result = recordedFromHistoryV1(stack, all(stack), new Map([[0, nothingSelected], [1, nothingSelected], [2, nothingSelected]]));
     expect(result.unrecorded).toEqual([]);
     expect(result.steps[1]).toMatchObject({ kind: 'crop', say: 'Straighten and crop to 4:5', literal: crop, status: 'decided' });
+    expect(result.steps[2]).toMatchObject({ kind: 'canvas', say: 'Extend the canvas to a square', literal: canvas, status: 'decided' });
     const saved = parseStoredRecordedAutomationV1(JSON.parse(canonicalRecordedAutomationJsonV1(automationOf(result.steps))!));
     expect(saved.ok && saved.automation.steps).toEqual(result.steps);
   });
