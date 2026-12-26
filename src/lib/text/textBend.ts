@@ -150,6 +150,146 @@ export function textPathNearestStart(bend: TextPathBend, origin: Point, sourcePo
   return Math.max(0, Math.min(1, bestD / total));
 }
 
+/** Cap-height reach above the baseline, used to keep letter tops clear across a sharp inner corner. */
+const CAP_HEIGHT = 0.75;
+/** Minimum concave turn over a short window to count as a sharp inner corner rather than a gentle curve (~32 deg). */
+const SHARP_INNER_CORNER_RAD = 0.55;
+
+function shortestAngleDelta(from: number, to: number): number {
+  let delta = (to - from) % TAU;
+  if (delta > Math.PI) delta -= TAU;
+  if (delta <= -Math.PI) delta += TAU;
+  return delta;
+}
+
+interface InnerCornerZone {
+  readonly lo: number;
+  readonly hi: number;
+}
+
+/**
+ * Finds sharp concave corners on the letter side of `poly` (such as the cleft of a heart) where letter tops would
+ * cross and overlap. Gentle curves and convex corners return an empty list so their placement stays identical.
+ */
+function findSharpInnerCorners(
+  poly: SampledPolyline,
+  normalHeight: number,
+  fontSize: number,
+  eps: number,
+  step: number,
+): InnerCornerZone[] {
+  const topReach = normalHeight >= 0
+    ? Math.max(normalHeight, fontSize * CAP_HEIGHT - (fontSize * MIDDLE - normalHeight))
+    : normalHeight - fontSize * 0.4;
+  if (Math.abs(topReach) < 1e-3 || poly.total <= step * 2) return [];
+
+  const innerSign = normalHeight >= 0 ? -1 : 1;
+  const windowHalf = Math.min(poly.total * 0.12, Math.max(eps * 1.5, Math.abs(topReach) * 0.28));
+  const scanStep = Math.max(step * 0.5, Math.min(windowHalf * 0.5, fontSize * 0.12));
+  const maxHalf = Math.min(Math.abs(topReach) * 3, poly.total * 0.25);
+
+  const innerTurnAt = (d: number): number => {
+    const a = poseAlong(poly, d - windowHalf, eps).angle;
+    const b = poseAlong(poly, d + windowHalf, eps).angle;
+    return innerSign * shortestAngleDelta(a, b);
+  };
+  const topAt = (d: number): Point => {
+    const pose = poseAlong(poly, d, eps);
+    return { x: pose.x + topReach * Math.sin(pose.angle), y: pose.y - topReach * Math.cos(pose.angle) };
+  };
+
+  // Sample inner turn along the path and locate local peaks above the sharp-corner threshold.
+  const startD = poly.closed ? 0 : windowHalf;
+  const endD = poly.closed ? poly.total : poly.total - windowHalf;
+  if (endD <= startD) return [];
+  const sampleDs: number[] = [];
+  const sampleTurns: number[] = [];
+  for (let d = startD; d < endD; d += scanStep) {
+    sampleDs.push(d);
+    sampleTurns.push(innerTurnAt(d));
+  }
+  const n = sampleDs.length;
+  if (n === 0) return [];
+
+  const rawZones: InnerCornerZone[] = [];
+  for (let i = 0; i < n; i += 1) {
+    const turn = sampleTurns[i]!;
+    if (turn < SHARP_INNER_CORNER_RAD) continue;
+    const prevIdx = i > 0 ? i - 1 : poly.closed ? n - 1 : -1;
+    const nextIdx = i + 1 < n ? i + 1 : poly.closed ? 0 : -1;
+    if (prevIdx >= 0 && sampleTurns[prevIdx]! > turn) continue;
+    if (nextIdx >= 0 && sampleTurns[nextIdx]! >= turn) continue;
+
+    // Expand symmetrically around the corner peak until the letter-top envelope stops crossing back over itself.
+    const center = sampleDs[i]!;
+    let r = Math.max(eps, scanStep);
+    while (r < maxHalf) {
+      const pBefore = pointAlong(poly, center - r);
+      const pAfter = pointAlong(poly, center + r);
+      const chordX = pAfter.x - pBefore.x;
+      const chordY = pAfter.y - pBefore.y;
+      const chordLen = Math.hypot(chordX, chordY);
+      const tBefore = topAt(center - r);
+      const tAfter = topAt(center + r);
+      const topAdvance = chordLen > 1e-6
+        ? ((tAfter.x - tBefore.x) * chordX + (tAfter.y - tBefore.y) * chordY) / chordLen
+        : -1;
+      if (topAdvance >= 0) break;
+      r += scanStep;
+    }
+    rawZones.push({ lo: center - r, hi: center + r });
+  }
+  if (rawZones.length === 0) return [];
+
+  // Normalize onto [0, total] for closed paths (splitting wrap-around zones) and merge overlaps.
+  const normalized: InnerCornerZone[] = [];
+  for (const zone of rawZones) {
+    if (!poly.closed) {
+      const lo = Math.max(0, zone.lo);
+      const hi = Math.min(poly.total, zone.hi);
+      if (hi > lo) normalized.push({ lo, hi });
+    } else if (zone.lo < 0) {
+      normalized.push({ lo: 0, hi: Math.min(poly.total, zone.hi) });
+      normalized.push({ lo: Math.max(0, zone.lo + poly.total), hi: poly.total });
+    } else if (zone.hi > poly.total) {
+      normalized.push({ lo: Math.max(0, zone.lo), hi: poly.total });
+      normalized.push({ lo: 0, hi: Math.min(poly.total, zone.hi - poly.total) });
+    } else {
+      normalized.push(zone);
+    }
+  }
+  normalized.sort((a, b) => a.lo - b.lo);
+  const merged: InnerCornerZone[] = [];
+  for (const zone of normalized) {
+    const last = merged[merged.length - 1];
+    if (last && zone.lo <= last.hi) merged[merged.length - 1] = { lo: last.lo, hi: Math.max(last.hi, zone.hi) };
+    else merged.push(zone);
+  }
+  const covered = merged.reduce((sum, zone) => sum + (zone.hi - zone.lo), 0);
+  return covered < poly.total * 0.8 ? merged : [];
+}
+
+/** If `d` lies inside a sharp inner corner zone, returns its `[lo, hi]` in the same unwrapped coordinates as `d`. */
+function cornerZoneAt(zones: readonly InnerCornerZone[], d: number, total: number, closed: boolean): InnerCornerZone | null {
+  if (zones.length === 0) return null;
+  const wrap = closed ? Math.floor(d / total) : 0;
+  const local = closed ? d - wrap * total : d;
+  for (const zone of zones) {
+    if (local > zone.lo && local < zone.hi) {
+      const shift = wrap * total;
+      // Merge across the closed-path seam if a zone touches 0 and another touches `total`.
+      if (closed && zone.lo === 0 && zones[zones.length - 1]!.hi === total) {
+        return { lo: shift + zones[zones.length - 1]!.lo - total, hi: shift + zone.hi };
+      }
+      if (closed && zone.hi === total && zones[0]!.lo === 0) {
+        return { lo: shift + zone.lo, hi: shift + total + zones[0]!.hi };
+      }
+      return { lo: shift + zone.lo, hi: shift + zone.hi };
+    }
+  }
+  return null;
+}
+
 /**
  * Places every piece of every line along a Pen path, with middle-height spacing so letters neither bunch in valleys
  * nor fan apart over crests. Closed paths cap long lines so the last letter stops before hitting the first.
@@ -174,6 +314,7 @@ export function placeTextOnPath(
   return lines.map((line) => {
     if (!line.pieces.length) return [];
     const normalHeight = middle - line.drop;
+    const corners = findSharpInnerCorners(poly, normalHeight, fontSize, eps, step);
     const middleAt = (d: number): Point => {
       const pose = poseAlong(poly, d, eps);
       return { x: pose.x + normalHeight * Math.sin(pose.angle), y: pose.y - normalHeight * Math.cos(pose.angle) };
@@ -184,13 +325,17 @@ export function placeTextOnPath(
       let prevM = middleAt(0);
       for (let d = step; d < poly.total; d += step) {
         const nextM = middleAt(d);
-        loopLen += Math.max(step * 0.2, Math.hypot(nextM.x - prevM.x, nextM.y - prevM.y));
+        if (!cornerZoneAt(corners, d - step * 0.5, poly.total, true)) {
+          loopLen += Math.max(step * 0.2, Math.hypot(nextM.x - prevM.x, nextM.y - prevM.y));
+        }
         prevM = nextM;
       }
       const rem = poly.total - Math.floor(poly.total / step) * step;
       if (rem > 1e-6) {
         const endM = middleAt(poly.total);
-        loopLen += Math.max(rem * 0.2, Math.hypot(endM.x - prevM.x, endM.y - prevM.y));
+        if (!cornerZoneAt(corners, poly.total - rem * 0.5, poly.total, true)) {
+          loopLen += Math.max(rem * 0.2, Math.hypot(endM.x - prevM.x, endM.y - prevM.y));
+        }
       }
       const span = lineLength(line);
       const limit = Math.max(fontSize, loopLen - fontSize * CLOSING_GAP);
@@ -203,17 +348,27 @@ export function placeTextOnPath(
 
     // One walk forward and one back from d0, nearest letters first: a long line costs its length once, not once per letter.
     const walker = (sign: 1 | -1) => {
-      let d = d0;
+      const startZone = cornerZoneAt(corners, d0, poly.total, poly.closed);
+      let d = startZone ? (sign > 0 ? startZone.hi : startZone.lo) : d0;
       let walked = 0;
       let prevM = middleAt(d);
       return (goal: number): number => {
         if (goal <= walked) return d;
         for (;;) {
           const nextD = d + sign * step;
+          const zone = cornerZoneAt(corners, nextD, poly.total, poly.closed);
+          if (zone) {
+            // Step cleanly over a sharp inner corner without counting the folded jump as forward letter advance.
+            d = sign > 0 ? zone.hi : zone.lo;
+            prevM = middleAt(d);
+            continue;
+          }
           const nextM = middleAt(nextD);
           const covered = Math.max(step * 0.35, Math.hypot(nextM.x - prevM.x, nextM.y - prevM.y));
           if (walked + covered >= goal) {
-            return d + sign * step * ((goal - walked) / covered);
+            const landed = d + sign * step * ((goal - walked) / covered);
+            const landedZone = cornerZoneAt(corners, landed, poly.total, poly.closed);
+            return landedZone ? (sign > 0 ? landedZone.hi : landedZone.lo) : landed;
           }
           walked += covered;
           d = nextD;

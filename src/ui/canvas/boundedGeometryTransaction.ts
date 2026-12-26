@@ -30,6 +30,8 @@ import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { resolveDeviceHistoryMemoryBudgetBytes } from '@/state/history';
 import { useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
 import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
+import { prepareScaledGeometryTextLayers } from '@/state/sourceLayerPixels';
+import { scaleDocumentGeometryText } from '@/state/textUniformScale';
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { showDocumentEditSuccess } from './documentEditNotifications';
 import { type GeometryCompanion } from './geometryCompanion';
@@ -165,8 +167,15 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
     return;
   }
   const rawAfter = materializeDocumentGeometryPlan(host.plan, before);
-  const after = rawAfter && host.afterTransform ? host.afterTransform(rawAfter) : rawAfter;
-  if (!after) return;
+  const transformedAfter = rawAfter && host.afterTransform ? host.afterTransform(rawAfter) : rawAfter;
+  if (!transformedAfter) return;
+  const canRenderText = Boolean(bridge.replaceLayerPixelsChecked || bridge.installLayerPixelsChecked);
+  const canScaleMaskedText = Boolean(bridge.readMaskPixels && (bridge.uploadMaskTopDown ?? bridge.uploadMask));
+  const { document: after, rescaled: rescaledText } = scaleDocumentGeometryText(
+    before, transformedAfter, host.plan, host.runtime.caps?.maxTextureSize ?? Infinity, canRenderText,
+    { allowMasked: canScaleMaskedText },
+  );
+  const renderScaledText = prepareScaledGeometryTextLayers(() => useEditorStore.getState().resourceBridge, rescaledText);
 
   const inverseWork = inverseDocumentGeometryResourceWork(work);
   const needsCheckpoint = inverseWork === null && work.beforePlan.length > 0;
@@ -182,6 +191,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
   let beforeCheckpoint: GeometryCheckpoint | null = null;
   const detailed: GeometryCheckpointLayer[] = [];
   let mutated = false;
+  let textMutated = false;
   let completedLayers = 0;
   let published = false;
   let released = false;
@@ -223,6 +233,10 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
         mutated = true;
         completedLayers = count;
       });
+      if (rescaledText.length > 0) {
+        textMutated = true;
+        renderScaledText('after');
+      }
       if (!adapter.matchesPlan(work.afterPlan) || !current()) throw new Error('Geometry result could not be verified.');
       controller.signal.throwIfAborted();
       stopProgress();
@@ -239,6 +253,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
         if (!resolved.adapter.matchesPlan(stepWork.beforePlan)) throw new Error('Geometry history predecessor changed.');
         replayCompletedLayers = 0;
         resolved.adapter.transformSync(stepWork, count => { replayCompletedLayers = count; });
+        renderScaledText(forward ? 'after' : 'before');
         resolved.runtime.finishBoundedDocumentGeometry(stepWork.afterPlan);
         if (!resolved.adapter.matchesPlan(stepWork.afterPlan)) throw new Error('Geometry history restore is inexact.');
         verifyReplay = resolved.adapter.witness(stepWork.afterPlan);
@@ -253,6 +268,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
           resolved.adapter.transformSync(partial);
           resolved.runtime.finishBoundedDocumentGeometry(partial.afterPlan);
         }
+        renderScaledText(forward ? 'before' : 'after');
         if (!resolved.adapter.matchesPlan(revertWork.afterPlan)) throw new Error('Geometry recovery is inexact.');
       };
 
@@ -308,6 +324,10 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
         host.runtime.restoreDrawableTiles(entry.layerId, 'layer', [tile]);
       });
     }
+    if (rescaledText.length > 0) {
+      textMutated = true;
+      renderScaledText('after');
+    }
     if (!adapter.matchesPlan(work.afterPlan) || !current()) throw new Error('Geometry result could not be verified.');
     controller.signal.throwIfAborted();
     stopProgress();
@@ -352,6 +372,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
         throw new Error('Geometry history predecessor changed.');
       }
       redraw(work);
+      renderScaledText('after');
       if (!replayAdapter.matchesPlan(work.afterPlan)) throw new Error('Geometry history restore is inexact.');
       verifyReplay = replayAdapter.witness(work.afterPlan);
     };
@@ -362,6 +383,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
       }
       undoCompletedLayers = 0;
       replayAdapter.restore(retainedBefore, count => { undoCompletedLayers = count; });
+      renderScaledText('before');
       replayRuntime.finishBoundedDocumentGeometry(work.beforePlan);
       if (!replayAdapter.matchesPlan(work.beforePlan)) throw new Error('Geometry history restore is inexact.');
       verifyReplay = replayAdapter.witness(work.beforePlan);
@@ -370,6 +392,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
     const compensateRedoLossy = () => {
       if (host.currentRuntime() !== replayRuntime || replayRuntime.isContextLost()) throw new Error('Geometry recovery renderer changed.');
       replayAdapter.restore(retainedBefore);
+      renderScaledText('before');
       replayRuntime.finishBoundedDocumentGeometry(work.beforePlan);
       if (!replayAdapter.matchesPlan(work.beforePlan)) throw new Error('Geometry recovery is inexact.');
     };
@@ -377,6 +400,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
     const compensateUndoLossy = () => {
       if (host.currentRuntime() !== replayRuntime || replayRuntime.isContextLost()) throw new Error('Geometry recovery renderer changed.');
       if (undoCompletedLayers > 0) redraw(sliceDocumentGeometryResourceWork(work, 0, undoCompletedLayers));
+      renderScaledText('after');
       if (!replayAdapter.matchesPlan(work.afterPlan)) throw new Error('Geometry recovery is inexact.');
     };
 
@@ -440,6 +464,7 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
       } else if (mutated && !adapter.matchesPlan(work.beforePlan)) {
         throw new Error('Geometry rollback is inexact.');
       }
+      if (textMutated) renderScaledText('before');
       initial.releaseDocumentIsolation(token, current);
       released = true;
       await disposeGeometryCheckpoint([...beforeCheckpoint ?? [], ...detailed]);
