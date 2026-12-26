@@ -4,7 +4,7 @@ import { zipSync } from 'fflate';
 
 import { formatCalendarYearSpan } from '@/lib/document/calendar/calendarDates';
 import {
-  buildCalendarPageDocument, buildCalendarPrintPdfBytes, CALENDAR_PHOTO_MIN_LONG_EDGE, decodeFittedCalendarPhoto,
+  buildCalendarPageDocument, buildCalendarPrintPdfBytes, CALENDAR_PHOTO_MIN_LONG_EDGE, CENTER_FOCUS, decodeFittedCalendarPhoto,
   extractCalendarPhotoFocus, findCalendarPhotoLayer, type CalendarCompositeRenderer, type CalendarPagePhotoSource,
 } from '@/lib/document/calendar/calendarDocument';
 import { calendarPageCount, calendarPagePixels, computeCalendarPageLayout, type CalendarProjectRecord, type CalendarSpec } from '@/lib/document/calendar/calendarLayout';
@@ -163,15 +163,28 @@ async function buildAndSavePages(params: {
   } finally { gpu.dispose(); }
 }
 
-async function decodeSlot(slot: CalendarPhotoSlotInput | null, frame: { w: number; h: number }, floor: number, actions: CanvasActions | null, cache: Map<string, PixelBuffer>, signal?: AbortSignal): Promise<CalendarPagePhotoSource | null> {
+const slotCacheKey = (slot: CalendarPhotoSlotInput, floor: number) => `${slot.name}:${slot.file?.size ?? 0}:${slot.file?.lastModified ?? 0}:${slot.tabId ?? ''}:${floor}`;
+
+async function decodeSlot(slot: CalendarPhotoSlotInput | null, frame: { w: number; h: number }, floor: number, actions: CanvasActions | null, cache: Map<string, PixelBuffer>, usesLeft: Map<string, number>, signal?: AbortSignal): Promise<CalendarPagePhotoSource | null> {
   if (!slot) return null;
   if (slot.pixels) return { name: slot.name, pixels: slot.pixels, focus: slot.focus };
-  const key = `${slot.name}:${slot.file?.size ?? 0}:${slot.tabId ?? ''}:${floor}`, hit = cache.get(key);
-  if (hit) return { name: slot.name, pixels: hit, focus: slot.focus };
+  const key = slotCacheKey(slot, floor), left = (usesLeft.get(key) ?? 1) - 1;
+  usesLeft.set(key, left);
+  const hit = cache.get(key);
+  if (hit) { if (left <= 0) cache.delete(key); return { name: slot.name, pixels: hit, focus: slot.focus }; }
   const blob: Blob | undefined = slot.file ?? (slot.tabId && actions?.photoLayouts ? (await actions.photoLayouts.readPhotos([slot.tabId])).files[0] : undefined);
   const pixels = blob ? await decodeFittedCalendarPhoto(blob, frame, signal, floor) : null;
-  if (pixels) cache.set(key, pixels);
+  if (pixels && left > 0) cache.set(key, pixels);
   return pixels ? { name: slot.name, pixels, focus: slot.focus } : null;
+}
+
+function countSlotUses(slots: readonly (CalendarPhotoSlotInput | null)[] | undefined, total: number, floor: number): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (let i = 0; i < total; i += 1) {
+    const s = slots?.[i];
+    if (s && !s.pixels && (s.file || s.tabId)) { const k = slotCacheKey(s, floor); counts.set(k, (counts.get(k) ?? 0) + 1); }
+  }
+  return counts;
 }
 
 export async function createCalendarProject(params: {
@@ -180,7 +193,8 @@ export async function createCalendarProject(params: {
 }): Promise<CalendarProjectRecord> {
   const { spec, slots, actions, onProgress, signal } = params;
   const calendarId = createId('cal').replace(/[^a-z0-9_-]/giu, ''), floor = decodeFloor(spec), now = Date.now(), cache = new Map<string, PixelBuffer>();
-  const { pages, snaps } = await buildAndSavePages({ calendarId, spec, resolvePhoto: (i, f) => decodeSlot(slots[i] ?? null, f, floor, actions, cache, signal), refIdFor: () => createId('library-doc-ref'), onProgress, signal });
+  const usesLeft = countSlotUses(slots, calendarPageCount(spec.design), floor);
+  const { pages, snaps } = await buildAndSavePages({ calendarId, spec, resolvePhoto: (i, f) => decodeSlot(slots[i] ?? null, f, floor, actions, cache, usesLeft, signal), refIdFor: () => createId('library-doc-ref'), onProgress, signal });
   let committed = false;
   try {
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
@@ -189,10 +203,12 @@ export async function createCalendarProject(params: {
     committed = true;
     const record: CalendarProjectRecord = { calendarId, projectId: project.id, spec, pages: pages.map(({ pageIndex, refId, title, focus }) => ({ pageIndex, refId, title, focus })), updatedAt: Date.now() };
     saveCalendarRecord(record);
+    if (signal?.aborted) return record;
     const targetRef = project.documents[Math.max(0, Math.min(pages.length - 1, params.openPageIndex))] ?? project.documents[0];
     if (actions && targetRef) await openAndLink(project, targetRef, actions, false);
     return record;
   } finally {
+    cache.clear();
     if (!committed) await Promise.allSettled(snaps.map((s) => discardFreshProjectDocumentSnapshotV1({ ...s, fidelity: s.fidelity ?? 'editable' })));
   }
 }
@@ -206,10 +222,12 @@ export async function applyCalendarDesignToAllPages(params: {
   const project = await resolveProject(record.projectId);
   if (!project) throw new Error('The calendar project could not be found.');
   const floor = decodeFloor(nextSpec), now = Date.now(), cache = new Map<string, PixelBuffer>();
+  const usesLeft = countSlotUses(slotOverrides, calendarPageCount(nextSpec.design), floor);
   const srcByIdx = new Map(record.pages.flatMap((p) => { const r = project.documents.find((d) => d.id === p.refId); return r?.source.kind === 'snapshot' ? [[p.pageIndex, { tileId: r.source.tileDocumentId, focus: p.focus }] as const] : []; }));
+  const prevByIdx = new Map((record.previousDesign?.pageRefs ?? []).map((p) => [p.pageIndex, { tileId: p.tileDocumentId, focus: record.previousDesign!.pages.find((l) => l.pageIndex === p.pageIndex)?.focus ?? CENTER_FOCUS }] as const));
 
   const readPreserved = async (idx: number): Promise<CalendarPagePhotoSource | null> => {
-    const meta = srcByIdx.get(idx) ?? srcByIdx.get(0);
+    const meta = srcByIdx.get(idx) ?? prevByIdx.get(idx) ?? srcByIdx.get(0);
     if (!meta) return null;
     const header = await loadProjectDocumentSnapshotHeader(meta.tileId);
     const photo = header ? findCalendarPhotoLayer(header.document) : null;
@@ -226,10 +244,10 @@ export async function applyCalendarDesignToAllPages(params: {
 
   const { pages, snaps } = await buildAndSavePages({
     calendarId: record.calendarId, spec: nextSpec, onProgress, signal,
-    refIdFor: (i) => record.pages.find((p) => p.pageIndex === i)?.refId ?? createId('library-doc-ref'),
+    refIdFor: (i) => record.pages.find((p) => p.pageIndex === i)?.refId ?? record.previousDesign?.pages.find((p) => p.pageIndex === i)?.refId ?? createId('library-doc-ref'),
     resolvePhoto: async (i, f) => {
       const ov = slotOverrides?.[i] ?? null;
-      if (ov && (ov.file || ov.tabId || ov.pixels)) return decodeSlot(ov, f, floor, actions, cache, signal);
+      if (ov && (ov.file || ov.tabId || ov.pixels)) return decodeSlot(ov, f, floor, actions, cache, usesLeft, signal);
       const p = await readPreserved(ov?.existingPageIndex ?? i);
       return p ? { ...p, focus: ov?.focus ?? p.focus } : null;
     },
@@ -279,7 +297,10 @@ export async function undoCalendarDesignChange(record: CalendarProjectRecord, ac
   if (!prev?.pageRefs.length) return null;
   const project = await resolveProject(record.projectId);
   if (!project) throw new Error('The calendar project could not be found.');
-  const thumbs = new Map(await Promise.all(prev.pageRefs.map(async (r) => [r.tileDocumentId, (await loadProjectDocumentComposite(r.tileDocumentId)) ? pixelsToLibraryThumbnail((await loadProjectDocumentComposite(r.tileDocumentId))!) : null] as const)));
+  const thumbs = new Map(await Promise.all(prev.pageRefs.map(async (r) => {
+    const comp = await loadProjectDocumentComposite(r.tileDocumentId);
+    return [r.tileDocumentId, comp ? pixelsToLibraryThumbnail(comp) : null] as const;
+  })));
   const activeDoc = useEditorStore.getState().document, activeId = findCalendarPageIdentity(activeDoc);
   const replaceActive = Boolean(actions && activeDoc && activeId?.calendarId === record.calendarId);
   const priorLink = replaceActive && activeDoc ? getProjectDocumentLink(activeDoc.id) : undefined;

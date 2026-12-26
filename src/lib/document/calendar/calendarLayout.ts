@@ -320,10 +320,10 @@ export function computeCalendarPageLayout(spec: CalendarSpec, pageIndex: number,
   putText({ id: 'st-y', name: 'Year', content: mRef!.year.toString(), x: margin + Math.round(innerW * 0.65), y: headY + Math.round((mSize - ySize) * 0.48), boxWidth: Math.round(innerW * 0.35), fontSize: ySize, fontWeight: 300, color: muted, align: 'right', letterSpacing: Math.round(ySize * 0.08) });
   putRule('st-r', margin, ruleY, width - margin, ruleY);
   const mono = 'Menlo, "SF Mono", Monaco, Consolas, ui-monospace, monospace';
-  const totalCols = totalDays * 3 - 1;
-  const daySize = Math.max(10, Math.min(Math.floor(innerW / (totalCols * 0.605)), Math.round(shortEdge * 0.015)));
+  const maxCols = 31 * 3 - 1;
+  const daySize = Math.max(10, Math.min(Math.floor(innerW / (maxCols * 0.605)), Math.round(shortEdge * 0.0165)));
   const adv = daySize * 0.602, dotR = Math.max(2.5, Math.round(shortEdge * 0.0028));
-  const stripStartX = margin + Math.round((innerW - totalCols * adv) / 2);
+  const stripStartX = margin;
   const wkStartDow = spec.weekStart === 'sunday' ? 0 : 1;
   const wkY = ruleY + Math.round(shortEdge * 0.01), wdY = spec.showWeekNumbers ? wkY + Math.round(daySize * 1.35) : ruleY + Math.round(shortEdge * 0.018);
   const dayY = wdY + Math.round(daySize * 1.48), dotY = dayY + Math.round(daySize * 1.42);
@@ -334,11 +334,11 @@ export function computeCalendarPageLayout(spec: CalendarSpec, pageIndex: number,
   for (let d = 1; d <= totalDays; d += 1) {
     if (d > 1) { wdChunks.push(' '); dayChunks.push(' '); wkChunks.push(' '); wdCur += 1; }
     const dow = dayOfWeek(mRef!.year, mRef!.month, d), weekend = dow === 0 || dow === 6;
-    const ch = Array.from(narrow[dow] ?? ' ')[0] ?? ' ', wdTok = (ch.codePointAt(0) ?? 0) > 0x2e7f ? ch : ` ${ch}`;
+    const ch = Array.from(narrow[dow] ?? ' ')[0] ?? ' ', wdTok = (ch.codePointAt(0) ?? 0) > 0x2e7f ? ch : `${ch} `;
     wdChunks.push(wdTok);
     stripRuns.push({ start: wdCur, end: wdCur + wdTok.length, style: { fontWeight: 400, color: weekend ? accent : muted } });
     wdCur += wdTok.length;
-    dayChunks.push(d.toString().padStart(2, ' '));
+    dayChunks.push(d < 10 ? `${d} ` : d.toString());
     const wn = spec.weekStart === 'monday' ? isoWeekNumber(mRef!.year, mRef!.month, d) : sundayWeekNumber(mRef!.year, mRef!.month, d);
     wkChunks.push(spec.showWeekNumbers && (dow === wkStartDow || d === 1) ? wn.toString().padStart(2, '0') : '  ');
   }
@@ -352,7 +352,7 @@ export function computeCalendarPageLayout(spec: CalendarSpec, pageIndex: number,
     const dow = dayOfWeek(mRef!.year, mRef!.month, d), weekend = dow === 0 || dow === 6, hasOwn = ownByDay.has(d), hasHol = holByDay.has(d);
     stripRuns.push({ start: dayCur, end: dayCur + 2, style: { fontSize: daySize, fontWeight: hasOwn ? 600 : weekend ? 400 : 500, color: weekend ? muted : ink } });
     if (hasOwn || hasHol) {
-      dots.push({ id: `st-dot-${d}`, cx: Math.round(stripStartX + ((d - 1) * 3 + (d < 10 ? 1.5 : 1)) * adv), cy: dotY, radius: hasOwn ? dotR : Math.max(2, Math.round(dotR * 0.72)), color: hasOwn ? accent : muted });
+      dots.push({ id: `st-dot-${d}`, cx: Math.round(stripStartX + ((d - 1) * 3 + (d < 10 ? 0.5 : 1)) * adv), cy: dotY, radius: hasOwn ? dotR : Math.max(2, Math.round(dotR * 0.72)), color: hasOwn ? accent : muted });
     }
     dayCur += 2;
   }

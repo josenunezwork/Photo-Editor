@@ -89,6 +89,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       // the invariant that every published chord is a real record value.
       { action: 'Keyboard shortcuts (alternate)', shortcut: 'F1' },
       { action: 'Go to notifications, and back', shortcut: 'F8' },
+      { action: 'Go to the menu bar', shortcut: 'F10' },
     ],
   },
   {
@@ -116,8 +117,8 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Leave Zen mode', shortcut: 'Esc' },
       { action: 'Join to the last stroke with a straight line', shortcut: 'Shift+click' },
       { action: 'Set the clone or heal source', shortcut: 'Alt+click' },
-      { action: 'Sample the opposite color target', shortcut: 'Alt+click' },
-      { action: 'Sample color with Eyedropper while painting or filling', shortcut: 'Alt+click' },
+      { action: 'Pick the other color (foreground or background)', shortcut: 'Alt+click' },
+      { action: 'Pick a color while painting or filling', shortcut: 'Alt+click' },
       { action: 'Zoom out with the Zoom tool', shortcut: 'Alt+click' },
       { action: 'Bold or italic while typing text on the photo', shortcut: TEXT_STYLE_SHORTCUT },
       { action: 'Larger or smaller letters while typing', shortcut: TEXT_SIZE_SHORTCUT },
@@ -136,11 +137,11 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     ],
   },
   {
-    title: 'Project Hub',
+    title: 'Projects',
     rows: [
-      { action: 'Open or close Project Hub', shortcut: SHORTCUTS.projectHub },
+      { action: 'Open or close Projects', shortcut: SHORTCUTS.projectHub },
       { action: 'Find a project or photo', shortcut: '/' },
-      { action: 'Move between hub sections', shortcut: 'Arrow keys' },
+      { action: 'Move between sections', shortcut: 'Arrow keys' },
       { action: 'Jump to first or last section', shortcut: 'Home / End' },
       { action: 'Move through search results', shortcut: '↑ / ↓' },
       { action: 'Open search result', shortcut: 'Enter' },
@@ -385,7 +386,7 @@ const sectionTitled = (title: string): ShortcutHelpSection[] => {
 /** The editor's sections as the sheet shows them: what a hand reaches for while editing first, moving around the app last. */
 const EDITOR_SECTION_ORDER: readonly string[] = [
   'General', 'Edit', 'Tools', 'Brush and Color', 'Canvas and Pointer', 'View',
-  'Layer', 'Select', 'Image', 'File', 'Coming from Photoshop', 'Document Tabs', 'Search Commands', 'Project Hub',
+  'Layer', 'Select', 'Image', 'File', 'Coming from Photoshop', 'Document Tabs', 'Search Commands', 'Projects',
 ];
 
 /** A second key for a command, printed beside the first instead of on a row of its own. */
@@ -442,10 +443,10 @@ function sectionsForContext(context: ShortcutContext): ShortcutHelpSection[] {
         )),
       ];
     case 'hub': {
-      const hubSection = KEYBOARD_SHORTCUT_SECTIONS.find((candidate) => candidate.title === 'Project Hub');
+      const hubSection = KEYBOARD_SHORTCUT_SECTIONS.find((candidate) => candidate.title === 'Projects');
       return [
         {
-          title: 'Project Hub',
+          title: 'Projects',
           rows: [
             { action: 'Open file', shortcut: SHORTCUTS.open },
             { action: 'New canvas', shortcut: SHORTCUTS.newDocument },
@@ -458,7 +459,7 @@ function sectionsForContext(context: ShortcutContext): ShortcutHelpSection[] {
     case 'project':
       // On a project's page `/` finds a photo, so the Hub's own meaning for it is left out.
       return [...sectionTitled('Project photos'), ...sectionTitled('Cull'),
-        ...sectionTitled('Project Hub').map((section) => ({ ...section, rows: section.rows.filter((row) => row.shortcut !== '/') })),
+        ...sectionTitled('Projects').map((section) => ({ ...section, rows: section.rows.filter((row) => row.shortcut !== '/') })),
         ...EVERYWHERE_TITLES.flatMap(sectionTitled)];
     case 'quicklook':
       return sectionTitled('Quick Look');
@@ -483,6 +484,8 @@ const SHORTCUT_SEARCH_ALIASES: Record<string, string> = {
   'resize canvas': 'canvas size',
   'export for web': EXPORT_IMAGE_COPY.title.toLowerCase(),
   'command palette': 'search commands',
+  'project hub': 'projects',
+  eyedropper: 'color picker',
   'new document': 'new canvas',
   handoff: 'full editor report',
   palette: 'search commands',

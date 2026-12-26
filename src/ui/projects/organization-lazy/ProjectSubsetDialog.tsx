@@ -126,7 +126,7 @@ export function ProjectSubsetDialog({ workflow }: ProjectSubsetDialogProps) {
 
   const tone: DialogTone = created ? 'success' : settledError ? 'warn' : 'tool';
   const HeaderIcon = created ? CheckCircle2 : settledError ? TriangleAlert : FolderPlus;
-  const title = created ? COPY.title : COPY.dialogTitle(shown.count);
+  const title = COPY.dialogTitle(shown.count);
   const subtitle = COPY.subtitle(sourceProject?.name ?? null);
   const hasMessage = Boolean(shown.message) || Boolean(createdOutcome && !createdOutcome.cached);
 

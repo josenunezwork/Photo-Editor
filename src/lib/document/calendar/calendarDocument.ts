@@ -133,7 +133,7 @@ async function decodeImage(blob: Blob, maxEdge: number, targetFor?: (nat: Size) 
   const opened = await openImageFile(file, { maxTextureSize: maxEdge }, 'place');
   try {
     const natural = { w: Math.max(1, opened.originalWidth), h: Math.max(1, opened.originalHeight) };
-    const raw = opened.pixels ?? (opened.bitmap instanceof ImageData ? { width: opened.bitmap.width, height: opened.bitmap.height, data: new Uint8Array(opened.bitmap.data.buffer, opened.bitmap.data.byteOffset, opened.bitmap.data.byteLength) } : opened.bitmap ? rasterize(opened.bitmap as CanvasImageSource, natural.w, natural.h) : null);
+    const raw = opened.pixels ?? (opened.bitmap instanceof ImageData ? { width: opened.bitmap.width, height: opened.bitmap.height, data: new Uint8Array(opened.bitmap.data.buffer, opened.bitmap.data.byteOffset, opened.bitmap.data.byteLength) } : opened.bitmap ? rasterize(opened.bitmap as CanvasImageSource, Math.max(1, opened.width), Math.max(1, opened.height)) : null);
     if (!raw) return { natural, pixels: null };
     const t = targetFor ? targetFor(natural) : { w: Math.max(1, Math.round(raw.width * Math.min(1, maxEdge / Math.max(raw.width, raw.height)))), h: Math.max(1, Math.round(raw.height * Math.min(1, maxEdge / Math.max(raw.width, raw.height)))) };
     return { natural, pixels: resizeExportPixels(raw, t.w, t.h) };

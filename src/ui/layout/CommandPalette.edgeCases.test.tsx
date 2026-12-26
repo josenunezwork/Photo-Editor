@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  COMMAND_PALETTE_AGENT_OFFER_ROW_ID,
   rankPaletteCommands,
   type PaletteCommand,
 } from '@/lib/command/commandPalette';
@@ -21,6 +22,7 @@ import {
 import { TooltipProvider } from '@/ui/primitives';
 
 import { CommandPalette } from './CommandPalette';
+import { initialCommandPaletteNavigation, inspectedCommandPaletteNavigation, reconcileCommandPaletteNavigation } from './commandPaletteNavigation';
 
 vi.mock('@/lib/command/commandPaletteRequestProbe', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/command/commandPaletteRequestProbe')>()),
@@ -364,5 +366,22 @@ describe('CommandPalette keys that open it and page it', () => {
     previous.focus();
     fireEvent.click(previous);
     expect(document.activeElement).toBe(input);
+  });
+
+  it('activates an async served Ask row arriving at row 0 unless the person already navigated', () => {
+    const blur = { command: makeCommand({ id: 'editor.filter.gaussian-blur', title: 'Gaussian Blur' }), recent: false, score: 1, ranges: [] as [number, number][], matchClass: 2 as const };
+    const served = { command: makeCommand({ id: COMMAND_PALETTE_AGENT_OFFER_ROW_ID, title: 'Blurred, 12 px' }), recent: false, score: 0, ranges: [] as [number, number][], matchClass: 2 as const };
+
+    const initial = reconcileCommandPaletteNavigation(initialCommandPaletteNavigation(), [blur], 1, 60);
+    expect(initial.activeIndex).toBe(0);
+
+    const afterProbe = reconcileCommandPaletteNavigation(initial.navigation, [served, blur], 1, 60);
+    expect(afterProbe.activeIndex).toBe(0);
+    expect(afterProbe.navigation.commandId).toBe(COMMAND_PALETTE_AGENT_OFFER_ROW_ID);
+
+    const inspected = inspectedCommandPaletteNavigation(blur.command.id, 0);
+    const kept = reconcileCommandPaletteNavigation(inspected, [served, blur], 1, 60);
+    expect(kept.activeIndex).toBe(1);
+    expect(kept.navigation.commandId).toBe(blur.command.id);
   });
 });

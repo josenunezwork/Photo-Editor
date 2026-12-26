@@ -210,5 +210,45 @@ export default {
       },
     },
   },
-  plugins: [],
+  corePlugins: {
+    fontSize: false,
+    lineHeight: false,
+  },
+  plugins: [
+    ({ matchUtilities, theme }) => {
+      const pxToRem = (value) => {
+        if (typeof value !== 'string') return value;
+        const match = /^(\d+(?:\.\d+)?)px$/.exec(value);
+        return match ? `${Number(match[1]) / 16}rem` : value;
+      };
+      matchUtilities(
+        {
+          text: (value, { modifier }) => {
+            const [fontSize, options] = Array.isArray(value) ? value : [value, undefined];
+            const opts = typeof options === 'string' ? { lineHeight: options } : (options ?? {});
+            const lineHeight = modifier ?? opts.lineHeight;
+            return {
+              'font-size': pxToRem(fontSize),
+              ...(lineHeight === undefined ? {} : { 'line-height': pxToRem(lineHeight) }),
+              ...(opts.letterSpacing === undefined ? {} : { 'letter-spacing': opts.letterSpacing }),
+              ...(opts.fontWeight === undefined ? {} : { 'font-weight': opts.fontWeight }),
+            };
+          },
+        },
+        {
+          values: theme('fontSize'),
+          modifiers: theme('lineHeight'),
+          type: ['absolute-size', 'relative-size', 'length', 'percentage'],
+        },
+      );
+      matchUtilities(
+        {
+          leading: (value) => ({ 'line-height': pxToRem(value) }),
+        },
+        {
+          values: theme('lineHeight'),
+        },
+      );
+    },
+  ],
 };

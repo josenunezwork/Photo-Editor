@@ -71,7 +71,7 @@ export function LayerBlendModeControl({ document, activeLayer, selectedLayerIds,
       event.stopPropagation();
       if (event.key === 'Enter' || event.key === ' ') event.preventDefault();
     }}>
-    <Select className="w-full" disabled={!activeLayer || !editable} groups={rows}
+    <Select className="w-full" contentClassName="!min-w-[272px]" disabled={!activeLayer || !editable} groups={rows}
       note={alone ? targets.some((layer) => layer.parentId) ? COPY.aloneInGroup : COPY.alone : undefined}
       label={targets.length > 1 ? COPY.label(targets.length) : meta.ariaLabel}
       tooltip={targets.length > 1 ? editable ? COPY.tooltip(targets.length) : COPY.unavailable : meta.tooltip}

@@ -19,15 +19,15 @@ export function geometryControlMeta(field: GeometryControlField, layer: Pick<Lay
 
   if (!layer) {
     return {
-      ariaLabel: 'Select a raster layer to edit ' + target,
+      ariaLabel: 'Select a pixel layer to edit ' + target,
       tooltip: 'Select an unlocked pixel layer to edit ' + target + '.',
     };
   }
 
   if (layer.type !== 'raster') {
     return {
-      ariaLabel: 'Select a raster layer to edit ' + target,
-      tooltip: layer.name + ' cannot use numeric geometry controls; select an unlocked pixel layer to edit ' + target + '.',
+      ariaLabel: 'Select a pixel layer to edit ' + target,
+      tooltip: layer.name + ' cannot be moved or rotated here; select an unlocked pixel layer to edit ' + target + '.',
     };
   }
 

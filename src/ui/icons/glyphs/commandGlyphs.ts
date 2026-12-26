@@ -10,12 +10,14 @@ export const COMMAND_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.file.new': g.NewCanvas,
   'editor.file.new-from-photos': g.NewFromPhotos,
   'editor.file.new-calendar': g.NewCalendar,
+  'editor.file.join-panorama': g.Panorama,
   'editor.file.open': g.OpenPhoto,
   'editor.file.open-folder': g.ImportFolder,
   'editor.file.place-as-layer': g.PlaceImage,
   'editor.file.save-project': g.SaveProject,
   'editor.file.export-as': g.Export,
   'editor.file.brand-kits': g.BrandKit,
+  'editor.file.convert-photos': g.ConvertPhotos,
   'editor.file.prepare-image-sizes': g.ImageSizes,
   'editor.file.make-marketplace-ready-images': g.StorePhotos,
 
@@ -42,6 +44,8 @@ export const COMMAND_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.select.toggle-quick-mask': g.QuickMask,
 
   'editor.filter.all-filters': g.Look,
+  'editor.filter.touch-up-portrait': g.SelectSubject,
+  'editor.filter.background-blur': g.SelectBackground,
 
   'editor.image.crop-to-selection': g.CropToSelection,
   'editor.image.auto-levels': g.AutoLevels,
@@ -66,6 +70,7 @@ export const COMMAND_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.layer.new-circle-frame': g.NewFrame,
   'editor.layer.change-photo-layout': g.NewFromPhotos,
   'editor.layer.add-badge': g.Badge,
+  'editor.layer.add-qr-code': g.QrCode,
   'editor.layer.add-text-layer': g.NewText,
   'editor.layer.words-on-photo': g.NewText,
   'editor.layer.duplicate-layer': g.DuplicateLayer,

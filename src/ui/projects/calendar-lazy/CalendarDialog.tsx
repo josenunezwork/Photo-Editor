@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent } from 'react';
 import { Calendar, ChevronLeft, ChevronRight, ImagePlus, Plus, RectangleHorizontal, RectangleVertical, X } from 'lucide-react';
 
-import { CALENDAR_HOLIDAY_COUNTRIES, CALENDAR_LOCALE_OPTIONS, daysInMonth, formatMonthName, type CalendarHolidayCountry } from '@/lib/document/calendar/calendarDates';
+import { CALENDAR_HOLIDAY_COUNTRIES, CALENDAR_LOCALE_OPTIONS, calendarMonthsForRange, daysInMonth, formatMonthName, type CalendarHolidayCountry } from '@/lib/document/calendar/calendarDates';
 import { assignPhotosToCalendarSlots, CENTER_FOCUS, prepareCalendarPhotoPreview } from '@/lib/document/calendar/calendarDocument';
 import {
   CALENDAR_DESIGNS, CALENDAR_PALETTES, CALENDAR_PAPERS, CALENDAR_TYPOGRAPHY, calendarPageCount, calendarPageLabels,
@@ -35,10 +35,13 @@ interface PoolPhoto { readonly key: string; readonly name: string; readonly url:
 const PREVIEW_W = 492, PREVIEW_H = 368, POSTER_H = PREVIEW_H + 108;
 
 function readOpenTabPhotos(): PoolPhoto[] {
-  return useDocumentTabsStore.getState().tabs
-    .filter(({ session, origin }) => session?.document && origin !== undefined && !findCalendarPageIdentity(session.document) && !photoLayoutIn(session.document))
+  const { activeTabId, tabs } = useDocumentTabsStore.getState();
+  const activeDoc = useEditorStore.getState().document;
+  return tabs
+    .map((tab) => ({ tab, doc: tab.id === activeTabId ? (activeDoc ?? tab.session?.document) : tab.session?.document }))
+    .filter(({ doc, tab }) => doc && tab.origin !== undefined && !findCalendarPageIdentity(doc) && !photoLayoutIn(doc))
     .slice(0, 13)
-    .map(({ displayTitle, id, preview, session, title }) => ({ key: `tab-${id}`, name: displayTitle ?? title, url: preview ?? null, tabId: id, size: { w: session!.document!.width, h: session!.document!.height }, focus: CENTER_FOCUS }));
+    .map(({ doc, tab: { displayTitle, id, preview, title } }) => ({ key: `tab-${id}`, name: displayTitle ?? title, url: preview ?? null, tabId: id, size: { w: doc!.width, h: doc!.height }, focus: CENTER_FOCUS }));
 }
 
 function DesignGlyph({ id, chosen }: { readonly id: CalendarDesignId; readonly chosen: boolean }) {
@@ -58,7 +61,7 @@ function CalendarBody({ mode, editCalendarId, formId, onDone, onSubtitle, onPrim
   readonly mode: 'create' | 'edit'; readonly editCalendarId: string | null; readonly formId: string;
   readonly onDone: () => void; readonly onSubtitle: (t: string) => void; readonly onPrimaryLabel: (l: string) => void;
   readonly busy: boolean; readonly onProgress: (p: CalendarBuildProgress | null) => void;
-  readonly beginRun: () => { readonly signal: AbortSignal; readonly end: () => void };
+  readonly beginRun: () => { readonly signal: AbortSignal; readonly isCurrent: () => boolean; readonly end: () => void };
 }) {
   const actions = useCanvasActions();
   const existing = useMemo(() => (mode === 'edit' && editCalendarId ? loadCalendarRecord(editCalendarId) : null), [editCalendarId, mode]);
@@ -77,6 +80,13 @@ function CalendarBody({ mode, editCalendarId, formId, onDone, onSubtitle, onPrim
   const [ownMonth, setOwnMonth] = useState(spec.startMonth);
   const [ownDay, setOwnDay] = useState(7);
   const [ownLabel, setOwnLabel] = useState('');
+  const [yearDraft, setYearDraft] = useState(() => spec.year.toString());
+  useEffect(() => { setYearDraft(spec.year.toString()); }, [spec.year]);
+  const ownMonthMaxDay = useMemo(() => {
+    const yearForMonth = calendarMonthsForRange(spec.year, spec.startMonth).find((m) => m.month === ownMonth)?.year ?? spec.year;
+    return daysInMonth(yearForMonth, ownMonth);
+  }, [ownMonth, spec.startMonth, spec.year]);
+  const safeOwnDay = Math.max(1, Math.min(ownMonthMaxDay, ownDay));
   const fileRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const urlsRef = useRef<Set<string>>(new Set());
@@ -163,7 +173,7 @@ function CalendarBody({ mode, editCalendarId, formId, onDone, onSubtitle, onPrim
   const addOwnDay = () => {
     const label = ownLabel.trim();
     if (!label) return;
-    setSpec((p) => ({ ...p, ownDays: [...p.ownDays, { id: createId('own'), month: ownMonth, day: Math.max(1, Math.min(daysInMonth(2024, ownMonth), Math.floor(ownDay) || 1)), label: label.slice(0, 40) }] }));
+    setSpec((p) => ({ ...p, ownDays: [...p.ownDays, { id: createId('own'), month: ownMonth, day: Math.max(1, Math.min(ownMonthMaxDay, Math.floor(safeOwnDay) || 1)), label: label.slice(0, 40) }] }));
     setOwnLabel('');
   };
 
@@ -173,16 +183,16 @@ function CalendarBody({ mode, editCalendarId, formId, onDone, onSubtitle, onPrim
     try {
       const inputs: (CalendarPhotoSlotInput | null)[] = slots.map((p) => (p ? { name: p.name, file: p.file, tabId: p.tabId, existingPageIndex: p.existingPageIndex, focus: p.focus } : null));
       if (mode === 'edit' && existing) {
-        await applyCalendarDesignToAllPages({ record: existing, nextSpec: spec, slotOverrides: inputs, actions, onProgress, signal: run.signal });
-        actions?.showToast('Updated calendar design across all pages.', 'info');
+        await applyCalendarDesignToAllPages({ record: existing, nextSpec: spec, slotOverrides: inputs, actions, onProgress: (p) => { if (run.isCurrent()) onProgress(p); }, signal: run.signal });
+        if (!run.signal.aborted) actions?.showToast('Updated calendar design across all pages.', 'info');
       } else {
-        await createCalendarProject({ spec, slots: inputs, openPageIndex: safeIdx, actions, onProgress, signal: run.signal });
-        actions?.showToast(spec.design === 'poster' ? 'Created year poster project.' : 'Created 13-page calendar project.', 'info');
+        await createCalendarProject({ spec, slots: inputs, openPageIndex: safeIdx, actions, onProgress: (p) => { if (run.isCurrent()) onProgress(p); }, signal: run.signal });
+        if (!run.signal.aborted) actions?.showToast(spec.design === 'poster' ? 'Created year poster project.' : 'Created 13-page calendar project.', 'info');
       }
       if (!run.signal.aborted) onDone();
     } catch (e) {
       if (!(e instanceof DOMException && e.name === 'AbortError')) actions?.showToast(e instanceof Error ? e.message : 'Could not build the calendar.', 'error');
-    } finally { onProgress(null); run.end(); }
+    } finally { if (run.isCurrent()) onProgress(null); run.end(); }
   };
 
   const canTurn = spec.paper !== 'square';
@@ -275,7 +285,7 @@ function CalendarBody({ mode, editCalendarId, formId, onDone, onSubtitle, onPrim
                 <span className="text-[12px] text-secondary">Year</span>
                 <div className="flex items-center gap-1.5">
                   <button aria-label="Previous year" className="focus-ring grid h-7 w-7 place-items-center rounded bg-control-fill text-primary hover:bg-control-fill-hover" onClick={() => setSpec((p) => ({ ...p, year: Math.max(1900, p.year - 1) }))} type="button"><ChevronLeft aria-hidden="true" size={14} /></button>
-                  <input aria-label="Year" className="numeric focus-ring h-7 w-20 rounded bg-control-fill px-2 text-center text-[13px] font-medium text-primary" data-calendar-year-input="true" max={2199} min={1900} onChange={(e) => { const v = Number.parseInt(e.target.value, 10); if (Number.isFinite(v) && v >= 1900 && v <= 2199) setSpec((p) => ({ ...p, year: v })); }} type="number" value={spec.year} />
+                  <input aria-label="Year" className="numeric focus-ring h-7 w-20 rounded bg-control-fill px-2 text-center text-[13px] font-medium text-primary" data-calendar-year-input="true" inputMode="numeric" max={2199} min={1900} onBlur={() => setYearDraft(spec.year.toString())} onChange={(e) => { const raw = e.target.value; setYearDraft(raw); const v = Number.parseInt(raw, 10); if (Number.isFinite(v) && v >= 1900 && v <= 2199) setSpec((p) => ({ ...p, year: v })); }} type="number" value={yearDraft} />
                   <button aria-label="Next year" className="focus-ring grid h-7 w-7 place-items-center rounded bg-control-fill text-primary hover:bg-control-fill-hover" onClick={() => setSpec((p) => ({ ...p, year: Math.min(2199, p.year + 1) }))} type="button"><ChevronRight aria-hidden="true" size={14} /></button>
                 </div>
               </div>
@@ -337,7 +347,7 @@ function CalendarBody({ mode, editCalendarId, formId, onDone, onSubtitle, onPrim
               <div className={DIALOG_SECTION_LABEL_CLASS}>Own days</div>
               <div className="grid grid-cols-[92px_50px_minmax(0,1fr)_auto] items-center gap-1.5">
                 <Select label="Own day month" onChange={(v) => setOwnMonth(Number(v))} options={monthOpts} value={ownMonth.toString()} />
-                <input aria-label="Own day number" className="numeric focus-ring h-7 rounded bg-control-fill px-1.5 text-center text-[12px] text-primary" max={31} min={1} onChange={(e) => setOwnDay(Math.max(1, Math.min(31, Number.parseInt(e.target.value, 10) || 1)))} type="number" value={ownDay} />
+                <input aria-label="Own day number" className="numeric focus-ring h-7 rounded bg-control-fill px-1.5 text-center text-[12px] text-primary" max={ownMonthMaxDay} min={1} onChange={(e) => setOwnDay(Math.max(1, Math.min(ownMonthMaxDay, Number.parseInt(e.target.value, 10) || 1)))} type="number" value={safeOwnDay} />
                 <input aria-label="Own day name" className="focus-ring h-7 min-w-0 rounded bg-control-fill px-2 text-[12px] text-primary placeholder:text-muted" data-calendar-ownday-input="true" maxLength={40} onChange={(e) => setOwnLabel(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addOwnDay(); } }} placeholder="Anna 7" type="text" value={ownLabel} />
                 <button aria-label="Add" className="focus-ring grid h-7 w-7 place-items-center rounded bg-button-fill text-primary hover:bg-button-fill-hover disabled:opacity-dim" data-calendar-ownday-add="true" disabled={!ownLabel.trim()} onClick={addOwnDay} type="button"><Plus aria-hidden="true" size={14} /></button>
               </div>
@@ -372,7 +382,7 @@ export function CalendarDialog({ open, mode, editCalendarId, onOpenChange }: { r
   const close = (next: boolean) => { if (!next) { runRef.current?.abort(); runRef.current = null; setBusy(false); setProgress(null); } onOpenChange(next); };
   const beginRun = useCallback(() => {
     const ctrl = new AbortController(); runRef.current = ctrl; setBusy(true);
-    return { signal: ctrl.signal, end: () => { if (runRef.current === ctrl) runRef.current = null; setBusy(false); } };
+    return { signal: ctrl.signal, isCurrent: () => runRef.current === ctrl, end: () => { if (runRef.current === ctrl) runRef.current = null; setBusy(false); } };
   }, []);
 
   return (

@@ -7,6 +7,7 @@ import { resolveWholeLayerFilterParams } from '@/ui/canvas/pixelOps/wholeLayerFi
 import type { WholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
 import { BeforePill, COMPARE_PILL_CLASS } from '@/ui/primitives/beforeCompare';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 
 import {
   containsRect, cropPixels, loupeCropIsRefused, LOUPE_FILTERS, loupeKernelInput, loupeRegion, loupeResult, LOUPE_WIDTH,
@@ -223,12 +224,13 @@ export function FilterLoupe({ before, center, coverage, createWorkerHost, height
       <canvas
         aria-label={`${label} at 100%`}
         // One photo pixel per CSS pixel: never let layout scale it.
-        className="checkerboard block max-w-none shrink-0 [image-rendering:pixelated]"
+        className={`checkerboard block max-w-none shrink-0 [image-rendering:pixelated] ${frame ? '' : 'invisible'}`}
         height={region.h}
         ref={canvasRef}
         role="img"
         width={region.w}
       />
+      {frame || unavailable ? null : <SkeletonSheen />}
       {before && !unavailable ? <BeforePill className="left-2 top-2" /> : null}
       <span aria-hidden="true" className={`${COMPARE_PILL_CLASS} bottom-2 left-2 tabular-nums`}>100%</span>
       {behind && slow ? (

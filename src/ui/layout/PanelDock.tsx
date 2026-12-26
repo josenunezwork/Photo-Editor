@@ -78,10 +78,8 @@ import {
 import { ColorPanel as ColorPanelBody } from '@/ui/panels/ColorPanel';
 import { HistoryPanel as HistoryPanelBody } from '@/ui/panels/HistoryPanel';
 import { LayersPanel as LayersPanelBody } from '@/ui/panels/LayersPanel';
-import { NavigatorPanel as NavigatorPanelBody } from '@/ui/panels/NavigatorPanel';
 import { AdjustPanel as AdjustPanelBody } from '@/ui/panels/AdjustPanel';
 import { channelBadgeDetail, channelBadgeLabel } from '@/lib/shell/channelsMeta';
-import { ChannelsPanel as ChannelsPanelBody } from '@/ui/panels/ChannelsPanel';
 import { useStartingPointPicture } from '@/ui/panels/useStartingPointPicture';
 import { Panel as PanelFrame, Tooltip, type DropdownItem } from '@/ui/primitives';
 import { BUTTON_ICON, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
@@ -101,9 +99,7 @@ import { usePanelDrag } from './usePanelDrag';
 const ColorPanel = memo(ColorPanelBody);
 const HistoryPanel = memo(HistoryPanelBody);
 const LayersPanel = memo(LayersPanelBody);
-const NavigatorPanel = memo(NavigatorPanelBody);
 const AdjustPanel = memo(AdjustPanelBody);
-const ChannelsPanel = memo(ChannelsPanelBody);
 
 // The AutomationPanel statically pulls in the whole `src/lib/automation/` stack
 // (~483 KB of source, including the OpenAI-driven recipe runner). Loading it lazily
@@ -113,8 +109,10 @@ const ChannelsPanel = memo(ChannelsPanelBody);
 const AutomationPanel = retryableSurface(async () => ({ default: (await import('@/ui/panels/AutomationPanel')).AutomationPanel }),
   'Automation', 'inline');
 
-// Few people open Scopes: the worker stores it in the background (`menu-rare-scopes`), not at install.
+// Few people open these: the worker stores them in the background (`menu-rare-scopes`, `menu-rare-navigator`), not at install.
 const ScopesPanel = retryableSurface(async () => ({ default: (await import('@/ui/panels/ScopesPanel')).ScopesPanel }), 'Scopes', 'inline');
+const ChannelsPanel = memo(retryableSurface(async () => ({ default: (await import('@/ui/panels/ChannelsPanel')).ChannelsPanel }), 'Channels', 'inline'));
+const NavigatorPanel = memo(retryableSurface(async () => ({ default: (await import('@/ui/panels/NavigatorPanel')).NavigatorPanel }), 'Navigator', 'inline'));
 
 // The Pro-only ProjectPanel pulls in the IMP6 library layer (libraryStore +
 // IndexedDB helpers). It is loaded lazily behind a fixed-size placeholder for the
@@ -876,7 +874,7 @@ function proPanelBody(id: Exclude<PanelColumnId, 'navigator'>, historyHeight: nu
     case 'properties': return <FullResolutionEditControls><AdjustPanel /></FullResolutionEditControls>;
     case 'automation': return <Suspense fallback={<WaitRows name="automation" rows={4} />}><AutomationPanel /></Suspense>;
     case 'scopes': return <Suspense fallback={<WaitRows name="scopes" rows={4} />}><ScopesPanel /></Suspense>;
-    case 'channels': return <FullResolutionEditControls><ChannelsPanel /></FullResolutionEditControls>;
+    case 'channels': return <FullResolutionEditControls><Suspense fallback={<WaitRows name="channels" rows={4} />}><ChannelsPanel /></Suspense></FullResolutionEditControls>;
     case 'project': return <Suspense fallback={<WaitRows name="projects" rows={4} rowClassName="h-10" />}><ProjectPanel /></Suspense>;
   }
 }
@@ -896,7 +894,7 @@ function NavigatorDockPanel({ badgeInput, ...panel }: Omit<PanelProps, 'children
         ).coverageLabel
       : null,
   );
-  return <Panel {...panel} badge={panelDockBadgeMeta('navigator', { ...badgeInput, navigatorCoverageLabel })}><NavigatorPanel /></Panel>;
+  return <Panel {...panel} badge={panelDockBadgeMeta('navigator', { ...badgeInput, navigatorCoverageLabel })}><Suspense fallback={<WaitRows name="the navigator" rows={4} />}><NavigatorPanel /></Suspense></Panel>;
 }
 
 interface EssentialsFocusDockProps {

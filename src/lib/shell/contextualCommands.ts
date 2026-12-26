@@ -3,6 +3,7 @@ import { APP_SHORT_NAME } from '@/lib/brand';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import type { Selection } from '@/model/Selection';
+import { getSelectionBlockSummary, SELECTION_BLOCK_INSIDE } from '@/model/selectionBlockSummary';
 
 /** The normalized layer kinds the contextual command surface cares about. */
 export type ContextualActiveLayerType = 'adjustment' | 'group' | 'raster' | 'text' | 'vector';
@@ -330,7 +331,7 @@ const TEXT_LAYER: readonly Candidate[] = [
     id: 'editor.window.focus-properties-panel',
     label: 'Edit Text',
     edits: 'text',
-    rationale: 'Edit the text, its font, and its color in the Adjust panel.',
+    rationale: 'Edit the text right on the photo.',
   },
   {
     id: 'editor.layer.fit-text-to-canvas',
@@ -620,6 +621,17 @@ export function selectionCoversWholeCanvas(selection: Selection | null | undefin
 
   if (count === 0 || data.length < count) {
     return false;
+  }
+
+  // Any block not fully >= 0.5 has at least one pixel <= 0.5, so we can reject without scanning 24 MP.
+  const summary = getSelectionBlockSummary(selection);
+  if (summary && summary.width === selection.width && summary.height === selection.height) {
+    const { states } = summary;
+    for (let i = 0; i < states.length; i += 1) {
+      if (states[i] !== SELECTION_BLOCK_INSIDE) {
+        return false;
+      }
+    }
   }
 
   for (let index = 0; index < count; index += 1) {

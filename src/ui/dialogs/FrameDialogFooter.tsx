@@ -14,10 +14,24 @@ export function FrameDialogFooter({ actionLabel, atStart, disabledReason, formId
   const reasonId = useId();
   return (
     <>
-      <button aria-disabled={atStart || undefined} className={DIALOG_RESET_BUTTON_CLASS} onClick={() => { if (!atStart) onReset(); }} type="button">
+      {/* Keep mousedown from blurring a half-typed field before click runs: blur can clamp and shift the footer under the pointer. */}
+      <button
+        aria-disabled={atStart || undefined}
+        className={DIALOG_RESET_BUTTON_CLASS}
+        onClick={() => { if (!atStart) onReset(); }}
+        onMouseDown={(event) => event.preventDefault()}
+        type="button"
+      >
         Reset
       </button>
-      <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onCancel} type="button">Cancel</button>
+      <button
+        className={DIALOG_CANCEL_BUTTON_CLASS}
+        onClick={onCancel}
+        onMouseDown={(event) => event.preventDefault()}
+        type="button"
+      >
+        Cancel
+      </button>
       <button
         aria-describedby={disabledReason ? reasonId : undefined}
         aria-disabled={disabledReason ? 'true' : undefined}

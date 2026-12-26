@@ -25,7 +25,7 @@ import {
 } from './automationRunReports';
 import { automationExecutionGate } from './executionGate';
 import type { AutomationRecipe } from './recipeTypes';
-import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
+import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/captureLookPresetSnapshot';
 import type { CanvasActionOutcome } from '@/lib/automation/agent/canvasPort';
 import type { AutomationDocumentMutationAuthority } from '@/lib/automation/agent/canvasPort';
 import type { LibraryDocumentRef } from '@/lib/library/types';

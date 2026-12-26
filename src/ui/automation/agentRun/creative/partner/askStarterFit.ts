@@ -56,6 +56,10 @@ export function fitAskStarters({ photoId, facts, subjectStatus, rules, wants }: 
   wants: AskProjectWants;
 }>): AskStarterFit {
   const hide = new Set<string>();
+  if (facts?.empty) {
+    DEVICE_JOBS.forEach(id => hide.add(id));
+    hide.add('shadow').add('remove');
+  }
   const plain = facts !== null && facts.backdrop !== null;
   if (facts?.backdrop === 'white') hide.add('white-background');
   // An even or empty backdrop has no detail to blur.

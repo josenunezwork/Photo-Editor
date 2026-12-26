@@ -12,3 +12,23 @@ export const HUE_TRACK = 'linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f
 export function colorSquareStyle(pureHue: string): CSSProperties {
   return { backgroundColor: pureHue, backgroundImage: 'linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent)' };
 }
+
+/** One shared set of base swatches for both the Color panel and the color picker window. */
+export const BASE_COLOR_SWATCHES: readonly string[] = [
+  '#000000',
+  '#404040',
+  '#808080',
+  '#bfbfbf',
+  '#ffffff',
+  '#ef4444',
+  '#f97316',
+  '#facc15',
+  '#22c55e',
+  '#14b8a6',
+  '#3b82f6',
+  '#6366f1',
+  '#a855f7',
+  '#ec4899',
+  '#92400e',
+  '#1e3a8a',
+];

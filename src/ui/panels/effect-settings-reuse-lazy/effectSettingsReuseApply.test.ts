@@ -4,10 +4,10 @@ import type { AdjustmentNode, AdjustmentOpType } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { captureEffectStackDrag } from '@/ui/panels/adjust/effectStackDragModel';
-import { reuseOwnsState, type EffectSettingsReuseOwner } from '@/ui/panels/adjust/effectSettingsReuseOwner';
 
 import { applyEffectSettingsReuse } from './effectSettingsReuseApply';
 import { captureReuseValues, reuseSources, type ReuseRequest } from './effectSettingsReuseModel';
+import { reuseOwnsState, type EffectSettingsReuseOwner } from './effectSettingsReuseOwner';
 
 beforeEach(() => {
   useEditorStore.getState().setDocument(null);

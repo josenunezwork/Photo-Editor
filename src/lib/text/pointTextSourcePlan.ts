@@ -3,6 +3,7 @@ import { layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
 import { canvasInLayerPixels, placedOnPixelRect, unionRect } from '@/lib/layer/layerOnPixelRect';
 import { rotatePointAround } from '@/lib/layer/layerTransform';
 import { measureTextInkBounds } from './text';
+import { activeTextBend } from './textBend';
 import { fittedTextFontSize, fittedTextFontSizeForBounds } from './textSelection';
 
 /** Ink bounds use the current source's local coordinate system. */
@@ -121,7 +122,8 @@ export function planPointTextSourceV1(
 export function measurePointTextInkV1(text: TextContent, fringe = 1): PointTextInkBounds | null {
   const ink = measureTextInkBounds(text, fringe);
   const { boxHeight, boxWidth, overflow, x, y } = text;
-  if (!ink || !boxWidth || !boxHeight || (overflow !== 'clip' && overflow !== 'auto-fit')) return ink;
+  // A bent text is not cut by its box (paintText), so its ink is not either.
+  if (!ink || !boxWidth || !boxHeight || (overflow !== 'clip' && overflow !== 'auto-fit') || activeTextBend(text)) return ink;
   const within = (value: number, from: number, size: number) => Math.max(from, Math.min(from + size, value));
   return { left: within(ink.left, x, boxWidth), top: within(ink.top, y, boxHeight), right: within(ink.right, x, boxWidth), bottom: within(ink.bottom, y, boxHeight) };
 }

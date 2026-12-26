@@ -541,7 +541,7 @@ export function measureAskStarterDifference(
 }
 
 /** Looks that remove colour: at most one leads the row, and each counts for less when ranked. */
-const MONOCHROME_STARTER_TEXTS: ReadonlySet<string> = new Set(['noir', 'sepia', 'Colour pop']);
+const MONOCHROME_STARTER_TEXTS: ReadonlySet<string> = new Set(['noir', 'sepia', 'Color pop']);
 
 /** What the photo measurably needs: a dark photo wants light first, a product on a light backdrop wants true colour. */
 export interface AskStarterNeed {

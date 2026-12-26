@@ -110,6 +110,9 @@ describe('calendar live-layer documents and print-shop PDF export', () => {
           if (design.id === 'desk') {
             expect(layout.foldLineY).toBe(Math.round(layout.height / 2));
           }
+          if (design.id === 'strip') {
+            expect(layout.texts.find((t) => t.id === 'st-days')?.x).toBe(layout.texts.find((t) => t.id === 'st-m')?.x);
+          }
         }
       }
     }
