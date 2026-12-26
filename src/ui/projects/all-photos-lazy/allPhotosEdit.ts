@@ -127,6 +127,8 @@ async function toCutOut(document: Document, renderer: Compositor, mark: Float32A
   const { findPhotoMaskTarget } = await import('@/ui/canvas/photoMask');
   const target = askCanvas(renderer, () => findPhotoMaskTarget(document, subject, renderer, (message) => { throw new PhotoRefused(message); }));
   if (!target || !canReplaceBackground(document, target.layer, subject, null, target)) throw new PhotoRefused(COPY.notCut);
+  // A mask there leaves the picture under it to see: the photo would count as cut out and look as before.
+  if (target.frame) throw new PhotoRefused(COPY.onAnother);
   await target.readyEdges?.();
   signal.throwIfAborted();
   return { subject, target };

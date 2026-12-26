@@ -30,6 +30,7 @@ export const ALL_PHOTOS_COPY = {
   changed: 'Has changed meanwhile',
   noColor: 'Its color cannot be changed here',
   notCut: 'Could not be cut out. It may be cut out already',
+  onAnother: 'It is on its own layer, over another picture',
   start: (work: AllPhotosWork, photos: number): string => (photos === 0 ? ALL_PHOTOS_COPY.work[work] : `${ALL_PHOTOS_COPY.work[work]} in ${countNoun(photos, 'Photo')}`),
   done: {
     recolor: (photos: number): string => `Recolored in ${countNoun(photos, 'photo')}`,
