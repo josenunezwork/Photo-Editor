@@ -3,12 +3,9 @@ import { linearLuma709, srgbToLinear } from '@/lib/color/color';
 import { dilate, erode } from '@/lib/marketplace/morphology';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { enlargeMask, ensureFeatheredAreaMask } from '@/lib/selection/areaMaskFeather';
-import type { OtherPhoto } from '@/ui/dialogs/add-from-photo-lazy/otherPhoto';
-import type { CutThing } from '@/ui/dialogs/add-from-photo-lazy/otherPhoto.worker';
+import type { CutThing, PhotoPixels } from '@/ui/dialogs/add-from-photo-lazy/otherPhoto.worker';
 
-/** Long side of the picture a shadow is looked for in. */
-const LOOK_EDGE = 1024;
-/** Of its pixels: over how many a shadow's edge goes over into the ground. */
+/** Of the small picture's pixels: over how many a shadow's edge goes over into the ground. */
 export const FAINT = 14;
 /** Of its pixels: over how many the grain is evened out, how wide a gap in a shadow is closed, and how far it is followed on plain ground. */
 const SOFT = 4, GAP = 40, REACH = 256;
@@ -34,9 +31,9 @@ export interface MayBeShadow { readonly mask: Uint8Array; readonly width: number
 /** A part of the photo in cells, `columns` by `rows`, each as large as a pixel of that small picture. */
 export interface Cells { readonly columns: number; readonly rows: number; readonly w: number; readonly h: number }
 
-/** What is darker than the ground round the thing and touches it: its shadow, or something else that is dark. */
-export function darkBeside(photo: OtherPhoto, cut: CutThing, photoWidth: number): MayBeShadow | null {
-  const source = photo.read(LOOK_EDGE), { data, height, width } = source, zoom = photoWidth / width;
+/** What is darker in `source`, a small copy of the photo, than the ground round the thing and touches it: its shadow, or something else that is dark. */
+export function darkBeside(source: PhotoPixels, cut: CutThing, photoWidth: number): MayBeShadow | null {
+  const { data, height, width } = source, zoom = photoWidth / width;
   const core = new Uint8Array(width * height).map((_, i) => {
     const column = i % width, x = Math.floor((column + 0.5) * zoom) - cut.at.x, y = Math.floor(((i - column) / width + 0.5) * zoom) - cut.at.y;
     return x >= 0 && y >= 0 && x < cut.width && y < cut.height && cut.mask[y * cut.width + x]! >= 0.5 ? 255 : 0;

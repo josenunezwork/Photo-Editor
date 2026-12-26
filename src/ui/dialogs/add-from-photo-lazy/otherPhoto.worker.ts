@@ -1,5 +1,6 @@
 import { enlargeMask } from '@/lib/selection/areaMaskFeather';
 import { cutoutEdgeTiles } from '@/lib/selection/cutoutEdgeColor';
+import { liftFrom, type LiftedThing, type PlaceToFill } from '@/ui/canvas/move-thing-lazy/liftWork';
 import { edgeFromPhoto } from '@/ui/canvas/put-behind-lazy/inFrontEdge';
 
 import { settleMark } from './settleMark';
@@ -23,14 +24,21 @@ export type OtherPhotoRequest =
   | { readonly id: number; readonly kind: 'open'; readonly photo: ImageBitmap | PhotoPixels }
   | { readonly id: number; readonly kind: 'read'; readonly width: number; readonly height: number }
   | { readonly id: number; readonly kind: 'settle'; readonly mark: Float32Array; readonly first: Float32Array; readonly width: number; readonly height: number }
-  | { readonly id: number; readonly kind: 'cut'; readonly mark: Float32Array; readonly width: number; readonly height: number };
-export type OtherPhotoAnswer = { readonly id: number } & ({ readonly error: string } | { readonly value: PhotoPixels | CutThing | Float32Array | null });
+  | { readonly id: number; readonly kind: 'cut' | 'lift'; readonly mark: Float32Array; readonly width: number; readonly height: number }
+  /** The answer to a `PlaceToFill`; null when it could not be filled. */
+  | { readonly id: number; readonly kind: 'filled'; readonly pixels: Uint8ClampedArray | null };
+export type OtherPhotoValue = PhotoPixels | CutThing | Float32Array | PlaceToFill | LiftedThing | null;
+export type OtherPhotoAnswer = { readonly id: number } & ({ readonly error: string } | { readonly value: OtherPhotoValue });
 
 /** The strip round the thing in which its edge is looked for, as a share of its longer side; and the one it keeps, narrow so that the handles of its layer lie close round it. */
 const ROOM = 0.25, KEPT = 0.04, LEAST_KEPT = 16, READ_BAND = 512;
+/** Long side of the picture a lifted thing's shadow is looked for in. */
+const SHADOW_EDGE = 1024;
 
 export interface OtherPhotoState {
   photo: PhotoPixels | null;
+  /** The lift that waits for a filled place. */
+  lift?: ReturnType<typeof liftFrom>;
 }
 
 const workerState: OtherPhotoState = { photo: null };
@@ -171,7 +179,7 @@ async function cut(source: PhotoPixels, mark: Float32Array, width: number, heigh
 export async function handleOtherPhotoRequest(
   request: OtherPhotoRequest,
   state: OtherPhotoState = workerState,
-): Promise<PhotoPixels | CutThing | Float32Array | null> {
+): Promise<OtherPhotoValue> {
   if (request.kind === 'open') {
     const { photo: given } = request;
     state.photo = typeof ImageBitmap !== 'undefined' && given instanceof ImageBitmap ? readBitmapPixels(given) : given as PhotoPixels;
@@ -179,7 +187,16 @@ export async function handleOtherPhotoRequest(
   }
   if (!state.photo) throw new Error('There is no photo.');
   if (request.kind === 'read') return draw(state.photo, { x: 0, y: 0, w: state.photo.width, h: state.photo.height }, request.width, request.height);
+  if (request.kind === 'filled') return state.lift?.next(request.pixels).value ?? null;
   const { height, mark, width } = request;
+  if (request.kind === 'lift') {
+    const { photo } = state, thing = await cut(photo, mark, width, height);
+    if (!thing) return null;
+    // The shadow is looked for in the same small copy as the thing itself.
+    const look = draw(photo, { x: 0, y: 0, w: photo.width, h: photo.height }, width, height), smaller = Math.min(1, SHADOW_EDGE / Math.max(width, height));
+    state.lift = liftFrom(photo, draw(look, { x: 0, y: 0, w: width, h: height }, Math.max(1, Math.round(width * smaller)), Math.max(1, Math.round(height * smaller))), thing);
+    return state.lift.next(null).value;
+  }
   return request.kind === 'settle' ? settle(state.photo, mark, request.first, width, height) : cut(state.photo, mark, width, height);
 }
 
@@ -188,7 +205,8 @@ if (typeof self !== 'undefined' && typeof self.postMessage === 'function') {
     const { id } = data;
     try {
       const value = await handleOtherPhotoRequest(data);
-      const buffers = !value ? [] : value instanceof Float32Array ? [value.buffer] : [value.data.buffer, ...('mask' in value ? [value.mask.buffer] : [])];
+      const parts = !value ? [] : value instanceof Float32Array ? [value] : 'fill' in value ? [value.pixels, value.state] : 'ground' in value ? [value.ground.data, value.thing.data] : [value.data, ...('mask' in value ? [value.mask] : [])];
+      const buffers = parts.map(({ buffer }) => buffer);
       self.postMessage({ id, value } satisfies OtherPhotoAnswer, { transfer: buffers as ArrayBuffer[] });
     } catch (error) {
       self.postMessage({ id, error: error instanceof Error ? error.message : String(error) } satisfies OtherPhotoAnswer);

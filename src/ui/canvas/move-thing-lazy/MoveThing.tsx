@@ -42,7 +42,7 @@ export function MoveThing({ documentId }: { documentId: string }) {
     const before = useEditorStore.getState();
     lifting.current = true;
     setHint(COPY.lifting);
-    const lifted = mark !== null && await liftThing(here, mark, signal).catch(() => false);
+    const lifted = mark !== null && await liftThing(here, mark, signal).catch(() => null);
     lifting.current = false;
     if (signal.aborted && !lifted) return;
     if (!lifted) { setHint(COPY.failed); return; }

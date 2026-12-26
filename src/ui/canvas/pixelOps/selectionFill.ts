@@ -9,10 +9,8 @@ import type { ToastTone } from '@/ui/canvas/CanvasActionsContext';
 import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 
 import { canvasRows, selectionSourceRect, selectionValue } from './coverage';
-import type { SelectionFillKind } from './selectionFillWorkerProtocol';
+import { SOLID_ALPHA, selectionFillMargin, type SelectionFillKind } from './selectionFillWorkerProtocol';
 
-/** Below this alpha a pixel's colour says little, so it is not copied from unless nothing more solid is around. */
-const SOLID_ALPHA = 250;
 /** Less coverage than this cannot change a byte. */
 const LEAST_COVERAGE = 0.5 / 255;
 
@@ -40,11 +38,6 @@ export interface PreparedSelectionFill {
 
 /** Reads the picture as it shows up to the layer, in document pixels. */
 export type SeenPixels = (rect: RectShape) => ReadbackPixels | null;
-
-/** How much surround a fill of this size may look at: enough to find texture, never the whole of a large photo. */
-export function selectionFillMargin(kind: SelectionFillKind, width: number, height: number): number {
-  return kind === 'smooth' || kind === 'strokes' ? 64 : Math.min(768, Math.max(64, Math.round(0.8 * Math.max(width, height))));
-}
 
 /**
  * Layer pixels for the fill: the whole layer, or a reader asked for just the region. A reader may answer with the
