@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import { createId } from '@/model/Layer';
 import { readProjectIncarnationV1 } from '@/lib/library/libraryDb';
+import { MAX_PROJECT_NAME_CHARS } from '@/lib/library/projectNames';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore, type ProjectSubsetCreationOutcome } from '@/state/libraryStore';
@@ -143,7 +144,7 @@ export function useProjectSubsetWorkflow(projectId: string, reserveWork: () => R
   };
   const changeName = (shown: ProjectSubsetView, name: string) => {
     const attempt = owner.current;
-    if (attempt && attempt.view === shown && shown.phase === 'draft') publish(attempt, { ...shown, name: name.slice(0, 256) });
+    if (attempt && attempt.view === shown && shown.phase === 'draft') publish(attempt, { ...shown, name: name.slice(0, MAX_PROJECT_NAME_CHARS) });
   };
   const openProject = (shown: ProjectSubsetView) => {
     const attempt = owner.current;

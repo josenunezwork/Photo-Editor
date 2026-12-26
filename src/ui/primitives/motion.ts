@@ -7,7 +7,7 @@
  * `[role='menuitem']` a 150 ms transition at the same specificity as a single class, and it is emitted after this
  * file, so a bare `.mo-press` would lose its timing on those rows.
  */
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useState } from 'react';
 
 export { usePrefersReducedMotion as useMotionStill } from '@/ui/hooks/usePrefersReducedMotion';
 
@@ -147,14 +147,9 @@ export function usePresence(shown: boolean, ms: number): { mounted: boolean; lea
   return { mounted: shown || held, leaving };
 }
 
-/** SMIL `dur` values for a loop: one beat of the loop tempo, or half a beat for a comet, sheen or arc crossing. */
-export const MOTION_LOOP_DUR = Object.freeze({ tempo: `${String(MOTION_MS.tempo)}ms`, half: `${String(MOTION_MS.tempo / 2)}ms` });
-
 let visibilityWatchers = 0;
 let stopVisibilityWatch: (() => void) | null = null;
 const loopAnimations = new Set<Animation>();
-/** Each SVG held, with how many callers hold it. */
-const loopSvgs = new Map<SVGSVGElement, number>();
 
 const tabHidden = (): boolean => document.visibilityState === 'hidden';
 
@@ -163,15 +158,10 @@ function holdLoop(animation: Animation, hidden: boolean): void {
   else if (animation.playState === 'paused') animation.play?.();
 }
 
-function holdSvg(svg: SVGSVGElement, hidden: boolean): void {
-  if (hidden) svg.pauseAnimations();
-  else svg.unpauseAnimations();
-}
-
 /**
- * Pauses every loop while the tab is hidden: CSS `[data-mo-loop]` animations (through `data-mo-paused` on `<html>`),
- * `playLoop` animations and SVGs given to `pauseSvgLoopsWhenHidden`. Ref-counted: one listener however many callers;
- * the last release removes it and the attribute. Returns the release, which is safe to call twice.
+ * Pauses loops while the tab is hidden: CSS `[data-mo-loop]` animations (through `data-mo-paused` on `<html>`) and
+ * `playLoop` animations. Loops inside an SVG have `svgLoops.ts`. Ref-counted: one listener however many callers; the last
+ * release removes it and the attribute. Returns the release, which is safe to call twice.
  */
 export function watchMotionVisibility(): () => void {
   if (typeof document === 'undefined') return () => undefined;
@@ -182,7 +172,6 @@ export function watchMotionVisibility(): () => void {
       const hidden = tabHidden();
       root.toggleAttribute('data-mo-paused', hidden);
       for (const animation of loopAnimations) holdLoop(animation, hidden);
-      for (const svg of loopSvgs.keys()) holdSvg(svg, hidden);
     };
     sync();
     document.addEventListener('visibilitychange', sync);
@@ -211,41 +200,4 @@ export function playLoop(el: Element, frames: Keyframe[], options: { duration?: 
   holdLoop(animation, tabHidden());
   animation.addEventListener?.('cancel', () => { loopAnimations.delete(animation); release(); });
   return animation;
-}
-
-/**
- * Pauses the SMIL loops in `svg` while the tab is hidden (SVG timelines ignore CSS play state). Returns the release,
- * which unpauses the SVG once its last holder lets go and is safe to call twice. A no-op where SVG timelines are missing.
- */
-export function pauseSvgLoopsWhenHidden(svg: SVGSVGElement | null | undefined): () => void {
-  if (!svg || typeof svg.pauseAnimations !== 'function' || typeof document === 'undefined') return () => undefined;
-  loopSvgs.set(svg, (loopSvgs.get(svg) ?? 0) + 1);
-  const release = watchMotionVisibility();
-  holdSvg(svg, tabHidden());
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    const holders = (loopSvgs.get(svg) ?? 1) - 1;
-    if (holders > 0) loopSvgs.set(svg, holders);
-    else { loopSvgs.delete(svg); svg.unpauseAnimations(); }
-    release();
-  };
-}
-
-/**
- * Holds the SMIL loops in the SVG at or around `ref` paused while the tab is hidden, for as long as `running` is
- * true. Use it on every SVG that carries a `repeatCount="indefinite"` animation. The SVG is looked up again after
- * every render, so one that replaces it while `running` stays true is held in its place.
- */
-export function useSvgLoopsPauseWhenHidden(ref: RefObject<Element | null>, running: boolean): void {
-  const held = useRef<{ svg: SVGSVGElement; release: () => void } | null>(null);
-  useEffect(() => {
-    const node = running ? ref.current : null;
-    const svg = (node instanceof SVGSVGElement ? node : node instanceof SVGElement ? node.ownerSVGElement : node?.querySelector('svg')) ?? null;
-    if (held.current?.svg === svg) return;
-    held.current?.release();
-    held.current = svg ? { svg, release: pauseSvgLoopsWhenHidden(svg) } : null;
-  });
-  useEffect(() => () => { held.current?.release(); held.current = null; }, []);
 }

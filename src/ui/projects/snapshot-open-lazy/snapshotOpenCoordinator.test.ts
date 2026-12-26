@@ -10,7 +10,7 @@ import type { SnapshotOpenRow, SnapshotOpenRunPorts, SnapshotPublicationObserver
 const initialEditor = useEditorStore.getState();
 const initialTabs = useDocumentTabsStore.getState();
 const rows: SnapshotOpenRow[] = ['first', 'second'].map(id => ({ status: 'not-started', target: {
-  id, title: id, identity: id, kind: 'snapshot', tileDocumentId: `tile-${id}`, fidelity: 'editable',
+  id, title: id, identity: id, kind: 'snapshot', tileDocumentId: `tile-${id}`,
 } }));
 let disconnect = () => {};
 function ports(open: SnapshotOpenRunPorts['open']): SnapshotOpenRunPorts {
@@ -50,13 +50,16 @@ afterEach(() => {
 describe('selected snapshot exact publication', () => {
   it('attributes empty-tab reuse only after the complete native publication sequence', async () => {
     let publishedId = '';
+    useEditorStore.setState({ resourceBridge: null });
     const open = vi.fn<SnapshotOpenRunPorts['open']>().mockImplementation(async () => {
+      // The first photo of a visit also starts the renderer.
+      useEditorStore.setState({ resourceBridge: {} as never });
       publishedId = publishEmptyTabOpen().id;
       return { opened: true, fidelity: 'editable' };
     });
     const runtime = ports(open);
     const result = await runSnapshotOpenQueue(rows.slice(0, 1), runtime);
-    expect(result[0]).toMatchObject({ status: 'opened', documentId: publishedId, tabId: 'empty', fidelity: 'editable' });
+    expect(result[0]).toMatchObject({ status: 'opened', documentId: publishedId, tabId: 'empty' });
     expect(runtime.linked).toHaveBeenCalledExactlyOnceWith(rows[0].target, publishedId);
     expect(useDocumentTabsStore.getState().tabs).toHaveLength(1);
   });

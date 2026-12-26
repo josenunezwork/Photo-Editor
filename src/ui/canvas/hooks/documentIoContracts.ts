@@ -61,6 +61,8 @@ export interface OpenProjectRuntimeOptions {
 export type OpenPublicationEffect = () => void;
 
 export interface RepairOpenOptions extends BatchOpenFileOptions {
+  /** The file has not been through the choice of an open route, so one that holds layers is still to be told from a picture. */
+  mayHoldLayers?: boolean;
   /** Paste Into: the selection becomes the pasted layer's mask. */
   into?: boolean;
   beforeRepairPublication?: () => Promise<void>;
@@ -88,6 +90,7 @@ export interface LoadedProjectLayer {
 }
 
 export interface DocumentIOPorts {
+  readonly ensureRendererReady?: () => Promise<void>;
   readonly activeDocumentTabIdRef: { readonly current: string };
   readonly documentTabsRef: { readonly current: readonly DocumentTabSession[] };
   readonly fileInputRef: MutableRefObject<HTMLInputElement | null>;

@@ -38,6 +38,7 @@ import {
 import { recordedNeedsEditorRendererV1 } from './recordedCompile';
 import { sayRecordedCanvasV1, sayRecordedCropV1 } from './recordedCrop';
 import { generalizeKeptLayerProgramStepsV1, generalizeRecordedV1, recordedResizeOffsetV1, sayRoleLayerV1, type RecordedStepContextsV1 } from './recordedGeneralize';
+import { recordedShapesWithinV1 } from './recordedShape';
 
 /**
  * A text or a picture a person put on the photo, as the last command that changed it left it, or a crop that kept all of
@@ -425,7 +426,7 @@ export function recordedFromHistoryV1(
     .flatMap((step) => (step.kind === 'document' && step.placed ? [step] : generalizeRecordedV1([step], stepContexts)))
     .map((step) => drawnByEditorV1(step, literals.get(step.id)));
   return {
-    steps: generalized,
+    steps: recordedShapesWithinV1(generalized),
     contexts: stepContexts,
     unrecorded,
     truncated,

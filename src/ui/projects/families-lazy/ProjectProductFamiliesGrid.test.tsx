@@ -687,7 +687,7 @@ it("gives a photo the plain grid's right-click menu, which acts through the page
   await choose(/^Pick/u);
   expect(host.flagFromMenu).toHaveBeenCalledWith(photo, 'pick');
   await choose(/^Open/u);
-  expect(host.open).toHaveBeenCalledWith(photo, target);
+  expect(host.open).toHaveBeenCalledWith(photo, target, true);
   await choose(/^Remove from Project/u);
   expect(host.removeFromMenu).toHaveBeenCalledWith(photo, target);
 });

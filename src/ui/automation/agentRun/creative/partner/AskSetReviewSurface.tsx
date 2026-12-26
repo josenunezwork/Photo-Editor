@@ -255,7 +255,7 @@ function subjectReviewLabel(tile: AskSetTileView): string | null {
 /** A failed Keep or Undo leaves one of these notes; the row has no note line, so such a photo keeps the full tile. */
 const COMPACT_ROW_FAILURE_NOTES: ReadonlySet<string> = new Set([
   COPY.noteSaveFailed, COPY.noteUndoFailed, COPY.noteCapacityFull, COPY.notePointNotFixed, COPY.engineBatchUnavailable,
-  ASK_SET_COPY.changed, ...Object.values(PROJECT_PHOTO_TAB_COPY),
+  COPY.noteLayersLeftOut, ASK_SET_COPY.changed, ...Object.values(PROJECT_PHOTO_TAB_COPY),
 ]);
 /** Every refused Undo ("Not undone: …", including the project revert's link-changed note) starts with this. */
 const UNDO_REFUSED_PREFIX = 'Not undone:';

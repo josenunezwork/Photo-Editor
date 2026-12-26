@@ -819,6 +819,17 @@ describe('createProjectSyncApi', () => {
     expect(api).not.toHaveProperty('deleteRemote');
     expect(api).not.toHaveProperty('uploadDocumentArchive');
   });
+
+  it('says a refusal in words when the service names it only in code', async () => {
+    const said = async (message: string): Promise<string> => {
+      const { client } = fakeClient({ select: () => ({ data: null, error: { message } }) });
+      const api = await createProjectSyncApi(client, USER_ID);
+      return api.listRemote().then(() => '', (reason: unknown) => (reason as Error).message);
+    };
+    const [full, other] = [await said('project_backup_cap_exceeded'), await said('project_backup_invalid_metadata')];
+    for (const text of [full, other]) expect(text).toMatch(/^[A-Z][^_]+\.$/);
+    expect(full).not.toBe(other);
+  });
 });
 
 // ---------------------------------------------------------------------------

@@ -2,8 +2,9 @@
  * On-device context for one recorded step (draft ADR rec-automate, decision 3).
  *
  * Built from the step's before-document, its active selection and the role
- * atlas of the photo. Everything is reduced to canvas fractions, counts and
- * flags: no pixels, no layer names (layers become `L1..Ln`), no file names.
+ * atlas of the photo. Everything is reduced to canvas fractions, counts, flags
+ * and the outline of a selection: no pixels of the photo, no layer names
+ * (layers become `L1..Ln`), no file names.
  *
  * Producers read here, and only these (none is provider-forbidden):
  * - the document's own layer stack and selection (`@/model/Document`, `@/model/Selection`);
@@ -15,7 +16,8 @@
 
 import { partToSymbolicRole } from '@/lib/automation/generalImage/roleProgram';
 import type { PartAtlas, PartId } from '@/lib/automation/generalImage/layerProgramTypes';
-import type { RecordedRoleNameV1 } from './recordedAutomationTypes';
+import type { RecordedRoleNameV1, RecordedShapeV1 } from './recordedAutomationTypes';
+import { recordedAreaV1, recordedEdgesV1 } from './recordedShape';
 
 export const RECORDED_STEP_CONTEXT_LIMITS = Object.freeze({
   maxLayers: 12,
@@ -46,6 +48,8 @@ export interface RecordedRoleSummaryV1 {
   /** Separate atlas parts that carry this role (two products → 2). */
   readonly instances: number;
   readonly bbox: RecordedCanvasBoxV1;
+  /** The same box to the pixel, for a product beside a selection. */
+  readonly place?: RecordedCanvasBoxV1;
   /** Fraction of the canvas the role covers. */
   readonly area: number;
   /** 1 when every part of the role is reliable in the atlas, 0.5 otherwise. */
@@ -53,7 +57,12 @@ export interface RecordedRoleSummaryV1 {
 }
 
 export interface RecordedSelectionSummaryV1 {
+  /** On the sampled grid, as the roles are, so the two can be compared. */
   readonly bbox: RecordedCanvasBoxV1;
+  /** The same box to the pixel. */
+  readonly place?: RecordedCanvasBoxV1;
+  /** Absent when the selection fills that box. Stays on this device: what a model is sent names its own fields (`recordedContextPacket.ts`). */
+  readonly shape?: RecordedShapeV1;
   readonly area: number;
   /** IoU of the selection with each role present (the union of its parts). */
   readonly iou: Readonly<Partial<Record<RecordedRoleNameV1, number>>>;
@@ -99,13 +108,21 @@ export interface RecordedContextSelectionV1 {
   readonly width: number;
   readonly height: number;
   readonly data: ArrayLike<number>;
+  /** Nothing outside of it is selected. */
+  readonly bounds?: Readonly<{ x: number; y: number; w: number; h: number }> | null;
 }
 
 const round3 = (value: number): number => Math.round(value * 1000) / 1000 + 0;
+const round4 = (value: number): number => Math.round(value * 10_000) / 10_000;
 const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
 
 function box(x0: number, y0: number, x1: number, y1: number): RecordedCanvasBoxV1 {
   return { x0: round3(clamp01(x0)), y0: round3(clamp01(y0)), x1: round3(clamp01(x1)), y1: round3(clamp01(y1)) };
+}
+
+/** Edges in pixels as fractions of a photo of this size, fine enough to find the same pixels again. */
+function fractionsOf({ x0, x1, y0, y1 }: RecordedCanvasBoxV1, { height, width }: Readonly<{ width: number; height: number }>): RecordedCanvasBoxV1 {
+  return { x0: round4(x0 / width), y0: round4(y0 / height), x1: round4(x1 / width), y1: round4(y1 / height) };
 }
 
 /** A sampled 0/1 grid of a mask, `grid × grid` cells over the canvas. */
@@ -233,7 +250,10 @@ export function buildRecordedStepContextV1(
   let selectionSummary = null as RecordedSelectionSummaryV1 | null;
   if (selection) {
     const mask = sampleMask(selection.data, selection.width, selection.height, 0.5, grid);
-    const bbox = sampledBox(mask, grid);
+    let bbox = sampledBox(mask, grid);
+    // A small spot lies between two samples and a faint one below the threshold. Either is a selection all the same.
+    const missed = bbox ? null : recordedAreaV1(selection);
+    if (missed) bbox = fractionsOf(missed.box, selection);
     if (bbox) {
       const iouByRole: Partial<Record<RecordedRoleNameV1, number>> = {};
       const inverseByRole: Partial<Record<RecordedRoleNameV1, number>> = {};
@@ -263,6 +283,24 @@ export function buildRecordedStepContextV1(
     backdrop: backdropParts.length === 0 ? 'none' : backdropParts.every((part) => part.reliable) ? 'separable' : 'uncertain',
     person: byRole.has('person'),
     brandMarkCorners,
+  };
+}
+
+/**
+ * The same context with what a step in an area repeats, to the pixel: where the selection lies, what shape it has, and
+ * where the product is that it may lie on. Read when the recording stops; with every command it would be too slow.
+ */
+export function withRecordedAreaV1(context: RecordedStepContextV1, selection: RecordedContextSelectionV1 | null, atlas: PartAtlas | null): RecordedStepContextV1 {
+  const area = context.selection && selection ? recordedAreaV1(selection) : null;
+  if (!area) return context;
+  const products = atlas?.listParts().filter((id) => partToSymbolicRole(id, atlas.getPartMeta?.({ part: id })?.kind) === 'subject') ?? [];
+  const mask = products.length === 1 ? atlas!.getMask({ part: products[0]! }, 'working') : null;
+  // As a run finds it on the next photo (`partMaskBox`).
+  const product = mask && recordedEdgesV1({ ...atlas!.workingSize, data: mask }, 127);
+  return {
+    ...context,
+    selection: { ...context.selection!, place: fractionsOf(area.box, selection!), ...(area.shape ? { shape: area.shape } : {}) },
+    roles: context.roles.map((role) => (role.role === 'subject' && product ? { ...role, place: fractionsOf(product, atlas!.workingSize) } : role)),
   };
 }
 

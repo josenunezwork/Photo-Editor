@@ -530,7 +530,7 @@ export function GroupEngineCard({ view, onApprove, onChooseFirst, onWords, onWro
       const stillWorking = needsAnswer.length === 0 || inFlight > needsAnswer.length;
       return card(<>
         <div className={WAIT}>
-          {/* The ring fills by results that came back, the only progress the card can vouch for; paused when every in-flight photo is waiting on your answer. */}
+          {/* The moon fills by results that came back, the only progress the card can vouch for; paused when every in-flight photo is waiting on your answer. */}
           {stillWorking ? <EnergyMark view={energyView('working', view.cameBack / count)} /> : null}
           <p id={nameId} role="status" className="numeric min-w-0 flex-1">{[
             COPY.backSoFar(view.cameBack, count),

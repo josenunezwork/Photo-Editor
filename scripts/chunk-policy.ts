@@ -236,6 +236,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   // Apart from its layers, which bring the Photoshop reader: the image workers load the decoder too, and no page code.
   'menu-rare-tiff': ['src/lib/image/tiffDecoder.ts'],
   'menu-rare-tiff-layers': ['src/lib/image/tiffLayers.ts'],
+  'menu-rare-layered-file': ['src/ui/canvas/hooks/layeredFile.ts'],
   'menu-rare-tool-hint': [
     'src/ui/canvas/editor-coach-lazy/GestureDrawing.tsx',
     'src/ui/canvas/editor-coach-lazy/ToolHint.tsx',
@@ -342,6 +343,12 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/PhotoLayoutDialog.tsx',
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],
+  'menu-rare-print': [
+    'src/lib/export/printLayout.ts',
+    'src/ui/dialogs/PrintDialog.tsx',
+    'src/ui/dialogs/PrintSheetPortal.tsx',
+    'src/ui/dialogs/printCopy.ts',
+  ],
   'menu-rare-another-size': [
     'src/lib/document/arrangeInSize.ts', 'src/lib/document/edgeBands.ts', 'src/lib/export/sizeExports.ts',
     'src/lib/document/groundRoom.ts', 'src/ui/canvas/another-size-lazy/SizeQuestionsDialog.tsx', 'src/ui/canvas/another-size-lazy/sizeQuestions.ts',
@@ -398,6 +405,7 @@ const START_UP_SHARED_SOURCE_PATHS = [
   'src/lib/platform/gpuTextureLimits.ts',
   'src/lib/platform/imageSizeLimitCopy.ts',
   'src/lib/platform/recoveryResourcePoolSize.ts',
+  'src/lib/project/layersLeftOut.ts',
   'src/lib/shell/runProgressTitle.ts',
   'src/state/swatchLayers.ts',
   'src/ui/automation/shared/EditorCommandRegistry.tsx',
@@ -866,11 +874,13 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/agentPolicyFeedback.ts',
   'src/lib/automation/agent/agentRunProtocol.ts',
   'src/lib/automation/agent/agentToolSurface.ts',
+  'src/lib/automation/agent/creativePartner/askEverydayWords.ts',
   'src/lib/automation/agent/creativePartner/assignmentValidation.ts',
   'src/lib/automation/agent/creativePartner/colorTreatments.ts',
   'src/lib/automation/agent/creativePartner/imageEngineFallbackCopy.ts',
   'src/lib/automation/agent/creativePartner/markRemovalRequest.ts',
   'src/lib/automation/agent/creativePartner/measuredPhotoCorrection.ts',
+  'src/lib/automation/agent/creativePartner/nearestOnDeviceReply.ts',
   'src/lib/automation/agent/creativePartner/productFramingIntent.ts',
   'src/lib/automation/agent/creativePartner/projectBriefRules.ts',
   'src/lib/automation/agent/creativePartner/providerTypes.ts',
@@ -919,6 +929,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/ui/primitives/RadioGroup.tsx',
   'src/ui/primitives/askGlyphs.tsx',
   'src/ui/primitives/askStatusGlyphs.tsx',
+  'src/ui/primitives/svgLoops.ts',
   // Check Consistency hands its fix to Ask through this store.
   'src/lib/shell/askSetFixRequest.ts',
 ] as const);

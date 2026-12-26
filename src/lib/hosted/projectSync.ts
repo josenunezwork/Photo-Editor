@@ -17,6 +17,7 @@
  */
 
 import { isRecord } from '@/lib/guards';
+import { syncRefusalErrorText } from '@/lib/hosted/syncErrorCopy';
 import { HostedApiError } from '@/lib/hosted/types';
 import { PROJECT_COLOR_TAGS as MODEL_PROJECT_COLOR_TAGS } from '@/model/projectColorTags';
 
@@ -341,7 +342,7 @@ function syncFailure(code: string, message: string, status = 502): HostedApiErro
 
 function errorMessage(error: unknown, fallback: string): string {
   if (isRecord(error) && typeof error.message === 'string' && error.message.length > 0) {
-    return error.message;
+    return syncRefusalErrorText(error.message) ?? error.message;
   }
   return fallback;
 }

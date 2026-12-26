@@ -4,6 +4,7 @@ import { ArrowRight } from 'lucide-react';
 
 import { useHasUnseenNews, useWhatsNewStore } from '@/ui/layout/menuBar/whatsNewStore';
 import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
+import { DoorMark } from '@/ui/primitives/DoorMark';
 
 /** One line on Start after an update, gone once What's New was opened. Only then are the entries loaded for it. */
 export function WhatsNewLine() {
@@ -19,7 +20,7 @@ export function WhatsNewLine() {
   }, [hasNews]);
   return hasNews && line ? (
     <button className={`${BUTTON_GHOST} mo-reveal`} data-whats-new-line="true" onClick={() => useWhatsNewStore.getState().setOpen(true)} type="button">
-      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-accent" />{line}<ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+      <DoorMark />{line}<ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
     </button>
   ) : null;
 }

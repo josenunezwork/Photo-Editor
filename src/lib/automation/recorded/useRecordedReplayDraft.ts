@@ -22,6 +22,7 @@ import {
 } from './recordedDocumentRender';
 import { recordedRoleAtlasV1 } from './recordedBackdrop';
 import { recordedAdmitSubjectV1, recordedAdmittedAtlasV1, recordedBytesOfV1, recordedWholePhotoAtlasV1, type RecordedRoleSampleV1 } from './recordedRoleAtlas';
+import { drawRecordedShapeV1 } from './recordedShape';
 import { buildRecordedStepContextV1 } from './recordedStepContext';
 import type { RecordedCompiledPlanV1, RecordedPhotoBindingV1, RecordedPhotoFactsV1 } from './recordedCompile';
 import type { RecordedFrameV1, RecordedPartV1 } from './recordedCropRender';
@@ -163,8 +164,11 @@ function effectTurnsV1(automation: RecordedAutomationV1, compiled: RecordedCompi
   });
 }
 
-/** Adjustment layers only, through their mattes, with each effect at its turn; not drawn when any layer needs more than the CPU preview has. */
-async function drawLayersV1(layers: LayerProgram['pre'], atlas: RecordedMasksV1, picture: RecordedRasterV1,
+/**
+ * Adjustment layers only, through their mattes, with each effect at its turn; not drawn when any layer needs more than
+ * the CPU preview has. `boxes`: those placed in a box, which may cover a part of it.
+ */
+async function drawLayersV1(layers: LayerProgram['pre'], boxes: RecordedCompiledPlanV1['boxLayers'], atlas: RecordedMasksV1, picture: RecordedRasterV1,
   drawEffects: (raster: RecordedRasterV1, before: string) => Promise<RecordedRasterV1>,
   carry: (mask: Uint8Array) => Uint8Array = (mask) => mask): Promise<RecordedRasterV1> {
   if (layers.length === 0) return picture;
@@ -179,6 +183,10 @@ async function drawLayersV1(layers: LayerProgram['pre'], atlas: RecordedMasksV1,
     if (layer.kind !== 'adjust') throw new NotDrawn(null);
     raster = await drawEffects(raster, layer.id);
     let alpha = matte(layer.where, atlas, n, rectMatteAlpha);
+    if (alpha && 'rect' in layer.where) {
+      const shape = boxes.find((box) => box.layer.id === layer.id)?.shape;
+      if (shape) alpha = drawRecordedShapeV1(alpha, atlas.workingSize, layer.where.rect, shape);
+    }
     if (!alpha) throw new NotDrawn(null);
     if (layer.protect && !isAbsentPart(layer.protect, atlas)) {
       const keep = matte(layer.protect, atlas, n, rectMatteAlpha);
@@ -368,7 +376,7 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
       if (!layerProgram && documents[index]!.effects.length === 0) continue;
       cutTo(on);
       const size = frames[on]!.photoSize, isFramed = Boolean(layerProgram?.reframe);
-      const drawn = await drawLayersV1(layerProgram ? [...layerProgram.pre, ...(isFramed ? [] : layerProgram.post)] : [], facts.get(frame)!.previewAtlas, picture,
+      const drawn = await drawLayersV1(layerProgram ? [...layerProgram.pre, ...(isFramed ? [] : layerProgram.post)] : [], plan.boxLayers, facts.get(frame)!.previewAtlas, picture,
         (raster, before) => drawEffects(index, raster, before, size), (mask) => (cropped && frame !== on ? cropped.carry(mask, frame, on) : mask));
       picture = await drawEffects(index, drawn, isFramed ? plan.reframeStepId : null, size);
       if (layerProgram) roleTier = 'rendered';
@@ -385,7 +393,7 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
       if (estimated.length > 0) picture = cropped!.lay(await drawInTurn(index, { width, height, data: new Uint8Array(width * height * 4) }, photoSize, estimated), frame, picture);
       picture = await drawInTurn(index, picture, frames[last]!.photoSize, placed, cropped!.onLast(frame));
     }
-    for (const [index, { frame }] of parts.entries()) {
+    for (const [index, { compiled: plan, frame }] of parts.entries()) {
       const { layerProgram, framed } = replays[index]!.binding;
       let size = frames[last]!.photoSize;
       if (layerProgram?.reframe) {
@@ -397,7 +405,7 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
         size = size && { width: framed.width, height: framed.height };
         const masks: RecordedMasksV1 = { workingSize: { width: raster.width, height: raster.height }, listParts: () => previewAtlas.listParts(),
           getMask: (part, resolution) => { const mask = previewAtlas.getMask(part, resolution); return mask && carry(mask); } };
-        picture = await drawEffects(index, await drawLayersV1(layerProgram.post, masks, raster, (drawn, before) => drawEffects(index, drawn, before, size)), null, size);
+        picture = await drawEffects(index, await drawLayersV1(layerProgram.post, plan.boxLayers, masks, raster, (drawn, before) => drawEffects(index, drawn, before, size)), null, size);
         signal?.throwIfAborted();
       }
       if (frame === last) picture = await drawInTurn(index, picture, size);
