@@ -1,5 +1,6 @@
-import { embedPngExportMetadata, fileMetadata } from '@/lib/export/metadata';
+import { embedPngExportMetadata, fileMetadata, readFileAiMark } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { aiMarkChoice } from '@/lib/layer/aiMark';
 import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image/pngDecoder';
 import { alphaExtent, chooseExportCanvas } from '@/lib/marketplace/layout';
 import { resolveProfile } from '@/lib/marketplace/profiles';
@@ -122,7 +123,8 @@ export async function runMarketplaceBatchInBrowser(items: readonly MarketplaceIn
         if (!bbox) throw new Error(`${MARKETPLACE_EMPTY_MATTE_PREFIX} the cutout found no product pixels (alpha >= 0.5)`);
         const measured = measureSourceSubject(alpha, size, 1, { status: segmentation?.status ?? 'ok', reason: segmentation?.reason ?? null }, sourceRgba);
         const subject = segmentation?.route === 'alpha-input' ? { ...measured, borderContact: null } : measured;
-        const aiMark = fileMetadata(undefined, await item.aiMark?.());
+        const aiMark = fileMetadata(undefined, (await item.aiMark?.())
+          ?? (loaded.kind === 'bytes' && aiMarkChoice.getState().on ? readFileAiMark(loaded.bytes) : undefined));
         const outputs: MarketplaceReportOutput[] = [], pendingFiles = new Map<string, Blob>(), pendingSet: { id: string; item: SetSummaryItem }[] = [];
         const timingsMs: Record<string, number> = {}; let pendingBytes = 0;
         for (const profile of profiles) {

@@ -5,9 +5,11 @@
  */
 
 import { createDocument, type Document } from '@/model/Document';
-import { createRasterLayer, type Layer } from '@/model/Layer';
+import { createRasterLayer, type AiMade, type Layer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import type { PixelBuffer } from '@/lib/export/exportFormats';
+import { readBlobAiMark } from '@/lib/export/metadata';
+import { aiMadeIn } from '@/lib/layer/aiMade';
 import type { ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { hasForeignImageExtension } from '@/lib/image/foreignImageFormat';
@@ -58,6 +60,24 @@ const OPEN_RASTER_MERGED_IMAGE_PATH = 'mergedimage.png';
  */
 export async function readCaptureForKind(file: File, kind: IngestKind): Promise<LibraryCaptureMetadata | null> {
   return kind === 'raster' ? readCaptureMetadata(file) : null;
+}
+
+/** Reads the AI mark from any openable project file, including ZIP-based `.ora` and `.gimpshop` archives. */
+export async function readProjectFileAiMark(file: File): Promise<AiMade | undefined> {
+  const flat = await readBlobAiMark(file);
+  if (flat) return flat;
+  const sig = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+  if (sig[0] !== 0x50 || sig[1] !== 0x4b || sig[2] !== 0x03 || sig[3] !== 0x04) return undefined;
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith('.ora')) {
+    const parsed = await (await import('@/lib/project/openRaster')).parseOpenRasterFile(file).catch(() => null);
+    return parsed ? aiMadeIn(parsed.document) : undefined;
+  }
+  if (lower.endsWith('.gimpshop')) {
+    const parsed = await parseGimpshopProject(file).catch(() => null);
+    return parsed ? aiMadeIn(parsed.document) : undefined;
+  }
+  return undefined;
 }
 
 /** Cheap metadata + optional preview pixels for the handle path (no per-layer decode). */
@@ -288,7 +308,7 @@ async function readRasterSnapshot(
     // The pixels are copied out; a full-size bitmap left open is held until collection, per photo.
     closeDecodedBitmap(opened.bitmap);
   }
-  const layer = createRasterLayer({ name: title, width: opened.width, height: opened.height });
+  const layer = createRasterLayer({ name: title, width: opened.width, height: opened.height, aiMade: opened.aiMade });
   const document = createDocument({ name: title, width: opened.width, height: opened.height, layers: [layer], activeLayerId: layer.id });
 
   return {

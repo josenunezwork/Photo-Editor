@@ -4,8 +4,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import * as encoding from '@/lib/export/exportFormats';
-import { formatCarriesExportMetadata } from '@/lib/export/metadata';
+import { embedPngExportMetadata, fileMetadata, formatCarriesExportMetadata, readFileAiMark } from '@/lib/export/metadata';
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
+import { chooseAiMark } from '@/lib/layer/aiMark';
 import { readBatchExportPresets, BATCH_EXPORT_PRESETS_STORAGE_KEY } from '@/lib/library/batchExportPresets';
 import {
   BATCH_EXPORT_SETTINGS_STORAGE_KEY,
@@ -249,5 +250,20 @@ describe('batch export Author and Copyright', () => {
     expect(normalizeBatchExportSettings({ ...DEFAULT_BATCH_EXPORT_SETTINGS, fileAuthor: '\ud800' })).toStrictEqual(DEFAULT_BATCH_EXPORT_SETTINGS);
     const cleared = withExportFileMetadataField({ ...DEFAULT_BATCH_EXPORT_SETTINGS, fileAuthor: 'Ana' }, 'fileAuthor', '');
     expect(cleared).toStrictEqual({ ...DEFAULT_BATCH_EXPORT_SETTINGS });
+  });
+
+  it('preserves a marked linked photo AI mark on export when on, and omits it when switched off', async () => {
+    const markedPng = embedPngExportMetadata(encodeRgba8PngFastBytes(pixels()), fileMetadata(undefined, 'part'));
+    const source = new File([markedPng as BlobPart], 'marked.png', { type: 'image/png' });
+    chooseAiMark(true);
+    expect(readFileAiMark(await exportBytes(linkedRef, settingsFor('png'), source))).toBe('part');
+    expect(readFileAiMark(await exportBytes(linkedRef, settingsFor('jpeg'), source))).toBe('part');
+    chooseAiMark(false);
+    try {
+      expect(readFileAiMark(await exportBytes(linkedRef, settingsFor('png'), source))).toBeUndefined();
+      expect(readFileAiMark(await exportBytes(linkedRef, settingsFor('jpeg'), source))).toBeUndefined();
+    } finally {
+      chooseAiMark(true);
+    }
   });
 });

@@ -7,6 +7,7 @@
  */
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { digestGeneralImagePixelBytes } from '@/lib/automation/generalImage/pixelDigest';
+import { embedPngExportMetadata, fileMetadata, pngAiMark } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeRgba8Png, isRgba8Png } from '@/lib/image/pngDecoder';
 import { parseGeneralImageCollectionResultIdentity, parseGeneralImageCollectionSourceIdentity } from './collectionProtocol';
@@ -68,7 +69,9 @@ async function checkedCanonicalPng(png: Blob, expected: Readonly<{ width: number
     if (expected && (width !== expected.width || height !== expected.height)) refuse('dimensions');
     const decoded = await decodeRgba8Png(bytes);
     if (decoded.width !== width || decoded.height !== height) refuse(formatRefusal);
-    const canonical = encodeRgba8Png(decoded);
+    const mark = thumbnail ? undefined : pngAiMark(bytes);
+    const rawCanonical = encodeRgba8Png(decoded);
+    const canonical = mark ? embedPngExportMetadata(rawCanonical, fileMetadata(undefined, mark)) : rawCanonical;
     if (canonical.length !== bytes.length) refuse(formatRefusal);
     for (let index = 0; index < bytes.length; index += 1) if (canonical[index] !== bytes[index]) refuse(formatRefusal);
     const [pngDigest, pixelDigest] = await Promise.all([sha256Bytes(bytes), digestGeneralImagePixelBytes(decoded.data)]);

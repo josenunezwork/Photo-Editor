@@ -1,8 +1,11 @@
 /** Exact opened-version handoffs use ordinary Start and Keep; serialized metadata never restores this session. */
 import { digestGeneralImagePixelBytes } from '@/lib/automation/generalImage/pixelDigest';
+import { hasAiMadePixels } from '@/lib/automation/generalImage/aiMadePixels';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { embedPngExportMetadata, fileMetadata } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
+import { aiMarkChoice } from '@/lib/layer/aiMark';
 import { reserveCollectionEditionPixels, retainCollectionEditionPixels, cancelCollectionEditionPixelReservation, type CollectionEditionPixelReservation } from '@/lib/automation/generalImage/collection/collectionEditionPixels';
 import { collectionEditionAccessFence } from '@/lib/automation/generalImage/collection/collectionEditionPersistence';
 import { maximumCollectionPngBytes } from '@/lib/automation/generalImage/collection/collectionPixelCodec';
@@ -35,6 +38,7 @@ interface Source {
 interface Kept {
   readonly taskId: string; readonly candidateId: string; readonly pixels: GeneralImagePixels; readonly pixelDigest: string;
   readonly publication: Extract<GeneralImagePublication, { status: 'published' }>; readonly basis: 'human' | 'automation';
+  readonly aiMade: boolean;
 }
 const sessions = new WeakMap<object, CollectionRevisionSession>();
 const keepKey = (view: GeneralImageTaskView) => JSON.stringify([view.taskId, view.selectedCandidateId]);
@@ -128,6 +132,7 @@ export function bindGeneralImageCollectionRevisionSource(opened: object, source:
         if (before.taskId !== admitted.taskId || before.assignmentId !== admitted.assignmentId) { kept = null; calledFor = keepKey(before); publication = await next.keep(review); return publication; }
         const candidate = before.candidates.find(value => value.id === before.selectedCandidateId);
         if (!candidate) return { status: 'invalid' };
+        const aiMade = hasAiMadePixels(candidate.pixels);
         const pixels = Object.freeze({ width: candidate.pixels.width, height: candidate.pixels.height, rgbaBase64: candidate.pixels.rgbaBase64 });
         calledFor = keepKey(before);
         const result = await next.keep(review);
@@ -145,7 +150,7 @@ export function bindGeneralImageCollectionRevisionSource(opened: object, source:
         try { digest = await digestGeneralImagePixelBytes(bytes); } finally { bytes.fill(0); }
         if (digest !== step.candidateDigest || !source.publicationIsCurrent(result.binding) || !await validSelection()) return result;
         recordLink('published', admitted);
-        kept = Object.freeze({ taskId: admitted.taskId, candidateId: candidate.id, pixels, pixelDigest: digest, publication: result, basis: step.basis === 'human' ? 'human' : 'automation' });
+        kept = Object.freeze({ taskId: admitted.taskId, candidateId: candidate.id, pixels, pixelDigest: digest, publication: result, basis: step.basis === 'human' ? 'human' : 'automation', aiMade });
         return result;
       } catch { return publication ?? (calledFor !== null ? { status: 'uncertain' } : { status: 'failed' }); }
       finally {
@@ -172,11 +177,14 @@ export function bindGeneralImageCollectionRevisionSource(opened: object, source:
           || !sameCollectionArtifactIdentity(slot.artifact.identity, source.artifact) || !publicationCurrent()) return null;
         const bytes = decodeGeneralImagePixels(candidate.pixels);
         if (!bytes) return null;
-        let encoded: Uint8Array<ArrayBuffer>;
-        try { encoded = encodeRgba8Png({ width: candidate.pixels.width, height: candidate.pixels.height, data: bytes }); } finally { bytes.fill(0); }
+        let encoded: Uint8Array;
+        try {
+          const raw = encodeRgba8Png({ width: candidate.pixels.width, height: candidate.pixels.height, data: bytes });
+          encoded = candidate.aiMade && aiMarkChoice.getState().on ? embedPngExportMetadata(raw, fileMetadata(undefined, 'part')) : raw;
+        } finally { bytes.fill(0); }
         let pngDigest: string;
         let png: Blob;
-        try { pngDigest = await sha256Bytes(encoded); png = new Blob([encoded], { type: 'image/png' }); } finally { encoded.fill(0); }
+        try { pngDigest = await sha256Bytes(encoded); png = new Blob([encoded as BlobPart], { type: 'image/png' }); } finally { encoded.fill(0); }
         if (!await validSelection() || !publicationCurrent()) return null;
         const identity: CollectionArtifactIdentity = Object.freeze({ artifactId: crypto.randomUUID(), pngDigest, pngBytes: png.size,
           pixelDigest: candidate.pixelDigest, width: candidate.pixels.width, height: candidate.pixels.height });

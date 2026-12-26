@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { embedPngExportMetadata, fileMetadata, pngAiMark } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { GENERAL_IMAGE_COLLECTION_DECODE_REVISION, type GeneralImageCollectionResultIdentity, type GeneralImageCollectionSourceIdentity } from './collectionTypes';
@@ -79,6 +80,18 @@ describe('collection canonical PNG admission', () => {
     const proof = await pending;
     expect(proof.pixelDigest).toBe(result.candidatePixelDigest); expect(proof.pngDigest).toBe(result.candidatePngDigest);
     expect(proof.png).not.toBe(pendingPng);
+  });
+
+  it('admits and preserves canonical PNGs carrying the AI mark, while refusing noncanonical marked PNGs', async () => {
+    const { source, result, sourceBytes, candidateBytes } = await fixture();
+    const markedSource = embedPngExportMetadata(sourceBytes, fileMetadata(undefined, 'part'));
+    const markedResult = embedPngExportMetadata(candidateBytes, fileMetadata(undefined, 'all'));
+    const sourceProof = await checkCollectionSourcePng(blob(markedSource), source);
+    const resultProof = await checkCollectionResultPng(blob(markedResult), { ...result, candidatePngDigest: await sha256Bytes(markedResult) }, source);
+    expect(pngAiMark(new Uint8Array(await sourceProof.png.arrayBuffer()))).toBe('part');
+    expect(pngAiMark(new Uint8Array(await resultProof.png.arrayBuffer()))).toBe('all');
+    const noncanonicalMarked = embedPngExportMetadata(encodeRgba8Png({ width: 2, height: 1, data: candidatePixels }, { level: 0 }), fileMetadata(undefined, 'part'));
+    await expect(checkCollectionResultPng(blob(noncanonicalMarked), { ...result, candidatePngDigest: await sha256Bytes(noncanonicalMarked) }, source)).rejects.toMatchObject({ reason: 'png' });
   });
 });
 

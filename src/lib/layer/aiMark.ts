@@ -6,6 +6,12 @@ import type { AiMade } from '@/model/Layer';
 
 const STORAGE_KEY = 'gimpshop:export-ai-mark:v1';
 
+/** Shared switch copy across Export, Export Photos, and Layered Export. */
+export const AI_MARK_COPY: Readonly<Record<AiMade, string>> = Object.freeze({
+  part: 'Says in the file that a part was made with AI',
+  all: 'Says in the file that the picture was made with AI',
+});
+
 function storedChoice(): boolean {
   try {
     return globalThis.localStorage.getItem(STORAGE_KEY) !== 'off';
@@ -34,6 +40,21 @@ export function aiMadeInExport(document: Document, scope: 'active-layer' | 'docu
   const written = getLayerAndDescendantIds(document, activeLayerId);
   return aiMadeIn({ ...document, layers: layers.filter(({ id }) => written.has(id))
     .map((layer) => (layer.id === activeLayerId ? { ...layer, parentId: null, visible: true } : layer)) });
+}
+
+/** How much of the chosen layers (and their descendants) an image model painted, whatever the switch is. */
+export function aiMadeInLayers(document: Document, layerIds: ReadonlySet<string>): AiMade | undefined {
+  const included = new Set<string>();
+  for (const id of layerIds) {
+    for (const descendant of getLayerAndDescendantIds(document, id)) included.add(descendant);
+  }
+  if (included.size === 0) return undefined;
+  return aiMadeIn({
+    ...document,
+    layers: document.layers
+      .filter(({ id }) => included.has(id))
+      .map((layer) => (layer.parentId && !included.has(layer.parentId) ? { ...layer, parentId: null } : layer)),
+  });
 }
 
 /** What the file says: {@link aiMadeInExport}, and nothing when the person switched it off. */
