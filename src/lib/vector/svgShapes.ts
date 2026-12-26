@@ -4,7 +4,7 @@
  * attached to the page or fetched. What a shape layer cannot hold makes the drawing a `picture`, never a wrong shape.
  */
 import { parseColorText } from '@/lib/color/colorText';
-import { parseSvgText, SVG_NAMESPACE } from '@/lib/image/svgPicture';
+import { parseSvgText, readSvgLength, SVG_NAMESPACE } from '@/lib/image/svgPicture';
 import type { Point } from '@/model/types';
 import { createId } from '@/model/Layer';
 import {
@@ -105,20 +105,9 @@ function readTransform(value: string | null): Matrix {
   return matrix;
 }
 
-const UNITS: Readonly<Record<string, number>> = { '': 1, px: 1, pt: 4 / 3, pc: 16, mm: 96 / 25.4, cm: 96 / 2.54, in: 96 };
-
-/** In user units; null when the unit depends on something a drawing alone does not say. */
-function readLength(value: string | null | undefined, whole?: number): number | null {
-  const match = /^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*([a-z%]*)\s*$/i.exec(value ?? '');
-  if (!match) return null;
-  const unit = match[2]!.toLowerCase();
-  const scale = unit === '%' ? (whole === undefined ? undefined : whole / 100) : UNITS[unit];
-  return scale === undefined ? null : Number(match[1]) * scale;
-}
-
 function lengthOf(value: string | null | undefined, whole: number, missing = 0): number {
   if (value === null || value === undefined || value.trim() === '' || value.trim() === 'auto') return missing;
-  const length = readLength(value, whole);
+  const length = readSvgLength(value, whole);
   if (length === null) throw new NeedsPicture('style');
   return length;
 }
@@ -518,7 +507,7 @@ export function readSvgDrawing(text: string): SvgDrawing {
   if (refused) return { kind: 'refused', reason: refused };
   const root = parsed.documentElement;
   const numbers = (root.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number);
-  const width = readLength(root.getAttribute('width')), height = readLength(root.getAttribute('height'));
+  const width = readSvgLength(root.getAttribute('width')), height = readSvgLength(root.getAttribute('height'));
   let box: SvgBox | null = numbers.length === 4 && numbers.every(Number.isFinite) && numbers[2]! > 0 && numbers[3]! > 0
     ? { x: numbers[0]!, y: numbers[1]!, w: numbers[2]!, h: numbers[3]! }
     : width && height && width > 0 && height > 0 ? { x: 0, y: 0, w: width, h: height } : null;

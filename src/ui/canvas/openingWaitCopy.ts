@@ -1,4 +1,5 @@
 import { APP_SHORT_NAME } from '@/lib/brand';
+import { quotedFileName } from '@/lib/image/imageSubject';
 import type { OpeningProblem, OpeningStep } from '@/lib/platform/openingWait';
 
 /** The name of the browser asking, as its own window says it; both ship the same question. */
@@ -8,7 +9,7 @@ function browserName(): string {
 }
 
 /** An empty name still reads as a sentence. */
-const named = (name: string): string => name ? `“${name}”` : 'this photo';
+const named = (name: string): string => name ? quotedFileName(name) : 'this photo';
 
 export const OPENING_WAIT_COPY = Object.freeze({
   region: 'Opening',

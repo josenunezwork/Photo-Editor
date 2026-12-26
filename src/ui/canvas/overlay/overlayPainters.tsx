@@ -241,21 +241,6 @@ export function guidesWithDraft(guides: readonly Guide[], draft: Pick<GuideDragS
   return displayed;
 }
 
-export interface GuideStroke {
-  lineWidth: number;
-  strokeStyle: string;
-  /** Drawn first, 2 px wider. Faint: a guide crosses the whole photo and must not split it. */
-  casingStyle: string;
-}
-
-/**
- * How a guide is painted. `active` means the guide is focused, being dragged, or is the ruler draft under the pointer:
- * a heavier line in the same ink. Both widths are odd, so they cover whole pixels round the line.
- */
-export function guideStrokeStyle(active: boolean, canvasInk: CanvasInk): GuideStroke {
-  return { lineWidth: active ? 3 : 1, strokeStyle: canvasInk.ink, casingStyle: inkCasing(canvasInk, active ? 0.6 : 0.35) };
-}
-
 const SNAP_MARK_MIN_PX = 16;
 
 /**

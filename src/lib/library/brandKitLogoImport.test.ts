@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { createSvgExport } from '@/lib/project/svgExport';
 import { inspectPlainPngBytes } from '@/lib/image/plainPng';
+import { withPageAroundDrawing } from '@/lib/image/svgPage';
 import { sizedSvgText } from '@/lib/image/svgPicture';
 import { placedSvgShapes, readSvgDrawing } from '@/lib/vector/svgShapes';
 import { createDocument } from '@/model/Document';
@@ -16,6 +17,23 @@ import { BRAND_KIT_LIMITS } from './brandKitStore';
 vi.mock('@/lib/export/resize', async original => ({
   ...await original<typeof import('@/lib/export/resize')>(),
   preloadExportResizeWasm: async () => false,
+}));
+
+const drawn = vi.hoisted(() => ({ box: null as readonly [number, number, number, number] | null }));
+vi.mock('@/lib/image/svgPicture', async original => ({
+  ...await original<typeof import('@/lib/image/svgPicture')>(),
+  /** Paints `drawn.box` where a browser would, on the page the file asks for. */
+  drawSvgPicture: async (text: string, edge: number) => {
+    const [x, y, w, h] = /viewBox="([^"]+)"/.exec(text)![1]!.split(' ').map(Number) as [number, number, number, number];
+    const scale = edge / Math.max(w, h), width = Math.round(w * scale), height = Math.round(h * scale);
+    const data = new Uint8ClampedArray(width * height * 4);
+    const [left, top, across, down] = drawn.box ?? [x, y, 0, 0];
+    for (let row = 0; row < height; row += 1) for (let column = 0; column < width; column += 1) {
+      const covered = (at: number, from: number, size: number) => at / scale < from + size && (at + 1) / scale > from;
+      if (covered(column, left - x, across) && covered(row, top - y, down)) data[(row * width + column) * 4 + 3] = 255;
+    }
+    return { width, height, data };
+  },
 }));
 
 const file = (bytes: Uint8Array, name = 'logo.png', type = 'image/png') => {
@@ -81,6 +99,20 @@ describe('readSvgDrawing', () => {
   });
 });
 
+describe('withPageAroundDrawing', () => {
+  it('finds a page around all that a file without a size draws, wherever it is', async () => {
+    const page = async (box: typeof drawn.box) => {
+      drawn.box = box;
+      return (await withPageAroundDrawing('<svg xmlns="http://www.w3.org/2000/svg"/>'))?.size;
+    };
+    expect(await page([0, 0, 120, 40])).toEqual({ w: 120, h: 40 });
+    expect(await page([52_000, -300, 900, 20])).toEqual({ w: 900, h: 20 });
+    expect(await page(null)).toBeUndefined();
+    // One that fills any page gets the one a browser would give it.
+    expect(await page([-1e9, -1e9, 2e9, 2e9])).toEqual({ w: 300, h: 150 });
+  });
+});
+
 describe('sizedSvgText', () => {
   const svg = (attributes: string) => `<svg xmlns="http://www.w3.org/2000/svg" ${attributes}><path d="M0 0h1v1z"/></svg>`;
   const root = (text: string | null) => new DOMParser().parseFromString(text ?? '', 'image/svg+xml').documentElement;
@@ -90,6 +122,7 @@ describe('sizedSvgText', () => {
     expect([boxed.getAttribute('width'), boxed.getAttribute('height')]).toEqual(['2048', '512']);
     const plain = root(sizedSvgText(svg('width="20px" height="40"'), 2_048));
     expect([plain.getAttribute('width'), plain.getAttribute('height'), plain.getAttribute('viewBox')]).toEqual(['1024', '2048', '0 0 20 40']);
+    expect(root(sizedSvgText(svg('width="2in" height="1in"'), 2_048)).getAttribute('viewBox')).toBe('0 0 192 96');
   });
 
   it('refuses a drawing with no size and text that is no SVG', () => {

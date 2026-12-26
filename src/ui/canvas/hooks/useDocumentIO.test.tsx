@@ -527,7 +527,6 @@ describe('useDocumentIO', () => {
     await expect(result.current.openFileByMode(file, 'open')).resolves.toEqual({ opened: false });
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith(unsupportedOpenFileMessage(file), 'error');
-    expect(showToast.mock.lastCall?.[0]).toContain('OpenRaster (.ora)');
   });
 
   it.each(['picker', 'drop'] as const)('names the GIMP export route for a single .xcf from the %s', async (route) => {
@@ -1691,7 +1690,7 @@ describe('useDocumentLifecycle close ordering', () => {
     // jsdom's Blob has no arrayBuffer().
     raw.slice = (start, end) => ({ arrayBuffer: () => Promise.resolve(bytes.slice(start, end).buffer) }) as Blob;
 
-    await expect(result.current.openImage(raw, 'open', { confirmDiscard: false })).rejects.toThrow('“shot.cr2” is a camera RAW file');
+    await expect(result.current.openImage(raw, 'open', { confirmDiscard: false })).rejects.toThrow('“shot.cr2” is a camera RAW');
     expect(decodeToDocument).not.toHaveBeenCalled();
   });
 

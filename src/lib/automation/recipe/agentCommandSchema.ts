@@ -1,3 +1,4 @@
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { LOCAL_METHOD_COMMAND_SCHEMA } from './localMethodCommand';
 import { COMPILE_LAYER_PROGRAM_COMMAND_SCHEMA, RUN_LAYER_PROGRAM_COMMAND_SCHEMA } from './layerProgramCommand';
 import { PROJECT_MANAGEMENT_SCHEMAS } from './projectManagement';
@@ -12,7 +13,7 @@ import { AUTOMATION_EDITOR_COMMAND_LIST_SCHEMA, AUTOMATION_EDITOR_COMMAND_PREVIE
 
 export const AUTOMATION_AGENT_COMMAND_SCHEMA = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
-  title: 'GIMPshop Visible Agent Command',
+  title: `${APP_SHORT_NAME} Visible Agent Command`,
   description: 'A bridge-compatible command JSON object for the visible Automation panel Agent Command inbox.',
   oneOf: [
     { type: 'object', required: ['command', 'payload'], additionalProperties: false, properties: { command: { const: 'run-local-method' }, payload: LOCAL_METHOD_COMMAND_SCHEMA } },

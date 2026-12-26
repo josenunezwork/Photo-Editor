@@ -1,3 +1,5 @@
+import { APP_NAME } from '@/lib/brand';
+
 export interface GLCaps {
   colorBufferFloat: boolean;
   maxTextureSize: number;
@@ -26,7 +28,8 @@ export function createGL(canvas: HTMLCanvasElement | OffscreenCanvas): GLContext
   }) as WebGL2RenderingContext | null;
 
   if (!gl) {
-    throw new Error('WebGL2 is required for GIMPshop Web.');
+    // The canvas compares this sentence (WEBGL2_REQUIRED_SENTENCE in engineErrorCopy.ts) and tells the person what to do.
+    throw new Error(`WebGL2 is required for ${APP_NAME}.`);
   }
 
   const colorBufferFloat = gl.getExtension('EXT_color_buffer_float') !== null;

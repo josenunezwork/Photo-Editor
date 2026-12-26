@@ -264,6 +264,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   ],
   'menu-rare-openraster': ['src/lib/project/openRaster.ts'],
   'menu-rare-svg': [
+    'src/lib/image/svgPage.ts',
     'src/lib/image/svgPicture.ts',
     'src/lib/vector/svgPathData.ts',
     'src/lib/vector/svgShapes.ts',

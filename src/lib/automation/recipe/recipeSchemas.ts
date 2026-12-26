@@ -2,12 +2,13 @@
  * The JSON wire schemas a model provider is handed.
  */
 
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { AUTOMATION_PHOTO_ACTIONS } from './recipeTypes';
 import { MAX_AUTOMATION_TEXT_FONT_SIZE, MAX_AUTOMATION_TEXT_POSITION, MIN_AUTOMATION_TEXT_FONT_SIZE } from './recipeValidation';
 
 export const AUTOMATION_RECIPE_SCHEMA = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
-  title: 'GIMPshop Automation Recipe',
+  title: `${APP_SHORT_NAME} Automation Recipe`,
   type: 'object',
   required: ['id', 'name', 'description', 'loop', 'tags', 'steps'],
   additionalProperties: false,
@@ -114,7 +115,7 @@ export const AUTOMATION_RECIPE_SCHEMA = {
 
 export const AUTOMATION_VARIABLES_SCHEMA = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
-  title: 'GIMPshop Automation Variables',
+  title: `${APP_SHORT_NAME} Automation Variables`,
   type: 'object',
   additionalProperties: {
     anyOf: [
@@ -127,7 +128,7 @@ export const AUTOMATION_VARIABLES_SCHEMA = {
 
 export const AUTOMATION_VARIANT_QUEUE_SCHEMA = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
-  title: 'GIMPshop Automation Variant Queue',
+  title: `${APP_SHORT_NAME} Automation Variant Queue`,
   type: 'array',
   minItems: 1,
   items: {

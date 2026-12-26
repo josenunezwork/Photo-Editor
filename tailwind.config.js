@@ -6,7 +6,7 @@ export default {
     // painted the ring in --bg-inset, over the color the element asked for.
     ringColor: ({ theme }) => {
       const { inset: _inset, ...colors } = theme('colors');
-      return { DEFAULT: theme('colors.blue.500', '#3b82f6'), ...colors };
+      return { DEFAULT: 'var(--accent)', ...colors };
     },
     extend: {
       colors: {

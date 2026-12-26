@@ -61,7 +61,7 @@ export async function copyLayerPixelsForCut({ compositor, document, layer, reque
 
       const { scale } = checkedClipboardImageTargetDimensions(pixels.width, pixels.height, requestedScale);
       const aiMade = layer.aiMade && aiMarkChoice.getState().on ? layer.aiMade : undefined;
-      const blob = await encodePixelsToBlob(pixels, { format: 'png', scale, ...(aiMade ? { aiMade } : {}) }, true);
+      const blob = await encodePixelsToBlob(pixels, { format: 'png', quickPng: true, scale, ...(aiMade ? { aiMade } : {}) }, true);
       if (!stillCurrent()) throw new ImageCopyRefusal(CLIPBOARD_CUT_COPY.changedBefore);
       return { blob, scale, region: scale === 1 ? copiedRegionOf(document, clipboardRegion, layer.aiMade) : null };
     };

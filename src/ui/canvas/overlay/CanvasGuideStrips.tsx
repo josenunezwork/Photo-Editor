@@ -10,6 +10,7 @@ import type { GuideDragSession } from '@/ui/canvas/hooks/interactionTypes';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 
 import { GuideDragMarks } from './GuideDragMarks';
+import { GUIDE_DASH, casedDashBackground } from './markPainters';
 import { guideAccessibleLabel } from './overlayPainters';
 import { PhotoPlate } from './PhotoPlate';
 
@@ -111,7 +112,7 @@ export function CanvasGuideStrips({ canvasSize, document, draft, grabbable, sele
         const vertical = guide.orientation === 'vertical';
         const start = onScreen(guide) - REACH;
         // Whole pixels, over the painted line: the strip itself starts between two.
-        const line = Math.round(onScreen(guide)) - 1 - start;
+        const line = Math.round(onScreen(guide)) - 2 - start;
         return (
           <button
             aria-describedby="canvas-guide-instructions"
@@ -143,8 +144,12 @@ export function CanvasGuideStrips({ canvasSize, document, draft, grabbable, sele
             {draft ? null : <span
               aria-hidden="true"
               // Transparent to the press: the canvas asks whether its target is the strip itself.
-              className={'pointer-events-none absolute hidden bg-canvas-ink shadow-[0_0_0_1px_var(--canvas-ink-casing)] group-hover:block ' + (vertical ? 'inset-y-0 w-[3px]' : 'inset-x-0 h-[3px]')}
-              style={vertical ? { left: line } : { top: line }}
+              className={'pointer-events-none absolute hidden group-hover:block ' + (vertical ? 'inset-y-0 w-[5px]' : 'inset-x-0 h-[5px]')}
+              style={{
+                ...(vertical ? { left: line } : { top: line }),
+                // In step with the painted dashes: those start at the photo's edge, also when that is out of sight.
+                background: casedDashBackground(vertical, 3, GUIDE_DASH, vertical ? viewport.panY - span.top : viewport.panX - span.left),
+              }}
             />}
           </button>
         );

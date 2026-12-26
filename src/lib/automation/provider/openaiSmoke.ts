@@ -12,6 +12,7 @@ import {
 import { openAiAutomationErrorLines } from '@/lib/automation/recipe/reports';
 import { AUTOMATION_PHOTO_ACTIONS, type AutomationPhotoActionId } from '@/lib/automation/recipe/recipeTypes';
 import type { AutomationOpenImageDataUrlPayload } from '@/lib/automation/recipe/commands';
+import { APP_SHORT_NAME } from '@/lib/brand';
 
 export type OpenAiAutomationSmokeMode = 'live' | 'mock';
 
@@ -79,7 +80,7 @@ export interface OpenAiAutomationSmokeReport {
 }
 
 export function openAiAutomationSmokeInstruction(action: AutomationPhotoActionId): string {
-  return 'Use the GIMPshop function tools to edit the active image. Use gimpshop_invoke_tool with tool '
+  return 'Use the ' + APP_SHORT_NAME + ' function tools to edit the active image. Use gimpshop_invoke_tool with tool '
     + '"gimpshop.apply_photo_action" and arguments {"action":"' + action + '"}, then return a short confirmation after the tool output.';
 }
 
@@ -143,7 +144,7 @@ export function mockOpenAiAutomationSmokeFetcher(action: AutomationPhotoActionId
     return new Response(JSON.stringify({
       id: 'resp_mock_openai_smoke_2',
       output: [],
-      output_text: 'Applied ' + action + ' through the GIMPshop automation harness.',
+      output_text: 'Applied ' + action + ' through the ' + APP_SHORT_NAME + ' automation harness.',
     }));
   };
 }

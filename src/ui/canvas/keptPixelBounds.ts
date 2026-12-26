@@ -1,4 +1,5 @@
 import type { Compositor } from '@/engine/Compositor';
+import type { PixelBuffer } from '@/lib/export/exportFormats';
 import type { Layer } from '@/model/Layer';
 
 type Box = ReturnType<Compositor['readLayerPixelBounds']>;
@@ -10,6 +11,25 @@ const keptBy = new WeakMap<Compositor, Map<string, Known>>();
 export function pixelBoundsAreKept(compositor: Compositor, layerId: string): boolean {
   const kept = keptBy.get(compositor)?.get(layerId);
   return !!kept?.box && kept.revision === compositor.getSourceRevision(layerId);
+}
+
+/** Whether each of the four sides holds a pixel with any opacity: the box of the visible pixels is then the whole frame. */
+function reachesEverySide({ data, height, width }: PixelBuffer): boolean {
+  const seen = (from: number, step: number, count: number) => {
+    for (let at = from, left = count; left > 0; at += step, left -= 1) if (data[at * 4 + 3]! > 0) return true;
+    return false;
+  };
+  return seen(0, 1, width) && seen((height - 1) * width, 1, width) && seen(0, width, height) && seen(width - 1, width, height);
+}
+
+/** Puts a merged picture on its layer. When it fills the frame, nobody has to wait for the graphics card to measure its box. */
+export function uploadMergedPixels(compositor: Compositor, layerId: string, pixels: PixelBuffer): void {
+  compositor.uploadPixelsToLayer(layerId, pixels.width, pixels.height, pixels.data);
+  const known = keptBy.get(compositor);
+  const texture = known && reachesEverySide(pixels) && compositor.resources.getTexture(layerId);
+  if (!texture) return;
+  const box = { x: 0, y: 0, w: pixels.width, h: pixels.height };
+  known.set(layerId, { box, revision: compositor.getSourceRevision(layerId), texture, generation: texture.storageMutationGeneration });
 }
 
 /**

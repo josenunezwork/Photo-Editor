@@ -18,7 +18,7 @@ const SAMPLES = 14;
 
 interface Drawing { readonly track: string; readonly marks: ReactNode }
 
-const INK = 'var(--canvas-ink)';
+const INK = 'currentColor';
 const DASH = { fill: 'none', stroke: INK, strokeWidth: 1.5, strokeDasharray: '3 2' };
 const LINE = { fill: 'none', stroke: INK, strokeWidth: 1.5 };
 const SOFT = { fill: INK, fillOpacity: 0.22 };

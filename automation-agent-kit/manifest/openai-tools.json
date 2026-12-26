@@ -13,7 +13,7 @@
   {
     "type": "function",
     "name": "gimpshop_list_editor_commands",
-    "description": "Search the live GIMPshop menu, tool, preset, and command-palette surface. Returns semantic ids, current availability, disabled reasons, dialog requirements, side effects, and confirmation requirements.",
+    "description": "Search the live Creative Gates menu, tool, preset, and command-palette surface. Returns semantic ids, current availability, disabled reasons, dialog requirements, side effects, and confirmation requirements.",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
@@ -109,7 +109,7 @@
     "description": "Plan a campaign or client creative brief into a validated job sheet, run manifest, and first visible Agent Command JSON without mutating the document.",
     "parameters": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "title": "GIMPshop Automation Creative Brief",
+      "title": "Creative Gates Automation Creative Brief",
       "description": "A compact campaign or client brief that can be planned into a validated automation job sheet.",
       "type": "object",
       "additionalProperties": false,
@@ -351,7 +351,7 @@
             },
             {
               "$schema": "https://json-schema.org/draft/2020-12/schema",
-              "title": "GIMPshop Automation Recipe",
+              "title": "Creative Gates Automation Recipe",
               "type": "object",
               "required": [
                 "id",
@@ -824,7 +824,7 @@
         },
         "variables": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
-          "title": "GIMPshop Automation Variables",
+          "title": "Creative Gates Automation Variables",
           "type": "object",
           "additionalProperties": {
             "anyOf": [
@@ -887,14 +887,14 @@
         },
         "jobs": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
-          "title": "GIMPshop Automation Variant Queue",
+          "title": "Creative Gates Automation Variant Queue",
           "type": "array",
           "minItems": 1,
           "items": {
             "oneOf": [
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "title": "GIMPshop Automation Variables",
+                "title": "Creative Gates Automation Variables",
                 "type": "object",
                 "additionalProperties": {
                   "anyOf": [
@@ -922,7 +922,7 @@
                   },
                   "variables": {
                     "$schema": "https://json-schema.org/draft/2020-12/schema",
-                    "title": "GIMPshop Automation Variables",
+                    "title": "Creative Gates Automation Variables",
                     "type": "object",
                     "additionalProperties": {
                       "anyOf": [
@@ -951,7 +951,7 @@
             },
             {
               "$schema": "https://json-schema.org/draft/2020-12/schema",
-              "title": "GIMPshop Automation Recipe",
+              "title": "Creative Gates Automation Recipe",
               "type": "object",
               "required": [
                 "id",
@@ -1429,10 +1429,10 @@
   {
     "type": "function",
     "name": "gimpshop_validate_recipe",
-    "description": "Validate a GIMPshop automation recipe before asking the browser editor to run it.",
+    "description": "Validate a Creative Gates automation recipe before asking the browser editor to run it.",
     "parameters": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "title": "GIMPshop Automation Recipe",
+      "title": "Creative Gates Automation Recipe",
       "type": "object",
       "required": [
         "id",
@@ -1909,7 +1909,7 @@
     "description": "Save a validated custom recipe into the browser editor so it can be reused by humans or agents.",
     "parameters": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "title": "GIMPshop Automation Recipe",
+      "title": "Creative Gates Automation Recipe",
       "type": "object",
       "required": [
         "id",
@@ -2386,7 +2386,7 @@
     "description": "Apply editable recipe steps to the active document and run export steps through the browser download path.",
     "parameters": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "title": "GIMPshop Automation Recipe",
+      "title": "Creative Gates Automation Recipe",
       "type": "object",
       "required": [
         "id",
@@ -2919,7 +2919,7 @@
       "properties": {
         "recipe": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
-          "title": "GIMPshop Automation Recipe",
+          "title": "Creative Gates Automation Recipe",
           "type": "object",
           "required": [
             "id",
@@ -3390,7 +3390,7 @@
         },
         "variables": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
-          "title": "GIMPshop Automation Variables",
+          "title": "Creative Gates Automation Variables",
           "type": "object",
           "additionalProperties": {
             "anyOf": [
@@ -3424,7 +3424,7 @@
       "properties": {
         "recipe": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
-          "title": "GIMPshop Automation Recipe",
+          "title": "Creative Gates Automation Recipe",
           "type": "object",
           "required": [
             "id",
@@ -3895,14 +3895,14 @@
         },
         "variants": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
-          "title": "GIMPshop Automation Variant Queue",
+          "title": "Creative Gates Automation Variant Queue",
           "type": "array",
           "minItems": 1,
           "items": {
             "oneOf": [
               {
                 "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "title": "GIMPshop Automation Variables",
+                "title": "Creative Gates Automation Variables",
                 "type": "object",
                 "additionalProperties": {
                   "anyOf": [
@@ -3930,7 +3930,7 @@
                   },
                   "variables": {
                     "$schema": "https://json-schema.org/draft/2020-12/schema",
-                    "title": "GIMPshop Automation Variables",
+                    "title": "Creative Gates Automation Variables",
                     "type": "object",
                     "additionalProperties": {
                       "anyOf": [
@@ -3980,7 +3980,7 @@
         },
         "recipe": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
-          "title": "GIMPshop Automation Recipe",
+          "title": "Creative Gates Automation Recipe",
           "type": "object",
           "required": [
             "id",
@@ -4451,7 +4451,7 @@
         },
         "variables": {
           "$schema": "https://json-schema.org/draft/2020-12/schema",
-          "title": "GIMPshop Automation Variables",
+          "title": "Creative Gates Automation Variables",
           "type": "object",
           "additionalProperties": {
             "anyOf": [

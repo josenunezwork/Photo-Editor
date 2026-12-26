@@ -19,6 +19,7 @@ import {
   type LocalSegmentationSelectionCandidate,
   type LocalSegmentationSourceBinding,
 } from '@/lib/automation/spatial/localSegmentation';
+import { AREA_TINT } from '@/ui/canvas/overlay/canvasInk';
 import {
   LocalSegmentationCancelledError,
   LocalSegmentationRuntime,
@@ -83,8 +84,9 @@ export function localSegmentationPreviewPixel(rgba: Uint8Array, sourceOffset: nu
   const red = Math.round((rgba[sourceOffset] ?? 24) * alpha + checker * (1 - alpha));
   const green = Math.round((rgba[sourceOffset + 1] ?? 24) * alpha + checker * (1 - alpha));
   const blue = Math.round((rgba[sourceOffset + 2] ?? 24) * alpha + checker * (1 - alpha));
+  const tinted = (channel: number, tint: number) => Math.round((channel + tint) / 2);
   return selected
-    ? [Math.round(red * 0.38 + 59 * 0.62), Math.round(green * 0.38 + 130 * 0.62), Math.round(blue * 0.38 + 246 * 0.62), 255]
+    ? [tinted(red, AREA_TINT[0]), tinted(green, AREA_TINT[1]), tinted(blue, AREA_TINT[2]), 255]
     : [red, green, blue, 255];
 }
 
@@ -187,7 +189,7 @@ export function LocalSegmentationSelectionDialog({
       const next = await runtime.segmentSelection({ binding, rgba, kind, threshold, signal: controller.signal });
       if (controller.signal.aborted || controllerRef.current !== controller) return;
       setCandidate(next);
-      setMessage(`${targetLabel} preview ready. Check the blue area before using it.`);
+      setMessage(`${targetLabel} preview ready. Check the highlighted area before using it.`);
     } catch (error) {
       if (controller.signal.aborted || error instanceof LocalSegmentationCancelledError) {
         setMessage('Selection search stopped.');

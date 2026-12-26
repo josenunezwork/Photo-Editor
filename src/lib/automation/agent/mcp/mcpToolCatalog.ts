@@ -2,7 +2,7 @@ import { PROJECT_MANAGEMENT_SCHEMAS, isProjectManagementCommand } from '@/lib/au
 /**
  * The MCP tool list, generated — never authored.
  *
- * An external, same-device agent process reaches GIMPshop Web through the
+ * An external, same-device agent process reaches the app through the
  * development-only loopback companion (`docs/adr/0015-mcp-companion-endpoint.md`).
  * What it may call is exactly the visible Agent Command inbox surface, so this
  * module derives the tool list mechanically from `AUTOMATION_COMMAND_MANIFEST`:
@@ -39,6 +39,7 @@ import {
   type AutomationCommandDescriptorShape,
   type AutomationCommandPayloadBinding,
 } from '@/lib/automation/recipe/commandManifest';
+import { APP_NAME } from '@/lib/brand';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 /** The MCP revision this hand-rolled subset implements. */
@@ -429,7 +430,7 @@ function commandDescription(descriptor: AutomationCommandDescriptorShape): strin
   const posture = effect === 'read-only'
     ? 'Reads automation state and returns it; it changes no document, recipe, or project.'
     : 'Changes editor, recipe, or Library state once an operator runs it.';
-  return 'GIMPshop Web automation command “' + (descriptor.command ?? '') + '”. '
+  return APP_NAME + ' automation command “' + (descriptor.command ?? '') + '”. '
     + posture
     + ' Submitting it parks it for human review in the visible Agent Command inbox; it does not run.'
     + signature;
@@ -531,7 +532,7 @@ export function mcpInstructionsTextV1(): string {
   const removedProvider = omitted.filter((row) => row.reason === 'removed-provider').map((row) => row.label);
 
   return [
-    'GIMPshop Web is a browser photo editor. This endpoint is a relay, not an executor.',
+    `${APP_NAME} is a browser photo editor. This endpoint is a relay, not an executor.`,
     '',
     'Calling a command tool does not run it. The command is parked in a bounded queue and appears in the visible '
       + 'Agent Command inbox of the AI & Automation panel, labeled as external. A person loads and runs it there, '

@@ -72,6 +72,11 @@ export interface EncodeOptions {
    * so interactive exports and existing callers keep their exact bytes and latency.
    */
   jpegCompression?: 'standard' | 'mozjpeg' | 'mozjpeg-baseline';
+  /**
+   * A PNG for the clipboard: the same pixels in a quarter of the time. It is half as big again, which nobody meets,
+   * because the browser writes its own PNG from it for the programs a person pastes into.
+   */
+  quickPng?: boolean;
   matte?: readonly [number, number, number];
   /** Output scale factor relative to the source pixels (1 = native). */
   scale?: number;
@@ -248,6 +253,7 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     flattenAlpha: options.flattenAlpha,
     quality: options.quality,
     jpegCompression: options.jpegCompression,
+    quickPng: options.quickPng,
     matte: matte ? [matte[0], matte[1], matte[2]] : undefined,
     scale: options.scale,
     resolution: options.resolution,

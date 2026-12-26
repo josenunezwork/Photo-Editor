@@ -1,10 +1,14 @@
 /** Canvas-2D painters for the lines laid over the photo and never part of it: guides, layout frames and the symmetry axes. */
 import { layoutFrameColumns } from '@/model/LayoutFrame';
 import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
-import { inkAlpha, inkCasing } from '@/ui/canvas/overlay/canvasInk';
-import { crisp, strokeCased } from '@/ui/canvas/overlay/markPainters';
+import { GUIDE_DASH, crisp, strokeCased, type CasedStyle } from '@/ui/canvas/overlay/markPainters';
 import type { OverlayPaintFrame } from '@/ui/canvas/overlay/overlayPaintFrame';
-import { CANVAS_GUIDE_DRAFT_ID, guidesWithDraft, guideStrokeStyle } from '@/ui/canvas/overlay/overlayPainters';
+import { CANVAS_GUIDE_DRAFT_ID, guidesWithDraft } from '@/ui/canvas/overlay/overlayPainters';
+
+/** Its casing is fainter than a mark's: a guide crosses the whole photo and must not split it. */
+const GUIDE_STROKE: CasedStyle = { alpha: 0.9, casingAlpha: 0.45, dash: GUIDE_DASH };
+/** Focused, being dragged, caught by a snap or coming out of the ruler. Odd like the other, so it covers whole pixels round the line. */
+const ACTIVE_GUIDE_STROKE: CasedStyle = { dash: GUIDE_DASH, width: 3 };
 
 export function drawGuides({ context, document, canvasSize, viewport, canvasInk, showGuides, guideDraft, selectedGuideId, snapMarks }: OverlayPaintFrame): void {
   if (!document || !showGuides) {
@@ -29,8 +33,6 @@ export function drawGuides({ context, document, canvasSize, viewport, canvasInk,
   context.beginPath();
   context.rect(documentLeft, documentTop, documentWidth, documentHeight);
   context.clip();
-  context.setLineDash([]);
-  context.lineWidth = 1;
 
   for (const guide of guidesWithDraft(document.guides, guideDraft)) {
     const active = guide.id === selectedGuideId || guide.id === CANVAS_GUIDE_DRAFT_ID || guide.id === guideDraft?.guideId
@@ -39,7 +41,6 @@ export function drawGuides({ context, document, canvasSize, viewport, canvasInk,
       (guide.orientation === 'vertical' ? viewport.panX : viewport.panY) + guide.position * viewport.zoom,
     ) + 0.5;
 
-    const stroke = guideStrokeStyle(active, canvasInk);
     context.beginPath();
 
     if (guide.orientation === 'vertical') {
@@ -50,17 +51,8 @@ export function drawGuides({ context, document, canvasSize, viewport, canvasInk,
       context.lineTo(documentLeft + documentWidth, position);
     }
 
-    context.lineWidth = stroke.lineWidth + 2;
-    context.strokeStyle = stroke.casingStyle;
-    context.stroke();
-    context.lineWidth = stroke.lineWidth;
-    context.strokeStyle = stroke.strokeStyle;
-    context.stroke();
+    strokeCased(context, canvasInk, active ? ACTIVE_GUIDE_STROKE : GUIDE_STROKE);
   }
-
-  // A focused guide widened the shared stroke; the layout frames below draw
-  // their own dashes and colours but never their own width.
-  context.lineWidth = 1;
 
   for (const frame of document.layoutFrames) {
     if (!frame.visible) continue;
@@ -132,19 +124,13 @@ export function drawSymmetryAxes({ context, document, activeTool, toolOptions, v
     startY: number,
     endX: number,
     endY: number,
-    accentAlpha = 0.72,
-    dash: readonly number[] = [6, 4],
+    alpha: number,
+    dash: CasedStyle['dash'] = [6, 4],
   ) => {
     context.beginPath();
     context.moveTo(startX, startY);
     context.lineTo(endX, endY);
-    context.setLineDash([...dash]);
-    context.lineWidth = 3;
-    context.strokeStyle = inkCasing(canvasInk, 0.58);
-    context.stroke();
-    context.lineWidth = 1;
-    context.strokeStyle = inkAlpha(canvasInk.ink, accentAlpha);
-    context.stroke();
+    strokeCased(context, canvasInk, { alpha, casingAlpha: 0.58, dash });
   };
 
   switch (mode) {
@@ -179,15 +165,9 @@ export function drawSymmetryAxes({ context, document, activeTool, toolOptions, v
         );
       }
 
-      context.setLineDash([]);
       context.beginPath();
       context.arc(centreX, centreY, 4, 0, Math.PI * 2);
-      context.lineWidth = 3;
-      context.strokeStyle = inkCasing(canvasInk, 0.7);
-      context.stroke();
-      context.lineWidth = 1;
-      context.strokeStyle = inkAlpha(canvasInk.ink, 0.9);
-      context.stroke();
+      strokeCased(context, canvasInk, { alpha: 0.9, casingAlpha: 0.7 });
       break;
     }
     default: {

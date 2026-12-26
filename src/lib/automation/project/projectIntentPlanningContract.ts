@@ -32,9 +32,12 @@ const FORBIDDEN_KEY = /(?:idempotency|fingerprint|project|target|version|classif
 const FORBIDDEN_VALUE = /(?:^data:|\b(?:bearer|basic)\s+[\w.~+/=-]{12,}|\b(?:sk|AIza)[-_\w]{16,}|-----BEGIN [A-Z ]+-----|\b(?:base64|data:image|blob:)|^[A-Za-z0-9+/]{80,}={0,2}$)/i;
 const PROTOTYPE_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 const ONE_OFF_TOOL_NAMES = new Set<string>(PROJECT_INTENT_ONE_OFF_TOOL_NAMES);
+/** The planner's own words. Its prompt is measured, so a change to the manifest's descriptions must not reach it. */
 const PROJECT_INTENT_SAFE_CAPABILITY_DESCRIPTIONS: Readonly<Record<string, string>> = {
   'gimpshop.run_editor_command': 'Propose one reviewed semantic editor command by id. GIMPshop Web performs any required preview and human confirmation separately.',
   'gimpshop.run_project_batch': 'Propose one reusable recipe for the locally selected project targets. GIMPshop Web binds project scope and any future durable queue request after separate review.',
+  'gimpshop.list_editor_commands': 'Search the live GIMPshop menu, tool, preset, and command-palette surface. Returns semantic ids, current availability, disabled reasons, dialog requirements, side effects, and confirmation requirements.',
+  'gimpshop.validate_recipe': 'Validate a GIMPshop automation recipe before asking the browser editor to run it.',
 };
 
 export interface ProjectIntentProviderActionDto { toolName: string; arguments: Record<string, unknown> }

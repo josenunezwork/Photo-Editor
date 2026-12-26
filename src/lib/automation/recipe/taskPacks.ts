@@ -1,3 +1,4 @@
+import { APP_NAME } from '@/lib/brand';
 import { isRecord } from '@/lib/guards';
 import { AUTOMATION_DESIGNER_LOOP_TASK_PACKS } from './designerLoopTaskPacks';
 import { automationVariablesFromUnknown, bindAutomationRecipeParameters } from './recipeVariables';
@@ -320,7 +321,7 @@ export function automationTaskPackAgentHandoff(
       : {}),
     nextSteps: [
       'Validate the emitted command before browser execution.',
-      'Open GIMPshop Web and prefer window.gimpshopAutomation.runTaskPackById("' + pack.id + '") when page globals are visible.',
+      'Open ' + APP_NAME + ' and prefer window.gimpshopAutomation.runTaskPackById("' + pack.id + '") when page globals are visible.',
       'If page globals are hidden, paste the command JSON into the visible Automation agent command textarea and click Run Agent Command.',
       'Wait for data-automation-run-report="ready", then copy or download the Run Report for handoff.',
     ],
@@ -386,7 +387,7 @@ export function automationTaskPackBundle(
     '',
     '## Browser Run',
     '',
-    '1. Open GIMPshop Web.',
+    '1. Open ' + APP_NAME + '.',
     '2. Paste agent-command.json into the textarea labeled Automation agent command.',
     '3. Click Run Agent Command.',
     '4. Wait for data-automation-run-report="ready" before copying or downloading the Run Report.',

@@ -303,8 +303,8 @@ export async function encodePixelsToBlob(pixels: PixelBuffer, options: EncodeOpt
     // alpha-aware resampler before this native-size writer.
     const { encodeRgba8PngFastBytes } = await import('./pngWriter');
     // The pinned png-wasm encoder writes the same pixels faster and smaller; any failure keeps the JS writer.
-    const { encodePngWasm, PNG_WASM_EXPORT_MODE } = await import('./pngWasmEncode');
-    const wasmBytes = await encodePngWasm(sourceData, pixels.width, pixels.height, PNG_WASM_EXPORT_MODE);
+    const { encodePngWasm, PNG_WASM_CLIPBOARD_MODE, PNG_WASM_EXPORT_MODE } = await import('./pngWasmEncode');
+    const wasmBytes = await encodePngWasm(sourceData, pixels.width, pixels.height, options.quickPng ? PNG_WASM_CLIPBOARD_MODE : PNG_WASM_EXPORT_MODE);
     return finalizePngExport(
       wasmBytes ?? encodeRgba8PngFastBytes({ data: sourceData, height: pixels.height, width: pixels.width }),
       metadata, options.resolution, options.omitColorProfile,
