@@ -55,6 +55,30 @@ describe('Content-Aware Fill', () => {
     expect(worst).toBeLessThan(25);
   });
 
+  it('carries a floor line out of the photo where the photo ends at the hole, but not the side of a picture on the wall', () => {
+    const W = 420, H = 340, floor = (x: number): number => 190 + 0.1 * x;
+    const wall = (x: number): Color => [196 - 0.06 * x, 186 - 0.06 * x, 170 - 0.06 * x];
+    const image = picture(W, H, 6, (x, y) => {
+      if (x > 40 && x < 230 && y > 30 && y < 180) return x < 120 ? [150, 96, 60] : [70, 110, 128];
+      if (y < floor(x)) return wall(x);
+      const grain = 12 * Math.sin(y * 0.8 + 2 * Math.sin(x * 0.03));
+      return [128 + grain, 84 + grain, 52 + grain];
+    });
+    /** How far the blue of a filled patch lies from what belongs there. */
+    const off = (out: Uint8ClampedArray, x: number, y: number, blue: number): number => {
+      let sum = 0;
+      for (let j = y - 3; j <= y + 3; j += 1) for (let i = x - 3; i <= x + 3; i += 1) sum += out[(j * W + i) * 4 + 2]!;
+      return Math.abs(sum / 49 - blue);
+    };
+    const right = fillContentAware(image, hole(W, H, 260, 130, W, 300))!;
+    for (let x = 268; x < W - 4; x += 12) {
+      expect(off(right, x, Math.round(floor(x)) - 9, wall(x)[2])).toBeLessThan(40);
+      expect(off(right, x, Math.round(floor(x)) + 9, 52)).toBeLessThan(40);
+    }
+    const top = fillContentAware(image, hole(W, H, 20, 0, 150, 100))!;
+    for (let x = 28; x < 146; x += 6) expect(off(top, x, 12, wall(x)[2])).toBeLessThan(40);
+  });
+
   it('leaves a brick wall to its pattern', () => {
     const image = picture(260, 260, 8, (x, y) => {
       const row = Math.floor(y / 20), u = x + (row % 2) * 23;

@@ -6,9 +6,11 @@
  * seen would be for one edge than for two that have nothing to do with each other, and the best set in which no two
  * lines cross is kept. Two edges can also be one that turns a corner in the hole, as a skirting board does; a third line
  * that runs into the same point gives that away. What is left over runs on to the first line it meets.
+ * Where the photo ends at the hole there is no second end to see. An edge goes on out of the photo there when the grounds
+ * on its two sides are the ones seen next along the photo's end.
  */
-import { FILL_HOLE } from './textureFill';
-import { turn, type Color, type Point, type Ray, type SmallCopy } from './edgeRays';
+import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from './textureFill';
+import { NOWHERE, turn, type Color, type Point, type Ray, type Reader, type SmallCopy } from './edgeRays';
 
 const apart = (a: Color, b: Color): number => Math.sqrt(((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2) / 3);
 /** Height at `value` of the half bell curve of this width. */
@@ -23,6 +25,16 @@ const none: Color = [0, 0, 0];
 const SAME_POINT = 2.5;
 /** What a third line through the point where two others meet adds to the evidence for a corner there. */
 const THIRD_LINE = 4;
+/** The evidence that an edge goes on out of the photo: two of them say less than the two sides of one thing. And when it is seen again before the photo ends. */
+const GOES_ON = 0.35;
+const SEEN_AGAIN = 1.5;
+/** A strip of so few cells between the hole and the photo's end has no room to follow an edge in. */
+const NO_ROOM = 14;
+/** Cells of the outline that say which ground is seen next along the photo's end. */
+const SEEN_NEXT = 5;
+/** How much of an edge's step has to be met there, and how far a ground may have changed on the way. */
+const STEP_MET = 0.55;
+const CHANGED = 60;
 
 /** How wide the cable, pole or leg is that this edge is one side of; 0 where it is the edge of something larger. */
 function barWidth(rays: readonly Ray[], k: Ray): number {
@@ -101,19 +113,115 @@ function meeting(small: SmallCopy, k: Ray, j: Ray): Point | null {
   return inHole(small, k.p, point) && inHole(small, j.p, point) ? point : null;
 }
 
-/** A line through the hole: from one edge to another, straight on or round the corner `by`; or up to `by`, where it meets another. */
-export interface Carried { readonly from: Ray; readonly to: Ray | null; readonly by: Point | null }
+/**
+ * A line through the hole: from one edge to another, straight on or round the corner `by`; or up to `by`, where it meets
+ * another or leaves the photo. One that leaves was seen on this side only.
+ */
+export interface Carried { readonly from: Ray; readonly to: Ray | null; readonly by: Point | null; readonly leaves?: true }
 
-/** Which edges belong together, so that no two lines cross. */
-export function carriedThrough(small: SmallCopy, length: number, rays: readonly Ray[]): Carried[] {
-  const n = rays.length;
+/** How much of an edge's step is met between two other colours. */
+function stepMet({ before, after }: Ray, one: Color, other: Color): number {
+  const own = step(after, before), here = step(other, one);
+  return (here[0] * own[0] + here[1] * own[1] + here[2] * own[2]) / (own[0] ** 2 + own[1] ** 2 + own[2] ** 2);
+}
+
+/** The mean colour of those of these places that are known; null when none is. */
+function meanAt(reader: Reader, places: readonly Point[]): Color | null {
+  let r = 0, g = 0, b = 0, count = 0;
+  for (const { x, y } of places) if (reader.read(x, y)) { r += reader.r; g += reader.g; b += reader.b; count += 1; }
+  return count === 0 ? null : [r / count, g / count, b / count];
+}
+
+/** An edge that goes straight on through the hole until the photo ends; null when the hole ends first. */
+function wayOut(reader: Reader, from: Ray): Carried | null {
+  const { p, d, reach } = from;
+  if (from.share < 0.6 || from.rough > 0.3 || reach < 16 || from.clear < 1.5) return null;
+  const at = (u: number, n = 0): Point => ({ x: p.x + u * d.x - n * d.y, y: p.y + u * d.y + n * d.x });
+  const role = (u: number): number => { const { x, y } = at(u); return reader.role(Math.round(x), Math.round(y)); };
+  let u = 2;
+  while (u < 8 && role(u) === FILL_KNOWN) u += 1;
+  while (u <= 4 * reach && role(u) === FILL_HOLE) u += 1;
+  const first = u;
+  while (u - first <= NO_ROOM && role(u) === FILL_KNOWN) u += 1;
+  if (first < 6 || (role(u) !== NOWHERE && role(u) !== FILL_IGNORED)) return null;
+  if (u - first < 3) return { from, to: null, by: at(u), leaves: true };
+  // A narrow strip is left beyond the hole: the edge has to be seen again there, near the place it points to.
+  const beside = (n: number): Color | null => meanAt(reader, Array.from({ length: u - first - 2 }, (_, k) => at(first + 1 + k, n)));
+  const most = 2.5 + 0.03 * first;
+  let best = STEP_MET, to: Ray | null = null;
+  for (let n = -most; n <= most; n += 0.5) {
+    const before = beside(n + 2), after = beside(n - 2);
+    const met = before && after ? Math.min(1.2, stepMet(from, before, after)) * (1 - (0.3 * Math.abs(n)) / most) : 0;
+    if (met <= best) continue;
+    const end = at(first + 1, n), long = Math.hypot(p.x - end.x, p.y - end.y);
+    best = met;
+    // Looked at from there, its two sides change places.
+    to = { ...from, p: end, d: { x: (p.x - end.x) / long, y: (p.y - end.y) / long }, before: after!, after: before!, reach: u - first, rough: 0 };
+  }
+  return to && { from, to, by: null };
+}
+
+/** A place on the outline: an edge comes to the hole there, or would leave the photo there. */
+interface Place { readonly s: number; readonly ray: Ray; readonly out: Carried | null }
+
+/**
+ * Whether the grounds beside a line that leaves the photo are the ones seen next along the photo's end, as those of a wall
+ * and its floor are. The edge of a picture on the wall has bare wall there on both sides: the picture ends in the hole.
+ */
+function betweenItsGrounds(reader: Reader, walk: readonly Point[], { s, ray }: Place, leaving: readonly Place[]): boolean {
+  const seen = (way: number): Color | null => {
+    const next: Point[] = [];
+    for (let k = 1; k < walk.length && next.length < SEEN_NEXT; k += 1) {
+      const n = (s + way * k + walk.length) % walk.length, point = walk[n]!;
+      // Another line leaves the photo beside it: what lies between the two is not seen.
+      if (leaving.some((other) => other.ray !== ray && other.s === n)) return null;
+      if (k > 2 && reader.read(point.x, point.y)) next.push(point);
+    }
+    return meanAt(reader, next);
+  };
+  const before = seen(1), after = seen(-1);
+  if (before && after) return stepMet(ray, before, after) > STEP_MET && apart(before, ray.before) < CHANGED && apart(after, ray.after) < CHANGED;
+  // Seen on one side only: in another light a ground may look a little more like the other one.
+  const [color, own, other] = before ? [before, ray.before, ray.after] : [after, ray.after, ray.before];
+  return !color || apart(color, own) < Math.min(CHANGED, apart(color, other) + 20);
+}
+
+/** The lines on which the edges go on through the hole, so that no two cross. */
+export function carriedThrough(reader: Reader, walk: readonly Point[], rays: readonly Ray[]): Carried[] {
+  const nearest = ({ x, y }: Point): number => {
+    const away = walk.map((point) => (point.x - x) ** 2 + (point.y - y) ** 2);
+    return away.indexOf(Math.min(...away));
+  };
+  let places: Place[] = rays.map((ray) => ({ s: ray.s, ray, out: null }));
+  for (const ray of rays) {
+    // A cable or a rail that comes in on one side only ends at the hole.
+    const out = barWidth(rays, ray) ? null : wayOut(reader, ray);
+    if (out) places.push({ s: nearest(out.to?.p ?? out.by!), ray, out });
+  }
+  places.sort((a, b) => a.s - b.s || b.ray.s - a.ray.s);
+  for (;;) {
+    const lines = belongingTogether(reader.small, walk.length, rays, places);
+    const leaving = places.filter(({ out }) => out && lines.includes(out));
+    const wrong = leaving.find((place) => place.out!.leaves && !betweenItsGrounds(reader, walk, place, leaving));
+    if (!wrong) return lines;
+    places = places.filter((place) => place !== wrong);
+  }
+}
+
+/** Which of these places belong together, so that no two lines cross. */
+function belongingTogether(small: SmallCopy, length: number, rays: readonly Ray[], places: readonly Place[]): Carried[] {
+  const n = places.length;
   const at = (i: number, j: number): number => i * (n + 1) + j;
   const kinds = new Map<number, { readonly line: Carried | null; readonly evidence: number }>();
   // With more edges about, two line up by chance more easily.
-  const least = 2.4 + 0.7 * Math.log(Math.max(1, (n * (n - 1)) / 6));
-  const widths = rays.map((ray) => barWidth(rays, ray));
+  const least = 2.4 + 0.7 * Math.log(Math.max(1, (rays.length * (rays.length - 1)) / 6));
+  const widths = places.map(({ ray }) => barWidth(rays, ray));
   const each = (visit: (i: number, j: number, from: Ray, to: Ray) => void): void => {
-    for (let i = 0; i < n; i += 1) for (let j = i + 1; j < n; j += 1) visit(i, j, rays[i]!, rays[j]!);
+    for (let i = 0; i < n; i += 1) for (let j = i + 1; j < n; j += 1) {
+      const a = places[i]!, b = places[j]!, out = a.out ?? b.out;
+      if (!out) visit(i, j, a.ray, b.ray);
+      else if (a.ray === b.ray) kinds.set(at(i, j), { line: out, evidence: out.leaves ? GOES_ON : SEEN_AGAIN });
+    }
   };
   // Corners that a third line runs into; other lines turn on the same axis, as the lower edge of a skirting board does below its upper one.
   const axes: Ray[] = [];
@@ -160,7 +268,7 @@ export function carriedThrough(small: SmallCopy, length: number, rays: readonly 
     if (k < 0) { open.push([i + 1, j]); continue; }
     const { line } = kinds.get(at(i, k))!;
     if (line) lines.push(line);
-    loose.delete(rays[i]!); loose.delete(rays[k]!);
+    loose.delete(places[i]!.ray); loose.delete(places[k]!.ray);
     open.push([i + 1, k], [k + 1, j]);
   }
   // An edge left over goes on to the first line it meets, or ends in the corner it gave away.
@@ -168,7 +276,7 @@ export function carriedThrough(small: SmallCopy, length: number, rays: readonly 
   for (const ray of loose) {
     if (ray.share < 0.6 || ray.rough > 0.5) continue;
     let near = Infinity;
-    for (const { from, to, by } of lines) for (const [a, b] of by ? [[from.p, by], [by, to!.p]] as const : [[from.p, to!.p]] as const) {
+    for (const { from, to, by } of lines) for (const [a, b] of [[from.p, by ?? to!.p], ...(by && to ? [[by, to.p] as const] : [])] as const) {
       const vx = b.x - a.x, vy = b.y - a.y, cross = ray.d.x * vy - ray.d.y * vx;
       const u = ((a.x - ray.p.x) * vy - (a.y - ray.p.y) * vx) / cross, t = ((a.x - ray.p.x) * ray.d.y - (a.y - ray.p.y) * ray.d.x) / cross;
       const corner = by !== null && besides(by, ray.p, ray.d) <= SAME_POINT ? along(by, ray.p, ray.d) : Infinity;

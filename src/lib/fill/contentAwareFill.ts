@@ -61,8 +61,8 @@ function apartness(reader: Reader, ends: readonly Ray[]): number {
   return counted === 0 ? Infinity : Math.hypot(...between) / counted / Math.sqrt(changes / Math.max(1, places) / 2 + 1);
 }
 
-/** A line through the hole, the ends from which it goes on outside, the step across it, and whether another ground begins there. */
-interface Path { readonly strip: Strip; readonly ends: readonly End[]; readonly step: Color; readonly parts: boolean }
+/** A line through the hole, the ends from which it goes on outside, the step across it, whether another ground begins there, and whether it leaves the photo. */
+interface Path { readonly strip: Strip; readonly ends: readonly End[]; readonly step: Color; readonly parts: boolean; readonly leaves: boolean }
 
 function pathsOf(image: TextureFillImage, state: Uint8Array, small: SmallCopy): Path[] {
   const reader = new Reader(small), paths: Path[] = [];
@@ -71,14 +71,12 @@ function pathsOf(image: TextureFillImage, state: Uint8Array, small: SmallCopy): 
   const endOf = ({ p, d, reach }: Ray): End => ({ p: full(p), d, reach: reach * f });
   const picture = { width: image.width, height: image.height, data: image.data, state };
   for (const walk of outlinesOf(small)) {
-    const rays = raysAt(reader, walk);
-    if (rays.length < 2) continue;
-    for (const { from, to, by } of carriedThrough(small, walk.length, rays)) {
+    for (const { from, to, by, leaves = false } of carriedThrough(reader, walk, raysAt(reader, walk))) {
       const a = endOf(from), b = to && endOf(to);
       const parts = apartness(reader, to ? [from, to] : [from]) > SAME_GROUND;
       const step: Color = [from.before[0] - from.after[0], from.before[1] - from.after[1], from.before[2] - from.after[2]];
-      if (by) paths.push({ ends: b ? [a, b] : [a], step, parts, strip: stripTo(picture, a, full(by), b, f) });
-      else if (b) paths.push({ ends: [a, b], step, parts, strip: stripBetween(picture, a, b, f) });
+      if (by) paths.push({ ends: b ? [a, b] : [a], step, parts, leaves, strip: stripTo(picture, a, full(by), b, f) });
+      else if (b) paths.push({ ends: [a, b], step, parts, leaves, strip: stripBetween(picture, a, b, f) });
     }
   }
   return paths;
@@ -247,8 +245,8 @@ export function fillContentAware(image: TextureFillImage, roles: Uint8Array, opt
   const paths = pathsOf(image, roles, small);
   if (paths.length === 0) return whole();
   const along = (progress = options.onProgress): Uint8ClampedArray | null => fillAlong(image, roles, small, paths, { ...options, onProgress: progress });
-  if (paths.some(({ parts }) => parts)) return along() ?? whole();
-  // Joints and stripes inside one ground: a pattern mostly goes on by itself, and then better than drawn lines do.
+  if (paths.some(({ parts, leaves }) => parts && !leaves)) return along() ?? whole();
+  // Joints and stripes inside one ground, and lines seen on one side only: often they go on by themselves, and then better than drawn ones.
   const filled = whole((fraction) => options.onProgress?.(fraction / 2));
   if (!filled || paths.every((path) => shows(filled, image.width, path, small.f))) return filled;
   return along((fraction) => options.onProgress?.((1 + fraction) / 2)) ?? filled;
