@@ -79,7 +79,7 @@ beforeAll(() => {
 /** A host above the sharding floor for every qualified source-worker count (shardCapacity needs workers + 4 cores, 24 GiB). */
 const SHARDING_HOST = { cores: 16, memoryGiB: 64 } as const;
 
-function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string, options: { reports?: boolean; env?: Record<string, string>; changedPath?: string; nodePath?: string; requiredNode?: string; shardingHost?: boolean; desktopDeps?: boolean; discoveryPrefix?: string } = {}) {
+function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string, options: { reports?: boolean; env?: Record<string, string>; changedPath?: string; nodePath?: string; requiredNode?: string; shardingHost?: boolean; desktopDeps?: boolean; discoveryPrefix?: string; projectName?: string } = {}) {
   const root = temporaryRoot();
   for (const folder of ['scripts/gate', 'scripts/featureProjects/workingSet', 'src', 'tests/runner', 'tests/unit']) mkdirSync(resolve(root, folder), { recursive: true });
   // The desktop step is red without installed dependencies; a fixture has them unless a case says otherwise.
@@ -104,7 +104,7 @@ function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=
     const output = process.argv.find(arg => arg.startsWith('--outputFile='))?.slice('--outputFile='.length);
     if (output) fs.writeFileSync(output, JSON.stringify({ success: true, testResults: JSON.parse(process.env.GATE_UNIT_FILES).map(file => ({ name: path.resolve(${JSON.stringify(root)}, file), startTime: 0, endTime: 1, status: 'passed', assertionResults: [] })) }));`);
   const unitBody = `${options.reports === false ? '' : `'${process.execPath}' '${reportWriter}' "$@"\n`}${npmBody}`;
-  const inventory = JSON.stringify(testFiles.map(file => ({ file: resolve(root, file) })));
+  const inventory = JSON.stringify(testFiles.map(file => ({ file: resolve(root, file), projectName: options.projectName })));
   const relatedInventory = options.changedPath
     ? 'for arg do if [ "$arg" = --changed ]; then printf "[]\\n"; exit; fi; done\n'
     : '';
@@ -282,6 +282,17 @@ it('continues after discovery failure and honors fail-fast for that failure', ()
   expect(stopped.status).toBe(1);
   expect(stopped.stdout).not.toContain('=== typecheck:');
   expect(stopped.stdout).toContain('unit=unproven');
+});
+
+it('stays red but keeps every file split over the controllers when only the selection fails', () => {
+  const failed = gateCli([], 'exit 0', 'echo checked', undefined, {
+    changedPath: 'src/changed.ts', shardingHost: true, projectName: 'isolated-source',
+    discoveryPrefix: 'for arg do if [ "$arg" = --changed ]; then exit 3; fi; done; ',
+  });
+  expect(failed.stdout).toContain('GATE_RESULT=RED:unit-discovery');
+  expect(failed.stdout).toContain('=== unit:source-2:');
+  expect(failed.stdout).not.toContain('=== unit:all:');
+  expect(failed.stdout).toMatch(/unit=all\((\d+)\/\1 files\)/);
 });
 
 it('reports multiple CLI failures in one run and does not claim unit proof', () => {
