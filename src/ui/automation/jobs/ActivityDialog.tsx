@@ -1,3 +1,4 @@
+import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { WaitRows } from '@/ui/primitives/Waiting';
 import { automationJobOutcomeLabel, automationJobHasSkippedPhotos, JOB_OUTCOME_COPY } from '@/lib/automation/project/jobs/jobOutcomeCopy';
@@ -1133,6 +1134,10 @@ function JobRow({
         ? automationJobBatchProgressLabel(batchProgress)
         : `${displayedProgress.completed} of ${countNoun(displayedProgress.total, 'step')} finished or skipped`;
   const progressMaximum = Math.max(displayedProgress.total, 1);
+  // A run over photos draws an arch for each; the steps of a recipe keep the bar.
+  const progressMark = batchProgress || isLook
+    ? <PhotoArches atWork={job.status === 'running'} done={displayedProgress.completed} failed={statCounts?.needsCheck} total={displayedProgress.total} />
+    : <div className="h-1.5 overflow-hidden rounded-full bg-control-track"><ProgressFill percent={(displayedProgress.completed / progressMaximum) * 100} /></div>;
   const liveStatus = automationJobLiveStatus(job);
   const displayName = automationJobDisplayName(job);
   const title = project
@@ -1320,10 +1325,10 @@ function JobRow({
           aria-valuemax={progressMaximum}
           aria-valuemin={0}
           aria-valuenow={displayedProgress.completed}
-          className="mt-1 h-1.5 overflow-hidden rounded-full bg-control-track"
+          className="mt-1.5"
           role="progressbar"
         >
-          <ProgressFill percent={displayedProgress.total === 0 ? 0 : (displayedProgress.completed / displayedProgress.total) * 100} />
+          {progressMark}
         </div>
       </div>
 
@@ -1524,10 +1529,10 @@ function JobRow({
           aria-valuemax={progressMaximum}
           aria-valuemin={0}
           aria-valuenow={displayedProgress.completed}
-          className="mt-1.5 h-1 overflow-hidden rounded-full bg-control-track"
+          className="mt-1.5"
           role="progressbar"
         >
-          <ProgressFill percent={displayedProgress.total === 0 ? 0 : (displayedProgress.completed / displayedProgress.total) * 100} />
+          {progressMark}
         </div>
       ) : null}
       {notices.length > 0 ? <div className="mt-2"><DialogChecklist facts={notices} label="Notices" />{failureDetails}</div> : null}

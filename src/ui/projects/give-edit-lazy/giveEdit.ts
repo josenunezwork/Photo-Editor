@@ -50,7 +50,8 @@ export interface GiveEditRun {
   readonly items: readonly CopiedAdjustment[];
   readonly actions: GiveEditActions;
   readonly signal: AbortSignal;
-  readonly onDone: (done: number) => void;
+  /** After each photo: how many are finished, and how many of those did not get the edit. */
+  readonly onDone: (done: number, refused: number) => void;
 }
 
 function withEdit(document: Document, items: readonly CopiedAdjustment[]): Document {
@@ -221,7 +222,7 @@ export async function giveEditToPhotos(run: GiveEditRun, createOffscreen: () => 
       refused.set(photoId, { title, reason: error instanceof PhotoRefused ? error.message : projectLinkedFailureMessage(error, COPY.notSaved) });
     }
     done += 1;
-    run.onDone(done);
+    run.onDone(done, refused.size);
   };
   const sizes = new Map((await loadProjectStrict(run.project.id))?.documents.map((ref) => [ref.id, pixelsOf(ref)]));
   const working = new Map<Promise<void>, number>();
