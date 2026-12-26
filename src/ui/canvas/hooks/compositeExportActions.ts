@@ -17,7 +17,7 @@ import { copiedRegionOf } from '@/lib/clipboard/pastePlacement';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { ImageCopyRefusal, type PreparedImageCopy } from '@/lib/clipboard/clipboardImageWrite';
 import { aiMadeInExport, exportAiMark } from '@/lib/layer/aiMark';
-import { blobMatchesExportFormat, canonicalExportFileName, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/exportFormats';
+import { blobMatchesExportFormat, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, exportExtension, stripExportExtension, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/exportFormats';
 import { exportedNames, exportSizeTag, freeExportName, rememberExportedName } from '@/lib/export/exportedNames';
 import { exportOperation, exportReplaceKey } from '@/lib/export/exportOperation';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
@@ -26,10 +26,12 @@ import { operationNotificationPolicy, quietNotificationPolicy, type Notification
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError } from '@/lib/platform/storageFullCopy';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
+import { fitExportFileName } from '@/lib/export/fitExportFileName';
 import { fitExportSize, type FittedExportSize } from '@/lib/export/exportSizeLimits';
 import { exportEncodedSize, exportEncodeOptions } from '@/lib/export/exportEncodeOptions';
 import { resolveExportOptions } from '@/lib/export/exportOptions';
 import { dimensionText } from '@/lib/shell/copyFormat';
+import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import type { Document as EditorDocument } from '@/model/Document';
 import { createId, findLayerById } from '@/model/Layer';
 import { keptForPaste } from '@/state/copiedLayers';
@@ -107,7 +109,8 @@ async function createBoundedReviewedExportPreview(
 }
 
 function normalizeExportFileName(name: string, format: ExportRequest['format']): string {
-  return canonicalExportFileName(name, format);
+  // Matches exportFileNamePreview without pulling summary.ts -> gimpshop.ts into composite-export.
+  return fitExportFileName(sanitizeFileName(stripExportExtension(name)), '', `.${exportExtension(format)}`);
 }
 
 /** A name that was asked for is kept; the photo's own makes room when a file was already exported under it. */

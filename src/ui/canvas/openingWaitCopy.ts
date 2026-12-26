@@ -1,4 +1,5 @@
 import { APP_SHORT_NAME } from '@/lib/brand';
+import { quotedFileName } from '@/lib/image/imageSubject';
 import type { OpeningProblem, OpeningStep } from '@/lib/platform/openingWait';
 
 /** The name of the browser asking, as its own window says it; both ship the same question. */
@@ -7,17 +8,8 @@ function browserName(): string {
   return /\bEdg\//.test(agent) ? 'Edge' : /\bChrome\//.test(agent) ? 'Chrome' : 'Your browser';
 }
 
-const MAX_SHOWN_NAME_POINTS = 60;
-
-/** Middle-truncates very long file names so the wait card stays compact while keeping the extension visible. */
-function compactFileName(name: string): string {
-  const points = Array.from(name);
-  if (points.length <= MAX_SHOWN_NAME_POINTS) return name;
-  return `${points.slice(0, 32).join('')}…${points.slice(-24).join('')}`;
-}
-
 /** An empty name still reads as a sentence. */
-const named = (name: string): string => name ? `“${compactFileName(name)}”` : 'this photo';
+const named = (name: string): string => name ? quotedFileName(name) : 'this photo';
 
 export const OPENING_WAIT_COPY = Object.freeze({
   region: 'Opening',

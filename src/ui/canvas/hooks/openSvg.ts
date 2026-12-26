@@ -5,6 +5,7 @@ import { readXmpAiMark } from '@/lib/export/fileAiMark';
 import { embedPngExportMetadata, fileMetadata } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { imageSubject } from '@/lib/image/imageSubject';
+import { withPageAroundDrawing } from '@/lib/image/svgPage';
 import { drawSvgPicture } from '@/lib/image/svgPicture';
 import { drawnOnPhoto, planNewShapeLayer } from '@/lib/vector/shapeSourcePlan';
 import { placedSvgShapes, readSvgDrawing, type SvgDrawing, type SvgPictureReason, type SvgRefusalReason } from '@/lib/vector/svgShapes';
@@ -29,16 +30,16 @@ const MAX_PICTURE_EDGE = 8_192;
 const SMALLEST_SHARE = 0.25;
 
 const REFUSED: Readonly<Record<SvgRefusalReason | 'too-large', (subject: string) => string>> = {
-  script: (subject) => `${subject} has a script or a web page inside, so it was not opened. The file is unchanged. Save it as a plain SVG, then open that copy.`,
-  'outside-file': (subject) => `${subject} uses a picture, font or style from outside the file, so it was not opened. The file is unchanged. Embed them in the drawing program, then open that copy.`,
-  'not-svg': (subject) => `${subject} could not be read as an SVG. It may be damaged. The file is unchanged. Save it again in the drawing program, then open that copy.`,
-  empty: (subject) => `${subject} draws nothing, so there is nothing to place. The file is unchanged.`,
-  'too-complex': (subject) => `${subject} is too complex to open. The file is unchanged. Export it as PNG, then open that copy.`,
-  'too-large': (subject) => `${subject} is larger than 4 MB, too much for a drawing. The file is unchanged. Export it as PNG, then open that copy.`,
+  script: (subject) => `${subject} has a script or a web page inside. Save it as a plain SVG and open that.`,
+  'outside-file': (subject) => `${subject} needs a picture, font or style from another file. Embed it in the drawing program.`,
+  'not-svg': (subject) => `${subject} is damaged or no SVG. Save it again in the drawing program.`,
+  empty: (subject) => `${subject} draws nothing. Check it in the drawing program.`,
+  'too-complex': (subject) => `${subject} is too complex to open. Export it as PNG and open that.`,
+  'too-large': (subject) => `${subject} is larger than 4 MB. Export it as PNG and open that.`,
 };
 
 const PICTURE_BECAUSE: Readonly<Record<SvgPictureReason, string>> = {
-  text: 'its words are not outlines yet, so they are drawn with the fonts on this computer',
+  text: 'it has text, which takes the fonts on this computer',
   image: 'it has a photo inside',
   clip: 'part of it is cut off by a mask or by the edge of its page',
   effect: 'it uses an effect',
@@ -76,17 +77,19 @@ export async function readSvgForEditor(file: File, photo: Size | null, maxTextur
   if (drawing.kind === 'refused') throw refuse(drawing.reason);
   const sized = (size: Size) => photo ? sizeOnPhoto(size, photo) : sizeOnItsOwn(size, maxTextureSize);
   if (drawing.kind === 'shapes') return { kind: 'shapes', drawing, size: sized(drawing.size), ...(aiMade ? { aiMade } : {}) };
-  const own = drawing.size && sized(drawing.size);
-  const edge = Math.round(Math.min(maxTextureSize, MAX_PICTURE_EDGE, photo ? Math.max(PICTURE_EDGE, own ? 2 * Math.max(own.w, own.h) : 0) : own ? Math.max(own.w, own.h) : PICTURE_EDGE));
-  const pixels = await drawSvgPicture(text, edge, { allowUnsized: true }).catch(() => null);
+  const page = drawing.size ? { text, size: drawing.size } : await withPageAroundDrawing(text).catch(() => { throw refuse('too-complex'); });
+  if (!page) throw refuse('empty');
+  const own = sized(page.size);
+  const edge = Math.round(Math.min(maxTextureSize, MAX_PICTURE_EDGE, photo ? Math.max(PICTURE_EDGE, 2 * Math.max(own.w, own.h)) : Math.max(own.w, own.h)));
+  const pixels = await drawSvgPicture(page.text, edge).catch(() => null);
   if (!pixels) throw refuse('too-complex');
   const encoded = encodeRgba8Png(pixels);
   const bytes = aiMade ? embedPngExportMetadata(encoded, fileMetadata(undefined, aiMade)) : encoded;
   return {
     kind: 'picture',
     file: new File([bytes as BlobPart], file.name, { type: 'image/png', lastModified: file.lastModified }),
-    size: own ?? sized({ w: pixels.width, h: pixels.height }),
-    note: `${subject} came in as a picture ${Math.max(pixels.width, pixels.height).toString()} px long, because ${PICTURE_BECAUSE[drawing.reason]}. Made larger than that it gets soft.`,
+    size: own,
+    note: `${subject} came in as a picture, because ${PICTURE_BECAUSE[drawing.reason]}. Past ${Math.max(pixels.width, pixels.height).toString()} px it gets soft.`,
   };
 }
 

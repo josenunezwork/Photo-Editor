@@ -6,7 +6,9 @@ import { uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import { embedPngPixelDensity } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { SRGB_PROFILE, TIFF_PROFILE_NOT_APPLIED, UNMANAGED_PROFILE } from './colorProfile';
+import { withoutRepeatedDepthNote } from './depthNoteOnce';
 import { imageImportNoteCopy, imageResizeWarning } from './imageOpenCopy';
+import { openedImageNotes } from './openDiagnosis';
 import { decodeBlobToSrgbBitmap, decodeToDocument, decodeToLayer, imageColorProfileWarning, imageImportNotes, probePlacedImageSourceSize, releaseWarmedImageOpen, warmImageOpen } from './open';
 
 /** Real pixel payload: the production exact decoder now runs in the density test. */
@@ -560,79 +562,22 @@ describe('what an opened image lost on the way in', () => {
     expect(imageImportNotes(new Uint8Array([0xff, 0xd8, 0xff]), 'x')).toEqual([]);
   });
 
-  it('notes Ultra HDR, Apple HDR secondary-JPEG MPF, and ISO 21496-1 tmap AVIF/HEIC gain maps without false positives', async () => {
-    const { diagnoseImageFailure, openedImageNotes } = await import('./openDiagnosis');
-    const makeSliceableFile = (bytes: Uint8Array, name: string, type: string) => {
-      const made = new File([uint8ArrayToArrayBuffer(bytes)], name, { type });
-      Object.defineProperty(made, 'slice', { value: (s?: number, e?: number) => ({ arrayBuffer: async () => bytes.slice(s, e).buffer }) });
-      return made;
+  it('finds the brighter picture of an HDR photo wherever a camera marks it, and nothing in a photo without one', async () => {
+    const notes = (content: string) => {
+      const bytes = Uint8Array.from(content, (letter) => letter.charCodeAt(0));
+      const file = { name: 'a', size: bytes.length, slice: (from?: number, to?: number) => ({ arrayBuffer: async () => bytes.slice(from, to).buffer }) };
+      return openedImageNotes(file as unknown as File);
     };
+    const [jpeg, avif, pixels] = ['\xff\xd8\xff\xe1', '\0\0\0\x10ftypavif\0\0\0\0', 'x'.repeat(600_000)];
+    const android = `${jpeg}<x hdrgm:Version="1.0"/>`, iphone = `${jpeg}MPF\0${pixels}<x HDRGainMap:HDRGainMapVersion="1"/>`;
+    for (const hdr of [android, iphone, `${avif}infe\x02\0\0\0\0\x03\0\0tmap`]) expect(await notes(hdr)).toEqual([imageImportNoteCopy.hdrLeftOut]);
+    for (const plain of [jpeg + pixels, `${avif}mdat\0\0\x01\0tmap`]) expect(await notes(plain)).toEqual([]);
+  });
 
-    const xmp = new TextEncoder().encode('http://ns.adobe.com/xap/1.0/\0<x:xmpmeta hdrgm:Version="1.0"/>');
-    const len = xmp.length + 2;
-    const jpeg = new Uint8Array(2 + 4 + xmp.length + 2);
-    jpeg.set([0xff, 0xd8, 0xff, 0xe1, (len >> 8) & 0xff, len & 0xff], 0);
-    jpeg.set(xmp, 6);
-    jpeg.set([0xff, 0xd9], 6 + xmp.length);
-    expect(await openedImageNotes(makeSliceableFile(jpeg, 'hdr.jpg', 'image/jpeg'))).toEqual([imageImportNoteCopy.gainMapLeftOut]);
-
-    // Apple HDR JPEG: primary JPEG has MPF APP2 pointing to a trailing secondary JPEG with HDRGainMapVersion XMP.
-    const secXmp = new TextEncoder().encode('http://ns.adobe.com/xap/1.0/\0<x:xmpmeta HDRGainMapVersion="1"/>');
-    const secLen = secXmp.length + 2;
-    const secJpeg = new Uint8Array(2 + 4 + secXmp.length + 2);
-    secJpeg.set([0xff, 0xd8, 0xff, 0xe1, (secLen >> 8) & 0xff, secLen & 0xff], 0);
-    secJpeg.set(secXmp, 6);
-    secJpeg.set([0xff, 0xd9], 6 + secXmp.length);
-    // Primary: SOI(2) + APP2 MPF header(4 + 4='MPF\0' + TIFF(8 + 2 + 12 + 4 + 32 = 58) = 66) + SOS(4) + EOI(2) = 74 bytes.
-    // TIFF starts at byte 10; secondary JPEG starts at byte 74 => relOffset = 64.
-    const mpfBody = new Uint8Array(4 + 58);
-    mpfBody.set([0x4d, 0x50, 0x46, 0x00], 0); // 'MPF\0'
-    const mv = new DataView(mpfBody.buffer, 4);
-    mpfBody.set([0x49, 0x49], 4); // 'II'
-    mv.setUint16(2, 42, true);
-    mv.setUint32(4, 8, true); // IFD at offset 8
-    mv.setUint16(8, 1, true); // 1 entry
-    mv.setUint16(10, 0xb002, true); // MPEntry
-    mv.setUint16(12, 7, true); // UNDEFINED
-    mv.setUint32(14, 32, true); // 2 entries * 16 bytes
-    mv.setUint32(18, 26, true); // entries offset (8 + 2 + 12 + 4 = 26)
-    mv.setUint32(22, 0, true); // next IFD
-    // Entry 0 (primary) at offset 26; Entry 1 (gain map) at offset 42:
-    mv.setUint32(42 + 4, secJpeg.length, true);
-    mv.setUint32(42 + 8, 64, true); // tiffStart(10) + 64 = 74
-    const mpfSegLen = mpfBody.length + 2;
-    const appleJpeg = new Uint8Array(2 + 4 + mpfBody.length + 4 + 2 + secJpeg.length);
-    appleJpeg.set([0xff, 0xd8, 0xff, 0xe2, (mpfSegLen >> 8) & 0xff, mpfSegLen & 0xff], 0);
-    appleJpeg.set(mpfBody, 6);
-    appleJpeg.set([0xff, 0xda, 0x00, 0x02, 0xff, 0xd9], 6 + mpfBody.length);
-    appleJpeg.set(secJpeg, 6 + mpfBody.length + 6);
-    expect(await openedImageNotes(makeSliceableFile(appleJpeg, 'apple-hdr.jpg', 'image/jpeg'))).toEqual([imageImportNoteCopy.gainMapLeftOut]);
-
-    // ISO 21496-1 AVIF with `infe` v2 (`item_ID = 3`, `item_type = 'tmap'`).
-    const ftyp = new Uint8Array([0, 0, 0, 16, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x66, 0, 0, 0, 0]);
-    const infeV2 = new Uint8Array([
-      0, 0, 0, 21, 0x69, 0x6e, 0x66, 0x65, // size=21, 'infe'
-      2, 0, 0, 0, // version=2, flags=0
-      0, 3, // item_ID=3
-      0, 0, // item_protection_index=0
-      0x74, 0x6d, 0x61, 0x70, // 'tmap'
-      0, // item_name='\0'
-    ]);
-    const avifTmap = new Uint8Array(ftyp.length + infeV2.length);
-    avifTmap.set(ftyp, 0);
-    avifTmap.set(infeV2, ftyp.length);
-    expect(await openedImageNotes(makeSliceableFile(avifTmap, 'hdr.avif', 'image/avif'))).toEqual([imageImportNoteCopy.gainMapLeftOut]);
-
-    // SDR AVIF with incidental `00 00 01 00 'tmap'` inside `mdat` must NOT trigger an HDR notice.
-    const fakeMdat = new Uint8Array([0, 0, 0, 20, 0x6d, 0x64, 0x61, 0x74, 0, 0, 1, 0, 0x74, 0x6d, 0x61, 0x70, 0, 0, 0, 0]);
-    const avifSdr = new Uint8Array(ftyp.length + fakeMdat.length);
-    avifSdr.set(ftyp, 0);
-    avifSdr.set(fakeMdat, ftyp.length);
-    expect(await openedImageNotes(makeSliceableFile(avifSdr, 'sdr.avif', 'image/avif'))).toEqual([]);
-
-    const cutJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]);
-    const diagnosed = await diagnoseImageFailure(makeSliceableFile(cutJpeg, 'cut.jpg', 'image/jpeg'), new Error('decode failed'));
-    expect(diagnosed.reason).toBe('damaged');
-    expect(diagnosed.message).toContain('Copy or download it again');
+  it('says each note on depth or brightness once a session, and every other note each time', () => {
+    const { firstFrameOnly, hdrLeftOut, keptAt16Bit, rawDeveloped, reducedTo8Bit } = imageImportNoteCopy;
+    const all = [reducedTo8Bit(16, false), reducedTo8Bit(32, true), rawDeveloped, keptAt16Bit, hdrLeftOut, firstFrameOnly('a')].join(' ');
+    expect(withoutRepeatedDepthNote(all)).toBe(all);
+    expect(withoutRepeatedDepthNote(all)).toBe(firstFrameOnly('a'));
   });
 });

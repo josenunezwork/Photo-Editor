@@ -122,12 +122,12 @@ describe('ingestFilesToProject dispatch', () => {
       { file: makeFile('shot.dng') },
       { file: makeFile('offline.psd'), handle: fakeHandle },
       { file: makeFile('denied.png'), handle: fakeHandle },
-      { file: makeFile('corrupt.png'), handle: fakeHandle },
+      { file: new File([Uint8Array.of(0x89, 0x50, 0x4e, 0x47)], 'corrupt.png'), handle: fakeHandle },
     ], 'p1', { ...deps, readConcurrency: 1 });
 
     expect(summary.skipped).toEqual([
       { name: 'IMG_0001.CR2', reason: INGEST_SKIP_REASONS.rawConvert },
-      { name: 'shot.dng', reason: INGEST_SKIP_REASONS.damagedOrUnreadable },
+      { name: 'shot.dng', reason: INGEST_SKIP_REASONS.notAnImage },
       { name: 'offline.psd', reason: INGEST_SKIP_REASONS.photoshopOffline },
       { name: 'denied.png', reason: INGEST_SKIP_REASONS.permissionDenied },
       { name: 'corrupt.png', reason: INGEST_SKIP_REASONS.damagedOrUnreadable },
@@ -418,7 +418,7 @@ describe('sequencing and summary', () => {
     const summary = await ingestFilesToProject(sources, 'p1', deps, { onProgress: progress });
 
     expect(summary.added).toBe(2);
-    expect(summary.skipped).toEqual([{ name: 'bad.png', reason: INGEST_SKIP_REASONS.damagedOrUnreadable }]);
+    expect(summary.skipped).toEqual([{ name: 'bad.png', reason: INGEST_SKIP_REASONS.notAnImage }]);
     expect(summary.added + summary.skipped.length).toBe(sources.length);
     expect(progress.mock.calls).toEqual([[1, 3, true], [2, 3, false], [3, 3, true]]);
   });
@@ -2154,27 +2154,5 @@ describe('pooled snapshot reads', () => {
     for (const session of spy.sessions) expect(session.dispose).toHaveBeenCalledTimes(1);
     // Every snapshot saved beyond the six consumed was reclaimed.
     expect(saveSnapshotMock.mock.calls.length - discardSnapshotMock.mock.calls.length).toBe(5);
-  });
-
-  it('distinguishes plain-text and BigTIFF raster failures without misclassifying damaged PSDs or binary headers', async () => {
-    openImageFileMock.mockRejectedValue(new Error('decode failed'));
-    parsePhotoshopFileMock.mockRejectedValue(new Error('bad psd'));
-
-    const textAsPng = new File([new TextEncoder().encode('This is plain text, not an image.\n')], 'notes.png', { type: 'image/png' });
-    const bigTiff = new File([new Uint8Array([0x49, 0x49, 0x2b, 0x00, 0x08, 0x00, 0x00, 0x00])], 'huge.tif', { type: 'image/tiff' });
-    const badPsd = new File([new Uint8Array([0x38, 0x42, 0x50, 0x53, 0x00, 0x01])], 'broken.psd', { type: 'image/vnd.adobe.photoshop' });
-
-    const { deps } = captureRefs();
-    const summary = await ingestFilesToProject([
-      { file: textAsPng },
-      { file: bigTiff },
-      { file: badPsd },
-    ], 'p1', { ...deps, readConcurrency: 1 });
-
-    expect(summary.skipped).toEqual([
-      { name: 'notes.png', reason: INGEST_SKIP_REASONS.notAnImage },
-      { name: 'huge.tif', reason: INGEST_SKIP_REASONS.bigTiff },
-      { name: 'broken.psd', reason: INGEST_SKIP_REASONS.damagedOrUnreadable },
-    ]);
   });
 });

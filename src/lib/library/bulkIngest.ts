@@ -38,7 +38,7 @@
  * in input order). They are imported only from here, so they stay in this lazy chunk.
  */
 
-import { isQuotaExceededError, recordDiagnostic } from '@/lib/platform/errorLog';
+import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { createId } from '@/model/Layer';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/exportFormats';
 import { createImageDecodeSession, type ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
@@ -70,7 +70,6 @@ import {
   readSnapshot,
   type HandleMeta,
   type IngestKind,
-  type SnapshotDecode,
 } from './bulkIngestRead';
 import { isOriginalOfEditedPhoto } from './bulkIngestEdited';
 import { tellEditedPhotosFound } from './editedPhotosFound';
@@ -589,27 +588,18 @@ async function ingestAsHandle(
   return ingestAsLink(source, { kind: 'handle', handle }, kind, decodeWorker, sourceByteHash, predecodedMeta);
 }
 
-/**
- * Refines an unclassified flat-raster decode error from the file's actual bytes (including desktop
- * folder reads). Never runs on project containers (`.psd`/`.gimpshop`/`.ora`) or post-decode steps,
- * and maps to `notAnImage` only when bytes unmistakably hold non-image content.
- */
-async function diagnoseRasterIngestFailure(file: File, error: unknown): Promise<string | null> {
-  if (isQuotaExceededError(error) || classifyError(error) !== INGEST_SKIP_REASONS.damagedOrUnreadable) return null;
-  if (file.size === 0) return INGEST_SKIP_REASONS.emptyFile;
+/** What a photo is, or why it is skipped: read from its own bytes where the error does not say it. */
+async function readOrReason<T extends object>(file: File, kind: IngestKind, read: () => Promise<T>): Promise<T | string> {
   try {
-    const { diagnoseImageFailure, isClearlyNonImageHead } = await import('@/lib/image/openDiagnosis');
-    const problem = await diagnoseImageFailure(file, error);
-    if (problem.reason === 'empty') return INGEST_SKIP_REASONS.emptyFile;
-    if (problem.reason === 'too-large') return INGEST_SKIP_REASONS.exceedsUnpackedLimit;
-    if (problem.reason === 'unsupported') return INGEST_SKIP_REASONS.bigTiff;
-    if (problem.reason === 'not-image') {
-      const head = new Uint8Array(await file.slice(0, 1024).arrayBuffer());
-      return isClearlyNonImageHead(head) ? INGEST_SKIP_REASONS.notAnImage : null;
-    }
-    return null;
-  } catch {
-    return null;
+    return await read();
+  } catch (error) {
+    if (kind !== 'raster' || classifyError(error) !== INGEST_SKIP_REASONS.damagedOrUnreadable) throw error;
+    const { diagnoseImageFailure } = await import('@/lib/image/openDiagnosis').catch(() => { throw error; });
+    const { reason } = await diagnoseImageFailure(file, error);
+    if (reason === 'not-image') return INGEST_SKIP_REASONS.notAnImage;
+    if (reason === 'too-large') return INGEST_SKIP_REASONS.exceedsUnpackedLimit;
+    if (reason === 'unsupported') return INGEST_SKIP_REASONS.unsupportedTiff;
+    throw error;
   }
 }
 
@@ -623,16 +613,8 @@ async function ingestAsLink(
   predecodedMeta?: HandleMeta,
 ): Promise<IngestOutcome> {
   const { file } = source;
-  let meta: HandleMeta;
-  try {
-    meta = predecodedMeta ?? await readHandleMeta(file, kind, decodeWorker, sourceByteHash);
-  } catch (error) {
-    if (kind === 'raster') {
-      const diagnosed = await diagnoseRasterIngestFailure(file, error);
-      if (diagnosed) return diagnosed;
-    }
-    throw error;
-  }
+  const meta = predecodedMeta ?? await readOrReason(file, kind, () => readHandleMeta(file, kind, decodeWorker, sourceByteHash));
+  if (typeof meta === 'string') return meta;
   const capture = await readCaptureForKind(file, kind);
   const ref: LibraryDocumentRef = {
     ...source.record,
@@ -669,16 +651,8 @@ async function ingestAsSnapshot(
   decodeWorker?: ImageWorkerDecoder,
 ): Promise<IngestOutcome> {
   const { file } = source;
-  let snap: SnapshotDecode;
-  try {
-    snap = await readSnapshot(file, kind, decodeWorker, sourceByteHash);
-  } catch (error) {
-    if (kind === 'raster') {
-      const diagnosed = await diagnoseRasterIngestFailure(file, error);
-      if (diagnosed) return diagnosed;
-    }
-    throw error;
-  }
+  const snap = await readOrReason(file, kind, () => readSnapshot(file, kind, decodeWorker, sourceByteHash));
+  if (typeof snap === 'string') return snap;
 
   if (!snap.composite) {
     return 'no composite preview';

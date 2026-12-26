@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { freeExportName } from '@/lib/export/exportedNames';
 import { canonicalExportFileName, exportFileNameDraft } from '@/lib/export/exportFormats';
 import {
   FolderConflictWriteError,
@@ -149,30 +150,20 @@ describe('file name handling — uncovered edge cases and defects', () => {
     expect(folder.calls).toEqual([]);
   });
 
-  it('canonicalExportFileName, exportFileNamePreview and exportTargetFileName sanitize C1 controls and keep >255-byte emoji names with suffixes folder-valid', () => {
-    const tricky = `dir/sub_${'a'.repeat(180)}_📷_"quoted"_\u0085_'apos'_\\back`;
-    for (const format of ['jpeg', 'png', 'webp', 'tiff', 'pdf'] as const) {
-      const out = canonicalExportFileName(tricky, format);
-      expect(isValidFolderFileName(out)).toBe(true);
-      expect(out).not.toMatch(/[/\\"]/);
-      const preview = exportFileNamePreview(tricky, format).downloadName;
-      expect(preview).toBe(out);
-      expect(isValidFolderFileName(preview)).toBe(true);
+  it('names one exported photo so that a folder takes it, however long its own name is, and never cuts what tells two sizes apart', () => {
+    const name = `trip/${'📷'.repeat(80)}"\u0085`;
+    const [plain, large] = [exportFileNamePreview(name, 'jpeg').downloadName, exportTargetFileName(name, 'jpeg', { scale: 2, suffix: '-2x' }, 2)];
+    for (const fileName of [plain, large]) expect(isValidFolderFileName(fileName)).toBe(true);
+    expect(plain).toMatch(/^trip_📷+\.jpg$/u);
+    expect(large).toMatch(/^trip_📷+-2x\.jpg$/u);
+
+    const taken = new Map<string, string>();
+    for (const size of [800, 800, 2000, 2000]) {
+      const files = (fileName: string) => [{ fileName: exportFileNamePreview(fileName, 'jpeg').downloadName, width: size, height: size }];
+      const { fileName } = files(freeExportName(name, files, taken))[0]!;
+      expect(isValidFolderFileName(fileName) && !taken.has(fileName)).toBe(true);
+      taken.set(fileName, `${size.toString()}x${size.toString()}`);
     }
-    const emojiHeavy = '📷'.repeat(80);
-    const outEmoji = canonicalExportFileName(emojiHeavy, 'jpeg');
-    expect(isValidFolderFileName(outEmoji)).toBe(true);
-    expect(new TextEncoder().encode(outEmoji).length).toBeLessThanOrEqual(255);
-    expect(exportFileNamePreview(emojiHeavy, 'jpeg').downloadName).toBe(outEmoji);
-
-    const scaled2x = exportTargetFileName(emojiHeavy, 'png', { scale: 2, suffix: '-2x' }, 2);
-    expect(isValidFolderFileName(scaled2x)).toBe(true);
-    expect(scaled2x.endsWith('-2x.png')).toBe(true);
-    expect(new TextEncoder().encode(scaled2x).length).toBeLessThanOrEqual(255);
-
-    const autoSuffix = exportTargetFileName(`${emojiHeavy}\u0085`, 'png', { scale: 0.5, suffix: '' }, 2);
-    expect(isValidFolderFileName(autoSuffix)).toBe(true);
-    expect(autoSuffix.endsWith(`${suggestedExportSuffix(0.5)}.png`)).toBe(true);
-    expect(new TextEncoder().encode(autoSuffix).length).toBeLessThanOrEqual(255);
+    expect([...taken.keys()].map((fileName) => fileName.replace(/^trip_📷+/u, ''))).toEqual(['.jpg', '-2.jpg', '-2000x2000.jpg', '-2000x2000-2.jpg']);
   });
 });

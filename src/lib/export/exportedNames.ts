@@ -31,14 +31,17 @@ export function freeExportName(
   const clashes = (name: string) => filesFor(name).filter((file) => taken.has(file.fileName.toLocaleLowerCase()));
   const first = clashes(fileName);
   if (first.length === 0) return fileName;
-  const stem = stripExportExtension(fileName) || 'Untitled';
+  let stem = stripExportExtension(fileName) || 'Untitled';
   const extension = fileName.trim().slice(stripExportExtension(fileName).length);
   const files = filesFor(fileName);
   const tag = files.length === 1 && files[0]!.width > 0 ? exportSizeTag(files[0]!.width, files[0]!.height) : '';
   const otherSize = tag !== '' && taken.get(first[0]!.fileName.toLocaleLowerCase()) !== tag;
-  const base = otherSize ? `${stem}-${tag}` : stem;
-  if (otherSize && clashes(base + extension).length === 0) return base + extension;
+  const named = (end: string) => `${stem}${otherSize ? `-${tag}` : ''}${end}${extension}`;
+  // A file's name is cut at its end to what a folder takes, and size and number stand there: a long stem gives way until they stay.
+  const written = (end: string) => filesFor(named(end)).map((file) => file.fileName).join('/');
+  while (stem.length > 8 && written('-1000') === written('-1001')) stem = [...stem].slice(0, -4).join('');
+  if (otherSize && clashes(named('')).length === 0) return named('');
   let count = 2;
-  while (clashes(`${base}-${count.toString()}${extension}`).length > 0) count += 1;
-  return `${base}-${count.toString()}${extension}`;
+  while (clashes(named(`-${count.toString()}`)).length > 0) count += 1;
+  return named(`-${count.toString()}`);
 }

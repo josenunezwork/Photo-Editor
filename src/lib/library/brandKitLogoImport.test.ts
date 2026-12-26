@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { createSvgExport } from '@/lib/project/svgExport';
 import { inspectPlainPngBytes } from '@/lib/image/plainPng';
+import { withPageAroundDrawing } from '@/lib/image/svgPage';
 import { sizedSvgText } from '@/lib/image/svgPicture';
 import { placedSvgShapes, readSvgDrawing } from '@/lib/vector/svgShapes';
 import { createDocument } from '@/model/Document';
@@ -16,6 +17,23 @@ import { BRAND_KIT_LIMITS } from './brandKitStore';
 vi.mock('@/lib/export/resize', async original => ({
   ...await original<typeof import('@/lib/export/resize')>(),
   preloadExportResizeWasm: async () => false,
+}));
+
+const drawn = vi.hoisted(() => ({ box: null as readonly [number, number, number, number] | null }));
+vi.mock('@/lib/image/svgPicture', async original => ({
+  ...await original<typeof import('@/lib/image/svgPicture')>(),
+  /** Paints `drawn.box` where a browser would, on the page the file asks for. */
+  drawSvgPicture: async (text: string, edge: number) => {
+    const [x, y, w, h] = /viewBox="([^"]+)"/.exec(text)![1]!.split(' ').map(Number) as [number, number, number, number];
+    const scale = edge / Math.max(w, h), width = Math.round(w * scale), height = Math.round(h * scale);
+    const data = new Uint8ClampedArray(width * height * 4);
+    const [left, top, across, down] = drawn.box ?? [x, y, 0, 0];
+    for (let row = 0; row < height; row += 1) for (let column = 0; column < width; column += 1) {
+      const covered = (at: number, from: number, size: number) => at / scale < from + size && (at + 1) / scale > from;
+      if (covered(column, left - x, across) && covered(row, top - y, down)) data[(row * width + column) * 4 + 3] = 255;
+    }
+    return { width, height, data };
+  },
 }));
 
 const file = (bytes: Uint8Array, name = 'logo.png', type = 'image/png') => {
@@ -81,6 +99,20 @@ describe('readSvgDrawing', () => {
   });
 });
 
+describe('withPageAroundDrawing', () => {
+  it('finds a page around all that a file without a size draws, wherever it is', async () => {
+    const page = async (box: typeof drawn.box) => {
+      drawn.box = box;
+      return (await withPageAroundDrawing('<svg xmlns="http://www.w3.org/2000/svg"/>'))?.size;
+    };
+    expect(await page([0, 0, 120, 40])).toEqual({ w: 120, h: 40 });
+    expect(await page([52_000, -300, 900, 20])).toEqual({ w: 900, h: 20 });
+    expect(await page(null)).toBeUndefined();
+    // One that fills any page gets the one a browser would give it.
+    expect(await page([-1e9, -1e9, 2e9, 2e9])).toEqual({ w: 300, h: 150 });
+  });
+});
+
 describe('sizedSvgText', () => {
   const svg = (attributes: string) => `<svg xmlns="http://www.w3.org/2000/svg" ${attributes}><path d="M0 0h1v1z"/></svg>`;
   const root = (text: string | null) => new DOMParser().parseFromString(text ?? '', 'image/svg+xml').documentElement;
@@ -90,66 +122,13 @@ describe('sizedSvgText', () => {
     expect([boxed.getAttribute('width'), boxed.getAttribute('height')]).toEqual(['2048', '512']);
     const plain = root(sizedSvgText(svg('width="20px" height="40"'), 2_048));
     expect([plain.getAttribute('width'), plain.getAttribute('height'), plain.getAttribute('viewBox')]).toEqual(['1024', '2048', '0 0 20 40']);
+    expect(root(sizedSvgText(svg('width="2in" height="1in"'), 2_048)).getAttribute('viewBox')).toBe('0 0 192 96');
   });
 
-  it('refuses a drawing with no size and text that is no SVG, unless allowUnsized infers a viewport', () => {
+  it('refuses a drawing with no size and text that is no SVG', () => {
     expect(sizedSvgText(svg(''), 2_048)).toBeNull();
     expect(sizedSvgText('<p>hello</p>', 2_048)).toBeNull();
     expect(sizedSvgText('<svg', 2_048)).toBeNull();
-
-    const inferred = root(sizedSvgText(
-      '<svg xmlns="http://www.w3.org/2000/svg"><rect x="0" y="0" width="140" height="60"/><text x="16" y="40">Hi</text></svg>',
-      2_048,
-      { allowUnsized: true },
-    ));
-    expect([inferred.getAttribute('width'), inferred.getAttribute('height'), inferred.getAttribute('viewBox')])
-      .toEqual(['2048', '878', '0 0 140 60']);
-
-    const fallback = root(sizedSvgText(
-      '<svg xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%"/></svg>',
-      1_000,
-      { allowUnsized: true },
-    ));
-    expect([fallback.getAttribute('width'), fallback.getAttribute('height'), fallback.getAttribute('viewBox')])
-      .toEqual(['1000', '500', '0 0 300 150']);
-
-    // Skips non-rendered `<defs><pattern>` shapes so they do not shrink the real artwork.
-    const withDefs = root(sizedSvgText(
-      '<svg xmlns="http://www.w3.org/2000/svg"><defs><pattern id="p"><rect width="5000" height="5000"/></pattern></defs><rect x="10" y="20" width="80" height="40"/></svg>',
-      800,
-      { allowUnsized: true },
-    ));
-    expect([withDefs.getAttribute('width'), withDefs.getAttribute('height'), withDefs.getAttribute('viewBox')])
-      .toEqual(['800', '400', '10 20 80 40']);
-
-    // Applies ancestor `transform` so translated groups are not cropped blank.
-    const translated = root(sizedSvgText(
-      '<svg xmlns="http://www.w3.org/2000/svg"><g transform="translate(200,100)"><rect width="80" height="40"/><text x="10" y="28">Hi</text></g></svg>',
-      800,
-      { allowUnsized: true },
-    ));
-    expect([translated.getAttribute('width'), translated.getAttribute('height'), translated.getAttribute('viewBox')])
-      .toEqual(['800', '400', '200 100 80 40']);
-
-    // Measures `<path d="...">` bounds alongside `<text>` so the path is not cropped off.
-    const pathAndText = root(sizedSvgText(
-      '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0 H200 V100 H0 Z"/><text x="10" y="30">Hi</text></svg>',
-      1_000,
-      { allowUnsized: true },
-    ));
-    expect([pathAndText.getAttribute('width'), pathAndText.getAttribute('height'), pathAndText.getAttribute('viewBox')])
-      .toEqual(['1000', '500', '0 0 200 100']);
-
-    // Honors `text-anchor="middle"` and inherited/CSS `font-size`.
-    const centeredText = root(sizedSvgText(
-      '<svg xmlns="http://www.w3.org/2000/svg"><g style="font-size: 40px"><text x="100" y="50" text-anchor="middle">HELLO</text></g></svg>',
-      1_000,
-      { allowUnsized: true },
-    ));
-    const centeredBox = (centeredText.getAttribute('viewBox') ?? '').split(' ').map(Number);
-    expect(centeredBox[0]!).toBeLessThan(100);
-    expect(centeredBox[0]! + centeredBox[2]!).toBeGreaterThan(100);
-    expect(centeredBox[2]!).toBeGreaterThanOrEqual(120);
   });
 
   it('holds its size against the file\'s own CSS, and refuses a drawing that expands without limit', () => {
