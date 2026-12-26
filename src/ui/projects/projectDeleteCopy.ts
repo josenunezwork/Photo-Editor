@@ -32,7 +32,7 @@ export function PROJECT_PERMANENT_DELETE_FACTS(photoCount: number): readonly Dia
  * pushes it: the Cloud copy loses the photos too, and "Cloud backups stay" would be false here.
  */
 export function photoRemovalConsequence(project: Pick<LibraryProject, 'name' | 'sync'>): string {
-  return removalConsequence('Any saved copy in this project is deleted, with the edits and saved versions. Original files stay, linked or imported.', project);
+  return removalConsequence('Any saved copy in this project is deleted, with its edits and saved versions.', project);
 }
 /**
  * The same for one photo, whose kind is known. A linked photo's picture is the person's own file and is never touched; a
@@ -42,14 +42,15 @@ export function onePhotoRemovalConsequence(photo: Pick<LibraryDocumentRef, 'sour
   switch (photo.source.kind) {
     case 'handle':
     case 'folder':
-      return removalConsequence('The linked file stays on your device. Any edits and saved versions this project has of it are deleted.', project);
+      return removalConsequence('The linked file stays on your device. Any edits and saved versions this project has of it are deleted.', project, false);
     case 'snapshot':
       return removalConsequence('The copy stored in this project is deleted, with its edits and saved versions.', project);
     case 'placeholder':
       return photoRemovalConsequence(project);
   }
 }
-function removalConsequence(lost: string, project: Pick<LibraryProject, 'sync'>): string {
+function removalConsequence(lost: string, project: Pick<LibraryProject, 'sync'>, includeFilesSafe = true): string {
   const cloud = project.sync?.enabled ? ' The next Cloud backup makes the same removal in your account.' : '';
-  return `${lost}${cloud} This can’t be undone. Photo files and exports on your computer are not deleted.`;
+  const filesSafe = includeFilesSafe ? ' Photo files and exports on your computer are not deleted.' : '';
+  return `${lost}${cloud} This can’t be undone.${filesSafe}`;
 }
