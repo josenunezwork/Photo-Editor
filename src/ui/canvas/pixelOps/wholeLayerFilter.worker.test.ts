@@ -199,6 +199,104 @@ describe('the whole-layer filter worker entry', () => {
     });
     expect(posted).toHaveLength(3);
   });
+
+  it('holds every pixel alpha byte-exact when preserveAlpha is set (including Pixel Art and Pixel Sort)', async () => {
+    const width = 16;
+    const height = 16;
+    const cutout = () => {
+      const pixels = new Uint8ClampedArray(width * height * 4);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const i = (y * width + x) * 4;
+          const inside = x >= 4 && x < 12 && y >= 4 && y < 12;
+          const edge = inside && (x === 4 || y === 4);
+          pixels[i] = inside ? 40 + ((x * 23) & 127) : 180;
+          pixels[i + 1] = inside ? 90 + ((y * 19) & 127) : 12;
+          pixels[i + 2] = inside ? 140 : 240;
+          pixels[i + 3] = edge ? 128 : inside ? 255 : 0;
+        }
+      }
+      return pixels;
+    };
+    const original = cutout();
+
+    // Without preserveAlpha, Pixel Art and Pixel Sort both alter transparency on a cut-out.
+    deliver({ ...request('pixelArtImage', width, height), params: { targetSize: 8, colors: 8 }, pixels: cutout().buffer });
+    deliver({ ...request('pixelSortImage', width, height), params: { direction: 'horizontal', low: 0, high: 255, ascending: true }, pixels: cutout().buffer });
+    const unlockedArt = new Uint8ClampedArray(posted[0]!.message.pixels as ArrayBuffer);
+    const unlockedSort = new Uint8ClampedArray(posted[1]!.message.pixels as ArrayBuffer);
+    expect(Array.from(unlockedArt).some((v, i) => i % 4 === 3 && v !== original[i])).toBe(true);
+    expect(Array.from(unlockedSort).some((v, i) => i % 4 === 3 && v !== original[i])).toBe(true);
+
+    // With preserveAlpha (Lock Transparent Pixels), alpha stays byte-exact and clear pixels stay untouched.
+    posted.length = 0;
+    const cases: Array<[string, Record<string, boolean | number | string>]> = [
+      ['pixelArtImage', { targetSize: 8, colors: 8 }],
+      ['pixelArtImage', { targetSize: 32, colors: 8 }],
+      ['pixelSortImage', { direction: 'horizontal', low: 0, high: 255, ascending: true }],
+      ['pixelSortImage', { direction: 'vertical', low: 0, high: 255, ascending: false }],
+      ['halftoneImage', { cellSize: 4 }],
+      ['stippleImage', { density: 50, iterations: 1, dotRadius: 1.5, seed: 1 }],
+      ['lowPolyImage', { cellSize: 6, jitter: 0.4, edgePoints: 0, seed: 1 }],
+      ['crosshatchImage', { spacing: 4, lineWidth: 1 }],
+      ['inkSketch', { sigma: 1, k: 1.6, sharpen: 1, epsilon: 0.5, phi: 10 }],
+      ['cannyEdges', { sigma: 1, highPercentile: 0.85, lowRatio: 0.4 }],
+      ['generateNormalMap', { strength: 2 }],
+      ['equalizeImage', {}],
+      ['quantizeColors', { colors: 8 }],
+      ['ditherImage', { colors: 8 }],
+      ['superpixelMosaic', { regionSize: 6, compactness: 10, iterations: 2 }],
+      ['oilPaintImage', { radius: 2, tensorRadius: 1, anisotropy: 1 }],
+      ['anisotropicSmooth', { iterations: 2, kappa: 20, lambda: 0.2 }],
+      ['tvDenoise', { lambda: 0.1, iterations: 4 }],
+      ['medianDenoise', { radius: 1 }],
+    ];
+    for (const [method, params] of cases) {
+      const expectedCount = posted.length + 1;
+      deliver({ ...request(method, width, height), params, pixels: cutout().buffer, preserveAlpha: true });
+      await vi.waitFor(() => expect(posted).toHaveLength(expectedCount));
+      const reply = posted.at(-1)!.message;
+      expect(reply.kind, method).toBe('ok');
+      const out = new Uint8ClampedArray(reply.pixels as ArrayBuffer);
+      for (let i = 0; i < original.length; i += 4) {
+        expect(out[i + 3], `${method} alpha@${i}`).toBe(original[i + 3]);
+        if (original[i + 3] === 0) {
+          expect([out[i], out[i + 1], out[i + 2]], `${method} clear-rgb@${i}`).toEqual([original[i], original[i + 1], original[i + 2]]);
+        }
+      }
+    }
+
+    // Single-worker and banded paths match byte-for-byte with a feathered selection and preserveAlpha.
+    const rect = { x: 2, y: 2, w: 12, h: 12 };
+    const mask = new Uint8Array(rect.w * rect.h);
+    for (let i = 0; i < mask.length; i += 1) mask[i] = i % 3 === 0 ? 128 : 255;
+    posted.length = 0;
+    deliver({
+      ...request('pixelArtImage', width, height),
+      params: { targetSize: 8, colors: 8 },
+      pixels: cutout().buffer,
+      coverage: { rect, bytes: mask.slice().buffer },
+      preserveAlpha: true,
+    });
+    deliver({
+      kind: 'run-band',
+      identity: identity({ requestId: 99 }),
+      stage: 0,
+      bandIndex: 0,
+      method: 'pixelArtImage',
+      params: { targetSize: 8, colors: 8 },
+      width,
+      height,
+      trimTop: 0,
+      keepHeight: height,
+      pixels: cutout().buffer,
+      coverage: { rect, bytes: mask.slice().buffer },
+      preserveAlpha: true,
+    });
+    await vi.waitFor(() => expect(posted).toHaveLength(2));
+    expect(new Uint8ClampedArray(posted[0]!.message.pixels as ArrayBuffer))
+      .toEqual(new Uint8ClampedArray(posted[1]!.message.pixels as ArrayBuffer));
+  });
 });
 
 describe('the photo-layer filter worker entry', () => {
@@ -246,5 +344,50 @@ describe('the photo-layer filter worker entry', () => {
     expect(reply.message.noise).toBe(expectedNoise);
     expect(reply.message.pixels).toBe(buffer);
     expect(reply.transfer).toEqual([buffer]);
+  });
+
+  it('holds every pixel alpha byte-exact for all photo-layer filters when preserveAlpha is set', async () => {
+    const width = 16;
+    const height = 16;
+    const cutout = () => {
+      const pixels = new Uint8ClampedArray(width * height * 4);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const i = (y * width + x) * 4;
+          const inside = x >= 4 && x < 12 && y >= 4 && y < 12;
+          const edge = inside && (x === 4 || y === 4);
+          pixels[i] = inside ? 40 + ((x * 23) & 127) : 180;
+          pixels[i + 1] = inside ? 90 + ((y * 19) & 127) : 12;
+          pixels[i + 2] = inside ? 140 : 240;
+          pixels[i + 3] = edge ? 128 : inside ? 255 : 0;
+        }
+      }
+      return pixels;
+    };
+    const original = cutout();
+    const cases: Array<[string, Record<string, boolean | number | string>]> = [
+      ['adaptiveEqualize', { tiles: 2, clipLimit: 2.5 }],
+      ['dehazeImage', { patchRadius: 3, omega: 0.7, smoothRadius: 8 }],
+      ['photoDehaze', { patchRadius: 3, omega: 0.7, smoothRadius: 8 }],
+      ['surfaceBlur', { radius: 2, rangeSigma: 25 }],
+      ['denoiseImage', { patchRadius: 1, searchRadius: 2, h: 12 }],
+      ['reducePhotoNoise', { patchRadius: 1, searchRadius: 2, h: 16 }],
+      ['retinexImage', { alpha: 125, beta: 46, clip: 1 }],
+      ['evenLighting', { alpha: 125, beta: 46, clip: 1 }],
+    ];
+    for (const [method, params] of cases) {
+      const expectedCount = posted.length + 1;
+      deliver({ ...request(method, width, height), params, pixels: cutout().buffer, preserveAlpha: true });
+      await vi.waitFor(() => expect(posted).toHaveLength(expectedCount));
+      const reply = posted.at(-1)!.message;
+      expect(reply.kind, method).toBe('ok');
+      const out = new Uint8ClampedArray(reply.pixels as ArrayBuffer);
+      for (let i = 0; i < original.length; i += 4) {
+        expect(out[i + 3], `${method} alpha@${i}`).toBe(original[i + 3]);
+        if (original[i + 3] === 0) {
+          expect([out[i], out[i + 1], out[i + 2]], `${method} clear-rgb@${i}`).toEqual([original[i], original[i + 1], original[i + 2]]);
+        }
+      }
+    }
   });
 });

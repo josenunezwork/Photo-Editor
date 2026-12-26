@@ -77,6 +77,7 @@ export const CLOSEST = 'No single command for these words. Closest:';
 /** Longer than any wish; a pasted paragraph is not read word group by word group on every keystroke. */
 const MOST_WORDS = 14;
 const REMOVE = /^(?:(?:remove|erase|delete|hide|clean|wipe|clear|edit out|take out|take away|take off|get rid of|photoshop out) )+(.+)$/u;
+const MOVE_THING = /^(?:move|rearrange|reposition) (?!layer\b|layers\b|canvas\b|selection\b|tool\b|guide\b|guides\b|mask\b|crop\b|text\b|hue\b|colors?\b|tone\b|exposure\b|shadows?\b|up\b|down\b|forward\b|backward\b|around\b|to\b|it\b|this\b|that\b)(.+)$/u;
 const RESIZE = /(?:^| )(?:bigger|smaller|larger|taller|shorter|wider|thinner|slimmer|longer|narrower)(?: |$)/u;
 /** Words that carry no wish of their own. "More", "less" and "too" do: they turn a word into a request. */
 const FILLER = new Set([
@@ -193,6 +194,8 @@ export function readWish(phrase: string, labelKey: LabelKey): Wish | null {
 
   const aboutRegion = longestPhrase(words, labelKey, 2, REGION_WORDS);
   if (aboutRegion.length > 0) return { keys: aboutRegion, note: CLOSEST };
+
+  if (MOVE_THING.test(phrase)) return { keys: plainWordKeys('move object'), note: CLOSEST };
 
   const removed = REMOVE.exec(phrase)?.[1]?.split(' ').filter((word) => !FILLER.has(word)) ?? [];
   if (removed.length > 0) {

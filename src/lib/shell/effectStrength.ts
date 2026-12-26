@@ -24,7 +24,7 @@ export const EFFECT_STRENGTH_CONTROLS: Partial<Record<AdjustmentOpType, EffectSt
   'unsharp-mask': { params: ['scale'], min: 0, max: 10, step: 0.1 },
   sharpen: { params: ['scale'], min: 0, max: 3, step: 0.1 },
   exposure: { params: ['exposure'], min: -8, max: 8, step: 0.25, suffix: ' stops' },
-  'brightness-contrast': { params: ['contrast'], min: 0, max: 1, step: 0.1, preserveSign: true },
+  'brightness-contrast': { params: ['brightness'], min: 0, max: 1, step: 0.1, preserveSign: true },
   vibrance: { params: ['vibrance'], min: 0, max: 1, step: 0.1, preserveSign: true },
   clarity: { params: ['amount'], min: 0, max: 1, step: 0.1, preserveSign: true },
   'smooth-skin': { params: ['amount'], min: 0, max: 1, step: 0.1 },
@@ -63,8 +63,13 @@ export const EFFECT_STRENGTH_CONTROLS: Partial<Record<AdjustmentOpType, EffectSt
   dither: { params: ['levels'], min: 2, max: 8, step: 1, inverse: true },
 };
 
-export function effectStrengthControl(node: AdjustmentNode): EffectStrengthControl | null {
-  const control = EFFECT_STRENGTH_CONTROLS[node.type];
+export function effectStrengthControl(node: AdjustmentNode, lockedParams?: readonly string[]): EffectStrengthControl | null {
+  const base = EFFECT_STRENGTH_CONTROLS[node.type];
+  const control = !base ? undefined
+    : lockedParams ? { ...base, params: lockedParams }
+      : node.type === 'brightness-contrast'
+        && node.params.brightness === 0 && typeof node.params.contrast === 'number' && node.params.contrast !== 0
+        ? { ...base, params: ['contrast'] } : base;
   return control && control.params.every((name) => {
     const value = node.params[name];
     return typeof value === 'number' && Number.isFinite(value)

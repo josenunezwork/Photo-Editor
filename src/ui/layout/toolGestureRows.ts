@@ -27,29 +27,29 @@ const GESTURES: Record<ToolId, (context: ToolGestureContext) => readonly ToolGes
   marquee: ({ hasSelection }) => hasSelection
     ? [row('Drag', 'Select again'), row('Drag inside', 'Move the outline'), ...COMBINE]
     : [row('Drag', 'Select an area'), row('Shift', 'Equal sides, while dragging'), row('Alt', 'Draw from the center'), row('Space', 'Move it as you draw'), CANCEL],
-  lasso: ({ hasSelection, lassoMode }) => {
+  lasso: ({ hasSelection, lassoMode, steady }) => {
     if (lassoMode === 'polygon') {
       return [row('Click', 'Add a point'), row('Shift', 'Snap to 45°'), row('Backspace', 'Remove the last point'), row('Enter', 'Close the shape'), CANCEL];
     }
-    const first = row('Drag', lassoMode === 'ring-assist' ? 'Circle an object to find its edge' : 'Draw around an area');
+    const first = row('Drag', lassoMode === 'ring-assist' ? 'Circle an object to find its edge' : steady ? 'Draw roughly around a thing to snap to its edge' : 'Draw around an area');
     return hasSelection ? [first, ...COMBINE] : [first, row('Space', 'Move it as you draw'), CANCEL];
   },
   magneticLasso: () => [row('Click', 'Start, or pin the path to an edge'), row('Backspace', 'Remove the last anchor'), row('Enter', 'Close the shape'), CANCEL],
   wand: ({ hasSelection }) => [row('Click', 'Select similar pixels'), row('Hover', 'Preview the selection'), ...(hasSelection ? COMBINE_CLICK : [])],
   quickSelect: ({ hasSelection }) => [row('Drag', 'Select up to the edges'), ...(hasSelection ? [row('Alt+drag', 'Take away from it'), row(SHORTCUTS.selectNone, 'Deselect')] : []), SIZE, CANCEL],
   crop: () => [row('Drag', 'Draw a new box, or pull a handle'), row('Arrows', 'Nudge by 1 px'), row('Enter', 'Apply'), row('Esc', 'Start over')],
-  brush: () => [...paint('Paint'), row('Alt+click', 'Pick a color from the photo'), row(SHORTCUTS.swapColors, 'Swap the two colors')],
+  brush: ({ steady }) => [...paint('Paint'), ...(steady ? [row('Hold still', 'Turn into a smooth line, arc or circle')] : []), row('Alt+click', 'Pick a color from the photo'), row(SHORTCUTS.swapColors, 'Swap the two colors')],
   pencil: () => [...paint('Draw with a hard edge'), row('Alt+click', 'Pick a color from the photo'), row(SHORTCUTS.swapColors, 'Swap the two colors')],
-  eraser: () => paint('Erase to transparent'),
+  eraser: ({ steady }) => [...paint('Erase to transparent'), ...(steady ? [row('Hold still', 'Turn into a smooth line, arc or circle')] : [])],
   bucket: () => [row('Click', 'Fill similar pixels'), row('Alt+click', 'Pick a color from the photo'), row(SHORTCUTS.swapColors, 'Swap the two colors')],
   gradient: () => [row('Drag', 'Draw from start to end'), row('Shift', 'Snap to 45°'), row('Drag a handle', 'Adjust it afterwards'), row('Enter', 'Finish')],
   clone: () => [row('Alt+click', 'Pick what to copy'), ...paint('Paint the copy')],
   heal: ({ healSampled }) => healSampled
     ? [row('Alt+click', 'Pick clean texture'), ...paint('Heal the mark')]
-    : [row('Click', 'Remove a speck'), row('Drag', 'Heal along a scratch'), row('Alt+click', 'Pick the source yourself'), SIZE, RESIZE],
+    : [row('Click', 'Remove a speck'), row('Drag', 'Find and heal along a line or scratch'), row('Alt+click', 'Pick the source yourself'), SIZE, RESIZE],
   historyBrush: () => paint('Bring this place back'),
-  dodgeBurn: () => paint('Lighten or darken'),
-  sponge: () => paint('Add or remove color'),
+  dodgeBurn: ({ steady }) => [...paint('Lighten or darken'), ...(steady ? [row('Steady', 'Keep inside the edge you began on')] : [])],
+  sponge: ({ steady }) => [...paint('Add or remove color'), ...(steady ? [row('Steady', 'Keep inside the edge you began on')] : [])],
   blurSharpen: () => [...paint('Blur or sharpen'), row('Alt+drag', 'Do the opposite')],
   smudge: () => paint('Smear color'),
   liquify: () => [row('Drag', 'Warp the photo'), row('Alt+drag', 'Reverse Grow, Shrink and Twirl'), SIZE, RESIZE, CANCEL],
@@ -64,6 +64,7 @@ const GESTURES: Record<ToolId, (context: ToolGestureContext) => readonly ToolGes
     CANCEL,
   ],
   picker: () => [row('Click', 'Pick this color'), row('Alt+click', 'Pick for the other swatch')],
+  measure: () => [row('Drag', 'Measure along something'), row('Alt+drag', 'Let the ends go free')],
   zoom: () => [row('Click', 'Zoom in'), row('Alt+click', 'Zoom out'), row('Drag', 'Frame an area'), row('Alt+drag', 'Zoom smoothly')],
   hand: () => [row('Drag', 'Move around the photo')],
 };

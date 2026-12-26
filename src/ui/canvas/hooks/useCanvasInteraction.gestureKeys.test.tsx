@@ -1028,7 +1028,7 @@ describe('Cmd/Ctrl+Z over an unfinished draft', () => {
     move: 'drag', transform: 'drag', marquee: 'drag', lasso: 'drag', magneticLasso: 'drag', wand: 'click', quickSelect: 'drag', crop: 'drag',
     brush: 'drag', pencil: 'drag', eraser: 'drag', bucket: 'click', gradient: 'drag', clone: 'drag', heal: 'drag', historyBrush: 'drag',
     dodgeBurn: 'drag', sponge: 'drag', blurSharpen: 'drag', smudge: 'drag', liquify: 'drag', text: 'drag', pen: 'drag',
-    directSelect: 'drag', shape: 'drag', picker: 'drag', zoom: 'drag', hand: 'drag',
+    directSelect: 'drag', shape: 'drag', picker: 'drag', measure: 'drag', zoom: 'drag', hand: 'drag',
   };
   it('knows every tool in the registry', () => {
     expect(Object.keys(pressOf).sort()).toEqual(TOOL_DEFINITIONS.map(({ id }) => id).sort());

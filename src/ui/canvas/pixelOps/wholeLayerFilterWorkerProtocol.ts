@@ -68,6 +68,8 @@ export interface WholeLayerFilterRunRequest {
   readonly pixels: ArrayBuffer;
   /** Optional selection coverage; when present, the worker merges the filtered pixels into the original. */
   readonly coverage?: WholeLayerFilterWorkerCoverage;
+  /** Lock Transparent Pixels: preserve every pixel's alpha byte and leave alpha-0 pixels untouched. */
+  readonly preserveAlpha?: boolean;
 }
 
 export interface WholeLayerFilterMeasureNoiseRequest {
@@ -99,6 +101,8 @@ export interface WholeLayerFilterBandRequest {
   readonly pixels: ArrayBuffer;
   /** Optional selection coverage clipped to the trimmed output band (`0 <= y`, `y + h <= keepHeight`). */
   readonly coverage?: WholeLayerFilterWorkerCoverage;
+  /** Lock Transparent Pixels: preserve every pixel's alpha byte and leave alpha-0 pixels untouched. */
+  readonly preserveAlpha?: boolean;
 }
 
 export interface WholeLayerFilterResampleBandRequest {
@@ -129,6 +133,8 @@ export interface WholeLayerFilterResampleBandRequest {
   readonly originalPixels?: ArrayBuffer;
   /** Optional selection coverage clipped to this output band (`0 <= y`, `y + h <= dstRowCount`). */
   readonly coverage?: WholeLayerFilterWorkerCoverage;
+  /** Lock Transparent Pixels: preserve every pixel's alpha byte and leave alpha-0 pixels untouched. */
+  readonly preserveAlpha?: boolean;
 }
 
 export interface WholeLayerFilterWorkerSuccess {

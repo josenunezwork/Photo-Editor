@@ -4,6 +4,7 @@ import { passThroughGroupEligibility } from '@/engine/groupCompositing';
 import { layerDocumentBounds } from '@/lib/layer/layerTransform';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
+import { clippingBaseForLayer } from '@/model/LayerClipping';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { ROW_CHECKER_CLASS } from './LayerRowParts';
 import { useSmallPicture, type SmallPictureShelf } from './adjust/useSmallPhotoPictures';
@@ -27,7 +28,11 @@ export function layerHasBackdrop(document: Document, layer: Layer): boolean {
     const index = document.layers.indexOf(node);
     if (document.layers.some((candidate, at) => at < index && candidate.parentId === parentId && draws(candidate))) return true;
     node = parentId ? document.layers.find((candidate) => candidate.id === parentId) : undefined;
-    if (node && (node.clipToBelow || !passThroughGroupEligibility(node).eligible)) return false;
+    if (node && !passThroughGroupEligibility(node).eligible) return false;
+    if (node?.clipToBelow) {
+      const base = clippingBaseForLayer(document.layers, node.id);
+      return Boolean(base && draws(base));
+    }
   }
   return false;
 }

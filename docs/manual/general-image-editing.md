@@ -7,13 +7,29 @@ can cost money.
 
 If Ask can do what you want, you do not need this page. See [Ask](ask.md).
 
-Two things the engine does not do yet:
+One thing the engine does not do yet: **draw more picture around the photo.** Ask makes the photo larger by itself and
+fills the new space with the colors of its edge. See also
+[More room around the photo](transform-and-crop.md#more-room-around-the-photo).
 
-- **Put a product into a new scene,** such as a mug in a kitchen. It says so at once, before anything is sent or paid.
-- **Draw more picture around the photo.** Ask makes the photo larger by itself and fills the new space with the colors
-  of its edge. See also [More room around the photo](transform-and-crop.md#more-room-around-the-photo).
+## One picture by Google
 
-## Make a change
+With a key from Google there is a quick way for what is not in the photo yet: "take the spoon off the table", "put a
+sleeping cat on the sofa", "make her dress blue", "change the background to a beach", "place the mug in a kitchen scene".
+
+1. Say it in Ask. A card says what goes to Google: your whole photo and your words. Nothing has left your computer yet.
+2. If you marked a place, the card also says what your mark does. **Only this part** sends just the part around it.
+3. Press **Send with photo**. The picture is there in about 15 seconds and costs about 6 cents. Only what Google changed
+   is laid into your photo; the rest stays your photo, at its full size. A new scene changes all of it, and Ask says so.
+4. Press **Keep**, or say the next thing, such as "now the crumbs too". That keeps this picture first. **Undo** takes
+   back one at a time. Keep it before you open another photo: a picture that still waits is not saved.
+
+Until the bill is in, 56 cents are set aside for a picture. If nothing usable comes back, Ask says so and stops. It never
+sends again by itself.
+
+## The longer way, by a planner
+
+For several wishes at once, for your own logo or a second photo, or without a key from Google, an AI model plans the
+change step by step. **Let the planner work on it instead** on the card above leads here, too.
 
 1. Say what you want in Ask. If it needs the engine, Ask says so and shows a card. Nothing has left your computer yet.
 2. If you like, mark where the change should go with **Point** or **Brush**, and add pictures under **Reference
@@ -31,6 +47,10 @@ Two things the engine does not do yet:
 To correct a result, type what is wrong under **Direction for this request** and press **Send**. The engine also checks
 its own results and says so ("Ready to keep"), but it can be wrong: look closely at small print, edges and logos.
 
+A picture you paid for is shown even when a check is not sure about it. A sentence under the photo then says what to look
+at, such as **The new part may not line up with your photo. Look closely.** You decide: **Keep**, **Try Again** or
+**Refine…**. A version made on your computer, if there is one, stays beside it, and nothing more is sent until you ask.
+
 **Undo** and **Refine This Result** stand in Ask after you keep a result.
 
 ## What leaves your computer, and what it costs
@@ -38,7 +58,7 @@ its own results and says so ("Ready to keep"), but it can be wrong: look closely
 | Who | Gets | Costs |
 | --- | --- | --- |
 | The planner, an AI model that works out the steps | Your words, the size of the photo, names and places of things in it; pictures only if you sent them | Up to $1.50 for a request, unless you change it |
-| The image service, only when turned on | Your photo or parts of it, reference pictures you ticked, and an instruction based on your words | Up to $2.00 for a request, $0.50 when you marked an area |
+| The image service, only when turned on | Your photo or parts of it, reference pictures you ticked, and an instruction based on your words | Up to $2.00 for a request, about $0.50 when you marked an area. One picture by Google is about 6 cents |
 
 - The card names the companies before you send. **What leaves this device** has the whole list.
 - The amounts are limits, not prices. Most requests cost less, and your provider's bill counts.
@@ -123,6 +143,7 @@ npm run engine -- --save-settings --docker-socket "$HOME/.colima/gimpshop-image-
 | The engine is a different version from the page | Restart it, then open its new link |
 | **Send** is gray | A line above it says why, for example a limit that is lower than one picture costs |
 | A request failed | The reason is in the panel. **Try Again** uses the same photo and choices, and can cost again |
+| **The image service sent no usable picture** | It was empty, broken or of the wrong size, and it may still have cost money. You see the version made on your computer instead |
 | **Keep** is gray | A check failed or the photo changed in the meantime. Discard and ask again |
 
 Closing the browser tab forgets the connection. A result you did not keep is lost then, too.

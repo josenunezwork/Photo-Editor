@@ -47,8 +47,9 @@ const COPY = {
   shadow: 'Shadow on the ground',
   cancel: 'Cancel',
   add: 'Add',
+  tryAgain: 'Try Again',
   adding: 'Adding…',
-  failed: 'It could not be added. Try again.',
+  failed: 'The selected part could not be added.',
   added: 'Drag it into place, then Match Again in Adjust.',
 } as const;
 
@@ -75,6 +76,7 @@ function AddFromPhotoWindow({ onOpenChange, open }: AddFromPhotoDialogProps) {
   const [looking, setLooking] = useState<PressPoint | null>(null);
   const [chosen, setChosen] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [addFailed, setAddFailed] = useState(false);
   const [shadow, setShadow] = useState(true);
   const [away, setAway] = useState(false);
   const held = useRef<Held | null>(null), opening = useRef<AbortController | null>(null);
@@ -89,7 +91,7 @@ function AddFromPhotoWindow({ onOpenChange, open }: AddFromPhotoDialogProps) {
   }, []);
   useEffect(() => letGo, [letGo]);
   const close = () => { letGo(); onOpenChange(false); };
-  const back = () => { letGo(); setPhoto(null); setProblem(null); setLooking(null); };
+  const back = () => { letGo(); setPhoto(null); setProblem(null); setAddFailed(false); setLooking(null); };
 
   const paint = useCallback(() => {
     if (held.current && sheet.current && sheet.current.width > 0) drawPick(sheet.current, held.current.look, held.current.shape, window.devicePixelRatio);
@@ -123,6 +125,7 @@ function AddFromPhotoWindow({ onOpenChange, open }: AddFromPhotoDialogProps) {
     const closing = opening.current = new AbortController(), { signal } = closing;
     setBusy('opening');
     setProblem(null);
+    setAddFailed(false);
     setLooking(null);
     try {
       const other = await read(signal);
@@ -156,6 +159,7 @@ function AddFromPhotoWindow({ onOpenChange, open }: AddFromPhotoDialogProps) {
     const work = held.current, over = stage.current;
     if (!work || !over) return;
     setProblem(null);
+    setAddFailed(false);
     setLooking(point);
     const answer = await lookWithFinder(
       (options) => work.pick.click(point, less, options), () => { void look(point, less); }, work.closing.signal, over,
@@ -176,10 +180,11 @@ function AddFromPhotoWindow({ onOpenChange, open }: AddFromPhotoDialogProps) {
     const { closing: { signal }, photo: { cut: cutOut, name, origin }, pick } = work;
     setBusy('adding');
     setProblem(null);
+    setAddFailed(false);
     const added = await pick.chosen().then((mark) => mark && cutOut(mark)).then((cut) => cut !== null && addThing({ cut, name, origin, shadow }, signal)).catch(() => false);
     if (signal.aborted) return;
     setBusy(null);
-    if (!added) { setProblem(COPY.failed); return; }
+    if (!added) { setAddFailed(true); setProblem(COPY.failed); return; }
     useEditorStore.getState().setActiveTool('transform');
     showDocumentEditSuccess(actions?.showToast, COPY.added, before);
     close();
@@ -194,7 +199,7 @@ function AddFromPhotoWindow({ onOpenChange, open }: AddFromPhotoDialogProps) {
       footer={<>
         <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={close} type="button">{COPY.cancel}</button>
         <button className={DIALOG_SUBMIT_BUTTON_CLASS} data-add-from-photo-submit="" disabled={!photo || !chosen} ref={addButton} type="button" {...busyRefusal(busy !== null, () => { void add(); })}>
-          <SteadyLabel busy={busy === 'adding'} rest={COPY.add} working={COPY.adding} />
+          <SteadyLabel busy={busy === 'adding'} rest={addFailed ? COPY.tryAgain : COPY.add} working={COPY.adding} />
         </button>
       </>}
       icon={ImagePlus}

@@ -95,10 +95,13 @@ describe('why Revert to Saved is unavailable', () => {
     open(null); edit();
     expect(readRevertToSavedRefusal()).toBe(REVERT_COPY.nothingSaved);
     open();
-    expect(readRevertToSavedRefusal()).toBe(REVERT_COPY.nothingChanged);
+    expect(readRevertToSavedRefusal()).toBe(REVERT_COPY.nothingChangedSinceOpen);
     edit();
     expect(readRevertToSavedRefusal()).toBeNull();
     store().undo();
+    expect(readRevertToSavedRefusal()).toBe(REVERT_COPY.nothingChangedSinceOpen);
+    const savedDoc = open();
+    recordSavedRevertFile(savedDoc.id, { kind: 'project', file: photo() });
     expect(readRevertToSavedRefusal()).toBe(REVERT_COPY.nothingChanged);
   });
 
@@ -135,7 +138,7 @@ describe('reverting', () => {
     expect([...pixels.get(store().activeLayerId!)!]).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     expect(store().history.undoStack).toHaveLength(history.undoStack.length + 1);
     expect(store().dirty).toBe(false);
-    expect(readRevertToSavedRefusal()).toBe(REVERT_COPY.nothingChanged);
+    expect(readRevertToSavedRefusal()).toBe(REVERT_COPY.nothingChangedSinceOpen);
     expect(showToast).toHaveBeenCalledWith(REVERT_COPY.done, 'success', expect.objectContaining({ label: 'Undo' }), undefined, expect.anything());
 
     store().undo();

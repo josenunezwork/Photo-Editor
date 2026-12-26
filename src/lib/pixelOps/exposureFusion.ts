@@ -88,5 +88,5 @@ export function exposureFusionWeights(image: RgbaImage): Float32Array {
  */
 export function fuseExposures(images: readonly RgbaImage[]): RgbaImage {
   assertMergeInputs(images);
-  return blendImagesByWeightMaps(images, images.map((image) => exposureFusionWeights(image)));
+  return blendImagesByWeightMaps(images, (i) => exposureFusionWeights(images[i]!));
 }

@@ -12,6 +12,8 @@ export const ASK_COMPOSER_COPY = Object.freeze({
   placeholderKeepable: 'Change this draft, or press ↵ to keep it',
   /** With a draft on the photo that Enter cannot keep (Keep is busy, Before is showing, or no Keep is offered). */
   placeholderDraft: 'Change this draft',
+  /** With one picture on the photo that waits for Keep. */
+  placeholderPicture: 'Describe the next change',
   /** A project request with no photo open covers every photo in scope; the box says how many. */
   placeholderSet: (count: number) => count === 1 ? 'Describe a change for this photo' : `Describe a change for all ${countNoun(count, 'photo')}`,
   /** Ask's photo review is up: a change goes to the photos it lists. */

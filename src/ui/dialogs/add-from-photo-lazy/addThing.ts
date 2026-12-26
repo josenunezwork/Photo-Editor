@@ -12,7 +12,7 @@ import { createId, createRasterLayer, findLayerById, type Layer } from '@/model/
 import { createLutAsset } from '@/model/LutAsset';
 import { useEditorStore } from '@/state/editorStore';
 import { insertionIndexAboveActive, parentForNewLayer } from '@/state/layerStateHelpers';
-import { shadowOfThing, type PlaceFit } from '@/state/slices/addFromAnotherPhoto';
+import { hasVisibleCutPixels, shadowOfThing, type PlaceFit } from '@/state/slices/addFromAnotherPhoto';
 
 import { grainLacking, lightCube, lightOfPlace, partOf, softnessOf, spotsIn, type Picture, type Rect } from './fitToPlace';
 import type { CutThing } from './otherPhoto.worker';
@@ -133,6 +133,7 @@ export interface ThingToAdd {
 
 /** Puts a thing into the open photo and fits it to where it stands. False when nothing was changed. */
 export async function addThing({ cut, name, origin, shadow }: ThingToAdd, signal: AbortSignal): Promise<boolean> {
+  if (!hasVisibleCutPixels(cut)) return false;
   const open = await openPhoto();
   if (!open) return false;
   const { canvasSize, document, port, renderer, viewport } = open;

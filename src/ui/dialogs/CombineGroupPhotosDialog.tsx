@@ -81,6 +81,7 @@ function CombineGroupBody({
 }) {
   const actions = useCanvasActions();
   const formId = useId();
+  const pickSubmitRef = useRef<HTMLButtonElement>(null);
   const [phase, setPhase] = useState<Phase>({ kind: 'pick', notice: null });
   const [buildingProgress, setBuildingProgress] = useState<CombineProgress | null>(null);
   const [editNotice, setEditNotice] = useState<string | null>(null);

@@ -34,7 +34,6 @@ export const MOVING_PICTURE_COPY = {
     gif: 'GIF',
   } as Readonly<Record<MovingPictureFormat, string>>,
   mp4Unavailable: 'Only GIF is available in this browser.',
-  largeGifNote: 'Large GIF file. MP4 is smaller and sharper.',
   gifNoAiNote: 'GIF has no place for the AI note.',
   preparing: 'Preparing preview…',
   previewLabel: 'Moving picture preview',

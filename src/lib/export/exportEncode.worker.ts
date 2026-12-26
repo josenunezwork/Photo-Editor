@@ -3,6 +3,7 @@ import { encodeExportSample } from './previewEstimate';
 import { exportResamplePlan, resampleExportPixels } from './exportResample';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
+import { readBrowserRaster } from './browserRaster';
 import { EXPORT_DELIVERY_COPY } from './exportDeliveryCopy';
 import { encodeDeepPixelsToBlob, encodePixelsToBlob, setWebpEncoder } from './exportEncoders';
 import type { EncoderRequest, EncoderResponse } from './encoderWorker';
@@ -12,15 +13,8 @@ import { isRecord } from '@/lib/guards';
 /** PNG decodes without a canvas, so straight alpha is not premultiplied; other formats go through an unconverted bitmap. */
 async function decodeBlobPixels(blob: Blob): Promise<PixelBuffer> {
   if (blob.type === 'image/png') return decodePngPixels(new Uint8Array(await blob.arrayBuffer()));
-  const bitmap = await createImageBitmap(blob, { colorSpaceConversion: 'none' });
-  try {
-    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('Image preview is unavailable in this browser.');
-    context.drawImage(bitmap, 0, 0);
-    const image = context.getImageData(0, 0, bitmap.width, bitmap.height);
-    return { width: image.width, height: image.height, data: new Uint8Array(image.data.buffer) };
-  } finally { bitmap.close(); }
+  const image = await readBrowserRaster(blob);
+  return { width: image.width, height: image.height, data: new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.byteLength) };
 }
 
 /** Set once the lazy glue fails to load; later requests in this worker session skip the import and use the standard encoder. */

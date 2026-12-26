@@ -2673,6 +2673,20 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         dpr: job.dpr,
         signal: job.signal,
         peekPhotoStatistics: () => session.peekPhotoStatistics?.() ?? null,
+        getPhotoStatistics: async signal => {
+          if (disposed || recovering || publishing || signal.aborted) return null;
+          const sample = await photoStatistics.get(signal);
+          return sample ? sample.source.document.selection ? sample.selected : lookStatistics(sample) : null;
+        },
+        captureShadowBackdropSample: async signal => {
+          if (disposed || recovering || publishing || signal.aborted) return null;
+          const base = initial.document.layers[0];
+          if (!base || initial.document.layers.length !== 1) return null;
+          const raster = { ...initial.document, selection: null, layers: [{ ...base, effects: [] }] };
+          return typeof initial.renderer.captureCompositeSampleAsync === 'function'
+            ? initial.renderer.captureCompositeSampleAsync(raster, 896, signal)
+            : initial.renderer.captureCompositeSample(raster, 896);
+        },
         peekSubjectCutout: () => peekCutout(),
         prepareSubjectCutout: async signal => {
           if (disposed || recovering || publishing || signal.aborted || provider.controls.getView().route !== 'local') {
@@ -2686,6 +2700,13 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           return (await loadSubjectBackground()).prepareWorking(signal);
         },
         getSubjectStatus: () => subjectBackground?.getStatus() ?? null,
+        isSubjectAmbiguous: () => Boolean(subjectBackground?.subjectNeedsPick() || subjectBackground?.getRefusalReason() === 'more-than-one-product'),
+        canReplaceBackground: async signal => {
+          if (disposed || recovering || publishing || signal.aborted || provider.controls.getView().route !== 'local') {
+            return false;
+          }
+          return (await loadSubjectBackground()).canReplaceBackgroundDraft(signal);
+        },
         isCurrent: () => {
           const now = read();
           return !disposed && !recovering && !publishing && !!now && sameEnvironment(now, initial)

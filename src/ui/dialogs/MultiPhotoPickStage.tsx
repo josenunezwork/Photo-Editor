@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent, type RefObject } from 'react';
 import { Check, ImagePlus, X } from 'lucide-react';
 
-import { findDialogPrimaryAction } from '@/ui/primitives/dialogChoiceEnter';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
@@ -92,10 +91,8 @@ export function MultiPhotoPickStage({
   readonly shape: keyof typeof SHAPE_CLASS;
   readonly submitRef?: RefObject<HTMLButtonElement>;
 }) {
-  const rootRef = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const pendingFocusRef = useRef(false);
-  const prevCountRef = useRef(photos.length);
   const [dragging, setDragging] = useState(false);
   const { grid, picture } = SHAPE_CLASS[shape];
 
@@ -108,52 +105,19 @@ export function MultiPhotoPickStage({
     onAddFiles(files);
   };
 
-  // Move focus to the ready primary action after picking files, and recover focus if an unmounted button dropped it.
+  // After photos came from disk, Enter should go on: the main button takes the focus. A pressed button that went away
+  // with its photo gives the focus back to choosing.
   useEffect(() => {
-    const prevCount = prevCountRef.current;
-    prevCountRef.current = photos.length;
     const fromFiles = pendingFocusRef.current;
     pendingFocusRef.current = false;
-    const dialog = rootRef.current?.closest('[role="dialog"]') ?? null;
     const active = document.activeElement;
-    const focusLost = !active || active === document.body || (dialog !== null && !dialog.contains(active));
-    if (!fromFiles && !focusLost) return undefined;
-    if (photos.length === prevCount && !focusLost) return undefined;
-    const frame = window.requestAnimationFrame(() => {
-      if (photos.length >= minPhotos && submitRef?.current && !submitRef.current.disabled) {
-        submitRef.current.focus();
-      } else if (photos.length > 0 && photos.length < minPhotos && (prevCount === 0 || focusLost)) {
-        chooseRef.current?.focus();
-      } else if (focusLost) {
-        chooseRef.current?.focus();
-      }
-    });
-    return () => { window.cancelAnimationFrame(frame); };
+    if (!fromFiles && active && active !== document.body) return;
+    if (photos.length >= minPhotos && submitRef?.current) submitRef.current.focus();
+    else chooseRef.current?.focus();
   }, [chooseRef, minPhotos, photos.length, submitRef]);
 
-  // Allow unmodified Enter to advance from non-button focus inside the pick dialog once enough photos are chosen.
-  useEffect(() => {
-    if (photos.length < minPhotos) return undefined;
-    const dialog = rootRef.current?.closest('[role="dialog"]');
-    if (!dialog) return undefined;
-    const onKeyDown = (event: Event) => {
-      if (!(event instanceof KeyboardEvent)) return;
-      if (event.key !== 'Enter' || event.defaultPrevented || event.repeat || event.isComposing
-        || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      if (!(event.target instanceof Element)) return;
-      if (event.target.closest('[role="dialog"], [role="alertdialog"]') !== dialog) return;
-      if (event.target.closest('button, [role="button"], a[href], input, textarea, select, [contenteditable]')) return;
-      const action = findDialogPrimaryAction(dialog);
-      if (!action) return;
-      event.preventDefault();
-      action.click();
-    };
-    dialog.addEventListener('keydown', onKeyDown);
-    return () => { dialog.removeEventListener('keydown', onKeyDown); };
-  }, [minPhotos, photos.length]);
-
   return (
-    <div className="space-y-4" ref={rootRef}>
+    <div className="space-y-4">
       <p className="text-[13px] leading-5 text-secondary">{copy.pickIntro}</p>
 
       {notice ? (

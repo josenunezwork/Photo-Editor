@@ -62,6 +62,10 @@ letters, not by the frame around them. Hold ⌘ while dragging to stop that for 
 
 **View ▸ Pixel Grid** draws a line around every pixel once you are at 800% or closer.
 
+## Measure
+
+Pick **Measure** (⇧I, in the Color Picker's slot) and drag along an edge to read its length and angle, type one real length ("60 cm", "24 1/2 in"), straighten by the line, or click **Add as Size** to place live size lines styled together.
+
 ## Notes on the photo
 
 **View ▸ Add Annotation**, then click the place and type. A pin stays there; click it to read or change the note, drag it to

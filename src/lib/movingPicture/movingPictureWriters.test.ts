@@ -377,4 +377,200 @@ describe('gifWriter', () => {
     }
     expect(totalAbsErr / count).toBeLessThan(2.5);
   });
+
+  it('keeps static regions bit-identical across frames, honors variable delays, and emits mid-stream byte estimates', () => {
+    const width = 96;
+    const height = 64;
+    const base = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const p = (y * width + x) * 4;
+        base[p] = 110 + ((x * 90) >> 7);
+        base[p + 1] = 140 + ((y * 70) >> 6);
+        base[p + 2] = 185 + ((y * 45) >> 6);
+        base[p + 3] = 255;
+      }
+    }
+
+    const delays = [12, 8, 8, 8, 8, 8, 8, 16, 12, 12];
+    const estimates: number[] = [];
+    const buf = new Uint8ClampedArray(base.length);
+    const bytes = writeGifStream({
+      width,
+      height,
+      frameCount: delays.length,
+      delayCs: 10,
+      frameDelaysCs: delays,
+      onEstimateBytes: (est) => estimates.push(est),
+      renderFrame: (index) => {
+        buf.set(base);
+        // Change only a small moving box in the right half; the left half never changes.
+        const boxX = 56 + (index % 4) * 4;
+        for (let y = 16; y < 44; y += 1) {
+          for (let x = boxX; x < boxX + 16; x += 1) {
+            const p = (y * width + x) * 4;
+            buf[p] = 225;
+            buf[p + 1] = 90;
+            buf[p + 2] = 75;
+          }
+        }
+        return buf;
+      },
+    });
+
+    const decoded = decodeGif(bytes);
+    expect(decoded.frames).toHaveLength(delays.length);
+    expect(decoded.frames.map((f) => f.delayCs)).toEqual(delays);
+    expect(estimates.length).toBeGreaterThanOrEqual(1);
+    expect(estimates[0]!).toBeGreaterThan(0);
+
+    // Every pixel in the untouched left half must stay 100% identical across all frames (zero flicker).
+    const first = decoded.frames[0]!.rgba;
+    for (let f = 1; f < decoded.frames.length; f += 1) {
+      const curr = decoded.frames[f]!.rgba;
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < 48; x += 1) {
+          const p = (y * width + x) * 4;
+          expect(curr[p]).toBe(first[p]);
+          expect(curr[p + 1]).toBe(first[p + 1]);
+          expect(curr[p + 2]).toBe(first[p + 2]);
+        }
+      }
+    }
+  });
+
+  it('preserves subtle Before-to-After tonal edits across textured regions without stale-pixel locking', () => {
+    const width = 96;
+    const height = 64;
+    const before = new Uint8ClampedArray(width * height * 4);
+    const mid = new Uint8ClampedArray(width * height * 4);
+    const after = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const p = (y * width + x) * 4;
+        // Portrait-like tonal manifold with high-frequency texture so high-contrast LZW paths run.
+        const texture = ((x * 17 + y * 31) % 29) - 14;
+        const base = 75 + ((x + y) >> 1) + texture;
+        const r = Math.max(20, Math.min(230, base + 22));
+        const g = Math.max(20, Math.min(230, base + 6));
+        const b = Math.max(20, Math.min(230, base - 8));
+        before[p] = r;
+        before[p + 1] = g;
+        before[p + 2] = b;
+        before[p + 3] = 255;
+        mid[p] = r + 5;
+        mid[p + 1] = g + 2;
+        mid[p + 2] = b - 2;
+        mid[p + 3] = 255;
+        after[p] = r + 10;
+        after[p + 1] = g + 5;
+        after[p + 2] = b - 5;
+        after[p + 3] = 255;
+      }
+    }
+
+    const frames = [before, mid, after, after];
+    const decoded = decodeGif(writeGifStream({
+      width,
+      height,
+      frameCount: frames.length,
+      delayCs: 10,
+      renderFrame: (index) => frames[index]!,
+    }));
+
+    const f0 = decoded.frames[0]!.rgba;
+    const fHold = decoded.frames[3]!.rgba;
+    let unchanged = 0;
+    let sumDR = 0;
+    let sumDG = 0;
+    let sumDB = 0;
+    const n = width * height;
+    for (let p = 0; p < n; p += 1) {
+      const at = p * 4;
+      if (fHold[at] === f0[at] && fHold[at + 1] === f0[at + 1] && fHold[at + 2] === f0[at + 2]) unchanged += 1;
+      sumDR += fHold[at]! - f0[at]!;
+      sumDG += fHold[at + 1]! - f0[at + 1]!;
+      sumDB += fHold[at + 2]! - f0[at + 2]!;
+    }
+    expect(unchanged / n).toBeLessThan(0.12);
+    expect(sumDR / n).toBeGreaterThan(8.5);
+    expect(sumDG / n).toBeGreaterThan(4.0);
+    expect(sumDB / n).toBeLessThan(-4.0);
+  });
+
+  it('prevents isolated wrong-hue specks on smooth skin and dark hair beside contrasting hues', () => {
+    const width = 96;
+    const height = 64;
+    // Simulates a portrait frame with dark hair next to light pinkish skin, plus a warm golden
+    // backdrop at matching luminance so RGB-only distance would plant yellow specks on skin and
+    // red specks in dark hair.
+    const renderPortrait = (shiftX: number): Uint8ClampedArray => {
+      const rgba = new Uint8ClampedArray(width * height * 4);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const p = (y * width + x) * 4;
+          const sx = x + shiftX;
+          if (sx < 28) {
+            // Warm golden-yellow backdrop matching skin luminance
+            rgba[p] = 228 + (y & 3);
+            rgba[p + 1] = 192 + (y & 3);
+            rgba[p + 2] = 128 + ((x + y) & 3);
+          } else if (sx < 54) {
+            // Dark brown-black hair with slight reddish strands
+            const warmStrand = ((x * 7 + y * 5) % 19) === 0;
+            rgba[p] = warmStrand ? 68 : 26 + ((x + y) & 3);
+            rgba[p + 1] = warmStrand ? 30 : 21 + (y & 3);
+            rgba[p + 2] = warmStrand ? 20 : 18 + (x & 3);
+          } else {
+            // Smooth light pinkish forehead skin
+            rgba[p] = 226 + Math.round(((x - 54) / 42) * 8);
+            rgba[p + 1] = 188 + Math.round(((x - 54) / 42) * 7);
+            rgba[p + 2] = 178 + Math.round(((x - 54) / 42) * 7);
+          }
+          rgba[p + 3] = 255;
+        }
+      }
+      return rgba;
+    };
+
+    const frames = [0, 1, 2, 3].map(renderPortrait);
+    const decoded = decodeGif(writeGifStream({
+      width,
+      height,
+      frameCount: frames.length,
+      delayCs: 10,
+      renderFrame: (index) => frames[index]!,
+    }));
+
+    const chroma = (r: number, g: number, b: number): [number, number] => [
+      -0.168736 * r - 0.331264 * g + 0.5 * b,
+      0.5 * r - 0.418688 * g - 0.081312 * b,
+    ];
+
+    let wrongHueSpecks = 0;
+    for (let f = 0; f < frames.length; f += 1) {
+      const src = frames[f]!;
+      const dec = decoded.frames[f]!.rgba;
+      for (let y = 1; y < height - 1; y += 1) {
+        for (let x = 1; x < width - 1; x += 1) {
+          let minR = 255; let maxR = 0; let minG = 255; let maxG = 0; let minB = 255; let maxB = 0;
+          for (let dy = -1; dy <= 1; dy += 1) {
+            for (let dx = -1; dx <= 1; dx += 1) {
+              const q = ((y + dy) * width + (x + dx)) * 4;
+              const r = src[q]!; const g = src[q + 1]!; const b = src[q + 2]!;
+              if (r < minR) minR = r; if (r > maxR) maxR = r;
+              if (g < minG) minG = g; if (g > maxG) maxG = g;
+              if (b < minB) minB = b; if (b > maxB) maxB = b;
+            }
+          }
+          if (maxR - minR > 16 || maxG - minG > 16 || maxB - minB > 16) continue;
+          const p = (y * width + x) * 4;
+          const [scb, scr] = chroma(src[p]!, src[p + 1]!, src[p + 2]!);
+          const [dcb, dcr] = chroma(dec[p]!, dec[p + 1]!, dec[p + 2]!);
+          if (Math.hypot(dcb - scb, dcr - scr) > 14) wrongHueSpecks += 1;
+        }
+      }
+    }
+    expect(wrongHueSpecks).toBe(0);
+  });
 });
