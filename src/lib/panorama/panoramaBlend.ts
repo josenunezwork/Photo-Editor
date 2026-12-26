@@ -11,8 +11,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { linearToSrgb, srgbToLinear } from '@/lib/color/color';
+import { solveLinearSystem } from '@/lib/linearSystem';
 
-import { solveLinearSystem } from './linearSystem';
 import {
   panoramaPointToSource,
   sourcePointToPanorama,
@@ -104,7 +104,7 @@ export interface RenderRegionSpec {
 
 // ── sRGB <-> Linear LUTs + Precomputed Catmull-Rom Cubic LUT ─────────────────
 
-export const SRGB_TO_LINEAR = new Float32Array(256);
+const SRGB_TO_LINEAR = new Float32Array(256);
 for (let i = 0; i < 256; i += 1) {
   SRGB_TO_LINEAR[i] = srgbToLinear(i / 255);
 }
@@ -115,7 +115,7 @@ for (let i = 0; i <= LINEAR_LUT_SIZE; i += 1) {
   LINEAR_TO_SRGB8[i] = Math.max(0, Math.min(255, Math.round(linearToSrgb(i / LINEAR_LUT_SIZE) * 255)));
 }
 
-export function linearToSrgbByte(v: number): number {
+function linearToSrgbByte(v: number): number {
   if (v <= 0) return 0;
   if (v >= 1) return 255;
   return LINEAR_TO_SRGB8[Math.round(v * LINEAR_LUT_SIZE)]!;

@@ -187,8 +187,6 @@ async function analyze(requestId: number, inputs: readonly PanoramaPhotoInput[],
       matchGrays.push(rgbaToLuminance(znccRgba, znccSize.w, znccSize.h));
 
       shotDims.push({
-        index: shots.length,
-        name: input.name,
         fullWidth: fullW,
         fullHeight: fullH,
         workWidth: featSize.w,

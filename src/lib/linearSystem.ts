@@ -1,7 +1,4 @@
-/**
- * Shared dense Gaussian elimination with partial pivoting (`A * x = b`) for small panorama systems
- * (normalized DLT homographies, LM normal equations, bundle adjustment, and exposure gain systems).
- */
+/** Solves `A * x = b` for a small `n x n` matrix by Gaussian elimination with partial pivoting; null when it has no one answer. */
 export function solveLinearSystem(A: Float64Array, b: Float64Array, n: number): Float64Array | null {
   const M = new Float64Array(n * (n + 1));
   for (let r = 0; r < n; r += 1) {

@@ -82,9 +82,7 @@ function joinPhotos(photos: readonly Uint8Array[], w: number, h: number, maxFeat
     const j = i + 1 + offset;
     return matchFeaturePair(i, j, features[i]!, features[j]!, grays[i]!, grays[j]!);
   }));
-  const dims = photos.map((_, index) => ({
-    index, name: `${index.toString()}.jpg`, fullWidth: w, fullHeight: h, workWidth: w, workHeight: h, exifFocalFullPx: null,
-  }));
+  const dims = photos.map(() => ({ fullWidth: w, fullHeight: h, workWidth: w, workHeight: h, exifFocalFullPx: null }));
   const solved = solvePanoramaGeometry(dims, features, pairs);
   if (!solved.ok) throw new Error(solved.message);
   const geometry: SolvedPanoramaGeometry = solved;

@@ -70,7 +70,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'group photo', 'group shot', 'blinking', 'blinked', 'closed eyes', 'open eyes', 'eyes closed', 'swap face', 'face swap', 'best take', 'everyone smiling', 'everyone looks good', 'merge group', 'combine group']],
   [['File > Join into a Panorama'], [
     'panorama', 'panoramic', 'panorama maker', 'stitch', 'stitch photos', 'stitch pictures', 'stitch images', 'photo stitch',
-    'join panorama', 'wide photo', 'wide picture', 'wide view', 'photomerge', 'merge panorama', 'join side by side']],
+    'join panorama', 'wide photo', 'wide picture', 'wide view', 'photomerge', 'merge panorama']],
   [['File > Export for Web'], [
     'save photo as jpg', 'save photo as jpeg', 'save photo as png', 'save image as jpg', 'save image as png', 'save to computer', 'save to my computer', 'send', 'email', 'post online', 'save for web']],
   [['File > Print'], [

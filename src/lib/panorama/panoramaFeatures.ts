@@ -5,8 +5,7 @@
  */
 
 import { applyHomography, invertHomography, type Homography } from '@/lib/homography';
-
-import { solveLinearSystem } from './linearSystem';
+import { solveLinearSystem } from '@/lib/linearSystem';
 
 export interface GrayFloatImage {
   readonly data: Float32Array;
@@ -18,12 +17,6 @@ export interface PanoramaKeypoint {
   /** Position in the image's working-resolution coordinates. */
   readonly x: number;
   readonly y: number;
-  /** Pyramid scale factor relative to working resolution (1, 2, 4...). */
-  readonly scale: number;
-  /** Dominant gradient orientation in radians `[-pi, pi]`. */
-  readonly angle: number;
-  /** Corner strength score. */
-  readonly strength: number;
   /** 64-element zero-mean, unit-variance, contrast-clamped patch descriptor. */
   readonly desc: Float32Array;
 }
@@ -52,15 +45,7 @@ export interface PairwiseMatchResult {
   readonly hIJ: Homography | null;
   /** Inlier correspondences `(x1, y1)` in `i` <-> `(x2, y2)` in `j`. */
   readonly inliers: readonly PointMatch[];
-  /** Total tentative descriptor matches before RANSAC. */
-  readonly tentativeCount: number;
-  /** Overlap area fraction relative to `min(area_i, area_j)`. */
-  readonly overlapFraction: number;
-  /** Median symmetric reprojection error in working pixels. */
-  readonly medianErrorPx: number;
-  /** Photometric ZNCC on the warped overlap (guards against false repetitive-pattern matches). */
-  readonly overlapZncc: number;
-  /** Diagnostic hint when `matched` is false. */
+  /** Why `matched` is false: decides what the person is told when nothing can be joined. */
   readonly rejectReason: 'none' | 'too-little-overlap' | 'parallax' | 'unrelated';
 }
 
@@ -79,7 +64,7 @@ export function rgbaToLuminance(rgba: Uint8Array | Uint8ClampedArray, width: num
 }
 
 /** Separable 5-tap `[1, 4, 6, 4, 1]/16` Gaussian blur. */
-export function blur5(img: GrayFloatImage): GrayFloatImage {
+function blur5(img: GrayFloatImage): GrayFloatImage {
   const { data: src, width: w, height: h } = img;
   const tmp = new Float32Array(w * h);
   const dst = new Float32Array(w * h);
@@ -400,14 +385,7 @@ export function extractPanoramaFeatures(
       const invNorm = 1 / Math.sqrt(normSq + 1e-12);
       for (let k = 0; k < DESC_LEN; k += 1) desc[k] = desc[k]! * invNorm;
 
-      allKeypoints.push({
-        x: pt.x * octScale,
-        y: pt.y * octScale,
-        scale: octScale,
-        angle,
-        strength: pt.s,
-        desc,
-      });
+      allKeypoints.push({ x: pt.x * octScale, y: pt.y * octScale, desc });
     }
   }
 
@@ -625,7 +603,7 @@ function measureOverlapAndZncc(
   featWidthJ: number,
   featHeightJ: number,
   hIJ: Homography,
-): { readonly overlapFraction: number; readonly zncc: number; readonly sampleCount: number } {
+): { readonly overlapFraction: number; readonly zncc: number } {
   const { data: dI, width: wI, height: hI } = grayI;
   const { data: dJ, width: wJ, height: hJ } = grayJ;
   const sxI = featWidthI / wI;
@@ -695,7 +673,7 @@ function measureOverlapAndZncc(
     const vJ = sumJJ / inside - mJ * mJ;
     if (vI > 1e-5 && vJ > 1e-5) zncc = (sumIJ / inside - mI * mJ) / Math.sqrt(vI * vJ);
   }
-  return { overlapFraction, zncc, sampleCount: inside };
+  return { overlapFraction, zncc };
 }
 
 /** Cosine similarity between two coarse image histograms (for honest failure reporting). */
@@ -733,10 +711,6 @@ export function matchFeaturePair(
     matched: false,
     hIJ: null,
     inliers: [],
-    tentativeCount: 0,
-    overlapFraction: 0,
-    medianErrorPx: Infinity,
-    overlapZncc: 0,
     rejectReason: 'unrelated',
   };
   if (kpsI.length < 8 || kpsJ.length < 8) return empty;
@@ -801,9 +775,7 @@ export function matchFeaturePair(
   tentativeRanked.sort((a, b) => a.ratioSq - b.ratioSq);
   if (tentativeRanked.length > 260) tentativeRanked.length = 260;
   const tentative: PointMatch[] = tentativeRanked;
-  if (tentative.length < 8) {
-    return { ...empty, tentativeCount: tentative.length, rejectReason: 'unrelated' };
-  }
+  if (tentative.length < 8) return empty;
 
   // PROSAC + RANSAC with adaptive stopping + symmetric transfer error threshold.
   const nT = tentative.length;
@@ -885,11 +857,7 @@ export function matchFeaturePair(
   }
 
   if (!bestH || bestInlierIdx.length < 8) {
-    return {
-      ...empty,
-      tentativeCount: nT,
-      rejectReason: strictMatches.length >= 16 ? 'parallax' : 'unrelated',
-    };
+    return { ...empty, rejectReason: strictMatches.length >= 16 ? 'parallax' : 'unrelated' };
   }
 
   // Refit DLT on all inliers, then run nonlinear LM refinement and re-collect tight inliers.
@@ -897,7 +865,7 @@ export function matchFeaturePair(
   const initialInliers = bestInlierIdx.map((idx) => tentative[idx]!);
   refinedH = refineHomographyLm(refinedH, initialInliers);
   if (!isSaneHomography(refinedH, featI.width, featI.height, featJ.width, featJ.height)) {
-    return { ...empty, tentativeCount: nT, rejectReason: 'parallax' };
+    return { ...empty, rejectReason: 'parallax' };
   }
 
   const refInv = invertHomography(refinedH);
@@ -941,21 +909,8 @@ export function matchFeaturePair(
   const nIn = finalInliers.length;
   const probMin = Math.max(9, 5.5 + 0.18 * overlapTentative);
 
-  // Check overlap minimum (20% required by user spec; allow down to 12% safely for slightly tight framing).
-  if (overlapFraction < 0.12) {
-    return {
-      i: idxI,
-      j: idxJ,
-      matched: false,
-      hIJ: refinedH,
-      inliers: finalInliers,
-      tentativeCount: nT,
-      overlapFraction,
-      medianErrorPx,
-      overlapZncc: zncc,
-      rejectReason: nIn >= 8 && zncc > 0.25 ? 'too-little-overlap' : 'unrelated',
-    };
-  }
+  // A person is told to overlap by a fifth; an eighth still joins well.
+  if (overlapFraction < 0.12) return { ...empty, rejectReason: nIn >= 8 && zncc > 0.25 ? 'too-little-overlap' : 'unrelated' };
 
   // Reject strong parallax or bogus matches (low photometric correlation + weak inlier consistency).
   const geomValid = nIn >= probMin && medianErrorPx <= threshPx * 0.85;
@@ -975,10 +930,6 @@ export function matchFeaturePair(
     matched,
     hIJ: refinedH,
     inliers: finalInliers,
-    tentativeCount: nT,
-    overlapFraction,
-    medianErrorPx,
-    overlapZncc: zncc,
     rejectReason,
   };
 }

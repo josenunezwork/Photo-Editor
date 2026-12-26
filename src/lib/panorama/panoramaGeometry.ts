@@ -9,8 +9,8 @@
  */
 
 import { applyHomography, invertHomography, type Homography } from '@/lib/homography';
+import { solveLinearSystem } from '@/lib/linearSystem';
 
-import { solveLinearSystem } from './linearSystem';
 import {
   fitHomographyDlt,
   histogramSimilarity,
@@ -26,8 +26,6 @@ export type PanoramaProjection = 'cylindrical' | 'planar';
 export type Mat3 = readonly [number, number, number, number, number, number, number, number, number];
 
 export interface ShotDimensions {
-  readonly index: number;
-  readonly name: string;
   readonly fullWidth: number;
   readonly fullHeight: number;
   readonly workWidth: number;
@@ -64,23 +62,22 @@ export interface SolvedPanoramaGeometry {
   readonly cameras: readonly CameraModel[];
   /** Focal length / cylinder radius in full-res output pixels (1 output px ~= 1 source px near center). */
   readonly outputFocalFullPx: number;
-  /** Estimated horizontal field of view in degrees. */
-  readonly horizontalFovDeg: number;
-  /** Estimated radial distortion coefficient `k1`. */
-  readonly k1: number;
-  /** Whether EXIF focal length was present on at least one matched photo. */
-  readonly usedExifFocal: boolean;
-  /** Final bundle-adjustment RMS reprojection error in working pixels. */
-  readonly bundleRmsWorkPx: number;
-  /** Pairwise matches restricted to the matched component (reused by exposure/gain compensation). */
-  readonly activePairs: readonly PairwiseMatchResult[];
 }
 
+/** Why the photos cannot be joined, in one sentence for the person. */
 export interface FailedPanoramaGeometry {
   readonly ok: false;
-  readonly reason: 'too-little-overlap' | 'not-same-place';
   readonly message: string;
 }
+
+const TOO_LITTLE_OVERLAP: FailedPanoramaGeometry = {
+  ok: false,
+  message: 'These photos do not overlap enough to join. Overlap each photo by at least a fifth.',
+};
+const NOT_ONE_PLACE: FailedPanoramaGeometry = {
+  ok: false,
+  message: 'These photos do not look like they were taken from the same place.',
+};
 
 export type PanoramaGeometryOutcome = SolvedPanoramaGeometry | FailedPanoramaGeometry;
 
@@ -98,11 +95,11 @@ export interface PanoramaCanvasBounds {
   readonly cropH: number;
 }
 
-export const IDENTITY_MAT3: Mat3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+const IDENTITY_MAT3: Mat3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 
 // ── 3x3 Matrix & SO(3) helpers ───────────────────────────────────────────────
 
-export function mat3Mul(A: Mat3, B: Mat3): Mat3 {
+function mat3Mul(A: Mat3, B: Mat3): Mat3 {
   return [
     A[0] * B[0] + A[1] * B[3] + A[2] * B[6], A[0] * B[1] + A[1] * B[4] + A[2] * B[7], A[0] * B[2] + A[1] * B[5] + A[2] * B[8],
     A[3] * B[0] + A[4] * B[3] + A[5] * B[6], A[3] * B[1] + A[4] * B[4] + A[5] * B[7], A[3] * B[2] + A[4] * B[5] + A[5] * B[8],
@@ -110,7 +107,7 @@ export function mat3Mul(A: Mat3, B: Mat3): Mat3 {
   ];
 }
 
-export function mat3Transpose(A: Mat3): Mat3 {
+function mat3Transpose(A: Mat3): Mat3 {
   return [A[0], A[3], A[6], A[1], A[4], A[7], A[2], A[5], A[8]];
 }
 
@@ -268,7 +265,7 @@ function undistortCentered(u: number, v: number, halfDiag: number, k1: number): 
 }
 
 /** Applies radial distortion `r_src = r_u * (1 + k1 * r_u^2)` in centered pixels. */
-export function distortCentered(uu: number, vu: number, halfDiag: number, k1: number): { readonly x: number; readonly y: number } {
+function distortCentered(uu: number, vu: number, halfDiag: number, k1: number): { readonly x: number; readonly y: number } {
   if (Math.abs(k1) < 1e-7) return { x: uu, y: vu };
   const rn2 = (uu * uu + vu * vu) / (halfDiag * halfDiag);
   const s = 1 + k1 * rn2;
@@ -278,7 +275,6 @@ export function distortCentered(uu: number, vu: number, halfDiag: number, k1: nu
 // ── Global Rotation + Focal + Lens Distortion Bundle Adjustment ──────────────
 
 interface BaShot {
-  readonly origIndex: number;
   readonly workW: number;
   readonly workH: number;
   readonly normS: number;
@@ -657,20 +653,8 @@ export function solvePanoramaGeometry(
     // Classify honest failure reason from rejected pairs + image similarity.
     const anyTooLittle = pairs.some((p) => p.rejectReason === 'too-little-overlap');
     const anyParallax = pairs.some((p) => p.rejectReason === 'parallax');
-    if (anyTooLittle && !anyParallax) {
-      return {
-        ok: false,
-        reason: 'too-little-overlap',
-        message: 'These photos do not overlap enough to join. Overlap each photo by at least a fifth.',
-      };
-    }
-    if (anyParallax) {
-      return {
-        ok: false,
-        reason: 'not-same-place',
-        message: 'These photos do not look like they were taken from the same place.',
-      };
-    }
+    if (anyParallax) return NOT_ONE_PLACE;
+    if (anyTooLittle) return TOO_LITTLE_OVERLAP;
     // Check if photos share the same scene palette/brightness (likely non-overlapping shots of same view vs different places).
     let maxHistSim = 0;
     for (let i = 0; i < n; i += 1) {
@@ -678,18 +662,7 @@ export function solvePanoramaGeometry(
         maxHistSim = Math.max(maxHistSim, histogramSimilarity(features[i]!.hist, features[j]!.hist));
       }
     }
-    if (maxHistSim >= 0.78) {
-      return {
-        ok: false,
-        reason: 'too-little-overlap',
-        message: 'These photos do not overlap enough to join. Overlap each photo by at least a fifth.',
-      };
-    }
-    return {
-      ok: false,
-      reason: 'not-same-place',
-      message: 'These photos do not look like they were taken from the same place.',
-    };
+    return maxHistSim >= 0.78 ? TOO_LITTLE_OVERLAP : NOT_ONE_PLACE;
   }
 
   // 1. Find connected components and select the largest component (tie-break by total inlier weight).
@@ -724,13 +697,7 @@ export function solvePanoramaGeometry(
     }
   }
 
-  if (bestComp.length < 2) {
-    return {
-      ok: false,
-      reason: 'too-little-overlap',
-      message: 'These photos do not overlap enough to join. Overlap each photo by at least a fifth.',
-    };
-  }
+  if (bestComp.length < 2) return TOO_LITTLE_OVERLAP;
 
   bestComp.sort((a, b) => a - b);
   const compSet = new Set(bestComp);
@@ -787,7 +754,6 @@ export function solvePanoramaGeometry(
     const exifNormF = s.exifFocalFullPx !== null ? s.exifFocalFullPx / fullLong : null;
     if (exifNormF !== null) exifNorms.push(exifNormF);
     return {
-      origIndex: orig,
       workW: s.workWidth,
       workH: s.workHeight,
       normS: Math.max(s.workWidth, s.workHeight),
@@ -938,7 +904,6 @@ export function solvePanoramaGeometry(
   // undistortion when helpful and compose 2D horizon leveling + centering into the planar homographies.
   let activeFlatChainH = chainToRootH;
   let flatK1 = 0;
-  let flatRms = planarChainRms;
   let flatLevelTransform: Homography | null = null;
   let finalOrderedLocals = orderedLocals;
 
@@ -1023,7 +988,6 @@ export function solvePanoramaGeometry(
       }
       activeFlatChainH = bestChain;
       flatK1 = bestK;
-      flatRms = bestRms;
     }
 
     // Build full-res root-centered homographies, then level the horizon along the shot-center path and center at origin.
@@ -1118,11 +1082,6 @@ export function solvePanoramaGeometry(
     projection,
     cameras,
     outputFocalFullPx,
-    horizontalFovDeg,
-    k1: isFlatWallMotion ? flatK1 : ba.k1,
-    usedExifFocal,
-    bundleRmsWorkPx: isFlatWallMotion ? flatRms : ba.rmsPx,
-    activePairs,
   };
 }
 
@@ -1272,7 +1231,7 @@ export function sourcePointToPanorama(
  * Finds the maximum-area axis-aligned rectangle strictly inside `mask` (`1` = covered, `0` = empty)
  * using the exact linear-time monotonic-stack Largest Rectangle in Histogram algorithm per row.
  */
-export function findLargestInscribedRectangle(
+function findLargestInscribedRectangle(
   mask: Uint8Array,
   width: number,
   height: number,
