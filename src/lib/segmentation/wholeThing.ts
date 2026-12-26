@@ -57,8 +57,8 @@ const BINS = 52;
 const binAt = (light: number, green: number, blue: number) => (light * BINS + green) * BINS + blue;
 
 /** A cell's color as one number. Hue is a difference over the brightness, so a thing keeps it from its lit side to its shaded one. */
-function colorBin(rgba: ArrayLike<number>, i: number): number {
-  const r = rgba[i * 4]!, g = rgba[i * 4 + 1]!, b = rgba[i * 4 + 2]!, sum = r + g + b + 60;
+function colorBin(pixels: ArrayLike<number>, i: number, bytes = 4): number {
+  const r = pixels[i * bytes]!, g = pixels[i * bytes + 1]!, b = pixels[i * bytes + 2]!, sum = r + g + b + 60;
   return binAt(Math.floor((r + g + b) / 62), 25 + Math.round(((r - g) / sum) * 50), 25 + Math.round(((r + g - 2 * b) / (2 * sum)) * 50));
 }
 
@@ -89,6 +89,32 @@ function sameMaterial(piece: Uint8Array, whole: Uint8Array, fresh: number, bins:
   let sum = 0;
   for (const [key, value] of count) sum += Math.min(value / fresh, share.get(key)!);
   return sum;
+}
+
+/** The share of colors two outlines have in common, of the one that shares less; `rgb` holds 3 bytes a cell. Inner cells only. */
+export function sharedColors(a: Uint8Array, b: Uint8Array, rgb: ArrayLike<number>, width: number): number {
+  const read = (cells: Uint8Array) => {
+    const count = new Map<number, number>();
+    let area = 0;
+    for (let i = width; i < cells.length - width; i++) {
+      if (!cells[i] || !cells[i - 1] || !cells[i + 1] || !cells[i - width] || !cells[i + width]) continue;
+      const key = colorBin(rgb, i, 3);
+      count.set(key, (count.get(key) ?? 0) + 1);
+      area++;
+    }
+    return { count, area };
+  };
+  const one = read(a), other = read(b);
+  const taken = (from: typeof one, by: typeof one) => {
+    let sum = 0;
+    for (const [key, value] of from.count) {
+      let near = 0;
+      for (let l = -1; l <= 1; l++) for (let g = -1; g <= 1; g++) for (let u = -1; u <= 1; u++) near += by.count.get(key + binAt(l, g, u)) ?? 0;
+      sum += Math.min(value / from.area, near / by.area);
+    }
+    return sum;
+  };
+  return one.area && other.area ? Math.min(taken(one, other), taken(other, one)) : 0;
 }
 
 function areaOf(cells: Uint8Array): number {
