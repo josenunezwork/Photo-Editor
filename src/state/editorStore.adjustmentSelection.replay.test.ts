@@ -1,6 +1,7 @@
 import { initializeCanvas, writePsdUint8Array } from 'ag-psd';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { getPreset } from '@/engine/ops/presets';
 import { executeAgentManageLayerMaskV1 } from '@/lib/automation/agent/layer/agentLayerMaskExecution';
 import type { RecordedAutomationV1, RecordedStepV1 } from '@/lib/automation/recorded/recordedAutomationTypes';
 import { parseStoredRecordedAutomationV1 } from '@/lib/automation/recorded/recordedAutomationValidation';
@@ -9,6 +10,7 @@ import { readHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyR
 import { LOOK_AREA_LAYER_RULES, lookAreaV1 } from '@/lib/automation/recipe/lookArea';
 import { automationEditorStatus, type AutomationEditorStatusInput } from '@/lib/automation/recipe/status';
 import { recordedReplayDraftPhotoV1 } from '@/lib/automation/recorded/useRecordedReplayDraft';
+import { putLookOn } from '@/lib/effect/putLookOn';
 import { parsePhotoshopBuffer } from '@/lib/project/photoshop';
 import {
   createLayerStyle,
@@ -19,9 +21,12 @@ import {
 } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import { recordedTracesOfV1 } from '@/ui/panels/recorded-lazy/RecordedAskModelCard';
-import { observeRecordedTransitionV1, recordedContextsOfV1, startRecordedContextCaptureV1 } from '@/ui/panels/recorded-lazy/recordedContextCapture';
+import { observeRecordedChangeV1, observeRecordedTransitionV1, recordedContextsOfV1, startRecordedContextCaptureV1 } from '@/ui/panels/recorded-lazy/recordedContextCapture';
+import { recordedHandsV1 } from '@/ui/panels/recorded-lazy/recordedHandWork';
+import { recordedLooksLeftV1 } from '@/ui/panels/recorded-lazy/recordedLooksLeft';
 import { recordedSheetRowsV1 } from '@/ui/panels/recorded-lazy/recordedSheetModel';
 import { useEditorStore } from './editorStore';
+import type { Command } from './history';
 import type { LayerResourceBridge } from './layerResourceBridge';
 
 /** Records real store edits, plays the recording back on another photo, and compares it with the edits themselves. */
@@ -49,10 +54,12 @@ function openPhoto() {
     droppedSelection: null,
     resourceBridge: {
       createLayer: vi.fn(), uploadMask: vi.fn(), backupLayer: vi.fn(), restoreLayer: vi.fn(), disposeBackup: (id: string) => { masks.delete(id); },
+      invalidateEffectCaches: vi.fn(), captureCompositeSample: () => null,
       createMask: (layer: { id: string }, fill: number) => write(layer.id, new Float32Array(SIZE * SIZE).fill(fill)),
       uploadMaskTopDown: (id: string, _w: number, _h: number, data: Float32Array) => write(id, data),
       copyMask: (id: string, backup: string) => write(backup, masks.get(id)!),
       restoreMask: (backup: string, id: string) => write(id, masks.get(backup)!),
+      replaceMask: (backup: string, id: string) => write(id, masks.get(backup)!),
       deleteMask: (id: string) => { masks.delete(id); },
       disposeLayer: (id: string) => { masks.delete(id); },
       maskPixelToken: (id: string) => (masks.has(id) ? String(tokens.get(id)) : null),
@@ -71,11 +78,15 @@ function openPhoto() {
   store().clearHistory();
 }
 
+/** Records as the panel does (`RecordedAutomationHost`). */
 function record() {
   const startIndex = store().history.undoStack.length;
   const capture = startRecordedContextCaptureV1(store().document!.id, store().history.undoStack);
+  let settled = store().document!;
   const unsubscribe = useEditorStore.subscribe((state, previous) => {
-    if (state.history.undoStack === previous.history.undoStack) return;
+    if (state.history.undoStack === previous.history.undoStack || !state.document) return;
+    observeRecordedChangeV1(capture, { entries: previous.history.undoStack, settled }, { entries: state.history.undoStack, document: state.document });
+    settled = state.document;
     observeRecordedTransitionV1(
       capture,
       { document: previous.document, length: previous.history.undoStack.length, entries: previous.history.undoStack },
@@ -87,8 +98,10 @@ function record() {
     unsubscribe,
     stop: (): RecordedFromHistoryResultV1 => {
       unsubscribe();
-      const stack = store().history.undoStack;
-      return recordedFromHistoryV1(stack, { startIndex, endIndex: stack.length - 1 }, recordedContextsOfV1(capture), { document: store().document! });
+      const stack = store().history.undoStack, range = { startIndex, endIndex: stack.length - 1 }, document = store().document!;
+      const handWork = recordedHandsV1(stack, range, capture.changes, document, () => null);
+      const looks = recordedLooksLeftV1(stack, range, capture.changes, document, handWork);
+      return recordedFromHistoryV1(stack, range, recordedContextsOfV1(capture), { document, handWork, ...(looks ? { looks } : {}) });
     },
   };
 }
@@ -186,6 +199,19 @@ describe('a recording keeps where each look applied', () => {
     const look = addLook();
     expect(bindingsAfter(() => { select(LEFT); tune(look, 0.2); store().addLayer(); store().selectNone(); tune(look, 0.8); })).toEqual({ 0.8: WHOLE });
     expect(bindingsAfter(() => { select(LEFT); tune(look, 0.3); })).toEqual({ 0.3: WHOLE });
+
+    // A Look too, at the strength it was given and with the part that was tuned, and it is saved like that.
+    openPhoto();
+    putLookOn(getPreset('vintage')!);
+    const recording = record(), photo = store().document!.layers[0]!.id;
+    expect(putLookOn(getPreset('teal-orange')!, 0.5)).toBe('');
+    select(LEFT);
+    store().setEffectParam(photo, store().document!.layers[0]!.effects.at(-1)!.id, 'amount', -0.9);
+    const { steps, unrecorded } = recording.stop();
+    expect(unrecorded).toEqual([]);
+    expect(steps).toMatchObject([{ say: 'Apply Teal & Orange at 50%, adjusted', literal: { type: 'apply-look-preset', presetId: 'teal-orange' },
+      look: { strength: 0.5, parts: [{ at: 3, node: { type: 'vignette', params: { amount: -0.9 } } }] } }]);
+    expect(parseStoredRecordedAutomationV1(automationOf(steps))).toMatchObject({ ok: true, automation: { steps } });
   });
 
   it('keeps the area of a look added before the recording started', () => {
@@ -202,7 +228,6 @@ describe('a recording keeps where each look applied', () => {
     ['feathered', (id) => store().setLayerMaskProperties(id, { feather: 4 })],
     ['painted', (id) => paintMask(id, 0.5)],
     ['replaced by a white mask', (id) => { store().deleteLayerMask(id); store().addLayerMask('white'); }],
-    ['hidden with its layer', (id) => toggleShown(id)],
   ];
   describe.each(['before the recording', 'while recording', 'after the tuning'])('a mask changed %s', (when) => {
     it.each(changes)('says it cannot be repeated when %s', (_name, change) => {
@@ -253,6 +278,9 @@ describe('a recording keeps where each look applied', () => {
     const tuned = (node: string, value: number) => store().setEffectParam(store().document!.layers[0]!.id, node, 'exposure', value);
     expect(bindingsAfter(() => { select(LEFT); const look = add(); select(TOP); tuned(look, 0.4); })).toEqual({ 0.4: LEFT_BOX });
     expect(bindingsAfter(() => { store().selectNone(); const look = add(); select(LEFT); tuned(look, 0.2); })).toEqual({ 0.2: WHOLE });
+    expect(bindingsAfter(() => {
+      store().selectNone(); const look = add(); select(LEFT); store().setAdjustmentArea(store().document!.layers[0]!.id, look, 'selection'); store().selectNone();
+    })).toEqual({ 0: LEFT_BOX });
 
     // After a move the area lies elsewhere than the selection it was made from, so the step is not replayed in the wrong place.
     store().setDocument(null);
@@ -372,7 +400,6 @@ describe('a recording keeps where each look applied', () => {
 
   it.each<[string, (look: string, group: string) => void, string]>([
     ['opacity', (look) => store().setLayerOpacity(look, 0.5), 'its layer is not at full opacity'],
-    ['opacity 0', (look) => store().setLayerOpacity(look, 0), 'its layer is not at full opacity'],
     ['blend mode', (look) => patch(look, { blendMode: 'multiply' }), 'its layer has its own blend mode'],
     ['Blend If', (look) => store().setLayerBlendIf(look, blendIf), 'its layer uses Blend If'],
     ['clipping', (look) => patch(look, { clipToBelow: true, adjustmentScope: 'clipping-base' }), 'it is clipped to the layer below'],
@@ -407,7 +434,7 @@ describe('a recording keeps where each look applied', () => {
     const refusedChange = ["Change the layer: the look on it can't be repeated", 'cannot-repeat'];
     // On a new photo the active layer is the photo itself, so a kept opacity step would fade the photo.
     expect(statusesAfter(() => { store().setLayerOpacity(look, 0.5); tune(look, 0.4); store().setLayerOpacity(photo, 0.9); })).toEqual([
-      refusedChange, ['Exposure: its layer is not at full opacity', 'cannot-repeat'], ['Change the layer', 'decided'],
+      ['Exposure: its layer is not at full opacity', 'cannot-repeat'], refusedChange, ['Change the layer', 'decided'],
     ]);
     store().setLayerOpacity(look, 1);
     expect(statusesAfter(() => { tune(look, 0.5); store().setLayerBlendMode(group, 'normal'); })).toEqual([
@@ -559,9 +586,10 @@ describe('a recording plays back what the edits did', () => {
   }
 
   /** True when the look applies exactly where its mask was made, or everywhere: what a recording can say. */
-  const plain = (layer: Layer) => layer.visible && (!layer.hasMask || !layer.maskEnabled || layer.maskProperties?.density === 0
+  const plain = (layer: Layer) => !layer.hasMask || !layer.maskEnabled || layer.maskProperties?.density === 0
     || (!layer.maskProperties?.inverted && (layer.maskProperties?.density ?? 1) === 1 && !layer.maskProperties?.feather
-      && masks.get(layer.id)!.includes(0) && masks.get(layer.id)!.every((value) => value === 0 || value === 1)));
+      && masks.get(layer.id)!.includes(0) && masks.get(layer.id)!.every((value) => value === 0 || value === 1));
+  const setBy = (command: Command) => readHistoryRecipeMintWitnessV1(command.recipeMintWitness, command)?.lineage.supersedesKey;
 
   it('covers every kind of edit, and both outcomes', async () => {
     const seen = new Set<string>();
@@ -575,7 +603,7 @@ describe('a recording plays back what the edits did', () => {
       const step = () => {
         const all = looks();
         const look = all.length ? all[random(all.length)]! : null;
-        const kind = random(16);
+        const kind = random(19);
         if (kind <= 1) { did('select'); select(areas[random(3)]!); }
         else if (kind <= 3) { if (all.length < 3) { did('add'); addLook(); } }
         else if (kind <= 6) { if (look) { did('tune'); tune(look.id, (1 + random(5)) / 10); } }
@@ -585,6 +613,9 @@ describe('a recording plays back what the edits did', () => {
         else if (kind === 11) { did('redo'); store().redo(); }
         else if (!look) return;
         else if (kind === 12) { did('hide/show'); toggleShown(look.id); }
+        else if (kind === 16) { did('look on/off'); store().toggleEffect(look.id, look.effects[0]!.id); }
+        else if (kind === 17) { did('look moved up'); store().setActiveLayer(look.id); store().moveActiveLayer(1); }
+        else if (kind === 18) { did('look deleted'); store().setActiveLayer(look.id); store().deleteActiveLayer(false); }
         else if (!look.hasMask) {
           const from = store().document!.selection?.bounds && random(3) ? 'selection' : 'white';
           did(`mask from ${from}`); store().setActiveLayer(look.id); store().addLayerMask(from);
@@ -605,14 +636,14 @@ describe('a recording plays back what the edits did', () => {
         for (let i = 0; i < 14; i += 1) step();
         const recorded = recording.stop();
         const stack = store().history.undoStack;
-        const layerOf = (entry: RecordedStepV1) => {
-          const command = stack[entry.from.historyIndex]!;
-          const node = readHistoryRecipeMintWitnessV1(command.recipeMintWitness, command)!.lineage.supersedesKey;
-          return looks().find((layer) => layer.effects[0]!.id === node)!;
-        };
+        const layerOf = (entry: RecordedStepV1) => looks().find((layer) => layer.effects[0]!.id === setBy(stack[entry.from.historyIndex]!))!;
         const said = `seed ${seed}: ${log.join(' ')}`;
-        const touched = looks().filter((layer) => before.get(layer.id) !== layer.effects).map((layer) => layer.id).sort();
-        expect(recorded.steps.map((entry) => layerOf(entry).id).sort(), said).toEqual(touched);
+        // Each look the recording set and that is still seen, in the order they lie. One from before that went is named.
+        const set = new Set(stack.slice(floor).map(setBy));
+        const touched = looks().filter(({ effects: [look], visible }) => visible && look!.enabled && set.has(look!.id)).map((layer) => layer.id);
+        expect(recorded.steps.map((entry) => layerOf(entry).id), said).toEqual(touched);
+        const isGone = ([id, [was]]: [string, Layer['effects']]) => was!.enabled && !looks().find((layer) => layer.id === id)?.effects[0]!.enabled;
+        if ([...before].some(isGone)) expect(recorded.unrecorded, said).not.toEqual([]);
         for (const entry of recorded.steps) {
           expect(entry.status === 'cannot-repeat', said).toBe(!plain(layerOf(entry)));
           did(entry.status);
@@ -624,7 +655,8 @@ describe('a recording plays back what the edits did', () => {
         recording.unsubscribe();
       }
     }
-    expect([...seen].sort()).toEqual(['add', 'cannot-repeat', 'decided', 'deselect', 'hide/show', 'mask deleted', 'mask density', 'mask feather',
-      'mask from selection', 'mask from white', 'mask inverted', 'mask on/off', 'mask painted', 'redo', 'reselect', 'select', 'tune', 'undo']);
+    expect([...seen].sort()).toEqual(['add', 'cannot-repeat', 'decided', 'deselect', 'hide/show', 'look deleted', 'look moved up', 'look on/off',
+      'mask deleted', 'mask density', 'mask feather', 'mask from selection', 'mask from white', 'mask inverted', 'mask on/off', 'mask painted',
+      'redo', 'reselect', 'select', 'tune', 'undo']);
   }, 60_000);
 });

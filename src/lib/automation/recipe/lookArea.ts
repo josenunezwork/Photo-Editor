@@ -123,15 +123,19 @@ function maskStayedPut(layer: Layer, before: Document): boolean {
 
 /**
  * The step whose starting selection an adjustment's own area was made from. An area that has since moved with its
- * layer, or was made before History began, has no name here.
+ * layer, or was made before History began, has no name here. `beforeOf` knows the photo before steps that keep no record;
+ * those are asked last.
  */
-export function adjustmentAreaOriginV1(document: Document, layer: Layer, area: AdjustmentArea, entries: readonly Command[]): LookAreaV1 {
+export function adjustmentAreaOriginV1(document: Document, layer: Layer, area: AdjustmentArea, entries: readonly Command[],
+  beforeOf?: (entry: Command) => Document | undefined): LookAreaV1 {
   if (!areaStayedPut(document, layer, area)) return OTHER_AREA;
-  for (let entryIndex = entries.length - 1; entryIndex >= 0; entryIndex -= 1) {
-    const entry = entries[entryIndex]!;
-    const before = readHistoryRecipeMintTransitionV1(entry.recipeMintWitness, entry)?.before;
-    if (before && before.width === document.width && before.height === document.height && areaMadeFromSelection(area, before.selection)) {
-      return { kind: 'area', entryIndex, before, fromSelection: true };
+  const recorded = (entry: Command) => readHistoryRecipeMintTransitionV1(entry.recipeMintWitness, entry)?.before;
+  for (const photoBefore of beforeOf ? [recorded, beforeOf] : [recorded]) {
+    for (let entryIndex = entries.length - 1; entryIndex >= 0; entryIndex -= 1) {
+      const before = photoBefore(entries[entryIndex]!);
+      if (before && before.width === document.width && before.height === document.height && areaMadeFromSelection(area, before.selection)) {
+        return { kind: 'area', entryIndex, before, fromSelection: true };
+      }
     }
   }
   return OTHER_AREA;
@@ -140,9 +144,10 @@ export function adjustmentAreaOriginV1(document: Document, layer: Layer, area: A
 /**
  * `entries` is the applied History that led to `document`; `nodeId` names one look on the layer. A recording repeats its
  * crops and the canvas sizes a person set, so with `throughCrops` an area made before one is still that area; without it a
- * crop has cut it.
+ * crop has cut it. `beforeOf` as in `adjustmentAreaOriginV1`.
  */
-export function lookAreaV1(document: Document, layerId: string, entries: readonly Command[], nodeId?: string, throughCrops = false): LookAreaV1 {
+export function lookAreaV1(document: Document, layerId: string, entries: readonly Command[], nodeId?: string, throughCrops = false,
+  beforeOf?: (entry: Command) => Document | undefined): LookAreaV1 {
   const byId = new Map(document.layers.map((layer) => [layer.id, layer]));
   const layer = byId.get(layerId);
   if (!layer) {
@@ -164,7 +169,7 @@ export function lookAreaV1(document: Document, layerId: string, entries: readonl
   if (own) return { kind: 'inexact', why: own };
   if (groups.some((group) => settingInTheWay(group, document) || !passThroughGroupEligibility(group).eligible || layerMaskInEffect(group))) return GROUPED;
   const area = nodeId !== undefined ? layer.effects.find((effect) => effect.id === nodeId)?.area : undefined;
-  if (area) return layerMaskInEffect(layer) ? OTHER_AREA : adjustmentAreaOriginV1(document, layer, area, entries);
+  if (area) return layerMaskInEffect(layer) ? OTHER_AREA : adjustmentAreaOriginV1(document, layer, area, entries, beforeOf);
   if (!layerMaskInEffect(layer)) return { kind: 'whole-photo' };
   const { inverted, density, feather, offset } = layer.maskProperties ?? {};
   if (inverted || (density ?? 1) !== 1 || feather || offset?.x || offset?.y) return OTHER_AREA;

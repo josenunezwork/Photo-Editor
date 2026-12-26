@@ -523,13 +523,11 @@ const derivedClaims: Array<{ file: string; claim: string }> = [
     file: 'README.md',
     claim: statsRow('Layer-style presets', n(featureCounts.layerStylePresets)),
   },
-  // Social metadata: the <meta> description and the rendered OG card.
+  // Social metadata: the <meta> description.
   {
     file: 'index.html',
     claim: `${n(featureCounts.operations)} non-destructive ops, ${n(featureCounts.blendModes)} blend modes, ${n(featureCounts.layerStyles)} layer styles`,
   },
-  { file: 'public/og-image.svg', claim: `${n(featureCounts.operations)} operations` },
-  { file: 'public/og-image.svg', claim: `${n(featureCounts.blendModes)} blend modes` },
 ];
 
 const sourceByFile = new Map<string, string>();
@@ -553,7 +551,7 @@ if (staleClaims.length > 0) {
 // ---------------------------------------------------------------------------
 // The user manual quotes operation counts in running prose rather than in the
 // fixed phrasings the README uses, so the presence check above cannot see them
-// — it only ever reads README.md, index.html, and the social card.
+// — it only ever reads README.md and index.html.
 //
 // The manual makes a real distinction that a naive "every count must equal
 // OP_DEFINITIONS.length" check destroys. `3d-lut` is a registered operation

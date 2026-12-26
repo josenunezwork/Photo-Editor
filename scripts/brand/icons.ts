@@ -4,40 +4,60 @@ import { dirname, join } from 'node:path';
 import { chromium } from '@playwright/test';
 
 import { APP_NAME } from '@/lib/brand';
-import { BRAND_DRAWING } from '@/lib/brandDrawing';
+import { brandDrawing, type BrandDetail } from '@/lib/brandDrawing';
+import { BRAND_LARGE, BRAND_MEDIUM } from '@/lib/brandDrawingDetailed';
 
-const CREAM = '#fff1e4';
-const GRAPHITE = '<linearGradient id="brand-tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#333337"/><stop offset="1" stop-color="#1b1b1d"/></linearGradient>';
+const TILE = '#0b0b0c';
+const ARCHES = '#fff';
 
 interface IconShape {
+  readonly detail: BrandDetail;
   /** Width of the logo and of the tile, in hundredths of the picture. */
   readonly mark: number;
   readonly tile: number;
-  /** Corner radius in hundredths of the tile; 0 fills the picture for a system that cuts its own shape. */
-  readonly corner: number;
+  /** A full square, for a system that cuts its own shape. */
+  readonly square?: true;
 }
 
-/** The large mark keeps the logo readable in a browser tab, where the whole tile is 16 px. */
-const TAB: IconShape = { mark: 76, tile: 100, corner: 22 };
-const APP: IconShape = { mark: 64, tile: 94, corner: 22 };
+/** The small drawing and the large mark keep the logo readable in a browser tab, where the whole tile is 16 px. */
+const TAB: IconShape = { detail: 'small', mark: 87.1875, tile: 100 };
+const APP_SMALL: IconShape = { detail: BRAND_MEDIUM, mark: 75.9375, tile: 100 };
+const APP: IconShape = { detail: BRAND_LARGE, mark: 73.125, tile: 100 };
 /** Android may cut anything outside the middle 80% circle. */
-const MASKABLE: IconShape = { mark: 54, tile: 100, corner: 0 };
-const APPLE_TOUCH: IconShape = { mark: 64, tile: 100, corner: 0 };
+const MASKABLE: IconShape = { detail: BRAND_LARGE, mark: 58.125, tile: 100, square: true };
+const APPLE_TOUCH: IconShape = { detail: BRAND_MEDIUM, mark: 66.5625, tile: 100, square: true };
 /** The macOS grid: 824 of 1024. */
-const DESKTOP: IconShape = { mark: 52, tile: 80.5, corner: 22.5 };
+const DESKTOP: IconShape = { detail: BRAND_LARGE, mark: 59.0625, tile: 80.46875 };
 
-export function iconSvg({ mark, tile, corner }: IconShape): string {
-  const edge = (100 - tile) / 2, inset = (100 - mark) / 2;
+/** One corner of the tile, from where the first edge begins to bend to where the second is straight: how far along each edge, in corner radii. */
+const BEND = [
+  [1.528665, 0], [1.08849296, 0], [0.86840694, 0], [0.63149379, 0.07491139], [0.37282383, 0.16905956],
+  [0.16905956, 0.37282383], [0.07491139, 0.63149379], [0, 0.86840694], [0, 1.08849296], [0, 1.528665],
+] as const;
+
+/** The tile's outline. Its corners begin gently, as the systems' own icons do; a plain `rx` starts at once and looks harder. */
+function tilePath(size: number): string {
+  const near = (100 - size) / 2, far = near + size, radius = size * 0.225;
+  const corners: readonly ((a: number, b: number) => readonly number[])[] = [
+    (a, b) => [far - a, near + b], (a, b) => [far - b, far - a], (a, b) => [near + a, far - b], (a, b) => [near + b, near + a],
+  ];
+  return `M${corners.map((at) => {
+    const [start, ...curves] = BEND.map(([a, b]) => at(a * radius, b * radius).map((value) => Math.round(value * 100) / 100).join(' '));
+    return `${start}C${curves.join(' ')}`;
+  }).join('L')}Z`;
+}
+
+export function iconSvg({ detail, mark, tile, square }: IconShape): string {
+  const inset = (100 - mark) / 2;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="${APP_NAME}">
-  <defs>${GRAPHITE}</defs>
-  <rect x="${edge}" y="${edge}" width="${tile}" height="${tile}" rx="${(tile * corner) / 100}" fill="url(#brand-tile)"/>
-  <g color="${CREAM}" transform="translate(${inset} ${inset}) scale(${mark / 100})">${BRAND_DRAWING}</g>
+  <path d="${square ? 'M0 0H100V100H0Z' : tilePath(tile)}" fill="${TILE}"/>
+  <g color="${ARCHES}" transform="translate(${inset} ${inset}) scale(${mark / 100})">${brandDrawing(detail)}</g>
 </svg>
 `;
 }
 
 const PICTURES: readonly { readonly file: string; readonly size: number; readonly shape: IconShape }[] = [
-  { file: 'public/icon-192.png', size: 192, shape: APP },
+  { file: 'public/icon-192.png', size: 192, shape: APP_SMALL },
   { file: 'public/icon-512.png', size: 512, shape: APP },
   { file: 'public/icon-maskable-512.png', size: 512, shape: MASKABLE },
   { file: 'public/apple-touch-icon.png', size: 180, shape: APPLE_TOUCH },
