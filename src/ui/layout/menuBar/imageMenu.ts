@@ -5,6 +5,7 @@ import { SHORTCUTS } from '@/lib/shell/keymap';
 import { requestShopReady } from '@/lib/shell/shopReadyState';
 import { openSkyMood } from '@/lib/shell/skyMoodState';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
+import { openRestoreOldPhoto } from '@/lib/shell/restoreOldPhotoState';
 import type { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { DENOISE_FILTER_COPY } from '@/lib/wholeLayerFilterCopy';
 import type { Layer } from '@/model/Layer';
@@ -109,6 +110,11 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
       {
         label: 'Repair & Detail',
         children: [
+          { label: 'Restore Old Photo…', commandId: 'editor.image.restore-old-photo', opensDialog: true, sideEffect: 'reversible-edit',
+            disabled: !hasDocument || !activeLayer || !hasPhotoColors(activeLayer),
+            disabledReason: !hasDocument ? noDocumentReason : 'Select a photo layer first',
+            onSelect: openRestoreOldPhoto },
+          { label: '-' },
           { label: 'Adaptive Equalize (CLAHE)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'adaptiveEqualize', 'Adaptive Equalize (CLAHE)') },
           { label: 'Dehaze…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'dehazeImage', 'Dehaze') },
           {
