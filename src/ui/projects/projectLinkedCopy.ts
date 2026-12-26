@@ -20,6 +20,9 @@ export const PROJECT_LINKED_COPY = {
   viewProject: 'View Project',
   savedToProjects: (name: string) => `Saved “${name}” to Projects.`,
   savedIn8Bit: 'Projects keep 8 bits per channel, so this 16-bit photo was saved there in 8. Save Project As… keeps 16.',
+  /** For a photo that was read in 8 bits already, where Save Project As… would keep no more. */
+  readIn8Bit: (bits: number) => `Projects keep 8 bits per channel, so this ${bits.toString()}-bit photo was saved there in 8. Its own file keeps ${bits.toString()}.`,
+  savedLessEditable: 'This photo looks the same, but some of its text, shapes, masks or effects can no longer be edited. Its own file is unchanged.',
   firstSaveFailed: 'Could not confirm the save. Your edits are still open. Check Projects before trying again.',
   firstSaveChanged: 'The photo changed before it could be saved to Projects. Try again.',
   firstSaveFromEditor: 'Return to the editor to save to Projects.',

@@ -3,10 +3,11 @@ import { decodeToDocument } from '@/lib/image/open';
 import { isSvgFile } from '@/lib/image/imageFileSupport';
 import { loadProjectDocumentSnapshotHeader, loadProjectDocumentSnapshotResource } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { rememberReducedBits } from '@/lib/project/layersLeftOut';
 import { bumpRevision, remapImportedDocumentIds, type Document } from '@/model/Document';
 import { refuseCameraRaw } from '@/ui/canvas/hooks/documentOpenFailure';
 import { loadEveryLayer, recognizeLayeredFile } from '@/ui/canvas/hooks/layeredFile';
-import { capturePhotoAtSave, warmPhotoReads, type PhotoToSave } from '@/ui/canvas/hooks/photoAtSave';
+import { captureOffscreenPhoto, warmPhotoReads, type PhotoToSave } from '@/ui/canvas/hooks/photoAtSave';
 import { assertSnapshotResourcePixels, snapshotRgbaToMask } from '@/ui/canvas/snapshot/snapshotEncode';
 import { uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydration';
 
@@ -39,10 +40,11 @@ export async function createOffscreenPhotos(): Promise<OffscreenPhotos> {
       await refuseCameraRaw(file);
       const layered = await recognizeLayeredFile(file);
       if (layered) return loadEveryLayer(layered, renderer, own);
-      const { document: opened } = await decodeToDocument(file, renderer.resources, (id, image) => { own(id); renderer.uploadImageToLayer(id, image); }, {
+      const { document: opened, warning } = await decodeToDocument(file, renderer.resources, (id, image) => { own(id); renderer.uploadImageToLayer(id, image); }, {
         maxTextureSize, allowTextureLimitResize: false, preserveExistingResources: true,
         uploadDeepToLayer: colorBufferFloat ? (id, pixels) => { own(id); renderer.uploadDeepPixelsToLayer(id, pixels); } : undefined,
       });
+      rememberReducedBits(opened.id, warning);
       return opened;
     }
     if (ref.source.kind !== 'snapshot') throw new Error('A linked photo needs its file.');
@@ -63,9 +65,7 @@ export async function createOffscreenPhotos(): Promise<OffscreenPhotos> {
         const opened = await load(ref, file, (id) => owned.add(id));
         return {
           document: opened,
-          take: (edited) => capturePhotoAtSave(bumpRevision(edited), {
-            compositor: renderer, tabId: '', holdsUnchanged: () => true, noteMaskLeftOut: () => undefined, showToast: () => undefined,
-          }),
+          take: (edited) => captureOffscreenPhoto(bumpRevision(edited), renderer),
           release,
         };
       } catch (error) {

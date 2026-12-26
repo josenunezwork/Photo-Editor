@@ -20,7 +20,7 @@ import { CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
 import { lastCopiedLayers } from '@/state/copiedLayers';
 import { centredPlacement, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
 import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
-import { LayersLeftOutError } from '@/lib/project/layersLeftOut';
+import { PhotoLeftAloneError, rememberReducedBits } from '@/lib/project/layersLeftOut';
 import { FileOpenRefusal, MemoryLimitRefusal, OpenEditRefusal } from './fileOpenRefusal';
 import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import type { OversizedKind } from '@/lib/project/oversizedDocument';
@@ -598,6 +598,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const extraNotes = await openedNotes;
 
         const { document: nextDocument, warning, resized, fullResolutionReady } = decoded;
+        if (options.executionGateAlreadyOwned) rememberReducedBits(nextDocument.id, warning);
         let publicationFailed = false;
         if (fullResolutionReady) {
           const primaryLayer = nextDocument.layers[0];
@@ -1830,7 +1831,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
 
       if (documentBefore) await hydratePagedDocument(documentBefore);
-      if (options.executionGateAlreadyOwned && (error instanceof TextureLimitError || error instanceof LayersLeftOutError)) throw error;
+      if (options.executionGateAlreadyOwned && (error instanceof TextureLimitError || error instanceof PhotoLeftAloneError)) throw error;
       storageFailure = error instanceof (await import('./documentTabPaging')).DocumentPagingStorageError;
       if (!storageFailure && opening?.signal.aborted) {
         // The person asked for this ending, so there is nothing to report.

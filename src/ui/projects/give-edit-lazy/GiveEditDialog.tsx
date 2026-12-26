@@ -42,13 +42,13 @@ function refusalOf(project: LibraryProject, ref: LibraryDocumentRef): string | n
   return projectSessionHasUnsavedEdit(ref, open) ? COPY.unsaved : null;
 }
 
-/** One notice for the whole run, and one step in the project's Undo. */
+/** One notice for the whole run and one for each thing its copies hold less than the files, and one step in the project's Undo. */
 function tellGiven(project: Pick<LibraryProject, 'id' | 'createdAt'>, { given, notes, refused, steps }: GiveEditResult, edit: GivenEdit, actions: CanvasActions): void {
   const { showToast } = actions;
-  const details = [...refused.map(({ reason, title }) => (title ? `${title}: ${reason}` : reason)), ...notes].map((message) => ({ message }));
+  const details = refused.map(({ reason, title }) => ({ message: title ? `${title}: ${reason}` : reason }));
   const policy = { ...shownEverywhere(operationNotificationPolicy(null, 'success'), NOTICE_KEY), ending: { kind: 'timed', delayMs: UNDO_MS }, replaceKey: NOTICE_KEY } as const;
   if (given.length === 0) {
-    if (refused.length > 0) showToast(COPY.given(0, refused), 'refused', undefined, details, policy);
+    if (refused.length > 0) showToast(COPY.told(COPY.givenNone, refused), 'refused', undefined, details, policy);
     return;
   }
   rememberGivenEdit(edit);
@@ -61,7 +61,9 @@ function tellGiven(project: Pick<LibraryProject, 'id' | 'createdAt'>, { given, n
   } } };
   // Recorded after the run: a project's turn is too short to hold it.
   void recordedWrite(project.id, () => Promise.resolve(), () => change);
-  showToast(COPY.given(given.length, refused), 'success', { label: COPY.undo, run: () => {
+  // In a notice of its own each, because one shows three lines.
+  for (const note of notes) showToast(note, 'info', undefined, undefined, { ...policy, replaceKey: note });
+  showToast(COPY.told(COPY.given(given.length), refused), 'success', { label: COPY.undo, run: () => {
     void inProjectTurn(project.id, async () => {
       showToast(projectChangeUndone(change) ? COPY.alreadyUndone : await undoProjectGridChange(change), 'info');
     }).catch(() => showToast(COPY.undoFailed, 'error'));

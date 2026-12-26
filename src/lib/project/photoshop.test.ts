@@ -387,7 +387,7 @@ describe('Photoshop PSD import', () => {
       const parsed = module.parsePhotoshopBuffer(sourcePsd(), { maxDecodedBytes: 3 * 48 - 1 });
       expect(parsed.document.layers.map((layer) => layer.hasMask)).toEqual([false, false]);
       expect(parsed.maskAssets).toEqual({});
-      expect(parsed.warnings).toContainEqual(expect.objectContaining({ code: 'mask-memory-limit-omitted', layerName: 'Group', severity: 'lossy' }));
+      expect(parsed.warnings).toContainEqual(expect.objectContaining({ code: 'mask-memory-limit-omitted', layerName: 'Group', loses: 'part', severity: 'lossy' }));
     } finally {
       restoreAgPsdModule();
     }
@@ -627,6 +627,7 @@ describe('Photoshop PSD import', () => {
         code: 'adjustment-omitted-composite-fallback',
         layerId: 'psd-layer-2',
         layerName: 'Same Levels',
+        loses: 'part',
         message: 'The editable adjustment was omitted when the PSD composite was imported as a flattened layer.',
         severity: 'lossy',
       },
@@ -634,6 +635,7 @@ describe('Photoshop PSD import', () => {
         code: 'adjustment-omitted-composite-fallback',
         layerId: 'psd-layer-3',
         layerName: 'Same Levels',
+        loses: 'part',
         message: 'The editable adjustment was omitted when the PSD composite was imported as a flattened layer.',
         severity: 'lossy',
       },

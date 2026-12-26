@@ -12,6 +12,7 @@ import { photoshopSupportCopy } from '@/lib/project/photoshopCopy';
 import { LAYERED_EXPORT_COPY } from './layeredExportCopy';
 import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
 import { resolveProjectCollectionSaveStatus } from '@/ui/projects/projectCollectionSaveStatus';
+import { File as NodeFile } from 'node:buffer';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -80,6 +81,9 @@ import { useProjectSaveFeedback } from './useProjectSaveFeedback';
 import { createGimpshopArchive } from '@/lib/project/gimpshop';
 import { DOCUMENT_DEPTH_COPY } from './projectSaveCopy';
 import { decodeToDocument, decodeToLayer, probePlacedImageSourceSize } from '@/lib/image/open';
+
+/** A borrowed photo is read to see whether it holds layers. jsdom's own File cannot be read in parts, every browser's can. */
+const borrowedPhoto = (name: string) => new NodeFile(['image'], name) as unknown as File;
 
 function sessionTab(id: string, session: EditorDocumentSession): DocumentTabSession {
   return {
@@ -1412,7 +1416,7 @@ describe('useDocumentLifecycle close ordering', () => {
     });
     const callback = vi.fn();
     const { result } = renderHook(() => useDocumentLifecycle(ports));
-    await expect(result.current.withTransientImageDocument(new File(['image'], 'large.jpg', { type: 'image/jpeg' }), callback))
+    await expect(result.current.withTransientImageDocument(borrowedPhoto('large.jpg'), callback))
       .rejects.toThrow(TextureLimitError);
     expect(callback).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(source);
@@ -1437,7 +1441,7 @@ describe('useDocumentLifecycle close ordering', () => {
     const hubDepartures: boolean[] = [];
     const stop = useEditorStore.subscribe(state => { if (!state.hubOpen) hubDepartures.push(state.hubOpen); });
     try {
-      const photo = new File(['image'], 'recipe.png', { type: 'image/png' });
+      const photo = borrowedPhoto('recipe.png');
       await expect(result.current.withTransientImageDocument(photo, async lease => {
         expect(lease.documentId).toBe(opened.id);
         expect(useEditorStore.getState().hubOpen).toBe(true);
@@ -1483,7 +1487,7 @@ describe('useDocumentLifecycle close ordering', () => {
       let left = false;
       const stop = useEditorStore.subscribe(state => { if (!state.hubOpen) left = true; });
       try {
-        const captured = await result.current.withTransientImageDocument(new File(['image'], 'photo.png', { type: 'image/png' }),
+        const captured = await result.current.withTransientImageDocument(borrowedPhoto('photo.png'),
           () => canvas.capture(new AbortController().signal, kind === 'whole photo'
             ? { selection: 'ignore', areaEdit: false } : { selection: 'ignore', areaEdit: true, areaMask }),
           preserveHubOnOpen ? { preserveHubOnOpen: true } : {});
@@ -1515,7 +1519,7 @@ describe('useDocumentLifecycle close ordering', () => {
     const shade: Record<string, number> = { [source.id]: 1, [first.id]: 90, [second.id]: 180 };
     const read: string[] = [];
     const compositor = {
-      caps: { maxTextureSize: 8192 }, resources: { disposeAll: vi.fn() }, invalidate: vi.fn(),
+      caps: { maxTextureSize: 8192 }, resources: { disposeAll: vi.fn() }, invalidate: vi.fn(), isContextLost: () => false,
       readCompositePixelsSrgb: vi.fn((doc: { id: string; width: number; height: number }) => {
         read.push(doc.id);
         return { width: doc.width, height: doc.height, data: new Uint8Array(doc.width * doc.height * 4).fill(shade[doc.id] ?? 0) };
@@ -1527,8 +1531,7 @@ describe('useDocumentLifecycle close ordering', () => {
     ports.compositorRef.current = compositor as never;
     const { result, unmount } = renderHook(() => useDocumentLifecycle(ports));
     const canvas = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 1 });
-    const file = (name: string) => new File(['image'], name, { type: 'image/png' });
-    const visit = (name: string) => result.current.withTransientImageDocument(file(name), async lease => ({
+    const visit = (name: string) => result.current.withTransientImageDocument(borrowedPhoto(name), async lease => ({
       leased: lease.documentId,
       captured: await canvas.capture(new AbortController().signal, { selection: 'ignore', areaEdit: false }),
     }), { preserveHubOnOpen: true });

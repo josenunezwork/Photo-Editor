@@ -8,7 +8,7 @@ import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
 import { errorMessage } from '@/lib/platform/errors';
 import { exportExtension } from '@/lib/export/exportFormats';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
-import { assertNoLayersLeftOut, LayersLeftOutError } from '@/lib/project/layersLeftOut';
+import { assertNoLayersLeftOut, reasonLeftAlone } from '@/lib/project/layersLeftOut';
 import { projectDocumentToFile } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { OpPreset } from '@/engine/ops/presets';
@@ -902,7 +902,7 @@ async function runAutomationBatchUnlocked(
       // Skippable only while the photo's edited copy is the run's one output; a file may already have been downloaded otherwise.
       const leftAlone = error instanceof StepDoesNotFitPhotoError && savesOnly;
       const skipReason = leftAlone ? error.skipReason
-        : error instanceof LayersLeftOutError || (error instanceof TextureLimitError && !downloaded) ? error.message : null;
+        : downloaded ? null : error instanceof TextureLimitError ? error.message : reasonLeftAlone(error);
       if (skipReason === null) throw error;
       guard?.assertActive();
       return { needsCheck: skipReason, ...(leftAlone ? { leftAlone } : {}), documentName: file.name, exportFiles: [], notes: [skipReason],

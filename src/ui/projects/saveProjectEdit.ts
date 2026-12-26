@@ -5,7 +5,7 @@ import { loadProjectStrict, MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences, 
 import { STORAGE_FULL_OPERATION, storageFullErrorFor, type StorageFullError } from '@/lib/platform/storageFullCopy';
 import { matchesProjectPhotoHead, projectPhotoHead, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { recordProjectDocumentCommit, getProjectDocumentLink } from './projectDocumentLinkage';
-import { projectPhotoConflictOrigin, tellOf8BitProjectSave } from './projectDocumentLinkState';
+import { projectPhotoConflictOrigin, tellOfUnseenLoss } from './projectDocumentLinkState';
 import { askToKeepProjectsAfterSave } from '@/lib/library/storagePersistence';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { askPhotoConversationKey } from '@/lib/library/askPhotoConversations';
@@ -131,7 +131,7 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
   recordProjectDocumentCommit(document, result.project, installed);
   refreshProjectPhotoCache(result.project);
   askToKeepProjectsAfterSave();
-  tellOf8BitProjectSave(document, actions.showToast);
+  tellOfUnseenLoss(document, actions.showToast);
   return installed;
 }
 

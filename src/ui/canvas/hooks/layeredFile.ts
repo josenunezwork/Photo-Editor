@@ -7,9 +7,13 @@ import type { MutableRefObject } from 'react';
 import type { Compositor } from '@/engine/Compositor';
 import { isTiffSignature } from '@/lib/image/openableImageFile';
 import { createRasterSourceProvenance } from '@/lib/image/sourceProvenance';
-import { LayersLeftOutError, openedWithoutLayers } from '@/lib/project/layersLeftOut';
-import { loadPhotoshop } from '@/lib/project/photoshopLoader';
+import { isModulePreloadError } from '@/lib/platform/errorLog';
+import { TextureLimitError } from '@/lib/platform/gpuTextureLimits';
+import { OpeningCancelled } from '@/lib/platform/openingWait';
+import { LayersLeftOutError, openedWithoutLayers, PhotoLeftAloneError, unseenLosses, type UnseenLoss } from '@/lib/project/layersLeftOut';
+import { loadPhotoshop, PhotoshopSupportUnavailableError } from '@/lib/project/photoshopLoader';
 import { isGimpshopProjectFile, isOpenRasterFile } from '@/lib/project/projectFileKinds';
+import { effectivelyVisibleLayers } from '@/lib/stampVisible';
 import { remapImportedDocumentIds, type Document } from '@/model/Document';
 import type { SavedSelection } from '@/model/SavedSelection';
 import { useEditorStore, type DocumentTransitionToken } from '@/state/editorStore';
@@ -26,37 +30,37 @@ export interface ReadLayers {
   /** Its layers have ids of their own, so they can lie beside the ones on screen. */
   readonly document: Document;
   readonly savedSelections: readonly SavedSelection[];
-  /** The file holds layers that `document` has not. */
-  readonly leftOut: boolean;
+  readonly loss: LossOnReading;
   /** Puts the layers on the graphics card. `own` hears of each before anything is uploaded, so a failure can free them. */
   readonly upload: (renderer: Compositor, own: (layerId: string) => void) => void;
   /** Frees what was decoded, uploaded or not. */
   readonly close: () => void;
 }
 
+/** What of the file `document` has not: `leftOut` when the picture misses it or looks different without it. */
+type LossOnReading = UnseenLoss & { readonly leftOut: boolean };
+
 /** How the editor opens `file` as layers; null for one picture. A TIFF's content tells, even when its layers cannot be read here. */
 export async function recognizeLayeredFile(file: File): Promise<LayeredFile | null> {
   if (isGimpshopProjectFile(file)) return { kind: 'project', file };
   if (isOpenRasterFile(file)) return { kind: 'openraster', file };
   if (isPhotoshopFileCandidate(file)) return { kind: 'photoshop', file, layeredTiff: false };
-  try {
-    if (!isTiffSignature(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) return null;
-  } catch {
-    // What is wrong with a file that cannot be read is for the opening to say.
-    return null;
-  }
+  // A file that fails here must not pass for one picture: it may hold layers.
+  if (!isTiffSignature(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) return null;
   const { tiffHoldsPhotoshopLayers } = await import('@/lib/image/tiffLayers');
   return await tiffHoldsPhotoshopLayers(file) ? { kind: 'photoshop', file, layeredTiff: true } : null;
 }
 
-/** Whether the file holds layers the reader had to leave out. Of a CMYK file (color mode 4) it reads only the finished picture. */
-function lacksLayers({ document, report }: PreparedReopenLayers): boolean {
-  if (!report) return false;
-  const read = new Set(document.layers.map(({ id }) => id));
-  // The Photoshop reader names the layer in its warning; the OpenRaster reader has two kinds of warning for it.
-  return report.colorMode === 4 || report.warnings.some(({ code, layerId }) => (
-    layerId === undefined ? code === 'layer-omitted-from-document' || code === 'unsupported-stack-element' : !read.has(layerId)
-  ));
+function lossOnReading({ document, report }: PreparedReopenLayers): LossOnReading {
+  if (!report) return { bits: null, editing: false, leftOut: false };
+  const shown = new Set(effectivelyVisibleLayers(document).map(({ id }) => id));
+  const losses = report.warnings.filter(({ loses }) => loses !== undefined);
+  return {
+    bits: report.bits > 8 ? report.bits : null,
+    editing: losses.length > 0,
+    // An OpenRaster file does not say which layer looks different, so it counts as one that is shown.
+    leftOut: losses.some(({ layerId, loses }) => loses === 'part' || (loses === 'look' && (layerId === undefined || shown.has(layerId)))),
+  };
 }
 
 export async function readLayers(layered: LayeredFile, maxTextureSize: number): Promise<ReadLayers> {
@@ -76,7 +80,7 @@ export async function readLayers(layered: LayeredFile, maxTextureSize: number): 
     const { document: remapped } = remapImportedDocumentIds(source);
     const document = selections ? selections.select(remapped) : remapped;
     return {
-      document, savedSelections: selections?.saved ?? [], leftOut: lacksLayers(prepared), close: prepared.close,
+      document, savedSelections: selections?.saved ?? [], loss: lossOnReading(prepared), close: prepared.close,
       upload: (renderer, own) => {
         for (const layer of document.layers) own(layer.id);
         installPreparedReopen(prepared, document, renderer);
@@ -88,29 +92,43 @@ export async function readLayers(layered: LayeredFile, maxTextureSize: number): 
   }
 }
 
+/** Nobody sees this photo open: one that misses something is refused, and what cannot be seen is for its save to say. */
+function unseenOf({ bits, editing, leftOut }: LossOnReading): UnseenLoss | null {
+  if (leftOut) throw new LayersLeftOutError();
+  return bits !== null || editing ? { bits, editing } : null;
+}
+
+function admitUnseen(document: Document, loss: LossOnReading): void {
+  const unseen = unseenOf(loss);
+  if (unseen) unseenLosses.set(document.id, unseen);
+}
+
 /**
  * For a copy that is saved before anyone has seen it: every layer the file holds, or a refusal. `admit` throws for a photo
  * the caller has no use for, before its layers take room on the graphics card.
  */
 export async function loadEveryLayer(layered: LayeredFile, renderer: Compositor, own: (layerId: string) => void,
   admit?: (document: Document) => void): Promise<Document> {
-  const { close, document, leftOut, upload } = await readLayers(layered, renderer.caps.maxTextureSize);
+  const { close, document, loss, upload } = await readLayers(layered, renderer.caps.maxTextureSize);
   try {
     admit?.(document);
-    if (leftOut) throw new LayersLeftOutError();
+    admitUnseen(document, loss);
     upload(renderer, own);
     return document;
   } finally { close(); }
 }
 
-/** For work that opens a file through the editor and saves the photo before anyone has seen it: refuses one whose layers cannot all be read. */
-export async function assertEveryLayerReadable(file: File, maxTextureSize: number): Promise<void> {
+/**
+ * For work that opens a file through the editor and saves the photo before anyone has seen it: what the save has to say, by
+ * `unseenLosses`. Refuses a file whose layers cannot all be read.
+ */
+export async function readUnseenLoss(file: File, maxTextureSize: number): Promise<UnseenLoss | null> {
   const layered = await recognizeLayeredFile(file);
   // A `.gimpshop` holds nothing the editor cannot read.
-  if (!layered || layered.kind === 'project') return;
-  const { close, leftOut } = await readLayers(layered, maxTextureSize);
+  if (!layered || layered.kind === 'project') return null;
+  const { close, loss } = await readLayers(layered, maxTextureSize);
   close();
-  if (leftOut) throw new LayersLeftOutError();
+  return unseenOf(loss);
 }
 
 export interface LayeredTab {
@@ -127,12 +145,25 @@ export interface LayeredTab {
   readonly transitionToken: DocumentTransitionToken;
 }
 
+/** A failure that every other photo would meet too, or that has its own words already. */
+const isNotTheFiles = (error: unknown): boolean => error instanceof PhotoLeftAloneError || error instanceof TextureLimitError
+  || error instanceof OpeningCancelled || error instanceof PhotoshopSupportUnavailableError || isModulePreloadError(error);
+
 /**
- * Opens a photo in the tab that an automation run or Ask borrows for a moment, with every layer the file holds, or refuses:
- * without some it would look different too, and nobody is there to be told. Only a TIFF whose layers cannot be read opens
- * all the same, as its finished picture. That is right to look at or export, and noted, so it is never saved over the photo.
+ * Opens a photo in the tab that an automation run or Ask borrows for a moment, with every layer the file holds. One that
+ * misses something, or cannot be read, is left alone with the reason, and the run goes on. Only a TIFF whose layers cannot
+ * be read opens all the same, as its finished picture. That is right to look at or export, and noted, so it is never saved
+ * over the photo.
  */
-export async function openWithLayers(file: File, { compositorRef, openPicture, setLoadedDocument, transitionToken }: LayeredTab): Promise<void> {
+export async function openWithLayers(file: File, tab: LayeredTab): Promise<void> {
+  try {
+    await openFile(file, tab);
+  } catch (error) {
+    throw isNotTheFiles(error) || tab.compositorRef.current?.isContextLost() ? error : new PhotoLeftAloneError(`Could not open "${file.name}".`);
+  }
+}
+
+async function openFile(file: File, { compositorRef, openPicture, setLoadedDocument, transitionToken }: LayeredTab): Promise<void> {
   const renderer = compositorRef.current;
   const layered = renderer && await recognizeLayeredFile(file);
   if (!layered) {
@@ -151,10 +182,10 @@ export async function openWithLayers(file: File, { compositorRef, openPicture, s
     if (document && document !== before) openedWithoutLayers.documentId = document.id;
     return;
   }
-  const { close, document, leftOut, savedSelections, upload } = read;
+  const { close, document, loss, savedSelections, upload } = read;
   const owned: string[] = [];
   try {
-    if (leftOut) throw new LayersLeftOutError();
+    admitUnseen(document, loss);
     upload(renderer, (layerId) => { owned.push(layerId); });
     setLoadedDocument(document, { dirty: false, savedProjectName: null, transitionToken, initialSavedSelections: savedSelections, reopenSource: layered });
   } catch (error) {

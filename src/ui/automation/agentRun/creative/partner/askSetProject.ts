@@ -18,6 +18,7 @@ import {
   toneAdjustmentToShaderControls,
   type ProductToneSample,
 } from '@/lib/marketplace/toneMatch';
+import { unseenLosses, type UnseenLoss } from '@/lib/project/layersLeftOut';
 import type { Document } from '@/model/Document';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorStore } from '@/state/editorStore';
@@ -116,13 +117,14 @@ export async function openAskSetProjectPhoto(project: LibraryProject, refId: str
   }
   const before = useEditorStore.getState().document;
   let opened: boolean;
+  let loss: UnseenLoss | null = null;
   if (ref.source.kind === 'snapshot') opened = (await actions.openLibrarySnapshotInTab(ref.source.tileDocumentId, ref.title, { preserveHubOnOpen: true })).opened;
   else {
     const read = await readLinkedFile(ref.source, { prompt: true });
     if (!read.ok) throw 'error' in read ? read.error : new Error(COPY.loadFailed);
     if (!shown) {
-      const { assertEveryLayerReadable } = await import('@/ui/canvas/hooks/layeredFile');
-      await assertEveryLayerReadable(read.file, useEditorStore.getState().resourceBridge?.maxTextureSize ?? 0);
+      const { readUnseenLoss } = await import('@/ui/canvas/hooks/layeredFile');
+      loss = await readUnseenLoss(read.file, useEditorStore.getState().resourceBridge?.maxTextureSize ?? 0);
     }
     opened = (await actions.openFileByMode(read.file, 'open', { preserveHubOnOpen: true }, linkedFileHandle(ref.source))).opened;
   }
@@ -130,6 +132,7 @@ export async function openAskSetProjectPhoto(project: LibraryProject, refId: str
   const tabId = useDocumentTabsStore.getState().activeTabId;
   if (!opened || !document || document === before || !tabId || useDocumentTabsStore.getState().tabs.find(tab => tab.id === tabId)?.session?.document !== document) throw new Error(COPY.capacity);
   rememberProjectDocumentLink(document.id, projectDocumentLink(project.id, ref, document.revision, project.createdAt));
+  if (loss) unseenLosses.set(document.id, loss);
   return { id: tabId, name: ref.title, document, projectRefId: ref.id };
 }
 

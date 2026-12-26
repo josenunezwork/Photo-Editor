@@ -5,7 +5,7 @@ import { planShopReady } from '@/lib/layer/shopReadyPlan';
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import { loadProjectDocumentSnapshotHeader, loadProjectDocumentSnapshotResource } from '@/lib/library/projectDocuments';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { LayersLeftOutError } from '@/lib/project/layersLeftOut';
+import { LayersLeftOutError, rememberReducedBits } from '@/lib/project/layersLeftOut';
 import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 import { createSubjectSelection } from '@/lib/selection/subjectSelection';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
@@ -15,7 +15,7 @@ import type { Selection } from '@/model/Selection';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 import { cutoutDoubt } from '@/tools/paint/cutoutMend';
 import { loadEveryLayer, recognizeLayeredFile } from '@/ui/canvas/hooks/layeredFile';
-import { capturePhotoAtSave, type PhotoToSave } from '@/ui/canvas/hooks/photoAtSave';
+import { captureOffscreenPhoto, type PhotoToSave } from '@/ui/canvas/hooks/photoAtSave';
 import { judgeShopReady, shopReadyPhoto } from '@/ui/canvas/shop-ready-lazy/measureShopReady';
 import { lookAgain, type FoundCutout } from '@/ui/canvas/shop-ready-lazy/secondLook';
 import { installShopReady } from '@/ui/canvas/shop-ready-lazy/shopReadyRun';
@@ -138,10 +138,12 @@ export function createOffscreenShopReady() {
       if (!read.ok) throw new HeldBack(COPY.reasons.file);
       const layered = await recognizeLayeredFile(read.file);
       const fileDigest = await sha256Blob(read.file);
-      const opened = layered ? await loadEveryLayer(layered, renderer, (id) => owned.add(id), requirePhoto)
-        : (await decodeToDocument(read.file, renderer.resources, (id, image) => renderer.uploadImageToLayer(id, image),
-          { maxTextureSize, allowTextureLimitResize: false, preserveExistingResources: true })).document;
+      const { document: opened, warning } = layered
+        ? { document: await loadEveryLayer(layered, renderer, (id) => owned.add(id), requirePhoto), warning: null }
+        : await decodeToDocument(read.file, renderer.resources, (id, image) => renderer.uploadImageToLayer(id, image),
+          { maxTextureSize, allowTextureLimitResize: false, preserveExistingResources: true });
       for (const { id } of opened.layers) owned.add(id);
+      rememberReducedBits(opened.id, warning);
       signal.throwIfAborted();
       return { document: { ...opened, selection: null, name: ref.title }, fileDigest, release };
     } catch (error) {
@@ -173,9 +175,7 @@ export function createOffscreenShopReady() {
     if (!plan) throw new HeldBack(COPY.reasons.failed);
     try {
       installShopReady(plan, facts.cutout?.coverage ?? null, layer, bridge);
-      return capturePhotoAtSave(bumpRevision(plan.after), {
-        compositor: renderer, tabId: '', holdsUnchanged: () => true, noteMaskLeftOut: () => undefined, showToast: () => undefined,
-      });
+      return captureOffscreenPhoto(bumpRevision(plan.after), renderer);
     } finally {
       // The photo's own layer goes with `release`.
       if (plan.backdrop) renderer.disposeLayerResource(plan.backdrop.id);

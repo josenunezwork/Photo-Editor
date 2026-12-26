@@ -4,6 +4,8 @@ import { importPhotoshopLevels, photoshopAdjustmentImportCopy } from './photosho
 import { beginPsdInflate } from './psdCompressionAdapter';
 import { photoshopExportCopy } from './photoshopCopy';
 import { photoshopTextImportLosses } from './photoshopTextImportFidelity';
+import type { ReadingLoss } from './layersLeftOut';
+import { effectsLoss, maskLoss, maskSettingsLoss } from './photoshopReadingLoss';
 import { drawShownPhotoshopLayer, hasNonDefaultMaskProperties, photoshopLayerFrame, type DrawPhotoshopLayer } from './photoshopShownLayers';
 import { exportPhotoshopPointText, importPhotoshopPointTextAnchor, photoshopPointTextFontFamily } from './photoshopTextExport';
 import { warningSummaryLine } from '@/lib/project/warningSummaryLine';
@@ -128,6 +130,8 @@ export interface PhotoshopWarning {
   code: string;
   layerId?: string;
   layerName?: string;
+  /** What a copy saved from this reading would lose. Only the reader says it. */
+  loses?: ReadingLoss;
   message: string;
   severity: PhotoshopWarningSeverity;
 }
@@ -877,7 +881,7 @@ export function parsePhotoshopBuffer(
   }
 
   if (cmykComposite) {
-    addWarning(warnings, 'cmyk-composite-only', 'CMYK PSDs import as one flattened image: layers, masks and effects were not read, and CMYK was converted to RGB without an ICC profile (R = (255-C)(255-K)/255), so colors are approximate.', 'lossy');
+    addWarning(warnings, 'cmyk-composite-only', 'CMYK PSDs import as one flattened image: layers, masks and effects were not read, and CMYK was converted to RGB without an ICC profile (R = (255-C)(255-K)/255), so colors are approximate.', 'lossy', undefined, 'part');
   }
 
   if (header.colorMode !== 3) {
@@ -889,12 +893,7 @@ export function parsePhotoshopBuffer(
   }
 
   if (iccResolution.status === 'ignored') {
-    addWarning(
-      warnings,
-      'color-profile-assumed',
-      'This PSD uses an embedded color profile that could not be converted; RGB values were treated as sRGB.',
-      'lossy',
-    );
+    addWarning(warnings, 'color-profile-assumed', 'This PSD uses an embedded color profile that could not be converted; RGB values were treated as sRGB.', 'lossy', undefined, 'look');
   }
 
   if (!layers.some((layer) => layer.type === 'raster')) {
@@ -910,6 +909,7 @@ export function parsePhotoshopBuffer(
           code: 'adjustment-omitted-composite-fallback',
           layerId: layer.id,
           layerName: layer.name,
+          loses: 'part',
           message: 'The editable adjustment was omitted when the PSD composite was imported as a flattened layer.',
           severity: 'lossy',
         });
@@ -957,7 +957,7 @@ export function parsePhotoshopBuffer(
       }).linkedFiles ?? [];
     } catch {
       extractionLoss ??= 'its source record could not be safely read';
-      addWarning(warnings, 'smart-object-sources-unavailable', 'Embedded sources could not be safely distinguished or read; rendered previews were retained.', 'lossy');
+      addWarning(warnings, 'smart-object-sources-unavailable', 'Embedded sources could not be safely distinguished or read; rendered previews were retained.', 'lossy', undefined, 'editing');
     }
   }
   const sources = photoshopSourceRegistry(sourceFiles, (size) => {
@@ -981,7 +981,7 @@ export function parsePhotoshopBuffer(
       pending.layer,
     );
     if (loss) {
-      addWarning(warnings, 'smart-object-source-not-retained', `Smart object source was not retained because ${loss}.`, 'lossy', pending.layer);
+      addWarning(warnings, 'smart-object-source-not-retained', `Smart object source was not retained because ${loss}.`, 'lossy', pending.layer, 'editing');
     }
   }
 
@@ -1343,7 +1343,7 @@ function appendImportedSiblings(
     const pixelData = source.imageData;
 
     if (!pixelData && specialKind !== null && !source.text) {
-      addWarning(context.warnings, `${specialKind}-without-preview-omitted`, `${capitalize(specialKind)} layer "${name}" has no raster preview and was omitted.`, 'lossy', { id, name });
+      addWarning(context.warnings, `${specialKind}-without-preview-omitted`, `${capitalize(specialKind)} layer "${name}" has no raster preview and was omitted.`, 'lossy', { id, name }, 'part');
       continue;
     }
 
@@ -1383,7 +1383,7 @@ function appendImportedSiblings(
         if (!pixelData) {
           throw new Error(`PSD text layer “${name}” uses unsupported ${textLosses.join(', ')} and has no raster preview. Re-save the PSD with a rendered preview before opening it.`);
         }
-        addWarning(context.warnings, 'text-retained-as-raster', `Photoshop text uses unsupported ${textLosses.join(', ')}. Its rendered pixels were retained as a raster layer; editable text metadata was not imported.`, 'lossy', raster);
+        addWarning(context.warnings, 'text-retained-as-raster', `Photoshop text uses unsupported ${textLosses.join(', ')}. Its rendered pixels were retained as a raster layer; editable text metadata was not imported.`, 'lossy', raster, 'editing');
       } else {
         raster.text = importTextContent(source, raster, context.warnings);
       }
@@ -1415,13 +1415,8 @@ function appendImportedSiblings(
         raster.smartObject = createSmartObjectContent(name);
         context.pendingSources.push({ layer: raster, id: source.placedLayer?.id });
       } else {
-        addWarning(
-          context.warnings,
-          `${specialKind}-preview-only`,
-          `${capitalize(specialKind)} layer "${name}" was imported as an ordinary raster preview; its source semantics are not editable.`,
-          'lossy',
-          raster,
-        );
+        addWarning(context.warnings, `${specialKind}-preview-only`, `${capitalize(specialKind)} layer "${name}" was imported as an ordinary raster preview; its source semantics are not editable.`, 'lossy', raster,
+          specialKind === 'adjustment' ? 'look' : 'editing');
       }
     }
 
@@ -1651,15 +1646,15 @@ function noteMaskLosses(source: PsdLayer, warnings: PhotoshopWarning[], layer: P
   const mask = source.mask ?? source.realMask;
 
   if (source.realMask && source.mask) {
-    addWarning(warnings, 'secondary-mask-omitted', 'The PSD contains both user and real masks; only the user mask was imported.', 'lossy', layer);
+    addWarning(warnings, 'secondary-mask-omitted', 'The PSD contains both user and real masks; only the user mask was imported.', 'lossy', layer, 'look');
   }
 
   if (source.vectorMask) {
-    addWarning(warnings, 'vector-mask-not-editable', 'Vector mask geometry was not imported as editable paths; an available raster user mask was preserved.', 'lossy', layer);
+    addWarning(warnings, 'vector-mask-not-editable', 'Vector mask geometry was not imported as editable paths; an available raster user mask was preserved.', 'lossy', layer, maskLoss(source));
   }
 
   if (mask && !mask.imageData && !isUniformMask(mask)) {
-    addWarning(warnings, 'mask-without-pixels-omitted', 'The layer mask has no decoded bitmap and was omitted.', 'lossy', layer);
+    addWarning(warnings, 'mask-without-pixels-omitted', 'The layer mask has no decoded bitmap and was omitted.', 'lossy', layer, maskLoss(source));
   }
 }
 
@@ -1672,7 +1667,7 @@ function importPendingMasks(context: ImportContext): void {
     const { w, h } = layer.sourceSize;
 
     if (context.outputBytes + w * h * Float32Array.BYTES_PER_ELEMENT > context.maxDecodedBytes) {
-      addWarning(context.warnings, 'mask-memory-limit-omitted', 'The mask was left out because this file is too large to hold it in memory.', 'lossy', layer);
+      addWarning(context.warnings, 'mask-memory-limit-omitted', 'The mask was left out because this file is too large to hold it in memory.', 'lossy', layer, 'part');
       continue;
     }
 
@@ -1739,11 +1734,11 @@ function importMask(
     || source.vectorMaskDensity !== undefined
     || source.vectorMaskFeather !== undefined
   ) {
-    addWarning(context.warnings, 'mask-properties-not-editable', 'Mask density and feather metadata are not represented by the editor mask model.', 'lossy', layer);
+    addWarning(context.warnings, 'mask-properties-not-editable', 'Mask density and feather metadata are not represented by the editor mask model.', 'lossy', layer, maskSettingsLoss(source));
   }
 
   if (source.fromVectorData) {
-    addWarning(context.warnings, 'vector-mask-rasterized', 'A vector-derived PSD mask was imported as raster coverage.', 'lossy', layer);
+    addWarning(context.warnings, 'vector-mask-rasterized', 'A vector-derived PSD mask was imported as raster coverage.', 'lossy', layer, 'editing');
   }
 
   return { data: coverage, height: layerHeight, width: layerWidth };
@@ -1846,7 +1841,7 @@ function reportUnmappedRunStyles(
     const first = JSON.stringify(merged[0]![key] ?? null);
 
     if (merged.some((style) => JSON.stringify(style[key] ?? null) !== first)) {
-      addWarning(warnings, 'mixed-text-styles-approximated', 'Photoshop character runs differ in attributes this editor cannot represent (such as underline, baseline shift, or per-run leading); those differences were dropped and the imported bitmap remains the visual reference.', 'lossy', layer);
+      addWarning(warnings, 'mixed-text-styles-approximated', 'Photoshop character runs differ in attributes this editor cannot represent (such as underline, baseline shift, or per-run leading); those differences were dropped and the imported bitmap remains the visual reference.', 'lossy', layer, 'editing');
       return;
     }
   }
@@ -1934,15 +1929,15 @@ function importTextContent(source: PsdLayer, layer: Layer, warnings: PhotoshopWa
   }
 
   if ((text.paragraphStyleRuns?.length ?? 0) > 1) {
-    addWarning(warnings, 'mixed-text-styles-approximated', 'Mixed Photoshop paragraph runs were reduced to the first editable alignment; the imported bitmap remains the visual reference.', 'lossy', layer);
+    addWarning(warnings, 'mixed-text-styles-approximated', 'Mixed Photoshop paragraph runs were reduced to the first editable alignment; the imported bitmap remains the visual reference.', 'lossy', layer, 'editing');
   }
 
   if (text.orientation === 'vertical') {
-    addWarning(warnings, 'vertical-text-approximated', 'Vertical Photoshop text is editable as horizontal text; the imported bitmap remains the visual reference.', 'lossy', layer);
+    addWarning(warnings, 'vertical-text-approximated', 'Vertical Photoshop text is editable as horizontal text; the imported bitmap remains the visual reference.', 'lossy', layer, 'editing');
   }
 
   if (text.warp?.style && text.warp.style !== 'none') {
-    addWarning(warnings, 'warped-text-not-editable', 'Photoshop text warp metadata is not editable; the imported bitmap remains the visual reference.', 'lossy', layer);
+    addWarning(warnings, 'warped-text-not-editable', 'Photoshop text warp metadata is not editable; the imported bitmap remains the visual reference.', 'lossy', layer, 'editing');
   }
 
   addWarning(warnings, 'text-layout-approximated', 'Editable text uses one CSS font/style and approximate positioning; the PSD raster preview is preserved until the text is changed.', 'lossy', layer);
@@ -2029,6 +2024,7 @@ function importBlendIf(
       + 'Photoshop multiplies every range together; only the composite-gray range was imported.',
       'lossy',
       layer,
+      'look',
     );
   }
 
@@ -2047,6 +2043,7 @@ function importBlendIf(
         + 'Photoshop multiplies them together; only the first was imported.',
         'lossy',
         layer,
+        'look',
       );
     }
 
@@ -2490,40 +2487,47 @@ function reportEffectImportLosses(
   warnings: PhotoshopWarning[],
   layer: Pick<Layer, 'id' | 'name'>,
 ): void {
+  const loses = effectsLoss(effects, state.clamped || state.colorRefused || state.unitsRefused || imported >= MAX_IMPORTED_STYLES_PER_LAYER);
+  const warned = warnings.length;
+
   if (psdEffectIsPresent(effects.satin)) {
-    addWarning(warnings, 'effect-satin-not-imported', `Satin on "${layer.name}" has no counterpart and was dropped.`, 'lossy', layer);
+    addWarning(warnings, 'effect-satin-not-imported', `Satin on "${layer.name}" has no counterpart and was dropped.`, 'lossy', layer, loses);
   }
 
   if (psdEffectIsPresent(effects.patternOverlay)) {
-    addWarning(warnings, 'effect-pattern-overlay-not-imported', `Pattern Overlay on "${layer.name}" has no counterpart and was dropped; PSD pattern data is not decodable here.`, 'lossy', layer);
+    addWarning(warnings, 'effect-pattern-overlay-not-imported', `Pattern Overlay on "${layer.name}" has no counterpart and was dropped; PSD pattern data is not decodable here.`, 'lossy', layer, loses);
   }
 
   if (state.blendModeDropped) {
-    addWarning(warnings, 'effect-blend-mode-not-imported', `One or more effects on "${layer.name}" use a non-default blend mode. Layer styles composite with their fixed operator, so the result can differ.`, 'lossy', layer);
+    addWarning(warnings, 'effect-blend-mode-not-imported', `One or more effects on "${layer.name}" use a non-default blend mode. Layer styles composite with their fixed operator, so the result can differ.`, 'lossy', layer, loses);
   }
 
   if (state.colorRefused) {
-    addWarning(warnings, 'effect-color-space-not-imported', `An effect color on "${layer.name}" is CMYK, HSB, Lab, or Grayscale. Those carry ambiguous ranges in the PSD, so the style's default color was kept rather than guessing.`, 'lossy', layer);
+    addWarning(warnings, 'effect-color-space-not-imported', `An effect color on "${layer.name}" is CMYK, HSB, Lab, or Grayscale. Those carry ambiguous ranges in the PSD, so the style's default color was kept rather than guessing.`, 'lossy', layer, loses);
   }
 
   if (state.unitsRefused) {
-    addWarning(warnings, 'effect-units-not-imported', `An effect measurement on "${layer.name}" is not a length this importer can resolve, so the style default was used.`, 'lossy', layer);
+    addWarning(warnings, 'effect-units-not-imported', `An effect measurement on "${layer.name}" is not a length this importer can resolve, so the style default was used.`, 'lossy', layer, loses);
   }
 
   if (state.clamped) {
-    addWarning(warnings, 'effect-measurement-clamped', `An effect measurement on "${layer.name}" exceeded the editable range for that control and was clamped.`, 'lossy', layer);
+    addWarning(warnings, 'effect-measurement-clamped', `An effect measurement on "${layer.name}" exceeded the editable range for that control and was clamped.`, 'lossy', layer, loses);
   }
 
   if (state.unsupportedParams.size > 0) {
     const names = [...state.unsupportedParams].sort().join(', ');
-    addWarning(warnings, 'effect-parameters-not-imported', `Effects on "${layer.name}" use parameters with no counterpart (${names}); the rest of each effect was imported.`, 'lossy', layer);
+    addWarning(warnings, 'effect-parameters-not-imported', `Effects on "${layer.name}" use parameters with no counterpart (${names}); the rest of each effect was imported.`, 'lossy', layer, loses);
   }
 
   if (imported >= MAX_IMPORTED_STYLES_PER_LAYER) {
-    addWarning(warnings, 'effect-count-truncated', `"${layer.name}" carries more than ${countNoun(MAX_IMPORTED_STYLES_PER_LAYER, 'effect')}; the rest were dropped.`, 'lossy', layer);
+    addWarning(warnings, 'effect-count-truncated', `"${layer.name}" carries more than ${countNoun(MAX_IMPORTED_STYLES_PER_LAYER, 'effect')}; the rest were dropped.`, 'lossy', layer, loses);
+  }
+
+  // Nothing above says it for a color in Multiply or Screen, a glow made of a gradient, or a gradient's ends.
+  if (loses && warnings.length === warned) {
+    addWarning(warnings, 'effect-parameters-not-imported', `Effects on "${layer.name}" look different here than in Photoshop.`, 'lossy', layer, loses);
   }
 }
-
 
 /**
  * ---------------------------------------------------------------------------
@@ -2808,26 +2812,26 @@ function noteUnsupportedLayerMetadata(
   group: boolean,
 ): void {
   if (source.fillOpacity !== undefined && source.fillOpacity !== 1) {
-    addWarning(warnings, 'fill-opacity-not-imported', photoshopAdjustmentImportCopy.fillDiscarded(source.fillOpacity), 'lossy', layer);
+    addWarning(warnings, 'fill-opacity-not-imported', photoshopAdjustmentImportCopy.fillDiscarded(source.fillOpacity), 'lossy', layer, 'look');
   }
 
   if (source.effects && group) {
     // `Compositor.hasActiveStyles` requires `layer.type === 'raster'`, so styles attached to a group
     // would inspect and save correctly while rendering nothing at all. Refusing them loudly beats
     // producing a document that silently disagrees with the PSD composite.
-    addWarning(warnings, 'group-layer-effects-not-imported', `Photoshop effects on the group "${layer.name}" were not imported; layer styles render on raster layers only.`, 'lossy', layer);
+    addWarning(warnings, 'group-layer-effects-not-imported', `Photoshop effects on the group "${layer.name}" were not imported; layer styles render on raster layers only.`, 'lossy', layer, effectsLoss(source.effects, true));
   }
 
   if (source.knockout) {
-    addWarning(warnings, 'knockout-not-imported', 'Photoshop knockout blending is not represented.', 'lossy', layer);
+    addWarning(warnings, 'knockout-not-imported', 'Photoshop knockout blending is not represented.', 'lossy', layer, 'look');
   }
 
   if (source.blendInteriorElements || source.blendClippendElements === false) {
-    addWarning(warnings, 'advanced-blending-not-imported', 'Photoshop advanced blending options are not represented.', 'lossy', layer);
+    addWarning(warnings, 'advanced-blending-not-imported', 'Photoshop advanced blending options are not represented.', 'lossy', layer, 'look');
   }
 
   if (group && source.artboard) {
-    addWarning(warnings, 'artboard-group-imported', 'A Photoshop artboard was imported as a regular group.', 'lossy', layer);
+    addWarning(warnings, 'artboard-group-imported', 'A Photoshop artboard was imported as a regular group.', 'lossy', layer, 'look');
   }
 }
 
@@ -2850,16 +2854,16 @@ function importBlendMode(
   }
 
   if (source === 'darker color') {
-    addWarning(warnings, 'darker-color-approximated', 'Photoshop Darker Color was approximated with Darken.', 'lossy', layer);
+    addWarning(warnings, 'darker-color-approximated', 'Photoshop Darker Color was approximated with Darken.', 'lossy', layer, 'look');
     return 'darken';
   }
 
   if (source === 'lighter color') {
-    addWarning(warnings, 'lighter-color-approximated', 'Photoshop Lighter Color was approximated with Lighten.', 'lossy', layer);
+    addWarning(warnings, 'lighter-color-approximated', 'Photoshop Lighter Color was approximated with Lighten.', 'lossy', layer, 'look');
     return 'lighten';
   }
 
-  addWarning(warnings, 'unsupported-blend-mode', `Photoshop blend mode "${source}" was imported as Normal.`, 'lossy', layer);
+  addWarning(warnings, 'unsupported-blend-mode', `Photoshop blend mode "${source}" was imported as Normal.`, 'lossy', layer, 'look');
   return 'normal';
 }
 
@@ -3483,18 +3487,13 @@ function addWarning(
   message: string,
   severity: PhotoshopWarningSeverity,
   layer?: Pick<Layer, 'id' | 'name'>,
+  loses?: ReadingLoss,
 ): void {
   if (warnings.some((warning) => warning.code === code && warning.layerId === layer?.id)) {
     return;
   }
 
-  warnings.push({
-    code,
-    layerId: layer?.id,
-    layerName: layer?.name,
-    message,
-    severity,
-  });
+  warnings.push({ code, layerId: layer?.id, layerName: layer?.name, loses, message, severity });
 }
 
 const exportSizeRefusals = new WeakSet<object>();
