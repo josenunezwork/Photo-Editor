@@ -46,14 +46,16 @@ interface Saving { readonly stop: AbortController; readonly saved: number; reado
 export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: DroppedPhotos; readonly onClose: () => void }) {
   const [session] = useState(() => createConvertSession());
   const photos = useSyncExternalStore(session.subscribe, session.photos);
-  const [settings, setSettings] = useState(() => lastConvertSettings);
-  const [limit, setLimit] = useState(() => lastConvertLimit);
+  const [settings, setSettings] = useState(lastConvertSettings);
+  const [limit, setLimit] = useState(lastConvertLimit);
   const [reading, setReading] = useState(dropped !== undefined);
   const [note, setNote] = useState('');
   const [dragging, setDragging] = useState(false);
   const [lookedAt, setLookedAt] = useState<number | null>(null);
   const [saving, setSaving] = useState<Saving | null>(null);
   const [receipt, setReceipt] = useState('');
+  const [receiptIsError, setReceiptIsError] = useState(false);
+  const clearReceipt = () => { setReceipt(''); setReceiptIsError(false); };
   const aiMark = useStore(aiMarkChoice, (choice) => choice.on);
   const picker = useRef<HTMLInputElement>(null);
   /** Where the keyboard starts: Choose Photos, or the format once there are photos. */
@@ -62,6 +64,10 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
   const locked = saving !== null;
 
   const { maxBytes, error: limitError } = parseExportByteLimit(limit);
+  useEffect(() => {
+    lastConvertSettings = settings;
+    if (limitError === null) lastConvertLimit = limit;
+  }, [limit, limitError, settings]);
   const plan = convertPlan({ ...settings, maxBytes }, photos.length, aiMark);
   const planKey = JSON.stringify(plan);
   useEffect(() => {
@@ -76,6 +82,7 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
     session.add(read.photos);
     setNote(read.note);
     setReceipt('');
+    setReceiptIsError(false);
   }, [session]);
 
   const take = useCallback((drop: DroppedPhotos) => {
@@ -127,14 +134,7 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
   const nameOf = new Map(onePdf ? [] : readable.map((photo, index) => [photo.id, names[index]!]));
   const bytesOf = ({ made }: PhotoToConvert) => made && (format === 'pdf' && !onePdf ? pdfBytes(made.file.size, 1) : made.file.size);
 
-  const change = (next: Partial<ConvertSettings>) => {
-    setSettings((now) => {
-      const updated = { ...now, ...next };
-      lastConvertSettings = updated;
-      return updated;
-    });
-    setReceipt('');
-  };
+  const change = (next: Partial<ConvertSettings>) => { setSettings((now) => ({ ...now, ...next })); clearReceipt(); };
   const look = useCallback((id: number | null) => { session.lookAt(id); setLookedAt(id); }, [session]);
   const rowButton = (id: number | undefined) => list.current?.querySelector<HTMLElement>(`[data-convert-look="${String(id)}"]`);
   const back = () => {
@@ -148,6 +148,7 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
     const next = all[at + 1] ?? all[at - 1];
     session.remove(id);
     setReceipt('');
+    setReceiptIsError(false);
     // The button that was pressed is gone.
     list.current?.querySelector<HTMLElement>(`[data-convert-look="${String(next?.id)}"]`)?.focus();
   }, [session]);
@@ -165,11 +166,12 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
     running.current = stop;
     let saved = 0;
     let total = 0;
-    setReceipt('');
+    let folder: FileSystemDirectoryHandle | null = null;
+    clearReceipt();
     setSaving({ stop, saved, total });
     try {
       // Before anything else: a folder can only be asked for within the click itself.
-      const folder = kind === 'folder' ? await window.showDirectoryPicker!({ mode: 'readwrite' }) : null;
+      folder = kind === 'folder' ? await window.showDirectoryPicker!({ mode: 'readwrite' }) : null;
       session.follow(plan);
       await session.answers(stop.signal);
       const ready = session.photos().flatMap((photo) => photo.made ? [{ file: photo.file, made: photo.made }] : []);
@@ -177,7 +179,18 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
       total = files.length;
       if (folder) {
         setSaving({ stop, saved, total });
-        await saveToFolder(folder, files, stop.signal, (count) => { saved = count; setSaving({ stop, saved, total }); });
+        const result = await saveToFolder(folder, files, stop.signal, (count) => { saved = count; setSaving({ stop, saved, total }); });
+        if (result.stopped || stop.signal.aborted) {
+          setReceipt(COPY.stopped(result.saved, total));
+        } else if (result.failed > 0) {
+          setReceipt(COPY.folderRefused(folder.name, result.saved, total));
+          setReceiptIsError(true);
+        } else if (result.saved > 0) {
+          setReceipt(COPY.savedTo(result.saved, folder.name));
+        } else {
+          setReceipt(COPY.nothing);
+        }
+        return;
       } else if (total > 0) {
         const failed = COPY.failed(0, total);
         const zip = total === 1 ? null : await storedZipBlob(files, () => !stop.signal.aborted, { writeFailed: failed, fileNameTooLong: failed });
@@ -188,9 +201,12 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
           return;
         }
       }
-      setReceipt(stop.signal.aborted ? COPY.stopped(saved, total) : folder && saved > 0 ? COPY.savedTo(saved, folder.name) : COPY.nothing);
+      setReceipt(stop.signal.aborted ? COPY.stopped(saved, total) : COPY.nothing);
     } catch (error) {
-      if (!isFsAccessAbort(error)) setReceipt(COPY.failed(saved, total));
+      if (!isFsAccessAbort(error)) {
+        setReceipt(kind === 'folder' ? COPY.folderRefused(folder?.name ?? '', saved, total) : COPY.failed(saved, total));
+        setReceiptIsError(true);
+      }
     } finally {
       setSaving(null);
     }
@@ -200,7 +216,7 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
   const shown = readable[shownAt];
   const step = (to: PhotoToConvert | undefined) => to ? () => look(to.id) : null;
   const choose = () => picker.current?.click();
-  const single = onePdf || (settled ? made.length === 1 : readable.length === 1);
+  const single = onePdf || photos.length === 1 || (settled ? made : readable).length === 1;
   const nothing = settled && made.length === 0;
   const toFolder = supportsDirectoryPicker() && !single;
 
@@ -210,12 +226,12 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
         <p className="numeric shrink-0 text-[13px] tabular-nums text-primary">{COPY.progress(done, photos.length)}</p>
         <div className="min-w-0 max-w-80 flex-1"><PhotoArches done={done} failed={unread} total={photos.length} /></div>
       </div> : <p className="flex min-w-0 items-baseline gap-3" role="status">
-        {made.length > 0 ? <span className="numeric shrink-0 text-[15px] font-semibold tabular-nums text-primary">{COPY.total(before, after)}</span> : null}
+        {made.length > 0 && !receiptIsError ? <span className="numeric shrink-0 text-[15px] font-semibold tabular-nums text-primary">{COPY.total(before, after)}</span> : null}
         {!saving && !receipt && unread > 0 ? <button className={QUIET_LINK_CLASS} onClick={() => {
           look(null);
           requestAnimationFrame(() => list.current?.querySelector('[data-convert-photo="failed"]')?.scrollIntoView({ block: 'center' }));
         }} type="button">{COPY.unread(unread)}</button>
-          : <span className="min-w-0 truncate text-[12px] text-secondary">{saving ? toFolder && saving.total > 0 ? COPY.saving(saving.saved, saving.total) : COPY.packing : receipt}</span>}
+          : <span className={receiptIsError && !saving ? 'min-w-0 text-[12px] leading-4 text-primary' : 'min-w-0 truncate text-[12px] text-secondary'} title={saving ? undefined : receipt || undefined}>{saving ? toFolder && saving.total > 0 ? COPY.saving(saving.saved, saving.total) : COPY.packing : receipt}</span>}
       </p>}
     </div>
     {saving ? <button className={BUTTON_SECONDARY_LARGE} onClick={() => saving.stop.abort()} type="button">{COPY.stop}</button> : <>
@@ -242,14 +258,7 @@ export function ConvertPhotosDialog({ dropped, onClose }: { readonly dropped?: D
         rail?.toggleAttribute('inert', locked);
         if (dropped) start.current = rail?.querySelector<HTMLElement>('[aria-checked="true"]') ?? null;
       }}>
-        <ConvertSettingsRail limit={limit} limitInvalid={limitError !== null} onChange={change} onLimitChange={(next) => {
-          setLimit((now) => {
-            const updated = typeof next === 'function' ? next(now) : next;
-            lastConvertLimit = updated;
-            return updated;
-          });
-          setReceipt('');
-        }} settings={settings} />
+        <ConvertSettingsRail limit={limit} limitInvalid={limitError !== null} onChange={change} onLimitChange={(next) => { setLimit(next); clearReceipt(); }} settings={settings} />
       </section>
       <div className="relative isolate flex min-h-0 min-w-0 flex-1">
         {dragging ? <div aria-hidden="true" className="absolute -inset-2 -z-10 animate-fade-in rounded-floating border-2 border-accent bg-accent-surface" /> : null}

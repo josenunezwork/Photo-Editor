@@ -2,6 +2,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown } from 'lucide-react';
 import { Suspense, useState } from 'react';
 import { isTextBendActive, type TextBendStyle, type TextContent } from '@/model/Layer';
+import { POPOVER_COLLISION_PADDING } from '@/ui/primitives/menuStyles';
 import { retryableSurface } from './LazySurfaceBoundary';
 import type { TextBendChange } from './TextBendMenu';
 import { GHOST_OPTION_BUTTON_CLASS } from './toolOptionsBarCopy';
@@ -40,7 +41,7 @@ export function TextBendOption({ onChange, onCommit, onReturnFocus, text }: {
           align="start"
           aria-label="Bend"
           className="z-dialog rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating outline-none data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
-          collisionPadding={8}
+          collisionPadding={POPOVER_COLLISION_PADDING}
           data-gimpshop-focus-layer="true"
           onCloseAutoFocus={(event) => {
             if (!onReturnFocus) return;

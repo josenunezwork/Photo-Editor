@@ -18,4 +18,25 @@ export const SHARED_EDIT_SOURCE_PATHS = {
   // By itself: a start of the app reads it as soon as any project was given an edit.
   'menu-rare-given-edits': ['src/ui/projects/give-edit-lazy/LatePhotoWatch.tsx', 'src/ui/projects/give-edit-lazy/giveEditCopy.ts', 'src/ui/projects/give-edit-lazy/givenEdits.ts',
     'src/ui/projects/photosByReason.ts'],
+  // View -> Group similar shots: stored in the background so By Product users never load it.
+  'menu-rare-similar-shots': [
+    'src/ui/projects/similar-shots-lazy/ProjectSimilarShotsGrid.tsx',
+    'src/ui/projects/similar-shots-lazy/SimilarStackReview.tsx',
+    'src/ui/projects/similar-shots-lazy/similarShotFeatures.ts',
+    'src/ui/projects/similar-shots-lazy/similarShotFlags.ts',
+    'src/ui/projects/similar-shots-lazy/similarShotGrouping.ts',
+    'src/ui/projects/similar-shots-lazy/similarShotStore.ts',
+    'src/ui/projects/similar-shots-lazy/useSimilarShots.ts',
+  ],
+  'menu-rare-calendar': [
+    'src/lib/document/calendar/calendarDates.ts',
+    'src/lib/document/calendar/calendarDocument.ts',
+    'src/lib/document/calendar/calendarLayout.ts',
+    'src/lib/export/pdfProductionGeometry.ts',
+    'src/ui/projects/calendar-lazy/CalendarDialog.tsx',
+    'src/ui/projects/calendar-lazy/CalendarExportDialog.tsx',
+    'src/ui/projects/calendar-lazy/CalendarPagePreview.tsx',
+    'src/ui/projects/calendar-lazy/CalendarWorkspaceBar.tsx',
+    'src/ui/projects/calendar-lazy/calendarProject.ts',
+  ],
 } as const;

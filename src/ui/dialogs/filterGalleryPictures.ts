@@ -171,11 +171,12 @@ export function useFilterGalleryPictures(actions: CanvasActions | null, document
       const host = createWholeLayerFilterWorkerHost();
       stop.signal.addEventListener('abort', () => host.dispose());
       const { height, width } = plain;
+      const preserveAlpha = activeLayerOf(document)?.transparencyLocked === true;
       for (const method of [...waiting]) {
         const params = pictureParams(method, markGrowth(document), Math.max(document.width, document.height), Math.max(width, height));
         const outcome = await host.run({
           coverage, height, identity: host.nextIdentity('filter-gallery', method, 0), method, params,
-          pixels: new Uint8ClampedArray(plain.data), width,
+          pixels: new Uint8ClampedArray(plain.data), preserveAlpha, width,
         });
         if (stop.signal.aborted) return;
         waiting.delete(method);

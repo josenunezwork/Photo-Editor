@@ -181,7 +181,7 @@ export function capturePhotoAtSave(
     store: async () => {
       const library = await loadProjectDocuments();
       await assertSnapshotFits(library, document, 'editable');
-      if (!read) throw new library.ProjectSnapshotCapacityError(SNAPSHOT_CAPACITY_COPY.offerFlattened);
+      if (!read) throw new library.ProjectSnapshotCapacityError(SNAPSHOT_CAPACITY_COPY.offerFlattened, { cause: new PhotoLeftAloneError(TOO_LARGE_MESSAGE) });
       const { pixels } = await read;
       const saved = await library.saveProjectDocumentSnapshotAtIdV1(snapshotOf(pixels, 'editable', savedSelections), createId('library-doc'));
       noteStoredVersion(document, { leftMaskOut: pixels.settled.unreadable.length > 0, storedDepth: saved.storedDepth, savedSelections });

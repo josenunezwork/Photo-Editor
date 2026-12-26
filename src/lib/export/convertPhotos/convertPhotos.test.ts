@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { convertedNames } from '@/ui/dialogs/convertPhotos/convertedFiles';
 
 import { readCameraData, withCameraData } from './cameraData';
-import { photosPdf } from './convertDelivery';
+import { photosPdf, saveToFolder } from './convertDelivery';
 import { CONVERT_DEFAULTS, convertPlan, fitUnderLimit, pdfBytes, type ConvertSettings } from './convertPhotosModel';
 import { createConvertSession, type ConvertWorker } from './convertSession';
 
@@ -101,4 +101,59 @@ it('works on a few photos at once, and goes on after one that breaks its worker'
   expect(most).toBe(4);
   expect(session.photos().filter((photo) => photo.made)).toHaveLength(8);
   expect(session.photos().find((photo) => photo.failure)?.file.name).toBe('broken');
+});
+
+it('keeps saving the remaining photos when one write to the folder is refused', async () => {
+  const originalLocks = navigator.locks;
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: { request: (_name: string, fn: () => unknown) => fn() },
+  });
+  const written: string[] = [];
+  const directory = {
+    name: 'Exports',
+    getFileHandle: async (name: string, opts?: { create?: boolean }) => {
+      if (!opts?.create) throw new DOMException('missing', 'NotFoundError');
+      if (name === 'locked.jpg') throw new DOMException('read only', 'NotAllowedError');
+      let size = 0;
+      let staged = 0;
+      return {
+        getFile: async () => ({ size }),
+        createWritable: async () => ({
+          write: async (file: File) => { staged = file.size; },
+          close: async () => { size = staged; written.push(name); },
+          abort: async () => undefined,
+        }),
+      };
+    },
+    removeEntry: async () => undefined,
+  } as unknown as FileSystemDirectoryHandle;
+  try {
+    const progress: number[] = [];
+    const result = await saveToFolder(directory, [
+      { name: 'locked.jpg', blob: new Blob(['a']) },
+      { name: 'ok1.jpg', blob: new Blob(['b']) },
+      { name: 'ok2.jpg', blob: new Blob(['c']) },
+    ], new AbortController().signal, (n) => progress.push(n));
+    expect(result).toEqual({ saved: 2, failed: 1, stopped: false });
+    expect(written).toEqual(['ok1.jpg', 'ok2.jpg']);
+    expect(progress).toEqual([1, 2]);
+
+    // A read-only folder stops early after repeated initial permission denials instead of retrying every file.
+    let attempts = 0;
+    const readOnlyDir = {
+      name: 'ReadOnly',
+      getFileHandle: async () => {
+        attempts += 1;
+        throw new DOMException('read only', 'NotAllowedError');
+      },
+      removeEntry: async () => undefined,
+    } as unknown as FileSystemDirectoryHandle;
+    const many = Array.from({ length: 10 }, (_, i) => ({ name: `p${i}.jpg`, blob: new Blob(['x']) }));
+    const denied = await saveToFolder(readOnlyDir, many, new AbortController().signal, () => undefined);
+    expect(denied).toEqual({ saved: 0, failed: 10, stopped: false });
+    expect(attempts).toBeLessThanOrEqual(3);
+  } finally {
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: originalLocks });
+  }
 });

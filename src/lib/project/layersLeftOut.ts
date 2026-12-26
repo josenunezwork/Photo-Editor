@@ -44,6 +44,8 @@ export interface UnseenLoss {
   /** Bits per channel in the file, when they are more than the 8 a project keeps. */
   readonly bits: number | null;
   readonly editing: boolean;
+  /** First-page / first-frame note for multi-page TIFFs or moving GIFs opened by a run. */
+  readonly firstPictureNote?: string;
 }
 
 /** By document, for photos opened by a run: its save has to say it, because nobody saw the photo open. */
@@ -52,8 +54,22 @@ export const unseenLosses = new Map<string, UnseenLoss>();
 /** By `tileDocumentId` of the copy that recorded steps saved: the same in words, for the run's results while this page is open. */
 export const savedCopyNotes = new Map<string, string>();
 
+const FIRST_PICTURE_NOTE_PATTERN = /Opened (?:page|frame) 1(?: of \d+)? of “[^”]+”\./u;
+
+function extractFirstPictureNote(warning: string | null, extraNotes?: readonly string[]): string | undefined {
+  for (const note of extraNotes ?? []) {
+    const matched = FIRST_PICTURE_NOTE_PATTERN.exec(note);
+    if (matched) return matched[0];
+  }
+  if (!warning) return undefined;
+  return FIRST_PICTURE_NOTE_PATTERN.exec(warning)?.[0];
+}
+
 /** For a run that decodes a photo itself and shows its `warning` to nobody. */
-export function rememberReducedBits({ bitDepth, id }: Document, warning: string | null): void {
+export function rememberReducedBits({ bitDepth, id }: Document, warning: string | null, extraNotes?: readonly string[]): void {
   const bits = bitDepth === 16 ? bitDepth : bitsBeforeReduction(warning);
-  if (bits !== null) unseenLosses.set(id, { bits, editing: false });
+  const firstPictureNote = extractFirstPictureNote(warning, extraNotes);
+  if (bits !== null || firstPictureNote !== undefined) {
+    unseenLosses.set(id, { bits, editing: false, ...(firstPictureNote ? { firstPictureNote } : {}) });
+  }
 }

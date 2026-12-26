@@ -20,6 +20,8 @@ export interface PixelSortOptions {
   high?: number;
   /** Sort ascending (dark→bright) or descending. Default true. */
   ascending?: boolean;
+  /** Lock Transparent Pixels: keep alpha-0 pixels in place and preserve each pixel's alpha byte. */
+  preserveAlpha?: boolean;
 }
 
 function luma(r: number, g: number, b: number): number {
@@ -173,6 +175,7 @@ export function pixelSort(img: RgbaImage, options: PixelSortOptions = {}): RgbaI
   let high = options.high ?? 200;
   if (low > high) [low, high] = [high, low];
   const ascending = options.ascending ?? true;
+  const preserveAlpha = options.preserveAlpha === true;
 
   const bytes = out.data;
   const words = new Uint32Array(bytes.buffer, bytes.byteOffset, width * height);
@@ -184,9 +187,15 @@ export function pixelSort(img: RgbaImage, options: PixelSortOptions = {}): RgbaI
       const base = y * width;
       for (let x = 0; x < width; x += 1) {
         const o = (base + x) * 4;
-        lum[x] = luma(bytes[o], bytes[o + 1], bytes[o + 2]);
+        lum[x] = preserveAlpha && bytes[o + 3] === 0 ? -1 : luma(bytes[o], bytes[o + 1], bytes[o + 2]);
       }
       sortLine(words.subarray(base, base + width), lum, width, low, high, ascending, sc);
+      if (preserveAlpha) {
+        for (let x = 0; x < width; x += 1) {
+          const o = (base + x) * 4;
+          bytes[o + 3] = data[o + 3]!;
+        }
+      }
     }
   } else {
     const stripPx = new Uint32Array(STRIP * height);
@@ -199,7 +208,7 @@ export function pixelSort(img: RgbaImage, options: PixelSortOptions = {}): RgbaI
         for (let k = 0; k < w; k += 1) {
           const o = (row + k) * 4;
           stripPx[k * height + y] = words[row + k];
-          stripLum[k * height + y] = luma(bytes[o], bytes[o + 1], bytes[o + 2]);
+          stripLum[k * height + y] = preserveAlpha && bytes[o + 3] === 0 ? -1 : luma(bytes[o], bytes[o + 1], bytes[o + 2]);
         }
       }
       for (let k = 0; k < w; k += 1) {
@@ -216,7 +225,13 @@ export function pixelSort(img: RgbaImage, options: PixelSortOptions = {}): RgbaI
       }
       for (let y = 0; y < height; y += 1) {
         const row = y * width + c0;
-        for (let k = 0; k < w; k += 1) words[row + k] = stripPx[k * height + y];
+        for (let k = 0; k < w; k += 1) {
+          words[row + k] = stripPx[k * height + y];
+          if (preserveAlpha) {
+            const o = (row + k) * 4;
+            bytes[o + 3] = data[o + 3]!;
+          }
+        }
       }
     }
   }

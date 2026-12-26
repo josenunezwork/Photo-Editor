@@ -5,7 +5,10 @@ import type { GeneralImageCandidate, GeneralImageTaskView } from '@/lib/automati
 // What the task and follow-up controllers read of a program run between runs. Kept out of generalImageProgramTask.ts,
 // which carries the whole layer-program engine and loads only when a run needs it: import only types from it here.
 
-/** Review is advisory to Keep, but a finished review outranks a pending one when retaining a draft. */
+/**
+ * Review is advisory to Keep, but a finished review outranks a pending one when retaining a draft. A picture this request
+ * paid for comes before both: a run that stops or fails hands back what was bought, and the free drafts stay beside it.
+ */
 export function orderLayerProgramDrafts(
   session: GeneralImageProgramSession, candidates: readonly GeneralImageCandidate[], revision: number,
 ): GeneralImageCandidate[] {
@@ -13,7 +16,13 @@ export function orderLayerProgramDrafts(
     const draft = session.drafts?.get(candidate.pixels);
     return candidate.reviewRevision === revision && draft?.reviewed ? draft.verdict : null;
   };
+  const bought = (candidate: GeneralImageCandidate) => {
+    const program = candidate.reviewRevision === revision ? session.drafts?.get(candidate.pixels)?.program : undefined;
+    return Number(program !== undefined && [...program.pre, ...program.post].some(layer => layer.kind === 'patch' && 'generative' in layer.source));
+  };
   return candidates.filter(candidate => !candidate.localVariant && !session.drafts?.get(candidate.pixels)?.superseded).sort((a, b) => {
+    const paidFirst = bought(b) - bought(a);
+    if (paidFirst) return paidFirst;
     const first = reviewedVerdict(a), second = reviewedVerdict(b);
     if (first && second) {
       const preferred = session.bestReviewedDraft?.revision === revision ? session.bestReviewedDraft.candidateId : undefined;

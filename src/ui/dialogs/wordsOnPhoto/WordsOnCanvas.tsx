@@ -20,6 +20,7 @@ interface WordsOnCanvasProps {
   readonly isKeyed: boolean;
   readonly onPress: () => void;
   readonly onMove: (place: WordsPlace) => void;
+  readonly onDragEnd: () => void;
 }
 
 /**
@@ -48,9 +49,11 @@ export function WordsOnCanvas(props: WordsOnCanvasProps) {
       drag.backdrop.style.cursor = 'grabbing';
       live.current.onPress();
     };
-    const letGo = () => {
+    const letGo = (commit: boolean) => {
       if (drag) drag.backdrop.style.cursor = 'grab';
+      const wasDragging = drag !== null;
       drag = null;
+      if (wasDragging && commit) live.current.onDragEnd();
     };
     const move = (event: PointerEvent) => {
       if (drag && event.pointerId === drag.pointerId && event.buttons !== 0) {
@@ -58,19 +61,19 @@ export function WordsOnCanvas(props: WordsOnCanvasProps) {
         onMove({ ...drag.from, x: drag.from.x + (event.clientX - drag.x) / scale / photo.width, y: drag.from.y + (event.clientY - drag.y) / scale / photo.height });
         return;
       }
-      if (drag) letGo();
+      if (drag) letGo(true);
       const isOn = isOnWords(event);
       setIsTouched(isOn);
       if (isPhotoSheetBackdrop(event.target)) event.target.style.cursor = isOn ? 'grab' : '';
     };
-    const release = (event: PointerEvent) => { if (event.pointerId === drag?.pointerId) letGo(); };
+    const release = (event: PointerEvent) => { if (event.pointerId === drag?.pointerId) letGo(true); };
     // Ahead of the window, which Escape would close: the words go back to where they were.
     const escape = (event: KeyboardEvent) => {
       if (!drag || event.key !== 'Escape') return;
       event.preventDefault();
       event.stopImmediatePropagation();
       live.current.onMove(drag.from);
-      letGo();
+      letGo(false);
     };
     const keepFocus = (event: MouseEvent) => { if (isOnWords(event)) event.preventDefault(); };
     const zoomPhoto = (event: WheelEvent) => {

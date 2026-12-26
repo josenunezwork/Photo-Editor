@@ -188,6 +188,7 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
           maxEdge,
           controller.signal,
           (p) => updateBusyProgress(p.fraction, p.step),
+          true,
         );
         if (controller.signal.aborted || !mountedRef.current) return;
         const entry: PageSessionEntry = {

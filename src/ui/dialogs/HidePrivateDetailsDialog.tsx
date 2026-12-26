@@ -26,10 +26,11 @@ import {
   freshRedactionSeed,
   type RgbaImageBuffer,
 } from '@/lib/pixelOps/hidePrivate/redactPixels';
-import { askForModel, useAsksForModel, type ModelQuestion } from '@/lib/shell/modelQuestion';
+import { askForModel, useAsksForModel } from '@/lib/shell/modelQuestion';
 import { createId } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { lookWithFinder } from '@/ui/canvas/put-behind-lazy/lookWithFinder';
 import { Dialog, Switch, ToggleGroup, type ToggleGroupItem } from '@/ui/primitives';
 import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import {
@@ -67,11 +68,8 @@ interface FindSummary {
   readonly faceUnavailable?: boolean;
 }
 
-/** The person wants no object finder: clicks go by what is round them until the app is opened again. */
-let finderDeclined = false;
-/** Remembered choices for this session so hiding details on the next photo starts the same way. */
+/** The style chosen last, for the next photo. Keeping the photo underneath is never remembered: that starts off every time. */
 let lastHideStyle: HidePrivateStyle = 'blocks';
-let lastKeepBelow = false;
 
 function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError';
@@ -160,7 +158,7 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
   const [preview, setPreview] = useState<RgbaImageBuffer | null>(null);
   const [regions, setRegions] = useState<readonly HidePrivateRegion[]>([]);
   const [style, setStyle] = useState<HidePrivateStyle>(() => lastHideStyle);
-  const [keepBelow, setKeepBelow] = useState(() => lastKeepBelow);
+  const [keepBelow, setKeepBelow] = useState(false);
   const [zoomMode, setZoomMode] = useState<ZoomMode>('fit');
   const [busy, setBusy] = useState<BusyProgress | null>(null);
   const [pickingPoint, setPickingPoint] = useState<{ readonly x: number; readonly y: number } | null>(null);
@@ -495,31 +493,19 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
     stopLooking();
     const { signal } = clickAbortRef.current = new AbortController();
     setPickingPoint(point);
-    const ask = (now: Pick<ModelQuestion, 'progress' | 'stage'>) => askForModel({
-      ...now, model: 'finder', over,
-      onDownload: () => { hideThingAt(point); },
-      onStop: () => { finderDeclined = true; hideThingAt(point); },
-    });
     const read = (longest: number) => actions.sampleMergedPixels(longest) ?? preview;
-    // A finder that is on this device already reports every byte as loaded at once: nothing is downloaded then.
-    let downloads = false;
-    void pickThingAtClick({
-      picture: { id: doc.id, sampleKey, width: docW, height: docH, read, readAsync: (longest) => Promise.resolve(read(longest)), refine: () => Promise.resolve(null) },
-      point,
-      worker: getWorker(),
-      signal,
-      guess: finderDeclined,
-      onDownload: (progress) => {
-        downloads ||= progress.loaded < progress.total;
-        if (downloads && !signal.aborted) ask({ stage: 'downloading', progress });
-      },
-    }).catch(() => ({ finder: 'cannot-run', region: null } as const)).then(({ finder, region }) => {
-      if (signal.aborted) return;
-      stopLooking();
-      if (region) { setErrorText(null); setRegions((now) => [...now, region]); return; }
-      setNothingThere(true);
-      if (finder !== 'used' && finder !== 'cannot-run' && !finderDeclined) ask({ stage: finder === 'not-here' ? 'ask' : finder });
-    });
+    const picture = { id: doc.id, sampleKey, width: docW, height: docH, read, readAsync: (longest: number) => Promise.resolve(read(longest)), refine: () => Promise.resolve(null) };
+    void lookWithFinder(async (options) => {
+      const result = await pickThingAtClick({ picture, point, worker: getWorker(), signal, ...options });
+      return { ...result, found: result.region !== null };
+    }, () => { hideThingAt(point); }, signal, over)
+      .catch(() => null)
+      .then((answer) => {
+        if (signal.aborted) return;
+        setPickingPoint(null);
+        if (answer?.region) { setErrorText(null); setRegions((now) => [...now, answer.region!]); return; }
+        setNothingThere(true);
+      });
   }, [actions, doc, docH, docW, getWorker, preview, sampleKey, stopLooking]);
 
   const handleStagePointerDown = useCallback((event: PointerEvent<HTMLDivElement>) => {
@@ -785,10 +771,7 @@ function HidePrivateDetailsWindow({ onOpenChange, open }: HidePrivateDetailsDial
             data-hide-private-keep-below=""
             disabled={busy !== null}
             label={COPY.keepBelowLabel}
-            onChange={(event) => {
-              lastKeepBelow = event.target.checked;
-              setKeepBelow(event.target.checked);
-            }}
+            onChange={(event) => setKeepBelow(event.target.checked)}
           />
           <p className="text-[12px] leading-4 text-secondary">{keepBelow ? COPY.keptBelowNote : COPY.goneNote}</p>
         </div>

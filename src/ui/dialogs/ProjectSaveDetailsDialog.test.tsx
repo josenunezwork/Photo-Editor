@@ -139,7 +139,7 @@ describe('project save details', () => {
   it('never calls an opened project file unsaved before its first save here', () => {
     mocks.attempt.mockReturnValue(null);
     mount();
-    expect(screen.queryByText(COPY.noAttempt)).toBeNull();
+    expect(screen.queryByText(/not been saved yet/i)).toBeNull();
     expect(screen.getByText('Not saved since you opened it.')).toBeTruthy();
     expect(screen.getByText('Product.gimpshop · no unsaved changes')).toBeTruthy();
   });

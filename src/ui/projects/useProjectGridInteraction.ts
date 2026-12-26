@@ -174,7 +174,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
   }, [ports.shown, start, end, rowsAhead]);
 
   const contentReady = ports.contentReady ?? true;
-  const grouped = ports.grouped ?? scope.groupByProduct;
+  const grouped = ports.grouped ?? (scope.groupByProduct || scope.groupSimilarShots);
 
   // Event handlers and deferred reveals read the latest window through refs, never a stale render's closure.
   const latest = useRef({ shown: ports.shown, allShown, indexById, layout, range, start, end, viewport, contentReady, grouped });
@@ -429,6 +429,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
       size: scope.size,
       ...(scope.squareExplicit ? { square: scope.square, squareExplicit: true } : {}),
       groupByProduct: scope.groupByProduct,
+      groupSimilarShots: scope.groupSimilarShots,
       sort: scope.sort,
     });
   }, [ports.projectId, scope]);
@@ -710,7 +711,16 @@ export function useProjectGridInteraction(ports: GridPorts) {
     gridRef, scope: effectiveScope, size,
     setSize: (next: number) => { keepPlace(); setScope(current => ({ ...current, size: next })); },
     setSquare: (square: boolean) => { keepPlace(); setScope(current => ({ ...current, square, squareExplicit: true })); },
-    setGroupByProduct: (groupByProduct: boolean) => setScope(current => ({ ...current, groupByProduct })),
+    setGroupByProduct: (groupByProduct: boolean) => setScope(current => ({
+      ...current,
+      groupByProduct,
+      ...(groupByProduct ? { groupSimilarShots: false } : {}),
+    })),
+    setGroupSimilarShots: (groupSimilarShots: boolean) => setScope(current => ({
+      ...current,
+      groupSimilarShots,
+      ...(groupSimilarShots ? { groupByProduct: false } : {}),
+    })),
     setSort: (sort: typeof scope.sort) => setScope(current => ({ ...current, sort })),
     onScroll: () => {
       const pane = ports.pane.current;

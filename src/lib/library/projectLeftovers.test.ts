@@ -64,6 +64,9 @@ function rowsOf({ id: projectId, createdAt: projectCreatedAt }: Key, tag: string
     'gimpshop-project-consistency': {
       photos: [{ projectId, projectCreatedAt, refId: 'p', measuredAt: 1 }], settings: [{ projectId, projectCreatedAt }],
     },
+    'gimpshop-project-similar-shots': {
+      features: [{ projectId, projectCreatedAt, photoId: 'p', thumbnailKey: 'rev-1', featureVersion: 2, savedAt: 1 }],
+    },
   };
 }
 
@@ -142,6 +145,16 @@ async function fill(projects: readonly (readonly [Key, string])[]): Promise<void
   await deleteBatchResultPreviewsForJob('none');
   await deleteProjectPrep('none', 0);
   await deleteProjectConsistency({ id: 'none', createdAt: 0 });
+  await new Promise<void>((resolve, reject) => {
+    const req = indexedDB.open('gimpshop-project-similar-shots', 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains('features')) {
+        req.result.createObjectStore('features', { keyPath: ['projectId', 'projectCreatedAt', 'photoId'] });
+      }
+    };
+    req.onsuccess = () => { req.result.close(); resolve(); };
+    req.onerror = () => reject(req.error);
+  });
   for (const [key, tag] of projects) {
     await put(rowsOf(key, tag, key === A_AGAIN ? A_AGAIN.createdAt : 2_000));
     for (const name of keysOf(key)) localStorage.setItem(name, 'x');
