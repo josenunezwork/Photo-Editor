@@ -40,7 +40,7 @@ import { ASK_KEPT_PILL_COPY } from './askKeptPillCopy';
 import { AskComposer, preloadAskReferenceSurfaces } from './AskComposer';
 import { ASK_KEEP_WORDS, readAskDiscardWords } from './askDiscardWords';
 import { AskEnginePausedLine, useAskEngineHeldReply } from './AskEnginePausedLine';
-import { askGlareOffer } from './AskGlareOffer';
+import { askDraftOffer } from './AskAreaFillOffer';
 import { AskOpenPhotoTarget } from './AskOpenPhotoTarget';
 import { AskAreaComposerBar, AskAreaComposerTools } from './area/AskAreaComposerBar';
 import { useAskWordsFollowRun } from './useAskWordsFollowRun';
@@ -1142,9 +1142,9 @@ export function AskExperience(props: AskExperienceProps) {
   const question = needsAnswer && replySettled ? (protectionQuestion ? ASK_COPY.protectBeforeDraft(protectionQuestion) : options?.question) ?? (view.decision?.kind === 'constraint'
     ? ASK_COPY.constraintQuestion(questionClauses.map(clause => clause.wording))
     : view.reply?.kind === 'hint' && view.reply.reason === 'which-quality' ? view.reply.text : ASK_COPY.clarification(affectedWords, view.currentDraft !== null)) : null;
-  // A glare request drafts on the device as recovered highlights: say the glare is still there and offer the engine.
-  const glareOffer = askGlareOffer({ requestText: latestMessage?.text, areaMarked: markedMask !== null, onOpenEngine, onConnectEngine,
-    draftGraph: !setReviewOpen && !taskWorkspaceActive && replySettled && currentRequestDrafted && !kept && !undone && view.reply?.kind === 'draft' ? view.currentDraft?.graph ?? null : null });
+  // A filled area is named as one, a glare drafted as recovered highlights is said to be still there, and both offer the engine.
+  const draftOffer = askDraftOffer({ requestText: latestMessage?.text, words: latestWords, areaMarked: markedMask !== null, engineLabel: engineOpenLabel(latestWords), onOpenEngine, onConnectEngine,
+    draft: !setReviewOpen && !taskWorkspaceActive && replySettled && currentRequestDrafted && !kept && !undone && view.reply?.kind === 'draft' ? view.currentDraft : null });
   // A removal (or "this") the quick edits did not understand is answered in Ask's own words, naming the tool that can.
   const removalHint = (removalTarget !== null || pointRequest) && !activeAskArea.hasArea && !currentRequestDrafted && view.reply?.kind === 'hint' && view.reply.reason === 'not-understood';
   const askedReplyLine = setReviewOpen ? setReplyLine : heldReply !== null ? null : engineRouted && !undone ? latestMessage?.reply ?? null : nativeSpotRequest ? null : offTopic ? ASK_COPY.photoEditsOnly : needsAnswer ? null : questionSetAside ? ASK_COPY.requestSetAside
@@ -1157,7 +1157,7 @@ export function AskExperience(props: AskExperienceProps) {
     : props.engineSetupOpen && !currentRequestDrafted && onDeviceCannot && engineWords.trim().length > 0 ? ASK_COPY.enginePromptForRequest(engineWords)
     : latestMessage?.replyDrafted === false ? (latestMessage.reply === unboundRefusal ? null : latestMessage.reply ?? null)
     : removalHint ? sayFailure(ASK_REFUSAL_COPY.unsupported)
-    : glareOffer.withNote(onDeviceWords(askReplyLineV1(view)))));
+    : draftOffer.withNote(onDeviceWords(askReplyLineV1(view)))));
   const replyLine = areaWords(askedReplyLine);
   // A request refused while an area is marked is answered with up to three things that do work in an area.
   const areaRefused = !engineRouted && activeAskArea.hasArea && hasOpenPhoto && replySettled && !kept && !undone && !currentRequestDrafted
@@ -1312,7 +1312,7 @@ export function AskExperience(props: AskExperienceProps) {
     ? <>{keptUndoAction}<button key="engine-connect-button" type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onConnectEngine?.(enginePrompt.words)}>{ASK_COPY.connectEngine}</button></>
     : enginePrompt.kind === 'one-line' && !enginePrompt.forCompoundRemainder
       ? <>{keptUndoAction}{engineOneLineLink}</>
-      : keptUndoAction ?? (glareOffer.engineAction ? <>{panelKeep}{glareOffer.engineAction}</> : panelKeep);
+      : keptUndoAction ?? (draftOffer.engineAction ? <>{panelKeep}{draftOffer.engineAction}</> : panelKeep);
   // The marking request is said once, in the composer's status; the thread does not print the same sentence again.
   const needsAreaPromptShown = needsAreaHint && openDocument !== null && hasOpenPhoto && replyLine !== null && activeAskArea.toolMode !== 'idle' && activeAskArea.pendingRequest?.prompt === replyLine;
   // Under a refusal: Healing Brush then the engine for a removal, or Point for "this", then three starting points.
