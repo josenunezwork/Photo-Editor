@@ -8,7 +8,7 @@
 import { useLibraryStore } from '@/state/libraryStore';
 import { requestDropProject } from '@/ui/hub/hubDropProject';
 import { createSampleProductFiles } from '@/ui/hub/hubSampleProducts';
-import { SAMPLE_PRODUCT_FOLDER_NAME } from '@/ui/hub/hubSampleProductSpecs';
+import { SAMPLE_PRODUCTS } from '@/ui/hub/hubSampleProductNames';
 import { useEditorStore } from '@/state/editorStore';
 
 import type { ColorLabelId, DriverFile, DriverPart, DriverSeed } from '@/driver/driverApi';
@@ -127,9 +127,9 @@ async function labelProject(projectId: string, name: string, colorLabel: ColorLa
 
 export function createSeed(win: Window): DriverSeed {
   const sampleProject = (): Promise<{ projectId: string }> => serialized(async () => {
-    // The "Sample products" button: draw the photos, show Projects, queue them as one folder.
+    // Start's sample project: read its photos, show Projects, queue them as one folder.
     const files = await createSampleProductFiles();
-    return dropAsProject(win, files, SAMPLE_PRODUCT_FOLDER_NAME, () => {
+    return dropAsProject(win, files, SAMPLE_PRODUCTS.name, () => {
       void requireCanvasActions().openFileList(files, {});
     });
   });

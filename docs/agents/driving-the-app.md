@@ -49,7 +49,7 @@ All methods are on `window.__gimpshopDriver`. `await __gimpshopDriver.ready()` f
 | `pending()` | Snapshot of what is still in flight: automation `jobs`, project `photoPrep`, grid `thumbnails`, `lazySurfaces`, workspace `draws` (count and last time), visible `toasts`, and `models`. |
 | `idle({ quietMs?, timeoutMs?, models? })` | Resolves when nothing has been pending and the workspace has not drawn for `quietMs` (default 500 ms, always at least that long); rejects on timeout (default 30 s) with the snapshot. Toasts are reported, not waited for. Listed `models` are waited on while `absent` or `downloading`. |
 | `models()` | Read-only state per model (`objectFinder`, `subjectCutout`, `catalogueLook`): `absent`, `downloading`, `ready`, `failed` or `unknown`. Only a download in progress is observable today; a cached or loaded model reads `unknown`. It never starts a download. |
-| `seed.sampleProject()` | Creates the built-in "Sample products" project through the path the hub button uses. |
+| `seed.sampleProject()` | Creates the built-in "Sample project" through the path Start's tile uses. |
 | `seed.project({ name, files, colorLabel? })` | Creates a project from caller-supplied image files (or `'sample'`), through the same queue a dropped folder uses, then names and labels it. |
 | `seed.openImage(file, { as? })` | Opens one image as a document (or a layer) through the editor's own open path. |
 | `goto(screen, options?)` | Moves to `hub`, `projects`, `project` or `editor` through the store actions the navigation controls call, and resolves when that screen is mounted. Options: `projectId`, `documentId`, `workspace` (`simple` or `pro`), `ask` (`open` or `closed`; editor or a project only). |
@@ -88,7 +88,7 @@ the words change.
 | `inspector-add` | The Add button that opens the effects picker; reached by the Radix popover attribute, which src does not write. Fragile: reached by accessible name or a library attribute. |
 | `inspector-search` | Adjust panel search for filters and adjustments. Fragile: reached by accessible name or a library attribute. |
 | `hub-nav` | A hub rail section button (absent in the compact rail); the first one in the document. |
-| `hub-try-samples` | The hub button that opens the sample project. Fragile: reached by accessible name or a library attribute. |
+| `hub-try-samples` | The sample project: the tile on Start, or the button in an empty Projects. |
 | `project-grid` | The grid of project cards on the projects screen. |
 | `project-card` | A project card; the first one in the document. |
 | `project-detail` | The open project screen. |
@@ -199,8 +199,8 @@ Chromium; without the variable it is skipped.
 
 | Name | Shows |
 | --- | --- |
-| `project-grid` | The Sample products project on its photo grid, every thumbnail painted. |
-| `project-tour` | Sample products from its suggested look to its export: Use This Look, See Them Together, Keep, Export. The drawn photos need no look model, so it runs with no download and no engine. |
+| `project-grid` | The sample project on its photo grid, every thumbnail painted. |
+| `project-tour` | The sample project from its suggested look to its export: Use This Look, See Them Together, Keep, Export. Its photos stand on plain backdrops and need no look model, so it runs with no download and no engine. |
 | `editor-layers` | A sample photo in the Pro workspace with a text layer added through the Text tool; records a screencast. |
 | `example-slider-strip` | To copy: the layer opacity slider dragged, eight frames in one picture. |
 | `example-panel-themes` | To copy: the Layers panel, dark and light. |
@@ -243,7 +243,7 @@ location of the problem. `project-grid` is a complete example:
 {
   "$schema": "drive-scenario-v1",
   "name": "project-grid",
-  "description": "The built-in Sample products project open on its photo grid.",
+  "description": "The built-in sample project open on its photo grid.",
   "steps": [
     { "step": "seed", "seed": "sampleProject" },
     { "step": "goto", "screen": "project" },
@@ -316,8 +316,8 @@ the GPU without a window too; `GIMPSHOP_BROWSER_GPU=0` restores the software pat
 
 ## Rules
 
-- **Synthetic images only.** Use the sample products drawn in code, the committed `samples/*.png`, or images you
-  generate and pass as bytes. Never point the driver at real or held-out photos; scenario seed files must be
+- **Synthetic images only.** Use the app's own sample photos (made-up pictures), the committed `samples/*.png`, or images
+  you generate and pass as bytes. Never point the driver at real or held-out photos; scenario seed files must be
   `samples/<name>` and the script refuses paths naming held-out data or the fixture photo folder.
 - **Model features go through the normal path.** The driver never downloads a model, changes a setting, accepts a
   prompt or touches a spending, consent, recipient or credential module. If a take needs a model, the scenario

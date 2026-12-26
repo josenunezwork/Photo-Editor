@@ -54,8 +54,8 @@ beforeEach(async () => {
   ports.tryOnSamples.mockImplementation(async (_project, _version, _parameters, refIds: readonly string[], _read,
     onProgress: (done: number, trial: ProjectSampleTrial) => void, _signal, subject: () => Promise<{ refusalReason?: string }>) => {
     for (const [index, refId] of refIds.entries()) {
-      await subject();
-      onProgress(index + 1, { refId, witness: null, trial: null, reason: 'No product was found.' });
+      const evidence = await subject();
+      onProgress(index + 1, { refId, witness: null, trial: null, reason: evidence?.refusalReason ? COPY.sampleNeedsModel : 'No product was found.' });
     }
   });
 });
@@ -85,10 +85,13 @@ async function trySamples() {
 it('asks once the samples needed the model, downloads nothing, and Not Now leaves the step usable', async () => {
   await trySamples();
   expect(document.body.textContent).toContain(SENTENCE);
+  expect(document.body.textContent).toContain(COPY.waitingForDownload);
+  expect(document.body.textContent).not.toContain(COPY.noSampleResult);
   await settle();
   expect(ports.fetchEarly).not.toHaveBeenCalled();
   fireEvent.click(button('Not Now'));
   expect(screen.getByText('3 photos can’t get this look without the download.')).toBeTruthy();
+  expect(document.body.textContent).toContain(COPY.noSampleResult);
   expect(button(COPY.back).disabled).toBe(false);
   await settle();
   expect(ports.fetchEarly).not.toHaveBeenCalled();
@@ -113,6 +116,7 @@ it('Cancel asks again, and a finished download tries, accepts and saves nothing 
   ports.held = true;
   act(() => reportObjectModelDownload(null, 'ready'));
   await screen.findByText('The download is finished.');
+  expect(document.body.textContent).not.toContain(COPY.waitingForDownload);
   await settle();
   expect(ports.tryOnSamples).toHaveBeenCalledTimes(1);
   fireEvent.click(button('Try Again'));
@@ -121,4 +125,20 @@ it('Cancel asks again, and a finished download tries, accepts and saves nothing 
   await waitFor(() => expect(document.querySelector('[data-object-model-need]')).toBeNull());
   expect(ports.accept).not.toHaveBeenCalled();
   expect(ports.save).not.toHaveBeenCalled();
+});
+
+it('shows Waiting for the download only on cards that refused for the missing model', async () => {
+  ports.tryOnSamples.mockImplementationOnce(async (_project, _version, _parameters, refIds: readonly string[], _read,
+    onProgress: (done: number, trial: ProjectSampleTrial) => void, _signal, subject: () => Promise<{ refusalReason?: string }>) => {
+    await subject();
+    onProgress(1, { refId: refIds[0]!, witness: null, trial: null, reason: COPY.sampleNeedsModel });
+    onProgress(2, { refId: refIds[1]!, witness: null, trial: null, reason: 'Couldn’t read this photo.' });
+    onProgress(3, { refId: refIds[2]!, witness: null, trial: null, reason: COPY.sampleNeedsModel });
+  });
+  await trySamples();
+  const modelCard = document.querySelector(`[data-project-method-sample="${ids[0]}"]`)!;
+  const unrelatedCard = document.querySelector(`[data-project-method-sample="${ids[1]}"]`)!;
+  expect(modelCard.textContent).toContain(COPY.waitingForDownload);
+  expect(unrelatedCard.textContent).not.toContain(COPY.waitingForDownload);
+  expect(unrelatedCard.textContent).toContain(COPY.noSampleResult);
 });

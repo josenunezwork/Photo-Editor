@@ -243,7 +243,7 @@ export function FontList({ mixed, onPick, previewOnText, value }: {
 
   const nearest = missing?.nearest;
   return <>
-    <div onKeyDown={handleSearchKeyDown}>
+    <div className="shrink-0" onKeyDown={handleSearchKeyDown}>
       <SearchInput
         className="h-8"
         clearLabel="Clear font search"
@@ -259,7 +259,7 @@ export function FontList({ mixed, onPick, previewOnText, value }: {
     </div>
 
     {missing ? (
-      <div className="mt-2 grid gap-2 rounded-floating bg-control-fill px-2.5 py-2">
+      <div className="mt-2 grid shrink-0 gap-2 rounded-floating bg-control-fill px-2.5 py-2">
         <p className="flex gap-2 text-[11px] leading-4 text-secondary">
           <TriangleAlert aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0 text-warn" />
           <span className="min-w-0">{COPY.missingNotice(missing.font, missing.drawn)}</span>
@@ -273,7 +273,7 @@ export function FontList({ mixed, onPick, previewOnText, value }: {
     ) : null}
 
     {/* Once fonts are in the list there is nothing left to do or read here; the result is still announced. */}
-    <div className={discovery.status === 'loaded' && localFamilyCount > 0 ? 'sr-only' : 'mt-2 flex min-h-9 items-center gap-2 rounded-floating bg-control-fill px-2.5 py-2'}>
+    <div className={discovery.status === 'loaded' && localFamilyCount > 0 ? 'sr-only' : 'mt-2 flex min-h-9 shrink-0 items-center gap-2 rounded-floating bg-control-fill px-2.5 py-2'}>
       {discovery.status === 'loading' ? (
         <span aria-hidden="true" className="inline-flex shrink-0" data-font-discovery-mark="true"><BusyMark size={14} /></span>
       ) : (
@@ -308,7 +308,7 @@ export function FontList({ mixed, onPick, previewOnText, value }: {
     */}
     <div
       aria-label="Font families"
-      className="mt-2 h-[380px] max-h-[calc(var(--radix-popover-content-available-height)-120px)] scroll-pt-7 overflow-y-auto pb-1 pr-1"
+      className="mt-2 h-[380px] min-h-0 scroll-pt-7 overflow-y-auto overscroll-contain pb-1 pr-1"
       onKeyDown={handleListKeyDown}
       ref={bindList}
       role="listbox"
