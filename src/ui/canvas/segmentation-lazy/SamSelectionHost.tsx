@@ -14,13 +14,13 @@ import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialo
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 import { createDesktopSamSelectionClient, desktopSamAvailable } from './desktopSamSelectionClient';
-import type { LocalSegmentationSourceCapture } from './LocalSegmentationSelectionHost';
+import type { CaptureLocalSegmentationSource } from './LocalSegmentationSelectionHost';
 import { createSamSelectionClient, type SamSelectionClient } from './samSelectionClient';
 import { samSelectionCopy as copy } from './samSelectionCopy';
 
 export interface SamSelectionHostProps {
   readonly onClose: () => void;
-  readonly captureSource: () => LocalSegmentationSourceCapture | null;
+  readonly captureSource: CaptureLocalSegmentationSource;
   readonly publishAcceptedSelection: (binding: LocalSegmentationSourceBinding, coverage: Float32Array, label: string, next: 'selection' | 'remove-background') => boolean;
   readonly onPreparationFailure: () => void;
   readonly sourceVersion?: string;
@@ -310,7 +310,8 @@ export function SamSelectionHost({ onClose, captureSource, publishAcceptedSelect
       const status = await client.status(controller.signal);
       if (!current(controller)) return;
       if (status.state !== 'ready') throw new Error('unavailable');
-      const captured = captureSource();
+      const captured = await captureSource();
+      if (!current(controller)) return;
       if (!captured) { onPreparationFailure(); throw new Error('source'); }
       if (captured.width * captured.height > SAM_SELECTION_MAX_PIXELS || captured.width > SAM_SELECTION_MAX_DIMENSION || captured.height > SAM_SELECTION_MAX_DIMENSION) { setMessage(copy.tooLarge); return; }
       const rgba = new Uint8Array(captured.rgba);
