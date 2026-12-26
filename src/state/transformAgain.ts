@@ -1,5 +1,5 @@
 import {
-  frameCenter, isTranslation, layerSetFrame, mapBetweenFrames, mapPoint, mappedAreaEffects, mappedLayer, mappedMaskLayer,
+  frameCenter, isTranslation, layerSetFrame, mapBetweenFrames, mapPoint, mappedLayer, mappedMaskLayer, mappedPlaces,
   type FrameCorners, type LayerSetMap, type LayerSetTarget,
 } from '@/lib/layer/layerSetTransform';
 import { layerHasLockedAncestry, layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
@@ -94,7 +94,7 @@ export function transformAgainOnCopy(): string | null {
           const source = sources.get(layer.id);
           if (source === undefined) return layer;
           const placed = moves.has(source) ? (layer.type === 'raster' ? mapped(layer) : mappedMaskLayer(layer, map)) ?? layer : layer;
-          return areas.has(source) ? { ...placed, effects: mappedAreaEffects(layer, map, target.canvas) } : placed;
+          return areas.has(source) ? { ...placed, ...mappedPlaces(layer, map, target.canvas) } : placed;
         }) };
       },
     },

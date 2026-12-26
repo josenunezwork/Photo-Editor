@@ -1,7 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, Italic, Type } from 'lucide-react';
 
-import { publishBridgedRecentColor } from '@/lib/recent/recentColors';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/shell/toolOptionControls';
 import { startingTextFontSize, type TextContent } from '@/model/Layer';
@@ -156,11 +155,7 @@ export function TextLayerDialog({
   // first Enter on an out-of-range entry shows the kept value and this reason
   // instead of adding a layer at a size never on screen; the next Enter adds.
   const [clampNotice, setClampNotice] = useState<string | null>(null);
-  const pickedColor = useRef<string | null>(null);
-  useEffect(() => {
-    setClampNotice(null);
-    pickedColor.current = null;
-  }, [open]);
+  useEffect(() => setClampNotice(null), [open]);
   // Until the person picks a size, words start at the Text tool's size for this photo; the remembered one is for a small canvas.
   useLayoutEffect(() => {
     const { document, textFontSizeAutomatic } = useEditorStore.getState();
@@ -176,15 +171,6 @@ export function TextLayerDialog({
   // An empty Text box refuses Add: the placeholder is a hint, never the layer's words.
   const hasText = content.trim().length > 0;
   const canCreate = hasName && hasText;
-  const submit = () => {
-    if (!canCreate) return;
-    const picked = pickedColor.current;
-    onSubmit();
-    if (picked) {
-      pickedColor.current = null;
-      publishBridgedRecentColor(picked);
-    }
-  };
   const boldMeta = textStyleToggleMeta('bold', bold);
   const italicMeta = textStyleToggleMeta('italic', italic);
   const missingReason = TEXT_LAYER_DIALOG_COPY.missingReason(hasName, hasText);
@@ -247,7 +233,10 @@ export function TextLayerDialog({
         id={formId}
         onSubmit={(event) => {
           event.preventDefault();
-          submit();
+
+          if (canCreate) {
+            onSubmit();
+          }
         }}
       >
         <div
@@ -297,7 +286,7 @@ export function TextLayerDialog({
                 if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                 if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || event.altKey) return;
                 event.preventDefault();
-                submit();
+                if (canCreate) onSubmit();
               }}
               placeholder={defaultContent}
               ref={textBoxRef}
@@ -421,7 +410,7 @@ export function TextLayerDialog({
           <div className="grid grid-cols-[84px_1fr] items-center gap-2">
             <span className="text-[12px] text-secondary">Color</span>
             <span className="inline-flex h-8 items-center gap-2.5 text-[12px] text-secondary">
-              <ColorSwatch hideLabel label="Color" onChange={onColorChange} onClose={(next) => { pickedColor.current = next; }} value={color} />
+              <ColorSwatch hideLabel label="Color" onChange={onColorChange} value={color} />
               <span className="font-mono text-[12px] uppercase tabular-nums">{color}</span>
             </span>
           </div>

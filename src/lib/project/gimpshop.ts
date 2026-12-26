@@ -3,7 +3,7 @@ import { decodeEmbeddedSources, EMBEDDED_SOURCE_PREFIX, encodeEmbeddedSources, p
 import { isEmbeddedSourceId } from '@/model/EmbeddedSource';
 import { isRecord } from '@/lib/guards';
 // The file-kind predicate and the name helpers live outside this module so a
-// shell that only needs to *recognise* a `.gimpshop` file never pulls the archive
+// shell that only needs to *recognise* a project file never pulls the archive
 // reader/writer onto the boot path. Re-exported so every importer keeps its spelling.
 export {
   isGimpshopProjectFile,
@@ -23,6 +23,7 @@ import type { SizeLink } from '@/model/SizeLink';
 import { parseSizeLink } from '@/lib/document/sizeLinkFile';
 import type { Guide } from '@/model/Guide';
 import type { Annotation } from '@/model/Annotation';
+import { parseAddedLight } from '@/model/AddedLight';
 import { adoptLegacySelectionAreas, adoptStoredAdjustmentAreas, documentHasAdjustmentAreas, hasWholeLayerNodesUnderSelection, parseAdjustmentArea, readStoredAdjustmentArea, switchOffLegacySelectionNodes } from '@/model/AdjustmentArea';
 import { documentAdjustmentAreaRecords } from '@/model/adjustmentAreaRecords';
 import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNode';
@@ -568,7 +569,7 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
 /** Parses and admits `manifest.json`. */
 export function readGimpshopManifest(manifestBytes: Uint8Array | null | undefined): GimpshopManifest {
   if (!manifestBytes) {
-    throw new Error('This .gimpshop file is missing manifest.json.');
+    throw new Error('This project file is missing manifest.json.');
   }
 
   let parsed: unknown;
@@ -579,7 +580,7 @@ export function readGimpshopManifest(manifestBytes: Uint8Array | null | undefine
     // Every other malformed-archive path in this module throws product prose,
     // and `errorMessage` puts an Error's own message straight into the open
     // toast — so an unguarded parse would surface a raw JSON SyntaxError.
-    throw new Error('This .gimpshop file has a damaged manifest.json.');
+    throw new Error('This project file has a damaged manifest.json.');
   }
 
   return parseManifest(parsed);
@@ -746,8 +747,8 @@ function parseManifest(value: unknown): GimpshopManifest {
       && manifest.version > ADJUSTMENT_AREA_PROJECT_VERSION;
 
     throw new Error(forward
-      ? `Unsupported .gimpshop project version. This project was written by a newer build of ${APP_NAME} — reload the page to update, then open it again.`
-      : `Unsupported .gimpshop project version. This file does not declare a .gimpshop format version this build can read, so it may be corrupt or not ${A_SHORT_NAME} project.`);
+      ? `Unsupported project file version. This project was written by a newer build of ${APP_NAME} — reload the page to update, then open it again.`
+      : `Unsupported project file version. This file does not declare a format version this build can read, so it may be corrupt or not ${A_SHORT_NAME} project.`);
   }
 
   if (!Array.isArray(layersValue)) {
@@ -757,7 +758,7 @@ function parseManifest(value: unknown): GimpshopManifest {
   for (const rawLayer of layersValue) {
     if (!isRecord(rawLayer) || !isRecord(rawLayer.smartObject)) continue;
     if (rawLayer.smartObject.originalSourceId !== undefined && (rawLayer.type !== 'raster' || rawLayer.smartObject.version !== 1 || typeof rawLayer.smartObject.name !== 'string' || !rawLayer.smartObject.name.trim() || rawLayer.smartObject.name.length > 120 || !isEmbeddedSourceId(rawLayer.smartObject.originalSourceId))) {
-      throw new Error('This .gimpshop file contains invalid embedded source binding.');
+      throw new Error('This project file contains invalid embedded source binding.');
     }
   }
 
@@ -963,6 +964,7 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
   }
   const blendIf = parseBlendIf(record.blendIf);
   const smartObject = normalizeSmartObject(record.smartObject);
+  const addedLight = parseAddedLight(record.addedLight);
   // A raster's `size` is its displayed geometry and is deliberately exact: scaling a layer to 50 %
   // of an odd width, or past the canvas limit, is an ordinary edit. Only `sourceSize` names an
   // allocation, so only it must be whole pixels within the limit. Demanding that of `size` too
@@ -1013,6 +1015,9 @@ function parseLayerManifest(value: unknown): GimpshopLayerManifest {
     // marker renders the document identically — it only loses the guard that refuses destructive
     // paint. Unlike `blendIf`, nothing about the appearance depends on it.
     ...(smartObject ? { smartObject } : {}),
+    // Additive with NO version bump: an older reader drops the lamp parameters and still composites the
+    // exact same lit photo from the child adjustment layers and masks.
+    ...(addedLight ? { addedLight } : {}),
     parentId: nullableString(record.parentId),
     clipToBelow: booleanValue(record.clipToBelow, false),
     // Additive optional field with a conditional version bump (the `runs`/`paragraphs`

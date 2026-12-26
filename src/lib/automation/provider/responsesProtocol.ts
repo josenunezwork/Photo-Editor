@@ -24,6 +24,7 @@ import {
 // re-exported from here — a re-export would let a precached consumer pull this
 // whole graph back into install precache while every byte fence stayed green.
 import { OPENAI_AUTOMATION_DEFAULT_MODEL } from './providerDefaults';
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
 export const OPENAI_AUTOMATION_DEFAULT_MAX_OUTPUT_TOKENS = 4096;
 export const OPENAI_AUTOMATION_MIN_MAX_OUTPUT_TOKENS = 256;
@@ -1155,7 +1156,7 @@ export async function runOpenAiAutomationInstruction(
       const converted = automationToolCallToAgentCommand(callConversion.toolCall);
 
       if (!converted.result) {
-        throw new OpenAiAutomationInvalidPlanError(converted.errors.join('\n') || 'OpenAI returned an unsupported GIMPshop tool call.');
+        throw new OpenAiAutomationInvalidPlanError(converted.errors.join('\n') || `OpenAI returned an unsupported ${APP_SHORT_NAME} tool call.`);
       }
       if (callConversion.errors.length > 0) {
         const validationErrors = [...new Set([...callConversion.errors.slice(0, 8), ...converted.result.validation.errors])];

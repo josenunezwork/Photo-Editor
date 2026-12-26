@@ -4,7 +4,6 @@ import { Check } from 'lucide-react';
 import { PaintBucket } from '@/ui/icons/toolIcons';
 import { MendAdd } from '@/ui/icons/glyphs/mend';
 
-import { publishBridgedRecentColor } from '@/lib/recent/recentColors';
 import { BACKGROUND_REPLACEMENT_COPY as COPY } from '@/lib/selection/backgroundReplacementCopy';
 import type { CutoutDoubt } from '@/tools/paint/cutoutMend';
 import { cutoutDoubtLine } from './cutoutDoubtLine';
@@ -61,7 +60,6 @@ export function BackgroundReplacementDialog({ existingMask, grouped, startColor 
   const [color, setColor] = useState(startColor === null || startColor === '#ffffff' ? DEFAULT_CUSTOM_BACKDROP : startColor);
   const [answer, setAnswer] = useState<string | null>(null);
   const [keeping, setKeeping] = useState(false);
-  const pickedColor = useRef<string | null>(null);
   const labelId = useId();
   const choiceFocusRef = useRef<HTMLButtonElement | null>(null);
   const choiceCards = useRef<(HTMLButtonElement | null)[]>([]);
@@ -95,7 +93,6 @@ export function BackgroundReplacementDialog({ existingMask, grouped, startColor 
     if (!choice) return;
     choiceCards.current[target]?.focus();
     if (choice.value !== backdrop) {
-      if (choice.value !== 'custom') pickedColor.current = null;
       setBackdrop(choice.value);
       setAnswer(null);
     }
@@ -117,11 +114,7 @@ export function BackgroundReplacementDialog({ existingMask, grouped, startColor 
   async function keepBackdrop() {
     setKeeping(true);
     const kept = await keep();
-    if (kept === true) {
-      if (backdrop === 'custom' && pickedColor.current) publishBridgedRecentColor(pickedColor.current);
-      close();
-      return;
-    }
+    if (kept === true) { close(); return; }
     setKeeping(false);
     setAnswer(kept === 'same' ? COPY.sameColor : COPY.unavailable);
   }
@@ -215,7 +208,6 @@ export function BackgroundReplacementDialog({ existingMask, grouped, startColor 
                   key={choice.value}
                   onClick={() => {
                     if (choice.value !== backdrop) {
-                      if (choice.value !== 'custom') pickedColor.current = null;
                       setBackdrop(choice.value);
                       setAnswer(null);
                     }
@@ -260,7 +252,6 @@ export function BackgroundReplacementDialog({ existingMask, grouped, startColor 
                 setColor(next);
                 setAnswer(null);
               }}
-              onClose={next => { pickedColor.current = next; }}
               value={color}
             />
             <span className="text-[11px] font-medium uppercase tabular-nums text-secondary">{color}</span>

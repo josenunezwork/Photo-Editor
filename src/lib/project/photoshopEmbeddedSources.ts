@@ -1,7 +1,16 @@
 import type { PhotoshopEmbeddedSourceProof } from './photoshopEmbeddedSourceEnvelope';
 import type { LinkedFile } from 'ag-psd';
+import type { AiMade } from '@/lib/aiMadeType';
+import { readFileAiMark } from '@/lib/export/fileAiMark';
 import { EMBEDDED_SOURCE_MAX_BYTES, EMBEDDED_SOURCES_MAX_ASSETS, EMBEDDED_SOURCES_MAX_BYTES } from '@/model/EmbeddedSource';
 import { createId } from '@/model/Layer';
+
+const embeddedSourceAiMarks = new WeakMap<Blob, AiMade>();
+
+/** The AI mark found inside a PSD Smart Object's embedded source file, if any. */
+export function embeddedSourceAiMarkOf(blob: Blob | undefined): AiMade | undefined {
+  return blob ? embeddedSourceAiMarks.get(blob) : undefined;
+}
 
 export interface PhotoshopSourceRegistry {
   assets: Record<string, Blob>;
@@ -40,7 +49,10 @@ export function photoshopSourceRegistry(files: readonly LinkedFile[], reserve: (
         return { loss: 'the embedded source exceeds the local memory or retention limit' };
       }
       const originalSourceId = createId('embedded');
-      assets[originalSourceId] = new Blob([data as BlobPart]);
+      const blob = new Blob([data as BlobPart]);
+      const aiMade = readFileAiMark(data);
+      if (aiMade) embeddedSourceAiMarks.set(blob, aiMade);
+      assets[originalSourceId] = blob;
       total += data.byteLength;
       bound.set(id, originalSourceId);
       return { originalSourceId };

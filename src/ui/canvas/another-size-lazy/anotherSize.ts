@@ -9,6 +9,7 @@ import { mapPoint, mappedMaskLayer, type LayerSetMap } from '@/lib/layer/layerSe
 import { documentToSourcePoint, layerDocumentCorners } from '@/lib/layer/layerTransform';
 import { maskGeometry } from '@/lib/layer/maskProperties';
 import { createGimpshopArchive } from '@/lib/project/gimpshop';
+import { PROJECT_FILE_EXTENSION } from '@/lib/project/projectFileKinds';
 import { renderTextToPixels } from '@/lib/text/text';
 import { renderVectorToPixels } from '@/lib/vector/vector';
 import type { Document } from '@/model/Document';
@@ -42,18 +43,9 @@ const LOOK_EDGE = 512;
 const GROUND_EDGE = 48;
 /** Fine enough to find a plate by, and coarse enough that the grain of a table is even. */
 const PHOTO_EDGE = 96;
-const READ_TRIES = 4;
-
-/**
- * A small copy of a document. A canvas of another size than the last lets go of textures the renderer then puts back in
- * use, and the read after that takes the mistake for its own and gives nothing; the next one, in the same size, is good.
- */
-export async function readSmall(compositor: Compositor, document: Document, edge: number, signal: AbortSignal, averaged = false) {
-  for (let tries = 0; tries < READ_TRIES && !signal.aborted; tries += 1) {
-    const pixels = await compositor.captureCompositeSampleAsync(document, edge, signal, undefined, averaged);
-    if (pixels) return pixels;
-  }
-  return null;
+/** A small copy of a document. */
+export function readSmall(compositor: Compositor, document: Document, edge: number, signal: AbortSignal, averaged = false) {
+  return signal.aborted ? Promise.resolve(null) : compositor.captureCompositeSampleAsync(document, edge, signal, undefined, averaged);
 }
 
 function shownBox({ data, height, width }: Pixels, document: FrameSize): ContentBox | null {
@@ -283,5 +275,5 @@ export async function fileInSize(compositor: Compositor, tabId: string, picture:
     ...(readLayerDeepPixels ? { ...deep, readLayerDeepPixels: (layer: Layer) => (own(layer) ? null : readLayerDeepPixels(layer)) } : {}),
   });
   if (!isCurrent()) throw new Error('The picture changed while it was being copied.');
-  return new File([uint8ArrayToArrayBuffer(archive)], name + '.gimpshop', { type: 'application/x-gimpshop' });
+  return new File([uint8ArrayToArrayBuffer(archive)], name + PROJECT_FILE_EXTENSION, { type: 'application/x-gimpshop' });
 }

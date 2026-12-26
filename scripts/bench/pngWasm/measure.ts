@@ -110,7 +110,7 @@ for (const [name, w, h] of SIZES) {
   const candidate = { source: { width: w, height: h, rgba: source.data }, width: w, height: h, mask,
     transform: { scale: 1, translateX: 0, translateY: 0 }, background: null, shadow: 'none', shadowAlpha: null,
     effects: [], preview: { width: w, height: h, rgba: delivered.data } } as unknown as LocalMethodCandidate;
-  const archiveBytes = async () => (await encodeLocalMethodOutputs(candidate, method, receipt)).find(o => o.name === 'result.gimpshop')!.bytes.length;
+  const archiveBytes = async () => (await encodeLocalMethodOutputs(candidate, method, receipt)).find(o => o.name !== 'result.png')!.bytes.length;
   const js = await interleaved({ js: archiveBytes });
   const result = await interleaved(resultArms), hidden = await interleaved(hiddenArms), maskRow = await interleaved(maskArms);
   // The product has no wasm hook, so the WASM whole call is derived: the measured JS call with its three JS entries

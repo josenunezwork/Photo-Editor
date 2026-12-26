@@ -146,7 +146,8 @@ export const INGEST_SKIP_REASONS = {
   exceedsImportLimit: 'file is above the 512 MB import limit',
   exceedsUnpackedLimit: 'file is too large to open once unpacked',
   emptyFile: 'file is empty (0 bytes)',
-  damagedOrUnreadable: 'file may be empty or damaged',
+  notAnImage: 'file holds no image this app can read',
+  damagedOrUnreadable: 'file may be damaged — copy or download it again',
 } as const;
 
 const UNSUPPORTED_FOLDER_IMAGE_EXTENSIONS = ['.xcf', '.ai', '.eps', '.jxl', '.jp2'] as const;

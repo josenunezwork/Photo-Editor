@@ -40,8 +40,6 @@ interface ColorSwatchProps {
   tooltip?: { content: string; side: 'right' | 'top' };
   /** The picker opens beside the panel the swatch lies in, for a panel whose own words and buttons are needed while picking. */
   besidePanel?: boolean;
-  /** Whether a settled pick joins Recent Colors immediately; defaults to false inside dialogs so Cancel leaves recent colors unchanged. */
-  rememberRecent?: boolean;
 }
 
 const SWATCH_COPY = {
@@ -56,7 +54,7 @@ const SWATCH_COPY = {
  * colour; Esc puts the old one back (an Esc while a field holds a draft only reverts that draft). A colour typed and
  * entered while the picker stays open is a yes: Esc then goes back no further than that one. Focus returns to the swatch.
  */
-export function ColorSwatch({ alpha = false, besidePanel = false, className, fill = false, description, disabled = false, disabledReason, hideLabel = false, label, mixed = false, onCancel, onChange, onClose, onOpenChange: onOpenChanged, rememberRecent, tooltip, value }: ColorSwatchProps) {
+export function ColorSwatch({ alpha = false, besidePanel = false, className, fill = false, description, disabled = false, disabledReason, hideLabel = false, label, mixed = false, onCancel, onChange, onClose, onOpenChange: onOpenChanged, tooltip, value }: ColorSwatchProps) {
   const descriptionId = useId();
   const reasonId = useId();
   const valueId = useId();
@@ -64,23 +62,13 @@ export function ColorSwatch({ alpha = false, besidePanel = false, className, fil
   const describedBy = clsx(description ? descriptionId : null, reason ? reasonId : null) || undefined;
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null), panel = useRef<Element | null>(null);
-  const visit = useColorPickVisit({
-    mixed,
-    onCancel,
-    onChange,
-    onClose,
-    rememberRecent: () => rememberRecent ?? trigger.current?.closest('[role="dialog"], [role="alertdialog"]') === null,
-    value,
-  });
+  const visit = useColorPickVisit({ mixed, onCancel, onChange, onClose, value });
 
   const onOpenChange = (next: boolean) => {
     if (next && (disabled || reason)) return;
-    if (next) {
-      if (besidePanel) panel.current = trigger.current?.closest('[role="dialog"]') ?? trigger.current;
-      visit.begin();
-    } else {
-      visit.end();
-    }
+    if (next && besidePanel) panel.current = trigger.current?.closest('[role="dialog"]') ?? trigger.current;
+    if (next) visit.begin();
+    else visit.end();
     setOpen(next);
     onOpenChanged?.(next);
   };

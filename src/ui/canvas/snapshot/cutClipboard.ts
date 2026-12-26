@@ -9,6 +9,7 @@ import { clipboardErrorMessage } from '@/lib/clipboard/clipboardText';
 import { copiedRegionOf } from '@/lib/clipboard/pastePlacement';
 import { ImageCopyRefusal, writeImageToClipboard, type PreparedImageCopy } from '@/lib/clipboard/clipboardImageWrite';
 import { encodePixelsToBlob } from '@/lib/export/exportFormats';
+import { aiMarkChoice } from '@/lib/layer/aiMark';
 import type { Document as EditorDocument } from '@/model/Document';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import { selectionSourceRect } from '@/ui/canvas/pixelOps/coverage';
@@ -59,7 +60,8 @@ export async function copyLayerPixelsForCut({ compositor, document, layer, reque
       if (!pixels || !hasVisiblePixels(pixels.data)) throw new ImageCopyRefusal(CLIPBOARD_CUT_COPY.empty);
 
       const { scale } = checkedClipboardImageTargetDimensions(pixels.width, pixels.height, requestedScale);
-      const blob = await encodePixelsToBlob(pixels, { format: 'png', scale }, true);
+      const aiMade = layer.aiMade && aiMarkChoice.getState().on ? layer.aiMade : undefined;
+      const blob = await encodePixelsToBlob(pixels, { format: 'png', quickPng: true, scale, ...(aiMade ? { aiMade } : {}) }, true);
       if (!stillCurrent()) throw new ImageCopyRefusal(CLIPBOARD_CUT_COPY.changedBefore);
       return { blob, scale, region: scale === 1 ? copiedRegionOf(document, clipboardRegion, layer.aiMade) : null };
     };

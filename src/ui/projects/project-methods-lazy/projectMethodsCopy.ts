@@ -388,6 +388,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   checkPassed: (label: string) => `${label} passed`,
   checkUnavailable: (label: string) => `${label} couldn’t be checked.`,
   noSampleResult: 'No result for this photo',
+  waitingForDownload: 'Waiting for the download',
   largerThanOriginal: (width: number, height: number) => `Larger than the original (${dimensionText(width, height)}).`,
   largerCanvasPadding: 'The background fills the extra space.',
   productEnlarged: (factor: string) => `Product enlarged ${factor}`,

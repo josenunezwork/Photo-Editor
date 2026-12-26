@@ -4,6 +4,7 @@ import { PROJECT_MANAGEMENT_SCHEMAS, PROJECT_MANAGEMENT_DESCRIPTIONS, PROJECT_MA
  */
 
 import type { AgentCapabilityAvailability } from '@/lib/automation/agent/capability/agentCapabilityCatalog';
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { AUTOMATION_COMMAND_MANIFEST } from './commandManifest';
 import { AUTOMATION_BROWSER_API_METHODS, AUTOMATION_EVENT_COMMANDS } from './bridge';
 
@@ -192,7 +193,7 @@ export const AUTOMATION_AGENT_CAPABILITIES = [
   {
     command: 'run-openai-mock-edit',
     browserMethod: 'runOpenAiMockEdit(payload)',
-    description: 'Send a natural-language instruction through the no-key OpenAI AI Edit mock harness, then run the returned editable GIMPshop tool commands through the browser bridge.',
+    description: `Send a natural-language instruction through the no-key OpenAI AI Edit mock harness, then run the returned editable tool commands of ${APP_SHORT_NAME} through the browser bridge.`,
     input: 'instruction string, or { instruction, document?, sourceImage?, model?, maxRounds?, includeImageContext? }; no OpenAI API key is required because the deterministic mock provider is used',
     producesRunReport: true,
     recommendedFor: ['no-key proof of arbitrary AI edit instructions', 'visible Agent Command smoke tests', 'source-image handoff verification'],

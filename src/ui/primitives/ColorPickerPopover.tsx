@@ -177,8 +177,6 @@ interface ColorPickVisitOptions {
   onCancel?: () => void;
   /** The visit ended with a changed color that stays. */
   onClose?: (value: string) => void;
-  /** Whether a settled pick joins Recent Colors immediately (false inside cancelable dialogs, which publish on commit). */
-  rememberRecent?: boolean | (() => boolean);
 }
 
 /**
@@ -186,7 +184,7 @@ interface ColorPickVisitOptions {
  * tried (dragged, clicked, typed without Enter) goes back on Escape and stays on any other close. Enter on a typed value
  * is a yes: Escape then goes back no further than that color.
  */
-export function useColorPickVisit({ mixed = false, onCancel, onChange, onClose, rememberRecent = true, value }: ColorPickVisitOptions) {
+export function useColorPickVisit({ mixed = false, onCancel, onChange, onClose, value }: ColorPickVisitOptions) {
   const openedWith = useRef(value);
   const latest = useRef(value);
   const eyedropping = useRef(false);
@@ -229,7 +227,7 @@ export function useColorPickVisit({ mixed = false, onCancel, onChange, onClose, 
       // Only a color the person actually picked joins the recent row. onClose runs first, so callers with an owned
       // recent-color workflow commit once cleanly.
       onClose?.(latest.current);
-      if (typeof rememberRecent === 'function' ? rememberRecent() : rememberRecent) rememberPickerColor(latest.current);
+      rememberPickerColor(latest.current);
     },
     contentProps: {
       // The first Escape reverts a half-typed value; the next one closes the picker and drops a color that was only tried.

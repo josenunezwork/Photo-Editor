@@ -270,12 +270,12 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
       <p className="sr-only" id={statusId} role="status">{status}</p>
       {idle ? null : <Popover.Root onOpenChange={setMoreOpen} open={moreOpen}>
         <LeaveWithTheBox strip={stripRef} />
-        <div className={'pointer-events-none absolute right-2 flex max-w-[calc(100%-1rem)] animate-slide-up-fade flex-col items-start gap-1 motion-reduce:animate-none ' + (showRulers ? 'top-9' : 'top-2')}>
+        <div className={'pointer-events-none absolute right-[calc(0.5rem+var(--open-panels-w,0px))] flex max-w-[calc(100%-1rem-var(--open-panels-w,0px))] animate-slide-up-fade flex-col items-start gap-1 motion-reduce:animate-none ' + (showRulers ? 'top-9' : 'top-2')}>
           <div
-            className="floating-material pointer-events-auto flex max-w-full flex-wrap items-center justify-end gap-2 p-1 pl-2.5 text-[12px] shadow-xl shadow-black/25 ring-1 ring-inset ring-border"
+            className="floating-material pointer-events-auto flex max-w-full flex-wrap items-center justify-end gap-1 p-1 pl-2 text-[12px] shadow-xl shadow-black/25 ring-1 ring-inset ring-border"
             data-crop-bar="true"
           >
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5">
               <CropGeometryInput
                 accessibleLabel={cropActionStripCopy.width}
                 invalidReasonId={reasonFor(cropActionStripCopy.widthField)}
@@ -301,7 +301,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
               <span aria-hidden="true" className="text-[11px] text-secondary">{cropActionStripCopy.unit}</span>
             </div>
             {DIVIDER}
-            {onAngleChange ? <div className="flex shrink-0 items-center gap-2">
+            {onAngleChange ? <div className="flex shrink-0 items-center gap-1.5">
               <CropAngleInput
                 angle={angle}
                 onAngle={changeAngle}
@@ -321,7 +321,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
               </div>
               <Tooltip content={cropActionStripCopy.autoHint} side="bottom">
                 {/* aria-disabled, not disabled: a disabled button never opens its tooltip. */}
-                <button aria-busy={analysing || undefined} aria-disabled={analysing || undefined} className={BUTTON_SECONDARY} onClick={(event) => {
+                <button aria-busy={analysing || undefined} aria-disabled={analysing || undefined} className={BUTTON_SECONDARY + ' !px-2'} onClick={(event) => {
                   if (!onAuto || analysing) return;
                   // After a click Enter applies the frame instead of pressing Auto again.
                   if (!event.currentTarget.matches(':focus-visible')) canvasFocusRef.current?.focus({ preventScroll: true });
@@ -341,8 +341,14 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
                 }} type="button">{cropActionStripCopy.auto}</button>
               </Tooltip>
               <Tooltip content={cropActionStripCopy.drawHint} side="bottom">
-                <button aria-label={cropActionStripCopy.draw} aria-pressed={drawing} className={BUTTON_ICON_TOGGLE} onClick={drawHorizon} type="button">
-                  <DrawHorizon size={16} />
+                <button
+                  aria-label={cropActionStripCopy.draw}
+                  aria-pressed={drawing}
+                  className={drawing ? BUTTON_ICON_TOGGLE + ' !w-auto px-2 text-[12px] font-medium' : BUTTON_SECONDARY + ' !px-2'}
+                  onClick={drawHorizon}
+                  type="button"
+                >
+                  {cropActionStripCopy.drawShort}
                 </button>
               </Tooltip>
             </div> : null}

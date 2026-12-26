@@ -1,15 +1,21 @@
-// The README's opening: the app's own icons, each one turning into what it does and then into the next icon.
-//   node scripts/readme-film/intro/make.mjs <intro folder> <work folder> <out.svg>
-// The intro folder holds brand.json (name, tagline, mark); the work folder the pictures pictures.mjs made. ../intro.ts runs both.
+// The README's opening: the app's name, then its own icons, each one turning into what it does and then into the next icon.
+//   node scripts/readme-film/intro/make.mjs <intro folder> <work folder> <out.svg> [light]
+// The intro folder holds brand.json (name, tagline); the work folder the pictures pictures.mjs made. ../intro.ts runs both.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const [intro, work, out] = process.argv.slice(2);
+const [intro, work, out, scheme] = process.argv.slice(2);
 if (!out) throw new Error('Give the intro folder, the work folder and the .svg to write.');
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const here = dirname(fileURLToPath(import.meta.url));
 const icons = json(join(here, '../icons.json')), shapes = json(join(here, 'shapes.json')), brand = json(join(intro, 'brand.json'));
+/** The name as it is drawn, not typed. Its letters take the color around them; its one coral door stays. */
+const drawnName = readFileSync(join(here, 'name.svg'), 'utf8');
+if (!drawnName.includes(`aria-label="${brand.name}"`)) throw new Error(`intro/name.svg does not say ${brand.name}: it has to be drawn anew.`);
+/** Two grounds, for a page in the dark and a light one. */
+const LOOK = scheme === 'light' ? { ground: '#f5f5f7', ink: '#0b0b0c', quiet: '#5c5c61' } : { ground: '#0b0b0c', ink: '#fff', quiet: '#a1a1a6' };
+const CORAL = '#ff6a5c';
 
 // ---- The story, in seconds. Each link: its icon, the words beside it, the picture it works on, when it holds the stage.
 const LOOP = 17;
@@ -171,7 +177,7 @@ const icon = (name, size, color) => `<g transform="scale(${n(size / 16, 4)}) tra
 const picture = (name, id, x, y, w, h) => `<image id="${id}" x="${x}" y="${y}" width="${w}" height="${n(h)}" preserveAspectRatio="none" href="data:image/webp;base64,${readFileSync(join(work, `${name}.webp`)).toString('base64')}"/>`;
 const tile = (size, fill = '#1c1c1e', rim = 0.1) => { const r = (size * 13) / 54; return `<rect x="${-size / 2}" y="${-size / 2}" width="${size}" height="${size}" rx="${n(r)}" fill="${fill}"/><rect x="${-size / 2 + 0.75}" y="${-size / 2 + 0.75}" width="${size - 1.5}" height="${size - 1.5}" rx="${n(r - 0.75)}" fill="none" stroke="#fff" stroke-opacity="${rim}" stroke-width="1.5"/>`; };
 /** A soft shadow without a filter: a few faint rounded boxes inside one another. */
-const shadow = (x, y, w, h, r, reach, strength) => Array.from({ length: 7 }, (_, i) => { const d = reach * (1 - i / 3.5); return `<rect x="${n(x - d)}" y="${n(y - d + reach * 0.75)}" width="${n(w + 2 * d)}" height="${n(h + 2 * d)}" rx="${n(Math.max(4, r + d))}" fill="#5a1c06" fill-opacity="${strength}"/>`; }).join('');
+const shadow = (x, y, w, h, r, reach, strength) => Array.from({ length: 7 }, (_, i) => { const d = reach * (1 - i / 3.5); return `<rect x="${n(x - d)}" y="${n(y - d + reach * 0.75)}" width="${n(w + 2 * d)}" height="${n(h + 2 * d)}" rx="${n(Math.max(4, r + d))}" fill-opacity="${strength}"/>`; }).join('');
 const FONT = `font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"`;
 const WIDTHS = { i: 0.25, l: 0.25, j: 0.26, t: 0.35, f: 0.34, r: 0.38, ' ': 0.27, m: 0.87, w: 0.77, M: 0.86, W: 0.96, I: 0.27, '.': 0.27, '-': 0.4 };
 const wide = (text, size) => [...text].reduce((sum, c) => sum + (WIDTHS[c] ?? (/[A-Z]/.test(c) ? 0.69 : 0.56)) * size, 0);
@@ -179,15 +185,16 @@ const text = (words, x, y, size, weight, fill, anchor = 'start', tight = 1) => `
 
 const defs = [], film = [], still = [], fixed = [];
 
-// ==== The first picture, which is also the last: mark, name, line, the eight icons
-const nameSize = Math.min(98, 880 / (wide(brand.name, 1) * 0.98));
+// ==== The first picture, which is also the last: name, line, the eight icons
+const [, nameBox, nameShapes] = /viewBox="([^"]+)"[^>]*>(.*)<\/svg>/s.exec(drawnName);
+const NAME = { w: 900, y: 150 }; NAME.h = (NAME.w * nameBox.split(' ')[3]) / nameBox.split(' ')[2];
 const TITLE = { out: BRUSH.end, back: 16.47 };
 const shown = during([0, TITLE.out], [TITLE.back, LOOP]);
-defs.push(`<clipPath id="nameline"><rect x="0" y="206" width="${W}" height="130"/></clipPath><clipPath id="tagline"><rect x="0" y="336" width="${W}" height="60"/></clipPath>`);
+// The drawing stands in the file once; the moving picture and the still one for people without motion both show it.
+defs.push(`<g id="name">${nameShapes}</g><clipPath id="nameline"><rect x="0" y="${NAME.y - 6}" width="${W}" height="${n(NAME.h + 12)}"/></clipPath><clipPath id="tagline"><rect x="0" y="286" width="${W}" height="60"/></clipPath>`);
 still.push(`<g ${move({ visibility: shown })}>
-<g transform="translate(${MID} 142)"><g ${move({ transform: [[0, at(0, 0)], [TITLE.out, at(0, 0)], [TITLE.back, at(0, 60, 0)], [TITLE.back + 0.02, at(0, 60, 0), BACK], [16.9, at(0, 0)]] })}>${shadow(-46, -46, 92, 92, 22, 14, 0.035)}<rect x="-46" y="-46" width="92" height="92" rx="24" fill="#0b0b0c"/><g transform="scale(2.9) translate(-12 -12)" color="#fff">${brand.mark}</g></g></g>
-<g clip-path="url(#nameline)"><g ${move({ transform: [[0, at(0, 0)], [TITLE.out, at(0, 0)], [TITLE.back, at(0, 130)], [TITLE.back + 0.08, at(0, 130), 'cubic-bezier(.2,1.25,.4,1)'], [16.95, at(0, 0)]] })}>${text(brand.name, MID, 306, nameSize, 750, '#1c1210', 'middle', 0.98)}</g></g>
-<g clip-path="url(#tagline)"><g ${move({ transform: [[0, at(0, 0)], [TITLE.out, at(0, 0)], [TITLE.back, at(0, 60)], [TITLE.back + 0.18, at(0, 60), OUT], [16.98, at(0, 0)]] })}>${text(brand.tagline, MID, 368, 33, 500, '#35190f', 'middle', 0.955)}</g></g></g>`);
+<g clip-path="url(#nameline)"><g ${move({ transform: [[0, at(0, 0)], [TITLE.out, at(0, 0)], [TITLE.back, at(0, 130)], [TITLE.back + 0.02, at(0, 130), 'cubic-bezier(.2,1.25,.4,1)'], [16.9, at(0, 0)]] })}><svg x="${MID - NAME.w / 2}" y="${NAME.y}" width="${NAME.w}" height="${n(NAME.h)}" viewBox="${nameBox}" color="${LOOK.ink}"><use href="#name"/></svg></g></g>
+<g clip-path="url(#tagline)"><g ${move({ transform: [[0, at(0, 0)], [TITLE.out, at(0, 0)], [TITLE.back, at(0, 60)], [TITLE.back + 0.18, at(0, 60), OUT], [16.98, at(0, 0)]] })}>${text(brand.tagline, MID, 322, 33, 400, LOOK.quiet, 'middle', 0.93)}</g></g></g>`);
 
 fixed.push(still[0].replaceAll(/ id="a\d+"/g, ''));
 
@@ -203,7 +210,7 @@ STORY.forEach(({ icon: name }, i) => {
   const isBag = i === BAG, bagHome = 15.13;
   const under = shadow(-CELL.size / 2, -CELL.size / 2, CELL.size, CELL.size, 52, 20, 0.026);
   const face = `${tile(CELL.size)}${icon(name, 122, '#e5e5ea')}`;
-  const pressed = i ? '' : `<g ${move({ opacity: [[0, 0], [0.7, 0, OUT], [0.86, 1], [2.2, 1], [2.3, 0]] })} opacity="0">${tile(CELL.size, '#fff', 0.35)}<g ${move({ visibility: during([0, BRUSH.start + 0.1]) })}>${icon(name, 122, '#2a160e')}</g></g>`;
+  const pressed = i ? '' : `<g ${move({ opacity: [[0, 0], [0.7, 0, OUT], [0.86, 1], [2.2, 1], [2.3, 0]] })} opacity="0">${tile(CELL.size, '#fff', 0.35)}<g ${move({ visibility: during([0, BRUSH.start + 0.1]) })}>${icon(name, 122, '#0b0b0c')}</g></g>`;
   const front = isBag ? '' : (() => {
     const product = PRODUCTS[i], before = ['headphones', 'sneaker'].includes(product) ? '' : product, side = CELL.size, h = side / 2, wipe = 15.26 + ((i % 4) + (i > 3 ? 0.5 : 0)) * 0.06;
     const white = `<rect x="${-h}" y="${-h}" width="${side}" height="${side}" fill="#fff"/>${picture(`${product}-white`, `w${i}`, -h, -h, side, side)}`;
@@ -247,7 +254,7 @@ const rect = ([x, y, w, h]) => line([[x, y], [x + w, y], [x + w, y + h], [x, y +
 defs.push(`<clipPath id="outer"><path d="M0 0">${smil('d', FALL[0] - 0.034, FALL[1], (t) => { const k = easeIn(span(t, ...FALL)); return t < FALL[0] ? rect([0, 0, W, H]) : rect([FRAME.x, lerp(PHOTO.y, FRAME.y, k), lerp(PHOTO.w, FRAME.w, k), lerp(H - PHOTO.y, FRAME.h, k)]); })}</path></clipPath>
 <clipPath id="frame"><rect x="${FRAME.x}" y="${FRAME.y}" width="${FRAME.w}" height="${FRAME.h}" rx="${FRAME.r}"/></clipPath>`);
 film.push(`<g ${move({ visibility: during([FALL[0], 14.17]), opacity: [[FALL[1] - 0.1, 0], [FALL[1] + 0.15, 1]] })}>${shadow(FRAME.x, FRAME.y, FRAME.w, FRAME.h, FRAME.r, 26, 0.03)}</g>
-<g clip-path="url(#outer)" ${move({ visibility: during([BRUSH.end - 0.03, FALL[1]]) })}><g ${lakeAt({})}><use href="#lake"/><rect width="${PHOTO.w}" height="${n(lakeH)}" fill="#1a0d08" ${move({ opacity: [[back[0] - 0.1, 0, OUT], [back[0] + 0.3, 0.6]] })}/></g></g>
+<g clip-path="url(#outer)" ${move({ visibility: during([BRUSH.end - 0.03, FALL[1]]) })}><g ${lakeAt({})}><use href="#lake"/><rect width="${PHOTO.w}" height="${n(lakeH)}" fill="#0b0b0c" ${move({ opacity: [[back[0] - 0.1, 0, OUT], [back[0] + 0.3, 0.6]] })}/></g></g>
 <g clip-path="url(#inner)" ${move({ visibility: during([back[0] - 0.05, FALL[1]]) })}><g ${lakeAt({})}><use href="#lake"/></g></g>`);
 
 // ==== 3 Adjustments: day turns to dusk with the sliders
@@ -308,11 +315,11 @@ const liftOff = (t) => { const k = span(t, BRUSH.start, PAINT[0]), e = easeBoth(
   return `translate(${n(lerp(sx, x, e))}px,${n(lerp(sy, y, e) - Math.sin(k * Math.PI) * 120)}px) rotate(${n(lean + Math.sin(k * Math.PI) * 24)}deg) scale(${n(lerp(2.94, 11, overshoot(e, 1.2)), 3)})`; };
 const brushDrawing = (plus) => `<path d="${line(handle)}" fill="none" stroke-width="${1.5 + plus}"/><path d="${curve(blobOutline)}" fill="FILL" ${plus ? `stroke-width="${plus}"` : 'stroke="none"'}/>`;
 const line2 = [];
-line2.push(`<g ${move({ transform: sampled(BRUSH.start, PAINT[1] + 0.06, liftOff), visibility: during([BRUSH.start, LINES[0]]) })}><g transform="translate(${-NIB[0]} ${-NIB[1]})" stroke-linecap="round" stroke-linejoin="round"><g opacity=".3" stroke="#160b06">${brushDrawing(0.8).replace('FILL', '#160b06')}</g><g stroke="#fff">${brushDrawing(0).replace('FILL', '#fff')}</g></g></g>`);
-line2.push(`<g ${move({ visibility: during(LINES) })} fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke="#160b06" opacity=".28">${strokes(8)}</g><g stroke="#fff">${strokes(0)}</g></g>
+line2.push(`<g ${move({ transform: sampled(BRUSH.start, PAINT[1] + 0.06, liftOff), visibility: during([BRUSH.start, LINES[0]]) })}><g transform="translate(${-NIB[0]} ${-NIB[1]})" stroke-linecap="round" stroke-linejoin="round"><g opacity=".3" stroke="#0b0b0c">${brushDrawing(0.8).replace('FILL', '#0b0b0c')}</g><g stroke="#fff">${brushDrawing(0).replace('FILL', '#fff')}</g></g></g>`);
+line2.push(`<g ${move({ visibility: during(LINES) })} fill="none" stroke-linecap="round" stroke-linejoin="round"><g stroke="#0b0b0c" opacity=".28">${strokes(8)}</g><g stroke="#fff">${strokes(0)}</g></g>
 <path d="M0 0" fill="#fff" ${move({ visibility: during([LINES[0], back[1]]), opacity: [[back[0] + 0.02, 1, OUT], [back[0] + 0.5, 0]] })}>${smil('d', LINES[0], back[0] + 0.5, (t) => curve(blob(t)))}</path>`);
 // The knobs stand where the app's own Adjustment icon has them, then move.
-const knob = (from, first, last, y, start) => `<g ${move({ transform: [[start, at(from, y, 0), BACK], [start + 0.28, at(first, y)], ...sampled(TURN[0], TURN[1], (t) => at(lerp(first, last, overshoot(easeBoth(span(t, ...TURN)), 0.5)), y)), [6.4, at(last, y), IN], [6.56, at(last, y, 0)]], visibility: during([start, 6.57]) })}><circle r="25" fill="#160b06" fill-opacity=".28"/><circle r="21" fill="#fff"/></g>`;
+const knob = (from, first, last, y, start) => `<g ${move({ transform: [[start, at(from, y, 0), BACK], [start + 0.28, at(first, y)], ...sampled(TURN[0], TURN[1], (t) => at(lerp(first, last, overshoot(easeBoth(span(t, ...TURN)), 0.5)), y)), [6.4, at(last, y), IN], [6.56, at(last, y, 0)]], visibility: during([start, 6.57]) })}><circle r="25" fill="#0b0b0c" fill-opacity=".28"/><circle r="21" fill="#fff"/></g>`;
 line2.push(knob(railX[1], 740, 560, railY[0], 5.12), knob(railX[0], 540, 730, railY[1], 5.18));
 // Two rails are a T: the upper one is its bar, the lower one stands up and becomes its stem.
 const slot = { bar: [onLake([231, 218.85]), onLake([357.5, 218.85])], stem: [onLake([294.5, 361.4]), onLake([294.5, 204.5])], bw: 30.3 * K, sw: 37 * K };
@@ -370,10 +377,10 @@ const caret = [[TYPE[0] - 0.01, 'translate(0,0)'], ...typed.flatMap((t, i) => [[
 film.push(`<path d="M0 0" fill="#1c1c1e" ${move({ visibility: during([DROP[0] + 0.1, WASH[0] + 0.2]), opacity: [[DROP[0] + 0.12, 0, IN], [DROP[1], 0.96], [WASH[0], 0.96], [WASH[0] + 0.07, 0]] })}>${fieldShape}</path>
 <g clip-path="url(#wash)" ${move({ visibility: during([WASH[0], WASH[1]]), opacity: [[WASH[0], 0, OUT], [WASH[0] + 0.07, 1]] })}>${picture('blue', 'blue', SHOE.x, SHOE.y, SHOE.w, shoeH)}</g><g ${move({ visibility: during([WASH[1] - 0.002, 14.17]) })}><use href="#blue"/></g>
 <path d="M0 0" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round" ${move({ visibility: during([DROP[0], WASH[1]]) })}>${fieldShape}</path>
-<g ${move({ visibility: during([DROP[1] - 0.12, WASH[0] + 0.26]), transform: [[WASH[0], 'translate(0,0)', OUT], [WASH[0] + 0.26, 'translate(0,-26px)']], opacity: [[WASH[0] + 0.02, 1], [WASH[0] + 0.24, 0]] })}><g ${move({ transform: [[DROP[1] - 0.12, at(504, 536, 0, -120), BACK], [DROP[1] + 0.2, at(504, 536)], [12.88, at(504, 536), OUT], [13.1, at(504, 536, 1.35, 90)]] })}>${icon('start/Sparkles', 36, '#ff8a63')}</g>
-<g clip-path="url(#typed)"><text x="${xs.map((x) => n(x)).join(' ')}" y="547.5" ${FONT} font-size="${size}" font-weight="500" fill="#f5f5f7">${SENTENCE}</text></g><rect x="530" y="517" width="3.5" height="38" rx="1.7" fill="#ff7a50" ${move({ transform: caret, visibility: during([DROP[1] + 0.06, 12.96]) })}/></g></g>`);
+<g ${move({ visibility: during([DROP[1] - 0.12, WASH[0] + 0.26]), transform: [[WASH[0], 'translate(0,0)', OUT], [WASH[0] + 0.26, 'translate(0,-26px)']], opacity: [[WASH[0] + 0.02, 1], [WASH[0] + 0.24, 0]] })}><g ${move({ transform: [[DROP[1] - 0.12, at(504, 536, 0, -120), BACK], [DROP[1] + 0.2, at(504, 536)], [12.88, at(504, 536), OUT], [13.1, at(504, 536, 1.35, 90)]] })}>${icon('start/Sparkles', 36, CORAL)}</g>
+<g clip-path="url(#typed)"><text x="${xs.map((x) => n(x)).join(' ')}" y="547.5" ${FONT} font-size="${size}" font-weight="500" fill="#f5f5f7">${SENTENCE}</text></g><rect x="530" y="517" width="3.5" height="38" rx="1.7" fill="${CORAL}"${move({ transform: caret, visibility: during([DROP[1] + 0.06, 12.96]) })}/></g></g>`);
 // The loop as a drawn thread lies over everything, from the label to the shoe. It has the icon's open end until it meets the frame.
-film.push(...line2, `<g ${move({ visibility: during([L[0], ANTS[0]]) })} fill="none" stroke-linecap="round" stroke-linejoin="round" clip-path="url(#stagebox)">${[['#160b06', 8, 0.25], ['#fff', 0, 1]].map(([color, plus, opacity]) => `<path d="M0 0" stroke="${color}" opacity="${opacity}">${smil('d', L[0], L[4], (t) => line(loop(t)), 25)}${smil('stroke-width', L[0], L[4], (t) => n((t < L[1] ? lerp(4, 24, easeOut(span(t, L[0], L[1]))) : lerp(24, 5, easeOut(span(t, L[2], L[4])))) + plus), 15)}</path>`).join('')}</g>`);
+film.push(...line2, `<g ${move({ visibility: during([L[0], ANTS[0]]) })} fill="none" stroke-linecap="round" stroke-linejoin="round" clip-path="url(#stagebox)">${[['#0b0b0c', 8, 0.25], ['#fff', 0, 1]].map(([color, plus, opacity]) => `<path d="M0 0" stroke="${color}" opacity="${opacity}">${smil('d', L[0], L[4], (t) => line(loop(t)), 25)}${smil('stroke-width', L[0], L[4], (t) => n((t < L[1] ? lerp(4, 24, easeOut(span(t, L[0], L[1]))) : lerp(24, 5, easeOut(span(t, L[2], L[4])))) + plus), 15)}</path>`).join('')}</g>`);
 
 // ==== 7 Shop Ready: the frame folds into the bag, the bag opens into the shop's pictures
 const FOLD = [14.15, 14.57], S = 25, bagPoint = ([x, y]) => [MID + (x - 8) * S, 330 + (y - 9.5) * S];
@@ -383,9 +390,9 @@ const fold = (t) => { const k = overshoot(easeBoth(span(t, ...FOLD)), 0.7), b = 
 defs.push(`<clipPath id="bag"><path d="M0 0">${smil('d', ...FOLD, (t) => line(fold(t), 'Z'))}</path></clipPath>`);
 const home = cell(BAG), GO = [14.81, 15.17];
 film.push(`<g ${move({ visibility: during([14.168, GO[1] + 0.02]), transform: [[14.57, at(MID, 435)], [14.65, `translate(${MID}px,435px) scale(1.07,.9)`, OUT], [14.79, `translate(${MID}px,435px) scale(.95,1.08)`, BOTH], [14.87, at(MID, 435), BOTH], [GO[1], at(home[0], home[1] + 44, 122 / 16 / S)]] })}><g transform="translate(${-MID} -435)">
-<path d="${line(alongCubics([5.5, 7.75], [[[5.5, 6.75], [5.5, 5.75], [5.5, 4.75]], [[5.5, 3.37], [6.62, 2.25], [8, 2.25]], [[9.38, 2.25], [10.5, 3.37], [10.5, 4.75]], [[10.5, 5.75], [10.5, 6.75], [10.5, 7.75]]], 8).map(bagPoint))}" fill="none" stroke="#fff" stroke-width="${1.5 * S}" stroke-linecap="round" stroke-linejoin="round" ${move({ transform: [[FOLD[1] - 0.16, 'translate(0,150px)', BACK], [FOLD[1] + 0.14, 'translate(0,0)']], visibility: during([FOLD[1] - 0.16, GO[1] + 0.02]) })}/>
+<path d="${line(alongCubics([5.5, 7.75], [[[5.5, 6.75], [5.5, 5.75], [5.5, 4.75]], [[5.5, 3.37], [6.62, 2.25], [8, 2.25]], [[9.38, 2.25], [10.5, 3.37], [10.5, 4.75]], [[10.5, 5.75], [10.5, 6.75], [10.5, 7.75]]], 8).map(bagPoint))}" fill="none" stroke="${LOOK.ink}" stroke-width="${1.5 * S}" stroke-linecap="round" stroke-linejoin="round" ${move({ transform: [[FOLD[1] - 0.16, 'translate(0,150px)', BACK], [FOLD[1] + 0.14, 'translate(0,0)']], visibility: during([FOLD[1] - 0.16, GO[1] + 0.02]) })}/>
 <g clip-path="url(#bag)"><g ${move({ transform: [[FOLD[0], at(MID, 320), BOTH], [FOLD[1], at(MID - 2, 336, 0.46)]] })}><g transform="translate(${-MID} -320)"><use href="#blue"/></g></g><rect width="${W}" height="${H}" fill="#1c1c1e" ${move({ opacity: [[GO[0], 0, IN], [GO[1], 1]] })}/></g>
-<path d="M0 0" fill="none" stroke="#fff" stroke-linejoin="round">${smil('d', ...FOLD, (t) => line(fold(t), 'Z'))}${smil('stroke-width', ...FOLD, (t) => n(lerp(2, 1.5 * S, easeIn(span(t, ...FOLD)))))}</path>
+<path d="M0 0" fill="none" stroke="${LOOK.ink}" stroke-linejoin="round">${smil('d', ...FOLD, (t) => line(fold(t), 'Z'))}${smil('stroke-width', ...FOLD, (t) => n(lerp(2, 1.5 * S, easeIn(span(t, ...FOLD)))))}</path>
 </g></g>`);
 
 // ==== The label in the picture's corner: the icon at work and its name
@@ -399,9 +406,9 @@ film.push(`<g ${move({ visibility: during([chipStart, chipEnd + 0.16]), transfor
 
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${brand.name}: ${brand.tagline}. Its icons turn, one after another, into what they do.">
 <style>.film{visibility:hidden}.fixed{display:none}@media (prefers-reduced-motion:reduce){.moving{display:none}.fixed{display:inline}}</style>
-<defs><linearGradient id="ground" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff6f45"/><stop offset=".55" stop-color="#ff8c5c"/><stop offset="1" stop-color="#ffc27a"/></linearGradient><clipPath id="stagebox"><rect width="${W}" height="${H}" rx="28"/></clipPath>
+<defs><clipPath id="stagebox"><rect width="${W}" height="${H}" rx="28"/></clipPath>
 ${defs.join('\n')}</defs>
-<g clip-path="url(#stagebox)"><rect width="${W}" height="${H}" fill="url(#ground)"/>
+<g clip-path="url(#stagebox)"><rect id="ground" width="${W}" height="${H}" fill="${LOOK.ground}"/>
 <g class="fixed">${fixed.join('')}</g>
 <g class="moving">${still.join('\n')}
 <g class="film">${film.join('\n')}</g></g>

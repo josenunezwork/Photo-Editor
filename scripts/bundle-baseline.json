@@ -2,8 +2,8 @@
   "schemaVersion": 2,
   "mode": "standalone",
   "totals": {
-    "entryGzipBytes": 399000,
-    "bootGzipBytes": 900000,
-    "precacheJsGzipBytes": 2567000
+    "entryGzipBytes": 401000,
+    "bootGzipBytes": 906000,
+    "precacheJsGzipBytes": 2580000
   }
 }

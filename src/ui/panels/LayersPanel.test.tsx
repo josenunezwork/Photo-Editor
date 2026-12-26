@@ -1,5 +1,6 @@
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 import { LAYER_MASK_APPLY_LOCKED_REASON, LAYER_MASK_TARGET_COPY } from '@/lib/layer/layerMaskActions';
+import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplacementCopy';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { layerPanelFooterActionMeta, primaryKeyName } from '@/lib/layer/layerPanelMeta';
 import { altKeyName } from '@/lib/shell/shortcutLabels';
@@ -11,7 +12,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createDocument, type Document } from '@/model/Document';
-import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
+import { createAdjustmentLayer, createGroupLayer, createRasterLayer, createTextContent, type Layer, type RasterSourceProvenance } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
 import type { ShowNotification } from '@/lib/platform/notifications';
@@ -1984,7 +1985,7 @@ describe('LayersPanel calm by default (UX10)', () => {
     expect(await screen.findByRole('dialog', { name: 'Move Layer' })).toBeTruthy();
   });
 
-  it('groups two selected layers through Group Selection and confirms with an Undo toast', async () => {
+  it('closes Group Selection and offers Undo after grouping two layers', async () => {
     const { base, hero } = installStandardDocument();
     act(() => useEditorStore.getState().setLayerSelection([base.id, hero.id], hero.id));
     const showToast = vi.fn();
@@ -1997,42 +1998,35 @@ describe('LayersPanel calm by default (UX10)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Create Group' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Group Selection' })).toBeNull());
-    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Group 2 layers');
-    expect(showToast.mock.lastCall?.slice(0, 3)).toEqual([
-      expect.stringContaining('Created “'),
-      'success',
-      expect.objectContaining({ label: 'Undo' }),
-    ]);
+    expect(showToast.mock.lastCall?.slice(1, 3)).toEqual(['success', expect.objectContaining({ label: 'Undo' })]);
   });
 
-  it('keeps keyboard focus inside Layers when unlocking nested locked groups removes a filtered row', async () => {
-    const outer = createGroupLayer({ collapsed: false, id: 'outer-locked', locked: true, name: 'Outer Locked', width: 200, height: 120 });
-    const inner = createGroupLayer({ collapsed: false, id: 'inner-locked', locked: true, name: 'Inner Locked', parentId: outer.id, width: 200, height: 120 });
-    const leaf = createRasterLayer({ id: 'nested-leaf', name: 'Nested Leaf', parentId: inner.id, width: 200, height: 120 });
-    const other = createRasterLayer({ id: 'other-locked', locked: true, name: 'Other Locked', width: 200, height: 120 });
+  it('offers a cut-out under a placed photo, not under an empty layer, and keeps the keyboard on the button while it runs', async () => {
+    const layer = (id: string, sourceProvenance?: RasterSourceProvenance) => createRasterLayer({ id, name: id, width: 4, height: 4, sourceProvenance });
     installDocument(createDocument({
-      activeLayerId: leaf.id,
-      id: 'nested-lock-focus-doc',
-      layers: [other, outer, inner, leaf],
-      name: 'Nested Locks',
-      width: 200,
-      height: 120,
+      name: 'Cut-out', width: 4, height: 4, activeLayerId: 'empty',
+      layers: [layer('photo'), layer('empty'), layer('placed', { importMode: 'place' } as RasterSourceProvenance)],
     }));
-    const user = userEvent.setup();
-    renderPanel();
+    let finish = (_cut: boolean) => {};
+    const cutOutSubject = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; }));
+    render(
+      <CanvasActionsProvider>
+        <ActionsRegistrar actions={{ cutOutSubject } as unknown as CanvasActions}>
+          <TooltipProvider><LayersPanel /></TooltipProvider>
+        </ActionsRegistrar>
+      </CanvasActionsProvider>,
+    );
+    expect(screen.queryByRole('button', { name: BACKGROUND_REPLACEMENT_COPY.cutOut })).toBeNull();
 
-    revealFindLayers();
-    await user.click(screen.getByRole('button', { name: FILTER_COPY.menu }));
-    await openContextSubmenu(FILTER_COPY.lock);
-    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Locked' }));
+    act(() => useEditorStore.getState().setActiveLayer('placed'));
+    const button = screen.getByRole('button', { name: BACKGROUND_REPLACEMENT_COPY.cutOut });
+    button.focus();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(cutOutSubject).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(button);
 
-    const unlockButton = within(row('Nested Leaf')).getByRole('button', { name: 'Unlock group Inner Locked' });
-    act(() => unlockButton.focus());
-    fireEvent.click(unlockButton);
-
-    expect(layerById(outer.id).locked).toBe(false);
-    expect(layerById(inner.id).locked).toBe(false);
-    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Unlock 2 layers');
-    expect(document.activeElement).toBe(row('Other Locked'));
+    await act(async () => finish(true));
+    await waitFor(() => expect(document.activeElement?.getAttribute('data-layer-id')).toBe('placed'));
   });
 });

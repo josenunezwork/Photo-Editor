@@ -1,3 +1,5 @@
+import { readEverydayAskWordsV1 } from './askEverydayWords';
+
 export interface AskSpellingRepairV1 {
   readonly from: string;
   readonly to: string;
@@ -170,6 +172,7 @@ function matchCase(original: string, repaired: string): string {
 /** Chat shorthand and run-together words, read as what they stand for. Never reported as a spelling repair. */
 const SHORTHAND: Readonly<Record<string, string>> = Object.freeze({
   u: 'you', ur: 'your', pls: 'please', plz: 'please', bg: 'background', alot: 'a lot', abit: 'a bit', alittle: 'a little',
+  moer: 'more', mroe: 'more', sharpr: 'sharper',
   sorta: 'sort of', wanna: 'want to', thats: "that's", dont: "don't", doesnt: "doesn't", isnt: "isn't",
 });
 const SHORTHAND_RE = new RegExp(`(?<![\\p{L}\\p{N}'’.-])(?:${Object.keys(SHORTHAND).join('|')})(?![\\p{L}\\p{N}'’-])`, 'giu');
@@ -184,13 +187,14 @@ export function repairAskSpellingV1(text: string): AskSpellingRepairResultV1 {
     return { text: typeof text === 'string' ? text : '', repairs: Object.freeze([]) };
   }
   const repairs: AskSpellingRepairV1[] = [];
-  const repairedText = text.replace(SHORTHAND_RE, word => SHORTHAND[word.toLowerCase()]!).replace(/(?<![a-zA-Z'-])[a-zA-Z]{5,}(?![a-zA-Z'-])/gu, token => {
+  // Typos are repaired before everyday wording is read, so "a bit blury" meets the rule for "a bit blurry".
+  const repairedText = readEverydayAskWordsV1(text.replace(SHORTHAND_RE, word => SHORTHAND[word.toLowerCase()]!).replace(/(?<![a-zA-Z'-])[a-zA-Z]{5,}(?![a-zA-Z'-])/gu, token => {
     const lower = token.toLowerCase();
     const target = findUniqueRepairTarget(lower);
     if (!target) return token;
     repairs.push(Object.freeze({ from: token, to: target }));
     return matchCase(token, target);
-  });
+  }));
   return {
     text: repairedText,
     repairs: Object.freeze(repairs),
