@@ -93,18 +93,18 @@ function createRgba16fPipelineMock() {
     UNPACK_COLORSPACE_CONVERSION_WEBGL: 0x9243,
     NONE: 0,
   };
-  let nextId = 1;
-  const textures = new Map<number, { width: number; height: number; internalFormat: number; halfData: Uint16Array | null; u8Data: Uint8Array | null }>();
-  let boundTexture = 0;
-  let boundFramebuffer = 0;
-  let renderedSourceTexture = 0;
-  const fboAttachments = new Map<number, number>();
+  // Handles are objects, as WebGL's are.
+  const textures = new Map<object | null, { width: number; height: number; internalFormat: number; halfData: Uint16Array | null; u8Data: Uint8Array | null }>();
+  let boundTexture: object | null = null;
+  let boundFramebuffer: object | null = null;
+  let renderedSourceTexture: object | null = null;
+  const fboAttachments = new Map<object | null, object>();
   const gl = {
     ...GL,
-    createTexture: () => { const id = nextId++; textures.set(id, { width: 0, height: 0, internalFormat: 0, halfData: null, u8Data: null }); return id; },
-    deleteTexture: (id: number) => { textures.delete(id); },
+    createTexture: () => { const id = {}; textures.set(id, { width: 0, height: 0, internalFormat: 0, halfData: null, u8Data: null }); return id; },
+    deleteTexture: (id: object) => { textures.delete(id); },
     activeTexture: vi.fn(),
-    bindTexture: (_target: number, id: number) => { boundTexture = id; },
+    bindTexture: (_target: number, id: object | null) => { boundTexture = id; },
     texParameteri: vi.fn(),
     pixelStorei: vi.fn(),
     texImage2D: (
@@ -125,10 +125,10 @@ function createRgba16fPipelineMock() {
         rec.u8Data = internalFormat === GL.RGBA8 ? new Uint8Array(width * height * 4) : null;
       }
     },
-    createFramebuffer: () => nextId++,
+    createFramebuffer: () => ({}),
     deleteFramebuffer: vi.fn(),
-    bindFramebuffer: (_target: number, id: number) => { boundFramebuffer = id; },
-    framebufferTexture2D: (_target: number, _att: number, _textarget: number, tex: number) => {
+    bindFramebuffer: (_target: number, id: object | null) => { boundFramebuffer = id; },
+    framebufferTexture2D: (_target: number, _att: number, _textarget: number, tex: object) => {
       fboAttachments.set(boundFramebuffer, tex);
     },
     checkFramebufferStatus: () => GL.FRAMEBUFFER_COMPLETE,
@@ -173,7 +173,7 @@ function createRgba16fPipelineMock() {
   Object.assign(readback, {
     gl,
     renderThumbnail: (texture: Texture) => {
-      renderedSourceTexture = texture.handle as unknown as number;
+      renderedSourceTexture = texture.handle;
     },
   });
 

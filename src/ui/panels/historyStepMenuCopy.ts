@@ -8,6 +8,9 @@ export const HISTORY_STEP_MENU_COPY = {
   alreadyShown: 'This is the photo as it is now',
   finishEdit: 'Finish the edit on the canvas first.',
   notReached: 'That step could not be shown as Before. Try again.',
+  forHistoryBrush: 'Use for the History Brush',
+  paintFrom: (name: string) => `Paint from “${name}”`,
+  brushPaintsFrom: (name: string) => `The brush paints from “${name}”`,
   refused: {
     undone: 'This step is undone',
     other: 'Only an added effect or layer can be taken out',

@@ -11,6 +11,7 @@ import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/ag
 import { CREATIVE_ASSIGNMENT_COMPILER_V1 } from '@/lib/automation/agent/creativePartner/ownedGraphCompiler';
 import type { CreativeAssignmentAttemptV1, CreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { createCreativePartnerCandidateAdapterV1, type CreativePartnerCandidateAdapterDependenciesV1 } from './creativePartnerCandidateAdapter';
+import { askPreparationWorkerClient } from './partner/askPreparationWorkerClient';
 import type { DisplayedTransientFrameV1 } from './agentDisplayedTransientFrameInspection';
 import { sha256Bytes } from '@/lib/automation/core';
 import { waitForState } from '@/test/waitForState';
@@ -212,6 +213,23 @@ describe('Creative Partner private native candidate correlation', () => {
     expect((await pending).code).toBe('draft-ready');
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     h.adapter.dispose();
+  });
+  // A kept removal leaves its layer above the photo, so a second "Remove object" always found a layered one and was refused.
+  it('removes the thing in a marked area on a layered photo, and searches only a plain one for a mark', async () => {
+    const h = await harness({}, { layer: { blendMode: 'screen' } });
+    const { attempt, draft, controller: { signal } } = await h.request(1);
+    Object.assign(h.ports.readEnvironment()!.renderer, {
+      readCompositePixelsSrgbAsync: async () => ({ width: 32, height: 32, data: new Uint8Array(32 * 32 * 4).fill(255) }) });
+    const found = vi.spyOn(askPreparationWorkerClient, 'prepareMarkRemoval')
+      .mockResolvedValue({ x: 0, y: 0, width: 1, height: 1, rgba: Uint8Array.of(1, 2, 3, 255), core: Uint8Array.of(1) });
+    const mark = { target: 'mark', corner: null, cornerOnly: false, red: false, supported: true } as const;
+    expect(await h.adapter.prepareMarkRemoval!(attempt, mark, signal)).toBe('unavailable');
+    expect(await h.adapter.prepareMarkRemoval!(attempt, mark, signal, new Uint8Array(32 * 32).fill(255))).toBe('ready');
+    const removal = (await createCreativeAssignmentDraftV1({ assignmentId: draft.assignmentId, branchId: draft.branchId, parentBranchId: null,
+      intentRevision: 1, graph: { ...draft.graph, operations: [
+        { kind: 'mark-removal', retouchPermille: 800, instanceId: 'owned-1-0', scope: { kind: 'whole-photo' } }] } }))!;
+    expect(await h.adapter.admitDraftGraph({ attempt, draft: removal }, signal)).toMatchObject({ code: 'admitted' });
+    found.mockRestore(); h.adapter.dispose();
   });
 
   it('captures an exact retained frame for a bounded successor request without transferring Keep authority', async () => {
