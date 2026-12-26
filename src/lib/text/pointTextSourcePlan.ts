@@ -50,16 +50,12 @@ export function textBoxReachV1(layer: Layer, photo: Photo | null): Readonly<{ le
 /** Placement works directly in source pixels with only a document-space translation. */
 export function pointTextPlacementEligibleV1(layer: Layer): boolean {
   const size = layerSourceSize(layer);
-  return layer.rotation === 0 && !layer.quad && layer.size.w === size.w && layer.size.h === size.h
-    && !isAdjusted(layer) && pointTextGrowthEligibleV1(layer);
+  return layer.rotation === 0 && !layer.quad && layer.size.w === size.w && layer.size.h === size.h && pointTextGrowthEligibleV1(layer);
 }
 
-/** An adjustment such as Blur ends where its layer does, so one that has any never gets smaller. */
-export const isAdjusted = (layer: Layer): boolean => layer.effects.some((effect) => effect.enabled);
-
 /**
- * The layer as large as its words need, also once they are smaller again. The supplied bounds must include the renderer's
- * antialiasing fringe, and the text's box. `keepsCorner` is for a typed X or Y, which counts from the layer's corner.
+ * The layer as large as its words and their box need, also once they are smaller again. The supplied bounds must include
+ * the renderer's antialiasing fringe, and the box. `keepsCorner` is for a typed X or Y, which counts from the layer's corner.
  */
 export function planPointTextSourceV1(
   layer: Layer,
@@ -75,16 +71,13 @@ export function planPointTextSourceV1(
   if (!Number.isSafeInteger(size.w) || !Number.isSafeInteger(size.h) || size.w < 1 || size.h < 1) {
     return { kind: 'refused', reason: 'invalid-size' };
   }
-  // A box drawn by hand keeps the layer it has, to grow in.
-  const onlyGrows = text.boxHeight !== undefined || isAdjusted(layer);
-  const corner = onlyGrows || keepsCorner ? 0 : Infinity;
-  const least = onlyGrows ? size : { w: 0, h: 0 };
+  const corner = keepsCorner ? 0 : Infinity;
   // The text anchor is independently editable and must remain inside the
   // source, including when whitespace or bearings put it beyond painted ink.
   const left = Math.min(corner, Math.floor(ink.left), Math.floor(text.x));
   const top = Math.min(corner, Math.floor(ink.top), Math.floor(text.y));
-  const right = Math.max(least.w, Math.ceil(ink.right), Math.ceil(text.x) + 1);
-  const bottom = Math.max(least.h, Math.ceil(ink.bottom), Math.ceil(text.y) + 1);
+  const right = Math.max(Math.ceil(ink.right), Math.ceil(text.x) + 1);
+  const bottom = Math.max(Math.ceil(ink.bottom), Math.ceil(text.y) + 1);
   if (left === 0 && top === 0 && right === size.w && bottom === size.h) {
     return { kind: 'fit', layer: { ...layer, text } };
   }
@@ -139,9 +132,9 @@ export function measureTextPixelsV1(text: TextContent): PointTextInkBounds | nul
   return ink && { ...ink, right: Math.max(ink.right, text.x + (text.boxWidth ?? 0)), bottom: Math.max(ink.bottom, text.y + (text.boxHeight ?? 0)) };
 }
 
-/** New text starts at its anchor instead of retaining a photo-sized transparent surround; a box drawn by hand keeps that, to grow in. */
+/** New text starts at its anchor, on its words or the box drawn for them, instead of retaining a photo-sized transparent surround. */
 export function planNewPointTextLayerV1(layer: Layer): Layer {
-  if (!layer.text || layer.text.boxHeight !== undefined || !pointTextPlacementEligibleV1(layer)) return layer;
+  if (!layer.text || !pointTextPlacementEligibleV1(layer)) return layer;
   const seed = { ...layer, size: { w: 1, h: 1 }, sourceSize: { w: 1, h: 1 },
     offset: { x: layer.offset.x + layer.text.x, y: layer.offset.y + layer.text.y },
     text: { ...layer.text, x: 0, y: 0 } };
