@@ -487,7 +487,7 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = merg
   'hide before and after': ['compare', 'before and after', 'toggle before after'],
   new: ['new file', 'new image', 'new picture'],
   open: ['open image', 'open photo', 'open picture', 'upload', 'upload image', 'upload photo', 'upload picture', 'load photo'],
-  'open recent': ['recent files', 'recent photos', 'recent images', 'recent documents'],
+  'open recent': ['recent files', 'recent photos', 'recent images', 'recent documents', 'remove recent', 'remove from recents', 'clear recent'],
   'place as layer': ['logo', 'add logo', 'insert logo', 'watermark', 'add watermark', 'add image', 'add photo', 'add picture'],
   'close photo': ['close file', 'close tab', 'close image', 'close document', 'close picture'],
   'save project': ['save file', 'save work', 'save my work'],
