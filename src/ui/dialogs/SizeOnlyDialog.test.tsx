@@ -118,5 +118,12 @@ describe('Image Size resolution and resampling', () => {
     await retype(user, 'Width in pixels', '1');
     expect(result().textContent).toContain('< 0.1 MP');
     expect(result().textContent).toContain('< 0.01');
+
+    // Reset after unchecking Resample restores pixels and Web width presets.
+    await user.click(screen.getByRole('checkbox', { name: 'Resample' }));
+    expect(screen.getByRole('radio', { name: 'Inches' }).getAttribute('aria-checked')).toBe('true');
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(screen.getByRole('radio', { name: 'Pixels' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: 'Set width to 1,080 px' })).toBeTruthy();
   });
 });
