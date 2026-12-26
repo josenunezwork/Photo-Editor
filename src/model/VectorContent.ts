@@ -250,12 +250,12 @@ function cloneGradient(gradient: VectorGradient): VectorGradient {
  *
  * The gradient's stop list and the stroke's dash pattern are copied element-wise
  * rather than spread: a shared array would let an undo snapshot and the live
- * document mutate each other's ramp.
+ * document mutate each other's ramp. A ready shape's numbers are shared: they are replaced as a whole, never changed in place.
  */
 export function cloneVectorContent(content: VectorContent): VectorContent {
   return {
     shapes: content.shapes.map((shape) => ({
-      id: shape.id,
+      ...shape,
       path: {
         subpaths: shape.path.subpaths.map((subpath) => ({
           closed: subpath.closed,
@@ -272,7 +272,6 @@ export function cloneVectorContent(content: VectorContent): VectorContent {
           ? { dash: { pattern: [...shape.stroke.dash.pattern], offset: shape.stroke.dash.offset } }
           : {}),
       },
-      ...(shape.ready ? { ready: { key: shape.ready.key, values: [...shape.ready.values], box: { ...shape.ready.box } } } : {}),
     })),
   };
 }

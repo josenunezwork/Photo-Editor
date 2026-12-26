@@ -15,7 +15,7 @@ export interface ReadyShapeNumbers {
 
 /**
  * The numbers the Shape tool's options show: those of the ready shape in hand, or of the one the next drag draws. A shape
- * picked while another is in hand is for the next drag; the one in hand has its numbers back once a layer was chosen.
+ * picked while another is in hand is for the next drag; as soon as a layer is chosen, the one in hand comes first again.
  */
 export function useReadyShapeNumbers({ activeLayerId, change, shape }: {
   readonly activeLayerId: string | undefined;
@@ -29,16 +29,16 @@ export function useReadyShapeNumbers({ activeLayerId, change, shape }: {
   useEffect(() => { if (pickedOver !== null && activeLayerId !== pickedOver) useReadyShapeArm.setState({ pickedOver: null }); }, [activeLayerId, pickedOver]);
 
   const inHand = shape && drawings?.knobsOfReadyShape(shape);
-  if (inHand && drawings && (!armed || armed.key === inHand.key || activeLayerId !== pickedOver)) {
-    return {
-      of: `hand-${inHand.key}`,
-      knobs: inHand.knobs,
-      values: inHand.values,
-      set: (index, value) => {
-        const next = inHand.values.map((each, at) => (at === index ? value : each));
-        change((each) => drawings.retunedReadyShape(each, next) ?? each, () => rememberReadyShapeValues(inHand.key, next));
-      },
-    };
+  if (armed && armed.key !== inHand?.key && (!shape || activeLayerId === pickedOver)) {
+    return armed.knobs.length > 0 ? { of: `next-${armed.key}`, knobs: armed.knobs, values, set: setReadyShapeKnob } : null;
   }
-  return armed && armed.knobs.length > 0 ? { of: `next-${armed.key}`, knobs: armed.knobs, values, set: setReadyShapeKnob } : null;
+  return inHand && drawings ? {
+    of: `hand-${inHand.key}`,
+    knobs: inHand.knobs,
+    values: inHand.values,
+    set: (index, value) => {
+      const next = inHand.values.map((each, at) => (at === index ? value : each));
+      change((each) => drawings.retunedReadyShape(each, next) ?? each, () => rememberReadyShapeValues(inHand.key, next));
+    },
+  } : null;
 }
