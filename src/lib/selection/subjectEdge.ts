@@ -1,8 +1,6 @@
-// The last word on the outline of a found product. Where product and ground differ, the shared linear-light edge matte
-// solver (`refineEdgeMatte` in `sam2EdgeRefine.ts`) opens hair, fur and leaf gaps and removes pale rims; where they are
-// nearly alike and a trusted outline exists, the outline runs along the photo's faint edge and drops ground shade.
-
-import { refineEdgeMatte } from '@/lib/segmentation/sam2EdgeRefine';
+// The last word on the outline of a found product. Where product and ground differ, each pixel of the edge is read as a
+// mixture of the two colours beside it: smooth where the product is smooth, and without a rim of the old ground. Where
+// they are nearly alike no mixture can be read, and the outline runs along the photo's faint edge as one even line.
 
 interface Photo { readonly width: number; readonly height: number; readonly data: Uint8Array | Uint8ClampedArray }
 
@@ -133,9 +131,7 @@ function dropShade(data: Photo['data'], out: Uint8Array, lined: Float32Array, gr
 }
 
 /**
- * `mask` (0 to 255) with its edge drawn anew from `photo`, both at one size. Uses the shared linear-light edge matte
- * solver so hair, fur and leaf gaps get the same clean edge as Cut Out and Add from Another Photo; when `line` is
- * `trusted`, notches and ground shade outside the known outline are still handled first.
+ * `mask` (0 to 255) with its edge drawn anew from `photo`, both at one size. When `line` is `trusted`, shade of the ground that lies outside it goes.
  */
 export function settleSubjectEdge(mask: Uint8Array, photo: Photo, line: SubjectLine, trusted: boolean): Uint8Array {
   const { width, height } = photo, band = Math.max(LEAST_BAND, Math.round(Math.max(width, height) * BAND));
@@ -144,24 +140,14 @@ export function settleSubjectEdge(mask: Uint8Array, photo: Photo, line: SubjectL
     if (x < left) left = x; if (x > right) right = x; if (y < top) top = y; bottom = y;
   }
   if (right < 0) return mask;
-  let base = mask;
-  if (trusted) {
-    const pad = band * 5, out = mask.slice(), x0 = Math.max(0, left - pad), y0 = Math.max(0, top - pad), x1 = Math.min(width, right + pad + 1), y1 = Math.min(height, bottom + pad + 1);
-    if ((x1 - x0) * (y1 - y0) <= WHOLE) { drawEdge(mask, photo, line, true, band, out, x0, y0, x1 - x0, y1 - y0, 0, true); base = out; }
-    else {
-      for (let y = y0; y < y1; y += TILE) for (let x = x0; x < x1; x += TILE) {
-        const fromX = Math.max(0, x - pad), fromY = Math.max(0, y - pad);
-        drawEdge(mask, photo, line, true, band, out, fromX, fromY, Math.min(width, x + TILE + pad) - fromX, Math.min(height, y + TILE + pad) - fromY, pad, false);
-      }
-      base = out;
-    }
+  const pad = band * 5, out = mask.slice(), x0 = Math.max(0, left - pad), y0 = Math.max(0, top - pad), x1 = Math.min(width, right + pad + 1), y1 = Math.min(height, bottom + pad + 1);
+  if ((x1 - x0) * (y1 - y0) <= WHOLE) { drawEdge(mask, photo, line, trusted, band, out, x0, y0, x1 - x0, y1 - y0, 0, true); return out; }
+  // A very large photo comes with its bites and slivers already mended at a smaller size; only the edge itself is left, square by square.
+  for (let y = y0; y < y1; y += TILE) for (let x = x0; x < x1; x += TILE) {
+    const fromX = Math.max(0, x - pad), fromY = Math.max(0, y - pad);
+    drawEdge(mask, photo, line, trusted, band, out, fromX, fromY, Math.min(width, x + TILE + pad) - fromX, Math.min(height, y + TILE + pad) - fromY, pad, false);
   }
-  const seed = new Float32Array(base.length);
-  for (let i = 0; i < base.length; i += 1) seed[i] = base[i]! / 255;
-  const matte = refineEdgeMatte(seed, photo.data, width, height);
-  const settled = new Uint8Array(matte.length);
-  for (let i = 0; i < matte.length; i += 1) settled[i] = Math.round(matte[i]! * 255);
-  return settled;
+  return out;
 }
 
 function drawEdge(mask: Uint8Array, { data, height, width }: Photo, { data: line, height: lineHeight, width: lineWidth }: SubjectLine, trusted: boolean, band: number, out: Uint8Array,

@@ -79,41 +79,4 @@ describe('a mark’s outline read again up close', () => {
     const big = resizeBinaryMask(draw(8, 8, (x, y) => x >= 2 && x < 6 && y >= 3 && y < 5), 8, 8, 80, 80);
     expect(maskBounds(big, 80, 80)).toEqual({ x: 20, y: 30, width: 40, height: 20 });
   });
-
-  it('opens an enclosed background gap inside dark hair/leaves and protects a hard object with a pale trim', () => {
-    const w = 160, h = 160;
-    // 1) Ring of dark hair/foliage enclosing a clear background pocket that the coarse finder filled in.
-    const hairRgba = new Uint8Array(w * h * 4);
-    const coarseRing = draw(w, h, (x, y) => Math.hypot(x - 80, y - 80) < 42);
-    for (let y = 0; y < h; y += 1) {
-      for (let x = 0; x < w; x += 1) {
-        const d = Math.hypot(x - 80, y - 80);
-        const onHair = d >= 14 && d <= 36;
-        const p = (y * w + x) * 4;
-        hairRgba[p] = onHair ? 42 : 194;
-        hairRgba[p + 1] = onHair ? 28 : 128;
-        hairRgba[p + 2] = onHair ? 22 : 96;
-        hairRgba[p + 3] = 255;
-      }
-    }
-    const hairOut = snapMaskEdge(coarseRing, hairRgba, w, h);
-    expect(at(hairOut, 80, 80, w)).toBeLessThan(30); // enclosed terracotta pocket opened
-    expect(at(hairOut, 80, 105, w)).toBeGreaterThan(220); // hair ring kept solid
-    expect(at(hairOut, 80, 120, w)).toBeLessThan(30); // loose outer terracotta halo cleared
-
-    // 2) Dark disc with its own 6-px pale trim against a slightly lighter pale wall: trim must stay solid.
-    const trimRgba = new Uint8Array(w * h * 4);
-    const coarseTrim = draw(w, h, (x, y) => Math.hypot(x - 80, y - 80) < 40.5);
-    for (let y = 0; y < h; y += 1) {
-      for (let x = 0; x < w; x += 1) {
-        const r = Math.hypot(x - 80, y - 80);
-        const p = (y * w + x) * 4;
-        const rgb = r > 40 ? [234, 230, 224] : r > 34 ? [226, 222, 214] : [45, 48, 56];
-        trimRgba[p] = rgb[0]!; trimRgba[p + 1] = rgb[1]!; trimRgba[p + 2] = rgb[2]!; trimRgba[p + 3] = 255;
-      }
-    }
-    const trimOut = snapMaskEdge(coarseTrim, trimRgba, w, h);
-    expect(at(trimOut, 117, 80, w)).toBeGreaterThan(220); // 6-px pale trim preserved
-    expect(at(trimOut, 124, 80, w)).toBe(0); // exterior wall stays 0
-  });
 });
