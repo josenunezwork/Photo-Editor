@@ -9,268 +9,90 @@ import type { Document } from '@/model/Document';
 import type { Layer, TextContent } from '@/model/Layer';
 import { cloneVectorContent } from '@/model/VectorContent';
 import { layerWithReadableRefit } from '@/state/textStyleLayer';
-
 import { designLayerRole, type DesignColorRole } from './designLayerRoles';
 
-export interface DesignPalette {
-  readonly ground: string;
-  readonly surface: string;
-  readonly ink: string;
-  readonly muted: string;
-  readonly accent: string;
-  readonly accentInk: string;
-  readonly rule: string;
-  readonly frame: string;
-}
-
-export type CuratedDesignColorSetId =
-  | 'warm-paper'
-  | 'gallery-white'
-  | 'espresso'
-  | 'sage-linen'
-  | 'terracotta-sand';
-
+export type DesignPalette = Readonly<Record<DesignColorRole, string>>;
+export type CuratedDesignColorSetId = 'warm-paper' | 'gallery-white' | 'espresso' | 'sage-linen' | 'terracotta-sand';
 export type DesignColorSetId = CuratedDesignColorSetId | 'from-photo';
+export interface DesignColorSet { readonly id: DesignColorSetId; readonly name: string; readonly palette: DesignPalette }
 
-export interface DesignColorSet {
-  readonly id: DesignColorSetId;
-  readonly name: string;
-  readonly palette: DesignPalette;
-}
+const setOf = (id: CuratedDesignColorSetId, name: string, [ground, surface, ink, muted, accent, accentInk, rule, frame]: readonly [string, string, string, string, string, string, string, string]): DesignColorSet =>
+  ({ id, name, palette: { ground, surface, ink, muted, accent, accentInk, rule, frame } });
 
 /** Five restrained print-inspired paper-and-ink sets; the sixth is derived live from the photo. */
 export const CURATED_DESIGN_COLOR_SETS: readonly DesignColorSet[] = [
-  {
-    id: 'warm-paper',
-    name: 'Warm Paper',
-    palette: {
-      ground: '#f6f3ee',
-      surface: '#ebe4da',
-      ink: '#1d1b18',
-      muted: '#615950',
-      accent: '#ad4f36',
-      accentInk: '#faf7f2',
-      rule: '#cfc6ba',
-      frame: '#e5ddd1',
-    },
-  },
-  {
-    id: 'gallery-white',
-    name: 'Gallery White',
-    palette: {
-      ground: '#ffffff',
-      surface: '#f2f1ee',
-      ink: '#151515',
-      muted: '#5f5e5a',
-      accent: '#242424',
-      accentInk: '#ffffff',
-      rule: '#d8d6d0',
-      frame: '#ecebe7',
-    },
-  },
-  {
-    id: 'espresso',
-    name: 'Espresso',
-    palette: {
-      ground: '#181614',
-      surface: '#24201d',
-      ink: '#f3eee7',
-      muted: '#afa69c',
-      accent: '#c87256',
-      accentInk: '#181614',
-      rule: '#3f3833',
-      frame: '#2b2622',
-    },
-  },
-  {
-    id: 'sage-linen',
-    name: 'Sage Linen',
-    palette: {
-      ground: '#e2eae0',
-      surface: '#d4dfd1',
-      ink: '#18241d',
-      muted: '#425348',
-      accent: '#2c523e',
-      accentInk: '#f4f7f2',
-      rule: '#b6c4b3',
-      frame: '#cad7c6',
-    },
-  },
-  {
-    id: 'terracotta-sand',
-    name: 'Warm Sand',
-    palette: {
-      ground: '#e6d8c7',
-      surface: '#d9c6b1',
-      ink: '#241a14',
-      muted: '#5c483a',
-      accent: '#8d3f28',
-      accentInk: '#faf4ee',
-      rule: '#c1ad97',
-      frame: '#d3bfaa',
-    },
-  },
+  setOf('warm-paper', 'Warm Paper', ['#f6f3ee', '#ebe4da', '#1d1b18', '#615950', '#ad4f36', '#faf7f2', '#cfc6ba', '#e5ddd1']),
+  setOf('gallery-white', 'Gallery White', ['#ffffff', '#f2f1ee', '#151515', '#5f5e5a', '#242424', '#ffffff', '#d8d6d0', '#ecebe7']),
+  setOf('espresso', 'Espresso', ['#181614', '#24201d', '#f3eee7', '#afa69c', '#c87256', '#181614', '#3f3833', '#2b2622']),
+  setOf('sage-linen', 'Sage Linen', ['#e2eae0', '#d4dfd1', '#18241d', '#425348', '#2c523e', '#f4f7f2', '#b6c4b3', '#cad7c6']),
+  setOf('terracotta-sand', 'Warm Sand', ['#e6d8c7', '#d9c6b1', '#241a14', '#5c483a', '#8d3f28', '#faf4ee', '#c1ad97', '#d3bfaa']),
 ];
+const FALLBACK_PHOTO_PALETTE: DesignPalette = { ground: '#efede9', surface: '#e2ded8', ink: '#1b1a18', muted: '#5d5953', accent: '#4a4640', accentInk: '#f7f5f2', rule: '#cac4bc', frame: '#dbd6cf' };
+export const curatedDesignColorSet = (id: CuratedDesignColorSetId): DesignColorSet => CURATED_DESIGN_COLOR_SETS.find((e) => e.id === id) ?? CURATED_DESIGN_COLOR_SETS[0]!;
 
-const FALLBACK_PHOTO_PALETTE: DesignPalette = {
-  ground: '#efede9',
-  surface: '#e2ded8',
-  ink: '#1b1a18',
-  muted: '#5d5953',
-  accent: '#4a4640',
-  accentInk: '#f7f5f2',
-  rule: '#cac4bc',
-  frame: '#dbd6cf',
+const hslToHex = (h: number, s: number, l: number) => {
+  const cl = clamp01(l), v = cl + clamp01(s) * Math.min(cl, 1 - cl);
+  return rgbaToHex(hsvToRgb(h, v <= 1e-6 ? 0 : 2 * (1 - cl / v), v)).slice(0, 7).toLowerCase();
+};
+const hexToHsl = (hex: string) => {
+  const { r, g, b } = hexToRgba(hex), { h, s, v } = rgbToHsv(r, g, b), l = v * (1 - s / 2), room = Math.min(l, 1 - l);
+  return { h, s: room <= 1e-6 ? 0 : (v - l) / room, l };
+};
+const mixHex = (a: string, b: string, t: number) => {
+  const x = hexToRgba(a), y = hexToRgba(b), s = clamp01(t);
+  return rgbaToHex({ r: x.r + (y.r - x.r) * s, g: x.g + (y.g - x.g) * s, b: x.b + (y.b - x.b) * s, a: 1 }).slice(0, 7).toLowerCase();
 };
 
-export function curatedDesignColorSet(id: CuratedDesignColorSetId): DesignColorSet {
-  return CURATED_DESIGN_COLOR_SETS.find((entry) => entry.id === id) ?? CURATED_DESIGN_COLOR_SETS[0]!;
-}
-
-function hslToHex(h: number, s: number, l: number): string {
-  const cl = clamp01(l);
-  const cs = clamp01(s);
-  const v = cl + cs * Math.min(cl, 1 - cl);
-  const sv = v <= 1e-6 ? 0 : 2 * (1 - cl / v);
-  return rgbaToHex(hsvToRgb(h, sv, v)).slice(0, 7).toLowerCase();
-}
-
-function hexToHsl(hex: string): { readonly h: number; readonly s: number; readonly l: number } {
-  const { r, g, b } = hexToRgba(hex);
-  const { h, s, v } = rgbToHsv(r, g, b);
-  const l = v * (1 - s / 2);
-  const room = Math.min(l, 1 - l);
-  return { h, s: room <= 1e-6 ? 0 : (v - l) / room, l };
-}
-
-function mixHex(a: string, b: string, share: number): string {
-  const t = clamp01(share);
-  const x = hexToRgba(a);
-  const y = hexToRgba(b);
-  return rgbaToHex({
-    r: x.r + (y.r - x.r) * t,
-    g: x.g + (y.g - x.g) * t,
-    b: x.b + (y.b - x.b) * t,
-    a: 1,
-  }).slice(0, 7).toLowerCase();
-}
-
-/**
- * Turns a photo's main colors (dark to light) into a print-ready paper-and-ink color set:
- * a whisper-tinted light ground pulled from the photo, deep legible ink, a calm secondary tone,
- * and one characterful accent from the photo's strongest mid-tone.
- */
+/** Turns a photo's main colors (dark to light) into a print-ready paper-and-ink color set holding WCAG AA contrast. */
 export function derivePhotoColorSet(mainColors: readonly string[]): DesignColorSet {
-  const parsed = mainColors.map((hex) => ({ hex, ...hexToHsl(hex) }));
-  if (parsed.length === 0) {
-    return { id: 'from-photo', name: 'From Photo', palette: FALLBACK_PHOTO_PALETTE };
-  }
-
-  // Pick the most expressive color that isn't near-black or near-white as the accent seed.
-  const accentSeed = [...parsed].sort((a, b) => {
-    const score = (entry: { readonly s: number; readonly l: number }) =>
-      entry.s * (1 - Math.abs(entry.l - 0.46) * 1.4);
-    return score(b) - score(a);
-  })[0]!;
-
-  // Pick a calm light/mid hue for the tinted paper, falling back to the accent hue.
-  const paperSeed = parsed.find((entry) => entry.l >= 0.45 && entry.l <= 0.9 && entry.s >= 0.08) ?? accentSeed;
-  const darkSeed = parsed[0]!;
-
-  const paperSat = Math.min(0.24, Math.max(0.05, paperSeed.s * 0.34));
-  const ground = hslToHex(paperSeed.h, paperSat, 0.955);
-  const surface = hslToHex(paperSeed.h, Math.min(0.28, paperSat + 0.04), 0.905);
-  const frame = hslToHex(paperSeed.h, Math.min(0.26, paperSat + 0.03), 0.875);
-  const ink = hslToHex(darkSeed.h, Math.min(0.2, darkSeed.s * 0.4), 0.11);
-
-  // Step muted darker until it holds WCAG AA (4.6:1) against both ground and surface.
-  let mutedL = 0.38;
-  let muted = hslToHex(paperSeed.h, Math.min(0.18, paperSat + 0.04), mutedL);
-  while (mutedL > 0.16 && (colorContrastRatio(surface, muted) < 4.6 || colorContrastRatio(ground, muted) < 4.6)) {
-    mutedL -= 0.025;
-    muted = hslToHex(paperSeed.h, Math.min(0.18, paperSat + 0.04), mutedL);
-  }
-
-  // Keep the photo's character in the accent while holding clean contrast against ground and its own ink.
-  const accentSat = clamp01(Math.min(0.62, Math.max(0.18, accentSeed.s * 0.85)));
-  let accentL = clamp01(Math.min(0.44, Math.max(0.24, accentSeed.l)));
-  let accent = hslToHex(accentSeed.h, accentSat, accentL);
-  while (accentL > 0.2 && colorContrastRatio(ground, accent) < 4.5) {
-    accentL -= 0.025;
-    accent = hslToHex(accentSeed.h, accentSat, accentL);
-  }
-  const accentInk = inkThatReadsOn(accent);
-  const rule = mixHex(ground, ink, 0.18);
-
-  return {
-    id: 'from-photo',
-    name: 'From Photo',
-    palette: { ground, surface, ink, muted, accent, accentInk, rule, frame },
-  };
-}
-
-export function roleColor(palette: DesignPalette, role: DesignColorRole): string {
-  return palette[role];
-}
-
-/** One layer in `color`: text changes its ink, shapes change their enabled fill and/or stroke. */
-function recoloredLayer(layer: Layer, color: string): Layer {
-  if (layer.text) {
-    const patch = wholeTextStyle(layer.text, { color });
-    const text: TextContent = { ...layer.text, ...patch };
-    if (!text.runs) delete text.runs;
-    return layerWithReadableRefit(layer, { ...layer, text: 'runs' in patch ? keepTextLinesInPlace(layer.text, text) : text });
-  }
-  if (!layer.vector) return layer;
-  const vector = cloneVectorContent(layer.vector);
-  for (const { fill, path, stroke } of vector.shapes) {
-    const fills = fill.enabled && pathFillPaints(path);
-    if (fills) {
-      fill.color = color;
-      delete fill.gradient;
-    }
-    if (stroke.enabled) {
-      stroke.color = color;
-    }
-    if (!fills && !stroke.enabled) {
-      fill.color = color;
-      fill.enabled = true;
-    }
-  }
-  return { ...layer, vector };
+  const parsed = mainColors.map(hexToHsl);
+  if (parsed.length === 0) return { id: 'from-photo', name: 'From Photo', palette: FALLBACK_PHOTO_PALETTE };
+  const accentSeed = [...parsed].sort((a, b) => b.s * (1 - Math.abs(b.l - 0.46) * 1.4) - a.s * (1 - Math.abs(a.l - 0.46) * 1.4))[0]!;
+  const paperSeed = parsed.find((e) => e.l >= 0.45 && e.l <= 0.9 && e.s >= 0.08) ?? accentSeed;
+  const pSat = Math.min(0.24, Math.max(0.05, paperSeed.s * 0.34));
+  const ground = hslToHex(paperSeed.h, pSat, 0.955), surface = hslToHex(paperSeed.h, Math.min(0.28, pSat + 0.04), 0.905);
+  const frame = hslToHex(paperSeed.h, Math.min(0.26, pSat + 0.03), 0.875), ink = hslToHex(parsed[0]!.h, Math.min(0.2, parsed[0]!.s * 0.4), 0.11);
+  let mL = 0.38, muted = hslToHex(paperSeed.h, Math.min(0.18, pSat + 0.04), mL);
+  while (mL > 0.16 && (colorContrastRatio(surface, muted) < 4.6 || colorContrastRatio(ground, muted) < 4.6)) { mL -= 0.025; muted = hslToHex(paperSeed.h, Math.min(0.18, pSat + 0.04), mL); }
+  const aSat = clamp01(Math.min(0.62, Math.max(0.18, accentSeed.s * 0.85)));
+  let aL = clamp01(Math.min(0.44, Math.max(0.24, accentSeed.l))), accent = hslToHex(accentSeed.h, aSat, aL);
+  while (aL > 0.2 && colorContrastRatio(ground, accent) < 4.5) { aL -= 0.025; accent = hslToHex(accentSeed.h, aSat, aL); }
+  return { id: 'from-photo', name: 'From Photo', palette: { ground, surface, ink, muted, accent, accentInk: inkThatReadsOn(accent), rule: mixHex(ground, ink, 0.18), frame } };
 }
 
 /** Every unlocked design color-role layer updated to `palette`, for one-step commit via `recolorTogether`. */
 export function recolorDesignLayers(document: Document, palette: DesignPalette): Map<string, Layer> {
   const changed = new Map<string, Layer>();
   for (const layer of document.layers) {
-    if (layerHasLockedAncestry(document, layer)) continue;
-    const role = designLayerRole(layer);
+    const role = layerHasLockedAncestry(document, layer) ? null : designLayerRole(layer);
     if (!role) continue;
-    const next = recoloredLayer(layer, roleColor(palette, role));
-    if (JSON.stringify([layer.text, layer.vector, layer.styles]) !== JSON.stringify([next.text, next.vector, next.styles])) {
-      changed.set(layer.id, next);
+    const color = palette[role];
+    let next = layer;
+    if (layer.text) {
+      const patch = wholeTextStyle(layer.text, { color }), text: TextContent = { ...layer.text, ...patch };
+      if (!text.runs) delete text.runs;
+      next = layerWithReadableRefit(layer, { ...layer, text: 'runs' in patch ? keepTextLinesInPlace(layer.text, text) : text });
+    } else if (layer.vector) {
+      const vector = cloneVectorContent(layer.vector);
+      for (const { fill, path, stroke } of vector.shapes) {
+        const fills = fill.enabled && pathFillPaints(path);
+        if (fills) { fill.color = color; delete fill.gradient; }
+        if (stroke.enabled) stroke.color = color;
+        if (!fills && !stroke.enabled) { fill.color = color; fill.enabled = true; }
+      }
+      next = { ...layer, vector };
     }
+    if (JSON.stringify([layer.text, layer.vector, layer.styles]) !== JSON.stringify([next.text, next.vector, next.styles])) changed.set(layer.id, next);
   }
   return changed;
 }
 
-function layerOwnColor(layer: Layer): string | null {
-  if (layer.text) return layer.text.color.toLowerCase();
-  const shape = layer.vector?.shapes[0];
-  if (!shape) return null;
-  if (shape.fill.enabled && pathFillPaints(shape.path)) return shape.fill.color.toLowerCase();
-  if (shape.stroke.enabled) return shape.stroke.color.toLowerCase();
-  return null;
-}
-
-/** Which color set in `sets` matches the document's current design layers, or null if customized. */
 export function matchingDesignColorSetId(document: Document | null, sets: readonly DesignColorSet[]): DesignColorSetId | null {
   if (!document) return null;
-  const present = document.layers
-    .map((layer) => ({ role: designLayerRole(layer), color: layerOwnColor(layer) }))
-    .filter((entry): entry is { readonly role: DesignColorRole; readonly color: string } => entry.role !== null && entry.color !== null);
-  if (present.length === 0) return null;
-  const match = sets.find((set) => present.every(({ color, role }) => roleColor(set.palette, role).toLowerCase() === color));
-  return match?.id ?? null;
+  const present = document.layers.flatMap((layer) => {
+    const role = designLayerRole(layer), shape = layer.vector?.shapes[0];
+    const color = layer.text ? layer.text.color : shape?.fill.enabled && pathFillPaints(shape.path) ? shape.fill.color : shape?.stroke.enabled ? shape.stroke.color : null;
+    return role && color ? [{ role, color: color.toLowerCase() }] : [];
+  });
+  return present.length ? (sets.find((s) => present.every(({ color, role }) => s.palette[role].toLowerCase() === color))?.id ?? null) : null;
 }

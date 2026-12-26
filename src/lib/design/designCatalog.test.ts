@@ -19,11 +19,11 @@ function boxesOverlap(a: { x: number; y: number; w: number; h: number }, b: { x:
 }
 
 describe('designCatalog', () => {
-  it('ships 24 compact designs across all six groups with two or three sizes each', () => {
+  it('ships 18 compact designs across all six groups with two or three sizes each', () => {
     expect(DESIGN_GROUPS).toHaveLength(6);
-    expect(DESIGN_CATALOG).toHaveLength(24);
+    expect(DESIGN_CATALOG).toHaveLength(18);
     for (const group of DESIGN_GROUPS) {
-      expect(DESIGN_CATALOG.filter((design) => design.group === group.id).length).toBeGreaterThanOrEqual(3);
+      expect(DESIGN_CATALOG.filter((design) => design.group === group.id)).toHaveLength(3);
     }
     const ids = new Set(DESIGN_CATALOG.map((design) => design.id));
     expect(ids.size).toBe(DESIGN_CATALOG.length);

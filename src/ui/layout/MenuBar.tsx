@@ -2652,7 +2652,6 @@ export function MenuBar() {
             onFillChange={setFill}
             onHeightChange={setNewHeight}
             onOpenChange={setNewDialogOpen}
-            onStartFromDesign={() => { setNewDialogOpen(false); openNewFromDesign(); }}
             onSubmit={submitNewDocument}
             onWidthChange={setNewWidth}
             open={newDialogOpen}

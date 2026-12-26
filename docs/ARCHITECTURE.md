@@ -325,7 +325,7 @@ Everything under `src/`. A new folder needs its place here and in [DIRECTORY_LAY
 | --- | --- |
 | `platform/`, `clipboard/`, `recent/` | Browser features, storage and recovery; clipboard; recent files, colors and commands |
 | `color/`, `effect/`, `fill/`, `light/`, `sky/`, `specks/`, `restoreOldPhoto/`, `combineGroup/`, `src/lib/pixelOps/` | Color math, details of effects, fills, added lights, finding the sky and its moods, dust, restoring old photos, combining group photos, filters on a whole layer |
-| `src/lib/layer/`, `src/lib/selection/`, `text/`, `vector/`, `badge/` | Layers, selections, text, shapes, badges |
+| `src/lib/layer/`, `src/lib/selection/`, `text/`, `vector/`, `badge/`, `design/` | Layers, selections, text, shapes, badges, starting designs |
 | `document/`, `history/`, `command/`, `shell/` | Tabs and presets, the words of History, command search, settings and texts of the window |
 | `image/`, `export/`, `src/lib/project/` | Opening, exporting, project files |
 | `library/`, `src/lib/library/organization-lazy/` | Projects on the device; subsets, product lists, replacing photos |
@@ -360,7 +360,7 @@ for the image engine.
 
 | Folder | Holds |
 | --- | --- |
-| `layout/`, `panels/`, `dialogs/`, `badges/` | The window, the panels, the dialogs, the Badges sheet |
+| `layout/`, `panels/`, `dialogs/`, `badges/`, `designs/` | The window, the panels, the dialogs, the Badges sheet, the New from a Design picker |
 | `text-format-lazy/`, `color-comparison-lazy/` | Two parts of panels that load on first use |
 | `primitives/`, `icons/`, `src/ui/hooks/` | Buttons, menus, sliders and dialogs; icons; shared hooks. Use these instead of building new ones |
 | `src/ui/canvas/` | The canvas and everything that touches it |
