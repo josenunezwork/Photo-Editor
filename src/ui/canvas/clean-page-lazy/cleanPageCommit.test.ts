@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { registerShopReadyPort } from '@/lib/shell/shopReadyState';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 
-import { keepCleanedPage } from './cleanPageCommit';
+import { keepCleanedPage, readOpenDocumentRgba } from './cleanPageCommit';
 import { CLEAN_PAGE_COPY as COPY } from './cleanPageCopy';
 
 /** A document of one photo in the store, and a stand-in for the graphics card that remembers which layers lie on it. */
@@ -70,5 +71,24 @@ describe('keepCleanedPage', () => {
     expect(await keepCleanedPage(document, page(200, 280), new AbortController().signal)).toEqual(expect.any(String));
     expect(install).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document!.layers).toHaveLength(1);
+  });
+
+  it('reads the open photo through async composite readback when available', async () => {
+    const { document } = openPhoto();
+    const syncRead = vi.fn();
+    const asyncRead = vi.fn(async () => ({ width: 4, height: 3, data: new Uint8Array(4 * 3 * 4).fill(240) }));
+    const unregister = registerShopReadyPort({
+      renderer: () => ({ readCompositePixelsSrgb: syncRead, readCompositePixelsSrgbAsync: asyncRead }) as never,
+      editIsActive: () => false,
+      markDirty: () => undefined,
+    } as never);
+    try {
+      const read = await readOpenDocumentRgba(document.id, new AbortController().signal);
+      expect(asyncRead).toHaveBeenCalledTimes(1);
+      expect(syncRead).not.toHaveBeenCalled();
+      expect([read?.image.width, read?.image.height]).toEqual([4, 3]);
+    } finally {
+      unregister();
+    }
   });
 });

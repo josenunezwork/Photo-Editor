@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useMemo, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { HubEmptyState } from './HubEmptyState';
 import { useLibraryStore } from '@/state/libraryStore';
 import { FolderOpen, Image as OriginalIcon, PackageCheck, PackageX } from 'lucide-react';
@@ -22,11 +22,19 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 
 import { PROJECT_EXPORT_ACTIVITY_COPY as EXPORT_COPY } from './projectExportActivityCopy';
 import { moveHubCardFocus } from './hubCardKeys';
-import { isSavedUnder, type RecentUnder, type RecentWork } from '@/ui/dialogs/recent/recentWork';
+import { canRemoveRecentWork, isSavedUnder, type RecentUnder, type RecentWork } from '@/ui/dialogs/recent/recentWork';
 import { recentWorkFace, type RecentWorkFace } from '@/ui/dialogs/recent/recentWorkFace';
+import { RecentRemoveConfirm } from '@/ui/dialogs/recent/RecentRemoveConfirm';
 import type { StoredPicture as LoadedPicture } from './StoredPicture';
 import { RECENT_WORK_COPY as COPY } from '@/ui/dialogs/recent/recentWorkCopy';
 import { useOpenRecentWork, type OpenRecentWorkProps } from '@/ui/dialogs/recent/useOpenRecentWork';
+import {
+  isRecentCardDeleteKey,
+  RECENT_CARD_ACTION_BUTTON,
+  RECENT_CARD_ACTION_CLUSTER,
+  RecentCardRemoveButton,
+  useRecentGridRemoval,
+} from './RecentCardRemoveControls';
 import { TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
@@ -135,10 +143,9 @@ const COVER_IMAGE = 'block h-full w-full object-cover';
 // Without its picture a card still opens, so a failed load leaves the frame empty.
 const StoredPicture = lazy<typeof LoadedPicture>(() => import('./StoredPicture')
   .then(module => ({ default: module.StoredPicture }), () => ({ default: () => null })));
-const UNDER_BUTTON = 'absolute right-2 top-2 !bg-panel-raised opacity-0 shadow-floating transition-[opacity,transform] duration-[var(--mo-hover)] ease-pro group-hover:opacity-100 focus-visible:opacity-100 motion-safe:group-hover:-translate-y-1 [@media(pointer:coarse)]:opacity-100';
 
 /** One piece of work: its picture as it is now, its name, when, and where it lives. */
-function RecentCard({ work, face, id, onOpen, onOpenUnder, onFocus, tabIndex }: {
+function RecentCard({ work, face, id, onOpen, onOpenUnder, onFocus, tabIndex, confirming, removing, failed, recentAssets, projects, onStartRemove, onCancelRemove, onConfirmRemove }: {
   work: RecentWork;
   face: RecentWorkFace;
   /** Prefix for the ids that describe the button. */
@@ -147,6 +154,14 @@ function RecentCard({ work, face, id, onOpen, onOpenUnder, onFocus, tabIndex }: 
   onOpenUnder: (under: RecentUnder) => void;
   onFocus: () => void;
   tabIndex: number;
+  confirming: boolean;
+  removing: boolean;
+  failed: boolean;
+  recentAssets: Record<string, RecentAsset>;
+  projects: readonly LibraryProject[];
+  onStartRemove: () => void;
+  onCancelRemove: () => void;
+  onConfirmRemove: () => void;
 }) {
   const { icon: KindIcon } = face;
   const picture = face.live ?? face.thumbnail;
@@ -161,6 +176,38 @@ function RecentCard({ work, face, id, onOpen, onOpenUnder, onFocus, tabIndex }: 
   const under = work.kind === 'project' ? undefined : work.under;
   const underIsSaved = under !== undefined && isSavedUnder(under);
   const underLabel = underIsSaved ? COPY.openSaved : COPY.openOriginal;
+
+  const caption = (
+    <span className="flex w-full min-w-0 flex-col gap-0.5 px-1 pb-1 pt-2.5">
+      <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-medium text-primary">
+        {work.kind === 'unsaved' ? <DoorMark className="shrink-0" /> : null}
+        <span className="min-w-0 truncate">{work.name}</span>
+      </span>
+      <span className="numeric min-w-0 truncate text-[11px] text-secondary" data-recent-card-meta={work.id} id={`${id}-when`}>
+        {face.meta}
+      </span>
+    </span>
+  );
+
+  const removable = canRemoveRecentWork(work);
+
+  if (confirming) {
+    return (
+      <div className="group relative min-w-0" data-recent-card-wrap={work.id} role="listitem">
+        <RecentRemoveConfirm
+          failed={failed}
+          layout="card"
+          onCancel={onCancelRemove}
+          onConfirm={onConfirmRemove}
+          projects={projects}
+          recentAssets={recentAssets}
+          removing={removing}
+          work={work}
+        />
+        {caption}
+      </div>
+    );
+  }
 
   return (
     <div className="group relative min-w-0" data-recent-card-wrap={work.id} role="listitem">
@@ -182,6 +229,13 @@ function RecentCard({ work, face, id, onOpen, onOpenUnder, onFocus, tabIndex }: 
           data-recent-kind={work.kind}
           onClick={() => onOpen(work)}
           onFocus={() => { warmEditorEntry(); onFocus(); }}
+          onKeyDown={(event) => {
+            if (removable && isRecentCardDeleteKey(event)) {
+              event.preventDefault();
+              event.stopPropagation();
+              onStartRemove();
+            }
+          }}
           onPointerDown={warmEditorEntry}
           onPointerEnter={warmEditorEntry}
           tabIndex={tabIndex}
@@ -196,24 +250,23 @@ function RecentCard({ work, face, id, onOpen, onOpenUnder, onFocus, tabIndex }: 
               <img alt="" className={COVER_IMAGE} draggable={false} onLoad={event => fitCover(event.currentTarget)} src={picture} />
             ) : noPicture}
           </span>
-          <span className="flex w-full min-w-0 flex-col gap-0.5 px-1 pb-1 pt-2.5">
-            <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-medium text-primary">
-              {work.kind === 'unsaved' ? <DoorMark className="shrink-0" /> : null}
-              <span className="min-w-0 truncate">{work.name}</span>
-            </span>
-            <span className="numeric min-w-0 truncate text-[11px] text-secondary" data-recent-card-meta={work.id} id={`${id}-when`}>
-              {face.meta}
-            </span>
-          </span>
+          {caption}
         </button>
       </Tooltip>
-      {under ? (
-        <Tooltip content={underLabel} side="top">
-          <IconButton className={UNDER_BUTTON} data-recent-under={under.kind} label={`${underLabel}: ${work.name}`} onClick={() => onOpenUnder(under)}
-            onFocus={onFocus} size="sm" tabIndex={tabIndex}>
-            {underIsSaved ? <FolderOpen aria-hidden="true" className="h-4 w-4" /> : <OriginalIcon aria-hidden="true" className="h-4 w-4" />}
-          </IconButton>
-        </Tooltip>
+      {under || removable ? (
+        <div className={RECENT_CARD_ACTION_CLUSTER}>
+          {under ? (
+            <Tooltip content={underLabel} side="top">
+              <IconButton className={RECENT_CARD_ACTION_BUTTON} data-recent-under={under.kind} label={`${underLabel}: ${work.name}`} onClick={() => onOpenUnder(under)}
+                onFocus={onFocus} size="sm" tabIndex={tabIndex}>
+                {underIsSaved ? <FolderOpen aria-hidden="true" className="h-4 w-4" /> : <OriginalIcon aria-hidden="true" className="h-4 w-4" />}
+              </IconButton>
+            </Tooltip>
+          ) : null}
+          {removable ? (
+            <RecentCardRemoveButton onFocus={onFocus} onRemoveClick={onStartRemove} tabIndex={tabIndex} work={work} />
+          ) : null}
+        </div>
       ) : null}
     </div>
   );
@@ -231,13 +284,31 @@ function RecentCards({ works, labelledBy, grid = CARD_GRID, ...open }: OpenRecen
   const faces = useMemo(() => works.map(work => recentWorkFace(work, recentAssets, projects)), [works, recentAssets, projects]);
   const { openWork, openUnder } = useOpenRecentWork(open);
   const id = useId();
+  const gridRef = useRef<HTMLDivElement>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const removal = useRecentGridRemoval(works, gridRef, setActiveId);
   const stopId = works.some(work => work.id === activeId) ? activeId : works[0]?.id;
   return (
-    <div aria-labelledby={labelledBy} className={`${grid} ${HUB_CARDS_ARRIVE}`} data-recents-grid="true" role="list">
+    <div aria-labelledby={labelledBy} className={`${grid} ${HUB_CARDS_ARRIVE}`} data-recents-grid="true" ref={gridRef} role="list">
       {works.map((work, index) => (
-        <RecentCard face={faces[index]!} id={`${id}-${index.toString()}`} key={work.id} onFocus={() => setActiveId(work.id)} onOpen={openWork}
-          onOpenUnder={openUnder} tabIndex={work.id === stopId ? 0 : -1} work={work} />
+        <RecentCard
+          confirming={removal.pendingId === work.id}
+          face={faces[index]!}
+          failed={removal.failedId === work.id}
+          id={`${id}-${index.toString()}`}
+          key={work.id}
+          onCancelRemove={() => removal.cancelRemove(work.id)}
+          onConfirmRemove={() => { void removal.confirmRemove(work); }}
+          onFocus={() => setActiveId(work.id)}
+          onOpen={openWork}
+          onOpenUnder={openUnder}
+          onStartRemove={() => removal.startRemove(work.id)}
+          projects={projects}
+          recentAssets={recentAssets}
+          removing={removal.removingId === work.id}
+          tabIndex={work.id === stopId ? 0 : -1}
+          work={work}
+        />
       ))}
     </div>
   );
@@ -322,11 +393,11 @@ export function RecentsSection({
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8 pt-4" data-activity-clearance="true" onKeyDown={moveHubCardFocus}>
+    <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8 pt-4" data-activity-clearance="true" data-recents-list="true" onKeyDown={moveHubCardFocus}>
       {parts.map((part, index) => {
         const headingId = 'recents-files-' + index.toString();
         return (
-          <section aria-labelledby={headingId} className="mb-6 last:mb-0" key={headingId}>
+          <section aria-labelledby={headingId} className="mb-6 last:mb-0" key={part.heading}>
             <h2 className={DIALOG_SECTION_LABEL_CLASS} id={headingId}>{part.heading}</h2>
             <div className="mt-3">
               <RecentCards labelledBy={headingId} onOpenRecent={onOpenRecent} onRestoreUnsaved={onRestoreUnsaved} onShowTab={onShowTab} recentAssets={recentAssets} works={part.works} />
