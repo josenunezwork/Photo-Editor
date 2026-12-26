@@ -50,3 +50,23 @@ it('lays the repairs on a print where it lies, also when it is not laid straight
     expect(corner.y).toBeCloseTo(wanted.y, 3);
   });
 });
+
+it('takes a coffee ring out down to a small rest, and leaves the same photo without one alone', () => {
+  const width = 480, height = 360, clean = new Uint8ClampedArray(width * height * 4), stained = new Uint8ClampedArray(width * height * 4), inside: number[] = [];
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const at = (y * width + x) * 4, r = Math.hypot(x - 230, y - 170) / 70, grain = 5 * Math.sin(x * 1.7) * Math.cos(y * 2.3);
+    const film = (r < 1 ? 0.12 : 0) + 0.5 * Math.exp(-(((r - 0.95) / 0.07) ** 2));
+    [170, 178, 186].forEach((value, c) => {
+      clean[at + c] = value + y / 12 + grain;
+      stained[at + c] = clean[at + c]! * Math.exp(-film * [0.2, 0.55, 1.2][c]!);
+    });
+    clean[at + 3] = stained[at + 3] = 255;
+    if (film > 0.02) inside.push(at, at + 1, at + 2);
+  }
+  expect(findStains({ width, height, data: clean })).toEqual([]);
+  const off = (data: Uint8ClampedArray) => inside.reduce((sum, at) => sum + Math.abs(data[at]! - clean[at]!), 0) / inside.length;
+  const before = off(stained), photo = { width, height, data: stained }, stains = findStains(photo);
+  expect(stains).toHaveLength(1);
+  liftStainsInPlace(photo, stains);
+  expect(off(stained)).toBeLessThan(before / 5);
+});

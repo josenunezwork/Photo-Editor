@@ -5,10 +5,10 @@ import type { RestoreImage, Stain } from './restoreTypes';
 /**
  * Estimates a confirmed stain's outer edge, optical absorption, and radial density in polar coordinates:
  * 1. Anti-aliased crop normalized to ~120 px radius, unwrapped in 360 directions.
- * 2. Two-turn DP closed outer edge on clipped outward drop (blue minus half red), guided by the finder's radial prior.
+ * 2. Two-turn DP closed outer edge: first on the outward drop of blue minus half the red, near the finder's outline.
  * 3. Per-color radial profile via median radial steps summed outside-in; absorption at the edge; least-squares
  *    density with neutral rest; constant interior and ±15° rim strength for rings.
- * 4. Second pass with the found profile before splitting into at most two capped lift layers.
+ * 4. Further passes with the found profile and absorption; a wider search if the outline does not hold; at most two lift layers.
  */
 
 const ANGLES = 360;
@@ -18,6 +18,12 @@ const N_EDGE = 120;
 const N_OUT = 180;
 const DP_STEP = 5;
 const RIM_WIN = 15;
+const PASSES = 4;
+/** How much a step of another color than the film's own counts against an edge, and how much stronger than the film's own it may be. */
+const FOREIGN = 0.8;
+const OVER = 1.6;
+/** An outline is a stain's only if it steps like one this far round. */
+const HELD = 0.8;
 
 const COS = Float64Array.from({ length: ANGLES }, (_, a) => Math.cos((a * Math.PI * 2) / ANGLES));
 const SIN = Float64Array.from({ length: ANGLES }, (_, a) => Math.sin((a * Math.PI * 2) / ANGLES));
@@ -127,42 +133,51 @@ function unwrapPolar(rgb: Float32Array, cw: number, ch: number, cx: number, cy: 
   return { rgb: out, valid };
 }
 
-function findEdgeDp(polar: Polar, rMax: number, lambda: number, prior: Float32Array | null, isRing: boolean, fit?: ProfileFit): Float32Array {
-  const score = new Float32Array(ANGLES * R_MAX), film = new Float32Array(ANGLES * R_MAX);
-  const proj = fit ? chromaAxis(fit.absorption) : null;
-  for (let i = 0; i < film.length; i += 1) {
-    if (polar.valid[i]) film[i] = proj ? -proj(polar.rgb[i * 3]!, polar.rgb[i * 3 + 1]!, polar.rgb[i * 3 + 2]!) : 0.5 * polar.rgb[i * 3]! - polar.rgb[i * 3 + 2]!;
-  }
+/** `held`: share of the way round with at least 0.4 of the usual step; `fits`: mean step, as a share of what the film would give. */
+interface Edge { readonly at: Float32Array; readonly held: number; readonly fits: number }
+
+/**
+ * The closed line (two turns of dynamic programming) that best steps outward by the stain's own film. Before its profile
+ * is known that is a plain step of blue minus half the red; afterwards the profile itself, along its own absorption, and
+ * whatever of the step such a film cannot do (another color, only darkness) counts against it: that is an edge of the scene.
+ */
+function findEdgeDp(polar: Polar, rMax: number, lambda: number, prior: Float32Array | null, isRing: boolean, fit?: ProfileFit): Edge {
+  const score = new Float32Array(ANGLES * R_MAX);
   const loK = fit ? -14 : -5, hiK = fit ? Math.min(20, Math.max(10, fit.jZero - N_EDGE + 8)) : 5, len = hiK - loK + 1;
-  const tpl = Float32Array.from({ length: len }, (_, i) => (fit ? fit.dFull[clamp(N_EDGE + loK + i, 0, N_OUT)]! : loK + i < 0 ? 1 : loK + i > 0 ? -1 : 0));
-  const cap = fit ? clamp(fit.peak * 1.15, 0.28, 0.65) : 0.40;
-  let mT = 0, pT = 0;
-  for (let i = 0; i < len; i += 1) mT += tpl[i]!;
-  mT /= len;
-  for (let i = 0; i < len; i += 1) { tpl[i] = tpl[i]! - mT; if (tpl[i]! > 0) pT += tpl[i]!; }
-  for (let i = 0; i < len; i += 1) tpl[i] = tpl[i]! / Math.max(1e-4, pT);
+  const tpl = Float32Array.from({ length: len }, (_, i) => (fit ? fit.dFull[clamp(N_EDGE + loK + i, 0, N_OUT)]! : Math.sign(-loK - i)));
+  const cap = fit ? clamp(fit.peak * 1.15, 0.28, 0.65) : 0.40, k = fit?.absorption ?? [0, 0, 1], kk = k[0] ** 2 + k[1] ** 2 + k[2] ** 2;
+  const mean = tpl.reduce((sum, v) => sum + v, 0) / len;
+  let up = 0;
+  for (let i = 0; i < len; i += 1) { tpl[i] = tpl[i]! - mean; up += Math.max(0, tpl[i]!); }
+  for (let i = 0; i < len; i += 1) tpl[i] = tpl[i]! / Math.max(1e-4, up);
+  // A step much stronger than the film's own is an edge of the scene too.
+  const most = fit ? OVER * tpl.reduce((sum, v, i) => sum + v * fit.dFull[clamp(N_EDGE + loK + i, 0, N_OUT)]!, 0) : cap;
+  const line = new Float32Array(len * 3), step = [0, 0, 0], mid = [0, 0, 0];
 
   for (let a = 0; a < ANGLES; a += 1) {
     const base = a * R_MAX;
-    let lastV = -1;
-    for (let r = 0; r < R_MAX; r += 1) if (polar.valid[base + r]) lastV = r;
-    if (lastV < 24) continue;
+    let lastV = R_MAX - 1;
+    while (lastV >= 24 && !polar.valid[base + lastV]) lastV -= 1;
     for (let r = 24; r <= Math.min(rMax, lastV); r += 1) {
-      let acc = 0, fMean = 0, n = 0;
+      let n = 0;
+      mid.fill(0); step.fill(0);
       for (let i = 0; i < len; i += 1) {
-        const rf = clamp(fit ? (r * (N_EDGE + loK + i)) / N_EDGE : r + loK + i, 0, lastV), r0 = Math.floor(rf);
-        if (!polar.valid[base + r0]) continue;
-        const t = rf - r0, v = film[base + r0]! * (1 - t) + film[base + Math.min(lastV, r0 + 1)]! * t;
-        fMean += v; n += 1;
+        const rf = clamp(fit ? (r * (N_EDGE + loK + i)) / N_EDGE : r + loK + i, 0, lastV), r0 = Math.floor(rf), t = rf - r0;
+        n += polar.valid[base + r0]!;
+        for (let c = 0; c < 3; c += 1) {
+          const v = polar.rgb[(base + r0) * 3 + c]! * (1 - t) + polar.rgb[(base + Math.min(lastV, r0 + 1)) * 3 + c]! * t;
+          line[i * 3 + c] = v; mid[c]! += v / len;
+        }
       }
       if (n < len * 0.7) continue;
-      fMean /= n;
       for (let i = 0; i < len; i += 1) {
-        const rf = clamp(fit ? (r * (N_EDGE + loK + i)) / N_EDGE : r + loK + i, 0, lastV), r0 = Math.floor(rf);
-        const t = rf - r0, v = film[base + r0]! * (1 - t) + film[base + Math.min(lastV, r0 + 1)]! * t;
-        acc += tpl[i]! * clamp(v - fMean, -cap, cap);
+        const dr = line[i * 3]! - mid[0]!, dg = line[i * 3 + 1]! - mid[1]!, db = line[i * 3 + 2]! - mid[2]!;
+        const w = tpl[i]! * Math.min(1, cap / Math.max(1e-4, Math.abs(dr), Math.abs(dg), Math.abs(db)));
+        step[0]! -= w * dr; step[1]! -= w * dg; step[2]! -= w * db;
       }
-      if (acc > 0) score[base + r] = Math.min(cap, acc);
+      if (!fit) { score[base + r] = clamp(step[2]! - 0.5 * step[0]!, 0, cap); continue; }
+      const film = (step[0]! * k[0] + step[1]! * k[1] + step[2]! * k[2]) / kk;
+      score[base + r] = clamp(Math.min(film, 2 * most - film) - FOREIGN * Math.hypot(step[0]! - film * k[0], step[1]! - film * k[1], step[2]! - film * k[2]), 0, cap);
     }
   }
 
@@ -196,7 +211,12 @@ function findEdgeDp(polar: Polar, rMax: number, lambda: number, prior: Float32Ar
   for (let i = 1; i < span; i += 1) if (prev[i]! > prev[idx]!) idx = i;
   const raw = new Float32Array(ANGLES);
   for (let t = turns - 1; t >= ANGLES; t -= 1) { raw[t - ANGLES] = rMin + idx; idx += back[t * span + idx]!; }
-  return Float32Array.from({ length: ANGLES }, (_, a) => (raw[(a + ANGLES - 1) % ANGLES]! + 2 * raw[a]! + raw[(a + 1) % ANGLES]!) / 4);
+  const got = Float32Array.from(raw, (r, a) => score[a * R_MAX + r]!), usual = medianOf(got);
+  return {
+    at: Float32Array.from(raw, (r, a) => (raw[(a + ANGLES - 1) % ANGLES]! + 2 * r + raw[(a + 1) % ANGLES]!) / 4),
+    fits: got.reduce((sum, v) => sum + v, 0) / ANGLES / most,
+    held: got.reduce((sum, v) => sum + Number(v > usual * 0.4), 0) / ANGLES,
+  };
 }
 
 function measureProfile(polar: Polar, edge: Float32Array, isRingHint: boolean): ProfileFit | null {
@@ -237,9 +257,9 @@ function measureProfile(polar: Polar, edge: Float32Array, isRingHint: boolean): 
   if (Math.max(qRim, qAll) < 0.04) return null;
 
   const [eR, eG, eB] = [0, 1, 2].map((c) => (prof[c]![jRef - 1]! + prof[c]![jRef]! + prof[c]![jRef + 1]!) / 3) as [number, number, number];
-  if (eB < 0.05 || eG < 0.005 || eB <= eG * 1.25) return null;
+  if (eB < 0.05 || eG < eB * 0.2 || eG > eB * 0.72 || eR > eB * 0.6) return null;
 
-  const absorption: readonly [number, number, number] = [clamp(eR / eB, 0, 0.65), clamp(eG / eB, 0.05, 0.85), 1];
+  const absorption: readonly [number, number, number] = [clamp(eR / eB, 0, 0.3), Math.min(eG / eB, 0.6), 1];
   const proj = chromaAxis(absorption);
   const dFull = Float32Array.from({ length: cols }, (_, j) => Math.max(0, proj(prof[0][j]!, prof[1][j]!, prof[2][j]!)));
   let peak = 0;
@@ -285,6 +305,7 @@ function measureProfile(polar: Polar, edge: Float32Array, isRingHint: boolean): 
   const rimRef = Math.max(0, (dFull[jRim - 1]! + dFull[jRim]! + dFull[jRim + 1]!) / 3 - dIn);
   const rimWeight = new Float32Array(ANGLES).fill(1);
   if (rimRef > 0.035) {
+    const own = new Float32Array(ANGLES), sure = new Float32Array(ANGLES);
     for (let a = 0; a < ANGLES; a += 1) {
       let n = 0;
       for (let da = -RIM_WIN; da <= RIM_WIN; da += 1) {
@@ -292,13 +313,57 @@ function measureProfile(polar: Polar, edge: Float32Array, isRingHint: boolean): 
         if (!Number.isNaN(dO[al]!)) { buf[n] = dO[al]! - dIn; n += 1; }
         if (!Number.isNaN(dI[al]!)) { buf[n] = dI[al]!; n += 1; }
       }
-      if (n >= 12) rimWeight[a] = clamp(medianOf(buf, n) / rimRef, 0.45, 1.35);
+      if (n < 12) continue;
+      own[a] = medianOf(buf, n) / rimRef;
+      for (let i = 0; i < n; i += 1) buf[i] = Math.abs(buf[i]! / rimRef - own[a]!);
+      sure[a] = 1 / (medianOf(buf, n) ** 2 + 0.01);
+    }
+    // Where the scene under the rim is busy, the calm directions beside it tell its strength.
+    for (let a = 0; a < ANGLES; a += 1) {
+      let sum = 0.01, all = 0.01;
+      for (let d = -45; d <= 45; d += 1) { const at = (a + d + ANGLES) % ANGLES, w = sure[at]! * Math.exp(-((d / 20) ** 2)); sum += w * own[at]!; all += w; }
+      rimWeight[a] = clamp(sum / all, 0.4, 1.5);
     }
   }
   return { absorption, dFull, dIn, jRim, rimWeight, jZero, peak };
 }
 
-/** Measures a confirmed stain in polar coordinates (two passes) and returns at most two trimmed density layers. */
+/** The same closed edge, told from a middle moved by (dx, dy). */
+function aroundNewMiddle(edge: Float32Array, dx: number, dy: number): Float32Array {
+  const out = new Float32Array(ANGLES);
+  for (let i = 0; i < ANGLES * 4; i += 1) {
+    const at = i / 4, r = lerpWrap(edge, at), t = (at * Math.PI) / 180, x = r * Math.cos(t) - dx, y = r * Math.sin(t) - dy;
+    const a = Math.round((Math.atan2(y, x) * 180) / Math.PI + ANGLES) % ANGLES;
+    out[a] = Math.max(out[a]!, Math.hypot(x, y));
+  }
+  for (let a = 1; a < ANGLES * 2; a += 1) if (!out[a % ANGLES]) out[a % ANGLES] = out[(a - 1) % ANGLES]!;
+  return out;
+}
+
+interface Traced { readonly edge: Float32Array; readonly fit: ProfileFit; readonly held: number; readonly fits: number; readonly cx: number; readonly cy: number; readonly rStep: number }
+
+/** Edge and profile by turns: each pass looks for the profile just found, round the middle just found, and may grow past the edge before it. */
+function traceStain(rgb: Float32Array, cw: number, ch: number, cx: number, cy: number, rStep: number, isRing: boolean, first: Float32Array | null | undefined): Traced | null {
+  let polar = unwrapPolar(rgb, cw, ch, cx, cy, rStep), edge = findEdgeDp(polar, R_MAX - 7, 0.012, first ?? null, isRing), fit = measureProfile(polar, edge.at, isRing);
+  if (!fit) return null;
+  for (let pass = 0; pass < PASSES; pass += 1) {
+    let inside = 0, dx = 0, dy = 0, prior = edge.at;
+    for (let a = 0; a < ANGLES; a += 1) if (polar.valid[a * R_MAX + Math.min(R_MAX - 1, Math.round(prior[a]!))]) {
+      inside += 1; dx += prior[a]! * COS[a]!; dy += prior[a]! * SIN[a]!;
+    }
+    dx /= inside; dy /= inside;
+    if (inside >= ANGLES * 0.96 && Math.hypot(dx, dy) * rStep >= 1.5) {
+      cx += dx * rStep; cy += dy * rStep;
+      polar = unwrapPolar(rgb, cw, ch, cx, cy, rStep);
+      prior = aroundNewMiddle(prior, dx, dy);
+    }
+    edge = findEdgeDp(polar, R_MAX - 12, clamp(fit.peak * 0.055, 0.02, 0.045), prior, isRing, fit);
+    fit = measureProfile(polar, edge.at, isRing) ?? fit;
+  }
+  return { edge: edge.at, fit, held: edge.held, fits: edge.fits, cx, cy, rStep };
+}
+
+/** Measures a confirmed stain in polar coordinates and returns at most two trimmed density layers. */
 export function measureStain(photo: RestoreImage, seed: StainSeed, earlier: readonly Stain[] = []): MeasuredStain | null {
   const step = Math.max(1, seed.radius / TARGET_R), half = Math.ceil(seed.radius * 2.4);
   const px0 = Math.max(0, Math.floor(seed.cx - half)), py0 = Math.max(0, Math.floor(seed.cy - half));
@@ -324,36 +389,25 @@ export function measureStain(photo: RestoreImage, seed: StainSeed, earlier: read
   }
   for (const s of earlier) if (s.x + s.width > px0 && s.x < px1 && s.y + s.height > py0 && s.y < py1) applyLift(rgb, 3, cw, ch, px0, py0, sx, sy, s);
 
-  let cxC = (seed.cx - px0) / sx - 0.5, cyC = (seed.cy - py0) / sy - 0.5;
-  const rStep = seed.radius / (TARGET_R * Math.max(sx, sy)), priorScale = TARGET_R / seed.radius;
-  const priorOf = (dx: number, dy: number) => seed.sectorR && Float32Array.from({ length: ANGLES }, (_, a) => Math.max(24, lerpWrap(seed.sectorR!, (a * seed.sectorR!.length) / ANGLES) * priorScale - dx * COS[a]! - dy * SIN[a]!));
-  let prior = priorOf(0, 0) ?? null, polar = unwrapPolar(rgb, cw, ch, cxC, cyC, rStep);
-  const edge1 = findEdgeDp(polar, R_MAX - 7, 0.012, prior, seed.isRing);
-  const fit1 = measureProfile(polar, edge1, seed.isRing);
-  if (!fit1) return null;
-
-  let inB = 0, mx = 0, my = 0;
-  for (let a = 0; a < ANGLES; a += 1) if (polar.valid[a * R_MAX + Math.min(R_MAX - 1, Math.round(edge1[a]!))]) {
-    inB += 1; mx += edge1[a]! * rStep * COS[a]!; my += edge1[a]! * rStep * SIN[a]!;
-  }
-  if (inB >= ANGLES * 0.96) {
-    const dx = mx / inB, dy = my / inB, shift = Math.hypot(dx, dy);
-    if (shift >= 1.5 && shift <= TARGET_R * 0.35 * rStep) {
-      cxC += dx; cyC += dy;
-      polar = unwrapPolar(rgb, cw, ch, cxC, cyC, rStep);
-      prior = priorOf(dx / rStep, dy / rStep) ?? null;
+  const cx = (seed.cx - px0) / sx - 0.5, cy = (seed.cy - py0) / sy - 0.5, rStep0 = seed.radius / (TARGET_R * Math.max(sx, sy));
+  const { sectorR } = seed;
+  let found = traceStain(rgb, cw, ch, cx, cy, rStep0, seed.isRing, sectorR && Float32Array.from({ length: ANGLES }, (_, a) => Math.max(24, (lerpWrap(sectorR, (a * sectorR.length) / ANGLES) * TARGET_R) / seed.radius)));
+  if (found && found.held < HELD) {
+    // The finder saw only a part of it (a face, a dark thing underneath): look wider, from a few middles nearby.
+    for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const away = 0.7 * TARGET_R * rStep0, wider = traceStain(rgb, cw, ch, cx + dx * away, cy + dy * away, rStep0 * 1.5, seed.isRing, null);
+      if (wider && wider.held * wider.fits > found.held * found.fits) found = wider;
     }
   }
-
-  const edge2 = findEdgeDp(polar, R_MAX - 12, clamp(fit1.peak * 0.022, 0.008, 0.018), prior, seed.isRing, fit1);
-  const fit = measureProfile(polar, edge2, seed.isRing) ?? fit1;
+  if (!found || found.held < HELD) return null;
+  const { edge, fit, cx: cxC, cy: cyC, rStep } = found;
 
   const full = new Float32Array(cw * ch), uLimit = fit.jZero + 4;
   let minX = cw, maxX = -1, minY = ch, maxY = -1, peak2D = 0;
   for (let y = 0; y < ch; y += 1) {
     for (let x = 0; x < cw; x += 1) {
       const dx = x - cxC, dy = y - cyC, aF = ((Math.atan2(dy, dx) + Math.PI * 2) % (Math.PI * 2)) * (ANGLES / (Math.PI * 2));
-      const e = lerpWrap(edge2, aF), uBin = e > 1 ? (Math.hypot(dx, dy) / (rStep * e)) * N_EDGE : uLimit;
+      const e = lerpWrap(edge, aF), uBin = e > 1 ? (Math.hypot(dx, dy) / (rStep * e)) * N_EDGE : uLimit;
       if (uBin >= uLimit) continue;
       const j0 = Math.min(N_OUT - 1, Math.floor(uBin)), wj = uBin - j0;
       const dVal = fit.dFull[j0]! * (1 - wj) + fit.dFull[j0 + 1]! * wj;
@@ -373,7 +427,7 @@ export function measureStain(photo: RestoreImage, seed: StainSeed, earlier: read
 
   const tx0 = Math.max(0, minX - 2), ty0 = Math.max(0, minY - 2);
   const columns = Math.min(cw, maxX + 3) - tx0, rows = Math.min(ch, maxY + 3) - ty0;
-  const count = peak2D > 0.36 ? 2 : 1, cap = peak2D / count;
+  const count = peak2D > 0.2 ? 2 : 1, cap = peak2D / count;
   const layers = Array.from({ length: count }, (_, k) => {
     const layer = new Float32Array(columns * rows), lo = k * cap;
     for (let y = 0; y < rows; y += 1) for (let x = 0; x < columns; x += 1) layer[y * columns + x] = clamp(full[(ty0 + y) * cw + tx0 + x]! - lo, 0, cap);
