@@ -10,6 +10,7 @@
  */
 import { isRecord } from '@/lib/guards';
 import { clamp01 } from '@/lib/mathUtils';
+import { cloneVectorCode, parseVectorCode, type VectorCodeSpec } from '@/model/VectorCode';
 
 /** A single path anchor. An absent (or null) handle means a corner point on that side. */
 export interface VectorAnchor {
@@ -119,16 +120,29 @@ export const VECTOR_GRADIENT_MIN_STOPS = 2;
 export const VECTOR_GRADIENT_MAX_STOPS = 16;
 export const VECTOR_STROKE_DASH_MAX_ENTRIES = 16;
 
+/**
+ * A ready shape's name and numbers (a star's points, a bubble's tail) and the box it was drawn into. Advice only: the
+ * path is what is drawn, a build from before this field drops it, and a malformed one is dropped, never repaired.
+ */
+export interface VectorReadyShape {
+  key: string;
+  values: number[];
+  box: { x: number; y: number; w: number; h: number };
+}
+
 export interface VectorShape {
   id: string;
   path: VectorPath;
   fill: VectorFill;
   stroke: VectorStroke;
+  ready?: VectorReadyShape;
 }
 
 /** Shapes paint in array order: index 0 is drawn first, so later entries sit on top. */
 export interface VectorContent {
   shapes: VectorShape[];
+  /** The shapes are this QR code or barcode. A build from before this field opens the file with the shapes alone. */
+  code?: VectorCodeSpec;
 }
 
 export type VectorShapeKind = 'rect' | 'ellipse' | 'line' | 'polygon' | 'star';
@@ -239,12 +253,12 @@ function cloneGradient(gradient: VectorGradient): VectorGradient {
  *
  * The gradient's stop list and the stroke's dash pattern are copied element-wise
  * rather than spread: a shared array would let an undo snapshot and the live
- * document mutate each other's ramp.
+ * document mutate each other's ramp. A ready shape's numbers are shared: they are replaced as a whole, never changed in place.
  */
 export function cloneVectorContent(content: VectorContent): VectorContent {
   return {
     shapes: content.shapes.map((shape) => ({
-      id: shape.id,
+      ...shape,
       path: {
         subpaths: shape.path.subpaths.map((subpath) => ({
           closed: subpath.closed,
@@ -262,7 +276,21 @@ export function cloneVectorContent(content: VectorContent): VectorContent {
           : {}),
       },
     })),
+    ...(content.code ? { code: cloneVectorCode(content.code) } : {}),
   };
+}
+
+function parseReadyShape(value: unknown): VectorReadyShape | null {
+  if (!isRecord(value) || typeof value.key !== 'string' || value.key.length === 0 || !Array.isArray(value.values) || value.values.length > 8 || !isRecord(value.box)) return null;
+  const values: number[] = [];
+  for (const each of value.values) {
+    const number = finiteNumber(each);
+    if (number === null) return null;
+    values.push(number);
+  }
+  const x = finiteNumber(value.box.x), y = finiteNumber(value.box.y), w = finiteNumber(value.box.w), h = finiteNumber(value.box.h);
+  if (x === null || y === null || w === null || h === null || w <= 0 || h <= 0) return null;
+  return { key: value.key.slice(0, 40), values, box: { x, y, w, h } };
 }
 
 function parseHandle(value: unknown): { x: number; y: number } | null {
@@ -578,7 +606,8 @@ function parseShape(value: unknown): VectorShape | null {
   const fill = parseFill(value.fill);
   const stroke = parseStroke(value.stroke);
 
-  return path && fill && stroke ? { id: value.id, path, fill, stroke } : null;
+  const ready = parseReadyShape(value.ready);
+  return path && fill && stroke ? { id: value.id, path, fill, stroke, ...(ready ? { ready } : {}) } : null;
 }
 
 /**
@@ -620,7 +649,9 @@ export function validateVectorContent(value: unknown): VectorContent | null {
     shapes.push(shape);
   }
 
-  return { shapes };
+  if (value.code === undefined || value.code === null) return { shapes };
+  const code = parseVectorCode(value.code);
+  return code ? { shapes, code } : null;
 }
 
 function normalizedRect(rect: { x: number; y: number; w: number; h: number }): { x: number; y: number; w: number; h: number } | null {

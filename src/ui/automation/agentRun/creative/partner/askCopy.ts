@@ -519,7 +519,7 @@ export const ASK_SUBJECT_STARTERS: readonly AskStarter[] = Object.freeze([
   { id: 'subject-white-background', label: 'White background', text: 'make the background pure white', group: 'background' },
   { id: 'blur-background', label: 'Blur background', text: 'Blur the background', group: 'background' },
   { id: 'darken-background', label: 'Darken background', text: 'Darken the background', group: 'background' },
-  { id: 'colour-pop', label: 'Color pop', text: 'Colour pop', group: 'background' },
+  { id: 'colour-pop', label: 'Color pop', text: 'Color pop', group: 'background' },
 ]);
 
 export const ASK_MORE_MOODS: readonly AskStarter[] = Object.freeze([
@@ -627,8 +627,9 @@ const ASK_REMOVE_VERB_RE = /^(?:please\s+)?(?:can you\s+)?(?:remove|erase|delete
  */
 export function askRemovalTarget(words: string): string | null {
   const spoken = words.trim().replace(/[.!?]+$/u, '');
-  if (!ASK_REMOVE_VERB_RE.test(spoken) || /[,;]|\b(?:and|then|also|but|while)\b/iu.test(spoken)) return null;
-  const object = spoken.replace(ASK_REMOVE_VERB_RE, '').split(/\s+\b(?:in|from|on|at|near|over|across|behind|above|below)\b/iu, 1)[0] ?? '';
+  const takeParticle = /^(?:please\s+)?(?:can you\s+)?take\s+(.+?)\s+(?:out|away|off)(?:\s+(?:of|from)\b.*)?$/iu.exec(spoken);
+  if ((!ASK_REMOVE_VERB_RE.test(spoken) && !takeParticle) || /[,;]|\b(?:and|then|also|but|while)\b/iu.test(spoken)) return null;
+  const object = (takeParticle ? takeParticle[1]! : spoken.replace(ASK_REMOVE_VERB_RE, '')).split(/\s+\b(?:in|from|on|at|near|over|across|behind|above|below)\b/iu, 1)[0] ?? '';
   const target = object.replace(/^(?:the|a|an|my|that|those|all(?:\s+the)?)\s+/iu, '').trim().toLowerCase();
   if (!target || /^(?:this|these|it|them)$/u.test(target) || target.split(/\s+/u).length > 4 || !/^[\p{L}\p{N}\s'’-]+$/u.test(target)
     || ASK_REMOVE_NOT_OBJECT_RE.test(target)) return null;

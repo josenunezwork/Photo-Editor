@@ -50,7 +50,7 @@ export const ASK_REFINE_ROW_COPY = Object.freeze({
     }),
     colour: Object.freeze({
       label: 'Color',
-      text: 'The colour is not right. Match what I asked for more closely and keep the shading and texture.',
+      text: 'The color is not right. Match what I asked for more closely and keep the shading and texture.',
     }),
   }),
   paidBadge: 'Paid',

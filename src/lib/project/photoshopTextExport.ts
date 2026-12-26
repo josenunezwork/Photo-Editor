@@ -1,6 +1,6 @@
 import type { LayerTextData } from 'ag-psd';
 
-import { layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
+import { isTextBendActive, layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
 
 /**
  * The editable PSD subset keeps the raster preview and translates only plain
@@ -79,7 +79,8 @@ export function exportPhotoshopPointText(layer: Layer): LayerTextData | null {
     || Math.abs(layer.offset.x) > 1_000_000 || Math.abs(layer.offset.y) > 1_000_000
     || layer.size.w !== source.w || layer.size.h !== source.h
     || layer.effects.some((effect) => effect.enabled)
-    || text.runs?.length || text.paragraphs?.length
+    // Bent text has no point-text form there: it goes as its pixels, which look the same.
+    || text.runs?.length || text.paragraphs?.length || isTextBendActive(text.bend)
     || text.boxWidth !== undefined || text.boxHeight !== undefined
     || (text.overflow !== undefined && text.overflow !== 'visible')
     || text.align === 'justify' || text.letterSpacing !== 0 || text.baselineShift || text.underline || text.strikethrough

@@ -21,6 +21,7 @@ export interface ProjectCollectionAppendDialogProps {
 }
 
 const PAGE_SIZE = 50;
+const SEARCH_FROM_CHOICES = 6;
 
 function shouldTakeInitialFocus(container: HTMLElement | null): boolean {
   const active = document.activeElement;
@@ -150,15 +151,19 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
     }
   }, [shown]);
 
-  // Move initial focus off the host Dialog's header × onto the main search field or primary action.
+  // Move initial focus off the host Dialog's header × onto the search field, destination choice, or primary action.
   useEffect(() => {
     if (!shown || didInitialFocusRef.current) return;
     const target =
-      shown.phase === 'draft' && shown.choices.length > 0
+      shown.phase === 'draft' && shown.choices.length >= SEARCH_FROM_CHOICES
         ? searchRef.current
-        : shown.phase === 'settled'
+        : shown.phase === 'draft' && shown.destination
           ? primary.current
-          : null;
+          : shown.phase === 'draft'
+            ? formRef.current?.querySelector<HTMLInputElement>('input[type="radio"]:not(:disabled)') ?? null
+            : shown.phase === 'settled'
+              ? primary.current
+              : null;
     if (!target) return;
     didInitialFocusRef.current = true;
     if (shouldTakeInitialFocus(formRef.current)) {
@@ -219,35 +224,37 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
           <div className="space-y-3">
             <div className="space-y-1.5">
               <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.destinations}</div>
-              <SearchInput
-                className="h-8 w-full"
-                inputRef={searchRef}
-                label={COPY.search}
-                onChange={(value) => {
-                  if (!drafting) return;
-                  setQuery(value.slice(0, 512));
-                  setPage(0);
-                }}
-                onClear={
-                  drafting && query
-                    ? () => {
-                        setQuery('');
-                        setPage(0);
-                      }
-                    : undefined
-                }
-                onCompositionEnd={() => {
-                  composing.current = false;
-                }}
-                onCompositionStart={() => {
-                  composing.current = true;
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') event.preventDefault();
-                }}
-                placeholder={COPY.searchPlaceholder}
-                value={query}
-              />
+              {shown.choices.length >= SEARCH_FROM_CHOICES ? (
+                <SearchInput
+                  className="h-8 w-full"
+                  inputRef={searchRef}
+                  label={COPY.search}
+                  onChange={(value) => {
+                    if (!drafting) return;
+                    setQuery(value.slice(0, 512));
+                    setPage(0);
+                  }}
+                  onClear={
+                    drafting && query
+                      ? () => {
+                          setQuery('');
+                          setPage(0);
+                        }
+                      : undefined
+                  }
+                  onCompositionEnd={() => {
+                    composing.current = false;
+                  }}
+                  onCompositionStart={() => {
+                    composing.current = true;
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') event.preventDefault();
+                  }}
+                  placeholder={COPY.searchPlaceholder}
+                  value={query}
+                />
+              ) : null}
             </div>
 
             {matches.length === 0 ? (

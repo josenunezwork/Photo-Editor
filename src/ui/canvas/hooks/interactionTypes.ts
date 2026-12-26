@@ -447,7 +447,7 @@ export interface RectInteraction {
 
 export interface TransformInteraction {
   type: 'transform';
-  mode: 'rotate' | 'corner' | 'edge' | 'quad-move';
+  mode: 'rotate' | 'corner' | 'edge' | 'quad-move' | 'shape-grip';
   /** The corner or side goes where the pointer goes, instead of scaling the layer. */
   distort?: boolean;
   /** With `distort`: the corner at the other end of that side goes the opposite way, no keys held. */
@@ -474,6 +474,12 @@ export interface TransformInteraction {
   marks?: { readonly lines: readonly SnapLine[]; readonly gaps: readonly SnapGap[]; readonly text: string };
   /** A group or several selected layers: `startCorners` is their shared frame, and every member follows it. */
   set?: { readonly target: LayerSetTarget; readonly memberIds: readonly string[] };
+  /** With the mode `shape-grip`: a pull on a ready shape's own handle. Until it ends only the overlay shows it. */
+  shapeGrip?: {
+    readonly ref: VectorAnchorRef;
+    readonly startContent: VectorContent;
+    readonly previewContent: VectorContent;
+  };
 }
 
 /*

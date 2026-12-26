@@ -31,7 +31,14 @@ export function vectorContentShifted(content: VectorContent, by: Point): VectorC
   // Never -0, which would turn a 0 into another number for whoever compares the points.
   const left = by.x || 0, top = by.y || 0;
   const at = ({ x, y }: Point): Point => ({ x: x + left, y: y + top });
-  return { ...content, shapes: content.shapes.map((shape) => ({ ...shape, path: vectorPathMapped(shape.path, at) })) };
+  return {
+    ...content,
+    shapes: content.shapes.map((shape) => ({
+      ...shape,
+      path: vectorPathMapped(shape.path, at),
+      ...(shape.ready ? { ready: { ...shape.ready, box: { ...shape.ready.box, x: shape.ready.box.x + left, y: shape.ready.box.y + top } } } : {}),
+    })),
+  };
 }
 
 /** A line `by` times as thick, its dashes along with it. */

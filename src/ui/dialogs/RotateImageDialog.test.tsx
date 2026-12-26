@@ -47,3 +47,18 @@ it('refuses an angle whose canvas is over the limit', async () => {
   expect(action().getAttribute('title')).toBe('Too large: this device allows 16,384 px per side.');
   expect(canvas.turnCanvas).not.toHaveBeenCalled();
 });
+
+it('enables Reset on invalid input and clears the field so blur does not re-commit', async () => {
+  const { user } = openRotate();
+  await user.clear(angle());
+  await user.type(angle(), '99999');
+  expect(screen.getByRole('alert').textContent).toContain('at most 180°');
+  const reset = screen.getByRole('button', { name: 'Reset' });
+  expect(reset.getAttribute('aria-disabled')).toBeNull();
+  await user.click(reset);
+  expect(angle().value).toBe('0');
+  expect(angle().getAttribute('aria-invalid')).toBeNull();
+  await user.tab();
+  expect(angle().value).toBe('0');
+  expect(screen.queryByRole('alert')).toBeNull();
+});

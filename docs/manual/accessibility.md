@@ -8,8 +8,8 @@ What works without a mouse, what a screen reader is told, and where the limits a
 | --- | --- |
 | Less movement on the screen | Turn on "reduce motion" in your computer's settings. The app follows it: no sliding, no fading, and the outline of a selection stands still |
 | A darker or lighter app | **View ▸ Appearance**: dark, light, or like the computer |
-| Larger text | Use your browser's zoom |
-| High contrast | The Windows high contrast setting works; the control you are on keeps a clear outline |
+| Larger text | Use your browser's text size (up to 150%) or page zoom |
+| High contrast | Your computer's increased contrast and Windows high contrast both strengthen text, lines, and outlines |
 
 Nothing is told by color alone. A state that matters is also written in words.
 

@@ -1278,8 +1278,8 @@ export function AskExperience(props: AskExperienceProps) {
   // Kept: Export and the set action are in the one Next row. The just-kept turn is still the turn in progress, not a step
   // row with its own Undo, and the photo's Kept pill leaves on its own clock, so Undo stays a quiet word on the kept line.
   const keptUndoOffered = kept && !undone && keptUndo?.available;
-  // Undo and its Redo share the end of this line: the second click of a double click must not reverse the first.
-  const keptChoiceHeld = useHeldAfterSwap(keptUndoOffered ? 'undo' : undone && keptUndo?.onRedo ? 'redo' : null);
+  // Keep, Undo and Redo share the end of this line: the second click of a double click must not reverse the first.
+  const keptChoiceHeld = useHeldAfterSwap(draftOnPhoto ? 'keep' : keptUndoOffered ? 'undo' : undone && keptUndo?.onRedo ? 'redo' : null);
   const keptUndoAction = kept && !undone && keptUndo?.available ? <button type="button" data-ask-kept-undo="true" className={ASK_QUIET_ACTION_CLASS} {...busyRefusal(keptChoiceHeld, event => {
     if (document.activeElement === event.currentTarget) inputRef.current?.focus({ preventScroll: true });
     keptUndo.onUndo();

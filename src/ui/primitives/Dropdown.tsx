@@ -1,7 +1,7 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MutableRefObject, type ReactNode } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react';
 
 import type { EditorCommandSideEffect } from '@/lib/automation/recipe/editorCommands';
 
@@ -62,6 +62,8 @@ export interface DropdownItem {
   actionKey?: string;
   /** An alternate menu location for a command already registered by another row. */
   menuOnly?: boolean;
+  /** The registered label a plain-word `menuOnly` row stands in for, so colliding plain labels keep their own command. */
+  originalLabel?: string;
   /** Visible to the operator and command palette, never registered for agent automation. */
   humanOnly?: boolean;
   disabled?: boolean;
@@ -262,6 +264,8 @@ function DropdownItems({ items, beforeSelect, onManagedFocusSelect }: DropdownIt
 
 function DropdownSubmenu({ item, beforeSelect, columns, onManagedFocusSelect, reasonAbove }: DropdownRowProps) {
   const submenu = useSubmenu();
+  const [subContent, setSubContent] = useState<HTMLDivElement | null>(null);
+  const subScroll = useMenuScrollCue(subContent, item.children?.length ?? 0);
   const { reason, refused, rowProps } = dropdownItemRefusal(item);
 
   if (refused) {
@@ -286,8 +290,11 @@ function DropdownSubmenu({ item, beforeSelect, columns, onManagedFocusSelect, re
           {...submenu.contentProps}
           className={MENU_CONTENT_CLASS}
           data-gimpshop-focus-layer="true"
+          ref={setSubContent}
         >
+          {subScroll.above ? <MenuScrollCue edge="top" /> : null}
           <DropdownItems beforeSelect={beforeSelect} items={item.children ?? []} onManagedFocusSelect={onManagedFocusSelect} />
+          {subScroll.below ? <MenuScrollCue edge="bottom" /> : null}
         </DropdownMenu.SubContent>
       </DropdownMenu.Portal>
     </DropdownMenu.Sub>
@@ -572,6 +579,57 @@ const readyRows = (surface: HTMLElement) => {
   return ready.length > 0 ? ready : rows;
 };
 
+/** Observes whether a menu viewport overflows above or below so macOS overlay scrollbars cannot hide rows silently. */
+function useMenuScrollCue(surface: HTMLElement | null, revision: number | string, hasFilter = false): { above: boolean; below: boolean } {
+  const [cue, setCue] = useState({ above: false, below: false });
+  useLayoutEffect(() => {
+    if (!surface) {
+      setCue((current) => (current.above || current.below ? { above: false, below: false } : current));
+      return;
+    }
+    const measure = () => {
+      const above = surface.scrollTop > 2;
+      const below = surface.scrollHeight - surface.clientHeight - surface.scrollTop > 2;
+      // Keep keyboard-focused rows clear of the sticky filter line and scroll cues.
+      surface.style.scrollPaddingTop = hasFilter ? (above ? '56px' : '36px') : (above ? '28px' : '');
+      surface.style.scrollPaddingBottom = below ? '28px' : '';
+      setCue((current) => (current.above === above && current.below === below ? current : { above, below }));
+    };
+    measure();
+    const frame = window.requestAnimationFrame(measure);
+    surface.addEventListener('scroll', measure, { passive: true });
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+    observer?.observe(surface);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      surface.removeEventListener('scroll', measure);
+      observer?.disconnect();
+      surface.style.scrollPaddingTop = '';
+      surface.style.scrollPaddingBottom = '';
+    };
+  }, [surface, revision, hasFilter]);
+  return cue;
+}
+
+function MenuScrollCue({ edge, hasFilter = false }: { edge: 'top' | 'bottom'; hasFilter?: boolean }) {
+  const top = edge === 'top';
+  return (
+    <div
+      aria-hidden="true"
+      className={'pointer-events-none sticky z-10 -mx-1 h-0 ' + (top ? '' : '-bottom-1')}
+      data-menu-scroll-cue={edge}
+      style={top ? { top: hasFilter ? 28 : -4 } : undefined}
+    >
+      <div
+        className={'absolute inset-x-0 flex h-6 justify-center ' + (top ? 'top-0 items-start pt-0.5' : 'bottom-0 items-end pb-0.5')}
+        style={{ background: `linear-gradient(to ${top ? 'bottom' : 'top'}, var(--bg-panel-raised) 72%, transparent)` }}
+      >
+        {top ? <ChevronUp className="h-3.5 w-3.5 text-muted" /> : <ChevronDown className="h-3.5 w-3.5 text-muted" />}
+      </div>
+    </div>
+  );
+}
+
 function DropdownStoreItems({ content, filterRef, onManagedFocusSelect, onSearchAll, store }: {
   content: HTMLDivElement | null;
   filterRef: MutableRefObject<MenuFilter | null>;
@@ -582,11 +640,20 @@ function DropdownStoreItems({ content, filterRef, onManagedFocusSelect, onSearch
   const { beforeSelect, items } = useSyncExternalStore(store.subscribe, store.get);
   const long = items.filter((item) => item.label !== '-').length > MENU_FILTER_ROWS;
   const filter = useMenuFilter({ active: long && content !== null, rows: readyRows, surface: () => content });
+  const scrollCue = useMenuScrollCue(content, `${items.length}:${filter.query}`, long);
   useLayoutEffect(() => {
     filterRef.current = filter;
     return () => { filterRef.current = null; };
   });
-  if (!long) return <DropdownItems beforeSelect={beforeSelect} items={items} onManagedFocusSelect={onManagedFocusSelect} />;
+  if (!long) {
+    return (
+      <>
+        {scrollCue.above ? <MenuScrollCue edge="top" /> : null}
+        <DropdownItems beforeSelect={beforeSelect} items={items} onManagedFocusSelect={onManagedFocusSelect} />
+        {scrollCue.below ? <MenuScrollCue edge="bottom" /> : null}
+      </>
+    );
+  }
 
   const words = menuFilterWords(filter.query);
   const found = words.length > 0 ? filterDropdownItems(items, words) : [];
@@ -594,6 +661,7 @@ function DropdownStoreItems({ content, filterRef, onManagedFocusSelect, onSearch
   return (
     <>
       <MenuFilterLine count={found.length} filter={filter} />
+      {scrollCue.above ? <MenuScrollCue edge="top" hasFilter /> : null}
       {words.length === 0 ? <DropdownItems beforeSelect={beforeSelect} items={items} onManagedFocusSelect={onManagedFocusSelect} />
         : found.length === 0 ? (
           <>
@@ -616,6 +684,7 @@ function DropdownStoreItems({ content, filterRef, onManagedFocusSelect, onSearch
               trail={trail}
             />
           ))}
+      {scrollCue.below ? <MenuScrollCue edge="bottom" /> : null}
     </>
   );
 }

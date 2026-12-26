@@ -713,7 +713,7 @@ describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar
     expect(bar()!.querySelector('[data-ask-keep="bar"]')!.textContent).toBe('Keep');
   });
 
-  it('collapses five unkept parts to "+2" in the middle and opens a small list of the hidden parts', () => {
+  it('collapses five unkept parts to "+2 more" in the middle and opens a small list of the hidden parts', () => {
     const graph = makeGraph([
       { kind: 'temperature', instanceId: 'op-1', scope: whole, temperaturePermille: 230, tintPermille: 0 },
       { kind: 'brightness-contrast', instanceId: 'op-2', scope: whole, brightnessPermille: 0, contrastPermille: 150 },
@@ -725,7 +725,7 @@ describe('wire-draft: multi-part drafts, refine row, and settled pill on the bar
     expect(bar()!.querySelector('[data-ask-keep="bar"]')!.textContent).toBe('Keep');
     const more = bar()!.querySelector<HTMLButtonElement>('[data-ask-result-parts-more="true"]')!;
     expect(more).not.toBeNull();
-    expect(more.textContent).toBe('+2');
+    expect(more.textContent).toBe('+2 more');
     expect(bar()!.querySelector('[data-ask-result-parts-list]')).toBeNull();
     fireEvent.click(more);
     const list = bar()!.querySelector<HTMLElement>('[data-ask-result-parts-list="true"]')!;
