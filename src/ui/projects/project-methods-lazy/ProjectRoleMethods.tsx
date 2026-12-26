@@ -1,4 +1,4 @@
-import { Suspense, forwardRef, lazy, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, forwardRef, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Checkbox, Select, Tooltip } from '@/ui/primitives';
 import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { ChevronRight, CircleCheck, CirclePause, Download, ExternalLink, FolderDown, GalleryThumbnails, Info, Play, Scan, ScanSearch, TriangleAlert, Type, User, X, type LucideIcon, type LucideProps } from 'lucide-react';
@@ -125,35 +125,6 @@ function scheduleRowThumbs<Row extends object>(
     notify();
   });
 }
-
-const SamplePhotoCheckbox = memo(function SamplePhotoCheckbox({
-  id,
-  title,
-  thumbnail,
-  checked,
-  disabled,
-  onToggle,
-}: {
-  readonly id: string;
-  readonly title: string;
-  readonly thumbnail: string | null | undefined;
-  readonly checked: boolean;
-  readonly disabled: boolean;
-  readonly onToggle: (id: string, checked: boolean) => void;
-}) {
-  return <Checkbox
-    className="min-w-0"
-    rowClassName="h-16 min-w-0 px-1 text-[12px]"
-    checked={checked}
-    disabled={disabled}
-    onChange={event => onToggle(id, event.target.checked)}
-    label={<span className="flex min-w-0 items-center gap-2">
-      <span className="h-14 w-14 shrink-0 overflow-hidden rounded-[4px] bg-control-fill">
-        <LibraryThumbnailImage alt="" className="h-full w-full object-contain" decoding="async" fallback={null} value={thumbnail} />
-      </span>
-      <span className="min-w-0 truncate" title={title}>{title}</span></span>}
-  />;
-});
 
 function WindowedRoleList<T>({
   items,
@@ -418,15 +389,8 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
   const [method, setMethod] = useState<ProjectRoleMethod | null>(null);
   const [program, setProgram] = useState<RoleProgram | null>(null);
   const [sampleIds, setSampleIds] = useState<readonly string[]>([]);
-  const sampleIdSet = useMemo(() => new Set(sampleIds), [sampleIds]);
   const [samples, setSamples] = useState<readonly Sample[]>([]);
   const [approved, setApproved] = useState<readonly ProjectRolePhoto[]>([]);
-  const toggleSamplePhoto = useCallback((photoId: string, checked: boolean) => {
-    sampleThumbPool.current.revokeAll();
-    setSampleIds(previous => (checked ? (previous.includes(photoId) ? previous : [...previous, photoId]) : previous.filter(id => id !== photoId)));
-    setSamples(previous => (previous.length ? [] : previous));
-    setApproved(previous => (previous.length ? [] : previous));
-  }, []);
   const [rows, setRows] = useState<readonly ProjectRoleBatchRow[]>([]);
   const [queue, setQueue] = useState<MethodReviewQueue | null>(null);
   const [message, setMessage] = useState('');
@@ -1111,11 +1075,18 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
           minColWidthPx={192}
           colGapPx={8}
           dataList="samples"
-          renderItem={photo => {
-            const checked = sampleIdSet.has(photo.id);
-            return <SamplePhotoCheckbox key={photo.id} id={photo.id} title={photo.title} thumbnail={photo.thumbnail}
-              checked={checked} disabled={sampleIds.length >= 3 && !checked} onToggle={toggleSamplePhoto} />;
-          }}
+          renderItem={photo => <Checkbox key={photo.id} className="min-w-0" rowClassName="h-16 min-w-0 px-1 text-[12px]"
+            checked={sampleIds.includes(photo.id)} disabled={sampleIds.length >= 3 && !sampleIds.includes(photo.id)}
+            onChange={event => {
+              sampleThumbPool.current.revokeAll();
+              setSampleIds(event.target.checked ? [...sampleIds, photo.id] : sampleIds.filter(id => id !== photo.id));
+              setSamples([]); setApproved([]);
+            }}
+            label={<span className="flex min-w-0 items-center gap-2">
+              <span className="h-14 w-14 shrink-0 overflow-hidden rounded-[4px] bg-control-fill">
+                <LibraryThumbnailImage alt="" className="h-full w-full object-contain" decoding="async" fallback={null} value={photo.thumbnail} />
+              </span>
+              <span className="min-w-0 truncate" title={photo.title}>{photo.title}</span></span>} />}
         />
       </fieldset>
       {/* One filled button at a time: Preview until there is a sample to approve, then Save. */}

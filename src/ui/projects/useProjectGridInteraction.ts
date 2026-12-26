@@ -347,32 +347,21 @@ export function useProjectGridInteraction(ports: GridPorts) {
     const floating = pane.querySelector(FLOATING_SELECTION);
     // The hub's notice seat stands over this page, outside it, so it is told where the page starts and what floats at its foot.
     const chrome = pane.closest<HTMLElement>('.app-chrome');
-    let lastStickyH = '';
-    let lastFloatingInset = '';
-    let lastNoticeStart = '';
-    let lastNoticeLift = '';
     const syncScrollPadding = () => {
-      const paneRect = pane.getBoundingClientRect();
-      const chromeRect = chrome?.getBoundingClientRect();
-      const paneTop = paneRect.top + pane.clientTop;
+      const paneTop = pane.getBoundingClientRect().top + pane.clientTop;
       const headerInset = sticky ? Math.max(0, sticky.getBoundingClientRect().bottom - paneTop) : 0;
-      const floatingRect = floating?.getBoundingClientRect();
       // The sticky bottom offset starts inside the pane's padding. Reserve both gaps for photo reveals.
-      const floatingInset = floating && floatingRect ? floatingRect.height
+      const floatingInset = floating ? floating.getBoundingClientRect().height
         + (Number.parseFloat(getComputedStyle(floating).bottom) || 0)
         + (Number.parseFloat(getComputedStyle(pane).paddingBottom) || 0) : 0;
-      // On a short page the sticky selection bar rests in flow above the pane's foot; keep the seat itself above its top so even 3+ stacked notices clear it.
-      const noticeLift = floating && floatingRect && floatingRect.height > 0
-        ? Math.max(floatingInset, Math.max(0, (chromeRect?.bottom ?? paneRect.bottom) - floatingRect.top) + 8)
-        : 0;
-      const nextStickyH = `${Math.ceil(headerInset)}px`;
-      const nextFloatingInset = `${Math.ceil(floatingInset)}px`;
-      const nextNoticeStart = `${Math.max(0, Math.round(paneRect.left - (chromeRect?.left ?? 0)))}px`;
-      const nextNoticeLift = `${Math.ceil(noticeLift)}px`;
-      if (nextStickyH !== lastStickyH) { pane.style.setProperty('--project-sticky-h', nextStickyH); lastStickyH = nextStickyH; }
-      if (nextFloatingInset !== lastFloatingInset) { pane.style.setProperty('--project-floating-inset', nextFloatingInset); lastFloatingInset = nextFloatingInset; }
-      if (chrome && nextNoticeStart !== lastNoticeStart) { chrome.style.setProperty('--hub-notice-start', nextNoticeStart); lastNoticeStart = nextNoticeStart; }
-      if (chrome && nextNoticeLift !== lastNoticeLift) { chrome.style.setProperty('--hub-notice-lift', nextNoticeLift); lastNoticeLift = nextNoticeLift; }
+      pane.style.setProperty('--project-sticky-h', `${Math.ceil(headerInset)}px`);
+      pane.style.setProperty('--project-floating-inset', `${Math.ceil(floatingInset)}px`);
+      if (!chrome) return;
+      const chromeBox = chrome.getBoundingClientRect();
+      chrome.style.setProperty('--hub-notice-start', `${Math.max(0, Math.round(pane.getBoundingClientRect().left - chromeBox.left))}px`);
+      // With few photos the bar stands right under them, higher than the foot of the page: notices stay above it there too.
+      const barTop = floating ? chromeBox.bottom - floating.getBoundingClientRect().top : 0;
+      chrome.style.setProperty('--hub-notice-lift', `${Math.ceil(Math.max(floatingInset, barTop))}px`);
     };
     const forgetNotices = () => { for (const name of ['--hub-notice-start', '--hub-notice-lift']) chrome?.style.removeProperty(name); };
     syncScrollPadding();
@@ -385,21 +374,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
     if (sticky) observer.observe(sticky);
     if (floating) observer.observe(floating);
     if (gridRef.current) observer.observe(gridRef.current);
-    let scrollFrame = 0;
-    const onScroll = () => {
-      if (scrollFrame !== 0) return;
-      scrollFrame = window.requestAnimationFrame(() => {
-        scrollFrame = 0;
-        syncScrollPadding();
-      });
-    };
-    if (floating) pane.addEventListener('scroll', onScroll, { passive: true });
-    return () => {
-      if (floating) pane.removeEventListener('scroll', onScroll);
-      if (scrollFrame !== 0) window.cancelAnimationFrame(scrollFrame);
-      observer.disconnect();
-      forgetNotices();
-    };
+    return () => { observer.disconnect(); forgetNotices(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- measurements read current elements and window state through refs.
   }, [ports.pane, ports.projectId, ports.floatingBarVisible]);
   // Every commit: refresh the refs, measure one tile, restore a saved scroll once the full height stands, follow
