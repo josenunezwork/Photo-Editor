@@ -257,6 +257,13 @@ export interface CapturedImagePalette {
   readonly revision: number;
 }
 
+/** The active layer's picture made smaller, and the size it was made from. */
+export interface ActiveLayerSample {
+  readonly pixels: PixelBuffer;
+  readonly sourceWidth: number;
+  readonly sourceHeight: number;
+}
+
 /** Human blend exploration owns one exact session; ending it cannot clear another preview. */
 export type LayerBlendModePreviewRequest =
   | { kind: 'begin'; token: object; document: Document; epoch: number; layerIds: readonly string[]; onRetire: () => void }
@@ -600,11 +607,13 @@ export interface CanvasActions extends AutomationCanvasActions {
    * interactive filter dialog previews. Human/UI only and deliberately absent
    * from AutomationCanvasActions.
    */
-  sampleActiveLayerPixels?: (maxEdge?: number) => {
-    pixels: PixelBuffer;
-    sourceWidth: number;
-    sourceHeight: number;
-  } | null;
+  sampleActiveLayerPixels?: (maxEdge?: number) => ActiveLayerSample | null;
+  /**
+   * The same layer at most `maxEdge` long, each pixel the mean of the pixels it covers, read while the window goes on.
+   * Null at once where this device cannot average, or there is nothing to read; rejects when the graphics card has no
+   * room for the reduced picture.
+   */
+  sampleActiveLayerPixelsAsync?: (maxEdge: number, signal: AbortSignal) => Promise<ActiveLayerSample | null> | null;
   /**
    * The active raster layer's own pixels in 8-bit sRGB, as a photo action reads them: the `rect` part, or all of it
    * for null. For the 1:1 view in filter dialogs. Human/UI only and deliberately absent from AutomationCanvasActions.

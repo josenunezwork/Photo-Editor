@@ -2,11 +2,10 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, type Keyboard
 
 import { Eye } from 'lucide-react';
 
-import { TextureRefusedError } from '@/engine/gl/textureRefusedError';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import { activeLayerOf, layerSourceSize } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
-import { useOptionalCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import { useOptionalCanvasActions, type ActiveLayerSample, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import {
   wholeLayerFilterCoverage,
   type WholeLayerFilterCoverage,
@@ -19,6 +18,7 @@ import { BusyMark } from '@/ui/primitives/BusyMark';
 import { choiceCard } from '@/ui/primitives/choiceCard';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 
+import { sampleActiveLayer, sampleActiveLayerOrNull, type LayerSampleAnswer } from './activeLayerSample';
 import { cropPixels, LOUPE_FILTERS, LOUPE_WIDTH, loupeHeightFor, loupeRegion, mostDetailedPoint, type PixelSize } from './filterDialogLoupePlan';
 import { openFilterCanvasPreview, type FilterCanvasPreview } from './filterDialogCanvasPreview';
 import { FilterLoupe } from './FilterLoupe';
@@ -50,8 +50,6 @@ const PHOTO_MAX_EDGE = 2048;
 const PHOTO_DRAFT_EDGES = [1280, 960, 640, 448, 320] as const;
 /** Sizes above the screen's own for a filter whose marks would not survive it; the photo's own drawing reduces the result. */
 const PHOTO_MARK_EDGES = [1600, 2048, 3072] as const;
-/** The largest picture of the layer read back at once. */
-const READ_MAX_EDGE = 3072;
 /** What one frame of a drag may cost the worker. */
 const PHOTO_DRAFT_BUDGET_MS = 60;
 /** The veil waits this long after Apply, so quick work shows none. */
@@ -71,9 +69,11 @@ interface SampleTier {
 interface SampleTierBuffers {
   readonly sourceLongEdge: number;
   readonly refined: SampleTier;
-  /** The same picture at a long edge of at most `edge`, larger than `refined` too; each size is made once. */
+  /** The same picture at a long edge of at most `edge`; each size is made once. One larger than `refined` has to be read first (`sharpen`): until then the sharpest there is. */
   readonly at: (edge: number) => SampleTier;
-  /** The sharpest picture made so far. Reading a larger one stops the page for a moment, so a drag never does. */
+  /** Reads the picture at `edge` when it is larger than what has been read. */
+  readonly sharpen: (edge: number) => Promise<void>;
+  /** The sharpest picture made so far. */
   readonly sharpest: () => SampleTier;
 }
 
@@ -85,41 +85,10 @@ function screenEdge(): number {
   return Math.min(PHOTO_MAX_EDGE, Math.max(REFINED_MAX_EDGE, Math.ceil(shown)));
 }
 
-type LayerSample = NonNullable<ReturnType<NonNullable<CanvasActions['sampleActiveLayerPixels']>>>;
-
-function readLayer(actions: CanvasActions | null, edge: number): LayerSample | 'no room' | null {
-  try {
-    return actions?.sampleActiveLayerPixels?.(edge) ?? null;
-  } catch (error) {
-    if (error instanceof TextureRefusedError) return 'no room';
-    throw error;
-  }
-}
-
-/**
- * The layer reduced to `edge`; 'no room' when the graphics card refused the reduced picture. The card takes one point per
- * pixel it returns, so a large photo read straight at a small size turns to grit that no filter made: it is read at half
- * its size, where a point is the mean of the four pixels it covers, and averaged down from there.
- */
-function sampleLayer(actions: CanvasActions | null, edge: number): LayerSample | 'no room' | null {
-  const layer = activeLayerOf(useEditorStore.getState().document);
-  const source = layer ? layerSourceSize(layer) : null;
-  const half = source ? Math.min(READ_MAX_EDGE, Math.ceil(Math.max(source.w, source.h) / 2)) : 0;
-  const larger = half > edge ? readLayer(actions, half) : null;
-  if (larger && larger !== 'no room') return { ...larger, pixels: downsamplePreviewRgba(larger.pixels, edge) };
-  return readLayer(actions, edge);
-}
-
-/** A sharper sample there is no room for leaves the one already shown. */
-function sampleOrNull(actions: CanvasActions | null, edge: number): LayerSample | null {
-  const sampled = sampleLayer(actions, edge);
-  return sampled === 'no room' ? null : sampled;
-}
-
 function sampleTiers(
   method: string,
-  sampled: LayerSample,
-  resample: (edge: number) => LayerSample | null,
+  sampled: ActiveLayerSample,
+  resample: (edge: number) => Promise<ActiveLayerSample | null>,
 ): SampleTierBuffers {
   const current = useEditorStore.getState().document;
   const layer = activeLayerOf(current);
@@ -130,22 +99,27 @@ function sampleTiers(
       : 'whole',
   });
   const refined = withCoverage({ width: sampled.pixels.width, height: sampled.pixels.height, data: sampled.pixels.data });
+  const have = Math.max(refined.width, refined.height);
   const sourceLongEdge = Math.max(sampled.sourceWidth, sampled.sourceHeight);
   const made = new Map<number, SampleTier>();
+  const sharpest = () => [...made.values()].reduce((best, tier) => (tier.width > best.width ? tier : best), refined);
   return {
     at: (edge) => {
-      const have = Math.max(refined.width, refined.height);
       if (have === Math.min(edge, sourceLongEdge)) return refined;
       const known = made.get(edge);
       if (known) return known;
-      const larger = edge > have ? resample(edge)?.pixels : null;
-      if (edge > have && !larger) return refined;
-      const tier = withCoverage(larger ?? downsamplePreviewRgba(refined, edge));
+      if (edge > have) return sharpest();
+      const tier = withCoverage(downsamplePreviewRgba(refined, edge));
       made.set(edge, tier);
       return tier;
     },
     refined,
-    sharpest: () => [...made.values()].reduce((best, tier) => (tier.width > best.width ? tier : best), refined),
+    sharpen: async (edge) => {
+      if (Math.min(edge, sourceLongEdge) <= have || made.has(edge)) return;
+      const larger = await resample(edge);
+      if (larger) made.set(edge, withCoverage(larger.pixels));
+    },
+    sharpest,
     sourceLongEdge,
   };
 }
@@ -166,6 +140,17 @@ interface LoupeAim {
   /** How tall the 100% view stands, settled when the dialog opens. */
   readonly height: number;
   readonly photo: PixelSize;
+}
+
+/** What a dialog whose picture of the photo is still being read already knows: how tall its 100% view will stand; null for none. */
+interface Opening { readonly loupeHeight: number | null }
+
+function openingFor(method: string, photo: PixelSize, actions: CanvasActions | null): Opening {
+  const height = loupeHeightFor(window.innerHeight);
+  // A photo that fits the loupe whole gains nothing from a second view.
+  const wantsLoupe = LOUPE_FILTERS[method] !== undefined && actions?.readActiveLayerPixels !== undefined
+    && Math.min(photo.width, photo.height) > 1 && (photo.width > LOUPE_WIDTH || photo.height > height);
+  return { loupeHeight: wantsLoupe ? height : null };
 }
 
 /** The longer side of the map over the 100% view. */
@@ -305,6 +290,8 @@ export function FilterPreviewHost({
 
   const loupeGrab = useRef<{ readonly fromX: number; readonly fromY: number; readonly id: number } | null>(null);
   const [hasSample, setHasSample] = useState(false);
+  /** Set while the picture of the photo is being read: the dialog stands, and waits only where pictures go. */
+  const [opening, setOpening] = useState<Opening | null>(null);
   const [onPhoto, setOnPhoto] = useState(false);
   const [ratio, setRatio] = useState(1);
   const [loupe, setLoupe] = useState<LoupeAim | null>(null);
@@ -406,6 +393,15 @@ export function FilterPreviewHost({
         pumpingRef.current = false;
         return;
       }
+      if (onPhotoRef.current && nextJob.tier === 'refined') {
+        await latestBuffers.sharpen(settledEdge(latestBuffers, nextJob));
+        // Newer settings, or another picture of the photo, came while it was read; their own job is waiting.
+        if (disposedRef.current || nextJob.values !== latestValuesRef.current || latestBuffers !== buffersRef.current) {
+          pumpingRef.current = false;
+          pumpQueueRef.current();
+          return;
+        }
+      }
       const source = !onPhotoRef.current
         ? nextJob.tier === 'refined' ? latestBuffers.refined : latestBuffers.at(DRAFT_MAX_EDGE)
         : photoTier(latestBuffers, nextJob, costRef.current);
@@ -455,7 +451,7 @@ export function FilterPreviewHost({
       if (outcome.kind === 'ok') costRef.current = (performance.now() - startedAt) / (source.width * source.height);
       if (outcome.kind === 'ok' && !supersededRefine) {
         readyRef.current = true;
-        if (source === photoTier(latestBuffers, { ...nextJob, tier: 'refined' }, null)) sharpForRef.current = nextJob.values;
+        if (Math.max(source.width, source.height) >= settledEdge(latestBuffers, nextJob)) sharpForRef.current = nextJob.values;
         filteredFrameRef.current = {
           width: outcome.width,
           height: outcome.height,
@@ -502,41 +498,68 @@ export function FilterPreviewHost({
       veilRef.current?.setWorking(false);
     };
     const canvasPreview = openFilterCanvasPreview(actionsRef.current?.previewTransientDocument, lost);
-    const sampled = sampleLayer(actionsRef.current, canvasPreview ? screenEdge() : REFINED_MAX_EDGE);
+    const veil = canvasPreview ? createPhotoVeil() : null;
+    const abort = new AbortController();
+    onPhotoRef.current = canvasPreview;
+    veilRef.current = veil;
+    buffersRef.current = null;
+    queuedJobRef.current = null;
+    deferredRefineRef.current = null;
     costRef.current = null;
     sharpForRef.current = null;
-    if (sampled === 'no room' || !sampled || sampled.pixels.width <= 0 || sampled.pixels.height <= 0) {
-      if (sampled === 'no room') setPreviewError(PREVIEW_NO_ROOM_NOTICE);
-      canvasPreview?.dispose();
-      buffersRef.current = null;
+    const stop = (error: string | null) => {
+      onPhotoRef.current?.dispose();
+      onPhotoRef.current = null;
+      veilRef.current = null;
+      veil?.dispose();
+      setPreviewError(error);
+      setHasSample(false);
+      setOnPhoto(false);
+      setLoupe(null);
+      setOpening(null);
+    };
+    const begin = (sampled: LayerSampleAnswer) => {
+      if (abort.signal.aborted) return;
+      if (sampled === 'no room' || !sampled || sampled.pixels.width <= 0 || sampled.pixels.height <= 0) {
+        stop(sampled === 'no room' ? PREVIEW_NO_ROOM_NOTICE : null);
+        return;
+      }
+      const buffers = sampleTiers(method, sampled, (edge) => sampleActiveLayerOrNull(actionsRef.current, edge, abort.signal));
+      const { refined } = buffers;
+      const draft = buffers.at(DRAFT_MAX_EDGE);
+      buffersRef.current = buffers;
+      const photo = { width: sampled.sourceWidth, height: sampled.sourceHeight };
+      const plan = openingFor(method, photo, actionsRef.current);
+      setOnPhoto(onPhotoRef.current !== null);
+      setRatio(photo.width / photo.height);
+      setHasSample(true);
+      setOpening(null);
+      const covered = refined.coverage;
+      setLoupe(plan.loupeHeight !== null
+        ? { center: mostDetailedPoint(refined, photo, typeof covered === 'string' ? null : covered.rect), height: plan.loupeHeight, photo }
+        : null);
+      setPreviewState({ ready: false, seq: 0, shown: null, tier: 'pending' });
+      if (!readyRef.current) {
+        paintPreviewPixels(canvasRef.current, draft.width, draft.height, draft.data);
+      }
+    };
+    const answer = sampleActiveLayer(actionsRef.current, canvasPreview ? screenEdge() : REFINED_MAX_EDGE, abort.signal);
+    if (answer instanceof Promise) {
+      // Everything but the pixels is known, so the dialog opens at once and at the size it keeps.
+      const layer = activeLayerOf(useEditorStore.getState().document);
+      const { h: height, w: width } = layer ? layerSourceSize(layer) : { h: 1, w: 1 };
+      setOnPhoto(canvasPreview !== null);
+      setRatio(width / height);
       setHasSample(false);
       setLoupe(null);
-      return;
-    }
-    onPhotoRef.current = canvasPreview;
-    setOnPhoto(canvasPreview !== null);
-    const veil = canvasPreview ? createPhotoVeil() : null;
-    veilRef.current = veil;
-    const buffers = sampleTiers(method, sampled, (edge) => sampleOrNull(actionsRef.current, edge));
-    const { refined } = buffers;
-    const draft = buffers.at(DRAFT_MAX_EDGE);
-    buffersRef.current = buffers;
-    setRatio(refined.width / refined.height);
-    setHasSample(true);
-    const photo = { width: sampled.sourceWidth, height: sampled.sourceHeight };
-    // A photo that fits the loupe whole gains nothing from a second view.
-    const height = loupeHeightFor(window.innerHeight);
-    const wantsLoupe = LOUPE_FILTERS[method] !== undefined && actionsRef.current?.readActiveLayerPixels !== undefined
-      && Math.min(photo.width, photo.height) > 1 && (photo.width > LOUPE_WIDTH || photo.height > height);
-    const covered = refined.coverage;
-    setLoupe(wantsLoupe
-      ? { center: mostDetailedPoint(refined, photo, typeof covered === 'string' ? null : covered.rect), height, photo }
-      : null);
-    setPreviewState({ ready: false, seq: 0, shown: null, tier: 'pending' });
-    if (!readyRef.current) {
-      paintPreviewPixels(canvasRef.current, draft.width, draft.height, draft.data);
+      setOpening(openingFor(method, { height, width }, actionsRef.current));
+      setPreviewState({ ready: false, seq: 0, shown: null, tier: 'pending' });
+      void answer.then(begin, () => { begin(null); });
+    } else {
+      begin(answer);
     }
     return () => {
+      abort.abort();
       const shown = onPhotoRef.current;
       onPhotoRef.current = null;
       veilRef.current = null;
@@ -547,9 +570,9 @@ export function FilterPreviewHost({
     };
   }, [method]);
 
-  // The canvas only mounts once `hasSample` is true, so the sampling effect's
-  // own paint finds no canvas on the first visit. Paint the unfiltered draft
-  // here, right after the canvas mounts, unless a worker result already landed.
+  // Where the dialog waits for no picture, its canvas only mounts once `hasSample` is true, so the sampling effect's
+  // own paint finds none on the first visit. Paint the unfiltered draft here, right after it mounts, unless a worker
+  // result already landed.
   useLayoutEffect(() => {
     if (!hasSample || readyRef.current) return;
     const draft = buffersRef.current?.at(DRAFT_MAX_EDGE);
@@ -565,27 +588,34 @@ export function FilterPreviewHost({
 
   // A closer zoom asks for a sharper preview.
   useEffect(() => {
-    if (!onPhoto) return;
+    if (!hasSample || !onPhoto) return;
     let timer = 0;
+    const abort = new AbortController();
+    let reading = 0;
+    const sharpen = async () => {
+      const buffers = buffersRef.current;
+      if (!buffers || !onPhotoRef.current) return;
+      const have = Math.max(buffers.refined.width, buffers.refined.height);
+      const wanted = Math.min(screenEdge(), buffers.sourceLongEdge);
+      if (wanted <= have * 1.2) return;
+      const mine = (reading += 1);
+      const resample = (edge: number) => sampleActiveLayerOrNull(actionsRef.current, edge, abort.signal);
+      const sampled = await resample(wanted).catch(() => null);
+      if (!sampled || mine !== reading || abort.signal.aborted || !onPhotoRef.current) return;
+      buffersRef.current = sampleTiers(method, sampled, resample);
+      sharpForRef.current = null;
+      queuedJobRef.current = { method, tier: 'refined', values: latestValuesRef.current };
+      pumpQueueRef.current();
+    };
     const stop = useEditorStore.subscribe((next, before) => {
       if (next.viewport.zoom === before.viewport.zoom) return;
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        const buffers = buffersRef.current;
-        if (!buffers || !onPhotoRef.current) return;
-        const have = Math.max(buffers.refined.width, buffers.refined.height);
-        const wanted = Math.min(screenEdge(), buffers.sourceLongEdge);
-        if (wanted <= have * 1.2) return;
-        const sampled = sampleOrNull(actionsRef.current, wanted);
-        if (!sampled) return;
-        buffersRef.current = sampleTiers(method, sampled, (edge) => sampleOrNull(actionsRef.current, edge));
-        sharpForRef.current = null;
-        queuedJobRef.current = { method, tier: 'refined', values: latestValuesRef.current };
-        pumpQueueRef.current();
-      }, 160);
+      timer = window.setTimeout(() => { void sharpen(); }, 160);
     });
-    return () => { window.clearTimeout(timer); stop(); };
-  }, [method, onPhoto]);
+    // The view may have moved closer while the first picture was being read.
+    void sharpen();
+    return () => { window.clearTimeout(timer); abort.abort(); stop(); };
+  }, [hasSample, method, onPhoto]);
 
   // While the sheet is open the photo behind it still zooms and pans, and a press held on it shows Before.
   useEffect(() => {
@@ -675,7 +705,7 @@ export function FilterPreviewHost({
   }, []);
 
   // Every painted frame restarts the wait, so a drag whose frames keep arriving never shows the notice.
-  const behind = hasSample && previewError === null && previewState.shown !== values;
+  const behind = (hasSample || opening !== null) && previewError === null && previewState.shown !== values;
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     setSlow(false);
@@ -685,7 +715,7 @@ export function FilterPreviewHost({
   }, [behind, previewState.seq]);
   useEffect(() => { veilRef.current?.setWorking(onPhoto && behind && slow); }, [behind, onPhoto, slow]);
 
-  if (!hasSample) return previewError ? <p className="text-[12px] leading-4 text-secondary" role="status">{previewError}</p> : null;
+  if (!hasSample && !opening) return previewError ? <p className="text-[12px] leading-4 text-secondary" role="status">{previewError}</p> : null;
 
   // With the filter on the photo itself, the small picture only says where the 100% view is.
   const inset = onPhoto && loupe !== null;
@@ -701,7 +731,7 @@ export function FilterPreviewHost({
       ><canvas
         aria-label={`${label} live preview`}
         // The picture's own shape, so the transparency pattern shows through the picture and never beside it.
-        className="checkerboard block"
+        className={`checkerboard block ${hasSample ? '' : 'invisible'}`}
         data-photo-action-preview="true"
         data-photo-action-preview-ready={previewState.ready ? 'true' : 'false'}
         data-photo-action-preview-seq={previewState.seq.toString()}
@@ -720,7 +750,8 @@ export function FilterPreviewHost({
           {previewError}
         </p>
       ) : null}
-      {behind && slow && !inset ? (
+      {hasSample ? null : <SkeletonSheen />}
+      {hasSample && behind && slow && !inset ? (
         <span
           aria-hidden="true"
           className="pointer-events-none absolute bottom-2 left-2 inline-flex h-6 items-center gap-1.5 rounded-full bg-[color-mix(in_srgb,var(--bg-elevated)_88%,transparent)] px-2.5 text-[11px] font-medium text-secondary shadow-sm ring-1 ring-inset ring-hairline backdrop-blur-sm"
@@ -802,6 +833,14 @@ export function FilterPreviewHost({
       />
       {inset ? <div className="absolute right-1.5 top-1.5 cursor-default rounded-floating shadow-md" data-photo-action-loupe-map="true">{main}</div> : null}
     </div>
+  ) : opening?.loupeHeight ? (
+    <div
+      aria-hidden="true"
+      className="relative shrink-0 overflow-hidden rounded-floating bg-inset ring-1 ring-inset ring-hairline"
+      style={{ height: opening.loupeHeight, width: LOUPE_WIDTH }}
+    >
+      <SkeletonSheen />
+    </div>
   ) : null;
   return (
     <div className="space-y-2" data-photo-action-preview-on={onPhoto ? 'photo' : 'dialog'}>
@@ -814,15 +853,21 @@ export function FilterPreviewHost({
   );
 }
 
-/** The size one job on the photo runs at: never under what its marks need, whatever the drag would like. */
+/** The size a settled frame on the photo is made at: the one read when the dialog opened, or more where its marks need it. */
+function settledEdge({ refined, sourceLongEdge }: SampleTierBuffers, job: QueuedPreviewJob): number {
+  const full = Math.max(refined.width, refined.height);
+  const least = leastPreviewEdge(job.method, job.values, sourceLongEdge);
+  return least > full ? Math.min(sourceLongEdge, PHOTO_MARK_EDGES.find((edge) => edge >= least) ?? 3072) : full;
+}
+
+/** The picture one job on the photo runs on: never under what its marks need, once that has been read, whatever the drag would like. */
 function photoTier(buffers: SampleTierBuffers, job: QueuedPreviewJob, cost: number | null): SampleTier {
   const { refined, sourceLongEdge } = buffers;
   const full = Math.max(refined.width, refined.height);
-  const least = leastPreviewEdge(job.method, job.values, sourceLongEdge);
-  const sharpest = buffers.sharpest();
-  if (least > full && job.tier === 'draft' && Math.max(sharpest.width, sharpest.height) < least) return sharpest;
-  if (least > full) return buffers.at(Math.min(sourceLongEdge, PHOTO_MARK_EDGES.find((edge) => edge >= least) ?? 3072));
-  return job.tier === 'refined' ? refined : buffers.at(Math.min(full, Math.max(least, photoDraftEdge(refined, cost))));
+  const settled = settledEdge(buffers, job);
+  if (settled > full) return buffers.at(settled);
+  if (job.tier === 'refined') return refined;
+  return buffers.at(Math.min(full, Math.max(leastPreviewEdge(job.method, job.values, sourceLongEdge), photoDraftEdge(refined, cost))));
 }
 
 /** The sharpest size whose last known cost fits a frame of a drag; a filter not yet timed starts in the middle. */
@@ -843,7 +888,7 @@ interface TileSource { readonly frame: PreviewFrame; readonly longEdge: number; 
 /** The most telling part of the photo for a detail filter, all of it for one that reads the whole picture. */
 async function tileSource(
   method: string,
-  sampled: NonNullable<ReturnType<NonNullable<CanvasActions['sampleActiveLayerPixels']>>>,
+  sampled: ActiveLayerSample,
   read: CanvasActions['readActiveLayerPixels'],
   growth: number,
 ): Promise<TileSource> {
@@ -907,10 +952,11 @@ function FilterPresetRow({ createWorkerHost, method, onHover, onPick, presets, r
   useEffect(() => {
     if (!ready) return;
     let stopped = false;
+    const abort = new AbortController();
     let host: WholeLayerFilterWorkerHost | null = null;
     const draw = async () => {
-      const sampled = sampleOrNull(actionsRef.current, SAMPLE_EDGE);
-      if (!sampled) return;
+      const sampled = await sampleActiveLayerOrNull(actionsRef.current, SAMPLE_EDGE, abort.signal);
+      if (!sampled || stopped) return;
       const source = await tileSource(method, sampled, actionsRef.current?.readActiveLayerPixels, growth);
       if (stopped) return;
       host = await createRef.current();
@@ -935,7 +981,7 @@ function FilterPresetRow({ createWorkerHost, method, onHover, onPick, presets, r
     };
     setDrawn(0);
     void draw().catch(() => undefined);
-    return () => { stopped = true; host?.dispose(); };
+    return () => { stopped = true; abort.abort(); host?.dispose(); };
   }, [growth, method, presets, ready]);
 
   return (
