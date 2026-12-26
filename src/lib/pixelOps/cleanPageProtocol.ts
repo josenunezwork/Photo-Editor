@@ -18,7 +18,9 @@ interface PageRenderRequest extends PageRequest {
 export type CleanPageWorkerRequest =
   | PageRequest & { readonly kind: 'load-rgba'; readonly width: number; readonly height: number; readonly rgba: ArrayBuffer }
   | PageRequest & { readonly kind: 'load-file'; readonly file: File }
-  | PageRenderRequest & { readonly kind: 'render-preview' | 'render-full' | 'render-pdf-page' }
+  | PageRenderRequest & { readonly kind: 'render-preview' }
+  | PageRenderRequest & { readonly kind: 'render-full' }
+  | PageRenderRequest & { readonly kind: 'render-pdf-page' }
   | PageRenderRequest & {
     readonly kind: 'render-crop';
     readonly cropX: number;

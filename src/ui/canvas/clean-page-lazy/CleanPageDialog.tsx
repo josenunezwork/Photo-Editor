@@ -17,12 +17,7 @@ import { Dialog, ToggleGroup } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
-import {
-  commitCleanedPageAsLayer,
-  isCleanPageCommitBlocked,
-  readOpenDocumentRgba,
-  savePagesAsPdf,
-} from './cleanPageCommit';
+import { isCleanPageCommitBlocked, keepCleanedPage, readOpenDocumentRgba, savePagesAsPdf } from './cleanPageCommit';
 import { CLEAN_PAGE_COPY as COPY } from './cleanPageCopy';
 import { CleanPageCornerStage } from './CleanPageCornerStage';
 import { CleanPagePreviewPane, type ActualCropViewport } from './CleanPagePreviewPane';
@@ -454,17 +449,10 @@ function CleanPageBody({ formId, onStateChange }: CleanPageBodyProps) {
       );
       if (controller.signal.aborted || !mountedRef.current) return;
       updateBusyProgress(0.94, COPY.keepingPage);
-      const outcome = await commitCleanedPageAsLayer(loadedDoc, rendered.image, controller.signal);
+      const trouble = await keepCleanedPage(loadedDoc, rendered.image, controller.signal);
       if (controller.signal.aborted || !mountedRef.current) return;
-      if (outcome.status === 'kept') {
-        closeCleanPage();
-        return;
-      }
-      if (outcome.status === 'memory') setErrorText(outcome.message);
-      else if (outcome.status === 'busy') setErrorText(COPY.busyEdit);
-      else if (outcome.status === 'stale') setErrorText(COPY.documentChanged);
-      else if (outcome.status === 'unavailable') setErrorText(COPY.rendererUnavailable);
-      else setErrorText(COPY.installFailed);
+      if (trouble) setErrorText(trouble);
+      else closeCleanPage();
     } catch (error) {
       if (controller.signal.aborted || !mountedRef.current) return;
       if (error instanceof DOMException && error.name === 'AbortError') return;

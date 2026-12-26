@@ -4,140 +4,69 @@ import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 
-import { commitCleanedPageAsLayer, fitCleanedLayerOnCanvas } from './cleanPageCommit';
+import { keepCleanedPage } from './cleanPageCommit';
+import { CLEAN_PAGE_COPY as COPY } from './cleanPageCopy';
 
-function makeBridge() {
-  const installed = new Map<string, { width: number; height: number; bytes: number }>();
-  const disposed: string[] = [];
+/** A document of one photo in the store, and a stand-in for the graphics card that remembers which layers lie on it. */
+function openPhoto() {
+  const base = createRasterLayer({ id: 'base', name: 'Desk Photo', width: 400, height: 300 });
+  const document = createDocument({ id: 'doc', name: 'Receipt', width: 400, height: 300, layers: [base], activeLayerId: base.id });
+  const onCard = new Set<string>();
+  const install = vi.fn((layer: { readonly id: string }) => { onCard.add(layer.id); return true; });
   const bridge = {
-    installLayerPixelsChecked: vi.fn((layer, width: number, height: number, pixels: Uint8Array) => {
-      installed.set(layer.id, { width, height, bytes: pixels.byteLength });
-      return true;
-    }),
-    installLayerPixelsCheckedAsync: vi.fn(async (layer, width: number, height: number, pixels: Uint8Array, opts?: { signal?: AbortSignal }) => {
-      if (opts?.signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-      installed.set(layer.id, { width, height, bytes: pixels.byteLength });
-      return true;
-    }),
-    disposeLayer: vi.fn((layerId: string) => {
-      installed.delete(layerId);
-      disposed.push(layerId);
-    }),
+    installLayerPixelsChecked: install,
+    installLayerPixelsCheckedAsync: async (layer: { readonly id: string }) => install(layer),
+    disposeLayer: (id: string) => { onCard.delete(id); },
   } as unknown as LayerResourceBridge;
-  return { bridge, installed, disposed };
+  useEditorStore.getState().setDocument(document);
+  useEditorStore.getState().setResourceBridge(bridge);
+  return { document: useEditorStore.getState().document!, install, onCard };
 }
 
-function makeSolidPage(width: number, height: number, shade: number) {
-  const data = new Uint8ClampedArray(width * height * 4);
-  for (let i = 0; i < width * height; i += 1) {
-    data[i * 4] = shade;
-    data[i * 4 + 1] = shade;
-    data[i * 4 + 2] = shade;
-    data[i * 4 + 3] = 255;
-  }
-  return { width, height, data };
-}
+const page = (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4).fill(250) });
+const steps = () => useEditorStore.getState().history.undoStack.length;
 
 afterEach(() => {
   useEditorStore.getState().setDocument(null);
   useEditorStore.getState().setResourceBridge(null);
-  useEditorStore.setState({
-    automationDocumentIsolationActive: false,
-    automationIsolationQuarantine: null,
-  });
+  useEditorStore.setState({ automationDocumentIsolationActive: false });
 });
 
-describe('cleanPageCommit', () => {
-  it('adds the cleaned page as one layer in one History step and removes it cleanly on Undo', async () => {
-    const base = createRasterLayer({ id: 'base', name: 'Desk Photo', width: 400, height: 300 });
-    const doc = createDocument({ id: 'doc-1', name: 'Receipt', width: 400, height: 300, layers: [base], activeLayerId: base.id });
-    const { bridge, installed, disposed } = makeBridge();
-    useEditorStore.getState().setDocument(doc);
-    useEditorStore.getState().setResourceBridge(bridge);
+describe('keepCleanedPage', () => {
+  it('adds one layer in one step of History, and Undo takes both back', async () => {
+    const { document, onCard } = openPhoto();
+    expect(await keepCleanedPage(document, page(600, 900), new AbortController().signal)).toBeNull();
 
-    const historyBefore = useEditorStore.getState().history.undoStack.length;
-    const cleaned = makeSolidPage(210, 297, 250);
-    const result = await commitCleanedPageAsLayer(doc, cleaned);
+    const layer = useEditorStore.getState().document!.layers[1]!;
+    expect(layer).toMatchObject({ name: COPY.layerBaseName, offset: { x: 100, y: 0 }, size: { h: 300, w: 200 }, sourceSize: { h: 900, w: 600 } });
+    expect([steps(), onCard.has(layer.id)]).toEqual([1, true]);
 
-    expect(result.status).toBe('kept');
-    if (result.status !== 'kept') return;
-
-    const afterKeep = useEditorStore.getState();
-    expect(afterKeep.document?.layers).toHaveLength(2);
-    expect(afterKeep.document?.layers[1]?.id).toBe(result.layerId);
-    expect(afterKeep.document?.layers[1]?.sourceSize).toEqual({ w: 210, h: 297 });
-    expect(afterKeep.history.undoStack.length).toBe(historyBefore + 1);
-    expect(installed.has(result.layerId)).toBe(true);
-
-    // One Undo removes the layer and disposes its GPU texture.
     useEditorStore.getState().undo();
-    const afterUndo = useEditorStore.getState();
-    expect(afterUndo.document?.layers).toHaveLength(1);
-    expect(afterUndo.history.undoStack.length).toBe(historyBefore);
-    expect(disposed).toContain(result.layerId);
-    expect(installed.has(result.layerId)).toBe(false);
+    expect(useEditorStore.getState().document!.layers).toHaveLength(1);
+    expect([steps(), onCard.size]).toEqual([0, 0]);
   });
 
-  it('leaves zero History entries and zero leaked textures when cancelled or when the photo changed', async () => {
-    const base = createRasterLayer({ id: 'base', name: 'Photo', width: 300, height: 200 });
-    const doc = createDocument({ id: 'doc-2', name: 'Letter', width: 300, height: 200, layers: [base], activeLayerId: base.id });
-    const { bridge, installed } = makeBridge();
-    useEditorStore.getState().setDocument(doc);
-    useEditorStore.getState().setResourceBridge(bridge);
+  it('leaves no layer, no step and no pixels when it is stopped or the photo has changed', async () => {
+    const { document, install, onCard } = openPhoto();
+    const stopped = new AbortController();
+    install.mockImplementationOnce(({ id }) => { onCard.add(id); stopped.abort(); return true; });
+    expect(await keepCleanedPage(document, page(100, 140), stopped.signal)).toBeNull();
+    expect([steps(), onCard.size]).toEqual([0, 0]);
 
-    const ac = new AbortController();
-    ac.abort();
-    await expect(commitCleanedPageAsLayer(doc, makeSolidPage(100, 140, 255), ac.signal)).rejects.toThrow(/Cancelled/i);
-    expect(useEditorStore.getState().document?.layers).toHaveLength(1);
-    expect(useEditorStore.getState().history.undoStack.length).toBe(0);
-    expect(installed.size).toBe(0);
-
-    // Stale revision must dispose any provisional upload and touch neither document nor History.
-    const changedDoc = { ...doc, revision: doc.revision + 1 };
-    useEditorStore.setState({ document: changedDoc });
-    const stale = await commitCleanedPageAsLayer(doc, makeSolidPage(100, 140, 255));
-    expect(stale.status).toBe('stale');
-    expect(installed.size).toBe(0);
-    expect(useEditorStore.getState().history.undoStack.length).toBe(0);
+    useEditorStore.setState({ document: { ...document, revision: document.revision + 1 } });
+    expect(await keepCleanedPage(document, page(100, 140), new AbortController().signal)).toBe(COPY.documentChanged);
+    expect([steps(), onCard.size]).toEqual([0, 0]);
   });
 
-  it('fits oversized cleaned pages inside canvas display bounds while keeping 1:1 for pages that fit', () => {
-    expect(fitCleanedLayerOnCanvas(200, 280, 400, 300)).toEqual({
-      width: 200,
-      height: 280,
-      offset: { x: 100, y: 10 },
-    });
-    expect(fitCleanedLayerOnCanvas(600, 900, 400, 300)).toEqual({
-      width: 200,
-      height: 300,
-      offset: { x: 100, y: 0 },
-    });
-  });
-
-  it('refuses Keep before GPU allocation when memory admission or edit/isolation guards reject it', async () => {
-    const base = createRasterLayer({ id: 'base', name: 'Photo', width: 400, height: 300 });
-    const doc = createDocument({ id: 'doc-3', name: 'Big Page', width: 400, height: 300, layers: [base], activeLayerId: base.id });
-    const { bridge, installed } = makeBridge();
-    useEditorStore.getState().setDocument(doc);
-    useEditorStore.getState().setResourceBridge(bridge);
-
-    // 1. Isolation active must refuse before touching GPU textures or History.
+  it('refuses before any pixels are laid when another edit runs or the memory has no room', async () => {
+    const { document, install } = openPhoto();
     useEditorStore.setState({ automationDocumentIsolationActive: true });
-    const busy = await commitCleanedPageAsLayer(doc, makeSolidPage(200, 280, 255));
-    expect(busy.status).toBe('busy');
-    expect(installed.size).toBe(0);
-    expect(useEditorStore.getState().history.undoStack.length).toBe(0);
-    useEditorStore.setState({ automationDocumentIsolationActive: false });
-
-    // 2. Exceeding the document byte ceiling must refuse cleanly before installing any layer pixels.
+    expect(await keepCleanedPage(document, page(200, 280), new AbortController().signal)).toBe(COPY.busyEdit);
     useEditorStore.setState((state) => ({
-      history: { ...state.history, estimatedMemoryBytes: 10 * 1024 * 1024 * 1024 },
+      automationDocumentIsolationActive: false, history: { ...state.history, estimatedMemoryBytes: 10 * 1024 ** 4 },
     }));
-    const mem = await commitCleanedPageAsLayer(doc, makeSolidPage(200, 280, 255));
-    expect(mem.status).toBe('memory');
-    if (mem.status === 'memory') expect(mem.message.length).toBeGreaterThan(10);
-    expect(installed.size).toBe(0);
-    expect(useEditorStore.getState().document?.layers).toHaveLength(1);
-    expect(useEditorStore.getState().history.undoStack.length).toBe(0);
+    expect(await keepCleanedPage(document, page(200, 280), new AbortController().signal)).toEqual(expect.any(String));
+    expect(install).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document!.layers).toHaveLength(1);
   });
 });

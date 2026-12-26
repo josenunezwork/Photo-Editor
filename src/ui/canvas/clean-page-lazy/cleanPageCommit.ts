@@ -1,5 +1,3 @@
-import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
-import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { downloadBlob } from '@/lib/export/exportFormats';
 import { exportMetadataXmp, fileMetadata } from '@/lib/export/metadata';
 import { encodePdfPages, type PdfImage, type PdfSheet } from '@/lib/export/pdf';
@@ -13,10 +11,13 @@ import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import { addLayer, type Document as EditorDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import {
+  commitWithPixels, dropPixels, freeLayerName, installPixels, noRoomFor, type KeptPixels,
+} from '@/ui/canvas/restore-old-photo-lazy/keptPixels';
 
 import { CLEAN_PAGE_COPY as COPY } from './cleanPageCopy';
 
-/** True when another canvas edit, pending raster commit, or automation isolation blocks adding a layer. */
+/** True while another edit is under way on the canvas. */
 export function isCleanPageCommitBlocked(): boolean {
   const { automationDocumentIsolationActive, automationIsolationQuarantine } = useEditorStore.getState();
   return Boolean(
@@ -27,7 +28,7 @@ export function isCleanPageCommitBlocked(): boolean {
   );
 }
 
-/** Reads the open document's full-resolution composite pixels, waiting for any deferred full-res upgrade first. */
+/** The open photo as it is seen, in full size. Null when it was closed or cannot be read. */
 export async function readOpenDocumentRgba(
   expectedDocumentId: string,
   signal?: AbortSignal,
@@ -52,13 +53,6 @@ export async function readOpenDocumentRgba(
   };
 }
 
-function uniqueCleanedLayerName(doc: EditorDocument): string {
-  const taken = new Set(doc.layers.map((layer) => layer.name));
-  let name: string = COPY.layerBaseName;
-  for (let count = 2; taken.has(name); count += 1) name = `${COPY.layerBaseName} ${String(count)}`;
-  return name;
-}
-
 /** The page in the middle of the canvas at its own size, or as large as fits. Its pixels stay as they are. */
 export function fitCleanedLayerOnCanvas(
   pageWidth: number,
@@ -69,92 +63,41 @@ export function fitCleanedLayerOnCanvas(
   const scale = Math.min(1, canvasWidth / Math.max(1, pageWidth), canvasHeight / Math.max(1, pageHeight));
   const width = Math.max(1, Math.round(pageWidth * scale));
   const height = Math.max(1, Math.round(pageHeight * scale));
-  return {
-    width,
-    height,
-    offset: {
-      x: Math.round((canvasWidth - width) * 0.5),
-      y: Math.round((canvasHeight - height) * 0.5),
-    },
-  };
+  return { width, height, offset: { x: Math.round((canvasWidth - width) / 2), y: Math.round((canvasHeight - height) / 2) } };
 }
 
-export type CommitCleanedPageResult =
-  | { readonly status: 'kept'; readonly layerId: string }
-  | { readonly status: 'memory'; readonly message: string }
-  | { readonly status: 'stale' | 'busy' | 'unavailable' | 'failed' };
-
 /**
- * Keeps the cleaned page as one new layer and one step of History. The room in memory is asked for before anything is
- * uploaded, and whatever stops it on the way leaves no pixels behind.
+ * Keeps the cleaned page of `before` as one new layer and one step of History. Returns why it did not, in words, or null.
+ * Whatever stops it on the way leaves no pixels behind.
  */
-export async function commitCleanedPageAsLayer(
-  expectedDocument: EditorDocument,
-  image: RgbaImage,
-  signal?: AbortSignal,
-): Promise<CommitCleanedPageResult> {
-  if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-  if (isCleanPageCommitBlocked()) return { status: 'busy' };
+export async function keepCleanedPage(before: EditorDocument, image: RgbaImage, signal: AbortSignal): Promise<string | null> {
+  const { document, resourceBridge: bridge } = useEditorStore.getState();
+  const refusalNow = () => isCleanPageCommitBlocked() ? COPY.busyEdit : useEditorStore.getState().document !== before ? COPY.documentChanged : null;
+  const refusal = refusalNow();
+  if (refusal || !document || !bridge) return refusal ?? COPY.installFailed;
 
-  const { commitCompletedDocumentResourceCommand, document: target, history, resourceBridge: bridge } = useEditorStore.getState();
-  if (!target || target.id !== expectedDocument.id || target.revision !== expectedDocument.revision) {
-    return { status: 'stale' };
-  }
-  if (!bridge?.installLayerPixelsCheckedAsync) return { status: 'unavailable' };
-
-  const layer = createRasterLayer({
-    name: uniqueCleanedLayerName(target),
-    ...fitCleanedLayerOnCanvas(image.width, image.height, target.width, target.height),
-    sourceSize: { w: image.width, h: image.height },
-    aiMade: aiMadeIn(target),
-  });
   const bytes = new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.byteLength);
-  const draft = addLayer(target, layer);
-
-  const admission = admitPredictedDocumentByteGrowth({
-    beforeDocument: target,
-    predictedAfterRetainedBytes: estimateDocumentRetainedBytes(draft),
-    historyBytes: history.estimatedMemoryBytes,
-    additionalCommandHistoryBytes: bytes.byteLength,
-    history,
-    afterKeepsLiveSelection:
-      target.selection?.data.buffer !== undefined
-      && draft.selection?.data.buffer === target.selection.data.buffer,
-  });
-  if (!admission.admitted) return { status: 'memory', message: admission.refusal.message };
-
-  const drop = () => { useEditorStore.getState().resourceBridge?.disposeLayer(layer.id); };
-  const installAgain = () => {
-    if (!useEditorStore.getState().resourceBridge?.installLayerPixelsChecked?.(layer, image.width, image.height, bytes)) {
-      throw new Error(COPY.installFailed);
-    }
+  const page: KeptPixels = {
+    layer: createRasterLayer({
+      name: freeLayerName(document, COPY.layerBaseName),
+      ...fitCleanedLayerOnCanvas(image.width, image.height, document.width, document.height),
+      sourceSize: { w: image.width, h: image.height },
+      aiMade: aiMadeIn(document),
+    }),
+    columns: image.width, rows: image.height, bytes: bytes.byteLength, lay: () => bytes,
   };
+  const after = addLayer(document, page.layer);
+  const noRoom = noRoomFor(document, after, [page]);
+  if (noRoom) return noRoom;
 
-  const installed = await bridge
-    .installLayerPixelsCheckedAsync(layer, image.width, image.height, bytes, { signal, stripRows: 256 })
-    .catch(() => false);
-  if (!installed || signal?.aborted) {
-    drop();
-    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-    return { status: 'failed' };
+  const isInstalled = await installPixels(page, bridge, signal);
+  const late = !isInstalled ? COPY.installFailed : signal.aborted ? null : refusalNow();
+  if (isInstalled && !signal.aborted && !late && commitWithPixels(COPY.title, document, after, [page], undefined)) {
+    shopReadyPort()?.markDirty();
+    return null;
   }
-
-  const live = useEditorStore.getState();
-  const refusal = isCleanPageCommitBlocked() ? 'busy' : live.document !== target || live.resourceBridge !== bridge ? 'stale' : null;
-  if (refusal) {
-    drop();
-    return { status: refusal };
-  }
-
-  try {
-    if (commitCompletedDocumentResourceCommand(
-      COPY.historyLabel, target, { ...draft, revision: target.revision }, installAgain, drop, undefined, bytes.byteLength,
-    )) return { status: 'kept', layerId: layer.id };
-  } catch {
-    // The pixels go below.
-  }
-  drop();
-  return { status: 'failed' };
+  if (isInstalled) dropPixels([page], bridge);
+  return signal.aborted ? null : late ?? COPY.documentChanged;
 }
 
 /** Saves the pages in their order as one PDF, each on its sheet of paper. */

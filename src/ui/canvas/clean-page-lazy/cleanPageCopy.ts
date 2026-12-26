@@ -17,7 +17,6 @@ const PAPERS: readonly { readonly value: PdfSheet; readonly label: string }[] = 
 /** Plain words for Image ▸ Repair & Detail ▸ Clean Up a Page…. */
 export const CLEAN_PAGE_COPY = {
   title: 'Clean Up a Page',
-  historyLabel: 'Clean Up a Page',
   layerBaseName: 'Cleaned Page',
 
   styleLabel: 'Look',
@@ -65,7 +64,6 @@ export const CLEAN_PAGE_COPY = {
   addFailed: 'Could not read that photo.',
   documentChanged: 'The photo changed while the page was being cleaned. Nothing was added.',
   busyEdit: 'Finish the edit on the canvas first.',
-  rendererUnavailable: 'The photo is not ready yet. Try again in a moment.',
   installFailed: 'Could not add the page.',
   pdfFailed: 'Could not save the PDF.',
   pdfSaved: (count: number) => (count === 1 ? 'Saved 1 page as PDF.' : `Saved ${count.toString()} pages as PDF.`),
