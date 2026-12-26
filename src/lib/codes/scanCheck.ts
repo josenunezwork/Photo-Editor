@@ -1164,32 +1164,33 @@ export function verifyRenderedCode(input: ScanCheckInput): ScanCheckResult {
   }
 
   // 4. Too small for printed size or screen modules.
-  const minModPx = spec.kind === 'qr' ? (spec.dotStyle === 'round' || spec.logo ? 4 : 3) : 2.5;
+  const minModPx = spec.kind === 'qr' ? (spec.dotStyle === 'round' || spec.logo ? 4 : 3) : 2;
   const minModMm = spec.kind === 'qr' ? 0.42 : 0.25;
   const minPrintMm = spec.kind === 'qr' ? 16 : 24;
   const tooSmallPx = built.modulePx < minModPx;
   const tooSmallPrint = moduleMm < minModMm || printWidthMm < minPrintMm;
   if (tooSmallPx || tooSmallPrint) {
-    const neededModPx = Math.max(minModPx + 2, (minModMm / 25.4) * safeDpi);
+    const neededModPx = Math.max(minModPx + (spec.kind === 'qr' ? 2 : 0.5), (minModMm / 25.4) * safeDpi);
     const neededW = Math.max(
       Math.ceil(neededModPx * built.totalModulesX),
       Math.ceil((minPrintMm / 25.4) * safeDpi),
     );
-    const maxW = Math.max(64, Math.floor(documentSize.width * 0.9));
-    const maxH = Math.max(64, Math.floor(documentSize.height * 0.9));
+    const maxW = Math.max(64, Math.min(documentSize.width, Math.max(Math.floor(documentSize.width * 0.96), Math.min(neededW, documentSize.width))));
+    const maxH = Math.max(64, Math.min(documentSize.height, Math.floor(documentSize.height * 0.96)));
     const targetW = Math.min(neededW, spec.kind === 'qr' ? Math.min(maxW, maxH) : maxW);
     const targetH = spec.kind === 'qr' ? targetW : Math.min(maxH, Math.round(targetW * (box.h / Math.max(1, box.w))));
+    const canGrow = targetW > Math.round(box.w) + 2;
     const nextX = Math.max(0, Math.min(documentSize.width - targetW, Math.round(box.x + (box.w - targetW) / 2)));
     const nextY = Math.max(0, Math.min(documentSize.height - targetH, Math.round(box.y + (box.h - targetH) / 2)));
     issues.push({
       kind: 'too-small',
-      message: tooSmallPx
-        ? `Too small to scan cleanly (${Math.round(box.w)} px wide).`
-        : `Too small to scan reliably in print (${Math.round(printWidthMm)} mm wide at ${Math.round(safeDpi)} DPI).`,
-      fixLabel: 'Make it larger',
-      patch: {
-        box: { x: nextX, y: nextY, w: targetW, h: targetH },
-      },
+      message: !canGrow
+        ? 'This photo is too small for the code to scan cleanly.'
+        : tooSmallPx
+          ? `Too small to scan cleanly (${Math.round(box.w)} px wide).`
+          : `Too small to scan cleanly in print (${Math.round(printWidthMm)} mm wide at ${Math.round(safeDpi)} ppi).`,
+      fixLabel: canGrow ? 'Make it larger' : '',
+      patch: canGrow ? { box: { x: nextX, y: nextY, w: targetW, h: targetH } } : {},
     });
   }
 

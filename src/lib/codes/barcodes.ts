@@ -307,23 +307,8 @@ export function formatQrPayload(type: QrContentType, fields: Readonly<Record<str
   }
 }
 
-/** Human-readable default layer name for a code layer. */
+/** Human-readable default base layer name for a code layer (numbered cleanly by `layerName`). */
 export function defaultCodeLayerName(spec: VectorCodeSpec): string {
-  if (spec.kind === 'qr') {
-    const type = spec.qrType ?? 'url';
-    const labelMap: Record<QrContentType, string> = {
-      url: 'QR Link',
-      text: 'QR Text',
-      wifi: 'Wi-Fi QR',
-      contact: 'Contact QR',
-      email: 'Email QR',
-      phone: 'Phone QR',
-    };
-    const hint = (spec.fields.url || spec.fields.ssid || spec.fields.name || spec.fields.to || spec.fields.phone || spec.fields.text || '').trim();
-    const short = hint.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').slice(0, 24);
-    return short ? `${labelMap[type]} · ${short}` : labelMap[type];
-  }
-  const names = { ean13: 'EAN-13', upca: 'UPC-A', code128: 'Code 128' } as const;
-  const val = (spec.fields.value ?? '').trim().slice(0, 20);
-  return val ? `${names[spec.kind]} · ${val}` : names[spec.kind];
+  if (spec.kind === 'qr') return 'QR Code';
+  return spec.kind === 'ean13' ? 'EAN-13' : spec.kind === 'upca' ? 'UPC-A' : 'Code 128';
 }

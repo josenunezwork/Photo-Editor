@@ -1,11 +1,10 @@
-import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertCircle, Check, QrCode, Upload, X } from 'lucide-react';
 
 import { defaultCodeLayerName, encodeBarcode, formatQrPayload } from '@/lib/codes/barcodes';
 import {
   buildCodeVectorContent,
-  effectiveQrEcLevel,
   sourceBoxFromCodeVector,
   type BuiltCodeResult,
   type CodeBox,
@@ -18,7 +17,8 @@ import {
   type ScanFixPatch,
 } from '@/lib/codes/scanCheck';
 import { nextTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
-import { tryDocumentToSourcePoint, trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { layerContentBounds } from '@/lib/layer/layerContentBounds';
+import { layerHasVisibleAncestry, tryDocumentToSourcePoint, trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { hasBrandKitLogo, loadBrandKitColors, type BrandKitColor } from '@/lib/library/brandKitColors';
 import { svgPathData } from '@/lib/vector/svgPathData';
 import {
@@ -51,16 +51,17 @@ import { Dialog } from '@/ui/primitives/Dialog';
 import { DraftNumberInput } from '@/ui/primitives/DraftNumberInput';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { BUTTON_SEGMENT } from '@/ui/primitives/buttonStyles';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { TEXT_AREA_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 import { useCodeDialogStore } from './codeDialogStore';
 
 const SAMPLE_EDGE = 256;
-const LOGO_MAX_SIDE = 256;
-const LOGO_FALLBACK_SIDES: readonly number[] = [LOGO_MAX_SIDE, 192, 160, 128, 96];
+const LOGO_FALLBACK_SIDES: readonly number[] = [256, 192, 160, 128, 96];
 
 type BarcodeKind = Exclude<VectorCodeKind, 'qr'>;
+type QrFieldsByType = Record<QrContentType, Record<string, string>>;
 
 const QR_TYPE_ITEMS: ReadonlyArray<{ value: QrContentType; label: string }> = [
   { value: 'url', label: 'Link' },
@@ -94,12 +95,6 @@ const EYE_ITEMS: ReadonlyArray<{ value: QrEyeStyle; label: string }> = [
   { value: 'circle', label: 'Circle' },
 ];
 
-const WIFI_SEC_ITEMS = [
-  { value: 'WPA', label: 'WPA' },
-  { value: 'WEP', label: 'WEP' },
-  { value: 'nopass', label: 'Open' },
-] as const;
-
 const DEFAULT_QR_SPEC: VectorCodeSpec = {
   kind: 'qr',
   qrType: 'url',
@@ -113,27 +108,58 @@ const DEFAULT_QR_SPEC: VectorCodeSpec = {
   quietZone: 4,
 };
 
-function defaultBoxFor(kind: VectorCodeKind, doc: Pick<Document, 'width' | 'height'>): CodeBox {
-  const short = Math.min(doc.width, doc.height);
-  if (kind === 'qr') {
-    const side = Math.max(120, Math.min(Math.round(short * 0.28), Math.round(short * 0.85)));
-    const pad = Math.round(short * 0.05);
-    return {
-      x: Math.max(0, doc.width - side - pad),
-      y: Math.max(0, doc.height - side - pad),
-      w: side,
-      h: side,
-    };
-  }
-  const w = Math.max(240, Math.min(Math.round(doc.width * 0.42), Math.round(doc.width * 0.88)));
-  const h = Math.max(108, Math.round(w * 0.42));
-  const pad = Math.round(short * 0.05);
+function emptyQrFields(): QrFieldsByType {
   return {
-    x: Math.max(0, doc.width - w - pad),
-    y: Math.max(0, doc.height - h - pad),
-    w,
-    h,
+    url: { url: 'https://example.com' },
+    text: {},
+    wifi: { security: 'WPA' },
+    contact: {},
+    email: {},
+    phone: {},
   };
+}
+
+function boxesOverlap(a: CodeBox, b: CodeBox, gap: number): boolean {
+  return a.x < b.x + b.w + gap && a.x + a.w + gap > b.x && a.y < b.y + b.h + gap && a.y + a.h + gap > b.y;
+}
+
+function existingCodeBoxes(doc: Document, excludeId?: string): CodeBox[] {
+  const boxes: CodeBox[] = [];
+  for (const layer of doc.layers) {
+    if (layer.id === excludeId || !layer.vector?.code || !layerHasVisibleAncestry(doc, layer)) continue;
+    const b = layerContentBounds(layer);
+    if (b.w > 0 && b.h > 0) boxes.push(b);
+  }
+  return boxes;
+}
+
+function defaultBoxFor(kind: VectorCodeKind, doc: Document, excludeId?: string): CodeBox {
+  const short = Math.min(doc.width, doc.height);
+  const pad = Math.round(short * 0.05);
+  let w: number;
+  let h: number;
+  if (kind === 'qr') {
+    w = Math.max(120, Math.min(Math.round(short * 0.28), Math.round(short * 0.85)));
+    h = w;
+  } else {
+    const maxW = doc.width <= 360 ? Math.round(doc.width * 0.92) : Math.round(doc.width * 0.88);
+    w = Math.max(Math.min(276, maxW), Math.min(Math.round(doc.width * 0.42), maxW));
+    h = Math.max(104, Math.min(Math.round(doc.height * 0.85), Math.round(w * 0.42)));
+  }
+  const rx = Math.max(0, doc.width - w - pad);
+  const by = Math.max(0, doc.height - h - pad);
+  const lx = Math.min(pad, rx);
+  const ty = Math.min(pad, by);
+  const candidates: CodeBox[] = [
+    { x: rx, y: by, w, h },
+    { x: lx, y: by, w, h },
+    { x: rx, y: ty, w, h },
+    { x: lx, y: ty, w, h },
+    { x: Math.max(0, Math.round((doc.width - w) / 2)), y: Math.max(0, Math.round((doc.height - h) / 2)), w, h },
+  ];
+  const taken = existingCodeBoxes(doc, excludeId);
+  const gap = Math.max(8, Math.round(short * 0.02));
+  return candidates.find((c) => !taken.some((t) => boxesOverlap(c, t, gap))) ?? candidates[0]!;
 }
 
 function sourceToDoc(layer: Layer | null, pt: Point): Point {
@@ -192,23 +218,16 @@ function displayedMetrics(layer: Layer | null, box: CodeBox): DisplayedMetrics {
   const bl = sourceToDoc(layer, { x: box.x, y: box.y + box.h });
   const xs = [tl.x, tr.x, br.x, bl.x];
   const ys = [tl.y, tr.y, br.y, bl.y];
-  const minX = Math.min(...xs);
-  const minY = Math.min(...ys);
-  const maxX = Math.max(...xs);
-  const maxY = Math.max(...ys);
+  const minX = Math.min(...xs), minY = Math.min(...ys);
   return {
     corners: [tl, tr, br, bl],
     displayW: Math.max(1, Math.hypot(tr.x - tl.x, tr.y - tl.y)),
     displayH: Math.max(1, Math.hypot(bl.x - tl.x, bl.y - tl.y)),
-    docBounds: { x: minX, y: minY, w: maxX - minX, h: maxY - minY },
+    docBounds: { x: minX, y: minY, w: Math.max(...xs) - minX, h: Math.max(...ys) - minY },
   };
 }
 
-/**
- * Decode an uploaded or brand-kit logo image and fit it within
- * `MAX_CODE_LOGO_DATA_URL_LEN` (trying lossless PNG, then alpha-preserving WebP,
- * then progressively smaller sizes / JPEG) so validation never rejects it.
- */
+/** Decode an uploaded or brand-kit logo image and compress until within `MAX_CODE_LOGO_DATA_URL_LEN`. */
 async function decodeLogoSource(blob: Blob): Promise<VectorCodeLogo | null> {
   const url = URL.createObjectURL(blob);
   try {
@@ -273,7 +292,7 @@ async function decodeLogoSource(blob: Blob): Promise<VectorCodeLogo | null> {
   }
 }
 
-/** Extract the background photo pixels behind `box` (through `editLayer`'s transform when editing) from the composite sample. */
+/** Extract background photo pixels behind `box` (through `editLayer`'s transform when editing) from the composite sample. */
 function cropPhotoPatch(
   sample: RgbaImage,
   doc: Pick<Document, 'width' | 'height'>,
@@ -303,7 +322,7 @@ function cropPhotoPatch(
   return { width: outW, height: outH, data };
 }
 
-/** Live draggable preview drawn straight on the photo workspace without mutating the document. */
+/** Live draggable preview drawn directly on the photo workspace without mutating the document. */
 function CodeOnPhoto({
   box,
   built,
@@ -329,19 +348,36 @@ function CodeOnPhoto({
   // Let the person drag the live preview straight across the photo through the clear sheet backdrop.
   useEffect(() => {
     let drag: { startX: number; startY: number; startDoc: Point; orig: CodeBox } | null = null;
-    const onDown = (event: PointerEvent) => {
-      if (event.button !== 0) return;
-      if (!isPhotoSheetBackdrop(event.target)) return;
-      const pt = photoPointAt(event.clientX, event.clientY);
-      if (!pt) return;
+    let cursorNode: HTMLElement | null = null;
+    const setCursor = (node: HTMLElement | null, value: string) => {
+      if (cursorNode && cursorNode !== node) cursorNode.style.cursor = '';
+      cursorNode = value ? node : null;
+      if (node) node.style.cursor = value;
+    };
+    const isOverCode = (clientX: number, clientY: number): Point | null => {
+      const pt = photoPointAt(clientX, clientY);
+      if (!pt) return null;
       const cur = boxRef.current;
       const localPt = docToSource(editLayerRef.current, pt);
-      if (localPt.x < cur.x || localPt.x > cur.x + cur.w || localPt.y < cur.y || localPt.y > cur.y + cur.h) return;
+      return localPt.x >= cur.x && localPt.x <= cur.x + cur.w && localPt.y >= cur.y && localPt.y <= cur.y + cur.h ? pt : null;
+    };
+    const onDown = (event: PointerEvent) => {
+      if (event.button !== 0 || !isPhotoSheetBackdrop(event.target)) return;
+      const pt = isOverCode(event.clientX, event.clientY);
+      if (!pt) return;
       event.preventDefault();
-      drag = { startX: event.clientX, startY: event.clientY, startDoc: pt, orig: cur };
+      drag = { startX: event.clientX, startY: event.clientY, startDoc: pt, orig: boxRef.current };
+      setCursor(event.target, 'grabbing');
     };
     const onMoveWin = (event: PointerEvent) => {
-      if (!drag) return;
+      if (!drag) {
+        if (isPhotoSheetBackdrop(event.target)) {
+          setCursor(event.target, isOverCode(event.clientX, event.clientY) ? 'grab' : '');
+        } else if (cursorNode) {
+          setCursor(cursorNode, '');
+        }
+        return;
+      }
       const zoom = Math.max(0.05, useEditorStore.getState().viewport.zoom);
       const curDoc: Point = {
         x: drag.startDoc.x + (event.clientX - drag.startX) / zoom,
@@ -356,12 +392,17 @@ function CodeOnPhoto({
         y: Math.round(drag.orig.y + (to.y - from.y)),
       });
     };
-    const onUp = () => { drag = null; };
+    const onUp = () => {
+      if (!drag) return;
+      drag = null;
+      if (cursorNode) setCursor(cursorNode, 'grab');
+    };
     window.addEventListener('pointerdown', onDown, true);
     window.addEventListener('pointermove', onMoveWin);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
     return () => {
+      if (cursorNode) cursorNode.style.cursor = '';
       window.removeEventListener('pointerdown', onDown, true);
       window.removeEventListener('pointermove', onMoveWin);
       window.removeEventListener('pointerup', onUp);
@@ -403,25 +444,29 @@ function CodeOnPhoto({
     />
   ) : null;
 
+  // Calm dual-contrast hairline frame with subtle corner ticks, matching CanvasEdgesOnPhoto.
+  const px = 1 / strokeScale;
+  const tick = Math.min(10 * px, Math.min(box.w, box.h) * 0.2);
+  const cornerD = !outlineCorners
+    ? [
+        `M ${box.x} ${box.y + tick} V ${box.y} H ${box.x + tick}`,
+        `M ${box.x + box.w - tick} ${box.y} H ${box.x + box.w} V ${box.y + tick}`,
+        `M ${box.x + box.w} ${box.y + box.h - tick} V ${box.y + box.h} H ${box.x + box.w - tick}`,
+        `M ${box.x + tick} ${box.y + box.h} H ${box.x} V ${box.y + box.h - tick}`,
+      ].join(' ')
+    : '';
   const outlineNode = outlineCorners ? (
-    <polygon
-      fill="transparent"
-      points={outlineCorners.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}
-      stroke="var(--door)"
-      strokeDasharray={`${(4 / Math.max(0.2, zoom)).toFixed(1)} ${(3 / Math.max(0.2, zoom)).toFixed(1)}`}
-      strokeWidth={1.25 / Math.max(0.2, zoom)}
-    />
+    <>
+      <polygon fill="transparent" points={outlineCorners.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')} stroke="rgba(0,0,0,0.45)" strokeWidth={2.2 / Math.max(0.2, zoom)} />
+      <polygon fill="transparent" points={outlineCorners.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')} stroke="rgba(255,255,255,0.9)" strokeWidth={1 / Math.max(0.2, zoom)} />
+    </>
   ) : (
-    <rect
-      fill="transparent"
-      height={box.h}
-      stroke="var(--door)"
-      strokeDasharray={`${(4 / strokeScale).toFixed(1)} ${(3 / strokeScale).toFixed(1)}`}
-      strokeWidth={1.25 / strokeScale}
-      width={box.w}
-      x={box.x}
-      y={box.y}
-    />
+    <>
+      <rect fill="transparent" height={box.h} stroke="rgba(0,0,0,0.42)" strokeWidth={2 * px} width={box.w} x={box.x} y={box.y} />
+      <rect fill="transparent" height={box.h} stroke="rgba(255,255,255,0.9)" strokeWidth={px} width={box.w} x={box.x} y={box.y} />
+      <path d={cornerD} fill="none" stroke="rgba(0,0,0,0.55)" strokeLinecap="square" strokeWidth={3.5 * px} />
+      <path d={cornerD} fill="none" stroke="#ffffff" strokeLinecap="square" strokeWidth={1.8 * px} />
+    </>
   );
 
   return createPortal(
@@ -452,6 +497,43 @@ function CodeOnPhoto({
   );
 }
 
+function CodeField({
+  className,
+  disabled,
+  inputClassName,
+  inputRef,
+  label,
+  onChange,
+  placeholder,
+  type = 'text',
+  value,
+}: {
+  className?: string;
+  disabled?: boolean;
+  inputClassName?: string;
+  inputRef?: Ref<HTMLInputElement>;
+  label: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  type?: 'text' | 'email' | 'tel';
+  value: string;
+}) {
+  return (
+    <label className={className ? `block space-y-1 ${className}` : 'block space-y-1'}>
+      <span className="text-[11px] text-secondary">{label}</span>
+      <input
+        className={inputClassName ? `${TEXT_FIELD_CLASS.dialog} ${inputClassName}` : TEXT_FIELD_CLASS.dialog}
+        disabled={disabled}
+        onChange={(e) => onChange(e.currentTarget.value)}
+        placeholder={placeholder}
+        ref={inputRef}
+        type={type}
+        value={value}
+      />
+    </label>
+  );
+}
+
 function SwatchDot({ color, label, active, onClick }: { color: string; label: string; active: boolean; onClick: () => void }) {
   return (
     <Tooltip content={label} side="bottom">
@@ -459,8 +541,8 @@ function SwatchDot({ color, label, active, onClick }: { color: string; label: st
         aria-label={label}
         aria-pressed={active}
         className={active
-          ? 'focus-ring h-5 w-5 rounded-full ring-2 ring-[var(--door)] ring-offset-1 ring-offset-elevated'
-          : 'focus-ring h-5 w-5 rounded-full ring-1 ring-inset ring-border hover:scale-110 transition-transform duration-150'}
+          ? 'focus-ring h-5 w-5 rounded-full ring-2 ring-primary ring-offset-1 ring-offset-elevated'
+          : 'focus-ring h-5 w-5 rounded-full ring-1 ring-inset ring-border transition-transform duration-150 hover:scale-110'}
         onClick={onClick}
         style={{ background: color }}
         type="button"
@@ -481,17 +563,14 @@ interface BarcodeDraft {
 }
 
 export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const formId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const firstInputRef = useRef<HTMLInputElement>(null);
   const previewLeaseRef = useRef<{ ownerToken: string; leaseToken: string } | null>(null);
   const submittingRef = useRef(false);
+  const userPlacedRef = useRef(false);
+  const qrFieldsRef = useRef<QrFieldsByType>(emptyQrFields());
   const qrDraftRef = useRef<QrDraft>({ spec: DEFAULT_QR_SPEC, box: null });
-  const barcodeDraftRef = useRef<BarcodeDraft>({
-    kind: 'ean13',
-    values: { ...DEFAULT_BARCODE_VALUES },
-    box: null,
-  });
+  const barcodeDraftRef = useRef<BarcodeDraft>({ kind: 'ean13', values: { ...DEFAULT_BARCODE_VALUES }, box: null });
 
   const actions = useCanvasActions();
   const document = useEditorStore((state) => state.document);
@@ -514,13 +593,15 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
   const [clampNotice, setClampNotice] = useState<string | null>(null);
   const [inlineError, setInlineError] = useState<string | null>(null);
 
-  // Initialize fields, source-space edit box, draft snapshots, photo colors, and brand kit colors on open.
+  // Initialize fields, source-space edit box, per-type draft maps, and photo/brand colors on open.
   useEffect(() => {
     if (!open || !document) return undefined;
     let live = true;
     submittingRef.current = false;
+    userPlacedRef.current = false;
     setClampNotice(null);
     setInlineError(null);
+    qrFieldsRef.current = emptyQrFields();
 
     const existing = editLayer?.vector?.code;
     if (existing && editLayer?.vector) {
@@ -530,17 +611,22 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
         ...(existing.logo ? { logo: { ...existing.logo } } : {}),
       };
       const recovered = sourceBoxFromCodeVector(editLayer.vector);
-      const fallback = defaultBoxFor(existing.kind, document);
+      const fallback = defaultBoxFor(existing.kind, document, editLayer.id);
       const initialBox: CodeBox = recovered && recovered.w > 16 && recovered.h > 16
         ? recovered
         : { x: fallback.x - editLayer.offset.x, y: fallback.y - editLayer.offset.y, w: fallback.w, h: fallback.h };
       setSpec(cloned);
       setBox(initialBox);
       if (cloned.kind === 'qr') {
+        const type = cloned.qrType ?? 'url';
+        qrFieldsRef.current[type] = { ...cloned.fields };
         qrDraftRef.current = { spec: cloned, box: initialBox };
         barcodeDraftRef.current = { kind: 'ean13', values: { ...DEFAULT_BARCODE_VALUES }, box: null };
       } else {
-        qrDraftRef.current = { spec: { ...DEFAULT_QR_SPEC, foreground: cloned.foreground, background: cloned.background, backgroundEnabled: cloned.backgroundEnabled }, box: null };
+        qrDraftRef.current = {
+          spec: { ...DEFAULT_QR_SPEC, foreground: cloned.foreground, background: cloned.background, backgroundEnabled: cloned.backgroundEnabled },
+          box: null,
+        };
         barcodeDraftRef.current = {
           kind: cloned.kind,
           values: { ...DEFAULT_BARCODE_VALUES, [cloned.kind]: cloned.fields.value ?? DEFAULT_BARCODE_VALUES[cloned.kind] },
@@ -575,7 +661,7 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
     } else {
       setPhotoColors([]);
     }
-    void loadBrandKitColors().then((colors) => { if (live) setBrandColors(colors.slice(0, 6)); });
+    void loadBrandKitColors().then((colors) => { if (live) setBrandColors(colors.slice(0, 5)); });
     void hasBrandKitLogo().then((has) => { if (live) setBrandHasLogo(has); });
 
     return () => { live = false; };
@@ -645,9 +731,7 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
           || metrics.docBounds.x + metrics.docBounds.w > document.width
           || metrics.docBounds.y + metrics.docBounds.h > document.height;
         const displayScale = metrics.displayW / Math.max(1, box.w);
-        const verifyBuilt: BuiltCodeResult = editLayer
-          ? { ...built, modulePx: built.modulePx * displayScale }
-          : built;
+        const verifyBuilt: BuiltCodeResult = editLayer ? { ...built, modulePx: built.modulePx * displayScale } : built;
         const verifyBox: CodeBox = editLayer
           ? { x: metrics.docBounds.x, y: metrics.docBounds.y, w: metrics.displayW, h: metrics.displayH }
           : box;
@@ -672,7 +756,20 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
 
   const setField = (key: string, value: string) => {
     setInlineError(null);
-    setSpec((cur) => ({ ...cur, fields: { ...cur.fields, [key]: value } }));
+    setSpec((cur) => {
+      const nextFields = { ...cur.fields, [key]: value };
+      if (cur.kind === 'qr') qrFieldsRef.current[cur.qrType ?? 'url'] = nextFields;
+      return { ...cur, fields: nextFields };
+    });
+  };
+
+  const switchQrType = (nextType: QrContentType) => {
+    setInlineError(null);
+    setSpec((cur) => {
+      if (cur.kind !== 'qr' || (cur.qrType ?? 'url') === nextType) return cur;
+      qrFieldsRef.current[cur.qrType ?? 'url'] = { ...cur.fields };
+      return { ...cur, qrType: nextType, fields: { ...qrFieldsRef.current[nextType] } };
+    });
   };
 
   const switchMode = (nextMode: 'qr' | 'barcode') => {
@@ -685,9 +782,10 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
         box,
       };
       const saved = qrDraftRef.current;
+      const qrType = saved.spec.qrType ?? 'url';
       setSpec({
         ...saved.spec,
-        fields: { ...saved.spec.fields },
+        fields: { ...qrFieldsRef.current[qrType] },
         ...(saved.spec.logo ? { logo: { ...saved.spec.logo } } : {}),
         foreground: spec.foreground,
         background: spec.background,
@@ -700,6 +798,7 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
         setBox({ x: box.x, y: box.y, w: side, h: side });
       }
     } else if (nextMode === 'barcode' && spec.kind === 'qr') {
+      qrFieldsRef.current[spec.qrType ?? 'url'] = { ...spec.fields };
       qrDraftRef.current = {
         spec: { ...spec, fields: { ...spec.fields }, ...(spec.logo ? { logo: { ...spec.logo } } : {}) },
         box,
@@ -714,12 +813,15 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
       });
       if (saved.box) {
         setBox(saved.box);
+      } else if (!editLayer && !userPlacedRef.current) {
+        setBox(defaultBoxFor(saved.kind, document));
       } else {
-        const def = defaultBoxFor(saved.kind, document);
+        const def = defaultBoxFor(saved.kind, document, editLayer?.id);
+        const pad = Math.round(Math.min(document.width, document.height) * 0.05);
         const cx = box.x + box.w / 2;
         const cy = box.y + box.h / 2;
-        const x = editLayer ? Math.round(cx - def.w / 2) : Math.max(0, Math.min(document.width - def.w, Math.round(cx - def.w / 2)));
-        const y = editLayer ? Math.round(cy - def.h / 2) : Math.max(0, Math.min(document.height - def.h, Math.round(cy - def.h / 2)));
+        const x = editLayer ? Math.round(cx - def.w / 2) : Math.max(pad, Math.min(document.width - def.w - pad, Math.round(cx - def.w / 2)));
+        const y = editLayer ? Math.round(cy - def.h / 2) : Math.max(pad, Math.min(document.height - def.h - pad, Math.round(cy - def.h / 2)));
         setBox({ x, y, w: def.w, h: def.h });
       }
     }
@@ -733,52 +835,37 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
       kind: nextKind,
       values: { ...barcodeDraftRef.current.values, [spec.kind]: spec.fields.value ?? '' },
     };
-    setSpec((cur) => ({
-      ...cur,
-      kind: nextKind,
-      fields: { value: barcodeDraftRef.current.values[nextKind] },
-    }));
+    setSpec((cur) => ({ ...cur, kind: nextKind, fields: { value: barcodeDraftRef.current.values[nextKind] } }));
   };
 
   const applyFix = (patch: ScanFixPatch) => {
     setInlineError(null);
     if (patch.spec) setSpec((cur) => ({ ...cur, ...patch.spec }));
-    if (patch.box && document) {
-      if (!editLayer) {
-        setBox((cur) => ({ ...cur, ...patch.box }));
-      } else {
-        setBox((cur) => {
-          let next = { ...cur };
-          if (patch.box!.w !== undefined || patch.box!.h !== undefined) {
-            const scaleW = patch.box!.w !== undefined ? patch.box!.w / Math.max(1, metrics.displayW) : 1;
-            const scaleH = patch.box!.h !== undefined ? patch.box!.h / Math.max(1, metrics.displayH) : scaleW;
-            const nextW = Math.max(16, cur.w * scaleW);
-            const nextH = spec.kind === 'qr' ? nextW : Math.max(16, cur.h * scaleH);
-            next = {
-              x: cur.x + (cur.w - nextW) / 2,
-              y: cur.y + (cur.h - nextH) / 2,
-              w: nextW,
-              h: nextH,
-            };
-          }
-          const nextMetrics = displayedMetrics(editLayer, next);
-          const db = nextMetrics.docBounds;
-          let shiftX = 0;
-          let shiftY = 0;
-          if (db.x < 0) shiftX = -db.x;
-          else if (db.x + db.w > document.width) shiftX = document.width - (db.x + db.w);
-          if (db.y < 0) shiftY = -db.y;
-          else if (db.y + db.h > document.height) shiftY = document.height - (db.y + db.h);
-          if (shiftX !== 0 || shiftY !== 0) {
-            const centerDoc = { x: db.x + db.w / 2, y: db.y + db.h / 2 };
-            const fromSrc = docToSource(editLayer, centerDoc);
-            const toSrc = docToSource(editLayer, { x: centerDoc.x + shiftX, y: centerDoc.y + shiftY });
-            next = { ...next, x: next.x + (toSrc.x - fromSrc.x), y: next.y + (toSrc.y - fromSrc.y) };
-          }
-          return next;
-        });
-      }
+    if (!patch.box || !document) return;
+    if (!editLayer) {
+      setBox((cur) => ({ ...cur, ...patch.box }));
+      return;
     }
+    setBox((cur) => {
+      let next = { ...cur };
+      if (patch.box!.w !== undefined || patch.box!.h !== undefined) {
+        const scaleW = patch.box!.w !== undefined ? patch.box!.w / Math.max(1, metrics.displayW) : 1;
+        const scaleH = patch.box!.h !== undefined ? patch.box!.h / Math.max(1, metrics.displayH) : scaleW;
+        const nextW = Math.max(16, cur.w * scaleW);
+        const nextH = spec.kind === 'qr' ? nextW : Math.max(16, cur.h * scaleH);
+        next = { x: cur.x + (cur.w - nextW) / 2, y: cur.y + (cur.h - nextH) / 2, w: nextW, h: nextH };
+      }
+      const db = displayedMetrics(editLayer, next).docBounds;
+      const shiftX = db.x < 0 ? -db.x : db.x + db.w > document.width ? document.width - (db.x + db.w) : 0;
+      const shiftY = db.y < 0 ? -db.y : db.y + db.h > document.height ? document.height - (db.y + db.h) : 0;
+      if (shiftX !== 0 || shiftY !== 0) {
+        const centerDoc = { x: db.x + db.w / 2, y: db.y + db.h / 2 };
+        const fromSrc = docToSource(editLayer, centerDoc);
+        const toSrc = docToSource(editLayer, { x: centerDoc.x + shiftX, y: centerDoc.y + shiftY });
+        next = { ...next, x: next.x + (toSrc.x - fromSrc.x), y: next.y + (toSrc.y - fromSrc.y) };
+      }
+      return next;
+    });
   };
 
   const handleLogoFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -787,11 +874,8 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
     if (!file) return;
     setInlineError(null);
     const logo = await decodeLogoSource(file);
-    if (logo) {
-      setSpec((cur) => ({ ...cur, logo, ecLevel: 'H' }));
-    } else {
-      setInlineError('Could not use that image as a logo. Try a smaller PNG, WebP or JPEG.');
-    }
+    if (logo) setSpec((cur) => ({ ...cur, logo, ecLevel: 'H' }));
+    else setInlineError('Could not use that image as a logo. Try a smaller PNG, WebP or JPEG.');
   };
 
   const handleBrandLogo = async () => {
@@ -804,21 +888,17 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
       const read = readBrandKits();
       if (read.status !== 'ok') return;
       const ref = read.kits.map((k) => k.logo ?? k.logoDark).find(Boolean);
-      if (!ref) return;
-      const bytes = await createBrandKitLogoStore().read(ref);
-      if (!bytes) return;
-      const logo = await decodeLogoSource(new Blob([bytes], { type: 'image/png' }));
-      if (logo) {
-        setSpec((cur) => ({ ...cur, logo, ecLevel: 'H' }));
-      } else {
-        setInlineError('Could not use the brand logo image.');
-      }
+      const bytes = ref ? await createBrandKitLogoStore().read(ref) : null;
+      const logo = bytes ? await decodeLogoSource(new Blob([bytes], { type: 'image/png' })) : null;
+      if (logo) setSpec((cur) => ({ ...cur, logo, ecLevel: 'H' }));
+      else setInlineError('Could not use the brand logo image.');
     } catch {
       setInlineError('Could not load the brand logo.');
     }
   };
 
   const handleSizeCommit = (nextDisplayW: number) => {
+    userPlacedRef.current = true;
     setClampNotice(null);
     setInlineError(null);
     if (!document) return;
@@ -837,12 +917,7 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
     setBox((cur) => {
       const nextW = Math.max(16, cur.w * factor);
       const nextH = spec.kind === 'qr' ? nextW : Math.max(16, cur.h * factor);
-      return {
-        x: cur.x + (cur.w - nextW) / 2,
-        y: cur.y + (cur.h - nextH) / 2,
-        w: nextW,
-        h: nextH,
-      };
+      return { x: cur.x + (cur.w - nextW) / 2, y: cur.y + (cur.h - nextH) / 2, w: nextW, h: nextH };
     });
   };
 
@@ -861,7 +936,6 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
         setInlineError('Could not save this code. Check the logo image or fields.');
         return;
       }
-
       if (editLayer) {
         const beforeDoc = state.document;
         state.updateVectorContent(editLayer.id, validated, spec.kind === 'qr' ? 'Edit QR code' : 'Edit barcode');
@@ -875,11 +949,7 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
           actions?.previewTransientDocument?.({ kind: 'clear', ownerToken: lease.ownerToken, leaseToken: lease.leaseToken });
         }
       } else {
-        const ok = state.addVectorLayer(
-          validated,
-          defaultCodeLayerName(spec),
-          spec.kind === 'qr' ? 'Add QR code' : 'Add barcode',
-        );
+        const ok = state.addVectorLayer(validated, defaultCodeLayerName(spec), spec.kind === 'qr' ? 'Add QR code' : 'Add barcode');
         if (!ok) {
           setInlineError('Could not add the code layer.');
           return;
@@ -897,9 +967,7 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
   const dpi = document?.dpi || 300;
   const mmW = Math.round((metrics.displayW / dpi) * 25.4);
   const mmH = Math.round((metrics.displayH / dpi) * 25.4);
-  const title = editLayer
-    ? (isQr ? 'Edit QR Code' : 'Edit Barcode')
-    : (isQr ? 'Add QR Code' : 'Add Barcode');
+  const title = editLayer ? (isQr ? 'Edit QR Code' : 'Edit Barcode') : (isQr ? 'Add QR Code' : 'Add Barcode');
   const submitLabel = editLayer ? 'Save Changes' : (isQr ? 'Add QR Code' : 'Add Barcode');
 
   const qrOverflow = isQr && !built && qrPayload.length > 0;
@@ -916,20 +984,37 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
             : (spec.fields.value ?? '').length > 80
               ? 'Too long for Code 128 (up to 80 characters).'
               : (spec.fields.value ?? '').length > 0
-                ? 'Use standard letters, digits or symbols (ASCII only).'
+                ? 'Use standard letters, digits or symbols.'
                 : 'Enter the text for the barcode.';
+
+  // Keep WEP selectable only when editing a saved WEP code; default new Wi-Fi cards to WPA or Open.
+  const wifiSecurity = spec.fields.security || 'WPA';
+  const wifiItems = wifiSecurity === 'WEP'
+    ? [{ value: 'WPA', label: 'WPA' }, { value: 'WEP', label: 'WEP' }, { value: 'nopass', label: 'Open' }]
+    : [{ value: 'WPA', label: 'WPA' }, { value: 'nopass', label: 'Open' }];
+
+  const inkPalette = useMemo(() => {
+    const seen = new Set<string>(['#000000']);
+    const list: Array<{ hex: string; label: string }> = [{ hex: '#000000', label: 'Black' }];
+    for (const hex of photoColors) {
+      const key = hex.toLowerCase();
+      if (!seen.has(key)) { seen.add(key); list.push({ hex, label: `Photo ${hex.toUpperCase()}` }); }
+    }
+    for (const { hex, kit } of brandColors) {
+      const key = hex.toLowerCase();
+      if (!seen.has(key)) { seen.add(key); list.push({ hex, label: `${kit} ${hex.toUpperCase()}` }); }
+    }
+    return list.slice(0, 7);
+  }, [brandColors, photoColors]);
 
   const footer = (
     <div className="flex w-full items-center justify-between gap-2">
-      <span className="min-w-0 truncate text-[11px] text-secondary">
-        {missingHint ?? (isQr && built?.qr ? `Version ${built.qr.version} · ${effectiveQrEcLevel(spec)} recovery` : `${mmW} × ${mmH} mm`)}
-      </span>
+      <span className="min-w-0 truncate text-[11px] text-secondary">{missingHint ?? ''}</span>
       <div className="flex shrink-0 items-center gap-2">
-        <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => onOpenChange(false)} type="button">
-          Cancel
-        </button>
+        <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => onOpenChange(false)} type="button">Cancel</button>
         <button
           className={DIALOG_SUBMIT_BUTTON_CLASS}
+          data-dialog-form-submit
           disabled={!built}
           onClick={() => void handleSubmit()}
           type="button"
@@ -943,7 +1028,7 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
   return (
     <>
       {open && document && built ? (
-        <CodeOnPhoto box={box} built={built} document={document} editLayer={editLayer} onMove={setBox} />
+        <CodeOnPhoto box={box} built={built} document={document} editLayer={editLayer} onMove={(next) => { userPlacedRef.current = true; setBox(next); }} />
       ) : null}
       <Dialog
         dismissable={false}
@@ -961,13 +1046,10 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
         title={title}
         tone="tool"
       >
-        <div className="space-y-3" id={formId}>
+        <div className="space-y-3">
           <div className="[&_.control-segment]:flex-1 [&_.control-segmented]:flex [&_.control-segmented]:w-full">
             <ToggleGroup
-              items={[
-                { value: 'qr', label: 'QR Code' },
-                { value: 'barcode', label: 'Barcode' },
-              ]}
+              items={[{ value: 'qr', label: 'QR Code' }, { value: 'barcode', label: 'Barcode' }]}
               label="Code kind"
               onValueChange={(value) => switchMode(value as 'qr' | 'barcode')}
               value={isQr ? 'qr' : 'barcode'}
@@ -976,17 +1058,16 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
 
           {isQr ? (
             <>
-              <div className="grid grid-cols-3 gap-1">
+              <div className="control-segmented grid w-full grid-cols-3 gap-0.5 rounded bg-control-fill p-0.5">
                 {QR_TYPE_ITEMS.map((item) => {
                   const active = qrType === item.value;
                   return (
                     <button
                       aria-pressed={active}
-                      className={active
-                        ? 'focus-ring h-7 rounded bg-active px-2 text-[12px] font-medium text-primary'
-                        : 'focus-ring h-7 rounded bg-control-fill px-2 text-[12px] text-secondary hover:bg-control-fill-hover hover:text-primary'}
+                      className={`${BUTTON_SEGMENT} w-full`}
+                      data-state={active ? 'on' : 'off'}
                       key={item.value}
-                      onClick={() => setSpec((cur) => ({ ...cur, qrType: item.value }))}
+                      onClick={() => switchQrType(item.value)}
                       type="button"
                     >
                       {item.label}
@@ -996,17 +1077,7 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
               </div>
 
               {qrType === 'url' ? (
-                <label className="block space-y-1">
-                  <span className="text-[11px] text-secondary">Link address</span>
-                  <input
-                    className={TEXT_FIELD_CLASS.dialog}
-                    onChange={(e) => setField('url', e.currentTarget.value)}
-                    placeholder="https://example.com"
-                    ref={firstInputRef}
-                    type="text"
-                    value={spec.fields.url ?? ''}
-                  />
-                </label>
+                <CodeField inputRef={firstInputRef} label="Link address" onChange={(v) => setField('url', v)} placeholder="https://example.com" value={spec.fields.url ?? ''} />
               ) : null}
 
               {qrType === 'text' ? (
@@ -1024,36 +1095,11 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
               {qrType === 'wifi' ? (
                 <div className="space-y-2">
                   <div className="grid grid-cols-2 gap-2">
-                    <label className="block space-y-1">
-                      <span className="text-[11px] text-secondary">Network name</span>
-                      <input
-                        className={TEXT_FIELD_CLASS.dialog}
-                        onChange={(e) => setField('ssid', e.currentTarget.value)}
-                        placeholder="Cafe Wi-Fi"
-                        ref={firstInputRef}
-                        type="text"
-                        value={spec.fields.ssid ?? ''}
-                      />
-                    </label>
-                    <label className="block space-y-1">
-                      <span className="text-[11px] text-secondary">Password</span>
-                      <input
-                        className={TEXT_FIELD_CLASS.dialog}
-                        disabled={(spec.fields.security ?? 'WPA') === 'nopass'}
-                        onChange={(e) => setField('password', e.currentTarget.value)}
-                        placeholder="Optional"
-                        type="text"
-                        value={spec.fields.password ?? ''}
-                      />
-                    </label>
+                    <CodeField inputRef={firstInputRef} label="Network name" onChange={(v) => setField('ssid', v)} placeholder="Cafe Wi-Fi" value={spec.fields.ssid ?? ''} />
+                    <CodeField disabled={wifiSecurity === 'nopass'} label="Password" onChange={(v) => setField('password', v)} placeholder="Optional" value={spec.fields.password ?? ''} />
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <ToggleGroup
-                      items={WIFI_SEC_ITEMS.map((item) => ({ ...item }))}
-                      label="Wi-Fi security"
-                      onValueChange={(v) => setField('security', v)}
-                      value={spec.fields.security || 'WPA'}
-                    />
+                    <ToggleGroup items={wifiItems} label="Wi-Fi security" onValueChange={(v) => setField('security', v)} value={wifiSecurity} />
                     <label className="flex items-center gap-1.5 text-[12px] text-secondary">
                       <input
                         checked={spec.fields.hidden === 'true'}
@@ -1069,114 +1115,29 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
 
               {qrType === 'contact' ? (
                 <div className="grid grid-cols-2 gap-2">
-                  <label className="col-span-2 block space-y-1">
-                    <span className="text-[11px] text-secondary">Full name</span>
-                    <input
-                      className={TEXT_FIELD_CLASS.dialog}
-                      onChange={(e) => setField('name', e.currentTarget.value)}
-                      placeholder="Alex Rivera"
-                      ref={firstInputRef}
-                      type="text"
-                      value={spec.fields.name ?? ''}
-                    />
-                  </label>
-                  <label className="block space-y-1">
-                    <span className="text-[11px] text-secondary">Phone</span>
-                    <input
-                      className={TEXT_FIELD_CLASS.dialog}
-                      onChange={(e) => setField('phone', e.currentTarget.value)}
-                      placeholder="+1 555 0100"
-                      type="text"
-                      value={spec.fields.phone ?? ''}
-                    />
-                  </label>
-                  <label className="block space-y-1">
-                    <span className="text-[11px] text-secondary">Email</span>
-                    <input
-                      className={TEXT_FIELD_CLASS.dialog}
-                      onChange={(e) => setField('email', e.currentTarget.value)}
-                      placeholder="hello@example.com"
-                      type="text"
-                      value={spec.fields.email ?? ''}
-                    />
-                  </label>
-                  <label className="block space-y-1">
-                    <span className="text-[11px] text-secondary">Company</span>
-                    <input
-                      className={TEXT_FIELD_CLASS.dialog}
-                      onChange={(e) => setField('org', e.currentTarget.value)}
-                      placeholder="Optional"
-                      type="text"
-                      value={spec.fields.org ?? ''}
-                    />
-                  </label>
-                  <label className="block space-y-1">
-                    <span className="text-[11px] text-secondary">Website</span>
-                    <input
-                      className={TEXT_FIELD_CLASS.dialog}
-                      onChange={(e) => setField('url', e.currentTarget.value)}
-                      placeholder="Optional"
-                      type="text"
-                      value={spec.fields.url ?? ''}
-                    />
-                  </label>
+                  <CodeField className="col-span-2" inputRef={firstInputRef} label="Full name" onChange={(v) => setField('name', v)} placeholder="Alex Rivera" value={spec.fields.name ?? ''} />
+                  <CodeField label="Phone" onChange={(v) => setField('phone', v)} placeholder="+1 555 0100" value={spec.fields.phone ?? ''} />
+                  <CodeField label="Email" onChange={(v) => setField('email', v)} placeholder="hello@example.com" value={spec.fields.email ?? ''} />
+                  <CodeField label="Company" onChange={(v) => setField('org', v)} placeholder="Optional" value={spec.fields.org ?? ''} />
+                  <CodeField label="Website" onChange={(v) => setField('url', v)} placeholder="Optional" value={spec.fields.url ?? ''} />
                 </div>
               ) : null}
 
               {qrType === 'email' ? (
                 <div className="space-y-2">
                   <div className="grid grid-cols-2 gap-2">
-                    <label className="block space-y-1">
-                      <span className="text-[11px] text-secondary">Email address</span>
-                      <input
-                        className={TEXT_FIELD_CLASS.dialog}
-                        onChange={(e) => setField('to', e.currentTarget.value)}
-                        placeholder="hello@example.com"
-                        ref={firstInputRef}
-                        type="email"
-                        value={spec.fields.to ?? ''}
-                      />
-                    </label>
-                    <label className="block space-y-1">
-                      <span className="text-[11px] text-secondary">Subject</span>
-                      <input
-                        className={TEXT_FIELD_CLASS.dialog}
-                        onChange={(e) => setField('subject', e.currentTarget.value)}
-                        placeholder="Optional"
-                        type="text"
-                        value={spec.fields.subject ?? ''}
-                      />
-                    </label>
+                    <CodeField inputRef={firstInputRef} label="Email address" onChange={(v) => setField('to', v)} placeholder="hello@example.com" type="email" value={spec.fields.to ?? ''} />
+                    <CodeField label="Subject" onChange={(v) => setField('subject', v)} placeholder="Optional" value={spec.fields.subject ?? ''} />
                   </div>
-                  <label className="block space-y-1">
-                    <span className="text-[11px] text-secondary">Message</span>
-                    <input
-                      className={TEXT_FIELD_CLASS.dialog}
-                      onChange={(e) => setField('body', e.currentTarget.value)}
-                      placeholder="Optional"
-                      type="text"
-                      value={spec.fields.body ?? ''}
-                    />
-                  </label>
+                  <CodeField label="Message" onChange={(v) => setField('body', v)} placeholder="Optional" value={spec.fields.body ?? ''} />
                 </div>
               ) : null}
 
               {qrType === 'phone' ? (
-                <label className="block space-y-1">
-                  <span className="text-[11px] text-secondary">Phone number</span>
-                  <input
-                    className={TEXT_FIELD_CLASS.dialog}
-                    onChange={(e) => setField('phone', e.currentTarget.value)}
-                    placeholder="+1 555 010 9900"
-                    ref={firstInputRef}
-                    type="tel"
-                    value={spec.fields.phone ?? ''}
-                  />
-                </label>
+                <CodeField inputRef={firstInputRef} label="Phone number" onChange={(v) => setField('phone', v)} placeholder="+1 555 010 9900" type="tel" value={spec.fields.phone ?? ''} />
               ) : null}
 
-              {/* Dots and corner eyes */}
-              <div className="grid grid-cols-[72px_1fr] items-center gap-y-2 gap-x-2">
+              <div className="grid grid-cols-[72px_1fr] items-center gap-x-2 gap-y-2">
                 <span className="text-[12px] text-secondary">Dots</span>
                 <ToggleGroup
                   items={DOT_ITEMS.map((i) => ({ ...i }))}
@@ -1230,9 +1191,6 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
                   ) : null}
                 </div>
               </div>
-              {spec.logo ? (
-                <p className="text-[11px] text-secondary">High error recovery is on automatically for the center logo.</p>
-              ) : null}
             </>
           ) : (
             <>
@@ -1245,30 +1203,23 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
                 />
               </div>
 
-              <label className="block space-y-1">
-                <span className="text-[11px] text-secondary">
-                  {spec.kind === 'ean13' ? 'EAN-13 digits' : spec.kind === 'upca' ? 'UPC-A digits' : 'Code 128 value'}
-                </span>
-                <input
-                  className={`${TEXT_FIELD_CLASS.dialog} font-mono tabular-nums`}
-                  onChange={(e) => setField('value', e.currentTarget.value)}
-                  placeholder={spec.kind === 'qr' ? '' : DEFAULT_BARCODE_VALUES[spec.kind]}
-                  ref={firstInputRef}
-                  type="text"
-                  value={spec.fields.value ?? ''}
-                />
-              </label>
+              <CodeField
+                inputClassName="font-mono tabular-nums"
+                inputRef={firstInputRef}
+                label={spec.kind === 'ean13' ? 'EAN-13 digits' : spec.kind === 'upca' ? 'UPC-A digits' : 'Code 128 value'}
+                onChange={(v) => setField('value', v)}
+                placeholder={spec.kind === 'qr' ? '' : DEFAULT_BARCODE_VALUES[spec.kind]}
+                value={spec.fields.value ?? ''}
+              />
 
-              {barcodeCheck ? (
-                <div className="flex items-center justify-between gap-2 text-[11px] text-secondary">
-                  <span className="font-mono tabular-nums">
-                    {barcodeCheck.kind === 'code128'
-                      ? `Check value: ${barcodeCheck.checkDigit}`
-                      : `Check digit: ${barcodeCheck.checkDigit} · ${barcodeCheck.displayText}`}
+              {barcodeCheck && barcodeCheck.kind !== 'code128' ? (
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className={barcodeCheck.checkDigitWarning ? 'text-[var(--door)]' : 'font-mono tabular-nums text-secondary'}>
+                    {barcodeCheck.checkDigitWarning ?? `Check digit ${barcodeCheck.checkDigit} · ${barcodeCheck.displayText}`}
                   </span>
                   {barcodeCheck.checkDigitWarning ? (
                     <button
-                      className="focus-ring shrink-0 rounded bg-control-fill px-2 py-0.5 text-[11px] text-primary hover:bg-control-fill-hover"
+                      className="focus-ring shrink-0 rounded bg-control-fill px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-control-fill-hover"
                       onClick={() => setField('value', barcodeCheck.displayText)}
                       type="button"
                     >
@@ -1277,77 +1228,55 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
                   ) : null}
                 </div>
               ) : null}
-              {barcodeCheck?.checkDigitWarning ? (
-                <p className="text-[11px] text-[var(--door)]">{barcodeCheck.checkDigitWarning}</p>
-              ) : null}
             </>
           )}
 
-          {/* Colors (ink, background/border, and quick swatches from photo and brand) */}
+          {/* Colors and size */}
           <div className="space-y-2 border-t border-border pt-2.5">
             <div className="grid grid-cols-[72px_1fr] items-center gap-2">
-              <span className="text-[12px] text-secondary">Colors</span>
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="inline-flex items-center gap-1.5 text-[12px] text-secondary">
-                  <ColorSwatch
-                    hideLabel
-                    label="Code ink color"
-                    onChange={(color) => setSpec((cur) => ({ ...cur, foreground: color }))}
-                    value={spec.foreground}
+              <span className="text-[12px] text-secondary">Ink</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <ColorSwatch
+                  hideLabel
+                  label="Code ink color"
+                  onChange={(color) => setSpec((cur) => ({ ...cur, foreground: color }))}
+                  value={spec.foreground}
+                />
+                <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-border" />
+                {inkPalette.map(({ hex, label }) => (
+                  <SwatchDot
+                    active={spec.foreground.toLowerCase() === hex.toLowerCase()}
+                    color={hex}
+                    key={hex}
+                    label={label}
+                    onClick={() => setSpec((cur) => ({ ...cur, foreground: hex }))}
                   />
-                  Ink
-                </span>
-                <span className="inline-flex items-center gap-1.5 text-[12px] text-secondary">
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-[72px_1fr] items-center gap-2">
+              <span className="text-[12px] text-secondary">Border</span>
+              <div className="flex h-7 items-center gap-2.5">
+                <label className="inline-flex items-center gap-1.5 text-[12px] text-primary">
+                  <input
+                    checked={spec.backgroundEnabled}
+                    className="accent-[var(--text-primary)]"
+                    onChange={(e) => setSpec((cur) => ({ ...cur, backgroundEnabled: e.currentTarget.checked }))}
+                    type="checkbox"
+                  />
+                  Clear border
+                </label>
+                {spec.backgroundEnabled ? (
                   <ColorSwatch
                     hideLabel
                     label="Border color"
                     onChange={(color) => setSpec((cur) => ({ ...cur, background: color, backgroundEnabled: true }))}
                     value={spec.background}
                   />
-                  <label className="inline-flex items-center gap-1">
-                    <input
-                      checked={spec.backgroundEnabled}
-                      className="accent-[var(--text-primary)]"
-                      onChange={(e) => setSpec((cur) => ({ ...cur, backgroundEnabled: e.currentTarget.checked }))}
-                      type="checkbox"
-                    />
-                    Border
-                  </label>
-                </span>
+                ) : null}
               </div>
             </div>
-
-            {photoColors.length > 0 || brandColors.length > 0 ? (
-              <div className="grid grid-cols-[72px_1fr] items-center gap-2">
-                <span className="text-[11px] text-secondary">Pick ink</span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <SwatchDot
-                    active={spec.foreground === '#000000'}
-                    color="#000000"
-                    label="Black"
-                    onClick={() => setSpec((cur) => ({ ...cur, foreground: '#000000' }))}
-                  />
-                  {photoColors.map((hex) => (
-                    <SwatchDot
-                      active={spec.foreground === hex}
-                      color={hex}
-                      key={`photo-${hex}`}
-                      label={`Photo ${hex.toUpperCase()}`}
-                      onClick={() => setSpec((cur) => ({ ...cur, foreground: hex }))}
-                    />
-                  ))}
-                  {brandColors.map(({ hex, kit }) => (
-                    <SwatchDot
-                      active={spec.foreground === hex}
-                      color={hex}
-                      key={`brand-${kit}-${hex}`}
-                      label={`${kit} ${hex.toUpperCase()}`}
-                      onClick={() => setSpec((cur) => ({ ...cur, foreground: hex }))}
-                    />
-                  ))}
-                </div>
-              </div>
-            ) : null}
 
             <div className="grid grid-cols-[72px_1fr] items-center gap-2">
               <span className="text-[12px] text-secondary">Width</span>
@@ -1369,7 +1298,7 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
                   />
                 </div>
                 <span className="numeric text-[11px] text-secondary tabular-nums">
-                  {mmW} × {mmH} mm at {Math.round(dpi)} DPI
+                  {mmW} × {mmH} mm at {Math.round(dpi)} ppi
                 </span>
               </div>
             </div>
@@ -1387,7 +1316,6 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
             </div>
           ) : null}
 
-          {/* Live scan verification readout */}
           {scanResult ? (
             <div
               className="rounded bg-inset p-2.5 text-[12px] ring-1 ring-inset ring-border"
@@ -1406,13 +1334,15 @@ export function CodeDialog({ open, onOpenChange }: { open: boolean; onOpenChange
                         <AlertCircle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--door)]" />
                         <span className="text-[12px] leading-4 text-primary">{issue.message}</span>
                       </div>
-                      <button
-                        className="focus-ring shrink-0 rounded bg-control-fill px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-control-fill-hover"
-                        onClick={() => applyFix(issue.patch)}
-                        type="button"
-                      >
-                        {issue.fixLabel}
-                      </button>
+                      {issue.fixLabel ? (
+                        <button
+                          className="focus-ring shrink-0 rounded bg-control-fill px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-control-fill-hover"
+                          onClick={() => applyFix(issue.patch)}
+                          type="button"
+                        >
+                          {issue.fixLabel}
+                        </button>
+                      ) : null}
                     </div>
                   ))}
                 </div>

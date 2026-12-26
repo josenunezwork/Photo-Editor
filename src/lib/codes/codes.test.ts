@@ -440,7 +440,7 @@ describe('Scanability self-check and vector metadata round-trip', () => {
     }
   });
 
-  it('scales scan-check render width for dense 24 MP barcodes, clamps unreadable fix inside bounds, and parses 3-digit hex', () => {
+  it('scales scan-check render width for dense 24 MP barcodes, fixes 300 px barcodes without dead-end loops, and parses 3-digit hex', () => {
     const denseSpec: VectorCodeSpec = {
       kind: 'code128',
       fields: { value: 'PROD-2026-WAREHOUSE-A04291' },
@@ -470,6 +470,53 @@ describe('Scanability self-check and vector metadata round-trip', () => {
     });
     expect(denseRes.ok).toBe(true);
     expect(denseRes.contrast).toBeCloseTo(21, 1);
+
+    // 300 px photo with EAN-13: 160 px is too small -> fix grows within 300 px and clears the warning.
+    const eanSpec: VectorCodeSpec = {
+      kind: 'ean13',
+      fields: { value: '400638133393' },
+      foreground: '#000000',
+      background: '#ffffff',
+      backgroundEnabled: true,
+    };
+    const tinyBox = { x: 70, y: 120, w: 160, h: 72 };
+    const tinyBuilt = buildCodeVectorContent(eanSpec, tinyBox)!;
+    const tinyImg = rasterizeBarcodeBars(tinyBuilt.barcode!.bars, tinyBuilt.barcode!.quietLeft, tinyBuilt.barcode!.quietRight, 2, 72);
+    const tinyRes = verifyRenderedCode({
+      spec: eanSpec,
+      built: tinyBuilt,
+      box: tinyBox,
+      documentSize: { width: 300, height: 300 },
+      dpi: 72,
+      codePixels: tinyImg,
+    });
+    const growIssue = tinyRes.issues.find((i) => i.kind === 'too-small');
+    expect(growIssue?.fixLabel).toBe('Make it larger');
+    const grownBox = { ...tinyBox, ...growIssue!.patch.box };
+    expect(grownBox.w).toBeLessThanOrEqual(300);
+    const grownBuilt = buildCodeVectorContent(eanSpec, grownBox)!;
+    const grownImg = rasterizeBarcodeBars(grownBuilt.barcode!.bars, grownBuilt.barcode!.quietLeft, grownBuilt.barcode!.quietRight, 3, Math.round(grownBox.h));
+    const grownRes = verifyRenderedCode({
+      spec: eanSpec,
+      built: grownBuilt,
+      box: grownBox,
+      documentSize: { width: 300, height: 300 },
+      dpi: 72,
+      codePixels: grownImg,
+    });
+    expect(grownRes.ok).toBe(true);
+
+    // Impossibly narrow 160 px photo at full width must not offer a dead-end "Make it larger" button.
+    const fullTinyBox = { x: 0, y: 40, w: 160, h: 72 };
+    const impossibleRes = verifyRenderedCode({
+      spec: eanSpec,
+      built: buildCodeVectorContent(eanSpec, fullTinyBox)!,
+      box: fullTinyBox,
+      documentSize: { width: 160, height: 160 },
+      dpi: 72,
+      codePixels: tinyImg,
+    });
+    expect(impossibleRes.issues.find((i) => i.kind === 'too-small')?.fixLabel).toBe('');
 
     // Unreadable fix on a bottom-right code must clamp inside documentSize rather than pushing past the edge.
     const blankPixels: RgbaImage = {
