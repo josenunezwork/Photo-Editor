@@ -27,7 +27,7 @@ export const HUB_FILE_ENTRY_COMMAND_TITLES: readonly string[] = ['New Project', 
 /** The open project page's own two actions, which open Edit on the Hub. Their rows print the change they act on. */
 export const HUB_EDIT_ENTRY_COMMAND_TITLES: readonly string[] = ['Undo Project Change', 'Redo Project Change'];
 const HUB_FILE_PALETTE_COMMAND_TITLES: readonly string[] = ['Try Sample', 'Try Sample: Editable Type', 'Try Sample: Live Stack', 'Try Sample: Handoff'];
-const HUB_EDIT_PALETTE_COMMAND_TITLES: readonly string[] = ['Paste Photo'];
+const HUB_EDIT_PALETTE_COMMAND_TITLES: readonly string[] = ['Paste Photo', 'Combine Group Photos'];
 export const HUB_VIEW_MENU_COMMAND_TITLES: readonly string[] = ['Use Essentials Workspace', 'Use Pro Workspace', 'Switch to Dark Theme', 'Switch to Light Theme', 'System', 'Light', 'Dark'];
 export const HUB_WINDOW_MENU_COMMAND_TITLES: readonly string[] = ['Project Hub', 'Open Documents', 'Next Photo', 'Previous Photo', 'Ask'];
 

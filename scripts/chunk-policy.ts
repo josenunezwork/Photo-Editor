@@ -342,6 +342,13 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/PhotoLayoutDialog.tsx',
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],
+  'menu-rare-combine-group': [
+    'src/lib/combineGroup/combineGroupProtocol.ts',
+    'src/lib/combineGroup/combineGroupWorkerClient.ts',
+    'src/ui/dialogs/CombineGroupPhotosDialog.tsx',
+    'src/ui/dialogs/combineGroupDocument.ts',
+    'src/ui/dialogs/combineGroupPhotosCopy.ts',
+  ],
   'menu-rare-another-size': [
     'src/lib/document/arrangeInSize.ts', 'src/lib/document/edgeBands.ts', 'src/lib/export/sizeExports.ts',
     'src/lib/document/groundRoom.ts', 'src/ui/canvas/another-size-lazy/SizeQuestionsDialog.tsx', 'src/ui/canvas/another-size-lazy/sizeQuestions.ts',
