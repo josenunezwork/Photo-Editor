@@ -18,7 +18,7 @@ export function playFocus(task: HandTask): HandAnswer {
     for (const p of moved.slice(1)) extendSmudgeStroke(smear, p, options);
     return { say: `Smeared along the path.${note}`, patch: smudgeStrokeDirtyRect(smear) ? changedPatch(photo, own, smear.pixels, true) : null, path: line, numbers };
   }
-  const kernel = convolveKernel(tool === 'blur' ? 'blur' : 'sharpen', amount * 100, photo.width, photo.height);
+  const kernel = convolveKernel(tool === 'blur' ? 'blur' : 'sharpen', amount * 100, stroke.longSide, stroke.longSide);
   const source = { x: 0, y: 0, width: photo.width, height: photo.height, data: new Uint8Array(photo.data.buffer, photo.data.byteOffset, photo.data.byteLength) };
   const pixels = convolveRegion(source, photo.width, photo.height, cover.data, cover.rect, kernel);
   return { say: `${tool === 'blur' ? 'Blurred' : 'Sharpened'} it.${note}`, patch: changedPatch(photo, cover.rect, pixels, true), path: line, numbers };

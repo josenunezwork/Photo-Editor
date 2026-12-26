@@ -39,6 +39,8 @@ export interface HandStroke {
   readonly corners: boolean;
   /** Photo pixels for each pixel of the picture this stroke's points were given in. */
   readonly scale: number;
+  /** The longer side of the whole photo: how far Blur and Sharpen reach goes by it, also where only a part of it is read. */
+  readonly longSide: number;
 }
 
 export interface HandPlan { readonly strokes: readonly HandStroke[] }
@@ -117,7 +119,7 @@ export function readHandPlan(value: unknown, photo: Size): { readonly plan: Hand
       soft: rawSoft * scale,
       amount: s.amount === undefined ? 1 : s.amount as number,
       color: color ? [parseInt(color[1]!, 16), parseInt(color[2]!, 16), parseInt(color[3]!, 16)] : [0, 0, 0],
-      even: s.even === true, from, taper: [taper[0] as number, taper[1] as number], corners: s.corners === true, scale,
+      even: s.even === true, from, taper: [taper[0] as number, taper[1] as number], corners: s.corners === true, scale, longSide: Math.max(photo.width, photo.height),
     });
   }
   return { plan: { strokes } };

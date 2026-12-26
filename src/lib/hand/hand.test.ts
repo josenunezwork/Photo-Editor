@@ -171,6 +171,12 @@ describe('what a program may ask', () => {
     expect(pixels.length).toBe(400 * 200 * 4);
   });
 
+  it('blurs the part of a large photo that is read as widely as the tool does on the whole of it', async () => {
+    const step = picture((x) => (x > 160 ? [200, 200, 200] : [60, 60, 60])), blur = [{ tool: 'blur', size: 80, soft: 0, path: [[100, 100], [220, 100]] }];
+    const changed = async (photo: { width: number; height: number }) => (await playHand(step, plan(blur, photo), ports)).works[0]!.patch!.data.filter((_, i) => i % 4 === 3).reduce((n, a) => n + Number(a > 0), 0);
+    expect(await changed({ width: 6000, height: 4000 })).toBeGreaterThan(2 * await changed({ width: W, height: H }));
+  });
+
   it('refuses area smudge and sizeless blur or sharpen, and never throws on border smudge', async () => {
     expect(readHandPlan({ strokes: [{ tool: 'smudge', area: true, path: [[10, 10], [50, 10], [50, 50]] }] }, { width: 100, height: 100 })).toHaveProperty('wrong');
     expect(readHandPlan({ strokes: [{ tool: 'blur', path: [[10, 50], [50, 50]] }] }, { width: 100, height: 100 })).toHaveProperty('wrong');
