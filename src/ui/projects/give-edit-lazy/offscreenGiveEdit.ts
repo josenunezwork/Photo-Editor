@@ -5,6 +5,7 @@ import { loadProjectDocumentSnapshotHeader, loadProjectDocumentSnapshotResource 
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { bumpRevision, remapImportedDocumentIds, type Document } from '@/model/Document';
 import { refuseCameraRaw } from '@/ui/canvas/hooks/documentOpenFailure';
+import { loadEveryLayer, recognizeLayeredFile } from '@/ui/canvas/hooks/layeredFile';
 import { capturePhotoAtSave, warmPhotoReads, type PhotoToSave } from '@/ui/canvas/hooks/photoAtSave';
 import { assertSnapshotResourcePixels, snapshotRgbaToMask } from '@/ui/canvas/snapshot/snapshotEncode';
 import { uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydration';
@@ -36,6 +37,8 @@ export async function createOffscreenPhotos(): Promise<OffscreenPhotos> {
   const load = async (ref: LibraryDocumentRef, file: File | null, own: (layerId: string) => void): Promise<Document> => {
     if (file) {
       await refuseCameraRaw(file);
+      const layered = await recognizeLayeredFile(file);
+      if (layered) return loadEveryLayer(layered, renderer, own);
       const { document: opened } = await decodeToDocument(file, renderer.resources, (id, image) => { own(id); renderer.uploadImageToLayer(id, image); }, {
         maxTextureSize, allowTextureLimitResize: false, preserveExistingResources: true,
         uploadDeepToLayer: colorBufferFloat ? (id, pixels) => { own(id); renderer.uploadDeepPixelsToLayer(id, pixels); } : undefined,

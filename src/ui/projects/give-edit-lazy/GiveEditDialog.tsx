@@ -13,7 +13,6 @@ import { closeGiveEdit, useGiveEditStore, type GiveEditRequest } from '@/state/g
 import { useLibraryStore } from '@/state/libraryStore';
 import { inProjectTurn, projectChangeUndone, recordedWrite } from '@/state/projectUndoStack';
 import { useCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { isLayeredFormat } from '@/ui/canvas/canvasFileRouting';
 import { ADJUSTMENT_PART_LABEL, boundReasonText } from '@/ui/dialogs/pasteAdjustmentsCopy';
 import { Adjustment } from '@/ui/icons/glyphs/correct';
 import { Checkbox, Dialog } from '@/ui/primitives';
@@ -35,16 +34,11 @@ function toggled<T>(set: ReadonlySet<T>, value: T): ReadonlySet<T> {
   return next;
 }
 
-/** Linked to a file with layers, as far as its record tells. The run looks into the file itself. */
-const linksToLayers = ({ layerCount, source }: LibraryDocumentRef): boolean => (source.kind === 'handle' || source.kind === 'folder')
-  && (layerCount > 1 || isLayeredFormat({ name: source.kind === 'handle' ? source.handle.name : source.path, type: '' }));
-
 /** Why a photo cannot get the edit now, or null. */
 function refusalOf(project: LibraryProject, ref: LibraryDocumentRef): string | null {
   if (ref.source.kind === 'placeholder') return COPY.placeholder;
   const { activeTabId, tabs } = useDocumentTabsStore.getState();
   const open = projectEditorSession(project.id, ref.id, tabs, activeTabId, useEditorStore.getState().document);
-  if (!open && linksToLayers(ref)) return COPY.layered;
   return projectSessionHasUnsavedEdit(ref, open) ? COPY.unsaved : null;
 }
 
@@ -54,7 +48,7 @@ function tellGiven(project: Pick<LibraryProject, 'id' | 'createdAt'>, { given, n
   const details = [...refused.map(({ reason, title }) => (title ? `${title}: ${reason}` : reason)), ...notes].map((message) => ({ message }));
   const policy = { ...shownEverywhere(operationNotificationPolicy(null, 'success'), NOTICE_KEY), ending: { kind: 'timed', delayMs: UNDO_MS }, replaceKey: NOTICE_KEY } as const;
   if (given.length === 0) {
-    if (refused.length > 0) showToast(COPY.givenNone, 'refused', undefined, details, policy);
+    if (refused.length > 0) showToast(COPY.given(0, refused), 'refused', undefined, details, policy);
     return;
   }
   rememberGivenEdit(edit);
@@ -67,7 +61,7 @@ function tellGiven(project: Pick<LibraryProject, 'id' | 'createdAt'>, { given, n
   } } };
   // Recorded after the run: a project's turn is too short to hold it.
   void recordedWrite(project.id, () => Promise.resolve(), () => change);
-  showToast(COPY.given(given.length, refused.length), 'success', { label: COPY.undo, run: () => {
+  showToast(COPY.given(given.length, refused), 'success', { label: COPY.undo, run: () => {
     void inProjectTurn(project.id, async () => {
       showToast(projectChangeUndone(change) ? COPY.alreadyUndone : await undoProjectGridChange(change), 'info');
     }).catch(() => showToast(COPY.undoFailed, 'error'));

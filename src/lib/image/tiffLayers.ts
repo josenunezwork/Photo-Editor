@@ -119,24 +119,63 @@ export function findTiffPhotoshopLayerBlock(bytes: Uint8Array): TiffPhotoshopLay
 }
 
 /**
- * Whether the first image directory names tag 37724, read through two small slices so a flat TIFF
- * is never loaded whole for this check. Never throws for file content.
+ * Where the first image directory says tag 37724 lies, read through two small slices so a flat TIFF
+ * is never loaded whole for this check. The place is the file's own word: nothing here checks it.
  */
+async function findImageSourceData(file: Blob): Promise<{ readonly offset: number; readonly length: number } | null> {
+  const head = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+  if (head.length < 8) return null;
+  const little = head[0] === 0x49 && head[1] === 0x49;
+  if (!little && !(head[0] === 0x4d && head[1] === 0x4d)) return null;
+  const headView = new DataView(head.buffer);
+  if (headView.getUint16(2, little) !== 42) return null;
+  const ifd = headView.getUint32(4, little);
+  if (ifd + 2 > file.size) return null;
+  const count = new DataView(await file.slice(ifd, ifd + 2).arrayBuffer()).getUint16(0, little);
+  if (count === 0 || count > MAX_IFD_ENTRIES || ifd + 2 + count * 12 > file.size) return null;
+  const entries = new DataView(await file.slice(ifd + 2, ifd + 2 + count * 12).arrayBuffer());
+  for (let at = 0; at < count * 12; at += 12) {
+    if (entries.getUint16(at, little) === TAG_IMAGE_SOURCE_DATA) {
+      return { offset: entries.getUint32(at + 8, little), length: entries.getUint32(at + 4, little) };
+    }
+  }
+  return null;
+}
+
+/** Whether the first image directory names tag 37724. Never throws for file content. */
 export async function tiffHasPhotoshopLayerTag(file: Blob): Promise<boolean> {
   try {
-    const head = new Uint8Array(await file.slice(0, 8).arrayBuffer());
-    if (head.length < 8) return false;
-    const little = head[0] === 0x49 && head[1] === 0x49;
-    if (!little && !(head[0] === 0x4d && head[1] === 0x4d)) return false;
-    const headView = new DataView(head.buffer);
-    if (headView.getUint16(2, little) !== 42) return false;
-    const ifd = headView.getUint32(4, little);
-    if (ifd + 2 > file.size) return false;
-    const count = new DataView(await file.slice(ifd, ifd + 2).arrayBuffer()).getUint16(0, little);
-    if (count === 0 || count > MAX_IFD_ENTRIES || ifd + 2 + count * 12 > file.size) return false;
-    const entries = new DataView(await file.slice(ifd + 2, ifd + 2 + count * 12).arrayBuffer());
-    for (let index = 0; index < count; index += 1) {
-      if (entries.getUint16(index * 12, little) === TAG_IMAGE_SOURCE_DATA) return true;
+    return await findImageSourceData(file) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** 8, 16 and 32 bits per channel. An Intel-order file spells them backwards. */
+const LAYER_BLOCK_KEYS: ReadonlySet<string> = new Set(['Layr', 'Lr16', 'Lr32', 'ryaL', '61rL', '23rL']);
+/** Photoshop writes fewer than ten; a damaged file could name millions of empty ones. */
+const MAX_BLOCKS_LOOKED_AT = 64;
+
+/**
+ * Whether a TIFF holds Photoshop layers, also ones {@link readTiffPhotoshopLayersFromFile} cannot use. Its first image
+ * is the finished picture, so a copy made from that alone loses them. Reads the head of each block, never a layer.
+ */
+export async function tiffHoldsPhotoshopLayers(file: Blob): Promise<boolean> {
+  try {
+    const source = await findImageSourceData(file);
+    if (!source) return false;
+    let at = source.offset + BLOCK_HEADER.length;
+    if (ascii(new Uint8Array(await file.slice(source.offset, at).arrayBuffer()), 0, BLOCK_HEADER.length) !== BLOCK_HEADER) return false;
+    for (let block = 0; block < MAX_BLOCKS_LOOKED_AT && at + 14 <= source.offset + source.length; block += 1) {
+      const head = new Uint8Array(await file.slice(at, at + 14).arrayBuffer());
+      const signature = ascii(head, 0, 4);
+      const little = signature === 'MIB8';
+      if (!little && signature !== '8BIM') return false;
+      const view = new DataView(head.buffer);
+      const length = view.getUint32(8, little);
+      // A layer block starts with its number of layers, negative when the picture's own transparency is among them.
+      if (length >= 2 && LAYER_BLOCK_KEYS.has(ascii(head, 4, 4)) && view.getInt16(12, little) !== 0) return true;
+      at += 12 + Math.ceil(length / 4) * 4;
     }
     return false;
   } catch {
