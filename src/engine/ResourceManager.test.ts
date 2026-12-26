@@ -1091,6 +1091,49 @@ describe('lossless local photo paging', () => {
     }
   });
 
+  it('writes nothing more once the layer is gone, and lets go of the strip still being read', async () => {
+    const { createTexture, gl } = fakeGlHarness();
+    const resources = new ResourceManager(gl, floatFormats(gl));
+    let stored = new Blob();
+    const reads: Array<{ end: () => void; fail: () => void }> = [];
+    const file = {
+      createWritable: async () => {
+        const written: Uint8Array<ArrayBuffer>[] = [];
+        return { write: async (data: Uint8Array) => { written.push(new Uint8Array(data)); }, close: async () => { stored = new Blob(written); } };
+      },
+      getFile: async () => ({
+        slice: (from: number, to: number) => ({
+          arrayBuffer: () => new Promise((resolve, reject) => {
+            reads.push({ end: () => { resolve(stored.slice(from, to).arrayBuffer()); }, fail: () => { reject(new DOMException('gone', 'NotFoundError')); } });
+          }),
+        }),
+      }),
+    };
+    const directory = { getFileHandle: async () => file, removeEntry: async () => {} };
+    vi.stubGlobal('window', { addEventListener: vi.fn() });
+    vi.stubGlobal('navigator', { storage: { getDirectory: async () => ({ getDirectoryHandle: async () => directory }) } });
+    try {
+      resources.createLayerTexture('photo', 3, 2);
+      resources.createMaskTexture('photo', 3, 2);
+      await resources.pageLayerResource('photo');
+      const writes = vi.mocked(gl.texSubImage2D).mock.calls.length;
+
+      const refused = expect(resources.hydrateLayerResource('photo')).rejects.toThrow('The photo changed');
+      await vi.waitFor(() => { expect(reads).toHaveLength(1); });
+      reads[0]!.end();
+      resources.dispose('photo');
+      // The mask's strip is being read by now. An unhandled rejection of it would fail this run.
+      await vi.waitFor(() => { expect(reads).toHaveLength(2); });
+      reads[1]!.fail();
+      await refused;
+      expect(vi.mocked(gl.texSubImage2D).mock.calls.length).toBe(writes);
+      expect(createTexture.mock.calls.length).toBe(vi.mocked(gl.deleteTexture).mock.calls.length);
+    } finally {
+      resources.disposeAll();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('releases each completed source before loading the next and preserves exact pixels and masks', async () => {
     await localStorage();
     const { gl } = fakeGlHarness();

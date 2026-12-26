@@ -227,9 +227,19 @@ function localFilePage(directory: FileSystemDirectoryHandle, file: FileSystemFil
     source, mask,
     restore: async (write, cardReady) => {
       const image = await file.getFile();
-      for (const strip of strips) {
-        const buffer = await image.slice(strip.offset, strip.offset + strip.byteLength).arrayBuffer();
-        if (buffer.byteLength !== strip.byteLength) throw new Error('The local photo page is incomplete.');
+      const read = (at: number) => {
+        const strip = strips[at];
+        const bytes = strip && image.slice(strip.offset, strip.offset + strip.byteLength).arrayBuffer();
+        // When the restore ends before this strip's turn, nobody asks for it: it is not written, and its failure is no news.
+        bytes?.catch(() => {});
+        return bytes;
+      };
+      // One strip ahead: the next one is read while the page waits for the card, so the wait costs no time of its own.
+      let coming = read(0);
+      for (const [at, strip] of strips.entries()) {
+        const buffer = await coming;
+        coming = read(at + 1);
+        if (buffer?.byteLength !== strip.byteLength) throw new Error('The local photo page is incomplete.');
         await cardReady?.();
         write(strip.kind, { ...strip, data: stripData(strip.storage, buffer) });
       }
