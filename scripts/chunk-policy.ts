@@ -382,6 +382,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/lib/fill/smoothFill.ts',
     'src/tools/paint/healScratch.ts',
     'src/tools/paint/healShade.ts',
+    'src/tools/paint/healStain.ts',
     'src/ui/canvas/pixelOps/healScratchRepair.ts',
   ],
   'menu-rare-print-on-bed': ['src/tools/printOnBed.ts'],
