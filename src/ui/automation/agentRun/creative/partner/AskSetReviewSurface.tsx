@@ -10,7 +10,6 @@ import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
 import type { ObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
 import type { SnapshotFidelity } from '@/lib/library/types';
 import { PROJECT_PHOTO_TAB_COPY } from '@/lib/library/projectPhotoTabCopy';
-import { LAYERS_LEFT_OUT_MESSAGE } from '@/lib/project/layersLeftOut';
 import { ASK_ARIA_KEYS, askKeyAction, askKeyEndsBefore, askKeyTitle } from '@/lib/shell/askKeys';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
@@ -256,7 +255,7 @@ function subjectReviewLabel(tile: AskSetTileView): string | null {
 /** A failed Keep or Undo leaves one of these notes; the row has no note line, so such a photo keeps the full tile. */
 const COMPACT_ROW_FAILURE_NOTES: ReadonlySet<string> = new Set([
   COPY.noteSaveFailed, COPY.noteUndoFailed, COPY.noteCapacityFull, COPY.notePointNotFixed, COPY.engineBatchUnavailable,
-  ASK_SET_COPY.changed, LAYERS_LEFT_OUT_MESSAGE, ...Object.values(PROJECT_PHOTO_TAB_COPY),
+  COPY.noteLayersLeftOut, ASK_SET_COPY.changed, ...Object.values(PROJECT_PHOTO_TAB_COPY),
 ]);
 /** Every refused Undo ("Not undone: …", including the project revert's link-changed note) starts with this. */
 const UNDO_REFUSED_PREFIX = 'Not undone:';

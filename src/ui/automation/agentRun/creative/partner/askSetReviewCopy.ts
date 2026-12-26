@@ -1,5 +1,6 @@
 import type { AskSetReviewCounts } from './askSetProgress';
 import type { AskSetCloseReason } from './scope/askSetScope';
+import { LAYERS_LEFT_OUT_MESSAGE } from '@/lib/project/layersLeftOut';
 import { arrowText, countNoun, countText, dimensionText } from '@/lib/shell/copyFormat';
 import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 import { ASK_DOCUMENT_COPY } from './host/askDocumentCopy';
@@ -209,6 +210,7 @@ export const ASK_SET_REVIEW_COPY = {
   notePointFixed: (note: string) => `${note} · cutout redone where you clicked`,
   notePointNotFixed: 'Couldn’t isolate the product. Try clicking inside it.',
   noteCapacityFull: 'Version limit reached — existing versions preserved',
+  noteLayersLeftOut: LAYERS_LEFT_OUT_MESSAGE,
   keepSmallerVersion: 'Keep Smaller Version',
   smallerVersionMeaning: (reason: string) => `${reason} Keep Smaller Version saves a copy that fits, as one picture: any layers in the file are merged. The full-size original stays available in Versions; Undo restores it.`,
   deviceSizeLimit: 'This photo is too large for this device. The original is unchanged.',

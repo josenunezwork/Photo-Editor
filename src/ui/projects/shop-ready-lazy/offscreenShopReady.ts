@@ -143,7 +143,7 @@ export function createOffscreenShopReady() {
         : await decodeToDocument(read.file, renderer.resources, (id, image) => renderer.uploadImageToLayer(id, image),
           { maxTextureSize, allowTextureLimitResize: false, preserveExistingResources: true });
       for (const { id } of opened.layers) owned.add(id);
-      rememberReducedBits(opened.id, warning);
+      rememberReducedBits(opened, warning);
       signal.throwIfAborted();
       return { document: { ...opened, selection: null, name: ref.title }, fileDigest, release };
     } catch (error) {

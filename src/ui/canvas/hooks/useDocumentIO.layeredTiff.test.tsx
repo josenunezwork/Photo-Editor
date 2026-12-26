@@ -263,7 +263,7 @@ it.each(ways)('%s keeps the layers of a linked file, or saves no copy of it', as
     await expect(read(file).then((document) => saveProjectEdit('project', linkedPhoto, document, {} as never)), what).rejects.toThrow(refusal);
   }
   // In 8 bits it looks the same, so it is saved, and its save says it.
-  expect(unseenLossNotes(await read(layeredFile(fixture('psd-rgb16.psd'), 'poster.psd')))).toEqual([PROJECT_LINKED_COPY.readIn8Bit(16)]);
+  expect(unseenLossNotes(await read(layeredFile(fixture('psd-rgb16.psd'), 'poster.psd')))).toEqual([PROJECT_LINKED_COPY.runSavedIn8Bit(16)]);
 });
 
 it('recorded steps leave out a photo whose file is broken, with the reason, and go on with the next', async () => {

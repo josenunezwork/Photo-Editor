@@ -1,4 +1,5 @@
 import { bitsBeforeReduction } from '@/lib/image/depthNoteOnce';
+import type { Document } from '@/model/Document';
 
 export const LAYERS_LEFT_OUT_MESSAGE = 'Some of its layers, masks, effects or colors can’t be read, so it was left as it is. To edit it without them, open it in a tab.';
 /** For a run, which has no dialog to choose Save Flattened in. */
@@ -40,7 +41,7 @@ export type ReadingLoss = 'part' | 'look' | 'editing';
 
 /** What a photo lost on reading that nobody can see. */
 export interface UnseenLoss {
-  /** Bits per channel in the file, when they were more than the 8 that were read. */
+  /** Bits per channel in the file, when they are more than the 8 a project keeps. */
   readonly bits: number | null;
   readonly editing: boolean;
 }
@@ -48,8 +49,11 @@ export interface UnseenLoss {
 /** By document, for photos opened by a run: its save has to say it, because nobody saw the photo open. */
 export const unseenLosses = new Map<string, UnseenLoss>();
 
+/** By `tileDocumentId` of the copy that recorded steps saved: the same in words, for the run's results while this page is open. */
+export const savedCopyNotes = new Map<string, string>();
+
 /** For a run that decodes a photo itself and shows its `warning` to nobody. */
-export function rememberReducedBits(documentId: string, warning: string | null): void {
-  const bits = bitsBeforeReduction(warning);
-  if (bits !== null) unseenLosses.set(documentId, { bits, editing: false });
+export function rememberReducedBits({ bitDepth, id }: Document, warning: string | null): void {
+  const bits = bitDepth === 16 ? bitDepth : bitsBeforeReduction(warning);
+  if (bits !== null) unseenLosses.set(id, { bits, editing: false });
 }

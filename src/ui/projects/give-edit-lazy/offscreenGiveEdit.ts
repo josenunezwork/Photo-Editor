@@ -44,7 +44,7 @@ export async function createOffscreenPhotos(): Promise<OffscreenPhotos> {
         maxTextureSize, allowTextureLimitResize: false, preserveExistingResources: true,
         uploadDeepToLayer: colorBufferFloat ? (id, pixels) => { own(id); renderer.uploadDeepPixelsToLayer(id, pixels); } : undefined,
       });
-      rememberReducedBits(opened.id, warning);
+      rememberReducedBits(opened, warning);
       return opened;
     }
     if (ref.source.kind !== 'snapshot') throw new Error('A linked photo needs its file.');

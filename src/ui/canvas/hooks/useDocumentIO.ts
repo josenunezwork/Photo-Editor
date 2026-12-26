@@ -598,7 +598,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const extraNotes = await openedNotes;
 
         const { document: nextDocument, warning, resized, fullResolutionReady } = decoded;
-        if (options.executionGateAlreadyOwned) rememberReducedBits(nextDocument.id, warning);
+        if (options.executionGateAlreadyOwned) rememberReducedBits(nextDocument, warning);
         let publicationFailed = false;
         if (fullResolutionReady) {
           const primaryLayer = nextDocument.layers[0];

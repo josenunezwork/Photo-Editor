@@ -1,6 +1,7 @@
 import { subscribeLocalProjectWrites } from '@/lib/library/libraryNotifications';
 import { matchesProjectPhotoHead, projectPhotoHead, type ProjectPhotoConflictOrigin, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { operationNotificationPolicy, shownEverywhere } from '@/lib/platform/notifications';
 import { unseenLosses } from '@/lib/project/layersLeftOut';
 import type { Document } from '@/model/Document';
 import { DocumentIdentityWeakMap } from '@/model/selectionMask8';
@@ -49,8 +50,8 @@ const toldOfLoss = new Set<string>();
 /** What a project's copy of this photo holds less than its own file, though both look the same. */
 export function unseenLossNotes({ bitDepth, id }: Document): string[] {
   const loss = unseenLosses.get(id), notes: string[] = [];
-  if (bitDepth === 16) notes.push(PROJECT_LINKED_COPY.savedIn8Bit);
-  else if (loss?.bits) notes.push(PROJECT_LINKED_COPY.readIn8Bit(loss.bits));
+  if (loss?.bits) notes.push(PROJECT_LINKED_COPY.runSavedIn8Bit(loss.bits));
+  else if (bitDepth === 16) notes.push(PROJECT_LINKED_COPY.savedIn8Bit);
   if (loss?.editing) notes.push(PROJECT_LINKED_COPY.savedLessEditable);
   return notes;
 }
@@ -60,7 +61,12 @@ export function tellOfUnseenLoss(document: Document, showToast: CanvasActions['s
   const notes = unseenLossNotes(document);
   if (notes.length === 0 || !showToast || toldOfLoss.has(document.id)) return;
   toldOfLoss.add(document.id);
-  for (const note of notes) showToast(note, 'info');
+  // The photo of a run closes at once, and a notice that belongs to it would go with it.
+  const policy = unseenLosses.has(document.id) && shownEverywhere(operationNotificationPolicy(null, 'info'), 'saved-by-run');
+  for (const note of notes) {
+    if (policy) showToast(note, 'info', undefined, undefined, policy);
+    else showToast(note, 'info');
+  }
 }
 
 const localHeads = new WeakMap<ProjectDocumentLink, { head: ProjectPhotoHead; versionIds: string[] }>();
