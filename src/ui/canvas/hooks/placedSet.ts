@@ -8,6 +8,8 @@ import type { RectShape } from '@/model/Selection';
 import type { Size } from '@/model/types';
 import { useEditorStore } from '@/state/editorStore';
 
+import { collagePhotoFocusFor } from './collagePhotoFocus';
+
 /** Several files placed together: one History step, first into the empty frames, the rest side by side, and those selected at the end. */
 export interface PlacedSet {
   /** The photo before the first of them; one Undo goes back to it. */
@@ -57,7 +59,7 @@ export function frameForPlacedImage(document: Document, image: Size, { into, int
 }) {
   if (into) return null;
   const covered = (frame: Layer | null | undefined, replaced: Layer | null = null) => (
-    frame ? { frame, replaced, scale: 1, ...coveringPlacement(image, photoFrameBox(frame)) } : null);
+    frame ? { frame, replaced, scale: 1, ...coveringPlacement(image, photoFrameBox(frame), collagePhotoFocusFor(photoFrameBox(frame))) } : null);
   const pointedAt = document.layers.find((frame) => frame.id === intoFrame && isPhotoFrame(frame));
   if (pointedAt) return covered(pointedAt, photoInFrame(document.layers, pointedAt));
   if (pasted && lastCopiedRegion()?.documentId === document.id) return covered(emptyPhotoFrames(document).find((frame) => frame.id === document.activeLayerId));

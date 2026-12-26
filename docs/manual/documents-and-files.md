@@ -55,8 +55,9 @@ after opening lists what was changed. Colors above 8 bits become 8 bits.
 **File ▸ New Canvas…** (⌘N) has sizes for posts, stories, banners, postcards, Letter and A4, or type your own. Choose what it is
 filled with; **Transparent** leaves it see-through.
 
-**File ▸ New from Photos…** puts two to four photos side by side in one picture. Choose a layout, drop the photos into its frames, and set the
-gap, the margin and round corners. The photos that are open are in it already, with their edits; click a small picture to leave one out.
+**File ▸ New Collage from Photos…** puts two to nine photos into one picture. Pick one of the layouts drawn with your photos and a shape
+(square, 4:5, 9:16, 3:2 or a paper size), drag one photo onto another to swap them, and set the gap, the margin, round corners and the ground
+color. Each photo stays its own layer in its own frame, so you can replace or move it later. The photos that are open are in it already, with their edits; click a small picture to leave one out.
 
 To play without a photo of your own, open the **Sample photo** on the start page. Pro has more under **File ▸ Samples**.
 

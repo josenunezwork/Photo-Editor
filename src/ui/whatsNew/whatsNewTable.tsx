@@ -69,7 +69,7 @@ const WHATS_NEW = [
     tryIt: async (app) => { await app.showPhoto(); await app.run('editor.help.keyboard-shortcuts'); },
   },
   {
-    id: 'new-from-photos', group: 'Layouts', title: 'New from Photos', short: 'layouts', day: '2026-12-24', picture: LayoutPicture,
+    id: 'new-from-photos', group: 'Layouts', title: 'New Collage from Photos', short: 'layouts', day: '2026-12-24', picture: LayoutPicture,
     sentence: 'Put two, three or four photos into one picture, or show a before and an after.',
     tryIt: (app) => app.run('editor.file.new-from-photos'),
   },

@@ -12,6 +12,7 @@ import type { OtherPhotoPorts } from '@/ui/canvas/photoVersionPictures';
 
 import type { DocumentIOActions } from './documentIoContracts';
 import { layersAtDocumentPoint } from './gestureGeometry';
+import { holdCollagePhotoFocus } from './collagePhotoFocus';
 import { framePlaced } from './placedSet';
 import { useWindowFileDrop } from './useWindowFileDrop';
 
@@ -23,7 +24,7 @@ interface PhotoFramePorts extends Pick<DocumentIOActions, 'handleCanvasDrop' | '
   readonly placeFilePicker: () => void;
 }
 
-/** The canvas's side of photo frames: what a drop, a double-click and the New from Photos dialog do with them. */
+/** The canvas's side of photo frames: what a drop, a double-click and the New Collage from Photos dialog do with them. */
 export function usePhotoFrames(ports: PhotoFramePorts) {
   const portsRef = useRef(ports);
   portsRef.current = ports;
@@ -79,7 +80,7 @@ export function usePhotoFrames(ports: PhotoFramePorts) {
   }, [documentPoint]);
 
   const photoLayouts = useMemo<PhotoLayoutActions>(() => ({
-    create: async ({ height, layout, photos, width }: NewPhotoLayoutRequest) => {
+    create: async ({ focus, height, layout, photos, width }: NewPhotoLayoutRequest) => {
       const before = useEditorStore.getState().document?.id;
       await portsRef.current.createNewDocument({ width, height, dpi: 72, fill: 'transparent' });
       const { document, applyPhotoLayout, setActiveTool } = useEditorStore.getState();
@@ -87,7 +88,14 @@ export function usePhotoFrames(ports: PhotoFramePorts) {
       if (!document || document.id === before || document.layers.length !== 1) return;
       if (!applyPhotoLayout(layout, document.layers[0]!.id)) return;
       setActiveTool('move');
-      if (photos.files.length + photos.missed.length > 0) await portsRef.current.placeFiles(photos.files, [...photos.missed]);
+      if (photos.files.length + photos.missed.length === 0) return;
+      // A photo left out moves the rest a frame along, so the places chosen hold only when every photo came.
+      const release = holdCollagePhotoFocus(photos.missed.length > 0 ? [] : layout.cells.flatMap((cell, index) => (focus?.[index] ? [[cell, focus[index]] as const] : [])));
+      try {
+        await portsRef.current.placeFiles(photos.files, [...photos.missed]);
+      } finally {
+        release();
+      }
     },
     readPhotos: async (photos) => (await import('@/ui/canvas/photoVersionPictures')).photosAsFiles(portsRef.current.otherPhotoPorts, photos),
     readPicture: async (layer, edge) => {

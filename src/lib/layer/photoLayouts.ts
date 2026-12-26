@@ -5,42 +5,81 @@ import type { Size } from '@/model/types';
 
 import { isLayoutPart, photoFrameBox, photoFrameRadius, photoFramesInOrder, photoInFrame } from './photoFrame';
 
-export type PhotoLayoutId = 'two' | 'three' | 'four' | 'feature' | 'before-after' | 'row';
+/** In memory only: a layout is read back from where its frames stand (`photoLayoutIn`), never from a saved id. */
+export type PhotoLayoutId = string;
 
-/** A box cut into parts, side by side along the canvas's long side or across it, each a share of the room. */
-interface Split { readonly along: 'long' | 'short'; readonly parts: readonly (readonly [share: number, inside: Split | null])[] }
+/** A box cut into parts, side by side (`across`) or one over another (`down`), each a share of the room. A layout means what its name says, whatever the canvas's shape. */
+interface Split { readonly along: 'across' | 'down'; readonly parts: readonly (readonly [share: number, inside: Split | null])[] }
 
 const evenly = (along: Split['along'], count: number): Split => ({ along, parts: Array.from({ length: count }, () => [1, null] as const) });
+const part = (count: number, along: Split['along']): Split | null => (count === 1 ? null : evenly(along, count));
+/** Bands across the canvas, each holding this many photos side by side. */
+const rows = (...counts: readonly number[]): Split => ({ along: 'down', parts: counts.map((count) => [1, part(count, 'across')] as const) });
+/** Columns, each holding this many photos one over the other. */
+const cols = (...counts: readonly number[]): Split => ({ along: 'across', parts: counts.map((count) => [1, part(count, 'down')] as const) });
+/** One large photo taking `share` of the room, and the rest beside it (`across`) or under it (`down`). */
+const large = (along: Split['along'], share: number, rest: Split): Split => ({ along, parts: [[share, null], [1, rest]] });
 
-interface PhotoLayout { readonly id: PhotoLayoutId; readonly name: string; readonly count: number; readonly split: (count: number) => Split }
+interface PhotoLayout { readonly id: PhotoLayoutId; readonly name: string; readonly count: number; readonly split: Split }
 
+const layout = (id: string, name: string, count: number, split: Split): PhotoLayout => ({ id, name, count, split });
+
+/** Four to five layouts for each number of photos, the plainest first: it is where that many photos start. */
 export const PHOTO_LAYOUTS: readonly PhotoLayout[] = [
-  { id: 'two', name: 'Two', count: 2, split: () => evenly('long', 2) },
-  { id: 'three', name: 'Three', count: 3, split: () => ({ along: 'long', parts: [[1, null], [1, evenly('short', 2)]] }) },
-  { id: 'four', name: 'Four', count: 4, split: () => ({ along: 'short', parts: [[1, evenly('long', 2)], [1, evenly('long', 2)]] }) },
-  { id: 'feature', name: 'One and three', count: 4, split: () => ({ along: 'long', parts: [[2, null], [1, evenly('short', 3)]] }) },
-  { id: 'before-after', name: 'Before / after', count: 2, split: () => evenly('long', 2) },
-  { id: 'row', name: 'Row', count: 3, split: (count) => evenly('long', count) },
+  layout('two', 'Side by side', 2, evenly('across', 2)),
+  layout('two-stack', 'One over one', 2, evenly('down', 2)),
+  layout('two-large', 'One large', 2, { along: 'across', parts: [[2, null], [1, null]] }),
+  layout('before-after', 'Before / after', 2, evenly('across', 2)),
+  layout('three', 'One and two', 3, cols(1, 2)),
+  layout('three-row', 'Row', 3, evenly('across', 3)),
+  layout('three-top', 'One over two', 3, rows(1, 2)),
+  layout('three-large', 'One large', 3, large('across', 2, evenly('down', 2))),
+  layout('four', 'Grid', 4, rows(2, 2)),
+  layout('feature', 'One and three', 4, large('across', 2, evenly('down', 3))),
+  layout('four-top', 'One over three', 4, large('down', 2, evenly('across', 3))),
+  layout('four-mosaic', 'Mosaic', 4, cols(1, 2, 1)),
+  layout('four-row', 'Row', 4, evenly('across', 4)),
+  layout('five', 'Rows', 5, rows(2, 3)),
+  layout('five-large', 'One and four', 5, large('across', 1, rows(2, 2))),
+  layout('five-top', 'One over four', 5, large('down', 2, evenly('across', 4))),
+  layout('five-mosaic', 'Mosaic', 5, cols(2, 1, 2)),
+  layout('six', 'Grid', 6, rows(3, 3)),
+  layout('six-tall', 'Tall grid', 6, rows(2, 2, 2)),
+  layout('six-large', 'One large', 6, large('down', 2, rows(2, 3))),
+  layout('six-mix', 'Rows', 6, rows(2, 4)),
+  layout('seven', 'Rows', 7, rows(3, 4)),
+  layout('seven-mix', 'Mosaic', 7, rows(2, 3, 2)),
+  layout('seven-large', 'One and six', 7, large('across', 2, rows(2, 2, 2))),
+  layout('seven-cols', 'Columns', 7, cols(2, 3, 2)),
+  layout('eight', 'Grid', 8, rows(4, 4)),
+  layout('eight-tall', 'Tall grid', 8, rows(2, 2, 2, 2)),
+  layout('eight-mix', 'Mosaic', 8, rows(3, 2, 3)),
+  layout('eight-large', 'One large', 8, large('down', 2, rows(3, 4))),
+  layout('nine', 'Grid', 9, rows(3, 3, 3)),
+  layout('nine-band', 'One across', 9, rows(4, 1, 4)),
+  layout('nine-large', 'One and eight', 9, large('across', 2, rows(2, 2, 2, 2))),
+  layout('nine-top', 'One over eight', 9, large('down', 1, rows(4, 4))),
 ];
-/** A row takes this many photos at most; past that each is a sliver. */
-const ROW_MOST = 6;
-/** A canvas this much taller than wide stacks what would stand side by side. */
-const TALL = 1.2;
+/** The fewest and the most photos a layout holds. */
+export const LAYOUT_LEAST = 2;
+export const LAYOUT_MOST = 9;
 
-export const photoLayout = (id: PhotoLayoutId): PhotoLayout => PHOTO_LAYOUTS.find((layout) => layout.id === id)!;
-export const layoutPhotoCount = (id: PhotoLayoutId, photos: number): number => (
-  id === 'row' ? Math.min(ROW_MOST, Math.max(photoLayout(id).count, photos)) : photoLayout(id).count);
+export const photoLayout = (id: PhotoLayoutId): PhotoLayout => PHOTO_LAYOUTS.find((entry) => entry.id === id) ?? PHOTO_LAYOUTS[0]!;
+export const layoutPhotoCount = (id: PhotoLayoutId): number => photoLayout(id).count;
+/** How many frames a layout for these many photos has: one or none ask for two, more than nine leave the rest out. */
+export const layoutFrameCount = (photos: number): number => Math.min(LAYOUT_MOST, Math.max(LAYOUT_LEAST, photos));
+/** The layouts that hold exactly this many photos. */
+export const layoutsForCount = (count: number): readonly PhotoLayout[] => PHOTO_LAYOUTS.filter((entry) => entry.count === count);
 /** The layout these many photos start in. */
-export const layoutForPhotos = (photos: number): PhotoLayoutId => (photos <= 2 ? 'two' : photos === 3 ? 'three' : photos === 4 ? 'four' : 'row');
+export const layoutForPhotos = (photos: number): PhotoLayoutId => layoutsForCount(layoutFrameCount(photos))[0]!.id;
 
 export interface PhotoLayoutSpacing { readonly gap: number; readonly margin: number }
 
 /** Every photo's box in whole pixels, in reading order: each gap is exactly the gap, and the boxes take up the rounding. */
-export function photoLayoutCells(id: PhotoLayoutId, count: number, canvas: Size, { gap, margin }: PhotoLayoutSpacing): RectShape[] {
-  const tall = canvas.h > canvas.w * TALL;
+export function photoLayoutCells(id: PhotoLayoutId, canvas: Size, { gap, margin }: PhotoLayoutSpacing): RectShape[] {
   const cut = (box: RectShape, split: Split | null): RectShape[] => {
     if (!split) return [box];
-    const across = (split.along === 'long') !== tall;
+    const across = split.along === 'across';
     const room = (across ? box.w : box.h) - gap * (split.parts.length - 1);
     const whole = split.parts.reduce((sum, [share]) => sum + share, 0);
     let before = 0;
@@ -53,7 +92,7 @@ export function photoLayoutCells(id: PhotoLayoutId, count: number, canvas: Size,
     });
   };
   const box = { x: margin, y: margin, w: Math.max(1, canvas.w - 2 * margin), h: Math.max(1, canvas.h - 2 * margin) };
-  return cut(box, photoLayout(id).split(count));
+  return cut(box, photoLayout(id).split);
 }
 
 /** The line between before and after, as wide as the gap. */
@@ -101,8 +140,8 @@ export function photoLayoutIn(document: Document): PhotoLayoutFound | null {
   const gaps = boxes.flatMap((a, index) => boxes.slice(index + 1).map((b) => gapBetween(a, b))).filter((gap) => gap !== null);
   const spacing = { gap: Math.max(0, Math.min(mostSpacing(canvas), ...gaps)), margin: Math.max(0, Math.min(...boxes.flatMap(({ x, y }) => [x, y]))) };
   const hasLine = document.layers.some((layer) => isLayoutPart(layer, 'line'));
-  const id = PHOTO_LAYOUTS.find((layout) => (layout.id === 'before-after') === hasLine && layoutPhotoCount(layout.id, frames.length) === frames.length
-    && photoLayoutCells(layout.id, frames.length, canvas, spacing).every((cell) => boxes.some((box) => sameBox(box, cell))))?.id ?? null;
+  const id = PHOTO_LAYOUTS.find((layout) => (layout.id === 'before-after') === hasLine && layout.count === frames.length
+    && photoLayoutCells(layout.id, canvas, spacing).every((cell) => boxes.some((box) => sameBox(box, cell))))?.id ?? null;
   return {
     id, ...(id ? spacing : startingSpacing('two', canvas)),
     radius: Math.round(photoFrameRadius(frames[0]!) ?? 0),
