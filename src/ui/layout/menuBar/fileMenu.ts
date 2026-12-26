@@ -168,11 +168,10 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
         onSelect: openExportDialog,
       },
       { commandId: 'editor.file.quick-export', label: 'Quick Export', sideEffect: 'external', shortcut: SHORTCUTS.quickExport, disabled: !hasDocument, onSelect: () => { void quickExportLast(); } },
+      { label: 'Quick Export PNG', sideEffect: 'external', disabled: !hasDocument, onSelect: () => { if (actions?.finishInlineText?.() !== false) void actions?.quickExportPng(); } },
       {
-        label: 'Export Layered & PNG',
+        label: 'Export Layered File',
         children: [
-          { label: 'Quick Export PNG', sideEffect: 'external', disabled: !hasDocument, onSelect: () => { if (actions?.finishInlineText?.() !== false) void actions?.quickExportPng(); } },
-          { label: '-' },
           { label: 'Export OpenRaster (.ora)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('openraster') },
           { label: 'Export OpenRaster — Flattened (.ora)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('flattened-openraster') },
           { label: 'Export Photoshop (.psd)…', sideEffect: 'external', opensDialog: true, disabled: !hasDocument, onSelect: () => openLayeredExport('photoshop') },

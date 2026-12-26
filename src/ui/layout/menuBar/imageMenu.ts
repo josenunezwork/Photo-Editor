@@ -41,6 +41,7 @@ export interface ImageMenuContext extends Pick<EditorState, 'flipDocument' | 'ro
   hasSelection: boolean;
   hasSizeNews: boolean;
   imageLookPaletteOnly: DropdownItem[];
+  openFilterLight: () => void;
   setCanvasDialogOpen: (open: boolean) => void;
   setCasDialogOpen: (open: boolean) => void;
   setRotateDialogOpen: (open: boolean) => void;
@@ -56,7 +57,7 @@ export interface ImageMenuContext extends Pick<EditorState, 'flipDocument' | 'ro
 export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
   const {
     actions, cropToSelection, flattenImage, flipDocument, hasDocument, hasSelection, hasSizeNews,
-    imageLookPaletteOnly, rotateDocument, setCanvasDialogOpen, setCasDialogOpen, setRotateDialogOpen,
+    imageLookPaletteOnly, openFilterLight, rotateDocument, setCanvasDialogOpen, setCasDialogOpen, setRotateDialogOpen,
     setScaleDialogOpen, setTrimDialogOpen,
   } = context;
 
@@ -89,6 +90,14 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
       { label: 'Reveal All', commandId: 'editor.image.reveal-all', humanOnly: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => actions?.revealAll?.() },
       { label: '-' },
       { label: 'Flatten Image', sideEffect: 'destructive', disabled: !hasDocument, onSelect: flattenImage },
+      { label: '-' },
+      {
+        label: 'Light and Color…',
+        menuOnly: true,
+        sideEffect: 'view',
+        managesFocusOnClose: true,
+        onSelect: openFilterLight,
+      },
     ],
     paletteOnly: imageLookPaletteOnly,
   };

@@ -77,6 +77,49 @@ const layerColorOptions: Array<{ value: LayerColorLabel; label: string }> = [
   { value: 'gray', label: 'Gray' },
 ];
 
+/** Layer-level code/handoff rows shared between Layer's palette-only registry and Edit ▸ Share Details. */
+export function layerShareDetailRows(context: {
+  copyActiveLayerHandoff: (format: LayerClipboardFormat) => void;
+  copyLayerStackSummary: () => void;
+  hasActiveLayer: boolean;
+  hasDocument: boolean;
+  menuOnly?: boolean;
+  noDocumentReason: string;
+}): DropdownItem[] {
+  const { copyActiveLayerHandoff, copyLayerStackSummary, hasActiveLayer, hasDocument, menuOnly, noDocumentReason } = context;
+  const tag = menuOnly ? { menuOnly: true as const } : {};
+  return [
+    { ...tag, commandId: 'editor.layer.copy-layer-stack-summary', label: 'Copy Layer Stack Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: copyLayerStackSummary },
+    {
+      ...tag,
+      commandId: 'editor.layer.copy-layer-position-css',
+      label: 'Copy Layer Position CSS',
+      sideEffect: 'external',
+      disabled: !hasActiveLayer,
+      disabledReason: !hasDocument ? noDocumentReason : 'Select a layer before copying layer CSS',
+      onSelect: () => copyActiveLayerHandoff('css'),
+    },
+    {
+      ...tag,
+      commandId: 'editor.layer.copy-layer-position-html',
+      label: 'Copy Layer Position HTML',
+      sideEffect: 'external',
+      disabled: !hasActiveLayer,
+      disabledReason: !hasDocument ? noDocumentReason : 'Select a layer before copying layer HTML',
+      onSelect: () => copyActiveLayerHandoff('html'),
+    },
+    {
+      ...tag,
+      commandId: 'editor.layer.copy-layer-position-html-and-css',
+      label: 'Copy Layer Position HTML and CSS',
+      sideEffect: 'external',
+      disabled: !hasActiveLayer,
+      disabledReason: !hasDocument ? noDocumentReason : 'Select a layer before copying layer HTML and CSS',
+      onSelect: () => copyActiveLayerHandoff('html-css'),
+    },
+  ];
+}
+
 export interface LayerMenuContext extends Pick<EditorState,
   'addAdjustmentLayer' | 'alignLayer' | 'centerLayer' | 'centerTextLayer' | 'convertToSmartObject'
   | 'cropLayerToBounds' | 'fillLayerToBounds' | 'fitLayerToBounds' | 'fitTextLayerToBounds'
@@ -458,8 +501,14 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
     { label: 'Fit Text to Selection', sideEffect: 'reversible-edit', disabled: !canFitTextToSelection, ...heldRow, onSelect: () => editActiveLayer((layerId) => fitTextLayerToBounds(layerId, 'selection')) },
     { label: 'Fit Text to Canvas Width', sideEffect: 'reversible-edit', disabled: !canFitText, ...heldRow, onSelect: () => editActiveLayer((layerId) => fitTextLayerToWidth(layerId)) },
     { label: 'Fit Text to Selection Width', sideEffect: 'reversible-edit', disabled: !canFitTextToSelection, ...heldRow, onSelect: () => editActiveLayer((layerId) => fitTextLayerToWidth(layerId, 'selection')) },
-    { label: 'Rasterize Text Layer', sideEffect: 'destructive', disabled: !canRasterizeText, ...heldRow, onSelect: () => editActiveLayer((layerId) => rasterizeTextLayer(layerId)) },
   ];
+  const rasterizeTextItem: DropdownItem = {
+    label: 'Rasterize Text Layer',
+    sideEffect: 'destructive',
+    disabled: !canRasterizeText,
+    ...heldRow,
+    onSelect: () => editActiveLayer((layerId) => rasterizeTextLayer(layerId)),
+  };
 
   const textSelectionRows: DropdownItem[] = [
     { label: 'Text to Selection', disabled: !canTextToSelection, onSelect: () => editActiveLayer((layerId) => textLayerToSelection(layerId)) },
@@ -542,30 +591,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
     },
   ];
 
-  const layerCodeRows: DropdownItem[] = [
-    { label: 'Copy Layer Stack Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: copyLayerStackSummary },
-    {
-      label: 'Copy Layer Position CSS',
-      sideEffect: 'external',
-      disabled: !hasActiveLayer,
-      disabledReason: !hasDocument ? noDocumentReason : 'Select a layer before copying layer CSS',
-      onSelect: () => copyActiveLayerHandoff('css'),
-    },
-    {
-      label: 'Copy Layer Position HTML',
-      sideEffect: 'external',
-      disabled: !hasActiveLayer,
-      disabledReason: !hasDocument ? noDocumentReason : 'Select a layer before copying layer HTML',
-      onSelect: () => copyActiveLayerHandoff('html'),
-    },
-    {
-      label: 'Copy Layer Position HTML and CSS',
-      sideEffect: 'external',
-      disabled: !hasActiveLayer,
-      disabledReason: !hasDocument ? noDocumentReason : 'Select a layer before copying layer HTML and CSS',
-      onSelect: () => copyActiveLayerHandoff('html-css'),
-    },
-  ];
+  const layerCodeRows = layerShareDetailRows({ copyActiveLayerHandoff, copyLayerStackSummary, hasActiveLayer, hasDocument, noDocumentReason });
 
   const textCodeRows: DropdownItem[] = [
     { label: 'Copy Text Content', sideEffect: 'external', disabled: !canCopyText, onSelect: () => copyActiveTextLayer('text') },
@@ -656,16 +682,26 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
     ? (activeGroup?.blendMode === 'pass-through' ? [groupPassThroughItem] : [groupNormalItem])
     : [groupPassThroughItem, groupNormalItem];
 
-  const shownSmartObjectRows: DropdownItem[] = [
+  const showConvertToSmartObjectInGroups = !multiSelected && !activeLayer?.smartObject
+    && !isTextLayer && !isVectorLayer && !isAdjustmentLayer && !isGroupLayer;
+  const smartObjectsAndTextRows: DropdownItem[] = [
     ...(editingSmartObjectContents ? [commitContentsItem] : []),
-    ...(activeLayer?.smartObject ? [editContentsItem, rasterizeSmartObjectItem]
-      : !isTextLayer && !isVectorLayer && !isAdjustmentLayer ? [convertToSmartObjectItem] : []),
+    ...(activeLayer?.smartObject ? [editContentsItem, rasterizeSmartObjectItem] : []),
+    ...(isTextLayer ? [
+      ...(editingSmartObjectContents ? [{ label: '-' }] : []),
+      rasterizeTextItem,
+      { label: '-', groupLabel: 'Copy Text' },
+      ...textCodeRows,
+    ] : []),
+    ...(isVectorLayer ? [
+      ...(editingSmartObjectContents ? [{ label: '-' }] : []),
+      ...vectorRows,
+    ] : []),
   ];
   const hiddenSmartObjectRows: DropdownItem[] = [
     ...(editingSmartObjectContents ? [] : [commitContentsItem]),
-    ...(activeLayer?.smartObject ? [convertToSmartObjectItem]
-      : !isTextLayer && !isVectorLayer && !isAdjustmentLayer ? [editContentsItem, rasterizeSmartObjectItem]
-        : [convertToSmartObjectItem, editContentsItem, rasterizeSmartObjectItem]),
+    ...(showConvertToSmartObjectInGroups ? [] : [convertToSmartObjectItem]),
+    ...(activeLayer?.smartObject ? [] : [editContentsItem, rasterizeSmartObjectItem]),
   ];
 
   const adjustmentScopeRows: DropdownItem[] = isAdjustmentLayer && activeLayer ? [
@@ -833,12 +869,17 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
             ...(isGroupLayer && ungroupLockedReason ? { disabledReason: ungroupLockedReason } : {}), onSelect: () => activeLayer && ungroupOrAsk(activeLayer.id) },
           ...(hasAnyGroup ? groupCollapseRows : []),
           ...shownGroupBlendRows,
+          ...(showConvertToSmartObjectInGroups ? [convertToSmartObjectItem] : []),
           { label: '-' },
           ...extraMergeRows,
         ],
       },
+      ...(smartObjectsAndTextRows.length > 0 ? [{
+        label: 'Smart Objects & Text',
+        children: smartObjectsAndTextRows,
+      }] : []),
       {
-        label: 'Options & Labels',
+        label: 'Visibility & Label',
         children: [
           { commandId: 'editor.layer.toggle-only-this-layer', label: 'Show Only This Layer', sideEffect: 'reversible-edit', disabled: !hasActiveLayer, onSelect: () => activeLayer && isolateLayerVisibility(activeLayer.id) },
           { commandId: 'editor.layer.toggle-all-layers', label: 'Show All Layers', sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: showAllLayers },
@@ -846,20 +887,6 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
           ...(adjustmentScopeRows.length > 0 ? [{ label: '-', groupLabel: 'Adjustment Scope' }, ...adjustmentScopeRows] : []),
           { label: '-', groupLabel: 'Label' },
           ...layerColorOptions.map((option) => layerColorItem(option.value, option.label)),
-          ...(isTextLayer
-            ? [
-                ...(shownSmartObjectRows.length > 0 ? [{ label: '-', groupLabel: 'Smart Object' }, ...shownSmartObjectRows] : []),
-                { label: '-', groupLabel: 'Copy Text' }, ...textCodeRows,
-              ]
-            : isVectorLayer
-              ? [
-                  { label: '-', groupLabel: 'Vector & Code' }, ...shownSmartObjectRows, ...vectorRows, ...layerCodeRows,
-                ]
-              : [
-                  { label: '-', groupLabel: shownSmartObjectRows.length > 0 ? 'Smart Object & Code' : 'Copy Code' },
-                  ...shownSmartObjectRows,
-                  ...layerCodeRows,
-                ]),
         ],
       },
     ],
@@ -869,9 +896,10 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
       ...hiddenMaskRows,
       ...hiddenSelectionRows,
       ...hiddenSmartObjectRows,
-      ...(isTextLayer ? [...pixelFitRows, ...vectorRows, ...layerCodeRows]
-        : isVectorLayer ? [...textTransformRows, ...textCodeRows]
-          : [...textTransformRows, ...vectorRows, ...textCodeRows]),
+      ...layerCodeRows,
+      ...(isTextLayer ? [...pixelFitRows, ...vectorRows]
+        : isVectorLayer ? [...textTransformRows, rasterizeTextItem, ...textCodeRows]
+          : [...textTransformRows, rasterizeTextItem, ...vectorRows, ...textCodeRows]),
       ...(hasSelection ? [...selectionAnchorRows, ...canvasAnchorRows] : [...selectionAlignCoreRows, ...selectionAnchorRows]),
       ...(multiSelected ? [groupSingleItem] : [...selectedLayersRows, groupSelectedItem]),
       ...(hasAnyGroup ? [] : groupCollapseRows),

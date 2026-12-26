@@ -10,7 +10,7 @@ export const PLAIN_MENU_LABEL_WORDS: Readonly<Record<string, string>> = {
   // Start's own name for the same action; the dialog, tab strip and shortcut list say it too.
   'New…': 'New Canvas…',
   'New Collage from Photos…': 'Photo Collage…',
-  'Join into a Panorama…': 'Join Panorama…',
+  'Join into a Panorama…': 'Panorama…',
   'Export Moving Picture…': 'Moving Picture…',
   'Make Marketplace-Ready Images…': 'Marketplace Images…',
   'Export OpenRaster (.ora)…': 'OpenRaster (.ora)…',
@@ -21,21 +21,19 @@ export const PLAIN_MENU_LABEL_WORDS: Readonly<Record<string, string>> = {
   [DENOISE_FILTER_COPY.title + '…']: 'Denoise…',
   'Retinex (MSRCR)…': 'Even Out Light…',
   'Edge-Preserving Smooth (Anisotropic)…': 'Smooth, Keep Edges…',
-  'Total Variation Denoise…': 'Smooth Noise…',
+  'Total Variation Denoise…': 'Smooth Out Noise…',
   'Ink Sketch (XDoG)…': 'Ink Sketch…',
-  'Stipple (Weighted Voronoi)…': 'Dots by Pen…',
+  'Stipple (Weighted Voronoi)…': 'Pen Dots…',
   'Painterly (Anisotropic Kuwahara)…': 'Brush Painting…',
   'CMYK Halftone…': 'Color Halftone…',
   'Crosshatch Sketch…': 'Crosshatch…',
-  'Canny Edges…': 'Sharp Outlines…',
-  'Match Color to Layer Below': 'Match Layer Below',
+  'Canny Edges…': 'Thin Outlines…',
   'Scanlines (CRT)': 'CRT Scanlines',
   'Color Temperature': 'White Balance',
   'Copy Editor Handoff Pack': 'Copy Full Editor Report',
   'Copy Automation Recipe Pack': 'Copy Recipes',
   'Copy LLM Automation Prompt': 'Copy AI Prompt',
   'Download Automation Recipe Pack': 'Download Recipes',
-  'Transform Again on a Copy': 'Transform Copy Again',
   'Copy Saved Palette CSS Tokens': 'Copy Palette CSS',
   'Sort Saved Palette by Hue': 'Sort Palette by Hue',
   'Copy Recent Colors CSS Tokens': 'Copy Recent CSS',
@@ -61,7 +59,7 @@ export const PLAIN_MENU_LABEL_WORDS: Readonly<Record<string, string>> = {
   'Median Filter…': 'Median…',
   'Quantize Colors…': 'Fewer Colors…',
   'Dither (Floyd–Steinberg)…': 'Dither Colors…',
-  'Superpixel Mosaic…': 'Tile Mosaic…',
+  'Superpixel Mosaic…': 'Cell Mosaic…',
   // Keeps the "Try Sample:" prefix, which Essentials reads to move the sample rows to the palette.
   'Try Sample: Handoff': 'Try Sample: Text as Code',
   // The bar button reads "Search Commands"; the checked row is a noun like the rest of the checked rows.
@@ -91,7 +89,7 @@ export const PLAIN_MENU_LABEL_WORDS: Readonly<Record<string, string>> = {
 
 /**
  * Plain words that only read right inside their submenu ("Red" under Layer ▸ Labels, "OpenRaster (.ora)" under
- * Export Layered & PNG). A flat search list keeps the registered title for these.
+ * Export Layered File). A flat search list keeps the registered title for these.
  */
 export function plainMenuWordsNeedSubmenu(registeredLabel: string): boolean {
   return registeredLabel.startsWith('Label: ')

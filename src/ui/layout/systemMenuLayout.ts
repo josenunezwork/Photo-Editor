@@ -11,12 +11,12 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
     ['new', 'open', 'open-recent', 'Open Recent', 'open-folder', 'Make from Photos', 'Samples'],
     ['place-as-layer', 'replace-contents'],
     ['save-project', 'save-project-as', 'More Saving'],
-    ['export-as', 'quick-export', 'Export Layered & PNG', 'print', 'share'],
+    ['export-as', 'quick-export', 'quick-export-png', 'Export Layered File', 'print', 'share'],
     ['Photo & Brand', 'show-in-finder', 'close-document', 'close-all'],
   ],
   Edit: [
     ['Copy & Paste More', 'Copy & Paste Edits'],
-    ['free-transform', 'Transform Again', 'fill', 'Retouch & Fix'],
+    ['free-transform', 'transform-again', 'transform-again-on-copy', 'fill', 'Retouch & Fix'],
     ['Color Palette', 'Share Details'],
     ['clear-history'],
     ['command-palette'],
@@ -33,7 +33,7 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
     ['layer-via-copy', 'duplicate-layer', 'rename-layer', 'delete-layer'],
     ['Masks', 'create-clipping-mask', 'merge-down'],
     ['toggle-layer', 'toggle-layer-lock'],
-    ['Transform & Arrange', 'Align & Snap', 'Groups & Merge', 'Options & Labels'],
+    ['Transform & Arrange', 'Align & Snap', 'Groups & Merge', 'Smart Objects & Text', 'Visibility & Label'],
   ],
   Select: [
     ['all', 'none', 'invert', 'reselect'],

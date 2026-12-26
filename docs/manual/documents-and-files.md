@@ -59,7 +59,7 @@ filled with; **Transparent** leaves it see-through.
 (square, 4:5, 9:16, 3:2 or a paper size), drag one photo onto another to swap them or drag inside one to move what shows, and set the gap, the margin, round corners and the ground
 color. Each photo stays its own layer in its own frame, so you can replace or move it later. The photos that are open are in it already, with their edits; click a small picture to leave one out.
 
-**File ▸ Make from Photos ▸ Join Panorama…** joins two to eight overlapping photos, taken from one spot, into one wide picture. In a project, choose the photos first and find it under **More**.
+**File ▸ Make from Photos ▸ Panorama…** joins two to eight overlapping photos, taken from one spot, into one wide picture. In a project, choose the photos first and find it under **More**.
 
 To play without a photo of your own, open the **Sample photo** on the start page. Pro has more under **File ▸ Samples**.
 

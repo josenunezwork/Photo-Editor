@@ -34,7 +34,7 @@ photo filters always work on the whole layer, and their window says so.
 | You want | Take |
 | --- | --- |
 | Less grain in a dark photo | **Filter ▸ Clean Up ▸ Denoise…**; start with **Light** |
-| Smooth out noise on flat surfaces | **Filter ▸ Clean Up ▸ Smooth Noise…** |
+| Smooth out noise on flat surfaces | **Filter ▸ Clean Up ▸ Smooth Out Noise…** |
 | Skin that looks rested, with its pores | **Filter ▸ Clean Up ▸ Smooth Skin** |
 | A portrait without spots, shine and tired eyes | **Filter ▸ Clean Up ▸ Touch Up Portrait…** |
 | Dust and small scratches | **Edit ▸ Retouch & Fix ▸ Find Specks…** ([how](painting.md#take-something-away)) |
@@ -46,7 +46,7 @@ photo filters always work on the whole layer, and their window says so.
 | More detail in flat, gray places | **Filter ▸ Light ▸ Local Contrast…** |
 | Smooth surfaces with sharp edges | **Filter ▸ Sharp and Soft ▸ Surface Blur…** or **Smooth, Keep Edges…** |
 | Single wrong pixels or speckles | **Filter ▸ Clean Up ▸ Median…** |
-| A cut-out in the light of the photo behind it | **Filter ▸ Color ▸ Match Layer Below**. It stays an adjustment |
+| A cut-out in the light of the photo behind it | **Filter ▸ Color ▸ Match Color to Layer Below**. It stays an adjustment |
 | A photo in the colors of another one | **Filter ▸ Color ▸ Match Color to Reference…**, with the other photo open |
 
 **Smooth Skin** finds the skin by itself and leaves eyes, brows, lips and hair alone. Set **Smoothing** and **Spot size**; if it finds
@@ -82,11 +82,11 @@ and the photo is sharp there again.
 ### Give it a look
 
 - **Light and mood** (**Filter ▸ Light**): Vignette, Glow, Light Leak, Lens Flare.
-- **Print and drawing** (**Filter ▸ Make It Art**): Halftone, Color Halftone, Comic, Sketch, Ink Sketch, Crosshatch, Dots by Pen.
+- **Print and drawing** (**Filter ▸ Make It Art**): Halftone, Color Halftone, Comic, Sketch, Ink Sketch, Crosshatch, Pen Dots.
 - **Painting** (**Filter ▸ Make It Art**): Oil Paint, or Brush Painting to follow the shapes in the photo.
-- **Shapes and graphic** (**Filter ▸ Make It Art**): Low Poly, Tile Mosaic, Fewer Colors, Posterize, Threshold, Solarize.
+- **Shapes and graphic** (**Filter ▸ Make It Art**): Low Poly, Cell Mosaic, Fewer Colors, Posterize, Threshold, Solarize.
 - **Grain, screen and pixels** (**Filter ▸ Texture & Pixels**): Film Grain, RGB Noise, HSV Noise, Spread, Pixelize, Pixel Art, Pixel Sort, Dither, CRT Scanlines, Glitch.
-- **Relief and technical** (**Filter ▸ Texture & Pixels**): Emboss, Edge Detect, Clouds, and in Pro Sharp Outlines and Normal Map (for 3D work).
+- **Relief and technical** (**Filter ▸ Texture & Pixels**): Emboss, Edge Detect, Clouds, and in Pro Thin Outlines and Normal Map (for 3D work).
 
 ### Bend it
 

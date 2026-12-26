@@ -61,7 +61,7 @@ have exact numbers for angle, width, height and percent, and buttons for a quart
 outline of a rectangle, an ellipse or a star keeps its width.
 
 - **Several layers, or a group**, get one frame together. **Distort** and **Perspective** need a single layer.
-- **Edit ▸ Transform Again** (⌥⌘T) repeats the last change, and **Transform Copy Again** (⌥⇧⌘T) repeats it on a copy. Press it a few times for an even
+- **Edit ▸ Transform Again** (⌥⌘T) repeats the last change, and **Transform Again on a Copy** (⌥⇧⌘T) repeats it on a copy. Press it a few times for an even
   row or a fan.
 - **Layer ▸ Transform & Arrange ▸ Reset Layer Transform** gives a layer its first size and angle back.
 - **Fit Layer** and **Fill Layer**, in the same menu, fit a layer into the photo or the selection.

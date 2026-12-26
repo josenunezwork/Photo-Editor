@@ -143,6 +143,7 @@ import { type DropdownItem } from '@/ui/primitives/Dropdown';
 import { TopBar } from '@/ui/layout/TopBar';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { bakedFilterSourceRefusal } from '@/lib/layer/bakedFilterTarget';
+import { openSubmenuOnNextMenu } from '@/ui/primitives/useSubmenu';
 import { rememberDialogOpener, withRememberedDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { useHistoryClearWorkflow } from '@/ui/hooks/useHistoryClearWorkflow';
 import { retryableSurface, SeparateSuspense } from './LazySurfaceBoundary';
@@ -215,7 +216,7 @@ import { useMovingPictureDialog } from '@/ui/layout/menuBar/useMovingPictureDial
 import { CodeDialogMount } from './menuBar/CodeDialogMount';
 import { ConvertPhotosMount } from './menuBar/ConvertPhotosMount';
 import { personCommands } from './menuBar/personCommands';
-import { layerMenu } from './menuBar/layerMenu';
+import { layerMenu, layerShareDetailRows } from './menuBar/layerMenu';
 import { paletteCommandList, type CommandAliasLookup } from './menuBar/paletteCommandList';
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -453,6 +454,15 @@ export function MenuBar() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const paletteTypedAhead = usePaletteHeadStart(commandPaletteOpen);
   const searchAllCommands = useCallback((words: string) => { keepWordsForSearch(words); setCommandPaletteOpen(true); }, []);
+  const openFilterLight = useCallback(() => {
+    const index = visibleMenusRef.current.findIndex((menu) => menu.label === 'Filter');
+    if (index < 0) { searchAllCommands('light'); return; }
+    openSubmenuOnNextMenu('Light');
+    window.setTimeout(() => {
+      setActiveMenuIndex(index);
+      setOpenMenuLabel('Filter');
+    }, 0);
+  }, [searchAllCommands]);
   const { visit: openDocumentsVisit, showOpenDocuments, closeOpenDocuments,
     loadFailed: openDocumentsLoadFailed, failOpenDocumentsLoad, dismissOpenDocumentsLoadFailure } = useOpenDocumentsLauncher();
   const commandPaletteSearchRef = useRef<CommandPaletteSearchSnapshot | null>(null);
@@ -1873,7 +1883,7 @@ export function MenuBar() {
           },
           { label: '-' },
           { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') },
-          { label: 'Transform Again', children: transformAgainRows(actions) },
+          ...transformAgainRows(actions),
           { commandId: 'editor.edit.fill', label: 'Fill…', opensDialog: true, shortcut: SHORTCUTS.fill, disabled: !hasActiveLayer, disabledReason: hasDocument ? 'Select a layer first' : noDocumentReason, onSelect: () => openFillDialog(actions?.showToast) },
           {
             label: 'Retouch & Fix',
@@ -1959,6 +1969,7 @@ export function MenuBar() {
               { label: 'Copy History Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: copyHistorySummary },
               { label: 'Copy Active Layer Status', sideEffect: 'external', disabled: !hasActiveLayer, disabledReason: !hasDocument ? noDocumentReason : 'Select a layer before copying layer status', onSelect: copyActiveLayerStatus },
               { label: 'Copy Selection Status', sideEffect: 'external', disabled: !hasSelection, disabledReason: !hasDocument ? noDocumentReason : 'Make a selection before copying selection status', onSelect: copySelectionStatus },
+              ...layerShareDetailRows({ copyActiveLayerHandoff, copyLayerStackSummary, hasActiveLayer, hasDocument, menuOnly: true, noDocumentReason }),
               { label: '-' },
               { label: 'Copy Color CSS Tokens', sideEffect: 'external', onSelect: copyColorCssTokens },
               { label: 'Copy Foreground CSS Token', sideEffect: 'external', onSelect: () => copySingleColorCssToken('foreground') },
@@ -2002,7 +2013,7 @@ export function MenuBar() {
       },
       imageMenu({
         actions, cropToSelection, flattenImage, flipDocument, hasDocument, hasSelection, hasSizeNews,
-        imageLookPaletteOnly, rotateDocument, setCanvasDialogOpen, setCasDialogOpen, setRotateDialogOpen,
+        imageLookPaletteOnly, openFilterLight, rotateDocument, setCanvasDialogOpen, setCasDialogOpen, setRotateDialogOpen,
         setScaleDialogOpen, setTrimDialogOpen,
       }),
       layerMenu({
@@ -2120,7 +2131,7 @@ export function MenuBar() {
     maskClipboard, quickMaskActive,
     convertToSmartObject, editingSmartObjectContents, rasterizeSmartObject,
     rasterizeTextLayer, rasterizeVectorLayer, recentColors, recoveryCheckpointsWaiting, redoLabel, redoNewest, resetLayerTransform, revertRefusal,
-    rotateDocument, sampleTourItems, saveContrastPair, saveLastPickedColor,
+    rotateDocument, sampleTourItems, saveContrastPair, saveLastPickedColor, openFilterLight,
     saveRecentColors, savedColors, savedPaletteUndo, selectAll, selectFromActiveLayerMask, selectLuminosity, selectNone, selectedLayerIds,
     sendLastPickedColorToOppositeSwatch, setAboutDialogOpen, setDocumentInfoOpen, setActiveTool, setAdjustmentScope,
     setAllGroupsCollapsed, setAllPanelsCollapsed, setBrandKitsMounted, setBrandKitsOpen, setCanvasDialogOpen, setTrimDialogOpen, setRotateDialogOpen, setCasDialogOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
@@ -2328,7 +2339,7 @@ export function MenuBar() {
     })) {
       return false;
     }
-    if (item.onSelect) {
+    if (item.onSelect && !(item.menuOnly && !item.commandId && !item.originalLabel)) {
       const id = menuLeafPaletteId(group, item);
       if (id !== 'editor.edit.command-palette') {
         persistRecentCommands(recentCommandsWith(loadRecentCommands(), id));

@@ -1775,15 +1775,15 @@ describe('menu information architecture', () => {
     const bakedFilterLabels = new Set([
       'Even Out Light…', 'Local Contrast…', 'Dehaze…', 'Equalize',
       'Surface Blur…', 'Smooth, Keep Edges…',
-      'Denoise…', 'Smooth Noise…', 'Median…',
-      'Brush Painting…', 'Ink Sketch…', 'Crosshatch…', 'Dots by Pen…', 'Color Halftone…', 'Low Poly…', 'Tile Mosaic…', 'Fewer Colors…',
-      'Pixel Art…', 'Pixel Sort…', 'Sharp Outlines…', 'Normal Map…',
+      'Denoise…', 'Smooth Out Noise…', 'Median…',
+      'Brush Painting…', 'Ink Sketch…', 'Crosshatch…', 'Pen Dots…', 'Color Halftone…', 'Low Poly…', 'Cell Mosaic…', 'Fewer Colors…',
+      'Pixel Art…', 'Pixel Sort…', 'Thin Outlines…', 'Normal Map…',
     ]);
     const bakedFilterRows = () => capturedMenu('Filter').flatMap((item) =>
       item.children?.filter((child) => bakedFilterLabels.has(child.label)) ?? []);
     // Both add an adjustment, so they work on these layers too.
     const matchColorRows = () => capturedMenu('Filter').find((item) => item.label === 'Color')
-      ?.children?.filter((item) => item.label === MATCH_COLOR_COPY.menu || item.label === 'Match Layer Below') ?? [];
+      ?.children?.filter((item) => item.label === MATCH_COLOR_COPY.menu || item.label === 'Match Color to Layer Below') ?? [];
     const cannyInPalette = () => [...registeredCommands.current].reverse()
       .find((command) => command.id === 'editor.image.canny-edges');
 
@@ -1792,7 +1792,7 @@ describe('menu information architecture', () => {
     expect(blocked).toHaveLength(21);
     for (const row of blocked) expect(row, row.label).toMatchObject({ disabled: true, disabledReason });
     expect(cannyInPalette()).toMatchObject({ enabled: false, disabledReason });
-    expect(matchColorRows().map(({ label, disabled }) => [label, disabled])).toEqual([[MATCH_COLOR_COPY.menu, false], ['Match Layer Below', false]]);
+    expect(matchColorRows().map(({ label, disabled }) => [label, disabled])).toEqual([[MATCH_COLOR_COPY.menu, false], ['Match Color to Layer Below', false]]);
 
     act(() => useEditorStore.setState({ document: rasterDocument }));
     for (const row of bakedFilterRows()) expect(row.disabled, row.label).toBe(false);
@@ -1909,8 +1909,8 @@ describe('menu information architecture', () => {
       }
       const masks = capturedMenu('Layer').find((item) => item.label === 'Masks')?.children ?? [];
       expect(masks.some((item) => item.label === 'Text to Selection')).toBe(true);
-      const options = capturedMenu('Layer').find((item) => item.label === 'Options & Labels')?.children ?? [];
-      expect(options.some((item) => item.commandId === 'editor.layer.commit-contents')).toBe(true);
+      const smartObjects = capturedMenu('Layer').find((item) => item.label === 'Smart Objects & Text')?.children ?? [];
+      expect(smartObjects.some((item) => item.commandId === 'editor.layer.commit-contents')).toBe(true);
       const align = capturedMenu('Layer').find((item) => item.label === 'Align & Snap')?.children ?? [];
       expect(align.some((item) => item.label === 'Center Layer in Canvas')).toBe(true);
       expect(align.some((item) => item.label === 'Center Layer in Selection')).toBe(true);
@@ -1925,8 +1925,8 @@ describe('menu information architecture', () => {
     renderMenusWithDocument(createDocument({ activeLayerId: adj.id, height: 48, layers: [base, adj], name: 'Adj', width: 64 }));
     const submenus = capturedMenu('Layer').filter((item) => item.children?.length);
     expect(submenus.length).toBeLessThanOrEqual(6);
-    const options = capturedMenu('Layer').find((item) => item.label === 'Options & Labels')?.children ?? [];
-    expect(options.some((item) => item.label === 'Backdrop')).toBe(true);
+    const visibility = capturedMenu('Layer').find((item) => item.label === 'Visibility & Label')?.children ?? [];
+    expect(visibility.some((item) => item.label === 'Backdrop')).toBe(true);
   });
 });
 

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type PointerEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
 
 import { ignoreInClosingMenu } from './menuStyles';
 
@@ -9,12 +9,28 @@ interface Submenu {
   contentProps: { onEscapeKeyDown: (event: KeyboardEvent) => void; ref: RefObject<HTMLDivElement> };
 }
 
+let pendingSubmenuLabel: string | null = null;
+
+/** Ask the next menu that mounts a submenu with this label to open it right away (e.g. Image ▸ Light and Color… → Filter ▸ Light). */
+export function openSubmenuOnNextMenu(label: string): void {
+  pendingSubmenuLabel = label;
+}
+
 /**
  * One submenu's open state, so Escape closes that submenu and returns to the row that opened it. Radix closes the
  * whole menu on Escape from any depth, and offers no way to close one level short of owning `open`.
  */
-export function useSubmenu(): Submenu {
+export function useSubmenu(label?: string): Submenu {
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!label || pendingSubmenuLabel !== label) return;
+    const frame = window.requestAnimationFrame(() => {
+      if (pendingSubmenuLabel !== label) return;
+      pendingSubmenuLabel = null;
+      setOpen(true);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [label]);
   const ref = useRef<HTMLDivElement>(null);
   const openRef = useRef(open);
   openRef.current = open;

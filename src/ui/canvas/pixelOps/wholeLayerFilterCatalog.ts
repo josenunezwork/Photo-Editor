@@ -51,8 +51,8 @@ export const WHOLE_LAYER_FILTER_CATALOG = {
     noLayerMsg: 'Select a pixel layer to dither.',
   },
   superpixelMosaic: {
-    label: 'Tile mosaic',
-    successMsg: 'Tile mosaic applied',
+    label: 'Cell mosaic',
+    successMsg: 'Cell mosaic applied',
     noLayerMsg: 'Select a pixel layer to mosaic.',
   },
   lowPolyImage: {
@@ -81,8 +81,8 @@ export const WHOLE_LAYER_FILTER_CATALOG = {
     noLayerMsg: 'Select a pixel layer to smooth.',
   },
   stippleImage: {
-    label: 'Dots by pen',
-    successMsg: 'Dots by pen applied',
+    label: 'Pen dots',
+    successMsg: 'Pen dots applied',
     noLayerMsg: 'Select a pixel layer to stipple.',
   },
   oilPaintImage: {
@@ -103,8 +103,8 @@ export const WHOLE_LAYER_FILTER_CATALOG = {
     noLayerMsg: 'Select a pixel layer to halftone.',
   },
   cannyEdges: {
-    label: 'Sharp outlines',
-    successMsg: 'Sharp outlines applied',
+    label: 'Thin outlines',
+    successMsg: 'Thin outlines applied',
     noLayerMsg: 'Select a pixel layer for edge detection.',
   },
   generateNormalMap: {
@@ -113,7 +113,7 @@ export const WHOLE_LAYER_FILTER_CATALOG = {
     noLayerMsg: 'Select a pixel layer for the normal map.',
   },
   tvDenoise: {
-    label: 'Smooth noise',
+    label: 'Smooth out noise',
     successMsg: 'Noise smoothed',
     noLayerMsg: 'Select a pixel layer to denoise.',
   },
