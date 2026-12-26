@@ -128,6 +128,19 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/choose-by-eye-lazy/chooseByEyeCopy.ts',
     'src/ui/canvas/choose-by-eye-lazy/chooseByEyeMath.ts',
   ],
+  // Choosing the photos and opening the result, for Combine Group Photos and Join into a Panorama.
+  'menu-rare-multi-photo-shared': [
+    'src/ui/dialogs/MultiPhotoPickStage.tsx',
+    'src/ui/dialogs/multiPhotoDocument.ts',
+  ],
+  // File ▸ Join into a Panorama: its window, and the host of its worker.
+  'menu-rare-panorama': [
+    'src/lib/panorama/panoramaProtocol.ts',
+    'src/lib/panorama/panoramaWorkerClient.ts',
+    'src/ui/dialogs/PanoramaDialog.tsx',
+    'src/ui/dialogs/panoramaCopy.ts',
+    'src/ui/dialogs/panoramaDocument.ts',
+  ],
   // Edit ▸ Combine Group Photos: its window, and the host of its worker.
   'menu-rare-combine-group': [
     'src/lib/combineGroup/combineGroupProtocol.ts',
