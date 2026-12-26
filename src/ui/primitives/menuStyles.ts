@@ -60,10 +60,13 @@ export function takeOverFromMenu(node: HTMLElement): void {
   }
 }
 
-export const MENU_PLACEMENT = { collisionPadding: 8 } as const;
+/** Leaves room for the 24 px status bar at the bottom of the editor window. */
+export const POPOVER_COLLISION_PADDING = { top: 8, right: 8, bottom: 32, left: 8 } as const;
+
+export const MENU_PLACEMENT = { collisionPadding: POPOVER_COLLISION_PADDING } as const;
 
 /** `alignOffset` undoes the submenu's own padding, so its first row sits level with the row that opened it. */
-export const SUBMENU_PLACEMENT = { alignOffset: -4, collisionPadding: 8, sideOffset: 2 } as const;
+export const SUBMENU_PLACEMENT = { alignOffset: -4, collisionPadding: POPOVER_COLLISION_PADDING, sideOffset: 2 } as const;
 
 /**
  * For a row that cannot run now and can say why. Radix's own `disabled` drops a row out of the arrow keys and
