@@ -26,6 +26,7 @@
 
 import { LATER_EDIT_SOURCE_PATHS } from './chunk-policy-photo-edits';
 import { SHARED_EDIT_SOURCE_PATHS } from './chunk-policy-shared-edits';
+import { IMAGE_ENGINE_ASK_SOURCE_PATHS } from './image-engine-program-paths';
 
 // ── 1. Module Lookup Types ───────────────────────────────────────────────────
 
@@ -902,14 +903,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/recipe/agentTextContentUpdate.ts',
   'src/lib/automation/agent/trust/agentExportAuthority.ts',
   'src/lib/automation/core/agentTurnWireBudget.ts',
-  // One picture by Google: which words ask for it, and its price. Ask's own copy reads them; in the engine's core they would close an import cycle.
-  'src/lib/automation/generalImage/directPicture.ts', 'src/lib/automation/generalImage/newPictureRequest.ts', 'src/lib/automation/generalImage/noChangeRequest.ts',
-  'src/lib/automation/generalImage/removalRequest.ts', 'src/lib/automation/generalImage/sceneStagingRequest.ts',
-  'src/lib/automation/generalImage/discovery.ts',
-  'src/lib/automation/generalImage/engineProblem.ts',
-  'src/lib/automation/generalImage/localFrameRequest.ts',
-  'src/lib/automation/generalImage/markedSpotHeal.ts',
-  'src/lib/automation/generalImage/money.ts',
+  ...IMAGE_ENGINE_ASK_SOURCE_PATHS,
   'src/lib/command/askEditorCommands.ts',
   'src/lib/command/askProjectExport.ts',
   'src/lib/command/imageEngineFallbackKind.ts',

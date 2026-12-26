@@ -70,3 +70,21 @@ export const IMAGE_ENGINE_PROGRAM_SOURCE_PATHS = Object.freeze([
   // On the page only the engine's patch fills call it; Smooth Fill reads its random numbers inside a worker.
   'src/lib/patchMatch.ts',
 ] as const);
+
+/**
+ * What Ask's own words and copy read of the engine while none of it is loaded: which words ask for one picture by Google
+ * and what it costs, a frame or a spot the device does itself, why the engine is not there. A part of
+ * `AGENT_LEAF_SOURCE_PATHS` in `chunk-policy.ts`; in the engine's core they would close an import cycle.
+ */
+export const IMAGE_ENGINE_ASK_SOURCE_PATHS = Object.freeze([
+  'src/lib/automation/generalImage/directPicture.ts',
+  'src/lib/automation/generalImage/discovery.ts',
+  'src/lib/automation/generalImage/engineProblem.ts',
+  'src/lib/automation/generalImage/localFrameRequest.ts',
+  'src/lib/automation/generalImage/markedSpotHeal.ts',
+  'src/lib/automation/generalImage/money.ts',
+  'src/lib/automation/generalImage/newPictureRequest.ts',
+  'src/lib/automation/generalImage/noChangeRequest.ts',
+  'src/lib/automation/generalImage/removalRequest.ts',
+  'src/lib/automation/generalImage/sceneStagingRequest.ts',
+] as const);
