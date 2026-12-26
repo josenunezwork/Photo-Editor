@@ -127,7 +127,7 @@ export function useAskHand({ session, photo, onePhoto, messages, setMessages, re
     event.preventDefault();
     event.stopPropagation();
   };
-  const reply: ReactNode = mine && !working && view.show !== 'away' && (view.show !== 'ended' || view.note !== null) ? <Suspense fallback={null}><AskHandTurn hand={hand} view={view} /></Suspense> : null;
+  const reply: ReactNode = mine && !working && view.show !== 'away' && (view.show !== 'ended' || view.note !== null) ? <Suspense fallback={null}><AskHandTurn hand={hand} view={view} waits={host.draftOpen()} /></Suspense> : null;
   return {
     /** Whether Send leads to the hand for these words. */
     takes: (words: string): boolean => hand.takes(words, provider),

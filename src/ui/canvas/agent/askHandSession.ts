@@ -34,8 +34,8 @@ export interface AskHandEvents {
   readonly onStrokes: (strokes: AskHandStrokes) => void;
   /** The wish ended without new strokes. */
   readonly onEnded: (why: AskHandEnd) => void;
-  /** The photo changed, or another draft took the place: the strokes are gone from the photo. */
-  readonly onLost: () => void;
+  /** The photo changed, or another draft took the place: the strokes are off the photo, and wait in case that is undone. */
+  readonly onLost: (parked: AskHandParked) => void;
   /** Another photo came to the front: what waits for this one to return. */
   readonly onParked: (parked: AskHandParked) => void;
 }
@@ -85,9 +85,10 @@ export function openAskHand(provider: CreativePartnerProviderV1, copy: Omit<Hand
   let on: Held | null = parked?.on ?? null, earlier: Held | null = parked?.earlier ?? null, open = true;
   let task: AbortController | null = null, running: Promise<void> = Promise.resolve(), drawing: Promise<unknown> = Promise.resolve(), wanted: readonly number[] | null = null;
 
-  /** Another photo comes to the front: this one's strokes wait, off the canvas. */
-  const park = (): void => { if (open) { const waiting = { photo, on, earlier }; close(); events.onParked(waiting); } };
-  const lose = (): void => { if (useEditorStore.getState().document?.id !== photo.id) park(); else if (open) { close(); events.onLost(); } };
+  /** The strokes wait, off the canvas. */
+  const away = (tell: (parked: AskHandParked) => void): void => { if (open) { const waiting = { photo, on, earlier }; close(); tell(waiting); } };
+  const park = (): void => away(events.onParked);
+  const lose = (): void => away(useEditorStore.getState().document?.id === photo.id ? events.onLost : events.onParked);
   const drawn = openHandCanvas(port, { ...copy, get name() { return copy.name(on?.rows ?? []); } }, handCanvasPorts, () => lose());
   if (!drawn) return null;
   const canvas = drawn;
@@ -208,6 +209,10 @@ export function openAskHand(provider: CreativePartnerProviderV1, copy: Omit<Hand
   };
 }
 export type AskHandSession = NonNullable<ReturnType<typeof openAskHand>>;
+
+/** Tells when the photo is again what it was: whatever changed it has been undone. */
+export const whenPhotoIsBack = (photo: Document, tell: () => void): (() => void) =>
+  useEditorStore.subscribe((state, before) => { if (state.document === photo && before.document !== photo) tell(); });
 
 /** The open photo as it would travel, for the card before the press. It stays on this device. */
 export async function askHandPicture(signal: AbortSignal): Promise<string | null> {

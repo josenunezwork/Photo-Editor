@@ -20,12 +20,14 @@ import { AskResultBar } from './AskResultBar';
 const WORKING = energyView('working');
 
 interface AskHandPartProps { readonly hand: AskHandControl; readonly view: AskHandView }
+/** `waits`: a draft of Ask's own is on the photo, and the person decides about that one first. */
+interface AskHandTurnProps extends AskHandPartProps { readonly waits: boolean }
 
 /** For buttons that leave once they are pressed: the keyboard goes on to the box, where Escape stops and the next words are typed. */
 const thenBox = (act: () => void) => (): void => { document.querySelector<HTMLElement>('[data-ask-composer]')?.focus({ preventScroll: true }); act(); };
 
 /** What Send will do, said before the press: the photo as it goes, the person's words, who gets them. */
-function AskHandCard({ hand, view }: AskHandPartProps) {
+function AskHandCard({ hand, view, waits }: AskHandTurnProps) {
   const card = useRef<HTMLElement>(null), photo = useDocumentExceptEffectPreview(), [picture, setPicture] = useState<string | null>(null);
   const provider = view.provider!;
   useEffect(() => {
@@ -43,10 +45,10 @@ function AskHandCard({ hand, view }: AskHandPartProps) {
       </div>
       <p className="min-w-0 flex-1 break-words text-[13px] leading-5 text-primary">{COPY.quote(view.asks)}</p>
     </div>
-    <p data-ask-hand-goes="true" className="break-words text-[13px] font-medium leading-5 text-primary">{COPY.goes(provider, view.rows !== null)}</p>
-    <p className="break-words text-[12px] leading-4 text-secondary">{COPY.terms(provider)}</p>
+    <p data-ask-hand-goes="true" className="break-words text-[13px] font-medium leading-5 text-primary">{waits ? COPY.draftFirst : COPY.goes(provider, view.rows !== null)}</p>
+    {waits ? null : <p className="break-words text-[12px] leading-4 text-secondary">{COPY.terms(provider)}</p>}
     <div data-ask-pill-avoid="true" className="grid gap-1">
-      <button type="button" data-ask-hand-send="true" className={`${ASK_PRIMARY_CLASS} w-full`} onClick={thenBox(() => { void hand.send(); })}>{COPY.send}</button>
+      {waits ? null : <button type="button" data-ask-hand-send="true" className={`${ASK_PRIMARY_CLASS} w-full`} onClick={thenBox(() => { void hand.send(); })}>{COPY.send}</button>}
       <button type="button" data-ask-hand-dismiss="true" onClick={thenBox(hand.dismiss)}
         className="btn btn-ghost focus-ring ask-focus-ring mo-press justify-self-center rounded px-2 py-1 text-[12px] font-medium leading-4 text-secondary hover:bg-button-fill hover:text-primary">{COPY.dont}</button>
     </div>
@@ -79,16 +81,17 @@ function AskHandLines({ hand, view }: AskHandPartProps) {
 /** After Keep: what was done, and the editor's own Undo of that one step while it is the newest. */
 function AskHandKept({ command, name }: NonNullable<AskHandView['kept']>) {
   const undoTop = useEditorStore((state) => state.history.undoStack.at(-1) === command), redoTop = useEditorStore((state) => state.history.redoStack.at(-1) === command);
+  const undone = useEditorStore((state) => state.history.redoStack.includes(command));
   const step = (way: 'undo' | 'redo') => { if (!openTextEditRefusesUndo()) useEditorStore.getState()[way](); };
-  return redoTop
-    ? <AskReply line={ASK_COPY.replyUndone} kind="undone" action={<button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={() => step('redo')}>{ASK_KEPT_PILL_COPY.keepAgain}</button>} />
+  return undone
+    ? <AskReply line={ASK_COPY.replyUndone} kind="undone" action={redoTop ? <button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={() => step('redo')}>{ASK_KEPT_PILL_COPY.keepAgain}</button> : null} />
     : <AskReply line={ASK_COPY.keptReceipt} kind="kept" detail={name} action={undoTop ? <button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={() => step('undo')}>{ASK_COPY.undoKeep}</button> : null} />;
 }
 
 /** The hand's part of the thread, under the person's words. */
-export function AskHandTurn({ hand, view }: AskHandPartProps) {
+export function AskHandTurn({ hand, view, waits }: AskHandTurnProps) {
   if (!view.turn) return null;
-  if (view.show === 'card') return <AskHandCard key={view.turn.id} hand={hand} view={view} />;
+  if (view.show === 'card') return <AskHandCard key={view.turn.id} hand={hand} view={view} waits={waits} />;
   if (view.show === 'strokes' && view.rows) return <AskHandLines hand={hand} view={view} />;
   if (view.show === 'kept' && view.kept) return <AskHandKept {...view.kept} />;
   return view.show === 'ended' && view.note

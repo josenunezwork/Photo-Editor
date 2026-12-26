@@ -4,13 +4,14 @@ import type { AskHandEnd } from '@/ui/canvas/agent/askHandSession';
 
 const SERVICE: Readonly<Record<CreativePartnerProviderV1, string>> = { openai: 'OpenAI', gemini: 'Google' };
 
-/** Why a wish done by hand has no new strokes. `not-sent`: the person closed the card. `lost`: the photo is another one now. */
-export type AskHandEnding = AskHandEnd | 'not-sent' | 'lost' | 'left' | 'not-loaded' | 'not-kept';
+/** Why a wish done by hand has no new strokes. `not-sent`: the person closed the card. `off`: the photo changed under them, and they wait for that to be undone. `lost`: they are gone. */
+export type AskHandEnding = AskHandEnd | 'not-sent' | 'off' | 'lost' | 'left' | 'not-loaded' | 'not-kept';
 
 const ENDED: Readonly<Record<AskHandEnding, (service: string) => string>> = {
   'not-sent': () => 'Nothing was sent.',
   cancelled: () => 'Stopped.',
   left: () => 'Ask stopped when you went to another photo.',
+  off: () => 'Your photo changed, so the strokes are off it. Undo that change to get them back, or try again from the photo as it is now.',
   lost: () => 'Your photo changed, so these strokes are gone. Ask again to start from the photo as it is now.',
   'stale-request': () => 'Your photo changed, so Ask stopped. Ask again to start from the photo as it is now.',
   'stale-context': () => 'Your photo changed, so Ask stopped. Ask again to start from the photo as it is now.',
@@ -72,5 +73,6 @@ export const ASK_HAND_COPY = Object.freeze({
   still: 'The strokes on your photo are as they were.',
   /** Words for something else while strokes wait for Keep. */
   strokesFirst: 'Keep or discard the strokes first, then ask for this.',
-  draftFirst: 'Keep or discard this draft first, then ask for this.',
+  /** On the card, while a draft of Ask's own is on the photo. */
+  draftFirst: 'Keep or discard the draft on your photo first. Then you can send this.',
 });
