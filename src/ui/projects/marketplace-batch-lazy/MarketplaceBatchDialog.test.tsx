@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
 import { createDocument } from '@/model/Document';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { COPY, RULE_HELP, RULE_LABELS, SKIP_LABELS } from './marketplaceBatchCopy';
 import { prepareMarketplaceInput, runMarketplaceBatchInBrowser, type MarketplaceRunResult } from './marketplaceRun';
 import { useEditorStore } from '@/state/editorStore';
@@ -44,7 +45,7 @@ describe('marketplace dialog', () => {
   it('requires the Walmart minimum after adding an image', async () => {
     render(<MarketplaceBatchDialog onClose={() => {}} />);
     const input = document.querySelector('input[type=file]')!;
-    fireEvent.change(input, { target: { files: [new File(['invalid'], 'sample.png', { type: 'image/png' })] } });
+    fireEvent.change(input, { target: { files: [pngFile('sample.png')] } });
     await screen.findByText(/sample.png/);
     fireEvent.click(screen.getByRole('checkbox', { name: /Walmart/i }));
     expect(screen.getByLabelText(COPY.minSide)).toBeTruthy();
@@ -63,9 +64,16 @@ function stubResult(stopped = false): MarketplaceRunResult {
   return { report: { images: [image('good', 'pass'), image('bad', 'fail')], summary: { checked: 2, passed: 1, warned: 0, failed: 1 }, set: {} },
     files: new Map(), skipped: [{ item: { id: 'skip', name: 'opaque.png', path: 'opaque.png' }, reason: 'opaque' }], stopped, completion: { state: stopped ? 'stopped' : 'complete', planned: 3, completed: 2, skipped: 1, unfinished: 0 } } as unknown as MarketplaceRunResult;
 }
+const validTransparentPng = encodeRgba8Png({ width: 1, height: 1, data: new Uint8Array([0, 0, 0, 0]) });
+function pngFile(name = 'sample.png') {
+  const bytes = validTransparentPng.slice();
+  const file = new File([bytes], name, { type: 'image/png' });
+  if (typeof file.arrayBuffer !== 'function') Object.defineProperty(file, 'arrayBuffer', { value: async () => bytes.buffer });
+  return file;
+}
 async function addFile(name = 'sample.png') {
-  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['invalid'], name, { type: 'image/png' })] } });
-  await screen.findByText(name);
+  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [pngFile(name)] } });
+  await screen.findByText(text => text === name || text.startsWith(`${name} (`));
   await waitFor(() => expect(screen.queryByText(COPY.classifying)).toBeNull());
 }
 it('shows failures before passes with exact reasons and skipped inputs', async () => {
@@ -261,7 +269,7 @@ it('offers one private cutout step for every opaque added file and waits for the
   fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: sources.map(source => new File(['source'], source.name)) } });
   await screen.findByText(COPY.cutoutNeeded(2));
   expect(cutoutMarketplaceInput).not.toHaveBeenCalled();
-  expect(screen.getByRole('button', { name: COPY.run(2) }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByRole('button', { name: COPY.run(0) }).hasAttribute('disabled')).toBe(true);
   let finish!: (value: Awaited<ReturnType<typeof cutoutMarketplaceInput>>) => void;
   vi.mocked(cutoutMarketplaceInput).mockImplementationOnce((_item, _signal, progress) => { progress(COPY.cutoutLoading); return new Promise(resolve => { finish = resolve; }); });
   const prepared = sources.map(source => ({ item: retainMarketplaceInput(source, { kind: 'bytes', bytes: new Uint8Array([9]) }), preview: new Blob(['preview']) }));
@@ -344,15 +352,35 @@ it('cuts out the exact open-photo capture without another document read or Histo
   expect(useEditorStore.getState()).toBe(before);
 });
 
-it('can still process ready cutouts in a mixed batch', async () => {
+it('can still process ready cutouts in a mixed batch and counts only ready photos on Run', async () => {
   const source = { id: 'source', name: 'source.png', path: 'source.png', origin: 'file' as const, load: vi.fn(), identity: 'test' };
   vi.mocked(prepareMarketplaceInput).mockResolvedValueOnce({ item: source, route: { route: 'skip', reason: 'opaque' }, size: undefined });
+  vi.mocked(prepareMarketplaceInput).mockResolvedValueOnce({ item: { ...source, id: 'broken', name: 'broken.jpg', path: 'broken.jpg' }, route: { route: 'skip', reason: 'undecodable' }, size: undefined });
   vi.mocked(prepareMarketplaceInput).mockResolvedValueOnce({ item: { ...source, id: 'ready', name: 'ready.png', path: 'ready.png' }, route: { route: 'local' }, size: undefined });
   render(<MarketplaceBatchDialog onClose={() => {}} />);
   await addFile('source.png');
-  expect(screen.getByRole('button', { name: COPY.run(1) }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByRole('button', { name: COPY.run(0) }).hasAttribute('disabled')).toBe(true);
+  await addFile('broken.jpg');
+  expect(screen.getByRole('button', { name: COPY.run(0) }).hasAttribute('disabled')).toBe(true);
   await addFile('ready.png');
-  expect(screen.getByRole('button', { name: COPY.run(2) }).hasAttribute('disabled')).toBe(false);
+  expect(screen.getByRole('button', { name: COPY.run(1) }).hasAttribute('disabled')).toBe(false);
+  expect(screen.queryByRole('button', { name: COPY.run(3) })).toBeNull();
+});
+it('keeps Run disabled when all added photos are skipped without needing cutout, and stops retrying undecodable cutouts', async () => {
+  const undecodable = { id: 'bad', name: 'bad.jpg', path: 'bad.jpg', origin: 'file' as const, load: vi.fn(), identity: 'test' };
+  vi.mocked(prepareMarketplaceInput).mockResolvedValueOnce({ item: undecodable, route: { route: 'skip', reason: 'undecodable' }, size: undefined });
+  render(<MarketplaceBatchDialog onClose={() => {}} />);
+  await addFile('bad.jpg');
+  expect(screen.getByRole('button', { name: COPY.run(0) }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByText(COPY.noReadyPhotos)).toBeTruthy();
+  const truncated = { id: 'trunc', name: 'trunc.jpg', path: 'trunc.jpg', origin: 'file' as const, load: vi.fn(), identity: 'test' };
+  vi.mocked(prepareMarketplaceInput).mockResolvedValueOnce({ item: truncated, route: { route: 'skip', reason: 'jpeg' }, size: { width: 200, height: 200 } });
+  vi.mocked(cutoutMarketplaceInput).mockRejectedValueOnce(new Error(SKIP_LABELS.undecodable));
+  await addFile('trunc.jpg');
+  fireEvent.click(screen.getByRole('button', { name: COPY.cutout }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: COPY.cutoutRetry })).toBeNull());
+  expect(screen.getByRole('button', { name: COPY.run(0) }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByText(COPY.noReadyPhotos)).toBeTruthy();
 });
 
 it('attempts later files after a failed cutout and retries only the failures', async () => {
@@ -399,7 +427,7 @@ it('counts every failed cutout while leaving the original inputs available', asy
   fireEvent.click(screen.getByRole('button', { name: COPY.cutout }));
   await screen.findByText(COPY.cutoutFailures(2));
   expect(screen.queryAllByRole('img')).toHaveLength(0);
-  expect(screen.getByRole('button', { name: COPY.run(2) }).hasAttribute('disabled')).toBe(true);
+  expect(screen.getByRole('button', { name: COPY.run(0) }).hasAttribute('disabled')).toBe(true);
 });
 
 it('does not turn a stopped failure into a retry error', async () => {
@@ -486,9 +514,9 @@ it('shows the needs-check reason and withholds a recovered matte from the local 
 it('adds dropped PNG and JPEG photos through the same intake as the picker and ignores other files', async () => {
   render(<MarketplaceBatchDialog onClose={() => {}} />);
   const zone = document.querySelector('[data-marketplace-drop-zone]')!;
-  const files = [new File(['x'], 'dropped.png', { type: 'image/png' }), new File(['x'], 'notes.txt', { type: 'text/plain' })];
+  const files = [pngFile('dropped.png'), new File(['x'], 'notes.txt', { type: 'text/plain' })];
   fireEvent.drop(zone, { dataTransfer: { files, types: ['Files'] } });
-  await screen.findByText('dropped.png');
+  await screen.findByText(/dropped\.png/);
   await waitFor(() => expect(screen.queryByText(COPY.classifying)).toBeNull());
   expect(screen.queryByText('notes.txt')).toBeNull();
   expect(screen.getByText(COPY.wrongType(1))).toBeTruthy();

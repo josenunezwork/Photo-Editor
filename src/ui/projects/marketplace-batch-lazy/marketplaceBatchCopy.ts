@@ -36,7 +36,7 @@ export const SKIP_LABELS: Readonly<Record<MarketplaceSkipReason, string>> = {
 };
 export const SHADOW_LABELS: Readonly<Record<ShadowPresetId, string>> = { none: 'No shadow', 'contact-soft': 'Soft contact', 'contact-firm': 'Firm contact', 'drop-soft': 'Soft drop' };
 export const COPY = {
-  subtitle: 'Check product photos against marketplace image rules, on this device.',
+  subtitle: 'Check product photos against marketplace image rules, on this device. Originals stay unchanged.',
   imageCount: (n: number) => countNoun(n, 'photo'),
   dropHint: 'Drop PNG or JPEG photos here',
   wrongType: (skipped: number) => `${countNoun(skipped, 'file')} not added. Only PNG and JPEG photos work here.`,
@@ -74,7 +74,7 @@ export const COPY = {
   unfinished: (n: number) => `${countNoun(n, 'image')} unfinished.`,
   stopped: 'Stopped. Results include only completed images.',
   removeImage: (name: string) => `Remove “${name}”`,
-  classifying: 'Checking images…', title: 'Make Marketplace-Ready Images', images: 'Images', addFiles: 'Add Files…', addFolder: 'Add Folder…', addProject: 'Add from project', chooseProject: 'Choose a project', remove: 'Remove', profiles: 'Marketplaces', minSide: 'Minimum longest side (px)', shadow: 'Shadow', shadowRefusal: 'Shadows need the image engine. Choose No shadow to run on this device.', worker: 'Cutouts run on this device. Inspect the source preview before running; the original stays unchanged.', noImages: 'Add images before running.', noProfiles: 'Choose at least one marketplace.', walmart: 'Enter a Walmart minimum of 100–10,000 px for the longest side.', running: 'Making images', stop: 'Stop', results: 'Results', notChecked: 'Not checked by machine: text, props, packaging claims.', includeWarnings: 'Include warnings', report: 'Download Report', runsHere: 'Ready, runs here', needsWorker: 'Needs the image engine', skipped: 'Skipped', noShadow: 'No shadow', yes: 'Yes', no: 'No', error: 'Not made', fail: 'Failed', warn: 'Passed with warnings', pass: 'Passed', export: 'Export',
+  classifying: 'Checking photos…', title: 'Make Marketplace-Ready Images', images: 'Photos', addFiles: 'Add Files…', addFolder: 'Add Folder…', addProject: 'Add from project', chooseProject: 'Choose a project', remove: 'Remove', profiles: 'Marketplaces', minSide: 'Minimum longest side (px)', shadow: 'Shadow', shadowRefusal: 'Shadows need the image engine. On this device, photos run without a shadow.', worker: 'Cutouts run on this device. Inspect the source preview before running; the original stays unchanged.', noImages: 'Add photos before running.', noReadyPhotos: 'No photos are ready to run.', noProfiles: 'Choose at least one marketplace.', walmart: 'Enter a Walmart minimum of 100–10,000 px for the longest side.', running: 'Making images', stop: 'Stop', results: 'Results', notChecked: 'Not checked by machine: text, props, packaging claims.', includeWarnings: 'Include warnings', report: 'Download Report', runsHere: 'Ready, runs here', needsWorker: 'Needs the image engine', skipped: 'Skipped', noShadow: 'No shadow', yes: 'Yes', no: 'No', error: 'Not made', fail: 'Failed', warn: 'Passed with warnings', pass: 'Passed', export: 'Export',
   sourceStatus: (only: readonly string[] | null) => `Rules for ${only ? only.join(', ') : 'every marketplace'} come from third-party guides, not verified against the marketplaces.`,
   sizeUpTo: (size: string) => `Up to ${size}`,
   sizeYouSet: 'At least the size you set',
@@ -87,7 +87,8 @@ export const COPY = {
   sourceUnavailable: 'This photo is no longer available. Close this dialog and open it again from the photo.',
   sourceTooLarge: 'This photo is too large to process on this device.',
   /** With nothing to run on the button names its action, never "0 images"; the reason is written beside it. */
-  run: (n: number) => n <= 1 ? 'Make Marketplace-Ready' : `Run on ${countNoun(n, 'image')}`,
+  run: (n: number) => n <= 1 ? 'Make Marketplace-Ready' : `Run on ${countNoun(n, 'photo')}`,
+  readySummary: (ready: number, skipped: number) => `${countNoun(ready, 'photo')} ready · ${countNoun(skipped, 'photo')} will be skipped`,
   download: (n: number, withWarnings = false) => `Download ${countNoun(n, withWarnings ? 'Image' : 'Passing Image')}`,
   nonePassed: 'No images passed, so there is nothing to download.',
   nonePassedButWarned: 'No images passed. Include warnings to download the ones with warnings.',

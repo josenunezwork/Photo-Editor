@@ -62,7 +62,15 @@ const reasons: Record<string, string> = {
   'batch-work-limit': 'This photo and size need more work than this tool can do in one go.', 'stopped': 'Stopped. Prepare the sizes again to make this copy.',
   'worker-failed': 'Preparing the sizes stopped unexpectedly. Your source files are unchanged. Try again.', 'processing-failed': COPY.unexpected,
 };
+const jpegDamaged = new Set([
+  'jpeg-invalid-data', 'jpeg-truncated', 'jpeg-invalid-segment', 'jpeg-invalid-marker',
+  'jpeg-missing-end-or-frame', 'jpeg-trailing-or-empty', 'jpeg-invalid-frame', 'jpeg-invalid-scan',
+  'jpeg-invalid-components', 'jpeg-invalid-scan-component', 'jpeg-invalid-restart-interval',
+  'jpeg-invalid-quantization-table', 'jpeg-invalid-huffman-table', 'jpeg-missing-quantization-table',
+  'jpeg-invalid-or-missing-huffman-table',
+]);
 const jpegMetadata = 'This JPEG has extra metadata. Save a plain copy without it.';
 const jpegContainer = 'Use a complete, standard JPEG. Progressive JPEGs don’t work here.';
 export const heldReason = (reason?: string) => reasons[reason ?? '']
-  ?? (reason === 'jpeg-metadata-unsupported' ? jpegMetadata : reason?.startsWith('jpeg-') ? jpegContainer : COPY.unexpected);
+  ?? (reason && jpegDamaged.has(reason) ? reasons['jpeg-invalid-data']!
+    : reason === 'jpeg-metadata-unsupported' ? jpegMetadata : reason?.startsWith('jpeg-') ? jpegContainer : COPY.unexpected);

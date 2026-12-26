@@ -3,6 +3,7 @@ import { embedPngExportMetadata, fileMetadata } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { aiMarkChoice } from '@/lib/layer/aiMark';
 import { canDecodePngWithoutColorConversion, decodePngPixels } from '@/lib/image/pngDecoder';
+import { MAX_AI_EXAMPLE_HEADER_BYTES, probeAiExampleEncodedDimensions } from '@/lib/image/encodedDimensions';
 import { alphaExtent, chooseExportCanvas } from '@/lib/marketplace/layout';
 import { resolveProfile } from '@/lib/marketplace/profiles';
 import { flattenOverWhite, renderMarketplaceProfile, type MarketplaceShadowPort } from '@/lib/marketplace/render';
@@ -21,6 +22,7 @@ import {
 export { classifyMarketplaceImageError, type MarketplaceImageErrorCode };
 
 export const MAX_LOCAL_PIXELS = 40_000_000;
+export const MAX_LOCAL_CUTOUT_PIXELS = 16 * 1024 * 1024;
 export type MarketplaceInputOrigin = 'file' | 'folder' | 'project' | 'document';
 // Each load transfers a fresh temporary container; intake and processing clear its byte view on exit.
 export type LoadedInput = { kind: 'bytes'; bytes: Uint8Array } | { kind: 'pixels'; width: number; height: number; rgba: Uint8Array };
@@ -72,10 +74,25 @@ async function digest(data: Uint8Array): Promise<string> { const bytes = await c
 export async function prepareMarketplaceInput(item: MarketplaceInputItem, signal: AbortSignal) {
   const loaded = await item.load(signal);
   try {
-    const { route, pixels } = await inspect(loaded);
+    const inspected = await inspect(loaded);
+    let { route } = inspected;
+    let size: { width: number; height: number } | undefined = inspected.pixels ? { width: inspected.pixels.width, height: inspected.pixels.height } : undefined;
+    if (route.route === 'skip' && route.reason === 'jpeg' && loaded.kind === 'bytes' && loaded.bytes.length > 3) {
+      try {
+        const probeBytes = loaded.bytes.slice(0, MAX_AI_EXAMPLE_HEADER_BYTES);
+        const probed = await probeAiExampleEncodedDimensions(new Blob([probeBytes], { type: 'image/jpeg' }), 'image/jpeg');
+        size = probed;
+        if (!validSize(probed.width, probed.height) || probed.width * probed.height > MAX_LOCAL_CUTOUT_PIXELS) {
+          route = { route: 'skip', reason: 'too-large' };
+        }
+      } catch {
+        route = { route: 'skip', reason: 'undecodable' };
+      }
+    } else if (route.route === 'skip' && route.reason === 'opaque' && size && size.width * size.height > MAX_LOCAL_CUTOUT_PIXELS) {
+      route = { route: 'skip', reason: 'too-large' };
+    }
     const hash = await digest(loaded.kind === 'bytes' ? loaded.bytes : loaded.rgba);
-    return { item: { ...item, identity: identity(loaded, hash) }, route,
-      size: pixels ? { width: pixels.width, height: pixels.height } : undefined };
+    return { item: { ...item, identity: identity(loaded, hash) }, route, size };
   } finally { release(loaded); }
 }
 function stems(items: readonly MarketplaceInputItem[]): string[] {

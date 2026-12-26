@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { flattenOverWhite } from '@/lib/marketplace/render';
 import { validateMarketplaceReport } from '@/lib/marketplace/report';
-import { classifyMarketplaceImageError, classifyMarketplaceInput, downloadableMarketplaceReport, runMarketplaceBatchInBrowser, type MarketplaceInputItem } from './marketplaceRun';
+import { classifyMarketplaceImageError, classifyMarketplaceInput, downloadableMarketplaceReport, prepareMarketplaceInput, runMarketplaceBatchInBrowser, type MarketplaceInputItem } from './marketplaceRun';
 
 function pixels(width: number, height: number, disk: boolean) { const rgba = new Uint8Array(width * height * 4); for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const i = (y * width + x) * 4, r = Math.hypot(x + .5 - width / 2, y + .5 - height / 2); const alpha = disk ? Math.max(0, Math.min(1, 450.5 - r)) : Number(x >= width / 2 - 6 && x < width / 2 + 6 && y >= height / 2 - 6 && y < height / 2 + 6); const shade = disk ? 1 - .35 * (r / 450) ** 2 : 1; rgba[i] = disk ? Math.round(200 * shade) : 50; rgba[i+1] = disk ? Math.round(40 * shade) : 50; rgba[i+2] = rgba[i+1]!; rgba[i+3] = Math.round(alpha * 255); } return { kind: 'pixels' as const, width, height, rgba }; }
 function item(name: string, value: ReturnType<typeof pixels>): MarketplaceInputItem { return { id: name, name, path: name, origin: 'file', load: async () => ({ ...value }) }; }
@@ -29,6 +29,16 @@ describe('marketplace browser run', () => {
     const tagged = new Uint8Array(alpha.length + 12); tagged.set(alpha.subarray(0,33)); tagged.set([0,0,0,0,105,67,67,80,0,0,0,0],33); tagged.set(alpha.subarray(33),45);
     expect(await classifyMarketplaceInput(bytes(tagged), false)).toEqual({ route: 'skip', reason: 'colour-managed' });
     expect(await classifyMarketplaceInput({ kind: 'pixels', width: 2, height: 2, rgba: new Uint8Array(3) }, false)).toEqual({ route: 'skip', reason: 'undecodable' });
+  });
+  it('flags a damaged JPEG as undecodable and a >16 MP JPEG as too-large on intake', async () => {
+    const corruptJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x43, 0x4f, 0x52, 0x52, 0x55, 0x50, 0x54]);
+    const broken: MarketplaceInputItem = { id: 'broken', name: 'broken.jpg', path: 'broken.jpg', origin: 'file', load: async () => ({ kind: 'bytes', bytes: corruptJpeg }) };
+    expect((await prepareMarketplaceInput(broken, new AbortController().signal)).route).toEqual({ route: 'skip', reason: 'undecodable' });
+    const bigJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 4000 >>> 8, 4000 & 0xff, 6000 >>> 8, 6000 & 0xff, 1, 1, 17, 0]);
+    const big: MarketplaceInputItem = { id: 'big', name: 'big.jpg', path: 'big.jpg', origin: 'file', load: async () => ({ kind: 'bytes', bytes: bigJpeg }) };
+    const preparedBig = await prepareMarketplaceInput(big, new AbortController().signal);
+    expect(preparedBig.route).toEqual({ route: 'skip', reason: 'too-large' });
+    expect(preparedBig.size).toEqual({ width: 6000, height: 4000 });
   });
   it('renders fixtures and validates the downloadable report', async () => {
     const start = performance.now(); const result = await runMarketplaceBatchInBrowser([item('cutout-disk.png', pixels(1200,1200,true)), item('tiny-dot.png', pixels(400,400,false))], options, {}, control());

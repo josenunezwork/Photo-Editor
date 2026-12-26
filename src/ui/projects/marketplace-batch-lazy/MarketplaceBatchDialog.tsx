@@ -27,7 +27,7 @@ import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/
 import { FIELD_CLASS, FIELD_FIGURE_CLASS } from '@/ui/primitives/textFieldClass';
 import { cutoutMarketplaceInput, needsSourceCutout, retainMarketplaceInput, MarketplaceSubjectNotFound, keepMarketplaceBackground } from './sourceCutout';
 
-type Listed = { item: MarketplaceInputItem; route: MarketplaceInputRoute; size?: string; captured?: boolean; preview?: Blob; failed?: boolean; cutoutReason?: string };
+type Listed = { item: MarketplaceInputItem; route: MarketplaceInputRoute; size?: string; captured?: boolean; preview?: Blob; failed?: boolean; cutoutReason?: string; cutoutError?: string };
 /** Radix items cannot carry an empty value, so the prompt row has its own; choosing it does nothing. */
 const projectPromptValue = (ids: readonly string[]) => { let value = '__choose__'; while (ids.includes(value)) value += '_'; return value; };
 const ids = ['amazon-main', 'shopify', 'ebay', 'walmart'] as const;
@@ -36,7 +36,7 @@ const quietIcon = 'btn btn-ghost focus-ring mo-press flex h-7 w-7 shrink-0 items
 const card = (selected: boolean, unavailable = false, compact = false) => (compact ? 'items-center gap-2 p-2 ' : 'flex-col items-start gap-1 p-3 ') + 'relative flex min-w-0 cursor-pointer rounded-floating text-left ' +
   (unavailable && !selected ? 'focus-ring-has cursor-default bg-control-fill text-muted' : choiceCardLabel(selected));
 const checker = { backgroundColor: 'var(--bg-input)', backgroundImage: 'conic-gradient(var(--bg-hover) 25%, transparent 0 50%, var(--bg-hover) 0 75%, transparent 0)', backgroundSize: '12px 12px' };
-const VERDICT_TONES = { error: 'text-danger', fail: 'text-danger', warn: 'text-warn', pass: 'text-success' } as const;
+const VERDICT_TONES = { error: 'text-danger', fail: 'text-danger', warn: 'text-ask', pass: 'text-primary' } as const;
 const VERDICT_GLYPHS = { error: CircleAlert, fail: X, warn: TriangleAlert, pass: Check } as const;
 const profileLabel = (id: string) => ids.find(known => known === id) ? MARKETPLACE_PROFILES[id as (typeof ids)[number]].label : id;
 /** The canvas each profile exports. An adaptive one shrinks for a small photo; Walmart's is the minimum the person types. */
@@ -68,6 +68,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
   const [cutting, setCutting] = useState(false), [cutoutFailed, setCutoutFailed] = useState(false);
   const [sourceUrls, setSourceUrls] = useState<Record<string, string>>({});
   const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
+  const [brokenThumbs, setBrokenThumbs] = useState<ReadonlySet<string>>(() => new Set());
   const [dragging, setDragging] = useState(false), [dropNote, setDropNote] = useState('');
   const documentSourcePath = useRef(items.find(entry => entry.item.origin === 'document')?.item.path);
   const mounted = useRef(true);
@@ -113,12 +114,25 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
         try {
           const prepared = await cutoutMarketplaceInput(entry.item, controller.signal, setProgress);
           if (!mounted.current || controller.signal.aborted) return;
-          setItems(old => old.map(current => current.item.id === entry.item.id ? { ...current, ...prepared, route: { route: 'local' }, captured: true, failed: false } : current));
+          setItems(old => old.map(current => current.item.id === entry.item.id ? { ...current, ...prepared, route: { route: 'local' }, captured: true, failed: false, cutoutError: undefined } : current));
         } catch (e) {
           if (!mounted.current || controller.signal.aborted) return;
-          if (e instanceof MarketplaceSubjectNotFound) setItems(old => old.map(current => current.item.id === entry.item.id ? { ...current, item: e.item, preview: e.preview, failed: true, cutoutReason: e.message } : current));
-          const known = [COPY.cutoutEmpty, COPY.cutoutNeedsCheck, COPY.cutoutMoreThanOneProduct, COPY.cutoutTooLarge, COPY.cutoutChanged];
-          failures.push(e instanceof Error && known.some(message => message === e.message) ? e.message : COPY.cutoutFailed);
+          const known = [COPY.cutoutEmpty, COPY.cutoutNeedsCheck, COPY.cutoutMoreThanOneProduct, COPY.cutoutTooLarge, COPY.cutoutChanged, SKIP_LABELS.undecodable];
+          const reason = e instanceof Error && known.some(message => message === e.message) ? e.message : COPY.cutoutFailed;
+          if (e instanceof MarketplaceSubjectNotFound) {
+            setItems(old => old.map(current => current.item.id === entry.item.id ? { ...current, item: e.item, preview: e.preview, failed: true, cutoutReason: e.message, cutoutError: undefined } : current));
+          } else {
+            const terminalSkip = reason === COPY.cutoutTooLarge ? 'too-large' as const
+              : reason === SKIP_LABELS.undecodable ? 'undecodable' as const
+                : reason === COPY.cutoutChanged ? 'changed' as const
+                  : null;
+            setItems(old => old.map(current => current.item.id === entry.item.id ? {
+              ...current,
+              cutoutError: reason,
+              ...(terminalSkip ? { route: { route: 'skip' as const, reason: terminalSkip } } : {}),
+            } : current));
+          }
+          failures.push(reason);
         }
       }
       if (failures.length) { setCutoutFailed(true); setError(failures.length === 1 ? failures[0]! : COPY.cutoutFailures(failures.length)); }
@@ -226,8 +240,11 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
   const keptOutputs = result?.report.images.filter(image => items.some(entry => entry.item.keepBackground && entry.item.path === image.source.path)).flatMap(image => image.outputs.map(output => ({ name: `${image.stem}-${output.profileId}.png`, blob: result.files.get(output.path) }))).filter(entry => entry.blob) ?? [];
   const downloads = result ? exportPlan(result, includeWarnings) : [];
   const canDownload = downloads.length > 0;
+  const readyCount = items.filter(entry => entry.route.route !== 'skip').length;
   // Run's reason sits beside it, in the footer's one status line.
-  const refused = invalid || (cutoutItems.length === items.length ? COPY.cutoutFirst(items.length) : '');
+  const refused = invalid || (readyCount === 0 ? (cutoutItems.length > 0 ? COPY.cutoutFirst(cutoutItems.length) : COPY.noReadyPhotos) : '');
+  const mixedNote = !running && !cutting && !refused && !result && readyCount > 0 && readyCount < items.length
+    ? COPY.readySummary(readyCount, items.length - readyCount) : '';
   const cards = result ? resultCards(result) : [];
   const dropFiles = (list: FileList | null | undefined) => {
     if (locked) return;
@@ -238,10 +255,10 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
   return <Dialog open onOpenChange={open => { if (!open) { abort.current.abort(); intake.current.abort(); onClose(); } }} title={COPY.title} subtitle={COPY.subtitle} icon={ShoppingBag} tone="tool" surfaceWidthClass="w-[min(760px,calc(100vw-24px))]" footer={<>
     {/* At the far left, never where Check and Download arrive: a late press on Stop must not check again or save files. */}
     {running || cutting ? <button ref={stop} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => abort.current.abort()}>{COPY.stop}</button> : null}
-    <div className="min-w-0 flex-1 space-y-1.5"><p id="marketplace-run-status" className="text-[12px] text-secondary" role="status" aria-atomic="true">{running || cutting ? progress : refused ? refused : result ? `${result.stopped ? COPY.stopped + ' ' : result.completion.state === 'result-limit' ? COPY.resultLimit + ' ' : ''}${COPY.results}: ${COPY.summary(result.report.summary.checked, result.report.summary.passed, result.report.summary.warned, result.report.summary.failed)}${result.completion.unfinished ? ' ' + COPY.unfinished(result.completion.unfinished) : ''}` : ''}</p>
+    <div className="min-w-0 flex-1 space-y-1.5"><p id="marketplace-run-status" className="text-[12px] text-secondary" role="status" aria-atomic="true">{running || cutting ? progress : refused ? refused : result ? `${result.stopped ? COPY.stopped + ' ' : result.completion.state === 'result-limit' ? COPY.resultLimit + ' ' : ''}${COPY.results}: ${COPY.summary(result.report.summary.checked, result.report.summary.passed, result.report.summary.warned, result.report.summary.failed)}${result.completion.unfinished ? ' ' + COPY.unfinished(result.completion.unfinished) : ''}` : mixedNote}</p>
       {running && <div role="progressbar" aria-label={COPY.running} aria-valuemin={0} aria-valuemax={items.length} aria-valuenow={doneCount} className="w-full max-w-80"><PhotoArches done={doneCount} total={items.length} /></div>}</div>
     {running || cutting ? null : <>
-      <button className={canDownload ? secondary : DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled={(opening && !refused) || undefined} disabled={!!refused} aria-describedby={refused ? 'marketplace-run-status' : undefined} onClick={() => { if (!opening) void run(); }}>{COPY.run(items.length)}</button>
+      <button className={canDownload ? secondary : DIALOG_SUBMIT_BUTTON_CLASS} aria-disabled={(opening && !refused) || undefined} disabled={!!refused} aria-describedby={refused ? 'marketplace-run-status' : undefined} onClick={() => { if (!opening) void run(); }}>{COPY.run(readyCount)}</button>
       {canDownload && <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => downloads.forEach(({ blob, fileName }) => downloadBlob(blob, fileName))}>{COPY.download(downloads.length, includeWarnings)}</button>}
     </>}
   </>}>
@@ -260,9 +277,9 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
         <p aria-live="polite" className={dropNote ? 'text-[12px] text-secondary' : 'sr-only'}>{dropNote}</p>
         {items.length > 0 && <ul ref={itemList} aria-label={COPY.images} className="flex max-h-72 flex-col divide-y divide-hairline overflow-y-auto rounded-floating bg-control-fill">{items.map((entry, index) => <li className="flex flex-wrap items-center gap-3 px-3 py-2" key={`${entry.item.id}-${index}`}>
           {sourceUrls[entry.item.id] ? <img className="h-12 w-12 shrink-0 rounded object-contain" style={checker} src={sourceUrls[entry.item.id]} alt={COPY.cutoutPreview(entry.item.name)} />
-            : thumbUrls[entry.item.id] ? <img className="h-12 w-12 shrink-0 rounded bg-inset object-cover" src={thumbUrls[entry.item.id]} alt="" />
+            : thumbUrls[entry.item.id] && !brokenThumbs.has(entry.item.id) ? <img className="h-12 w-12 shrink-0 rounded bg-inset object-cover" src={thumbUrls[entry.item.id]} alt="" onError={() => setBrokenThumbs(old => new Set(old).add(entry.item.id))} />
             : <span aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center rounded bg-control-fill-hover text-muted"><ImageIcon className="h-4 w-4" /></span>}
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="min-w-0 break-all font-medium">{entry.item.origin === 'document' ? COPY.thisPhoto(entry.item.name, entry.size!) : entry.item.name + (entry.size ? ` (${entry.size})` : '')}</span><span className={'flex items-center gap-1 text-[11px] ' + (entry.failed || entry.route.route === 'skip' ? 'text-primary' : 'text-muted')}>{entry.failed || entry.route.route === 'skip' ? <TriangleAlert aria-hidden="true" className="h-3 w-3 shrink-0 text-warn" /> : null}<span className="min-w-0">{entry.failed ? entry.cutoutReason ?? COPY.cutoutEmpty : entry.item.keepBackground ? COPY.keptBackground : entry.preview ? COPY.cutoutReady : entry.captured ? COPY.capturedSource : entry.item.origin === 'document' ? COPY.captureOnRun : entry.route.route === 'local' ? COPY.runsHere : entry.route.route === 'worker' ? COPY.needsWorker : needsSourceCutout(entry.route) ? SKIP_LABELS[entry.route.reason] : `${COPY.skipped}: ${SKIP_LABELS[entry.route.reason]}`}</span></span></div>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="min-w-0 break-all font-medium">{entry.item.origin === 'document' ? COPY.thisPhoto(entry.item.name, entry.size!) : entry.item.name + (entry.size ? ` (${entry.size})` : '')}</span><span className={'flex items-center gap-1 text-[11px] ' + (entry.failed || entry.cutoutError || entry.route.route === 'skip' ? 'text-primary' : 'text-muted')}>{entry.failed || entry.cutoutError || entry.route.route === 'skip' ? <TriangleAlert aria-hidden="true" className="h-3 w-3 shrink-0 text-ask" /> : null}<span className="min-w-0">{entry.failed ? entry.cutoutReason ?? COPY.cutoutEmpty : entry.cutoutError ? entry.cutoutError : entry.item.keepBackground ? COPY.keptBackground : entry.preview ? COPY.cutoutReady : entry.captured ? COPY.capturedSource : entry.item.origin === 'document' ? COPY.captureOnRun : entry.route.route === 'local' ? COPY.runsHere : entry.route.route === 'worker' ? COPY.needsWorker : needsSourceCutout(entry.route) ? SKIP_LABELS[entry.route.reason] : `${COPY.skipped}: ${SKIP_LABELS[entry.route.reason]}`}</span></span></div>
           <Tooltip content={COPY.removeImage(entry.item.name)} side="left">
             <button data-marketplace-remove="" className={quietIcon} aria-label={COPY.removeImage(entry.item.name)} disabled={locked} onClick={() => { removedAt.current = index; setItems(old => old.filter((_, i) => i !== index)); }}><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
           </Tooltip>
@@ -272,8 +289,8 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
             {engineSetup && canvasActions?.openSamSelection && <button className={secondary} disabled={locked} onClick={() => void selectManually(entry, true)}>{COPY.engineSelection}</button>}</div>
             <p className="text-[11px] text-muted">{COPY.manualDetails}</p>{!canvasActions && <p className="text-[11px] text-muted">{COPY.editSource}</p>}
           </div>}</li>)}</ul>}
-        {cutoutItems.length > 0 && <div className="space-y-2 rounded-floating bg-warn-surface p-3">
-          <div className="flex flex-wrap items-center gap-3"><Scissors aria-hidden="true" className="h-4 w-4 shrink-0 text-warn" /><p className="mr-auto">{COPY.cutoutNeeded(cutoutItems.length)}</p>
+        {cutoutItems.length > 0 && <div className="space-y-2 rounded-floating border border-hairline bg-control-fill p-3">
+          <div className="flex flex-wrap items-center gap-3"><Scissors aria-hidden="true" className="h-4 w-4 shrink-0 text-ask" /><p className="mr-auto">{COPY.cutoutNeeded(cutoutItems.length)}</p>
           <button className={secondary} disabled={locked} onClick={() => void cutOut()}>{cutoutFailed ? COPY.cutoutRetry : COPY.cutout}</button></div>
           <DialogDetails summary={COPY.howItWorks}><p className="text-[11px] text-muted">{COPY.cutoutDetails}</p></DialogDetails>
           {cutoutFailed && error && <p role="alert" className="rounded bg-danger-surface px-3 py-2 text-primary">{error}</p>}

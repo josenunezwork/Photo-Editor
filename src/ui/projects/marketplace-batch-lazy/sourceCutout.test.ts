@@ -115,6 +115,10 @@ it('refuses oversized JPEG headers before allocating decoded pixels', async () =
   await expect(cutoutMarketplaceInput(item(jpegInput(8192, 4096)), new AbortController().signal, vi.fn())).rejects.toThrow(COPY.cutoutTooLarge);
   expect(decode).not.toHaveBeenCalled();
 });
+it('maps a mid-scan JPEG decode failure to the undecodable skip reason', async () => {
+  vi.stubGlobal('createImageBitmap', vi.fn(async () => { throw new DOMException('truncated', 'EncodingError'); }));
+  await expect(cutoutMarketplaceInput(item(jpegInput(200, 200)), new AbortController().signal, vi.fn())).rejects.toThrow('This image could not be opened.');
+});
 it.each([true, false])('decodes an admitted JPEG and closes its bitmap (context=%s)', async available => {
   const close = vi.fn();
   vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 2, height: 1, close })));

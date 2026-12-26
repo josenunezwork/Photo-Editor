@@ -267,7 +267,7 @@ function StepProgressBar({ done, total, label }: { readonly done: number; readon
 /** One row of the notes list on Choose Samples and Apply: a small dot, then the note. */
 function SampleNote({ children, warn = false }: { readonly children: ReactNode; readonly warn?: boolean }) {
   return <li className="flex min-w-0 items-center gap-2 text-[12px] text-secondary">
-    <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${warn ? 'bg-warn' : 'bg-secondary'}`} />
+    <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${warn ? 'bg-ask' : 'bg-secondary'}`} />
     <div className="min-w-0">{children}</div>
   </li>;
 }
@@ -1533,7 +1533,7 @@ export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedI
     </div>
     <div className="flex flex-wrap items-end gap-2">
       <label className="grid gap-1 text-[12px] text-primary">{COPY.nameLabel}
-        <input className={FIELD_CLASS.dialog + ' w-52'} disabled={saving} readOnly={Boolean(reproof)}
+        <input className={FIELD_CLASS.dialog + ' w-72 max-w-full'} disabled={saving} readOnly={Boolean(reproof)}
           maxLength={80} onChange={event => setLookName(event.currentTarget.value)} value={lookName} />
       </label>
       <button aria-describedby={saveBlocked || proofBusy ? 'project-method-save-help' : undefined} className={PRIMARY}
@@ -2043,7 +2043,7 @@ export function ProjectLooksDialog({ project, fixKinds = NO_FIX_KINDS, selectedI
                     {/* A suggestion is a word on the caption line, not a badge over the photo. */}
                     {suggestedHere ? <span className="shrink-0 font-medium text-accent">{COPY.suggested}</span> : null}
                     {note ? <span className="flex min-w-0 items-center gap-1" data-project-method-sample-status={note.kind} title={note.text}>
-                      <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${note.kind === 'needs-check' ? 'bg-warn' : 'bg-secondary'}`} />
+                      <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${note.kind === 'needs-check' ? 'bg-ask' : 'bg-secondary'}`} />
                       {/* When the short word is the whole note (Checking…), it is the description itself. */}
                       {markWord === note.text ? <span className="min-w-0 truncate" id={noteId}>{markWord}</span>
                         : markWord ? <span aria-hidden="true" className="min-w-0 truncate">{markWord}</span> : null}
