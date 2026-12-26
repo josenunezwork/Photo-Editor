@@ -48,4 +48,20 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
   ],
+  // Pure worker-safe face tiling math dynamically loaded by `subjectCutout.worker.ts` (zero React/page imports).
+  'menu-rare-hide-private-faces': [
+    'src/lib/pixelOps/hidePrivate/findPrivateFaces.ts',
+  ],
+  // Edit ▸ Hide Private Details: its window, pixel-destroying redactor, and worker host.
+  'menu-rare-hide-private': [
+    'src/lib/pixelOps/hidePrivate/findPrivateDetails.ts',
+    'src/lib/pixelOps/hidePrivate/hidePrivateDetailsProtocol.ts',
+    'src/lib/pixelOps/hidePrivate/hidePrivateDetailsWorkerClient.ts',
+    'src/lib/pixelOps/hidePrivate/hidePrivateTypes.ts',
+    'src/lib/pixelOps/hidePrivate/redactPixels.ts',
+    'src/ui/dialogs/HidePrivateDetailsDialog.tsx',
+    'src/ui/dialogs/hidePrivateDetailsCommit.ts',
+    'src/ui/dialogs/hidePrivateDetailsCopy.ts',
+    'src/ui/dialogs/hidePrivateLayerErase.ts',
+  ],
 } as const;

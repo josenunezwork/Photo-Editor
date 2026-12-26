@@ -89,6 +89,10 @@ More: [Take something away](painting.md#take-something-away), [Filters](filters.
 
 **Edit ▸ Combine Group Photos…** lines up two to five shots of the same scene, lets you click anyone to take their best shot, and opens a layered photo where every taken part has its own mask.
 
+## Hide private details
+
+**Edit ▸ Hide Private Details…** finds faces, number plates and lines of small writing on your computer, lets you click or drag over anything else to cover with irreversible blocks, blur or solid fill, and optionally removes the hidden areas from the layers below in the project file.
+
 ## Prepare a print
 
 1. Press ⇧⌘E, choose the preset **Print** and the paper. A line says whether the photo has enough pixels.

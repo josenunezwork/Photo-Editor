@@ -63,6 +63,9 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'combine photos', 'combine images', 'combine pictures', 'combine two photos', 'put two photos together', 'add another', 'add another photo', 'add another image', 'add another picture', 'insert photo', 'insert image', 'insert picture', 'overlay photo', 'overlay image']],
   [['Edit > Combine Group Photos'], [
     'group photo', 'group shot', 'blinking', 'blinked', 'closed eyes', 'open eyes', 'eyes closed', 'swap face', 'face swap', 'best take', 'everyone smiling', 'everyone looks good', 'merge group', 'combine group']],
+  [['Edit > Hide Private Details'], [
+    'blur face', 'hide face', 'hide faces', 'pixelate face', 'pixelate', 'mosaic', 'censor', 'redact', 'privacy', 'private details',
+    'license plate', 'number plate', 'hide plate', 'blur plate', 'car plate', 'hide address', 'hide label', 'hide name', 'hide text', 'cover face', 'anonymize']],
   [['File > Export for Web'], [
     'save photo as jpg', 'save photo as jpeg', 'save photo as png', 'save image as jpg', 'save image as png', 'save to computer', 'save to my computer', 'send', 'email', 'post online', 'save for web']],
   [['File > Print'], [
