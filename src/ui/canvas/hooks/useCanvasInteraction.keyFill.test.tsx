@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { activeLayerOf } from '@/model/Layer';
 import { createBlankDocument } from '@/model/Document';
+import { emptyHistogramData } from '@/model/Histogram';
 import { createSelectionFromMask } from '@/model/Selection';
 import { forgetFullResolutionUpgrade, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
@@ -193,6 +194,25 @@ describe('Delete and Backspace selection clear and fill behaviours', () => {
     expect(bridge.applyCoverage).not.toHaveBeenCalled();
     input.remove();
 
+    unmount();
+  });
+
+  it('with nothing selected, a fill key lays the color over the photo on a layer of its own, as one Undo step', () => {
+    const picture = emptyHistogramData();
+    for (const levels of [picture.red, picture.green, picture.blue]) { levels[20] = 40; levels[200] = 24; }
+    const bridge = { ...bridgeRecorder(), captureHistogram: vi.fn(() => ({ ...picture, sampleCount: 64 })) };
+    const photo = createBlankDocument(8, 8, 'fill-over-photo');
+    useEditorStore.setState({ document: photo, resourceBridge: bridge });
+    const { unmount } = renderHook(useHarness);
+
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', altKey: true, bubbles: true, cancelable: true })); });
+
+    const filled = useEditorStore.getState();
+    expect(filled.document?.layers).toEqual([photo.layers[0], expect.objectContaining({ id: filled.document?.activeLayerId })]);
+    expect(bridge.createLayer).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: filled.document?.activeLayerId }), [1, 0, 0, 1]);
+    expect(bridge.applySelectionCoverage).not.toHaveBeenCalled();
+    act(() => { filled.undo(); });
+    expect(useEditorStore.getState().document?.layers).toEqual(photo.layers);
     unmount();
   });
 });

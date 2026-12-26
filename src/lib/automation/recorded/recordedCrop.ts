@@ -2,16 +2,22 @@
  * A crop that repeats: the box a person kept on one photo, and where it goes on the next. A photo of the recorded size
  * gives the same pixels. Any other gets a box of the same proportions around the same point of the photo, as large a
  * share of what would fit there as before, and moved in where it would cross an edge.
+ * A canvas size repeats as it was asked for: so many pixels, a share, a margin or a shape, from the same anchor.
  */
 
+import type { CanvasSideAsk, canvasSizeAsked } from '@/lib/document/canvasFrame';
 import { rotatePointAround } from '@/lib/layer/layerTransform';
 import { cropOutputRect } from '@/tools/cropOutput';
 import { CROP_PRESETS } from '@/tools/cropPresets';
-import type { RecordedCropV1 } from './recordedAutomationTypes';
+import type { RecordedHoldReasonKeyV1 } from './recordedAutomationCopy';
+import { RECORDED_AUTOMATION_LIMITS, type RecordedCanvasV1, type RecordedCropV1 } from './recordedAutomationTypes';
+import { recordedResizeOffsetV1 } from './recordedGeneralize';
 
 type Size = Readonly<{ width: number; height: number }>;
 /** `x` and `y` are its middle, on the photo as it lay before it was turned by `angle` (radians) about its own middle. */
 export type RecordedCropPlaceV1 = Readonly<{ x: number; y: number; width: number; height: number; angle: number }>;
+/** `reason`: why this photo is held instead. */
+export type RecordedCanvasPlaceV1 = RecordedCropPlaceV1 & Readonly<{ reason: RecordedHoldReasonKeyV1 | null }>;
 
 /** The Crop tool's own name for these proportions, either way up; null for a free box. */
 function ratioName({ width, height }: Size): string | null {
@@ -46,4 +52,47 @@ export function recordedCropOnV1(crop: RecordedCropV1, photo: Size): RecordedCro
   // Without a turn it falls on whole pixels, which are copied as they are.
   const whole = (at: number, size: number) => Math.round(at - size / 2) + size / 2;
   return angle ? { x, y, width, height, angle } : { x: whole(x, width), y: whole(y, height), width, height, angle };
+}
+
+const isWhole = (ask: CanvasSideAsk): boolean => ('share' in ask && ask.share === 1) || ('add' in ask && ask.add === 0) || ('addShare' in ask && ask.addShare === 0);
+
+/** What was asked of the two sides, in one figure where they agree. */
+function saySides(width: CanvasSideAsk, height: CanvasSideAsk): string {
+  if ('follows' in width || 'follows' in height) {
+    const ask = 'follows' in width ? height : width;
+    return 'px' in ask ? `${ask.px.toString()} px ${ask === width ? 'wide' : 'high'}` : saySides(ask, ask);
+  }
+  const one = (ask: CanvasSideAsk): readonly [figure: string, unit: string] => {
+    if ('px' in ask) return [ask.px.toString(), ' px'];
+    if ('add' in ask) return [ask.add.toString(), ' px'];
+    return [(Math.round(('share' in ask ? ask.share : 'addShare' in ask ? ask.addShare : 1) * 1000) / 10).toString(), '%'];
+  };
+  const [across, unit] = one(width), [down, unitDown] = one(height);
+  // A size in pixels always names both sides.
+  if (across === down && unit === unitDown && !('px' in width)) return across + unit;
+  return (unit === ' px' && unitDown === unit ? across : across + unit) + ' × ' + down + unitDown;
+}
+
+export function sayRecordedCanvasV1({ asked: { height, shape, width } }: RecordedCanvasV1): string {
+  const to = shape ? (shape[0] === shape[1] ? 'a square' : shape.join(':')) : '';
+  if (to && isWhole(width) && isWhole(height)) return 'Extend the canvas to ' + to;
+  const isMargin = 'add' in width || 'addShare' in width;
+  const sides = !isMargin || isWhole(width) === isWhole(height) ? saySides(width, height)
+    : isWhole(height) ? saySides(width, width) + ' left and right' : saySides(height, height) + ' top and bottom';
+  return (isMargin ? 'Add a margin of ' : 'Set the canvas to ') + sides + (to && ', then to ' + to);
+}
+
+/**
+ * The canvas that the same request gives another photo, as a box that may reach past its edges. A photo that it would
+ * cut, or leave with empty room, when the recording did not, is held: nobody saw that happen.
+ */
+export function recordedCanvasOnV1({ anchor, asked, height, of, width }: RecordedCanvasV1, photo: Size, sizeAsked: typeof canvasSizeAsked): RecordedCanvasPlaceV1 {
+  const made = { width, height };
+  const size = photo.width === of.width && photo.height === of.height ? made : sizeAsked(photo, asked, anchor);
+  const cuts = (canvas: Size, on: Size) => canvas.width < on.width || canvas.height < on.height;
+  const opens = (canvas: Size, on: Size) => canvas.width > on.width || canvas.height > on.height;
+  const isTooLarge = Math.max(size.width, size.height) > RECORDED_AUTOMATION_LIMITS.maxCanvasPx;
+  const reason = isTooLarge ? 'canvas-too-large' : cuts(size, photo) && !cuts(made, of) ? 'canvas-cuts' : opens(size, photo) && !opens(made, of) ? 'canvas-larger' : null;
+  const canvas = isTooLarge ? photo : size, offset = recordedResizeOffsetV1({ width: canvas.width, height: canvas.height, anchor }, photo);
+  return { x: canvas.width / 2 - offset.x, y: canvas.height / 2 - offset.y, width: canvas.width, height: canvas.height, angle: 0, reason };
 }

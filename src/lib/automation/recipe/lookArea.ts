@@ -138,7 +138,8 @@ export function adjustmentAreaOriginV1(document: Document, layer: Layer, area: A
 
 /**
  * `entries` is the applied History that led to `document`; `nodeId` names one look on the layer. A recording repeats its
- * crops, so with `throughCrops` an area made before one is still that area; without it a crop has cut it.
+ * crops and the canvas sizes a person set, so with `throughCrops` an area made before one is still that area; without it a
+ * crop has cut it.
  */
 export function lookAreaV1(document: Document, layerId: string, entries: readonly Command[], nodeId?: string, throughCrops = false): LookAreaV1 {
   const byId = new Map(document.layers.map((layer) => [layer.id, layer]));
@@ -171,7 +172,7 @@ export function lookAreaV1(document: Document, layerId: string, entries: readonl
   for (let entryIndex = entries.length - 1; entryIndex >= 0; entryIndex -= 1) {
     const entry = entries[entryIndex]!;
     const recorded = throughCrops ? readHistoryRecordedPayloadV1(historyRecordedWitnessV1(entry), entry)?.payload : undefined;
-    if (recorded?.kind === 'crop' && recorded.width === width && recorded.height === height) {
+    if ((recorded?.kind === 'crop' || (recorded?.kind === 'resize-canvas' && recorded.asked)) && recorded.width === width && recorded.height === height) {
       ({ width, height } = recorded.of);
       continue;
     }

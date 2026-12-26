@@ -1,5 +1,6 @@
 import type { AutomationRecipeStep, AutomationTextLayerStep } from './recipeTypes';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
+import type { CanvasSizeAsk } from '@/lib/document/canvasFrame';
 import type { Document } from '@/model/Document';
 import type { CanvasAnchor, MarqueeShape } from '@/model/EditorValueTypes';
 import type { SelectionBounds, SelectionCombineMode } from '@/model/Selection';
@@ -241,8 +242,8 @@ export type RecordedTextStyleV1 = Readonly<Pick<AutomationTextLayerStep, 'bold' 
 
 export type RecordedWitnessPayloadV1 =
   | Readonly<{ kind: 'selection'; selectionKind: RecordedSelectionKindV1; mode: SelectionCombineMode; bbox: RecordedFractionBoxV1 | null; subjectKind: 'subject' | 'background' | null }>
-  /** `of`: the canvas before it. */
-  | Readonly<{ kind: 'resize-canvas'; width: number; height: number; anchor: CanvasAnchor; of: Readonly<{ width: number; height: number }> }>
+  /** `of`: the canvas before it. `asked`: what a person asked Canvas Size for; absent when no person did. */
+  | Readonly<{ kind: 'resize-canvas'; width: number; height: number; anchor: CanvasAnchor; of: Readonly<{ width: number; height: number }>; asked?: CanvasSizeAsk }>
   /** The box the person kept, in the pixels of a photo of size `of` once it was turned by `angle` radians. */
   | Readonly<{ kind: 'crop'; x: number; y: number; width: number; height: number; angle?: number; of: Readonly<{ width: number; height: number }> }>
   | Readonly<{ kind: 'add-text'; content: string; style: RecordedTextStyleV1; position: RecordedFractionPointV1 | null }>

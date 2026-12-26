@@ -10,6 +10,7 @@
 
 import type { RoleLayer, RoleMatteExpr, RoleName, RoleProgram, RoleReframeSpec } from '@/lib/automation/generalImage/roleProgramTypes';
 import type { AutomationCanvasAnchor, AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
+import type { CanvasSizeAsk } from '@/lib/document/canvasFrame';
 
 export const RECORDED_AUTOMATION_SCHEMA = 'recorded-automation-v1' as const;
 
@@ -32,6 +33,8 @@ export const RECORDED_AUTOMATION_LIMITS = Object.freeze({
   maxNounWords: 3,
   maxAnswerSayChars: 80,
   maxAnswerValueKeys: 8,
+  /** The longest side a canvas may have, as in the editor (MAX_PROJECT_DIMENSION). */
+  maxCanvasPx: 16_384,
 });
 
 /** Nouns go only into the existing `RoleQuery.find` grounding. */
@@ -103,7 +106,7 @@ export type RecordedBindingV1 =
 
 export type RecordedBindingKindV1 = RecordedBindingV1['kind'];
 
-export type RecordedStepKindV1 = 'role-layer' | 'reframe' | 'document' | 'crop';
+export type RecordedStepKindV1 = 'role-layer' | 'reframe' | 'document' | 'crop' | 'canvas';
 
 /** A crop as the person made it, in the recorded photo's own pixels. `recordedCropOnV1` says where it goes on another photo. */
 export interface RecordedCropV1 {
@@ -115,6 +118,16 @@ export interface RecordedCropV1 {
   readonly angle?: number;
   /** The size of the photo it was made on. */
   readonly of: Readonly<{ width: number; height: number }>;
+}
+
+/** Canvas Size as a person set it by hand. `recordedCanvasOnV1` says what the same asks of another photo. */
+export interface RecordedCanvasV1 {
+  /** The canvas it left, and the size of the photo before it. */
+  readonly width: number;
+  readonly height: number;
+  readonly of: Readonly<{ width: number; height: number }>;
+  readonly anchor: AutomationCanvasAnchor;
+  readonly asked: CanvasSizeAsk;
 }
 
 export type RecordedStepStatusV1 = 'decided' | 'needs-decision' | 'cannot-repeat';
@@ -134,7 +147,8 @@ export type RecordedStepV1 =
   | (RecordedStepBaseV1 & Readonly<{ kind: 'role-layer'; literal: RoleLayer }>)
   | (RecordedStepBaseV1 & Readonly<{ kind: 'reframe'; literal: RoleReframeSpec }>)
   | (RecordedStepBaseV1 & Readonly<{ kind: 'document'; literal: AutomationRecipeStep }>)
-  | (RecordedStepBaseV1 & Readonly<{ kind: 'crop'; literal: RecordedCropV1 }>);
+  | (RecordedStepBaseV1 & Readonly<{ kind: 'crop'; literal: RecordedCropV1 }>)
+  | (RecordedStepBaseV1 & Readonly<{ kind: 'canvas'; literal: RecordedCanvasV1 }>);
 
 /**
  * Typed steering constraints (decision 14). The person's words map to these;

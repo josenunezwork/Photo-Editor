@@ -84,9 +84,14 @@ export type PaintCoverageEffect =
 
 export interface NewLayerOptions {
   name?: string;
-  fill?: LayerFill;
+  fill?: LayerFill | `#${string}`;
+  blendMode?: BlendMode;
+  /** 0 to 1. */
+  opacity?: number;
   /** Just below the current layer instead of above it. */
   below?: boolean;
+  /** The step's name in History, for a layer that is made by something else than New Layer. */
+  step?: string;
 }
 
 export interface NewGroupOptions {

@@ -87,8 +87,9 @@ moment, click the small brush to the left of its step in [History](history-and-u
 
 - **Bucket Fill**: click, and the even area under the pointer takes the front color. An outline shows beforehand what will
   be filled. Raise **Threshold** when too little is taken. **Everywhere** fills that color all over the photo.
-- **Edit ▸ Fill…** (⇧Backspace) fills the selection, or the whole layer, with a color, black, white, gray, or from its
-  surroundings. ⌥Backspace fills with the front color at once, ⌘Backspace with the back color.
+- **Edit ▸ Fill…** (⇧Backspace) fills the selection with a color, black, white, gray, or from its surroundings.
+  ⌥Backspace fills with the front color at once, ⌘Backspace with the back color. With nothing selected, the color goes on
+  a new layer above your photo.
 - **Gradient**: drag from where it starts to where it ends; ⇧ keeps it straight. The front color fades to nothing, so the
   photo stays; **Foreground to background** ends in the back color instead. The line stays, so you can pull its ends,
   change their colors and the shape, until you take another tool. **Custom colors** adds more than two.

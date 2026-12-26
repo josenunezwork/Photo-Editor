@@ -10,6 +10,7 @@ import { useEditorStore } from '@/state/editorStore';
 
 import { InlineTextEditor } from './InlineTextEditor';
 import type { TextOriginRoom } from './InlineTextFrame';
+import { useTextMoveSnap } from './useTextMoveSnap';
 
 type InlineTextEditorProps = ComponentProps<typeof InlineTextEditor>;
 
@@ -21,7 +22,7 @@ type InlineTextEditorProps = ComponentProps<typeof InlineTextEditor>;
  * math: a source-sized wrapper projected through the layer's affine/quad
  * transform and the inverse pointer conversion for the source-space editor.
  */
-export interface InlineTextEditorPlaneProps extends Omit<InlineTextEditorProps, 'frameHost' | 'pointerToSource' | 'projectFrame' | 'room' | 'zoom'> {
+export interface InlineTextEditorPlaneProps extends Omit<InlineTextEditorProps, 'frameHost' | 'moveSnap' | 'pointerToSource' | 'projectFrame' | 'room' | 'zoom'> {
   readonly containerRef: RefObject<HTMLElement | null>;
   readonly layer: Layer;
   readonly viewport: Viewport;
@@ -41,6 +42,7 @@ export function InlineTextEditorPlane({ containerRef, layer, text, viewport, ...
   const [frameHost, setFrameHost] = useState<HTMLElement | null>(null);
   const document = useEditorStore(state => state.document);
   const projection = textSourceViewportProjection(layer, viewport);
+  const moveSnap = useTextMoveSnap(layer, viewport.zoom);
 
   if (!projection) {
     return null;
@@ -57,6 +59,7 @@ export function InlineTextEditorPlane({ containerRef, layer, text, viewport, ...
       <InlineTextEditor
         {...editorProps}
         frameHost={frameHost}
+        moveSnap={moveSnap}
         projectFrame={({ x, y }) => applyHomography(projection.sourceToViewport, { x: x + text.x, y: y + text.y })}
         room={room}
         pointerToSource={({ x, y }) => {

@@ -1,6 +1,7 @@
 import { graphBeforeKeptLooksV1 } from '@/ui/canvas/agent/partner/creativePartnerKeptLooks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Compositor } from '@/engine/Compositor';
+import { splitOpVersionedParams } from '@/engine/ops/registry';
 import { plainBackgroundCutout } from '@/lib/marketplace/plainBackgroundCutout';
 import {
   materializeDocumentGeometryPlan,
@@ -153,7 +154,8 @@ function createRealSessionHarness(options: {
   const composite = (doc: Document): { width: number; height: number; data: Uint8Array } => {
     const { width, height } = doc, data = new Uint8Array(width * height * 4);
     const shift = (effect: AdjustmentNode) => {
-      const by = Math.round(12 * Math.max(-1, Math.min(1, Object.values(effect.params).reduce<number>((sum, value) => sum + (typeof value === 'number' ? value : 0), 0))));
+      const { settings } = splitOpVersionedParams(effect.type, effect.params);
+      const by = Math.round(12 * Math.max(-1, Math.min(1, Object.values(settings).reduce<number>((sum, value) => sum + (typeof value === 'number' ? value : 0), 0))));
       return effect.type === 'color-temperature' ? [by, 0, -by] : [by, by, by];
     };
     const recolor = (rgba: Uint8Array, at: number, effect: AdjustmentNode, share: number) => shift(effect).forEach((by, channel) => {

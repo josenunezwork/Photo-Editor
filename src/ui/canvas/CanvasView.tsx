@@ -28,6 +28,7 @@ import { showDocumentEditSuccess } from './documentEditNotifications';
 import { measuredArea } from './measuredArea';
 import { showMemoryLimit } from './memoryLimitToast';
 import { canvasFillCompanion, type GeometryCompanion } from './geometryCompanion';
+import { noteCanvasSizeAsked } from './canvasSizeAsked';
 import { TRIM_COPY } from './trimCopy';
 import type { CanvasFillRequest } from '@/lib/document/canvasFrame';
 import { revealAllOperation, turnCanvasOperation } from '@/lib/document/pastEdgesFrame';
@@ -219,6 +220,7 @@ import { OpeningWaitCard, reachesOpeningWaitCard } from './OpeningWaitCard';
 import { useOpeningDocumentLabel } from './hooks/useOpeningDocumentLabel';
 import { useLaunchedFiles } from './hooks/useLaunchedFiles';
 import { photoFrameTarget } from './photoFrameTarget';
+import { textMoveMarks } from './textMoveMarks';
 import { drawPhotoFrames } from './overlay/photoFramePainter';
 import { usePhotoFrames } from './hooks/usePhotoFrames';
 import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
@@ -3686,7 +3688,7 @@ export function CanvasView() {
         snapMarks,
         snapFadeStep: snapMarks ? guideSnapFadeStep(Math.max(...snapMarks.map(({ since }) => since)), frameNow, prefersReducedMotionRef.current) : -1,
         motionStep: overlayMotionStep(),
-        moveMarks: moveRef.current?.marks ?? null,
+        moveMarks: moveRef.current?.marks ?? textMoveMarks(),
         frameTarget: photoFrameTarget(),
         moveHover: readPointedLayerRow() ?? (activeTool === 'move' ? moveHoverRef.current : null),
         moveSelection: activeTool === 'move' || activeTool === 'transform' || madeFrameOffered ? useEditorStore.getState().selectedLayerIds : null,
@@ -3992,6 +3994,12 @@ export function CanvasView() {
         }
       } else if (framed && liveSignature.moveHover) {
         drawMoveOutlines(context, toScreen, moveOutlines(framed, [liveSignature.moveHover]), canvasInk, { hover: true });
+      }
+
+      const typedMarks = textMoveMarks();
+      if (typedMarks) {
+        drawSnapLines(context, toScreen, typedMarks.lines, canvasInk);
+        drawSnapGaps(context, toScreen, typedMarks.gaps, canvasInk);
       }
 
       drawLastPickMark(paintFrame);
@@ -6683,7 +6691,7 @@ export function CanvasView() {
   );
 
   const resizeCanvasAction = useCallback(
-    ({ width, height, anchor }: SizeRequest, options?: CanvasMutationOptions) => {
+    ({ width, height, anchor, asked }: SizeRequest, options?: CanvasMutationOptions) => {
       const safeWidth = Math.max(1, Math.round(width));
       const safeHeight = Math.max(1, Math.round(height));
       options?.mutationAuthority?.assertActive();
@@ -6692,15 +6700,20 @@ export function CanvasView() {
         resizeCanvasInStore(safeWidth, safeHeight, anchor, { isolationToken: options.mutationAuthority.isolationToken });
         return;
       }
-      return executeManualDocumentGeometry({ kind: 'resize-canvas', width: safeWidth, height: safeHeight, anchor: anchor ?? 'top-left' });
+      const { document: before } = useEditorStore.getState();
+      const request = { width: safeWidth, height: safeHeight, anchor: anchor ?? 'top-left' };
+      return executeManualDocumentGeometry({ kind: 'resize-canvas', ...request }).then(witness => {
+        if (witness && asked) noteCanvasSizeAsked(witness, { ...request, asked }, before);
+        return witness;
+      });
     },
     [executeManualDocumentGeometry, resizeCanvasInStore],
   );
 
-  const resizeCanvasWithFill = useCallback(({ width, height, anchor, color }: CanvasFillRequest) => {
-    const companion = canvasFillCompanion(color);
+  const resizeCanvasWithFill = useCallback(({ color, ...request }: CanvasFillRequest) => {
+    const { width, height, anchor } = request, companion = canvasFillCompanion(color), { document: before } = useEditorStore.getState();
     void executeManualDocumentGeometry({ kind: 'resize-canvas', width, height, anchor }, companion.attach, false, undefined, companion)
-      .then(witness => { if (!witness) companion.discard(); });
+      .then(witness => { if (witness) noteCanvasSizeAsked(witness, request, before); else companion.discard(); });
   }, [executeManualDocumentGeometry]);
 
   const trimCanvas = useCallback((rect: TrimRect) => {

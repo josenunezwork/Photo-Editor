@@ -1,16 +1,16 @@
 /**
- * One photo under a recording's crops and its size rule. Each crop leaves a frame, and a step is bound on the frame it
- * was recorded on, so a place or "the product" means what it meant then. It is drawn where the editor draws it: a look on
- * the photo's own layer over the whole photo, which goes on past a crop, and an adjustment layer over what the last crop
- * leaves. A size rule comes after the crops.
+ * One photo under a recording's crops, canvas sizes and size rule. Each crop or canvas size leaves a frame, and a step is
+ * bound on the frame it was recorded on, so a place or "the product" means what it meant then. It is drawn where the
+ * editor draws it: a look on the photo's own layer over the whole photo, which goes on past a crop, and an adjustment
+ * layer over the last frame, with the color that fills its room. A size rule comes after them.
  */
 
-import type { Rgb } from '@/lib/document/canvasFrame';
+import type { FrameSide, Rgb } from '@/lib/document/canvasFrame';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { resampleFramingRgba } from '@/lib/marketplace/resample';
 import type { RecordedAutomationV1, RecordedStepV1 } from './recordedAutomationTypes';
 import type { RecordedCompiledPlanV1, RecordedFramedPhotoV1, RecordedPhotoBindingV1 } from './recordedCompile';
-import { recordedCropOnV1, type RecordedCropPlaceV1 } from './recordedCrop';
+import { recordedCanvasOnV1, recordedCropOnV1, type RecordedCropPlaceV1 } from './recordedCrop';
 import { flattenOnto, isRecordedEffectStepV1, type RecordedRasterV1 } from './recordedDocumentRender';
 import { recordedHoldsOfV1, type RecordedReplayPlanV1 } from './recordedReplay';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
@@ -18,7 +18,7 @@ import { recordedBytesOfV1, type RecordedRoleSampleV1 } from './recordedRoleAtla
 
 type Size = Readonly<{ width: number; height: number }>;
 
-/** The photo, or what a crop left of it. */
+/** The photo, or what a crop or a canvas size left. */
 export interface RecordedFrameV1 {
   /** Drawn on. */
   readonly pixels: RecordedRoleSampleV1;
@@ -36,12 +36,13 @@ export interface RecordedPartV1 {
 }
 
 export interface RecordedCroppedPhotoV1 {
-  /** The photo first, then what each crop leaves. */
+  /** The photo first, then what each crop or canvas size leaves. */
   readonly frames: readonly RecordedFrameV1[];
   /** In drawing order. */
   readonly parts: readonly RecordedPartV1[];
-  /** The parts' bindings as one photo's: held when any of them is. */
+  /** The parts' bindings as one photo's: held when any of them is, or when a canvas size does not suit it. */
   readonly joined: (replays: readonly RecordedReplayPlanV1[]) => RecordedReplayPlanV1;
+  /** The picture on a later frame. What a crop left out comes back where a canvas size after it makes room, as in the editor. */
   readonly cut: (picture: RecordedRasterV1, from: number, to: number) => RecordedRasterV1;
   /** A mask made on one frame as it lies on another. */
   readonly carry: (mask: Uint8Array, from: number, to: number) => Uint8Array;
@@ -72,6 +73,13 @@ function partsOf(automation: RecordedAutomationV1, cropIds: readonly string[]): 
 
 /** Where a place on one grid lies on another: `u = a·x + b·y + e`, `v = c·x + d·y + f`. */
 type PlaceMap = Readonly<{ a: number; b: number; c: number; d: number; e: number; f: number }>;
+const SAME_PLACE: PlaceMap = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+
+/** One map after another. */
+const mapAfter = (first: PlaceMap, { a, b, c, d, e, f }: PlaceMap): PlaceMap => ({
+  a: a * first.a + b * first.c, b: a * first.b + b * first.d, e: a * first.e + b * first.f + e,
+  c: c * first.a + d * first.c, d: c * first.b + d * first.d, f: c * first.e + d * first.f + f,
+});
 
 /** The mask's value at every pixel of `to`, clear where it has none. */
 function maskOnto(mask: Uint8Array, { width, height }: Size, to: Size, { a, b, c, d, e, f }: PlaceMap): Uint8Array {
@@ -85,11 +93,12 @@ function maskOnto(mask: Uint8Array, { width, height }: Size, to: Size, { a, b, c
 
 /** The picture at every pixel of `to`: copied where the grids agree, else mixed in linear light; clear past its edges. */
 function pictureOnto({ width, height, data }: RecordedRasterV1, to: Size, { a, b, c, d, e, f }: PlaceMap): Uint8Array {
-  const out = new Uint8Array(to.width * to.height * 4), row = to.width * 4;
+  const out = new Uint8Array(to.width * to.height * 4);
   if (a === 1 && b === 0 && c === 0 && d === 1 && Number.isInteger(e) && Number.isInteger(f)) {
-    for (let y = 0; y < to.height; y += 1) {
-      const from = ((y + f) * width + e) * 4;
-      out.set(data.subarray(from, from + row), y * row);
+    const left = Math.max(0, 0 - e), right = Math.min(to.width, width - e);
+    for (let y = Math.max(0, 0 - f); left < right && y < Math.min(to.height, height - f); y += 1) {
+      const row = (y + f) * width + e;
+      out.set(data.subarray((row + left) * 4, (row + right) * 4), (y * to.width + left) * 4);
     }
     return out;
   }
@@ -116,6 +125,24 @@ function pictureOnto({ width, height, data }: RecordedRasterV1, to: Size, { a, b
     out[at + 3] = Math.round(alpha * 255);
   }
   return out;
+}
+
+/** One color over a canvas of this size, and where the pixels of the picture lie on it. */
+type CanvasFill = Readonly<{ color: Rgb; canvas: Size; map: PlaceMap }>;
+
+/** Lays a color under the picture, mixed in linear light where the picture is see-through. */
+function fillUnder(data: Uint8Array, { width, height }: Size, { color, canvas, map: { a, b, c, d, e, f } }: CanvasFill): void {
+  for (let y = 0.5, at = 0; y < height; y += 1) for (let x = 0.5; x < width; x += 1, at += 4) {
+    const cover = data[at + 3]! / 255;
+    if (cover === 1) continue;
+    const u = a * x + b * y + e, v = c * x + d * y + f;
+    if (u < 0 || v < 0 || u >= canvas.width || v >= canvas.height) continue;
+    for (let channel = 0; channel < 3; channel += 1) {
+      const own = color[channel]!;
+      data[at + channel] = cover === 0 ? own : encodeLinear(SRGB8_TO_LINEAR[data[at + channel]!]! * cover + SRGB8_TO_LINEAR[own]! * (1 - cover));
+    }
+    data[at + 3] = 255;
+  }
 }
 
 /** What an automatic fill shows past the photo: the middle colour of its edges. */
@@ -148,7 +175,7 @@ export async function recordedFramedPictureV1(picture: RecordedRasterV1, { width
   };
 }
 
-/** A crop on a photo of size `of`, as maps between that photo and what the crop leaves; each may be a small copy. */
+/** A crop or a canvas on a photo of size `of`, as maps between that photo and what it leaves; each may be a small copy. */
 function cropMaps(of: Size, { x, y, width, height, angle }: RecordedCropPlaceV1) {
   const cos = Math.cos(angle), sin = Math.sin(angle);
   const toPhoto = (photo: Size, left: Size): PlaceMap => {
@@ -165,45 +192,59 @@ function cropMaps(of: Size, { x, y, width, height, angle }: RecordedCropPlaceV1)
     width: Math.max(1, Math.round((photo.width * width) / of.width)), height: Math.max(1, Math.round((photo.height * height) / of.height)) }) };
 }
 
-export function recordedCroppedPhotoV1(automation: RecordedAutomationV1, crops: NonNullable<RecordedCompiledPlanV1['crops']>,
-  photo: RecordedFrameV1): RecordedCroppedPhotoV1 {
+export async function recordedCroppedPhotoV1(automation: RecordedAutomationV1, crops: NonNullable<RecordedCompiledPlanV1['crops']>,
+  photo: RecordedFrameV1): Promise<RecordedCroppedPhotoV1> {
+  const { canvasSizeAsked, edgeBand, edgeColor } = await import('@/lib/document/canvasFrame');
   let of: Size = photo.photoSize ?? photo.pixels;
-  const cuts = crops.map(({ crop }) => {
-    const maps = cropMaps(of, recordedCropOnV1(crop, of));
+  const cuts = crops.map((step) => {
+    const place = 'crop' in step ? { ...recordedCropOnV1(step.crop, of), reason: null } : recordedCanvasOnV1(step.canvas, of, canvasSizeAsked);
+    const { x, y, width, height, reason } = place, maps = cropMaps(of, place);
+    const opens: FrameSide[] = [...(x < width / 2 ? ['left' as const] : []), ...(x + width / 2 > of.width ? ['right' as const] : []),
+      ...(y < height / 2 ? ['top' as const] : []), ...(y + height / 2 > of.height ? ['bottom' as const] : [])];
     of = maps.size;
-    return maps;
+    return { ...maps, reason, opens, fill: 'canvas' in step && opens.length > 0 ? step.canvas.asked.fill : undefined };
   });
-  const cut: RecordedCroppedPhotoV1['cut'] = (picture, from, to) => {
-    let left = picture;
+  /** A picture drawn on frame `from`, or `part` of it, on frame `to`. Each fill lies under everything before it. */
+  const drawOn = (picture: RecordedRasterV1, from: number, to: number, isFilled: boolean, part?: ReturnType<typeof edgeBand>): RecordedRasterV1 => {
+    let size: Size = picture, map = SAME_PLACE, fills: CanvasFill[] = [];
     for (let at = from; at < to; at += 1) {
-      const size = cuts[at]!.sizeOn(left);
-      left = { ...size, data: pictureOnto(left, size, cuts[at]!.toPhoto(left, size)) };
+      const { fill, opens, sizeOn, toPhoto } = cuts[at]!, canvas = sizeOn(size), step = toPhoto(size, canvas);
+      const before = size;
+      const color = !isFilled || !fill ? null : fill !== 'edge' ? fill : edgeColor(opens.map((side) => drawOn(picture, from, at, true, edgeBand(before, side)).data));
+      map = mapAfter(step, map);
+      fills = fills.map((entry) => ({ ...entry, map: mapAfter(step, entry.map) }));
+      if (color) fills.push({ color, canvas, map: SAME_PLACE });
+      size = canvas;
     }
-    return left;
+    if (from === to && !part) return picture;
+    const drawn: Size = part ? { width: part.w, height: part.h } : size, own: PlaceMap = { ...SAME_PLACE, e: part?.x ?? 0, f: part?.y ?? 0 };
+    const data = pictureOnto(picture, drawn, mapAfter(own, map));
+    for (const entry of fills) fillUnder(data, drawn, { ...entry, map: mapAfter(own, entry.map) });
+    return { width: drawn.width, height: drawn.height, data };
   };
-  /** Cut when its pixels are first read: a step on the whole picture asks for no more than its size. */
-  const cutLater = (sample: RecordedRoleSampleV1, at: number): RecordedRoleSampleV1 => {
+  /** Drawn when its pixels are first read: a step on the whole picture asks for no more than its size. */
+  const drawnLater = (sample: RecordedRoleSampleV1, to: number): RecordedRoleSampleV1 => {
+    const { width, height } = cuts.slice(0, to).reduce<Size>((size, { sizeOn }) => sizeOn(size), sample);
     let data = null as Uint8Array | null;
-    return { ...cuts[at]!.sizeOn(sample), get data() {
-      return data ??= cut({ width: sample.width, height: sample.height, data: recordedBytesOfV1(sample.data) }, at, at + 1).data;
+    return { width, height, get data() {
+      return data ??= drawOn({ width: sample.width, height: sample.height, data: recordedBytesOfV1(sample.data) }, 0, to, true).data;
     } };
   };
-  const frames: RecordedFrameV1[] = [photo];
-  for (const [at, { size }] of cuts.entries()) {
-    const before = frames[at]!;
-    const pixels = cutLater(before.pixels, at);
-    frames.push({ pixels, judgeOn: before.judgeOn === before.pixels ? pixels : cutLater(before.judgeOn, at), photoSize: photo.photoSize && size });
-  }
+  const frames = [photo, ...cuts.map(({ size }, at): RecordedFrameV1 => {
+    const pixels = drawnLater(photo.pixels, at + 1);
+    return { pixels, judgeOn: photo.judgeOn === photo.pixels ? pixels : drawnLater(photo.judgeOn, at + 1), photoSize: photo.photoSize && size };
+  })];
   return {
     frames,
     parts: partsOf(automation, crops.map(({ stepId }) => stepId)),
     joined: (replays) => {
-      const preconditions = [...replays.flatMap(({ binding }) => binding.preconditions), ...crops.map(({ stepId }) => ({ stepId, ok: true, reason: null }))];
+      const preconditions = [...replays.flatMap(({ binding }) => binding.preconditions),
+        ...crops.map(({ stepId }, at) => ({ stepId, ok: cuts[at]!.reason === null, reason: cuts[at]!.reason }))];
       const binding: RecordedPhotoBindingV1 = { layerProgram: null, recipe: null, placements: replays.flatMap((replay) => replay.binding.placements),
         preconditions, held: preconditions.some((entry) => !entry.ok) };
       return binding.held ? { status: 'held', holds: recordedHoldsOfV1(binding), binding } : { status: 'blocked', blocker: 'crop', binding };
     },
-    cut,
+    cut: (picture, from, to) => drawOn(picture, from, to, true),
     carry: (mask, from, to) => {
       const { width, height } = frames[to]!.pixels;
       // What covers the whole frame covers the photo past its edges too.
@@ -221,7 +262,7 @@ export function recordedCroppedPhotoV1(automation: RecordedAutomationV1, crops: 
     },
     lay: (layer, from, over) => {
       const { width, height } = over, data = over.data.slice();
-      flattenOnto(data, cut(layer, from, cuts.length).data);
+      flattenOnto(data, drawOn(layer, from, cuts.length, false).data);
       return { width, height, data };
     },
   };
