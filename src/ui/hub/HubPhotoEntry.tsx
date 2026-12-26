@@ -17,7 +17,7 @@ import { readSamplePhotoFile, SAMPLE_PHOTO } from './samplePhoto';
 import { PHOTOS_IMPORT_COPY, photosImportNotice, START_SECTION_COPY } from './startSectionCopy';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { useLibraryStore } from '@/state/libraryStore';
-import { Spot } from '@/ui/primitives/Spot';
+import { StartMoon } from './StartMoon';
 import { WhatsNewLine } from '@/ui/whatsNew/WhatsNewLine';
 
 /** The owner's further ways to start, each placed beside this entry's own rows in the More menu. */
@@ -179,7 +179,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
       <div className={clsx('mx-auto flex items-center rounded-panel border border-dashed border-control', column, recent
         ? 'flex-wrap gap-x-4 gap-y-3 py-3 pl-4 pr-5'
         : 'flex-col px-6 py-9 text-center [@media(max-height:760px)]:py-5')} data-hub-drop-hint="true">
-        <Spot name="photoDrop" size={recent ? 64 : 120} />
+        <StartMoon size={recent ? 56 : 116} />
         <div className={recent ? 'min-w-[200px] flex-1' : 'mt-3'}>
           <h2 className={clsx('font-semibold leading-tight text-primary', recent ? 'text-[15px]' : 'text-[20px]')}>{FIRST_RUN_COPY.dropHere}</h2>
           <p className={clsx('text-secondary [text-wrap:balance]', recent ? 'mt-0.5 text-[12px]' : 'mt-1.5 text-[13px]')}>{FIRST_RUN_COPY.dropDetail}</p>

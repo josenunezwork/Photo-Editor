@@ -1,18 +1,14 @@
-import { forwardRef, useId } from 'react';
-import type { LucideIcon, LucideProps } from 'lucide-react';
-
-import { BRAND_DRAWING } from '@/lib/brandDrawing';
+import { BRAND_CORAL, brandArches, brandDoor, type BrandDetail } from '@/lib/brandDrawing';
 
 /**
- * The app's logo, wherever an icon fits. Not a `lucide` icon by class: `index.css` would set one stroke weight on a drawing
- * that has its own. The ids of its gradients are made its own, because a copy in a hidden place would blank the others.
+ * The app's logo in the ink of its place, the door always coral. `detail` says how finely it is drawn: from 24 px on, bring a
+ * finer drawing from `brandDrawingDetailed.ts`, which the first screen must not load.
  */
-export const BrandMark: LucideIcon = forwardRef<SVGSVGElement, LucideProps>(function BrandMark({ size = 24, className }, ref) {
-  const scope = useId().replace(/\W/gu, '');
+export function BrandMark({ className, detail = 'small', size }: { className?: string; detail?: BrandDetail; size: number }) {
   return (
-    <svg
-      aria-hidden="true" className={className} height={size} ref={ref} viewBox="0 0 100 100" width={size} xmlns="http://www.w3.org/2000/svg"
-      dangerouslySetInnerHTML={{ __html: BRAND_DRAWING.replace(/(\bid="|url\(#|href="#)/gu, `$1${scope}`) }}
-    />
+    <svg aria-hidden="true" className={className} height={size} viewBox="0 0 100 100" width={size}>
+      <path d={brandArches(detail).join('')} fill="currentColor" />
+      <path d={brandDoor(detail)} fill={BRAND_CORAL} />
+    </svg>
   );
-});
+}

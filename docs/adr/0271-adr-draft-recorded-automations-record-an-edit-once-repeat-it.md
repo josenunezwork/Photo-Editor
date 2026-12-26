@@ -48,7 +48,7 @@ Status: draft, 2026-12-11. Decided under the owner's delegation of product and a
 
 | # | Question | Decision | Why |
 |---|---|---|---|
-| D1 | Recorded representation | Typed step list over existing History mint witnesses; literal values frozen; one closed binding per step (`role`, `relative-box`, `anchor`, `frame`, `literal`) | Reuses ADR 0030 and RoleProgram; bindings are data, not code |
+| D1 | Recorded representation | Typed step list over existing History mint witnesses; literal values frozen; one closed binding per step (`role`, `relative-box`, `anchor`, `frame`, `literal`). Since 2026-12-25 looks are read from the layers when recording stops: each is one step as it was left (a Look with its strength and the parts that were changed), in the order the looks lie, and one that was taken or switched off again is no step | Reuses ADR 0030 and RoleProgram; bindings are data, not code. The last command of a look missed what came after it: its place among the others, a part that was changed, or that it was gone |
 | D2 | When to record | Explicit Record/Stop range, one tab | ADR 0085: no passive recorder |
 | D3 | Generalizer | Deterministic rules first (IoU vs atlas roles, subject-relative boxes, uniform-margin framing, LayerProgram generalizer) | $0, testable, works on-device only |
 | D4 | LLM use | Once at compile, only for undecided steps, choice-index answers; never at replay (MVP) | Token cost and kept rule 3 |

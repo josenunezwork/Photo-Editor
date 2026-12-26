@@ -98,6 +98,10 @@ describe('native point-text source growth', () => {
     useEditorStore.getState().redo();
     expect(useEditorStore.getState().document).toBe(after);
     expect(resources.get(layer.id)!.source.width).toBe(edited.sourceSize.w);
+    // Words in a box drawn by hand take no more than the box.
+    useEditorStore.getState().addTextLayer({ content: 'New text', boxWidth: 800, boxHeight: 300, position: { x: 100, y: 200 } });
+    const box = useEditorStore.getState().document!.layers.find((entry) => entry.text?.boxHeight)!.sourceSize;
+    expect(box.w * box.h).toBeLessThan(250_000);
   });
 
   it('grows compact captions for new lines and styled runs instead of clipping them to the placeholder', () => {
@@ -344,6 +348,22 @@ describe('native point-text source growth', () => {
     const [moved] = useEditorStore.getState().document!.layers;
     expect(sourceToDocumentPoint(moved!, moved!.text!).x).toBeCloseTo(-7);
     expect(moved!.text).toBe(after.layers[0]!.text);
+  });
+
+  it('hides no word of a drawn box for a typed size or a narrower width, and leaves a typed height alone', () => {
+    const { ctx, document, layer } = setup('left', undefined, undefined, { width: 400, height: 300 });
+    Object.assign(ctx, Object.fromEntries(['save', 'restore', 'beginPath', 'rect', 'clip'].map((name) => [name, () => {}])));
+    const text = { ...layer.text!, content: 'One two', fontSize: 24, boxWidth: 80, boxHeight: 40, overflow: 'clip' as const };
+    const state = useEditorStore.getState();
+    useEditorStore.setState({ hubOpen: false, zenMode: false, experienceMode: 'pro', collapsedPanels: { ...state.collapsedPanels, properties: false } });
+    const heightAfter = (field: 'fontSize' | 'boxWidth' | 'boxHeight', value: number) => {
+      state.setDocument({ ...document, layers: document.layers.map((entry) => (entry.id === layer.id ? { ...layer, text } : entry)) });
+      expect(applyTextMetric(captureTextMetricOwner(document.id, layer.id)!, field, value, { min: 1, max: 400, step: 1 }, () => true)).toBe('applied');
+      return useEditorStore.getState().document!.layers.find((entry) => entry.id === layer.id)!.text!.boxHeight;
+    };
+    expect(heightAfter('fontSize', 48)).toBe(Math.ceil(2 * 48 * text.lineHeight));
+    expect(heightAfter('boxWidth', 50)).toBe(Math.ceil(2 * 24 * text.lineHeight));
+    expect(heightAfter('boxHeight', 20)).toBe(20);
   });
 
   it('centers grown text in document coordinates rather than source coordinates', () => {

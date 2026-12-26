@@ -3,7 +3,10 @@ import { trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import type { Layer } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
 import type { Point } from '@/model/types';
-import { shapePathFromRect, type VectorContent, type VectorPath } from '@/model/VectorContent';
+import { shapePathFromRect, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, type VectorContent, type VectorPath } from '@/model/VectorContent';
+
+import { vectorPathMapped } from './shapeSourcePlan';
+import { vectorPathBounds } from './vector';
 
 export interface RoundedRect {
   readonly x: number;
@@ -52,13 +55,43 @@ function ellipseBoxOf(path: VectorPath): RectShape | null {
   return box.w > 0 && box.h > 0 && sameAnchors(path, shapePathFromRect('ellipse', box)) ? box : null;
 }
 
-/** A frame: a rectangle, a rounded one or an ellipse, which another box gives a new size and nothing else. */
+/** A path in a box, and the same path stretched into another one. */
 export interface FrameShape {
   readonly box: RectShape;
   readonly inBox: (box: RectShape) => VectorPath;
 }
 
-/** Every shape of `content` as a frame, in its order; null when one of them is something else. */
+/** Any path in the box round it. A side it does not have, as an upright or a level line, stays in the middle of the new one. */
+export function stretchedPath(path: VectorPath): FrameShape | null {
+  const box = vectorPathBounds(path);
+  const along = (at: number, from: number, length: number, to: number, next: number) => (length > EPSILON ? to + (at - from) * next / length : to + next / 2);
+  return box && { box, inBox: (next) => vectorPathMapped(path, ({ x, y }) => ({
+    x: along(x, box.x, box.w, next.x, next.w), y: along(y, box.y, box.h, next.y, next.h),
+  })) };
+}
+
+const middle = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+
+/** Whether the Shape tool drew this star or polygon, however wide or high; no more once a point has been moved on its own. */
+function isDrawnStarOrPolygon(path: VectorPath): boolean {
+  const [subpath] = path.subpaths;
+  if (!subpath?.closed || path.subpaths.length !== 1) return false;
+  const { anchors } = subpath;
+  return ([['polygon', anchors.length], ['star', anchors.length / 2]] as const).some(([kind, sides]) => {
+    if (!Number.isInteger(sides) || sides < VECTOR_POLYGON_MIN_SIDES || sides > VECTOR_POLYGON_MAX_SIDES) return false;
+    const round = shapePathFromRect(kind, { x: -1, y: -1, w: 2, h: 2 }, sides).subpaths[0]!.anchors;
+    // The box it was drawn in, told from the point that lies furthest to a side.
+    const reach = (axis: 'x' | 'y') => {
+      const furthest = round.reduce((best, point, index) => (Math.abs(point[axis]) > Math.abs(round[best]![axis]) ? index : best), 0);
+      return (anchors[furthest]![axis] - middle(anchors.map((anchor) => anchor[axis]))) / round[furthest]![axis];
+    };
+    const w = reach('x'), h = reach('y');
+    const x = middle(anchors.map((anchor) => anchor.x)) - w, y = middle(anchors.map((anchor) => anchor.y)) - h;
+    return w > 0 && h > 0 && sameAnchors(path, shapePathFromRect(kind, { x, y, w: 2 * w, h: 2 * h }, sides));
+  });
+}
+
+/** Every shape of `content` as the Shape tool drew it, in its order; null when one of them is something else. A new box gives it a new size and nothing else. */
 export function frameShapesOf(content: VectorContent): readonly FrameShape[] | null {
   const frames = content.shapes.map(({ path }): FrameShape | null => {
     const rect = roundedRectOf(path);
@@ -68,7 +101,8 @@ export function frameShapesOf(content: VectorContent): readonly FrameShape[] | n
       return { box: rect, inBox: (box) => { const next = { ...box, radius: 0 }; return rectPathWithRadius(next, pill ? maxCornerRadius(next) : rect.radius); } };
     }
     const box = ellipseBoxOf(path);
-    return box && { box, inBox: (next) => shapePathFromRect('ellipse', next) };
+    if (box) return { box, inBox: (next) => shapePathFromRect('ellipse', next) };
+    return isDrawnStarOrPolygon(path) ? stretchedPath(path) : null;
   });
   return frames.length > 0 && frames.every((frame) => frame !== null) ? frames : null;
 }

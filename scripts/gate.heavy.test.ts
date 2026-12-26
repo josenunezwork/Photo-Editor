@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import qualification from '../tests/runner/dependency-qualification.json';
-import { unitGroups, TEST_GROUPS, classifyUnitTest, listFiles, snapshotHintLines, staticSteps, UNIT_GUARDS, DESKTOP_INSTALL_HINT, REAL_CATALOGUE_TESTS, landerCapacity, unitTimeoutArgs, unitTimeoutEnv, layoutLines } from './gate.mjs';
+import { unitGroups, TEST_GROUPS, classifyUnitTest, listFiles, snapshotHintLines, staticSteps, UNIT_GUARDS, DESKTOP_INSTALL_HINT, landerCapacity, unitTimeoutArgs, layoutLines } from './gate.mjs';
 
 vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>();
@@ -35,9 +35,6 @@ function temporaryRoot() {
   temporary.push(root);
   return root;
 }
-
-
-const realCatalogue = REAL_CATALOGUE_TESTS;
 
 /** `vitest list` through the real parallel config. Asynchronous: a synchronous child blocks this worker for up to
  * ~17 s on a loaded host, long enough for Vitest's worker RPC (`onTaskUpdate`) to time out as an unhandled error. */
@@ -82,7 +79,7 @@ beforeAll(() => {
 /** A host above the sharding floor for every qualified source-worker count (shardCapacity needs workers + 4 cores, 24 GiB). */
 const SHARDING_HOST = { cores: 16, memoryGiB: 64 } as const;
 
-function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string, options: { reports?: boolean; env?: Record<string, string>; changedPath?: string; nodePath?: string; requiredNode?: string; catalogueParts?: string[]; shardingHost?: boolean; desktopDeps?: boolean; discoveryPrefix?: string } = {}) {
+function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=$GATE_UNIT_GROUPS', discoveryBody?: string, options: { reports?: boolean; env?: Record<string, string>; changedPath?: string; nodePath?: string; requiredNode?: string; shardingHost?: boolean; desktopDeps?: boolean; discoveryPrefix?: string; projectName?: string } = {}) {
   const root = temporaryRoot();
   for (const folder of ['scripts/gate', 'scripts/featureProjects/workingSet', 'src', 'tests/runner', 'tests/unit']) mkdirSync(resolve(root, folder), { recursive: true });
   // The desktop step is red without installed dependencies; a fixture has them unless a case says otherwise.
@@ -94,21 +91,20 @@ function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=
     const runtime = JSON.parse(readFileSync(runtimePath, 'utf8'));
     writeFileSync(runtimePath, JSON.stringify({ ...runtime, node: options.requiredNode }, null, 2) + '\n');
   }
-  const catalogueFiles = [...realCatalogue, ...(options.catalogueParts ?? [])];
-  const testFiles = [...new Set([...UNIT_GUARDS.map(([file]) => file), ...catalogueFiles])];
+  const testFiles = UNIT_GUARDS.map(([file]) => file);
   if (options.changedPath) {
     testFiles.push(...Array.from({ length: 6 }, (_, index) => `src/unrelated${index}.test.ts`));
   }
   for (const file of testFiles) {
     mkdirSync(resolve(root, file, '..'), { recursive: true });
-    writeFileSync(resolve(root, file), catalogueFiles.includes(file) ? "import './catalogueDependency';" : '');
+    writeFileSync(resolve(root, file), '');
   }
   const reportWriter = resolve(root, 'report.cjs');
   writeFileSync(reportWriter, `const fs = require('node:fs'); const path = require('node:path');
     const output = process.argv.find(arg => arg.startsWith('--outputFile='))?.slice('--outputFile='.length);
     if (output) fs.writeFileSync(output, JSON.stringify({ success: true, testResults: JSON.parse(process.env.GATE_UNIT_FILES).map(file => ({ name: path.resolve(${JSON.stringify(root)}, file), startTime: 0, endTime: 1, status: 'passed', assertionResults: [] })) }));`);
   const unitBody = `${options.reports === false ? '' : `'${process.execPath}' '${reportWriter}' "$@"\n`}${npmBody}`;
-  const inventory = JSON.stringify(testFiles.map(file => ({ file: resolve(root, file) })));
+  const inventory = JSON.stringify(testFiles.map(file => ({ file: resolve(root, file), projectName: options.projectName })));
   const relatedInventory = options.changedPath
     ? 'for arg do if [ "$arg" = --changed ]; then printf "[]\\n"; exit; fi; done\n'
     : '';
@@ -129,10 +125,8 @@ function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=
     process.exit(result.status ?? 1);`);
   if (options.changedPath) {
     const changedFile = resolve(root, options.changedPath);
-    if (!realCatalogue.includes(options.changedPath)) {
-      mkdirSync(resolve(changedFile, '..'), { recursive: true });
-      writeFileSync(changedFile, 'baseline\n');
-    }
+    mkdirSync(resolve(changedFile, '..'), { recursive: true });
+    writeFileSync(changedFile, 'baseline\n');
     const git = (...args: string[]) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], { cwd: root, stdio: 'pipe' });
     git('init', '-q');
     git('add', '--', ...new Set([...gateFiles, ...testFiles, ...Object.keys(commands), 'report.cjs', options.changedPath]));
@@ -185,17 +179,13 @@ it('warns once for competing jobs and retains explicit strict admission', () => 
   expect(quiet.stdout).not.toContain('SELECT');
 });
 
-it('runs the real-catalogue parts as ordinary shard members and requires their report', () => {
+it('runs every discovered file exactly once and requires its report', () => {
   const npmBody = 'printf "files=%s\\n" "$GATE_UNIT_FILES"';
   const completed = gateCli(['--full'], 'exit 0', npmBody);
   expect(completed.status, completed.stdout).toBe(0);
-  expect(REAL_CATALOGUE_TESTS).toEqual(['mailboxes', 'lockers', 'upgraded', 'designer']
-    .map(part => `src/lib/automation/generalImage/methodLocalMarginText.catalogue-${part}.test.ts`));
-  expect(completed.stdout).not.toContain('unit:real-catalogue');
   expect(completed.stdout).not.toContain('--no-file-parallelism');
-  // Every part runs exactly once, inside a unit shard invocation.
   const invocations = completed.stdout.split('\n').filter(line => line.startsWith('files=[')).map(line => JSON.parse(line.slice('files='.length)) as string[]);
-  for (const part of realCatalogue) expect(invocations.flat().filter(file => file === part), part).toHaveLength(1);
+  expect(invocations.flat().sort()).toEqual(UNIT_GUARDS.map(([file]) => file).sort());
   expect(completed.stdout).toContain('unit=all(');
 
   const withoutReport = 'if [ "$2" = test:parallel ]; then for arg do case "$arg" in --outputFile=*) rm "${arg#--outputFile=}" ;; esac; done; fi';
@@ -203,38 +193,6 @@ it('runs the real-catalogue parts as ordinary shard members and requires their r
   expect(missing.status).toBe(1);
   expect(missing.stdout).toContain('FAIL editor-unit: unit:all:');
   expect(missing.stdout).toContain('unit=unproven');
-});
-
-it.each([
-  { changedPath: 'docs/example.md', catalogueRuns: false },
-  { changedPath: 'src/lib/automation/generalImage/catalogueDependency.ts', catalogueRuns: true },
-  { changedPath: 'tests/fixtures/photos/smb/lockers/example.jpg', catalogueRuns: true },
-  { changedPath: REAL_CATALOGUE_TESTS[0], catalogueRuns: true },
-])('scopes real-catalogue parity for a change to $changedPath', ({ changedPath, catalogueRuns }) => {
-  const result = gateCli([], undefined, 'printf "files=%s\\n" "$GATE_UNIT_FILES"', undefined, { changedPath });
-  expect(result.status, result.stdout).toBe(0);
-  expect(result.stdout).toContain('unit=related(');
-  const ran = result.stdout.split('\n').filter(line => line.startsWith('files=[')).flatMap(line => JSON.parse(line.slice('files='.length)) as string[]);
-  // The parts are selected together: all four or none.
-  expect(realCatalogue.map(part => ran.includes(part))).toEqual(realCatalogue.map(() => catalogueRuns));
-});
-
-const cataloguePart = 'src/lib/automation/generalImage/methodLocalMarginText.catalogue-lockers.part2.test.ts';
-
-it('routes a split real-catalogue part file with the base parts', () => {
-  const npmBody = 'printf "files=%s\\n" "$GATE_UNIT_FILES"';
-  const triggered = gateCli([], undefined, npmBody, undefined, { changedPath: 'src/lib/automation/generalImage/catalogueDependency.ts', catalogueParts: [cataloguePart] });
-  expect(triggered.status, triggered.stdout).toBe(0);
-  const ran = triggered.stdout.split('\n').filter(line => line.startsWith('files=[')).flatMap(line => JSON.parse(line.slice('files='.length)) as string[]);
-  expect(ran).toContain(cataloguePart);
-  const full = gateCli(['--full'], undefined, npmBody, undefined, { catalogueParts: [cataloguePart] });
-  expect(full.status, full.stdout).toBe(0);
-  const shards = full.stdout.split('\n').filter(line => line.startsWith('files=[')).map(line => JSON.parse(line.slice('files='.length)) as string[]);
-  expect(shards.flat().filter(file => file === cataloguePart)).toHaveLength(1);
-  // A sharded host gives the parts their own source shard; the part joins it. A serial host runs one command.
-  if (/UNIT_SHARDS .*catalogue=1/.test(full.stdout)) {
-    expect(shards.find(files => files.includes(REAL_CATALOGUE_TESTS[0]))?.slice().sort()).toEqual([...REAL_CATALOGUE_TESTS, cataloguePart].sort());
-  }
 });
 
 it('warns on unreadable process state unless strict admission is requested and supports fail-fast', () => {
@@ -324,6 +282,17 @@ it('continues after discovery failure and honors fail-fast for that failure', ()
   expect(stopped.status).toBe(1);
   expect(stopped.stdout).not.toContain('=== typecheck:');
   expect(stopped.stdout).toContain('unit=unproven');
+});
+
+it('stays red but keeps every file split over the controllers when only the selection fails', () => {
+  const failed = gateCli([], 'exit 0', 'echo checked', undefined, {
+    changedPath: 'src/changed.ts', shardingHost: true, projectName: 'isolated-source',
+    discoveryPrefix: 'for arg do if [ "$arg" = --changed ]; then exit 3; fi; done; ',
+  });
+  expect(failed.stdout).toContain('GATE_RESULT=RED:unit-discovery');
+  expect(failed.stdout).toContain('=== unit:source-2:');
+  expect(failed.stdout).not.toContain('=== unit:all:');
+  expect(failed.stdout).toMatch(/unit=all\((\d+)\/\1 files\)/);
 });
 
 it('reports multiple CLI failures in one run and does not claim unit proof', () => {
@@ -479,19 +448,14 @@ describe('the gate critical path (discovery overlap, shard layout, lander timeou
 
   it('gives lander unit runs three times the test timeout and leaves other runs at the base', () => {
     expect(unitTimeoutArgs({ GIMPSHOP_LANDER: '1' })).toEqual(['--testTimeout=90000']);
-    expect(unitTimeoutEnv({ GIMPSHOP_LANDER: '1' })).toEqual({ GATE_TEST_TIMEOUT_SCALE: '3' });
     expect(unitTimeoutArgs({})).toEqual([]);
-    expect(unitTimeoutEnv({})).toEqual({});
-    const npmBody = 'if [ "$2" = test:parallel ]; then printf "unit-args=%s scale=%s\\n" "$*" "$GATE_TEST_TIMEOUT_SCALE"; fi';
+    const npmBody = 'if [ "$2" = test:parallel ]; then printf "unit-args=%s\\n" "$*"; fi';
     const landing = gateCli([], 'exit 0', npmBody, undefined, { env: lander, shardingHost: true });
     expect(landing.status, landing.stdout).toBe(0);
-    const line = landing.stdout.split('\n').find(row => row.startsWith('unit-args='));
-    expect(line).toContain('--testTimeout=90000');
-    expect(line).toContain('scale=3');
+    expect(landing.stdout.split('\n').find(row => row.startsWith('unit-args='))).toContain('--testTimeout=90000');
     expect(landing.stdout).toContain('PLAN_LAYOUT timeout=3x (lander)');
     const plain = gateCli([], 'exit 0', npmBody, undefined, { shardingHost: true });
     expect(plain.stdout.split('\n').find(row => row.startsWith('unit-args='))).not.toContain('--testTimeout');
-    expect(plain.stdout.split('\n').find(row => row.startsWith('unit-args='))).toMatch(/ scale=$/);
   });
 
   it('prints the shard layout in the plan', () => {
@@ -500,7 +464,7 @@ describe('the gate critical path (discovery overlap, shard layout, lander timeou
     expect(plan.stdout).toMatch(/PLAN_LAYOUT (?:discovery=beside typecheck and build source=\d process=\d \(load-aware[^)]*\) \(GATE_PROCESS_SHARDS\)|serial)/);
     expect(layoutLines({}, { source: 2, process: 8, parallel: true }, {})).toEqual([
       'PLAN_LAYOUT discovery=beside typecheck and build source=2 process=8 packing=longest recorded duration first',
-      'PLAN_LAYOUT catalogue=4 parts in their own source shard, beside the other shards; browsers shard after chunk-evaluation',
+      'PLAN_LAYOUT browsers shard after chunk-evaluation',
       'PLAN_LAYOUT timeout=1x; an overlapped failure reruns after every shard, one file per child, and must pass',
     ]);
     expect(layoutLines({ failFast: true }, { source: 2, process: 8, parallel: true }, {})[0]).toContain('discovery=first');

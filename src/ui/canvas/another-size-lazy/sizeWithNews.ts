@@ -69,7 +69,7 @@ function saidHere(from: TextContent, to: TextContent, parts: ReadonlySet<LinkedP
 
 /** The layer with these words in it, no larger than they need, standing where the old ones stood. */
 function holding(layer: Layer, text: TextContent): Layer {
-  if (text.boxHeight === undefined && pointTextPlacementEligibleV1(layer)) return planNewPointTextLayerV1({ ...layer, text });
+  if (pointTextPlacementEligibleV1(layer)) return planNewPointTextLayerV1({ ...layer, text });
   const plan = planPointTextLayerV1(layer, text);
   return plan.kind === 'refused' ? { ...layer, text } : plan.layer;
 }

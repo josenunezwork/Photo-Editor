@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 
 import { APP_NAME, APP_SHORT_NAME, APP_TAGLINE } from '@/lib/brand';
+import { BRAND_MEDIUM } from '@/lib/brandDrawingDetailed';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import {
   requestServiceWorkerUpdateReload,
@@ -83,13 +84,12 @@ export function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChang
   return (
     <Dialog
       footer={footer}
-      icon={BrandMark}
       initialFocusRef={bodyRef}
       onOpenChange={onOpenChange}
       open={open}
       subtitle={desktop ? 'A photo editor' : APP_TAGLINE}
       title={desktop ? `About ${APP_SHORT_NAME}` : `About ${APP_NAME}`}
-      tone="tool"
+      titleLeading={<BrandMark className="-mx-1.5" detail={BRAND_MEDIUM} size={44} />}
     >
       <div className="space-y-4 outline-none" data-about-body="true" ref={bodyRef} tabIndex={-1}>
         <p className="text-[13px] leading-5 text-secondary">

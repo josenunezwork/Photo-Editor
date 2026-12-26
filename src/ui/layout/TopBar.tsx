@@ -21,7 +21,7 @@ function TopBarBrand({ name, hubOpen, onOpenHub }: { name: string; hubOpen: bool
       onClick={() => { if (!hubOpen) onOpenHub(); }}
       type="button"
     >
-      <BrandMark className="h-4 w-4 shrink-0" />
+      <BrandMark className="shrink-0 text-primary" size={18} />
       <span className="hidden truncate text-[13px] font-medium xl:inline">{name}</span>
     </button>
   );

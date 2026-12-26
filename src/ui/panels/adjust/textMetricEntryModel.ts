@@ -5,7 +5,8 @@ import { tryNormalizeTextUpdate } from '@/state/textStateHelpers';
 import { offsetKeepingWordsOnPhoto } from '@/state/textKeptOnPhoto';
 import { layerMovedToOffset } from '@/lib/layer/layerQuad';
 import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
-import { planPointTextLayerV1, pointTextGrowthEligibleV1, textBoxRoomV1 } from '@/lib/text/pointTextSourcePlan';
+import { planPointTextLayerV1, pointTextGrowthEligibleV1, textBoxReachV1, textBoxRoomV1 } from '@/lib/text/pointTextSourcePlan';
+import { textBoxShowingWords } from '@/lib/text/textBoxGrowth';
 
 type Editor = ReturnType<typeof useEditorStore.getState>;
 export type TextMetric = 'boxWidth' | 'boxHeight' | 'x' | 'y' | 'fontSize' | 'lineHeight' | 'letterSpacing'
@@ -151,9 +152,10 @@ function planTextMetric(layer: Layer, text: TextContent, field: TextMetric, valu
   const candidate = needsCompanion ? tryNormalizeTextUpdate(text, patch, size.w, size.h, room) : requested;
   if (!candidate.ok) return 'refused';
   if (needsCompanion && sameFields(candidate.text, baseline.text)) return 'unchanged';
-  // Enlarged words stay on the photo, so the store may move the layer with its size.
-  const placed = field === 'fontSize' ? { ...layer, offset: offsetKeepingWordsOnPhoto(layer, candidate.text, photo) } : layer;
-  const plan = planPointTextLayerV1(placed, candidate.text);
+  // As the store does: a drawn box grows with its words, and enlarged words stay on the photo, so the layer may move.
+  const words = textBoxShowingWords(text, candidate.text, textBoxReachV1(layer, drawn ? photo : null).bottom);
+  const placed = field === 'fontSize' ? { ...layer, offset: offsetKeepingWordsOnPhoto(layer, words, photo) } : layer;
+  const plan = planPointTextLayerV1(placed, words);
   return plan.kind === 'refused' ? 'refused' : { layer: plan.layer, patch };
 }
 

@@ -148,8 +148,6 @@ async function filmAll(url: string, folders: Folders): Promise<string[]> {
   // A busy machine can make a page come too late. What fails twice is broken.
   for (const name of again) await run(name, () => recordTake(name, TAKES[name]!, url, folders, false));
   for (const [name, still] of Object.entries(STILLS)) await run(`still ${name}`, () => takeStill(name, still, url, folders));
-  // The picture other sites show beside a link has the editor's still in it.
-  if (folders.media === join(ROOT, 'docs/readme')) await run('link picture', async () => { await import('../render-og-image'); return join(ROOT, 'public/og-image.jpg'); });
   await run(INTRO, () => makeOpening(folders));
   for (const name of shown) {
     const clip = CLIPS[name]!, missing = [] as string[];

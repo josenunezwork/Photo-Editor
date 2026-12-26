@@ -19,6 +19,7 @@ import {
   standingRecordedCaptureV1, startRecordedContextCaptureV1, type RecordedContextCaptureV1,
 } from './recordedContextCapture';
 import { recordedHandsV1, type RecordedHandsV1 } from './recordedHandWork';
+import { recordedLooksLeftV1 } from './recordedLooksLeft';
 import { RecordedPicturesV1 } from './recordedPictures';
 import { RECORDED_SHEET_COPY } from './recordedSheetModel';
 import { forgetEndedRecordingV1, readEndedRecordingV1, writeEndedRecordingV1 } from './endedRecording';
@@ -208,7 +209,11 @@ function LiveRecording({ session }: { session: Session }) {
     if (range.startIndex === entries.length) return null;
     const kept = standingRecordedCaptureV1(capture, entries.length, document);
     const hands = () => recordedHandsV1(entries, range, capture.changes, document, pictures.of);
-    return { capture: kept, hands, steps: () => recordedFromHistoryV1(entries, range, recordedContextsOfV1(kept), { document, handWork: hands() }) };
+    const steps = () => {
+      const handWork = hands(), looks = recordedLooksLeftV1(entries, range, capture.changes, document, handWork);
+      return recordedFromHistoryV1(entries, range, recordedContextsOfV1(kept), { document, handWork, ...(looks ? { looks } : {}) });
+    };
+    return { capture: kept, hands, steps };
   }, [capture, pictures, session]);
   const isEnding = useRef(false);
   /** Shows the steps, once the products beside their texts are found. False when there are none. */

@@ -317,6 +317,8 @@ share is shown only when it is measured, never guessed from a clock.
 - Line art in one color. A frame with a hill is a photo, dashed means not there yet, and the one tinted shape is what
   changes.
 - It moves once, when it appears.
+- The start screen shows the logo instead (`StartMoon`), as the door that photos go in through: its arches light up while
+  files are held over the window, and the door grows when they are let go.
 - A warning keeps its icon. An empty part inside a busy panel is one quiet sentence.
 
 ## Ask's living details

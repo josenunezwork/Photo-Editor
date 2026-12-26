@@ -81,7 +81,7 @@ function touchedBy({ after, before }: RecordedChangeV1, isOwn: (id: string) => b
 }
 
 /** Whether nothing is seen of a layer: it is hidden, clear or empty, or a group around it is hidden. */
-function isUnseen(layer: Layer, on: Document): boolean {
+export function isUnseen(layer: Layer, on: Document): boolean {
   for (let part: Layer | undefined = layer, left = on.layers.length; part && left > 0; left -= 1) {
     if (!part.visible || part.opacity === 0) return true;
     const { parentId }: Layer = part;

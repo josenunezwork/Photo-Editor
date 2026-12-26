@@ -13,9 +13,9 @@ import { layerPhotoPart } from './layerPhotoPart';
 import { drawsPartAlike, effectStackSpatialPadPx } from './ops/opSpatialClass';
 
 /**
- * A shape's layer is as large as the shape, and effects run in a layer's own pixels: a blur would stop at the box, and
- * a vignette would centre on it. While such a layer has effects it is therefore drawn on the photo's area, or, where
- * the effects give the same there, on the part of it they reach.
+ * A layer of a shape or of words is as large as those, and effects run in a layer's own pixels: a blur would stop at the
+ * box, and a vignette would centre on it. While such a layer has effects it is therefore drawn on the photo's area, or,
+ * where the effects give the same there, on the part of it they reach.
  */
 export interface ShapeEffectRoom {
   readonly layer: Layer;
@@ -32,7 +32,7 @@ export function effectReach(effects: Layer['effects'], { width, height }: Pick<D
 
 /** Whether a layer needs that room. One as large as the photo has it, wherever it was moved to. */
 export function needsEffectRoom(layer: Layer, own: Size, photo: Size): boolean {
-  return layer.type === 'raster' && Boolean(layer.vector) && layer.effects.some((effect) => effect.enabled)
+  return layer.type === 'raster' && Boolean(layer.vector ?? layer.text) && layer.effects.some((effect) => effect.enabled)
     && (own.w < photo.w || own.h < photo.h);
 }
 

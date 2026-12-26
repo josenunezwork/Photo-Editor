@@ -58,7 +58,7 @@ function mendBackdrop(backdrop: string | null): CutoutMendView['backdrop'] {
 }
 
 /** Here from the first Replace Background on. Loaded only when a mending opens, it would let the color flash over the whole picture. */
-let mendInFrame: typeof import('../photoMask')['mendInFrame'] | null = null;
+let mendInFrame: typeof import('@/ui/canvas/photoMask')['mendInFrame'] | null = null;
 
 /** Has the screen show a cut-out that is being mended, or the photo as it is again. */
 export function showCutoutMend(review: SubjectReview | null, shownRef: MutableRefObject<CutoutMendView | null>, renderer: Compositor | null, dirtyRef: Ports['dirtyRef']): void {
@@ -116,7 +116,7 @@ export function useBackgroundReplacement({
   }, [backdropReview, show]);
 
   const receive = useCallback(async (color: string | null): Promise<ReviewedSubjectReceiver> => {
-    const { findPhotoMaskTarget, mendInFrame: inFrame } = await import('../photoMask');
+    const { findPhotoMaskTarget, mendInFrame: inFrame } = await import('@/ui/canvas/photoMask');
     mendInFrame = inFrame;
     return (source, selection, doubt, mended) => {
       const target = findPhotoMaskTarget(source, selection, compositorRef.current, showToast);
@@ -131,7 +131,7 @@ export function useBackgroundReplacement({
     const pending = fullResolutionBlockReason(source.id);
     if (pending) { showToast(pending, 'info'); return; }
     try {
-      const { findCutOutPhoto, groundUnder } = await import('../photoMask');
+      const { findCutOutPhoto, groundUnder } = await import('@/ui/canvas/photoMask');
       const accept = await receive(WHITE);
       if (useEditorStore.getState().document !== source || editIsActive()) return;
       const cutOut = findCutOutPhoto(source, compositorRef.current, showToast);
@@ -155,7 +155,7 @@ export function useBackgroundReplacement({
       const point = { x: (event.clientX - area.left - viewport.panX) / viewport.zoom, y: (event.clientY - area.top - viewport.panY) / viewport.zoom };
       const pressed = layersAtDocumentPoint(source, point, viewport.zoom)[0], cutOut = cutOutOn(source.layers, pressed);
       if (!cutOut) return;
-      void import('../photoMask').then(({ groundUnder }) => {
+      void import('@/ui/canvas/photoMask').then(({ groundUnder }) => {
         if (useEditorStore.getState().document === source && groundUnder(source, cutOut, compositorRef.current)) void openBackgroundReplacement();
       }).catch(() => showToast(BACKGROUND_REPLACEMENT_COPY.unavailable, 'error'));
     };

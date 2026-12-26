@@ -1,5 +1,6 @@
-import { pointTextAtDraftOriginV1 } from '@/lib/text/pointTextSourcePlan';
+import { pointTextAtDraftOriginV1, textBoxReachV1 } from '@/lib/text/pointTextSourcePlan';
 import { readableTextOf, refitReadableText, stylesWithReadableText, type ReadableText } from '@/lib/text/readableText';
+import { textBoxShowingWords } from '@/lib/text/textBoxGrowth';
 import { textInStyle, type PhotoForTextStyle } from '@/lib/text/textStyleOnPhoto';
 import type { TextStylePreset } from '@/lib/text/textStylePresets';
 import { layerSourceSize, type Layer } from '@/model/Layer';
@@ -29,6 +30,6 @@ export function layerInTextStyle(layer: Layer, preset: TextStylePreset, photo: P
   const worn = readableTextOf(layer.styles);
   const styled = textInStyle(layer.text, preset, photo, plain ? layer.offset : null, worn);
   const admitted = normalizeTextUpdate(layer.text, styled.text, size.w, size.h);
-  const text = growsWithText ? pointTextAtDraftOriginV1(layer, admitted, styled.text) : admitted;
+  const text = textBoxShowingWords(layer.text, growsWithText ? pointTextAtDraftOriginV1(layer, admitted, styled.text) : admitted, textBoxReachV1(layer, growsWithText ? photo : null).bottom);
   return styled.readable ? layerWithReadableText({ ...layer, text }, styled.readable) : { ...layer, styles: worn ? stylesWithReadableText(layer.styles, text, null) : layer.styles, text };
 }
