@@ -13,6 +13,8 @@ export const WAND_TOOL_HINT = 'Click to select similar pixels; hover to preview.
 /** What a rerouted brush, pencil or eraser stroke does while quick mask is on. */
 
 export const QUICK_MASK_PAINT_HINT = 'Drag to paint the selection mask; ' + shortcutGlyphLabel(SHORTCUTS.quickMask) + ' leaves quick mask.';
+/** What the status bar and options pill say while quick mask is on under a non-paint, non-paused tool. */
+export const QUICK_MASK_OTHER_TOOL_HINT = 'Quick mask is on: press B to paint it, or ' + shortcutGlyphLabel(SHORTCUTS.quickMask) + ' to leave.';
 /**
  * What a click or drag does while Ask's Point or Brush is armed. The Esc words
  * follow what Esc does there, as Ask's own composer line says them: a Point
@@ -98,7 +100,7 @@ function selectionStatusHint(tool: SelectionToolId, context: StatusHintContext, 
   if (tool === 'lasso' && context.lassoMode === 'polygon') {
     return context.hasSelection
       ? 'Click points, Enter closes; ' + startWith
-      : 'Click points; Shift snaps to 45°, Backspace undoes one, Enter or double-click closes, Esc cancels.';
+      : 'Click points, Enter closes; Shift snaps to 45°, Backspace undoes one, Esc cancels.';
   }
 
   if (tool === 'lasso' && context.lassoMode === 'ring-assist') {
@@ -161,6 +163,8 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
     if (QUICK_MASK_REFUSED_TOOL_IDS.has(activeTool)) {
       return QUICK_MASK_REFUSAL_HINT;
     }
+
+    return QUICK_MASK_OTHER_TOOL_HINT;
   }
 
   const pressRefusal = context.pressRefusal?.(activeTool);

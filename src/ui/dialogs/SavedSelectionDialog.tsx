@@ -8,8 +8,8 @@ import {
   savedSelectionSummary,
   type SavedSelection,
 } from '@/model/SavedSelection';
-import { dimensionText, numberText, percentText } from '@/lib/shell/copyFormat';
-import { SAVED_SELECTION_METADATA_COPY } from '@/lib/selection/savedSelectionCopy';
+import { dimensionText, percentText } from '@/lib/shell/copyFormat';
+import { SAVED_SELECTION_METADATA_COPY, savedSelectionSizeLine } from '@/lib/selection/savedSelectionCopy';
 import { savedSelectionRequestIsCurrent, type SavedSelectionDialogRequest } from '@/state/slices/selectionSlices';
 import type { Selection, SelectionBounds, SelectionCombineMode } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
@@ -369,8 +369,7 @@ function SavedSelectionCompactDialog() {
   };
 
   const activeSizeLine = activeBounds
-    ? dimensionText(activeBounds.w, activeBounds.h)
-      + (activeSelection && activeSelection.feather > 0 ? ` · Feather ${numberText(activeSelection.feather, 1)} px` : '')
+    ? savedSelectionSizeLine(activeBounds, activeSelection?.feather ?? 0)
     : '';
   const isFullCanvas = Boolean(
     activeBounds
@@ -428,8 +427,7 @@ function SavedSelectionCompactDialog() {
     : [];
 
   const selectedSizeLine = selected
-    ? dimensionText(selected.bounds.w, selected.bounds.h)
-      + (selected.feather > 0 ? ` · Feather ${numberText(selected.feather, 1)} px` : '')
+    ? savedSelectionSizeLine(selected.bounds, selected.feather)
     : '';
 
   const actionLabel = mode === 'save'

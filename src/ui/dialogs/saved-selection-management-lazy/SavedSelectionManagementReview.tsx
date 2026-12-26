@@ -9,7 +9,7 @@ import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState } from '@/u
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { SAVED_SELECTION_RETURN_COPY } from '@/ui/dialogs/savedSelectionReturn';
 import { managementNameProblem } from './savedSelectionManagementModel';
-import { SAVED_SELECTION_MANAGEMENT_COPY as COPY, managementRefusal, managementRenamePreview, managementRowSummary } from './savedSelectionManagementCopy';
+import { SAVED_SELECTION_MANAGEMENT_COPY as COPY, managementRefusal, managementRenamePreview } from './savedSelectionManagementCopy';
 
 import { useSavedSelectionManagementWorkflow } from './useSavedSelectionManagementWorkflow';
 
@@ -61,10 +61,9 @@ export function SavedSelectionManagementReview(props: SavedSelectionManagementRe
             </span>
             <span aria-hidden="true" className="min-w-0 flex-1">
               <span className="block truncate text-[13px] font-medium text-primary">{row.name}</span>
-              <span className="block break-words text-[11px] leading-4 tabular-nums text-muted">{managementRowSummary(row)}</span>
+              <span className="block break-words text-[11px] leading-4 tabular-nums text-muted">{row.summary}</span>
             </span>
-            <span aria-hidden="true" className="inline-flex h-6 shrink-0 items-center rounded-full bg-elevated px-2.5 text-[12px] font-medium tabular-nums text-secondary">{COPY.slot(row.slot)}</span>
-            <span className="sr-only">{row.label}</span>
+            <span className="sr-only">{row.name} · {row.summary}</span>
           </li>;
         })}
       </ol> : <DialogEmptyState spot="selection" message={COPY.empty} />}
@@ -74,7 +73,7 @@ export function SavedSelectionManagementReview(props: SavedSelectionManagementRe
         <span className="text-[12px] text-secondary">{COPY.source}</span>
         <Select className="min-w-0" disabled={!live || view.composing} label={COPY.source} value={view.selectedId}
           onChange={(value) => change({ selectedId: value })}
-          options={view.rows.map((row) => ({ value: row.id, label: COPY.option(row.slot, row.name) }))} />
+          options={view.rows.map((row) => ({ value: row.id, label: row.name }))} />
       </div> : null}
       <form className="space-y-3" onKeyDown={(event) => {
         if (event.key === 'Enter' && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) event.preventDefault();
@@ -97,7 +96,7 @@ export function SavedSelectionManagementReview(props: SavedSelectionManagementRe
         </div>
         <div className="break-words pl-[104px] text-[11px] leading-4 text-muted" id="saved-selection-management-name-review">
           {selected && view.name.trim() && normalizeSavedSelectionName(view.name) !== selected.name
-            ? <p className="text-secondary">{managementRenamePreview(selected.slot, selected.name, normalizeSavedSelectionName(view.name))}</p> : null}
+            ? <p className="text-secondary">{managementRenamePreview(selected.name, normalizeSavedSelectionName(view.name))}</p> : null}
           {problem ? <p className="text-ai-error-raised">{managementRefusal(problem)}</p> : <p className="sr-only">{COPY.renamePreservation}</p>}
         </div>
         <div className="flex flex-wrap justify-end gap-2">

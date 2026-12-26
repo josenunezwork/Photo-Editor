@@ -1,3 +1,5 @@
+import { dimensionText, numberText } from '@/lib/shell/copyFormat';
+
 export const SAVED_SELECTION_METADATA_COPY = Object.freeze({
   refused: 'Finish the current edit before changing stored selections.',
   stale: 'The document or stored selections changed while this was open. Close it and open it again.',
@@ -25,4 +27,9 @@ export const SAVED_SELECTION_MANAGEMENT_HOST_COPY = Object.freeze({
 export function savedSelectionCommandLabel(kind: 'save' | 'replace' | 'delete' | 'rename'): string {
   return kind === 'save' ? 'Save selection' : kind === 'replace' ? 'Replace saved selection'
     : kind === 'rename' ? 'Rename saved selection' : 'Delete saved selection';
+}
+
+export function savedSelectionSizeLine(bounds: { readonly w: number; readonly h: number }, feather: number): string {
+  return dimensionText(bounds.w, bounds.h)
+    + (feather > 0 ? ` · Feather ${numberText(feather, 1)} px` : '');
 }

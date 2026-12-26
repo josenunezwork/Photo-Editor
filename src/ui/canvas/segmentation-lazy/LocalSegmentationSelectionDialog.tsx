@@ -279,7 +279,7 @@ export function LocalSegmentationSelectionDialog({
         </div>
         {kind === 'sky-estimate' ? (
           <DialogChecklist
-            facts={[{ label: 'Sky is an experimental estimate along the top edge. Check its boundary carefully.', tone: 'warn' }]}
+            facts={[{ label: 'Sky is an experimental estimate along the top edge. Check its boundary carefully.', tone: 'muted' }]}
             label="Before you use Sky"
           />
         ) : null}
