@@ -345,15 +345,6 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/collageShapes.ts',
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],
-  'menu-rare-combine-group': [
-    'src/lib/combineGroup/combineGroupProtocol.ts',
-    'src/lib/combineGroup/combineGroupWorkerClient.ts',
-    'src/ui/dialogs/CombineGroupInspector.tsx',
-    'src/ui/dialogs/CombineGroupPhotosDialog.tsx',
-    'src/ui/dialogs/CombineGroupPickStage.tsx',
-    'src/ui/dialogs/combineGroupDocument.ts',
-    'src/ui/dialogs/combineGroupPhotosCopy.ts',
-  ],
   'menu-rare-print': [
     'src/lib/export/printLayout.ts',
     'src/ui/dialogs/PrintDialog.tsx',
