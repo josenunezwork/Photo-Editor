@@ -1556,7 +1556,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/stipple.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/totalVariation.ts' },
   { chunk: 'whole-layer-filters', match: 'exact', path: 'src/lib/pixelOps/xdog.ts' },
-  ...['evenLighting', 'lowPolyDetail', 'stippleDots'].map((name) => ({ chunk: 'whole-layer-filters' as const, match: 'exact' as const, path: `src/lib/pixelOps/${name}.ts` as const })),
+  ...['evenLighting', 'lowPolyDetail', 'photoDehaze', 'stippleDots'].map((name) => ({ chunk: 'whole-layer-filters' as const, match: 'exact' as const, path: `src/lib/pixelOps/${name}.ts` as const })),
   // What healing, resizing and component searches share stays installed, in `assets/`. The prefix has no on-demand
   // route and follows the exact pins of the filters above and of Exposure Fusion and Focus Stack
   // (`menu-rare-photographic-merge` in scripts/chunk-policy.ts).

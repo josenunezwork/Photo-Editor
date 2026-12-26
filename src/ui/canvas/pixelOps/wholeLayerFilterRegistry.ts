@@ -1,6 +1,7 @@
 import type { CarveImage } from '@/lib/seamCarving';
 import { clahe } from '@/lib/pixelOps/clahe';
 import { dehaze } from '@/lib/pixelOps/dehaze';
+import { photoDehaze } from '@/lib/pixelOps/photoDehaze';
 import { bilateral } from '@/lib/pixelOps/bilateral';
 import { pixelSort } from '@/lib/pixelOps/pixelSort';
 import { medianCut } from '@/lib/medianCut';
@@ -278,6 +279,13 @@ export const PHOTO_NOISE_FILTER: WholeLayerFilterSpec = {
 
 /** The kernels under the names of `NEWER_KERNELS`. */
 const NEWER: Readonly<Record<string, WholeLayerFilterSpec>> = {
+  [NEWER_KERNELS.dehazeImage!]: {
+    process: (img, p) => photoDehaze(img, {
+      patchRadius: numberParam(p, 'patchRadius'),
+      omega: numberParam(p, 'omega'),
+      smoothRadius: numberParam(p, 'smoothRadius'),
+    }),
+  },
   [NEWER_KERNELS.denoiseImage!]: PHOTO_NOISE_FILTER,
   [NEWER_KERNELS.lowPolyImage!]: {
     process: (img, p) => lowPolyDetail(img, {
@@ -288,10 +296,10 @@ const NEWER: Readonly<Record<string, WholeLayerFilterSpec>> = {
     }),
   },
   [NEWER_KERNELS.retinexImage!]: {
-    // The names and ranges are those of the retinex. Its defaults, 125, 46 and 1, keep the photo's color, even most of
-    // the light out, and give back a fifth of the contrast that takes away.
+    // The names and ranges are those of the retinex. Its defaults, 125, 46 and 1, keep the photo's color, even the
+    // light out gently without casting shades, and give back a fifth of the contrast that takes away.
     process: (img, p) => evenLighting(img, {
-      strength: 1 - 0.2 ** (numberParam(p, 'beta') / 46),
+      strength: 1 - 0.35 ** (numberParam(p, 'beta') / 46),
       saturation: 0.5 + numberParam(p, 'alpha') / 250,
       contrast: numberParam(p, 'clip') / 5,
     }),

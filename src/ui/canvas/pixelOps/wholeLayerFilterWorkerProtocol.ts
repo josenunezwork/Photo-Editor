@@ -179,6 +179,7 @@ export const PHOTO_NOISE_METHOD = 'reducePhotoNoise';
  * host translates, unless `savedKernel` says that the settings were made for the older kernel.
  */
 export const NEWER_KERNELS: Readonly<Record<string, string>> = {
+  dehazeImage: 'photoDehaze',
   denoiseImage: PHOTO_NOISE_METHOD,
   lowPolyImage: 'lowPolyDetail',
   retinexImage: 'evenLighting',
