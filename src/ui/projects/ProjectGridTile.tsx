@@ -37,7 +37,8 @@ import { useProjectPhotoHoldReason, useProjectReadyDraft } from './useProjectPho
  */
 export interface ProjectGridTileHost {
   activate: (photo: LibraryDocumentRef, event: MouseEvent<HTMLButtonElement>) => void;
-  open: (photo: LibraryDocumentRef, opener: HTMLButtonElement) => void;
+  /** Opens the photo in the editor. `withSelection` opens the whole selection when the photo belongs to it. */
+  open: (photo: LibraryDocumentRef, opener: HTMLButtonElement, withSelection?: boolean) => void;
   keyDown: (event: KeyboardEvent<HTMLButtonElement>, photo: LibraryDocumentRef) => void;
   focus: (id: string, target: HTMLButtonElement) => void;
   blur: (event: FocusEvent<HTMLButtonElement>) => void;

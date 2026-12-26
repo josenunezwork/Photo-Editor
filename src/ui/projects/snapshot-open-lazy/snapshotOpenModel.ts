@@ -1,5 +1,4 @@
 import type { ComponentType } from 'react';
-import type { SnapshotFidelity } from '@/lib/library/types';
 import type { OpenLibrarySnapshotResult } from '@/ui/canvas/CanvasActionsContext';
 import type { DocumentTabsState } from '@/state/documentTabsStore';
 import type { useEditorStore } from '@/state/editorStore';
@@ -9,10 +8,9 @@ export interface SnapshotOpenTarget {
   id: string;
   title: string;
   identity: string;
-  kind: 'snapshot' | 'handle' | 'placeholder' | 'missing';
+  kind: 'snapshot' | 'handle' | 'placeholder';
   tileDocumentId: string | null;
   revisionAtAdd?: number;
-  fidelity?: SnapshotFidelity;
 }
 export interface SnapshotOpenRow {
   target: SnapshotOpenTarget;
@@ -20,13 +18,11 @@ export interface SnapshotOpenRow {
   reason?: string;
   tabId?: string;
   documentId?: string;
-  fidelity?: SnapshotFidelity;
 }
 export interface SnapshotOpenView {
-  projectName: string;
-  hidden: number;
+  /** How many photos the person asked for. `rows` holds those that open now. */
   count: number;
-  phase: 'loading' | 'review' | 'running' | 'settled';
+  phase: 'question' | 'running' | 'settled';
   rows: readonly SnapshotOpenRow[];
   message: string;
   stopped: boolean;
@@ -36,6 +32,7 @@ export interface SnapshotOpenBodyProps {
   view: SnapshotOpenView;
   start: () => void;
   stop: () => void;
+  close: () => void;
   continueEditing: () => void;
 }
 export type SnapshotEditorState = ReturnType<typeof useEditorStore.getState>;

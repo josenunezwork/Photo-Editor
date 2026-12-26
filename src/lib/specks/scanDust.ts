@@ -1,8 +1,10 @@
 /**
  * Whether the whole photo is dusty. One bold mark may be a lock, a switch or an eye, and is left alone. Many of them, no
  * two alike, gray, ragged and lying wherever there is room, are what a scanner leaves on a print or a slide.
+ *
+ * On the plain backdrop of a shop photo even one is dust: locks and switches sit on a thing, and nothing holds them there.
  */
-import { alike, ramp, type Mark } from './mark';
+import { alike, LEVEL, ramp, type Mark } from './mark';
 import type { MarkLook } from './markLook';
 
 /** A mark that passed every test of its own place. */
@@ -69,6 +71,49 @@ export function dustAllOver(lone: readonly LoneMark[], marks: readonly Mark[], g
     sure: ramp(found.length, 2, 4.5) * ramp(new Set(blocks.map(cellOf)).size / Math.max(1, byChance), 0.55, 0.75),
     bold: found.map(({ mark }) => mark.contrast).sort((a, b) => a - b)[found.length >> 1]!,
   };
+}
+
+/**
+ * The plain backdrop of a shop photo, 1 for each of its blocks: a sweep of paper, or a wall and a table, that together hold
+ * two thirds of the photo's rim. A sky holds less, a plate or a door nothing. `toneOf` is a block's brightness, in levels,
+ * below 0 for none.
+ */
+export function plainBackdrop({ block, across, down, clear, grain }: Ground, toneOf: (at: number) => number): Uint8Array {
+  const on = new Uint8Array(across * down), tone = Float32Array.from(on, (_, at) => toneOf(at)), tried = new Uint8Array(on.length);
+  const plain = (at: number) => tone[at]! >= 0 && clear[at]! <= 0.02 * block * block && grain[at]! <= 4 * LEVEL;
+  const atRim = (at: number) => at < across || at >= on.length - across || at % across === 0 || at % across === across - 1;
+  const whole = 2 * (across + down) - 4, grounds: number[][] = [];
+  let share = 0;
+  for (let from = 0; from < on.length; from += 1) {
+    if (tried[from] || !atRim(from) || !plain(from)) continue;
+    const held = [from];
+    let rim = 0;
+    tried[from] = 1;
+    // The list grows while it is walked.
+    for (const at of held) {
+      if (atRim(at)) rim += 1;
+      for (const [next, there] of [[at - 1, at % across > 0], [at + 1, at % across < across - 1], [at - across, at >= across], [at + across, at < on.length - across]] as const) {
+        if (!there || tried[next] || !plain(next) || Math.abs(tone[next]! - tone[at]!) > 2.5) continue;
+        tried[next] = 1;
+        held.push(next);
+      }
+    }
+    if (rim < whole / 10) continue;
+    share += rim / whole;
+    grounds.push(held);
+  }
+  if (share > 2 / 3) for (const held of grounds) for (const at of held) on[at] = 1;
+  return on;
+}
+
+/** How surely nothing but the backdrop lies round a mark, 0 to 1, for a good stretch on every side. */
+export function outOnBackdrop(mark: Mark, on: Uint8Array, { block, across, down }: Ground): number {
+  const reach = Math.max(3, Math.round(0.025 * Math.max(across, down))), x = Math.floor(mark.x / block), y = Math.floor(mark.y / block);
+  let held = 0, all = 0;
+  for (let v = Math.max(0, y - reach); v <= Math.min(down - 1, y + reach); v += 1) for (let u = Math.max(0, x - reach); u <= Math.min(across - 1, x + reach); u += 1) {
+    held += on[v * across + u]!; all += 1;
+  }
+  return ramp(held / all, 0.85, 0.95);
 }
 
 /** Whether the light marks on the dark are stars or far lamps: many points of light, all of about one size. */
