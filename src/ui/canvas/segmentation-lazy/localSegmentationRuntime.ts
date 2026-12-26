@@ -13,8 +13,7 @@ import {
   type LocalSegmentationSelectionCandidateKind,
   type LocalSegmentationSourceBinding,
 } from '@/lib/automation/spatial/localSegmentation';
-import { SkyMaskCancelledError, type SkyMaskOptions, type SkyMaskResult } from '@/lib/sky/skyMask';
-import { computeSkyMaskAsync } from '@/lib/sky/skyMaskWorkerClient';
+import type { SkyMaskOptions, SkyMaskResult } from '@/lib/sky/skyMask';
 import { deriveFaceConfidenceGridFromLogitsV1, type FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import { loadWasmOnce } from './createLiteRtWorker';
 
@@ -176,8 +175,14 @@ export class LocalSegmentationRuntime {
   /** The sky of a photo. The model says where people are, so that a pale shirt is not taken for sky. */
   async findSky(rgba: Uint8Array, width: number, height: number, options: SkyMaskOptions): Promise<SkyMaskResult> {
     return this.withLogits({ binding: { width, height }, rgba, signal: options.signal }, (logits, preprocess) => (
-      computeSkyMaskAsync(rgba, width, height, { ...options, ...skyPersonPriorsFromLogits(logits), preprocess })
+      this.skyFrom(logits, rgba, width, height, { ...options, preprocess })
     ));
+  }
+
+  /** The workers that cut things out share this file, so the sky code loads only once somebody looks for a sky. */
+  private async skyFrom(logits: Float32Array, rgba: Uint8Array, width: number, height: number, options: SkyMaskOptions): Promise<SkyMaskResult> {
+    const { computeSkyMaskAsync } = await import('@/lib/sky/skyMaskWorkerClient');
+    return computeSkyMaskAsync(rgba, width, height, { ...options, ...skyPersonPriorsFromLogits(logits) });
   }
 
   /** The sky for a candidate of that kind. Null for any other kind, and when the photo has none. */
@@ -189,14 +194,13 @@ export class LocalSegmentationRuntime {
   ): Promise<Uint8Array | null> {
     if (kind !== 'sky-estimate') return null;
     try {
-      const sky = await computeSkyMaskAsync(input.rgba, input.binding.width, input.binding.height, {
-        ...skyPersonPriorsFromLogits(logits), strictness: input.threshold ?? 0.55, preprocess, signal: input.signal, onProgress: input.onProgress,
+      const sky = await this.skyFrom(logits, input.rgba, input.binding.width, input.binding.height, {
+        strictness: input.threshold ?? 0.55, preprocess, signal: input.signal, onProgress: input.onProgress,
       });
-      throwIfAborted(input.signal);
       return sky.hasSky ? sky.alpha8 : null;
-    } catch (error) {
-      if (error instanceof SkyMaskCancelledError) throw new LocalSegmentationCancelledError();
-      throw error;
+    } finally {
+      // A search that was stopped says so, however it ended.
+      throwIfAborted(input.signal);
     }
   }
 
