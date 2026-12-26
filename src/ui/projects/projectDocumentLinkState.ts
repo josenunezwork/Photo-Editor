@@ -48,17 +48,17 @@ export const useProjectDocumentLinkStore = create<{ epoch: number; fileCopyReque
 const toldOfLoss = new Set<string>();
 
 /** What a project's copy of this photo holds less than its own file, though both look the same. */
-export function unseenLossNotes({ bitDepth, id }: Document): string[] {
+export function unseenLossNotes({ bitDepth, id }: Document, keptDepth = false): string[] {
   const loss = unseenLosses.get(id), notes: string[] = [];
   if (loss?.bits) notes.push(PROJECT_LINKED_COPY.runSavedIn8Bit(loss.bits));
-  else if (bitDepth === 16) notes.push(PROJECT_LINKED_COPY.savedIn8Bit);
+  else if (bitDepth === 16 && !keptDepth) notes.push(PROJECT_LINKED_COPY.savedIn8Bit);
   if (loss?.editing) notes.push(PROJECT_LINKED_COPY.savedLessEditable);
   return notes;
 }
 
 /** Says that on the first project save of each open photo: the save itself looks complete. */
-export function tellOfUnseenLoss(document: Document, showToast: CanvasActions['showToast'] | undefined): void {
-  const notes = unseenLossNotes(document);
+export function tellOfUnseenLoss(document: Document, showToast: CanvasActions['showToast'] | undefined, keptDepth = false): void {
+  const notes = unseenLossNotes(document, keptDepth);
   if (notes.length === 0 || !showToast || toldOfLoss.has(document.id)) return;
   toldOfLoss.add(document.id);
   // The photo of a run closes at once, and a notice that belongs to it would go with it.

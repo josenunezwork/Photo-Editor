@@ -1,5 +1,6 @@
 import type { Compositor } from '@/engine/Compositor';
 import type { PixelBuffer } from '@/lib/export/exportFormats';
+import { eightBitDocument, unpackDeepHalfPixelsFromRgba8 } from '@/lib/library/deepHalfPixelPack';
 import type { ProjectDocumentSnapshotHeader } from '@/lib/library/projectDocuments';
 import type { Document } from '@/model/Document';
 import { layerSourceSize, type Layer } from '@/model/Layer';
@@ -7,6 +8,21 @@ import { layerSourceSize, type Layer } from '@/model/Layer';
 /** Minimal resource seam shared by editable Library snapshot hydration. */
 export interface SnapshotMaskResourceManager {
   ensureLayerSourceTexture(layer: Layer): unknown;
+}
+
+export interface UploadSnapshotLayersResult {
+  /** The version holds 16 bits, but this device edits in 8. */
+  readonly deviceEditsIn8Bit: boolean;
+  /** How many layers opened in 8 bits because their 16-bit pixels are missing or damaged. */
+  readonly unusableDepthLayers: number;
+  readonly uploadedDeepLayers: boolean;
+}
+
+/** The document as its pixels arrived: it does not claim 16 bits once none of them did. */
+export function hydratedSnapshotDocument(
+  document: Document, { deviceEditsIn8Bit, unusableDepthLayers, uploadedDeepLayers }: UploadSnapshotLayersResult,
+): Document {
+  return deviceEditsIn8Bit || (unusableDepthLayers > 0 && !uploadedDeepLayers) ? eightBitDocument(document) : document;
 }
 
 /**
@@ -29,8 +45,8 @@ export function ensureSnapshotMaskLayerResource(
  * partial upload.
  */
 export async function uploadSnapshotLayers(
-  compositor: Pick<Compositor, 'resources' | 'uploadPixelsToLayer'>,
-  header: Pick<ProjectDocumentSnapshotHeader, 'layerSourceResourceIds' | 'layerMaskResourceIds'>,
+  compositor: Pick<Compositor, 'resources' | 'uploadPixelsToLayer'> & Partial<Pick<Compositor, 'caps' | 'uploadDeepPixelsToLayer'>>,
+  header: Pick<ProjectDocumentSnapshotHeader, 'layerSourceResourceIds' | 'layerDeepResourceIds' | 'layerMaskResourceIds'>,
   runtime: { readonly document: Document; readonly sourceLayerIdByRuntimeId: ReadonlyMap<string, string> },
   readResource: (resourceId: string) => Promise<PixelBuffer | null>,
   pixels: {
@@ -38,7 +54,10 @@ export async function uploadSnapshotLayers(
     readonly toMask: (pixels: Uint8Array, width: number, height: number) => Float32Array;
   },
   onCreated: (layerId: string) => void,
-): Promise<void> {
+): Promise<UploadSnapshotLayersResult> {
+  const editsIn16Bit = Boolean(compositor.caps?.colorBufferFloat && compositor.uploadDeepPixelsToLayer);
+  let unusableDepthLayers = 0;
+  let uploadedDeepLayers = false;
   for (const layer of runtime.document.layers) {
     const sourceLayerId = runtime.sourceLayerIdByRuntimeId.get(layer.id);
     const sourceSize = layerSourceSize(layer);
@@ -47,12 +66,22 @@ export async function uploadSnapshotLayers(
       if (!sourceResourceId) {
         throw new Error(`Library snapshot is corrupt: raster layer “${layer.name}” has no source resource.`);
       }
-      const source = await readResource(sourceResourceId);
-      if (!source) {
-        throw new Error(`Library snapshot is corrupt: source pixels for “${layer.name}” are unavailable.`);
+      const deepResourceId = editsIn16Bit && sourceLayerId ? header.layerDeepResourceIds?.get(sourceLayerId) : undefined;
+      // Damaged or missing 16-bit pixels never keep a photo closed: the 8-bit ones are there for that.
+      const stored = deepResourceId ? await readResource(deepResourceId).catch(() => null) : null;
+      const deep = stored && unpackDeepHalfPixelsFromRgba8(stored, sourceSize.w, sourceSize.h);
+      if (deep) {
+        compositor.uploadDeepPixelsToLayer!(layer.id, deep);
+        uploadedDeepLayers = true;
+      } else {
+        if (deepResourceId) unusableDepthLayers += 1;
+        const source = await readResource(sourceResourceId);
+        if (!source) {
+          throw new Error(`Library snapshot is corrupt: source pixels for “${layer.name}” are unavailable.`);
+        }
+        pixels.assertSize(source, sourceSize.w, sourceSize.h, `source for “${layer.name}”`);
+        compositor.uploadPixelsToLayer(layer.id, source.width, source.height, source.data);
       }
-      pixels.assertSize(source, sourceSize.w, sourceSize.h, `source for “${layer.name}”`);
-      compositor.uploadPixelsToLayer(layer.id, source.width, source.height, source.data);
       onCreated(layer.id);
     } else if (ensureSnapshotMaskLayerResource(compositor.resources, layer)) {
       // Masks belong to every layer kind, but groups and adjustments have
@@ -71,4 +100,5 @@ export async function uploadSnapshotLayers(
     pixels.assertSize(mask, sourceSize.w, sourceSize.h, `mask for “${layer.name}”`);
     compositor.resources.uploadMaskDataTopDown(layer.id, mask.width, mask.height, pixels.toMask(mask.data, mask.width, mask.height));
   }
+  return { deviceEditsIn8Bit: runtime.document.bitDepth === 16 && !editsIn16Bit, unusableDepthLayers, uploadedDeepLayers };
 }

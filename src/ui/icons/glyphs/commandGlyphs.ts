@@ -66,6 +66,7 @@ export const COMMAND_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.layer.change-photo-layout': g.NewFromPhotos,
   'editor.layer.add-badge': g.Badge,
   'editor.layer.add-text-layer': g.NewText,
+  'editor.layer.words-on-photo': g.NewText,
   'editor.layer.duplicate-layer': g.DuplicateLayer,
   'editor.layer.layer-via-copy': g.SelectionToLayer,
   'editor.layer.rename-layer': g.RenameLayer,

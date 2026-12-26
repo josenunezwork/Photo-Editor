@@ -274,7 +274,7 @@ describe('saveLinkedProjectDocument storage failure and concurrency edge cases',
     const save = () => saveOpenDocument({
       captureLibrarySnapshot: vi.fn(), snapshotComposite: vi.fn(), saveProject: vi.fn(), showToast,
       capturePhotoAtSave: taken => ({
-        ...capturePhotoAtSave(taken, { compositor, tabId: 'tab', holdsUnchanged: () => false, noteMaskLeftOut: vi.fn(), showToast }),
+        ...capturePhotoAtSave(taken, { compositor, savedSelections: undefined, tabId: 'tab', holdsUnchanged: () => false, noteStoredVersion: vi.fn(), showToast }),
         thumbnail: async () => 'data:image/png;base64,YQ==',
       }),
     });

@@ -31,9 +31,10 @@ export function putLookOn(
   // Taps of an arrow on Strength are one step.
   const coalesceKey = heldStepKeyRun();
   const after = { ...placed.document, revision: before.revision };
-  // Saved steps know a Look by its name alone: one that comes with the app, at full strength and on the whole layer.
-  const repeatable = preset && strength === 1 && getPreset(preset.id) === preset && !placed.nodes.some((node) => node.area);
-  const witness = repeatable && coalesceKey === undefined ? asSavedStep?.(preset.id, layer.id, before, after) : undefined;
+  // Saved steps know a built-in or saved own Look by id, at full strength and on the whole layer.
+  const knownLook = preset !== null && (getPreset(preset.id) === preset || state.customPresets.some((entry) => entry.id === preset.id));
+  const witness = knownLook && strength === 1 && !placed.nodes.some((node) => node.area) && coalesceKey === undefined
+    ? asSavedStep?.(preset.id, layer.id, before, after) : undefined;
   state.commitDocumentChange(label, before, after,
     coalesceKey === undefined ? witness ? { recipeMintWitness: witness } : undefined : { coalesceKey, undoDocument: before });
   return '';

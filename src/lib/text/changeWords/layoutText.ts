@@ -504,7 +504,7 @@ function sharesOnScreen(color: string, opacity: number, ground: string): Uint8Ar
   });
 }
 
-let paper: HTMLCanvasElement | null = null;
+let paper: OffscreenCanvas | null = null;
 
 /**
  * Draws the planned words, as soft and grainy as Keep makes them, onto `canvas`, which lies over the photo. Large words are
@@ -525,7 +525,7 @@ export function renderReplacementPreviewCanvas(
   if (canvas.width !== bw) canvas.width = bw;
   if (canvas.height !== bh) canvas.height = bh;
   // A browser draws letters heavier on a canvas outside the page than on one in it, and that is how the app draws them.
-  paper ??= document.createElement('canvas');
+  paper ??= new OffscreenCanvas(bw, bh);
   paper.width = bw;
   paper.height = bh;
   const seen = canvas.getContext('2d');
