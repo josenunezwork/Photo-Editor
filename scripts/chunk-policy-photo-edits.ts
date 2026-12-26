@@ -66,4 +66,23 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
   ],
+  // Finds the sky, for Select ▸ Sky… and for the Sky window.
+  'menu-rare-sky-math': [
+    'src/lib/sky/skyBehind.ts',
+    'src/lib/sky/skyEdge.ts',
+    'src/lib/sky/skyGaps.ts',
+    'src/lib/sky/skyGuidedFilter.ts',
+    'src/lib/sky/skyHorizon.ts',
+    'src/lib/sky/skyMask.ts',
+    'src/lib/sky/skyMaskWorkerClient.ts',
+    'src/lib/sky/skyPerson.ts',
+    'src/lib/sky/skyline.ts',
+  ],
+  // Image ▸ Repair & Detail ▸ Sky…: its window and the moods.
+  'menu-rare-sky': [
+    'src/lib/sky/skyMood.ts',
+    'src/ui/canvas/sky-lazy/findSky.ts',
+    'src/ui/canvas/sky-lazy/SkyMoodDialog.tsx',
+    'src/ui/canvas/sky-lazy/skyMoodCopy.ts',
+  ],
 } as const;
