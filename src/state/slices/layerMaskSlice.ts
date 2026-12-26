@@ -127,6 +127,7 @@ function layerMaskPropertiesLabel(properties: MaskProperties): string {
   const keys = Object.keys(properties).filter((key) => properties[key as keyof MaskProperties] !== undefined);
   if (keys.length === 1 && keys[0] === 'feather') return 'Feather layer mask';
   if (keys.length === 1 && keys[0] === 'density') return 'Layer mask density';
+  if (keys.length === 1 && keys[0] === 'inverted') return 'Invert layer mask';
   return 'Change layer mask';
 }
 
