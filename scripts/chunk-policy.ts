@@ -361,8 +361,12 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/find-specks-lazy/speckRings.ts',
     'src/ui/canvas/find-specks-lazy/speckWorkerHost.ts',
   ],
-  // Picking the History Brush fetches it; the old pixels have to be read then anyway.
-  'menu-rare-history-brush': ['src/ui/canvas/hooks/historyBrushPixels.ts', 'src/lib/document/layerPixelStory.ts'],
+  // Picking the History Brush fetches it; the old pixels have to be read then anyway. So does Show as Before in History.
+  'menu-rare-history-brush': [
+    'src/ui/canvas/hooks/historyBrushPixels.ts', 'src/lib/document/layerPixelStory.ts', 'src/state/visitHistoryStep.ts',
+  ],
+  // Apart from it: the mark needs the panels, and the brush must not wait for them.
+  'menu-rare-history-brush-mark': ['src/ui/panels/HistoryBrushMark.tsx'],
   'menu-rare-background-replacement': ['src/ui/canvas/overlay/BackgroundReplacementDialog.tsx'],
   'menu-rare-whole-thing': ['src/lib/segmentation/wholeThing.ts', 'src/ui/automation/agentRun/creative/partner/area/askAreaWholeThing.ts'],
 } as const);
@@ -505,7 +509,6 @@ export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/toolOptionControls.ts',
   'src/lib/text/fontPresence.ts',
   'src/model/Histogram.ts',
-  'src/state/visitHistoryStep.ts',
   'src/tools/paint/brush.ts',
   'src/tools/paint/quickMaskStroke.ts',
   'src/tools/paint/spotHeal.ts', 'src/ui/canvas/overlay/evenPhotoPixels.ts',

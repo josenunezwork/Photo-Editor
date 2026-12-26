@@ -11,27 +11,18 @@ import { Tooltip } from '@/ui/primitives';
 import { HISTORY_STEP_MENU_COPY as COPY } from './historyStepMenuCopy';
 import { historyStepName, markForHistoryBrush } from './historyStepActions';
 
-type IsMarked = (command: Command | null) => boolean;
-
-/** Which step the History Brush in hand paints from; null while another tool is. */
-export function useHistoryBrushMark(): IsMarked | null {
-  const inHand = useEditorStore((state) => state.activeTool === 'historyBrush');
-  const documentId = useEditorStore((state) => state.document?.id);
-  const marked = useHistoryBrushStore((state) => historyBrushStepOf(documentId, state));
-  if (!inHand || !documentId) return null;
-  if (marked) return (command) => command === marked.step;
-  // No row stands for the opened photo once History starts at a later moment.
-  const start = historyStartsAtOpening(documentId) || !openedLayersOf(documentId);
-  return (command) => command === null && start;
-}
-
 /** On the line beside a row, as History Brush sources stand in Photoshop: the step the brush paints from, or a press that makes it this one. */
-export function HistoryBrushMark({ currentIndex, isMarked, steps }: Readonly<{
+export function HistoryBrushMark({ currentIndex, steps }: Readonly<{
   currentIndex: number;
-  isMarked: IsMarked;
   /** The row's step, or every step of a folded run, which stands for its last one that is not undone. */
   steps: readonly HistoryTimelineEntry[];
 }>) {
+  const documentId = useEditorStore((state) => state.document?.id);
+  const source = useHistoryBrushStore((state) => historyBrushStepOf(documentId, state));
+  if (!documentId) return null;
+  const isMarked = (command: Command | null) => (source ? command === source.step
+    // No row stands for the opened photo once History starts at a later moment.
+    : command === null && (historyStartsAtOpening(documentId) || !openedLayersOf(documentId)));
   const marked = steps.find(({ command }) => isMarked(command));
   const step = marked ?? steps.filter(({ index }) => index <= currentIndex).at(-1);
   if (!step) return null;

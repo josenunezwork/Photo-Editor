@@ -200,12 +200,12 @@ import {
   historyBookmarkRevealTooltip,
   historyStaleSnapshotNotice,
 } from './historyPanelCopy';
-import { HistoryBrushMark, useHistoryBrushMark } from './HistoryBrushMark';
 import { HistoryStepMenu } from './HistoryStepMenu';
 import { HistoryHoverCard, type HistoryHoverStep } from './HistoryHoverCard';
 import { HistoryRow, historyRowPropsAreEqual, HistoryRunToggle, iconComponentForHistoryIcon, type HistoryRowAnnotationV1 } from './HistoryRow';
 import { groupHistoryRuns, historyRunText, historyTimelineRows, type HistoryRun } from './historyRuns';
 import { historyStepLine, historyStepText } from './historyStepText';
+import { useHistoryBrushMark } from './useHistoryBrushMark';
 import { useHistoryScrub } from './useHistoryScrub';
 import { historyBookmarkSearch } from './historyBookmarkSearch';
 import { useRovingRows, type RovingStopProps } from './useRovingRows';
@@ -538,7 +538,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     [currentIndex, openRunsTick, runs],
   );
   const bookmarkedIndexes = useMemo(() => new Set(resolvedBookmarks.map((bookmark) => bookmark.entryIndex)), [resolvedBookmarks]);
-  const isBrushMark = useHistoryBrushMark();
+  const BrushMark = useHistoryBrushMark();
   const rowEntries = useMemo(() => rows.map((row) => row.entry), [rows]);
   const focusedHistoryEntry = documentId !== null && focusedHistoryTarget?.documentId === documentId
     ? rowEntries.find((entry) => (
@@ -1654,7 +1654,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                 thumbnailKey={thumbnailKey}
                 thumbnailStatus={documentId !== null ? thumbnailCache.status(thumbnailKey) : 'placeholder'}
                 timeLabel={historyStepTimeLabel(entry.command)}
-              />{isBrushMark ? <HistoryBrushMark currentIndex={currentIndex} isMarked={isBrushMark} steps={folded && run ? run.entries : [entry]} /> : null}
+              />{BrushMark ? <BrushMark currentIndex={currentIndex} steps={folded && run ? run.entries : [entry]} /> : null}
                 {run ? <HistoryRunToggle folded={folded} onToggle={toggleRun} run={run} /> : null}</div>;
             })}
           </>

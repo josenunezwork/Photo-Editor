@@ -7,7 +7,6 @@ import { findLayerById } from '@/model/Layer';
 import type { Command } from '@/state/history';
 import { useEditorStore } from '@/state/editorStore';
 import { useHistoryBrushStore } from '@/state/historyBrushStore';
-import { visitHistoryStep } from '@/state/visitHistoryStep';
 
 import { HISTORY_STEP_MENU_COPY as COPY } from './historyStepMenuCopy';
 import { historyStepLine, historyStepText } from './historyStepText';
@@ -35,12 +34,12 @@ export function takeOutStep(command: Command | null): string | null {
 
 /** Takes the picture of a step and shows it as Before. */
 export function showStepAsBefore(index: number, label: string, report: (text: string | null) => void): void {
-  const { document, effectDraft, opacityDraft } = useEditorStore.getState();
+  const { document, effectDraft, history: asked, opacityDraft } = useEditorStore.getState();
   if (!document || effectDraft || opacityDraft) { report(COPY.finishEdit); return; }
-  void visitHistoryStep(index, ({ document: then, history }) => {
+  void import('@/state/visitHistoryStep').then(({ visitHistoryStep }) => visitHistoryStep(index, ({ document: then, history }) => {
     const picture = pictureNow();
     return then && picture && { documentId: then.id, step: history.undoStack.at(-1) ?? null, label, width: then.width, height: then.height, picture };
-  }).catch(() => null).then((chosen) => {
+  }, () => useEditorStore.getState().history === asked)).catch(() => null).then((chosen) => {
     if (!chosen) { report(COPY.notReached); return; }
     chosenBefore.setState({ chosen });
     useEditorStore.getState().setCompareEffectsEnabled(true);
