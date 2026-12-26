@@ -1288,10 +1288,14 @@ export function ToolOptionsBar() {
         <>
           <CropSessionOptions
             choose={(preset) => { selectCropPreset(preset, actions?.startCropPreview); }}
-            restart={() => { actions?.startCropPreview?.('canvas', undefined, true); }}
+            restart={(field) => { actions?.startCropPreview?.('canvas', field, true); }}
           />
           <span className="-mx-1 h-6"><Separator orientation="vertical" /></span>
-          <CropFrameActions hasSelection={Boolean(document?.selection?.bounds)} start={actions?.startCropPreview} />
+          <CropFrameActions
+            hasSelection={Boolean(document?.selection?.bounds)}
+            // Read at the press: this bar draws before the canvas, whose action still holds the photo from before the last step.
+            start={actions?.startCropPreview && ((from, opener) => { actions.startCropPreview?.(from, opener); })}
+          />
           <span className="-mx-1 h-6"><Separator orientation="vertical" /></span>
           <CropOverlaySelect />
         </>

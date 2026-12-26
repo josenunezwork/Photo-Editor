@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
-import { act, renderHook } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
 
 import { createBlankDocument, type Document } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore, type EditorState } from '@/state/editorStore';
+import { useCropSession } from '@/tools/cropSession';
+import { CropSessionOptions } from '@/ui/layout/CropSessionOptions';
+import { TooltipProvider } from '@/ui/primitives';
 
 import type { CanvasInteraction } from './interactionTypes';
 import { useCropPreviewEntry } from './useCropPreviewEntry';
@@ -12,6 +15,12 @@ import { useCropPutAway } from './useCropPutAway';
 
 const rect = { h: 40, w: 60, x: 10, y: 20 };
 const crop: CanvasInteraction = { angle: 0.1, constrain: true, current: { x: 70, y: 60 }, drawHorizon: true, rect, start: { x: 10, y: 20 }, type: 'crop' };
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  useCropSession.setState({ custom: false, width: 3, height: 2 });
+});
 
 function open(photo: Document) {
   const interactionRef: { current: CanvasInteraction } = { current: crop };
@@ -61,7 +70,8 @@ it('keeps the box with its photo while another one is in front', () => {
   expect(interactionRef.current).toMatchObject({ angle: 0.1, rect, type: 'crop' });
 });
 
-it('keeps a box begun by choosing a ratio, which the entry must not end first', () => {
+/** Crop in hand on a photo, with the crop entry as CanvasView holds it. */
+function openEntry() {
   useEditorStore.getState().setDocument(createBlankDocument(100, 100));
   const { document, history } = useEditorStore.getState();
   useEditorStore.setState({ activeTool: 'crop', hubOpen: false, resourceBridge: {} as never });
@@ -78,15 +88,35 @@ it('keeps a box begun by choosing a ratio, which the entry must not end first', 
     strokeRef: idle, quickMaskStrokeRef: idle, cloneRef: idle, convolveRef: idle, smudgeRef: idle, liquifyRef: idle, moveRef: idle, guideDragRef: idle,
   };
   const showToast = vi.fn();
+  const focusGeometry = vi.fn(() => true);
   // In the order CanvasView calls them.
   const view = renderHook(({ tool }: { tool: EditorState['activeTool'] }) => {
     const entry = useCropPreviewEntry({
-      canvasRef: { current: canvas }, completionRef: { current: null }, compositorRef: { current: { isContextLost: () => false } as never },
+      canvasRef: { current: canvas }, completionRef: { current: { focusGeometry } as never }, compositorRef: { current: { isContextLost: () => false } as never },
       containerRef: { current: section }, document, otherWorkIsActive: () => false, showToast, state: { ...state, interaction: interactionRef.current } as never,
     });
     useCropPutAway({ activeTool: tool, containerRef: { current: section }, document, interactionRef, setInteraction });
     return entry;
   }, { initialProps: { tool: 'crop' as EditorState['activeTool'] } });
+  return { focusGeometry, interactionRef, showToast, view };
+}
+
+it('lets Tab go on to the second custom figure', () => {
+  const { focusGeometry, view } = openEntry();
+  vi.spyOn(globalThis.document, 'hasFocus').mockReturnValue(true);
+  useCropSession.setState({ custom: true });
+  render(<TooltipProvider><CropSessionOptions choose={vi.fn()} restart={(field) => { view.result.current.start('canvas', field, true); }} /></TooltipProvider>);
+  const width = screen.getByRole('spinbutton', { name: 'Custom aspect width' });
+  act(() => width.focus());
+  fireEvent.change(width, { target: { value: '18' } });
+  // A browser takes the focus away and lets the app draw before it gives the focus to the next field.
+  act(() => width.blur());
+  view.rerender({ tool: 'crop' });
+  expect(focusGeometry).not.toHaveBeenCalled();
+});
+
+it('keeps a box begun by choosing a ratio, which the entry must not end first', () => {
+  const { interactionRef, showToast, view } = openEntry();
   expect(view.result.current.start('canvas')).toBe(true);
   interactionRef.current = crop;
   view.rerender({ tool: 'crop' });
