@@ -28,6 +28,8 @@ export interface ThingPrint {
   readonly alone: Float32Array;
   /** The thing alone, {@link MAP} pixels a side, straight colours, its outline as alpha. */
   readonly picture: Uint8Array;
+  /** Whether the people model takes it for skin when it is alone on grey, as it does a clay cup. Its likes are then not asked about on grey. */
+  readonly isLikeSkin: boolean;
 }
 
 /** How alike two means of the finder's map are, up to 1. */

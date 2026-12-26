@@ -1,7 +1,7 @@
 import { distinctThings, readThingAnswer, sharedOutline, thingCell, type ThingAnswer } from '@/lib/segmentation/photoThings';
 import { AGREES_LEAST, coverOf, howNear, isSurelySame, layOnOthers, likelyPoints, meanAlone, meanOfMap, pictureOfThing, sameness, thingOnGrey, type Laid, type ThingPrint } from '@/lib/segmentation/sameThing';
 import type { LocalSegmentationRuntime } from './localSegmentationRuntime';
-import { isMostlyPerson } from './photoPeople';
+import { isMostlyPerson, isSkinAlone } from './photoPeople';
 import type { PromptFrame, PromptPoint, SameThingFound } from './promptSegmentationProtocol';
 import type { PromptSegmentationRuntime } from './promptSegmentationRuntime';
 
@@ -25,12 +25,18 @@ const turn = (signal?: AbortSignal) => new Promise<void>((resolve) => { setTimeo
 const readAlone = (finder: PromptSegmentationRuntime, frame: PromptFrame, bits: Uint32Array, picture: Uint8Array, signal?: AbortSignal) =>
   finder.visit(thingOnGrey(frame, bits, picture), async ({ map }) => meanAlone(map, picture), signal);
 
+type People = Pick<LocalSegmentationRuntime, 'classScores'>;
+/** Whether the people model sees mostly somebody in an outline: such a mark is not looked for, and such an outline is no answer. */
+export const isSomebody = (people: People, frame: PromptFrame, bits: Uint32Array, signal: AbortSignal, marked?: ThingPrint) =>
+  isMostlyPerson(frame, bits, (square) => people.classScores(square, signal), marked?.isLikeSkin);
+
 /** What is remembered of the marked thing; null when the mark covers nothing. */
-export async function printMarkedThing(finder: PromptSegmentationRuntime, frame: PromptFrame, bits: Uint32Array, signal?: AbortSignal): Promise<ThingPrint | null> {
+export async function printMarkedThing(finder: PromptSegmentationRuntime, people: People, frame: PromptFrame, bits: Uint32Array, signal: AbortSignal): Promise<ThingPrint | null> {
   const picture = pictureOfThing(frame, bits);
   if (!picture) return null;
   const spot = await finder.visit(frame, async ({ map }) => meanOfMap(map, coverOf(bits)), signal);
-  return { spot, picture, alone: await readAlone(finder, frame, bits, picture, signal) };
+  const isLikeSkin = await isSkinAlone(frame, bits, (square) => people.classScores(square, signal));
+  return { spot, picture, isLikeSkin, alone: await readAlone(finder, frame, bits, picture, signal) };
 }
 
 /** The outlines under `points` (in shares of the photo), or without them where the thing likely lies; the nearest to it first. */
@@ -63,15 +69,11 @@ export async function sameThingCandidates(finder: PromptSegmentationRuntime, mar
   return candidates.sort((a, b) => Number(isSurelySame(b.alike, b)) - Number(isSurelySame(a.alike, a)) || b.same - a.same);
 }
 
-type People = Pick<LocalSegmentationRuntime, 'classScores'>;
-/** Whether the people model sees mostly somebody in an outline: such a mark is not looked for, and such an outline is no answer. */
-export const isSomebody = (people: People, frame: PromptFrame, bits: Uint32Array, signal: AbortSignal) => isMostlyPerson(frame, bits, (square) => people.classScores(square, signal));
-
 /** Where a photo shows what looks the same as the marked thing, or null. However alike it is, somebody is no answer. */
 export async function findSameThing(finder: PromptSegmentationRuntime, people: People, marked: ThingPrint, frame: PromptFrame, signal: AbortSignal): Promise<SameThingFound | null> {
   const candidates = await sameThingCandidates(finder, marked, frame, signal);
   for (const [at, best] of candidates.entries()) {
-    if (await isSomebody(people, frame, best.bits, signal)) continue;
+    if (await isSomebody(people, frame, best.bits, signal, marked)) continue;
     const isAlone = candidates.slice(at + 1).every((other) => sharedOutline(best.bits, other.bits) > 0.3);
     return { bits: best.bits, isSure: isAlone && isSurelySame(best.alike, best) };
   }
@@ -81,5 +83,5 @@ export async function findSameThing(finder: PromptSegmentationRuntime, people: P
 /** The outline under a point somebody clicked in a photo, of all those there the nearest to the marked thing; null for nothing or somebody. */
 export async function thingUnderPoint(finder: PromptSegmentationRuntime, people: People, marked: ThingPrint, frame: PromptFrame, point: PromptPoint, signal: AbortSignal): Promise<SameThingFound | null> {
   const [nearest] = await outlinesNear(finder, marked, frame, [point], signal);
-  return !nearest || await isSomebody(people, frame, nearest.bits, signal) ? null : { bits: nearest.bits, isSure: true };
+  return !nearest || await isSomebody(people, frame, nearest.bits, signal, marked) ? null : { bits: nearest.bits, isSure: true };
 }

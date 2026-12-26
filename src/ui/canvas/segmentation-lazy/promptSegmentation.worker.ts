@@ -72,7 +72,7 @@ async function handle(request: Exclude<PromptSegmentationRequest, { kind: 'cance
       post({ id, kind: 'somebody', isSomebody: await isSomebody(peopleFor(request.wasmUrl), request.frame, request.outline, signal) });
       return;
     case 'print':
-      post({ id, kind: 'print', print: await printMarkedThing(runtimeFor(request.wasmUrl), request.frame, request.outline, signal) });
+      post({ id, kind: 'print', print: await printMarkedThing(runtimeFor(request.wasmUrl), peopleFor(request.wasmUrl), request.frame, request.outline, signal) });
       return;
     case 'same-thing': {
       const { at, frame, print, wasmUrl } = request, finder = runtimeFor(wasmUrl);
