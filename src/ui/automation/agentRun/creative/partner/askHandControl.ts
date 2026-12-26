@@ -30,7 +30,7 @@ export interface AskHandView {
   readonly earlier: boolean;
   /** The card asks for the same wish once more. */
   readonly again: boolean;
-  /** Light was evened out, which can leave a faint trace. */
+  /** Light was evened out, which can leave a trace. */
   readonly evened: boolean;
   /** The photo is shown without them for a moment. */
   readonly before: boolean;
@@ -161,7 +161,7 @@ export function createAskHand(hostNow: () => AskHandHost) {
   };
 
   const open = (from: Awaited<ReturnType<typeof load>>, provider: CreativePartnerProviderV1): AskHandSession | null =>
-    from.openAskHand(provider, { name: named, strokeName: (_, index) => COPY.strokeName(index), presentation: COPY.canvas }, {
+    from.openAskHand(provider, { name: named, presentation: COPY.canvas }, {
       onStage: (stage) => set({ stage }),
       onStrokes: strokesArrived,
       // Other words may stand in the thread by now; how the press before them ended is no answer to those.

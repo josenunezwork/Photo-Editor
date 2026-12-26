@@ -55,7 +55,7 @@ export const ASK_HAND_COPY = Object.freeze({
   again: 'Try again',
   notQuite: 'Not quite? Say what to change.',
   /** Said instead where light was evened out: a wide soft shadow on a smooth wall does not always go without a trace. */
-  faint: 'A soft shadow can leave a faint trace. Say what to change.',
+  faint: 'A soft shadow can leave a trace. Say what to change.',
   /** What became of words that only moved the sliders, and of a change that was taken back. */
   turnedDown: 'Turned it down.',
   turnedUp: 'Turned it up.',
@@ -63,7 +63,6 @@ export const ASK_HAND_COPY = Object.freeze({
   more: (first: string, count: number) => `${first} and ${count} more`,
   /** Names the draft, its group of layers and the step in History when the model said nothing usable. */
   name: 'Done by hand',
-  strokeName: (index: number) => `Stroke ${index + 1}`,
   canvas: { announceShown: 'The strokes are on the photo.', announceCleared: 'The strokes are off the photo.', visualLabel: 'Draft' },
 
   ended: (why: AskHandEnding, provider: CreativePartnerProviderV1) => ENDED[why](SERVICE[provider]),

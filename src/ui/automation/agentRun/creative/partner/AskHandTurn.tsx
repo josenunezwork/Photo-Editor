@@ -70,10 +70,14 @@ function AskHandLines({ hand, view }: AskHandPartProps) {
           onChange={(amount) => hand.setAmount(i, amount)} />
       </li>)}
     </ul>
-    <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-1.5 px-1 text-[12px] leading-4 text-secondary">
-      {view.stage === 'checking' ? <><span aria-hidden="true" className="inline-flex shrink-0"><EnergyMark view={WORKING} /></span><span role="status">{COPY.working.checking}</span></>
-        : <><span>{view.evened ? COPY.faint : COPY.notQuite}</span><button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={view.note?.retry ? hand.retry : hand.again}>{COPY.again}</button>
-          {view.earlier ? <button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={thenBox(hand.undo)}>{ASK_COPY.undoKeep}</button> : null}</>}
+    <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-3 px-1 text-[12px] leading-4 text-secondary">
+      {view.stage === 'checking' ? <span className="inline-flex items-center gap-x-1.5"><span aria-hidden="true" className="inline-flex shrink-0"><EnergyMark view={WORKING} /></span><span role="status">{COPY.working.checking}</span></span>
+        : <><span>{view.evened ? COPY.faint : COPY.notQuite}</span>
+          {/* The words of these buttons line up with the sentence when they stand on a line of their own. */}
+          <span className="-ml-1.5 inline-flex items-center gap-x-1.5">
+            <button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={view.note?.retry ? hand.retry : hand.again}>{COPY.again}</button>
+            {view.earlier ? <button type="button" className={ASK_QUIET_ACTION_CLASS} onClick={thenBox(hand.undo)}>{ASK_COPY.undoKeep}</button> : null}
+          </span></>}
     </div>
   </div>;
 }

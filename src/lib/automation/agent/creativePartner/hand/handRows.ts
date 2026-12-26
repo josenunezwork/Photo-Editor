@@ -13,6 +13,10 @@ const ownWords = (stroke: HandStroke, count: number) => (stroke.even ? 'Evened o
 /** One line on the card, and the strokes that its slider and switch move. */
 export interface HandRow { readonly say: string; readonly strokes: readonly number[] }
 
+/** What a stroke's own layer is called: the words of its line, so that the person finds it among the layers. */
+export const handStrokeName = ({ plan, lines }: Pick<HandTry, 'plan' | 'lines'>, index: number): string =>
+  lines.find(({ strokes }) => strokes.includes(index))?.say ?? ownWords(plan.strokes[index]!, 1);
+
 /** The card's lines: only what really changed the photo, and things that are said the same way share one line. */
 export function handRows({ plan, lines }: Pick<HandTry, 'plan' | 'lines'>, reports: readonly HandReport[]): readonly HandRow[] {
   const rows = new Map<string, { readonly say: string | null; readonly strokes: number[] }>();

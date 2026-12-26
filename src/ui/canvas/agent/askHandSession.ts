@@ -1,5 +1,5 @@
 import { openHandAgreement } from '@/lib/automation/agent/creativePartner/hand/handAgreement';
-import { handRows, type HandRow } from '@/lib/automation/agent/creativePartner/hand/handRows';
+import { handRows, handStrokeName, type HandRow } from '@/lib/automation/agent/creativePartner/hand/handRows';
 import { runHandWish, type HandDraft, type HandStage, type HandTry, type HandWishEnd } from '@/lib/automation/agent/creativePartner/hand/handWish';
 import { CREATIVE_PARTNER_PROVIDER_LIMITS_V1 as LIMITS, type CreativePartnerProviderV1 } from '@/lib/automation/agent/creativePartner/providerTypes';
 import type { HandLook } from '@/lib/hand/look';
@@ -22,7 +22,7 @@ export interface AskHandStrokes {
   readonly back: boolean;
   /** What the person asked for so far: it goes along with every further press. */
   readonly wish: string;
-  /** Light was evened out, which can leave a faint trace. */
+  /** Light was evened out, which can leave a trace. */
   readonly evened: boolean;
 }
 export type AskHandEnd = Extract<HandWishEnd, { code: 'ended' }>['why'];
@@ -77,7 +77,7 @@ export interface AskHandParked { readonly photo: Document; readonly on: Held | n
  * The open photo while Ask works on it by hand: from the first press of Send until Keep, Discard, or the photo is another
  * one. Every wish and every change is one press with an agreement of its own; nothing is written before Keep.
  */
-export function openAskHand(provider: CreativePartnerProviderV1, copy: Omit<HandCanvasCopy, 'name'> & { readonly name: (rows: readonly HandRow[]) => string }, events: AskHandEvents, parked: AskHandParked | null = null) {
+export function openAskHand(provider: CreativePartnerProviderV1, copy: Omit<HandCanvasCopy, 'name' | 'strokeName'> & { readonly name: (rows: readonly HandRow[]) => string }, events: AskHandEvents, parked: AskHandParked | null = null) {
   const port = handCanvasPort(), opened = useEditorStore.getState().document;
   if (!port || !opened || (parked && parked.photo !== opened)) return null;
   const photo = opened;
@@ -91,7 +91,9 @@ export function openAskHand(provider: CreativePartnerProviderV1, copy: Omit<Hand
   const lose = (): void => away(useEditorStore.getState().document?.id === photo.id ? events.onLost : events.onParked);
   /** The lines that show: one that is switched off is not kept, so nothing is named after it. */
   const shown = (): readonly HandRow[] => { const { rows, draft } = on ?? {}; return rows?.filter((row) => row.strokes.some((n) => draft?.strengths[n] !== 0)) ?? []; };
-  const drawn = openHandCanvas(port, { ...copy, get name() { return copy.name(shown()); } }, handCanvasPorts, () => lose());
+  /** The try that is played or shown again: its lines name the layers of its strokes. */
+  let named: Pick<HandTry, 'plan' | 'lines'> = { plan: { strokes: [] }, lines: [] };
+  const drawn = openHandCanvas(port, { ...copy, strokeName: (_, index) => handStrokeName(named, index), get name() { return copy.name(shown()); } }, handCanvasPorts, () => lose());
   if (!drawn) return null;
   const canvas = drawn;
   const samePhoto = () => open && useEditorStore.getState().document === photo;
@@ -106,7 +108,7 @@ export function openAskHand(provider: CreativePartnerProviderV1, copy: Omit<Hand
     wanted = shares;
     return waiting ? drawing : draw(async () => { const next = wanted; wanted = null; if (next && open) await canvas.strengths(next); });
   };
-  const show = (what: Held): Promise<boolean> => draw(() => canvas.restore({ ...what.canvas, strengths: what.draft.strengths }));
+  const show = (what: Held): Promise<boolean> => draw(() => { named = what.draft.strokes; return canvas.restore({ ...what.canvas, strengths: what.draft.strengths }); });
   /** A stroke that a change left as it was keeps the strength that the person gave it. */
   const carried = (next: HandTry): number[] => {
     const old = on?.draft.strokes.input.strokes.map((stroke) => JSON.stringify(stroke)) ?? [];
@@ -136,7 +138,7 @@ export function openAskHand(provider: CreativePartnerProviderV1, copy: Omit<Hand
         ports: {
           photo, agreement, pictures: handPictures,
           look: (box, strokes, signal) => canvas.look(box ?? undefined, signal, strokes),
-          play: (strokes, signal) => canvas.play(strokes.input, signal),
+          play: (strokes, signal) => { named = strokes; return canvas.play(strokes.input, signal); },
           aside: () => {
             const was = on;
             // The person may have moved a slider since: their strengths come back with the strokes.
