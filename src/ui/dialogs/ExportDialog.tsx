@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { revealSavedFileAction } from '@/ui/canvas/hooks/projectSaveCopy';
-import { ProgressFill } from '@/ui/primitives/ProgressFill';
+import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 
@@ -1808,7 +1808,6 @@ export function ExportDialog({
   const exportBatchProgress = exporting
     ? {
         completed: exportBatchCompleted,
-        percent: Math.round((exportBatchCompleted / exportBatchTotal) * 100),
         total: exportBatchTotal,
       }
     : null;
@@ -2475,11 +2474,7 @@ export function ExportDialog({
                     {!runRecord && selectedTargetCount > 1 && smallerSize ? ` · ${exportLargestSize(smallerSize)}` : null}
                   </div>
                   {footerReason ? <p className="mt-1 text-[11px] leading-4 text-primary" role="status">{footerReason}</p> : null}
-                  {exportBatchProgress ? (
-                    <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-control-track">
-                      <ProgressFill percent={exportBatchProgress.percent} />
-                    </div>
-                  ) : null}
+                  {exportBatchProgress ? <PhotoArches className="mt-1.5" done={exportBatchProgress.completed} total={exportBatchProgress.total} /> : null}
                 </div>
                 {/* E4-5 — a refusal reason is the one string in this footer the
                     user has to read in full; `truncate` cut it to a handful of

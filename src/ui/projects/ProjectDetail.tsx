@@ -18,7 +18,7 @@ import { GHOST as ASK_GRID_GHOST, PRIMARY as ASK_GRID_PRIMARY } from './projectB
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
 import { projectDeliverableDocuments, quickExportScopeKind, withoutCulledRejects } from './projectDeliverableDocuments';
 import { bandExport, exportSplit, finishedPhotos, ownFixPhotoIds, withoutLeftOut } from './projectExportPlan';
-import { advanceExportFailures, projectStatusBandFillsPrimary, projectStatusBandOffersExport, projectStatusBandShown, catalogueHeaderLooksFills, catalogueExportBatch, catalogueStage, NO_EXPORT_FAILURES, type CataloguePrimary, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
+import { projectStatusBandFillsPrimary, projectStatusBandOffersExport, projectStatusBandShown, catalogueHeaderLooksFills, catalogueExportBatch, catalogueStage, type CataloguePrimary, type CatalogueStageInputs } from './catalogue-flow/catalogueStage';
 import { useProvideAskProjectStanding } from './askProjectStanding';
 import { photoDecidedCounts } from './overview/photoDecided';
 import { runPhotoCounts } from './catalogue-flow/runPhotoCounts';
@@ -3112,10 +3112,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // Undo notices render inline in the status band itself, so they never pull an export receipt back onto the page.
   const exportResultInBand = selection.result?.operation.kind === 'export' && selection.removal === null
     && selection.progress === null;
-  // Which of the running export's photos failed, so the band's track draws them warn (the band reads only counts from its words).
-  const exportFailureTrail = useRef<ExportFailureTrail>(NO_EXPORT_FAILURES);
-  exportFailureTrail.current = exportView ? advanceExportFailures(exportFailureTrail.current, exportView) : NO_EXPORT_FAILURES;
-  const exportBatch = catalogueExportBatch(exportView, exportFailureTrail.current);
+  // The running export's counts with its failures, which the band's words do not carry.
+  const exportBatch = catalogueExportBatch(exportView);
   // The live Look run's own counts, so the running band splits ready from need-you instead of reading only its label.
   const runJobId = waiting?.destination.kind === 'review' && waiting.destination.section === 'progress' ? waiting.destination.jobId : null;
   const runJob = runJobId ? waitingInputs?.jobs?.find(job => job.id === runJobId) ?? null : null;
