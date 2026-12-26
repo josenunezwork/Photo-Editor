@@ -395,10 +395,8 @@ describe('text', () => {
   const words = { content: 'Hi', x: 4, y: 4, fontSize: 12, fontFamily: 'Arial', color: '#000000', align: 'left', bold: false, italic: false, letterSpacing: 0, lineHeight: 1.2, boxWidth: 8 } as TextContent;
 
   it('growing the box of a line of text leaves the area where it was', () => {
-    const [shownLayer] = picture({ text: { ...words, boxWidth: undefined } }).layers as [Layer];
-    // Only words with every adjustment switched off grow their box.
-    const layer = { ...shownLayer, effects: shownLayer.effects.map((node) => ({ ...node, enabled: false })) };
-    const plan = planPointTextSourceV1(layer, layer.text!, { left: -2, top: -1, right: 13, bottom: 9 }, false);
+    const [layer] = picture({ text: { ...words, boxWidth: undefined } }).layers as [Layer];
+    const plan = planPointTextSourceV1(layer, layer.text!, { left: -2, top: -1, right: 13, bottom: 9 });
     if (plan.kind !== 'resize') throw new Error(plan.kind);
     expect(plan.layer.size).toEqual({ w: 15, h: 10 });
     expect(shown({ ...picture(), layers: [plan.layer] })).toEqual({ photo: AREA });
@@ -407,7 +405,7 @@ describe('text', () => {
   it('scaling the type scales the area with it', () => {
     const document = picture({ text: words, offset: { x: 0, y: 0 } });
     const [layer] = document.layers as [Layer];
-    const plan = planUniformTextScale(layer, document.layers, 2, { x: 0, y: 0 }, false)!;
+    const plan = planUniformTextScale(layer, 2, { x: 0, y: 0 }, false)!;
     expect(shown({ ...document, width: 32, height: 24, layers: [{ ...layer, ...plan }] })).toEqual({ photo: { x: 6, y: 2, w: 8, h: 4 } });
   });
 });

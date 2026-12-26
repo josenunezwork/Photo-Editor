@@ -87,7 +87,7 @@ export function labelForWords({ group, shape, text }: ShapeWithWords, words: Tex
     const growth = growShapeLayer(placed(shape), vector, document, maxTextureSize);
     const longer = growth?.layer ?? { ...placed(shape), vector };
     const seated = openWordSeat({ group, shape: longer, text: placed(text) })?.settle(before, words, size);
-    const plan = seated && planPointTextLayerV1(placed(text), seated, document.layers);
+    const plan = seated && planPointTextLayerV1(placed(text), seated);
     return !plan || plan.kind === 'refused' ? null : { shape: longer, text: plan.layer, growth };
   };
 

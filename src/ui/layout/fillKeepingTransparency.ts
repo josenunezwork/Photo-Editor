@@ -1,6 +1,7 @@
 import type { ShowNotification } from '@/lib/platform/notifications';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
+import { fillKeyAddsLayer } from '@/ui/canvas/hooks/fillKeyColors';
 
 import { refusesPixels } from './fillAndCut';
 
@@ -24,6 +25,8 @@ async function fill(color: 'background' | 'foreground', notify: ShowNotification
     // Reading takes a moment; an edit made meanwhile is not filled over.
     if (useEditorStore.getState().document !== before.document) return;
     if (!onMask && !alpha) throw new Error('The layer could not be read.');
+    // Nothing on this layer is see-through, so the color would cover all of the picture.
+    if (alpha?.every((own) => own === 1) && fillKeyAddsLayer(color, notify)) return;
     await new Promise<void>((settle) => commitFill(
       { blend: 'normal', color: color === 'foreground' ? before.foregroundColor : before.backgroundColor, opacity: 100, preserveTransparency: true },
       alpha, `Fill with ${color} color`, settle,

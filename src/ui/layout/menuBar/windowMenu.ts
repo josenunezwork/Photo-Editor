@@ -120,11 +120,16 @@ export function windowMenu(context: WindowMenuContext): WorkspaceMenu {
     };
   };
 
-  const focusAutomationPanelItem = (): DropdownItem => ({
+  // Palette-only, like `focusPanelAlias`. With Ask built in this puts the keyboard in Ask, so that is its name.
+  const focusAutomationPanelItem = (): DropdownItem => (__AGENT_RUNS__ ? {
+    ...agentRunItem(),
+    commandId: 'editor.window.focus-automation-panel',
+    label: 'Focus Ask',
+    shortcut: undefined,
+  } : {
     commandAliasTitle: 'Focus Automation Panel',
     actionKey: 'panel:automation',
     commandId: 'editor.window.focus-automation-panel',
-    managesFocusOnClose: __AGENT_RUNS__,
     disabled: automationPanelFocused,
     disabledReason: automationPanelFocused ? 'Automation is already focused' : undefined,
     label: experienceMode === 'essentials'
@@ -137,6 +142,7 @@ export function windowMenu(context: WindowMenuContext): WorkspaceMenu {
   // separately dev-only, so this menu never authorizes a provider transport.
   const agentRunItem = (): DropdownItem => ({
     commandId: 'editor.window.agent-run',
+    actionKey: 'panel:ask',
     commandAliasTitle: 'Agent Run',
     label: ASK_ENTRY_COPY.menu,
     shortcut: SHORTCUTS.ask,

@@ -816,6 +816,11 @@ to GEGL's premultiplied `YaA` blur followed by conversion to `CIE L` (up to nati
 quantization). Put `b = 1 - blurredL/100`. Do not blur Lab lightness or sRGB values.
 Transparent RGB contributes no luminance; output alpha always comes from the original pixel.
 
+**Mask of new adjustments (not GEGL's):** a node with the hidden setting `stopsAtEdges: 1`, which every newly added one
+carries, takes the blurred luminance from `src/engine/ops/areaLightness.ts`: the same blur, but only over what is about as
+light as the pixel's surroundings, so a bright window leaves no dark cloud on the wall beside it. Saved nodes without the
+setting, very small radii and RGBA8 targets keep the Gaussian mask. The correction below is the same for both.
+
 **Correction:** UI shadows/highlights `s,h` are in `[-1,1]`, corresponding to GEGL percentages
 `100*s,100*h`. Retain GEGL defaults: compression `c=.5`, white point adjustment `0`,
 shadow color correction `1`, highlight color correction `.5`. These are fixed, not extra sliders.
@@ -2149,7 +2154,7 @@ current source-file inventory; confirm current paths before editing.
 | Levels | ops/levels shader | GPU | **P0** | Per-channel + master; TRC toggle. |
 | Brightness-Contrast (GIMP tool form) | ops/brightness-contrast shader | GPU | **P0** | CPU precompute `slant`, `b`; perceptual. |
 | Exposure | ops/exposure shader | GPU | **P1** | Linear-light; CPU precompute `gain`. |
-| Shadows-Highlights | engine/shaders/ops/shadowsHighlights.ts + existing Gaussian passes | GPU | **P1** | GEGL Lab correction with default compression and color correction; alpha-weighted linear luminance mask; neutral source bypass. |
+| Shadows-Highlights | engine/shaders/ops/shadowsHighlights.ts + engine/ops/areaLightness.ts (saved nodes: existing Gaussian passes) | GPU | **P1** | GEGL Lab correction with default compression and color correction; alpha-weighted linear luminance mask that stops at strong edges; neutral source bypass. |
 | Threshold | ops/threshold shader | GPU | **P1** | On perceptual luma Y'. |
 | Invert (gamma) / Linear Invert | ops/invert shader | GPU | **P1** | Default = perceptual. |
 | Desaturate (5 modes) | ops/desaturate shader | GPU | **P1** | Per-mode domain (linear vs perceptual). |

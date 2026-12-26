@@ -49,7 +49,7 @@ export interface OverlayLiveSignature {
   readonly framedDocument: unknown;
   /** `hoveredHandleKey` of the handle under the pointer, which is drawn a size up. */
   readonly hoveredHandle: string;
-  /** `moveRef.current.marks` — replaced (never mutated) per move while a layer is dragged. */
+  /** `moveRef.current.marks`, or `textMoveMarks()` while words are typed — replaced (never mutated) per move while a layer is dragged. */
   readonly moveMarks: unknown;
   /** The layer whose row the pointer rests on in Layers, else with the Move tool the one a press would pick up. */
   readonly moveHover: string | null;

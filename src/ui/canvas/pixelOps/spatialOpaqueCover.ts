@@ -1,7 +1,7 @@
 import type { ReadbackPixels } from '@/engine/Compositor';
 import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import type { Layer } from '@/model/Layer';
-import { wholeLayerPixelOpReadbackMatches } from './wholeLayerPixelOpTransaction';
+import { wholeLayerPixelOpReadbackMatches } from './wholeLayerPixelOpReadback';
 import {
   type SpatialContentAwareFillRequest, type SpatialContentAwareFillRequestSnapshot,
 } from './spatialContentAwareFill';
@@ -58,7 +58,7 @@ export function opaqueCoverReviewedMask(
   return { ok: true, output, selectedPixels };
 }
 
-/** The directory's one readback witness, under this op's name — see `wholeLayerPixelOpTransaction`. */
+/** The directory's one readback witness, under this op's name — see `wholeLayerPixelOpReadback`. */
 export const opaqueCoverReadbackMatches = wholeLayerPixelOpReadbackMatches;
 
 export interface SpatialOpaqueCoverResourceTransaction {

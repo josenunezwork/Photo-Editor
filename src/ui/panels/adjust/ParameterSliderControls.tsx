@@ -33,7 +33,7 @@ interface EffectDraftSliderProps {
   /** The softer range the track spans; typed values keep `min`/`max`. */
   trackSpan?: readonly [number, number];
   /** Gives the low end of a wide range most of the track (see `Slider`). */
-  eased?: boolean;
+  eased?: boolean | 'length';
   /** What the value means, drawn as the track; and where its default is ticked (see `Slider`). */
   kind?: SliderKind;
   defaultValue?: number;
@@ -80,7 +80,7 @@ export function EffectDraftSlider({ createGesture, constrain, label, max, min, s
     return finish();
   };
 
-  const Track = fitsStepper({ max, min, step }) ? NotchTrack : Slider;
+  const Track = eased !== 'length' && fitsStepper({ max, min, step }) ? NotchTrack : Slider;
   return <div
     onKeyDownCapture={event => {
       // A history chord mid-gesture is the kit Slider's to ignore; committing here would turn it into a History entry.
@@ -168,7 +168,7 @@ interface ScalarSliderControlProps {
 }
 
 /** The range a label drag moves through, in the units the readout shows. */
-export interface EffectLabelScrub { min: number; max: number; step: number }
+export interface EffectLabelScrub { min: number; max: number; step: number; fineStep?: number }
 
 /**
  * The parameter name. Double-click resets to the default (one gesture, one Undo step); with `scrub`, pressing the name
@@ -299,9 +299,11 @@ export function readUnitEntry(unit: string | undefined): (text: string, current:
 }
 
 /** Text entry stays local; crossing the horizontal drag threshold opens one native gesture. */
-export function EffectNumberInput({ createGesture, exact = false, flush = false, inline = false, label, max, min, onClamp, onSet, step, unit, value }: {
+export function EffectNumberInput({ createGesture, exact = false, fineStep, flush = false, inline = false, label, max, min, onClamp, onSet, step, unit, value }: {
   createGesture: EffectGestureFactory<number>;
   exact?: boolean;
+  /** The grid of an Alt-drag (see `ScrubConfig`). */
+  fineStep?: number;
   /** The figure ends where the track under it ends (see `NumberInput` `flush`). */
   flush?: boolean;
   /** The label-row figure: no fill at rest (see `NumberInput` `variant`). */
@@ -363,7 +365,7 @@ export function EffectNumberInput({ createGesture, exact = false, flush = false,
           setScrubbing(true);
         }
         event.preventDefault();
-        const next = scrubValue(current.value, dx, { min, max, step }, { shift: event.shiftKey, alt: event.altKey });
+        const next = scrubValue(current.value, dx, { fineStep, max, min, step }, { shift: event.shiftKey, alt: event.altKey });
         if (!current.handle.preview(next)) { drag.current = null; setScrubbing(false); }
       }}
       onPointerUp={endPointer} onPointerCancel={endPointer} onLostPointerCapture={endPointer}

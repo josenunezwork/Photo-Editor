@@ -131,6 +131,8 @@ export function documentForLookPresetPreview(
     return document;
   }
 
-  const added = (preview.strength === undefined ? addAdjustments : replaceLook)(document, target.id, preview.nodes);
+  const added = preview.strength === undefined
+    ? addAdjustments(document, target.id, preview.nodes)
+    : replaceLook(document, target.id, preview.nodes, preview.presetLabel);
   return added.ok ? { ...added.document, revision: preview.renderRevision } : document;
 }

@@ -181,6 +181,7 @@ import { LookMoreMenu, type LookMenuAction } from './adjust/LookMoreMenu';
 import { LookRenameField } from './adjust/LookRenameField';
 import { LOOK_GROUP_LABEL, LOOK_LIST_COPY, lookCopyName, lookDeletedText, lookRenamedText } from './adjust/lookListCopy';
 import { groupLooks, nextLookIndex } from '@/lib/effect/lookGrid';
+import { effectsSeenOn } from '@/lib/effect/lookOnLayer';
 import { undoLookStrengthRun } from '@/lib/effect/putLookOn';
 import { setFavoriteLook, useFavoriteLookIds } from '@/lib/effect/favoriteLooks';
 import { useLayerStylePresetWorkflow, admitStylePreset, focusStylePresetResult } from './adjust/useLayerStylePresetWorkflow';
@@ -448,7 +449,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   const activeLayer = findLayerById(document?.layers, activeLayerId) ?? null;
   const designLayer = Boolean(activeLayer?.text ?? activeLayer?.vector);
   const inspectorDisclosures = designLayer ? { ...storedDisclosures, ...designDisclosures } : storedDisclosures;
-  const { holdStill, look: wornLook, listed, open: lookOpen, selected: selectedNode, toggle: toggleLookEffects } = useLookOnLayer(activeLayer, selectedEffectId, actions?.smallPhotoSource);
+  const { holdStill, look: wornLook, listed, open: lookOpen, selected: selectedNode, toggle: toggleLookEffects } = useLookOnLayer(document, activeLayer, selectedEffectId, actions?.smallPhotoSource);
   const effectListRef = useRef<HTMLDivElement>(null);
   const effectBrowser = useEffectStackBrowser({
     active,
@@ -1031,7 +1032,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   const listedCount = order.length;
   // Over a list, the panel's own title already says Adjust and how many; the quick adds take the heading's room.
   const quickAddsStand = listedCount > 0 && !designLayer;
-  const supportedLookEffectCount = activeLayer.effects.filter(isSupportedOpPresetNode).length;
+  const seenEffects = document ? effectsSeenOn(document, activeLayer.id) : [];
   const enabledEffectCount = activeLayer.effects.filter((effect) => effect.enabled).length;
   const unavailableEffectCount = activeLayer.effects.reduce((count, effect) => (
     count + (adjustmentUnavailable(effect) ? 1 : 0)
@@ -1042,7 +1043,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     allEffectsUnavailable ? effectCount : effectCount - unavailableEffectCount,
     enabledEffectCount,
   );
-  const saveLookMeta = effectPresetSaveMeta(effectCount, supportedLookEffectCount, activeLayer.type === 'group');
+  const saveLookMeta = effectPresetSaveMeta(seenEffects.length, seenEffects.filter(isSupportedOpPresetNode).length, activeLayer.type === 'group');
   const EffectStackIcon = effectStackToggle.nextEnabled ? Shown : Hidden;
   const effectSoloActive = Boolean(
     document
@@ -2312,8 +2313,8 @@ function TextEditorSection({
   const shownTextStyleIds = useMemo(() => new Set([...filteredBuiltInTextStylePresets, ...filteredCustomTextStylePresets].map((preset) => preset.id)),
     [filteredBuiltInTextStylePresets, filteredCustomTextStylePresets]);
   const placeholderWords = useEditorStore((state) => state.toolOptions.textContent);
-  const maxBoxWidth = useEditorStore(({ document }) => (document ? textBoxRoomV1(layer, document.layers, document).w : 1));
-  const maxBoxHeight = useEditorStore(({ document }) => (document ? textBoxRoomV1(layer, document.layers, document).h : 1));
+  const maxBoxWidth = useEditorStore(({ document }) => (document ? textBoxRoomV1(layer, document).w : 1));
+  const maxBoxHeight = useEditorStore(({ document }) => (document ? textBoxRoomV1(layer, document).h : 1));
   const inlineScope = useInlineTextScope();
   const inlineDraftText = useInlineTextStyle();
   const canvasDraftIsThis = inlineScope?.layerId === layer.id;

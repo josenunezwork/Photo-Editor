@@ -22,6 +22,8 @@ interface ScrubValueProps {
   min: number;
   max: number;
   step: number;
+  /** The grid of an Alt-drag (see `ScrubConfig`). */
+  fineStep?: number;
   suffix?: string;
   defaultValue?: number;
   label: string;
@@ -82,6 +84,7 @@ export function ScrubValue({
   min,
   max,
   step,
+  fineStep,
   suffix = '',
   defaultValue,
   label,
@@ -168,7 +171,7 @@ export function ScrubValue({
       setScrubbing(true);
     }
 
-    const next = scrubValue(drag.startValue, deltaX, { step, min, max }, { shift: event.shiftKey, alt: event.altKey });
+    const next = scrubValue(drag.startValue, deltaX, { fineStep, max, min, step }, { shift: event.shiftKey, alt: event.altKey });
     if (drag.handle) {
       if (!drag.handle.preview(next)) { drag.retire?.(); dragRef.current = null; setScrubbing(false); }
     } else preview?.(next);

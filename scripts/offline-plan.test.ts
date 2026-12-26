@@ -21,7 +21,6 @@ describe('the decisions the offline fault came from', () => {
     'worker-lazy/codec-worker-export-CC4nxUx0.js',
     'worker-lazy/wandSelect.worker-Dc4fbvp7.js',
     'worker-lazy/maskSelection.worker-DTiZOEU-.js',
-    'worker-lazy/wholeLayerFilter.worker-BhUNxguH.js',
     'export-dialog-lazy/export-dialog-Ab12Cd34.js',
     'wand-select-host-lazy/wand-select-host-Ab12Cd34.js',
   ])('installs %s with the app', (path) => {

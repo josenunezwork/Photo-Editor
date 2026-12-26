@@ -7,7 +7,7 @@ import { endStepKeyRun, pressStepKey, releaseStepKey } from '@/lib/history/stepK
 
 import { MOTION_EASE, MOTION_MS, motionStill } from './motion';
 import { SliderPlate, SliderThumbArt, SliderTrackArt, type SliderKind } from './sliderArt';
-import { SLIDER_EASED_TRACK, sliderCatch, sliderCatchReach, sliderDisabledLabel, sliderEasedPosition, sliderEasedValue, sliderFillPercent, sliderGrabValue, sliderOriginFill, sliderPressPosition, sliderValueText, type SliderGrab } from './sliderMeta';
+import { SLIDER_EASED_TRACK, sliderCatch, sliderCatchReach, sliderDisabledLabel, sliderEasedPosition, sliderEasedValue, sliderFillPercent, sliderGrabValue, sliderLengthPosition, sliderLengthValue, sliderOriginFill, sliderPressPosition, sliderValueText, type SliderGrab } from './sliderMeta';
 import { Tooltip } from './Tooltip';
 
 interface SliderProps {
@@ -37,9 +37,11 @@ interface SliderProps {
   /**
    * Gives the low end of a wide range most of the track (a 1-1000 px brush: 250 sits halfway), so a short track
    * can still pick a small value. Pointer only: keys step the value itself, and `aria-valuenow` is the value.
+   * `'length'` is for a line's width or a corner's radius in px: every tenth up to 10 has its own pixel on a track of
+   * 176px or more, whole pixels follow, and Alt with an arrow steps a tenth.
    * Not for use with `origin` or `trackSpan`.
    */
-  eased?: boolean;
+  eased?: boolean | 'length';
   /** Shift held during a pointer drag moves the value at a quarter of the pointer's speed. */
   fineDrag?: boolean;
   /** What the value means, drawn as the track (see `SliderKind`). Without it the track is a plain bar. */
@@ -173,14 +175,16 @@ export function Slider({
   const trackMax = eased ? SLIDER_EASED_TRACK : trackSpan ? Math.min(max, Math.max(trackSpan[0], trackSpan[1])) : max;
   const [trackFrom, trackTo] = eased ? [min, max] : [trackMin, trackMax];
   const trackStep = eased ? 1 : step;
-  const fromTrack = (position: number) => (eased ? roundToStep(sliderEasedValue(position, min, max), step, min) : position);
-  const shownValue = Math.min(trackMax, Math.max(trackMin, eased ? sliderEasedPosition(value, min, max) : value));
+  const isLength = eased === 'length';
+  const fromTrack = (position: number) => (!eased ? position
+    : isLength ? sliderLengthValue(position, min, max) : roundToStep(sliderEasedValue(position, min, max), step, min));
+  const markAt = (mark: number) => (!eased ? mark : (isLength ? sliderLengthPosition : sliderEasedPosition)(mark, min, max));
+  const shownValue = Math.min(trackMax, Math.max(trackMin, markAt(value)));
   const fill = origin === undefined
     ? { left: 0, width: sliderFillPercent(shownValue, trackMin, trackMax) }
     : sliderOriginFill(value, origin, trackMin, trackMax);
   // Zero and the default are the two marks; most ± controls start at zero, so one tick is both.
   const marks = [...new Set([origin, defaultValue])].filter((mark) => mark !== undefined && mark >= trackFrom && mark <= trackTo) as number[];
-  const markAt = (mark: number) => (eased ? sliderEasedPosition(mark, min, max) : mark);
   const markPercent = (mark: number) => sliderFillPercent(markAt(mark), trackMin, trackMax);
   const send = (position: number, caught: number | null) => {
     // An eased position rounds, so a caught mark sends its own value.
@@ -371,14 +375,14 @@ export function Slider({
         // soft `trackSpan` the keys go on to the legal range instead of stopping at the span's end.
         // Alt is a tenth of a step, except where the step is whole: the value is a count or a percentage its caller
         // keeps whole, and a tenth would be rounded away, so there one step stays the finest.
-        const fineKey = event.altKey && !event.shiftKey && !Number.isInteger(step);
+        const fineKey = event.altKey && !event.shiftKey && (isLength || !Number.isInteger(step));
         const keyStep = fineKey ? step / 10 : step;
         if ((fineKey || eased || trackMin !== min || trackMax !== max) && !disabled && keyboardSteps.includes(event.key)) {
           event.preventDefault();
           const up = event.key === 'ArrowRight' || event.key === 'ArrowUp' || event.key === 'PageUp';
           const big = event.shiftKey || event.key.startsWith('Page');
           const target = event.key === 'Home' ? min : event.key === 'End' ? max
-            : Math.min(max, Math.max(min, roundToStep(value + (up ? 1 : -1) * keyStep * (big ? 10 : 1), keyStep, min)));
+            : Math.min(max, Math.max(min, roundToStep(value + (up ? 1 : -1) * keyStep * (big ? 10 : 1), isLength ? step / 10 : keyStep, min)));
           if (target !== value) onChange?.(target);
         }
       }}

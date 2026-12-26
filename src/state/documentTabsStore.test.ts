@@ -5,7 +5,7 @@ import { ALL_CHANNELS_TARGETED } from '@/model/EditorValueTypes';
 import { createHistoryState } from './history';
 import { createEmptyDocumentTab, type DocumentTabSession } from '@/lib/document/documentTabs';
 import { activeTabSavepointMatches, useDocumentTabsStore } from './documentTabsStore';
-import { documentsSharePublishedLineage, useEditorStore } from './editorStore';
+import { documentsSharePublishedLineage, recoveryCopyHoldsDocument, useEditorStore } from './editorStore';
 import { runTransientDocumentIsolation, TransientIsolationCleanupError } from './documentTabIsolationCoordinator';
 
 function tab(id: string, revision = 0): DocumentTabSession {
@@ -61,6 +61,8 @@ describe('documentTabsStore', () => {
     const { dirty, document: linked } = useEditorStore.getState();
     expect([dirty, linked?.sizeLink]).toEqual([true, link]);
     expect(documentsSharePublishedLineage(opened, linked!)).toBe(true);
+    // A copy in a project or for recovery that lacks the link does not count as this picture.
+    expect(recoveryCopyHoldsDocument(linked!, opened)).toBe(false);
     // The file does not know the sizes yet, so no Undo leads back to it.
     store.commitDocumentChange('Rename', linked!, { ...linked!, name: 'renamed' });
     store.undo();
