@@ -50,6 +50,13 @@ function captureContext(capture: RecordedContextCaptureV1, index: number, docume
   }
 }
 
+/** The recording as it stands, whatever is done to the photo next. One past its last entry is the photo as it is now. */
+export function standingRecordedCaptureV1(capture: RecordedContextCaptureV1, length: number, now: Document): RecordedContextCaptureV1 {
+  const kept = { ...capture, atlases: new Map(capture.atlases), contexts: new Map(capture.contexts) };
+  captureContext(kept, length, now);
+  return kept;
+}
+
 /** The role atlas read from the pixels of `documentId` at `revision`; used by the step that starts from it. */
 export function setRecordedStepAtlasV1(capture: RecordedContextCaptureV1, documentId: string, revision: number, atlas: PartAtlas): void {
   if (documentId !== capture.documentId) return;
