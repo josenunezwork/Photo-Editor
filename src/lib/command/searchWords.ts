@@ -47,7 +47,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'bigger canvas', 'larger canvas', 'smaller canvas', 'wider canvas', 'taller canvas', 'increase canvas', 'increase canvas size', 'extend canvas', 'expand canvas', 'enlarge canvas',
     'resize canvas', 'reduce canvas', 'shrink canvas', 'grow canvas', 'canvas bigger', 'canvas larger', 'canvas smaller', 'canvas wider', 'canvas taller', 'more canvas',
     'more space', 'more room', 'add space', 'add margin', 'add border', 'more space around', 'add space around', 'extend background', 'extend edges']],
-  [['Image > Image Size'], ['shrink photo', 'shrink image', 'shrink picture', 'smaller', 'bigger', 'larger', 'enlarge', 'reduce', 'too big', 'too small', 'increase size', 'image larger', 'change resolution', 'increase resolution', 'higher resolution', 'fewer pixels']],
+  [['Image > Image Size'], ['shrink photo', 'shrink image', 'shrink picture', 'smaller', 'bigger', 'larger', 'enlarge', 'reduce', 'too big', 'too small', 'increase size', 'image larger', 'change resolution', 'increase resolution', 'higher resolution', 'fewer pixels', 'hd']],
   [['Tools > Crop'], ['cut edges', 'cut off edges', 'cut off', 'trim edges', 'remove edges', 'crop edges', 'cut down']],
   [['Tool Options > Straighten', 'Image > Rotate Image by Angle'], ['tilted', 'crooked', 'fix crooked', 'less crooked', 'straight', 'not straight', 'slanted', 'level horizon', 'crooked horizon']],
   [['Image > Rotate 90° CW', 'Image > Rotate 90° CCW'], ['sideways', 'on its side']],
@@ -56,8 +56,8 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tools > Healing Brush', 'Edit > Content-Aware Fill', 'Tools > Clone'], [
     'remove something', 'remove thing', 'get rid of something', 'remove spot', 'remove spots', 'remove dust', 'remove scratch', 'remove scratches', 'remove pimple', 'remove pimples', 'remove acne',
     'remove blemish', 'remove blemishes', 'remove wrinkles', 'remove mole', 'remove wires', 'remove stain', 'remove watermark', 'remove text', 'remove shadow', 'fix skin', 'clean up', 'retouch']],
-  [['Layer > Add Text Layer', 'Tools > Text'], ['write', 'write on', 'add words', 'add writing', 'add letters', 'put text on', 'text on', 'type on', 'add name', 'add date']],
-  [['Tools > Brush', 'Tools > Pencil'], ['draw', 'draw on', 'paint on', 'doodle', 'scribble']],
+  [['Layer > Add Text Layer', 'Tools > Text'], ['write', 'write on', 'add words', 'add writing', 'add letters', 'put text on', 'text on', 'type on', 'add name', 'add date', 'meme', 'copyright']],
+  [['Tools > Brush', 'Tools > Pencil'], ['draw', 'draw on', 'paint on', 'doodle', 'scribble', 'chalk', 'sign']],
   [['Tools > Shape'], ['make circle', 'draw line', 'draw circle', 'draw square', 'draw rectangle', 'draw box', 'add box', 'add rectangle']],
   [['File > Place as Layer'], [
     'combine photos', 'combine images', 'combine pictures', 'combine two photos', 'put two photos together', 'add another', 'add another photo', 'add another image', 'add another picture', 'insert photo', 'insert image', 'insert picture', 'overlay photo', 'overlay image']],
@@ -65,7 +65,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'save photo as jpg', 'save photo as jpeg', 'save photo as png', 'save image as jpg', 'save image as png', 'save to computer', 'save to my computer', 'send', 'email', 'post online', 'save for web']],
   [['Edit > Copy Adjustments', 'Edit > Paste Adjustments to Other Photos', 'Edit > Give This Edit to Project Photos'], ['copy edits', 'copy settings', 'same edits', 'same edit', 'apply to all', 'apply to all photos', 'sync settings', 'sync edits', 'edit all photos', 'same look on all']],
   [['Edit > Undo'], ['undo last', 'undo that', 'take back', 'oops', 'step back', 'undo mistake']],
-  [['File > Revert to Saved', 'Window > Go to History Panel', 'View > Show Before and After'], ['reset photo', 'reset image', 'reset picture', 'undo everything', 'undo all', 'remove all edits', 'back to original', 'go back to original', 'restore photo', 'restore original']],
+  [['File > Revert to Saved', 'Window > Go to History Panel', 'View > Show Before and After'], ['reset photo', 'reset image', 'reset picture', 'undo everything', 'undo all', 'remove all edits', 'back to original', 'go back to original', 'restore photo', 'restore original', 'reset', 'revert']],
   [['Tools > History Brush', 'File > Revert to Saved'], ['bring back', 'undo here', 'undo one place', 'undo part', 'undo brush', 'paint back']],
   [['View > Show Before and After', 'File > Revert to Saved'], ['original', 'original photo', 'original image', 'see original', 'view original', 'what changed']],
   [['Looks > Browse Looks'], ['look old', 'old', 'nostalgic', 'look like old photo', 'old photo look', 'old look', 'old fashioned', 'film look', 'instagram filter']],
@@ -85,13 +85,13 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Tools > Healing Brush', 'Filter > Smooth Skin'], ['wrinkles', 'wrinkle', 'pimple', 'pimples', 'acne', 'spots', 'scar', 'freckles', 'scratches', 'dust', 'stain', 'lint']],
   [['Tools > Healing Brush', 'Tools > Clone', 'Edit > Content-Aware Fill'], [
     'erase something', 'erase object', 'erase person', 'erase people', 'delete object', 'delete person', 'remove logo', 'remove cable', 'remove tattoo', 'remove reflection', 'remove glasses', 'photobomb', 'power lines']],
-  [['Tools > Liquify', 'Edit > Free Transform'], ['slim', 'slimmer', 'thinner', 'slim face', 'slim body', 'slim waist', 'smaller nose', 'bigger eyes', 'bigger lips', 'reshape', 'body', 'waist', 'nose', 'skinny']],
+  [['Tools > Liquify', 'Edit > Free Transform'], ['slim', 'slimmer', 'thinner', 'slim face', 'slim body', 'slim waist', 'smaller nose', 'bigger eyes', 'bigger lips', 'reshape', 'body', 'waist', 'nose', 'skinny', 'funny face']],
   [['Image > Hue-Saturation', 'Image > Selective Color', 'Select > Color Range'], [
     'change color of', 'different color', 'other color', 'new color', 'hair color', 'eye color', 'change hair color', 'change eye color', 'color change', 'swap color']],
   [['Image > Color Temperature', 'Image > Color Balance'], ['warm up', 'bluer', 'yellower', 'more orange', 'warmth', 'golden hour', 'remove yellow', 'remove yellow tint', 'remove orange', 'remove blue', 'remove tint', 'remove color cast', 'color cast', 'less warm', 'less cool', 'more warm']],
   [['Image > Color Balance', 'Image > Selective Color'], ['redder', 'greener', 'pinker', 'purpler', 'remove green', 'remove red']],
   [['Image > Clarity', 'Filter > Film Grain'], ['texture', 'more texture', 'more detail', 'more details', 'crisp', 'crispy', 'punchy', 'punch', 'structure', 'definition']],
-  [['Image > Shadows-Highlights', 'Image > Levels'], ['lighting', 'fix lighting', 'better light', 'too much contrast', 'harsh light', 'whites', 'blacks', 'dynamic range']],
+  [['Image > Shadows-Highlights', 'Image > Levels'], ['lighting', 'fix lighting', 'better light', 'too much contrast', 'harsh light', 'whites', 'blacks', 'dynamic range', 'hdr look']],
   [['Image > Curves', 'Image > Levels', 'Image > Shadows-Highlights'], ['tone', 'tone curve', 'tones', 'midtones']],
   [['Image > Auto Levels', 'Image > Auto Contrast', 'Image > Auto Color'], ['one click fix', 'one click', 'quick fix', 'one tap', 'fix', 'fix everything', 'auto', 'automatic']],
   [['Filter > Sharpen', 'Filter > Unsharp Mask'], ['unblur', 'deblur', 'remove blur', 'fix blur', 'sharpness', 'refocus', 'soft photo', 'pixelated', 'low quality', 'better quality']],
@@ -128,11 +128,11 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Same in Another Size', 'Tool Options > Crop: 9:16', 'File > Prepare Image Sizes'], ['story', 'instagram story', 'story size', 'instagram reel', 'reels', 'stories', 'tiktok', 'phone wallpaper', 'vertical photo']],
   [['Image > Same in Another Size', 'Tool Options > Crop: 16:9', 'File > Prepare Image Sizes'], ['youtube', 'youtube thumbnail', 'thumbnail', 'widescreen', 'banner', 'desktop wallpaper', 'landscape']],
   [['Image > Same in Another Size', 'Image > Image Size', 'File > Prepare Image Sizes'], [
-    'other size', 'other sizes', 'another size', 'different size', 'different sizes', 'resize for', 'resize for instagram', 'resize for story', 'resize for facebook', 'magic resize', 'make banner', 'make story', 'banner size', 'post size', 'same design', 'adapt size']],
+    'other size', 'other sizes', 'another size', 'different size', 'different sizes', 'resize for', 'resize for instagram', 'resize for story', 'resize for facebook', 'magic resize', 'make banner', 'make story', 'banner size', 'post size', 'same design', 'adapt size', 'facebook cover']],
   [['Image > Make Shop-Ready', 'File > Make Marketplace-Ready Images', 'File > Prepare Image Sizes', 'Select > Replace Background'], [
-    'ready for shop', 'make ready for shop', 'ready', 'make it ready', 'white background', 'for shop', 'for my shop', 'shop', 'shop photo', 'shop photos', 'shop ready', 'for store', 'for my store', 'store', 'webshop', 'web shop', 'online shop', 'online store', 'for amazon', 'for etsy', 'for ebay', 'for shopify',
+    'ready for shop', 'make ready for shop', 'ready', 'make it ready', 'white background', 'for shop', 'for my shop', 'shop', 'shop photo', 'shop photos', 'shop ready', 'for store', 'for my store', 'store', 'webshop', 'web shop', 'online shop', 'online store', 'for amazon', 'for etsy', 'for ebay', 'shopify',
     'product photo', 'product photos', 'packshot', 'listing', 'sell', 'to sell']],
-  [['Edit > Free Transform'], ['tilted building', 'fix tilted building', 'leaning building', 'keystone', 'walls lean', 'leaning walls', 'lean', 'leaning', 'upright', 'walls upright', 'straight walls', 'straighten walls', 'converging lines','scale', 'scale layer', 'resize layer', 'resize object', 'resize logo', 'stretch', 'warp', 'distort', 'make object smaller', 'transform layer', 'rotate layer', 'resize text']],
+  [['Edit > Free Transform'], ['tilted building', 'fix tilted building', 'leaning building', 'keystone', 'walls lean', 'leaning walls', 'lean', 'leaning', 'upright', 'walls upright', 'straight walls', 'straighten walls', 'converging lines','scale', 'scale layer', 'resize layer', 'resize object', 'resize logo', 'stretch', 'warp', 'distort', 'make object smaller', 'transform layer', 'rotate layer', 'resize text', 'mockup']],
   [['Image > Rotate Image by Angle', 'Tool Options > Straighten'], ['rotate little', 'rotate bit', 'rotate slightly']],
   [['Tool Options > Straighten', 'Image > Rotate Image by Angle'], ['horizon', 'uneven']],
   [['Layer > Add Contact Shadow', 'Layer Effects Presets > Apply Soft Shadow FX'], ['shadow under product', 'shadow under', 'add shadow', 'shadow', 'product shadow', 'soft shadow', 'floor shadow']],
@@ -152,7 +152,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Look Presets > Apply Matte Fade Look', 'Looks > Browse Looks'], ['fade', 'faded', 'matte']],
   [['File > Open', 'Image > Exposure', 'Image > Color Temperature'], ['camera raw', 'raw', 'raw photo', 'develop']],
   [['File > Open'], ['import', 'import photo', 'import image', 'choose photo', 'load image']],
-  [['File > Export Image', 'File > Quick Export'], ['share', 'share photo', 'send photo', 'send to friend', 'publish', 'quality', 'jpeg quality', 'jpg', 'jpeg', 'smaller file size', 'file smaller', 'make file smaller', 'too many mb', 'file too big']],
+  [['File > Export Image', 'File > Quick Export'], ['share', 'share photo', 'send photo', 'send to friend', 'publish', 'quality', 'jpeg quality', 'jpg', 'jpeg', 'smaller file size', 'file smaller', 'make file smaller', 'too many mb', 'file too big', 'remove exif']],
   [['View > New Guide', 'View > Show Guides', 'View > Show Rulers'], ['guides', 'guide', 'guidelines', 'guide lines', 'margin guides', 'margin lines', 'margins', 'safe area', 'safe zone']],
   [['File > Revert to Saved', 'Window > Go to History Panel', 'Edit > Undo'], ['start over', 'start again', 'go back to start', 'back to start', 'undo my changes', 'undo changes', 'reset everything', 'discard changes']],
   [['Filter > Glow', 'Filter > Gaussian Blur'], ['soft focus', 'hazy look']],
@@ -169,11 +169,18 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['File > Save All'], ['save everything', 'save all photos']],
   [['Filter > Oil Paint', 'Image > Painterly (Anisotropic Kuwahara)'], ['painting', 'like painting', 'into painting', 'oil painting', 'painted', 'watercolor', 'watercolour']],
   [['Filter > Sketch', 'Image > Ink Sketch (XDoG)'], ['drawing', 'like drawing', 'into drawing', 'pencil drawing', 'line art', 'line drawing']],
-  [['Tools > Color Picker'], ['pick color', 'pick color from', 'match this color', 'what color', 'get color']],
+  [['Tools > Color Picker'], ['pick color', 'pick color from', 'match this color', 'what color', 'get color', 'copy color']],
   [['Window > Go to Color Panel', 'Tools > Color Picker'], ['color wheel', 'color palette', 'choose color', 'choose colors', 'palette']],
   [['Select > Subject', 'Select > Replace Background'], ['cut out dog', 'cut out product', 'cut out of', 'cut out from']],
   [['Help > Keyboard Shortcuts', `Help > About ${APP_NAME}`], ['help', 'shortcuts', 'hotkey', 'tutorial', 'support']],
+  [['Window > Project Hub', 'File > Open Recent'], ['where are my files', 'find my photos']],
+  [['File > Prepare Image Sizes'], ['batch resize', 'export all']],
+  [['File > New'], ['new drawing', 'blank page']],
+  [['File > Document Info'], ['metadata', 'exif', 'color profile']],
 ];
+
+const no = (s: string, n: string | string[], w: string | string[], a = true) =>
+  ({ says: `No ${s}. Closest:`, nearest: [n].flat(), words: [w].flat(), ...(a ? { anywhere: true as const } : {}) });
 
 /**
  * What the app has no command for. The search says so in a line of its own and lists the nearest things that do exist,
@@ -194,6 +201,21 @@ export const NO_COMMAND_FOR: ReadonlyArray<{ readonly says: string; readonly nea
     words: ['speech bubble', 'add speech bubble', 'speech balloon', 'thought bubble', 'heart', 'add heart', 'heart shape'] },
   { says: 'This is not one step here. Its two halves:', nearest: ['Filter > Smooth Skin', 'Filter > High Pass'],
     words: ['frequency separation'] },
+  no('multi-photo print', ['File > New from Photos', 'File > Export Image'], ['two on page', 'contact sheet']),
+  no('CMYK (RGB only)', ['Image > Selective Color', 'Image > CMYK Halftone'], 'cmyk', false),
+  no('Pantone library', ['Window > Go to Color Panel', 'File > Brand Kits'], 'pantone'),
+  no('soft proofing', ['File > Document Info', 'File > Export Image'], 'soft proof'),
+  no('bleed or crop marks', ['View > New Guide', 'Image > Canvas Size'], ['bleed', 'crop marks'], false),
+  no('panorama stitch', 'File > New from Photos', 'panorama'),
+  no('3D text', ['Tools > Text', 'Filter > Emboss'], '3d text'),
+  no('3D editing', ['Image > Normal Map', 'Filter > Emboss'], ['3d', '3d model'], false),
+  no('mesh gradient', 'Tools > Gradient', 'mesh gradient'),
+  no('vanishing point', 'Edit > Free Transform', 'vanishing point'),
+  no('scanner import', 'File > Open', 'scan document'),
+  no('OCR or translation', ['Window > Ask', 'Tools > Text'], ['ocr', 'extract text', 'translate text']),
+  no('batch rename', 'File > Save Project As', 'batch rename'),
+  no('measure tool', ['View > Show Rulers', 'File > Document Info'], 'measure', false),
+  no('sparkle effect', ['Filter > Glow', 'Filter > Lens Flare'], 'sparkle'),
 ];
 
 /** The parts of a photo one command selects: a change asked of one of them is that command first, then the change. */
@@ -262,4 +284,11 @@ export const SEARCH_ONLY_PHRASES: Readonly<Record<string, string | readonly stri
   swatches: 'Window > Go to Color Panel',
   'group layers': ['Layer > Group Selected Layers', 'Layer > Group Layer'],
   'save copy': 'File > Save Project As',
+  merge: ['Layer > Merge Visible', 'Layer > Merge Down'],
+  'batch edit': 'Edit > Give This Edit to Project Photos',
+  'grid lines': 'View > Show Pixel Grid',
+  'snap to grid': 'View > Enable Snap to Guides',
+  'clean view': 'View > Zen Mode',
+  'flood fill': 'Tools > Bucket Fill',
+  'select by color': 'Select > Color Range',
 };

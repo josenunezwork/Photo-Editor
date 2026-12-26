@@ -168,4 +168,62 @@ describe('sixty things a person types into Search Commands', () => {
     const targets = Object.values(SEARCH_ONLY_PHRASES).flat().map((target) => searchPhraseKey(...target.split(' > ') as [string, string]));
     expect(targets.filter((target) => !known.has(target))).toEqual([]);
   });
+
+  it('understands shorthand, Spanish, typos, toggle states, and says plainly when something does not exist', async () => {
+    const search = (query: string, list = commands) => searchPaletteCommands(list, query, [], commandPaletteDisplayTitle);
+    const first = (query: string, list = commands) => named(search(query, list).matches[0]!.command);
+    expect([
+      'make bg white', 'sign', 'merge', 'match colors', 'temperature', 'resize to 1080',
+      'burl', 'rezie', 'zoon', 'sav as',
+      'quitar fondo', '¿quitar fondo?', 'quitar fondo.', 'pincel', 'blanco y negro', 'blanco/negro', 'deshacer', 'mas brillo', 'guardar como', 'máscara', 'añadir mascara', 'mas',
+    ].map((query) => first(query))).toEqual([
+      'Select > Replace Background', 'Tools > Brush', 'Layer > Merge Visible', 'Image > Match Color to Reference',
+      'Image > Color Temperature', 'Image > Image Size',
+      'Filter > Gaussian Blur', 'Image > Image Size', 'Tools > Zoom', 'File > Save Project As',
+      'Select > Replace Background', 'Select > Replace Background', 'Select > Replace Background', 'Tools > Brush',
+      'Image > Black & White', 'Image > Black & White', 'Edit > Undo', 'Image > Brightness-Contrast',
+      'File > Save Project As', 'Layer > Add Mask', 'Layer > Add Mask', 'Layer > Add Mask',
+    ]);
+    expect(search('fix mascara').matches[0]?.command.title).not.toBe('Add Mask');
+    expect(search('smudged mascara').matches[0]?.command.title).not.toBe('Add Mask');
+
+    // View toggles keep working in both states.
+    expect(first('snap to grid')).toBe('View > Disable Snap to Guides');
+    expect(first('clean view')).toBe('View > Zen Mode');
+    const toggled = await listWith({ snapToGuides: false, zenMode: true });
+    expect(first('snap to grid', toggled)).toBe('View > Enable Snap to Guides');
+    expect(first('clean view', toggled)).toBe('View > Exit Zen Mode');
+
+    for (const [query, nearest] of [
+      ['print two on a page', 'File > New from Photos'],
+      ['print two photos on a page', 'File > New from Photos'],
+      ['print 2 on a page', 'File > New from Photos'],
+      ['print picture', 'File > Export Image'],
+      ['draw heart', 'Tools > Shape'],
+      ['cmyk', 'Image > Selective Color'],
+      ['export cmyk', 'Image > Selective Color'],
+      ['convert to cmyk', 'Image > Selective Color'],
+      ['save as cmyk', 'Image > Selective Color'],
+      ['cmyk mode', 'Image > Selective Color'],
+      ['add bleed', 'View > New Guide'],
+      ['add crop marks', 'View > New Guide'],
+      ['measure tool', 'View > Show Rulers'],
+      ['use measure tool', 'View > Show Rulers'],
+      ['3d', 'Image > Normal Map'],
+      ['make 3d', 'Image > Normal Map'],
+      ['3d model', 'Image > Normal Map'],
+      ['3d text', 'Tools > Text'],
+      ['soft proof', 'File > Document Info'],
+      ['soft proofing', 'File > Document Info'],
+      ['ocr', 'Window > Ask'],
+      ['panorama stitch', 'File > New from Photos'],
+    ] as const) {
+      const result = search(query);
+      expect(result.note, query).toBeTruthy();
+      expect(result.note, query).not.toContain('No single command');
+      expect(named(result.matches[0]!.command), query).toBe(nearest);
+    }
+    expect(search('3d').note).not.toContain('3D text');
+    expect(search('soft proof').matches.slice(0, 2).map((match) => named(match.command))).toEqual(['File > Document Info', 'File > Export Image']);
+  }, 60_000);
 });
