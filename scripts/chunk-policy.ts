@@ -345,6 +345,10 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/collageShapes.ts',
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],
+  'menu-rare-add-from-photo': [
+    'src/lib/layer/placedPhotoGeometry.ts', 'src/lib/layer/placedPhotoLight.ts', 'src/lib/layer/placedPhotoOptics.ts',
+    'src/ui/dialogs/add-from-photo-lazy/AddFromPhotoDialog.tsx', 'src/ui/dialogs/add-from-photo-lazy/addFromPhotoCopy.ts', 'src/ui/dialogs/add-from-photo-lazy/addFromPhotoWorkerClient.ts', 'src/ui/dialogs/add-from-photo-lazy/placedPhotoCutout.ts', 'src/ui/dialogs/add-from-photo-lazy/rematchPlacedLight.ts',
+  ],
   'menu-rare-print': [
     'src/lib/export/printLayout.ts',
     'src/ui/dialogs/PrintDialog.tsx',
@@ -767,7 +771,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/parkedTabCommands.ts',
   'src/state/savedSelectionHistory.ts',
   'src/state/selectionMemoryBilling.ts',
-  'src/state/slices/annotationSlice.ts',
+  'src/state/slices/addFromAnotherPhoto.ts', 'src/state/slices/annotationSlice.ts',
   'src/state/slices/brushTipSlice.ts',
   'src/state/slices/channelsSlice.ts',
   'src/state/slices/colorSamplerSlice.ts',

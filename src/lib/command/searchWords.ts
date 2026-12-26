@@ -166,6 +166,7 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Layer > Move Layer to Top'], ['bring to front', 'to front', 'on top']],
   [['Layer > Move Layer to Bottom'], ['send to back', 'to back']],
   [['Layer > Put Behind', 'Layer > Move Layer to Bottom'], ['behind', 'words behind', 'text behind', 'text behind person', 'text behind subject', 'behind person', 'behind object', 'stand behind', 'depth effect']],
+  [['Layer > Add from Another Photo', 'File > Place as Layer'], ['add from another photo', 'put object in photo', 'bring in from another photo', 'composite object', 'insert dog', 'cut from photo', 'copy object from another photo']],
   [['Filter > All Filters', 'Looks > Browse Looks'], ['filters', 'see filters', 'every filter', 'filter previews', 'try filters']],
   [['Layer > Lock Transparent Pixels'], ['alpha lock', 'lock alpha', 'lock transparency', 'preserve transparency']],
   [['File > Save All'], ['save everything', 'save all photos']],

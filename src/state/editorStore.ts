@@ -66,6 +66,7 @@ import {
 } from './slices/layerMaskSlice';
 import { createLayerStackSlice, type LayerStackSlice } from './slices/layerStackSlice';
 import { createPhotoFrameSlice, type PhotoFrameSlice } from './slices/photoFrameSlice';
+import { createAddFromAnotherPhotoSlice, type AddFromAnotherPhotoSlice } from './slices/addFromAnotherPhoto';
 import type { LayerResourceBridge } from './layerResourceBridge';
 import { layerInTextStyle, layerWithReadableRefit, layerWithReadableText } from './textStyleLayer';
 import { createLayerStyleSelectionSlice, type LayerStyleSelectionSlice } from './slices/layerStyleSelectionSlice';
@@ -821,7 +822,7 @@ const ALPHA_SELECTION_LABELS: Record<SelectionCombineMode, string> = {
   subtract: 'Subtract alpha from selection',
 };
 
-export interface EditorState extends ParkedTabCommands, AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerMaskSlice, LayerPropertyDraftSlice, LayerStackSlice, LayerStyleSelectionSlice, LayerStyleSlice, LayerThumbnailSlice, PhotoFrameSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
+export interface EditorState extends ParkedTabCommands, AddFromAnotherPhotoSlice, AnnotationSlice, BrushTipLibrarySlice, ChannelsSlice, ColorSamplerSlice, GuideSlice, LayerPlacementSlice, LayerMaskSlice, LayerPropertyDraftSlice, LayerStackSlice, LayerStyleSelectionSlice, LayerStyleSlice, LayerThumbnailSlice, PhotoFrameSlice, QuickMaskSlice, RecentFilesSlice, SavedSelectionSlice, ViewportSlice {
   /**
    * True while an automation variant owns a disposable document/history branch.
    * The app shell uses this as a global UI mutation lease: automation may keep
@@ -8487,6 +8488,19 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       admitDocumentGrowthOrWarn,
       renderTextLayerPixels,
       renderVectorLayerPixels,
+    }), createAddFromAnotherPhotoSlice({
+      get,
+      set,
+      hasPendingRasterCommit,
+      settlePendingStroke: () => {
+        settleRasterEditsBeforeHistoryMoves();
+        retireActiveMaskPropertiesDraftToBefore();
+      },
+      layerName,
+      admitDocumentGrowthOrWarn,
+      renderVectorLayerPixels,
+      executeCommand,
+      setDocumentFromCommand,
     }), createPhotoFrameSlice({
       get,
       settlePendingStroke: () => {

@@ -134,6 +134,7 @@ export interface LayerMenuContext extends Pick<EditorState,
   mergeKeyMergesSelection: boolean;
   mergeLayersMeta: LayerMergeSetMeta;
   mergeVisibleMeta: LayerMergeSetMeta;
+  openAddFromAnotherPhoto: () => void;
   openApplyLayerMaskDialog: () => void;
   openDeleteLayerMaskDialog: () => void;
   openDuplicateLayerDialog: () => void;
@@ -170,7 +171,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
     fitTextLayerToWidth, focusStackMeta, groupActiveLayer, hasActiveLayer, hasDocument, hasPhotoLayout, hasSelection,
     isolateLayerVisibility, layerBlocks, layerBoundsToSelection, maskClipboard, mergeDownMeta, mergeDownOrSelection,
     mergeKeyMergesSelection, mergeLayersMeta, mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary,
-    openApplyLayerMaskDialog, openDeleteLayerMaskDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog,
+    openAddFromAnotherPhoto, openApplyLayerMaskDialog, openDeleteLayerMaskDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog,
     openLayerViaCopy, openNewGroupDialog, openNewLayerDialog, openPhotoLayout, openRenameLayerDialog,
     openSelectionAdjustDialog, openSmartObjectCommitReview, openTextLayerDialog, paletteDisabledReason,
     rasterizeSmartObject, rasterizeTextLayer, rasterizeVectorLayer, resetLayerTransform, selectedLayerIds,
@@ -327,6 +328,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
           addAdjustmentLayerItem('New White Balance Adjustment Layer', 'color-temperature'),
         ],
       },
+      { label: 'Add from Another Photo…', commandId: 'editor.layer.add-from-another-photo', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: openAddFromAnotherPhoto },
       { label: 'Add Text Layer…', opensDialog: true, disabled: !hasDocument, onSelect: openTextLayerDialog },
       { label: 'Add Badge…', opensDialog: true, disabled: !hasDocument, onSelect: () => useBadgePanelStore.getState().setOpen(true) },
       ...photoFrameRows({ hasDocument, hasPhotoLayout, noDocumentReason, openPhotoLayout }),

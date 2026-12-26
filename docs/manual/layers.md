@@ -36,7 +36,7 @@ from any of them moves them all, and a click on one chooses that one alone.
 
 | Kind | How to get one |
 | --- | --- |
-| Pixels | **New layer**, or drop a photo on the open one |
+| Pixels | **New layer**, drop a photo on the open one, or **Layer ▸ Add from Another Photo…** to click a thing in another photo and bring it in on its own masked layer with matched light, grain and ground shadow |
 | Adjustment | **New adjustment layer** at the foot of the panel, or **Layer ▸ New Adjustment Layer** |
 | Text | The Text tool, or **Layer ▸ Add Text Layer…** ([Text and shapes](text-and-vector.md)) |
 | Shape or path | The Shape and Pen tools |
