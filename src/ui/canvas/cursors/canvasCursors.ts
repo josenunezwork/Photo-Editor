@@ -214,7 +214,7 @@ function heldGlyph(tool: ToolId | null): CursorGlyph {
     case 'pen': return PEN;
     case 'gradient': return GRADIENT;
     case 'shape': return SHAPE;
-    case 'move': case 'transform': case 'marquee': case 'text': case 'directSelect': case 'picker': case 'zoom': case 'hand':
+    case 'move': case 'transform': case 'marquee': case 'text': case 'directSelect': case 'picker': case 'measure': case 'zoom': case 'hand':
       return CROSSHAIR;
     default: return tool satisfies never;
   }

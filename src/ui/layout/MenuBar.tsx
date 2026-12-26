@@ -123,6 +123,7 @@ import type { SelectionCombineMode } from '@/model/Selection';
 import type { SelectCriterion } from '@/model/ToolValueTypes';
 import { stampVisibleActionMeta } from '@/lib/stampVisible';
 import { multiLayerMergeActionMeta } from '@/lib/multiLayerMerge';
+import { lineUpPhotosActionMeta } from '@/lib/shell/lineUpPhotosState';
 import { textLayerClipboardPayload, type TextLayerClipboardFormat } from '@/lib/text/textCss';
 import { DEFAULT_TEXT_FONT_FAMILY } from '@/lib/text/textOptions';
 import { pickerLastPickMeta } from '@/lib/shell/pickerLastPickMeta';
@@ -204,7 +205,9 @@ import { filterMenu } from './menuBar/filterMenu';
 import { hasPhotoColors, imageMenu } from './menuBar/imageMenu';
 import { fileMenu } from './menuBar/fileMenu';
 import { helpMenu } from '@/ui/layout/menuBar/helpMenu';
+import { useDesignPickerDialog } from '@/ui/layout/menuBar/useDesignPickerDialog';
 import { usePhotoLayoutDialog } from '@/ui/layout/menuBar/usePhotoLayoutDialog';
+import { usePhotoMosaicDialog } from '@/ui/layout/menuBar/usePhotoMosaicDialog';
 import { useAddFromAnotherPhotoDialog } from '@/ui/layout/menuBar/useAddFromAnotherPhotoDialog';
 import { useCombineGroupPhotosDialog } from '@/ui/layout/menuBar/useCombineGroupPhotosDialog';
 import { useHidePrivateDetailsDialog } from '@/ui/layout/menuBar/useHidePrivateDetailsDialog';
@@ -502,7 +505,9 @@ export function MenuBar() {
   const [newGuidePosition, setNewGuidePosition] = useState(0);
   const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
   const [documentInfoOpen, setDocumentInfoOpen] = useState(false);
+  const { designPickerDialog, openNewFromDesign } = useDesignPickerDialog();
   const { hasPhotoLayout, openNewFromPhotos, openPhotoLayout, photoLayoutDialog } = usePhotoLayoutDialog();
+  const { openPhotoMosaic, photoMosaicDialog } = usePhotoMosaicDialog();
   const { addFromAnotherPhotoDialog, openAddFromAnotherPhoto } = useAddFromAnotherPhotoDialog();
   const { openCombineGroupPhotos, combineGroupPhotosDialog } = useCombineGroupPhotosDialog();
   const { openHidePrivateDetails, hidePrivateDetailsDialog } = useHidePrivateDetailsDialog();
@@ -736,14 +741,13 @@ export function MenuBar() {
     () => (document ? normalizeLayerOperationIds(document, selectedLayerIds, 'property') : []),
     [document, selectedLayerIds],
   );
-  const exposureFusionMeta = useMemo(
-    () => multiLayerMergeActionMeta(document, mergeSelectionIds, 'exposure-fusion'),
-    [document, mergeSelectionIds],
-  );
-  const focusStackMeta = useMemo(
-    () => multiLayerMergeActionMeta(document, mergeSelectionIds, 'focus-stack'),
-    [document, mergeSelectionIds],
-  );
+  const { exposureFusionMeta, focusStackMeta, takePeopleAwayMeta, lessNoiseMeta, lineUpPhotosMeta } = useMemo(() => ({
+    exposureFusionMeta: multiLayerMergeActionMeta(document, mergeSelectionIds, 'exposure-fusion'),
+    focusStackMeta: multiLayerMergeActionMeta(document, mergeSelectionIds, 'focus-stack'),
+    takePeopleAwayMeta: multiLayerMergeActionMeta(document, mergeSelectionIds, 'take-people-away'),
+    lessNoiseMeta: multiLayerMergeActionMeta(document, mergeSelectionIds, 'less-noise'),
+    lineUpPhotosMeta: lineUpPhotosActionMeta(document, mergeSelectionIds),
+  }), [document, mergeSelectionIds]);
   const canSetGroupPassThrough = activeGroup !== null && activeGroup.blendMode !== 'pass-through';
   const canSetGroupNormal = activeGroup !== null && activeGroup.blendMode !== 'normal';
   const collapseAllGroupsMeta = useMemo(() => groupCollapseActionMeta(document, 'collapse'), [document]);
@@ -1712,7 +1716,7 @@ export function MenuBar() {
     const menus: WorkspaceMenu[] = [
       fileMenu({
         actions, activeLayer, detachedProjectName, hasDocument, hasOpenedProjectFile, hubFileCommands, hubOpen,
-        openExportDialog, openLayeredExport, openMovingPictureDialog, openNewDialog, openNewFromPhotos, openPanorama, openPassportPhotoDialog, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
+        openExportDialog, openLayeredExport, openMovingPictureDialog, openNewDialog, openNewFromDesign, openNewFromPhotos, openPanorama, openPassportPhotoDialog, openPhotoMosaic, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
         PROJECT_LINKED_COPY, projectLinked, quickExportLast, recoveryCheckpointsWaiting, revertRefusal, sampleTourItems,
         setBrandKitsMounted, setBrandKitsOpen, setDocumentInfoOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
         setRecentDialogOpen,
@@ -1952,14 +1956,14 @@ export function MenuBar() {
         editingSmartObjectContents, expandAllGroupsMeta, exposureFusionMeta, fillLayerToBounds,
         fitLayerToBounds, fitTextLayerToBounds, fitTextLayerToWidth, focusStackMeta, groupActiveLayer, hasActiveLayer,
         hasDocument, hasPhotoLayout, hasSelection, isolateLayerVisibility, layerBlocks, layerBoundsToSelection,
-        maskClipboard, mergeDownMeta, mergeDownOrSelection, mergeKeyMergesSelection, mergeLayersMeta,
+        lessNoiseMeta, lineUpPhotosMeta, maskClipboard, mergeDownMeta, mergeDownOrSelection, mergeKeyMergesSelection, mergeLayersMeta,
         mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary, openAddFromAnotherPhoto, openApplyLayerMaskDialog,
         openDeleteLayerMaskDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog, openLayerViaCopy,
         openNewGroupDialog, openNewLayerDialog, openPhotoLayout, openRenameLayerDialog, openSelectionAdjustDialog,
         openSmartObjectCommitReview, openTextLayerDialog, paletteDisabledReason, rasterizeSmartObject,
         rasterizeTextLayer, rasterizeVectorLayer, resetLayerTransform, selectedLayerIds, selectFromActiveLayerMask,
         setAdjustmentScope, setAllGroupsCollapsed, setLayerBlendMode, setLayerClipToBelow, setLayerColorLabel,
-        setLayerLocked, setLayerVisibility, showAllLayers, snapLayerToAnchor, stampVisibleMeta, textLayerToSelection,
+        setLayerLocked, setLayerVisibility, showAllLayers, snapLayerToAnchor, stampVisibleMeta, takePeopleAwayMeta, textLayerToSelection,
         toggleLayerMaskEnabled, turnSet, turnSetReason, vectorLayerToSelection,
       }),
       selectMenu({
@@ -2044,10 +2048,10 @@ export function MenuBar() {
     fitTextLayerToBounds, fitTextLayerToWidth, fitViewToActiveLayer, fitViewToSelection, flipDocument,
     focusStackMeta, groupActiveLayer, hasActiveLayer, hasDocument, hiddenPanels, hidePanel, hasGuides, hasRasterBelow, hasSavedSelection, hasSelection, edgesHidden,
     goToPanel, invertSelection, isolateLayerVisibility, recentFilters, lastPickDisabledReason, lastPickedColor,
-    layerBlocks, layerBoundsToSelection, mergeDownMeta, mergeKeyMergesSelection, mergeLayersMeta, mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary,
+    layerBlocks, layerBoundsToSelection, lessNoiseMeta, lineUpPhotosMeta, mergeDownMeta, mergeKeyMergesSelection, mergeLayersMeta, mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAddFromAnotherPhoto, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, cropToSelection,
     deleteLayer, openDeleteLayerMaskDialog, deleteSelectedLayers, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog, openLayerViaCopy,
-    openExportDialog, quickExportLast, openLayeredExport, openMovingPictureDialog, flattenImage, mergeDownOrSelection, openNewDialog, openNewFromPhotos, openPanorama, openPhotoLayout, hasPhotoLayout, openPassportPhotoDialog, openPrintDialog, openCombineGroupPhotos, openHidePrivateDetails, openNewGroupDialog, openFilterDialog, setFilterGalleryOpen,
+    openExportDialog, quickExportLast, openLayeredExport, openMovingPictureDialog, flattenImage, mergeDownOrSelection, openNewDialog, openNewFromDesign, openNewFromPhotos, openPanorama, openPhotoLayout, hasPhotoLayout, openPassportPhotoDialog, openPhotoMosaic, openPrintDialog, openCombineGroupPhotos, openHidePrivateDetails, openNewGroupDialog, openFilterDialog, setFilterGalleryOpen,
     openNewGuideDialog, openNewLayerDialog, openRenameLayerDialog, openResetWorkspaceDialog, openSmartObjectCommitReview,
     openSampleTourCommand, openSaveAsDialog, openSelectionAdjustDialog, openTextLayerDialog, pasteSavedPalette, detachedProjectName, projectLinked, hasOpenedProjectFile,
     showOpenDocuments,
@@ -2060,7 +2064,7 @@ export function MenuBar() {
     setAllGroupsCollapsed, setAllPanelsCollapsed, setBrandKitsMounted, setBrandKitsOpen, setCanvasDialogOpen, setTrimDialogOpen, setRotateDialogOpen, setCasDialogOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
     openClearHistoryReview, setCommandPaletteOpen, setLayerBlendMode, setLayerClipToBelow,
     setLayerColorLabel, setLayerLocked, setLayerVisibility, setPreferencesDialogOpen, setReadableBackground,
-    setReadableForeground, setRecentDialogOpen, setScaleDialogOpen, setShortcutsDialogOpen, showAllLayers,
+    setReadableForeground, setRecentDialogOpen, setScaleDialogOpen, setShortcutsDialogOpen, showAllLayers, takePeopleAwayMeta,
     showAnnotations, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapLayerToAnchor, snapToGuides,
     sortSavedPalette, stampVisibleMeta, textLayerToSelection, toggleCompareEffects, toggleGuideSnapping,
     toggleAnnotations, toggleGuides, toggleLayerMaskEnabled, togglePanels, togglePerfHud, togglePixelGrid,
@@ -2753,7 +2757,9 @@ export function MenuBar() {
           <DocumentInfoDialog open={documentInfoOpen} onOpenChange={setDocumentInfoOpen} />
         </SeparateSuspense>
       ) : null}
+      {designPickerDialog}
       {photoLayoutDialog}
+      {photoMosaicDialog}
       {addFromAnotherPhotoDialog}
       {combineGroupPhotosDialog}
       {hidePrivateDetailsDialog}

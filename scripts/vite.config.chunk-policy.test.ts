@@ -816,7 +816,6 @@ it('keeps startup automation contracts out of the optional project runner chunk'
   const sources = [
     'src/automationRuntime/AutomationRoot.tsx',
     'src/lib/automation/project/jobs/batchResultPreviews.ts',
-    'src/lib/automation/project/jobs/projectBatchRetention.ts',
     'src/lib/automation/project/jobs/projectMethodTypes.ts',
     'src/lib/library/projectPhotoOpenLock.ts',
     'src/lib/library/storageUsage.ts',
@@ -944,6 +943,7 @@ const MERGE_PYRAMID_SOURCES: readonly string[] = [
   'src/lib/pixelOps/filters2Wasm.ts',
   'src/lib/pixelOps/focusStack.ts',
   'src/lib/pixelOps/imagePyramid.ts',
+  'src/lib/pixelOps/multiShotStacks.ts',
 ];
 
 describe('the whole-layer pin split resolves in the right order', () => {
@@ -1526,7 +1526,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/paidTurnCalls.ts': ['agent-leaf', 'agent-image-core'],
   'src/lib/automation/generalImage/partialApplicationDiagnostics.ts': ['agent-pixel-math', 'agent-image-core'],
   'src/lib/automation/generalImage/pasteZone.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/perceptualBracket.ts': ['worker-codec-core', 'agent-image-core'],
+  'src/lib/automation/generalImage/perceptualBracket.ts': ['segmentation-worker-math', 'agent-image-core'],
   'src/lib/automation/generalImage/perspectiveStraighten.ts': ['agent-image-kernels', 'agent-image-core'],
   'src/lib/automation/generalImage/perspectiveStraightenRequest.ts': ['agent-pixel-math', 'agent-image-core'],
   'src/lib/automation/generalImage/photoPhysicsProfile.ts': ['agent-image-kernels', 'agent-image-core'],
@@ -1706,6 +1706,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/pixelOps/lowPolyDetail.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/lutCube.ts': ['lut-picker', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/median.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
+  'src/lib/pixelOps/multiShotStacks.ts': ['menu-rare-photographic-merge', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/nlm.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/normalMap.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
   'src/lib/pixelOps/pageClean.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
