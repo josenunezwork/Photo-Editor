@@ -271,10 +271,10 @@ describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
   });
 
   it('documents the Project Hub navigation keys', () => {
-    const hub = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Project Hub');
+    const hub = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Projects');
 
     expect(hub).toBeDefined();
-    expect(hub?.rows).toContainEqual({ action: 'Open or close Project Hub', shortcut: SHORTCUTS.projectHub });
+    expect(hub?.rows).toContainEqual({ action: 'Open or close Projects', shortcut: SHORTCUTS.projectHub });
     expect(hub?.rows.some((row) => row.action === 'Open search result' && row.shortcut === 'Enter')).toBe(true);
   });
 
@@ -419,7 +419,7 @@ describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
     expect(palette?.rows.some((row) => row.shortcut === 'Home / End')).toBe(false);
     expect(palette?.rows.some((row) => row.action === 'Jump to first or last result' && row.shortcut.includes('+Home'))).toBe(true);
 
-    const hub = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Project Hub');
+    const hub = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Projects');
 
     expect(hub?.rows).toContainEqual({ action: 'Jump to first or last section', shortcut: 'Home / End' });
   });

@@ -1214,7 +1214,7 @@ describe('app title button', () => {
 
     expect(hub?.getAttribute('aria-disabled')).toBe('true');
     expect(hub?.getAttribute('aria-current')).toBe('page');
-    expect(hub?.getAttribute('aria-label')).toBe(`${APP_NAME}, Project Hub`);
+    expect(hub?.getAttribute('aria-label')).toBe(`${APP_NAME}, Projects`);
 
     cleanup();
     useEditorStore.setState({ document: createBlankDocument(64, 48, 'Titled'), hubOpen: false });
@@ -1224,7 +1224,7 @@ describe('app title button', () => {
 
     // Six Playwright call sites click this button from the editor by the
     // hub-closed sentence, and `aria-current` is the hub state only.
-    expect(editorHub?.getAttribute('aria-label')).toBe(`${APP_NAME}, open the Project Hub`);
+    expect(editorHub?.getAttribute('aria-label')).toBe(`${APP_NAME}, open Projects`);
     expect(editorHub?.getAttribute('aria-current')).toBeNull();
   });
 });

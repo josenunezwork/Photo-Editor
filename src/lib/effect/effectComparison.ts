@@ -347,7 +347,7 @@ export function effectComparisonControlMeta(
   const entryDisabledReason = !document
     ? 'Open or create a document to compare effects'
     : !summary.available
-      ? openedPhotoOf(document.id) ? 'Nothing has changed since the photo was opened' : 'Add or enable an effect, layer style, or adjustment layer to compare'
+      ? openedPhotoOf(document.id) ? 'Nothing has changed yet' : 'Add or enable an adjustment or layer style to compare'
       : null;
   // Never strand an active comparison without an exit during a transient
   // document/eligibility race.

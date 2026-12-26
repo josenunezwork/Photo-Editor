@@ -103,7 +103,7 @@ export function DocumentFactsCard({ onImageSize }: { onImageSize: () => void }) 
     <h2 className={HEADING}>This photo</h2>
     <dl className={rows}>
       <Fact name="Size" value={dimensionText(document.width, document.height)} detail={formatMegapixels(document.width * document.height)} />
-      <Fact name="Print resolution" value={formatDpi(document.dpi) + ' dpi'} />
+      <Fact name="Print resolution" value={formatDpi(document.dpi) + ' ppi'} />
       <Fact name="Color" value={color!} detail={profile.join(' · ')} />
       <Fact name="Contents" value={documentStructureStatusMeta(document).label} />
       <Fact name="Memory in use" value={documentMemoryStatusMeta(document, history).label} />

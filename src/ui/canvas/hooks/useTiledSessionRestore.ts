@@ -28,7 +28,7 @@ export function useTiledSessionRestore({ compositorRef, setLoadedDocument, showT
     const compositor = compositorRef.current;
 
     if (!compositor) {
-      throw new Error('The WebGL compositor is unavailable for tiled recovery.');
+      throw new Error('The editor is not ready to restore this recovery copy. Wait a moment and try again.');
     }
 
     const snapshot = await loadTiledRecoverySnapshot(offered);

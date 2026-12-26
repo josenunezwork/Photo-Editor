@@ -286,15 +286,15 @@ export function toolSliderMeta(field: ToolSliderField): ToolSliderMeta {
 export function pickerTargetToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
-      ariaLabel: 'Sample into foreground swatch',
+      ariaLabel: 'Pick into foreground color',
       label: 'Foreground',
-      tooltip: 'Click samples into the foreground swatch; ' + altKeyLabel() + ' samples the background swatch',
+      tooltip: 'Click sets the foreground color; ' + altKeyLabel() + ' sets the background color',
       value: 'foreground',
     },
     {
-      ariaLabel: 'Sample into background swatch',
+      ariaLabel: 'Pick into background color',
       label: 'Background',
-      tooltip: 'Click samples into the background swatch; ' + altKeyLabel() + ' samples the foreground swatch',
+      tooltip: 'Click sets the background color; ' + altKeyLabel() + ' sets the foreground color',
       value: 'background',
     },
   ];
@@ -303,15 +303,15 @@ export function pickerTargetToggleItems(): ToolToggleOptionMeta[] {
 export function pickerSourceToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
-      ariaLabel: 'Sample merged composite color',
+      ariaLabel: 'Pick from all visible layers',
       label: 'All layers',
-      tooltip: 'Sample the visible merged composite at the pointer',
+      tooltip: 'Pick from all visible layers under the pointer',
       value: 'merged',
     },
     {
-      ariaLabel: 'Sample active layer color',
+      ariaLabel: 'Pick from this layer only',
       label: 'This layer',
-      tooltip: 'Sample only the active raster layer at the pointer',
+      tooltip: 'Pick only from the selected layer under the pointer',
       value: 'layer',
     },
   ];

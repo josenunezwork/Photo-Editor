@@ -178,7 +178,7 @@ export function windowMenu(context: WindowMenuContext): WorkspaceMenu {
     sideEffect: 'view',
     ...(macApp ? { shortcut: step === 1 ? 'Ctrl+Tab' : 'Ctrl+Shift+Tab' } : {}),
     disabled: !otherPhotos,
-    disabledReason: 'Open another photo to go from one to the other',
+    disabledReason: 'Open another photo first',
     onSelect: () => { void stepPhoto(step, () => actions); },
   });
 

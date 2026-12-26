@@ -45,7 +45,7 @@ export const PROJECT_METHOD_PROOF_SHEET_COPY = Object.freeze({
   ].filter(Boolean).join(' · ') || '0 kept results',
   sheetChecksHeading: (count: number) => `Need you (${count})`,
   sheetPage: (page: number, total: number) => `Page ${page} of ${total}`,
-  summaryPdf: (pages: number) => `${countNoun(pages, 'page')} · 150 DPI`,
+  summaryPdf: (pages: number) => `${countNoun(pages, 'page')} · 150 ppi`,
   summaryContactSheet: (width: number, height: number) => `Single contact sheet · ${dimensionText(width, height)}`,
   previewLabel: (page: number, total: number) => `Proof sheet preview, page ${page} of ${total}`,
   previousPage: 'Previous',
