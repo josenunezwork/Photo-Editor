@@ -9,6 +9,7 @@ import {
   AlignLayers, AllLayers, ClipToBelow, DuplicateLayer, GroupLayers, LayerStyle, Locked, MergeDown, MergeVisible, PutBehind, Rasterize, ReleaseClip, RenameLayer, Unlocked,
 } from '@/ui/icons/glyphs/layer';
 import { ApplyMask, CopyMask, DeleteMask, HideAllMask, HideSelectionMask, InvertMask, Mask, MaskFromSelection, MaskLinked, MaskOff, MaskUnlinked, RevealAllMask, ViewMaskOverlay } from '@/ui/icons/glyphs/mask';
+import { Lighten } from '@/ui/icons/glyphs/option';
 import { FitToCanvas, FitView, FlipHorizontal, FlipVertical, RotateLeft, RotateRight } from '@/ui/icons/glyphs/place';
 import { CropToSelection, Feather, RefineEdge, Selection, ToSelection } from '@/ui/icons/glyphs/selection';
 import { CopyAsCode, EditText } from '@/ui/icons/glyphs/text';
@@ -19,7 +20,7 @@ import { CopyAsCode, EditText } from '@/ui/icons/glyphs/text';
  */
 const GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   rename: RenameLayer, duplicate: DuplicateLayer, 'copy-pixels': Copy, 'merge-down': MergeDown, 'merge-layers': MergeDown,
-  'merge-visible': MergeVisible, 'stamp-visible': StampVisible, 'flatten-image': MergeVisible, 'convert-smart-object': SmartObject, 'rasterize-smart-object': Rasterize, delete: Trash2, solo: ShowOnlyThis, 'show-all': AllLayers, 'put-behind': PutBehind, group: GroupLayers,
+  'merge-visible': MergeVisible, 'stamp-visible': StampVisible, 'flatten-image': MergeVisible, 'convert-smart-object': SmartObject, 'rasterize-smart-object': Rasterize, delete: Trash2, solo: ShowOnlyThis, 'show-all': AllLayers, 'put-behind': PutBehind, 'edit-light': Lighten, group: GroupLayers,
   'fit-layer-view': FitView, 'fit-layer-canvas': FitToCanvas, 'fit-layer-selection': FitToSelection,
   'fill-layer-canvas': FillCanvas, 'fill-layer-selection': FillSelection, 'crop-layer-canvas': CropToCanvas, 'crop-layer-selection': CropToSelection,
   'reset-layer-transform': Reset, 'rotate-layer-90-ccw': RotateLeft, 'rotate-layer-90-cw': RotateRight,

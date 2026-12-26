@@ -2,6 +2,7 @@ import { DialogWait } from '@/ui/primitives/Waiting';
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
 import { appHeaderName, displayMenuItems, isDesktopAccountsHost, useOpenSettingsEvent } from '@/ui/dialogs/accounts/settingsEntry';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import { openChangeWords } from '@/ui/canvas/changeWordsState';
 import { openFindSpecks } from '@/ui/canvas/findSpecksState';
 import { closeMaskCommand, useMaskCommandStore } from '@/ui/dialogs/maskCommandStore';
 import { ImageSizePackOwner } from '@/ui/projects/ImageSizePackOwner';
@@ -1898,6 +1899,7 @@ export function MenuBar() {
           { label: 'Free Transform', shortcut: TOOL_SHORTCUTS.transform, disabled: !hasActiveLayer, onSelect: () => setActiveTool('transform') }, ...transformAgainRows(actions),
           { commandId: 'editor.edit.combine-group-photos', label: 'Combine Group Photos…', opensDialog: true, onSelect: openCombineGroupPhotos },
           { label: 'Find Specks…', opensDialog: true, disabled: !canCutPixels, disabledReason: !hasDocument ? noDocumentReason : !canCutPixels ? 'Select an unlocked raster layer first' : undefined, onSelect: openFindSpecks },
+          { label: 'Change Words in Photo…', opensDialog: true, disabled: !hasDocument, disabledReason: !hasDocument ? noDocumentReason : undefined, onSelect: openChangeWords },
           { commandId: 'editor.edit.fill', label: 'Fill…', opensDialog: true, shortcut: SHORTCUTS.fill, disabled: !hasActiveLayer, disabledReason: hasDocument ? 'Select a layer first' : noDocumentReason, onSelect: () => openFillDialog(actions?.showToast) },
           ...menuFamily('Fill & Retouch', [
             { label: 'Content-Aware Fill', disabled: !canCutPixels || !hasSelection, onSelect: () => actions?.contentAwareFill() },
@@ -2543,7 +2545,7 @@ export function MenuBar() {
           <>
             {hasDocument && !hubOpen ? (
               // It keeps its place while it loads, so nothing beside it moves. On a phone it would push Search off the row.
-              <span className="flex min-w-10 shrink-0 max-[425px]:hidden"><Suspense fallback={null}><PhotoDragOut onExport={openExportDialog} /></Suspense></span>
+              <span className="flex min-w-10 shrink-0 max-[425px]:hidden lg:min-w-[92px]"><Suspense fallback={null}><PhotoDragOut onExport={openExportDialog} /></Suspense></span>
             ) : null}
             {AskTopBarButton && !hubOpen ? (
               <Suspense fallback={null}>

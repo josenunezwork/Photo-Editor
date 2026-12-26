@@ -8,6 +8,13 @@ import type { EditorState } from './editorStore';
 
 type LayerSelectionResult = Awaited<ReturnType<EditorState['alphaToSelection']>>;
 
+const MASK_SELECTION_LABELS: Record<SelectionCombineMode, string> = {
+  replace: 'Mask to selection',
+  add: 'Add mask to selection',
+  subtract: 'Subtract mask from selection',
+  intersect: 'Intersect mask with selection',
+};
+
 /** What the store lends the capture: its state, the stroke registry, and the names of the History steps. */
 interface LayerSelectionCapturePorts {
   readonly get: () => EditorState;
@@ -91,7 +98,7 @@ export function createLayerSelectionCapture({
       const { selection, summary } = prepared;
       if (selection && summary) attachSelectionBlockSummary(selection, summary);
       unsubscribe();
-      const label = channel === 'mask' ? 'Mask to selection'
+      const label = channel === 'mask' ? MASK_SELECTION_LABELS[mode ?? 'replace']
         : channel === 'luminosity' ? 'Select luminosity'
           : alphaSelectionLabels[mode ?? 'replace'];
       get().setSelectionDirect(selection, label);

@@ -190,9 +190,10 @@ const [, nameBox, nameShapes] = /viewBox="([^"]+)"[^>]*>(.*)<\/svg>/s.exec(drawn
 const NAME = { w: 900, y: 150 }; NAME.h = (NAME.w * nameBox.split(' ')[3]) / nameBox.split(' ')[2];
 const TITLE = { out: BRUSH.end, back: 16.47 };
 const shown = during([0, TITLE.out], [TITLE.back, LOOP]);
-defs.push(`<clipPath id="nameline"><rect x="0" y="${NAME.y - 6}" width="${W}" height="${n(NAME.h + 12)}"/></clipPath><clipPath id="tagline"><rect x="0" y="286" width="${W}" height="60"/></clipPath>`);
+// The drawing stands in the file once; the moving picture and the still one for people without motion both show it.
+defs.push(`<g id="name">${nameShapes}</g><clipPath id="nameline"><rect x="0" y="${NAME.y - 6}" width="${W}" height="${n(NAME.h + 12)}"/></clipPath><clipPath id="tagline"><rect x="0" y="286" width="${W}" height="60"/></clipPath>`);
 still.push(`<g ${move({ visibility: shown })}>
-<g clip-path="url(#nameline)"><g ${move({ transform: [[0, at(0, 0)], [TITLE.out, at(0, 0)], [TITLE.back, at(0, 130)], [TITLE.back + 0.02, at(0, 130), 'cubic-bezier(.2,1.25,.4,1)'], [16.9, at(0, 0)]] })}><svg x="${MID - NAME.w / 2}" y="${NAME.y}" width="${NAME.w}" height="${n(NAME.h)}" viewBox="${nameBox}" color="${LOOK.ink}">${nameShapes}</svg></g></g>
+<g clip-path="url(#nameline)"><g ${move({ transform: [[0, at(0, 0)], [TITLE.out, at(0, 0)], [TITLE.back, at(0, 130)], [TITLE.back + 0.02, at(0, 130), 'cubic-bezier(.2,1.25,.4,1)'], [16.9, at(0, 0)]] })}><svg x="${MID - NAME.w / 2}" y="${NAME.y}" width="${NAME.w}" height="${n(NAME.h)}" viewBox="${nameBox}" color="${LOOK.ink}"><use href="#name"/></svg></g></g>
 <g clip-path="url(#tagline)"><g ${move({ transform: [[0, at(0, 0)], [TITLE.out, at(0, 0)], [TITLE.back, at(0, 60)], [TITLE.back + 0.18, at(0, 60), OUT], [16.98, at(0, 0)]] })}>${text(brand.tagline, MID, 322, 33, 400, LOOK.quiet, 'middle', 0.93)}</g></g></g>`);
 
 fixed.push(still[0].replaceAll(/ id="a\d+"/g, ''));

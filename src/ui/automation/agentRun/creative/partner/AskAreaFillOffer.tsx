@@ -31,6 +31,11 @@ export function askAreaFillOffer(input: Readonly<{
   };
 }
 
+/** A draft's name for the bar, the kept line and History: a filled area is called that there too, not a removed mark. */
+export function askAreaFillName(name: string, draft: CreativeAssignmentDraftV1 | null): string {
+  return name === CREATIVE_ASSIGNMENT_REPLY_COPY_V1.markRemoved && askAreaWasFilled(draft) ? ASK_AREA_COPY.filledName : name;
+}
+
 /** What Ask adds to a device draft that needs a word more than its name: a filled area, or a glare that is still there. */
 export function askDraftOffer(input: Parameters<typeof askAreaFillOffer>[0] & Readonly<{
   requestText: string | undefined;

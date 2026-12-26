@@ -34,6 +34,7 @@ import type { CanvasFillRequest } from '@/lib/document/canvasFrame';
 import { revealAllOperation, turnCanvasOperation } from '@/lib/document/pastEdgesFrame';
 import type { TrimRect } from '@/lib/document/trimScan';
 import { useTransformSelectionOpen } from './transformSelectionState';
+import { closeChangeWords, useChangeWordsOpen } from './changeWordsState';
 import { closeFindSpecks, useFindSpecksOpen } from './findSpecksState';
 import { announceAreaWhenAskIsReady, announceAskArea, CANVAS_ASK_COMMAND_ID } from './canvasContextMenu';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
@@ -562,6 +563,7 @@ const InstantEffectPill = retryableSurface(async () => ({ default: (await import
 const GeometryProgressDialog = retryableSurface(async () => ({ default: (await import('./GeometryProgressDialog')).GeometryProgressDialog }), 'Progress', 'corner');
 const TransformSelection = retryableSurface(async () => ({ default: (await import('./transform-selection-lazy/TransformSelection')).TransformSelection }), 'Transform Selection', 'corner');
 const FindSpecks = retryableSurface(async () => ({ default: (await import('./find-specks-lazy/FindSpecks')).FindSpecks }), 'Find Specks', 'corner');
+const ChangeWords = retryableSurface(async () => ({ default: (await import('./change-words-lazy/ChangeWords')).ChangeWords }), 'Change Words in Photo', 'corner');
 const SelectionRefinementMount = retryableSurface(async () => ({ default: (await import('./SelectionRefinementMount')).SelectionRefinementMount }), 'Selection Refinement', 'corner');
 const CutoutMendPanel = retryableSurface(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).CutoutMendPanel }), 'Mend Cut-Out', 'corner');
 /*
@@ -895,6 +897,7 @@ export function CanvasView() {
   const selectionRefinement = useSelectionRefinementWorkflow(compositorRef);
   const transformingSelection = useTransformSelectionOpen();
   const findingSpecks = useFindSpecksOpen();
+  const changingWords = useChangeWordsOpen();
   const [localSegmentationSelection, setLocalSegmentationSelection] = useState<'subject' | 'background' | 'sky-estimate' | null>(null);
   const [samSelectionOpen, setSamSelectionOpen] = useState(false);
   // CR7 Cut 2 — Circle It's two pieces of canvas state: whether the ring is
@@ -2669,6 +2672,14 @@ export function CanvasView() {
         applySelectionCoverage: (...paint) => compositor.applySelectionCoverageToDrawable(...paint),
         applyGpuBrushDabs: (...dabs) => compositor.applyGpuBrushDabsToDrawable(...dabs),
         applyGpuCloneDabs: (...dabs) => compositor.applyGpuCloneDabsToDrawable(...dabs),
+        applyImage: (layerId, kind, width, height, pixels, opacity, replace, paintEncoding) =>
+          compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity, replace, paintEncoding),
+        applyGradient: (layerId, kind, width, height, spec, opacity, selection) =>
+          compositor.applyGradientToDrawable(layerId, kind, width, height, spec, opacity, selection),
+        applyImageRegion: (layerId, kind, sourceId, width, height, rect, pixels, opacity, replace, paintEncoding) =>
+          compositor.applyImageRegionToDrawable(layerId, kind, sourceId, width, height, rect, pixels, opacity, replace, paintEncoding),
+        applyDisplacementWarp: (layerId, backupId, gridWidth, gridHeight, displacement, dirty) =>
+          compositor.applyDisplacementWarp(layerId, backupId, gridWidth, gridHeight, displacement, dirty),
       }, (paint) => {
         const { channelTarget: target } = useEditorStore.getState(); compositor.setChannelTarget({ ...target, keepAlpha: true });
         try { return paint(); } finally { compositor.setChannelTarget(target); }
@@ -2743,14 +2754,6 @@ export function CanvasView() {
         get applyGpuCloneDabs() {
           return compositor.gpuPaintReady ? applyGpuCloneDabs : undefined;
         },
-        applyImage: (layerId, kind, width, height, pixels, opacity, replace, paintEncoding) =>
-          compositor.applyImageToDrawable(layerId, kind, width, height, pixels, opacity, replace, paintEncoding),
-        applyGradient: (layerId, kind, width, height, spec, opacity, selection) =>
-          compositor.applyGradientToDrawable(layerId, kind, width, height, spec, opacity, selection),
-        applyImageRegion: (layerId, kind, sourceId, width, height, rect, pixels, opacity, replace, paintEncoding) =>
-          compositor.applyImageRegionToDrawable(layerId, kind, sourceId, width, height, rect, pixels, opacity, replace, paintEncoding),
-        applyDisplacementWarp: (layerId, backupId, gridWidth, gridHeight, displacement, dirty) =>
-          compositor.applyDisplacementWarp(layerId, backupId, gridWidth, gridHeight, displacement, dirty),
         resampleDrawable: (layerId, kind, sourceRect, nextWidth, nextHeight) =>
           compositor.resampleDrawableToLayer(layerId, kind, sourceRect, nextWidth, nextHeight),
         regridLayer: (layer, rect) => compositor.regridLayer(layer, rect),
@@ -4137,8 +4140,7 @@ export function CanvasView() {
   // An opacity drag publishes ordinary revisions, and no thumbnail shows a layer's opacity.
   const layerOpacityDragging = useEditorStore((state) => state.opacityDraft?.phase === 'active');
   type ThumbnailWitness = { resource: LayerResourceResidencyWitnessV1; layerId: string; maskKey: string };
-  const [thumbnailRefreshNonce, setThumbnailRefreshNonce] = useState(0);
-  useDocumentTabPreview(compositorRef, document, activeDocumentTabId, documentTabsBusy, thumbnailRefreshNonce, sourceDocumentEditIsActive);
+  useDocumentTabPreview(compositorRef, document, activeDocumentTabId, documentTabsBusy, sourceDocumentEditIsActive);
   const layerThumbnailRetentionRef = useRef<{
     documentId: string | null;
     entries: Map<string, RetainedLayerThumbnail<ThumbnailWitness>>;
@@ -4261,7 +4263,7 @@ export function CanvasView() {
       controller.abort();
       window.cancelAnimationFrame(frame);
     };
-  }, [layerOpacityDragging, sourceDocumentEditIsActive, thumbnailDocumentId, thumbnailDocumentRevision, thumbnailRefreshNonce, setLayerThumbnails]);
+  }, [layerOpacityDragging, sourceDocumentEditIsActive, thumbnailDocumentId, thumbnailDocumentRevision, setLayerThumbnails]);
 
   const stopAskAreaAnnouncementRef = useRef<() => void>(() => undefined);
   // Stable, so the memoised picker skips CanvasView's renders while closed.
@@ -4822,7 +4824,6 @@ export function CanvasView() {
     saveInFlightRef,
     documentTabsRef,
     fileInputRef,
-    onSampleLayersHydrated: () => setThumbnailRefreshNonce((n) => n + 1),
     filePickerModeRef,
     finishEditsToLeavePhoto,
     inlineTextEditRef,
@@ -6614,7 +6615,7 @@ export function CanvasView() {
     fitViewportOnAspectChange = false,
     // A caller that names the History step (an Ask Keep) says the outcome itself, so no success toast is shown.
     historyLabel?: string,
-    companion?: GeometryCompanion,
+    companion?: GeometryCompanion, detail?: number,
   ): Promise<DocumentCommitWitness | undefined> => {
     const operation = Object.freeze({ ...operationInput }) as DocumentGeometryOperation;
     const fitViewportOnSizeChange = operation.kind === 'scale-image' || operation.kind === 'crop';
@@ -6667,7 +6668,7 @@ export function CanvasView() {
         planned = planResult;
         work = resourceModule.planDocumentGeometryResources(planned);
         // Large photos stream exact native Undo tiles to local storage instead of retaining full float32 bundles.
-        if (Math.max(beforeDocument.width * beforeDocument.height, planned.outputSize.w * planned.outputSize.h) > 1_000_000
+        if (detail !== undefined || Math.max(beforeDocument.width * beforeDocument.height, planned.outputSize.w * planned.outputSize.h) > 1_000_000
           || [...work.beforePlan, ...work.afterPlan].reduce((pixels, entry) => pixels + entry.width * entry.height * (Number(entry.source) + Number(entry.mask)), 0) > 1_000_000) {
           if (planned.outputSize.w > runtime.caps.maxTextureSize || planned.outputSize.h > runtime.caps.maxTextureSize
             || work.afterPlan.some(entry => entry.width > runtime.caps.maxTextureSize || entry.height > runtime.caps.maxTextureSize)) {
@@ -6675,7 +6676,7 @@ export function CanvasView() {
             return;
           }
           const { executeBoundedGeometry } = await import('./boundedGeometryTransaction');
-          return await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, afterTransform, companion, fitViewportOnAspectChange, historyLabel,
+          return await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, afterTransform, companion, detail, fitViewportOnAspectChange, historyLabel,
             currentRuntime: () => compositorRef.current,
             isEditing: sourceDocumentEditIsActive,
             pauseRendering: paused => {
@@ -6750,7 +6751,7 @@ export function CanvasView() {
   }, [executeManualDocumentGeometry, showToast]);
 
   const scaleImage = useCallback(
-    ({ width, height, dpi, sampling }: SizeRequest & { dpi?: number; sampling?: 'nearest' }) => {
+    ({ width, height, dpi, sampling, detail }: SizeRequest & { dpi?: number; sampling?: 'nearest'; detail?: number }) => {
       const safeWidth = Math.max(1, Math.round(width));
       const safeHeight = Math.max(1, Math.round(height));
       const state = useEditorStore.getState();
@@ -6763,7 +6764,7 @@ export function CanvasView() {
         return;
       }
       executeManualDocumentGeometry({ kind: 'scale-image', width: safeWidth, height: safeHeight, ...(sampling ? { sampling } : {}) },
-        dpi === undefined ? undefined : (after) => ({ ...after, dpi }));
+        dpi === undefined ? undefined : (after) => ({ ...after, dpi }), false, undefined, undefined, detail);
     },
     [executeManualDocumentGeometry, showToast],
   );
@@ -6907,7 +6908,7 @@ export function CanvasView() {
       publishCutoutMending(review !== null);
     }, []));
   const { mend: mendCutout, select: selectSubject } = subjectSelection;
-  const { backdropReview, closeBackdropReview, keepBackdrop, mendBackdropCutout, openBackgroundReplacement, previewBackdropColor } = useBackgroundReplacement({
+  const { backdropReview, closeBackdropReview, cutOutSubject, keepBackdrop, mendBackdropCutout, openBackgroundReplacement, previewBackdropColor } = useBackgroundReplacement({
     backdropPreviewRef, canvasGeneration, compositorRef, dirtyRef, editIsActive: guideWorkflowEditIsActive, mend: mendCutout, selectSubject, showToast,
   });
   const mendSelection = useCallback(() => {
@@ -7820,6 +7821,7 @@ export function CanvasView() {
       computeColorRangeSelectionAsync,
       openLocalSegmentationSelection,
       openBackgroundReplacement: () => void openBackgroundReplacement(),
+      cutOutSubject,
       mendSelection,
       maskPhotoInstead,
       addContactShadow,
@@ -8731,7 +8733,7 @@ export function CanvasView() {
         observation={editorGuardObservation}
         ports={editorGuardPorts}
       /></Suspense> : null}
-      {!hubOpen && document && !findingSpecks ? <Suspense fallback={null}><ToolHintLazy /></Suspense> : null}
+      {!hubOpen && document && !findingSpecks && !changingWords ? <Suspense fallback={null}><ToolHintLazy /></Suspense> : null}
       <div
         className="pointer-events-none absolute z-page w-32 rounded border border-border bg-panel px-2 py-1 text-center text-[12px] leading-4 text-primary shadow-lg"
         data-heal-edge-readout
@@ -8784,7 +8786,8 @@ export function CanvasView() {
         <Suspense fallback={null}><FindSpecks barClassName={selectionBarClass} commitLayerTileCommand={commitLayerTileCommand} compositorRef={compositorRef} dirtyRef={dirtyRef}
           editIsActive={sourceDocumentEditIsActive} onLoadClose={closeFindSpecks} showToast={showToast} spacePressedRef={canvasInteractionState.spacePressedRef} /></Suspense>
       ) : null}
-      {document && ((selectionBounds && !stripHoldsSelection) || selectionIsEmpty) && !transformingSelection && !findingSpecks && !cutoutMending
+      {changingWords ? <Suspense fallback={null}><ChangeWords onLoadClose={closeChangeWords} showToast={showToast} /></Suspense> : null}
+      {document && ((selectionBounds && !stripHoldsSelection) || selectionIsEmpty) && !transformingSelection && !findingSpecks && !changingWords && !cutoutMending
         // Ask puts its menu away during a drag; without this the bar would flash up in its place.
         && !(askOpen && interaction) ? (
         <SelectionBar className={selectionBarClass + ' ' + YIELDS_TO_ASK_TAG_CLASS} onCopy={() => void copyCompositeToClipboard(undefined, 'selection')} onDeselect={selectNone}

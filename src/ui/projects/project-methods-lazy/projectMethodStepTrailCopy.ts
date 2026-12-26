@@ -2,7 +2,7 @@
 export const PROJECT_METHOD_STEP_TRAIL_COPY = {
   captions: [
     'Pick 3–5 different photos',
-    'Choose size, background and shadow',
+    'Set size, background and shadow',
     'See the look on your samples',
     'Apply it to the rest',
   ],

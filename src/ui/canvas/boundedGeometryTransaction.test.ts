@@ -7,17 +7,26 @@ import { executeBoundedGeometry, GEOMETRY_PROGRESS_DELAY_MS, type BoundedGeometr
 import { useEditorStore } from '@/state/editorStore';
 import { GeometryTextureAllocationError } from '@/engine/boundedDocumentGeometry';
 import type { Compositor } from '@/engine/Compositor';
+import type { CommandSpillController } from '@/state/history';
 import { geometryEditFailedMessage, geometryEditRecoveryRequiredMessage, geometryEditCancelledMessage } from './geometryEditResultCopy';
 
 const command = vi.hoisted(() => ({ label: 'Geometry', do: vi.fn(), undo: vi.fn() }));
 vi.mock('@/state/editorStore', () => ({ useEditorStore: { getState: vi.fn() }, commandPublishedForWitness: () => command,
   commandPublishedForDocument: () => null }));
+/** This device's storage. */
+const stored = vi.hoisted(() => new Map<string, Uint8Array>());
+vi.mock('./pixelOps/regionTileSpillStore', () => ({
+  createRegionTileSpillId: () => `record-${stored.size}`,
+  writeRegionTileSpillRecord: (id: string, bytes: Uint8Array) => { stored.set(id, bytes.slice()); return Promise.resolve('opfs'); },
+  readRegionTileSpillRecord: (id: string) => Promise.resolve(stored.get(id)?.slice() ?? null),
+  deleteRegionTileSpillRecord: (id: string) => { stored.delete(id); return Promise.resolve(); },
+}));
 
-function harness(operation: DocumentGeometryOperation = { kind: 'scale-image', width: 900, height: 750 }, layerCount = 1) {
+function harness(operation: DocumentGeometryOperation = { kind: 'scale-image', width: 900, height: 750 }, layerCount = 1, size = { width: 1200, height: 1000 }) {
   const layers = Array.from({ length: layerCount }, (_, index) =>
-    createRasterLayer({ id: `layer-${index}`, name: `Photo ${index}`, width: 1200, height: 1000 }),
+    createRasterLayer({ id: `layer-${index}`, name: `Photo ${index}`, ...size }),
   );
-  const before = createDocument({ name: 'Photo', width: 1200, height: 1000, layers });
+  const before = createDocument({ name: 'Photo', ...size, layers });
   const plan = planDocumentGeometry(before, operation);
   if (plan.kind !== 'planned') throw new Error('Expected plan.');
   const checkpoint: import('@/engine/boundedDocumentGeometry').GeometryCheckpoint = [];
@@ -247,4 +256,36 @@ it('refuses a driver allocation limit before isolation, disk capture, mutation, 
   expect(adapter.capture).not.toHaveBeenCalled();
   expect(adapter.transform).not.toHaveBeenCalled();
   expect(state.commitCompletedDocumentResourceCommand).not.toHaveBeenCalled();
+});
+
+it('lays Detail over the plain enlarging, again on Redo, and keeps it on storage only', async () => {
+  const small = { width: 16, height: 12 };
+  const { host, adapter, runtime, state, getRedo, getUndo, getOptions } = harness({ kind: 'scale-image', width: 32, height: 24 }, 1, small);
+  const restoreDrawableTiles = vi.fn();
+  Object.assign(runtime, { restoreDrawableTiles, readLayerHalfPixelsAsync: () => Promise.resolve({ ...small, data: new Uint16Array(16 * 12 * 4).fill(0x3c00) }) });
+  await executeBoundedGeometry({ ...host, detail: 0.5 });
+  const white = [['layer-0', 'layer', [{ role: 'resource-color', storage: 'rgba16f-half', x: 0, y: 0, glY: 0, width: 32, height: 24, data: new Uint16Array(32 * 24 * 4).fill(0x3c00) }]]];
+  expect(restoreDrawableTiles.mock.calls).toEqual(white);
+  expect(adapter.transform.mock.invocationCallOrder[0]).toBeLessThan(restoreDrawableTiles.mock.invocationCallOrder[0]!);
+  expect(host.toast).toHaveBeenCalledWith('Scale image applied.', 'success', undefined, undefined, expect.anything());
+
+  const { spillController, disposeRetainedSnapshots } = getOptions() as { spillController: CommandSpillController; disposeRetainedSnapshots: () => void };
+  expect(spillController.residentMemoryBytes()).toBe(0);
+  getUndo()!();
+  runtime.prepareBoundedDocumentGeometry.mockResolvedValue(adapter);
+  expect(await spillController.hydrate()).toBe(true);
+  restoreDrawableTiles.mockClear();
+  getRedo()!();
+  expect(restoreDrawableTiles.mock.calls).toEqual(white);
+  expect(adapter.transformSync).toHaveBeenCalledTimes(1);
+  expect(stored.size).toBe(1);
+  disposeRetainedSnapshots();
+  await vi.waitFor(() => { expect(stored.size).toBe(0); });
+  expect(state.quarantineDocumentIsolation).not.toHaveBeenCalled();
+
+  // Layers kept in 8 bits are enlarged as before, and the closing line says so.
+  const plain = harness({ kind: 'scale-image', width: 32, height: 24 }, 1, small);
+  await executeBoundedGeometry({ ...plain.host, detail: 0.5, precision: 'uint8' });
+  expect(plain.adapter.transform).toHaveBeenCalledTimes(1);
+  expect(plain.host.toast).toHaveBeenCalledWith('Scale image applied without Detail, which this device can’t do at this size.', 'success', undefined, undefined, expect.anything());
 });

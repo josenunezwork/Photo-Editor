@@ -1,0 +1,23 @@
+/** Nothing here says the app reads or translates the words: it only measures their letters. */
+export const CHANGE_WORDS_COPY = {
+  history: 'Change words',
+  prompt: 'Drag a box over the words, or click a line',
+  finding: 'Finding the line…',
+  preparing: 'Taking the old words out…',
+  placeholder: 'Type the new words',
+  wordsLabel: 'New words',
+  fontsLabel: 'Nearest fonts',
+  allCaps: 'All caps',
+  color: 'Text color',
+  resetBox: 'Pick again',
+  cancel: 'Cancel',
+  keep: 'Keep',
+  done: 'Words changed',
+  noLetters: 'No letters found there. Drag a box over the words.',
+  noLine: 'No line found there. Drag a box over the words.',
+  unreadable: 'The photo could not be read. Try again.',
+  fillFailed: 'The old words could not be taken out. Try a smaller box.',
+  changed: 'The photo changed, so nothing was kept.',
+  commitFailed: 'The new words could not be kept. Your photo is unchanged.',
+  instructions: 'Drag a box over words in the photo or click a line, then type the new words',
+} as const;
