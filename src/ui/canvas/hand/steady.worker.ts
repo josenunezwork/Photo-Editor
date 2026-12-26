@@ -1,8 +1,4 @@
-/**
- * Off-main-thread compute worker for Steady Lasso snapping.
- * Imports only pure pixel math (no React, store, or WebGL) so its closure stays tiny and 24 MP work
- * never blocks the window. Client: `steadyWorkerClient.ts`.
- */
+/** Off-main-thread compute worker for Steady Lasso snapping (`steadyWorkerClient.ts`). */
 import type { HandPhoto, HandPoint } from '@/lib/hand/snapPath';
 import { snapClosedLasso, type SnapClosedLassoOptions, type SteadyLassoResult } from './steadyLassoMath';
 
@@ -22,8 +18,7 @@ self.onmessage = (event: MessageEvent<Readonly<{ id: number; work: SteadyWorkerJ
   const { id, work } = event.data;
   try {
     const result = snapClosedLasso(work.photo, work.rough, work.options);
-    const transfer: Transferable[] = result ? [result.weights.buffer as ArrayBuffer] : [];
-    scope.postMessage({ id, done: true, result } satisfies SteadyWorkerReply, transfer);
+    scope.postMessage({ id, done: true, result } satisfies SteadyWorkerReply, result ? [result.weights.buffer as ArrayBuffer] : []);
   } catch {
     scope.postMessage({ id, done: false } satisfies SteadyWorkerReply);
   }

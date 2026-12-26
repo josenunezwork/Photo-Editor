@@ -2,9 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { HandPhoto, HandPoint } from '@/lib/hand/snapPath';
 import { beginBrushStroke, extendBrushStroke, isTiledStrokeCoverageReader, setStrokeCoverageMask, strokeCoverageSource } from '@/tools/paint/brush';
 import { beginOverlayFrame, overlayPulseLevel } from '@/ui/canvas/overlay/overlayMotion';
-import { computeEdgeKeepMask, refineEdgeKeepTile } from './steadyEdgeKeep';
+import { computeEdgeKeepMask } from './steadyEdgeKeep';
 import { snapClosedLasso } from './steadyLasso';
-import { verifyStage1AtFullSize } from './steadyLassoMath';
 import { DEFAULT_STEADY_OPTIONS, steadyEdgeKeepActive, steadyHoldShapeActive } from './steadyOptions';
 import { STEADY_LASSO_MORPH_MS, startSteadyLassoMorph } from './steadyOverlay';
 import { evaluateSteadyShape, fitSteadyShape } from './steadyShape';
@@ -258,19 +257,12 @@ describe('steadyEdgeKeep', () => {
     expect(outsideMax).toBe(0);
   });
 
-  it('refines a sharp horizontal step without leaving an untouched rim inside the edge', () => {
+  it('keeps a sharp horizontal step pixel-exact without leaving an untouched rim inside the edge', () => {
     const photo = makePhoto(160, 160, (_, y) => (y < 80 ? [50, 75, 110] : [232, 228, 222]));
-    const { stats } = computeEdgeKeepMask(photo, { x: 80, y: 40 });
-    const coarseVals = new Float32Array(160 * 160);
-    for (let y = 0; y < 160; y += 1) {
-      const v = y < 76 ? 1 : y > 84 ? 0 : (84 - y) / 8;
-      coarseVals.fill(v, y * 160, (y + 1) * 160);
-    }
-    const refined = refineEdgeKeepTile({ photo, coarseVals, seedStats: stats, bandPx: 10, fallbackSeeds: [{ x: 80, y: 40 }] });
-    expect(refined).not.toBeNull();
-    expect(refined![79 * 160 + 80]).toBeGreaterThan(0.95);
-    expect(refined![78 * 160 + 80]).toBeGreaterThan(0.95);
-    expect(refined![81 * 160 + 80]).toBe(0);
+    const { alpha } = computeEdgeKeepMask(photo, { x: 80, y: 40 });
+    expect(alpha[79 * 160 + 80]).toBeGreaterThan(0.95);
+    expect(alpha[78 * 160 + 80]).toBeGreaterThan(0.95);
+    expect(alpha[81 * 160 + 80]).toBe(0);
   });
 
   it('does not leak across a defocused 4 px boundary on a textured object', () => {
@@ -288,29 +280,10 @@ describe('steadyEdgeKeep', () => {
         Math.round(coral[2] * (1 - t) + mint[2] * t),
       ];
     });
-    const { stats } = computeEdgeKeepMask(photo, { x: 45, y: 80 });
-    const coarseVals = new Float32Array(160 * 160);
-    for (let y = 0; y < 160; y += 1) {
-      for (let x = 0; x < 160; x += 1) {
-        coarseVals[y * 160 + x] = x < 76 ? 1 : x > 84 ? 0 : (84 - x) / 8;
-      }
-    }
-    const refined = refineEdgeKeepTile({ photo, coarseVals, seedStats: stats, bandPx: 14, fallbackSeeds: [{ x: 45, y: 80 }] });
-    expect(refined).not.toBeNull();
-    expect(refined![80 * 160 + 70]).toBeGreaterThan(0.9);
-    expect(refined![80 * 160 + 84]).toBe(0);
-    expect(refined![80 * 160 + 92]).toBe(0);
-  });
-
-  it('stops a stage-1 leap across a bright intervening rim during full-size verification', () => {
-    const photo = makePhoto(160, 160, (x) => (x < 60 ? [225, 222, 215] : x < 70 ? [30, 28, 26] : [180, 155, 120]));
-    const drawn: HandPoint[] = Array.from({ length: 16 }, (_, i) => ({ x: 58, y: 30 + i * 6 }));
-    const jumped: HandPoint[] = drawn.map((p) => ({ x: 70, y: p.y }));
-    const verified = verifyStage1AtFullSize(photo, drawn, jumped, false);
-    // Must stay near the plate rim (~60), never stay at the far shadow edge (70).
-    for (const p of verified) {
-      expect(p.x).toBeLessThan(63);
-    }
+    const { alpha } = computeEdgeKeepMask(photo, { x: 45, y: 80 });
+    expect(alpha[80 * 160 + 70]).toBeGreaterThan(0.9);
+    expect(alpha[80 * 160 + 84]).toBe(0);
+    expect(alpha[80 * 160 + 92]).toBe(0);
   });
 });
 

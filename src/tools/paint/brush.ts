@@ -592,31 +592,19 @@ export function strokeCoverageSource(stroke: BrushStroke): Float32Array | Stroke
     if (!backing.flat && backing.tiles) {
       let scratch: Float32Array | null = null;
       const reader: TiledStrokeCoverageReader = {
-        width: backing.width,
-        height: backing.height,
-        coverageAt: maskedAt,
-        forEachAllocatedTile: (rect, visit) => {
-          backingForEachAllocatedTile(backing, rect, (x0, y0, x1, y1, tile, stride, tileX, tileY) => {
-            const buf = (scratch ??= new Float32Array(SPARSE_COVERAGE_TILE_SIZE * SPARSE_COVERAGE_TILE_SIZE));
-            let any = false;
-            for (let y = y0; y < y1; y += 1) {
-              const row = (y - tileY) * stride;
-              for (let x = x0; x < x1; x += 1) {
-                const idx = row + (x - tileX);
-                const raw = tile[idx] ?? 0;
-                if (raw <= 0) {
-                  buf[idx] = 0;
-                  continue;
-                }
-                const m = mask(x, y);
-                const v = m <= 0 ? 0 : m >= 1 ? raw : raw * m;
-                buf[idx] = v;
-                if (v > 0) any = true;
-              }
+        width: backing.width, height: backing.height, coverageAt: maskedAt,
+        forEachAllocatedTile: (rect, visit) => backingForEachAllocatedTile(backing, rect, (x0, y0, x1, y1, tile, stride, tileX, tileY) => {
+          const buf = (scratch ??= new Float32Array(SPARSE_COVERAGE_TILE_SIZE * SPARSE_COVERAGE_TILE_SIZE));
+          let any = false;
+          for (let y = y0; y < y1; y += 1) {
+            const row = (y - tileY) * stride;
+            for (let x = x0; x < x1; x += 1) {
+              const idx = row + (x - tileX), raw = tile[idx] ?? 0, v = raw > 0 ? raw * Math.min(1, Math.max(0, mask(x, y))) : 0;
+              buf[idx] = v; if (v > 0) any = true;
             }
-            if (any) visit(x0, y0, x1, y1, buf, stride, tileX, tileY);
-          });
-        },
+          }
+          if (any) visit(x0, y0, x1, y1, buf, stride, tileX, tileY);
+        }),
         rectHasCoverage: (rx, ry, rw, rh) => backingRectHasCoverage(backing, rx, ry, rw, rh),
         rectCoverageBounds: (rx, ry, rw, rh) => backingRectCoverageBounds(backing, rx, ry, rw, rh),
       };

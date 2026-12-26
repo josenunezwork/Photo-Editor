@@ -1,582 +1,157 @@
-/**
- * Coordinates Steady hand sessions for `useCanvasInteraction`:
- * - Lasso edge snap scheduling + AbortSignal cancellation (lazy-loaded on first use)
- * - Brush/Eraser/mask hold-still (500 ms) smooth shape lock + live turn/stretch before release
- * - Dodge/Burn/Sponge/Tint/mask "Keep to the edge" mask lifecycle + symmetry + full-size refinement
- *
- * Start-up safe: imports only `steadyLoad`, `steadyOptions`, `steadyOverlay`, and types.
- */
+/** Coordinates Steady hand sessions for `useCanvasInteraction` (start-up safe; lazy-loads `steadyRuntime`). */
 import type { Compositor } from '@/engine/Compositor';
+import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import type { PointShape, Selection, SelectionCombineMode } from '@/model/Selection';
 import type { BrushOptions, BrushSample } from '@/tools/paint/brush';
 import type { QuickMaskStrokeSession } from '@/tools/paint/quickMaskStroke';
-import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { mirrorBrushOptions, mirrorSourceSamples } from '@/tools/paint/symmetry';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
-import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
 import type { StrokeSession } from '@/ui/canvas/hooks/interactionTypes';
-import {
-  beginBrushStroke,
-  combinedPendingStrokeDirtyRect,
-  combinedStrokeDirtyRect,
-  extendBrushStroke,
-  forkBrushStroke,
-  strokeDirtyRect,
-  strokePendingDirtyRect,
-} from '@/ui/canvas/lazyCanvasEditing';
+import { beginBrushStroke, combinedPendingStrokeDirtyRect, combinedStrokeDirtyRect, extendBrushStroke, forkBrushStroke, strokeDirtyRect, strokePendingDirtyRect } from '@/ui/canvas/lazyCanvasEditing';
+import type { DrawableTarget } from '@/ui/canvas/pixelOps/coverage';
+import type { SteadyEdgeKeepSession } from './steadyEdgeKeep';
 import { loadSteadyRuntime, steadyRuntimeIfLoaded, type SteadyRuntime } from './steadyLoad';
 import { isSteadyEnabled, steadyEdgeKeepActive, steadyHoldShapeActive } from './steadyOptions';
 import { clearSteadyLassoMorph, clearSteadyShapeGuide, setSteadyShapeGuide } from './steadyOverlay';
-import type { SteadyEdgeKeepSession } from './steadyEdgeKeep';
 import type { SteadyFittedShape, SteadyRawPoint } from './steadyShape';
 
-const HOLD_MS = 500;
-const HOLD_SLOP_PX = 5;
-
 export interface SteadyLassoScheduleParams {
-  readonly compositor: Compositor;
-  readonly documentBeforeCommit: EditorDocument;
-  readonly documentAfterDrawn: EditorDocument;
-  readonly drawnPoints: readonly PointShape[];
-  readonly zoom: number;
-  readonly featherRadius: number;
-  readonly combineMode: SelectionCombineMode;
+  readonly compositor: Compositor; readonly documentBeforeCommit: EditorDocument; readonly documentAfterDrawn: EditorDocument;
+  readonly drawnPoints: readonly PointShape[]; readonly zoom: number; readonly featherRadius: number; readonly combineMode: SelectionCombineMode;
   readonly applySelection: (selection: Selection, mode: SelectionCombineMode, label: string) => void;
   readonly beginBusyOverlay?: (onCancel: () => void, label: string) => () => void;
 }
-
-/** Preloads Steady runtime when a photo is open and the active tool has Steady enabled. */
-export function preloadSteadyIfNeeded(hasDocument: boolean, tool: ToolId, options: ToolOptionsState): void {
-  if (hasDocument && isSteadyEnabled(tool, options)) {
-    void loadSteadyRuntime();
-  }
+export function preloadSteadyIfNeeded(hasDocument: boolean, tool: ToolId, options: ToolOptionsState): void { if (hasDocument && isSteadyEnabled(tool, options)) void loadSteadyRuntime(); }
+interface PaintCb {
+  readonly getSession: () => StrokeSession | null; readonly getTarget: () => DrawableTarget | null; readonly getDocument: () => EditorDocument | null;
+  readonly getZoom: () => number; readonly getPaintOptions: (defer: boolean) => BrushOptions;
+  readonly restoreBackup: (target: DrawableTarget, backupId: string) => void; readonly flushStroke: (target: DrawableTarget, session: StrokeSession, clear: boolean) => void;
 }
-
-interface PaintShapeCallbacks {
-  readonly getSession: () => StrokeSession | null;
-  readonly getTarget: () => DrawableTarget | null;
-  readonly getDocument: () => EditorDocument | null;
-  readonly getZoom: () => number;
-  readonly getPaintOptions: (deferCpuRaster: boolean) => BrushOptions;
-  readonly restoreBackup: (target: DrawableTarget, backupId: string) => void;
-  readonly flushStroke: (target: DrawableTarget, session: StrokeSession, clearFlushCache: boolean) => void;
+interface QmCb {
+  readonly getSession: () => QuickMaskStrokeSession | null; readonly setSession: (next: QuickMaskStrokeSession) => void;
+  readonly getDocument: () => EditorDocument | null; readonly getZoom: () => number; readonly getPaintOptions: (kind: QuickMaskStrokeSession['kind']) => BrushOptions;
 }
-
-interface QuickMaskShapeCallbacks {
-  readonly getSession: () => QuickMaskStrokeSession | null;
-  readonly setSession: (next: QuickMaskStrokeSession) => void;
-  readonly getDocument: () => EditorDocument | null;
-  readonly getZoom: () => number;
-  readonly getPaintOptions: (kind: QuickMaskStrokeSession['kind']) => BrushOptions;
+interface ActiveStroke {
+  readonly kind: 'paint' | 'qm'; readonly pointerId: number; edgeKeep: SteadyEdgeKeepSession | null;
+  holdTimer: ReturnType<typeof setTimeout> | null; holdAnchor: LocalPoint | null; rawPoints: SteadyRawPoint[]; lockedShape: SteadyFittedShape | null;
+  readonly getZoom: () => number; readonly applyShape: (rt: SteadyRuntime, shape: SteadyFittedShape, handle: LocalPoint, shiftKey: boolean) => void;
+  readonly finishHooks?: Pick<PaintCb, 'restoreBackup' | 'flushStroke'>;
 }
 
 export class SteadyStrokeHost {
   private lassoAbort: AbortController | null = null;
+  private active: ActiveStroke | null = null;
 
-  private paintEdgeKeep: SteadyEdgeKeepSession | null = null;
-  private paintPointerId: number | null = null;
-  private paintHoldTimer: ReturnType<typeof setTimeout> | null = null;
-  private paintHoldAnchor: LocalPoint | null = null;
-  private paintRawPoints: SteadyRawPoint[] = [];
-  private paintLockedShape: SteadyFittedShape | null = null;
-  private paintCallbacks: PaintShapeCallbacks | null = null;
-
-  private qmEdgeKeep: SteadyEdgeKeepSession | null = null;
-  private qmPointerId: number | null = null;
-  private qmHoldTimer: ReturnType<typeof setTimeout> | null = null;
-  private qmHoldAnchor: LocalPoint | null = null;
-  private qmRawPoints: SteadyRawPoint[] = [];
-  private qmLockedShape: SteadyFittedShape | null = null;
-  private qmCallbacks: QuickMaskShapeCallbacks | null = null;
-
-  private clearPaintTimer(): void {
-    if (this.paintHoldTimer !== null) {
-      clearTimeout(this.paintHoldTimer);
-      this.paintHoldTimer = null;
-    }
-  }
-
-  private clearQmTimer(): void {
-    if (this.qmHoldTimer !== null) {
-      clearTimeout(this.qmHoldTimer);
-      this.qmHoldTimer = null;
-    }
-  }
-
-  /** Schedules lazy-loaded Steady Lasso snapping right after the drawn outline commits as Undo step 1. */
   scheduleLassoSnap(params: SteadyLassoScheduleParams): void {
     this.cancelLassoSnap();
-    const controller = new AbortController();
-    this.lassoAbort = controller;
-    const cancel = () => {
-      if (this.lassoAbort === controller) this.lassoAbort = null;
-      controller.abort();
-      clearSteadyLassoMorph();
+    const c = new AbortController(); this.lassoAbort = c;
+    const cancel = () => { if (this.lassoAbort === c) this.lassoAbort = null; c.abort(); clearSteadyLassoMorph(); };
+    void loadSteadyRuntime().then((rt) => (c.signal.aborted ? false : rt.runSteadyLassoSnap({ ...params, signal: c.signal, cancel }))).catch(() => undefined).finally(() => { if (this.lassoAbort === c) this.lassoAbort = null; });
+  }
+  cancelLassoSnap(): boolean { const a = this.lassoAbort; if (!a) return false; this.lassoAbort = null; a.abort(); clearSteadyLassoMorph(); return true; }
+  private clearActive(kind?: 'paint' | 'qm'): void {
+    if (!this.active || (kind && this.active.kind !== kind)) return;
+    if (this.active.holdTimer !== null) clearTimeout(this.active.holdTimer);
+    this.active.edgeKeep?.dispose(); this.active = null; clearSteadyShapeGuide();
+  }
+  disposePaint(): void { this.clearActive('paint'); }
+  disposeQuickMask(): void { this.clearActive('qm'); }
+  disposeAll(): void { this.cancelLassoSnap(); this.clearActive(); }
+  isPaintShapeLocked(id: number): boolean { return this.active?.kind === 'paint' && this.active.pointerId === id && this.active.lockedShape !== null; }
+  isQuickMaskShapeLocked(id: number): boolean { return this.active?.kind === 'qm' && this.active.pointerId === id && this.active.lockedShape !== null; }
+
+  private startActive(state: ActiveStroke, hold: boolean, initial: BrushSample, client: LocalPoint, attach: ((rt: SteadyRuntime) => void) | null): void {
+    this.cancelLassoSnap(); this.clearActive(); this.active = state;
+    if (attach) { const rt = steadyRuntimeIfLoaded(); if (rt) attach(rt); else void loadSteadyRuntime().then(attach).catch(() => undefined); }
+    if (hold) { void loadSteadyRuntime(); state.rawPoints = [{ x: initial.x, y: initial.y, pressure: initial.pressure }]; state.holdAnchor = { x: client.x, y: client.y }; this.armHold(state); }
+  }
+  private armHold(state: ActiveStroke): void {
+    if (state.holdTimer !== null) clearTimeout(state.holdTimer);
+    state.holdTimer = setTimeout(() => {
+      state.holdTimer = null;
+      const run = (rt: SteadyRuntime) => { if (this.active !== state || state.lockedShape) return; const fitted = rt.fitSteadyShape(state.rawPoints, state.getZoom()); if (fitted) { state.lockedShape = fitted; state.applyShape(rt, fitted, fitted.handle, false); } };
+      const rt = steadyRuntimeIfLoaded(); if (rt) run(rt); else void loadSteadyRuntime().then(run).catch(() => undefined);
+    }, 500);
+  }
+  private moveActive(kind: 'paint' | 'qm', id: number, client: LocalPoint, draw: LocalPoint, pressure: number, shiftKey: boolean): boolean {
+    const s = this.active; if (!s || s.kind !== kind || s.pointerId !== id) return false;
+    if (s.lockedShape) { const rt = steadyRuntimeIfLoaded(); if (rt) s.applyShape(rt, s.lockedShape, draw, shiftKey); return true; }
+    if (s.holdAnchor) { s.rawPoints.push({ x: draw.x, y: draw.y, pressure }); if (Math.hypot(client.x - s.holdAnchor.x, client.y - s.holdAnchor.y) > 5) { s.holdAnchor = { x: client.x, y: client.y }; this.armHold(s); } }
+    return false;
+  }
+
+  beginPaintStroke(p: { readonly tool: ToolId; readonly options: ToolOptionsState; readonly compositor: Compositor | null; readonly document: EditorDocument | null; readonly target: DrawableTarget; readonly session: StrokeSession; readonly startDocPoint: LocalPoint; readonly clientPoint: LocalPoint; readonly initialSample: BrushSample; readonly zoom: number; readonly callbacks: PaintCb }): void {
+    if (p.session.straightSegment || !isSteadyEnabled(p.tool, p.options)) { this.cancelLassoSnap(); this.clearActive('paint'); return; }
+    const state: ActiveStroke = {
+      kind: 'paint', pointerId: p.session.pointerId, edgeKeep: null, holdTimer: null, holdAnchor: null, rawPoints: [], lockedShape: null, getZoom: p.callbacks.getZoom, finishHooks: p.callbacks,
+      applyShape: (rt, shape, handle, shiftKey) => {
+        const live = p.callbacks.getSession(), tgt = p.callbacks.getTarget(), doc = p.callbacks.getDocument(); if (!live || !tgt || !doc) return;
+        const ev = rt.evaluateSteadyShape(shape, handle, shiftKey), first = ev.samples[0]; if (!first) return;
+        p.callbacks.restoreBackup(tgt, live.backupId);
+        const opts = p.callbacks.getPaintOptions(Boolean(live.gpuStrokeKey) && !state.edgeKeep), sel = doc.selection ?? null;
+        const next = beginBrushStroke(tgt.width, tgt.height, tgt.offset, first, opts, sel, tgt.layer);
+        const mOpts = mirrorBrushOptions(opts, live.symmetryMode, live.radialSymmetry, true), moveOpts = mirrorBrushOptions(opts, live.symmetryMode, live.radialSymmetry);
+        const mirrors = mirrorSourceSamples(tgt.layer, doc.width, doc.height, first, live.symmetryMode, live.radialSymmetry).map((ms, i) => forkBrushStroke(next, ms, mOpts[i] ?? opts, sel));
+        for (let i = 1, last = ev.samples.length - 1; i <= last; i += 1) {
+          const sample = ev.samples[i]!, stampEnd = !ev.closed && i === last;
+          extendBrushStroke(next, sample, opts, sel, stampEnd);
+          const ms = mirrorSourceSamples(tgt.layer, doc.width, doc.height, sample, live.symmetryMode, live.radialSymmetry);
+          mirrors.forEach((m, idx) => { if (ms[idx]) extendBrushStroke(m, ms[idx]!, moveOpts[idx] ?? opts, sel, stampEnd); });
+        }
+        if (state.edgeKeep) { rt.setStrokeCoverageMask(next, state.edgeKeep.alphaAt); state.edgeKeep.ensureCovered(combinedStrokeDirtyRect([next, ...mirrors])); }
+        live.stroke = next; live.mirrorStrokes = mirrors; live.lastRaw = ev.samples.at(-1) ?? first; live.pendingFrameFlush = false; p.callbacks.flushStroke(tgt, live, true);
+        setSteadyShapeGuide({ documentId: doc.id, kind: shape.kind, points: ev.samples.map((s) => sourceToDocumentPoint(tgt.layer, s)), anchor: sourceToDocumentPoint(tgt.layer, shape.anchor), handle: sourceToDocumentPoint(tgt.layer, ev.handle), closed: ev.closed });
+      },
     };
-    void loadSteadyRuntime()
-      .then((runtime) => (controller.signal.aborted ? false : runtime.runSteadyLassoSnap({
-        ...params,
-        signal: controller.signal,
-        cancel,
-      })))
-      .catch(() => undefined)
-      .finally(() => {
-        if (this.lassoAbort === controller) this.lassoAbort = null;
-      });
+    const attach = steadyEdgeKeepActive(p.tool, p.options, p.target.kind === 'mask', false) && p.compositor && p.document ? (rt: SteadyRuntime) => {
+      if (this.active !== state || p.callbacks.getSession() !== p.session) return;
+      const ek = rt.createSteadyEdgeKeepSession({ compositor: p.compositor!, document: p.document!, target: p.target, startDocPoints: [p.startDocPoint, ...p.session.mirrorStrokes.map((m) => sourceToDocumentPoint(p.target.layer, m.last))], brushSize: p.options.brushSize, zoom: p.zoom });
+      if (!ek) return;
+      state.edgeKeep = ek; rt.setStrokeCoverageMask(p.session.stroke, ek.alphaAt); ek.ensureCovered(combinedStrokeDirtyRect([p.session.stroke, ...p.session.mirrorStrokes]));
+      const curTgt = p.callbacks.getTarget(), curSess = p.callbacks.getSession(); if (curTgt && curSess === p.session) p.callbacks.flushStroke(curTgt, curSess, true);
+    } : null;
+    this.startActive(state, steadyHoldShapeActive(p.tool, p.options), p.initialSample, p.clientPoint, attach);
   }
-
-  /** Cancels any in-flight Steady Lasso snap; returns true when one was actually running. */
-  cancelLassoSnap(): boolean {
-    const active = this.lassoAbort;
-    if (!active) return false;
-    this.lassoAbort = null;
-    active.abort();
-    clearSteadyLassoMorph();
-    return true;
-  }
-
-  disposePaint(): void {
-    this.clearPaintTimer();
-    this.paintEdgeKeep?.dispose();
-    this.paintEdgeKeep = null;
-    this.paintPointerId = null;
-    this.paintHoldAnchor = null;
-    this.paintRawPoints = [];
-    this.paintLockedShape = null;
-    this.paintCallbacks = null;
-    clearSteadyShapeGuide();
-  }
-
-  disposeQuickMask(): void {
-    this.clearQmTimer();
-    this.qmEdgeKeep?.dispose();
-    this.qmEdgeKeep = null;
-    this.qmPointerId = null;
-    this.qmHoldAnchor = null;
-    this.qmRawPoints = [];
-    this.qmLockedShape = null;
-    this.qmCallbacks = null;
-    clearSteadyShapeGuide();
-  }
-
-  disposeAll(): void {
-    this.cancelLassoSnap();
-    this.disposePaint();
-    this.disposeQuickMask();
-  }
-
-  isPaintShapeLocked(pointerId: number): boolean {
-    return this.paintPointerId === pointerId && this.paintLockedShape !== null;
-  }
-
-  isQuickMaskShapeLocked(pointerId: number): boolean {
-    return this.qmPointerId === pointerId && this.qmLockedShape !== null;
-  }
-
-  // ── Layer / Layer-Mask Paint Strokes ───────────────────────────────────────
-
-  beginPaintStroke(params: {
-    readonly tool: ToolId;
-    readonly options: ToolOptionsState;
-    readonly compositor: Compositor | null;
-    readonly document: EditorDocument | null;
-    readonly target: DrawableTarget;
-    readonly session: StrokeSession;
-    readonly startDocPoint: LocalPoint;
-    readonly clientPoint: LocalPoint;
-    readonly initialSample: BrushSample;
-    readonly zoom: number;
-    readonly callbacks: PaintShapeCallbacks;
-  }): void {
-    this.cancelLassoSnap();
-    this.disposePaint();
-    const { tool, options, compositor, document, target, session, startDocPoint, clientPoint, initialSample, zoom, callbacks } = params;
-    if (session.straightSegment || !isSteadyEnabled(tool, options)) return;
-
-    this.paintPointerId = session.pointerId;
-    this.paintCallbacks = callbacks;
-
-    if (steadyEdgeKeepActive(tool, options, target.kind === 'mask', false) && compositor && document) {
-      // Seed each symmetry mirror independently so mirrored strokes on separate objects keep their own edges.
-      const startDocPoints: LocalPoint[] = [
-        startDocPoint,
-        ...session.mirrorStrokes.map((ms) => sourceToDocumentPoint(target.layer, ms.last)),
-      ];
-      const attachEdgeKeep = (runtime: SteadyRuntime) => {
-        if (this.paintPointerId !== session.pointerId || callbacks.getSession() !== session) return;
-        const edgeKeep = runtime.createSteadyEdgeKeepSession({
-          compositor,
-          document,
-          target,
-          startDocPoints,
-          brushSize: options.brushSize,
-          zoom,
-        });
-        if (!edgeKeep) return;
-        this.paintEdgeKeep = edgeKeep;
-        runtime.setStrokeCoverageMask(session.stroke, edgeKeep.alphaAt);
-        edgeKeep.ensureCovered(combinedStrokeDirtyRect([session.stroke, ...session.mirrorStrokes]));
-      };
-      const syncRuntime = steadyRuntimeIfLoaded();
-      if (syncRuntime) {
-        attachEdgeKeep(syncRuntime);
-      } else {
-        void loadSteadyRuntime().then((runtime) => {
-          attachEdgeKeep(runtime);
-          const currentTarget = callbacks.getTarget();
-          const currentSession = callbacks.getSession();
-          if (this.paintEdgeKeep && currentTarget && currentSession === session) {
-            callbacks.flushStroke(currentTarget, currentSession, true);
-          }
-        }).catch(() => undefined);
-      }
-    }
-
-    if (steadyHoldShapeActive(tool, options)) {
-      void loadSteadyRuntime();
-      this.paintRawPoints = [{ x: initialSample.x, y: initialSample.y, pressure: initialSample.pressure }];
-      this.paintHoldAnchor = { x: clientPoint.x, y: clientPoint.y };
-      this.armPaintHoldTimer(session.pointerId);
-    }
-  }
-
-  /**
-   * Returns `true` when the stroke is in hold-still shape turn/stretch mode (caller skips normal freehand append).
-   * Returns `false` for normal freehand continuation after updating hold tracking & edge-keep coverage.
-   */
-  movePaintStroke(params: {
-    readonly pointerId: number;
-    readonly clientPoint: LocalPoint;
-    readonly docPoint: LocalPoint;
-    readonly layerPoint: LocalPoint;
-    readonly pressure: number;
-    readonly shiftKey: boolean;
-  }): boolean {
-    if (this.paintPointerId !== params.pointerId) return false;
-
-    if (this.paintLockedShape) {
-      const runtime = steadyRuntimeIfLoaded();
-      if (runtime) {
-        this.applyPaintShape(runtime, this.paintLockedShape, params.layerPoint, params.shiftKey);
-      }
-      return true;
-    }
-
-    if (this.paintHoldAnchor) {
-      this.paintRawPoints.push({ x: params.layerPoint.x, y: params.layerPoint.y, pressure: params.pressure });
-      const movedScreen = Math.hypot(params.clientPoint.x - this.paintHoldAnchor.x, params.clientPoint.y - this.paintHoldAnchor.y);
-      if (movedScreen > HOLD_SLOP_PX) {
-        this.paintHoldAnchor = { x: params.clientPoint.x, y: params.clientPoint.y };
-        this.armPaintHoldTimer(params.pointerId);
-      }
-    }
-    return false;
-  }
-
-  ensurePaintEdgeKeepCovered(session: StrokeSession, fullStroke = false): void {
-    if (!this.paintEdgeKeep || this.paintPointerId !== session.pointerId) return;
-    const strokes = [session.stroke, ...session.mirrorStrokes];
-    this.paintEdgeKeep.ensureCovered(fullStroke ? combinedStrokeDirtyRect(strokes) : combinedPendingStrokeDirtyRect(strokes));
-  }
-
-  /**
-   * Refines full-size boundary pixels before History captures tiles, restoring the pre-stroke backup first
-   * so direct raster layers read untouched photo edges, then re-flushing the stroke.
-   */
+  movePaintStroke(p: { readonly pointerId: number; readonly clientPoint: LocalPoint; readonly docPoint: LocalPoint; readonly layerPoint: LocalPoint; readonly pressure: number; readonly shiftKey: boolean }): boolean { return this.moveActive('paint', p.pointerId, p.clientPoint, p.layerPoint, p.pressure, p.shiftKey); }
+  ensurePaintEdgeKeepCovered(session: StrokeSession, full = false): void { const s = this.active; if (s?.kind === 'paint' && s.pointerId === session.pointerId && s.edgeKeep) { const strokes = [session.stroke, ...session.mirrorStrokes]; s.edgeKeep.ensureCovered(full ? combinedStrokeDirtyRect(strokes) : combinedPendingStrokeDirtyRect(strokes)); } }
   preparePaintFinish(session: StrokeSession, target: DrawableTarget): void {
-    this.clearPaintTimer();
-    clearSteadyShapeGuide();
-    if (!this.paintEdgeKeep || this.paintPointerId !== session.pointerId || !this.paintCallbacks) return;
-    const dirtyRect = combinedStrokeDirtyRect([session.stroke, ...session.mirrorStrokes]);
-    if (!this.paintEdgeKeep.needsFullSizeRefine(dirtyRect)) return;
-    this.paintCallbacks.restoreBackup(target, session.backupId);
-    this.paintEdgeKeep.refineFullSize(dirtyRect);
-    this.paintCallbacks.flushStroke(target, session, true);
+    const s = this.active; if (!s || s.kind !== 'paint' || s.pointerId !== session.pointerId) return;
+    if (s.holdTimer !== null) { clearTimeout(s.holdTimer); s.holdTimer = null; } clearSteadyShapeGuide();
+    const dirty = combinedStrokeDirtyRect([session.stroke, ...session.mirrorStrokes]);
+    if (!s.edgeKeep?.needsFullSizeRefine(dirty)) return;
+    s.finishHooks?.restoreBackup(target, session.backupId); s.edgeKeep.refineFullSize(dirty); s.finishHooks?.flushStroke(target, session, true);
   }
-
-  private armPaintHoldTimer(pointerId: number): void {
-    this.clearPaintTimer();
-    this.paintHoldTimer = setTimeout(() => {
-      this.paintHoldTimer = null;
-      if (this.paintPointerId !== pointerId || this.paintLockedShape) return;
-      const run = (runtime: SteadyRuntime) => {
-        if (this.paintPointerId !== pointerId || this.paintLockedShape) return;
-        const cb = this.paintCallbacks;
-        const session = cb?.getSession();
-        const target = cb?.getTarget();
-        if (!cb || !session || !target || session.pointerId !== pointerId) return;
-        const fitted = runtime.fitSteadyShape(this.paintRawPoints, cb.getZoom());
-        if (!fitted) return;
-        this.paintLockedShape = fitted;
-        this.applyPaintShape(runtime, fitted, fitted.handle, false);
-      };
-      const syncRuntime = steadyRuntimeIfLoaded();
-      if (syncRuntime) run(syncRuntime);
-      else void loadSteadyRuntime().then(run).catch(() => undefined);
-    }, HOLD_MS);
+  beginQuickMaskStroke(p: { readonly tool: ToolId; readonly options: ToolOptionsState; readonly compositor: Compositor | null; readonly document: EditorDocument; readonly session: QuickMaskStrokeSession; readonly startDocPoint: LocalPoint; readonly clientPoint: LocalPoint; readonly initialSample: BrushSample; readonly zoom: number; readonly callbacks: QmCb }): void {
+    if (!isSteadyEnabled(p.tool, p.options)) { this.cancelLassoSnap(); this.clearActive('qm'); return; }
+    const state: ActiveStroke = {
+      kind: 'qm', pointerId: p.session.pointerId, edgeKeep: null, holdTimer: null, holdAnchor: null, rawPoints: [], lockedShape: null, getZoom: p.callbacks.getZoom,
+      applyShape: (rt, shape, handle, shiftKey) => {
+        const live = p.callbacks.getSession(), doc = p.callbacks.getDocument(); if (!live || !doc) return;
+        const ev = rt.evaluateSteadyShape(shape, handle, shiftKey), first = ev.samples[0]; if (!first) return;
+        const opts = p.callbacks.getPaintOptions(live.kind), next = beginBrushStroke(doc.width, doc.height, { x: 0, y: 0 }, first, opts, null, 0);
+        for (let i = 1, last = ev.samples.length - 1; i <= last; i += 1) extendBrushStroke(next, ev.samples[i]!, opts, null, !ev.closed && i === last);
+        if (state.edgeKeep) { rt.setStrokeCoverageMask(next, state.edgeKeep.alphaAt); state.edgeKeep.ensureCovered(strokeDirtyRect(next)); }
+        p.callbacks.setSession({ ...live, stroke: next, lastRaw: ev.samples.at(-1) ?? first, revision: live.revision + 1 });
+        setSteadyShapeGuide({ documentId: doc.id, kind: shape.kind, points: ev.samples, anchor: shape.anchor, handle: ev.handle, closed: ev.closed });
+      },
+    };
+    const attach = steadyEdgeKeepActive(p.tool, p.options, false, true) && p.compositor ? (rt: SteadyRuntime) => {
+      if (this.active !== state) return;
+      const live = p.callbacks.getSession(); if (!live || live.pointerId !== p.session.pointerId) return;
+      const ek = rt.createSteadyEdgeKeepSession({ compositor: p.compositor!, document: p.document, target: null, startDocPoints: [p.startDocPoint], brushSize: p.options.brushSize, zoom: p.zoom });
+      if (!ek) return;
+      state.edgeKeep = ek; rt.setStrokeCoverageMask(live.stroke, ek.alphaAt); ek.ensureCovered(strokeDirtyRect(live.stroke));
+      p.callbacks.setSession({ ...live, revision: live.revision + 1 });
+    } : null;
+    this.startActive(state, steadyHoldShapeActive(p.tool, p.options), p.initialSample, p.clientPoint, attach);
   }
-
-  private applyPaintShape(
-    runtime: SteadyRuntime,
-    shape: SteadyFittedShape,
-    handleLayer: LocalPoint,
-    shiftKey: boolean,
-  ): void {
-    const cb = this.paintCallbacks;
-    const session = cb?.getSession();
-    const target = cb?.getTarget();
-    const document = cb?.getDocument();
-    if (!cb || !session || !target || !document) return;
-
-    const evaluated = runtime.evaluateSteadyShape(shape, handleLayer, shiftKey);
-    const first = evaluated.samples[0];
-    if (!first) return;
-
-    cb.restoreBackup(target, session.backupId);
-    const deferCpu = Boolean(session.gpuStrokeKey) && !this.paintEdgeKeep;
-    const paintOptions = cb.getPaintOptions(deferCpu);
-    const selection = document.selection ?? null;
-
-    const nextStroke = beginBrushStroke(
-      target.width,
-      target.height,
-      target.offset,
-      first,
-      paintOptions,
-      selection,
-      target.layer,
-    );
-    const mirrorOpts = mirrorBrushOptions(paintOptions, session.symmetryMode, session.radialSymmetry, true);
-    const nextMirrors = mirrorSourceSamples(
-      target.layer,
-      document.width,
-      document.height,
-      first,
-      session.symmetryMode,
-      session.radialSymmetry,
-    ).map((sample, idx) => forkBrushStroke(nextStroke, sample, mirrorOpts[idx] ?? paintOptions, selection));
-
-    const moveMirrorOpts = mirrorBrushOptions(paintOptions, session.symmetryMode, session.radialSymmetry);
-    const lastIdx = evaluated.samples.length - 1;
-    for (let i = 1; i <= lastIdx; i += 1) {
-      const sample = evaluated.samples[i]!;
-      // Only stamp the terminal point on open shapes so brush spacing and Flow match a normal stroke.
-      const stampEnd = !evaluated.closed && i === lastIdx;
-      extendBrushStroke(nextStroke, sample, paintOptions, selection, stampEnd);
-      const mirrors = mirrorSourceSamples(
-        target.layer,
-        document.width,
-        document.height,
-        sample,
-        session.symmetryMode,
-        session.radialSymmetry,
-      );
-      for (let m = 0; m < nextMirrors.length; m += 1) {
-        const ms = nextMirrors[m];
-        const mSample = mirrors[m];
-        if (ms && mSample) extendBrushStroke(ms, mSample, moveMirrorOpts[m] ?? paintOptions, selection, stampEnd);
-      }
-    }
-
-    if (this.paintEdgeKeep) {
-      runtime.setStrokeCoverageMask(nextStroke, this.paintEdgeKeep.alphaAt);
-      this.paintEdgeKeep.ensureCovered(combinedStrokeDirtyRect([nextStroke, ...nextMirrors]));
-    }
-
-    session.stroke = nextStroke;
-    session.mirrorStrokes = nextMirrors;
-    session.lastRaw = evaluated.samples[lastIdx] ?? first;
-    session.pendingFrameFlush = false;
-
-    cb.flushStroke(target, session, true);
-
-    setSteadyShapeGuide({
-      documentId: document.id,
-      kind: shape.kind,
-      points: evaluated.samples.map((s) => sourceToDocumentPoint(target.layer, s)),
-      anchor: sourceToDocumentPoint(target.layer, shape.anchor),
-      handle: sourceToDocumentPoint(target.layer, evaluated.handle),
-      closed: evaluated.closed,
-    });
-  }
-
-  // ── Quick Mask Paint Strokes ───────────────────────────────────────────────
-
-  beginQuickMaskStroke(params: {
-    readonly tool: ToolId;
-    readonly options: ToolOptionsState;
-    readonly compositor: Compositor | null;
-    readonly document: EditorDocument;
-    readonly session: QuickMaskStrokeSession;
-    readonly startDocPoint: LocalPoint;
-    readonly clientPoint: LocalPoint;
-    readonly initialSample: BrushSample;
-    readonly zoom: number;
-    readonly callbacks: QuickMaskShapeCallbacks;
-  }): void {
-    this.cancelLassoSnap();
-    this.disposeQuickMask();
-    const { tool, options, compositor, document, session, startDocPoint, clientPoint, initialSample, zoom, callbacks } = params;
-    if (!isSteadyEnabled(tool, options)) return;
-
-    this.qmPointerId = session.pointerId;
-    this.qmCallbacks = callbacks;
-
-    if (steadyEdgeKeepActive(tool, options, false, true) && compositor) {
-      const attachEdgeKeep = (runtime: SteadyRuntime) => {
-        if (this.qmPointerId !== session.pointerId) return;
-        const live = callbacks.getSession();
-        if (!live || live.pointerId !== session.pointerId) return;
-        const edgeKeep = runtime.createSteadyEdgeKeepSession({
-          compositor,
-          document,
-          target: null,
-          startDocPoints: [startDocPoint],
-          brushSize: options.brushSize,
-          zoom,
-        });
-        if (!edgeKeep) return;
-        this.qmEdgeKeep = edgeKeep;
-        runtime.setStrokeCoverageMask(live.stroke, edgeKeep.alphaAt);
-        edgeKeep.ensureCovered(strokeDirtyRect(live.stroke));
-      };
-      const syncRuntime = steadyRuntimeIfLoaded();
-      if (syncRuntime) {
-        attachEdgeKeep(syncRuntime);
-      } else {
-        void loadSteadyRuntime().then((runtime) => {
-          attachEdgeKeep(runtime);
-          const live = callbacks.getSession();
-          if (this.qmEdgeKeep && live && live.pointerId === session.pointerId) {
-            callbacks.setSession({ ...live, revision: live.revision + 1 });
-          }
-        }).catch(() => undefined);
-      }
-    }
-
-    if (steadyHoldShapeActive(tool, options)) {
-      void loadSteadyRuntime();
-      this.qmRawPoints = [{ x: initialSample.x, y: initialSample.y, pressure: initialSample.pressure }];
-      this.qmHoldAnchor = { x: clientPoint.x, y: clientPoint.y };
-      this.armQmHoldTimer(session.pointerId);
-    }
-  }
-
-  moveQuickMaskStroke(params: {
-    readonly pointerId: number;
-    readonly clientPoint: LocalPoint;
-    readonly docPoint: LocalPoint;
-    readonly pressure: number;
-    readonly shiftKey: boolean;
-  }): boolean {
-    if (this.qmPointerId !== params.pointerId) return false;
-
-    if (this.qmLockedShape) {
-      const runtime = steadyRuntimeIfLoaded();
-      if (runtime) {
-        this.applyQuickMaskShape(runtime, this.qmLockedShape, params.docPoint, params.shiftKey);
-      }
-      return true;
-    }
-
-    if (this.qmHoldAnchor) {
-      this.qmRawPoints.push({ x: params.docPoint.x, y: params.docPoint.y, pressure: params.pressure });
-      const movedScreen = Math.hypot(params.clientPoint.x - this.qmHoldAnchor.x, params.clientPoint.y - this.qmHoldAnchor.y);
-      if (movedScreen > HOLD_SLOP_PX) {
-        this.qmHoldAnchor = { x: params.clientPoint.x, y: params.clientPoint.y };
-        this.armQmHoldTimer(params.pointerId);
-      }
-    }
-    return false;
-  }
-
-  ensureQuickMaskEdgeKeepCovered(session: QuickMaskStrokeSession, fullStroke = false): void {
-    if (!this.qmEdgeKeep || this.qmPointerId !== session.pointerId) return;
-    this.qmEdgeKeep.ensureCovered(fullStroke ? strokeDirtyRect(session.stroke) : strokePendingDirtyRect(session.stroke));
-  }
-
+  moveQuickMaskStroke(p: { readonly pointerId: number; readonly clientPoint: LocalPoint; readonly docPoint: LocalPoint; readonly pressure: number; readonly shiftKey: boolean }): boolean { return this.moveActive('qm', p.pointerId, p.clientPoint, p.docPoint, p.pressure, p.shiftKey); }
+  ensureQuickMaskEdgeKeepCovered(session: QuickMaskStrokeSession, full = false): void { const s = this.active; if (s?.kind === 'qm' && s.pointerId === session.pointerId && s.edgeKeep) s.edgeKeep.ensureCovered(full ? strokeDirtyRect(session.stroke) : strokePendingDirtyRect(session.stroke)); }
   prepareQuickMaskFinish(session: QuickMaskStrokeSession, cancelled: boolean): void {
-    this.clearQmTimer();
-    clearSteadyShapeGuide();
-    if (cancelled || !this.qmEdgeKeep || this.qmPointerId !== session.pointerId) return;
-    const dirtyRect = strokeDirtyRect(session.stroke);
-    if (this.qmEdgeKeep.needsFullSizeRefine(dirtyRect)) {
-      this.qmEdgeKeep.refineFullSize(dirtyRect);
-    }
-  }
-
-  private armQmHoldTimer(pointerId: number): void {
-    this.clearQmTimer();
-    this.qmHoldTimer = setTimeout(() => {
-      this.qmHoldTimer = null;
-      if (this.qmPointerId !== pointerId || this.qmLockedShape) return;
-      const run = (runtime: SteadyRuntime) => {
-        if (this.qmPointerId !== pointerId || this.qmLockedShape) return;
-        const cb = this.qmCallbacks;
-        const session = cb?.getSession();
-        if (!cb || !session || session.pointerId !== pointerId) return;
-        const fitted = runtime.fitSteadyShape(this.qmRawPoints, cb.getZoom());
-        if (!fitted) return;
-        this.qmLockedShape = fitted;
-        this.applyQuickMaskShape(runtime, fitted, fitted.handle, false);
-      };
-      const syncRuntime = steadyRuntimeIfLoaded();
-      if (syncRuntime) run(syncRuntime);
-      else void loadSteadyRuntime().then(run).catch(() => undefined);
-    }, HOLD_MS);
-  }
-
-  private applyQuickMaskShape(
-    runtime: SteadyRuntime,
-    shape: SteadyFittedShape,
-    handleDoc: LocalPoint,
-    shiftKey: boolean,
-  ): void {
-    const cb = this.qmCallbacks;
-    const session = cb?.getSession();
-    const document = cb?.getDocument();
-    if (!cb || !session || !document) return;
-
-    const evaluated = runtime.evaluateSteadyShape(shape, handleDoc, shiftKey);
-    const first = evaluated.samples[0];
-    if (!first) return;
-
-    const paintOptions = cb.getPaintOptions(session.kind);
-    const nextStroke = beginBrushStroke(
-      document.width,
-      document.height,
-      { x: 0, y: 0 },
-      first,
-      paintOptions,
-      null,
-      0,
-    );
-    const lastIdx = evaluated.samples.length - 1;
-    for (let i = 1; i <= lastIdx; i += 1) {
-      extendBrushStroke(nextStroke, evaluated.samples[i]!, paintOptions, null, !evaluated.closed && i === lastIdx);
-    }
-    if (this.qmEdgeKeep) {
-      runtime.setStrokeCoverageMask(nextStroke, this.qmEdgeKeep.alphaAt);
-      this.qmEdgeKeep.ensureCovered(strokeDirtyRect(nextStroke));
-    }
-
-    // Fresh session object forces CanvasView's quickMaskTintRef cache to rebuild cleanly over baseSelection.
-    cb.setSession({
-      ...session,
-      stroke: nextStroke,
-      lastRaw: evaluated.samples[lastIdx] ?? first,
-      revision: session.revision + 1,
-    });
-
-    setSteadyShapeGuide({
-      documentId: document.id,
-      kind: shape.kind,
-      points: evaluated.samples,
-      anchor: shape.anchor,
-      handle: evaluated.handle,
-      closed: evaluated.closed,
-    });
+    const s = this.active; if (!s || s.kind !== 'qm' || s.pointerId !== session.pointerId) return;
+    if (s.holdTimer !== null) { clearTimeout(s.holdTimer); s.holdTimer = null; } clearSteadyShapeGuide();
+    if (!cancelled && s.edgeKeep) { const dirty = strokeDirtyRect(session.stroke); if (s.edgeKeep.needsFullSizeRefine(dirty)) s.edgeKeep.refineFullSize(dirty); }
   }
 }
