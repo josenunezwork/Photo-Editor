@@ -604,7 +604,8 @@ export function generalizeRecordedV1(steps: readonly RecordedStepV1[], contexts:
       case 'role-layer': return generalizeRoleLayer(step, context);
       case 'document': return generalizeDocument(step, context);
       case 'reframe':
-      case 'crop': return step;
+      case 'crop':
+      case 'canvas': return step;
     }
   });
 }

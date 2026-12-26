@@ -40,6 +40,7 @@ import type { RecordedHoldReasonKeyV1 } from './recordedAutomationCopy';
 import type {
   RecordedAutomationV1,
   RecordedBindingV1,
+  RecordedCanvasV1,
   RecordedCompiledV1,
   RecordedConstraintV1,
   RecordedCropV1,
@@ -80,11 +81,14 @@ export interface RecordedCompiledPlanV1 extends RecordedCompiledV1 {
    */
   readonly pinnedTextStepIds?: readonly string[];
   /**
-   * The crops, in order. The rest of the plan says nothing of them: a renderer binds each step on the frame it was
-   * recorded on (`recordedCroppedPhotoV1`). Absent: none.
+   * The crops and the canvas sizes set by hand, in order. The rest of the plan says nothing of them: a renderer binds each
+   * step on the frame it was recorded on (`recordedCroppedPhotoV1`). Absent: none.
    */
-  readonly crops?: readonly Readonly<{ stepId: string; crop: RecordedCropV1 }>[];
+  readonly crops?: readonly RecordedFrameStepV1[];
 }
+
+/** A step that leaves another frame of the same photo. */
+export type RecordedFrameStepV1 = Readonly<{ stepId: string; crop: RecordedCropV1 } | { stepId: string; canvas: RecordedCanvasV1 }>;
 
 /** Why a step is held on every photo, so the sheet can name the real cause. */
 export type RecordedUnrepeatableWhyV1 =
@@ -162,7 +166,7 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
   const boxLayers: RecordedBoxLayerV1[] = [];
   const layerSteps: { stepId: string; layerId: string }[] = [];
   const documentSteps: RecordedDocumentStepV1[] = [];
-  const crops: { stepId: string; crop: RecordedCropV1 }[] = [];
+  const crops: RecordedFrameStepV1[] = [];
   const unrepeatable: RecordedUnrepeatableV1[] = [];
   const hold = (stepId: string, why: RecordedUnrepeatableWhyV1, reason: RecordedHoldReasonKeyV1 = 'cannot-repeat') => {
     unrepeatable.push({ stepId, reason, why });
@@ -254,6 +258,9 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
         continue;
       case 'crop':
         crops.push({ stepId: step.id, crop: copy(step.literal) });
+        continue;
+      case 'canvas':
+        crops.push({ stepId: step.id, canvas: copy(step.literal) });
         continue;
     }
   }
