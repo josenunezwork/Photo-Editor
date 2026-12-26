@@ -81,7 +81,7 @@ export function MoveThing({ documentId }: { documentId: string }) {
     const { photo } = opened, pick = createThingPick(photo, () => undefined, signal);
     const answer = await lookWithFinder(
       (options) => pick.click({ x: (point.x * photo.width) / document.width, y: (point.y * photo.height) / document.height }, false, options),
-      () => { void press(point); },
+      () => { void press(point); }, signal,
     ).catch(() => ({ found: false }));
     if (!answer || signal.aborted) return;
     if (!answer.found) { setHint(COPY.nothing); return; }

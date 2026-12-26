@@ -127,7 +127,7 @@ export async function liftThing({ at, below, document, parentId, photo, renderer
   const zoom = beside?.zoom ?? 1, found = beside && boxOf(beside.width, beside.height, (i) => beside.mask[i]! > 0);
   const left = Math.min(cut.at.x, found ? Math.floor(found.x * zoom) : Infinity), top = Math.min(cut.at.y, found ? Math.floor(found.y * zoom) : Infinity);
   const right = Math.max(cut.at.x + cut.width, found ? Math.ceil((found.x + found.w) * zoom) : 0), foot = Math.max(cut.at.y + cut.height, found ? Math.ceil((found.y + found.h) * zoom) : 0);
-  const place = widened({ x: left, y: top, w: right - left, h: foot - top }, rim * 3, document), { h, w } = place;
+  const place = widened({ x: left, y: top, w: right - left, h: foot - top }, Math.max(rim * 3, beside?.faint ?? 0), document), { h, w } = place;
 
   const thing = new Uint8Array(w * h), dark = beside && new Uint8Array(w * h);
   for (let y = 0; y < cut.height; y += 1) for (let x = 0; x < cut.width; x += 1) {
@@ -135,7 +135,7 @@ export async function liftThing({ at, below, document, parentId, photo, renderer
   }
   if (beside && dark) for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
     const small = Math.min(beside.height - 1, Math.floor((y + place.y) / zoom)) * beside.width + Math.min(beside.width - 1, Math.floor((x + place.x) / zoom));
-    if (!thing[y * w + x]) dark[y * w + x] = beside.mask[small]!;
+    dark[y * w + x] = beside.mask[small]!;
   }
   const round = widened(place, selectionFillMargin('texture', w, h), document), here = { ...place, x: place.x - round.x, y: place.y - round.y };
   const pixels = await renderer.readCompositeRegionPixelsSrgbAsync(below, round, signal);
@@ -143,17 +143,17 @@ export async function liftThing({ at, below, document, parentId, photo, renderer
   if (!pixels) return false;
   /** The ground without the thing and without `shade`, clear where nothing was drawn. */
   const groundWithout = async (shade: Uint8Array | null) => {
-    const taken = dilate(shade ? thing.map((on, i) => Number(on > 0 || shade[i]! > 0)) : thing, w, h, rim * 2), hole = new Float32Array(round.w * round.h);
-    const soft = ensureFeatheredAreaMask(Float32Array.from(taken), w, h, { featherRadiusPx: rim });
+    const softly = (mask: Uint8Array, featherRadiusPx: number) => ensureFeatheredAreaMask(Float32Array.from(mask), w, h, { featherRadiusPx });
+    const soft = softly(dilate(thing, w, h, rim * 2), rim), hole = new Float32Array(round.w * round.h);
+    if (shade) softly(shade, beside?.faint ?? 0).forEach((share, i) => { soft[i] = Math.max(soft[i]!, share); });
     for (let y = 0; y < h; y += 1) hole.set(soft.subarray(y * w, (y + 1) * w), (y + here.y) * round.w + here.x);
     const drawn = await groundBehind(pixels, hole, here, signal);
     if (drawn) for (let i = 0; i < soft.length; i += 1) if (!soft[i]) drawn[i * 4 + 3] = 0;
     return drawn;
   };
-  let ground = await groundWithout(dark);
-  const shadow = ground && dark && shadowIn(dark, thing, partOf(pixels, here), ground, w, h, rim * 2);
-  // What is no shadow stays in the photo, and the ground is drawn up to it.
-  if (shadow && !shadow.all) ground = await groundWithout(shadow.mask);
+  // The ground is drawn twice: without all that is dark there, which tells what of it is shadow, and then without only that.
+  const bare = dark && await groundWithout(dark), shadow = bare && dark && beside && shadowIn(dark, thing, partOf(pixels, here), bare, w, h, rim * 2, beside.faint);
+  const ground = shadow?.all ? bare : await groundWithout(shadow && shadow.mask);
   if (!ground || signal.aborted || useEditorStore.getState().document !== document) return false;
 
   /** The handles of a layer lie close round what is seen of it. */

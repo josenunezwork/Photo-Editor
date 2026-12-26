@@ -92,6 +92,8 @@ More: [Take something away](painting.md#take-something-away), [Filters](filters.
 
 ## Combine group photos
 
+**Edit ▸ Move a Thing…** takes what you press off the photo with its shadow, fills the place behind it, and lets you drag it elsewhere.
+
 **Edit ▸ Combine Group Photos…** lines up two to five shots of the same scene, lets you click anyone to take their best shot, and opens a layered photo where every taken part has its own mask.
 
 ## Prepare a print
