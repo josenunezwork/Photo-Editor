@@ -5,6 +5,7 @@ import { carriesCameraData, LONG_EDGE_RANGE, type ConvertFormat, type ConvertSet
 import { ExportByteLimitField } from '@/ui/dialogs/ExportByteLimitField';
 import type { ExportByteLimitDraft } from '@/ui/dialogs/exportByteLimitModel';
 import { DraftNumberInput, Slider, Switch, ToggleGroup } from '@/ui/primitives';
+import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 import { CONVERT_PHOTOS_COPY as COPY } from './convertPhotosCopy';
@@ -19,6 +20,17 @@ function Row({ label, children }: { readonly label: string; readonly children: R
     <span aria-hidden="true" className="w-[4.5rem] shrink-0 text-[12px] leading-7 text-secondary">{label}</span>
     <div className="grid min-h-7 min-w-0 flex-1 gap-2">{children}</div>
   </div>;
+}
+
+function NumberField({ label, unit, min, max, value, onCommit }: {
+  readonly label: string; readonly unit: string; readonly min: number; readonly max: number; readonly value: number; readonly onCommit: (next: number) => void;
+}) {
+  const [notice, setNotice] = useState<string | null>(null);
+  return <>
+    <DraftNumberInput aria-label={label} label="" max={max} min={min} onClamp={(typed, kept) => setNotice(clampNoticeText(label, typed, kept, unit))}
+      onCommit={(next) => { setNotice(null); onCommit(next); }} unit={unit} value={value} />
+    <ClampNotice text={notice} />
+  </>;
 }
 
 export function ConvertSettingsRail({ settings, onChange, limit, onLimitChange, limitInvalid }: {
@@ -45,8 +57,8 @@ export function ConvertSettingsRail({ settings, onChange, limit, onLimitChange, 
     <Row label={COPY.size}>
       <ToggleGroup label={COPY.size} onValueChange={(value) => onChange({ size: value as ConvertSettings['size'] })} value={size}
         items={[{ value: 'original', label: COPY.original }, { value: 'long-edge', label: COPY.longEdge }, { value: 'percent', label: COPY.percent }]} />
-      {size === 'long-edge' ? <DraftNumberInput aria-label={COPY.longEdge} label="" max={LONG_EDGE_RANGE[1]} min={LONG_EDGE_RANGE[0]} onCommit={(longEdge) => onChange({ longEdge: Math.round(longEdge) })} unit="px" value={settings.longEdge} /> : null}
-      {size === 'percent' ? <DraftNumberInput aria-label={COPY.percent} label="" max={100} min={1} onCommit={(percent) => onChange({ percent })} unit="%" value={settings.percent} /> : null}
+      {size === 'long-edge' ? <NumberField key={size} label={COPY.longEdge} max={LONG_EDGE_RANGE[1]} min={LONG_EDGE_RANGE[0]} onCommit={(longEdge) => onChange({ longEdge: Math.round(longEdge) })} unit="px" value={settings.longEdge} /> : null}
+      {size === 'percent' ? <NumberField key={size} label={COPY.percent} max={100} min={1} onCommit={(percent) => onChange({ percent })} unit="%" value={settings.percent} /> : null}
     </Row>
     {format === 'png' ? null : <Row label={COPY.quality}>
       <div className="flex min-h-7 items-center gap-2">

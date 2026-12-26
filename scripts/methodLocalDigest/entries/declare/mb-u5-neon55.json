@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-neon55",
+  "files": [
+    "src/lib/image/isobmffColorProfile.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "The word export was put before readBoxHeader, so that Convert Photos can read the camera data of a HEIC file with it. Not a line of the function or of its callers changed."
+}

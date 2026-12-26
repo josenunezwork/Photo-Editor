@@ -148,6 +148,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/convertPhotos/ConvertPhotosDialog.tsx',
     'src/ui/dialogs/convertPhotos/ConvertSettingsRail.tsx',
     'src/ui/dialogs/convertPhotos/convertPhotosCopy.ts',
+    'src/ui/dialogs/convertPhotos/convertedFiles.ts',
+    'src/ui/dialogs/convertPhotos/readPhotos.ts',
     'src/ui/dialogs/convertPhotos/useBlobUrl.ts',
   ],
   // Adjust ▸ Looks ▸ Make a Look from Photos: its window, the reading of a Look, and the host of its worker.
