@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 
 import { APP_NAME, APP_TAGLINE } from '@/lib/brand';
-import { BRAND_DRAWING } from '@/lib/brandDrawing';
+import { brandDrawing } from '@/lib/brandDrawing';
+import { BRAND_MEDIUM } from '@/lib/brandDrawingDetailed';
 
 import { photoFolder } from './photos';
 
@@ -26,8 +27,8 @@ function node(script: string, args: readonly string[]): void {
 export async function makeIntro(out: string, target: string): Promise<void> {
   const kit = join(out, 'intro');
   await mkdir(kit, { recursive: true });
-  // The opening draws the logo on a grid of 24, and its own ids must not meet the logo's.
-  const mark = `<g transform='scale(.24)'>${BRAND_DRAWING.replace(/(\bid="|url\(#|href="#)/gu, '$1mark-')}</g>`;
+  // The opening draws the logo on a grid of 24.
+  const mark = `<g transform='scale(.24)'>${brandDrawing(BRAND_MEDIUM)}</g>`;
   await writeFile(join(kit, 'brand.json'), JSON.stringify({ name: APP_NAME, tagline: APP_TAGLINE, mark }));
   const small = join(kit, 'small');
   node('pictures.mjs', [out, photoFolder(), small]);

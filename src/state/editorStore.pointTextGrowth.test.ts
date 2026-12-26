@@ -98,6 +98,10 @@ describe('native point-text source growth', () => {
     useEditorStore.getState().redo();
     expect(useEditorStore.getState().document).toBe(after);
     expect(resources.get(layer.id)!.source.width).toBe(edited.sourceSize.w);
+    // Words in a box drawn by hand take no more than the box.
+    useEditorStore.getState().addTextLayer({ content: 'New text', boxWidth: 800, boxHeight: 300, position: { x: 100, y: 200 } });
+    const box = useEditorStore.getState().document!.layers.find((entry) => entry.text?.boxHeight)!.sourceSize;
+    expect(box.w * box.h).toBeLessThan(250_000);
   });
 
   it('grows compact captions for new lines and styled runs instead of clipping them to the placeholder', () => {
