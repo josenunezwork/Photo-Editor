@@ -203,6 +203,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Image', id: 'editor.image.pixel-sort', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Pixel Sort' },
   { group: 'Image', id: 'editor.image.posterize', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Posterize' },
   { group: 'Image', id: 'editor.image.quantize-colors', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Quantize Colors' },
+  { group: 'Image', id: 'editor.image.restore-old-photo', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Restore Old Photo' },
   { group: 'Image', id: 'editor.image.retinex-msrcr', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Retinex (MSRCR)' },
   { group: 'Image', id: 'editor.image.rotate-180', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Rotate 180°' },
   { group: 'Image', id: 'editor.image.rotate-90-ccw', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Rotate 90° CCW' },

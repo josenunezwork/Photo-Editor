@@ -1,5 +1,6 @@
 import type { OpCategory } from '@/engine/ops/registry';
 import { openAnotherSize, updateSizes } from '@/lib/shell/anotherSizeState';
+import { openRestoreOldPhoto } from '@/lib/shell/restoreOldPhotoState';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { requestShopReady } from '@/lib/shell/shopReadyState';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
@@ -107,6 +108,11 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
       {
         label: 'Repair & Detail',
         children: [
+          { label: 'Restore Old Photo…', commandId: 'editor.image.restore-old-photo', opensDialog: true, sideEffect: 'reversible-edit',
+            disabled: !hasDocument || !activeLayer || !hasPhotoColors(activeLayer),
+            disabledReason: !hasDocument ? noDocumentReason : 'Select a photo layer first',
+            onSelect: openRestoreOldPhoto },
+          { label: '-' },
           { label: 'Adaptive Equalize (CLAHE)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'adaptiveEqualize', 'Adaptive Equalize (CLAHE)') },
           { label: 'Dehaze…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'dehazeImage', 'Dehaze') },
           { label: MATCH_COLOR_COPY.menu, commandId: 'editor.image.match-color-to-reference', sideEffect: 'reversible-edit', opensDialog: true,

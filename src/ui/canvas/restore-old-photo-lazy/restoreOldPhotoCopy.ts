@@ -1,0 +1,41 @@
+import type { RestoreFaultId } from '@/lib/restoreOldPhoto/restoreTypes';
+
+export const RESTORE_OLD_PHOTO_COPY = {
+  menu: 'Restore Old Photo…',
+  title: 'Restore Old Photo',
+  history: 'Restore Old Photo',
+  before: 'Before',
+  after: 'After',
+  splitLabel: 'Compare before and after',
+  splitHandleTitle: 'Drag to compare before and after',
+  noneNeeded: 'This photo needs no repair.',
+  noneNeededDetail: 'No dust, scratches, stains, color fade, yellowing, or softness was found.',
+  nothingEnabled: 'Turn on at least one repair to keep changes.',
+  analyzing: 'Checking the photo…',
+  applying: 'Preparing layers…',
+  failed: 'Could not read this photo.',
+  keepFailed: 'Could not save the repaired layers. Your photo was not changed.',
+  busy: 'Finish the current edit first.',
+  needsPhoto: 'Select a photo layer first.',
+  keep: 'Keep',
+  cancel: 'Cancel',
+  close: 'Close',
+  toningLabel: 'Warm toning',
+  toningHint: 'Black and white photo — optional',
+  strengthLabel: (name: string) => `${name} strength`,
+  toggleLabel: (name: string) => `Toggle ${name}`,
+  countMarks: (n: number) => (n === 1 ? '1 mark' : `${String(n)} marks`),
+  countLines: (n: number) => (n === 1 ? '1 line' : `${String(n)} lines`),
+  countStains: (n: number) => (n === 1 ? '1 stain' : `${String(n)} stains`),
+} as const;
+
+export const RESTORE_FAULT_LABELS: Readonly<Record<RestoreFaultId, string>> = {
+  angle: 'Print angle',
+  dust: 'Dust and specks',
+  scratches: 'Scratches and folds',
+  stains: 'Stains',
+  yellowing: 'Yellowing',
+  faded: 'Faded colors',
+  contrast: 'Low contrast',
+  soft: 'Soft picture',
+};

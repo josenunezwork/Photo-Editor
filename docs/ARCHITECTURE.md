@@ -324,7 +324,7 @@ Everything under `src/`. A new folder needs its place here and in [DIRECTORY_LAY
 | Folder | Holds |
 | --- | --- |
 | `platform/`, `clipboard/`, `recent/` | Browser features, storage and recovery; clipboard; recent files, colors and commands |
-| `color/`, `effect/`, `fill/`, `specks/`, `src/lib/pixelOps/` | Color math, details of effects, fills, dust, filters on a whole layer |
+| `color/`, `effect/`, `fill/`, `specks/`, `restoreOldPhoto/`, `src/lib/pixelOps/` | Color math, details of effects, fills, dust, old-photo restoration, filters on a whole layer |
 | `src/lib/layer/`, `src/lib/selection/`, `text/`, `vector/`, `badge/` | Layers, selections, text, shapes, badges |
 | `document/`, `history/`, `command/`, `shell/` | Tabs and presets, the words of History, command search, settings and texts of the window |
 | `image/`, `export/`, `src/lib/project/` | Opening, exporting, project files |

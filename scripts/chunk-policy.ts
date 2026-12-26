@@ -370,6 +370,19 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/find-specks-lazy/speckRings.ts',
     'src/ui/canvas/find-specks-lazy/speckWorkerHost.ts',
   ],
+  'menu-rare-restore-old-photo': [
+    'src/lib/restoreOldPhoto/analyzeOldPhoto.ts',
+    'src/lib/restoreOldPhoto/applyOldPhotoRestore.ts',
+    'src/lib/restoreOldPhoto/detectAngledPrint.ts',
+    'src/lib/restoreOldPhoto/detectScratchesAndFolds.ts',
+    'src/lib/restoreOldPhoto/detectStains.ts',
+    'src/lib/restoreOldPhoto/restoreTypes.ts',
+    'src/ui/canvas/restore-old-photo-lazy/RestoreOldPhotoDialog.tsx',
+    'src/ui/canvas/restore-old-photo-lazy/commitRestoreOldPhoto.ts',
+    'src/ui/canvas/restore-old-photo-lazy/restoreOldPhotoCopy.ts',
+    'src/ui/canvas/restore-old-photo-lazy/restoreWorkerHost.ts',
+    'src/ui/canvas/restore-old-photo-lazy/restoreWorkerProtocol.ts',
+  ],
   // Picking the History Brush fetches it, and so does Show as Before in History: both have old pixels to read then anyway.
   'menu-rare-history-brush': [
     'src/ui/canvas/hooks/historyBrushPixels.ts', 'src/lib/document/layerPixelStory.ts', 'src/state/visitHistoryStep.ts',
