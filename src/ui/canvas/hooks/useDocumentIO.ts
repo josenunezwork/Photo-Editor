@@ -20,6 +20,7 @@ import { CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
 import { lastCopiedLayers } from '@/state/copiedLayers';
 import { centredPlacement, copiedAiMade, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
 import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
+import { PhotoLeftAloneError, rememberReducedBits } from '@/lib/project/layersLeftOut';
 import { FileOpenRefusal, MemoryLimitRefusal, OpenEditRefusal } from './fileOpenRefusal';
 import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import type { OversizedKind } from '@/lib/project/oversizedDocument';
@@ -597,6 +598,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const extraNotes = await openedNotes;
 
         const { document: nextDocument, warning, resized, fullResolutionReady } = decoded;
+        if (options.executionGateAlreadyOwned) rememberReducedBits(nextDocument, warning);
         let publicationFailed = false;
         if (fullResolutionReady) {
           const primaryLayer = nextDocument.layers[0];
@@ -1832,7 +1834,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
 
       if (documentBefore) await hydratePagedDocument(documentBefore);
-      if (options.executionGateAlreadyOwned && error instanceof TextureLimitError) throw error;
+      if (options.executionGateAlreadyOwned && (error instanceof TextureLimitError || error instanceof PhotoLeftAloneError)) throw error;
       storageFailure = error instanceof (await import('./documentTabPaging')).DocumentPagingStorageError;
       if (!storageFailure && opening?.signal.aborted) {
         // The person asked for this ending, so there is nothing to report.
@@ -1951,12 +1953,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const opened = await runAsNewDocumentTab(
       title,
       async (transitionToken) => {
-        await openImage(
+        const openPicture = () => openImage(
           file,
           'open',
           { ...options, pasted, confirmDiscard: false, deferPublication: (effect) => publicationEffects.push(effect) },
           transitionToken,
         );
+        if (options.mayHoldLayers) await (await import('./layeredFile')).openWithLayers(file, { compositorRef, openPicture, setLoadedDocument, transitionToken });
+        else await openPicture();
       },
       {
         origin: pasted ? undefined : { kind: 'opened-file', name: file.name },
@@ -1971,7 +1975,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     );
     return opened;
 
-  }, [openImage, runAsNewDocumentTab, showToast]);
+  }, [compositorRef, openImage, runAsNewDocumentTab, setLoadedDocument, showToast]);
 
   /**
    * CR9 § 3A — the transient lease, made independent of what opened the tab.
@@ -2228,6 +2232,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           recordRecent: false,
           executionGateAlreadyOwned: true,
           allowTextureLimitResize: options.allowTextureLimitResize === true,
+          // The smaller copy a person agreed to is one picture.
+          mayHoldLayers: options.allowTextureLimitResize !== true,
           preserveHubOnOpen: options.preserveHubOnOpen,
         },
         true,
@@ -4045,6 +4051,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
 export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   const {
+    ensureRendererReady,
     activeDocumentTabIdRef,
     assertSnapshotResourcePixels,
     captureRecentAssetRef,
@@ -4077,6 +4084,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     switchDocumentTab,
     withTransientDocumentLease,
   } = ports;
+  const readMaxTextureSize = useCallback(async (): Promise<number> => {
+    await ensureRendererReady?.();
+    return compositorRef.current?.caps.maxTextureSize ?? 0;
+  }, [compositorRef, ensureRendererReady]);
   /** Read when the notice's button is pressed; the openers are made after the one that shows it. */
   const projectPhotoOpenersRef = useRef<Pick<CanvasActions, 'closeDocumentTab' | 'openFileByMode' | 'openLibrarySnapshotInTab' | 'showToast' | 'switchDocumentTab'> | null>(null);
   const tabShowingFile = useCallback((file: File, handle: FileSystemFileHandle | null | undefined): Promise<string | null> => (
@@ -4203,7 +4214,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           // A TIFF with Photoshop layers opens as those layers, as project ingest stores it. Every doubt the
           // reader has (and a document above this GPU's texture limit, which the flat path can resize)
           // opens the flat first image exactly as before. Placing always takes the flat image.
-          const layeredTiff = mode === 'open' ? await (opening ? opening.race(readEditorLayeredTiff(file, compositorRef.current?.caps.maxTextureSize ?? 0)) : readEditorLayeredTiff(file, compositorRef.current?.caps.maxTextureSize ?? 0)) : null;
+          const readingLayers = mode === 'open' ? readEditorLayeredTiff(file, readMaxTextureSize) : null;
+          const layeredTiff = await (readingLayers && opening ? opening.race(readingLayers) : readingLayers);
           if (layeredTiff) {
             const opened = await openPhotoshopInDocumentTab(file, { ...options, recentCaptureToken }, layeredTiff);
             noteIfAlsoInProject(opened === true);
@@ -4245,7 +4257,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         }
       }
   },
-    [activeDocumentTabIdRef, activeRecentCaptureTokensRef, compositorRef, documentTabsRef, importProjectArchiveFile, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, latestRecentCaptureTokensRef, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, recentKindOf, rememberReopenedFile, showToast, switchDocumentTab, tabShowingFile],
+    [activeDocumentTabIdRef, activeRecentCaptureTokensRef, documentTabsRef, importProjectArchiveFile, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, latestRecentCaptureTokensRef, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, pendingHandlesRef, readMaxTextureSize, recentCapturePredecessorsRef, recentCaptureStatesRef, recentKindOf, rememberReopenedFile, showToast, switchDocumentTab, tabShowingFile],
   );
 
   // Open a batch of picked/imported files, each into its own document tab. Stops

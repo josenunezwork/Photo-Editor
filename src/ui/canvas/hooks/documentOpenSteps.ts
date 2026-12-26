@@ -3,7 +3,6 @@ import { documentTextureLimitError, textureLimitError } from '@/lib/platform/gpu
 import { OpeningCancelled, type OpeningWait } from '@/lib/platform/openingWait';
 import type { ParsedPhotoshopDocument } from '@/lib/project/photoshop';
 import { useEditorStore, type DocumentTransitionToken } from '@/state/editorStore';
-import { isLayeredFormat } from '@/ui/canvas/canvasFileRouting';
 import type { LifecycleOpenOptions, OpenProjectRuntimeOptions, OpenPublicationEffect } from './documentIoContracts';
 
 export function deferOpenPublication(options: LifecycleOpenOptions | OpenProjectRuntimeOptions, effect: OpenPublicationEffect): void {
@@ -14,9 +13,10 @@ export function deferOpenPublication(options: LifecycleOpenOptions | OpenProject
  * The Photoshop layers of a layered TIFF for File > Open, drop and recents, or `null` to open the flat
  * image. A non-TIFF costs a 4-byte read and never loads the layer reader. The layers are used only when
  * the reader keeps them (they composite to the TIFF's first image, no lossy warning, a sound group
- * chain) and the document and every layer fit `maxTextureSize`, which the flat path would otherwise resize to.
+ * chain) and the document and every layer fit the texture limit, which the flat path would otherwise resize to.
+ * The limit is asked for only once there are layers: the first photo after a start still has to wait for its canvas.
  */
-export async function readEditorLayeredTiff(file: File, maxTextureSize: number): Promise<ParsedPhotoshopDocument | null> {
+export async function readEditorLayeredTiff(file: File, readMaxTextureSize: () => Promise<number>): Promise<ParsedPhotoshopDocument | null> {
   try {
     if (!isTiffSignature(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) return null;
     const { readTiffPhotoshopLayersFromFile } = await import('@/lib/image/tiffLayers');
@@ -26,6 +26,7 @@ export async function readEditorLayeredTiff(file: File, maxTextureSize: number):
     // Every layer counts, visible or hidden: the layered open refuses any that exceeds the limit,
     // where the flat path would have opened the file.
     const { document, layerAssets, maskAssets } = layered.parsed;
+    const maxTextureSize = await readMaxTextureSize();
     if (documentTextureLimitError(document, maxTextureSize)) return null;
     for (const asset of [...Object.values(layerAssets), ...Object.values(maskAssets)]) {
       if (textureLimitError(asset, maxTextureSize)) return null;
@@ -35,11 +36,6 @@ export async function readEditorLayeredTiff(file: File, maxTextureSize: number):
     // An unreadable file (or a failed reader chunk) is the flat path's to report, exactly as before.
     return null;
   }
-}
-
-/** Whether the editor opens `file` as layers. Decoded like a photo it comes out as one flat picture, or not at all. */
-export async function opensAsLayers(file: File, maxTextureSize = Number.POSITIVE_INFINITY): Promise<boolean> {
-  return isLayeredFormat(file) || await readEditorLayeredTiff(file, maxTextureSize) !== null;
 }
 
 export function flushOpenPublicationEffects(effects: readonly OpenPublicationEffect[]): void {
