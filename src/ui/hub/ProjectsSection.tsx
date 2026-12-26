@@ -457,9 +457,17 @@ export function ProjectsSection() {
     // Strict Mode replays mount effects; consume the gesture only after that replay.
     const frame = requestAnimationFrame(() => {
       // An empty screen that leads with Import Folder… has no New Project button; its lead button stands in.
-      const opener = document.querySelector<HTMLButtonElement>('[data-project-create-first], [data-project-create]')
+      const fallbackOpener = document.querySelector<HTMLButtonElement>('[data-project-create-first], [data-project-create]')
         ?? document.querySelector<HTMLButtonElement>('[data-projects-empty] button');
-      if (opener && takeProjectCreationRequest()) creation.begin(opener);
+      if (!fallbackOpener) return;
+      const request = takeProjectCreationRequest();
+      if (!request) return;
+      const opener = request.opener?.isConnected
+        && !request.opener.matches(':disabled')
+        && !request.opener.closest('[hidden], [inert]')
+        ? request.opener
+        : fallbackOpener;
+      creation.begin(opener);
     });
     return () => cancelAnimationFrame(frame);
   }, [hydrated, creation, creationRequests]);

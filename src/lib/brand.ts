@@ -9,10 +9,14 @@
  * item, the words sent to a model, and the repository's address. Changing one of those loses people's projects or keys.
  * `npm run ui:contract:check` names any other text that spells the name out.
  */
-export const APP_NAME = 'GIMPshop Web';
+export const APP_NAME = 'Creative Gates';
 /** The desktop app's name, and the name inside a sentence. It may equal `APP_NAME`. */
-export const APP_SHORT_NAME = 'GIMPshop';
+export const APP_SHORT_NAME = 'Creative Gates';
+/** The name under the icon on a phone, which cuts a longer one after about 12 letters. */
+export const APP_PHONE_NAME = 'Gates';
 /** The short name with its article, as in "not a … project". */
 export const A_SHORT_NAME = `a ${APP_SHORT_NAME}`;
+/** The name as one word: in the files the app offers to save, in copied CSS, and in package.json. */
+export const APP_SLUG = APP_NAME.toLowerCase().replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '');
 /** The one line of what it is, as About says it. */
 export const APP_TAGLINE = 'A photo editor that runs in your browser';

@@ -131,7 +131,7 @@ export function useProjectCreationWorkflow(destination: Destination, onOpenProje
     }
   };
 
-  const begin = (opener: HTMLButtonElement, start?: ProjectCreationStart) => {
+  const begin = (opener: HTMLElement, start?: ProjectCreationStart) => {
     if (!mounted.current || owner.current || !isCreationSurface(destination)) return;
     const next: ProjectCreationView = { phase: 'draft', name: '', ...(start ? { start } : {}) };
     owner.current = { view: next, active: true, pending: false };

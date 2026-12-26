@@ -259,7 +259,7 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
         <>
           <button aria-disabled={strength === DEFAULT_STRENGTH || undefined} className={DIALOG_RESET_BUTTON_CLASS} onClick={() => changeStrength(DEFAULT_STRENGTH)} type="button">{COPY.reset}</button>
           <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={close} type="button">{COPY.cancel}</button>
-          <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={!canKeep} aria-describedby={keepReason ? KEEP_REASON_ID : undefined} onClick={keepMatch} type="button">{COPY.keep}</button>
+          <button className={DIALOG_SUBMIT_BUTTON_CLASS} data-dialog-form-submit="" disabled={!canKeep} aria-describedby={keepReason ? KEEP_REASON_ID : undefined} onClick={keepMatch} type="button">{COPY.keep}</button>
         </>
       }
     >

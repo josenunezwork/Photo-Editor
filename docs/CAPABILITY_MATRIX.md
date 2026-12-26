@@ -1,6 +1,6 @@
 # What the app can do, and what it cannot
 
-For deciding if GIMPshop Web fits a job. How each thing is done is in the [manual](manual/README.md). Where this page and
+For deciding if Creative Gates fits a job. How each thing is done is in the [manual](manual/README.md). Where this page and
 the app disagree, the app is right: please correct the page.
 
 - [Files](#files)
