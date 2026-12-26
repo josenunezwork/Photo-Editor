@@ -4148,7 +4148,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       // Not for a batch, which would say it once per file.
       const noteIfAlsoInProject = (opened: boolean): void => {
         if (!opened || !handle || !projectPhotoOpenersRef.current || !options.goToOpenTab || mode !== 'open' || options.onOpenFailure) return;
-        void import('../alsoInProjectNotice').then((notice) => notice.noteAlsoInProject(handle, () => ({
+        void import('@/ui/canvas/alsoInProjectNotice').then((notice) => notice.noteAlsoInProject(handle, () => ({
           ...projectPhotoOpenersRef.current!, canAddDocumentTab: hasDocumentTabCapacity(documentTabsRef.current),
         }))).catch(() => undefined);
       };
