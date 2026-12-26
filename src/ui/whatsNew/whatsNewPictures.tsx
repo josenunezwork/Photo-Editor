@@ -7,13 +7,13 @@ import './whatsNewPictures.css';
 
 /*
  * One small drawing for each thing, on a 176 by 104 grid, in the hand of the spot illustrations (spotArt.tsx): a rounded
- * frame with a hill line is a photo, and dashed means not there. Two inks: the line, and the blue the app draws its own
- * marks on a photo with, for the one thing the feature does. The markup is the last moment; the motion only leads to it.
+ * frame with a hill line is a photo, and dashed means not there. Two inks: the line, and the coral of the door for the one
+ * thing the feature does. The markup is the last moment; the motion only leads to it.
  */
 
-const MARK = { stroke: 'var(--canvas-ink)' } as const;
-const MARK_FILL = { fill: 'var(--canvas-ink)', stroke: 'none' } as const;
-const MARK_TINT = { fill: 'var(--canvas-ink)', fillOpacity: 0.18, stroke: 'var(--canvas-ink)' } as const;
+const MARK = { stroke: 'var(--door)' } as const;
+const MARK_FILL = { fill: 'var(--door)', stroke: 'none' } as const;
+const MARK_TINT = { fill: 'var(--door)', fillOpacity: 0.18, stroke: 'var(--door)' } as const;
 const TINT = { fill: 'currentColor', fillOpacity: 0.12 } as const;
 const PAPER = { fill: 'var(--whats-new-ground)' } as const;
 
@@ -43,7 +43,7 @@ function Photo({ h, hasSun = true, w, x, y, ...ink }: { x: number; y: number; w:
 
 const Pointer = ({ x, y }: { x: number; y: number }) => <path d="M0 0v13l3.4-3 2.3 5 2.6-1.2-2.3-4.8 4.6-.4z" {...PAPER} transform={`translate(${x.toString()} ${y.toString()})`} />;
 
-/** The whole logo, so its door is coral and not the blue of a mark: the arches light up in their order, and then the door comes. */
+/** The whole logo: the arches light up in their order, and then the door comes. */
 export const NewNamePicture = () => (
   <g stroke="none" transform="translate(38 2)">
     {brandArches(BRAND_MEDIUM).map((path, index) => <Part at={index * 0.04} key={path} lasts={0.6} move="show"><path d={path} fill="currentColor" /></Part>)}

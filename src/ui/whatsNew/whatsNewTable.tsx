@@ -39,7 +39,7 @@ const MOST_ROWS = 15;
 const WHATS_NEW = [
   {
     id: 'new-name', group: 'The App', title: 'A New Name', short: 'a new name', day: '2026-12-26', picture: NewNamePicture,
-    sentence: `GIMPshop Web is now ${APP_NAME}. Your photos, projects and files are where they were.`,
+    sentence: `The app is now called ${APP_NAME}. Your photos, projects and files are where they were.`,
     tryIt: (app) => app.run('editor.help.about-gimpshop-web'),
   },
   {
