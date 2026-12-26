@@ -128,6 +128,19 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/choose-by-eye-lazy/chooseByEyeCopy.ts',
     'src/ui/canvas/choose-by-eye-lazy/chooseByEyeMath.ts',
   ],
+  // Choosing the photos and opening the result, for Combine Group Photos and Join into a Panorama.
+  'menu-rare-multi-photo-shared': [
+    'src/ui/dialogs/MultiPhotoPickStage.tsx',
+    'src/ui/dialogs/multiPhotoDocument.ts',
+  ],
+  // File ▸ Join into a Panorama: its window, and the host of its worker.
+  'menu-rare-panorama': [
+    'src/lib/panorama/panoramaProtocol.ts',
+    'src/lib/panorama/panoramaWorkerClient.ts',
+    'src/ui/dialogs/PanoramaDialog.tsx',
+    'src/ui/dialogs/panoramaCopy.ts',
+    'src/ui/dialogs/panoramaDocument.ts',
+  ],
   // Edit ▸ Combine Group Photos: its window, and the host of its worker.
   'menu-rare-combine-group': [
     'src/lib/combineGroup/combineGroupProtocol.ts',
@@ -137,6 +150,15 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/CombineGroupPickStage.tsx',
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
+  ],
+  // Layer ▸ Turn into Shapes…: its window, what builds the layers, and the host of its worker, which does the drawing.
+  'menu-rare-turn-into-shapes': [
+    'src/lib/vector/shapesTracer.ts',
+    'src/lib/vector/traceTypes.ts',
+    'src/ui/dialogs/turn-into-shapes-lazy/TurnIntoShapesDialog.tsx',
+    'src/ui/dialogs/turn-into-shapes-lazy/keepShapes.ts',
+    'src/ui/dialogs/turn-into-shapes-lazy/pictureToTrace.ts',
+    'src/ui/dialogs/turn-into-shapes-lazy/turnIntoShapesCopy.ts',
   ],
   // Filter ▸ Touch Up Portrait: its window, what finds spots, shine and shade, and the layers it keeps.
   'menu-rare-touch-up-portrait': [
@@ -215,4 +237,50 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/sky-lazy/SkyMoodDialog.tsx',
     'src/ui/canvas/sky-lazy/skyMoodCopy.ts',
   ],
+  // What the reviews of the Adjust panel (Blend If, Channel Mixer, colors, gradient ramps, reused settings) have in common.
+  'menu-rare-adjust-reviews': ['src/ui/panels/adjust/propertiesReviewPresentation.ts'],
+  // What a selected shape or path shows in the Adjust panel, and Direct Selection's options. The options bar fetches them
+  // with the Shape and Pen tools, before there is a shape to select.
+  'menu-rare-vector-edit': [
+    'src/lib/vector/vectorAnchorEdit.ts',
+    'src/lib/vector/vectorPanelOptions.ts',
+    'src/ui/icons/glyphs/strokeStyle.ts',
+    'src/ui/layout/DirectSelectOptions.tsx',
+    'src/ui/layout/VectorAnchorGeometryHost.tsx',
+    'src/ui/layout/directSelectOptionsCopy.ts',
+    'src/ui/layout/useVectorAnchorGeometryWorkflow.ts',
+    'src/ui/layout/vectorAnchorGeometryCopy.ts',
+    'src/ui/panels/adjust/VectorSection.tsx',
+    'src/ui/panels/adjust/VectorShapeStyleSection.tsx',
+    'src/ui/panels/adjust/VectorStyleControls.tsx',
+    'src/ui/panels/adjust/useVectorStyleTarget.ts',
+    'src/ui/panels/adjust/vectorSectionCopy.ts',
+    'src/ui/panels/adjust/vectorStepGesture.ts',
+  ],
+  // The small map of the photo: the Navigator panel, and the card over the canvas.
+  'menu-rare-navigator': [
+    'src/lib/shell/navigatorPanelView.ts',
+    'src/lib/shell/zoomSlider.ts',
+    'src/ui/canvas/overlay/CanvasNavigatorCard.tsx',
+    'src/ui/panels/NavigatorMap.tsx',
+    'src/ui/panels/NavigatorPanel.tsx',
+    'src/ui/panels/NavigatorViewMemory.tsx',
+    'src/ui/panels/navigatorViewMemoryCopy.ts',
+    'src/ui/panels/navigatorViewMemoryModel.ts',
+    'src/ui/panels/useNavigatorViewMemory.ts',
+  ],
+  // Compare: the photo as it was opened, and the even pixels every comparison is drawn with.
+  'menu-rare-opened-photo': [
+    'src/lib/effect/openedPhotoPlacement.ts',
+    'src/ui/canvas/overlay/OpenedPhotoBefore.tsx',
+    'src/ui/canvas/overlay/evenPhotoPixels.ts',
+  ],
+  // The open photo in the tiles of Looks and adjustments, and an adjusted layer in its row: until they are stored, the
+  // tiles show names and the row the layer without its adjustments.
+  'menu-rare-small-pictures': ['src/lib/selection/photoModelKey.ts', 'src/lib/shell/smallPhotoPictures.ts'],
+  // The marks that show on the photo where a suggested step would work, while the pointer rests on its button.
+  'menu-rare-place-marks': ['src/ui/canvas/overlay/placePreview.ts'],
+  'menu-rare-contact-shadow': ['src/lib/layer/contactShadow.ts'],
+  // The separate pieces of a mask: contact shadows, cutouts and the checks of a project ask for them.
+  'menu-rare-mask-pieces': ['src/lib/pixelOps/connectedComponents.ts'],
 } as const;

@@ -2,7 +2,7 @@ import { isGradientRamp } from '@/engine/ops/registry';
 import type { AdjustmentNode, GradientRamp } from '@/model/AdjustmentNode';
 import { findLayerById } from '@/model/Layer';
 import type { useEditorStore } from '@/state/editorStore';
-import { effectStackDragContextMatches, effectStackDragOwnsState, type EffectStackDragOwner } from './effectStackDragModel';
+import { effectStackDragContextMatches, effectStackDragOwnsState, type EffectStackDragOwner } from '@/ui/panels/adjust/effectStackDragModel';
 
 type EditorState = ReturnType<typeof useEditorStore.getState>;
 

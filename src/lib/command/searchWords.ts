@@ -68,6 +68,9 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
     'combine photos', 'combine images', 'combine pictures', 'combine two photos', 'put two photos together', 'add another', 'add another photo', 'add another image', 'add another picture', 'insert photo', 'insert image', 'insert picture', 'overlay photo', 'overlay image']],
   [['Edit > Combine Group Photos'], [
     'group photo', 'group shot', 'blinking', 'blinked', 'closed eyes', 'open eyes', 'eyes closed', 'swap face', 'face swap', 'best take', 'everyone smiling', 'everyone looks good', 'merge group', 'combine group']],
+  [['File > Join into a Panorama'], [
+    'panorama', 'panoramic', 'panorama maker', 'stitch', 'stitch photos', 'stitch pictures', 'stitch images', 'photo stitch',
+    'join panorama', 'wide photo', 'wide picture', 'wide view', 'photomerge', 'merge panorama']],
   [['File > Export for Web'], [
     'save photo as jpg', 'save photo as jpeg', 'save photo as png', 'save image as jpg', 'save image as png', 'save to computer', 'save to my computer', 'send', 'email', 'post online', 'save for web']],
   [['File > Print'], [
@@ -152,6 +155,9 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Layer > Duplicate Layer', 'Layer > Flip Layer Vertical'], ['reflection', 'add reflection', 'mirror reflection', 'water reflection']],
   [['Tools > Text', 'Layer > Add Text Layer'], ['bold', 'italic', 'change font', 'font size', 'bigger text', 'text size', 'edit text', 'change text', 'emoji', 'add emoji', 'letters', 'words', 'lettering', 'typography', 'underline']],
   [['Tools > Shape', 'Tool Options > Draw Arrow'], ['line', 'lines', 'straight line', 'triangle', 'draw arrow line', 'draw shape']],
+  [['Layer > Turn into Shapes'], [
+    'image trace', 'trace', 'trace image', 'trace logo', 'trace drawing', 'trace signature', 'signature to svg', 'signature to vector', 'handwriting',
+    'vectorize', 'vectorise', 'make vector', 'convert to vector', 'turn into vector', 'photo to vector', 'drawing to vector', 'bitmap to vector', 'jpeg to svg', 'jpg to svg', 'png to svg', 'logo to svg', 'drawing to svg', 'turn into svg', 'make shapes', 'convert to shapes', 'vector shapes']],
   [['Tools > Shape', 'Tools > Marquee'], ['rectangle', 'oval', 'ellipse', 'draw rectangle around']],
   [['Tool Options > Rounded Corners'], ['round corners', 'rounded edges', 'round edges', 'rounded']],
   [['Tool Options > Same Height for Each Layer', 'Tool Options > Same Width for Each Layer'], ['same size', 'equal size', 'equal height', 'equal width', 'match height', 'match size', 'one height', 'one size', 'logos same height', 'logos same size', 'layers same size', 'resize logos', 'resize layers']],
@@ -223,7 +229,6 @@ export const NO_COMMAND_FOR: ReadonlyArray<{ readonly says: string; readonly nea
   { says: 'Pictures are saved in RGB, not CMYK. Closest:', nearest: ['File > Export Image', 'Image > Selective Color'], words: ['cmyk'], anywhere: true },
   { says: 'Words in a photo cannot be read out or translated. Closest:', nearest: ['Window > Ask', 'Tools > Text'], words: ['ocr', 'extract text', 'translate'], anywhere: true },
   { says: 'Photos are renamed together in their project:', nearest: ['Window > Project Hub'], words: ['batch rename', 'rename photos'], anywhere: true },
-  absent('panorama maker', 'panorama', 'File > New Collage from Photos', 'File > Place as Layer'),
   absent('Pantone library', 'pantone', 'Window > Go to Color Panel', 'File > Brand Kits'),
   absent('soft proof', 'soft proof', 'File > Print', 'File > Document Info'),
   absent('bleed', 'bleed', 'Image > Canvas Size', 'File > Print'),

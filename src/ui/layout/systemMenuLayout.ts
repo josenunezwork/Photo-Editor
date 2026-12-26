@@ -8,7 +8,7 @@ import type { DesktopMenu } from '@/lib/platform/host/desktopBridgeContract';
 export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly string[])[]>> = {
   File: [
     ['new-project', 'import-folder'],
-    ['new', 'new-from-photos', 'open', 'open-recent', 'Open Recent', 'open-folder', 'Samples'],
+    ['new', 'new-from-photos', 'join-panorama', 'open', 'open-recent', 'Open Recent', 'open-folder', 'Samples'],
     ['place-as-layer', 'replace-contents'],
     ['save-project', 'save-all', 'save-project-file', 'save-project-as', 'revert-to-saved'],
     ['export-as', 'quick-export', 'quick-export-png', 'Export Layered File', 'print', 'share'],
@@ -33,7 +33,7 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
   Layer: [
     ['new-layer', 'New Adjustment Layer', 'add-from-another-photo', 'add-text-layer', 'words-on-photo', 'add-badge', 'New Frame', 'change-photo-layout'],
     ['rename-layer', 'Duplicate', 'delete-layer'],
-    ['Masks', 'create-clipping-mask', 'add-contact-shadow'],
+    ['Masks', 'create-clipping-mask', 'add-contact-shadow', 'turn-into-shapes'],
     ['Transform', 'Align & Snap', 'Arrange'],
     ['Groups', 'Selected Layers', 'Merge', 'Visibility, Lock & Label'],
     ['Selection', 'Specialist Tools'],

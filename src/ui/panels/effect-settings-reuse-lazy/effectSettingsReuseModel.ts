@@ -4,9 +4,9 @@ import { isRecord } from '@/lib/guards';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
-import type { EffectSettingsReuseOwner } from '@/ui/panels/adjust/effectSettingsReuseOwner';
-import { supportsSettingsReuse } from '@/ui/panels/adjust/effectSettingsReuseOwner';
+import { supportsSettingsReuse } from '@/ui/panels/adjust/supportsSettingsReuse';
 import { REUSE_REVIEW_COPY } from './effectSettingsReuseCopy';
+import type { EffectSettingsReuseOwner } from './effectSettingsReuseOwner';
 
 export type ReuseValue = number | number[] | string | boolean;
 export type ReuseValues = Readonly<Record<string, ReuseValue>>;
