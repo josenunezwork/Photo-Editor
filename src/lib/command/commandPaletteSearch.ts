@@ -12,7 +12,7 @@ import {
   type PaletteMatchClass,
 } from './commandPalette';
 import {
-  ANY_MENU, CLOSEST, SUBJECT, begunPhraseKeys, phraseNote, openingPhraseKeys, plainWordKeys, readWish, searchPhraseKey, translateSpanishQuery, wishContent, type LabelKey,
+  ANY_MENU, CLOSEST, SUBJECT, begunPhraseKeys, phraseNote, openingPhraseKeys, plainWordKeys, readWish, searchPhraseKey, spanishInEnglish, wishContent, type LabelKey,
 } from './searchWishes';
 import { SEARCH_ONLY_PHRASES } from './searchWords';
 
@@ -57,22 +57,16 @@ type Tier = (typeof TIER)[keyof typeof TIER];
 
 /** At or below this only letters inside a word matched, which a near spelling or a read wish beats. */
 const LOOSE_SCORE = TIER.fuzzy - TIER.group;
+/** Above this the words name a command by its label, a phrase or a tool's other name. */
+const KEYWORD_SCORE = TIER.fuzzy - TIER.keyword;
 
 const WORD = /[\p{L}\p{N}°:]+/gu;
 const SPELLINGS: Readonly<Record<string, string>> = { centre: 'center', grey: 'gray', greys: 'grays', bg: 'background' };
-const americanSpelling = (word: string): string => SPELLINGS[word] ?? word.replace(/^colour/u, 'color');
+/** The s of a word with four letters or more before it; a shorter one may be half typed ("dres", "flas"). */
+const PLURAL_S = /(\w{3}[^\Ws])s\b/gu;
+const americanSpelling = (word: string): string => SPELLINGS[word] ?? word.replace(/^colour/u, 'color').replace(/^brite/u, 'brighte');
 /** Shorter words have too many neighbours one letter away ("move", "more") to guess at. */
 const SHORTEST_CORRECTED_WORD = 4;
-/** English inflectional last letters: "darker" vs "darken" is a request, not a slip; "zoon" vs "zoom" is a slip. */
-const INFLECT_END = /[rndsye]$/u;
-/** Simple English plural stem used only when the plural word itself does not match a command. */
-function singularOf(word: string): string | null {
-  if (word.length < 4 || !word.endsWith('s') || word.endsWith('ss')) return null;
-  if (word.endsWith('ies')) return word.slice(0, -3) + 'y';
-  if (/(?:ch|sh|x|z)es$/u.test(word)) return word.slice(0, -2);
-  return word.slice(0, -1);
-}
-const DIMENSION_TOKEN = /^\d+(?:px|%|dpi|cm|mm|in)?$/u;
 
 /** A row that turns something on or off is found by either word, whichever its label says now. */
 const ON_OFF_LABEL = /^(?:Show|Hide) |^(?:Open|Go to) .+ Panel/u;
@@ -108,7 +102,6 @@ interface IndexedCommand {
   phraseTitles: readonly string[];
   searchPhraseKeys: readonly string[];
   groupWords: readonly string[];
-  registeredWords: ReadonlySet<string>;
   keywords: ReadonlySet<string>;
   toolName: string | null;
   keywordText: string;
@@ -154,7 +147,6 @@ function indexCommand(command: PaletteCommand, index: number, title: string): In
     phraseTitles: otherTitles.map(commandAliasTitle),
     searchPhraseKeys: otherTitles.map((other) => searchPhraseKey(command.group, other)),
     groupWords: wordTexts(command.group),
-    registeredWords: new Set(otherTitles.flatMap(wordTexts)),
     keywords: new Set(keywordWords),
     toolName: command.group === 'Tools' ? keywordWords.find((word) => !TOOL_KEYWORDS.has(word)) ?? null : null,
     keywordText: ' ' + keywordWords.join(' ') + ' ',
@@ -297,26 +289,20 @@ function matchWords(entry: IndexedCommand, query: TypedQuery): Found | null {
   const cited: string[] = [];
   let whole = true;
   let inGroup = false;
-  let registeredHit = false;
-  let skippedConnectors = 0;
   for (const word of words) {
-    const singular = singularOf(word);
-    const exact = titleWords.find((candidate) => candidate.text === word && !used.has(candidate))
-      ?? (singular !== null ? titleWords.find((candidate) => candidate.text === singular && !used.has(candidate)) : undefined);
+    const exact = titleWords.find((candidate) => candidate.text === word && !used.has(candidate));
     const hit = exact ?? (word.length > 1 ? titleWords.find((candidate) => candidate.text.startsWith(word) && !used.has(candidate)) : undefined);
     if (hit) {
       used.add(hit);
-      ranges.push([hit.start, hit.start + Math.min(word.length, hit.text.length)]);
-      whole &&= exact !== undefined && exact.text === word;
+      ranges.push([hit.start, hit.start + word.length]);
+      whole &&= exact !== undefined;
     } else if (words.length > 1 && word.length > 2 && groupWords.some((candidate) => sharesStem(candidate, word))) {
       inGroup = true;
-    } else if (keywords.has(word) || (singular !== null && keywords.has(singular))) {
+    } else if (keywords.has(word)) {
       cited.push(word);
-      registeredHit ||= entry.registeredWords.has(word) || (singular !== null && entry.registeredWords.has(singular));
     } else if (KEYWORD_CONNECTOR_TOKENS.has(word)) {
       // "save as" is Save Project As before it is Save Project.
       whole = false;
-      skippedConnectors += 1;
     } else {
       return null;
     }
@@ -327,15 +313,13 @@ function matchWords(entry: IndexedCommand, query: TypedQuery): Found | null {
     // A row that needed a keyword carries no title range: the palette reads a range as "the title was typed" when it seats Ask's row.
     return {
       entry, tier: TIER.keyword, ranges: [], hint: { kind: 'keyword', label: phrase ? query.text : cited.join(' ') },
-      order: words.length === 1
-        ? (registeredHit ? -1 : entry.keywordText.startsWith(' ' + query.joined + ' ') ? 0 : 1)
-        : (words.length - ranges.length) * 100 + (phrase ? 0 : 50) + (registeredHit ? -25 : 0) + (ranges.length > 0 ? titleWords.length : 0),
+      order: words.length === 1 ? (entry.keywordText.startsWith(' ' + query.joined + ' ') ? 0 : 1) : (words.length - ranges.length) * 100 + (phrase ? 0 : 50) + (ranges.length > 0 ? titleWords.length : 0),
     };
   }
   if (ranges.length === 0) return null;
   // Each label word typed once and the menu beside it: "invert selection", "open file".
   if (whole && ranges.length === titleWords.length) return { entry, tier: TIER.alias, ranges: mergedRanges(ranges), order: inGroup ? 1 : 0 };
-  return { entry, tier: whole ? TIER.word : TIER.wordPartial, ranges: mergedRanges(ranges), order: skippedConnectors };
+  return { entry, tier: whole ? TIER.word : TIER.wordPartial, ranges: mergedRanges(ranges), order: 0 };
 }
 
 /** When the label says every word of a phrase too, light it there instead of citing an alias: "blur" in Gaussian Blur. */
@@ -383,7 +367,6 @@ function matchNamed(entry: IndexedCommand, query: TypedQuery): Found | null {
 /** The order the finished word will have, so the last letter of "eyedropper" or "resize" does not move the first row. */
 function partialOrder(entry: IndexedCommand, query: TypedQuery): number {
   if (entry.toolName !== null && query.toolName.length > 0 && entry.toolName.startsWith(query.toolName)) return 0;
-  if (query.words.length > 1 && query.words.every((word) => entry.titleWords.some((candidate) => candidate.text.startsWith(word)))) return 0;
   return entry.keywordText.startsWith(' ' + query.joined) ? 1 : 2;
 }
 
@@ -497,27 +480,23 @@ function isSwap(a: string, b: string): boolean {
   return at.length === 2 && a[at[0]!] === b[at[1]!] && a[at[1]!] === b[at[0]!];
 }
 
+/** The word with a letter or two left out or in another place, its beginning and end right: "rezie", "vinete". */
+function isJumbled(typed: string, word: string): boolean {
+  if (typed.length < 5 || word.length < typed.length || word.length > typed.length + (typed.length > 5 ? 2 : 1)) return false;
+  if (typed[1] !== word[1] || typed[typed.length - 1] !== word[word.length - 1]) return false;
+  const left = [...word];
+  return [...typed].every((letter) => left.includes(letter) && left.splice(left.indexOf(letter), 1).length > 0);
+}
+
+const KEYBOARD = 'qwertyuiop asdfghjkl zxcvbnm';
+/** Only the last letter differs: another word ("darker" is a request, not "darken"), unless the key beside it was hit ("filtet"). */
+const endsInAnotherWord = (typed: string, word: string): boolean => typed.length === word.length && typed.slice(0, -1) === word.slice(0, -1)
+  && (typed.length < 5 || Math.abs(KEYBOARD.indexOf(typed[typed.length - 1]!) - KEYBOARD.indexOf(word[word.length - 1]!)) !== 1);
+
 /** "Sharpening" and "bluring" ask for Sharpen and Blur. */
 function verbOf(index: SearchIndex, word: string): string | null {
   const stem = /^(.{3,})ing$/u.exec(word)?.[1];
   return stem === undefined ? null : [stem, stem + 'e', stem.replace(/(.)\1$/u, '$1')].find((known) => index.words.has(known)) ?? null;
-}
-
-/** Same letters scrambled after the same opening letter: "burl" -> "blur". */
-function isAnagram(a: string, b: string): boolean {
-  return a.length === b.length && a.length >= 4 && [...a].sort().join('') === [...b].sort().join('');
-}
-
-/** Every letter of `short` appears in `long` at least as many times: a dropped-letter slip ("rezie" -> "resize"). */
-function lettersContained(short: string, long: string): boolean {
-  const counts = new Map<string, number>();
-  for (const ch of long) counts.set(ch, (counts.get(ch) ?? 0) + 1);
-  for (const ch of short) {
-    const left = counts.get(ch) ?? 0;
-    if (left === 0) return false;
-    counts.set(ch, left - 1);
-  }
-  return true;
 }
 
 /** The query with each unknown word replaced by the nearest title word, else alias word; null when one has none. */
@@ -537,32 +516,18 @@ function nearSpelling(index: SearchIndex, query: string): string | null {
       changed = true;
       continue;
     }
-    const candidates = index.spellings.get(text[0]!) ?? [];
     let nearest: string | null = null;
     let distance = text.length >= 8 ? 3 : 2;
+    const candidates = index.spellings.get(text[0]!) ?? [];
     for (const candidate of candidates) {
-      // Only the last letter changed between two English inflections is another form, not a slip: "darker" vs "darken".
-      if (candidate.length === text.length && candidate.slice(0, -1) === text.slice(0, -1) && INFLECT_END.test(text) && INFLECT_END.test(candidate)) continue;
-      const edits = isSwap(text, candidate) || isAnagram(text, candidate) ? 1 : editDistance(text, candidate, distance - 1);
+      if (endsInAnotherWord(text, candidate)) continue;
+      const edits = isSwap(text, candidate) ? 1 : editDistance(text, candidate, distance - 1);
       if (edits < distance) {
         distance = edits;
         nearest = candidate;
       }
     }
-    // Second pass for two-letter drops in medium words ("rezie" -> "resize", "vinete" -> "vignette") and phonetic drops in long words ("briteness" -> "brightness").
-    if (nearest === null && text.length >= 5) {
-      for (const candidate of candidates) {
-        if (candidate.length < 6 || candidate[candidate.length - 1] !== text[text.length - 1]) continue;
-        if (text.length >= 9 && candidate.startsWith(text.slice(0, 3)) && candidate.endsWith(text.slice(-3)) && editDistance(text, candidate, 3) <= 3) {
-          nearest = candidate;
-          break;
-        }
-        if (candidate.startsWith(text.slice(0, 2)) && lettersContained(text, candidate) && editDistance(text, candidate, 2) <= 2) {
-          nearest = candidate;
-          break;
-        }
-      }
-    }
+    nearest ??= candidates.find((candidate) => isJumbled(text, candidate)) ?? null;
     if (nearest === null) return null;
     corrected.push(nearest);
     changed = true;
@@ -606,11 +571,7 @@ export function searchPaletteCommands(
     return { matches: inSections(listed), correctedQuery: null, note: null };
   }
   const index = searchIndex(commands, displayTitle);
-  const translated = translateSpanishQuery(query, index.words);
-  const normalizedInput = (translated ?? query)
-    .replace(/\bb\/w\b/giu, 'black and white')
-    .replace(/\bblack n white\b/giu, 'black and white');
-  const spelled = normalizedInput.replace(WORD, (word) => americanSpelling(word.toLowerCase()));
+  const spelled = query.replace(WORD, (word) => americanSpelling(word.toLowerCase()));
   const matches = searchWords(index, spelled, recentCommandIds);
   const phrase = normalizeCommandPhrase(spelled);
   const note = phraseNote(phrase);
@@ -621,12 +582,26 @@ export function searchPaletteCommands(
     const listed = new Set(led.map((match) => match.command.id));
     return led.length > 0 ? { matches: [...led, ...matches.filter((match) => !listed.has(match.command.id))], correctedQuery: null, note } : null;
   };
-  if (best > TIER.fuzzy - TIER.keyword) return { matches, correctedQuery: null, note };
-  if (best === TIER.fuzzy - TIER.keyword) return (long ? ledBy(openingPhraseKeys(phrase)) : null) ?? { matches, correctedQuery: null, note };
+  if (best > KEYWORD_SCORE) return { matches, correctedQuery: null, note };
+  // "Add labels" asks what "add label" does, whatever has the keyword "labels".
+  const singular = spelled.replace(PLURAL_S, '$1');
+  const singularPhrase = normalizeCommandPhrase(singular);
+  const listedAsOne = singular !== spelled && plainWordKeys(singularPhrase).length > 0;
+  if (best === KEYWORD_SCORE && !listedAsOne) return (long ? ledBy(openingPhraseKeys(phrase)) : null) ?? { matches, correctedQuery: null, note };
   const begun = ledBy(begunPhraseKeys(phrase));
   if (begun) return begun;
+  // "Match colors" is Match Color to Reference.
+  const one = singular === spelled ? [] : searchWords(index, singular, recentCommandIds);
+  if ((one[0]?.score ?? -1) > KEYWORD_SCORE) return { matches: one, correctedQuery: null, note: phraseNote(singularPhrase) };
   // Words that only begin some keywords of one command name it when there are one or two; of a sentence they say little.
   if (!long && best > LOOSE_SCORE) return { matches, correctedQuery: null, note };
+
+  // Only now, so no Spanish word takes the place of an English one: "add mas" is on its way to "add mask".
+  const english = spanishInEnglish(query);
+  if (english !== null) {
+    const found = searchPaletteCommands(commands, english, recentCommandIds, displayTitle);
+    if (found.matches.length > 0) return { ...found, correctedQuery: found.correctedQuery ?? english };
+  }
 
   const labelKey: LabelKey = (label) => index.entries.find((entry) => !entry.variation && entry.labels.includes(label))?.searchPhraseKeys[0] ?? null;
   const wished = (words: string): PaletteSearchResult | null => {
@@ -640,13 +615,12 @@ export function searchPaletteCommands(
     const corrected = searchWords(index, correctedQuery, recentCommandIds).filter((match) => match.score > LOOSE_SCORE);
     return corrected.length > 0 ? { matches: corrected, correctedQuery, note: phraseNote(normalizeCommandPhrase(correctedQuery)) } : null;
   };
-  /** The naming words together, without bare numbers ("resize to 1080"), then the last one ("lower the saturation"). */
+  /** The naming words together, then the last one, which is mostly the thing: "lower the saturation". */
   const nearest = (): PaletteSearchResult | null => {
     const content = wishContent(phrase);
     if (content.length === 0 || content.length === phrase.split(' ').length && content.length === 1) return null;
-    const withoutNumbers = content.filter((word) => !DIMENSION_TOKEN.test(word)).join(' ');
-    for (const words of new Set([content.join(' '), ...(withoutNumbers ? [withoutNumbers] : []), content[content.length - 1]!, content[0]!])) {
-      const found = searchWords(index, words, recentCommandIds).filter((match) => match.score >= TIER.fuzzy - TIER.keyword).slice(0, MOST_WISHED);
+    for (const words of new Set([content.join(' '), content[content.length - 1]!])) {
+      const found = searchWords(index, words, recentCommandIds).filter((match) => match.score >= KEYWORD_SCORE).slice(0, MOST_WISHED);
       if (found.length > 0) return { matches: found.map(({ command, recent }) => ({ command, recent, score: 0, ranges: [], matchClass: 2 })), correctedQuery: null, note: CLOSEST };
     }
     return null;
