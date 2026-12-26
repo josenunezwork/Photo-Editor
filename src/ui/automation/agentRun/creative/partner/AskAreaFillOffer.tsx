@@ -31,12 +31,20 @@ export function askAreaFillOffer(input: Readonly<{
   };
 }
 
-/** What Ask adds to a device draft that needs a word more than its name: a filled area, or a glare that is still there. */
+/**
+ * What Ask adds to a device draft that needs a word more than its name: a filled area, a glare that is still there, or a
+ * quick edit for words that one new picture serves better ("make her dress blue").
+ */
 export function askDraftOffer(input: Parameters<typeof askAreaFillOffer>[0] & Readonly<{
   requestText: string | undefined;
   areaMarked: boolean;
+  /** The engine can make the words one picture now. */
+  onePicture: boolean;
   onConnectEngine: EngineRoute;
 }>): AskGlareOffer {
-  const { draft, requestText, areaMarked, onOpenEngine, onConnectEngine } = input;
-  return askAreaFillOffer(input) ?? askGlareOffer({ draftGraph: draft?.graph ?? null, requestText, areaMarked, onOpenEngine, onConnectEngine });
+  const { draft, words, requestText, areaMarked, onOpenEngine, onConnectEngine } = input;
+  const offer = askAreaFillOffer(input) ?? askGlareOffer({ draftGraph: draft?.graph ?? null, requestText, areaMarked, onOpenEngine, onConnectEngine });
+  if (offer.engineAction || !draft || !input.onePicture || !onOpenEngine) return offer;
+  return { ...offer, engineAction: <button key="picture-instead" type="button" data-ask-picture-instead="true"
+    className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => { onOpenEngine(words); }}>{ASK_AREA_COPY.pictureInstead}</button> };
 }

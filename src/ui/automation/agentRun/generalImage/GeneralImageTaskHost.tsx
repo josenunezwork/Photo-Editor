@@ -27,6 +27,7 @@ import type { GeneralImageUnsentRequest } from './generalImageUnsentRequest';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 import { createGeneralImageKeepAgainCanvas } from './generalImageKeepAgainCanvas';
 import { readGeneralImageAsset } from './generalImageAsset';
+import { onePictureCapture } from './onePictureLaunch';
 import { COLLECTION_COPY } from './collection/collectionCopy';
 import { createAskPhotoPreviewUrl, sampleAskPhotoPreviewPixels } from '@/ui/automation/agentRun/creative/partner/askPhotoPreview';
 import { resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
@@ -91,7 +92,7 @@ export interface GeneralImageTaskHostProps {
   readonly restored?: GeneralImageUnsentRequest;
   readonly onClose: (unsent?: GeneralImageUnsentRequest) => void;
   readonly onComplete?: (completion: GeneralImageTaskCompletion) => void;
-  readonly onTryOnDevice?: (goal: string) => void;
+  readonly onTryOnDevice?: (goal: string, now?: boolean) => void;
   readonly onOpenEngineDoor?: () => void;
   /** Ask's on-device version of a request, for display while the engine works on it. */
   readonly renderQuickVersion?: (text: string, longEdge: number, signal: AbortSignal) => Promise<string | null>;
@@ -192,10 +193,11 @@ export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDecl
     renderQuickVersion={handoff ? undefined : renderQuickVersion}
     // The card's picture is Ask's own on-device preview of the open photo: display only, nothing is captured or sent.
     previewPhoto={() => createAskPhotoPreviewUrl(sampleAskPhotoPreviewPixels(actions?.sampleMergedPixels, 240), 240)}
-    captureCurrentPhoto={async (selection, signal, localUpscale, allowImageServices = false, attachedPixels = 0) => {
+    captureCurrentPhoto={async (selection, signal, localUpscale, allowImageServices = false, attachedPixels = 0, onePicture) => {
       if (!keeping) return null;
       const workerStatus = lastWorkerStatus.current ?? generalImageConnection.get().worker;
       const providerTarget = askCaptureProviderTarget(workerStatus ?? null, allowImageServices, attachedPixels);
+      if (onePicture) return keeping.canvas.capture(signal, onePictureCapture(onePicture, providerTarget));
       const activeArea = selection !== 'ignore' ? resolveActiveAskArea(useEditorStore.getState().document) : null;
       const effectiveSelection = activeArea?.ignoredDocumentSelection ? 'ignore' : selection;
       return keeping.canvas.capture(signal, {

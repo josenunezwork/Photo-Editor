@@ -1,9 +1,9 @@
 import { countNoun } from '@/lib/shell/copyFormat';
 import { ASK_REFINE_TURN_WORDS } from './askStepCopy';
 
-/** Collapses internal whitespace and strips trailing full stops or exclamation marks for short chip labels. */
+/** Collapses internal whitespace and strips "Look closely." and trailing full stops or exclamation marks for short chip labels. */
 function cleanChipFragment(text: string): string {
-  return text.trim().replace(/\s+/g, ' ').replace(/[.!]+$/, '');
+  return text.trim().replace(/\s+/g, ' ').replace(/[.!]+$/, '').replace(/[.!]+ Look closely$/, '');
 }
 
 /** Strips a leading prefix (for example "Fix:" or "Try:") so callers can pass either raw or pre-labelled text. */

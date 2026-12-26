@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { createElement, type ComponentProps } from 'react';
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
@@ -13,6 +14,8 @@ import { GENERAL_IMAGE_SEND_CARD_COPY } from '@/ui/automation/agentRun/generalIm
 import { engineFailFastGuard } from '@/ui/automation/agentRun/generalImage/engineFailFastGuard';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import type { GeneralImageTaskPanel } from '@/ui/automation/agentRun/generalImage/GeneralImageTaskPanel';
+import { ONE_PICTURE_COPY } from '@/ui/automation/agentRun/generalImage/onePictureCopy';
+import { useOnePictureUndo } from '@/ui/automation/agentRun/generalImage/useOnePictureUndo';
 import { EditorCommandRegistryProvider } from '@/ui/automation/shared/EditorCommandRegistry';
 import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/partner/creativePartnerDemonstrationAdapter';
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
@@ -115,7 +118,7 @@ function session(): CreativePartnerCanvasSessionV1 {
   };
 }
 
-const WORDS = 'Put it on a beach';
+const WORDS = 'Turn it into a watercolor painting';
 const box = () => document.querySelector<HTMLTextAreaElement>('textarea[data-ask-composer="true"]')!;
 const type = (words: string) => fireEvent.change(box(), { target: { value: words } });
 const enter = () => fireEvent.keyDown(box(), { key: 'Enter' });
@@ -288,13 +291,13 @@ describe('the same words after Discard', () => {
       expect(screen.getByText(ASK_COPY.discardedEnginePaused)).toBeTruthy();
       expect(box().value).toBe(words);
       // The person's own engine words are never held by the pause, so they still go.
-      type('Use the image engine to put it on a beach');
+      type('Use the image engine to turn it into a watercolor painting');
       enter();
       await waitFor(() => expect(first.controller.stop).toHaveBeenCalledTimes(1));
     } finally { act(() => engineFailFastGuard.clear()); }
   });
 
-  it.each(['bring back the sky', 'not that, put it on a beach'])('still sends "%s" as a request', async words => {
+  it.each(['bring back the sky', 'not that, turn it into a watercolor painting'])('still sends "%s" as a request', async words => {
     const first = await discardFirstResult();
     type(words);
     enter();
@@ -345,5 +348,46 @@ describe('the same words after Discard', () => {
     enter();
     await settle();
     expect(vi.mocked(first.controller.stop).mock.calls.length > 0, document.body.textContent ?? '').toBe(starts);
+  });
+});
+
+describe('a request this engine cannot make', () => {
+  it('says why, and takes the next request without a way back first', async () => {
+    await openAsk();
+    type('Place it in a kitchen scene');
+    enter();
+    await screen.findByText(ONE_PICTURE_COPY.closed['no-picture']);
+    expect(screen.queryByText(ASK_COPY.engineIdleComposer)).toBeNull();
+    expect(mocks.goals).toEqual([]);
+    type(WORDS);
+    enter();
+    await waitFor(() => expect(mocks.goals).toEqual([WORDS]));
+    expect(box().value).toBe('');
+  });
+});
+
+describe('Undo over one picture that waits for Keep', () => {
+  it('takes back that picture and not the edit below it, and Redo returns it while its Discard can be undone', () => {
+    useEditorStore.setState({ document: createBlankDocument(4, 4, 'Photo') });
+    act(() => useEditorStore.getState().addLayer());
+    let offersUndo = false;
+    const takeBack = vi.fn(() => { offersUndo = true; return true; }), bringBack = vi.fn();
+    const { rerender } = renderHook((at: { picture: string | null; discarded: boolean }) => useOnePictureUndo({ ...at, takeBack, bringBack, canReturn: () => offersUndo }),
+      { initialProps: { picture: 'task' as string | null, discarded: false } });
+    // Where the focus is when the picture arrives; the photo's own keys stop there.
+    const ask = document.body.appendChild(document.createElement('div'));
+    ask.setAttribute('data-automation-workspace-host', 'true');
+    expect(fireEvent.keyDown(ask, { key: 'z', metaKey: true })).toBe(false);
+    expect(takeBack).toHaveBeenCalledTimes(1);
+    rerender({ picture: null, discarded: true });
+    expect(undoCanvasDraft()).toBe(false);
+    expect(fireEvent.keyDown(ask, { key: 'z', metaKey: true, shiftKey: true })).toBe(false);
+    expect(bringBack).toHaveBeenCalledTimes(1);
+    // Back on the photo, then another photo opens: its Undo is its own.
+    rerender({ picture: 'task', discarded: false });
+    rerender({ picture: null, discarded: false });
+    expect(undoCanvasDraft()).toBe(false);
+    expect(takeBack).toHaveBeenCalledTimes(1);
+    ask.remove();
   });
 });

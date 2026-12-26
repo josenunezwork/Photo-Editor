@@ -87,16 +87,13 @@ Ask tells you when it cannot do something, and does not do something else instea
 - **A tool**, such as Straighten, Healing Brush or Place as Layer: you do this step by hand.
 - **Part of it.** If only some of your wishes work, **Keep Supported Changes** keeps those, and the rest stays listed
   until you remove it.
-- **Turn On Image Engine…** for what is not in the photo yet: a thing you want added, or what is behind something large
-  that you take away. It uses an online service and can cost money. A card shows what is sent, to whom and the most it
-  may cost before anything goes out. See [The image engine](general-image-editing.md).
+- **Turn On Image Engine…** for what is not in the photo yet: a thing you want added, what is behind something large that
+  you take away, or your mug in a kitchen. It uses an online service and can cost money. A card shows what is sent, to
+  whom and the most it may cost before anything goes out. With a key from Google most of this is
+  [one picture, in about 15 seconds](general-image-editing.md#one-picture-by-google).
 
-Two things do not work yet, also not with the image engine:
-
-- **A product in a new scene,** such as your mug in a kitchen. The background can become white, another plain color, or
-  blurred.
-- **More picture around the photo.** "Extend the photo to a square" makes the room, and Ask fills it with the colors of
-  the photo's edge.
+One thing does not work yet, also not with the image engine: **more picture around the photo.** "Extend the photo to a
+square" makes the room, and Ask fills it with the colors of the photo's edge.
 
 If the words were not understood, say it shorter and name the thing: "less red" instead of "the reds are too much for
 me".

@@ -46,8 +46,11 @@ interface CanvasDragPort {
   readonly drop: () => void;
 }
 
-/** Transform Selection's box, an open cut-out and Refine Edge's hair brush can stand over a path the tools have not finished, so each keeps its own steps. */
-type CanvasDraftOwner = 'tools' | 'transform-selection' | 'cutout-mend' | 'hair-brush';
+/**
+ * Transform Selection's box, an open cut-out and Refine Edge's hair brush can stand over a path the tools have not finished, so each keeps its own steps.
+ * `ask-picture` is Ask's picture that waits for Keep: a step of Undo too, but no tool is at work in it (`hasLiveCanvasDraft`).
+ */
+type CanvasDraftOwner = 'tools' | 'transform-selection' | 'cutout-mend' | 'hair-brush' | 'ask-picture';
 
 interface OwnedDraft {
   port: CanvasDraftPort | null;
@@ -72,6 +75,7 @@ const owned: Record<CanvasDraftOwner, OwnedDraft> = {
   'transform-selection': { port: null, draft: null, steps: [] },
   'cutout-mend': { port: null, draft: null, steps: [] },
   'hair-brush': { port: null, draft: null, steps: [] },
+  'ask-picture': { port: null, draft: null, steps: [] },
 };
 let dragPort = null as CanvasDragPort | null;
 /** Points and boxes Undo took, oldest first. A new edit or a new draft step clears them, as it clears Redo. */
@@ -211,7 +215,7 @@ export const refreshCanvasDraftLabels = refreshLabels;
 export function hasLiveCanvasDraft(): boolean {
   return useCanvasDraftHistoryStore.getState().draft !== null
     || (dragPort?.label() ?? null) !== null
-    || Object.values(owned).some((own) => (own.port ? own.port.read() : own.draft) !== null);
+    || Object.values(owned).some((own) => own !== owned['ask-picture'] && (own.port ? own.port.read() : own.draft) !== null);
 }
 
 /** Drops the drag that is live on the canvas; false when there is none, or an edit made since is newer. */

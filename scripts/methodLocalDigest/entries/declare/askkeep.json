@@ -1,0 +1,8 @@
+{
+  "lane": "askkeep",
+  "files": [
+    "src/lib/automation/generalImage/sources/types.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Types only: the callback that receives the plain sentence about a paid logo print is also told whether that print was used. No code runs in this file, and a saved Look never makes a paid print, so every pixel a saved Look gives stays the same."
+}

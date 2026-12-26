@@ -1,0 +1,9 @@
+{
+  "lane": "mb-u5-quickedit",
+  "files": [
+    "src/lib/automation/generalImage/areaEdit.ts",
+    "src/lib/automation/generalImage/wholePhotoScale.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "One optional flag, onePicture, lets the photo for one picture by Google keep its own shape and size on the way out. Only the capture for that picture sets it (GeneralImageTaskHost.tsx); without it both branches read exactly as before. A saved Look never makes such a picture, so every pixel a saved Look gives stays the same."
+}
