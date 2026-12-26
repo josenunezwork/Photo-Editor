@@ -230,7 +230,7 @@ describe('healing dab scheduling', () => {
       expect(bad.trace).toEqual(['rollback']);
     });
 
-    it('is asked before the waiting dabs, which are done only when it leaves the stroke to them', async () => {
+    it('is asked before the waiting dabs, and once more after them when it leaves the stroke to them', async () => {
       const taken = queue();
       taken.tasks.shift()!();
       const asked: number[][] = [];
@@ -242,7 +242,7 @@ describe('healing dab scheduling', () => {
       const left = queue();
       left.dabs.release(() => { left.trace.push('commit'); }, (_, waiting) => { asked.push(waiting.map((p) => p.x)); return null; });
       while (left.tasks.length) left.tasks.shift()!();
-      expect(asked.slice(1)).toEqual([[4, 8, 12]]);
+      expect(asked.slice(1)).toEqual([[4, 8, 12], []]);
       expect(left.trace).toEqual([4, 8, 12, 'commit']);
     });
 

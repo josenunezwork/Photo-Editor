@@ -42,13 +42,8 @@ export interface PreparedSelectionFill {
 export type SeenPixels = (rect: RectShape) => ReadbackPixels | null;
 
 /** How much surround a fill of this size may look at: enough to find texture, never the whole of a large photo. */
-export function selectionFillMargin(kind: SelectionFillKind, width: number, height: number, holePixels?: number): number {
-  if (kind === 'smooth' || kind === 'strokes') return 64;
-  // Thin elongated selections (cables, hairs, scratches) need surround proportional to thickness, not diagonal length.
-  const span = holePixels && holePixels > 0
-    ? Math.min(Math.max(width, height), Math.max(Math.min(width, height), Math.round(Math.sqrt(holePixels) * 1.4)))
-    : Math.max(width, height);
-  return Math.min(768, Math.max(64, Math.round(0.8 * span)));
+export function selectionFillMargin(kind: SelectionFillKind, width: number, height: number): number {
+  return kind === 'smooth' || kind === 'strokes' ? 64 : Math.min(768, Math.max(64, Math.round(0.8 * Math.max(width, height))));
 }
 
 /**
@@ -150,11 +145,7 @@ export function prepareSelectionFill(
   if (x1 < x0) return skip('No selected pixels on the active layer.');
 
   const changed = { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
-  let holePixels = 0;
-  for (let y = 0; y < changed.h; y += 1) for (let x = 0; x < changed.w; x += 1) {
-    if (strength[(changed.y - scan.y + y) * scan.w + changed.x - scan.x + x]! > 0) holePixels += 1;
-  }
-  const margin = selectionFillMargin(kind, changed.w, changed.h, holePixels);
+  const margin = selectionFillMargin(kind, changed.w, changed.h);
   // A crop keeps what it cut away on the layer. Nobody sees it, so the fill does not take from it either.
   const canvas = selectionSourceRect(layer, width, height, { x: 0, y: 0, w: selection.width, h: selection.height }, 0.5)
     ?? { x: 0, y: 0, w: width, h: height };

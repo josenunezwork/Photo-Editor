@@ -10,13 +10,11 @@ import { carryLight } from './carriedLight';
 import { Reader, outlinesOf, raysAt, smallCopy, type Box, type Color, type Point, type Ray, type SmallCopy } from './edgeRays';
 import { stripBetween, stripTo, type End, type Strip } from './edgeStrips';
 import { keepToPlainSurround } from './plainSurround';
-import { removeSpotStain } from './spotStain';
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN, fillTexture, type TextureFillImage, type TextureFillOptions } from './textureFill';
 import { setThingsAside } from './thingsAside';
 
-/** A hole narrower than this on both axes has no room for a line to go wrong in. */
-const NARROW = 10;
-const NARROW_LONG = 24;
+/** A hole narrower than this has no room for a line to go wrong in. */
+const NARROW = 24;
 /** Surround a part is filled from: this share of its width and height together, and at least so many pixels. */
 const MARGIN_SHARE = 0.2;
 const MARGIN_LEAST = 64;
@@ -63,22 +61,17 @@ function apartness(reader: Reader, ends: readonly Ray[]): number {
   return counted === 0 ? Infinity : Math.hypot(...between) / counted / Math.sqrt(changes / Math.max(1, places) / 2 + 1);
 }
 
-export interface ContentAwareFillOptions extends TextureFillOptions {
-  /** Skip continuing thin foreground bars (poles, cables, lamp stems) across the hole during whole-stroke healing. */
-  readonly skipBars?: boolean;
-}
-
 /** A line through the hole, the ends from which it goes on outside, the step across it, whether another ground begins there, and whether it leaves the photo. */
 interface Path { readonly strip: Strip; readonly ends: readonly End[]; readonly step: Color; readonly parts: boolean; readonly leaves: boolean }
 
-function pathsOf(image: TextureFillImage, state: Uint8Array, small: SmallCopy, skipBars = false): Path[] {
+function pathsOf(image: TextureFillImage, state: Uint8Array, small: SmallCopy): Path[] {
   const reader = new Reader(small), paths: Path[] = [];
   const { f, x0, y0 } = small;
   const full = ({ x, y }: Point): Point => ({ x: x0 + (x + 0.5) * f - 0.5, y: y0 + (y + 0.5) * f - 0.5 });
   const endOf = ({ p, d, reach }: Ray): End => ({ p: full(p), d, reach: reach * f });
   const picture = { width: image.width, height: image.height, data: image.data, state };
   for (const walk of outlinesOf(small)) {
-    for (const { from, to, by, leaves = false } of carriedThrough(reader, walk, raysAt(reader, walk), skipBars)) {
+    for (const { from, to, by, leaves = false } of carriedThrough(reader, walk, raysAt(reader, walk))) {
       const a = endOf(from), b = to && endOf(to);
       const parts = apartness(reader, to ? [from, to] : [from]) > SAME_GROUND;
       const step: Color = [from.before[0] - from.after[0], from.before[1] - from.after[1], from.before[2] - from.after[2]];
@@ -189,7 +182,7 @@ function fillInto(image: TextureFillImage, state: Uint8Array, own: Uint8Array, n
     for (let p = from; p < from + w; p += 1, q += 1) roles[q] = n === 0 || own[p] === n ? state[p]! : FILL_IGNORED;
   }
   const piece = { width: w, height: h, data: part };
-  const ground = keepToPlainSurround(piece, roles) ?? (options.wideStroke ? null : setThingsAside(piece, roles));
+  const ground = keepToPlainSurround(piece, roles) ?? setThingsAside(piece, roles);
   const filled = fillPiece(piece, roles, ground, options);
   if (!filled) return false;
   carryLight({ width: w, height: h, data: filled }, ground ?? roles, options.native);
@@ -202,7 +195,7 @@ function fillInto(image: TextureFillImage, state: Uint8Array, own: Uint8Array, n
 }
 
 /** The hole's pixels by the part they belong to: how many there are, and the box around them. */
-function holesOf(state: Uint8Array, own: Uint8Array | null, width: number): Map<number, { x0: number; y0: number; x1: number; y1: number; pixels: number }> {
+export function holesOf(state: Uint8Array, own: Uint8Array | null, width: number): Map<number, { x0: number; y0: number; x1: number; y1: number; pixels: number }> {
   const holes = new Map<number, { x0: number; y0: number; x1: number; y1: number; pixels: number }>();
   let last = -1, hole = { x0: 0, y0: 0, x1: 0, y1: 0, pixels: 0 };
   for (let q = state.indexOf(FILL_HOLE); q >= 0; q = state.indexOf(FILL_HOLE, q + 1)) {
@@ -250,24 +243,15 @@ function fillAlong(image: TextureFillImage, roles: Uint8Array, small: SmallCopy,
  * Fills the pixels `roles` marks as the hole and returns the picture. Null when the surround is too thin to copy from.
  * `options` are those of `fillTexture`.
  */
-export function fillContentAware(image: TextureFillImage, roles: Uint8Array, options: ContentAwareFillOptions = {}): Uint8ClampedArray | null {
-  // Translucent stains (coffee, wine, tea, water) keep the photo intact underneath: lift the film instead of pasting over it.
-  const destained = removeSpotStain(image, roles, options.native);
-  if (destained) {
-    options.onProgress?.(1);
-    return destained;
-  }
-  const whole = (progress = options.onProgress): Uint8ClampedArray | null =>
-    fillPiece(image, roles, keepToPlainSurround(image, roles), { ...options, onProgress: progress });
+export function fillContentAware(image: TextureFillImage, roles: Uint8Array, options: TextureFillOptions = {}): Uint8ClampedArray | null {
+  const whole = (progress = options.onProgress): Uint8ClampedArray | null => fillPiece(image, roles, keepToPlainSurround(image, roles), { ...options, onProgress: progress });
   const box = holesOf(roles, null, image.width).get(0);
-  if (!box || Math.min(box.x1 - box.x0, box.y1 - box.y0) < NARROW || Math.max(box.x1 - box.x0, box.y1 - box.y0) < NARROW_LONG) return whole();
+  if (!box || Math.min(box.x1 - box.x0, box.y1 - box.y0) < NARROW) return whole();
   const small = smallCopy(image, roles, box);
-  const paths = pathsOf(image, roles, small, options.skipBars);
+  const paths = pathsOf(image, roles, small);
   if (paths.length === 0) return whole();
   const along = (progress = options.onProgress): Uint8ClampedArray | null => fillAlong(image, roles, small, paths, { ...options, onProgress: progress });
   if (paths.some(({ parts, leaves }) => parts && !leaves)) return along() ?? whole();
-  // Wide interactive strokes stay single-pass to meet the 1.5 s 24 MP budget instead of running both whole and split fills.
-  if (options.wideStroke) return whole();
   // Joints and stripes inside one ground, and lines seen on one side only: often they go on by themselves, and then better than drawn ones.
   const filled = whole((fraction) => options.onProgress?.(fraction / 2));
   if (!filled || paths.every((path) => shows(filled, image.width, path, small.f))) return filled;

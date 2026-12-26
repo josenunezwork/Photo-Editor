@@ -187,52 +187,21 @@ function betweenItsGrounds(reader: Reader, walk: readonly Point[], { s, ray }: P
   return !color || apart(color, own) < Math.min(CHANGED, apart(color, other) + 20);
 }
 
-/** True when a ray bounds a thin foreground bar (pole, cable, stem) with the same background ground just past it. */
-function isThinBarRay(reader: Reader, ray: Ray): boolean {
-  const { p, d, before, after } = ray;
-  const edgeStep = apart(before, after);
-  if (edgeStep < 12) return false;
-  const nx = -d.y, ny = d.x;
-  const ox = -d.x, oy = -d.y;
-  const sampleAt = (side: number): Color | null => {
-    let r = 0, g = 0, b = 0, n = 0;
-    for (const u of [3, 6, 10]) {
-      if (reader.read(p.x + u * ox + side * nx, p.y + u * oy + side * ny)) {
-        r += reader.r; g += reader.g; b += reader.b; n += 1;
-      }
-    }
-    return n > 0 ? [r / n, g / n, b / n] : null;
-  };
-  const nearPos = sampleAt(2), nearNeg = sampleAt(-2);
-  if (!nearPos || !nearNeg) return false;
-  for (const [dir, otherGround] of [[1, nearNeg], [-1, nearPos]] as const) {
-    let matched = 0;
-    for (let dist = 6; dist <= 24; dist += 3) {
-      const far = sampleAt(dir * dist);
-      if (far && apart(far, otherGround) < Math.min(28, edgeStep * 0.45)) matched += 1;
-    }
-    if (matched >= 2) return true;
-  }
-  return false;
-}
-
-/** The lines on which the edges go on through the hole, so that no two cross. When `skipBars` is set, thin bars (poles, cables, stems) crossing the hole are left out so healing erases rather than rebuilds them. */
-export function carriedThrough(reader: Reader, walk: readonly Point[], rays: readonly Ray[], skipBars = false): Carried[] {
-  const activeRays = skipBars ? rays.filter((ray) => barWidth(rays, ray) === 0 && !isThinBarRay(reader, ray)) : rays;
-  if (activeRays.length === 0) return [];
+/** The lines on which the edges go on through the hole, so that no two cross. */
+export function carriedThrough(reader: Reader, walk: readonly Point[], rays: readonly Ray[]): Carried[] {
   const nearest = ({ x, y }: Point): number => {
     const away = walk.map((point) => (point.x - x) ** 2 + (point.y - y) ** 2);
     return away.indexOf(Math.min(...away));
   };
-  let places: Place[] = activeRays.map((ray) => ({ s: ray.s, ray, out: null }));
-  for (const ray of activeRays) {
+  let places: Place[] = rays.map((ray) => ({ s: ray.s, ray, out: null }));
+  for (const ray of rays) {
     // A cable or a rail that comes in on one side only ends at the hole.
-    const out = barWidth(activeRays, ray) ? null : wayOut(reader, ray);
+    const out = barWidth(rays, ray) ? null : wayOut(reader, ray);
     if (out) places.push({ s: nearest(out.to?.p ?? out.by!), ray, out });
   }
   places.sort((a, b) => a.s - b.s || b.ray.s - a.ray.s);
   for (;;) {
-    const lines = belongingTogether(reader.small, walk.length, activeRays, places);
+    const lines = belongingTogether(reader.small, walk.length, rays, places);
     const leaving = places.filter(({ out }) => out && lines.includes(out));
     const wrong = leaving.find((place) => place.out!.leaves && !betweenItsGrounds(reader, walk, place, leaving));
     if (!wrong) return lines;

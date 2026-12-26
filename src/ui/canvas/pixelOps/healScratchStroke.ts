@@ -2,18 +2,15 @@ import type { Compositor } from '@/engine/Compositor';
 import type { Layer } from '@/model/Layer';
 import type { HealSession } from '@/ui/canvas/hooks/interactionTypes';
 import { commitBoundedRegionPixelOpTransaction } from './boundedRegionPixelOpTransaction';
-import { rectOnImage } from './healPastEdge';
 import { healStrokeTileRects, type HealPoint } from './healStroke';
 import { healReadableLayer } from './healTurnedLayer';
 import type { PixelRegionRect } from './regionTileHistory';
 
 /** What a healing stroke records while the pointer is down. `healScratchRepair.ts` heals it once more afterwards. */
 
-/** A source this unlike its place, for one click with a ring of at least this radius, fitted only half. */
-const POOR_CLICK_SCORE = 1_400;
+/** A source this unlike its place fitted only half. Under a ring smaller than this radius one click shows little of that. */
+const POOR_SCORE = 1_400;
 const CLICK_RADIUS = 32;
-/** Above this radius (120 px diameter and up), strokes run whole in the worker instead of blocking the main thread dab by dab. */
-export const WIDE_WORKER_HEAL_RADIUS = 60;
 const MOST_KEPT_BYTES = 64 * 1024 * 1024;
 
 /** What one automatic stroke must remember to be healed again as a whole. Points and rectangles are layer pixels. */
@@ -23,10 +20,11 @@ export class HealScratchStroke {
   kept: { readonly rect: PixelRegionRect; readonly data: Uint8Array }[] = [];
   /** The spot the stroke began on: what its dab put there, and how much of each pixel was the spot. */
   start: { readonly rect: PixelRegionRect; readonly data: Uint8Array; readonly shares: Float32Array } | null = null;
+  /** Whether its whole way was looked along for a line or a stain already. */
+  searched = false;
   private bytes = 0;
+  /** How unlike its place the worst source was, Infinity where a dab found none. */
   private worst = 0;
-  /** True when a wide automatic stroke skipped main-thread dabs so the worker heals it whole on release. */
-  deferredWorker = false;
 
   constructor(readonly radius: number) {}
 
@@ -41,7 +39,7 @@ export class HealScratchStroke {
   /** `score` is how unlike its place the dab's source was; undefined when nothing fitted at all. */
   dab(center: HealPoint, score: number | undefined): void {
     this.way.push(center);
-    this.worst = Math.max(this.worst, score ?? 0);
+    this.worst = Math.max(this.worst, score ?? Infinity);
   }
 
   /** The bytes a dab replaced; for one that grew to hold a whole spot also those it put there, and the spot. */
@@ -56,70 +54,19 @@ export class HealScratchStroke {
     }
   }
 
-  /** Records a point of a wide stroke deferred straight to the worker. */
-  recordWorkerPoint(center: HealPoint): void {
-    this.deferredWorker = true;
-    this.way.push(center);
-  }
-
   /** Whether the dabs may not be left as they are: a stroke may have a line to it, a click may have fitted badly. */
   doubtful(waiting = 0): boolean {
     if (this.bytes > MOST_KEPT_BYTES) return false;
-    return this.deferredWorker || this.way.length + waiting > 1 || this.clicked;
+    return this.way.length + waiting > 1 || this.clicked;
   }
 
-  /** One click that found a source, but not a good one. A refused click has kept nothing and stays refused. */
+  /** Whether a dab found no source, or not a good one. */
+  get poor(): boolean { return this.worst > POOR_SCORE; }
+
+  /** One click that found no source, or a large one that found no good one. */
   get clicked(): boolean {
-    return this.way.length === 1 && this.radius >= CLICK_RADIUS && this.kept.length === 1 && this.worst > POOR_CLICK_SCORE;
+    return this.way.length === 1 && (this.radius >= CLICK_RADIUS || this.worst === Infinity) && this.poor;
   }
-
-  /** A multi-dab drag whose sources fitted poorly and should be replaced as a whole in the worker. */
-  get poorStroke(): boolean {
-    return this.way.length > 1 && this.kept.length > 0 && this.worst > POOR_CLICK_SCORE;
-  }
-}
-
-/**
- * Checks that the layer has opaque pixels around a wide stroke's first point (so empty layers still refuse
- * with "All layers") and records the point for worker healing. Returns false when the layer is transparent here.
- */
-export function recordWideWorkerHealPoint(
-  session: HealSession,
-  center: HealPoint,
-  radius: number,
-  target: { readonly width: number; readonly height: number },
-): boolean {
-  const { scratch } = session;
-  if (!scratch) return false;
-  if (!scratch.deferredWorker) {
-    const checkPad = Math.min(Math.ceil(radius) + 64, 240);
-    const checkRect = rectOnImage({
-      x: Math.floor(center.x - checkPad),
-      y: Math.floor(center.y - checkPad),
-      w: checkPad * 2 + 1,
-      h: checkPad * 2 + 1,
-    }, target);
-    const probe = checkRect ? session.pixels.read(checkRect) : null;
-    let hasOpaque = false;
-    if (probe) {
-      const stride = Math.max(1, Math.floor(Math.min(probe.width, probe.height) / 32));
-      for (let y = 0; y < probe.height && !hasOpaque; y += stride) {
-        for (let x = 0; x < probe.width; x += stride) {
-          if (probe.data[(y * probe.width + x) * 4 + 3] === 255) { hasOpaque = true; break; }
-        }
-      }
-    }
-    if (!hasOpaque) return false;
-  }
-  scratch.recordWorkerPoint(center);
-  return true;
-}
-
-/** Settles a released heal stroke synchronously; warns if an unfinished wide deferred worker stroke was interrupted. */
-export function settlePendingHealStroke(session: HealSession, onInterrupted: () => void): void {
-  const interruptedDeferred = Boolean(session.scratch?.deferredWorker && session.tiles.diff().before.length === 0);
-  session.dabs.settleSync();
-  if (interruptedDeferred && session.tiles.diff().before.length === 0 && !session.refusal) onInterrupted();
 }
 
 /**
@@ -170,27 +117,11 @@ export function preloadHealScratchRepair(): Promise<HealScratchRepair | null> {
  */
 export function healScratchAgain(
   session: HealSession, compositor: Compositor | null, signal: AbortSignal, waiting: readonly HealPoint[], shown: () => void,
-  busyOverlay?: { readonly begin?: (onCancel: () => void, label?: string) => () => void; readonly cancel: () => void },
 ): Promise<void> | null {
   const { scratch } = session;
   if (!scratch?.doubtful(waiting.length) || !compositor) return null;
-  const run = repair
-    ? repair.repairStroke(session, scratch, compositor, signal, waiting, shown)
-    : (!scratch.deferredWorker && waiting.length) ? null
-      : preloadHealScratchRepair().then((code) => (signal.aborted ? undefined : code?.repairStroke(session, scratch, compositor, signal, waiting, shown) ?? undefined));
-  if (!run || !busyOverlay?.begin) return run;
-  let endBusy: (() => void) | null = null;
-  const revealBusy = () => {
-    if (!signal.aborted && !endBusy) endBusy = busyOverlay.begin?.(busyOverlay.cancel, 'Healing') ?? null;
-  };
-  session.revealBusyOverlay = revealBusy;
-  const timer = globalThis.setTimeout(revealBusy, 900);
-  const clearBusy = () => {
-    globalThis.clearTimeout(timer);
-    if (session.revealBusyOverlay === revealBusy) session.revealBusyOverlay = undefined;
-    endBusy?.();
-    endBusy = null;
-  };
-  signal.addEventListener('abort', clearBusy, { once: true });
-  return run.finally(clearBusy);
+  if (repair) return repair.repairStroke(session, scratch, compositor, signal, waiting, shown);
+  // A later answer takes the stroke over, and dabs still waiting would then never be done: they stand instead.
+  if (waiting.length) return null;
+  return preloadHealScratchRepair().then((code) => (signal.aborted ? undefined : code?.repairStroke(session, scratch, compositor, signal, waiting, shown) ?? undefined));
 }

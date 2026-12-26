@@ -192,21 +192,6 @@ export function findSpotHealSource(
   options: SpotHealSearchOptions,
   sourceAllowed?: (x: number, y: number, footprintRadius: number) => boolean,
 ): SpotHealSource | null {
-  return findSpotHealSources(image, target, options, 1, sourceAllowed)[0] ?? null;
-}
-
-/**
- * Finds up to `maxSources` spatially distinct, clean donor positions around `target`,
- * ranked best-first. When `options.refine` is off, returns at most the single
- * unshifted candidate so legacy replay callers see identical bytes.
- */
-export function findSpotHealSources(
-  image: SpotHealImage,
-  target: Readonly<{ x: number; y: number }>,
-  options: SpotHealSearchOptions,
-  maxSources = 4,
-  sourceAllowed?: (x: number, y: number, footprintRadius: number) => boolean,
-): SpotHealSource[] {
   const radius = Math.max(1, Math.min(SPOT_HEAL_MAX_RADIUS, Math.round(options.radius)));
   const targetX = Math.round(target.x);
   const targetY = Math.round(target.y);
@@ -223,7 +208,7 @@ export function findSpotHealSources(
 
   if (options.stats) options.stats.signedGradientReached = 0;
   const targetFits = inBounds(targetX, targetY, image.width, image.height, sampleRadius);
-  if (!targetFits && !options.targetPastEdge) return [];
+  if (!targetFits && !options.targetPastEdge) return null;
   const footprintIsOpaque = (centerX: number, centerY: number): boolean => {
     // The square includes the complete brush footprint *and* every Poisson
     // boundary sample. Literal 255 avoids semi-transparent source leakage.
@@ -252,33 +237,6 @@ export function findSpotHealSources(
   const rowStride = image.width * 4;
   let signedGradientReached = 0;
   let ringSamples = 0;
-  const refined = Boolean(options.refine);
-  const gradWeight = 1.35;
-  const refinedLimit = maxSources > 1 ? Math.max(REFINED_CANDIDATES, maxSources + 2) : REFINED_CANDIDATES;
-  const refineAbove = REFINE_ABOVE_SCORE;
-  // Measure target rim color variance once so interior speck rejection never penalizes genuine two-tone edge donors.
-  let targetRimMeanR = 0, targetRimMeanG = 0, targetRimMeanB = 0, targetRimN = 0, targetRimVar = 0;
-  if (refined && radius > 12) {
-    for (let oy = -sampleRadius; oy <= sampleRadius; oy += scoreStride) for (let ox = -sampleRadius; ox <= sampleRadius; ox += scoreStride) {
-      if (Math.max(Math.abs(ox), Math.abs(oy)) <= radius || !targetSeen(ox, oy, oy === sampleRadius ? -1 : 1)) continue;
-      const ti = ((targetY + oy) * image.width + targetX + ox) * 4;
-      if ((image.data[ti + 3] ?? 0) === 0) continue;
-      targetRimMeanR += image.data[ti] ?? 0; targetRimMeanG += image.data[ti + 1] ?? 0; targetRimMeanB += image.data[ti + 2] ?? 0;
-      targetRimN += 1;
-    }
-    if (targetRimN > 0) {
-      targetRimMeanR /= targetRimN; targetRimMeanG /= targetRimN; targetRimMeanB /= targetRimN;
-      let varSum = 0;
-      for (let oy = -sampleRadius; oy <= sampleRadius; oy += scoreStride) for (let ox = -sampleRadius; ox <= sampleRadius; ox += scoreStride) {
-        if (Math.max(Math.abs(ox), Math.abs(oy)) <= radius || !targetSeen(ox, oy, oy === sampleRadius ? -1 : 1)) continue;
-        const ti = ((targetY + oy) * image.width + targetX + ox) * 4;
-        if ((image.data[ti + 3] ?? 0) === 0) continue;
-        const dr = (image.data[ti] ?? 0) - targetRimMeanR, dg = (image.data[ti + 1] ?? 0) - targetRimMeanG, db = (image.data[ti + 2] ?? 0) - targetRimMeanB;
-        varSum += dr * dr + dg * dg + db * db;
-      }
-      targetRimVar = varSum / targetRimN;
-    }
-  }
   /** `null` when the candidate has no room, or as soon as its ring alone is worse than `limit`. */
   const scoreCandidate = (candidateX: number, candidateY: number, limit = Infinity): number | null => {
     if (!inBounds(candidateX, candidateY, image.width, image.height, sampleRadius)
@@ -295,7 +253,7 @@ export function findSpotHealSources(
       // Use a backward difference on the bottom row to stay inside the
       // admitted donor footprint without dropping the edge's gradient.
       const verticalStride = oy === sampleRadius ? -rowStride : rowStride;
-      if (sum + gradientMismatch * gradWeight > limit * ringSamples) return null;
+      if (sum + gradientMismatch * 1.35 > limit * ringSamples) return null;
       for (let ox = -sampleRadius; ox <= sampleRadius; ox += scoreStride) {
         // The painted footprint is intentionally excluded: evaluate only its
         // surrounding tone/texture, never the defect itself.
@@ -339,28 +297,24 @@ export function findSpotHealSources(
     let contrast = 0;
     let interiorCount = 0;
     let interiorEnergy = 0;
-    let peakInteriorSq = 0;
     for (let oy = -radius; oy <= radius; oy += scoreStride) for (let ox = -radius; ox <= radius; ox += scoreStride) {
       const index = ((candidateY + oy) * image.width + candidateX + ox) * 4;
       const dr = (image.data[index] ?? 0) - sourceR;
       const dg = (image.data[index + 1] ?? 0) - sourceG;
       const db = (image.data[index + 2] ?? 0) - sourceB;
-      const sq = dr * dr + dg * dg + db * db;
-      contrast += sq;
-      if (sq > peakInteriorSq) peakInteriorSq = sq;
+      contrast += dr * dr + dg * dg + db * db;
       for (let c = 0; c < 3; c++) interiorEnergy += ((image.data[index + c] ?? 0) - (image.data[index + c + 4] ?? 0)) ** 2;
       interiorCount += 1;
     }
     // Penalizing all interior contrast picks a blurred disc on skin and grass.
-    // Match boundary roughness instead, with a separate outlier cost for foreign specks (freckles/dust) absent on the target rim.
+    // Match boundary roughness instead, with a separate outlier cost for dust.
     const roughness = (Math.sqrt(sourceEnergy / count) - Math.sqrt(targetEnergy / count)) ** 2;
     const boundaryVariance = sourceEnergy / count;
     const excessContrast = Math.max(0, contrast / interiorCount - boundaryVariance * 8 - 100);
     const interiorRoughness = (Math.sqrt(interiorEnergy / interiorCount) - Math.sqrt(targetEnergy / count)) ** 2;
-    const spikeAllowance = Math.max(1_200, (targetEnergy / count) * 18, targetRimVar * 7);
-    const outlierPenalty = refined && radius > 12 ? Math.max(0, peakInteriorSq - spikeAllowance) * 0.35 : 0;
     if (gradientMismatch > 0) signedGradientReached++;
-    return sum / count + (gradientMismatch / count) * gradWeight + roughness * 4 + interiorRoughness * 2 + excessContrast + outlierPenalty;
+    const signedGradientCost = (gradientMismatch / count) * 1.35;
+    return sum / count + signedGradientCost + roughness * 4 + interiorRoughness * 2 + excessContrast;
   };
 
   const nearest: SpotHealSource[] = [];
@@ -368,12 +322,12 @@ export function findSpotHealSources(
   // the fixed budget, rather than spending all 128 candidates on near rings.
   for (let index = 0; index < maxCandidates; index += 1) {
     const { x: candidateX, y: candidateY } = spotHealCandidate(index, targetX, targetY, exclusion, searchLimit);
-    const score = scoreCandidate(candidateX, candidateY, nearest.length === refinedLimit ? nearest[refinedLimit - 1]!.score : Infinity);
+    const score = scoreCandidate(candidateX, candidateY, nearest.length === REFINED_CANDIDATES ? nearest[REFINED_CANDIDATES - 1]!.score : Infinity);
     if (score === null) continue;
-    if (refined) {
+    if (options.refine) {
       nearest.push({ x: candidateX, y: candidateY, score });
       nearest.sort((a, b) => a.score - b.score);
-      nearest.length = Math.min(nearest.length, refinedLimit);
+      nearest.length = Math.min(nearest.length, REFINED_CANDIDATES);
     }
     const distanceSq = (candidateX - targetX) ** 2 + (candidateY - targetY) ** 2;
     const bestDistanceSq = best ? (best.x - targetX) ** 2 + (best.y - targetY) ** 2 : Infinity;
@@ -384,12 +338,7 @@ export function findSpotHealSources(
     // alpha scan for candidates that could become the next incumbent.
     if (improves && footprintIsOpaque(candidateX, candidateY)) best = { x: candidateX, y: candidateY, score };
   }
-  if (!refined) {
-    if (options.stats) options.stats.signedGradientReached = signedGradientReached;
-    return best ? [best] : [];
-  }
-  const results: SpotHealSource[] = [];
-  if (best) {
+  if (options.refine && best && best.score > REFINE_ABOVE_SCORE) {
     type Mismatch = (x: number, y: number, limit: number) => number | null;
     const shift = (start: SpotHealSource, firstStep: number, mismatch: Mismatch): SpotHealSource => {
       let at = start;
@@ -406,7 +355,12 @@ export function findSpotHealSources(
       }
       return at;
     };
-    // Full-ring pixel-exact color score so fine alignment snaps edges and weaves pixel-by-pixel.
+    let shifted: SpotHealSource = best;
+    for (const start of nearest) {
+      const at = shift(start, Math.max(1, Math.round(radius / 2)), scoreCandidate);
+      if (at.score < shifted.score && footprintIsOpaque(at.x, at.y)) shifted = at;
+    }
+    // The coarse stride steps over whole columns, so the last pixel of an edge's place is found on every ring pixel.
     const ringMismatch: Mismatch = (candidateX, candidateY, limit) => {
       if (!inBounds(candidateX, candidateY, image.width, image.height, sampleRadius)
         || sourceAllowed?.(candidateX, candidateY, sampleRadius) === false) return null;
@@ -419,39 +373,18 @@ export function findSpotHealSources(
         for (let ox = -sampleRadius; ox <= sampleRadius; ox += 1, ti += 4, si += 4) {
           if (inside && ox === -radius) { ox = radius; ti += radius * 8; si += radius * 8; continue; }
           if (!targetWhole && !targetSeen(ox, oy, 0)) continue;
-          const dr = (image.data[ti] ?? 0) - (image.data[si] ?? 0);
-          const dg = (image.data[ti + 1] ?? 0) - (image.data[si + 1] ?? 0);
-          const db = (image.data[ti + 2] ?? 0) - (image.data[si + 2] ?? 0);
-          sum += dr * dr + dg * dg + db * db;
+          for (let c = 0; c < 3; c += 1) sum += ((image.data[ti + c] ?? 0) - (image.data[si + c] ?? 0)) ** 2;
         }
       }
       return sum;
     };
-
-    const refinedPool: SpotHealSource[] = [];
-    const needShift = best.score > refineAbove;
-    const seeds = nearest.length > 0 ? nearest : [best];
-    for (const start of seeds) {
-      let at = needShift ? shift(start, Math.max(1, Math.round(radius / 2)), scoreCandidate) : start;
-      if (needShift && scoreStride > 1) {
-        const fine = ringMismatch(at.x, at.y, Infinity);
-        if (fine !== null) {
-          const snapped = shift({ ...at, score: fine }, scoreStride, ringMismatch);
-          if (footprintIsOpaque(snapped.x, snapped.y)) at = { x: snapped.x, y: snapped.y, score: at.score };
-        }
-      }
-      if (footprintIsOpaque(at.x, at.y)) refinedPool.push(at);
+    const fine = scoreStride > 1 ? ringMismatch(shifted.x, shifted.y, Infinity) : null;
+    if (fine !== null) {
+      const at = shift({ ...shifted, score: fine }, scoreStride, ringMismatch);
+      if (footprintIsOpaque(at.x, at.y)) shifted = { ...at, score: shifted.score };
     }
-    if (refinedPool.length === 0) refinedPool.push(best);
-    refinedPool.sort((a, b) => a.score - b.score);
-    const minSep = Math.max(10, Math.round(radius * 0.9));
-    for (const cand of refinedPool) {
-      if (results.length >= maxSources) break;
-      if (results.every((kept) => Math.hypot(kept.x - cand.x, kept.y - cand.y) >= minSep)) {
-        results.push(cand);
-      }
-    }
+    best = shifted;
   }
   if (options.stats) options.stats.signedGradientReached = signedGradientReached;
-  return results;
+  return best;
 }

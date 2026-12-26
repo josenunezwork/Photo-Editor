@@ -30,9 +30,6 @@ export let strokePendingDirtyRect: CanvasEditing['strokePendingDirtyRect'];
 export let strokeSelectionClip: CanvasEditing['strokeSelectionClip'];
 export let blendHealChannel: CanvasEditing['blendHealChannel'];
 export let blendHealPixelOver: CanvasEditing['blendHealPixelOver'];
-export let composeMultiSourceDonor: CanvasEditing['composeMultiSourceDonor'];
-export let healComposedDonor: CanvasEditing['healComposedDonor'];
-export let healDabDonors: CanvasEditing['healDabDonors'];
 export let healRegion: CanvasEditing['healRegion'];
 export let preloadHealWasm: CanvasEditing['preloadHealWasm'];
 export let applyLiquifyPath: CanvasEditing['applyLiquifyPath'];
@@ -98,10 +95,7 @@ export let HealStrokeTiles: CanvasEditing['HealStrokeTiles'];
 export let healScratchAgain: CanvasEditing['healScratchAgain'];
 export let HealScratchStroke: CanvasEditing['HealScratchStroke'];
 export let preloadHealScratchRepair: CanvasEditing['preloadHealScratchRepair'];
-export let recordWideWorkerHealPoint: CanvasEditing['recordWideWorkerHealPoint'];
-export let settlePendingHealStroke: CanvasEditing['settlePendingHealStroke'];
 export let uploadHealedRect: CanvasEditing['uploadHealedRect'];
-export let WIDE_WORKER_HEAL_RADIUS: CanvasEditing['WIDE_WORKER_HEAL_RADIUS'];
 export let HealStrokePixels: CanvasEditing['HealStrokePixels'];
 export let documentPixelsOnLayer: CanvasEditing['documentPixelsOnLayer'];
 export let healDocumentRect: CanvasEditing['healDocumentRect'];
@@ -137,7 +131,7 @@ export function loadCanvasEditing(): Promise<void> {
       consumePendingStrokeDabs, coverageToTextureBytes, coverageToTextureBytesRegion, extendBrushStroke,
       forkBrushStroke, joinBrushStroke, selectionClipTexelShift, settleJoinedStroke, strokeCoverageSource,
       strokeCoverageStore, strokeDirtyRect, strokeHasCoverage, strokePendingDirtyRect, strokeSelectionClip,
-      blendHealChannel, blendHealPixelOver, composeMultiSourceDonor, healComposedDonor, healDabDonors, healRegion, preloadHealWasm, applyLiquifyPath, composeQuickMaskSelection,
+      blendHealChannel, blendHealPixelOver, healRegion, preloadHealWasm, applyLiquifyPath, composeQuickMaskSelection,
       largestFittingHealDiameter, SPOT_HEAL_AUTOMATIC_MAX_RADIUS, SPOT_HEAL_MAX_REDUCTION, spotHealAutomaticSearchPlan, spotHealDabRect,
       spotHealEdgeDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceFits, spotHealSourceRegionIsOpaque, calmHealRim, keepToSeenTones,
       DEFAULT_DECIMATION_TOLERANCE, LivewireWorkerHost, buildCostMap, computeLivewireLinkField, decimatePath,
@@ -150,7 +144,7 @@ export function loadCanvasEditing(): Promise<void> {
       BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction, applyBucketFillToDrawable,
       bucketFillCoverage, bucketFillCoverageToFullBytes, bucketFillCoverageToRectBytes, computeBucketFillRegion,
       aimHealDab, clearOutside, isSolidWithin, isWithin, partFitsWhenMoved, readPastEdge, rectOnImage,
-      HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles, HealStrokePixels, healScratchAgain, HealScratchStroke, preloadHealScratchRepair, recordWideWorkerHealPoint, settlePendingHealStroke, uploadHealedRect, WIDE_WORKER_HEAL_RADIUS,
+      HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles, HealStrokePixels, healScratchAgain, HealScratchStroke, preloadHealScratchRepair, uploadHealedRect,
       documentPixelsOnLayer, healDocumentRect, healLayerIsPlain, healReadableLayer, healSampleOffset,
       healSourcePoint, turnedHealCoverage, turnedHealDabGeometry, createCompatibleRegionTileDiffCommandParts,
       fullLayerHistoryBytes, imagePixelsRegion, planRegionTileHistory, planRegionTileHistoryFromRects,

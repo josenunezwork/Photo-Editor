@@ -114,8 +114,6 @@ export interface HealSession {
   options: ToolOptionsState;
   /** `offLayer`: the brush only lay beside the layer, which needs no word when the rest of the stroke healed. */
   refusal?: { message: string; action?: ToastAction; offLayer?: boolean };
-  /** Reveals the cancellable "Healing…" pill right away when follow-up input arrives while a wide stroke is running. */
-  revealBusyOverlay?: () => void;
   retirePending?: () => void;
   cancel: () => void;
 }

@@ -57,8 +57,7 @@ are not part of the photo’s file. Brush and Eraser each remember their tip.
 
 **A spot, a scratch or a fold.** Take the Healing Brush, make it a little bigger than the spot, and click. Drag once along a
 scratch or a fold, starting beside the photo where it runs over the edge. **Spot Healing** finds good surroundings by
-itself. If it takes the wrong ones, choose **Sampled** and ⌥-click the place it should copy from. Wide strokes finish
-in the background when you let go, so the window stays free and one Undo takes the whole stroke back.
+itself. If it takes the wrong ones, choose **Sampled** and ⌥-click the place it should copy from.
 
 **The ring of a coffee cup.** Make the Healing Brush a little wider than the ring’s line and drag once round it. When you let
 go, the brown is gone and the picture under it is still there. Wine, tea and ink that you can see through go the same way.

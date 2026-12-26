@@ -3,12 +3,8 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 
 import { blendHealChannel, blendHealPixelOver, healRegion } from './heal';
-import { composeMultiSourceDonor, healComposedDonor, microAlignSampledSource } from './healMultiSource';
 import * as spotHeal from './spotHeal';
 import { seekSpotUnderBrush } from './spotUnderBrush';
-import { createRasterLayer } from '@/model/Layer';
-import { healDabGeometry } from '@/ui/canvas/hooks/gesturePolicies';
-import { aimHealDab } from '@/ui/canvas/pixelOps/healDabAim';
 import { cpuBudgetMs, measureBestCpuMs } from '@/test/cpuBudget';
 import {
   applySpotHealPatches,
@@ -677,86 +673,6 @@ describe('spotHeal', () => {
         (x, y) => x === 145 && y === dabCenter.y);
       expect(source).toEqual({ x: 145, y: 120, score: 0 });
       expect(readsAfterRing).toBe(0);
-    });
-  });
-
-  describe('multi-source composition and sampled micro-alignment', () => {
-    it('stitches two spatially distinct donors along a two-texture boundary and closes the internal seam in linear light', () => {
-      const w = 41, h = 41, cx = 20, cy = 20, r = 13;
-      const holes = new Uint8Array(w * h);
-      for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
-        if (Math.hypot(x - cx, y - cy) <= r) holes[y * w + x] = 1;
-      }
-      // Destination: left half vertical stripes (185 ± 35), right half horizontal stripes (115 ± 35), dark blemish inside hole.
-      const leftTex = (x: number) => 185 + Math.round(35 * Math.sin(x * 0.85));
-      const rightTex = (y: number) => 115 + Math.round(35 * Math.sin(y * 0.85));
-      const dest = grey(w, h, (x, y) => (holes[y * w + x] ? 25 : x < cx ? leftTex(x) : rightTex(y)));
-      // Donor A carries only the left vertical texture; Donor B carries only the right horizontal texture.
-      const srcA = grey(w, h, (x) => leftTex(x));
-      const srcB = grey(w, h, (_x, y) => rightTex(y));
-      const composed = composeMultiSourceDonor([srcA, srcB], dest, holes, w, h);
-      expect(composed.stitched).toBe(true);
-      expect(composed.seamPush).toBeDefined();
-      const multi = healComposedDonor(composed, dest, holes, w, h);
-      const single = healRegion(srcA, dest, holes, w, h, { linearLight: true, multigrid: true });
-      // Multi-source preserves the right half's horizontal stripe variation (which single-source srcA lacks entirely).
-      let multiRightErr = 0, singleRightErr = 0, n = 0;
-      for (let y = cy - 7; y <= cy + 7; y += 1) for (let x = cx + 4; x <= cx + 9; x += 1) {
-        if (!holes[y * w + x]) continue;
-        const truth = rightTex(y);
-        multiRightErr += Math.abs(multi[(y * w + x) * 4]! - truth);
-        singleRightErr += Math.abs(single[(y * w + x) * 4]! - truth);
-        n += 1;
-      }
-      expect(multiRightErr / n).toBeLessThan(singleRightErr / n * 0.55);
-    });
-
-    it('snaps a user-sampled patch within +-3 px to align a stripe phase on the rim', () => {
-      const tw = 31, th = 31, pad = 3;
-      const stripe = (x: number, y: number) => 130 + Math.round(40 * Math.sin((x + y * 0.25) * 0.75));
-      const target = { width: tw, height: th, data: grey(tw, th, stripe) };
-      // Source window shifted by (+2, 0) so the optimal snap back is (-2, 0).
-      const sw = tw + pad * 2, sh = th + pad * 2;
-      const win = { width: sw, height: sh, data: grey(sw, sh, (x, y) => stripe(x - pad + 2, y - pad)) };
-      const shift = microAlignSampledSource(target, win, pad, 10, pad);
-      expect(shift).toEqual({ dx: -2, dy: 0 });
-    });
-
-    it('reads document-space target pixels when micro-aligning All layers on an offset plain layer', () => {
-      const W = 220, H = 220;
-      // Vertical stripes in document space; target at doc (140, 140) on a layer offset by (+60, +60).
-      const stripe = (x: number, y: number) => 130 + Math.round(40 * Math.sin((x + y * 0.25) * 0.75));
-      const docPx = grey(W, H, stripe);
-      const layer = { ...createRasterLayer({ name: 'Offset', width: 160, height: 160 }), offset: { x: 60, y: 60 } };
-      const doc = { id: 'd', width: W, height: H, layers: [layer], selection: null } as unknown as Parameters<typeof healDabGeometry>[1];
-      const target = { kind: 'layer' as const, layer, width: 160, height: 160, offset: layer.offset };
-      const readRects: { x: number; y: number; w: number; h: number }[] = [];
-      const readDoc = (rect: { x: number; y: number; w: number; h: number }) => {
-        readRects.push(rect);
-        const data = new Uint8Array(rect.w * rect.h * 4);
-        for (let y = 0; y < rect.h; y += 1) {
-          const s = ((rect.y + y) * W + rect.x) * 4;
-          data.set(docPx.subarray(s, s + rect.w * 4), y * rect.w * 4);
-        }
-        return { width: rect.w, height: rect.h, data };
-      };
-      // Source point shifted by +2 px in X relative to stripes so micro-alignment snaps dx = -2 if it reads doc (140,140).
-      const geomAt = (sz: number) => healDabGeometry(target, doc, { x: 140, y: 140 }, { x: 62, y: 140 }, true, sz);
-      const geom = geomAt(20)!;
-      const gen = aimHealDab({
-        geometry: geom, geometryAt: geomAt, diameter: 20, layer, docPoint: { x: 140, y: 140 },
-        sampleMerged: true, space: { width: W, height: H }, firstDab: true, read: readDoc,
-      });
-      let step = gen.next();
-      while (!step.done) step = gen.next();
-      // Every document read for the target must sit around doc x≈140 (layer x=80 + offset 60), never at un-offset layer x=80.
-      const targetRead = readRects.find((r) => r.w === geom.targetRect.w && r.h === geom.targetRect.h);
-      expect(targetRead).toEqual({
-        x: geom.targetRect.x + 60,
-        y: geom.targetRect.y + 60,
-        w: geom.targetRect.w,
-        h: geom.targetRect.h,
-      });
     });
   });
 });

@@ -1,17 +1,5 @@
-export type SelectionFillKind = 'texture' | 'smooth' | 'strokes';
-
-export interface StrokeMaskPoint {
-  readonly x: number;
-  readonly y: number;
-}
-
-/** Capsule mask built inside the worker so wide healing strokes avoid main-thread mask loops on pointer-up. */
-export interface StrokeCapsuleMask {
-  readonly radius: number;
-  readonly points: readonly StrokeMaskPoint[];
-  /** Neighbouring unfilled stroke segments excluded from sampling until their wave completes. */
-  readonly exclude?: readonly (readonly StrokeMaskPoint[])[];
-}
+/** `healing` is `texture` for all that a healing ring went over: a cable that crosses it with nothing on it has to go, too. */
+export type SelectionFillKind = 'texture' | 'smooth' | 'strokes' | 'healing';
 
 export interface SelectionFillWorkerRequest {
   readonly kind: SelectionFillKind;
@@ -19,9 +7,6 @@ export interface SelectionFillWorkerRequest {
   readonly height: number;
   readonly pixels: ArrayBuffer;
   readonly state: ArrayBuffer;
-  readonly skipBars?: boolean;
-  readonly wideStroke?: boolean;
-  readonly strokeMask?: StrokeCapsuleMask;
 }
 
 export type SelectionFillWorkerResponse =
