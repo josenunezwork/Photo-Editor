@@ -153,14 +153,19 @@ function createRealSessionHarness(options: {
    */
   const composite = (doc: Document): { width: number; height: number; data: Uint8Array } => {
     const { width, height } = doc, data = new Uint8Array(width * height * 4);
+    // Kept per effect: worked out again for every pixel it was a third of this file's time.
+    const shifts = new Map<AdjustmentNode, readonly number[]>();
     const shift = (effect: AdjustmentNode) => {
       const { settings } = splitOpVersionedParams(effect.type, effect.params);
       const by = Math.round(12 * Math.max(-1, Math.min(1, Object.values(settings).reduce<number>((sum, value) => sum + (typeof value === 'number' ? value : 0), 0))));
-      return effect.type === 'color-temperature' ? [by, 0, -by] : [by, by, by];
+      const made = effect.type === 'color-temperature' ? [by, 0, -by] : [by, by, by];
+      shifts.set(effect, made);
+      return made;
     };
-    const recolor = (rgba: Uint8Array, at: number, effect: AdjustmentNode, share: number) => shift(effect).forEach((by, channel) => {
-      rgba[at + channel] = Math.max(0, Math.min(255, Math.round(rgba[at + channel]! + by * share)));
-    });
+    const recolor = (rgba: Uint8Array, at: number, effect: AdjustmentNode, share: number) => {
+      const by = shifts.get(effect) ?? shift(effect);
+      for (let channel = 0; channel < 3; channel++) rgba[at + channel] = Math.max(0, Math.min(255, Math.round(rgba[at + channel]! + by[channel]! * share)));
+    };
     for (const layer of doc.layers) {
       if (!layer.visible) continue;
       const mask = layer.hasMask && layer.maskEnabled ? maskStore.get(layer.id) : undefined;
@@ -176,7 +181,7 @@ function createRealSessionHarness(options: {
         if (raster) {
           const sx = Math.floor((x + 0.5 - layer.offset.x) * raster.width / layer.size.w), sy = Math.floor((y + 0.5 - layer.offset.y) * raster.height / layer.size.h);
           if (sx < 0 || sy < 0 || sx >= raster.width || sy >= raster.height) continue;
-          pixel.set(raster.data.subarray((sy * raster.width + sx) * 4, (sy * raster.width + sx) * 4 + 4));
+          for (let channel = 0; channel < 4; channel++) pixel[channel] = raster.data[(sy * raster.width + sx) * 4 + channel]!;
           for (const effect of effects) recolor(pixel, 0, effect, within(effect, x, y));
           const top = pixel[3]! / 255 * share, under = data[at + 3]! / 255 * (1 - top), alpha = top + under;
           for (let channel = 0; channel < 3; channel++) data[at + channel] = alpha === 0 ? 0 : Math.round((pixel[channel]! * top + data[at + channel]! * under) / alpha);
@@ -1655,7 +1660,12 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
    */
   const reopened = async (from: ReturnType<typeof createRealSessionHarness>, edit?: (h: ReturnType<typeof createRealSessionHarness>) => void, reload = true, mayRefuse = false) => {
     const saved = useEditorStore.getState().document!, base = from.layerStore.get('base')!;
-    const packed = async ({ width, height, data }: { width: number; height: number; data: Uint8Array | Uint8ClampedArray }) => new Uint8Array([...new Uint8Array(new Uint32Array([width, height]).buffer), ...data]);
+    const packed = async ({ width, height, data }: { width: number; height: number; data: Uint8Array | Uint8ClampedArray }) => {
+      const bytes = new Uint8Array(8 + data.length);
+      bytes.set(new Uint8Array(new Uint32Array([width, height]).buffer));
+      bytes.set(data, 8);
+      return bytes;
+    };
     const project = await parseGimpshopProject(new File([(await createGimpshopArchive({ document: saved, viewport: useEditorStore.getState().viewport,
       readLayerPixels: () => base, readMaskPixels: from.readMaskPixels, encodePixels: packed })).slice()], 'Photo.gimpshop'));
     const { document, sourceLayerIdByRuntimeId } = remapImportedDocumentIds(project.document);
