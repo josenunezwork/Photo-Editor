@@ -1,4 +1,4 @@
-import { countNoun, dimensionText, shortenName } from '@/lib/shell/copyFormat';
+import { countNoun, countText, dimensionText, shortenName } from '@/lib/shell/copyFormat';
 
 export const ANOTHER_SIZE_COPY = {
   title: 'Same in Another Size',
@@ -40,4 +40,21 @@ export const SIZE_NEWS_COPY = {
   closed: 'Closed meanwhile',
   changed: 'Changed meanwhile. Update it again.',
   failed: 'Could not be updated. Nothing was changed there; try again.',
+} as const;
+
+export const EXPORT_SIZES_COPY = {
+  all: (count: number) => `Export All ${countText(count)} Sizes`,
+  updateFirst: (count: number) => `Update and Export All ${countText(count)}`,
+  sending: (at: number, of: number) => `Exporting size ${at.toString()} of ${of.toString()}…`,
+  sent: (files: readonly string[]) => `${countNoun(files.length, 'file')} exported: ${files.map((name) => shortenName(name, 28)).join(', ')}`,
+  left: (sent: number, titles: readonly string[]) => `${sent > 0 ? `${countNoun(sent, 'file')} exported. ` : ''}Not exported: ${titles.map((title) => shortenName(title, 28)).join(', ')}`,
+  stopped: (sent: number) => (sent > 0 ? `Stopped after ${countNoun(sent, 'file')}` : 'Export canceled'),
+  behind: (titles: readonly string[]) => `${named(titles)} ${titles.length > 1 ? 'do' : 'does'} not have your last change yet`,
+  updateAndExport: 'Update and Export',
+  asTheyAre: 'Export as They Are',
+  cancel: 'Cancel',
+  busy: 'Finish the edit in progress first.',
+  hidden: 'Every layer in it is hidden',
+  notShown: 'It could not be brought to the front, which exporting it needs.',
+  failed: 'It could not be exported. Export it by itself to see why.',
 } as const;

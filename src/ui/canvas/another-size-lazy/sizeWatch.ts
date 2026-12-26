@@ -1,4 +1,7 @@
 import { pixelCount } from '@/lib/document/sizeNews';
+import { offeredExportFormat } from '@/lib/export/exportFormats';
+import { provideSizeExports } from '@/lib/export/quickPresets';
+import { sizeExports } from '@/lib/export/sizeExports';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { registerSizeUpdate, useSizeNews } from '@/lib/shell/anotherSizeState';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
@@ -21,6 +24,8 @@ export function watchSizes(actions: () => CanvasActions | null): () => void {
   let soon = 0, rest = 0;
   let reading: AbortController | null = null;
   const look = () => {
+    const sizes = openSizes(), open = sizes.length > 1 ? sizes.map(({ document, isOpen, tabId }) => ({ tabId, documentId: document.id, name: document.name, isOpen, offered: offeredExportFormat(document) })) : [];
+    if (JSON.stringify(open) !== JSON.stringify(useSizeNews.getState().open)) useSizeNews.setState({ open });
     const renderer = shopReadyPort()?.renderer();
     if (!renderer || useSizeNews.getState().updating) return;
     const found = sizesBehind(renderer), { behind, from } = useSizeNews.getState();
@@ -42,6 +47,7 @@ export function watchSizes(actions: () => CanvasActions | null): () => void {
     soon = window.setTimeout(look, SOON_MS);
     rest = window.setTimeout(() => { void read(); }, REST_MS);
   };
+  provideSizeExports(sizeExports((documentId) => openSizes().find(({ document }) => document.id === documentId)?.document.sizeLink?.size));
   const stops = [
     useEditorStore.subscribe((state, before) => { if (state.document !== before.document) changed(); }),
     useDocumentTabsStore.subscribe((state, before) => { if (state.tabs !== before.tabs || state.activeTabId !== before.activeTabId) changed(); }),
@@ -53,6 +59,6 @@ export function watchSizes(actions: () => CanvasActions | null): () => void {
     for (const stop of stops) stop();
     clearTimeout(soon); clearTimeout(rest);
     reading?.abort();
-    useSizeNews.setState({ behind: new Map(), from: null });
+    useSizeNews.setState({ open: [], behind: new Map(), from: null });
   };
 }

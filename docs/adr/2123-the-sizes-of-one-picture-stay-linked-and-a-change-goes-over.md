@@ -21,6 +21,10 @@ two of them. Now the picture and the sizes made from it share a link.
 - **Changed in two of them.** Words, a look or a picture that a person changed in more than one size, or took out of one and
   worked on in another, are shown side by side, each size's own. One choice holds for all sizes; **Leave each as it is**
   keeps every one, and that size is asked again only when the others change it once more.
+- **Sent together.** Export Image offers all open sizes in one press. Each goes out as it last did, by itself or with the
+  others; one that never did takes the format of the picture beside it, in its own pixels. How a size went out is kept in
+  the browser under the size's own id, so it holds after the file was closed. Sizes that lack a change are brought up to
+  date first where the button says so; Quick Export asks before it does.
 - **Pixels are compared, not painted over.** The prints of a layer's pixels are taken once the hand has rested, and again
   before an update, so a stroke made in one size is not lost to another.
 

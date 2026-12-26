@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 
+import type { ExportFormat } from '@/lib/export/exportFormats';
+
 interface AnotherSizeDialogState {
   readonly asked: boolean;
   readonly open: boolean;
@@ -15,6 +17,8 @@ export const fitPhotoInto = (fitInto: { readonly width: number; readonly height:
 export const closeAnotherSize = (): void => { useAnotherSizeDialog.setState({ open: false }); };
 
 interface SizeNewsState {
+  /** The open sizes of the picture on screen, itself included, in the order of their tabs. None while it has no others. */
+  readonly open: readonly { readonly tabId: string; readonly documentId: string; readonly name: string; readonly isOpen: boolean; /** The format Export starts from. */ readonly offered: ExportFormat }[];
   /** The tabs of the sizes a change has not reached, with their names. */
   readonly behind: ReadonlyMap<string, string>;
   /** The size that has the change: null while there is nothing to bring. */
@@ -23,7 +27,7 @@ interface SizeNewsState {
 }
 
 /** What the open sizes of one picture have for each other. What finds it out loads once such a picture is open. */
-export const useSizeNews = create<SizeNewsState>(() => ({ behind: new Map(), from: null, updating: false }));
+export const useSizeNews = create<SizeNewsState>(() => ({ open: [], behind: new Map(), from: null, updating: false }));
 
 /** One thing that was changed in more than one size. */
 export interface SizeQuestion {
