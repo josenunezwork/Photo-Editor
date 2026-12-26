@@ -361,7 +361,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/find-specks-lazy/speckRings.ts',
     'src/ui/canvas/find-specks-lazy/speckWorkerHost.ts',
   ],
-  // Picking the History Brush fetches it; the old pixels have to be read then anyway. So does Show as Before in History.
+  // Picking the History Brush fetches it, and so does Show as Before in History: both have old pixels to read then anyway.
   'menu-rare-history-brush': [
     'src/ui/canvas/hooks/historyBrushPixels.ts', 'src/lib/document/layerPixelStory.ts', 'src/state/visitHistoryStep.ts',
   ],
