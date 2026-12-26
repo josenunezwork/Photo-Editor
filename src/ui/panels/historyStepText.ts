@@ -72,7 +72,7 @@ function effectStepText(label: string, step: Extract<AutomationMintedRecipeStep,
 
 /** Steps whose point is the photo's new size, by stored label. A turn changes the size too, but nobody asked it to. */
 const SIZE_STEP_NAMES: Readonly<Record<string, string>> = {
-  'Canvas size': 'Canvas', 'Scale image': 'Image size', Crop: 'Crop', 'Reveal All': 'Reveal All', [TRIM_COPY.title]: TRIM_COPY.title,
+  'Canvas size': 'Canvas', 'Image size': 'Image size', 'Scale image': 'Image size', Crop: 'Crop', 'Reveal All': 'Reveal All', [TRIM_COPY.title]: TRIM_COPY.title,
 };
 
 function sizeStepText(command: Command): HistoryStepText | null {

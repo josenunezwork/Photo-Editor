@@ -43,6 +43,7 @@ function CustomAspectInput({ label, value, onCommit, onInvalidChange, errorId, i
 
   // A blank field is an abandoned edit and reverts; any other unusable value stays put with a reason.
   const commit = (input: HTMLInputElement) => {
+    if (input.validity.badInput) { onInvalidChange(true); return; }
     if (draft === null) return;
     if (draft.trim() === '') { setDraft(null); onInvalidChange(false); return; }
     const next = input.valueAsNumber;
@@ -50,6 +51,17 @@ function CustomAspectInput({ label, value, onCommit, onInvalidChange, errorId, i
     setDraft(null);
     onInvalidChange(false);
     if (next !== value) onCommit(next, input);
+  };
+
+  // Chromium keeps `value === ""` when non-numeric text ("e", "--") flips `validity.badInput`, so React's onChange can miss it.
+  const syncLive = (input: HTMLInputElement) => {
+    const text = input.value;
+    setDraft(text);
+    if (input.validity.badInput) { if (!invalid) onInvalidChange(true); return; }
+    if (text.trim() === '') { if (invalid) onInvalidChange(false); return; }
+    const next = input.valueAsNumber;
+    const outOfRange = !Number.isFinite(next) || !(next >= MIN_ASPECT && next <= MAX_ASPECT);
+    if (outOfRange !== invalid) onInvalidChange(outOfRange);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -61,7 +73,7 @@ function CustomAspectInput({ label, value, onCommit, onInvalidChange, errorId, i
       const input = event.currentTarget;
       const typed = input.valueAsNumber;
       // Leaving commits, and the next Enter is the crop's. A refused figure keeps the caret beside its reason.
-      if (draft === null || (typed >= MIN_ASPECT && typed <= MAX_ASPECT)) input.blur();
+      if (!input.validity.badInput && (draft === null || (typed >= MIN_ASPECT && typed <= MAX_ASPECT))) input.blur();
       else commit(input);
     } else if (event.key === 'Escape') {
       event.preventDefault();
@@ -86,8 +98,10 @@ function CustomAspectInput({ label, value, onCommit, onInvalidChange, errorId, i
     max={MAX_ASPECT}
     min={MIN_ASPECT}
     onBlur={(event) => commit(event.currentTarget)}
-    onChange={(event) => { setDraft(event.currentTarget.value); if (invalid) onInvalidChange(false); }}
+    onChange={(event) => syncLive(event.currentTarget)}
+    onInput={(event) => syncLive(event.currentTarget)}
     onKeyDown={onKeyDown}
+    onKeyUp={(event) => syncLive(event.currentTarget)}
     onFocus={(event) => event.currentTarget.select()}
     step="0.1"
     value={draft ?? value}

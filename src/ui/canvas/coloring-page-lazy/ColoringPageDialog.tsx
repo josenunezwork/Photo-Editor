@@ -7,17 +7,25 @@ import { buildColoringPageSvg, computeColoringPagePdfLayout, encodeColoringPageP
 import { ColoringPageCancelledError, DEFAULT_COLORING_PAGE_OPTIONS, PAINT_COLORS_MAX, PAINT_COLORS_MIN, type ColoringPageKind, type ColoringPageOptions, type ColoringPagePaperSize, type ColoringPageResult, type ColoringPageScope, type ColoringPageSubjectGuide } from '@/lib/coloringPage/coloringPageTypes';
 import { createColoringPageSession, type ColoringPageSession } from '@/lib/coloringPage/coloringPageWorkerClient';
 import { downloadBlob, stripExportExtension, type PixelBuffer } from '@/lib/export/exportFormats';
-import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
+import { defaultExportPaper } from '@/lib/export/quickPresets';
 import { closeColoringPage, useColoringPageDialog } from '@/lib/shell/coloringPageState';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import type { Document } from '@/model/Document';
-import { flushPendingRasterCommit, hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import { useEditorStore } from '@/state/editorStore';
+import { readSmall } from '@/ui/canvas/restore-old-photo-lazy/photoAsSeen';
+import { readOpenPhoto } from '@/ui/canvas/restore-old-photo-lazy/readOpenPhoto';
 import { useBeforePress } from '@/ui/hooks/useBeforePress';
 import { Dialog, Slider, ToggleGroup } from '@/ui/primitives';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBMIT_REASON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+
+const READ_COPY = {
+  busy: 'Finish the current edit first, then open Coloring Page.',
+  noPhoto: 'Could not read the photo. Try again.',
+  unread: 'Could not read the photo. Try again.',
+} as const;
 
 function rgbaUrl(w: number, h: number, data: Uint8Array): string | null {
   if (w <= 0 || h <= 0 || typeof document === 'undefined' || typeof ImageData === 'undefined') return null;
@@ -38,42 +46,45 @@ function extractFaceBoxes(fg: FaceConfidenceGridV1 | null) {
 
 function ColoringPageSheet() {
   const doc = useEditorStore((s) => s.document);
+  const docId = doc?.id ?? null;
   const [source, setSource] = useState<{ document: Document; pixels: PixelBuffer; key: string; url: string | null } | null>(null);
   const [guide, setGuide] = useState<ColoringPageSubjectGuide | null>(null);
-  const [options, setOptions] = useState<ColoringPageOptions>(DEFAULT_COLORING_PAGE_OPTIONS);
-  const [result, setResult] = useState<ColoringPageResult | null>(null);
+  const [options, setOptions] = useState<ColoringPageOptions>(() => ({ ...DEFAULT_COLORING_PAGE_OPTIONS, paperSize: defaultExportPaper() === 'letter' ? 'letter' : 'a4' }));
+  const [resultEntry, setResultEntry] = useState<{ readonly key: string; readonly value: ColoringPageResult } | null>(null);
   const [status, setStatus] = useState('Reading the photo…'); const [progress, setProgress] = useState<number | null>(null);
   const [working, setWorking] = useState(true); const [keeping, setKeeping] = useState(false);
   const [before, setBefore] = useState(false); const [printZoom, setPrintZoom] = useState(false);
 
   const sessionRef = useRef<ColoringPageSession | null>(null); const keepAbortRef = useRef<AbortController | null>(null); const focusRef = useRef<HTMLButtonElement | null>(null);
   const attachKindFocus = useCallback((el: HTMLDivElement | null) => { focusRef.current = el?.querySelector<HTMLButtonElement>('[role="radio"][tabindex="0"]') ?? null; }, []);
+  const handleClose = useCallback(() => { keepAbortRef.current?.abort(); sessionRef.current?.dispose(); sessionRef.current = null; closeColoringPage(); }, []);
+
+  useEffect(() => { if (!doc) handleClose(); }, [doc, handleClose]);
+
+  const result = resultEntry?.value ?? null;
   const thumbUrl = useMemo(() => (result?.referenceImage ? rgbaUrl(result.referenceImage.width, result.referenceImage.height, result.referenceImage.rgba) : null), [result?.referenceImage]);
   const layout = useMemo(() => (result ? computeColoringPagePdfLayout(result, options.paperSize) : null), [result, options.paperSize]);
   const svgUrl = useMemo(() => (result ? URL.createObjectURL(new Blob([buildColoringPageSvg(result, options.paperSize, thumbUrl)], { type: 'image/svg+xml;charset=utf-8' })) : null), [result, options.paperSize, thumbUrl]);
   useEffect(() => () => { if (svgUrl) URL.revokeObjectURL(svgUrl); }, [svgUrl]);
-  const handleClose = useCallback(() => { keepAbortRef.current?.abort(); sessionRef.current?.dispose(); sessionRef.current = null; closeColoringPage(); }, []);
 
   useEffect(() => {
+    if (!docId) return undefined;
     const abort = new AbortController(); const session = createColoringPageSession(); sessionRef.current = session;
-    setSource(null); setGuide(null); setResult(null); setWorking(true); setProgress(null); setBefore(false); setStatus('Reading the photo…');
-    const port = shopReadyPort(); try { flushPendingRasterCommit(); } catch { /* Checked below. */ }
-    const st = useEditorStore.getState(); const opened = st.document;
-    if (!port || !opened) { setWorking(false); setStatus('Could not read the photo. Try again.'); return () => { abort.abort(); session.dispose(); }; }
-    if (port.editIsActive() || hasPendingRasterCommit() || st.automationDocumentIsolationActive || Boolean(st.automationIsolationQuarantine)) { setWorking(false); setStatus('Finish the current edit first, then open Coloring Page.'); return () => { abort.abort(); session.dispose(); }; }
+    setSource(null); setGuide(null); setResultEntry(null); setWorking(true); setProgress(null); setBefore(false); setStatus('Reading the photo…');
     void (async () => {
       try {
-        await awaitPendingFullResolutionUpgrade(opened.id);
-        const curDoc = useEditorStore.getState().document; const renderer = port.renderer();
-        if (abort.signal.aborted || !curDoc || curDoc.id !== opened.id || !renderer || renderer.isContextLost()) { setWorking(false); setStatus('Could not read the photo. Try again.'); return; }
-        const sample = await renderer.captureCompositeSampleAsync(curDoc, 1280, abort.signal);
-        if (abort.signal.aborted || !sample || sample.width <= 0 || sample.height <= 0) { setWorking(false); setStatus('Could not read the photo. Try again.'); return; }
-        const pixels: PixelBuffer = { width: sample.width, height: sample.height, data: new Uint8Array(sample.data) };
-        setSource({ document: curDoc, pixels, key: `${curDoc.id}-${curDoc.revision.toString()}`, url: rgbaUrl(pixels.width, pixels.height, pixels.data) });
+        const read = await readOpenPhoto(READ_COPY, abort.signal, async (compositor, photo) => {
+          const sample = await readSmall(compositor, photo, 1280, abort.signal);
+          return sample && sample.width > 0 && sample.height > 0 ? { document: photo.document, sample } : null;
+        });
+        if (abort.signal.aborted) return;
+        if (typeof read === 'string') { setWorking(false); setStatus(read); return; }
+        const pixels: PixelBuffer = { width: read.sample.width, height: read.sample.height, data: new Uint8Array(read.sample.data) };
+        setSource({ document: read.document, pixels, key: `${read.document.id}-${read.document.revision.toString()}`, url: rgbaUrl(pixels.width, pixels.height, pixels.data) });
         const { runSubjectCutoutWorker } = await import('@/ui/canvas/segmentation-lazy/subjectCutoutWorkerClient');
         if (abort.signal.aborted) return;
         let fg: FaceConfidenceGridV1 | null = null;
-        const cutout = await runSubjectCutoutWorker({ width: pixels.width, height: pixels.height, rgba: new Uint8Array(pixels.data), documentId: curDoc.id }, abort.signal, (g) => { fg = g; });
+        const cutout = await runSubjectCutoutWorker({ width: pixels.width, height: pixels.height, rgba: new Uint8Array(pixels.data), documentId: read.document.id }, abort.signal, (g) => { fg = g; });
         if (abort.signal.aborted) return;
         const subjectAlpha = cutout?.alpha?.length === pixels.width * pixels.height ? cutout.alpha : null;
         const faceBoxes = extractFaceBoxes(fg);
@@ -81,10 +92,12 @@ function ColoringPageSheet() {
       } catch { if (!abort.signal.aborted) { setWorking(false); setStatus('Could not read the photo. Try again.'); } }
     })();
     return () => { abort.abort(); keepAbortRef.current?.abort(); session.dispose(); if (sessionRef.current === session) sessionRef.current = null; };
-  }, [doc?.id]);
+  }, [docId]);
 
   const { kind, detail, colorCount, scope, paperSize } = options;
   const workerPaper: ColoringPagePaperSize = kind === 'paint-by-numbers' ? paperSize : 'a4';
+  const requestKey = source ? `${source.key}|${guide ? 'g' : 'n'}|${kind}|${detail.toString()}|${colorCount.toString()}|${scope}|${workerPaper}` : '';
+
   useEffect(() => {
     if (!source || !sessionRef.current) return undefined;
     const abort = new AbortController(); setWorking(true); setProgress(null); let pTimer: number | null = null;
@@ -92,15 +105,18 @@ function ColoringPageSheet() {
       const started = Date.now();
       pTimer = window.setTimeout(() => { if (!abort.signal.aborted) { setStatus('Drawing outlines…'); setProgress((p) => p ?? 0.15); } }, 950);
       void sessionRef.current?.run({ photoKey: source.key, rgba: source.pixels.data, width: source.pixels.width, height: source.pixels.height, guide, options: { kind, detail, colorCount, scope, paperSize: workerPaper }, signal: abort.signal, onProgress: (p) => { if (!abort.signal.aborted && Date.now() - started >= 950) { setStatus('Drawing outlines…'); setProgress(p); } } }).then(
-        (next) => { if (!abort.signal.aborted) { if (pTimer) window.clearTimeout(pTimer); setResult(next); setWorking(false); setProgress(null); setStatus(''); } },
+        (next) => { if (!abort.signal.aborted) { if (pTimer) window.clearTimeout(pTimer); setResultEntry({ key: requestKey, value: next }); setWorking(false); setProgress(null); setStatus(''); } },
         (err) => { if (!abort.signal.aborted && !(err instanceof ColoringPageCancelledError)) { if (pTimer) window.clearTimeout(pTimer); setWorking(false); setProgress(null); setStatus('Could not read the photo. Try again.'); } },
       );
     }, 55);
     return () => { window.clearTimeout(delay); if (pTimer) window.clearTimeout(pTimer); abort.abort(); };
-  }, [source, guide, kind, detail, colorCount, scope, workerPaper]);
+  }, [source, guide, kind, detail, colorCount, scope, workerPaper, requestKey]);
+
+  const isCurrent = Boolean(source && resultEntry && resultEntry.key === requestKey);
+  const canKeep = Boolean(isCurrent && !working && !keeping);
 
   const handleSavePdf = async (paper: ColoringPagePaperSize) => {
-    if (!result || !source) return;
+    if (!canKeep || !result || !source) return;
     try {
       const pdf = await encodeColoringPagePdf(result, paper, thumbUrl);
       downloadBlob(new Blob([pdf.buffer.slice(pdf.byteOffset, pdf.byteOffset + pdf.byteLength) as ArrayBuffer], { type: 'application/pdf' }), `${stripExportExtension(source.document.name || 'photo')}-${result.kind === 'paint-by-numbers' ? 'paint-by-numbers' : 'coloring-page'}-${paper}.pdf`);
@@ -109,7 +125,7 @@ function ColoringPageSheet() {
   };
 
   const handleKeep = async () => {
-    if (!source || !result || keeping || working) return;
+    if (!canKeep || !source || !result) return;
     if (useEditorStore.getState().document !== source.document) { setStatus('The photo changed. Open Coloring Page again.'); return; }
     const ac = new AbortController(); keepAbortRef.current = ac; setKeeping(true); setStatus('Adding vector layers…');
     try {
@@ -119,14 +135,13 @@ function ColoringPageSheet() {
       shopReadyPort()?.markDirty();
       shopReadyPort()?.notify(result.kind === 'paint-by-numbers' ? 'Added Paint by Numbers as editable vector layers.' : 'Added Coloring Page as editable vector layers.', 'info');
       handleClose();
-    } catch (e) { if (!ac.signal.aborted && !(e instanceof ColoringPageCancelledError)) { setStatus('Could not read the photo. Try again.'); setKeeping(false); } }
+    } catch (e) { if (!ac.signal.aborted && !(e instanceof ColoringPageCancelledError)) { setStatus('Could not keep the coloring page. Try again.'); setKeeping(false); } }
   };
 
   const beforePress = useBeforePress({ showing: before, onChange: setBefore });
   const colorReadout = result?.kind === 'paint-by-numbers' && result.palette.length !== colorCount ? `${result.palette.length.toString()} of ${colorCount.toString()}` : colorCount.toString();
   const paperLabel = paperSize === 'a4' ? 'A4' : 'Letter';
   const isLandscape = source ? source.pixels.width > source.pixels.height : (doc ? doc.width > doc.height : true);
-  const canKeep = Boolean(source && result && !working && !keeping);
 
   return (
     <Dialog icon={PenTool} initialFocusRef={focusRef} onOpenChange={(o) => { if (!o) handleClose(); }} open subtitle={`${paperLabel} · ${isLandscape ? 'Landscape' : 'Portrait'}`} surfaceWidthClass="w-[min(880px,calc(100vw-24px))]" title="Coloring Page" tone="tool" footer={

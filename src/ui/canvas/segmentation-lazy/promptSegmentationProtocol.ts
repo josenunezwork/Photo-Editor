@@ -5,8 +5,8 @@ import type { ThingPrint } from '@/lib/segmentation/sameThing';
 /** One point the person marked, in the pixel space of the requested output (which covers the whole encoded photo). */
 export interface PromptPoint { readonly x: number; readonly y: number }
 
-/** `click` decodes the one point; `stroke` decodes each sampled stroke point and returns their merged mask. */
-export type PromptMode = 'click' | 'stroke';
+/** `click` decodes the one point for the whole thing it lies on, `part` only for what lies right there; `stroke` decodes each sampled stroke point and returns their merged mask. */
+export type PromptMode = 'click' | 'part' | 'stroke';
 
 export interface PromptFrame { readonly width: number; readonly height: number; readonly rgba: Uint8Array }
 
@@ -95,6 +95,8 @@ export type PromptSegmentationRequest =
   | { readonly kind: 'print'; readonly id: number; readonly wasmUrl: string; readonly frame: PromptFrame; readonly outline: Uint32Array }
   /** Looks for the remembered thing in another photo; with `at` (shares of the photo) somebody pointed it out. */
   | { readonly kind: 'same-thing'; readonly id: number; readonly wasmUrl: string; readonly frame: PromptFrame; readonly print: ThingPrint; readonly at?: PromptPoint }
+  /** What may stand behind a hole, for a fill to start from (behindHole.ts). `view` is `VIEW_SIZE` square and clear in the hole; `download` is the yes to that model. */
+  | { readonly kind: 'behind-hole'; readonly id: number; readonly wasmUrl: string; readonly view: Uint8Array; readonly download?: true }
   /** The answer to a `source-request` of decode or refine `id`: the photo at most `maxEdge` on its long edge, or null. */
   | { readonly kind: 'source'; readonly id: number; readonly frame: PromptFrame | null }
   /** Aborts request `id` only; the worker, its compiled models and the resident photo stay. */
@@ -115,4 +117,6 @@ export type PromptSegmentationReply =
   | { readonly id: number; readonly kind: 'somebody'; readonly isSomebody: boolean }
   | { readonly id: number; readonly kind: 'print'; readonly print: ThingPrint | null }
   | { readonly id: number; readonly kind: 'same-thing'; readonly found: SameThingFound | null }
+  /** Null where somebody who stays in the photo stands at the hole. */
+  | { readonly id: number; readonly kind: 'behind-hole'; readonly picture: Uint8ClampedArray<ArrayBuffer> | null }
   | { readonly id: number; readonly kind: 'unavailable'; readonly reason: PromptUnavailableReason; readonly detail?: string };

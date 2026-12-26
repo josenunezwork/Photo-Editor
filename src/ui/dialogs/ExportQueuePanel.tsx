@@ -233,14 +233,14 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
         {/* One visible size field, with the size of the file beside it; Scale, Width and Height sit under one disclosure. */}
         <div className="space-y-1 [&_label>span:first-child]:min-w-[4.5rem]">
         {/* One row for both shapes, so choosing Shop or Web changes what it says and moves nothing. */}
-        {dimensionsAvailable ? <div className="flex items-center gap-2">
+        {dimensionsAvailable ? <div className="flex flex-wrap items-center gap-2">
           <ToggleGroup coarse="floor" label={EXPORT_FLOW_COPY.sizeShape} value={square ? 'square' : 'edge'}
             items={[
               { value: 'edge', label: EXPORT_FLOW_COPY.longEdge, tooltip: EXPORT_FLOW_COPY.longEdgeHint, disabled: deepColor, disabledReason: deepColor ? COPY.deepNative : undefined },
               { value: 'square', label: EXPORT_FLOW_COPY.squareShape, tooltip: EXPORT_FLOW_COPY.squareHint, disabled: deepColor, disabledReason: deepColor ? COPY.deepNative : undefined },
             ]}
             onValueChange={(shape) => { setSizeNotice(null); onSquare?.(shape === 'square'); }} />
-          <div className="min-w-0 flex-1">
+          <div className="min-w-[6.5rem] flex-1">
             {square ? <DraftNumberInput
               aria-label={EXPORT_FLOW_COPY.square} inputRef={scaleInputRef} key="square" label="" math max={square.max} min={1} step={1} unit="px" value={square.size}
               onClamp={square.onClamp} onCommit={(value) => square.onChange(Math.round(value))}
@@ -261,7 +261,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
             {dimensionText(square?.size ?? dimensions.width!, square?.size ?? dimensions.height!)}
           </output>
         </div> : null}
-        {dimensionsAvailable ? <div className="relative"><ExportOptionsDisclosure title={EXPORT_FLOW_COPY.moreSizes}>
+        {dimensionsAvailable ? <ExportOptionsDisclosure action={sizeAction} title={EXPORT_FLOW_COPY.moreSizes}>
           <div className="space-y-1 [&_label>span:first-child]:min-w-[4.5rem]">
             <DraftNumberInput
               disabled={deepColor} disabledTooltip={COPY.deepNative}
@@ -283,7 +283,7 @@ export function ExportQueuePanel({ queue, rows, deepColor, source, limits, limit
               onCommit={(value) => { setSizeNotice(null); if (square) square.onChange(Math.round(value)); else if (!deepColor && source.width && source.height) onEdit({ type: 'scale', scale: exportScaleForSide(source.height, value, savable) }); }}
             />
           </div>
-        </ExportOptionsDisclosure>{sizeAction ? <div className="absolute right-0 top-3.5">{sizeAction}</div> : null}</div> : <>
+        </ExportOptionsDisclosure> : <>
           {/* No pixel size to show: Scale is the only size that can still be set. */}
           <DraftNumberInput
             disabled={deepColor} disabledTooltip={COPY.deepNative} inputRef={scaleInputRef}

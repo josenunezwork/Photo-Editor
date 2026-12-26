@@ -1,4 +1,5 @@
 import { linearToSrgb, rgbaToHex, srgbToLinear } from '@/lib/color/color';
+import { linearRgbOfLab, oklabOf } from '@/lib/color/oklab';
 import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { boxBlurSeparable, fitGuidedField } from '@/lib/pixelOps/scalarFieldFilter';
 import { colorName } from '@/lib/shell/colorName';
@@ -8,7 +9,7 @@ import { ColoringPageCancelledError, PAINT_COLORS_MAX, PAINT_COLORS_MIN, type Co
 
 export interface OklabImage { readonly width: number; readonly height: number; readonly L: Float32Array; readonly a: Float32Array; readonly b: Float32Array }
 interface LabColor { readonly L: number; readonly a: number; readonly b: number; readonly r: number; readonly g: number; readonly bl: number; readonly hex: string }
-interface Region { readonly id: number; colorIndex: number; readonly thingId: number; pixels: number; sumL: number; sumA: number; sumB: number; touchesFrame: boolean; poleX: number; poleY: number; inscribedRadius: number; faceHits: number }
+interface Region { readonly id: number; colorIndex: number; readonly thingId: number; pixels: number; sumL: number; sumA: number; sumB: number; touchesFrame: boolean; poleX: number; poleY: number; inscribedRadius: number; faceHits: number; subHits: number }
 export interface SegmentedPage {
   readonly width: number; readonly height: number; readonly original: OklabImage; readonly smoothed: OklabImage;
   readonly grad: Float32Array; readonly regionMap: Int32Array<ArrayBuffer>; readonly distSq: Float32Array;
@@ -21,17 +22,9 @@ const SRGB_LIN = Float32Array.from({ length: 256 }, (_, i) => srgbToLinear(i / 2
 const byte = (v: number) => Math.max(0, Math.min(255, Math.round(linearToSrgb(Math.max(0, Math.min(1, v))) * 255)));
 export const oklabDistSq = (l1: number, a1: number, b1: number, l2: number, a2: number, b2: number) => (l1 - l2) ** 2 + ((a1 - a2) * 2.45) ** 2 + ((b1 - b2) * 2.45) ** 2;
 
-function rgbToOklab(rb: number, gb: number, bb: number): [number, number, number] {
-  const r = SRGB_LIN[rb & 255]!; const g = SRGB_LIN[gb & 255]!; const b = SRGB_LIN[bb & 255]!;
-  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
-  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
-  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
-}
-
 function labToColor(L: number, a: number, b: number): LabColor {
-  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3; const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3; const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
-  const r = byte(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s); const g = byte(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s); const bl = byte(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s);
+  const [lr, lg, lb] = linearRgbOfLab(L, a, b);
+  const r = byte(lr); const g = byte(lg); const bl = byte(lb);
   return { L, a, b, r, g, bl, hex: rgbaToHex({ r: r / 255, g: g / 255, b: bl / 255, a: 1 }) };
 }
 
@@ -76,19 +69,20 @@ function quantize({ width: w, height: h, L, a, b }: OklabImage, kT: number, acti
   return { labels, palette };
 }
 
-function labelAndPoles(labels: Int32Array, thing: Uint8Array, protect: Uint8Array | null, { width: w, height: h, L, a, b }: OklabImage) {
+function labelAndPoles(labels: Int32Array, thing: Uint8Array, protect: Uint8Array | null, subMask: Uint8Array | null, { width: w, height: h, L, a, b }: OklabImage) {
   const n = w * h; const regionMap = new Int32Array(n).fill(-1); const regions: Region[] = []; const q = new Int32Array(n);
   for (let s = 0; s < n; s += 1) {
     const col = labels[s]!; if (col < 0 || regionMap[s] !== -1) continue;
     const tid = thing[s]!; const id = regions.length; let hd = 0; let tl = 0; q[tl++] = s; regionMap[s] = id;
-    let pixels = 0; let sumL = 0; let sumA = 0; let sumB = 0; let faceHits = 0; let touchesFrame = false;
+    let pixels = 0; let sumL = 0; let sumA = 0; let sumB = 0; let faceHits = 0; let subHits = 0; let touchesFrame = false;
     while (hd < tl) {
       const p = q[hd++]!; const x = p % w; const y = (p - x) / w;
-      pixels += 1; sumL += L[p]!; sumA += a[p]!; sumB += b[p]!; if (protect?.[p]) faceHits += 1; if (x === 0 || y === 0 || x === w - 1 || y === h - 1) touchesFrame = true;
+      pixels += 1; sumL += L[p]!; sumA += a[p]!; sumB += b[p]!; if (protect?.[p]) faceHits += 1; if (subMask && subMask[p]! >= 128) subHits += 1;
+      if (x === 0 || y === 0 || x === w - 1 || y === h - 1) touchesFrame = true;
       const go = (nb: number) => { if (regionMap[nb] === -1 && labels[nb] === col && thing[nb] === tid) { regionMap[nb] = id; q[tl++] = nb; } };
       if (x > 0) go(p - 1); if (x + 1 < w) go(p + 1); if (y > 0) go(p - w); if (y + 1 < h) go(p + w);
     }
-    regions.push({ id, colorIndex: col, thingId: tid, pixels, sumL, sumA, sumB, touchesFrame, poleX: (s % w) + 0.5, poleY: ((s - (s % w)) / w) + 0.5, inscribedRadius: -1, faceHits });
+    regions.push({ id, colorIndex: col, thingId: tid, pixels, sumL, sumA, sumB, touchesFrame, poleX: (s % w) + 0.5, poleY: ((s - (s % w)) / w) + 0.5, inscribedRadius: -1, faceHits, subHits });
   }
   const distSq = new Float32Array(n);
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) { const i = y * w + x; const r = regionMap[i]!; distSq[i] = r < 0 || x === 0 || y === 0 || x === w - 1 || y === h - 1 || regionMap[i - 1] !== r || regionMap[i + 1] !== r || regionMap[i - w] !== r || regionMap[i + w] !== r ? 0 : 1e12; }
@@ -108,13 +102,23 @@ function labelAndPoles(labels: Int32Array, thing: Uint8Array, protect: Uint8Arra
 function namePalette(palette: readonly LabColor[], shares: readonly number[]): PaintPaletteEntry[] {
   const names = palette.map((c) => colorName(c.hex) || 'Gray'); const groups = new Map<string, number[]>();
   names.forEach((nm, i) => { const g = groups.get(nm) ?? []; g.push(i); groups.set(nm, g); });
+  const quals = ['Pale ', 'Light ', 'Soft ', 'Mid ', 'Warm ', 'Rich ', 'Deep ', 'Dark ', 'Very dark '];
   for (const [base, ids] of groups) if (ids.length > 1) {
-    const low = base.replace(/^(Light|Pale|Soft|Dark|Deep|Mid|Grayish)\s+/i, '').toLowerCase();
-    const q = ids.length === 2 ? ['Light ', 'Deep '] : ['Pale ', 'Light ', 'Mid ', 'Deep ', 'Dark ', 'Rich ', 'Soft ', 'Warm '];
+    const low = base.replace(/^(Very dark|Light|Pale|Soft|Dark|Deep|Mid|Grayish|Warm|Rich)\s+/i, '').toLowerCase();
+    const q = ids.length === 2 ? ['Light ', 'Deep '] : quals;
     [...ids].sort((u, v) => palette[v]!.L - palette[u]!.L).forEach((idx, r) => { names[idx] = q[r] ? `${q[r]}${low}` : `${base} ${(r + 1).toString()}`; });
   }
   const seen = new Set<string>();
-  return palette.map((c, i) => { let label = names[i]!; for (let k = 2; seen.has(label); k += 1) label = `${names[i]!} ${k.toString()}`; seen.add(label); return { number: i + 1, hex: c.hex, name: label, areaShare: shares[i] ?? 0 }; });
+  return palette.map((c, i) => {
+    let label = names[i]!;
+    if (seen.has(label)) {
+      const low = label.replace(/^(Very dark|Light|Pale|Soft|Dark|Deep|Mid|Grayish|Warm|Rich)\s+/i, '').toLowerCase();
+      const alt = quals.map((q) => `${q}${low}`).find((cand) => !seen.has(cand));
+      if (alt) label = alt; else for (let k = 2; seen.has(label); k += 1) label = `${names[i]!} ${k.toString()}`;
+    }
+    seen.add(label);
+    return { number: i + 1, hex: c.hex, name: label, areaShare: shares[i] ?? 0 };
+  });
 }
 
 export function segmentColoringPage(rgba: Uint8Array | Uint8ClampedArray, srcW: number, srcH: number, options: ColoringPageOptions, guide: ColoringPageSubjectGuide | null, signal?: AbortSignal, onProgress?: (p: number) => void): SegmentedPage {
@@ -122,8 +126,14 @@ export function segmentColoringPage(rgba: Uint8Array | Uint8ClampedArray, srcW: 
   const down = downsamplePixelBuffer({ width: srcW, height: srcH, data: rgba instanceof Uint8Array ? rgba : new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength) }, 768);
   const { width: w, height: h, data } = down; const n = w * h;
   const L = new Float32Array(n); const a = new Float32Array(n); const b = new Float32Array(n);
-  for (let i = 0; i < n; i += 1) { const o = i * 4; const al = data[o + 3]! / 255; [L[i], a[i], b[i]] = rgbToOklab(Math.round(data[o]! * al + 255 * (1 - al)), Math.round(data[o + 1]! * al + 255 * (1 - al)), Math.round(data[o + 2]! * al + 255 * (1 - al))); }
+  for (let i = 0; i < n; i += 1) {
+    const o = i * 4; const al = data[o + 3]! / 255;
+    const rb = Math.round(data[o]! * al + 255 * (1 - al)); const gb = Math.round(data[o + 1]! * al + 255 * (1 - al)); const bb = Math.round(data[o + 2]! * al + 255 * (1 - al));
+    [L[i], a[i], b[i]] = oklabOf(SRGB_LIN[rb & 255]!, SRGB_LIN[gb & 255]!, SRGB_LIN[bb & 255]!);
+  }
   const original: OklabImage = { width: w, height: h, L, a, b }; const origGrad = computeGrad(original);
+  // Lightly denoised gradient keeps crisp textured-object boundaries (woven basket, knit shoe) that heavy smoothing blurs.
+  const fineGrad = computeGrad({ width: w, height: h, L: boxBlurSeparable(L, w, h, 1), a: boxBlurSeparable(a, w, h, 1), b: boxBlurSeparable(b, w, h, 1) });
   let subjectMask: Uint8Array | null = null; let hasSubject = false;
   if (guide?.subjectAlpha && guide.width > 0 && guide.height > 0) {
     const res = new Uint8Array(n); let fg = 0;
@@ -152,7 +162,9 @@ export function segmentColoringPage(rgba: Uint8Array | Uint8ClampedArray, srcW: 
 
   onProgress?.(0.2);
   const smoothed = smoothOklab(original, Math.max(2, Math.round((options.kind === 'coloring' ? 5 : 6) - t * 2.4)), (options.kind === 'coloring' ? 0.0055 : 0.008) * (1.2 - t * 0.45), protectMask, options.kind === 'coloring');
-  const grad = computeGrad(smoothed); onProgress?.(0.45);
+  const grad = computeGrad(smoothed);
+  for (let i = 0; i < n; i += 1) grad[i] = Math.max(grad[i]!, fineGrad[i]! * 0.65);
+  onProgress?.(0.45);
   const reqColors = options.kind === 'paint-by-numbers' ? Math.max(PAINT_COLORS_MIN, Math.min(PAINT_COLORS_MAX, Math.round(Number.isFinite(options.colorCount) ? options.colorCount : 14))) : Math.round(12 + t * 12);
   const { labels: rawLabels, palette } = quantize(smoothed, reqColors, activeMask, subjectMask, options.kind === 'paint-by-numbers');
   const labelMap = rawLabels;
@@ -181,7 +193,7 @@ export function segmentColoringPage(rgba: Uint8Array | Uint8ClampedArray, srcW: 
   let regionMap = new Int32Array(n).fill(-1); let regions: Region[] = []; let distSq = new Float32Array(n);
 
   const mergePass = (strictOnly: boolean): boolean => {
-    ({ regionMap, regions, distSq } = labelAndPoles(labelMap, thingMap, protectMask, smoothed)); if (regions.length <= 1) return false;
+    ({ regionMap, regions, distSq } = labelAndPoles(labelMap, thingMap, protectMask, subjectMask, smoothed)); if (regions.length <= 1) return false;
     const adj = new Map<number, Map<number, { len: number; gradSum: number; strong: number }>>();
     const addE = (u: number, v: number, g: number) => { let m = adj.get(u); if (!m) { m = new Map(); adj.set(u, m); } let e = m.get(v); if (!e) { e = { len: 0, gradSum: 0, strong: 0 }; m.set(v, e); } e.len += 1; e.gradSum += g; if (g >= strongT) e.strong += 1; };
     for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
@@ -191,28 +203,80 @@ export function segmentColoringPage(rgba: Uint8Array | Uint8ClampedArray, srcW: 
     }
     const par = Int32Array.from({ length: regions.length }, (_, i) => i); const cPx = Float64Array.from(regions, (r) => r.pixels);
     const cL = Float64Array.from(regions, (r) => r.sumL); const cA = Float64Array.from(regions, (r) => r.sumA); const cB = Float64Array.from(regions, (r) => r.sumB);
+    const cSub = Float64Array.from(regions, (r) => r.subHits);
     const find = (x: number): number => { let c = x; while (par[c] !== c) c = par[c]!; return c; };
-    const join = (ch: number, tg: number) => { par[ch] = tg; cPx[tg]! += cPx[ch]!; cL[tg]! += cL[ch]!; cA[tg]! += cA[ch]!; cB[tg]! += cB[ch]!; };
+    const join = (ch: number, tg: number) => { par[ch] = tg; cPx[tg]! += cPx[ch]!; cL[tg]! += cL[ch]!; cA[tg]! += cA[ch]!; cB[tg]! += cB[ch]!; cSub[tg]! += cSub[ch]!; };
     const colCnt = options.kind === 'paint-by-numbers' && !strictOnly ? new Int32Array(Math.max(1, palette.length)) : null;
     let alive = 0; if (colCnt) for (const r of regions) if (r.colorIndex >= 0 && r.colorIndex < colCnt.length) { if (colCnt[r.colorIndex] === 0) alive += 1; colCnt[r.colorIndex]! += 1; }
     let merges = 0; const order = regions.map((_, i) => i).sort((u, v) => regions[u]!.pixels - regions[v]!.pixels);
+    const crossSub = (ru: number, rv: number) => {
+      if (!subjectMask || subjectOnly) return false;
+      const su = cSub[ru]! / Math.max(1, cPx[ru]!); const sv = cSub[rv]! / Math.max(1, cPx[rv]!);
+      return (su >= 0.65 && sv <= 0.35) || (sv >= 0.65 && su <= 0.35);
+    };
+
+    // Pass 1: Collapse thin transition/anti-aliasing halo ribbons sandwiched between two contrasting neighbors so no double lines form.
+    if (!strictOnly) {
+      const haloMaxRad = options.kind === 'coloring' ? 8.2 - t * 1.4 : Math.max(strictRad * 0.92, 8.5 - t * 1.4);
+      for (const rid of order) {
+        const reg = regions[rid]!; const nb = adj.get(rid);
+        if (find(rid) !== rid || !nb || nb.size < 2 || reg.inscribedRadius > haloMaxRad || reg.pixels > n * 0.04) continue;
+        let perim = 0; for (const [, e] of nb) perim += e.len;
+        if (perim / Math.sqrt(Math.max(1, reg.pixels)) < 4.3) continue;
+        const nbs: Array<{ root: number; len: number; L: number; a: number; b: number }> = []; const seen = new Set<number>();
+        for (const [nid, e] of nb) { const rn = find(nid); if (rn === rid || seen.has(rn) || regions[rn]!.thingId !== reg.thingId || cPx[rn]! <= cPx[rid]! * 1.3) continue; seen.add(rn); nbs.push({ root: rn, len: e.len, L: cL[rn]! / cPx[rn]!, a: cA[rn]! / cPx[rn]!, b: cB[rn]! / cPx[rn]! }); }
+        if (nbs.length < 2) continue;
+        nbs.sort((x, y) => y.len - x.len); const u = nbs[0]!; const v = nbs[1]!;
+        if ((u.len + v.len) / Math.max(1, perim) < 0.62) continue;
+        const rL = cL[rid]! / cPx[rid]!; const rA = cA[rid]! / cPx[rid]!; const rB = cB[rid]! / cPx[rid]!;
+        const dL = v.L - u.L; const dA = (v.a - u.a) * 2.45; const dB = (v.b - u.b) * 2.45;
+        const seg2 = dL * dL + dA * dA + dB * dB; if (seg2 < 0.012) continue;
+        const pL = rL - u.L; const pA = (rA - u.a) * 2.45; const pB = (rB - u.b) * 2.45;
+        const proj = (pL * dL + pA * dA + pB * dB) / seg2;
+        if (proj > 0.08 && proj < 0.92) {
+          const perp2 = (pL - proj * dL) ** 2 + (pA - proj * dA) ** 2 + (pB - proj * dB) ** 2;
+          if (perp2 < seg2 * 0.14) {
+            const target = proj <= 0.5 ? u.root : v.root;
+            join(rid, target);
+            if (colCnt && reg.colorIndex >= 0 && --colCnt[reg.colorIndex]! === 0) alive -= 1;
+            merges += 1;
+          }
+        }
+      }
+    }
+
+    // Pass 2: Absorb tiny / unreadable regions into their closest neighbor.
     for (const rid of order) {
       const reg = regions[rid]!; const nb = adj.get(rid); if (find(rid) !== rid || !nb?.size) continue;
       if (strictOnly ? reg.inscribedRadius >= strictRad : reg.pixels >= minAreaPx && reg.inscribedRadius >= minRad) continue;
       if (colCnt && alive <= Math.max(PAINT_COLORS_MIN, Math.round(reqColors * 0.85)) && reg.colorIndex >= 0 && colCnt[reg.colorIndex] === 1 && reg.inscribedRadius >= strictRad && reg.pixels >= 48) continue;
       let best = -1; let bestSc = Infinity; const rL = cL[rid]! / cPx[rid]!; const rA = cA[rid]! / cPx[rid]!; const rB = cB[rid]! / cPx[rid]!;
-      for (const [nid, e] of nb) { const rn = find(nid); if (rn === rid) continue; const sameT = regions[rn]!.thingId === reg.thingId; if (!strictOnly && !sameT && (options.kind === 'paint-by-numbers' ? reg.inscribedRadius >= strictRad * 0.92 : reg.pixels >= Math.max(16, minAreaPx * 0.14))) continue; const sc = (oklabDistSq(rL, rA, rB, cL[rn]! / cPx[rn]!, cA[rn]! / cPx[rn]!, cB[rn]! / cPx[rn]!) * 1.3 + (e.gradSum / e.len) * 0.55) / (1 + e.len * 0.04) + (sameT ? 0 : 0.6); if (sc < bestSc) { bestSc = sc; best = rn; } }
+      for (const [nid, e] of nb) { const rn = find(nid); if (rn === rid) continue; const sameT = regions[rn]!.thingId === reg.thingId; if (!strictOnly && !sameT && (options.kind === 'paint-by-numbers' ? reg.inscribedRadius >= strictRad * 0.92 : reg.pixels >= Math.max(16, minAreaPx * 0.14))) continue; const sc = (oklabDistSq(rL, rA, rB, cL[rn]! / cPx[rn]!, cA[rn]! / cPx[rn]!, cB[rn]! / cPx[rn]!) * 1.3 + (e.gradSum / e.len) * 0.55) / (1 + Math.min(0.8, e.len * 0.008)) + (sameT ? 0 : 0.6) + (crossSub(rid, rn) ? 0.35 : 0); if (sc < bestSc) { bestSc = sc; best = rn; } }
       if (best >= 0) { join(rid, best); if (colCnt && reg.colorIndex >= 0 && --colCnt[reg.colorIndex]! === 0) alive -= 1; merges += 1; }
     }
+
+    // Pass 3 (Coloring Page): Dissolve smooth wall/sky/skin shading ramps in lowest-edge-first order without crossing subject edges.
     if (options.kind === 'coloring' && !strictOnly) {
+      const pairs: Array<{ u: number; v: number; score: number; face: boolean; flat: boolean }> = [];
       for (const [u, nb] of adj) for (const [v, e] of nb) {
-        if (u >= v) continue; const ru = find(u); const rv = find(v); if (ru === rv || regions[ru]!.thingId !== regions[rv]!.thingId) continue;
+        if (u >= v) continue; const ru = find(u); const rv = find(v); if (ru === rv || regions[ru]!.thingId !== regions[rv]!.thingId || crossSub(ru, rv)) continue;
         const mg = e.gradSum / e.len; const ss = e.strong / e.len; const uL = cL[ru]! / cPx[ru]!; const vL = cL[rv]! / cPx[rv]!;
         const dc = Math.hypot(cA[ru]! / cPx[ru]! - cA[rv]! / cPx[rv]!, cB[ru]! / cPx[ru]! - cB[rv]! / cPx[rv]!); const dl = Math.abs(uL - vL);
         const faceSkin = regions[u]!.faceHits / regions[u]!.pixels >= 0.45 && regions[v]!.faceHits / regions[v]!.pixels >= 0.45 && uL > 0.36 && vL > 0.36 && dc < 0.052 && dl < 0.28 && mg < 0.095;
-        if (faceSkin || (mg < 0.026 && ss <= 0.09 && dc < 0.026 && dl < 0.3) || (mg < 0.043 - t * 0.013 && ss < 0.18 - t * 0.04 && dc < 0.024 - t * 0.005 && dl < 0.14 - t * 0.03)) { if (cPx[ru]! >= cPx[rv]!) join(rv, ru); else join(ru, rv); merges += 1; }
+        const flat = mg < 0.025 && ss <= 0.07 && dc < 0.026 && dl < 0.3;
+        const ramp = mg < 0.038 - t * 0.011 && ss < 0.15 - t * 0.04 && dc < 0.022 - t * 0.005 && dl < 0.12 - t * 0.025;
+        if (faceSkin || flat || ramp) pairs.push({ u, v, score: (faceSkin ? -2 : flat ? -1 : 0) + mg + dc * 1.4 + dl * 0.2, face: faceSkin, flat });
       }
-      for (const rid of order) { const reg = regions[rid]!; const nb = adj.get(rid); if (find(rid) === rid && !reg.touchesFrame && nb?.size === 1) { const [[nid, e]] = [...nb.entries()] as [[number, { len: number; gradSum: number; strong: number }]]; const rn = find(nid); if (rn !== rid && regions[rn]!.thingId === reg.thingId && reg.pixels < minAreaPx * (3.2 - t) && e.gradSum / e.len < 0.11) { join(rid, rn); merges += 1; } } }
+      pairs.sort((x, y) => x.score - y.score);
+      for (const p of pairs) {
+        const ru = find(p.u); const rv = find(p.v); if (ru === rv || crossSub(ru, rv)) continue;
+        const dc = Math.hypot(cA[ru]! / cPx[ru]! - cA[rv]! / cPx[rv]!, cB[ru]! / cPx[ru]! - cB[rv]! / cPx[rv]!);
+        const dl = Math.abs(cL[ru]! / cPx[ru]! - cL[rv]! / cPx[rv]!);
+        if (!p.face && (dc >= (p.flat ? 0.036 : 0.028) || dl >= (p.flat ? 0.32 : 0.15))) continue;
+        if (cPx[ru]! >= cPx[rv]!) join(rv, ru); else join(ru, rv);
+        merges += 1;
+      }
+      for (const rid of order) { const reg = regions[rid]!; const nb = adj.get(rid); if (find(rid) === rid && !reg.touchesFrame && nb?.size === 1) { const [[nid, e]] = [...nb.entries()] as [[number, { len: number; gradSum: number; strong: number }]]; const rn = find(nid); if (rn !== rid && regions[rn]!.thingId === reg.thingId && !crossSub(rid, rn) && reg.pixels < minAreaPx * (3.0 - t) && e.gradSum / e.len < 0.1) { join(rid, rn); merges += 1; } } }
     }
     if (!merges) return false;
     for (let i = 0; i < n; i += 1) { const rid = regionMap[i]!; if (rid < 0) continue; const rt = find(rid); if (rt !== rid) { labelMap[i] = regions[rt]!.colorIndex; thingMap[i] = regions[rt]!.thingId; } }
@@ -222,7 +286,7 @@ export function segmentColoringPage(rgba: Uint8Array | Uint8ClampedArray, srcW: 
   onProgress?.(0.62);
   for (let r = 0; r < (options.kind === 'paint-by-numbers' ? 8 : 6); r += 1) { if (signal?.aborted) throw new ColoringPageCancelledError(); if (!mergePass(false)) break; if (r === 0) smooth3x3(1); }
   if (options.kind === 'paint-by-numbers') { for (let k = 0; k < 10 && mergePass(true); k += 1) { /* sweep tiny PBN fields */ } smooth3x3(1); for (let k = 0; k < 4 && mergePass(true); k += 1) { /* final sweep */ } }
-  ({ regionMap, regions, distSq } = labelAndPoles(labelMap, thingMap, protectMask, smoothed));
+  ({ regionMap, regions, distSq } = labelAndPoles(labelMap, thingMap, protectMask, subjectMask, smoothed));
 
   let namedPalette: PaintPaletteEntry[] = []; let numbers: FieldNumberPlacement[] = []; let referenceImage: Readonly<{ width: number; height: number; rgba: Uint8Array }> | null = null;
   if (options.kind === 'paint-by-numbers') {
@@ -239,10 +303,10 @@ export function segmentColoringPage(rgba: Uint8Array | Uint8ClampedArray, srcW: 
   let sL = 0; let sL2 = 0; let cnt = 0; let hf = 0;
   for (let i = 0; i < n; i += 2) if (!activeMask || activeMask[i]) { const lv = L[i]!; sL += lv; sL2 += lv * lv; cnt += 1; if (Math.abs(lv - smoothed.L[i]!) > 0.045) hf += 1; }
   const meanL = sL / Math.max(1, cnt); const stdL = Math.sqrt(Math.max(0, sL2 / Math.max(1, cnt) - meanL * meanL));
-  const msg = meanL < 0.16 && stdL < 0.11 ? 'This photo is very dark, so outlines are hard to see. Try brightening it first, or draw the subject alone.'
-    : stdL < 0.055 ? 'This photo has very little contrast, so few shapes stand out. Try adding contrast or drawing the subject alone.'
-      : hf / Math.max(1, cnt) > 0.42 && !subjectOnly ? 'This photo has a lot of busy texture. Drawing the subject alone makes a much cleaner coloring page.'
-        : regions.length < 3 ? 'Only a couple of shapes stood out. Try raising Detail or picking a subject on the photo.' : null;
+  const msg = meanL < 0.16 && stdL < 0.11 ? 'Too dark for clean outlines. Brighten the photo or use the subject alone.'
+    : stdL < 0.055 ? 'Very low contrast. Add contrast or draw the subject alone.'
+      : hf / Math.max(1, cnt) > 0.42 && !subjectOnly ? 'Busy texture in this photo. Drawing the subject alone gives cleaner lines.'
+        : regions.length < 3 ? 'Few shapes stood out. Try raising Detail or drawing the subject alone.' : null;
   onProgress?.(0.8);
   return { width: w, height: h, original, smoothed, grad, regionMap, distSq, protectMask, subjectMask, hasSubject, palette: namedPalette, numbers, referenceImage, quality: { good: !msg, message: msg, offerSubjectAlone: Boolean(msg && hasSubject && !subjectOnly), regionCount: regions.length } };
 }

@@ -14,6 +14,32 @@ let present = false;
 let passingPreview = false;
 let releaseOnClear = false;
 const listeners = new Set<() => void>();
+const selectionOverlayOwners = new Set<string>();
+const selectionOverlayListeners = new Set<() => void>();
+
+export function publishSelectionOverlayActive(owner: string, active: boolean): void {
+  const before = selectionOverlayOwners.size > 0;
+  if (active) selectionOverlayOwners.add(owner);
+  else selectionOverlayOwners.delete(owner);
+  if ((selectionOverlayOwners.size > 0) !== before) {
+    for (const listener of [...selectionOverlayListeners]) listener();
+  }
+}
+
+export function selectionOverlayActive(): boolean {
+  return selectionOverlayOwners.size > 0;
+}
+
+export function useSelectionOverlayActive(): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      selectionOverlayListeners.add(listener);
+      return () => { selectionOverlayListeners.delete(listener); };
+    },
+    selectionOverlayActive,
+    selectionOverlayActive,
+  );
+}
 
 export function publishCanvasDraftPresence(next: boolean): void {
   if (present === next) {

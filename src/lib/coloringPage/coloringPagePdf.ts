@@ -70,6 +70,16 @@ export function buildColoringPageSvg(result: ColoringPageResult, paperSize: Colo
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${pw.toFixed(2)} ${ph.toFixed(2)}" width="${pw.toFixed(2)}pt" height="${ph.toFixed(2)}pt"><rect fill="#ffffff" width="${pw.toFixed(2)}" height="${ph.toFixed(2)}"/><g transform="translate(${art.x.toFixed(2)},${artTop.toFixed(2)}) scale(${scale.toFixed(5)})" fill="none" stroke="#000000" stroke-linecap="round" stroke-linejoin="round"><g stroke-width="${(innerPt / scale).toFixed(3)}">${paths(result.innerLines.shapes)}</g><g stroke-width="${(outerPt / scale).toFixed(3)}">${paths(result.outerLines.shapes)}</g></g>${extra}</svg>`;
 }
 
+async function deflateAsync(bytes: Uint8Array): Promise<Uint8Array | null> {
+  if (typeof CompressionStream === 'undefined') return null;
+  try {
+    const stream = new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer]).stream().pipeThrough(new CompressionStream('deflate'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  } catch { return null; }
+}
+
+const nextTick = () => new Promise<void>((res) => setTimeout(res, 0));
+
 export async function encodeColoringPagePdf(result: ColoringPageResult, paperSize: ColoringPagePaperSize, thumbDataUrl: string | null = null): Promise<Uint8Array> {
   const layout = computeColoringPagePdfLayout(result, paperSize);
   const w = Math.max(1, Math.round((layout.pageWidthPt / 72) * PDF_DPI)); const h = Math.max(1, Math.round((layout.pageHeightPt / 72) * PDF_DPI));
@@ -79,6 +89,9 @@ export async function encodeColoringPagePdf(result: ColoringPageResult, paperSiz
     const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
     const ctx = canvas.getContext('2d', { colorSpace: 'srgb' }); if (!ctx) throw new Error('Could not prepare PDF canvas.');
     ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h); ctx.drawImage(img, 0, 0, w, h);
-    return await encodePdf({ kind: 'rgba', pixels: { width: w, height: h, data: new Uint8Array(ctx.getImageData(0, 0, w, h).data.buffer) } }, { resolution: PDF_DPI });
+    await nextTick();
+    const pixels = new Uint8Array(ctx.getImageData(0, 0, w, h).data.buffer);
+    await nextTick();
+    return await encodePdf({ kind: 'rgba', pixels: { width: w, height: h, data: pixels } }, { sheet: paperSize, compressor: deflateAsync });
   } finally { URL.revokeObjectURL(url); }
 }

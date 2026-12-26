@@ -220,7 +220,7 @@ export function FontList({ mixed, onPick, previewOnText, value }: {
         >
           <span className={clsx('min-w-0 truncate leading-7', pictures ? 'text-[12px]' : 'text-[15px]')} style={pictures ? undefined : { fontFamily: entry.value }}>{entry.label}</span>
           {pictures ? <span aria-hidden="true" className="shrink-0 text-[15px] text-secondary" style={{ fontFamily: entry.value }}>abc</span> : null}
-          {absent ? <TriangleAlert aria-hidden="true" className="ml-auto h-3.5 w-3.5 shrink-0 text-warn" />
+          {absent ? <TriangleAlert aria-hidden="true" className="ml-auto h-3.5 w-3.5 shrink-0 text-ask" />
             : detail ? <span className="ml-auto min-w-0 truncate text-[11px] text-muted">{detail}</span> : null}
           {selected ? <Check aria-hidden="true" className={clsx('h-3.5 w-3.5 shrink-0 text-accent-hover', !detail && 'ml-auto')} /> : null}
         </button>
@@ -261,7 +261,7 @@ export function FontList({ mixed, onPick, previewOnText, value }: {
     {missing ? (
       <div className="mt-2 grid shrink-0 gap-2 rounded-floating bg-control-fill px-2.5 py-2">
         <p className="flex gap-2 text-[11px] leading-4 text-secondary">
-          <TriangleAlert aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0 text-warn" />
+          <TriangleAlert aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0 text-ask" />
           <span className="min-w-0">{COPY.missingNotice(missing.font, missing.drawn)}</span>
         </p>
         {nearest ? <button

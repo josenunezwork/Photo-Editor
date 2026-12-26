@@ -11,13 +11,16 @@ import { aiMadeInLayers, aiMarkChoice, exportAiMark } from '@/lib/layer/aiMark';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { paintText } from '@/lib/text/text';
+import { codeLogoRect } from '@/lib/vector/codeLogo';
 import { headedLines } from '@/lib/vector/lineHeads';
 import { svgNumber as number, svgPathData, svgPoint } from '@/lib/vector/svgPathData';
 import { flattenVectorPath, pathEnclosesArea, sampleVectorGradientRamp, vectorPathBounds } from '@/lib/vector/vector';
 import type { Document } from '@/model/Document';
 import { isDefaultBlendIf, layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
-import type { VectorGradient, VectorPath, VectorShape } from '@/model/VectorContent';
+import type { VectorContent, VectorGradient, VectorPath, VectorShape } from '@/model/VectorContent';
 
+import type { SavedSelection } from '@/model/SavedSelection';
+import { svgDocumentLossWarnings } from './interchangeLossWarnings';
 import type { LayeredExportWarning } from './layeredExportWorkflow';
 
 export const SVG_MIME_TYPE = 'image/svg+xml';
@@ -77,6 +80,11 @@ function gradientMarkup(gradient: VectorGradient, path: VectorPath, id: string):
   return half > 0 ? `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${number(middle.x - x * half)}" y1="${number(middle.y - y * half)}" x2="${number(middle.x + x * half)}" y2="${number(middle.y + y * half)}">${stops}</linearGradient>` : null;
 }
 
+function codeLogoMarkup(content: VectorContent): string {
+  const box = codeLogoRect(content);
+  return box ? `<image x="${number(box.x)}" y="${number(box.y)}" width="${number(box.w)}" height="${number(box.h)}" preserveAspectRatio="none" xlink:href="${content.code!.logo!.dataUrl}"/>` : '';
+}
+
 function shapeMarkup(shape: VectorShape, ids: Ids): string {
   const { fill, stroke, path } = shape;
   const data = svgPathData(path);
@@ -126,6 +134,11 @@ function textMarkup(text: TextContent, ids: Ids): { readonly markup: string; rea
   if (!context) return null;
   const parts: string[] = [], fonts = new Set<string>();
   let clip: string | null = null, area = '';
+  // Bent letters are painted turned one by one: each keeps its turn, so the words stay words on the curve.
+  const turned = () => {
+    const m = typeof context.getTransform === 'function' ? context.getTransform() : null;
+    return m && !m.isIdentity ? ` transform="matrix(${[m.a, m.b, m.c, m.d].map((value) => Number(value.toFixed(6)).toString()).join(' ')} ${number(m.e)} ${number(m.f)})"` : '';
+  };
   context.fillText = (value, x, y) => {
     if (!value.trim()) return;
     const rise = context.measureText(value).actualBoundingBoxAscent, baseline = context.textBaseline;
@@ -138,11 +151,11 @@ function textMarkup(text: TextContent, ids: Ids): { readonly markup: string; rea
     fonts.add(fontFamily.split(',')[0]!.replace(/["']/g, '').trim());
     const spacing = (context as { letterSpacing?: string }).letterSpacing ?? '0px';
     const anchor = context.textAlign === 'center' ? ' text-anchor="middle"' : context.textAlign === 'right' ? ' text-anchor="end"' : '';
-    parts.push(`<text x="${number(x)}" y="${number(y + below)}" fill="${escaped(String(context.fillStyle))}" font-family="${escaped(fontFamily)}" font-size="${number(parseFloat(fontSize))}" font-weight="${escaped(fontWeight || '400')}"`
+    parts.push(`<text${turned()} x="${number(x)}" y="${number(y + below)}" fill="${escaped(String(context.fillStyle))}" font-family="${escaped(fontFamily)}" font-size="${number(parseFloat(fontSize))}" font-weight="${escaped(fontWeight || '400')}"`
       + (fontStyle === 'italic' ? ' font-style="italic"' : '') + (fontVariantCaps === 'small-caps' ? ' font-variant="small-caps"' : '')
       + (parseFloat(spacing) ? ` letter-spacing="${number(parseFloat(spacing))}"` : '') + `${anchor} xml:space="preserve">${escaped(value)}</text>`);
   };
-  context.fillRect = (x, y, w, h) => { parts.push(`<rect x="${number(x)}" y="${number(y)}" width="${number(w)}" height="${number(h)}" fill="${escaped(String(context.fillStyle))}"/>`); };
+  context.fillRect = (x, y, w, h) => { parts.push(`<rect${turned()} x="${number(x)}" y="${number(y)}" width="${number(w)}" height="${number(h)}" fill="${escaped(String(context.fillStyle))}"/>`); };
   context.rect = (x, y, w, h) => { area = `<rect x="${number(x)}" y="${number(y)}" width="${number(w)}" height="${number(h)}"/>`; };
   context.clip = () => { clip = ids('textbox'); };
   paintText(context, text);
@@ -184,9 +197,10 @@ export interface SvgExportRequest {
   readonly only?: ReadonlySet<string>;
   /** Draws a document made of some of these layers. Absent where only shapes and words are wanted. */
   readonly drawPixels?: (document: Document) => ReadbackPixels | null;
+  readonly savedSelections?: readonly SavedSelection[];
 }
 
-export async function createSvgExport({ document: source, only, drawPixels }: SvgExportRequest): Promise<SvgExport> {
+export async function createSvgExport({ document: source, only, drawPixels, savedSelections }: SvgExportRequest): Promise<SvgExport> {
   const warnings: LayeredExportWarning[] = [];
   const warn = (code: string, message: string, severity: LayeredExportWarning['severity'], layer?: Layer) => {
     warnings.push({ code, message, severity, ...(layer ? { layerName: layer.name } : {}) });
@@ -257,7 +271,7 @@ export async function createSvgExport({ document: source, only, drawPixels }: Sv
         continue;
       }
       let body: string, used: readonly string[] = [];
-      if (layer.vector) body = layer.vector.shapes.map((shape) => shapeMarkup(shape, ids)).join('');
+      if (layer.vector) body = layer.vector.shapes.map((shape) => shapeMarkup(shape, ids)).join('') + codeLogoMarkup(layer.vector);
       else {
         const words = textMarkup(layer.text!, ids);
         if (!words) throw new Error('The words could not be measured.');
@@ -302,6 +316,9 @@ export async function createSvgExport({ document: source, only, drawPixels }: Sv
   for (const [font, layers] of fonts) warn('font-by-name', `${quoted(layers)} ${layers.length === 1 ? 'uses' : 'use'} the font ${font}. A computer without it shows another font.`, 'compatibility');
   if (seeThrough.length > 0) warn('see-through-mix', `${quoted([...new Set(seeThrough)])} ${new Set(seeThrough).size === 1 ? 'is' : 'are'} see-through. Other programs mix see-through colors differently, so their tone shifts.`, 'compatibility');
   if (hidden.length > 0) warn('hidden-left-out', `${quoted(hidden)} ${hidden.length === 1 ? 'is hidden and is' : 'are hidden and are'} left out.`, 'lossy');
+  for (const extra of svgDocumentLossWarnings(source, savedSelections, only)) {
+    warnings.push(extra);
+  }
 
   let page = { x: 0, y: 0, w: source.width, h: source.height };
   if (only) {

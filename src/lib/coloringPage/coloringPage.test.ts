@@ -334,4 +334,37 @@ describe('Coloring Page & Paint by Numbers', () => {
     });
     expect(pickedRes.hasSubject).toBe(true);
   });
+
+  it('absorbs anti-aliased transition halos between contrasting surfaces so sharp objects do not get double lines', () => {
+    const w = 220;
+    const h = 160;
+    const rgba = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const d = Math.hypot((x - 110) / 56, (y - 80) / 36);
+        // Smooth 3 px anti-aliased transition ring between vivid coral shape and mint backdrop.
+        const mix = Math.max(0, Math.min(1, (d - 0.96) / 0.12));
+        const i = (y * w + x) * 4;
+        rgba[i] = Math.round(234 * (1 - mix) + 216 * mix);
+        rgba[i + 1] = Math.round(88 * (1 - mix) + 238 * mix);
+        rgba[i + 2] = Math.round(82 * (1 - mix) + 224 * mix);
+        rgba[i + 3] = 255;
+      }
+    }
+    const res = buildColoringPage(rgba, w, h, { ...DEFAULT_COLORING_PAGE_OPTIONS, kind: 'coloring', detail: 50 });
+    expect(res.quality.regionCount).toBe(2);
+    expect(res.innerLines.shapes.length + res.outerLines.shapes.length).toBeLessThanOrEqual(3);
+  });
+
+  it('places the kept Coloring Page group at the top level above all layers and adjustments', () => {
+    const { rgba, guide } = makeSyntheticScene(160, 120);
+    const result = buildColoringPage(rgba, 160, 120, DEFAULT_COLORING_PAGE_OPTIONS, guide);
+    const photo = createRasterLayer({ name: 'Photo', width: 320, height: 240 });
+    const adj = createRasterLayer({ name: 'Look', width: 320, height: 240 });
+    const doc = createDocument({ name: 'adjusted', width: 320, height: 240, layers: [photo, adj], activeLayerId: photo.id });
+    const plan = buildColoringPageGroupPlan({ document: doc, result, maxTextureSize: 4096 });
+    expect(plan).not.toBeNull();
+    expect(plan!.group.parentId).toBeNull();
+    expect(plan!.after.layers[2]!.id).toBe(plan!.group.id);
+  });
 });

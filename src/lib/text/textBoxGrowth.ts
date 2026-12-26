@@ -1,4 +1,4 @@
-import type { Layer, TextContent } from '@/model/Layer';
+import { isTextBendActive, type Layer, type TextContent } from '@/model/Layer';
 import { measureTextEditingLayout, textFrameBox } from './textFrame';
 
 /** The height a box needs for all of its words at its width, or null when it cannot be measured. */
@@ -51,10 +51,11 @@ export interface TextEdges { readonly left: number; readonly top: number; readon
 /**
  * Words written at a point ran off the photo in one line. As soon as a line would, they become a paragraph that ends at
  * its edge and hangs from the same point; begun too close to the edge for one, they step away from it as they grow.
- * A box of any width was given by a person or a style, and stays as it is.
+ * A box of any width was given by a person or a style, and stays as it is. So do bent words, whose line is not where the
+ * straight one would be.
  */
 export function textWrappedAtEdge(text: TextContent, edges: TextEdges | undefined): TextContent {
-  if (!edges || text.boxWidth !== undefined || !text.content) return text;
+  if (!edges || text.boxWidth !== undefined || !text.content || isTextBendActive(text.bend)) return text;
   const { x } = text;
   // A justified line hangs from its left end until it has a box to fill.
   const align = text.align === 'justify' ? 'left' : text.align;
@@ -75,7 +76,7 @@ export function textWrappedAtEdge(text: TextContent, edges: TextEdges | undefine
 
 /** Another line at the foot of the photo moves the words up rather than off it. A box with a height keeps its place. */
 export function textAboveFoot(text: TextContent, edges: TextEdges | undefined): TextContent {
-  if (!edges || text.boxHeight !== undefined || !text.content || !Number.isFinite(edges.bottom)) return text;
+  if (!edges || text.boxHeight !== undefined || !text.content || isTextBendActive(text.bend) || !Number.isFinite(edges.bottom)) return text;
   try {
     const { h } = textFrameBox(text, measureTextEditingLayout(text));
     if (text.y + h <= edges.bottom) return text;

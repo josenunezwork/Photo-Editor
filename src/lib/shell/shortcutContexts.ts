@@ -78,7 +78,7 @@ export const REVIEW_INSPECTOR_SHORTCUT_HINTS: readonly ShortcutHint[] = [
 
 export const SHORTCUT_CONTEXT_LABELS: Readonly<Record<ShortcutContext, string>> = {
   editor: 'Editor',
-  hub: 'Project Hub',
+  hub: 'Projects',
   project: 'Project photos',
   quicklook: 'Quick Look',
   review: 'Review',

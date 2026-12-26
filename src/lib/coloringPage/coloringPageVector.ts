@@ -7,7 +7,7 @@ import { ColoringPageCancelledError, type ColoringPageOptions, type ColoringPage
 interface Pt { readonly x: number; readonly y: number }
 interface Chain { readonly closed: boolean; readonly isFrame: boolean; readonly isThing: boolean; readonly meanGrad: number; readonly colorJumpSq: number; readonly points: Pt[] }
 const r2 = (v: number) => Math.round(v * 100) / 100 || 0;
-const GLYPHS = ['30 51 65 59 39 19 15 11 30', '22 31 39;29 59', '12 21 31 51 63 55 19 69', '12 21 41 62 54 35 56 68 49 29 18', '59 51 17 67', '51 11 15 34 54 67 59 39 19', '51 41 21 15 18 39 59 67 55 35 16', '11 61 29', '35 14 12 21 31 41 52 54 35;35 16 18 29 39 59 68 56 35', '54 45 25 13 21 31 51 65 58 39 19'];
+const GLYPHS = ['21 41 53 57 49 29 17 13 21', '22 31 39;29 59', '12 21 31 51 63 55 19 69', '12 21 41 62 54 35 56 68 49 29 18', '59 51 17 67', '51 11 15 34 54 67 59 39 19', '51 41 21 15 18 39 59 67 55 35 16', '11 61 29', '35 14 12 21 31 41 52 54 35;35 16 18 29 39 59 68 56 35', '54 45 25 13 21 31 51 65 58 39 19'];
 
 function extractChains({ width: w, height: h, regionMap, grad, smoothed: sm }: SegmentedPage): Chain[] {
   const sv = w + 1; const nv = sv * (h + 1);
