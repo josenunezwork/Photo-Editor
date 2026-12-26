@@ -24,7 +24,7 @@ import {
   type AutomationJobRecord,
   type AutomationJobSubmission,
   type AutomationJobSubmitResult,
-} from '@/lib/automation/project/jobs/index';
+} from '@/lib/automation/project/jobs/runner';
 import { consumeAdaptiveBatchApproval } from '@/lib/automation/project/jobs/adaptiveCanary';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/libraryStore';
