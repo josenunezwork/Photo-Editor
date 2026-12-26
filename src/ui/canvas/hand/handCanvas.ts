@@ -1,7 +1,8 @@
 import { readHandPlan, type HandPlan, type HandStroke } from '@/lib/hand/contract';
 import { LOOK_EDGE, type HandLook } from '@/lib/hand/look';
 import type { HandPatch } from '@/lib/hand/patch';
-import { outsideStroke, planPlaces, type HandReport, type HandWork } from '@/lib/hand/play';
+import type { HandReport, HandWork } from '@/lib/hand/play';
+import { outsideStroke, planPlaces } from '@/lib/hand/readPlaces';
 import type { HandRect } from '@/lib/hand/shape';
 import type { HandPhoto, HandPoint } from '@/lib/hand/snapPath';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';

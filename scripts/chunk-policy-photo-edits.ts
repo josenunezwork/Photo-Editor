@@ -19,6 +19,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/hand/guide.ts',
     'src/lib/hand/look.ts',
     'src/lib/hand/patch.ts',
+    'src/lib/hand/readPlaces.ts',
     'src/lib/hand/shape.ts',
     'src/lib/hand/snapPath.ts',
     'src/ui/canvas/hand/handCanvas.ts',
