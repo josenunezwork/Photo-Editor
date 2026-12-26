@@ -132,6 +132,12 @@ export function useTextInputSplices({ onCompositionChange, onHistoryIntent, onMu
     const before = beforeRef.current;
     beforeRef.current = null;
     if (!before) {
+      // Chromium fires one beforeinput and multiple input events for a multi-line
+      // insertText (e.g. pasted lines, emoji, RTL); ignore trailing no-op duplicates.
+      if (node.value === acceptedValueRef.current) {
+        acceptedSelectionRef.current = selectionFor(node);
+        return;
+      }
       reject(node, { reason: 'unrepresentable-input', restoreSelection: acceptedSelectionRef.current, restoreValue: acceptedValueRef.current });
       return;
     }

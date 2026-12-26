@@ -149,7 +149,10 @@ export function useCropPreviewEntry(ports: Ports) {
       ports.state.interactionRef.current = null;
       ports.state.setInteraction(null);
     }
-    ports.showToast(owned ? COPY.ended : COPY.retired, 'info');
+    const live = useEditorStore.getState();
+    const reopens = owned && live.activeTool === 'crop' && !!live.document
+      && !fullResolutionBlockReason(live.document.id) && eligible();
+    ports.showToast(reopens ? COPY.reset : owned ? COPY.ended : COPY.retired, 'info');
   };
 
   const current = (): boolean => {
@@ -166,8 +169,19 @@ export function useCropPreviewEntry(ports: Ports) {
     if (tabs.activeTabId !== entry.tabId) { entryRef.current = null; return false; }
     // This runs before useCropPutAway, which keeps the box for the way back: ending it here would lose it.
     if (useEditorStore.getState().activeTool !== 'crop') { entryRef.current = null; return true; }
-    if (!sourceMatches(entry) || !eligible(false)) {
-      if (cropFrameAtRest(ports.state.interactionRef.current)) { entryRef.current = null; return true; }
+    const sameSource = sourceMatches(entry);
+    if (!sameSource || !eligible(false)) {
+      const workspace = ports.containerRef.current, canvas = ports.canvasRef.current;
+      // An open menu or popover makes the workspace inert without changing the photo: wait until it closes.
+      if (sameSource && (!workspace || !visible(workspace) || !canvas || !visible(canvas))) return false;
+      if (cropFrameAtRest(ports.state.interactionRef.current, entry.source.deref() ?? undefined)) {
+        entryRef.current = null;
+        if (!sameSource) {
+          ports.state.interactionRef.current = null;
+          ports.state.setInteraction(null);
+        }
+        return sameSource;
+      }
       retire(entry);
       return false;
     }
