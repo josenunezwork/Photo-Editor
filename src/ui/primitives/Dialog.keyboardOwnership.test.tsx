@@ -61,7 +61,7 @@ function ListWithQuestion() {
         {asking ? <p>Loading</p> : null}
         <button onClick={() => setAsking(true)} type="button">Delete…</button>
         {asking ? (
-          <Dialog onOpenChange={() => undefined} open returnFocusTarget={() => null} role="alertdialog" title="Delete this version?">
+          <Dialog onOpenChange={() => undefined} open returnFocusTarget={() => null} role="alertdialog" title="Delete This Version?">
             <button onClick={() => setAsking(false)} type="button">Cancel</button>
           </Dialog>
         ) : null}

@@ -3,7 +3,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 export const PROJECT_SNAPSHOT_OPEN_COPY = {
   /** The window's title: the question, the wait, or what came of it. */
   title: ({ phase, count, opening }: { readonly phase: 'question' | 'running' | 'settled'; readonly count: number; readonly opening: number }) => (
-    phase === 'question' ? `Open the first ${opening.toString()} of ${countNoun(count, 'photo')}?`
+    phase === 'question' ? `Open the First ${opening.toString()} of ${countNoun(count, 'Photo')}?`
       : phase === 'running' ? `Opening ${countNoun(opening, 'Photo')}` : 'Open Photos'),
   /** Under the question: why not all of them. */
   most: (most: number, left: number) => `Up to ${countNoun(most, 'photo')} open at once, each in its own tab. Press Open again for the other ${left.toString()}.`,
