@@ -210,7 +210,7 @@ export const ASK_SET_REVIEW_COPY = {
   notePointNotFixed: 'Couldn’t isolate the product. Try clicking inside it.',
   noteCapacityFull: 'Version limit reached — existing versions preserved',
   keepSmallerVersion: 'Keep Smaller Version',
-  smallerVersionMeaning: (reason: string) => `${reason} Keep Smaller Version fits a rendered copy within that limit before applying the draft. The full-size original stays available in Versions; Undo restores it.`,
+  smallerVersionMeaning: (reason: string) => `${reason} Keep Smaller Version saves a copy that fits, as one picture: any layers in the file are merged. The full-size original stays available in Versions; Undo restores it.`,
   deviceSizeLimit: 'This photo is too large for this device. The original is unchanged.',
   noteSaveFailed: 'This version could not be saved. Check the photo in the project, then try again.',
   storageUnavailable: 'Could not check storage on this device. Nothing was kept. Try again.',
