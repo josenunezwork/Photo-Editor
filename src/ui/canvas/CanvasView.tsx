@@ -133,6 +133,7 @@ import { PIXEL_EDIT_FAILURE_COPY, selectionApplyFailureMessage } from './pixelEd
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import {
   rendererFirstUseFailure,
+  rendererLoadFailure,
   engineContextLostState,
   engineContextValidatingState,
   engineDegradedState,
@@ -146,6 +147,7 @@ import type { ContextReopenOutcome, ContextReopenRequest } from './contextRestor
 import { noteContextLost, noteContextPagesMoved, settleContextRestore, type ContextRestoreRefs } from './contextRestoreSettle';
 import { contextReopenSourceFor, forgetContextReopenSources, installPreparedReopen, prepareContextReopen, pruneContextReopenSources, releasePreparedContextReopen } from './hooks/contextReopenSources';
 import type { PreparedContextReopen } from './hooks/contextRestoreSource';
+import { PhotoDisplayRefusal } from './hooks/fileOpenRefusal';
 import { pruneSavedRevertFiles, REVERT_COPY } from './hooks/savedRevertSource';
 import { contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextCheckpointDeferMs, contextCheckpointDelayMs, contextRestoreStoreBusy, viewportChangeIsUserActivity, type ContextCheckpointCaptureBasis, type ContextViewportSample } from './contextRestorePlan';
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
@@ -867,10 +869,11 @@ export function CanvasView() {
   const initializeRendererRef = useRef<((module: typeof import('@/engine/Compositor')) => void) | null>(null);
   const rendererFirstUseRef = useRef<ReturnType<typeof rendererFirstUse<typeof import('@/engine/Compositor')>> | null>(null);
   rendererFirstUseRef.current ??= rendererFirstUse(
-    async () => (await Promise.all([import('@/engine/Compositor'), loadCanvasEditing()]))[0],
+    async () => (await Promise.all([import('@/engine/Compositor'), loadCanvasEditing()]).catch(() => { throw new PhotoDisplayRefusal(rendererLoadFailure, false); }))[0],
     module => {
+      const told = initializeRendererRef.current !== null;
       initializeRendererRef.current?.(module);
-      if (!compositorRef.current || !useEditorStore.getState().resourceBridge || renderHaltedRef.current) throw new Error(rendererFirstUseFailure);
+      if (!compositorRef.current || !useEditorStore.getState().resourceBridge || renderHaltedRef.current) throw new PhotoDisplayRefusal(rendererFirstUseFailure(told), told);
     },
     () => compositorRef.current !== null && !compositorRef.current.isContextLost() && useEditorStore.getState().resourceBridge !== null && !renderHaltedRef.current,
   );
@@ -2840,7 +2843,7 @@ export function CanvasView() {
       revokeAllDisplayedTransientFrames();
       clearActiveTransientDocumentPreview('renderer-unavailable');
       setRenderPrecision(null);
-      setEngineError(engineInitFailureState(error instanceof Error ? error.message : ''));
+      setEngineError((shown) => engineInitFailureState(error instanceof Error ? error.message : '', shown));
     }
 
     };
@@ -6611,7 +6614,7 @@ export function CanvasView() {
     fitViewportOnAspectChange = false,
     // A caller that names the History step (an Ask Keep) says the outcome itself, so no success toast is shown.
     historyLabel?: string,
-    companion?: GeometryCompanion,
+    companion?: GeometryCompanion, detail?: number,
   ): Promise<DocumentCommitWitness | undefined> => {
     const operation = Object.freeze({ ...operationInput }) as DocumentGeometryOperation;
     const fitViewportOnSizeChange = operation.kind === 'scale-image' || operation.kind === 'crop';
@@ -6664,7 +6667,7 @@ export function CanvasView() {
         planned = planResult;
         work = resourceModule.planDocumentGeometryResources(planned);
         // Large photos stream exact native Undo tiles to local storage instead of retaining full float32 bundles.
-        if (Math.max(beforeDocument.width * beforeDocument.height, planned.outputSize.w * planned.outputSize.h) > 1_000_000
+        if (detail !== undefined || Math.max(beforeDocument.width * beforeDocument.height, planned.outputSize.w * planned.outputSize.h) > 1_000_000
           || [...work.beforePlan, ...work.afterPlan].reduce((pixels, entry) => pixels + entry.width * entry.height * (Number(entry.source) + Number(entry.mask)), 0) > 1_000_000) {
           if (planned.outputSize.w > runtime.caps.maxTextureSize || planned.outputSize.h > runtime.caps.maxTextureSize
             || work.afterPlan.some(entry => entry.width > runtime.caps.maxTextureSize || entry.height > runtime.caps.maxTextureSize)) {
@@ -6672,7 +6675,7 @@ export function CanvasView() {
             return;
           }
           const { executeBoundedGeometry } = await import('./boundedGeometryTransaction');
-          return await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, afterTransform, companion, fitViewportOnAspectChange, historyLabel,
+          return await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, afterTransform, companion, detail, fitViewportOnAspectChange, historyLabel,
             currentRuntime: () => compositorRef.current,
             isEditing: sourceDocumentEditIsActive,
             pauseRendering: paused => {
@@ -6747,7 +6750,7 @@ export function CanvasView() {
   }, [executeManualDocumentGeometry, showToast]);
 
   const scaleImage = useCallback(
-    ({ width, height, dpi, sampling }: SizeRequest & { dpi?: number; sampling?: 'nearest' }) => {
+    ({ width, height, dpi, sampling, detail }: SizeRequest & { dpi?: number; sampling?: 'nearest'; detail?: number }) => {
       const safeWidth = Math.max(1, Math.round(width));
       const safeHeight = Math.max(1, Math.round(height));
       const state = useEditorStore.getState();
@@ -6760,7 +6763,7 @@ export function CanvasView() {
         return;
       }
       executeManualDocumentGeometry({ kind: 'scale-image', width: safeWidth, height: safeHeight, ...(sampling ? { sampling } : {}) },
-        dpi === undefined ? undefined : (after) => ({ ...after, dpi }));
+        dpi === undefined ? undefined : (after) => ({ ...after, dpi }), false, undefined, undefined, detail);
     },
     [executeManualDocumentGeometry, showToast],
   );
@@ -6904,7 +6907,7 @@ export function CanvasView() {
       publishCutoutMending(review !== null);
     }, []));
   const { mend: mendCutout, select: selectSubject } = subjectSelection;
-  const { backdropReview, closeBackdropReview, keepBackdrop, mendBackdropCutout, openBackgroundReplacement, previewBackdropColor } = useBackgroundReplacement({
+  const { backdropReview, closeBackdropReview, cutOutSubject, keepBackdrop, mendBackdropCutout, openBackgroundReplacement, previewBackdropColor } = useBackgroundReplacement({
     backdropPreviewRef, canvasGeneration, compositorRef, dirtyRef, editIsActive: guideWorkflowEditIsActive, mend: mendCutout, selectSubject, showToast,
   });
   const mendSelection = useCallback(() => {
@@ -7817,6 +7820,7 @@ export function CanvasView() {
       computeColorRangeSelectionAsync,
       openLocalSegmentationSelection,
       openBackgroundReplacement: () => void openBackgroundReplacement(),
+      cutOutSubject,
       mendSelection,
       maskPhotoInstead,
       addContactShadow,
@@ -8279,9 +8283,10 @@ export function CanvasView() {
       */}
       {engineError && enginePanel ? (
         <div
+          key={engineError.attempt}
           role={enginePanel.tone === 'wait' ? 'status' : 'alert'}
           aria-live={enginePanel.tone === 'wait' ? 'polite' : undefined}
-          className={EDITOR_NOTICE_CLASS + ' bg-panel ' + (enginePanel.tone === 'wait' ? 'border-border' : 'border-danger')}
+          className={EDITOR_NOTICE_CLASS + ' mo-reveal [--mo-arrive:var(--mo-enter)] [--mo-rise:0px] bg-panel ' + (enginePanel.tone === 'wait' ? 'border-border' : 'border-danger')}
         >
           {enginePanel.tone === 'wait' ? (
             <span aria-hidden="true" className="inline-flex shrink-0"><BusyMark size={14} /></span>

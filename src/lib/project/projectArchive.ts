@@ -39,6 +39,7 @@ import { APP_SHORT_NAME } from '@/lib/brand';
 import { isRecord } from '@/lib/guards';
 import { createId } from '@/model/Layer';
 import { PROJECT_COLOR_TAG_SET } from '@/model/projectColorTags';
+import { fittingProjectName } from '@/model/projectName';
 import type { ReadbackPixels } from '@/engine/Compositor';
 import {
   ArchiveLimitError,
@@ -755,17 +756,18 @@ function placeholderReason(reason: 'remote-handle' | 'remote-pending'): string {
  */
 function decollideProjectName(name: string, existing: readonly string[]): string {
   const used = new Set(existing.map((value) => value.toLowerCase()));
+  const plain = fittingProjectName(name);
 
-  if (!used.has(name.toLowerCase())) {
-    return name;
+  if (!used.has(plain.toLowerCase())) {
+    return plain;
   }
 
   let suffix = 2;
-  let candidate = `${name} (${suffix.toString()})`;
+  let candidate = fittingProjectName(name, ` (${suffix.toString()})`);
 
   while (used.has(candidate.toLowerCase())) {
     suffix += 1;
-    candidate = `${name} (${suffix.toString()})`;
+    candidate = fittingProjectName(name, ` (${suffix.toString()})`);
   }
 
   return candidate;

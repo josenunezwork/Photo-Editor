@@ -19,9 +19,9 @@ export function ProjectPhotoMarks({ rating, flag, onRate, onFlag }: {
         const filled = rating !== null && star <= rating;
         return <Tooltip content={COPY.menu.stars(star)} key={star} shortcut={star.toString()} side="top">
           <button aria-keyshortcuts={star.toString()} aria-label={COPY.menu.stars(star)} aria-pressed={rating === star}
-            className="btn btn-ghost focus-ring mo-press inline-flex h-7 w-6 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-warn"
+            className="btn btn-ghost focus-ring mo-press inline-flex h-7 w-6 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
             onClick={() => onRate(rating === star ? null : star)} type="button">
-            <Star aria-hidden="true" className={'h-3.5 w-3.5 ' + (filled ? 'fill-warn text-warn' : '')} />
+            <Star aria-hidden="true" className={'h-3.5 w-3.5 ' + (filled ? 'fill-primary text-primary' : '')} />
           </button>
         </Tooltip>;
       })}

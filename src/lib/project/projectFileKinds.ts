@@ -55,7 +55,7 @@ export function isOpenRasterFile(file: Pick<File, 'name' | 'type'>): boolean {
 }
 
 /** Characters a file system cannot hold in a file name (POSIX/Windows reserved and control characters). */
-const UNSAFE_FILENAME_CHAR = /[\u0000-\u001f\u007f\\/:*?"<>|]/g;
+const UNSAFE_FILENAME_CHAR = /[\u0000-\u001f\u007f-\u009f\\/:*?"<>|]/g;
 
 /** Replaces only what a file system cannot hold; Unicode letters, digits and ordinary punctuation are kept. */
 export function sanitizeFileName(name: string): string {
