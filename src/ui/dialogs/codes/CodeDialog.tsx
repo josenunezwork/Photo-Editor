@@ -211,7 +211,7 @@ function CodeWindow({ document, layer, onClose }: { readonly document: Document;
               />
             ) : (
               <ToggleGroup
-                items={(Object.keys(COPY.kinds) as BarcodeKind[]).sort().reverse().map((value) => ({ value, label: COPY.kinds[value] }))}
+                items={(Object.keys(COPY.kinds) as BarcodeKind[]).map((value) => ({ value, label: COPY.kinds[value] }))}
                 label={COPY.whatKind}
                 onValueChange={(value) => choose(value as BarcodeKind)}
                 value={kind}

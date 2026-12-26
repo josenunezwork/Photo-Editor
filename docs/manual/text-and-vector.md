@@ -71,10 +71,8 @@ beside it.
 
 ## QR codes and barcodes
 
-**Layer ▸ Add QR Code…** makes a QR code (link, text, Wi-Fi, contact, email or phone) or a shop barcode (EAN-13, UPC-A or
-Code 128) on your device, with no redirect or expiry. It checks whether the finished code scans on the photo and offers a
-fix when contrast, size or the clear border would stop a scanner; double-click the layer at any time to change what it
-says.
+**Layer ▸ Add QR Code…** makes a QR code or a shop barcode on your device. It says whether the code scans, and what to change
+when it does not. Double-click the code to change it.
 
 ## Shapes
 
