@@ -241,6 +241,7 @@ export async function executeWholeLayerPixelOp({
       // copy of it and only the closed scalar vocabulary crosses.
       params: resolveWholeLayerFilterParams(method, params),
       pixels: sourcePixels.pixels,
+      preserveAlpha: layer.transparencyLocked === true,
       width: sourcePixels.width,
     }, options?.signal);
 

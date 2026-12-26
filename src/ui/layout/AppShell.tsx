@@ -7,6 +7,7 @@ import { keepNoticesClearOfBars } from './noticeClearance';
 import { useAfterFirstScreen, warmAfterFirstScreen } from './useAfterFirstScreen';
 import { ScheduledRunsSeat } from './ScheduledRunsSeat';
 import { HistoryRecordingSeat } from './HistoryRecordingSeat';
+import { CalendarBarSeat, CalendarHostSeat } from '@/ui/projects/CalendarHostSeat';
 import { GiveEditSeat } from '@/ui/projects/GiveEditSeat';
 import { ModelQuestionSeat } from '@/ui/ModelQuestionSeat';
 import { SystemMenuSeat } from './SystemMenuSeat';
@@ -1312,6 +1313,7 @@ export function AppShell() {
           <ScheduledRunsSeat />
           <GiveEditSeat />
           <HistoryRecordingSeat />
+          <CalendarHostSeat />
           {getPlatformHost().window.systemMenu ? <SystemMenuSeat /> : null}
           <EditorNoticeSeatContext.Provider value={noticeSeat}>
             <div
@@ -1425,9 +1427,12 @@ export function AppShell() {
                 )}
                 <div aria-hidden={creativeStudioOpen || undefined} className={creativeStudioOpen ? 'hidden' : `flex min-h-0 min-w-0 flex-col overflow-hidden${hubOpen ? ' relative' : ''}`} ref={canvasStageRef}>
                   {zenMode || hubOpen ? null : (
-                    <Suspense fallback={<EditorChromeSkeleton seat="tabs" />}>
-                      <DocumentTabStrip />
-                    </Suspense>
+                    <>
+                      <Suspense fallback={<EditorChromeSkeleton seat="tabs" />}>
+                        <DocumentTabStrip />
+                      </Suspense>
+                      <CalendarBarSeat />
+                    </>
                   )}
                   {hubOpen || creativeStudioOpen || agentWorkspaceModalActive ? null : <CanvasProjectPhotoConflict />}
                   <TwoUpStage seat={zenMode || hubOpen ? null : <TwoUpSeat />}><CanvasView /></TwoUpStage>

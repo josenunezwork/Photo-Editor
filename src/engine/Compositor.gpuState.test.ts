@@ -1179,4 +1179,50 @@ describe('Compositor.asyncCheckedInstall', () => {
       }
     });
   });
+
+  it('resolves the live layer texture inside captureLayerThumbnailAsync after async module load', async () => {
+    const previewTex = texture('preview');
+    const fullTex = texture('full');
+    let resident: Texture | null = previewTex;
+    let resolveLoad!: () => void;
+    const gate = new Promise<void>((resolve) => { resolveLoad = resolve; });
+    const capturedTextures: Texture[] = [];
+    const compositor = Object.create(Compositor.prototype) as {
+      disposed: boolean;
+      isContextLost: () => boolean;
+      trackTransientGpuOp: <T>(op: () => Promise<T>) => Promise<T>;
+      resources: { getTexture: (id: string) => Texture | null };
+      readback: {
+        captureThumbnailAsync: (
+          source: Texture | (() => Texture | null),
+          maskOnly: boolean,
+          width: number,
+          height: number,
+          signal?: AbortSignal,
+        ) => Promise<string | null>;
+      };
+      captureLayerThumbnailAsync: Compositor['captureLayerThumbnailAsync'];
+    };
+    compositor.disposed = false;
+    compositor.isContextLost = () => false;
+    compositor.trackTransientGpuOp = (op) => op();
+    compositor.resources = { getTexture: () => resident };
+    compositor.readback = {
+      captureThumbnailAsync: async (source) => {
+        await gate;
+        const resolved = typeof source === 'function' ? source() : source;
+        if (!resolved) return null;
+        capturedTextures.push(resolved);
+        return 'data:image/png;base64,ok';
+      },
+    };
+
+    const layer = createRasterLayer({ id: 'photo-1', name: 'Photo', width: 20, height: 10 });
+    const pending = compositor.captureLayerThumbnailAsync(layer, false, 40, 20);
+    // Simulate progressive full-resolution upload replacing the preview texture before readback loads.
+    resident = fullTex;
+    resolveLoad();
+    await expect(pending).resolves.toBe('data:image/png;base64,ok');
+    expect(capturedTextures).toEqual([fullTex]);
+  });
 });

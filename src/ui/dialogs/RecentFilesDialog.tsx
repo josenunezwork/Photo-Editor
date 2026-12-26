@@ -6,14 +6,15 @@
  * dialog first and says what went wrong in a notice, as in Recents.
  */
 
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
-import { Clock, FileUp, FolderOpen, Image as OriginalIcon } from 'lucide-react';
+import { Clock, FileUp, FolderOpen, Image as OriginalIcon, X } from 'lucide-react';
 
 import { supportsFileSystemAccess } from '@/lib/platform/fsAccess';
 import { canOpenFileAgain, openFileAgain } from '@/lib/platform/openedFilesAgain';
 import { recentAssetId } from '@/lib/library/libraryDb';
 import { formatRecentExactTime, recentLibraryHandle, recentLibraryLink } from '@/lib/library/recentAssetView';
+import { getHiddenRecentWorkSnapshot, subscribeHiddenRecentWork } from '@/lib/recent/hiddenRecentWork';
 import type { RecentFileEntry, RecentFilesEmptyState } from '@/lib/recent/recentFiles';
 import { recentFilesEmptyState } from '@/lib/recent/recentFilesCopy';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -23,9 +24,12 @@ import { removeRecentFile } from '@/state/removeRecentFile';
 import { useOptionalCanvasActions, type OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
 import { useWaitingRecovery } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
 import { RECENT_WORK_COPY } from './recent/recentWorkCopy';
-import { filterRecentWork, isSavedUnder, recentWork, type RecentWork } from './recent/recentWork';
+import { canRemoveRecentWork, filterRecentWork, isSavedUnder, recentWork, type RecentWork } from './recent/recentWork';
 import { recentWorkFace } from './recent/recentWorkFace';
 import { recentWorkHubParts, type StoredPictureComponent } from './recent/recentWorkHubParts';
+import { RecentRemoveConfirm } from './recent/RecentRemoveConfirm';
+import { REMOVE_RECENT_COPY } from './recent/removeRecentWorkCopy';
+import { removeRecentWork } from './recent/removeRecentWork';
 import { recentFileTabId, useOpenRecentWork } from './recent/useOpenRecentWork';
 import { Dialog, SearchInput, Tooltip } from '@/ui/primitives';
 import { DoorMark } from '@/ui/primitives/DoorMark';
@@ -77,12 +81,13 @@ export function RecentFilesDialog({
   const actions = useOptionalCanvasActions();
   const tabs = actions?.documentTabs ?? NO_TABS;
   const { copies } = useWaitingRecovery(open && actions?.reviewRecoveryCheckpoints !== undefined, tabs);
+  const hiddenRecentWork = useSyncExternalStore(subscribeHiddenRecentWork, getHiddenRecentWorkSnapshot);
   // Nothing is read while the dialog is closed; it leaves the screen still showing the rows it had.
   const lastWorksRef = useRef<readonly RecentWork[]>([]);
   const works = useMemo(() => {
-    if (open) lastWorksRef.current = libraryRead ? recentWork(entries, projects, copies, tabs) : [];
+    if (open) lastWorksRef.current = libraryRead ? recentWork(entries, projects, copies, tabs, hiddenRecentWork) : [];
     return lastWorksRef.current;
-  }, [copies, entries, libraryRead, open, projects, tabs]);
+  }, [copies, entries, hiddenRecentWork, libraryRead, open, projects, tabs]);
   const searchable = works.length >= SEARCHABLE_ENTRY_COUNT;
   // A list that shrinks below the limit loses its field, so the words in it stop filtering too.
   const recentSearch = searchable ? searchText : '';
@@ -140,6 +145,9 @@ export function RecentFilesDialog({
   useEffect(() => {
     if (!open) {
       setRecentSearch('');
+      setPendingWorkRemove(null);
+      setRemovingWorkId(null);
+      pendingRowFocusRef.current = null;
     }
   }, [open]);
 
@@ -158,6 +166,73 @@ export function RecentFilesDialog({
 
   // Matched to the attempt by identity, so a failure never shows on a later attempt.
   const [removal, setRemoval] = useState<{ entry: RecentFileEntry; failed: boolean } | null>(null);
+  const [pendingWorkRemove, setPendingWorkRemove] = useState<{ id: string; failed: boolean } | null>(null);
+  const [removingWorkId, setRemovingWorkId] = useState<string | null>(null);
+  const pendingRowFocusRef = useRef<{ readonly removedId: string; readonly nextTargetId: string | null } | null>(null);
+
+  const cancelRowRemove = (workId: string) => {
+    if (removingWorkId !== null) return;
+    setPendingWorkRemove(null);
+    const target = rowButtons().find((button) => button.dataset.recentRow === workId);
+    target?.focus({ preventScroll: true });
+  };
+
+  // While a row confirmation is open, Escape cancels it instead of closing the whole dialog.
+  useEffect(() => {
+    if (!open || pendingWorkRemove === null) return;
+    const workId = pendingWorkRemove.id;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      if (removingWorkId !== null) return;
+      setPendingWorkRemove(null);
+      rowButtons().find((button) => button.dataset.recentRow === workId)?.focus({ preventScroll: true });
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => { window.removeEventListener('keydown', onKeyDown); };
+  }, [open, pendingWorkRemove, removingWorkId]);
+
+  // Move focus once a removed row actually leaves the list, and clear stale prompts when search/external updates hide the row.
+  useLayoutEffect(() => {
+    const plan = pendingRowFocusRef.current;
+    if (plan && !reviewWorks.some((work) => work.id === plan.removedId)) {
+      pendingRowFocusRef.current = null;
+      setPendingWorkRemove((current) => current?.id === plan.removedId ? null : current);
+      setRemovingWorkId((current) => current === plan.removedId ? null : current);
+      const buttons = Array.from(listRef.current?.querySelectorAll<HTMLButtonElement>('[data-recent-row]') ?? []);
+      const next = plan.nextTargetId ? buttons.find((button) => button.dataset.recentRow === plan.nextTargetId) : undefined;
+      (next ?? buttons[0] ?? openActionRef.current)?.focus({ preventScroll: true });
+      return;
+    }
+    if (pendingWorkRemove !== null && !reviewWorks.some((work) => work.id === pendingWorkRemove.id)) {
+      setPendingWorkRemove(null);
+      setRemovingWorkId((current) => current === pendingWorkRemove.id ? null : current);
+    }
+  }, [pendingWorkRemove, reviewWorks]);
+
+  const confirmRowRemove = async (work: RecentWork): Promise<void> => {
+    if (removingWorkId !== null) return;
+    const rows = rowButtons();
+    const index = rows.findIndex((button) => button.dataset.recentRow === work.id);
+    const nextTargetId = rows[index + 1]?.dataset.recentRow ?? rows[index - 1]?.dataset.recentRow ?? null;
+    pendingRowFocusRef.current = { removedId: work.id, nextTargetId };
+    setRemovingWorkId(work.id);
+    let ok = false;
+    try {
+      ok = await removeRecentWork(work);
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      pendingRowFocusRef.current = null;
+      setRemovingWorkId(null);
+      setPendingWorkRemove({ id: work.id, failed: true });
+      return;
+    }
+    if (work.kind === 'file') reopenWorkflow.retireEntry(work.entry);
+    // Keep pendingWorkRemove/removingWorkId until the row leaves `reviewWorks` so it never flashes back.
+  };
+
   const removeFromList = async (entry: RecentFileEntry): Promise<void> => {
     if (removal?.entry === entry && !removal.failed) return;
     setRemoval({ entry, failed: false });
@@ -208,6 +283,16 @@ export function RecentFilesDialog({
     const rows = rowButtons();
     const index = rows.findIndex((button) => button === event.target);
     if (index < 0) return;
+    if ((event.key === 'Delete' || event.key === 'Backspace') && !busy && removingWorkId === null) {
+      const rowId = rows[index]?.dataset.recentRow;
+      const work = rowId ? reviewWorks.find((item) => item.id === rowId) : undefined;
+      const isGone = work !== undefined && attempt !== null && attempt.phase === 'not-found' && fileOf(work)?.id === attempt.entry.id;
+      if (work && !isGone && canRemoveRecentWork(work)) {
+        event.preventDefault();
+        setPendingWorkRemove({ id: work.id, failed: false });
+      }
+      return;
+    }
     const next = event.key === 'ArrowDown' ? rows[index + 1]
       : event.key === 'ArrowUp' ? rows[index - 1] ?? searchRef.current
       : event.key === 'Home' ? rows[0]
@@ -257,6 +342,7 @@ export function RecentFilesDialog({
 
   return (
     <Dialog
+      escapeDismissable={pendingWorkRemove === null}
       footer={footer}
       icon={Clock}
       initialFocusRef={searchable ? searchRef : works.length > 0 ? newestRowRef : openActionRef}
@@ -349,13 +435,16 @@ export function RecentFilesDialog({
                 } else reopenWorkflow.pickAgain();
               };
 
+              const confirmingRowRemove = pendingWorkRemove?.id === work.id;
+              const removable = canRemoveRecentWork(work);
+
               return (
-                <li data-recent-entry={entry?.kind ?? work.kind} key={work.id}>
-                  <div className="flex items-center">
+                <li className="group/row" data-recent-entry={entry?.kind ?? work.kind} key={work.id}>
+                  <div className={`flex items-center transition-colors duration-150 ease-pro ${busy ? '' : 'hover:bg-control-fill-hover'}`}>
                     <button
                       aria-disabled={busy}
                       aria-label={retry ? recentFileReopenLabel(work.name, true) : gone ? recentFilePickAgainLabel(work.name) : face.label}
-                      className="group focus-ring focus-visible:-outline-offset-2 flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:bg-control-fill-hover aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-transparent aria-disabled:active:bg-transparent [@media(pointer:coarse)]:min-h-14"
+                      className="group focus-ring focus-visible:-outline-offset-2 flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left transition-colors duration-150 ease-pro active:bg-control-fill-hover aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:active:bg-transparent [@media(pointer:coarse)]:min-h-14"
                       data-recent-action={canReopen ? 'reopen' : 'pick'}
                       data-recent-row={work.id}
                       onClick={activateRow}
@@ -392,13 +481,41 @@ export function RecentFilesDialog({
                     </button>
                     {under ? (
                       <Tooltip content={underLabel} side="top">
-                        <IconButton className="mx-2" data-recent-under={under.kind} label={`${underLabel}: ${work.name}`}
+                        <IconButton className="mr-1" data-recent-under={under.kind} label={`${underLabel}: ${work.name}`}
                           onClick={() => closeThen(() => openUnder(under))} size="sm">
                           {underIsSaved ? <FolderOpen aria-hidden="true" className="h-4 w-4" /> : <OriginalIcon aria-hidden="true" className="h-4 w-4" />}
                         </IconButton>
                       </Tooltip>
                     ) : null}
+                    {!busy && !gone && removable ? (
+                      <Tooltip content={REMOVE_RECENT_COPY.action} side="top">
+                        <IconButton
+                          aria-hidden={confirmingRowRemove || undefined}
+                          className={`mr-2 transition-opacity duration-[var(--mo-hover)] ease-pro ${confirmingRowRemove ? 'invisible pointer-events-none' : 'opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:opacity-100'}`}
+                          data-recent-remove={work.id}
+                          disabled={removingWorkId !== null || confirmingRowRemove}
+                          label={REMOVE_RECENT_COPY.buttonLabel(work.name)}
+                          onClick={() => { if (removingWorkId === null) setPendingWorkRemove({ id: work.id, failed: false }); }}
+                          size="sm"
+                          tabIndex={confirmingRowRemove ? -1 : undefined}
+                        >
+                          <X aria-hidden="true" className="h-3.5 w-3.5" />
+                        </IconButton>
+                      </Tooltip>
+                    ) : null}
                   </div>
+                  {confirmingRowRemove ? (
+                    <RecentRemoveConfirm
+                      failed={Boolean(pendingWorkRemove?.failed)}
+                      layout="row"
+                      onCancel={() => cancelRowRemove(work.id)}
+                      onConfirm={() => { void confirmRowRemove(work); }}
+                      projects={projects}
+                      recentAssets={recentAssets}
+                      removing={removingWorkId === work.id}
+                      work={work}
+                    />
+                  ) : null}
                   <div
                     className={
                       retained && attempt

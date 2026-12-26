@@ -284,3 +284,23 @@ export const automationExecutionGate = new AutomationExecutionGate({ fallbackMod
 
 /** Held by the one tab that runs automation jobs, for as long as it runs one. See `AutomationExecutionLock` for the order. */
 export const automationRunHostGate = new AutomationExecutionGate({ lock: 'run-host', fallbackMode: 'test-fifo' });
+
+let syncOwnedEditorGateDepth = 0;
+
+/**
+ * True only during the synchronous call that launches a command already inside `automationExecutionGate`
+ * (such as `runEditorCommandInSession`). Async commands capture this before their first `await` so they
+ * do not deadlock on the non-reentrant Web Lock while unrelated concurrent callers still queue behind it.
+ */
+export function isEditorExecutionGateOwnedSynchronously(): boolean {
+  return syncOwnedEditorGateDepth > 0;
+}
+
+export function withSynchronouslyOwnedEditorExecutionGate<T>(run: () => T): T {
+  syncOwnedEditorGateDepth += 1;
+  try {
+    return run();
+  } finally {
+    syncOwnedEditorGateDepth -= 1;
+  }
+}

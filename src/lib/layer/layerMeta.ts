@@ -219,7 +219,7 @@ export function layerRowMetaText(
 
     if (layer.blendMode !== 'pass-through') {
       parts.push(getBlendModeDefinition(layer.blendMode).label);
-    } else if (layer.clipToBelow || !passThroughGroupEligibility(layer).eligible) {
+    } else if (!passThroughGroupEligibility(layer).eligible) {
       parts.push('Isolated');
     }
   } else {

@@ -8,6 +8,7 @@ import { FALLBACK_FONT_CATALOG, primaryFontFamily } from '@/lib/shell/fontCatalo
 import { missingFontSubstitute } from '@/lib/text/fontPresence';
 import type { TextFormatRange } from '@/lib/text/textRunFormatting';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { POPOVER_COLLISION_PADDING } from '@/ui/primitives/menuStyles';
 
 const FontList = retryableSurface(async () => ({ default: (await import('./FontList')).FontList }), 'Fonts', 'inline');
 
@@ -64,7 +65,7 @@ export function FontBrowser({ align = 'end', disabled = false, label = 'Font', m
           align={align}
           aria-label="Font browser"
           className="z-dialog flex max-h-[var(--radix-popover-content-available-height)] w-[320px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-dialog bg-elevated p-2.5 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
-          collisionPadding={8}
+          collisionPadding={POPOVER_COLLISION_PADDING}
           data-gimpshop-focus-layer="true"
           onCloseAutoFocus={(event) => {
             const outside = interactedOutsideRef.current;

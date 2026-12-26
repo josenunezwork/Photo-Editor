@@ -264,6 +264,34 @@ export function rebindAskMarkedAreaAfterUndo(
   return true;
 }
 
+/** Marks an Undo brought back, which the person did not make on the photo as it is now. */
+const broughtBack = new WeakSet<Float32Array>();
+
+/** A mark that one edit used up. */
+export interface TakenAskMarkedArea {
+  /** After the Undo of that edit: the mark is back, unless something was marked since. */
+  readonly bringBack: (restored: Pick<Document, 'id' | 'revision'>) => void;
+  /** After its Redo: gone again, if it is still this mark. */
+  readonly takeAgain: (redone: Document) => void;
+}
+
+/** Clears the mark for an edit that used it up, such as the picture without the marked thing. Null: nothing was marked. */
+export function takeAskMarkedArea(document: Document): TakenAskMarkedArea | null {
+  const mask = resolveActiveAskArea(document).featheredMask;
+  const { entry, ignoredSelection } = state;
+  clearAskMarkedArea(document);
+  if (mask === null) return null;
+  return {
+    bringBack: restored => {
+      if (restored.id !== document.id || state.entry !== null && !broughtBack.has(state.entry.featheredMask)) return;
+      broughtBack.add(mask);
+      state = { ...state, entry: entry && { ...entry, revision: restored.revision }, ignoredSelection };
+      emit();
+    },
+    takeAgain: redone => { if (resolveActiveAskArea(redone).featheredMask === mask) clearAskMarkedArea(redone); },
+  };
+}
+
 export function setAskAreaToolMode(toolMode: AskAreaToolMode): void {
   const nextPending = toolMode === 'idle' ? null : state.pendingRequest;
   if (state.toolMode === toolMode && state.pendingRequest === nextPending) return;

@@ -41,7 +41,6 @@ interface MaskFacts {
   readonly enabled: boolean;
   readonly effects: number;
   readonly styles: number;
-  readonly passThrough: boolean;
   readonly dependents: number;
   readonly base: string | null;
 }
@@ -257,7 +256,6 @@ function factsFor(document: Document, layer: Layer): MaskFacts {
   }
   return { layerName: layer.name, documentName: document.name, path: pathFor(document, layer), kind: layer.type, enabled: layer.maskEnabled,
     effects: layer.effects.filter((effect) => effect.enabled).length, styles: layer.styles.filter((style) => style.enabled).length,
-    passThrough: layer.type === 'group' && layer.blendMode === 'pass-through',
     dependents,
     base: base ? pathFor(document, base) : null };
 }
