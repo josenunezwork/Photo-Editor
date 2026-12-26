@@ -1,15 +1,19 @@
 import type { LibraryProject } from '@/lib/library/types';
-import { SAMPLE_PRODUCT_FOLDER_NAME, SAMPLE_PRODUCT_SPECS } from './hubSampleProductSpecs';
+import { DRAWN_SAMPLE_PRODUCTS, SAMPLE_PRODUCTS, type SampleProductSet } from './hubSampleProductNames';
 
 const photoName = (name: string) => name.replace(/\.jpe?g$/iu, '');
 
 /**
- * The sample project already on this device, or null. It carries no mark of its own, so it is known by its name and by
- * holding only the drawn photos: a person's own "Sample products" folder, or a sample they renamed or added photos to,
- * is theirs and is never opened in its place.
+ * A sample carries no mark of its own, so it is known by its name and by holding only its set's photos: a person's own
+ * folder of that name, or a sample they renamed or added photos to, is theirs.
  */
+const holdsOnly = (set: SampleProductSet, { name, documents }: LibraryProject) => name === set.name && documents.length > 0
+  && documents.every(photo => set.files.some(file => photoName(file) === photoName(photo.title)));
+
+/** The sample project already on this device, or null. */
 export function existingSampleProject(projects: readonly LibraryProject[]): LibraryProject | null {
-  return projects.find(project => project.name === SAMPLE_PRODUCT_FOLDER_NAME
-    && project.archivedAt === undefined && project.deletedAt === undefined && project.documents.length > 0
-    && project.documents.every(photo => SAMPLE_PRODUCT_SPECS.some(spec => photoName(spec.file) === photoName(photo.title)))) ?? null;
+  return projects.find(project => project.archivedAt === undefined && project.deletedAt === undefined && holdsOnly(SAMPLE_PRODUCTS, project)) ?? null;
 }
+
+/** Whether a project is a sample and not the person's own work, so that Start does not list it. The drawn set counts too. */
+export const isSampleProject = (project: LibraryProject): boolean => holdsOnly(SAMPLE_PRODUCTS, project) || holdsOnly(DRAWN_SAMPLE_PRODUCTS, project);

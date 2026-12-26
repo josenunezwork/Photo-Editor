@@ -597,6 +597,19 @@ export interface OutlineAnswer {
   readonly held: NonNullable<ReturnType<typeof mendOutline>>['held'];
 }
 
+/**
+ * What the run will say of a quick outline on the look's own background; null for one it does not ask about. The quick routes
+ * separate by color, so on a graded backdrop they take shadow and backdrop in: a held one waits for the object model to draw
+ * the product closer. The check made before a run asks this too, so that both always give a photo the same answer.
+ */
+export function quickOutlineAnswer(photo: OutlinePhoto, quick: { readonly hasAlpha: boolean; readonly evidence: { readonly route: string; readonly alpha: Uint8Array | null } },
+  background: Rgb): OutlineAnswer | null {
+  const { route, alpha } = quick.evidence;
+  if (!alpha || quick.hasAlpha || (route !== 'plain-background' && route !== 'contrast')) return null;
+  const found = mendOutline(photo, alpha, background);
+  return found && { alpha, background, mask: found.mask, held: found.held };
+}
+
 /** The kept answer when it is one about this very outline and background, else a new one. The caller answers for the photo being the same. */
 export function outlineAnswer(photo: OutlinePhoto, alpha: Uint8Array, background: Rgb, seen: boolean, kept: OutlineAnswer | undefined): Pick<OutlineAnswer, 'mask' | 'held'> | null {
   if (kept && kept.alpha.length === alpha.length && kept.background.every((v, c) => v === background[c])) {

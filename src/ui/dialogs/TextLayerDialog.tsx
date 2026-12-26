@@ -337,6 +337,7 @@ export function TextLayerDialog({
                   items={textAlignToggleItems().map((item) => ({
                     ...item,
                     icon: textAlignIcon(item.value as TextContent['align']),
+                    iconOnly: true,
                   }))}
                   label="Text alignment"
                   onValueChange={(value) => onAlignChange(value as TextContent['align'])}

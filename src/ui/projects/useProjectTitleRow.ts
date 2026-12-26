@@ -7,7 +7,7 @@ export type ProjectGridToolsLayout = 'roomy' | 'compact' | 'stacked';
 
 const TITLE_SPACE = 288;
 /** What the find, filter, sort and select row needs before it wraps, with the shortest roomy search box. */
-const ROOMY_TOOLS_WIDTH = 850;
+const ROOMY_TOOLS_WIDTH = 960;
 
 /** `controlsWidth` counts every control, the foldable one included; `foldableWidth` is that one with its gap. */
 export function projectTitleRowLayout(available: number, controlsWidth: number, foldableWidth = 0): TitleRowLayout {

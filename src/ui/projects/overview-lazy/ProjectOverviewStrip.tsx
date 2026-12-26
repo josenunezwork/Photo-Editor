@@ -134,7 +134,7 @@ export default function ProjectOverviewStrip({ project, overview, receipt, jobs,
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content align="end" sideOffset={4} collisionPadding={12} aria-label={COPY.region}
-          className="z-dialog w-[min(420px,calc(100vw-24px))] origin-[var(--radix-popover-content-transform-origin)] rounded-floating border border-hairline bg-elevated p-3 text-[12px] text-primary floating-material shadow-floating data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+          className="z-dialog max-h-[var(--radix-popover-content-available-height)] w-[min(420px,calc(100vw-24px))] origin-[var(--radix-popover-content-transform-origin)] overflow-y-auto overscroll-contain rounded-floating border border-hairline bg-elevated p-3 text-[12px] text-primary floating-material shadow-floating data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
           data-project-overview-panel="true">
           {issues.length > 0 ? <>
             <h3 className={`mb-1 ${SECTION_HEADING}`}>{COPY.healthHeading}</h3>
