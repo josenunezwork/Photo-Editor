@@ -10,7 +10,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DIM_CLASS, MENU_ROW_STACKED_CLASS, MENU_SURFACE_CLASS } from '@/ui/primitives/menuStyles';
 
 import { HISTORY_STEP_MENU_COPY as COPY } from './historyStepMenuCopy';
-import { showStepAsBefore, takeOutStep } from './historyStepActions';
+import { markForHistoryBrush, showStepAsBefore, takeOutStep } from './historyStepActions';
 
 interface OpenMenu { readonly index: number; readonly command: Command | null; readonly name: string; readonly x: number; readonly y: number }
 
@@ -67,6 +67,10 @@ export function HistoryStepMenu({ nameAt, timelineRef }: Readonly<{
           {isChosen && openedPhotoOf(document.id)
             ? <Row label={COPY.openedAsBefore} run={() => { chosenBefore.setState({ chosen: null }); }} />
             : <Row label={COPY.asBefore} reason={beforeReason} run={() => { showStepAsBefore(menu.index, menu.name, report); }} />}
+          <Row label={COPY.forHistoryBrush} reason={undone ? COPY.refused.undone : null} run={() => {
+            markForHistoryBrush(menu.command);
+            useEditorStore.getState().setActiveTool('historyBrush');
+          }} />
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
