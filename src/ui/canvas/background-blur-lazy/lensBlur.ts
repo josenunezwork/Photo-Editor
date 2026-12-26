@@ -114,14 +114,29 @@ function grainOf({ height, rgba, width }: BlurPhoto): number {
 
 /** Everything about a photo that stays the same while the person moves the sliders. Null when there is no background. */
 export function readBackground(found: BlurPhoto): BlurSource | null {
+  const steps = readBackgroundInSteps(found);
+  for (;;) { const step = steps.next(); if (step.done) return step.value; }
+}
+
+/** The same with pauses in between, so that something quicker can be done before it goes on. */
+export function* readBackgroundInSteps(found: BlurPhoto): Generator<undefined, BlurSource | null> {
   const { height, rgba, width } = found, longer = Math.max(width, height), sharp = settled(found), photo = { ...found, sharp };
+  yield;
   const near = widest(sharp.map((value) => value > 0 ? 1 : 0), width, height, Math.ceil(longer * STRAY));
+  yield;
   const counts = near.map((value, at) => sharp[at]! > 0 || rgba[at * 4 + 3]! < 255 ? 0 : value ? 1 : 2);
   if (!counts.includes(2)) return null;
-  const grain = grainOf(photo), glints = findGlints(photo, counts);
+  yield;
+  const grain = grainOf(photo);
+  yield;
+  const glints = findGlints(photo, counts);
+  yield;
   const levels: Level[] = [firstLevel(photo, counts, glints)];
+  yield;
   while (Math.max(levels.at(-1)!.width, levels.at(-1)!.height) > 1) levels.push(halved(levels.at(-1)!));
+  yield;
   fillUnderThing(levels);
+  yield;
   return { photo, counts, levels, glints, grain, stays: whatStays(photo, counts) };
 }
 

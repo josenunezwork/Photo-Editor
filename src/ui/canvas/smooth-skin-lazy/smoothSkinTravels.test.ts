@@ -234,12 +234,12 @@ it('refuses a live text layer without running skin detection, and Repeat refuses
   finder.run.mockClear();
   const textLayer = { ...createRasterLayer({ id: 'txt', name: 'Words', width: W, height: H }), text: { text: 'Hi' } as never };
   open('text-doc', { activeLayerId: 'txt', layers: [textLayer] });
-  expect(repeatLastFilterBlockReason()).toBe(COPY.pickPhoto);
+  expect(repeatLastFilterBlockReason()).toBe(COPY.noPhoto);
   open('locked-doc', { activeLayerId: 'locked', layers: [{ ...createRasterLayer({ id: 'locked', name: 'Photo', width: W, height: H }), locked: true }] });
   expect(repeatLastFilterBlockReason()).toBeNull();
   open('text-doc', { activeLayerId: 'txt', layers: [textLayer] });
   said = [];
   await addSmoothSkin();
   expect(finder.run).not.toHaveBeenCalled();
-  expect(said).toEqual([COPY.pickPhoto]);
+  expect(said).toEqual([COPY.noPhoto]);
 });

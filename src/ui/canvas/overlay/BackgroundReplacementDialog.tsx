@@ -41,7 +41,7 @@ interface Props {
   onPreviewChange?: (color: string | null) => void;
 }
 
-const DEFAULT_CUSTOM_BACKDROP = '#e8ecf2';
+const DEFAULT_CUSTOM_BACKDROP = '#ededed';
 
 // 7 px checks divide the 28×28 swatch into a clean 4×4 grid and stay legible in both light and dark themes.
 const TRANSPARENT_SWATCH_STYLE: CSSProperties = {
@@ -109,7 +109,7 @@ export function BackgroundReplacementDialog({ existingMask, grouped, startColor 
       : 'Transparent background';
   const previewDetail = backdrop === 'none'
     ? `${COPY.noFill} · Mask only`
-    : `${(previewColor ?? '#ffffff').toUpperCase()} · ${existingMask ? COPY.underPhoto : 'New layer below mask'}`;
+    : `${(previewColor ?? '#ffffff').toUpperCase()} · ${existingMask ? COPY.underPhoto : 'Adds a layer below'}`;
 
   async function keepBackdrop() {
     setKeeping(true);
@@ -128,6 +128,7 @@ export function BackgroundReplacementDialog({ existingMask, grouped, startColor 
       subtitle={existingMask ? COPY.existingMaskInfo : grouped ? COPY.groupInfo : COPY.maskInfo}
       initialFocusRef={choiceFocusRef}
       overlayClassName={PHOTO_SHEET_OVERLAY_CLASS}
+      surfaceClassName="!z-[51]"
       surfaceWidthClass="w-[min(400px,calc(100vw-24px))]"
       surfaceStyle={{ left: 'max(50%, calc(100% - 216px))' }}
       onOpenChange={open => { if (!open) close(); }}

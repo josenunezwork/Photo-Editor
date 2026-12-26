@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 
 import { useEditorStore } from '@/state/editorStore';
 import { useCanvasBox, usePhotoPress } from '@/ui/dialogs/photoPress';
+import { PHOTO_TOOL_SURFACE_CLASS } from '@/ui/dialogs/photoSheet';
 
 /** A press this far from the line still means it. */
 const REACH_PX = 14;
@@ -28,7 +29,7 @@ export function GroundLineOverlay({ line, middle, onChange }: Readonly<{
   if (!box || box.width <= 0 || box.height <= 0) return null;
   const y = line * height * zoom + panY, left = panX, right = width * zoom + panX, grip = { cx: middle * width * zoom + panX, cy: y, r: GRIP_PX };
   return createPortal(
-    <div aria-hidden="true" className={`pointer-events-auto fixed z-dialog touch-none select-none overflow-hidden ${isNear ? 'cursor-ns-resize' : 'cursor-default'}`}
+    <div aria-hidden="true" className={`${PHOTO_TOOL_SURFACE_CLASS} pointer-events-auto touch-none select-none ${isNear ? 'cursor-ns-resize' : 'cursor-default'}`}
       data-ground-line="" ref={surface} style={{ height: box.height, left: box.left, top: box.top, width: box.width }}>
       <svg className="pointer-events-none absolute inset-0 h-full w-full" fill="none">
         <line stroke="var(--canvas-ink-casing)" strokeWidth={isNear ? 3.5 : 2.5} x1={left} x2={right} y1={y} y2={y} />

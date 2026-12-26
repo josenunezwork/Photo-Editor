@@ -3,9 +3,8 @@ import { openBackgroundBlur } from '@/lib/shell/backgroundBlurState';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { REPEAT_LAST_FILTER_COPY, repeatLastFilter, repeatLastFilterLabel, type LastAppliedFilterV1, type useRecentFilters } from '@/lib/shell/repeatLastFilter';
-import { isPhotoLayer, SELECT_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
+import { NO_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
 import { openTouchUpPortrait } from '@/lib/shell/touchUpPortraitState';
-import type { Layer } from '@/model/Layer';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { openFindCables } from '@/ui/canvas/findSpecksState';
 import { NO_MENU_ICON } from '@/ui/layout/menuBar/useMenuIcons';
@@ -14,11 +13,11 @@ import type { DropdownItem } from '@/ui/primitives/Dropdown';
 
 export interface FilterMenuContext {
   actions: CanvasActions | null;
-  activeLayer: Layer | null;
   bakedFilterAvailability: { disabled: boolean; disabledReason: string | undefined };
   bakedFilterRefusal: string | undefined;
   canAddEffect: boolean;
   hasDocument: boolean;
+  hasPhoto: boolean;
   opItemsForCategories: (categories: OpCategory[]) => DropdownItem[];
   recentFilters: ReturnType<typeof useRecentFilters>;
   setFilterGalleryOpen: (open: boolean) => void;
@@ -30,19 +29,18 @@ export interface FilterMenuContext {
  */
 export function filterMenu(context: FilterMenuContext): WorkspaceMenu {
   const {
-    actions, activeLayer, bakedFilterAvailability, bakedFilterRefusal, canAddEffect, hasDocument, opItemsForCategories, recentFilters, setFilterGalleryOpen,
+    actions, bakedFilterAvailability, bakedFilterRefusal, canAddEffect, hasDocument, hasPhoto, opItemsForCategories, recentFilters, setFilterGalleryOpen,
   } = context;
   const noDocumentReason = menuCommandsCopy.openOrCreateDocument;
 
   const [lastFilter = null, ...olderFilters] = recentFilters;
   const repeatFilterAvailability = (filter: LastAppliedFilterV1 | null): Partial<DropdownItem> => {
-    const needsPhoto = filter?.kind === 'effect' && opFindsItsArea(filter.type) && !isPhotoLayer(activeLayer);
+    const findsPhoto = filter?.kind === 'effect' && opFindsItsArea(filter.type), refused = findsPhoto ? !hasPhoto : !canAddEffect;
     return {
-      disabled: !filter || (filter.kind === 'photo-action' ? bakedFilterAvailability.disabled : !canAddEffect || needsPhoto),
+      disabled: !filter || (filter.kind === 'photo-action' ? bakedFilterAvailability.disabled : refused),
       disabledReason: !hasDocument ? noDocumentReason
         : filter?.kind === 'photo-action' ? bakedFilterRefusal ?? REPEAT_LAST_FILTER_COPY.noPhotoLayer
-        : !canAddEffect ? REPEAT_LAST_FILTER_COPY.noLayer
-        : needsPhoto ? SELECT_PHOTO_LAYER_REASON : REPEAT_LAST_FILTER_COPY.noFilter,
+        : refused ? (findsPhoto ? NO_PHOTO_LAYER_REASON : REPEAT_LAST_FILTER_COPY.noLayer) : REPEAT_LAST_FILTER_COPY.noFilter,
     };
   };
 

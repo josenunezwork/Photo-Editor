@@ -24,7 +24,7 @@ function isBackground({ data, height, width }: Selection): boolean {
 export function showWhatStaysSharp(from: Omit<StaysSharp, 'selection'> & { readonly selection: Selection | null }): Promise<StaysSharp | null> {
   return new Promise((resolve) => {
     void shopReadyPort()?.mend({
-      found: from.selection, doubt: from.doubt, mend: from.mend, history: COPY.title, action: COPY.use,
+      found: from.selection, doubt: from.doubt, mend: from.mend, history: COPY.title, action: COPY.use, backdrop: 'tint',
       accept: (selection, mend) => resolve({ selection, doubt: null, mend }), back: () => resolve(null),
     });
   });

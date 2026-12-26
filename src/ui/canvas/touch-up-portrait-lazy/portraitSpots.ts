@@ -7,7 +7,7 @@ import { oklabOf } from '@/lib/color/oklab';
 import type { SpeckMask } from '@/lib/specks/speckPatches';
 import type { Point } from '@/model/types';
 
-import { skinMean, type SkinLook } from './portraitTones';
+import { skinMean, type LookPlace, type SkinLook } from './portraitTones';
 
 export interface Spot {
   readonly id: string;
@@ -25,6 +25,8 @@ export interface SkinMarks {
   readonly redder: Float32Array;
   readonly darker: Float32Array;
 }
+/** What of it tells which spot a person points at. */
+export type SpotMarks = Pick<SkinMarks, 'darker' | 'redder'> & { readonly look: LookPlace };
 
 const MOST_SPOTS = 12;
 /** As shares of a face's width: pores are finer than the first, and a spot is compared with the skin within the second. */
@@ -61,7 +63,7 @@ export function readMarks(look: SkinLook): SkinMarks {
 }
 
 /** How far a mark reaches and how long it is for its width, read where `plane` keeps about half of what it has in the middle. */
-function shapeOf(plane: Float32Array, { face, height, width }: SkinLook, { x, y }: Point) {
+function shapeOf(plane: Float32Array, { face, height, width }: LookPlace, { x, y }: Point) {
   const reach = Math.ceil(face * LARGEST * 1.2), least = plane[y * width + x]! * 0.45;
   let sum = 0, count = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
   for (let dy = -reach; dy <= reach; dy += 1) for (let dx = -reach; dx <= reach; dx += 1) {
@@ -91,7 +93,7 @@ function ringRound({ light, look: { height, skin, width }, red }: SkinMarks, { x
   return { skin: onSkin / count, light: l / n, red: r / n, uneven: Math.sqrt(Math.max(0, ll / n - (l / n) ** 2)), unevenRed: Math.sqrt(Math.max(0, rr / n - (r / n) ** 2)) };
 }
 
-const onPhoto = ({ step, x, y }: SkinLook, at: Point): Point => ({ x: x + (at.x + 0.5) * step, y: y + (at.y + 0.5) * step });
+const onPhoto = ({ step, x, y }: LookPlace, at: Point): Point => ({ x: x + (at.x + 0.5) * step, y: y + (at.y + 0.5) * step });
 
 /** The spots the app marks by itself, the plainest first. */
 export function findSpots(marks: SkinMarks): Spot[] {
@@ -117,7 +119,7 @@ export function findSpots(marks: SkinMarks): Spot[] {
 }
 
 /** The spot a person points at: what stands out most close by, or a usual one right there. */
-export function spotAt({ darker, look, redder }: SkinMarks, point: Point): Spot {
+export function spotAt({ darker, look, redder }: SpotMarks, point: Point): Spot {
   const { face, height, step, width } = look, reach = Math.max(3, Math.round(face * USUAL)), id = crypto.randomUUID();
   const x = Math.round((point.x - look.x) / step - 0.5), y = Math.round((point.y - look.y) / step - 0.5);
   let most = 0.06, at: Point | null = null;

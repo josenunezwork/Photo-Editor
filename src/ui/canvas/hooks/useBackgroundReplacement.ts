@@ -244,8 +244,8 @@ export function useBackgroundReplacement({
       return found;
     },
     markDirty: () => { dirtyRef.current = true; },
-    mend: ({ accept, action, back, doubt, found, history, mend: mended }) => mend({
-      ...(mended ? { mend: mended } : {}), found, doubt, history, action, back, backdrop: WHITE,
+    mend: ({ accept, action, back, backdrop = WHITE, doubt, found, history, mend: mended }) => mend({
+      ...(mended ? { mend: mended } : {}), found, doubt, history, action, back, backdrop,
       accept: (_source, selection, _doubt, next) => { accept(selection, next); return true; },
     }),
     notify: showToast,

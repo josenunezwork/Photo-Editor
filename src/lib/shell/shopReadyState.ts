@@ -23,6 +23,8 @@ export interface ShopReadyMend {
   readonly mend: CutoutMend | null;
   readonly history: string;
   readonly action: string;
+  /** What shows where nothing is kept: the photo under a soft tint, or white without it. */
+  readonly backdrop?: 'tint';
   readonly accept: (selection: Selection, mend: CutoutMend | null) => void;
   readonly back: () => void;
 }

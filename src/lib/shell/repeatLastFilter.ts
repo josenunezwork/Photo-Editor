@@ -9,7 +9,7 @@ import type { AdjustmentNode, AdjustmentOpType, AdjustmentParamValue } from '@/m
 import { addAdjustments } from '@/model/AdjustmentArea';
 import type { Document } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
-import { isPhotoLayer, requestSmoothSkin, SELECT_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
+import { hasPhotoLayer, NO_PHOTO_LAYER_REASON, requestSmoothSkin } from '@/lib/shell/smoothSkinRequest';
 import { useEditorStore } from '@/state/editorStore';
 
 /** The Filter menu's categories: the effects Filter ▸ Repeat (Cmd/Ctrl+F) can repeat, beside the filter dialogs. */
@@ -157,9 +157,9 @@ export function repeatLastFilterBlockReason(
     // The canvas itself refuses a live text, vector or smart-object layer, with the words that say what to do.
     return layer?.type === 'raster' && !layer.locked ? null : REPEAT_LAST_FILTER_COPY.noPhotoLayer;
   }
+  if (filter && opFindsItsArea(filter.type)) return hasPhotoLayer(state.document) ? null : NO_PHOTO_LAYER_REASON;
   if (!layer || layer.type === 'group') return REPEAT_LAST_FILTER_COPY.noLayer;
   if (!filter) return REPEAT_LAST_FILTER_COPY.noFilter;
-  if (opFindsItsArea(filter.type) && !isPhotoLayer(layer)) return SELECT_PHOTO_LAYER_REASON;
   return null;
 }
 

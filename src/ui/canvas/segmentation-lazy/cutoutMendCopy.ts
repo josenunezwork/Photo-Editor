@@ -1,10 +1,10 @@
 export const CUTOUT_MEND_COPY = {
   title: 'Mend Cut-Out',
-  photo: 'Cut-out on the photo. Click a product to keep or drop it, or paint with the brush. Enter keeps it, Escape closes.',
+  photo: 'Cut-out on the photo. Click a part to keep it or drop it, or paint with the brush. Enter keeps it, Escape closes.',
   ways: 'How to mend',
   click: 'Choose Parts',
   clickTooltip: 'Choose Parts (V)',
-  clickDetail: 'Click a product to keep it, or to drop it',
+  clickDetail: 'Click a part to keep it or drop it.',
   clickMore: 'Click it again to take in what it stands on',
   clickDrop: 'Click it once more to drop it',
   add: 'Add',
@@ -23,7 +23,7 @@ export const CUTOUT_MEND_COPY = {
   step: 'Cut-Out Mend',
   keepAll: 'Keep All Parts',
   cancel: 'Cancel',
-  nothingKept: 'Nothing is kept yet. Click the product, or paint it in.',
-  looking: 'Looking for the product there',
+  nothingKept: 'Nothing is kept yet. Click what you mean, or paint it in.',
+  looking: 'Looking there…',
   notFound: 'Nothing stands out there. Paint it in with Add.',
 } as const;

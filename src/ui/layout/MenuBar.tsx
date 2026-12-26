@@ -111,7 +111,7 @@ import { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { openMoveThing } from '@/lib/shell/moveThingState';
 import { openToneAdjustmentOfType, untouchedTopEffectId } from '@/lib/shell/toneAdjustmentEntry';
 import { useRecentFilters } from '@/lib/shell/repeatLastFilter';
-import { isPhotoLayer, SELECT_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
+import { hasPhotoLayer, NO_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { recentFilesClearSummary } from '@/lib/recent/recentFiles';
 import { loadRecentCommands, persistRecentCommands, recentCommandsWith } from '@/lib/recent/recentCommands';
@@ -717,6 +717,7 @@ export function MenuBar() {
   const activeGroup = activeLayer?.type === 'group' ? activeLayer : null;
   const canCutPixels = activeLayer?.type === 'raster' && !activeLayer.locked;
   const canAddEffect = activeLayer !== null && activeLayer.type !== 'group';
+  const hasPhoto = hasPhotoLayer(document);
   const recentFilters = useRecentFilters();
   const canApplyLookPreset = canAddEffect;
   // Same sentence the store refuses with: only pixel and text layers can show layer styles.
@@ -1657,8 +1658,8 @@ export function MenuBar() {
 
     const addEffectItem = (label: string, type: AdjustmentOpType): DropdownItem => {
       const binding = menuEffectPreview({ type }, label, () => addEffectToActiveLayer(type));
-      const needsPhoto = opFindsItsArea(type) && !isPhotoLayer(activeLayer);
-      const item: DropdownItem = { label, shortcut: effectShortcuts[type], disabled: !canAddEffect || needsPhoto, ...(canAddEffect && needsPhoto && hasDocument ? { disabledReason: SELECT_PHOTO_LAYER_REASON } : {}), ...binding };
+      const findsPhoto = opFindsItsArea(type), refused = findsPhoto ? !hasPhoto : !canAddEffect;
+      const item: DropdownItem = { label, shortcut: effectShortcuts[type], disabled: refused, ...(findsPhoto && refused && hasDocument ? { disabledReason: NO_PHOTO_LAYER_REASON } : {}), ...binding };
       if (getOpDefinition(type).params.length === 0) return item;
       // Parameterised adjustments and filters reveal Inspector and reopen an untouched top effect instead of stacking.
       const onSelect = () => {
@@ -1972,7 +1973,7 @@ export function MenuBar() {
         invertSelection, openSelectionAdjustDialog, quickMaskActive, selectAll, selectLuminosity, selectNone,
       }),
       filterMenu({
-        actions, activeLayer, bakedFilterAvailability, bakedFilterRefusal, canAddEffect, hasDocument, opItemsForCategories, recentFilters, setFilterGalleryOpen,
+        actions, bakedFilterAvailability, bakedFilterRefusal, canAddEffect, hasDocument, hasPhoto, opItemsForCategories, recentFilters, setFilterGalleryOpen,
       }),
       withSelectionEdges(document?.selection, edgesHidden, actions?.showToast, viewMenu({
         actions, allPanelsItem, appearance, canFitViewToActiveLayer, canFitViewToSelection, changeExperienceMode,
@@ -2030,7 +2031,7 @@ export function MenuBar() {
     actions, canCopyAdjustments, copiedAdjustments, otherPhotoCount, document, activeEssentialPanel, activeGroup, activeLayer, activeLayerCanClip, activeLayerParentIsGroup,
     menuEffectPreview, addAdjustmentLayer, addEffectToActiveLayer, alignLayer, allPanelsCollapsed,
     allPanelsExpanded, appearance, setAppearanceTheme, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
-    automationPanelFocused, legacyRunActive, canAddEffect,
+    automationPanelFocused, legacyRunActive, canAddEffect, hasPhoto,
     canAlignLayer, turnSet, turnSetReason, canAlignLayerToSelection, canApplyMask, canCenterText,
     canCombineLayerBoundsWithSelection, canCombineTextWithSelection, canCopyText, canCropPixelLayer,
     canCropPixelLayerToSelection, canCutPixels,
