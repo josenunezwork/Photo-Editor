@@ -2,8 +2,8 @@
  * Spots that come and go are redder than the skin round them, small and round: those are marked by themselves. What is only
  * darker may be a mole or a freckle and belongs to the person, so it waits for a click.
  */
-import { linearToOklab } from '@/engine/ops/edgeSafeDetail';
 import { SMOOTH_SKIN_LEAST_YELLOW } from '@/engine/ops/smoothSkin';
+import { oklabOf } from '@/lib/color/oklab';
 import type { SpeckMask } from '@/lib/specks/speckPatches';
 import type { Point } from '@/model/types';
 
@@ -41,14 +41,14 @@ const REDDER = 0.014, TIMES_UNEVEN = 2.2;
 const LONGEST = 2.5, UNEVEN = 0.08, DARK = 0.21;
 
 export function readMarks(look: SkinLook): SkinMarks {
-  const { face, skin, tone } = look, size = skin.length, lab = new Float64Array(3);
+  const { face, skin, tone } = look, size = skin.length;
   const lightness = new Float32Array(size), redness = new Float32Array(size), weight = new Float32Array(size);
   for (let i = 0; i < size; i += 1) {
     if (skin[i]! < 0.15) continue;
-    linearToOklab(tone[0][i]!, tone[1][i]!, tone[2][i]!, lab);
-    lightness[i] = lab[0]!;
+    const [l, a, b] = oklabOf(tone[0][i]!, tone[1][i]!, tone[2][i]!);
+    lightness[i] = l;
     // Red beyond yellow, as Smooth Skin measures it: brown pigment moves both alike.
-    redness[i] = lab[1]! - Math.max(lab[2]!, SMOOTH_SKIN_LEAST_YELLOW * lab[0]!);
+    redness[i] = a - Math.max(b, SMOOTH_SKIN_LEAST_YELLOW * l);
     weight[i] = skin[i]!;
   }
   const [light, red] = skinMean(look, [lightness, redness], weight, Math.max(1, face * FINE)) as [Float32Array, Float32Array];

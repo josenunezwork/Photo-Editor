@@ -101,9 +101,10 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/add-from-photo-lazy/settleMark.ts',
     'src/ui/dialogs/add-from-photo-lazy/standingShadow.ts',
   ],
+  // Colors as the eye orders them: for Words on Photo and Touch Up Portrait.
+  'menu-rare-oklab': ['src/lib/color/oklab.ts'],
   // Layer ▸ Words on Photo…: its window, the eight arrangements, and what finds their place and color.
   'menu-rare-words-on-photo': [
-    'src/lib/color/oklab.ts',
     'src/lib/text/wordsOnPhoto/arrangements.ts',
     'src/lib/text/wordsOnPhoto/balancedLines.ts',
     'src/lib/text/wordsOnPhoto/calmMap.ts',
