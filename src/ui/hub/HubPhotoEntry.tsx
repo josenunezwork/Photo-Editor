@@ -188,7 +188,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
         <StartMoon size={recent ? 56 : 116} />
         <div className={recent ? 'min-w-[200px] flex-1' : 'mt-3'}>
           <h2 className={clsx('font-semibold leading-tight text-primary', recent ? 'text-[15px]' : 'text-[20px]')}>{FIRST_RUN_COPY.dropHere}</h2>
-          <p className={clsx('text-secondary [text-wrap:balance]', recent ? 'mt-0.5 text-[12px]' : 'mt-1.5 text-[13px]')}>{FIRST_RUN_COPY.dropStartDetail}</p>
+          <p className={clsx('text-secondary [text-wrap:balance]', recent ? 'mt-0.5 text-[12px]' : 'mt-1.5 text-[13px]')}>{FIRST_RUN_COPY.dropDetail}</p>
           <p className={clsx('text-secondary [text-wrap:balance]', recent ? 'text-[12px]' : 'text-[13px]')}>{FIRST_RUN_COPY.chooseDetail}</p>
         </div>
         <div className={clsx('flex flex-wrap items-center gap-2', !recent && 'mt-5 justify-center')}>

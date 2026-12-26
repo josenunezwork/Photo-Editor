@@ -127,17 +127,12 @@ if (self.name === 'process' || self.name === 'zip') {
   ).then(() => { for (const event of waiting.splice(0)) self.onmessage?.(event); });
 }
 
-if (self.name === 'convert-photos') {
-  const waiting: MessageEvent<unknown>[] = [];
-  const fail = (data: unknown) => ({
-    id: isRecord(data) && typeof data.id === 'number' ? data.id : 0,
-    task: isRecord(data) && typeof data.task === 'string' ? data.task : 'convert',
-    ok: false,
-    error: 'Could not start the converter.',
-  });
-  self.onmessage = (event: MessageEvent<unknown>) => { waiting.push(event); };
+if (self.name === 'convert') {
+  const waiting: MessageEvent<{ id: number }>[] = [];
+  self.onmessage = (event: MessageEvent<{ id: number }>) => { waiting.push(event); };
   void import('./convertPhotos/convertPhotos.worker').then(
     ({ installConvertPhotosWorker }) => { installConvertPhotosWorker(); },
-    () => { self.onmessage = (event: MessageEvent<unknown>) => self.postMessage(fail(event.data)); },
+    // As the import itself failed, which the page reads as "not on this device yet".
+    ({ name, message }: Error) => { self.onmessage = ({ data }: MessageEvent<{ id: number }>) => self.postMessage({ id: data.id, name, error: message }); },
   ).then(() => { for (const event of waiting.splice(0)) self.onmessage?.(event); });
 }

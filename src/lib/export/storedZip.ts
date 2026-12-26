@@ -8,11 +8,7 @@ const UTF8_WITH_DESCRIPTOR = 0x0808;
 export interface StoredZipSink {
   write: (chunk: Uint8Array<ArrayBuffer>) => Promise<void>;
   rewind: (offset: number) => Promise<void>;
-  /**
-   * Optional zero-copy Blob sink. When present, entry payload bytes are still read in 1 MiB slices
-   * to compute the incremental CRC-32, then the original Blob is handed over directly without
-   * copying all payload bytes into JS memory.
-   */
+  /** Takes a file whole instead of in slices; its slices are then read for their checksum only. */
   writeBlob?: (blob: Blob) => Promise<void>;
 }
 
@@ -22,11 +18,6 @@ export interface StoredZipErrors {
   readonly writeFailed: string;
   readonly fileNameTooLong: string;
 }
-
-const DEFAULT_ZIP_ERRORS: StoredZipErrors = Object.freeze({
-  writeFailed: 'Could not finish writing the ZIP archive.',
-  fileNameTooLong: 'A file name is too long for a ZIP archive.',
-});
 
 interface ZipEntry {
   name: Uint8Array;
@@ -39,7 +30,7 @@ interface ZipEntry {
 /** Now, as a ZIP writes it: the local date above the local time, which counts in steps of two seconds. */
 function zipNow(): number {
   const now = new Date();
-  const date = ((Math.max(1980, now.getFullYear()) - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+  const date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
   return date * 0x10000 + ((now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1));
 }
 
@@ -135,7 +126,7 @@ async function writeEnd(sink: StoredZipSink, count: number, offset: number, size
 }
 
 /** fflate supplies incremental CRCs. Writing the ZIP records here allows ZIP64 and entry rollback. */
-export function createStoredZip(sink: StoredZipSink, errors: StoredZipErrors = DEFAULT_ZIP_ERRORS) {
+export function createStoredZip(sink: StoredZipSink, errors: StoredZipErrors) {
   const entries: ZipEntry[] = [];
   let offset = 0;
   let damaged = false;
@@ -151,7 +142,7 @@ export function createStoredZip(sink: StoredZipSink, errors: StoredZipErrors = D
       let accepted = false;
       try {
         await sink.write(header);
-        // Wait for sink/cancellation between 1 MiB slices. Completed entries retain only their directory metadata.
+        // Wait for disk before reading another slice. Completed entries retain only their directory metadata.
         for (let start = 0; start < blob.size; start += READ_CHUNK_BYTES) {
           if (!await current()) return false;
           const chunk = new Uint8Array(await blob.slice(start, start + READ_CHUNK_BYTES).arrayBuffer());
@@ -192,47 +183,17 @@ export function createStoredZip(sink: StoredZipSink, errors: StoredZipErrors = D
   };
 }
 
-/**
- * Builds a ZIP64-capable stored ZIP Blob referencing each entry Blob directly without copying all
- * payloads into a contiguous ArrayBuffer. Supports cooperative cancellation between 1 MiB slices.
- */
-export async function buildStoredZipBlob(
-  entries: readonly { readonly name: string; readonly blob: Blob }[],
-  options: {
-    readonly isLive?: StoredZipFence;
-    readonly onProgress?: (done: number, total: number) => void;
-  } = {},
-): Promise<Blob> {
+/** One ZIP over the files' own Blobs: none is copied, however many there are. Null when `current` ends it early. */
+export async function storedZipBlob(
+  files: readonly { readonly name: string; readonly blob: Blob }[],
+  current: StoredZipFence,
+  errors: StoredZipErrors,
+): Promise<Blob | null> {
   const parts: BlobPart[] = [];
-  const partLengths: number[] = [];
-  let totalBytes = 0;
-  const sink: StoredZipSink = {
-    write: async (chunk) => {
-      parts.push(chunk);
-      partLengths.push(chunk.byteLength);
-      totalBytes += chunk.byteLength;
-    },
-    writeBlob: async (blob) => {
-      parts.push(blob);
-      partLengths.push(blob.size);
-      totalBytes += blob.size;
-    },
-    rewind: async (targetOffset) => {
-      while (parts.length > 0 && totalBytes > targetOffset) {
-        parts.pop();
-        totalBytes -= partLengths.pop() ?? 0;
-      }
-    },
-  };
-  const live = options.isLive ?? (() => true);
-  const zip = createStoredZip(sink);
-  for (let index = 0; index < entries.length; index += 1) {
-    const entry = entries[index]!;
-    const ok = await zip.add(entry.name, entry.blob, live);
-    if (!ok) throw new DOMException('Aborted', 'AbortError');
-    options.onProgress?.(index + 1, entries.length);
-  }
-  if (!await live()) throw new DOMException('Aborted', 'AbortError');
+  const append = async (part: BlobPart) => { parts.push(part); };
+  // A file that is not taken ends the whole ZIP, so nothing is ever put back.
+  const zip = createStoredZip({ write: append, writeBlob: append, rewind: async () => undefined }, errors);
+  for (const file of files) if (!await zip.add(file.name, file.blob, current)) return null;
   await zip.finish();
   return new Blob(parts, { type: 'application/zip' });
 }

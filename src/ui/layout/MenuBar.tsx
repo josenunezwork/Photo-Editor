@@ -5,7 +5,6 @@ import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { openChangeWords } from '@/ui/canvas/changeWordsState';
 import { openFindSpecks } from '@/ui/canvas/findSpecksState';
 import { closeMaskCommand, useMaskCommandStore } from '@/ui/dialogs/maskCommandStore';
-import { ConvertPhotosOwner } from '@/ui/dialogs/ConvertPhotosOwner';
 import { ImageSizePackOwner } from '@/ui/projects/ImageSizePackOwner';
 import { getHubFileMenuCommands, subscribeHubFileMenuCommands } from '@/ui/hub/hubFileMenuCommands';
 import { getProjectUndoMenu, subscribeProjectUndoMenu } from '@/ui/projects/projectUndoMenu';
@@ -210,6 +209,7 @@ import { helpMenu } from '@/ui/layout/menuBar/helpMenu';
 import { usePhotoLayoutDialog } from '@/ui/layout/menuBar/usePhotoLayoutDialog';
 import { useCombineGroupPhotosDialog } from '@/ui/layout/menuBar/useCombineGroupPhotosDialog';
 import { usePrintDialog } from '@/ui/layout/menuBar/usePrintDialog';
+import { ConvertPhotosMount } from './menuBar/ConvertPhotosMount';
 import { personCommands } from './menuBar/personCommands';
 import { layerMenu } from './menuBar/layerMenu';
 import { paletteCommandList, type CommandAliasLookup } from './menuBar/paletteCommandList';
@@ -456,7 +456,6 @@ export function MenuBar() {
     commandPaletteSearchRef.current = snapshot;
   }, []);
   const [commandAliasKeywords, setCommandAliasKeywords] = useState<CommandAliasLookup | null>(null);
-  const [convertPhotosOpen, setConvertPhotosOpen] = useState(false);
   const [imageSizePackOpen, setImageSizePackOpen] = useState(false);
   const [marketplaceBatchOpen, setMarketplaceBatchOpen] = useState(false);
   const [newDialogOpen, setNewDialogOpen] = useState(false);
@@ -1816,7 +1815,7 @@ export function MenuBar() {
         actions, activeLayer, detachedProjectName, hasDocument, hasOpenedProjectFile, hubFileCommands, hubOpen,
         openExportDialog, openLayeredExport, openNewDialog, openNewFromPhotos, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
         PROJECT_LINKED_COPY, projectLinked, quickExportLast, recoveryCheckpointsWaiting, revertRefusal, sampleTourItems,
-        setBrandKitsMounted, setBrandKitsOpen, setConvertPhotosOpen, setDocumentInfoOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
+        setBrandKitsMounted, setBrandKitsOpen, setDocumentInfoOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
         setRecentDialogOpen,
       }),
       {
@@ -2157,7 +2156,7 @@ export function MenuBar() {
     rotateDocument, sampleTourItems, saveContrastPair, saveLastPickedColor,
     saveRecentColors, savedColors, savedPaletteUndo, selectAll, selectFromActiveLayerMask, selectLuminosity, selectNone, selectedLayerIds,
     sendLastPickedColorToOppositeSwatch, setAboutDialogOpen, setDocumentInfoOpen, setActiveTool, setAdjustmentScope,
-    setAllGroupsCollapsed, setAllPanelsCollapsed, setBrandKitsMounted, setBrandKitsOpen, setCanvasDialogOpen, setTrimDialogOpen, setRotateDialogOpen, setCasDialogOpen, setConvertPhotosOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
+    setAllGroupsCollapsed, setAllPanelsCollapsed, setBrandKitsMounted, setBrandKitsOpen, setCanvasDialogOpen, setTrimDialogOpen, setRotateDialogOpen, setCasDialogOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
     openClearHistoryReview, setCommandPaletteOpen, setLayerBlendMode, setLayerClipToBelow,
     setLayerColorLabel, setLayerLocked, setLayerVisibility, setPreferencesDialogOpen, setReadableBackground,
     setReadableForeground, setRecentDialogOpen, setScaleDialogOpen, setShortcutsDialogOpen, showAllLayers,
@@ -2510,7 +2509,7 @@ export function MenuBar() {
   return (
     <>
       {maskCommandRequest ? <Suspense fallback={null}><MaskCommandDialog key={maskCommandRequest.kind + maskCommandRequest.layerId} request={maskCommandRequest} onLoadClose={closeMaskCommand} /></Suspense> : null}
-      {convertPhotosOpen ? <ConvertPhotosOwner onClose={() => setConvertPhotosOpen(false)} /> : null}
+      <ConvertPhotosMount />
       {imageSizePackOpen ? <ImageSizePackOwner onClose={() => setImageSizePackOpen(false)} /> : null}
       {marketplaceBatchOpen ? <Suspense fallback={null}><MarketplaceBatchDialog onClose={() => setMarketplaceBatchOpen(false)} sourceDocument={document} canvasActions={actions} /></Suspense> : null}
       {openDocumentsVisit ? (

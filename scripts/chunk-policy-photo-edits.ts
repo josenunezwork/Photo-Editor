@@ -116,19 +116,19 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
   ],
-  // Shared ZIP64 stored-ZIP writer used by batch export and Convert Photos.
+  // The writer of a ZIP of any size, for Convert Photos and for the export of many projects.
   'menu-rare-stored-zip': ['src/lib/export/storedZip.ts'],
-  // File ▸ Convert Photos: batch format/size converter, EXIF carrier, worker pool, and side-by-side compare.
+  // File ▸ Convert Photos: its window, and the host of its workers. What reads and writes the photos is in the workers.
   'menu-rare-convert-photos': [
-    'src/lib/export/convertPhotos/combinedPdf.ts',
-    'src/lib/export/convertPhotos/exifCarrier.ts',
+    'src/lib/export/convertPhotos/convertDelivery.ts',
     'src/lib/export/convertPhotos/convertPhotosModel.ts',
-    'src/lib/export/convertPhotos/convertPhotosPool.ts',
-    'src/lib/export/convertPhotos/convertPhotos.worker.ts',
-    'src/ui/dialogs/convertPhotos/convertPhotosCopy.ts',
-    'src/ui/dialogs/convertPhotos/ConvertPhotosCompare.tsx',
-    'src/ui/dialogs/convertPhotos/ConvertPhotosSettingsRail.tsx',
+    'src/lib/export/convertPhotos/convertSession.ts',
+    'src/ui/dialogs/convertPhotos/ConvertCompare.tsx',
+    'src/ui/dialogs/convertPhotos/ConvertPhotoRow.tsx',
     'src/ui/dialogs/convertPhotos/ConvertPhotosDialog.tsx',
+    'src/ui/dialogs/convertPhotos/ConvertSettingsRail.tsx',
+    'src/ui/dialogs/convertPhotos/convertPhotosCopy.ts',
+    'src/ui/dialogs/convertPhotos/useBlobUrl.ts',
   ],
   // Adjust ▸ Looks ▸ Make a Look from Photos: its window, the reading of a Look, and the host of its worker.
   'menu-rare-look-from-photos': [

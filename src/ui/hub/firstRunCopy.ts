@@ -25,10 +25,9 @@ export const FIRST_RUN_COPY = Object.freeze({
   trySamplesFailed: 'Could not make the sample project. Its photos need a connection the first time.',
   /** The held files are known photos, so the drag says its one outcome instead of `dropHere` and `dropDetail`. */
   dropCounted: (count: number) => count === 1 ? 'Drop to open this photo' : `Drop to make a project of ${countNoun(count, 'photo')}`,
-  dropStartCounted: (count: number) => count === 1 ? 'Drop to open this photo' : `Drop to open or convert ${countNoun(count, 'photo')}`,
   /** What a drop does. Only a drop: `chooseDetail` stands under it on the door, for the button beside it does otherwise. */
   dropDetail: 'One photo opens in the editor. Several, or a folder, become a project.',
-  dropStartDetail: 'One photo opens in the editor. Several can be opened or converted.',
+  dropConvert: 'Drop here to convert or make smaller',
   chooseDetail: 'Choose Photos opens each in its own tab.',
   chooseHint: 'Choose photos or a .gates project. Each opens in its own tab.',
 });

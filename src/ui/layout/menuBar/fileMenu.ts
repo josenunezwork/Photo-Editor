@@ -11,6 +11,7 @@ import type { EditorState } from '@/state/editorStore';
 import { peekPublishedCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { REVERT_COPY } from '@/ui/canvas/hooks/savedRevertSource';
 import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
+import { CONVERT_PHOTOS_COMMAND, openConvertPhotos } from '@/ui/dialogs/convertPhotosState';
 import { START_SECTION_COPY } from '@/ui/hub/startSectionCopy';
 import { MENU_ROW_NAMES } from '@/ui/layout/menuBar/photoFrameCopy';
 import type { WorkspaceMenu } from '@/ui/layout/menuBar/workspaceMenu';
@@ -18,7 +19,6 @@ import { closeAllPhotos } from '@/ui/layout/stepPhoto';
 import type { DropdownItem } from '@/ui/primitives/Dropdown';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { IMAGE_SIZE_PACK_ENTRY } from '@/ui/projects/imageSizePackCopy';
-import { CONVERT_PHOTOS_ENTRY } from '@/ui/dialogs/convertPhotosEntryCopy';
 
 export interface FileMenuContext extends Pick<EditorState,
   'hubOpen'
@@ -47,7 +47,6 @@ export interface FileMenuContext extends Pick<EditorState,
   setBrandKitsMounted: (open: boolean) => void;
   setBrandKitsOpen: (open: boolean) => void;
   setDocumentInfoOpen: (open: boolean) => void;
-  setConvertPhotosOpen: (open: boolean) => void;
   setImageSizePackOpen: (open: boolean) => void;
   setMarketplaceBatchOpen: (open: boolean) => void;
   setRecentDialogOpen: (open: boolean) => void;
@@ -62,7 +61,7 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
     actions, activeLayer, detachedProjectName, hasDocument, hasOpenedProjectFile, hubFileCommands, hubOpen,
     openExportDialog, openLayeredExport, openNewDialog, openNewFromPhotos, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
     PROJECT_LINKED_COPY, projectLinked, quickExportLast, recoveryCheckpointsWaiting, revertRefusal, sampleTourItems,
-    setBrandKitsMounted, setBrandKitsOpen, setConvertPhotosOpen, setDocumentInfoOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
+    setBrandKitsMounted, setBrandKitsOpen, setDocumentInfoOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
     setRecentDialogOpen,
   } = context;
   const noDocumentReason = menuCommandsCopy.openOrCreateDocument;
@@ -152,7 +151,7 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
         onSelect: openPrintDialog,
       },
       { label: '-' },
-      { label: CONVERT_PHOTOS_ENTRY.menu, commandId: 'editor.file.convert-photos', sideEffect: 'external', opensDialog: true, managesFocusOnClose: true, onSelect: () => setConvertPhotosOpen(true) },
+      { label: CONVERT_PHOTOS_COMMAND, commandId: 'editor.file.convert-photos', sideEffect: 'external', opensDialog: true, managesFocusOnClose: true, onSelect: () => openConvertPhotos() },
       { label: IMAGE_SIZE_PACK_ENTRY.menu, commandId: 'editor.file.prepare-image-sizes', sideEffect: 'external', opensDialog: true, managesFocusOnClose: true, onSelect: () => setImageSizePackOpen(true) },
       { label: START_SECTION_COPY.marketplace + '…', commandId: 'editor.file.make-marketplace-ready-images', sideEffect: 'external', opensDialog: true, onSelect: () => setMarketplaceBatchOpen(true) },
       { commandId: 'editor.file.brand-kits', humanOnly: true, label: 'Brand Kits…', opensDialog: true, sideEffect: 'view', onSelect: () => { setBrandKitsMounted(true); setBrandKitsOpen(true); } },

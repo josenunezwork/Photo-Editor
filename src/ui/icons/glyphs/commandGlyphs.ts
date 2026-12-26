@@ -15,7 +15,7 @@ export const COMMAND_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.file.save-project': g.SaveProject,
   'editor.file.export-as': g.Export,
   'editor.file.brand-kits': g.BrandKit,
-  'editor.file.convert-photos': g.UpdateSizes,
+  'editor.file.convert-photos': g.ConvertPhotos,
   'editor.file.prepare-image-sizes': g.ImageSizes,
   'editor.file.make-marketplace-ready-images': g.StorePhotos,
 
