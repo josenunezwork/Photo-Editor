@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyHandStrokeAdjustment } from './adjustEntry';
 import { readHandPlan } from './contract';
-import { HAND_GUIDE } from './guide';
 import { ignoredStrokeFields } from './ignoredFields';
 import { composeRiskSheet, HAND_METER_LIMIT, lookAt, lookSeen, measurePoints, riskCrops } from './look';
 import type { HandWork } from './play';
@@ -15,11 +14,7 @@ function solidPhoto(width: number, height: number, rgb: readonly [number, number
   return { data, height, width };
 }
 
-describe('hand guide, meter, risk crops, and adjustEntry', () => {
-  it('keeps HAND_GUIDE under 800 words', () => {
-    expect(HAND_GUIDE.trim().split(/\s+/).length).toBeLessThan(800);
-  });
-
+describe('hand meter, risk crops, ignoredFields, and adjustEntry', () => {
   it('measures color, stops, and spread without crossing a sharp edge', () => {
     const photo = solidPhoto(200, 100, [120, 120, 120]);
     for (let y = 0; y < 100; y += 1) for (let x = 0; x < 200; x += 1) {
@@ -87,6 +82,8 @@ describe('hand guide, meter, risk crops, and adjustEntry', () => {
     expect(ignoredStrokeFields(parsed.plan.strokes[0]!, { spotFound: true }).map((i) => i.field)).toEqual(['size', 'corners']);
     expect(ignoredStrokeFields(parsed.plan.strokes[1]!, { lineFound: true }).map((i) => i.field)).toEqual(['size']);
     expect(ignoredStrokeFields(parsed.plan.strokes[1]!, { lineFound: false }).map((i) => i.field)).toEqual([]);
+    const sel = readHandPlan({ strokes: [{ tool: 'select', area: true, amount: 0.6, path: [[10, 10], [80, 10], [80, 80]] }] }, { width: 200, height: 200 });
+    expect('plan' in sel && ignoredStrokeFields(sel.plan.strokes[0]!).length === 0).toBe(true);
 
     const entry = { stroke: { tool: 'darken', area: true, amount: 0.5, path: [[10, 10], [80, 10], [80, 80]] }, strength: 1 };
     const off = applyHandStrokeAdjustment(entry, { off: true });

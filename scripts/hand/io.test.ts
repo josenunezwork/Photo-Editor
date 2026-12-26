@@ -8,6 +8,8 @@ import { extractColorProfileFromBytes } from '@/lib/image/colorProfile';
 import { iccProfileForNclx } from '@/lib/image/nclxColorProfile';
 import { parseCaptureMetadata } from '@/lib/library/captureMetadata';
 import { crc32 } from '@/lib/platform/archiveLimits';
+import { runHandCli } from './cli';
+import { CLI_HAND_GUIDE } from './guide';
 import { loadHandImage, saveHandImage } from './io';
 
 const temps: string[] = [];
@@ -152,5 +154,55 @@ describe('hand CLI image I/O', () => {
       1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0, 0xff, 0xd9,
     ]));
     expect(() => loadHandImage(bit12Path)).toThrow(/8-bit/i);
+  });
+
+  it('keeps the CLI guide under 800 words', () => {
+    expect(CLI_HAND_GUIDE.trim().split(/\s+/).length).toBeLessThan(800);
+  });
+
+  it('refuses to overwrite existing files not made by hand for --out, --sheet, --paint, and look --out', async () => {
+    const dir = tempDir();
+    const width = 48, height = 32;
+    const pixels = new Uint8ClampedArray(width * height * 4);
+    for (let i = 0; i < pixels.length; i += 4) { pixels[i] = 120; pixels[i + 1] = 130; pixels[i + 2] = 140; pixels[i + 3] = 255; }
+    const photoPath = join(dir, 'photo.png');
+    await saveHandImage(photoPath, width, height, pixels);
+    const planPath = join(dir, 'plan.json');
+    writeFileSync(planPath, JSON.stringify({
+      strokes: [{ tool: 'paint', color: '#ff3322', size: 6, path: [[8, 16], [40, 16]] }],
+    }));
+
+    const existingOut = join(dir, 'other.png');
+    const existingSheet = join(dir, 'keep-sheet.jpg');
+    const existingPaint = join(dir, 'keep-paint.png');
+    const existingLook = join(dir, 'keep-look.jpg');
+    const sentinel = Buffer.from('untouched-person-photo');
+    for (const p of [existingOut, existingSheet, existingPaint, existingLook]) writeFileSync(p, sentinel);
+
+    const silent = { log: () => undefined };
+    await expect(runHandCli(['play', photoPath, planPath, '--out', existingOut], silent))
+      .rejects.toThrow(`${existingOut} is already there and was not made by this command: choose another name.`);
+    expect(readFileSync(existingOut)).toEqual(sentinel);
+
+    const freshOut = join(dir, 'result.png');
+    await expect(runHandCli(['play', photoPath, planPath, '--out', freshOut, `--sheet=${existingSheet}`], silent))
+      .rejects.toThrow(`${existingSheet} is already there and was not made by this command: choose another name.`);
+    expect(readFileSync(existingSheet)).toEqual(sentinel);
+
+    await expect(runHandCli(['play', photoPath, planPath, '--out', freshOut, '--paint', existingPaint], silent))
+      .rejects.toThrow(`${existingPaint} is already there and was not made by this command: choose another name.`);
+    expect(readFileSync(existingPaint)).toEqual(sentinel);
+
+    await expect(runHandCli(['look', photoPath, '--out', existingLook], silent))
+      .rejects.toThrow(`${existingLook} is already there and was not made by this command: choose another name.`);
+    expect(readFileSync(existingLook)).toEqual(sentinel);
+
+    // Owned results and their recorded --sheet / --paint files update cleanly on adjust, while foreign files stay refused.
+    const ownPaint = join(dir, 'paint.png');
+    await runHandCli(['play', photoPath, planPath, '--out', freshOut, '--sheet', '--paint', ownPaint], silent);
+    await runHandCli(['adjust', freshOut, '--stroke', '1', '--strength', '0.5', '--sheet', '--paint', ownPaint], silent);
+    await expect(runHandCli(['adjust', freshOut, '--stroke', '1', '--strength', '0.4', `--sheet=${existingSheet}`], silent))
+      .rejects.toThrow(`${existingSheet} is already there and was not made by this command: choose another name.`);
+    expect(readFileSync(existingSheet)).toEqual(sentinel);
   });
 });

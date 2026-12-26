@@ -53,7 +53,7 @@ export function ignoredStrokeFields(
   if (has('color') && tool !== 'paint' && tool !== 'tint') {
     ignored.push({ field: 'color', why: 'only used on paint and tint' });
   }
-  if (has('amount') && (tool === 'heal' || tool === 'push' || tool === 'select')) {
+  if (has('amount') && (tool === 'heal' || tool === 'push')) {
     ignored.push({ field: 'amount', why: `not used on ${tool}` });
   }
   if (has('soft') && tool === 'heal' && !area) {

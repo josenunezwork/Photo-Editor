@@ -13,7 +13,7 @@ import { layPatch, type HandPatch } from '@/lib/hand/patch';
 import type { HandPhoto } from '@/lib/hand/snapPath';
 import { extractColorProfileFromBytes } from '@/lib/image/colorProfile';
 import { isTiffSignature } from '@/lib/image/openableImageFile';
-import { decodeTiff } from '@/lib/image/tiffDecoder';
+import { decodeTiff, readTiffDimensions } from '@/lib/image/tiffDecoder';
 import { parseCaptureMetadata } from '@/lib/library/captureMetadata';
 import { loadColourWasm } from '../marketplaceBatch/colourWasm';
 import { applyOrientation, COLOUR_WASM_SHA256, decodeSource, releaseReplacedRaster } from '../marketplaceBatch/decode';
@@ -70,6 +70,8 @@ export function loadHandImage(filePath: string): LoadedHandImage {
   const cameraData = rawCamera instanceof Uint8Array ? rawCamera : null;
 
   if (isTiffSignature(bytes)) {
+    const dims = readTiffDimensions(bytes);
+    if (dims.width * dims.height > MAX_SOURCE_PIXELS) throw new Error('This photo is larger than the 64-megapixel limit.');
     const decoded = decodeTiff(bytes);
     const extracted = extractColorProfileFromBytes(bytes).data;
     const colorProfile = decoded.colourProfile === 'applied'
@@ -244,4 +246,12 @@ export function compositeTransparentPatches(
 
 export const defaultSidecarPath = (outPath: string): string => `${outPath}.hand.json`;
 export const defaultSheetPath = (outPath: string): string => outPath.replace(/\.(?:png|jpe?g|webp|tiff?)$/iu, '') + '.sheet.jpg';
-export const defaultLookPath = (photoPath: string, suffix: string): string => photoPath.replace(/\.(?:png|jpe?g|webp|tiff?)$/iu, '') + `.${suffix}.jpg`;
+export const defaultLookPath = (
+  photoPath: string,
+  suffix: string,
+  box?: { readonly x: number; readonly y: number; readonly w: number; readonly h: number },
+): string => {
+  const stem = photoPath.replace(/\.(?:png|jpe?g|webp|tiff?)$/iu, '');
+  const boxTag = box ? `-${Math.round(box.x)}-${Math.round(box.y)}-${Math.round(box.w)}-${Math.round(box.h)}` : '';
+  return `${stem}.${suffix}${boxTag}.jpg`;
+};

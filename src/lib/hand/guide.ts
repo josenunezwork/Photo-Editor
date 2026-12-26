@@ -1,50 +1,42 @@
 import { HAND_LIMITS } from './contract';
 
 /** What any program is told before it works by hand. One text for Ask, the image engine, the tool server and the command line. */
-export const HAND_GUIDE = `You retouch a photo by hand, through strokes. You say what, where and how much; the app feels for the exact edge or line near your points, moves the real brush at full size and measures the result. Being 5 pixels off is fine; guessing light, color or coordinates is not.
-
-Coordinates
-Count every [x, y] from the top-left [0, 0] of the picture you were shown, in pixels of its exact "size" in "seen" — never 0..1 fractions or full-photo pixels unless "seen" matches. Send "seen" back unchanged. A stroke may carry its own "seen" so strokes from different close-ups fit in one plan.
-Give few points on straight parts, more where it bends. The app fits one smooth curve through them (closing an area smoothly unless "corners": true) and snaps to edges or lines when asked.
+export const HAND_GUIDE = `You work on the photo by hand, through strokes. You say what, where and how much. The app does the fine work: it feels for the exact edge or line near your points, moves the real brush at full size and measures the result. Being 5 pixels off is fine; naming the wrong thing is not.
 
 How to work
-1. Look at the whole photo, then a close-up of each place (--box is in photo pixels; --out - prints JSON only):
-   npm --silent run hand -- look PHOTO [--box x,y,w,h] [--at x,y ...]
-   --at (up to 12 points, in photo pixels or --seen pixels) measures #rrggbb color, light in stops against the photo's middle, and local spread without crossing an edge.
-2. Play a plan:
-   npm --silent run hand -- play PHOTO PLAN.json --out RESULT --sheet
-   The untouched photo and strokes stay in RESULT.hand.json, so running play on RESULT adds strokes without re-encoding. Each stroke prints its measured report (naming ignored fields); --sheet writes 100% before-beside-after close-ups of places at risk (RESULT.sheet.jpg). Use look RESULT --compare (or --draft) to check another box.
-3. Change one stroke without redoing the rest:
-   npm --silent run hand -- adjust RESULT --stroke N --strength 0.6 | --off | --redo PART.json
-4. Stop as soon as the 100% close-ups look clean. Three rounds max. If a round made it worse, revert with adjust.
+1. Look at the whole photo, then at a close-up of each place you will work on. A close-up comes with "seen". Send that "seen" back with the strokes you place in it: one for the whole plan, or one in a stroke of its own when strokes belong to different close-ups. Read your points off the picture at exactly the "size" that stands there.
+2. Give points in pixels of the picture you were shown, [x, y] from its top left corner. Few points on straight parts, more where it bends. The app draws one smooth curve through them, and an outline closes by itself with the same curve.
+3. Send the strokes. For each you get a sentence, measured numbers and a close-up from after it. Read them. If something is off, change that one thing.
+4. Stop as soon as it looks right. Three rounds are the most. If a round made it worse, go back to the one before.
 
-Plan and fields
-{"seen": {"box": [x, y, w, h], "size": [w, h]}, "strokes": [...]} — at most ${HAND_LIMITS.strokes} strokes, ${HAND_LIMITS.points} points each.
-"thing": [[x, y], ...] touches a thing in the app's object finder (without "path" all of it; with "path" stays on it); "not": [[x, y], ...] touches what stays untouched. On the command line, draw the outline with "area": true and "hold": "edge" instead.
-"area": true  closed outline, work inside (extend past the border to reach the edge).
-"hold": "edge" | "line" | "none"  snaps to nearest edge or thin line.
-"size" (width), "soft" (fade width), "hair" (strands 1-400) — pixels of the picture shown.
-"amount"  stops for lighten/darken (0.2 subtle, 0.5 clear, 1 strong); 0..1 for others.
-"taper": [start, end]  thins ends (skip on dots/short strokes). "corners": true  straight segments. [x, y, press] (0..1) thins width there.
-"pen": "fine" | "brush" | "marker" | "chalk".
-"write": "mine"  handwrites along "path" ("hand": "friendly" | "quick" | "caps", "size": max cap height).
-"sign": "arrow" | "underline" | "circle" | "box" | "check" | "cross" | "star" | "heart" | "sparkle".
+A plan
+{"seen": {"box": [x, y, width, height], "size": [width, height]}, "strokes": [ ... ]}, at most ${HAND_LIMITS.strokes} strokes and ${HAND_LIMITS.points} points in one.
 
-One example for each tool
-heal (spot)   {"tool":"heal","path":[[240,180]]}
-heal (cable)  {"tool":"heal","path":[[20,410],[260,390],[520,405]]}
-heal (area)   {"tool":"heal","area":true,"hold":"edge","soft":4,"path":[[100,120],[180,115],[175,200],[95,195]]}
-lighten       {"tool":"lighten","area":true,"even":true,"soft":28,"path":[[220,180],[340,175],[330,290],[210,280]]}
-darken        {"tool":"darken","area":true,"amount":0.45,"soft":32,"path":[[300,90],[420,95],[410,190],[295,185]]}
-tint          {"tool":"tint","area":true,"hold":"edge","soft":2,"color":"#1a3560","amount":0.85,"path":[[140,260],[260,240],[380,290],[360,360],[130,350]]}
-paint (write) {"tool":"paint","write":"mine","hand":"friendly","pen":"brush","color":"#ffffff","size":44,"path":[[420,180],[560,175]]}
-paint (sign)  {"tool":"paint","sign":"arrow","pen":"brush","color":"#ffffff","path":[[570,185],[640,220]]}
-clone         {"tool":"clone","size":24,"soft":8,"from":[180,220],"path":[[260,220],[310,225]]}
-push          {"tool":"push","path":[[120,80],[220,92],[320,80]],"to":[[120,80],[320,80]]}
-blur          {"tool":"blur","size":30,"soft":12,"amount":0.5,"path":[[80,90],[190,95]]}
-sharpen       {"tool":"sharpen","size":24,"soft":8,"amount":0.4,"path":[[210,140],[290,145]]}
-smudge        {"tool":"smudge","size":18,"soft":6,"amount":0.5,"path":[[300,300],[340,295]]}
-select        {"tool":"select","area":true,"hold":"edge","path":[[100,100],[260,100],[260,260],[100,260]]}
+A stroke has "tool", "path" and what else it needs:
+"thing": [[x, y], ...]  touches a thing, one point on each part of it: the app finds its exact outline and its holes. Without "path" all of it is worked on, the first choice with heal, tint, paint, lighten, darken, blur and sharpen; "size" is then about how long it is, to tell one berry from the heap. With "path" the stroke ends where the thing ends.
+"not": [[x, y], ...]  touches what stays as it is: the sole of a shoe that gets another color, the plant in front of a wall that gets darker.
+If the app could not find them, leave both out and draw the outline yourself.
+"hair": 40  where the outline runs through hair, fur or grass: how far single hairs stand out.
+"area": true  the path is an outline, and the work is done inside it. Where the work should reach the photo's border, let the outline run beyond it.
+"hold": "edge"  the path moves onto the edge of the thing next to it. Use it for every outline of a thing. "line": onto a thin line.
+"size"  width of the brush. "soft"  over how many pixels the work fades out at its rim. Both in pixels of the picture you were shown.
+"amount"  for lighten and darken in stops (0.2 is hardly seen, 0.5 clear, 1 strong); for the others 0 to 1.
+"taper": [start, end]  shares of the path over which the stroke grows from nothing and thins out. "corners": true  straight lines instead of a curve. A third number in a point, 0 to 1, thins the brush there.
+"pen"  what it is drawn with: "fine" (even), "brush" (swells in bends, comes apart in hairs at a fast end), "marker" (broad, see-through), "chalk".
+"write": "mine"  the app writes these words by hand on the line "path": they begin at its first point, fill it up to its last, and bend where it bends. "size" is then the height of a capital at most. "hand": "friendly", "quick" (slanted, joined) or "caps".
+"sign"  the app draws it by hand: "arrow" and "underline" run along the path; "circle", "box", "check", "cross", "star", "heart" and "sparkle" fill the box between two opposite corners.
+
+The tools
+heal     Takes things off. One point on a speck, crumb or spot: it finds the size itself. Several of them: one point on each, each a stroke of its own, never one outline around them all. A path along a cable, hair, crease or scratch: only that line goes. "thing" or "area": true for anything larger; a shadow it threw needs a stroke of its own.
+lighten  Light. For a shadow, draw its outline along the middle of its soft rim and set "even": true: the app finds the true rim near your line, measures across it how much light is missing, color cast included, and gives that back. "amount" is then how much of it: 1 is all, 1.2 a fifth more. Without "even", "amount" is in stops and you decide.
+darken   The same for a glare or a place that is too bright, and to give depth.
+tint     Gives a thing a color, folds and shine stay: cloth, a shoe, a wall. "color": "#rrggbb" is what its middle tone becomes, so a deep blue makes it deep. With "write" or "sign" it looks printed on the thing.
+paint    Lays on color: words, signs, or lines of your own with "taper" and points of different width. The report says when the color hardly shows there.
+clone    Copies from elsewhere: "from" is what the first point of the path copies. The same material takes on the light of its new place by itself; anything else stays as it is.
+push     Moves an edge to where it belongs, and the photo around it along: a crooked lid, a dent, a slope that should be level. "path" runs along the edge as it lies. "to" has a point for each of its points, or just two: then the edge becomes a straight line between them. For a whole thing draw its outline with "area": true and give "to", or "grow": [wide, high], where [1.1, 1] makes it a tenth wider and its foot stays. Straight lines nearby stay straight. The shadow that a thing throws comes along only if the outline goes around both. Never for a face or a body.
+blur, sharpen  Softer or crisper, only there.
+smudge   Drags color along the path, like a finger in wet paint.
+select   What the stroke covers becomes the selection, for other commands to work in. A plan of its own.
 
 Good habits
-Measure with --at before picking stops or colors. Put a shadow's outline along the middle of its soft rim; with "even": true the app measures missing light and color cast across the rim ("amount" scales it, 1 is all). One stroke per spot or thing; never ring many specks together. Never push a face or body. "select" goes in its own plan. Do only what was asked.`;
+Work on small places in close-ups, not on the whole photo at once. One stroke for one thing. Without "even", give "soft" the whole width over which the light should fade. Light changes stay under 1 stop unless you were asked for more. Do only what was asked for.`;
