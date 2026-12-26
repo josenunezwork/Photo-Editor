@@ -498,6 +498,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.image.canny-edges': { tier: 'agent-run', rationale: 'Provider-safe photo action canny-edges, reachable through apply_recipe.' },
   'editor.image.canvas-size': { tier: 'agent-run', rationale: 'Same width, height, and anchor arguments as the resize_canvas tool.' },
   'editor.image.channel-mixer': { tier: 'agent-run', rationale: 'Scalar effect op channel-mixer, reachable through manage_effect.' },
+  'editor.image.choose-by-eye': { tier: 'reviewed-local', rationale: 'A person chooses between pictures by eye; no typed tool.' },
   'editor.image.clarity': { tier: 'agent-run', rationale: 'Scalar effect op clarity, reachable through manage_effect.' },
   'editor.image.cmyk-halftone': { tier: 'agent-run', rationale: 'Provider-safe photo action halftone, reachable through apply_recipe.' },
   'editor.image.color-balance': { tier: 'agent-run', rationale: 'Fixed three-tone vectors are bounded and reachable through manage_effect.' },
