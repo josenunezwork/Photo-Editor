@@ -55,7 +55,7 @@ Status: draft, 2026-12-11. Decided under the owner's delegation of product and a
 | D5 | Packet | Static cached prefix ~1.1k tokens + body ≤ 1.5k tokens; plus steering ≤ 125 tokens; pixels last resort, one annotated image (D13) | Owner asked for maximum token/image efficiency |
 | D6 | Consent | Existing per-run grants, visible card, on-device default; widening the ADR 0267 caller pin = R3 + ADR | Kept rule 2 |
 | D7 | Replay | Draft then one Keep = one History command; per-step preconditions; holds with plain reasons | Kept rule 1 |
-| D8 | Batch | Role tier → ProjectRoleMethod queue; document tier → project-batch-v1; saved Looks untouched | No new runner; no Look requalification |
+| D8 | Batch | Role tier → ProjectRoleMethod queue; document tier → project-batch-v1, and since 2026-12-25 looks with a size alone too: it draws what Try on shows and keeps a small photo at its size when asked to, where the queue made it bigger; saved Looks untouched | No new runner; no Look requalification |
 | D9 | CLI | New `automation:run` on the role-program catalogue runner; document tier held as "needs the app" | Headless today exists only for role programs |
 | D10 | Storage | Automations in the existing custom-recipe store's sibling key in localStorage for the MVP (`gimpshop:recordedAutomations`, ≤ 200 KB each, ≤ 50) + Save to File; project-scoped copies live in the role-method store when run | Smallest stored-data change; IndexedDB move is a follow-up |
 | D11 | Unsupported steps | Paint strokes, clone/heal, free transform, liquify: "This step can't be repeated on other photos" with Keep as literal (scaled by canvas fraction) or Delete | Honest; no guessing |

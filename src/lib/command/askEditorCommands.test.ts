@@ -141,7 +141,7 @@ const cropPhrases = [
   ['make it square', 'square'], ['crop for instagram', 'square'],
   ['crop 16:9', '16-9'], ['widescreen crop', '16-9'], ['instagram portrait', '4-5'],
   ['story', '9-16'], ['reel', '9-16'], ['crop 3:2', '3-2'], ['crop 4:3', '4-3'],
-  ['crop 4:5', '4-5'], ['crop 9:16', '9-16'], ['crop to original ratio', 'original'],
+  ['crop 4:5', '4-5'], ['crop 9:16', '9-16'], ['crop to original ratio', 'original'], ['crop 13x18', '18-13'],
 ];
 it.each(cropPhrases)('%s offers the exact crop then plain Crop regardless of registration order', (phrase, preset) => {
   for (const catalog of [commands, [...commands].reverse()]) {

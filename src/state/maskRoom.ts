@@ -1,6 +1,6 @@
-import { layerFrameShift, growShapeLayer, type ShapeLayerGrowth } from '@/lib/vector/shapeSourcePlan';
-import type { Document } from '@/model/Document';
-import { findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
+import { layerFrameShift, growShapeLayer, widenedToPhoto, type ShapeLayerGrowth } from '@/lib/vector/shapeSourcePlan';
+import { updateLayer, type Document } from '@/model/Document';
+import { findLayerById, layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
 
 import type { Command } from './history';
 import type { LayerResourceBridge } from './layerResourceBridge';
@@ -24,12 +24,23 @@ function regrid(bridge: LayerResourceBridge | null, from: Layer, to: Layer): boo
 /**
  * A shape's layer may end where the shape does while its blur goes on. A mask is as large as its layer, so a masked layer
  * is given room for all that its effects reach, both when the mask is added and when an effect comes to reach further.
+ * Words get the photo's area with their mask: they keep the layer they have from then on, and would be cut off at its edge.
  */
 export function createMaskRoom({ getDocument, getBridge, admitted }: MaskRoomPorts) {
+  const roomForWords = (document: Document, layer: Layer, text: TextContent, maxTextureSize: number): ShapeLayerGrowth | null => {
+    const wide = widenedToPhoto(document, layer, maxTextureSize);
+    if (!wide) return null;
+    const { rect } = wide;
+    const roomy: Layer = { ...wide.layer, text: { ...text, x: text.x - rect.x, y: text.y - rect.y } };
+    return admitted(document, updateLayer(document, layer.id, () => ({ ...roomy, hasMask: true }))) ? { layer: roomy, rect } : null;
+  };
+
   const roomForMask = (document: Document, layer: Layer): ShapeLayerGrowth | null => {
     const bridge = getBridge();
     const { w, h } = layerSourceSize(layer);
-    if (!layer.vector || !bridge?.effectReach || !canGrowVectorLayer(bridge) || (w >= document.width && h >= document.height)) return null;
+    if (!bridge?.effectReach || !canGrowVectorLayer(bridge) || (w >= document.width && h >= document.height)) return null;
+    if (layer.text) return roomForWords(document, layer, layer.text, bridge.maxTextureSize ?? Infinity);
+    if (!layer.vector) return null;
     const reach = bridge.effectReach(layer.effects, document);
     return reach > 0 ? growShapeLayer(layer, layer.vector, document, bridge.maxTextureSize ?? Infinity, reach) : null;
   };

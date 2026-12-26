@@ -66,7 +66,7 @@ const BLACK = 6;
 const WHITE = 251;
 
 /** The middle one of the first `count` values, which end up sorted. */
-const middleOf = (values: Float32Array, count = values.length): number => count ? values.subarray(0, count).sort()[count >> 1]! : NaN;
+export const middleOf = (values: Float32Array, count = values.length): number => count ? values.subarray(0, count).sort()[count >> 1]! : NaN;
 
 interface Said { readonly value: number; readonly rough: number }
 
@@ -124,12 +124,22 @@ function softest(wanted: ArrayLike<number>, trust: ArrayLike<number>, firm: Arra
 }
 
 /** Each value replaced by the mean of the `reach` before and after it. */
-function evened(values: readonly number[], reach: number): number[] {
+export function evened(values: readonly number[], reach: number): number[] {
   const sums = new Float64Array(values.length + 1);
   values.forEach((value, index) => { sums[index + 1] = sums[index]! + value; });
   return values.map((_, index) => {
     const half = Math.min(reach, index, values.length - 1 - index);
     return (sums[index + half + 1]! - sums[index - half]!) / (half * 2 + 1);
+  });
+}
+
+/** One pixel to the side, for each point of a way; its direction is that of the `reach` points before and after. */
+export function sideOf(way: readonly Point[], reach: number): Point[] {
+  return way.map((_, index) => {
+    const from = way[Math.max(0, index - reach)]!;
+    const to = way[Math.min(way.length - 1, index + reach)]!;
+    const far = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+    return { x: -(to.y - from.y) / far, y: (to.x - from.x) / far };
   });
 }
 
@@ -147,15 +157,7 @@ function findShade(image: SpotHealImage, line: FoundLine, radius: number): Shade
   const steady = Math.max(4, Math.round(radius / 3));
   const middleX = evened(line.middle.map((point) => point.x), steady);
   const middleY = evened(line.middle.map((point) => point.y), steady);
-  const turned = Math.round(radius);
-  const normal = middleX.map((_, index) => {
-    const from = Math.max(0, index - turned);
-    const to = Math.min(length - 1, index + turned);
-    const dx = middleX[to]! - middleX[from]!;
-    const dy = middleY[to]! - middleY[from]!;
-    const far = Math.hypot(dx, dy) || 1;
-    return { x: -dy / far, y: dx / far };
-  });
+  const normal = sideOf(middleX.map((x, index) => ({ x, y: middleY[index]! })), Math.round(radius));
 
   /** The logarithm of the tones, laid out straight: there a shade adds the same to light and dark. NaN where nothing is known. */
   const tones = new Float32Array(rows * across * 3);
@@ -311,8 +313,13 @@ function findShade(image: SpotHealImage, line: FoundLine, radius: number): Shade
   const factors = new Float32Array(w * h * 3);
   const weight = new Uint16Array(w * h);
   // Where the line ends the shade runs out: half of it is evened there, and the stroke that goes on from there does the
-  // other half.
-  const [before = 0, after = 0] = line.past;
+  // other half. At the edge of the photo there is no going on, and all of it is evened.
+  const [before = 0, after = 0] = [0, length - 1].map((index, end) => {
+    const on = end ? RUN_OUT / 2 : -RUN_OUT / 2;
+    const x = Math.floor(middleX[index]! + normal[index]!.y * on);
+    const y = Math.floor(middleY[index]! - normal[index]!.x * on);
+    return x >= 0 && y >= 0 && x < width && y < height && data[(y * width + x) * 4 + 3] === 255 ? line.past[end]! : RUN_OUT * 2;
+  });
   const run = (count: number, value: boolean): number[] => Array<number>(count).fill(Number(value));
   const there = evened([
     ...run(RUN_OUT, false), ...run(before, line.middle[0]!.there), ...line.middle.map((point) => Number(point.there)),

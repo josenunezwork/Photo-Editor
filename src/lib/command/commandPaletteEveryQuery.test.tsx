@@ -121,6 +121,16 @@ describe('sixty things a person types into Search Commands', () => {
     expect(SIXTY.map(([query]) => [query, rows(query)[0] ? named(rows(query)[0]!.command) : null])).toEqual(SIXTY);
   });
 
+  it('knows the words for an old print, and does not read "torn" as "turn"', () => {
+    const first = (query: string) => named(rows(query)[0]!.command);
+    expect(['torn', 'crease', 'fold', 'old photo', 'coffee stain'].map(first)).toEqual(Array(5).fill('Tools > Healing Brush'));
+    expect(['yellow', 'neutral', 'earlier', 'make it look like an old photo'].map(first)).toEqual([
+      'Image > Color Temperature', 'Image > Auto Color', 'Window > Go to History Panel', 'Looks > Browse Looks']);
+    for (const size of ['13x18', '13 X 18 cm']) {
+      expect(rows(size).slice(0, 2).map((match) => named(match.command)), size).toEqual(['File > Export Image', 'Tool Options > Crop: 13 × 18 cm (18:13)']);
+    }
+  });
+
   it('lists each panel once while it is hidden, and Go to above Hide while it is open or folded', async () => {
     const hidden = await listWith({ hiddenPanels: ['history'] });
     act(() => useEditorStore.setState({ hiddenPanels: original.hiddenPanels }));

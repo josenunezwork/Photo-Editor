@@ -12,7 +12,7 @@ import { parseFrameMarginPixelsFromText, parseFrameSizeFromText } from '@/lib/au
 import { ROLE_PROGRAM_LIMITS } from '@/lib/automation/generalImage/roleProgramTypes';
 import type { AutomationCanvasAnchor } from '@/lib/automation/recipe/recipeTypes';
 import { normalizeRecordedSteerTextV1 } from './recordedAutomationValidation';
-import { RECORDED_AUTOMATION_LIMITS, type RecordedConstraintV1, type RecordedStepV1 } from './recordedAutomationTypes';
+import { isRecordedPictureV1, RECORDED_AUTOMATION_LIMITS, type RecordedConstraintV1, type RecordedStepV1 } from './recordedAutomationTypes';
 
 /** One template per table row; the compile turn may only pick among these. */
 export const RECORDED_STEER_TEMPLATES = Object.freeze([
@@ -59,12 +59,14 @@ const CORNER_WORDS: readonly (readonly [RegExp, AutomationCanvasAnchor])[] = [
 ];
 
 /**
- * The one step that is plausibly the logo: a text step (the only kind of mark a recording places), when there is
+ * The one step that is plausibly the logo: the picture put on the photo, or without one the text, when there is
  * exactly one. A canvas resize, a fill or any other document step is never pinned to a corner (rec-steerpin F5).
  */
-function onlyLogoTextStep(steps: readonly RecordedStepV1[]): RecordedStepV1 | null {
-  const texts = steps.filter((step) => step.kind === 'document' && step.status !== 'cannot-repeat' && step.literal.type === 'add-text-layer');
-  return texts.length === 1 ? texts[0]! : null;
+function onlyLogoStep(steps: readonly RecordedStepV1[]): RecordedStepV1 | null {
+  const repeated = steps.filter((step) => step.kind === 'document' && step.status !== 'cannot-repeat');
+  const pictures = repeated.filter((step) => step.kind === 'document' && isRecordedPictureV1(step.placed));
+  const marks = pictures.length > 0 ? pictures : repeated.filter((step) => step.kind === 'document' && step.literal.type === 'add-text-layer');
+  return marks.length === 1 ? marks[0]! : null;
 }
 
 /** "always keep the logo at the bottom right" */
@@ -72,7 +74,7 @@ export const matchKeepLogoV1: Matcher = (phrase, steps) => {
   if (!/\b(?:keep|leave|preserve)\b/.test(phrase) || !/\b(?:logos?|brand marks?|watermarks?)\b/.test(phrase)) return null;
   const out: RecordedConstraintV1[] = [{ kind: 'policy', logos: 'keep' }];
   const corner = CORNER_WORDS.find(([pattern]) => pattern.test(phrase))?.[1];
-  const placed = corner ? onlyLogoTextStep(steps) : null;
+  const placed = corner ? onlyLogoStep(steps) : null;
   if (corner && placed) {
     // A placement guess only: a pinned text keeps its recorded font and is aligned by its own width when bound.
     const size = placed.binding.kind === 'anchor' ? placed.binding.size : 0.2;

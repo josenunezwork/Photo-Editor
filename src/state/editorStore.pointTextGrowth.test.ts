@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
+import { createNewAdjustmentNode } from '@/engine/ops/registry';
 import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
-import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { layerQuadFromCorners } from '@/lib/layer/layerQuad';
+import { layerDocumentCorners, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import { renderTextToPixels } from '@/lib/text/text';
 import { applyTextMetric, captureTextMetricOwner } from '@/ui/panels/adjust/textMetricEntryModel';
 import { TEXT_SOURCE_GROWTH_REFUSAL, TEXT_SOURCE_MEASUREMENT_REFUSAL } from '@/lib/text/textSourceCopy';
@@ -96,6 +98,10 @@ describe('native point-text source growth', () => {
     useEditorStore.getState().redo();
     expect(useEditorStore.getState().document).toBe(after);
     expect(resources.get(layer.id)!.source.width).toBe(edited.sourceSize.w);
+    // Words in a box drawn by hand take no more than the box.
+    useEditorStore.getState().addTextLayer({ content: 'New text', boxWidth: 800, boxHeight: 300, position: { x: 100, y: 200 } });
+    const box = useEditorStore.getState().document!.layers.find((entry) => entry.text?.boxHeight)!.sourceSize;
+    expect(box.w * box.h).toBeLessThan(250_000);
   });
 
   it('grows compact captions for new lines and styled runs instead of clipping them to the placeholder', () => {
@@ -229,6 +235,34 @@ describe('native point-text source growth', () => {
     expect(after.layers[0]!.text!.content).toBe('Longer label');
   });
 
+  it.each<[string, (layer: Layer) => Partial<Layer>]>([
+    ['clipped', () => ({ clipToBelow: true })],
+    ['adjusted', () => ({ effects: [createNewAdjustmentNode('exposure')] })],
+    ['flipped', (layer) => ({ quad: layerQuadFromCorners([1, 0, 3, 2].map((at) => layerDocumentCorners(layer)[at]!))! })],
+  ])('gives %s words the room for what is typed after, and one Undo takes it back', (_name, change) => {
+    const { document, layer } = setup();
+    useEditorStore.getState().setDocument({ ...document, layers: [{ ...layer, ...change(layer) }] });
+    const before = useEditorStore.getState().document!;
+    expect(useEditorStore.getState().commitTextSplices(layer.id, {
+      documentId: before.id, expectedDocument: before, baseRevision: before.revision,
+      baseContent: 'Hi', splices: [{ start: 0, end: 2, insert: 'Longer label' }], finalContent: 'Longer label',
+    })).toBe('committed');
+    expect(useEditorStore.getState().document!.layers[0]!.sourceSize.w).toBeGreaterThan(layer.sourceSize.w);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(before);
+  });
+
+  it('gives words the area of the photo with their mask, and Undo puts their pixels back', () => {
+    const { bridge, document } = setup();
+    const regridLayer = vi.fn();
+    useEditorStore.getState().setResourceBridge({ ...bridge, effectReach: () => 0, regridLayer });
+    useEditorStore.getState().addLayerMask('white');
+    expect(useEditorStore.getState().document!.layers[0]).toMatchObject({ hasMask: true, offset: { x: 0, y: 0 }, sourceSize: { w: 100, h: 60 }, text: { x: 12, y: 22 } });
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(regridLayer.mock.calls.map(([, rect]) => rect)).toEqual([{ x: -10, y: -20, w: 100, h: 60 }, { x: 10, y: 20, w: 20, h: 10 }]);
+  });
+
   it.each([90, -90, 31])('commits longer inline text at %i° without moving the draft anchor', degrees => {
     const { layer, resources } = setup();
     const state = useEditorStore.getState();
@@ -298,9 +332,11 @@ describe('native point-text source growth', () => {
     expect(centered.offset).toBe(before.offset);
   });
 
-  it('confirms the exact grown publication from a numeric text metric', () => {
+  it.each([false, true])('confirms the exact grown publication from a numeric text metric, and moves the words to a typed place (flipped: %s)', (flipped) => {
     const { document, layer } = setup();
+    const quad = flipped ? layerQuadFromCorners([1, 0, 3, 2].map((at) => layerDocumentCorners(layer)[at]!))! : undefined;
     const state = useEditorStore.getState();
+    state.setDocument({ ...document, layers: [{ ...layer, quad }] });
     useEditorStore.setState({ hubOpen: false, zenMode: false, experienceMode: 'pro', collapsedPanels: { ...state.collapsedPanels, properties: false } });
     const owner = captureTextMetricOwner(document.id, layer.id);
     expect(owner).not.toBeNull();
@@ -308,6 +344,10 @@ describe('native point-text source growth', () => {
     const after = useEditorStore.getState().document!;
     expect(after.layers[0]!.text!.fontSize).toBe(80);
     expect(after.layers[0]!.sourceSize.w).toBeGreaterThan(layer.sourceSize.w);
+    expect(applyTextMetric(captureTextMetricOwner(document.id, layer.id)!, 'x', -7, { min: -99, max: 99, step: 1 }, () => true)).toBe('applied');
+    const [moved] = useEditorStore.getState().document!.layers;
+    expect(sourceToDocumentPoint(moved!, moved!.text!).x).toBeCloseTo(-7);
+    expect(moved!.text).toBe(after.layers[0]!.text);
   });
 
   it('centers grown text in document coordinates rather than source coordinates', () => {

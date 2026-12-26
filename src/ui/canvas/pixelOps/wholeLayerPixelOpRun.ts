@@ -17,7 +17,8 @@ import { resolveWholeLayerFilterParams } from '@/ui/canvas/pixelOps/wholeLayerFi
 import { type WholeLayerFilterSelectionScope, type WholeLayerFilterCoverage, wholeLayerFilterCoverage } from '@/ui/canvas/pixelOps/wholeLayerFilterSelection';
 import { planWholeLayerFilterUpload } from '@/ui/canvas/pixelOps/wholeLayerFilterUploadPlan';
 import { type WholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayerFilterWorkerHost';
-import { wholeLayerPixelOpReadbackMatches, commitWholeLayerPixelOpTransaction, WholeLayerPixelOpIntegrityError, wholeLayerPixelOpPublicationIsExact } from '@/ui/canvas/pixelOps/wholeLayerPixelOpTransaction';
+import { wholeLayerPixelOpReadbackMatches } from '@/ui/canvas/pixelOps/wholeLayerPixelOpReadback';
+import { commitWholeLayerPixelOpTransaction, WholeLayerPixelOpIntegrityError, wholeLayerPixelOpPublicationIsExact } from '@/ui/canvas/pixelOps/wholeLayerPixelOpTransaction';
 import { type StagedWholeLayerReadback, stageWholeLayerReadbackForWorker } from '@/ui/canvas/pixelOps/wholeLayerReadbackStaging';
 
 /** A pointer-driven gesture that writes this layer's GPU pixels before it publishes a revision. */

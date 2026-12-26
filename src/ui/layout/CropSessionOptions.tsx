@@ -100,7 +100,7 @@ function ratioCanFlip(session: { custom: boolean; width: number; height: number 
 }
 
 /** The frames on offer. 9:16 has no place of its own: it is the 16:9 frame standing up. */
-const SHAPES = ['free', 'original', '1:1', '4:5', '4:3', '3:2', '16:9'] as const satisfies readonly CropAspectRatioPreset[];
+const SHAPES = ['free', 'original', '1:1', '4:5', '4:3', '18:13', '3:2', '16:9'] as const satisfies readonly CropAspectRatioPreset[];
 const GLYPH = 14;
 
 /** A frame drawn in its own proportions; `turned` lays it on its side, or stands it up. */
@@ -180,11 +180,13 @@ export function CropSessionOptions({ choose, restart }: {
   const items = SHAPES.map((shape) => {
     const turned = shape === value && canFlip && session.flipped !== standing;
     const label = shape === 'free' ? WORDS.free : shape === 'original' ? WORDS.original : turned ? shape.split(':').reverse().join(':') : shape;
+    const name = shape === 'free' ? WORDS.freeName : shape === 'original' ? WORDS.originalName : shape === '1:1' ? WORDS.squareName
+      : shape === '18:13' ? WORDS.printName(label) : undefined;
     return {
       value: shape,
       label,
-      ariaLabel: shape === 'free' ? WORDS.freeName : shape === 'original' ? WORDS.originalName : shape === '1:1' ? WORDS.squareName : label,
-      tooltip: shape === 'free' ? WORDS.freeName : shape === 'original' ? WORDS.originalName : shape === '1:1' ? WORDS.squareName : undefined,
+      ariaLabel: name ?? label,
+      tooltip: name,
       icon: <ShapeGlyph
         kind={shape === 'free' ? 'free' : shape === 'original' ? 'photo' : 'ratio'}
         ratio={shape === 'free' ? 4 / 3 : cropAspectRatioValue(shape, { width: photoWidth, height: photoHeight }) ?? 1}

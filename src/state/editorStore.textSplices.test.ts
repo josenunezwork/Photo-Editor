@@ -55,7 +55,8 @@ function withCanvasDocumentStub(run: () => void): void {
 
 function installTextDocument(content = 'Old') {
   const layer = createRasterLayer({ id: 'text-layer', name: 'Title', width: 80, height: 40 });
-  // A box of its own height keeps the layer's size, and a canvas without tile access can give it no other.
+  // A mask keeps the layer's size, and a canvas without tile access can give it no other.
+  layer.hasMask = true;
   layer.text = { ...createTextContent(80, 40), content, boxWidth: 40, boxHeight: 20 };
   const document = createDocument({ name: 'Text', width: 80, height: 40, layers: [layer], activeLayerId: layer.id });
   useEditorStore.getState().setDocument(document);
