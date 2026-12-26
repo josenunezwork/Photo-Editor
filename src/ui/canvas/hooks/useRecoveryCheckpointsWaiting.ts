@@ -2,7 +2,15 @@ import { useEffect, useState } from 'react';
 
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailBudget';
-import { isTiledRecoverySession, onRecoveryInventoryChange, readRecoveryInventory, type RecoveryProjectLink, type StoredSession } from '@/lib/platform/lazySessionRecovery';
+import {
+  isTiledRecoverySession,
+  onRecoveryInventoryChange,
+  readRecoveryInventory,
+  recoveryCheckpointWitnessFromOffer,
+  type RecoveryCheckpointWitness,
+  type RecoveryProjectLink,
+  type StoredSession,
+} from '@/lib/platform/lazySessionRecovery';
 
 /** Re-reads after mount for a reload, whose previous page can still hold a checkpoint's owner lock. */
 export const RECOVERY_REREAD_DELAYS_MS = [1000, 4000] as const;
@@ -15,6 +23,8 @@ export interface RecoveryCopy {
   readonly link?: RecoveryProjectLink;
   /** The unsaved work as it looked, when there was room to keep a picture. */
   readonly picture?: string;
+  /** Exact offered checkpoint identity for reviewed deletion; absent on legacy records. */
+  readonly witness?: RecoveryCheckpointWitness;
 }
 
 export interface WaitingRecovery {
@@ -24,18 +34,29 @@ export interface WaitingRecovery {
 
 const NOTHING_WAITING: WaitingRecovery = { waiting: false, copies: [] };
 const UNCONFIRMED: WaitingRecovery = { waiting: true, copies: [] };
+const removedCopyListeners = new Set<(key: string) => void>();
+
+/** Synchronously drops a just-cleared recovery copy from mounted lists while the async inventory reread finishes. */
+export function noteRecoveryCopyRemoved(key: string): void {
+  removedCopyListeners.forEach((listener) => listener(key));
+}
 
 const tabIdOf = (session: StoredSession) => session.tabId ?? 'current';
 
 function recoveryCopy(session: StoredSession): RecoveryCopy {
   const tiled = isTiledRecoverySession(session) ? session : undefined;
+  const witness = recoveryCheckpointWitnessFromOffer(session) ?? undefined;
   return { key: tabIdOf(session), name: session.name, savedAt: session.savedAt, link: tiled?.projectLink,
-    ...(isBoundedLocalLibraryThumbnail(tiled?.picture) ? { picture: tiled.picture } : {}) };
+    ...(isBoundedLocalLibraryThumbnail(tiled?.picture) ? { picture: tiled.picture } : {}),
+    ...(witness ? { witness } : {}) };
 }
 
 function sameWaiting(a: WaitingRecovery, b: WaitingRecovery): boolean {
   return a.waiting === b.waiting && a.copies.length === b.copies.length
-    && a.copies.every((copy, index) => copy.key === b.copies[index]!.key && copy.savedAt === b.copies[index]!.savedAt && copy.picture === b.copies[index]!.picture);
+    && a.copies.every((copy, index) => copy.key === b.copies[index]!.key
+      && copy.savedAt === b.copies[index]!.savedAt
+      && copy.picture === b.copies[index]!.picture
+      && copy.witness?.checkpointId === b.copies[index]!.witness?.checkpointId);
 }
 
 /**
@@ -68,12 +89,21 @@ export function useWaitingRecovery(enabled: boolean, tabs: readonly DocumentTabS
     read();
     const timers = RECOVERY_REREAD_DELAYS_MS.map((delay) => setTimeout(read, delay));
     const stopListening = onRecoveryInventoryChange(read);
+    const onRemoved = (key: string): void => {
+      setWaiting((current) => {
+        if (!current.copies.some((copy) => copy.key === key)) return current;
+        const copies = current.copies.filter((copy) => copy.key !== key);
+        return { waiting: copies.length > 0, copies };
+      });
+    };
+    removedCopyListeners.add(onRemoved);
     addEventListener('focus', read);
     document.addEventListener('visibilitychange', read);
     return () => {
       latest = -1;
       timers.forEach(clearTimeout);
       stopListening();
+      removedCopyListeners.delete(onRemoved);
       removeEventListener('focus', read);
       document.removeEventListener('visibilitychange', read);
     };

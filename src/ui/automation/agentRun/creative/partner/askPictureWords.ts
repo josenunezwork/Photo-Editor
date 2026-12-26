@@ -13,8 +13,8 @@ const DISCARDS = new RegExp(`^(?:no|nope|nah|(?:undo|discard|delete|drop|scrap|c
   + `|(?:throw|toss) ${PICTURE} (?:away|out)|(?:throw|toss) (?:away|out) ${PICTURE}|(?:put|take) ${PICTURE} back|remove (?:(?:this|that) (?:picture|photo)|(?:the|this|that) (?:version|result|change))|go back|never ?mind)$`, 'u');
 /** The same request once more. With a thing of its own ("another lamp") it is the next request, so no other noun counts. */
 const ANOTHER = '(?:another|(?:a )?different|one more)(?: (?:one|try|time|go|shot|take|picture|photo|image|version|result))?|(?:a )?new (?:one|picture|photo|image|version)';
-/** A "try" in front is gone by the time these are read (`stripConversationalEdgesV1`). */
-const AGAIN = new RegExp(`^(?:(?:(?:do|make) )?(?:${PICTURE} )?(?:again|once more|one more time)|redo(?: ${PICTURE})?|retry|(?:(?:show|make)(?: me)? |give (?:(?:me|it) )?|(?:let me|can i) (?:see|have) |(?:do|take) )?(?:${ANOTHER}))$`, 'u');
+/** A "try" or "can I" in front is gone by the time these are read (`stripConversationalEdgesV1`). */
+const AGAIN = new RegExp(`^(?:(?:(?:do|make) )?(?:${PICTURE} )?(?:again|once more|one more time)|redo(?: ${PICTURE})?|retry|(?:(?:show|make)(?: me)? |give (?:(?:me|it) )?|(?:(?:let me|can i) )?(?:see|have) |(?:do|take) )?(?:${ANOTHER}))$`, 'u');
 /** "No, try again" asks for another; only what follows the no is read. */
 const NO = /^(?:no|nope|nah|hmm+|oops)\b[\s,.!;:]*/u;
 const APPROVES = /^(?:(?:it |that |this )?(?:looks? )?(?:perfect|great|good|nice|lovely|beautiful|wonderful|awesome|cool)|(?:i )?(?:love|like) (?:it|this|that)|yes|yep|yeah|done)(?:[,.!;:]+\s*(?:but\s+)?|\s+but\s+)/iu;

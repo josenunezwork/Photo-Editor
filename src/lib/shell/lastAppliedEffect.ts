@@ -20,6 +20,7 @@ export interface AppliedEffectOfferV1 {
   readonly replacementEpoch: number;
   readonly layerId: string;
   readonly nodeId: string;
+  readonly strengthParams?: readonly string[];
   readonly strengthDirections: Readonly<Record<string, number>>;
   readonly effects: readonly { nodeId: string; opacity: number }[];
   /** What the person ran, as History names it ("Auto Contrast", "Gaussian Blur"). */
@@ -109,11 +110,13 @@ export function appliedEffectFromChange(next: EditorSnapshot, baseline: AppliedE
   if (!command || baseline.history.undoStack.includes(command) || baseline.history.redoStack.includes(command)) return null;
   const added = appendedNodes(baseline.document, next.document);
   if (!added) return null;
+  const strengthParams = added.nodes.length === 1 ? effectStrengthControl(added.nodes[0]!)?.params : undefined;
   return {
     documentId: next.document.id,
     replacementEpoch: next.documentReplacementEpoch,
     layerId: added.layerId,
     nodeId: added.nodes[0]!.id,
+    ...(strengthParams ? { strengthParams } : {}),
     strengthDirections: Object.fromEntries(Object.entries(added.nodes[0]!.params)
       .filter(([, value]) => typeof value === 'number').map(([name, value]) => [name, (value as number) < 0 ? -1 : 1])),
     effects: added.nodes.map((node) => ({ nodeId: node.id, opacity: node.opacity ?? 1 })),
@@ -197,7 +200,7 @@ export function appliedEffectStatus(offer: AppliedEffectOfferV1, state: EditorSn
     || state.documentReplacementEpoch !== offer.replacementEpoch || !chainIsNewest(offer, state)
     || commandPublishedForDocument(state.document) !== newestCommand(state)) return null;
   const node = nodes.length === 1 ? nodes[0] : null;
-  const control = node ? effectStrengthControl(node) : null;
+  const control = node ? effectStrengthControl(node, offer.strengthParams) : null;
   if (node && control) {
     const changes = (direction: AppliedEffectStepDirection) => Object.entries(steppedEffectParams(node, control, direction, offer.strengthDirections))
       .some(([name, value]) => value !== node.params[name]);
@@ -229,7 +232,7 @@ export function stepAppliedEffect(offer: AppliedEffectOfferV1, direction: Applie
   const status = appliedEffectStatus(offer, before);
   if (!status || !(direction === 'less' ? status.canLess : status.canMore)) return null;
   const node = findLayerById(before.document?.layers, offer.layerId)?.effects.find((effect) => effect.id === offer.nodeId);
-  const control = offer.effects.length === 1 && node ? effectStrengthControl(node) : null;
+  const control = offer.effects.length === 1 && node ? effectStrengthControl(node, offer.strengthParams) : null;
   if (node && control) {
     const values = Object.entries(steppedEffectParams(node, control, direction, offer.strengthDirections, before.document ? patternGrowth(before.document) : 1));
     if (values.length === 1) {

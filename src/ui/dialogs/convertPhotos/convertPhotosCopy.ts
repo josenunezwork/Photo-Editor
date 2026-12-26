@@ -67,6 +67,11 @@ export const CONVERT_PHOTOS_COPY = {
   stopped: (saved: number, total: number) => saved > 0 ? `Stopped. ${countText(saved)} of ${countText(total)} were saved.` : 'Stopped before anything was saved.',
   failed: (saved: number, total: number) => saved > 0
     ? `The folder stopped taking files. ${countText(saved)} of ${countText(total)} were saved.` : 'Nothing was saved. Try again.',
+  folderRefused: (folder: string, saved: number, total: number) => {
+    const place = folder ? `“${folder}”` : 'that folder';
+    if (saved > 0) return `${countText(saved)} of ${countText(total)} saved to ${place}; ${countText(total - saved)} couldn’t be written. Choose another folder or save as a ZIP.`;
+    return `Couldn’t write to ${place}. Choose another folder or save as a ZIP.`;
+  },
 } as const;
 
 /** `−93%`, or `+40%` for a photo that grew. Nothing where the size is about the same. */

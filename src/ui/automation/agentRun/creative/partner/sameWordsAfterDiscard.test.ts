@@ -3,6 +3,7 @@ import { createElement, type ComponentProps } from 'react';
 import { act, cleanup, fireEvent, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCandidate, type GeneralImageTaskController, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
@@ -404,7 +405,8 @@ describe('a paid picture on offer', () => {
 
   it.each([
     ...['take the color out', 'make the red darker', 'put it in a folder'].map(words => [words, ASK_COPY.clarification(words)] as const),
-    ...['do you delete my photos?', 'you removed the wrong lamp', 'delete this layer'].map(words => [words, ASK_COPY.photoEditsOnly] as const),
+    ...['do you delete my photos?', 'you removed the wrong lamp'].map(words => [words, ASK_COPY.photoEditsOnly] as const),
+    ['delete this layer', CREATIVE_ASSIGNMENT_REPLY_COPY_V1.nearestLayer] as const,
   ])('stays closed for "%s", which Ask answers for nothing', async (words, answer) => {
     await ask(words);
     expect(screen.getAllByText(answer)).not.toHaveLength(0);

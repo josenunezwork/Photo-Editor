@@ -740,14 +740,10 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         return;
       }
 
-      // Photoshop's slash locks the layer's transparent pixels. With no photo open it opens Ask; if Ask is open and visible,
-      // `AskComposer`'s document listener handles `/` first and calls `preventDefault`.
+      // Photoshop's slash locks the layer's transparent pixels. Ask is always Cmd/Ctrl+/.
       if (event.key === '/' && !event.shiftKey && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229) {
         if (hasDocument && dialogs.runCommand) {
           if (!event.repeat) dialogs.runCommand('editor.layer.toggle-transparency-lock');
-          event.preventDefault();
-        } else if (dialogs.openAsk) {
-          dialogs.openAsk();
           event.preventDefault();
         }
         return;

@@ -1,8 +1,9 @@
+import { isCableRemovalRequest } from './cableRemovalRequest';
 import { isRetouchRemoveRequest, isSpotHealRequest } from './spotHealRequest';
 import { commandAliasKeywords, commandPhraseRank, commandWordsWithoutArticles } from './commandAliases';
 import { joinCommandKeywords } from './commandPaletteCore';
 import { rankPaletteCommands, type PaletteCommand } from './commandPalette';
-import { stripConversationalEdgesV1 } from './requestNormalizer';
+import { normalizeEverydayCommandWordsV1, stripConversationalEdgesV1 } from './requestNormalizer';
 import { imageEngineFallbackKind } from './imageEngineFallbackKind';
 import { recentToolIdForAsk } from './recentToolWords';
 
@@ -38,7 +39,7 @@ const SECOND_JOB_RE = /\b(?:and|then|also)\s+(?:then |also )?(?:make|remove|eras
  * ("now", "please", "can you"…) come off once, through the shared normaliser, before either reading.
  */
 export function askEditorCommands(commands: readonly PaletteCommand[], words: string): PaletteCommand[] {
-  const spoken = stripConversationalEdgesV1(words);
+  const spoken = normalizeEverydayCommandWordsV1(stripConversationalEdgesV1(words));
   // Mood, auto-correction, and shop-cleanup requests belong to Ask's draft, with or without their articles.
   if (!spoken || ASK_OWNED_WHOLE_REQUEST_RE.test(spoken)) return [];
   // Extending the canvas preserves the photo; a square crop would remove the content the person wants to keep.
@@ -94,6 +95,10 @@ function matchAskEditorCommands(commands: readonly PaletteCommand[], words: stri
   if (isSpotHealRequest(words)) {
     const heal = toolCommand(commands, 'heal');
     return heal ? [heal] : [];
+  }
+  if (isCableRemovalRequest(words)) {
+    const findCables = commands.find(command => command.id === 'editor.filter.find-cables-and-wires');
+    if (findCables) return [findCables];
   }
   if (isRetouchRemoveRequest(words)) {
     return [toolCommand(commands, 'heal'), toolCommand(commands, 'clone')].filter((command): command is PaletteCommand => command !== undefined);

@@ -56,9 +56,9 @@ area out of the photo and onto its own layer.
   inside.
 - The small arrow folds a group. ⌥-click it to fold or open all of them.
 
-A new group is **Pass-through**: its layers mix with the photo as if there were no group. Choose **Normal** for the
-group and its layers mix only with each other. A group with a mask, a style, an adjustment or less than full opacity
-always works that way.
+A new group is **Pass-through**: its layers mix with the photo as if there were no group, and lowering the group's
+opacity or adding a mask fades or limits that result over what lies below. Choose **Normal** for the group and its
+layers mix only with each other; a group with a style or adjustment of its own also works that way.
 
 ## Opacity and blend modes
 
@@ -160,9 +160,14 @@ change the picture and keep place, mask and styles, use **File ▸ Replace Conte
 | **Stamp Visible**, ⌥⇧⌘E | A new layer that shows everything, and all the others stay |
 | **Flatten Image** (Image menu) | One layer, for good. Export does not need it |
 
-**Photographic Merge…**, under **Layer tools**, joins two to eight photos of the same view into one: **Exposure Fusion**
-for a dark, a middle and a bright one, **Focus Stack** for photos that are sharp in different places. Take them from a
-tripod; the photos are not lined up for you.
+**Layer ▸ Line Up Photos…** turns, moves, scales and tilts two or more chosen photos of the same place so what did not
+change sits together, with a sliding line to compare them, an optional crop to what they share, optional light and color
+matching, and manual point pairs when too little matches on its own.
+
+**Photographic Merge…**, under **Layer tools** (and in **Layer ▸ Selected Layers**), lines up two to eight photos of the
+same view automatically—from a tripod or by hand—and joins them into one layer: **Exposure Fusion** for a dark, a middle
+and a bright shot, **Focus Stack** for shots sharp in different places, **Take People Away** (three or more shots) to
+remove what moved, and **Less Noise** (four or more shots) to average grain away into one clean photo.
 
 ## Lock and label
 
