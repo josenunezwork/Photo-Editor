@@ -221,7 +221,7 @@ export function appendActiveNotification(
     const shown = current[index]!;
     const lead = shown.leads && !notification.leads ? shown : notification;
     const standing = lead.leads ? [shown, notification].find((item) => item.ending.kind === 'condition') : undefined;
-    const next = standing ? { ...lead, ending: standing.ending } : lead;
+    const next = { ...(standing ? { ...lead, ending: standing.ending } : lead), card: shown.card ?? shown.id };
     return current.map((item, position) => position === index ? next : item);
   }
   const previous = current.find((item) => !item.replaceKey && item.tone === notification.tone

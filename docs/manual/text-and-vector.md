@@ -52,6 +52,7 @@ everywhere, export it as a picture.
 | Setting | What it does |
 | --- | --- |
 | **Line height**, **Letter spacing** | More or less air between lines and letters |
+| **Bend** (Text tool options) | Puts the words on an arc, round a circle or on a wave; **Put Text on This Path** puts them on a line drawn with the Pen |
 | **Bold**, **Italic**, **Underline**, **Strikethrough**, **All caps** | All caps changes only how it looks, not what you typed |
 | Left, center, right, justify | Justify needs a text box |
 | **Text box** | Gives the text a fixed width and height, and says what happens to words that do not fit |
@@ -77,6 +78,8 @@ radius; a polygon and a star have 3 to 12 sides or points.
 
 **Fill** and **Stroke** switch the inside and the outline on and off. After drawing, everything is in the **Adjust** panel: colors, a
 **Gradient**, how wide the outline is, whether it lies inside or outside, how corners and ends look, and dashes.
+
+**Layer ▸ Turn into Shapes…** turns a logo, a drawing, a signature or a photo into shape layers, one for each color, which stay sharp at any size and can be exported as SVG.
 
 ## Draw a path with the Pen
 

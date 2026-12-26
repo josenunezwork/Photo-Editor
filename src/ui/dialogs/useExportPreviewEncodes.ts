@@ -66,7 +66,9 @@ export function useExportOriginal({ available, key, read, isCurrent }: {
       const ready = await read();
       if (!ready) throw new Error('The preview pixels are not ready.');
       const { encodePreviewInWorker } = await import('@/lib/export/encoderWorker');
-      const { blob } = await encodePreviewInWorker('visible' in ready.input ? ready.input.visible : ready.input,
+      const source = 'data' in ready.input ? ready.input : ready.input.visible;
+      if (!source) throw new Error('The preview pixels are not ready.');
+      const { blob } = await encodePreviewInWorker(source,
         { ...ready.options, format: 'png', quality: 1 }, new AbortController().signal);
       if (isCurrent() && keyRef.current === key) setOriginal({ key, url: URL.createObjectURL(blob) });
     })().catch(() => {

@@ -47,6 +47,59 @@ async function runPeopleCheck(
   }
 }
 
+/**
+ * Runs overlapping-tile face detection for Edit ▸ Hide Private Details… off the main thread,
+ * reusing this worker's LiteRT selfie runtime and streaming per-tile progress back to the dialog.
+ */
+async function runFindFaces(
+  data: Extract<SubjectCutoutWorkerRequest, { kind: 'find-faces' }>,
+  signal: AbortSignal,
+): Promise<{ response: SubjectCutoutWorkerResponse; transfer: Transferable[] }> {
+  try {
+    const origin = typeof self.location?.origin === 'string' ? self.location.origin : null;
+    if (origin && new URL(data.wasmUrl).origin !== origin) {
+      throw new Error('Local model assets must be on this device.');
+    }
+    const [{ findFacesInTiledFrame }, { LocalSegmentationRuntime: Runtime }] = await Promise.all([
+      import('@/lib/pixelOps/hidePrivate/findPrivateFaces'),
+      import('./localSegmentationRuntime'),
+    ]);
+    if (signal.aborted) return { response: { id: data.id, ok: false, error: 'cancelled' }, transfer: [] };
+    if (!peopleRuntime || peopleWasmUrl !== data.wasmUrl) {
+      peopleRuntime?.dispose();
+      peopleRuntime = new Runtime({ wasmUrl: data.wasmUrl });
+      peopleWasmUrl = data.wasmUrl;
+    }
+    const runtime = peopleRuntime;
+    const faces = await findFacesInTiledFrame(
+      data.frame,
+      data.docWidth,
+      data.docHeight,
+      (rgba256, tileSignal) => runtime.classScores(rgba256, tileSignal),
+      signal,
+      (fraction) => {
+        if (!signal.aborted) {
+          self.postMessage({ id: data.id, ok: true, kind: 'find-faces-progress', fraction } satisfies SubjectCutoutWorkerResponse);
+        }
+      },
+    );
+    const transfer = faces
+      .map((face) => face.mask.alpha.buffer)
+      .filter((buf): buf is ArrayBuffer => buf instanceof ArrayBuffer);
+    return { response: { id: data.id, ok: true, kind: 'find-faces', faces }, transfer };
+  } catch (error) {
+    if (!signal.aborted) {
+      peopleRuntime?.dispose();
+      peopleRuntime = null;
+      peopleWasmUrl = null;
+    }
+    return {
+      response: { id: data.id, ok: false, error: error instanceof Error ? error.message : 'face-finder-unavailable' },
+      transfer: [],
+    };
+  }
+}
+
 /** A pick's subject matte from the same model a page-side pick loads, kept loaded here between clicks. */
 const retainedCutout = (source: Parameters<typeof computeSubjectCutout>[0], signal: AbortSignal) =>
   computeSubjectCutout(source, signal, undefined, { retainRuntime: true });
@@ -166,6 +219,12 @@ self.onmessage = async ({ data }: MessageEvent<SubjectCutoutWorkerRequest | Phot
     const response = await runPeopleCheck(data);
     jobs.delete(data.id);
     self.postMessage(response);
+    return;
+  }
+  if (data.kind === 'find-faces') {
+    const { response, transfer } = await runFindFaces(data, controller.signal);
+    jobs.delete(data.id);
+    self.postMessage(response, { transfer });
     return;
   }
   if (data.kind === 'point-object' || data.kind === 'finish' || data.kind === 'thing' || data.kind === 'edge') {

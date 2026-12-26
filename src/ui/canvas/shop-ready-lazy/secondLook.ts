@@ -5,7 +5,7 @@ import type { Document } from '@/model/Document';
 import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
 import { cutoutDoubt, type CutoutDoubt } from '@/tools/paint/cutoutMend';
 
-import { cutoutOnGround, GROUND_GRID } from './cutoutOnGround';
+import { cutoutOnGroundAsync, GROUND_GRID } from './cutoutOnGround';
 
 /** What is not sure about a cut-out that was found without a doubt: a busy ground, a kept shadow, or a product too like its ground. */
 export type CutoutConcern = 'blend' | 'ground' | 'shade';
@@ -43,14 +43,18 @@ export async function lookAgain(document: Document, found: FoundCutout, renderer
   const whites = [0, photo.width - 1, (photo.height - 1) * photo.width, photo.height * photo.width - 1];
   if (whites.every((at) => Math.min(photo.data[at * 4]!, photo.data[at * 4 + 1]!, photo.data[at * 4 + 2]!) >= WHITE)) return found;
   const scale = Math.min(1, GROUND_GRID / Math.max(photo.width, photo.height)), w = Math.round(photo.width * scale), h = Math.round(photo.height * scale);
+  await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+  if (signal.aborted) return found;
   const across = findSubjectAcrossSurfaces(photo);
   const looks = [
     // What touches the photo's side holds ground, or is cut off by it: it says nothing about where the product ends.
     ...(doubt?.kind === 'edge' ? [] : [small((at) => Math.round(255 * selection.data[at]!), width, height, w, h)]),
     ...(across ? [small((at) => across.seed[at]!, across.width, across.height, w, h)] : []),
   ];
-  const told = cutoutOnGround(photo, looks);
-  if (!told) return found;
+  const told = await cutoutOnGroundAsync(photo, looks, signal);
+  if (!told || signal.aborted) return found;
+  await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+  if (signal.aborted) return found;
   const outline = fitSubjectOutline(told.seed, told.width, told.height, photo);
   const alpha = await renderer.refineSubjectCutoutGpu(bare, outline, photo, signal);
   if (alpha?.length !== width * height || signal.aborted) return found;

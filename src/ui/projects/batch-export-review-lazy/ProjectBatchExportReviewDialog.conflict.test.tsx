@@ -65,11 +65,14 @@ afterEach(() => {
 
 describe('export dialog: folder choices', () => {
   it('starts on keep both, and a default export carries no conflict policy', async () => {
+    const user = userEvent.setup();
     const onConfirm = open(3);
-    expect(screen.getByRole('combobox', { name: COPY.conflictLabel }).textContent).toContain(COPY.conflictPolicies['keep-both']);
+    expect(screen.queryByRole('combobox', { name: COPY.conflictLabel })).toBeNull();
     expect(screen.queryByText(COPY.conflictReplaceWarning)).toBeNull();
-    await userEvent.setup().click(screen.getByRole('button', { name: COPY.zip(3) }));
+    await user.click(screen.getByRole('button', { name: COPY.zip(3) }));
     expect(onConfirm.mock.calls[0]![0].settings).toEqual(DEFAULT_BATCH_EXPORT_SETTINGS);
+    await chooseWhere(user, COPY.whereOptions.folder);
+    expect(screen.getByRole('combobox', { name: COPY.conflictLabel }).textContent).toContain(COPY.conflictPolicies['keep-both']);
   });
 
   it('hides the choice when the browser cannot pick a folder', () => {
@@ -81,8 +84,8 @@ describe('export dialog: folder choices', () => {
   it('sends skip to the folder export and remembers it', async () => {
     const user = userEvent.setup();
     const onConfirm = open(3);
-    await choose(user, COPY.conflictPolicies.skip);
     await chooseWhere(user, COPY.whereOptions.folder);
+    await choose(user, COPY.conflictPolicies.skip);
     await user.click(screen.getByRole('button', { name: COPY.saveToFolder(3) }));
     await vi.waitFor(() => expect(onConfirm).toHaveBeenCalled());
     expect(onConfirm.mock.calls[0]![0].settings.conflictPolicy).toBe('skip');
@@ -92,9 +95,9 @@ describe('export dialog: folder choices', () => {
   it('warns on replace, uses it once, and never remembers it', async () => {
     const user = userEvent.setup();
     const onConfirm = open(3);
+    await chooseWhere(user, COPY.whereOptions.folder);
     await choose(user, COPY.conflictPolicies.replace);
     expect(screen.getByText(COPY.conflictReplaceWarning)).toBeTruthy();
-    await chooseWhere(user, COPY.whereOptions.folder);
     await user.click(screen.getByRole('button', { name: COPY.saveToFolder(3) }));
     await vi.waitFor(() => expect(onConfirm).toHaveBeenCalled());
     expect(onConfirm.mock.calls[0]![0].settings.conflictPolicy).toBe('replace');
@@ -102,7 +105,8 @@ describe('export dialog: folder choices', () => {
     expect(window.localStorage.getItem(BATCH_EXPORT_SETTINGS_STORAGE_KEY)).not.toContain('replace');
   });
 
-  it('never opens on replace, even from supplied starting settings', () => {
+  it('never opens on replace, even from supplied starting settings', async () => {
+    const user = userEvent.setup();
     render(
       <ProjectBatchExportReviewDialog
         documents={[photo('a'), photo('b'), photo('c')]} initialSettings={{ ...DEFAULT_BATCH_EXPORT_SETTINGS, conflictPolicy: 'replace' }}
@@ -111,12 +115,15 @@ describe('export dialog: folder choices', () => {
       />,
       { wrapper: TooltipPrimitive.Provider },
     );
+    await chooseWhere(user, COPY.whereOptions.folder);
     expect(screen.getByRole('combobox', { name: COPY.conflictLabel }).textContent).toContain(COPY.conflictPolicies['keep-both']);
   });
 
-  it('opens on a remembered skip', () => {
+  it('opens on a remembered skip', async () => {
+    const user = userEvent.setup();
     writeRememberedBatchExportSettings({ ...DEFAULT_BATCH_EXPORT_SETTINGS, conflictPolicy: 'skip' });
     open(3);
+    await chooseWhere(user, COPY.whereOptions.folder);
     expect(screen.getByRole('combobox', { name: COPY.conflictLabel }).textContent).toContain(COPY.conflictPolicies.skip);
   });
 
@@ -133,11 +140,11 @@ describe('export dialog: folder choices', () => {
     await vi.waitFor(() => expect(onConfirm.mock.calls[2]![0].destination).toEqual({ kind: 'folder', directory: { kind: 'directory' } }));
   });
 
-  it('surfaces the conflict selector outside More options when Where is Folder…', async () => {
+  it('shows the conflict selector only when Where is Folder… and hides it on ZIP', async () => {
     const user = userEvent.setup();
     open(3);
     const moreOptions = document.querySelector('[data-batch-export-also-write]');
-    expect(moreOptions?.contains(document.querySelector('[data-batch-export-conflict]'))).toBe(true);
+    expect(document.querySelector('[data-batch-export-conflict]')).toBeNull();
     expect(screen.queryByText(COPY.conflictChangedHint)).toBeNull();
 
     await chooseWhere(user, COPY.whereOptions.folder);
@@ -148,11 +155,9 @@ describe('export dialog: folder choices', () => {
     // Non-changed scope does not show the changed-scope hint.
     expect(screen.queryByText(COPY.conflictChangedHint)).toBeNull();
 
-    // Switching Where back to ZIP returns the conflict selector inside More options.
+    // Switching Where back to ZIP hides the folder conflict selector completely.
     await chooseWhere(user, COPY.whereOptions.zip);
-    const hiddenAgain = document.querySelector('[data-batch-export-conflict]');
-    expect(hiddenAgain?.getAttribute('data-batch-export-conflict-surfaced')).toBeNull();
-    expect(moreOptions?.contains(hiddenAgain)).toBe(true);
+    expect(document.querySelector('[data-batch-export-conflict]')).toBeNull();
   });
 
   it('surfaces the conflict choice for multi-preset folder exports, applies replace/skip to every presetRun, and never stores replace', async () => {

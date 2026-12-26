@@ -5,6 +5,13 @@ import { crispPan } from '@/engine/crispPan';
 import { chosenBefore, chosenBeforeOf } from '@/lib/effect/chosenBefore';
 import type { EffectComparisonGeometry } from '@/lib/effect/effectComparison';
 import { forgetOpenedPhoto, openedPhotoOf, type OpenedPhoto } from '@/lib/effect/openedPhoto';
+import {
+  acquireOpenedPhotoPicture,
+  chosenBeforeCommands,
+  releasePictureSurface,
+  shrunkFor,
+  type OpenedPhotoPicture,
+} from '@/lib/effect/openedPhotoPicture';
 import { openedPhotoPlacement } from '@/lib/effect/openedPhotoPlacement';
 import type { Document } from '@/model/Document';
 import type { CanvasSize, Viewport } from '@/model/EditorValueTypes';
@@ -12,53 +19,6 @@ import { useEditorStore } from '@/state/editorStore';
 
 import { canvasCheckerAt } from './canvasChecker';
 import { drawSquarePixels, wholeScreenPixelBox } from './evenPhotoPixels';
-
-/** A second look soon after the first needs no second decode; after this long the picture's memory is given back. */
-const KEEP_DECODED_MS = 20_000;
-
-type Picture = ImageBitmap | HTMLCanvasElement | OffscreenCanvas;
-interface Decoded { readonly photo: OpenedPhoto; readonly picture: Promise<Picture>; release: number }
-let decoded: Decoded | null = null;
-
-function letGo(entry: Decoded): void {
-  if (decoded === entry) decoded = null;
-  void entry.picture.then((picture) => { if ('close' in picture) picture.close(); else picture.width = 0; }, () => undefined);
-}
-
-/** A PNG may come as its exact pixels, which a canvas takes but does not draw. */
-async function drawable(file: File): Promise<Picture> {
-  const { openImageFile } = await import('@/lib/image/open');
-  const { bitmap } = await openImageFile(file);
-  return bitmap instanceof ImageData ? createImageBitmap(bitmap) : bitmap as Picture;
-}
-
-function holdPicture(photo: OpenedPhoto): Decoded {
-  if (decoded?.photo !== photo) {
-    if (decoded) { window.clearTimeout(decoded.release); letGo(decoded); }
-    decoded = { photo, release: 0, picture: drawable(photo.file) };
-  }
-  window.clearTimeout(decoded.release);
-  return decoded;
-}
-
-/**
- * The picture halved until less than one more halving is left, each time by averaging, as the canvas shows a photo below
- * 100 %. Drawn down in one go it would keep grain that the After side has lost, and the two would seem to differ.
- */
-function shrunkFor(picture: Picture, scale: number): Picture {
-  let shrunk = picture;
-  for (let left = scale; left <= 0.5 && shrunk.width > 1 && shrunk.height > 1; left *= 2) {
-    const half = window.document.createElement('canvas');
-    half.width = Math.ceil(shrunk.width / 2);
-    half.height = Math.ceil(shrunk.height / 2);
-    const context = half.getContext('2d');
-    if (!context) return shrunk;
-    context.imageSmoothingQuality = 'low';
-    context.drawImage(shrunk, 0, 0, half.width, half.height);
-    shrunk = half;
-  }
-  return shrunk;
-}
 
 /**
  * The Before side of Before and After, and the held peek: the file as it was opened, or the photo at a step of History a
@@ -72,27 +32,33 @@ export function OpenedPhotoBefore({ canvasSize: { dpr }, document: photoNow, geo
   const chosen = useStore(chosenBefore, () => chosenBeforeOf(photoNow.id));
   const opened = chosen ? null : openedPhotoOf(photoNow.id);
   const applied = useEditorStore((state) => state.history.undoStack);
-  const [ready, setReady] = useState<{ photo: OpenedPhoto; picture: Picture } | null>(null);
+  const [ready, setReady] = useState<{ photo: OpenedPhoto; picture: OpenedPhotoPicture } | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const shrunkRef = useRef<{ from: Picture; halvings: number; picture: Picture } | null>(null);
+  const shrunkRef = useRef<{ from: OpenedPhotoPicture; halvings: number; picture: OpenedPhotoPicture } | null>(null);
 
   useEffect(() => {
     if (!opened) return;
     let current = true;
-    const held = holdPicture(opened);
+    const held = acquireOpenedPhotoPicture(opened);
     held.picture.then(
       (picture) => { if (current) setReady({ photo: opened, picture }); },
       () => {
-        letGo(held);
+        held.forget();
         forgetOpenedPhoto(photoNow.id);
       },
     );
     return () => {
       current = false;
       setReady(null);
-      held.release = window.setTimeout(() => { letGo(held); }, KEEP_DECODED_MS);
+      held.release();
     };
   }, [opened, photoNow.id]);
+
+  useEffect(() => () => {
+    const prev = shrunkRef.current;
+    if (prev && prev.picture !== prev.from) releasePictureSurface(prev.picture);
+    shrunkRef.current = null;
+  }, []);
 
   const picture = chosen?.picture ?? (ready && ready.photo === opened ? ready.picture : null);
   const from = chosen ?? opened;
@@ -104,7 +70,7 @@ export function OpenedPhotoBefore({ canvasSize: { dpr }, document: photoNow, geo
     if (!canvas || !context || !picture || !from) return;
     canvas.width = Math.max(1, Math.round(width * dpr));
     canvas.height = Math.max(1, Math.round(height * dpr));
-    const since = chosen ? applied.slice(chosen.step ? applied.indexOf(chosen.step) + 1 || applied.length : 0) : applied;
+    const since = chosenBeforeCommands(chosen, applied);
     const place = openedPhotoPlacement({ w: from.width, h: from.height }, { w: photoNow.width, h: photoNow.height }, since);
     const [panX, panY] = crispPan(viewport, dpr);
     const onScreen = (x: number, y: number) => {
@@ -125,6 +91,8 @@ export function OpenedPhotoBefore({ canvasSize: { dpr }, document: photoNow, geo
     }
     const halvings = Math.max(0, Math.floor(-Math.log2(scale)));
     if (shrunkRef.current?.from !== picture || shrunkRef.current.halvings !== halvings) {
+      const prev = shrunkRef.current;
+      if (prev && prev.picture !== prev.from) releasePictureSurface(prev.picture);
       shrunkRef.current = { from: picture, halvings, picture: shrunkFor(picture, scale) };
     }
     context.drawImage(shrunkRef.current.picture, 0, 0, picture.width, picture.height);

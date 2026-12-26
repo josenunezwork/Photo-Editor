@@ -99,6 +99,8 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   ...LATER_EDIT_SOURCE_PATHS,
   ...PROJECT_WORK_SOURCE_PATHS,
   ...SHARED_EDIT_SOURCE_PATHS,
+  // By itself: the desktop Power screen reads it as well as Ask, and must not load the engine for it.
+  'menu-rare-agy-plan': ['src/lib/shell/agyPlan.ts'],
   'menu-rare-badges': [
     'src/lib/badge/badgeColors.ts',
     'src/lib/badge/badgeDesigns.ts',
@@ -278,10 +280,16 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/rareMenuBarDialogs.ts',
     'src/ui/dialogs/useRoomAroundPhoto.ts',
   ],
+  // The Scopes and Channels panels: both read the same small sample of the photo.
   'menu-rare-scopes': [
+    'src/lib/shell/channelRows.ts',
     'src/lib/shell/scopes.ts',
+    'src/ui/panels/ChannelsPanel.tsx',
     'src/ui/panels/ScopeClippingOverlay.tsx',
     'src/ui/panels/ScopesPanel.tsx',
+    'src/ui/panels/channelRestrictionCopy.ts',
+    'src/ui/panels/channelSelection.ts',
+    'src/ui/panels/compositeSample.ts',
     'src/ui/panels/scopePainter.ts',
   ],
   'menu-rare-sample-products': ['src/ui/hub/hubSampleProducts.ts'],
@@ -316,7 +324,6 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/photoLayoutCopy.ts',
   ],
   'menu-rare-print': [
-    'src/lib/export/printLayout.ts',
     'src/ui/dialogs/PrintDialog.tsx',
     'src/ui/dialogs/PrintSheetPortal.tsx',
     'src/ui/dialogs/printCopy.ts',
@@ -515,8 +522,7 @@ export const EDITOR_FIRST_USE_SOURCE_PATHS = Object.freeze([
   'src/lib/effect/effectSoloPreviewCopy.ts',
   'src/lib/layer/layerWorkflowFilters.ts',
   'src/lib/platform/perfStats.ts',
-  // The desktop Power screen reads these two as well; unpinned, the engine's chunk takes them and Power loads the engine.
-  'src/lib/shell/agyPlan.ts',
+  // The desktop Power screen reads this as well; unpinned, the engine's chunk takes it and Power loads the engine.
   'src/lib/shell/pictureRest.ts',
   'src/lib/shell/photoKeyboard.ts',
   'src/lib/shell/toolOptionControls.ts',
@@ -573,7 +579,7 @@ export const IMAGE_FILE_HEADER_SOURCE_PATHS = Object.freeze([
 export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/programWarmupRequest.ts',
   'src/lib/shell/addLightState.ts',
-  'src/lib/shell/skyMoodState.ts',
+  'src/lib/shell/skyMoodState.ts', 'src/lib/shell/turnIntoShapesState.ts',
   'src/lib/shell/smoothSkinRequest.ts',
   'src/engine/blendModes.ts',
   'src/engine/gl/rasterTileRects.ts',
@@ -693,9 +699,11 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/shell/toolSizeLimits.ts',
   'src/lib/shell/viewportZoom.ts',
   'src/lib/shell/viewportZoomNavigation.ts',
+  'src/lib/text/activePenDraft.ts',
   'src/lib/text/pointTextSourcePlan.ts',
   'src/lib/text/readableText.ts',
   'src/lib/text/text.ts',
+  'src/lib/text/textBend.ts',
   'src/lib/text/textBoxGrowth.ts',
   'src/lib/text/textFrame.ts',
   'src/lib/text/textOptions.ts',

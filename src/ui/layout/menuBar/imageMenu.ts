@@ -2,6 +2,7 @@ import type { OpCategory } from '@/engine/ops/registry';
 import { openAddLight } from '@/lib/shell/addLightState';
 import { openAnotherSize, updateSizes } from '@/lib/shell/anotherSizeState';
 import { openChooseByEye } from '@/lib/shell/chooseByEyeState';
+import { openCleanPage } from '@/lib/shell/cleanPageState';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import { requestShopReady } from '@/lib/shell/shopReadyState';
 import { openSkyMood } from '@/lib/shell/skyMoodState';
@@ -116,6 +117,8 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
             disabled: !hasDocument || !activeLayer || !hasPhotoColors(activeLayer),
             disabledReason: !hasDocument ? noDocumentReason : 'Select a photo layer first',
             onSelect: openRestoreOldPhoto },
+          { label: 'Clean Up a Page…', commandId: 'editor.image.clean-up-page', opensDialog: true, sideEffect: 'reversible-edit',
+            disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: openCleanPage },
           { label: '-' },
           { label: 'Adaptive Equalize (CLAHE)…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'adaptiveEqualize', 'Adaptive Equalize (CLAHE)') },
           { label: 'Dehaze…', opensDialog: true, ...bakedFilterAvailability, onSelect: menuFilterCommand(actions, openFilterDialog, 'dehazeImage', 'Dehaze') },

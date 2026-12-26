@@ -265,6 +265,8 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   checkbox: (title: string) => `Select “${title}”`,
   backToOriginal: 'Back to Original',
   cull: 'Cull Selected',
+  joinPanorama: 'Join into a Panorama…',
+  joinPanoramaRange: 'Choose two to eight photos',
   export: 'Export Selected…',
   /** The More menu's three group labels. */
   groupSelection: 'Selection', groupPhotos: 'Photos', groupProject: 'Project',

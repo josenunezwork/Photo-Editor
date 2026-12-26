@@ -49,7 +49,8 @@ import {
 } from 'lucide-react';
 import { SlidersHorizontal, Sparkles, Trash2 } from '@/ui/icons/startupIcons';
 
-import { getOpDefinition, hasOp, opDefinitionsByCategory, type OpDefinition, opDisplayLabel } from '@/engine/ops/registry';
+import { getOpDefinition, hasOp, opDefinitionsByCategory, type OpDefinition, opDisplayLabel, opFindsItsArea } from '@/engine/ops/registry';
+import { isPhotoLayer, SELECT_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
 import { adjustmentUnavailable, type AdjustmentNode, type AdjustmentOpType, type AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { LAYER_STYLE_PRESETS } from '@/engine/layerStylePresets';
 import {
@@ -91,6 +92,7 @@ import {
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { layerClipboardPayload, layerCssClassName, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { clampFinite } from '@/lib/mathUtils';
+import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { countOps, filterOpCategories, firstOp, flattenOps, opDescription, adjustmentSearchEmptyState } from '@/lib/shell/adjustmentSearch';
 import { type InspectorDisclosureId, type InspectorDisclosurePrefs, PANEL_DOCK_AUXILIARY_RESET_EVENT } from '@/lib/shell/panelDock';
 import {
@@ -152,7 +154,6 @@ import { mapEffectGesture, useEffectDraftGesture, type EffectGestureFactory } fr
 import { useInspectorDocument, useLiveEffectNode, useLiveEffectOpacity } from './adjust/useInspectorDocument';
 import { HistogramStrip } from './adjust/LevelsAndCurves';
 import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, resetEffectParameter } from './adjust/ParameterSliderControls';
-import { VectorSection } from './adjust/VectorSection';
 import { useEffectStackBrowser } from './adjust/useEffectStackBrowser';
 import { useInspectorEffectSelection } from './adjust/useInspectorEffectSelection';
 import { GradientRampReviewLauncher } from './adjust/GradientRampReviewLauncher';
@@ -215,6 +216,7 @@ import { CenterOnCanvas, FitToCanvas, FitWidth } from '@/ui/icons/glyphs/place';
 import { ToSelection } from '@/ui/icons/glyphs/selection';
 import { CopyAsCode, EditText } from '@/ui/icons/glyphs/text';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { VectorSection } from '@/ui/layout/vectorControls';
 import { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { AdjustmentPickerGrid, adjustmentGridStep } from './adjust/AdjustmentPickerGrid';
 import { LayerStylePresetTiles } from './adjust/LayerStylePresetTiles';
@@ -234,6 +236,7 @@ import {
   LUT_IMPORT_FAILED,
   LUT_IMPORT_INPUT_LABEL,
   LUT_IMPORT_UNAVAILABLE_TOOLTIP,
+  lutImportedMessage,
   lutImportFailedMessage,
   addPickerActiveOptionAnnouncement,
   adjustmentPickerActiveOptionAnnouncement,
@@ -275,6 +278,8 @@ const TextStylePictures = retryableSurface(async () => ({ default: (await import
 const EMPTY_LAYER_STYLE_QUICK_STARTS = emptyLayerStyleQuickStartOptions();
 const EFFECT_SOLO_HELP_ID = 'effect-solo-preview-help';
 const LOOK_PRESET_HOVER_DELAY_MS = 120;
+/** From look to look the next one comes sooner than the last one leaves, or the photo as it was would flash between them. */
+const LOOK_PRESET_NEXT_DELAY_MS = 40;
 const LOOK_MOVE_KEYS: readonly string[] = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'];
 const TEXT_HANDOFF_FORMAT_OPTIONS: Array<{ value: TextLayerClipboardFormat; label: string }> = [
   { value: 'text', label: 'Text' },
@@ -543,9 +548,12 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
   const activeVisibleOpPosition = activeVisibleOp ? visibleOps.findIndex((op) => op.type === activeVisibleOp.type) + 1 : 0;
   const canAddToLayer = activeLayer?.type === 'raster' || activeLayer?.type === 'adjustment';
   const canAddAsAdjustment = document !== null;
+  const activeVisibleOpDescription = activeVisibleOp
+    ? (opFindsItsArea(activeVisibleOp.type) && !isPhotoLayer(activeLayer) ? SELECT_PHOTO_LAYER_REASON : opDescription(activeVisibleOp))
+    : null;
   const activeVisibleOpAnnouncement = adjustmentPickerActiveOptionAnnouncement(
     activeVisibleOp?.label ?? null,
-    activeVisibleOp ? opDescription(activeVisibleOp) : null,
+    activeVisibleOpDescription,
     activeVisibleOpPosition,
     visibleOps.length,
     canAddToLayer,
@@ -579,8 +587,10 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
       actions?.showToast(LUT_IMPORT_UNAVAILABLE_ERROR, 'refused');
       return;
     }
+    const lutOp = `lut-import:${expected.documentId}`;
+    const lutErrorPolicy = { ...operationNotificationPolicy(expected.documentId, 'error', lutOp), replaceKey: 'lut-import' } as const;
     if (!Number.isFinite(file.size) || file.size <= 0 || file.size > 2 * 1024 * 1024) {
-      actions?.showToast(LUT_IMPORT_SIZE_ERROR, 'error');
+      actions?.showToast(LUT_IMPORT_SIZE_ERROR, 'error', undefined, undefined, lutErrorPolicy);
       return;
     }
     try {
@@ -592,18 +602,19 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
       try {
         asset = await importLocalLutAsset(file, createId('lut'));
       } catch (error) {
-        actions?.showToast(lutImportFailedMessage(mapLocalLutImportReason(error)), 'error');
+        actions?.showToast(lutImportFailedMessage(mapLocalLutImportReason(error)), 'error', undefined, undefined, lutErrorPolicy);
         return;
       }
       let added = false;
       addAndOpen(() => { added = Boolean(addLutEffect(asset, expected)); });
       if (!added) {
-        actions?.showToast(LUT_IMPORT_CHANGED_ERROR, 'error');
+        actions?.showToast(LUT_IMPORT_CHANGED_ERROR, 'error', undefined, undefined, lutErrorPolicy);
         return;
       }
+      actions?.showToast(lutImportedMessage(asset.title), 'success', undefined, undefined, { ...operationNotificationPolicy(expected.documentId, 'success', lutOp), quiet: true });
       closeAddPopover();
     } catch {
-      actions?.showToast(LUT_IMPORT_FAILED, 'error');
+      actions?.showToast(LUT_IMPORT_FAILED, 'error', undefined, undefined, lutErrorPolicy);
     }
   }, [actions, activeLayer, addAndOpen, addLutEffect, canAddToLayer, closeAddPopover, document]);
   const filteredBuiltInLookPresets = useMemo(() => filterEffectPresets(OP_PRESETS, lookPresetSearch), [lookPresetSearch]);
@@ -766,13 +777,14 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
       lookPreviewTimerRef.current = null;
 
       if (hoveredLookPresetIdRef.current === preset.id) {
-        startLookPresetPreview(preset);
+        const last = previewingLookPresetIdRef.current;
+        if (!startLookPresetPreview(preset) && last) stopLookPresetPreview(last);
       } else {
         pendingLookPresetIdRef.current = null;
         pendingLookPresetRef.current = null;
       }
-    }, LOOK_PRESET_HOVER_DELAY_MS);
-  }, [cancelPendingLookPreview, startLookPresetPreview]);
+    }, previewingLookPresetIdRef.current ? LOOK_PRESET_NEXT_DELAY_MS : LOOK_PRESET_HOVER_DELAY_MS);
+  }, [cancelPendingLookPreview, startLookPresetPreview, stopLookPresetPreview]);
 
   // A chip the layout moves out from under a still pointer gets no pointerleave, so a hover
   // preview checks each frame that its chip is still under the pointer's last position.
@@ -785,25 +797,19 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     lookHoverWatchRef.current = null;
   }, []);
   useEffect(() => stopLookHoverWatch, [stopLookHoverWatch]);
+  const lookLeaveTimerRef = useRef(0);
   const endLookPresetHover = useCallback((presetId: string) => {
     stopLookHoverWatch();
     suppressLookFocusPreviewRef.current = false;
-
-    if (hoveredLookPresetIdRef.current === presetId) {
-      hoveredLookPresetIdRef.current = null;
-    }
-
-    if (focusedLookPresetIdRef.current !== presetId) {
-      const wasPreviewing = previewingLookPresetIdRef.current === presetId;
-      const focusedPreset = focusedLookPresetRef.current;
-      stopLookPresetPreview(presetId);
-
-      if (wasPreviewing && focusedPreset && focusedPreset.id !== presetId) {
-        startLookPresetPreview(focusedPreset);
-      }
-    } else if (pendingLookPresetIdRef.current === presetId) {
-      cancelPendingLookPreview();
-    }
+    if (hoveredLookPresetIdRef.current === presetId) hoveredLookPresetIdRef.current = null;
+    if (pendingLookPresetIdRef.current === presetId) cancelPendingLookPreview();
+    window.clearTimeout(lookLeaveTimerRef.current);
+    lookLeaveTimerRef.current = window.setTimeout(() => {
+      const shown = previewingLookPresetIdRef.current;
+      if (!shown || shown === focusedLookPresetIdRef.current || hoveredLookPresetIdRef.current !== null) return;
+      stopLookPresetPreview(shown);
+      if (focusedLookPresetRef.current) startLookPresetPreview(focusedLookPresetRef.current);
+    }, LOOK_PRESET_HOVER_DELAY_MS);
   }, [cancelPendingLookPreview, startLookPresetPreview, stopLookHoverWatch, stopLookPresetPreview]);
   const watchLookPresetHover = useCallback((chip: HTMLElement, presetId: string, x: number, y: number) => {
     stopLookHoverWatch();
@@ -997,6 +1003,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
 
   const quickAdd = (type: AdjustmentOpType) => addAndOpen(() => { if (canAddToLayer) addEffectToActiveLayer(type); else addAdjustmentLayer(type); });
   const submitOp = (op: OpDefinition, asAdjustmentLayer: boolean) => {
+    if (opFindsItsArea(op.type) && !isPhotoLayer(activeLayer)) return;
     actions?.previewLookPreset({ kind: 'clear' });
     addAndOpen(() => {
       if (asAdjustmentLayer || !canAddToLayer) {
@@ -1342,7 +1349,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
         />
       ) : null}
 
-      {activeLayer.vector ? <div className="p-3 pt-2"><VectorSection key={JSON.stringify([document?.id, activeLayer.id])} layer={activeLayer} /></div> : null}
+      {activeLayer.vector ? <div className="p-3 pt-2"><Suspense fallback={null}><VectorSection key={JSON.stringify([document?.id, activeLayer.id])} layer={activeLayer} /></Suspense></div> : null}
 
       {designLayer ? layerStyles : activeLayer.type === 'group' ? <LayerStyleGroupNote group={activeLayer} /> : null}
 
@@ -1498,7 +1505,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
                       pictures={{ actions, add: addEffectToActiveLayer, binding: adjustmentPreview, document, tried: triedOpType }} />
                   </div>
                   </div>
-                  <p aria-hidden="true" className="mt-2 h-8 shrink-0 text-[11px] leading-4 text-secondary">{activeVisibleOp ? opDescription(activeVisibleOp) : null}</p>
+                  <p aria-hidden="true" className="mt-2 h-8 shrink-0 text-[11px] leading-4 text-secondary">{activeVisibleOpDescription}</p>
                   <TooltipButton
                     className="focus-ring mt-2 min-h-8 w-full rounded bg-control-fill px-2 text-left text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
                     disabled={!canAddToLayer}
@@ -1798,7 +1805,7 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
         id="histogram"
         onOpenChange={(open) => setInspectorDisclosureOpen('histogram', open)}
         open={inspectorDisclosures.histogram}
-        summary={histogramUnavailable?.summary ?? (histogram ? histogram.sampleCount.toLocaleString() + ' samples' : '')}
+        summary={histogramUnavailable?.summary ?? ''}
         title={HISTOGRAM_COPY.title}
       >
         {histogramUnavailable ? (
@@ -2760,7 +2767,7 @@ function TextEditorSection({
         }}
         ref={(node) => { inputSplices.ref(node); contentTextAreaRef.current = node; }}
         spellCheck={false}
-        value={contentDraft?.session.current.currentText.content ?? text.content}
+        value={contentDraft?.session.current.currentText.content ?? typeStyle.text?.content ?? text.content}
       />
       <p aria-live="polite" className="text-[11px] text-secondary empty:sr-only" role="status">{selectedTextFormatting.notice}</p>
       {selectedTextFormatting.review ? <Dialog open title={SELECTED_TEXT_FORMAT_COPY.title}
@@ -2875,13 +2882,19 @@ function TextEditorSection({
           <Tooltip content={READABLE_TEXT_COPY.hint} side="bottom">
             <span className="shrink-0"><Switch checked={readable !== null} disabledReason={locked ? textPlacementCopy.unlockToStyle : undefined} label={READABLE_TEXT_COPY.label} onChange={readableText.toggle} /></span>
           </Tooltip>
-          {readable ? <div className="min-w-0 flex-1">
-            <Slider ariaLabel={READABLE_TEXT_COPY.strengthLabel} label="" disabled={locked} max={100} min={0}
-              onChange={readableText.setStrength} onCommit={readableText.end} value={readable.strength} valueText={readable.strength.toString() + '%'} />
-          </div> : null}
+          {readable ? <>
+            <div className="min-w-0 flex-1">
+              <Slider ariaLabel={READABLE_TEXT_COPY.strengthLabel} label="" disabled={locked} max={100} min={0}
+                onChange={readableText.setStrength} onCommit={readableText.end} value={readable.strength} valueText={readable.strength.toString() + '%'} />
+            </div>
+            <span aria-hidden="true" className="numeric w-8 shrink-0 text-right text-[11px] text-secondary">{readable.strength}%</span>
+          </> : null}
         </div>
+        {readableText.notNeeded
+          ? <p className="text-[11px] leading-4 text-secondary">{READABLE_TEXT_COPY.notNeeded}</p>
+          : null}
         {text.align === 'justify' && !text.boxWidth
-          ? <p className="text-[11px] leading-4 text-warn">Justify needs a text box width. Until then, lines align left.</p>
+          ? <p className="text-[11px] leading-4 text-ask">Justify needs a text box width. Until then, lines align left.</p>
           : null}
         {restFolded ? null : fineSettings}
       </div>
@@ -3970,16 +3983,14 @@ function NodeEditor({
       onCompositionEndCapture={() => { rangeComposingRef.current = false; }}>
       <div className="space-y-3 pb-2">
         {tone.composite ? <div className="text-[11px] text-secondary">{LEVELS_INLINE_COPY.compositeSource}</div> : null}
-        {placed ? (
+        {placed || node.type === '3d-lut' ? (
+          // The LUT reference is set only by importing a file. Its registry params are choices
+          // whose one option is "none", so rendering them would offer a one-click unlink. Its Strength is in plain view.
           <>
-            <MatchAgain layerId={layerId} />
+            {placed ? <MatchAgain layerId={layerId} /> : <LutFileLine lutAssets={lutAssets} node={node} />}
             <EffectOpacityControls createGesture={gestures.opacity} layerId={layerId} nodeId={nodeId}
               setEffectOpacity={setEffectOpacity} />
           </>
-        ) : node.type === '3d-lut' ? (
-          // The LUT reference is set only by importing a file. Its registry params are choices
-          // whose one option is "none", so rendering them would offer a one-click unlink.
-          <LutFileLine lutAssets={lutAssets} node={node} />
         ) : definition.params.length === 0 ? (
           <p className="py-2 text-[11px] text-secondary">
             {ADJUSTMENT_LIST_COPY.noSettings}
@@ -4001,7 +4012,7 @@ function NodeEditor({
           />
         )}
       </div>
-      {placed ? null : <AdjustmentDisclosure id="secondary" summary={<EffectStrengthSummary layerId={layerId} nodeId={nodeId} />}>
+      {placed || node.type === '3d-lut' ? null : <AdjustmentDisclosure id="secondary" summary={<EffectStrengthSummary layerId={layerId} nodeId={nodeId} />}>
         <EffectOpacityControls createGesture={gestures.opacity} layerId={layerId} nodeId={nodeId}
           setEffectOpacity={setEffectOpacity} />
         {definition.params.filter(spec => spec.name === foldedParam).map(spec => <ParamControl

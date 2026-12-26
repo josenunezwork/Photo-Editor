@@ -33,8 +33,11 @@ export interface FileMenuContext extends Pick<EditorState,
   hubFileCommands: { readonly importFolder: (() => void) | null; readonly newProject: () => void } | null;
   openExportDialog: () => void;
   openLayeredExport: (mode: LayeredExportMode) => void;
+  openMovingPictureDialog: () => void;
   openNewDialog: () => void;
   openNewFromPhotos: () => void;
+  openPanorama: () => void;
+  openPassportPhotoDialog: () => void;
   openPrintDialog: () => void;
   openSampleTourCommand: (item: EmptyCanvasSampleTourItem) => Promise<void>;
   openSaveAsDialog: () => void;
@@ -59,7 +62,7 @@ export interface FileMenuContext extends Pick<EditorState,
 export function fileMenu(context: FileMenuContext): WorkspaceMenu {
   const {
     actions, activeLayer, detachedProjectName, hasDocument, hasOpenedProjectFile, hubFileCommands, hubOpen,
-    openExportDialog, openLayeredExport, openNewDialog, openNewFromPhotos, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
+    openExportDialog, openLayeredExport, openMovingPictureDialog, openNewDialog, openNewFromPhotos, openPanorama, openPassportPhotoDialog, openPrintDialog, openSampleTourCommand, openSaveAsDialog, paletteDisabledReason,
     PROJECT_LINKED_COPY, projectLinked, quickExportLast, recoveryCheckpointsWaiting, revertRefusal, sampleTourItems,
     setBrandKitsMounted, setBrandKitsOpen, setDocumentInfoOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
     setRecentDialogOpen,
@@ -76,6 +79,7 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
       ] satisfies DropdownItem[] : []),
       { label: 'New…', sideEffect: 'external', opensDialog: true, shortcut: SHORTCUTS.newDocument, onSelect: openNewDialog },
       { label: MENU_ROW_NAMES.newFromPhotos + '…', commandId: 'editor.file.new-from-photos', humanOnly: true, sideEffect: 'external', opensDialog: true, onSelect: openNewFromPhotos },
+      { label: 'Join into a Panorama…', commandId: 'editor.file.join-panorama', sideEffect: 'external', opensDialog: true, onSelect: openPanorama },
       // Native file pickers never mount a React Dialog using useDialogFocusRestore,
       // so clear the opener captured by withRememberedDialogOpener to avoid hijacking
       // focus return of the next unrelated dialog.
@@ -142,6 +146,15 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
         ],
       },
       {
+        commandId: 'editor.file.export-moving-picture',
+        humanOnly: true,
+        label: 'Export Moving Picture…',
+        sideEffect: 'external',
+        opensDialog: true,
+        disabled: !hasDocument,
+        onSelect: openMovingPictureDialog,
+      },
+      {
         commandId: 'editor.file.print',
         label: 'Print…',
         sideEffect: 'external',
@@ -149,6 +162,14 @@ export function fileMenu(context: FileMenuContext): WorkspaceMenu {
         shortcut: SHORTCUTS.print,
         disabled: !hasDocument,
         onSelect: openPrintDialog,
+      },
+      {
+        commandId: 'editor.file.passport-photo',
+        label: 'Passport or ID Photo…',
+        sideEffect: 'external',
+        opensDialog: true,
+        disabled: !hasDocument,
+        onSelect: openPassportPhotoDialog,
       },
       { label: '-' },
       { label: CONVERT_PHOTOS_COMMAND, commandId: 'editor.file.convert-photos', sideEffect: 'external', opensDialog: true, managesFocusOnClose: true, onSelect: () => openConvertPhotos() },

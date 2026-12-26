@@ -12,6 +12,7 @@ import { REC709, type RgbaImage } from './rgbaImage';
 import {
   boxBlurExtrapolated,
   buildHorizontalTaps,
+  fillSurrounded,
   fitGuidedField,
   loadBilinearRowPair,
   maxFilterSeparable,
@@ -102,26 +103,6 @@ function padLinear(src: Float32Array, w: number, h: number, pad: number): Float3
     }
   }
   return out;
-}
-
-/** Raises every dark cell to the lightest level it can be left at without a way to the frame that is as dark. */
-function fillSurrounded(level: Float32Array, w: number, h: number): Float32Array {
-  const filled = new Float32Array(level.length).fill(Infinity);
-  for (let x = 0; x < w; x += 1) { filled[x] = level[x]!; filled[x + (h - 1) * w] = level[x + (h - 1) * w]!; }
-  for (let y = 0; y < h; y += 1) { filled[y * w] = level[y * w]!; filled[y * w + w - 1] = level[y * w + w - 1]!; }
-  // Sweeps there and back until nothing sinks; a dozen is far more than a photo takes.
-  for (let sweep = 0, sank = true; sank && sweep < 16; sweep += 1) {
-    sank = false;
-    const down = sweep % 2 === 0, by = down ? 1 : -1;
-    for (let y = down ? 1 : h - 2; y > 0 && y < h - 1; y += by) {
-      for (let x = down ? 1 : w - 2; x > 0 && x < w - 1; x += by) {
-        const c = y * w + x;
-        const way = Math.max(level[c]!, Math.min(filled[c - by]!, filled[c - by * w]!, filled[c + by]!, filled[c + by * w]!));
-        if (way < filled[c]!) { filled[c] = way; sank = true; }
-      }
-    }
-  }
-  return filled;
 }
 
 /** The light on each cell, from its brightness; `level` holds -Infinity where nothing is seen. */

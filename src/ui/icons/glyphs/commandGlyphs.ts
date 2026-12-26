@@ -9,6 +9,7 @@ import * as g from './index';
 export const COMMAND_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
   'editor.file.new': g.NewCanvas,
   'editor.file.new-from-photos': g.NewFromPhotos,
+  'editor.file.join-panorama': g.Panorama,
   'editor.file.open': g.OpenPhoto,
   'editor.file.open-folder': g.ImportFolder,
   'editor.file.place-as-layer': g.PlaceImage,
@@ -43,6 +44,7 @@ export const COMMAND_GLYPHS: Readonly<Partial<Record<string, LucideIcon>>> = {
 
   'editor.filter.all-filters': g.Look,
   'editor.filter.touch-up-portrait': g.SelectSubject,
+  'editor.filter.background-blur': g.SelectBackground,
 
   'editor.image.crop-to-selection': g.CropToSelection,
   'editor.image.auto-levels': g.AutoLevels,

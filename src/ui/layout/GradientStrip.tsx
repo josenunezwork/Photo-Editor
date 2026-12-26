@@ -16,7 +16,7 @@ export function gradientPreviewStops(stops: GradientStrip['stops']): string {
 /** A ramp over the checkerboard, so transparent parts read as transparent. */
 export function GradientStrip({ className, reverse = false, stops }: { className: string; reverse?: boolean; stops: string }) {
   return (
-    <span aria-hidden="true" className={'checkerboard block overflow-hidden border border-border ' + className} data-gradient-strip="">
+    <span aria-hidden="true" className={'checkerboard-sm block overflow-hidden border border-border ' + className} data-gradient-strip="">
       <span className="block h-full w-full" style={{ backgroundImage: `linear-gradient(${reverse ? '270deg' : '90deg'}, ${stops})` }} />
     </span>
   );
