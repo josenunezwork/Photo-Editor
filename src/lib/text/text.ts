@@ -1170,7 +1170,7 @@ export function paintText(ctx: TextCanvas, text: TextContent): void {
   const layout = resolveTextEditingLayout(text, ctx, applyStyle);
 
   if (bend) {
-    paintTextOnBend(ctx, bend, layout, { x: text.x, y: text.y }, layout.effectiveFontSize, applyStyle, (style, x, y, width) => drawDecorations(ctx, style, x, y, width));
+    paintTextOnBend(ctx, bend, layout, text, applyStyle, (style, x, y, width) => drawDecorations(ctx, style, x, y, width));
     return;
   }
 

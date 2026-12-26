@@ -428,6 +428,7 @@ export function ToolOptionsBar() {
   // gate) as well as the default for new text. With no text layer selected they set the default only.
   const selectedTextLayer = !inlineTextStyle && activeLayer?.text && document && !layerHasLockedAncestry(document, activeLayer) ? activeLayer : null;
   const selectedText = selectedTextLayer?.text ?? null;
+  const bendingText = inlineTextStyle ?? selectedText;
   const applyToSelectedTextLayer = (patch: Partial<TextContent>) => {
     if (!selectedTextLayer) return;
     inlineTextDraftAdmission(actions).runEdit(() => {
@@ -1250,19 +1251,16 @@ export function ToolOptionsBar() {
             applyToSelectedTextLayer({ fontWeight });
             actions?.focusInlineText?.();
           },
-          bendControl: inlineTextStyle || selectedTextLayer ? (
+          bendControl: bendingText ? (
             <TextBendOption
-              bend={(inlineTextStyle ?? selectedTextLayer?.text)?.bend}
               key={inlineTextScope?.layerId ?? selectedTextLayer?.id ?? 'draft'}
               onChange={(next) => {
-                if (inlineTextStyle) {
-                  actions?.updateInlineTextStyle?.({ bend: next });
-                } else if (selectedTextLayer) {
-                  inlineTextDraftAdmission(actions).runEdit(() => layerEdit.text(selectedTextLayer.id, 'bend', { bend: next }));
-                }
+                if (inlineTextStyle) actions?.updateInlineTextStyle?.(next);
+                else if (selectedTextLayer) inlineTextDraftAdmission(actions).runEdit(() => layerEdit.text(selectedTextLayer.id, 'bend', next));
               }}
               onCommit={() => { if (!inlineTextStyle) layerEdit.end(); }}
               onReturnFocus={inlineTextStyle ? () => actions?.focusInlineText?.() : undefined}
+              text={bendingText}
             />
           ) : textOnPathButton,
           readableControl: inlineTextStyle || selectedTextLayer

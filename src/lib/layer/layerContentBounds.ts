@@ -139,8 +139,7 @@ const textFrames = new WeakMap<TextContent, { epoch: string; box: TextFrameBox }
 /** The corners of the box the Text tool draws round finished words: the same one that is round them while they are typed. */
 export function textLayerFrameCorners(layer: Layer): [Point, Point, Point, Point] {
   const { text } = layer;
-  // Bent words leave the straight box: the frame, its handles and a click on the words go round the letters as painted.
-  if (!text?.content.trim() || activeTextBend(text)) return layerContentCorners(layer);
+  if (!text?.content.trim()) return layerContentCorners(layer);
   const epoch = fontEpoch();
   let frame = textFrames.get(text);
   if (frame?.epoch !== epoch) {

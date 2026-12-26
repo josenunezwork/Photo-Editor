@@ -83,7 +83,7 @@ function StylePicture({ backdrop, photo, preset, standing }: {
     const height = Math.round(ground.offsetHeight * pixel);
     for (const canvas of [ground, words]) { canvas.width = width; canvas.height = height; }
     const { layer, origin, text } = standing;
-    const { boxHeight: _height, boxWidth: _width, overflow: _overflow, paragraphs: _paragraphs, runs: _runs, ...plain } = text;
+    const { bend: _bend, boxHeight: _height, boxWidth: _width, overflow: _overflow, paragraphs: _paragraphs, runs: _runs, ...plain } = text;
     const worn = textInStyle({ ...plain, content: sampleWords(text.content, preset) }, preset, photo, origin, layer ? readableTextOf(layer.styles) : null);
     const frame = textFrameBox(worn.text, measureTextEditingLayout(worn.text));
     const cropW = Math.max(frame.w / WORDS_SHARE, frame.h * 1.3 * width / height, photo.width * LEAST_SHARE_OF_PHOTO);

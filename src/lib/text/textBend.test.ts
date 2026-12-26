@@ -60,24 +60,33 @@ describe('text bend', () => {
 
   it('places words on a Pen path with start handle, flip and closed-loop overlap cap', () => {
     const bend = { style: 'path' as const, path: archPath, start: 0.2 };
-    const [forward] = placeTextOnPath(bend, [line(6, 20)], { x: 50, y: 40 }, 32);
-    const [flipped] = placeTextOnPath({ ...bend, flip: true }, [line(6, 20)], { x: 50, y: 40 }, 32);
+    const [forward] = placeTextOnPath(bend, [line(6, 20)], { x: 50, y: 40 }, 32, -60);
+    const [flipped] = placeTextOnPath({ ...bend, flip: true }, [line(6, 20)], { x: 50, y: 40 }, 32, -60);
     expect(forward![5]!.x).toBeGreaterThan(forward![0]!.x);
     expect(flipped![5]!.x).toBeLessThan(flipped![0]!.x);
 
     const handle = textPathStartHandle(bend, { x: 50, y: 40 })!;
     expect(textPathNearestStart(bend, { x: 50, y: 40 }, handle)).toBeCloseTo(0.2, 2);
 
+    // Centered words stand round their place, so more words grow to both sides.
+    for (const letters of [6, 10]) {
+      const [centered] = placeTextOnPath({ ...bend, start: 0.5 }, [line(letters, 20)], { x: 50, y: 40 }, 32);
+      const middle = textPathStartHandle({ ...bend, start: 0.5 }, { x: 50, y: 40 })!;
+      expect(Math.abs((centered![letters / 2 - 1]!.x + centered![letters / 2]!.x) / 2 - middle.x)).toBeLessThan(1);
+      expect(centered![0]!.x).toBeLessThan(centered![1]!.x);
+    }
+
     // An open stroke drawn right-to-left flips automatically so words read upright left-to-right.
     const reversed: VectorPath = { subpaths: [{ closed: false, anchors: [{ x: 400, y: 120 }, { x: 100, y: 120 }] }] };
     const built = buildTextPathBend(reversed, { letters: 8, fontSize: 26 }, { w: 800, h: 600 })!;
-    expect(built).toMatchObject({ position: { x: 100, y: 120 }, fontSize: 26, bend: { flip: true } });
-    expect(built.bend.start).toBeGreaterThan(0.2);
+    expect(built).toMatchObject({ position: { x: 100, y: 120 }, fontSize: 26, bend: { flip: true, start: 0.5 } });
+    // On a closed line the words stand in the middle of its top.
+    expect(buildTextPathBend(squareLoop, { letters: 8, fontSize: 12 }, { w: 800, h: 600 })!.bend.start).toBeCloseTo(0.125);
     // Words too large for a short line are made small enough to stand on it.
     expect(buildTextPathBend(reversed, { letters: 8, fontSize: 200 }, { w: 800, h: 600 })!.fontSize).toBeLessThan(60);
 
     // Long text on a closed loop stops before hitting its own first letter.
-    const [looped] = placeTextOnPath({ style: 'path', path: squareLoop, start: 0 }, [line(40, 25)], { x: 0, y: 0 }, 24);
+    const [looped] = placeTextOnPath({ style: 'path', path: squareLoop, start: 0 }, [line(40, 25)], { x: 0, y: 0 }, 24, -500);
     expect(Math.hypot(looped!.at(-1)!.x - looped![0]!.x, looped!.at(-1)!.y - looped![0]!.y)).toBeGreaterThan(5);
   });
 

@@ -207,7 +207,7 @@ export interface TextPathBend {
   readonly style: 'path';
   /** Curve in text-origin coordinates (`text.x`, `text.y`), so moving, scaling or resizing the layer carries the path along. */
   readonly path: VectorPath;
-  /** 0..1 share along the path where the words start. */
+  /** 0..1 share along the path where the words hang: their beginning, middle or end stands there, by the text's alignment. */
   readonly start: number;
   /** True puts the words on the other side of the path. */
   readonly flip?: boolean;

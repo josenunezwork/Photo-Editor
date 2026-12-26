@@ -15,19 +15,15 @@ export function draftTextShown(text: TextContent, placeholder: string): TextCont
 export function inlineTextDraftBounds(text: TextContent, opened: Bounds, openedText: Pick<TextContent, 'x' | 'y'> = text): Bounds {
   // Emptied text has no lines to measure: the bounds it opened with stand in, carried along if the draft was moved.
   const fallback = { ...opened, x: opened.x + text.x - openedText.x, y: opened.y + text.y - openedText.y };
-  // Bent words leave the straight line box: put the action strip clear of the curve's own ink.
-  if (text.content.trim() && activeTextBend(text)) {
-    const ink = measureTextInkBounds(text, 4);
-    if (ink && ink.right > ink.left && ink.bottom > ink.top) {
-      return { x: ink.left, y: ink.top, w: ink.right - ink.left, h: ink.bottom - ink.top };
-    }
+  if (text.content.trim()) {
+    const frame = textFrameBox(text, measureTextEditingLayout(text));
+    return { x: text.x + frame.x, y: text.y + frame.y, w: frame.w, h: frame.h };
   }
-  const frame = text.content.trim() ? textFrameBox(text, measureTextEditingLayout(text)) : null;
   return {
-    x: text.boxWidth ? text.x : frame ? text.x + frame.x : fallback.x,
-    y: text.boxWidth || frame ? text.y : fallback.y,
-    w: text.boxWidth ?? frame?.w ?? fallback.w,
-    h: text.boxHeight ?? frame?.h ?? fallback.h,
+    x: text.boxWidth ? text.x : fallback.x,
+    y: text.boxWidth ? text.y : fallback.y,
+    w: text.boxWidth ?? fallback.w,
+    h: text.boxHeight ?? fallback.h,
   };
 }
 

@@ -153,26 +153,18 @@ export function textPathNearestStart(bend: TextPathBend, origin: Point, sourcePo
 /**
  * Places every piece of every line along a Pen path, with middle-height spacing so letters neither bunch in valleys
  * nor fan apart over crests. Closed paths cap long lines so the last letter stops before hitting the first.
+ * `anchor` is the point of the words, counted from their middle like `s`, that stands at the bend's `start`.
  */
 export function placeTextOnPath(
   bend: TextPathBend,
   lines: readonly TextBendLine[],
   origin: Point,
   fontSize: number,
-  referenceLeft?: number,
+  anchor = 0,
 ): TextBendPlace[][] {
   const poly = samplePolyline(bend);
   if (!poly || !lines.length) {
     return lines.map((line) => line.pieces.map(({ s }) => ({ x: origin.x + s, y: origin.y + line.drop, angle: 0 })));
-  }
-  let minLeft = referenceLeft ?? Infinity;
-  if (referenceLeft === undefined) {
-    for (const line of lines) {
-      for (const piece of line.pieces) {
-        minLeft = Math.min(minLeft, piece.s - piece.width / 2);
-      }
-    }
-    if (!Number.isFinite(minLeft)) minLeft = 0;
   }
   const eps = Math.min(poly.total * 0.02, Math.max(1, fontSize * 0.08));
   const step = Math.max(0.75, fontSize / 16);
@@ -205,11 +197,11 @@ export function placeTextOnPath(
       if (span > limit) scale = limit / span;
     }
 
-    const offsets = line.pieces.map((piece) => (piece.s - minLeft) * scale);
-    const order = line.pieces.map((_piece, index) => index).sort((a, b) => offsets[a]! - offsets[b]!);
+    const offsets = line.pieces.map((piece) => (piece.s - anchor) * scale);
+    const order = line.pieces.map((_piece, index) => index).sort((a, b) => Math.abs(offsets[a]!) - Math.abs(offsets[b]!));
     const ds = new Array<number>(line.pieces.length);
 
-    // One forward walk and one backward walk from d0, so long lines cost O(pathLength + glyphs), not O(N^2).
+    // One walk forward and one back from d0, nearest letters first: a long line costs its length once, not once per letter.
     const walker = (sign: 1 | -1) => {
       let d = d0;
       let walked = 0;
@@ -323,34 +315,50 @@ function placeOnWave(lines: readonly TextBendLine[], center: Point, fontSize: nu
   });
 }
 
+/** What a bend needs of its text: where it hangs, and by which side. */
+type HungText = Pick<TextContent, 'align' | 'x' | 'y'>;
+
+/** The straight lines a bend starts from: the middle of the widest one, the first baseline, and how to place pieces. */
+function straightLines(bend: TextBend, layout: TextEditingLayout, { align, x, y }: HungText) {
+  const lines = layout.editingLines.slice(0, layout.maxLines);
+  const left = Math.min(...lines.map((line) => line.left));
+  const right = Math.max(...lines.map((line) => line.left + line.width));
+  const middle = (left + right) / 2;
+  const firstBaseline = layout.anchorY + (lines[0]?.baseline ?? 0);
+  const drop = (index: number) => layout.anchorY + lines[index]!.baseline - firstBaseline;
+  const place = (bent: readonly TextBendLine[]) => (bend.style === 'path'
+    // As beside a point: words set to the left begin at the path's place, centered ones stand in its middle.
+    ? placeTextOnPath(bend, bent, { x, y }, layout.effectiveFontSize, align === 'center' ? 0 : (align === 'right' ? right : left) - middle)
+    : placeTextOnBend(bend, bent, { x: middle, y: firstBaseline }, layout.effectiveFontSize));
+  return { drop, lines, middle, place };
+}
+
 /**
  * Places every caret stop of every visible line on the bend, using the exact same geometry `paintTextOnBend` uses so
  * the blinking cursor, click hit-testing and selection follow the letters on the curve.
  */
-export function placeTextBendStops(
-  bend: TextBend,
-  layout: TextEditingLayout,
-  origin: Point,
-): TextBendPlace[][] {
-  const lines = layout.editingLines.slice(0, layout.maxLines);
-  if (!lines.length) return [];
-  const left = Math.min(...lines.map((line) => line.left));
-  const right = Math.max(...lines.map((line) => line.left + line.width));
-  const centerX = (left + right) / 2;
-  const firstBaseline = layout.anchorY + lines[0]!.baseline;
-  const bendLines: TextBendLine[] = lines.map((line) => {
+export function placeTextBendStops(bend: TextBend, layout: TextEditingLayout, text: HungText): TextBendPlace[][] {
+  const { drop, lines, middle, place } = straightLines(bend, layout, text);
+  return place(lines.map((line, index) => {
     const rtl = line.fragments.some((fragment) => textBendPieces(fragment.text).rightToLeft);
-    return {
-      drop: layout.anchorY + line.baseline - firstBaseline,
-      pieces: line.caretStops.map((stop) => ({
-        s: line.left + (rtl ? line.width - stop.x : stop.x) - centerX,
-        width: 0,
-      })),
-    };
+    return { drop: drop(index), pieces: line.caretStops.map((stop) => ({ s: line.left + (rtl ? line.width - stop.x : stop.x) - middle, width: 0 })) };
+  }));
+}
+
+/** The box round the band that bent lines fill on their curve, from the text's own origin: the bent form of `textFrameBox`. */
+export function bentTextFrameBox(bend: TextBend, layout: TextEditingLayout, text: HungText): { x: number; y: number; w: number; h: number } | null {
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  placeTextBendStops(bend, layout, text).forEach((places, index) => {
+    const { ascent, height } = layout.editingLines[index]!;
+    for (const { angle, x, y } of places) {
+      for (const up of [ascent, ascent - height]) {
+        const at = { x: x - text.x + up * Math.sin(angle), y: y - text.y - up * Math.cos(angle) };
+        left = Math.min(left, at.x); right = Math.max(right, at.x);
+        top = Math.min(top, at.y); bottom = Math.max(bottom, at.y);
+      }
+    }
   });
-  return bend.style === 'path'
-    ? placeTextOnPath(bend, bendLines, origin, layout.effectiveFontSize, left - centerX)
-    : placeTextOnBend(bend, bendLines, { x: centerX, y: firstBaseline }, layout.effectiveFontSize);
+  return left < right && top < bottom ? { x: left, y: top, w: right - left, h: bottom - top } : null;
 }
 
 /**
@@ -392,17 +400,11 @@ export function paintTextOnBend(
   ctx: BendCanvas,
   bend: TextBend,
   layout: TextEditingLayout,
-  origin: Point,
-  fontSize: number,
+  text: HungText,
   applyStyle: (style: ResolvedRunStyle) => void,
   decorate: (style: ResolvedRunStyle, x: number, baselineY: number, width: number) => void,
 ): void {
-  const lines = layout.editingLines.slice(0, layout.maxLines);
-  if (!lines.length) return;
-  const left = Math.min(...lines.map((line) => line.left));
-  const right = Math.max(...lines.map((line) => line.left + line.width));
-  const centerX = (left + right) / 2;
-  const firstBaseline = layout.anchorY + lines[0]!.baseline;
+  const { drop, lines, middle, place: placeLines } = straightLines(bend, layout, text);
   type Piece = { text: string; style: ResolvedRunStyle; s: number; width: number };
   const laid: Piece[][] = lines.map((line) => line.fragments.flatMap((fragment) => {
     applyStyle(fragment.style);
@@ -416,19 +418,14 @@ export function paintTextOnBend(
     });
     // A right-to-left run reads from its right end: its first word stands rightmost.
     const order = rightToLeft ? pieces.map((_piece, index) => pieces.length - 1 - index) : pieces.map((_piece, index) => index);
-    let cursor = line.left + fragment.x - centerX;
+    let cursor = line.left + fragment.x - middle;
     return order.map((index) => {
       const piece = { text: pieces[index]!, style: fragment.style, s: cursor + widths[index]! / 2, width: widths[index]! };
       cursor += widths[index]!;
       return piece;
     });
   }));
-  const bendLines = laid.map((pieces, index) => ({
-    drop: layout.anchorY + lines[index]!.baseline - firstBaseline, pieces,
-  }));
-  const places = bend.style === 'path'
-    ? placeTextOnPath(bend, bendLines, origin, fontSize, left - centerX)
-    : placeTextOnBend(bend, bendLines, { x: centerX, y: firstBaseline }, fontSize);
+  const places = placeLines(laid.map((pieces, index) => ({ drop: drop(index), pieces })));
 
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';

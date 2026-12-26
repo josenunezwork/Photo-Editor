@@ -1,6 +1,7 @@
 import { normalizeHexColor } from '@/lib/color/color';
 import { applyTextSplice, deriveCanonicalTextSplice, type TextSpliceFailureReason } from '@/lib/text/textSplice';
 import type { TextCenterAxis } from '@/lib/text/textSelection';
+import { vectorPathMapped } from '@/lib/vector/shapeSourcePlan';
 import type { TextLayerOptions } from '@/model/EditorValueTypes';
 import {
   isTextBendActive,
@@ -390,6 +391,8 @@ export function scaleTextContentUniformly(text: TextContent, scale: number): Tex
     ...(boxHeight !== undefined ? { boxHeight } : {}),
     ...(runs ? { runs } : {}),
     ...(paragraphs ? { paragraphs } : {}),
+    // The path a text runs on is drawn in the same pixels as its letters.
+    ...(text.bend?.style === 'path' ? { bend: { ...text.bend, path: vectorPathMapped(text.bend.path, ({ x, y }) => ({ x: x * scale, y: y * scale })) } } : {}),
   };
 }
 

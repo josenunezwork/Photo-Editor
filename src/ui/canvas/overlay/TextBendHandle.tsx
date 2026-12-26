@@ -27,8 +27,8 @@ const within = (value: number, least: number, most: number) => Math.max(least, M
 
 /**
  * The grip on the photo while the Text tool is on a text layer. Above straight or bent words it is pulled up or down to
- * bend them. Words on a path have it where they begin, and it moves them along the path. One pull is one step of History,
- * and Escape during it gives back what was there before.
+ * bend them. Words on a path have it on the path, and it moves them along it. One pull is one step of History, and
+ * Escape during it gives back what was there before.
  */
 export function TextBendHandle({ layerId, runEdit }: {
   layerId: string;
@@ -132,7 +132,7 @@ export function TextBendHandle({ layerId, runEdit }: {
         </svg>
       ) : null}
       <button
-        aria-label={path ? 'Start on path' : 'Bend'}
+        aria-label={path ? 'Place on path' : 'Bend'}
         aria-orientation={path ? 'horizontal' : 'vertical'}
         aria-valuemax={100}
         aria-valuemin={path ? 0 : -100}

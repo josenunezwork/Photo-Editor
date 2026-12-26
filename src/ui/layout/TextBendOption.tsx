@@ -1,8 +1,9 @@
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown } from 'lucide-react';
 import { Suspense, useState } from 'react';
-import { isTextBendActive, type TextBend, type TextBendStyle } from '@/model/Layer';
+import { isTextBendActive, type TextBendStyle, type TextContent } from '@/model/Layer';
 import { retryableSurface } from './LazySurfaceBoundary';
+import type { TextBendChange } from './TextBendMenu';
 import { GHOST_OPTION_BUTTON_CLASS } from './toolOptionsBarCopy';
 
 // Loaded when first needed: the options row is start-up code and most texts stay straight.
@@ -12,15 +13,16 @@ export const TextBendHandle = retryableSurface(async () => ({ default: (await im
 
 /**
  * The Text tool's Bend button for the selected text layer or open text draft; its menu holds the ways and slider, or
- * Start and Flip when the words follow a Pen path. Keyed by layer so a way picked while straight stays remembered.
+ * the place and Flip Side when the words follow a Pen path. Keyed by layer so a way picked while straight stays remembered.
  */
-export function TextBendOption({ bend, onChange, onCommit, onReturnFocus }: {
-  bend: TextBend | undefined;
-  onChange: (next: TextBend | undefined) => void;
+export function TextBendOption({ onChange, onCommit, onReturnFocus, text }: {
+  onChange: (next: TextBendChange) => void;
   onCommit: () => void;
   /** Returns keyboard focus to an open inline text draft when the popover closes, so typing and Cmd+Enter keep working. */
   onReturnFocus?: () => void;
+  text: TextContent;
 }) {
+  const { bend } = text;
   const [straightWay, setStraightWay] = useState<TextBendStyle>(bend && bend.style !== 'path' ? bend.style : 'arc');
   const bent = isTextBendActive(bend);
   const label = !bent ? 'Bend' : bend.style === 'path' ? 'On path' : `Bend ${Math.round(bend.amount).toString()}`;
@@ -51,7 +53,7 @@ export function TextBendOption({ bend, onChange, onCommit, onReturnFocus }: {
           tabIndex={-1}
         >
           <Suspense fallback={<div className="h-[92px] w-[248px]" />}>
-            <TextBendMenu bend={bend} onChange={onChange} onCommit={onCommit} onStraightWay={setStraightWay} straightWay={straightWay} />
+            <TextBendMenu onChange={onChange} onCommit={onCommit} onStraightWay={setStraightWay} straightWay={straightWay} text={text} />
           </Suspense>
         </Popover.Content>
       </Popover.Portal>
