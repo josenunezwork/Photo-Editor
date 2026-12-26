@@ -6,6 +6,7 @@ import { createGroupLayer, createRasterLayer, createTextContent } from '@/model/
 import { useEditorStore, type LayerResourceBridge } from './editorStore';
 import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
+import { snapshotTiles } from '@/test/snapshotTiles';
 import {
   detectUniformTextCornerScale,
   MAX_TEXT_FONT_SIZE,
@@ -54,7 +55,8 @@ function withCanvasDocumentStub(run: () => void): void {
 
 function installTextDocument(content = 'Old') {
   const layer = createRasterLayer({ id: 'text-layer', name: 'Title', width: 80, height: 40 });
-  layer.text = { ...createTextContent(80, 40), content };
+  // A box of its own height keeps the layer's size, and a canvas without tile access can give it no other.
+  layer.text = { ...createTextContent(80, 40), content, boxWidth: 40, boxHeight: 20 };
   const document = createDocument({ name: 'Text', width: 80, height: 40, layers: [layer], activeLayerId: layer.id });
   useEditorStore.getState().setDocument(document);
   return { document, layer };
@@ -480,38 +482,22 @@ describe('editorStore.textLifecycle.behavior', () => {
         data: pixels ? pixels.slice() : new Uint8Array(width * height * 4),
       },
     });
-    const capture = (id: string): LayerResourceSnapshot | null => {
-      const current = resources.get(id);
-      if (!current) return null;
-      return {
-        ...current,
-        source: {
-          ...current.source,
-          data: current.source.data.slice(),
-        } as LayerResourceSnapshot['source'],
-      };
+    const copy = (from: string, to: string) => {
+      const current = resources.get(from);
+      if (!current) return false;
+      resources.set(to, { ...current, id: to });
+      return true;
     };
     const bridge: LayerResourceBridge = {
+      ...snapshotTiles(resources, snapshot),
       maxTextureSize: 4096,
-      captureLayerResourceSnapshot: capture,
-      restoreLayerResourceSnapshotChecked: (value) => { resources.set(value.id, value); },
       installLayerPixelsChecked: (target, width, height, pixels) => {
         if (resources.has(target.id)) return false;
         resources.set(target.id, snapshot(target.id, width, height, pixels));
         return true;
       },
-      copyLayerChecked: (from, to) => {
-        const current = capture(from);
-        if (!current) return false;
-        resources.set(to, { ...current, id: to });
-        return true;
-      },
-      restoreLayerChecked: (from, to) => {
-        const current = capture(from);
-        if (!current) return false;
-        resources.set(to, { ...current, id: to });
-        return true;
-      },
+      copyLayerChecked: copy,
+      restoreLayerChecked: copy,
       replaceLayerPixelsChecked: (target, width, height, pixels) => {
         resources.set(target.id, snapshot(target.id, width, height, pixels));
         return true;
@@ -526,7 +512,6 @@ describe('editorStore.textLifecycle.behavior', () => {
       clearLayer: () => {},
       copyLayer: () => {},
       copyMask: () => {},
-      createLayer: (layer) => { resources.set(layer.id, snapshot(layer.id, layer.sourceSize.w, layer.sourceSize.h)); },
       createMask: () => {},
       deleteMask: () => {},
       disposeBackup: (id) => { resources.delete(id); },
@@ -536,7 +521,6 @@ describe('editorStore.textLifecycle.behavior', () => {
       getPerfStats: () => null,
       invalidateEffectCache: () => {},
       invalidateEffectCaches: () => {},
-      replaceLayer: () => {},
       replaceMask: () => {},
       resampleDrawable: () => {},
       restoreLayer: () => {},

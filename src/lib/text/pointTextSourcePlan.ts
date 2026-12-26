@@ -16,7 +16,7 @@ export interface PointTextInkBounds {
 export type PointTextSourcePlan =
   | Readonly<{ kind: 'legacy-source'; layer: Layer }>
   | Readonly<{ kind: 'fit'; layer: Layer }>
-  | Readonly<{ kind: 'grow'; layer: Layer }>
+  | Readonly<{ kind: 'resize'; layer: Layer }>
   | Readonly<{ kind: 'refused'; reason: 'invalid-ink' | 'invalid-size' }>;
 
 /**
@@ -45,12 +45,16 @@ export function pointTextPlacementEligibleV1(layer: Layer, hasClippedDependents:
     && pointTextGrowthEligibleV1(layer, hasClippedDependents);
 }
 
-/** The supplied bounds must include the renderer's antialiasing fringe, and the text's box. */
+/**
+ * The layer as large as its words need, also once they are smaller again. The supplied bounds must include the renderer's
+ * antialiasing fringe, and the text's box. `keepsCorner` is for a typed X or Y, which counts from the layer's corner.
+ */
 export function planPointTextSourceV1(
   layer: Layer,
   text: TextContent,
   ink: PointTextInkBounds | null,
   hasClippedDependents: boolean,
+  keepsCorner = false,
 ): PointTextSourcePlan {
   const size = layerSourceSize(layer);
   if (!pointTextGrowthEligibleV1(layer, hasClippedDependents)) return { kind: 'legacy-source', layer: { ...layer, text } };
@@ -60,12 +64,16 @@ export function planPointTextSourceV1(
   if (!Number.isSafeInteger(size.w) || !Number.isSafeInteger(size.h) || size.w < 1 || size.h < 1) {
     return { kind: 'refused', reason: 'invalid-size' };
   }
+  // A box drawn by hand keeps the layer it has, to grow in.
+  const onlyGrows = text.boxHeight !== undefined;
+  const corner = onlyGrows || keepsCorner ? 0 : Infinity;
+  const least = onlyGrows ? size : { w: 0, h: 0 };
   // The text anchor is independently editable and must remain inside the
   // source, including when whitespace or bearings put it beyond painted ink.
-  const left = Math.min(0, Math.floor(ink.left), Math.floor(text.x));
-  const top = Math.min(0, Math.floor(ink.top), Math.floor(text.y));
-  const right = Math.max(size.w, Math.ceil(ink.right), Math.ceil(text.x) + 1);
-  const bottom = Math.max(size.h, Math.ceil(ink.bottom), Math.ceil(text.y) + 1);
+  const left = Math.min(corner, Math.floor(ink.left), Math.floor(text.x));
+  const top = Math.min(corner, Math.floor(ink.top), Math.floor(text.y));
+  const right = Math.max(least.w, Math.ceil(ink.right), Math.ceil(text.x) + 1);
+  const bottom = Math.max(least.h, Math.ceil(ink.bottom), Math.ceil(text.y) + 1);
   if (left === 0 && top === 0 && right === size.w && bottom === size.h) {
     return { kind: 'fit', layer: { ...layer, text } };
   }
@@ -81,7 +89,7 @@ export function planPointTextSourceV1(
   let offset = { x: layer.offset.x + leftDisplay, y: layer.offset.y + topDisplay };
   if (layer.rotation !== 0) {
     // The renderer rotates around the display center. Rotate the center's
-    // displacement so the old source and the new ink keep their draft positions.
+    // displacement so the words keep their place whether the layer grows or shrinks.
     const halfGrowth = { x: (displaySize.w - layer.size.w) / 2, y: (displaySize.h - layer.size.h) / 2 };
     const centerShift = rotatePointAround({ x: leftDisplay + halfGrowth.x, y: topDisplay + halfGrowth.y }, { x: 0, y: 0 }, layer.rotation);
     offset = { x: layer.offset.x + (centerShift.x - halfGrowth.x), y: layer.offset.y + (centerShift.y - halfGrowth.y) };
@@ -89,15 +97,15 @@ export function planPointTextSourceV1(
   if (![displaySize.w, displaySize.h, offset.x, offset.y].every(Number.isFinite)) {
     return { kind: 'refused', reason: 'invalid-size' };
   }
-  const grown: Layer = {
+  const resized: Layer = {
     ...layer,
     offset,
     size: displaySize,
     sourceSize: { w: width, h: height },
     text: { ...text, x: text.x - left, y: text.y - top },
   };
-  // The words stay where they were while their pixel box grows, so an adjustment's area does too.
-  return { kind: 'grow', layer: { ...grown, effects: rebaseAdjustmentAreas(layer.effects, layerUnitMap(layer, 0, 0), layerUnitMap(grown, 0, 0)) } };
+  // The words stay where they were while their pixel box changes, so an adjustment's area does too.
+  return { kind: 'resize', layer: { ...resized, effects: rebaseAdjustmentAreas(layer.effects, layerUnitMap(layer, 0, 0), layerUnitMap(resized, 0, 0)) } };
 }
 
 /** Measures the same glyph and decoration commands as the source renderer; a box that hides what is outside it does so here. */
@@ -122,7 +130,7 @@ export function planNewPointTextLayerV1(layer: Layer): Layer {
     offset: { x: layer.offset.x + layer.text.x, y: layer.offset.y + layer.text.y },
     text: { ...layer.text, x: 0, y: 0 } };
   const plan = planPointTextLayerV1(seed, seed.text, [seed]);
-  return plan.kind === 'grow' || plan.kind === 'fit' ? plan.layer : layer;
+  return plan.kind === 'resize' || plan.kind === 'fit' ? plan.layer : layer;
 }
 
 export function pointTextHasClippedDependentsV1(layer: Layer, layers: readonly Layer[]): boolean {
@@ -130,10 +138,10 @@ export function pointTextHasClippedDependentsV1(layer: Layer, layers: readonly L
 }
 
 /** The candidate is measured only after the source is known to be eligible. */
-export function planPointTextLayerV1(layer: Layer, text: TextContent, layers: readonly Layer[]): PointTextSourcePlan {
+export function planPointTextLayerV1(layer: Layer, text: TextContent, layers: readonly Layer[], keepsCorner = false): PointTextSourcePlan {
   const hasClippedDependents = pointTextHasClippedDependentsV1(layer, layers);
   if (!pointTextGrowthEligibleV1(layer, hasClippedDependents)) return { kind: 'legacy-source', layer: { ...layer, text } };
-  return planPointTextSourceV1(layer, text, measureTextPixelsV1(text), hasClippedDependents);
+  return planPointTextSourceV1(layer, text, measureTextPixelsV1(text), hasClippedDependents, keepsCorner);
 }
 
 export type PointTextPlacementOperation = 'center-horizontal' | 'center-vertical' | 'center-both' | 'fit-width' | 'fit-bounds';

@@ -31,6 +31,23 @@ export interface PromptRefinedMask {
   readonly refineMs: number;
 }
 
+/** One of the things the photo shows, found without anybody pointing (photoThingsLook.ts). Places are shares of the photo, 0 to 1. */
+export interface PromptThing {
+  /** Deep inside the thing. */
+  readonly x: number;
+  readonly y: number;
+  readonly box: { readonly left: number; readonly top: number; readonly width: number; readonly height: number };
+  /** A person or a pet, as far as the bundled people model can tell. */
+  readonly person: boolean;
+  /** 0 or 255 per pixel, at the encoded photo's size. */
+  readonly alpha: Uint8Array;
+  /** The thing cut out on nothing, square, straight alpha. */
+  readonly picture: { readonly size: number; readonly rgba: Uint8ClampedArray };
+}
+
+/** The photo's things, the likeliest first, and the encoded photo's size. */
+export interface PromptThings { readonly width: number; readonly height: number; readonly things: readonly PromptThing[] }
+
 /**
  * Why the on-device selector gave no answer. None is an error the caller shows; each means "use the classical pick".
  * - `cpu-only`: no WebGPU, or the model would not run fully on it (the CPU path takes ~15 s per photo, measured).
@@ -59,6 +76,8 @@ export type PromptSegmentationRequest =
   | { readonly kind: 'decode'; readonly id: number; readonly sampleKey: string; readonly points: readonly PromptPoint[]; readonly mode: PromptMode; readonly output: { readonly width: number; readonly height: number }; readonly source?: boolean }
   /** Reads the outline of `mask` (0/255, the whole encoded photo at its own size) again up close; `points` are in its pixels. */
   | { readonly kind: 'refine'; readonly id: number; readonly sampleKey: string; readonly mask: { readonly width: number; readonly height: number; readonly alpha: Uint8Array }; readonly points: readonly PromptPoint[]; readonly source?: boolean }
+  /** Looks for the things the encoded photo shows, `words` being where words stand on it. A cancelled look goes on where it stopped when asked again. */
+  | { readonly kind: 'things'; readonly id: number; readonly wasmUrl: string; readonly sampleKey: string; readonly words: readonly PromptThing['box'][] }
   /** The answer to a `source-request` of decode or refine `id`: the photo at most `maxEdge` on its long edge, or null. */
   | { readonly kind: 'source'; readonly id: number; readonly frame: PromptFrame | null }
   /** Aborts request `id` only; the worker, its compiled models and the resident photo stay. */
@@ -75,4 +94,5 @@ export type PromptSegmentationReply =
   | { readonly id: number; readonly kind: 'encoded'; readonly sampleKey: string; readonly encodeMs: number; readonly reused: boolean }
   | { readonly id: number; readonly kind: 'mask'; readonly mask: PromptMask }
   | { readonly id: number; readonly kind: 'refined'; readonly mask: PromptRefinedMask }
+  | { readonly id: number; readonly kind: 'things'; readonly found: PromptThings }
   | { readonly id: number; readonly kind: 'unavailable'; readonly reason: PromptUnavailableReason; readonly detail?: string };

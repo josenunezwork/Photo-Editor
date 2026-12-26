@@ -48,7 +48,7 @@ function mountAutosave() {
     resourceCheckpointSignature, writeRecoveryCheckpointTabs, CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES: 1,
     loadPaging: () => Promise.resolve({ acquireDocumentResourceVisit: () => Promise.resolve(() => {}), hydrateDocumentResources: () => Promise.resolve(), pageOtherDocuments: () => Promise.resolve() }),
     syncLiveDocumentTab: syncTab, hasActiveMaskPropertiesDraft: () => false, hasPendingRasterCommit: () => false,
-    sourceDocumentEditIsActive: () => gpu.strokeActive, isAskUserTyping: () => false, yieldToAskInput: () => Promise.resolve(),
+    sourceDocumentEditIsActive: () => gpu.strokeActive, isAskUserTyping: () => false, yieldToAskInput: () => Promise.resolve(), graphicsCaughtUp: () => Promise.resolve(),
     forgetContextReopenSources: () => {}, pruneContextReopenSources: () => {}, pruneSavedRevertFiles: () => {}, reportLostMasks: () => {}, showToast: () => {}, refreshPagedTabBytes: () => {},
     deferredRecoveryCleanupRef: { current: { drainTabs: () => {} } }, runDeferredRecoveryCleanup: () => {},
     checkpointPixels: () => ({

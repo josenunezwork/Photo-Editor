@@ -17,7 +17,7 @@ import {
   finishLocalMethodReview, isLocalMethodRasterCheck, LOCAL_METHOD_DEFERRED_CHECK, LOCAL_METHOD_REVIEW_EDGE,
   localMethodPlanPayload, localMethodReviewSize, type LocalMethodResult, type LocalMethodReviewDraft,
 } from '@/lib/automation/generalImage/methodLocalRunner';
-import { STUDIO_GLASS_SUBJECT_ROUTE } from '@/lib/automation/generalImage/methodLocalSubject';
+import { LOCAL_OBJECT_ROUTE, STUDIO_GLASS_SUBJECT_ROUTE } from '@/lib/automation/generalImage/methodLocalSubject';
 import { projectMethodTargetHead, readProjectMethodPlan, methodJobJson, sameProjectMethodSourceHead } from './projectMethodPlan';
 import type { AutomationJobPlan } from './types';
 import type { MaterializedProjectMethodCandidate, ProjectMethodCandidateRecord } from './projectMethodTypes';
@@ -198,7 +198,7 @@ export async function createMethodCandidateRecord(
   const captured = transferOwnership ? result : structuredClone(result);
   const candidate = captured.candidate;
   const nativePixels = candidate.deferredRaster ? null
-    : prepareProjectMethodNativePixels(candidate, captured.receipt.subject?.route === STUDIO_GLASS_SUBJECT_ROUTE);
+    : prepareProjectMethodNativePixels(candidate, captured.receipt.subject?.route === STUDIO_GLASS_SUBJECT_ROUTE, captured.receipt.subject?.route === LOCAL_OBJECT_ROUTE);
   const head = sourceHead ? { ...sourceHead } : undefined;
   // Each plane is hashed once for the payload digest. A check never reuses these: the planes are mutable, so it re-reads them.
   const digests: MethodCandidateVerifiedDigests = {
