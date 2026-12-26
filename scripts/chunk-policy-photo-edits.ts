@@ -31,6 +31,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // What a stroke of the hand touches, looked for by the object finder. Only a stroke that names a thing loads it.
   'menu-rare-hand-thing': ['src/ui/canvas/hand/handThings.ts'],
+  // The cast shadow lifted beside a healed thing: loaded on demand by hand.worker only when a stroke heals an area.
+  'menu-rare-hand-shadow': ['src/lib/hand/thingShadow.ts'],
   // What a large fill asks the small model on this device, and its question about the download.
   'menu-rare-fill-idea': ['src/ui/canvas/pixelOps/fillIdea.ts'],
   // The filters of the Filter menu that rewrite a layer's pixels: their window with its live preview, and the run on the

@@ -5,6 +5,7 @@ import type { CreativePartnerProviderV1 } from '@/lib/automation/agent/creativeP
 import { isAskKeepConfirmation } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import type { HandRect } from '@/lib/hand/shape';
+import { fillModelYes } from '@/lib/segmentation/fillModelChoice';
 import { takeBackCanvasDraft, type CanvasDraftRestore } from '@/lib/shell/canvasDraftUndo';
 import type { Command } from '@/state/history';
 import type { AskHandParked, AskHandSession, AskHandStrokes } from '@/ui/canvas/agent/askHandSession';
@@ -16,6 +17,11 @@ import type { AskMessage } from './askPresentationTypes';
 export interface AskHandRow { readonly say: string; readonly strokes: readonly number[]; readonly whole: boolean; readonly amount: number; readonly on: boolean; readonly places: readonly HandRect[] }
 
 interface AskHandTurnWords { readonly id: string; readonly words: string }
+
+/** State of the one-time fill-model download offer under Ask's strokes, or null when not needed or dismissed. */
+export type AskHandFillModel =
+  | { readonly stage: 'ask' | 'failed' | 'offline' }
+  | { readonly stage: 'downloading'; readonly progress: { readonly loaded: number; readonly total: number } | null };
 
 export interface AskHandView {
   /** The turn of the thread that the hand answers; null while it has nothing to say. */
@@ -35,6 +41,8 @@ export interface AskHandView {
   readonly again: boolean;
   /** Light was evened out, which can leave a trace. */
   readonly evened: boolean;
+  /** A large heal ran without the on-device fill model; shows the app's own download question. */
+  readonly fillModel: AskHandFillModel | null;
   /** The photo is shown without them for a moment. */
   readonly before: boolean;
   /** The line whose place is lit on the photo. */
@@ -68,7 +76,7 @@ export interface AskHandHost {
 /** What the hand remembers of a photo while another one is in front: in memory only, with that photo's thread. */
 export interface AskHandMemory { readonly view: AskHandView; readonly turns: readonly AskHandTurnWords[]; readonly changed: AskHandTurnWords | null; readonly wish: string; readonly parked: AskHandParked | null }
 
-const NOTHING: AskHandView = { turn: null, show: 'ended', asks: '', stage: null, rows: null, mark: null, earlier: false, again: false, evened: false, before: false, lit: null, provider: null, note: null, kept: null };
+const NOTHING: AskHandView = { turn: null, show: 'ended', asks: '', stage: null, rows: null, mark: null, earlier: false, again: false, evened: false, fillModel: null, before: false, lit: null, provider: null, note: null, kept: null };
 const TAKES_BACK = /^(?:(?:discard|scrap|forget|cancel|ditch|remove)(?: (?:it|that|this|them|all|everything|(?:the|these|those) strokes?))?|never ?mind)$/u;
 /** Words that only ask for less or more of what is there move the sliders; nothing needs to be sent for them. */
 const LESS_OR_MORE: Readonly<Partial<Record<string, number>>> = { less: 0.7, 'much-less': 0.45, half: 0.5, more: 1.4, 'much-more': 2, double: 2 };
@@ -90,7 +98,7 @@ const sharesOf = (rows: readonly AskHandRow[]): readonly number[] => {
  * no pixels and sends nothing itself: the session behind it loads with the first card.
  */
 export function createAskHand(hostNow: () => AskHandHost) {
-  let view = NOTHING, session: AskHandSession | null = null, parked: AskHandParked | null = null, keeping = false;
+  let view = NOTHING, session: AskHandSession | null = null, parked: AskHandParked | null = null, keeping = false, fillModelReady = false;
   /** The active async Send load press; cleared by stop, newTurn, discard, leave, lost, enter and undo. */
   let loading: object | null = null, entering = 0;
   /** The turns whose strokes are on the photo, or were until Discard; the one among them that made the last change; and what all of them asked for. */
@@ -124,10 +132,11 @@ export function createAskHand(hostNow: () => AskHandHost) {
     patch([turn], { reply: line, replyDrafted: false, unkept: false });
   };
 
-  const strokesArrived = ({ rows, shares, places, mark, earlier, origin, wish: asked, evened }: AskHandStrokes): void => {
+  const strokesArrived = ({ rows, shares, places, mark, earlier, origin, wish: asked, evened, fillModelMissing }: AskHandStrokes): void => {
     const { turn, show } = view;
     if (!turn) return;
     wish = asked;
+    const fillModel: AskHandFillModel | null = fillModelMissing && !fillModelReady ? { stage: 'ask' } : null;
     const shown = rows.map(({ say, strokes, whole }): AskHandRow => {
       const share = Math.max(...strokes.map((n) => shares[n] ?? 1));
       return { say, strokes, whole, amount: share > 0 ? Math.round(share * 100) : 100, on: share > 0, places: strokes.flatMap((n) => places[n] ?? []) };
@@ -140,16 +149,16 @@ export function createAskHand(hostNow: () => AskHandHost) {
         turns = turns.filter((one) => one !== took);
         patch([took], { reply: COPY.takenBack, replyDrafted: false, unkept: false });
       }
-      set({ show: 'strokes', stage: null, rows: shown, mark, earlier, again: false, evened, note: took ? { line: COPY.takenBack, retry: false } : null, lit: null, before: false });
+      set({ show: 'strokes', stage: null, rows: shown, mark, earlier, again: false, evened, fillModel, note: took ? { line: COPY.takenBack, retry: false } : null, lit: null, before: false });
       return;
     }
     if (origin === 'redo') {
-      set({ show: 'strokes', stage: null, rows: shown, mark, earlier, again: false, evened, note: null, lit: null, before: false });
+      set({ show: 'strokes', stage: null, rows: shown, mark, earlier, again: false, evened, fillModel, note: null, lit: null, before: false });
       if (show === 'away') { patch([...turns, turn], { discarded: false }); patch(turns, { unkept: true }); }
       return;
     }
     if (view.again) changed = null; else if (view.rows && !turns.includes(turn)) changed = turn;
-    set({ show: 'strokes', rows: shown, mark, earlier, again: false, evened, note: null, lit: null, before: false });
+    set({ show: 'strokes', rows: shown, mark, earlier, again: false, evened, fillModel, note: null, lit: null, before: false });
     turns = turns.includes(turn) ? turns : [...turns, turn];
     patch([turn], { reply: `${askHandName(shown)}.`, replyDrafted: true, unkept: true });
   };
@@ -172,7 +181,7 @@ export function createAskHand(hostNow: () => AskHandHost) {
     changed = null;
     if (!view.turn || view.show === 'kept') return;
     if (view.show === 'away') set({ show: 'ended', note: null });
-    if (wasThere) { patch(gone, { unkept: false }); set({ rows: null, mark: null, earlier: false }); }
+    if (wasThere) { patch(gone, { unkept: false }); set({ rows: null, mark: null, earlier: false, fillModel: null }); }
     if (wasThere || view.show === 'working') end(wasThere ? waiting ? 'off' : 'lost' : 'stale-request');
     // A card that waits for Send shows the photo as it is now; the press reads it anew.
     if (!wasThere || !waiting) return;
@@ -212,12 +221,13 @@ export function createAskHand(hostNow: () => AskHandHost) {
     forget();
     session?.forgetUndone();
     session?.stop();
+    session?.cancelFillModel();
     host.say(null);
     host.clearBox();
     return { id: host.record(words), words };
   };
   const ask = (words: string, provider: CreativePartnerProviderV1): void => {
-    set({ turn: newTurn(words), show: 'card', asks: words, stage: null, again: false, note: null, before: false, lit: null, provider, kept: null });
+    set({ turn: newTurn(words), show: 'card', asks: words, stage: null, again: false, fillModel: null, note: null, before: false, lit: null, provider, kept: null });
     // The card is read for a moment: what the press needs loads meanwhile.
     void load().catch(() => undefined);
   };
@@ -329,11 +339,33 @@ export function createAskHand(hostNow: () => AskHandHost) {
       if (view.rows) show(view.rows.map((one, i) => (i === row ? { ...one, amount: Math.min(100, Math.max(0, Math.round(amount))) } : one)));
     },
     setOn(row: number, on: boolean): void { if (view.rows) show(view.rows.map((one, i) => (i === row ? { ...one, on } : one))); },
+    /** Downloads the one-time fill model after the person's click and replays the current strokes locally. */
+    async downloadFillModel(): Promise<void> {
+      const from = session;
+      if (!view.rows || !from || !view.fillModel || view.fillModel.stage === 'downloading') return;
+      fillModelYes.remember();
+      set({ fillModel: { stage: 'downloading', progress: null } });
+      const outcome = await from.downloadFillModel((progress) => {
+        if (session === from && now().fillModel?.stage === 'downloading') set({ fillModel: { stage: 'downloading', progress } });
+      }).catch(() => 'failed' as const);
+      if (session !== from || now().fillModel?.stage !== 'downloading') return;
+      if (outcome === 'done') { fillModelReady = true; set({ fillModel: null }); }
+      else if (outcome === 'offline') set({ fillModel: { stage: 'offline' } });
+      else if (outcome === 'failed') set({ fillModel: { stage: 'failed' } });
+      else set({ fillModel: null });
+    },
+    /** Not Now or Cancel on the fill-model download question: withdraws yes, stops any download, leaves strokes as they are. */
+    dismissFillModel(): void {
+      fillModelYes.withdraw();
+      session?.cancelFillModel();
+      if (view.fillModel) set({ fillModel: null });
+    },
     /** The same wish once more, from these strokes: a card again, because it is another press. */
     again(): void {
       if (!view.rows || !view.turn || view.show !== 'strokes') return;
       session?.stop();
-      set({ show: 'card', asks: wish, stage: null, again: true, note: null, lit: null });
+      session?.cancelFillModel();
+      set({ show: 'card', asks: wish, stage: null, again: true, fillModel: null, note: null, lit: null });
     },
     /** The press that brought nothing, once more: its card again. */
     retry(): void { if (view.note?.retry) set({ show: 'card', note: null, lit: null }); },
@@ -378,7 +410,7 @@ export function createAskHand(hostNow: () => AskHandHost) {
       hostNow().settle((messages) => messages.map((message) => (message.reply === all && of.some((turn) => turn.id === message.id) ? { ...message, reply: `${name}.` } : message)));
       hostNow().onKept(command);
       turns = [];
-      set({ show: 'kept', stage: null, rows: null, mark: null, earlier: false, again: false, before: false, lit: null, note: null, kept: { command, name } });
+      set({ show: 'kept', stage: null, rows: null, mark: null, earlier: false, again: false, fillModel: null, before: false, lit: null, note: null, kept: { command, name } });
     },
     discard(): void { discardNow(false); },
     /** Discard was a slip: the same strokes again, for as long as nothing else was asked for. */
@@ -397,8 +429,10 @@ export function createAskHand(hostNow: () => AskHandHost) {
     leave(): AskHandMemory | null {
       loading = null;
       entering += 1;
+      session?.cancelFillModel();
       session?.park();
-      const memory = view.turn && { view: { ...view, before: false, lit: null }, turns, changed, wish, parked };
+      const fillModel = view.fillModel?.stage === 'downloading' ? { stage: 'ask' as const } : view.fillModel;
+      const memory = view.turn && { view: { ...view, fillModel, before: false, lit: null }, turns, changed, wish, parked };
       forget();
       session = null; parked = null; turns = []; changed = null; view = NOTHING;
       return memory;

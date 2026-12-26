@@ -126,7 +126,8 @@ it. What comes back is a draft like any other, and only **Keep** changes the pho
 
 With your key there, Ask also works by hand. Say "take the cable away", "lighten the shadow under the chair" or "write
 mine next to it". A card asks before your photo and close-ups of it go out. Then strokes appear on the photo as a draft,
-and each has a switch and a slider. Add "by hand" to any wish to have it done this way.
+and each has a switch and a slider. Add "by hand" to any wish to have it done this way. Larger removals fill cleaner
+with a one-time 16 MB on-device download when you agree.
 
 ## If something is wrong
 

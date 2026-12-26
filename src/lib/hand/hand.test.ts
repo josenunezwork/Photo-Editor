@@ -3,14 +3,15 @@ import { coverOfCable } from './cableCover';
 import { readHandPlan } from './contract';
 import { feelFor } from './feel';
 import { lookAt } from './look';
-import { applyLight, matchLight } from './matchLight';
-import { playHand, type HandPorts } from './play';
+import { applyLight, boxBlur, grow, lightFromRim, logGrid, matchLight } from './matchLight';
+import { playHand, type HandFillOptions, type HandPorts } from './play';
 import { planPlaces } from './readPlaces';
 import { shadowRim } from './shadowRim';
 import { coverAlong, coverInside, rectAround, thinEnds } from './shape';
 import { snapToLine } from './snapLine';
 import { bandOf, snapToEdge, snapToSpot, type HandPhoto } from './snapPath';
 import { piecesOf } from './strokePieces';
+import { liftThingShadow } from './thingShadow';
 
 const W = 320, H = 200;
 /** A gray slope with some grain; `paint` puts something on it. */
@@ -373,5 +374,50 @@ describe('what a program may ask', () => {
     expect(cov.data[(42 - cov.rect.y) * cov.rect.w + (25 - cov.rect.x)]).toBeGreaterThan(0.8);
     const { works } = await playHand({ width: S, height: S, data }, plan([{ tool: 'clone', size: 10, from: [-15, -15], path: [[20, 20]] }], { width: S, height: S }), ports);
     expect(works[0]!.patch).toBeNull();
+  });
+
+  it('asks the fill model only for wide heals, never for cables or snapped spots, and lifts an attached cast shadow without touching a neighbour', async () => {
+    const seen: (HandFillOptions | undefined)[] = [];
+    const spyPorts: HandPorts = {
+      fill: (pixels, state, width, height, signal, options) => { seen.push(options); return ports.fill(pixels, state, width, height, signal, options); },
+    };
+    const cable = picture((x, y) => (Math.abs(y - wave(x)) <= 2.2 ? [24, 24, 28] : null));
+    await playHand(cable, plan([{ tool: 'heal', path: [[20, wave(20)], [160, wave(160)], [300, wave(300)]] }], cable), spyPorts);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((opt) => !opt?.wide)).toBe(true);
+
+    seen.length = 0;
+    const speck = picture((x, y) => (Math.hypot(x - 160, y - 100) <= 5 ? [20, 20, 20] : null));
+    await playHand(speck, plan([{ tool: 'heal', path: [[160, 100]] }], speck), spyPorts);
+    expect(seen).toEqual([undefined]);
+
+    seen.length = 0;
+    const area = picture((x, y) => (Math.hypot(x - 160, y - 100) <= 45 ? [190, 40, 40] : null));
+    await playHand(area, plan([{ tool: 'heal', area: true, corners: true, path: [[110, 50], [210, 50], [210, 150], [110, 150]] }], area), spyPorts);
+    expect(seen).toEqual([{ wide: true }]);
+
+    // Attached soft cast shadow to the right of the object lifts cleanly; a hard-edged dark blue neighbour on the left stays untouched.
+    const sw = 260, sh = 180, pixels = new Uint8ClampedArray(sw * sh * 4), state = new Uint8Array(sw * sh);
+    for (let y = 0; y < sh; y += 1) for (let x = 0; x < sw; x += 1) {
+      const p = y * sw + x;
+      let r = 190, g = 186, b = 180;
+      // Soft cast shadow fading smoothly outward from the object (x=90..150, y=60..120) toward x=150..210.
+      if (x >= 145 && x <= 215 && y >= 58 && y <= 122) {
+        const dx = Math.max(0, (x - 150) / 55), dy = Math.max(0, (Math.abs(y - 90) - 22) / 14);
+        const shade = Math.max(0, 1 - Math.hypot(dx, dy));
+        const factor = 1 - 0.55 * shade * shade * (3 - 2 * shade);
+        r = Math.round(r * factor); g = Math.round(g * factor); b = Math.round(b * factor);
+      }
+      // Hard-edged dark blue neighbour object to the left (must stay untouched!).
+      if (x >= 25 && x < 75 && y >= 65 && y < 115) { r = 20; g = 30; b = 110; }
+      if (x >= 90 && x < 150 && y >= 60 && y < 120) { r = 180; g = 50; b = 40; state[p] = 1; }
+      pixels.set([r, g, b, 255], p * 4);
+    }
+    const shadowAt = (90 * sw + 168) * 4, neighbourAt = (90 * sw + 50) * 4;
+    const beforeShadow = pixels[shadowAt]!, beforeNeighbour = [pixels[neighbourAt], pixels[neighbourAt + 1], pixels[neighbourAt + 2]];
+    const lifted = liftThingShadow(pixels, state, sw, sh, 1, { applyLight, boxBlur, grow, lightFromRim, logGrid, shadowRim, rectAround });
+    expect(lifted).toBe(true);
+    expect(pixels[shadowAt]!).toBeGreaterThan(beforeShadow + 20);
+    expect([pixels[neighbourAt], pixels[neighbourAt + 1], pixels[neighbourAt + 2]]).toEqual(beforeNeighbour);
   });
 });

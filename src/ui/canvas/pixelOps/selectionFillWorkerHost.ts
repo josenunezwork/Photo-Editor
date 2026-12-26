@@ -3,7 +3,7 @@ import type { PreparedSelectionFill } from './selectionFill';
 import type { SelectionFillIdea, SelectionFillWorkerRequest, SelectionFillWorkerResponse } from './selectionFillWorkerProtocol';
 
 export type SelectionFillOutcome =
-  | { readonly kind: 'ok'; readonly pixels: Uint8ClampedArray }
+  | { readonly kind: 'ok'; readonly pixels: Uint8ClampedArray; readonly modelMissing?: boolean }
   | { readonly kind: 'cancelled' }
   | { readonly kind: 'failed'; readonly reason: string };
 
@@ -36,8 +36,9 @@ export function runSelectionFillWorker(
       worker.terminate();
       resolve(outcome);
     };
+    let modelMissing = false;
     const answer = async (view: Uint8Array<ArrayBuffer>): Promise<void> => {
-      const picture = idea ? await import('./fillIdea').then(({ fillIdea }) => fillIdea(view, idea, signal)).catch(() => null) : null;
+      const picture = idea ? await import('./fillIdea').then(({ fillIdea }) => fillIdea(view, idea, signal, () => { modelMissing = true; })).catch(() => null) : null;
       worker.postMessage({ kind: 'idea', picture } satisfies SelectionFillIdea, picture ? [picture.buffer] : []);
     };
     const onAbort = (): void => settle({ kind: 'cancelled' });
@@ -49,7 +50,7 @@ export function runSelectionFillWorker(
       if (reply.kind === 'progress') onProgress?.(reply.fraction);
       else if (reply.kind === 'view') void answer(reply.view);
       else if (reply.kind === 'no-surround') settle({ kind: 'failed', reason: 'This fill needs surrounding pixels to sample from.' });
-      else if (reply.kind === 'done' && reply.pixels.byteLength === width * height * 4) settle({ kind: 'ok', pixels: new Uint8ClampedArray(reply.pixels) });
+      else if (reply.kind === 'done' && reply.pixels.byteLength === width * height * 4) settle({ kind: 'ok', pixels: new Uint8ClampedArray(reply.pixels), ...(modelMissing ? { modelMissing: true } : {}) });
       else settle(failed);
     };
     const request: SelectionFillWorkerRequest = {

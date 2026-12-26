@@ -127,7 +127,7 @@ const WEAK = 0.35, CLEAR = 0.35;
  * `room`: how far beyond the grid a very soft rim may run out, so that it does not end in a straight line.
  * Null where nothing along the outline gets darker inwards by about the same step.
  */
-export function shadowRim(light: LightGrid, mask: Uint8Array, reach: number, room: Room, known?: Told): ShadowRim | null {
+export function shadowRim(light: LightGrid, mask: Uint8Array, reach: number, room: Room, known?: Told, ignore?: Uint8Array): ShadowRim | null {
   const { w, h, planes } = light, boundaries = outlinesOf(mask, w, h);
   const arcs: RimArc[] = [];
   for (const b of boundaries) for (const part of b.parts) if (part.kind === 'rim' && part.points.length >= 12) { part.rowIndex = arcs.length; arcs.push(part); }
@@ -145,7 +145,7 @@ export function shadowRim(light: LightGrid, mask: Uint8Array, reach: number, roo
     stations.forEach((s, i) => {
       for (const way of [-1, 1]) for (let d = way < 0 ? 0 : 1; d <= half; d++) {
         const o = half + way * d, x = s.x + s.nx * way * d, y = s.y + s.ny * way * d;
-        if (x < 0 || y < 0 || x >= w || y >= h) break;
+        if (x < 0 || y < 0 || x >= w || y >= h || ignore?.[(y | 0) * w + (x | 0)]) break;
         // On the other side of a narrow shadow, or of a gap, begins the other rim: only the near half of the way there counts.
         if (d > EDGE_OFF && (mask[(y | 0) * w + (x | 0)] === 1) !== (way > 0)) { for (let back = d - 1; back > d / 2; back--) use[i * k + half + way * back] = 0; break; }
         use[i * k + o] = 1;
@@ -224,7 +224,7 @@ export function shadowRim(light: LightGrid, mask: Uint8Array, reach: number, roo
       for (let i = 0; i < n; i++) {
         let from = half, to = half; while (from > 0 && use[i * k + from - 1]) from--; while (to < k - 1 && use[i * k + to + 1]) to++;
         const count = to - from + 1, s = stations[i]!;
-        if (count < 8) { cost.fill(0, i * states, (i + 1) * states); continue; }
+        if (count < 8 || (ignore && (from > half - 3 || to < half + 3))) { cost.fill(0, i * states, (i + 1) * states); continue; }
         for (let o = from; o <= to; o++) { const x = (s.x + s.nx * (o - half)) / w * 2 - 1, y = (s.y + s.ny * (o - half)) / h * 2 - 1; for (let c = 0; c < 3; c++) { const f = fit[c]!; bare[o * 3 + c] = data[(i * k + o) * 3 + c]! - (f[0]! * x + f[1]! * y + f[2]! * x * x + f[3]! * x * y + f[4]! * y * y); } }
         for (let off = 0; off < offs; off++) for (let q = 0; q < SOFT.length; q++) {
           const rim = half - reach + off; let left = 0;
