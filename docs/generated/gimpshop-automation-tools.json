@@ -2578,7 +2578,7 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 256
+            "maxLength": 200
           }
         },
         "required": [
@@ -8646,7 +8646,7 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 256
+            "maxLength": 200
           }
         },
         "required": [
@@ -9963,7 +9963,7 @@
       }
     }
   },
-  "generatedAt": "2026-12-26T06:13:19.001Z",
+  "generatedAt": "2026-12-26T10:00:44.245Z",
   "localAgentKit": {
     "command": "npm run automation:agent-kit -- --out-dir ./automation-agent-kit",
     "files": [
@@ -13663,7 +13663,7 @@
                     "name": {
                       "type": "string",
                       "minLength": 1,
-                      "maxLength": 256
+                      "maxLength": 200
                     }
                   },
                   "required": [
@@ -21585,7 +21585,7 @@
             "name": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 256
+              "maxLength": 200
             }
           },
           "required": [
@@ -27577,7 +27577,7 @@
             "name": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 256
+              "maxLength": 200
             }
           },
           "required": [
