@@ -82,6 +82,8 @@ More: [The same on other photos](adjustments.md#the-same-on-other-photos).
 
 **Image ▸ Repair & Detail ▸ Restore Old Photo…** finds dust, scratches, folds, stains and faded colors, and shows the photo before and after. Switch off what should stay, then **Keep**. Each repair is a layer of its own above your photo.
 
+**Image ▸ Repair & Detail ▸ Color an Old Photo…** removes yellowed paper tone and lets you click each part of a black-and-white photo, pick one of six fitting colors shown on that place, and keep each colored part as a layer of its own.
+
 What is left, or all of it by hand:
 
 1. **Edit ▸ Find Specks…** for dust, then `J` for scratches and folds: drag once along each.

@@ -1,6 +1,6 @@
 import { readDenseDataArray, readExactDataRecord } from '@/lib/automation/core/exactData';
 import type { OpenAiAutomationFunctionTool } from '@/lib/automation/provider/responsesProtocol';
-import { HAND_LIMITS, HAND_PENS, readHandPlan, type HandField, type HandPlan, type HandTool } from '@/lib/hand/contract';
+import { HAND_LIMITS, HAND_NATURALS, HAND_PENS, readHandPlan, type HandField, type HandPlan, type HandTool } from '@/lib/hand/contract';
 import type { HandLook } from '@/lib/hand/look';
 import type { HandRect } from '@/lib/hand/shape';
 import { HAND_SIGNS } from '@/lib/hand/signs';
@@ -52,7 +52,7 @@ const FIELDS: Readonly<Record<HandField, object | null>> = {
   // No longest length here nor for the strokes or the words to write: Google refuses a form that counts far, and `readHandAnswer` counts anyway.
   path: { type: 'array', items: { type: 'array', minItems: 2, maxItems: 3, items: { type: 'number' } } },
   seen: SEEN, thing: { type: 'array', items: numbers(2) }, not: { type: 'array', items: numbers(2) }, hair: { type: 'number' }, area: { type: 'boolean' }, hold: { type: 'string', enum: ['edge', 'line', 'none'] }, size: { type: 'number' }, soft: { type: 'number' },
-  amount: { type: 'number' }, color: { type: 'string' }, even: { type: 'boolean' }, from: numbers(2), taper: numbers(2), corners: { type: 'boolean' },
+  amount: { type: 'number' }, color: { type: 'string' }, natural: { type: 'string', enum: HAND_NATURALS }, even: { type: 'boolean' }, from: numbers(2), taper: numbers(2), corners: { type: 'boolean' },
   to: { type: 'array', items: numbers(2) }, grow: numbers(2),
   pen: { type: 'string', enum: HAND_PENS }, write: { type: 'string' }, hand: { type: 'string', enum: HANDWRITINGS }, sign: { type: 'string', enum: HAND_SIGNS },
 };
@@ -174,8 +174,9 @@ export function readHandAnswer(raw: unknown, step: HandStep, { photo, shown, wis
   for (const [index, one] of list.entries()) {
     const own = one !== null && typeof one === 'object' ? one as Record<string, unknown> : {}, seen = seenOf(own.seen ?? outer.seen, shown, photo);
     if (!GIVEN_TOOLS.includes(own.tool) || !Object.keys(own).every((name) => Object.hasOwn(STROKE.properties, name))) return { wrong: `Stroke ${index + 1} goes beyond what you may use. ${HAND_GIVEN}` };
-    const path = readDenseDataArray(own.path, MOST_POINTS);
-    if (!path?.length) return { wrong: `Stroke ${index + 1}: "path" is a list of 1 to ${MOST_POINTS} points [x, y].` };
+    const path = own.path === undefined ? [] : readDenseDataArray(own.path, MOST_POINTS);
+    const hasThing = own.thing !== undefined && (readDenseDataArray(own.thing, 8)?.length ?? 0) > 0;
+    if (!path || (!path.length && !hasThing)) return { wrong: `Stroke ${index + 1}: "path" is a list of 1 to ${MOST_POINTS} points [x, y], or "thing" for all of a thing.` };
     if (!seen) return { wrong: `Stroke ${index + 1}: "seen" does not fit the photo. Copy it from the picture that you read its points from.` };
     strokes.push({ ...own, seen });
   }

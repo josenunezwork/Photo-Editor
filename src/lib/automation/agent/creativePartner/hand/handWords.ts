@@ -31,6 +31,9 @@ const SPOT_HEAL_EXTRA = new RegExp(
   'u',
 );
 const DRAWS = /^(?:(?:write|hand-?write|draw(?! (?:attention|the eye|focus|interest)\b)|sketch|doodle|scribble|scrawl|sign|circle|underline|cross out)\b|(?:add|put|place)\b.*\b(?:arrow|circle|ring around|underline|scribble|doodle|signature|handwriting|handwritten)\b)/u;
+/** Coloring a black-and-white or old photo thing by thing, never whole-photo color grading or converting to B&W. */
+const COLOR_OLD_PHOTO = /^(?:colou?ri[sz]e|colou?r|add colou?r to|bring colou?r to|put colou?r (?:in|into|on)) (?:(?:this|the|my|our|an?) )?(?:(?:old|vintage|aged|faded|black[- ]and[- ]white|b\s*&\s*w|bw|monochrome|sepia|greyscale|grayscale|family|grandparents?'?s?) )+(?:photo(?:graph)?|picture|image|portrait|print|snapshot)$/u;
+const COLOR_PLAIN_OLD = /^colou?ri[sz]e (?:(?:this|the|my|our|it)(?: (?:photo(?:graph)?|picture|image|portrait|print))?)?$/u;
 /** Words about writing that ask for a text, not for a pen. */
 const TEXT_ONLY = /\b(?:caption|description|alt text|story|poem|e-?mail|post|title|subtitle|text layer|headline|heading)\b/u;
 
@@ -43,6 +46,7 @@ export function readHandWork(words: string): { readonly first: boolean } | null 
   const said = stripConversationalEdgesV1(words);
   if (!said || said.length > 500) return null;
   if (BY_HAND.test(said)) return { first: true };
+  if (COLOR_OLD_PHOTO.test(said) || COLOR_PLAIN_OLD.test(said)) return { first: true };
   if (DRAWS.test(said)) return TEXT_ONLY.test(said) ? null : { first: false };
   // Small marks are healed on the device with a click on each; that stays the first way.
   if (isSpotHealRequest(said) || SPOT_HEAL_EXTRA.test(said)) return null;

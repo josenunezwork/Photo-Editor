@@ -7,6 +7,7 @@ import { SHORTCUTS } from '@/lib/shell/keymap';
 import { requestShopReady } from '@/lib/shell/shopReadyState';
 import { openSkyMood } from '@/lib/shell/skyMoodState';
 import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
+import { openColorOldPhoto } from '@/lib/shell/colorOldPhotoState';
 import { openRestoreOldPhoto } from '@/lib/shell/restoreOldPhotoState';
 import type { useMenuEffectPreviewBindings } from '@/lib/shell/menuEffectPreview';
 import { DENOISE_FILTER_COPY } from '@/lib/wholeLayerFilterCopy';
@@ -117,6 +118,10 @@ export function imageMenu(context: ImageMenuContext): WorkspaceMenu {
             disabled: !hasDocument || !activeLayer || !hasPhotoColors(activeLayer),
             disabledReason: !hasDocument ? noDocumentReason : 'Select a photo layer first',
             onSelect: openRestoreOldPhoto },
+          { label: 'Color an Old Photo…', commandId: 'editor.image.color-old-photo', opensDialog: true, sideEffect: 'reversible-edit',
+            disabled: !hasDocument || !activeLayer || !hasPhotoColors(activeLayer),
+            disabledReason: !hasDocument ? noDocumentReason : 'Select a photo layer first',
+            onSelect: openColorOldPhoto },
           { label: 'Clean Up a Page…', commandId: 'editor.image.clean-up-page', opensDialog: true, sideEffect: 'reversible-edit',
             disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: openCleanPage },
           { label: '-' },
