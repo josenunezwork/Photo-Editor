@@ -345,7 +345,7 @@ export function aiTreatmentPersistedExportReceipt(editorExportFiles: string[], s
   return editorExportFiles.length > 0 && savedPaths.length > 0 ? { files: savedPaths } : undefined;
 }
 
-export function safeAiTreatmentExportName(suggestedName: string, occupiedNames: ReadonlySet<string>, fallback = 'gimpshop-treatment-export'): string {
+export function safeAiTreatmentExportName(suggestedName: string, occupiedNames: ReadonlySet<string>, fallback = 'treatment-export'): string {
   const source = suggestedName.split(/[\\/]/).pop() || fallback;
   const clean = source.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/^\.+/, '') || fallback;
   const dot = clean.lastIndexOf('.');

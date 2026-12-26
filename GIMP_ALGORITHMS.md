@@ -1361,7 +1361,7 @@ opacity (straight-alpha compositing in the working space).
 **reference color** (not a seed *location*); `mask = sel(pixel_difference(refColor, pixel))`. Same metric,
 threshold, criterion, AA; no connectivity constraint.
 
-**Reference color vs. reference index (GIMPshop implementation note).** GIMP's signature takes a `GimpRGB color`, so
+**Reference color vs. reference index (Creative Gates implementation note).** GIMP's signature takes a `GimpRGB color`, so
 the reference is a *color*, and the seed *location* is only ever a convenience for the wand. `selectByColor` in
 `src/tools/select/fuzzy.ts` therefore accepts either: a pixel index (the wand's non-contiguous mode reads the clicked
 pixel) **or** an explicit `{ r, g, b, a }` reference in 8-bit sRGB (the `Select ▸ Color Range…` dialog passes a
@@ -1450,7 +1450,7 @@ Two 8-bit planes per pixel, built once per region:
    **`255` is the reserved "undefined direction" sentinel** (zero gradient, or a pixel outside the region).
 
 > **Orientation, not signed direction.** The LUT below is symmetric about a half turn: `dv[127][…]` must land on a
-> gradient at exactly 90°. GIMPshop therefore maps `θ ∈ [0, π)` onto `0..254` with `i = round(θ / π · 254)`, so
+> gradient at exactly 90°. Creative Gates therefore maps `θ ∈ [0, π)` onto `0..254` with `i = round(θ / π · 254)`, so
 > `i = 0 → 0°`, `i = 63 → 44.6°`, `i = 127 → 90°`, `i = 191 → 135.4°`. Reserving 255 keeps the sentinel unreachable
 > from a real orientation.
 
@@ -1499,16 +1499,16 @@ Single-source **Dijkstra** wavefront from the seed anchor over the region; the l
 **backtrace** of parent links from the cursor pixel. GIMP packs the wavefront into one 32-bit plane as
 `(cum_cost << 8) | link`, capping cumulative cost at 24 bits.
 
-> **Representation difference (GIMPshop).** We keep the two fields apart — a `Float32Array` of cumulative cost plus an
+> **Representation difference (Creative Gates).** We keep the two fields apart — a `Float32Array` of cumulative cost plus an
 > `Int8Array` of the incoming link index (`-1` at the seed) — and drive the frontier with a **typed-array binary
 > heap** (`Int32Array` node slots + `Float32Array` keys, no per-pop allocation). This removes GIMP's 24-bit cost cap
 > and its packing/unpacking arithmetic, and is exactly equivalent otherwise: same costs, same admissible order. Ties
 > are broken by insertion order, which makes the traced path deterministic for a given cost map.
 
-### 5.9.4 Windowing (GIMPshop implementation note)
+### 5.9.4 Windowing (Creative Gates implementation note)
 
 A full-document Dijkstra per pointer move is not viable (the wand's measured precedent: 589.7 ms cold at 4000×3000
-for a *cheaper* op). GIMPshop bounds every livewire computation to a **region of interest**:
+for a *cheaper* op). Creative Gates bounds every livewire computation to a **region of interest**:
 
 - The ROI is the bounding box of `(last committed anchor, cursor)` padded by **64 px** and clamped to the document.
 - The cost map **and** the Dijkstra field are built once per ROI, from the seed = last anchor.
@@ -1526,7 +1526,7 @@ construction and is documented as such rather than claimed exact.
 
 - **Contrast** (0–100 UI) scales magnitude normalization before inversion: `magnitude = clamp255(raw * gain)` with
   `gain = 2^((contrast - 50) / 25)`. Higher contrast makes weak edges register as edges; the default 50 is unity gain.
-- A click sets an anchor. While the pointer follows an edge, anchors also drop by themselves (GIMPshop, not GIMP): one
+- A click sets an anchor. While the pointer follows an edge, anchors also drop by themselves (Creative Gates, not GIMP): one
   every 48 screen px along the live path, except in the last 24 px under the pointer, where the path still swings. They
   lie on the path, not on the pointer, so the boundary is the one already shown. Closing the boundary (double-click, click within 4 px of the first anchor, or Enter)
   appends the final anchor→first-anchor livewire segment and rasterizes the accumulated polyline.
@@ -1756,11 +1756,11 @@ SHADOWS, e < 0:
 the admitted `e ∈ [-1,1]`: its minimum is `1 - 0.333333`. Source: GIMP master (consulted 2026-08-05),
 `app/gegl/gimp-gegl-loops.cc`, `gimp_gegl_dodgeburn()`.
 
-GIMPshop Web evaluates this transform in the GPU coverage pass, in the drawable's native texture precision. The
+Creative Gates evaluates this transform in the GPU coverage pass, in the drawable's native texture precision. The
 stroke-start drawable is restored before the accumulated coverage is reapplied, so overlapping dabs in one stroke
 blend once from the original value rather than compounding.
 
-## 6.8 Sponge (GIMPshop Web extension)
+## 6.8 Sponge (Creative Gates extension)
 
 GIMP has no Sponge paint tool. This extension uses the same perceptual RGB↔HSL primitives as this repository's
 Hue-Saturation operation (§3.1–3.2). Convert the non-linear `R'G'B'` pixel to HSL, change saturation only, convert
@@ -1773,14 +1773,14 @@ DESATURATE: S' = S * (1 - 0.333333 * r)
 ```
 
 At `r = 0` the operation is the identity. Achromatic pixels (`S = 0`) remain achromatic; the HSL hue convention at
-that degenerate point therefore cannot affect the result. GIMPshop Web evaluates the transform in the GPU coverage
+that degenerate point therefore cannot affect the result. Creative Gates evaluates the transform in the GPU coverage
 pass at native texture precision and, like Dodge/Burn, reapplies accumulated stroke coverage to the restored
 stroke-start drawable (non-compounding within one stroke).
 
 ## 6.9 Blur / Sharpen paint (`gimpconvolve.c`)
 
 GIMP's Convolve paint core uses a normalized 3×3 kernel with a center weight of 64 down to 0.25 (Blur) or -512 up to
--64 (Sharpen). GIMPshop Web does not: at the default rate that kernel moves a 10 MP photo by about 2 levels of 255, and
+-64 (Sharpen). Creative Gates does not: at the default rate that kernel moves a 10 MP photo by about 2 levels of 255, and
 even at 100% it is less than one pixel wide. It keeps GIMP's stroke rules and uses a gaussian whose width follows the
 photo's long side `L` (in drawable pixels). For UI `rate ∈ [0,100]`:
 
@@ -1839,7 +1839,7 @@ radial distortion a real lens imprints on a frame.
 
 ## 7.0 Corrective vs. creative (naming, and why both exist)
 
-GIMPshop Web ships two radially-distorting ops and they are deliberately different products:
+Creative Gates ships two radially-distorting ops and they are deliberately different products:
 
 | | `lens-distortion` ("Lens Distortion") | `lens-correction` ("Lens Correction") |
 |---|---|---|
@@ -1859,7 +1859,7 @@ Source: GEGL master (consulted 2026-08-05), `operations/common-gpl3+/lens-distor
 port of GIMP's `plug-ins/common/lens-distortion.c`. Working domain: **linear-light RGBA**, straight
 (non-premultiplied) alpha, matching every other pass in `engine/ops/executor.ts`.
 
-**Parameters.** Six GEGL parameters, all in `−100..100` with default `0`, plus the two GIMPshop
+**Parameters.** Six GEGL parameters, all in `−100..100` with default `0`, plus the two Creative Gates
 chromatic-aberration parameters of §7.2:
 
 | Param | Meaning |
@@ -1923,9 +1923,9 @@ The exponent is 2.4 — the sRGB transfer function's exponent, not a tunable. Wh
 `brighten_factor = 0`, `b = 1`, and the term must be **skipped entirely** rather than computed, so
 the default op is a pure resample.
 
-## 7.2 Per-channel chromatic-aberration correction (GIMPshop Web extension)
+## 7.2 Per-channel chromatic-aberration correction (Creative Gates extension)
 
-**This is a GIMPshop Web extension, not GEGL.** GEGL's `lens-distortion` has no chromatic-aberration
+**This is a Creative Gates extension, not GEGL.** GEGL's `lens-distortion` has no chromatic-aberration
 parameter; lateral CA is a lens defect that appears as a tiny per-channel difference in radial
 magnification, so it is corrected by evaluating §7.1's remap three times with a per-channel
 quadratic term:
@@ -2103,9 +2103,9 @@ handling are mutually consistent.
 Intermediates are `Float32Array` planes; the final result is clamped to `0..1` and quantized back to
 8-bit sRGB bytes.
 
-## 8.4 Alpha rule (GIMPshop Web)
+## 8.4 Alpha rule (Creative Gates)
 
-The literature assumes fully-opaque inputs. Layers are not, so GIMPshop Web defines:
+The literature assumes fully-opaque inputs. Layers are not, so Creative Gates defines:
 
 - **Alpha multiplies the weight.** A transparent pixel contributes nothing:
   `w_k ← w_k · A_k`, with `A_k ∈ 0..1` the input's straight alpha at that pixel. In focus stacking,

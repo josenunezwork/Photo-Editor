@@ -1,16 +1,19 @@
 import type { CSSProperties, ReactElement, ReactNode } from 'react';
 
+import { brandArches, brandDoor } from '@/lib/brandDrawing';
+import { BRAND_MEDIUM } from '@/lib/brandDrawingDetailed';
+
 import './whatsNewPictures.css';
 
 /*
  * One small drawing for each thing, on a 176 by 104 grid, in the hand of the spot illustrations (spotArt.tsx): a rounded
- * frame with a hill line is a photo, and dashed means not there. Two inks: the line, and the blue the app draws its own
- * marks on a photo with, for the one thing the feature does. The markup is the last moment; the motion only leads to it.
+ * frame with a hill line is a photo, and dashed means not there. Two inks: the line, and the coral of the door for the one
+ * thing the feature does. The markup is the last moment; the motion only leads to it.
  */
 
-const MARK = { stroke: 'var(--canvas-ink)' } as const;
-const MARK_FILL = { fill: 'var(--canvas-ink)', stroke: 'none' } as const;
-const MARK_TINT = { fill: 'var(--canvas-ink)', fillOpacity: 0.18, stroke: 'var(--canvas-ink)' } as const;
+const MARK = { stroke: 'var(--door)' } as const;
+const MARK_FILL = { fill: 'var(--door)', stroke: 'none' } as const;
+const MARK_TINT = { fill: 'var(--door)', fillOpacity: 0.18, stroke: 'var(--door)' } as const;
 const TINT = { fill: 'currentColor', fillOpacity: 0.12 } as const;
 const PAPER = { fill: 'var(--whats-new-ground)' } as const;
 
@@ -39,6 +42,14 @@ function Photo({ h, hasSun = true, w, x, y, ...ink }: { x: number; y: number; w:
 }
 
 const Pointer = ({ x, y }: { x: number; y: number }) => <path d="M0 0v13l3.4-3 2.3 5 2.6-1.2-2.3-4.8 4.6-.4z" {...PAPER} transform={`translate(${x.toString()} ${y.toString()})`} />;
+
+/** The whole logo: the arches light up in their order, and then the door comes. */
+export const NewNamePicture = () => (
+  <g stroke="none" transform="translate(38 2)">
+    {brandArches(BRAND_MEDIUM).map((path, index) => <Part at={index * 0.04} key={path} lasts={0.6} move="show"><path d={path} fill="currentColor" /></Part>)}
+    <Part at={1.6} lasts={0.6} move="grow"><path d={brandDoor(BRAND_MEDIUM)} fill="var(--door)" /></Part>
+  </g>
+);
 
 export const HealPicture = () => (
   <>
@@ -136,15 +147,6 @@ export const SameEditsPicture = () => (
     ))}
     <path d="M38 76h100" />
     <Part at={0} dx={-68} lasts={1.6}><circle cx={118} cy={76} r={6} {...PAPER} /><circle cx={118} cy={76} r={6} {...MARK_TINT} /></Part>
-  </>
-);
-
-export const DragOutPicture = () => (
-  <>
-    <path d="M112 62V21a5 5 0 0 0-5-5H25a5 5 0 0 0-5 5v52a5 5 0 0 0 5 5h70" />
-    <path d="M20 30h92M27 23h.01M33 23h.01M39 23h.01" />
-    <rect height={8} rx={1.5} strokeDasharray="1.8 2.2" width={12} x={92} y={19} />
-    <Part at={0.2} dx={-34} dy={-44} lasts={1.5}><Photo h={34} w={44} x={106} y={52} {...MARK_TINT} /><Pointer x={134} y={74} /></Part>
   </>
 );
 
