@@ -143,20 +143,26 @@ export function syncBadgeTitle(
 export function backupStoppedText(
   sync: Pick<LibraryProjectSyncMeta, 'syncedAt' | 'lastError'> | null | undefined,
   now: number = Date.now(),
-  isOnline = true,
 ): string {
   const syncedAt = sync?.syncedAt;
   const since = typeof syncedAt === 'number'
     ? 'Not backed up since ' + (calendarDaysBetween(syncedAt, now) === 0 ? clockTimeText(syncedAt) : exactTimeText(syncedAt))
     : 'Not backed up yet';
   const reason = sync?.lastError?.trim() ?? '';
-  if (!isOnline || isNoConnectionSyncError(reason)) return since + ': no connection.';
+  if (isNoConnectionSyncError(reason)) return since + ': no connection.';
   if (reason.length === 0) return since + '.';
   return since + '. ' + reason + (/[.!?]$/.test(reason) ? '' : '.');
 }
 
-/** Why backup is off when it was not the person here who turned it off; null when they did. */
-export function backupTurnedOffText(sync: Pick<LibraryProjectSyncMeta, 'lastError'> | null | undefined): string | null {
+/**
+ * Why backup is off when it was not the person here who turned it off; null when they did or when the disabled row
+ * belongs to another account.
+ */
+export function backupTurnedOffText(
+  sync: Pick<LibraryProjectSyncMeta, 'lastError'> | null | undefined,
+  accountBoundDisabled: boolean,
+): string | null {
+  if (!accountBoundDisabled) return null;
   return sync?.lastError === CLOUD_BACKUP_REMOVED_ELSEWHERE
     ? 'Backup was turned off because the cloud copy was deleted on another device. Turn it on to back up again.'
     : null;

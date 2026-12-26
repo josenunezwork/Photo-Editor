@@ -55,7 +55,11 @@ export function startBackupAutoRetry(deps: BackupAutoRetryDeps): BackupAutoRetry
       return;
     }
     // Offline: no timer; the browser's online event starts the next pass.
-    if (timer !== null || !deps.isOnline()) return;
+    if (!deps.isOnline()) {
+      clear();
+      return;
+    }
+    if (timer !== null) return;
     timer = deps.setTimer(() => {
       timer = null;
       void tryAll();
@@ -71,11 +75,16 @@ export function startBackupAutoRetry(deps: BackupAutoRetryDeps): BackupAutoRetry
       return;
     }
     if (!deps.isOnline()) return;
+    const ids = deps.listStopped();
+    if (ids.length === 0) {
+      attempt = 0;
+      return;
+    }
     running = true;
     retryOnFinish = false;
     attempt += 1;
     try {
-      for (const projectId of deps.listStopped()) {
+      for (const projectId of ids) {
         if (stopped) return;
         await deps.retry(projectId).catch(() => undefined);
       }

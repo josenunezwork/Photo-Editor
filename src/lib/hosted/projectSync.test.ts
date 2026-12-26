@@ -1265,6 +1265,7 @@ describe('projectSync.transport', () => {
         message: FALLBACK_UNAVAILABLE_MESSAGE,
         status: 0,
       });
+      expect(isNoConnectionSyncError((downloadError as HostedApiError).message)).toBe(true);
 
       vi.stubGlobal('navigator', { onLine: false });
       const uploadApi = await makeFailingApi(new TypeError('Load failed'));
@@ -1279,6 +1280,7 @@ describe('projectSync.transport', () => {
         message: OFFLINE_MESSAGE,
         status: 0,
       });
+      expect(isNoConnectionSyncError((uploadError as HostedApiError).message)).toBe(true);
 
       const removeApi = await makeFailingApi(new TypeError('NetworkError when attempting to fetch resource.'));
       const removeError = await removeApi.mutations!.removeCleanupObjects([v2Path])
@@ -1290,7 +1292,7 @@ describe('projectSync.transport', () => {
         message: OFFLINE_MESSAGE,
         status: 0,
       });
-      expect(isNoConnectionSyncError((error as HostedApiError).message)).toBe(true);
+      expect(isNoConnectionSyncError((removeError as HostedApiError).message)).toBe(true);
     });
 
     it('keeps real PostgREST and Storage HTTP error responses mapped to auth-expired or project_sync_failed', async () => {

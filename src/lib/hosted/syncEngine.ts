@@ -489,6 +489,9 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
   const confirmCloudCopy = (owner: ProjectOperationOwner): void => {
     owner.confirmedSeq = ++cloudCopySeq;
   };
+  const confirmCloudCopyAt = (owner: ProjectOperationOwner, seq: number): void => {
+    if (seq > owner.confirmedSeq) owner.confirmedSeq = seq;
+  };
 
   function ownerFor(projectId: string): ProjectOperationOwner {
     let owner = owners.get(projectId);
@@ -630,6 +633,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     owner.generation += 1;
     owner.pendingBackup = false;
     owner.pendingRefresh = undefined;
+    owner.pendingRefreshListSeq = 0;
     owner.remoteFence = null;
     owner.committed = null;
     clearTimer(projectId);
@@ -691,8 +695,9 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     row: RemoteProjectRow,
     owner: ProjectOperationOwner,
     generation: number,
+    observedSeq: number,
   ): Promise<ProjectSyncMutationResultV1> {
-    confirmCloudCopy(owner);
+    confirmCloudCopyAt(owner, observedSeq);
     const result = await store.adoptRemote(fence, (fresh) => (
       ownerIsCurrent(owner, generation) ? buildRemoteProject(fresh, row) : fresh
     ));
@@ -1035,10 +1040,11 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
         && (result.reason === 'project-changed' || result.reason === 'sync-changed');
     }
     if (row.updatedAtMs > authority.project.updatedAt) {
-      const result = await pullRemote(authority.fence, row, owner, generation);
+      const result = await pullRemote(authority.fence, row, owner, generation, listSeq);
       return result.status === 'conflict'
         && (result.reason === 'project-changed' || result.reason === 'sync-changed');
     }
+    confirmCloudCopyAt(owner, listSeq);
     if (authority.project.updatedAt > row.updatedAtMs) {
       if (api.mutations) owner.pendingBackup = true;
       return false;
@@ -1046,7 +1052,6 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
     const acknowledged = readAcknowledged(authority.project.sync);
     if (authority.project.sync?.remoteRev !== row.rev || acknowledged === null) {
       const heldHere = new Set(authority.project.documents.map((ref) => ref.id));
-      confirmCloudCopy(owner);
       const result = await store.commitSyncMeta(authority.fence, {
         ...authority.project.sync,
         enabled: true,
@@ -1138,7 +1143,7 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
       let replaced = false;
       if (remote && remote.rev !== local.sync?.remoteRev) {
         if (remote.updatedAtMs > local.updatedAt) {
-          const result = await pullRemote(fence, remote, owner, generation);
+          const result = await pullRemote(fence, remote, owner, generation, ++cloudCopySeq);
           return result.status === 'conflict'
             && (result.reason === 'project-changed' || result.reason === 'sync-changed');
         }
@@ -1215,7 +1220,10 @@ export function createSyncEngine(deps: SyncEngineDeps): ProjectSyncEngine {
       if (authority.status !== 'enabled') return;
       if (refreshRow !== undefined) {
         const retry = await reconcile(owner, generation, authority, refreshRow, listSeq);
-        if (retry) owner.pendingRefresh = refreshRow;
+        if (retry && owner.pendingRefresh === undefined) {
+          owner.pendingRefresh = refreshRow;
+          owner.pendingRefreshListSeq = listSeq;
+        }
       }
       if (!ownerIsCurrent(owner, generation)) return;
       if (wantsBackup || owner.pendingBackup) {

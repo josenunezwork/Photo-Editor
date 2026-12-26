@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { syncArchiveTooLargeErrorText } from '@/lib/hosted/syncErrorCopy';
+import { CLOUD_BACKUP_REMOVED_ELSEWHERE, SYNC_UNAVAILABLE_MESSAGE } from '@/lib/library/cloudBackupFailure';
 import type { LibraryProject } from '@/lib/library/types';
 import type { ProjectSyncBackend } from '@/state/libraryStore';
 import { TooltipProvider } from '@/ui/primitives';
@@ -205,6 +206,60 @@ describe('Cloud backup authority controls', () => {
 
     expect(screen.getByText('Not possible for project-1.')).toBeTruthy();
     expect(screen.queryByText(CLOUD_BACKUP_LOCAL_ONLY)).toBeNull();
+  });
+
+  it('keeps a refusal visible when offline and matches the card badge title', () => {
+    const onlineSpy = vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+    try {
+      controls.state.syncAuthorityReady = true;
+      controls.state.syncAuthorityByProjectId = { [project.id]: true };
+      const detail = syncArchiveTooLargeErrorText('Named document.psd', 60 * 1024 * 1024, 50 * 1024 * 1024);
+      const view = renderControls(<CloudBackupSection
+        onDialogOpenChange={() => undefined}
+        project={{ ...project, sync: { ...project.sync!, lastError: detail } }}
+      />);
+      const box = view.container.querySelector('[data-cloud-backup-error]')?.textContent ?? '';
+      const badgeTitle = view.container.querySelector('[data-sync-state="error"]')?.getAttribute('title') ?? '';
+      expect(box).toContain(detail);
+      expect(box).not.toContain('no connection');
+      expect(badgeTitle).toBe(box);
+
+      view.unmount();
+      const offlineView = renderControls(<CloudBackupSection
+        onDialogOpenChange={() => undefined}
+        project={{ ...project, sync: { ...project.sync!, lastError: SYNC_UNAVAILABLE_MESSAGE } }}
+      />);
+      const offlineBox = offlineView.container.querySelector('[data-cloud-backup-error]')?.textContent ?? '';
+      const offlineTitle = offlineView.container.querySelector('[data-sync-state="error"]')?.getAttribute('title') ?? '';
+      expect(offlineBox).toContain(': no connection.');
+      expect(offlineTitle).toBe(offlineBox);
+    } finally {
+      onlineSpy.mockRestore();
+    }
+  });
+
+  it('shows the deleted-on-another-device notice only for the account whose copy was removed', () => {
+    controls.state.syncAuthorityReady = true;
+    controls.state.syncAuthorityByProjectId = { [project.id]: false };
+    const removed = {
+      ...project,
+      sync: { ...project.sync!, enabled: false, lastError: CLOUD_BACKUP_REMOVED_ELSEWHERE },
+    };
+
+    const view = renderControls(<CloudBackupSection onDialogOpenChange={() => undefined} project={removed} />);
+    expect(screen.getByText(/deleted on another device/)).toBeTruthy();
+
+    view.unmount();
+    controls.hosted = { enabled: true, grant: { leaseId: 'lease-2' }, userId: 'account-b' };
+    controls.state.syncAuthorityAccountId = 'account-b';
+    controls.state.syncAuthorityByProjectId = {};
+    try {
+      renderControls(<CloudBackupSection onDialogOpenChange={() => undefined} project={removed} />);
+      expect(screen.queryByText(/deleted on another device/)).toBeNull();
+      expect(screen.getByText(CLOUD_BACKUP_LOCAL_ONLY)).toBeTruthy();
+    } finally {
+      controls.hosted = { enabled: true, grant: { leaseId: 'lease-1' }, userId: 'account-a' };
+    }
   });
 
   it('manages a retained copy only for the exact current-account disabled authority', () => {

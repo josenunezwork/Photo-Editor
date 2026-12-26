@@ -398,7 +398,7 @@ function HostedPlaceholderDownloadButton({ projectId, documentId, title, source,
 
 /**
  * The detail-view "Cloud backup" section: a toggle to opt the project in/out, a
- * status line (badge + Back Up Now / Retry Backup / dismiss), and the handle-source
+ * status line (badge + Back Up Now / Try Again / dismiss), and the handle-source
  * note. Hosted-only. The disable-flow dialog reports its open state up so the
  * overlay Esc-guard stands down while it is showing.
  */
@@ -450,8 +450,8 @@ function HostedCloudBackupSection({
   const retainedCopyState = retainedCloudCopyState(project, accountBoundDisabled);
   const deleteNeedsRetry = retainedCopyState === 'delete-pending';
   const hasRetainedCopy = retainedCopyState === 'retained' || deleteNeedsRetry;
-  const visibleSyncError = state === 'error' ? backupStoppedText(project.sync, Date.now(), navigator.onLine) : null;
-  const turnedOffText = !enabled && !hasRetainedCopy ? backupTurnedOffText(project.sync) : null;
+  const visibleSyncError = state === 'error' ? backupStoppedText(project.sync) : null;
+  const turnedOffText = !enabled && !hasRetainedCopy ? backupTurnedOffText(project.sync, accountBoundDisabled) : null;
 
   const setDialog = (open: boolean) => {
     setDisableOpen(open);

@@ -179,6 +179,7 @@ export default function ProjectSyncController({
           candidate.dispose();
           return;
         }
+        stopAutoRetry();
         activeEngine?.dispose();
         activeEngine = candidate;
         registerProjectSyncBackend(candidate);
@@ -192,7 +193,12 @@ export default function ProjectSyncController({
         candidate.watchStore((listener) => useLibraryStore.subscribe(
           (state, previous) => {
             listener(state.projects, previous.projects);
-            if (state.projects !== previous.projects || state.syncAuthorityByProjectId !== previous.syncAuthorityByProjectId) {
+            if (
+              state.projects !== previous.projects
+              || state.syncAuthorityByProjectId !== previous.syncAuthorityByProjectId
+              || state.syncAuthorityReady !== previous.syncAuthorityReady
+              || state.syncAuthorityAccountId !== previous.syncAuthorityAccountId
+            ) {
               autoRetry?.notifyChanged();
             }
           },
@@ -203,7 +209,6 @@ export default function ProjectSyncController({
           registerProjectSyncBackend(null);
           return;
         }
-        stopAutoRetry();
         autoRetry = startAutoRetry(candidate);
         for (const authority of authorities) {
           if (authority.status === 'enabled') void candidate.backupNow(authority.project.id);
