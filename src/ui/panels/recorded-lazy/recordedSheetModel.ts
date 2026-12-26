@@ -5,7 +5,7 @@
  * passes the live undo stack in.
  */
 
-import { describeRecordedBindingV1, describeRecordedConstraintV1, describeRecordedSteerChipV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
+import { describeRecordedBindingV1, describeRecordedConstraintV1, describeRecordedSteerChipV1, RECORDED_ANCHOR_COPY } from '@/lib/automation/recorded/recordedAutomationCopy';
 import {
   RECORDED_AUTOMATION_LIMITS,
   RECORDED_AUTOMATION_SCHEMA,
@@ -306,6 +306,7 @@ export function placeChoiceShortV1(binding: RecordedBindingV1, step?: RecordedSt
   // A Look or a filter has no place of its own: it covers each photo.
   if (binding.kind === 'literal' && step?.kind === 'document' && WHOLE_PHOTO_STEPS.has(step.literal.type)) return 'Every photo · whole photo';
   if (step?.kind === 'crop') return 'Every photo · same place';
+  if (step?.kind === 'canvas') return 'Every photo · ' + RECORDED_ANCHOR_COPY[step.literal.anchor];
   const full = placeChoiceLabelV1(binding);
   const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
   const bare = (text: string) => text.replace(/^the /u, '');
@@ -363,6 +364,7 @@ const STEP_ALLOWED_BINDINGS: Readonly<Record<RecordedStepV1['kind'], ReadonlySet
   reframe: new Set(['frame', 'relative-box', 'literal']),
   document: new Set(['anchor', 'relative-box', 'literal']),
   crop: new Set(['literal']),
+  canvas: new Set(['literal']),
 };
 
 /** True when every `stepId` the constraint references still exists in `steps` with a valid kind and frame order. */

@@ -92,7 +92,47 @@ export function edgeBand(size: FrameSize, side: FrameSide): { h: number; w: numb
 
 export type Rgb = readonly [number, number, number];
 
-export interface CanvasFillRequest extends FrameSize { readonly anchor: CanvasAnchor; readonly color: Rgb }
+/** One side of the canvas as a person asked for it, before a shape extends it. */
+export type CanvasSideAsk =
+  | { readonly px: number }
+  /** Of the photo's own side; 1 leaves it as it is. */
+  | { readonly share: number }
+  /** Pixels added on each open side. */
+  | { readonly add: number }
+  /** The same as a share of the photo's longer side. */
+  | { readonly addShare: number }
+  /** In proportion to the other side. */
+  | { readonly follows: true };
+
+/** What a person asked Canvas Size for, so that a recording can ask the same of a photo of another size. */
+export interface CanvasSizeAsk {
+  readonly height: CanvasSideAsk;
+  readonly width: CanvasSideAsk;
+  /** The shape it is then extended to. */
+  readonly shape?: readonly [number, number];
+  /** What fills the new space; absent where it stays clear. `edge`: the main color along each photo's own edges. */
+  readonly fill?: 'edge' | Rgb;
+}
+
+/** The canvas this asks of one photo. On the photo it was asked for, it is the size the dialog showed. */
+export function canvasSizeAsked(photo: FrameSize, { height, shape, width }: Pick<CanvasSizeAsk, 'height' | 'shape' | 'width'>, anchor: CanvasAnchor): FrameSize {
+  const factor = CANVAS_ANCHOR_FACTORS[anchor];
+  const side = (ask: CanvasSideAsk, own: number, open: number): number => {
+    if ('px' in ask) return ask.px;
+    if ('share' in ask) return Math.max(1, Math.round(own * ask.share));
+    if ('add' in ask) return own + open * ask.add;
+    return 'addShare' in ask ? own + open * Math.round(ask.addShare * Math.max(photo.width, photo.height)) : own;
+  };
+  let across = side(width, photo.width, openSides(factor.x));
+  let down = side(height, photo.height, openSides(factor.y));
+  if ('follows' in height) down = Math.max(1, Math.round((across * photo.height) / photo.width));
+  else if ('follows' in width) across = Math.max(1, Math.round((down * photo.width) / photo.height));
+  // From the larger of the two, so a shape never cuts the photo even after a smaller size was typed.
+  return shape ? extendToAspect({ height: Math.max(down, photo.height), width: Math.max(across, photo.width) }, ...shape) : { height: down, width: across };
+}
+
+export interface CanvasSizeRequest extends FrameSize { readonly anchor: CanvasAnchor; readonly asked?: CanvasSizeAsk }
+export interface CanvasFillRequest extends CanvasSizeRequest { readonly color: Rgb }
 
 /**
  * The middle value of each channel over the solid pixels of the bands, so a product touching the edge or a few specks

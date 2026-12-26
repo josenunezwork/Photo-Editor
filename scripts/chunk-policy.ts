@@ -369,6 +369,14 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   'menu-rare-history-brush-mark': ['src/ui/panels/HistoryBrushMark.tsx'],
   'menu-rare-background-replacement': ['src/ui/canvas/overlay/BackgroundReplacementDialog.tsx'],
   'menu-rare-whole-thing': ['src/lib/segmentation/wholeThing.ts', 'src/ui/automation/agentRun/creative/partner/area/askAreaWholeThing.ts'],
+  // Runs once a healing stroke has ended. Until it is stored a stroke keeps what its dabs made of it.
+  'menu-rare-heal-scratch': [
+    'src/lib/fill/smoothFill.ts',
+    'src/tools/paint/healScratch.ts',
+    'src/tools/paint/healShade.ts',
+    'src/ui/canvas/pixelOps/healScratchRepair.ts',
+  ],
+  'menu-rare-print-on-bed': ['src/tools/printOnBed.ts'],
   // Exposure Fusion and Focus Stack, with their worker's host. Every other merge runs in the installed compositor.
   'menu-rare-photographic-merge': [
     'src/lib/pixelOps/exposureFusion.ts',

@@ -6,7 +6,7 @@ export const cropActionStripCopy = {
   straightenField: 'Straighten angle in degrees',
   resetAngle: 'Double-click to reset to 0°',
   auto: 'Auto',
-  autoHint: 'Level the photo by a horizon, a table edge or upright lines',
+  autoHint: 'Level the photo by a horizon or upright lines, or frame a scanned print by its edges',
   draw: 'Draw Horizon',
   drawHint: 'Drag along a line that should be level or upright',
   drawing: 'Drag along a line that should be level or upright. Esc stops drawing.',
@@ -17,8 +17,11 @@ export const cropActionStripCopy = {
   autoProposed: 'Angle proposed on this device. Check the photo before applying.',
   /** Ends in the Draw Horizon button. */
   autoFailed: 'Could not read this photo.',
-  /** Spoken after either of those two. */
-  autoOffer: 'Draw Horizon can set the angle.',
+  /** Ends in the Whole Photo button. */
+  autoFramed: 'Framed by the edges of the print. Check its corners.',
+  wholePhoto: 'Whole Photo',
+  /** Spoken after a line that ends in a button, by the button. */
+  autoOffer: { horizon: 'Draw Horizon can set the angle.', whole: 'Whole Photo opens the frame again.' },
   preview: 'Crop preview',
   idleLabel: 'Crop settings',
   idle: 'Drag on the photo to draw a crop, or choose a ratio above.',

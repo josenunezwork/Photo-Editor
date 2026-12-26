@@ -9,7 +9,7 @@ import type { SpotHealImage } from './spotHeal';
  * and strength may change on the way. Dots, letters and edges that cross the stroke are ridges for a few rows only.
  */
 
-interface Point { readonly x: number; readonly y: number }
+export interface Point { readonly x: number; readonly y: number }
 
 /** How strongly each pixel of a rectangle belongs to the scratch, 0 to 1. */
 export interface ScratchCover {
@@ -52,12 +52,17 @@ const CALM = 5;
 const MOST_SPECKS = 0.08;
 /** Rows filled past each end of the line. */
 const ENDS = 6;
+/** A faint end of the line still stands out by this share of what sets the whole of it apart from the next best line. */
+const FAINTLY = 0.35;
 /** Levels by which the line's own tone, or the shadow beside it, must differ from the surroundings all along the way. */
 const LEAST_TONE = 3;
 /** The same as a share of the line's tone. */
 const TONE_SHARE = 0.12;
+/** What keeps this share of the line's own tone is the line; the rest is what shades it. */
+const BARE = 0.3;
 
-const middleOf = (values: number[]): number => values.sort((a, b) => a - b)[values.length >> 1] ?? 0;
+/** Sorted as plain numbers, which on a long stroke takes a third of the time a comparing function does. */
+const middleOf = (values: readonly number[]): number => new Float32Array(values).sort()[values.length >> 1] ?? 0;
 
 /** One point for each pixel of the way, evened out over `reach` so that a shaky hand does not swing the rows. */
 function evenWay(points: readonly Point[], reach: number): Point[] {
@@ -81,8 +86,23 @@ function evenWay(points: readonly Point[], reach: number): Point[] {
   });
 }
 
-/** `points` lie on the image; `radius` is the ring's. Null when no scratch can be told from the picture with certainty. */
-export function findScratch(image: SpotHealImage, points: readonly Point[], radius: number): ScratchCover | null {
+/** A line under a stroke, whatever it is a line of. */
+export interface FoundLine {
+  /**
+   * The bare line, without what shades it: its middle for each pixel of the way, and whether it is still there or was
+   * healed before; how far it reaches to each side; and how far it is filled past the two ends of the way, where it
+   * goes on under the rim of the ring.
+   */
+  readonly middle: readonly (Point & { readonly there: boolean })[];
+  readonly reach: number;
+  readonly past: readonly number[];
+  /** The line is the shine on a rail or the seam of a strap, and the stroke was meant for the whole of it. */
+  readonly partOfMore: boolean;
+  readonly cover: () => ScratchCover | null;
+}
+
+/** `points` lie on the image; `radius` is the ring's. Null when no line can be told from the picture with certainty. */
+export function findLine(image: SpotHealImage, points: readonly Point[], radius: number): FoundLine | null {
   const { width, height, data } = image;
   const half = Math.ceil(radius);
   const looks = [...new Set(SIDES.map((share) => Math.max(3, Math.round(radius * share))))];
@@ -172,16 +192,34 @@ export function findScratch(image: SpotHealImage, points: readonly Point[], radi
   if (best.score < FAINT || best.score < next * (sure ? OVER_NEXT : FAINT_OVER_NEXT)) return null;
   const { at, clear, side, sign } = best;
 
-  // The whole way is filled, faint ends too, and past both ends of it as long as the line still shows.
-  const shows = (row: number): boolean => {
-    let sum = 0;
-    for (let k = Math.max(0, row - 4); k <= Math.min(rows - 1, row + 4); k += 1) sum += clear[k]!;
-    return sum / 9 >= best.score * 0.3;
+  /**
+   * Whether the line is on a row, by how clearly it stands out on the `near` rows before and after. Past its end, and
+   * where an earlier stroke healed it, no more stands out than beside it, where the next best line is.
+   */
+  const isThere = (row: number, share = 0.5, near = 4): boolean => {
+    const some = clear.subarray(Math.max(0, row - near), row + near + 1);
+    return some.reduce((a, b) => a + b, 0) / some.length >= next + (best.score - next) * share;
   };
   let first = half;
-  while (first > 0 && shows(first - 1)) first -= 1;
   let last = rows - 1 - half;
-  while (last < rows - 1 && shows(last + 1)) last += 1;
+  while (first < last && !isThere(first, FAINTLY)) first += 1;
+  while (last > first && !isThere(last, FAINTLY)) last -= 1;
+  /**
+   * Under the rim of the ring the scratch may go on past the end of the stroke. It goes on as it came, with a slight
+   * bend at most: what turns off there is the edge of a thing.
+   */
+  const follow = (end: number, out: 1 | -1): number => {
+    const near = Math.min(half, last - first);
+    const from = at[end]!;
+    const slope = near ? (from - at[end - out * near]!) / near : 0;
+    let on = 0;
+    if (end === half || end === rows - 1 - half) {
+      while (on < half && isThere(end + out * (on + 1)) && Math.abs(at[end + out * (on + 1)]! - from - slope * (on + 1)) < 3 + (on + 1) * 0.2) on += 1;
+    }
+    for (let past = on + 1; past <= on + ENDS; past += 1) at[end + out * past] = Math.round(from + slope * past);
+    return end + out * on;
+  };
+  [first, last] = [follow(first, -1), follow(last, 1)];
 
   // How wide it is with the shadow beside it: what differs from the surroundings on most of the way. A pattern does not.
   const wide = side * 3 + 6;
@@ -201,6 +239,7 @@ export function findScratch(image: SpotHealImage, points: readonly Point[], radi
     return { left: Number.isNaN(left) ? right : left, right: Number.isNaN(right) ? left : right };
   };
   const off = new Float32Array(wide * 2 + 1);
+  const ownTone = new Float32Array(wide * 2 + 1);
   for (let c = 0; c < 3; c += 1) {
     const beside = Array.from({ length: rows }, (_, row) => besideOf(row, c));
     for (let u = -wide; u <= wide; u += 1) {
@@ -210,7 +249,9 @@ export function findScratch(image: SpotHealImage, points: readonly Point[], radi
         const value = own(row, u, c) - left - (right - left) * (u + wide) / (wide * 2);
         if (!Number.isNaN(value)) values.push(value);
       }
-      off[u + wide] = Math.max(off[u + wide]!, Math.abs(middleOf(values)));
+      const middle = middleOf(values);
+      off[u + wide] = Math.max(off[u + wide]!, Math.abs(middle));
+      ownTone[u + wide] = ownTone[u + wide]! + middle * sign;
     }
   }
   const outer = middleOf([...off.subarray(0, side), ...off.subarray(wide * 2 + 1 - side)]);
@@ -222,15 +263,20 @@ export function findScratch(image: SpotHealImage, points: readonly Point[], radi
   };
   const left = edge(-1);
   const right = edge(1);
-
-  if (isPartOfMore()) return null;
+  const bareEdge = (step: 1 | -1): number => {
+    let u = 0;
+    while (Math.abs(u) < side * 2 && ownTone[u + step + wide]! > ownTone[wide]! * BARE) u += step;
+    return u;
+  };
+  const bare = [bareEdge(-1), bareEdge(1)] as const;
 
   const spine: (Point & { readonly reach: number })[] = [];
   for (let row = Math.max(0, first - ENDS); row <= Math.min(rows - 1, last + ENDS); row += 1) {
-    // Where the line is wider than elsewhere, a blot or a torn edge, it still has its own tone.
+    // Where the line is wider than elsewhere, a blot or a torn edge, it still has its own tone. Past its ends it has none.
+    const widest = row < first || row > last ? 0 : WIDER;
     const widened = (from: number, step: 1 | -1): number => {
       let u = from;
-      while (Math.abs(u - from) < WIDER) {
+      while (Math.abs(u - from) < widest) {
         let far = 0;
         let near = 0;
         for (let c = 0; c < 3; c += 1) {
@@ -249,23 +295,36 @@ export function findScratch(image: SpotHealImage, points: readonly Point[], radi
     const high = Math.min(at[row]! - reach + to + SOFT_EDGE, half * FURTHEST);
     spine.push({ ...placeAt(row, (low + high) / 2), reach: (high - low + 1) / 2 });
   }
-  spine.push(...specksBeside(first, last));
-  const widest = Math.max(...spine.map((p) => p.reach));
-  const x0 = Math.max(0, Math.floor(Math.min(...spine.map((p) => p.x)) - widest - 1));
-  const y0 = Math.max(0, Math.floor(Math.min(...spine.map((p) => p.y)) - widest - 1));
-  const w = Math.min(width, Math.ceil(Math.max(...spine.map((p) => p.x)) + widest + 1)) - x0;
-  const h = Math.min(height, Math.ceil(Math.max(...spine.map((p) => p.y)) + widest + 1)) - y0;
-  if (w <= 0 || h <= 0) return null;
-  const cover = new Float32Array(w * h);
-  for (const p of spine) {
-    for (let y = Math.max(0, Math.floor(p.y - y0 - p.reach - 1)); y < Math.min(h, p.y - y0 + p.reach + 1); y += 1) {
-      for (let x = Math.max(0, Math.floor(p.x - x0 - p.reach - 1)); x < Math.min(w, p.x - x0 + p.reach + 1); x += 1) {
-        const strength = Math.min(1, p.reach + 0.5 - Math.hypot(x0 + x + 0.5 - p.x, y0 + y + 0.5 - p.y));
-        if (strength > cover[y * w + x]!) cover[y * w + x] = strength;
+  // A wide look tells the line from a bit of it that was left over, a narrow one where exactly it begins and ends.
+  const there = Array.from({ length: rows }, (_, row) => isThere(row, 0.5, 25));
+  for (let row = first; row <= last; row += 1) there[row] &&= (row > first && there[row - 1]!) || isThere(row);
+  for (let row = last; row >= first; row -= 1) there[row] &&= (row < last && there[row + 1]!) || isThere(row);
+  return {
+    middle: Array.from({ length: last - first + 1 }, (_, k) => ({ ...placeAt(first + k, at[first + k]! - reach + (bare[0] + bare[1]) / 2), there: there[first + k]! })),
+    reach: (bare[1] - bare[0]) / 2,
+    past: [first === 0, last === rows - 1].map((goesOn) => goesOn ? Math.round(SOFT_EDGE + (bare[1] - bare[0]) / 2) : 0),
+    partOfMore: isPartOfMore(),
+    cover: () => coverOf([...spine, ...specksBeside(first, last)]),
+  };
+
+  function coverOf(places: readonly (Point & { readonly reach: number })[]): ScratchCover | null {
+    const widest = Math.max(...places.map((p) => p.reach));
+    const x0 = Math.max(0, Math.floor(Math.min(...places.map((p) => p.x)) - widest - 1));
+    const y0 = Math.max(0, Math.floor(Math.min(...places.map((p) => p.y)) - widest - 1));
+    const w = Math.min(width, Math.ceil(Math.max(...places.map((p) => p.x)) + widest + 1)) - x0;
+    const h = Math.min(height, Math.ceil(Math.max(...places.map((p) => p.y)) + widest + 1)) - y0;
+    if (w <= 0 || h <= 0) return null;
+    const cover = new Float32Array(w * h);
+    for (const p of places) {
+      for (let y = Math.max(0, Math.floor(p.y - y0 - p.reach - 1)); y < Math.min(h, p.y - y0 + p.reach + 1); y += 1) {
+        for (let x = Math.max(0, Math.floor(p.x - x0 - p.reach - 1)); x < Math.min(w, p.x - x0 + p.reach + 1); x += 1) {
+          const strength = Math.min(1, p.reach + 0.5 - Math.hypot(x0 + x + 0.5 - p.x, y0 + y + 0.5 - p.y));
+          if (strength > cover[y * w + x]!) cover[y * w + x] = strength;
+        }
       }
     }
+    return { rect: { x: x0, y: y0, w, h }, cover };
   }
-  return { rect: { x: x0, y: y0, w, h }, cover };
 
   /**
    * Whether what lies beside the line differs from what lies outside the ring all along the way: then the line is the
