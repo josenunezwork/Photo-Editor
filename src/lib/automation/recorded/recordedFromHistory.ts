@@ -30,14 +30,31 @@ import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { Command } from '@/state/history';
 import { RECORDED_HOLD_REASON_COPY } from './recordedAutomationCopy';
-import { RECORDED_AUTOMATION_LIMITS, type RecordedStepProducerV1, type RecordedStepV1 } from './recordedAutomationTypes';
+import { isRecordedPictureV1, RECORDED_AUTOMATION_LIMITS, type RecordedPutOnV1, type RecordedStepProducerV1, type RecordedStepV1 } from './recordedAutomationTypes';
 import { recordedNeedsEditorRendererV1 } from './recordedCompile';
 import { sayRecordedCanvasV1, sayRecordedCropV1 } from './recordedCrop';
 import { generalizeKeptLayerProgramStepsV1, generalizeRecordedV1, recordedResizeOffsetV1, sayRoleLayerV1, type RecordedStepContextsV1 } from './recordedGeneralize';
 
+/** A text or a picture a person put on the photo, as the last command that changed it left it. */
+export type RecordedHandStepV1 = Readonly<{ historyIndex: number; literal: AutomationRecipeStep; placed: RecordedPutOnV1 }>;
+
+/** What a person put on the photo by hand; the recording panel reads it from the layers (`recordedHandWork.ts`). */
+export interface RecordedHandWorkV1 {
+  /** By the command they take their turn at, the lowest layer first. */
+  readonly steps: ReadonlyMap<number, readonly RecordedHandStepV1[]>;
+  /** The commands those steps speak for, or that left nothing behind. */
+  readonly said: ReadonlySet<number>;
+  /** The commands on such a layer that no step can say. */
+  readonly left: ReadonlySet<number>;
+  /** Whether what is changed on this layer is changed on the photo itself. */
+  readonly isPhoto: (document: Document, layer: Layer) => boolean;
+}
+
 export interface RecordedFromHistoryOptionsV1 {
   /** The photo as it is when recording stops; without it a look is judged as its last tuning left it. */
   readonly document?: Document;
+  /** Omitted: a text repeats as it was added, and nothing else put on the photo does. */
+  readonly handWork?: RecordedHandWorkV1;
   /** Local lookup of a kept LayerProgram by the digest its Keep witness retained. */
   readonly resolveLayerProgram?: (programDigest: string) => GeneralizeLayerProgramInput | null;
 }
@@ -130,11 +147,12 @@ interface AdjustmentAreaV1 {
 }
 
 /** Where a look applies: on an adjustment layer once recording stops, on any other layer as the look was left. */
-function adjustmentAreaV1(command: Command, key: string | null, document: Document | undefined, entries: readonly Command[]): AdjustmentAreaV1 | null {
+function adjustmentAreaV1(command: Command, key: string | null, { document, handWork }: RecordedFromHistoryOptionsV1, entries: readonly Command[]): AdjustmentAreaV1 | null {
   const after = key ? readHistoryRecipeMintTransitionV1(command.recipeMintWitness, command)?.successor : undefined;
   const layer = after?.layers.find((candidate) => candidate.effects.some((effect) => effect.id === key));
   if (!after || !layer) return null;
   if (layer.type !== 'adjustment') {
+    if (handWork?.isPhoto(after, layer) === false) return { area: { kind: 'inexact', why: 'layer' }, layers: [layer] };
     const own = layer.effects.find((effect) => effect.id === key)!.area;
     return { area: own ? adjustmentAreaOriginV1(after, layer, own, entries) : { kind: 'whole-photo' }, layers: [layer] };
   }
@@ -160,6 +178,15 @@ function restyledLayerIdsV1(command: Command): string[] {
   }).map((layer) => layer.id);
 }
 
+/** Whether this command put a Look on a layer that is not the photo itself, such as a cut-out. */
+function isLookBesideV1(command: Command, handWork: RecordedHandWorkV1 | undefined): boolean {
+  const transition = handWork && readHistoryRecipeMintTransitionV1(command.recipeMintWitness, command);
+  if (!transition) return false;
+  const { before, successor } = transition;
+  return successor.layers.some((layer) => layer.type === 'raster' && !handWork.isPhoto(successor, layer)
+    && before.layers.some(({ effects, id }) => id === layer.id && effects !== layer.effects));
+}
+
 const INEXACT_SAY = {
   mask: 'its mask was changed, or its area is not known',
   'not-shown': 'it is hidden, switched off or removed',
@@ -181,6 +208,7 @@ export function recordedFromHistoryV1(
   options: RecordedFromHistoryOptionsV1 = {},
 ): RecordedFromHistoryResultV1 {
   const commands = historyRange(undoStack, range);
+  const { handWork } = options;
   const steps: RecordedStepV1[] = [];
   const unrecorded: { historyIndex: number; label: string }[] = [];
   const seen = new Set<Command>();
@@ -220,6 +248,17 @@ export function recordedFromHistoryV1(
       return;
     }
     seen.add(command);
+    for (const { historyIndex: at, literal, placed } of handWork?.steps.get(historyIndex) ?? []) {
+      const id = nextId(), producer = isRecordedPictureV1(placed) ? 'operator-place-image' : 'operator-add-text';
+      steps.push(documentStepOk(literal)
+        ? { id, say: historyStepSay(literal), from: { historyIndex: at, producer }, kind: 'document', literal, placed, binding: { kind: 'literal' }, status: 'decided' }
+        : cannotRepeat(id, at, producer));
+    }
+    if (handWork?.said.has(historyIndex)) return;
+    if (handWork?.left.has(historyIndex)) {
+      unrecorded.push({ historyIndex, label: command.label });
+      return;
+    }
     const minted = readHistoryRecipeMintWitnessV1(command.recipeMintWitness, command);
     if (minted) {
       const key = minted.lineage.supersedesKey;
@@ -230,7 +269,7 @@ export function recordedFromHistoryV1(
         const id = nextId();
         const literal = roleLayerFromMinted(id, step);
         const binding = { kind: 'role', where: { role: 'full-frame' } } as const;
-        const adjusted = adjustmentAreaV1(command, key, options.document, entries);
+        const adjusted = adjustmentAreaV1(command, key, options, entries);
         const area = adjusted?.area;
         const own = contexts.get(historyIndex);
         const source = area?.kind === 'area' && area.fromSelection ? contexts.get(area.entryIndex) : undefined;
@@ -258,6 +297,10 @@ export function recordedFromHistoryV1(
       }
       const id = nextId();
       if (step.type === 'minted-layer-property') restyled.set(id, restyledLayerIdsV1(command));
+      if (step.type === 'apply-look-preset' && isLookBesideV1(command, handWork)) {
+        steps.push({ ...cannotRepeat(id, historyIndex, producer), say: historyStepSay(step) + ': ' + INEXACT_SAY.layer });
+        return;
+      }
       steps.push(documentStepOk(step)
         ? { id, say: historyStepSay(step), from: { historyIndex, producer }, kind: 'document', literal: step, binding: { kind: 'literal' }, status: 'decided' }
         : cannotRepeat(id, historyIndex, producer));
@@ -337,5 +380,6 @@ function historyStepSay(step: AutomationRecipeStep): string {
   if (step.type === 'minted-layer-property') return 'Change the layer';
   if (step.type === 'resize-canvas') return 'Resize the canvas';
   if (step.type === 'apply-look-preset') return 'Apply ' + (getPreset(step.presetId)?.label ?? 'a Look');
+  if (step.type === 'operator-note') return step.note;
   return 'Recorded step';
 }
