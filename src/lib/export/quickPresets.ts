@@ -1,3 +1,4 @@
+import type { ComponentType } from 'react';
 import { isRecord } from '@/lib/guards';
 import { normalizeExportMetadata, type ExportMetadata } from './metadata';
 import type { ExportFormat } from './exportFormats';
@@ -90,10 +91,15 @@ interface AuthoredExportMetadata extends ExportMetadataOwner {
 let lastAuthoredMetadata: AuthoredExportMetadata | undefined;
 /** How each photo went out since the app was opened: a square exported in between must not send the print poster out as a square. */
 const lastOfPhoto = new Map<string, { readonly preset: QuickExportPreset; readonly authored: AuthoredExportMetadata | undefined }>();
-/** The linked sizes of a picture go out next month as they went out today; `sizeExports.ts`, which loads with them, keeps how. */
+/** What the linked sizes of a picture add to Export. The part that knows them loads with them and puts it here. */
 export interface SizeExports {
+  /** How each went out last, which holds after its file was closed. */
   readonly read: (documentId: string) => unknown;
   readonly write: (documentId: string, preset: QuickExportPreset) => void;
+  /** Sends them all again. False when no other one is open. */
+  readonly sendAll: () => Promise<boolean>;
+  /** Stands beside Export (`ExportAllSizes.tsx`). */
+  readonly Button: ComponentType<never>;
 }
 export const ofSizes: { exports: SizeExports | null } = { exports: null };
 

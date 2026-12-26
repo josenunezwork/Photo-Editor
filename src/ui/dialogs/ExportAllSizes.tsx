@@ -1,16 +1,12 @@
-import { Suspense, type ComponentProps } from 'react';
+import type { ComponentProps } from 'react';
 
-import { retryableLazy } from '@/lib/platform/retryableLazy';
-import { useEditorStore } from '@/state/editorStore';
+import { ofSizes } from '@/lib/export/quickPresets';
+import type { ExportAllSizesButton } from '@/ui/canvas/another-size-lazy/ExportAllSizesButton';
 
 import { rememberExportRun } from './lastExportFiles';
 
-/** Export works without it, so a button that did not load is left out. */
-const Button = retryableLazy(async () => ({
-  default: await import('@/ui/canvas/another-size-lazy/ExportAllSizesButton').then((part) => part.ExportAllSizesButton, () => () => null),
-}));
-
-/** The seat beside Export of a picture that has other sizes. */
-export function ExportAllSizes(props: Omit<ComponentProps<typeof Button>, 'remember'>) {
-  return useEditorStore((state) => state.document?.sizeLink) ? <Suspense fallback={null}><Button {...props} remember={rememberExportRun} /></Suspense> : null;
+/** The seat beside Export. Its button loads with the sizes of a picture. */
+export function ExportAllSizes(props: Omit<ComponentProps<typeof ExportAllSizesButton>, 'remember'>) {
+  const Button = ofSizes.exports?.Button as typeof ExportAllSizesButton | undefined;
+  return Button ? <Button {...props} remember={rememberExportRun} /> : null;
 }

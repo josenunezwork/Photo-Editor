@@ -13,7 +13,7 @@ function stored(): [string, unknown][] {
 }
 
 /** `sizeOf` gives the id of the size that is open as this document. */
-export const sizeExports = (sizeOf: (documentId: string) => string | undefined): SizeExports => ({
+export const sizeExports = (sizeOf: (documentId: string) => string | undefined): Pick<SizeExports, 'read' | 'write'> => ({
   read: (documentId) => { const size = sizeOf(documentId); return size && stored().find(([id]) => id === size)?.[1]; },
   write: (documentId, preset) => {
     const size = sizeOf(documentId);

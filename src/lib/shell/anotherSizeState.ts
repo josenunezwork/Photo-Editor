@@ -1,6 +1,8 @@
+import type { ComponentType } from 'react';
 import { create } from 'zustand';
 
 import type { ExportFormat } from '@/lib/export/exportFormats';
+import type { Document } from '@/model/Document';
 
 interface AnotherSizeDialogState {
   readonly asked: boolean;
@@ -25,10 +27,20 @@ interface SizeNewsState {
   readonly updating: boolean;
   /** Brings the change to every other open size, in one press. */
   readonly update: (() => void) | null;
+  /** Stands at the end of the tabs. */
+  readonly UpdateButton: ComponentType<{ activeTabId: string | null }> | null;
+  /** Where a size goes at its first save. `projectWith` gives the project a photo lies in. */
+  readonly projectFor: ((size: Document, projectWith: (documentId: string) => Promise<string | null>) => Promise<ProjectOfSizes>) | null;
+}
+export interface ProjectOfSizes {
+  /** The one another size lies in. */
+  readonly projectId: string | null;
+  /** For a project that has to be made: the picture's own name, not that of its square. */
+  readonly name: string;
 }
 
-/** What the open sizes of one picture have for each other. What finds it out loads once such a picture is open. */
-export const useSizeNews = create<SizeNewsState>(() => ({ open: [], behind: new Map(), from: null, updating: false, update: null }));
+/** What the open sizes of one picture have for each other. What finds it out loads once such a picture is open, and brings its pieces along. */
+export const useSizeNews = create<SizeNewsState>(() => ({ open: [], behind: new Map(), from: null, updating: false, update: null, UpdateButton: null, projectFor: null }));
 export const updateSizes = (): void => { useSizeNews.getState().update?.(); };
 
 /** One thing that was changed in more than one size. */

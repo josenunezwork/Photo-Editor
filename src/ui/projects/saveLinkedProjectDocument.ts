@@ -4,6 +4,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { noticesAreGathered, operationNotificationPolicy, saveFailedPolicy, saveOperation, saveRecoveredPolicy, saveStorageFullPolicy, shownEverywhere, type NotificationAction, type NotificationPolicy } from '@/lib/platform/notifications';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, StorageFullError, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 import { openProjectHub, openProjectsForStorage } from '@/lib/shell/projectHub';
+import { useSizeNews } from '@/lib/shell/anotherSizeState';
 import { provideSaveAll } from '@/lib/shell/saveAllPort';
 import type { Document } from '@/model/Document';
 import { loadProjectStrict } from '@/lib/library/libraryDb';
@@ -173,8 +174,7 @@ async function projectWith(documentId: string): Promise<string | null> {
 async function savePhotoToNewProject({ document, photo: atSave, actions }: TakenPhoto, hasLease: boolean): Promise<boolean> {
   const operation = saveOperation(document.id, 'projects');
   const title = document.name.trim() || 'Untitled';
-  const sizes = document.sizeLink && await import('@/ui/canvas/another-size-lazy/projectOfSizes').then((rule) => rule.projectOfSizes(document, projectWith)).catch(() => null);
-  const beside = sizes && sizes.projectId;
+  const sizes = document.sizeLink && await useSizeNews.getState().projectFor?.(document, projectWith), beside = sizes?.projectId;
   const reservation = reserveProjectName(sizes?.name.trim() || title, useLibraryStore.getState().projects.map(project => project.name));
   try {
     if (!hasLease) throw new Error(COPY.saveBusy);
@@ -197,8 +197,9 @@ async function savePhotoToNewProject({ document, photo: atSave, actions }: Taken
         thumbnail, source: { kind: 'snapshot', tileDocumentId: saved.tileDocumentId, fidelity: saved.fidelity },
         addedAt: Date.now(), revisionAtAdd: document.revision, storageBytes: saved.estimatedBytes,
       };
-      if (beside) await useLibraryStore.getState().addDocumentToProject(beside, ref);
-      const project = beside ? useLibraryStore.getState().projects.find(({ id }) => id === beside)! : await useLibraryStore.getState().createProject(reservation.name, [ref], reservation);
+      const library = useLibraryStore.getState();
+      if (beside) await library.addDocumentToProject(beside, ref);
+      const project = beside ? useLibraryStore.getState().projects.find(({ id }) => id === beside)! : await library.createProject(reservation.name, [ref], reservation);
       committed = true;
       const stored = project.documents.find(({ id }) => id === ref.id) ?? project.documents[0];
       linkage.rememberProjectDocumentLink(document.id, linkage.projectDocumentLink(project.id, stored, document.revision, project.createdAt), false);

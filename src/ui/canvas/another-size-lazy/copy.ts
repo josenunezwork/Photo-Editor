@@ -22,13 +22,19 @@ export const ANOTHER_SIZE_COPY = {
 /** Two names in full, more of them as a number. */
 const named = (titles: readonly string[]): string => (titles.length > 2 ? countNoun(titles.length, 'size') : titles.map((title) => shortenName(title, 28)).join(' and '));
 
+const inWords = (titles: readonly string[]): string => titles.map((title) => shortenName(title, 28)).join(', ').replace(/, (?!.*, )/u, ' and ');
+const upToThree = (titles: readonly string[]): string => (titles.length > 3 ? countNoun(titles.length, 'size') : inWords(titles));
+
 export const SIZE_NEWS_COPY = {
   step: (from: string) => `Update from ${shortenName(from, 28)}`,
   title: 'Update Sizes',
+  bringsTo: (titles: readonly string[]) => `Brings what changed here to ${upToThree(titles)}`,
+  bringsFrom: (from: string, titles: readonly string[]) => `Brings what changed in ${shortenName(from, 28)} to ${upToThree(titles)}`,
+  updating: 'Updating…',
   hint: 'Changed in more than one size. Choose the one that all of them get.',
   each: 'Leave each as it is',
   takenOut: 'Taken out',
-  sizes: (titles: readonly string[]) => titles.map((title) => shortenName(title, 28)).join(', ').replace(/, (?!.*, )/u, ' and '),
+  sizes: inWords,
   updated: (titles: readonly string[]) => `${named(titles)} updated`,
   takenBack: (titles: readonly string[], kept: number) => (titles.length === 0 ? (kept > 0 ? 'Changed since. Use Undo in each size.' : 'Already undone')
     : `${named(titles)} as before` + (kept > 0 ? `. ${countNoun(kept, 'size')} changed since; use Undo there.` : '')),

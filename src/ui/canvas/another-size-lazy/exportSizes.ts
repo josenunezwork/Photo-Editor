@@ -8,6 +8,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { peekPublishedCanvasActions, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { repeatLastExport } from '@/ui/dialogs/quickExport';
+import { tabsSettled } from '@/ui/layout/stepPhoto';
 
 import { EXPORT_SIZES_COPY as COPY } from './copy';
 import { readPrints } from './pixelPrints';
@@ -50,7 +51,7 @@ async function sendFront(repeat: typeof repeatLastExport, actions: CanvasActions
 }
 
 async function sendAll(): Promise<void> {
-  const [{ repeatLastExport }, { tabsSettled }] = await Promise.all([import('@/ui/dialogs/quickExport'), import('@/ui/layout/stepPhoto')]);
+  const { repeatLastExport } = await import('@/ui/dialogs/quickExport');
   await tabsSettled(ARRIVAL_WAIT_MS);
   const first = front(), sizes = openSizes(), shown = sizes.find(({ isOpen }) => isOpen), documentId = shown?.document.id ?? '', preset = loadLastExportPreset(documentId);
   if (!shown || !preset) { say(COPY.left(0, sizes.map(({ title }) => title)), 'error', undefined, undefined, notice({ kind: 'dismissed' })); return; }

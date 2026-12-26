@@ -9,8 +9,12 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
+import { ExportAllSizesButton } from './ExportAllSizesButton';
+import { exportSizes } from './exportSizes';
 import { readPrints } from './pixelPrints';
+import { projectOfSizes } from './projectOfSizes';
 import { openSizes, sizesBehind, updateSizes } from './updateSizes';
+import { UpdateSizesButton } from './UpdateSizesButton';
 
 /** A drag changes the picture with every frame, so it is looked at once the hand rests. */
 const SOON_MS = 250;
@@ -47,8 +51,11 @@ export function watchSizes(actions: () => CanvasActions | null): () => void {
     soon = window.setTimeout(look, SOON_MS);
     rest = window.setTimeout(() => { void read(); }, REST_MS);
   };
-  ofSizes.exports = sizeExports((documentId) => openSizes().find(({ document }) => document.id === documentId)?.document.sizeLink?.size);
-  useSizeNews.setState({ update: () => { const now = actions(); if (now) void updateSizes(now); } });
+  ofSizes.exports = {
+    ...sizeExports((documentId) => openSizes().find(({ document }) => document.id === documentId)?.document.sizeLink?.size),
+    sendAll: () => exportSizes('ask'), Button: ExportAllSizesButton,
+  };
+  useSizeNews.setState({ projectFor: projectOfSizes, UpdateButton: UpdateSizesButton, update: () => { const now = actions(); if (now) void updateSizes(now); } });
   const stops = [
     useEditorStore.subscribe((state, before) => { if (state.document !== before.document) changed(); }),
     useDocumentTabsStore.subscribe((state, before) => { if (state.tabs !== before.tabs || state.activeTabId !== before.activeTabId) changed(); }),
