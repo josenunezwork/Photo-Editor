@@ -12,7 +12,7 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
     ['place-as-layer', 'replace-contents'],
     ['save-project', 'save-all', 'save-project-file', 'save-project-as', 'revert-to-saved'],
     ['export-as', 'quick-export', 'quick-export-png', 'Export Layered File', 'print', 'share'],
-    ['prepare-image-sizes', 'make-marketplace-ready-images', 'brand-kits'],
+    ['convert-photos', 'prepare-image-sizes', 'make-marketplace-ready-images', 'brand-kits'],
     ['document-info', 'show-in-finder', 'duplicate-document', 'review-recovery-checkpoints', 'close-document', 'close-all'],
   ],
   Edit: [
@@ -33,7 +33,7 @@ export const SYSTEM_MENU_LAYOUT: Readonly<Record<DesktopMenu, readonly (readonly
   Layer: [
     ['new-layer', 'New Adjustment Layer', 'add-from-another-photo', 'add-text-layer', 'words-on-photo', 'add-badge', 'New Frame', 'change-photo-layout'],
     ['rename-layer', 'Duplicate', 'delete-layer'],
-    ['Masks', 'create-clipping-mask', 'add-contact-shadow'],
+    ['Masks', 'create-clipping-mask', 'add-contact-shadow', 'turn-into-shapes'],
     ['Transform', 'Align & Snap', 'Arrange'],
     ['Groups', 'Selected Layers', 'Merge', 'Visibility, Lock & Label'],
     ['Selection', 'Specialist Tools'],

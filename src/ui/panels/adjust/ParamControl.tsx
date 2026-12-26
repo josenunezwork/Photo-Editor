@@ -120,7 +120,7 @@ function ParamControlView({ createGesture, histogram, node, setParam, spec: regi
               }
             }} onClick={(event) => {
               if (isComposing?.()) return;
-              openColorReview(spec.name, new WeakRef(event.currentTarget));
+              openColorReview(event.currentTarget, spec.name);
             }} type="button">{EFFECT_COLOR_REVIEW_COPY.launch}</button> : null}
         </div>
       </div>

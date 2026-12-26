@@ -1,4 +1,4 @@
-import type { SpeckFind } from '@/lib/specks/findSpecks';
+import type { SpeckMask } from '@/lib/specks/speckPatches';
 
 import FindSpecksWorker from './findSpecks.worker?worker';
 import type { SpeckPatchJob, SpeckWorkerRequest, SpeckWorkerResponse } from './speckWorkerProtocol';
@@ -42,9 +42,9 @@ export const searchForSpecks = async (width: number, height: number, pixels: Arr
 const JOBS_PER_WORKER = 8;
 const MOST_WORKERS = 4;
 
-/** The new bytes of every job, in order, or null when stopped. */
+/** The new bytes of every job, in order, or null when stopped. Nothing is copied from `finds`. */
 export async function fillSpecks(
-  jobs: readonly SpeckPatchJob[], finds: readonly SpeckFind[], signal: AbortSignal, onProgress: (fraction: number) => void,
+  jobs: readonly SpeckPatchJob[], finds: readonly SpeckMask[], signal: AbortSignal, onProgress: (fraction: number) => void = () => undefined,
 ): Promise<readonly (Uint8Array | null)[] | null> {
   const workers = Math.min(MOST_WORKERS, Math.ceil(jobs.length / JOBS_PER_WORKER));
   const done = new Array<number>(workers).fill(0);

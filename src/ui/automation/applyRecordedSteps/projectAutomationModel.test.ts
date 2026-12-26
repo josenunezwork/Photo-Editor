@@ -10,13 +10,13 @@ import {
   serializeAiTreatmentPlanArtifact,
 } from '@/lib/automation/project/aiTreatmentPlan';
 import { buildProjectBatchSubmission } from '@/lib/automation/project/jobs/projectBatchPlan';
-import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/lookPresetSnapshots';
+import { captureLookPresetSnapshotV1 } from '@/lib/automation/project/captureLookPresetSnapshot';
 import { OP_PRESETS } from '@/engine/ops/presets';
 import {
   PROJECT_BATCH_ACTION_POLICY_ERROR,
   PROJECT_BATCH_FORBIDDEN_PHOTO_ACTION_IDS,
 } from '@/lib/automation/project/projectBatchActionPolicy';
-import { createProjectMissionScopeV1 } from '@/lib/automation/project/projectMissionScope';
+import { createProjectMissionScopeV1 } from '@/lib/automation/project/validateProjectMissionScope';
 
 import {
   countProjectAutomationSources,

@@ -135,6 +135,7 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/codec-worker-export': 104 * KB,
   'worker-lazy/codec-worker-recovery': 55 * KB,
   'worker-lazy/combineGroupPhotos.worker': 19 * KB,
+  'worker-lazy/convertPhotos.worker': 62 * KB,
   'worker-lazy/detailUpscale.worker': 8 * KB,
   // 2026-12-25: raised from 21 kB; telling scan dust from stars, lamps and freckles, and following hairs, adds 3.4 kB.
   'worker-lazy/findSpecks.worker': 25 * KB,
@@ -168,6 +169,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/selectionFill.worker': 29 * KB,
   'worker-lazy/subjectCutout.worker': 209 * KB,
   'worker-lazy/tileEncode.worker': 8 * KB,
+  // 2026-12-26: Turn into Shapes follows the outlines here (19.45 kB measured).
+  'worker-lazy/traceShapes.worker': 24 * KB,
   'worker-lazy/upscale.worker': 23 * KB,
   'worker-lazy/wandSelect.worker': 12 * KB,
   'worker-lazy/wholeLayerFilter.worker': 29 * KB,
