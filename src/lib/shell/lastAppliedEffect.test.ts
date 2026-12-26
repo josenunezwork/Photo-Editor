@@ -88,6 +88,22 @@ describe('subscribeAppliedEffects', () => {
   it('does not offer a layer that was added with nothing else', async () => {
     expect(await offerFrom(() => store().addLayer())).toBeNull();
   });
+
+  it('controls Brightness by default for Brightness-Contrast, and keeps Contrast locked even at 0%', async () => {
+    const fresh = (await offerFrom(() => store().addEffectToActiveLayer('brightness-contrast')))!;
+    expect(appliedEffectStatus(fresh, store())).toMatchObject({ valueText: 'Brightness 0%' });
+    const contrastOnly = (await offerFrom(() => store().applyPresetDefinition({
+      id: 'contrast-only', label: 'Contrast Only', nodes: [{ type: 'brightness-contrast', params: { brightness: 0, contrast: 0.1 } }],
+    })))!;
+    expect(appliedEffectStatus(contrastOnly, store())).toMatchObject({ valueText: 'Contrast 10%' });
+    const atZero = stepAppliedEffect(contrastOnly, 'less')!;
+    expect(appliedEffectStatus(atZero, store())).toMatchObject({ valueText: 'Contrast 0%' });
+    const restored = stepAppliedEffect(atZero, 'more')!;
+    expect(appliedEffectStatus(restored, store())).toMatchObject({ valueText: 'Contrast 10%' });
+    const node = store().document!.layers[0]!.effects.find((effect) => effect.id === contrastOnly.nodeId)!;
+    expect(node.params.brightness).toBe(0);
+    expect(node.params.contrast).toBe(0.1);
+  });
 });
 
 describe('appliedEffectStatus', () => {

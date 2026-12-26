@@ -1,5 +1,5 @@
 /** Native picker descriptors and file-route messages share one supported-format contract. */
-import { APP_SHORT_NAME, A_SHORT_NAME } from '@/lib/brand';
+import { APP_SHORT_NAME } from '@/lib/brand';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { isModulePreloadError } from '@/lib/platform/errorLog';
 import { operationNotificationPolicy, type NotificationPolicy } from '@/lib/platform/notifications';
@@ -26,7 +26,7 @@ export const SAVE_PROJECT_ACCEPT_TYPES: FilePickerAcceptType[] = [
 /** HTML accepts a comma-separated string, unlike File System Access descriptors. */
 export const OPEN_FILE_INPUT_ACCEPT = `${[...PROJECT_ARCHIVE_EXTENSIONS, ...PROJECT_FILE_EXTENSIONS].join(',')},.ora,.psd,.psb,application/x-gimpshop-project,application/x-gimpshop,image/openraster,image/vnd.adobe.photoshop,image/png,image/jpeg,image/webp,.svg,image/svg+xml,.avif,.heic,.heif,.hif,.tif,.tiff,image/avif,image/heic,image/heif,image/tiff,${RAW_DECODED_EXTENSIONS.join(',')},image/*`;
 
-const OPENABLE_KINDS = `Open a JPEG, PNG, WebP, HEIC, TIFF or camera RAW (DNG, NEF or ARW) photo, an SVG drawing, or ${A_SHORT_NAME}, Photoshop or OpenRaster file.`;
+const OPENABLE_KINDS = `Open a JPEG, PNG, WebP, HEIC, TIFF, RAW, SVG, Photoshop, OpenRaster or ${APP_SHORT_NAME} file.`;
 
 export const UNSUPPORTED_OPEN_FILE_MESSAGE = `This file type can’t be opened. The file is unchanged. ${OPENABLE_KINDS}`;
 
