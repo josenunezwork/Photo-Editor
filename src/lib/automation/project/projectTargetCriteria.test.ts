@@ -8,8 +8,8 @@ import {
   createProjectTargetCriteriaV1,
   fingerprintProjectTargetCriteriaV1,
   parseProjectTargetCriteriaV1,
-  resolveProjectTargetCriteriaV1,
 } from './projectTargetCriteria';
+import { resolveProjectTargetCriteriaV1 } from './resolveProjectTargetCriteria';
 
 function ref(
   id: string,
