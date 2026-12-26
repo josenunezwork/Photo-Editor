@@ -1,7 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 
-import { clsx } from 'clsx';
-
 import type { Compositor } from '@/engine/Compositor';
 import { layerHasVisibleAncestry, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import type { ShowNotification } from '@/lib/platform/notifications';
@@ -22,6 +20,7 @@ import { spotHealLayerIsEligible } from '@/ui/canvas/pixelOps/strokeSamples';
 import type { WholeLayerPixelOpRun } from '@/ui/canvas/pixelOps/wholeLayerPixelOpRun';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { Slider } from '@/ui/primitives/Slider';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { commitCleanedSpecks, type CleanedPatch } from './commitCleanedSpecks';
 import { FIND_SPECKS_COPY as COPY } from './findSpecksCopy';
 import { areaIsInReach, speckAt, speckIsInReach, speckRingPath } from './speckRings';
@@ -102,6 +101,7 @@ function FindSpecksOverlay({
   barClassName, commitLayerTileCommand, compositorRef, dirtyRef, editIsActive, showToast, spacePressedRef, target,
 }: FindSpecksProps & { readonly target: Target | string }) {
   const viewport = useEditorStore((state) => state.viewport);
+  const canvasWidth = useEditorStore((state) => state.canvasSize.width);
   const [phase, setPhase] = useState<Phase>(() => (typeof target === 'string' ? { kind: 'stopped', reason: target } : { kind: 'looking' }));
   const [finds, setFinds] = useState<readonly SpeckFind[]>([]);
   const [busyAreas, setBusyAreas] = useState(0);
@@ -264,6 +264,21 @@ function FindSpecksOverlay({
     if (phase.kind === 'cleaning') setPhase({ kind: 'found' });
     else closeFindSpecks();
   };
+  const stopRef = useRef(stop);
+  stopRef.current = stop;
+  // The status bar promises "Esc closes it"; honor Escape even when focus moved to a panel, unless a dialog or menu owns it.
+  useEffect(() => {
+    const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (globalThis.document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
+      const el = event.target instanceof HTMLElement ? event.target : null;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+      event.preventDefault();
+      stopRef.current();
+    };
+    window.addEventListener('keydown', onWindowKeyDown);
+    return () => window.removeEventListener('keydown', onWindowKeyDown);
+  }, []);
 
   const localPoint = (event: PointerEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -368,8 +383,8 @@ function FindSpecksOverlay({
           </span>
         </div>
       </div>
-      <div className={clsx(barClassName, '!flex-nowrap')} data-find-specks="bar" onKeyDown={onKeyDown} onPointerDown={(event) => event.stopPropagation()}>
-        <div className="flex min-h-7 min-w-0 flex-1 items-center gap-2 rounded bg-input px-2 text-[12px]">
+      <div className={barClassName} data-find-specks="bar" onKeyDown={onKeyDown} onPointerDown={(event) => event.stopPropagation()}>
+        <div className="flex min-h-7 min-w-0 flex-auto items-center gap-2 rounded bg-input px-2 text-[12px]">
           {busy ? <BusyMark progress={phase.kind === 'cleaning' ? phase.fraction : null} /> : null}
           <span className="numeric min-w-[4.5rem] shrink-0 whitespace-nowrap text-primary" role="status">
             {status}
@@ -384,7 +399,11 @@ function FindSpecksOverlay({
               <span aria-hidden="true">{COPY.many}</span>
             </span>
           ) : null}
-          {ready && busyAreas > 0 ? <span className="min-w-0 truncate text-[11px] text-secondary" title={COPY.busyAreas(busyAreas)}>{`· ${COPY.busyAreasShort(busyAreas)}`}</span> : null}
+          {ready && busyAreas > 0 && canvasWidth >= 720 ? (
+            <Tooltip content={COPY.busyAreas(busyAreas)} side="top">
+              <span className="shrink-0 whitespace-nowrap text-[11px] text-secondary">{`· ${COPY.busyAreasShort(busyAreas)}`}</span>
+            </Tooltip>
+          ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <button className={BUTTON_CLASS + 'btn-quiet bg-button-fill text-primary hover:bg-button-fill-hover'} onClick={stop} type="button">

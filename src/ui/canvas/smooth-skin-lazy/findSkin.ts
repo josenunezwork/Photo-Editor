@@ -4,8 +4,7 @@ import type { LocalSegmentationRuntime } from '@/ui/canvas/segmentation-lazy/loc
 import { findSkinInRuntime, type FoundSkin, type SkinAreaSize } from './findSkinRuntime';
 import type { SkinPhoto } from './skinArea';
 
-export type { FoundSkin, SkinAreaSize, SkinDocumentRef } from './findSkinRuntime';
-export { findSkinInRuntime } from './findSkinRuntime';
+export type { FoundSkin } from './findSkinRuntime';
 
 let runtime: Promise<LocalSegmentationRuntime> | null = null;
 const people = () => runtime ??= import('@/ui/canvas/segmentation-lazy/localSegmentationRuntime')
