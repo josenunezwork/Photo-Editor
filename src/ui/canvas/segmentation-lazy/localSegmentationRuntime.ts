@@ -40,7 +40,7 @@ export class LocalSegmentationCorruptModelError extends Error {
   constructor(message = 'The bundled local segmentation model failed its integrity check.') { super(message); this.name = 'LocalSegmentationCorruptModelError'; }
 }
 export class LocalSegmentationCancelledError extends Error {
-  constructor() { super('Canceled.'); this.name = 'LocalSegmentationCancelledError'; }
+  constructor() { super('Local segmentation was cancelled.'); this.name = 'LocalSegmentationCancelledError'; }
 }
 
 function throwIfAborted(signal?: AbortSignal): void { if (signal?.aborted) throw new LocalSegmentationCancelledError(); }
