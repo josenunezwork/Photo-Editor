@@ -73,6 +73,8 @@ radius; a polygon and a star have 3 to 12 sides or points.
 **Fill** and **Stroke** switch the inside and the outline on and off. After drawing, everything is in the **Adjust** panel: colors, a
 **Gradient**, how wide the outline is, whether it lies inside or outside, how corners and ends look, and dashes.
 
+To turn a logo, drawing, signature or photo into editable vector layers, choose **Layer ▸ Turn into Shapes…**; it picks a starting point for the picture, lets you leave a one-color background out, and puts one shape layer per color into a group you can export as SVG.
+
 ## Draw a path with the Pen
 
 1. Press `P`. Click for a corner; press and drag for a curve. ⇧ keeps lines at 45°.

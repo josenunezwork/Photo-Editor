@@ -66,4 +66,14 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/dialogs/combineGroupDocument.ts',
     'src/ui/dialogs/combineGroupPhotosCopy.ts',
   ],
+  // Layer ▸ Turn into Shapes…: its preview dialog, vector tracer, layer builder, and worker client.
+  'menu-rare-turn-into-shapes': [
+    'src/lib/vector/traceColor.ts',
+    'src/lib/vector/traceGeometry.ts',
+    'src/lib/vector/traceLayerPlan.ts',
+    'src/lib/vector/tracePicture.ts',
+    'src/lib/vector/traceTypes.ts',
+    'src/lib/vector/traceWorkerClient.ts',
+    'src/ui/dialogs/TurnIntoShapesDialog.tsx',
+  ],
 } as const;

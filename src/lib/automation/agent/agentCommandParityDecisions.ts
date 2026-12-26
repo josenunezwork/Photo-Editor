@@ -694,6 +694,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.layer.toggle-only-this-layer': { tier: 'reviewed-local', rationale: 'Bulk visibility across the stack; the typed tool sets one observed layer per call.' },
   'editor.layer.toggle-selected-layer-locks': { tier: 'reviewed-local', rationale: 'Multi-select locking; the typed tool addresses one observed layer per call.' },
   'editor.layer.toggle-selected-layers': { tier: 'reviewed-local', rationale: 'Multi-select visibility; the typed tool addresses one observed layer per call.' },
+  'editor.layer.turn-into-shapes': { tier: 'reviewed-local', rationale: 'The person reviews the traced colors, detail, smoothness and background preview before creating the vector group.' },
   'editor.layer.ungroup-layer': { tier: 'agent-run', rationale: 'manage_layer_stack ungroup on one observed unlocked, unmasked group; the editor menu reviews impact and requires UI input.' },
   'editor.layer.vector-path-to-selection': { tier: 'reviewed-local', rationale: 'Requires a human-authored vector path; the harness cannot draw one.' },
   'editor.preset.fx.beveled-button': { tier: 'agent-run', rationale: 'manage_layer_stack apply-style-preset with presetId beveled-button.' },

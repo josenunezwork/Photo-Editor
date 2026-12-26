@@ -162,6 +162,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/selectionFill.worker': 29 * KB,
   'worker-lazy/subjectCutout.worker': 209 * KB,
   'worker-lazy/tileEncode.worker': 8 * KB,
+  // 2026-12-26: standalone vector tracing + off-main-thread rasterization worker (~19.5 kB esbuild gzip-9).
+  'worker-lazy/traceShapes.worker': 24 * KB,
   'worker-lazy/upscale.worker': 23 * KB,
   'worker-lazy/wandSelect.worker': 12 * KB,
   'worker-lazy/wholeLayerFilter.worker': 29 * KB,
