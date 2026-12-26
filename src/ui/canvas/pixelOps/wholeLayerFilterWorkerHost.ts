@@ -1,5 +1,6 @@
 import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 import type { SelectionEditCoverage } from './coverage';
+import { enforceLockedTransparency } from './wholeLayerFilterMerge';
 import type { WholeLayerFilterCoverage } from './wholeLayerFilterSelection';
 import {
   NEWER_KERNELS,
@@ -1396,17 +1397,7 @@ export class WholeLayerFilterWorkerHost {
     if (stage.restoreAlphaFrom !== null) {
       const endOffset = dstOffset + bandBytes.length;
       if (stage.preserveAlpha) {
-        for (let i = dstOffset; i < endOffset; i += 4) {
-          const a = stage.restoreAlphaFrom[i + 3]!;
-          if (a === 0) {
-            stage.destination[i] = stage.restoreAlphaFrom[i]!;
-            stage.destination[i + 1] = stage.restoreAlphaFrom[i + 1]!;
-            stage.destination[i + 2] = stage.restoreAlphaFrom[i + 2]!;
-            stage.destination[i + 3] = 0;
-          } else {
-            stage.destination[i + 3] = a;
-          }
-        }
+        enforceLockedTransparency(stage.restoreAlphaFrom, stage.destination, dstOffset, endOffset);
       } else {
         for (let a = dstOffset + 3; a < endOffset; a += 4) {
           stage.destination[a] = stage.restoreAlphaFrom[a]!;

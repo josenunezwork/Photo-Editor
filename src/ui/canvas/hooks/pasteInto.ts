@@ -37,7 +37,8 @@ export interface PasteClipboardImagePorts {
 export async function pasteClipboardImage(ports: PasteClipboardImagePorts): Promise<CanvasActionOutcome> {
   // Capture gate ownership before the first await so `runEditorCommand` does not deadlock on `openImageInDocumentTab`.
   const executionGateAlreadyOwned = isEditorExecutionGateOwnedSynchronously();
-  const revisionBefore = useEditorStore.getState().document?.revision ?? null;
+  const before = useEditorStore.getState().document;
+  const revisionBefore = before?.revision ?? null;
   try {
     const intent = imageImportIntent(useEditorStore.getState());
     const file = await ports.readFile();
@@ -55,7 +56,8 @@ export async function pasteClipboardImage(ports: PasteClipboardImagePorts): Prom
     if (!opened || !after) {
       return canvasActionNoOp(PLACE_IMAGE_UNAVAILABLE_MESSAGE, revisionBefore);
     }
-    return canvasActionAppliedAtRevision('Paste', revisionBefore, after.revision);
+    // When Paste opens a brand-new tab (e.g. from Start), its starting revision can equal the prior tab's revision.
+    return canvasActionAppliedAtRevision('Paste', before?.id === after.id ? revisionBefore : null, after.revision);
   } catch (error) {
     const reason = clipboardPasteErrorMessage(error, typeof navigator.clipboard?.read === 'function');
     ports.showToast(reason, 'error');

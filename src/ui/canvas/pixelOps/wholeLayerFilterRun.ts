@@ -2,6 +2,7 @@ import { resampleBilinearUncached, type CarveImage } from '@/lib/bilinearResampl
 
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 
+import { enforceLockedTransparency } from './wholeLayerFilterMerge';
 import type { WholeLayerFilterSpec } from './wholeLayerFilterSpec';
 
 /** Smallest working edge worth running a spatial filter at. */
@@ -55,17 +56,7 @@ export function applyWholeLayerFilter(
 
   const restored = resampleBilinearUncached(processed, image.width, image.height);
   if (preserveAlpha) {
-    for (let i = 0; i < restored.data.length; i += 4) {
-      const a = image.data[i + 3]!;
-      if (a === 0) {
-        restored.data[i] = image.data[i]!;
-        restored.data[i + 1] = image.data[i + 1]!;
-        restored.data[i + 2] = image.data[i + 2]!;
-        restored.data[i + 3] = 0;
-      } else {
-        restored.data[i + 3] = a;
-      }
-    }
+    enforceLockedTransparency(image.data, restored.data);
   } else {
     for (let a = 3; a < restored.data.length; a += 4) {
       restored.data[a] = image.data[a];

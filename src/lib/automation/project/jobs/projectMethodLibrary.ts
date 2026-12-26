@@ -537,8 +537,8 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
             // Any metadata change after Keep requires review; restoring an old row must not erase a later rating or note.
             // Opening a photo (`lastOpenedAt`/`openCount`) is no edit; carry its current open stats onto the restored row.
             // Keep clears import provenance when installing a new head, so the post-Keep row must not carry it.
-            const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot,
-              lastOpenedAt: _priorLastOpenedAt, openCount: _priorOpenCount, ...priorWithoutProvenance } = data.priorRef;
+            const { lastOpenedAt: _priorLastOpenedAt, openCount: _priorOpenCount, ...priorWithoutOpenStats } = data.priorRef;
+            const { sourceByteHash: _priorSourceByteHash, importedSnapshot: _priorImportedSnapshot, ...priorWithoutProvenance } = priorWithoutOpenStats;
             const openStats = {
               ...(ref.lastOpenedAt !== undefined ? { lastOpenedAt: ref.lastOpenedAt } : {}),
               ...(ref.openCount !== undefined ? { openCount: ref.openCount } : {}),
@@ -559,9 +559,8 @@ export function createProjectMethodLibraryPorts(host: ProjectMethodLibraryHost) 
               && data.priorRef.layerCount === 1
               && ref.originalHandle === undefined
               && ref.originalFolder === undefined;
-            const { importedSnapshot: _droppedImportedSnapshot, lastOpenedAt: _droppedLastOpenedAt, openCount: _droppedOpenCount, ...priorWithoutImportedSnapshot } = data.priorRef;
-            const { lastOpenedAt: _keptLastOpenedAt, openCount: _keptOpenCount, ...priorWithImportedSnapshot } = data.priorRef;
-            const restoredBase = { ...(keepsImportedSnapshot ? priorWithImportedSnapshot : priorWithoutImportedSnapshot), ...openStats };
+            const { importedSnapshot: _droppedImportedSnapshot, ...priorWithoutImportedSnapshot } = priorWithoutOpenStats;
+            const restoredBase = { ...(keepsImportedSnapshot ? priorWithoutOpenStats : priorWithoutImportedSnapshot), ...openStats };
             // The link verified above must still be the one on the row; a changed link refuses rather than guessing.
             if (relink && data.priorSourceKind === 'folder' && (link?.kind !== 'folder'
               || ref.originalFolder!.grantId !== link.grantId || ref.originalFolder!.path !== link.path)) return null;

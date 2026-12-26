@@ -1,6 +1,6 @@
 import { interpolateRgbaLinearPremultiplied } from '@/lib/bilinearResample';
 import { linearToSrgbChannel } from '@/lib/color/color';
-import { mergeInsideSelection } from './wholeLayerFilterMerge';
+import { enforceLockedTransparency, mergeInsideSelection } from './wholeLayerFilterMerge';
 import { applyWholeLayerFilter } from './wholeLayerFilterRun';
 import type { WholeLayerFilterSpec } from './wholeLayerFilterSpec';
 import { PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';
@@ -65,20 +65,6 @@ function isWorkerCoverage(
   if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > width || y + h > height) return false;
   if (candidate.bytes === null) return true;
   return candidate.bytes instanceof ArrayBuffer && candidate.bytes.byteLength === w * h;
-}
-
-function enforceLockedTransparency(original: Uint8ClampedArray, output: Uint8ClampedArray): void {
-  for (let i = 0; i < output.length; i += 4) {
-    const a = original[i + 3]!;
-    if (a === 0) {
-      output[i] = original[i]!;
-      output[i + 1] = original[i + 1]!;
-      output[i + 2] = original[i + 2]!;
-      output[i + 3] = 0;
-    } else {
-      output[i + 3] = a;
-    }
-  }
 }
 
 function isRunRequest(value: unknown): value is WholeLayerFilterRunRequest {

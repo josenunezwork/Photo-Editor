@@ -377,14 +377,17 @@ describe('AutomationMutationExecutor', () => {
     try {
       let clipboardFile: File | null = new File([new Uint8Array([1])], 'pasted.png', { type: 'image/png' });
       const showToast = vi.fn();
-      const openImage = vi.fn(async (_file: File, _mode: 'open' | 'place', options: { executionGateAlreadyOwned?: boolean }) => {
-        const place = async () => {
+      const openImage = vi.fn(async (_file: File, mode: 'open' | 'place', options: { executionGateAlreadyOwned?: boolean }) => {
+        const apply = async () => {
           const current = useEditorStore.getState().document!;
-          useEditorStore.setState({ document: { ...current, revision: current.revision + 1 } });
+          useEditorStore.setState({
+            document: mode === 'open' ? createBlankDocument(10, 10) : { ...current, revision: current.revision + 1 },
+            hubOpen: false,
+          });
           return true;
         };
         // Mirrors `openImageInDocumentTab`: re-entering `automationExecutionGate.runExclusive` here deadlocks `runEditorCommand`.
-        return options.executionGateAlreadyOwned ? place() : automationExecutionGate.runExclusive(place);
+        return options.executionGateAlreadyOwned ? apply() : automationExecutionGate.runExclusive(apply);
       });
       const pasteSource: EditorCommandSource = {
         automation: editorCommandAutomationMeta('Edit', 'Paste Photo', {
@@ -398,13 +401,23 @@ describe('AutomationMutationExecutor', () => {
       };
       const { executor } = subject({
         getEditorCommands: () => [pasteSource],
-        getStatus: () => revisionStatus(useEditorStore.getState().document?.revision ?? 0),
+        getStatus: () => {
+          const doc = useEditorStore.getState().document;
+          const status = revisionStatus(doc?.revision ?? 0);
+          return doc ? { ...status, document: { ...status.document!, id: doc.id } } : status;
+        },
       });
 
       const result = await executor.runEditorCommand({ id: 'editor.edit.paste-place-image', confirmed: true });
       expect(result.outcome).toBe('completed');
       expect(result.status.document?.revision).toBe(base.revision + 1);
       expect(openImage).toHaveBeenCalledWith(clipboardFile, 'place', expect.objectContaining({ executionGateAlreadyOwned: true, pasted: true }));
+
+      // Opening a new tab from Start when the previous tab had the same starting revision also completes cleanly.
+      useEditorStore.setState({ document: createBlankDocument(10, 10), hubOpen: true });
+      const opened = await executor.runEditorCommand({ id: 'editor.edit.paste-place-image', confirmed: true });
+      expect(opened.outcome).toBe('completed');
+      expect(opened.status.document?.id).not.toBe(opened.statusBefore.document?.id);
 
       clipboardFile = null;
       await expect(executor.runEditorCommand({ id: 'editor.edit.paste-place-image', confirmed: true }))

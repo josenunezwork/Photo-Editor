@@ -479,6 +479,26 @@ function isDisplayLost(compositorRef: MutableRefObject<Compositor | null> | unde
   return Boolean(compositorRef && (!compositorRef.current || compositorRef.current.isContextLost?.() === true));
 }
 
+function createStrokeSourceGuarded<T>(
+  compositor: Compositor,
+  backupId: string,
+  showToast: ShowNotification | undefined,
+  create: () => T,
+): { readonly ok: true; readonly value: T } | { readonly ok: false } {
+  if (compositor.isContextLost?.() === true) {
+    useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+    showToast?.(paintStrokeCopy.displayUnavailable, 'info');
+    return { ok: false };
+  }
+  try {
+    return { ok: true, value: create() };
+  } catch {
+    useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
+    if (compositor.isContextLost?.() === true) showToast?.(paintStrokeCopy.displayUnavailable, 'info');
+    return { ok: false };
+  }
+}
+
 function flushSmudgeSession(
   session: SmudgeSession,
   target: DrawableTarget,
@@ -1328,22 +1348,12 @@ export const cloneSessionMachine = createLayerSessionMachine<
     const gpuSource = mode === 'heal' || fades ? null : tryPrepareGpuCloneSource(currentDocument, target, merged);
     const backupId = createId('clone-backup');
     ports.copyTarget(target, backupId);
-    if (compositor.isContextLost?.() === true) {
-      useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
-      ports.showToast(paintStrokeCopy.displayUnavailable, 'info');
-      return null;
-    }
     const earlierId = earlier?.document?.layers[0]?.id;
-    let sourceSnapshot: ReturnType<NonNullable<Compositor['createRasterStrokeSource']>> | undefined;
-    try {
-      sourceSnapshot = earlier
-        ? earlierId ? compositor.createRasterStrokeSource(currentDocument, target.layer, false, earlierId) : undefined
-        : compositor.createRasterStrokeSource?.(currentDocument, target.layer, sampleMerged, backupId, gpuSource !== null);
-    } catch {
-      useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
-      if (compositor.isContextLost?.() === true) ports.showToast(paintStrokeCopy.displayUnavailable, 'info');
-      return null;
-    }
+    const openedSource = createStrokeSourceGuarded(compositor, backupId, ports.showToast, () => (earlier
+      ? earlierId ? compositor.createRasterStrokeSource(currentDocument, target.layer, false, earlierId) : undefined
+      : compositor.createRasterStrokeSource?.(currentDocument, target.layer, sampleMerged, backupId, gpuSource !== null)));
+    if (!openedSource.ok) return null;
+    const sourceSnapshot = openedSource.value;
     const readLater = sourceSnapshot ?? (earlier && target);
     const sourcePixels = readLater
       ? { width: readLater.width, height: readLater.height, data: new Uint8Array(0) }
@@ -1356,14 +1366,10 @@ export const cloneSessionMachine = createLayerSessionMachine<
     }
     let fadeSource: ReturnType<NonNullable<Compositor['createRasterStrokeSource']>> | undefined;
     if (fades) {
-      try {
-        fadeSource = compositor.createRasterStrokeSource(currentDocument, target.layer, false, backupId);
-      } catch {
-        sourceSnapshot?.dispose();
-        useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
-        if (compositor.isContextLost?.() === true) ports.showToast(paintStrokeCopy.displayUnavailable, 'info');
-        return null;
-      }
+      const openedFade = createStrokeSourceGuarded(compositor, backupId, ports.showToast,
+        () => compositor.createRasterStrokeSource(currentDocument, target.layer, false, backupId));
+      if (!openedFade.ok) { sourceSnapshot?.dispose(); return null; }
+      fadeSource = openedFade.value;
     }
     const stroke = beginBrushStroke(
       target.width,
@@ -1492,21 +1498,12 @@ export const convolveSessionMachine = createLayerSessionMachine<
     const mode = event.altKey ? (ports.mode === 'blur' ? 'sharpen' : 'blur') : ports.mode;
     const backupId = createId('convolve-backup');
     ports.copyTarget(target, backupId);
-    if (compositor.isContextLost?.() === true) {
-      useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
-      ports.showToast?.(paintStrokeCopy.displayUnavailable, 'info');
-      return null;
-    }
     // The stroke-start pixels come from the backup a frame's footprint at a time;
     // a whole-layer readback here froze a 16 MP press for hundreds of milliseconds.
-    let sourceSnapshot: ReturnType<NonNullable<Compositor['createRasterStrokeSource']>> | undefined;
-    try {
-      sourceSnapshot = compositor.createRasterStrokeSource?.(currentDocument, target.layer, false, backupId);
-    } catch {
-      useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
-      if (compositor.isContextLost?.() === true) ports.showToast?.(paintStrokeCopy.displayUnavailable, 'info');
-      return null;
-    }
+    const openedSource = createStrokeSourceGuarded(compositor, backupId, ports.showToast,
+      () => compositor.createRasterStrokeSource?.(currentDocument, target.layer, false, backupId));
+    if (!openedSource.ok) return null;
+    const sourceSnapshot = openedSource.value;
     const sourcePixels = sourceSnapshot || useGpu
       ? { width: target.width, height: target.height, data: new Uint8Array(0) }
       : compositor.readLayerPixelsSrgb(target.layer);
@@ -1603,19 +1600,10 @@ export const smudgeSessionMachine = createLayerSessionMachine<
     if (!point) return null;
     const backupId = createId('smudge-backup');
     ports.copyTarget(target, backupId);
-    if (compositor.isContextLost?.() === true) {
-      useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
-      ports.showToast?.(paintStrokeCopy.displayUnavailable, 'info');
-      return null;
-    }
-    let sourceSnapshot: ReturnType<NonNullable<Compositor['createRasterStrokeSource']>> | undefined;
-    try {
-      sourceSnapshot = compositor.createRasterStrokeSource?.(currentDocument, target.layer, false, backupId);
-    } catch {
-      useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
-      if (compositor.isContextLost?.() === true) ports.showToast?.(paintStrokeCopy.displayUnavailable, 'info');
-      return null;
-    }
+    const openedSource = createStrokeSourceGuarded(compositor, backupId, ports.showToast,
+      () => compositor.createRasterStrokeSource?.(currentDocument, target.layer, false, backupId));
+    if (!openedSource.ok) return null;
+    const sourceSnapshot = openedSource.value;
     const sourcePixels = sourceSnapshot
       ? { width: target.width, height: target.height, data: new Uint8Array(0) }
       : compositor.readLayerPixelsSrgb(target.layer);
