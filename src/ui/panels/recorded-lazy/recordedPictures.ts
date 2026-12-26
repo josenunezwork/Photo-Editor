@@ -12,14 +12,13 @@ import type { RecordedPictureOfV1 } from './recordedHandWork';
 export type ReadLayerPixelsV1 = (layer: Layer) => Rgba8Pixels | null;
 
 /** The longest side a picture is kept at until the recording stops. */
-const LONGEST_KEPT = 2400;
+const LONGEST_KEPT = 1600;
 /** A picture shown small is still kept this large, for photos far larger than the recorded one. */
 const LEAST_KEPT = 320;
 /** How much larger than it was shown a picture is saved, the best first that is small enough. */
 const SHARPNESS = [2, 1.5, 1.2, 1];
 
 interface Kept {
-  readonly token: string;
   /** The part of the layer that holds the picture, in its source pixels. */
   readonly box: ContentBox;
   pixels: Rgba8Pixels;
@@ -51,6 +50,9 @@ function cut({ data, width }: Rgba8Pixels, { h, w, x, y }: ContentBox): Rgba8Pix
   return { width: w, height: h, data: out };
 }
 
+/** A layer whose pixels a crop cut off, or that was given another picture, is kept beside what it was before. */
+const keyOf = (layer: Layer): string => JSON.stringify([layer.id, layerSourceSize(layer), layer.vector ?? null]);
+
 export class RecordedPicturesV1 {
   private readonly kept = new Map<string, Kept>();
   private tools: Awaited<ReturnType<typeof loadTools>> | null = null;
@@ -58,13 +60,13 @@ export class RecordedPicturesV1 {
 
   /** Reads the picture on this layer unless it is known; `again` when it may have been painted on since. */
   keep(layer: Layer, read: ReadLayerPixelsV1, again = false): void {
-    const source = layerSourceSize(layer), token = JSON.stringify([source, layer.vector ?? null]);
-    if (!again && this.kept.get(layer.id)?.token === token) return;
+    const source = layerSourceSize(layer), key = keyOf(layer);
+    if (!again && this.kept.has(key)) return;
     let pixels: Rgba8Pixels | null = null;
     try { pixels = read(layer); } catch { /* Not on the graphics card: what was kept before stays. */ }
     if (!pixels || pixels.width !== source.w || pixels.height !== source.h) return;
-    const box = layerContentSourceBox(layer) ?? { x: 0, y: 0, ...source }, kept: Kept = { token, box, pixels: cut(pixels, box) };
-    this.kept.set(layer.id, kept);
+    const box = layerContentSourceBox(layer) ?? { x: 0, y: 0, ...source }, kept: Kept = { box, pixels: cut(pixels, box) };
+    this.kept.set(key, kept);
     this.loading ??= loadTools().then((tools) => { this.tools = tools; });
     void this.loading.then(() => { kept.pixels = this.tools!.shrunk(kept.pixels, LONGEST_KEPT / Math.max(kept.pixels.width, kept.pixels.height)); }, () => undefined);
   }
@@ -75,7 +77,7 @@ export class RecordedPicturesV1 {
   }
 
   readonly of: RecordedPictureOfV1 = (layer) => {
-    const kept = this.kept.get(layer.id);
+    const kept = this.kept.get(keyOf(layer));
     if (!kept) return null;
     return { box: kept.box, png: (shown, maxChars) => {
       const key = [shown.width.toFixed(1), shown.height.toFixed(1), maxChars].join();
