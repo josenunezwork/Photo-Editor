@@ -310,7 +310,7 @@ describe('snapshot ⇄ sync archive round-trip', () => {
     expect(restored.document.selection?.data[side + 1]).toBe(1);
   }, 60_000);
 
-  it('round-trips 16-bit deep rasters and saved selections through backup archives', async () => {
+  it('backs up the 16 bits and named selections of a photo, and leaves them out before it refuses the photo', async () => {
     const { packDeepHalfPixelsAsRgba8, unpackDeepHalfPixelsFromRgba8 } = await import('./deepHalfPixelPack');
     const { createSavedSelection } = await import('@/model/SavedSelection');
     const baseSnapshot = twoLayerSnapshot();
@@ -344,5 +344,19 @@ describe('snapshot ⇄ sync archive round-trip', () => {
     const restoredDeep = restored.layerDeepPixels?.get('base');
     expect(restoredDeep).toBeDefined();
     expect(unpackDeepHalfPixelsFromRgba8(restoredDeep!, 4, 2)?.data).toEqual(halfData);
+
+    const without = async (left: Partial<LoadedProjectDocumentSnapshot>) => (await snapshotToSyncArchive({ ...snapshot, ...left })).byteLength;
+    const inEightBits = await without({ layerDeepPixels: undefined });
+    const plain = await without({ layerDeepPixels: undefined, savedSelections: undefined });
+    // An archive carries the time it was made, so its size moves by a few bytes: the limits lie in the middle between two.
+    const fitted = async (maxObjectBytes: number) => syncArchiveToSnapshot(await snapshotToSyncArchive(snapshot, { maxObjectBytes }));
+    const smaller = await fitted((archive.byteLength + inEightBits) / 2);
+    expect(smaller.document).not.toHaveProperty('bitDepth');
+    expect(smaller.layerPixels).toEqual(restored.layerPixels);
+    expect(smaller.savedSelections).toHaveLength(1);
+    const smallest = await fitted((inEightBits + plain) / 2);
+    expect(smallest.savedSelections).toBeUndefined();
+    expect(smallest.layerPixels).toEqual(restored.layerPixels);
+    await expect(fitted(plain / 2)).rejects.toBeInstanceOf(SyncArchiveTooLargeError);
   });
 });

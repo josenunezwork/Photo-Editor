@@ -54,6 +54,8 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/hooks/replaceContentsStage.ts',
   ],
   'menu-rare-duplicate-photo': ['src/ui/canvas/hooks/duplicateDocument.ts'],
+  // What a PSD, OpenRaster or SVG file will not keep of the photo it is made from: all three writers read it.
+  'menu-rare-interchange-loss': ['src/lib/project/interchangeLossWarnings.ts'],
   // The Canvas Size window (`menu-rare-canvas-dialogs`), Another Size and a recorded crop read it.
   'menu-rare-canvas-frame': ['src/lib/document/canvasFrame.ts'],
   // Edit ▸ Combine Group Photos: its window, and the host of its worker.

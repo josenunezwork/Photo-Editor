@@ -14,7 +14,7 @@ import { assertNoLayersLeftOut } from '@/lib/project/layersLeftOut';
 import { createId } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { noteProjectSnapshotStoredDepth, readProjectCollectionSaveReceipt } from './projectCollectionSaveState';
+import { readProjectCollectionSaveReceipt } from './projectCollectionSaveState';
 import { bakedAskPhotoVisits } from './projectAskPhotoMemory';
 import { projectPhotoConflictMessage, PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
 import type { PhotoToSave } from '@/ui/canvas/hooks/photoAtSave';
@@ -128,7 +128,6 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
   }
   rememberAskPhotoBakedSnapshot(memoryKey, bakedVisits, saved.tileDocumentId);
   const installed = result.project.documents.find(item => item.id === ref.id)!;
-  noteProjectSnapshotStoredDepth(saved.tileDocumentId, saved.storedDepth);
   recordProjectDocumentCommit(document, result.project, installed);
   refreshProjectPhotoCache(result.project);
   askToKeepProjectsAfterSave();

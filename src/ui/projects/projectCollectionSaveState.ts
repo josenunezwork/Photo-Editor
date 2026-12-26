@@ -7,6 +7,7 @@ import { DocumentIdentityWeakMap } from '@/model/selectionMask8';
 import { useDocumentTabsStore, type DocumentTabsState } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
+import type { StoredVersion } from '@/ui/canvas/hooks/photoAtSave';
 import { detachedProjectPhotos, getProjectDocumentLink, linkedProjectPhoto, projectDocumentMatchesOpenHead, projectDocumentsAtOpen, useProjectDocumentLinkStore } from './projectDocumentLinkState';
 
 /**
@@ -27,25 +28,19 @@ import { detachedProjectPhotos, getProjectDocumentLink, linkedProjectPhoto, proj
  * AutomationRoot chunk). The linked-photo status lives in
  * `projectCollectionSaveStatus.ts`.
  */
-export interface ProjectCollectionSaveReceipt {
+export interface ProjectCollectionSaveReceipt extends StoredVersion {
   readonly projectId: string;
   readonly projectName: string;
   readonly refId: string;
   readonly tileDocumentId: string;
   readonly fidelity: SnapshotFidelity;
   readonly savedAt: number;
-  /** Present when the committed editable snapshot persisted 16-bit rasters. */
-  readonly storedDepth?: 16;
-  /** Set here, never by callers: this version lacks a mask, whatever a later capture of the same document could read. */
-  readonly leftMaskOut?: true;
 }
 
 const receipts = new DocumentIdentityWeakMap<Readonly<ProjectCollectionSaveReceipt>>();
-/** Snapshot tile ids whose committed payload persisted 16-bit deep rasters. */
-const deepSnapshotTileIds = new Set<string>();
 export type LinkedProjectSaveAttempt = { state: 'saving' } | { state: 'failed'; reason: string };
-/** Documents whose latest library copy left out a mask that could not be read. */
-const savedWithoutMask = new DocumentIdentityWeakMap<true>();
+/** By document, what its latest library copy lacks and holds. */
+const storedVersions = new DocumentIdentityWeakMap<StoredVersion>();
 const attempts = new DocumentIdentityWeakMap<LinkedProjectSaveAttempt>();
 const documentsBeingWritten = new Set<Document>();
 /** Documents saved with edits the photo did not have when it was opened. */
@@ -81,31 +76,12 @@ export function documentIsBeingWritten(documentId: string): boolean {
   return false;
 }
 
-/** Records whether a persisted snapshot stored 16-bit rasters, keyed by its immutable tileDocumentId. */
-export function noteProjectSnapshotStoredDepth(tileDocumentId: string, storedDepth: 16 | undefined): void {
-  if (storedDepth === 16) {
-    deepSnapshotTileIds.add(tileDocumentId);
-    if (deepSnapshotTileIds.size > 512) {
-      const oldest = deepSnapshotTileIds.values().next().value;
-      if (oldest !== undefined) deepSnapshotTileIds.delete(oldest);
-    }
-  } else {
-    deepSnapshotTileIds.delete(tileDocumentId);
-  }
-}
-
 export function recordProjectCollectionSave(
   document: Document,
-  receipt: ProjectCollectionSaveReceipt,
+  receipt: Omit<ProjectCollectionSaveReceipt, keyof StoredVersion>,
 ): void {
-  const storedDepth = receipt.storedDepth ?? (deepSnapshotTileIds.has(receipt.tileDocumentId) ? 16 : undefined);
-  if (storedDepth === 16) noteProjectSnapshotStoredDepth(receipt.tileDocumentId, 16);
-  // Kept with the version: a later whole capture clears the document's flag before its own row is written, and may fail.
-  receipts.set(document, Object.freeze({
-    ...receipt,
-    ...(storedDepth === 16 ? { storedDepth: 16 as const } : {}),
-    ...(savedWithoutMask.has(document) ? { leftMaskOut: true as const } : {}),
-  }));
+  // Kept with the version: a later capture notes its own before its row is written, and may fail.
+  receipts.set(document, Object.freeze({ ...receipt, ...storedVersions.get(document) }));
   const live = useEditorStore.getState();
   // Undo and Redo record the same version again for the picture they bring back; the first word on it stands.
   if (versionsWithEdits.get(document.id) !== receipt.tileDocumentId) {
@@ -121,9 +97,8 @@ export function noteSaveHoldsEdits(document: Document, holdsEdits: boolean): voi
 }
 
 /** Called by each library capture, before its receipt is recorded. */
-export function noteSaveLeftMaskOut(document: Document, leftOut: boolean): void {
-  if (leftOut) savedWithoutMask.set(document, true);
-  else savedWithoutMask.delete(document);
+export function noteStoredVersion(document: Document, version: StoredVersion): void {
+  storedVersions.set(document, version);
 }
 
 /** The raw receipt for one photo, at any fidelity; callers compare it with the head they hold. */
@@ -142,7 +117,7 @@ export function readProjectCollectionSave(
 ): Readonly<ProjectCollectionSaveReceipt> | null {
   if (!document) return null;
   const receipt = receipts.get(document);
-  if (!receipt || receipt.fidelity !== 'editable' || receipt.leftMaskOut || savedWithoutMask.has(document)) return null;
+  if (!receipt || receipt.fidelity !== 'editable' || receipt.leftMaskOut || storedVersions.get(document)?.leftMaskOut) return null;
   const project = projects.find((entry) => entry.id === receipt.projectId);
   const ref = project?.documents.find((entry) => entry.id === receipt.refId);
   if (

@@ -14,7 +14,7 @@ import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { PhotoToSave } from '@/ui/canvas/hooks/photoAtSave';
-import { noteProjectSnapshotStoredDepth, noteSaveHoldsEdits, projectCollectionSavepointMatches, readLinkedProjectSaveAttempt, readProjectCollectionSave, recordLinkedProjectSaveAttempt } from './projectCollectionSaveState';
+import { noteSaveHoldsEdits, projectCollectionSavepointMatches, readLinkedProjectSaveAttempt, readProjectCollectionSave, recordLinkedProjectSaveAttempt } from './projectCollectionSaveState';
 import { detachedProjectPhotos, getProjectDocumentLink, linkedProjectPhoto, projectDocumentMatchesOpenHead, projectDocumentsAtOpen,
   projectPhotoConflictOrigin, tellOfUnseenLoss, useProjectDocumentLinkStore, type ProjectDocumentLink } from './projectDocumentLinkState';
 import { isProjectPhotoConflictMessage, projectLinkedFailureMessage, projectPhotoConflictMessage, PROJECT_LINKED_COPY as COPY } from './projectLinkedCopy';
@@ -203,7 +203,6 @@ async function savePhotoToNewProject({ document, photo: atSave, actions }: Taken
       committed = true;
       const stored = project.documents.find(({ id }) => id === ref.id) ?? project.documents[0];
       linkage.rememberProjectDocumentLink(document.id, linkage.projectDocumentLink(project.id, stored, document.revision, project.createdAt), false);
-      noteProjectSnapshotStoredDepth(saved.tileDocumentId, saved.storedDepth);
       linkage.recordProjectDocumentCommit(document, project, stored);
       const action = {
         label: COPY.viewProject,

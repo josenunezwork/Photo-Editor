@@ -31,11 +31,15 @@ let document: Document;
 
 /** The app's two saves over a card that refuses every area. `small`: the project's small picture is refused too. */
 function app() {
-  const card = { refuses: true, small: true };
+  const card = { refuses: true, small: true, refuses16Bits: false };
   const compositorRef = { current: {
     readCompositePixelsSrgb: () => { if (card.refuses) throw new AdjustmentAreaRefusedError(); return pixels(149); },
     readLayerPixelsSrgb: () => pixels(71),
     readMaskPixelsSrgb: () => null,
+    readLayerHalfPixels: () => {
+      if (card.refuses16Bits) throw new Error('No memory for half floats.');
+      return { width: 2, height: 2, data: new Uint16Array(16).fill(0x3555) };
+    },
   } as unknown as Compositor };
   const showToast = vi.fn();
   const ref = <T,>(current: T) => ({ current });
@@ -61,7 +65,7 @@ function app() {
     } as unknown as CanvasActions;
     // This environment draws no canvas, so only the small picture is stood in for.
     return saveCurrentDocument({ ...actions, capturePhotoAtSave: taken => ({
-      ...capturePhotoAtSave(taken, { compositor: compositorRef.current, tabId: 'source', holdsUnchanged: () => true, noteMaskLeftOut: vi.fn(), showToast }),
+      ...capturePhotoAtSave(taken, { compositor: compositorRef.current, savedSelections: undefined, tabId: 'source', holdsUnchanged: () => true, noteStoredVersion: vi.fn(), showToast }),
       thumbnail: photoWhileOpen(taken, actions).thumbnail,
     }) });
   };
@@ -121,6 +125,27 @@ it.each([true, false])('leaves the earlier version as it was, and adds the new o
   card.refuses = false;
   expect(await save()).toBe(true);
   expect((await photos())[0]!.versions).toHaveLength(1);
+});
+
+it('keeps the 16 bits of a photo, and saves it in 8 with a word about it when the card refuses only those', async () => {
+  const { loadProjectDocumentSnapshotHeader } = await import('@/lib/library/projectDocuments');
+  const stored = async () => {
+    const { source } = (await photos())[0]!;
+    const header = source.kind === 'snapshot' ? await loadProjectDocumentSnapshotHeader(source.tileDocumentId) : null;
+    return { bitDepth: header?.document.bitDepth, layersIn16Bits: header?.layerDeepResourceIds?.size };
+  };
+  const { card, save, showToast } = app();
+  card.refuses = false;
+  useEditorStore.setState({ document: { ...document, bitDepth: 16 } });
+  expect(await save()).toBe(true);
+  expect(await stored()).toEqual({ bitDepth: 16, layersIn16Bits: 1 });
+  expect(showToast).not.toHaveBeenCalledWith(COPY.savedIn8Bit, 'info');
+
+  card.refuses16Bits = true;
+  useEditorStore.setState({ document: { ...document, bitDepth: 16, revision: document.revision + 1 } });
+  expect(await save()).toBe(true);
+  expect(await stored()).toEqual({});
+  expect(showToast).toHaveBeenCalledWith(COPY.savedIn8Bit, 'info');
 });
 
 it('still saves the whole photo to a project file while the card refuses', async () => {

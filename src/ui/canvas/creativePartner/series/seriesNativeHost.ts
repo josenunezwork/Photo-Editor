@@ -287,7 +287,7 @@ export function createSeriesNativeHostV1(overrides: Partial<SeriesNativeHostDeps
         proofDigest: proof.proofDigest, previewUrl: ownedUrl, previewBytes: png.byteLength });
       const snapshot: ProjectDocumentSnapshotInput | null = request.mode === 'exact-rebuild' ? { document: compiled.document, fidelity: 'editable',
         composite: { width, height, data: new Uint8Array(after.data) }, readLayerPixels: layer => layers.get(layer.id) ?? null,
-        readMaskPixels: layer => masks.get(layer.id) ?? null } : null;
+        readMaskPixels: layer => masks.get(layer.id) ?? null, savedSelections: header.savedSelections } : null;
       tickets.set(token, { evidence: nativeEvidence, request: { projectId: request.projectId, projectIncarnation: request.projectIncarnation, head: request.head }, snapshot });
       totalPreviewBytes += png.byteLength; previewUrl = null;
       return { code: 'prepared', token, draft, evidence, measurements, unchanged };

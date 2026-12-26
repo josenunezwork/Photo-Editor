@@ -5,11 +5,12 @@ import { loadProjectDocumentSnapshotHeader, loadProjectDocumentSnapshotResource 
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { rememberReducedBits } from '@/lib/project/layersLeftOut';
 import { bumpRevision, remapImportedDocumentIds, type Document } from '@/model/Document';
+import type { SavedSelection } from '@/model/SavedSelection';
 import { refuseCameraRaw } from '@/ui/canvas/hooks/documentOpenFailure';
 import { loadEveryLayer, recognizeLayeredFile } from '@/ui/canvas/hooks/layeredFile';
 import { captureOffscreenPhoto, warmPhotoReads, type PhotoToSave } from '@/ui/canvas/hooks/photoAtSave';
 import { assertSnapshotResourcePixels, snapshotRgbaToMask } from '@/ui/canvas/snapshot/snapshotEncode';
-import { uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydration';
+import { hydratedSnapshotDocument, uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydration';
 
 /** A photo on the canvas nobody sees. */
 export interface OffscreenPhoto {
@@ -37,26 +38,29 @@ export async function createOffscreenPhotos(): Promise<OffscreenPhotos> {
   await warmPhotoReads(renderer).catch(() => undefined);
   const { colorBufferFloat, maxTextureSize } = renderer.caps;
 
-  const load = async (ref: LibraryDocumentRef, file: File | null, own: (layerId: string) => void): Promise<Document> => {
+  const load = async (ref: LibraryDocumentRef, file: File | null, own: (layerId: string) => void): Promise<{
+    readonly document: Document; readonly savedSelections?: readonly SavedSelection[];
+  }> => {
     if (file) {
       await refuseCameraRaw(file);
       const layered = await recognizeLayeredFile(file);
-      if (layered) return loadEveryLayer(layered, renderer, own);
+      if (layered) return { document: await loadEveryLayer(layered, renderer, own) };
       const { document: opened, warning } = await decodeToDocument(file, renderer.resources, (id, image) => { own(id); renderer.uploadImageToLayer(id, image); }, {
         maxTextureSize, allowTextureLimitResize: false, preserveExistingResources: true,
         uploadDeepToLayer: colorBufferFloat ? (id, pixels) => { own(id); renderer.uploadDeepPixelsToLayer(id, pixels); } : undefined,
       });
       rememberReducedBits(opened, warning);
-      return opened;
+      return { document: opened };
     }
     if (ref.source.kind !== 'snapshot') throw new Error('A linked photo needs its file.');
     const { tileDocumentId } = ref.source;
     const header = await loadProjectDocumentSnapshotHeader(tileDocumentId);
     if (!header) throw new Error('The saved copy is not on this device.');
     const runtime = remapImportedDocumentIds(header.document);
-    await uploadSnapshotLayers(renderer, header, runtime, (id) => loadProjectDocumentSnapshotResource(tileDocumentId, id),
+    const uploaded = await uploadSnapshotLayers(renderer, header, runtime, (id) => loadProjectDocumentSnapshotResource(tileDocumentId, id),
       { assertSize: assertSnapshotResourcePixels, toMask: snapshotRgbaToMask }, own);
-    return { ...runtime.document, name: ref.title.trim() || runtime.document.name };
+    const document = hydratedSnapshotDocument(runtime.document, uploaded);
+    return { document: { ...document, name: ref.title.trim() || document.name }, savedSelections: header.savedSelections };
   };
 
   return {
@@ -64,14 +68,14 @@ export async function createOffscreenPhotos(): Promise<OffscreenPhotos> {
       const owned = new Set<string>();
       const release = () => { for (const id of owned) renderer.disposeLayerResource(id); owned.clear(); };
       try {
-        const opened = await load(ref, file, (id) => owned.add(id));
+        const { document: opened, savedSelections } = await load(ref, file, (id) => owned.add(id));
         return {
           document: opened,
           renderer,
           take: (edited) => {
             // A layer the edit has added goes with the photo's own.
             for (const { id } of edited.layers) owned.add(id);
-            return captureOffscreenPhoto(bumpRevision(edited), renderer);
+            return captureOffscreenPhoto(bumpRevision(edited), renderer, savedSelections);
           },
           release,
         };

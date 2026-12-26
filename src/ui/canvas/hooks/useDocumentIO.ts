@@ -130,7 +130,7 @@ import {
   retireRecentCapture,
 } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import { useLibraryStore } from '@/state/libraryStore';
-import { documentTabHasUnsavedWork, noteSaveLeftMaskOut, readProjectCollectionSave, recordDocumentWriting, recordLinkedProjectSaveAttempt, recordProjectCollectionSave, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
+import { documentTabHasUnsavedWork, noteStoredVersion, readProjectCollectionSave, recordDocumentWriting, recordLinkedProjectSaveAttempt, recordProjectCollectionSave, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
 import { detachedProjectPhotos, getProjectDocumentLink, projectDocumentsAtOpen, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import { pendingPhotoSave, readLinkedProjectSaveTarget, type LinkedProjectSaveAction } from '@/ui/projects/saveLinkedProjectDocument';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
@@ -383,23 +383,19 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const { document, savedSelections } = liveTabDocument(tab.id);
       // A tab still opening is already active while the editor holds the photo being left: that save is not this tab's.
       if (!document || tab.session?.document?.id !== document.id) continue;
-      const receipt = readProjectCollectionSave(document, projects);
+      const save = readProjectCollectionSave(document, projects);
       // A tab whose file was emptied already has a savepoint for this document, one that no longer counts.
-      if ((hasRecoverySavepoint(tab.id, document) && !recoveryCopyIsHeld(tab.id)) || !receipt) continue;
-      // Editable snapshots persist saved selections; 16-bit photos drop recovery only when 16-bit rasters persisted.
-      const storesDepth = document.bitDepth !== 16 || receipt.storedDepth === 16;
-      noteRecoverySavepoint(tab.id, document, {
-        savedSelections,
-        storesSavedSelections: true,
-        stillSaved: () => {
-          const current = readProjectCollectionSave(document, useLibraryStore.getState().projects);
-          return current !== null && (document.bitDepth !== 16 || current.storedDepth === 16);
-        },
-      });
-      if (storesDepth) {
-        releaseRecoveryCopy(tab.id, 'file-lost');
-        void cleanupRecoveryCheckpoint(tab.id, null, tabStillShowsItsSave(tab.id));
-      }
+      if ((hasRecoverySavepoint(tab.id, document) && !recoveryCopyIsHeld(tab.id)) || !save) continue;
+      // While the version lacks the named selections, or holds 8 bits of a 16-bit photo, the checkpoint stays (and
+      // keeps being written) as their only copy.
+      const stillSaved = () => {
+        const stands = readProjectCollectionSave(document, useLibraryStore.getState().projects);
+        return stands !== null && (document.bitDepth !== 16 || stands.storedDepth === 16);
+      };
+      const stored = save.savedSelections;
+      noteRecoverySavepoint(tab.id, document, { savedSelections: stored, storesSavedSelections: stored !== undefined, stillSaved });
+      if (stillSaved() && (stored ? stored === savedSelections : !savedSelections?.length)) releaseRecoveryCopy(tab.id, 'file-lost');
+      void cleanupRecoveryCheckpoint(tab.id, null, tabStillShowsItsSave(tab.id));
     }
   }, [documentTabsRef, liveTabDocument, tabStillShowsItsSave]);
   useEffect(() => {
@@ -4646,7 +4642,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     if (!librarySnapshotIdentityMatches(currentDocument, capturedDocument, request)) {
       throw new Error('The photo changed before it could be added. Review it and try again.');
     }
-    return captureOpenPhoto(capturedDocument, { compositor, fidelity, noteMaskLeftOut: noteSaveLeftMaskOut, ownedFresh: request.ownedFresh === true,
+    return captureOpenPhoto(capturedDocument, { compositor, fidelity, noteStoredVersion, ownedFresh: request.ownedFresh === true,
       showToast, tabId: activeDocumentTabIdRef.current,
       isCurrent: () => librarySnapshotIdentityMatches(useEditorStore.getState().document, capturedDocument, request) });
   }, [activeDocumentTabIdRef, compositorRef, librarySnapshotIdentityMatches, showToast]);
@@ -4746,12 +4742,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           flushSync(() => announceAskPhotoOpened(hydratedDocument.id));
         }
         recordOpenedLayers(hydratedDocument.id, hydratedDocument.layers, { kind: 'version', tileDocumentId });
-        setLoadedDocument(hydratedDocument, {
-          dirty: false,
-          savedProjectName: null,
-          transitionToken,
-          ...(savedHeader.savedSelections?.length ? { initialSavedSelections: savedHeader.savedSelections } : {}),
-        });
+        setLoadedDocument(hydratedDocument, { dirty: false, savedProjectName: null, transitionToken, initialSavedSelections: savedHeader.savedSelections });
         compositor.invalidate();
         if (uploadResult.deviceEditsIn8Bit) showToast(DOCUMENT_DEPTH_COPY.deviceEditsIn8Bit, 'info');
         else if (uploadResult.unusableDepthLayers > 0) showToast(DOCUMENT_DEPTH_COPY.depthUnusable(uploadResult.unusableDepthLayers), 'info');

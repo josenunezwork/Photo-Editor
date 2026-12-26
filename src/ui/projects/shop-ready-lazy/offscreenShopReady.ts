@@ -11,6 +11,7 @@ import { createSubjectSelection } from '@/lib/selection/subjectSelection';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { bumpRevision, remapImportedDocumentIds, type Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
+import type { SavedSelection } from '@/model/SavedSelection';
 import type { Selection } from '@/model/Selection';
 import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 import { cutoutDoubt } from '@/tools/paint/cutoutMend';
@@ -31,6 +32,8 @@ export class CannotRun extends Error {}
 
 export interface FoundPhoto {
   readonly document: Document;
+  /** What its version in the project holds; a linked file's are not read. */
+  readonly savedSelections?: readonly SavedSelection[];
   readonly cutout: FoundCutout;
   /** Names the bytes of a linked file as they were read; null for a photo kept in the project. */
   readonly fileDigest: string | null;
@@ -131,7 +134,7 @@ export function createOffscreenShopReady() {
         const uploadResult = await uploadSnapshotLayers(renderer, header, runtime, (id) => loadProjectDocumentSnapshotResource(tileDocumentId, id),
           { assertSize: assertSnapshotResourcePixels, toMask: snapshotRgbaToMask }, (id) => owned.add(id));
         signal.throwIfAborted();
-        return { document: hydratedSnapshotDocument(runtime.document, uploadResult), fileDigest: null, release };
+        return { document: hydratedSnapshotDocument(runtime.document, uploadResult), savedSelections: header.savedSelections, fileDigest: null, release };
       }
       const read = await readLinkedFile(ref.source, { prompt: true, stillWanted: () => !signal.aborted });
       signal.throwIfAborted();
@@ -163,7 +166,7 @@ export function createOffscreenShopReady() {
   }
 
   /** The photo as the single command makes it, with its pixels already on their way to memory. Throws why it is held back. */
-  function make({ cutout, document }: FoundPhoto): PhotoToSave {
+  function make({ cutout, document, savedSelections }: FoundPhoto): PhotoToSave {
     const layer = requirePhoto(document);
     const judged = judgeShopReady(document, layer, cutout, false, renderer);
     if (!judged) throw new HeldBack(COPY.reasons.failed);
@@ -175,7 +178,7 @@ export function createOffscreenShopReady() {
     if (!plan) throw new HeldBack(COPY.reasons.failed);
     try {
       installShopReady(plan, facts.cutout?.coverage ?? null, layer, bridge);
-      return captureOffscreenPhoto(bumpRevision(plan.after), renderer);
+      return captureOffscreenPhoto(bumpRevision(plan.after), renderer, savedSelections);
     } finally {
       // The photo's own layer goes with `release`.
       if (plan.backdrop) renderer.disposeLayerResource(plan.backdrop.id);

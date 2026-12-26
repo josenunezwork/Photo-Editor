@@ -123,42 +123,43 @@ function toReadbackPixels(pixels: PixelBuffer): ReadbackPixels {
  * Packs a rehydrated snapshot into a backup `.gimpshop` archive with a
  * `composite.png` entry. Throws a descriptive error when the resulting archive
  * exceeds {@link MAX_SYNC_OBJECT_BYTES} so the caller can skip the document with
- * a visible notice.
+ * a visible notice. The 16-bit copies, then the saved selections, are left out
+ * first: a photo is never refused for what earlier backups did not hold.
  */
 export async function snapshotToSyncArchive(
   snapshot: LoadedProjectDocumentSnapshot,
   options: SnapshotToSyncArchiveOptions = {},
 ): Promise<Uint8Array> {
-  const { document, savedSelections, composite, layerPixels, layerDeepPixels, maskPixels } = snapshot;
+  const { document, composite, layerPixels, maskPixels } = snapshot;
 
-  const archive = await createGimpshopArchive({
-    document,
-    viewport: { ...DEFAULT_SYNC_VIEWPORT },
-    ...(savedSelections?.length ? { savedSelections } : {}),
-    readLayerPixels: (layer) => {
-      const pixels = layerPixels.get(layer.id);
-      return pixels ? toReadbackPixels(pixels) : null;
-    },
-    ...(document.bitDepth === 16 && layerDeepPixels?.size ? {
-      readLayerDeepPixels: (layer) => {
-        const packed = layerDeepPixels.get(layer.id);
-        if (!packed) return null;
-        const sourceSize = layerSourceSize(layer);
-        const unpacked = unpackDeepHalfPixelsFromRgba8(packed, sourceSize.w, sourceSize.h);
-        return unpacked
-          ? { format: 'rgba16f-half' as const, width: unpacked.width, height: unpacked.height, data: unpacked.data }
-          : null;
+  const pack = ({ layerDeepPixels, savedSelections }: Pick<LoadedProjectDocumentSnapshot, 'layerDeepPixels' | 'savedSelections'>) => (
+    createGimpshopArchive({
+      document,
+      viewport: { ...DEFAULT_SYNC_VIEWPORT },
+      ...(savedSelections?.length ? { savedSelections } : {}),
+      readLayerPixels: (layer) => {
+        const pixels = layerPixels.get(layer.id);
+        return pixels ? toReadbackPixels(pixels) : null;
       },
-    } : {}),
-    readMaskPixels: (layer) => {
-      const pixels = maskPixels.get(layer.id);
-      return pixels ? toReadbackPixels(pixels) : null;
-    },
-    compositePixels: toReadbackPixels(composite),
-    ...(options.encodePixels ? { encodePixels: options.encodePixels } : {}),
-  });
+      readLayerDeepPixels: (layer) => {
+        const packed = layerDeepPixels?.get(layer.id);
+        const { w, h } = layerSourceSize(layer);
+        const half = packed ? unpackDeepHalfPixelsFromRgba8(packed, w, h) : null;
+        return half && { ...half, format: 'rgba16f-half' };
+      },
+      readMaskPixels: (layer) => {
+        const pixels = maskPixels.get(layer.id);
+        return pixels ? toReadbackPixels(pixels) : null;
+      },
+      compositePixels: toReadbackPixels(composite),
+      ...(options.encodePixels ? { encodePixels: options.encodePixels } : {}),
+    }));
 
   const maxObjectBytes = options.maxObjectBytes ?? MAX_SYNC_OBJECT_BYTES;
+  const { layerDeepPixels, savedSelections } = snapshot;
+  let archive = await pack(snapshot);
+  if (archive.byteLength > maxObjectBytes && layerDeepPixels) archive = await pack({ savedSelections });
+  if (archive.byteLength > maxObjectBytes && savedSelections?.length) archive = await pack({});
 
   if (archive.byteLength > maxObjectBytes) {
     throw new SyncArchiveTooLargeError(archive.byteLength, maxObjectBytes);

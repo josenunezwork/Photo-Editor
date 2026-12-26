@@ -99,8 +99,8 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/lib/library/creativeCompanionActions.ts',
   'src/lib/library/libraryVersionActions.ts',
   'src/lib/library/projectDocuments.ts',
-  'src/lib/library/projectSnapshotExtras.ts',
   'src/lib/library/projectPhotoOpenLock.ts',
+  'src/lib/library/projectSnapshotExtras.ts',
   'src/lib/library/projectStats.ts',
   'src/lib/library/storageUsage.ts',
   'src/lib/library/thumbnailSizing.ts',
@@ -263,7 +263,6 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/layout/PhotoDragOut.tsx',
     'src/ui/layout/photoDragOutCopy.ts',
   ],
-  'menu-rare-interchange-loss': ['src/lib/project/interchangeLossWarnings.ts'],
   'menu-rare-openraster': ['src/lib/project/openRaster.ts'],
   'menu-rare-svg': [
     'src/lib/image/svgPage.ts',

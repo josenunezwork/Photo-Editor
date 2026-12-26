@@ -64,7 +64,7 @@ export function projectDocumentLink(projectId: string, ref: LibraryDocumentRef, 
 
 /** Call with the committed postimage and the exact document captured for its head. */
 export function recordProjectDocumentCommit(
-  document: Document, project: LibraryProject, ref: LibraryDocumentRef, kind: 'capture' | 'restore' = 'capture', storedDepth?: 16,
+  document: Document, project: LibraryProject, ref: LibraryDocumentRef, kind: 'capture' | 'restore' = 'capture',
 ): void {
   const link = getProjectDocumentLink(document.id);
   if (link?.projectId === project.id && link.refId === ref.id) {
@@ -80,7 +80,6 @@ export function recordProjectDocumentCommit(
     recordProjectCollectionSave(document, {
       projectId: project.id, projectName: project.name, refId: ref.id,
       tileDocumentId: ref.source.tileDocumentId, fidelity: ref.source.fidelity, savedAt: project.updatedAt,
-      ...(storedDepth === 16 ? { storedDepth: 16 as const } : {}),
     });
   }
 }

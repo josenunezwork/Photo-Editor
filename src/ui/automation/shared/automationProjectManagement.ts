@@ -13,7 +13,6 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { inProjectTurn, recordedWrite, retireProjectChange } from '@/state/projectUndoStack';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { noteProjectSnapshotStoredDepth } from '@/ui/projects/projectCollectionSaveState';
 import { recordProjectDocumentCommit, getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
 import { EMPTY_PROJECT_PHOTO_QUERY, filterProjectPhotos, projectPhotoDateError } from '@/ui/projects/projectPhotoQueryModel';
 import { sortDocuments } from '@/ui/projects/browserModel';
@@ -241,10 +240,7 @@ async function execute(parsed: Exclude<ProjectManagementPanelCommand, ProjectLoo
         throw new Error(COPY.versionRefused);
       }
       const installed = result.project.documents.find(item => item.id === ref.id);
-      if (installed) {
-        noteProjectSnapshotStoredDepth(saved.tileDocumentId, saved.storedDepth);
-        recordProjectDocumentCommit(document, result.project, installed);
-      }
+      if (installed) recordProjectDocumentCommit(document, result.project, installed);
       return { ...base, documentIds: [ref.id], status: 'saved' };
     }
     case 'restore-version': {
