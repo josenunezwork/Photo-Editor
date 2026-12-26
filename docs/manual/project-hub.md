@@ -24,7 +24,7 @@ or press **⇧⌘P** (Ctrl+Shift+P); **Esc** takes you back to your photo.
 - **Start** opens a photo, a new canvas or a folder, and has a sample project to try things on.
 - **Projects** has a card for each project, with what comes next under its name. The menu on a card renames, copies,
   colors, archives or deletes it.
-- **Recents** lists files you opened before.
+- **Recents** lists files you opened before; hover or focus a card and press **×** to remove it from the list without changing the file.
 - **/** goes to the search field, which finds projects by name and notes, and photos by name.
 
 ## Start a project

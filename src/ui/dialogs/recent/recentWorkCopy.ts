@@ -33,6 +33,9 @@ export const RECENT_WORK_COPY = {
   /** A card's second way in: the state its work was made from. */
   openOriginal: 'Open the original',
   openSaved: 'Open the saved version',
+  removeFromRecents: 'Remove from Recents',
+  removeLabel: (name: string) => `Remove ${name} from Recents`,
+  removeFailed: (name: string) => `Couldn’t remove ${name} from Recents. Try again.`,
   openFailed: 'Couldn’t open this. Try again.',
   /** Under a card whose file must be chosen again; the card itself does that on click. */
   pickAgainNote: 'Choose again to open',

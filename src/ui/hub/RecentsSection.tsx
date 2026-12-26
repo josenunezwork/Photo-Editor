@@ -1,7 +1,8 @@
-import { lazy, Suspense, useId, useMemo, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { HubEmptyState } from './HubEmptyState';
 import { useLibraryStore } from '@/state/libraryStore';
-import { FolderOpen, Image as OriginalIcon, PackageCheck, PackageX } from 'lucide-react';
+import { FolderOpen, Image as OriginalIcon, PackageCheck, PackageX, X } from 'lucide-react';
+import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
 import {
   projectExportReceiptStatus,
@@ -125,26 +126,29 @@ const CARD_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(208px,1fr))] gap-x-5 
 /** Start shows whole rows of four large cards. Its recent files, its projects and their seat share it, so the columns line up. */
 export const START_CARD_GRID = 'grid grid-cols-2 gap-x-5 gap-y-6 md:grid-cols-4';
 
-/** Fills the frame when that hides little of the picture; a tall or very wide one is shown whole. */
+/** Fills the frame for ordinary landscape and portrait photos; only extreme panoramas or tall strips stay whole. */
 function fitCover(image: HTMLImageElement) {
   const shape = (image.naturalWidth / image.naturalHeight) / (4 / 3);
-  image.style.objectFit = Math.min(shape, 1 / shape) < 0.74 ? 'contain' : 'cover';
+  image.style.objectFit = Math.min(shape, 1 / shape) < 0.45 ? 'contain' : 'cover';
 }
 
 const COVER_IMAGE = 'block h-full w-full object-cover';
 // Without its picture a card still opens, so a failed load leaves the frame empty.
 const StoredPicture = lazy<typeof LoadedPicture>(() => import('./StoredPicture')
   .then(module => ({ default: module.StoredPicture }), () => ({ default: () => null })));
-const UNDER_BUTTON = 'absolute right-2 top-2 !bg-panel-raised opacity-0 shadow-floating transition-[opacity,transform] duration-[var(--mo-hover)] ease-pro group-hover:opacity-100 focus-visible:opacity-100 motion-safe:group-hover:-translate-y-1 [@media(pointer:coarse)]:opacity-100';
+const CARD_ACTIONS = 'absolute right-2 top-2 flex items-center gap-1 opacity-0 transition-[opacity,transform] duration-[var(--mo-hover)] ease-pro group-hover:opacity-100 focus-within:opacity-100 motion-safe:group-hover:-translate-y-1 [@media(pointer:coarse)]:opacity-100';
+const CARD_ACTION_BUTTON = '!bg-panel-raised shadow-floating aria-disabled:cursor-default aria-disabled:opacity-dim';
 
 /** One piece of work: its picture as it is now, its name, when, and where it lives. */
-function RecentCard({ work, face, id, onOpen, onOpenUnder, onFocus, tabIndex }: {
+function RecentCard({ work, face, id, onOpen, onOpenUnder, onRemove, removing = false, onFocus, tabIndex }: {
   work: RecentWork;
   face: RecentWorkFace;
   /** Prefix for the ids that describe the button. */
   id: string;
   onOpen: (work: RecentWork) => void;
   onOpenUnder: (under: RecentUnder) => void;
+  onRemove?: (entry: RecentFileEntry, trigger: HTMLElement) => void;
+  removing?: boolean;
   onFocus: () => void;
   tabIndex: number;
 }) {
@@ -207,37 +211,99 @@ function RecentCard({ work, face, id, onOpen, onOpenUnder, onFocus, tabIndex }: 
           </span>
         </button>
       </Tooltip>
-      {under ? (
-        <Tooltip content={underLabel} side="top">
-          <IconButton className={UNDER_BUTTON} data-recent-under={under.kind} label={`${underLabel}: ${work.name}`} onClick={() => onOpenUnder(under)}
-            onFocus={onFocus} size="sm" tabIndex={tabIndex}>
-            {underIsSaved ? <FolderOpen aria-hidden="true" className="h-4 w-4" /> : <OriginalIcon aria-hidden="true" className="h-4 w-4" />}
-          </IconButton>
-        </Tooltip>
+      {under || (work.kind === 'file' && onRemove) ? (
+        <div className={CARD_ACTIONS}>
+          {under ? (
+            <Tooltip content={underLabel} side="top">
+              <IconButton className={CARD_ACTION_BUTTON} data-recent-under={under.kind} label={`${underLabel}: ${work.name}`} onClick={() => onOpenUnder(under)}
+                onFocus={onFocus} size="sm" tabIndex={tabIndex}>
+                {underIsSaved ? <FolderOpen aria-hidden="true" className="h-4 w-4" /> : <OriginalIcon aria-hidden="true" className="h-4 w-4" />}
+              </IconButton>
+            </Tooltip>
+          ) : null}
+          {work.kind === 'file' && onRemove ? (
+            <Tooltip content={COPY.removeFromRecents} side="top">
+              <IconButton aria-disabled={removing || undefined} className={CARD_ACTION_BUTTON} data-recent-remove={work.entry.id} label={COPY.removeLabel(work.name)}
+                onClick={(event) => onRemove(work.entry, event.currentTarget)} onFocus={onFocus} size="sm" tabIndex={tabIndex}>
+                <X aria-hidden="true" className="h-3.5 w-3.5" />
+              </IconButton>
+            </Tooltip>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );
 }
 
 /** Recent work as one grid and one Tab stop; the page's `moveHubCardFocus` moves between the cards. */
-function RecentCards({ works, labelledBy, grid = CARD_GRID, ...open }: OpenRecentWorkProps & {
+function RecentCards({ works, labelledBy, grid = CARD_GRID, onRemoveLastFocused, ...open }: OpenRecentWorkProps & {
   grid?: string;
   works: readonly RecentWork[];
   labelledBy: string;
+  onRemoveLastFocused?: () => void;
 }) {
   const projects = useLibraryStore(state => state.projects);
+  const actions = useOptionalCanvasActions();
   const { recentAssets } = open;
   // Focus re-renders the grid; a catalogue-sized library is searched only when it changes.
   const faces = useMemo(() => works.map(work => recentWorkFace(work, recentAssets, projects)), [works, recentAssets, projects]);
   const { openWork, openUnder } = useOpenRecentWork(open);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const mountedRef = useRef(true);
+  const removingRef = useRef<Set<string>>(new Set());
+  const [removingIds, setRemovingIds] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+  const removeWork = async (entry: RecentFileEntry, trigger: HTMLElement) => {
+    if (removingRef.current.has(entry.id)) return;
+    removingRef.current.add(entry.id);
+    setRemovingIds(new Set(removingRef.current));
+    const wrap = trigger.closest<HTMLElement>('[data-recent-card-wrap]');
+    const hadFocus = wrap !== null && wrap.contains(document.activeElement);
+    const page = trigger.closest<HTMLElement>('[data-activity-clearance]') ?? gridRef.current;
+    const cards = page ? Array.from(page.querySelectorAll<HTMLElement>('[data-hub-card]:not([data-hub-card="door"])')) : [];
+    const cardButton = wrap?.querySelector<HTMLElement>('[data-hub-card]') ?? null;
+    const index = cardButton ? cards.indexOf(cardButton) : -1;
+    const nextCard = index >= 0 ? (cards[index + 1] ?? cards[index - 1] ?? null) : null;
+    const door = page?.querySelector<HTMLElement>('[data-hub-card="door"]') ?? null;
+    try {
+      const { removeRecentFile } = await import('@/state/removeRecentFile');
+      const removed = await removeRecentFile(entry.id);
+      if (!removed) {
+        actions?.showToast(COPY.removeFailed(entry.name), 'error');
+        return;
+      }
+      // Move focus off the unmounting card to its neighbour, unless the person already moved focus elsewhere.
+      const active = document.activeElement;
+      const focusStillHere = hadFocus && ((wrap !== null && wrap.contains(active)) || active === document.body);
+      if (focusStillHere) {
+        if (nextCard?.isConnected) {
+          if (nextCard.dataset.recentCard && mountedRef.current) setActiveId(nextCard.dataset.recentCard);
+          nextCard.focus();
+        } else if (door?.isConnected) {
+          door.focus();
+        } else {
+          onRemoveLastFocused?.();
+        }
+      }
+    } catch {
+      actions?.showToast(COPY.removeFailed(entry.name), 'error');
+    } finally {
+      removingRef.current.delete(entry.id);
+      if (mountedRef.current) setRemovingIds(new Set(removingRef.current));
+    }
+  };
   const id = useId();
   const [activeId, setActiveId] = useState<string | null>(null);
   const stopId = works.some(work => work.id === activeId) ? activeId : works[0]?.id;
   return (
-    <div aria-labelledby={labelledBy} className={`${grid} ${HUB_CARDS_ARRIVE}`} data-recents-grid="true" role="list">
+    <div aria-labelledby={labelledBy} className={`${grid} ${HUB_CARDS_ARRIVE}`} data-recents-grid="true" ref={gridRef} role="list">
       {works.map((work, index) => (
         <RecentCard face={faces[index]!} id={`${id}-${index.toString()}`} key={work.id} onFocus={() => setActiveId(work.id)} onOpen={openWork}
-          onOpenUnder={openUnder} tabIndex={work.id === stopId ? 0 : -1} work={work} />
+          onOpenUnder={openUnder} onRemove={(entry, trigger) => { void removeWork(entry, trigger); }}
+          removing={work.kind === 'file' && removingIds.has(work.entry.id)} tabIndex={work.id === stopId ? 0 : -1} work={work} />
       ))}
     </div>
   );
@@ -298,13 +364,28 @@ export function RecentsSection({
   const libraryRead = useLibraryStore(state => state.hydrationStatus !== 'loading');
   const exports = useSyncExternalStore(subscribeProjectExportActivity, readProjectExportActivity);
   const parts = useMemo(() => worksUnderHeadings(works), [works]);
+  const emptyWrapRef = useRef<HTMLDivElement>(null);
+  const restoreEmptyFocusRef = useRef(false);
+
+  useEffect(() => {
+    if (works.length === 0 && restoreEmptyFocusRef.current) {
+      restoreEmptyFocusRef.current = false;
+      emptyWrapRef.current?.querySelector<HTMLElement>('[data-recents-open="true"]')?.focus();
+    }
+  }, [works.length]);
+
+  const focusEmptyAction = () => {
+    const button = emptyWrapRef.current?.querySelector<HTMLElement>('[data-recents-open="true"]');
+    if (button) button.focus();
+    else restoreEmptyFocusRef.current = true;
+  };
 
   // Until the projects are read the list would show originals that their saved work is about to replace.
   if (!libraryRead) return null;
   const exportList = exports.length > 0 ? <ProjectExportList projects={projects} receipts={exports} /> : null;
   if (works.length === 0) {
     return (
-      <div className={exportList ? 'min-h-0 flex-1 overflow-y-auto p-4' : 'h-full'} data-activity-clearance={exportList ? 'true' : undefined}>
+      <div className={exportList ? 'min-h-0 flex-1 overflow-y-auto p-4' : 'h-full'} data-activity-clearance={exportList ? 'true' : undefined} ref={emptyWrapRef}>
         <div className={exportList ? 'h-[280px]' : 'h-full'}>
           <HubEmptyState
             description={COPY.emptyDescription}
@@ -322,14 +403,14 @@ export function RecentsSection({
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto p-4" data-activity-clearance="true" onKeyDown={moveHubCardFocus}>
+    <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8 pt-4" data-activity-clearance="true" onKeyDown={moveHubCardFocus}>
       {parts.map((part, index) => {
         const headingId = 'recents-files-' + index.toString();
         return (
           <section aria-labelledby={headingId} className="mb-6 last:mb-0" key={headingId}>
             <h2 className={DIALOG_SECTION_LABEL_CLASS} id={headingId}>{part.heading}</h2>
             <div className="mt-3">
-              <RecentCards labelledBy={headingId} onOpenRecent={onOpenRecent} onRestoreUnsaved={onRestoreUnsaved} onShowTab={onShowTab} recentAssets={recentAssets} works={part.works} />
+              <RecentCards labelledBy={headingId} onOpenRecent={onOpenRecent} onRemoveLastFocused={focusEmptyAction} onRestoreUnsaved={onRestoreUnsaved} onShowTab={onShowTab} recentAssets={recentAssets} works={part.works} />
             </div>
           </section>
         );
