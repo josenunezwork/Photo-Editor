@@ -8,6 +8,7 @@ import {
 } from './ResourceManager';
 import { Compositor } from './Compositor';
 import type { GLTextureFormats } from './gl/context';
+import { Framebuffer } from './gl/framebuffer';
 import { Texture } from './gl/texture';
 import { TextureRefusedError } from './gl/textureRefusedError';
 import { checkedRawTextureSnapshotByteLength, HALF_BITS_OF_BYTE, MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from './gl/rawTextureSnapshot';
@@ -939,6 +940,33 @@ describe('native resource allocation accounting', () => {
     const stats = manager.allocationStats();
     expect(stats).toEqual({ textures: 4, sourceBytes: 192, maskBytes: 48, selectionBytes: 8, estimatedTextureBytes: 248, unclassifiedTextures: 0 });
     expect(h.readPixels).not.toHaveBeenCalled(); manager.disposeAll(); expect(manager.allocationStats().estimatedTextureBytes).toBe(0);
+  });
+
+  it('asks the card whether it can draw on a texture once for each storage, and refuses one it had no room for', () => {
+    const { gl } = fakeGlHarness();
+    const asked = vi.mocked(gl.checkFramebufferStatus);
+    const texture = new Texture(gl, { width: 2, height: 2, internalFormat: gl.RGBA8 });
+    const draw = () => { new Framebuffer(gl, texture).destroy(); return asked.mock.calls.length; };
+    expect([draw(), draw()]).toEqual([1, 1]);
+    texture.uploadSubPixels(0, 0, 1, 1, new Uint8Array(4));
+    expect(draw()).toBe(1);
+
+    const newStorage = [
+      () => texture.uploadPixels(new Uint8Array(16)),
+      () => { vi.mocked(gl.texImage2D).mockImplementationOnce(() => undefined); texture.uploadImage({ width: 2, height: 2 } as ImageBitmap); },
+      () => texture.resize(3, 3),
+    ];
+    for (const give of newStorage) {
+      give();
+      asked.mockReturnValueOnce(0x8cd6);
+      expect(draw).toThrow(TextureRefusedError);
+      const before = asked.mock.calls.length;
+      expect([draw(), draw()]).toEqual([before + 1, before + 1]);
+    }
+
+    vi.mocked(gl.isContextLost).mockReturnValue(true);
+    asked.mockReturnValueOnce(0x8cdd);
+    expect(draw).toThrow(TextureRefusedError);
   });
 });
 

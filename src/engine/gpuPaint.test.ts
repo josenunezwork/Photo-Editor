@@ -406,6 +406,7 @@ function makePaintImageHarness() {
     bindFramebuffer: vi.fn(),
     framebufferTexture2D: vi.fn(),
     checkFramebufferStatus: vi.fn(() => 0x8cd5),
+    isContextLost: () => false,
     viewport: vi.fn(),
     deleteFramebuffer: vi.fn(),
     enable: vi.fn(),
