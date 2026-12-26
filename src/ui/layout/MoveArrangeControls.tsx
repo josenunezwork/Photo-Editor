@@ -14,6 +14,7 @@ import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { AlignLayers } from '@/ui/icons/glyphs/layer';
 import { Separator, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { DraftNumberInput } from '@/ui/primitives/DraftNumberInput';
+import { POPOVER_COLLISION_PADDING } from '@/ui/primitives/menuStyles';
 
 import { moveArrangeCopy as COPY } from './moveArrangeCopy';
 import { GHOST_OPTION_BUTTON_CLASS } from './toolOptionsBarCopy';
@@ -172,7 +173,7 @@ export function AlignPopover({ button, refusal, ...props }: AlignReferenceProps 
           align="start"
           aria-label={COPY.menuLabel}
           className="z-dialog flex max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-16px)] flex-col gap-2 overflow-y-auto overscroll-contain rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating outline-none data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
-          collisionPadding={8}
+          collisionPadding={POPOVER_COLLISION_PADDING}
           // Focus the panel, not its first control, whose tooltip would open with it and take the first Escape.
           onOpenAutoFocus={(event) => { event.preventDefault(); (event.currentTarget as HTMLElement | null)?.focus(); }}
           sideOffset={6}

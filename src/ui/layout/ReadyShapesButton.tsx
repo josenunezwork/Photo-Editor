@@ -2,6 +2,7 @@ import * as Popover from '@radix-ui/react-popover';
 import { Suspense, useState } from 'react';
 import { createIcon, SOLID } from '@/ui/icons/createIcon';
 import { IconButton, Tooltip } from '@/ui/primitives';
+import { POPOVER_COLLISION_PADDING } from '@/ui/primitives/menuStyles';
 import { retryableSurface } from './LazySurfaceBoundary';
 import { useReadyShapeArm } from './readyShapeArm';
 
@@ -32,7 +33,7 @@ export function ReadyShapesButton() {
           align="start"
           aria-label="Ready shapes"
           className="z-dialog flex max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating outline-none data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
-          collisionPadding={8}
+          collisionPadding={POPOVER_COLLISION_PADDING}
           data-gimpshop-focus-layer="true"
           onOpenAutoFocus={(event) => {
             event.preventDefault();

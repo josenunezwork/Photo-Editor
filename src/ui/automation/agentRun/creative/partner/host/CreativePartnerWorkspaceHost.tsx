@@ -3242,6 +3242,25 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     && (projectWorkspace.thread.messages.length > 0 || projectWorkspace.hasExportPlan)
     ? projectWorkspace.clearThread
     : null;
+  const hostStatusInConversation = body === 'conversation' && !generalImageOpen;
+  const hostStatusNotice = failure || checking && !acknowledged || initialRequest.status === 'cancelled'
+    ? <div className={hostStatusInConversation ? 'mb-2 grid shrink-0 gap-2 rounded bg-panel-raised px-3 py-2' : 'grid shrink-0 gap-2 px-3 py-2'}>
+      <p role="status" className="text-[12px] leading-5 text-secondary">{checking
+        ? initialRequest.status === 'cancelled-checking' ? COPY.pendingRequestCancelledChecking : COPY.sourceChecking
+        : failure ?? COPY.pendingRequestCancelled}</p>
+      {checking && initialRequest.status === 'pending' ? <>
+        <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} aria-describedby={`${askIds}-pending-request-meaning`}
+          onClick={event => {
+            const owner = event.currentTarget;
+            const ownsFocus = document.activeElement === owner || document.activeElement === composerRef.current;
+            if (!initialRequest.cancel()) return;
+            clearPendingInitialPreview();
+            if (ownsFocus && (document.activeElement === owner || document.activeElement === composerRef.current)
+              && owner.isConnected && composerRef.current?.isConnected) composerRef.current.focus({ preventScroll: true });
+          }}>{COPY.cancelPendingRequest}</button>
+        <p id={`${askIds}-pending-request-meaning`} className="text-[11px] leading-4 text-secondary">{COPY.pendingRequestMeaning}</p>
+      </> : null}
+    </div> : null;
   return <div className="flex h-full min-h-0 flex-col" data-creative-partner-host="true" data-automation-workspace-host="true"
     onFocusCapture={event => { if (event.target instanceof Element && event.target.matches('[data-ask-composer]')
       && !event.target.hasAttribute('data-workspace-opening-focus')) setInteractedPhoto(currentDocumentId); }}
@@ -3262,23 +3281,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       }}>{COPY.retry}</button> : null}
     </div> : <>
       {/* An acknowledged first request says it is working under its own words, with Stop beside it. */}
-      {failure || checking && !acknowledged || initialRequest.status === 'cancelled' ? <div className="grid shrink-0 gap-2 px-3 py-2">
-        <p role="status" className="text-[12px] leading-5 text-secondary">{checking
-          ? initialRequest.status === 'cancelled-checking' ? COPY.pendingRequestCancelledChecking : COPY.sourceChecking
-          : failure ?? COPY.pendingRequestCancelled}</p>
-        {checking && initialRequest.status === 'pending' ? <>
-          <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} aria-describedby={`${askIds}-pending-request-meaning`}
-            onClick={event => {
-              const owner = event.currentTarget;
-              const ownsFocus = document.activeElement === owner || document.activeElement === composerRef.current;
-              if (!initialRequest.cancel()) return;
-              clearPendingInitialPreview();
-              if (ownsFocus && (document.activeElement === owner || document.activeElement === composerRef.current)
-                && owner.isConnected && composerRef.current?.isConnected) composerRef.current.focus({ preventScroll: true });
-            }}>{COPY.cancelPendingRequest}</button>
-          <p id={`${askIds}-pending-request-meaning`} className="text-[11px] leading-4 text-secondary">{COPY.pendingRequestMeaning}</p>
-        </> : null}
-      </div> : null}
+      {hostStatusInConversation ? null : hostStatusNotice}
       {documentWorkspace.batchControls}
       <AskExperience {...askHostHooks} canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectRequest} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} refusalCauseLine={refusalCauseLine} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askSurfaceInput} onInputMeta={meta => { announcedMeta.current = meta; }}
         handTurn={hand.turn} discardedDraft={hand.discarded ?? askHostHooks.discardedDraft} acknowledged={hand.running ?? (acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: findingProduct ? ASK_COPY.findingProduct : COPY.firstRequestWorking, onStop: stopFirstRequest } : null)} checkingPhoto={checking && currentDocumentName !== null} findingProduct={findingProduct}
@@ -3390,7 +3393,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           onRepeat: askSet.repeatKeptFix, perPhotoCostMicros: engineSetup?.allowImageServices ? null : estimate.costMicros,
           onOfferShown: setRepeatOfferShown,
         }),
-          project: projectWorkspace?.controls(keptUndo.available && !undone), engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen && !engineNeedsReconnect ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onDismiss={() => { setEngineSetupRequest(0); setConnectionGoal(null); }} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
+          project: hostStatusInConversation && hostStatusNotice ? <>{hostStatusNotice}{projectWorkspace?.controls(keptUndo.available && !undone)}</> : projectWorkspace?.controls(keptUndo.available && !undone), engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen && !engineNeedsReconnect ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onDismiss={() => { setEngineSetupRequest(0); setConnectionGoal(null); }} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
           engineStatus: engineStatusShown ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text, 'person'); }} /> : null,
           setScope: setScopeShown ? <Suspense fallback={null}><AskSetScopeLine request={setRequest} looks={draftSetWords?.kind === 'looks' ? draftSetWords.looks : null} changesDrafts={setOnGrid && !startsNewAskSet(setRequest) && !setReplacesDrafts} replacesDrafts={setReplacesDrafts ? askSet.draftCounts().drafts : 0}
             sample={startsNewAskSet(setRequest) || setReplacesDrafts ? null : askSet.sample} preparing={askSet.preparing} rememberedScope={askSet.rememberedScope} forgetScope={askSet.forgetScope}

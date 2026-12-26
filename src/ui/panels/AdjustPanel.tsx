@@ -5,6 +5,7 @@ import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { LayerSetTransformFields } from '@/ui/layout/LayerSetTransformFields';
 import { LayerTransformFields } from '@/ui/layout/LayerTransformFields';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
+import { POPOVER_COLLISION_PADDING } from '@/ui/primitives/menuStyles';
 import { memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import * as Popover from '@radix-ui/react-popover';
@@ -402,7 +403,7 @@ function AddPopover({
         <Popover.Content
           align="end"
           aria-label={label}
-          collisionPadding={8}
+          collisionPadding={POPOVER_COLLISION_PADDING}
           className={clsx(
             contentClassName,
             // One height for every search: a window that shrank to its matches would jump to the other side of the button.
@@ -1001,7 +1002,10 @@ export function AdjustPanel({ active = true }: { active?: boolean }) {
     );
   }
 
-  const quickAdd = (type: AdjustmentOpType) => addAndOpen(() => { if (canAddToLayer) addEffectToActiveLayer(type); else addAdjustmentLayer(type); });
+  const quickAdd = (type: AdjustmentOpType) => addAndOpen(() => {
+    if (!canAddToLayer) addAdjustmentLayer(type);
+    else if (effectBrowser.undo.settle()) effectBrowser.undo.observeMutation(() => addEffectToActiveLayer(type), opDisplayLabel(type));
+  });
   const submitOp = (op: OpDefinition, asAdjustmentLayer: boolean) => {
     if (opFindsItsArea(op.type) && !isPhotoLayer(activeLayer)) return;
     actions?.previewLookPreset({ kind: 'clear' });
