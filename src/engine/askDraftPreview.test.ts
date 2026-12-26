@@ -89,6 +89,38 @@ describe('Ask preview graph', () => {
     expect(draftOf({ w: 1600, h: 1600 }, false).blur).toEqual({ stdDevX: 5, stdDevY: 5 });
   });
 
+  it('keeps a mask as soft and in the same place as the settled photo', () => {
+    const maskOf = (size: { w: number; h: number }, wholePixelLayers = true) => {
+      const logo = { ...createRasterLayer({ name: 'logo', width: 400, height: 400 }), size, hasMask: true,
+        maskProperties: { feather: 20, density: 0.5, offset: { x: 40, y: -80 } } };
+      const document = createDocument({ name: 'placed', width: 4000, height: 3000, layers: [logo] });
+      const window = { scale: 0.25, x: 0, y: 0, width: 1000, height: 750, fullWidth: 1000, fullHeight: 750, cropped: false };
+      return windowAskDraftDocument(document, window, undefined, wholePixelLayers).layers[0]!.maskProperties;
+    };
+    expect(maskOf({ w: 400, h: 400 })).toEqual({ feather: 5, density: 0.5, offset: { x: 10, y: -20 } });
+    // Enlarged, the on-screen draft keeps all 400 texels of the layer and of its mask, so the feather is the settled one.
+    expect(maskOf({ w: 1600, h: 1600 })).toEqual({ feather: 20, density: 0.5, offset: { x: 10, y: -20 } });
+    expect(maskOf({ w: 1600, h: 1600 }, false)?.feather).toBe(5);
+  });
+
+  it('reads past a cropped window for a feathered or moved mask, and lays a smaller picture over the whole photo', () => {
+    const photo = { ...createRasterLayer({ name: 'photo', width: 6000, height: 4000 }), hasMask: true };
+    const documentOf = (...layers: (typeof photo)[]) => createDocument({ name: 'zoomed', width: 6000, height: 4000, layers });
+    const windowFor = (...masks: (typeof photo)['maskProperties'][]) => resolveAskDraftPreviewWindow(
+      documentOf(...masks.map((maskProperties, at) => ({ ...photo, id: `photo-${at}`, maskProperties }))), 1,
+      { zoom: 1, panX: -2000, panY: -1500 }, { width: 1000, height: 700, dpr: 1 });
+    const plain = windowFor(undefined);
+    expect(plain.cropped).toBe(true);
+    expect(windowFor({ feather: 40 }).x).toBe(plain.x - 134);
+    expect(windowFor({ offset: { x: -300, y: 90 } }).x).toBe(plain.x - 300);
+    // Many masks reach no further than the widest of them.
+    expect(windowFor({ feather: 40 }, { feather: 30 }, { feather: 20 }).x).toBe(plain.x - 134);
+
+    const half = { ...photo, sourceSize: { w: 3000, h: 2000 } };
+    expect(windowAskDraftDocument(documentOf(half), plain, undefined, true).layers[0])
+      .toMatchObject({ offset: { x: -plain.x, y: -plain.y }, size: { w: 6000, h: 4000 }, sourceSize: { w: 3000, h: 2000 } });
+  });
+
   it('retains selected-area coverage in the scaled graph without modifying the selection', () => {
     const document = createDocument({ name: 'selection', width: 4, height: 4 });
     document.selection = { id: 'selection', width: 4, height: 4,

@@ -103,6 +103,35 @@ describe('composite sampling lifetime on WebGL', () => {
     } finally { await page.close(); }
   }, 60_000);
 
+  it('reads small pictures of a photo right after it got another size', async () => {
+    const page = await host.browser.newPage();
+    try {
+      await page.goto(host.url);
+      const result = await page.evaluate(async () => {
+        const [{ Compositor }, { createDocument }, { createRasterLayer }] = await Promise.all([
+          (0, eval)('import("/src/engine/Compositor.ts")'), (0, eval)('import("/src/model/Document.ts")'), (0, eval)('import("/src/model/Layer.ts")'),
+        ]) as [typeof import('./Compositor'), typeof import('@/model/Document'), typeof import('@/model/Layer')];
+        const renderer = new Compositor(document.createElement('canvas'));
+        // Two layers: the pixels of a lone one are read as they are, without a composite.
+        const photo = (id: string, width: number, height: number) => createDocument({ id, name: id, width, height, layers: ['below', 'above'].map((name) => {
+          const layer = createRasterLayer({ id: `${id}-${name}`, name, width, height });
+          renderer.uploadPixelsToLayer(layer.id, width, height, new Uint8Array(width * height * 4).fill(200));
+          return layer;
+        }) });
+        try {
+          const before = photo('before', 64, 48), after = photo('after', 80, 60);
+          const small = async () => { const read = await renderer.captureCompositeSampleAsync(after, 40); return read && [read.width, read.height, read.data[0]]; };
+          // The frame on screen leaves its composite bound to be sampled, a composite alone leaves it bound to be drawn on.
+          renderer.present(renderer.composite(before), { zoom: 1, panX: 0, panY: 0 }, { width: 64, height: 48, dpr: 1 }, before);
+          const afterFrame = await small();
+          renderer.composite(before);
+          return { afterFrame, afterComposite: await small() };
+        } finally { renderer.dispose(); }
+      });
+      expect(result).toEqual({ afterFrame: [40, 30, 200], afterComposite: [40, 30, 200] });
+    } finally { await page.close(); }
+  }, 60_000);
+
   const maskCases: { name: string; properties: MaskProperties; crossesTile: boolean }[] = [
     { name: 'plain', properties: {}, crossesTile: false },
     { name: 'inverted', properties: { inverted: true, density: 0.8 }, crossesTile: false },
