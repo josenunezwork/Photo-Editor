@@ -14,6 +14,7 @@
  */
 
 import { APP_NAME } from '@/lib/brand';
+import { RECENT_TOOL_ALIASES, RECENT_TOOL_PHRASES } from './recentToolWords';
 import { stripConversationalEdgesV1 } from './requestNormalizer';
 
 function normalizeTitle(title: string): string {
@@ -24,7 +25,19 @@ function normalizeAliasTitle(title: string): string {
   return normalizeTitle(title).replace(/^export (?:as|image)$/u, 'export for web');
 }
 
-export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
+function mergeAliases(base: Readonly<Record<string, string>>, extra: Readonly<Record<string, string>>): Readonly<Record<string, string>> {
+  const merged: Record<string, string> = { ...base };
+  for (const [key, value] of Object.entries(extra)) merged[key] = merged[key] ? `${merged[key]} ${value}` : value;
+  return merged;
+}
+
+function mergePhrases(base: Readonly<Record<string, readonly string[]>>, extra: Readonly<Record<string, readonly string[]>>): Readonly<Record<string, readonly string[]>> {
+  const merged: Record<string, readonly string[]> = { ...base };
+  for (const [key, list] of Object.entries(extra)) merged[key] = merged[key] ? [...merged[key]!, ...list] : list;
+  return merged;
+}
+
+export const COMMAND_ALIASES: Readonly<Record<string, string>> = mergeAliases({
   // File
   new: 'new document new canvas create blank document canvas start',
   'new collage from photos': 'collage grid layout side by side before and after mood board diptych triptych',
@@ -219,8 +232,11 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'merge layers': 'combine selected join',
   'merge group': 'combine flatten join',
   'merge visible': 'combine flatten all layers keep hidden',
-  'merge selected as hdr (exposure fusion)': 'hdr merge exposure blend bracketed bracket fusion mertens tone map dynamic range combine photos',
-  'focus stack selected layers': 'focus stack sharpness depth of field macro bracket combine photos all in focus',
+  'line up photos': 'align photos align layers auto align register before after compare match overlay stack handheld old photo',
+  'merge selected as hdr (exposure fusion)': 'photographic merge hdr merge exposure blend bracketed bracket fusion mertens tone map dynamic range combine photos handheld align',
+  'focus stack selected layers': 'photographic merge focus stack sharpness depth of field macro bracket combine photos all in focus handheld align',
+  'take people away': 'photographic merge remove people remove tourists remove crowd remove moving objects clean street median stack empty street pedestrians',
+  'less noise': 'photographic merge multi shot denoise stack denoise average frames noise reduction clean low light grain handheld burst',
   'stamp visible': 'merge visible composite snapshot new layer flatten copy',
   'add mask': 'add white layer mask create reveal all mask white visible',
   'hide all': 'add black layer mask create hide mask black concealed',
@@ -236,11 +252,12 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
 
   // Blur / Sharpen
   'all filters': 'filter gallery effects browse previews pictures thumbnails artistic look at every filter',
-  'gaussian blur': 'soften smooth defocus blur the background',
+  'gaussian blur': 'soften smooth defocus',
   'box blur': 'soften smooth blur fast',
   'motion blur': 'directional speed streak blur',
   'smooth skin': 'skin face portrait retouch soften blotches redness shine pores blemish beauty',
   'touch up portrait': 'retouch face skin spots blemish pimple acne shine shiny oily tired under eyes dark circles bags',
+  'background blur': 'soft background portrait mode depth of field bokeh lens blur out of focus behind person product',
   'tilt-shift': 'miniature depth of field bokeh blur',
   'unsharp mask': 'sharpen clarity crisp detail usm',
   sharpen: 'crisp clarity detail',
@@ -419,14 +436,14 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'clear recent colors': 'recent colors swatches history clear reset remove',
   zoom: 'magnify scale view',
   hand: 'pan scroll grab view',
-};
+}, RECENT_TOOL_ALIASES);
 
 /**
  * Exact requests share one preference order across Search Commands and Ask, so a phrase here also gives Ask a tool
  * offer, and an offer stops the engine opening by itself for those words. Leave out what the engine or On-Device
  * Upscale answers ("upscale", "whiten teeth") and any phrase Ask already answers with another command.
  */
-export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
+export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = mergePhrases({
   'gaussian blur': ['blur'],
   'blur / sharpen brush': ['blur brush', 'sharpen brush', 'blur and sharpen', 'blur sharpen brush', 'sharpen the eyes', 'sharpen eyes'],
   'denoise (non-local means)': ['reduce noise', 'remove noise', 'less noise', 'denoise', 'fix noise', 'clean up noise', 'make it less grainy', 'less grainy', 'less grain', 'reduce grain'],
@@ -452,7 +469,7 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'rotate layer 90° cw': ['rotate right', 'turn it'],
   'add text layer': ['add text', 'write on it', 'text box', 'add text box', 'insert text', 'write text', 'watermark', 'add watermark'],
   'canvas size': ['add a border', 'frame it', 'white border', 'add white border', 'add frame', 'add padding', 'change canvas size'],
-  'image size': ['make it smaller', 'shrink it', 'resize image', 'resize photo', 'resize picture', 'change size', 'change image size', 'change photo size', 'change dimensions', 'scale image', 'scale photo', 'scale down', 'reduce size', 'make image smaller', 'make photo smaller', 'make bigger', 'make image bigger', 'make photo bigger', 'scale up'],
+  'image size': ['bigger', 'smaller', 'make it bigger', 'make it smaller', 'shrink it', 'resize image', 'resize photo', 'resize picture', 'change size', 'change image size', 'change photo size', 'change dimensions', 'scale image', 'scale photo', 'scale down', 'reduce size', 'make image smaller', 'make photo smaller', 'make bigger', 'make image bigger', 'make photo bigger', 'scale up'],
   'fit on screen': ['fit to screen', 'fit image', 'fit photo'],
   // Enabled actions rank ahead of disabled creation rows when the active layer already has a mask.
   'add mask': ['mask', 'add mask', 'layer mask'],
@@ -473,7 +490,7 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   'hide before and after': ['compare', 'before and after', 'toggle before after'],
   new: ['new file', 'new image', 'new picture'],
   open: ['open image', 'open photo', 'open picture', 'upload', 'upload image', 'upload photo', 'upload picture', 'load photo'],
-  'open recent': ['recent files', 'recent photos', 'recent images', 'recent documents'],
+  'open recent': ['recent files', 'recent photos', 'recent images', 'recent documents', 'remove recent', 'remove from recents', 'clear recent'],
   'place as layer': ['logo', 'add logo', 'insert logo', 'watermark', 'add watermark', 'add image', 'add photo', 'add picture'],
   'close photo': ['close file', 'close tab', 'close image', 'close document', 'close picture'],
   'save project': ['save file', 'save work', 'save my work'],
@@ -538,7 +555,7 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   invert: ['invert colors', 'invert image', 'invert photo'],
   'add contact shadow': ['add drop shadow'],
   'browse looks': ['browse effect presets', 'effect presets', 'save effect preset', 'filters', 'photo filters', 'effects', 'presets'],
-};
+}, RECENT_TOOL_PHRASES);
 
 /** Articles carry no command meaning; content words remain available to the coverage check. */
 export function commandWordsWithoutArticles(query: string): string {

@@ -23,6 +23,7 @@ export type SubjectCutoutWorkerRequest = { id: number; wasmUrl: string } & (
   | { kind: 'people-check'; frame: { width: number; height: number; rgba: Uint8Array } }
   | { kind: 'people-classes'; rgba256: Uint8Array }
   | { kind: 'find-faces'; frame: { width: number; height: number; rgba: Uint8Array }; docWidth: number; docHeight: number }
+  | { kind: 'smooth-skin'; photo: { width: number; height: number; data: Uint8Array }; document: { id: string; revision: number }; areaSize?: { width: number; height: number } }
   | { kind: 'finish'; width: number; height: number; preview: PointObjectSample; found: FoundSubject | null }
   | { kind: 'thing'; width: number; height: number; preview: PointObjectSample; x: number; y: number; withLarger: boolean }
   | { kind: 'edge'; job: CutoutEdgeJob }
@@ -35,6 +36,7 @@ export type SubjectCutoutWorkerResponse = { id: number } & (
   | { ok: true; kind: 'people-classes'; logits: Float32Array }
   | { ok: true; kind: 'find-faces'; faces: readonly DetectedFaceCandidate[] }
   | { ok: true; kind: 'find-faces-progress'; fraction: number }
+  | { ok: true; kind: 'smooth-skin'; skin: { coverage: Float32Array; face: number; width?: number; height?: number } | null }
   | { ok: true; kind: 'finish'; found: FoundSubject | null }
   | { ok: true; kind: 'thing'; thing: ThingCutOut | null }
   | { ok: true; kind: 'edge'; tiles: CutoutEdgeTile[] }
@@ -471,4 +473,22 @@ export function runFindPrivateFacesWorker(
     else if (!('kind' in data) || data.kind !== 'find-faces') reject(new Error('face-finder-unavailable'));
     else resolve(data.faces);
   }, undefined, onProgress);
+}
+
+/** Runs Smooth Skin detection and refinement in the subject-cutout worker so LiteRT stays off the main thread. */
+export function runSmoothSkinWorker(
+  photo: Readonly<{ width: number; height: number; data: Uint8Array }>,
+  document: Readonly<{ id: string; revision: number }>,
+  signal: AbortSignal,
+  areaSize?: Readonly<{ width: number; height: number }>,
+): Promise<{ coverage: Float32Array; face: number; width?: number; height?: number } | null> {
+  const bytes = new Uint8Array(photo.data);
+  return post<{ coverage: Float32Array; face: number; width?: number; height?: number } | null>(cutoutLane, (id, wasmUrl) => ({
+    request: { id, wasmUrl, kind: 'smooth-skin', photo: { width: photo.width, height: photo.height, data: bytes }, document, ...(areaSize ? { areaSize } : {}) },
+    transfer: [bytes.buffer],
+  }), signal, (data, resolve, reject) => {
+    if (!data.ok) reject(new Error(data.error));
+    else if (!('kind' in data) || data.kind !== 'smooth-skin') reject(new Error('subject-cutout-unavailable'));
+    else resolve(data.skin);
+  });
 }

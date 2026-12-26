@@ -94,3 +94,44 @@ it('keeps Photoshop’s key for Export As from the browser, which would close al
   expect(isTaken()).toBe(true);
   expect(runCommand.mock.calls).toEqual([['editor.file.export-as']]);
 });
+
+it('focuses the active roving menuitem on F10 and ignores hidden or inert menu bars', () => {
+  function Host({ inertBar = false }: { inertBar?: boolean }) {
+    useGlobalKeymap(null, {
+      toggleCommandPalette: vi.fn(), toggleShortcuts: vi.fn(), openNewDocument: vi.fn(), openNewLayer: vi.fn(), openExport: vi.fn(), openMergeDown: vi.fn(), copyEditorHandoffPack: vi.fn(),
+    });
+    return (
+      <>
+        <div ref={node => { if (node) node.toggleAttribute('inert', inertBar); }} role="menubar">
+          <button role="menuitem" tabIndex={-1} type="button">File</button>
+          <button role="menuitem" tabIndex={0} type="button">Edit</button>
+        </div>
+        <button type="button">Stage</button>
+      </>
+    );
+  }
+  useEditorStore.setState({ hubOpen: false });
+  const { rerender } = render(<Host />);
+  const stage = screen.getByRole('button', { name: 'Stage' });
+  const edit = screen.getByRole('menuitem', { name: 'Edit' });
+
+  // Hidden (no client rects): F10 does not preventDefault or steal focus.
+  stage.focus();
+  expect(fireEvent.keyDown(stage, { key: 'F10' })).toBe(true);
+  expect(document.activeElement).toBe(stage);
+
+  // Visible: F10 prefers [tabindex="0"] (Edit) over DOM-first (File).
+  const rects = vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+  try {
+    expect(fireEvent.keyDown(stage, { key: 'F10' })).toBe(false);
+    expect(document.activeElement).toBe(edit);
+
+    // Inert menu bar: F10 does not focus or preventDefault.
+    rerender(<Host inertBar />);
+    stage.focus();
+    expect(fireEvent.keyDown(stage, { key: 'F10' })).toBe(true);
+    expect(document.activeElement).toBe(stage);
+  } finally {
+    rects.mockRestore();
+  }
+});

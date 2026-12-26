@@ -52,15 +52,15 @@ async function run(options: { colour?: readonly number[]; reply?: Reply; ctx?: P
   const resolveAsset = () => asset;
   const local = await assetSourcePlugin.execute(SOURCE, base, full(), ring(), { resolveAsset });
   const requests: GenerativeSourceRequest[] = [];
-  const notes: string[] = [];
+  const notes: string[] = [], used: boolean[] = [];
   const result = await assetSourcePlugin.execute(SOURCE, base, full(), ring(), {
     resolveAsset,
     allowGraphicPrint: true,
-    noteGraphicPrint: note => { notes.push(note); },
+    noteGraphicPrint: (note, shown) => { notes.push(note); used.push(shown); },
     ...(options.reply ? { runGenerative: async (request: GenerativeSourceRequest) => { requests.push(request); return options.reply!(request, local); } } : {}),
     ...options.ctx,
   });
-  return { base, local, result, requests, notes };
+  return { base, local, result, requests, notes, used };
 }
 
 /** What the paid port hands back: the reply inside the outline, the photo outside it (the runtime's own lock). */
@@ -181,6 +181,7 @@ describe('paid graphic print behind the on-device placement', () => {
     expect(rescued.requests).toHaveLength(2);
     expect(rescued.requests[1]!.prompt).toContain('larger than its outline, or painted over the gaps in it. Draw every part smaller');
     expect(rescued.notes).toEqual(['The graphic was printed by the image model and matches your graphic. A first print was charged and discarded.']);
+    expect(rescued.used).toEqual([true]);
     // Rejected, then refused after the call: two prints were charged, and the note says two.
     clearGraphicPrintMemo();
     call = 0;
@@ -188,6 +189,7 @@ describe('paid graphic print behind the on-device placement', () => {
     expect(both.requests).toHaveLength(GRAPHIC_PRINT_MAX_CALLS);
     expect(Buffer.from(both.result.data).equals(Buffer.from(both.local.data))).toBe(true);
     expect(both.notes).toEqual(['The image model’s print did not match your graphic closely enough (its colors differed; its size or outline differed), so the on-device placement is shown. 2 paid prints were charged and discarded.']);
+    expect(both.used).toEqual([false]);
     // Refused twice after the call: still two calls at most, both charged.
     clearGraphicPrintMemo();
     const twice = await run({ reply: () => { throw spilled(); } });

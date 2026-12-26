@@ -506,7 +506,7 @@ export interface AskAreaCanvasOverlayProps {
 }
 
 const FINDING_ENERGY = energyView('reading');
-const LIVE_UI_EXCLUDE_SELECTOR = '[data-automation-workspace-host="true"], [data-ask-area-tag], [data-agent-canvas-reply-controls], button, a, input, textarea, select, [role="button"], [role="menu"], [role="dialog"]';
+const LIVE_UI_EXCLUDE_SELECTOR = '[data-automation-workspace-host="true"], [data-ask-area-tag], [data-agent-canvas-reply-controls], [data-shop-ready-card], [data-find-cables], [data-find-specks], button, a, input, textarea, select, [role="button"], [role="menu"], [role="dialog"]';
 const LIVE_ESC_OWNED_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="menuitem"], [role="listbox"], [role="option"], [role="combobox"]';
 /** Faint hover outline opacity in live mode before a click commits the mark. */
 const HOVER_OUTLINE_OPACITY = 0.45;
@@ -536,17 +536,17 @@ export function AskAreaCanvasOverlay({
   computeCutout,
 }: AskAreaCanvasOverlayProps) {
   const changingWords = useChangeWordsOpen();
-  const suppressed = suppressedProp || changingWords;
+  const selectionOverlayBusy = useSelectionOverlayActive();
+  const suppressed = suppressedProp || changingWords || selectionOverlayBusy;
   const openDocument = useDocumentExceptEffectPreview();
   const viewport = useEditorStore((s) => s.viewport);
   const activeTool = useEditorStore((s) => s.activeTool);
   const quickMaskActive = useEditorStore((s) => s.quickMaskActive);
   const zoom = viewport.zoom;
   const draftPresent = useCanvasDraftPresent();
-  const selectionOverlayBusy = useSelectionOverlayActive();
   const area = useActiveAskArea(openDocument);
   const effectiveMode = resolveAskAreaMode(area.toolMode, { askOpen: active, activeTool, suppressed });
-  const liveMode = effectiveMode === 'live' && !draftPresent && !selectionOverlayBusy && !quickMaskActive;
+  const liveMode = effectiveMode === 'live' && !draftPresent && !quickMaskActive;
   const [host, setHost] = useState<HTMLElement | null>(null);
   const [liveBrushMask, setLiveBrushMask] = useState<Float32Array | null>(null);
   const [cursorDoc, setCursorDoc] = useState<AskAreaPoint | null>(null);
@@ -1362,13 +1362,27 @@ export function AskAreaCanvasOverlay({
     };
   }, [host, liveDocId, liveDocRevision, liveMode, readPick]);
 
+  // Any zoom or pan (wheel, keyboard, pinch, zoom bar, or hand drag) invalidates the live hover outline under the cursor.
+  useEffect(() => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    hoverAbortRef.current?.abort();
+    hoverAbortRef.current = null;
+    setHoverMask(null);
+    setAskAreaLitThing(null);
+  }, [viewport.zoom, viewport.panX, viewport.panY]);
+
   if (!visible || !host || !openDocument) return null;
 
+  // Position via transform rather than left/top so zooming and panning run on the compositor without layout shifts.
   const frame = {
-    left: viewport.panX,
-    top: viewport.panY,
+    left: 0,
+    top: 0,
     width: openDocument.width * viewport.zoom,
     height: openDocument.height * viewport.zoom,
+    transform: `translate3d(${viewport.panX}px, ${viewport.panY}px, 0)`,
   };
   const screenRadiusPx = brushScreenRadiusPx;
   const brushRadiusDocPx = Math.max(6, Math.round(screenRadiusPx / Math.max(0.05, viewport.zoom)));

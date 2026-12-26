@@ -94,6 +94,10 @@ describe('Merge Layers', () => {
     const inside = [raster('under'), group('g'), raster('in', { blendMode: 'multiply', parentId: 'g' })];
     expect(merge(inside, 'selected', ['g']).plan.mayLookDifferent).toBe(true);
     expect(merge(inside.slice(1), 'selected', ['g']).plan.mayLookDifferent).toBe(false);
+    // Faded and masked pass-through groups still see layers below them; a transformed one stays isolated.
+    expect(merge([raster('under'), group('g', { opacity: 0.5, hasMask: true, maskEnabled: true }), raster('in', { blendMode: 'multiply', parentId: 'g' })], 'selected', ['g']).plan.mayLookDifferent).toBe(true);
+    expect(merge([raster('under'), group('g', { opacity: 0.5, hasMask: true, maskEnabled: true }), raster('in', { parentId: 'g' })], 'selected', ['g']).plan.mayLookDifferent).toBe(false);
+    expect(merge([raster('under'), group('g', { offset: { x: 2, y: 0 } }), raster('in', { blendMode: 'multiply', parentId: 'g' })], 'selected', ['g']).plan.mayLookDifferent).toBe(false);
     expect(merge([raster('under'), raster('a'), adjustment('tone')], 'selected', ['a', 'tone']).plan.mayLookDifferent).toBe(true);
     expect(merge([raster('a'), adjustment('tone')], 'selected', ['a', 'tone']).plan.mayLookDifferent).toBe(false);
   });

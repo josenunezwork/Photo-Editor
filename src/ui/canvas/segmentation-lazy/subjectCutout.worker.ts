@@ -136,6 +136,35 @@ async function runFindFaces(
   }
 }
 
+/** Runs Smooth Skin detection and refinement off the main thread, sharing this worker's LiteRT runtime. */
+async function runSmoothSkin(
+  data: Extract<SubjectCutoutWorkerRequest, { kind: 'smooth-skin' }>,
+  signal: AbortSignal,
+): Promise<{ response: SubjectCutoutWorkerResponse; transfer: Transferable[] }> {
+  try {
+    const origin = typeof self.location?.origin === 'string' ? self.location.origin : null;
+    if (origin && new URL(data.wasmUrl).origin !== origin) throw new Error('Local model assets must be on this device.');
+    const [{ findSkinInRuntime }, { LocalSegmentationRuntime: Runtime }] = await Promise.all([
+      import('@/ui/canvas/smooth-skin-lazy/findSkinRuntime'),
+      import('./localSegmentationRuntime'),
+    ]);
+    const getRuntime = async () => {
+      if (!peopleRuntime || peopleWasmUrl !== data.wasmUrl) {
+        peopleRuntime?.dispose();
+        peopleRuntime = new Runtime({ wasmUrl: data.wasmUrl });
+        peopleWasmUrl = data.wasmUrl;
+      }
+      return peopleRuntime;
+    };
+    const skin = await findSkinInRuntime(data.photo, data.document, getRuntime, signal, data.areaSize);
+    const buffer = skin?.coverage.buffer;
+    return { response: { id: data.id, ok: true, kind: 'smooth-skin', skin }, transfer: buffer instanceof ArrayBuffer ? [buffer] : [] };
+  } catch (error) {
+    if (!signal.aborted) { peopleRuntime?.dispose(); peopleRuntime = null; peopleWasmUrl = null; }
+    return { response: { id: data.id, ok: false, error: error instanceof Error ? error.message : 'smooth-skin-unavailable' }, transfer: [] };
+  }
+}
+
 /** A pick's subject matte from the same model a page-side pick loads, kept loaded here between clicks. */
 const retainedCutout = (source: Parameters<typeof computeSubjectCutout>[0], signal: AbortSignal) =>
   computeSubjectCutout(source, signal, undefined, { retainRuntime: true });
@@ -265,6 +294,12 @@ self.onmessage = async ({ data }: MessageEvent<SubjectCutoutWorkerRequest | Phot
   }
   if (data.kind === 'find-faces') {
     const { response, transfer } = await runFindFaces(data, controller.signal);
+    jobs.delete(data.id);
+    self.postMessage(response, { transfer });
+    return;
+  }
+  if (data.kind === 'smooth-skin') {
+    const { response, transfer } = await runSmoothSkin(data, controller.signal);
     jobs.delete(data.id);
     self.postMessage(response, { transfer });
     return;

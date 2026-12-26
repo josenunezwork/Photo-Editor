@@ -177,6 +177,7 @@ export async function loadPaidCarrierCassette(directory: string): Promise<PaidCa
       carrierRegistration: carrierRegistration ? { ...carrierRegistration } : null,
       ...(softZone ? { softZone } : {}),
       ...(pasteZone ? { follow: pasteZone.follow } : {}),
+      ...(record.showDoubts === true ? { showDoubts: true } : {}),
       checkTrace,
     }),
   };

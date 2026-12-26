@@ -2,6 +2,7 @@ import type { Compositor } from '@/engine/Compositor';
 import { rgbaToHex } from '@/lib/color/color';
 import { colorName } from '@/lib/shell/colorName';
 import { PHOTO_PICK_CONTROL } from '@/lib/color/photoColorSource';
+import { publishSelectionOverlayActive } from '@/lib/shell/canvasDraftPresence';
 import { useEditorStore } from '@/state/editorStore';
 import { readCanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import { pickableColor, pickerSampleWindow } from '@/ui/canvas/pixelOps/pickerSample';
@@ -103,6 +104,7 @@ export function pickPhotoColor(compositor: Compositor, loupe: HTMLElement, befor
     const finish = (hex: string | null) => {
       if (done) return;
       done = true;
+      publishSelectionOverlayActive('photo-color-pick', false);
       cancelAnimationFrame(frame);
       hidePointerReadout(loupe);
       sheet.remove();
@@ -158,6 +160,7 @@ export function pickPhotoColor(compositor: Compositor, loupe: HTMLElement, befor
     window.addEventListener('pointerdown', onPressOutside, true);
     signal.addEventListener('abort', onAbort);
     place();
+    publishSelectionOverlayActive('photo-color-pick', true);
     document.body.append(sheet);
   });
 }

@@ -17,7 +17,7 @@ import { copiedRegionOf } from '@/lib/clipboard/pastePlacement';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { ImageCopyRefusal, type PreparedImageCopy } from '@/lib/clipboard/clipboardImageWrite';
 import { aiMadeInExport, exportAiMark } from '@/lib/layer/aiMark';
-import { blobMatchesExportFormat, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, exportExtension, stripExportExtension, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/exportFormats';
+import { blobMatchesExportFormat, downloadBlob, encodeDeepPixelsToBlob, encodePixelsToBlob, exportExtension, isBrowserDisplayableExportFormat, stripExportExtension, type PixelBuffer as ExportPixelBuffer } from '@/lib/export/exportFormats';
 import { exportedNames, exportSizeTag, freeExportName, rememberExportedName } from '@/lib/export/exportedNames';
 import { exportOperation, exportReplaceKey } from '@/lib/export/exportOperation';
 import { ExportSourceChangedError, exportSourceMatches } from '@/lib/export/exportSource';
@@ -31,16 +31,49 @@ import { fitExportSize, type FittedExportSize } from '@/lib/export/exportSizeLim
 import { exportEncodedSize, exportEncodeOptions } from '@/lib/export/exportEncodeOptions';
 import { resolveExportOptions } from '@/lib/export/exportOptions';
 import { dimensionText } from '@/lib/shell/copyFormat';
+import { MAX_LIBRARY_THUMBNAIL_BYTES, recentAssetId } from '@/lib/library/libraryDb';
+import { STORED_PICTURE_EDGE } from '@/lib/library/thumbnailBudget';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
 import type { Document as EditorDocument } from '@/model/Document';
 import { createId, findLayerById } from '@/model/Layer';
 import { keptForPaste } from '@/state/copiedLayers';
 import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
 import { awaitPendingFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import type { ExportRequest, InteractiveExportRequest, PreparedReviewedExport, ReviewedExportDownloadResult, ReviewedExportPreparationRequest, CompositeSnapshot } from '@/ui/canvas/CanvasActionsContext';
 import { createExactCompositeSnapshot } from '@/ui/canvas/snapshot/boundedCompositeSnapshot';
+import { encodeStoredPicture } from '@/ui/canvas/snapshot/photoThumbnailEncode';
+import { snapshotCanvas2dContext } from '@/ui/canvas/snapshot/snapshotEncode';
 import { scopedExportPixels, scopedExportPixelsAsync } from '@/ui/canvas/snapshot/exportRegions';
 import { clipboardCopyPixels, scopedExportPixels16 } from '@/ui/canvas/snapshot/exportRegions16';
+
+/** Best-effort Recents thumbnail decoded from the encoded blob, so transferred pixels or 48 MP photos never block export. */
+function rememberExportThumbnail(fileName: string, blob: Blob, width: number, height: number): void {
+  if (typeof createImageBitmap !== 'function' || width < 1 || height < 1) return;
+  const id = recentAssetId(fileName, 'export');
+  const scale = Math.min(1, STORED_PICTURE_EDGE / Math.max(width, height));
+  const resizeWidth = Math.max(1, Math.round(width * scale));
+  const resizeHeight = Math.max(1, Math.round(height * scale));
+  void (async () => {
+    let bitmap: ImageBitmap | null = null;
+    try {
+      bitmap = await createImageBitmap(blob, { resizeWidth, resizeHeight, resizeQuality: 'high' });
+      const canvas: HTMLCanvasElement | OffscreenCanvas = typeof OffscreenCanvas !== 'undefined'
+        ? new OffscreenCanvas(bitmap.width, bitmap.height)
+        : (() => { const element = document.createElement('canvas'); element.width = bitmap.width; element.height = bitmap.height; return element; })();
+      const context = snapshotCanvas2dContext(canvas, { alpha: true });
+      if (!context) return;
+      context.drawImage(bitmap, 0, 0);
+      const thumbnail = await encodeStoredPicture({ canvas, width: bitmap.width, height: bitmap.height });
+      if (!thumbnail || new TextEncoder().encode(thumbnail).byteLength > MAX_LIBRARY_THUMBNAIL_BYTES) return;
+      await useLibraryStore.getState().putRecentAsset(id, { id, thumbnail, updatedAt: Date.now() });
+    } catch {
+      /* best-effort — never surfaces to the export flow */
+    } finally {
+      bitmap?.close();
+    }
+  })();
+}
 
 /** Keep final export review tied to the byte-identical encoded artifact. */
 function reviewedPreviewSnapshot(blob: Blob, sourceWidth: number, sourceHeight: number, width: number, height: number): CompositeSnapshot | null {
@@ -304,6 +337,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
         handoffCompleted = true;
         if (delivery) delivery.current = { status: 'download-requested', fileName, byteSize: blob.size };
         rememberRecentFile(fileName, 'export');
+        if (isBrowserDisplayableExportFormat(format)) rememberExportThumbnail(fileName, blob, encoded.width, encoded.height);
         const smaller = Math.max(encoded.width, encoded.height) < Math.max(pixels.width, pixels.height);
         // The desktop app saved it to Downloads: offer Finder instead of a preview tab.
         const finished = size.reducedTo
@@ -313,7 +347,7 @@ export function createCompositeExportActions(ports: CompositeExportPorts): Loade
             : imageExportedCopy(fileName);
         const revealAction = revealSavedFileAction(fileName);
         if (revealAction) finishNotice(finished, revealAction);
-        else if (typeof URL.createObjectURL === 'function') {
+        else if (!outcomeShown && (isBrowserDisplayableExportFormat(format) || format === 'pdf') && typeof URL.createObjectURL === 'function') {
           const previewUrl = URL.createObjectURL(blob);
           window.setTimeout(() => URL.revokeObjectURL(previewUrl), 60_000);
           finishNotice(finished, { label: 'Show', run: () => { window.open(previewUrl, '_blank', 'noopener'); } });

@@ -34,9 +34,9 @@ function isWebp(bytes: Uint8Array): boolean {
   return ascii(bytes, 0, 4) === 'RIFF' && ascii(bytes, 8, 4) === 'WEBP';
 }
 
-/** Two image descriptors before the trailer. Stops at the end of `bytes`. */
-function gifHasSecondFrame(bytes: Uint8Array): boolean {
-  if (bytes.length < 13) return false;
+/** Counts image descriptors before the trailer (`0x3b`). `complete` is false when scanning stops before the trailer. */
+function gifFrameCount(bytes: Uint8Array): { readonly frames: number; readonly complete: boolean } {
+  if (bytes.length < 13) return { frames: 0, complete: false };
   const colorTableBytes = (packed: number): number => (packed & 0x80) !== 0 ? 3 * 2 ** ((packed & 7) + 1) : 0;
   let at = 13 + colorTableBytes(bytes[10]!);
   let frames = 0;
@@ -44,15 +44,15 @@ function gifHasSecondFrame(bytes: Uint8Array): boolean {
     const block = bytes[at]!;
     if (block === 0x2c) {
       frames += 1;
-      if (frames > 1) return true;
-      if (at + 10 > bytes.length) return false;
+      if (at + 10 > bytes.length) return { frames, complete: false };
       at += 11 + colorTableBytes(bytes[at + 9]!);
     } else if (block === 0x21) at += 2;
-    else return false;
+    else return { frames, complete: block === 0x3b };
     while (at < bytes.length && bytes[at] !== 0) at += bytes[at]! + 1;
+    if (at >= bytes.length) return { frames, complete: false };
     at += 1;
   }
-  return false;
+  return { frames, complete: false };
 }
 
 /** An `acTL` chunk that declares more than one frame, before the image data as APNG requires. */
@@ -99,11 +99,13 @@ export async function openedImageNotes(file: File): Promise<string[]> {
   try {
     const head = await readHead(file, HEAD_BYTES);
     if (sniffForeignImageFormat(head) === 'raw') return [imageImportNoteCopy.rawDeveloped];
-    const animated = ascii(head, 0, 4) === 'GIF8'
-      ? gifHasSecondFrame(file.size > head.length ? await readHead(file, GIF_SCAN_BYTES) : head)
-      : isPng(head) ? pngIsAnimated(head)
-        : isWebp(head) ? ascii(head, 12, 4) === 'VP8X' && (head[20]! & 0x02) !== 0
-          : readFtypBrands(head)?.major === 'avis';
+    if (ascii(head, 0, 4) === 'GIF8') {
+      const scanned = gifFrameCount(file.size > head.length ? await readHead(file, GIF_SCAN_BYTES) : head);
+      if (scanned.frames > 1) return [imageImportNoteCopy.firstFrameOnly(file.name, scanned.complete ? scanned.frames : undefined)];
+    }
+    const animated = isPng(head) ? pngIsAnimated(head)
+      : isWebp(head) ? ascii(head, 12, 4) === 'VP8X' && (head[20]! & 0x02) !== 0
+        : readFtypBrands(head)?.major === 'avis';
     if (animated) return [imageImportNoteCopy.firstFrameOnly(file.name)];
     // A TIFF whose layers can be read opens as layers and never comes here.
     if (isTiffSignature(head)) return await (await import('./tiffLayers')).tiffHoldsPhotoshopLayers(file) ? [imageImportNoteCopy.withoutLayers(file.name)] : [];

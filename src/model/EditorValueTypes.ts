@@ -116,6 +116,8 @@ export interface TextLayerOptions {
   overflow?: TextContent['overflow'];
   /** Styles of single letters and words; read only together with `content`, whose offsets they use. */
   runs?: TextContent['runs'];
+  /** Text on a curve or Pen path; see `TextBend`. */
+  bend?: TextContent['bend'];
   /** The shadow that keeps the words readable; see `lib/text/readableText`. */
   readable?: import('@/lib/text/readableText').ReadableText;
   name?: string;
@@ -162,6 +164,11 @@ export interface ToolOptionsState {
   marqueeFixedWidth: number;
   marqueeFixedHeight: number;
   lassoMode: LassoMode;
+  lassoSteady?: boolean;
+  brushSteady?: boolean;
+  eraserSteady?: boolean;
+  dodgeBurnSteady?: boolean;
+  spongeSteady?: boolean;
   magneticContrast: number;
   magneticSampleMerged: boolean;
   featherRadius: number;

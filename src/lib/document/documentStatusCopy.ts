@@ -52,12 +52,12 @@ export function documentSaveStatusMeta(
             ? 'Saved ' + savedProjectName + ' to Downloads'
             : 'Asked the browser to download ' + savedProjectName + '; check that it arrived'
           : 'Project file ' + savedProjectName
-      : 'No project file saved yet';
+      : 'No project file yet';
 
   return {
     ariaLabel: 'Document save state: ' + label + '. ' + projectDetail,
     label,
-    tooltip: label + ' · ' + projectDetail,
+    tooltip: !projectCollection && !savedProjectName && !dirty ? projectDetail : label + ' · ' + projectDetail,
   };
 }
 

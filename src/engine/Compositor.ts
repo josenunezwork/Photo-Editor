@@ -10,6 +10,7 @@ import { flattenLayerTreeTopDown, type Document } from '@/model/Document';
 import { crispPan, photoPixelsMeetWithinScreenPixels } from './crispPan';
 import { recordFrameTiming } from './gl/programDiagnostics';
 import type { IdleProgramWarmup } from './gl/idleProgramWarmup';
+import type { ProgramCache } from './gl/programCache';
 import type { HistogramData } from '@/model/Histogram';
 import type { Selection } from '@/model/Selection';
 import {
@@ -67,7 +68,7 @@ import { goesByColour } from './ops/opSpatialClass';
 import { onPart, partPicture } from './stylePartOnPhoto';
 import { effectReach, maskInRoom, shapeEffectRoom } from './shapeEffectRoom';
 import { LayerStyleRenderer } from './LayerStyleRenderer';
-import { passThroughGroupEligible } from './groupCompositing';
+import { passThroughGroupEligible, passThroughGroupNeedsMix } from './groupCompositing';
 import { buildParentById, describeLayerTreeForBackdrop, describeSequenceEntry, isGroupDescendant, type BackdropKeySources } from './backdropKeys';
 import { IncrementalResourceCheckpoint, type IncrementalCheckpointStats } from './incrementalResourceCheckpoint';
 import { histogramFromPixels, selectionSampleWeights } from './histogram';
@@ -352,6 +353,8 @@ export class Compositor {
   private readonly flipProgram: Program;
   private readonly rotateProgram: Program;
   private readonly compositeProgram: Program;
+  /** Backdrops that a pass-through group with opacity, mask or clipping must preserve for its final mix. */
+  private protectedReadBuffers = new Map<Framebuffer, { primary: Framebuffer; secondary: () => Framebuffer }>();
   private readonly placedCopies: PlacedLayerCopies;
   /** What the pixels `drawLayer` last drew depend on beyond the layer's own texture. */
   private placedSourceKey = '';
@@ -528,7 +531,7 @@ export class Compositor {
   // sRGB backdrop for the area around the document; theme-driven (see setBackdrop).
   private backdrop: readonly [number, number, number] = [0.094, 0.094, 0.094];
 
-  constructor(canvas: HTMLCanvasElement | OffscreenCanvas) {
+  constructor(canvas: HTMLCanvasElement | OffscreenCanvas, sharedProgramCache?: ProgramCache) {
     this.canvas = canvas;
     const context = createGL(canvas);
     this.gl = context.gl;
@@ -583,7 +586,7 @@ export class Compositor {
       this.paintImageProgram = new Program(this.gl, fullscreenVertexShader, paintImageFragmentShader);
       this.replaceImageProgram = new Program(this.gl, fullscreenVertexShader, replaceImageFragmentShader);
       this.resampleProgram = new Program(this.gl, fullscreenVertexShader, resampleFragmentShader);
-      this.ops = new OpExecutor(this.gl, this.formats, this.pool, this.quad);
+      this.ops = new OpExecutor(this.gl, this.formats, this.pool, this.quad, sharedProgramCache);
       this.layerStyles = new LayerStyleRenderer(this.gl, this.pool, this.quad, this.ops, (
         base, target, layerTexture, layer, document, layerIsDocument, clipBase,
       ) => this.drawTextureLayer(base, target, layerTexture, layer, document, layerIsDocument, clipBase),
@@ -1266,7 +1269,7 @@ export class Compositor {
       : windowAskDraftDocument(document, window, this.askDraftSelectionCache, true);
     this.askDraftModelCache = { source: document, window, preview };
 
-    const child = this.askDraftRenderer ??= new Compositor(this.canvas);
+    const child = this.askDraftRenderer ??= new Compositor(this.canvas, this.ops.programCache);
     child.setBackdrop(this.backdrop);
     child.setChannelView(this.channelView);
     child.setChannelTarget(this.channelTarget);
@@ -1471,7 +1474,7 @@ export class Compositor {
     const preview = windowAskDraftDocument(plan.document, window, this.askDraftSelectionCache, true);
     this.askDraftModelCache = null;
 
-    const child = this.askDraftRenderer ??= new Compositor(this.canvas);
+    const child = this.askDraftRenderer ??= new Compositor(this.canvas, this.ops.programCache);
     child.setBackdrop(this.backdrop);
     child.setChannelView(this.channelView);
     child.setChannelTarget(this.channelTarget);
@@ -1946,6 +1949,10 @@ export class Compositor {
     if (nextRead === currentRead) {
       return currentWrite;
     }
+    const protectedAlt = this.protectedReadBuffers?.get(currentRead);
+    if (protectedAlt) {
+      return nextRead === protectedAlt.primary ? protectedAlt.secondary() : protectedAlt.primary;
+    }
     if (currentRead === this.prefixComposite && this.accumulatorA && this.accumulatorB) {
       return nextRead === this.accumulatorA ? this.accumulatorB : this.accumulatorA;
     }
@@ -1961,7 +1968,7 @@ export class Compositor {
       return false;
     }
     const children = document.layers.filter((layer) => layer.parentId === entry.layer.id);
-    return children.length > 0 && passThroughGroupEligible(entry.layer, variant, children);
+    return children.length > 0 && passThroughGroupEligible(entry.layer, variant, children) && !passThroughGroupNeedsMix(entry.layer);
   }
 
   /**
@@ -2028,7 +2035,7 @@ export class Compositor {
       if (this.askDraftSourceDocument) {
         const tempScale = Math.min(1, this.caps.maxTextureSize / Math.max(this.askDraftSourceDocument.width, this.askDraftSourceDocument.height));
         const fullScaled = scaleAskDraftDocument(this.askDraftSourceDocument, tempScale);
-        const temp = new Compositor(this.canvas);
+        const temp = new Compositor(this.canvas, this.ops.programCache);
         try {
           for (const layer of fullScaled.layers) {
             const source = this.resources.getTexture(layer.id);
@@ -2254,8 +2261,8 @@ export class Compositor {
     const height = Math.max(1, Math.round(document.height * scale));
     const reuseChild = !this.thumbnailSamplerInUse;
     const child = reuseChild
-      ? (this.thumbnailSamplerChild ??= new Compositor(this.canvas))
-      : new Compositor(this.canvas);
+      ? (this.thumbnailSamplerChild ??= new Compositor(this.canvas, this.ops.programCache))
+      : new Compositor(this.canvas, this.ops.programCache);
     if (reuseChild) this.thumbnailSamplerInUse = true;
     const releaseChild = () => {
       if (!reuseChild) {
@@ -6879,15 +6886,12 @@ export class Compositor {
     return texture ? this.readback.captureThumbnail(texture, maskOnly, width, height) : null;
   }
 
-  captureLayerThumbnailAsync(
-    layer: Layer,
-    maskOnly = false,
-    width = 40,
-    height = 32,
-    signal?: AbortSignal,
-  ): Promise<string | null> {
-    const texture = maskOnly ? this.effectiveMask(layer) : this.resources.getTexture(layer.id);
-    return texture ? this.trackTransientGpuOp(() => this.readback.captureThumbnailAsync(texture, maskOnly, width, height, signal)) : Promise.resolve(null);
+  captureLayerThumbnailAsync(layer: Layer, maskOnly = false, width = 40, height = 32, signal?: AbortSignal): Promise<string | null> {
+    if (signal?.aborted || this.disposed || (this.gl && this.isContextLost())) return Promise.resolve(null);
+    // Resolve the texture after the readback helper loads so a full-size upload swapping the preview texture mid-open cannot strand the read on a deleted handle.
+    return this.trackTransientGpuOp(() => this.readback.captureThumbnailAsync(
+      () => (maskOnly ? this.effectiveMask(layer) : this.resources.getTexture(layer.id)), maskOnly, width, height, signal,
+    ));
   }
 
   /**
@@ -7203,6 +7207,7 @@ export class Compositor {
     let read = initialRead;
     let write = initialWrite;
     let drawCount = 0;
+    let pendingWriteFrom: { prevRead: Framebuffer; prevWrite: Framebuffer } | null = null;
     let backdropKey = this.regionReplayActive ? null : initialBackdropKey;
     const parentById = backdropKey !== null ? (existingParentById ?? buildParentById(document)) : undefined;
 
@@ -7213,6 +7218,11 @@ export class Compositor {
         continue;
       }
 
+      if (pendingWriteFrom) {
+        write = this.nextWriteBuffer(pendingWriteFrom.prevRead, read, pendingWriteFrom.prevWrite);
+        pendingWriteFrom = null;
+      }
+
       const step = entry.kind === 'clipping-run'
         ? (this.drawClippingRun(read, write, entry.base, entry.clipped, document, variant, parentById)
           ? { framebuffer: write, drawCount: 1 }
@@ -7220,9 +7230,9 @@ export class Compositor {
         : this.drawLayerEntry(read, write, entry.layer, document, variant, null, backdropKey, parentById);
 
       if (step.drawCount > 0) {
-        const nextRead = step.framebuffer;
-        write = this.nextWriteBuffer(read, nextRead, write);
-        read = nextRead;
+        const prevRead = read;
+        read = step.framebuffer;
+        pendingWriteFrom = { prevRead, prevWrite: write };
         drawCount += step.drawCount;
         if (backdropKey !== null && parentById) {
           backdropKey += '|' + describeSequenceEntry(entry, document, parentById, this.backdropKeySources);
@@ -7414,9 +7424,30 @@ export class Compositor {
 
     const parentById = !this.regionReplayActive ? (existingParentById ?? buildParentById(document)) : undefined;
 
-    if (!clipBase && passThroughGroupEligible(group, variant, children)) {
+    if (passThroughGroupEligible(group, variant, children)) {
       const ptKey = !this.regionReplayActive && backdropKey !== null ? `${backdropKey}>pt:${group.id}` : null;
-      return this.renderLayerSequenceWithDrawCount(children, document, base, target, variant, ptKey, parentById);
+      if (!clipBase && !passThroughGroupNeedsMix(group)) {
+        return this.renderLayerSequenceWithDrawCount(children, document, base, target, variant, ptKey, parentById);
+      }
+      // Pass-through group with opacity, mask, or clipping: render children onto `base` without overwriting it, then mix by coverage.
+      let groupA: Framebuffer | null = null;
+      let groupB: Framebuffer | null = null;
+      const protectedBuffers = this.protectedReadBuffers ??= new Map();
+      const previousProtected = protectedBuffers.get(base);
+      try {
+        const primary = groupA = this.pool.acquire(document.width, document.height);
+        protectedBuffers.set(base, { primary, secondary: () => (groupB ??= this.pool.acquire(document.width, document.height)) });
+        const step = this.renderLayerSequenceWithDrawCount(children, document, base, primary, variant, ptKey, parentById);
+        if (step.drawCount === 0) return { framebuffer: base, drawCount: 0 };
+        const mask = group.hasMask && group.maskEnabled ? this.effectiveMask(group) : null;
+        mask?.setFilter(this.gl.NEAREST);
+        this.mixBackdropWithResult(base, target, step.framebuffer.texture, group, clipBase, mask, false, false);
+        return { framebuffer: target, drawCount: 1 };
+      } finally {
+        if (previousProtected) protectedBuffers.set(base, previousProtected); else protectedBuffers.delete(base);
+        if (groupB) this.pool.release(groupB);
+        if (groupA) this.pool.release(groupA);
+      }
     }
 
     let groupRead: Framebuffer | null = null;
@@ -7524,24 +7555,6 @@ export class Compositor {
           mask,
         ));
     try {
-      target.bind();
-      this.adjustmentMixProgram.use();
-      base.texture.bind(0);
-      adjustedTexture.bind(1);
-      this.adjustmentMixProgram.setUniform('uBase', { kind: 'sampler2D', value: 0 });
-      this.adjustmentMixProgram.setUniform('uAdjusted', { kind: 'sampler2D', value: 1 });
-      this.adjustmentMixProgram.setUniform('uOpacity', layer.opacity);
-      setBlendIfUniforms(this.adjustmentMixProgram, layer);
-
-      if (clipBase) {
-        clipBase.bind(2);
-        this.adjustmentMixProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 2 });
-        this.adjustmentMixProgram.setUniform('uHasClipBase', { kind: 'int', value: 1 });
-      } else {
-        this.adjustmentMixProgram.setUniform('uClipBase', { kind: 'sampler2D', value: 0 });
-        this.adjustmentMixProgram.setUniform('uHasClipBase', { kind: 'int', value: 0 });
-      }
-
       const precomposedTransparentFill = Boolean(
         mask
         && this.creativeSamplingMaskOnlyLayerId !== layer.id
@@ -7558,24 +7571,35 @@ export class Compositor {
         && enabledEffects[0]!.params.subjectSafeMask === true
         && enabledEffects[0]!.params.transparent !== true,
       );
-      this.adjustmentMixProgram.setUniform('uPrecomposedMask', { kind: 'int', value: precomposedTransparentFill ? 1 : 0 });
-      this.adjustmentMixProgram.setUniform('uCutoutColorFill', { kind: 'int', value: cutoutSolidColorFill ? 1 : 0 });
-      if (mask && this.creativeSamplingMaskOnlyLayerId !== layer.id && !precomposedTransparentFill) {
-        mask.bind(3);
-        this.adjustmentMixProgram.setUniform('uMask', { kind: 'sampler2D', value: 3 });
-        this.adjustmentMixProgram.setUniform('uHasMask', { kind: 'int', value: 1 });
-      } else {
-        this.adjustmentMixProgram.setUniform('uMask', { kind: 'sampler2D', value: 0 });
-        this.adjustmentMixProgram.setUniform('uHasMask', { kind: 'int', value: 0 });
-      }
-
-      this.quad.drawFullscreen(this.adjustmentMixProgram);
+      this.mixBackdropWithResult(base, target, adjustedTexture, layer, clipBase, mask, precomposedTransparentFill, cutoutSolidColorFill);
       return true;
     } finally {
-      if (uncachedResult) {
-        this.ops.release(uncachedResult);
-      }
+      if (uncachedResult) this.ops.release(uncachedResult);
     }
+  }
+
+  private mixBackdropWithResult(
+    base: Framebuffer, target: Framebuffer, adjustedTexture: Texture, layer: Layer,
+    clipBase: Texture | null, mask: Texture | null, precomposedTransparentFill: boolean, cutoutSolidColorFill: boolean,
+  ): void {
+    target.bind();
+    this.adjustmentMixProgram.use();
+    base.texture.bind(0);
+    adjustedTexture.bind(1);
+    this.adjustmentMixProgram.setUniform('uBase', { kind: 'sampler2D', value: 0 });
+    this.adjustmentMixProgram.setUniform('uAdjusted', { kind: 'sampler2D', value: 1 });
+    this.adjustmentMixProgram.setUniform('uOpacity', layer.opacity);
+    setBlendIfUniforms(this.adjustmentMixProgram, layer);
+    if (clipBase) clipBase.bind(2);
+    this.adjustmentMixProgram.setUniform('uClipBase', { kind: 'sampler2D', value: clipBase ? 2 : 0 });
+    this.adjustmentMixProgram.setUniform('uHasClipBase', { kind: 'int', value: clipBase ? 1 : 0 });
+    this.adjustmentMixProgram.setUniform('uPrecomposedMask', { kind: 'int', value: precomposedTransparentFill ? 1 : 0 });
+    this.adjustmentMixProgram.setUniform('uCutoutColorFill', { kind: 'int', value: cutoutSolidColorFill ? 1 : 0 });
+    const useMask = Boolean(mask && this.creativeSamplingMaskOnlyLayerId !== layer.id && !precomposedTransparentFill);
+    if (useMask) mask!.bind(3);
+    this.adjustmentMixProgram.setUniform('uMask', { kind: 'sampler2D', value: useMask ? 3 : 0 });
+    this.adjustmentMixProgram.setUniform('uHasMask', { kind: 'int', value: useMask ? 1 : 0 });
+    this.quad.drawFullscreen(this.adjustmentMixProgram);
   }
 
   private effectRoom(layer: Layer, document: Document, variant: CompositeVariant): ReturnType<typeof shapeEffectRoom> {

@@ -4,6 +4,9 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { EXPORT_IMAGE_COPY } from '@/lib/shell/exportImageCopy';
 import { describeImageEngineFallback } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
+import { DIRECT_PICTURE_TYPICAL_MICROS } from '@/lib/automation/generalImage/directPicture';
+import { priceInCents } from '@/lib/automation/generalImage/money';
+import { asksForNewPicture } from '@/lib/automation/generalImage/newPictureRequest';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { CreativeAssignmentPropertyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import type { AskRequestDraftRefusal } from './askPresentationTypes';
@@ -44,7 +47,9 @@ export const ASK_COPY = Object.freeze({
   enginePromptForRequest: (request: string) => {
     // One whole sentence about what Ask cannot do here, then the engine's offer; the request is never quoted back.
     const fallback = describeImageEngineFallback(request);
-    const next = 'The image engine can try it in a few minutes, and nothing is sent until you choose.';
+    const next = asksForNewPicture(request)
+      ? `The image engine can have Google make it as one picture, in about 15 seconds for about ${priceInCents(DIRECT_PICTURE_TYPICAL_MICROS, 'about')}. It needs a Google key, and nothing is sent until you choose.`
+      : 'The image engine can try it in a few minutes, and nothing is sent until you choose.';
     return fallback ? `${fallback} ${next}` : `I can’t make this change on this device. ${next}`;
   },
   engineOneLineLink: (request: string) => {
@@ -152,6 +157,9 @@ export const ASK_COPY = Object.freeze({
   engineIdleComposer: 'Start this request in the card above.',
   /** The same box holding words with no such card and no live run: the engine's result keeps the thread until it is left. */
   engineOpenComposer: 'Choose Back to Ask to send this.',
+  /** While one picture is made, and for words over the finished one that neither go on from it nor say what to do with it. */
+  pictureComing: 'You can send this when the picture is here.',
+  pictureFirst: 'Discard this picture to ask again, or Keep it to go on from it.',
   /** The box's reasons while a discarded result still offers Undo, for words that would start nothing. */
   discardedResult: 'That result was discarded. Choose Undo to bring it back.',
   discardedEngineLost: 'The image engine is not connected, so this can’t be sent. Undo still brings the result back.',
@@ -511,7 +519,7 @@ export const ASK_SUBJECT_STARTERS: readonly AskStarter[] = Object.freeze([
   { id: 'subject-white-background', label: 'White background', text: 'make the background pure white', group: 'background' },
   { id: 'blur-background', label: 'Blur background', text: 'Blur the background', group: 'background' },
   { id: 'darken-background', label: 'Darken background', text: 'Darken the background', group: 'background' },
-  { id: 'colour-pop', label: 'Color pop', text: 'Colour pop', group: 'background' },
+  { id: 'colour-pop', label: 'Color pop', text: 'Color pop', group: 'background' },
 ]);
 
 export const ASK_MORE_MOODS: readonly AskStarter[] = Object.freeze([
@@ -593,9 +601,10 @@ export function askSourceRefusalCopy(result: { reason: CreativeAssignmentRefusal
  * real tool names, and the chips under it say the same thing as controls.
  */
 export const ASK_THREAD_COPY = Object.freeze({
-  removeCannot: (target: string, engine: boolean) => engine
-    ? `I can’t remove the ${target} on this device. Paint it out with the Healing Brush, or send it to the image engine.`
-    : `I can’t remove the ${target} on this device. Paint it out with the Healing Brush.`,
+  removeCannot: (target: string, engine: boolean) => {
+    const what = /^(?:him|her|me|us)$/u.test(target) ? target : `the ${target}`;
+    return `I can’t remove ${what} from words alone on this device. Select that part and use Edit > Content-Aware Fill, or paint it out with the Healing Brush. Both are free.${engine ? ' Or send it to the image engine.' : ''}`;
+  },
   pointCannot: 'I can’t tell which part you mean yet. Click it on the photo, or start from one of these.',
   cannot: 'I can’t make that change on this device yet.',
   healingBrush: 'Healing Brush',
@@ -618,8 +627,9 @@ const ASK_REMOVE_VERB_RE = /^(?:please\s+)?(?:can you\s+)?(?:remove|erase|delete
  */
 export function askRemovalTarget(words: string): string | null {
   const spoken = words.trim().replace(/[.!?]+$/u, '');
-  if (!ASK_REMOVE_VERB_RE.test(spoken) || /[,;]|\b(?:and|then|also|but|while)\b/iu.test(spoken)) return null;
-  const object = spoken.replace(ASK_REMOVE_VERB_RE, '').split(/\s+\b(?:in|from|on|at|near|over|across|behind|above|below)\b/iu, 1)[0] ?? '';
+  const takeParticle = /^(?:please\s+)?(?:can you\s+)?take\s+(.+?)\s+(?:out|away|off)(?:\s+(?:of|from)\b.*)?$/iu.exec(spoken);
+  if ((!ASK_REMOVE_VERB_RE.test(spoken) && !takeParticle) || /[,;]|\b(?:and|then|also|but|while)\b/iu.test(spoken)) return null;
+  const object = (takeParticle ? takeParticle[1]! : spoken.replace(ASK_REMOVE_VERB_RE, '')).split(/\s+\b(?:in|from|on|at|near|over|across|behind|above|below)\b/iu, 1)[0] ?? '';
   const target = object.replace(/^(?:the|a|an|my|that|those|all(?:\s+the)?)\s+/iu, '').trim().toLowerCase();
   if (!target || /^(?:this|these|it|them)$/u.test(target) || target.split(/\s+/u).length > 4 || !/^[\p{L}\p{N}\s'’-]+$/u.test(target)
     || ASK_REMOVE_NOT_OBJECT_RE.test(target)) return null;

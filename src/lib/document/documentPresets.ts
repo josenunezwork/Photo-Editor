@@ -17,7 +17,7 @@ export const DOCUMENT_SIZE_PRESETS: readonly [hd: DocumentSizePreset, letter: Do
 ];
 
 export function presetSizeLabel(preset: DocumentSizePreset): string {
-  return dimensionText(preset.width, preset.height, '');
+  return dimensionText(preset.width, preset.height);
 }
 
 /** Width and height match; the resolution too when `dpi` is given and the preset names one. */
@@ -48,7 +48,7 @@ export function documentSetupSummary(width: number, height: number, dpi: number,
 
   return [
     dimensionText(resolvedWidth, resolvedHeight),
-    resolvedDpi.toString() + ' DPI',
+    resolvedDpi.toString() + ' ppi',
     fillLabel(fill),
   ].join(' · ');
 }

@@ -72,7 +72,7 @@ by itself; hold **⌥** to take away.
 **Marquee.** Drag a box, or an ellipse. While dragging, ⇧ keeps it square, ⌥ draws from the middle and the space bar moves
 it. **Size** offers fixed shapes such as **Square** or **4:3**. **Exact size…**, under **More**, asks for the numbers.
 
-**Lasso.** *Freehand*: drag around the thing. *Polygon*: click the corners; ⇧ keeps lines at 45°, Backspace takes the last
+**Lasso.** *Freehand*: drag around the thing; with **Steady** on, a rough loop settles onto clear edges nearby when you let go, and Undo first gives back the line you drew. *Polygon*: click the corners; ⇧ keeps lines at 45°, Backspace takes the last
 corner back, Enter or a double-click closes. *Circle*: draw a rough ring around a thing and the app finds its edge.
 
 **Magnetic Lasso.** Click on the edge, move along it and click now and then; the line sticks to the edge. Enter closes it.
@@ -92,7 +92,7 @@ you see, **This layer** only at the chosen layer. While you point, a dashed line
 
 ## Make the edge better
 
-**Select ▸ Refine Edge…** (⌥⌘R) opens the **Refine Selection** panel over the photo:
+With something selected, **Select ▸ Refine Edge…** (⌥⌘R) opens the **Refine Selection** panel over the photo (before that, **Refine Selection** is gray):
 
 ![The Hair Brush beside a woman's curls: what is not selected lies under red, and the Refine Selection panel stands at the left](../screenshots/selections-refine-edge.webp)
 

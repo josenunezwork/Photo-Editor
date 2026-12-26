@@ -24,7 +24,7 @@ export interface SubjectBackgroundRequest {
   readonly protectMarkedLettering?: true;
 }
 
-const DARKER_BACKGROUND = /^(?:(?:only )?(?:darken|dim) (?:the )?background|make (?:the )?background (?:darker|dimmer))(?<amount> a little| a bit| slightly)?(?:,? (?:(?:without (?:changing|affecting|touching) )(?<protected>.+)|(?:but )?(?:keep(?:ing)?|leav(?:e|ing)) (?<intact>.+) (?:unchanged|intact|alone|as it is)))?$/u;
+const DARKER_BACKGROUND = /^(?:(?:only )?(?:darken|dim) (?:the )?background|make (?:the )?background (?:darker|dimmer)|(?:darker|dimmer) background)(?<amount> a little| a bit| slightly)?(?:,? (?:(?:without (?:changing|affecting|touching) )(?<protected>.+)|(?:but )?(?:keep(?:ing)?|leav(?:e|ing)) (?<intact>.+) (?:unchanged|intact|alone|as it is)))?$/u;
 const FOREGROUND_PRODUCT = '(?:the |this |that )?(?:subject|product|item|locker(?:s)?|mailbox(?:es)?)';
 const LETTERING = '(?:the |its |their )?(?:lettering|text|words)';
 const PROTECT_LETTERING = new RegExp(

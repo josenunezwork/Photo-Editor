@@ -46,3 +46,31 @@ export function scrubValue(
 
   return normalized === 0 ? 0 : normalized;
 }
+
+export interface ArrowStepEvent {
+  readonly key: string;
+  readonly altKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+  readonly shiftKey: boolean;
+  readonly keyCode?: number;
+  readonly nativeEvent?: { readonly isComposing?: boolean; readonly keyCode?: number };
+}
+
+/**
+ * Signed delta for ArrowUp / ArrowDown in a numeric input, matching `scrubMultiplier`
+ * (plain ×1, Shift ×10, Alt ×0.1). Returns `null` for other keys, Ctrl/Meta chords, or active IME composition.
+ */
+export function arrowStepDelta(event: ArrowStepEvent, step = 1, composing = false): number | null {
+  if (composing || event.nativeEvent?.isComposing || event.keyCode === 229 || event.nativeEvent?.keyCode === 229
+    || event.metaKey || event.ctrlKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return null;
+  const safeStep = step > 0 && Number.isFinite(step) ? step : 1;
+  return safeStep * scrubMultiplier({ alt: event.altKey, shift: event.shiftKey }) * (event.key === 'ArrowUp' ? 1 : -1);
+}
+
+/** Adds `delta` to `base`, clamps to optional `[min, max]`, and trims floating-point noise. */
+export function stepNumericValue(base: number, delta: number, bounds?: { min?: number; max?: number; decimals?: number }): number {
+  const clamped = Math.min(bounds?.max ?? Infinity, Math.max(bounds?.min ?? -Infinity, base + delta));
+  const normalized = Number(clamped.toFixed(bounds?.decimals ?? 6));
+  return normalized === 0 ? 0 : normalized;
+}

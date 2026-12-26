@@ -239,6 +239,8 @@ export interface AskConversationProps {
    * `nowReply`, it takes the reply's seat, so Ask's own line, working line and outcome step aside.
    */
   readonly nowTurn?: ReactNode;
+  /** The engine's turn is one picture, whose first line says where the photo went, so the row that points at the engine steps aside. */
+  readonly onePicture?: boolean;
   /** A row directly under the reply's seat of the turn in progress (offer chips). */
   readonly nowBelow?: ReactNode;
   /**
@@ -553,7 +555,7 @@ function AskEngineTurnRoute({ on, reveal }: Readonly<{ on: 'engine' | 'device'; 
     className={ASK_CONTROL_CLASS} aria-label={ASK_ENGINE_TURN_COPY.showName[on]} onClick={event => show(event.currentTarget)}>{ASK_ENGINE_TURN_COPY.show}</button>} />;
 }
 
-export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null, onUseRequestAsDraft, onReviewRequestReplacement, unsentEngineTurn = null, requestDraftDisabledReason = null, requestDraftReasonId, onUseWordsAsDraft, wordsDraftDisabledReason = null, nowReply = null, nowTurn = null, nowBelow = null, waiting = null, rowAction, stepHistory = null, turnRoute = null, photoName = null, onClearEarlier, cleared = null }: AskConversationProps) {
+export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null, onUseRequestAsDraft, onReviewRequestReplacement, unsentEngineTurn = null, requestDraftDisabledReason = null, requestDraftReasonId, onUseWordsAsDraft, wordsDraftDisabledReason = null, nowReply = null, nowTurn = null, onePicture = false, nowBelow = null, waiting = null, rowAction, stepHistory = null, turnRoute = null, photoName = null, onClearEarlier, cleared = null }: AskConversationProps) {
   // After a Keep seen from here, the light leaves the photo for the History button: that is where Undo lives.
   // After an Undo, the History button is lit once, with no flight: nothing on the photo moves for it.
   // Only a change of kind while mounted plays either; reopening Ask on an old receipt does not.
@@ -608,14 +610,14 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   const unmet = showDraftDetails && draftPresented && (latestMessage?.replyDrafted !== false || view.decision?.kind === 'partial' && view.reply?.kind === 'draft') && view.reply?.kind !== 'hint' && view.currentDraft !== null && view.publication !== 'committed' ? askUnmetClauses(view, messages) : [];
   const context = view.inputContext;
   const withdrawable = onWithdrawClause !== undefined && context !== null;
-  const listed: readonly AskTurnMessage[] = acknowledged ? [...messages, { id: acknowledged.id, role: 'user', text: acknowledged.text }] : messages;
+  const listed: readonly AskTurnMessage[] = acknowledged && !messages.some(message => message.id === acknowledged.id) ? [...messages, { id: acknowledged.id, role: 'user', text: acknowledged.text }] : messages;
   let latestRequestAt = -1;
   listed.forEach((message, index) => { if (message.role === 'user') latestRequestAt = index; });
   const latestRequestWords = latestRequestAt >= 0 ? listed[latestRequestAt]!.text : null;
   const latestRequestId = latestRequestAt >= 0 ? listed[latestRequestAt]!.id : null;
   // While the engine's panel holds the reply's seat, the row above it says the request went there. Once the panel closes
   // the turn's own reply says so in the usual place.
-  const engineRoute = engineTurnRow !== null && latestRequestId === latestMessage?.id && listed[listed.length - 1]?.id === latestRequestId ? latestMessage?.engine ?? null : null;
+  const engineRoute = engineTurnRow !== null && !onePicture && latestRequestId === latestMessage?.id && listed[listed.length - 1]?.id === latestRequestId ? latestMessage?.engine ?? null : null;
   const latestDiscarded = latestRequestAt >= 0 && listed[latestRequestAt]!.discarded === true;
   const hasLaterOutcome = listed.length > 0 && listed[listed.length - 1]!.id !== latestRequestId;
   // The record: every turn before the latest request, one line each. The turn in progress: the latest request and

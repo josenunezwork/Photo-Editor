@@ -6,7 +6,7 @@ import { evaluateNumberExpression } from '@/lib/shell/numberMath';
 import { isBesidePhoto } from '@/lib/shell/photoKeyboard';
 import { scrubMultiplier } from '@/lib/shell/scrub';
 
-import { clampRangeText } from './clampNotice';
+import { clampRangeText, type DraftNumberProblem } from './clampNotice';
 import { findDialogPrimaryActionCandidate } from './dialogChoiceEnter';
 import { readNumberEntry, resolveNumericDraft, type NumberEntryReader } from './draftInput';
 import { NumberInput, type NumberInputProps } from './NumberInput';
@@ -36,6 +36,8 @@ export interface DraftNumberInputProps extends Omit<NumberInputProps, 'expressio
    * Keep `value` at the committed figure meanwhile, or "*2" would double what it had just doubled.
    */
   onDraftValue?: (value: number | null) => void;
+  /** Told on every edit when the typed text is unreadable or outside `min`/`max`; null when valid, blank, or settled. */
+  onDraftProblem?: (problem: DraftNumberProblem | null) => void;
   onEnterCommit?: (value: number) => void;
   /** Reads a `math` field's text in place of plain arithmetic, for a field that also takes units ("50%", "8 in"). */
   readEntry?: NumberEntryReader;
@@ -68,6 +70,31 @@ function clampToFieldBounds(value: number, min: NumberInputProps['min'], max: Nu
   return clamped;
 }
 
+/** What is wrong with a typed text so far, or null while it reads as a number in range or can still become one. */
+function inspectDraftProblem(
+  text: string | null,
+  read: number | null,
+  math: boolean,
+  min: NumberInputProps['min'],
+  max: NumberInputProps['max'],
+): DraftNumberProblem | null {
+  if (text === null || text.trim() === '') return null;
+  if (read === null || !Number.isFinite(read)) {
+    // Wait on an unfinished arithmetic or unit prefix ("-", "100+", "8 i") so typing never flashes an error.
+    const trimmed = text.trim();
+    const unfinishedMath = math && /^[+\-*/().,\d\s]+$/u.test(trimmed) && /[+\-*/(.]$/u.test(trimmed);
+    const unfinishedUnit = math && /^[+\-*/().,\d\s]+(?:p|i|c)$/iu.test(trimmed);
+    return unfinishedMath || unfinishedUnit ? null : { kind: 'invalid', text };
+  }
+  const clamped = clampToFieldBounds(read, min, max);
+  // "1" on the way to "120" is not wrong yet; "0" where the least is 1 cannot grow into the range.
+  const growing = read < clamped && (read > 0 || clamped < 1) && /^\d*\.?\d*$/u.test(text.trim());
+  if (clamped !== read && !growing) {
+    return { kind: read < clamped ? 'below-min' : 'above-max', typed: read, bound: clamped };
+  }
+  return null;
+}
+
 /**
  * A {@link NumberInput} that buffers keystrokes locally and commits once on
  * blur/Enter. Typing a multi-character value (e.g. `-120`) produces a single
@@ -82,9 +109,12 @@ function clampToFieldBounds(value: number, min: NumberInputProps['min'], max: Nu
  * With no draft held the field always shows the value's canonical text, so
  * "05" over 5 reads "5" after blur and Escape (see the layout effect below).
  */
-export function DraftNumberInput({ math = true, mixed = false, onClamp, onCommit, onDraftValue, onEnterCommit, readEntry: readText = evaluateNumberExpression, value, inputRef, ...rest }: DraftNumberInputProps) {
+export function DraftNumberInput({ math = true, mixed = false, onClamp, onCommit, onDraftProblem, onDraftValue, onEnterCommit, readEntry: readText = evaluateNumberExpression, value, inputRef, ...rest }: DraftNumberInputProps) {
   const readEntry: NumberEntryReader = (text, from) => readNumberEntry(text, from, readText, rest);
   const [draft, setDraft] = useState<string | null>(null);
+  const [draftProblem, setDraftProblem] = useState<DraftNumberProblem | null>(null);
+  const onDraftProblemRef = useRef(onDraftProblem);
+  onDraftProblemRef.current = onDraftProblem;
   // What a typed number is compared with; NaN equals nothing, so over mixed values even the shown first one commits.
   const current = mixed ? Number.NaN : value;
   // The last typed number that was out of range. The caller prints its own reason where its layout has room; this one
@@ -149,6 +179,8 @@ export function DraftNumberInput({ math = true, mixed = false, onClamp, onCommit
     if (rest.disabled) {
       cancelledRef.current = false;
       setDraft(null);
+      setDraftProblem(null);
+      onDraftProblemRef.current?.(null);
     }
   }, [rest.disabled]);
 
@@ -165,13 +197,20 @@ export function DraftNumberInput({ math = true, mixed = false, onClamp, onCommit
   /** Holds the text and tells the caller what it reads as so far. */
   const editDraft = (text: string) => {
     setDraft(text);
-    if (!onDraftValue) return;
     const read = math ? readEntry(text, value) : text.trim() === '' ? null : Number(text);
+    const problem = inspectDraftProblem(text, read, math, rest.min, rest.max);
+    setDraftProblem(problem);
+    onDraftProblem?.(problem);
+    if (!onDraftValue) return;
     onDraftValue(read === null || !Number.isFinite(read) ? null : clampToFieldBounds(read, rest.min, rest.max));
   };
   const dropDraft = () => {
     setDraft(null);
-    if (draft !== null) onDraftValue?.(null);
+    setDraftProblem(null);
+    if (draft !== null) {
+      onDraftProblem?.(null);
+      onDraftValue?.(null);
+    }
   };
 
   const commitDraft = () => {
@@ -181,6 +220,8 @@ export function DraftNumberInput({ math = true, mixed = false, onClamp, onCommit
       return;
     }
     setDraft(null);
+    setDraftProblem(null);
+    onDraftProblem?.(null);
     setClamp(null);
 
     const clamped = clampToFieldBounds(next, rest.min, rest.max);
@@ -324,6 +365,7 @@ export function DraftNumberInput({ math = true, mixed = false, onClamp, onCommit
       labelReset={labelReset && { ...labelReset, onReset: () => { dropDraft(); labelReset.onReset(); } }}
       // Absent rather than undefined: an explicit undefined would erase the open tooltip's own description.
       {...(described ? { 'aria-describedby': described } : null)}
+      aria-invalid={rest['aria-invalid'] ?? (draftProblem !== null ? true : undefined)}
       expression={math}
       inputRef={setFieldRef}
       data-draft-active={draft === null ? undefined : 'true'}

@@ -10,6 +10,8 @@ import { CropSessionOptions } from '@/ui/layout/CropSessionOptions';
 import { TooltipProvider } from '@/ui/primitives';
 
 import type { CanvasInteraction } from './interactionTypes';
+import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+import { CropActionStripSeat } from '@/ui/canvas/overlay/CropActionStripSeat';
 import { useCropPreviewEntry } from './useCropPreviewEntry';
 import { useCropPutAway } from './useCropPutAway';
 
@@ -123,4 +125,45 @@ it('keeps a box begun by choosing a ratio, which the entry must not end first', 
   for (const tool of ['move', 'crop'] as const) act(() => { useEditorStore.setState({ activeTool: tool }); view.rerender({ tool }); });
   expect(showToast).not.toHaveBeenCalled();
   expect(interactionRef.current).toMatchObject({ angle: 0.1, rect, type: 'crop' });
+});
+
+it('exits Crop to Move when Cancel is pressed on an at-rest crop frame, but keeps Crop when modified', async () => {
+  const photo = createBlankDocument(100, 100);
+  useEditorStore.setState({ document: photo, activeTool: 'crop', hubOpen: false });
+  const atRest: CanvasInteraction = {
+    type: 'crop', angle: 0, constrain: false, drawHorizon: false,
+    rect: { x: 0, y: 0, w: 100, h: 100 }, start: { x: 0, y: 0 }, current: { x: 100, y: 100 },
+  };
+  const interactionRef: { current: CanvasInteraction } = { current: atRest };
+  const setInteraction = vi.fn((next: CanvasInteraction | ((prev: CanvasInteraction) => CanvasInteraction)) => {
+    interactionRef.current = typeof next === 'function' ? next(interactionRef.current) : next;
+  });
+  const props = {
+    commitCrop: vi.fn(),
+    compositorRef: { current: null },
+    containerRef: { current: null },
+    cropPreview: atRest,
+    cropPreviewCompletionRef: { current: null },
+    cropPreviewEntry: { current: () => true, start: () => true } as unknown as ReturnType<typeof useCropPreviewEntry>,
+    cropStripSeated: true,
+    dirtyRef: { current: false },
+    document: photo,
+    interactionRef,
+    setInteraction,
+    updateCropPreviewRect: vi.fn(),
+  };
+
+  // At rest: Cancel exits Crop back to Move.
+  const { rerender } = render(<CanvasActionsProvider><TooltipProvider><CropActionStripSeat {...props} /></TooltipProvider></CanvasActionsProvider>);
+  fireEvent.click(await screen.findByRole('button', { name: /cancel/i }));
+  expect(interactionRef.current).toBeNull();
+  expect(useEditorStore.getState().activeTool).toBe('move');
+
+  // Modified frame: Cancel clears the interaction while staying in Crop.
+  useEditorStore.setState({ activeTool: 'crop' });
+  interactionRef.current = crop;
+  rerender(<CanvasActionsProvider><TooltipProvider><CropActionStripSeat {...props} cropPreview={crop} /></TooltipProvider></CanvasActionsProvider>);
+  fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
+  expect(interactionRef.current).toBeNull();
+  expect(useEditorStore.getState().activeTool).toBe('crop');
 });

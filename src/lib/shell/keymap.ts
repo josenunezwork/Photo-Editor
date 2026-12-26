@@ -228,6 +228,18 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         return;
       }
 
+      // F10 (without Shift, which opens local context menus) moves focus straight to the menu bar.
+      if (event.key === 'F10' && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        const menubar = document.querySelector<HTMLElement>('[role="menubar"]');
+        const target = menubar?.querySelector<HTMLElement>('[role="menuitem"][tabindex="0"]')
+          ?? menubar?.querySelector<HTMLElement>('[role="menuitem"]');
+        if (target && target.getClientRects().length > 0 && !target.closest('[inert], [hidden], [aria-hidden="true"]')) {
+          target.focus();
+          event.preventDefault();
+        }
+        return;
+      }
+
       const key = event.key.toLowerCase();
       const command = event.metaKey || event.ctrlKey;
       const hasDocument = store.document !== null;
@@ -728,14 +740,10 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         return;
       }
 
-      // Photoshop's slash locks the layer's transparent pixels. With no photo open it opens Ask; if Ask is open and visible,
-      // `AskComposer`'s document listener handles `/` first and calls `preventDefault`.
+      // Photoshop's slash locks the layer's transparent pixels. Ask is always Cmd/Ctrl+/.
       if (event.key === '/' && !event.shiftKey && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229) {
         if (hasDocument && dialogs.runCommand) {
           if (!event.repeat) dialogs.runCommand('editor.layer.toggle-transparency-lock');
-          event.preventDefault();
-        } else if (dialogs.openAsk) {
-          dialogs.openAsk();
           event.preventDefault();
         }
         return;

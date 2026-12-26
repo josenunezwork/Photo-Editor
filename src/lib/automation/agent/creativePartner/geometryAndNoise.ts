@@ -5,7 +5,7 @@ import type {
   CreativeAssignmentSourceV1,
 } from './assignmentTypes';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
-import { readEverydayAskWordsV1 } from './askEverydayWords';
+import { repairAskSpellingV1 } from './spellingRepair';
 import { SUBJECT_PHRASE_V1 } from './regions/subjectPhrase';
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
 import { cropOperationFromRectV1, cropRectFromOperationV1, reduceAspectRatioV1, type CreativeAssignmentSubjectBoundsV1, type CropOperationValueV1 } from './cropOperationRect';
@@ -126,7 +126,7 @@ export function placeCropRectForSubjectV1(
 
 /** Crop, straighten and denoise readings share Ask's one conversational edge normaliser and its everyday words ("square for insta", "it's crooked"). */
 function cleanClause(wording: string): string {
-  return stripConversationalEdgesV1(readEverydayAskWordsV1(wording));
+  return stripConversationalEdgesV1(repairAskSpellingV1(wording).text);
 }
 
 const KNOWN_RATIOS = new Set(['1:1', '4:5', '5:4', '16:9', '9:16', '3:2', '2:3', '4:3', '3:4', '21:9']);
@@ -197,7 +197,7 @@ function readCropShape(text: string): CropIntentV1 | null {
     if (text === 'square') return null;
     return { kind: 'aspect', aspectWidth: 1, aspectHeight: 1 };
   }
-  if (/^(?:(?:crop|make|turn|frame|format)(?: (?:it|this|that|the (?:photo|image|picture)))? (?:to |into |as )?)?widescreen(?: crop)?$|^crop (?:it )?widescreen$/u.test(text)) {
+  if (/^(?:(?:crop|make|turn|frame|format)(?: (?:it|this|that|the (?:photo|image|picture)))? (?:to |into |as )?)?widescreen(?: 16\s*[:x]\s*9)?(?: crop)?$|^crop (?:it )?widescreen(?: 16\s*[:x]\s*9)?$/u.test(text)) {
     return { kind: 'aspect', aspectWidth: 16, aspectHeight: 9 };
   }
   if (/^(?:(?:make|crop|turn|change|switch|frame)(?: (?:it|this|that|the (?:photo|image|picture)))? (?:to |into |in )?landscape(?: orientation| aspect| crop)?|landscape crop|crop landscape)$/u.test(text)) {

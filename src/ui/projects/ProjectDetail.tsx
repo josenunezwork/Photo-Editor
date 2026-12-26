@@ -203,7 +203,7 @@ import { loadFixes } from './projectMethodFixes';
 import { useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
 import { ProjectPhotoFilterEmpty } from './ProjectPhotoFilterEmpty';
-import { ProjectGridShortcutsButton, ProjectGridViewControls } from './ProjectGridViewControls';
+import { ProjectGridShortcutsButton, ProjectGridViewControls } from './ProjectGridViewControls'; import { ProjectSimilarShotsSeat } from './ProjectSimilarShotsSeat';
 import { ProjectAddMenu, type ProjectAddAction } from './ProjectAddMenu';
 import { PHOTOS_IMPORT_COPY, photosImportNotice } from '@/ui/hub/startSectionCopy';
 import { StartMoon } from '@/ui/hub/StartMoon';
@@ -262,6 +262,7 @@ import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInspectorCopy';
 import { useProjectDocumentSelection, type ProjectSelectionExport } from './useProjectDocumentSelection';
 import { ProjectShownActionsBar } from './ProjectShownActionsBar';
+import { ProjectFooterLine } from './ProjectFooterLine';
 import { ProjectDocumentSelectionToggle, ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
 import { ProjectOptionsMenu, type ProjectOptionsAction } from './ProjectOptionsMenu';
 import { useProjectTitleRow } from './useProjectTitleRow';
@@ -1460,7 +1461,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   });
   const marqueeRef = useProjectGridMarquee({
     // While Ask's drafts are on the grid a tick means Keep All includes the photo, so a box must not appear to change it.
-    pane: tileCull.paneRef, enabled: !working && !productsOpen && askResults === null, selecting: selection.enabled, selected: selection.ids,
+    pane: tileCull.paneRef, enabled: !working && !productsOpen && !grid.scope.groupSimilarShots && askResults === null, selecting: selection.enabled, selected: selection.ids,
     photosInBox: box => (grid.scope.groupByProduct ? familyFocusPort.current?.photosInBox(box) : grid.photosInBox(box)) ?? [],
     select: selection.replace,
   });
@@ -1483,8 +1484,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const undoPorts = useRef({ undo: () => undefined as void, redo: () => undefined as void });
   undoPorts.current = { undo: () => void selection.undoMarks(), redo: () => void selection.redoMarks() };
   // Edit's Undo and Redo for this page; Cull covers the page and has its own.
-  useEffect(() => culling ? undefined : publishProjectUndoMenu({ projectId: project.id, createdAt: project.createdAt, busy: undoCovered,
-    undo: () => undoPorts.current.undo(), redo: () => undoPorts.current.redo() }), [culling, project.id, project.createdAt, undoCovered]);
+  useEffect(() => (culling ? undefined : publishProjectUndoMenu({ projectId: project.id, createdAt: project.createdAt, busy: undoCovered, undo: () => undoPorts.current.undo(), redo: () => undoPorts.current.redo() })),
+    [culling, project.createdAt, project.id, undoCovered]);
   const idlePhotoPrep = useRef<import('@/lib/library/projectPhotoPrepScheduler').ProjectIdlePrep | null>(null);
   const latestPrepView = useRef({ project, visible: grid.window.items });
   const methodJobActive = useAutomationJobsStore(state => Boolean(activeProjectMethodRun(state.jobs, project.id)));
@@ -1571,9 +1572,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     cullReturn.current.finish(exit?.kind === 'reveal' ? exit.photoId : null);
   }, [cullExitAction, culling, project.id]);
   const groupedOrderRef = useRef<readonly LibraryDocumentRef[] | null>(null);
-  // Save & Next Photo in the editor walks this order. By Product reports its own once its groups are drawn.
-  useEffect(() => { rememberProjectShownOrder(project, (grid.scope.groupByProduct ? groupedOrderRef.current : null) ?? gridDocuments); },
-    [project, gridDocuments, grid.scope.groupByProduct]);
+  // Save & Next Photo in the editor walks this order. By Product and Similar shots report their own once drawn.
+  useEffect(() => { rememberProjectShownOrder(project, ((grid.scope.groupByProduct || grid.scope.groupSimilarShots) ? groupedOrderRef.current : null) ?? gridDocuments); },
+    [project, gridDocuments, grid.scope.groupByProduct, grid.scope.groupSimilarShots]);
   const openSessionBlocked = working || versionInspectionBlocked || restoreTarget !== null
     || flattenedAddPending !== null || versionsPopover !== null;
   const openSession = useProjectOpenSessionWorkflow({
@@ -1716,7 +1717,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     }
     const scrollToHit = () => {
       // the grouped grid reveals its own hits
-      if (grid.scope.groupByProduct) return;
+      if (grid.scope.groupByProduct || grid.scope.groupSimilarShots) return;
       // The grid mounts only rows near the viewport, so a hit further down is reached through the grid's own reveal.
       const tile = window.document.querySelector(`[data-project-doc-tile="${searchHitRefId}"]`);
       if (tile) tile.scrollIntoView({ block: 'center' });
@@ -2325,7 +2326,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const captureSelectedDocuments = () => {
     const currentProject = useLibraryStore.getState().projects.find(entry => entry.id === project.id);
     const sorted = sortDocuments(currentProject?.documents ?? [], docSort);
-    const grouped = grid.scope.groupByProduct ? groupedOrderRef.current : null;
+    const grouped = (grid.scope.groupByProduct || grid.scope.groupSimilarShots) ? groupedOrderRef.current : null;
     if (!grouped || grouped.length === 0) return selection.capture(sorted);
     const byId = new Map(sorted.map(doc => [doc.id, doc]));
     const ordered: LibraryDocumentRef[] = [];
@@ -3015,7 +3016,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const canPickFolder = supportsDirectoryPicker() || getPlatformHost().folders !== null;
   const ingestBusy = ingestPhase !== null;
   const newPhotos = useProjectNewPhotos({
-    projectId: project.id, documents: project.documents, shown: gridDocuments, grouped: grid.scope.groupByProduct,
+    projectId: project.id, documents: project.documents, shown: gridDocuments, grouped: grid.scope.groupByProduct || grid.scope.groupSimilarShots,
     filterActive, clearFilter: photoQuery.clear, landOnPhoto: grid.landOnPhoto, importing: ingestBusy,
     request: showPhotos, onRequestTaken: onShowPhotosTaken,
   });
@@ -3907,7 +3908,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                     align="end"
                     aria-label={versionHistoryLabel(ref.title)}
                     collisionPadding={8}
-                    className="z-dialog max-h-[min(70vh,var(--radix-popover-content-available-height))] w-[248px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-floating border border-hairline bg-elevated p-2 text-[12px] text-primary shadow-floating"
+                    className="z-dialog max-h-[min(70vh,var(--radix-popover-content-available-height))] w-[328px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-floating border border-hairline bg-elevated p-2 text-[12px] text-primary shadow-floating"
                     data-doc-versions-popover={ref.id}
                     onCloseAutoFocus={event => { if (restoreVisitRef.current?.active || versionReview.view !== null) event.preventDefault(); }}
                     onPointerDown={(event) => event.stopPropagation()}
@@ -4368,7 +4369,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               total={project.documents.length} photosOnly={photosOnly} countPhotos={countPhotos} sourceInventory={photoQuery.sourceInventory} titleInputRef={photoQuery.titleInputRef}
               onChange={patch => { tileCull.cancelFocus(); photoQuery.change(patch); }}
               onClear={() => { tileCull.cancelFocus(); photoQuery.clear(); }} onExpandedChange={photoQuery.setExpanded} resetVersion={photoQuery.resetVersion}
-              onGoToPhotos={() => {
+              onGoToPhotos={() => { if (grid.scope.groupSimilarShots) { tileCull.paneRef.current?.querySelector<HTMLElement>('[data-project-similar-shots-grid] :is([data-similar-stack-open], [data-project-photo-target])')?.focus(); return; }
                 const first = grid.scope.groupByProduct ? groupedOrderRef.current?.[0] : gridDocuments[0];
                 if (!first) return;
                 if (grid.scope.groupByProduct) familyFocusPort.current?.focusPhoto(first.id, 'nearest');
@@ -4387,8 +4388,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                     value={docSort}
                   />
                 </div>
-                <ProjectGridViewControls size={grid.scope.size} square={grid.scope.square} groupByProduct={grid.scope.groupByProduct}
-                  onSizeChange={grid.setSize} onSquareChange={grid.setSquare} onGroupByProductChange={grid.setGroupByProduct} />
+                <ProjectGridViewControls size={grid.scope.size} square={grid.scope.square} groupByProduct={grid.scope.groupByProduct} groupSimilarShots={grid.scope.groupSimilarShots}
+                  onSizeChange={grid.setSize} onSquareChange={grid.setSquare} onGroupByProductChange={grid.setGroupByProduct} onGroupSimilarShotsChange={grid.setGroupSimilarShots} />
                 <button className={TOOLBAR_GHOST} data-project-products-open="true" type="button"
                   onClick={() => { if (selection.enabled) selection.toggleMode(); selection.clear(); setProductsOpenFor(project.id); }}>{PROJECT_GRID_COPY.products}</button>
               </div>
@@ -4417,7 +4418,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                       onClick={() => {
                         if (visibleDocuments.length === 0 || hubKeepRunning()) return;
                         setCullTooltipOpen(false);
-                        const ordered = grid.scope.groupByProduct && groupedOrderRef.current?.length === visibleDocuments.length
+                        const ordered = (grid.scope.groupByProduct || grid.scope.groupSimilarShots) && groupedOrderRef.current?.length === visibleDocuments.length
                           ? groupedOrderRef.current : visibleDocuments;
                         openCull(project.id, 0, ordered.map(ref => ref.id), true, selection.ids.size === 1 ? [...selection.ids][0] : undefined);
                       }}
@@ -4752,6 +4753,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onChange={patch => { photoQuery.titleInputRef.current?.focus(); photoQuery.change(patch); }}
           onShowHidden={() => { photoQuery.titleInputRef.current?.focus(); tileCull.cancelFocus(); photoQuery.keepOnlyTitle(); }}
           onClear={() => { photoQuery.titleInputRef.current?.focus(); photoQuery.clear(); if (triageResult) clearProjectTriage(); }} />
+      ) : grid.scope.groupSimilarShots ? (<>{renderNeedYouBlock()}<h2 className="sr-only">{PROJECT_DETAIL_COPY.photoGridName(photosOnly)}</h2><ProjectSimilarShotsSeat projectId={project.id} projectCreatedAt={project.createdAt} photos={visibleDocuments} projectPhotos={project.documents} selectedIds={selection.ids} selectionMode={selection.enabled} searchHitRefId={searchHitRefId} tileSize={grid.size} square={grid.scope.square} working={working} reserveTurn={selection.reserveTurn} onLoadClose={() => grid.setGroupSimilarShots(false)} onLayoutReady={grid.notifyGroupedReady} onFlagPhoto={flagGridPhoto} onSingleFlagPhoto={(ref, flag) => gridMetadata.flag(ref.id, flag)} onQuickLookPhoto={grid.openQuickLook} onUndo={change => selection.undoMarks(change)} onRedo={() => selection.redoMarks()} onUndoFocusLost={selection.focusPhotos} onOpenPhoto={(ref, opener) => gridTileHost.current?.open(ref, opener, false)} onSelectGroup={(groupPhotos, selected) => { if (!working) selection.setGroupSelected(groupPhotos, selected); }} onToggleCheckPhoto={(ref, extendRange, ordered) => { if (extendRange) selection.selectRange(ref.id, ordered, true); else selection.toggle(ref.id); }} onOrderChange={ordered => { groupedOrderRef.current = ordered; if (ordered) rememberProjectShownOrder(project, ordered); }} onActivatePhoto={(ref, event, ordered) => { if (working) return; if (document.activeElement !== event.currentTarget) event.currentTarget.focus({ preventScroll: true }); if (event.shiftKey) selection.selectRange(ref.id, ordered, event.ctrlKey || event.metaKey || selection.enabled); else if (event.ctrlKey || event.metaKey || selection.enabled) selection.toggle(ref.id); else selection.selectOnly(ref.id); }} /></>
       ) : grid.scope.groupByProduct ? (<>
         {renderNeedYouBlock()}
         <h2 className="sr-only">{PROJECT_DETAIL_COPY.photoGridName(photosOnly)}</h2>
@@ -4908,13 +4910,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       <section aria-label={PROJECT_FOOTER_COPY.region} className="mt-5" data-project-analytics="true" ref={detailsFoldRef}>
         <FoldMotion of={detailsFoldRef} open={projectDetailsOpen} />
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <p className="text-[12px] text-muted">
-            {footerSummary.count}
-            {footerSummary.size ? <> · {footerSummary.size}</> : null}
-            {footerSummary.edited ? <> · <Tooltip content={footerSummary.editedAt}>
-              <span className="focus-ring rounded-sm" tabIndex={0}>{footerSummary.edited}</span>
-            </Tooltip></> : null}
-          </p>
+          <ProjectFooterLine summary={footerSummary}
+            onlyHere={hosted.enabled && hosted.grant ? null : isDesktopHost ? PROJECT_FOOTER_COPY.onlyOnThisMac : PROJECT_FOOTER_COPY.onlyOnThisDevice} />
           <button
             aria-controls={projectDetailsId}
             aria-expanded={projectDetailsOpen}

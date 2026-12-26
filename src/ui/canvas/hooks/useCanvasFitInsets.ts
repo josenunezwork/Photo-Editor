@@ -27,7 +27,7 @@ const BOTTOM_SEATS = `[data-contextual-action-seat], [data-canvas-bottom-control
 const DRAFT_ROW_SEATS = '[data-canvas-bottom-controls], [data-canvas-notification-seat], [data-automation-jobs-launcher], [data-selection-hud]';
 /** The view bar (zoom). Where the draft bar would be lifted over it, the draft bar takes the bottom row and it yields. */
 const VIEW_BAR = '[data-canvas-bottom-controls="true"]';
-/** The view bar fades out of, and back into, the bottom row this fast. */
+/** The view bar hides immediately when yielding and fades back into the bottom row this fast. */
 const VIEW_BAR_YIELD_MS = MOTION_MS.swap;
 /**
  * The draft seat, lifted again while it would cover a row seat above the bottom row. The selection bar floats one
@@ -67,6 +67,10 @@ function containsFitSeat(node: Node): boolean {
   return node instanceof Element && (node.matches(FIT_SEATS) || node.querySelector(FIT_SEATS) !== null);
 }
 
+function containsDraftBar(node: Node): boolean {
+  return node instanceof Element && (node.matches(DRAFT_BAR) || node.querySelector(DRAFT_BAR) !== null);
+}
+
 /** Measure shared canvas seats; only views still following Fit change their framing. */
 export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
@@ -99,8 +103,9 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
       }
       if (!element || typeof element.animate !== 'function') return;
       // Visibility, not display: the bar keeps its box (and the fit it reserves) and leaves the tab order.
+      // Hide immediately so the higher-z view bar never paints over the incoming draft bar; return still fades in.
       yielded = { element, animation: element.animate([{ opacity: 1, visibility: 'visible' }, { opacity: 0, visibility: 'hidden' }],
-        { duration: reduced ? 0 : VIEW_BAR_YIELD_MS, easing: MOTION_EASE.out, fill: 'forwards' }) };
+        { duration: 0, easing: MOTION_EASE.out, fill: 'forwards' }) };
     };
     const publish = (insets: CanvasFitInsets) => {
       const state = useEditorStore.getState();
@@ -226,6 +231,11 @@ export function useCanvasFitInsets(container: RefObject<HTMLElement | null>) {
     const mutations = new MutationObserver((records) => {
       // The portal sits outside the canvas. A seat can move when an ancestor's gutter changes
       // without resizing the seat itself, so watch its ancestor chain as well as mount and removal.
+      if (records.some(record => record.type === 'childList' && [...record.addedNodes].some(containsDraftBar))) {
+        cancelAnimationFrame(measureFrame);
+        measure();
+        return;
+      }
       if (records.some(record => {
         if (record.type === 'childList') return [...record.addedNodes, ...record.removedNodes].some(containsFitSeat);
         if (record.target === host && record.attributeName === 'style') return false;

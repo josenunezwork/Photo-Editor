@@ -43,6 +43,7 @@ src/
       segmentation-lazy/ # first-use local-segmentation UI and runtime boundary
       snapshot/      # bounded capture, encoding, hydration, and export-region helpers
     badges/          # the Badges sheet and the group it makes
+    designs/         # File > New from a Design picker, device-drawn previews, and color-set switcher
     primitives/      # themed wrappers over Radix (Slider, Select, Dropdown, Dialog, Tooltip, NumberInput)
     automation/      # review, consent, previews, recovery, and operator controls
       agentRun/       # Ask, image engine, and shared review controls
@@ -83,6 +84,7 @@ src/
       products-lazy/ # products table, product list import, shot list, and renaming from product data
       project-methods-lazy/ # sample checks, saved looks and retries, result review, and Keep
   lib/               # shared domain helpers, file IO, math primitives, and persistence
+    align/           # multi-scale photo alignment, sub-pixel homography, shared crop, and manual point fit
     automation/      # UI-neutral automation contracts and execution boundaries
       agent/          # bounded agent contracts, path-held wire modules, and canvas port
         brief/        # agent brief records, drafting, compilation, inbox, and handoff
@@ -122,15 +124,19 @@ src/
       spatial/        # review-gated local region drafts, receipts, and provenance
       studio/         # zero-authority Creative Studio parsers and canonical artifact grammar
     badge/           # drawn badges: designs, their words by region, colors and the calmest corner
+    cables/          # finding, snapping, and removing power lines, cables, and wires for Find Cables and Wires
     clipboard/       # clipboard image and text transport helpers
+    codes/           # QR codes and barcodes: making them, drawing them, reading them back
     color/           # color math, contrast, harmony, ranges, samplers, tones, picker controls
     combineGroup/    # group-photo alignment, seam blending, and worker client for Combine Group Photos
     command/         # command palette ranking/core and command aliases
+    design/          # starting designs catalog, layout engine, and semantic color sets
     document/        # document presets, stats, tabs, and byte admission
     effect/          # effect metadata, comparison, and solo-preview helpers
     export/          # raster encoding and Export-for-Web helpers
     fill/            # full-size texture and smooth fills behind the selection fill commands
     referenceImages/ # device-local generated-reference records and database
+    hand/            # brush strokes placed by a model: the edge or line under a path, the stroke itself, and a report of what it did
     history/         # history bookmarks, summaries, and visuals
     hosted/          # optional hosted control-plane and Cloud-backup clients
     image/           # browser image decoding and color-profile inspection
@@ -139,6 +145,7 @@ src/
       organization-lazy/ # subset, collection append, product-list CSV matching, and import-replacement planners
     light/           # lights added to a photo: where they fall, their tones, and the layers they make
     marketplace/     # marketplace main-image batch core: profiles, layout, composite, checker, report schema
+    movingPicture/   # frames, MP4 and GIF files, and the worker that writes them for Export Moving Picture
     panorama/        # feature matching, bundle adjustment, seam finding, multiband blending, and worker client for Join into a Panorama
     pixelOps/        # lazy whole-image and whole-layer pixel algorithms
     platform/        # browser APIs, preferences, diagnostics, storage, and recovery plumbing

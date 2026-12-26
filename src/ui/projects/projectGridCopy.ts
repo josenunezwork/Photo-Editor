@@ -6,6 +6,7 @@ export const PROJECT_GRID_COPY = {
   view: 'View', shortcuts: 'Shortcuts',
   size: 'Thumbnail size', sizes: ['S', 'M', 'L'], sizeNames: ['Small', 'Medium', 'Large'], square: 'Square crop',
   byProduct: 'By Product', products: 'Products', groupByProduct: 'Group by product',
+  groupSimilarShots: 'Group similar shots', viewSimilarShots: 'View: Similar shots',
   /** The View popover's first row: how the photos are laid out. */
   arrange: 'Arrange', arrangeGrid: 'Grid', viewGrouped: 'View: By Product',
   lookStates: {
@@ -17,7 +18,7 @@ export const PROJECT_GRID_COPY = {
   },
   /** A photo settled without a new picture says which way, not "Fixed": nothing about it was repaired. */
   settledStates: { original: 'Original', 'left-out': 'Left out' },
-  runStates: { waiting: 'Waiting', working: 'Working', measuring: 'Measuring' },
+  runStates: { waiting: 'Waiting', working: 'Working', measuring: 'Checking' },
   /** After the state word on a result a remembered choice made (the same words as `USUAL_CHOICE_CAPTION`). */
   usualChoice: 'Your usual choice',
   /** The caption of a held photo whose reason the grid can't name in a few words. */

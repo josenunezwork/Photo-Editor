@@ -3,6 +3,7 @@ import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Spline } from 'lucide-react';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
+import { arrowStepDelta, stepNumericValue } from '@/lib/shell/scrub';
 import type { VectorHandleKind } from '@/lib/vector/vectorPathEdit';
 import { useEditorStore } from '@/state/editorStore';
 import type { VectorGeometrySnapshot, VectorGeometryVisit } from '@/ui/layout/useVectorAnchorGeometryWorkflow';
@@ -92,6 +93,16 @@ export function VectorAnchorGeometryDialog({ visit, source, message, present, cl
     if (event.key === 'Enter') {
       event.preventDefault(); event.stopPropagation();
       if (!event.repeat) applyDraft();
+      return;
+    }
+    const delta = arrowStepDelta(event, 1, composingRef.current);
+    if (delta !== null) {
+      event.preventDefault();
+      const selected = targetPoint(source, draftRef.current.kind);
+      const parsed = parseGeometryCoordinate(draftRef.current[axis]);
+      const base = parsed ?? (selected ? selected[axis] : 0);
+      const next = stepNumericValue(base, delta, { decimals: 2 });
+      updateDraft({ ...draftRef.current, [axis]: shown(next), decision: draftRef.current.decision + 1 });
       return;
     }
     if (event.key === 'Escape' && event.currentTarget.getAttribute('data-draft-active') === 'true') {

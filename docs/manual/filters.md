@@ -18,7 +18,7 @@ at the top, press the one you like, and set it on the full photo.
 | Where | **Filter** menu | **Image ▸ Repair & Detail** and **Image ▸ Artistic** |
 | What they do | They sit on the layer as an [adjustment](adjustments.md). Change, hide or delete them whenever you like | They change the pixels of the layer when you press **Apply Filter** |
 | How to go back | Any time, in the **Adjust** panel | Undo, or an earlier step in **History** |
-| Work on | Any layer but a group | A photo layer that is not locked |
+| Work on | Any layer but a group (**Smooth Skin** needs a photo layer) | A photo layer that is not locked |
 
 Before a photo filter, copy the layer with **Layer ▸ Duplicate ▸ Duplicate Layer**. Then the first photo stays, and you can
 fade the copy.
@@ -37,6 +37,7 @@ photo filters always work on the whole layer, and their window says so.
 | Skin that looks rested, with its pores | **Filter ▸ Blur ▸ Smooth Skin** |
 | A portrait without spots, shine and tired eyes | **Filter ▸ Touch Up Portrait…** |
 | Dust and small scratches | **Edit ▸ Find Specks…** ([how](painting.md#take-something-away)) |
+| Power lines, cables and wires | **Filter ▸ Find Cables and Wires…** — click a line to leave it out, drag along a missed one, then **Remove** |
 | Light on a dark corner or a face in the shade | **Repair & Detail ▸ Add Light…**; drag on the photo to move the light. Choose it again later to change that light |
 | Less haze in the distance | **Dehaze…**; slide left to add soft haze |
 | Another light in the sky, with its own clouds | **Repair & Detail ▸ Sky…**. It stays a group of adjustments you can change; choose it again later for another mood |
@@ -72,7 +73,11 @@ Sharpen last, at 100% zoom, after you have made the photo its final size. Halos 
 | Everything soft | **Gaussian Blur** |
 | Movement | **Motion Blur** for a direction, **Radial Blur** for turning or rushing towards you |
 | A street like a toy town | **Tilt-Shift** |
-| A soft background behind a person | Select the **Background**, then **Gaussian Blur** |
+| A soft background behind a person or a thing | **Filter ▸ Background Blur…** |
+
+**Background Blur** finds what stays sharp by itself, or takes what is selected. The line on the photo is where it touches the
+ground: drag it if it lies wrong, or set **Ground Line** to 0 when there is no ground. The blur is a layer of its own; erase on it
+and the photo is sharp there again.
 
 ### Give it a look
 
@@ -88,7 +93,7 @@ Sharpen last, at 100% zoom, after you have made the photo its final size. Halos 
 ### Bend it
 
 Twirl, Ripple, Waves, Pinch / Bulge and Polar Coordinates bend the whole layer. **Lens Correction** takes out what a real lens
-does: curved walls (**Main**, **Edge**), dark corners (**Brighten**) and color rims. Set it by eye along a straight line in the
+does: curved walls (**Curvature**, **Edge curvature**), dark corners (**Brighten**) and color rims. Set it by eye along a straight line in the
 photo. **Lens Distortion** adds or removes the curve only.
 To push one place around by hand, use [Liquify](painting.md#push-and-pull-liquify).
 

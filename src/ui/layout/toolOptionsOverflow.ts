@@ -30,6 +30,7 @@ export const TOOL_OPTIONS_OVERFLOW_ORDER = {
     'paint-sample-source',
     'paint-source-alignment',
     'paint-opacity',
+    'paint-steady',
     'paint-hardness',
   ],
   text: [
@@ -37,6 +38,7 @@ export const TOOL_OPTIONS_OVERFLOW_ORDER = {
     'text-placeholder',
     'text-tracking',
     'text-line-height',
+    'text-bend',
     'text-alignment',
     'text-weight',
     'text-readable',
@@ -58,6 +60,7 @@ export const TOOL_OPTIONS_OVERFLOW_ORDER = {
     'wand-criterion',
     'quick-select-sample-source',
     'selection-feather',
+    'selection-steady',
     'magnetic-edge-source',
     'selection-subject',
     'marquee-exact',

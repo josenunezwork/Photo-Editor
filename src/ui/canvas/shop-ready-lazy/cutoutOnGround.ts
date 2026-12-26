@@ -121,8 +121,11 @@ function groundUnder(lin: Float32Array, seen: Uint8Array, w: number, h: number):
   return out!;
 }
 
-/** The line that costs least: `own` below 0 speaks for the product, and running along an edge of the photo costs little. */
-function settle(rgb: Float32Array, own: Float32Array, w: number, h: number, rounds: number): Float32Array {
+const yieldFrame = () => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+/** Maximum synchronous slice inside async ground analysis so the window stays responsive. */
+const SLICE_MS = 10;
+
+function initSettle(rgb: Float32Array, own: Float32Array, w: number, h: number) {
   const n = w * h, u = new Float32Array(n), bar = new Float32Array(n), px = new Float32Array(n), py = new Float32Array(n), wx = new Float32Array(n), wy = new Float32Array(n);
   const cost = (i: number, j: number) => {
     const d = Math.hypot(rgb[i * 3]! - rgb[j * 3]!, rgb[i * 3 + 1]! - rgb[j * 3 + 1]!, rgb[i * 3 + 2]! - rgb[j * 3 + 2]!);
@@ -134,19 +137,42 @@ function settle(rgb: Float32Array, own: Float32Array, w: number, h: number, roun
     if (y + 1 < h) wy[i] = cost(i, i + w);
     u[i] = bar[i] = own[i]! < 0 ? 1 : 0;
   }
+  return { n, u, bar, px, py, wx, wy };
+}
+
+function settleRound(state: ReturnType<typeof initSettle>, own: Float32Array, w: number): void {
+  const { n, u, bar, px, py, wx, wy } = state;
   const step = 0.35;
+  for (let i = 0; i < n; i += 1) {
+    if (wx[i]) px[i] = Math.max(-wx[i]!, Math.min(wx[i]!, px[i]! + step * (bar[i + 1]! - bar[i]!)));
+    if (wy[i]) py[i] = Math.max(-wy[i]!, Math.min(wy[i]!, py[i]! + step * (bar[i + w]! - bar[i]!)));
+  }
+  for (let i = 0; i < n; i += 1) {
+    const out = px[i]! + py[i]! - (i % w ? px[i - 1]! : 0) - (i >= w ? py[i - w]! : 0);
+    const next = Math.max(0, Math.min(1, u[i]! + step * (out - own[i]!)));
+    bar[i] = 2 * next - u[i]!; u[i] = next;
+  }
+}
+
+/** The line that costs least: `own` below 0 speaks for the product, and running along an edge of the photo costs little. */
+function settle(rgb: Float32Array, own: Float32Array, w: number, h: number, rounds: number): Float32Array {
+  const state = initSettle(rgb, own, w, h);
+  for (let round = 0; round < rounds; round += 1) settleRound(state, own, w);
+  return state.u;
+}
+
+async function settleAsync(rgb: Float32Array, own: Float32Array, w: number, h: number, rounds: number, signal?: AbortSignal): Promise<Float32Array | null> {
+  const state = initSettle(rgb, own, w, h);
+  let sliceStart = performance.now();
   for (let round = 0; round < rounds; round += 1) {
-    for (let i = 0; i < n; i += 1) {
-      if (wx[i]) px[i] = Math.max(-wx[i]!, Math.min(wx[i]!, px[i]! + step * (bar[i + 1]! - bar[i]!)));
-      if (wy[i]) py[i] = Math.max(-wy[i]!, Math.min(wy[i]!, py[i]! + step * (bar[i + w]! - bar[i]!)));
-    }
-    for (let i = 0; i < n; i += 1) {
-      const out = px[i]! + py[i]! - (i % w ? px[i - 1]! : 0) - (i >= w ? py[i - w]! : 0);
-      const next = Math.max(0, Math.min(1, u[i]! + step * (out - own[i]!)));
-      bar[i] = 2 * next - u[i]!; u[i] = next;
+    settleRound(state, own, w);
+    if (round + 1 < rounds && performance.now() - sliceStart >= SLICE_MS) {
+      await yieldFrame();
+      if (signal?.aborted) return null;
+      sliceStart = performance.now();
     }
   }
-  return u;
+  return state.u;
 }
 
 /** How common each cell's colour is among the cells that are surely product, 0 to 1. */
@@ -215,17 +241,15 @@ function tidyFoot(seed: Uint8Array, { common, depths, h, like, most, reach, shar
   for (let i = 0; i < n; i += 1) if (specks.has(labels[i]!) && by[i]! < reach * 2) seed[i] = 0;
 }
 
-/** `found` are cut-outs of the photo on a grid whose longer side is `GROUND_GRID`. Null where the ground is not plain: there this way of telling says nothing. */
-export function cutoutOnGround(photo: GroundPhoto, found: readonly Uint8Array[]): CutoutOnGround | null {
+function setupGroundState(photo: GroundPhoto, found: readonly Uint8Array[]) {
   const { w, h, rgb, lin, grain } = shrink(photo), n = w * h, long = Math.max(w, h);
   if (!found.length || found.some((mask) => mask.length !== n)) return null;
   const among = (i: number) => found.some((mask) => mask[i]! >= 128), all = (i: number) => found.every((mask) => mask[i]! >= 128);
   const outside = distance(among, w, h), inside = distance((i) => !all(i), w, h);
   const room = Uint8Array.from(outside, (far) => (far > long * ROOM ? 0 : 1));
-  let seen: Uint8Array = Uint8Array.from(room, (here) => 1 - here), seed: Uint8Array = new Uint8Array(n);
+  const seen: Uint8Array = Uint8Array.from(room, (here) => 1 - here), seed: Uint8Array = new Uint8Array(n);
   const body = inside.reduce((most, far) => Math.max(most, far), 1);
   const own = new Float32Array(n), like = new Float32Array(n);
-  let common: Float32Array = new Float32Array(n), depths: Float32Array = new Float32Array(n);
   const smooth: number[] = [];
   for (let i = 0; i < n; i += 3) if (seen[i]) smooth.push(grain[i]!);
   const still = Math.max(1.5, middle(smooth, 0.9));
@@ -235,61 +259,75 @@ export function cutoutOnGround(photo: GroundPhoto, found: readonly Uint8Array[])
   let lines = 0;
   for (let i = 0; i < n; i += 1) if (seen[i] && sharp[i]! > SHARP) lines += 1;
   if (still > MOST_GRAIN || lines > (n - room.reduce((sum, here) => sum + here, 0)) * MOST_LINES) return null;
-  for (let look = 0; look < LOOKS; look += 1) {
-    const ground = groundUnder(lin, seen, w, h);
-    const depth = new Float32Array(n), red = new Float32Array(n), blue = new Float32Array(n), green = new Float32Array(n);
-    for (let i = 0; i < n; i += 1) {
-      const r = [0, 1, 2].map((c) => (lin[i * 3 + c]! + 0.003) / (ground[i * 3 + c]! + 0.003)), k = (r[0]! + r[1]! + r[2]!) / 3;
-      depth[i] = k; red[i] = r[0]! / k - 1; green[i] = r[1]! / k - 1; blue[i] = r[2]! / k - 1;
-    }
-    // From the lit ground into its shade there is no sharp step; into the product there is.
-    const reached = Uint8Array.from(seen), queue = Array.from({ length: n }, (_, i) => i).filter((i) => reached[i]);
-    for (let at = 0; at < queue.length; at += 1) {
-      const i = queue[at]!, x = i % w;
-      for (const [j, within] of [[i - 1, x > 0], [i + 1, x < w - 1], [i - w, i >= w], [i + w, i < n - w]] as const) {
-        if (within && !reached[j] && room[j] && step(i, j) < SOFT && sharp[j]! <= SHARP && grain[j]! < still * 1.6 && depth[j]! < 1.06 && depth[j]! > DARKEST) { reached[j] = 1; queue.push(j); }
-      }
-    }
-    const slopes: [number[], number[], number[]] = [[], [], []];
-    for (let i = 0; i < n; i += 1) if (reached[i] && depth[i]! < 0.88) [red, green, blue].forEach((of, c) => { slopes[c]!.push(of[i]! / (1 - depth[i]!)); });
-    const slope = slopes[0].length > n * 0.0008 ? slopes.map((of) => Math.max(-0.75, Math.min(0.75, middle(of)))) : [0.15, 0, -0.15];
-    // Lighter than the ground beside it, but no lighter than the ground is anywhere near: a lit patch among shade.
-    const tones: number[] = [];
-    for (let i = 0; i < n; i += 1) if (seen[i] && outside[i]! < long * AROUND) tones.push(lin[i * 3]! + lin[i * 3 + 1]! + lin[i * 3 + 2]!);
-    const lit = Math.max(0.01, middle(tones, 0.95));
-    const unlike = (i: number, of: Float32Array, at: number) => {
-      const r = (lin[i * 3]! + 0.003) / (of[at]! + 0.003), g = (lin[i * 3 + 1]! + 0.003) / (of[at + 1]! + 0.003), b = (lin[i * 3 + 2]! + 0.003) / (of[at + 2]! + 0.003);
-      const k = (r + g + b) / 3, dark = Math.max(0, Math.min(1, 1 - k));
-      const drift = Math.max(Math.abs(r / k - 1 - slope[0]! * dark), Math.abs(g / k - 1 - slope[1]! * dark), Math.abs(b / k - 1 - slope[2]! * dark));
-      return (drift / (DRIFT + DEEPER * dark)) ** 2 + (k > 1 ? (Math.min(k - 1, Math.max(0, (lin[i * 3]! + lin[i * 3 + 1]! + lin[i * 3 + 2]!) / lit - 1)) / LIGHTER) ** 2 : 0) + (k < DARKEST ? ((DARKEST - k) / 0.04) ** 2 : 0);
-    };
-    for (let i = 0; i < n; i += 1) like[i] = unlike(i, ground, i * 3);
-    // Where a wall meets a table the ground is one or the other, not something between: whatever is seen next on each side counts too.
-    const sides = (count: number, length: number, index: (line: number, at: number) => number) => {
-      for (let line = 0; line < count; line += 1) for (const back of [false, true]) {
-        let last = -1, since = 0;
-        for (let k = 0; k < length; k += 1) {
-          const i = index(line, back ? length - 1 - k : k);
-          if (seen[i]) { last = i; since = 0; } else if (last >= 0 && room[i] && (since += 1) <= long * BESIDE) like[i] = Math.min(like[i]!, unlike(i, lin, last * 3));
-        }
-      }
-    };
-    sides(h, w, (y, x) => y * w + x); sides(w, h, (x, y) => y * w + x);
-    for (let i = 0; i < n; i += 1) like[i] = (like[i]! + Math.max(0, grain[i]! / still - 1.3) * 0.8) * (reached[i] ? 0.6 : 1);
-    const mine = ownColours(rgb, (i) => inside[i]! > 1 && like[i]! > 2.5, n);
-    common = mine; depths = depth;
-    for (let i = 0; i < n; i += 1) {
-      // A thrown shadow hangs on the product as a tongue, thin beside the product's own body.
-      const deep = Math.min(1, inside[i]! / (body * SURE));
-      // Lit ground runs on into open ground. What an edge fences off from it may be a part of the ground's tone, or an opening: the edges say, and the finds where they differ.
-      if (room[i] && !reached[i] && depth[i]! > LIT && like[i]! < 1.6) { own[i] = (!among(i) ? 0.2 : all(i) ? 0.08 : like[i]! < 0.8 ? 0.6 : 0.2) - 0.5 * mine[i]! * deep - 0.7 * deep * deep; continue; }
-      own[i] = room[i] ? Math.max(-2, Math.min(2, 1 - like[i]!)) - mine[i]! * (0.35 + 0.6 * deep) - 0.7 * deep * deep + (among(i) ? 0 : 0.15) : 9;
-    }
-    const u = settle(rgb, own, w, h, look === LOOKS - 1 ? ROUNDS : ROUGH_ROUNDS);
-    seed = Uint8Array.from(u, (share) => (share >= 0.5 ? 255 : 0));
-    const near = distance((i) => seed[i]! > 0, w, h);
-    seen = Uint8Array.from(near, (far, i) => (!room[i] || ((far > long * NEAR || (outside[i]! > long * NEAR && like[i]! < 1.6)) && depth[i]! > LIT && reached[i]) ? 1 : 0));
+  const common: Float32Array = new Float32Array(n), depths: Float32Array = new Float32Array(n);
+  return { w, h, rgb, lin, grain, n, long, among, all, outside, inside, room, seen, seed, body, own, like, still, step, sharp, common, depths };
+}
+
+type GroundState = NonNullable<ReturnType<typeof setupGroundState>>;
+
+function prepareGroundLook(state: GroundState) {
+  const { w, h, rgb, lin, grain, n, long, among, all, outside, inside, room, seen, body, own, like, still, step, sharp } = state;
+  const ground = groundUnder(lin, seen, w, h);
+  const depth = new Float32Array(n), red = new Float32Array(n), blue = new Float32Array(n), green = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) {
+    const r = [0, 1, 2].map((c) => (lin[i * 3 + c]! + 0.003) / (ground[i * 3 + c]! + 0.003)), k = (r[0]! + r[1]! + r[2]!) / 3;
+    depth[i] = k; red[i] = r[0]! / k - 1; green[i] = r[1]! / k - 1; blue[i] = r[2]! / k - 1;
   }
+  // From the lit ground into its shade there is no sharp step; into the product there is.
+  const reached = Uint8Array.from(seen), queue = Array.from({ length: n }, (_, i) => i).filter((i) => reached[i]);
+  for (let at = 0; at < queue.length; at += 1) {
+    const i = queue[at]!, x = i % w;
+    for (const [j, within] of [[i - 1, x > 0], [i + 1, x < w - 1], [i - w, i >= w], [i + w, i < n - w]] as const) {
+      if (within && !reached[j] && room[j] && step(i, j) < SOFT && sharp[j]! <= SHARP && grain[j]! < still * 1.6 && depth[j]! < 1.06 && depth[j]! > DARKEST) { reached[j] = 1; queue.push(j); }
+    }
+  }
+  const slopes: [number[], number[], number[]] = [[], [], []];
+  for (let i = 0; i < n; i += 1) if (reached[i] && depth[i]! < 0.88) [red, green, blue].forEach((of, c) => { slopes[c]!.push(of[i]! / (1 - depth[i]!)); });
+  const slope = slopes[0].length > n * 0.0008 ? slopes.map((of) => Math.max(-0.75, Math.min(0.75, middle(of)))) : [0.15, 0, -0.15];
+  // Lighter than the ground beside it, but no lighter than the ground is anywhere near: a lit patch among shade.
+  const tones: number[] = [];
+  for (let i = 0; i < n; i += 1) if (seen[i] && outside[i]! < long * AROUND) tones.push(lin[i * 3]! + lin[i * 3 + 1]! + lin[i * 3 + 2]!);
+  const lit = Math.max(0.01, middle(tones, 0.95));
+  const unlike = (i: number, of: Float32Array, at: number) => {
+    const r = (lin[i * 3]! + 0.003) / (of[at]! + 0.003), g = (lin[i * 3 + 1]! + 0.003) / (of[at + 1]! + 0.003), b = (lin[i * 3 + 2]! + 0.003) / (of[at + 2]! + 0.003);
+    const k = (r + g + b) / 3, dark = Math.max(0, Math.min(1, 1 - k));
+    const drift = Math.max(Math.abs(r / k - 1 - slope[0]! * dark), Math.abs(g / k - 1 - slope[1]! * dark), Math.abs(b / k - 1 - slope[2]! * dark));
+    return (drift / (DRIFT + DEEPER * dark)) ** 2 + (k > 1 ? (Math.min(k - 1, Math.max(0, (lin[i * 3]! + lin[i * 3 + 1]! + lin[i * 3 + 2]!) / lit - 1)) / LIGHTER) ** 2 : 0) + (k < DARKEST ? ((DARKEST - k) / 0.04) ** 2 : 0);
+  };
+  for (let i = 0; i < n; i += 1) like[i] = unlike(i, ground, i * 3);
+  // Where a wall meets a table the ground is one or the other, not something between: whatever is seen next on each side counts too.
+  const sides = (count: number, length: number, index: (line: number, at: number) => number) => {
+    for (let line = 0; line < count; line += 1) for (const back of [false, true]) {
+      let last = -1, since = 0;
+      for (let k = 0; k < length; k += 1) {
+        const i = index(line, back ? length - 1 - k : k);
+        if (seen[i]) { last = i; since = 0; } else if (last >= 0 && room[i] && (since += 1) <= long * BESIDE) like[i] = Math.min(like[i]!, unlike(i, lin, last * 3));
+      }
+    }
+  };
+  sides(h, w, (y, x) => y * w + x); sides(w, h, (x, y) => y * w + x);
+  for (let i = 0; i < n; i += 1) like[i] = (like[i]! + Math.max(0, grain[i]! / still - 1.3) * 0.8) * (reached[i] ? 0.6 : 1);
+  const mine = ownColours(rgb, (i) => inside[i]! > 1 && like[i]! > 2.5, n);
+  state.common = mine; state.depths = depth;
+  for (let i = 0; i < n; i += 1) {
+    // A thrown shadow hangs on the product as a tongue, thin beside the product's own body.
+    const deep = Math.min(1, inside[i]! / (body * SURE));
+    // Lit ground runs on into open ground. What an edge fences off from it may be a part of the ground's tone, or an opening: the edges say, and the finds where they differ.
+    if (room[i] && !reached[i] && depth[i]! > LIT && like[i]! < 1.6) { own[i] = (!among(i) ? 0.2 : all(i) ? 0.08 : like[i]! < 0.8 ? 0.6 : 0.2) - 0.5 * mine[i]! * deep - 0.7 * deep * deep; continue; }
+    own[i] = room[i] ? Math.max(-2, Math.min(2, 1 - like[i]!)) - mine[i]! * (0.35 + 0.6 * deep) - 0.7 * deep * deep + (among(i) ? 0 : 0.15) : 9;
+  }
+  return { depth, reached };
+}
+
+function advanceGroundLook(state: GroundState, u: Float32Array, depth: Float32Array, reached: Uint8Array): void {
+  const { w, h, long, room, outside, like } = state;
+  state.seed = Uint8Array.from(u, (share) => (share >= 0.5 ? 255 : 0));
+  const near = distance((i) => state.seed[i]! > 0, w, h);
+  state.seen = Uint8Array.from(near, (far, i) => (!room[i] || ((far > long * NEAR || (outside[i]! > long * NEAR && like[i]! < 1.6)) && depth[i]! > LIT && reached[i]) ? 1 : 0));
+}
+
+function finishGroundCutout(state: GroundState): CutoutOnGround {
+  const { w, h, n, long, among, all, room, seed, like, step, sharp, common, depths } = state;
   // The line where wall and table meet is an edge too, and no part of a product that nobody saw there.
   const within = distance((i) => !seed[i], w, h), core = distance((i) => within[i]! > 2, w, h);
   for (let i = 0; i < n; i += 1) if (seed[i] && core[i]! > 3 && !all(i)) seed[i] = 0;
@@ -342,4 +380,36 @@ export function cutoutOnGround(photo: GroundPhoto, found: readonly Uint8Array[])
   const longest = labelComponents(loose, w, h).components.reduce((most, { pixels }) => Math.max(most, pixels), 0);
   tidyFoot(seed, { common, depths, like, sharp, w, h, reach: long * BITE, most: area * MOST_SCRAP });
   return { longest: longest / long, width: w, height: h, seed, onEdge: held / Math.max(1, edge), shade: shade / Math.max(1, kept) };
+}
+
+/** `found` are cut-outs of the photo on a grid whose longer side is `GROUND_GRID`. Null where the ground is not plain: there this way of telling says nothing. */
+export function cutoutOnGround(photo: GroundPhoto, found: readonly Uint8Array[]): CutoutOnGround | null {
+  const state = setupGroundState(photo, found);
+  if (!state) return null;
+  for (let look = 0; look < LOOKS; look += 1) {
+    const { depth, reached } = prepareGroundLook(state);
+    const u = settle(state.rgb, state.own, state.w, state.h, look === LOOKS - 1 ? ROUNDS : ROUGH_ROUNDS);
+    advanceGroundLook(state, u, depth, reached);
+  }
+  return finishGroundCutout(state);
+}
+
+/** Same analysis as {@link cutoutOnGround}, yielding between short slices so a batch run never stalls the window and honours Cancel mid-photo. */
+export async function cutoutOnGroundAsync(photo: GroundPhoto, found: readonly Uint8Array[], signal?: AbortSignal): Promise<CutoutOnGround | null> {
+  if (signal?.aborted) return null;
+  const state = setupGroundState(photo, found);
+  if (!state) return null;
+  for (let look = 0; look < LOOKS; look += 1) {
+    await yieldFrame();
+    if (signal?.aborted) return null;
+    const { depth, reached } = prepareGroundLook(state);
+    await yieldFrame();
+    if (signal?.aborted) return null;
+    const u = await settleAsync(state.rgb, state.own, state.w, state.h, look === LOOKS - 1 ? ROUNDS : ROUGH_ROUNDS, signal);
+    if (!u || signal?.aborted) return null;
+    advanceGroundLook(state, u, depth, reached);
+  }
+  await yieldFrame();
+  if (signal?.aborted) return null;
+  return finishGroundCutout(state);
 }
