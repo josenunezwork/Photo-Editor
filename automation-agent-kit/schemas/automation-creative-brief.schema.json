@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "GIMPshop Automation Creative Brief",
+  "title": "Creative Gates Automation Creative Brief",
   "description": "A compact campaign or client brief that can be planned into a validated automation job sheet.",
   "type": "object",
   "additionalProperties": false,
