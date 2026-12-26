@@ -278,10 +278,16 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/dialogs/rareMenuBarDialogs.ts',
     'src/ui/dialogs/useRoomAroundPhoto.ts',
   ],
+  // The Scopes and Channels panels: both read the same small sample of the photo.
   'menu-rare-scopes': [
+    'src/lib/shell/channelRows.ts',
     'src/lib/shell/scopes.ts',
+    'src/ui/panels/ChannelsPanel.tsx',
     'src/ui/panels/ScopeClippingOverlay.tsx',
     'src/ui/panels/ScopesPanel.tsx',
+    'src/ui/panels/channelRestrictionCopy.ts',
+    'src/ui/panels/channelSelection.ts',
+    'src/ui/panels/compositeSample.ts',
     'src/ui/panels/scopePainter.ts',
   ],
   'menu-rare-sample-products': ['src/ui/hub/hubSampleProducts.ts'],
