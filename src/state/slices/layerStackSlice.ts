@@ -619,22 +619,16 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
       settlePendingStroke();
       const before = get().document;
       if (!before) return;
-      const layerIds = [...new Set(typeof includeSelection === 'boolean' ? operationLayerIdsForRequestedLayer(
+      const asked = typeof includeSelection === 'boolean' ? operationLayerIdsForRequestedLayer(
         before,
         get().selectedLayerIds,
         layerId,
         'property',
         includeSelection,
-      ) : includeSelection)];
-      const changedCount = layerIds.filter((id) => {
-        const layer = findLayerById(before.layers, id);
-        return layer !== undefined && layer.locked !== locked;
-      }).length;
-      runDocumentCommand(layerCountHistoryLabel(locked ? 'Lock' : 'Unlock', changedCount), (document) =>
-        updateLayerSet(document, layerIds, (layer) => (
-          layer.locked === locked ? layer : { ...layer, locked }
-        )),
-      );
+      ) : includeSelection;
+      const changed = before.layers.filter((layer) => layer.locked !== locked && asked.includes(layer.id)).map(({ id }) => id);
+      runDocumentCommand(layerCountHistoryLabel(locked ? 'Lock' : 'Unlock', changed.length), (document) =>
+        updateLayerSet(document, changed, (layer) => ({ ...layer, locked })));
     },
     setLayerName: (layerId, name) => {
       const trimmed = name.trim();
