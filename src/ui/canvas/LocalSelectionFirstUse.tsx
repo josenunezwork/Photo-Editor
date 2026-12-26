@@ -46,7 +46,7 @@ class LocalSegmentationFirstUseBoundary extends Component<LocalSegmentationFirst
 
 interface LocalSegmentationFirstUseProps {
   readonly initialKind: 'subject' | 'background' | 'sky-estimate';
-  readonly captureSource: () => import('./segmentation-lazy/LocalSegmentationSelectionHost').LocalSegmentationSourceCapture | null;
+  readonly captureSource: import('./segmentation-lazy/LocalSegmentationSelectionHost').CaptureLocalSegmentationSource;
   readonly onClose: () => void;
   readonly onPreparationFailure: () => void;
   readonly publishAcceptedSelection: import('./segmentation-lazy/LocalSegmentationSelectionHost').LocalSegmentationSelectionHostProps['publishAcceptedSelection'];
@@ -54,7 +54,7 @@ interface LocalSegmentationFirstUseProps {
 
 interface SamSelectionFirstUseProps {
   readonly sourceVersion: string;
-  readonly captureSource: () => import('./segmentation-lazy/LocalSegmentationSelectionHost').LocalSegmentationSourceCapture | null;
+  readonly captureSource: import('./segmentation-lazy/LocalSegmentationSelectionHost').CaptureLocalSegmentationSource;
   readonly onClose: () => void;
   readonly onPreparationFailure: () => void;
   readonly publishAcceptedSelection: import('./segmentation-lazy/SamSelectionHost').SamSelectionHostProps['publishAcceptedSelection'];
@@ -99,7 +99,8 @@ export type CircleItRegionSourceV1 = Readonly<{
 
 interface CircleItReviewMountProps {
   readonly region: CircleItRegionSourceV1;
-  readonly captureSource: () => import('./segmentation-lazy/LocalSegmentationSelectionHost').LocalSegmentationSourceCapture | null;
+  readonly captureSource: import('./segmentation-lazy/LocalSegmentationSelectionHost').CaptureLocalSegmentationSource;
+  readonly sourceNow: import('./segmentation-lazy/CircleItCandidateHost').CircleItCandidateHostProps['sourceNow'];
   readonly onAccept: (selection: Selection, label: string) => boolean;
   readonly onCancel: () => void;
   readonly onDrawAgain?: () => void;
@@ -117,6 +118,7 @@ export function CircleItReviewMount(props: CircleItReviewMountProps): ReactNode 
         onLoadClose={props.onCancel}
         announce={props.announce}
         captureSource={props.captureSource}
+        sourceNow={props.sourceNow}
         featherRadius={props.featherRadius}
         fromRing={region.points !== null}
         height={region.height}
