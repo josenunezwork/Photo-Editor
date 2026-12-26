@@ -1,4 +1,8 @@
+import { srgbToLinearChannel } from '@/lib/color/color';
 import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
+
+const LIN = Float32Array.from({ length: 256 }, (_, i) => srgbToLinearChannel(i / 255));
+const SQRT_LIN = Float32Array.from({ length: 256 }, (_, i) => Math.sqrt(LIN[i]!));
 
 /** One stroke of Refine Edge's hair brush, in document pixels. `take` gives the edge back as it was. */
 export interface HairStroke {
@@ -29,7 +33,7 @@ const MAX_CELLS = 1_000_000;
 /** Colors of hair and background are read in squares of up to this many pixels. */
 const MAX_SQUARE = 16;
 /** Below and above these shares of hair a pixel is wholly background, or wholly hair. */
-const NO_HAIR = 0.08, ALL_HAIR = 0.9;
+const NO_HAIR = 0.05, ALL_HAIR = 0.95;
 /** Each pass reads the colors again, nearer to the edge the last one found. */
 const PASSES = 3;
 
@@ -77,10 +81,10 @@ const PLACE = 0.012;
 const FAR = 0.00004;
 /** Shares of hair, 0 to 255, this near to each other are the same strand's. */
 const ALIKE = 80;
-/** Hair shines: this much lighter than its square's mean, 0 to 1, a pixel is hair in the light, a color of its own that costs this much more. */
-const SHINE = 0.05, SHINE_COSTS = 0.0006;
+/** Hair shines: this much lighter than its square's mean in linear light, a pixel is hair in the light, a color of its own that costs this much more. */
+const SHINE = 0.04, SHINE_COSTS = 0.0006;
 /** Ground seen between strands comes near its own color somewhere close by. Where the least share of hair around is above the second of these there is no gap, below the first there may be. */
-const GAP = 0.12, NO_GAP = 0.4;
+const GAP = 0.16, NO_GAP = 0.45;
 /** The directions a painted square looks in for the hair on one side and the background on the other. */
 const LOOKS = Array.from({ length: 16 }, (_, at) => [Math.cos(at * Math.PI / 8), Math.sin(at * Math.PI / 8)] as const);
 
@@ -119,7 +123,7 @@ export function refineHair(source: Selection, photo: HairPhoto, strokes: readonl
         const side = share >= 0.95 ? hair : share <= 0.05 ? back : null;
         if (!side) continue;
         side.sure[to]! += 1;
-        for (let channel = 0; channel < 3; channel += 1) side.rgb[to * 3 + channel]! += pixels[from * 4 + channel]! / 255;
+        for (let channel = 0; channel < 3; channel += 1) side.rgb[to * 3 + channel]! += LIN[pixels[from * 4 + channel]!]!;
       }
     }
     for (const { rgb, sure } of [hair, back]) {
@@ -129,10 +133,11 @@ export function refineHair(source: Selection, photo: HairPhoto, strokes: readonl
       for (let x = 0, from = ((y + top) * source.width + left) * 4; x < width; x += 1, at += 1, from += 4) {
         const under = painted[at]! > 0;
         if (pixels[from + 3] === 0 || (under && pass === 0) || (under ? kept[at]! < 242 : source.data[from / 4]! < 0.95)) continue;
-        const to = Math.floor(y / square) * across + Math.floor(x / square), more = (pixels[from]! + pixels[from + 1]! + pixels[from + 2]!) / 255 - hair.rgb[to * 3]! - hair.rgb[to * 3 + 1]! - hair.rgb[to * 3 + 2]!;
+        const to = Math.floor(y / square) * across + Math.floor(x / square);
+        const more = LIN[pixels[from]!]! + LIN[pixels[from + 1]!]! + LIN[pixels[from + 2]!]! - hair.rgb[to * 3]! - hair.rgb[to * 3 + 1]! - hair.rgb[to * 3 + 2]!;
         if (more < SHINE * 3) continue;
         hair.shines[to]! += 1;
-        for (let channel = 0; channel < 3; channel += 1) hair.shine[to * 3 + channel]! += pixels[from + channel]! / 255;
+        for (let channel = 0; channel < 3; channel += 1) hair.shine[to * 3 + channel]! += LIN[pixels[from + channel]!]!;
       }
     }
     const enough = Math.max(1, square * square * (pass === 0 ? 0.25 : 0.6));
@@ -169,7 +174,8 @@ export function refineHair(source: Selection, photo: HairPhoto, strokes: readonl
         changed = true;
         const gx = Math.max(0, Math.min(across - 1, (x + 0.5) / square - 0.5)), x0 = Math.floor(gx), fx = gx - x0, x1 = Math.min(across - 1, x0 + 1);
         const lies = (place[row0 + x0]! * (1 - fx) + place[row0 + x1]! * fx) * (1 - fy) + (place[row1 + x0]! * (1 - fx) + place[row1 + x1]! * fx) * fy;
-        const r = pixels[from * 4]! / 255, g = pixels[from * 4 + 1]! / 255, b = pixels[from * 4 + 2]! / 255;
+        const r = LIN[pixels[from * 4]!]!, g = LIN[pixels[from * 4 + 1]!]!, b = LIN[pixels[from * 4 + 2]!]!;
+        const sr = SQRT_LIN[pixels[from * 4]!]!, sg = SQRT_LIN[pixels[from * 4 + 1]!]!, sb = SQRT_LIN[pixels[from * 4 + 2]!]!;
         const hairs = side[0].colors, backs = side[1].colors;
         let best = Infinity, share = lies;
         for (let h = 0; h < hairs.length; h += 4) {
@@ -177,7 +183,8 @@ export function refineHair(source: Selection, photo: HairPhoto, strokes: readonl
             const br = backs[k]!, bg = backs[k + 1]!, bb = backs[k + 2]!, dr = hairs[h]! - br, dg = hairs[h + 1]! - bg, db = hairs[h + 2]! - bb;
             const cr = r - br, cg = g - bg, cb = b - bb;
             const mix = Math.max(0, Math.min(1, (cr * dr + cg * dg + cb * db + PLACE * lies) / (dr * dr + dg * dg + db * db + PLACE)));
-            const cost = (cr - mix * dr) ** 2 + (cg - mix * dg) ** 2 + (cb - mix * db) ** 2 + PLACE * (mix - lies) ** 2 + hairs[h + 3]! + backs[k + 3]!;
+            const mr = Math.sqrt(Math.max(0, br + mix * dr)), mg = Math.sqrt(Math.max(0, bg + mix * dg)), mb = Math.sqrt(Math.max(0, bb + mix * db));
+            const cost = (sr - mr) ** 2 + (sg - mg) ** 2 + (sb - mb) ** 2 + PLACE * (mix - lies) ** 2 + hairs[h + 3]! + backs[k + 3]!;
             if (cost < best) { best = cost; share = mix; }
           }
         }
@@ -231,7 +238,7 @@ function dropSpecks(kept: Uint8Array, painted: Uint8Array, width: number, height
         values[n] = before[at + beside[n]!]!;
         if (Math.abs(values[n]! - before[at]!) < ALIKE) alike += 1;
       }
-      if (alike < 2) kept[at] = values.sort()[4]!;
+      if (alike < 1) kept[at] = values.sort()[4]!;
     }
   }
 }
