@@ -199,7 +199,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
   });
 
   const ungroupLockedReason = layerUngroupLockedReason(document, activeLayer);
-  const { maskRows, hiddenMaskRows, putBehindItem } = layerMaskRows({
+  const { maskRows, hiddenMaskRows, putBehindItem, putOnSurfaceItem } = layerMaskRows({
     actions, activeLayer, canApplyMask, document, hasDocument, hasSelection, maskClipboard,
     openApplyLayerMaskDialog, openDeleteLayerMaskDialog, openSelectionAdjustDialog, selectFromActiveLayerMask,
     toggleLayerMaskEnabled,
@@ -362,6 +362,7 @@ export function layerMenu(context: LayerMenuContext): WorkspaceMenu {
       { label: '-' },
       { label: 'Masks', children: maskRows },
       putBehindItem,
+      putOnSurfaceItem,
       // Only an adjustment layer has more than one choice here; any other layer gets the clipping toggle itself.
       activeLayer?.type === 'adjustment' ? {
         label: 'Adjustment Scope',

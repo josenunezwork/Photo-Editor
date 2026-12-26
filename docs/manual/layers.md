@@ -126,6 +126,8 @@ Words behind a person’s head, or a product in front of a new sign:
 The layer goes into a group whose mask holds back what stands in front, so you can still move and edit it. If an edge is
 wrong, paint on that mask.
 
+**Layer ▸ Put on a Surface…** places a picture or text layer onto a surface in the photo, wrapping round things and matching the photo’s light while keeping text editable on flat surfaces.
+
 ## Layer styles
 
 Shadows, glows, outlines, bevels and color overlays that follow the layer’s shape and stay editable. Choose a layer and

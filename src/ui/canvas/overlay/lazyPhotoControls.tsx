@@ -13,6 +13,7 @@ import { useChooseByEyeDialog } from '@/lib/shell/chooseByEyeState';
 import { useCleanPageDialog } from '@/lib/shell/cleanPageState';
 import { useMoveThing } from '@/lib/shell/moveThingState';
 import { usePutBehindRequest } from '@/lib/shell/putBehindRequest';
+import { usePutOnSurfaceRequest } from '@/lib/shell/putOnSurfaceRequest';
 import { useRestoreOldPhotoDialog } from '@/lib/shell/restoreOldPhotoState';
 import { shopReadyPort, useShopReadyRequests } from '@/lib/shell/shopReadyState';
 import { useSkyMoodDialog } from '@/lib/shell/skyMoodState';
@@ -33,6 +34,7 @@ const Selection = retryableSurface(async () => ({ default: (await importEditorCh
 const NextSteps = retryableSurface(async () => ({ default: (await importEditorChrome()).NextStepsStripMount }), 'Next Steps', 'corner', false, { group: editingTools });
 const ShopReady = retryableSurface(async () => ({ default: (await import('@/ui/canvas/shop-ready-lazy/ShopReadyCard')).ShopReadyCard }), 'Make Shop-Ready', 'corner', false);
 const PutBehind = retryableSurface(async () => ({ default: (await import('@/ui/canvas/put-behind-lazy/PutBehind')).PutBehind }), 'Put Behind', 'corner', false);
+const PutOnSurface = retryableSurface(async () => ({ default: (await import('@/ui/canvas/put-on-surface-lazy/PutOnSurface')).PutOnSurface }), 'Put on a Surface', 'dialog', { rows: 3 });
 const MoveThing = retryableSurface(async () => ({ default: (await import('@/ui/canvas/move-thing-lazy/MoveThing')).MoveThing }), 'Move a Thing', 'corner', false);
 const AnotherSize = retryableSurface(async () => ({ default: (await import('@/ui/canvas/another-size-lazy/AnotherSizeDialog')).AnotherSizeDialog }), 'Same in Another Size', 'dialog', { rows: 4 });
 const CleanPage = retryableSurface(async () => ({ default: (await import('@/ui/canvas/clean-page-lazy/CleanPageDialog')).CleanPageDialog }), 'Clean Up a Page', 'dialog', { widthClass: 'w-[min(1040px,calc(100vw-24px))]', rows: 6 });
@@ -87,7 +89,7 @@ function useSizeWatch(): void {
 export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
   const strip = useOnceNeeded(props.visible);
   const shopReady = useShopReadyRequests() > 0;
-  const behind = usePutBehindRequest(), moves = useMoveThing((state) => state.documentId);
+  const behind = usePutBehindRequest(), onSurface = usePutOnSurfaceRequest(), moves = useMoveThing((state) => state.documentId);
   const anotherSize = useAnotherSizeDialog((state) => state.asked);
   const cleanPage = useCleanPageDialog((state) => state.asked);
   const addLight = useAddLightDialog((state) => state.asked);
@@ -106,6 +108,7 @@ export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
       {strip ? <Suspense fallback={null}><NextSteps {...props} /></Suspense> : null}
       {shopReady ? <Suspense fallback={null}><ShopReady /></Suspense> : null}
       {behind ? <Suspense fallback={null}><PutBehind key={behind.layerId} request={behind} /></Suspense> : null}
+      {onSurface ? <Suspense fallback={null}><PutOnSurface key={onSurface.layerId} request={onSurface} /></Suspense> : null}
       {moves ? <Suspense fallback={null}><MoveThing documentId={moves} key={moves} /></Suspense> : null}
       {anotherSize ? <Suspense fallback={null}><AnotherSize /></Suspense> : null}
       {cleanPage ? <Suspense fallback={null}><CleanPage /></Suspense> : null}

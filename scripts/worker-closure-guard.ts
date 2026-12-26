@@ -173,6 +173,7 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-25: raised from 15 kB; Content-Aware Fill finds and carries on the lines at the hole here (26.3 kB measured).
   'worker-lazy/selectionFill.worker': 29 * KB,
   'worker-lazy/subjectCutout.worker': 209 * KB,
+  'worker-lazy/surface.worker': 20 * KB,
   'worker-lazy/tileEncode.worker': 8 * KB,
   // 2026-12-26: Turn into Shapes follows the outlines here (19.45 kB measured).
   'worker-lazy/traceShapes.worker': 24 * KB,
