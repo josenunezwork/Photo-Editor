@@ -378,6 +378,10 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/ui/canvas/find-specks-lazy/speckRings.ts',
     'src/ui/canvas/find-specks-lazy/speckWorkerHost.ts',
   ],
+  'menu-rare-change-words': [
+    'src/lib/text/changeWords/types.ts', 'src/lib/text/changeWords/strokeMask.ts', 'src/lib/text/changeWords/findLine.ts', 'src/lib/text/changeWords/analyzeStyle.ts', 'src/lib/text/changeWords/fontMatch.ts', 'src/lib/text/changeWords/layoutText.ts',
+    'src/ui/canvas/change-words-lazy/ChangeWords.tsx', 'src/ui/canvas/change-words-lazy/changeWordsCopy.ts', 'src/ui/canvas/change-words-lazy/changeWordsWorkerHost.ts', 'src/ui/canvas/change-words-lazy/changeWordsWorkerProtocol.ts', 'src/ui/canvas/change-words-lazy/commitChangedWords.ts',
+  ],
   // Picking the History Brush fetches it, and so does Show as Before in History: both have old pixels to read then anyway.
   'menu-rare-history-brush': [
     'src/ui/canvas/hooks/historyBrushPixels.ts', 'src/lib/document/layerPixelStory.ts', 'src/state/visitHistoryStep.ts',

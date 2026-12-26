@@ -4,6 +4,7 @@ import { focusUnlessTyping } from '@/lib/shell/automaticFocus';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
 import { useEditorStore } from '@/state/editorStore';
+import { useChangeWordsOpen } from '@/ui/canvas/changeWordsState';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
@@ -505,7 +506,7 @@ export interface AskAreaCanvasOverlayProps {
 }
 
 const FINDING_ENERGY = energyView('reading');
-const LIVE_UI_EXCLUDE_SELECTOR = '[data-automation-workspace-host="true"], [data-ask-area-tag], [data-agent-canvas-reply-controls], button, a, input, textarea, select, [role="button"], [role="menu"], [role="dialog"]';
+const LIVE_UI_EXCLUDE_SELECTOR = '[data-automation-workspace-host="true"], [data-ask-area-tag], [data-agent-canvas-reply-controls], [data-change-words], button, a, input, textarea, select, [role="button"], [role="menu"], [role="dialog"]';
 const LIVE_ESC_OWNED_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="menuitem"], [role="listbox"], [role="option"], [role="combobox"]';
 /** Faint hover outline opacity in live mode before a click commits the mark. */
 const HOVER_OUTLINE_OPACITY = 0.45;
@@ -528,12 +529,14 @@ function isLiveEscapeTargetEditable(target: EventTarget | null): boolean {
  */
 export function AskAreaCanvasOverlay({
   active,
-  suppressed = false,
+  suppressed: suppressedProp = false,
   sampleMergedPixels,
   composerRef,
   returnManualMarkingFocusToCanvas = false,
   computeCutout,
 }: AskAreaCanvasOverlayProps) {
+  const changingWords = useChangeWordsOpen();
+  const suppressed = suppressedProp || changingWords;
   const openDocument = useDocumentExceptEffectPreview();
   const viewport = useEditorStore((s) => s.viewport);
   const activeTool = useEditorStore((s) => s.activeTool);

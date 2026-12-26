@@ -17,6 +17,8 @@ apply to just those. ⇧⌘> and ⇧⌘< make marked letters larger and smaller;
 
 **Move the words while typing** by holding ⌘ and dragging them. They snap as with the Move tool; with ⌥ held they go anywhere.
 
+To replace lettering already in a photograph, open **Edit ▸ Change Words in Photo…**, drag a box over the words or click a line, type the new words, and pull the corners if the sign is seen from the side.
+
 ### Read them on any photo
 
 **Readable**, in the tool's settings and in the **Adjust** panel, puts a soft shade around the letters, dark or light, only as

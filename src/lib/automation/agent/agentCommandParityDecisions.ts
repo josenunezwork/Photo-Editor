@@ -365,6 +365,7 @@ export const AGENT_COMMAND_REACHABILITY_V1: Readonly<Record<string, AgentCommand
  * `PINNED_EDITOR_COMMANDS` is ordered.
  */
 export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCommandParityDecisionV1>> = Object.freeze({
+  'editor.edit.change-words-in-photo': { tier: 'reviewed-local', rationale: 'Interactive box selection, replacement typing and corner positioning on the photo.' },
   'editor.edit.clear-history': { tier: 'manual-only', rationale: 'Destructive; discards the undo record the review ladder depends on.' },
   'editor.edit.clear-recent-colors': { tier: 'manual-only', rationale: 'Destructive; discards a stored user artifact.' },
   'editor.edit.command-palette': { tier: 'reviewed-local', rationale: 'Local instrument for finding a command; the harness has no palette verb.' },

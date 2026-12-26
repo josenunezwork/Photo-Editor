@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { Suspense, useEffect } from 'react';
 import { create } from 'zustand';
 
 import { toggleSelectionEdges } from '@/lib/shell/selectionEdges';
@@ -8,6 +8,7 @@ import { SHORTCUTS, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { activeLayerOf } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
 import { useEditorStore, type ActiveEditTarget } from '@/state/editorStore';
+import { closeChangeWords, useChangeWordsOpen } from '@/ui/canvas/changeWordsState';
 import { showDocumentEditSuccess } from '@/ui/canvas/documentEditNotifications';
 import { toolPressBlock } from '@/ui/canvas/hooks/toolPressBlock';
 import { lockRefusal, transparentPixelsRefusal } from '@/ui/canvas/lockRefusal';
@@ -70,12 +71,19 @@ export function openFillDialog(notify: ShowNotification | undefined): void {
 }
 
 const FillDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/FillDialog')).FillDialog }), 'Fill');
+const ChangeWords = retryableSurface(async () => ({ default: (await import('@/ui/canvas/change-words-lazy/ChangeWords')).ChangeWords }), 'Change Words in Photo', 'corner');
 const setOpen = (open: boolean) => useFillDialog.setState({ open });
 
 export function FillDialogMount() {
   const { open, used } = useFillDialog();
-  useEffect(() => () => useFillDialog.setState({ open: false, used: false }), []);
-  return used ? <FillDialog onOpenChange={setOpen} open={open} /> : null;
+  const changingWords = useChangeWordsOpen();
+  useEffect(() => () => { useFillDialog.setState({ open: false, used: false }); closeChangeWords(); }, []);
+  return (
+    <>
+      {used ? <FillDialog onOpenChange={setOpen} open={open} /> : null}
+      {changingWords ? <Suspense fallback={null}><ChangeWords onLoadClose={closeChangeWords} /></Suspense> : null}
+    </>
+  );
 }
 
 /** The View menu with Selection Edges after Pixel Grid. */
