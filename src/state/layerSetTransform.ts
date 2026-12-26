@@ -1,3 +1,4 @@
+import { tileRectsForDirtyRect } from '@/engine/gl/rasterTileRects';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
 import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { layingPixelsAnew } from '@/lib/document/layerPixelRecord';
@@ -10,15 +11,18 @@ import {
   mirrorMap, rememberLayerSetFrame, rotationMap, settledMaskLayer, type LayerSetMap, type LayerSetTarget,
 } from '@/lib/layer/layerSetTransform';
 import { layerDocumentCorners } from '@/lib/layer/layerTransform';
+import { renderVectorToPixels, vectorPaintBounds } from '@/lib/vector/vector';
+import type { Document } from '@/model/Document';
 import { createId, type Layer } from '@/model/Layer';
 
 import { flushPendingRasterCommit, useEditorStore } from './editorStore';
 import { graphicsMemoryNotice } from './graphicsMemoryNotice';
+import { shapeLayerAtScale } from './sharpLayerScale';
 import { canSizeTextLayer, createTextSourceHistory } from './textSourceHistory';
 import { planUniformTextScale } from './textUniformScale';
+import { createVectorSourceHistory } from './vectorSourceHistory';
 
 type MirrorAxis = 'horizontal' | 'vertical';
-type TextResources = ReturnType<typeof createTextSourceHistory>;
 
 /** What Free Transform holds in the open photo now; null when it is one layer. */
 export function liveLayerSetTarget(): LayerSetTarget | null {
@@ -38,8 +42,19 @@ function admitted(retainedBytes: number, workingBytes: number): boolean {
   }).admitted;
 }
 
+/** The pixels of one layer that is drawn again, on both sides of the step. */
+interface RedrawnPixels {
+  readonly backupIds: readonly string[];
+  readonly bytes: number;
+  readonly redo: (before: Document, after: Document) => void;
+  readonly undo: (before: Document, after: Document) => void;
+  readonly retire: () => void;
+}
+/** `pixels` is null without a canvas: the document alone changes. */
+interface Redrawn { readonly next: Layer; readonly pixels: RedrawnPixels | null }
+
 /** Text set again at its new size, and the pixels that go with it; null when this text can only be stretched. */
-function resetText(layer: Layer, layers: readonly Layer[], map: LayerSetMap, pending: { bytes: number }): { next: Layer; resources: TextResources; backupId: string } | null {
+function resetText(layer: Layer, layers: readonly Layer[], map: LayerSetMap, pending: { bytes: number }): Redrawn | null {
   const scale = evenScaleOf(map);
   const bridge = useEditorStore.getState().resourceBridge;
   if (!layer.text || !bridge || scale === null || scale === 1) return null;
@@ -48,14 +63,41 @@ function resetText(layer: Layer, layers: readonly Layer[], map: LayerSetMap, pen
   const next = { ...layer, ...plan };
   const backupId = createId('text-before');
   try {
-    const resources = createTextSourceHistory({
+    const source = createTextSourceHistory({
       layer, plannedLayer: next, beforeId: backupId, getState: useEditorStore.getState,
       renderCurrent: () => undefined,
       admit: (keptBytes, workingBytes) => admitted(pending.bytes + keptBytes, workingBytes),
       onCleanupFailure: () => undefined,
     });
-    pending.bytes += resources.memoryBytes ?? 0;
-    return { next, resources, backupId };
+    const bytes = source.memoryBytes ?? 0;
+    pending.bytes += bytes;
+    return { next, pixels: {
+      backupIds: source.usesGpuBackup ? [backupId] : [], bytes, retire: source.retire,
+      redo: (before, after) => source.redo(before, after), undo: (before, after) => source.undo(before, after),
+    } };
+  } catch { return null; }
+}
+
+/** A shape drawn at its new size, so that a frame keeps the width of its line; null when this shape can only be stretched. */
+function redrawShape(layer: Layer, stretched: Layer, map: LayerSetMap, document: Document, pending: { bytes: number }): Redrawn | null {
+  const { resourceBridge } = useEditorStore.getState();
+  const sized = shapeLayerAtScale(layer, stretched, map, document, resourceBridge);
+  if (!sized?.layer.vector) return null;
+  if (!resourceBridge) return { next: sized.layer, pixels: null };
+  const shapes = createVectorSourceHistory({
+    drawing: { render: (...region) => renderVectorToPixels(...region), paintBounds: vectorPaintBounds, tileRects: tileRectsForDirtyRect },
+    getBridge: () => useEditorStore.getState().resourceBridge,
+    admit: (_layer, keptBytes, workingBytes) => admitted(pending.bytes + keptBytes, workingBytes),
+    refusal: () => 'There is not enough memory for these shapes.',
+    onCleanupFailure: () => undefined,
+  });
+  try {
+    const source = shapes.prepare({ layer, previousLayer: layer, next: sized.layer.vector, growth: sized.growth });
+    if (!source || source === 'refused') return null;
+    pending.bytes += source.memoryBytes;
+    return { next: sized.layer, pixels: {
+      backupIds: source.backupIds ?? [], bytes: source.memoryBytes, redo: source.redo, undo: source.undo, retire: source.retire,
+    } };
   } catch { return null; }
 }
 
@@ -64,8 +106,8 @@ type LayerSetMaps = LayerSetMap | ((layer: Layer, node?: Layer['effects'][number
 
 /**
  * Moves, sizes, turns or mirrors every layer of the set in one History step. Text drawn larger or smaller is set again
- * at its new size and stays sharp; a group's own mask is written where it lands. False when nothing changed.
- * `only` names what to change when it is not the live set, as for one layer.
+ * at its new size and stays sharp, a frame keeps the width of its line, and a group's own mask is written where it
+ * lands. False when nothing changed. `only` names what to change when it is not the live set, as for one layer.
  */
 export function commitLayerSetMap(label: string, maps: LayerSetMaps, mirror?: MirrorAxis, only?: LayerSetTarget): boolean {
   const owner = useEditorStore.getState();
@@ -83,9 +125,9 @@ export function commitLayerSetMap(label: string, maps: LayerSetMaps, mirror?: Mi
   const bridge = state.resourceBridge;
   const changed = new Map<string, Layer>();
   const flips: string[] = [];
-  const texts: { layer: Layer; resources: TextResources; backupId: string; stretched: Layer }[] = [];
+  const redrawn: { layer: Layer; pixels: RedrawnPixels; stretched: Layer }[] = [];
   const placed: Layer[] = [];
-  // Bytes the texts set so far hold but History does not yet bill, so many of them cannot each pass alone.
+  // Bytes the layers drawn so far hold but History does not yet bill, so many of them cannot each pass alone.
   const pending = { bytes: 0 };
 
   for (const layer of target.members) {
@@ -96,9 +138,9 @@ export function commitLayerSetMap(label: string, maps: LayerSetMaps, mirror?: Mi
     const next = mappedLayer(layer, map, mirrorsPixels ? mirror : undefined);
     if (!next) return false;
     if (mirrorsPixels) flips.push(layer.id);
-    const text = resetText(layer, before.layers, map, pending);
-    if (text) texts.push({ layer, resources: text.resources, backupId: text.backupId, stretched: next });
-    changed.set(layer.id, text?.next ?? next);
+    const again = layer.vector ? redrawShape(layer, next, map, before, pending) : resetText(layer, before.layers, map, pending);
+    if (again?.pixels) redrawn.push({ layer, pixels: again.pixels, stretched: next });
+    changed.set(layer.id, again?.next ?? next);
   }
   for (const layer of target.masks) {
     const map = mapOf(layer);
@@ -132,31 +174,31 @@ export function commitLayerSetMap(label: string, maps: LayerSetMaps, mirror?: Mi
   const document = () => ({ ...before, layers: before.layers.map((layer) => changed.get(layer.id) ?? layer) });
   let after = document();
 
-  const undoTexts = () => {
-    for (const { resources } of [...texts].reverse()) resources.undo(before, after);
+  const undoRedrawn = () => {
+    for (const { pixels } of [...redrawn].reverse()) pixels.undo(before, after);
   };
-  const undoTextsWritten = (done: number) => {
+  const undoRedrawnSoFar = (done: number) => {
     // The document still reads as before here, so each owner is looked up in it.
-    for (const { resources } of texts.slice(0, done).reverse()) resources.undo(before, before);
+    for (const { pixels } of redrawn.slice(0, done).reverse()) pixels.undo(before, before);
   };
-  // Each text write can refuse, so those run first and a refusal puts back the ones already written.
-  const redoTexts = () => {
+  // Each of these writes can refuse, so they run first and a refusal puts back the ones already written.
+  const redraw = () => {
     let done = 0;
     try {
-      for (const { resources } of texts) {
-        resources.redo(before, after);
+      for (const { pixels } of redrawn) {
+        pixels.redo(before, after);
         done += 1;
       }
     } catch (error) {
-      undoTextsWritten(done);
+      undoRedrawnSoFar(done);
       throw error;
     }
   };
   // Copied before anything is written, so a refusal changes nothing.
   const maskBackups = placed.map((layer) => ({ layer, backupId: createId('mask-before') }));
   const refuse = (error: unknown): false => {
-    for (const { backupId } of [...maskBackups, ...texts]) bridge?.disposeBackup(backupId);
-    for (const { resources } of texts) resources.retire();
+    for (const backupId of [...maskBackups.map((mask) => mask.backupId), ...redrawn.flatMap(({ pixels }) => pixels.backupIds)]) bridge?.disposeBackup(backupId);
+    for (const { pixels } of redrawn) pixels.retire();
     const historyMemoryWarning = graphicsMemoryNotice(error, 'edit');
     if (!historyMemoryWarning) throw error;
     useEditorStore.setState({ historyMemoryWarning });
@@ -168,14 +210,14 @@ export function commitLayerSetMap(label: string, maps: LayerSetMaps, mirror?: Mi
     return refuse(error);
   }
   try {
-    redoTexts();
+    redraw();
   } catch {
-    for (const { layer, resources, backupId, stretched } of texts) {
-      resources.retire();
-      if (resources.usesGpuBackup) bridge?.disposeBackup(backupId);
+    for (const { layer, pixels, stretched } of redrawn) {
+      pixels.retire();
+      for (const backupId of pixels.backupIds) bridge?.disposeBackup(backupId);
       changed.set(layer.id, stretched);
     }
-    texts.length = 0;
+    redrawn.length = 0;
     after = document();
   }
   pending.bytes = 0;
@@ -215,7 +257,7 @@ export function commitLayerSetMap(label: string, maps: LayerSetMaps, mirror?: Mi
         for (const { layer, backupId } of maskBackups) live?.restoreMask(backupId, layer.id);
         flipPixels();
       }
-      undoTextsWritten(texts.length);
+      undoRedrawnSoFar(redrawn.length);
       throw error;
     }
   };
@@ -225,21 +267,18 @@ export function commitLayerSetMap(label: string, maps: LayerSetMaps, mirror?: Mi
     return refuse(error);
   }
 
-  if (texts.length + flips.length + maskBackups.length === 0) {
+  if (redrawn.length + flips.length + maskBackups.length === 0) {
     state.commitDocumentChange(label, before, after);
   } else {
-    const backupIds = [
-      ...maskBackups.map(({ backupId }) => backupId),
-      ...texts.filter(({ resources }) => resources.usesGpuBackup).map(({ backupId }) => backupId),
-    ];
-    const bytes = texts.reduce((sum, { resources }) => sum + (resources.memoryBytes ?? 0), 0)
+    const backupIds = [...maskBackups.map(({ backupId }) => backupId), ...redrawn.flatMap(({ pixels }) => pixels.backupIds)];
+    const bytes = redrawn.reduce((sum, { pixels }) => sum + pixels.bytes, 0)
       + maskBackups.reduce((sum, { layer }) => sum + layer.sourceSize.w * layer.sourceSize.h * 8, 0);
     const mirrored = { kind: 'mirror' as const, horizontal: mirror === 'horizontal', vertical: mirror === 'vertical', within: null };
     layingPixelsAnew(new Map(flips.map((id) => [id, mirrored])), state.commitCompletedDocumentResourceCommand)(label, before, after,
-      () => { redoTexts(); writePixels(); },
+      () => { redraw(); writePixels(); },
       // The flip last: it is the one part that must not run twice when a refused Undo is pressed again.
-      () => { restoreMasks(); undoTexts(); flipPixels(); },
-      backupIds, bytes, { onRetire: () => { for (const { resources } of texts) resources.retire(); } });
+      () => { restoreMasks(); undoRedrawn(); flipPixels(); },
+      backupIds, bytes, { onRetire: () => { for (const { pixels } of redrawn) pixels.retire(); } });
   }
   const moved = shared && liveLayerSetTarget();
   if (moved) rememberLayerSetFrame(moved.members, mappedFrame(frame, shared, mirror), mirror !== undefined);
