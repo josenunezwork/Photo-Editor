@@ -601,7 +601,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
         const { document: nextDocument, warning, resized, fullResolutionReady } = decoded;
         if (options.executionGateAlreadyOwned) rememberReducedBits(nextDocument, warning);
-        let publicationFailed = false;
+        let settlePublication!: (published: boolean) => void;
+        const publication = new Promise<boolean>((resolve) => { settlePublication = resolve; });
         if (fullResolutionReady) {
           const primaryLayer = nextDocument.layers[0];
           const residentPreview = primaryLayer ? compositor.resources.getTexture?.(primaryLayer.id) : null;
@@ -612,13 +613,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
                 residentPreview?.height ?? primaryLayer.size.h,
               )
             : null;
-          const upgrade = fullResolutionReady.then((full) => {
+          // Both, because the full size can be decoded first: with its document not yet open, it would be thrown away and
+          // the preview kept as if it were the photo.
+          const upgrade = Promise.all([fullResolutionReady, publication]).then(([full, published]) => {
             if (!full) {
-              if (publicationFailed) return;
+              if (!published) return;
               throw new Error(FULL_RESOLUTION_COPY.failed);
             }
             try {
-              if (publicationFailed) return;
+              if (!published) return;
               const liveCompositor = compositorRef.current;
               if (!liveCompositor || liveCompositor !== compositor || liveCompositor.isContextLost()) {
                 throw new Error(FULL_RESOLUTION_COPY.failed);
@@ -657,8 +660,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             transitionToken,
             reopenSource: { kind: 'image', file, allowTextureLimitResize: options.allowTextureLimitResize },
           });
+          settlePublication(true);
         } catch (error) {
-          publicationFailed = true;
+          settlePublication(false);
           forgetFullResolutionUpgrade(nextDocument.id);
           for (const layer of nextDocument.layers) {
             compositor.disposeLayerResource(layer.id);

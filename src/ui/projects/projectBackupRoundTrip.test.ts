@@ -6,7 +6,8 @@ import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImag
 import type { PixelBuffer } from '@/lib/export/exportFormats';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { ingestFilesToProject } from '@/lib/library/bulkIngest';
-import { loadProjectStrict, loadProjectsStrict, runImageMethodTransaction, saveProject } from '@/lib/library/libraryDb';
+import { runImageMethodTransaction } from '@/lib/library/imageMethodRows';
+import { loadProjectStrict, loadProjectsStrict, saveProject } from '@/lib/library/libraryDb';
 import { PROJECT_BACKUP_LOOKS_PREFIX, readProjectBackupLooks } from '@/lib/library/projectBackupLooks';
 import { loadProjectDocumentSnapshot, saveProjectDocumentSnapshotDetailed } from '@/lib/library/projectDocuments';
 import { syncArchiveToSnapshot } from '@/lib/library/syncArchive';
