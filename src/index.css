@@ -110,6 +110,11 @@
     box-sizing: border-box;
   }
 
+  /* Words follow the browser's text size, and never get smaller than the app is drawn for. */
+  html {
+    font-size: max(100%, 16px);
+  }
+
   html,
   body,
   #root {
