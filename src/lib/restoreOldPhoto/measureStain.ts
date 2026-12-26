@@ -267,7 +267,7 @@ function measureProfile(polar: Polar, edge: Float32Array, isRingHint: boolean): 
   if (peak < 0.08) return null;
 
   let jZero = Math.min(N_OUT - 3, jRef + 6);
-  for (let j = jRef + 2; j <= N_OUT - 3; j += 1) { jZero = j; if (dFull[j]! <= Math.max(0.010, peak * 0.02)) break; }
+  for (let j = jRef + 2; j <= 140; j += 1) { jZero = j; if (dFull[j]! <= Math.max(0.010, peak * 0.02)) break; }
   for (let j = jZero; j <= N_OUT; j += 1) dFull[j] = j < jZero + 4 ? dFull[j]! * (1 - (j - jZero) / 4) : 0;
 
   const dRimPeak = dFull[jRim]!;
