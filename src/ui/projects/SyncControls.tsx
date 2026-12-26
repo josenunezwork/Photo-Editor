@@ -17,6 +17,8 @@ import { ConfirmDialog, Dialog, Tooltip } from '@/ui/primitives';
 import { PROJECT_SOURCE_RECOVERY_COPY as RECOVERY_COPY } from './projectSourceRecoveryCopy';
 
 import {
+  backupStoppedText,
+  backupTurnedOffText,
   handleSourceDocCount,
   isBackupEnabled,
   retainedCloudCopyState,
@@ -448,7 +450,8 @@ function HostedCloudBackupSection({
   const retainedCopyState = retainedCloudCopyState(project, accountBoundDisabled);
   const deleteNeedsRetry = retainedCopyState === 'delete-pending';
   const hasRetainedCopy = retainedCopyState === 'retained' || deleteNeedsRetry;
-  const visibleSyncError = state === 'error' ? project.sync?.lastError : null;
+  const visibleSyncError = state === 'error' ? backupStoppedText(project.sync, Date.now(), navigator.onLine) : null;
+  const turnedOffText = !enabled && !hasRetainedCopy ? backupTurnedOffText(project.sync) : null;
 
   const setDialog = (open: boolean) => {
     setDisableOpen(open);
@@ -608,7 +611,7 @@ function HostedCloudBackupSection({
             <p className="text-[11px] leading-4 text-secondary">
               {deleteNeedsRetry
                 ? CLOUD_DELETE_PENDING
-                : hasRetainedCopy ? CLOUD_COPY_KEPT : backend?.backupRefusal?.(project) ?? CLOUD_BACKUP_LOCAL_ONLY}
+                : hasRetainedCopy ? CLOUD_COPY_KEPT : turnedOffText ?? backend?.backupRefusal?.(project) ?? CLOUD_BACKUP_LOCAL_ONLY}
             </p>
             {hasRetainedCopy ? (
               writeControlsDisabled ? (

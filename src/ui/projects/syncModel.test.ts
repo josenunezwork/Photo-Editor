@@ -123,7 +123,7 @@ describe('syncStateForProject', () => {
 describe('syncBadgeTitle', () => {
   it('surfaces the persisted lastError verbatim in the error state', () => {
     const project = makeProject({ sync: makeSync({ lastError: 'Upload failed: 507 Insufficient Storage' }) });
-    expect(syncBadgeTitle('error', project, 'Backup error')).toBe('Upload failed: 507 Insufficient Storage');
+    expect(syncBadgeTitle('error', project, 'Not backed up')).toContain('Upload failed: 507 Insufficient Storage');
   });
 
   it('falls back to the label when the error state has no recorded lastError', () => {

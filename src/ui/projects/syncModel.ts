@@ -8,8 +8,9 @@
  * transport engine (wave-2) owns the network.
  */
 
+import { CLOUD_BACKUP_REMOVED_ELSEWHERE, isNoConnectionSyncError } from '@/lib/library/cloudBackupFailure';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
-import { exactTimeTitle } from '@/lib/shell/timeFormat';
+import { calendarDaysBetween, clockTimeText, exactTimeText, exactTimeTitle } from '@/lib/shell/timeFormat';
 import type { LibraryProject, LibraryProjectSyncMeta } from '@/lib/library/types';
 
 /**
@@ -101,7 +102,7 @@ export function syncBadgeLabel(
     case 'syncing':
       return busyLabel && busyLabel.length > 0 ? busyLabel : 'Backing up…';
     case 'error':
-      return 'Backup error';
+      return 'Not backed up';
     case 'conflict':
       return 'Cloud copy replaced';
     case 'synced': {
@@ -128,11 +129,37 @@ export function syncBadgeTitle(
   if (state === 'error') {
     const lastError = project.sync?.lastError;
     if (lastError && lastError.length > 0) {
-      return lastError;
+      return backupStoppedText(project.sync);
     }
   }
   const exact = state === 'synced' ? exactTimeTitle(project.sync?.syncedAt) : undefined;
   return exact ? 'Backed up · ' + exact : label;
+}
+
+/**
+ * What is not safe and since when, for a project whose backup is on but failing: "Not backed up since 2:20 PM: no
+ * connection." The time is the last backup that worked, so it stays true however many tries failed after it.
+ */
+export function backupStoppedText(
+  sync: Pick<LibraryProjectSyncMeta, 'syncedAt' | 'lastError'> | null | undefined,
+  now: number = Date.now(),
+  isOnline = true,
+): string {
+  const syncedAt = sync?.syncedAt;
+  const since = typeof syncedAt === 'number'
+    ? 'Not backed up since ' + (calendarDaysBetween(syncedAt, now) === 0 ? clockTimeText(syncedAt) : exactTimeText(syncedAt))
+    : 'Not backed up yet';
+  const reason = sync?.lastError?.trim() ?? '';
+  if (!isOnline || isNoConnectionSyncError(reason)) return since + ': no connection.';
+  if (reason.length === 0) return since + '.';
+  return since + '. ' + reason + (/[.!?]$/.test(reason) ? '' : '.');
+}
+
+/** Why backup is off when it was not the person here who turned it off; null when they did. */
+export function backupTurnedOffText(sync: Pick<LibraryProjectSyncMeta, 'lastError'> | null | undefined): string | null {
+  return sync?.lastError === CLOUD_BACKUP_REMOVED_ELSEWHERE
+    ? 'Backup was turned off because the cloud copy was deleted on another device. Turn it on to back up again.'
+    : null;
 }
 
 /**
