@@ -107,8 +107,9 @@ const PLAIN_WORDS: ReadonlyArray<readonly [targets: readonly string[], phrases: 
   [['Image > Curves', 'Image > Levels', 'Image > Shadows-Highlights'], ['tone', 'tone curve', 'midtones']],
   [['Image > Auto Levels', 'Image > Auto Contrast', 'Image > Auto Color'], ['one click fix', 'one click', 'quick fix', 'one tap', 'fix', 'fix everything', 'auto', 'automatic']],
   [['Filter > Sharpen', 'Filter > Unsharp Mask'], ['unblur', 'deblur', 'remove blur', 'fix blur', 'sharpness', 'refocus', 'soft photo', 'pixelated', 'low quality', 'better quality']],
-  [['Select > Background', 'Filter > Gaussian Blur', 'Filter > Tilt-Shift'], [
-    'blur background', 'background blur', 'blurry background', 'blurred background', 'background blurry', 'portrait mode', 'portrait', 'portrait blur', 'depth', 'depth of field', 'shallow depth of field', 'out of focus background']],
+  [['Filter > Background Blur', 'Filter > Tilt-Shift', 'Select > Background'], [
+    'blur background', 'background blur', 'blurry background', 'blurred background', 'background blurry', 'soft background', 'blur behind', 'portrait mode', 'portrait', 'portrait blur', 'depth', 'depth of field',
+    'shallow depth of field', 'out of focus background', 'bokeh', 'lens blur', 'aperture']],
   [['Filter > Pixelize', 'Tools > Blur / Sharpen Brush'], [
     'censor', 'pixelate', 'pixelate face', 'blur license plate', 'blur licence plate', 'blur number plate', 'hide license plate', 'license plate', 'number plate', 'blur text', 'hide text', 'redact', 'anonymize', 'black out',
     'privacy', 'private', 'unreadable', 'illegible', 'hide name', 'blur name', 'hide address', 'blur address', 'hide email', 'hide number', 'hide data', 'hide private data', 'blur out']],

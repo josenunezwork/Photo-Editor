@@ -8,6 +8,7 @@ import { Suspense, useEffect, useRef, type ComponentProps } from 'react';
 import { registerEditorEntryWarmup } from '@/lib/shell/hubOpenTransition';
 import { useAddLightDialog } from '@/lib/shell/addLightState';
 import { useAnotherSizeDialog, useSizeQuestions } from '@/lib/shell/anotherSizeState';
+import { useBackgroundBlurRequests } from '@/lib/shell/backgroundBlurState';
 import { useChooseByEyeDialog } from '@/lib/shell/chooseByEyeState';
 import { usePutBehindRequest } from '@/lib/shell/putBehindRequest';
 import { useRestoreOldPhotoDialog } from '@/lib/shell/restoreOldPhotoState';
@@ -34,6 +35,7 @@ const RestoreOldPhoto = retryableSurface(async () => ({ default: (await import('
 const SkyMood = retryableSurface(async () => ({ default: (await import('@/ui/canvas/sky-lazy/SkyMoodDialog')).SkyMoodDialog }), 'Sky', 'dialog', { rows: 4 });
 const ChooseByEye = retryableSurface(async () => ({ default: (await import('@/ui/canvas/choose-by-eye-lazy/ChooseByEyeDialog')).ChooseByEyeDialog }), 'Choose by Eye', 'dialog', { widthClass: 'w-[min(1120px,calc(100vw-24px))]', rows: 6 });
 const TouchUpPortrait = retryableSurface(async () => ({ default: (await import('@/ui/canvas/touch-up-portrait-lazy/TouchUpPortraitDialog')).TouchUpPortraitDialog }), 'Touch Up Portrait', 'dialog', { rows: 4 });
+const BackgroundBlur = retryableSurface(async () => ({ default: (await import('@/ui/canvas/background-blur-lazy/BackgroundBlur')).BackgroundBlur }), 'Background Blur', 'corner', false);
 const SizeQuestions = retryableSurface(async () => ({ default: (await import('@/ui/canvas/another-size-lazy/SizeQuestionsDialog')).SizeQuestionsDialog }), 'Update Sizes', 'dialog', { rows: 2 });
 const CloseQuestion = retryableSurface(async () => ({ default: (await importEditorChrome()).CloseDocumentDialog }), 'Close Document', 'dialog', { rows: 2 });
 
@@ -85,6 +87,7 @@ export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
   const skyMood = useSkyMoodDialog((state) => state.asked);
   const chooseByEye = useChooseByEyeDialog((state) => state.asked);
   const touchUpPortrait = useTouchUpPortraitDialog((state) => state.asked);
+  const backgroundBlur = useBackgroundBlurRequests((state) => state.requests > 0);
   const answer = useSizeQuestions((state) => state.answer), asksWhich = useOnceNeeded(answer !== null);
   useSizeWatch();
   useEffect(() => registerSmoothSkin((settings) => { void countAsWork(import('@/ui/canvas/smooth-skin-lazy/smoothSkinRun').then((module) => module.addSmoothSkin(settings),
@@ -100,6 +103,7 @@ export function NextStepsStripMount(props: ComponentProps<typeof NextSteps>) {
       {skyMood ? <Suspense fallback={null}><SkyMood /></Suspense> : null}
       {chooseByEye ? <Suspense fallback={null}><ChooseByEye /></Suspense> : null}
       {touchUpPortrait ? <Suspense fallback={null}><TouchUpPortrait /></Suspense> : null}
+      {backgroundBlur ? <Suspense fallback={null}><BackgroundBlur /></Suspense> : null}
       {asksWhich ? <Suspense fallback={null}><SizeQuestions onLoadClose={() => answer?.(null)} /></Suspense> : null}
     </>
   );

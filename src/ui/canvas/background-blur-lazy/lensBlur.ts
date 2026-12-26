@@ -19,8 +19,11 @@ const HAZE = 10, WHOLE = 245;
 const HAIR = 0.02;
 /** A hole smaller than a square of this share is a glint on a cheek or a dot on a dress, not something one sees through; a piece as small beside the thing is a crumb. */
 const HOLE = 0.012;
-/** Lamps and glints are far brighter than a photo can store. From `GLINT` on a small one counts up to `BRIGHTER` times more, so that its disc is seen. */
-const GLINT = 235, BRIGHTER = 9;
+/**
+ * Lamps and glints are far brighter than a photo can store. One whose three channels all reach `GLINT` counts up to `BRIGHTER`
+ * times more, so that its disc is seen. Sunlit fur or a red sign is no lamp: its lowest channel still tells the truth.
+ */
+const GLINT = 225, BRIGHTER = 9;
 /** Beside the background's own pixels the guessed ones under the thing count for this much. */
 const GUESSED = 0.0005;
 /** A square with less than this of the background's own is told by what lies around it. */
@@ -45,7 +48,7 @@ export interface BlurSource {
   readonly counts: Uint8Array;
   /** Halved again and again; the first has half the photo's size. */
   readonly levels: readonly Level[];
-  /** How much brighter lights count, for each pixel of `glintWidth` by its height. */
+  /** How much more a lamp counts there. */
   readonly glints: Coarse;
   /** How much of the photo stays as it is next to the thing, 0 to 1. */
   readonly stays: Coarse;
@@ -53,12 +56,11 @@ export interface BlurSource {
   readonly grain: number;
 }
 
-/** The highest value within `reach` pixels to all sides. */
+/** 1 within `reach` pixels to all sides of anything that is not 0. */
 function widest(from: Uint8Array, width: number, height: number, reach: number): Uint8Array {
   const across = new Uint8Array(from.length), out = new Uint8Array(from.length), row = new Int32Array(width);
   for (let y = 0; y < height; y += 1) {
     const at = y * width;
-    // The last pixel of each value class is enough: values are only 0 or 1 here.
     let last = -Infinity;
     for (let x = 0; x < width; x += 1) { if (from[at + x]) last = x; if (x - last <= reach) across[at + x] = 1; }
     last = Infinity;
@@ -133,7 +135,7 @@ function whatStays({ height, rgba, sharp, width }: BlurPhoto, counts: Uint8Array
     const at = y * width + x;
     // Next to the thing its own hairs would be measured.
     if (counts[at] !== 2) continue;
-    const change =Math.abs(rgba[at * 4 + 1]! - (rgba[(at - off) * 4 + 1]! + rgba[(at + off) * 4 + 1]! + rgba[(at - off * width) * 4 + 1]! + rgba[(at + off * width) * 4 + 1]!) / 4);
+    const change = Math.abs(rgba[at * 4 + 1]! - (rgba[(at - off) * 4 + 1]! + rgba[(at + off) * 4 + 1]! + rgba[(at - off * width) * 4 + 1]! + rgba[(at + off * width) * 4 + 1]!) / 4);
     detail[(Math.floor(y / step) * w + Math.floor(x / step)) * bins + Math.min(bins - 1, Math.round(change * 4))]! += 1;
   }
   const busy = Float32Array.from({ length: w * h }, (_, cell) => {
@@ -185,7 +187,7 @@ function findGlints({ height, rgba, width }: BlurPhoto, counts: Uint8Array): Coa
       const at = v * width + u;
       if (!counts[at]) continue;
       count += 1;
-      if (Math.max(rgba[at * 4]!, rgba[at * 4 + 1]!, rgba[at * 4 + 2]!) >= GLINT) sum += 1;
+      if (Math.min(rgba[at * 4]!, rgba[at * 4 + 1]!, rgba[at * 4 + 2]!) >= GLINT) sum += 1;
     }
     bright[y * w + x] = count ? sum / count : 0;
   }
@@ -198,7 +200,7 @@ function photoRow({ counts, glints, photo: { height, rgba, width } }: Pick<BlurS
   for (let x = 0; x < width; x += 1) {
     const at = y * width + x;
     if (!counts[at]) { out[x] = out[width + x] = out[width * 2 + x] = out[width * 3 + x] = 0; continue; }
-    const r = rgba[at * 4]!, g = rgba[at * 4 + 1]!, b = rgba[at * 4 + 2]!, most = Math.max(r, g, b);
+    const r = rgba[at * 4]!, g = rgba[at * 4 + 1]!, b = rgba[at * 4 + 2]!, least = Math.min(r, g, b);
     // A bright hair is no lamp.
     if (counts[at] === 1) {
       out[x] = LINEAR[r]! * STRAY_COUNTS;
@@ -207,7 +209,7 @@ function photoRow({ counts, glints, photo: { height, rgba, width } }: Pick<BlurS
       out[width * 3 + x] = STRAY_COUNTS;
       continue;
     }
-    const more = most < GLINT ? 1 : 1 + glints.data[glintRow + Math.min(glints.width - 1, Math.floor(x / width * glints.width))]! * (most - GLINT) / (255 - GLINT);
+    const more = least < GLINT ? 1 : 1 + glints.data[glintRow + Math.min(glints.width - 1, Math.floor(x / width * glints.width))]! * (least - GLINT) / (255 - GLINT);
     out[x] = LINEAR[r]! * more;
     out[width + x] = LINEAR[g]! * more;
     out[width * 2 + x] = LINEAR[b]! * more;

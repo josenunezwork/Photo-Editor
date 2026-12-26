@@ -71,7 +71,11 @@ Sharpen last, at 100% zoom, after you have made the photo its final size. Halos 
 | Everything soft | **Gaussian Blur** |
 | Movement | **Motion Blur** for a direction, **Radial Blur** for turning or rushing towards you |
 | A street like a toy town | **Tilt-Shift** |
-| A soft background behind a person | Select the **Background**, then **Gaussian Blur** |
+| A soft background behind a person or a thing | **Filter ▸ Background Blur…** |
+
+**Background Blur** finds what stays sharp by itself, or takes what is selected. The line on the photo is where it touches the
+ground: drag it if it lies wrong, or set **Ground Line** to 0 when there is no ground. The blur is a layer of its own; erase on it
+and the photo is sharp there again.
 
 ### Give it a look
 

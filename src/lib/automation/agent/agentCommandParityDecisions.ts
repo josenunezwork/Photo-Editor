@@ -447,6 +447,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.file.try-sample-editable-type': { tier: 'manual-only', rationale: 'Replaces the working document with sample content; a person chooses that.' },
   'editor.file.try-sample-handoff': { tier: 'manual-only', rationale: 'Replaces the working document with sample content; a person chooses that.' },
   'editor.file.try-sample-live-stack': { tier: 'manual-only', rationale: 'Replaces the working document with sample content; a person chooses that.' },
+  'editor.filter.background-blur': { tier: 'reviewed-local', rationale: 'Interactive window; a person checks what stays sharp and drags the line where it touches the ground.' },
   'editor.filter.box-blur': { tier: 'agent-run', rationale: 'Scalar effect op box-blur, reachable through manage_effect.' },
   'editor.filter.chromatic-aberration': { tier: 'agent-run', rationale: 'Scalar effect op chromatic-aberration, reachable through manage_effect.' },
   'editor.filter.clouds': { tier: 'reviewed-local', rationale: 'Seed-injected procedural op held out of the agent effect vocabulary.' },
