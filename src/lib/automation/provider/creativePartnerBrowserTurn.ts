@@ -149,7 +149,8 @@ export async function runCreativePartnerHandTurnV1({ provider, request, tool, le
     const apiKey = fetcher ? 'stand-in' : await getProviderKey(provider);
     if (!apiKey) return { refused: 'provider-unavailable' };
     if (signal.aborted) return { refused: 'cancelled' };
-    handle = createAgentBrowserProviderResponderV1({ apiKey, provider, signal, fetcher: send });
+    // Places are read off the picture best without long thinking, and in a few seconds.
+    handle = createAgentBrowserProviderResponderV1({ apiKey, provider, signal, fetcher: send, thinkingLevel: 'low' });
     const reply = parseOpenAiAutomationResponse(await handle.respond(request)), call = reply.functionCalls[0];
     return !reply.errors.length && reply.functionCalls.length === 1 && call?.name === tool ? { answer: call.arguments } : { refused: 'invalid-response' };
   } catch { return { refused }; } finally { handle?.dispose(); }
