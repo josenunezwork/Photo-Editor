@@ -10,6 +10,7 @@ import { CropSessionOptions } from '@/ui/layout/CropSessionOptions';
 import { TooltipProvider } from '@/ui/primitives';
 
 import type { CanvasInteraction } from './interactionTypes';
+import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { CropActionStripSeat } from '@/ui/canvas/overlay/CropActionStripSeat';
 import { useCropPreviewEntry } from './useCropPreviewEntry';
 import { useCropPutAway } from './useCropPutAway';
@@ -153,7 +154,7 @@ it('exits Crop to Move when Cancel is pressed on an at-rest crop frame, but keep
   };
 
   // At rest: Cancel exits Crop back to Move.
-  const { rerender } = render(<TooltipProvider><CropActionStripSeat {...props} /></TooltipProvider>);
+  const { rerender } = render(<CanvasActionsProvider><TooltipProvider><CropActionStripSeat {...props} /></TooltipProvider></CanvasActionsProvider>);
   fireEvent.click(await screen.findByRole('button', { name: /cancel/i }));
   expect(interactionRef.current).toBeNull();
   expect(useEditorStore.getState().activeTool).toBe('move');
@@ -161,7 +162,7 @@ it('exits Crop to Move when Cancel is pressed on an at-rest crop frame, but keep
   // Modified frame: Cancel clears the interaction while staying in Crop.
   useEditorStore.setState({ activeTool: 'crop' });
   interactionRef.current = crop;
-  rerender(<TooltipProvider><CropActionStripSeat {...props} cropPreview={crop} /></TooltipProvider>);
+  rerender(<CanvasActionsProvider><TooltipProvider><CropActionStripSeat {...props} cropPreview={crop} /></TooltipProvider></CanvasActionsProvider>);
   fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
   expect(interactionRef.current).toBeNull();
   expect(useEditorStore.getState().activeTool).toBe('crop');
