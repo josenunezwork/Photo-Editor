@@ -390,7 +390,7 @@ describe('backup files this build did not write', () => {
       (manifest: LooseManifest) => { manifest.documents[0].thumbnail = '/etc/thumb'; },
       (manifest: LooseManifest) => { manifest.documents[0].addedAt = 1e300; },
       (manifest: LooseManifest) => { manifest.version = 2; },
-    ]) await expect(repacked(archive, edit).then(file => openProjectArchive(file))).rejects.toThrow(/gimpshoproj/u);
+    ]) await expect(repacked(archive, edit).then(file => openProjectArchive(file))).rejects.toThrow(/project archive/u);
     expect(await loadProjectsStrict()).toHaveLength(1);
   });
 });

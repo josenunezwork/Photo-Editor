@@ -227,7 +227,9 @@ export function LocalSegmentationSelectionDialog({
       setMessage('The photo changed before the selection could be applied. Find it again first.');
       return;
     }
-    const coverage = Float32Array.from(alpha, (value) => value / 255);
+    // Not `Float32Array.from`: one call for each pixel of a large photo stops the window for a quarter of a second.
+    const coverage = new Float32Array(alpha.length);
+    for (let index = 0; index < alpha.length; index += 1) coverage[index] = alpha[index]! / 255;
     if (onAccept(coverage, `Select ${labelFor(candidate.selectionDescriptor.candidate as SelectionKind)}`, next)) onOpenChange(false);
   };
 

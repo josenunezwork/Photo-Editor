@@ -3,6 +3,12 @@ import { noteDeletedHandle } from './keptGlState';
 import { assertValidTextureDimensions, Texture, type TextureOptions } from './texture';
 import { incompleteTargetError } from './textureRefusedError';
 
+/**
+ * Storage the graphics card has said it can draw on, by the texture's `allocationGeneration`. A target here is one texture
+ * and nothing else, so the answer hangs on that storage alone and stays true for as long as the texture keeps it.
+ */
+const drawableStorage = new WeakMap<Texture, number>();
+
 export class Framebuffer {
   private readonly gl: WebGL2RenderingContext;
   private readonly handle: WebGLFramebuffer;
@@ -94,6 +100,11 @@ export class Framebuffer {
       0,
     );
 
+    // The question holds the page until the card has taken in everything sent to it, so it is put once for each storage.
+    // After a lost context it is put again: the refusal is what stops a change that could not be drawn.
+    const storage = this.texture.allocationGeneration;
+    if (drawableStorage.has(this.texture) && drawableStorage.get(this.texture) === storage && !this.gl.isContextLost()) return;
+
     const status = this.gl.checkFramebufferStatus(this.gl.FRAMEBUFFER);
 
     if (status !== this.gl.FRAMEBUFFER_COMPLETE) {
@@ -102,5 +113,6 @@ export class Framebuffer {
       discardStaleGlErrors(this.gl);
       throw incompleteTargetError(this.gl, `Framebuffer incomplete: 0x${status.toString(16)}`);
     }
+    drawableStorage.set(this.texture, storage);
   }
 }

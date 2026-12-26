@@ -1,4 +1,4 @@
-import { APP_NAME, APP_SHORT_NAME, APP_TAGLINE } from '@/lib/brand';
+import { APP_NAME, APP_PHONE_NAME, APP_SHORT_NAME, APP_SLUG, APP_TAGLINE } from '@/lib/brand';
 import { brandDrawing } from '@/lib/brandDrawing';
 import { BRAND_LARGE } from '@/lib/brandDrawingDetailed';
 
@@ -9,11 +9,12 @@ const place = (file: string, find: RegExp, say: string): Place => ({ file, find,
 
 export const BRAND_PLACES: readonly Place[] = [
   place('index.html', /(?<=<title>)([^<]*)(?= — browser photo editor<\/title>)/u, APP_NAME),
-  place('index.html', /(?<=name="apple-mobile-web-app-title" content=")([^"]*)(?=")/u, APP_NAME),
+  place('index.html', /(?<=href="data:image\/svg\+xml,[^"]* aria-label=')([^']*)(?=')/u, APP_NAME),
+  place('index.html', /(?<=name="apple-mobile-web-app-title" content=")([^"]*)(?=")/u, APP_PHONE_NAME),
   place('index.html', /(?<=property="og:title" content=")([^"]*)(?= — browser photo editor")/u, APP_NAME),
   place('index.html', /(?<=name="twitter:title" content=")([^"]*)(?= — browser photo editor")/u, APP_NAME),
   place('public/manifest.webmanifest', /(?<=^ {2}"name": ")([^"]*)(?= — Photo Editor")/mu, APP_NAME),
-  place('public/manifest.webmanifest', /(?<=^ {2}"short_name": ")([^"]*)(?=")/mu, APP_NAME),
+  place('public/manifest.webmanifest', /(?<=^ {2}"short_name": ")([^"]*)(?=")/mu, APP_PHONE_NAME),
   place('public/icon.svg', /(?<=^<svg[^>]*aria-label=")([^"]*)(?=")/u, APP_NAME),
   place('public/og-image.svg', /(?<=^<svg[^>]*aria-label=")([^"]*)(?= social preview")/u, APP_NAME),
   place('public/og-image.svg', /(?<=<g id="card-logo"[^>]*>)(.*)(?=<\/g><!-- logo -->)/u, brandDrawing(BRAND_LARGE)),
@@ -27,6 +28,13 @@ export const BRAND_PLACES: readonly Place[] = [
   place('desktop/electron-builder.yml', /(?<=NSPhotoLibraryUsageDescription: )(.*)(?= opens only the photos you pick)/u, APP_SHORT_NAME),
   place('desktop/electron-builder.yml', /(?<=name: )(.*)(?= project file$)/mu, APP_SHORT_NAME),
   place('desktop/electron-builder.yml', /(?<=name: )(.*)(?= project archive$)/mu, APP_SHORT_NAME),
+  place('src/lib/platform/host/desktopBridgeContract.ts', /(?<=^const OWN_NAMES = \[)([^\]]*)(?=\];$)/mu, [...new Set([APP_NAME, APP_SHORT_NAME])].map(name => `'${name}'`).join(', ')),
+  place('CHANGELOG.md', /(?<=^All notable, user-visible changes to )(.*)(?= are recorded here\.$)/mu, APP_NAME),
+  // Inside code marks, which `docs.ts` leaves alone.
+  place('desktop/README.md', /(?<=`\.tmp\/desktop-out\/mac-arm64\/)([^`]*)(?=\.app`)/u, APP_SHORT_NAME),
+  place('docs/HOSTED_DEPLOYMENT.md', /(?<=^\| Stripe product \| `)([^`]*)(?= Pro` \|)/mu, APP_NAME),
+  // Not package-lock.json: its checksum says which packages are installed (tests/runner/dependency-qualification.json).
+  place('package.json', /(?<=^ {2}"name": ")([^"]*)(?=")/mu, APP_SLUG),
 ];
 
 /** The names go into HTML, JSON, YAML, a file name and a menu as they are. */
@@ -36,8 +44,7 @@ export function assertPlainName(name: string): void {
 
 /** Every file with the names in it, and the places that said something else. A place that is gone throws: its line moved, so its rule must too. */
 export function brandedFiles(read: (file: string) => string): { readonly files: ReadonlyMap<string, string>; readonly stale: readonly string[] } {
-  assertPlainName(APP_NAME);
-  assertPlainName(APP_SHORT_NAME);
+  for (const name of [APP_NAME, APP_SHORT_NAME, APP_PHONE_NAME]) assertPlainName(name);
   const files = new Map<string, string>();
   const stale: string[] = [];
   for (const { file, find, say } of BRAND_PLACES) {

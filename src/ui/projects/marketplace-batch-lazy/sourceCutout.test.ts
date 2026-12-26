@@ -4,7 +4,10 @@ import { applySubjectAlpha, cutoutMarketplaceInput, needsSourceCutout, retainMar
 import { COPY } from './marketplaceBatchCopy';
 import type { LoadedInput, MarketplaceInputItem, MarketplaceInputRoute } from './marketplaceRun';
 import { sha256Bytes } from '@/lib/automation/core/digest';
+import { embedPngExportMetadata, fileMetadata } from '@/lib/export/metadata';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
+import { chooseAiMark } from '@/lib/layer/aiMark';
 
 const runtime = vi.hoisted(() => ({ initialize: vi.fn(), segmentSelection: vi.fn(), dispose: vi.fn(), alpha: new Uint8Array([255, 0]) as Uint8Array | null }));
 vi.mock('@/ui/canvas/segmentation-lazy/localSegmentationRuntime', () => ({ LocalSegmentationRuntime: class {
@@ -178,4 +181,20 @@ it('keeps a low-confidence model matte for checking even when its method is not 
   const source = item();
   await expect(cutoutMarketplaceInput(source, new AbortController().signal, vi.fn())).rejects.toThrow(COPY.cutoutNeedsCheck);
   expect(await source.load(new AbortController().signal)).toEqual(pixels());
+});
+
+it('preserves the source file AI mark across keepMarketplaceBackground and cutoutMarketplaceInput', async () => {
+  const markedBytes = embedPngExportMetadata(encodeRgba8Png({ width: 2, height: 1, data: pixels().rgba }), fileMetadata(undefined, 'part'));
+  const source: MarketplaceInputItem = { ...item({ kind: 'bytes', bytes: markedBytes }), aiMark: () => undefined };
+  const kept = await keepMarketplaceBackground(source, new AbortController().signal);
+  const cut = await cutoutMarketplaceInput(source, new AbortController().signal, vi.fn());
+  expect(await kept.aiMark?.()).toBe('part');
+  expect(await cut.item.aiMark?.()).toBe('part');
+  chooseAiMark(false);
+  try {
+    expect(await kept.aiMark?.()).toBeUndefined();
+    expect(await cut.item.aiMark?.()).toBeUndefined();
+  } finally {
+    chooseAiMark(true);
+  }
 });
