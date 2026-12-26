@@ -1,6 +1,7 @@
 import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
+import { liftStainsInPlace, measureStain } from './measureStain';
 import type { RestoreImage, Stain } from './restoreTypes';
 
 /**
@@ -8,14 +9,11 @@ import type { RestoreImage, Stain } from './restoreTypes';
  * over anything: a stain obeys Beer-Lambert optical absorption (absorbs blue strongly, green moderately, red slightly,
  * and darkens proportionally to its amber shift while keeping the photo's texture underneath intact).
  *
- * After component discovery at 320 px, each confirmed stain estimates its clean background locally by harmonic
- * (Laplace) interpolation from its outer surround ring and refines optical density at ~800 px with only light
- * 3×3 smoothing — preserving sharp narrow coffee-ring rims and full outer rim skirts without cross-contaminating
- * adjacent scene zones (e.g. blue sky vs brown mountain).
+ * After component discovery and confirmation at 320 px, each confirmed stain is measured by `measureStain` in polar
+ * coordinates round its middle before turning density and absorption into channel-mixer gains and coverage via `liftOf`.
  */
 
 const STAIN_DETECT_EDGE = 320;
-const STAIN_REFINE_EDGE = 800;
 const LOG_LUT = Float32Array.from({ length: 256 }, (_, i) => Math.log(Math.max(10, i)));
 
 function boxBlur(src: Float32Array, w: number, h: number, radius: number): Float32Array {
@@ -41,28 +39,6 @@ function boxBlur(src: Float32Array, w: number, h: number, radius: number): Float
       out[y * w + x] = sum / count;
       if (y + r + 1 < h) { sum += tmp[(y + r + 1) * w + x]!; count += 1; }
       if (y - r >= 0) { sum -= tmp[(y - r) * w + x]!; count -= 1; }
-    }
-  }
-  return out;
-}
-
-/** Light 3×3 [1, 4, 1] separable Gaussian smoothing (preserves sharp narrow coffee-ring rim peaks!). */
-function smooth3x3(src: Float32Array, w: number, h: number): Float32Array {
-  const tmp = new Float32Array(w * h);
-  const out = new Float32Array(w * h);
-  for (let y = 0; y < h; y += 1) {
-    const row = y * w;
-    for (let x = 0; x < w; x += 1) {
-      const l = x > 0 ? src[row + x - 1]! : src[row + x]!;
-      const r = x + 1 < w ? src[row + x + 1]! : src[row + x]!;
-      tmp[row + x] = (l + 4 * src[row + x]! + r) / 6;
-    }
-  }
-  for (let y = 0; y < h; y += 1) {
-    const y0 = y > 0 ? y - 1 : y;
-    const y1 = y + 1 < h ? y + 1 : y;
-    for (let x = 0; x < w; x += 1) {
-      out[y * w + x] = (tmp[y0 * w + x]! + 4 * tmp[y * w + x]! + tmp[y1 * w + x]!) / 6;
     }
   }
   return out;
@@ -172,12 +148,6 @@ function collectStainCandidates(
   return cand;
 }
 
-function medianOf(values: number[]): number {
-  if (values.length === 0) return 0;
-  const copy = values.slice().sort((a, b) => a - b);
-  return copy[copy.length >> 1]!;
-}
-
 /** An adjustment's area blends light, and light is about this power of a pixel's value. */
 const LIGHT = 2.2;
 
@@ -205,30 +175,22 @@ export function findStains(photo: RestoreImage): Stain[] {
   const logY = new Float32Array(total);
   const rg = new Float32Array(total);
   const gb = new Float32Array(total);
-  for (let i = 0; i < total; i += 1) {
-    const lr = LOG_LUT[data[i * 4]!]!;
-    const lg = LOG_LUT[data[i * 4 + 1]!]!;
-    const lb = LOG_LUT[data[i * 4 + 2]!]!;
-    logR[i] = lr;
-    logG[i] = lg;
-    logB[i] = lb;
-    logY[i] = (lr + lg + lb) / 3;
-    rg[i] = lr - lg;
-    gb[i] = lg - lb;
-  }
-
-  // Prepare higher-resolution refinement image lazily only if a stain is actually confirmed.
-  let refineImg: RestoreImage | null = null;
-  const getRefineImage = (): RestoreImage => {
-    if (!refineImg) refineImg = downsamplePixelBuffer(source, STAIN_REFINE_EDGE);
-    return refineImg;
+  const fillLogs = () => {
+    for (let i = 0; i < total; i += 1) {
+      const lr = LOG_LUT[data[i * 4]!]!;
+      const lg = LOG_LUT[data[i * 4 + 1]!]!;
+      const lb = LOG_LUT[data[i * 4 + 2]!]!;
+      logR[i] = lr;
+      logG[i] = lg;
+      logB[i] = lb;
+      logY[i] = (lr + lg + lb) / 3;
+      rg[i] = lr - lg;
+      gb[i] = lg - lb;
+    }
   };
+  fillLogs();
 
-  // Dual-scale candidates: ring rims (radius ~10% of min dim) + wide blotches (radius ~26% of min dim).
   const minDim = Math.min(w, h);
-  const candRing = collectStainCandidates(w, h, data, logY, rg, gb, Math.max(12, Math.round(minDim * 0.10)), 0.085);
-  const candWide = collectStainCandidates(w, h, data, logY, rg, gb, Math.max(24, Math.round(minDim * 0.26)), 0.075);
-
   const stains: Stain[] = [], centers: { cx: number; cy: number; rx: number; ry: number }[] = [];
   const minPixels = Math.max(90, Math.round(total * 0.003));
   const maxPixels = Math.round(total * 0.24);
@@ -499,122 +461,63 @@ export function findStains(photo: RestoreImage): Stain[] {
         if (-meanDY / meanDGB > 1.32) continue;
       }
 
-      // Refine density & Beer-Lambert absorption at ~800 px resolution using the smooth harmonic local background!
-      const ref = getRefineImage();
-      const rsx = ref.width / w;
-      const rsy = ref.height / h;
-      const rx0 = Math.max(0, Math.floor(x0 * rsx));
-      const ry0 = Math.max(0, Math.floor(y0 * rsy));
-      const rx1 = Math.min(ref.width, Math.ceil(x1 * rsx));
-      const ry1 = Math.min(ref.height, Math.ceil(y1 * rsy));
-      const rpw = rx1 - rx0;
-      const rph = ry1 - ry0;
-      if (rpw < 12 || rph < 12) continue;
-
-      const rawRefDens = new Float32Array(rpw * rph);
-      const dRMap = new Float32Array(rpw * rph);
-      const dGMap = new Float32Array(rpw * rph);
-      const dBMap = new Float32Array(rpw * rph);
-
-      const samplePatch = (arr: Float32Array, fx: number, fy: number): number => {
-        const ix0 = Math.max(0, Math.min(pw - 1, Math.floor(fx)));
-        const iy0 = Math.max(0, Math.min(ph - 1, Math.floor(fy)));
-        const ix1 = Math.min(pw - 1, ix0 + 1);
-        const iy1 = Math.min(ph - 1, iy0 + 1);
-        const wx = Math.max(0, Math.min(1, fx - ix0));
-        const wy = Math.max(0, Math.min(1, fy - iy0));
-        const v00 = arr[iy0 * pw + ix0]!;
-        const v10 = arr[iy0 * pw + ix1]!;
-        const v01 = arr[iy1 * pw + ix0]!;
-        const v11 = arr[iy1 * pw + ix1]!;
-        return (v00 * (1 - wx) + v10 * wx) * (1 - wy) + (v01 * (1 - wx) + v11 * wx) * wy;
-      };
-
-      // Extend soft spatial envelope 4 px outside `filled` (at 320 px -> ~10 px at 800 px), tapering smoothly to 0
-      // at `outerMinDist + 1` so the outer dark-orange border of a coffee ring rim is 100% included with zero halo!
-      const envFull = 3.2;
-      const envZero = outerMinDist + 1.2;
-
-      for (let y = 0; y < rph; y += 1) {
-        const fy = (ry0 + y + 0.5) / rsy - y0 - 0.5;
-        const iy = Math.max(0, Math.min(ph - 1, Math.round(fy)));
-        for (let x = 0; x < rpw; x += 1) {
-          const fx = (rx0 + x + 0.5) / rsx - x0 - 0.5;
-          const ix = Math.max(0, Math.min(pw - 1, Math.round(fx)));
-          const dist = distOut[iy * pw + ix]!;
-          if (dist >= envZero) continue;
-
-          const ri = y * rpw + x;
-          const gi = ((ry0 + y) * ref.width + (rx0 + x)) * 4;
-          if (ref.data[gi + 3]! < 250) continue;
-
-          const pLR = LOG_LUT[ref.data[gi]!]!;
-          const pLG = LOG_LUT[ref.data[gi + 1]!]!;
-          const pLB = LOG_LUT[ref.data[gi + 2]!]!;
-          const bLR = samplePatch(bgR, fx, fy);
-          const bLG = samplePatch(bgG, fx, fy);
-          const bLB = samplePatch(bgB, fx, fy);
-
-          const dR = pLR - bLR;
-          const dG = pLG - bLG;
-          const dB = pLB - bLB;
-          const dRG = dR - dG;
-          const dGB = dG - dB;
-          const dY = (dR + dG + dB) / 3;
-          // Ignore bright clouds/snow or non-amber pixels inside the box.
-          if (dY > 0.04 || dGB <= 0.015) continue;
-          const amberProj = dGB * 0.89 + dRG * 0.45;
-          const ortho = Math.abs(dRG * 0.89 - dGB * 0.45);
-          const rawFilm = Math.max(0, amberProj - ortho * 0.65);
-          const env = dist <= envFull ? 1 : Math.max(0, 1 - (dist - envFull) / (envZero - envFull));
-          rawRefDens[ri] = rawFilm * env;
-          dRMap[ri] = dR;
-          dGMap[ri] = dG;
-          dBMap[ri] = dB;
-        }
+      // Measure exact outer edge, per-color radial profile, absorption, and density in polar coordinates.
+      const sx = photo.width / w, sy = photo.height / h;
+      const cxPhoto = (x0 + cxLocal + 0.5) * sx, cyPhoto = (y0 + cyLocal + 0.5) * sy;
+      const radius = Math.max(bw * sx, bh * sy) * 0.5;
+      const priorR = Float32Array.from({ length: SECTORS }, (_, s) => {
+        const r = sectorMaxR[(s + (SECTORS >> 1)) % SECTORS]!, ang = ((s + 0.5) * Math.PI * 2) / SECTORS;
+        const ex = x0 + cxLocal + r * Math.cos(ang), ey = y0 + cyLocal + r * Math.sin(ang);
+        return r > 0 && ex > 3 && ex < w - 4 && ey > 3 && ey < h - 4 ? r * sx : 0;
+      });
+      for (let s = 0; s < SECTORS; s += 1) if (!priorR[s]) {
+        let dL = 1, dR = 1;
+        while (dL < SECTORS && !priorR[(s - dL + SECTORS) % SECTORS]) dL += 1;
+        while (dR < SECTORS && !priorR[(s + dR) % SECTORS]) dR += 1;
+        priorR[s] = dL < SECTORS && dR < SECTORS ? (priorR[(s - dL + SECTORS) % SECTORS]! * dR + priorR[(s + dR) % SECTORS]! * dL) / (dL + dR) : radius;
       }
+      const measured = measureStain(photo, { cx: cxPhoto, cy: cyPhoto, radius, isRing, sectorR: priorR }, stains);
+      if (!measured) continue;
 
-      // Very light 3×3 [1, 4, 1] smoothing at 800 px removes grain without blunting the sharp ring-rim peak!
-      const smoothDens = smooth3x3(rawRefDens, rpw, rph);
-      const nonZero: number[] = [];
-      for (let i = 0; i < smoothDens.length; i += 1) {
-        if (smoothDens[i]! > 0.02) nonZero.push(smoothDens[i]!);
-      }
-      if (nonZero.length < 40) continue;
-      nonZero.sort((a, b) => a - b);
-      // Normalize against the 99th percentile so single noise spikes don't under-scale the real rim peak.
-      const peak = nonZero[Math.min(nonZero.length - 1, Math.floor(nonZero.length * 0.99))]!;
-      if (peak < 0.09) continue;
-
-      const rRatios: number[] = [];
-      const gRatios: number[] = [];
-      const bRatios: number[] = [];
-      for (let i = 0; i < smoothDens.length; i += 1) {
-        const v = smoothDens[i]! / peak;
-        const norm = v < 0.04 ? 0 : Math.min(1.12, (v - 0.04) / 0.96);
-        smoothDens[i] = norm;
-        if (norm >= 0.45 && dBMap[i]! < -0.05) {
-          rRatios.push(-dRMap[i]! / norm);
-          gRatios.push(-dGMap[i]! / norm);
-          bRatios.push(-dBMap[i]! / norm);
-        }
-      }
-      if (bRatios.length < 20) continue;
-
-      const kR = Math.max(0, Math.min(0.75, medianOf(rRatios)));
-      const kG = Math.max(0, Math.min(1.05, medianOf(gRatios)));
-      const kB = Math.max(0.08, Math.min(1.75, medianOf(bRatios)));
-      // True tea/coffee/amber film absorbs blue significantly stronger than green; rejects neutral/warm drop shadows!
-      if (kB <= kG * (isRing ? 1.35 : 1.65)) continue;
-      if (!isRing && kB < 0.42) continue;
-
-      centers.push({ cx: cxN, cy: cyN, rx: (bw * 0.56) / w, ry: (bh * 0.56) / h });
-      const across = photo.width / ref.width, down = photo.height / ref.height;
-      stains.push({ x: rx0 * across, y: ry0 * down, width: rpw * across, height: rph * down, columns: rpw, rows: rph, ...liftOf(smoothDens, [kR, kG, kB]) });
+      centers.push({
+        cx: (measured.x + measured.width * 0.5) / photo.width,
+        cy: (measured.y + measured.height * 0.5) / photo.height,
+        rx: (measured.width * 0.52) / photo.width,
+        ry: (measured.height * 0.52) / photo.height,
+      });
+      const lifts = measured.layers.map((layer) => liftOf(layer, measured.absorption));
+      const [first, ...rest] = lifts;
+      if (!first) continue;
+      stains.push({
+        x: measured.x,
+        y: measured.y,
+        width: measured.width,
+        height: measured.height,
+        columns: measured.columns,
+        rows: measured.rows,
+        ...first,
+        ...(rest.length ? { extra: rest } : {}),
+      });
     }
   };
 
-  evaluateMap(candRing, true);
-  evaluateMap(candWide, false);
+  const peelFound = (fromIndex: number) => {
+    if (stains.length <= fromIndex) return;
+    const sx = w / photo.width, sy = h / photo.height;
+    liftStainsInPlace(
+      img,
+      stains.slice(fromIndex).map((s) => ({ ...s, x: s.x * sx, y: s.y * sy, width: s.width * sx, height: s.height * sy })),
+    );
+    fillLogs();
+  };
+
+  let peeled = 0;
+  for (const [minRad, frac, minDGB, ring] of [[12, 0.10, 0.085, true], [24, 0.26, 0.075, false]] as const) {
+    for (let pass = 0; pass < 2 && stains.length < 8; pass += 1) {
+      if (pass > 0 && stains.length === peeled) break;
+      if (stains.length > peeled) { peelFound(peeled); peeled = stains.length; }
+      evaluateMap(collectStainCandidates(w, h, data, logY, rg, gb, Math.max(minRad, Math.round(minDim * frac)), minDGB), ring);
+    }
+  }
   return stains.slice(0, 8);
 }

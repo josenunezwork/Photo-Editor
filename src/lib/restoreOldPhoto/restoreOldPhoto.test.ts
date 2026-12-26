@@ -2,6 +2,8 @@ import { expect, it } from 'vitest';
 
 import { applyHomography, homographyFromUnitSquare } from '@/lib/homography';
 
+import { findStains } from './findStains';
+import { liftStainsInPlace } from './measureStain';
 import { readOldPhoto } from './readOldPhoto';
 import { restoreLayers } from './restoreLayers';
 import { isRepaired, usualSettings, type OldPhoto, type RestoreImage } from './restoreTypes';
