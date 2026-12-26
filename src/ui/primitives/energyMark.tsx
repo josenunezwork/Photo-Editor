@@ -15,8 +15,8 @@ const moon = (loop?: true) => PIECES.map((d, at) => <path key={at} d={d} data-mo
 /**
  * The waiting sign beside a line of words: the logo's small moon. While work runs its arches light up one after another
  * and then the door does, in CSS and by opacity alone, so it goes on while the page computes. With a measured share they
- * fill in that order. Paused or drained it is still and grey; under reduced motion it is still, and the colour tells
- * the state. `ask` as on `EnergyEdge`.
+ * fill in that order. Paused or drained it is still, its arches grey and only the door bright; under reduced motion it
+ * is still, and the arches' colour tells the state. `ask` as on `EnergyEdge`.
  */
 export function EnergyMark({ view, ask = true }: Readonly<{ view: EnergyView; ask?: boolean }>) {
   const lit = energyIsLit(view);

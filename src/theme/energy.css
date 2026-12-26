@@ -289,9 +289,8 @@
   display: none;
 }
 
-/* The waiting sign beside a line of words (`EnergyMark`): the logo's small moon, nine arches and the door. Lit pieces
-   are at `--moon-rest` or at full; `--moon-at` is a piece's place in the row, 0 to 9. The box keeps 14 px, so the words
-   beside it stay where they are. */
+/* The waiting sign beside a line of words (`EnergyMark`): the logo's small moon, nine arches and the door. At rest only
+   the door is bright, as on the start screen. The box keeps 14 px, so the words beside it stay where they are. */
 .energy-mark {
   display: inline-block;
   width: 14px;
@@ -312,29 +311,29 @@
 }
 
 .energy-mark g path {
-  --moon-rest: 0.3;
   fill: var(--text-primary);
 }
 
-.energy-mark g path:last-child {
-  --moon-rest: 0.5;
+/* A filled button's words have a color of their own. */
+button .energy-mark g path {
+  fill: currentColor;
+}
+
+.energy-mark path:last-of-type {
+  --mo-dim: 0.5;
   fill: var(--door);
 }
 
-@keyframes moon-light {
-  0%, 23%, 77%, to { opacity: var(--moon-rest); }
-  50% { opacity: 1; }
-}
-
-/* One round is half the tempo. The pieces overlap, and the delay is negative so that every one is on its way at once. */
+/* At work each piece goes from dim to full and back; `--moon-at` is its place in the row, 0 to 9. There and back is half
+   the tempo. The pieces overlap, and the delay is negative so that every one is on its way at once. */
 .energy-mark [data-mo-loop] {
-  --moon-round: calc(var(--mo-tempo) / 2);
-  animation: moon-light var(--moon-round) ease-in-out calc((var(--moon-at) * 0.0925 - 1.44) * var(--moon-round)) infinite;
+  --moon-way: calc(var(--mo-tempo) / 4);
+  animation: mo-light var(--moon-way) cubic-bezier(1, 0, 0.6, 1) calc((var(--moon-at) * 0.185 - 2.88) * var(--moon-way)) infinite alternate;
 }
 
 /* A measured share: each piece fills in its tenth, the door in the last. */
 .energy-mark[data-energy-progress='known'] g path {
-  opacity: calc(var(--moon-rest) + (1 - var(--moon-rest)) * clamp(0, var(--energy-arc) * 10 - var(--moon-at), 1));
+  opacity: calc(var(--mo-dim, 0.3) + (1 - var(--mo-dim, 0.3)) * clamp(0, var(--energy-arc) * 10 - var(--moon-at), 1));
   transition: opacity var(--motion-base) var(--ease-ai-settle);
 }
 
