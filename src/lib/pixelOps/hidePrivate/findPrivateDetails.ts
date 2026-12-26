@@ -11,6 +11,7 @@
  * 3. Off-main-thread compaction of document-sized `askObjectSelector` masks so 24 MP clicks never scan on the UI thread.
  */
 
+import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
 import type { HidePrivateContours, HidePrivateMask, HidePrivateRect } from './hidePrivateTypes';
@@ -501,9 +502,15 @@ function groupGlyphsIntoLines(
       if (k >= 6 && wCv < 0.08 && meanFill > 0.72) continue;
       if (k <= 5 && wCv < 0.14 && hCv < 0.14 && meanFill > 0.62) continue;
 
-      // Measure background strip quietness just above and below the glyphs (kills asphalt, carpet, and foliage noise).
-      const stripYTop = Math.max(0, Math.floor(minY - Math.max(2, meanH * 0.25)));
-      const stripYBot = Math.min(height - 1, Math.ceil(maxY + Math.max(2, meanH * 0.25)));
+      // How quiet the ground is just above and below the letters, along the line as it lies (kills asphalt, carpet, and foliage).
+      let above = 0;
+      let below = 0;
+      for (const g of seedLine) {
+        const middle = yMean + slope * (g.cx - xMean);
+        above = Math.max(above, middle - g.y);
+        below = Math.max(below, g.y + g.h - middle);
+      }
+      const clear = Math.max(2, meanH * 0.25);
       const sx0 = Math.max(0, Math.floor(minX));
       const sx1 = Math.min(width - 1, Math.ceil(maxX));
       let borderSum = 0;
@@ -511,7 +518,8 @@ function groupGlyphsIntoLines(
       let borderN = 0;
       let satSum = 0;
       for (let sx = sx0; sx <= sx1; sx += 2) {
-        for (const sy of [stripYTop, stripYBot]) {
+        const middle = yMean + slope * (sx - xMean);
+        for (const sy of [Math.max(0, Math.floor(middle - above - clear)), Math.min(height - 1, Math.ceil(middle + below + clear))]) {
           const idx = sy * width + sx;
           const v = luma[idx]!;
           borderSum += v;
@@ -779,43 +787,11 @@ function detectDirectNumberPlates(
   return plates;
 }
 
-/**
- * Detects number plates and lines of small writing on an RGBA working image, mapping bounding boxes back to
- * `(docWidth, docHeight)`. Excludes false lines that fall inside already-detected faces.
- */
-export function detectTextAndPlates(
-  rgba: Uint8Array,
-  width: number,
-  height: number,
-  docWidth = width,
-  docHeight = height,
-  faceRects: readonly HidePrivateRect[] = [],
-): readonly DetectedTextOrPlate[] {
-  if (width < 24 || height < 24 || rgba.length < width * height * 4) return [];
+/** A photo longer than this is read twice: at half its size, and as it is for the small print. */
+const ONE_LOOK_EDGE = 1660;
 
-  const maxWork = 1280;
-  const scale = Math.min(1, maxWork / Math.max(width, height));
-  const ww = Math.max(24, Math.round(width * scale));
-  const wh = Math.max(24, Math.round(height * scale));
-  let workRgba = rgba;
-  if (ww !== width || wh !== height) {
-    workRgba = new Uint8Array(ww * wh * 4);
-    for (let y = 0; y < wh; y += 1) {
-      const sy = Math.min(height - 1, Math.floor(((y + 0.5) * height) / wh));
-      const sRow = sy * width;
-      const dRow = y * ww;
-      for (let x = 0; x < ww; x += 1) {
-        const sx = Math.min(width - 1, Math.floor(((x + 0.5) * width) / ww));
-        const sOff = (sRow + sx) * 4;
-        const dOff = (dRow + x) * 4;
-        workRgba[dOff] = rgba[sOff]!;
-        workRgba[dOff + 1] = rgba[sOff + 1]!;
-        workRgba[dOff + 2] = rgba[sOff + 2]!;
-        workRgba[dOff + 3] = rgba[sOff + 3]!;
-      }
-    }
-  }
-
+/** Plates and lines of writing in a photo made `ww × wh`, in pixels of that size. */
+function detectAtSize(workRgba: Uint8Array, ww: number, wh: number): DetectedTextOrPlate[] {
   const luma = new Uint8Array(ww * wh);
   for (let i = 0; i < ww * wh; i += 1) {
     const off = i * 4;
@@ -845,26 +821,37 @@ export function detectTextAndPlates(
     }
   }
   rawDetections.push(...detectDirectNumberPlates(luma, workRgba, ww, wh));
+  return rawDetections;
+}
 
-  rawDetections.sort((a, b) => {
-    const kindBonusA = a.kind === 'plate' ? 1 : 0;
-    const kindBonusB = b.kind === 'plate' ? 1 : 0;
-    if (kindBonusA !== kindBonusB) return kindBonusB - kindBonusA;
-    return b.score - a.score;
+/**
+ * Detects number plates and lines of small writing on an RGBA working image, mapping bounding boxes back to
+ * `(docWidth, docHeight)`. Excludes false lines that fall inside already-detected faces.
+ */
+export function detectTextAndPlates(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  docWidth = width,
+  docHeight = height,
+  faceRects: readonly HidePrivateRect[] = [],
+): readonly DetectedTextOrPlate[] {
+  if (width < 24 || height < 24 || rgba.length < width * height * 4) return [];
+
+  const longest = Math.max(width, height);
+  const found = (longest > ONE_LOOK_EDGE ? [longest / 2, longest] : [longest]).flatMap((edge) => {
+    const { width: ww, height: wh, data } = downsamplePixelBuffer({ width, height, data: rgba }, edge);
+    const toDocX = docWidth / ww;
+    const toDocY = docHeight / wh;
+    return detectAtSize(data, ww, wh).map(({ rect, ...item }) => ({
+      ...item, rect: { x: rect.x * toDocX, y: rect.y * toDocY, w: rect.w * toDocX, h: rect.h * toDocY },
+    }));
   });
+  found.sort((a, b) => Number(b.kind === 'plate') - Number(a.kind === 'plate') || b.score - a.score);
 
-  const toDocX = docWidth / ww;
-  const toDocY = docHeight / wh;
   const kept: DetectedTextOrPlate[] = [];
-
-  for (const det of rawDetections) {
-    const docRect: HidePrivateRect = {
-      x: det.rect.x * toDocX,
-      y: det.rect.y * toDocY,
-      w: det.rect.w * toDocX,
-      h: det.rect.h * toDocY,
-    };
-
+  for (const det of found) {
+    const docRect: HidePrivateRect = det.rect;
     const cx = docRect.x + docRect.w * 0.5;
     const cy = docRect.y + docRect.h * 0.5;
     const insideFace = faceRects.some((face) => (

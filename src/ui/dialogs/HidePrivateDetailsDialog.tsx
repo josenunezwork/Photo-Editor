@@ -1,6 +1,6 @@
 /**
- * Edit ▸ Hide Private Details…: interactive on-device redaction window for faces, number plates, writing, and any
- * clicked or boxed area. Hidden outlines show only in this window; Keep makes one "Hidden details" layer with one Undo.
+ * Edit ▸ Hide Private Details: click a thing or drag a box to hide it, or let it find faces, number plates and writing.
+ * The lines around them show in this window only. Keep hides everything in one step of Undo.
  */
 
 import {
@@ -45,7 +45,8 @@ import { commitHiddenDetailsToDocument, findFacesOnDevice, pickThingAtClick } fr
 import { HIDE_PRIVATE_COPY as COPY } from './hidePrivateDetailsCopy';
 import { useDialogVisit } from './useDialogVisit';
 
-const PREVIEW_MAX_EDGE = 1600;
+/** Large enough to look for small print, and to see it, in a photo of 24 megapixels. */
+const PREVIEW_MAX_EDGE = 3200;
 const PROGRESS_DELAY_MS = 1000;
 const DRAG_THRESHOLD_PX = 6;
 const ZOOM_MIN_PREVIEW_W = 580;
@@ -55,7 +56,6 @@ type ZoomMode = 'fit' | 'actual';
 
 interface BusyProgress {
   readonly kind: 'find' | 'keep';
-  readonly step: string;
   readonly fraction: number;
   readonly showBar: boolean;
 }
@@ -101,6 +101,22 @@ function contoursToPathD(contours: HidePrivateContours): string {
     parts.push(seg);
   }
   return parts.join(' ');
+}
+
+const boxPath = ({ x, y, w, h }: HidePrivateRect): string => `M${x.toString()} ${y.toString()}h${w.toString()}v${h.toString()}h${(-w).toString()}Z`;
+const ringPath = (x: number, y: number, r: number): string => (
+  `M${(x - r).toString()} ${y.toString()}a${r.toString()} ${r.toString()} 0 1 0 ${(2 * r).toString()} 0a${r.toString()} ${r.toString()} 0 1 0 ${(-2 * r).toString()} 0Z`
+);
+const regionPath = ({ contours, rect }: HidePrivateRegion): string => (contours && contours.length > 0 ? contoursToPathD(contours) : boxPath(rect));
+
+/** White on a fine dark line, so it shows on any photo. Dashed: only suggested. */
+function PhotoLine({ d, dashed = false }: { readonly d: string; readonly dashed?: boolean }) {
+  return (
+    <>
+      <path d={d} fill="none" stroke="rgba(14, 14, 16, 0.72)" strokeLinejoin="round" strokeWidth={3} vectorEffect="non-scaling-stroke" />
+      <path d={d} fill="none" stroke="#ffffff" strokeDasharray={dashed ? '5 4' : undefined} strokeLinejoin="round" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+    </>
+  );
 }
 
 function pointHitsRegion(region: HidePrivateRegion, docX: number, docY: number): boolean {
@@ -163,7 +179,7 @@ function HidePrivateBody({
   const [preview, setPreview] = useState<RgbaImageBuffer | null>(null);
   const [regions, setRegions] = useState<readonly HidePrivateRegion[]>([]);
   const [style, setStyle] = useState<HidePrivateStyle>('blocks');
-  const [removeFromProject, setRemoveFromProject] = useState(false);
+  const [keepBelow, setKeepBelow] = useState(false);
   const [zoomMode, setZoomMode] = useState<ZoomMode>('fit');
   const [busy, setBusy] = useState<BusyProgress | null>(null);
   const [downloadProgress, setDownloadProgress] = useState<DownloadProgressState | null>(null);
@@ -312,12 +328,12 @@ function HidePrivateBody({
     };
   }, [docH, docW, getWorker, hiddenRegions, preview, style]);
 
-  const startBusy = useCallback((kind: BusyProgress['kind'], step: string): AbortController => {
+  const startBusy = useCallback((kind: BusyProgress['kind']): AbortController => {
     clearProgressTimer();
     activeOpAbortRef.current?.abort();
     const controller = new AbortController();
     activeOpAbortRef.current = controller;
-    setBusy({ kind, step, fraction: 0.05, showBar: false });
+    setBusy({ kind, fraction: 0.05, showBar: false });
     progressTimerRef.current = window.setTimeout(() => {
       if (!controller.signal.aborted) {
         setBusy((cur) => (cur ? { ...cur, showBar: true } : cur));
@@ -342,14 +358,14 @@ function HidePrivateBody({
     setErrorText(null);
     clickAbortRef.current?.abort();
     setPickingPoint(null);
-    const controller = startBusy('find', COPY.findingFaces);
+    const controller = startBusy('find');
     try {
       const faceResult = await findFacesOnDevice(preview, docW, docH, controller.signal, (f) => {
-        setBusy((cur) => (cur ? { ...cur, step: COPY.findingFaces, fraction: Math.max(0.05, f * 0.65) } : cur));
+        setBusy((cur) => (cur ? { ...cur, fraction: Math.max(0.05, f * 0.65) } : cur));
       });
       if (controller.signal.aborted) return;
 
-      setBusy((cur) => (cur ? { ...cur, step: COPY.findingWriting, fraction: 0.72 } : cur));
+      setBusy((cur) => (cur ? { ...cur, fraction: 0.72 } : cur));
       const faceRects = faceResult.faces.map((item) => item.rect);
       const writingAndPlates = await getWorker().findTextAndPlates(
         preview.data,
@@ -399,9 +415,7 @@ function HidePrivateBody({
         return [...keptHidden, ...nextSuggested];
       });
     } catch (error) {
-      if (!isAbortError(error)) {
-        setErrorText(error instanceof Error && error.message.trim() ? error.message.trim() : COPY.commitFailed);
-      }
+      if (!isAbortError(error)) setErrorText(COPY.findFailed);
     } finally {
       if (!controller.signal.aborted) stopBusy();
     }
@@ -427,7 +441,7 @@ function HidePrivateBody({
     setErrorText(null);
     clickAbortRef.current?.abort();
     setPickingPoint(null);
-    const controller = startBusy('keep', COPY.buildingFull);
+    const controller = startBusy('keep');
     try {
       const committed = await commitHiddenDetailsToDocument({
         doc,
@@ -435,17 +449,17 @@ function HidePrivateBody({
         preview,
         regions,
         style,
-        removeFromProject,
+        clearBelow: !keepBelow,
         worker: getWorker(),
         signal: controller.signal,
-        onProgress: (fraction, step) => {
-          setBusy((cur) => (cur ? { ...cur, fraction, step } : cur));
+        onProgress: (fraction) => {
+          setBusy((cur) => (cur ? { ...cur, fraction } : cur));
         },
       });
       if (controller.signal.aborted) return;
       stopBusy();
       if (committed) {
-        actions.showToast(COPY.keptToast(hiddenCount, removeFromProject), 'success');
+        actions.showToast(COPY.keptToast(hiddenCount), 'success');
         onDone();
       }
     } catch (error) {
@@ -454,7 +468,7 @@ function HidePrivateBody({
         setErrorText(error instanceof Error && error.message.trim() ? error.message.trim() : COPY.commitFailed);
       }
     }
-  }, [actions, busy, doc, getWorker, hiddenCount, onDone, preview, regions, removeFromProject, startBusy, stopBusy, style]);
+  }, [actions, busy, doc, getWorker, hiddenCount, keepBelow, onDone, preview, regions, startBusy, stopBusy, style]);
 
   // Keyboard Escape during active work, box dragging, or click-picking cancels that action without closing the dialog.
   useEffect(() => {
@@ -484,7 +498,6 @@ function HidePrivateBody({
 
   // Register pinned dialog footer actions: Clear on the far left, Cancel + one filled Keep on the right.
   useEffect(() => {
-    const busyKeeping = busy?.kind === 'keep';
     const needsSelection = hiddenCount === 0 && busy === null && Boolean(preview);
     registerFooter(
       <div className="flex w-full items-center justify-between gap-3">
@@ -523,7 +536,7 @@ function HidePrivateBody({
             title={needsSelection ? COPY.keepDisabledReason : undefined}
             type="button"
           >
-            {busyKeeping ? COPY.keeping : COPY.keep}
+            {COPY.keep}
           </button>
         </div>
       </div>,
@@ -679,7 +692,7 @@ function HidePrivateBody({
     }
     : busy?.showBar
       ? {
-        label: busy.step,
+        label: busy.kind === 'find' ? COPY.finding : COPY.hiding,
         percent: Math.max(4, Math.min(100, Math.round(busy.fraction * 100))),
         onCancel: cancelActiveOp,
       }
@@ -696,7 +709,7 @@ function HidePrivateBody({
           {canZoom ? (
             <ToggleGroup
               items={zoomItems}
-              label="Preview zoom"
+              label={COPY.zoomLabel}
               onValueChange={(value) => { if (value === 'fit' || value === 'actual') setZoomMode(value); }}
               value={zoomMode}
             />
@@ -735,61 +748,13 @@ function HidePrivateBody({
                 preserveAspectRatio="none"
                 viewBox={`0 0 ${docW.toString()} ${docH.toString()}`}
               >
-                {/* Suggested regions: show ONLY their edge until hidden */}
-                {suggestedRegions.map((region) => {
-                  const pathD = region.contours && region.contours.length > 0 ? contoursToPathD(region.contours) : null;
-                  return (
-                    <g data-hide-private-region={region.id} data-region-kind={region.kind} data-region-status="suggested" key={region.id}>
-                      {pathD ? (
-                        <>
-                          <path d={pathD} fill="none" stroke="rgba(14, 14, 16, 0.72)" strokeDasharray="5 4" strokeLinejoin="round" strokeWidth={2.5} vectorEffect="non-scaling-stroke" />
-                          <path d={pathD} fill="none" stroke="var(--door)" strokeDasharray="5 4" strokeLinejoin="round" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
-                        </>
-                      ) : (
-                        <>
-                          <rect fill="none" height={region.rect.h} rx={1} stroke="rgba(14, 14, 16, 0.72)" strokeDasharray="5 4" strokeWidth={2.5} vectorEffect="non-scaling-stroke" width={region.rect.w} x={region.rect.x} y={region.rect.y} />
-                          <rect fill="none" height={region.rect.h} rx={1} stroke="var(--door)" strokeDasharray="5 4" strokeWidth={1.5} vectorEffect="non-scaling-stroke" width={region.rect.w} x={region.rect.x} y={region.rect.y} />
-                        </>
-                      )}
-                    </g>
-                  );
-                })}
-
-                {/* Hidden regions: thin white edge with a fine dark line, only in this window */}
-                {hiddenRegions.map((region) => {
-                  const pathD = region.contours && region.contours.length > 0 ? contoursToPathD(region.contours) : null;
-                  return (
-                    <g data-hide-private-region={region.id} data-region-kind={region.kind} data-region-status="hidden" key={region.id}>
-                      {pathD ? (
-                        <>
-                          <path d={pathD} fill="none" stroke="rgba(14, 14, 16, 0.78)" strokeLinejoin="round" strokeWidth={2.5} vectorEffect="non-scaling-stroke" />
-                          <path d={pathD} fill="none" stroke="#ffffff" strokeLinejoin="round" strokeWidth={1.25} vectorEffect="non-scaling-stroke" />
-                        </>
-                      ) : (
-                        <>
-                          <rect fill="none" height={region.rect.h} stroke="rgba(14, 14, 16, 0.78)" strokeWidth={2.5} vectorEffect="non-scaling-stroke" width={region.rect.w} x={region.rect.x} y={region.rect.y} />
-                          <rect fill="none" height={region.rect.h} stroke="#ffffff" strokeWidth={1.25} vectorEffect="non-scaling-stroke" width={region.rect.w} x={region.rect.x} y={region.rect.y} />
-                        </>
-                      )}
-                    </g>
-                  );
-                })}
-
-                {/* Live box while dragging */}
-                {dragRect ? (
-                  <g>
-                    <rect fill="none" height={dragRect.h} stroke="rgba(14, 14, 16, 0.78)" strokeWidth={2.5} vectorEffect="non-scaling-stroke" width={dragRect.w} x={dragRect.x} y={dragRect.y} />
-                    <rect fill="none" height={dragRect.h} stroke="#ffffff" strokeWidth={1.25} vectorEffect="non-scaling-stroke" width={dragRect.w} x={dragRect.x} y={dragRect.y} />
+                {regions.map((region) => (
+                  <g data-hide-private-region={region.id} data-region-kind={region.kind} data-region-status={region.status} key={region.id}>
+                    <PhotoLine d={regionPath(region)} dashed={region.status === 'suggested'} />
                   </g>
-                ) : null}
-
-                {/* Subtle marker while the tapped-object finder locates an edge */}
-                {pickingPoint ? (
-                  <g>
-                    <circle cx={pickingPoint.x} cy={pickingPoint.y} fill="none" r={Math.max(6, Math.min(docW, docH) * 0.012)} stroke="rgba(14, 14, 16, 0.78)" strokeWidth={2.5} vectorEffect="non-scaling-stroke" />
-                    <circle cx={pickingPoint.x} cy={pickingPoint.y} fill="none" r={Math.max(6, Math.min(docW, docH) * 0.012)} stroke="#ffffff" strokeWidth={1.25} vectorEffect="non-scaling-stroke" />
-                  </g>
-                ) : null}
+                ))}
+                {dragRect ? <PhotoLine d={boxPath(dragRect)} /> : null}
+                {pickingPoint ? <PhotoLine d={ringPath(pickingPoint.x, pickingPoint.y, Math.max(6, Math.min(docW, docH) * 0.012))} /> : null}
               </svg>
             </div>
           ) : (
@@ -838,7 +803,7 @@ function HidePrivateBody({
               type="button"
             >
               <Search className="h-3.5 w-3.5" />
-              {busy?.kind === 'find' ? COPY.findingButton : COPY.findButton}
+              {COPY.findButton}
             </button>
             {suggestedCount > 0 ? (
               <button
@@ -854,16 +819,11 @@ function HidePrivateBody({
           </div>
           {findSummary ? (
             <p className="text-[12px] leading-4 text-secondary" data-hide-private-find-summary="">
-              {findSummary.faces + findSummary.plates + findSummary.lines > 0
-                ? `${COPY.foundCounts(findSummary.faces, findSummary.plates, findSummary.lines)}${findSummary.faceUnavailable ? ` ${COPY.faceFinderUnavailablePartial}` : ''}`
-                : findSummary.faceUnavailable
-                  ? COPY.faceFinderUnavailable
-                  : COPY.nothingFound}
+              {COPY.found(findSummary.faces, findSummary.plates, findSummary.lines)}
+              {findSummary.faceUnavailable ? ` ${COPY.noFaceFinder}` : ''}
+              <span className="block text-primary">{COPY.checkYourself}</span>
             </p>
           ) : null}
-          <p className="text-[12px] leading-4 text-primary" data-hide-private-disclaimer="">
-            {COPY.checkYourself}
-          </p>
         </div>
 
         <div className="space-y-2">
@@ -880,17 +840,14 @@ function HidePrivateBody({
         </div>
 
         <div className="space-y-2">
-          <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.projectSection}</div>
-          <p className="text-[12px] leading-4 text-secondary">
-            {COPY.projectBelowNote}
-          </p>
           <Switch
-            checked={removeFromProject}
-            data-hide-private-remove-project=""
+            checked={keepBelow}
+            data-hide-private-keep-below=""
             disabled={busy !== null}
-            label={COPY.removeFromProjectLabel}
-            onChange={(event) => setRemoveFromProject(event.target.checked)}
+            label={COPY.keepBelowLabel}
+            onChange={(event) => setKeepBelow(event.target.checked)}
           />
+          <p className="text-[12px] leading-4 text-secondary">{keepBelow ? COPY.keptBelowNote : COPY.goneNote}</p>
         </div>
 
         <p className="mt-auto text-[11px] leading-4 text-muted">

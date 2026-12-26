@@ -1,16 +1,12 @@
 /**
- * Layer-space hit testing and masked erasure helpers for Edit ▸ Hide Private Details….
- *
- * Uses the editor's canonical transform helpers (`prepareSourceToDocumentPoint`, `integerSourceToDocumentOffset`,
- * `tryDocumentToSourcePoint`, `tryDocumentToLayerPoint`, `layerDocumentBounds`) so rotated layers (radians),
- * scaled layers, and perspective-warped `layer.quad` layers map identically to the GPU compositor.
+ * Where the hidden places of the document lie in a layer's own pixels. It uses the transforms the picture is drawn with,
+ * so a layer that is turned, scaled or in perspective is cleared exactly where it is covered.
  */
 
 import {
   integerSourceToDocumentOffset,
   layerDocumentBounds,
   prepareSourceToDocumentPoint,
-  tryDocumentToLayerPoint,
   tryDocumentToSourcePoint,
   type RasterLayerGeometry,
 } from '@/lib/layer/layerTransform';
@@ -33,8 +29,7 @@ function yieldTick(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-/** Builds canonical `RasterLayerGeometry` with `rotation` directly in radians and optional perspective `quad`. */
-export function layerRasterGeometry(layer: Layer, sourceW?: number, sourceH?: number): RasterLayerGeometry {
+function layerRasterGeometry(layer: Layer, sourceW?: number, sourceH?: number): RasterLayerGeometry {
   const canonical = layerSourceSize(layer);
   const w = sourceW !== undefined && sourceW > 0 ? sourceW : Math.max(1, Math.round(canonical.w));
   const h = sourceH !== undefined && sourceH > 0 ? sourceH : Math.max(1, Math.round(canonical.h));
@@ -243,109 +238,4 @@ export async function buildLayerEraseClusters(
   }
 
   return result;
-}
-
-/**
- * True when at least one masked hidden pixel lands inside `layer`'s transformed display footprint.
- * Tests against individual tile masks (never the combined union bounding box) and honors rotation and perspective quads.
- */
-export function layerFootprintHitsHiddenTiles(
-  layer: Layer,
-  tiles: readonly RenderedRedactionPatch[],
-): boolean {
-  const w = Math.max(0, layer.size.w);
-  const h = Math.max(0, layer.size.h);
-  if (w <= 0 || h <= 0) return false;
-  const docBounds = layerDocumentBounds(layer);
-
-  for (const tile of tiles) {
-    const tileRect: HidePrivateRect = { x: tile.x, y: tile.y, w: tile.width, h: tile.height };
-    if (!rectsOverlap(docBounds, tileRect)) continue;
-
-    // Intersect scan bounds with `docBounds` so large tiles only test the overlapping strip.
-    const x0 = Math.max(0, Math.floor(docBounds.x - tile.x));
-    const y0 = Math.max(0, Math.floor(docBounds.y - tile.y));
-    const x1 = Math.min(tile.width, Math.ceil(docBounds.x + docBounds.w - tile.x));
-    const y1 = Math.min(tile.height, Math.ceil(docBounds.y + docBounds.h - tile.y));
-    for (let py = y0; py < y1; py += 1) {
-      const mRow = py * tile.width;
-      const docY = tile.y + py + 0.5;
-      for (let px = x0; px < x1; px += 1) {
-        if (!tile.mask[mRow + px]) continue;
-        const local = tryDocumentToLayerPoint(layer, { x: tile.x + px + 0.5, y: docY });
-        if (local && local.x >= 0 && local.y >= 0 && local.x < w && local.y < h) {
-          return true;
-        }
-      }
-    }
-  }
-  return false;
-}
-
-/**
- * CPU fallback for destructively zeroing hidden pixels (`[0, 0, 0, 0]`) on a raster layer buffer when GPU
- * `applySelectionCoverage` is unavailable (e.g. headless/mock resource bridges). Uses the exact same
- * `prepareSourceToDocumentPoint` mapping as the GPU path, honoring rotation in radians and perspective `layer.quad`.
- */
-export function eraseHiddenPixelsFromLayerRgba(
-  layerRgba: Uint8Array,
-  layer: Layer,
-  sourceWidth: number,
-  sourceHeight: number,
-  tiles: readonly RenderedRedactionPatch[],
-): boolean {
-  const docBounds = layerDocumentBounds(layer);
-  const hittingTiles = tiles.filter((tile) => rectsOverlap(docBounds, { x: tile.x, y: tile.y, w: tile.width, h: tile.height }));
-  if (hittingTiles.length === 0) return false;
-
-  const geom = layerRasterGeometry(layer, sourceWidth, sourceHeight);
-  const translation = integerSourceToDocumentOffset(geom);
-  let changed = false;
-
-  if (translation) {
-    for (const tile of hittingTiles) {
-      const startX = Math.max(0, Math.floor(tile.x - translation.x));
-      const endX = Math.min(sourceWidth, Math.ceil(tile.x + tile.width - translation.x));
-      const startY = Math.max(0, Math.floor(tile.y - translation.y));
-      const endY = Math.min(sourceHeight, Math.ceil(tile.y + tile.height - translation.y));
-      for (let ly = startY; ly < endY; ly += 1) {
-        const py = ly + translation.y - tile.y;
-        if (py < 0 || py >= tile.height) continue;
-        const mRow = py * tile.width;
-        const lRow = ly * sourceWidth;
-        for (let lx = startX; lx < endX; lx += 1) {
-          const px = lx + translation.x - tile.x;
-          if (px < 0 || px >= tile.width || !tile.mask[mRow + px]) continue;
-          const off = (lRow + lx) * 4;
-          if (layerRgba[off + 3]! !== 0 || layerRgba[off]! !== 0 || layerRgba[off + 1]! !== 0 || layerRgba[off + 2]! !== 0) {
-            layerRgba[off] = 0;
-            layerRgba[off + 1] = 0;
-            layerRgba[off + 2] = 0;
-            layerRgba[off + 3] = 0;
-            changed = true;
-          }
-        }
-      }
-    }
-    return changed;
-  }
-
-  const mapPoint = prepareSourceToDocumentPoint(geom);
-  const point = { x: 0, y: 0 };
-  for (let ly = 0; ly < sourceHeight; ly += 1) {
-    const lRow = ly * sourceWidth;
-    for (let lx = 0; lx < sourceWidth; lx += 1) {
-      if (!mapPoint(lx + 0.5, ly + 0.5, point)) continue;
-      if (!pointCoveredByTiles(Math.floor(point.x), Math.floor(point.y), hittingTiles)) continue;
-      const off = (lRow + lx) * 4;
-      if (layerRgba[off + 3]! !== 0 || layerRgba[off]! !== 0 || layerRgba[off + 1]! !== 0 || layerRgba[off + 2]! !== 0) {
-        layerRgba[off] = 0;
-        layerRgba[off + 1] = 0;
-        layerRgba[off + 2] = 0;
-        layerRgba[off + 3] = 0;
-        changed = true;
-      }
-    }
-  }
-  return changed;
 }
