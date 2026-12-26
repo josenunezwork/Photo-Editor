@@ -18,6 +18,8 @@ export interface AutomationJobTargetResult {
   readonly needsCheck?: true;
   readonly downloadRequestCount: number | null;
   readonly reason: string | null;
+  /** `tileDocumentId` of the copy that the project got. */
+  readonly savedAs?: string;
 }
 
 export interface AutomationJobTargetResultsSnapshot {
@@ -61,6 +63,7 @@ function projectTargetResult(
     evidence,
     status: evidence === 'matched' ? item!.status : null,
     ...(evidence === 'matched' && item!.needsCheck ? { needsCheck: true as const } : {}),
+    ...(evidence === 'matched' && item!.projectResult ? { savedAs: item!.projectResult.tileDocumentId } : {}),
     downloadRequestCount: evidence === 'matched' ? item!.exportCount : null,
     reason: evidence === 'matched' && item!.skipReason !== null
       ? compactText(item!.skipReason, MAX_REASON_LENGTH) : null,

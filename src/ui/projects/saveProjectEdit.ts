@@ -5,11 +5,12 @@ import { loadProjectStrict, MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences, 
 import { STORAGE_FULL_OPERATION, storageFullErrorFor, type StorageFullError } from '@/lib/platform/storageFullCopy';
 import { matchesProjectPhotoHead, projectPhotoHead, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { recordProjectDocumentCommit, getProjectDocumentLink } from './projectDocumentLinkage';
-import { projectPhotoConflictOrigin, tellOf8BitProjectSave } from './projectDocumentLinkState';
+import { projectPhotoConflictOrigin, tellOfUnseenLoss } from './projectDocumentLinkState';
 import { askToKeepProjectsAfterSave } from '@/lib/library/storagePersistence';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { askPhotoConversationKey } from '@/lib/library/askPhotoConversations';
 import { rememberAskPhotoBakedSnapshot } from '@/lib/library/askPhotoEditMemory';
+import { assertNoLayersLeftOut } from '@/lib/project/layersLeftOut';
 import { createId } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -27,6 +28,7 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
     /** The photo as it was taken at Save. Without it the save reads the open photo, and refuses once that changes. */
     photo?: PhotoToSave; bakedAskVisits?: Promise<readonly string[] | undefined>;
   }> = {}) {
+  assertNoLayersLeftOut(document.id);
   const project = useLibraryStore.getState().projects.find(item => item.id === projectId);
   const link = getProjectDocumentLink(document.id);
   if (!project || project.deletedAt !== undefined) throw new Error(COPY.changed);
@@ -129,7 +131,7 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
   recordProjectDocumentCommit(document, result.project, installed);
   refreshProjectPhotoCache(result.project);
   askToKeepProjectsAfterSave();
-  tellOf8BitProjectSave(document, actions.showToast);
+  tellOfUnseenLoss(document, actions.showToast);
   return installed;
 }
 

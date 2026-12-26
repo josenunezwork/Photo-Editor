@@ -3,10 +3,9 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { outlineOfMask } from '@/lib/segmentation/photoThings';
 import type { ThingPrint } from '@/lib/segmentation/sameThing';
 import type { AllPhotosRequest } from '@/state/giveEditStore';
-import { opensAsLayers } from '@/ui/canvas/hooks/documentOpenSteps';
 import { promptSegmentationClient } from '@/ui/canvas/segmentation-lazy/promptSegmentationClient';
 import type { PromptPoint, SameThingFound } from '@/ui/canvas/segmentation-lazy/promptSegmentationProtocol';
-import { oneAtATime } from '@/ui/projects/give-edit-lazy/giveEdit';
+import { oneAtATime, reasonOfPhoto } from '@/ui/projects/give-edit-lazy/giveEdit';
 import { GIVE_EDIT_COPY } from '@/ui/projects/give-edit-lazy/giveEditCopy';
 import { createOffscreenPhotos, opensOffscreen, type OffscreenPhotos } from '@/ui/projects/give-edit-lazy/offscreenGiveEdit';
 import { ALL_PHOTOS_COPY as COPY } from './allPhotosCopy';
@@ -44,11 +43,16 @@ export function searchAllPhotos({ frame, mark }: Pick<AllPhotosRequest, 'frame' 
     const linked = source.kind === 'handle' || source.kind === 'folder' ? await readLinkedFile(source, { prompt: true, stillWanted: () => !signal.aborted }) : null;
     if (linked && !linked.ok) return { thing: null, note: GIVE_EDIT_COPY.unreadable };
     const file = linked?.ok ? linked.file : null;
-    if (!opensOffscreen(file) || (file && await opensAsLayers(file))) return { thing: null, note: COPY.notSearched };
+    if (!opensOffscreen(file)) return { thing: null, note: COPY.notSearched };
     const marked = await (print ??= remember().catch((error: unknown) => { print = null; throw error; }));
     const photos = await (canvas ??= createOffscreenPhotos().catch((error: unknown) => { canvas = null; throw error; }));
     signal.throwIfAborted();
-    const photo = await photos.open(ref, file);
+    const photo = await photos.open(ref, file).catch((error: unknown) => {
+      const note = reasonOfPhoto(error);
+      if (note === null) throw error;
+      return note;
+    });
+    if (typeof photo === 'string') return { thing: null, note: photo };
     const { document, renderer } = photo;
     let small;
     try { small = await renderer.captureCompositeSampleAsync({ ...document, selection: null }, LOOK_EDGE, signal); } finally { photo.release(); }

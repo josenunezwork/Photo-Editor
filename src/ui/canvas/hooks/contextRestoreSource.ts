@@ -10,6 +10,7 @@ import type { ResourceManager } from '@/engine/ResourceManager';
 import { decodeBlobToImageData, imageDataToMask, uint8ArrayToArrayBuffer } from '@/lib/export/exportFormats';
 import { assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit } from '@/lib/platform/gpuTextureLimits';
 import type { DeepDecodedPixels } from '@/lib/image/decodeWorkerClient';
+import { LayersLeftOutError, type ReadingLoss } from '@/lib/project/layersLeftOut';
 import { loadPhotoshop } from '@/lib/project/photoshopLoader';
 import type { Document as EditorDocument } from '@/model/Document';
 import { layerSourceSize, type Layer } from '@/model/Layer';
@@ -33,6 +34,8 @@ export interface PreparedReopenLayers {
   readonly document: EditorDocument;
   /** What only a `.gimpshop` stores beside its layers; decoded on request, because a context restore needs none of it. */
   readonly readSelections?: () => Promise<{ readonly saved: readonly SavedSelection[]; readonly select: (document: EditorDocument) => EditorDocument }>;
+  /** What the reader said of a PSD, a layered TIFF or an OpenRaster file, for work that has to know whether everything in it came. */
+  readonly report?: { /** Per channel in the file; 8 were read. */ readonly bits: number; readonly warnings: readonly { readonly layerId?: string; readonly loses?: ReadingLoss }[] };
   readonly close: () => void;
 }
 
@@ -145,7 +148,8 @@ async function prepareOpenRaster(file: File, maxTextureSize: number): Promise<Pr
     closeReopenLayers(layers);
     throw error;
   }
-  return preparedLayers(project.document, layers, maxTextureSize);
+  const bits = project.warnings.some(({ code }) => code === 'precision-converted') ? 16 : 8;
+  return { ...preparedLayers(project.document, layers, maxTextureSize), report: { bits, warnings: project.warnings } };
 }
 
 /** A PSD or a layered TIFF, read the way `openPhotoshop` reads it. Pixels are plain bytes; nothing to close. */
@@ -154,13 +158,13 @@ async function preparePhotoshop(file: File, layeredTiff: boolean, maxTextureSize
   if (layeredTiff) {
     const { readTiffPhotoshopLayersFromFile } = await import('@/lib/image/tiffLayers');
     const layered = await readTiffPhotoshopLayersFromFile(file, file.name.replace(/\.[^.]+$/, '') || 'Imported image');
-    if (!layered) throw new Error('The reopened file no longer has its layers.');
+    if (!layered) throw new LayersLeftOutError();
     project = layered.parsed;
   } else {
     const photoshop = await loadPhotoshop();
     project = photoshop.parsePhotoshopBuffer(new Uint8Array(await file.arrayBuffer()), { sourceName: file.name });
   }
-  return preparedLayers(project.document, project.document.layers.map((model): PreparedReopenLayer => {
+  return { ...preparedLayers(project.document, project.document.layers.map((model): PreparedReopenLayer => {
     const asset = model.type === 'raster' ? project.layerAssets[model.id] : undefined;
     const mask = project.maskAssets[model.id];
     return {
@@ -170,7 +174,7 @@ async function preparePhotoshop(file: File, layeredTiff: boolean, maxTextureSize
         : mask ? { kind: 'clear' } : null,
       mask: mask ? { width: mask.width, height: mask.height, data: mask.data } : null,
     };
-  }), maxTextureSize);
+  }), maxTextureSize), report: { bits: project.header.bitsPerChannel, warnings: project.warnings } };
 }
 
 /**

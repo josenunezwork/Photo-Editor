@@ -17,14 +17,17 @@ export interface PhotosEditWords {
   readonly none: string;
 }
 
-/** One notice for the whole run, and one step in the project's Undo. `onUndone` hears of it when photos went back. */
+/**
+ * One notice for the whole run and one for each thing its copies hold less than the files, and one step in the project's
+ * Undo. `onUndone` hears of it when photos went back.
+ */
 export function tellPhotosEdited(project: Pick<LibraryProject, 'id' | 'createdAt'>, { given, notes, refused, steps }: GiveEditResult,
   { done, none, step }: PhotosEditWords, actions: CanvasActions, onUndone?: () => void): void {
   const { showToast } = actions;
-  const details = [...refused.map(({ reason, title }) => (title ? `${title}: ${reason}` : reason)), ...notes].map((message) => ({ message }));
+  const details = refused.map(({ reason, title }) => ({ message: title ? `${title}: ${reason}` : reason }));
   const policy = { ...shownEverywhere(operationNotificationPolicy(null, 'success'), NOTICE_KEY), ending: { kind: 'timed', delayMs: UNDO_MS }, replaceKey: NOTICE_KEY } as const;
   if (given.length === 0) {
-    if (refused.length > 0) showToast(COPY.told(none, 0, refused), 'refused', undefined, details, policy);
+    if (refused.length > 0) showToast(COPY.told(none, refused), 'refused', undefined, details, policy);
     return;
   }
   const made = giveEditChange(project, given, steps, actions, step);
@@ -35,7 +38,9 @@ export function tellPhotosEdited(project: Pick<LibraryProject, 'id' | 'createdAt
   } } };
   // Recorded after the run: a project's turn is too short to hold it.
   void recordedWrite(project.id, () => Promise.resolve(), () => change);
-  showToast(COPY.told(done(given.length), given.length, refused), 'success', { label: COPY.undo, run: () => {
+  // In a notice of its own each, because one shows three lines.
+  for (const note of notes) showToast(note, 'info', undefined, undefined, { ...policy, replaceKey: note });
+  showToast(COPY.told(done(given.length), refused), 'success', { label: COPY.undo, run: () => {
     void inProjectTurn(project.id, async () => {
       showToast(projectChangeUndone(change) ? COPY.alreadyUndone : await undoProjectGridChange(change), 'info');
     }).catch(() => showToast(COPY.undoFailed, 'error'));

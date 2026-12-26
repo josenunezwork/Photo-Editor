@@ -15,15 +15,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const NPM = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const NPX = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-/** The real-catalogue parity suite, split by fixture so its parts run side by side in their own source shard. */
-export const REAL_CATALOGUE_TESTS = ['mailboxes', 'lockers', 'upgraded', 'designer']
-  .map(part => `src/lib/automation/generalImage/methodLocalMarginText.catalogue-${part}.test.ts`);
-const REAL_CATALOGUE_PATTERN = /^src\/lib\/automation\/generalImage\/methodLocalMarginText\.catalogue-[^/]+\.test\.ts$/;
-/** The required parts plus every further split of them (`catalogue-<fixture>.part<N>.test.ts`) among the discovered
- * test files, so each one shares the parts' trigger and their own source shard. @param {string[]} files */
-export function realCatalogueTests(files) {
-  return [...new Set([...REAL_CATALOGUE_TESTS, ...files.filter(file => REAL_CATALOGUE_PATTERN.test(file)).sort()])];
-}
 /** The base Vitest test timeout (vitest.config.ts) and the multiple a lander run gives it. */
 const BASE_TEST_TIMEOUT_MS = 30_000;
 const LANDER_TIMEOUT_SCALE = 3;
@@ -533,11 +524,6 @@ export function unitTimeoutArgs(env = process.env) {
   return env.GIMPSHOP_LANDER === '1' ? [`--testTimeout=${BASE_TEST_TIMEOUT_MS * LANDER_TIMEOUT_SCALE}`] : [];
 }
 
-/** The same scale for suites that set their own budget (the real-catalogue parts). @param {Record<string, string | undefined>} [env] */
-export function unitTimeoutEnv(env = process.env) {
-  return env.GIMPSHOP_LANDER === '1' ? { GATE_TEST_TIMEOUT_SCALE: String(LANDER_TIMEOUT_SCALE) } : {};
-}
-
 /** Under the lander the process controller count follows the host's one-minute load (see loadAwareProcessShards).
  * @param {{source: number, process: number, parallel: boolean}} capacity @param {number} cores @param {number} load1
  * @param {Record<string, string | undefined>} [env]
@@ -560,7 +546,7 @@ export function layoutLines(options, capacity, env = process.env) {
     : capacity.load1 !== undefined ? ` (load-aware at load1 ${capacity.load1.toFixed(1)})` : '';
   return [
     `PLAN_LAYOUT discovery=${overlap ? 'beside typecheck and build' : 'first'} source=${capacity.source} process=${capacity.process}${load}${env.GATE_PROCESS_SHARDS?.trim() ? ' (GATE_PROCESS_SHARDS)' : ''} packing=longest recorded duration first`,
-    `PLAN_LAYOUT catalogue=${REAL_CATALOGUE_TESTS.length} parts in their own source shard, beside the other shards; browsers shard after chunk-evaluation`,
+    'PLAN_LAYOUT browsers shard after chunk-evaluation',
     `PLAN_LAYOUT timeout=${env.GIMPSHOP_LANDER === '1' ? `${LANDER_TIMEOUT_SCALE}x (lander)` : '1x'}; an overlapped failure reruns after every shard, one file per child, and must pass`,
   ];
 }
@@ -1164,7 +1150,6 @@ export async function main(argv = process.argv.slice(2)) {
     GATE_SCOPE: options.full ? 'full' : 'scoped',
     GATE_NODE_REEXECED: '',
     ...(pythonExecutable ? { ENGINE_GUARD_PYTHON: pythonExecutable } : {}),
-    ...unitTimeoutEnv(),
   };
   const unitReportArgs = (/** @type {string} */ report) => ['--no-cache', '--reporter=default', '--reporter=json', `--outputFile=${report}`, ...unitTimeoutArgs()];
   /** @type {{name: string, code: number, reasons: string[], seconds: number}[]} */
@@ -1183,32 +1168,23 @@ export async function main(argv = process.argv.slice(2)) {
     const discoveryStart = Date.now();
     try {
       const listRelated = related && Boolean(changed?.length);
-      const [discovered, relatedListing] = await Promise.all([
-        unitGroupsSelected.length ? discoverUnitInventoryAsync(unitGroupsSelected) : Promise.resolve(null),
-        listRelated ? discoverUnitInventoryAsync(['editor-unit'], process.env.GATE_BASE || 'origin/main') : Promise.resolve([]),
-      ]);
+      const listing = unitGroupsSelected.length ? discoverUnitInventoryAsync(unitGroupsSelected) : Promise.resolve(null);
+      const relatedListing = listRelated ? discoverUnitInventoryAsync(['editor-unit'], process.env.GATE_BASE || 'origin/main') : Promise.resolve([]);
+      relatedListing.catch(() => undefined); // reported where it is awaited, after the full listing is kept
+      const discovered = await listing;
       if (discovered) { if (!discovered.length) throw new Error('Empty unit discovery for selected groups.'); inventory = discovered; allUnits = [...new Set(inventory.map(row => row.file))].sort(); }
-      if (unitGroupsSelected.includes('editor-unit')) {
-        const missing = REAL_CATALOGUE_TESTS.filter(file => !allUnits.includes(file));
-        if (missing.length) throw new Error(`Missing real-catalogue suite: ${missing.join(', ')}`);
-      }
       selectedUnits = allUnits;
       if (related) {
-        const relatedEditor = [...new Set(relatedListing.map(row => row.file))];
-        // Keep a direct editor-unit rerun usable for a catalogue failure. The import scan also sees deleted dependencies,
-        // and the photos are read from disk rather than imported by Vitest.
-        if (options.only === 'editor-unit' || (changed?.length
-          && groupTrigger(changed, ['tests/fixtures/photos/smb/'], importedFiles(realCatalogueTests(allUnits))))) {
-          relatedEditor.push(...realCatalogueTests(allUnits));
-        }
+        const relatedEditor = [...new Set((await relatedListing).map(row => row.file))];
         // Script groups follow their own reference graph instead of running every engine-worker and pipeline test.
         const nonEditor = allUnits.filter(file => classifyUnitTest(file) !== 'editor-unit' && scriptPlan.selected.has(file));
         selectedUnits = selectUnitFiles([...relatedEditor, ...nonEditor], allUnits, changed ?? []);
       }
     } catch (error) {
+      // A listing that worked keeps its project names, so the corpus still splits: in one process it ran out of memory
+      // and took over an hour (2026-12-25, a guard list that named deleted tests).
       related = false;
       selectedUnits = allUnits;
-      inventory = allUnits.map(file => ({ file }));
       discoveryFailures.push({ name: 'unit-discovery', code: 1, reasons: [error instanceof Error ? error.message : String(error)], seconds: (Date.now() - discoveryStart) / 1000 });
       console.error('Unit discovery failed; retaining the full selected corpus and continuing independent checks.');
     }
@@ -1222,9 +1198,9 @@ export async function main(argv = process.argv.slice(2)) {
     console.log(`UNIT_SELECTION ${units.selected}/${units.total} files: ${fallback || 'Vitest changed selection, script reference selection and mandatory guards'}`);
     const durations = loadUnitDurations(ROOT);
     if (capacity.parallel) for (const line of durationLines(durations)) console.log(line);
-    const shards = selectedUnits.length ? planUnitShards(inventory, selectedUnits, capacity, file => readFileSync(resolve(ROOT, file), 'utf8'), durations, realCatalogueTests(allUnits)) : [];
+    const shards = selectedUnits.length ? planUnitShards(inventory, selectedUnits, capacity, file => readFileSync(resolve(ROOT, file), 'utf8'), durations) : [];
     const sharded = capacity.parallel && shards.some(shard => shard.id !== 'all');
-    console.log(`UNIT_SHARDS source=${capacity.source} process=${capacity.process}${shards.some(shard => shard.id === 'source-catalogue') ? ' catalogue=1' : ''} reports=${reportRoot}`);
+    console.log(`UNIT_SHARDS source=${capacity.source} process=${capacity.process} reports=${reportRoot}`);
     unitSteps = shards.map(shard => ({
       name: `unit:${shard.id}`, command: NPM,
       args: ['run', 'test:parallel', '--', ...unitReportArgs(resolve(reportRoot, `${shard.id}.json`))],

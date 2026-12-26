@@ -5,7 +5,8 @@ changed at any time.
 
 ## Write on a photo
 
-1. Press `T` and click where the words should begin. To get lines of a fixed width, drag a box instead.
+1. Press `T` and click where the words should begin. To get lines of a fixed width, drag a box instead; it grows
+   downwards with the words.
 2. Type. **Esc** or a click beside the text keeps it; **Cancel** is the only way to drop it.
 3. Choose font, size and color in the settings of the tool, or a ready style in its first field.
 4. Move the words with the Move tool, `V`.

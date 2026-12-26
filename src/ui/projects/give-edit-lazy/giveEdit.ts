@@ -10,6 +10,7 @@ import { findArchivedHeadVersion, planLinkedHeadAgain, planProjectHeadRevert, pr
 import { projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { LayersLeftOutError, reasonLeftAlone } from '@/lib/project/layersLeftOut';
 import { beginHubKeep } from '@/lib/shell/agentWorkspaceLayout';
 import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
@@ -18,9 +19,8 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore, type DocumentIsolationToken } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { isLayeredFormat } from '@/ui/canvas/canvasFileRouting';
-import { opensAsLayers } from '@/ui/canvas/hooks/documentOpenSteps';
 import { recordProjectDocumentCommit } from '@/ui/projects/projectDocumentLinkage';
+import { photosByReason } from '@/ui/projects/photosByReason';
 import { projectEditorSession, projectSessionHasUnsavedEdit } from '@/ui/projects/projectEditorSession';
 import { projectLinkedFailureMessage } from '@/ui/projects/projectLinkedCopy';
 import { refreshProjectPhotoCache, saveProjectEdit } from '@/ui/projects/saveProjectEdit';
@@ -36,16 +36,15 @@ export interface OpenPhotoStep { readonly tabId: string; readonly command: Comma
 /** Says why one photo did not get the edit; the others go on. */
 export class PhotoRefused extends Error {}
 
-/** Linked to a file with layers, as far as its record tells. The run looks into the file itself. */
-const linksToLayers = ({ layerCount, source }: LibraryDocumentRef): boolean => (source.kind === 'handle' || source.kind === 'folder')
-  && (layerCount > 1 || isLayeredFormat({ name: source.kind === 'handle' ? source.handle.name : source.path, type: '' }));
+/** Why this one photo is left as it is, or null for a failure that says nothing about it. */
+export const reasonOfPhoto = (error: unknown): string | null => (error instanceof PhotoRefused ? error.message
+  : error instanceof LayersLeftOutError ? COPY.layered : reasonLeftAlone(error));
 
 /** Why a photo cannot get an edit now, or null. */
 export function photoRefusal(project: LibraryProject, ref: LibraryDocumentRef): string | null {
   if (ref.source.kind === 'placeholder') return COPY.placeholder;
   const { activeTabId, tabs } = useDocumentTabsStore.getState();
   const open = projectEditorSession(project.id, ref.id, tabs, activeTabId, useEditorStore.getState().document);
-  if (!open && linksToLayers(ref)) return COPY.layered;
   return projectSessionHasUnsavedEdit(ref, open) ? COPY.unsaved : null;
 }
 
@@ -67,8 +66,8 @@ export interface GiveEditResult {
   /** By photo: the step in the History of one that was open, which Undo takes back there too. */
   readonly steps: ReadonlyMap<string, OpenPhotoStep>;
   readonly refused: readonly { readonly title: string; readonly reason: string }[];
-  /** What saving said about some photos, such as a 16-bit one stored in 8, once each. */
-  readonly notes: ReadonlySet<string>;
+  /** What saving said about some photos, such as a 16-bit one stored in 8, once each with their names. */
+  readonly notes: readonly string[];
 }
 
 export interface PhotosEditRun {
@@ -77,7 +76,8 @@ export interface PhotosEditRun {
   readonly edit: PhotosEdit;
   readonly actions: GiveEditActions;
   readonly signal: AbortSignal;
-  readonly onDone: (done: number) => void;
+  /** After each photo: how many are finished, and how many of those did not get the edit. */
+  readonly onDone: (done: number, refused: number) => void;
   /** Three unless told otherwise. An edit that keeps the page or the graphics card busy takes one after another. */
   readonly atOnce?: number;
 }
@@ -90,7 +90,7 @@ function withEdit(document: Document, items: readonly CopiedAdjustment[]): Docum
   return edited.document;
 }
 
-/** The save's own words go into the one notice of the whole run. */
+/** The save's own words go into the result of the whole run. */
 const quietly = (run: PhotosEditRun, notes: Set<string>) => ({ ...run.actions, showToast: (message: string) => { notes.add(message); } });
 
 /** Edits a photo that is in no tab on a canvas of its own, so the editor and the page stay calm and the next photo may begin while this one is stored. */
@@ -149,8 +149,6 @@ async function giveToPhoto(run: PhotosEditRun, { inEditor, readFile, offscreen }
     });
   } else if (linked?.ok && !opensOffscreen(linked.file)) {
     saved = await inEditor(() => actions.withTransientImageDocument(linked.file, (lease) => editAndSave(run, { ref, file }, notes, lease.mutationAuthority.isolationToken), hub));
-  } else if (linked?.ok && await opensAsLayers(linked.file)) {
-    throw new PhotoRefused(COPY.layered);
   } else if (linked?.ok || source.kind === 'snapshot') {
     saved = await editOffscreen(run, await offscreen(), ref, file, notes);
   } else throw new PhotoRefused(COPY.placeholder);
@@ -224,7 +222,7 @@ export function oneAtATime(): <T>(work: () => Promise<T>) => Promise<T> {
 export async function editPhotos(run: PhotosEditRun, createOffscreen: () => Promise<OffscreenPhotos> = createOffscreenPhotos): Promise<GiveEditResult> {
   const given = new Map<string, ProjectHeadRevertReceipt>();
   const steps = new Map<string, OpenPhotoStep>();
-  const notes = new Set<string>();
+  const said = new Map<string, { title: string; notes: ReadonlySet<string> }>();
   const refused = new Map<string, { title: string; reason: string }>();
   let opened: Promise<OffscreenPhotos> | null = null;
   const editorTurn = oneAtATime();
@@ -244,16 +242,18 @@ export async function editPhotos(run: PhotosEditRun, createOffscreen: () => Prom
       const ref = refOf(await loadProjectStrict(run.project.id), run.project, photoId);
       if (!ref) throw new PhotoRefused(COPY.missing);
       ({ title } = ref);
+      const notes = new Set<string>();
       const receipt = await withProjectPhotoWrite(run.project.id, photoId, () => giveToPhoto(run, places, ref, steps, notes));
       if (typeof receipt === 'string') throw new PhotoRefused(COPY.busy);
       given.set(photoId, receipt);
+      said.set(photoId, { title, notes });
     } catch (error) {
       // Dropped by Stop, not refused.
       if (run.signal.aborted) return;
-      refused.set(photoId, { title, reason: error instanceof PhotoRefused ? error.message : projectLinkedFailureMessage(error, COPY.notSaved) });
+      refused.set(photoId, { title, reason: reasonOfPhoto(error) ?? projectLinkedFailureMessage(error, COPY.notSaved) });
     }
     done += 1;
-    run.onDone(done);
+    run.onDone(done, refused.size);
   };
   const sizes = new Map((await loadProjectStrict(run.project.id))?.documents.map((ref) => [ref.id, pixelsOf(ref)]));
   const working = new Map<Promise<void>, number>();
@@ -269,7 +269,8 @@ export async function editPhotos(run: PhotosEditRun, createOffscreen: () => Prom
   await (opened as Promise<OffscreenPhotos> | null)?.then((photos) => { photos.dispose(); }, () => undefined);
   await backToTab(homeTabId, run.actions);
   const inOrder = <T>(byPhoto: ReadonlyMap<string, T>): T[] => run.photoIds.flatMap((id) => byPhoto.get(id) ?? []);
-  return { given: inOrder(given), refused: inOrder(refused), steps, notes };
+  return { given: inOrder(given), refused: inOrder(refused), steps,
+    notes: photosByReason(inOrder(said).flatMap(({ notes, title }) => [...notes].map((reason) => ({ title, reason })))) };
 }
 
 /** Gives the copied adjustments to photos. */

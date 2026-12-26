@@ -387,7 +387,7 @@ describe('Photoshop PSD import', () => {
       const parsed = module.parsePhotoshopBuffer(sourcePsd(), { maxDecodedBytes: 3 * 48 - 1 });
       expect(parsed.document.layers.map((layer) => layer.hasMask)).toEqual([false, false]);
       expect(parsed.maskAssets).toEqual({});
-      expect(parsed.warnings).toContainEqual(expect.objectContaining({ code: 'mask-memory-limit-omitted', layerName: 'Group', severity: 'lossy' }));
+      expect(parsed.warnings).toContainEqual(expect.objectContaining({ code: 'mask-memory-limit-omitted', layerName: 'Group', loses: 'part', severity: 'lossy' }));
     } finally {
       restoreAgPsdModule();
     }
@@ -627,6 +627,7 @@ describe('Photoshop PSD import', () => {
         code: 'adjustment-omitted-composite-fallback',
         layerId: 'psd-layer-2',
         layerName: 'Same Levels',
+        loses: 'part',
         message: 'The editable adjustment was omitted when the PSD composite was imported as a flattened layer.',
         severity: 'lossy',
       },
@@ -634,6 +635,7 @@ describe('Photoshop PSD import', () => {
         code: 'adjustment-omitted-composite-fallback',
         layerId: 'psd-layer-3',
         layerName: 'Same Levels',
+        loses: 'part',
         message: 'The editable adjustment was omitted when the PSD composite was imported as a flattened layer.',
         severity: 'lossy',
       },
@@ -1176,6 +1178,16 @@ describe('Photoshop PSD common-subset export', () => {
 
     expect(result.fidelity).toBe('full');
     expect(warningCodes(result.warnings)).not.toContain('smart-object-rasterized-on-export');
+  });
+
+  it.each([['part', 'compositeWithTrainedAlgorithmicMedia'], [undefined, undefined]] as const)('says in the file that %s was made with AI', (aiMade, term) => {
+    const layer = createRasterLayer({ id: 'painted', name: 'Painted', width: 1, height: 1, aiMade });
+    const { data } = createPhotoshopDocument({
+      document: createDocument({ width: 1, height: 1, layers: [layer], name: 'Painted' }),
+      readLayerPixels: () => pixels(1, 1), readMergedPixels: () => pixels(1, 1),
+    });
+    const xmp = readPsd(data, { skipThumbnail: true, useImageData: true }).imageResources?.xmpMetadata;
+    expect(xmp && /digitalsourcetype\/(\w+)</.exec(xmp)?.[1]).toBe(term);
   });
 
   it('exports Color Erase as Normal with an explicit lossy warning', () => {

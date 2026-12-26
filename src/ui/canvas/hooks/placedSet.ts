@@ -7,6 +7,7 @@ import { createId, layerSourceSize, type Layer } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
 import type { Size } from '@/model/types';
 import { useEditorStore } from '@/state/editorStore';
+import type { Command } from '@/state/history';
 
 /** Several files placed together: one History step, first into the empty frames, the rest side by side, and those selected at the end. */
 export interface PlacedSet {
@@ -19,15 +20,29 @@ export interface PlacedSet {
   readonly layerIds: string[];
   /** Those of them that went into a cell. */
   readonly looseIds: string[];
+  /** The History step that holds the newest of them; before the first of them, the step that was newest then. */
+  newest: Command | undefined;
 }
 
 export function beginPlacedSet(start: Document, count: number): PlacedSet {
   const loose = Math.max(0, count - emptyPhotoFrames(start).length);
-  return { start, coalesceKey: createId('place-set'), cells: loose > 0 ? placementCells(start, loose) : [], layerIds: [], looseIds: [] };
+  return { start, coalesceKey: createId('place-set'), cells: loose > 0 ? placementCells(start, loose) : [], layerIds: [], looseIds: [], newest: useEditorStore.getState().history.undoStack.at(-1) };
+}
+
+/**
+ * Whether an Undo has taken back the files placed so far or, before the first of them, the step from before. The files
+ * still to come then stay out: nobody wants them any more, and each would throw away what Redo can bring back.
+ */
+export function placedSetUndone({ layerIds, newest }: PlacedSet): boolean {
+  const { document, history } = useEditorStore.getState(), last = layerIds.at(-1);
+  if (!newest || history.undoStack.includes(newest)) return false;
+  // Gone from both lists: an edit after the Undo took its Redo, or a full History dropped it and the photos still stand.
+  return history.redoStack.includes(newest) || (last !== undefined && !document?.layers.some(({ id }) => id === last));
 }
 
 /** A file has been placed, in a `frame` or beside the others, or was `pasted`. */
 export function notePlaced(set: PlacedSet | undefined, layerId: string, frame?: Layer, pasted = false): void {
+  if (set) set.newest = useEditorStore.getState().history.undoStack.at(-1);
   set?.layerIds.push(layerId);
   if (frame) return;
   set?.looseIds.push(layerId);

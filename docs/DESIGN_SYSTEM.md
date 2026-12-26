@@ -14,13 +14,15 @@ exact numbers are in the code, so they cannot go out of date here:
 - [Buttons](#buttons) · [Form controls](#form-controls) · [Surfaces and chrome](#surfaces-and-chrome) ·
   [Layers](#layers) · [Icons](#icons) · [Motion](#motion)
 - [Waiting](#waiting) · [What deserves a notice](#what-deserves-a-notice) ·
-  [Empty, first-run and result moments](#empty-first-run-and-result-moments)
+  [Empty, first-run and result moments](#empty-first-run-and-result-moments) ·
+  [The logo in small](#the-logo-in-small)
 - [Ask's living details](#asks-living-details) · [Canvas cursors and marks](#canvas-cursors-and-marks) ·
   [Copy conventions](#copy-conventions)
 
 ## In short
 
-1. **The photo is the colorful thing.** The app around it is grey. Coral means Ask, and nothing else.
+1. **The photo is the colorful thing.** The app around it is grey. Coral means Ask, and the logo's small door says what is
+   new, not saved yet or at work.
 2. **Take a token and a shared part.** A screen adds layout (width, margin), never a color, an edge, a shadow or a
    disabled look of its own.
 3. **One filled button in a place.** Everything else is quiet.
@@ -91,6 +93,7 @@ Fields and small controls
 Ask, and Ask at work
 --ask:  --ask-hover:  --ask-muted:                         frames and marks, focus, quiet tint
 --ask-action:  --ask-action-hover:  --on-ask-action:       Send and Keep
+--door:                         the logo's small door: new, not saved yet, the photo at work
 --ask-glow:                     the halo of the box while it has the focus
 --energy-a:  --energy-b:        the colors of the light; the photo's own may replace them
 --energy-key:  --energy-track:  --energy-veil:             the line, the empty part and the shade under the light
@@ -290,8 +293,9 @@ The `--mo-*` names are in `src/theme/motion.css`. A script takes the same number
 ## Waiting
 
 Most waits are short, so for the first 300 ms show nothing. Then show grey shapes where the content will be, and after
-three seconds a sentence that says what is happening. `Waiting.tsx` has all three, and `BusyMark` is for a button. A
-share is shown only when it is measured, never guessed from a clock.
+three seconds a sentence that says what is happening. `Waiting.tsx` has all three, and `BusyMark` is for a button. Beside
+a line of words that says what is running stands the logo's small moon, `EnergyMark`. A share is shown only when it is
+measured, never guessed from a clock.
 
 ## What deserves a notice
 
@@ -316,7 +320,28 @@ share is shown only when it is measured, never guessed from a clock.
 - Line art in one color. A frame with a hill is a photo, dashed means not there yet, and the one tinted shape is what
   changes.
 - It moves once, when it appears.
+- The start screen and an empty project show the logo instead (`StartMoon`), as the door that photos go in through: its
+  arches light up while files are held over the window, and on the start screen the door grows when they are let go.
 - A warning keeps its icon. An empty part inside a busy panel is one quiet sentence.
+
+## The logo in small
+
+The logo is a moon of small arches, open to the right, with one coral door in the opening. Parts of it stand in four
+places and nowhere else: not in panels, not on tools, not behind text. A photo editor stays quiet beside a photo.
+
+1. **The moon photos go in through** (`StartMoon`): the start screen and an empty project.
+2. **The waiting sign** (`EnergyMark`): beside words that say what is running. The arches light up one after another, from
+   the upper tip round to the lower one, and then the door. With a measured share they fill in that order.
+3. **The small door** (`DoorMark`) has one meaning: something here is new, or not saved yet. On a photo it is larger and
+   has a dark edge. It is grey where nothing can be lost yet, on a photo that was only opened. An error, a recording and
+   a color keep their dot.
+4. **One arch for each photo** (`PhotoArches`): in a run over several photos, beside the numbers. Done ones have the
+   color of the text, the one at work is coral, the rest are dim. A failed one is yellow and stands taller. With more
+   than forty photos an arch stands for several.
+
+At rest the arches are grey and only the door is bright. The motion is opacity alone, in CSS, so it goes on while the page
+computes; it stands still in a hidden tab and with reduced motion. The drawing comes from `src/lib/brandDrawing.ts`, and
+the door's coral is `--door`. Ask's spark has the same coral, so a door beside it stands clear of it.
 
 ## Ask's living details
 
@@ -326,7 +351,8 @@ share is shown only when it is measured, never guessed from a clock.
   of words. They are the only things that go on moving, and only while work runs. With `ask={false}` they show other
   work without lighting the Ask button.
 - **A mark tells a fact.** The spark is where Ask acts, a ring is a state, a tick is settled, a bar across the ring is
-  refused or discarded, a dashed ring is not there yet. Take the shapes from `askSpark.ts`; do not draw them again.
+  refused or discarded, a dashed ring is not there yet. The small door beside the spark is a draft that waits. Take the
+  shapes from `askSpark.ts`; do not draw them again.
 - **Steps** are an `AskStepTrack`. It follows the work and never a clock.
 - **The tools step back while a draft shows.** In Dark the rail and the options row fade a little; they come back under
   the pointer.

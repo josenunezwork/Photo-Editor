@@ -29,6 +29,8 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   recipeNoPhotos: 'This project has no photos to run on.',
   /** One line per hold reason; the photos it held are listed under it. */
   heldGroup: (sentence: string, count: number) => `${sentence} · ${countNoun(count, 'photo')}`,
+  /** Of the ready photos, those the automation may not make bigger; each says so on its tile. */
+  keptSize: (count: number) => `${countText(count)} kept at ${count === 1 ? 'its' : 'their'} own size`,
   /** The recorded needs-the-app sentence, worded to match the button beside it. */
   heldNeedsEditor: 'This step needs the editor',
   /**

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { MOTION_EASE, MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
+import { useSvgLoopsPauseWhenHidden } from '@/ui/primitives/svgLoops';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { engineConnectionState, engineImageServiceOff } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';

@@ -5,8 +5,10 @@ import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 import type { Document } from '@/model/Document';
 import { useLibraryStore } from '@/state/libraryStore';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
+import { unseenLossNotes } from '@/ui/projects/projectDocumentLinkState';
 import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
+import { LAYERS_LEFT_OUT_MESSAGE } from '@/lib/project/layersLeftOut';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { openAskSetProjectPhoto } from './askSetProject';
@@ -152,7 +154,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
             target = { id: item.id, name: item.name, ...(item.projectRefId ? { projectRefId: item.projectRefId } : {}), preview: preview ?? null, ...(preview ? {} : { reason: COPY.previewFailed }) };
           } catch (error) {
             const message = error instanceof Error ? error.message : '';
-            const reason = [ASK_PROJECT_COPY.briefBlocked, ASK_PROJECT_COPY.whiteBlocked, COPY.loadFailed].includes(message) ? message : COPY.previewFailed;
+            const reason = [ASK_PROJECT_COPY.briefBlocked, ASK_PROJECT_COPY.whiteBlocked, COPY.loadFailed, LAYERS_LEFT_OUT_MESSAGE].includes(message) ? message : COPY.previewFailed;
             target = { id: entry.id, name: entry.name, preview: null, reason };
           }
           if (abort.signal.aborted) return;
@@ -223,6 +225,9 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
               tentative.rollback(command);
               throw storageFullErrorFor(error, STORAGE_FULL_OPERATION.keep, document.width * document.height * 4) ?? error;
             }
+            // The save's own notice is behind this sheet.
+            const lost = unseenLossNotes(document).join(' ');
+            if (lost) setTargets(current => current.map(item => item.id === target.id ? { ...item, reason: lost } : item));
           } finally {
             editor.releaseDocumentIsolation(token, () => useEditorStore.getState().document === expected
               && (expected !== before || useEditorStore.getState().history === editor.history), tentative.finish);

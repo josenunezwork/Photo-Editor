@@ -21,10 +21,8 @@ vi.mock('@/lib/library/linkedSource', async (importOriginal) => ({ ...await impo
   readLinkedFile: async () => ({ ok: true, file: new File([linkedBytes], 'c.jpg') }) }));
 
 /** The finder, whose close look at an outline is the outline. */
-vi.mock('@/ui/canvas/segmentation-lazy/askObjectSelector', () => ({ warmAskObjectSelector: async () => true, refineAskObject: async ({ mask }: { mask: Float32Array }) => mask,
-  enlargeMask: (_cells: Float32Array, _w: number, _h: number, width: number, height: number) => new Float32Array(width * height).fill(1) }));
-vi.mock('@/lib/image/tiffLayers', () => ({
-  readTiffPhotoshopLayersFromFile: async () => ({ parsed: { document: makeSingleLayerDocument(), layerAssets: {}, maskAssets: {} } }) }));
+vi.mock('@/ui/canvas/segmentation-lazy/askObjectSelector', () => ({ askObjectSelectorWorkSize: () => ({ width: 1, height: 1 }), warmAskObjectSelector: async () => true,
+  refineAskObject: async ({ mask }: { mask: Float32Array }) => mask }));
 
 // The real Library and the real save; only the canvas a photo is drawn on and the folder on disk are stood in for.
 const editor = useEditorStore.getState(), library = useLibraryStore.getState(), tabs = useDocumentTabsStore.getState();
@@ -65,7 +63,7 @@ beforeEach(async () => {
       const known = stored.get(source.kind === 'snapshot' ? source.tileDocumentId : `tiles-${id}`), value = await file?.text();
       if (!known) throw new Error('The stored photo is gone.');
       const document = file ? { ...known, layers: known.layers.map((layer) => ({ ...layer, sourceProvenance: { original: { fingerprint: { value } } } as never })) } : known;
-      return { document, renderer: {} as never, release: vi.fn(), take: (edited) => ({ document: edited, thumbnail: async () => thumbnail, store: async () => {
+      return { document, renderer: { readLayerAlphaNear: () => 1, readLayerPixelBounds: () => null } as never, release: vi.fn(), take: (edited) => ({ document: edited, thumbnail: async () => thumbnail, store: async () => {
         saves += 1;
         stored.set(`given-${String(saves)}`, edited);
         return { tileDocumentId: `given-${String(saves)}`, fidelity: 'editable', estimatedBytes: 16 } as never;
@@ -122,14 +120,6 @@ it('takes a photo linked to a file back to it, and Redo gives the edit again whi
   linkedBytes = 'another picture';
   expect(await again!.kept!.redo()).toBeNull();
   expect(await heads()).toEqual(['tiles-a', 'tiles-b', 'folder']);
-});
-
-it('leaves a linked file with layers as it is, which read like a photo would lose them', async () => {
-  linkedBytes = 'II*\0';
-  const row = (await loadProjectStrict('p'))!;
-  await saveProject({ ...row, documents: [photo('a'), photo('b'), photo('c', { kind: 'folder', grantId: 'f'.repeat(32), path: 'c.tif' })] });
-  expect((await give(['b', 'c'])).refused).toEqual([{ title: 'c.jpg', reason: COPY.layered }]);
-  expect(await heads()).toEqual(['tiles-a', 'given-1', 'folder']);
 });
 
 it('leaves a photo alone in Undo that was saved again since', async () => {

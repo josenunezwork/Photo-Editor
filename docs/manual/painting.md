@@ -59,6 +59,9 @@ are not part of the photo’s file. Brush and Eraser each remember their tip.
 scratch or a fold, starting beside the photo where it runs over the edge. **Spot Healing** finds good surroundings by
 itself. If it takes the wrong ones, choose **Sampled** and ⌥-click the place it should copy from.
 
+**The ring of a coffee cup.** Make the Healing Brush a little wider than the ring’s line and drag once round it. When you let
+go, the brown is gone and the picture under it is still there. Wine, tea and ink that you can see through go the same way.
+
 ![The Healing Brush halfway along a white scratch in the sky of an old photo: where it has been, the scratch is gone](../screenshots/painting-heal.webp)
 
 **Dust all over.** **Edit ▸ Find Specks…** rings what it finds. The slider goes from few to many; click a ring to leave

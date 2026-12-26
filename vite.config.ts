@@ -557,7 +557,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/cropOperationRect.ts' },
   { chunk: 'agent-set-pixels', match: 'exact', path: 'src/lib/automation/agent/creativePartner/setPhotoGeometry.ts' },
   // The set preview worker gives backdrop back (Ask's rules would bring the page along); the edge fit loads on first use, not with every segmentation worker.
-  ...(['automation/agent/creativePartner/regions/replacementSubjectMatte', 'automation/agent/creativePartner/regions/replacementBackdropSurface', 'automation/agent/creativePartner/regions/replacementFloorShadow', 'selection/objectEdgeFit', 'selection/hardCutoutEdge', 'selection/subjectFinish', 'selection/subjectByHue', 'selection/darkOutline', 'selection/thingUnderClick', 'selection/subjectAcrossSurfaces', 'selection/subjectOpenings', 'selection/subjectOutline', 'selection/subjectEdge', 'selection/subjectPieces', 'selection/subjectByOutline', 'selection/subjectPerson', 'selection/personEdge', 'selection/hairBand'] as const)
+  ...(['automation/agent/creativePartner/regions/replacementSubjectMatte', 'automation/agent/creativePartner/regions/replacementBackdropSurface', 'automation/agent/creativePartner/regions/replacementFloorShadow', 'selection/objectEdgeFit', 'selection/objectMark', 'selection/hardCutoutEdge', 'selection/subjectFinish', 'selection/subjectByHue', 'selection/darkOutline', 'selection/thingUnderClick', 'selection/subjectAcrossSurfaces', 'selection/subjectOpenings', 'selection/subjectOutline', 'selection/subjectEdge', 'selection/subjectPieces', 'selection/subjectByOutline', 'selection/subjectPerson', 'selection/personEdge', 'selection/hairBand'] as const)
     .map((name): ManualChunkSourcePin => ({ chunk: 'agent-set-pixels', match: 'exact', path: `src/lib/${name}.ts` as const })),
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/plainBackgroundCutout.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/contrastSubjectCutout.ts' },
@@ -576,6 +576,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/pointObjectWorkerJob.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/automation/agentRun/creative/partner/area/askAreaBrushRaster.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/selection/areaMaskFeather.ts' },
+  // The finder's own code calls it, so it may not sit in `agent-preparation-shared`, which loads this chunk first.
+  { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/selection/areaMaskWorkerClient.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts' },
@@ -723,6 +725,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/automation/generalImage/screenedPoissonBlend.ts',
     'src/lib/automation/generalImage/seamContourColour.ts',
     'src/lib/automation/generalImage/selectiveCropBackdrop.ts',
+    'src/lib/marketplace/backdropSampler.ts',
     'src/lib/automation/generalImage/sources/fillSource.ts',
     'src/lib/automation/generalImage/sources/railExtrusion.ts',
     'src/lib/automation/generalImage/sources/removalDraftSignals.ts',
@@ -824,6 +827,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'menu-rare-color-range', match: 'exact', path: 'src/ui/dialogs/ColorRangeDialog.tsx' },
   { chunk: 'menu-rare-color-range', match: 'exact', path: 'src/ui/dialogs/colorRangeSelection.ts' },
   { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/FilterPreviewHost.tsx' },
+  { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/activeLayerSample.ts' },
   { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/filterDialogPreviewParams.ts' },
   { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/FilterLoupe.tsx' },
   { chunk: 'photo-action-preview', match: 'exact', path: 'src/ui/dialogs/filterDialogLoupePlan.ts' },
@@ -958,6 +962,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/panels/recorded-lazy/recordedPictureCopy.ts',
     'src/lib/automation/recorded/recordedBatch.ts',
     'src/lib/automation/recorded/recordedStepContext.ts',
+    'src/lib/automation/recorded/recordedShape.ts',
     'src/lib/automation/recorded/recordedCompile.ts',
     'src/lib/automation/recorded/recordedCrop.ts',
     // Replay planning over the compiler; History's sheet and the project Run Automation reader both reach it.
@@ -990,6 +995,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/panels/recorded-lazy/RecordedSteerAskCard.tsx',
     'src/ui/panels/recorded-lazy/recordedContextCapture.ts',
     'src/ui/panels/recorded-lazy/recordedHandWork.ts',
+    'src/ui/panels/recorded-lazy/recordedLooksLeft.ts',
     'src/ui/panels/recorded-lazy/recordedPictures.ts',
     'src/ui/panels/recorded-lazy/recordedHeldBox.ts',
     'src/ui/panels/recorded-lazy/endedRecording.ts',
@@ -1147,6 +1153,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextImportFidelity.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopTextExport.ts' },
   { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopShownLayers.ts' },
+  { chunk: 'photoshop', match: 'exact', path: 'src/lib/project/photoshopReadingLoss.ts' },
   // ag-psd source imports this encoder while its retained Pako inflater lives
   // in photoshop-vendor. Co-locate both to avoid an emitted static cycle.
   { chunk: 'photoshop-vendor', match: 'exact', path: 'src/lib/project/psdCompressionAdapter.ts' },

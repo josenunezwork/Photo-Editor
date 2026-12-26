@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import type { Document } from '@/model/Document';
 import { createId } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -7,10 +6,9 @@ import { useGiveEditStore, type AllPhotosRequest } from '@/state/giveEditStore';
 import type { PromptFrame } from '@/ui/canvas/segmentation-lazy/promptSegmentationProtocol';
 import { ASK_AREA_MOSTLY_PHOTO, askAreaMarkCoverage } from './askAreaClickedPart';
 import { askAreaRingPathData, traceAskAreaContourRings } from './askAreaContourPath';
+import { readAskAreaPickPhoto } from './askAreaPhotoRead';
 import { askAreaMarkRoot, clearAskMarkedArea } from './askAreaState';
 
-/** The finder reads a photo at most this long. */
-const LOOK_EDGE = 1024;
 /** The least of a photo a thing covers that could be known again in another one, as in sameThingLook.ts. */
 const LEAST_COVERAGE = 0.002;
 /** A mark that is still being made changes sooner than this. */
@@ -36,11 +34,10 @@ const ASK: AllPhotosRequest['ask'] = {
   clearMark: () => { clearAskMarkedArea(useEditorStore.getState().document); },
 };
 
-/** The photo as the person sees it, small. */
-function photoFrame(document: Document): PromptFrame | null {
-  const canvas = shopReadyPort(), pixels = canvas?.renderer()?.captureCompositeSample({ ...document, selection: null }, LOOK_EDGE);
-  if (!canvas || !pixels) return null;
-  canvas.markDirty();
+/** The photo as the person sees it, small: what the finder reads for a click. */
+async function photoFrame({ id, revision }: Document): Promise<PromptFrame | null> {
+  const pixels = await readAskAreaPickPhoto({ documentId: id, revision }, () => null);
+  if (!pixels) return null;
   const { data, height, width } = pixels;
   return { width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
 }
@@ -67,8 +64,8 @@ export function useAskAreaAllPhotos(document: Document | null, mask: Float32Arra
       const client = promptSegmentationClient();
       if (!await client.isCached() || signal.aborted) return;
       const { document: photo } = useEditorStore.getState();
-      const frame = photo && photo.id === documentId && photo.width * photo.height === mark.length ? photoFrame(photo) : null;
-      if (!photo || !frame) return;
+      const frame = photo && photo.id === documentId && photo.width * photo.height === mark.length ? await photoFrame(photo) : null;
+      if (!photo || !frame || signal.aborted) return;
       const looked = await client.somebody({ frame, outline: outlineOfMask(mark, photo.width, photo.height), signal });
       if (looked.ok && !looked.value && !signal.aborted) setThing(mark);
     };
@@ -76,8 +73,9 @@ export function useAskAreaAllPhotos(document: Document | null, mask: Float32Arra
     return () => { clearTimeout(timer); stop.abort(); };
   }, [documentId, isAskable, mark]);
   if (documentId === null || mask === null || thing !== mark) return null;
-  return () => {
-    const { document: photo } = useEditorStore.getState(), place = placeOf(documentId), frame = photo && photoFrame(photo);
+  const find = async () => {
+    const { document: photo } = useEditorStore.getState(), place = placeOf(documentId), frame = photo && await photoFrame(photo);
     if (photo && place && frame) useGiveEditStore.setState({ allPhotos: { projectId: place.projectId, photoId: place.photoId, frame, mark: { width: photo.width, height: photo.height, mask }, ask: ASK } });
   };
+  return () => { void find(); };
 }

@@ -8,7 +8,7 @@
 
 import type { PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { RecordedStepContextsV1 } from '@/lib/automation/recorded/recordedGeneralize';
-import { buildRecordedStepContextV1, type RecordedContextDocumentV1, type RecordedStepContextV1 } from '@/lib/automation/recorded/recordedStepContext';
+import { buildRecordedStepContextV1, withRecordedAreaV1, type RecordedContextDocumentV1, type RecordedStepContextV1 } from '@/lib/automation/recorded/recordedStepContext';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import type { Document } from '@/model/Document';
 import type { Command } from '@/state/history';
@@ -48,6 +48,13 @@ function captureContext(capture: RecordedContextCaptureV1, index: number, docume
   } catch {
     // A document the context builder refuses leaves the step as recorded.
   }
+}
+
+/** The recording as it stands, whatever is done to the photo next. One past its last entry is the photo as it is now. */
+export function standingRecordedCaptureV1(capture: RecordedContextCaptureV1, length: number, now: Document): RecordedContextCaptureV1 {
+  const kept = { ...capture, atlases: new Map(capture.atlases), contexts: new Map(capture.contexts) };
+  captureContext(kept, length, now);
+  return kept;
 }
 
 /** The role atlas read from the pixels of `documentId` at `revision`; used by the step that starts from it. */
@@ -167,13 +174,13 @@ export function recordedContextsOfV1(capture: RecordedContextCaptureV1): Recorde
   const out = new Map<number, RecordedStepContextV1>();
   for (const [index, context] of capture.contexts) {
     const input = capture.inputs.get(context);
-    const atlas = input ? capture.atlases.get(input.revision) : undefined;
-    if (!input || !atlas) {
+    if (!input) {
       out.set(index, context);
       continue;
     }
+    const { document: { selection }, document, revision } = input, atlas = capture.atlases.get(revision) ?? null;
     try {
-      out.set(index, buildRecordedStepContextV1(contextDocumentOf(input.document), input.document.selection, atlas));
+      out.set(index, withRecordedAreaV1(atlas ? buildRecordedStepContextV1(contextDocumentOf(document), selection, atlas) : context, selection, atlas));
     } catch {
       out.set(index, context);
     }

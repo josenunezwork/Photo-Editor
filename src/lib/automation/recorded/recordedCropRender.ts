@@ -6,10 +6,12 @@
  */
 
 import type { FrameSide, Rgb } from '@/lib/document/canvasFrame';
+import type { PhotoBox } from '@/lib/marketplace/backdropSampler';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
+import type { LayoutTransform } from '@/lib/marketplace/layout';
 import { resampleFramingRgba } from '@/lib/marketplace/resample';
 import type { RecordedAutomationV1, RecordedStepV1 } from './recordedAutomationTypes';
-import type { RecordedCompiledPlanV1, RecordedFramedPhotoV1, RecordedPhotoBindingV1 } from './recordedCompile';
+import type { RecordedCompiledPlanV1, RecordedFramedPhotoV1, RecordedFrameStepV1, RecordedPhotoBindingV1 } from './recordedCompile';
 import { recordedCanvasOnV1, recordedCropOnV1, type RecordedCropPlaceV1 } from './recordedCrop';
 import { flattenOnto, isRecordedEffectStepV1, type RecordedFrameOnPhotoV1, type RecordedRasterV1 } from './recordedDocumentRender';
 import { recordedHoldsOfV1, type RecordedReplayPlanV1 } from './recordedReplay';
@@ -55,15 +57,21 @@ export interface RecordedCroppedPhotoV1 {
 const onPhotoLayer = (step: RecordedStepV1): boolean => !step.from.producer.endsWith('-adjustment')
   && (step.kind === 'role-layer' || (step.kind === 'document' && isRecordedEffectStepV1(step.literal)));
 
-function partsOf(automation: RecordedAutomationV1, cropIds: readonly string[]): RecordedPartV1[] {
-  const last = cropIds.length;
-  const groups = [0, last].flatMap((on) => [...cropIds, ''].map((_, frame) => ({ frame, on, steps: [] as RecordedStepV1[] })));
+/** Whether none of these cut into the photo they were recorded on. */
+const areAllLarger = (crops: readonly RecordedFrameStepV1[]): boolean => crops.every((step) => 'canvas' in step
+  && step.canvas.width >= step.canvas.of.width && step.canvas.height >= step.canvas.of.height);
+
+function partsOf(automation: RecordedAutomationV1, crops: readonly RecordedFrameStepV1[]): RecordedPartV1[] {
+  const last = crops.length, isSized = [...automation.constraints, ...automation.steps].some(({ kind }) => kind === 'frame' || kind === 'reframe');
+  const groups = [0, last].flatMap((on) => [...crops, null].map((_, frame) => ({ frame, on, steps: [] as RecordedStepV1[] })));
   let frame = 0, isFramed = false;
   for (const step of automation.steps) {
     // A frame step leaves a new photo, so a look after it lies over that one.
     isFramed ||= step.kind === 'reframe';
-    if (step.id === cropIds[frame]) frame += 1;
-    else groups[(onPhotoLayer(step) && !isFramed ? 0 : last + 1) + frame]!.steps.push(step);
+    if (step.id === crops[frame]?.stepId) { frame += 1; continue; }
+    // The size asked for makes another picture around the product: words and logos lie on that one, where it cannot cut them.
+    const isOnLast = isSized && step.kind === 'document' && step.placed !== undefined && areAllLarger(crops.slice(frame));
+    groups[(onPhotoLayer(step) && !isFramed ? 0 : last + 1) + (isOnLast ? last : frame)]!.steps.push(step);
   }
   return groups.flatMap(({ steps, ...at }, index) => {
     // People and products are counted on the photo itself, once.
@@ -147,7 +155,7 @@ function fillUnder(data: Uint8Array, { width, height }: Size, { color, canvas, m
   }
 }
 
-/** What an automatic fill shows past the photo: the middle colour of its edges. */
+/** The middle colour of the photo's edges: what an automatic fill shows past a photo on one even color. */
 async function edgeFill({ width, height, data }: RecordedRasterV1): Promise<Rgb> {
   const { edgeColor } = await import('@/lib/document/canvasFrame');
   const column = (x: number): Uint8Array => {
@@ -158,18 +166,61 @@ async function edgeFill({ width, height, data }: RecordedRasterV1): Promise<Rgb>
   return edgeColor([data.subarray(0, width * 4), data.subarray((height - 1) * width * 4), column(0), column(width - 1)]) ?? [255, 255, 255];
 }
 
+/** The pixels a mask covers, as one box. */
+function boxOf(mask: Uint8Array, { width, height }: Size): PhotoBox {
+  let left = width, top = height, right = 0, bottom = 0;
+  for (let y = 0, at = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 1) {
+    if (mask[at]! < 128) continue;
+    left = Math.min(left, x);
+    right = Math.max(right, x + 1);
+    top = Math.min(top, y);
+    bottom = y + 1;
+  }
+  return { left, top, right, bottom };
+}
+
+/**
+ * The photo with its own background carried on into the room around it; `color`, the middle one, where that background is
+ * even. It is measured on `bare`, the photo without the words and pictures put on it.
+ */
+async function onItsBackdrop(picture: RecordedRasterV1, bare: RecordedRasterV1, layout: LayoutTransform, color: Rgb, product: Uint8Array): Promise<Uint8Array> {
+  const { scale, translateX, translateY, canvas } = layout;
+  const { createWideBackdropSampler, fitBackdropEdges, isEvenBackdrop } = await import('@/lib/marketplace/backdropSampler');
+  const edges = fitBackdropEdges(bare, [boxOf(product, bare)], color, { left: -translateX / scale, top: -translateY / scale,
+    right: (canvas.width - translateX) / scale, bottom: (canvas.height - translateY) / scale });
+  if (isEvenBackdrop(edges, color)) return resampleFramingRgba(picture, layout, color);
+  const data = resampleFramingRgba(picture, layout), backdrop = createWideBackdropSampler(picture, edges, color), rgb = new Float64Array(3);
+  for (let y = 0, at = 0; y < canvas.height; y += 1) for (let x = 0; x < canvas.width; x += 1, at += 4) {
+    const cover = data[at + 3]! / 255;
+    if (cover === 1) continue;
+    const u = (x + 0.5 - translateX) / scale, v = (y + 0.5 - translateY) / scale;
+    // Where the photo itself is see-through there is nothing to carry on.
+    if (cover > 0 || (u >= 0 && v >= 0 && u < picture.width && v < picture.height)) rgb.set(color);
+    else backdrop(u, v, rgb);
+    for (let channel = 0; channel < 3; channel += 1) {
+      const own = rgb[channel]!;
+      data[at + channel] = cover === 0 ? own : encodeLinear(SRGB8_TO_LINEAR[data[at + channel]!]! * cover + SRGB8_TO_LINEAR[own]! * (1 - cover));
+    }
+    data[at + 3] = 255;
+  }
+  return data;
+}
+
 /**
  * The photo on the output of a size rule or a frame step, and `carry` for a mask made on the photo. `of` is the photo's
- * own size when `picture` is a small copy of it; the output is then no larger than that copy.
+ * own size when `picture` is a small copy of it; the output is then no larger than that copy. `bare` is the picture
+ * without the words and pictures put on it, `product` the product's mask there; null when it stands on no plain
+ * background, and a street or a table is not carried on.
  */
-export async function recordedFramedPictureV1(picture: RecordedRasterV1, { width, height, photo, padding }: RecordedFramedPhotoV1,
-  of: Size | null): Promise<Readonly<{ raster: RecordedRasterV1; carry: (mask: Uint8Array) => Uint8Array }>> {
+export async function recordedFramedPictureV1(picture: RecordedRasterV1, { width, height, photo, padding }: RecordedFramedPhotoV1, of: Size | null,
+  bare: RecordedRasterV1, product: Uint8Array | null): Promise<Readonly<{ raster: RecordedRasterV1; carry: (mask: Uint8Array) => Uint8Array }>> {
   const share = of ? Math.min(1, Math.max(picture.width, picture.height) / Math.max(width, height)) : 1;
   const canvas: Size = { width: Math.max(1, Math.round(width * share)), height: Math.max(1, Math.round(height * share)) };
   const scale = (photo.scale * share * (of ?? picture).width) / picture.width, left = photo.x * share, top = photo.y * share;
-  const fill = padding === 'auto' ? await edgeFill(picture) : padding === 'transparent' ? undefined : padding;
-  const data = resampleFramingRgba(picture, { scale, translateX: left, translateY: top, canvas, mode: 'centre',
-    placedBox: { left, top, right: left + picture.width * scale, bottom: top + picture.height * scale } }, fill);
+  const layout: LayoutTransform = { scale, translateX: left, translateY: top, canvas, mode: 'centre',
+    placedBox: { left, top, right: left + picture.width * scale, bottom: top + picture.height * scale } };
+  const fill = padding === 'auto' ? await edgeFill(bare) : padding === 'transparent' ? undefined : padding;
+  const data = padding === 'auto' && product && fill ? await onItsBackdrop(picture, bare, layout, fill, product) : resampleFramingRgba(picture, layout, fill);
   return {
     raster: { ...canvas, data },
     carry: (mask) => (mask.every((value) => value === 255) ? new Uint8Array(canvas.width * canvas.height).fill(255)
@@ -238,7 +289,7 @@ export async function recordedCroppedPhotoV1(automation: RecordedAutomationV1, c
   })];
   return {
     frames,
-    parts: partsOf(automation, crops.map(({ stepId }) => stepId)),
+    parts: partsOf(automation, crops),
     joined: (replays) => {
       const preconditions = [...replays.flatMap(({ binding }) => binding.preconditions),
         ...crops.map(({ stepId }, at) => ({ stepId, ok: cuts[at]!.reason === null, reason: cuts[at]!.reason }))];

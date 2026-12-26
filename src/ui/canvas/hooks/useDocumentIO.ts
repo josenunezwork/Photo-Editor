@@ -18,14 +18,15 @@ import { flushSync } from 'react-dom';
 import { announceAskPhotoOpened } from '@/lib/shell/askPhotoOpen';
 import { CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
 import { lastCopiedLayers } from '@/state/copiedLayers';
-import { centredPlacement, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
+import { centredPlacement, copiedAiMade, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
 import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
+import { PhotoLeftAloneError, rememberReducedBits } from '@/lib/project/layersLeftOut';
 import { FileOpenRefusal, MemoryLimitRefusal, OpenEditRefusal } from './fileOpenRefusal';
 import { showMemoryLimit } from '@/ui/canvas/memoryLimitToast';
 import type { OversizedKind } from '@/lib/project/oversizedDocument';
 import type { SizeRefusal } from '@/ui/dialogs/oversizedFileCopy';
 import { commitSmartObjectContentsTab, openSmartObjectContentsTab } from './smartObjectContentsTab';
-import { framePlaced, frameForPlacedImage, notePlaced, placedSetStep, placementInSet } from './placedSet';
+import { framePlaced, frameForPlacedImage, notePlaced, placedSetStep, placedSetUndone, placementInSet } from './placedSet';
 import { maskedToSelection } from './pasteInto';
 import { usePlaceFiles } from './usePlaceFiles';
 import { REPLACE_CONTENTS_COPY } from './replaceContentsCopy';
@@ -597,6 +598,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         const extraNotes = await openedNotes;
 
         const { document: nextDocument, warning, resized, fullResolutionReady } = decoded;
+        if (options.executionGateAlreadyOwned) rememberReducedBits(nextDocument, warning);
         let publicationFailed = false;
         if (fullResolutionReady) {
           const primaryLayer = nextDocument.layers[0];
@@ -688,7 +690,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (sourceDocumentEditIsActive()) {
         throw new OpenEditRefusal(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : useEditorStore.getState().opacityDraft ? LAYER_OPACITY_DRAFT_COPY.blocked : 'Finish or cancel the active edit before placing an image.');
       }
-      const copiedLayers = options.pasted && !options.into ? lastCopiedLayers() : null;
+      // Undo came while this file waited for its turn; `usePlaceFiles` then ends the round.
+      if (options.placedSet && placedSetUndone(options.placedSet)) throw new FileOpenRefusal('The document changed while the image was being placed. Try again.');
+      const copiedLayers =options.pasted && !options.into ? lastCopiedLayers() : null;
       const pastedLayers = copiedLayers && await (await import('./pasteCopiedLayers')).pasteCopiedLayers({ file, layers: copiedLayers, renderer: compositor,
         mayPaste: () => !options.placing?.signal.aborted && !tabTransitionRef.current && !sourceDocumentEditIsActive() });
       if (pastedLayers) {
@@ -793,6 +797,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const placement = 'size' in covering ? covering : placed(svg?.size ?? layer.size);
       const unmasked: Layer = {
         ...layer,
+        ...(options.pasted ? copiedAiMade(layer.size) : {}),
         ...(frame ? { clipToBelow: true } : {}),
         parentId: frame ? frame.parentId : parentId,
         name: layer.name === PASTED_IMAGE_NAME ? pastedImageName(currentDocument.layers) : layer.name,
@@ -1829,7 +1834,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
 
       if (documentBefore) await hydratePagedDocument(documentBefore);
-      if (options.executionGateAlreadyOwned && error instanceof TextureLimitError) throw error;
+      if (options.executionGateAlreadyOwned && (error instanceof TextureLimitError || error instanceof PhotoLeftAloneError)) throw error;
       storageFailure = error instanceof (await import('./documentTabPaging')).DocumentPagingStorageError;
       if (!storageFailure && opening?.signal.aborted) {
         // The person asked for this ending, so there is nothing to report.
@@ -1948,12 +1953,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const opened = await runAsNewDocumentTab(
       title,
       async (transitionToken) => {
-        await openImage(
+        const openPicture = () => openImage(
           file,
           'open',
           { ...options, pasted, confirmDiscard: false, deferPublication: (effect) => publicationEffects.push(effect) },
           transitionToken,
         );
+        if (options.mayHoldLayers) await (await import('./layeredFile')).openWithLayers(file, { compositorRef, openPicture, setLoadedDocument, transitionToken });
+        else await openPicture();
       },
       {
         origin: pasted ? undefined : { kind: 'opened-file', name: file.name },
@@ -1968,7 +1975,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     );
     return opened;
 
-  }, [openImage, runAsNewDocumentTab, showToast]);
+  }, [compositorRef, openImage, runAsNewDocumentTab, setLoadedDocument, showToast]);
 
   /**
    * CR9 § 3A — the transient lease, made independent of what opened the tab.
@@ -2225,6 +2232,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           recordRecent: false,
           executionGateAlreadyOwned: true,
           allowTextureLimitResize: options.allowTextureLimitResize === true,
+          // The smaller copy a person agreed to is one picture.
+          mayHoldLayers: options.allowTextureLimitResize !== true,
           preserveHubOnOpen: options.preserveHubOnOpen,
         },
         true,
@@ -4042,6 +4051,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
 export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   const {
+    ensureRendererReady,
     activeDocumentTabIdRef,
     assertSnapshotResourcePixels,
     captureRecentAssetRef,
@@ -4074,6 +4084,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     switchDocumentTab,
     withTransientDocumentLease,
   } = ports;
+  const readMaxTextureSize = useCallback(async (): Promise<number> => {
+    await ensureRendererReady?.();
+    return compositorRef.current?.caps.maxTextureSize ?? 0;
+  }, [compositorRef, ensureRendererReady]);
   /** Read when the notice's button is pressed; the openers are made after the one that shows it. */
   const projectPhotoOpenersRef = useRef<Pick<CanvasActions, 'closeDocumentTab' | 'openFileByMode' | 'openLibrarySnapshotInTab' | 'showToast' | 'switchDocumentTab'> | null>(null);
   const tabShowingFile = useCallback((file: File, handle: FileSystemFileHandle | null | undefined): Promise<string | null> => (
@@ -4148,7 +4162,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       // Not for a batch, which would say it once per file.
       const noteIfAlsoInProject = (opened: boolean): void => {
         if (!opened || !handle || !projectPhotoOpenersRef.current || !options.goToOpenTab || mode !== 'open' || options.onOpenFailure) return;
-        void import('../alsoInProjectNotice').then((notice) => notice.noteAlsoInProject(handle, () => ({
+        void import('@/ui/canvas/alsoInProjectNotice').then((notice) => notice.noteAlsoInProject(handle, () => ({
           ...projectPhotoOpenersRef.current!, canAddDocumentTab: hasDocumentTabCapacity(documentTabsRef.current),
         }))).catch(() => undefined);
       };
@@ -4200,7 +4214,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           // A TIFF with Photoshop layers opens as those layers, as project ingest stores it. Every doubt the
           // reader has (and a document above this GPU's texture limit, which the flat path can resize)
           // opens the flat first image exactly as before. Placing always takes the flat image.
-          const layeredTiff = mode === 'open' ? await (opening ? opening.race(readEditorLayeredTiff(file, compositorRef.current?.caps.maxTextureSize ?? 0)) : readEditorLayeredTiff(file, compositorRef.current?.caps.maxTextureSize ?? 0)) : null;
+          const readingLayers = mode === 'open' ? readEditorLayeredTiff(file, readMaxTextureSize) : null;
+          const layeredTiff = await (readingLayers && opening ? opening.race(readingLayers) : readingLayers);
           if (layeredTiff) {
             const opened = await openPhotoshopInDocumentTab(file, { ...options, recentCaptureToken }, layeredTiff);
             noteIfAlsoInProject(opened === true);
@@ -4242,7 +4257,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         }
       }
   },
-    [activeDocumentTabIdRef, activeRecentCaptureTokensRef, compositorRef, documentTabsRef, importProjectArchiveFile, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, latestRecentCaptureTokensRef, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, recentKindOf, rememberReopenedFile, showToast, switchDocumentTab, tabShowingFile],
+    [activeDocumentTabIdRef, activeRecentCaptureTokensRef, documentTabsRef, importProjectArchiveFile, isPhotoshopFileCandidate, isProjectArchiveFileCandidate, latestRecentCaptureTokensRef, openImageInDocumentTab, openOpenRasterInDocumentTab, openPhotoshopInDocumentTab, openProjectInDocumentTab, pendingHandlesRef, readMaxTextureSize, recentCapturePredecessorsRef, recentCaptureStatesRef, recentKindOf, rememberReopenedFile, showToast, switchDocumentTab, tabShowingFile],
   );
 
   // Open a batch of picked/imported files, each into its own document tab. Stops
@@ -4780,7 +4795,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     });
   }, [runAsNewDocumentTab]);
 
-  /** Replace the source while retaining the scene and native snapshots for history replay. */
+  /** Replaces the source and keeps the scene; History holds the picture that does not show. */
   const replaceLayerContents = useCallback(async function replace(file: File): Promise<void> {
     const compositor = compositorRef.current;
     const currentDocument = useEditorStore.getState().document;
@@ -4813,11 +4828,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const initialBridge = initial.resourceBridge;
     if (!initialBridge) throw new Error('The renderer is unavailable.');
     const originalSize = layerSourceSize(target);
-    const methods = { capture: compositor.captureLayerResourceSnapshot, restore: compositor.restoreLayerResourceSnapshotChecked, compare: compositor.layerResourceSnapshotMatchesChecked,
+    const methods = { copy: compositor.copyLayerForUndo, restore: compositor.returnLayerFromBackup, proof: compositor.captureLayerHistoryResourceProof,
       witness: compositor.layerResourceWitnessMatches, upload: compositor.uploadImageToLayer,
       matches: compositor.layerResourceMatches, absent: compositor.layerResourceAbsent,
       install: compositor.installLayerPixelsChecked, resample: compositor.resampleDrawableToLayer,
-      dispose: compositor.disposeLayerResource };
+      dispose: compositor.disposeBackupResource };
     const sourceWitness = compositor.captureLayerResourceWitness(target.id, originalSize.w, originalSize.h);
     if (!sourceWitness) throw new Error(REPLACE_CONTENTS_COPY.sourceUnavailable);
     const assertOwner = (checkSource = true): void => {
@@ -4827,11 +4842,11 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           && state.documentReplacementEpoch === initial.documentReplacementEpoch && state.history === initial.history
           && state.resourceBridge === initialBridge && state.activeLayerId === initial.activeLayerId
           && state.selectedLayerIds === initial.selectedLayerIds && state.activeEditTarget === initial.activeEditTarget
-          && compositor.captureLayerResourceSnapshot === methods.capture && compositor.restoreLayerResourceSnapshotChecked === methods.restore && compositor.layerResourceSnapshotMatchesChecked === methods.compare
+          && compositor.copyLayerForUndo === methods.copy && compositor.returnLayerFromBackup === methods.restore && compositor.captureLayerHistoryResourceProof === methods.proof
           && compositor.layerResourceWitnessMatches === methods.witness && compositor.uploadImageToLayer === methods.upload
           && compositor.layerResourceMatches === methods.matches && compositor.layerResourceAbsent === methods.absent
           && compositor.installLayerPixelsChecked === methods.install && compositor.resampleDrawableToLayer === methods.resample
-          && compositor.disposeLayerResource === methods.dispose;
+          && compositor.disposeBackupResource === methods.dispose;
       };
       if (!matches() || (checkSource && !compositor.layerResourceWitnessMatches(sourceWitness)) || !matches()) {
         throw new FileOpenRefusal(REPLACE_CONTENTS_COPY.ownerChanged);

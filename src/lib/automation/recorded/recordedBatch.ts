@@ -4,7 +4,10 @@
  *
  * - `role-method`: a role-tier-only automation goes to `synthesizeProjectRoleMethod`
  *   as the RoleProgram `toProjectRoleMethodProgram` returns, and runs in the
- *   existing ProjectRoleMethods queue with its own review.
+ *   existing ProjectRoleMethods queue with its own review. Not when it sets a
+ *   size with looks alone: the project run draws that as Try on shows it, and
+ *   keeps a small photo at its size when asked to. Nor when an adjustment
+ *   covers an oval or a lasso: a RoleProgram knows only boxes.
  * - `recipe-batch`: anything with document steps goes to `project-batch-v1`
  *   with one bound `AutomationRecipe` per photo from `toPerPhotoRecipes`. A
  *   recipe batch runs recipe steps only, so role-tier steps in it are held as
@@ -15,7 +18,7 @@
  */
 
 import { projectRoleProgram } from '@/lib/automation/generalImage/projectMethodSynthesis';
-import type { RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
+import type { RoleLayer, RoleMatteExpr, RoleProgram } from '@/lib/automation/generalImage/roleProgramTypes';
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
 import type { RecordedHoldReasonKeyV1 } from './recordedAutomationCopy';
 import { bindRecordedToPhotoV1, type RecordedCompiledPlanV1, type RecordedPhotoFactsV1 } from './recordedCompile';
@@ -28,13 +31,37 @@ export function toProjectRoleMethodProgram(compiled: RecordedCompiledPlanV1): Ro
   return compiled.roleProgram ? projectRoleProgram(compiled.roleProgram) : null;
 }
 
-/** Role-method only when every step is carried by the RoleProgram (box-placed steps included); otherwise the recipe batch with holds. */
+/** A ring or hole matte: the CPU preview has no resolver for them (useRecordedReplayDraft `matte`). */
+function needsMatteResolver(expr: RoleMatteExpr): boolean {
+  if ('ring' in expr || 'holesOf' in expr) return true;
+  if ('union' in expr) return expr.union.some(needsMatteResolver);
+  if ('intersect' in expr) return expr.intersect.some(needsMatteResolver);
+  if ('minus' in expr) return expr.minus.some(needsMatteResolver);
+  if ('not' in expr) return needsMatteResolver(expr.not);
+  return false;
+}
+
+/** Whether the project run and Try on draw this layer: the CPU preview (`drawLayersV1`) has only adjustments, and no ring or hole mattes. */
+export function recordedRunDrawsLayerV1({ kind, protect, where }: RoleLayer): boolean {
+  return kind === 'adjust' && !needsMatteResolver(where) && !(protect && needsMatteResolver(protect));
+}
+
+/** A size with looks alone. One brightness for the whole set, and logos taken off, are for a role method to make. */
+function setsSizeOfLooks({ policies, post, pre, reframe }: RoleProgram): boolean {
+  return reframe?.kind === 'frame' && policies.toneSync !== 'set-median' && (policies.logos ?? 'keep') === 'keep' && [...pre, ...post].every(recordedRunDrawsLayerV1);
+}
+
+/**
+ * Role-method only when every step is carried by the RoleProgram (box-placed steps included, but not one that covers a
+ * part of its box) and the run does not draw it itself; otherwise the recipe batch with holds.
+ */
 export function recordedBatchRouteV1(compiled: RecordedCompiledPlanV1): RecordedBatchRouteV1 {
-  const roleOnly = compiled.documentSteps.length === 0
+  const program = compiled.documentSteps.length === 0
     && !compiled.crops
+    && !compiled.boxLayers.some(({ shape }) => shape)
     && compiled.unrepeatable.length === 0
-    && toProjectRoleMethodProgram(compiled) !== null;
-  return roleOnly ? 'role-method' : 'recipe-batch';
+    ? toProjectRoleMethodProgram(compiled) : null;
+  return program && !setsSizeOfLooks(program) ? 'role-method' : 'recipe-batch';
 }
 
 export interface RecordedBatchPhotoV1 {

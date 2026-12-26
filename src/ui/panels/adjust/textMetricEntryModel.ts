@@ -3,7 +3,10 @@ import { findLayerById, layerSourceSize, type Layer, type TextContent } from '@/
 import { commandPublishedForDocument, useEditorStore } from '@/state/editorStore';
 import { tryNormalizeTextUpdate } from '@/state/textStateHelpers';
 import { offsetKeepingWordsOnPhoto } from '@/state/textKeptOnPhoto';
-import { planPointTextLayerV1, textBoxRoomV1 } from '@/lib/text/pointTextSourcePlan';
+import { layerMovedToOffset } from '@/lib/layer/layerQuad';
+import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { planPointTextLayerV1, pointTextGrowthEligibleV1, textBoxReachV1, textBoxRoomV1 } from '@/lib/text/pointTextSourcePlan';
+import { textBoxShowingWords } from '@/lib/text/textBoxGrowth';
 
 type Editor = ReturnType<typeof useEditorStore.getState>;
 export type TextMetric = 'boxWidth' | 'boxHeight' | 'x' | 'y' | 'fontSize' | 'lineHeight' | 'letterSpacing'
@@ -96,6 +99,8 @@ export function parseTextMetricEntry(text: string): number | null {
 
 export function textMetricValue(layer: Layer, field: TextMetric): number {
   const text = layer.text!;
+  // Where the words start on the photo. A mask holds their layer still, so there it is the place in the layer.
+  if (field === 'x' || field === 'y') return (pointTextGrowthEligibleV1(layer) ? sourceToDocumentPoint(layer, text) : text)[field];
   if (field === 'boxWidth') return text.boxWidth ?? layerSourceSize(layer).w;
   if (field === 'boxHeight') return text.boxHeight ?? layerSourceSize(layer).h;
   if (field === 'fontWeight') return text.fontWeight ?? (text.bold ? 700 : 400);
@@ -110,25 +115,28 @@ function sameFields(left: object, right: object, except: readonly string[] = [])
     && Object.getOwnPropertyDescriptor(left, key)?.value === Object.getOwnPropertyDescriptor(right, key)?.value);
 }
 
+/** A layer that grows gets its perspective and its adjustments' areas anew, with the same numbers each time. */
+const sameNumbers = (left: unknown, right: unknown): boolean => left === right || JSON.stringify(left) === JSON.stringify(right);
+
 /** Confirms the exact captured source plan rather than a merely compatible expansion. */
 export function textMetricSuccessorMatches(after: Layer, planned: Layer): boolean {
-  return !!after.text && !!planned.text && sameFields(after, planned, ['text', 'offset', 'size', 'sourceSize'])
+  return !!after.text && !!planned.text && sameFields(after, planned, ['text', 'offset', 'size', 'sourceSize', 'quad', 'effects'])
+    && sameNumbers(after.quad, planned.quad) && sameNumbers(after.effects, planned.effects)
     && sameFields(after.text, planned.text) && sameFields(after.offset, planned.offset)
     && sameFields(after.size, planned.size) && sameFields(after.sourceSize, planned.sourceSize);
 }
 
-/** Only the existing setter publishes metrics; its exact native command witness confirms the result. */
-export function applyTextMetric(owner: TextMetricOwner, field: TextMetric, value: number, bounds: TextMetricBounds,
-  presented: () => boolean): 'applied' | 'unchanged' | 'refused' | 'unconfirmed' {
-  const before = useEditorStore.getState();
-  const layer = owner.layer.deref();
-  const text = owner.text.deref();
-  if (!presented() || !ownsTextMetric(owner, before) || !before.document || !layer || !text || !Number.isFinite(value)) return 'refused';
-  const bounded = Math.min(bounds.max, Math.max(bounds.min, value));
-  if (bounded === textMetricValue(layer, field)) return 'unchanged';
+/** The layer as the typed number makes it, and what is asked of its text: nothing when the words only go to another place. */
+function planTextMetric(layer: Layer, text: TextContent, field: TextMetric, value: number, photo: Document, drawn: boolean)
+  : Readonly<{ layer: Layer; patch: Partial<TextContent> | null }> | 'unchanged' | 'refused' {
+  if ((field === 'x' || field === 'y') && pointTextGrowthEligibleV1(layer)) {
+    const to = { ...layer.offset, [field]: layer.offset[field] + value - textMetricValue(layer, field) };
+    // The store moves by whole pixels.
+    return { patch: null, layer: layerMovedToOffset(layer, { x: Math.round(to.x), y: Math.round(to.y) }) };
+  }
   const size = layerSourceSize(layer);
-  const patch: Partial<TextContent> = { [field]: bounded };
-  const room = before.resourceBridge ? textBoxRoomV1(layer, before.document) : size;
+  const patch: Partial<TextContent> = { [field]: value };
+  const room = drawn ? textBoxRoomV1(layer, photo) : size;
   const requested = tryNormalizeTextUpdate(text, patch, size.w, size.h, room);
   const baseline = tryNormalizeTextUpdate(text, {}, size.w, size.h);
   if (!requested.ok || !baseline.ok) return 'refused';
@@ -144,10 +152,25 @@ export function applyTextMetric(owner: TextMetricOwner, field: TextMetric, value
   const candidate = needsCompanion ? tryNormalizeTextUpdate(text, patch, size.w, size.h, room) : requested;
   if (!candidate.ok) return 'refused';
   if (needsCompanion && sameFields(candidate.text, baseline.text)) return 'unchanged';
-  // Enlarged words stay on the photo, so the store may move the layer with its size.
-  const placed = field === 'fontSize' ? { ...layer, offset: offsetKeepingWordsOnPhoto(layer, candidate.text, before.document) } : layer;
-  const sourcePlan = planPointTextLayerV1(placed, candidate.text, field === 'x' || field === 'y');
-  if (sourcePlan.kind === 'refused' || !presented() || !ownsTextMetric(owner, useEditorStore.getState())) return 'refused';
+  // As the store does: a drawn box grows with its words, and enlarged words stay on the photo, so the layer may move.
+  const words = textBoxShowingWords(text, candidate.text, textBoxReachV1(layer, drawn ? photo : null).bottom);
+  const placed = field === 'fontSize' ? { ...layer, offset: offsetKeepingWordsOnPhoto(layer, words, photo) } : layer;
+  const plan = planPointTextLayerV1(placed, words);
+  return plan.kind === 'refused' ? 'refused' : { layer: plan.layer, patch };
+}
+
+/** Only the store's own commands publish metrics; the exact native command witness confirms the result. */
+export function applyTextMetric(owner: TextMetricOwner, field: TextMetric, value: number, bounds: TextMetricBounds,
+  presented: () => boolean): 'applied' | 'unchanged' | 'refused' | 'unconfirmed' {
+  const before = useEditorStore.getState();
+  const layer = owner.layer.deref();
+  const text = owner.text.deref();
+  if (!presented() || !ownsTextMetric(owner, before) || !before.document || !layer || !text || !Number.isFinite(value)) return 'refused';
+  const bounded = Math.min(bounds.max, Math.max(bounds.min, value));
+  if (bounded === textMetricValue(layer, field)) return 'unchanged';
+  const plan = planTextMetric(layer, text, field, bounded, before.document, before.resourceBridge !== null);
+  if (typeof plan === 'string') return plan;
+  if (!presented() || !ownsTextMetric(owner, useEditorStore.getState())) return 'refused';
   let dispatched = false;
   let interrupted = false;
   let publishedDocument: Document | null = null;
@@ -159,7 +182,7 @@ export function applyTextMetric(owner: TextMetricOwner, field: TextMetric, value
     const edit = owner.editTarget?.deref() ?? null;
     return contextMatches(owner, state) && document !== null && document !== before.document && document.revision === owner.revision + 1
       && !!target?.text && !target.locked && sameFields(before.document!, document, ['layers', 'revision'])
-      && textMetricSuccessorMatches(target, sourcePlan.layer)
+      && textMetricSuccessorMatches(target, plan.layer)
       && document.layers.length === before.document!.layers.length
       && before.document!.layers.every((entry, index) => document.layers[index] === (entry === layer ? target : entry))
       && selected !== undefined && selected.length === state.selectedLayerIds.length
@@ -192,7 +215,8 @@ export function applyTextMetric(owner: TextMetricOwner, field: TextMetric, value
   try {
     if (interrupted || !presented() || !ownsTextMetric(owner, useEditorStore.getState())) return 'refused';
     dispatched = true;
-    before.setTextContent(owner.layerId, patch);
+    if (plan.patch) before.setTextContent(owner.layerId, plan.patch);
+    else before.setLayerOffset(owner.layerId, plan.layer.offset);
     const after = useEditorStore.getState();
     // Too large for the memory limit or the device: the store has said so, and what helps.
     if (!interrupted && after.document === before.document && after.history === before.history) return 'unchanged';

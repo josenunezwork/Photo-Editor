@@ -69,7 +69,7 @@ import { sameChangeValue, undoneProject, type ProjectChange, type ProjectChangeU
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import { shareUnchangedDocuments } from '@/lib/library/shareUnchangedDocuments';
 import { markedProject, type ReviewMark, type ReviewMarkReceipt } from '@/lib/library/projectReviewMarks';
-import type { ProjectNameReservation } from '@/lib/library/projectNames';
+import { fittingProjectName, type ProjectNameReservation } from '@/lib/library/projectNames';
 import { projectStartKey, setProjectPinned } from '@/lib/library/projectsHomePrefs';
 import type {
   ClosedLibraryProject,
@@ -218,6 +218,8 @@ export type ProjectSourceRecoveryOutcome =
 export interface ProjectSyncBackend {
   /** True only after the server reports v2 and the legacy mutation barrier. */
   readonly canMutateCloud: boolean;
+  /** Words for a project that cannot be backed up as it stands, or null; sends nothing. A backend without limits omits it. */
+  backupRefusal?(project: LibraryProject): string | null;
   /** Pulls the remote project list into `remoteProjects` and reconciles metadata. */
   refresh(): Promise<void>;
   /** Opts a local project into Cloud backup and performs the first push. */
@@ -1022,7 +1024,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const now = Date.now();
     const project = await saveProject({
       id: createId('library-project'),
-      name,
+      name: fittingProjectName(name),
       createdAt: now,
       updatedAt: now,
       documents: [...documents],
@@ -1052,7 +1054,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const duplicate = await duplicateProjectWithTileIntegrity(projectId, (existing) => {
       const next: LibraryProject = {
         id: createId('library-project'),
-        name: `${existing.name} copy`,
+        name: fittingProjectName(existing.name, ' copy'),
         createdAt: now,
         updatedAt: now,
         documents: existing.documents.map((document) => ({ ...document, id: createId('library-doc-ref') })),

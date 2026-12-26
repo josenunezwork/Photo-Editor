@@ -10,7 +10,7 @@
 import type { LayerProgram, MatteExpr, PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
 import { subjectProductsV1 } from '@/lib/automation/generalImage/roleProgram';
 import { RECORDED_HOLD_REASON_COPY, recordedFontMissingSentenceV1, recordedHoldSentenceV1, recordedTextHoldSentenceV1 } from './recordedAutomationCopy';
-import type { RecordedAutomationV1 } from './recordedAutomationTypes';
+import type { RecordedAutomationV1, RecordedDocumentStepV1 } from './recordedAutomationTypes';
 import { recordedPixelDigestV1 } from './recordedAnnotatedImage';
 import { recordedBatchRouteV1, recordedProjectRunHoldsV1 } from './recordedBatch';
 import { compileRecordedForReplayV1 } from './recordedReplayPlan';
@@ -22,6 +22,7 @@ import {
 } from './recordedDocumentRender';
 import { recordedRoleAtlasV1 } from './recordedBackdrop';
 import { recordedAdmitSubjectV1, recordedAdmittedAtlasV1, recordedBytesOfV1, recordedWholePhotoAtlasV1, type RecordedRoleSampleV1 } from './recordedRoleAtlas';
+import { drawRecordedShapeV1 } from './recordedShape';
 import { buildRecordedStepContextV1 } from './recordedStepContext';
 import type { RecordedCompiledPlanV1, RecordedPhotoBindingV1, RecordedPhotoFactsV1 } from './recordedCompile';
 import type { RecordedFrameV1, RecordedPartV1 } from './recordedCropRender';
@@ -93,6 +94,7 @@ export interface RecordedReplayDraftPhotoV1 {
   readonly before: RecordedRoleSampleV1;
   readonly after: { width: number; height: number; data: Uint8Array } | null;
   readonly steps: readonly RecordedReplayDraftStepV1[];
+  readonly keptAt?: RecordedTryOnRenderV1['keptAt'];
 }
 
 /** `a - b`, floored at 0, into a new mask (`a` may be an atlas mask, never written). */
@@ -142,7 +144,7 @@ function matte(expr: MatteExpr, atlas: RecordedMasksV1, n: number, rectAlpha: Re
 }
 
 /** A Look or filter of the recording, and the program layers (or the frame step) recorded after it: it is drawn before the first of them. */
-interface RecordedEffectTurnV1 { readonly stepId: string; readonly step: RecordedEffectStepV1; readonly before: ReadonlySet<string> }
+interface RecordedEffectTurnV1 extends Pick<RecordedDocumentStepV1, 'look'> { readonly stepId: string; readonly step: RecordedEffectStepV1; readonly before: ReadonlySet<string> }
 /** What could not be drawn on this photo: a document step, as its hold, or the role tier (null). */
 class NotDrawn extends Error {
   readonly hold: RecordedReplayHoldV1 | null;
@@ -157,13 +159,16 @@ function effectTurnsV1(automation: RecordedAutomationV1, compiled: RecordedCompi
   const order = automation.steps.map((step) => step.id);
   return recipe.steps.flatMap((step, index) => {
     if (!isRecordedEffectStepV1(step)) return [];
-    const { stepId } = compiled.documentSteps[index]!;
-    return [{ stepId, step, before: new Set(order.slice(order.indexOf(stepId) + 1).flatMap((id) => layerOf.get(id) ?? [])) }];
+    const { look, stepId } = compiled.documentSteps[index]!;
+    return [{ stepId, step, ...(look ? { look } : {}), before: new Set(order.slice(order.indexOf(stepId) + 1).flatMap((id) => layerOf.get(id) ?? [])) }];
   });
 }
 
-/** Adjustment layers only, through their mattes, with each effect at its turn; not drawn when any layer needs more than the CPU preview has. */
-async function drawLayersV1(layers: LayerProgram['pre'], atlas: RecordedMasksV1, picture: RecordedRasterV1,
+/**
+ * Adjustment layers only, through their mattes, with each effect at its turn; not drawn when any layer needs more than
+ * the CPU preview has. `boxes`: those placed in a box, which may cover a part of it.
+ */
+async function drawLayersV1(layers: LayerProgram['pre'], boxes: RecordedCompiledPlanV1['boxLayers'], atlas: RecordedMasksV1, picture: RecordedRasterV1,
   drawEffects: (raster: RecordedRasterV1, before: string) => Promise<RecordedRasterV1>,
   carry: (mask: Uint8Array) => Uint8Array = (mask) => mask): Promise<RecordedRasterV1> {
   if (layers.length === 0) return picture;
@@ -178,6 +183,10 @@ async function drawLayersV1(layers: LayerProgram['pre'], atlas: RecordedMasksV1,
     if (layer.kind !== 'adjust') throw new NotDrawn(null);
     raster = await drawEffects(raster, layer.id);
     let alpha = matte(layer.where, atlas, n, rectMatteAlpha);
+    if (alpha && 'rect' in layer.where) {
+      const shape = boxes.find((box) => box.layer.id === layer.id)?.shape;
+      if (shape) alpha = drawRecordedShapeV1(alpha, atlas.workingSize, layer.where.rect, shape);
+    }
     if (!alpha) throw new NotDrawn(null);
     if (layer.protect && !isAbsentPart(layer.protect, atlas)) {
       const keep = matte(layer.protect, atlas, n, rectMatteAlpha);
@@ -254,6 +263,8 @@ export interface RecordedTryOnRenderV1 {
   readonly roleTier: 'rendered' | 'unrendered' | 'not-tried';
   /** Holds from the document renderer: `[]` when it drew every document step, null when it was not run. */
   readonly documentHolds: readonly RecordedReplayHoldV1[] | null;
+  /** The scale the photo was kept at because it may not be made as large as its size asks. */
+  readonly keptAt?: number;
 }
 
 /** What the plans recorded on one frame are bound to on another photo, and the masks they are drawn with on its small copy. */
@@ -318,7 +329,7 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
   if (replay.status === 'held' || replay.status === 'nothing') return { replay, after: null, roleTier: 'not-tried', documentHolds: null };
 
   const own: RecordedRasterV1 = { width: pixels.width, height: pixels.height, data: recordedBytesOfV1(pixels.data) };
-  let picture = own, at = 0, roleTier: RecordedTryOnRenderV1['roleTier'] = 'not-tried';
+  let picture = own, at = 0, roleTier: RecordedTryOnRenderV1['roleTier'] = 'not-tried', kept: Pick<RecordedTryOnRenderV1, 'keptAt'> = {};
   const cutTo = (frame: number) => {
     if (cropped && at < frame) picture = cropped.cut(picture, at, frame);
     at = frame;
@@ -335,9 +346,9 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
     const { effects } = documents[index]!;
     let drawn = raster;
     while (effects.length > 0 && (before === null || effects[0]!.before.has(before))) {
-      const { stepId, step } = effects.shift()!;
+      const { look, stepId, step } = effects.shift()!;
       signal?.throwIfAborted();
-      const next = await (options.effectPainter ?? (await import('./recordedEffectRender')).drawRecordedEffectV1)(drawn, step, size ?? undefined);
+      const next = await (options.effectPainter ?? (await import('./recordedEffectRender')).drawRecordedEffectV1)(drawn, step, size ?? undefined, look);
       if (!next) throw new NotDrawn({ stepId, reason: 'needs-the-app' });
       drawn = next;
     }
@@ -365,13 +376,14 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
       if (!layerProgram && documents[index]!.effects.length === 0) continue;
       cutTo(on);
       const size = frames[on]!.photoSize, isFramed = Boolean(layerProgram?.reframe);
-      const drawn = await drawLayersV1(layerProgram ? [...layerProgram.pre, ...(isFramed ? [] : layerProgram.post)] : [], facts.get(frame)!.previewAtlas, picture,
+      const drawn = await drawLayersV1(layerProgram ? [...layerProgram.pre, ...(isFramed ? [] : layerProgram.post)] : [], plan.boxLayers, facts.get(frame)!.previewAtlas, picture,
         (raster, before) => drawEffects(index, raster, before, size), (mask) => (cropped && frame !== on ? cropped.carry(mask, frame, on) : mask));
       picture = await drawEffects(index, drawn, isFramed ? plan.reframeStepId : null, size);
       if (layerProgram) roleTier = 'rendered';
       signal?.throwIfAborted();
     }
     cutTo(last);
+    const bare = picture;
     for (const [index, { frame }] of parts.entries()) {
       if (frame === last || documents[index]!.inTurn.length === 0) continue;
       const { photoSize, pixels: { width, height } } = frames[frame]!, { inTurn } = documents[index]!;
@@ -381,17 +393,19 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
       if (estimated.length > 0) picture = cropped!.lay(await drawInTurn(index, { width, height, data: new Uint8Array(width * height * 4) }, photoSize, estimated), frame, picture);
       picture = await drawInTurn(index, picture, frames[last]!.photoSize, placed, cropped!.onLast(frame));
     }
-    for (const [index, { frame }] of parts.entries()) {
+    for (const [index, { compiled: plan, frame }] of parts.entries()) {
       const { layerProgram, framed } = replays[index]!.binding;
       let size = frames[last]!.photoSize;
       if (layerProgram?.reframe) {
         if (!framed || frame !== last) throw new NotDrawn(null);
         const { previewAtlas } = facts.get(frame)!;
-        const { raster, carry } = await (await import('./recordedCropRender')).recordedFramedPictureV1(picture, framed, size);
+        const { raster, carry } = await (await import('./recordedCropRender')).recordedFramedPictureV1(picture, framed, size, bare,
+          previewAtlas.getMask({ part: 'subject' }, 'working'));
+        if (framed.photo.isKeptSmall) kept = { keptAt: framed.photo.scale };
         size = size && { width: framed.width, height: framed.height };
         const masks: RecordedMasksV1 = { workingSize: { width: raster.width, height: raster.height }, listParts: () => previewAtlas.listParts(),
           getMask: (part, resolution) => { const mask = previewAtlas.getMask(part, resolution); return mask && carry(mask); } };
-        picture = await drawEffects(index, await drawLayersV1(layerProgram.post, masks, raster, (drawn, before) => drawEffects(index, drawn, before, size)), null, size);
+        picture = await drawEffects(index, await drawLayersV1(layerProgram.post, plan.boxLayers, masks, raster, (drawn, before) => drawEffects(index, drawn, before, size)), null, size);
         signal?.throwIfAborted();
       }
       if (frame === last) picture = await drawInTurn(index, picture, size);
@@ -402,7 +416,7 @@ export async function recordedTryOnRenderV1(automation: RecordedAutomationV1, pi
   }
   // Never the photo's own bytes.
   return { replay, after: picture.data === own.data ? { ...own, data: own.data.slice() } : picture, roleTier,
-    documentHolds: documents.some(({ recipe }) => recipe) ? [] : null };
+    documentHolds: documents.some(({ recipe }) => recipe) ? [] : null, ...kept };
 }
 
 /** One photo of the try: per-step ✓/✗ with reasons, and the after picture when it can be drawn. */
@@ -419,7 +433,7 @@ export async function recordedReplayDraftPhotoV1(automation: RecordedAutomationV
   }
   // Little of a thumbnail is left after a crop or inside another size, so such a photo is drawn on the larger copy.
   const isResized = compiled.crops || compiled.roleProgram?.reframe || compiled.documentSteps.some(({ step }) => step.type === 'resize-canvas');
-  const { replay, after, roleTier, documentHolds } = await recordedTryOnRenderV1(automation, isResized ? working ?? pixels : pixels,
+  const { replay, after, roleTier, documentHolds, keptAt } = await recordedTryOnRenderV1(automation, isResized ? working ?? pixels : pixels,
     { ...options, compiled, ...(peopleChecked !== undefined ? { peopleChecked } : {}), ...(photoSize ? { photoSize } : {}),
       ...(judge ?? working ? { judgeOn: judge ?? working } : {}) });
   const failed = new Map<string, string>();
@@ -446,5 +460,5 @@ export async function recordedReplayDraftPhotoV1(automation: RecordedAutomationV
     const reason = whole ?? failed.get(step.id) ?? null;
     return { stepId: step.id, say: step.say, ok: reason === null, reason };
   });
-  return { photoId: input.photoId, name: input.name, before: pixels, after: refusal ? null : after, steps };
+  return { photoId: input.photoId, name: input.name, before: pixels, after: refusal ? null : after, steps, ...(keptAt !== undefined && !refusal ? { keptAt } : {}) };
 }

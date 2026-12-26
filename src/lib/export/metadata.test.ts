@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
+import { chooseAiMark, exportAiMark } from '@/lib/layer/aiMark';
+import { createDocument } from '@/model/Document';
+import { createRasterLayer, type Layer } from '@/model/Layer';
+
 import {
   embedJpegExportMetadata,
   embedJpegPixelDensity,
@@ -9,7 +13,7 @@ import {
   formatCarriesExportMetadata,
   normalizeExportMetadata,
 } from './metadata';
-import type { ExportFormat } from './exportFormats';
+import { encodePixelsToBlob, type EncodeOptions, type ExportFormat } from './exportFormats';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -370,5 +374,74 @@ describe('flat export sRGB profiles', () => {
     expect((header.getUint32(24, true) & 0xffffff) + 1).toBe(8_001);
     expect((header.getUint32(27, true) & 0xffffff) + 1).toBe(8_000);
     expect(tagged.slice(-14)).toEqual(source.slice(12));
+  });
+});
+
+describe('the AI mark', () => {
+  const photo = { width: 2, height: 1, data: Uint8Array.of(200, 40, 10, 255, 10, 80, 160, 90) };
+  const file = async (options: Partial<EncodeOptions>) => new Uint8Array(
+    await (await encodePixelsToBlob(photo, { format: 'png', quality: 1, ...options })).arrayBuffer());
+  /** The XMP packet from the place where the format keeps it. */
+  const packets: Record<'jpeg' | 'png' | 'webp', (bytes: Uint8Array) => string | undefined> = {
+    jpeg(bytes) {
+      const identifier = 'http://ns.adobe.com/xap/1.0/\0';
+      for (let at = 2; bytes[at + 1] !== 0xda; at += 2 + ((bytes[at + 2]! << 8) | bytes[at + 3]!)) {
+        const segment = decoder.decode(bytes.subarray(at + 4, at + 2 + ((bytes[at + 2]! << 8) | bytes[at + 3]!)));
+        if (bytes[at + 1] === 0xe1 && segment.startsWith(identifier)) return segment.slice(identifier.length);
+      }
+      return undefined;
+    },
+    png(bytes) {
+      const keyword = 'XML:com.adobe.xmp\0\0\0\0\0';
+      return pngChunks(bytes).filter((chunk) => chunk.type === 'iTXt').map((chunk) => decoder.decode(chunk.data))
+        .find((text) => text.startsWith(keyword))?.slice(keyword.length);
+    },
+    webp(bytes) {
+      const view = new DataView(bytes.buffer);
+      let found: string | undefined;
+      for (let at = 12; at < bytes.length; at += 8 + view.getUint32(at + 4, true) + view.getUint32(at + 4, true) % 2) {
+        if (decoder.decode(bytes.subarray(at, at + 4)) === 'XMP ') found = decoder.decode(bytes.subarray(at + 8, at + 8 + view.getUint32(at + 4, true)));
+      }
+      expect((bytes[20]! & 0x04) !== 0).toBe(found !== undefined);
+      return found;
+    },
+  };
+  const sourceType = (packet = '') => packet.includes(' xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/"')
+    ? /<Iptc4xmpExt:DigitalSourceType>([^<]+)<\/Iptc4xmpExt:DigitalSourceType>/.exec(packet)?.[1] ?? null : null;
+
+  it.each(['jpeg', 'png', 'webp'] as const)('reads back from a %s, and is not there without a part made with AI', async (format) => {
+    const read = async (aiMade?: 'all' | 'part') => sourceType(packets[format](await file({ format, aiMade })));
+    expect(await read('part')).toBe('http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia');
+    expect(await read('all')).toBe('http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia');
+    expect(await read()).toBeNull();
+  });
+
+  it('stands beside the author, stays when the author is left out, and is in TIFF and PDF but not in BMP', async () => {
+    const marked = { aiMade: 'part', metadata: { author: 'Jane' } } as const;
+    const text = async (options: Partial<EncodeOptions>) => decoder.decode(await file({ ...marked, ...options }));
+    for (const format of ['jpeg', 'tiff', 'pdf'] as const) {
+      const both = await text({ format });
+      expect(both, format).toContain('Jane');
+      expect(both, format).toContain('compositeWithTrainedAlgorithmicMedia');
+      const alone = await text({ format, metadataPolicy: 'strip-all' });
+      expect(alone, format).not.toContain('Jane');
+      expect(alone, format).toContain('compositeWithTrainedAlgorithmicMedia');
+    }
+    expect(await text({ format: 'bmp', metadata: undefined })).not.toContain('digitalsourcetype');
+  });
+
+  it('follows the layers the picture shows, and the switch', () => {
+    const layer = (id: string, options: Partial<Parameters<typeof createRasterLayer>[0]> = {}) => createRasterLayer({ id, name: id, width: 2, height: 1, ...options });
+    const picture = (...layers: Layer[]) => createDocument({ name: 'Shelf', width: 2, height: 1, layers });
+    const photo = layer('photo'), painted = layer('painted', { aiMade: 'part' }), made = layer('made', { aiMade: 'all' });
+    expect(exportAiMark(picture(photo))).toBeUndefined();
+    expect(exportAiMark(picture(photo, painted))).toBe('part');
+    expect(exportAiMark(picture(photo, made))).toBe('part');
+    expect(exportAiMark(picture(made))).toBe('all');
+    expect(exportAiMark(picture(photo, { ...painted, visible: false }))).toBeUndefined();
+    expect(exportAiMark({ ...picture(photo, painted), activeLayerId: 'photo' }, 'active-layer')).toBeUndefined();
+    expect(exportAiMark({ ...picture(photo, made), activeLayerId: 'made' }, 'active-layer')).toBe('all');
+    chooseAiMark(false);
+    try { expect(exportAiMark(picture(photo, painted))).toBeUndefined(); } finally { chooseAiMark(true); }
   });
 });

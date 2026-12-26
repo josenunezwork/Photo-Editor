@@ -26,7 +26,7 @@ export const ALL_PHOTOS_COPY = {
   looking: 'Looking…',
   lookedAt: (done: number, all: number): string => `${done.toString()} of ${countNoun(all, 'photo')} looked at`,
   noFinder: 'The finder did not answer. Try again in a moment.',
-  notSearched: 'Files with layers are not searched',
+  notSearched: 'SVG files are not searched',
   changed: 'Has changed meanwhile',
   noColor: 'Its color cannot be changed here',
   notCut: 'Could not be cut out. It may be cut out already',

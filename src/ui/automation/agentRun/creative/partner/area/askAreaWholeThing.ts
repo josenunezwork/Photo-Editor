@@ -1,9 +1,9 @@
 import { dilate, erode } from '@/lib/marketplace/morphology';
 import { fillSmallHoles, removeSmallIslands } from '@/lib/segmentation/sam2MaskSelection';
 import { WHOLE_THING_GAP, pieceRound, wholeThing } from '@/lib/segmentation/wholeThing';
-import { ensureFeatheredAreaMask } from '@/lib/selection/areaMaskFeather';
+import { enlargeMask, ensureFeatheredAreaMask } from '@/lib/selection/areaMaskFeather';
 import type { PixelBuffer } from '@/tools/select/fuzzy';
-import { askObjectSelectorWorkSize, enlargeMask } from '@/ui/canvas/segmentation-lazy/askObjectSelector';
+import { askObjectSelectorWorkSize } from '@/ui/canvas/segmentation-lazy/askObjectSelector';
 import { promptSegmentationClient, type PromptSegmentationClient } from '@/ui/canvas/segmentation-lazy/promptSegmentationClient';
 import { defaultFeatherRadius } from './askAreaBrushRaster';
 

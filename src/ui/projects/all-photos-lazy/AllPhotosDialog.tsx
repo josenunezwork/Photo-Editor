@@ -10,7 +10,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Everywhere } from '@/ui/icons/glyphs/option';
 import { ColorSwatch, Dialog, ToggleGroup } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBMIT_REASON_CLASS, DIALOG_WIDTH_XL } from '@/ui/primitives/dialogLayout';
-import { ProgressFill } from '@/ui/primitives/ProgressFill';
+import { PhotoArches } from '@/ui/primitives/PhotoArches';
 import { editPhotos, photoRefusal } from '@/ui/projects/give-edit-lazy/giveEdit';
 import { GIVE_EDIT_COPY } from '@/ui/projects/give-edit-lazy/giveEditCopy';
 import { PhotoChoice } from '@/ui/projects/give-edit-lazy/PhotoChoice';
@@ -65,7 +65,7 @@ function AllPhotosBody({ onClose, open, project, request }: { onClose: () => voi
   const [work, setWork] = useState<AllPhotosWork>('recolor');
   const [color, setColor] = useState(FIRST_COLOR);
   const [isLooking, setIsLooking] = useState(true);
-  const [run, setRun] = useState<{ readonly abort: AbortController; readonly all: number; readonly done: number; readonly isStopping: boolean } | null>(null);
+  const [run, setRun] = useState<{ readonly abort: AbortController; readonly all: number; readonly done: number; readonly isStopping: boolean; readonly refused: number } | null>(null);
   const search = useRef<AllPhotosSearch | null>(null), looking = useRef<AbortController | null>(null);
 
   const tick = (id: string, on: boolean) => setTicked((current) => {
@@ -133,14 +133,14 @@ function AllPhotosBody({ onClose, open, project, request }: { onClose: () => voi
     }));
     looking.current?.abort();
     search.current?.dispose();
-    setRun({ abort, all: chosen.length, done: 0, isStopping: false });
+    setRun({ abort, all: chosen.length, done: 0, isStopping: false, refused: 0 });
     // As with Give This Edit: on the project page the cards change one by one, and a photo open in a tab stays out of sight.
     const target = { section: 'projects', projectId: project.id } as const;
     await (actions.leaveEditorForProjectHub?.(target) ?? openProjectHub(target));
     try {
       // One after another: the outline is read up close for each, on the same graphics card the page draws with.
       const result = await editPhotos({ project, photoIds: [...things.keys()], edit: allPhotosEdit(work, { ask, color }, things, abort.signal), actions, signal: abort.signal, atOnce: 1,
-        onDone: (done) => setRun((current) => current && { ...current, done }) });
+        onDone: (done, refused) => setRun((current) => current && { ...current, done, refused }) });
       tellPhotosEdited(project, result, { step: COPY.work[work], done: COPY.done[work], none: COPY.none }, actions);
     } catch {
       actions.showToast(COPY.failed, 'error');
@@ -179,7 +179,7 @@ function AllPhotosBody({ onClose, open, project, request }: { onClose: () => voi
       footer={(
         <>
           <span aria-live="polite" className="mr-auto flex min-w-0 flex-1 items-center gap-3 self-center text-[12px] text-secondary">
-            {run || isLooking ? <span className="h-1 w-40 overflow-hidden rounded-full bg-inset"><ProgressFill percent={run ? (100 * run.done) / run.all : (100 * lookedAt) / Math.max(1, wanted.length)} /></span> : null}
+            {run ? <PhotoArches className="max-w-60" done={run.done} failed={run.refused} total={run.all} /> : isLooking ? <PhotoArches className="max-w-60" done={lookedAt} total={wanted.length} /> : null}
             {run ? GIVE_EDIT_COPY.running(run.done, run.all) : isLooking ? COPY.lookedAt(lookedAt, wanted.length) : GIVE_EDIT_COPY.keeps}
             {run || !isLooking ? null : <button className="btn btn-ghost focus-ring mo-press h-7 rounded px-2 hover:bg-button-fill hover:text-primary" onClick={() => { looking.current?.abort(); setIsLooking(false); }} type="button">{GIVE_EDIT_COPY.stop}</button>}
           </span>

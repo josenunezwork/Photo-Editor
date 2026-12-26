@@ -69,7 +69,7 @@ function saidHere(from: TextContent, to: TextContent, parts: ReadonlySet<LinkedP
 
 /** The layer with these words in it, no larger than they need, standing where the old ones stood. */
 function holding(layer: Layer, text: TextContent): Layer {
-  if (text.boxHeight === undefined && pointTextPlacementEligibleV1(layer)) return planNewPointTextLayerV1({ ...layer, text });
+  if (pointTextPlacementEligibleV1(layer)) return planNewPointTextLayerV1({ ...layer, text });
   const plan = planPointTextLayerV1(layer, text);
   return plan.kind === 'refused' ? { ...layer, text } : plan.layer;
 }
@@ -235,7 +235,7 @@ export function sizeWithNews(giver: SizeInHand, receiver: SizeInHand, news: read
       const scale = Math.min(to.size.w / w, to.size.h / h), size = { w: w * scale, h: h * scale };
       const frame = w === old.w && h === old.h ? {} : rule ? { offset: rule.offset, quad: rule.quad, rotation: rule.rotation, size: rule.size }
         : to.quad ? {} : { size, offset: { x: to.offset.x + (to.size.w - size.w) / 2, y: to.offset.y + (to.size.h - size.h) / 2 } };
-      next = { ...next, ...frame, name: from.name, smartObject: from.smartObject, sourceProvenance: from.sourceProvenance, sourceSize: { w, h } };
+      next = { ...next, ...frame, name: from.name, smartObject: from.smartObject, sourceProvenance: from.sourceProvenance, aiMade: from.aiMade, sourceSize: { w, h } };
       bringSource(from);
       picture = { of: from.id }; redraw = true;
     }

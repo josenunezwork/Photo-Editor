@@ -53,7 +53,7 @@ async function cutToLayer(notify: ShowNotification | undefined): Promise<void> {
   }
   // The cut goes on without it when the photo cannot be read.
   const edge = await import('@/ui/canvas/photoMask')
-    .then(({ edgeOfCut }) => (layer?.type === 'raster' && selection ? edgeOfCut(layer, selection, resourceBridge?.readLayerPixels?.(layer)) : [])).catch(() => []);
+    .then(({ edgeOfCut }) => (layer?.type === 'raster' && selection ? edgeOfCut(layer, selection, async () => resourceBridge?.readLayerPixelsAsync?.(layer)) : [])).catch(() => []);
   before = useEditorStore.getState();
   if (before.document !== document) return;
   const warning = before.documentByteAdmissionWarning?.id ?? 0;

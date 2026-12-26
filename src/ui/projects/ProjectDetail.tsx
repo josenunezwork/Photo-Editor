@@ -18,7 +18,7 @@ import { GHOST as ASK_GRID_GHOST, PRIMARY as ASK_GRID_PRIMARY } from './projectB
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
 import { projectDeliverableDocuments, quickExportScopeKind, withoutCulledRejects } from './projectDeliverableDocuments';
 import { bandExport, exportSplit, finishedPhotos, ownFixPhotoIds, withoutLeftOut } from './projectExportPlan';
-import { advanceExportFailures, projectStatusBandFillsPrimary, projectStatusBandOffersExport, projectStatusBandShown, catalogueHeaderLooksFills, catalogueExportBatch, catalogueStage, NO_EXPORT_FAILURES, type CataloguePrimary, type CatalogueStageInputs, type ExportFailureTrail } from './catalogue-flow/catalogueStage';
+import { projectStatusBandFillsPrimary, projectStatusBandOffersExport, projectStatusBandShown, catalogueHeaderLooksFills, catalogueExportBatch, catalogueStage, type CataloguePrimary, type CatalogueStageInputs } from './catalogue-flow/catalogueStage';
 import { useProvideAskProjectStanding } from './askProjectStanding';
 import { photoDecidedCounts } from './overview/photoDecided';
 import { runPhotoCounts } from './catalogue-flow/runPhotoCounts';
@@ -47,6 +47,7 @@ import { PROJECT_RUN_AUTOMATION_MENU_COPY } from './recorded-lazy/projectRunAuto
 import { openProjectMethodsFlow, PROJECT_LOOKS_LAUNCH, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, registerProjectMethodImportGuard, rememberClosedProjectMethodRun, rememberProjectMethodFocusReturn, rememberProjectMethodsFlow, subscribeProjectMethodsRequest, takeClosedProjectMethodRun, takeProjectMethodsRequest, type OpenProjectMethodsFlow } from './projectMethodsRequest';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
+import { MAX_PROJECT_NAME_CHARS, projectNameLimitNote } from '@/lib/library/projectNames';
 import { clearProjectTriage } from './projectTriageActions';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { ProjectTriageResults } from './ProjectTriageResults';
@@ -205,6 +206,7 @@ import { ProjectPhotoFilterEmpty } from './ProjectPhotoFilterEmpty';
 import { ProjectGridShortcutsButton, ProjectGridViewControls } from './ProjectGridViewControls';
 import { ProjectAddMenu, type ProjectAddAction } from './ProjectAddMenu';
 import { PHOTOS_IMPORT_COPY, photosImportNotice } from '@/ui/hub/startSectionCopy';
+import { StartMoon } from '@/ui/hub/StartMoon';
 import {
   PROJECT_HEADER_GHOST_ICON as HEADER_GHOST_ICON, PROJECT_HEADER_PRIMARY as HEADER_PRIMARY,
   PROJECT_HEADER_SECONDARY as HEADER_SECONDARY, PROJECT_TOOLBAR_GHOST as TOOLBAR_GHOST,
@@ -330,7 +332,6 @@ import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 import { type PreSkippedImportFile, type ProjectImportResultTicket, type ProjectImportRoute, type ProjectImportSettlement } from './projectImportResultModel';
 import { mergePreSkippedSummary, projectImportFeedback } from './projectImportResult';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
-import { Spot } from '@/ui/primitives/Spot';
 
 /** The receipt's scope name for a one-click export of every deliverable photo. */
 const QUICK_EXPORT_SCOPE_NAMES = {
@@ -1450,7 +1451,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     select: selection.selectOnly, selecting: selection.enabled, toggle: selection.toggle,
     selectRange: (id, shown, origin) => selection.selectRange(id, shown, false, origin), selectedPhotos: () => captureSelectedDocuments(),
     focusGrouped: (id, block) => familyFocusPort.current?.focusPhoto(id, block) ?? false,
-    open: (ref, opener) => openGridPhoto(ref, opener),
+    open: (ref, opener) => openGridPhoto(ref, opener, true),
     rename: photoRename.begin,
     rate: rateGridPhoto,
     flag: flagGridPhoto,
@@ -1579,8 +1580,16 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     reserve: selection.reserveWork, isCurrentView: selection.isCurrentView,
   });
   useProjectEditingSession(project, openSession.sessions);
-  const pendingOpenAfterExportRef = useRef<{ ref: LibraryDocumentRef; opener: HTMLButtonElement } | null>(null);
-  const openGridPhotoNow = (ref: LibraryDocumentRef, opener: HTMLButtonElement) => {
+  const pendingOpenAfterExportRef = useRef<{ ref: LibraryDocumentRef; opener: HTMLButtonElement; set: boolean } | null>(null);
+  const openGridPhotoNow = (ref: LibraryDocumentRef, opener: HTMLButtonElement, set: boolean) => {
+    if (set) {
+      if (!actions || documentWorkRef.current || !selection.isCurrentView() || versionInspectionBlocked || restoreTarget !== null) return;
+      const ids = captureSelectedDocuments().map(item => item.id);
+      const captured = new Set(ids);
+      for (const id of selection.ids) if (!captured.has(id)) ids.push(id);
+      snapshotOpen.begin(ids, opener);
+      return;
+    }
     // The grid opens the same session it uses for the photo's live appearance.
     const shown = editSession(ref);
     const target = openSession.sessions.get(ref.id)?.find(session => session.tabId === shown?.tabId);
@@ -1594,23 +1603,25 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     if (working || !pendingOpenAfterExportRef.current) return;
     const pending = pendingOpenAfterExportRef.current;
     pendingOpenAfterExportRef.current = null;
-    openGridPhotoNow(pending.ref, pending.opener);
+    openGridPhotoNow(pending.ref, pending.opener, pending.set);
   });
-  const openGridPhoto = (ref: LibraryDocumentRef, opener: HTMLButtonElement) => {
+  const openGridPhoto = (ref: LibraryDocumentRef, opener: HTMLButtonElement, withSelection = false) => {
     if (ref.source.kind === 'placeholder') return;
+    const set = withSelection && selection.ids.size > 1 && selection.ids.has(ref.id);
     // A first-row tile opens the look-through on that result, at full size, instead of the editor.
-    if (firstRow.rowIds.has(ref.id) && openResultWalk({ at: ref.id, opener })) return;
+    if (!set && firstRow.rowIds.has(ref.id) && openResultWalk({ at: ref.id, opener })) return;
     // With no export running the guard proceeds at once and the open behaves as before; only an open
     // that waited on Stop and Leave is held until the stopping export lets go of the page.
     let asked = false;
     guardExportDeparture(() => {
-      if (asked && documentWorkRef.current) pendingOpenAfterExportRef.current = { ref, opener };
-      else openGridPhotoNow(ref, opener);
+      if (asked && documentWorkRef.current) pendingOpenAfterExportRef.current = { ref, opener, set };
+      else openGridPhotoNow(ref, opener, set);
     });
     asked = true;
   };
-  const onlySelected = selection.ids.size === 1
-    ? visibleDocuments.find(ref => selection.ids.has(ref.id) && ref.source.kind !== 'placeholder') : undefined;
+  /** What the bar's Open starts from: the photo selected, or any of several, which then open together. */
+  const openableSelected = (selection.ids.size > 1 ? project.documents : visibleDocuments)
+    .find(ref => selection.ids.has(ref.id) && ref.source.kind !== 'placeholder');
   // "Open in Editor" from Run Automation: the first selected photo, else the first shown one.
   const runAutomationEditorPhoto = (visibleDocuments.find(ref => selection.ids.has(ref.id) && ref.source.kind !== 'placeholder')
     ?? visibleDocuments.find(ref => ref.source.kind !== 'placeholder')) ?? null;
@@ -1914,6 +1925,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   }, [project.id, snapshotTileSignature]);
 
   const canAddCurrent = Boolean(actions && activeDocument) && !working && !photoBorrowed;
+  const titleLimit = rename.view?.phase === 'draft' && rename.view.edited ? projectNameLimitNote(rename.view.name) : undefined;
   const commitTitle = () => {
     if (suppressTitleBlurRef.current) {
       suppressTitleBlurRef.current = false;
@@ -3112,10 +3124,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // Undo notices render inline in the status band itself, so they never pull an export receipt back onto the page.
   const exportResultInBand = selection.result?.operation.kind === 'export' && selection.removal === null
     && selection.progress === null;
-  // Which of the running export's photos failed, so the band's track draws them warn (the band reads only counts from its words).
-  const exportFailureTrail = useRef<ExportFailureTrail>(NO_EXPORT_FAILURES);
-  exportFailureTrail.current = exportView ? advanceExportFailures(exportFailureTrail.current, exportView) : NO_EXPORT_FAILURES;
-  const exportBatch = catalogueExportBatch(exportView, exportFailureTrail.current);
+  // The running export's counts with its failures, which the band's words do not carry.
+  const exportBatch = catalogueExportBatch(exportView);
   // The live Look run's own counts, so the running band splits ready from need-you instead of reading only its label.
   const runJobId = waiting?.destination.kind === 'review' && waiting.destination.section === 'progress' ? waiting.destination.jobId : null;
   const runJob = runJobId ? waitingInputs?.jobs?.find(job => job.id === runJobId) ?? null : null;
@@ -3610,7 +3620,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         else if (event.ctrlKey || event.metaKey || selection.enabled) selection.toggle(ref.id);
         else selection.selectOnly(ref.id);
       },
-      open: (ref, opener) => { if (!strayDouble.current) openGridPhoto(ref, opener); },
+      open: (ref, opener, withSelection) => { if (!strayDouble.current) openGridPhoto(ref, opener, withSelection); },
       keyDown: grid.keyDown,
       focus: grid.focus,
       blur: grid.blur,
@@ -4235,8 +4245,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           </Tooltip>
           <input
             aria-label="Project title"
-            aria-describedby={rename.view && rename.view.phase !== 'draft' ? 'project-detail-rename-outcome' : undefined}
+            aria-describedby={rename.view && rename.view.phase !== 'draft' ? 'project-detail-rename-outcome' : titleLimit ? 'project-detail-title-limit' : undefined}
             aria-busy={rename.busy}
+            maxLength={MAX_PROJECT_NAME_CHARS}
             className="focus-ring h-9 min-w-[8ch] max-w-full shrink truncate rounded bg-transparent px-1.5 text-[20px] font-semibold tracking-tight text-primary [field-sizing:content] hover:bg-control-fill-hover focus:bg-control-fill focus:text-clip"
             data-project-detail-title="true"
             onBlur={commitTitle}
@@ -4346,6 +4357,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             />
           </div>
         </div>
+        {titleLimit ? <p className="ml-7 mt-1 text-[11px] leading-4 text-muted" id="project-detail-title-limit">{titleLimit}</p> : null}
 
         <div className={project.documents.length > 0 && !productsOpen ? 'mt-4' : undefined}>
           {project.documents.length > 0 && !productsOpen ? (
@@ -4618,14 +4630,12 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           </div>}
       </Dialog> : null}
 
-      {snapshotOpen.view ? <Dialog open icon={FolderOpen} title={PROJECT_SNAPSHOT_OPEN_COPY.title}
-        subtitle={`${snapshotOpen.view.projectName} · ${countNoun(snapshotOpen.view.count, 'photo')}`}
-        surfaceWidthClass="w-[min(560px,calc(100vw-24px))]" onOpenChange={open => { if (!open) snapshotOpen.close(); }}>
-        <p role="status" aria-atomic="true" className="py-2 text-[12px] text-secondary">{snapshotOpen.view.message}</p>
-        {SnapshotOpenBody ? <SnapshotOpenBody view={snapshotOpen.view}
-          start={() => { if (snapshotOpen.view) void snapshotOpen.start(snapshotOpen.view); }}
-          stop={() => { if (snapshotOpen.view) snapshotOpen.stop(snapshotOpen.view); }}
-          continueEditing={() => { if (snapshotOpen.view) snapshotOpen.continueEditing(snapshotOpen.view); }} /> : null}
+      {snapshotOpen.view ? <Dialog open icon={FolderOpen}
+        title={PROJECT_SNAPSHOT_OPEN_COPY.title({ phase: snapshotOpen.view.phase, count: snapshotOpen.view.count, opening: snapshotOpen.view.rows.length })}
+        surfaceWidthClass="w-[min(480px,calc(100vw-24px))]" onOpenChange={open => { if (!open) snapshotOpen.close(); }}>
+        <p role="status" aria-atomic="true" className="pb-3 text-[13px] leading-5 text-secondary">{snapshotOpen.view.message}</p>
+        {SnapshotOpenBody ? <SnapshotOpenBody view={snapshotOpen.view} start={snapshotOpen.start} stop={snapshotOpen.stop}
+          close={snapshotOpen.close} continueEditing={snapshotOpen.continueEditing} /> : null}
       </Dialog> : null}
       {subset.view ? SubsetDialog ? <SubsetDialog workflow={subset} /> : <Dialog open icon={FolderPlus} title={PROJECT_SUBSET_COPY.title}
         subtitle={`${project.name} · ${countNoun(subset.view.count, 'selected photo')}`}
@@ -4682,9 +4692,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           data-project-documents-empty="true"
           data-project-documents-empty-drop={dragActive && !ingestBusy ? 'true' : undefined}
         >
-          {/* A new key while files hover, so the photo drops into the tray again as the answer to the drag. */}
-          <Spot className={`mb-4 ${dragActive && !ingestBusy ? 'text-accent' : 'text-secondary'}`} key={dragActive && !ingestBusy ? 'drop' : 'rest'} name="photoDrop" size={120} />
-          <p className="max-w-md text-[15px] font-semibold leading-5 text-primary">{dragActive && !ingestBusy ? PROJECT_DETAIL_COPY.dropToAdd(project.name) : EMPTY_PROJECT_PRIMARY_MESSAGE}</p>
+          <StartMoon files={dragActive && !ingestBusy ? 'held' : undefined} size={116} />
+          <p className="mt-4 max-w-md text-[15px] font-semibold leading-5 text-primary">{dragActive && !ingestBusy ? PROJECT_DETAIL_COPY.dropToAdd(project.name) : EMPTY_PROJECT_PRIMARY_MESSAGE}</p>
           <p className="mt-1 max-w-md text-[12px] text-secondary [text-wrap:balance]">{EMPTY_PROJECT_SECONDARY_MESSAGE}</p>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
             <Tooltip content={ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : PROJECT_DETAIL_COPY.addPhotosTooltip(project.name)} side="bottom">
@@ -4765,7 +4774,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               if (opener) rememberDialogOpener(opener);
               setMethodsOpen({ reviewJobId: null, targetPhotoIds: familyPhotos.map(ref => ref.id), makeConsistent: true });
             }}
-            onOpenPhoto={(ref, opener) => gridTileHost.current?.open(ref, opener)}
+            onOpenPhoto={(ref, opener, withSelection) => gridTileHost.current?.open(ref, opener, withSelection)}
             onOrderChange={ordered => { groupedOrderRef.current = ordered; if (ordered) rememberProjectShownOrder(project, ordered); }}
             onQuickLookPhoto={grid.openQuickLook}
             onInfoPhoto={grid.openInfo}
@@ -4833,14 +4842,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           for (const id of selection.ids) if (!captured.has(id)) ids.push(id);
           collectionAppend.begin(ids, selection.ids.size - visibleSelectedCount, opener);
         }}
-        onOpenSelected={opener => {
-          if (!actions || documentWorkRef.current || !selection.isCurrentView() || versionInspectionBlocked || restoreTarget !== null) return;
-          const ids = captureSelectedDocuments().map(ref => ref.id);
-          const captured = new Set(ids);
-          for (const id of selection.ids) if (!captured.has(id)) ids.push(id);
-          snapshotOpen.begin(ids, selection.ids.size - visibleSelectedCount, opener);
-        }}
-        onOpenOne={onlySelected ? opener => openGridPhoto(onlySelected, opener) : undefined}
+        onOpen={openableSelected ? opener => openGridPhoto(openableSelected, opener, true) : undefined}
         inspecting={selection.inspecting} inspectionId={selection.inspectionId} inspectionTriggerRef={selection.inspectionTriggerRef}
         onInspect={selection.toggleInspection}
         onCreateProject={opener => {

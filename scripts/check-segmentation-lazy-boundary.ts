@@ -108,6 +108,8 @@ const WORKER_ONLY_SEGMENTATION_SOURCES = [
   'src/ui/canvas/segmentation-lazy/pointObjectWorkerJob.ts',
   'src/ui/automation/agentRun/creative/partner/area/askAreaBrushRaster.ts',
   'src/lib/selection/areaMaskFeather.ts',
+  // The object selector hands its marks to the mask worker through this; pinned beside it in vite.config.ts.
+  'src/lib/selection/areaMaskWorkerClient.ts',
   'src/lib/selection/contactShadowRoi.ts',
   // busySceneCutout joins the parts of a pointed object here; pinned beside it in vite.config.ts.
   'src/lib/marketplace/pointObjectParts.ts',

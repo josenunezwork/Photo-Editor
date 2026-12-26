@@ -236,6 +236,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
   // Apart from its layers, which bring the Photoshop reader: the image workers load the decoder too, and no page code.
   'menu-rare-tiff': ['src/lib/image/tiffDecoder.ts'],
   'menu-rare-tiff-layers': ['src/lib/image/tiffLayers.ts'],
+  'menu-rare-layered-file': ['src/ui/canvas/hooks/layeredFile.ts'],
   'menu-rare-tool-hint': [
     'src/ui/canvas/editor-coach-lazy/GestureDrawing.tsx',
     'src/ui/canvas/editor-coach-lazy/ToolHint.tsx',
@@ -382,6 +383,7 @@ export const BACKGROUND_FEATURE_SOURCE_PATHS = Object.freeze({
     'src/lib/fill/smoothFill.ts',
     'src/tools/paint/healScratch.ts',
     'src/tools/paint/healShade.ts',
+    'src/tools/paint/healStain.ts',
     'src/ui/canvas/pixelOps/healScratchRepair.ts',
   ],
   'menu-rare-print-on-bed': ['src/tools/printOnBed.ts'],
@@ -397,6 +399,7 @@ const START_UP_SHARED_SOURCE_PATHS = [
   'src/lib/platform/gpuTextureLimits.ts',
   'src/lib/platform/imageSizeLimitCopy.ts',
   'src/lib/platform/recoveryResourcePoolSize.ts',
+  'src/lib/project/layersLeftOut.ts',
   'src/lib/shell/runProgressTitle.ts',
   'src/state/swatchLayers.ts',
   'src/ui/automation/shared/EditorCommandRegistry.tsx',
@@ -918,6 +921,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/ui/primitives/RadioGroup.tsx',
   'src/ui/primitives/askGlyphs.tsx',
   'src/ui/primitives/askStatusGlyphs.tsx',
+  'src/ui/primitives/svgLoops.ts',
   // Check Consistency hands its fix to Ask through this store.
   'src/lib/shell/askSetFixRequest.ts',
 ] as const);
@@ -1248,6 +1252,7 @@ export const EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/lib/export/exportFlowSettings.ts',
   'src/ui/dialogs/ExportDialog.tsx',
   'src/ui/dialogs/ExportMetadataSection.tsx',
+  'src/ui/dialogs/ExportAiMark.tsx',
   'src/ui/dialogs/exportScopeFallback.ts',
   'src/ui/dialogs/ExportPreviewToolbar.tsx',
   'src/ui/dialogs/ExportPreviewViewport.tsx',

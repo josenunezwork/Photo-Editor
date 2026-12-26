@@ -1,4 +1,5 @@
-import { countNoun, shortenName } from '@/lib/shell/copyFormat';
+import { countNoun, countText, shortenName } from '@/lib/shell/copyFormat';
+import { NAMES_SHOWN, photosByReason } from '@/ui/projects/photosByReason';
 
 export const GIVE_EDIT_COPY = {
   title: 'Give This Edit to…',
@@ -13,7 +14,7 @@ export const GIVE_EDIT_COPY = {
   rejected: 'Rejected',
   unsaved: 'Has unsaved changes in the editor',
   placeholder: 'Is not on this device',
-  layered: 'Is a layered file. Open it in a tab first',
+  layered: 'Not everything in its file can be read. Open it in a tab first',
   unavailable: 'The editor is not ready. Try again in a moment.',
   failed: 'The edit could not be given. Photos already done keep it.',
   alreadyUndone: 'The edit was already taken back.',
@@ -23,12 +24,11 @@ export const GIVE_EDIT_COPY = {
   stopping: 'Stopping…',
   given: (photos: number): string => `Gave the edit to ${countNoun(photos, 'photo')}`,
   givenNone: 'No photo got the edit',
-  /** The run ends on the project's page, where a notice's details cannot be opened: it says itself why the first photo was left out. */
-  told: (what: string, photos: number, left: readonly { readonly title: string; readonly reason: string }[]): string => [
-    what,
-    ...(photos > 0 && left.length > 1 ? [`${countNoun(left.length, 'photo')} left as they were`] : []),
-    ...left.slice(0, 1).map(({ reason, title }) => (title ? `${shortenName(title, 28)}: ${reason}` : reason)),
-  ].join('. '),
+  /** The run ends on the project's page, where a notice's details cannot be opened: it says itself how many photos were left out, and why. */
+  told: (what: string, left: readonly { readonly title: string; readonly reason: string }[]): string => (left.length === 0 ? what : [
+    what, `${countNoun(left.length, 'photo')} left as ${left.length === 1 ? 'it was' : 'they were'}`, ...photosByReason(left.slice(0, NAMES_SHOWN)),
+    ...(left.length > NAMES_SHOWN ? [`And ${countText(left.length - NAMES_SHOWN)} more`] : []),
+  ].map((part) => part.replace(/\.$/u, '')).join('. ')),
   undo: 'Undo',
   /** The step's name in Edit > Undo and in each photo's History. */
   step: 'Give Edit',
