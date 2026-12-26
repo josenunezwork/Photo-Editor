@@ -91,7 +91,7 @@ const NOTHING = 'Nothing near it could be used to heal it.';
 export async function playHeal(task: HandTask): Promise<HandAnswer> {
   const { photo, stroke, scale } = task, { path, size } = stroke;
   if (stroke.area) {
-    const { line, cover: found, note, numbers } = strokeCover(task), cover = task.thing ? found && widened(found, scale) : coverInside(line, stroke.soft, photo);
+    const { line, cover: found, note, numbers } = await strokeCover(task), cover = task.thing ? found && widened(found, scale) : coverInside(line, stroke.soft, photo);
     if (!cover) return { say: OUTSIDE, patch: null, path: line };
     const patch = await fillUnder(task, cover);
     return { say: patch ? `Filled the area from its surroundings.${note}` : NOTHING, patch, path: line, numbers };

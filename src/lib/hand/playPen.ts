@@ -56,8 +56,8 @@ function contrastOf(photo: HandPhoto, { rect, data }: HandPatch): { readonly con
 }
 
 /** Paint, tint and clone: what puts something new on the photo. */
-export function playPen(task: HandTask): HandAnswer {
-  const { photo, stroke } = task, tool = stroke.tool as keyof typeof SAY, { line, cover, mix, note, numbers } = strokeCover(task);
+export async function playPen(task: HandTask): Promise<HandAnswer> {
+  const { photo, stroke } = task, tool = stroke.tool as keyof typeof SAY, { line, cover, mix, note, numbers } = await strokeCover(task);
   if (!cover) return { say: OUTSIDE, patch: null, path: line };
   const { rect } = cover, data = new Uint8ClampedArray(rect.w * rect.h * 4), color = linearAt(stroke.color, 0), middle = middleLight(photo, cover), marker = tool === 'paint' && stroke.pen === 'marker';
   const ink = tool === 'tint' ? dye(color, middle) : marker ? marked(color, middle) : () => color, amount = stroke.amount * (marker ? 0.75 : 1);

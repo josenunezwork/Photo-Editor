@@ -1,13 +1,7 @@
 import type { HandPlan, HandStroke, HandTool } from './contract';
-import { playFocus } from './playFocus';
-import { playHeal } from './playHeal';
-import { playLight } from './playLight';
-import { playPen } from './playPen';
-import { playPush } from './playPush';
-import { playSelect } from './playSelect';
 import { layPatch, type HandPatch } from './patch';
 import type { HandPhoto, HandPoint } from './snapPath';
-import { confined, type HandThing } from './thing';
+import type { HandThing } from './thing';
 
 /**
  * Plays a plan on a photo, stroke after stroke: each one sees what the strokes before it left. Nothing here touches the
@@ -40,8 +34,11 @@ export interface HandAnswer { readonly say: string; readonly patch: HandPatch | 
 
 export const rounded = (value: number, digits = 2): number => Number(value.toFixed(digits));
 
-const FAMILIES: Readonly<Record<HandTool, (task: HandTask) => HandAnswer | Promise<HandAnswer>>> = {
-  heal: playHeal, lighten: playLight, darken: playLight, blur: playFocus, sharpen: playFocus, smudge: playFocus, paint: playPen, tint: playPen, clone: playPen, push: playPush, select: playSelect,
+/** Each family of tools comes with its first stroke: a line drawn with the pen does not wait for the healing brush. */
+const light = async (task: HandTask) => (await import('./playLight')).playLight(task), focus = async (task: HandTask) => (await import('./playFocus')).playFocus(task), pen = async (task: HandTask) => (await import('./playPen')).playPen(task);
+const FAMILIES: Readonly<Record<HandTool, (task: HandTask) => Promise<HandAnswer>>> = {
+  heal: async (task) => (await import('./playHeal')).playHeal(task), lighten: light, darken: light, blur: focus, sharpen: focus, smudge: focus, paint: pen, tint: pen, clone: pen,
+  push: async (task) => (await import('./playPush')).playPush(task), select: async (task) => (await import('./playSelect')).playSelect(task),
 };
 
 const NO_THING = 'The app could not find what "thing" or "not" touches. Leave them out and draw the outline of the place instead: "path" around it with "area": true and "hold": "edge".';
@@ -58,7 +55,7 @@ export async function playHand(photo: HandPhoto, plan: HandPlan, ports: HandPort
     const found = things[index] ?? null, whole = !stroke.path.length;
     const { say: did, patch: all, path, numbers = {} } = !found && stroke.thing.length + stroke.not.length ? { say: NO_THING, patch: null, path: whole ? stroke.thing : stroke.path }
       : await FAMILIES[stroke.tool]({ photo: now, stroke, scale: stroke.scale, ports, signal, thing: whole ? found : null });
-    const patch = all && found && !whole ? confined(now, all, found, stroke) : all, say = all && !patch ? 'None of it lies where the stroke may work: look at "thing" and "not" again.' : did;
+    const patch = all && found && !whole ? await (await import('./thing')).confined(now, all, found, stroke) : all, say = all && !patch ? 'None of it lies where the stroke may work: look at "thing" and "not" again.' : did;
     const work = { patch, report: { tool: stroke.tool, done: patch !== null, say, path, numbers } };
     if (patch && stroke.tool !== 'select') layPatch(now, patch);
     works.push(work);
