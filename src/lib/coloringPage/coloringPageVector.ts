@@ -1,6 +1,7 @@
-import { boxBlurSeparable } from '@/lib/pixelOps/scalarFieldFilter';
-import type { VectorAnchor, VectorContent, VectorShape, VectorStroke, VectorSubpath } from '@/model/VectorContent';
+import type { VectorContent, VectorShape, VectorStroke, VectorSubpath } from '@/model/VectorContent';
 
+import { fitCalmCurve } from './coloringPageCurves';
+import { buildCoherentColoringPage } from './coloringPageLines';
 import { oklabDistSq, segmentColoringPage, type SegmentedPage } from './coloringPageRegions';
 import { ColoringPageCancelledError, type ColoringPageOptions, type ColoringPageResult, type ColoringPageSubjectGuide, type FieldNumberPlacement } from './coloringPageTypes';
 
@@ -38,55 +39,15 @@ function extractChains({ width: w, height: h, regionMap, grad, smoothed: sm }: S
   return chains;
 }
 
-function rdp(pts: readonly Pt[], tol: number): Pt[] {
-  if (pts.length <= 2) return [...pts];
-  const a = pts[0]!; const b = pts.at(-1)!; const dx = b.x - a.x; const dy = b.y - a.y; const len = Math.hypot(dx, dy);
-  let maxD = 0; let idx = 0;
-  for (let i = 1; i < pts.length - 1; i += 1) { const d = len > 1e-5 ? Math.abs((pts[i]!.x - a.x) * dy - (pts[i]!.y - a.y) * dx) / len : Math.hypot(pts[i]!.x - a.x, pts[i]!.y - a.y); if (d > maxD) { maxD = d; idx = i; } }
-  return maxD > tol ? [...rdp(pts.slice(0, idx + 1), tol).slice(0, -1), ...rdp(pts.slice(idx), tol)] : [a, b];
-}
-
-function fitSmoothBezier(raw: readonly Pt[], closed: boolean, passes: number, tol: number): VectorSubpath | null {
-  const n = raw.length; if (n < 2) return null;
-  let cur = raw.map((p) => ({ ...p })); let nxt = cur.map((p) => ({ ...p }));
-  for (let p = 0; p < passes && n >= 3; p += 1) for (const f of [0.5, -0.46]) {
-    for (let i = 0; i < n; i += 1) { const s = cur[i]!; if (!closed && (i === 0 || i === n - 1)) { nxt[i] = s; continue; } const a = cur[(i - 1 + n) % n]!; const b = cur[(i + 1) % n]!; nxt[i] = { x: s.x + ((a.x + b.x) * 0.5 - s.x) * f, y: s.y + ((a.y + b.y) * 0.5 - s.y) * f }; }
-    [cur, nxt] = [nxt, cur];
-  }
-  let simp: Pt[];
-  if (!closed) { simp = rdp(cur, tol); } else {
-    let sp = 0; let best = -1;
-    for (let i = 1; i < cur.length; i += 1) { const d = Math.hypot(cur[i]!.x - cur[0]!.x, cur[i]!.y - cur[0]!.y); if (d > best) { best = d; sp = i; } }
-    simp = [...rdp(cur.slice(0, sp + 1), tol).slice(0, -1), ...rdp([...cur.slice(sp), cur[0]!], tol).slice(0, -1)];
-  }
-  if (simp.length < 2) return null;
-  const m = simp.length;
-  const anchors: VectorAnchor[] = simp.map((p, i) => {
-    if (!closed && (i === 0 || i === m - 1)) return { x: r2(p.x), y: r2(p.y) };
-    const prev = simp[(i - 1 + m) % m]!; const next = simp[(i + 1) % m]!;
-    const l1 = Math.hypot(p.x - prev.x, p.y - prev.y); const l2 = Math.hypot(next.x - p.x, next.y - p.y);
-    if (l1 < 1e-4 || l2 < 1e-4 || ((p.x - prev.x) * (next.x - p.x) + (p.y - prev.y) * (next.y - p.y)) / (l1 * l2) < 0.3) return { x: r2(p.x), y: r2(p.y) };
-    const tx = (next.x - prev.x) / 6; const ty = (next.y - prev.y) / 6;
-    return { x: r2(p.x), y: r2(p.y), hIn: { x: r2(p.x - tx), y: r2(p.y - ty) }, hOut: { x: r2(p.x + tx), y: r2(p.y + ty) } };
+function fitPaintBorderCurve(raw: readonly Pt[], closed: boolean, lineW: number, detailNorm: number, w: number, h: number): VectorSubpath | null {
+  const minBend = Math.max(lineW * 3, 4.5 - detailNorm * 1.4);
+  const fitTol = Math.max(0.85, 1.55 - detailNorm * 0.45);
+  return fitCalmCurve(raw, closed, {
+    minBendPx: minBend,
+    fitTolPx: fitTol,
+    cornerAngleRad: (58 * Math.PI) / 180,
+    bounds: { width: w, height: h },
   });
-  return { closed, anchors };
-}
-
-function extractFacialLines({ width: w, height: h, original, regionMap, distSq, protectMask }: SegmentedPage, outerW: number, detail: number, tol: number): VectorSubpath[] {
-  if (!protectMask) return [];
-  const minD2 = Math.max(10, Math.min(16, outerW * 3)) ** 2; const th = 0.062 - (detail / 100) * 0.012;
-  const sm = boxBlurSeparable(original.L, w, h, 1); const lg = boxBlurSeparable(original.L, w, h, 5);
-  const val = new Float32Array(w * h); const ridge = new Uint8Array(w * h);
-  for (let i = 0; i < w * h; i += 1) if (protectMask[i] && regionMap[i]! >= 0 && distSq[i]! >= minD2 && sm[i]! < 0.72) val[i] = Math.max(0, lg[i]! - sm[i]!);
-  for (let y = 2; y < h - 2; y += 1) for (let x = 2; x < w - 2; x += 1) { const i = y * w + x; const v = val[i]!; if (v >= th && ((v >= val[i - w]! && v >= val[i + w]!) || (v >= val[i - 1]! && v >= val[i + 1]!))) ridge[i] = 1; }
-  const vis = new Uint8Array(w * h); const out: VectorSubpath[] = [];
-  const dirs = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [-1, -1], [1, -1]] as const;
-  for (let y = 2; y < h - 2; y += 1) for (let x = 2; x < w - 2; x += 1) if (ridge[y * w + x] && !vis[y * w + x]) {
-    const pts: Pt[] = []; let cx = x; let cy = y;
-    while (true) { vis[cy * w + cx] = 1; pts.push({ x: cx + 0.5, y: cy + 0.5 }); let nx = -1; let ny = -1; let bv = 0; for (const [dx, dy] of dirs) { const ni = (cy + dy) * w + cx + dx; if (ridge[ni] && !vis[ni] && val[ni]! > bv) { bv = val[ni]!; nx = cx + dx; ny = cy + dy; } } if (nx < 0) break; cx = nx; cy = ny; }
-    if (pts.length >= Math.max(7, Math.round(Math.min(w, h) * 0.015))) { const sub = fitSmoothBezier(pts, false, 2, tol * 0.85); if (sub) out.push(sub); }
-  }
-  return out;
 }
 
 const buildNumberShapes = (numbers: readonly FieldNumberPlacement[]): VectorContent => ({
@@ -106,17 +67,18 @@ export function buildColoringPage(
   rgba: Uint8Array | Uint8ClampedArray, srcW: number, srcH: number, options: ColoringPageOptions,
   guide: ColoringPageSubjectGuide | null = null, hooks: Readonly<{ signal?: AbortSignal; onProgress?: (p: number) => void }> = {},
 ): ColoringPageResult {
+  if (options.kind === 'coloring') {
+    return buildCoherentColoringPage(rgba, srcW, srcH, options, guide, hooks);
+  }
   const page = segmentColoringPage(rgba, srcW, srcH, options, guide, hooks.signal, hooks.onProgress);
   if (hooks.signal?.aborted) throw new ColoringPageCancelledError();
   const { width: w, height: h, subjectMask } = page;
   const detail = Math.max(0, Math.min(100, Number.isFinite(options.detail) ? options.detail : 50));
   const t = detail / 100; const long = Math.max(w, h);
-  const outerW = r2(options.kind === 'coloring' ? Math.max(1.2, long * (0.0056 - t * 0.002)) : Math.max(1, long * (0.0032 - t * 0.001)));
-  const innerW = r2(Math.max(0.65, outerW * (options.kind === 'coloring' ? 0.52 : 0.68)));
+  const outerW = r2(Math.max(1, long * (0.0032 - t * 0.001)));
+  const innerW = r2(Math.max(0.65, outerW * 0.68));
   const subjectOnly = options.scope === 'subject' && page.hasSubject;
   const chains = extractChains(page);
-  const tol = options.kind === 'paint-by-numbers' ? 1.8 - t * 0.5 : 1.6 - t * 0.55;
-  const passes = options.kind === 'paint-by-numbers' ? (t < 0.35 ? 6 : 5) : (t < 0.35 ? 4 : 3);
   const scores = chains.filter((c) => !c.isFrame && !c.isThing).map((c) => c.meanGrad * 0.65 + Math.sqrt(c.colorJumpSq) * 0.35).sort((a, b) => a - b);
   const strong = scores.length > 4 ? Math.max(0.095, scores[Math.floor(scores.length * 0.7)]!) : 0.11;
   const hugsSub = (pts: readonly Pt[]) => {
@@ -133,15 +95,15 @@ export function buildColoringPage(
   const outerSubs: VectorSubpath[] = []; const innerSubs: VectorSubpath[] = [];
   for (const ch of chains) {
     if (ch.isFrame) continue;
-    const sub = fitSmoothBezier(ch.points, ch.closed, passes, tol); if (!sub) continue;
     const sal = ch.meanGrad * 0.65 + Math.sqrt(ch.colorJumpSq) * 0.35;
-    if (ch.isThing || (sal >= 0.06 && hugsSub(ch.points)) || (sal >= strong && ch.points.length >= 14)) outerSubs.push(sub); else innerSubs.push(sub);
+    const isOuter = ch.isThing || (sal >= 0.06 && hugsSub(ch.points)) || (sal >= strong && ch.points.length >= 14);
+    const sub = fitPaintBorderCurve(ch.points, ch.closed, isOuter ? outerW : innerW, t, w, h); if (!sub) continue;
+    if (isOuter) outerSubs.push(sub); else innerSubs.push(sub);
   }
   if (!subjectOnly) { const pad = r2(outerW * 0.5); outerSubs.push({ closed: true, anchors: [{ x: pad, y: pad }, { x: r2(w - pad), y: pad }, { x: r2(w - pad), y: r2(h - pad) }, { x: pad, y: r2(h - pad) }] }); }
-  if (options.kind === 'coloring' && page.protectMask) innerSubs.push(...extractFacialLines(page, outerW, detail, tol));
   const toContent = (subs: VectorSubpath[], pfx: string, width: number): VectorContent => ({
     shapes: subs.map((sub, i) => ({ id: `${pfx}-${(i + 1).toString()}`, path: { subpaths: [sub] }, fill: { color: '#000000', alpha: 0, enabled: false }, stroke: { color: '#000000', alpha: 1, width, enabled: true, cap: 'round', join: 'round' } satisfies VectorStroke })),
   });
   hooks.onProgress?.(1);
-  return { kind: options.kind, scope: subjectOnly ? 'subject' : 'whole', width: w, height: h, hasSubject: page.hasSubject, outerLines: toContent(outerSubs, 'coloring-out', outerW), innerLines: toContent(innerSubs, 'coloring-in', innerW), numberLines: options.kind === 'paint-by-numbers' ? buildNumberShapes(page.numbers) : { shapes: [] }, palette: page.palette, numbers: page.numbers, referenceImage: page.referenceImage, quality: page.quality, outerStrokeWidth: outerW, innerStrokeWidth: innerW };
+  return { kind: 'paint-by-numbers', scope: subjectOnly ? 'subject' : 'whole', width: w, height: h, hasSubject: page.hasSubject, outerLines: toContent(outerSubs, 'coloring-out', outerW), innerLines: toContent(innerSubs, 'coloring-in', innerW), numberLines: buildNumberShapes(page.numbers), palette: page.palette, numbers: page.numbers, referenceImage: page.referenceImage, quality: page.quality, outerStrokeWidth: outerW, innerStrokeWidth: innerW };
 }
