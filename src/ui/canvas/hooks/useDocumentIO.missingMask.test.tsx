@@ -112,7 +112,7 @@ function recordSaves(): Stored[] {
   };
   vi.mocked(createGimpshopArchive).mockImplementation(async input => { record(input); return new Uint8Array([1]); });
   loadProjectDocuments.mockResolvedValue({
-    assessProjectSnapshotCapacity: vi.fn().mockResolvedValue({ decision: 'save-requested' }),
+    assessProjectSnapshotCapacity: vi.fn().mockResolvedValue({ decision: 'save-requested', availableBytes: null, requested: { estimatedBytes: 0 } }),
     saveProjectDocumentSnapshotDetailed: async (input: Parameters<typeof record>[0]) => { record(input); return { tileDocumentId: 'library/saved', estimatedBytes: 1, fidelity: 'editable' }; },
   } as unknown as ProjectDocumentsModule);
   return stored;

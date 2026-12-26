@@ -127,8 +127,8 @@ it.each([true, false])('leaves the earlier version as it was, and adds the new o
   expect((await photos())[0]!.versions).toHaveLength(1);
 });
 
-it('keeps the 16 bits of a photo, and saves it in 8 with a word about it when the card refuses only those', async () => {
-  const { loadProjectDocumentSnapshotHeader } = await import('@/lib/library/projectDocuments');
+it.each(['card', 'device'])('keeps the 16 bits of a photo, and saves it in 8 with a word about it when the %s has no room for only those', async (which) => {
+  const { estimateProjectSnapshotBytes, loadProjectDocumentSnapshotHeader, projectSnapshotStorageHeadroom } = await import('@/lib/library/projectDocuments');
   const stored = async () => {
     const { source } = (await photos())[0]!;
     const header = source.kind === 'snapshot' ? await loadProjectDocumentSnapshotHeader(source.tileDocumentId) : null;
@@ -136,13 +136,21 @@ it('keeps the 16 bits of a photo, and saves it in 8 with a word about it when th
   };
   const { card, save, showToast } = app();
   card.refuses = false;
-  useEditorStore.setState({ document: { ...document, bitDepth: 16 } });
+  const photo: Document = { ...document, id: which, bitDepth: 16 };
+  useEditorStore.setState({ document: photo });
   expect(await save()).toBe(true);
   expect(await stored()).toEqual({ bitDepth: 16, layersIn16Bits: 1 });
   expect(showToast).not.toHaveBeenCalledWith(COPY.savedIn8Bit, 'info');
 
-  card.refuses16Bits = true;
-  useEditorStore.setState({ document: { ...document, bitDepth: 16, revision: document.revision + 1 } });
+  const next = { ...photo, revision: photo.revision + 1 };
+  if (which === 'card') card.refuses16Bits = true;
+  else {
+    const disk = { quota: 2 ** 30, usage: 0 };
+    vi.stubGlobal('navigator', { userAgent: navigator.userAgent, storage: { estimate: async () => ({ ...disk }) } });
+    // One byte less than its 16-bit copy needs beside the photo in 8.
+    disk.usage = (await projectSnapshotStorageHeadroom())! - estimateProjectSnapshotBytes(next, 'editable') - 31;
+  }
+  useEditorStore.setState({ document: next });
   expect(await save()).toBe(true);
   expect(await stored()).toEqual({});
   expect(showToast).toHaveBeenCalledWith(COPY.savedIn8Bit, 'info');

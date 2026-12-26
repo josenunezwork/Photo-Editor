@@ -25,8 +25,8 @@ website, a shop, a print or a friend. You usually do both.
 To have a file to keep somewhere else or send on, choose **File ▸ Save Project File**, or **Save Project As…** for a name of
 your own (**Save a Copy as File…** for a photo from a project). **File ▸ Save All** saves every open photo.
 
-**Projects** and files both keep the full 16 bits per color of a TIFF or RAW photo. If a photo is too large for that, **Projects**
-keeps 8 bits and the app says so: save it as a file then.
+If your photo has 16 bits per color, as some TIFF and RAW files do, **Projects** and files both keep them. When there is no room
+for that, **Projects** keeps 8 and the app says so: save it as a file then.
 
 The bottom left corner says whether everything is saved. **File ▸ Revert to Saved** goes back to the last saved state; ⌘Z undoes
 even that while the photo is open.

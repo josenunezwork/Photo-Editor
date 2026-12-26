@@ -28,7 +28,8 @@ export async function captureOpenPhoto(document: Document, { compositor, fidelit
   const assertCaptureStillMatches = (): void => {
     if (!isCurrent()) throw new Error('The document changed while it was being saved to the project. Save it again to keep the latest changes.');
   };
-  const savedSelections = useEditorStore.getState().savedSelectionsForDocument(document.id);
+  // A flattened version holds none, and must not be noted as holding them.
+  const savedSelections = fidelity === 'editable' ? useEditorStore.getState().savedSelectionsForDocument(document.id) : undefined;
   // Never store a progressive open's 2048 px preview as the full-size layer.
   if (fullResolutionBlockReason(document.id) !== null) {
     try { await awaitPendingFullResolutionUpgrade(document.id); }
@@ -43,7 +44,7 @@ export async function captureOpenPhoto(document: Document, { compositor, fidelit
   // The capacity gate deliberately comes before *any* readback. In particular,
   // an editable request must never silently become a flattened one just because
   // the exact capture would exceed this device's snapshot limits.
-  const availableBytes = await assertSnapshotFits(library, document, fidelity);
+  const roomLeft = await assertSnapshotFits(library, document, fidelity);
 
   const stored = await settleMissingMasks({ document, tabId, masks: compositor, isCurrent });
 
@@ -54,7 +55,7 @@ export async function captureOpenPhoto(document: Document, { compositor, fidelit
   const saveSnapshot = ownedFresh
     ? (input: Parameters<typeof saveProjectDocumentSnapshotDetailed>[0]) => saveProjectDocumentSnapshotAtIdV1(input, createId('library-doc'))
     : saveProjectDocumentSnapshotDetailed;
-  const saved = await saveSnapshot(snapshotOf(pixels, fidelity, savedSelections, availableBytes));
+  const saved = await saveSnapshot(snapshotOf(pixels, fidelity, savedSelections, roomLeft));
 
   try { assertCaptureStillMatches(); }
   catch (error) {

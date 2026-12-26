@@ -106,20 +106,19 @@ export async function readPhoto(compositor: Compositor, settled: SettledMasks, f
   return { settled, composite: pixels, layers: layerPixels, masks: maskPixels, deepLayers };
 }
 
-/** What the store is given for a photo that was read. On a device with room only for the rest, the 16-bit copies stay out. */
+/** What the store is given for a photo that was read. The 16-bit copies stay out when `roomLeft` is too small for them. */
 export function snapshotOf(
   { settled, composite, layers, deepLayers, masks }: PhotoPixels, fidelity: SnapshotFidelity,
-  savedSelections: readonly SavedSelection[] | undefined, availableBytes: number,
+  savedSelections: readonly SavedSelection[] | undefined, roomLeft: number,
 ): ProjectDocumentSnapshotInput {
-  const { document } = settled;
-  const bytes = [...deepLayers.values()].reduce((sum, { data }) => sum + data.byteLength, readBytes(document));
+  const extraBytes = [...deepLayers.values(), ...(savedSelections ?? [])].reduce((sum, { data }) => sum + data.byteLength, 0);
   return {
-    document,
-    ...(savedSelections && fidelity === 'editable' ? { savedSelections } : {}),
+    document: settled.document,
+    ...(savedSelections ? { savedSelections } : {}),
     fidelity,
     composite,
     readLayerPixels: (layer) => layers.get(layer.id) ?? null,
-    ...(deepLayers.size > 0 && bytes <= availableBytes ? { readLayerDeepPixels: (layer) => deepLayers.get(layer.id) ?? null } : {}),
+    ...(deepLayers.size > 0 && extraBytes <= roomLeft ? { readLayerDeepPixels: (layer) => deepLayers.get(layer.id) ?? null } : {}),
     readMaskPixels: (layer) => masks.get(layer.id) ?? null,
   };
 }
@@ -183,11 +182,11 @@ export function capturePhotoAtSave(
     },
     store: async () => {
       const library = await loadProjectDocuments();
-      const availableBytes = await assertSnapshotFits(library, document, 'editable');
+      const roomLeft = await assertSnapshotFits(library, document, 'editable');
       if (!read) throw new library.ProjectSnapshotCapacityError(SNAPSHOT_CAPACITY_COPY.offerFlattened);
       const { pixels } = await read;
       const saved = await library.saveProjectDocumentSnapshotAtIdV1(
-        snapshotOf(pixels, 'editable', savedSelections, availableBytes), createId('library-doc'));
+        snapshotOf(pixels, 'editable', savedSelections, roomLeft), createId('library-doc'));
       noteStoredVersion(document, { leftMaskOut: pixels.settled.unreadable.length > 0, storedDepth: saved.storedDepth, savedSelections });
       reportLostMasks(pixels.settled, 'saved', showToast);
       return saved;
@@ -205,14 +204,14 @@ export function captureOffscreenPhoto(document: Document, compositor: Compositor
 
 /**
  * Refuses a snapshot this device has no room for; an editable one never silently becomes a flattened one. Answers how
- * many bytes there is room for.
+ * many bytes stay free beside it, before its saved selections and 16-bit copies.
  */
 export async function assertSnapshotFits(
   library: { assessProjectSnapshotCapacity: typeof assessProjectSnapshotCapacity; ProjectSnapshotCapacityError: typeof ProjectSnapshotCapacityError },
   document: Document, fidelity: SnapshotFidelity,
 ): Promise<number> {
   const { availableBytes, blockedMessage, decision, requested } = await library.assessProjectSnapshotCapacity(document, fidelity);
-  if (decision === 'save-requested') return availableBytes ?? Infinity;
+  if (decision === 'save-requested') return (availableBytes ?? Infinity) - requested.estimatedBytes;
   if (decision === 'storage-unavailable') throw new library.ProjectSnapshotCapacityError(SNAPSHOT_CAPACITY_COPY.storageUnavailable());
   const message = decision === 'offer-flattened' ? SNAPSHOT_CAPACITY_COPY.offerFlattened : blockedMessage
     ?? 'There isn’t room on this device to save this version. Free space on this device, or use Save Project As to keep it as a file.';
