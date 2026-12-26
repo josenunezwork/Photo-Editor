@@ -4,6 +4,7 @@ import { SELECT_PHOTO_LAYER_REASON } from '@/lib/shell/smoothSkinRequest';
 export const SMOOTH_SKIN_COPY = {
   history: 'Add Smooth Skin',
   finding: 'Finding the skin…',
+  cancel: 'Cancel',
   pickPhoto: SELECT_PHOTO_LAYER_REASON,
   busy: 'Finish the current edit first',
   moved: 'Smooth Skin was not added: the photo changed while it looked. Choose it again.',

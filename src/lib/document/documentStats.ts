@@ -141,7 +141,7 @@ export function documentStatusCopyText(
   return [
     'Document: ' + document.name,
     'Status: ' + documentSaveStatusText(document, dirty, savedProjectName, savedProjectDestination, projectCollection),
-    'Size: ' + dimensionText(document.width, document.height) + ' @ ' + formatDpi(document.dpi) + ' dpi',
+    'Size: ' + dimensionText(document.width, document.height) + ' @ ' + formatDpi(document.dpi) + ' ppi',
     'Zoom: ' + zoomPercentLabel(zoom),
     'Structure: ' + documentStructureStatusText(document),
     'Memory: ' + byteSizeText(estimateDocumentMemoryBytes(document, history)),

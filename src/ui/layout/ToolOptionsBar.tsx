@@ -857,6 +857,7 @@ export function ToolOptionsBar() {
                 ]}
                 label="Dodge or burn mode"
                 onValueChange={(value) => updateToolOptions({ dodgeBurnMode: value as DodgeBurnMode })}
+                showLabels
                 value={options.dodgeBurnMode}
               />
               <GlyphSegment glyphs={TONE_GLYPHS}
@@ -867,6 +868,7 @@ export function ToolOptionsBar() {
                 ]}
                 label="Dodge and burn tonal range"
                 onValueChange={(value) => updateToolOptions({ dodgeBurnRange: value as DodgeBurnRange })}
+                showLabels="wide"
                 value={options.dodgeBurnRange}
               />
             </>
@@ -876,6 +878,7 @@ export function ToolOptionsBar() {
               items={toolOptionsBarCopy.spongeModes}
               label="Sponge mode"
               onValueChange={(value) => updateToolOptions({ spongeMode: value as SpongeMode })}
+              showLabels
               value={options.spongeMode}
             />
           ) : null}

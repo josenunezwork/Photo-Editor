@@ -987,7 +987,7 @@ export function ProjectHub(props: ProjectHubProps) {
 
   return (
     <section
-      aria-label="Project Hub"
+      aria-label="Projects"
       aria-busy={(props.documentTabsBusy ?? false) || openingPhoto !== null}
       className="cq-inline absolute inset-0 z-page flex flex-col bg-app"
       id="project-hub"
@@ -1307,7 +1307,7 @@ export function ProjectHub(props: ProjectHubProps) {
       <div className={clsx('shrink-0 overflow-x-auto border-b border-border bg-panel px-3 py-2',
         askProjectId === null ? 'sm:hidden' : 'project-detail-compact-nav')}>
         <div
-          aria-label="Project Hub sections"
+          aria-label="Projects sections"
           className={SEGMENT_TRACK}
           onKeyDown={(event) => handleRailKeyDown(event, mobileRailRefs)}
           role="navigation"
@@ -1320,7 +1320,7 @@ export function ProjectHub(props: ProjectHubProps) {
         <div className={clsx('w-[168px] shrink-0 flex-col bg-app',
           askProjectId === null ? 'hidden sm:flex' : 'project-detail-side-nav')}>
           <nav
-            aria-label="Project Hub sections"
+            aria-label="Projects sections"
             className="flex flex-col gap-1 p-2"
             onKeyDown={(event) => {
               if (event.key === 'ArrowRight' && shownSection !== 'projects' && focusHubCards(hubRootRef.current)) event.preventDefault();

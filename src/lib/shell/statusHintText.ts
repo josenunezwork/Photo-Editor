@@ -48,11 +48,12 @@ export function askAreaHintText(
 }
 /** What a drag does with each effect brush, whichever of its modes is on. */
 function effectBrushAction(tool: ToolIdInFamily<'effect-brush'>, platform: string): string {
+  const swap = ' (' + altKeyName(platform) + ' swaps them)';
   switch (tool) {
-    case 'blurSharpen': return 'Drag to blur or sharpen (' + altKeyName(platform) + ' swaps them), Shift-click for a line';
-    case 'dodgeBurn': return 'Drag to lighten or darken, Shift-click for a line';
+    case 'blurSharpen': return 'Drag to blur or sharpen' + swap + ', Shift-click for a line';
+    case 'dodgeBurn': return 'Drag to lighten or darken' + swap + ', Shift-click for a line';
     case 'smudge': return 'Drag to smear color, Shift-click for a line';
-    case 'sponge': return 'Drag to add or remove color, Shift-click for a line';
+    case 'sponge': return 'Drag to add or remove color' + swap + ', Shift-click for a line';
   }
 }
 /** The `maskState` of a layer's own mask: a disabled mask shows no stroke. */
@@ -193,7 +194,7 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
 
     const stroke = activeTool === 'eraser'
       ? 'Drag to ' + (context.activeLayer?.transparencyLocked ? 'paint the background color' : 'erase to transparent') + ', Shift-click for a line'
-      : 'Drag to paint pixels, Shift-click for a line';
+      : 'Drag to paint, Shift-click for a line';
     return stroke + '; Esc resets it; ' + sizes;
   }
 
@@ -286,7 +287,7 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
 
   if (activeTool === 'shape') {
     if (framed && context.activeLayer?.vector) return 'Drag a handle to resize, just outside a corner to turn, the middle to move; drag elsewhere for a new shape. Arrows nudge it, Delete removes it.';
-    return 'Drag to draw; Shift constrains, ' + alt + ' draws from the center, Space moves it, Esc cancels.';
+    return 'Drag to draw; Shift keeps sides equal, ' + alt + ' draws from the center, Space moves it, Esc cancels.';
   }
 
   if (activeTool === 'pen') {
@@ -305,7 +306,7 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
   }
 
   if (activeTool === 'picker') {
-    return 'Click to sample the active color target; ' + alt + '-click samples the opposite one.';
+    return 'Click to pick a color; ' + alt + '-click sets the other color.';
   }
 
   if (activeTool === 'zoom') {
@@ -313,7 +314,7 @@ export function statusHintText(activeTool: ToolId, context: StatusHintContext, p
   }
 
   if (activeTool === 'hand') {
-    return 'Drag to pan; Space pans from most tools; double-click the Hand tool to fit.';
+    return 'Drag to move around, or hold Space with most other tools; double-click the Hand tool to fit.';
   }
 
   // A new tool stops the type check here until it has a hint.
