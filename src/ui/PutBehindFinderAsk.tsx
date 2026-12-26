@@ -30,7 +30,7 @@ export function PutBehindFinderAsk({ ask }: { readonly ask: FinderAsk }) {
     node?.addEventListener('pointerdown', keep);
     return () => { node?.removeEventListener('pointerdown', keep); };
   }, []);
-  const workspace = document.getElementById('canvas-workspace');
+  const workspace = ask.over ?? document.getElementById('canvas-workspace');
   if (!workspace) return null;
   const stop = () => { declineAskAreaFinder(); onStop(); };
   const model: ObjectModelAskModel = {

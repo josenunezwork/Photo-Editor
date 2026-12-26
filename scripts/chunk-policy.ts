@@ -769,7 +769,7 @@ export const EDITOR_BOOT_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/state/parkedTabCommands.ts',
   'src/state/savedSelectionHistory.ts',
   'src/state/selectionMemoryBilling.ts',
-  'src/state/slices/annotationSlice.ts',
+  'src/state/slices/addFromAnotherPhoto.ts', 'src/state/slices/annotationSlice.ts',
   'src/state/slices/brushTipSlice.ts',
   'src/state/slices/channelsSlice.ts',
   'src/state/slices/colorSamplerSlice.ts',
