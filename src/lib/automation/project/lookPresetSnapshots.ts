@@ -1,5 +1,4 @@
-import { getOpDefinition, hasOp, opUsesSeed, opVersionedParam, type OpDefinition, type ParamSpec } from '@/engine/ops/registry';
-import type { OpPreset } from '@/engine/ops/presets';
+import { getOpDefinition, hasOp, opUsesSeed, opVersionedParam, type ParamSpec } from '@/engine/ops/registry';
 import type { AdjustmentOpType, AdjustmentParamValue, CurveMap, GradientRamp, LevelsMap } from '@/model/AdjustmentNode';
 
 import type { AutomationRecipe } from '@/lib/automation/recipe/recipeTypes';
@@ -115,15 +114,6 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   }
 }
 
-function dataValue(record: Record<string, unknown>, key: string): unknown {
-  try {
-    const descriptor = Object.getOwnPropertyDescriptor(record, key);
-    return descriptor && descriptor.enumerable && 'value' in descriptor ? descriptor.value : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 function hasExactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
   const actual = Object.keys(value);
   return actual.length === keys.length && keys.every((key) => Object.prototype.hasOwnProperty.call(value, key));
@@ -177,16 +167,6 @@ function cloneParam<T extends AdjustmentParamValue>(value: T): T {
   return cloneClosedData(value) as T;
 }
 
-function stableSeed(presetId: string, nodeIndex: number, type: AdjustmentOpType): number {
-  const source = `${presetId}:${nodeIndex}:${type}:seed-v1`;
-  let hash = 2166136261;
-  for (let index = 0; index < source.length; index += 1) {
-    hash ^= source.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0) % 10_001;
-}
-
 /**
  * A capture may use the full 128-character preset identifier. Never embed it
  * in a point id: this fixed-width FNV-1a namespace plus the structural tuple
@@ -203,15 +183,6 @@ function stableCurvePointId(presetId: string, nodeIndex: number, channel: string
   }
   const suffix = disambiguator === 0 ? '' : `-${disambiguator.toString()}`;
   return `curve-v2-${(hash >>> 0).toString(16).padStart(8, '0')}-${nodeIndex.toString()}-${channel}-${pointIndex.toString()}${suffix}`;
-}
-
-function expectedParams(definition: OpDefinition, presetId: string, nodeIndex: number): Record<string, AdjustmentParamValue> {
-  const params = Object.create(Object.prototype) as Record<string, AdjustmentParamValue>;
-  for (const spec of definition.params) params[spec.name] = spec.kind === 'curve'
-    ? withStableCurvePointIds(spec.defaultValue as CurveMap, presetId, nodeIndex)
-    : cloneParam(spec.defaultValue);
-  if (opUsesSeed(definition)) params.seed = stableSeed(presetId, nodeIndex, definition.type);
-  return params;
 }
 
 function validNumber(value: unknown, min: number, max: number): value is number {
@@ -232,23 +203,6 @@ function validateCurve(value: unknown): value is CurveMap {
       return true;
     });
   });
-}
-
-/** Upgrade pre-identity local curve values at the durable capture boundary. */
-function withStableCurvePointIds(value: CurveMap, presetId: string, nodeIndex: number): CurveMap {
-  const copy = Object.create(Object.prototype) as CurveMap;
-  for (const channel of CURVE_CHANNELS) {
-    const points = value[channel];
-    const usedIds = new Set<string>();
-    copy[channel] = points.map((point, pointIndex) => {
-      let id = point.id && point.id.length > 0 ? point.id : stableCurvePointId(presetId, nodeIndex, channel, pointIndex);
-      let disambiguator = 0;
-      while (usedIds.has(id)) id = stableCurvePointId(presetId, nodeIndex, channel, pointIndex, ++disambiguator);
-      usedIds.add(id);
-      return { id, x: point.x, y: point.y };
-    });
-  }
-  return copy;
 }
 
 function validateLevels(value: unknown): value is LevelsMap {
@@ -339,55 +293,6 @@ function cloneSnapshot(snapshot: LookPresetSnapshotV1): LookPresetSnapshotV1 {
     label: snapshot.label,
     nodes: snapshot.nodes.map((node) => ({ type: node.type, params: Object.fromEntries(Object.entries(node.params).map(([key, value]) => [key, cloneParam(value)])), opacity: node.opacity, enabled: node.enabled })),
   };
-}
-
-/** Captures a sparse editor preset as a complete effective, versioned replay snapshot. */
-export function captureLookPresetSnapshotV1(preset: OpPreset): LookPresetSnapshotV1 {
-  if (!isPlainRecord(preset)) throw new Error('Look preset must be a plain data record.');
-  const presetId = dataValue(preset, 'id');
-  const presetLabel = dataValue(preset, 'label');
-  const presetNodes = dataValue(preset, 'nodes');
-  if (!boundedText(presetId, LOOK_PRESET_SNAPSHOT_LIMITS.maxPresetIdChars) || !boundedText(presetLabel, LOOK_PRESET_SNAPSHOT_LIMITS.maxPresetLabelChars)) {
-    throw new Error('Look preset id and label must be bounded safe text.');
-  }
-  if (!isDenseArray(presetNodes) || presetNodes.length === 0 || presetNodes.length > LOOK_PRESET_SNAPSHOT_LIMITS.maxNodesPerPreset) {
-    throw new Error('Look preset must contain between 1 and 64 dense nodes.');
-  }
-  const nodes = presetNodes.map((source, nodeIndex) => {
-    if (!isPlainRecord(source)) throw new Error(`Look preset node ${nodeIndex} is unsupported.`);
-    const type = dataValue(source, 'type'); const opacity = dataValue(source, 'opacity'); const enabled = dataValue(source, 'enabled'); const sourceParams = dataValue(source, 'params');
-    if (typeof type !== 'string' || !hasOp(type)) throw new Error(`Look preset node ${nodeIndex} is unsupported.`);
-    if (opacity !== undefined && !validNumber(opacity, 0, 1)) throw new Error(`Look preset node ${nodeIndex} has invalid opacity.`);
-    if (enabled !== undefined && typeof enabled !== 'boolean') throw new Error(`Look preset node ${nodeIndex} has invalid enabled state.`);
-    const definition = getOpDefinition(type);
-    const params = expectedParams(definition, presetId, nodeIndex);
-    if (sourceParams !== undefined) {
-      if (!isPlainRecord(sourceParams)) throw new Error(`Look preset node ${nodeIndex} parameters must be a plain object.`);
-      const paramDescriptors = dataDescriptors(sourceParams);
-      if (!paramDescriptors) throw new Error(`Look preset node ${nodeIndex} parameters must be plain data.`);
-      for (const name of Object.keys(paramDescriptors)) {
-        const value = paramDescriptors[name]!.value;
-        const spec = definition.params.find((candidate) => candidate.name === name);
-        // V1 Gradient Map snapshots used a source-RGB mix scalar. Current
-        // snapshots have exact map semantics; omit the retired field while
-        // preserving the complete authored ramp below.
-        if (type === 'gradient-map' && name === 'mix') continue;
-        if (name === 'seed' && opUsesSeed(definition)) {
-          if (!matchesSeed(value)) throw new Error(`Look preset node ${nodeIndex} seed is invalid.`);
-          params.seed = value;
-        } else if (!spec && opVersionedParam(type, name, value)) {
-          // A hidden versioned setting (edge-safe Sharpen) keeps the rule the Look was made with.
-          params[name] = value as number;
-        } else if (!spec || !matchesParamSpec(value, spec)) {
-          throw new Error(`Look preset node ${nodeIndex} parameter “${name}” does not match the operation schema.`);
-        } else params[name] = spec.kind === 'curve'
-          ? withStableCurvePointIds(value as CurveMap, presetId, nodeIndex)
-          : cloneParam(value);
-      }
-    }
-    return { type, params, opacity: opacity ?? 1, enabled: enabled ?? true };
-  });
-  return assertValidLookPresetSnapshotV1({ schemaVersion: LOOK_PRESET_SNAPSHOT_SCHEMA_VERSION, opEngineVersion: LOOK_PRESET_OP_ENGINE_VERSION, id: presetId, label: presetLabel, nodes });
 }
 
 /**
@@ -555,3 +460,6 @@ export function lookPresetSnapshotsCorrelationFingerprint(value: unknown): strin
   for (let index = 0; index < source.length; index += 1) { hash ^= BigInt(source.charCodeAt(index)); hash = BigInt.asUintN(64, hash * 0x100000001b3n); }
   return 'look-preset-correlation-v1:' + hash.toString(16).padStart(16, '0');
 }
+
+/** For `captureLookPresetSnapshot.ts`, which takes a snapshot by the same rules. */
+export { CURVE_CHANNELS, boundedText, cloneParam, dataDescriptors, isDenseArray, isPlainRecord, matchesParamSpec, matchesSeed, stableCurvePointId, validNumber };

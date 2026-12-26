@@ -4,6 +4,8 @@ import type {
   CreativeSeriesTargetHeadV1,
   CreativeSeriesTargetDecisionV1,
 } from '@/lib/automation/agent/creative/creativeSessionTypes';
+import { AUTOMATION_MINTED_RECIPE_TAG } from '@/lib/automation/recipe/recipeValidation';
+import { CREATIVE_SERIES_JOB_KIND, decodeAutomationJobPlan } from './types';
 
 /** The request names one immutable saved head and only ADR 0079's two values. */
 export interface CreativeSeriesRenderRequestV1 {
@@ -138,8 +140,8 @@ export interface CreativeSeriesSubmissionDepsV1 {
 
 /** Closed values go through CC4's sole mapper, then the existing checked compiler. */
 export async function creativeSeriesExecutableV1(target: Extract<CreativeSeriesTargetDecisionV1, { disposition: 'candidate' }>) {
-  const [{ mapCreativeTypedCandidateV1 }, { createProjectLookExecutableRecipeV1 }, { AUTOMATION_MINTED_RECIPE_TAG }] = await Promise.all([
-    import('@/lib/automation/agent/creative/instrumentCatalogV1'), import('@/lib/automation/recipe/libraryVersionOutput'), import('@/lib/automation/recipe/recipeValidation'),
+  const [{ mapCreativeTypedCandidateV1 }, { createProjectLookExecutableRecipeV1 }] = await Promise.all([
+    import('@/lib/automation/agent/creative/instrumentCatalogV1'), import('@/lib/automation/recipe/libraryVersionOutput'),
   ]);
   const nodes = mapCreativeTypedCandidateV1({ templateId: 'exposure-temperature-v1', exposureMilliEv: target.exposureMilliEv, temperaturePermille: target.temperatureOffsetPermille }, ['series-exposure', 'series-temperature']);
   if (!nodes || nodes.length !== 2 || nodes[0]?.type !== 'exposure' || nodes[1]?.type !== 'color-temperature') return null;
@@ -162,8 +164,8 @@ export function createCreativeSeriesSubmissionCoreV1(registry: CreativeSeriesArt
     signal.addEventListener('abort', dispose, { once: true });
     let persisted = false; let submissionAttempted = false;
     try {
-      const [canonical, rollout, wire, digest] = await Promise.all([
-        import('@/lib/automation/agent/creative/creativeSeriesManifest'), import('./projectLookRolloutPlan'), import('./types'), import('@/lib/automation/core/digest'),
+      const [canonical, rollout, digest] = await Promise.all([
+        import('@/lib/automation/agent/creative/creativeSeriesManifest'), import('./projectLookRolloutPlan'), import('@/lib/automation/core/digest'),
       ]);
       const intent = canonical.parseCreativeSeriesIntentV1(input.intent);
       const manifest = intent && canonical.parseCreativeSeriesManifestV1(input.manifest, intent);
@@ -190,9 +192,9 @@ export function createCreativeSeriesSubmissionCoreV1(registry: CreativeSeriesArt
       const targets = selected.map((target, ordinal) => ({ documentRefId: target.documentRefId, ordinal, headTileDocumentId: target.headTileId, versionCount: project.documents.find(ref => ref.id === target.documentRefId)?.versions?.length ?? 0 }));
       const submission = rollout.buildProjectLookRolloutSubmissionV1({ dedupeKey: `creative-series:${manifestDigest}:${acceptance.selectedTargetIds.join(':')}`, rehearsalDigest: manifestDigest,
         assignmentId: manifest.assignmentId, assignmentRecordDigest: manifest.assignmentDigest, project, canaryDocumentRefId: manifest.canaryRefId, executable, targets, excluded: [] });
-      submission.plan.kind = wire.CREATIVE_SERIES_JOB_KIND;
+      submission.plan.kind = CREATIVE_SERIES_JOB_KIND;
       submission.plan.creativeSeries = { intentJson: JSON.stringify(intent), manifestJson: JSON.stringify(manifest), acceptanceJson: JSON.stringify(acceptance), manifestDigest };
-      const decoded = wire.decodeAutomationJobPlan(submission.plan); if (!decoded) return { status: 'refused' };
+      const decoded = decodeAutomationJobPlan(submission.plan); if (!decoded) return { status: 'refused' };
       submission.plan = decoded;
       const exactPlan = JSON.stringify(decoded); const expiresAt = deps.now() + 30 * 60 * 1000;
       const remaining = [...acceptance.selectedTargetIds]; let revoked = false; let executingTarget = false;

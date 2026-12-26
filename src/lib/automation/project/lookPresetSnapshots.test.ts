@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import { OP_PRESETS, type OpPreset } from '@/engine/ops/presets';
 
+import { captureLookPresetSnapshotV1 } from './captureLookPresetSnapshot';
 import {
   LOOK_PRESET_OP_ENGINE_VERSION,
   assertLookPresetSnapshotCoverage,
-  captureLookPresetSnapshotV1,
   firstReferencedLookPresetIds,
   lookPresetSnapshotsCorrelationFingerprint,
   materializeLookPresetSnapshotV1,
