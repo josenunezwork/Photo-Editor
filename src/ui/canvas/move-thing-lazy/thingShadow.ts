@@ -18,8 +18,8 @@ const STEP = 2, PLAIN = 0.07;
 const FOUND = 3, EDGE = 2, ON = 1;
 /** Fewest pixels that are looked at as a shadow. */
 const LEAST = 32;
-/** Most of the light that a shadow leaves the ground, and by how much that may differ from one color to another. */
-const LEFT = 0.92, TINT = 0.2;
+/** Most of the light that a shadow leaves the ground: where it ends, and on the mean over all of it; and by how much that may differ from one color to another. */
+const LEFT = 0.92, MEAN = 0.8, TINT = 0.2;
 /** Where so much of the light is left, it is as light as the ground; share of a shadow that must be darker. */
 const LIT = 0.97, DARKER = 0.85;
 /** The ground under a shadow is even: its darkest fifth has at least this share of the light of its lightest. On a rock or a towel dark places are no shadow. */
@@ -94,7 +94,7 @@ export function shadowIn(dark: Uint8Array, thing: Uint8Array, before: Uint8Array
     if (pixels < LEAST) return false;
     const share = part.photo.map((sum, c) => sum / Math.max(1e-6, part.ground[c]!)), sorted = part.light.sort((a, b) => a - b);
     return sorted[Math.floor(pixels * 0.2)]! >= sorted[Math.floor(pixels * 0.8)]! * EVEN
-      && part.darker >= pixels * DARKER && Math.max(...share) <= LEFT && Math.max(...share) - Math.min(...share) <= TINT;
+      && part.darker >= pixels * DARKER && Math.max(...share) <= MEAN && Math.max(...share) - Math.min(...share) <= TINT;
   });
   if (!sure.some(Boolean)) return null;
   const whole = Uint8Array.from(labels, (label) => Number(label > 0 && sure[label - 1]!)), mask = dark.includes(ON) ? dilate(whole, columns, rows, FAINT) : whole, edge = smooth(Float32Array.from(mask));
